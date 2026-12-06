@@ -93,3 +93,10 @@ if (leaked > 0) process.exit(1);
 console.log(`next-image-gate: ${keys.length} server-only build key(s) checked; none reachable in .next/static`);
 console.log("next-image-gate: no Preview/Draft Mode or bound Server Action use; runtime key is not baked into the image");
 JS
+
+# 5. The exact Next runtime resolver, executed inside the image with two
+#    different runtime keys. This proves the installation key is selected and
+#    usable for AES-GCM, not merely accepted at startup.
+docker run --rm \
+  -v "$root/scripts/security/verifica-chave-runtime-next.mjs:/app/security-probe.mjs:ro" \
+  "$image" node /app/security-probe.mjs
