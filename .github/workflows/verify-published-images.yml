@@ -83,3 +83,25 @@ jobs:
           done
           [ "$ready" = yes ] || { docker logs wacalls-verify 2>&1 | tail -30; docker inspect --format '{{json .State.Health}}' wacalls-verify; exit 1; }
           echo "WaCalls ${ARCH} healthy"
+
+  app-runtime-key:
+    name: Published app resolves its own runtime key
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Pull the published amd64 app image
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          source selfhost-kit/_common.sh
+          docker pull "${IMG_NS}/arcanex-crm:${TAG}-amd64"
+      - name: Prove getActionEncryptionKey uses the runtime key, not the image key
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          source selfhost-kit/_common.sh
+          docker run --rm \
+            -v "$PWD/scripts/security/verifica-chave-runtime-next.mjs:/app/security-probe.mjs:ro" \
+            "${IMG_NS}/arcanex-crm:${TAG}-amd64" node /app/security-probe.mjs
