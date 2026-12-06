@@ -1,0 +1,54 @@
+# Arcanex CRM
+
+> Open-source AI sales OS: a self-hosted, multi-tenant CRM where AI agents and
+> humans run WhatsApp sales together. MIT-licensed.
+
+Arcanex CRM combines a CRM, a shared inbox, WhatsApp messaging, workflow
+automation and an AI agent runtime exposed through MCP. It runs on
+operator-controlled infrastructure. Arcanex CRM is an independent project and
+is not affiliated with or endorsed by the upstream DeskcommCRM maintainers or
+any provider named in the documentation.
+
+## Core capabilities
+
+- CRM: contacts, companies, pipelines, stages, Kanban, lead scoring, routing,
+  tasks, appointments, timelines, custom fields and tags.
+- Shared inbox: real-time conversations, assignment, transfer, archive, internal
+  notes and human handoff.
+- WhatsApp: WAHA sessions and the official Meta Cloud API; HMAC-signed webhooks;
+  configurable send pacing.
+- AI agents: per-organization agents, multi-provider model routing, RAG over
+  pgvector, memory, versioning, previews and run traces.
+- MCP: role-scoped CRM tools for internal and external agents, token auth,
+  rate limits and audit.
+- Automation: WHEN/IF/THEN rules, inbound and outbound webhooks, follow-ups,
+  campaigns and reminders.
+- Voice (optional): SIP/Asterisk voice-agent profile and WhatsApp voice-call
+  profile, both opt-in and documented with their limits.
+- Operations: multi-tenant RLS, four human roles, append-only audit, AI budgets,
+  media pipeline, backup and restore.
+- Privacy: LGPD request workflow; GDPR gap analysis and controls are in progress.
+  The project does not claim GDPR compliance.
+
+The AI runtime performs retrieval and tool execution. It does not train or
+fine-tune models.
+
+## Stack
+
+Next.js 16, React 19, TypeScript, Supabase Postgres/Auth/Realtime/Storage,
+pgvector, WAHA, Redis-compatible rate limiting, the Vercel AI SDK and optional
+Sentry (operator-owned).
+
+## Documentation
+
+- [README](https://github.com/s-actom/arcanex-crm/blob/main/README.md)
+- [Architecture](https://github.com/s-actom/arcanex-crm/blob/main/ARCHITECTURE.md)
+- [Vision](https://github.com/s-actom/arcanex-crm/blob/main/VISION.md)
+- [Security](https://github.com/s-actom/arcanex-crm/blob/main/SECURITY.md)
+- [Upstream provenance](https://github.com/s-actom/arcanex-crm/blob/main/UPSTREAM.md)
+- [Documentation index](https://github.com/s-actom/arcanex-crm/blob/main/docs/index.md)
+
+## Repository
+
+- Source, issues and discussions: https://github.com/s-actom/arcanex-crm
+- License: MIT (see LICENSE and NOTICE)

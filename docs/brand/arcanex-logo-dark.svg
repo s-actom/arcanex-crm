@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 128" role="img" aria-label="Arcanex CRM">
+  <g>
+    <rect x="8" y="16" width="96" height="96" rx="22" fill="#15181C"/>
+    <path d="M32 88 56 40l24 48" fill="none" stroke="#F3EFE6" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M45 72h22" stroke="#14B8A6" stroke-width="8" stroke-linecap="round"/>
+    <circle cx="56" cy="40" r="5.5" fill="#5EEAD4"/>
+  </g>
+  <text x="128" y="72" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="42" font-weight="750" letter-spacing="1.5" fill="#E6E8EB">ARCANEX</text>
+  <text x="130" y="102" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="17" font-weight="600" letter-spacing="7" fill="#5EEAD4">CRM</text>
+</svg>

@@ -1,0 +1,140 @@
+# Self-host kit — Arcanex CRM
+
+This directory installs and operates Arcanex CRM on a Linux server with Docker.
+The kit works on AMD64 and ARM64 and is not tied to a hosting provider.
+
+> Prerequisites: a Linux server (Ubuntu 22.04/24.04 recommended), Docker with the
+> Compose plugin, git, curl, openssl, a public domain, and either a Supabase
+> project or a same-server Supabase deployment. Minimum 2 vCPU / 4 GB RAM;
+> 8 GB RAM and 40+ GB disk are recommended for production.
+
+## First install
+
+From the repository root on the server:
+
+```bash
+bash selfhost-kit/install.sh
+```
+
+The installer asks only for values it cannot discover: domain, Supabase
+credentials, AI provider (optional), and the first administrator account. It
+generates secrets, writes `.env`, starts the stack, and verifies health.
+
+### Non-interactive install
+
+```bash
+cp .env.selfhost.example .env
+# edit .env
+bash selfhost-kit/install.sh --yes
+```
+
+Never commit `.env`, dumps, credentials or customer data.
+
+### Omit the host-side clone
+
+An already installed server can pull the published images directly. Use a
+versioned tag, not a floating tag:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env pull
+docker compose -f docker-compose.prod.yml --env-file .env up -d
+```
+
+## Server that already has a reverse proxy
+
+If the server already uses ports 80/443 (Hostinger, Coolify, Dokploy, CapRover,
+Traefik, nginx-proxy-manager), pass the matching overlay together with the base
+compose file:
+
+```bash
+docker compose -f docker-compose.prod.yml -f docker-compose.traefik.yml --env-file .env up -d app
+```
+
+Omitting the overlay recreates the container without routing labels; the host
+proxy then returns 404 even though the container is healthy. Check that
+`https://<domain>/` returns 200 and `https://<domain>/app` returns 307.
+
+For a server behind NAT, use the Cloudflare tunnel overlay instead:
+
+```bash
+docker compose -f docker-compose.prod.yml -f docker-compose.cloudflared.yml --env-file .env up -d
+```
+
+## Supabase
+
+Two supported paths:
+
+1. **Hosted Supabase project** — create a project, enable the required
+   extensions (`vector`, `citext`, `pg_trgm`, `pgcrypto`, `uuid-ossp`) and use
+   the session pooler connection string. The installer validates the connection.
+2. **Supabase on the same server** — `selfhost-kit/install-single-server.sh`
+   provisions the database and the application stack. This path needs more RAM
+   and disk and is intended for new installations only.
+
+Apply `supabase/baseline.sql`, not the historical migration chain. The baseline
+is the supported fresh-install artifact.
+
+## Operations
+
+| Script | Purpose |
+|---|---|
+| `install.sh` | Install or reconfigure the stack |
+| `update.sh` | Back up, pull a versioned release, re-apply the baseline, verify health, roll back on failure |
+| `backup.sh` | Database dump, WhatsApp session snapshot and attachments |
+| `restore.sh` | Restore a backup into an empty database |
+| `healthcheck.sh` | Diagnose the running stack |
+| `diagnostico.sh` | Collect diagnostics for support |
+| `agent.sh` | Host-side update/heartbeat agent used by the update screen |
+| `change-email.sh` | Change the owner's login e-mail |
+| `reset-mfa.sh` | Reset MFA for the owner account |
+| `start.sh` | Interactive pre-install guidance |
+| `uninstall-docker.sh` | Remove only this Compose project's containers, volumes and networks |
+
+Updates require a published image for the target architecture. The update path
+backs up the database before touching it, checks that policy/isolation objects
+survived, and restores the previous image if health checks fail. A failed
+database update is **not** automatically rolled back; restore from the backup if
+the post-check fails.
+
+## Disk, retention and images
+
+Backups are kept per destination by count (`BACKUP_KEEP`, default 14). The
+update script prunes old images but never removes volumes or unrelated Docker
+resources. Run `df -h` before an update on a small disk.
+
+## Security notes
+
+- Backups are written with owner-only permissions but are **not encrypted** by
+  default. Protect the host and copy backups to storage you control.
+- Telemetry is disabled unless the operator configures their own Sentry DSN.
+- Keep `INTERNAL_SECRET`, Supabase service credentials and AI keys out of
+  shell history, issues and logs.
+- Verify that `https://<domain>/app` returns 307 after every deploy; a 200 for `/`
+  alone does not prove the application is behind the proxy.
+
+## Support
+
+Use GitHub Discussions for installation questions and the issue tracker for
+reproducible defects. Report security issues privately through GitHub Security
+Advisories; see [`../SECURITY.md`](../SECURITY.md).
+
+
+## Custom Caddy sites
+
+The Caddy container imports every file in `caddy-sites/`. To add a site without
+editing a versioned file:
+
+```bash
+cat > caddy-sites/example.caddy <<'CADDY'
+example.com {
+  reverse_proxy app:3000
+}
+CADDY
+docker compose -f docker-compose.prod.yml exec caddy caddy validate --config /etc/caddy/Caddyfile
+docker compose -f docker-compose.prod.yml exec caddy caddy reload --config /etc/caddy/Caddyfile
+```
+
+Attach the extra service to the Compose network named
+`<nome-do-projeto>_caddy-sites` so the Caddy container can resolve it. Do not
+attach it to the CRM's internal network and do not publish a second port for the
+application: the Caddy proxy is the only public HTTP entry point.

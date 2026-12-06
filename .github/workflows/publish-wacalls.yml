@@ -1,0 +1,80 @@
+name: publish-wacalls
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/wacalls
+          platforms: linux/${{ matrix.arch }}
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/arcanex-wacalls:${{ github.ref_name }}-${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.title=Arcanex CRM WaCalls
+            org.opencontainers.image.description=Optional WhatsApp voice-call bridge built from public MIT source
+
+  merge:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Merge amd64 and arm64 manifests
+        run: |
+          set -euo pipefail
+          base="ghcr.io/${{ github.repository_owner }}/arcanex-wacalls"
+          ver="${{ github.ref_name }}"
+          docker buildx imagetools create \
+            -t "${base}:${ver}" \
+            -t "${base}:stable" \
+            "${base}:${ver}-amd64" \
+            "${base}:${ver}-arm64"
+          docker buildx imagetools inspect "${base}:${ver}" --format '{{json .Manifest}}' > /tmp/manifest.json
+          grep -q 'linux/amd64' /tmp/manifest.json
+          grep -q 'linux/arm64' /tmp/manifest.json
+          echo "published ${base}:${ver} with linux/amd64 and linux/arm64"
+      - name: Smoke-test the published image
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${{ github.repository_owner }}/arcanex-wacalls:${{ github.ref_name }}-amd64"
+          docker pull "$image"
+          docker run -d --name wacalls-smoke             -e WACALLS_ADMIN_USER=admin             -e WACALLS_ADMIN_PASSWORD=smoke-password             -p 18080:8080 "$image"
+          for i in $(seq 1 20); do
+            if curl -fsS --max-time 2 http://127.0.0.1:18080/healthz; then break; fi
+            sleep 1
+          done
+          test "$(docker inspect --format '{{.State.Health.Status}}' wacalls-smoke)" = "healthy"
+          docker rm -f wacalls-smoke

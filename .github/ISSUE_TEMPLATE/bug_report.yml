@@ -1,0 +1,43 @@
+name: Bug report
+description: Something broke or does not behave as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting. For **security vulnerabilities**, do not open an
+        issue — use [private vulnerability reporting](https://github.com/s-actom/arcanex-crm/security/advisories/new).
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected instead.
+      placeholder: Clicking X on screen Y produces Z instead of W.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open '...'
+        2. Click '...'
+        3. See the error
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Node and pnpm versions, OS, and where it runs (local / self-hosted).
+      placeholder: |
+        Node 22.x · pnpm 9.15.9 · Ubuntu 24.04 · self-host via selfhost-kit
+        /api/v1/health output: ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshot
+      description: Relevant stack trace or output. Remove personal data and secrets.
+      render: shell

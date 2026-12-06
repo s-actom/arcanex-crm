@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="Arcanex CRM">
+  <rect width="96" height="96" rx="22" fill="#0B0D0F"/>
+  <path d="M24 76 48 28l24 48" fill="none" stroke="#F3EFE6" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M37 60h22" stroke="#14B8A6" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="48" cy="28" r="5.5" fill="#5EEAD4"/>
+</svg>

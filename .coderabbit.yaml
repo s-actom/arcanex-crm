@@ -1,0 +1,20 @@
+# CodeRabbit repository policy — Arcanex CRM
+#
+# Automatic reviews are disabled to protect the maintainer's CodeRabbit quota.
+# CodeRabbit stays installed and may be invoked on demand by the maintainer
+# only. Do not re-enable automatic reviews without explicit written approval.
+#
+# Reference: https://docs.coderabbit.ai/reference/configuration
+language: "en-US"
+
+reviews:
+  auto_review:
+    enabled: false
+    drafts: false
+  high_level_summary: false
+  poem: false
+  request_changes_workflow: false
+  review_status: false
+
+chat:
+  auto_reply: false

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/s-actom/arcanex-crm/discussions
+    about: Setup questions, ideas and showcases belong in Discussions.
+  - name: Security vulnerability
+    url: https://github.com/s-actom/arcanex-crm/security/advisories/new
+    about: Private report — never open a public issue for a security flaw.

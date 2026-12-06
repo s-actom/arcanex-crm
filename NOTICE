@@ -1,0 +1,31 @@
+# NOTICE — Arcanex CRM
+
+Arcanex CRM is an independent open-source project distributed under the MIT License.
+
+## Original work
+
+The original DeskcommCRM source is:
+
+- Copyright (c) 2026 Rafael Melgaço
+- Licensed under the MIT License (see [LICENSE](LICENSE))
+- Source: https://github.com/melgarafael/DeskcommCRM
+- Imported baseline: commit `0e2c123efc4792c0a8fa60e623e185cef40f3928`, release `v1.138.0`
+
+The MIT copyright notice and permission notice are retained in [LICENSE](LICENSE). Historical commit authorship is preserved in the Git history.
+
+## Modifications
+
+Arcanex CRM modifications are Copyright (c) 2026 the Arcanex CRM contributors and are distributed under the same MIT License unless a file states otherwise.
+
+## Third-party components and notices
+
+- **WaCalls** — WhatsApp voice-call bridge by JotaDev66 and contributors. Upstream declares the MIT License: https://github.com/JotaDev66/WaCalls. The maintained public fork is https://github.com/DeskLabs-OpenSource/WaCalls. Arcanex builds and publishes its own image from the public source; the upstream license and attribution must be retained in any redistribution. Verify the source repository's license file at the pinned commit before publishing a new image.
+- **WAHA** — WhatsApp HTTP API by Devlikeapro. WAHA is a separate third-party product and is not redistributed by this repository; the deployment references a pinned upstream image. Operators are responsible for complying with WAHA's license and terms, including any Plus/commercial terms.
+- **Supabase**, **PostgreSQL**, **pgvector**, **Redis**, **Caddy**, **Asterisk**, **Next.js**, **React**, **shadcn/ui**, **Tailwind CSS**, **Zod**, **Vitest**, **Playwright**, **Sentry SDK**, **AI SDK providers** and other dependencies are separate projects under their own licenses. Dependency licenses are recorded in the generated SBOM for each release.
+- **Fonts** — the fonts in `app/fonts/` are distributed under the SIL Open Font License 1.1; see [`app/fonts/OFL.txt`](app/fonts/OFL.txt) and [`app/fonts/README.md`](app/fonts/README.md).
+- **Contributor Covenant** — the Code of Conduct is adapted from Contributor Covenant v2.1 (CC BY 4.0), as stated in [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- **All Contributors** — contributor attribution data is derived from the upstream `.all-contributorsrc` and `.mailmap`; it is preserved for authorship attribution.
+
+## No endorsement
+
+Arcanex CRM is not affiliated with, sponsored by or endorsed by the original DeskcommCRM maintainers, HostGator, Meta, WhatsApp, WAHA, Supabase, OpenAI, Anthropic, Google, OpenRouter or any other provider mentioned in the documentation. All third-party trademarks remain the property of their respective owners.
