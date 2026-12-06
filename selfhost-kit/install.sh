@@ -315,11 +315,10 @@ v_hex() {
 # Aceita o código e o número da opção, porque quem lê "1) Português" digita "1".
 v_locale() {
   case "$1" in
-    ''|pt-BR|es) return 0;;
-    1) return 0;;
-    2) return 0;;
+    ''|en|pt-BR|es) return 0;;
+    1|2|3) return 0;;
   esac
-  echo "$(t "Escolha 1 (Português) ou 2 (Español) — ou Enter para Português")"
+  echo "$(t "Escolha 1 (English), 2 (Português) ou 3 (Español) — ou Enter para English")"
   return 1
 }
 
