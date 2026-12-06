@@ -4042,6 +4042,27 @@ setup_update_agent_cron() {
 # banco (private.app_secrets, migration 0041). Idempotente: reusa a chave do
 # .env se existir (trocá-la invalidaria dados já cifrados); gera se ausente e
 # appenda ao .env. Chamada por install.sh e update.sh APÓS aplicar o baseline.
+ensure_next_actions_key() {
+  # Next.js uses this key to encrypt Server Function closure/bound arguments.
+  # The key embedded in a public prebuilt image is not a per-installation
+  # secret; the runtime env var overrides it without a rebuild. Generate one
+  # per installation and keep it across updates/backups.
+  local envfile="${1:-.env}" key bytes
+  key="$(grep -E '^NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=' "$envfile" 2>/dev/null | head -1 | cut -d= -f2- | tr -d "'\"" || true)"
+  if [ -z "$key" ]; then
+    key="$(openssl rand -base64 32 | tr -d '\n')"
+    printf '\n# Next.js Server Actions closure encryption; generated once per installation.\nNEXT_SERVER_ACTIONS_ENCRYPTION_KEY=%s\n' "$key" >> "$envfile"
+    chmod 600 "$envfile" 2>/dev/null || true
+    c_grn "$(t "✓ chave de cifra das Server Actions gerada e gravada no .env")"
+  else
+    bytes="$(printf '%s' "$key" | openssl base64 -d -A 2>/dev/null | wc -c | tr -d ' ')"
+    if [ "$bytes" != "32" ]; then
+      die "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY inválida no .env (esperado base64 de 32 bytes); corrija ou remova a linha para gerar outra."
+    fi
+  fi
+  export NEXT_SERVER_ACTIONS_ENCRYPTION_KEY="$key"
+}
+
 ensure_encryption_key() {
   local envfile="${1:-.env}"
   local key="${NUVEMSHOP_OAUTH_ENCRYPTION_KEY:-}"

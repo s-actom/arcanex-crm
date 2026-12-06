@@ -173,6 +173,10 @@ fi
 # tela nunca ligaria justamente em quem já está em dia. É idempotente.
 setup_update_agent_cron
 
+# Must exist before the first `up -d` so a new app never falls back to the
+# build-embedded key. The helper preserves an existing key.
+ensure_next_actions_key .env
+
 # ── 0+. O par VAPID também em quem não vai atualizar nada ───────────────────
 # A tela de Notificações manda rodar a atualização, sem --force. Quem já está na
 # última versão sai pela saída "nada a atualizar" logo abaixo, e quem segue a

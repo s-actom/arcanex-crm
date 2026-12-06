@@ -1573,6 +1573,7 @@ gen_b64() { openssl rand -base64 32; }
 : "${IMPERSONATE_COOKIE_SECRET:=$(gen_hex)}"
 : "${LGPD_SIGNING_KEY:=$(gen_hex)}"
 : "${WAHA_HMAC_SECRET:=$(gen_hex)}"
+: "${NEXT_SERVER_ACTIONS_ENCRYPTION_KEY:=$(gen_b64)}"
 : "${SRH_TOKEN:=$(gen_hex)}"
 : "${WAHA_API_KEY:=$(gen_hex)}"
 # Chamada de voz (spec 18). Gerados SEMPRE, mesmo com a feature desligada: o
@@ -1967,6 +1968,8 @@ esac
   envq WAHA_API_KEY "$WAHA_API_KEY"
   envq WAHA_API_KEY_SHA512 "$WAHA_API_KEY_SHA512"
   envq WAHA_HMAC_SECRET "$WAHA_HMAC_SECRET"
+  printf '# Next.js Server Actions closure encryption; generated once per installation.\n'
+  envq NEXT_SERVER_ACTIONS_ENCRYPTION_KEY "$NEXT_SERVER_ACTIONS_ENCRYPTION_KEY"
   printf '# Chamada de voz WhatsApp (spec 18) — DESLIGADA. Ligá-la vincula um SEGUNDO\n'
   printf '# aparelho ao mesmo número que já atende, por um caminho que não é o oficial:\n'
   printf '# o risco é a CONTA ser bloqueada. Para ligar: COMPOSE_PROFILES=voz e\n'
