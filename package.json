@@ -1,6 +1,6 @@
 {
   "name": "arcanex-crm",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Arcanex CRM — sistema operacional de vendas open source com agentes de IA nativos e WhatsApp (WAHA). Self-hosted, multi-tenant, LGPD by-design.",
   "engines": {

@@ -30,7 +30,7 @@ The AI runtime is a prompt, retrieval and tool system. It does **not** train or 
 
 ## Status
 
-`v1.0.0` is the first independent Arcanex release, based on DeskcommCRM `v1.138.0` (`0e2c123e`). The product surface is preserved; the identity, distribution, telemetry and documentation are being migrated to Arcanex. The authoritative test evidence is in [the final report](docs/reports) as it is produced — no capability is marked as validated without an execution record.
+`v1.0.1` is the current security patch of the independent Arcanex line, based on DeskcommCRM `v1.138.0` (`0e2c123e`). The v1.0.0 release remains available and immutable. The product surface is preserved; the identity, distribution, telemetry and documentation are being migrated to Arcanex. The authoritative test evidence is in [the final report](docs/reports) as it is produced — no capability is marked as validated without an execution record.
 
 Known limitations are tracked openly, including: no Meta WhatsApp calling API integration, no per-tool human approval, partial production evidence for the voice profiles, and English UI coverage still being completed.
 

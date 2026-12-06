@@ -17,6 +17,37 @@ The independent line starts at `1.0.0`; the upstream baseline is `1.138.0`
 - International onboarding for currency, locale, time zone, phone country and tax identifiers.
 - Signed/pinned distribution and encrypted backup option.
 
+## [1.0.1] — 2026-12-06
+
+### ⚠️ Requires attention
+
+- v1.0.1 generates an installation-specific Server Actions encryption key.
+  Existing installations receive it on the next `update.sh`; a fresh install
+  receives it from `install.sh`.
+- The public v1.0.0 image contains Next.js build-time Server Actions and Preview
+  Mode keys. No exploitable consumer was found in this app; see
+  [docs/security/nextjs-build-keys.md](docs/security/nextjs-build-keys.md).
+- Upgrade to v1.0.1. Do not overwrite the immutable v1.0.0 image tags.
+
+### Security
+
+- Generate `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` per installation, preserve it on
+  update, and pass it to the app at runtime.
+- Add a source regression test and an image gate that fail if the runtime key is
+  baked into the image, a build key reaches browser static assets, a dotenv file
+  enters the image, or the app starts using bound Server Actions or Preview/Draft
+  Mode.
+- Publish the evidence-based assessment, residual risk and containment guidance
+  for the v1.0.0 images.
+
+### Fixed
+
+- Remove inherited historical release tags from the shell/database isolation
+  gates.
+- Keep the fresh-onboarding E2E suite in Portuguese and allow English in the
+  bootstrap owner script.
+- Align the remaining English-default locale tests.
+
 ## [1.0.0] — 2026-12-06
 
 ### ⚠️ Requires attention

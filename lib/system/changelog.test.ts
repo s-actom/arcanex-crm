@@ -109,13 +109,13 @@ Novo`;
     expect(section?.requiresAttention).toContain("Mais informação");
   });
 
-  it("lê CHANGELOG.md real e encontra 1.0.0 com requiresAttention", () => {
+  it("lê CHANGELOG.md real e encontra 1.0.1 com requiresAttention", () => {
     // Sem try/catch: se falhar, é informação crítica, não ruído.
     // Usa __dirname do teste, não process.cwd() que é frágil.
     const realChangelog = readFileSync(join(__dirname, "../../CHANGELOG.md"), "utf8");
-    const section = extractChangelogSection(realChangelog, "1.0.0");
+    const section = extractChangelogSection(realChangelog, "1.0.1");
     expect(section).not.toBeNull();
-    expect(section?.version).toBe("1.0.0");
+    expect(section?.version).toBe("1.0.1");
     // No CHANGELOG real, linha 76 tem "### ⚠️ Requer atenção" com conteúdo
     expect(section?.requiresAttention).not.toBeNull();
   });
@@ -130,7 +130,7 @@ Novo`;
 
   it("body NÃO contém o bloco de atenção do CHANGELOG.md real (heading)", () => {
     const realChangelog = readFileSync(join(__dirname, "../../CHANGELOG.md"), "utf8");
-    const section = extractChangelogSection(realChangelog, "1.0.0");
+    const section = extractChangelogSection(realChangelog, "1.0.1");
     expect(section?.requiresAttention).toContain("Node 22 is required");
     expect(section?.body).not.toContain("Node 22 is required");
     expect(section?.body).not.toContain("Requer atenção");
@@ -156,7 +156,7 @@ describe("markdownParaTextoSimples", () => {
   const realChangelog = readFileSync(join(__dirname, "../../CHANGELOG.md"), "utf8");
 
   it("limpa negrito e crase do bloco de atenção real, sem sumir com o conteúdo", () => {
-    const section = extractChangelogSection(realChangelog, "1.0.0");
+    const section = extractChangelogSection(realChangelog, "1.0.1");
     const limpo = markdownParaTextoSimples(section!.requiresAttention!);
     expect(limpo).not.toMatch(/[*`#]/);
     expect(limpo).toContain("Node 22 is required for development.");
@@ -165,7 +165,7 @@ describe("markdownParaTextoSimples", () => {
   });
 
   it("limpa heading e crase do corpo real (várias seções, várias listas)", () => {
-    const section = extractChangelogSection(realChangelog, "1.0.0");
+    const section = extractChangelogSection(realChangelog, "1.0.1");
     const limpo = markdownParaTextoSimples(section!.body);
     expect(limpo).not.toMatch(/[*`#]/);
     expect(limpo).toContain("Platform");
