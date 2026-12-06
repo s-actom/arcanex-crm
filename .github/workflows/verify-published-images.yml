@@ -68,11 +68,13 @@ jobs:
             -p 18080:8080 "$image"
           trap 'docker rm -f wacalls-verify >/dev/null 2>&1 || true' EXIT
           ready=no
-          for _ in $(seq 1 30); do
-            if curl -fsS --max-time 2 http://127.0.0.1:18080/healthz >/dev/null; then ready=yes; break; fi
+          for _ in $(seq 1 60); do
+            health="$(docker inspect --format '{{.State.Health.Status}}' wacalls-verify 2>/dev/null || true)"
+            if [ "$health" = healthy ] && curl -fsS --max-time 2 http://127.0.0.1:18080/healthz >/dev/null; then
+              ready=yes
+              break
+            fi
             sleep 1
           done
-          [ "$ready" = yes ] || { docker logs wacalls-verify 2>&1 | tail -30; exit 1; }
-          [ "$(docker inspect --format '{{.State.Health.Status}}' wacalls-verify)" = healthy ] \
-            || { docker inspect --format '{{json .State.Health}}' wacalls-verify; exit 1; }
+          [ "$ready" = yes ] || { docker logs wacalls-verify 2>&1 | tail -30; docker inspect --format '{{json .State.Health}}' wacalls-verify; exit 1; }
           echo "WaCalls ${ARCH} healthy"
