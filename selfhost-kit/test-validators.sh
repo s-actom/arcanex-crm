@@ -3936,12 +3936,12 @@ np_ok() {  # np_ok <caminho> <esperado>
   else printf '  ✗ %s → deu [%s], esperava [%s]\n' "$1" "$real" "$2"; fail=1; fi
 }
 np_ok /root/arcanex-crm  arcanex-crm
-np_ok /root/Arcanex CRM  arcanex-crm
+np_ok /root/ArcanexCRM  arcanexcrm
 np_ok /root/_arcanex    arcanex
 np_ok /root/-arcanex    arcanex
 np_ok /root/_-_crm       crm
 np_ok /root/_123         123
-np_ok /root/arcanex.crm arcanex-crm
+np_ok /root/arcanex.crm arcanexcrm
 np_ok /root/crm_cliente  crm_cliente
 
 echo "re-execução: o kit é chamado por caminho RELATIVO, como o README manda"

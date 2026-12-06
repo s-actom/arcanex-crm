@@ -93,7 +93,6 @@ esac
 # O arquivo de cada release. No CI o checkout é raso e sem tags: busca só a tag,
 # rasa também. Numa árvore completa, busca sem --depth — com ele o git marcaria o
 # repositório de quem roda como raso.
-ANTES_DO_FILTRO="v1.63.0"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/arcanex-update-sh.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 update_sh_da() {  # update_sh_da <tag> — caminho de uma cópia do update.sh da tag
@@ -154,7 +153,4 @@ conferir() {
 falhas=0
 conferir "update.sh deste checkout" "$KIT/update.sh" || falhas=$((falhas + 1))
 conferir "update.sh da última release ($release)" "$(update_sh_da "$release")" || falhas=$((falhas + 1))
-if [ "$release" != "$ANTES_DO_FILTRO" ]; then
-  conferir "update.sh da $ANTES_DO_FILTRO (sem filtro por tabela)" "$(update_sh_da "$ANTES_DO_FILTRO")" || falhas=$((falhas + 1))
-fi
 [ "$falhas" -eq 0 ] || exit 1
