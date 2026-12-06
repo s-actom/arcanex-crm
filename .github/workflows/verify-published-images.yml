@@ -1,0 +1,78 @@
+name: verify-published-images
+
+# Manual verification of already-published immutable images. It never rebuilds,
+# retags or moves stable; it only proves what a self-hoster pulls.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Image tag to verify (e.g. 1.0.1)"
+        required: true
+        default: "1.0.1"
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Both architectures are present in every multi-arch image
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          for image in arcanex-crm arcanex-crm-worker arcanex-crm-scheduler arcanex-crm-voice-agent; do
+            for tag in "$TAG" stable; do
+              ref="ghcr.io/s-actom/${image}:${tag}"
+              json="$(docker manifest inspect "$ref")"
+              jq -e '.manifests | map(.platform.architecture) | (index("amd64") != null and index("arm64") != null)' >/dev/null <<<"$json" \
+                || { echo "::error::${ref} is missing amd64 or arm64"; exit 1; }
+              echo "ok ${ref} amd64+arm64"
+            done
+          done
+          for tag in "v${TAG}" stable; do
+            ref="ghcr.io/s-actom/arcanex-wacalls:${tag}"
+            json="$(docker manifest inspect "$ref")"
+            jq -e '.manifests | map(.platform.architecture) | (index("amd64") != null and index("arm64") != null)' >/dev/null <<<"$json" \
+              || { echo "::error::${ref} is missing amd64 or arm64"; exit 1; }
+            echo "ok ${ref} amd64+arm64"
+          done
+
+  wacalls-smoke:
+    name: WaCalls smoke (${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - name: Pull the architecture-specific image
+        env:
+          TAG: ${{ inputs.tag }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          docker pull "ghcr.io/s-actom/arcanex-wacalls:v${TAG}-${ARCH}"
+      - name: Boot and hit /healthz
+        env:
+          TAG: ${{ inputs.tag }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/s-actom/arcanex-wacalls:v${TAG}-${ARCH}"
+          docker run -d --name wacalls-verify \
+            -e WACALLS_ADMIN_USER=admin \
+            -e WACALLS_ADMIN_PASSWORD=verify-only \
+            -p 18080:8080 "$image"
+          trap 'docker rm -f wacalls-verify >/dev/null 2>&1 || true' EXIT
+          ready=no
+          for _ in $(seq 1 30); do
+            if curl -fsS --max-time 2 http://127.0.0.1:18080/healthz >/dev/null; then ready=yes; break; fi
+            sleep 1
+          done
+          [ "$ready" = yes ] || { docker logs wacalls-verify 2>&1 | tail -30; exit 1; }
+          [ "$(docker inspect --format '{{.State.Health.Status}}' wacalls-verify)" = healthy ] \
+            || { docker inspect --format '{{json .State.Health}}' wacalls-verify; exit 1; }
+          echo "WaCalls ${ARCH} healthy"
