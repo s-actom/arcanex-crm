@@ -1734,18 +1734,18 @@ dec_ok "Caddy de OUTRO Arcanex → bloqueia" bloqueia "80 e 443" "outro"     "cr
 # projeto do compose é o basename da pasta, e toda cópia do repo se chama
 # Arcanex CRM. Medido numa VPS de produção em 2026-08-24: a instalação de uma
 # aula em /root/apagar7/Arcanex CRM viu o Caddy da produção em
-# /root/Arcanex CRM com o MESMO projeto `arcanex-crm`, concluiu "é a
+# /root/ArcanexCRM com o MESMO projeto `arcanex-crm`, concluiu "é a
 # re-execução" e subiu por cima — trocando o banco do CRM no ar sem um aviso.
 # Quem distingue as duas é a ÁRVORE (label com.docker.compose.project.working_dir),
 # não o nome.
 dec_ok "cópia irmã: mesmo projeto, OUTRA árvore → bloqueia" \
   bloqueia "80 e 443" "arcanex-crm" "arcanex-crm" "caddy:2-alpine" "arcanex-crm-caddy-1" \
-  "/root/Arcanex CRM" "/root/apagar7/Arcanex CRM"
+  "/root/ArcanexCRM" "/root/apagar7/Arcanex CRM"
 # O outro lado da mesma moeda: re-execução DE VERDADE é mesma árvore, e tem de
 # seguir passando (é o caminho que o kit manda usar para corrigir uma resposta).
 dec_ok "re-execução real: mesmo projeto, MESMA árvore → segue" \
   caddy "80 e 443" "arcanex-crm" "arcanex-crm" "caddy:2-alpine" "arcanex-crm-caddy-1" \
-  "/root/Arcanex CRM" "/root/Arcanex CRM"
+  "/root/ArcanexCRM" "/root/ArcanexCRM"
 # Contêiner sem o label de árvore (não foi o compose que criou, ou é antigo):
 # não dá para afirmar que é cópia irmã, e fechar aqui quebraria re-execução
 # legítima. Mantém o comportamento anterior — a varredura de portas continua
@@ -2433,7 +2433,7 @@ STUB
   # acontece no install; se ela sumir, `APP_LOCALE=2` chega ao banco e o
   # resolvedor de idioma o descarta em silêncio, deixando tudo em português
   # depois de a pessoa ter escolhido espanhol.
-  saida="$(rodar install.sh "" "" "$(fila_com "$RESTO_DAS_PERGUNTAS" "$POSICAO_DO_IDIOMA" 2)")"
+  saida="$(rodar install.sh "" "" "$(fila_com "$RESTO_DAS_PERGUNTAS" "$POSICAO_DO_IDIOMA" 3)")"
   chegou_na_deteccao || exit 1
   idioma_gravado="$(valor_no_env "$VPS_PROJ/.env" APP_LOCALE)"
   if [ "$idioma_gravado" != "es" ]; then
@@ -2442,10 +2442,10 @@ STUB
     printf '     esperava [es]. Três pontos produzem o mesmo sintoma:\n'
     printf '       (a) o campo APP_LOCALE em FIELDS — sem ele a pergunta não existe;\n'
     printf '       (b) o `envq APP_LOCALE` no bloco que fecha com `} > .env`;\n'
-    printf '       (c) a conversão 1/2 → pt-BR/es logo antes do envq — sem ela grava "2".\n'
+    printf '       (c) a conversão 1/2/3 → en/pt-BR/es logo antes do envq — sem ela grava "2".\n'
     exit 1
   fi
-  printf '  ✓ o idioma respondido (2) chega ao .env como código (%s)\n' "$idioma_gravado"
+  printf '  ✓ o idioma respondido (3) chega ao .env como código (%s)\n' "$idioma_gravado"
 ) || fail=1
 rm -rf "$TMP3B"
 
@@ -3025,12 +3025,12 @@ echo "integração: instalar de uma CÓPIA IRMÃ, com o CRM já no ar (2026-08-2
 # teste só da função fica verde enquanto o produto instala por cima da produção.
 #
 # A VPS deste teste é a que aconteceu de verdade: um Arcanex CRM no ar em
-# /root/Arcanex CRM (Caddy publicando 80/443, projeto `arcanex-crm`), e o
+# /root/ArcanexCRM (Caddy publicando 80/443, projeto `arcanex-crm`), e o
 # instalador rodando de OUTRA cópia — cuja pasta também se chama Arcanex CRM,
 # então o projeto colide e a versão anterior dizia "é a re-execução, siga".
 TMP_IRMA="$(mktemp -d)"
 (
-  montar_vps "$TMP_IRMA" "Arcanex CRM" <<'STUB'
+  montar_vps "$TMP_IRMA" "ArcanexCRM" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$DOCKER_LOG"
 case "$1" in
@@ -3040,10 +3040,10 @@ case "$1" in
   # O Caddy da instalação que está NO AR, com o MESMO nome de projeto.
   ps)      for a in "$@"; do [ "$a" = "network=host" ] && em_host=1; done
            [ "${em_host:-0}" = 1 ] && exit 0
-           printf 'arcanex-crm-caddy-1|arcanex-crm|caddy:2-alpine|0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp\n'
+           printf 'arcanexcrm-caddy-1|arcanexcrm|caddy:2-alpine|0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp\n'
            exit 0 ;;
   # A árvore que pariu aquele contêiner — o dado que separa irmã de re-execução.
-  inspect) case "$*" in *working_dir*) printf '/root/Arcanex CRM\n' ;; esac; exit 0 ;;
+  inspect) case "$*" in *working_dir*) printf '/root/ArcanexCRM\n' ;; esac; exit 0 ;;
   network) case "$2" in inspect) exit 1 ;; esac; exit 0 ;;
 esac
 exit 0
@@ -3060,7 +3060,7 @@ STUB
     printf '     últimas linhas: %s\n' "$(printf '%s' "$saida" | tail -3 | tr '\n' ' ')"; exit 1
   fi
   # 2. Nomeia a árvore do OUTRO — sem isso quem lê não sabe qual pasta usar.
-  if ! grep -q '/root/Arcanex CRM' <<<"$saida"; then
+  if ! grep -q '/root/ArcanexCRM' <<<"$saida"; then
     printf '  ✗ a recusa não diz ONDE está a instalação que já existe\n'; exit 1
   fi
   # 3. Ensina a saída acionável (atualizar a que existe).
@@ -3086,7 +3086,7 @@ case "\$1" in
   run)     case "\$*" in *--entrypoint*) exit 1 ;; esac; exit 0 ;;
   ps)      for a in "\$@"; do [ "\$a" = "network=host" ] && em_host=1; done
            [ "\${em_host:-0}" = 1 ] && exit 0
-           printf 'arcanex-crm-caddy-1|arcanex-crm|caddy:2-alpine|0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp\n'
+           printf 'arcanexcrm-caddy-1|arcanexcrm|caddy:2-alpine|0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp\n'
            exit 0 ;;
   inspect) case "\$*" in *working_dir*) printf '%s\n' "$VPS_PROJ" ;; esac; exit 0 ;;
   network) case "\$2" in inspect) exit 1 ;; esac; exit 0 ;;
