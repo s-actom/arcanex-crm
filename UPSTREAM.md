@@ -27,7 +27,7 @@ Arcanex CRM is an independent open-source project hosted at `https://github.com/
 ## What is preserved for compatibility and legal compliance
 
 - The MIT license and original copyright notice.
-- Historical Git authorship and tags.
+- Historical Git authorship and tags, preserved in the offline recovery archive rather than in the public history.
 - Third-party licenses and notices.
 - Database and API contracts where renaming would break installed data or integrations.
 - The documented baseline-based database installation path.
