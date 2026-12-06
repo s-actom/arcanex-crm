@@ -257,7 +257,7 @@ print(c["networks"].get("arcanex_proxy",{}).get("name",""))
 print(g["labels"]["traefik.docker.network"])
 print(",".join("%s:%s" % (p.get("host_ip",""), p.get("published","")) for p in g.get("ports",[])))' 2>/dev/null)"
   check "bridge: o Envoy entra também na rede do proxy" \
-    igual "$(sed -n 1p <<<"$ponte")" "default,arcanex_private,arcanex_proxy"
+    igual "$(sed -n 1p <<<"$ponte")" "arcanex_private,arcanex_proxy,default"
   check "bridge: a rede do proxy é a exportada (TRAEFIK_NETWORK)" igual "$(sed -n 2p <<<"$ponte")" coolify
   check "bridge: o Traefik procura o Envoy na rede dele" igual "$(sed -n 3p <<<"$ponte")" coolify
   check "bridge: a porta do host sai do API_GW_HTTP_PORT, só no loopback" \
