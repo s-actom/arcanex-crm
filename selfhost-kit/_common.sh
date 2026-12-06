@@ -4038,10 +4038,9 @@ setup_update_agent_cron() {
   c_grn "$(t "✓ atualização pela tela ativa (agente a cada 5 minutos)")"
 }
 
-# Garante a chave de cifra dos segredos (webhooks/Nuvemshop) e a semeia no
-# banco (private.app_secrets, migration 0041). Idempotente: reusa a chave do
-# .env se existir (trocá-la invalidaria dados já cifrados); gera se ausente e
-# appenda ao .env. Chamada por install.sh e update.sh APÓS aplicar o baseline.
+# Next.js Server Actions key. The public image necessarily contains the build
+# key; a runtime env var overrides it for request-time closure encryption
+# without rebuilding. Generate one per installation and preserve it.
 ensure_next_actions_key() {
   # Next.js uses this key to encrypt Server Function closure/bound arguments.
   # The key embedded in a public prebuilt image is not a per-installation
@@ -4062,6 +4061,11 @@ ensure_next_actions_key() {
   fi
   export NEXT_SERVER_ACTIONS_ENCRYPTION_KEY="$key"
 }
+
+# Garante a chave de cifra dos segredos (webhooks/Nuvemshop) e a semeia no
+# banco (private.app_secrets, migration 0041). Idempotente: reusa a chave do
+# .env se existir (trocá-la invalidaria dados já cifrados); gera se ausente e
+# appenda ao .env. Chamada por install.sh e update.sh APÓS aplicar o baseline.
 
 ensure_encryption_key() {
   local envfile="${1:-.env}"
