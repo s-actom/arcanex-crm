@@ -101,7 +101,7 @@ dump_de_mentira() {
 }
 
 # Uma instalação single-server falsa, com o que o install-single-server.sh deixa.
-PROJ="$WORK/root/Arcanex CRM"
+PROJ="$WORK/root/ArcanexCRM"
 SB="$PROJ/.runtime/supabase"
 mkdir -p "$SB/volumes/storage" "$PROJ/backups"
 touch "$PROJ/docker-compose.prod.yml" "$SB/docker-compose.yml"
@@ -111,7 +111,7 @@ env_sb_inicial() {
 }
 env_sb_inicial
 printf '%s\n' 'SINGLE_SERVER="1"' 'SUPABASE_DB_URL="postgresql://postgres:x@supabase-db:5432/postgres"' \
-  'PSQL_DOCKER_NETWORK="arcanex-crm_supabase"' 'NEXT_PUBLIC_SUPABASE_URL="https://crm.exemplo.com"' > "$PROJ/.env"
+  'PSQL_DOCKER_NETWORK="arcanexcrm_supabase"' 'NEXT_PUBLIC_SUPABASE_URL="https://crm.exemplo.com"' > "$PROJ/.env"
 
 # ════════════════════════════════════════════════════════════════════════════
 echo "quem já instalou (modo comum) não muda:"
@@ -194,11 +194,11 @@ check "restore.sh comum não mexe em Storage local" nao_contem "$LOG" 'volumes/s
 # ════════════════════════════════════════════════════════════════════════════
 echo "(a) nome do projeto e dono:"
 check "o Supabase leva o nome do projeto do CRM" \
-  igual "$(PROJECT_DIR="$PROJ" kit 'projeto_do_supabase')" 'arcanex-crm-supabase'
+  igual "$(PROJECT_DIR="$PROJ" kit 'projeto_do_supabase')" 'arcanexcrm-supabase'
 check "COMPOSE_PROJECT_NAME do CRM chega ao Supabase" \
   igual "$(COMPOSE_PROJECT_NAME=arcanex-prod PROJECT_DIR="$PROJ" kit 'projeto_do_supabase')" 'arcanex-prod-supabase'
 
-IRMA="$WORK/root/apagar6/Arcanex CRM"
+IRMA="$WORK/root/apagar6/ArcanexCRM"
 mkdir -p "$IRMA/.runtime/supabase"; touch "$IRMA/.runtime/supabase/docker-compose.yml"
 guarda_sb() { DONOS="$*" PROJECT_DIR="$PROJ" kit 'recusar_supabase_de_outra_arvore' 2>&1; }
 guarda_sb >/dev/null; rc=$?
@@ -207,21 +207,21 @@ guarda_sb "$SB" >/dev/null; rc=$?
 check "Supabase criado por ESTA árvore segue" test "$rc" -eq 0
 saida="$(guarda_sb "$IRMA/.runtime/supabase")"; rc=$?
 check "Supabase de OUTRA árvore viva é recusado" test "$rc" -ne 0
-check "a recusa nomeia o projeto do Supabase" grep -q "arcanex-crm-supabase" <<<"$saida"
+check "a recusa nomeia o projeto do Supabase" grep -q "arcanexcrm-supabase" <<<"$saida"
 guarda_sb "$WORK/root/sumiu/.runtime/supabase" >/dev/null; rc=$?
 check "árvore que já não está no disco não conta como rival" test "$rc" -eq 0
 
 : > "$LOG"
 SMTP_HOST=smtp.do-crm.com PROJECT_DIR="$PROJ" kit 'dc_supabase up -d --wait' >/dev/null
 check "dc_supabase roda na pasta do Supabase" contem "$LOG" "COMPOSE pwd=$SB "
-check "dc_supabase passa o projeto próprio" contem "$LOG" 'projeto=arcanex-crm-supabase'
+check "dc_supabase passa o projeto próprio" contem "$LOG" 'projeto=arcanexcrm-supabase'
 check "dc_supabase não vaza o .env do CRM (SMTP_HOST)" contem "$LOG" 'smtp_host=<ausente>'
 
 check "pausa do banco acha as 3 peças pelo PROJETO, nunca as de outro Supabase" \
-  igual "$(SINGLE_SERVER=1 PROJECT_DIR="$PROJ" ESPERA_PROJETO=arcanex-crm-supabase \
-    PS_SERVICOS='arcanex-crm-supabase-rest-1 rest\narcanex-crm-supabase-db-1 db\narcanex-crm-supabase-studio-1 studio\narcanex-crm-supabase-realtime-1 realtime\n' \
+  igual "$(SINGLE_SERVER=1 PROJECT_DIR="$PROJ" ESPERA_PROJETO=arcanexcrm-supabase \
+    PS_SERVICOS='arcanexcrm-supabase-rest-1 rest\narcanexcrm-supabase-db-1 db\narcanexcrm-supabase-studio-1 studio\narcanexcrm-supabase-realtime-1 realtime\n' \
     PS_NOMES='supabase-rest\n' kit 'supabase_local_containers' | tr '\n' ' ')" \
-  'arcanex-crm-supabase-rest-1 arcanex-crm-supabase-studio-1 arcanex-crm-supabase-realtime-1 '
+  'arcanexcrm-supabase-rest-1 arcanexcrm-supabase-studio-1 arcanexcrm-supabase-realtime-1 '
 
 if [ -n "$DOCKER_REAL" ] && "$DOCKER_REAL" compose version >/dev/null 2>&1; then
   # O compose oficial, reduzido ao que importa: `name:` fixo, container_name
@@ -236,14 +236,14 @@ if [ -n "$DOCKER_REAL" ] && "$DOCKER_REAL" compose version >/dev/null 2>&1; then
   } > "$CFG/docker-compose.yml"
   cp "$KIT_DIR/supabase-single-server.override.yml" "$CFG/docker-compose.arcanex.yml"
   printf '%s\n' 'COMPOSE_FILE=docker-compose.yml:docker-compose.arcanex.yml' \
-    'COMPOSE_PROJECT_NAME=arcanex-crm-supabase' 'SINGLE_SERVER_NETWORK=arcanex-crm_supabase' > "$CFG/.env"
+    'COMPOSE_PROJECT_NAME=arcanexcrm-supabase' 'SINGLE_SERVER_NETWORK=arcanexcrm_supabase' > "$CFG/.env"
   resolvido="$(cd "$CFG" && env -i PATH="$PATH" HOME="$HOME" "$DOCKER_REAL" compose config 2>&1)"; rc=$?
   check "compose aceita o override (docker compose config)" test "$rc" -eq 0
-  check "o projeto é o nosso, não 'supabase'" grep -qx 'name: arcanex-crm-supabase' <<<"$resolvido"
+  check "o projeto é o nosso, não 'supabase'" grep -qx 'name: arcanexcrm-supabase' <<<"$resolvido"
   check "nenhum container_name fixo sobra" bash -c '! grep -q container_name <<<"$1"' _ "$resolvido"
   check "a única porta no host é a do gateway, em loopback" \
     test "$(grep -c 'published:' <<<"$resolvido")" -eq 1 -a "$(grep -c 'host_ip: 127.0.0.1' <<<"$resolvido")" -eq 1
-  check "a rede privada é a desta instalação" grep -q 'name: arcanex-crm_supabase' <<<"$resolvido"
+  check "a rede privada é a desta instalação" grep -q 'name: arcanexcrm_supabase' <<<"$resolvido"
 else
   echo "  - pulado: docker compose ausente (a prova do override roda onde ele existe)"
 fi
@@ -257,7 +257,7 @@ if [ -n "$DOCKER_REAL" ] && "$DOCKER_REAL" compose version >/dev/null 2>&1; then
   CRM="$WORK/crm"; mkdir -p "$CRM"
   cp "$ROOT/docker-compose.prod.yml" "$ROOT/docker-compose.single-server.yml" "$CRM/"
   printf '%s\n' 'SUPABASE_DB_URL=postgresql://postgres:x@supabase-db:5432/postgres' \
-    'DOMAIN=crm.exemplo.com' 'SINGLE_SERVER_NETWORK=arcanex-crm_supabase' > "$CRM/.env"
+    'DOMAIN=crm.exemplo.com' 'SINGLE_SERVER_NETWORK=arcanexcrm_supabase' > "$CRM/.env"
   sem_rede="$(cd "$CRM" && env -i PATH="$PATH" HOME="$HOME" "$DOCKER_REAL" compose \
       -f docker-compose.prod.yml -f docker-compose.single-server.yml --profile '*' config --format json 2>/dev/null \
     | python3 -c '
@@ -402,7 +402,7 @@ check "versão antiga: atualiza e termina bem" test "$rc" -eq 0
 check "chama o update.sh oficial rumo à versão pinada, sem perguntar" contem "$UPSTREAM_LOG" "args=--to $pinada --yes"
 check "o update.sh oficial roda sem o .env do CRM no ambiente" contem "$UPSTREAM_LOG" 'smtp_host=<ausente>'
 check "o override do kit chega à instalação" cmp -s "$KIT_DIR/supabase-single-server.override.yml" "$SB/docker-compose.arcanex.yml"
-check "o nome do projeto fica gravado no .env do Supabase" grep -qx 'COMPOSE_PROJECT_NAME=arcanex-crm-supabase' "$SB/.env"
+check "o nome do projeto fica gravado no .env do Supabase" grep -qx 'COMPOSE_PROJECT_NAME=arcanexcrm-supabase' "$SB/.env"
 check "sobe o Supabase e espera ficar saudável" contem "$LOG" 'compose up -d --wait'
 
 : > "$UPSTREAM_LOG"; : > "$LOG"
