@@ -15,6 +15,9 @@ build-time values:
 
 The private audit verified these values in the `1.0.0` and `stable` images for
 both architectures. The exact values are intentionally not reproduced here.
+The v1.0.1 image gate re-checked the built image on amd64 and arm64: all four
+server-only values were still confined to the server manifests, none appeared in
+browser static assets, and no runtime key was baked into image configuration.
 
 ## How Next.js uses them
 
