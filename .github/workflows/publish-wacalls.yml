@@ -63,8 +63,8 @@ jobs:
             "${base}:${ver}-amd64" \
             "${base}:${ver}-arm64"
           docker buildx imagetools inspect "${base}:${ver}" --format '{{json .Manifest}}' > /tmp/manifest.json
-          grep -q 'linux/amd64' /tmp/manifest.json
-          grep -q 'linux/arm64' /tmp/manifest.json
+          grep -q '"architecture":"amd64"' /tmp/manifest.json
+          grep -q '"architecture":"arm64"' /tmp/manifest.json
           echo "published ${base}:${ver} with linux/amd64 and linux/arm64"
       - name: Smoke-test the published image
         run: |
