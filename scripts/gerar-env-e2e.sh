@@ -143,6 +143,10 @@ esac
 # reprovam assim mesmo com token_hash válido — o defeito independe de PKCE.
 E2E_PORT="${E2E_PORT:-3001}"
 
+# The E2E corpus asserts the Portuguese source-language UI. The product default
+# is English; pin the test installation/browser to pt-BR without changing it.
+APP_LOCALE=pt-BR
+
 cat > .env.e2e <<EOF
 # ── Ambiente do E2E — LOCAL, nunca a nuvem ──────────────────────────────────
 # GERADO por 'pnpm e2e:env'. Não versionado (.gitignore cobre '.env*').

@@ -145,6 +145,11 @@ export default defineConfig({
   retries: 0,
   use: {
     baseURL: BASE_URL,
+    // The product default is English. The E2E corpus is written in the source
+    // language (Portuguese) and asserts Portuguese UI copy; pin the browser
+    // locale so login/public pages resolve to pt-BR without changing the
+    // production default. Specs that test English override this locally.
+    locale: "pt-BR",
     // ⚠️ Era `on-first-retry`, e com `retries: 0` logo acima isso significa
     // **trace nunca gravado**. As duas linhas estão certas isoladamente e
     // erradas juntas: uma diz "só no retry", a outra diz "não há retry".
