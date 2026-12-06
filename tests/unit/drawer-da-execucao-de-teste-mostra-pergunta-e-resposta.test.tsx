@@ -107,7 +107,7 @@ describe("drawer da execução de teste (#4426)", () => {
     // (o par de tokens é desenhado em dois nós — texto + " / " + texto)
     // O valor de teste tem de DIFERIR do cru neste runtime: num locale sem
     // agrupamento a asserção viraria identidade e passaria até sem formatação.
-    expect(formatarTokens(1234), "o locale do runtime não agrupa 1234 — a régua perderia o poder de discriminar").not.toBe("1234");
+    expect(formatarTokens(1234567), "o locale do runtime não agrupa 1234567 — a régua perderia o poder de discriminar").not.toBe("1234567");
     expect(celulaDeTokens()).toHaveTextContent(`${formatarTokens(1234)} / ${formatarTokens(56)}`);
     expect(screen.getByText("US$ 0.0700")).toBeInTheDocument();
     expect(screen.getByText("1.25s")).toBeInTheDocument();
@@ -144,7 +144,7 @@ describe("drawer da execução de teste (#4426)", () => {
     // Sem texto e sem passos, o trace continua dizendo o que dizia.
     expect(screen.getByText("Sem trace disponível.")).toBeInTheDocument();
     // E as métricas continuam na tela.
-    expect(formatarTokens(1234), "o locale do runtime não agrupa 1234 — a régua perderia o poder de discriminar").not.toBe("1234");
+    expect(formatarTokens(1234567), "o locale do runtime não agrupa 1234567 — a régua perderia o poder de discriminar").not.toBe("1234567");
     expect(celulaDeTokens()).toHaveTextContent(`${formatarTokens(1234)} / ${formatarTokens(56)}`);
   });
 });

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
+import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { modulosLigados } from "@/lib/instalacao/modulos";
 import { instalacaoSemSmtp } from "@/lib/email/estado";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -15,7 +16,12 @@ export default async function ProtectedAdminLayout({ children }: { children: Rea
   // MESMA conta que o dono do tenant (o install.sh promove o dono a platform
   // admin), então o `user_metadata.locale` dele já existe e é o mesmo lido em
   // `lib/auth/server.ts`.
-  const locale = (user.user_metadata?.locale as string | undefined) ?? null;
+  // A conta de plataforma pode não ter preferência própria (o seed E2E não tem).
+  // Nesse caso vale o idioma da instalação, como no restante do produto; cair
+  // direto no padrão esconderia a escolha feita no instalador.
+  const locale = normalizarIdioma(
+    (user.user_metadata?.locale as string | undefined) ?? process.env.APP_LOCALE ?? null,
+  );
   // Duas leituras da INSTALAÇÃO, em paralelo, no layout: os
   // módulos ligados (entradas do menu) e a ausência de SMTP (o aviso
   // persistente — #2755, item 3). É AQUI, e não em cada tela, porque o layout

@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 
+import { loadAuthUser } from "@/lib/auth/server";
+import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
+
 import { VitrineDaAgenda } from "./_client";
 
 /**
@@ -24,6 +27,13 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function VitrineDaAgendaPage() {
-  return <VitrineDaAgenda />;
+export default async function VitrineDaAgendaPage() {
+  const user = await loadAuthUser();
+  // A vitrine herda o layout raiz, que não tem o provider do app. Sem isto o
+  // `useT` cai no padrão e a página ignora o idioma da pessoa/organização.
+  return (
+    <IdiomaProvider locale={user?.idioma ?? process.env.APP_LOCALE ?? null}>
+      <VitrineDaAgenda />
+    </IdiomaProvider>
+  );
 }

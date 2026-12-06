@@ -244,7 +244,11 @@ describe("extractPdfText — estratégia `processo-a-parte`", () => {
       // dos dois lados.
       const script = `
         const fs = require("node:fs");
-        import("@/lib/ai/rag/extractors/pdf").then(async (m) => {
+        import("@/lib/ai/rag/extractors/pdf").then(async (mod) => {
+          // tsx --eval can resolve the TS module through CJS interop, exposing
+          // the real exports under the default wrapper. Both production launch forms
+          // must keep working; unwrap only when necessary.
+          const m = typeof mod.extractPdfText === "function" ? mod : mod.default;
           const texto = await m.extractPdfText(fs.readFileSync("tests/fixtures/sample-multipagina.pdf"));
           process.stdout.write(JSON.stringify({
             estrategia: m.estrategiaPadrao(),
