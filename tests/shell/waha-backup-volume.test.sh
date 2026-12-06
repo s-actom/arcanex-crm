@@ -93,13 +93,13 @@ check "volume nomeado: vale o nome físico da montagem, não o da pasta" \
 check "bind: vale a pasta do host, onde o .Name vem vazio" \
   igual "$(WAHA_ID=abc123 WAHA_MONTAGEM='bind||/srv/waha-sessoes' volume_de /root/arcanex-crm)" /srv/waha-sessoes
 check "contêiner sem a montagem /app/.sessions cai no nome do projeto" \
-  igual "$(WAHA_ID=abc123 WAHA_MONTAGEM='' volume_de /root/Arcanex CRM)" arcanex-crm_waha-data
-check "sem contêiner, pasta /root/Arcanex CRM dá arcanex-crm_waha-data" \
-  igual "$(volume_de /root/Arcanex CRM)" arcanex-crm_waha-data
+  igual "$(WAHA_ID=abc123 WAHA_MONTAGEM='' volume_de "/root/Arcanex CRM")" arcanexcrm_waha-data
+check "sem contêiner, pasta /root/Arcanex CRM dá arcanexcrm_waha-data" \
+  igual "$(volume_de "/root/Arcanex CRM")" arcanexcrm_waha-data
 check "sem contêiner, pasta com hífen mantém o hífen, como o compose" \
   igual "$(volume_de /root/arcanex-crm)" arcanex-crm_waha-data
 check "sem contêiner, COMPOSE_PROJECT_NAME vence o nome da pasta" \
-  igual "$(COMPOSE_PROJECT_NAME=arcanex-prod volume_de /root/Arcanex CRM)" arcanex-prod_waha-data
+  igual "$(COMPOSE_PROJECT_NAME=arcanex-prod volume_de "/root/Arcanex CRM")" arcanex-prod_waha-data
 
 echo "tar_tem_sessao:"
 mkdir -p "$WORK/vazio" "$WORK/cheio/noweb"
