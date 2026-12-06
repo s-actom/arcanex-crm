@@ -1976,7 +1976,7 @@ esac
   printf '# Configurações › Segurança. Vazio = o serviço nem é criado.\n'
   envq COMPOSE_PROFILES "${COMPOSE_PROFILES:-}"
   envq WACALLS_API_BASE_URL "${WACALLS_API_BASE_URL:-}"
-  envq WACALLS_IMAGE "${WACALLS_IMAGE:-ghcr.io/s-actom/arcanex-wacalls:stable}"
+  envq WACALLS_IMAGE "${WACALLS_IMAGE:-${IMG_NS}/arcanex-wacalls:stable}"
   envq WACALLS_PULL_POLICY "${WACALLS_PULL_POLICY:-missing}"
   envq WACALLS_ADMIN_USER "$WACALLS_ADMIN_USER"
   envq WACALLS_ADMIN_PASSWORD "$WACALLS_ADMIN_PASSWORD"
