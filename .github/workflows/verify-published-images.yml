@@ -18,14 +18,16 @@ jobs:
   manifests:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
       - name: Both architectures are present in every multi-arch image
         env:
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
+          source selfhost-kit/_common.sh
           for image in arcanex-crm arcanex-crm-worker arcanex-crm-scheduler arcanex-crm-voice-agent; do
             for tag in "$TAG" stable; do
-              ref="ghcr.io/s-actom/${image}:${tag}"
+              ref="${IMG_NS}/${image}:${tag}"
               json="$(docker manifest inspect "$ref")"
               jq -e '.manifests | map(.platform.architecture) | (index("amd64") != null and index("arm64") != null)' >/dev/null <<<"$json" \
                 || { echo "::error::${ref} is missing amd64 or arm64"; exit 1; }
@@ -33,7 +35,7 @@ jobs:
             done
           done
           for tag in "v${TAG}" stable; do
-            ref="ghcr.io/s-actom/arcanex-wacalls:${tag}"
+            ref="${IMG_NS}/arcanex-wacalls:${tag}"
             json="$(docker manifest inspect "$ref")"
             jq -e '.manifests | map(.platform.architecture) | (index("amd64") != null and index("arm64") != null)' >/dev/null <<<"$json" \
               || { echo "::error::${ref} is missing amd64 or arm64"; exit 1; }
@@ -48,20 +50,23 @@ jobs:
       matrix:
         arch: [amd64, arm64]
     steps:
+      - uses: actions/checkout@v7
       - name: Pull the architecture-specific image
         env:
           TAG: ${{ inputs.tag }}
           ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          docker pull "ghcr.io/s-actom/arcanex-wacalls:v${TAG}-${ARCH}"
+          source selfhost-kit/_common.sh
+          docker pull "${IMG_NS}/arcanex-wacalls:v${TAG}-${ARCH}"
       - name: Boot and hit /healthz
         env:
           TAG: ${{ inputs.tag }}
           ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          image="ghcr.io/s-actom/arcanex-wacalls:v${TAG}-${ARCH}"
+          source selfhost-kit/_common.sh
+          image="${IMG_NS}/arcanex-wacalls:v${TAG}-${ARCH}"
           docker run -d --name wacalls-verify \
             -e WACALLS_ADMIN_USER=admin \
             -e WACALLS_ADMIN_PASSWORD=verify-only \
