@@ -2056,6 +2056,16 @@ jobs:
           psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
             -v ON_ERROR_STOP=1 -q -f supabase/baseline.sql
 
+      # O corpus do E2E é escrito no idioma-fonte (português). O produto nasce em
+      # inglês; esta instalação descartável é fixada em pt-BR para que os seletores
+      # e as cópias existentes continuem medindo comportamento, não tradução.
+      - name: Alinhar a instalação E2E ao corpus em português
+        run: |
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -v ON_ERROR_STOP=1 -q <<'SQL'
+          alter table public.organizations alter column locale set default 'pt-BR';
+          update public.organizations set locale = 'pt-BR';
+          SQL
+
       # A chave de cifra dos segredos, como o install.sh semeia em TODA instalação
       # (`ensure_encryption_key`, em selfhost-kit/_common.sh). Sem ela,
       # `fn_encrypt_oauth` levanta "NUVEMSHOP_OAUTH_ENCRYPTION_KEY ausente" e
