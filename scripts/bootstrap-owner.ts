@@ -53,10 +53,10 @@ const ORG_NAME = env.OWNER_ORG_NAME || "Minha Empresa";
  * faria uma instalação inteira em espanhol entregar o sistema em português para
  * todo mundo que o dono convidasse.
  *
- * Fecha para o padrão diante de qualquer valor desconhecido: um `.env` com
- * `APP_LOCALE=en` não pode derrubar a instalação nem escrever lixo no banco.
+ * Fecha para o padrão diante de qualquer valor desconhecido. O inglês é um
+ * idioma servido e o instalador o escreve por padrão.
  */
-const IDIOMAS_SERVIDOS = ["pt-BR", "es"] as const;
+const IDIOMAS_SERVIDOS = ["en", "pt-BR", "es"] as const;
 const APP_LOCALE = (IDIOMAS_SERVIDOS as readonly string[]).includes(
   (env.APP_LOCALE ?? "").trim(),
 )

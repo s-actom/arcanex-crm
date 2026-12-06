@@ -22,6 +22,8 @@ import { PROVEDOR_POR_ID } from "@/lib/ai/pontos/provedores";
 
 import { generateTotp, msUntilNextTotpWindow } from "./utils/totp";
 
+test.use({ locale: "pt-BR" });
+
 const OWNER_EMAIL = "dono@qa.local";
 const OWNER_PASSWORD = "QaVps!2026#Dono";
 const OWNER_STATE_PATH = path.join(process.cwd(), ".e2e-owner.json");
