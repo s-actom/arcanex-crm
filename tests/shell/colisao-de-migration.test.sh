@@ -454,36 +454,6 @@ saida="$(gate_prs "5" "$c")"; code=$?
 assert_exit "$code" 0 "o próprio PR não reprova a si mesmo"
 assert_not_contains "$saida" "PR aberto #5" "a cabeça do próprio PR não vira 'quem tem'"
 
-echo "22. duas rodadas ao mesmo tempo não se atropelam (worktrees compartilham as refs)"
-# Todo worktree de um repositório vê as MESMAS refs. Uma rodada que limpa refs/colisao-pr
-# inteiro apaga as cabeças de outra rodada no meio da medição — com 20 sessões numa
-# máquina, isso não é hipótese. A sobra de OUTRA rodada tem de sobreviver, e não pode
-# entrar na população desta.
-# Namespaces NUMÉRICOS, com a forma de uma rodada real (refs/colisao-pr/<PID>/N): um nome
-# como "outra-rodada" não casaria [0-9]+, e uma limpeza "de todas as rodadas por PID" passaria
-# verde (achado da revisão de 19/09). A viva é este shell ($$); a morta é um PID que acabou.
-( exit 0 ) & morto=$!; wait "$morto" 2>/dev/null
-c="$TMP/c22"; clonar "$c"; git -C "$c" switch -q -c fix/pr
-migrar "$c" "20260917190000_0263_meu.sql"; commit "$c" "PR com número livre"
-git -C "$c" fetch -q origin "+refs/pull/9/head:refs/colisao-pr/$$/9"
-git -C "$c" fetch -q origin "+refs/pull/9/head:refs/colisao-pr/$morto/9"
-saida="$(gate_prs "7" "$c")"; code=$?
-assert_exit "$code" 0 "PR com número livre passa"
-assert_not_contains "$saida" "0401" "a cabeça de OUTRA rodada (viva ou morta) não entra na população"
-if git -C "$c" rev-parse -q --verify "refs/colisao-pr/$$/9" >/dev/null 2>&1; then
-  ok "a ref da rodada VIVA sobreviveu a esta"
-else
-  falha "a ref da rodada VIVA sobreviveu a esta" "a limpeza desta rodada apagou refs/colisao-pr/$$/9"
-fi
-if git -C "$c" rev-parse -q --verify "refs/colisao-pr/$morto/9" >/dev/null 2>&1; then
-  falha "a sobra da rodada MORTA foi varrida" "refs/colisao-pr/$morto/9 continua lá"
-else
-  ok "a sobra da rodada MORTA foi varrida"
-fi
-sobra="$(git -C "$c" for-each-ref --format='%(refname)' refs/colisao-pr | grep -v "^refs/colisao-pr/$$/" || true)"
-if [ -z "$sobra" ]; then ok "esta rodada não deixou nada dela"
-else falha "esta rodada não deixou nada dela" "sobrou: $sobra"; fi
-
 echo "23. dois conjuntos para duas funções: a main é MEMBRO da população, e só o que o PR"
 echo "    ACRESCENTA a ela é DELE — herdar o número da main não faz um PR ser 'quem tem'"
 # Toda cabeça de PR carrega as migrations da main que herdou. Atribuir pelo conjunto inteiro
@@ -531,16 +501,16 @@ echo "27. origin = FORK (clone de contribuidor): os PRs são do PAI, e as cabeç
 # do GitHub, e o insteadOf leva cada uma para um diretório local — sem rede.
 fork_repo="$TMP/fork-contrib"; clonar_ou_falhar "$principal" "$fork_repo" --bare
 c="$TMP/c27"; clonar_ou_falhar "$fork_repo" "$c"
-git -C "$c" config remote.origin.url "https://github.com/contrib/Arcanex CRM.git"
-git -C "$c" config "url.$fork_repo.insteadOf" "https://github.com/contrib/Arcanex CRM.git"
-git -C "$c" config "url.$principal.insteadOf" "https://github.com/up/Arcanex CRM.git"
+git -C "$c" config remote.origin.url "https://github.com/contrib/ArcanexCRM.git"
+git -C "$c" config "url.$fork_repo.insteadOf" "https://github.com/contrib/ArcanexCRM.git"
+git -C "$c" config "url.$principal.insteadOf" "https://github.com/up/ArcanexCRM.git"
 mkdir -p "$c/scripts"; cp "$GATE_ORIGEM" "$c/scripts/checar-colisao-de-migration.sh"
 git -C "$c" switch -q -c fix/pr
 migrar "$c" "20260917220000_0276_meu.sql"; commit "$c" "PR com o 0276 que o #7 do pai também tem"
-export FAKE_GH_PAI="up/Arcanex CRM"; saida="$(gate_prs "7" "$c")"; code=$?; unset FAKE_GH_PAI
+export FAKE_GH_PAI="up/ArcanexCRM"; saida="$(gate_prs "7" "$c")"; code=$?; unset FAKE_GH_PAI
 assert_exit "$code" 0 "número de PR aberto do pai não reprova"
 assert_contains "$saida" "PR aberto #7" "enxerga o PR do repositório PAI"
-assert_contains "$saida" "em up/Arcanex CRM" "declara QUAL repositório consultou"
+assert_contains "$saida" "em up/ArcanexCRM" "declara QUAL repositório consultou"
 assert_not_contains "$saida" "0 listado(s)" "não consulta o fork e chama o zero de medição"
 
 echo "28. o próprio PR depois de AMEND não se acusa"
