@@ -1,0 +1,31 @@
+{
+  "arcanex/retorno-de-paciente": {
+    "publisher_label": "Arcanex",
+    "repository": "https://github.com/s-actom/arcanex-crm",
+    "tags": [
+      "clinica",
+      "retorno",
+      "agenda"
+    ],
+    "published_at": "2026-09-18"
+  },
+  "arcanex/carrinho-abandonado": {
+    "publisher_label": "Arcanex",
+    "repository": "https://github.com/s-actom/arcanex-crm",
+    "tags": [
+      "ecommerce",
+      "vendas",
+      "recuperacao"
+    ],
+    "published_at": "2026-09-18"
+  },
+  "arcanex/primeira-semana": {
+    "publisher_label": "Arcanex",
+    "repository": "https://github.com/s-actom/arcanex-crm",
+    "tags": [
+      "equipe",
+      "treinamento"
+    ],
+    "published_at": "2026-09-18"
+  }
+}
