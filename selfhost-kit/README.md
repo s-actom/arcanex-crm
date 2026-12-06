@@ -138,3 +138,13 @@ Attach the extra service to the Compose network named
 `<nome-do-projeto>_caddy-sites` so the Caddy container can resolve it. Do not
 attach it to the CRM's internal network and do not publish a second port for the
 application: the Caddy proxy is the only public HTTP entry point.
+
+## Supabase TLS certificate
+
+If your Supabase project presents a private or self-signed CA, set
+`SUPABASE_SSL_ROOT_CERT` in `.env` to the path of the CA file on the host
+(for example `/root/certs/prod-ca-2021.crt`). The installer and update scripts
+pass that file to PostgreSQL and to the Supabase clients; without it, the
+database probe fails with a certificate-verification error instead of a
+password error. Keep the CA outside the checkout and make it readable by the
+operator only.
