@@ -4370,6 +4370,31 @@ fi
 
 NEXT_PUBLIC_SUPABASE_URL="$url_supabase_antes"
 
+echo "chave de cifra das Server Actions"
+dir_next="$(mktemp -d "${TMPDIR:-/tmp}/arcanex-next-key.XXXXXX")"
+printf 'APP_NAME=teste\n' > "$dir_next/.env"
+( . ./_common.sh; ensure_next_actions_key "$dir_next/.env" ) >/dev/null 2>&1
+key1="$(grep -E '^NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=' "$dir_next/.env" | head -1 | cut -d= -f2- | tr -d "'\"")"
+if [ -n "$key1" ] && [ "$(printf '%s' "$key1" | openssl base64 -d -A 2>/dev/null | wc -c | tr -d ' ')" = "32" ]; then
+  printf '  ✓ gera uma chave base64 de 32 bytes quando falta\n'
+else
+  printf '  ✗ a chave gerada não é base64 de 32 bytes\n'; fail=1
+fi
+( . ./_common.sh; ensure_next_actions_key "$dir_next/.env" ) >/dev/null 2>&1
+key2="$(grep -E '^NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=' "$dir_next/.env" | head -1 | cut -d= -f2- | tr -d "'\"")"
+if [ "$key1" = "$key2" ]; then
+  printf '  ✓ não troca a chave existente (bound actions sobrevivem ao update)\n'
+else
+  printf '  ✗ a chave existente foi trocada\n'; fail=1
+fi
+printf 'NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=curta\n' > "$dir_next/.env"
+if ( . ./_common.sh; ensure_next_actions_key "$dir_next/.env" ) >/dev/null 2>&1; then
+  printf '  ✗ aceitou uma chave inválida\n'; fail=1
+else
+  printf '  ✓ recusa chave inválida em vez de trocar em silêncio\n'
+fi
+rm -rf "$dir_next"
+
 echo
 if [ "$fail" = 0 ]; then echo "todos os validadores passaram"; else echo "FALHOU"; fi
 exit "$fail"
