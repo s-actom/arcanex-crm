@@ -32,7 +32,7 @@ function cardsDeclarados(manifesto: {
 
 const executar = promisify(execFile);
 const ORIGEM_CATALOGO = "http://127.0.0.1:56331";
-const CAMINHO_CLI = "experiments/extensoes/catalog/catalog.py";
+const CAMINHO_CLI = "tests/e2e/fixtures/extensoes-catalogo/catalog.py";
 
 export interface AtoresDasExtensoes {
   db: SupabaseClient;

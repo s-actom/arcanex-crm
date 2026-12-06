@@ -162,6 +162,9 @@ SUPABASE_DB_URL=$DB_URL
 # Precisa bater com o baseURL real do Playwright (ver comentário acima).
 NEXT_PUBLIC_APP_URL=http://localhost:$E2E_PORT
 
+# The E2E corpus asserts Portuguese copy. The product default remains English.
+APP_LOCALE=pt-BR
+
 # Catálogo servido pelas provas de extensões. A exceção HTTP só é aceita
 # quando o aplicativo também é local; o ambiente do produto deixa isto vazio.
 EXTENSIONS_LOCAL_CATALOG_ORIGIN=http://127.0.0.1:56331
