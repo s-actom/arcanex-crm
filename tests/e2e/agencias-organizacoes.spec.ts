@@ -107,14 +107,14 @@ test("agência cria cliente, entra, volta e perde delegação quando desabilitad
     expect((await app.request.get("/api/v1/admin/tenants")).status()).toBe(403);
     await app.screenshot({ path: testInfo.outputPath("clientes.png"), fullPage: true });
     await app.getByRole("button", { name: "Abrir organização", exact: true }).click();
-    await expect(app.getByRole("button", { name: "Voltar à agência", exact: true })).toBeEnabled();
+    await expect(app.getByRole("button", { name: /Voltar à agência|Back to agency/i })).toBeEnabled();
     await app.screenshot({ path: testInfo.outputPath("delegacao.png"), fullPage: true });
-    await app.getByRole("button", { name: "Voltar à agência", exact: true }).click();
+    await app.getByRole("button", { name: /Voltar à agência|Back to agency/i }).click();
     await expect(
       app.getByRole("heading", { name: "Organizações clientes", exact: true }),
     ).toBeVisible();
     await app.getByRole("button", { name: "Abrir organização", exact: true }).click();
-    await expect(app.getByRole("button", { name: "Voltar à agência", exact: true })).toBeEnabled();
+    await expect(app.getByRole("button", { name: /Voltar à agência|Back to agency/i })).toBeEnabled();
 
     await page.getByLabel("Permitir que esta agência administre organizações clientes").uncheck();
     const save = page.waitForResponse(
@@ -124,7 +124,7 @@ test("agência cria cliente, entra, volta e perde delegação quando desabilitad
     expect((await save).status()).toBe(200);
     await app.reload();
     await app.waitForURL("**/support-ended");
-    await app.getByRole("button", { name: "Voltar à agência", exact: true }).click();
+    await app.getByRole("button", { name: /Voltar à agência|Back to agency/i }).click();
     await app.waitForURL("**/app/settings");
     expect((await app.request.get("/api/v1/agencia/clientes")).status()).toBe(403);
     const permanent = await db
