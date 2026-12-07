@@ -72,8 +72,12 @@ jobs:
           image="ghcr.io/${{ github.repository_owner }}/arcanex-wacalls:${{ github.ref_name }}-amd64"
           docker pull "$image"
           docker run -d --name wacalls-smoke             -e WACALLS_ADMIN_USER=admin             -e WACALLS_ADMIN_PASSWORD=smoke-password             -p 18080:8080 "$image"
-          for i in $(seq 1 20); do
-            if curl -fsS --max-time 2 http://127.0.0.1:18080/healthz; then break; fi
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 2 http://127.0.0.1:18080/healthz >/dev/null; then break; fi
+            sleep 1
+          done
+          for i in $(seq 1 30); do
+            [ "$(docker inspect --format '{{.State.Health.Status}}' wacalls-smoke)" = "healthy" ] && break
             sleep 1
           done
           test "$(docker inspect --format '{{.State.Health.Status}}' wacalls-smoke)" = "healthy"
