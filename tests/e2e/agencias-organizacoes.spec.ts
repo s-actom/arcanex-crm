@@ -21,7 +21,7 @@ test("agência cria cliente, entra, volta e perde delegação quando desabilitad
   const password = `Teste-${randomUUID()}!`;
   let agency = "";
   let actor = "";
-  const operator = await browser.newContext({ baseURL: testInfo.project.use.baseURL });
+  const operator = await browser.newContext({ baseURL: testInfo.project.use.baseURL, locale: "pt-BR" });
   operator.on("page", esperarARevelacaoNasCargas);
   const clientIds: string[] = [];
   // Doc 321 (1A): o módulo nasce desligado. Guarda o estado de antes para devolvê-lo.
