@@ -716,7 +716,7 @@ declare
 begin
   if v_locale = 'pt-BR' then
     insert into public.crm_pipelines (organization_id, name, slug, is_default, position, vocabulary)
-    values (new.id, 'Pedidos', 'pedidos', true, 1000, jsonb_build_object('lead','Cliente','lead_plural','Clientes','deal','Pedido','deal_plural','Pedidos','won','Pago','lost','Cancelado','stage','Etapa','stage_plural','Etapas'))
+    values (new.id, 'Pedidos', 'pedidos', true, 1000, jsonb_build_object('lead','Contato','lead_plural','Contatos','deal','Negócio','deal_plural','Negócios','won','Ganho','lost','Perdido','stage','Etapa','stage_plural','Etapas'))
     returning id into v_pipeline_id;
     for r in select * from (values
       ('Carrinho abandonado','carrinho_abandonado',false,false),
