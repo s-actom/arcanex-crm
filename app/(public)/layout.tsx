@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { LogotipoDoProduto } from "@/components/branding/MarcaDoProduto";
 import { marcaEhADoProduto } from "@/lib/branding";
 import { marcaDaSaida } from "@/lib/branding/saida";
@@ -59,7 +60,17 @@ export default async function PublicLayout({ children }: { children: React.React
 
   return (
     <IdiomaProvider locale={locale}>
-      <div className="flex min-h-screen items-center justify-center bg-background p-6">
+      <div
+        className="flex min-h-screen items-center justify-center bg-background p-6"
+        style={
+          {
+            "--color-accent": "#5a1024",
+            "--color-accent-hover": "#4c1521",
+            "--color-accent-soft": "#f4dddf",
+            "--ring": "#853042",
+          } as CSSProperties
+        }
+      >
         <div className="w-full max-w-sm space-y-6">
           {marca.logoUrl || marca.logoDarkUrl ? (
             <div className="flex justify-center">

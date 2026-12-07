@@ -21,15 +21,17 @@ provenance and [NOTICE](NOTICE) for attribution.
 
 ## Demo
 
-The screens below are from the real self-hosted onboarding E2E flow, with
-synthetic data. The animated tour is [docs/assets/demo.gif](docs/assets/demo.gif).
+The screens below are from the real English-default self-hosted onboarding E2E flow, with
+synthetic data. All product surfaces use the supplied burgundy-and-gold Arcanex X monogram. The animated tour is [docs/assets/demo.gif](docs/assets/demo.gif).
 
 | | |
 |---|---|
-| ![Onboarding](docs/assets/screenshots/onboarding-welcome.png) | ![Agent training](docs/assets/screenshots/agent-training.png) |
-| Guided first-run onboarding | Train the agent, provider and guardrails |
-| ![Pipeline](docs/assets/screenshots/pipeline-builder.png) | ![Complete](docs/assets/screenshots/onboarding-complete.png) |
-| Pipeline builder with a ready-made board | What else is available after setup |
+| ![English login](docs/assets/screenshots/login.png) | ![Onboarding](docs/assets/screenshots/onboarding-welcome.png) |
+| English default login | Guided first-run onboarding in English |
+| ![Agent training](docs/assets/screenshots/agent-training.png) | ![Pipeline](docs/assets/screenshots/pipeline-builder.png) |
+| Train the agent, provider and guardrails | A ready-made English board |
+| ![Complete](docs/assets/screenshots/onboarding-complete.png) | ![Inbox](docs/assets/screenshots/app-dashboard.png) |
+| Complete onboarding checklist | The workspace after onboarding |
 
 ## What it does
 

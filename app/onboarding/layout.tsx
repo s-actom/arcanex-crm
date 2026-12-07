@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 import { redirect } from "next/navigation";
 
 import { exigirProvaDeMfa, requireAuth, resolveActiveOrg } from "@/lib/auth/server";
@@ -59,7 +61,17 @@ export default async function OnboardingLayout({ children }: { children: React.R
 
   return (
     <IdiomaProvider locale={user.idioma}>
-      <div className="flex min-h-screen flex-col bg-muted/40">
+      <div
+        className="flex min-h-screen flex-col bg-muted/40"
+        style={
+          {
+            "--color-accent": "#5a1024",
+            "--color-accent-hover": "#4c1521",
+            "--color-accent-soft": "#f4dddf",
+            "--ring": "#853042",
+          } as CSSProperties
+        }
+      >
         <header className="border-b bg-background">
           <div className="mx-auto flex w-full max-w-3xl items-center justify-between px-6 py-4">
             <div className="flex items-center gap-3">
