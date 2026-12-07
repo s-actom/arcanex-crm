@@ -44,7 +44,7 @@ export const PALETTES: Record<PaletteId, PaletteDef> = {
     description: "Verde-erva desaturado. Calmo, confiável, vegetal.",
     accent: {
       50: "#f3f6f1", 100: "#e4ebe0", 200: "#c8d6c1", 300: "#a4ba9a",
-      400: "#82a077", 500: "#67885d", 600: "#506d48", 700: "#41573b",
+      400: "#c5848c", 500: "#a75563", 600: "#5a1024", 700: "#4c1521",
       800: "#374731", 900: "#2f3c2b", 950: "#171f15",
     },
     neutralLight: {

@@ -20056,6 +20056,7 @@ export const DICIONARIO: Traducoes = {
   "itens mudaram de preço no catálogo": {"es": "artículos cambiaron de precio en el catálogo"},
   "Deixar o agente rascunhar uma proposta quando o cliente pedir orçamento": {"es": "Dejar que el agente redacte una propuesta cuando el cliente pida un presupuesto"},
   "Assistente": {"es": "Asistente"},
+  "Atendente IA": {"es": "Asistente de IA"},
   "Ex.: \"baixa 10% e tira a hospedagem\"": {"es": "Ej: \"baja 10% y quita el alojamiento\""},
   "Gerar": {"es": "Generar"},
   "Não consegui gerar as mudanças agora.": {"es": "No pude generar los cambios ahora."},

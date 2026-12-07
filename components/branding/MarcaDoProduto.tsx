@@ -2,38 +2,23 @@ import { LOGOTIPO, SIMBOLO } from "@/lib/branding/desenho";
 import { cn } from "@/lib/utils";
 
 /**
- * A marca do PRODUTO desenhada em SVG inline — o que a tela mostra quando
- * ninguém configurou marca própria (`marcaEhADoProduto`, em `lib/branding.ts`).
- *
- * Inline, e não `<img src="/algo.svg">`, por três motivos:
- *  - as cores seguem o TEMA: sálvia mais clara e nome em creme no escuro, como
- *    a régua do produto já define — um arquivo estático teria uma cor só;
- *  - nada em `public/`: um `.svg` fixo ali seria servido na instalação de um
- *    revendedor que configurou a marca dele (ver `lib/branding/desenho.ts`);
- *  - a barra lateral já usa `<img>` para o logo CONFIGURADO, e o e2e
- *    `marca-logo.spec.ts` mede "barra sem `<img>`" como "sem logo do
- *    revendedor". Um `<img>` do produto ali faria a spec medir a coisa errada.
- *
- * O texto alternativo é o `nome` que a tela já resolveu — nunca uma string
- * fixa, para que a catraca de marca (`tests/unit/branding.test.ts`) continue
- * contando ZERO ocorrências fora de `lib/branding.ts`.
+ * The product mark is the official Arcanex monogram supplied as brand
+ * reference. It is embedded as a data URI so a reseller installation never
+ * serves the vendor logo from `public/`, and it switches between the burgundy
+ * (light) and gold (dark) treatments.
  */
 
 type Props = {
   readonly nome: string;
   readonly className?: string;
-  /** `true` quando o texto ao lado já nomeia a marca — evita ler duas vezes. */
+  /** `true` when adjacent text already names the brand. */
   readonly decorativo?: boolean;
 };
 
-const SIMBOLO_CLARO_ESCURO = "fill-[#506d48] dark:fill-[#82a077]";
-const NOME_CLARO_ESCURO = "fill-[#1c1a16] dark:fill-[#f5f4ef]";
-const SUFIXO_CLARO_ESCURO = "fill-[#5d594f] dark:fill-[#8e8b7f]";
+const SIMBOLO_CLARO_ESCURO = "fill-[#5a1024] dark:fill-[#d4af37]";
+const NOME_CLARO_ESCURO = "fill-[#2b1018] dark:fill-[#f6efe2]";
+const SUFIXO_CLARO_ESCURO = "fill-[#7a2038] dark:fill-[#c9b88e]";
 
-// As classes acima repetem os hexes de `CORES_DA_MARCA` porque o Tailwind só
-// gera utilitário para valor LITERAL no fonte. Quem impede os dois de divergirem
-// é `tests/unit/marca-do-produto.test.tsx`, que compara as classes à paleta —
-// e não uma asserção em runtime: um throw aqui derrubaria a casca inteira.
 export const CLASSES_DE_COR = {
   simbolo: SIMBOLO_CLARO_ESCURO,
   nome: NOME_CLARO_ESCURO,
@@ -46,7 +31,7 @@ function acessibilidade(nome: string, decorativo: boolean) {
     : ({ role: "img", "aria-label": nome } as const);
 }
 
-/** O símbolo sozinho — para a barra recolhida, avatar e cantos apertados. */
+/** Monogram only — collapsed sidebar, avatar and tight corners. */
 export function SimboloDoProduto({ nome, className, decorativo = false }: Props) {
   return (
     <svg
@@ -54,36 +39,76 @@ export function SimboloDoProduto({ nome, className, decorativo = false }: Props)
       className={cn("shrink-0", className)}
       {...acessibilidade(nome, decorativo)}
     >
-      <g data-marca-parte="simbolo" className={SIMBOLO_CLARO_ESCURO} transform={SIMBOLO.transform}>
-        <path d={SIMBOLO.d} />
-        <rect {...SIMBOLO.modulo} />
-      </g>
+      <image
+        href={SIMBOLO.claro}
+        x="0"
+        y="0"
+        width={SIMBOLO.largura}
+        height={SIMBOLO.altura}
+        className="dark:hidden"
+      />
+      <image
+        href={SIMBOLO.escuro}
+        x="0"
+        y="0"
+        width={SIMBOLO.largura}
+        height={SIMBOLO.altura}
+        className="hidden dark:block"
+      />
     </svg>
   );
 }
 
-/** Símbolo + nome — para a barra aberta e a fachada de entrada. */
+/** Monogram + "ARCANEX CRM" — for the open sidebar and entry facade. */
 export function LogotipoDoProduto({ nome, className, decorativo = false }: Props) {
+  const base = nome.replace(/\s+CRM$/i, "").trim();
+  const suffix = /CRM$/i.test(nome) ? "CRM" : "";
   return (
     <svg
       viewBox={LOGOTIPO.viewBox}
       className={cn("shrink-0", className)}
       {...acessibilidade(nome, decorativo)}
     >
-      <g data-marca-parte="simbolo" className={SIMBOLO_CLARO_ESCURO} transform={LOGOTIPO.simbolo.transform}>
-        <path d={LOGOTIPO.simbolo.d} />
-        <rect {...LOGOTIPO.simbolo.modulo} />
-      </g>
-      <g data-marca-parte="nome" className={NOME_CLARO_ESCURO}>
-        {LOGOTIPO.nome.map((g) => (
-          <path key={g.transform} transform={g.transform} d={g.d} />
-        ))}
-      </g>
-      <g data-marca-parte="sufixo" className={SUFIXO_CLARO_ESCURO}>
-        {LOGOTIPO.sufixo.map((g) => (
-          <path key={g.transform} transform={g.transform} d={g.d} />
-        ))}
-      </g>
+      <image
+        href={SIMBOLO.claro}
+        x="0"
+        y="42"
+        width="236"
+        height="134"
+        className="dark:hidden"
+      />
+      <image
+        href={SIMBOLO.escuro}
+        x="0"
+        y="42"
+        width="236"
+        height="134"
+        className="hidden dark:block"
+      />
+      <text
+        x="274"
+        y="142"
+        className={NOME_CLARO_ESCURO}
+        fontFamily="Atkinson Hyperlegible, ui-sans-serif, sans-serif"
+        fontSize="92"
+        fontWeight="700"
+        letterSpacing="3"
+      >
+        {base.toUpperCase()}
+      </text>
+      {suffix ? (
+        <text
+          x="280"
+          y="210"
+          className={SUFIXO_CLARO_ESCURO}
+          fontFamily="IBM Plex Mono, ui-monospace, monospace"
+          fontSize="38"
+          fontWeight="500"
+          letterSpacing="14"
+        >
+          {suffix}
+        </text>
+      ) : null}
     </svg>
   );
 }

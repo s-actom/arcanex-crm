@@ -11,6 +11,7 @@ import { publishFirstVersion } from "@/lib/ai/agents/first-publication";
 import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { aiAgentDefaultSchema, type PromptTemplate } from "@/lib/schemas/onboarding";
+import type { Idioma } from "@/lib/i18n/idiomas";
 import { publicarMemoriaDaOrg } from "@/lib/ai/memoria-da-org";
 import {
   requireOnboardingCtx,
@@ -33,17 +34,38 @@ import {
  * que ele entendeu onde está. O ramo é o que o dono respondeu no primeiro passo;
  * quem não respondeu recebe a versão sem ele, e não uma inventada.
  */
-function ondeTrabalha(negocio: string, oQueFaz: string | undefined): string {
-  return oQueFaz ? `${negocio}, que é: ${oQueFaz}` : negocio;
+function ondeTrabalha(negocio: string, oQueFaz: string | undefined, idioma: Idioma): string {
+  if (!oQueFaz) return negocio;
+  if (idioma === "en") return `${negocio}, which is: ${oQueFaz}`;
+  if (idioma === "es") return `${negocio}, que es: ${oQueFaz}`;
+  return `${negocio}, que é: ${oQueFaz}`;
 }
 
-const PROMPT_BODIES: Record<PromptTemplate, (onde: string) => string> = {
-  ecommerce_friendly: (n) =>
-    `Você atende os clientes de ${n}. Fale de forma calorosa e próxima, como alguém que gosta de ajudar. Cumprimente, entenda o que a pessoa precisa e ofereça opções claras. Confirme os detalhes antes de agir.`,
-  ecommerce_professional: (n) =>
-    `Você atende os clientes de ${n}. Fale de forma objetiva, cordial e profissional. Vá direto ao ponto, sem parecer frio, e sempre termine indicando o próximo passo.`,
-  support_minimal: (n) =>
-    `Você atende os clientes de ${n}. Responda em frases curtas, peça apenas o que for necessário e chame uma pessoa do time assim que a dúvida sair do seu alcance.`,
+const PROMPT_BODIES: Record<Idioma, Record<PromptTemplate, (onde: string) => string>> = {
+  en: {
+    ecommerce_friendly: (n) =>
+      `You serve the customers of ${n}. Speak warmly and closely, like someone who enjoys helping. Greet them, understand what they need and offer clear options. Confirm the details before acting.`,
+    ecommerce_professional: (n) =>
+      `You serve the customers of ${n}. Speak objectively, cordially and professionally. Get to the point without sounding cold, and always end by naming the next step.`,
+    support_minimal: (n) =>
+      `You serve the customers of ${n}. Answer in short sentences, ask only what is necessary and call a teammate as soon as the question is beyond your reach.`,
+  },
+  "pt-BR": {
+    ecommerce_friendly: (n) =>
+      `Você atende os clientes de ${n}. Fale de forma calorosa e próxima, como alguém que gosta de ajudar. Cumprimente, entenda o que a pessoa precisa e ofereça opções claras. Confirme os detalhes antes de agir.`,
+    ecommerce_professional: (n) =>
+      `Você atende os clientes de ${n}. Fale de forma objetiva, cordial e profissional. Vá direto ao ponto, sem parecer frio, e sempre termine indicando o próximo passo.`,
+    support_minimal: (n) =>
+      `Você atende os clientes de ${n}. Responda em frases curtas, peça apenas o que for necessário e chame uma pessoa do time assim que a dúvida sair do seu alcance.`,
+  },
+  es: {
+    ecommerce_friendly: (n) =>
+      `Atiendes a los clientes de ${n}. Habla de forma cálida y cercana, como alguien a quien le gusta ayudar. Saluda, entiende lo que la persona necesita y ofrece opciones claras. Confirma los detalles antes de actuar.`,
+    ecommerce_professional: (n) =>
+      `Atiendes a los clientes de ${n}. Habla de forma objetiva, cordial y profesional. Ve al punto sin sonar frío y termina siempre indicando el próximo paso.`,
+    support_minimal: (n) =>
+      `Atiendes a los clientes de ${n}. Responde con frases cortas, pide solo lo necesario y llama a una persona del equipo en cuanto la duda supere tu alcance.`,
+  },
 };
 
 /** O agente padrão desta organização, do jeito que este passo precisa vê-lo. */
@@ -114,7 +136,10 @@ export async function createDefaultAgent(formData: FormData): Promise<CreateAgen
   }
 
   const raw = {
-    name: String(formData.get("name") ?? "Atendente IA").trim(),
+    name: String(
+      formData.get("name") ||
+        (ctx.idioma === "en" ? "AI Assistant" : ctx.idioma === "es" ? "Asistente de IA" : "Atendente IA"),
+    ).trim(),
     prompt_template: String(formData.get("prompt_template") ?? "ecommerce_friendly"),
     regras_da_casa: String(formData.get("regras_da_casa") ?? "").trim() || undefined,
   };
@@ -142,7 +167,9 @@ export async function createDefaultAgent(formData: FormData): Promise<CreateAgen
     oQueFaz = undefined;
   }
 
-  const systemPrompt = PROMPT_BODIES[input.prompt_template](ondeTrabalha(ctx.orgName, oQueFaz));
+  const systemPrompt = PROMPT_BODIES[ctx.idioma][input.prompt_template](
+    ondeTrabalha(ctx.orgName, oQueFaz, ctx.idioma),
+  );
 
   // O agente padrão do onboarding é UM por organização, e o banco já garante
   // isso: `ai_agents_one_default_per_org` é índice único parcial em

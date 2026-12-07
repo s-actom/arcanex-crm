@@ -14,9 +14,9 @@
     --text: #1c1a16;
     --muted: #5d594f;
     --border: #e7e3da;
-    --accent: #0f766e;
-    --accent-300: #5eead4;
-    --accent-100: #ccfbf1;
+    --accent: #5a1024;
+    --accent-300: #c9a227;
+    --accent-100: #f4e3d0;
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
@@ -37,7 +37,11 @@
   /* O logotipo real (docs/brand/arcanex-logo.svg), inline para o screenshot
      não depender de rede. As cores são as do arquivo — a paleta do produto. */
   .wordmark { margin-bottom: 26px; display: block; height: 44px; }
-  .wordmark { height: 44px; width: auto; display: block; }
+  .wordmark { height: 52px; width: auto; display: block; }
+  .brand { display: flex; align-items: center; gap: 16px; margin-bottom: 26px; }
+  .brand img { height: 52px; width: auto; display: block; }
+  .brand strong { display: block; font-size: 27px; letter-spacing: .16em; font-weight: 700; color: #2b1018; line-height: 1; }
+  .brand span { display: block; font-family: "IBM Plex Mono", monospace; font-size: 12px; letter-spacing: .42em; color: #7a2038; margin-top: 6px; }
   .eyebrow {
     font-family: "IBM Plex Mono", ui-monospace, monospace;
     font-size: 17px; letter-spacing: .14em; text-transform: uppercase;
@@ -87,7 +91,10 @@
 
   <div class="left">
     <div>
-      <img class="wordmark" src="arcanex-logo.svg" alt="Arcanex CRM" />
+      <div class="brand" aria-label="Arcanex CRM">
+        <img src="arcanex-monogram-burgundy-256.png" alt="" />
+        <div><strong>ARCANEX</strong><span>CRM</span></div>
+      </div>
       <div class="eyebrow">open source · self-hosted · mit</div>
       <h1>The open-source AI&nbsp;Sales&nbsp;OS for <span class="accent">WhatsApp</span></h1>
       <p class="sub">AI agents that answer, qualify and move deals — on a server you own.</p>

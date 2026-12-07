@@ -17,7 +17,7 @@ import {
 } from "@/lib/onboarding/sugerir-funil";
 import { PACOTE_PADRAO } from "@/lib/onboarding/pacotes-de-funil";
 
-const CTX = { nome: "Clínica Bem Viver", oQueFaz: "Atendimento odontológico" };
+const CTX = { nome: "Clínica Bem Viver", oQueFaz: "Atendimento odontológico", idioma: "pt-BR" as const };
 
 const BOM = JSON.stringify({
   nome: "Agendamentos",

@@ -18,6 +18,7 @@
  * quadro errado por um quadro certo e igualmente parado — ver o cabeçalho de
  * `proposta-de-funil.ts` para a medição.
  */
+import type { Idioma } from "@/lib/i18n/idiomas";
 import type { PropostaDeFunil } from "@/lib/onboarding/proposta-de-funil";
 
 export interface PacoteDeFunil {
@@ -131,6 +132,96 @@ export const PACOTES: readonly PacoteDeFunil[] = [
     },
   },
 ] as const;
+
+
+const NOMES_EN: Record<string, string> = {
+  "Agendamentos": "Bookings",
+  "Interessados": "Interested leads",
+  "Orçamentos": "Quotes",
+  "Matrículas": "Enrollments",
+  "Vendas": "Sales",
+  "Clientes": "Clients",
+  "Novo contato": "New contact",
+  "Novo interessado": "New interested lead",
+  "Pedido novo": "New request",
+  "Já respondi": "Replied",
+  "Entendendo o caso": "Understanding the case",
+  "Entendendo o que procura": "Understanding what they need",
+  "Entendendo o projeto": "Understanding the project",
+  "Entendendo a necessidade": "Understanding the need",
+  "Tirando dúvidas": "Answering questions",
+  "Quer agendar": "Wants to book",
+  "Sei o que oferecer": "Know what to offer",
+  "Quer entrar": "Wants to join",
+  "Escolhendo o produto": "Choosing the product",
+  "Escolhendo horário": "Choosing a time",
+  "Visitando imóveis": "Viewing properties",
+  "Orçamento enviado": "Quote sent",
+  "Proposta enviada": "Proposal sent",
+  "Vai levar": "Ready to buy",
+  "Fechando condições": "Closing terms",
+  "Aguardando pagamento": "Awaiting payment",
+  "Negociando": "Negotiating",
+  "Consulta marcada": "Appointment booked",
+  "Fechou negócio": "Deal closed",
+  "Fechou": "Closed",
+  "Pedido pago": "Order paid",
+  "Matriculado": "Enrolled",
+  "Não vai marcar": "Will not book",
+  "Desistiu": "Dropped out",
+  "Não fechou": "Did not close",
+  "Não comprou": "Did not buy",
+};
+
+const NOMES_ES: Record<string, string> = {
+  "Agendamentos": "Citas",
+  "Interessados": "Interesados",
+  "Orçamentos": "Presupuestos",
+  "Matrículas": "Matrículas",
+  "Vendas": "Ventas",
+  "Clientes": "Clientes",
+  "Novo contato": "Nuevo contacto",
+  "Novo interessado": "Nuevo interesado",
+  "Pedido novo": "Nuevo pedido",
+  "Já respondi": "Ya respondí",
+  "Entendendo o caso": "Entendiendo el caso",
+  "Entendendo o que procura": "Entendiendo qué busca",
+  "Entendendo o projeto": "Entendiendo el proyecto",
+  "Entendendo a necessidade": "Entendiendo la necesidad",
+  "Tirando dúvidas": "Resolviendo dudas",
+  "Quer agendar": "Quiere agendar",
+  "Sei o que oferecer": "Sé qué ofrecer",
+  "Quer entrar": "Quiere entrar",
+  "Escolhendo o produto": "Eligiendo el producto",
+  "Escolhendo horário": "Eligiendo horario",
+  "Visitando imóveis": "Visitando inmuebles",
+  "Orçamento enviado": "Presupuesto enviado",
+  "Proposta enviada": "Propuesta enviada",
+  "Vai levar": "Va a comprar",
+  "Fechando condições": "Cerrando condiciones",
+  "Aguardando pagamento": "Esperando pago",
+  "Negociando": "Negociando",
+  "Consulta marcada": "Cita agendada",
+  "Fechou negócio": "Negocio cerrado",
+  "Fechou": "Cerró",
+  "Pedido pago": "Pedido pagado",
+  "Matriculado": "Matriculado",
+  "Não vai marcar": "No va a agendar",
+  "Desistiu": "Desistió",
+  "Não fechou": "No cerró",
+  "Não comprou": "No compró",
+};
+
+/** Preserves the pipeline's structure while presenting names in the reader's language. */
+export function localizarProposta(proposta: PropostaDeFunil, idioma: Idioma): PropostaDeFunil {
+  if (idioma === "pt-BR") return proposta;
+  const mapa = idioma === "es" ? NOMES_ES : NOMES_EN;
+  return {
+    ...proposta,
+    nome: mapa[proposta.nome] ?? proposta.nome,
+    etapas: proposta.etapas.map((e) => ({ ...e, nome: mapa[e.nome] ?? e.nome })),
+  };
+}
 
 /**
  * O pacote de último recurso.

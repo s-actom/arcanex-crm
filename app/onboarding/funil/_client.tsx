@@ -9,7 +9,8 @@ import { Input } from "@/components/ui/input";
 import { aplicarQuadro, pularQuadro, type QuadroAtual } from "@/app/actions/onboarding/montarQuadro";
 import { explicacaoDoPasso } from "@/lib/leads/agent-mapping";
 import { MAX_ETAPAS, MIN_ETAPAS, type PropostaDeFunil } from "@/lib/onboarding/proposta-de-funil";
-import { PACOTES } from "@/lib/onboarding/pacotes-de-funil";
+import { localizarProposta, PACOTES } from "@/lib/onboarding/pacotes-de-funil";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import type { Sugestao } from "@/lib/onboarding/sugerir-funil";
 
 /**
@@ -27,8 +28,11 @@ export function QuadroClient({
   sugestao: Sugestao;
 }) {
   const t = useT();
-  const inicial: PropostaDeFunil =
-    sugestao.origem === "ia" ? sugestao.proposta : sugestao.pacote.proposta;
+  const idioma = useIdioma();
+  const inicial: PropostaDeFunil = localizarProposta(
+    sugestao.origem === "ia" ? sugestao.proposta : sugestao.pacote.proposta,
+    idioma,
+  );
 
   const [quadro, setQuadro] = useState<PropostaDeFunil>(inicial);
   const [origem, setOrigem] = useState<"ia" | "pacote">(sugestao.origem);
@@ -70,7 +74,7 @@ export function QuadroClient({
   function usarPacote(id: string) {
     const p = PACOTES.find((x) => x.id === id);
     if (!p) return;
-    setQuadro(p.proposta);
+    setQuadro(localizarProposta(p.proposta, idioma));
     // A origem acompanha: o resumo do onboarding registra de onde o quadro veio,
     // e manter "ia" depois de a pessoa escolher outro seria registrar mentira.
     setOrigem("pacote");
@@ -212,7 +216,7 @@ export function QuadroClient({
               >
                 <span className="font-medium">{t(p.comoSeApresenta)}</span>
                 <span className="mt-1 block text-xs text-muted-foreground">
-                  {p.proposta.etapas.map((e) => e.nome).join(" → ")}
+                  {localizarProposta(p.proposta, idioma).etapas.map((e) => e.nome).join(" → ")}
                 </span>
               </button>
             ))}

@@ -84,16 +84,13 @@ export async function gerarIconeDoApp(
           // eslint-disable-next-line @next/next/no-img-element
           <img src={imagem} alt="" width={caixa} height={caixa} style={{ objectFit: "contain" }} />
         ) : produto ? (
-          <svg
-            viewBox={SIMBOLO.viewBox}
-            width={Math.round(caixa * 0.78)}
-            height={Math.round(caixa * 0.78)}
-          >
-            <g fill={CORES_DA_MARCA.claro.simbolo} transform={SIMBOLO.transform}>
-              <path d={SIMBOLO.d} />
-              <rect {...SIMBOLO.modulo} />
-            </g>
-          </svg>
+          <img
+            src={SIMBOLO.claro}
+            alt=""
+            width={Math.round(caixa * 0.84)}
+            height={Math.round((caixa * 0.84 * SIMBOLO.altura) / SIMBOLO.largura)}
+            style={{ objectFit: "contain" }}
+          />
         ) : (
           (letraDoIcone(marca.nome) ?? "")
         )}

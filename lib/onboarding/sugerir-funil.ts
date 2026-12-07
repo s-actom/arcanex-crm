@@ -24,7 +24,8 @@ import {
   validarProposta,
   type PropostaDeFunil,
 } from "@/lib/onboarding/proposta-de-funil";
-import { PACOTES, PACOTE_PADRAO, type PacoteDeFunil } from "@/lib/onboarding/pacotes-de-funil";
+import { PACOTES, PACOTE_PADRAO, localizarProposta, type PacoteDeFunil } from "@/lib/onboarding/pacotes-de-funil";
+import type { Idioma } from "@/lib/i18n/idiomas";
 
 /** O que se sabe do negócio quando a sugestão é pedida. */
 export interface ContextoDoNegocio {
@@ -32,6 +33,8 @@ export interface ContextoDoNegocio {
   nome: string;
   /** O que ele respondeu quando perguntamos o que o negócio faz. */
   oQueFaz: string;
+  /** Language of the organization; the suggestion must be born in it. */
+  idioma: Idioma;
 }
 
 /**
@@ -92,11 +95,11 @@ export function pedidoDeSugestao(
 
   return {
     system:
-      "Você monta o quadro de clientes de um negócio brasileiro que atende por WhatsApp. " +
-      "Escreva do jeito que o DONO fala, não como um manual de vendas: nada de " +
-      '"prospecção", "MQL", "nutrição" ou "fundo de funil". ' +
-      "Cada coluna é um momento concreto do atendimento dele. " +
-      "Responda APENAS com o JSON, sem comentário e sem crases.",
+      (ctx.idioma === "en"
+        ? "You build the customer pipeline for a business that serves customers on WhatsApp. Write the way the OWNER speaks, not like a sales manual: no \"prospecting\", \"MQL\", \"nurturing\" or \"bottom of funnel\". Each column is a concrete moment in their service. Answer ONLY with JSON, no commentary and no backticks."
+        : ctx.idioma === "es"
+          ? "Construyes el embudo de clientes de un negocio que atiende por WhatsApp. Escribe como habla el DUEÑO, no como un manual de ventas: nada de \"prospección\", \"MQL\", \"nutrición\" ni \"fondo de embudo\". Cada columna es un momento concreto de su atención. Responde SOLO con JSON, sin comentarios ni comillas invertidas."
+          : "Você monta o quadro de clientes de um negócio brasileiro que atende por WhatsApp. Escreva do jeito que o DONO fala, não como um manual de vendas: nada de \"prospecção\", \"MQL\", \"nutrição\" ou \"fundo de funil\". Cada coluna é um momento concreto do atendimento dele. Responda APENAS com o JSON, sem comentário e sem crases."),
     prompt: [
       `Negócio: ${ctx.nome}`,
       `O que faz: ${ctx.oQueFaz}`,
@@ -106,7 +109,7 @@ export function pedidoDeSugestao(
       `- ${passos}`,
       "",
       `Exemplo do formato (é de outro negócio — não copie os nomes, adapte ao "${ctx.nome}"):`,
-      JSON.stringify({ nome: exemplo.proposta.nome, etapas: exemplo.proposta.etapas }, null, 2),
+      JSON.stringify(localizarProposta(exemplo.proposta, ctx.idioma), null, 2),
     ].join("\n"),
   };
 }

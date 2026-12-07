@@ -9,6 +9,7 @@
 import { invalidarOrg } from "@/lib/auth/cache-curto";
 import { permanentAccessError, supportWriteError } from "@/lib/impersonate/support";
 import { loadAuthUser, resolveActiveOrg } from "@/lib/auth/server";
+import { normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ehOperante } from "@/lib/organizacao/operante";
 import { redirect } from "next/navigation";
@@ -37,6 +38,19 @@ export interface OnboardingCtx {
   role: string;
   fullName: string | null;
   email: string;
+  idioma: Idioma;
+}
+
+async function comIdioma(
+  ctx: Omit<OnboardingCtx, "idioma">,
+): Promise<OnboardingCtx> {
+  const admin = createAdminClient();
+  const { data } = await admin
+    .from("organizations")
+    .select("locale")
+    .eq("id", ctx.orgId)
+    .maybeSingle();
+  return { ...ctx, idioma: normalizarIdioma((data as { locale?: string } | null)?.locale ?? null) };
 }
 
 export async function requireOnboardingCtx(orgIdDaAba?: string): Promise<OnboardingCtx> {
@@ -62,14 +76,14 @@ export async function requireOnboardingCtx(orgIdDaAba?: string): Promise<Onboard
       // A mesma régua do `resolveActiveOrg`: org não operante não recebe
       // escrita — este caminho não passa por ele, então repete o portão.
       if (!ehOperante(membro.org_status)) redirect("/account-suspended");
-      return {
+      return comIdioma({
         userId: user.id,
         orgId: membro.organization_id,
         orgName: membro.organization_name,
         role: membro.role,
         fullName: user.full_name,
         email: user.email,
-      };
+      });
     }
     // Acompanhamento (suporte) não tem membership e cairia aqui — mas o layout
     // do onboarding já expulsa essas sessões (`app/onboarding/layout.tsx`,
@@ -80,14 +94,14 @@ export async function requireOnboardingCtx(orgIdDaAba?: string): Promise<Onboard
 
   const activeOrg = await resolveActiveOrg(user);
   if (!activeOrg) throw new OnboardingError("no_active_org", "Sem organização ativa.");
-  return {
+  return comIdioma({
     userId: user.id,
     orgId: activeOrg.orgId,
     orgName: activeOrg.name,
     role: activeOrg.role,
     fullName: user.full_name,
     email: user.email,
-  };
+  });
 }
 
 export async function loadOnboardingState(orgId: string): Promise<{
