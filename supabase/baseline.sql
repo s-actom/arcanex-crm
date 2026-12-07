@@ -715,8 +715,8 @@ declare
   r record;
 begin
   if v_locale = 'pt-BR' then
-    insert into public.crm_pipelines (organization_id, name, slug, is_default, position)
-    values (new.id, 'Pedidos', 'pedidos', true, 1000)
+    insert into public.crm_pipelines (organization_id, name, slug, is_default, position, vocabulary)
+    values (new.id, 'Pedidos', 'pedidos', true, 1000, jsonb_build_object('lead','Cliente','lead_plural','Clientes','deal','Pedido','deal_plural','Pedidos','won','Pago','lost','Cancelado','stage','Etapa','stage_plural','Etapas'))
     returning id into v_pipeline_id;
     for r in select * from (values
       ('Carrinho abandonado','carrinho_abandonado',false,false),
@@ -732,13 +732,9 @@ begin
       values (new.id,v_pipeline_id,r.stage_name,r.stage_slug,v_position,r.won,r.lost);
       v_position := v_position + 1000;
     end loop;
-    update public.organizations set vocabulary = jsonb_build_object(
-      'lead','Cliente','lead_plural','Clientes','deal','Pedido','deal_plural','Pedidos',
-      'won','Pago','lost','Cancelado','stage','Etapa','stage_plural','Etapas')
-      where id = new.id;
   elsif v_locale = 'es' then
-    insert into public.crm_pipelines (organization_id, name, slug, is_default, position)
-    values (new.id, 'Pedidos', 'pedidos', true, 1000)
+    insert into public.crm_pipelines (organization_id, name, slug, is_default, position, vocabulary)
+    values (new.id, 'Pedidos', 'pedidos', true, 1000, jsonb_build_object('lead','Cliente','lead_plural','Clientes','deal','Pedido','deal_plural','Pedidos','won','Pagado','lost','Cancelado','stage','Etapa','stage_plural','Etapas'))
     returning id into v_pipeline_id;
     for r in select * from (values
       ('Carrito abandonado','carrinho_abandonado',false,false),
@@ -754,13 +750,9 @@ begin
       values (new.id,v_pipeline_id,r.stage_name,r.stage_slug,v_position,r.won,r.lost);
       v_position := v_position + 1000;
     end loop;
-    update public.organizations set vocabulary = jsonb_build_object(
-      'lead','Cliente','lead_plural','Clientes','deal','Pedido','deal_plural','Pedidos',
-      'won','Pagado','lost','Cancelado','stage','Etapa','stage_plural','Etapas')
-      where id = new.id;
   else
-    insert into public.crm_pipelines (organization_id, name, slug, is_default, position)
-    values (new.id, 'Orders', 'pedidos', true, 1000)
+    insert into public.crm_pipelines (organization_id, name, slug, is_default, position, vocabulary)
+    values (new.id, 'Orders', 'pedidos', true, 1000, jsonb_build_object('lead','Customer','lead_plural','Customers','deal','Order','deal_plural','Orders','won','Paid','lost','Cancelled','stage','Stage','stage_plural','Stages'))
     returning id into v_pipeline_id;
     for r in select * from (values
       ('Abandoned cart','carrinho_abandonado',false,false),
@@ -776,10 +768,6 @@ begin
       values (new.id,v_pipeline_id,r.stage_name,r.stage_slug,v_position,r.won,r.lost);
       v_position := v_position + 1000;
     end loop;
-    update public.organizations set vocabulary = jsonb_build_object(
-      'lead','Customer','lead_plural','Customers','deal','Order','deal_plural','Orders',
-      'won','Paid','lost','Cancelled','stage','Stage','stage_plural','Stages')
-      where id = new.id;
   end if;
   return new;
 end$$;
