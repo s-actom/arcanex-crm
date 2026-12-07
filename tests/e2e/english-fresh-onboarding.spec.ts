@@ -106,6 +106,8 @@ test("English onboarding completes without Portuguese persistence", async ({ pag
   await page.getByRole("button", { name: /skip for now|pular por enquanto/i }).click();
   await page.waitForURL(/\/onboarding\/setup-ai/, { timeout: 30_000 });
   await expect(page.getByRole("heading", { name: /train your employee/i })).toBeVisible();
+  const textoDoAgente = await page.locator("body").innerText();
+  expect(textoDoAgente).not.toMatch(/Ver se o horário|Corrigir os dados|Rascunhar proposta|Preparar a proposta/);
   await snap(page, "03-agent");
 
   // A fresh installation has no AI key; the action offers the draft path.
@@ -126,6 +128,8 @@ test("English onboarding completes without Portuguese persistence", async ({ pag
   }
   await page.waitForURL(/\/onboarding\/funil/, { timeout: 30_000 });
   await expect(page.getByRole("heading", { name: /where it organizes/i })).toBeVisible();
+  const textoDoQuadro = await page.locator("body").innerText();
+  expect(textoDoQuadro).not.toMatch(/Pedidos|Novo contato|Aguardando pagamento|Não comprou/);
   await snap(page, "04-pipeline");
   await page.getByRole("button", { name: /use this board|usar este quadro/i }).click();
   await page.waitForURL(/\/onboarding\/(testar|invite-team|done)/, { timeout: 30_000 });
