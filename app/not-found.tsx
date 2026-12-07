@@ -14,7 +14,7 @@ export default async function NotFound() {
     data: { user },
   } = await supabase.auth.getUser();
   const idioma = normalizarIdioma(
-    (user?.user_metadata?.locale as string | undefined) ?? null,
+    (user?.user_metadata?.locale as string | undefined) ?? process.env.APP_LOCALE ?? null,
   );
 
   return (

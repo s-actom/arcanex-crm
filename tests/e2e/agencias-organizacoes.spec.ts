@@ -30,7 +30,7 @@ test("agência cria cliente, entra, volta e perde delegação quando desabilitad
   const moduloAntes = (antes.data?.valor as string | null) ?? null;
   try {
     await afirmarDonoDoServidor(lerCreds().users.dono!.email);
-    const user = await db.auth.admin.createUser({ email, password, email_confirm: true });
+    const user = await db.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { locale: "pt-BR" } });
     if (user.error || !user.data.user)
       throw new Error("Não foi possível criar operador sintético.");
     actor = user.data.user.id;

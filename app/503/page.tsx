@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
+import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 // Manutenção é justamente o cenário em que o Supabase pode estar fora do ar —
 // esta página não pode depender dele para saber em que idioma falar. Sem
 // sessão para consultar, fica no idioma padrão da instalação.
-const idioma = IDIOMA_PADRAO;
+const idioma = normalizarIdioma(process.env.APP_LOCALE ?? null);
 
 export default function ServiceUnavailablePage() {
   return (

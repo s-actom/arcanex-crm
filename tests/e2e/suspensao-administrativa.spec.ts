@@ -541,7 +541,7 @@ testDoPacote.describe(
               Buffer.from(partes[1], "base64url").toString("utf8"),
             );
             expect(claims.url).toBe(`lgpd-exports/${caminho}`);
-            expect(claims.exp - claims.iat).toBe(72 * 60 * 60);
+            expect(claims.exp - claims.iat).toBe(24 * 60 * 60);
             const assinatura = partes[2];
             uri.searchParams.set(
               "token",
