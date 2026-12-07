@@ -2013,6 +2013,10 @@ jobs:
           # O shell padrão do passo é `bash -e`, SEM pipefail: sem esta linha o
           # `supabase start | tee` teria o status do `tee`, e a falha passaria.
           set -euo pipefail
+          # Start from the empty database this job promises. A leftover volume
+          # from a cached runner can otherwise keep an older schema (and a
+          # missing Realtime container) while `supabase start` still succeeds.
+          supabase stop --no-backup || true
           mv supabase/migrations /tmp/migrations-off
           mkdir -p supabase/migrations
           esperas=(0 20 60 120)
