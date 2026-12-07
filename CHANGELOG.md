@@ -17,6 +17,36 @@ The independent line starts at `1.0.0`; the upstream baseline is `1.138.0`
 - International onboarding for currency, locale, time zone, phone country and tax identifiers.
 - Signed/pinned distribution and encrypted backup option.
 
+## [1.0.2] — 2026-12-07
+
+### Added
+
+- Official Arcanex burgundy-and-gold X monogram as the product mark in the
+  login, onboarding, sidebar, favicon, generated app icons, documentation and
+  GitHub showcase; transparent light/dark variants preserve the supplied
+  geometry.
+- A real English fresh-install onboarding E2E proof with screenshots covering
+  login, welcome, WhatsApp, agent training, pipeline, completion and workspace.
+  The test fails if Portuguese copy or the old pipeline labels reappear.
+
+### Changed
+
+- English is the default for every fresh installation: installer, bootstrap
+  owner, default organization, database vocabulary, default pipeline and stages,
+  default agent name/instructions, funnel fallback packages and agent capability
+  labels are localized; Portuguese and Spanish remain supported.
+- The Arcanex identity is scoped to the public/login and onboarding surfaces so
+  the official burgundy accent is used where a new operator first meets the
+  product, while existing semantic colors stay calibrated and accessible.
+
+### Fixed
+
+- Write locale vocabulary to `crm_pipelines` instead of the non-existent
+  `organizations.vocabulary` column, which broke organization creation.
+- Keep test fixtures at the Portuguese source locale while pinning individual
+  users that must exercise the English default.
+- Align the LGPD signed-link assertion with the documented 24-hour link lifetime.
+
 ## [1.0.1] — 2026-12-06
 
 ### ⚠️ Requires attention

@@ -97,10 +97,10 @@ atomic, so take and verify a backup first. See [docs/runbooks](docs/runbooks).
 
 ## Status and limits
 
-`v1.0.1` is the current security patch of the independent Arcanex line, based on
+`v1.0.2` is the current release of the independent Arcanex line, based on
 DeskcommCRM `v1.138.0` (`0e2c123e`). English is the default UI language;
 Portuguese and Spanish are available; Turkish and Chinese stay in construction.
-The v1.0.0 release remains available and immutable.
+The v1.0.0 and v1.0.1 releases remain available and immutable.
 
 Known limitations are tracked openly: no Meta WhatsApp calling API integration,
 no per-tool human approval, partial production evidence for the voice profiles,
@@ -149,6 +149,8 @@ or `test:e2e` for schema, RLS or UI changes.
 - The Next.js build-key assessment and the v1.0.1 installation-specific runtime
   key are documented in
   [docs/security/nextjs-build-keys.md](docs/security/nextjs-build-keys.md).
+- v1.0.2 is the English-default, official-identity release; the fresh-install
+  English onboarding proof is in [docs/reports](docs/reports).
 - Report vulnerabilities privately through GitHub Security Advisories. Do not
   open a public issue. See [SECURITY.md](SECURITY.md).
 - Self-hosted operators are the controllers of the personal data processed in
