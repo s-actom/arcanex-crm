@@ -1337,6 +1337,7 @@ jobs:
       # ter só a jornada de instalação.
       SPECS_PARTE_4: >-
         vps-fresh-onboarding.spec.ts
+        english-fresh-onboarding.spec.ts
 
       # `jev-decisoes-rapidas` entrou na PARTE_5 em 2026-09-23, pelo relógio e não
       # pela família. A família dela (`prova-painel-provedores`,

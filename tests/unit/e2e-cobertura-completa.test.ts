@@ -117,7 +117,12 @@ describe("cobertura do e2e no CI", () => {
   // Verde por ordem de execução é verde que morre num retry — e leva junto a
   // única prova da jornada de instalação. Nada impedia isso de entrar.
   it("a parte 4 só aceita spec de instalação fresca (lista fechada)", () => {
-    const PERMITIDAS = ["vps-fresh-onboarding.spec.ts"];
+    const PERMITIDAS = [
+      "vps-fresh-onboarding.spec.ts",
+      // Proves the English default on its own fresh org; it creates only the
+      // owner/org it needs and does not depend on the seeded fixture world.
+      "english-fresh-onboarding.spec.ts",
+    ];
     expect(
       parte4.filter((f) => !PERMITIDAS.includes(f)),
       "spec que não é de instalação fresca entrou em SPECS_PARTE_4. O ambiente dela não " +
