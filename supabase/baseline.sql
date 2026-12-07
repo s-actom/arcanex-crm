@@ -89890,14 +89890,20 @@ grant execute on function public.fn_lgpd_cascade_redact_contact(uuid, uuid, uuid
 create or replace function public.fn_google_appointment(p_org uuid,p_id uuid,p_action text,p_args jsonb default '{}')
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare a public.calendar_appointments; c public.calendar_connection_calendars; conn public.calendar_connections;
- contact uuid; claim jsonb:=p_args->'claim'; result jsonb; b jsonb; changed boolean; remote jsonb;
+ contact uuid; publication_owner uuid; claim jsonb:=p_args->'claim'; result jsonb; b jsonb; changed boolean; remote jsonb;
 begin
+ perform public.fn_calendar_service_lock(p_org);
  select contact_id into contact from public.calendar_appointments where organization_id=p_org and id=p_id;
  if not found then raise exception 'appointment_not_found' using errcode='P0002';end if;
  if contact is not null then perform public.fn_service_lock(p_org,contact);end if;
  -- Seleção/reserva compartilham membership antes dos locks de calendário/appointment.
- perform 1 from public.user_organizations m join public.calendar_appointments x on x.organization_id=m.organization_id and x.owner_user_id=m.user_id
-  where x.organization_id=p_org and x.id=p_id for update of m;
+ select case when x.service_occurrence_id is null and not x.service_block then x.owner_user_id else coalesce(link.user_id,dest.user_id) end into publication_owner
+  from public.calendar_appointments x
+  left join public.calendar_connections link on link.organization_id=x.organization_id and link.id=x.google_connection_id
+  left join public.calendar_connection_calendars k on k.organization_id=x.organization_id and k.id=x.service_destination_calendar_id
+  left join public.calendar_connections dest on dest.organization_id=k.organization_id and dest.id=k.connection_id
+  where x.organization_id=p_org and x.id=p_id;
+ perform 1 from public.user_organizations m where m.organization_id=p_org and m.user_id=publication_owner for update of m;
  if p_args?'calendar_fence' then
   perform public.fn_google_calendar_fence(p_org,(p_args->'calendar_fence'->>'id')::uuid,p_args->'calendar_fence'->'claim',p_args->'calendar_fence'->'cursor');
  end if;
@@ -89906,14 +89912,39 @@ begin
  if contact is not null and exists(select 1 from public.contacts where organization_id=p_org and id=contact and is_anonymized) then
   if p_action='claim' then return jsonb_build_object('terminal','redacted');end if;
   raise exception 'google_contact_redacted' using errcode='42501';end if;
- if not exists(select 1 from public.user_organizations where organization_id=p_org and user_id=a.owner_user_id and revoked_at is null) then
+ if (a.service_occurrence_id is not null or a.service_block) and a.service_publication_mode='none' and p_action='claim' then return jsonb_build_object('terminal','not_configured');end if;
+ if not exists(select 1 from public.user_organizations where organization_id=p_org and user_id=publication_owner and revoked_at is null) then
   raise exception 'google_owner_unavailable' using errcode='42501';end if;
  if p_action='claim' then
   if a.google_claim_until>clock_timestamp() then return null;end if;
+  if a.google_event_id is not null then
+   -- ESTADO TERMINAL (#4448): compromisso já publicado cuja agenda de destino o
+   -- CRM marcou `available=false` não é reivindicado — nem para LER. Antes, o
+   -- claim aceitava, o executor lia o Google, o `idle`/`commit` batia na guarda
+   -- `not c.available` e o ciclo voltava a cada 15 min com a frase errada.
+   -- `infinity` é o terminal: a fila (`google_next_attempt_at<=now()`) nunca
+   -- reivindica de novo ENQUANTO a agenda estiver assim, e o gatilho
+   -- `trg_google_agenda_disponivel_de_novo` devolve o compromisso à fila no
+   -- instante em que a agenda volta. O erro gravado é o MOTIVO, não a frase de
+   -- "o compromisso mudou" que o executor mascarava.
+   --
+   -- UMA ressalva, medida: compromisso com Meet PENDENTE volta no compasso do
+   -- Meet — `fn_meet_stamp` (baseline:21928) reancora a tentativa com
+   -- `least(google_next_attempt_at, meeting_next_attempt_at)`, e `least` não
+   -- preserva `infinity`. Para ele o claim é recusado de novo a cada compasso do
+   -- Meet, mas SEM leitura no Google e SEM escrever `error`: o estado terminal
+   -- vale, o silêncio da fila é que não. O relato (#4448) é de compromissos
+   -- encerrados, que não têm Meet pendente.
+   select * into c from public.calendar_connection_calendars where organization_id=p_org and connection_id=a.google_connection_id and external_calendar_id=a.google_calendar_id;
+   if c.id is not null and not c.available then
+    update public.calendar_appointments set google_sync_error='A agenda de destino não aparece mais na conta Google. A sincronização volta sozinha se ela reaparecer; para adiantar, use "Atualizar lista e sincronização" nas configurações da agenda.',google_next_attempt_at='infinity'::timestamptz where organization_id=p_org and id=p_id;
+    return jsonb_build_object('terminal','calendar_unavailable');end if;
+  end if;
   if a.google_event_id is null and a.status<>'cancelled' then
    select k.* into c from public.calendar_connection_calendars k join public.calendar_connections x on x.id=k.connection_id and x.organization_id=k.organization_id
-    where k.organization_id=p_org and x.user_id=a.owner_user_id and k.is_destination;
-   if not found or (select count(*) from public.calendar_connection_calendars k join public.calendar_connections x on x.id=k.connection_id and x.organization_id=k.organization_id where k.organization_id=p_org and x.user_id=a.owner_user_id and k.is_destination)<>1 then
+    where k.organization_id=p_org and x.user_id=publication_owner
+      and case when (a.service_occurrence_id is not null or a.service_block) then k.id=a.service_destination_calendar_id else k.is_destination end;
+   if not found or (select count(*) from public.calendar_connection_calendars k join public.calendar_connections x on x.id=k.connection_id and x.organization_id=k.organization_id where k.organization_id=p_org and x.user_id=publication_owner and case when (a.service_occurrence_id is not null or a.service_block) then k.id=a.service_destination_calendar_id else k.is_destination end)<>1 then
     update public.calendar_appointments set google_sync_error='Escolha uma agenda de destino nas configurações.',google_next_attempt_at=now()+interval '15 minutes' where organization_id=p_org and id=p_id;return null;
    end if;
    if not c.available or c.access_role not in ('owner','writer') then
@@ -89929,7 +89960,7 @@ begin
   if p_action='renew' then
    if a.revision::text is distinct from p_args->>'revision' or a.google_local_revision::text is distinct from p_args->>'local_revision' then raise exception 'google_stale' using errcode='PT409';end if;
    if not exists(select 1 from public.calendar_connections x join public.calendar_connection_calendars k on k.organization_id=x.organization_id and k.connection_id=x.id
-    where x.organization_id=p_org and x.id=a.google_connection_id and x.user_id=a.owner_user_id and x.status='healthy' and k.external_calendar_id=a.google_calendar_id and k.available and k.access_role in ('writer','owner')) then raise exception 'google_connection_unavailable' using errcode='42501';end if;
+    where x.organization_id=p_org and x.id=a.google_connection_id and x.user_id=publication_owner and x.status='healthy' and k.external_calendar_id=a.google_calendar_id and k.available and k.access_role in ('writer','owner')) then raise exception 'google_connection_unavailable' using errcode='42501';end if;
    update public.calendar_appointments set google_claim_until=clock_timestamp()+interval '90 seconds' where organization_id=p_org and id=p_id returning * into a;
   elsif p_action='release' then
    update public.calendar_appointments set google_claim_token=null,google_claim_until=null where organization_id=p_org and id=p_id;return 'true';
@@ -89945,7 +89976,7 @@ begin
      meeting_next_attempt_at=case when meeting_state='pending' then now()+make_interval(secs=>least(900,15*power(2,least(meeting_attempts,6)))::double precision+floor(random()*5)) else meeting_next_attempt_at end
      where organization_id=p_org and id=p_id;return 'true';end if;
    if a.google_event_id is not null then
-    select * into conn from public.calendar_connections where organization_id=p_org and id=a.google_connection_id and user_id=a.owner_user_id;
+    select * into conn from public.calendar_connections where organization_id=p_org and id=a.google_connection_id and user_id=publication_owner;
     select * into c from public.calendar_connection_calendars where organization_id=p_org and connection_id=a.google_connection_id and external_calendar_id=a.google_calendar_id;
     if conn.id is null or conn.status<>'healthy' or c.id is null or not c.available then raise exception 'google_connection_unavailable' using errcode='42501';end if;
    end if;
@@ -89965,14 +89996,23 @@ begin
     if result?'operation_id' and a.google_pending_write->>'operation_id' is distinct from result->>'operation_id' then raise exception 'google_stale' using errcode='PT409';end if;
     if result?'apply_remote' then
      if a.status not in ('pending','confirmed') then raise exception 'google_outcome_protected' using errcode='PT409';end if;
-     if not coalesce((remote->>'cancelled')::boolean,false) and exists(select 1 from public.calendar_appointments other
+     if a.service_occurrence_id is null and not a.service_block and not coalesce((remote->>'cancelled')::boolean,false) and exists(select 1 from public.calendar_appointments other
       where other.organization_id=p_org and other.owner_user_id=a.owner_user_id and other.id<>a.id and other.status in ('pending','confirmed')
       and other.starts_at<(remote->>'ends_at')::timestamptz and other.ends_at>(remote->>'starts_at')::timestamptz) then
       return jsonb_build_object('overlap',true);end if;
      changed:=row(a.starts_at,a.ends_at,a.time_zone,a.status='cancelled') is distinct from row((remote->>'starts_at')::timestamptz,(remote->>'ends_at')::timestamptz,remote->>'time_zone',(remote->>'cancelled')::boolean);
-     perform public.fn_appointment_change_core(p_org,p_id,a.revision,
-      jsonb_build_object('starts_at',remote->>'starts_at','ends_at',remote->>'ends_at','time_zone',remote->>'time_zone')||
-      case when (remote->>'cancelled')::boolean then '{"status":"cancelled","cancellation_reason":"Cancelado no Google"}'::jsonb else '{}'::jsonb end,true,b);
+     -- Um evento de bloqueio é projeção do bloqueio local: uma edição remota
+     -- não o retira nem muda seu alcance sem a ação explícita do operador.
+     if a.service_block and changed then return jsonb_build_object('overlap',true);end if;
+     begin
+      perform public.fn_appointment_change_core(p_org,p_id,a.revision,
+       case when (remote->>'cancelled')::boolean then '{"status":"cancelled","cancellation_reason":"Cancelado no Google"}'::jsonb
+       else jsonb_build_object('starts_at',remote->>'starts_at','ends_at',remote->>'ends_at','time_zone',remote->>'time_zone') end,true,b);
+     exception when sqlstate 'PT409' then
+      -- A subtransação desfaz atribuições novas. A reserva original continua
+      -- íntegra e o executor persiste o conflito; autoridade/lease não são ocultados.
+      return jsonb_build_object('overlap',true);
+     end;
      if changed then
       insert into public.crm_lead_activities(organization_id,lead_id,contact_id,type,source_module,source_id,actor_kind,reason,payload)
        select p_org,l.lead_id,a.contact_id,case when (remote->>'cancelled')::boolean then 'appointment_cancelled' else 'appointment_rescheduled' end,
@@ -89996,40 +90036,27 @@ begin
  return to_jsonb(a)||jsonb_build_object('revision',a.revision::text,'google_local_revision',a.google_local_revision::text,
   'google_synced_local_revision',a.google_synced_local_revision::text,'meeting_allowed_types',(select allowed_conference_types from public.calendar_connection_calendars where organization_id=p_org and connection_id=a.google_connection_id and external_calendar_id=a.google_calendar_id),'claim',jsonb_build_object('token',a.google_claim_token,'epoch',a.google_claim_epoch::text,'lease_until',a.google_claim_until));
 end;$$;
-
--- ---- localized_default_pipeline (migration 9701) ----
--- manifest: **Fresh organizations get English pipeline and vocabulary by default; pt-BR/es keep their names.** The trigger now keys off `organizations.locale`. Existing organizations are untouched. This mirrors the baseline function and is safe to re-apply.
-CREATE OR REPLACE FUNCTION "public"."fn_seed_default_pipeline_for_org"() RETURNS "trigger"
-    LANGUAGE "plpgsql"
-    SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-declare
-  v_pipeline_id uuid;
-  v_position numeric := 1000;
-  v_locale text := coalesce(new.locale, 'en');
-  r record;
+-- ---- a agenda volta: o que o claim estacionou volta à fila (migration 9343, #4448) ----
+-- Espelho idempotente da migration; o porquê inteiro está no cabeçalho dela.
+-- Cria função: entra ANTES da VARREDURA anon.
+create or replace function public.fn_google_agenda_disponivel_de_novo() returns trigger
+language plpgsql security definer set search_path=public as $$
 begin
-  if v_locale = 'pt-BR' then
-    insert into public.crm_pipelines (organization_id, name, slug, is_default, position, vocabulary) values (new.id, 'Pedidos', 'pedidos', true, 1000, jsonb_build_object('lead','Cliente','lead_plural','Clientes','deal','Pedido','deal_plural','Pedidos','won','Pago','lost','Cancelado','stage','Etapa','stage_plural','Etapas')) returning id into v_pipeline_id;
-    for r in select * from (values ('Carrinho abandonado','carrinho_abandonado',false,false),('Aguardando pagamento','aguardando_pagamento',false,false),('Pago','pago',true,false),('Em separação','em_separacao',false,false),('Enviado','enviado',false,false),('Entregue','entregue',false,false),('Pós-venda','pos_venda',false,false),('Cancelado','cancelado',false,true)) as t(stage_name,stage_slug,won,lost) loop
-      insert into public.crm_stages (organization_id,pipeline_id,name,slug,position,is_won,is_lost) values (new.id,v_pipeline_id,r.stage_name,r.stage_slug,v_position,r.won,r.lost);
-      v_position := v_position + 1000;
-    end loop;
-  elsif v_locale = 'es' then
-    insert into public.crm_pipelines (organization_id, name, slug, is_default, position, vocabulary) values (new.id, 'Pedidos', 'pedidos', true, 1000, jsonb_build_object('lead','Cliente','lead_plural','Clientes','deal','Pedido','deal_plural','Pedidos','won','Pagado','lost','Cancelado','stage','Etapa','stage_plural','Etapas')) returning id into v_pipeline_id;
-    for r in select * from (values ('Carrito abandonado','carrinho_abandonado',false,false),('Esperando pago','aguardando_pagamento',false,false),('Pagado','pago',true,false),('En preparación','em_separacao',false,false),('Enviado','enviado',false,false),('Entregado','entregue',false,false),('Posventa','pos_venda',false,false),('Cancelado','cancelado',false,true)) as t(stage_name,stage_slug,won,lost) loop
-      insert into public.crm_stages (organization_id,pipeline_id,name,slug,position,is_won,is_lost) values (new.id,v_pipeline_id,r.stage_name,r.stage_slug,v_position,r.won,r.lost);
-      v_position := v_position + 1000;
-    end loop;
-  else
-    insert into public.crm_pipelines (organization_id, name, slug, is_default, position, vocabulary) values (new.id, 'Orders', 'pedidos', true, 1000, jsonb_build_object('lead','Customer','lead_plural','Customers','deal','Order','deal_plural','Orders','won','Paid','lost','Cancelled','stage','Stage','stage_plural','Stages')) returning id into v_pipeline_id;
-    for r in select * from (values ('Abandoned cart','carrinho_abandonado',false,false),('Awaiting payment','aguardando_pagamento',false,false),('Paid','pago',true,false),('Processing','em_separacao',false,false),('Shipped','enviado',false,false),('Delivered','entregue',false,false),('After-sales','pos_venda',false,false),('Cancelled','cancelado',false,true)) as t(stage_name,stage_slug,won,lost) loop
-      insert into public.crm_stages (organization_id,pipeline_id,name,slug,position,is_won,is_lost) values (new.id,v_pipeline_id,r.stage_name,r.stage_slug,v_position,r.won,r.lost);
-      v_position := v_position + 1000;
-    end loop;
-  end if;
-  return new;
-end$$;
+ if coalesce(new.available,false) and not coalesce(old.available,false) then
+  update public.calendar_appointments set google_next_attempt_at=now()
+   where organization_id=new.organization_id and google_connection_id=new.connection_id
+     and google_calendar_id=new.external_calendar_id
+     and google_next_attempt_at='infinity'::timestamptz;
+ end if;
+ return new;
+end $$;
+revoke all on function public.fn_google_agenda_disponivel_de_novo() from public,anon,authenticated;
+grant execute on function public.fn_google_agenda_disponivel_de_novo() to service_role;
+drop trigger if exists trg_google_agenda_disponivel_de_novo on public.calendar_connection_calendars;
+create trigger trg_google_agenda_disponivel_de_novo
+ after update of available on public.calendar_connection_calendars
+ for each row execute function public.fn_google_agenda_disponivel_de_novo();
+
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
