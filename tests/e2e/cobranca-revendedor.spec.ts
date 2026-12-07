@@ -216,9 +216,9 @@ test("[P0] primeira cobrança: conectar, assinar, atrasar, suspender e voltar so
     await expect(page.locator('[data-passo="email"]')).toHaveAttribute("data-feito", "false");
     // Em teste, o checklist NÃO termina: falta publicar, e a faixa diz que empresas reais não pagam.
     await expect(page.locator('[data-passo="publicar"]')).toHaveAttribute("data-feito", "false");
-    await expect(page.getByRole("alert").filter({ hasText: "não conseguem pagar" })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: /não conseguem pagar|cannot pay/i })).toBeVisible();
     // O aviso forjado do passo 4 deixou rastro que o dono vê.
-    await expect(page.getByText(/\d+ avisos? de pagamento recusados? nas últimas 24 h/)).toBeVisible();
+    await expect(page.getByText(/\d+ avisos? de pagamento recusados? nas últimas 24 h|\d+ payment webhook rejected in the last 24 h/i)).toBeVisible();
     expect(await page.evaluate(() => document.body.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
     await page.screenshot({ path: `${EVIDENCIA}/visao-geral-checklist.png`, fullPage: true });
 

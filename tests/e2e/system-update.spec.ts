@@ -805,7 +805,7 @@ test("quem não é dono do servidor não vê o botão", async ({ page, request }
   await expect(page.getByRole("link", { name: /nova versão/i })).toHaveCount(0);
 
   await page.goto("/app/settings/atualizacao");
-  await expect(page.getByText(/404 — Página não encontrada/i)).toBeVisible();
+  await expect(page.getByText(/404 — (Página não encontrada|Page not found)/i)).toBeVisible();
   await page.screenshot({ path: "evidence/task9-4-nao-dono-404.png" });
 
   // HTTP real no Auth/PostgREST já existentes. Não é SET ROLE, token inventado

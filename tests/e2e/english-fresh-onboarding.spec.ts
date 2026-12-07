@@ -117,6 +117,10 @@ test("English onboarding completes without Portuguese persistence", async ({ pag
   }
   await page.waitForURL(/\/onboarding\/(testar|funil|invite-team|done)/, { timeout: 30_000 });
 
+  if (page.url().includes("/testar")) {
+    await page.getByRole("button", { name: /^(skip|pular)$/i }).click();
+    await page.waitForURL(/\/onboarding\/(funil|invite-team|done)/, { timeout: 30_000 });
+  }
   if (!page.url().includes("/funil")) {
     await page.goto("/onboarding/funil");
   }
@@ -124,8 +128,12 @@ test("English onboarding completes without Portuguese persistence", async ({ pag
   await expect(page.getByRole("heading", { name: /where it organizes/i })).toBeVisible();
   await snap(page, "04-pipeline");
   await page.getByRole("button", { name: /use this board|usar este quadro/i }).click();
-  await page.waitForURL(/\/onboarding\/(invite-team|done)/, { timeout: 30_000 });
+  await page.waitForURL(/\/onboarding\/(testar|invite-team|done)/, { timeout: 30_000 });
 
+  if (page.url().includes("/testar")) {
+    await page.getByRole("button", { name: /^(skip|pular)$/i }).click();
+    await page.waitForURL(/\/onboarding\/(invite-team|done)/, { timeout: 30_000 });
+  }
   if (page.url().includes("/invite-team")) {
     await page.getByRole("button", { name: /skip for now|pular por enquanto/i }).click();
   }
