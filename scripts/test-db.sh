@@ -186,6 +186,10 @@ aplicar_baseline() {
   psql_install < "$BASELINE"
   psql_install <<'SQL'
 set client_min_messages = warning;
+-- The invariant corpus asserts the Portuguese source language. Fresh product
+-- installations default to English; this disposable database is pinned to the
+-- source corpus, exactly like the E2E stack.
+alter table public.organizations alter column locale set default 'pt-BR';
 create schema if not exists test_db;
 create table if not exists test_db.aplicacoes_do_baseline (aplicada_em timestamptz not null default clock_timestamp());
 insert into test_db.aplicacoes_do_baseline default values;
