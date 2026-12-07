@@ -51,8 +51,8 @@ suite cannot run in the current environment, say so and mark it unverified.
 
 ## Reading order
 
-1. [CLAUDE.md](../CLAUDE.md) — engineering contract
-2. [ARCHITECTURE.md](../ARCHITECTURE.md)
+1. [CLAUDE.md](../../CLAUDE.md) — engineering contract
+2. [ARCHITECTURE.md](../../ARCHITECTURE.md)
 3. [docs/threat-model.md](../threat-model.md)
 4. [docs/doctrine/](../doctrine/) — detailed doctrine (translation in progress)
-5. [CONTRIBUTING.md](../CONTRIBUTING.md)
+5. [CONTRIBUTING.md](../../CONTRIBUTING.md)

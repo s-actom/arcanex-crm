@@ -1,77 +1,82 @@
-![Arcanex CRM](docs/brand/og-social-preview.png)
+<div align="center">
 
-# Arcanex CRM
+<img src="docs/assets/showcase/hero.webp" alt="Arcanex CRM. Open-source sales CRM with a shared WhatsApp inbox, AI agents and sales pipelines." width="100%">
 
-**The open-source AI sales OS for teams that sell on WhatsApp.**
+<h1>Arcanex CRM</h1>
 
-Arcanex CRM combines a multi-tenant CRM, a shared inbox, WhatsApp messaging,
-workflow automation and an agent runtime that can read knowledge, call tools,
-move deals and hand work to people — on infrastructure you control.
+**Run customer conversations and sales workflows with AI agents on your own infrastructure.**
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-0f766e)](LICENSE)
-[![Next.js 16](https://img.shields.io/badge/Next.js-16-0b0d0f)](https://nextjs.org)
-[![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178c6)](https://www.typescriptlang.org)
-[![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%2B%20Auth-3ecf8e)](https://supabase.com)
-[![Self-hosted](https://img.shields.io/badge/self--hosted-Docker-14b8a6)](selfhost-kit)
+Arcanex CRM brings your WhatsApp inbox, sales pipelines and automation into a
+self-hosted workspace. Give agents access to your knowledge and scoped CRM
+tools, then route sensitive or unresolved conversations to your team.
 
-Arcanex CRM is an independent project. It is not a GitHub fork, its public
-history starts with an independent commit, and it does not depend on the
-original maintainers' infrastructure. See [UPSTREAM.md](UPSTREAM.md) for
-provenance and [NOTICE](NOTICE) for attribution.
+[![MIT license](https://img.shields.io/badge/license-MIT-6a2336)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/s-actom/arcanex-crm?color=76562c)](https://github.com/s-actom/arcanex-crm/releases/latest)
+[Self-host with Docker](selfhost-kit/README.md)
 
-## Demo
+[Product tour](#product-tour) · [Architecture](#architecture) · [Quick start](#quick-start) · [Documentation](#documentation)
 
-The screens below are from the real English-default self-hosted onboarding E2E flow, with
-synthetic data. All product surfaces use the supplied burgundy-and-gold Arcanex X monogram. The animated tour is [docs/assets/demo.gif](docs/assets/demo.gif).
+</div>
 
-| | |
-|---|---|
-| ![English login](docs/assets/screenshots/login.png) | ![Onboarding](docs/assets/screenshots/onboarding-welcome.png) |
-| English default login | Guided first-run onboarding in English |
-| ![Agent training](docs/assets/screenshots/agent-training.png) | ![Pipeline](docs/assets/screenshots/pipeline-builder.png) |
-| Train the agent, provider and guardrails | A ready-made English board |
-| ![Complete](docs/assets/screenshots/onboarding-complete.png) | ![Inbox](docs/assets/screenshots/app-dashboard.png) |
-| Complete onboarding checklist | The workspace after onboarding |
+## Product tour
 
-## What it does
+### Work from a shared WhatsApp inbox
 
-| Area | Capabilities |
-|---|---|
-| **CRM** | Contacts, companies, multi-pipeline Kanban, stages, lead scoring and routing, tasks, appointments, timelines, tags and custom fields |
-| **Shared inbox** | Real-time conversations, assignment and transfer, notes, archive, human handoff briefings |
-| **WhatsApp** | WAHA sessions (HMAC-signed webhooks, pacing, groups) and the official Meta Cloud API (templates, media, delivery status) |
-| **AI agents** | Per-organization agents, multi-provider model routing, RAG over organization knowledge, tool calling, memory, versioning, previews and run traces |
-| **MCP** | The CRM exposed as role-scoped MCP tools for internal and external agents, with token auth, rate limits and audit |
-| **Automation** | WHEN/IF/THEN rules, webhooks in and out, follow-ups, campaigns, cadences and appointment reminders |
-| **Voice (optional)** | SIP/Asterisk voice-agent profile and a WhatsApp voice-call profile; both opt-in and documented with their limits |
-| **Operations** | Multi-tenant RLS, four human roles, platform administration, append-only audit, cost budgets, media pipeline, backup/restore |
-| **Privacy** | LGPD request workflow (export, redaction, retention), audit trails; GDPR gap analysis and controls are in progress — this project does **not** claim GDPR compliance |
+See the conversation, take ownership, add context and hand it off without
+losing the thread. The inbox supports WAHA and the official Meta Cloud API.
 
-The AI runtime is a prompt, retrieval and tool system. It does **not** train or
-fine-tune models.
+[![Arcanex CRM inbox with a wholesale inquiry and a conversation assigned to the sales team](docs/assets/showcase/inbox.webp)](docs/assets/showcase/inbox.webp)
+
+### Keep the next sales action visible
+
+Track opportunities across stages, see who owns the next step and connect the
+deal to its contact and conversation history.
+
+[![Arcanex CRM sales pipeline with synthetic wholesale opportunities organized by stage](docs/assets/showcase/pipeline.webp)](docs/assets/showcase/pipeline.webp)
+
+[Explore the full gallery](docs/showcase.md) for the dashboard, agent settings,
+knowledge library, workflow builder, analytics and mobile inbox.
+
+## Core capabilities
+
+- **AI agents.** Configure instructions and model providers. Scoped tools let
+  agents carry out operations such as updating leads and creating follow-ups.
+- **Knowledge retrieval.** Index FAQs, policies and other supported sources so
+  agents can retrieve relevant business context before replying.
+- **Workflow automation.** Start rules from events, evaluate conditions and run
+  actions for tasks such as routing inquiries or handing them to an operator.
+- **MCP and REST.** Connect external agents and integrations to the CRM through
+  the MCP interface or the versioned API.
+- **Human oversight.** Assign conversations, set guardrails and inspect agent
+  runs. Handoff keeps the conversation available to your team.
+- **Self-hosting.** Run the app and workers with Docker. Each organization has
+  its own workspace, and you control the installation and database.
+
+## Product walkthrough
+
+Follow a wholesale inquiry through the shared inbox, into the sales pipeline and
+on to a human follow-up.
+
+[Watch the product walkthrough](docs/showcase.md#walkthrough)
 
 ## Architecture
 
-![Arcanex CRM architecture](docs/architecture/overview.svg)
+[![Architecture diagram showing channels, the tenant workspace, scoped tools, the durable event queue, workers and Supabase](docs/assets/showcase/architecture.svg)](docs/assets/showcase/architecture.svg)
 
-- **Application**: Next.js 16 App Router, React 19, TypeScript strict, Tailwind 4.
-  UI, route handlers and Server Actions share one repository; `proxy.ts` is the
-  edge entry point.
-- **Data**: Supabase Postgres with row-level security, Auth, Realtime and Storage.
-  Retrieval uses pgvector; the append-only `event_log` feeds workers and schedulers.
-- **Runtime**: separate worker, scheduler and optional voice agent; AI calls go
-  through one provider seam with per-organization credentials, budgets and
-  guardrails.
-- **Distribution**: multi-arch images published by GitHub Actions; the self-host
-  kit pulls versioned images instead of building on the operator's VPS.
+The app serves the workspace and API. Inbound events enter a durable Postgres
+queue. Workers process agent and workflow runs, retrieving knowledge and calling
+model providers or scoped tools when configured. Operators handle escalations in
+the shared inbox. Membership, role checks and row-level security scope tenant
+access. [Read the architecture reference](ARCHITECTURE.md).
 
-Details: [ARCHITECTURE.md](ARCHITECTURE.md), [docs/](docs/),
-[docs/threat-model.md](docs/threat-model.md).
+**Stack** · Next.js App Router, React, TypeScript, Tailwind CSS, Supabase
+(PostgreSQL, Auth, Realtime and Storage), pgvector and Docker.
 
-## Quick start (self-hosted)
+## Quick start
 
-Requirements: a Linux VPS with Docker and Compose, 4 GB RAM minimum (8 GB
-recommended), a domain, and a Supabase project or the same-VPS Supabase option.
+Use a Linux server with Docker Compose, a domain and at least 4 GB of RAM
+(8 GB recommended). The installer supports an existing Supabase project or
+Supabase on the same server.
 
 ```bash
 git clone https://github.com/s-actom/arcanex-crm.git
@@ -79,96 +84,40 @@ cd arcanex-crm
 bash selfhost-kit/install.sh
 ```
 
-The installer provisions the environment, starts the stack and verifies health.
-Non-interactive installations can use
-[`.env.selfhost.example`](.env.selfhost.example). Read the scripts in
-[`selfhost-kit/`](selfhost-kit) before running them.
+[Read the self-host guide](selfhost-kit/README.md) for prerequisites, versioned
+images, updates, backups and recovery.
 
-Update, back up and restore:
+## Documentation
 
-```bash
-bash selfhost-kit/update.sh
-bash selfhost-kit/backup.sh
-bash selfhost-kit/restore.sh <backup>
-```
-
-The updater keeps the previous images for rollback; the database update is not
-atomic, so take and verify a backup first. See [docs/runbooks](docs/runbooks).
+- [Documentation index](docs/index.md) and [developer setup](docs/developer/README.md)
+- [Operations](docs/operations/README.md) and [runbooks](docs/runbooks/)
+- [REST API](docs/api/README.md) and [MCP tools](docs/mcp/README.md)
+- [Release notes](https://github.com/s-actom/arcanex-crm/releases) and [roadmap](ROADMAP.md)
 
 ## Status and limits
 
-`v1.0.2` is the current release of the independent Arcanex line, based on
-DeskcommCRM `v1.138.0` (`0e2c123e`). English is the default UI language;
-Portuguese and Spanish are available; Turkish and Chinese stay in construction.
-The v1.0.0 and v1.0.1 releases remain available and immutable.
+[v1.0.2](https://github.com/s-actom/arcanex-crm/releases/tag/v1.0.2) defaults to
+English. Portuguese and Spanish are also available. The project keeps release
+validation and known limits in its [release report](docs/reports/2026-12-07-final-completion.md).
 
-Known limitations are tracked openly: no Meta WhatsApp calling API integration,
-no per-tool human approval, partial production evidence for the voice profiles,
-and no claim of GDPR compliance. Installations are responsible for their own
-backups, TLS termination and data-controller obligations. See
-[docs/reports](docs/reports) for the evidence attached to each release.
+The agent runtime uses prompts, retrieval and tools. Model training and live
+traffic splitting are outside its scope. Human oversight uses handoff and
+guardrails. Per-tool human approval is unavailable. The optional voice profiles
+have partial production evidence, and official Meta WhatsApp calling is
+unavailable. The [GDPR gap analysis](docs/security/gdpr-gap-analysis.md) tracks
+the remaining work.
 
-## Development
+## Contributing and license
 
-```bash
-nvm use                 # Node 22
-pnpm install            # pnpm 9.15.9
-cp .env.example .env.local
-pnpm dev                # http://localhost:3000
-pnpm worker             # durable agent worker (separate process)
-```
+Read [Contributing](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md)
+and the [security reporting policy](SECURITY.md). English is the project's
+contribution language.
 
-Database: apply [`supabase/baseline.sql`](supabase/baseline.sql), **not** the
-migration chain. The baseline is the supported fresh-install artifact;
-historical migrations are a maintainer record. This is a verified property of
-the upstream schema.
+[MIT licensed](LICENSE), with the original copyright notice preserved.
+Arcanex CRM is an independent project with public history rooted in an
+independent commit. [Upstream provenance](UPSTREAM.md), [notices](NOTICE) and
+[trademarks](TRADEMARKS.md) record attribution and third-party rights.
 
-Quality gates:
-
-```bash
-pnpm typecheck
-pnpm lint
-pnpm test:unit
-pnpm build
-pnpm test:db            # Docker + Postgres: RLS and invariants
-pnpm test:shell         # self-host kit (Linux; requires flock)
-pnpm test:e2e           # Playwright + seeded database
-```
-
-`pnpm gov:verify` is the fast contributor gate. It does not replace `test:db`
-or `test:e2e` for schema, RLS or UI changes.
-
-## Security and privacy
-
-- Never commit credentials. API tokens are stored as hashes; webhook signatures
-  are verified with constant-time comparison.
-- Installations are tenant-isolated with RLS and application role guards.
-  Cross-tenant tests are part of the database invariant suite.
-- Sentry/telemetry is **opt-in and operator-owned**; there is no maintainer DSN
-  and no default telemetry.
-- The Next.js build-key assessment and the v1.0.1 installation-specific runtime
-  key are documented in
-  [docs/security/nextjs-build-keys.md](docs/security/nextjs-build-keys.md).
-- v1.0.2 is the English-default, official-identity release; the fresh-install
-  English onboarding proof is in [docs/reports](docs/reports).
-- Report vulnerabilities privately through GitHub Security Advisories. Do not
-  open a public issue. See [SECURITY.md](SECURITY.md).
-- Self-hosted operators are the controllers of the personal data processed in
-  their instance.
-
-## Contributing
-
-English is the official project language. Read [CONTRIBUTING.md](CONTRIBUTING.md),
-[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and [AGENTS.md](AGENTS.md). Contributions
-are accepted under the MIT license; do not include code you cannot license.
-
-## License and attribution
-
-MIT. The original copyright notice is preserved in [LICENSE](LICENSE). Upstream
-provenance, third-party notices and trademark disclaimers are in
-[UPSTREAM.md](UPSTREAM.md), [NOTICE](NOTICE) and [TRADEMARKS.md](TRADEMARKS.md).
-
-Arcanex CRM is an independent project. It is not affiliated with or endorsed by
-the original DeskcommCRM maintainers, HostGator, Meta, WhatsApp, WAHA, Supabase
-or the other providers named in the documentation. Product names and logos are
-trademarks of their respective owners.
+Arcanex CRM has no affiliation or endorsement from the original DeskcommCRM
+maintainers, HostGator, Meta, WhatsApp, WAHA, Supabase or other providers named
+in the documentation. Their product names and logos belong to their owners.

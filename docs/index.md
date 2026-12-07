@@ -1,58 +1,34 @@
-# Documentation index — Arcanex CRM
+# Arcanex CRM documentation
 
-English is the canonical documentation language. Historical Portuguese product specifications are being translated or archived; no document is authoritative merely because it exists in the tree.
+[Product overview](../README.md) · [Product walkthrough and gallery](showcase.md) · [Roadmap](../ROADMAP.md)
 
-## Start here
+## Install and operate
 
-- [README](../README.md) — product overview and quick start
-- [ARCHITECTURE](../ARCHITECTURE.md) — runtime architecture
-- [VISION](../VISION.md) — product principles
-- [ROADMAP](../ROADMAP.md) — shipped, next and later
-- [CONTRIBUTING](../CONTRIBUTING.md) — development and quality gates
-- [SECURITY](../SECURITY.md) — vulnerability reporting and hardening
-- [UPSTREAM](../UPSTREAM.md) — provenance and imported baseline
-- [NOTICE](../NOTICE) — legal attribution
-- [TRADEMARKS](../TRADEMARKS.md)
+- [Self-host kit](../selfhost-kit/README.md) for installing, updating, backing up and restoring your instance.
+- [Deployment runbooks](runbooks/) and [self-hosted deployment notes](deploy-selfhost/) for infrastructure and provider setup.
+- [Operations guide](operations/README.md) and [internationalization](operations/internationalization.md) for managing an installation.
+- [GDPR gap analysis](security/gdpr-gap-analysis.md) for current technical controls and outstanding requirements.
 
-## Operations
+## Integrate and develop
 
-- `operations/README.md` — operator entry point
-- `architecture/arcanex-voice-integration.md` — integration recommendations for the independent Voice project
-- `api/README.md` — REST API contract
-- `mcp/README.md` — MCP tools, auth and security
-- `developer/README.md` — development setup and gates
+- [Architecture](../ARCHITECTURE.md) for the application, agent runtime, workers and database.
+- [REST API](api/README.md) and [MCP tools](mcp/README.md) for integration contracts.
+- [Arcanex Voice integration recommendations](architecture/arcanex-voice-integration.md) for connecting the independently maintained voice project.
+- [Developer setup](developer/README.md) and [contribution guide](../CONTRIBUTING.md) for local development and quality gates.
+- [Architecture decisions](adr/), [domain rules](business-rules/), [specifications](specs/) and [design system](design-system/) for implementation references.
 
-- `operations/internationalization.md` — language, currency, time zone and regional gaps
-- `security/gdpr-gap-analysis.md` — GDPR technical controls and remaining organizational gaps
+## Product and engineering references
 
-- `runbooks/` — deployment, update, recovery and provider-specific procedures
-- `deploy-selfhost/` — self-hosted deployment notes
-- `doctrine/packaging.md` — distribution and update rules
-- `doctrine/migrations.md` — baseline and migration rules
-- `doctrine/testes-e-gates.md` — test gates and evidence rules (being translated)
+- [Product requirements](prd/), [architecture maps](architecture/), [localization notes](i18n/) and [integration contracts](integracao/).
+- [Engineering doctrine](doctrine/), [packaging rules](doctrine/packaging.md), [migration rules](doctrine/migrations.md) and [test strategy](testing/).
 
-## Product and engineering
+## Releases and policy
 
-- `prd/` — product requirements (translation in progress)
-- `specs/` — technical specifications (translation in progress)
-- `business-rules/` — domain rules
-- `adr/` — architecture decision records
-- `architecture/` — architecture maps and diagrams
-- `design-system/` — UI tokens and components
-- `i18n/` — language and localization notes
-- `integracao/` — integration contracts
-- `mcp/` — MCP usage and security
-- `security/` — security notes
-- `testing/` — user journeys and test strategy
-- `threat-model.md` — attack surface
+- [Releases](https://github.com/s-actom/arcanex-crm/releases), [changelog](../CHANGELOG.md) and [validation reports](reports/).
+- [Security policy](../SECURITY.md) for private vulnerability reporting and the [threat model](threat-model.md) for system boundaries.
+- [Project vision](../VISION.md), [upstream provenance](../UPSTREAM.md), [notices](../NOTICE) and [trademarks](../TRADEMARKS.md).
 
-## Translation status
-
-The imported documentation is predominantly Portuguese. Translation is tracked in the roadmap. Public-facing documents (README, architecture, security, contribution, operations) are translated first. Links to historical documents are kept for traceability; they are not a claim that the content is current or English.
-
-## Documentation rules
-
-- Write new documentation in English.
-- Do not invent product rules, numbers or SLAs. Mark unverified claims explicitly.
-- Prefer a command that measures a claim over a frozen number.
-- Do not link to internal process artifacts that are not published in this repository.
+English is the canonical documentation language. Some imported specifications,
+runbooks and product requirements remain in Portuguese while translation
+continues. Use the architecture, operations and contributor guides as entry
+points for current behavior.

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="652" viewBox="0 0 1040 652" role="img" aria-labelledby="title description">
+  <title id="title">Arcanex CRM architecture</title>
+  <desc id="description">WhatsApp channels feed the tenant inbox and durable Postgres event queue. Workers run automations and AI agents, which retrieve knowledge, call LLM providers and use scoped CRM tools. Operators handle escalations in the inbox and work deals in the sales pipeline. The platform exposes scoped MCP tools to external agents.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse"><path d="M0 0 7 3.5 0 7Z" fill="#795765"/></marker>
+    <style>
+      text { font-family: system-ui, sans-serif; fill: #30232a; }
+      .section { font-size: 15px; font-weight: 750; letter-spacing: 1.6px; fill: #6a3546; }
+      .label { font-size: 20px; font-weight: 730; }
+      .note { font-size: 16px; fill: #5e4d54; }
+      .node { fill: #fffcf6; stroke: #cdbdc0; }
+      .edge { stroke: #795765; stroke-width: 1.9; fill: none; marker-end: url(#arrow); }
+      .both { marker-start: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="1038" height="650" rx="22" fill="#f3efe6" stroke="#cfbbc0"/>
+  <rect x="1" y="1" width="1038" height="88" rx="22" fill="#391621"/>
+  <path d="M1 43H1039V89H1Z" fill="#391621"/>
+  <text x="35" y="42" font-size="29" font-weight="730" style="fill:#fff6e8">Arcanex CRM architecture</text>
+  <text x="35" y="68" font-size="16" style="fill:#e2c99e">How conversations reach people, pipelines and agents</text>
+
+  <rect x="229" y="116" width="778" height="386" rx="15" fill="#ede4df" stroke="#a88691" stroke-dasharray="6 5"/>
+  <text class="section" x="251" y="145">SELF-HOSTED APPLICATION</text>
+  <text class="note" x="985" y="145" text-anchor="end">Tenant scope · membership and role guards</text>
+
+  <text class="section" x="29" y="145">ENTRY POINTS</text>
+  <rect class="node" x="29" y="166" width="172" height="72" rx="10"/>
+  <text class="label" x="44" y="195">WhatsApp</text>
+  <text class="note" x="44" y="220">WAHA / Meta Cloud</text>
+  <rect class="node" x="29" y="286" width="172" height="72" rx="10"/>
+  <text class="label" x="44" y="315">Sales team</text>
+  <text class="note" x="44" y="340">Human oversight</text>
+  <rect class="node" x="29" y="406" width="172" height="72" rx="10"/>
+  <text class="label" x="44" y="435">External agents</text>
+  <text class="note" x="44" y="460">MCP clients</text>
+
+  <rect class="node" x="256" y="166" width="205" height="72" rx="10"/>
+  <text class="label" x="273" y="195">Channel adapters</text>
+  <text class="note" x="273" y="220">Inbound and outbound</text>
+  <rect class="node" x="256" y="286" width="205" height="72" rx="10"/>
+  <text class="label" x="273" y="315">Shared inbox</text>
+  <text class="note" x="273" y="340">Assignment and handoff</text>
+  <rect class="node" x="256" y="406" width="205" height="72" rx="10"/>
+  <text class="label" x="273" y="435">MCP / CRM tools</text>
+  <text class="note" x="273" y="460">Role and tool scopes</text>
+
+  <rect class="node" x="510" y="166" width="214" height="72" rx="10"/>
+  <text class="label" x="527" y="195">Background workers</text>
+  <text class="note" x="527" y="220">Durable event processing</text>
+  <rect class="node" x="510" y="286" width="214" height="72" rx="10"/>
+  <text class="label" x="527" y="315">AI agent runtime</text>
+  <text class="note" x="527" y="340">Model routing and tools</text>
+  <rect class="node" x="510" y="406" width="214" height="72" rx="10"/>
+  <text class="label" x="527" y="435">Sales pipelines</text>
+  <text class="note" x="527" y="460">Contacts, leads and stages</text>
+
+  <rect class="node" x="774" y="166" width="206" height="72" rx="10"/>
+  <text class="label" x="791" y="195">Workflow engine</text>
+  <text class="note" x="791" y="220">Events, rules and actions</text>
+  <rect class="node" x="774" y="286" width="206" height="72" rx="10"/>
+  <text class="label" x="791" y="315">Knowledge retrieval</text>
+  <text class="note" x="791" y="340">Tenant sources / pgvector</text>
+  <rect class="node" x="774" y="406" width="206" height="72" rx="10"/>
+  <text class="label" x="791" y="435">Model gateway</text>
+  <text class="note" x="791" y="460">Provider selection</text>
+
+  <path class="edge both" d="M207 202H247M207 322H247M469 322H501M732 322H765"/>
+  <path class="edge" d="M207 442H247M359 245V277M469 202H501M617 245V277M732 202H765M617 365V397M469 442H501"/>
+  <path class="edge" d="M658 363V385H877V397M528 363L445 398"/>
+
+  <rect x="229" y="542" width="505" height="78" rx="10" fill="#e9dcc8" stroke="#b29a79"/>
+  <text class="label" x="248" y="573">Supabase · PostgreSQL</text>
+  <text class="note" x="248" y="598">RLS · event_log · Auth · Realtime · Storage</text>
+  <path class="edge both" d="M617 508V534"/>
+  <text class="note" x="603" y="528" text-anchor="end">Queue and tenant data</text>
+
+  <rect class="node" x="771" y="542" width="236" height="78" rx="10"/>
+  <text class="label" x="789" y="573">LLM providers</text>
+  <text class="note" x="789" y="598">Configured per organization</text>
+  <path class="edge both" d="M878 485V534"/>
+</svg>
