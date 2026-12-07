@@ -29,7 +29,7 @@ import { criarAtoresDasExtensoes, type AtoresDasExtensoes } from "./fixtures/cat
 const expect = expectBase.configure({ timeout: 20_000 });
 const EVIDENCE = "evidence/extensoes-portas-novas";
 const execFileAsync = promisify(execFile);
-const CLI = path.join(process.cwd(), "experiments", "extensoes", "catalog", "catalog.py");
+const CLI = path.join(process.cwd(), "tests", "e2e", "fixtures", "extensoes-catalogo", "catalog.py");
 
 test.use({ trace: "on" });
 test.describe.configure({ mode: "serial" });

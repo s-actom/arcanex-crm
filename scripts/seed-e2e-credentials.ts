@@ -152,14 +152,17 @@ async function ensureUser(email: string, full_name: string): Promise<string> {
   if (existing) {
     console.log(`[seed] user existing ${email}: ${existing.id}`);
     // garantir senha conhecida
-    await admin.auth.admin.updateUserById(existing.id, { password: PASSWORD });
+    await admin.auth.admin.updateUserById(existing.id, {
+      password: PASSWORD,
+      user_metadata: { full_name, locale: "pt-BR" },
+    });
     return existing.id;
   }
   const { data, error } = await admin.auth.admin.createUser({
     email,
     password: PASSWORD,
     email_confirm: true,
-    user_metadata: { full_name },
+    user_metadata: { full_name, locale: "pt-BR" },
   });
   if (error || !data?.user) throw new Error(`create user ${email}: ${error?.message}`);
   console.log(`[seed] user created ${email}: ${data.user.id}`);

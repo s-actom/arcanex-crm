@@ -75,7 +75,7 @@ async function login(page: import("@playwright/test").Page) {
   await expect(page.getByRole("heading", { name: /log in|entrar/i })).toBeVisible({ timeout: 20_000 });
   await page.locator("#email").fill(EMAIL);
   await page.locator("#password").fill(PASSWORD);
-  await page.getByRole("button", { name: /^(sign in|entrar)$/i }).click();
+  await page.getByRole("button", { name: /^(log in|sign in|entrar)$/i }).click();
   await page.waitForURL(/\/onboarding/, { timeout: 30_000 });
 }
 
