@@ -74,7 +74,7 @@ case "$after" in
 esac
 echo '✓ update real em ARM64 consulta plataformas antes de efeitos'
 
-# O escape da #1955 (DESKCOMM_BUILD_LOCAL) não pode sumir no ARM64: com o
+# O escape da #1955 (ARCANEX_BUILD_LOCAL) não pode sumir no ARM64: com o
 # registro fora, é justamente ele que deixa atualizar. Roda o `if` REAL do
 # update.sh, com `refuse` trocado por uma saída que o teste enxerga.
 guarda="$(sed -n '/^if \[ "\$PLATAFORMA_HOST" = linux\/arm64 \]/,/^fi$/p' "$ROOT/selfhost-kit/update.sh")"
@@ -82,7 +82,7 @@ guarda="$(sed -n '/^if \[ "\$PLATAFORMA_HOST" = linux\/arm64 \]/,/^fi$/p' "$ROOT
 roda_guarda() ( refuse() { exit 3; }; PLATAFORMA_HOST=linux/arm64 TARGET_TAG=v1.66.1; eval "$guarda" )
 TEST_OFFLINE=1
 reject 'ARM64 com registro fora e sem construção local recusa' roda_guarda
-DESKCOMM_BUILD_LOCAL=1 ok 'ARM64 com registro fora e DESKCOMM_BUILD_LOCAL=1 não recusa' roda_guarda
+ARCANEX_BUILD_LOCAL=1 ok 'ARM64 com registro fora e ARCANEX_BUILD_LOCAL=1 não recusa' roda_guarda
 unset TEST_OFFLINE
 
 test -f "$ROOT/selfhost-kit/preflight-upgrade.sh" || { echo '✗ falta bootstrap legado'; exit 1; }

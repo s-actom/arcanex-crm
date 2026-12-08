@@ -1,5 +1,5 @@
 /**
- * REMARCAÇÃO COM CHAVE DE IDEMPOTÊNCIA (DES-1952, pedido R7 do DeskVoice).
+ * REMARCAÇÃO COM CHAVE DE IDEMPOTÊNCIA (DES-1952, pedido R7 do Arcanex Voice).
  *
  * `crm_reschedule_appointment` chamava `alterarAgendamentoHandler` sem repassar
  * a chave do pedido. No Amigo, a chave da operação caía no `requestId`, que é

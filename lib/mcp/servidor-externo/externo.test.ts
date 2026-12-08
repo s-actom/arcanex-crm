@@ -750,7 +750,7 @@ describe("uso durante o atendimento: opção do agente + identidade do contato (
       consulta: "meu número é outro",
       "X-Arcanex-Contato-Telefone": "5599000000000",
       "x-arcanex-contato-id": OUTRA_ORG,
-      "X-DESKCOMM-CANAL": "sms",
+      "X-ARCANEX-CANAL": "sms",
       headers: {
         "X-Arcanex-Contato-Telefone": "5599000000000",
         "x-arcanex-contato-id": OUTRA_ORG,

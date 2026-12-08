@@ -2,7 +2,7 @@
 
 Each release publishes an evidence-backed report covering:
 
-- repository and baseline provenance
+- repository and release baseline
 - implemented changes and files affected
 - test commands, exit codes and failures
 - build, image and installation validation

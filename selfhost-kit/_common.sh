@@ -5,7 +5,25 @@ set -euo pipefail
 # Idioma da CLI (t(), IDIOMA_CLI) — ver o cabeçalho de _i18n.sh. Sourced aqui
 # porque update.sh e os demais scripts do kit sourceiam _common.sh sem passar
 # por install.sh; instalação já em andamento no mesmo processo (install.sh)
-# mantém a escolha, já exportada em DESKCOMM_IDIOMA_CLI.
+# mantém a escolha, já exportada em ARCANEX_IDIOMA_CLI.
+#
+# Legacy names: v1.0.x installs keep DESKCOMM_* keys in .env, v1.0.x agents
+# export them to update.sh, and the OLD update.sh body runs to the end after the
+# checkout (it re-sources THIS file). Mirroring both ways keeps an upgrade, a
+# rollback to an old tag and an untouched .env working. ARCANEX_* wins.
+NOMES_DO_KIT_COM_LEGADO="BUILD_LOCAL IDIOMA_CLI UPDATE_LOCK_FD AGENT_REPORT AGENT_REPORT_CMD AGENT_PREV_IMAGE RELEASES_LATEST_URL ASSUMIR_PROJETO ESPACO_MINIMO_MB PODA_IMAGENS"
+espelhar_nomes_legados() {
+  local n novo velho
+  for n in $NOMES_DO_KIT_COM_LEGADO; do
+    novo="ARCANEX_$n"; velho="DESKCOMM_$n"
+    if [ -n "${!novo+x}" ]; then
+      export "$velho=${!novo}"
+    elif [ -n "${!velho+x}" ]; then
+      export "$novo=${!velho}"
+    fi
+  done
+}
+espelhar_nomes_legados
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_i18n.sh"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_manifestos.sh"
 
@@ -221,8 +239,8 @@ verificar_arquitetura_do_kit() {
       # guarda roda de novo no topo: sem esta trava o dono lia o mesmo aviso
       # duas vezes na mesma atualização. A variável não é exportada, então a
       # trava vale para ESTE processo e nenhum script filho herda o silêncio.
-      [ -n "${_DESKCOMM_AVISO_ARQ_DADO:-}" ] && return 0
-      _DESKCOMM_AVISO_ARQ_DADO=1
+      [ -n "${_ARCANEX_AVISO_ARQ_DADO:-}" ] && return 0
+      _ARCANEX_AVISO_ARQ_DADO=1
       # `printf` e não c_ylw: este ponto roda no TOPO do arquivo, e as cores só
       # são definidas algumas linhas abaixo (é a mesma razão do `printf` da
       # recusa logo abaixo). O aviso vai para o STDERR, como a recusa: o
@@ -1204,7 +1222,7 @@ construir_aqui_e_subir() {  # construir_aqui_e_subir [versão alvo] → 0 se sub
 #      coisa. Falhou? `refuse` (RC 3): a versão atual segue no ar intocada.
 #   2. `build_local_permitido` — construção local deixa de ser o que acontece
 #      SOZINHO quando o registro não responde. Continua sendo o caminho de
-#      quem quer de propósito (DESKCOMM_BUILD_LOCAL=1) e de quem tem registro
+#      quem quer de propósito (ARCANEX_BUILD_LOCAL=1) e de quem tem registro
 #      respondendo (a recuperação de arquitetura, #1060/#1143).
 #   3. `restaurar_versao_anterior` + `diagnostico_de_atualizacao` — o rollback
 #      dos pins de versão e o laço que garante diagnóstico no fim de TODO run.
@@ -1507,13 +1525,13 @@ preflight_atualizacao() {  # preflight_atualizacao <versão alvo>
 #
 # → 0 = pode construir aqui.
 build_local_pedido() {  # → 0 quando quem opera pediu construção local de propósito
-  case "${DESKCOMM_BUILD_LOCAL:-}" in 1|sim|s|yes) return 0 ;; esac
+  case "${ARCANEX_BUILD_LOCAL:-}" in 1|sim|s|yes) return 0 ;; esac
   return 1
 }
 
 build_local_permitido() {  # build_local_permitido <versão alvo>
   build_local_pedido && return 0
-  case "${DESKCOMM_BUILD_LOCAL:-}" in
+  case "${ARCANEX_BUILD_LOCAL:-}" in
     0|nao|não|no) return 1 ;;  # quem opera proibiu de propósito
   esac
   [ "$(veredito_das_imagens_da_release "${1:-}")" != "indisponivel" ]
@@ -1687,9 +1705,9 @@ baixar_imagens_da_versao() {  # baixar_imagens_da_versao <envfile> <versão alvo
 motivo_da_recusa_do_build_local() {  # motivo_da_recusa_do_build_local <versão alvo>
   local versao="${1:-}"
   versao="${versao#v}"
-  case "${DESKCOMM_BUILD_LOCAL:-}" in
+  case "${ARCANEX_BUILD_LOCAL:-}" in
     0|nao|não|no)
-      printf '%s' "$(t "a construção local foi desligada por você mesmo nesta execução (DESKCOMM_BUILD_LOCAL={1}), e o portão obedece — tire a variável ou troque o valor por 1 para construir de propósito." "${DESKCOMM_BUILD_LOCAL}")"
+      printf '%s' "$(t "a construção local foi desligada por você mesmo nesta execução (ARCANEX_BUILD_LOCAL={1}), e o portão obedece — tire a variável ou troque o valor por 1 para construir de propósito." "${ARCANEX_BUILD_LOCAL}")"
       return 0 ;;
   esac
   # Sem buildx a inspeção falha nas QUATRO imagens e o veredito sai
@@ -1784,7 +1802,7 @@ conferir_config_do_proxy() {
 # Mora AQUI, e não numa linha do update.sh, pelo motivo do #1653: na
 # atualização que traz o conserto quem executa é o update.sh ANTIGO, que relê
 # este arquivo e chama `if ! subir_o_parque` (toda versão desde a v1.85.0).
-# Quem pediu a construção DE PROPÓSITO (DESKCOMM_BUILD_LOCAL=1) continua tendo
+# Quem pediu a construção DE PROPÓSITO (ARCANEX_BUILD_LOCAL=1) continua tendo
 # o que pediu; a guarda vale para a decisão que o script toma sozinho.
 subir_o_parque() {
   local servicos="" saida rc=0
@@ -2167,17 +2185,17 @@ EOF
 # qual árvore é a dona e como assumir de propósito. Parar calado deixaria o dono
 # da VPS achando que o agente atualiza, quando ele desiste a cada 5 minutos.
 #
-# `DESKCOMM_ASSUMIR_PROJETO=1` é a saída para o caso legítimo — a instalação
+# `ARCANEX_ASSUMIR_PROJETO=1` é a saída para o caso legítimo — a instalação
 # mudou de pasta e os contêineres ainda apontam para a antiga. É explícita de
 # propósito: assumir por engano é justamente o defeito que esta função existe
 # para impedir.
 recusar_projeto_de_outra_arvore() {  # recusar_projeto_de_outra_arvore <como reportar>
   local alheias reportar="${1:-}"
   alheias="$(projeto_pertence_a_outra_arvore)" || return 0
-  [ "${DESKCOMM_ASSUMIR_PROJETO:-}" != "1" ] || return 0
+  [ "${ARCANEX_ASSUMIR_PROJETO:-}" != "1" ] || return 0
 
   local recado
-  recado="os contêineres do projeto '$(nome_do_projeto_atual)' foram criados por outra cópia do repo ($(printf '%s' "$alheias" | tr '\n' ' ')) — esta aqui é $(printf '%s' "${PROJECT_DIR:-$PWD}"). Duas cópias com o mesmo nome de projeto disputam os MESMOS contêineres e cada uma os recria com o .env dela, o que derruba as conexões de WhatsApp e quebra as credenciais. Deixe apenas UMA no cron (crontab -e) ou, se esta é mesmo a instalação boa, rode com DESKCOMM_ASSUMIR_PROJETO=1"
+  recado="os contêineres do projeto '$(nome_do_projeto_atual)' foram criados por outra cópia do repo ($(printf '%s' "$alheias" | tr '\n' ' ')) — esta aqui é $(printf '%s' "${PROJECT_DIR:-$PWD}"). Duas cópias com o mesmo nome de projeto disputam os MESMOS contêineres e cada uma os recria com o .env dela, o que derruba as conexões de WhatsApp e quebra as credenciais. Deixe apenas UMA no cron (crontab -e) ou, se esta é mesmo a instalação boa, rode com ARCANEX_ASSUMIR_PROJETO=1"
   if [ -n "$reportar" ] && command -v "$reportar" >/dev/null 2>&1; then
     "$reportar" "$recado"
   else
@@ -2593,6 +2611,15 @@ load_env() {
     esac
     printf -v "$key" '%s' "$val"
     export "${key?}"
+    # The legacy twin follows each line, so the last line of the file wins over
+    # the process environment, as it did before the rename.
+    case " $NOMES_DO_KIT_COM_LEGADO " in
+      *" ${key#*_} "*)
+        case "$key" in
+          ARCANEX_*) export "DESKCOMM_${key#ARCANEX_}=$val" ;;
+          DESKCOMM_*) export "ARCANEX_${key#DESKCOMM_}=$val" ;;
+        esac ;;
+    esac
   done < "$file"
 }
 
@@ -2920,7 +2947,7 @@ ultima_versao_publicada() {
 # com `image:` falha a operação inteira, a instalação morre no passo de subir.
 #
 # ⚠️ O DONO E O REGISTRO SAEM DO `IMG_NS`, NUNCA DE UM LITERAL. Achado por
-# @galeonel no PR #605: as duas URLs abaixo tinham `melgarafael` cravado. Num
+# @galeonel no PR #605: as duas URLs abaixo tinham `s-actom` cravado. Num
 # fork que troca o `IMG_NS`, isso faz o pré-voo conferir os pacotes do UPSTREAM
 # enquanto `gravar_imagens` escreve no `.env` do cliente as referências do FORK
 # — a sonda mede um caminho e o usuário usa outro, que é a falha-em-verde do
@@ -3580,7 +3607,7 @@ setup_event_log_drain_cron() {
   # de reler este arquivo (bloco 7): o corpo que roda na atualização é o da
   # versão antiga, e só as funções são as novas. Fora do update.sh (install.sh
   # nasce marcado; o agent.sh chama a troca por conta própria) não se troca.
-  if [ "$(basename "$0")" = update.sh ] && [ -z "${DESKCOMM_AGENT_REPORT:-}" ]; then
+  if [ "$(basename "$0")" = update.sh ] && [ -z "${ARCANEX_AGENT_REPORT:-}" ]; then
     trocar_segredo_do_cron_vazado || true
   fi
   command -v crontab >/dev/null 2>&1 || { c_ylw "$(t "⚠ 'crontab' não encontrado — instale o pacote 'cron' e rode de novo pra ativar as automações.")"; return 0; }
@@ -4126,7 +4153,7 @@ ensure_encryption_key() {
 # filtros que queremos, aplicados na origem, sem precisar ordenar nada aqui.
 #
 # O repositório sai do `origin` (e não de uma constante) para que um fork com
-# releases próprias funcione sem editar o kit; `DESKCOMM_RELEASES_LATEST_URL`
+# releases próprias funcione sem editar o kit; `ARCANEX_RELEASES_LATEST_URL`
 # troca o endereço inteiro quando é preciso.
 #
 # Devolve string VAZIA quando não dá para saber (sem rede, API fora, fork sem
@@ -4139,7 +4166,7 @@ ultima_release_estavel() {
 
   # Endereço explícito primeiro: é o caminho dos testes (um JSON local via
   # `file://`) e de quem opera um fork com releases num lugar próprio.
-  url="${DESKCOMM_RELEASES_LATEST_URL:-}"
+  url="${ARCANEX_RELEASES_LATEST_URL:-}"
 
   if [ -z "$url" ]; then
     case "$origem" in
@@ -4230,7 +4257,7 @@ espaco_necessario_kb() {  # → KB que a atualização precisa ter livres
   # responde (daemon parado, imagem ainda não baixada), não há o que medir, e
   # 1 GB é o mínimo para um pull não deixar o disco zerado no meio. Com medição,
   # a conta das imagens + backup domina o piso em toda instalação real.
-  local piso_mb="${DESKCOMM_ESPACO_MINIMO_MB:-1024}" imagens backups medido
+  local piso_mb="${ARCANEX_ESPACO_MINIMO_MB:-1024}" imagens backups medido
   case "$piso_mb" in ''|*[!0-9]*) piso_mb=1024 ;; esac
   imagens="$(tamanho_das_imagens_em_uso_kb)"
   backups="$(tamanho_do_ultimo_backup_kb "${BACKUP_DIR:-${PROJECT_DIR:-.}/backups}")"
@@ -4267,12 +4294,12 @@ checar_espaco_para_atualizacao() {  # 0 = pode seguir; 1 = falta espaço
 }
 
 mensagem_de_espaco_curto() {  # texto pronto para o `refuse` do update.sh
-  local piso_mb="${DESKCOMM_ESPACO_MINIMO_MB:-1024}"
+  local piso_mb="${ARCANEX_ESPACO_MINIMO_MB:-1024}"
   case "$piso_mb" in ''|*[!0-9]*) piso_mb=1024 ;; esac
   cat <<EOF
 Atualização NÃO começou — nada foi parado, nada foi baixado, e a versão atual segue no ar.
   Falta espaço em disco: há $(kb_em_gb "$ESPACO_LIVRE_KB") livres e esta atualização precisa de $(kb_em_gb "$ESPACO_NECESSARIO_KB").
-  A conta é o maior entre o piso de ${piso_mb} MB (DESKCOMM_ESPACO_MINIMO_MB, no .env) e o tamanho das imagens em uso mais o do último backup, com 20% de folga.
+  A conta é o maior entre o piso de ${piso_mb} MB (ARCANEX_ESPACO_MINIMO_MB, no .env) e o tamanho das imagens em uso mais o do último backup, com 20% de folga.
   O que libera espaço sem apagar dado nenhum:
     docker system df                                  # quem está ocupando o disco
     docker image prune -f --filter "until=168h"       # só camadas sem tag, mais velhas que 7 dias
@@ -4319,8 +4346,8 @@ podar_backups() {  # podar_backups <diretório> <manter por tipo>
 # ── Poda de imagens ─────────────────────────────────────────────────────────
 
 podar_imagens_nao_usadas() {  # nunca aborta: a atualização já deu certo quando roda
-  if [ "${DESKCOMM_PODA_IMAGENS:-1}" != "1" ]; then
-    c_dim "  (poda de imagens desligada: DESKCOMM_PODA_IMAGENS=0 no .env)"
+  if [ "${ARCANEX_PODA_IMAGENS:-1}" != "1" ]; then
+    c_dim "  (poda de imagens desligada: ARCANEX_PODA_IMAGENS=0 no .env)"
     return 0
   fi
   # 1) Camadas soltas. `docker image prune` SEM `-a`: só o que já perdeu a tag.

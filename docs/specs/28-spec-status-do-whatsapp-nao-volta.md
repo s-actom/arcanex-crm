@@ -156,4 +156,4 @@ Em `handleAck` (`lib/waha/ingest.ts`), com a mesma régua do Zernio:
 **Núcleo.** Comportamento de canal e de envio, sem chave nova, sem migration de
 schema, sem tela nova.
 
-— Paulo Lima Jr
+— Arcanex CRM contributors

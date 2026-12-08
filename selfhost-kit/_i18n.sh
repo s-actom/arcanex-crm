@@ -5,10 +5,10 @@
 # continua todo em português por padrão, escolhido pela pessoa na tela).
 #
 # Quem decide o idioma é `perguntar_idioma_cli` (só o install.sh a chama), e ela
-# consulta, nesta ordem: DESKCOMM_IDIOMA_CLI no ambiente, a linha guardada no
+# consulta, nesta ordem: ARCANEX_IDIOMA_CLI no ambiente, a linha guardada no
 # .env de uma execução anterior e, por último, a pergunta interativa. Este
 # arquivo NÃO lê o ambiente ao ser carregado: `update.sh` e os demais scripts o
-# recarregam DEPOIS de `load_env` (que traz DESKCOMM_IDIOMA_CLI do .env), e ler
+# recarregam DEPOIS de `load_env` (que traz ARCANEX_IDIOMA_CLI do .env), e ler
 # lá misturaria mensagens em espanhol de `_common.sh` com as em português do
 # próprio script. Sem `perguntar_idioma_cli`, o idioma é pt-BR — o original de
 # todo texto deste kit, e o que qualquer instalação existente continua vendo.
@@ -464,7 +464,7 @@ identifica su red y pon TRAEFIK_NETWORK=<nombre> en el .env antes de volver a in
   ["⚠ Não consegui puxar todas as imagens do registro."]="⚠ No pude descargar todas las imágenes del registro."
   ["  Sigo assim mesmo: o que faltar é construído aqui (mais lento, mesmo resultado)."]="  Continúo de todas formas: lo que falte se construye aquí (más lento, mismo resultado)."
   ["Não coloquei o CRM no ar: {1} A construção local segue fechada por padrão, e numa instalação não há versão anterior para onde voltar. Para construir as imagens aqui DE PROPÓSITO (mais lento, exige memória): {2}"]="No pude poner el CRM en línea: {1} La construcción local sigue cerrada por defecto, y en una instalación no hay versión anterior a la que volver. Para construir las imágenes AQUÍ A PROPÓSITO (más lento, requiere memoria): {2}"
-  ["a construção local foi desligada por você mesmo nesta execução (DESKCOMM_BUILD_LOCAL={1}), e o portão obedece — tire a variável ou troque o valor por 1 para construir de propósito."]="la construcción local la desactivaste tú mismo en esta ejecución (DESKCOMM_BUILD_LOCAL={1}), y el portón obedece — quita la variable o cambia el valor a 1 para construir a propósito."
+  ["a construção local foi desligada por você mesmo nesta execução (ARCANEX_BUILD_LOCAL={1}), e o portão obedece — tire a variável ou troque o valor por 1 para construir de propósito."]="la construcción local la desactivaste tú mismo en esta ejecución (ARCANEX_BUILD_LOCAL={1}), y el portón obedece — quita la variable o cambia el valor a 1 para construir a propósito."
   ["o plugin buildx do Docker não está instalado nesta VPS, e é com ele que confiro se a versão {1} está publicada — sem ele a sonda falha nas quatro imagens e o veredito sai como 'registro fora', o diagnóstico errado para uma VPS cuja rede está boa. Instale o pacote {2} e rode este install.sh de novo."]="el plugin buildx de Docker no está instalado en esta VPS, y con él verifico si la versión {1} está publicada — sin él la sonda falla en las cuatro imágenes y el veredicto sale como 'registro fuera', el diagnóstico equivocado para una VPS cuya red funciona bien. Instala el paquete {2} y ejecuta este install.sh de nuevo."
   ["o registro de imagens não respondeu para a versão {1} (DNS/rede, ou a tag ainda sem nenhuma imagem publicada — de fora os dois se parecem, e o kit não adivinha pelo texto do erro). Sem resposta do registro a construção aqui gastaria a memória desta VPS à toa, que é o defeito da #1955. Rode este install.sh de novo em alguns minutos."]="el registro de imágenes no respondió para la versión {1} (DNS/red, o la tag todavía sin ninguna imagen publicada — desde afuera los dos se parecen, y el kit no adivina por el texto del error). Sin respuesta del registro la construcción aquí gastaría la memoria de esta VPS sin motivo, que es el defecto de la #1955. Ejecuta este install.sh de nuevo en unos minutos."
   ["Não coloquei o CRM no ar: nem as imagens prontas desta versão nem a construção aqui funcionaram. O erro está logo acima; para reproduzir só a construção: {1}"]="No pude poner el CRM en línea: ni las imágenes listas de esta versión ni la construcción local funcionaron. El error está justo arriba; para reproducir solo la construcción: {1}"
@@ -598,16 +598,17 @@ t() {
   printf '%s' "$texto"
 }
 
-# Lê DESKCOMM_IDIOMA_CLI de um .env SEM executá-lo (nunca `source`): só a linha
+# Lê ARCANEX_IDIOMA_CLI de um .env SEM executá-lo (nunca `source`): só a linha
 # exata da chave e só os dois valores válidos. Devolve 1 se não achar.
 _i18n_idioma_do_env() {
   local arq="$1" linha val
   [ -f "$arq" ] || return 1
   # A ÚLTIMA ocorrência vence (é o que `load_env` faz) e um fim de linha CRLF não
   # invalida o valor.
-  linha="$(grep -E '^DESKCOMM_IDIOMA_CLI=' "$arq" 2>/dev/null | tail -n 1)" || return 1
+  # DESKCOMM_IDIOMA_CLI is the key v1.0.x installs wrote; .env is never rewritten.
+  linha="$(grep -E '^(ARCANEX|DESKCOMM)_IDIOMA_CLI=' "$arq" 2>/dev/null | tail -n 1)" || return 1
   [ -n "$linha" ] || return 1
-  val="${linha#DESKCOMM_IDIOMA_CLI=}"; val="${val%$'\r'}"
+  val="${linha#*_IDIOMA_CLI=}"; val="${val%$'\r'}"
   val="${val#\"}"; val="${val%\"}"; val="${val#\'}"; val="${val%\'}"
   case "$val" in
     pt-BR | es) printf '%s' "$val" ;;
@@ -620,7 +621,7 @@ _i18n_idioma_do_env() {
 # perguntado; quem não pediu nada segue em português sem ruído novo.
 _i18n_avisar_bash_antigo() {
   local pediu=0
-  [ "${DESKCOMM_IDIOMA_CLI:-}" = "es" ] && pediu=1
+  [ "${ARCANEX_IDIOMA_CLI:-}" = "es" ] && pediu=1
   [ "$(_i18n_idioma_do_env ./.env || _i18n_idioma_do_env "${REPO_DIR:-arcanex-crm}/.env" || true)" = "es" ] && pediu=1
   if [ "${NONINTERACTIVE:-0}" != "1" ] && [ -t 0 ]; then pediu=1; fi
   [ "$pediu" = "1" ] || return 0
@@ -631,7 +632,7 @@ _i18n_avisar_bash_antigo() {
 # Decide o idioma da CLI — o primeiro passo do install.sh, antes de qualquer
 # outra saída, para o resto da instalação já nascer no idioma escolhido.
 # Ordem, e a primeira que responder vence:
-#   1. DESKCOMM_IDIOMA_CLI (pt-BR ou es) no ambiente — escolha explícita, também
+#   1. ARCANEX_IDIOMA_CLI (pt-BR ou es) no ambiente — escolha explícita, também
 #      para quem roda com --yes ou fora de terminal;
 #   2. a linha guardada no .env de uma execução anterior (o da pasta atual ou o
 #      de $REPO_DIR): a instalação NÃO pergunta de novo, e uma reexecução com
@@ -644,12 +645,12 @@ perguntar_idioma_cli() {
     IDIOMA_CLI=pt-BR
     return 0
   fi
-  case "${DESKCOMM_IDIOMA_CLI:-}" in
-    pt-BR | es) IDIOMA_CLI="$DESKCOMM_IDIOMA_CLI"; return 0 ;;
+  case "${ARCANEX_IDIOMA_CLI:-}" in
+    pt-BR | es) IDIOMA_CLI="$ARCANEX_IDIOMA_CLI"; return 0 ;;
   esac
   salvo="$(_i18n_idioma_do_env ./.env || _i18n_idioma_do_env "${REPO_DIR:-arcanex-crm}/.env" || true)"
   if [ -n "$salvo" ]; then
-    IDIOMA_CLI="$salvo"; export DESKCOMM_IDIOMA_CLI="$salvo"; return 0
+    IDIOMA_CLI="$salvo"; export ARCANEX_IDIOMA_CLI="$salvo"; return 0
   fi
   [ "${NONINTERACTIVE:-0}" = "1" ] && return 0
   [ -t 0 ] || return 0
@@ -663,5 +664,5 @@ perguntar_idioma_cli() {
     2 | es | Es | ES | español | Español) IDIOMA_CLI=es ;;
     *) IDIOMA_CLI=pt-BR ;;
   esac
-  export DESKCOMM_IDIOMA_CLI="$IDIOMA_CLI"
+  export ARCANEX_IDIOMA_CLI="$IDIOMA_CLI"
 }

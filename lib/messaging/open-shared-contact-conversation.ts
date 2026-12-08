@@ -74,7 +74,7 @@ async function resolveContactId(
   // A ficha nova NÃO nasce pela RPC do webhook (`fn_upsert_wa_contact`): o
   // INSERT de lá grava `phone_whatsapp = 'sim'`, que é verdade para quem acabou
   // de escrever pelo WhatsApp e mentira para quem é aberto por token (uma
-  // ligação do DeskVoice, um cadastro). Aqui ninguém sabe ainda: `nao_sei`, ou
+  // ligação do Arcanex Voice, um cadastro). Aqui ninguém sabe ainda: `nao_sei`, ou
   // o que quem chama informou. A mensagem RECEBIDA depois marca `sim` pela
   // regra de sempre (a RPC do webhook atualiza a ficha que já existe).
   // Mesmo padrão de `lib/voip/resolve-caller.ts`. Sem `source_metadata`: o

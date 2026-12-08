@@ -26,7 +26,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
  *   commit    o que o git diz (%an)   o que a API diz do PR de origem
  *   3a4df3cb  arcanex-release[bot]   arcanex-crm-release[bot], Bot, PR #1160, head release/1.34.0, s-actom/arcanex-crm
  *   577c46e9  arcanex-release[bot]   arcanex-crm-release[bot], Bot, PR #1136, head release/1.33.0, s-actom/arcanex-crm
- *   d73c32cc  Rafael Melgaço          arcanexopp4s-cmd,       User, PR #1112, head fix/EPIC-13-credencial-editavel, arcanexopp4s-cmd/arcanex-fixes
+ *   d73c32cc  Author Name             arcanexopp4s-cmd,       User, PR #1112, head fix/EPIC-13-credencial-editavel, arcanexopp4s-cmd/arcanex-fixes
  *
  * O nome no git NEM é o login da identidade: `%an` é um rótulo. A identidade é
  * `user.login` + `user.type` + `head.ref`/`head.repo`, que o commit não escolhe.

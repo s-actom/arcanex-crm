@@ -14,7 +14,7 @@
 -- `ALTER DATABASE ... SET` de GUC custom com 42501), a GUC `app.cpf_key` é o
 -- override para VPS/psql/testes, e o valor NUNCA aparece em SQL versionado.
 -- O kit do self-host semeia a linha a partir de `CPF_ENCRYPTION_KEY`
--- (`hostgator-setup-kit/_common.sh`, `ensure_encryption_key`).
+-- (`selfhost-kit/_common.sh`, `ensure_encryption_key`).
 --
 -- Sem chave a função levanta `CPF_ENCRYPTION_KEY ausente` (a régua da
 -- `fn_encrypt_oauth`); o chamador então grava a linha SEM CPF — nunca só o

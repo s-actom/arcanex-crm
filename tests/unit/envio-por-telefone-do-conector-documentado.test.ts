@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * O contrato que o conector do DeskVoice copia é o contrato que a rota pratica
+ * O contrato que o conector do Arcanex Voice copia é o contrato que a rota pratica
  * (#4513).
  *
  * `docs/integracao/envio-de-mensagem-por-telefone.md` existe para ser copiado

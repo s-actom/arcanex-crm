@@ -93,7 +93,7 @@ O menu e o código mandam sobre este arquivo; para ver o que mudou depois, use
 ### Kit de instalação
 
 - **Instalação em VPS ARM64** — O instalador atende ARM64 com imagens nativas; nada é compilado na VPS. _(desde 1.65.0)_
-- **Instalador em espanhol** — O install.sh pergunta o idioma e grava DESKCOMM_IDIOMA_CLI no .env. _(desde 1.52.0)_
+- **Instalador em espanhol** — O install.sh pergunta o idioma e grava ARCANEX_IDIOMA_CLI no .env. _(desde 1.52.0)_
 
 ### Kit: agente de atualização
 

@@ -5,7 +5,7 @@ depends_on: 01-spec-platform-base.md, 11-spec-mcp-server-internal.md, 12-spec-ai
 version: 0.2
 status: rascunho
 date: 2026-09-13
-owner: Josue Tostado
+owner: Arcanex CRM
 related_rules: (nenhuma regra de negócio formal ainda — as decisões de produto estão na §1.2 desta spec e na doutrina docs/doctrine/operacao-de-agentes.md)
 ---
 

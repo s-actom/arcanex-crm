@@ -78,7 +78,7 @@ os bugs achados na causa raiz.
 
 - **M2/M10** — trilha manual do `docs/deploy-selfhost/README.md` não configura o
   cron do drain → automações morrem em silêncio numa VPS que não usou o kit.
-- **M3** — README self-host aponta repo/imagem `arcanex-crm/*`; kit usa `melgarafael/*`.
+- **M3** — README self-host aponta repo/imagem `arcanex-crm/*`; kit usa `s-actom/*`.
 - **M4** — `INVITE_TOKEN_SECRET` ausente → fallback `"dev-fallback"` → convite forjável.
 - **M5** — AI Gateway key ausente → bot mudo sem feedback na UI.
 - **M6** — Knowledge sources: upload de FAQ/política é stub "Em breve".
@@ -87,7 +87,7 @@ os bugs achados na causa raiz.
 
 ## Próximos passos (ordem)
 
-1. **[precisa do Rafael]** WhatsApp real: escanear QR de número de teste → provar
+1. **[precisa do mantenedor]** WhatsApp real: escanear QR de número de teste → provar
    J2.3/J2.4 (conexão WORKING) e J3.4–J3.9 (IA respondendo mensagens de verdade).
 2. J4 restante: criar lead pela UI, drag-and-drop, ganhar/perder (specs novos).
 3. J7 exploração: varrer todas as rotas como admin e agent, caçar tela quebrada.

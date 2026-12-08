@@ -87,8 +87,8 @@ check "a recusa ensina a saída (crontab)" grep -q "crontab" <<<"$saida"
 saida="$(guarda "$PROD" "$PROD" "$TESTE" "$PROD")"; rc=$?
 check "parque MISTO (o caso medido) é recusado" test "$rc" -ne 0
 
-saida="$(DESKCOMM_ASSUMIR_PROJETO=1 guarda "$PROD" "$TESTE")"; rc=$?
-check "DESKCOMM_ASSUMIR_PROJETO=1 é a saída explícita (rc=0)" test "$rc" -eq 0
+saida="$(ARCANEX_ASSUMIR_PROJETO=1 guarda "$PROD" "$TESTE")"; rc=$?
+check "ARCANEX_ASSUMIR_PROJETO=1 é a saída explícita (rc=0)" test "$rc" -eq 0
 
 # O gate não pode nascer vermelho em quem só mudou a instalação de pasta: os
 # contêineres seguem apontando para o endereço antigo, que já não existe. Aquilo

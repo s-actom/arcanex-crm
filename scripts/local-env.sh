@@ -35,8 +35,14 @@ ensure_vapid_keys() {
   printf 'Chaves VAPID geradas automaticamente em %s\n' "$ENV_FILE"
 }
 
+# DESKCOMM_ENV_MODE is the marker v1.0.x wrote. Missing it would treat an
+# existing local file as cloud and regenerate its encryption keys.
+env_mode_local() {
+  [[ "$(env_value ARCANEX_ENV_MODE)" == "local" || "$(env_value DESKCOMM_ENV_MODE)" == "local" ]]
+}
+
 has_local_env() {
-  [[ "$(env_value DESKCOMM_ENV_MODE)" == "local" ]] || return 1
+  env_mode_local || return 1
   local key
   for key in NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY \
     SUPABASE_DB_URL INTERNAL_SECRET CPF_ENCRYPTION_KEY WAHA_BYO_ENCRYPTION_KEY AI_CRED_AES_KEY \
@@ -78,7 +84,7 @@ generate() {
   api_url="http://${vm_ip}:54321"
   app_url="http://${vm_ip}:${app_port}"
 
-  if [[ -f "$ENV_FILE" ]] && [[ "$(env_value DESKCOMM_ENV_MODE)" != "local" ]]; then
+  if [[ -f "$ENV_FILE" ]] && ! env_mode_local; then
     local backup
     backup="${ENV_FILE}.cloud-backup"
     if [[ ! -e "$backup" ]]; then
@@ -100,7 +106,7 @@ generate() {
   tmp="$(mktemp "${ENV_FILE}.XXXXXX")"
   umask 077
   cat > "$tmp" <<EOF
-DESKCOMM_ENV_MODE=local
+ARCANEX_ENV_MODE=local
 NODE_ENV=production
 NEXT_PUBLIC_SUPABASE_URL=$api_url
 NEXT_PUBLIC_SUPABASE_ANON_KEY=$anon_key

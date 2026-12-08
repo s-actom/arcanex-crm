@@ -69,7 +69,7 @@ Stack majors: Next.js 16, React 19, TypeScript 6, Tailwind CSS 4, Zod 4, Vitest 
 - No production compose service builds on the operator's machine. Every service references a published image.
 - CI publishes multi-arch images (amd64, arm64). Installation references a version, not a floating tag.
 - The update path must not require editing files on the server. Back up before database changes; verify health and isolation after.
-- Do not republish upstream WAHA images. WaCalls is MIT and is built from its public source with attribution.
+- Do not republish third-party WAHA images. WaCalls is MIT and is built from its public source with attribution.
 
 ### Security
 

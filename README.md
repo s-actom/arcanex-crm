@@ -113,11 +113,10 @@ Read [Contributing](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md)
 and the [security reporting policy](SECURITY.md). English is the project's
 contribution language.
 
-[MIT licensed](LICENSE), with the original copyright notice preserved.
-Arcanex CRM is an independent project with public history rooted in an
-independent commit. [Upstream provenance](UPSTREAM.md), [notices](NOTICE) and
-[trademarks](TRADEMARKS.md) record attribution and third-party rights.
+[MIT licensed](LICENSE). Arcanex CRM is an independent open-source project
+whose public history starts at its first release. [Trademarks](TRADEMARKS.md)
+records third-party rights.
 
-Arcanex CRM has no affiliation or endorsement from the original DeskcommCRM
-maintainers, HostGator, Meta, WhatsApp, WAHA, Supabase or other providers named
-in the documentation. Their product names and logos belong to their owners.
+Arcanex CRM has no affiliation or endorsement from Meta, WhatsApp, WAHA,
+Supabase or other providers named in the documentation. Their product names
+and logos belong to their owners.

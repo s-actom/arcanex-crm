@@ -42,7 +42,7 @@ function roda(script: string, args: string[], raiz: string): { saida: string; rc
     const saida = execFileSync("bash", [script, ...args], {
       cwd: raiz,
       encoding: "utf8",
-      env: { ...process.env, DESKCOMM_REPO: raiz },
+      env: { ...process.env, ARCANEX_REPO: raiz },
     });
     return { saida, rc: 0 };
   } catch (erro: unknown) {

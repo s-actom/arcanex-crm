@@ -99,7 +99,7 @@ fonte só (`lib/onboarding/passos.ts`) — eram três listas que discordavam. Ga
 |---|------|-------------|
 | J2.1 | Central lista a sessão criada no onboarding | card com status coerente |
 | J2.2 | Conectar novo WhatsApp (admin) | sessão STARTING → SCAN_QR, QR visível no dialog |
-| J2.3 | QR escaneado com celular real (**precisa do Rafael**) | status WORKING, card "Conectado" |
+| J2.3 | QR escaneado com celular real (**precisa do mantenedor**) | status WORKING, card "Conectado" |
 | J2.4 | Reconectar sessão | volta a SCAN_QR/WORKING sem duplicar sessão |
 | J2.5 | WAHA derrubado (docker stop) | banner claro, botões desabilitados, 503 amigável |
 | J2.6 | Atendente (role agent) não vê botão de conectar | gate admin respeitado na UI |
@@ -1361,7 +1361,7 @@ Critério: nenhuma tela quebra, nenhum stack trace, nenhum texto de erro cru.
 |----|--------|--------|-----------|
 | M1 | `supabase/config.toml` trava `major_version = 15`, mas `baseline.sql` exige PG17 (`GRANT MAINTAIN`) — contribuidor open-source não sobe ambiente local | reproduzido | Alta (DX) |
 | M2 | Trilha manual do `docs/deploy-selfhost/README.md` não configura o cron do drain → automações mortas em silêncio | explorer webhooks | Alta |
-| M3 | ~~README self-host aponta repo/imagem `arcanex-crm/*`; kit usa `melgarafael/*`~~ **CORRIGIDO 2026-08-13** — era um `git clone` de uma org que não existe (404) em `docs/deploy-selfhost/README.md:26`. Uma consultoria externa leu essa string e concluiu que o compose apontava para uma org desvinculada; o compose sempre apontou para `melgarafael`. | explorer webhooks | — |
+| M3 | ~~README self-host aponta repo/imagem `arcanex-crm/*`; kit usa `s-actom/*`~~ **CORRIGIDO 2026-08-13** — era um `git clone` de uma org que não existe (404) em `docs/deploy-selfhost/README.md:26`. Uma consultoria externa leu essa string e concluiu que o compose apontava para uma org desvinculada; o compose sempre apontou para `s-actom`. | explorer webhooks | — |
 | M4 | `INVITE_TOKEN_SECRET` ausente → fallback `"dev-fallback"` → convite forjável em VPS mal configurada | explorer CRM/time | Alta (segurança) |
 | M5 | AI Gateway key ausente → bot mudo sem NENHUM feedback na UI | explorer IA | Média |
 | M6 | Knowledge sources: botões de upload/configurar são stubs "Em breve" | explorer IA | Média |
@@ -1376,7 +1376,7 @@ Critério: nenhuma tela quebra, nenhum stack trace, nenhum texto de erro cru.
 
 1. **Fase A `[P0]` primeira impressão:** J1 completo → J2.1-2.2/2.5-2.6 → J5.1-5.2 → J6.1-6.3.
 2. **Fase B rotina:** J4, J5.3-5.9, J6.4-6.9, J3.1-3.3.
-3. **Fase C IA viva + WhatsApp real:** J3.4-3.9, J2.3-2.4 (com Rafael no QR).
+3. **Fase C IA viva + WhatsApp real:** J3.4-3.9, J2.3-2.4 (com o mantenedor no QR).
 4. **Fase D exploração:** J7 + edge cases restantes.
 
 ## Bugs corrigidos nesta rodada de QA
@@ -2210,7 +2210,7 @@ então o drain passou a pular — corretamente. O CI pegou, que é o trabalho de
 fixture passou a criar o agente publicado: a premissa "existe alguém que pode
 atender" sempre esteve implícita ali, e a guarda apenas a tornou observável. A
 edição de invariante é congelada por hook; usei a válvula
-`DESKCOMM_GOV_INVARIANTS_EDIT=1` **declarando o uso no commit** (`685d6e7`) em vez
+`ARCANEX_GOV_INVARIANTS_EDIT=1` **declarando o uso no commit** (`685d6e7`) em vez
 de contornar em silêncio. CI verde em `2c045c4` (invariants, verify, e2e,
 build-and-size, build-and-push).
 

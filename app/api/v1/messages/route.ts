@@ -54,7 +54,7 @@ const PAPEL_MINIMO_EM_NOME_DE = "agent";
 /**
  * ─── A PORTA POR TELEFONE (#4513) ───────────────────────────────────────────
  *
- * O conector do DeskVoice manda `{ "to": "+55…", "text": "…", "callId": "…" }`;
+ * O conector do Arcanex Voice manda `{ "to": "+55…", "text": "…", "callId": "…" }`;
  * esta rota pedia `conversation_id` e as duas pontas nunca se encontravam. O
  * que faltava era a PORTA, não a regra: achar/criar o contato pelas grafias do
  * número e abrir (ou reabrir) a conversa 1:1 já é
@@ -202,7 +202,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   const { supabase, organizationId, actor, idioma } = authz;
 
   // O corpo aceita UM DOS DOIS identificadores (#4513): `conversation_id`, como
-  // sempre, ou `phone_number` — o que o conector do DeskVoice manda. O schema
+  // sempre, ou `phone_number` — o que o conector do Arcanex Voice manda. O schema
   // exige pelo menos um; quem recusa os dois juntos é o bloco logo abaixo.
   let entrada: SendMessagePorTelefoneInput;
   try {

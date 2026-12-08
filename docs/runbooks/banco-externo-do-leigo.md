@@ -2,7 +2,7 @@
 title: Runbook — Banco de dados externo, para quem não programa
 status: rascunho
 last_review: 2026-11-05
-owner: Paulo Lima Jr (contribuição)
+owner: Arcanex CRM
 ---
 
 # Runbook — Banco de dados externo, para quem não programa

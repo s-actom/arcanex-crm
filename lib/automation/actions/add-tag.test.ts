@@ -1,4 +1,4 @@
-// Adaptado do PR https://github.com/jmpo/Arcanex CRM/pull/89 (projeto sob licença MIT).
+// Adaptado do PR público #89 (projeto sob licença MIT).
 /**
  * `add_tag` junta as etiquetas com as que estão GRAVADAS, não com a foto do
  * contexto.

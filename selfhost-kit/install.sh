@@ -187,7 +187,7 @@ fase() { printf '\n'; paint 1 "━━━ $(t "Fase") $1/$FASE_TOTAL · $2"; }
 # caractere em sed/awk: sob LC_ALL=C essas ferramentas tratam a entrada como
 # BYTES, e todos esses glifos começam com 0xE2 — uma classe [╗║…] casaria
 # pedaço de █ e embaralharia o desenho na VPS de quem roda em locale C.
-LOGO_COLS=71
+LOGO_COLS=64
 banner() {
   local cols linha ch
   cols="$(tput cols 2>/dev/null || echo 80)"
@@ -196,7 +196,7 @@ banner() {
   # Terminal estreito recebe a versão de uma linha: logo quebrado no meio é
   # pior do que logo nenhum.
   if [ "$COLOR" != 1 ] || [ "$cols" -lt $((LOGO_COLS + 2)) ]; then
-    paint 1 "  DESKCOMM"
+    paint 1 "  ARCANEX"
   else
     # Tela limpa: tira o ruído do clone/apt de cima do logo. Exige TTY de
     # verdade (não basta COLOR=1): com FORCE_COLOR numa saída redirecionada, um
@@ -207,12 +207,12 @@ banner() {
       for ch in ═ ╗ ║ ╝ ╚ ╔; do linha="${linha//$ch/$'\033[2m'$ch$'\033[0m'}"; done
       printf '  %s\n' "$linha"
     done <<'LOGO'
-██████╗ ███████╗███████╗██╗  ██╗ ██████╗ ██████╗ ███╗   ███╗███╗   ███╗
-██╔══██╗██╔════╝██╔════╝██║ ██╔╝██╔════╝██╔═══██╗████╗ ████║████╗ ████║
-██║  ██║█████╗  ███████╗█████╔╝ ██║     ██║   ██║██╔████╔██║██╔████╔██║
-██║  ██║██╔══╝  ╚════██║██╔═██╗ ██║     ██║   ██║██║╚██╔╝██║██║╚██╔╝██║
-██████╔╝███████╗███████║██║  ██╗╚██████╗╚██████╔╝██║ ╚═╝ ██║██║ ╚═╝ ██║
-╚═════╝ ╚══════╝╚══════╝╚═╝  ╚═╝ ╚═════╝ ╚═════╝ ╚═╝     ╚═╝╚═╝     ╚═╝
+ █████╗  ██████╗   ██████╗  █████╗  ███╗   ██╗ ███████╗ ██╗  ██╗
+██╔══██╗ ██╔══██╗ ██╔════╝ ██╔══██╗ ████╗  ██║ ██╔════╝ ╚██╗██╔╝
+███████║ ██████╔╝ ██║      ███████║ ██╔██╗ ██║ █████╗    ╚███╔╝
+██╔══██║ ██╔══██╗ ██║      ██╔══██║ ██║╚██╗██║ ██╔══╝    ██╔██╗
+██║  ██║ ██║  ██║ ╚██████╗ ██║  ██║ ██║ ╚████║ ███████╗ ██╔╝ ██╗
+╚═╝  ╚═╝ ╚═╝  ╚═╝  ╚═════╝ ╚═╝  ╚═╝ ╚═╝  ╚═══╝ ╚══════╝ ╚═╝  ╚═╝
 LOGO
   fi
   printf '\n'
@@ -1038,7 +1038,7 @@ source "$KIT_DIR/_common.sh"
 #
 # Instalação NOVA não é afetada: sem contêiner do projeto no ar, a função
 # devolve vazio e o guarda deixa passar. Re-executar na MESMA pasta idem — a
-# árvore é a mesma. `DESKCOMM_ASSUMIR_PROJETO=1` é a saída para quem move a
+# árvore é a mesma. `ARCANEX_ASSUMIR_PROJETO=1` é a saída para quem move a
 # instalação de lugar de propósito, e é a mesma dos outros dois call sites.
 recusar_projeto_de_outra_arvore || die "$(t "Instalação interrompida para não derrubar o CRM que já está no ar nesta VPS.")"
 
@@ -1867,7 +1867,7 @@ esac
   # pergunta de novo (nem com --yes). Só install.sh a ativa; update.sh, backup.sh
   # e os demais não chamam perguntar_idioma_cli, então seguem em pt-BR mesmo com
   # esta linha no .env.
-  envq DESKCOMM_IDIOMA_CLI "$IDIOMA_CLI"
+  envq ARCANEX_IDIOMA_CLI "$IDIOMA_CLI"
   envq APP_LOGO_URL "${APP_LOGO_URL:-}"
   # Perguntar sem gravar seria PIOR que não perguntar: este bloco fecha com
   # `} > .env`, que TRUNCA o arquivo a partir da lista fechada de `envq` acima e
@@ -2477,7 +2477,7 @@ fi
 #
 # Quem tem registro respondendo continua se recuperando sozinho: é a
 # recuperação de arquitetura do #1060/#1143 e ela não pode sumir. Quem quer
-# construir de propósito pede com DESKCOMM_BUILD_LOCAL=1.
+# construir de propósito pede com ARCANEX_BUILD_LOCAL=1.
 #
 # Na instalação não há versão anterior para onde voltar (o update.sh devolve a
 # anterior e aponta o diagnóstico), então a recusa é UM die com a mensagem da
@@ -2488,11 +2488,11 @@ fi
 # decide a frase é `motivo_da_recusa_do_build_local` (em _common.sh), na mesma
 # ordem em que o portão decide: o operador sem buildx recebe "instale o
 # buildx", não "mexa na rede". A saída de propósito continua sendo o
-# DESKCOMM_BUILD_LOCAL=1.
+# ARCANEX_BUILD_LOCAL=1.
 CONSTRUIU_AQUI=""
 if ! dc up -d; then
   if ! build_local_permitido "$VERSAO_ALVO"; then
-    die "$(t "Não coloquei o CRM no ar: {1} A construção local segue fechada por padrão, e numa instalação não há versão anterior para onde voltar. Para construir as imagens aqui DE PROPÓSITO (mais lento, exige memória): {2}" "$(motivo_da_recusa_do_build_local "$VERSAO_ALVO")" "DESKCOMM_BUILD_LOCAL=1 bash selfhost-kit/install.sh --yes")"
+    die "$(t "Não coloquei o CRM no ar: {1} A construção local segue fechada por padrão, e numa instalação não há versão anterior para onde voltar. Para construir as imagens aqui DE PROPÓSITO (mais lento, exige memória): {2}" "$(motivo_da_recusa_do_build_local "$VERSAO_ALVO")" "ARCANEX_BUILD_LOCAL=1 bash selfhost-kit/install.sh --yes")"
   fi
   if construir_aqui_e_subir "$VERSAO_ALVO"; then
     CONSTRUIU_AQUI=1

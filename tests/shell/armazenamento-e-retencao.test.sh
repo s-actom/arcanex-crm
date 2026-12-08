@@ -269,8 +269,8 @@ check "e a poda das nossas imagens segue" tem "$DOCKER_LOG" "image rm $NS/arcane
 
 printf '\n▶ 4c. Poda desligável pelo .env\n'
 : > "$DOCKER_LOG"
-saida="$(DESKCOMM_PODA_IMAGENS=0 bash "$poda" 2>&1)"; rc=$?
-check "com DESKCOMM_PODA_IMAGENS=0 devolve 0" [ "$rc" -eq 0 ]
+saida="$(ARCANEX_PODA_IMAGENS=0 bash "$poda" 2>&1)"; rc=$?
+check "com ARCANEX_PODA_IMAGENS=0 devolve 0" [ "$rc" -eq 0 ]
 check "e não chama docker image prune" nao_tem "$DOCKER_LOG" "image prune"
 check "e diz que está desligada" tem <(printf '%s' "$saida") "desligada"
 

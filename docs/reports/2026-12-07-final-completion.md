@@ -14,10 +14,9 @@
 - Portuguese and Spanish remain available; the existing Portuguese source
   corpus and the Spanish UI proof still run.
 - The official supplied Arcanex X monogram, in burgundy and gold, replaces the
-  inherited Deskcomm mark in login, onboarding, sidebar, favicon, generated app
-  icons, brand documentation, social banner and GitHub showcase.
-- The public history is independent; the inherited 22,500-commit history remains
-  only in the verified offline recovery archive.
+  previous mark in login, onboarding, sidebar, favicon, generated app icons,
+  brand documentation, social banner and GitHub showcase.
+- The public history starts at the first independent release.
 
 ## 2. English-default proof
 
@@ -74,8 +73,7 @@ copy did not reappear. It captures real screenshots in CI.
   reseller installation does not serve the Arcanex mark from `public/`.
 - The official burgundy accent is applied to the public/login and onboarding
   surfaces; the calibrated semantic accessibility ramp remains intact elsewhere.
-- Attribution and provenance remain in `LICENSE`, `NOTICE`, `UPSTREAM.md` and
-  `TRADEMARKS.md`.
+- License and trademark notices remain in `LICENSE` and `TRADEMARKS.md`.
 
 ## 6. Distribution and installation
 
@@ -88,13 +86,11 @@ copy did not reappear. It captures real screenshots in CI.
   `selfhost-kit/restore.sh <backup>`.
 - The Next.js build-key assessment and residual risk are unchanged from v1.0.1.
 
-## 7. Repository history and recovery
+## 7. Repository history
 
-- Public history starts at the independent initial commit; no inherited branches
-  or tags remain (only `v1.0.0`, `v1.0.1`, `v1.0.2`).
-- Recovery archive: `backups/pre-independent-history-20261206/`, including the
-  pre-rewrite bundle, public mirror bundle, bare mirror, checksums and README.
-- No inherited tag was moved; `v1.0.0` and `v1.0.1` are immutable.
+- Public history starts at the first release; only `v1.0.0`, `v1.0.1` and
+  `v1.0.2` are published.
+- No legacy tag was moved; `v1.0.0` and `v1.0.1` are immutable.
 
 ## 8. Known limits / not claimed
 

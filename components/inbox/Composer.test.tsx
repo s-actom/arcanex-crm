@@ -168,7 +168,7 @@ function renderComposer(opts?: {
     <Composer
       conversationId="conv-1"
       initialDraft={opts?.initialDraft ?? ""}
-      contactName={opts?.contactName === undefined ? "Rafael Melgaço" : opts.contactName}
+      contactName={opts?.contactName === undefined ? "Cliente Exemplo" : opts.contactName}
       contactDisplayName={opts?.contactDisplayName ?? null}
     />,
   );
@@ -205,34 +205,34 @@ beforeEach(() => {
 
 describe("curinga DIGITADO interpola no envio (#2891)", () => {
   it("pt_BR: {{primeiro_nome}} digitado sai resolvido no corpo do POST", async () => {
-    renderComposer({ contactName: "Rafael Melgaço" });
+    renderComposer({ contactName: "Cliente Exemplo" });
 
     await enviarDigitando("Oi {{primeiro_nome}}, tudo bem?");
 
     expect(sendMutate).toHaveBeenCalledTimes(1);
     expect(sendMutate.mock.calls[0]![0]).toMatchObject({
       conversation_id: "conv-1",
-      body: "Oi Rafael, tudo bem?",
+      body: "Oi Cliente, tudo bem?",
       type: "text",
     });
   });
 
   it("es: o mesmo texto digitado sai resolvido no corpo do POST", async () => {
     idioma = "es";
-    renderComposer({ contactName: "Rafael Melgaço" });
+    renderComposer({ contactName: "Cliente Exemplo" });
 
     await enviarDigitando("Oi {{primeiro_nome}}, tudo bem?");
 
     expect(sendMutate).toHaveBeenCalledTimes(1);
-    expect(sendMutate.mock.calls[0]![0]).toMatchObject({ body: "Oi Rafael, tudo bem?" });
+    expect(sendMutate.mock.calls[0]![0]).toMatchObject({ body: "Oi Cliente, tudo bem?" });
   });
 
   it("{{nome}} digitado sai como o nome completo", async () => {
-    renderComposer({ contactName: "Rafael Melgaço" });
+    renderComposer({ contactName: "Cliente Exemplo" });
 
     await enviarDigitando("Falo com {{nome}}?");
 
-    expect(sendMutate.mock.calls[0]![0]).toMatchObject({ body: "Falo com Rafael Melgaço?" });
+    expect(sendMutate.mock.calls[0]![0]).toMatchObject({ body: "Falo com Cliente Exemplo?" });
   });
 
   it("espaços e case na chave digitada também interpolam", async () => {
@@ -244,25 +244,25 @@ describe("curinga DIGITADO interpola no envio (#2891)", () => {
   });
 
   it("fallback do CRM para o canal (#2744): sem `name`, `display_name` resolve", async () => {
-    renderComposer({ contactName: null, contactDisplayName: "Rafael Melgaço" });
+    renderComposer({ contactName: null, contactDisplayName: "Cliente Exemplo" });
 
     await enviarDigitando("Oi {{primeiro_nome}}!");
 
-    expect(sendMutate.mock.calls[0]![0]).toMatchObject({ body: "Oi Rafael!" });
+    expect(sendMutate.mock.calls[0]![0]).toMatchObject({ body: "Oi Cliente!" });
   });
 
   it("a tecla Enter interpola do MESMO jeito que o botão", async () => {
-    renderComposer({ contactName: "Rafael Melgaço" });
+    renderComposer({ contactName: "Cliente Exemplo" });
 
     await enviarDigitando("Oi {{primeiro_nome}}, tudo bem?", "enter");
 
-    expect(sendMutate.mock.calls[0]![0]).toMatchObject({ body: "Oi Rafael, tudo bem?" });
+    expect(sendMutate.mock.calls[0]![0]).toMatchObject({ body: "Oi Cliente, tudo bem?" });
   });
 });
 
 describe("o que o conserto NÃO muda (preservado, medido)", () => {
   it("chave desconhecida digitada segue literal — não é problema de nome", async () => {
-    renderComposer({ contactName: "Rafael Melgaço" });
+    renderComposer({ contactName: "Cliente Exemplo" });
 
     await enviarDigitando("Cupom {{codigo}}");
 
@@ -279,7 +279,7 @@ describe("o que o conserto NÃO muda (preservado, medido)", () => {
   });
 
   it("sem curinga nenhum o texto sai digitado, sem faixa e sem toast", async () => {
-    renderComposer({ contactName: "Rafael Melgaço" });
+    renderComposer({ contactName: "Cliente Exemplo" });
 
     await enviarDigitando("Oi, tudo bem?");
 
@@ -290,7 +290,7 @@ describe("o que o conserto NÃO muda (preservado, medido)", () => {
 
   it("o campo volta ao literal no restoreOnError — o que o atendente digitou é o que resta", async () => {
     sendMutate.mockImplementation((_payload: unknown, opts: { onError: () => void }) => opts.onError());
-    renderComposer({ contactName: "Rafael Melgaço" });
+    renderComposer({ contactName: "Cliente Exemplo" });
 
     await enviarDigitando("Oi {{primeiro_nome}}, tudo bem?");
 
@@ -301,7 +301,7 @@ describe("o que o conserto NÃO muda (preservado, medido)", () => {
   });
 
   it("nota interna não interpola — ela não vai ao cliente", async () => {
-    renderComposer({ contactName: "Rafael Melgaço" });
+    renderComposer({ contactName: "Cliente Exemplo" });
 
     await userEvent.click(screen.getByText("Nota interna"));
     fireEvent.change(screen.getByLabelText("Mensagem"), {
@@ -321,7 +321,7 @@ describe("o que o conserto NÃO muda (preservado, medido)", () => {
     // O `InboxLayout` monta o compositor com chave fixa: trocar de conversa
     // mantém o texto no campo. A interpolação acontece no ENVIO, com o contato
     // da conversa para onde a mensagem vai — nunca o da conversa onde se digitou.
-    const { rerender } = renderComposer({ contactName: "Rafael Melgaço" });
+    const { rerender } = renderComposer({ contactName: "Cliente Exemplo" });
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "Oi {{primeiro_nome}}" } });
 
     rerender(<Composer conversationId="conv-2" initialDraft="" contactName="Ana Paula" contactDisplayName={null} />);
@@ -353,7 +353,7 @@ describe("Enter no toque quebra linha; quem envia é o botão (F2)", () => {
 
   it("ponteiro grosso: Enter NÃO envia e não é cancelado (o navegador quebra a linha)", () => {
     ponteiro(true);
-    renderComposer({ contactName: "Rafael Melgaço" });
+    renderComposer({ contactName: "Cliente Exemplo" });
     const campo = screen.getByRole("textbox");
     fireEvent.change(campo, { target: { value: "linha 1" } });
     const naoCancelado = fireEvent.keyDown(campo, { key: "Enter" });
@@ -363,7 +363,7 @@ describe("Enter no toque quebra linha; quem envia é o botão (F2)", () => {
 
   it("ponteiro grosso + Ctrl+Enter ou Cmd+Enter envia", () => {
     ponteiro(true);
-    renderComposer({ contactName: "Rafael Melgaço" });
+    renderComposer({ contactName: "Cliente Exemplo" });
     const campo = screen.getByRole("textbox");
     fireEvent.change(campo, { target: { value: "oi" } });
     fireEvent.keyDown(campo, { key: "Enter", ctrlKey: true });
@@ -374,7 +374,7 @@ describe("Enter no toque quebra linha; quem envia é o botão (F2)", () => {
 
   it("ponteiro fino: Enter continua enviando, como sempre", () => {
     ponteiro(false);
-    renderComposer({ contactName: "Rafael Melgaço" });
+    renderComposer({ contactName: "Cliente Exemplo" });
     const campo = screen.getByRole("textbox");
     fireEvent.change(campo, { target: { value: "oi" } });
     const naoCancelado = fireEvent.keyDown(campo, { key: "Enter" });
@@ -390,7 +390,7 @@ describe("Enter no toque quebra linha; quem envia é o botão (F2)", () => {
  */
 describe("campo e alvos pensados para o toque (F2)", () => {
   it("o campo usa 16px abaixo do md (o iPhone não amplia a página) e 44px de altura", () => {
-    renderComposer({ contactName: "Rafael Melgaço" });
+    renderComposer({ contactName: "Cliente Exemplo" });
     const campo = screen.getByRole("textbox");
     expect(campo.className).toMatch(/(^|\s)text-base(\s|$)/);
     expect(campo.className).toContain("md:text-sm");
@@ -398,7 +398,7 @@ describe("campo e alvos pensados para o toque (F2)", () => {
   });
 
   it("o botão Enviar não fixa h-9: herda os 44px do size=icon abaixo do lg", () => {
-    renderComposer({ contactName: "Rafael Melgaço" });
+    renderComposer({ contactName: "Cliente Exemplo" });
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "oi" } });
     const enviar = screen.getByRole("button", { name: /enviar/i });
     expect(enviar.className).not.toMatch(/(^|\s)h-9(\s|$)/);

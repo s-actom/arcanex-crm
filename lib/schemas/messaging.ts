@@ -191,7 +191,7 @@ export type SendMessageInput = z.infer<typeof sendMessageSchema>;
  *
  * ─── Por que uma porta, e não uma rota nova ─────────────────────────────────
  *
- * O conector do DeskVoice manda telefone; a rota exigia `conversation_id`. A
+ * O conector do Arcanex Voice manda telefone; a rota exigia `conversation_id`. A
  * resolução de telefone já existe (`openSharedContactConversation` →
  * `encontrarContatoPorTelefone` + `fn_upsert_wa_contact`), então o que faltava
  * era a PORTA — não uma segunda regra de abertura de conversa. Uma rota irmã

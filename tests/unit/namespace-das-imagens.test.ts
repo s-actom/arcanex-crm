@@ -56,7 +56,7 @@ import {
  * de forma coerente — kit + compose + `.env` de exemplo — onde há troca:
  *
  *   ACTIONS, dono=outrodono, IMG_NS dele   → 0 ✗ 1 ↓   corrida de fork: não cobra
- *   ACTIONS, dono=melgarafael, NS alheio   → 2 ✗       contra nós, cobra como antes
+ *   ACTIONS, dono=s-actom, NS alheio   → 2 ✗       contra nós, cobra como antes
  *   fora do Actions, IMG_NS com typo       → 1 ✗       o erro de digitação segue pego
  *   só NAMESPACE_DESTE_REPO trocado, p/ cá → 1 ✗       na URL derivada, não na âncora
  *   …o mesmo, com a URL fixa como antes    → 0 ✗ 1 ↓   ← é por isso que ela DERIVA
@@ -137,13 +137,13 @@ const RECADO_AO_FORK =
  *
  * Ela dizia "troque em três lugares, e só neles — nenhum OUTRO arquivo do repo
  * repete esse valor". @galeonel seguiu à risca (PR #605) e descobriu que
- * `ghcr_status`, em `_common.sh`, tinha `melgarafael` cravado nas duas URLs: o
+ * `ghcr_status`, em `_common.sh`, tinha `s-actom` cravado nas duas URLs: o
  * fork ficava com o pré-voo conferindo os pacotes do UPSTREAM enquanto
  * `gravar_imagens` escrevia no `.env` do cliente as referências do FORK.
  *
  * A catraca não pegava por acidente de forma: ela procura a string contígua
  * `ghcr.io/s-actom`, e a URL do token parte o valor em
- * `ghcr.io/token?scope=repository:melgarafael/`. Instrução que promete mais do
+ * `ghcr.io/token?scope=repository:s-actom/`. Instrução que promete mais do
  * que o gate confere é pior que instrução nenhuma — quem a segue conclui que
  * terminou.
  */

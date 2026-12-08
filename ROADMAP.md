@@ -4,7 +4,7 @@ This roadmap distinguishes shipped work from planned work. No item is marked com
 
 ## Now — v2.0 independent baseline
 
-- [x] Preserve full Git history and original authorship; independent repository, not a fork.
+- [x] Preserve the public Git history and release tags.
 - [x] Arcanex CRM identity, neutral installer kit and removal of promotional infrastructure.
 - [x] Operator-owned telemetry; no project DSN.
 - [x] Independent image namespace and release workflow foundations.
@@ -19,7 +19,7 @@ This roadmap distinguishes shipped work from planned work. No item is marked com
 ## Next — operational maturity
 
 - [ ] Automated release evidence bundle (tests, image digests, SBOM, checksums).
-- [ ] Upgrade-path test from the imported v1.138.0 baseline to v2.x.
+- [ ] Upgrade-path test from the current baseline to v2.x.
 - [ ] Accessibility audit on the primary journeys.
 - [ ] Metadata/phone normalization for additional countries without breaking Brazilian formats.
 - [ ] Documentation translation workflow for pt-BR and Spanish.

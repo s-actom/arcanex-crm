@@ -7,7 +7,7 @@ app e não publica. Não existe um daemon ou uma cobrança de IA adicional impl�
 
 **CONFIRMADO:** lições em `curso/licoes/*.json`, roteiros em `curso/demonstracoes/*.json`,
 capturadores em curso/capturar.ts e curso/capturar-jornadas.ts, montagem em curso/montar.ts.
-O site público pertence a **melgarafael/arcanex-site**, em outro clone/PR. A fonte canônica da
+O site público pertence a **s-actom/arcanex-site**, em outro clone/PR. A fonte canônica da
 skill fica em `.agents/skills/arcanex-curso/`; `pnpm skills:sync` gera o espelho Claude.
 `scripts/instalar-guias.sh` instala os guias `arcanex-*` para Claude e Codex.
 

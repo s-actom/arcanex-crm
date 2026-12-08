@@ -2,14 +2,9 @@
 
 ## Estado e decisão de produto
 
-Esta branch de contribuição porta a Feature A para a `main` oficial a partir do checkpoint
-[`eacc82d232d6c3e9a6b21b2c73713c112fbf6857`](https://github.com/oianmaxdev/Arcanex CRM/commit/eacc82d232d6c3e9a6b21b2c73713c112fbf6857)
-do fork. O comportamento funcional foi homologado no SHA
-[`4d76349977ed5196a90c00722c240ae4764af747`](https://github.com/oianmaxdev/Arcanex CRM/commit/4d76349977ed5196a90c00722c240ae4764af747).
-A correção textual de marca e traduções está no commit
-[`e85f6abfb585f30d42259361503cc557f6113870`](https://github.com/oianmaxdev/Arcanex CRM/commit/e85f6abfb585f30d42259361503cc557f6113870),
-com 73 testes dirigidos aprovados no fork. **Os gates desta branch portada ainda precisam ser
-executados; a evidência do fork não os substitui.**
+A Feature A foi integrada a partir de uma implementação externa homologada no SHA
+`4d76349977ed5196a90c00722c240ae4764af747`, com 73 testes dirigidos aprovados.
+**Os gates desta integração ainda precisam ser executados; a evidência externa não os substitui.**
 
 **A Feature A termina na A1. A2 foi cancelada.** Purchase, QualifiedLead e MetaEtapa mantêm a
 atribuição de primeiro toque. Não houve merge na `main` oficial, deploy nem aceite real da Meta.
@@ -134,8 +129,8 @@ interpretar um HTTP 200 do receptor sintético como aceitação pela Meta.
 
 | Evidência                                                                                      | Resultado demonstrado                                                                                                              | Limite                                                                                                                     |
 | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| [QA 39285916921](https://github.com/oianmaxdev/arcanex-feature-a-qa/actions/runs/39285916921) | Três shards unitários, typecheck, build, E2E causal e regressões aprovados; Graph e WAHA sintéticos, evidências age criptografadas | O job agregado ficou vermelho no gate de banco por uma dependência de release; não contar esse run como aprovação do banco |
-| [QA 39307744735](https://github.com/oianmaxdev/arcanex-feature-a-qa/actions/runs/39307744735) | Invariantes A1 de banco em PostgreSQL descartável aprovados                                                                        | Demais jobs foram dispensados nessa execução direcionada                                                                   |
+| External QA run 39285916921 | Três shards unitários, typecheck, build, E2E causal e regressões aprovados; Graph e WAHA sintéticos, evidências age criptografadas | O job agregado ficou vermelho no gate de banco por uma dependência de release; não contar esse run como aprovação do banco |
+| External QA run 39307744735 | Invariantes A1 de banco em PostgreSQL descartável aprovados                                                                        | Demais jobs foram dispensados nessa execução direcionada                                                                   |
 
 Os dois runs usam o **mesmo SHA funcional `4d76349977ed5196a90c00722c240ae4764af747`**;
 a homologação sintética é a combinação de seus gates efetivamente executados. A
@@ -146,17 +141,17 @@ para uma nova validação após integração.
 
 **Ainda não foi comprovado:** clique de campanha CTWA verdadeira → payload do provedor →
 mensagem recebida → aceite pela Meta e atribuição no Gerenciador de Eventos. Não houve merge na
-`main` oficial, deploy ou uso de dados reais. No histórico do fork baseado na v1.73,
+`main` oficial, deploy ou uso de dados reais. No histórico da implementação externa baseada na v1.73,
 a execução do aplicativo antigo sobre o schema migrado e a restauração de backup ficaram
 pendentes para um ensaio de instalação. Este porte mira a `main` oficial atual: sua
 compatibilidade de instalação e atualização deverá ser comprovada de novo sobre a base
 integrada. O rollback de imagens não reverte migrations.
 
-## Estado do porte para o upstream
+## Estado da integração
 
-A adaptação preserva o commit original do @oianmaxdev e foi atualizada com a `main` oficial
+A implementação preserva o commit original e foi atualizada com a `main` oficial
 `028b40c118af6346c759186a40a67bdcf3748b63` em branch isolada. As migrations
-**0803 → 0804 → 0805** substituem os números 0617, 0618 e 0693 do fork nesta proposta;
+**0803 → 0804 → 0805** substituem os números 0617, 0618 e 0693 nesta proposta;
 a **0806** aplica a decisão de LGPD do doc 199. As quatro propostas foram renumeradas em
 26/10 após conferir os nomes e carimbos da main e dos 57 PRs abertos; os apêndices idempotentes ficam no
 [baseline](../../supabase/baseline.sql). O `supabase/migrations/MANIFEST.md` permanece histórico.
@@ -170,7 +165,7 @@ são coletados. Quem não tem clique conserva o formato anterior, sem seção va
 
 A validação do **novo código portado** ainda depende de tipos gerados de um Supabase descartável, gates
 estáticos, testes de instalação e atualização do baseline, RLS/grants, E2E com Graph em loopback
-e revisão dos resultados do CI oficial. Os runs do fork acima são evidência histórica da regra
+e revisão dos resultados do CI oficial. Os runs externos acima são evidência histórica da regra
 funcional, não aprovação automática desta integração. A comparação com PRs abertos deve ser
 repetida antes de solicitar revisão, pois outros trabalhos também alteram nascimento do lead,
 auditoria e traduções.

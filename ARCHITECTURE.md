@@ -1,6 +1,6 @@
 # Architecture — Arcanex CRM
 
-This document describes the running system, not the full historical design record in `docs/`. Measured counts reflect the imported `v1.138.0` baseline and must be re-measured after structural changes.
+This document describes the running system, not the full historical design record in `docs/`. Measured counts reflect the `v1.138.0` baseline and must be re-measured after structural changes.
 
 ## Layers
 
@@ -51,7 +51,7 @@ inbound WhatsApp
 
 ## Database initialization
 
-The supported fresh-install artifact is `supabase/baseline.sql`. The historical migration chain does **not** rebuild the schema from zero; early migrations are stubs and later migrations assume baseline objects. This was verified against the upstream baseline and is intentionally unchanged. New schema changes must be additive migrations **and** an idempotent baseline appendix.
+The supported fresh-install artifact is `supabase/baseline.sql`. The historical migration chain does **not** rebuild the schema from zero; early migrations are stubs and later migrations assume baseline objects. This was verified against the baseline and is intentionally unchanged. New schema changes must be additive migrations **and** an idempotent baseline appendix.
 
 ## Multi-tenancy
 
@@ -74,4 +74,3 @@ Sentry is optional and operator-owned. There is no default DSN. Structured appli
 - [docs/](docs/) — operator, developer, API and MCP documentation
 - [docs/threat-model.md](docs/threat-model.md)
 - [docs/runbooks/](docs/runbooks/)
-- [UPSTREAM.md](UPSTREAM.md) — provenance and the imported baseline

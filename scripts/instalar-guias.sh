@@ -54,11 +54,12 @@ AJUDA
 
 set -euo pipefail
 
-REPO_URL="${DESKCOMM_REPO_URL:-https://github.com/s-actom/arcanex-crm.git}"
+# DESKCOMM_* are the names v1.0.x documented; ARCANEX_* wins.
+REPO_URL="${ARCANEX_REPO_URL:-${DESKCOMM_REPO_URL:-https://github.com/s-actom/arcanex-crm.git}}"
 CACHE_PADRAO="$HOME/.arcanex/guias"
-CACHE="${DESKCOMM_GUIAS_HOME:-$CACHE_PADRAO}"
+CACHE="${ARCANEX_GUIAS_HOME:-${DESKCOMM_GUIAS_HOME:-$CACHE_PADRAO}}"
 # Absoluto, como o --fonte: o link guarda o caminho LITERAL, e um relativo
-# (`DESKCOMM_GUIAS_HOME=cache`) nascia quebrado e ainda era contado como "ligado".
+# (`ARCANEX_GUIAS_HOME=cache`) nascia quebrado e ainda era contado como "ligado".
 case "$CACHE" in /*) ;; *) CACHE="$PWD/$CACHE" ;; esac
 DESTINOS=("$HOME/.claude/skills" "$HOME/.agents/skills" "$HOME/.gemini/config/skills")
 MARCA=".arcanex-guia"
@@ -116,7 +117,7 @@ ler_fontes() {  # ler_fontes <dest>
 }
 
 # A cópia é deste script quando ele a marcou ao clonar. Sem a marca, um clone qualquer apontado
-# por DESKCOMM_GUIAS_HOME passaria pelo checkout --force da atualização e perderia o trabalho
+# por ARCANEX_GUIAS_HOME passaria pelo checkout --force da atualização e perderia o trabalho
 # não commitado de quem o apontou.
 eh_a_copia() {
   [ -d "$CACHE/.git" ] && [ "$(git -C "$CACHE" config --get arcanex.guias || true)" = true ]
@@ -128,7 +129,7 @@ eh_a_copia() {
 #
 # Adotar não é um detalhe de contabilidade: é passar a fazer `checkout --force` dentro daquela
 # pasta. Por isso só entra na conversa a pasta que ESTE script escolhe sozinho — o padrão. Uma
-# pasta apontada à mão por DESKCOMM_GUIAS_HOME é de quem a apontou, e um clone de trabalho raso
+# pasta apontada à mão por ARCANEX_GUIAS_HOME é de quem a apontou, e um clone de trabalho raso
 # e limpo NAQUELE instante tem exatamente a cara da cópia: era adotado, saía da branch da pessoa,
 # ficava marcado para sempre e descartava o não commitado dela na execução seguinte.
 #
@@ -192,7 +193,7 @@ else
     fi
   elif { [ -e "$CACHE" ] || [ -L "$CACHE" ]; } && ! { [ -d "$CACHE" ] && [ -z "$(ls -A "$CACHE")" ]; }; then
     echo "$CACHE já existe e não é uma cópia feita por este script — não mexo nela." >&2
-    echo "Aponte DESKCOMM_GUIAS_HOME para uma pasta nova (ou vazia). Se quem a criou foi uma versão anterior deste instalador, apague-a: rm -rf \"$CACHE\"" >&2
+    echo "Aponte ARCANEX_GUIAS_HOME para uma pasta nova (ou vazia). Se quem a criou foi uma versão anterior deste instalador, apague-a: rm -rf \"$CACHE\"" >&2
     exit 1
   else
     cache_nasceu=1; [ -d "$CACHE" ] && cache_nasceu=0

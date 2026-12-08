@@ -137,7 +137,8 @@ step "Configurando .env.local (credenciais locais, não versionadas)..."
 # esse ambiente em silêncio — e este instalador roda DENTRO de um clone
 # existente quando acha o package.json. `scripts/local-env.sh` já tinha esta
 # guarda; aqui faltava.
-if [[ -s .env.local ]] && ! grep -q '^DESKCOMM_ENV_MODE=local$' .env.local; then
+# DESKCOMM_ENV_MODE is the marker v1.0.x wrote.
+if [[ -s .env.local ]] && ! grep -qE '^(ARCANEX|DESKCOMM)_ENV_MODE=local$' .env.local; then
   BACKUP=".env.local.cloud-backup"
   if [[ ! -e "$BACKUP" ]]; then
     # `cp -p` e não `cp --preserve=mode`: a segunda é do GNU e falha no macOS,
@@ -149,7 +150,7 @@ if [[ -s .env.local ]] && ! grep -q '^DESKCOMM_ENV_MODE=local$' .env.local; then
 fi
 umask 077
 cat <<EOF > .env.local
-DESKCOMM_ENV_MODE=local
+ARCANEX_ENV_MODE=local
 NODE_ENV=production
 NEXT_PUBLIC_SUPABASE_URL=$API_URL
 NEXT_PUBLIC_SUPABASE_ANON_KEY=$ANON_KEY

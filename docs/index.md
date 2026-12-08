@@ -26,9 +26,9 @@
 
 - [Releases](https://github.com/s-actom/arcanex-crm/releases), [changelog](../CHANGELOG.md) and [validation reports](reports/).
 - [Security policy](../SECURITY.md) for private vulnerability reporting and the [threat model](threat-model.md) for system boundaries.
-- [Project vision](../VISION.md), [upstream provenance](../UPSTREAM.md), [notices](../NOTICE) and [trademarks](../TRADEMARKS.md).
+- [Project vision](../VISION.md), [license](../LICENSE) and [trademarks](../TRADEMARKS.md).
 
-English is the canonical documentation language. Some imported specifications,
+English is the canonical documentation language. Some historical specifications,
 runbooks and product requirements remain in Portuguese while translation
 continues. Use the architecture, operations and contributor guides as entry
 points for current behavior.
