@@ -5,7 +5,7 @@ depends_on: 01-spec-platform-base.md, 03-spec-whatsapp-waha.md, 07-spec-events-w
 version: 0.1
 status: rascunho
 date: 2026-09-02
-owner: Daniel Henrique
+owner: Arcanex CRM
 related_rules: (nenhuma regra de negócio formal ainda — decisões de produto capturadas na §1.2 desta spec, não existe sub-PRD dedicado)
 ---
 

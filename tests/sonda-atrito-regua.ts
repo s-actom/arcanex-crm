@@ -1,8 +1,8 @@
 import { chromium } from "@playwright/test";
 import { readFileSync } from "node:fs";
 const BASE = "http://127.0.0.1:3100";
-const c = JSON.parse(readFileSync("/Users/rafaelmelgaco/Arcanex CRM/.e2e-creds.json", "utf8"));
-const OUT = "/private/tmp/claude-501/-Users-rafaelmelgaco-Arcanex CRM/10ffaf65-ac1a-4b1b-b62d-368cbdeef6c5/scratchpad";
+const c = JSON.parse(readFileSync("<repo>/.e2e-creds.json", "utf8"));
+const OUT = "/private/tmp/claude-501/-Users-s-actom-Arcanex CRM/10ffaf65-ac1a-4b1b-b62d-368cbdeef6c5/scratchpad";
 
 async function main() {
   const b = await chromium.launch();

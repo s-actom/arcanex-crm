@@ -6,8 +6,7 @@
 Arcanex CRM combines a CRM, a shared inbox, WhatsApp messaging, workflow
 automation and an AI agent runtime exposed through MCP. It runs on
 operator-controlled infrastructure. Arcanex CRM is an independent project and
-is not affiliated with or endorsed by the upstream DeskcommCRM maintainers or
-any provider named in the documentation.
+is not affiliated with or endorsed by any provider named in the documentation.
 
 ## Core capabilities
 
@@ -45,10 +44,9 @@ Sentry (operator-owned).
 - [Architecture](https://github.com/s-actom/arcanex-crm/blob/main/ARCHITECTURE.md)
 - [Vision](https://github.com/s-actom/arcanex-crm/blob/main/VISION.md)
 - [Security](https://github.com/s-actom/arcanex-crm/blob/main/SECURITY.md)
-- [Upstream provenance](https://github.com/s-actom/arcanex-crm/blob/main/UPSTREAM.md)
 - [Documentation index](https://github.com/s-actom/arcanex-crm/blob/main/docs/index.md)
 
 ## Repository
 
 - Source, issues and discussions: https://github.com/s-actom/arcanex-crm
-- License: MIT (see LICENSE and NOTICE)
+- License: MIT (see LICENSE)

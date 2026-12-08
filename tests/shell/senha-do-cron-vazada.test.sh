@@ -128,7 +128,7 @@ check "a linha do crontab continua uma só" [ "$(grep -c 'event-log-drain' "$WOR
 
 echo "update.sh dirigido pelo botão da tela: NÃO troca (o agente fala com a senha velha)"
 novo_projeto c 1
-rodar c update.sh DESKCOMM_AGENT_REPORT=1
+rodar c update.sh ARCANEX_AGENT_REPORT=1
 check "a senha segue a velha" [ "$(valor_env c INTERNAL_CRON_SECRET)" = "$VELHA" ]
 check "sem marca — a troca fica para o agent.sh" [ ! -e "$WORK/c/proj/.arcanex-segredo-do-cron-trocado" ]
 check "nenhum up -d" [ "$(ups c)" = 0 ]

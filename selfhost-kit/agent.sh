@@ -371,7 +371,7 @@ flock -n 9 || exit 0
 # lê e reaproveita o fd herdado em vez de abrir um novo, que faria o botão
 # travar contra o próprio pai (o cadeado é da descrição de arquivo). Não muda
 # nada do que se observa daqui: sem o cadeado, o agente segue saindo calado.
-export DESKCOMM_UPDATE_LOCK_FD=9
+export ARCANEX_UPDATE_LOCK_FD=9
 
 # ── 3. O app caiu logo após uma atualização? (#2757) ───────────────────────
 #
@@ -594,9 +594,9 @@ if [ -n "$VOLTA_NO_TEMPO" ] || [ -n "$FORCA_PEDIDA" ]; then UPDATE_ARGS+=(--forc
 export RODADA_DO_BANCO_ARQUIVO="${TMPDIR:-/tmp}/arcanex-rodada-do-banco.$$"
 rm -f "$RODADA_DO_BANCO_ARQUIVO" 2>/dev/null || true
 set +e
-DESKCOMM_AGENT_REPORT=1 \
-DESKCOMM_AGENT_PREV_IMAGE="$PREV_IMAGE" \
-DESKCOMM_AGENT_REPORT_CMD="$(declare -f post report log_err); report" \
+ARCANEX_AGENT_REPORT=1 \
+ARCANEX_AGENT_PREV_IMAGE="$PREV_IMAGE" \
+ARCANEX_AGENT_REPORT_CMD="$(declare -f post report log_err); report" \
   bash "$(dirname "$0")/update.sh" "${UPDATE_ARGS[@]+"${UPDATE_ARGS[@]}"}" >"$LOG" 2>&1
 RC=$?
 set -e

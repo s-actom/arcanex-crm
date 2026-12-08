@@ -21,7 +21,7 @@ project maintainers are not a processor of operator data.
 | Access / portability | LGPD request workflow; export collector; PDF/JSON; signed download | Link lifetime reduced from 72h to 24h; no automated DSAR E2E in this repository yet. |
 | Erasure | Anonymization cascade over contact, conversations, messages, activities, media and related records | Irreversible by design; tenant deletion is broader and requires confirmation. |
 | Retention | Configurable retention floors for queues, audit, capture, case chat and calendar mirror; scheduled crons | Some floors are TypeScript-only, not database-enforced. |
-| Telemetry | Disabled by default; operator-owned Sentry only; upstream DSN removed | Self-hosted Sentry is the operator's responsibility. |
+| Telemetry | Disabled by default; operator-owned Sentry only; legacy DSN removed | Self-hosted Sentry is the operator's responsibility. |
 | Data residency | Supabase project region or same-VPS database is a deployment choice | No per-tenant residency field or automatic routing. |
 | Encryption | TLS in transit; encrypted column ciphertext for sensitive fields where implemented | Backups are local gzip and unencrypted by default. Host compromise remains a risk. |
 

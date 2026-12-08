@@ -25,16 +25,16 @@ start_without_legacy_migrations() {
     # O EXIT trap pode executar depois que esta função saiu do escopo. Não
     # dependa de uma variável local no trap: com `set -u`, isso mascara o erro
     # real do `supabase start` como "backup: unbound variable".
-    if [[ -d "${DESKCOMM_MIGRATIONS_BACKUP_DIR:-}/migrations" ]]; then
+    if [[ -d "${ARCANEX_MIGRATIONS_BACKUP_DIR:-}/migrations" ]]; then
       rm -rf supabase/migrations
-      mv "$DESKCOMM_MIGRATIONS_BACKUP_DIR/migrations" supabase/migrations
+      mv "$ARCANEX_MIGRATIONS_BACKUP_DIR/migrations" supabase/migrations
     fi
-    if [[ -n "${DESKCOMM_MIGRATIONS_BACKUP_DIR:-}" ]]; then
-      rmdir "$DESKCOMM_MIGRATIONS_BACKUP_DIR" 2>/dev/null || true
+    if [[ -n "${ARCANEX_MIGRATIONS_BACKUP_DIR:-}" ]]; then
+      rmdir "$ARCANEX_MIGRATIONS_BACKUP_DIR" 2>/dev/null || true
     fi
-    DESKCOMM_MIGRATIONS_BACKUP_DIR=""
+    ARCANEX_MIGRATIONS_BACKUP_DIR=""
   }
-  DESKCOMM_MIGRATIONS_BACKUP_DIR="$backup_dir"
+  ARCANEX_MIGRATIONS_BACKUP_DIR="$backup_dir"
   trap restore EXIT
 
   # A cadeia histórica contém migrations fora de ordem e dependências que só

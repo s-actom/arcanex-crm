@@ -6,7 +6,7 @@
 -- 9600 ficou abaixo da última migration da main e colidia com o #5514.
 --
 -- A coluna `moeda` nasceu na 0583 com CHECK só `BRL`, e a 9332 a abriu para
--- `USD` e `EUR`. Quem revende o DeskcommCRM em Angola anuncia o preço em
+-- `USD` e `EUR`. Quem revende o Arcanex CRM em Angola anuncia o preço em
 -- kwanza e não conseguia cadastrar o plano: o CHECK recusava `AOA` na criação,
 -- antes de qualquer provedor entrar na conversa.
 --

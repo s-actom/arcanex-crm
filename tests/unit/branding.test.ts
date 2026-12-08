@@ -250,6 +250,7 @@ const MARCA_CONGELADA: Record<string, EntradaDeMarca> = {
     motivo:
       "é a guarda do contrato acima (#2147): o teste de não-forjamento tenta passar os nomes `X-Arcanex-*` por argumento de ferramenta, em caixas diferentes, e confere o que chega no fio. Trocar a string aqui desarmaria a prova de que o argumento não alcança o cabeçalho",
     marcas: [
+      "x-arcanex-canal",
       "x-arcanex-contato-id",
       "x-arcanex-contato-id",
       "x-arcanex-contato-telefone",
@@ -274,7 +275,7 @@ const MARCA_CONGELADA: Record<string, EntradaDeMarca> = {
     categoria: "PROTOCOLO",
     motivo:
       "User-Agent exigido pela Nuvemshop, que identifica a aplicação registrada na plataforma deles. Trocar pelo nome do revendedor descreveria uma aplicação que não existe lá",
-    marcas: ["arcanex"],
+    marcas: ["arcanex", "contact@arcanexlabs.com"],
   },
   "lib/agenda/google/evento.ts": {
     categoria: "PROTOCOLO",

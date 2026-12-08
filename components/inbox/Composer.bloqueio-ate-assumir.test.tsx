@@ -129,7 +129,7 @@ function renderComposer(entrada: {
   const vista = render(
     <Composer
       conversationId="conv-1"
-      contactName="Rafael Melgaço"
+      contactName="Cliente Exemplo"
       aguardandoAssumir={aguardandoAssumir}
     />,
   );
@@ -309,7 +309,7 @@ describe("a conversa da fila, depois do primeiro envio (#4148)", () => {
     vista.rerender(
       <Composer
         conversationId="conv-1"
-        contactName="Rafael Melgaço"
+        contactName="Cliente Exemplo"
         aguardandoAssumir={composerBloqueadoAteAssumir({
           ligada: false,
           donoDaConversa: ATENDENTE,

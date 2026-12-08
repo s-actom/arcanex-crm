@@ -15,9 +15,9 @@ describe("renderTemplate", () => {
   it("{{nome}} cai no nome do perfil do WhatsApp quando não há nome cadastrado", () => {
     // Contato que chega pelo WhatsApp tem `name` nulo e o pushName em
     // `display_name` — a automação "lead.created" saía "Olá , ..." em produção.
-    const doWhatsApp = { contact: { name: null, display_name: "Rafael Melgaço" } };
-    expect(renderTemplate("Olá {{nome}},", doWhatsApp)).toBe("Olá Rafael Melgaço,");
-    expect(renderTemplate("Olá {{primeiro_nome}},", doWhatsApp)).toBe("Olá Rafael,");
+    const doWhatsApp = { contact: { name: null, display_name: "Cliente Exemplo" } };
+    expect(renderTemplate("Olá {{nome}},", doWhatsApp)).toBe("Olá Cliente Exemplo,");
+    expect(renderTemplate("Olá {{primeiro_nome}},", doWhatsApp)).toBe("Olá Cliente,");
   });
   it("{{nome}} não usa identificador técnico como nome de gente", () =>
     expect(

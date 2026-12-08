@@ -104,4 +104,4 @@ estratégia que o sistema monta só usa a automação num caso estreito; o resul
 **Núcleo.** Sem chave nova, sem migration, sem tela nova; campanha sem ofertas
 marcadas se comporta como hoje.
 
-— Paulo Lima Jr
+— Arcanex CRM contributors

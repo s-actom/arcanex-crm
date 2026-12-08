@@ -9,7 +9,7 @@
  * ficha nenhuma, ela criava a ficha pela RPC do WEBHOOK, `fn_upsert_wa_contact`,
  * cujo INSERT grava `phone_whatsapp = 'sim'` fixo (`supabase/baseline.sql`, a
  * última definição da função). Para o webhook isso é verdade: o número acabou de
- * escrever pelo WhatsApp. Para quem abre por token (uma ligação do DeskVoice,
+ * escrever pelo WhatsApp. Para quem abre por token (uma ligação do Arcanex Voice,
  * um cadastro), ninguém sabe ainda, e a ficha mentia "tem WhatsApp".
  *
  * ─── O que se mede aqui ─────────────────────────────────────────────────────

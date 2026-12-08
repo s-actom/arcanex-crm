@@ -17,7 +17,7 @@ agendamento pago nem outra CLI de IA para substituir o trabalho desta sessão.
 Localize o clone do **s-actom/arcanex-crm** e leia `CLAUDE.md` e
 [`docs/runbooks/atualizar-curso.md`](../../../docs/runbooks/atualizar-curso.md) no clone antes de
 operar a bancada. A publicação do site vive em outro repositório,
-**melgarafael/arcanex-site**. Quando instalada globalmente, resolva esses caminhos a partir
+**s-actom/arcanex-site**. Quando instalada globalmente, resolva esses caminhos a partir
 do clone; o diretório global da skill não contém o curso.
 
 ## Decisões essenciais

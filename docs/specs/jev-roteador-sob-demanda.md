@@ -1,6 +1,6 @@
 # O Jev no roteador, sob demanda
 
-Autor: @vitorlacerdadigital (PR #2061). Recorte e regra R2 aplicados pela triagem, por
+Autor: Arcanex CRM contributors (PR #2061). Recorte e regra R2 aplicados pela triagem, por
 decisão do mantenedor (doc 89, resposta B).
 
 ## O que muda

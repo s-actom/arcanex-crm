@@ -43,8 +43,8 @@ begin
   -- sessão de quem moveu o card), e sem este sinal a reserva do `emit_event`
   -- calaria o próprio gatilho. A chave é de transação e volta ao valor anterior
   -- antes do `return` — a janela é este corpo, não o resto da transação.
-  v_antes := current_setting('deskcomm.desfecho_pelo_negocio', true);
-  perform set_config('deskcomm.desfecho_pelo_negocio', 'on', true);
+  v_antes := current_setting('arcanex.desfecho_pelo_negocio', true);
+  perform set_config('arcanex.desfecho_pelo_negocio', 'on', true);
 
   -- `emit_event` direto, com a entidade que o `fn_log_event` derivava
   -- ('lead', `new.id`): é o único jeito de o metadata chegar à linha.
@@ -71,6 +71,6 @@ begin
         'owner_kind', new.owner_kind), v_meta, new.organization_id);
   end if;
 
-  perform set_config('deskcomm.desfecho_pelo_negocio', coalesce(v_antes, ''), true);
+  perform set_config('arcanex.desfecho_pelo_negocio', coalesce(v_antes, ''), true);
   return new;
 end$$;

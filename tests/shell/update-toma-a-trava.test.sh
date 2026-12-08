@@ -155,7 +155,7 @@ cat > "$WORK/pelo-botao.sh" <<'STUB'
 #!/usr/bin/env bash
 exec 9>"$1" || exit 9
 flock -n 9 || { echo "cadeado ocupado — não deveria acontecer aqui" >&2; exit 9; }
-export DESKCOMM_UPDATE_LOCK_FD=9
+export ARCANEX_UPDATE_LOCK_FD=9
 cd "$2" || exit 1
 shift 2
 bash selfhost-kit/update.sh "$@"
@@ -174,7 +174,7 @@ check "não chamou o docker nenhuma vez (nada de banco, nada de contêiner)" tes
 check "não deixou diagnóstico pela metade" test ! -e "$DIAG"
 
 # ── (b) Trava herdada (agent.sh): segue e não trava contra o pai ─────────────
-echo "── (b) trava herdada do agent.sh (fd 9 aberto + DESKCOMM_UPDATE_LOCK_FD)"
+echo "── (b) trava herdada do agent.sh (fd 9 aberto + ARCANEX_UPDATE_LOCK_FD)"
 recomecar
 executar bash "$WORK/pelo-botao.sh" "$LOCK" "$PROJ" --to v1.1.0
 check "NÃO recusa por causa do cadeado do próprio pai" bash -c "! grep -qi 'atualização em andamento pelo painel' '$OUT'"

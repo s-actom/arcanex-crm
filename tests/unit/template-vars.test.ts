@@ -4,11 +4,11 @@ import { faltouNomeDeContato, interpolateTemplate, MOTIVO_CURINGA_LITERAL, motiv
 
 describe("interpolateTemplate", () => {
   it("substitui nome e primeiro_nome", () => {
-    expect(interpolateTemplate("Oi {{primeiro_nome}}, tudo bem?", { name: "Rafael Melgaço" })).toBe(
-      "Oi Rafael, tudo bem?",
+    expect(interpolateTemplate("Oi {{primeiro_nome}}, tudo bem?", { name: "Cliente Exemplo" })).toBe(
+      "Oi Cliente, tudo bem?",
     );
-    expect(interpolateTemplate("Falo com {{nome}}?", { name: "Rafael Melgaço" })).toBe(
-      "Falo com Rafael Melgaço?",
+    expect(interpolateTemplate("Falo com {{nome}}?", { name: "Cliente Exemplo" })).toBe(
+      "Falo com Cliente Exemplo?",
     );
   });
   it("tolera espaços e case nas chaves", () => {
@@ -26,12 +26,12 @@ describe("interpolateTemplate", () => {
     expect(
       interpolateTemplate("Oi {{primeiro_nome}}, tudo bem?", {
         name: null,
-        displayName: "Rafael Melgaço",
+        displayName: "Cliente Exemplo",
       }),
-    ).toBe("Oi Rafael, tudo bem?");
+    ).toBe("Oi Cliente, tudo bem?");
     expect(
-      interpolateTemplate("Falo com {{nome}}?", { name: null, displayName: "Rafael Melgaço" }),
-    ).toBe("Falo com Rafael Melgaço?");
+      interpolateTemplate("Falo com {{nome}}?", { name: null, displayName: "Cliente Exemplo" }),
+    ).toBe("Falo com Cliente Exemplo?");
   });
   it("name em branco → cai no displayName", () => {
     expect(
@@ -40,8 +40,8 @@ describe("interpolateTemplate", () => {
   });
   it("name preenchido vence o displayName", () => {
     expect(
-      interpolateTemplate("Oi {{nome}}", { name: "Rafael Melgaço", displayName: "Cliente 5511" }),
-    ).toBe("Oi Rafael Melgaço");
+      interpolateTemplate("Oi {{nome}}", { name: "Cliente Exemplo", displayName: "Cliente 5511" }),
+    ).toBe("Oi Cliente Exemplo");
   });
   it("displayName ausente ou em branco → mantém o literal", () => {
     expect(interpolateTemplate("Oi {{nome}}", { name: null, displayName: null })).toBe(
@@ -55,8 +55,8 @@ describe("interpolateTemplate", () => {
     // `\n` colado (caso de rótulo vindo do canal) viraria "primeiro nome" com
     // quebra de linha dentro do texto mandado ao cliente.
     expect(
-      interpolateTemplate("Oi {{primeiro_nome}}!", { name: null, displayName: "Rafael\n Melgaço" }),
-    ).toBe("Oi Rafael!");
+      interpolateTemplate("Oi {{primeiro_nome}}!", { name: null, displayName: "Cliente\n Exemplo" }),
+    ).toBe("Oi Cliente!");
   });
 });
 
@@ -83,7 +83,7 @@ describe("faltouNomeDeContato", () => {
   });
   it("false: displayName cobre a variável", () => {
     expect(
-      faltouNomeDeContato("Oi {{nome}}", { name: null, displayName: "Rafael Melgaço" }),
+      faltouNomeDeContato("Oi {{nome}}", { name: null, displayName: "Cliente Exemplo" }),
     ).toBe(false);
   });
   it("false: nome preenchido cobre a variável", () => {
@@ -112,7 +112,7 @@ describe("motivoDoCuringaLiteral (#2744)", () => {
   it("contato COM nome → null: nada barrado, o curinga resolve", () => {
     expect(motivoDoCuringaLiteral("Oi {{nome}}", { name: "Rafael" })).toBeNull();
     expect(
-      motivoDoCuringaLiteral("Oi {{nome}}", { name: null, displayName: "Rafael Melgaço" }),
+      motivoDoCuringaLiteral("Oi {{nome}}", { name: null, displayName: "Cliente Exemplo" }),
     ).toBeNull();
   });
   it("nome técnico (Contato …@lid) não cobre a variável → motivo (barra)", () => {

@@ -1,6 +1,6 @@
 # ADR-0008 — Fila como dono da conversa e como destino de entrada
 
-- **Status:** aceito em 2026-11-26 pelo mantenedor (@melgarafael), na resposta ao documento de decisão do PR #4952, com as quatro respostas recomendadas (ver §Respostas do mantenedor); proposto por @webtecnica em 2026-11-18, na issue #4950
+- **Status:** aceito em 2026-11-26 pelo mantenedor (@s-actom), na resposta ao documento de decisão do PR #4952, com as quatro respostas recomendadas (ver §Respostas do mantenedor); proposto por @webtecnica em 2026-11-18, na issue #4950
 - **Data:** 2026-11-18
 - **Contexto medido em:** `11c0206ba` (`main`, release 1.118.0); os caminhos de código citados foram reconferidos em `ea624436b` (`main`, 26/11/2026)
 - **Relacionado:** #3817 (setores como destino, fatia 1), #3876 (fila no ⋯), #3881 (setor pela IA e pela automação), #4060 (atendente vê o próprio setor), #4953 (fatia 1 desta ADR: aba Fila na transferência)

@@ -20,7 +20,7 @@
 #  10. sparse-checkout que falha num clone novo não deixa a cópia pela metade.
 #  11. "nenhum guia" diz como sair dali.
 #  12. Edição à mão pela pasta global não trava a atualização.
-#  13. DESKCOMM_GUIAS_HOME: pasta alheia é recusada intacta; caminho relativo vira absoluto.
+#  13. ARCANEX_GUIAS_HOME: pasta alheia é recusada intacta; caminho relativo vira absoluto.
 #  14. --help imprime o cabeçalho INTEIRO — também pelo pipe que o README ensina —, e ele não
 #      promete o que --fonte não cumpre.
 #  15. --fonte com link segue a árvore viva do clone (é a exceção que o cabeçalho declara).
@@ -68,10 +68,10 @@ montar_repo() {  # montar_repo <pasta>
 }
 
 # Cada caso de 7 em diante começa do zero: HOME e repositório próprios.
-cenario() {  # cenario <nome> → HOME, DESKCOMM_REPO_URL e $repo novos
+cenario() {  # cenario <nome> → HOME, ARCANEX_REPO_URL e $repo novos
   export HOME="$TMP/$1/home"; mkdir -p "$HOME"
   repo="$TMP/$1/repo"; montar_repo "$repo"
-  export DESKCOMM_REPO_URL="file://$repo"
+  export ARCANEX_REPO_URL="file://$repo"
 }
 
 # Um git que se comporta como o de verdade, menos no sparse-checkout.
@@ -83,7 +83,7 @@ git_falso() {  # git_falso <pasta> <corpo-do-desvio>
 }
 
 repo="$TMP/repo"; montar_repo "$repo"
-export DESKCOMM_REPO_URL="file://$repo"
+export ARCANEX_REPO_URL="file://$repo"
 
 echo "1. instalar a partir do repositório"
 saida="$(bash "$SCRIPT" 2>&1)"; code=$?
@@ -195,22 +195,22 @@ checa "grep -q 'versão 2' \"\$HOME/.claude/skills/arcanex-instalar/SKILL.md\" &
 checa "! grep -q 'anotação' \"\$HOME/.claude/skills/arcanex-prompt/SKILL.md\"" "a edição que não conflita também não sobrevive calada"
 checa "grep -q 'descartad' <<<\"\$saida\"" "avisa que descartou a alteração"
 
-echo "13. DESKCOMM_GUIAS_HOME"
+echo "13. ARCANEX_GUIAS_HOME"
 cenario pasta-alheia
 mkdir -p "$TMP/pasta-alheia/minha"; echo nota > "$TMP/pasta-alheia/minha/nota.txt"
-saida="$(DESKCOMM_GUIAS_HOME="$TMP/pasta-alheia/minha" bash "$SCRIPT" 2>&1)"; code=$?
+saida="$(ARCANEX_GUIAS_HOME="$TMP/pasta-alheia/minha" bash "$SCRIPT" 2>&1)"; code=$?
 checa "[ $code != 0 ] && [ -f \"\$TMP/pasta-alheia/minha/nota.txt\" ] && grep -q 'não mexo' <<<\"\$saida\"" "pasta com arquivo e sem .git: recusa e a nota fica"
 alheio="$TMP/pasta-alheia/clone-alheio"; git clone -q "$repo" "$alheio"; echo "trabalho" >> "$alheio/.agents/skills/arcanex-instalar/SKILL.md"
-DESKCOMM_GUIAS_HOME="$alheio" bash "$SCRIPT" >/dev/null 2>&1; code=$?
+ARCANEX_GUIAS_HOME="$alheio" bash "$SCRIPT" >/dev/null 2>&1; code=$?
 checa "[ $code != 0 ] && grep -q 'trabalho' \"\$alheio/.agents/skills/arcanex-instalar/SKILL.md\"" "clone que não é a cópia do script: recusa e o trabalho não commitado fica"
 mkdir -p "$TMP/pasta-alheia/vazia"
-PATH="$TMP/git-falha:$PATH" DESKCOMM_GUIAS_HOME="$TMP/pasta-alheia/vazia" bash "$SCRIPT" >/dev/null 2>&1
+PATH="$TMP/git-falha:$PATH" ARCANEX_GUIAS_HOME="$TMP/pasta-alheia/vazia" bash "$SCRIPT" >/dev/null 2>&1
 checa "[ -d \"\$TMP/pasta-alheia/vazia\" ]" "pasta vazia que já existia: uma falha não a apaga"
-DESKCOMM_GUIAS_HOME="$TMP/pasta-alheia/vazia" bash "$SCRIPT" >/dev/null 2>&1; code=$?
+ARCANEX_GUIAS_HOME="$TMP/pasta-alheia/vazia" bash "$SCRIPT" >/dev/null 2>&1; code=$?
 checa "[ $code = 0 ] && [ -f \"\$HOME/.agents/skills/arcanex-instalar/SKILL.md\" ]" "pasta vazia que já existia: é aceita"
 cenario relativo
 mkdir -p "$TMP/relativo/cwd"
-(cd "$TMP/relativo/cwd" && DESKCOMM_GUIAS_HOME=cache-rel bash "$SCRIPT" >/dev/null 2>&1)
+(cd "$TMP/relativo/cwd" && ARCANEX_GUIAS_HOME=cache-rel bash "$SCRIPT" >/dev/null 2>&1)
 checa "[ -f \"\$HOME/.claude/skills/arcanex-instalar/SKILL.md\" ]" "caminho relativo: o link resolve (vira absoluto)"
 
 echo "14. --help"
@@ -263,7 +263,7 @@ cenario adocao-apontada
 # — raso, do mesmo repositório e limpo NESTE instante — e mesmo assim é de quem o apontou.
 trabalho="$TMP/adocao-apontada/meu-clone"; git clone -q --depth 1 "file://$repo" "$trabalho"
 git -C "$trabalho" checkout -qb minha-feature
-saida="$(DESKCOMM_GUIAS_HOME="$trabalho" bash "$SCRIPT" 2>&1)"; code=$?
+saida="$(ARCANEX_GUIAS_HOME="$trabalho" bash "$SCRIPT" 2>&1)"; code=$?
 checa "[ $code != 0 ] && [ \"\$(git -C \"\$trabalho\" symbolic-ref --short -q HEAD)\" = minha-feature ] && [ -z \"\$(git -C \"\$trabalho\" config --get arcanex.guias || true)\" ]" "clone raso e limpo apontado à mão: recusado, na branch dele e sem a marca"
 
 cenario adocao-outro-remoto

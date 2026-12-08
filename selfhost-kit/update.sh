@@ -52,9 +52,9 @@ TRAVA_PROPRIA=""
 # existe". O `readlink` cobre o caso de quem chama o update.sh de dentro de um
 # processo que já segura o cadeado sem declarar o fd (o `agent.sh` declara).
 trava_herdada() {  # imprime o número do fd herdado; 1 quando não há
-  local fd="${DESKCOMM_UPDATE_LOCK_FD:-9}" alvo aponta
+  local fd="${ARCANEX_UPDATE_LOCK_FD:-9}" alvo aponta
   ( exec 8>&"$fd" ) 2>/dev/null || return 1
-  if [ -n "${DESKCOMM_UPDATE_LOCK_FD:-}" ]; then printf '%s' "$fd"; return 0; fi
+  if [ -n "${ARCANEX_UPDATE_LOCK_FD:-}" ]; then printf '%s' "$fd"; return 0; fi
   alvo="$(readlink -f "$PROJECT_DIR/.update.lock" 2>/dev/null || printf '%s' "$PROJECT_DIR/.update.lock")"
   aponta="$(readlink -f "/proc/self/fd/$fd" 2>/dev/null || true)"
   [ -n "$aponta" ] && [ "$aponta" = "$alvo" ] || return 1
@@ -89,7 +89,7 @@ tomar_trava_de_atualizacao() {
     # só CONFIRMA — falhar significa que o fd herdado não é dono de nada e
     # outro processo é, o que é a mesma corrida que a trava própria barra.
     if ! flock -n "$fd"; then recusar_por_trava_ocupada; fi
-    DESKCOMM_UPDATE_LOCK_FD="$fd"; export DESKCOMM_UPDATE_LOCK_FD
+    ARCANEX_UPDATE_LOCK_FD="$fd"; export ARCANEX_UPDATE_LOCK_FD
     return 0
   fi
   exec 9>"$alvo"
@@ -101,7 +101,7 @@ tomar_trava_de_atualizacao() {
     recusar_por_trava_ocupada
   fi
   TRAVA_PROPRIA=1
-  DESKCOMM_UPDATE_LOCK_FD=9; export DESKCOMM_UPDATE_LOCK_FD
+  ARCANEX_UPDATE_LOCK_FD=9; export ARCANEX_UPDATE_LOCK_FD
 }
 tomar_trava_de_atualizacao
 
@@ -316,7 +316,7 @@ fi
 # backup, checkout, banco ou contêiner: recusar aqui não deixa nada pela metade.
 # Em AMD64 não há este pré-voo: toda imagem publicada tem amd64, e o preflight
 # geral abaixo (#1955) já confere as quatro imagens em toda arquitetura.
-# Com DESKCOMM_BUILD_LOCAL o escape da #1955 vale aqui também: quem pediu
+# Com ARCANEX_BUILD_LOCAL o escape da #1955 vale aqui também: quem pediu
 # construção local não depende do registro, e recusá-la aqui a anularia
 # justamente com o registro fora.
 PLATAFORMA_HOST="$(plataforma_oci_do_host "$(uname -m 2>/dev/null || true)" 2>/dev/null || true)"
@@ -371,7 +371,7 @@ if ! MOTIVO_PREFLIGHT="$(preflight_atualizacao "$TARGET_TAG")"; then
     bash selfhost-kit/update.sh"
 fi
 if build_local_pedido; then
-  c_grn "✓ preflight — o Docker respondeu; construção local pedida (DESKCOMM_BUILD_LOCAL), sem depender do registro."
+  c_grn "✓ preflight — o Docker respondeu; construção local pedida (ARCANEX_BUILD_LOCAL), sem depender do registro."
 else
   c_grn "✓ preflight — as quatro imagens da $TARGET_TAG estão prontas no registro."
 fi
@@ -403,7 +403,7 @@ if [ -z "$SKIP_BACKUP" ]; then
   if BACKUP_ESPERA_LOCK=300 bash "$KIT_DIR/backup.sh"; then
     c_grn "✓ backup feito. Ele só volta num banco VAZIO, não por cima deste (restore.sh; ver selfhost-kit/README.md)."
   else
-    if [ -n "${DESKCOMM_AGENT_REPORT:-}" ] || [ ! -t 0 ]; then
+    if [ -n "${ARCANEX_AGENT_REPORT:-}" ] || [ ! -t 0 ]; then
       refuse "O backup preventivo falhou. Atualização automática interrompida para proteger os dados."
     fi
     c_ylw "⚠ o backup falhou. A atualização NÃO apaga dados (só reorganiza os contatos),"
@@ -414,7 +414,7 @@ if [ -z "$SKIP_BACKUP" ]; then
 fi
 # Avisa o agente do host (se for ele quem está dirigindo) — é o que faz a tela
 # de atualização avançar passo a passo enquanto o app ainda está de pé.
-[ -n "${DESKCOMM_AGENT_REPORT:-}" ] && eval "${DESKCOMM_AGENT_REPORT_CMD}" backup
+[ -n "${ARCANEX_AGENT_REPORT:-}" ] && eval "${ARCANEX_AGENT_REPORT_CMD}" backup
 
 # ── 3. Código novo ───────────────────────────────────────────────────────────
 step "Baixando o código novo"
@@ -497,7 +497,7 @@ if [ "${SINGLE_SERVER:-0}" = "1" ]; then
   atualizar_supabase_single_server || die "O Supabase desta VPS não subiu (erro acima). NÃO mexi no banco do CRM."
 fi
 
-[ -n "${DESKCOMM_AGENT_REPORT:-}" ] && eval "${DESKCOMM_AGENT_REPORT_CMD}" codigo
+[ -n "${ARCANEX_AGENT_REPORT:-}" ] && eval "${ARCANEX_AGENT_REPORT_CMD}" codigo
 
 # ── 3.5 As imagens novas descem COM O CRM NO AR (#5580) ─────────────────────
 # MEDIDO em duas VPS indo para a v1.132.0: ~3 min de CRM fora do ar, quase todo
@@ -548,7 +548,7 @@ case "$DOWNLOAD_ANTECIPADO" in
   Rode de novo em alguns minutos:
     bash selfhost-kit/update.sh --to ${TARGET_TAG}${DE_NOVO}
   Para construir as imagens aqui DE PROPÓSITO (mais lento, exige memória):
-    DESKCOMM_BUILD_LOCAL=1 bash selfhost-kit/update.sh --to $TARGET_TAG --force"
+    ARCANEX_BUILD_LOCAL=1 bash selfhost-kit/update.sh --to $TARGET_TAG --force"
   fi
   c_ylw "  O registro responde: sigo, e se o reinício não achar a imagem do app, ela é construída aqui (15 a 25 min, com o CRM parado)." ;;
 esac
@@ -876,7 +876,7 @@ fi
 # faltam e, se não conseguir, mantém o CRM parado. Sair antes dela deixaria o
 # trap subir o app sem regra — tela vazia para todo mundo.
 [ -z "$BANCO_RESTANTE" ] || die "O banco NÃO terminou limpo e os erros acima repetir não cura: a migration NÃO chegou. A atualização PARA aqui."
-[ -n "${DESKCOMM_AGENT_REPORT:-}" ] && eval "${DESKCOMM_AGENT_REPORT_CMD}" banco
+[ -n "${ARCANEX_AGENT_REPORT:-}" ] && eval "${ARCANEX_AGENT_REPORT_CMD}" banco
 
 # ── 4.5 E-mails de acesso, para quem já estava instalado ────────────────────
 # Só COM o token no ambiente, e por isso duas coisas:
@@ -1050,7 +1050,7 @@ if ! subir_o_parque; then
   #
   # Quem tem registro respondendo continua se recuperando sozinho — é a
   # recuperação de arquitetura do #1060/#1143 e ela não pode sumir. Quem quer
-  # construir de propósito pede com DESKCOMM_BUILD_LOCAL=1.
+  # construir de propósito pede com ARCANEX_BUILD_LOCAL=1.
   if ! build_local_permitido "$VERSAO_ALVO"; then
     c_red "✖ A atualização não terminou: o registro de imagens não responde, e a construção local está DESLIGADA por padrão."
     c_ylw "  Sem resposta do registro (DNS/rede) a construção local gastaria a memória"
@@ -1058,7 +1058,7 @@ if ! subir_o_parque; then
     c_ylw "  A versão anterior volta sozinha no fim desta saída; o diagnóstico fica em:"
     c_ylw "    .arcanex-update-diagnostico.log"
     c_ylw "  Para construir as imagens aqui DE PROPÓSITO (mais lento, exige memória):"
-    c_ylw "    DESKCOMM_BUILD_LOCAL=1 bash selfhost-kit/update.sh --to $TARGET_TAG --force"
+    c_ylw "    ARCANEX_BUILD_LOCAL=1 bash selfhost-kit/update.sh --to $TARGET_TAG --force"
     exit 1
   fi
   if construir_aqui_e_subir "$VERSAO_ALVO"; then

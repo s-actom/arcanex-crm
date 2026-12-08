@@ -66,7 +66,7 @@ código) + `docs/specs/` — este agente só existe pra executar dentro dela.
   existente é manutenção normal de teste (o congelamento do eval do épico foi
   aposentado). O que um hook barra é `rm`/rename de invariante que a `main` tem:
   se a feature parecer exigir APAGAR um invariante, devolva `BLOCKED:` — deleção é
-  decisão do dono, com `DESKCOMM_GOV_INVARIANTS_EDIT=1` e a razão no commit.
+  decisão do dono, com `ARCANEX_GOV_INVARIANTS_EDIT=1` e a razão no commit.
 - **Feature com superfície de UI**: entregue screenshot da tela funcionando em
   `loop/checkpoints/evidence/<fase>/` (ex.: `loop/checkpoints/evidence/G3/G3-03-kanban-owner.png`)
   e cite o path no resumo. Sem screenshot, a entrega de UI está incompleta.

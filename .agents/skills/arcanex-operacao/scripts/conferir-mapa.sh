@@ -32,8 +32,8 @@ for arg in "$@"; do
 done
 
 REPO=""
-if [ -n "${DESKCOMM_REPO:-}" ] && [ -f "$DESKCOMM_REPO/lib/navigation/catalogo.ts" ]; then
-  REPO="$DESKCOMM_REPO"
+if [ -n "${ARCANEX_REPO:-}" ] && [ -f "$ARCANEX_REPO/lib/navigation/catalogo.ts" ]; then
+  REPO="$ARCANEX_REPO"
 fi
 if [ -z "$REPO" ]; then
   TOPO="$(git rev-parse --show-toplevel 2>/dev/null || true)"
@@ -42,7 +42,7 @@ if [ -z "$REPO" ]; then
   fi
 fi
 if [ -z "$REPO" ]; then
-  echo "NÃO MEDIDO — não achei o repositório (rode dentro do clone ou defina DESKCOMM_REPO)"
+  echo "NÃO MEDIDO — não achei o repositório (rode dentro do clone ou defina ARCANEX_REPO)"
   exit 2
 fi
 

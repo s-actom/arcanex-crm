@@ -6,7 +6,7 @@ related: 10-spec-ai-agents-runtime.md, 11-spec-mcp-server-internal.md
 version: 0.1
 status: draft (pre-implementation)
 date: 2026-05-05
-owner: Rafael Melgaço
+owner: Arcanex CRM
 ---
 
 # Spec 12 — AI Agents UI (Telas, Fluxos, Wireframes)
@@ -113,7 +113,7 @@ Adiciona item "Agentes IA" na sidebar principal, entre "Pipelines" e "Configura�
 │ ← Agentes IA                                                                │
 │                                                                             │
 │  Suporte Pré-venda                       🟢 Publicado v3                    │
-│  Última edição: há 5 min por Rafael      [Salvar rascunho]  [Publicar v4]   │
+│  Última edição: há 5 min por Ana      [Salvar rascunho]  [Publicar v4]   │
 │                                                                             │
 │ ┌──────────────────────────────────────────────────────────────────────────┐│
 │ │ [Configuração] [Testar] [Execuções] [Histórico]                          ││

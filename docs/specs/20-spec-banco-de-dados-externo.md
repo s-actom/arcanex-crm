@@ -1,6 +1,6 @@
 # Spec 20 — Banco de dados externo
 
-Autoria: **@vgamkt**, escrita para o PR #1130. Chegou à `main` em dois recortes:
+Autoria: Arcanex CRM contributors, escrita para o PR #1130. Chegou à `main` em dois recortes:
 o núcleo, a API e a tela primeiro (#1372); as **tools do agente** depois (ver a
 seção própria abaixo). Mapa vivo:
 `docs/architecture/banco-de-dados-externo.architecture.json`.

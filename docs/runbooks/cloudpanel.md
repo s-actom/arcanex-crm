@@ -58,8 +58,8 @@ CRM que abre a tela de login e não deixa ninguém entrar.
 
 ```bash
 cd /var/www
-git clone https://github.com/s-actom/arcanex-crm.git Arcanex CRM
-cd /var/www/Arcanex CRM
+git clone https://github.com/s-actom/arcanex-crm.git arcanex-crm
+cd /var/www/arcanex-crm
 cp .env.selfhost.example .env
 nano .env
 ```

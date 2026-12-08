@@ -3,7 +3,7 @@
  *
  * ─── O que a issue mediu ────────────────────────────────────────────────────
  *
- * O conector do DeskVoice manda telefone (`{ to, text, callId }`); esta rota
+ * O conector do Arcanex Voice manda telefone (`{ to, text, callId }`); esta rota
  * exigia `conversation_id` (uuid) e recusava o telefone em 422 antes de
  * qualquer coisa. Duas pontas certas que não se encontravam.
  *
@@ -281,7 +281,7 @@ function pedido(
   });
 }
 
-/** O corpo que o conector do DeskVoice manda, já traduzido para a porta nova. */
+/** O corpo que o conector do Arcanex Voice manda, já traduzido para a porta nova. */
 const POR_TELEFONE = { phone_number: TELEFONE, type: "text", body: "Ligação perdida de +55 32 98479-3302" };
 const POR_CONVERSA = { conversation_id: CONVERSA, type: "text", body: "Oi!" };
 

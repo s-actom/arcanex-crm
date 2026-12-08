@@ -7,10 +7,10 @@
 #
 # O que está sob prova:
 #   1. quem-sou.sh diz "contribuidor" para e-mail desconhecido e "mantenedor"
-#      para um e-mail do .mailmap — sem rede (o gh é neutralizado no PATH).
+#      para um e-mail de conta do mantenedor — sem rede (o gh é neutralizado).
 #   2. check-migration-triple.sh BLOQUEIA migration nova sem baseline/MANIFEST,
 #      BLOQUEIA NNNN e timestamp já usados na origin/main, e DEIXA PASSAR a
-#      tripla completa com número livre. Bypass DESKCOMM_MIGRATION_EDIT=1.
+#      tripla completa com número livre. Bypass ARCANEX_MIGRATION_EDIT=1.
 #   2-bis. e, com a biblioteca da população AUSENTE (#1273), o NNNN já usado
 #      CONTINUA bloqueado e a queda é declarada: o guard não pode afrouxar
 #      porque a regra que ele consulta não estava à mão.
@@ -84,7 +84,6 @@ printf 'select 1;\n' > "$principal/supabase/migrations/20260101120000_0200_exist
 printf -- '-- baseline\n' > "$principal/supabase/baseline.sql"
 printf '| `20260101120000` | `0200_existente` |\n' > "$principal/supabase/migrations/MANIFEST.md"
 printf '# Changelog\n' > "$principal/CHANGELOG.md"
-printf 'Rafael Melgaço <rafael@maudibrasil.com.br> <119944436+melgarafael@users.noreply.github.com>\n' > "$principal/.mailmap"
 printf 'X=1\n' > "$principal/.env.example"
 git -C "$principal" add -A && git -C "$principal" commit -q -m "base"
 
@@ -100,12 +99,12 @@ clone="$TMP/c1"; clonar "$clone" "alguem@fork.dev"
 saida="$(cd "$clone" && bash .agents/skills/arcanex-contribuir/scripts/quem-sou.sh)"
 assert_contains "$saida" "^contribuidor" "e-mail desconhecido → contribuidor"
 assert_contains "$saida" "alguem@fork.dev" "a saída explica o motivo (o e-mail)"
-cfg "$clone" user.email "rafael@maudibrasil.com.br"
+cfg "$clone" user.email "gatferro@arcanexlabs.com"
 saida="$(cd "$clone" && bash .agents/skills/arcanex-contribuir/scripts/quem-sou.sh --curto)"
-assert_contains "$saida" "^mantenedor$" "e-mail do .mailmap → mantenedor (--curto)"
-cfg "$clone" user.email "119944436+melgarafael@users.noreply.github.com"
+assert_contains "$saida" "^mantenedor$" "e-mail de conta do mantenedor → mantenedor (--curto)"
+cfg "$clone" user.email "252246548+s-actom@users.noreply.github.com"
 saida="$(cd "$clone" && bash .agents/skills/arcanex-contribuir/scripts/quem-sou.sh)"
-assert_contains "$saida" "^mantenedor" "segundo e-mail do .mailmap → mantenedor"
+assert_contains "$saida" "^mantenedor" "segundo e-mail do mantenedor → mantenedor"
 
 echo "2. check-migration-triple.sh (pre-commit)"
 clone="$TMP/c2"; clonar "$clone" "alguem@fork.dev"
@@ -135,8 +134,8 @@ saida="$(git commit -q -m "colisao" 2>&1)"; code=$?
 assert_exit "$code" 1 "NNNN/timestamp já usados na origin/main são bloqueados"
 assert_contains "$saida" "NNNN=0200" "acusa o NNNN"
 assert_contains "$saida" "timestamp 20260101120000" "acusa o timestamp (os dois de uma vez)"
-saida="$(DESKCOMM_MIGRATION_EDIT=1 git commit -q -m "bypass" 2>&1)"; code=$?
-assert_exit "$code" 0 "DESKCOMM_MIGRATION_EDIT=1 é o bypass explícito"
+saida="$(ARCANEX_MIGRATION_EDIT=1 git commit -q -m "bypass" 2>&1)"; code=$?
+assert_exit "$code" 0 "ARCANEX_MIGRATION_EDIT=1 é o bypass explícito"
 git reset -q --hard HEAD~1 2>/dev/null
 
 # ── 2-bis. A AUSÊNCIA da biblioteca NÃO afrouxa o guard (#1273) ─────────────────
@@ -173,7 +172,7 @@ git reset -q --hard HEAD 2>/dev/null
 git switch -q -c colega
 printf 'select 5;\n' > supabase/migrations/20260301120000_0300_do_colega.sql
 printf 'select 6;\n' > supabase/migrations/20260301130000_0301_do_colega.sql
-git add -A; DESKCOMM_MIGRATION_EDIT=1 git commit -q -m "colega"
+git add -A; ARCANEX_MIGRATION_EDIT=1 git commit -q -m "colega"
 git switch -q fix/sem-lib
 rm -f scripts/migration-populacao.sh
 printf 'select 7;\n' > supabase/migrations/20260909120000_0301_colide.sql
@@ -274,7 +273,7 @@ cd "$clone" || exit 1; git switch -q -c feat/coisa
 printf 'select 9;\n' > "$principal/outro.txt"; git -C "$principal" add -A; git -C "$principal" commit -q -m "main anda"
 printf '## [9.9.9] - à mão\n' >> CHANGELOG.md
 printf 'select 4;\n' > supabase/migrations/20260909110000_0202_sem_tripla.sql
-git add -A; DESKCOMM_MIGRATION_EDIT=1 git commit -q -m "pr com problemas"
+git add -A; ARCANEX_MIGRATION_EDIT=1 git commit -q -m "pr com problemas"
 saida="$(bash .agents/skills/arcanex-contribuir/scripts/pre-voo.sh 2>&1)"; code=$?
 assert_exit "$code" 0 "pre-voo sai com 0 mesmo com problemas (é medição)"
 assert_contains "$saida" "commit(s) atrás de origin/main" "acusa branch atrasada"
@@ -295,7 +294,7 @@ assert_contains "$saida" "NÃO armados" "diz que os hooks não estão armados"
 cfg "$clone" core.hooksPath ".agents/skills/arcanex-contribuir/scripts/hooks"
 saida="$(cd "$clone" && bash .agents/skills/arcanex-contribuir/scripts/hooks/sessao.sh)"
 assert_contains "$saida" "contribuidor armados" "com hooks armados, diz que estão"
-cfg "$clone" user.email "rafael@maudibrasil.com.br"
+cfg "$clone" user.email "gatferro@arcanexlabs.com"
 saida="$(cd "$clone" && bash .agents/skills/arcanex-contribuir/scripts/hooks/sessao.sh)"; code=$?
 assert_exit "$code" 0 "mantenedor: sai com 0"
 if [ -z "$saida" ]; then ok "mantenedor: silêncio total"; else falha "mantenedor: silêncio total" "saída: $saida"; fi
@@ -325,7 +324,7 @@ for sh in bash zsh; do
   assert_contains "$out" "^contribuidor — e-mail do git: alguem@fork.dev" "($sh) raiz do clone, sem instalação global: responde pelo script do clone"
   passo0 "$cmd" "$sem_guias" "$clone7/app/api"
   assert_contains "$out" "^contribuidor — e-mail do git: alguem@fork.dev" "($sh) subpasta do clone, sem instalação global: responde igual à raiz"
-  cfg "$clone7" user.email "rafael@maudibrasil.com.br"
+  cfg "$clone7" user.email "gatferro@arcanexlabs.com"
   passo0 "$cmd" "$sem_guias" "$clone7/app/api"
   assert_contains "$out" "^mantenedor" "($sh) subpasta do clone do mantenedor: responde mantenedor (o guia não o trata como contribuidor)"
   cfg "$clone7" user.email "alguem@fork.dev"

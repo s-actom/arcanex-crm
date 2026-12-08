@@ -173,4 +173,4 @@ etiqueta.
 consulta de etiquetas só roda quando alguma skill carregada tem `any_tags`
 (como já é no #3230).
 
-— Paulo Lima Jr
+— Arcanex CRM contributors

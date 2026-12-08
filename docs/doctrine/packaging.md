@@ -15,7 +15,7 @@ Ao mudar um invariante aqui, atualize os dois na mesma sessão.
 | saber se sua mudança precisa virar imagem publicada | §Os 8 invariantes, nº 1 |
 | escolher a tag que uma instalação de cliente consome | §Política de canais |
 | lançar uma versão | §Checklist de release |
-| entender por que o namespace é `melgarafael` e não uma org | o ADR |
+| entender por que o namespace é `s-actom` e não uma org | o ADR |
 
 ---
 
@@ -288,7 +288,7 @@ mesma VPS **recusa** mexer, e diz por quê.
     --format '{{.Names}} => {{.Label "com.docker.compose.project.working_dir"}}'
   ```
 
-- **Escape:** `DESKCOMM_ASSUMIR_PROJETO=1` assume o parque de propósito. Existe para a
+- **Escape:** `ARCANEX_ASSUMIR_PROJETO=1` assume o parque de propósito. Existe para a
   instalação que **mudou de pasta** de verdade; é explícito porque assumir por engano é o
   defeito que o guarda existe para impedir. Uma árvore alheia que já **não está no disco**
   não conta como rival — senão o guarda nasceria vermelho em quem só moveu a instalação.
@@ -332,7 +332,7 @@ mesma VPS **recusa** mexer, e diz por quê.
   árvore (medido: sabotando só a chamada, o caso de `decide_proxy` segue ✓ e apenas a
   integração reprova).
 
-  **O escape é variável de AMBIENTE, não linha no `.env`** — `DESKCOMM_ASSUMIR_PROJETO=1
+  **O escape é variável de AMBIENTE, não linha no `.env`** — `ARCANEX_ASSUMIR_PROJETO=1
   bash install.sh`. No `install.sh` o guarda roda antes de o `.env` ser carregado, então
   escrevê-lo no arquivo não desliga nada (medido: bloqueia igual). É a mesma via dos
   outros dois call sites.
@@ -409,11 +409,11 @@ pelo item 3. Um gate que aprova por erro de autenticação é pior que gate nenh
 # Cole no shell antes de começar. Funciona anonimamente (o pacote é público).
 ghcr_status() {   # $1=imagem  $2=tag  → 200 existe | 404 não existe | 403 pacote privado
   local t
-  t=$(curl -s "https://ghcr.io/token?scope=repository:melgarafael/$1:pull&service=ghcr.io" \
+  t=$(curl -s "https://ghcr.io/token?scope=repository:s-actom/$1:pull&service=ghcr.io" \
       | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
   curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $t" \
     -H 'Accept: application/vnd.oci.image.index.v1+json' \
-    "https://ghcr.io/v2/melgarafael/$1/manifests/$2"
+    "https://ghcr.io/v2/s-actom/$1/manifests/$2"
 }
 ```
 
@@ -507,7 +507,7 @@ parque instalado** percorre, e é o único que a suíte de CI não exercita.
 
 ## Decisões registradas
 
-**2026-08-13 — o namespace fica em `melgarafael`.** Uma consultoria externa recomendou criar
+**2026-08-13 — o namespace fica em `s-actom`.** Uma consultoria externa recomendou criar
 uma org `arcanex-crm` e migrar, sob a premissa de que o compose apontava para uma org
 desvinculada do repo. A premissa era falsa: o compose sempre apontou para
 `ghcr.io/s-actom/arcanex-crm`, que é o que o CI publica e o que está gravado no `.env` de

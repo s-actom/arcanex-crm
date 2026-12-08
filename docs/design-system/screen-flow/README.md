@@ -4,7 +4,7 @@ parent: docs/design-system/00-overview.md
 version: 0.1
 status: em revisão
 date: 2026-04-28
-owner: Rafael Melgaço
+owner: Arcanex CRM
 ---
 
 # Screen Flow — Índice

@@ -87,7 +87,7 @@ describe("Composer + curinga de nome literal (#2744)", () => {
   });
 
   it("(c) contato COM name: nada barrado — o curinga resolve e a resposta sai", () => {
-    renderComposer({ contactName: "Rafael Melgaço" });
+    renderComposer({ contactName: "Cliente Exemplo" });
     const campo = screen.getByLabelText(/mensagem/i);
 
     fireEvent.change(campo, { target: { value: "Oi {{nome}}, tudo bem?" } });

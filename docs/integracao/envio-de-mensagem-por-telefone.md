@@ -1,7 +1,7 @@
 # Enviar mensagem por telefone — o contrato do conector
 
 > **Para quem é:** quem escreve o conector que manda aviso para o CRM — hoje o
-> `arcanex` do DeskVoice, e qualquer integração servidor-a-servidor que só
+> `arcanex` do Arcanex Voice, e qualquer integração servidor-a-servidor que só
 > conhece o **telefone** do cliente, não o id interno da conversa.
 > **O que responde:** como pedir o envio por telefone, o que o CRM resolve
 > sozinho, quando ele recusa e com qual código, e o que a chave de idempotência
@@ -125,16 +125,16 @@ conversa duplicados.
 Todo erro vem em `{ "error": { "code", "message", "details"? } }`; toda resposta
 traz `X-Request-Id`, que é o que se manda no suporte.
 
-## 6. O que o conector do DeskVoice muda
+## 6. O que o conector do Arcanex Voice muda
 
 O conector de hoje manda `{ "to", "text", "callId" }`. A tradução é:
 
-| DeskVoice | CRM |
+| Arcanex Voice | CRM |
 |---|---|
 | `to` | `phone_number` |
 | `text` | `body` |
 | `callId` | `metadata.call_id` — **não** existe `callId` no topo; campo desconhecido no corpo é descartado, e o id da ligação se perderia em silêncio |
-| — | `Idempotency-Key: <id do aviso>`, para o reenvio do DeskVoice (3 tentativas) não duplicar a mensagem |
+| — | `Idempotency-Key: <id do aviso>`, para o reenvio do Arcanex Voice (3 tentativas) não duplicar a mensagem |
 
 A resposta é `201` com `{ "data": { …mensagem } }`, o mesmo envelope e o mesmo
 corpo nos dois modos de envio — telefone e `conversation_id` entregam o mesmo
@@ -148,7 +148,7 @@ recibo. O id que o conector guarda é `data.id`; o da conversa é
   dela é lido nem usado), e a ficha nasce nesta organização pelo upsert. Recusar
   em vez de criar é decisão do mantenedor: "número novo" e "número de outra
   organização" são indistinguíveis sem consultar as outras organizações.
-- **Não muda o conector do DeskVoice.** Ele vive em outro repositório
+- **Não muda o conector do Arcanex Voice.** Ele vive em outro repositório
   (packages/tools/src/connectors/arcanex.ts); este lado entrega a porta.
 - **Não envia modo institucional por telefone.** `dispatch_mode: "institutional"`
   exige `conversation_id` explícito de uma conversa não encerrada e token com o

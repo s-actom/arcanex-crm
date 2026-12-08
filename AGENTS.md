@@ -67,7 +67,7 @@ pnpm test:e2e
 
 - User-facing brand comes from installation/organization settings, never from a hardcoded product name.
 - The default brand constant lives in one place (`lib/branding.ts`).
-- Do not reintroduce upstream promotional links, affiliate links, sponsorship banners or maintainer telemetry.
+- Do not reintroduce promotional links, affiliate links, sponsorship banners or maintainer telemetry.
 
 ## Verification
 

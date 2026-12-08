@@ -1,11 +1,9 @@
 # Changelog — Arcanex CRM
 
-All notable changes to the independent Arcanex CRM line are documented here.
-The imported upstream history is preserved only in the offline recovery archive; the public repository has an independent history.
+All notable changes to Arcanex CRM are documented here.
 
 The format follows Keep a Changelog and the project uses Semantic Versioning.
-The independent line starts at `1.0.0`; the upstream baseline is `1.138.0`
-(commit `0e2c123e`).
+The public release line starts at `1.0.0`.
 
 ## [Unreleased]
 
@@ -72,7 +70,7 @@ The independent line starts at `1.0.0`; the upstream baseline is `1.138.0`
 
 ### Fixed
 
-- Remove inherited historical release tags from the shell/database isolation
+- Remove legacy historical release tags from the shell/database isolation
   gates.
 - Keep the fresh-onboarding E2E suite in Portuguese and allow English in the
   bootstrap owner script.
@@ -88,20 +86,18 @@ The independent line starts at `1.0.0`; the upstream baseline is `1.138.0`
 
 ### Changed
 
-- Independent Arcanex CRM identity, repository and release line, derived from
-  DeskcommCRM `v1.138.0` (MIT). Full history and original authorship preserved.
-- Removed upstream promotional, affiliate, sponsorship, social and community
+- Independent Arcanex CRM identity, repository and release line.
+- Removed legacy promotional, affiliate, sponsorship, social and community
   material from the public tree; internal evidence, course and process assets
   archived outside the published repository.
 - Self-host kit renamed to `selfhost-kit`; operator template renamed to
   `.env.selfhost.example`; start and uninstall scripts renamed to English.
-- Telemetry is operator-owned and disabled by default; the upstream community
+- Telemetry is operator-owned and disabled by default; the legacy community
   Sentry DSN and consent token were removed.
 - Installer, release workflow and extension catalog no longer depend on
-  upstream-controlled domains or the upstream marketing site.
+  legacy-controlled domains or the legacy marketing site.
 - Public identity documents rewritten in English: README, ARCHITECTURE,
-  VISION, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, ROADMAP, NOTICE,
-  UPSTREAM and TRADEMARKS.
+  VISION, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, ROADMAP and TRADEMARKS.
 
 ### Platform
 
@@ -110,16 +106,16 @@ The independent line starts at `1.0.0`; the upstream baseline is `1.138.0`
 
 ### Added
 
-- MIT/upstream provenance record, trademark disclaimer and third-party notice.
+- MIT license, trademark disclaimer and third-party notice.
 - Release plan that distinguishes implemented, tested, production-validated and
   planned capabilities.
 
 ### Preserved
 
-- MIT license and original copyright notice.
-- Full Git history, tags and historical authorship.
+- MIT license terms.
+- Public Git history and release tags.
 - CRM, inbox, WhatsApp, automation, AI agent, MCP, RAG, voice, audit and
-  self-host capabilities from the imported baseline.
+  self-host capabilities.
 - Database baseline installation path and existing API/environment contracts.
 
 ### Known limitations

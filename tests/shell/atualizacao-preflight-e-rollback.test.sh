@@ -21,7 +21,7 @@
 #      padrão, o run termina com diagnóstico persistido, e NENHUM serviço
 #      encerra em `Created`/`Exited`. Desde a #5580 o download vem ANTES da
 #      pausa, então a recusa acontece com o CRM no ar: nada é parado;
-#   3. CONTROLE — com `DESKCOMM_BUILD_LOCAL=1` (quem quer de propósito) o
+#   3. CONTROLE — com `ARCANEX_BUILD_LOCAL=1` (quem quer de propósito) o
 #      build acontece e a atualização fecha no ar. Sem este controle, um
 #      código que nunca construísse passaria no caso 2 por acidente.
 #   9. ORDEM (#5580) — com o registro de pé, as imagens descem ANTES de o CRM
@@ -401,21 +401,21 @@ else
   nao "diagnóstico da falha" "arquivo com status de falha" \
       "$(tail -4 "$DIAG2" 2>/dev/null | tr '\n' ' ')"
 fi
-if grep -qiE 'registro|DESKCOMM_BUILD_LOCAL' "$OUT2"; then
+if grep -qiE 'registro|ARCANEX_BUILD_LOCAL' "$OUT2"; then
   ok "a saída explica POR QUE não construiu e como construir de propósito"
 else
-  nao "explicação na saída" "menção ao registro ou a DESKCOMM_BUILD_LOCAL" \
+  nao "explicação na saída" "menção ao registro ou a ARCANEX_BUILD_LOCAL" \
       "$(tail -3 "$OUT2" | tr '\n' ' ')"
 fi
 
 # ════════════════════════════════════════════════════════════════════════════
-echo "── caso 3 — CONTROLE: com DESKCOMM_BUILD_LOCAL=1 o build ACONTECE"
+echo "── caso 3 — CONTROLE: com ARCANEX_BUILD_LOCAL=1 o build ACONTECE"
 # Sem este controle, um código que nunca construísse passaria no caso 2 por
 # acidente (o log do docker estaria vazio de build por qualquer outro motivo).
 preparar_vps
 R3="$WORK/caso3"; mkdir -p "$R3"; montar_instalacao "$R3"
 OUT3="$WORK/saida3.txt"
-rodar_update "$R3" "$OUT3" DESKCOMM_BUILD_LOCAL=1; RC3="$RC"
+rodar_update "$R3" "$OUT3" ARCANEX_BUILD_LOCAL=1; RC3="$RC"
 DIAG3="$R3/arcanex-crm/.arcanex-update-diagnostico.log"
 
 if grep -q -- '-f docker-compose.build.yml build' "$DOCKER_LOG"; then
@@ -535,15 +535,15 @@ waha_no_pull 9c waha-local:latest missing "WAHA feito na VPS (sem RepoDigests) s
 
 # ════════════════════════════════════════════════════════════════════════════
 echo "── caso 3b — a saída de escape vale com o registro FORA desde o início"
-# A recusa do portão ensina `DESKCOMM_BUILD_LOCAL=1 … --force`. Com o registro
+# A recusa do portão ensina `ARCANEX_BUILD_LOCAL=1 … --force`. Com o registro
 # ainda fora, o preflight não pode recusar justamente esse pedido.
 preparar_vps
 rm -f "$DUB/registro"
 R3B="$WORK/caso3b"; mkdir -p "$R3B"; montar_instalacao "$R3B"
 OUT3B="$WORK/saida3b.txt"
-rodar_update "$R3B" "$OUT3B" DESKCOMM_BUILD_LOCAL=1; RC3B="$RC"
+rodar_update "$R3B" "$OUT3B" ARCANEX_BUILD_LOCAL=1; RC3B="$RC"
 if [ "$RC3B" -eq 0 ] && grep -q -- '-f docker-compose.build.yml build' "$DOCKER_LOG"; then
-  ok "com DESKCOMM_BUILD_LOCAL=1 o preflight não recusa: construiu e concluiu (RC 0)"
+  ok "com ARCANEX_BUILD_LOCAL=1 o preflight não recusa: construiu e concluiu (RC 0)"
 else
   nao "saída de escape aceita" "RC 0 com build local" "RC $RC3B; $(grep -m1 'Motivo' "$OUT3B")"
 fi
@@ -558,7 +558,7 @@ for jeito in exited some; do
   : > "$DUB/worker-$jeito"
   R5="$WORK/caso5-$jeito"; mkdir -p "$R5"; montar_instalacao "$R5"
   OUT5="$WORK/saida5-$jeito.txt"
-  rodar_update "$R5" "$OUT5" DESKCOMM_BUILD_LOCAL=1; RC5="$RC"
+  rodar_update "$R5" "$OUT5" ARCANEX_BUILD_LOCAL=1; RC5="$RC"
   if [ "$RC5" -ne 0 ] && grep -q 'NÃO subiram: worker' "$OUT5"; then
     ok "worker $jeito: a atualização FALHOU e nomeou o worker (RC $RC5)"
   else
@@ -594,7 +594,7 @@ if [ "$v" = "incompleta" ]; then ok "e o 'v' da tag não confunde a sonda"
 else nao "sonda com o v da tag" "incompleta" "$v"; fi
 # O registro respondeu (3 de 4): o build local de recuperação (#1060/#1143)
 # continua permitido — só o registro FORA o recusa.
-if ( unset DESKCOMM_BUILD_LOCAL; build_local_permitido 0.9.0 ); then
+if ( unset ARCANEX_BUILD_LOCAL; build_local_permitido 0.9.0 ); then
   ok "registro de pé com 3 de 4: o portão segue permitindo o build local"
 else nao "build local com registro de pé" "permitido (rc 0)" "recusado"; fi
 
@@ -806,7 +806,7 @@ preparar_vps
 R8B="$WORK/caso8b"; mkdir -p "$R8B"; montar_instalacao "$R8B"
 printf '# ajuste local de quem opera\n' >> "$R8B/arcanex-crm/selfhost-kit/install.sh"
 OUT8B="$WORK/saida8b.txt"
-rodar_update "$R8B" "$OUT8B" DESKCOMM_BUILD_LOCAL=1; RC8B="$RC"
+rodar_update "$R8B" "$OUT8B" ARCANEX_BUILD_LOCAL=1; RC8B="$RC"
 
 if [ "$RC8B" -eq 0 ] && grep -q 'Atualização concluída' "$OUT8B"; then
   ok "a atualização SEGUIU e fechou no ar (RC 0, 'Atualização concluída')"
@@ -832,7 +832,7 @@ segue_8() {
   r="$WORK/caso$nome"; mkdir -p "$r"; montar_instalacao "$r"
   ( cd "$r/arcanex-crm" && eval "$preparo" ) >/dev/null 2>&1
   out="$WORK/saida$nome.txt"
-  rodar_update "$r" "$out" DESKCOMM_BUILD_LOCAL=1
+  rodar_update "$r" "$out" ARCANEX_BUILD_LOCAL=1
   if [ "$RC" -eq 0 ] && grep -q 'Atualização concluída' "$out"; then
     ok "$desc: a atualização SEGUIU e fechou no ar"
   else
