@@ -90,7 +90,7 @@ check "a pergunta oferece English, Português e Español" \
   bash -c 'o="$(cat)"; for t in "1) English" "2) Português" "3) Español" "Enter = 1"; do printf "%s" "$o" | grep -q -- "$t" || exit 1; done' <<<"$(pergunta "")"
 
 # O instalador de uma pergunta fala inglês (recusa antes de qualquer efeito colateral)
-ss() { ARCANEX_IDIOMA_CLI="$1" bash "$KIT/install-single-server.sh" "${@:2}" 2>&1 || true; }
+ss() { SUBSTITUIR_SUPABASE_NUVEM=1 ARCANEX_IDIOMA_CLI="$1" bash "$KIT/install-single-server.sh" "${@:2}" 2>&1 || true; }
 check "install-single-server.sh em en: --domain sem valor" bash -c 'printf "%s" "$1" | grep -q -- "--domain requires a domain."' _ "$(ss en --domain)"
 check "install-single-server.sh em en: domínio inválido" bash -c 'printf "%s" "$1" | grep -q "Invalid domain. Enter only the host"' _ "$(ss en --domain 'http://x')"
 check "install-single-server.sh em es: domínio inválido" bash -c 'printf "%s" "$1" | grep -q "Dominio inválido"' _ "$(ss es --domain 'http://x')"
