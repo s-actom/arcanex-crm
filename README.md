@@ -122,7 +122,7 @@ powershell -ExecutionPolicy Bypass -File "$env:TEMP\arcanex-crm.ps1" -Uninstall
 | System | Status on December 10, 2026 |
 | --- | --- |
 | Ubuntu 24.04, arm64 | Installed and used on a clean virtual machine |
-| macOS on Apple Silicon | @@MAC@@ |
+| macOS on Apple Silicon | Installed, used, removed and reinstalled on a real Mac |
 | macOS on Intel, Windows 10 and 11 | Written, not yet verified on a real computer |
 
 ## Documentation
