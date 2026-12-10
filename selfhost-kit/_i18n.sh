@@ -532,6 +532,7 @@ identifica su red y pon TRAEFIK_NETWORK=<nombre> en el .env antes de volver a in
   ["(mostra tudo o que você respondeu e deixa corrigir por número)"]="(muestra todo lo que respondiste y permite corregir por número)"
   ["recomeçar:"]="empezar de nuevo:"
   ["(derruba tudo; depois rode o install.sh de novo)"]="(derriba todo; después vuelve a ejecutar install.sh)"
+  ["(apaga tudo, incluindo esta pasta; para voltar, baixe o CRM de novo)"]="(borra todo, incluida esta carpeta; para volver, descarga el CRM de nuevo)"
 
   # ── install.sh: títulos de step() restantes ──────────────────────────────
   ["Verificando dependências"]="Verificando dependencias"
@@ -1089,6 +1090,7 @@ identify its network and set TRAEFIK_NETWORK=<name> in the .env before trying ag
   ["(mostra tudo o que você respondeu e deixa corrigir por número)"]="(shows everything you answered and lets you fix it by number)"
   ["recomeçar:"]="start over:"
   ["(derruba tudo; depois rode o install.sh de novo)"]="(brings everything down; then run install.sh again)"
+  ["(apaga tudo, incluindo esta pasta; para voltar, baixe o CRM de novo)"]="(deletes everything, this folder included; to come back, download the CRM again)"
   ["Verificando dependências"]="Checking dependencies"
   ["Localizando o projeto"]="Locating the project"
   ["Configuração"]="Configuration"

@@ -2810,7 +2810,11 @@ senha_no_banner() {
 # No single-server o banco é outro projeto Compose, com os dados numa pasta de outro dono:
 # só o uninstall.sh apaga os dois e as tarefas agendadas.
 _recomecar="docker compose $(dc_files) down -v && rm -f .env ${MARCA_INSTALACAO_NOME:-.arcanex-instalado}"
-[ "${SINGLE_SERVER:-0}" = 1 ] && _recomecar="bash selfhost-kit/uninstall.sh"
+_recomecar_nota="$(t "(derruba tudo; depois rode o install.sh de novo)")"
+if [ "${SINGLE_SERVER:-0}" = 1 ]; then
+  _recomecar="bash selfhost-kit/uninstall.sh"
+  _recomecar_nota="$(t "(apaga tudo, incluindo esta pasta; para voltar, baixe o CRM de novo)")"
+fi
 cat <<DONE
 
 $(c_grn "═══════════════════════════════════════════════════════")
@@ -2853,6 +2857,6 @@ $(telemetria_no_banner)
     $(t "trocar config:") bash selfhost-kit/install.sh
                    $(t "(mostra tudo o que você respondeu e deixa corrigir por número)")
     $(t "recomeçar:")     ${_recomecar}
-                   $(t "(derruba tudo; depois rode o install.sh de novo)")
+                   ${_recomecar_nota}
 
 DONE
