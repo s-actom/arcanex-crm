@@ -995,6 +995,11 @@ if ! command -v docker >/dev/null 2>&1; then
   fi
   if [ "$instalar" = 1 ]; then
     c_dim "$(t "  Instalando (get.docker.com — o instalador oficial). Leva 1-2 minutos…")"
+    # O Ubuntu Desktop e o Debian mínimo vêm sem curl.
+    if ! command -v curl >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+      _como_root=""; [ "$(id -u)" = 0 ] || _como_root="sudo"
+      { $_como_root apt-get update -qq && $_como_root apt-get install -y -qq curl ca-certificates; } >/dev/null 2>&1 || true
+    fi
     # A saída vai para um log em vez de /dev/null: silenciar o stderr também
     # deixava a falha MUDA (disco cheio, apt travado, arquitetura sem pacote
     # viravam todos a mesma frase genérica) — exatamente o que o trap lá em cima
