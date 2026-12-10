@@ -16,9 +16,23 @@ From the repository root on the server:
 bash selfhost-kit/install.sh
 ```
 
-The installer asks only for values it cannot discover: domain, Supabase
-credentials, AI provider (optional), and the first administrator account. It
-generates secrets, writes `.env`, starts the stack, and verifies health.
+The installer asks where you will use the CRM:
+
+1. **On this computer.** No domain and no Supabase account. The CRM answers only
+   on `http://crm.localhost:3090`. `bash selfhost-kit/install.sh --local` goes
+   straight here, and `CRM_LOCAL_PORT` changes the port.
+2. **On a server with your domain.** Supabase runs on the same server and Caddy
+   obtains the HTTPS certificate.
+3. **With an existing Supabase project** and a domain.
+
+It then asks only for values it cannot discover, generates secrets, writes
+`.env`, starts the stack, and verifies health. On macOS and Windows use
+`mac.sh` and `windows.ps1` in this directory: [On your own
+computer](../README.md#on-your-own-computer).
+
+Docker Hub limits anonymous downloads to 100 per hour for each internet
+connection. If the installer reports that limit, wait an hour or run
+`docker login` with a free account, then run the same command again.
 
 ### Non-interactive install
 
