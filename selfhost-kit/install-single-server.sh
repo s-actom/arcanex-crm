@@ -370,6 +370,7 @@ else
     while :; do
       read -r -s -p "$(t "Crie uma senha, minimo 8 caracteres: ")" resposta; echo
       if (( ${#resposta} < 8 )); then c_ylw "$(t "A senha precisa de pelo menos 8 caracteres.")"; continue; fi
+      if (( $(printf '%s' "$resposta" | wc -c) > 72 )); then c_ylw "$(t "Use no maximo 72 caracteres.")"; continue; fi
       case "$resposta" in *[\"\'\\]*) c_ylw "$(t "Use uma senha sem aspas nem barra invertida.")"; continue;; esac
       read -r -s -p "$(t "Repita a senha: ")" confirmacao; echo
       if [[ "$resposta" == "$confirmacao" ]]; then owner_password="$resposta"; break; fi

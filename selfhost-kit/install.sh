@@ -38,7 +38,7 @@ unset _arg
 
 # O comando do site é o mesmo em todos os sistemas. Num Mac o CRM corre numa pequena
 # máquina Linux; uma pasta que já tem .env é uma instalação feita à mão e segue como antes.
-if [ "$NONINTERACTIVE" = 0 ] && [ -t 0 ] && [ ! -f "$KIT_DIR/../.env" ]; then
+if [ "${INSTALL_SH_LIB:-}" != 1 ] && [ "$NONINTERACTIVE" = 0 ] && [ -t 0 ] && [ ! -f "$KIT_DIR/../.env" ]; then
   case "$(uname -s 2>/dev/null || true)" in
     Darwin) exec bash "$KIT_DIR/mac.sh" ;;
     MINGW*|MSYS*|CYGWIN*)
@@ -2410,9 +2410,8 @@ step "$(t "Criando o primeiro admin ({1})" "$OWNER_EMAIL")"
 # gateway local, que já respondeu ao validador.
 # Senha com aspas ou barra invertida quebrava o JSON, e e-mail com apóstrofo quebrava o SQL.
 OWNER_EMAIL="$(printf '%s' "$OWNER_EMAIL" | tr '[:upper:]' '[:lower:]')"
-_bs='\'; _aspa='"'
-_senha_json="${OWNER_PASSWORD//"$_bs"/"$_bs$_bs"}"; _senha_json="${_senha_json//"$_aspa"/"$_bs$_aspa"}"
-_email_json="${OWNER_EMAIL//"$_bs"/"$_bs$_bs"}"; _email_json="${_email_json//"$_aspa"/"$_bs$_aspa"}"
+_senha_json="$(printf '%s' "$OWNER_PASSWORD" | sed 's/[\\"]/\\&/g')"
+_email_json="$(printf '%s' "$OWNER_EMAIL" | sed 's/[\\"]/\\&/g')"
 _email_sql="$(printf '%s' "$OWNER_EMAIL" | sed "s/'/''/g")"
 printf '{"email":"%s","password":"%s","email_confirm":true,"user_metadata":{"locale":"%s"}}' \
   "$_email_json" "$_senha_json" "${APP_LOCALE:-en}" |
