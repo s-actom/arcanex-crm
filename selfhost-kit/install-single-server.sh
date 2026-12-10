@@ -37,13 +37,16 @@ SINGLE_SERVER_NETWORK="$(nome_do_projeto_atual)_supabase"
 
 usage() {
   cat <<'EOF'
-Uso: bash selfhost-kit/install-single-server.sh [--domain DOMINIO]
+Uso: bash selfhost-kit/install-single-server.sh [--domain DOMINIO | --local]
                                                     [--substituir-supabase-da-nuvem]
 
 Instala na mesma VPS:
   - Supabase self-hosted oficial (Postgres 17, Auth, REST, Realtime e Storage);
   - app, worker, scheduler, WAHA, Redis/SRH e Caddy;
   - HTTPS e roteamento por um unico dominio.
+
+--local instala so neste computador: http://crm.localhost:3090, sem dominio,
+sem certificado e sem porta aberta para a rede (LOCAL_PORT troca a porta).
 
 Sem --domain, pergunta somente o dominio. Administrador, senha e todos os
 segredos sao gerados automaticamente. A IA nasce desativada e pode ser
@@ -105,6 +108,7 @@ avisar_se_falta_disco() {  # 0 sempre; aviso na tela quando mede e falta
 }
 
 domain="${DOMAIN:-}"
+local_port=""
 substituir_nuvem="${SUBSTITUIR_SUPABASE_NUVEM:-0}"
 while (($#)); do
   case "$1" in
@@ -112,6 +116,10 @@ while (($#)); do
       shift
       (($#)) || die "--domain exige um dominio."
       domain="$1"
+      ;;
+    --local)
+      domain="crm.localhost"
+      local_port="${LOCAL_PORT:-3090}"
       ;;
     --substituir-supabase-da-nuvem)
       substituir_nuvem=1
@@ -137,6 +145,17 @@ Para descartar o Supabase da nuvem e começar do zero, rode de novo com --substi
 Nada foi alterado."
 fi
 
+# Reinstalar a mesma pasta mantem o modo e a porta que ela ja usa.
+if [[ -f "$ROOT_DIR/.env" ]]; then
+  salvo="$(ler_env "$ROOT_DIR/.env" LOCAL_PORT)"
+  if [[ -n "$salvo" && ( -z "$domain" || -n "$local_port" ) ]]; then
+    domain="$(ler_env "$ROOT_DIR/.env" DOMAIN)"; local_port="$salvo"
+  fi
+fi
+if [[ -n "$local_port" ]]; then
+  [[ "$local_port" =~ ^[1-9][0-9]{3,4}$ ]] && (( local_port >= 1024 && local_port <= 65535 )) \
+    || die "LOCAL_PORT invalida ('${local_port}'): use um numero entre 1024 e 65535."
+fi
 if [[ -z "$domain" ]]; then
   read -r -p "Dominio do CRM (ex: crm.suaempresa.com.br): " domain
 fi
@@ -237,10 +256,11 @@ docker network inspect "$SINGLE_SERVER_NETWORK" >/dev/null 2>&1 \
   || docker network create "$SINGLE_SERVER_NETWORK" >/dev/null
 
 supabase_env="$SUPABASE_DIR/.env"
-set_env_var "$supabase_env" SUPABASE_PUBLIC_URL "https://${domain}"
-set_env_var "$supabase_env" API_EXTERNAL_URL "https://${domain}/auth/v1"
-set_env_var "$supabase_env" SITE_URL "https://${domain}"
-set_env_var "$supabase_env" ADDITIONAL_REDIRECT_URLS "https://${domain}/auth/confirm,https://${domain}/**"
+app_url="$(DOMAIN="$domain" LOCAL_PORT="$local_port" url_do_app)"
+set_env_var "$supabase_env" SUPABASE_PUBLIC_URL "${app_url}"
+set_env_var "$supabase_env" API_EXTERNAL_URL "${app_url}/auth/v1"
+set_env_var "$supabase_env" SITE_URL "${app_url}"
+set_env_var "$supabase_env" ADDITIONAL_REDIRECT_URLS "${app_url}/auth/confirm,${app_url}/**"
 # ── E-mails de acesso: o GoTrue busca o MOLDE no app (#2109) ────────────────
 # A função mora no _common.sh porque o update.sh também a chama, para quem
 # instalou antes deste conserto (o porquê está lá). A base é a INTERNA do app,
@@ -328,6 +348,18 @@ if [[ -f "$CREDENTIALS_FILE" ]]; then
 else
   owner_email="admin@${domain}"
   owner_password="$(openssl rand -hex 16)"
+  # Num computador quem instala e quem usa: pergunta a conta, e Enter aceita a gerada.
+  if [[ -n "$local_port" && -t 0 ]]; then
+    read -r -p "O seu e-mail para entrar no CRM (Enter = ${owner_email}): " resposta
+    [[ "$resposta" == *@*.* ]] && owner_email="$resposta"
+    while :; do
+      read -r -s -p "Crie uma senha, minimo 8 caracteres (Enter = gerar uma): " resposta; echo
+      [[ -z "$resposta" ]] && break
+      if (( ${#resposta} >= 8 )); then owner_password="$resposta"; break; fi
+      c_ylw "A senha precisa de pelo menos 8 caracteres."
+    done
+    unset resposta
+  fi
   umask 077
   {
     printf 'OWNER_EMAIL=%s\n' "$owner_email"
@@ -339,6 +371,7 @@ fi
 [[ -f "$ROOT_DIR/.env" ]] || { umask 077; : > "$ROOT_DIR/.env"; chmod 600 "$ROOT_DIR/.env"; }
 app_env="$ROOT_DIR/.env"
 set_env_var "$app_env" DOMAIN "$domain"
+set_env_var "$app_env" LOCAL_PORT "$local_port"
 set_env_var "$app_env" ACME_EMAIL "admin@${domain}"
 # #2099: quem ja tem um proxy reverso proprio nas portas 80/443 (a topologia
 # que o unico_traefik() do kit documenta) exporta REVERSE_PROXY=traefik antes de
@@ -350,7 +383,7 @@ set_env_var "$app_env" SINGLE_SERVER 1
 set_env_var "$app_env" SINGLE_SERVER_NETWORK "$SINGLE_SERVER_NETWORK"
 set_env_var "$app_env" PSQL_DOCKER_NETWORK "$SINGLE_SERVER_NETWORK"
 set_env_var "$app_env" SUPABASE_INTERNAL_URL "http://127.0.0.1:${gw_port:-8000}"
-set_env_var "$app_env" NEXT_PUBLIC_SUPABASE_URL "https://${domain}"
+set_env_var "$app_env" NEXT_PUBLIC_SUPABASE_URL "$app_url"
 set_env_var "$app_env" NEXT_PUBLIC_SUPABASE_ANON_KEY "$anon_key"
 set_env_var "$app_env" SUPABASE_SERVICE_ROLE_KEY "$service_key"
 set_env_var "$app_env" SUPABASE_DB_URL "postgresql://postgres:${postgres_password_uri}@supabase-db:5432/postgres"
@@ -358,8 +391,8 @@ set_env_var "$app_env" SUPABASE_DB_URL "postgresql://postgres:${postgres_passwor
 # publicada das TRES imagens e grava numero de versao (nunca tag movel).
 set_env_var "$app_env" OWNER_EMAIL "$owner_email"
 set_env_var "$app_env" OWNER_PASSWORD "$owner_password"
-set_env_var "$app_env" APP_NAME Arcanex CRM
-set_env_var "$app_env" APP_LOCALE pt-BR
+set_env_var "$app_env" APP_NAME "Arcanex CRM"
+set_env_var "$app_env" APP_LOCALE "${APP_LOCALE:-${ARCANEX_IDIOMA_CLI:-pt-BR}}"
 # IA: nenhuma chave e gravada, entao ela nasce sem credencial (desligada) e o
 # fim do install.sh aponta o caminho em IA > Credenciais. Chaves NAO sao
 # zeradas: re-rodar este script nao pode apagar uma chave posta depois.
@@ -398,6 +431,8 @@ Configure em /admin/email e rode bash selfhost-kit/update.sh (ele roda mesmo sem
 fi
 
 cat <<EOF
+
+Abra no navegador: ${app_url}
 
 Credenciais iniciais (arquivo protegido com permissao 600):
   usuario: ${owner_email}

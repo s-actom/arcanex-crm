@@ -8,6 +8,7 @@
 # Uso:
 #   bash install.sh            # interativo (pergunta o que falta)
 #   bash install.sh --yes      # não-interativo (usa .env já preenchido)
+#   bash install.sh --local    # tudo neste computador: sem domínio nem conta Supabase
 #
 set -euo pipefail
 
@@ -25,7 +26,15 @@ COMPOSE_TRAEFIK="docker-compose.traefik.yml"
 COMPOSE_NPM="docker-compose.npm.yml"
 COMPOSE_CLOUDFLARED="docker-compose.cloudflared.yml"
 NONINTERACTIVE=0
-[ "${1:-}" = "--yes" ] && NONINTERACTIVE=1
+INSTALAR_LOCAL=0
+ARGS_ORIGINAIS=("$@")
+for _arg in "$@"; do
+  case "$_arg" in
+    --yes) NONINTERACTIVE=1 ;;
+    --local) INSTALAR_LOCAL=1 ;;
+  esac
+done
+unset _arg
 
 # t()/IDIOMA_CLI — ver o cabeçalho de _i18n.sh. Sourced aqui (e não só depois
 # do clone) porque este script já fala com o operador antes de _common.sh
@@ -35,6 +44,11 @@ source "$KIT_DIR/_i18n.sh"
 # Este script é standalone de propósito (roda antes do clone, então não dá para
 # usar o _common.sh). As duas funções abaixo são gêmeas das de lá — se mexer
 # numa, mexa na outra.
+# O endereço público do CRM: HTTPS no domínio, ou HTTP na porta local quando a
+# instalação é só deste computador (LOCAL_PORT). Gêmea em install.sh e _common.sh.
+url_do_app() {
+  if [ -n "${LOCAL_PORT:-}" ]; then printf 'http://%s:%s' "$DOMAIN" "$LOCAL_PORT"; else printf 'https://%s' "$DOMAIN"; fi
+}
 dc() {
   # Overlay da CA do Supabase (#829) — mesma condição da gêmea em _common.sh.
   # Aqui ela importa: antes do clone o overlay pode ainda não existir, e um -f
@@ -43,6 +57,8 @@ dc() {
   if ca_do_supabase_ok && [ -f docker-compose.supabase-ca.yml ]; then ca=(-f docker-compose.supabase-ca.yml); fi
   # Rede do Supabase self-hosted no mesmo host (gemea de _common.sh).
   if rede_do_supabase_ok && [ -f docker-compose.supabase-rede.yml ]; then ca+=(-f docker-compose.supabase-rede.yml); fi
+  # Instalação neste computador (LOCAL_PORT no .env): HTTP só em 127.0.0.1, sem domínio.
+  if [ -n "${LOCAL_PORT:-}" ] && [ -f docker-compose.computador.yml ]; then ca+=(-f docker-compose.computador.yml); fi
   if [ "${SINGLE_SERVER:-0}" = "1" ]; then
     # #2099: o overlay do proxy da hospedagem entra também no single-server.
     case "${REVERSE_PROXY:-caddy}" in
@@ -68,6 +84,9 @@ dc_files() {
   fi
   if rede_do_supabase_ok && [ -f docker-compose.supabase-rede.yml ]; then
     sufixo="${sufixo} -f docker-compose.supabase-rede.yml"
+  fi
+  if [ -n "${LOCAL_PORT:-}" ] && [ -f docker-compose.computador.yml ]; then
+    sufixo="${sufixo} -f docker-compose.computador.yml"
   fi
   if [ "${SINGLE_SERVER:-0}" = "1" ]; then
     case "${REVERSE_PROXY:-caddy}" in
@@ -329,6 +348,8 @@ v_supabase_url() {
     # chamada a /auth/v1/verify logo abaixo, que vale para qualquer host — o
     # que se dispensa aqui é só a suposição de que todo Supabase é o da nuvem.
     https://*) ;;
+    # Instalação neste computador: HTTP em 127.0.0.1, provada pelo gateway interno.
+    http://*) [ -n "${LOCAL_PORT:-}" ] || { echo "$(t "A URL precisa começar com https://. Na nuvem ela fica em Settings > API > Project URL (termina em .supabase.co); num Supabase próprio, é o endereço do seu servidor.")"; return 1; };;
     *supabase.co*) echo "$(t "Cole a URL completa, começando com https:// — ex.: https://abcdefgh.supabase.co")"; return 1;;
     *) echo "$(t "A URL precisa começar com https://. Na nuvem ela fica em Settings > API > Project URL (termina em .supabase.co); num Supabase próprio, é o endereço do seu servidor.")"; return 1;;
   esac
@@ -983,6 +1004,16 @@ for bin in docker git openssl curl; do
   command -v "$bin" >/dev/null 2>&1 || die "$(t "'{1}' não encontrado. Instale antes de continuar." "$bin")"
 done
 docker compose version >/dev/null 2>&1 || die "$(t "'docker compose' (v2) não encontrado.")"
+# O instalador do Docker não autoriza o usuário comum: sem isto, a primeira
+# instalação parava aqui e pedia para abrir outra sessão. `sg` aplica o grupo já.
+if ! docker info >/dev/null 2>&1 && [ "$(id -u)" != 0 ] && [ -z "${ARCANEX_GRUPO_DOCKER:-}" ] \
+  && command -v sudo >/dev/null 2>&1 && command -v sg >/dev/null 2>&1 && sudo docker info >/dev/null 2>&1; then
+  c_ylw "$(t "  Autorizando o usuário {1} a usar o Docker (grupo docker)…" "$(id -un)")"
+  sudo usermod -aG docker "$(id -un)"
+  export ARCANEX_GRUPO_DOCKER=1
+  trap - EXIT
+  exec sg docker -c "$(printf '%q ' bash "$KIT_DIR/install.sh" ${ARGS_ORIGINAIS[@]+"${ARGS_ORIGINAIS[@]}"})"
+fi
 docker info >/dev/null 2>&1 || die "$(t "O daemon do Docker não está rodando (ou seu usuário não tem permissão).")"
 c_grn "$(t "✓ docker, git, openssl, curl ok")"
 
@@ -1047,6 +1078,38 @@ fase 2 "$(t "Suas informações")"
 step "$(t "Configuração")"
 # Se já existe .env, carrega pra não repetir perguntas (idempotência).
 if [ -f .env ]; then load_env .env; c_grn "$(t "✓ .env existente carregado")"; fi
+
+# ── Onde fica o banco ───────────────────────────────────────────────────────
+# As perguntas abaixo supõem uma conta no Supabase e um domínio. Quem copiou o
+# comando do site não tem nenhum dos dois: aqui a pessoa escolhe, e os dois
+# primeiros caminhos seguem no install-single-server.sh, que já instala o banco.
+if [ "$INSTALAR_LOCAL" = 0 ] && [ "$NONINTERACTIVE" = 0 ] && [ -z "${NEXT_PUBLIC_SUPABASE_URL:-}" ] \
+  && [ -z "${SUPABASE_ACCESS_TOKEN:-}" ] && [ ! -f "$PARTIAL_FILE" ]; then
+  printf '\n%s\n\n' "$(t "Onde vai usar o CRM?")"
+  printf '  %s\n' "$(t "[1] Neste computador  — sem domínio e sem criar contas. O mais simples.")"
+  printf '  %s\n' "$(t "[2] Num servidor      — com o seu domínio e HTTPS; o banco fica no mesmo servidor.")"
+  printf '  %s\n\n' "$(t "[3] Já tenho um projeto Supabase, e um domínio.")"
+  while :; do
+    if ! read -r -p "$(t "Escolha (Enter = {1}): " 1)" _onde; then _onde=3; fi
+    case "${_onde:-1}" in
+      1) INSTALAR_LOCAL=1; break ;;
+      2) INSTALAR_LOCAL=2; break ;;
+      3) break ;;
+      *) c_ylw "$(t "Digite 1, 2 ou 3.")" ;;
+    esac
+  done
+  unset _onde
+fi
+if [ "$INSTALAR_LOCAL" != 0 ]; then
+  if ! command -v jq >/dev/null 2>&1; then
+    _como_root=""; [ "$(id -u)" = 0 ] || _como_root="sudo"
+    $_como_root apt-get update -qq && $_como_root apt-get install -y -qq jq \
+      || die "$(t "'{1}' não encontrado. Instale antes de continuar." jq)"
+  fi
+  trap - EXIT
+  if [ "$INSTALAR_LOCAL" = 1 ]; then exec bash "$KIT_DIR/install-single-server.sh" --local; fi
+  exec bash "$KIT_DIR/install-single-server.sh"
+fi
 # Respostas guardadas de uma tentativa que não chegou ao fim. Carregam DEPOIS do
 # .env de propósito: se as duas fontes têm a chave, a mais recente é esta.
 if [ -f "$PARTIAL_FILE" ]; then
@@ -1556,8 +1619,8 @@ else
 fi
 
 # Derivados
-NEXT_PUBLIC_APP_URL="https://${DOMAIN}"
-NEXT_PUBLIC_ADMIN_URL="https://${DOMAIN}"
+NEXT_PUBLIC_APP_URL="$(url_do_app)"
+NEXT_PUBLIC_ADMIN_URL="$NEXT_PUBLIC_APP_URL"
 
 # ── 4. Geração de segredos (idempotente: só gera o que falta) ────────────────
 step "$(t "Gerando segredos")"
@@ -1838,6 +1901,7 @@ esac
   # truncamento: sem estas linhas, o update seguinte perderia o override do
   # compose e o Caddy voltaria ao Caddyfile sem o Supabase. Vazio/0 = modo comum.
   envq SINGLE_SERVER "${SINGLE_SERVER:-0}"
+  envq LOCAL_PORT "${LOCAL_PORT:-}"
   envq SINGLE_SERVER_NETWORK "${SINGLE_SERVER_NETWORK:-}"
   envq PSQL_DOCKER_NETWORK "${PSQL_DOCKER_NETWORK:-}"
   envq SUPABASE_INTERNAL_URL "${SUPABASE_INTERNAL_URL:-}"
@@ -2025,6 +2089,9 @@ c_grn "$(t "✓ .env escrito (permissão 600)")"
 
 # ── 6. Checagem de DNS ──────────────────────────────────────────────────────
 fase 3 "$(t "Banco de dados e domínio")"
+if [ -n "${LOCAL_PORT:-}" ]; then
+  c_grn "$(t "✓ instalação neste computador: não precisa de domínio")"
+else
 step "$(t "Conferindo DNS de {1}" "$DOMAIN")"
 public_ip="$(curl -fsS --max-time 8 https://api.ipify.org 2>/dev/null || echo '')"
 # Um domínio pode ter A (IPv4) e AAAA (IPv6) ao mesmo tempo, e o resolver não
@@ -2063,6 +2130,7 @@ else
         ;;
     esac
   done
+fi
 fi
 
 # ── 7. Aplica o schema (baseline) no Supabase — via container postgres ───────
@@ -2721,8 +2789,8 @@ $(c_grn "═══════════════════════�
 $(pendencia_dos_emails)
 $(pendencia_do_email)
 $(pendencia_da_ia)
-  1. $(t "Acesse:")  https://${DOMAIN}
-     $(t "(o SSL leva ~1min pra emitir no primeiro acesso)")
+  1. $(t "Acesse:")  $(url_do_app)
+     $([ -n "${LOCAL_PORT:-}" ] && t "(só abre neste computador)" || t "(o SSL leva ~1min pra emitir no primeiro acesso)")
 
   2. $(t "Faça login com:")
        $(t "e-mail:") ${OWNER_EMAIL}

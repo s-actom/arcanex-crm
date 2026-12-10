@@ -292,6 +292,11 @@ unset _arcanex_chamador
 #
 # Todo `docker compose` do kit passa por aqui: com proxy externo, um comando sem
 # o override subiria o Caddy e ele iria bater de frente com o proxy da hospedagem.
+# O endereço público do CRM: HTTPS no domínio, ou HTTP na porta local quando a
+# instalação é só deste computador (LOCAL_PORT). Gêmea em install.sh e _common.sh.
+url_do_app() {
+  if [ -n "${LOCAL_PORT:-}" ]; then printf 'http://%s:%s' "$DOMAIN" "$LOCAL_PORT"; else printf 'https://%s' "$DOMAIN"; fi
+}
 dc() {
   # Overlay da CA do Supabase (#829): só com a variável declarada, o arquivo da
   # CA existindo no disco (ca_do_supabase_ok) E o overlay no MESMO checkout — o
@@ -303,6 +308,8 @@ dc() {
   # Rede do Supabase self-hosted no MESMO host: sem este overlay o compose recria
   # app/worker/scheduler só nas redes do CRM e `supabase-db` deixa de resolver.
   if rede_do_supabase_ok && [ -f docker-compose.supabase-rede.yml ]; then ca+=(-f docker-compose.supabase-rede.yml); fi
+  # Instalação neste computador (LOCAL_PORT no .env): HTTP só em 127.0.0.1, sem domínio.
+  if [ -n "${LOCAL_PORT:-}" ] && [ -f docker-compose.computador.yml ]; then ca+=(-f docker-compose.computador.yml); fi
   if [ "${SINGLE_SERVER:-0}" = "1" ]; then
     # #2099: o single-server também respeita o proxy da hospedagem. Os dois
     # ramos eram `if SINGLE_SERVER` → return ANTES do seletor, então o
@@ -338,6 +345,9 @@ dc_files() {
   fi
   if rede_do_supabase_ok && [ -f docker-compose.supabase-rede.yml ]; then
     sufixo="${sufixo} -f docker-compose.supabase-rede.yml"
+  fi
+  if [ -n "${LOCAL_PORT:-}" ] && [ -f docker-compose.computador.yml ]; then
+    sufixo="${sufixo} -f docker-compose.computador.yml"
   fi
   if [ "${SINGLE_SERVER:-0}" = "1" ]; then
     # #2099: mesma junção de dc() — a lista de -f tem de bater com o que dc()

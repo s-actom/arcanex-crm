@@ -1,0 +1,13 @@
+# Instalação neste computador: sem domínio, sem certificado e sem porta aberta
+# para a rede. O Caddy atende HTTP na MESMA porta por fora e por dentro, para
+# http://crm.localhost:<porta> valer no navegador e também entre os serviços
+# (o apelido ${DOMAIN} do docker-compose.single-server.yml aponta para o Caddy).
+#
+# Quem inclui: dc() do kit, só com LOCAL_PORT no .env
+# (bash selfhost-kit/install.sh --local).
+services:
+  caddy:
+    ports: !override
+      - "127.0.0.1:${LOCAL_PORT}:${LOCAL_PORT}"
+    environment:
+      DOMAIN: "http://${DOMAIN}:${LOCAL_PORT}"
