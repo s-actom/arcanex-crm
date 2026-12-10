@@ -39,7 +39,12 @@ preflight_supabase_da_ref() ( # <self-hosted/vX.Y.Z> <linux/platform>
       printf 'Referência de imagem do Supabase inválida ou mutável: %s\n' "$imagem" >&2
       return 1
     fi
-    if ! manifesto_tem_plataforma "$imagem" "$plataforma"; then
+    local rc=0
+    manifesto_tem_plataforma "$imagem" "$plataforma" || rc=$?
+    if [ "$rc" = 2 ]; then
+      printf 'O Docker Hub não respondeu. Ele limita os downloads por hora em cada ligação à internet.\nEspere uma hora e rode o mesmo comando, ou entre com uma conta gratuita: docker login. Nada foi instalado.\n' >&2
+      return 1
+    elif [ "$rc" != 0 ]; then
       printf 'Imagem do Supabase %s não oferece %s. Nada foi instalado.\n' "$imagem" "$plataforma" >&2
       return 1
     fi
