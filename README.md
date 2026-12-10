@@ -126,9 +126,11 @@ powershell -ExecutionPolicy Bypass -File "$env:TEMP\arcanex-crm.ps1" -Uninstall
 
 | System | Status on December 10, 2026 |
 | --- | --- |
-| Ubuntu 24.04, arm64 | Installed and used on a clean virtual machine |
-| macOS on Apple Silicon | Installed, used and removed on a real Mac (macOS 27) |
-| macOS on Intel, Windows 10 and 11 | Written, not yet verified on a real computer |
+| Ubuntu 22.04 and 24.04, amd64 and arm64, including Ubuntu Desktop | Installed and used on clean machines, beside ARCANEX Voice. Removed and reinstalled on Ubuntu Desktop |
+| macOS 27 on Apple Silicon | Installed, used and removed on a real Mac, beside ARCANEX Voice |
+| Windows Server 2025 (amd64, WSL2) | Installed, used, restarted and removed on real Windows, beside ARCANEX Voice |
+| Windows 11 | The first step, turning on WSL2, was verified. The rest uses the same steps as Windows Server 2025 and is not yet verified |
+| Windows 10 and macOS on Intel | Not yet verified |
 
 ## Documentation
 
