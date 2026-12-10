@@ -7,19 +7,6 @@ The public release line starts at `1.0.0`.
 
 ## [Unreleased]
 
-### Added
-
-- Install on a personal computer without a domain or a Supabase account:
-  `selfhost-kit/install.sh --local` on Linux, `selfhost-kit/mac.sh` on macOS and
-  `selfhost-kit/windows.ps1` on Windows.
-- English in the command-line installer.
-
-### Fixed
-
-- A first installation no longer stops after installing Docker, or when Docker
-  Hub limits downloads without saying so.
-- Quotes in the first administrator's password no longer break the installation.
-
 ### Planned
 
 - Complete English operator/developer documentation.
