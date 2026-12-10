@@ -25,6 +25,9 @@ readonly DISCO_MINIMO_KB=41943040
 # shellcheck source=_common.sh
 source "$KIT_DIR/_common.sh"
 source "$KIT_DIR/_supabase-images.sh"
+# Idioma da CLI (t()): herdado do install.sh (ARCANEX_IDIOMA_CLI exportado) ou do
+# .env desta pasta. Nunca pergunta aqui; sem nada guardado segue em pt-BR, como sempre.
+REPO_DIR="$ROOT_DIR" NONINTERACTIVE=1 perguntar_idioma_cli
 # SUPABASE_REF vem do _common.sh: o update.sh leva quem já instalou até ela.
 # O SHA-256 é do setup.sh DESSA ref — bump de uma exige o da outra.
 readonly SUPABASE_SETUP_URL="https://raw.githubusercontent.com/supabase/supabase/${SUPABASE_REF}/docker/setup.sh"
@@ -37,13 +40,16 @@ SINGLE_SERVER_NETWORK="$(nome_do_projeto_atual)_supabase"
 
 usage() {
   cat <<'EOF'
-Uso: bash selfhost-kit/install-single-server.sh [--domain DOMINIO]
+Uso: bash selfhost-kit/install-single-server.sh [--domain DOMINIO | --local]
                                                     [--substituir-supabase-da-nuvem]
 
 Instala na mesma VPS:
   - Supabase self-hosted oficial (Postgres 17, Auth, REST, Realtime e Storage);
   - app, worker, scheduler, WAHA, Redis/SRH e Caddy;
   - HTTPS e roteamento por um unico dominio.
+
+--local instala so neste computador: http://crm.localhost:3090, sem dominio,
+sem certificado e sem porta aberta para a rede (CRM_LOCAL_PORT troca a porta).
 
 Sem --domain, pergunta somente o dominio. Administrador, senha e todos os
 segredos sao gerados automaticamente. A IA nasce desativada e pode ser
@@ -95,23 +101,28 @@ supabase_da_nuvem_no_env() {
 avisar_se_falta_disco() {  # 0 sempre; aviso na tela quando mede e falta
   local livre
   if ! livre="$(espaco_livre_kb "$ROOT_DIR")"; then
-    c_ylw "⚠ não consegui medir o espaço livre em disco (df falhou) — sigo sem a checagem de espaço."
+    c_ylw "$(t "⚠ não consegui medir o espaço livre em disco (df falhou) — sigo sem a checagem de espaço.")"
     return 0
   fi
   if (( livre < DISCO_MINIMO_KB )); then
-    c_ylw "⚠ O modo single-server baixa cerca de 9 GB de imagens do Supabase e recomenda uns $(kb_em_gb "$DISCO_MINIMO_KB") livres em disco. Esta VPS tem aproximadamente $(kb_em_gb "$livre"). Sigo assim mesmo; se o download falhar, libere espaço antes de repetir."
+    c_ylw "$(t "⚠ O modo single-server baixa cerca de 9 GB de imagens do Supabase e recomenda uns {1} livres em disco. Esta VPS tem aproximadamente {2}. Sigo assim mesmo; se o download falhar, libere espaço antes de repetir." "$(kb_em_gb "$DISCO_MINIMO_KB")" "$(kb_em_gb "$livre")")"
   fi
   return 0
 }
 
 domain="${DOMAIN:-}"
+local_port=""
 substituir_nuvem="${SUBSTITUIR_SUPABASE_NUVEM:-0}"
 while (($#)); do
   case "$1" in
     --domain)
       shift
-      (($#)) || die "--domain exige um dominio."
+      (($#)) || die "$(t "--domain exige um dominio.")"
       domain="$1"
+      ;;
+    --local)
+      domain="crm.localhost"
+      local_port="${CRM_LOCAL_PORT:-3090}"
       ;;
     --substituir-supabase-da-nuvem)
       substituir_nuvem=1
@@ -130,36 +141,53 @@ done
 # fim deste script troca NEXT_PUBLIC_SUPABASE_URL pelo Supabase local, que nasce
 # vazio — o CRM subiria sem nenhum dado. Só segue com a saída explícita.
 if [[ "$substituir_nuvem" != "1" ]] && supabase_da_nuvem_no_env "$ROOT_DIR/.env"; then
-  die "Esta instalação usa o Supabase da nuvem ($(ler_env "$ROOT_DIR/.env" NEXT_PUBLIC_SUPABASE_URL)): os seus dados estão lá.
+  die "$(t "Esta instalação usa o Supabase da nuvem ({1}): os seus dados estão lá.
 Seguir com o instalador single-server ligaria o CRM a um banco NOVO e VAZIO nesta VPS.
 Para trazer os dados para esta VPS, siga a migração: https://github.com/s-actom/arcanex-crm/issues/5433
 Para descartar o Supabase da nuvem e começar do zero, rode de novo com --substituir-supabase-da-nuvem (ou SUBSTITUIR_SUPABASE_NUVEM=1).
-Nada foi alterado."
+Nada foi alterado." "$(ler_env "$ROOT_DIR/.env" NEXT_PUBLIC_SUPABASE_URL)")"
 fi
 
+# Reinstalar a mesma pasta mantem o modo e a porta que ela ja usa.
+if [[ -f "$ROOT_DIR/.env" ]]; then
+  salvo="$(ler_env "$ROOT_DIR/.env" CRM_LOCAL_PORT)"
+  if [[ -n "$salvo" && ( -z "$domain" || -n "$local_port" ) ]]; then
+    domain="$(ler_env "$ROOT_DIR/.env" DOMAIN)"; local_port="$salvo"
+  fi
+fi
+# --local numa instalacao com dominio tiraria o site do ar: recusa antes de tocar em algo.
+if [[ -n "$local_port" && -f "$ROOT_DIR/.env" && -z "$(ler_env "$ROOT_DIR/.env" CRM_LOCAL_PORT)" ]]; then
+  salvo="$(ler_env "$ROOT_DIR/.env" DOMAIN)"
+  [[ -z "$salvo" || "$salvo" == "$domain" ]] \
+    || die "$(t "Esta pasta ja tem um CRM instalado no dominio {1}. Para outra instalacao, use outra pasta. Nada foi alterado." "$salvo")"
+fi
+if [[ -n "$local_port" ]]; then
+  [[ "$local_port" =~ ^[1-9][0-9]{3,4}$ ]] && (( local_port >= 1024 && local_port <= 65535 )) \
+    || die "$(t "CRM_LOCAL_PORT invalida ('{1}'): use um numero entre 1024 e 65535." "$local_port")"
+fi
 if [[ -z "$domain" ]]; then
-  read -r -p "Dominio do CRM (ex: crm.suaempresa.com.br): " domain
+  read -r -p "$(t "Dominio do CRM (ex: crm.suaempresa.com.br): ")" domain
 fi
 domain="$(printf '%s' "$domain" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
-validar_dominio "$domain" || die "Dominio invalido. Informe somente o host, sem https:// nem caminho."
+validar_dominio "$domain" || die "$(t "Dominio invalido. Informe somente o host, sem https:// nem caminho.")"
 # A porta do gateway do Supabase no host (loopback). O padrão da ref é 8000, que
 # num Coolify é a do painel. Validada aqui, antes de baixar qualquer coisa; é
 # gravada no .env do Supabase mais abaixo, porque o dc_supabase roda com `env -i`
 # e só lê de lá — e é de lá que o update.sh a herda.
 if [[ -n "${API_GW_HTTP_PORT:-}" ]]; then
   [[ "$API_GW_HTTP_PORT" =~ ^[1-9][0-9]{3,4}$ ]] && (( API_GW_HTTP_PORT >= 1024 && API_GW_HTTP_PORT <= 65535 )) \
-    || die "API_GW_HTTP_PORT inválida ('${API_GW_HTTP_PORT}'): use um número entre 1024 e 65535, por exemplo 8001."
+    || die "$(t "API_GW_HTTP_PORT inválida ('{1}'): use um número entre 1024 e 65535, por exemplo 8001." "$API_GW_HTTP_PORT")"
 fi
 
-command -v docker >/dev/null 2>&1 || die "Docker nao esta instalado. Rode primeiro ubuntu-production-installer.sh."
-docker info >/dev/null 2>&1 || die "Nao foi possivel acessar o daemon Docker."
-command -v curl >/dev/null 2>&1 || die "curl nao encontrado."
-command -v jq >/dev/null 2>&1 || die "jq nao encontrado."
-command -v openssl >/dev/null 2>&1 || die "openssl nao encontrado."
+command -v docker >/dev/null 2>&1 || die "$(t "Docker nao esta instalado. Rode primeiro ubuntu-production-installer.sh.")"
+docker info >/dev/null 2>&1 || die "$(t "Nao foi possivel acessar o daemon Docker.")"
+command -v curl >/dev/null 2>&1 || die "$(t "curl nao encontrado.")"
+command -v jq >/dev/null 2>&1 || die "$(t "jq nao encontrado.")"
+command -v openssl >/dev/null 2>&1 || die "$(t "openssl nao encontrado.")"
 
 mem_kb="$(awk '/MemTotal:/ {print $2}' /proc/meminfo)"
 if [[ "${mem_kb:-0}" -lt "$RAM_MINIMA_KB" && "${SINGLE_SERVER_ALLOW_LOW_MEMORY:-0}" != "1" ]]; then
-  die "O modo single-server exige pelo menos 4 GB de RAM e recomenda 8 GB. Esta VPS tem aproximadamente $((mem_kb / 1024)) MB."
+  die "$(t "O modo single-server exige pelo menos 4 GB de RAM e recomenda 8 GB. Esta VPS tem aproximadamente {1} MB." "$((mem_kb / 1024))")"
 fi
 
 # Disco depois da RAM e ANTES do primeiro download de imagem (o `dc_supabase up`
@@ -178,15 +206,15 @@ if [[ -z "$_rp_cloudflared" && -f "$ROOT_DIR/.env" ]]; then
   _rp_cloudflared="$(ler_env "$ROOT_DIR/.env" REVERSE_PROXY)"
 fi
 if [[ "$_rp_cloudflared" == "cloudflared" ]]; then
-  die "O modo single-server não suporta REVERSE_PROXY=cloudflared: as APIs do Supabase dependem do Caddy. Use o proxy padrão (Caddy), ou o Cloudflare Tunnel apenas com o Supabase na nuvem."
+  die "$(t "O modo single-server não suporta REVERSE_PROXY=cloudflared: as APIs do Supabase dependem do Caddy. Use o proxy padrão (Caddy), ou o Cloudflare Tunnel apenas com o Supabase na nuvem.")"
 fi
 unset _rp_cloudflared
 
 # Invariante 8 (docs/doctrine/packaging.md), ANTES de baixar ou subir qualquer
 # coisa: uma segunda árvore do CRM na VPS não sobe um Supabase por cima do da
 # primeira, nem deixa um Supabase órfão para o install.sh recusar depois.
-recusar_projeto_de_outra_arvore || die "Instalação interrompida para não derrubar o CRM que já está no ar nesta VPS."
-recusar_supabase_de_outra_arvore || die "Instalação interrompida para não derrubar o Supabase de outra instalação nesta VPS."
+recusar_projeto_de_outra_arvore || die "$(t "Instalação interrompida para não derrubar o CRM que já está no ar nesta VPS.")"
+recusar_supabase_de_outra_arvore || die "$(t "Instalação interrompida para não derrubar o Supabase de outra instalação nesta VPS.")"
 
 # ARM64: os dois conjuntos são sondados ANTES de .runtime, rede, credenciais e
 # setup. Uma WAHA personalizada (inclusive Plus) vinda do .env existente é
@@ -195,27 +223,27 @@ recusar_supabase_de_outra_arvore || die "Instalação interrompida para não der
 plataforma="$(plataforma_oci_do_host "$(uname -m 2>/dev/null || true)" 2>/dev/null || true)"
 if [[ "$plataforma" = linux/arm64 ]]; then
   if [[ -f "$ROOT_DIR/.env" ]]; then load_env "$ROOT_DIR/.env"; fi
-  step "Conferindo imagens publicadas do CRM, WAHA e Supabase para $plataforma"
+  step "$(t "Conferindo imagens publicadas do CRM, WAHA e Supabase para {1}" "$plataforma")"
   release_tag="$(ultima_release_estavel)"
   [[ "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
-    || die "Não encontrei release numérica publicada; nenhuma parte do Supabase foi criada."
+    || die "$(t "Não encontrei release numérica publicada; nenhuma parte do Supabase foi criada.")"
   waha_efetiva="${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}"
   preflight_instalacao "${release_tag#v}" "$plataforma" "$waha_efetiva" \
-    || die "Imagens do CRM ou WAHA incompletas para $plataforma; nenhuma parte do Supabase foi criada."
+    || die "$(t "Imagens do CRM ou WAHA incompletas para {1}; nenhuma parte do Supabase foi criada." "$plataforma")"
   preflight_supabase_da_ref "$SUPABASE_REF" "$plataforma" \
-    || die "Imagens do Supabase incompletas para $plataforma; nenhuma parte foi criada."
+    || die "$(t "Imagens do Supabase incompletas para {1}; nenhuma parte foi criada." "$plataforma")"
 fi
 
 mkdir -p "$RUNTIME_DIR"
 chmod 700 "$RUNTIME_DIR"
 
 if [[ ! -f "$SUPABASE_DIR/.env" ]]; then
-  step "Preparando o Supabase self-hosted ${SUPABASE_REF}"
+  step "$(t "Preparando o Supabase self-hosted {1}" "$SUPABASE_REF")"
   setup_tmp="$(mktemp)"
   trap 'rm -f "${setup_tmp:-}"' EXIT
   curl -fsSL --max-time 30 "$SUPABASE_SETUP_URL" -o "$setup_tmp"
   checksum="$(sha256sum "$setup_tmp" | awk '{print $1}')"
-  [[ "$checksum" == "$SUPABASE_SETUP_SHA256" ]] || die "O instalador oficial do Supabase nao passou na verificacao SHA-256."
+  [[ "$checksum" == "$SUPABASE_SETUP_SHA256" ]] || die "$(t "O instalador oficial do Supabase nao passou na verificacao SHA-256.")"
   # O setup.sh oficial imprime NOME=valor de cada segredo que gera (service_role,
   # JWT_SECRET, senha do Postgres): a saída inteira vai para um arquivo que só o
   # root lê, e a tela recebe só os passos (`===>`), ao vivo.
@@ -227,7 +255,7 @@ if [[ ! -f "$SUPABASE_DIR/.env" ]]; then
   # a causa. Quem protege os segredos é o .runtime 700, criado acima.
   (umask 022 && cd "$ROOT_DIR" && sh "$setup_tmp" -y --skip-deps --ref "$SUPABASE_REF" --project-dir ".runtime/supabase") 2>&1 \
     | tee "$setup_log" | { grep --line-buffered '^===>' || true; } \
-    || die "O instalador oficial do Supabase falhou. A saída completa está em $setup_log (contém as chaves geradas; não compartilhe)."
+    || die "$(t "O instalador oficial do Supabase falhou. A saída completa está em {1} (contém as chaves geradas; não compartilhe)." "$setup_log")"
   rm -f "$setup_tmp"
   trap - EXIT
 fi
@@ -237,10 +265,11 @@ docker network inspect "$SINGLE_SERVER_NETWORK" >/dev/null 2>&1 \
   || docker network create "$SINGLE_SERVER_NETWORK" >/dev/null
 
 supabase_env="$SUPABASE_DIR/.env"
-set_env_var "$supabase_env" SUPABASE_PUBLIC_URL "https://${domain}"
-set_env_var "$supabase_env" API_EXTERNAL_URL "https://${domain}/auth/v1"
-set_env_var "$supabase_env" SITE_URL "https://${domain}"
-set_env_var "$supabase_env" ADDITIONAL_REDIRECT_URLS "https://${domain}/auth/confirm,https://${domain}/**"
+app_url="$(DOMAIN="$domain" CRM_LOCAL_PORT="$local_port" url_do_app)"
+set_env_var "$supabase_env" SUPABASE_PUBLIC_URL "${app_url}"
+set_env_var "$supabase_env" API_EXTERNAL_URL "${app_url}/auth/v1"
+set_env_var "$supabase_env" SITE_URL "${app_url}"
+set_env_var "$supabase_env" ADDITIONAL_REDIRECT_URLS "${app_url}/auth/confirm,${app_url}/**"
 # ── E-mails de acesso: o GoTrue busca o MOLDE no app (#2109) ────────────────
 # A função mora no _common.sh porque o update.sh também a chama, para quem
 # instalou antes deste conserto (o porquê está lá). A base é a INTERNA do app,
@@ -296,7 +325,7 @@ if [ "${REVERSE_PROXY:-caddy}" = "traefik" ]; then
   # qualquer bridge.
   if [ -n "${TRAEFIK_NETWORK:-}" ]; then
     docker network inspect "$TRAEFIK_NETWORK" >/dev/null 2>&1 \
-      || die "A rede Docker '${TRAEFIK_NETWORK}' (TRAEFIK_NETWORK) não existe. Confira o nome da rede do seu proxy com: docker network ls"
+      || die "$(t "A rede Docker '{1}' (TRAEFIK_NETWORK) não existe. Confira o nome da rede do seu proxy com: docker network ls" "$TRAEFIK_NETWORK")"
     cp "$KIT_DIR/supabase-single-server.traefik.yml" "$SUPABASE_DIR/docker-compose.arcanex-traefik.yml"
     set_env_var "$supabase_env" TRAEFIK_NETWORK "$TRAEFIK_NETWORK"
     compose_file="${compose_file}:docker-compose.arcanex-traefik.yml"
@@ -312,14 +341,14 @@ set_env_var "$supabase_env" COMPOSE_PROJECT_NAME "$(projeto_do_supabase)"
 [[ -n "${API_GW_HTTP_PORT:-}" ]] && set_env_var "$supabase_env" API_GW_HTTP_PORT "$API_GW_HTTP_PORT"
 gw_port="$(ler_env "$supabase_env" API_GW_HTTP_PORT)"
 
-step "Subindo o Supabase local"
+step "$(t "Subindo o Supabase local")"
 dc_supabase up -d --wait
 
 anon_key="$(ler_env "$supabase_env" ANON_KEY)"
 service_key="$(ler_env "$supabase_env" SERVICE_ROLE_KEY)"
 postgres_password="$(ler_env "$supabase_env" POSTGRES_PASSWORD)"
 [[ -n "$anon_key" && -n "$service_key" && -n "$postgres_password" ]] \
-  || die "O Supabase nao gerou ANON_KEY, SERVICE_ROLE_KEY ou POSTGRES_PASSWORD."
+  || die "$(t "O Supabase nao gerou ANON_KEY, SERVICE_ROLE_KEY ou POSTGRES_PASSWORD.")"
 postgres_password_uri="$(jq -rn --arg value "$postgres_password" '$value|@uri')"
 
 if [[ -f "$CREDENTIALS_FILE" ]]; then
@@ -328,6 +357,27 @@ if [[ -f "$CREDENTIALS_FILE" ]]; then
 else
   owner_email="admin@${domain}"
   owner_password="$(openssl rand -hex 16)"
+  # Num computador quem instala e quem usa: escolhe a conta aqui. Uma senha gerada ficaria
+  # num arquivo dentro da maquina virtual, fora do alcance de quem usa Mac ou Windows.
+  if [[ -n "$local_port" && -t 0 ]]; then
+    while :; do
+      read -r -p "$(t "O seu e-mail para entrar no CRM: ")" resposta
+      # O Auth guarda o e-mail em minusculas, e o passo do admin compara o texto exato.
+      resposta="$(printf '%s' "$resposta" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+      if [[ "$resposta" =~ ^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$ ]]; then owner_email="$resposta"; break; fi
+      c_ylw "$(t "Escreva um e-mail valido, por exemplo ana@empresa.com.")"
+    done
+    while :; do
+      IFS= read -r -s -p "$(t "Crie uma senha, minimo 8 caracteres: ")" resposta; echo
+      if (( ${#resposta} < 8 )); then c_ylw "$(t "A senha precisa de pelo menos 8 caracteres.")"; continue; fi
+      if (( $(printf '%s' "$resposta" | wc -c) > 72 )); then c_ylw "$(t "Use no maximo 72 caracteres.")"; continue; fi
+      case "$resposta" in *[\"\'\\]*) c_ylw "$(t "Use uma senha sem aspas nem barra invertida.")"; continue;; esac
+      IFS= read -r -s -p "$(t "Repita a senha: ")" confirmacao; echo
+      if [[ "$resposta" == "$confirmacao" ]]; then owner_password="$resposta"; break; fi
+      c_ylw "$(t "As senhas nao coincidem. Tente de novo.")"
+    done
+    unset resposta confirmacao
+  fi
   umask 077
   {
     printf 'OWNER_EMAIL=%s\n' "$owner_email"
@@ -339,6 +389,7 @@ fi
 [[ -f "$ROOT_DIR/.env" ]] || { umask 077; : > "$ROOT_DIR/.env"; chmod 600 "$ROOT_DIR/.env"; }
 app_env="$ROOT_DIR/.env"
 set_env_var "$app_env" DOMAIN "$domain"
+set_env_var "$app_env" CRM_LOCAL_PORT "$local_port"
 set_env_var "$app_env" ACME_EMAIL "admin@${domain}"
 # #2099: quem ja tem um proxy reverso proprio nas portas 80/443 (a topologia
 # que o unico_traefik() do kit documenta) exporta REVERSE_PROXY=traefik antes de
@@ -350,7 +401,7 @@ set_env_var "$app_env" SINGLE_SERVER 1
 set_env_var "$app_env" SINGLE_SERVER_NETWORK "$SINGLE_SERVER_NETWORK"
 set_env_var "$app_env" PSQL_DOCKER_NETWORK "$SINGLE_SERVER_NETWORK"
 set_env_var "$app_env" SUPABASE_INTERNAL_URL "http://127.0.0.1:${gw_port:-8000}"
-set_env_var "$app_env" NEXT_PUBLIC_SUPABASE_URL "https://${domain}"
+set_env_var "$app_env" NEXT_PUBLIC_SUPABASE_URL "$app_url"
 set_env_var "$app_env" NEXT_PUBLIC_SUPABASE_ANON_KEY "$anon_key"
 set_env_var "$app_env" SUPABASE_SERVICE_ROLE_KEY "$service_key"
 set_env_var "$app_env" SUPABASE_DB_URL "postgresql://postgres:${postgres_password_uri}@supabase-db:5432/postgres"
@@ -358,14 +409,14 @@ set_env_var "$app_env" SUPABASE_DB_URL "postgresql://postgres:${postgres_passwor
 # publicada das TRES imagens e grava numero de versao (nunca tag movel).
 set_env_var "$app_env" OWNER_EMAIL "$owner_email"
 set_env_var "$app_env" OWNER_PASSWORD "$owner_password"
-set_env_var "$app_env" APP_NAME Arcanex CRM
-set_env_var "$app_env" APP_LOCALE pt-BR
+set_env_var "$app_env" APP_NAME "Arcanex CRM"
+set_env_var "$app_env" APP_LOCALE "${APP_LOCALE:-${ARCANEX_IDIOMA_CLI:-pt-BR}}"
 # IA: nenhuma chave e gravada, entao ela nasce sem credencial (desligada) e o
 # fim do install.sh aponta o caminho em IA > Credenciais. Chaves NAO sao
 # zeradas: re-rodar este script nao pode apagar uma chave posta depois.
 set_env_var "$app_env" SENTRY_DSN off
 
-step "Configurando o CRM sem perguntas adicionais"
+step "$(t "Configurando o CRM sem perguntas adicionais")"
 cd "$ROOT_DIR"
 bash "$KIT_DIR/install.sh" --yes
 
@@ -391,19 +442,21 @@ fi
 load_env "$app_env"
 if sincronizar_smtp_do_gotrue; then
   dc_supabase up -d --no-deps auth
-  aviso_email="O e-mail de acesso (senha, cadastro) sai pelo SMTP configurado no CRM."
+  aviso_email="$(t "O e-mail de acesso (senha, cadastro) sai pelo SMTP configurado no CRM.")"
 else
-  aviso_email="ATENCAO: sem SMTP, 'esqueci a senha' e a confirmacao de cadastro NAO enviam e-mail.
-Configure em /admin/email e rode bash selfhost-kit/update.sh (ele roda mesmo sem versao nova) - e ele que leva o SMTP ao servico de login."
+  aviso_email="$(t "ATENCAO: sem SMTP, 'esqueci a senha' e a confirmacao de cadastro NAO enviam e-mail.
+Configure em /admin/email e rode bash selfhost-kit/update.sh (ele roda mesmo sem versao nova) - e ele que leva o SMTP ao servico de login.")"
 fi
 
 cat <<EOF
 
-Credenciais iniciais (arquivo protegido com permissao 600):
-  usuario: ${owner_email}
-  arquivo: ${CREDENTIALS_FILE} (OWNER_PASSWORD)
+$(t "Abra no navegador:") ${app_url}
 
-Supabase, banco, Auth, APIs, CRM, WhatsApp, Redis e proxy estao nesta VPS.
-A IA inicia desativada; configure um provedor depois em Agente de IA.
+$(t "Credenciais iniciais (arquivo protegido com permissao 600):")
+  $(t "usuario:") ${owner_email}
+  $(t "arquivo:") ${CREDENTIALS_FILE} (OWNER_PASSWORD)
+
+$(t "Supabase, banco, Auth, APIs, CRM, WhatsApp, Redis e proxy estao nesta VPS.")
+$(t "A IA inicia desativada; configure um provedor depois em Agente de IA.")
 ${aviso_email}
 EOF

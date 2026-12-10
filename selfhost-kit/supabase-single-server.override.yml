@@ -154,6 +154,10 @@ services:
     # O kit fala com o Postgres pela rede privada; porta no host só colidiria
     # com outro Postgres/Supabase da VPS.
     ports: !reset []
+    # A imagem faz `ulimit -n 100000` ao arrancar e morre em ciclo onde o limite do
+    # sistema é menor. O Docker corre como root e pode dar esse limite ao contêiner.
+    ulimits:
+      nofile: {soft: 100000, hard: 100000}
 
 networks:
   arcanex_private:

@@ -35,3 +35,6 @@ evidence
 # backup.sh os grava ao lado do código na VPS, e o `COPY . .` os levaria para
 # dentro da imagem.
 backups
+
+# Supabase local do single-server: senha do admin, chaves e os arquivos do banco.
+.runtime

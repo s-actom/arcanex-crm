@@ -54,17 +54,34 @@ manifesto_tem_plataforma() {
   printf '%s %s\n' "$1" "$2" >> "$TMP/probes"
   [ "${TEST_BAD_IMAGE:-}" != "$1" ]
 }
+# As imagens desta máquina não podem decidir o resultado: só TEST_LOCAL conta como já baixada.
+docker() {
+  if [ "${1:-} ${2:-}" = 'image inspect' ]; then
+    [ "${!#}" = "${TEST_LOCAL:-}" ] && printf 'linux/arm64\n'
+    return
+  fi
+  command docker "$@"
+}
 ok() { local name="$1"; shift; "$@" >"$TMP/out" 2>&1 || { echo "✗ $name: $(<"$TMP/out")"; exit 1; }; echo "✓ $name"; }
 reject() { local name="$1"; shift; if "$@" >"$TMP/out" 2>&1; then echo "✗ $name aceito"; exit 1; fi; echo "✓ $name"; }
 
 ok 'as 11 imagens da ref pinada são descobertas do Compose' preflight_supabase_da_ref self-hosted/v0.8.1 linux/arm64
-test "$(wc -l < "$TMP/probes")" = 11 || { echo '✗ não sondou as 11 imagens'; exit 1; }
+test "$(wc -l < "$TMP/probes")" -eq 11 || { echo '✗ não sondou as 11 imagens'; exit 1; }
 grep -q 'supabase/postgres:17.6.1.136 linux/arm64' "$TMP/probes"
+
+: > "$TMP/probes"
+TEST_LOCAL=supabase/postgres:17.6.1.136
+ok 'imagem já baixada não gasta o limite do registro' preflight_supabase_da_ref self-hosted/v0.8.1 linux/arm64
+test "$(wc -l < "$TMP/probes")" -eq 10 || { echo '✗ sondou de novo a imagem local'; exit 1; }
+: > "$TMP/probes"
+preflight_supabase_da_ref self-hosted/v0.8.1 linux/amd64 && grep -q 'supabase/postgres:17.6.1.136 linux/amd64' "$TMP/probes" \
+  || { echo '✗ imagem local de outra plataforma passou sem sonda'; exit 1; }
+unset TEST_LOCAL; : > "$TMP/probes"
 
 printf '  adicional:\n    image: exemplo/novo-servico:1.0.0\n' >> "$TMP/compose.yml"
 : > "$TMP/probes"
 ok 'a 12ª imagem nova é sondada sem lista manual' preflight_supabase_da_ref self-hosted/v0.8.1 linux/arm64
-test "$(wc -l < "$TMP/probes")" = 12 || { echo '✗ a 12ª imagem ficou de fora'; exit 1; }
+test "$(wc -l < "$TMP/probes")" -eq 12 || { echo '✗ a 12ª imagem ficou de fora'; exit 1; }
 grep -q 'exemplo/novo-servico:1.0.0 linux/arm64' "$TMP/probes"
 
 TEST_BAD_IMAGE=exemplo/novo-servico:1.0.0

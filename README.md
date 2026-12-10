@@ -74,9 +74,10 @@ access. [Read the architecture reference](ARCHITECTURE.md).
 
 ## Quick start
 
-Use a Linux server with Docker Compose, a domain and at least 4 GB of RAM
-(8 GB recommended). The installer supports an existing Supabase project or
-Supabase on the same server.
+Use Ubuntu 22.04 or 24.04 with at least 4 GB of RAM (8 GB recommended). The
+installer offers to install Docker and then asks where you will use the CRM: on
+this computer, on a server with your domain, or with an existing Supabase
+project. If `git` is missing, run `sudo apt-get install -y git` first.
 
 ```bash
 git clone https://github.com/s-actom/arcanex-crm.git
@@ -86,6 +87,50 @@ bash selfhost-kit/install.sh
 
 [Read the self-host guide](selfhost-kit/README.md) for prerequisites, versioned
 images, updates, backups and recovery.
+
+## On your own computer
+
+Arcanex CRM also runs on a personal computer, without a domain or a server. It needs no Supabase account: the database is installed with it. It opens at `http://crm.localhost:3090` and only that computer can reach it.
+
+**macOS 13 or later**, Apple Silicon or Intel, 8 GB of memory. Open Terminal and run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/s-actom/arcanex-crm/main/selfhost-kit/mac.sh | bash
+```
+
+**Windows 11, or Windows 10 version 2004 or later**, 8 GB of memory. Open PowerShell and run:
+
+```powershell
+irm https://raw.githubusercontent.com/s-actom/arcanex-crm/main/selfhost-kit/windows.ps1 -OutFile "$env:TEMP\arcanex-crm.ps1"
+powershell -ExecutionPolicy Bypass -File "$env:TEMP\arcanex-crm.ps1"
+```
+
+**Linux desktop** (Ubuntu or Debian): use the commands above and choose "On this computer".
+
+The macOS installer creates a small Linux virtual machine with [Lima](https://lima-vm.io). The Windows installer uses WSL2 and asks for administrator rights and a restart only when WSL2 is off. Both run the same Linux installer, start Arcanex CRM when you sign in and put a shortcut on the Desktop. Run the same command again to resume after an interruption. ARCANEX Voice and Arcanex CRM can run on the same computer, and each one is removed on its own.
+
+To remove Arcanex CRM and all its data, on Linux (from the `arcanex-crm` directory), macOS and Windows, in this order:
+
+```bash
+bash selfhost-kit/uninstall.sh
+```
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/s-actom/arcanex-crm/main/selfhost-kit/mac.sh | bash -s -- --uninstall
+```
+
+```powershell
+irm https://raw.githubusercontent.com/s-actom/arcanex-crm/main/selfhost-kit/windows.ps1 -OutFile "$env:TEMP\arcanex-crm.ps1"
+powershell -ExecutionPolicy Bypass -File "$env:TEMP\arcanex-crm.ps1" -Uninstall
+```
+
+| System | Status on December 10, 2026 |
+| --- | --- |
+| Ubuntu 22.04 and 24.04, amd64 and arm64, including Ubuntu Desktop | Installed and used on clean machines, beside ARCANEX Voice. Removed and reinstalled on Ubuntu Desktop |
+| macOS 27 on Apple Silicon | Installed, used and removed on a real Mac, beside ARCANEX Voice |
+| Windows Server 2025 (amd64, WSL2) | Installed, used, restarted and removed on real Windows, beside ARCANEX Voice |
+| Windows 11 | The first step, turning on WSL2, was verified. The rest uses the same steps as Windows Server 2025 and is not yet verified |
+| Windows 10 and macOS on Intel | Not yet verified |
 
 ## Documentation
 
