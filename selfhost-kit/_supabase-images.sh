@@ -39,6 +39,8 @@ preflight_supabase_da_ref() ( # <self-hosted/vX.Y.Z> <linux/platform>
       printf 'Referência de imagem do Supabase inválida ou mutável: %s\n' "$imagem" >&2
       return 1
     fi
+    # Já baixada numa tentativa anterior: consultar de novo gastaria o limite por hora do Docker Hub.
+    [ "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$imagem" 2>/dev/null)" != "$plataforma" ] || continue
     local rc=0
     manifesto_tem_plataforma "$imagem" "$plataforma" || rc=$?
     if [ "$rc" = 2 ]; then
