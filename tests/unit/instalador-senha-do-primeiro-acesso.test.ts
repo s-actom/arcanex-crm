@@ -68,7 +68,8 @@ describe("senha na conclusão da instalação", () => {
 
   it("mostra só o local da senha no resumo final do próprio single-server", () => {
     const saida = bash(
-      trecho(singleServer, "cat <<EOF\n\nCredenciais iniciais", "\nEOF\n"),
+      // O resumo passa por t(): carrega o _i18n.sh e começa no 1º texto do bloco, "Abra no navegador:".
+      `source "$KIT_DIR/_i18n.sh"\n${trecho(singleServer, 'cat <<EOF\n\n$(t "Abra no navegador:")', "\nEOF\n")}`,
       {
         CREDENTIALS_FILE: "/crm/.runtime/admin-credentials",
         owner_email: "admin@crm.exemplo.com",
