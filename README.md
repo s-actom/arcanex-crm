@@ -109,7 +109,11 @@ powershell -ExecutionPolicy Bypass -File "$env:TEMP\arcanex-crm.ps1"
 
 The macOS installer creates a small Linux virtual machine with [Lima](https://lima-vm.io). The Windows installer uses WSL2 and asks for administrator rights and a restart only when WSL2 is off. Both run the same Linux installer, start Arcanex CRM when you sign in and put a shortcut on the Desktop. Run the same command again to resume after an interruption. ARCANEX Voice and Arcanex CRM can run on the same computer, and each one is removed on its own.
 
-On a Linux desktop, the installer ends by printing the command that removes everything. On macOS and Windows, to remove Arcanex CRM and all its data:
+To remove Arcanex CRM and all its data, on Linux (from the `arcanex-crm` directory), macOS and Windows, in this order:
+
+```bash
+bash selfhost-kit/uninstall.sh
+```
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/s-actom/arcanex-crm/main/selfhost-kit/mac.sh | bash -s -- --uninstall

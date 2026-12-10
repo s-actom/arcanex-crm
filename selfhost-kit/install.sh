@@ -2808,11 +2808,9 @@ senha_no_banner() {
 }
 
 # No single-server o banco é outro projeto Compose, com os dados numa pasta de outro dono:
-# sem isto, "recomeçar" deixava os clientes antigos no disco.
-_apagar_banco=""
-if [ "${SINGLE_SERVER:-0}" = 1 ]; then
-  _apagar_banco=" && docker compose -p $(projeto_do_supabase) down -v && $([ "$(id -u)" = 0 ] || printf 'sudo ')rm -rf .runtime"
-fi
+# só o uninstall.sh apaga os dois e as tarefas agendadas.
+_recomecar="docker compose $(dc_files) down -v && rm -f .env ${MARCA_INSTALACAO_NOME:-.arcanex-instalado}"
+[ "${SINGLE_SERVER:-0}" = 1 ] && _recomecar="bash selfhost-kit/uninstall.sh"
 cat <<DONE
 
 $(c_grn "═══════════════════════════════════════════════════════")
@@ -2854,7 +2852,7 @@ $(telemetria_no_banner)
     $(t "backup:")        bash selfhost-kit/backup.sh
     $(t "trocar config:") bash selfhost-kit/install.sh
                    $(t "(mostra tudo o que você respondeu e deixa corrigir por número)")
-    $(t "recomeçar:")     docker compose $(dc_files) down -v && rm -f .env ${MARCA_INSTALACAO_NOME:-.arcanex-instalado}${_apagar_banco}
+    $(t "recomeçar:")     ${_recomecar}
                    $(t "(derruba tudo; depois rode o install.sh de novo)")
 
 DONE
