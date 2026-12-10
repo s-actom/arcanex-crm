@@ -42,7 +42,7 @@ preflight_supabase_da_ref() ( # <self-hosted/vX.Y.Z> <linux/platform>
     local rc=0
     manifesto_tem_plataforma "$imagem" "$plataforma" || rc=$?
     if [ "$rc" = 2 ]; then
-      printf 'O Docker Hub não respondeu. Ele limita os downloads por hora em cada ligação à internet.\nEspere uma hora e rode o mesmo comando, ou entre com uma conta gratuita: docker login. Nada foi instalado.\n' >&2
+      printf 'O Docker Hub recusou o pedido ou não respondeu. O motivo mais comum é o limite de downloads por hora de cada ligação à internet.\nEspere uma hora e rode o mesmo comando, ou entre com uma conta gratuita: docker login. Nada foi instalado.\n' >&2
       return 1
     elif [ "$rc" != 0 ]; then
       printf 'Imagem do Supabase %s não oferece %s. Nada foi instalado.\n' "$imagem" "$plataforma" >&2

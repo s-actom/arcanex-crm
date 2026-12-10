@@ -49,7 +49,7 @@ Instala na mesma VPS:
   - HTTPS e roteamento por um unico dominio.
 
 --local instala so neste computador: http://crm.localhost:3090, sem dominio,
-sem certificado e sem porta aberta para a rede (LOCAL_PORT troca a porta).
+sem certificado e sem porta aberta para a rede (CRM_LOCAL_PORT troca a porta).
 
 Sem --domain, pergunta somente o dominio. Administrador, senha e todos os
 segredos sao gerados automaticamente. A IA nasce desativada e pode ser
@@ -122,7 +122,7 @@ while (($#)); do
       ;;
     --local)
       domain="crm.localhost"
-      local_port="${LOCAL_PORT:-3090}"
+      local_port="${CRM_LOCAL_PORT:-3090}"
       ;;
     --substituir-supabase-da-nuvem)
       substituir_nuvem=1
@@ -150,14 +150,20 @@ fi
 
 # Reinstalar a mesma pasta mantem o modo e a porta que ela ja usa.
 if [[ -f "$ROOT_DIR/.env" ]]; then
-  salvo="$(ler_env "$ROOT_DIR/.env" LOCAL_PORT)"
+  salvo="$(ler_env "$ROOT_DIR/.env" CRM_LOCAL_PORT)"
   if [[ -n "$salvo" && ( -z "$domain" || -n "$local_port" ) ]]; then
     domain="$(ler_env "$ROOT_DIR/.env" DOMAIN)"; local_port="$salvo"
   fi
 fi
+# --local numa instalacao com dominio tiraria o site do ar: recusa antes de tocar em algo.
+if [[ -n "$local_port" && -f "$ROOT_DIR/.env" && -z "$(ler_env "$ROOT_DIR/.env" CRM_LOCAL_PORT)" ]]; then
+  salvo="$(ler_env "$ROOT_DIR/.env" DOMAIN)"
+  [[ -z "$salvo" || "$salvo" == "$domain" ]] \
+    || die "$(t "Esta pasta ja tem um CRM instalado no dominio {1}. Para outra instalacao, use outra pasta. Nada foi alterado." "$salvo")"
+fi
 if [[ -n "$local_port" ]]; then
   [[ "$local_port" =~ ^[1-9][0-9]{3,4}$ ]] && (( local_port >= 1024 && local_port <= 65535 )) \
-    || die "$(t "LOCAL_PORT invalida ('{1}'): use um numero entre 1024 e 65535." "$local_port")"
+    || die "$(t "CRM_LOCAL_PORT invalida ('{1}'): use um numero entre 1024 e 65535." "$local_port")"
 fi
 if [[ -z "$domain" ]]; then
   read -r -p "$(t "Dominio do CRM (ex: crm.suaempresa.com.br): ")" domain
@@ -259,7 +265,7 @@ docker network inspect "$SINGLE_SERVER_NETWORK" >/dev/null 2>&1 \
   || docker network create "$SINGLE_SERVER_NETWORK" >/dev/null
 
 supabase_env="$SUPABASE_DIR/.env"
-app_url="$(DOMAIN="$domain" LOCAL_PORT="$local_port" url_do_app)"
+app_url="$(DOMAIN="$domain" CRM_LOCAL_PORT="$local_port" url_do_app)"
 set_env_var "$supabase_env" SUPABASE_PUBLIC_URL "${app_url}"
 set_env_var "$supabase_env" API_EXTERNAL_URL "${app_url}/auth/v1"
 set_env_var "$supabase_env" SITE_URL "${app_url}"
@@ -351,17 +357,25 @@ if [[ -f "$CREDENTIALS_FILE" ]]; then
 else
   owner_email="admin@${domain}"
   owner_password="$(openssl rand -hex 16)"
-  # Num computador quem instala e quem usa: pergunta a conta, e Enter aceita a gerada.
+  # Num computador quem instala e quem usa: escolhe a conta aqui. Uma senha gerada ficaria
+  # num arquivo dentro da maquina virtual, fora do alcance de quem usa Mac ou Windows.
   if [[ -n "$local_port" && -t 0 ]]; then
-    read -r -p "$(t "O seu e-mail para entrar no CRM (Enter = {1}): " "$owner_email")" resposta
-    [[ "$resposta" == *@*.* ]] && owner_email="$resposta"
     while :; do
-      read -r -s -p "$(t "Crie uma senha, minimo 8 caracteres (Enter = gerar uma): ")" resposta; echo
-      [[ -z "$resposta" ]] && break
-      if (( ${#resposta} >= 8 )); then owner_password="$resposta"; break; fi
-      c_ylw "$(t "A senha precisa de pelo menos 8 caracteres.")"
+      read -r -p "$(t "O seu e-mail para entrar no CRM: ")" resposta
+      # O Auth guarda o e-mail em minusculas, e o passo do admin compara o texto exato.
+      resposta="$(printf '%s' "$resposta" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+      if [[ "$resposta" =~ ^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$ ]]; then owner_email="$resposta"; break; fi
+      c_ylw "$(t "Escreva um e-mail valido, por exemplo ana@empresa.com.")"
     done
-    unset resposta
+    while :; do
+      read -r -s -p "$(t "Crie uma senha, minimo 8 caracteres: ")" resposta; echo
+      if (( ${#resposta} < 8 )); then c_ylw "$(t "A senha precisa de pelo menos 8 caracteres.")"; continue; fi
+      case "$resposta" in *[\"\'\\]*) c_ylw "$(t "Use uma senha sem aspas nem barra invertida.")"; continue;; esac
+      read -r -s -p "$(t "Repita a senha: ")" confirmacao; echo
+      if [[ "$resposta" == "$confirmacao" ]]; then owner_password="$resposta"; break; fi
+      c_ylw "$(t "As senhas nao coincidem. Tente de novo.")"
+    done
+    unset resposta confirmacao
   fi
   umask 077
   {
@@ -374,7 +388,7 @@ fi
 [[ -f "$ROOT_DIR/.env" ]] || { umask 077; : > "$ROOT_DIR/.env"; chmod 600 "$ROOT_DIR/.env"; }
 app_env="$ROOT_DIR/.env"
 set_env_var "$app_env" DOMAIN "$domain"
-set_env_var "$app_env" LOCAL_PORT "$local_port"
+set_env_var "$app_env" CRM_LOCAL_PORT "$local_port"
 set_env_var "$app_env" ACME_EMAIL "admin@${domain}"
 # #2099: quem ja tem um proxy reverso proprio nas portas 80/443 (a topologia
 # que o unico_traefik() do kit documenta) exporta REVERSE_PROXY=traefik antes de

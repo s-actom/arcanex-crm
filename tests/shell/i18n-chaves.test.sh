@@ -45,8 +45,8 @@ check "en mantém as quebras de linha da chave" \
   igual "$(em en 't "Não consegui criar a rede Docker '"'{1}'"'. O Docker respondeu:
   {2}" rede1 falhou')" "I could not create the Docker network 'rede1'. Docker replied:
   falhou"
-check "en traduz o prompt da instalação local" igual "$(em en 't "Crie uma senha, minimo 8 caracteres (Enter = gerar uma): "')" "Create a password, minimum 8 characters (Enter = generate one): "
-check "es traduz o prompt da instalação local" igual "$(em es 't "O seu e-mail para entrar no CRM (Enter = {1}): " a@b.co')" "Tu correo para entrar al CRM (Enter = a@b.co): "
+check "en traduz o prompt da instalação local" igual "$(em en 't "Crie uma senha, minimo 8 caracteres: "')" "Create a password, minimum 8 characters: "
+check "es traduz o prompt da instalação local" igual "$(em es 't "O seu e-mail para entrar no CRM: "')" "Tu correo para entrar en el CRM: "
 
 # O .env e a variável aceitam en; valor inválido continua recusado
 check "o .env com ARCANEX_IDIOMA_CLI=en é lido" \

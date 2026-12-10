@@ -36,6 +36,18 @@ for _arg in "$@"; do
 done
 unset _arg
 
+# O comando do site é o mesmo em todos os sistemas. Num Mac o CRM corre numa pequena
+# máquina Linux; uma pasta que já tem .env é uma instalação feita à mão e segue como antes.
+if [ "$NONINTERACTIVE" = 0 ] && [ -t 0 ] && [ ! -f "$KIT_DIR/../.env" ]; then
+  case "$(uname -s 2>/dev/null || true)" in
+    Darwin) exec bash "$KIT_DIR/mac.sh" ;;
+    MINGW*|MSYS*|CYGWIN*)
+      echo 'On Windows, open PowerShell in this folder and run:' >&2
+      echo '  powershell -ExecutionPolicy Bypass -File selfhost-kit\windows.ps1' >&2
+      exit 1 ;;
+  esac
+fi
+
 # t()/IDIOMA_CLI — ver o cabeçalho de _i18n.sh. Sourced aqui (e não só depois
 # do clone) porque este script já fala com o operador antes de _common.sh
 # existir no disco (banner, validadores, prompts da Fase 1 e 2).
@@ -45,9 +57,9 @@ source "$KIT_DIR/_i18n.sh"
 # usar o _common.sh). As duas funções abaixo são gêmeas das de lá — se mexer
 # numa, mexa na outra.
 # O endereço público do CRM: HTTPS no domínio, ou HTTP na porta local quando a
-# instalação é só deste computador (LOCAL_PORT). Gêmea em install.sh e _common.sh.
+# instalação é só deste computador (CRM_LOCAL_PORT). Gêmea em install.sh e _common.sh.
 url_do_app() {
-  if [ -n "${LOCAL_PORT:-}" ]; then printf 'http://%s:%s' "$DOMAIN" "$LOCAL_PORT"; else printf 'https://%s' "$DOMAIN"; fi
+  if [ -n "${CRM_LOCAL_PORT:-}" ]; then printf 'http://%s:%s' "$DOMAIN" "$CRM_LOCAL_PORT"; else printf 'https://%s' "$DOMAIN"; fi
 }
 dc() {
   # Overlay da CA do Supabase (#829) — mesma condição da gêmea em _common.sh.
@@ -57,8 +69,8 @@ dc() {
   if ca_do_supabase_ok && [ -f docker-compose.supabase-ca.yml ]; then ca=(-f docker-compose.supabase-ca.yml); fi
   # Rede do Supabase self-hosted no mesmo host (gemea de _common.sh).
   if rede_do_supabase_ok && [ -f docker-compose.supabase-rede.yml ]; then ca+=(-f docker-compose.supabase-rede.yml); fi
-  # Instalação neste computador (LOCAL_PORT no .env): HTTP só em 127.0.0.1, sem domínio.
-  if [ -n "${LOCAL_PORT:-}" ] && [ -f docker-compose.computador.yml ]; then ca+=(-f docker-compose.computador.yml); fi
+  # Instalação neste computador (CRM_LOCAL_PORT no .env): HTTP só em 127.0.0.1, sem domínio.
+  if [ -n "${CRM_LOCAL_PORT:-}" ] && [ -f docker-compose.computador.yml ]; then ca+=(-f docker-compose.computador.yml); fi
   if [ "${SINGLE_SERVER:-0}" = "1" ]; then
     # #2099: o overlay do proxy da hospedagem entra também no single-server.
     case "${REVERSE_PROXY:-caddy}" in
@@ -85,7 +97,7 @@ dc_files() {
   if rede_do_supabase_ok && [ -f docker-compose.supabase-rede.yml ]; then
     sufixo="${sufixo} -f docker-compose.supabase-rede.yml"
   fi
-  if [ -n "${LOCAL_PORT:-}" ] && [ -f docker-compose.computador.yml ]; then
+  if [ -n "${CRM_LOCAL_PORT:-}" ] && [ -f docker-compose.computador.yml ]; then
     sufixo="${sufixo} -f docker-compose.computador.yml"
   fi
   if [ "${SINGLE_SERVER:-0}" = "1" ]; then
@@ -349,7 +361,7 @@ v_supabase_url() {
     # que se dispensa aqui é só a suposição de que todo Supabase é o da nuvem.
     https://*) ;;
     # Instalação neste computador: HTTP em 127.0.0.1, provada pelo gateway interno.
-    http://*) [ -n "${LOCAL_PORT:-}" ] || { echo "$(t "A URL precisa começar com https://. Na nuvem ela fica em Settings > API > Project URL (termina em .supabase.co); num Supabase próprio, é o endereço do seu servidor.")"; return 1; };;
+    http://*) [ -n "${CRM_LOCAL_PORT:-}" ] || { echo "$(t "A URL precisa começar com https://. Na nuvem ela fica em Settings > API > Project URL (termina em .supabase.co); num Supabase próprio, é o endereço do seu servidor.")"; return 1; };;
     *supabase.co*) echo "$(t "Cole a URL completa, começando com https:// — ex.: https://abcdefgh.supabase.co")"; return 1;;
     *) echo "$(t "A URL precisa começar com https://. Na nuvem ela fica em Settings > API > Project URL (termina em .supabase.co); num Supabase próprio, é o endereço do seu servidor.")"; return 1;;
   esac
@@ -1008,7 +1020,10 @@ docker compose version >/dev/null 2>&1 || die "$(t "'docker compose' (v2) não e
 # instalação parava aqui e pedia para abrir outra sessão. `sg` aplica o grupo já.
 if ! docker info >/dev/null 2>&1 && [ "$(id -u)" != 0 ] && [ -z "${ARCANEX_GRUPO_DOCKER:-}" ] \
   && command -v sudo >/dev/null 2>&1 && command -v sg >/dev/null 2>&1 && sudo docker info >/dev/null 2>&1; then
-  c_ylw "$(t "  Autorizando o usuário {1} a usar o Docker (grupo docker)…" "$(id -un)")"
+  if [ "$NONINTERACTIVE" = 0 ]; then
+    read -r -p "$(t "  Autorizar o usuário {1} a usar o Docker (entra no grupo docker)? (S/n) " "$(id -un)")" r
+    case "${r:-S}" in [Nn]*) die "$(t "Sem essa autorização, rode o instalador como root.")";; esac
+  fi
   sudo usermod -aG docker "$(id -un)"
   export ARCANEX_GRUPO_DOCKER=1
   trap - EXIT
@@ -1901,7 +1916,7 @@ esac
   # truncamento: sem estas linhas, o update seguinte perderia o override do
   # compose e o Caddy voltaria ao Caddyfile sem o Supabase. Vazio/0 = modo comum.
   envq SINGLE_SERVER "${SINGLE_SERVER:-0}"
-  envq LOCAL_PORT "${LOCAL_PORT:-}"
+  envq CRM_LOCAL_PORT "${CRM_LOCAL_PORT:-}"
   envq SINGLE_SERVER_NETWORK "${SINGLE_SERVER_NETWORK:-}"
   envq PSQL_DOCKER_NETWORK "${PSQL_DOCKER_NETWORK:-}"
   envq SUPABASE_INTERNAL_URL "${SUPABASE_INTERNAL_URL:-}"
@@ -2089,7 +2104,7 @@ c_grn "$(t "✓ .env escrito (permissão 600)")"
 
 # ── 6. Checagem de DNS ──────────────────────────────────────────────────────
 fase 3 "$(t "Banco de dados e domínio")"
-if [ -n "${LOCAL_PORT:-}" ]; then
+if [ -n "${CRM_LOCAL_PORT:-}" ]; then
   c_grn "$(t "✓ instalação neste computador: não precisa de domínio")"
 else
 step "$(t "Conferindo DNS de {1}" "$DOMAIN")"
@@ -2393,11 +2408,19 @@ step "$(t "Criando o primeiro admin ({1})" "$OWNER_EMAIL")"
 #    (|| true): a re-execução é idempotente, o passo seguinte encontra o usuário.
 # No single-server o Caddy pode ainda estar emitindo o certificado: fala com o
 # gateway local, que já respondeu ao validador.
+# Senha com aspas ou barra invertida quebrava o JSON, e e-mail com apóstrofo quebrava o SQL.
+OWNER_EMAIL="$(printf '%s' "$OWNER_EMAIL" | tr '[:upper:]' '[:lower:]')"
+_bs='\'; _aspa='"'
+_senha_json="${OWNER_PASSWORD//"$_bs"/"$_bs$_bs"}"; _senha_json="${_senha_json//"$_aspa"/"$_bs$_aspa"}"
+_email_json="${OWNER_EMAIL//"$_bs"/"$_bs$_bs"}"; _email_json="${_email_json//"$_aspa"/"$_bs$_aspa"}"
+_email_sql="$(printf '%s' "$OWNER_EMAIL" | sed "s/'/''/g")"
+printf '{"email":"%s","password":"%s","email_confirm":true,"user_metadata":{"locale":"%s"}}' \
+  "$_email_json" "$_senha_json" "${APP_LOCALE:-en}" |
 curl -fsS -X POST "${SUPABASE_INTERNAL_URL:-${NEXT_PUBLIC_SUPABASE_URL}}/auth/v1/admin/users" \
   -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" \
   -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}" \
   -H "Content-Type: application/json" \
-  -d "{\"email\":\"${OWNER_EMAIL}\",\"password\":\"${OWNER_PASSWORD}\",\"email_confirm\":true,\"user_metadata\":{\"locale\":\"${APP_LOCALE:-en}\"}}" \
+  --data-binary @- \
   >/dev/null 2>&1 || true
 
 # 2) Resolve o id direto do auth.users e cria org + membership + platform_admin.
@@ -2411,9 +2434,9 @@ pg_container -i postgres:17-alpine psql "$(url_do_schema)" -v ON_ERROR_STOP=1 <<
 do \$\$
 declare v_org uuid; v_uid uuid;
 begin
-  select id into v_uid from auth.users where email = '${OWNER_EMAIL}';
+  select id into v_uid from auth.users where email = '${_email_sql}';
   if v_uid is null then
-    raise exception 'usuário % não encontrado no auth.users (a criação no Auth falhou?)', '${OWNER_EMAIL}';
+    raise exception 'usuário % não encontrado no auth.users (a criação no Auth falhou?)', '${_email_sql}';
   end if;
   select id into v_org from public.organizations where slug='minha-empresa';
   if v_org is null then
@@ -2790,7 +2813,7 @@ $(pendencia_dos_emails)
 $(pendencia_do_email)
 $(pendencia_da_ia)
   1. $(t "Acesse:")  $(url_do_app)
-     $([ -n "${LOCAL_PORT:-}" ] && t "(só abre neste computador)" || t "(o SSL leva ~1min pra emitir no primeiro acesso)")
+     $([ -n "${CRM_LOCAL_PORT:-}" ] && t "(só abre neste computador)" || t "(o SSL leva ~1min pra emitir no primeiro acesso)")
 
   2. $(t "Faça login com:")
        $(t "e-mail:") ${OWNER_EMAIL}
