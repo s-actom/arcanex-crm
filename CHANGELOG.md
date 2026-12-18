@@ -15,6 +15,16 @@ The public release line starts at `1.0.0`.
 - International onboarding for currency, locale, time zone, phone country and tax identifiers.
 - Signed/pinned distribution and encrypted backup option.
 
+## [1.1.0] — 2026-12-18
+
+### Adicionado
+
+- **Instale o CRM no seu computador, sem domínio e sem conta Supabase** O instalador agora pergunta onde o CRM vai ser usado e instala tudo num só computador com Linux, macOS ou Windows. Ele também fala inglês, e não para mais depois de instalar o Docker nem em servidores com limite baixo de arquivos abertos. Quem já tem o CRM instalado não precisa fazer nada.
+
+### Alterado
+
+- **Identidade principal ARCANEX e inventário de licenças e SBOM nas imagens** A apresentação dos repositórios e a identidade principal dos produtos passam a usar ARCANEX. As imagens distribuídas incluem os avisos disponíveis das dependências Node.js e Go/WaCalls, e o workflow de release anexa um SBOM CycloneDX por imagem e arquitetura, gerado a partir das imagens publicadas. Pacotes cujo texto de licença não existe na versão publicada continuam identificados no inventário e exigem revisão jurídica própria. As instalações existentes, os nomes técnicos e as configurações guardadas não mudam; ninguém precisa de fazer nada.
+
 ## [1.0.2] — 2026-12-07
 
 ### Added
