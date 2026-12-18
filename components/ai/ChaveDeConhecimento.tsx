@@ -21,7 +21,7 @@ import { useT } from "@/hooks/i18n/useT";
  * Quando JÁ existe chave, o componente não some: ele diz qual está valendo. Sem
  * isso, "por que ele indexou com a chave errada?" não tem resposta na tela.
  *
- * E diz QUEM prepara a base — OpenAI ou Google (contribuição de @vgamkt, #1130) —
+ * E diz QUEM prepara a base — OpenAI ou Google (contribuição de um contribuidor, #1130) —
  * com a troca ali mesmo. A troca refaz a base inteira, então o aviso vem num
  * diálogo ANTES de trocar, nunca num toast depois.
  */

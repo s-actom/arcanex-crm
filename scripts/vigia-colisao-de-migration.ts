@@ -127,7 +127,7 @@ export function acao(
  * `gh api --paginate` com `--jq` de ARRAY emite **um array por página**, e o
  * `JSON.parse` morre no segundo. Medido em 19/09/2026 no #677 (112 comentários,
  * 2 páginas): "Unexpected non-whitespace character after JSON at position 1".
- * Achado do @Maestro PRs na revisão do #1268 — a primeira versão deste script
+ * Achado do um contribuidor PRs na revisão do #1268 — a primeira versão deste script
  * morria no 16º PR da fila, ANTES dos que motivaram o trabalho.
  */
 export function juntaPaginas<T>(saida: string): T[] {

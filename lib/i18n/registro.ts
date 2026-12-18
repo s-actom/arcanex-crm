@@ -95,7 +95,7 @@ export const REGISTRO_DE_IDIOMAS = [
     // Entra em construção, como o chinês (doc de decisão 198): aparece quando
     // houver a carga por idioma e a régua de telas principais (fatia 5).
     nivel: "em_construcao",
-    mantenedor: "Agenterix (@nusretbayindir-stack)",
+    mantenedor: "Agenterix (um contribuidor)",
   },
   {
     codigo: "zh-CN",
@@ -103,7 +103,7 @@ export const REGISTRO_DE_IDIOMAS = [
     rotuloCurto: "中",
     tagBcp47: "zh-CN",
     subtagsDoNavegador: ["zh"],
-    // A tradução chega pelo PR #773, de @xxjjjj. Registrar o idioma antes do
+    // A tradução chega pelo PR #773, de um contribuidor. Registrar o idioma antes do
     // catálogo é o que deixa o catálogo entrar sem aparecer para ninguém.
     nivel: "em_construcao",
     mantenedor: null,

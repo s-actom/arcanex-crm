@@ -234,7 +234,7 @@ jobs:
     # que brigam (guarda de travamento × detector de crescimento) e de que só o
     # primeiro depende do valor. O argumento continua certo para o `verify`.
     #
-    # Aqui ele é FALSO, e quem mostrou foi o @webtecnica no #1056: com o corte
+    # Aqui ele é FALSO, e quem mostrou foi o um contribuidor no #1056: com o corte
     # legível dele em TETO − MARGEM, o `timeout-minutes` vira inalcançável, e o
     # portão real passa a ser TETO_SEGUNDOS. Subir os dois juntos não separa
     # papel nenhum — move o portão de 28 para 43 min. É exatamente o
@@ -1065,7 +1065,7 @@ jobs:
       #       O `.limit(1)` recorta ANTES da checagem de singularidade. Ou seja:
       #       o `beforeAll` desta suíte — que zera `onboarded_at`, apaga
       #       `ai_agents` e apaga `channel_sessions` — apagava dados de uma
-      #       organização QUALQUER, em silêncio. Levantado por @Elevstudio-Dev
+      #       organização QUALQUER, em silêncio. Levantado por um contribuidor
       #       (PR #559) depois de acontecer numa instalação de trabalho.
       #
       #       A instância está corrigida (a org sai do dono do bootstrap) e a
@@ -1579,7 +1579,7 @@ jobs:
       # nulo no fim: deixada escolhida, as empresas das specs seguintes desta
       # parte nasceriam com a IA do molde.
       #
-      # `blueprint-de-funis` entrou em 2026-11-14 (#4283, @webtecnica): exporta,
+      # `blueprint-de-funis` entrou em 2026-11-14 (#4283, um contribuidor): exporta,
       # aplica um funil com nome novo e reaplica o mesmo arquivo em
       # Configurações › Funis. Só usa o seed de credenciais e arquiva pela API o
       # funil que criou. PREVISÃO, não medida no CI: ~30 s de caso.
@@ -1607,7 +1607,7 @@ jobs:
       # Ambiente isolado: esta spec exige HMAC WAHA e Graph sintético no
       # processo next start. As demais partes preservam a configuração WAHA.
       #
-      # ─── PARTE 8 — nasceu em 2026-10-22 como 7 (#3128, @oianmaxdev; doc 182 A),
+      # ─── PARTE 8 — nasceu em 2026-10-22 como 7 (#3128, um contribuidor; doc 182 A),
       #     renumerada para 8 em 2026-10-24 (doc 199) porque o #3306 criou
       #     uma 7ª parte COMUM nesse meio tempo ───
       #
@@ -1741,7 +1741,7 @@ jobs:
             # ── A CARÊNCIA DO KILL É UM CUSTO, E ELE FOI MEDIDO ─────────
             #
             # O corte abaixo usa `timeout -k 30 --signal=TERM`. O `-k 30` NÃO é
-            # grátis, e o custo tem uma condição. Medido pelo @webtecnica
+            # grátis, e o custo tem uma condição. Medido pelo um contribuidor
             # (GNU coreutils 9.4, orçamento reduzido a 2s e filho dormindo 90s
             # para não terminar sozinho e mascarar a carência):
             #

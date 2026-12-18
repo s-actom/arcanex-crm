@@ -14,7 +14,7 @@ import {
 
 /**
  * Empresas, pessoas e importação (migrations 0448/0449 — metade B2B do #1621,
- * de @renatofortal). Roda só via `pnpm test:db`.
+ * de um contribuidor). Roda só via `pnpm test:db`.
  *
  * Três perguntas, cada uma com o controle positivo que impede o verde por vazio:
  *

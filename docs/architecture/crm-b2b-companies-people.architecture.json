@@ -3,7 +3,7 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "CRM B2B — companies → people → contacts",
-    "subtitle": "Metade B2B do #1621 (@renatofortal): módulo opcional MODULO_CRM_B2B, desligado por padrão (doc 68)",
+    "subtitle": "Metade B2B do #1621 (um contribuidor): módulo opcional MODULO_CRM_B2B, desligado por padrão (doc 68)",
     "output": "crm-b2b-companies-people.html",
     "quality_profile": "standard"
   },

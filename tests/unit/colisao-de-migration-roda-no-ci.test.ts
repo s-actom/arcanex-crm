@@ -69,7 +69,7 @@ describe("as duas camadas da guarda de colisão rodam no CI", () => {
     // `supabase/migrations` cai fora do corte: medido, o do #965 traz 300
     // arquivos e ZERO migrations, com cinco colisões reais. Um gate assim
     // imprimiria "nada pôde ser tomado" e sairia verde — falha-aberta em
-    // proporção ao risco (achado do @Maestro PRs na revisão do #1268).
+    // proporção ao risco (achado do um contribuidor PRs na revisão do #1268).
     //
     // Avisar com ele é legítimo (o passo "A prévia deste PR mediu a main de
     // agora?" faz isso, e é ::warning::). REPROVAR não é: a camada 1 já mede

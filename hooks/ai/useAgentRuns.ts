@@ -105,7 +105,7 @@ export function useAgentRuns(
     [agentId, qc, t],
   );
 
-  // Pelo hook compartilhado. Este canal foi o PROVADO MORTO pelo @QAVivo: A/B na
+  // Pelo hook compartilhado. Este canal foi o PROVADO MORTO pelo um contribuidor: A/B na
   // mesma página, mesma sessão, mesmo socket — o do board (curado) ia com token,
   // este ia sem. Um UPDATE real na tabela, dentro do filtro, não produziu quadro
   // nenhum. Consequência ao usuário: a tela promete acompanhamento ao vivo, e os

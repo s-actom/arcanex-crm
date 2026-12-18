@@ -18,7 +18,7 @@ import { sendTemplateForSession } from "@/lib/channels/meta/send-template-for-se
 import type { OutboundEnvelope } from "@/lib/channels/types";
 
 /**
- * Adapter do canal Datafy (recorte do #1130, @vgamkt): o adapter oficial com
+ * Adapter do canal Datafy (recorte do #1130, um contribuidor): o adapter oficial com
  * outro host e outro token — e que NÃO envia com o canal desligado.
  */
 const CREDS = {

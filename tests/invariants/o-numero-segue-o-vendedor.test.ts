@@ -325,7 +325,7 @@ describe("#3642 — a conversa segue o número do vendedor novo", () => {
   });
 
   /**
-   * #3732 — o caso A→B→A que o @hudson-souza-mkt mediu no #3658.
+   * #3732 — o caso A→B→A que o um contribuidor mediu no #3658.
    *
    * Medido no baseline da 9054 (psql, org de teste): a conversa antiga C1 volta
    * para A no número de B e o envio de A dá 409 — "transfira para você", o que

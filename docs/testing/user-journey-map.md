@@ -169,7 +169,7 @@ HTTP `scripts/duble-jev-e2e.mjs`, que grava cada chamada num arquivo que a spec 
 | J32.22 | A sexta tarefa: "Ler a resposta ao follow-up" (onda 4.1), vista pela tela | com o Jev ligado no aceite de cada mensagem, ela aparece no cartão com o selo "Nova", **observando sozinha** (R7) e **sem "Deixar o Jev decidir"**: a linha diz, em frase de leigo, por que só observa nesta versão (a saída move o cliente no fluxo, e primeiro se mede a concordância com respostas de verdade); a frase de "Nova" não promete o botão; a concordância é "…puseram a resposta do cliente na mesma saída do fluxo em X de Y mensagens." (a mesma unidade do "Ainda não há mensagens medidas"); com só ela comparando, a frase do cartão (antes e depois de ligar) não fala em deixar o Jev decidir; numa empresa sem follow-up PUBLICADO com o passo "Classificar (IA)" de duas saídas ou mais E sem inscrição andando numa versão com ele (desativar o follow-up não encerra as inscrições, e o motor segue mandando as respostas ao Jev), "Não roda" com o motivo e o link para Follow-ups, antes e depois de ligar; um passo de uma saída só não vai ao Jev (concordância certa por construção); e fora do "Usada em" da chave; a rota recusa `decidindo` nela (422 `jev_tarefa_so_observa`, com a mesma frase, no idioma de quem pede) e um `decidindo` gravado por outra versão vale observando; o cartão do ponto "Ler a resposta ao follow-up" diz que o Jev observa e o modelo decide; em Execuções a chamada tem o nome do ponto e a origem de observação | **PASS em tela** (26/09): `jev-followup.spec.ts` verde contra `pnpm e2e:build` numa bancada fresca, junto das specs do Jev e de follow-up (`21 passed`); e **prova de campo com as chaves reais** (instalação fresca, OpenAI e TypeSafe): a Marina respondeu "Agora não dá, estou viajando. Me chama semana que vem?" a um follow-up publicado pela API do construtor, a IA de sempre (gpt-5.6-terra, 1097 ms) e o Jev (0,99, 335 ms) escolheram "pediu para falar depois", o fluxo seguiu pela saída da IA de sempre, e o cartão mostrou "em 1 de 1 mensagens". O envio da ação foi concluído pelo seam `complete-turn` (a bancada não tem WAHA); daí em diante tudo rodou pelo caminho de produção. Unit/jsdom: `CartaoDoJev.test.tsx`, `route.test.ts`, `tarefas.test.ts`, `credenciais-aviso-so-decisao.test.tsx`. |
 | J32.23 | O Jev no passo "Classificar (IA)" do follow-up | com resposta do cliente ao envio do fluxo e a tarefa rodando: o Jev recebe SÓ o que o cliente digitou (passado pelo `scrubMessage`; sem o histórico nem a mensagem anterior), numa chamada só dele, com as saídas do passo como opções — sem "nenhuma" — e a dica do passo na instrução; **o fluxo segue SEMPRE pela saída da IA de sempre**, mesmo com o Jev discordando, e ninguém espera por ele; o par (saída dele × saída dela) vai para `jev_observacoes` amarrado ao `job_id` e ao `message_id` REAL da resposta (achado pela conversa, texto e segundo), com o custo em `llm_calls` (`followup_classify`, `jev_observacao`) no mesmo comando, sem texto do cliente; o retry do mesmo job não conta em dobro (a primeira resposta do Jev fica; o custo da segunda entra); a IA de sempre que falha deixa o par sem ela, e o retry o completa; tarefa pausada ou Jev desligado ⇒ nada sai; sem resposta (`awaiting_reply`) ou resposta em áudio transcrito ⇒ o Jev não é perguntado | **PASS** no `test:db` pelo caminho de produção (`tests/invariants/jev-followup-no-turno.test.ts`, 10 casos: tick do motor, `job_queue`, `claimJobs` e o handler real `createFollowupTurnHandler` com a ponte, Postgres real, a IA de sempre no registry dublê e o Jev num `fetch` dublê; mais a FK que o embed do cartão nomeia). Sabotagem medida: sem o `scrubMessage` reprova (a) e o unitário; perguntar com a tarefa desligada reprova os dois (d); a saída do Jev movendo o fluxo reprova (a)+(b) (`e_nao` no lugar de `e_quer`); gravar sem o `message_id` reprova (c) (duas observações); uma escrita em `conversations` no módulo reprova a cerca R3. **PASS em unit**: `lib/ai/decisao/followup.test.ts` (a pergunta, o contrato do fornecedor, a leitura da resposta, a gravação) e `tests/unit/followup-classificar-sem-resposta.test.ts`. Sem prova e2e (o CI não sobe o agent-worker) |
 
-| J32.24 | O Jev roteia sozinho, com a IA de sempre de reserva (PR #2061, @vitorlacerdadigital) | Provedores mantém a comparação e oferece o modo sob demanda **só onde a empresa tem a IA de sempre** (decisão B do mantenedor, doc 89): sem ela a opção não liga, o cartão diz por quê, o `PATCH` recusa com `jev_sem_ia_de_sempre` e o turno compara (R2); o editor salva a janela 0–16 da IA de sempre (novo padrão 8, legado 4), e o Jev segue recebendo só a mensagem atual (o histórico dele espera a TypeSafe, DEC-012); Testar classificação dispensa a IA de sempre quando o Jev tem intenção confiável; Execuções › Roteamento mostra decisões, custo conhecido, revisão humana e acesso à conversa. | Unit/API e Postgres real (`tests/invariants/jev-roteador-no-turno.test.ts`): turno sob demanda com e sem reserva, e sem a IA de sempre o modo não liga. Tela: `tests/e2e/jev-roteador.spec.ts` cobre configuração, prévia independente e revisão persistida com dados sintéticos. Não mede economia nem acurácia real do fornecedor. |
+| J32.24 | O Jev roteia sozinho, com a IA de sempre de reserva (PR #2061, um contribuidor) | Provedores mantém a comparação e oferece o modo sob demanda **só onde a empresa tem a IA de sempre** (decisão B do mantenedor, doc 89): sem ela a opção não liga, o cartão diz por quê, o `PATCH` recusa com `jev_sem_ia_de_sempre` e o turno compara (R2); o editor salva a janela 0–16 da IA de sempre (novo padrão 8, legado 4), e o Jev segue recebendo só a mensagem atual (o histórico dele espera a TypeSafe, DEC-012); Testar classificação dispensa a IA de sempre quando o Jev tem intenção confiável; Execuções › Roteamento mostra decisões, custo conhecido, revisão humana e acesso à conversa. | Unit/API e Postgres real (`tests/invariants/jev-roteador-no-turno.test.ts`): turno sob demanda com e sem reserva, e sem a IA de sempre o modo não liga. Tela: `tests/e2e/jev-roteador.spec.ts` cobre configuração, prévia independente e revisão persistida com dados sintéticos. Não mede economia nem acurácia real do fornecedor. |
 
 **Achados da execução em campo (2026-09-24), todos consertados antes do PR:** a spec do CI
 recarregava a página com o POST da chave em voo e o salvamento morria (status `-1` no trace);
@@ -344,7 +344,7 @@ para reproduzir o teste local.
 
 ### J5.16 `[P0]` — O link de senha, convite e cadastro resiste ao verificador do Hotmail/Outlook (#2183)
 
-O verificador de links do Outlook/Hotmail abre o link do e-mail antes da pessoa e gastava o token de uso único: quem clicava depois recebia "link expirado". O link agora leva à tela **Confirmar acesso** (`/login/continuar`), e só o botão **Continuar** (POST) gasta o token. Prova pela tela, num build de produção com o `baseline.sql` (contribuição de @fabianmartinelli-fm):
+O verificador de links do Outlook/Hotmail abre o link do e-mail antes da pessoa e gastava o token de uso único: quem clicava depois recebia "link expirado". O link agora leva à tela **Confirmar acesso** (`/login/continuar`), e só o botão **Continuar** (POST) gasta o token. Prova pela tela, num build de produção com o `baseline.sql` (contribuição de um contribuidor):
 
 - `evidence/2026-10-03-link-resiste-a-verificador/01-confirmar-acesso.png` — a tela que o link abre, depois que o verificador já seguiu o link;
 - `evidence/2026-10-03-link-resiste-a-verificador/02-definir-nova-senha.png` — o Continuar leva à definição de senha com o token ainda válido;
@@ -1291,7 +1291,7 @@ campanha seja consultado.
 | J20.15 | Org SEM versão de agente publicada (caminho legado `ai-response-worker`), gate allowlist, contato não autorizado | IA NÃO responde por este caminho tampouco | **UNIT** — `ai-response-worker-elegibilidade.test.ts` (skip `nao_elegivel_para_ia` antes de ler a mensagem; a leitura dos candidatos legados em `ai_agents` vem primeiro — sem candidato, sai com uma consulta; fail-closed em erro de leitura) |
 | J20.16 | Follow-up de TEXTO FIXO drenado inline (`enviarTextoFixoPendente`, sem worker), contato não autorizado | NÃO envia; job vira `done` | **UNIT** — `enviar-texto-fixo.test.ts` "conversa NÃO elegível" (+ fail-closed volta pra `pending`) |
 | J20.17 | Cliente antigo irritado (gate allowlist, não autorizado) → worker de sentimento dispara `low_sentiment` | `triggerHandoff` NÃO dispara: sem "um humano vai te atender", sem mexer no estado da conversa | **UNIT** — `handoff-orchestrator-elegibilidade.test.ts` (`bloqueioPorAllowlist` e `conversa_silenciada` barram; fail-closed em erro) |
-| J20.18 | Eu respondo o cliente à mão pelo meu WhatsApp numa conversa autorizada | IA para naquela conversa por um PRAZO renovado a cada nova fala humana — o da EMPRESA (`settings.routing.manual_reply_silence_minutes`, Configurações › Atendimento, 5 min a 24 h; padrão `PRAZO_DO_SILENCIO_MS`, 60 min; diagnóstico de @gaberaldo-svg no #2005: clínica que atende o dia inteiro pelo celular nunca via a IA voltar) —, SEM apagar `ai_authorized_at`; volta sozinha quando o prazo vence, ou antes por "devolver ao automático" | **UNIT** — `atendimento-manual.test.ts` (as duas pontas do prazo medidas pelo motor real `decidirElegibilidade`, renovação, e o que NUNCA encurta: `'infinity'` do handoff formal e janela mais longa) + `waha-ingest-atendimento-manual.test.ts` (via `dispatchWahaEvent` real; eco do próprio envio NÃO pausa) + guarda de fonte no Zernio + fiação em `handoff-fantasma-fiacao.test.ts` + o prazo da empresa em `atendimento-manual.test.ts` (15 min gravado; erro/exceção ao ler o ajuste ainda pausa com 60; `#off` nem consulta) e os valores inválidos em `prazo-silencio-knob.test.ts` + o campo em `app/app/settings/atendimento/_form.test.tsx`; **E2E** — `tests/e2e/j20-elegibilidade-atendimento-manual.spec.ts` (webhook `fromMe` genuíno → `bot_silenced_until` finito e futuro, nunca `'infinity'`, + rastro; `ai_authorized_at` intacto; 2ª mensagem RENOVA o prazo; tela mostra o selo; "devolver ao automático" solta a trava e a autorização continua) |
+| J20.18 | Eu respondo o cliente à mão pelo meu WhatsApp numa conversa autorizada | IA para naquela conversa por um PRAZO renovado a cada nova fala humana — o da EMPRESA (`settings.routing.manual_reply_silence_minutes`, Configurações › Atendimento, 5 min a 24 h; padrão `PRAZO_DO_SILENCIO_MS`, 60 min; diagnóstico de um contribuidor no #2005: clínica que atende o dia inteiro pelo celular nunca via a IA voltar) —, SEM apagar `ai_authorized_at`; volta sozinha quando o prazo vence, ou antes por "devolver ao automático" | **UNIT** — `atendimento-manual.test.ts` (as duas pontas do prazo medidas pelo motor real `decidirElegibilidade`, renovação, e o que NUNCA encurta: `'infinity'` do handoff formal e janela mais longa) + `waha-ingest-atendimento-manual.test.ts` (via `dispatchWahaEvent` real; eco do próprio envio NÃO pausa) + guarda de fonte no Zernio + fiação em `handoff-fantasma-fiacao.test.ts` + o prazo da empresa em `atendimento-manual.test.ts` (15 min gravado; erro/exceção ao ler o ajuste ainda pausa com 60; `#off` nem consulta) e os valores inválidos em `prazo-silencio-knob.test.ts` + o campo em `app/app/settings/atendimento/_form.test.tsx`; **E2E** — `tests/e2e/j20-elegibilidade-atendimento-manual.spec.ts` (webhook `fromMe` genuíno → `bot_silenced_until` finito e futuro, nunca `'infinity'`, + rastro; `ai_authorized_at` intacto; 2ª mensagem RENOVA o prazo; tela mostra o selo; "devolver ao automático" solta a trava e a autorização continua) |
 | J20.19 | Worker parado acorda com backlog; dois inbound antigos com o MESMO `sent_at` | a "última inbound" é a mais RECENTE (por `created_at`), nunca a de maior uuid — o evento antigo é pulado | **INVARIANTE** — `tests/invariants/drain-recencia-inbound.test.ts` (Postgres real) + `drain.test.ts` guarda a cláusula `coalesce(sent_at, created_at)` |
 | J20.24 | Cliente chega pela FRASE do anúncio e a campanha declara `agent_id` (a tela ainda não existe: a config é jsonb) | A conversa que chegou pela frase é atendida pelo agente DAQUELA campanha — `conversations.campaign_entry_agent_id` (9415) é lido no degrau 0b, acima do roteador, em TODO turno dessa conversa (a mesma regra da campanha de saída); uma conversa nova do mesmo contato volta à régua do número | **UNIT** — `resolve-turn-agent-campanha-de-entrada.test.ts` (GREEN pelo agente da campanha com `agent_id`/`published_version_id`; sem campanha, agente arquivado/sem versão publicada, conversa NOVA do mesmo contato e agente de outra organização caem no agente do número; a segunda mensagem da MESMA conversa continua no agente da campanha) + `agente-da-campanha-de-entrada-marca-a-conversa.test.ts` (a ingestão grava, recortada por organização/conversa, e não sobrescreve a primeira campanha) + **INVARIANTE** — `campanha-de-entrada-nao-perde-a-conversa-no-adiamento.test.ts` (o turno adiado pela janela anti-ban não tira a conversa do agente da campanha; o turno seguinte, dentro da janela, sai por ele) |
 | J20.25 | Campanha de entrada com o DONO HUMANO, `force_human`, "sempre atendimento humano" (`ai_opt_out`) ou bot silenciado | a régua de elegibilidade continua mandando: a IA não fala, e o degrau da campanha nem é consultado | **UNIT** — `campanha-de-entrada-nao-passa-por-cima-da-regua.test.ts` (as quatro recusas com a autorização da campanha vigente; ordem portão → resolução do agente no `inbound-turn.ts`) |
@@ -1478,7 +1478,7 @@ simples, e um cético a achou lendo o catálogo:
 **Por que a porta NÃO subiu para o menu lateral:** o menu foi medido em 15 itens com folga 0 a
 1280×900, e `crm_b2b` sozinho acrescenta 3. Levei três saídas ao dono com o custo de cada uma e ele
 escolheu manter no hub e consertar o texto (**opção B**, registrada em
-`~/ArcanexDecisoes/Decisão PRs - rafael/124 — …`). A opção de subir ao menu (ou subir só a primeira
+`~/ArcanexDecisoes/Decisão PRs/124 — …`). A opção de subir ao menu (ou subir só a primeira
 porta de cada módulo) segue disponível se a expectativa mudar.
 
 **O que a investigação mediu e NÃO consertou** — é decisão de produto, não
@@ -1490,7 +1490,7 @@ empresa). A segunda metade do relato do mantenedor é sobre essa fragmentação.
 
 ## J36 — Perguntar ao acervo sem sair da conversa `[P1]` (2026-09-28)
 
-**Origem:** #1869 (F1+F2), contribuição de @webtecnica no #1877. O atendente
+**Origem:** #1869 (F1+F2), contribuição de um contribuidor no #1877. O atendente
 consulta o material da empresa pela caixa "Acervo" no painel da conversa, com a
 mesma busca que a IA usa; a pergunta vira linha em `knowledge_searches` com
 `author_kind='human'`, e a Evolução a mostra num gráfico próprio.
@@ -3337,7 +3337,7 @@ não o caminho que a spec percorre.
 
 QA visual da integração `integracao/triagem-15set-l11` no SHA `d82366250`: os PRs
 **#867** ("clientes pela agenda", @423313) e **#897** (o título do compromisso
-pessoal do Google sai do alcance do colega, @webtecnica — issue #892). Provas e
+pessoal do Google sai do alcance do colega, um contribuidor — issue #892). Provas e
 receita completa do ambiente em evidence/triagem-15set-l11/README.md.
 
 Ambiente: Supabase local pg **17.6** próprio (`qa-l11`, portas 6132x) montado **só
@@ -3827,7 +3827,7 @@ sim. Consertado pela ordem: publicar primeiro, decidir a porta depois.
 
 ## J33 — Um roteiro de atendimento coleta dados e a ficha mostra `[P1]` (2026-09-24)
 
-Port do #1130 (@vgamkt), PR 3 de 4. Spec: `tests/e2e/fluxo-de-atendimento.spec.ts` (job e2e, parte 5).
+Port do #1130 (um contribuidor), PR 3 de 4. Spec: `tests/e2e/fluxo-de-atendimento.spec.ts` (job e2e, parte 5).
 
 | Caso | Esperado |
 |---|---|
@@ -3886,7 +3886,7 @@ Migration 0442. **Sem spec de tela, e é declarado:** o que muda é o que chega 
 
 ## J34 — Achar uma mensagem dentro da conversa aberta `[P1]` (2026-09-27)
 
-Busca nas mensagens já carregadas (#1795, extraída do #1793 de @gustavorodcruz96).
+Busca nas mensagens já carregadas (#1795, extraída do #1793 de um contribuidor).
 Spec: `tests/e2e/busca-na-conversa.spec.ts` (job e2e, parte 3; seed próprio: um
 canal e duas conversas, a B também contém o termo para o "não vaza" não passar por
 falta do que marcar). Evidência: `evidence/busca-na-conversa/` (gerada no job;
@@ -4016,7 +4016,7 @@ Spec: `tests/e2e/mapas-em-provedores.spec.ts`.
 ## J42 — Gestão de tenants pelo admin da plataforma `[P1]` (2026-09-29, recortada em 2026-10-05)
 
 Corrigir o e-mail de acesso de um membro, editar o cadastro e excluir um tenant pela
-tela de `/admin/tenants/<id>` — PR #1967 (@Draven9), recortado: a suspensão é a da
+tela de `/admin/tenants/<id>` — PR #1967 (um contribuidor), recortado: a suspensão é a da
 `main` (J37/`suspensao-administrativa.spec.ts`) e saiu desta jornada. Spec:
 `tests/e2e/admin-gestao-de-tenants.spec.ts` (job e2e, parte 5; cria o próprio tenant
 e o próprio login e se desfaz deles), em instalação sem envio de e-mail configurado.
@@ -4315,7 +4315,7 @@ Storage. A policy observada noSQL é mais ampla; a auditoria desse acesso direto
 ## Respostas rápidas com conteúdos combinados — adaptação #3538
 
 **Preparado para o CI; sem execução local de navegador ou banco.** A fonte de
-@webtecnica (`48895c6f`) é preservada na composição. Destino: **núcleo**, pois
+um contribuidor (`48895c6f`) é preservada na composição. Destino: **núcleo**, pois
 cadastro, edição e uso de respostas rápidas pertencem ao atendimento comum.
 
 `respostas-rapidas-conteudos.spec.ts`, no CI canônico, prepara uma organização e uma
@@ -4403,7 +4403,7 @@ painel mostra modelo e origem, não faz chamada paga).
 
 ## J68 — Capacidade do produto, ligada por empresa `[P1]` (2026-11-06)
 
-Recorte do #3472 (commit `44cac90dd`, de @adsinside, publicado por @igornewmedia). O relato de
+Recorte do #3472 (commit `44cac90dd`, de um contribuidor, publicado por um contribuidor). O relato de
 prova do fork é contexto: as capturas dele mostram o campo `cor`, que a main não tem, e por isso
 não entram aqui. Quem liga é a empresa, em `/app/settings/tenant`, cartão Catálogo.
 
@@ -4462,11 +4462,11 @@ aparece no registro de ferramentas do agente; falha de leitura mantém o resulta
 explícito de indisponibilidade. Laço: comparar as ofertas persistidas, tool direta
 e resposta observada, bloqueando o aceite quando divergem. Mapa: `prospeccao-nativa`.
 [Registro da prova](ofertas-da-campanha.md). CNPJ já foi
-entregue na 1.93.0 e não integra esta capacidade nova; crédito de ofertas: @paulolimajr77.
+entregue na 1.93.0 e não integra esta capacidade nova; crédito de ofertas: um contribuidor.
 
 ## Consultas MCP no Testar e no assistido — resgate #3564 (2026-10-27)
 
-Fonte preservada: `8088f3a65e3e3cece8d7427487ec4725f9aa23e8`, de @Denispds.
+Fonte preservada: `8088f3a65e3e3cece8d7427487ec4725f9aa23e8`, de um contribuidor.
 Uma consulta externa escolhida como leitura pelo administrador e declarada
 `readOnlyHint` pelo servidor era recusada como ferramenta desconhecida na prévia.
 O montador agora marca o objeto final, e a política reconhece essa identidade;
@@ -4770,7 +4770,7 @@ eventos (não há expurgo nesta fase, D5); e a coluna de CI foi montada a partir
 dos testes das tarefas anteriores, sem reler cada teste caso a caso nesta tarefa.
 ## Consultas MCP no Testar e no assistido — resgate #3564 (2026-10-27)
 
-Fonte preservada: `8088f3a65e3e3cece8d7427487ec4725f9aa23e8`, de @Denispds.
+Fonte preservada: `8088f3a65e3e3cece8d7427487ec4725f9aa23e8`, de um contribuidor.
 Uma consulta externa escolhida como leitura pelo administrador e declarada
 `readOnlyHint` pelo servidor era recusada como ferramenta desconhecida na prévia.
 O montador agora marca o objeto final, e a política reconhece essa identidade;

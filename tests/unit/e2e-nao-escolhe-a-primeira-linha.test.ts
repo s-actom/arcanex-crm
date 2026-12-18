@@ -11,7 +11,7 @@
  * os `ai_agents` e apagava as `channel_sessions`. Num banco recém-semeado isso
  * funciona por acidente — a única organização existente é a do teste. Num banco
  * com uso, a primeira é outra, e o teste apaga dados de quem não pediu nada.
- * Levantado e medido por @Elevstudio-Dev numa instalação de trabalho (PR #559),
+ * Levantado e medido por um contribuidor numa instalação de trabalho (PR #559),
  * onde a organização real perdeu o onboarding.
  *
  * ═══ Por que ninguém consertou antes: a frase errada no comentário ═══

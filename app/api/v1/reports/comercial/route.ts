@@ -1,6 +1,6 @@
 /**
  * GET /api/v1/reports/comercial — os dois rankings de NEGÓCIOS GANHOS que a
- * tela de Faturamento mostra (#4280, PR #4295 de @webtecnica).
+ * tela de Faturamento mostra (#4280, PR #4295 de um contribuidor).
  *
  * ─── O que esta rota responde, e o que ela NÃO responde ─────────────────────
  *

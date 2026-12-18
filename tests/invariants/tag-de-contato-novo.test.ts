@@ -4,7 +4,7 @@ import { lastLine, sql } from "./gov-helpers";
 
 /**
  * A TAG DE CONTATO NOVO É DA ORGANIZAÇÃO, E SÓ A FICHA QUE NASCE A RECEBE
- * (doc 436, opção B; migration 9611; ideia de @robsonrobnet no #5441).
+ * (doc 436, opção B; migration 9611; ideia de um contribuidor no #5441).
  *
  * `fn_upsert_wa_contact` lê `organizations.settings.crm.tag_de_contato_novo`
  * no ramo de INSERT. O que este arquivo prova, pela função de verdade:

@@ -10376,7 +10376,7 @@ alter table public.agent_inbox_items
     -- acontecer. O cron `recover-stuck-messages` marca `failed` e usa este kind
     -- para o defeito APARECER na Central de avisos.
     --
-    -- Entra NESTA lista, e não num bloco novo no fim do arquivo: o #159 do @jmpo
+    -- Entra NESTA lista, e não num bloco novo no fim do arquivo: o #159 do um contribuidor
     -- mostrou que reconstruir a mesma constraint em N blocos quebra o
     -- `update.sh` de todo clone que já tenha uma linha de vocabulário posterior
     -- — os blocos antigos rodam antes e falham em cadeia. Um bloco por
@@ -10649,7 +10649,7 @@ grant execute on function public.fn_user_role_in(uuid) to authenticated, service
 grant execute on function public.fn_role_at_least(uuid, text) to authenticated, service_role;
 
 -- ---- ai_invocations.agent_id aceita NULL (migration 0114) ----
--- Issue #160 (@jmpo, medindo a própria VPS): o classificador de sentimento roda
+-- Issue #160 (um contribuidor, medindo a própria VPS): o classificador de sentimento roda
 -- mesmo sem agente ativo — lê o agente só para o threshold e cai no default —
 -- mas auditava com `agent_id: agent?.id ?? ""` numa coluna `uuid NOT NULL`. O
 -- insert é fire-and-forget, então o erro só aparecia como `warn` no log do
@@ -35312,7 +35312,7 @@ $$;
 -- limite (docs/runbooks/postgrest-replay-do-gateway.md); `PTxxx` chega como o
 -- status dos três últimos dígitos, e 4xx não é reexecutado. Corpo idêntico ao
 -- da definição acima, com três `errcode` trocados. Idempotente.
--- Recorte do PR #803, de @paulolimajr77.
+-- Recorte do PR #803, de um contribuidor.
 
 create or replace function public.fn_meet_action(p_org uuid,p_id uuid,p_revision text,p_request uuid,p_action text,p_conversation uuid default null)
 returns boolean language plpgsql security definer set search_path=public as $$
@@ -35367,7 +35367,7 @@ end;$$;
 -- do envio ampliado. Idempotente.
 -- ⚠️ ENTRA ANTES DO BLOCO DA VARREDURA anon: ela cura só o que veio antes, e
 -- função criada depois nasce exposta a `anon` e fica.
--- Recorte do PR #803, de @paulolimajr77.
+-- Recorte do PR #803, de um contribuidor.
 
 create or replace function public.fn_meet_action(p_org uuid,p_id uuid,p_revision text,p_request uuid,p_action text,p_conversation uuid default null)
 returns boolean language plpgsql security definer set search_path=public as $$
@@ -35425,7 +35425,7 @@ end;$$;
 -- A exigência de link pronto passa a valer SÓ onde `location_kind='google_meet'`
 -- nas TRÊS pontas: o gatilho que enfileira, o porteiro do envio e a ação que
 -- autoriza. Nada mais muda. ⚠️ ANTES DA VARREDURA anon. Idempotente.
--- Recorte do PR #803, de @paulolimajr77.
+-- Recorte do PR #803, de um contribuidor.
 
 create or replace function public.fn_meet_delivery_current(p_org uuid,p_job uuid,p_worker text,p_acquired_at timestamptz)
 returns boolean language sql stable security definer set search_path=public as $$
@@ -35524,7 +35524,7 @@ begin
  -- então o cliente não receberia nada — mas o job nasceria para morrer
  -- bloqueado, e a tela mostraria uma entrega a caminho que nunca sai.
  --
- -- Achado do @paulolimajr77, e foi o teste DELE que o pegou aqui.
+ -- Achado do um contribuidor, e foi o teste DELE que o pegou aqui.
  if new.status='cancelled' or new.meeting_state='cancelled' or new.meeting_delivery->>'state' in ('blocked','stale') then
   update public.job_queue set status='failed',locked_at=null,locked_by=null,payload='{}',last_error='meet_delivery_stale'
    where organization_id=new.organization_id and id=new.meeting_delivery_job_id and kind='transactional_delivery' and status in ('pending','running');
@@ -36315,7 +36315,7 @@ notify pgrst, 'reload schema';
 -- mesma pessoa, com espera de 2 min (`nao_antes_de`) para arrastar na grade não
 -- virar uma mensagem por arrasto. O enfileirador carrega o `motivo` ao payload.
 -- ⚠️ ANTES DA VARREDURA anon. Idempotente.
--- Recorte do PR #803, de @paulolimajr77.
+-- Recorte do PR #803, de um contribuidor.
 
 create or replace function public.fn_remarcar_corrige_o_envio()
 returns trigger language plpgsql security definer set search_path=public as $$
@@ -36381,7 +36381,7 @@ begin
  -- então o cliente não receberia nada — mas o job nasceria para morrer
  -- bloqueado, e a tela mostraria uma entrega a caminho que nunca sai.
  --
- -- Achado do @paulolimajr77, e foi o teste DELE que o pegou aqui.
+ -- Achado do um contribuidor, e foi o teste DELE que o pegou aqui.
  if new.status='cancelled' or new.meeting_state='cancelled' or new.meeting_delivery->>'state' in ('blocked','stale') then
   update public.job_queue set status='failed',locked_at=null,locked_by=null,payload='{}',last_error='meet_delivery_stale'
    where organization_id=new.organization_id and id=new.meeting_delivery_job_id and kind='transactional_delivery' and status in ('pending','running');
@@ -37556,7 +37556,7 @@ revoke execute on function public.fn_honorarios_parcela_pagar(uuid, uuid, uuid, 
 grant execute on function public.fn_honorarios_parcela_pagar(uuid, uuid, uuid, uuid) to authenticated;
 
 -- ---- canal de WhatsApp Datafy (migration 0387) ----
--- Recorte do PR #1130, de @vgamkt. As COLUNAS e o VOCABULÁRIO dos CHECKs de
+-- Recorte do PR #1130, de um contribuidor. As COLUNAS e o VOCABULÁRIO dos CHECKs de
 -- `channel_sessions` (provider e ref) e de `webhook_events_log` vivem nos blocos
 -- ÚNICOS deles, lá em cima — doutrina "uma constraint, um bloco"
 -- (`tests/unit/baseline-constraint-reconstruida.test.ts`). Aqui só o que é desta
@@ -37747,7 +37747,7 @@ update public.lead_checkpoints l set
         or l.next_action is not null
         or l.declaracao is not null);
 
--- ---- fluxos de atendimento: a base, desligada por padrão (migration 0394, de @vgamkt, #1130) ----
+-- ---- fluxos de atendimento: a base, desligada por padrão (migration 0394, de um contribuidor, #1130) ----
 -- Os CHECKs de `surface` e de `status` ('atendimento', 'coletando') estão nos
 -- blocos únicos da 0196 e da 0145, acima. Aqui: o índice do roteiro vivo, o
 -- ponteiro do roteador com FK composta, e o gatilho que encerra o roteiro vivo
@@ -38019,7 +38019,7 @@ grant execute on function public.fn_encerrar_roteiros_vencidos(int) to service_r
 
 -- ---- a conversa fica com quem atendeu, ajuste por empresa (migration 0396) ----
 -- 0396 — "A conversa fica com quem atendeu": ajuste por empresa, DESLIGADO por
--- padrão (ideia de @gustavorodcruz96, #1527).
+-- padrão (ideia de um contribuidor, #1527).
 --
 -- Ligado (organizations.settings.routing.conversation_stays_with_attendant =
 -- true), uma nova mensagem numa conversa encerrada a reabre com o último
@@ -38503,7 +38503,7 @@ grant  execute on function public.comando_da_conversa(public.conversations) to a
 
 notify pgrst, 'reload schema';
 
--- ---- o motivo 'member_revoked' na auditoria de atribuição (migration 0405, #1562, @webtecnica) ----
+-- ---- o motivo 'member_revoked' na auditoria de atribuição (migration 0405, #1562, um contribuidor) ----
 -- `fn_routing_member_revoked` (editada no lugar, no bloco da 0228) grava
 -- reason='member_revoked' ao devolver à fila as conversas de quem foi revogado.
 -- O CHECK inline da tabela (batizado `conversation_assignment_events_reason_check`)
@@ -39086,7 +39086,7 @@ create index if not exists prospecting_candidates_expira_idx
   on public.prospecting_candidates ((coalesce(attempted_at, created_at)))
   where status not in ('queued','sending') and suppression_salt is null;
 
--- ---- reindexação incremental: hash do conteúdo indexado (migration 0409, de @vgamkt, #1130) ----
+-- ---- reindexação incremental: hash do conteúdo indexado (migration 0409, de um contribuidor, #1130) ----
 -- O indexador pula a fonte cujo conteúdo não mudou desde a última indexação
 -- bem-sucedida com o mesmo modelo. Racional inteiro na migration 0409.
 alter table public.ai_knowledge_sources
@@ -41655,7 +41655,7 @@ grant execute on function public.fn_lgpd_cascade_redact_contact(uuid,uuid,uuid) 
 
 notify pgrst, 'reload schema';
 
--- ---- empresas, pessoas que decidem e importação de planilha (migration 0448, de @renatofortal, #1621) ----
+-- ---- empresas, pessoas que decidem e importação de planilha (migration 0448, de um contribuidor, #1621) ----
 --
 -- Módulo opcional desligado por padrão (`MODULO_CRM_B2B`, doc 68). RLS por
 -- operação espelhando as rotas; racional no cabeçalho da migration 0448.
@@ -44838,7 +44838,7 @@ revoke execute on function public.fn_lgpd_redigir_tool_calls(jsonb) from public,
 
 notify pgrst, 'reload schema';
 -- ---- anonimizar apaga também a transcrição da mídia (migration 0497) ----
--- Achado na triagem do #1988 (@AlecLimaDev). `messages.media_derived_text`
+-- Achado na triagem do #1988 (um contribuidor). `messages.media_derived_text`
 -- (transcrição/OCR do media-derive-worker, 0058) sobrevivia a toda anonimização.
 -- Uma linha (`media_derived_text = null`) em cada UPDATE de messages dos dois
 -- corpos, que partem do corpo ATUAL: o gatilho da 0494 (bloco logo acima) e a
@@ -52598,7 +52598,7 @@ begin
 end $f$;
 
 -- ---- a recusa permanente do atendimento e da agenda não pede repetição (migration 0654, #2805) ----
--- Diagnóstico de @paulolimajr77 (#2805), numa VPS self-hosted em 2026-10-12:
+-- Diagnóstico de um contribuidor (#2805), numa VPS self-hosted em 2026-10-12:
 -- UMA chamada a `fn_service_event_origin` que recusou um evento com
 -- `service_stale` virou ~1.750 rollbacks/s, o pool da REST esgotou
 -- (`PGRST003`), o banco foi a 243% de CPU e o CRM inteiro caiu em "Algo deu
@@ -61506,11 +61506,11 @@ revoke execute on function public.decrypt_cpf(uuid) from public, anon;
 grant  execute on function public.decrypt_cpf(uuid) to authenticated, service_role;
 
 -- ---- lembrete de caso parado: relógio por espera e cadência da organização (migration 0766) ----
--- manifest: **Lembrete de caso parado com relógio por espera e cadência da organização (#2584, parte i, de @Atlasads).** `organizations` ganha `lembrete_caso_ligado` (default true), `lembrete_caso_intervalo_horas` (default 24, CHECK 1..168) e `lembrete_caso_teto` (default 3, CHECK 1..10): o default é o comportamento que o `case-stale-watcher` já tinha, então nenhuma instalação muda sozinha. `agent_cases` ganha `espera_desde` e `cobrancas_na_espera`, mantidos pelo gatilho `trg_caso_marca_inicio_da_espera` (toda entrada em `awaiting_human` zera o relógio e o contador da espera), e `fn_casos_parados_para_lembrar` (só `service_role`) devolve os casos vencidos. `followup_attempts` continua contando a vida inteira do caso (o Índice de Atrito lê). Backfill sem rajada: caso que já espera começa a contar em `now()` e herda os avisos já gastos. Idempotente; apêndice espelhado no `baseline.sql`, antes do bloco da varredura de anon; `MANIFEST.md` é histórico e não recebe linha.
+-- manifest: **Lembrete de caso parado com relógio por espera e cadência da organização (#2584, parte i, de um contribuidor).** `organizations` ganha `lembrete_caso_ligado` (default true), `lembrete_caso_intervalo_horas` (default 24, CHECK 1..168) e `lembrete_caso_teto` (default 3, CHECK 1..10): o default é o comportamento que o `case-stale-watcher` já tinha, então nenhuma instalação muda sozinha. `agent_cases` ganha `espera_desde` e `cobrancas_na_espera`, mantidos pelo gatilho `trg_caso_marca_inicio_da_espera` (toda entrada em `awaiting_human` zera o relógio e o contador da espera), e `fn_casos_parados_para_lembrar` (só `service_role`) devolve os casos vencidos. `followup_attempts` continua contando a vida inteira do caso (o Índice de Atrito lê). Backfill sem rajada: caso que já espera começa a contar em `now()` e herda os avisos já gastos. Idempotente; apêndice espelhado no `baseline.sql`, antes do bloco da varredura de anon; `MANIFEST.md` é histórico e não recebe linha.
 
 -- 0766 — lembrete de caso parado: relógio por espera e cadência da organização.
 --
--- Trabalho de @Atlasads no PR #2584 (parte dos lembretes), trazido para um PR
+-- Trabalho de um contribuidor no PR #2584 (parte dos lembretes), trazido para um PR
 -- nosso a partir da `main` e reduzido ao que o vigia que já existe precisava.
 --
 -- ─── O defeito que isto conserta ───────────────────────────────────────────
@@ -62612,7 +62612,7 @@ grant all on public.agent_turn_traces to service_role;
 -- ---- #3201: o traço do turno ganha prazo (migration 9021) ----
 -- manifest: O traço do turno ganha poda por idade (#3201, entrega parcial da #2869). Função definer sem seletor de organização/linha, padrão 400 e piso 100 no corpo, lote com teto 10000, execute somente service_role. Reusa AI_TELEMETRY_RETENTION_DAYS, conforme decisão 218; índice de created_at e comentário guardado. Apêndice idempotente espelhado no baseline; a 0721 permanece intacta.
 --
--- 9021 — adaptação da migration inédita 0778 de @webtecnica (#3516).
+-- 9021 — adaptação da migration inédita 0778 de um contribuidor (#3516).
 -- Número/carimbo reservados pelo mantenedor; fonte e autoria preservadas na história.
 --
 -- A retenção usa o knob existente da telemetria da IA: padrão 400, piso 100.
@@ -70851,7 +70851,7 @@ grant execute on function public.fn_push_inscricoes_que_veem_o_negocio(uuid, uui
 
 -- ---- #4019: o negócio aberto do contato acompanha o dono da conversa (migration 9208) ----
 --
--- Espelho idêntico ao corpo da 9208 (PR #4046 de @webtecnica; decisão do
+-- Espelho idêntico ao corpo da 9208 (PR #4046 de um contribuidor; decisão do
 -- mantenedor: B do doc 178, reafirmada no doc 267). A régua do negócio aberto
 -- sai das telas e mora na porta única da atribuição, na mesma transação:
 -- TRANSFERIR leva o negócio aberto do contato; Assumir, fila automática,
@@ -74453,7 +74453,7 @@ $$;
 revoke execute on function public.fn_create_contact_for_lead(uuid, uuid, jsonb) from public, anon;
 grant execute on function public.fn_create_contact_for_lead(uuid, uuid, jsonb) to authenticated;
 -- ---- Cadências opcionais (migration 9249) ----
--- manifest: Cadências de e-mail do PR1738 entram como módulo opcional oficial (doc75B, ADR0002), desligadas até instalação e escolha da empresa; tabelas nascem só na provisionadora fixa, com RLS/grants e LGPD, abertura com consentimento e descadastro sem sessão. Crédito: Marcelo (@lmarceloc).
+-- manifest: Cadências de e-mail do PR1738 entram como módulo opcional oficial (doc75B, ADR0002), desligadas até instalação e escolha da empresa; tabelas nascem só na provisionadora fixa, com RLS/grants e LGPD, abertura com consentimento e descadastro sem sessão. Crédito: Marcelo (um contribuidor).
 -- A migration entrega funções, não tabelas para toda instalação. Não modifica MANIFEST histórico.
 create or replace function public.fn_cadencias_provisionar()
 returns void language plpgsql security definer set search_path = public, pg_temp as $f$
@@ -74833,7 +74833,7 @@ end $reaplicar$;
 
 -- ---- Cadências: descadastro pelo endereço e pelo contato, e leitura pela visibilidade do negócio (migration 9251) ----
 -- Cria função, então mora ACIMA da VARREDURA anon. Espelho da migration.
--- manifest: Cadências: o descadastro vale pelo endereço de e-mail (hash por organização) e pelo contato, numa tabela própria que sobrevive ao negócio, à cadência, ao contato apagado, à troca de e-mail e à fusão (com backfill); o link resolve pelo destinatário registrado no envio; e a leitura das inscrições e dos eventos segue a visibilidade do negócio. Crédito: Marcelo (@lmarceloc).
+-- manifest: Cadências: o descadastro vale pelo endereço de e-mail (hash por organização) e pelo contato, numa tabela própria que sobrevive ao negócio, à cadência, ao contato apagado, à troca de e-mail e à fusão (com backfill); o link resolve pelo destinatário registrado no envio; e a leitura das inscrições e dos eventos segue a visibilidade do negócio. Crédito: Marcelo (um contribuidor).
 -- Redefine a provisionadora inteira (o corpo é o schema do módulo, ADR-0002 D2)
 -- e as funções que gravam ou conferem a supressão. Quem já instalou o módulo
 -- recebe as tabelas e as policies novas pela chamada do fim do arquivo.
@@ -77089,7 +77089,7 @@ create trigger trg_routing_nova_mensagem_do_cliente
   execute function public.fn_pedir_roteamento_na_mensagem();
 
 -- ---- identidades de rede social do contato: Instagram e Facebook (migration 9419) ----
--- #3764, fatia 1 (PR #3837, contribuição de @webtecnica). Uma tabela por
+-- #3764, fatia 1 (PR #3837, contribuição de um contribuidor). Uma tabela por
 -- IDENTIDADE: a ficha deixa de ter só UM `social_identity`, e a fusão de duas
 -- fichas sociais não perde a identidade da absorvida — `fn_mesclar_contatos`
 -- reponta `contact_identities.contact_id` pelo catálogo, e a ingestão das redes
@@ -77329,7 +77329,7 @@ select distinct on (o.organization_id, o.canal, o.identificador)
 on conflict (organization_id, canal, identificador) do nothing;
 
 -- ---- mensagens agendadas, envio único (migration 9336) ----
--- #3118, primeira parte (PR #4131, contribuição de @DIOGRO83). O porquê está no
+-- #3118, primeira parte (PR #4131, contribuição de um contribuidor). O porquê está no
 -- cabeçalho da 9336. Entra ANTES da VARREDURA anon porque cria a função do
 -- gatilho de LGPD. Idempotente: `if not exists`, `create or replace`, `drop ... if exists`.
 create table if not exists public.mensagens_agendadas (
@@ -90233,7 +90233,7 @@ comment on column public.platform_settings.promessa_semantica is
 notify pgrst, 'reload schema';
 
 -- ---- cadastro com aprovação: pedidos de empresa nova (migration 0383) ----
--- Recorte do PR #714, de @betoarts. Depois dos blocos 0253 e 0331 de propósito:
+-- Recorte do PR #714, de um contribuidor. Depois dos blocos 0253 e 0331 de propósito:
 -- a CHECK nova altera `platform_settings`, que precisa existir numa instalação
 -- NOVA. Em quem ATUALIZA, o `create table if not exists` da 0253 passa sem
 -- efeito e é o `drop constraint` + `add constraint` abaixo que leva o terceiro
@@ -90559,7 +90559,7 @@ update storage.buckets
 set allowed_mime_types = array['application/pdf', 'text/markdown', 'text/x-markdown', 'text/plain', 'text/csv']
 where id = 'ai-policy';
 -- ---- o recibo de idempotência ganha o estado "em curso" (migration 0321) ----
--- Issue #778, PR #1189 (@webtecnica). Reserva = `status_code` e `response_body`
+-- Issue #778, PR #1189 (um contribuidor). Reserva = `status_code` e `response_body`
 -- nulos, gravada ANTES do efeito; recibo = os dois preenchidos. O `create table`
 -- do corpo já nasce anulável (install); as duas primeiras linhas levam a
 -- nulidade a quem JÁ tinha a tabela (update), onde o `create table if not
@@ -90586,7 +90586,7 @@ comment on column public.platform_settings.internal_destinations is
 notify pgrst, 'reload schema';
 
 -- ---- marcador do contato normalizado, no dado que já estava gravado (migration 0335) ----
--- Issue #1224 (triagem do #1206), @webtecnica. A escrita passou a normalizar o
+-- Issue #1224 (triagem do #1206), um contribuidor. A escrita passou a normalizar o
 -- marcador do contato nos quatro caminhos (ficha, importação por CSV, API e
 -- `crm_manage_tags`) pela MESMA função que o filtro usa para ler
 -- (lib/contacts/tag-normalizada.ts) — sem isso, `?tag=vip` não encontra o contato
@@ -90639,7 +90639,7 @@ notify pgrst, 'reload schema';
 
 -- ---- banco de dados externo do agente (migrations 0372 e 0373) ----
 --
--- Recorte do PR #1130, de @vgamkt. O cadastro da conexão da organização com um
+-- Recorte do PR #1130, de um contribuidor. O cadastro da conexão da organização com um
 -- PostgreSQL de OUTRO sistema (segundo CRM, ERP), que o agente consulta em
 -- tempo real. A senha é cifrada pelo app (AES-256-GCM, `AI_CRED_AES_KEY`) e
 -- nunca tem coluna em claro; a tela lê a view `_safe`, que omite as três
@@ -90800,7 +90800,7 @@ on conflict (chave) do nothing;
 -- `crm_save_org_memory` grava `source = 'agent'`, e o CHECK inline da 0067 (que o
 -- Postgres batiza `org_memory_entries_source_check`) só aceitava `manual` e
 -- `flywheel`: toda chamada da ferramenta falhava com 23514 (diagnóstico de
--- @vgamkt, #1130). Bloco ÚNICO desta constraint, com o conjunto final; as linhas
+-- um contribuidor, #1130). Bloco ÚNICO desta constraint, com o conjunto final; as linhas
 -- existentes cabem nele, então reaplicar no `update.sh` não viola nada.
 alter table public.org_memory_entries
   drop constraint if exists org_memory_entries_source_check;
@@ -90808,7 +90808,7 @@ alter table public.org_memory_entries
   add constraint org_memory_entries_source_check
   check (source in ('manual', 'flywheel', 'agent'));
 
--- ---- o produto ganha foto (migration 0390, ideia de @vgamkt, #1130) ----
+-- ---- o produto ganha foto (migration 0390, ideia de um contribuidor, #1130) ----
 -- Caminhos em storage/catalog-photos (<org>/<produto>/<uuid>.<jpg|png>); a ordem
 -- é a da tela e a primeira é a capa. Bucket privado, 5 MB, só JPEG/PNG (o que o
 -- WhatsApp oficial aceita como imagem). Racional inteiro na migration 0390.
@@ -92195,7 +92195,7 @@ create unique index if not exists agent_inbox_event_dead_aberto_unico
   where status = 'open' and kind = 'event_dead';
 
 -- ---- janela de rajada configurável por agente (migration 0498) ----
--- 0498 (#1856, de @webtecnica): a janela que junta mensagens do MESMO contato
+-- 0498 (#1856, de um contribuidor): a janela que junta mensagens do MESMO contato
 -- numa resposta sai da env global `INBOUND_DEBOUNCE_MS` e vira campo da versão
 -- do agente. NULL = usa a env da instalação (quem só atualiza não muda nada);
 -- 0 desliga; teto 60s. Par drop/add da CHECK para o `update.sh` reaplicar sem
@@ -92276,7 +92276,7 @@ begin
 end
 $$;
 
--- 0520 (#1095, de @webtecnica): o gancho de TEMA. A permissão `theme.apply`
+-- 0520 (#1095, de um contribuidor): o gancho de TEMA. A permissão `theme.apply`
 -- entra no conjunto fechado (`fn_extensions_permissoes_validas`, bloco acima) e
 -- a configuração do vínculo passa a admitir UMA chave opcional `theme` = a
 -- paleta escolhida pela organização. Par drop/add da CHECK para o `update.sh`
@@ -96457,7 +96457,7 @@ notify pgrst, 'reload schema';
 -- Apêndice idempotente, espelho de
 -- `supabase/migrations/20261111121038_9334_campanha_por_email.sql`. Não cria função
 -- e não devolve `anon`. Fica DEPOIS do bloco da 0710 porque depende da coluna
--- `message_mode`, que nasce lá. Trabalho de @webtecnica (#4289).
+-- `message_mode`, que nasce lá. Trabalho de um contribuidor (#4289).
 --
 -- ═══ Por que a coluna do número vira anulável, e só para o e-mail ═══
 --
@@ -96696,7 +96696,7 @@ notify pgrst, 'reload schema';
 -- Não cria função e não devolve `anon`: a tabela nasce fechada para a anon key.
 --
 -- 9312 — registro do recebimento e aviso de "pago" (issue #3509). Trabalho
--- original de @webtecnica no #3590 (lá numerado 9047).
+-- original de um contribuidor no #3590 (lá numerado 9047).
 --
 -- ═══ O QUE ESTA MIGRATION ENTREGA, E O QUE ELA RECUSA ═══
 --

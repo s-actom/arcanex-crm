@@ -264,7 +264,7 @@ describe('citationsFromHits', () => {
   });
 });
 
-// #1130 (@vgamkt): a base pode ser preparada pelo Google. A busca compara só com
+// #1130 (um contribuidor): a base pode ser preparada pelo Google. A busca compara só com
 // trechos do MESMO modelo que calculou a pergunta — senão, depois de trocar o
 // provedor, vetores de mapas diferentes seriam comparados e a nota mentiria.
 describe('searchKnowledge — o modelo da pergunta decide com quais trechos comparar', () => {

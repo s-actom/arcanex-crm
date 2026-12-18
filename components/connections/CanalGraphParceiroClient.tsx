@@ -16,7 +16,7 @@ import { ChannelAiAccess } from "./ChannelAiAccess";
 
 /**
  * Conectar um número pelo parceiro que espelha a Cloud API — recorte do PR
- * #1130, de @vgamkt. Só aparece quando a instalação liga o canal (a aba nem é
+ * #1130, de um contribuidor. Só aparece quando a instalação liga o canal (a aba nem é
  * montada sem isso; ver `ConexoesShell`).
  *
  * A marca vem do servidor (`label`): a tela não pode nomear provider

@@ -5,7 +5,7 @@ import { motivoDoErro, sql } from "./psql-transporte";
 /**
  * Fidelidade do bootstrap legado, antes do baseline (Refs #887).
  *
- * Resgate do #3542, contribuição original de @webtecnica. As sondas próprias
+ * Resgate do #3542, contribuição original de um contribuidor. As sondas próprias
  * do harness registram ACL direta e efetiva no schema de teste; só o recibo
  * atravessa o install/update e os moldes. Não exige ALL em tabelas finais.
  *

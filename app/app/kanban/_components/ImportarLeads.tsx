@@ -38,7 +38,7 @@ export interface ResumoDaImportacao {
 /**
  * IMPORTAR LEADS — a lista que a empresa já tem, para dentro do funil.
  *
- * Extraído do PR #418 (@clinicacentrodosorrisosc-code). Duas diferenças, e as
+ * Extraído do PR #418 (um contribuidor). Duas diferenças, e as
  * duas são consequência de a leitura ter ido para o SERVIDOR:
  *
  *  1. Não há passo de MAPEAR COLUNAS. O servidor reconhece os cabeçalhos usuais

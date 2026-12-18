@@ -3,7 +3,7 @@
  *
  * ═══ POR QUE ESTA SPEC EXISTE ═══
  *
- * O PR #1826 (@Draven9) tornou o favicon configurável em `/admin/marca`
+ * O PR #1826 (um contribuidor) tornou o favicon configurável em `/admin/marca`
  * (`CampoDoIconeDaAba`, `peca=icone` na rota do logo, `favicon_path` da migration
  * 0443). Os testes de unidade provam a rota e a conversão caminho → URL; nenhum
  * deles prova a cadeia que o dono do servidor percorre: escolher o arquivo, ver a

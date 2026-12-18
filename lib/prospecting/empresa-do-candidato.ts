@@ -7,7 +7,7 @@ import type { Prospect } from "./schema";
 
 /**
  * A EMPRESA DO MÓDULO "EMPRESAS E PESSOAS" QUE A PROSPECÇÃO CRIA — issue #3198,
- * fatia 2, com o desenho FECHADO pelo autor (@paulolimajr77) em 16/11:
+ * fatia 2, com o desenho FECHADO pelo autor (um contribuidor) em 16/11:
  *
  * 1. o telefone do Google é da RECEPÇÃO, não de uma pessoa: o contato nasce
  *    apontando para a empresa (`contacts.company_id`), e NÃO existe pessoa

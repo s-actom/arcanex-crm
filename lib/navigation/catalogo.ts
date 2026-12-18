@@ -313,7 +313,7 @@ export const NAV_CATALOG = [
     modulo: "crm_b2b",
   },
   {
-    // Extraída do PR #418 (@clinicacentrodosorrisosc-code). Fica no CRM e no
+    // Extraída do PR #418 (um contribuidor). Fica no CRM e no
     // sidebar porque é tela de USO DIÁRIO — quem atende abre para ver o que
     // vence hoje, do mesmo jeito que abre o Inbox. Sem `minRole`: `viewer` VÊ
     // o que o time combinou (é informação de operação), e a criação é cobrada
@@ -637,7 +637,7 @@ export const NAV_CATALOG = [
     sidebar: true,
   },
   {
-    // Os roteiros de atendimento (#1130, de @vgamkt): perguntas que a IA conduz
+    // Os roteiros de atendimento (#1130, de um contribuidor): perguntas que a IA conduz
     // durante a conversa. MÓDULO OPCIONAL da instalação, desligado por padrão
     // (doc 64): a porta só existe onde quem administra o servidor o ligou.
     //

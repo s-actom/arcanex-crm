@@ -1,5 +1,5 @@
 /**
- * Assinatura do webhook do Datafy — módulo PURO (recorte do #1130, @vgamkt).
+ * Assinatura do webhook do Datafy — módulo PURO (recorte do #1130, um contribuidor).
  *
  * O Datafy entrega o payload idêntico ao da Meta, mas assina diferente: o
  * header é `x-datafy-signature-256` (`sha256=<hex>`) e o HMAC-SHA256 é do texto

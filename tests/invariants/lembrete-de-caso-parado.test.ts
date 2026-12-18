@@ -1,6 +1,6 @@
 /**
  * LEMBRETE DE CASO PARADO: UM RELÓGIO POR ESPERA E A CADÊNCIA DA ORGANIZAÇÃO
- * (migration 0766; ideia de @Atlasads no PR #2584).
+ * (migration 0766; ideia de um contribuidor no PR #2584).
  *
  * O `route.test.ts` do `case-stale-watcher` mede o que a rota faz com cada caso
  * vencido. Quem decide QUAL caso venceu é o banco — o gatilho

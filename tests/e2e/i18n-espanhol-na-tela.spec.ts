@@ -225,7 +225,7 @@ test.beforeAll(async () => {
    * `SPECS_PARTE_1`, cria uma segunda organização sem limpeza — mesmo banco,
    * sem reset entre as partes.
    *
-   * Classe apontada por @Elevstudio-Dev no PR #559, que fechou a instância de
+   * Classe apontada por um contribuidor no PR #559, que fechou a instância de
    * `vps-fresh-onboarding.spec.ts`. Esta é uma das outras três.
    */
   const orgDoSeed = (creds as unknown as { org_id?: string }).org_id;

@@ -29,7 +29,7 @@ interface Props {
 /**
  * De ONDE saiu a linha acima — para a tela poder dizer isso a quem olha.
  *
- * Enxertado do PR #267 (@Lucas-BritoDev), que trazia a mesma informação num
+ * Enxertado do PR #267 (um contribuidor), que trazia a mesma informação num
  * módulo próprio. A regra ficou a desta função (é a que está em vigor e trata o
  * id nu do `mcp_agent` recém-criado); o que veio de lá é a EXPLICAÇÃO, que aqui
  * não existia: "anthropic · claude-sonnet-5" sozinho não diz se é o que atende

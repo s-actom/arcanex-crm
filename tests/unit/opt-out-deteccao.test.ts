@@ -55,7 +55,7 @@ const PEDE_PARA_SAIR = [
   // e agora ESCALA sem bloquear — o caso vive em
   // `tests/unit/opt-out-cancelar-sozinho-e-compra.test.ts`.
   "me descadastra aí",
-  // ─── Formas que passavam batido (medido por @arcanexopp4s-cmd, #1607) ─────
+  // ─── Formas que passavam batido (medido por um contribuidor, #1607) ─────
   //
   // INFINITIVO — "pode me remover da lista" é como se pede de fato; a lista de
   // verbos tinha `remove|remova` e não `remover`.
@@ -179,7 +179,7 @@ const NAO_PEDE_PARA_SAIR = [
   // colagem — o defeito da versão com `\b` ASCII, que já tinha sido corrigido
   "amanhã ele sairá do escritório e pararão as obras",
   "a obra pararia se chovesse",
-  // ─── Invasores das aberturas do #1607 (@arcanexopp4s-cmd) ────────────────
+  // ─── Invasores das aberturas do #1607 (um contribuidor) ────────────────
   //
   // remover/apagar/tirar aparecem, mas o OBJETO não é a comunicação com o
   // cliente. Nenhuma bloqueia.

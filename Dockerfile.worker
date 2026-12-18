@@ -18,6 +18,9 @@ COPY patches ./patches
 RUN pnpm install --frozen-lockfile
 
 COPY . .
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md /usr/share/licenses/arcanex-crm/
+COPY licenses /usr/share/licenses/arcanex-crm/licenses
+RUN node scripts/licenses/inventory.mjs --notices /usr/share/licenses/arcanex-crm/npm/THIRD_PARTY_LICENSES.txt
 
 # A versão por ÚLTIMO. Declarada antes do `pnpm install`, como estava, a
 # instrução `ARG` entrava na chave de cache de tudo o que vem depois e a

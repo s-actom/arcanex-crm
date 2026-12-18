@@ -14,7 +14,7 @@
  * filtro certo), a tela chega a se contradizer sozinha — medido no CI em
  * 2026-08-31, a aba dizia "Fila 1" e listava 5 conversas embaixo.
  *
- * Aconteceu com `tag` (achado por @jmpo, PR #199) e aconteceu de novo com
+ * Aconteceu com `tag` (achado por um contribuidor, PR #199) e aconteceu de novo com
  * `comando` (migration 0203) — a segunda vez com o comentário do primeiro caso
  * escrito três linhas acima, no mesmo arquivo. Comentário não é mecanismo: quem
  * o lê já está olhando o lugar certo, e quem esquece não chegou lá.

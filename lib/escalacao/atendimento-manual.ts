@@ -41,7 +41,7 @@
  * atende o dia INTEIRO pelo celular tem outra forma — e é o caso mais comum
  * de consultório e clínica, onde uma pessoa atende, atende e atende.
  *
- * Medido numa instalação real (2026-09-30, diagnóstico de @gaberaldo-svg no
+ * Medido numa instalação real (2026-09-30, diagnóstico de um contribuidor no
  * #2005): com 60 min, a IA não respondia NENHUMA mensagem de paciente ao longo
  * do expediente. Não era falha do agente, do funil nem do modelo — a atendente
  * renovava o prazo a cada fala, e o dia inteiro de atendimento manual é, na

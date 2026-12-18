@@ -1,5 +1,5 @@
 /**
- * O `operator_turn` roda com agente em modo assistido (recorte do #3915, de @felipehenriquess).
+ * O `operator_turn` roda com agente em modo assistido (recorte do #3915, de um contribuidor).
  *
  * Antes: o handler saía em silêncio quando o agente estava em modo assistido, e no
  * assistido ninguém movia etapa, campo, tag ou nota.

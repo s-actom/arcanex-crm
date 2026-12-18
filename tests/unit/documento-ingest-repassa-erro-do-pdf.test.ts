@@ -12,7 +12,7 @@
 //
 // As duas frentes discordaram no remédio, e a `main` decidiu:
 //
-//   • o PR #928 (@cabindaferreira) mandava a causa específica para a TELA;
+//   • o PR #928 (um contribuidor) mandava a causa específica para a TELA;
 //   • a `main` (17/09, medida numa instalação real) mantém UMA frase para a
 //     pessoa — "é a única que faz sentido pra quem não sabe o que é
 //     pdfjs-dist" — e manda a causa para o LOG.

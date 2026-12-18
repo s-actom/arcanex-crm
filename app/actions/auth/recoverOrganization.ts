@@ -63,7 +63,7 @@ export type RecoverOrganizationResult =
  * empresa própria (é a mesma bifurcação de `confirm/route.ts`), e chegar aqui
  * com convite pendente não pode gastar tentativa de quem realmente precisa.
  *
- * Achado de @prevprocesso-maker no PR #465.
+ * Achado de um contribuidor no PR #465.
  */
 /**
  * `planoId` (#2846): o plano escolhido nesta tela. É por aqui que sai do beco

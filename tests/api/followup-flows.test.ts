@@ -702,7 +702,7 @@ describe("POST /api/v1/ai/followup-flows/:id/publish", () => {
    * abaixo — eu a criei ao repontar um caso obsoleto (ele afirmava que
    * `stage_change` era recusado, e a wave do gatilho de etapa entregou o
    * consumidor de `lead.stage_changed`). Duplicata medida por
-   * `@MaestroConexoes`, e a proposta dele é melhor que o repontamento: a
+   * `um contribuidor`, e a proposta dele é melhor que o repontamento: a
    * propriedade "kind sem motor não publica" já está guardada no caso de baixo,
    * e o que FALTAVA era a guarda do caminho novo.
    *

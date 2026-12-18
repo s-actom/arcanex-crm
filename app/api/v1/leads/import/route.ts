@@ -3,7 +3,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * POST /api/v1/leads/import — o funil a partir da planilha que a empresa já tem.
  * GET  /api/v1/leads/import — a planilha modelo, para quem não sabe por onde começar.
  *
- * Extraído do PR #418 (@clinicacentrodosorrisosc-code). A capacidade é dele; o
+ * Extraído do PR #418 (um contribuidor). A capacidade é dele; o
  * que muda é ONDE ela roda e com o quê — o racional está em
  * `lib/leads/planilha.ts`.
  *

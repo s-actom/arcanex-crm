@@ -111,7 +111,7 @@ export function SignupForm({
          * parada nessa instrução para sempre: logada, sem organização, e sem
          * motivo nenhum para descobrir sozinha que a saída existe em
          * `/get-started`. Medido com um cliente real travado — achado de
-         * @KIRAzinx566.
+         * um contribuidor.
          *
          * O destino separa as duas naturezas de cadastro, com o dado que esta
          * tela já tem em mãos: quem veio de um convite vai ACEITAR o convite

@@ -9,7 +9,7 @@
  * o produto. Boa parte delas é de recurso que a organização NÃO TEM LIGADO:
  * prospecção sem campanha, campanhas sem campanha, importação de histórico sem
  * importação e Google Agenda sem conexão nem compromisso a empurrar — e, desde o
- * #3694 (crédito: @webtecnica), replay de webhook sem linha transitória,
+ * #3694 (crédito: um contribuidor), replay de webhook sem linha transitória,
  * follow-up sem inscrição vencida, pointer ou turno na fila, agendador de pausa
  * sem janela começada e proposta sem envio em curso. Cada uma dessas rotas ia
  * ao PostgREST

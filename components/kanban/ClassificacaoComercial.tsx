@@ -10,7 +10,7 @@
  * negócio tem a classificação", e isso não era verdade: quem quisesse marcar um
  * golpe tinha de descobrir a rota. Aqui a ficha passa a chamar a rota.
  *
- * ─── O que veio do @leonciojunior, e o que mudou ────────────────────────────
+ * ─── O que veio do um contribuidor, e o que mudou ────────────────────────────
  *
  * A forma (bloco na ficha, confirmação em dois passos, `trava` contra duplo
  * clique, erro visível e nunca em silêncio, invalidação das consultas que

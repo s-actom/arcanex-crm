@@ -394,7 +394,7 @@ function ConfiguracoesDoRoteiro({
         />
         <p className="text-xs text-text-muted">{t("Em branco, o roteiro encerra depois de 72 horas sem resposta.")}</p>
       </div>
-      {/* #1130 (@vgamkt): o padrão é NÃO recomeçar para quem já concluiu. */}
+      {/* #1130 (um contribuidor): o padrão é NÃO recomeçar para quem já concluiu. */}
       <div className="space-y-1" data-testid="roteiro-pode-recomecar">
         <label className="flex cursor-pointer items-center gap-2" htmlFor="roteiro-recomeca">
           <Switch

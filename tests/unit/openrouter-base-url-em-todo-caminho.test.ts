@@ -134,7 +134,7 @@ describe("OPENROUTER_BASE_URL em todo caminho", () => {
 /**
  * A OpenRouter serve `/chat/completions`; o `/responses` — o padrão de
  * `createOpenAI()(modelId)` nesta versão do SDK — não existe para todo modelo
- * lá (medido pelo @vgamkt no #1130: `google/gemini-2.5-flash-lite` devolvia
+ * lá (medido pelo um contribuidor no #1130: `google/gemini-2.5-flash-lite` devolvia
  * "Invalid JSON response"). São QUATRO fábricas que falam com a OpenRouter; o
  * conserto numa só deixava o ensaio, os workers de ponto e o gateway legado
  * ainda no endpoint que falha. Mesma técnica acima: SDK real, fetch

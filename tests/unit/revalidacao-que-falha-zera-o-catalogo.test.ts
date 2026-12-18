@@ -11,7 +11,7 @@
  * uma contagem de modelos — uma credencial que deixou de ser confiável com
  * cara de credencial pronta.
  *
- * Recorte do PR #714, de @betoarts. O commit dele não trouxe teste; este
+ * Recorte do PR #714, de um contribuidor. O commit dele não trouxe teste; este
  * arquivo é da triagem, e existe porque a diferença no diff é de uma linha e o
  * efeito dela só aparece na segunda revalidação.
  *

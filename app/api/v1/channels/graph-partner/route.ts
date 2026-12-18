@@ -4,7 +4,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * POST  /api/v1/channels/graph-partner — VALIDA o token e só então grava.
  * PATCH /api/v1/channels/graph-partner — grava o segredo de assinatura do webhook.
  *
- * O canal parceiro que espelha a Cloud API — recorte do PR #1130, de @vgamkt.
+ * O canal parceiro que espelha a Cloud API — recorte do PR #1130, de um contribuidor.
  * O caminho e o corpo não citam o provider: quem é, como se chamam as colunas e
  * como se valida o token estão em `lib/channels/graph-parceiro/` (`lint:channels`).
  *

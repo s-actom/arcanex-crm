@@ -1,6 +1,6 @@
 # Pedido restrito de força da atualização
 
-Destino: infraestrutura. A atualização da instalação continua necessária com zero extensões ativas. A tela usa as rotas nativas; o app não recebe acesso ao Docker. Fontes originais: @webtecnica no PR #3413 e @vitorlacerdadigital no PR #3417, preservadas por merges normais.
+Destino: infraestrutura. A atualização da instalação continua necessária com zero extensões ativas. A tela usa as rotas nativas; o app não recebe acesso ao Docker. Fontes originais: um contribuidor no PR #3413 e um contribuidor no PR #3417, preservadas por merges normais.
 
 O clique envia somente `{ force: true }`. A rota revalida dono, MFA, suporte, a última falha e a identidade oficial confirmada. O run nativo guarda `force_requested`; o próximo heartbeat entrega o booleano e o alvo derivado. O agente monta um array de argumentos de `update.sh`, aceitando apenas o formato numérico de tag e a flag fixa `--force`. A mesma tag também recebe a força pedida. O caminho normal continua false.
 

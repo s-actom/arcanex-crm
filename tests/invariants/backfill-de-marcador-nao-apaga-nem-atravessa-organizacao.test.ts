@@ -8,7 +8,7 @@
  * zero linha passa por vacuidade: a sentença roda, não toca nada e o gate fica
  * verde — inclusive com o SQL errado. Nenhum job deste repositório executa um
  * backfill contra dado sujo, e foi por isso que o defeito abaixo atravessou o
- * CI do PR inteiro (#1263, @webtecnica).
+ * CI do PR inteiro (#1263, um contribuidor).
  *
  * ═══ O defeito que este arquivo prende (medido em Postgres 17.6) ═══
  *

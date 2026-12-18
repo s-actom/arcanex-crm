@@ -43,7 +43,7 @@ gerenciado, atualizações, pacotes de agente, avaliação por cliente e SLA.
 
 **Invariante 2.** Nada que o cliente precise para **operar sozinho** pode ficar atrás de
 pagamento. Existe um caminho self-host que funciona ponta a ponta (`selfhost-kit/install.sh`)
-e ele nunca é sabotado — a mesma regra de ouro que já vale para a parceria de infraestrutura.
+e ele nunca é sabotado — a mesma regra de ouro que já vale para a infraestrutura.
 
 **Invariante 3.** Nenhum serviço de produção constrói na máquina do cliente, e a atualização
 nunca exige edição manual de arquivo. Vale integralmente a lei de [`packaging.md`](./packaging.md).

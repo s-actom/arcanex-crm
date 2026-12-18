@@ -1,5 +1,5 @@
 /**
- * `send_message` recusa corpo que é só espaço/quebra de linha (@vgamkt, #1130).
+ * `send_message` recusa corpo que é só espaço/quebra de linha (um contribuidor, #1130).
  *
  * O schema da tool pede `min(1)`, e `"\n"` tem um caractere: passa. Medido ao
  * vivo pelo autor, o `gpt-4o-mini` mandou assim e o cliente recebeu bolhas em

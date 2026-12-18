@@ -32,9 +32,9 @@ import type { AvisoDeRascunho } from "@/lib/inbox/rascunho-sugerido";
 it("prévia de resposta a contato mostra nome sem vCard bruto", () => {
   renderComposer({ respondendo: {
     id: "c1", direction: "inbound", type: "contact", metadata: {},
-    body: "BEGIN:VCARD\nFN:Rafa Baldin\nTEL:+5511999999999\nEND:VCARD",
+    body: "BEGIN:VCARD\nFN:Miguel Baldin\nTEL:+5511999999999\nEND:VCARD",
   } });
-  expect(screen.getByText("Rafa Baldin")).toBeInTheDocument();
+  expect(screen.getByText("Miguel Baldin")).toBeInTheDocument();
   expect(screen.queryByText(/BEGIN:VCARD/)).toBeNull();
 });
 

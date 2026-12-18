@@ -1,6 +1,6 @@
 /**
  * O ROTEIRO DE ATENDIMENTO dentro do turno do agente — o único ponto por onde o
- * módulo opcional `fluxos_atendimento` (#1130, de @vgamkt) alcança a conversa.
+ * módulo opcional `fluxos_atendimento` (#1130, de um contribuidor) alcança a conversa.
  *
  * ─── Onde entra, e por quê ali ──────────────────────────────────────────────
  *

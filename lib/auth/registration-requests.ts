@@ -1,7 +1,7 @@
 /**
  * O pedido de empresa nova numa instalação em `com_aprovacao` (migration 0383).
  *
- * A fila é desenho de @betoarts (PR #714). Duas partes do desenho original
+ * A fila é desenho de um contribuidor (PR #714). Duas partes do desenho original
  * ficaram de fora por serem bloqueadores de segurança publicados no PR:
  *
  * - o pedido para ENTRAR numa empresa existente, que exigia listar as empresas

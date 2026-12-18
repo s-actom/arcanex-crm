@@ -1,4 +1,4 @@
-/** Textos portados do PR #1738, Marcelo (@lmarceloc). */
+/** Textos portados do PR #1738, Marcelo (um contribuidor). */
 export const TEXTOS_CADENCIAS_ORIGINAIS = {
   // ─── Cadências de e-mail (fork) ───
   "A cadência está": { es: "La cadencia está" },

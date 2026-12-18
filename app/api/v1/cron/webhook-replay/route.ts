@@ -68,7 +68,7 @@ async function handle(req: NextRequest): Promise<Response> {
     return fail("forbidden", "Cron secret missing or invalid.", 403, { requestId });
   }
 
-  // #3694 (crédito: @webtecnica): sem NENHUMA linha transitória no arquivo, a
+  // #3694 (crédito: um contribuidor): sem NENHUMA linha transitória no arquivo, a
   // rodada saía vazia em 143 de 144 tiques (medido na issue). O piso ocioso
   // responde isso de um retrato em memória (lib/cron/piso-ocioso.ts), sem
   // trazer as 50 linhas com `payload_parsed` que o replay carrega. O sinal é um

@@ -1,5 +1,5 @@
 /**
- * Valida o token do Datafy ANTES de gravar a sessão (recorte do #1130, @vgamkt).
+ * Valida o token do Datafy ANTES de gravar a sessão (recorte do #1130, um contribuidor).
  *
  * Duas chamadas, e as duas importam:
  *

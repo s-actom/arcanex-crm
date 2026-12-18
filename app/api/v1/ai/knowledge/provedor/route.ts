@@ -2,7 +2,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 /**
  * PUT /api/v1/ai/knowledge/provedor — quem prepara a base: OpenAI ou Google.
  *
- * Contribuição de @vgamkt (#1130): a base de conhecimento exigia uma chave da
+ * Contribuição de um contribuidor (#1130): a base de conhecimento exigia uma chave da
  * OpenAI, e quem só tinha a do Google ficava sem base.
  *
  * A escolha mora em `organizations.settings.base_de_conhecimento.familia`, e

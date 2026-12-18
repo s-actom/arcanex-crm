@@ -51,7 +51,7 @@ export type SignUpResult =
        * confirmação para …", e ao mesmo tempo o cookie `sb-arcanex-auth`
        * estava no browser e `user_organizations` do usuário vinha `[]`.
        *
-       * Achado de @KIRAzinx566, com um cliente real travado nessa tela.
+       * Achado de um contribuidor, com um cliente real travado nessa tela.
        */
       sessao_ativa: boolean;
     }

@@ -50,5 +50,5 @@ pelo painel; não há aprendizado automático nem configuração nova. O mapa
 `docs/architecture/atualizacao-self-service.architecture.json` registra a idade
 na ligação já existente entre o banco, a rota e a tela.
 
-Implementação original de @webtecnica no PR #3504, preservada na ancestralidade
+Implementação original de um contribuidor no PR #3504, preservada na ancestralidade
 da adaptação.

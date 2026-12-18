@@ -1,7 +1,7 @@
 /**
  * TODA ORIGEM QUE O CÓDIGO GRAVA EM `org_memory_entries.source` CABE NO CHECK.
  *
- * Diagnóstico de @vgamkt no #1130: a ferramenta MCP `crm_save_org_memory`
+ * Diagnóstico de um contribuidor no #1130: a ferramenta MCP `crm_save_org_memory`
  * (lib/mcp/tools/evolucao.ts) gravava `source: "agent"`, e o CHECK inline da
  * 0067 só aceitava `manual` e `flywheel`. Toda chamada falhava com 23514 — e
  * nenhum gate do `verify` via, porque o compilador não enxerga o banco e o

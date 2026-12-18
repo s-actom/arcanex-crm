@@ -1,6 +1,6 @@
 /**
  * Adapter do canal Datafy — o transporte do parceiro que espelha a Cloud API
- * (recorte do PR #1130, de @vgamkt).
+ * (recorte do PR #1130, de um contribuidor).
  *
  * Burro de propósito, como os irmãos: traduz formato e nada mais. Janela,
  * limite e horário vivem na cadeia `before_send` (`docs/doctrine/restricao-de-canal.md`).

@@ -403,7 +403,7 @@ describe("o mês esgota com a tela aberta e a abertura se revê", () => {
 });
 
 /**
- * SÓ A RESPOSTA QUE DECIDE GASTA A DECISÃO (#3777, @paulolimajr77).
+ * SÓ A RESPOSTA QUE DECIDE GASTA A DECISÃO (#3777, um contribuidor).
  *
  * A troca de tipo (acima) reabre a decisão por CHAVE de tipo. Mas no MESMO tipo
  * a consulta também é refeita — a duração entra na chave dela, e uma falha pode

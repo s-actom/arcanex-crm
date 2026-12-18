@@ -47,7 +47,7 @@ import { countAs, lastLine, sql, writeCountAs } from "./gov-helpers";
  *
  * A derivação das tabelas do apêndice (`tabelasDoApendiceSemGrantProprio`), o
  * controle negativo do corte e a conferência por `aclexplode` vêm do #3612, de
- * @webtecnica.
+ * um contribuidor.
  */
 
 const container = process.env.TEST_DB_CONTAINER;
@@ -152,7 +152,7 @@ const EXCESSO_DECLARADO: Record<string, string> = {
     "webhooks-rls.test.ts mede a recusa de escrita pela RLS, não pelo privilégio",
 };
 
-// ── régua derivada do baseline (do #3612, @webtecnica) ─────────────────────────
+// ── régua derivada do baseline (do #3612, um contribuidor) ─────────────────────────
 
 /** SQL de verdade: sem as linhas de comentário — a prosa cita `create table` e `grant` o tempo todo. */
 function semComentario(texto: string): string {

@@ -192,7 +192,7 @@ impacto: capacidade_nova        # nada_mudou | capacidade_nova | exige_acao
 secao: adicionado               # adicionado | alterado | corrigido
 titulo: O que muda, na voz de quem usa
 ---
-Um parágrafo do ponto de vista do operador. Sem título, sem ⚠. Crédito: @seu-usuario.
+Um parágrafo do ponto de vista do operador. Sem título, sem ⚠. Crédito: Gonçalo Ferro.
 ```
 
 `pnpm release:conferir` valida a forma. **Nunca** escreva `## [1.x.y]` no `CHANGELOG.md`: o corte

@@ -1,6 +1,6 @@
 # Conta de e-mail da organização e diagnóstico do domínio
 
-Trabalho de @webtecnica nos #3443 e #3464, trazido pelo #3560. Refs #3287 e #3441.
+Trabalho de um contribuidor nos #3443 e #3464, trazido pelo #3560. Refs #3287 e #3441.
 
 ## Contrato
 

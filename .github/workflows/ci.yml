@@ -421,7 +421,7 @@ jobs:
       # cima CEGA: usava `gh api compare`, que devolve no máximo 300 arquivos em
       # ordem alfabética, e `supabase/migrations` cai fora do corte — medido, o
       # compare do #965 devolve 300 arquivos e ZERO migrations, com cinco
-      # colisões reais. Achado do @Maestro PRs na revisão do #1268.
+      # colisões reais. Achado do um contribuidor PRs na revisão do #1268.
       #
       # O que sobra de verdade é o RUN envelhecer: o verify do #965 terminou em
       # 16/09 e segue verde. Isso não se conserta dentro do job — quem fecha é o
@@ -494,7 +494,7 @@ jobs:
       # é a dívida: o acervo é coletivo, e o único remédio é CORTAR RELEASE.
       #
       # Isto rodava dentro do `pnpm test:unit`, portanto em `pull_request`, e em
-      # 20/09/2026 reprovou o `verify` dos PRs #1377 (@lucasa15) e #1363 por
+      # 20/09/2026 reprovou o `verify` dos PRs #1377 (um contribuidor) e #1363 por
       # `A seção termina no byte 32686` com 43 fragmentos acumulados — nenhum
       # dos dois tocava `.changes/`. A mensagem mandava o contribuidor enxugar
       # fragmento de terceiro, e o vermelho sumiu sozinho quando a 1.41.0

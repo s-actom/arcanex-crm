@@ -10,7 +10,7 @@
  * Medido na `origin/main` @ `4d50f63f` com `GOTRUE_MAILER_AUTOCONFIRM=true`: a
  * tela dizia "Enviamos um link de confirmação para …" enquanto o cookie de
  * sessão já estava no browser e o usuário não tinha organização nenhuma.
- * Achado de @KIRAzinx566, com um cliente real travado nessa tela.
+ * Achado de um contribuidor, com um cliente real travado nessa tela.
  */
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";

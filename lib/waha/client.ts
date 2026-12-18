@@ -213,7 +213,7 @@ export { TETO_DE_MIDIA_MS };
  * inteiro lê o log do próprio contêiner do WAHA, que é onde ele nasce e o
  * único lugar em que ele já estava com dono.
  *
- * Achado de @prevprocesso-maker no PR #465.
+ * Achado de um contribuidor no PR #465.
  */
 export interface WahaClientOpts {
   /** Sobrescreve o teto padrão. Existe para o teste; produção usa o default. */

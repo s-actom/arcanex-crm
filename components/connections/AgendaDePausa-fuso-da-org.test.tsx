@@ -134,7 +134,7 @@ describe("AgendaDePausa — o fuso da organização ainda não chegou (#2676)", 
     },
   );
 
-  // Caso acrescentado na triagem do #2708 (sobre o conserto de @webtecnica).
+  // Caso acrescentado na triagem do #2708 (sobre o conserto de um contribuidor).
   it(
     "se o GET falha, aparece o aviso e tudo trava; fechar e reabrir refaz o GET e destrava",
     { timeout: 30_000 },

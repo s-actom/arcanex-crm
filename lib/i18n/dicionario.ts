@@ -917,7 +917,7 @@ export const DICIONARIO: Traducoes = {
   "Nascimento por anúncio": { es: "Nacimiento por anuncio" },
   "Entrada na etapa": { es: "Entrada en la etapa" },
   "Leads de anúncio Click-to-WhatsApp elegíveis já informam o nascimento. Esta regra informa separadamente a entrada nesta etapa.": { es: "Los leads elegibles de anuncios Click-to-WhatsApp ya informan el nacimiento. Esta regla informa por separado la entrada en esta etapa." },
-  // ─── EMPRESAS, PESSOAS E IMPORTAÇÃO (metade B2B do #1621, de @renatofortal) ───
+  // ─── EMPRESAS, PESSOAS E IMPORTAÇÃO (metade B2B do #1621, de um contribuidor) ───
   "Arquivo": {"es": "Archivo"},
   "Atualizado": {"es": "Actualizado"},
   "Buscar por nome ou CNPJ": {"es": "Buscar por nombre o CNPJ"},
@@ -1796,7 +1796,7 @@ export const DICIONARIO: Traducoes = {
   "KB. Usada no navegador e no aplicativo instalado. Sem arquivo, mantém o desenho da marca.": {
     es: "KB. Se usa en el navegador y en la aplicación instalada. Sin archivo, conserva el dibujo de la marca.",
   },
-  // /admin/email — o servidor SMTP da instalação (PR #714, @betoarts, recorte).
+  // /admin/email — o servidor SMTP da instalação (PR #714, um contribuidor, recorte).
   "Servidor de e-mail conectado e autenticado.": { es: "Servidor de correo conectado y autenticado." },
   "Preencha e salve o servidor e o remetente antes de testar.": {
     es: "Completa y guarda el servidor y el remitente antes de probar.",
@@ -3237,7 +3237,7 @@ export const DICIONARIO: Traducoes = {
   "Menu do usuário": { es: "Menú del usuario" },
   Sair: { es: "Cerrar sesión" },
   "Central de avisos": { es: "Central de avisos" },
-  // Lembrete de caso parado na Central (migration 0766; ideia de @Atlasads no #2584).
+  // Lembrete de caso parado na Central (migration 0766; ideia de um contribuidor no #2584).
   "Lembrete de caso parado": { es: "Recordatorio de caso detenido" },
   "Quando um caso espera uma decisão da equipe, esta Central volta a avisar. O relógio começa quando o caso chega à equipe e recomeça quando o cliente responde.": {
     es: "Cuando un caso espera una decisión del equipo, esta Central vuelve a avisar. El reloj empieza cuando el caso llega al equipo y se reinicia cuando el cliente responde.",
@@ -13785,7 +13785,7 @@ export const DICIONARIO: Traducoes = {
 
   // ═══ As telas que só o passe do PR #352 alcançou ═══
   //
-  // Contribuição de @JowaniOrantes: as 398 entradas abaixo são as que o
+  // Contribuição de um contribuidor: as 398 entradas abaixo são as que o
   // passe dele cobriu e este PR não tinha — Desempenho, auditoria do tenant,
   // Respostas rápidas, Radar, toasts de hook e as mensagens de erro da API.
   // Onde a mesma chave existia nos dois lados prevalece a tradução deste PR,
@@ -14941,7 +14941,7 @@ export const DICIONARIO: Traducoes = {
 
   // ═══ A Agenda, do PR #379 ═══
   //
-  // Contribuição de @JowaniOrantes: as 71 entradas do módulo de Agenda —
+  // Contribuição de um contribuidor: as 71 entradas do módulo de Agenda —
   // grade, marcação, histórico, filtro de pessoas e o cartão da conexão com o
   // Google. Vocabulário herdado dos passes anteriores de propósito:
   // agendamento→cita, atendente→agente, marcar→agendar.
@@ -17698,7 +17698,7 @@ export const DICIONARIO: Traducoes = {
   "Este funil ainda não tem campo de data. Cadastre um em Funis → Campos personalizados para poder escolhê-lo aqui.": {
     es: "Este embudo aún no tiene campo de fecha. Agrega uno en Embudos → Campos personalizados para poder elegirlo aquí.",
   },
-  // Do PR #773 (@xxjjjj): o aria-label do alternador de tema e as frases da
+  // Do PR #773 (um contribuidor): o aria-label do alternador de tema e as frases da
   // agenda que passaram a sair por t(). As três de "este horário…" são as
   // razões dinâmicas de `razaoDoBloco` — o gate de espanhol não as enxerga.
   "Tema: light. Cmd+Shift+L para alternar.": { es: "Tema: claro. Cmd+Shift+L para cambiar." },
@@ -18512,7 +18512,7 @@ export const DICIONARIO: Traducoes = {
 
   // ─────────────────────────────────────────────────────────────────────────
   // /app/integracao-dados — o banco de dados externo do agente.
-  // Recorte do PR #1130, de @vgamkt; o espanhol é o que ele escreveu.
+  // Recorte do PR #1130, de um contribuidor; o espanhol é o que ele escreveu.
   // ─────────────────────────────────────────────────────────────────────────
   "Nenhum banco externo conectado ainda": { es: "Aún no hay bases de datos externas conectadas" },
   "Quando o seu outro sistema escreve num PostgreSQL, conecte-o aqui e o agente passa a responder com esses dados — pedido, assinatura, matrícula, saldo.": {
@@ -19969,7 +19969,7 @@ export const DICIONARIO: Traducoes = {
   "Nenhuma parcela ainda.": { es: "Todavía no hay cuotas." },
   "Adicionar parcela": { es: "Agregar cuota" },
   "Módulos": { es: "Módulos" },
-  // ─── Editor de skill, histórico e restauração (recorte do #1130, @vgamkt) ───
+  // ─── Editor de skill, histórico e restauração (recorte do #1130, um contribuidor) ───
   "Informe pelo menos uma palavra-chave de ativação.": { es: "Indica al menos una palabra clave de activación." },
   "A descrição é obrigatória.": { es: "La descripción es obligatoria." },
   "O corpo da skill não pode ficar vazio.": { es: "El cuerpo de la skill no puede quedar vacío." },

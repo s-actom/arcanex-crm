@@ -127,7 +127,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_render_message_template": { tokens: 597, motivo: BASE },
   "crm_list_webhook_sources": { tokens: 82, motivo: BASE },
   "crm_list_webhook_source_events": { tokens: 229, motivo: BASE },
-  "crm_get_channel_status": { tokens: 94, motivo: "#5427, @diogoamorim2: estado da conexão de cada número, sem entrada; só leitura" },
+  "crm_get_channel_status": { tokens: 94, motivo: "#5427, um contribuidor: estado da conexão de cada número, sem entrada; só leitura" },
   "crm_get_ignored_device_messages": { tokens: 228, motivo: "mensagens do aparelho a ignorar, por canal: leitura da lista; só administrador, fora do turno do agente (`apenasHumano`)" },
   "crm_set_ignored_device_messages": { tokens: 362, motivo: "mensagens do aparelho a ignorar, por canal: grava a lista (texto que a mensagem contém); só administrador, fora do turno do agente (`apenasHumano`)" },
   "crm_list_automation_rules": { tokens: 99, motivo: BASE },
@@ -296,7 +296,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // `lib/mcp/tools/tarefas.ts` deste PR é byte a byte o da main. MEDIDO na árvore
 // mesclada com a main de 2026-11-24 (`4375600d37`, que já tinha 47687), não somado
 // à mão: 48118 = 47687 + 431 (o teste imprime a tabela com a soma medida).
-// +254 da sala em `crm_book_appointment` e `crm_find_and_book_appointment` (#5225, @paulolimajr77).
+// +254 da sala em `crm_book_appointment` e `crm_find_and_book_appointment` (#5225, um contribuidor).
 // MEDIDO no merge com a main de 2026-11-24 (`a33492d523`, que tinha 47687): 47941 = 47687 + 254,
 // não somado à mão.
 // +41 do `phone_whatsapp` em `crm_start_conversation_and_send` (DES-1950). MEDIDO neste
@@ -306,10 +306,10 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +47 do `dispatch_mode` opcional em `crm_send_whatsapp_message` (#5284, mensagens
 // institucionais). MEDIDO no merge com a main de 2026-11-27 (`127390e21e`, que tinha 48024).
 // +459 em `crm_close_conversation` com as pré-condições de encerramento seguro condicional
-// (#5311, @fcostamil-hub). MEDIDO no merge com a main de 2026-11-27 (`795f5f2379`, que tinha
+// (#5311, um contribuidor). MEDIDO no merge com a main de 2026-11-27 (`795f5f2379`, que tinha
 // 48071): 48530 = 48071 + 459, não somado à mão.
 // +431 das DUAS ferramentas de tarefa do #4516 (`crm_complete_task`/`crm_delete_task`), que a
-// main ainda não tem; e +94 da `crm_get_channel_status` nova (#5427, @diogoamorim2). MEDIDO na
+// main ainda não tem; e +94 da `crm_get_channel_status` nova (#5427, um contribuidor). MEDIDO na
 // árvore mesclada com a main de 2026-11-29 (`57fcf8d0e`, que tinha 48530), não somado à mão
 // (o teste imprime a tabela com a soma medida): 49055 = 48530 + 431 + 94.
 // −245 de `crm_complete_task`, que saiu (uma família de ferramentas de tarefa só:

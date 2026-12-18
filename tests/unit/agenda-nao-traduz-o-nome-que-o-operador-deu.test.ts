@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 /**
  * O NOME QUE O OPERADOR DEU A UM TIPO DE ATENDIMENTO NÃO É TRADUZIDO.
  *
- * ─── O defeito, achado por @JowaniOrantes no PR #600 ────────────────────────
+ * ─── O defeito, achado por um contribuidor no PR #600 ────────────────────────
  *
  * `calendar_appointments.title` é gravado como `input.title ?? tipo.name`
  * (`app/api/v1/agenda/agendamentos/_handler.ts`), e `tipo.name` é o nome que o

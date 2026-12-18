@@ -479,7 +479,7 @@ describe("applyReactivityEvent — STOP/opt-out (message.received + is_blocked)"
 
   /**
    * SEGUNDO controle positivo (também nascido para a catraca, e também mantido),
-   * e fecha o resíduo que o @MaestroConexoes apontou:
+   * e fecha o resíduo que o um contribuidor apontou:
    * `it.fails` também é satisfeito por EXCEÇÃO. Se `applyReactivityEvent` passar
    * a estourar por regressão alheia, a catraca abaixo fica verde satisfeita pelo
    * throw — pelo motivo errado, de novo, um nível acima da fixture.

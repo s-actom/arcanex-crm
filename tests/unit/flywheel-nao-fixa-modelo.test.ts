@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
  * Fixavam `claude-haiku-4-5`, e id de modelo só vale no vocabulário do provedor
  * que a instalação usa: numa VPS com a org apontada para OpenRouter o provedor
  * devolvia 400 `claude-haiku-4-5 is not a valid model ID` e a rodada agendada
- * morria a cada disparo — medido em produção em 2026-09-05 por @maugarciasa
+ * morria a cada disparo — medido em produção em 2026-09-05 por um contribuidor
  * (PR #595). Sem `model`, o ponto resolve pela cadeia normal: painel de
  * provedores, senão `organizations.settings.llm.default_model` — que a migration
  * 0096 garante existir em toda organização, por backfill e por trigger.

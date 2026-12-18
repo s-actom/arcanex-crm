@@ -208,7 +208,7 @@ describe("resolverChaveDeEmbedding", () => {
     });
   });
 
-  // #1130 (@vgamkt): cada empresa escolhe OpenAI ou Google para a base.
+  // #1130 (um contribuidor): cada empresa escolhe OpenAI ou Google para a base.
   it("binding explícito para uma credencial do Google: provedor google, sem base_url", async () => {
     state.bindings = [
       {

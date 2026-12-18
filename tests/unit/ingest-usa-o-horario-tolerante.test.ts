@@ -1,7 +1,7 @@
 /**
  * OS PONTOS DE CHAMADA — a tolerância só vale onde ela é chamada.
  *
- * `lib/waha/timestamp-tolerante.test.ts` (do @vgamkt, #1130) prova a função
+ * `lib/waha/timestamp-tolerante.test.ts` (do um contribuidor, #1130) prova a função
  * `dataDoTimestamp`: segundos, milissegundos, nanossegundos e o valor ausente.
  * Ele não alcança quem a usa — medido: voltando UM dos `sent_at` para
  * `new Date(p.timestamp * 1000).toISOString()`, aquele arquivo continua

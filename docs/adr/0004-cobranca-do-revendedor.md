@@ -12,9 +12,8 @@
 
 O produto tinha duas respostas escritas para "quem cobra quem":
 
-1. **O mantenedor não vende assinatura.** O software é MIT, completo e sem versão paga; o projeto
-   se sustenta por infraestrutura, na parceria de VPS ([`VISION.md`](../../VISION.md), "Modelo do
-   projeto").
+1. **O mantenedor não vende assinatura.** O software é MIT, completo e sem versão paga; cada
+   operador paga a própria infraestrutura ([`VISION.md`](../../VISION.md)).
 2. **O operador de agentes cobra retainer por cliente operado.** Decidido em 13/09/2026
    ([`operacao-de-agentes.md`](../doctrine/operacao-de-agentes.md) §0 e a spec 19). O faturamento
    desse eixo continua proibido antes do primeiro operador que paga (§4, proibição 2).

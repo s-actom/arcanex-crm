@@ -8,7 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 
 /**
  * POST /api/v1/ai/knowledge/reindex-all — "Preparar tudo de novo" (recorte do
- * #1130, de @vgamkt).
+ * #1130, de um contribuidor).
  *
  * O que se trava aqui: o papel exigido é `manager` (o mesmo do reindexar de uma
  * fonte), a organização vem da sessão, o que não está pronto entra na fila

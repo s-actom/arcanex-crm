@@ -1,7 +1,7 @@
 /**
  * A FOTO VAI JUNTO — o agente apresenta o produto com a foto do catálogo.
  *
- * Ideia de @vgamkt, a partir do #1130 (lá, sob medida para uma loja de motos);
+ * Ideia de um contribuidor, a partir do #1130 (lá, sob medida para uma loja de motos);
  * aqui, para todo nicho que cadastra produto com foto (migration 0390).
  *
  * O caminho do envio é o que o handler de mensagens JÁ sabe mandar: mídia com

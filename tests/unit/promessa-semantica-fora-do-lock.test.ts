@@ -206,7 +206,7 @@ describe('memoizarPorCandidata — evidência nova invalida o veredito de antes'
 });
 
 /**
- * Da bancada de @AlecsanderAbreu (#2363), que mediu numa VPS o que a posição
+ * Da bancada de um contribuidor (#2363), que mediu numa VPS o que a posição
  * antiga custava: com o classificador dentro da transação, um DDL na fila de
  * `contacts` fechava um ciclo de travas que o Postgres não detecta (8m47s
  * `idle in transaction`, worker parado). Os casos de ORDEM acima já prendem a

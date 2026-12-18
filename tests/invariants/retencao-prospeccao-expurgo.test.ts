@@ -16,7 +16,7 @@ import { lastLine, sql } from "./gov-helpers";
  *
  * Esta suíte é o que sobra quando a mentira sai: o banco de verdade, o
  * `baseline.sql` que o kit self-host aplica, e os 7 casos da matriz que o
- * @csy20 detalhou na própria #1313.
+ * um contribuidor detalhou na própria #1313.
  *
  * ─── Os dois eixos que a issue aponta como os mais caros ──────────────────
  *

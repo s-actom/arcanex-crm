@@ -123,7 +123,7 @@ describe("PATCH /admin/tenants/[id]", () => {
     expect(res.status).toBe(200);
     expect(h.updates).toHaveLength(1);
     // O interruptor de retenção (0557) vai na gravação compartilhada: sem ele,
-    // Configurações › Empresa deixaria de gravá-lo (achado de @Draven9).
+    // Configurações › Empresa deixaria de gravá-lo (achado de um contribuidor).
     expect(h.updates[0]).toMatchObject({ media_retention_enforced: false });
     expect(h.audit).toHaveBeenCalledTimes(1);
     expect(h.audit.mock.calls[0]?.[0]).toMatchObject({

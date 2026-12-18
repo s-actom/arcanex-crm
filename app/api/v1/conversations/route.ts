@@ -125,7 +125,7 @@ async function responderLista(
     // handler implementava — e que esta linha não lia. A cadeia rompia AQUI, no
     // meio: `InboxFilters` mostra o select "Filtrar por tag" sempre que a org tem
     // vocabulário, o browser manda `?tag=vip`, e a lista voltava inteira, sem erro.
-    // Achado por @jmpo, no cabeçalho do teste que ele escreveu no PR #199.
+    // Achado por um contribuidor, no cabeçalho do teste que ele escreveu no PR #199.
     //
     // ⚠️ `getAll`, e não `get` (#1274): o filtro passou a aceitar VÁRIAS
     // etiquetas, e a repetição na URL (`?tag=vip&tag=orçamento`) só existe para o

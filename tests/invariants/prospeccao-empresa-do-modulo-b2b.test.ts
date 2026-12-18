@@ -1,6 +1,6 @@
 /**
  * A PROSPECÇÃO CRIA A EMPRESA DO MÓDULO "EMPRESAS E PESSOAS" — issue #3198,
- * fatia 2, com o desenho FECHADO pelo autor (@paulolimajr77) em 16/11.
+ * fatia 2, com o desenho FECHADO pelo autor (um contribuidor) em 16/11.
  *
  * As três decisões que estes casos medem:
  *

@@ -113,7 +113,7 @@ export interface TelegramInbound {
   /** `from.id` — a pessoa; entra em `contacts.social_identity`. */
   userId: string;
   text: string;
-  /** Nome para a ficha: primeiro + último, ou o `@username`. */
+  /** Nome para a ficha: primeiro + último, ou o `Gonçalo Ferro`. */
   displayName: string | null;
   /** `message.date` (epoch em segundos) convertido — a hora em que o cliente escreveu. */
   sentAt: string;

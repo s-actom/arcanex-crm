@@ -1,6 +1,6 @@
 /**
  * MODO ASSISTIDO — o inbound_turn que só gera rascunho também enfileira o Operador
- * (recorte do #3915, de @felipehenriquess).
+ * (recorte do #3915, de um contribuidor).
  *
  * Antes: o agente em modo assistido saía do handler sem `operator_turn`, e o funil parava.
  *

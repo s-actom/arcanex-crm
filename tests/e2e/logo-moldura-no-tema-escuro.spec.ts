@@ -3,7 +3,7 @@
  *
  * ═══ O QUE ESTA SPEC MEDE, E POR QUE ELA EXISTE ═══
  *
- * O PR #659 (@felipebnt) põe uma moldura clara por trás do logo ENVIADO por
+ * O PR #659 (um contribuidor) põe uma moldura clara por trás do logo ENVIADO por
  * quem hospeda quando o tema é escuro (`rounded-md dark:bg-white dark:px-…
  * dark:py-… dark:shadow-sm`). Sem ela, arte escura sobre `--color-surface`
  * escuro (`#1d1c17`) simplesmente some — sem erro, sem aviso, e sem nada na
@@ -536,7 +536,7 @@ test.describe("a moldura do logo no tema escuro", () => {
       "ainda há um <img> na barra — o logo enviado não foi removido, e o caso mediria outra coisa",
     ).toHaveCount(0, { timeout: 15_000 });
 
-    const marca = barra.getByRole("img", { name: "Arcanex CRM" });
+    const marca = barra.getByRole("img", { name: "ARCANEX CRM" });
     await expect(
       marca,
       "a barra não caiu no ramo `marcaDoProduto` — sem ele não há fronteira para medir",

@@ -34,7 +34,7 @@ This Code of Conduct applies in all community spaces (issues, pull requests, dis
 
 ## Enforcement
 
-Report abusive, harassing or otherwise unacceptable behavior privately to the maintainers through GitHub (`@s-actom`) with the subject "Code of Conduct". All complaints will be reviewed promptly and fairly, respecting the privacy and safety of the reporter.
+Report abusive, harassing or otherwise unacceptable behavior privately to the maintainers through GitHub (`Gonçalo Ferro`) with the subject "Code of Conduct". All complaints will be reviewed promptly and fairly, respecting the privacy and safety of the reporter.
 
 ## Attribution
 

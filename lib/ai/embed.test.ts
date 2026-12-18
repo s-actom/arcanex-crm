@@ -143,7 +143,7 @@ describe("embedText", () => {
     expect(request.headers).toMatchObject({ authorization: "Bearer chave-ficticia-openrouter" });
   });
 
-  // #1130 (@vgamkt): a base pode ser preparada pelo Google. A pergunta-chave é a
+  // #1130 (um contribuidor): a base pode ser preparada pelo Google. A pergunta-chave é a
   // DIMENSÃO: o Gemini devolve 3072 por padrão e a coluna é `vector(1536)`. O
   // caso mede o pedido que sai de verdade para o Google (via `doEmbed` com
   // `fetch` dublado), não só o objeto que montamos.

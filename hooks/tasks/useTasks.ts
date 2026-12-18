@@ -12,7 +12,7 @@ import {
 /**
  * As tarefas da organização, com as três mutações que a tela dispara.
  *
- * Extraído do PR #418 (@clinicacentrodosorrisosc-code). O `refetchInterval` do
+ * Extraído do PR #418 (um contribuidor). O `refetchInterval` do
  * original saiu: recarregar a lista inteira a cada 30 s custa uma consulta por
  * aba aberta o dia inteiro para dado que só muda quando alguém desta mesma aba
  * mexe. As mutações já invalidam a chave — o que faltava era a volta ao foco,

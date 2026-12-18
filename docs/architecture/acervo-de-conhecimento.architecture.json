@@ -64,7 +64,7 @@
       "col": 1,
       "type": "api",
       "label": "PUT /ai/knowledge/provedor",
-      "sublabel": "OpenAI ou Google prepara a base (#1130, @vgamkt) — trocar refaz a base no mesmo pedido"
+      "sublabel": "OpenAI ou Google prepara a base (#1130, um contribuidor) — trocar refaz a base no mesmo pedido"
     },
     {
       "id": "criar",

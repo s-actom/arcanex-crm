@@ -1,5 +1,5 @@
 /**
- * Resgate da regressão apontada por @Draven9 em 78664086f / a01ad94e8 (#3571).
+ * Resgate da regressão apontada por um contribuidor em 78664086f / a01ad94e8 (#3571).
  * O client PostgREST é real; só o transporte é uma bancada em memória, que
  * aplica filtros, ordem, cursor e max_rows a cada consulta. Não prova banco.
  */

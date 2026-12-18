@@ -189,7 +189,7 @@ de tentativas recusadas. Custo continua registrado em `llm_calls`, propósito
 
 ## Relação com a contribuição #1981
 
-A lista manual versionada de condições proposta no #1981 (@webtecnica) abriu
+A lista manual versionada de condições proposta no #1981 (um contribuidor) abriu
 este caminho. O mantenedor escolheu seguir com as evidências consultadas, sem
 lista cadastrada, e o #1981 foi fechado com crédito. Esta contribuição resolve o
 caminho de evidências que já estão no catálogo/acervo; ofertas que existem só

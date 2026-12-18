@@ -7,7 +7,7 @@
 #
 # ── O defeito que ele guarda ─────────────────────────────────────────────────
 #
-# O pedido da #4334 (@angelusbr): quem opera em horário comercial não quer a
+# O pedido da #4334 (um contribuidor): quem opera em horário comercial não quer a
 # instalação ~5 minutos em manutenção no meio do expediente (clique 09:01,
 # início 09:05, fim 09:10).
 #

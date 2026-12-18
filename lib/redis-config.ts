@@ -32,7 +32,7 @@
  * que é onde essas duas coisas se descobrem. O que se ganha é separar "não dá
  * nem para tentar" de "tentei e não deu".
  *
- * Achado de @prevprocesso-maker no PR #465.
+ * Achado de um contribuidor no PR #465.
  */
 
 export type RedisConfigReason = "ok" | "nao_configurado" | "configuracao_invalida";

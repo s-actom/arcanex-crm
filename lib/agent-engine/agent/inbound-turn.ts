@@ -5597,7 +5597,7 @@ async function executarTurnoDoAgente(
               });
             }
           }
-          // A foto do produto (ideia de @vgamkt, #1130): preparada ANTES da cadeia e
+          // A foto do produto (ideia de um contribuidor, #1130): preparada ANTES da cadeia e
           // fora do lock do número — a cópia no Storage é rede. Código errado volta
           // ao modelo sem enviar nada; foto que não copiou sai do envio e o texto
           // segue (degradar para só texto). Ver `agent/fotos-do-produto.ts`.
@@ -5890,7 +5890,7 @@ async function executarTurnoDoAgente(
                 // Os quatro números do atraso por conexão (0499). Vazios (sem
                 // linha em channel_knobs / preview) = defaults históricos.
                 knobs: knobsDeAtrasoHumano,
-                // `processamentoMs` é a contribuição do #849 (@Teowfb): a pausa humana desconta o
+                // `processamentoMs` é a contribuição do #849 (um contribuidor): a pausa humana desconta o
                 // tempo que o turno JÁ gastou pensando, em vez de somar em cima dele. Sem este
                 // argumento o `gasto` de `atraso-humano.ts` cai no `?? 0` e o desconto não acontece —
                 // o cliente espera duas vezes. O ponto de chamada mudou de lugar com a #654 (a pausa

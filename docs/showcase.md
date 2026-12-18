@@ -1,20 +1,18 @@
-# Arcanex CRM product tour
+# ARCANEX CRM product tour
 
 Harbor Supply Co. is a fictional wholesaler. These screens come from a local
-Arcanex CRM installation populated with synthetic customers and orders. Select
+ARCANEX CRM installation populated with synthetic customers and orders. Select
 any screenshot to open it at full resolution.
 
 ## Walkthrough
 
-[Watch the product walkthrough (MP4)](assets/showcase/walkthrough.mp4)
-
 Maya Chen from Northstar Hotels asks about supplies for 240 rooms. The seeded
 conversation shows how an agent can collect requirements and leave a quote
-request for a person. In the walkthrough, a sales operator reviews the
+request for a person. The narrative describes how a sales operator reviews the
 conversation and updates its opportunity in the CRM.
 
 The app runs locally. The conversation and example agent replies are fixture
-data. The walkthrough uses no live WhatsApp connection or external model.
+data. The examples use no live WhatsApp connection or external model.
 
 ## Inbox
 
@@ -42,7 +40,7 @@ can decide what needs attention.
 The wholesale assistant's settings show the role it plays and the boundaries
 the team sets for quote requests.
 
-[![Wholesale Sales Assistant configuration in Arcanex CRM](assets/showcase/agent.webp)](assets/showcase/agent.webp)
+[![Wholesale Sales Assistant configuration in ARCANEX CRM](assets/showcase/agent.webp)](assets/showcase/agent.webp)
 
 ## Knowledge library
 
@@ -72,6 +70,6 @@ pipeline.
 The conversation stays available in a narrow layout for operators working from
 a phone.
 
-<a href="assets/showcase/mobile.webp"><img src="assets/showcase/mobile.webp" alt="Arcanex CRM showing the WhatsApp conversation at a mobile viewport" width="360"></a>
+<a href="assets/showcase/mobile.webp"><img src="assets/showcase/mobile.webp" alt="ARCANEX CRM showing the WhatsApp conversation at a mobile viewport" width="360"></a>
 
-[Back to Arcanex CRM](../README.md) · [Architecture](../ARCHITECTURE.md) · [Documentation](index.md)
+[Back to ARCANEX CRM](../README.md) · [Architecture](../ARCHITECTURE.md) · [Documentation](index.md)

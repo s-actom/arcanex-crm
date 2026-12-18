@@ -36,7 +36,7 @@ import { RUNBOOKS, RUNBOOK_DA_CAUSA } from "@/lib/net/causa-do-supabase";
  * três checks; um caminho basta para prová-lo, e a asserção é sobre o corpo
  * inteiro, não sobre um campo.
  *
- * Achado por @prevprocesso-maker no PR #465.
+ * Achado por um contribuidor no PR #465.
  */
 
 /**

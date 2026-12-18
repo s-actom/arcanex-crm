@@ -1,6 +1,6 @@
 # Módulo opcional Amigo (sistema de clínicas)
 
-**É um módulo opcional, desligado de fábrica** (ADR-0002, doc 356, #4227 de @jadsonlsouza). Quem administra a instalação o instala em **Administração › Módulos**; só então nascem as tabelas do módulo (`fn_amigo_provisionar()`), a tela aparece no menu, as rotas `/api/v1/integrations/amigo/*` respondem, as ferramentas `crm_amigo_*` entram no catálogo da IA e o robô `amigo-sync` trabalha. Sem instalar, tudo isso responde 404 ou fica fora do catálogo, e a agenda segue local.
+**É um módulo opcional, desligado de fábrica** (ADR-0002, doc 356, #4227 de um contribuidor). Quem administra a instalação o instala em **Administração › Módulos**; só então nascem as tabelas do módulo (`fn_amigo_provisionar()`), a tela aparece no menu, as rotas `/api/v1/integrations/amigo/*` respondem, as ferramentas `crm_amigo_*` entram no catálogo da IA e o robô `amigo-sync` trabalha. Sem instalar, tudo isso responde 404 ou fica fora do catálogo, e a agenda segue local.
 
 Instalado o módulo, cada empresa tem a própria conexão. Na tela **Amigo**, um administrador pode testar e salvar o token, escolher a unidade e confirmar o fuso da clínica. Depois, ative o modo Amigo. O token novo sempre cria uma conexão nova, inicialmente desativada; IDs da conta anterior não são reutilizados. O token fica cifrado no servidor e a interface mostra somente os últimos quatro caracteres.
 

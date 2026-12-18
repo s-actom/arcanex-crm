@@ -1558,7 +1558,7 @@
       "id": "e134",
       "from": "prazoConfig",
       "to": "atendimentoManual",
-      "label": "manual_reply_silence_minutes (5 min a 24 h; null = 60): quanto a IA fica calada depois de uma resposta pelo celular — lido a cada pausa por lerPrazoDoSilencioManualMinutos (diagnóstico de @gaberaldo-svg, #2005)"
+      "label": "manual_reply_silence_minutes (5 min a 24 h; null = 60): quanto a IA fica calada depois de uma resposta pelo celular — lido a cada pausa por lerPrazoDoSilencioManualMinutos (diagnóstico de um contribuidor, #2005)"
     },
     {
       "from": "lembreteConfig",

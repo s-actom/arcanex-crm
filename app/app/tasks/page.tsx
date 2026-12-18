@@ -17,7 +17,7 @@ export const metadata: Metadata = { title: "Tarefas" };
 /**
  * TAREFAS — "ligar de volta na terça", num lugar que não é a memória de ninguém.
  *
- * Extraído do PR #418, de @clinicacentrodosorrisosc-code, que construiu o
+ * Extraído do PR #418, de um contribuidor, que construiu o
  * módulo inteiro rodando o produto numa operação real. O que muda aqui é o
  * vocabulário: a tela dele somava tarefas com "agendamentos" derivados de
  * `custom_fields.agendamento_*` do lead, e falava consulta/procedimento/

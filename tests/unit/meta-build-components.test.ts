@@ -36,12 +36,12 @@ function tpl(name: string) {
 describe("buildComponents", () => {
   it("3 valores no corpo viram UM componente body com 3 parameters (evita 132000)", () => {
     const c = tpl("jaspers_market_order_confirmation_v1");
-    const out = buildComponents(c, { "1": "Rafael", "2": "DESK-001", "3": "30/07" });
+    const out = buildComponents(c, { "1": "Miguel", "2": "DESK-001", "3": "30/07" });
     expect(out).toEqual([
       {
         type: "body",
         parameters: [
-          { type: "text", text: "Rafael" },
+          { type: "text", text: "Miguel" },
           { type: "text", text: "DESK-001" },
           { type: "text", text: "30/07" },
         ],
@@ -86,7 +86,7 @@ describe("buildComponents", () => {
 
   it("valor faltando é reportado como slot, nunca enviado incompleto", () => {
     const c = tpl("jaspers_market_order_confirmation_v1");
-    expect(missingSlots(c, { "1": "Rafael" }).map((s) => s.key)).toEqual(["2", "3"]);
+    expect(missingSlots(c, { "1": "Miguel" }).map((s) => s.key)).toEqual(["2", "3"]);
   });
 
   it("NAMED põe parameter_name; POSITIONAL não", () => {
@@ -96,8 +96,8 @@ describe("buildComponents", () => {
       parameter_format: "NAMED",
       components: [{ type: "BODY", text: "Oi {{nome}}" }],
     });
-    expect(buildComponents(named, { nome: "Rafael" })).toEqual([
-      { type: "body", parameters: [{ type: "text", parameter_name: "nome", text: "Rafael" }] },
+    expect(buildComponents(named, { nome: "Miguel" })).toEqual([
+      { type: "body", parameters: [{ type: "text", parameter_name: "nome", text: "Miguel" }] },
     ]);
   });
 
@@ -124,7 +124,7 @@ describe("buildComponents", () => {
     // É o 132000 acontecendo do lado de cá, onde o operador ainda pode corrigir.
     // Montar sem o parâmetro e deixar a Meta reprovar é o comportamento de hoje.
     const c = tpl("jaspers_market_order_confirmation_v1");
-    expect(() => buildComponents(c, { "1": "Rafael" })).toThrow(/corpo/);
+    expect(() => buildComponents(c, { "1": "Miguel" })).toThrow(/corpo/);
   });
 
   it("slot de tipo que a derivação ainda não produz FALHA fechado", () => {

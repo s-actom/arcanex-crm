@@ -600,7 +600,7 @@ describe("qualificação por etapa", () => {
     expect(mocks.enviar).not.toHaveBeenCalled();
   });
 
-  // Revisão do @webtecnica no #5286 (achado 1): na etapa mista, o clique de uma
+  // Revisão do um contribuidor no #5286 (achado 1): na etapa mista, o clique de uma
   // terceira conta cai na regra global em `selecionarRegraGoogle`. Quem recusa é o
   // envio (`motivoDeContaDaEtapaGoogle`), não a seleção — este caso prova isso.
   it("etapa mista: clique de uma terceira conta não sai pela global e fica registrado", async () => {

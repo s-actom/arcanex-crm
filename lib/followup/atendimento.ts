@@ -1225,7 +1225,7 @@ export async function finalizarFluxoDeAtendimento(
 /**
  * Um roteiro que este contato JÁ concluiu só começa de novo se o próprio
  * roteiro permitir (`settings.pode_recomecar`, padrão não). Contribuição de
- * @vgamkt (#1130); a escolha por roteiro é a decisão do doc 69.
+ * um contribuidor (#1130); a escolha por roteiro é a decisão do doc 69.
  */
 export function podeComecarParaOContato(
   settings: FlowGraph["settings"],

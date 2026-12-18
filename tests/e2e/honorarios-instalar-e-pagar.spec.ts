@@ -1,7 +1,7 @@
 /**
  * HONORÁRIOS PELA TELA: O DONO INSTALA O MÓDULO E O ESCRITÓRIO REGISTRA UM PAGAMENTO.
  *
- * O módulo de honorários (#1578, de @nsbastosconsultoria) é o primeiro no formato da
+ * O módulo de honorários (#1578, de um contribuidor) é o primeiro no formato da
  * ADR-0002: as tabelas só nascem quando o administrador da instalação instala. A
  * condição do dono do produto para ele entrar (docs de decisão 61 e 66) é o teste
  * prático numa instalação nova — e o banco deste e2e é o `baseline.sql` aplicado do

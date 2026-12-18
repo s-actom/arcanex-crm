@@ -20,7 +20,7 @@ import {
  *
  * `agent_inbox_items.resolved_at` NÃO EXISTIA — nem no snapshot original nem em
  * migration nenhuma depois. O commit mexeu no código e em nenhuma migration, e
- * o defeito viajou até a VPS de quem instalou (PR #569, @automatikpg-ux).
+ * o defeito viajou até a VPS de quem instalou (PR #569, um contribuidor).
  *
  * Três propriedades tornam esse erro invisível, e são elas que decidem a FORMA
  * deste teste:

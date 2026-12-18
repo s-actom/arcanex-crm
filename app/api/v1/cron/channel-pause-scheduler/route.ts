@@ -452,7 +452,7 @@ async function handle(req: NextRequest): Promise<Response> {
     return fail("forbidden", "Cron secret missing or invalid.", 403, { requestId });
   }
 
-  // #3694 (crédito: @webtecnica): sem janela viva (nada `scheduled`/`running`
+  // #3694 (crédito: um contribuidor): sem janela viva (nada `scheduled`/`running`
   // que já tenha começado), a batida saía vazia 120 de 120 vezes. O sinal do
   // piso ocioso é a MESMA condição de `aplicarAgendas` — inclusive
   // `starts_at <= now()`, porque a rodada nunca lê a janela que ainda vai

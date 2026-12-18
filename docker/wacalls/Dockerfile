@@ -29,10 +29,16 @@ FROM golang:1.26-alpine AS build
 ARG WACALLS_REPO
 ARG WACALLS_COMMIT
 RUN apk add --no-cache git
+COPY collect-go-licenses.sh /usr/local/bin/collect-go-licenses.sh
+COPY go-license-fallbacks /usr/local/share/wacalls/go-license-fallbacks
 RUN git clone --filter=blob:none "${WACALLS_REPO}" /src \
     && cd /src && git checkout "${WACALLS_COMMIT}"
 WORKDIR /src
-RUN go mod download
+# Keep a licence + source inventory for the pinned Go module graph in the image.
+# The committed fallback texts cover modules whose source tree yields no licence
+# file; they are read from the build context, never fetched from the network.
+RUN go mod download all \
+    && sh /usr/local/bin/collect-go-licenses.sh /out/go-licenses /usr/local/share/wacalls/go-license-fallbacks
 COPY --from=web /src/client/dist ./internal/app/webui/dist
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/wacalls ./cmd/server
 
@@ -43,6 +49,10 @@ RUN apk add --no-cache ca-certificates tzdata \
 WORKDIR /app
 COPY --from=build /out/wacalls /usr/local/bin/wacalls
 COPY --from=build /src/LICENSE /licenses/WaCalls-LICENSE
+COPY --from=build /src/internal/voip/codec/mlow/LICENSE /licenses/mlow/LICENSE
+COPY --from=build /out/go-licenses /licenses/go
+COPY THIRD_PARTY_NOTICES.md /licenses/THIRD_PARTY_NOTICES.md
+COPY MPL-2.0.txt /licenses/MPL-2.0.txt
 USER app
 EXPOSE 8080
 VOLUME ["/data"]

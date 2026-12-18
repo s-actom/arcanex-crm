@@ -112,7 +112,7 @@ describe("readTelegramUpdate — o que entra na v1", () => {
     expect(r.update.chatId).toBe("-1001234");
   });
 
-  it("sem nome civil, cai no @username", () => {
+  it("sem nome civil, cai no Gonçalo Ferro", () => {
     const r = readTelegramUpdate(
       update({}, { from: { id: 42, is_bot: false, username: "anasouza" } }),
       BOT,

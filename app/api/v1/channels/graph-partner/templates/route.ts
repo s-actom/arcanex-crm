@@ -4,7 +4,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * POST /api/v1/channels/graph-partner/templates — sincroniza, CRIA, EDITA ou APAGA.
  *
  * As definições aprovadas do canal parceiro que espelha a Cloud API (recorte do
- * #1130, de @vgamkt). Espelha a rota do outro parceiro, com três diferenças que
+ * #1130, de um contribuidor). Espelha a rota do outro parceiro, com três diferenças que
  * importam:
  *
  *  1. resolve a conexão pelo seam deste canal (`findGraphPartnerSession`);

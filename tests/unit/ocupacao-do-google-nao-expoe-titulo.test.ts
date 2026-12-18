@@ -38,7 +38,7 @@ import type { Database } from "@/lib/database.types";
  *
  * Ele era `app/app/agenda/**` e mais nada. Isso bastava enquanto a ocupação
  * chegava à tela por UM caminho: a semente que o servidor monta em `page.tsx`.
- * O PR #474 (@Clalber) acrescentou o segundo — a rota
+ * O PR #474 (um contribuidor) acrescentou o segundo — a rota
  * `app/api/v1/agenda/agendamentos`, que substitui a semente no primeiro
  * refetch e serve TODA navegação depois dele.
  *
@@ -66,7 +66,7 @@ import type { Database } from "@/lib/database.types";
  *
  * ⚠️ E O LUGAR DA LEITURA MUDOU — a mesma cegueira, uma TERCEIRA vez.
  *
- * O PR #915 (f8481845f, @webtecnica) tirou as duas consultas de dentro das
+ * O PR #915 (f8481845f, um contribuidor) tirou as duas consultas de dentro das
  * pastas de tela e as juntou num módulo só — `lib/agenda/ocupacao-externa.ts` —
  * para a semente e a rota pararem de divergir (issue #525). O recorte daqui
  * seguia sendo as duas PASTAS, então a varredura deixou de achar consulta

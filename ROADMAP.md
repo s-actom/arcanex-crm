@@ -1,11 +1,11 @@
-# Roadmap — Arcanex CRM
+# Roadmap — ARCANEX CRM
 
 This roadmap distinguishes shipped work from planned work. No item is marked complete without an execution record.
 
 ## Now — v2.0 independent baseline
 
 - [x] Preserve the public Git history and release tags.
-- [x] Arcanex CRM identity, neutral installer kit and removal of promotional infrastructure.
+- [x] ARCANEX CRM identity, neutral installer kit and removal of promotional infrastructure.
 - [x] Operator-owned telemetry; no project DSN.
 - [x] Independent image namespace and release workflow foundations.
 - [ ] English default UI with complete English catalog.
@@ -18,7 +18,7 @@ This roadmap distinguishes shipped work from planned work. No item is marked com
 
 ## Next — operational maturity
 
-- [ ] Automated release evidence bundle (tests, image digests, SBOM, checksums).
+- [ ] Automated release evidence bundle (tests, image digests, checksums) beyond the SBOM and third-party licence inventory prepared in the release workflow.
 - [ ] Upgrade-path test from the current baseline to v2.x.
 - [ ] Accessibility audit on the primary journeys.
 - [ ] Metadata/phone normalization for additional countries without breaking Brazilian formats.

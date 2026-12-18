@@ -50,7 +50,7 @@
  *
  * ═══ UM RELÓGIO POR ESPERA, E A CADÊNCIA É DA ORGANIZAÇÃO (migration 0766) ═══
  *
- * Ideia de @Atlasads (PR #2584). O teto passou a valer por ESPERA, e não pela
+ * Ideia de um contribuidor (PR #2584). O teto passou a valer por ESPERA, e não pela
  * vida do caso: `followup_attempts` nunca zera, então um caso cobrado três
  * vezes que foi ao cliente e voltou nunca mais era lembrado. Agora quem decide
  * o que venceu é `fn_casos_parados_para_lembrar`: o aviso N de uma espera vence

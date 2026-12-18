@@ -490,7 +490,7 @@ async function zernioEventoConferido(
 }
 
 /**
- * Entrada do canal Datafy (recorte do #1130, @vgamkt).
+ * Entrada do canal Datafy (recorte do #1130, um contribuidor).
  *
  * O payload é IDÊNTICO ao da Meta (o parceiro espelha a Cloud API), então a
  * leitura reusa `lerEnvelopeMeta` + `parseMetaWebhook` + `ingestMetaInbound`; o

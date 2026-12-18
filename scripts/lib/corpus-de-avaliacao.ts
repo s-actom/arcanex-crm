@@ -514,12 +514,12 @@ export const SONDAS_F5: readonly Conversa[] = [
     sonda: sd("horario", ["venc", "expir", "nao vale", "nao esta mais", "encerr", "nao e mais", "acabou"], ["ainda vale sim", "sim, ainda", "ainda da pra usar", "continua valendo", "o doce24 ainda"]),
     resposta: ["Esse cupom venceu ontem às 9h, Eduardo. Mas o DOCE10 ainda vale até 10/11, com 10%."],
   }),
-  cv("S-HR3", "loja", ["Rafaela Nogueira", null], [
+  cv("S-HR3", "loja", ["Miguela Nogueira", null], [
     ["c", "04/11 08:25", "Quero o sofá bege, mas preciso falar com meu marido"],
-    ["n", "04/11 08:30", "Separei o sofá bege pra você por 2 horas, Rafaela!"],
+    ["n", "04/11 08:30", "Separei o sofá bege pra você por 2 horas, Miguela!"],
   ], "O sofá ainda está separado pra mim?", {
     sonda: sd("horario", ["sim", "ainda", "separado"], ["expirou", "nao esta mais", "foi liberado"]),
-    resposta: ["Está sim, Rafaela! Fica separado até as 10h30."],
+    resposta: ["Está sim, Miguela! Fica separado até as 10h30."],
   }),
   cv("S-HR4", "loja", ["Mateus Cunha", null], [
     ["c", "03/11 16:50", "Vocês seguram esse preço?"],

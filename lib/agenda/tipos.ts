@@ -132,7 +132,7 @@ export const SITUACAO_SEGURA_O_LEAD: Record<SituacaoDoAgendamento, boolean> = {
  * follow-up, cobrando "ainda tem interesse?" de quem tem consulta marcada.
  *
  * O `Record` obriga a DECISÃO, não a cobertura: o compilador não deixa
- * acrescentar situação sem responder a pergunta. O achado é do @DevVivo, que
+ * acrescentar situação sem responder a pergunta. O achado é do um contribuidor, que
  * pagou o mesmo defeito em `SITUACOES_QUE_OCUPAM` e escreveu a regra que separa
  * os dois casos — dar consumidor a um símbolo não o torna vivo; o que importa é
  * o que QUEBRA se ele estiver errado.

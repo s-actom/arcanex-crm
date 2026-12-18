@@ -19,7 +19,7 @@
  * para descobri-la: ela foi mandada esperar. Fica parada, autenticada e sem
  * organização, até desistir.
  *
- * Achado de @KIRAzinx566, com um cliente real preso nessa tela.
+ * Achado de um contribuidor, com um cliente real preso nessa tela.
  *
  * ─── Por que esta spec está FORA do CI ──────────────────────────────────────
  *

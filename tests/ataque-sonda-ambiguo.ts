@@ -22,7 +22,7 @@
  * quatro passarem, o verde delas não distingue "o board detectou" de "já havia
  * um aviso ali" — e o que a sonda promete é justamente a corrente inteira.
  *
- * Não corrige nada: a sonda é do @DevVivo. Só mede.
+ * Não corrige nada: a sonda é do um contribuidor. Só mede.
  *
  * Run: E2E_PORT=3020 npx tsx tests/ataque-sonda-ambiguo.ts
  */

@@ -6,7 +6,7 @@ import { GradeDaAgenda } from "@/components/agenda/GradeDaAgenda";
 import { IdiomaProvider, useT } from "@/lib/i18n/IdiomaProvider";
 
 /**
- * O que o PR #773 (@xxjjjj) passou a traduzir, provado no idioma que a
+ * O que o PR #773 (um contribuidor) passou a traduzir, provado no idioma que a
  * interface SERVE hoje.
  *
  * O PR trazia estes casos em chinês. O chinês está registrado como

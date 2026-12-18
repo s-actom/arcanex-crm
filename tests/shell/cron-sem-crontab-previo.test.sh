@@ -17,7 +17,7 @@
 # de a linha do cron já ter sido gravada. O dono vê o script morrer sem
 # mensagem, numa instalação que na verdade tinha funcionado.
 #
-# Achado por @luiscgc91 no PR #683, e reproduzido antes de ser consertado.
+# Achado por um contribuidor no PR #683, e reproduzido antes de ser consertado.
 #
 # ── Por que este teste executa o arquivo de verdade ──────────────────────────
 #

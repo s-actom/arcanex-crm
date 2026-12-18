@@ -1,7 +1,7 @@
 /**
  * QUAL PAPEL O SERVIDOR REGISTRA PARA A MINHA ASSINATURA?
  *
- * O @DevVivo descobriu que a sonda Node dele registrava a assinatura como ANON
+ * O um contribuidor descobriu que a sonda Node dele registrava a assinatura como ANON
  * mesmo depois de `realtime.setAuth(token)`, com o canal respondendo SUBSCRIBED.
  * Se a minha perna "autenticada" fez o mesmo, eu não testei autenticado — e ela
  * era uma das pernas de uma refutação minha.
@@ -57,7 +57,7 @@ async function main(): Promise<void> {
   );
   const stA = await new Promise<string>((r) => canalA.subscribe((s) => r(s)));
 
-  // ---- receita B: a do @DevVivo -------------------------------------------
+  // ---- receita B: a do um contribuidor -------------------------------------------
   const b = await entrar();
   b.cli.realtime.connect();
   // A ESPERA É A RECEITA. Sem o handshake concluído, o `setAuth` anterior é o

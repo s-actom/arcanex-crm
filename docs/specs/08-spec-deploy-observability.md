@@ -98,9 +98,9 @@ gh api repos/<owner>/<repo>/branches/main/protection --jq '.required_status_chec
   - pgvector + pg_cron + pgcrypto + uuid-ossp + pg_stat_statements
 - **Não usa Supabase Edge Functions no MVP** (toda lógica fica no Next.js pra colocação simples). Edge Function entra só se aparecer caso de processamento dentro do RLS Postgres não-replicável em Node.
 
-#### Hostgator VPS (WAHA Plus + Nginx + Let's Encrypt)
-- **Tipo:** Turing (3 vCPU AMD, 4GB RAM, 80GB NVMe) — €8.21/mês ≈ $10/mês.
-- **Localização:** `nbg1` (São Paulo). RTT pro Brasil ~210ms. Aceitável porque WAHA fala com servidores WhatsApp (Meta) majoritariamente em US/EU; latência cliente final é absorvida pelo Brazilian POP de WhatsApp.
+#### VPS gerenciada (WAHA Plus + Nginx + Let's Encrypt)
+- **Capacidade:** mín. 2 vCPU, 4 GB RAM, 80 GB SSD/NVMe.
+- **Localização:** região escolhida pela proximidade dos servidores da Meta/WhatsApp e do servidor do CRM. O WAHA fala com servidores do WhatsApp majoritariamente em US/EU; a latência do cliente final é absorvida pelo POP brasileiro do WhatsApp.
 - **Stack:**
   - Ubuntu 22.04 LTS
   - Docker + docker-compose (versão `compose v2` plugin)
@@ -153,7 +153,7 @@ gh api repos/<owner>/<repo>/branches/main/protection --jq '.required_status_chec
              │                                              │
              ▼                                              ▼
    ┌──────────────────────┐                    ┌─────────────────────────┐
-   │  Vercel Functions    │                    │  Hostgator VPS (São Paulo)│
+   │  Vercel Functions    │                    │  VPS gerenciada (BR)      │
    │  - Next.js App       │                    │  ┌──────────────────┐   │
    │  - /api/v1/*         │                    │  │ Nginx 443/TLS    │   │
    │  - 7 Crons           │                    │  └────────┬─────────┘   │
@@ -1372,7 +1372,7 @@ Budget de erro: 0.05% / mês ≈ 21min downtime tolerado. Excedeu? Freeze de fea
 |---|---|---|---|
 | Falha Vercel region (gru1) | 0 | 5min | Auto-failover Vercel pra `iad1`; latência aumenta ~120ms mas funcional |
 | Supabase down (DB total) | 24h (sem PITR) / 5min (com PITR) | 4h | Restore daily backup em projeto novo; DNS swap |
-| Hostgator VPS down (WAHA) | 7d (snapshot semanal) | 2h | Subir docker-compose em VPS reserva (restic restore + cloud-init); re-QR todas sessões NÃO afetadas se sessions restoradas |
+| VPS de produção down (WAHA) | 7d (snapshot semanal) | 2h | Subir docker-compose em VPS reserva (restic restore + cloud-init); re-QR todas sessões NÃO afetadas se sessions restoradas |
 | Upstash Redis down | 0 (não persistente crítico) | 1min | Fallback in-memory; rate limit fica permissivo, idempotency vira best-effort |
 | AI Gateway down | 0 | 1min | Failover automático Anthropic→OpenAI via Gateway; se Gateway todo cai, modo "humano-only" (banner UI) |
 
@@ -1399,7 +1399,7 @@ Trigger: manual via super-admin. Auto-trigger desligado (risco de flap).
 | Vercel Pro | 1 seat | $20 | seats adicionais $20/dev. Frontend + API + crons |
 | Supabase Pro | base | $25 | + ~$10 compute upgrade quando p95 >100ms |
 | Supabase PITR (opcional) | addon | $0 (MVP) → $100 | ativar quando primeiro tenant >R$50k/mês |
-| VPS Hostgator Turing | mensal | ~R$140 (~$28) | WAHA Plus + Nginx; datacenter São Paulo (latência baixa pro WhatsApp BR) |
+| VPS gerenciada | mensal | variável | WAHA Plus + Nginx; região escolhida pela latência e requisitos do runbook |
 | WAHA Plus license | mensal | $30 | https://waha.devlike.pro pricing |
 | Upstash Redis | pay-as-you-go | $5–15 | rate limit + idempotency |
 | Sentry Team | base | $26 | 50k errors / 100k perf |

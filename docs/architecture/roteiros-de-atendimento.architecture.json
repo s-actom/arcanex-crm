@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "fluxo",
   "meta": {
-    "titulo": "Roteiros de atendimento (port do #1130, de @vgamkt)",
+    "titulo": "Roteiros de atendimento (port do #1130, de um contribuidor)",
     "pergunta": "Como uma pergunta desenhada no editor vira um dado na ficha do cliente, e onde se vê quando não virou?",
     "resumo": "O dono do servidor liga o módulo; o gerente desenha o roteiro no mesmo editor dos follow-ups, recortado pela superfície `atendimento`. A mensagem entra pelo webhook, o turno do agente começa o roteiro pela palavra-gatilho (ou pelo roteador), grava a resposta em `contacts.custom_fields` e o rastro em `followup_enrollment_events`. A ficha e o painel da conversa leem os dois e montam o resumo dos campos, sem modelo."
   },

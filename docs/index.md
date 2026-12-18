@@ -1,4 +1,4 @@
-# Arcanex CRM documentation
+# ARCANEX CRM documentation
 
 [Product overview](../README.md) · [Product walkthrough and gallery](showcase.md) · [Roadmap](../ROADMAP.md)
 
@@ -13,7 +13,7 @@
 
 - [Architecture](../ARCHITECTURE.md) for the application, agent runtime, workers and database.
 - [REST API](api/README.md) and [MCP tools](mcp/README.md) for integration contracts.
-- [Arcanex Voice integration recommendations](architecture/arcanex-voice-integration.md) for connecting the independently maintained voice project.
+- [ARCANEX Voice integration recommendations](architecture/arcanex-voice-integration.md) for connecting the independently maintained voice project.
 - [Developer setup](developer/README.md) and [contribution guide](../CONTRIBUTING.md) for local development and quality gates.
 - [Architecture decisions](adr/), [domain rules](business-rules/), [specifications](specs/) and [design system](design-system/) for implementation references.
 

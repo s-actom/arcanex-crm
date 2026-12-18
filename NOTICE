@@ -1,19 +1,20 @@
-# NOTICE — Arcanex CRM
+# NOTICE — ARCANEX CRM
 
-Arcanex CRM is an independent open-source project distributed under the MIT License.
+ARCANEX CRM is an independent open-source project distributed under the MIT License.
 
-Copyright (c) 2026 Arcanex CRM.
+Copyright (c) 2026 Gonçalo Ferro.
 
-Portions of this software are Copyright (c) 2026 Rafael Melgaço, licensed under the MIT License. The copyright notice and permission notice are retained in [LICENSE](LICENSE), as the MIT License requires.
+The inherited copyright and permission notices are retained in [LICENSE](LICENSE), as the MIT License requires.
+
 
 ## Third-party components and notices
 
-- **WaCalls** — WhatsApp voice-call bridge by JotaDev66 and contributors. Upstream declares the MIT License: https://github.com/JotaDev66/WaCalls. The maintained public source is https://github.com/DeskLabs-OpenSource/WaCalls. Arcanex builds and publishes its own image from the public source; the upstream license and attribution must be retained in any redistribution. Verify the source repository's license file at the pinned commit before publishing a new image.
+- **WaCalls** — WhatsApp voice-call bridge by JotaDev66 and contributors, MIT License. The image is built from https://github.com/s-actom/WaCalls at commit `a6f66b912b6eb3e6970dae8b6460d54370426714`; the pinned source's `LICENSE` is copied into the image. WaCalls uses the MLow codec (MIT) and `whatsmeow` (MPL-2.0); their source references and the generated Go licence inventory are described in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and the inventory is shipped in the WaCalls image.
 - **WAHA** — WhatsApp HTTP API by Devlikeapro. WAHA is a separate third-party product and is not redistributed by this repository; the deployment references a pinned upstream image. Operators are responsible for complying with WAHA's license and terms, including any Plus/commercial terms.
-- **Supabase**, **PostgreSQL**, **pgvector**, **Redis**, **Caddy**, **Asterisk**, **Next.js**, **React**, **shadcn/ui**, **Tailwind CSS**, **Zod**, **Vitest**, **Playwright**, **Sentry SDK**, **AI SDK providers** and other dependencies are separate projects under their own licenses. Dependency licenses are recorded in the generated SBOM for each release.
+- **Dependency notices and SBOMs** — package manifests and the generated Node.js licence inventory are included in every image that carries Node.js dependencies. Each future release attaches complete CycloneDX image SBOMs for all five distributed images, one per image and architecture, generated with Trivy from the published images and validated before the release is created. The same release carries the Node.js source inventory (`sbom-node-source-<version>.cdx.json`) and `THIRD_PARTY_LICENSES.txt`; the Node.js source inventory is supplementary and single-platform. See [docs/sbom.md](docs/sbom.md). Releases created before this workflow change do not contain these assets, and no claim is made for them.
 - **Fonts** — the fonts in `app/fonts/` are distributed under the SIL Open Font License 1.1; see [`app/fonts/OFL.txt`](app/fonts/OFL.txt) and [`app/fonts/README.md`](app/fonts/README.md).
 - **Contributor Covenant** — the Code of Conduct is adapted from Contributor Covenant v2.1 (CC BY 4.0), as stated in [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 ## No endorsement
 
-Arcanex CRM is not affiliated with, sponsored by or endorsed by Meta, WhatsApp, WAHA, Supabase, OpenAI, Anthropic, Google, OpenRouter or any other provider mentioned in the documentation. All third-party trademarks remain the property of their respective owners.
+ARCANEX CRM is not affiliated with, sponsored by or endorsed by Meta, WhatsApp, WAHA, Supabase, OpenAI, Anthropic, Google, OpenRouter or any other provider mentioned in the documentation. All third-party trademarks remain the property of their respective owners.

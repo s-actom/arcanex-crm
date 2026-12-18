@@ -20,7 +20,7 @@
  * uma diferença fixa é assinatura viva; uma diferença que cresce é órfão
  * acumulando.
  *
- * Não conserta nada — é código de produção e é do @DevVivo. Só mede.
+ * Não conserta nada — é código de produção e é do um contribuidor. Só mede.
  *
  * Run: E2E_PORT=3020 npx tsx tests/prova-vazamento-assinatura.ts
  */
