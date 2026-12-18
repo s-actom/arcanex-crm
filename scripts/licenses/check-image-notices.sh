@@ -72,7 +72,7 @@ docker run --rm --entrypoint sh \
       exit 1
     fi
   done
-  expected_license_sha256="2ea7dbd3977f3faf47654fe34074fddf6c08b9c3e1a32b0e360716e50c25c324"
+  expected_license_sha256="ccccb8d3a45ca43671bdf40b9659ff38edb03631adb720b68cbd2a3b30f5dd5f"
   [ "$(sha256sum "$base/LICENSE" | awk "{print \$1}")" = "$expected_license_sha256" ]
   grep -q "Copyright (c) 2026 Gonçalo Ferro" "$base/LICENSE"
   grep -q "Permission is hereby granted" "$base/LICENSE"
