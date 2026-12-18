@@ -23,7 +23,7 @@ The public release line starts at `1.0.0`.
 
 ### Alterado
 
-- **Identidade principal ARCANEX e inventário de licenças e SBOM nas imagens** A apresentação dos repositórios e a identidade principal dos produtos passam a usar ARCANEX. As imagens distribuídas incluem os avisos disponíveis das dependências Node.js e Go/WaCalls, e o workflow de release anexa um SBOM CycloneDX por imagem e arquitetura, gerado a partir das imagens publicadas. Pacotes cujo texto de licença não existe na versão publicada continuam identificados no inventário e exigem revisão jurídica própria. As instalações existentes, os nomes técnicos e as configurações guardadas não mudam; ninguém precisa de fazer nada.
+- **Identidade principal ARCANEX e inventário de licenças e SBOM nas imagens** A apresentação dos repositórios e a identidade principal dos produtos passam a usar ARCANEX. As imagens distribuídas incluem os avisos disponíveis das dependências Node.js e Go/WaCalls, e o workflow de release anexa um SBOM CycloneDX por imagem e arquitetura, gerado a partir das imagens publicadas. O inventário de release cobre todas as dependências Node.js sem pacotes em falta, e as referências de texto e fonte das licenças não-MIT são verificadas antes da publicação. As instalações existentes, os nomes técnicos e as configurações guardadas não mudam; ninguém precisa de fazer nada.
 
 ## [1.0.2] — 2026-12-07
 
