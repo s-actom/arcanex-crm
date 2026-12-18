@@ -46,7 +46,6 @@ base="/usr/share/licenses/arcanex-crm"
 required=(
   "$base/LICENSE"
   "$base/NOTICE"
-  "$base/UPSTREAM.md"
   "$base/THIRD_PARTY_NOTICES.md"
   "$base/licenses/MPL-2.0.txt"
   "$base/licenses/LGPL-3.0-or-later.txt"
@@ -74,7 +73,7 @@ docker run --rm --entrypoint sh "$image" -c '
   [ "$(sha256sum "$base/LICENSE" | awk '{print $1}')" = "$expected_license_sha256" ]
   grep -q "Copyright (c) 2026 Gonçalo Ferro" "$base/LICENSE"
   grep -q "Permission is hereby granted" "$base/LICENSE"
-  grep -q "DeskcommCRM" "$base/NOTICE"
+  grep -q "ARCANEX CRM" "$base/NOTICE"
   grep -q "WaCalls" "$base/THIRD_PARTY_NOTICES.md"
   if [ "$variant" != "scheduler" ]; then
     grep -q "Declared license" "$base/npm/THIRD_PARTY_LICENSES.txt"

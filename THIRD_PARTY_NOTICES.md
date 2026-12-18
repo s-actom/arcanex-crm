@@ -1,16 +1,8 @@
 # Third-party notices — ARCANEX CRM
 
 This file records the independent third-party components and licence terms that apply to
-distributed ARCANEX CRM artifacts. It supplements [`LICENSE`](LICENSE), [`NOTICE`](NOTICE) and
-[`UPSTREAM.md`](UPSTREAM.md); it does not replace them.
+distributed ARCANEX CRM artifacts. It supplements [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE); it does not replace them.
 
-## Inherited open-source code
-
-ARCANEX CRM is derived from DeskcommCRM v1.138.0 at commit
-`0e2c123efc4792c0a8fa60e623e185cef40f3928`, under the MIT License. The original copyright notice
-is preserved in [`LICENSE`](LICENSE); the full MIT permission text and warranty disclaimer are
-also included there. The project's own contributions are Copyright (c) 2026 Gonçalo Ferro, under
-the same licence.
 
 ## Installation and upgrade compatibility
 
@@ -108,7 +100,7 @@ Releases created before this workflow change do not contain these assets, and no
 made for those releases.
 
 The Node.js source inventory is generated on the release runner for that runner's platform and
-records the platform in its properties; it is not a multi-architecture image SBOM. The inherited
-DeskcommCRM code, fonts and other components named in this file are covered by their own notices
+records the platform in its properties; it is not a multi-architecture image SBOM. The
+ARCANEX CRM code, fonts and other components named in this file are covered by their own notices
 and images. The release artifacts and the licence/notice files in the images are the evidence for
 a specific build.

@@ -19,7 +19,7 @@ COPY patches ./patches
 RUN pnpm install --frozen-lockfile
 
 COPY . .
-COPY LICENSE NOTICE UPSTREAM.md THIRD_PARTY_NOTICES.md /usr/share/licenses/arcanex-crm/
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md /usr/share/licenses/arcanex-crm/
 COPY licenses /usr/share/licenses/arcanex-crm/licenses
 RUN node scripts/licenses/inventory.mjs --notices /usr/share/licenses/arcanex-crm/npm/THIRD_PARTY_LICENSES.txt
 

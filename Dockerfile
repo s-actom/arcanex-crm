@@ -161,7 +161,7 @@ COPY --from=build --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=build --chown=nextjs:nodejs /app/public ./public
 # Avisos legais e inventário de licenças das dependências desta imagem.
 COPY --from=deps /licenses/npm /usr/share/licenses/arcanex-crm/npm
-COPY LICENSE NOTICE UPSTREAM.md THIRD_PARTY_NOTICES.md /usr/share/licenses/arcanex-crm/
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md /usr/share/licenses/arcanex-crm/
 COPY licenses /usr/share/licenses/arcanex-crm/licenses
 COPY app/fonts/OFL.txt /usr/share/licenses/arcanex-crm/OFL.txt
 USER nextjs

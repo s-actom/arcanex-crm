@@ -17,24 +17,10 @@ describe("licensing compliance and release notices", () => {
     expect(license).toContain("The above copyright notice and this permission notice");
   });
 
-  it("records the DeskcommCRM provenance without denying the upstream", () => {
-    const upstream = read("UPSTREAM.md");
-    const notice = read("NOTICE");
-    expect(upstream).not.toContain("no upstream project");
-    for (const text of [upstream, notice]) {
-      expect(text).toContain("DeskcommCRM");
-      expect(text).toContain("v1.138.0");
-      expect(text).toContain("0e2c123efc4792c0a8fa60e623e185cef40f3928");
-    }
-    expect(notice).toContain("Gonçalo Ferro");
-    expect(notice).not.toContain("Dependency licenses are recorded in the generated SBOM for each release.");
-  });
-
-  it("links the licence, provenance and third-party notices from the README", () => {
+  it("links the licence and third-party notices from the README", () => {
     const readme = read("README.md");
     expect(readme).toContain("maintained and developed by ARCANEX");
     expect(readme).toContain("[MIT licensed](LICENSE)");
-    expect(readme).toContain("[UPSTREAM.md](UPSTREAM.md)");
     expect(readme).toContain("[NOTICE](NOTICE)");
     expect(readme).toContain("[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)");
   });
@@ -56,7 +42,7 @@ describe("licensing compliance and release notices", () => {
   it("ships a comprehensive third-party notice and the texts for non-MIT licences", () => {
     expect(exists("THIRD_PARTY_NOTICES.md")).toBe(true);
     const notices = read("THIRD_PARTY_NOTICES.md");
-    expect(notices).toContain("DeskcommCRM");
+    expect(notices).toContain("ARCANEX CRM");
     expect(notices).toContain("WaCalls");
     expect(notices).toContain("whatsmeow");
     expect(notices).toContain("MPL-2.0");

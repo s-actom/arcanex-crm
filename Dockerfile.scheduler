@@ -17,7 +17,7 @@ RUN apk add --no-cache curl tzdata
 
 COPY docker/scheduler/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
-COPY LICENSE NOTICE UPSTREAM.md THIRD_PARTY_NOTICES.md /usr/share/licenses/arcanex-crm/
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md /usr/share/licenses/arcanex-crm/
 COPY licenses /usr/share/licenses/arcanex-crm/licenses
 
 # A versão depois das camadas que custam (o `apk add`): a instrução `ARG` entra
