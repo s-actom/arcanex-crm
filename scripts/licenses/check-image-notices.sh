@@ -36,7 +36,7 @@ if [ "$variant" = "wacalls" ]; then
     grep -q "Mozilla Public License Version 2.0" /licenses/MPL-2.0.txt
     grep -q "whatsmeow" /licenses/go/MODULES.txt
     grep -q "Fallback licence files" /licenses/go/FALLBACKS.txt
-    awk -F '\t' '$0 !~ /^#/ && $2 == 0 { bad = 1 } END { exit bad }' /licenses/go/MODULES.txt
+    awk -F "\t" "\$0 !~ /^#/ && \$2 == 0 { bad = 1 } END { exit bad }" /licenses/go/MODULES.txt
     find /licenses/go/modules -type f | grep -q .
   ' sh
   echo "licence notices present: $image (wacalls)"
@@ -73,7 +73,7 @@ docker run --rm --entrypoint sh \
     fi
   done
   expected_license_sha256="2ea7dbd3977f3faf47654fe34074fddf6c08b9c3e1a32b0e360716e50c25c324"
-  [ "$(sha256sum "$base/LICENSE" | awk '{print $1}')" = "$expected_license_sha256" ]
+  [ "$(sha256sum "$base/LICENSE" | awk "{print \$1}")" = "$expected_license_sha256" ]
   grep -q "Copyright (c) 2026 Gonçalo Ferro" "$base/LICENSE"
   grep -q "Permission is hereby granted" "$base/LICENSE"
   grep -q "ARCANEX CRM" "$base/NOTICE"
