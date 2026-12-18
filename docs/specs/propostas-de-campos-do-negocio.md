@@ -2,7 +2,7 @@
 
 Destino: **núcleo**. A revisão humana de dados do card, a autorização, a
 expiração e a anonimização são garantias do CRM; a viagem é apenas um exemplo
-de documento. Origem: #3316 e contribuição de @webtecnica no #3471.
+de documento. Origem: #3316 e contribuição de um contribuidor no #3471.
 
 ## Contrato implementado
 

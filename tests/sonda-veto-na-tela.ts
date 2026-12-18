@@ -11,7 +11,7 @@
  * pool real: a linha nasce do mesmo código que nasceria num veto de verdade.
  * Escrever a linha com INSERT à mão provaria a tela e mentiria sobre a origem.
  *
- * ⚠️ E POR ISSO ELA PRECISA LIMPAR O QUE ESCREVEU. Achado do @MaestroConexoes:
+ * ⚠️ E POR ISSO ELA PRECISA LIMPAR O QUE ESCREVEU. Achado do um contribuidor:
  * a primeira versão deixava a linha para sempre, num lead REAL que três sessões
  * usam — dizendo "Não enviei: limite de ritmo atingido" para um envio que nunca
  * foi tentado. Contaminação pior que a de uma sonda comum: esta foi **feita para

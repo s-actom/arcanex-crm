@@ -7,7 +7,7 @@
  *  - "Exibir todos": os envios de TODAS as conversas que a pessoa enxerga,
  *    paginados, com o nome do cliente (segunda parte da #3118).
  *
- * Primeira parte da #3118 (contribuição de @DIOGRO83): envio único, só nas
+ * Primeira parte da #3118 (contribuição de um contribuidor): envio único, só nas
  * conversas que o atendente já enxerga. A régua da segunda parte é a MESMA: a
  * lista cruza a empresa pela RLS da conversa — quem não enxerga a conversa não
  * vê o envio dela, e o envio agendado por um colega aparece para quem enxerga a

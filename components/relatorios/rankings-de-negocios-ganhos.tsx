@@ -6,7 +6,7 @@
  *
  * Etiquetas que mais vendem, clientes que mais compram e funis que mais vendem,
  * apresentados como a rota os devolve — nada é recalculado aqui. Componentes do
- * PR #4295 de @webtecnica; o que mudou foi o lugar (decisão do dono, doc 306):
+ * PR #4295 de um contribuidor; o que mudou foi o lugar (decisão do dono, doc 306):
  *
  *   - NÃO há seletor de período: `de`/`ate` chegam da tela de Faturamento. Um
  *     segundo seletor seria dois meses diferentes na mesma página.

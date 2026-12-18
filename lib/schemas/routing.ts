@@ -66,7 +66,7 @@ export const routingConfigSchema = z.object({
    * `null` = o padrão de 60 min. Cada nova resposta à mão renova o prazo. Quem
    * lê é `lerPrazoDoSilencioManualMinutos` (`lib/escalacao/atendimento-manual.ts`),
    * que trata ausente/fora da faixa como 60. Nasceu do diagnóstico de
-   * @gaberaldo-svg (#2005): a clínica que atende o dia inteiro pelo celular
+   * um contribuidor (#2005): a clínica que atende o dia inteiro pelo celular
    * renovava os 60 min a cada fala, e a IA não respondia ninguém o dia todo.
    */
   manual_reply_silence_minutes: z
@@ -97,7 +97,7 @@ export const routingConfigSchema = z.object({
     .nullable()
     .default(null),
   /**
-   * "A conversa fica com quem atendeu" (ideia de @gustavorodcruz96, #1527).
+   * "A conversa fica com quem atendeu" (ideia de um contribuidor, #1527).
    * Desligado = o comportamento de sempre: a resposta humana cala a IA por
    * alguns minutos e a conversa encerrada que recebe mensagem nova volta para a
    * fila e para o roteamento. Ligado: responder pelo Inbox numa conversa sem
@@ -533,7 +533,7 @@ export type ConversationSector = z.infer<typeof conversationSectorSchema>;
 /**
  * Faixa do prazo máximo de "esperar a IA qualificar antes de distribuir"
  * (#3966, doc 311): 15 minutos a 7 dias — a mesma faixa que o #4064 de
- * @webtecnica propôs. O banco repete a faixa no CHECK de
+ * um contribuidor propôs. O banco repete a faixa no CHECK de
  * `channel_routing_policies.ai_wait_minutes` e em `fn_set_channel_ai_wait`.
  */
 export const ESPERA_PELA_IA_MIN_MINUTOS = 15;

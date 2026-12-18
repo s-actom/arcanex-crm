@@ -1,6 +1,6 @@
 # Retenção e leitor técnico do traço do turno
 
-Entrega parcial da [issue #3201](https://github.com/s-actom/arcanex-crm/issues/3201), originada no PR #3516 de @webtecnica. A decisão 218 aprovou reutilizar a configuração da telemetria e integrar primeiro a API. A tela, sua localização e sua prova visual continuam pendentes na issue; esta entrega não a encerra.
+Entrega parcial da [issue #3201](https://github.com/s-actom/arcanex-crm/issues/3201), originada no PR #3516 de um contribuidor. A decisão 218 aprovou reutilizar a configuração da telemetria e integrar primeiro a API. A tela, sua localização e sua prova visual continuam pendentes na issue; esta entrega não a encerra.
 
 ## Retenção
 

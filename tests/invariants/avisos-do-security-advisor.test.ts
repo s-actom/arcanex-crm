@@ -4,7 +4,7 @@ import { lastLine, sql } from "./gov-helpers";
 
 /**
  * Os dois avisos do Security Advisor do Supabase que a migration 0521 fecha
- * (PR #2125, @usebeehub). Sem este arquivo, nada impede a volta deles:
+ * (PR #2125, um contribuidor). Sem este arquivo, nada impede a volta deles:
  *
  *   - `function_search_path_mutable`: um `create or replace function` sem
  *     `set search_path` APAGA o `alter function ... set search_path` anterior.

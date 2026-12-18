@@ -1,7 +1,7 @@
 /**
  * #3966 — A FILA PODE ESPERAR A IA QUALIFICAR (regra pura + a leitura que a alimenta).
  *
- * O defeito, medido por @webtecnica no #4238: com rodízio/carga,
+ * O defeito, medido por um contribuidor no #4238: com rodízio/carga,
  * `trg_conversation_routing_requested` emite o pedido NO NASCIMENTO e
  * `decideRouting` não perguntava se havia agente de IA atendendo nem se a
  * qualificação terminou. A entrega grava `assignee_kind='user'` e o gate cala o

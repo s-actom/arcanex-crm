@@ -1,5 +1,5 @@
 /**
- * A janela de mensagens do matcher de skill (@vgamkt, #1130) fica NO matcher.
+ * A janela de mensagens do matcher de skill (um contribuidor, #1130) fica NO matcher.
  *
  * `recentInboundSignal` junta as últimas inbound para a skill não "cair" quando o
  * cliente responde só a escolha ("A 2025"). O `skillSignal` do turno, porém,

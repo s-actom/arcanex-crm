@@ -170,7 +170,7 @@ async function handle(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
   if (!autorizaCron(req)) return fail("forbidden", "Cron secret missing or invalid.", 403, { requestId });
 
-  // #3694 (crédito: @webtecnica): instalação sem NENHUMA proposta em `enviando`
+  // #3694 (crédito: um contribuidor): instalação sem NENHUMA proposta em `enviando`
   // saía vazia 117 de 117 vezes. O sinal do piso ocioso é a mesma condição da
   // consulta abaixo (`status = 'enviando'`) — o corte de 5 min continua sendo da
   // rodada real, porque o sinal sem ele é mais largo. Esperar o TTL de 30 s aqui

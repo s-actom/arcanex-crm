@@ -2,16 +2,15 @@
 
 ARCANEX CRM is an independent open-source project distributed under the MIT License.
 
-Copyright (c) 2026 Arcanex CRM.
+Copyright (c) 2026 Gonçalo Ferro.
 
-Portions of this software are Copyright (c) 2026 Rafael Melgaço, licensed under the MIT License. The copyright notice and permission notice are retained in [LICENSE](LICENSE), as the MIT License requires.
+The inherited copyright and permission notices are retained in [LICENSE](LICENSE), as the MIT License requires.
 
 ## Provenance
 
-- **Upstream:** https://github.com/melgarafael/DeskcommCRM
+- **Upstream project:** DeskcommCRM
 - **Baseline:** release `v1.138.0`, commit `0e2c123efc4792c0a8fa60e623e185cef40f3928`
 - **Import:** validated tree imported with a clean independent initial commit (`9052b959d986361a497816b00162104d3a8261da`, 2026-12-06); this repository is not a GitHub fork
-- **Contributor attribution:** upstream `.all-contributorsrc` and `.mailmap` remain at https://github.com/melgarafael/DeskcommCRM
 - **Lineage and compatibility:** [UPSTREAM.md](UPSTREAM.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
 ## Third-party components and notices

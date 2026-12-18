@@ -954,7 +954,7 @@
     },
     {
       "dot": "violet",
-      "title": "Consultas MCP na prévia — #3564, @Denispds",
+      "title": "Consultas MCP na prévia — #3564, um contribuidor",
       "items": [
         "Entrada existente: ferramentas escolhidas na versão do agente e servidor MCP da organização; leitura exige classificação do administrador E readOnlyHint do servidor",
         "pickToolsFromMcp marca o objeto final após seus wrappers; applyPreviewPolicy reconhece essa identidade, sem autorizar escrita, cópia ou nome colidente",

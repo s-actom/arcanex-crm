@@ -8,7 +8,7 @@
  * 30–45 s a cada atualização (medido numa instalação real em 24/09/2026).
  * Com Docker 25 ou mais novo a janela já era de ~5 s; o Caddy padrão do kit
  * não consulta a saúde.
- * Conserto de @jmpo (PR #3393).
+ * Conserto de um contribuidor (PR #3393).
  *
  * Três réguas, cada uma com o seu motivo:
  *  1. `interval` de no máximo 10 s — é a janela de 404 depois do `up -d`;

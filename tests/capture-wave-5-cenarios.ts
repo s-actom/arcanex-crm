@@ -689,7 +689,7 @@ function histerese(): void {
  * zera as violações matando a histerese: devolver sempre a régua crua.
  *
  * Não mexo em `lib/kanban/score-band.ts` para fazer isto. O arquivo está sendo
- * escrito pelo @DevVivo agora, e mutilar arquivo de colega vivo é a receita de
+ * escrito pelo um contribuidor agora, e mutilar arquivo de colega vivo é a receita de
  * dois trabalhos se destruírem. A regra alternativa é local a esta função.
  */
 function autoTesteDaCerca(): void {
@@ -736,7 +736,7 @@ function autoTesteDaCerca(): void {
 
 async function main(): Promise<void> {
   carimbar([
-    // O APARATO ENTRA NA PRÓPRIA LISTA — ideia do @DevVivo, e ele está certo:
+    // O APARATO ENTRA NA PRÓPRIA LISTA — ideia do um contribuidor, e ele está certo:
     // instrumento não commitado produz veredito irreprodutível do mesmo jeito que
     // produto não commitado. Declarar só as dependências do produto deixa o carimbo
     // dizer "todas limpas" enquanto a RÉGUA muda debaixo do resultado.

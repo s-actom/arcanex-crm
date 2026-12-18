@@ -13,7 +13,7 @@
  * dirigindo a tela: o texto acima aparecia, o cookie de sessão `sb-arcanex-auth`
  * estava no browser, e `user_organizations` do usuário novo vinha `[]`. A pessoa
  * ficava esperando para sempre, autenticada e sem organização, sem motivo para
- * descobrir que a saída existe. Achado de @KIRAzinx566, com cliente real preso.
+ * descobrir que a saída existe. Achado de um contribuidor, com cliente real preso.
  *
  * ─── O que este arquivo guarda ──────────────────────────────────────────────
  *

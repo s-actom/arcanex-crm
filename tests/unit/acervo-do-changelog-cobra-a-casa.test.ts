@@ -16,7 +16,7 @@ import type { Fragmento } from "@/lib/release/fragmento";
 /**
  * A MEDIÇÃO DO ACERVO SAIU DO PR — ELA NÃO PODE TER SUMIDO DE TODO LUGAR.
  *
- * Em 20/09/2026 os PRs #1377 (@lucasa15) e #1363 ficaram vermelhos no `verify`
+ * Em 20/09/2026 os PRs #1377 (um contribuidor) e #1363 ficaram vermelhos no `verify`
  * — status check OBRIGATÓRIO — por `A seção termina no byte 32686`: os 43
  * fragmentos acumulados em `.changes/` produziriam uma seção maior do que o
  * `head -c 30000` do `agent.sh` manda para a VPS. Nenhum dos dois PRs tocava

@@ -79,7 +79,7 @@ describe('proximaEspera — a regra de ritmo', () => {
 
   it('dez rodadas ociosas recuam 10 → 20 → 40 → 60 e travam no teto', () => {
     // Antes: 10s PARA SEMPRE. A instalação parada batia no PostgREST 17,4×/min
-    // (medido pelo @DPalmercs) e 2.084 de 2.084 respostas vinham vazias.
+    // (medido pelo um contribuidor) e 2.084 de 2.084 respostas vinham vazias.
     const esperas = Array.from({ length: 10 }, (_, rodadas) => proximaEspera(vazio, knobs, rodadas));
 
     expect(esperas).toEqual([10_000, 20_000, 40_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000]);
@@ -150,7 +150,7 @@ describe('runEventLogDrainLoop', () => {
 
   it('varre `processing` preso no primeiro tick e no teto, não a cada tick (#3693)', async () => {
     // A varredura procura linhas de 10 min atrás; repetir a consulta a cada 2s
-    // era tráfego puro (17,4 req/min medidos pelo @DPalmercs, 100% vazias).
+    // era tráfego puro (17,4 req/min medidos pelo um contribuidor, 100% vazias).
     //
     // Piso 5ms e teto 40ms → o recuo bate no teto na 3ª rodada ociosa, e o
     // horizonte de varredura é de 1h, então só o teto pode disparar de novo.
@@ -223,7 +223,7 @@ describe('runEventLogDrainLoop', () => {
 /**
  * O WAKE — a soneca do recuo sai antes quando a mídia está pendente (#3701).
  *
- * O defeito medido pelo @DPalmercs: o recuo vai a 60s, e o caminho da PRIMEIRA
+ * O defeito medido pelo um contribuidor: o recuo vai a 60s, e o caminho da PRIMEIRA
  * resposta a um áudio passa pelo `event_log` (persist → derive → Whisper). Com
  * a instalação parada, o primeiro salto custava até 60s; um áudio lento (86s)
  * fazia 60+86 passar do teto de 120s do turno e a resposta voltava a ser "não

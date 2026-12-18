@@ -98,7 +98,7 @@ services:
       # ele dá 503 se WAHA/Redis caem, o que deixaria o app "unhealthy" e derrubaria
       # o Caddy junto (blackout total por uma dependência secundária).
       test: ["CMD", "node", "-e", "require('net').connect(3000,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
-      # A cada 10 s, e não a cada 30 (conserto de @jmpo, PR #3393). Atrás do
+      # A cada 10 s, e não a cada 30 (conserto de um contribuidor, PR #3393). Atrás do
       # Traefik da hospedagem (Hostinger, Coolify, Dokploy — o
       # docker-compose.traefik.yml), o tráfego só vai a contêiner `healthy`; o
       # app fica pronto em ~5 s, mas com Docker 24 ou mais antigo a primeira

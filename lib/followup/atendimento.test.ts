@@ -388,7 +388,7 @@ describe("processarInboundDoFluxo — gravação e trilha", () => {
     expect(params[i]![2]).toBe("exhausted");
   });
 
-  it("RESPOSTA TARDIA (#1130, @vgamkt): pergunta ESGOTADA aceita o valor que o validador leu", async () => {
+  it("RESPOSTA TARDIA (#1130, um contribuidor): pergunta ESGOTADA aceita o valor que o validador leu", async () => {
     // `cidade` no teto (3 de 3) = esgotada; `cnh` segue pendente.
     const { pool, sqls, params, eventos } = poolFake();
     const estado = estadoCom(cidadeECnh(), {}, { cidade: 3 });
@@ -528,7 +528,7 @@ describe("pergunta que não foi feita (revisão adversarial do PR 2)", () => {
 });
 
 
-// #1130 (@vgamkt), decisão do doc 69 (b): cada roteiro escolhe se recomeça para
+// #1130 (um contribuidor), decisão do doc 69 (b): cada roteiro escolhe se recomeça para
 // quem já o concluiu; o padrão é NÃO. Antes, repetir a palavra-gatilho reabria
 // um cadastro já respondido.
 describe("roteiro já concluído: recomeça só se o roteiro permitir", () => {

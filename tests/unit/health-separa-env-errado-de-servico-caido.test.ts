@@ -23,7 +23,7 @@ import { NextRequest } from "next/server";
  * reportar `.env` quebrado com o `.env` correto. O segundo caso é o controle:
  * mesma falha de rede, configuração BEM formada, motivo de alcance preservado.
  *
- * Achado de @prevprocesso-maker no PR #465.
+ * Achado de um contribuidor no PR #465.
  */
 
 const SEGREDO = "segredo-interno-de-teste-com-tamanho-suficiente";

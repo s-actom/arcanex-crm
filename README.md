@@ -172,8 +172,8 @@ contribution language.
 
 [MIT licensed](LICENSE). ARCANEX CRM is an independent open-source project
 maintained and developed by ARCANEX. Its public history starts at its first release; the
-code lineage is documented in [UPSTREAM.md](UPSTREAM.md). Original and
-third-party notices are in [NOTICE](NOTICE) and
+code lineage is documented in [UPSTREAM.md](UPSTREAM.md). The MIT copyright notices are in
+[LICENSE](LICENSE); notices and third-party terms are in [NOTICE](NOTICE) and
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). [Trademarks](TRADEMARKS.md)
 records third-party rights.
 

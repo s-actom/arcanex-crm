@@ -23,7 +23,7 @@ export type DecideRegistrationResult =
 
 /**
  * O administrador da INSTALAÇÃO aprova ou recusa um pedido de empresa nova
- * (modo `com_aprovacao`, migration 0383). Desenho de @betoarts, PR #714.
+ * (modo `com_aprovacao`, migration 0383). Desenho de um contribuidor, PR #714.
  *
  * Aprovar é o único ponto em que a empresa nasce, e ela nasce pelo MESMO
  * caminho do cadastro aberto (`ensureTenantForUser`): nome do pedido, a pessoa

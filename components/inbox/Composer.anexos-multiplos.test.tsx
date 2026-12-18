@@ -112,7 +112,7 @@ async function escolherPeloMenu(container: HTMLElement, arquivos: File[]) {
 }
 
 function renderComposer(props: Partial<ComponentProps<typeof Composer>> = {}) {
-  return render(<Composer conversationId="conv-1" contactName="Rafael" {...props} />);
+  return render(<Composer conversationId="conv-1" contactName="Miguel" {...props} />);
 }
 
 beforeEach(() => {

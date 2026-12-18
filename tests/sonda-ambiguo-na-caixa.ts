@@ -92,7 +92,7 @@ async function main(): Promise<void> {
 
     // LEITURA "ANTES" — a procedência do item, não só a existência dele.
     //
-    // Furo achado pelo @QAVivo atacando esta sonda: a versão anterior contava os
+    // Furo achado pelo um contribuidor atacando esta sonda: a versão anterior contava os
     // itens SÓ DEPOIS de abrir o board. Ele plantou um aviso à mão, sem empate
     // nenhum e sem rodar uma linha de código de produção, e as quatro asserções
     // fecharam 4/4. A sonda provava a tela e MENTIA SOBRE A ORIGEM — exatamente

@@ -4,7 +4,7 @@ import { precoParaCentavos } from "@/lib/schemas/produtos";
 /**
  * A PLANILHA DE LEADS — da lista que a empresa já tem para dentro do funil.
  *
- * Extraído do PR #418 (@clinicacentrodosorrisosc-code). O que muda é ONDE a
+ * Extraído do PR #418 (um contribuidor). O que muda é ONDE a
  * leitura acontece e COM O QUE ela é feita.
  *
  * ─── Por que não veio o `xlsx` que o original usava ────────────────────────

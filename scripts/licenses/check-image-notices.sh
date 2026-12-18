@@ -70,7 +70,9 @@ docker run --rm --entrypoint sh "$image" -c '
       exit 1
     fi
   done
-  grep -q "Rafael Melgaço" "$base/LICENSE"
+  expected_license_sha256="2ea7dbd3977f3faf47654fe34074fddf6c08b9c3e1a32b0e360716e50c25c324"
+  [ "$(sha256sum "$base/LICENSE" | awk '{print $1}')" = "$expected_license_sha256" ]
+  grep -q "Copyright (c) 2026 Gonçalo Ferro" "$base/LICENSE"
   grep -q "Permission is hereby granted" "$base/LICENSE"
   grep -q "DeskcommCRM" "$base/NOTICE"
   grep -q "WaCalls" "$base/THIRD_PARTY_NOTICES.md"

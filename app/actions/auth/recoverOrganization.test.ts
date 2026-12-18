@@ -294,7 +294,7 @@ describe("recoverOrganization — instalação que só aceita convidados", () =>
 });
 
 /**
- * CADASTRO COM APROVAÇÃO (migration 0383, recorte do PR #714 de @betoarts).
+ * CADASTRO COM APROVAÇÃO (migration 0383, recorte do PR #714 de um contribuidor).
  *
  * Esta action é a ÚNICA porta que cria o pedido: `/auth/confirm` e
  * `/auth/callback` mandam para `/get-started` em vez de provisionar. Então é

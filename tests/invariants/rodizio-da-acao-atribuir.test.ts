@@ -15,7 +15,7 @@ import {
 /**
  * Rodízio na ação "Atribuir a um atendente" (migration 0692, issue #2041).
  *
- * Os casos vêm do PR #2269 (@hamiltonviana), agora chamando a função pela
+ * Os casos vêm do PR #2269 (um contribuidor), agora chamando a função pela
  * REGRA: `fn_automation_rodizio_atribuir(org, regra, lead)` lê a fila da regra
  * gravada, trava por regra, escolhe, registra a vez e grava o dono — tudo na
  * transação da chamada. É exatamente o que a ação faz por RPC.

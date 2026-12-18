@@ -305,7 +305,7 @@ export function refDoNo(nodeId: string | null, nos: Record<string, NoDoDossie>):
   const no = nos[nodeId];
   // ⚠️ AQUI o id CRU aparece de propósito, e não contradiz a regra do ramo.
   //
-  // A distinção, na formulação do dono do vocabulário (`@QAVivo`), que é melhor
+  // A distinção, na formulação do dono do vocabulário (`um contribuidor`), que é melhor
   // que a que eu tinha: a pergunta não é "id na tela, sim ou não" — é se existe
   // NOME DISPONÍVEL em outro lugar. Ramo tem nome no nó, então ecoar o
   // `branch_id` é preguiça. Passo apagado do grafo não tem nome em lugar nenhum,

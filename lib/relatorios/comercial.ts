@@ -1,7 +1,7 @@
 /**
  * OS DOIS RANKINGS DE NEGÓCIOS GANHOS — etiquetas que mais vendem e clientes que
  * mais compram, mostrados dentro da tela de Faturamento (#4280; leitura do PR
- * #4295 de @webtecnica).
+ * #4295 de um contribuidor).
  *
  * ─── O que este módulo responde, e o que ele NÃO responde ───────────────────
  *

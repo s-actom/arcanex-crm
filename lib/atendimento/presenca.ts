@@ -8,7 +8,7 @@
  * em quem não emitisse sinal de vida há 15 min, e nenhum arquivo do repositório
  * emitia sinal nenhum. O único escritor de `last_heartbeat_at` era o clique no
  * botão de plantão — um carimbo de clique se fingindo de batida. Resultado
- * medido pelo @paulolimajr77 no PR #720: a chave de plantão se desligava
+ * medido pelo um contribuidor no PR #720: a chave de plantão se desligava
  * sozinha ~15 min depois de ligada, em toda instalação.
  *
  * O PR #720 tirou o cron e passou a DERIVAR o plantão da jornada

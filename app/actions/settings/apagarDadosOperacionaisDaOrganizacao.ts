@@ -37,7 +37,7 @@ export type ApagarDadosOperacionaisResult =
  * mensagens, conversas, leads, contatos, agendamentos, pedidos, empresas, pessoas e
  * importações da organização ATIVA.
  *
- * Capacidade extraída da contribuição de @maugarciasa (PR #556).
+ * Capacidade extraída da contribuição de um contribuidor (PR #556).
  *
  * Três coisas que esta action não pode delegar a ninguém:
  *

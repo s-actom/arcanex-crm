@@ -433,7 +433,7 @@ async function upsertLead(
 /**
  * Garante que o board da demo TENHA o que a Wave 4 mostra.
  *
- * O `@QAVivo` mediu a interseção "contato com `next_action`" × "negócio aberto" e
+ * O `um contribuidor` mediu a interseção "contato com `next_action`" × "negócio aberto" e
  * ela oscilou 0 → 1 → 1 → 0 entre rodadas: os testes movem e fecham leads, e o
  * caso da demo evaporava. **Feature que passa no teste e some do board não está
  * entregue** — quem abrir o Kanban precisa ver a próxima ação, não só o CI.
@@ -458,7 +458,7 @@ async function garantirProximaAcao(
   for (const [nome, acao] of Object.entries(PROPOSTAS)) {
     const contactId = contactIds.get(nome) ?? (await resolverPorExibicao(orgId, nome));
     if (!contactId) {
-      // GRITA. A versão anterior fazia `continue` calado, e o @QAVivo achou:
+      // GRITA. A versão anterior fazia `continue` calado, e o um contribuidor achou:
       // o alvo "Sônia Vasconcelos" não existe como contato (o lead dela está
       // com contact_id nulo), então metade desta garantia era INERTE — e o
       // board parecia protegido com 3 propostas quando só UMA era garantida.

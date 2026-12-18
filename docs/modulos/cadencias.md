@@ -1,6 +1,6 @@
 # Cadências de e-mail — módulo oficial opcional
 
-Recorte do PR [#1738](https://github.com/s-actom/arcanex-crm/pull/1738), de Marcelo (@lmarceloc), conforme decisão de produto75B. O construtor e a intenção da sequência vêm do contribuidor; a integração ao contrato de módulos e as proteções desta adaptação estão em commits separados.
+Recorte do PR [#1738](https://github.com/s-actom/arcanex-crm/pull/1738), de Marcelo (um contribuidor), conforme decisão de produto75B. O construtor e a intenção da sequência vêm do contribuidor; a integração ao contrato de módulos e as proteções desta adaptação estão em commits separados.
 
 ## Instalação e uso
 

@@ -12,7 +12,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
- * PUT /api/v1/ai/knowledge/provedor — OpenAI ou Google prepara a base (#1130, @vgamkt).
+ * PUT /api/v1/ai/knowledge/provedor — OpenAI ou Google prepara a base (#1130, um contribuidor).
  *
  * O que se trava aqui:
  *  * admin, organização da sessão;

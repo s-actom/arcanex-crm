@@ -22,7 +22,7 @@ import {
  * Isso amarrava a suíte a UM publicador: um fork que publica as próprias
  * imagens ficava vermelho em 4 casos sem ter quebrado nada, com a mensagem de
  * falha apontando para o valor "certo" do upstream. Derivar tudo de `IMG_NS`
- * conserta isso — e é o que o PR #397 (@Clalber) fez.
+ * conserta isso — e é o que o PR #397 (um contribuidor) fez.
  *
  * Só que aquele literal repetido era, sem ninguém ter decidido isso, a ÚNICA
  * canária do repo contra um `IMG_NS` errado. Medido nas duas direções, com a
@@ -89,7 +89,7 @@ const ENV_EXEMPLO = fs.readFileSync(path.join(RAIZ, ".env.selfhost.example"), "u
 /**
  * A deferência à âncora EXTERNA: numa corrida interna a um fork, este arquivo
  * não cobra o namespace. Decisão do dono do produto em 18/09/2026, opção (a) de
- * `Decisão PRs - rafael/30 — O gate que reprova um fork correto (PR 1117).md`.
+ * `Decisão PRs/30 — O gate que reprova um fork correto (PR 1117).md`.
  *
  * O caso que ela conserta: quem forka e publica as PRÓPRIAS imagens tem `IMG_NS`
  * apontando para o registro dele, e a âncora acima reprovava o CI desse fork
@@ -136,7 +136,7 @@ const RECADO_AO_FORK =
  * ⚠️ ESTA FRASE JÁ FOI FALSA, e a falsidade custava caro a quem a seguia.
  *
  * Ela dizia "troque em três lugares, e só neles — nenhum OUTRO arquivo do repo
- * repete esse valor". @galeonel seguiu à risca (PR #605) e descobriu que
+ * repete esse valor". um contribuidor seguiu à risca (PR #605) e descobriu que
  * `ghcr_status`, em `_common.sh`, tinha `s-actom` cravado nas duas URLs: o
  * fork ficava com o pré-voo conferindo os pacotes do UPSTREAM enquanto
  * `gravar_imagens` escrevia no `.env` do cliente as referências do FORK.

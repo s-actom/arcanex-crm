@@ -7,7 +7,7 @@ import { sql } from "./gov-helpers";
 /**
  * O CHECK do banco e o tipo do TypeScript falam o MESMO vocabulário.
  *
- * Achado do `@MaestroConexoes`/`@Arquiteto`: a entrega curou a divergência de
+ * Achado do `um contribuidor`/`@Arquiteto`: a entrega curou a divergência de
  * listas com gate de **compilador** — `Record<ActivityType, string>` exaustivo,
  * `satisfies keyof TimelineItem`. Isso resolve listas que vivem as duas em
  * TypeScript, e é elegante.

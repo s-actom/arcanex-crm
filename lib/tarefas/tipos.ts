@@ -1,7 +1,7 @@
 /**
  * TAREFA — o lembrete de trabalho interno com prazo.
  *
- * Extraído do PR #418 (@clinicacentrodosorrisosc-code). O que muda em relação
+ * Extraído do PR #418 (um contribuidor). O que muda em relação
  * ao original é o VOCABULÁRIO: lá a lista misturava tarefas com "agendamentos"
  * lidos de `custom_fields.agendamento_*` do lead, e trazia palavras de clínica
  * (consulta, procedimento, compareceu/faltou) direto no código. Aqui só existe

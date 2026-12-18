@@ -20,7 +20,7 @@
  * A segunda não é decoração: sem ela, um worker que apagasse o link de todo
  * mundo passaria na primeira.
  *
- * Recorte do PR #803, de @paulolimajr77 — o arquivo é acréscimo da triagem.
+ * Recorte do PR #803, de um contribuidor — o arquivo é acréscimo da triagem.
  */
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";

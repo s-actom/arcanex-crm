@@ -1,6 +1,6 @@
 # ACL do bootstrap antes do baseline
 
-Melhoria do harness resgatada do PR #3542, de @webtecnica. A issue #887 já teve
+Melhoria do harness resgatada do PR #3542, de um contribuidor. A issue #887 já teve
 seu conserto publicado na1.92. Esta prova adicional não muda SQL de produto nem
 obriga tabelas finais a conservar permissões amplas.
 

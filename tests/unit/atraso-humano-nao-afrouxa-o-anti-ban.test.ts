@@ -8,7 +8,7 @@ import { sendInBubbles } from "@/lib/agent-engine/agent/split-message";
 /**
  * A PERGUNTA QUE DECIDE ESTE RECURSO: o atraso humano SOMA ao anti-ban, ou SUBSTITUI?
  *
- * O trabalho original é de @w4rlockem (PR #644): antes da 1ª bolha do turno, o
+ * O trabalho original é de um contribuidor (PR #644): antes da 1ª bolha do turno, o
  * agente acende "digitando…" e espera um tempo proporcional ao texto, porque
  * responder no instante em que o modelo termina é inconfundivelmente robótico.
  *

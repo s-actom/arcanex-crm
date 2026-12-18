@@ -1,6 +1,6 @@
 # Ofertas da campanha — prova
 
-O resgate de #3503 preserva os commits de @paulolimajr77 e a proposta da
+O resgate de #3503 preserva os commits de um contribuidor e a proposta da
 [Spec 29](../specs/29-spec-agente-sabe-o-que-a-campanha-vende.md). Este registro
 não promove a spec a decisão aceita. A primeira abordagem e o ângulo principal legado permanecem fora do recorte.
 

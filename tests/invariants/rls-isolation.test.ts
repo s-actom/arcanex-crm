@@ -878,7 +878,7 @@ export const TABLES = [
   "loyalty_ledger",
   "recurring_entries",
   // migration 0372 — a conexão com um PostgreSQL de OUTRO sistema (recorte do
-  // PR #1130, de @vgamkt). Vazar a linha entrega ao vizinho o host, a porta, o
+  // PR #1130, de um contribuidor). Vazar a linha entrega ao vizinho o host, a porta, o
   // banco e o USUÁRIO do sistema interno dele: metade de uma credencial, e o
   // mapa de por onde entrar. A senha em si não sai nem para o dono (as três
   // colunas cifradas só existem na tabela-base; a tela lê a view `_safe`).

@@ -9,7 +9,7 @@
  *      `crm_tasks_select`: a matriz das duas opções que já existem × papel;
  *  (c) a ROTA não tem régua própria: sem filtro na requisição, a consulta sai
  *      só com a organização, para qualquer papel. É a metade "rota" do pedido
- *      de @webtecnica no #4800 (comparar a rota com a policy no caso
+ *      de um contribuidor no #4800 (comparar a rota com a policy no caso
  *      criador→colega); a metade "policy" está em
  *      `tests/invariants/visibilidade-na-agenda-e-nas-tarefas.test.ts`.
  *  (d) o fio da página até o componente.

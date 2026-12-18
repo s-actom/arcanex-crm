@@ -14,7 +14,7 @@
  * lista voltava inteira. **Sem erro** — que é o que torna esta classe cara: um
  * controle visível que não faz nada não gera ticket, gera desconfiança na tela.
  *
- * Achado por @jmpo, que o documentou no cabeçalho de
+ * Achado por um contribuidor, que o documentou no cabeçalho de
  * `tests/unit/inbox-aba-minhas-encanamento.test.tsx` do PR #199 e — corretamente —
  * não o consertou, porque estava fora do escopo do PR dele.
  *

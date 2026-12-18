@@ -2,7 +2,7 @@
  * Sonda do bloco 2.8 — o painel do inbox parou de mentir?
  *
  * Prova nos DOIS sentidos, que é o padrão que passei a exigir do time depois do
- * teste de mutação do @DevVivo: não basta ver a tela certa quando tudo funciona.
+ * teste de mutação do um contribuidor: não basta ver a tela certa quando tudo funciona.
  * Um painel que mostra dados no caminho feliz e diz "Sem negócios." quando a
  * leitura falha continua mentindo — só que mais raramente.
  *

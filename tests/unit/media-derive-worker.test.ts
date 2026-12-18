@@ -527,7 +527,7 @@ describe("deriveMessageMedia", () => {
     );
 
     it("falha ao gravar o desfecho devolve error, sem avisar a Central", async () => {
-      // Sugerido por @xofrd na #4889. O dublê ignora o retorno de
+      // Sugerido por um contribuidor na #4889. O dublê ignora o retorno de
       // `updateEqMock`: quem decide o `{ error }` do update é `updateError`
       // (zerado no beforeEach de fora).
       vi.mocked(deriveMediaText).mockRejectedValue(

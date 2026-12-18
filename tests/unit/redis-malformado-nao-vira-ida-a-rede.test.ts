@@ -27,7 +27,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * contador de login viraria per-instance sem ninguém notar, que é degradação de
  * segurança em silêncio.
  *
- * Achado de @prevprocesso-maker no PR #465.
+ * Achado de um contribuidor no PR #465.
  */
 
 /** O `.env` com as aspas do arquivo dentro do valor. */

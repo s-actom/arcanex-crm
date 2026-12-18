@@ -7,11 +7,10 @@ distributed ARCANEX CRM artifacts. It supplements [`LICENSE`](LICENSE), [`NOTICE
 ## Inherited open-source code
 
 ARCANEX CRM is derived from DeskcommCRM v1.138.0 at commit
-`0e2c123efc4792c0a8fa60e623e185cef40f3928`, Copyright (c) 2026 Rafael Melgaço, under the MIT
-License. The original copyright notice is reproduced in [`LICENSE`](LICENSE) and
-[`NOTICE`](NOTICE); the full MIT permission text and warranty disclaimer are included in
-`LICENSE`; ARCANEX's own contributions are distributed under the same
-licence. The ARCANEX contribution copyright holder is not changed by this document.
+`0e2c123efc4792c0a8fa60e623e185cef40f3928`, under the MIT License. The original copyright notice
+is preserved in [`LICENSE`](LICENSE); the full MIT permission text and warranty disclaimer are
+also included there. The project's own contributions are Copyright (c) 2026 Gonçalo Ferro, under
+the same licence.
 
 ## Installation and upgrade compatibility
 

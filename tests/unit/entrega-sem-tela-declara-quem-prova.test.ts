@@ -21,7 +21,7 @@ import { describe, expect, it } from "vitest";
  *
  * Sem este gate, a DECISÃO 21 depende da disciplina de quem escreve o relatório:
  * basta citar uma spec que não existe, ou que nunca vai existir, e a dívida
- * evapora sem ninguém ver. Foi o próprio @Maestro quem apontou, aplicando à
+ * evapora sem ninguém ver. Foi o próprio um contribuidor quem apontou, aplicando à
  * governança a conclusão que a entrega tirou da infraestrutura:
  *
  *   **regra não protege quem a escreve; mecanismo protege.**

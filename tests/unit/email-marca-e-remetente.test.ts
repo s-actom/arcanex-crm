@@ -264,7 +264,7 @@ describe("remetente", () => {
  * este arquivo já defendia: sem remetente configurado não existe e-mail, e
  * NUNCA se inventa um domínio do produto.
  *
- * Crédito: @betoarts (PR #714).
+ * Crédito: Gonçalo Ferro (PR #714).
  */
 describe("remetente — SMTP", () => {
   const config = {

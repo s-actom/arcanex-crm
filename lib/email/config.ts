@@ -20,7 +20,7 @@ export const FONTE_DO_FORMATO_DO_ENDERECO = "^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$"
 /**
  * A régua vem da FONTE em string, e não de uma regex literal, para que o teste
  * compare letra a letra com o CHECK do SQL (`app/actions/settings/smtp.test.ts`).
- * A guarda de divergência veio do #3227, de @webtecnica.
+ * A guarda de divergência veio do #3227, de um contribuidor.
  */
 export const FORMATO_DO_ENDERECO_DE_SERVIDOR = new RegExp(FONTE_DO_FORMATO_DO_ENDERECO);
 

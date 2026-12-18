@@ -14,7 +14,7 @@ export const LEADS_POR_REQUISICAO = 50;
 /**
  * Quebra a seleção em lotes do tamanho que a API aceita.
  *
- * Extraído de `lib/kanban/bulk-action.ts` do PR #418 (@clinicacentrodosorrisosc-code):
+ * Extraído de `lib/kanban/bulk-action.ts` do PR #418 (um contribuidor):
  * com "selecionar a etapa inteira" na tela, passar de 50 deixou de ser hipótese
  * — uma etapa de 80 cards é uma tarde normal —, e sem a quebra a barra devolvia
  * `bulk_too_large` para o usuário como se ele tivesse feito algo errado.

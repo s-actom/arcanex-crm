@@ -22,7 +22,7 @@ interface PlanoConferido {
 
 /**
  * CATÁLOGO POR FEED — a seção que o módulo `catalogo_por_feed` acende na tela de
- * Produtos (#3587, PR #4179 de @webtecnica; doc 322, A). Só existe com o módulo
+ * Produtos (#3587, PR #4179 de um contribuidor; doc 322, A). Só existe com o módulo
  * ligado: `page.tsx` nem lê a fonte quando ele está desligado.
  *
  * Duas coisas, nesta ordem: o ESTADO da sincronização (a última leitura, o que

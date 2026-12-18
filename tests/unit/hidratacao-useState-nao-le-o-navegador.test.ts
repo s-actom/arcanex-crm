@@ -275,7 +275,7 @@ describe("o inicializador de useState não lê o navegador", () => {
   // CUSTO: este caso varre o repositório inteiro, e o tempo dele crescia com o
   // código, não com o defeito — sob a suíte inteira chegou a 16 s e estourou o
   // `testTimeout` global de 15 s sem vermelho de verdade (medição de
-  // @FabioMundoDigital no PR #2792). A causa era parsear cada arquivo três
+  // um contribuidor no PR #2792). A causa era parsear cada arquivo três
   // vezes. Agora só o arquivo que contém `useState` é examinado, e o índice só
   // parseia o que a busca alcança: 7,1 s → 1,3 s no mesmo Mac. Não suba o teto
   // deste caso — se ele voltar a ficar lento, a varredura regrediu.

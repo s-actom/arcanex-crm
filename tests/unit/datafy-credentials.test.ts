@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { validateGraphPartnerCredentials } from "@/lib/channels/graph-parceiro/validate-credentials";
 import { verifyGraphPartnerSignature } from "@/lib/channels/graph-parceiro/webhook";
 
-/** Canal Datafy (recorte do #1130, @vgamkt): descoberta pelo token e assinatura do webhook. */
+/** Canal Datafy (recorte do #1130, um contribuidor): descoberta pelo token e assinatura do webhook. */
 afterEach(() => {
   vi.restoreAllMocks();
 });

@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { beforeAll, describe, expect, it } from "vitest";
 
 /**
- * O ROTEIRO DE ATENDIMENTO NO BANCO (migration 0394, port do #1130 de @vgamkt).
+ * O ROTEIRO DE ATENDIMENTO NO BANCO (migration 0394, port do #1130 de um contribuidor).
  *
  * O roteiro não tem tabela própria: a execução é `followup_enrollments` com
  * status 'coletando', a trilha é `followup_enrollment_events` (sem o valor) e a

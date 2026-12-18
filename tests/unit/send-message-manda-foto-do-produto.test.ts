@@ -1,6 +1,6 @@
 /**
  * `send_message` com `produto_codigo` manda a foto do catálogo PELA CADEIA
- * `before_send` (ideia de @vgamkt, #1130; migration 0390).
+ * `before_send` (ideia de um contribuidor, #1130; migration 0390).
  *
  * A lógica mora em `agent/fotos-do-produto.ts` e é testada lá, por
  * comportamento. O que este arquivo prende é a FIAÇÃO dentro do `execute`, que é

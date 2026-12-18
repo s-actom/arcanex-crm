@@ -7,7 +7,7 @@ import { meetingDeliveryBody } from "@/lib/agent-engine/agent/meet-delivery";
 /**
  * O texto que chega ao cliente, com e sem reunião online.
  *
- * Recorte do PR #803, de @paulolimajr77.
+ * Recorte do PR #803, de um contribuidor.
  */
 const EM = "2026-09-24T14:30:00.000Z";
 

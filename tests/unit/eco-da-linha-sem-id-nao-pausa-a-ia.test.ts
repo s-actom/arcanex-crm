@@ -350,7 +350,7 @@ describe("#3138 — eco da linha que saiu sem id do canal", () => {
     await dispatchWahaEvent(
       admin as never,
       SESSION as never,
-      envelope(eco("oi, aqui é o Rafael falando do meu celular")),
+      envelope(eco("oi, aqui é o Miguel falando do meu celular")),
       "req-3138-2",
     );
 

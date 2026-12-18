@@ -44,7 +44,7 @@ import {
  * tela. Os dois últimos casos existem para isso: edição normal preserva, e o
  * contato do vizinho não é tocado.
  *
- * A coluna é achado de @prevprocesso-maker no PR #465; esta metade foi
+ * A coluna é achado de um contribuidor no PR #465; esta metade foi
  * acrescentada na triagem, porque a cascata não conhecia o campo novo.
  *
  * ─── O diagnóstico da empresa (aba Diagnóstico da ficha) ───────────────────

@@ -45,7 +45,7 @@ lugar do site em 41 fichas (33%)**. O mapeamento tem de olhar o endereço.
 
 **Classificação:** lacuna de desenho, não defeito de código. A aba Links nasceu em 19/09/2026
 (commit `219cdea7a`) para preenchimento por pessoa e por agente; a prospecção promete só exibir (nota de
-versão, crédito @saraivabr; Spec 24). Nenhum documento promete copiar. Fere o invariante 1 do Sistema
+versão, crédito um contribuidor; Spec 24). Nenhum documento promete copiar. Fere o invariante 1 do Sistema
 Vivo ("nada é ilha"): o que a prospecção coleta alimenta uma tela e não o registro do cliente.
 
 ## 2. Objetivos, não-objetivos e anti-objetivos
@@ -197,7 +197,7 @@ API**. (O #3259, que tocava este arquivo, já entrou na main.)
 
 ## 8. Riscos e conflitos
 - **#3198** (issue do dono, sem resposta): ver §7.3.
-- **#3259** (@webtecnica, aberto): toca `_client.tsx`; conflito pequeno no PR B.
+- **#3259** (um contribuidor, aberto): toca `_client.tsx`; conflito pequeno no PR B.
 - **Nome de host no código**: ver §3.1; deixar a pergunta ao mantenedor no corpo do PR.
 - **Exportação LGPD** (`lib/lgpd/campos-personalizados.ts`, `camposLegiveis`): o campo sem pergunta de roteiro sai com o rótulo derivado da chave ("Link instagram"), não com a chave crua. Aceitável; fica registrado no PR.
 - **Destino (DoD 18):** núcleo. A prospecção não é módulo opcional; se nenhuma organização a usa, nada muda.

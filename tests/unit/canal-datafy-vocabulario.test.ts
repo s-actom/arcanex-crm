@@ -9,7 +9,7 @@ import { CHANNEL_SESSION_REF_COLUMNS, resolveSessionRef } from "@/lib/channels/s
 import { fonteDeTemplates } from "@/lib/channels/templates-fonte";
 
 /**
- * O canal Datafy (recorte do #1130, @vgamkt) — vocabulário e costuras do seam.
+ * O canal Datafy (recorte do #1130, um contribuidor) — vocabulário e costuras do seam.
  *
  * O parceiro espelha a Cloud API: muda o TRANSPORTE (host/token), não o que o
  * WhatsApp permite. Este arquivo fixa o perfil, o `sessionRef`, o adapter e o

@@ -87,7 +87,7 @@ describe("faltouNomeDeContato", () => {
     ).toBe(false);
   });
   it("false: nome preenchido cobre a variável", () => {
-    expect(faltouNomeDeContato("Oi {{nome}}", { name: "Rafael" })).toBe(false);
+    expect(faltouNomeDeContato("Oi {{nome}}", { name: "Miguel" })).toBe(false);
   });
   it("false: variável desconhecida não é problema de nome", () => {
     expect(faltouNomeDeContato("Cupom {{codigo}}", { name: null })).toBe(false);
@@ -110,7 +110,7 @@ describe("motivoDoCuringaLiteral (#2744)", () => {
     ).toBe(MOTIVO_CURINGA_LITERAL);
   });
   it("contato COM nome → null: nada barrado, o curinga resolve", () => {
-    expect(motivoDoCuringaLiteral("Oi {{nome}}", { name: "Rafael" })).toBeNull();
+    expect(motivoDoCuringaLiteral("Oi {{nome}}", { name: "Miguel" })).toBeNull();
     expect(
       motivoDoCuringaLiteral("Oi {{nome}}", { name: null, displayName: "Cliente Exemplo" }),
     ).toBeNull();

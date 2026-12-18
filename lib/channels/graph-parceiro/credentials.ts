@@ -1,7 +1,7 @@
 /**
  * Canal Datafy — o interruptor da instalação e a credencial **por sessão**.
  *
- * Recorte do PR #1130, de @vgamkt. O Datafy é parceiro homologado pela Meta que
+ * Recorte do PR #1130, de um contribuidor. O Datafy é parceiro homologado pela Meta que
  * espelha a Cloud API: o dialeto de mensagem é o mesmo, e o que muda é o HOST e
  * o TOKEN (`sk_live_…` no lugar do token da Meta). Por isso a credencial é um
  * par (`phone_number_id` + token), como no canal oficial — mas resolvida pela

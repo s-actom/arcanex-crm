@@ -1,6 +1,6 @@
 # Atendimento conjunto — integração do PR 2848
 
-Fonte: @webtecnica, head `8d28e3762f867a45a30bf4d6f76e055b3f35c844`; escopo decidido na issue #2542. O convite concede leitura e resposta sem substituir o responsável. Viewer conserva sua leitura usual, sem convidar ou enviar pela API. Notificação e nova guarda de IA continuam fora desta fatia.
+Fonte: um contribuidor, head `8d28e3762f867a45a30bf4d6f76e055b3f35c844`; escopo decidido na issue #2542. O convite concede leitura e resposta sem substituir o responsável. Viewer conserva sua leitura usual, sem convidar ou enviar pela API. Notificação e nova guarda de IA continuam fora desta fatia.
 
 ## Prova real do candidato integrado
 

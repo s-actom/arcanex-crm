@@ -1,7 +1,7 @@
 /**
  * INVOCAÇÃO DE IA SEM AGENTE DONO PRECISA ENTRAR NA AUDITORIA (issue #160).
  *
- * ## O defeito, reportado por @jmpo medindo a própria VPS
+ * ## O defeito, reportado por um contribuidor medindo a própria VPS
  *
  * `ai_invocations` é a fonte das telas de consumo e custo de IA. Ele achou a
  * tabela com **zero linhas** numa instalação com 176 mensagens em 24h, e o log

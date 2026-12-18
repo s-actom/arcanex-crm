@@ -2957,7 +2957,7 @@ ultima_versao_publicada() {
 # com `image:` falha a operação inteira, a instalação morre no passo de subir.
 #
 # ⚠️ O DONO E O REGISTRO SAEM DO `IMG_NS`, NUNCA DE UM LITERAL. Achado por
-# @galeonel no PR #605: as duas URLs abaixo tinham `s-actom` cravado. Num
+# um contribuidor no PR #605: as duas URLs abaixo tinham `s-actom` cravado. Num
 # fork que troca o `IMG_NS`, isso faz o pré-voo conferir os pacotes do UPSTREAM
 # enquanto `gravar_imagens` escreve no `.env` do cliente as referências do FORK
 # — a sonda mede um caminho e o usuário usa outro, que é a falha-em-verde do
@@ -3676,7 +3676,7 @@ setup_event_log_drain_cron() {
   # funcionou.
   #
   # ACHADO DUAS VEZES, POR DUAS PESSOAS QUE NÃO SE FALARAM, NO MESMO DIA:
-  # @luiscgc91 (PR #683) e @rafaelbatistazz (issue #715 + PR #726), os dois
+  # um contribuidor (PR #683) e um contribuidor (issue #715 + PR #726), os dois
   # instalando numa VPS limpa. Os dois escreveram EXATAMENTE a mesma linha. Isso
   # não é redundância — é a medida de quanto o defeito doía, e a razão de este
   # comentário ser longo: ele existe para a terceira pessoa não precisar
@@ -3691,7 +3691,7 @@ setup_event_log_drain_cron() {
   # linha seguinte a este bloco nunca é alcançada. Vigiado por DOIS testes, de
   # propósito: `tests/shell/cron-sem-crontab-previo.test.sh` mede cada função
   # isolada, e o bloco `cron numa VPS sem crontab nenhum` de
-  # `selfhost-kit/test-validators.sh` (de @rafaelbatistazz) roda AS DUAS
+  # `selfhost-kit/test-validators.sh` (de um contribuidor) roda AS DUAS
   # no mesmo processo — como o `install.sh` faz — e confere que as duas linhas
   # foram gravadas.
   #

@@ -5,7 +5,7 @@
  *  11. Uma decisão de NÃO enviar aparece na timeline. Silêncio do agente também é evento.
  *  12. O card PULSA UMA VEZ e para. Falha se ficar animando.
  *
- * Os cenários 10 e 11 dependem de superfície que o @DevVivo ainda está escrevendo
+ * Os cenários 10 e 11 dependem de superfície que o um contribuidor ainda está escrevendo
  * (blocos 2.2 a 2.4). Este arquivo FALHA ALTO dizendo exatamente o que falta, em
  * vez de passar por omissão — teste que "passa" porque a tela não existe é o pior
  * tipo de verde.
@@ -295,7 +295,7 @@ async function main(): Promise<void> {
   // para fazer. Com a árvore limpa o nome não muda — o custo é zero e a proteção
   // volta a existir.
   const sufixoCarimbo = carimbar([
-    // O APARATO ENTRA NA PRÓPRIA LISTA — ideia do @DevVivo, e ele está certo:
+    // O APARATO ENTRA NA PRÓPRIA LISTA — ideia do um contribuidor, e ele está certo:
     // instrumento não commitado produz veredito irreprodutível do mesmo jeito que
     // produto não commitado. Declarar só as dependências do produto deixa o carimbo
     // dizer "todas limpas" enquanto a RÉGUA muda debaixo do resultado.

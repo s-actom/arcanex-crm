@@ -109,7 +109,7 @@ function renderComposer(props: Partial<ComponentProps<typeof Composer>> = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <Composer conversationId="conv-1" contactName="Rafael" {...props} />
+      <Composer conversationId="conv-1" contactName="Miguel" {...props} />
     </QueryClientProvider>,
   );
 }

@@ -39,7 +39,7 @@ export type MotivoDaEntrega = "primeiro_envio" | "remarcado";
  * toda instalação que já roda: nenhuma delas configura o campo, e nenhuma pode
  * notar a mudança.
  *
- * Recorte do PR #803, de @paulolimajr77.
+ * Recorte do PR #803, de um contribuidor.
  */
 export function textoDoCompromisso({
   motivo = "primeiro_envio",

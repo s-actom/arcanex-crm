@@ -3,7 +3,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * POST /api/v1/products/:id/fotos — sobe UMA foto (multipart `file`) e a põe no fim.
  * PUT  /api/v1/products/:id/fotos — `{ fotos: string[] }`: reordena e remove.
  *
- * Ideia de @vgamkt, a partir do #1130: o produto ganha foto, e o agente de IA a
+ * Ideia de um contribuidor, a partir do #1130: o produto ganha foto, e o agente de IA a
  * manda junto quando apresenta o produto (`send_message` com `produto_codigo`).
  *
  * O arquivo vai para `catalog-photos` pelo service role (o bucket não tem policy

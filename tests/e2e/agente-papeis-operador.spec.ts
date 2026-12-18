@@ -169,7 +169,7 @@ test.describe("A aba do papel que organiza o sistema", () => {
     // assim, e esta é a mesma expressão que `painel-de-seguranca.test.tsx` usa.
     //
     // Era o literal `12` até este conserto, e o literal envelheceu em uma semana:
-    // o PR #420 (@automatikpg-ux) acrescentou `agenda_stall`, atualizou o unit —
+    // o PR #420 (um contribuidor) acrescentou `agenda_stall`, atualizou o unit —
     // que reprova na hora — e não tinha como saber deste, que só reprova no
     // `e2e`, minutos depois e noutro job. A `main` ficou vermelha por isso.
     // Número escrito à mão envelhece calado; a expressão acompanha a lista.
@@ -178,7 +178,7 @@ test.describe("A aba do papel que organiza o sistema", () => {
 
     // Um interruptor de CONFERÊNCIA por item que tem ESCOLHA na lista — e só
     // esses. O número também é DERIVADO: era o literal `2` (as duas camadas que
-    // consultam modelo e custam por mensagem), e o #2321 (@hampikamayuq) trouxe
+    // consultam modelo e custam por mensagem), e o #2321 (um contribuidor) trouxe
     // a terceira escolha legítima, a afirmação clínica, que não custa nada e vem
     // DESLIGADA — ligar acrescenta proteção, não tira. O literal reprovou no
     // e2e, noutro job, como o `12` dos itens já tinha reprovado (#420).

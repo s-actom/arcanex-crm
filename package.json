@@ -4,7 +4,7 @@
   "private": true,
   "description": "ARCANEX CRM is an open-source, self-hosted sales operating system with native AI agents and WhatsApp.",
   "license": "MIT",
-  "author": "ARCANEX",
+  "author": "Gonçalo Ferro",
   "repository": {
     "type": "git",
     "url": "https://github.com/s-actom/arcanex-crm.git"

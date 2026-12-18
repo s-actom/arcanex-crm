@@ -28,7 +28,7 @@
  * que chega ao cliente — o reenvio manda a mesma frase do primeiro envio, de
  * propósito.
  *
- * Recorte do PR #803, de @paulolimajr77 — o invariante é acréscimo da triagem:
+ * Recorte do PR #803, de um contribuidor — o invariante é acréscimo da triagem:
  * o PR trouxe a capacidade e os testes de tela, e nenhum caso exercitava a
  * função no Postgres.
  */

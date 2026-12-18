@@ -29,7 +29,7 @@
  * e nada sobre a tela. E não roda o worker: o que está sob teste é a DECISÃO do
  * porteiro, chamada como o worker a chama.
  *
- * Recorte do PR #803, de @paulolimajr77 — o arquivo é acréscimo da triagem.
+ * Recorte do PR #803, de um contribuidor — o arquivo é acréscimo da triagem.
  */
 import { randomUUID } from "node:crypto";
 import pg from "pg";

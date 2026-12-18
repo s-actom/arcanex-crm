@@ -1,6 +1,6 @@
 /**
  * A TRAVA DA VERSÃO PUBLICADA COBRE `proposal_ai_draft_enabled` E `inbound_debounce_ms`
- * (migration 0503, issue #2003, PR #2013 de @webtecnica).
+ * (migration 0503, issue #2003, PR #2013 de um contribuidor).
  *
  * O teste unitário do PR lê o TEXTO da última definição do trigger no
  * baseline. Este cobra o mesmo no Postgres, com o baseline aplicado, nos dois

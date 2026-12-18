@@ -1,6 +1,6 @@
 # Conferência do registro no envio
 
-Resgate creditado a @webtecnica, fonte #3529 no head literal
+Resgate creditado a um contribuidor, fonte #3529 no head literal
 `83e8e198b3345ab10906a1c99c032a1c92d3c6a8`. A main
 `9785581cdb1242802c18f86e331ade8dcb4afa42` foi composta por merge normal.
 

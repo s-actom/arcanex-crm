@@ -23,7 +23,7 @@ import { candidatasDoPr, medir } from "@/lib/release/cabe-na-tela";
  * A terceira candidata — a seção que os fragmentos acumulados em `.changes/`
  * vão produzir — SAIU daqui, e a saída é o conserto, não uma lacuna. Ela media
  * o ACERVO do repositório, não o que o PR trouxe: medido em 20/09/2026, com 43
- * fragmentos acumulados, os PRs #1377 (@lucasa15) e #1363 ficaram vermelhos no
+ * fragmentos acumulados, os PRs #1377 (um contribuidor) e #1363 ficaram vermelhos no
  * `verify` — status check OBRIGATÓRIO — por `A seção termina no byte 32686`,
  * sem que nenhum dos dois tocasse `.changes/`. A mensagem mandava o
  * contribuidor "enxugar o corpo dos fragmentos", trabalho que não é dele. E o

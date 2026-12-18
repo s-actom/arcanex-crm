@@ -211,7 +211,7 @@ describe("o endereço do servidor SMTP não chega cru à tela (issue #2804)", ()
 
 /**
  * A régua da tela e a do banco são a MESMA (guarda trazida do #3227, de
- * @webtecnica). São três cópias — `lib/email/config.ts`, a migration 0669 e o
+ * um contribuidor). São três cópias — `lib/email/config.ts`, a migration 0669 e o
  * apêndice do baseline — e uma que ande sozinha devolve o defeito da #2804: a
  * tela aceita, o banco recusa, ou o contrário.
  *

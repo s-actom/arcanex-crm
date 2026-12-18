@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Canais from "@/lib/channels";
 
 /**
- * A rota de modelos do canal Datafy (recorte do #1130, @vgamkt): desligada por
+ * A rota de modelos do canal Datafy (recorte do #1130, um contribuidor): desligada por
  * padrão, com papel, corpo validado, organização da sessão e contrato derivado.
  *
  * Inclui o editar/apagar que a #1734 religou: a rota recusava os dois com 422

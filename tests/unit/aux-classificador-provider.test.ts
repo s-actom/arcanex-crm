@@ -1,5 +1,5 @@
 /**
- * MODELO E PROVIDER VÊM DO MESMO LUGAR (PR #151, @Gervanno).
+ * MODELO E PROVIDER VÊM DO MESMO LUGAR (PR #151, um contribuidor).
  *
  * ## O defeito
  *

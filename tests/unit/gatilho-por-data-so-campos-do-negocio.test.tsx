@@ -1,6 +1,6 @@
 /**
  * O GATILHO POR DATA SÓ USA CAMPO DO NEGÓCIO — achado na prova do #2852
- * (@webtecnica, refs #2791).
+ * (um contribuidor, refs #2791).
  *
  * Um campo DATA de escopo `contato` (ex.: "Nascimento") aparecia como opção de
  * "Campo de data" no editor de regras e no Designer. A varredura

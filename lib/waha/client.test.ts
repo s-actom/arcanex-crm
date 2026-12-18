@@ -193,7 +193,7 @@ describe("a superfície inteira — nenhum fetch fica de fora", () => {
  * mensagem toda — e aí ninguém mais distingue 401 (credencial) de 500 (o WAHA
  * quebrou). Por isso cada caso exige ALGO: o status tem de continuar lá.
  *
- * Achado de @prevprocesso-maker no PR #465.
+ * Achado de um contribuidor no PR #465.
  */
 describe("o corpo devolvido pelo WAHA nunca entra na exceção", () => {
   /** Tudo que um corpo de erro do WAHA pode carregar, junto numa linha. */

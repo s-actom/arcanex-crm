@@ -304,7 +304,7 @@ export function BulkActionBar({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {/* Extraído do PR #418 (@clinicacentrodosorrisosc-code): a lista de
+            {/* Extraído do PR #418 (um contribuidor): a lista de
                 atendentes. Antes só dava para atribuir a SI MESMO, e "redistribuir
                 a carteira" — o caso que faz a ação em lote existir — era o único
                 que a barra não atendia.

@@ -336,7 +336,7 @@ export function DossieDoFollowup({ id, canWrite }: Props) {
             Passo sem aresta de saída não tem para onde pular NUNCA, e isso não é
             um "agora não".
 
-            A regra, na formulação do `@QAVivo`, que nomeia quem paga e como:
+            A regra, na formulação do `um contribuidor`, que nomeia quem paga e como:
             desabilitado é PROMESSA de "agora não", então serve para o que é
             temporário (o `isPending`, que volta em segundos). Desabilitado
             PERMANENTE manda o usuário procurar a condição que habilita — e ela

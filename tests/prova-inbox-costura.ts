@@ -132,7 +132,7 @@ async function rodada(page: Page, conversaId: string, contactId: string, session
   if (antes.includes(marca)) throw new Error("a marca já estava na tela antes da ação");
 
   const t0 = Date.now();
-  // ESCRITA PELO HELPER DO @DevVivo, não à mão. Ele insere E chama
+  // ESCRITA PELO HELPER DO um contribuidor, não à mão. Ele insere E chama
   // `fn_mark_conversation_message` — o mesmo escritor do ingest — e devolve um
   // `apaga()` que remove PELO ID e estoura se não casar exatamente uma linha.
   //

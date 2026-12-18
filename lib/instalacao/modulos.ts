@@ -268,7 +268,7 @@ export const CHAVE_DO_MODULO: Record<(typeof MODULOS_OPCIONAIS_POR_FLAG)[number]
   // "E-mail" não aparece na nova campanha e criar ou editar uma responde 404
   // (`decidirConteudo`, em `lib/campanhas/conteudo-do-canal.ts`).
   campanha_por_email: "MODULO_CAMPANHA_POR_EMAIL",
-  // #4376 (PR #4536 de @webtecnica): a quilometragem informada vira a data
+  // #4376 (PR #4536 de um contribuidor): a quilometragem informada vira a data
   // prevista da próxima revisão. Régua de oficina, concessionária e frota, não
   // da maioria (régua do núcleo enxuto). Sem tabela: grava no campo de data do
   // negócio que o funil declarou em `pipelines.settings.revisao_por_km`.
@@ -282,7 +282,7 @@ export const CHAVE_DO_MODULO: Record<(typeof MODULOS_OPCIONAIS_POR_FLAG)[number]
   // e a mensagem segue o caminho de hoje (`lib/atendimento/menu/atender.ts`).
   menu_de_atendimento: "MODULO_MENU_DE_ATENDIMENTO",
   // Doc 321 (1A): a agência que administra as empresas dos clientes (#4034, de
-  // @micaelecamily8-cyber). É a única porta DE PROPÓSITO entre empresas, e serve
+  // um contribuidor). É a única porta DE PROPÓSITO entre empresas, e serve
   // a quem revende o CRM como agência, não à maioria. Desligado, as rotas de
   // `/api/v1/agencia/*` respondem 404, as telas somem e o banco ignora as
   // sessões de agência (`fn_agencias_ligado`, migration 9379): nenhuma policy
@@ -291,7 +291,7 @@ export const CHAVE_DO_MODULO: Record<(typeof MODULOS_OPCIONAIS_POR_FLAG)[number]
   agencias: "MODULO_AGENCIAS",
 
   // Doc 322 (A): o catálogo sincronizado por feed do #3587 (PR #4179 de
-  // @webtecnica) serve à revenda cujo sistema de estoque publica um feed, não à
+  // um contribuidor) serve à revenda cujo sistema de estoque publica um feed, não à
   // maioria (régua do núcleo enxuto). Ele faz o SERVIDOR buscar uma URL de fora
   // a cada 2 h e reescrever preço no catálogo que a IA responde. Desligado, a
   // rota responde 404, a seção some da tela de Produtos e o cron não lê nenhuma

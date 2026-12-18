@@ -18,7 +18,7 @@ import { CONVERSATION_TERMINAL_STATUSES } from "@/lib/schemas";
  * dublê.
  *
  * Medido, e é o que motivou este arquivo: com os dois casos do PR #420
- * (@automatikpg-ux) verdes, **removi o filtro da produção** e o invariante
+ * (um contribuidor) verdes, **removi o filtro da produção** e o invariante
  * continuou **19 de 19 verdes**. Ele estava medindo o filtro do adaptador de
  * teste, não o do produto. Um verde sem lastro é pior que teste nenhum: ele
  * cria segurança falsa sobre um comportamento que atinge cliente — cobrar

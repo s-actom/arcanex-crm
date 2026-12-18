@@ -1,6 +1,6 @@
 /**
  * #3310 (parte 3, separada do #3318 para decisão do dono) — a assinatura da IA
- * com mais de um agente no mesmo número. Trabalho de @webtecnica.
+ * com mais de um agente no mesmo número. Trabalho de um contribuidor.
  *
  * Decisão do dono (doc 191, opção B): o nome do agente só vale com o
  * interruptor `por_agente` LIGADO. Desligado — o padrão, e o estado de toda

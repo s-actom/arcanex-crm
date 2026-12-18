@@ -165,7 +165,7 @@ describe("NodeConfigPanel — o formulário do lembrete interno", () => {
   });
 });
 
-// #1130 (@vgamkt), decisão do doc 69 (b): cada roteiro escolhe se recomeça para
+// #1130 (um contribuidor), decisão do doc 69 (b): cada roteiro escolhe se recomeça para
 // quem já o concluiu, e o padrão é NÃO.
 describe("NodeConfigPanel — o roteiro que recomeça", () => {
   it("nasce desligado e, ligado, grava `pode_recomecar` nas configurações do roteiro", async () => {

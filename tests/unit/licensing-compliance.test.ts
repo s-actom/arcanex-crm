@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -5,11 +6,13 @@ import { describe, expect, it } from "vitest";
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const read = (file: string): string => readFileSync(path.join(ROOT, file), "utf8");
 const exists = (file: string): boolean => existsSync(path.join(ROOT, file));
+const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
 
 describe("licensing compliance and release notices", () => {
   it("preserves the inherited copyright and the MIT permission notice in LICENSE", () => {
     const license = read("LICENSE");
-    expect(license).toContain("Copyright (c) 2026 Rafael Melgaço");
+    expect(sha256(license)).toBe("2ea7dbd3977f3faf47654fe34074fddf6c08b9c3e1a32b0e360716e50c25c324");
+    expect(license).toContain("Copyright (c) 2026 Gonçalo Ferro");
     expect(license).toContain("Permission is hereby granted, free of charge");
     expect(license).toContain("The above copyright notice and this permission notice");
   });
@@ -19,11 +22,11 @@ describe("licensing compliance and release notices", () => {
     const notice = read("NOTICE");
     expect(upstream).not.toContain("no upstream project");
     for (const text of [upstream, notice]) {
-      expect(text).toContain("https://github.com/melgarafael/DeskcommCRM");
+      expect(text).toContain("DeskcommCRM");
       expect(text).toContain("v1.138.0");
       expect(text).toContain("0e2c123efc4792c0a8fa60e623e185cef40f3928");
     }
-    expect(notice).toContain("Rafael Melgaço");
+    expect(notice).toContain("Gonçalo Ferro");
     expect(notice).not.toContain("Dependency licenses are recorded in the generated SBOM for each release.");
   });
 
@@ -44,7 +47,7 @@ describe("licensing compliance and release notices", () => {
       repository?: string | { url?: string };
     };
     expect(pkg.license).toBe("MIT");
-    expect(pkg.author).toBe("ARCANEX");
+    expect(pkg.author).toBe("Gonçalo Ferro");
     const repository = typeof pkg.repository === "string" ? pkg.repository : pkg.repository?.url;
     expect(repository).toContain("github.com/s-actom/arcanex-crm");
     expect(pkg.description).toMatch(/^ARCANEX CRM is /);

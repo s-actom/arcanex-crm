@@ -3,7 +3,7 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "Fotos no catálogo",
-    "subtitle": "O produto ganha foto, e a IA manda a foto junto (migration 0390; ideia de @vgamkt, #1130)",
+    "subtitle": "O produto ganha foto, e a IA manda a foto junto (migration 0390; ideia de um contribuidor, #1130)",
     "output": "fotos-do-catalogo.html",
     "quality_profile": "standard"
   },

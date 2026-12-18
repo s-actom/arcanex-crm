@@ -113,7 +113,7 @@ jobs:
     # Todo push na `main` entra neste job, e quase nenhum é corte. Num fork ou
     # clone sem o App de release cadastrado, pedir o token aqui reprovava TODO
     # merge ("The 'client-id' (or deprecated 'app-id') input must be set to a
-    # non-empty string" — medido no fork de @gabriel-lima-git-hub, PR #4462).
+    # non-empty string" — medido no fork de um contribuidor, PR #4462).
     # A condição mora no `env` do job porque `if:` de passo não lê `secrets`.
     # Com o App cadastrado nada muda: o token nasce aqui, antes da guarda, e o
     # `app-slug` dele segue alimentando a Prova 1.

@@ -7,7 +7,7 @@
  * primeiro cai para a memória quando a **escrita** falha; o segundo só caía se a
  * **leitura** lançasse. Existe um estado real em que o Redis recusa escrita e
  * atende leitura — `MISCONF`, quando a persistência falha (disco cheio, permissão
- * do `/data`, cota estourada). É o caso que @vagnerdearaujo relatou no Docker
+ * do `/data`, cota estourada). É o caso que um contribuidor relatou no Docker
  * Desktop do Windows, e não é exclusivo dele: qualquer disco cheio produz o mesmo.
  *
  * Nesse estado o `incr` caía para a memória, o `get` respondia 200 com a chave

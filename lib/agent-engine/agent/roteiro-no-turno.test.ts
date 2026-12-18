@@ -539,7 +539,7 @@ describe('revisão adversarial do PR 2 — dado inventado', () => {
     expect(validar).toHaveBeenCalledWith(expect.objectContaining({ perguntaAtual: 'tem_cnh' }));
   });
 
-  it('⭐ RESPOSTA TARDIA (#1130, @vgamkt): a pergunta esgotada vai ao validador, e o que ele leu é gravado', async () => {
+  it('⭐ RESPOSTA TARDIA (#1130, um contribuidor): a pergunta esgotada vai ao validador, e o que ele leu é gravado', async () => {
     // Duas perguntas: `cidade` já bateu no teto (3 de 3) e está ENCERRADA; a
     // CNH segue pendente, então o roteiro continua vivo.
     const grafo: FlowGraph = {

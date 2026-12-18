@@ -71,7 +71,7 @@ async function handle(req: NextRequest): Promise<Response> {
     enqueueJob,
   };
 
-  // ─── O QUE TEM TRABALHO NESTA INSTALAÇÃO (#3694, crédito: @webtecnica) ────
+  // ─── O QUE TEM TRABALHO NESTA INSTALAÇÃO (#3694, crédito: um contribuidor) ────
   //
   // Três das consultas vazias medidas na issue moram nesta rota: o claim do
   // follow-up (1,0/min, 120/120 vazias), os pointers do silêncio (1,0/min) e a

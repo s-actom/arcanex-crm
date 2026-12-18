@@ -14,7 +14,7 @@
  *
  * DESENHO, e cada escolha tem motivo:
  *   - assinatura SEM FILTRO, porque filtro é uma variável a menos e foi
- *     levantado como diferença possível entre a minha medição e a do @DevVivo;
+ *     levantado como diferença possível entre a minha medição e a do um contribuidor;
  *   - o pipeline saudável em TODO ciclo, intercalado, como controle positivo:
  *     um ciclo em que ele também não entrega não acusa ninguém, e é registrado
  *     como INDECIDÍVEL em vez de virar "o defeito voltou";
@@ -46,7 +46,7 @@ const LOG = path.join(process.cwd(), "evidence", "vigia-entrega.log");
  * UM CICLO = UMA ASSINATURA, DUAS ESCRITAS.
  *
  * A versão anterior media o pipeline saudável e o doente em assinaturas
- * SEPARADAS. O @DevVivo mostrou por que isso é frágil: uma assinatura pode ser
+ * SEPARADAS. O um contribuidor mostrou por que isso é frágil: uma assinatura pode ser
  * registrada como ANÔNIMA no servidor enquanto o cliente diz SUBSCRIBED — o
  * estado reportado é do CLIENTE, não do que o servidor gravou. Com duas
  * assinaturas, o controle podia estar são e a do doente nascer surda, e eu leria

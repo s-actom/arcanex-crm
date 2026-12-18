@@ -1908,7 +1908,7 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
   // pool. Com um DDL na fila de `contacts`, o insert esperava o DDL, o DDL
   // esperava esta transação e esta transação esperava o insert: um ciclo que o
   // Postgres não detecta, porque uma das arestas mora no processo Node. Medido
-  // numa VPS por @AlecsanderAbreu (#2363), em 2026-10-02: 8m47s `idle in
+  // numa VPS por um contribuidor (#2363), em 2026-10-02: 8m47s `idle in
   // transaction`, o worker inteiro parado e ~10 min de 503 até alguém encerrar
   // o DDL à mão.
   //

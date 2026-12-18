@@ -1,6 +1,6 @@
 /**
  * Persistência da sessão do canal Datafy — do lado de dentro do seam
- * (recorte do #1130, @vgamkt).
+ * (recorte do #1130, um contribuidor).
  *
  * A rota e a tela não podem nomear o provider nem as colunas dele (invariante 1
  * de `docs/doctrine/restricao-de-canal.md`, vigiado por `lint:channels`); elas

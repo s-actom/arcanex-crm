@@ -80,7 +80,7 @@ beforeEach(async () => {
  * abaixo traduz a consulta de lá para SQL. Dois implementadores do mesmo
  * contrato, e eles têm de concordar.
  *
- * ⚠️ Eles JÁ divergiram, e o custo apareceu no PR #420 (@automatikpg-ux): a
+ * ⚠️ Eles JÁ divergiram, e o custo apareceu no PR #420 (um contribuidor): a
  * produção ganhou `.not("status","in", …)` para não cobrar quem um humano já
  * encerrou, e esta cópia ficou sem o filtro. Os dois casos que aquele PR
  * escreveu para provar a intenção reprovaram medindo A CÓPIA, não o original.
@@ -856,7 +856,7 @@ const ONE_LIVE_STATUSES = "'active','waiting_reply','paused_handoff','paused_man
  * vivo (é o que o índice garante desde a 0145), então uma contagem que o ignora
  * responde MENOS do que a realidade.
  *
- * Achado por `@QAVivo` na varredura do arquivo, e classificado por ele. Estava
+ * Achado por `um contribuidor` na varredura do arquivo, e classificado por ele. Estava
  * LATENTE — medido: nenhuma asserção de hoje muda com a correção (16 verdes
  * antes, 16 depois). Consertado mesmo assim porque a armadilha estava armada: o
  * primeiro caso de pausa manual escrito aqui passaria por SORTE, que é
@@ -887,7 +887,7 @@ const ONE_LIVE = "idx_followup_enrollments_one_live";
  *
  * Medido: rodando só `followup-silence-sweep` + `followup-intervencao`, o caso
  * "pausado ocupa a vaga do contato na ORGANIZAÇÃO" reprova; isolado, passa. É o
- * `IA360-FLAKY` com assinatura. Os papéis, porque a diferença ensina: `@QAVivo`
+ * `IA360-FLAKY` com assinatura. Os papéis, porque a diferença ensina: `um contribuidor`
  * CARACTERIZOU o fenômeno (determinístico, 36ms, não timeout) e REFUTOU a
  * primeira atribuição — a de que o índice da 0145 explicava tudo, que não
  * sobrevivia ao "isolado passa". Refutar uma causa errada é barato e uma medição

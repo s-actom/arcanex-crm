@@ -347,7 +347,7 @@ describe("ChaveDeConhecimento — o beco vira saída", () => {
   });
 });
 
-// #1130 (@vgamkt): cada empresa escolhe OpenAI ou Google para a base. Trocar
+// #1130 (um contribuidor): cada empresa escolhe OpenAI ou Google para a base. Trocar
 // REFAZ a base inteira, e a tela tem de dizer isso ANTES de trocar.
 describe("ChaveDeConhecimento — quem prepara a base", () => {
   it("cadastrar chave do Google pela tela envia o provedor google", async () => {

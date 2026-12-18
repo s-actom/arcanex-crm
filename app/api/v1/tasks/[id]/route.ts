@@ -3,7 +3,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * PATCH  /api/v1/tasks/[id] — edita uma tarefa (inclusive concluir e reabrir).
  * DELETE /api/v1/tasks/[id] — apaga uma tarefa.
  *
- * Extraído do PR #418 (@clinicacentrodosorrisosc-code), sem o fallback para
+ * Extraído do PR #418 (um contribuidor), sem o fallback para
  * `custom_fields.tasks` — o motivo inteiro está no cabeçalho de
  * `app/api/v1/tasks/route.ts`.
  *

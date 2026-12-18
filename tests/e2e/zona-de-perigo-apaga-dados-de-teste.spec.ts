@@ -1,7 +1,7 @@
 /**
  * ZONA DE PERIGO — o admin zera os dados de teste da PRÓPRIA organização.
  *
- * Capacidade extraída da contribuição de @maugarciasa (PR #556).
+ * Capacidade extraída da contribuição de um contribuidor (PR #556).
  *
  * ─── Por que esta spec existe, e por que ela precisa de DUAS organizações ────
  *

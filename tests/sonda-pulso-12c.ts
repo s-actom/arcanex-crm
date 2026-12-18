@@ -4,7 +4,7 @@
  * Três pernas, porque duas deixavam passar verde vácuo:
  *
  *  1. o card MUDOU de coluna — contar zero pulsos num arrasto que não aconteceu
- *     não prova nada (o `@QAVivo` já tinha derivado esta);
+ *     não prova nada (o `um contribuidor` já tinha derivado esta);
  *  2. a própria aba NÃO teve início de animação de pulso;
  *  3. a ação produziu DUAS escritas na linha — sem isto o defeito nem é
  *     exercitado, e o verde seria sobre um caso que não ocorreu. A segunda

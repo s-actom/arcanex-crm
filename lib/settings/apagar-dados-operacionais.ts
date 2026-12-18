@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * Reset dos dados de TESTE de uma organização (tela "Limpar dados de teste") — o motor da "Zona de
  * perigo" de Configurações › Organização.
  *
- * Extraído da contribuição de @maugarciasa (PR #556). O original delegava tudo
+ * Extraído da contribuição de um contribuidor (PR #556). O original delegava tudo
  * a uma RPC `fn_apagar_dados_operacionais_da_organizacao` que **não existia em
  * lugar nenhum do repositório** — nem em `supabase/migrations/`, nem no
  * `baseline.sql`. Aqui o apagamento é feito pelo próprio app, o que evita criar

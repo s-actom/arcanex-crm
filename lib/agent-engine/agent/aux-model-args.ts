@@ -1,7 +1,7 @@
 /**
  * De ONDE o classificador auxiliar tira modelo, provider e credencial.
  *
- * ## O defeito que fez esta função existir (PR #151, @Gervanno)
+ * ## O defeito que fez esta função existir (PR #151, um contribuidor)
  *
  * Os classificadores auxiliares (estágio, jailbreak, promessa) não têm modelo
  * próprio quando o knob de env está vazio, e então pegam emprestado o do agente

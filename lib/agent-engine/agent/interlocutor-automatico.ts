@@ -69,7 +69,7 @@
  *    Cópias idênticas ficam de fora: elas são `repeticao`, e contá-las aqui de
  *    novo transformaria AS MESMAS mensagens em duas famílias;
  *  - `cadencia` — o contato respondeu à IA em ≤ 30 s em 3+ rodadas distintas: é
- *    o tempo de reação de uma máquina ao estímulo, e é o sinal que o @jhometal
+ *    o tempo de reação de uma máquina ao estímulo, e é o sinal que o um contribuidor
  *    apontou na #4590. Ela CORROBORA pistas e não completa a exigência de duas
  *    famílias (ver acima): respondendo em segundos, o cliente engajado tem a
  *    mesma cadência. **Não** é o intervalo entre duas mensagens recebidas —

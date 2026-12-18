@@ -1,6 +1,6 @@
 # Cliques CTWA — integração e limites da prova
 
-A contribuição de @oianmaxdev (#3128) permanece creditada. Cada clique válido tem identidade própria, preserva o card do lead aberto e respeita a ativação da organização, desligada por padrão. A spec causal usa WAHA assinado, Supabase real e Graph local; HTTP 200 do receiver não comprova aceite ou atribuição pela Meta.
+A contribuição de um contribuidor (#3128) permanece creditada. Cada clique válido tem identidade própria, preserva o card do lead aberto e respeita a ativação da organização, desligada por padrão. A spec causal usa WAHA assinado, Supabase real e Graph local; HTTP 200 do receiver não comprova aceite ou atribuição pela Meta.
 
 ## Reparos causais de CI
 

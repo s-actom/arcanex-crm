@@ -481,7 +481,7 @@ export function PainelDeMarcacao({
    * com outubro esgotado, chegava sem decidir nada: o mês morto de volta, em
    * 9 specs do e2e às 16h45 de sexta 30/10/2026.
    *
-   * E só uma resposta que DECIDE gasta a decisão (#3777, @paulolimajr77):
+   * E só uma resposta que DECIDE gasta a decisão (#3777, um contribuidor):
    * resposta sem jornada ou com erro deixa a decisão pendente. No MESMO tipo a
    * consulta é refeita — a duração entra na chave dela, e uma falha pode passar
    * —, e a resposta seguinte, com jornada e o mês esgotado, ainda precisa

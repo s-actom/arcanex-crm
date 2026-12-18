@@ -1,5 +1,5 @@
 /**
- * OS ROTEIROS DE ATENDIMENTO, PELA TELA (PR 3 do port do #1130, de @vgamkt).
+ * OS ROTEIROS DE ATENDIMENTO, PELA TELA (PR 3 do port do #1130, de um contribuidor).
  *
  * A jornada de quem opera uma instalação e liga o módulo:
  *   1. o DONO DO SERVIDOR liga "Fluxos de atendimento" em /admin/sistema;

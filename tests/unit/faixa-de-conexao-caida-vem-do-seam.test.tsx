@@ -16,7 +16,7 @@
  * `tests/unit/channel-health-aviso.test.ts` com
  * `expect(layout).toMatch(/await listarConexoesCaidas\(/)` — uma asserção sobre
  * o TEXTO-FONTE de `app/app/layout.tsx`. Uma asserção assim não vigia
- * comportamento: ela cimenta uma implementação. O PR #762 (@maugarciasa) moveu a
+ * comportamento: ela cimenta uma implementação. O PR #762 (um contribuidor) moveu a
  * chamada para dentro de um `Promise.all` — o mesmo seam, o mesmo retorno, a
  * mesma faixa — e a guarda ficou VERMELHA sem que nada tivesse quebrado. A
  * recíproca é pior: a regex fica VERDE com a chamada dentro de um `if (false)`,

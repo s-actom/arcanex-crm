@@ -5,7 +5,7 @@
 #
 # Sinais, em ordem de custo (nenhum toca a rede sem `gh` já logado):
 #   1. o e-mail do git é de uma conta do mantenedor;
-#   2. o `gh` está logado como @s-actom;
+#   2. o `gh` está logado como Gonçalo Ferro;
 #   3. o `origin` é o repositório principal ou um clone externo (informativo).
 #
 # Uso: bash quem-sou.sh            → "mantenedor — ..." ou "contribuidor — ..."
@@ -32,7 +32,7 @@ esac
 # 2) gh logado como o dono (só se o gh existe; nunca pede login).
 if [ -z "$motivo" ] && command -v gh >/dev/null 2>&1; then
   login="$(gh api user --jq .login 2>/dev/null || true)"
-  [ "$login" = "s-actom" ] && motivo="o gh está logado como @s-actom"
+  [ "$login" = "s-actom" ] && motivo="o gh está logado como Gonçalo Ferro"
 fi
 
 case "$origin" in

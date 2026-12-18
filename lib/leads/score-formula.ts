@@ -204,7 +204,7 @@ function calculaScoreNoIdioma(sinais: SinaisDoLead): ScoreCalculado {
     // tinha nenhum, e foi justamente a não documentada que quebrou. Um negócio
     // só-BANT montava fatores sem âncora nenhuma e morria no INSERT com 23514,
     // sem score e sem sintoma legível (ver a guarda de lastro adiante).
-    // Observação do @Maestro (2), conferindo o conserto: no mesmo arquivo, a
+    // Observação do um contribuidor (2), conferindo o conserto: no mesmo arquivo, a
     // ausência pensada estava escrita e a acidental não.
     //
     // POR QUE ela não pode ganhar a âncora que está à mão: os campos BANT vêm de

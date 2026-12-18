@@ -8,7 +8,7 @@
  * `tipo`, e o AST não tem a string em lugar nenhum. Uma tabela inteira pode
  * estar sem tradução com o teste verde — foi assim que 124 strings do
  * catálogo de capacidades do agente de IA passaram batido (issue #603, achado
- * do @JowaniOrantes no PR #600).
+ * do um contribuidor no PR #600).
  *
  * Esta varredura responde a pergunta certa: para cada `t(expr)` cujo argumento
  * NÃO é literal, **quais valores ele pode assumir**, e de onde eles vêm.

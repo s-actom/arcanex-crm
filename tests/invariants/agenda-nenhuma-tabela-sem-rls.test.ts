@@ -19,7 +19,7 @@ import { describe, expect, it } from "vitest";
  *
  * ═══ Comportamento e completude são dois eixos ═══
  *
- * A distinção é do @DevVivo, e ela é o que separa este arquivo daquele. Aquele
+ * A distinção é do um contribuidor, e ela é o que separa este arquivo daquele. Aquele
  * prova COMPORTAMENTO: que o agent da org A lê zero linhas da org B, com
  * fixture e JWT. Este prova COMPLETUDE: que nenhuma tabela ficou de fora. Teste
  * de comportamento não cobre completude por mais casos que tenha, e o inverso

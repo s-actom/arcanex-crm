@@ -1,6 +1,6 @@
 /**
  * #3373 — o NOME DO AGENTE que enviou, nos DOIS caminhos que assinavam com o
- * `nome_ia`. Trabalho de @webtecnica.
+ * `nome_ia`. Trabalho de um contribuidor.
  *
  * ─── O defeito, medido ──────────────────────────────────────────────────────
  *

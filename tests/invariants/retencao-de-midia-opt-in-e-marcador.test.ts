@@ -2,7 +2,7 @@
  * A limpeza de mídia ganha INTERRUPTOR e MARCA a mensagem como expirada (migration 0557).
  *
  * Desde a 0432 a função apaga a mídia de mensagem de TODA organização. O issue
- * #1534 (PR #2180, @webtecnica) deu à organização o jeito de desligar, e o
+ * #1534 (PR #2180, um contribuidor) deu à organização o jeito de desligar, e o
  * mantenedor decidiu (doc 92, opção A) que quem já existe CONTINUA ligado:
  *   - o padrão do interruptor é LIGADO, para a existente e para a nova;
  *   - desligada, nada da organização expira — e a vizinha ligada expira

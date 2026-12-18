@@ -144,7 +144,7 @@ vi.mock("@/components/inbox/composer/BarraDeRecursos", () => ({ BarraDeRecursos:
 import { Composer } from "./Composer";
 
 function renderComposer(props: Partial<ComponentProps<typeof Composer>> = {}) {
-  return render(<Composer conversationId="conv-1" contactName="Rafael" {...props} />);
+  return render(<Composer conversationId="conv-1" contactName="Miguel" {...props} />);
 }
 
 const arquivoDe = (nome: string, tipo = "application/pdf") =>

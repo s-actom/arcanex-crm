@@ -11,7 +11,7 @@ import { beforeAll, describe, expect, it } from "vitest";
  * busca. Medido em pg15 com 579 produtos, como `authenticated`: 1.204 ms a
  * contagem, ~2 ms por produto. A tela de Produtos estourava o
  * `statement_timeout` de 8 s e mostrava "Algo deu errado" — foi o e2e do #2138
- * (`catalogo-busca-no-catalogo-inteiro.spec.ts`, @valterhjr) que pegou.
+ * (`catalogo-busca-no-catalogo-inteiro.spec.ts`, um contribuidor) que pegou.
  *
  * A prova é o PLANO da leitura, como `authenticated`: tempo é ruído de máquina,
  * o plano não. Com o `for all` de volta, o filtro cita a função e o caso reprova

@@ -1,7 +1,7 @@
 /**
  * #3966 — A CONVERSA PODE ESPERAR A IA QUALIFICAR: OPÇÃO DO NÚMERO, COM PRAZO.
  *
- * ─── O defeito, medido por @webtecnica no #4238 ─────────────────────────────
+ * ─── O defeito, medido por um contribuidor no #4238 ─────────────────────────────
  *
  * A conversa nova pede roteamento no INSERT (`trg_conversation_routing_requested`)
  * e o worker a entregava em menos de 1 min. A atribuição grava

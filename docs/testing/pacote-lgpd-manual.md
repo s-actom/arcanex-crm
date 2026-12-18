@@ -1,6 +1,6 @@
 # O pacote do titular no caminho manual
 
-Resgate do PR #3543, de @webtecnica, fonte
+Resgate do PR #3543, de um contribuidor, fonte
 `1e33f9bd1539a371cdcb51f775b7847ce6d9cac4`, sobre a main
 `b8870b3dc0cceb04954966f3d141a22ae2a0992c`. Destino: núcleo. A entrega de
 dados pessoais pertence à operação comum, sem extensões.

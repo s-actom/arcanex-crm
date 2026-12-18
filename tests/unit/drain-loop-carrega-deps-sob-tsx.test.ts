@@ -15,7 +15,7 @@
  * é quem de fato falhava), não o pacote — o teste do autor prendia
  * `require("@react-pdf/renderer")`, e o defeito era no subpath `./en-us`.
  *
- * Trabalho original de @ragaspaleilao no PR #643.
+ * Trabalho original de um contribuidor no PR #643.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";

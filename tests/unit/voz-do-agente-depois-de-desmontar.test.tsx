@@ -84,7 +84,7 @@ describe("VozDoAgente depois de desmontar (verify da 1.108.0)", () => {
     expect(rejeicoes.map(String)).toEqual([]);
   });
 
-  // Controle positivo, trazido do #4456 (@webtecnica). Os dois casos acima só
+  // Controle positivo, trazido do #4456 (um contribuidor). Os dois casos acima só
   // provam que nada lança depois do desmonte — uma guarda invertida que nunca
   // deixa o cartão carregar (`if (vivo) return`) os mantém verdes. Medido: com
   // essa sabotagem, só este caso cai.
