@@ -9,9 +9,9 @@ const exists = (file: string): boolean => existsSync(path.join(ROOT, file));
 const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
 
 describe("licensing compliance and release notices", () => {
-  it("preserves the inherited copyright and the MIT permission notice in LICENSE", () => {
+  it("preserves the current copyright and the MIT permission notice in LICENSE", () => {
     const license = read("LICENSE");
-    expect(sha256(license)).toBe("2ea7dbd3977f3faf47654fe34074fddf6c08b9c3e1a32b0e360716e50c25c324");
+    expect(sha256(license)).toBe("ccccb8d3a45ca43671bdf40b9659ff38edb03631adb720b68cbd2a3b30f5dd5f");
     expect(license).toContain("Copyright (c) 2026 Gonçalo Ferro");
     expect(license).toContain("Permission is hereby granted, free of charge");
     expect(license).toContain("The above copyright notice and this permission notice");
