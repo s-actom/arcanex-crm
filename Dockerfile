@@ -9,6 +9,11 @@ RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
 COPY package.json pnpm-lock.yaml ./
 COPY patches ./patches
 RUN pnpm install --frozen-lockfile
+# O store do pnpm existe neste estágio; o estágio `build` só recebe node_modules.
+# Gerar aqui o inventário evita depender do store que ficou no estágio de deps.
+COPY licenses ./licenses
+COPY scripts/licenses/inventory.mjs ./scripts/licenses/inventory.mjs
+RUN node scripts/licenses/inventory.mjs --notices /licenses/npm/THIRD_PARTY_LICENSES.txt
 
 # ---- build: gera .next/standalone ----
 FROM node:22-alpine AS build
@@ -154,6 +159,11 @@ ENV APP_VERSION=$APP_VERSION
 # servidos de snapshots diferentes e montar a imagem de dois builds (#4967).
 COPY --from=build --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=build --chown=nextjs:nodejs /app/public ./public
+# Avisos legais e inventário de licenças das dependências desta imagem.
+COPY --from=deps /licenses/npm /usr/share/licenses/arcanex-crm/npm
+COPY LICENSE NOTICE UPSTREAM.md THIRD_PARTY_NOTICES.md /usr/share/licenses/arcanex-crm/
+COPY licenses /usr/share/licenses/arcanex-crm/licenses
+COPY app/fonts/OFL.txt /usr/share/licenses/arcanex-crm/OFL.txt
 USER nextjs
 EXPOSE 3000
 # server.js é o entrypoint gerado pelo output standalone.

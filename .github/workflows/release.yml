@@ -389,20 +389,9 @@ jobs:
           git tag -a "v${VERSAO}" -m "v${VERSAO}"
           git push origin "v${VERSAO}"
 
-      # A tag basta para a VPS (o `agent.sh` faz `git fetch --tags`), mas não
-      # para quem chega pelo GitHub: sem a release publicada, a página do
-      # projeto continua anunciando a versão anterior como a mais recente.
-      # Medido em 2026-08-27: a v1.7.0 nasceu como tag e o `gh release list`
-      # seguiu mostrando a v1.6.0 como Latest até alguém publicar à mão.
-      #
-      # Publicar a release NÃO reconstrói imagem: `publish-image.yml` reage a
-      # `push: tags`, e o gatilho `release:` é proibido lá por teste — ele já
-      # esteve, e o efeito medido na v1.3.0 foi o mesmo commit construído duas
-      # vezes, movendo uma tag de versão já publicada.
-      - name: Publicar a release no GitHub
+      - name: Preparar notas e avisos Node da release
         if: steps.pendente.outputs.cortar == 'sim'
         env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
           VERSAO: ${{ steps.pendente.outputs.versao }}
         run: |
           set -euo pipefail
@@ -415,7 +404,9 @@ jobs:
             const atencao = s.requiresAttention ? `### ⚠️ Requer atenção\n\n${s.requiresAttention}\n\n` : "";
             fs.writeFileSync("/tmp/notas.md", atencao + s.body);
           '
-          gh release create "v${VERSAO}" --title "v${VERSAO}" --notes-file /tmp/notas.md
+          node scripts/licenses/inventory.mjs --version "${VERSAO}" \
+            --sbom "/tmp/sbom-node-source-${VERSAO}.cdx.json" \
+            --notices /tmp/THIRD_PARTY_LICENSES.txt
 
       # A falha desta cadeia é silenciosa por natureza — a tag existe e ninguém
       # vê erro —, então o workflow prova a CONSEQUÊNCIA em vez de supô-la.
@@ -453,8 +444,11 @@ jobs:
             for img in arcanex-crm arcanex-crm-worker arcanex-crm-scheduler arcanex-crm-voice-agent; do
               [ -n "$(ghcr_digest "$img" "${VERSAO}")" ] || faltando="${faltando} ${img}"
             done
+            # WaCalls is published by publish-wacalls.yml on the same tag, with
+            # the leading `v` in its tag. Its SBOM is part of the release.
+            [ -n "$(ghcr_digest arcanex-wacalls "v${VERSAO}")" ] || faltando="${faltando} arcanex-wacalls"
             if [ -z "$faltando" ]; then
-              echo "as três imagens respondem em ${VERSAO}"
+              echo "as imagens da release respondem em ${VERSAO}"
               break
             fi
             sleep 30
@@ -462,16 +456,107 @@ jobs:
           if [ -n "$faltando" ]; then
             echo "::error::A tag v${VERSAO} foi criada, mas as imagens não apareceram:${faltando}"
             echo "::error::O parque instalado NÃO consegue atualizar para esta versão."
-            echo "::error::Confira o run de publish-image.yml para a tag v${VERSAO}."
+            echo "::error::Confira os runs de publish-image.yml e publish-wacalls.yml para a tag v${VERSAO}."
             exit 1
           fi
 
-          # ─── O CANAL ACOMPANHOU? ──────────────────────────────────────────
-          #
-          # `stable` é o que o instalador escreve por padrão, então ele é o que
-          # o parque realmente recebe. Um canal que ficou para trás numa das três
-          # imagens é pior que uma imagem ausente: a instalação SOBE, misturada,
-          # e o defeito aparece semanas depois como comportamento inexplicável.
+      # Complete artifact SBOMs are generated from the images that were actually
+      # published, one per image and architecture. Trivy is a pinned official
+      # release verified by SHA-256; local validation used the same 0.70.0.
+      - name: Install pinned Trivy release
+        if: steps.pendente.outputs.cortar == 'sim'
+        env:
+          TRIVY_VERSION: "0.70.0"
+          TRIVY_SHA256_LINUX_X64: 8b4376d5d6befe5c24d503f10ff136d9e0c49f9127a4279fd110b727929a5aa9
+        run: |
+          set -euo pipefail
+          archive="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -fsSL -o "${RUNNER_TEMP}/${archive}" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${archive}"
+          echo "${TRIVY_SHA256_LINUX_X64}  ${RUNNER_TEMP}/${archive}" | sha256sum --check --strict
+          mkdir -p "${RUNNER_TEMP}/trivy-bin"
+          tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}/trivy-bin" trivy
+          echo "${RUNNER_TEMP}/trivy-bin" >> "${GITHUB_PATH}"
+
+      - name: Generate and validate complete CycloneDX SBOMs
+        if: steps.pendente.outputs.cortar == 'sim'
+        env:
+          VERSAO: ${{ steps.pendente.outputs.versao }}
+        run: |
+          set -euo pipefail
+          owner="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          images=(arcanex-crm arcanex-crm-worker arcanex-crm-scheduler arcanex-crm-voice-agent arcanex-wacalls)
+          rm -rf /tmp/sboms
+          mkdir -p /tmp/sboms
+          for arch in amd64 arm64; do
+            for image in "${images[@]}"; do
+              case "${image}" in
+                arcanex-wacalls) ref="ghcr.io/${owner}/${image}:v${VERSAO}-${arch}" ;;
+                *) ref="ghcr.io/${owner}/${image}:${VERSAO}-${arch}" ;;
+              esac
+              out="/tmp/sboms/sbom-${image}-${VERSAO}-linux-${arch}.cdx.json"
+              trivy image --image-src remote --skip-version-check --timeout 15m \
+                --format cyclonedx --output "${out}" "${ref}"
+              case "${image}" in
+                arcanex-crm|arcanex-crm-worker|arcanex-crm-voice-agent)
+                  node scripts/licenses/validate-sbom.mjs --require-purl pkg:npm/ --require-os "${out}" ;;
+                arcanex-crm-scheduler)
+                  node scripts/licenses/validate-sbom.mjs --require-os "${out}" ;;
+                arcanex-wacalls)
+                  node scripts/licenses/validate-sbom.mjs --require-purl pkg:golang/ --require-os "${out}" ;;
+              esac
+            done
+          done
+          echo "complete SBOMs:"
+          ls -1 /tmp/sboms
+
+      # The tag exists so the VPS can fetch it (agent.sh does `git fetch --tags`),
+      # but GitHub visitors need the release; publish it only after every image
+      # and complete SBOM exists. See docs/sbom.md. Publishing here does not
+      # rebuild images: publish-image.yml reacts to the tag push (the `release:`
+      # trigger is forbidden there by test — it rebuilt the same tag in v1.3.0).
+      - name: Publicar a release no GitHub
+        if: steps.pendente.outputs.cortar == 'sim'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          VERSAO: ${{ steps.pendente.outputs.versao }}
+        run: |
+          set -euo pipefail
+          [ -s /tmp/THIRD_PARTY_LICENSES.txt ]
+          [ -s "/tmp/sbom-node-source-${VERSAO}.cdx.json" ]
+          count=$(find /tmp/sboms -maxdepth 1 -type f -name 'sbom-*.cdx.json' | wc -l | tr -d ' ')
+          if [ "${count}" -ne 10 ]; then
+            echo "::error::Expected 10 complete SBOMs (5 images x 2 architectures), found ${count}."
+            exit 1
+          fi
+          gh release create "v${VERSAO}" --title "v${VERSAO}" --notes-file /tmp/notas.md \
+            /tmp/THIRD_PARTY_LICENSES.txt \
+            "/tmp/sbom-node-source-${VERSAO}.cdx.json" \
+            /tmp/sboms/sbom-*.cdx.json
+
+      # ─── O CANAL ACOMPANHOU? ──────────────────────────────────────────
+      #
+      # `stable` é o que o instalador escreve por padrão, então ele é o que
+      # o parque realmente recebe. Um canal que ficou para trás numa das três
+      # imagens é pior que uma imagem ausente: a instalação SOBE, misturada,
+      # e o defeito aparece semanas depois como comportamento inexplicável.
+      - name: O canal stable acompanhou esta versão?
+        if: steps.pendente.outputs.cortar == 'sim'
+        env:
+          VERSAO: ${{ steps.pendente.outputs.versao }}
+        run: |
+          set -euo pipefail
+          ghcr_digest() {
+            local t
+            t=$(curl -s "https://ghcr.io/token?scope=repository:${GITHUB_REPOSITORY_OWNER}/$1:pull&service=ghcr.io" \
+                | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+            curl -sI -H "Authorization: Bearer $t" \
+              -H 'Accept: application/vnd.oci.image.index.v1+json' \
+              -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' \
+              "https://ghcr.io/v2/${GITHUB_REPOSITORY_OWNER}/$1/manifests/$2" \
+              | tr -d '\r' | tr '[:upper:]' '[:lower:]' \
+              | sed -n 's/^docker-content-digest: //p'
+          }
           echo "conferindo se o canal stable acompanhou v${VERSAO}…"
           divergentes=""
           for _ in $(seq 1 20); do

@@ -1,7 +1,8 @@
-# Arcanex CRM brand assets
+# ARCANEX CRM brand assets
 
-Official identity: the supplied burgundy-and-gold X monogram. The geometry is
-the supplied artwork, not a redraw.
+The shared ARCANEX identity is the supplied burgundy-and-gold X monogram. The geometry is
+the supplied artwork, not a redraw. ARCANEX Voice uses the same monogram with its own wordmark
+suffix. The monogram identifies the project; each product name remains a suffix.
 
 - `arcanex-official-monogram.png` — original supplied reference (1024×1024, burgundy field, gold mark).
 - `arcanex-monogram-transparent.png` / `arcanex-monogram-gold-512.png` — transparent gold mark for dark surfaces.

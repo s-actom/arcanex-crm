@@ -465,6 +465,9 @@ jobs:
       - name: Next build keys are not browser-reachable and have no risky consumers
         run: bash scripts/security/next-image-gate.sh arcanex-smoke:pr
 
+      - name: Licence notices and dependency inventory are present in the application image
+        run: bash scripts/licenses/check-image-notices.sh arcanex-smoke:pr app
+
       - name: O container chega a servir?
         run: |
           set -euo pipefail
@@ -739,6 +742,12 @@ jobs:
             type=gha,scope=arcanex-crm-voice-agent-${{ matrix.arch }}
             type=gha,scope=arcanex-crm-voice-agent
           cache-to: ${{ github.event_name == 'pull_request' && format('type=gha,mode=max,scope=arcanex-crm-voice-agent-{0}', matrix.arch) || '' }}
+
+      - name: Licence notices and dependency inventories are present in the background images
+        run: |
+          bash scripts/licenses/check-image-notices.sh arcanex-crm-worker:pr worker
+          bash scripts/licenses/check-image-notices.sh arcanex-crm-scheduler:pr scheduler
+          bash scripts/licenses/check-image-notices.sh arcanex-crm-voice-agent:pr voice-agent
 
       - name: O agente de voz abre AudioSocket no runner nativo?
         run: bash scripts/sonda-voice-agent-na-imagem.sh arcanex-crm-voice-agent:pr

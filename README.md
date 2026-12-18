@@ -1,12 +1,22 @@
 <div align="center">
 
-<img src="docs/assets/showcase/hero.webp" alt="Arcanex CRM. Open-source sales CRM with a shared WhatsApp inbox, AI agents and sales pipelines." width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/arcanex-monogram-gold-512.png">
+  <img src="docs/brand/arcanex-monogram-burgundy-512.png" alt="ARCANEX" width="72" height="41">
+</picture>
 
-<h1>Arcanex CRM</h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/arcanex-crm-hero-dark.svg">
+  <img src="docs/assets/brand/arcanex-crm-hero-light.svg" alt="ARCANEX CRM. Open-source sales CRM with a shared WhatsApp inbox, AI agents and sales pipelines." width="100%">
+</picture>
+
+<h1>ARCANEX CRM</h1>
+
+**Maintained and developed by ARCANEX.**
 
 **Run customer conversations and sales workflows with AI agents on your own infrastructure.**
 
-Arcanex CRM brings your WhatsApp inbox, sales pipelines and automation into a
+ARCANEX CRM brings your WhatsApp inbox, sales pipelines and automation into a
 self-hosted workspace. Give agents access to your knowledge and scoped CRM
 tools, then route sensitive or unresolved conversations to your team.
 
@@ -25,14 +35,14 @@ tools, then route sensitive or unresolved conversations to your team.
 See the conversation, take ownership, add context and hand it off without
 losing the thread. The inbox supports WAHA and the official Meta Cloud API.
 
-[![Arcanex CRM inbox with a wholesale inquiry and a conversation assigned to the sales team](docs/assets/showcase/inbox.webp)](docs/assets/showcase/inbox.webp)
+[![ARCANEX CRM inbox with a wholesale inquiry and a conversation assigned to the sales team](docs/assets/showcase/inbox.webp)](docs/assets/showcase/inbox.webp)
 
 ### Keep the next sales action visible
 
 Track opportunities across stages, see who owns the next step and connect the
 deal to its contact and conversation history.
 
-[![Arcanex CRM sales pipeline with synthetic wholesale opportunities organized by stage](docs/assets/showcase/pipeline.webp)](docs/assets/showcase/pipeline.webp)
+[![ARCANEX CRM sales pipeline with synthetic wholesale opportunities organized by stage](docs/assets/showcase/pipeline.webp)](docs/assets/showcase/pipeline.webp)
 
 [Explore the full gallery](docs/showcase.md) for the dashboard, agent settings,
 knowledge library, workflow builder, analytics and mobile inbox.
@@ -57,7 +67,7 @@ knowledge library, workflow builder, analytics and mobile inbox.
 Follow a wholesale inquiry through the shared inbox, into the sales pipeline and
 on to a human follow-up.
 
-[Watch the product walkthrough](docs/showcase.md#walkthrough)
+[Read the product walkthrough](docs/showcase.md#walkthrough)
 
 ## Architecture
 
@@ -90,7 +100,7 @@ images, updates, backups and recovery.
 
 ## On your own computer
 
-Arcanex CRM also runs on a personal computer, without a domain or a server. It needs no Supabase account: the database is installed with it. It opens at `http://crm.localhost:3090` and only that computer can reach it.
+ARCANEX CRM also runs on a personal computer, without a domain or a server. It needs no Supabase account: the database is installed with it. It opens at `http://crm.localhost:3090` and only that computer can reach it.
 
 **macOS 13 or later**, Apple Silicon or Intel, 8 GB of memory. Open Terminal and run:
 
@@ -107,9 +117,9 @@ powershell -ExecutionPolicy Bypass -File "$env:TEMP\arcanex-crm.ps1"
 
 **Linux desktop** (Ubuntu or Debian): use the commands above and choose "On this computer".
 
-The macOS installer creates a small Linux virtual machine with [Lima](https://lima-vm.io). The Windows installer uses WSL2 and asks for administrator rights and a restart only when WSL2 is off. Both run the same Linux installer, start Arcanex CRM when you sign in and put a shortcut on the Desktop. Run the same command again to resume after an interruption. ARCANEX Voice and Arcanex CRM can run on the same computer, and each one is removed on its own.
+The macOS installer creates a small Linux virtual machine with [Lima](https://lima-vm.io). The Windows installer uses WSL2 and asks for administrator rights and a restart only when WSL2 is off. Both run the same Linux installer, start ARCANEX CRM when you sign in and put a shortcut on the Desktop. Run the same command again to resume after an interruption. ARCANEX Voice and ARCANEX CRM can run on the same computer, and each one is removed on its own.
 
-To remove Arcanex CRM and all its data, on Linux (from the `arcanex-crm` directory), macOS and Windows, in this order:
+To remove ARCANEX CRM and all its data, on Linux (from the `arcanex-crm` directory), macOS and Windows, in this order:
 
 ```bash
 bash selfhost-kit/uninstall.sh
@@ -138,6 +148,8 @@ powershell -ExecutionPolicy Bypass -File "$env:TEMP\arcanex-crm.ps1" -Uninstall
 - [Operations](docs/operations/README.md) and [runbooks](docs/runbooks/)
 - [REST API](docs/api/README.md) and [MCP tools](docs/mcp/README.md)
 - [Release notes](https://github.com/s-actom/arcanex-crm/releases) and [roadmap](ROADMAP.md)
+- [Software bills of materials](docs/sbom.md)
+- [Maintenance and upstream policy](MAINTENANCE.md)
 
 ## Status and limits
 
@@ -158,10 +170,13 @@ Read [Contributing](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md)
 and the [security reporting policy](SECURITY.md). English is the project's
 contribution language.
 
-[MIT licensed](LICENSE). Arcanex CRM is an independent open-source project
-whose public history starts at its first release. [Trademarks](TRADEMARKS.md)
+[MIT licensed](LICENSE). ARCANEX CRM is an independent open-source project
+maintained and developed by ARCANEX. Its public history starts at its first release; the
+code lineage is documented in [UPSTREAM.md](UPSTREAM.md). Original and
+third-party notices are in [NOTICE](NOTICE) and
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). [Trademarks](TRADEMARKS.md)
 records third-party rights.
 
-Arcanex CRM has no affiliation or endorsement from Meta, WhatsApp, WAHA,
+ARCANEX CRM has no affiliation or endorsement from Meta, WhatsApp, WAHA,
 Supabase or other providers named in the documentation. Their product names
 and logos belong to their owners.

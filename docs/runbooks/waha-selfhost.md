@@ -1,13 +1,13 @@
 ---
-title: Runbook — WAHA em produção (VPS Hostgator)
+title: Runbook — WAHA em produção (VPS gerenciada)
 status: canônico
 last_review: 2026-09-17
 owner: Arcanex CRM
 ---
 
-# Runbook — WAHA em produção (VPS Hostgator)
+# Runbook — WAHA em produção (VPS gerenciada)
 
-> Guia passo-a-passo pra subir, operar e recuperar a instância WAHA Plus em produção sobre VPS Hostgator. Hostgator é parceiro comercial; este runbook substitui qualquer doc histórico que mencionasse Hetzner.
+> Guia passo-a-passo pra subir, operar e recuperar a instância WAHA Plus em produção sobre uma VPS gerenciada. O provedor é escolha do operador; este runbook descreve requisitos operacionais e não indica um provedor ou plano específico.
 
 ---
 
@@ -15,20 +15,20 @@ owner: Arcanex CRM
 
 | Item | Valor recomendado | Notas |
 |---|---|---|
-| Plano Hostgator | **VPS Turing** (ou superior) | Cartesius (1 vCPU/2GB) é insuficiente — puppeteer/baileys + 5+ sessões saturam. |
+| Plano do provedor | qualquer VPS que atenda CPU, RAM e disco abaixo | Um plano de 1 vCPU/2GB é insuficiente — puppeteer/baileys + 5+ sessões saturam. |
 | OS | Ubuntu 22.04 LTS ou 24.04 LTS | NOWEB engine testado em ambos. CentOS funciona mas docs do compose pressupõem Debian-family. |
 | CPU/RAM | mín. 2 vCPU / 4 GB RAM | NOWEB usa ~150 MB por sessão; +overhead Node ~300 MB. |
 | Disco | mín. 80 GB SSD | Mídia inline mínima (vai pro Supabase Storage), mas `.sessions` cresce com histórico WhatsApp Web. |
-| Datacenter | São Paulo (default Hostgator BR) | Latência <30ms pro Meta SP — relevante pra anti-banimento e UX de QR. |
-| IP público | Estático (incluso no plano) | Necessário pra DNS A record + egress allowlist. |
+| Região | próxima dos servidores do WhatsApp/Meta (ex.: São Paulo para operação no Brasil) | Latência menor ajuda pareamento e UX do QR; meça a latência do provedor escolhido. |
+| IP público | Estático | Necessário pra DNS A record + egress allowlist. |
 
-> **Sem parceria com Hostgator?** Substitua por Hetzner CX22 (~$5/mês, datacenter EU) ou DigitalOcean Droplet 4GB (~$24/mês). Tudo neste runbook funciona idêntico — só não terá a vantagem de latência BR.
+> A escolha do provedor é do operador. Tudo neste runbook funciona numa VPS Linux com Docker, independentemente do provedor; escolha região, plano e suporte conforme os requisitos acima.
 
 ---
 
 ## 2. Pré-requisitos
 
-1. Acesso SSH ao VPS (Hostgator entrega via cPanel ou root SSH; preferir SSH-only).
+1. Acesso SSH administrativo ao VPS (preferir SSH-only).
 2. Domínio com DNS gerenciado em Cloudflare (ou outro provider) — ex.: `waha.github.com/s-actom/arcanex-crm`.
 3. Conta Backblaze B2 com bucket `arcanex-waha-backup` (R$0,06/GB/mês ≈ $0.005/GB).
 4. Licença ativa **WAHA Plus** (`https://waha.devlike.pro` — ~$30/mês).
@@ -106,7 +106,7 @@ sudo systemctl restart fail2ban
 
 No Cloudflare (ou seu DNS provider):
 
-- `waha.github.com/s-actom/arcanex-crm` → A record → IP do VPS Hostgator
+- `waha.github.com/s-actom/arcanex-crm` → A record → IP público do VPS
 - Proxy = **DNS only** (cinza). Cloudflare Proxy (laranja) interfere em SSE/WebSocket que o WAHA usa.
 
 ```bash
@@ -357,18 +357,18 @@ senão o domínio passa a responder 404.
 
 ---
 
-## 11. Diferenças operacionais Hostgator vs cloud-native (Hetzner/DO)
+## 11. Requisitos do provedor e diferenças operacionais
 
-| Aspecto | Hostgator | Hetzner / DO |
-|---|---|---|
-| Volume snapshots nativos | ❌ não tem | ✅ tem |
-| Latência pro Meta BR | ✅ <30ms (SP) | ⚠️ 150-200ms (EU) ou 80ms (NYC) |
-| Custo (mín. 2 vCPU/4GB) | R$140/mês (~$28) | $5-10/mês |
-| Painel | cPanel/WHM (web GUI) | Console + API |
-| Provisionamento via API | ❌ limitado | ✅ Terraform-friendly |
-| Suporte 24x7 PT-BR | ✅ incluso | ⚠️ EN-only, ticket lento |
+| Aspecto | O que verificar no provedor |
+|---|---|
+| Volume snapshots nativos | Se o provedor oferecer, use; se não, o backup/restore fica por nossa conta via `restic` → Backblaze B2 |
+| Latência pro WhatsApp no Brasil | Prefira região próxima dos servidores da Meta; meça a latência antes de contratar |
+| Custo (mín. 2 vCPU/4GB) | Variável; compare o custo do plano que atende aos requisitos acima |
+| Painel | Console do provedor ou API; escolha o que sua operação consegue manter |
+| Provisionamento via API | Prefira provedores com automação se precisar recriar a VPS com rapidez |
+| Suporte | Verifique horário e idioma do suporte antes de contratar |
 
-**Conclusão**: Hostgator paga prêmio pela parceria + suporte BR + datacenter SP. Pra MVP/scale-out até ~50 tenants é OK; acima disso, considerar diversificação (instância secundária Hetzner como DR cross-region).
+**Conclusão**: não há provedor preferido. Escolha o provedor que atende aos requisitos operacionais; ao crescer, considere uma instância secundária como DR.
 
 ---
 
@@ -380,7 +380,7 @@ senão o domínio passa a responder 404.
 | WAHA cria session mas não inicia | `start: true` ignorado em algumas versões | Chamar `POST /api/sessions/:name/start` explicitamente |
 | Webhook não chega | Nginx allowlist bloqueando, ou Cloudflare Proxy ON | `tail -f /var/log/nginx/access.log` + desligar proxy CF |
 | QR expira sempre | RTT alto, ou clock drift no VPS | `timedatectl set-ntp true`, conferir RTT pro `web.whatsapp.com` |
-| Container OOMKilled | Sessões demais pro plano | Upgrade Hostgator pra plano superior, ou particionar tenants em VPS secundário |
+| Container OOMKilled | Sessões demais pro plano | Aumente o plano da VPS, ou particionar tenants em VPS secundário |
 | Session WORKING mas mensagens não saem | Daily limit atingido, ou janela horária | Conferir `channel_sessions.daily_message_limit` + `lib/waha/throttle` |
 
 ---
@@ -388,4 +388,4 @@ senão o domínio passa a responder 404.
 ## 13. Histórico de decisão
 
 - **2026-09-17** — O passo 9 deixou de mandar editar env var em painel de hospedagem: o CRM é self-host, e as variáveis dele vivem no `.env` da instalação. A allowlist de egress do Nginx passou a liberar o IP do servidor onde o CRM roda, no lugar dos ranges da plataforma — que eram atualizados por cron diário e sobrescreveriam qualquer ajuste manual.
-- **2026-05-04** — Trocamos referências Hetzner→Hostgator nos docs por parceria comercial existente. Custo subiu (~$5 → ~$28) mas latência BR melhora pareamento e suporte ticketing fica em PT-BR. Hetzner mantido como plano B documentado em §1.
+- **2026-05-04** — Registro histórico: os docs passaram a citar um provedor e um plano específicos. Essa preferência foi removida em dezembro de 2026; o runbook descreve apenas requisitos operacionais e critérios de escolha do provedor.

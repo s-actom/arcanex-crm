@@ -1,0 +1,1612 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-18",
+  "description": "Committed fallback license texts for Node.js packages installed by pnpm that ship no license file in their package tarball. scripts/licenses/inventory.mjs merges these by exact package@version. Unresolved packages are listed with evidence; no license text is invented.",
+  "entries": [
+    {
+      "name": "@ai-sdk/provider-utils",
+      "version": "5.0.11",
+      "declaredLicense": "Apache-2.0",
+      "repository": "https://github.com/vercel/ai",
+      "refType": "tag",
+      "ref": "@ai-sdk/provider-utils@5.0.11",
+      "commit": "9352ac14c281ee41dcbe30f6b89556acee2935cc",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/vercel/ai/@ai-sdk/provider-utils@5.0.11/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/vercel/ai/@ai-sdk/provider-utils@5.0.11/LICENSE",
+          "sha256": "b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529",
+          "bytes": 552
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@ai-sdk/provider-utils",
+      "version": "5.0.58",
+      "declaredLicense": "Apache-2.0",
+      "repository": "https://github.com/vercel/ai",
+      "refType": "tag",
+      "ref": "@ai-sdk/provider-utils@5.0.58",
+      "commit": "50203a81019c2117c413b959398443ec7f84f325",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/vercel/ai/@ai-sdk/provider-utils@5.0.58/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/vercel/ai/@ai-sdk/provider-utils@5.0.58/LICENSE",
+          "sha256": "b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529",
+          "bytes": 552
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@ai-sdk/provider-utils",
+      "version": "5.0.87",
+      "declaredLicense": "Apache-2.0",
+      "repository": "https://github.com/vercel/ai",
+      "refType": "tag",
+      "ref": "@ai-sdk/provider-utils@5.0.87",
+      "commit": "2052b77ab22e6a6f86389752557e260db939d152",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/vercel/ai/@ai-sdk/provider-utils@5.0.87/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/vercel/ai/@ai-sdk/provider-utils@5.0.87/LICENSE",
+          "sha256": "b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529",
+          "bytes": 552
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@esbuild/darwin-arm64",
+      "version": "0.28.2",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/evanw/esbuild",
+      "refType": "commit",
+      "ref": "609683d892977362a0f99026cb74b96263d728a9",
+      "commit": "609683d892977362a0f99026cb74b96263d728a9",
+      "path": "LICENSE.md",
+      "sourceUrl": "https://raw.githubusercontent.com/evanw/esbuild/609683d892977362a0f99026cb74b96263d728a9/LICENSE.md",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE.md",
+          "storedAs": "LICENSE.md",
+          "sourceUrl": "https://raw.githubusercontent.com/evanw/esbuild/609683d892977362a0f99026cb74b96263d728a9/LICENSE.md",
+          "sha256": "b40ec5baec7bb34fa5b1c09521fa3cd52d5fad7adafed74932a2010d3612a681",
+          "bytes": 1069
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@esbuild/linux-arm64",
+      "version": "0.28.2",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/evanw/esbuild",
+      "refType": "commit",
+      "ref": "609683d892977362a0f99026cb74b96263d728a9",
+      "commit": "609683d892977362a0f99026cb74b96263d728a9",
+      "path": "LICENSE.md",
+      "sourceUrl": "https://raw.githubusercontent.com/evanw/esbuild/609683d892977362a0f99026cb74b96263d728a9/LICENSE.md",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE.md",
+          "storedAs": "LICENSE.md",
+          "sourceUrl": "https://raw.githubusercontent.com/evanw/esbuild/609683d892977362a0f99026cb74b96263d728a9/LICENSE.md",
+          "sha256": "b40ec5baec7bb34fa5b1c09521fa3cd52d5fad7adafed74932a2010d3612a681",
+          "bytes": 1069
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@esbuild/linux-x64",
+      "version": "0.28.2",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/evanw/esbuild",
+      "refType": "commit",
+      "ref": "609683d892977362a0f99026cb74b96263d728a9",
+      "commit": "609683d892977362a0f99026cb74b96263d728a9",
+      "path": "LICENSE.md",
+      "sourceUrl": "https://raw.githubusercontent.com/evanw/esbuild/609683d892977362a0f99026cb74b96263d728a9/LICENSE.md",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE.md",
+          "storedAs": "LICENSE.md",
+          "sourceUrl": "https://raw.githubusercontent.com/evanw/esbuild/609683d892977362a0f99026cb74b96263d728a9/LICENSE.md",
+          "sha256": "b40ec5baec7bb34fa5b1c09521fa3cd52d5fad7adafed74932a2010d3612a681",
+          "bytes": 1069
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@humanfs/types",
+      "version": "0.15.0",
+      "declaredLicense": "Apache-2.0",
+      "repository": "https://github.com/humanwhocodes/humanfs",
+      "refType": "tag",
+      "ref": "types-v0.15.0",
+      "commit": "ecb686b5ba9e3d0acfa608f3e97fcec64ad8be4a",
+      "path": "packages/core/LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/humanwhocodes/humanfs/types-v0.15.0/packages/core/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "packages/core/LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/humanwhocodes/humanfs/types-v0.15.0/packages/core/LICENSE",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "bytes": 11357
+        }
+      ],
+      "note": "The packages/types directory at tag types-v0.15.0 contains no license file and the repository has no root LICENSE. packages/types/package.json declares Apache-2.0 and the repository README states Apache 2.0; the license text is the repository's Apache-2.0 text from sibling packages/core/LICENSE at the same tag."
+    },
+    {
+      "name": "@img/sharp-libvips-darwin-arm64",
+      "version": "1.3.5",
+      "declaredLicense": "LGPL-3.0-or-later",
+      "repository": "https://github.com/lovell/sharp-libvips",
+      "refType": "commit",
+      "ref": "2f980c03e4bdb18da89c4761bfd9828d6b4dd158",
+      "commit": "2f980c03e4bdb18da89c4761bfd9828d6b4dd158",
+      "path": "THIRD-PARTY-NOTICES.md",
+      "sourceUrl": "https://raw.githubusercontent.com/lovell/sharp-libvips/2f980c03e4bdb18da89c4761bfd9828d6b4dd158/THIRD-PARTY-NOTICES.md",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "THIRD-PARTY-NOTICES.md",
+          "storedAs": "THIRD-PARTY-NOTICES.md",
+          "sourceUrl": "https://raw.githubusercontent.com/lovell/sharp-libvips/2f980c03e4bdb18da89c4761bfd9828d6b4dd158/THIRD-PARTY-NOTICES.md",
+          "sha256": "6f0d5086e3bcbee12bcdacf5878b31d1104002aeecaeb241d3fff466108082fe",
+          "bytes": 4230
+        }
+      ],
+      "note": "The package metadata declares LGPL-3.0-or-later for the bundled libvips shared libraries. The repository root LICENSE is Apache-2.0 and covers only the packaging scripts, so it is not used here; the upstream THIRD-PARTY-NOTICES.md at this commit lists the bundled libraries, including libvips LGPLv3 with the any-later-version clause. The full LGPL-3.0-or-later text is shipped at licenses/LGPL-3.0-or-later.txt."
+    },
+    {
+      "name": "@img/sharp-libvips-linux-arm64",
+      "version": "1.3.5",
+      "declaredLicense": "LGPL-3.0-or-later",
+      "repository": "https://github.com/lovell/sharp-libvips",
+      "refType": "commit",
+      "ref": "2f980c03e4bdb18da89c4761bfd9828d6b4dd158",
+      "commit": "2f980c03e4bdb18da89c4761bfd9828d6b4dd158",
+      "path": "THIRD-PARTY-NOTICES.md",
+      "sourceUrl": "https://raw.githubusercontent.com/lovell/sharp-libvips/2f980c03e4bdb18da89c4761bfd9828d6b4dd158/THIRD-PARTY-NOTICES.md",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "THIRD-PARTY-NOTICES.md",
+          "storedAs": "THIRD-PARTY-NOTICES.md",
+          "sourceUrl": "https://raw.githubusercontent.com/lovell/sharp-libvips/2f980c03e4bdb18da89c4761bfd9828d6b4dd158/THIRD-PARTY-NOTICES.md",
+          "sha256": "6f0d5086e3bcbee12bcdacf5878b31d1104002aeecaeb241d3fff466108082fe",
+          "bytes": 4230
+        }
+      ],
+      "note": "The package metadata declares LGPL-3.0-or-later for the bundled libvips shared libraries. The repository root LICENSE is Apache-2.0 and covers only the packaging scripts, so it is not used here; the upstream THIRD-PARTY-NOTICES.md at this commit lists the bundled libraries, including libvips LGPLv3 with the any-later-version clause. The full LGPL-3.0-or-later text is shipped at licenses/LGPL-3.0-or-later.txt."
+    },
+    {
+      "name": "@img/sharp-libvips-linux-x64",
+      "version": "1.3.5",
+      "declaredLicense": "LGPL-3.0-or-later",
+      "repository": "https://github.com/lovell/sharp-libvips",
+      "refType": "commit",
+      "ref": "2f980c03e4bdb18da89c4761bfd9828d6b4dd158",
+      "commit": "2f980c03e4bdb18da89c4761bfd9828d6b4dd158",
+      "path": "THIRD-PARTY-NOTICES.md",
+      "sourceUrl": "https://raw.githubusercontent.com/lovell/sharp-libvips/2f980c03e4bdb18da89c4761bfd9828d6b4dd158/THIRD-PARTY-NOTICES.md",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "THIRD-PARTY-NOTICES.md",
+          "storedAs": "THIRD-PARTY-NOTICES.md",
+          "sourceUrl": "https://raw.githubusercontent.com/lovell/sharp-libvips/2f980c03e4bdb18da89c4761bfd9828d6b4dd158/THIRD-PARTY-NOTICES.md",
+          "sha256": "6f0d5086e3bcbee12bcdacf5878b31d1104002aeecaeb241d3fff466108082fe",
+          "bytes": 4230
+        }
+      ],
+      "note": "The package metadata declares LGPL-3.0-or-later for the bundled libvips shared libraries. The repository root LICENSE is Apache-2.0 and covers only the packaging scripts, so it is not used here; the upstream THIRD-PARTY-NOTICES.md at this commit lists the bundled libraries, including libvips LGPLv3 with the any-later-version clause. The full LGPL-3.0-or-later text is shipped at licenses/LGPL-3.0-or-later.txt."
+    },
+    {
+      "name": "@img/sharp-libvips-linuxmusl-arm64",
+      "version": "1.3.5",
+      "declaredLicense": "LGPL-3.0-or-later",
+      "repository": "https://github.com/lovell/sharp-libvips",
+      "refType": "commit",
+      "ref": "2f980c03e4bdb18da89c4761bfd9828d6b4dd158",
+      "commit": "2f980c03e4bdb18da89c4761bfd9828d6b4dd158",
+      "path": "THIRD-PARTY-NOTICES.md",
+      "sourceUrl": "https://raw.githubusercontent.com/lovell/sharp-libvips/2f980c03e4bdb18da89c4761bfd9828d6b4dd158/THIRD-PARTY-NOTICES.md",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "THIRD-PARTY-NOTICES.md",
+          "storedAs": "THIRD-PARTY-NOTICES.md",
+          "sourceUrl": "https://raw.githubusercontent.com/lovell/sharp-libvips/2f980c03e4bdb18da89c4761bfd9828d6b4dd158/THIRD-PARTY-NOTICES.md",
+          "sha256": "6f0d5086e3bcbee12bcdacf5878b31d1104002aeecaeb241d3fff466108082fe",
+          "bytes": 4230
+        }
+      ],
+      "note": "The package metadata declares LGPL-3.0-or-later for the bundled libvips shared libraries. The repository root LICENSE is Apache-2.0 and covers only the packaging scripts, so it is not used here; the upstream THIRD-PARTY-NOTICES.md at this commit lists the bundled libraries, including libvips LGPLv3 with the any-later-version clause. The full LGPL-3.0-or-later text is shipped at licenses/LGPL-3.0-or-later.txt."
+    },
+    {
+      "name": "@img/sharp-libvips-linuxmusl-x64",
+      "version": "1.3.5",
+      "declaredLicense": "LGPL-3.0-or-later",
+      "repository": "https://github.com/lovell/sharp-libvips",
+      "refType": "commit",
+      "ref": "2f980c03e4bdb18da89c4761bfd9828d6b4dd158",
+      "commit": "2f980c03e4bdb18da89c4761bfd9828d6b4dd158",
+      "path": "THIRD-PARTY-NOTICES.md",
+      "sourceUrl": "https://raw.githubusercontent.com/lovell/sharp-libvips/2f980c03e4bdb18da89c4761bfd9828d6b4dd158/THIRD-PARTY-NOTICES.md",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "THIRD-PARTY-NOTICES.md",
+          "storedAs": "THIRD-PARTY-NOTICES.md",
+          "sourceUrl": "https://raw.githubusercontent.com/lovell/sharp-libvips/2f980c03e4bdb18da89c4761bfd9828d6b4dd158/THIRD-PARTY-NOTICES.md",
+          "sha256": "6f0d5086e3bcbee12bcdacf5878b31d1104002aeecaeb241d3fff466108082fe",
+          "bytes": 4230
+        }
+      ],
+      "note": "The package metadata declares LGPL-3.0-or-later for the bundled libvips shared libraries. The repository root LICENSE is Apache-2.0 and covers only the packaging scripts, so it is not used here; the upstream THIRD-PARTY-NOTICES.md at this commit lists the bundled libraries, including libvips LGPLv3 with the any-later-version clause. The full LGPL-3.0-or-later text is shipped at licenses/LGPL-3.0-or-later.txt."
+    },
+    {
+      "name": "@napi-rs/canvas-darwin-arm64",
+      "version": "1.1.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/Brooooooklyn/canvas",
+      "refType": "tag",
+      "ref": "v1.1.0",
+      "commit": "5246bbf5573fdf53b5672a4d096d4d8fa660a406",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/Brooooooklyn/canvas/v1.1.0/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/Brooooooklyn/canvas/v1.1.0/LICENSE",
+          "sha256": "0b8e3b4f0042f33677406344854c1dcce3a2878eb3a3f6baee58c6f5752655ce",
+          "bytes": 2705
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@napi-rs/canvas-linux-arm64-gnu",
+      "version": "1.1.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/Brooooooklyn/canvas",
+      "refType": "tag",
+      "ref": "v1.1.0",
+      "commit": "5246bbf5573fdf53b5672a4d096d4d8fa660a406",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/Brooooooklyn/canvas/v1.1.0/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/Brooooooklyn/canvas/v1.1.0/LICENSE",
+          "sha256": "0b8e3b4f0042f33677406344854c1dcce3a2878eb3a3f6baee58c6f5752655ce",
+          "bytes": 2705
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@napi-rs/canvas-linux-arm64-musl",
+      "version": "1.1.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/Brooooooklyn/canvas",
+      "refType": "tag",
+      "ref": "v1.1.0",
+      "commit": "5246bbf5573fdf53b5672a4d096d4d8fa660a406",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/Brooooooklyn/canvas/v1.1.0/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/Brooooooklyn/canvas/v1.1.0/LICENSE",
+          "sha256": "0b8e3b4f0042f33677406344854c1dcce3a2878eb3a3f6baee58c6f5752655ce",
+          "bytes": 2705
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@napi-rs/canvas-linux-x64-gnu",
+      "version": "1.1.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/Brooooooklyn/canvas",
+      "refType": "tag",
+      "ref": "v1.1.0",
+      "commit": "5246bbf5573fdf53b5672a4d096d4d8fa660a406",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/Brooooooklyn/canvas/v1.1.0/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/Brooooooklyn/canvas/v1.1.0/LICENSE",
+          "sha256": "0b8e3b4f0042f33677406344854c1dcce3a2878eb3a3f6baee58c6f5752655ce",
+          "bytes": 2705
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@napi-rs/canvas-linux-x64-musl",
+      "version": "1.1.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/Brooooooklyn/canvas",
+      "refType": "tag",
+      "ref": "v1.1.0",
+      "commit": "5246bbf5573fdf53b5672a4d096d4d8fa660a406",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/Brooooooklyn/canvas/v1.1.0/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/Brooooooklyn/canvas/v1.1.0/LICENSE",
+          "sha256": "0b8e3b4f0042f33677406344854c1dcce3a2878eb3a3f6baee58c6f5752655ce",
+          "bytes": 2705
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@next/eslint-plugin-next",
+      "version": "16.2.10",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/vercel/next.js",
+      "refType": "tag",
+      "ref": "v16.2.10",
+      "commit": "9dadfd693c5d26bb3c85d1c17802f49dde244b3e",
+      "path": "license.md",
+      "sourceUrl": "https://raw.githubusercontent.com/vercel/next.js/v16.2.10/license.md",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "license.md",
+          "storedAs": "license.md",
+          "sourceUrl": "https://raw.githubusercontent.com/vercel/next.js/v16.2.10/license.md",
+          "sha256": "ee765244e2d59f5234d474f62e0766fa0c8b99af967fdd4c0cb8dcb0c76ea224",
+          "bytes": 1079
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@oxc-parser/binding-darwin-arm64",
+      "version": "0.152.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/oxc-project/oxc",
+      "refType": "tag",
+      "ref": "crates_v0.152.0",
+      "commit": "dfbc0d1ea752f021ba4a68e4703b3a9031082a46",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/oxc-project/oxc/crates_v0.152.0/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/oxc-project/oxc/crates_v0.152.0/LICENSE",
+          "sha256": "95ced5ecf1133fbf41d409b5555c86c344f83f3b019926057ddbc07cfdcc27b3",
+          "bytes": 1119
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@oxc-parser/binding-linux-arm64-gnu",
+      "version": "0.152.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/oxc-project/oxc",
+      "refType": "tag",
+      "ref": "crates_v0.152.0",
+      "commit": "dfbc0d1ea752f021ba4a68e4703b3a9031082a46",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/oxc-project/oxc/crates_v0.152.0/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/oxc-project/oxc/crates_v0.152.0/LICENSE",
+          "sha256": "95ced5ecf1133fbf41d409b5555c86c344f83f3b019926057ddbc07cfdcc27b3",
+          "bytes": 1119
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@oxc-parser/binding-linux-arm64-musl",
+      "version": "0.152.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/oxc-project/oxc",
+      "refType": "tag",
+      "ref": "crates_v0.152.0",
+      "commit": "dfbc0d1ea752f021ba4a68e4703b3a9031082a46",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/oxc-project/oxc/crates_v0.152.0/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/oxc-project/oxc/crates_v0.152.0/LICENSE",
+          "sha256": "95ced5ecf1133fbf41d409b5555c86c344f83f3b019926057ddbc07cfdcc27b3",
+          "bytes": 1119
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@oxc-parser/binding-linux-x64-gnu",
+      "version": "0.152.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/oxc-project/oxc",
+      "refType": "tag",
+      "ref": "crates_v0.152.0",
+      "commit": "dfbc0d1ea752f021ba4a68e4703b3a9031082a46",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/oxc-project/oxc/crates_v0.152.0/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/oxc-project/oxc/crates_v0.152.0/LICENSE",
+          "sha256": "95ced5ecf1133fbf41d409b5555c86c344f83f3b019926057ddbc07cfdcc27b3",
+          "bytes": 1119
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@oxc-parser/binding-linux-x64-musl",
+      "version": "0.152.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/oxc-project/oxc",
+      "refType": "tag",
+      "ref": "crates_v0.152.0",
+      "commit": "dfbc0d1ea752f021ba4a68e4703b3a9031082a46",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/oxc-project/oxc/crates_v0.152.0/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/oxc-project/oxc/crates_v0.152.0/LICENSE",
+          "sha256": "95ced5ecf1133fbf41d409b5555c86c344f83f3b019926057ddbc07cfdcc27b3",
+          "bytes": 1119
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@react-pdf/fns",
+      "version": "3.1.3",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/diegomura/react-pdf",
+      "refType": "commit",
+      "ref": "a8301b239f750ee2a74e851522daadc3718b30e3",
+      "commit": "a8301b239f750ee2a74e851522daadc3718b30e3",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/a8301b239f750ee2a74e851522daadc3718b30e3/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/a8301b239f750ee2a74e851522daadc3718b30e3/LICENSE",
+          "sha256": "686a2bd0f92962db92fea52d4eae2ef55ef75ae69eb9194faccb49bb831f0b58",
+          "bytes": 1101
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@react-pdf/font",
+      "version": "4.2.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/diegomura/react-pdf",
+      "refType": "commit",
+      "ref": "3d0e2dad461f4896e40794932ebcd39e60da24b7",
+      "commit": "3d0e2dad461f4896e40794932ebcd39e60da24b7",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/3d0e2dad461f4896e40794932ebcd39e60da24b7/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/3d0e2dad461f4896e40794932ebcd39e60da24b7/LICENSE",
+          "sha256": "0c96b643c00775e094e8daf2de5707013d740621b735b0e4ceb9fab7698ca2e4",
+          "bytes": 1109
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@react-pdf/hyphenate",
+      "version": "0.1.1",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/diegomura/react-pdf",
+      "refType": "commit",
+      "ref": "b787565f0a76168b326e21acd04bed19b58fac0f",
+      "commit": "b787565f0a76168b326e21acd04bed19b58fac0f",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/b787565f0a76168b326e21acd04bed19b58fac0f/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/b787565f0a76168b326e21acd04bed19b58fac0f/LICENSE",
+          "sha256": "0c96b643c00775e094e8daf2de5707013d740621b735b0e4ceb9fab7698ca2e4",
+          "bytes": 1109
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@react-pdf/image",
+      "version": "3.1.3",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/diegomura/react-pdf",
+      "refType": "commit",
+      "ref": "b787565f0a76168b326e21acd04bed19b58fac0f",
+      "commit": "b787565f0a76168b326e21acd04bed19b58fac0f",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/b787565f0a76168b326e21acd04bed19b58fac0f/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/b787565f0a76168b326e21acd04bed19b58fac0f/LICENSE",
+          "sha256": "0c96b643c00775e094e8daf2de5707013d740621b735b0e4ceb9fab7698ca2e4",
+          "bytes": 1109
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@react-pdf/layout",
+      "version": "5.2.2",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/diegomura/react-pdf",
+      "refType": "commit",
+      "ref": "3d0e2dad461f4896e40794932ebcd39e60da24b7",
+      "commit": "3d0e2dad461f4896e40794932ebcd39e60da24b7",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/3d0e2dad461f4896e40794932ebcd39e60da24b7/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/3d0e2dad461f4896e40794932ebcd39e60da24b7/LICENSE",
+          "sha256": "0c96b643c00775e094e8daf2de5707013d740621b735b0e4ceb9fab7698ca2e4",
+          "bytes": 1109
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@react-pdf/paginate",
+      "version": "1.0.2",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/diegomura/react-pdf",
+      "refType": "commit",
+      "ref": "b787565f0a76168b326e21acd04bed19b58fac0f",
+      "commit": "b787565f0a76168b326e21acd04bed19b58fac0f",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/b787565f0a76168b326e21acd04bed19b58fac0f/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/b787565f0a76168b326e21acd04bed19b58fac0f/LICENSE",
+          "sha256": "0c96b643c00775e094e8daf2de5707013d740621b735b0e4ceb9fab7698ca2e4",
+          "bytes": 1109
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@react-pdf/primitives",
+      "version": "4.4.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/diegomura/react-pdf",
+      "refType": "commit",
+      "ref": "d5adf3db48fff165c433aaf5ba54600542700cff",
+      "commit": "d5adf3db48fff165c433aaf5ba54600542700cff",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/d5adf3db48fff165c433aaf5ba54600542700cff/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/d5adf3db48fff165c433aaf5ba54600542700cff/LICENSE",
+          "sha256": "0c96b643c00775e094e8daf2de5707013d740621b735b0e4ceb9fab7698ca2e4",
+          "bytes": 1109
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@react-pdf/reconciler",
+      "version": "2.0.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/diegomura/react-pdf",
+      "refType": "commit",
+      "ref": "52e97fd0052f4e634d8b39143154e0a09ff98cba",
+      "commit": "52e97fd0052f4e634d8b39143154e0a09ff98cba",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/52e97fd0052f4e634d8b39143154e0a09ff98cba/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/52e97fd0052f4e634d8b39143154e0a09ff98cba/LICENSE",
+          "sha256": "686a2bd0f92962db92fea52d4eae2ef55ef75ae69eb9194faccb49bb831f0b58",
+          "bytes": 1101
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@react-pdf/render",
+      "version": "4.7.2",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/diegomura/react-pdf",
+      "refType": "commit",
+      "ref": "3d0e2dad461f4896e40794932ebcd39e60da24b7",
+      "commit": "3d0e2dad461f4896e40794932ebcd39e60da24b7",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/3d0e2dad461f4896e40794932ebcd39e60da24b7/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/3d0e2dad461f4896e40794932ebcd39e60da24b7/LICENSE",
+          "sha256": "0c96b643c00775e094e8daf2de5707013d740621b735b0e4ceb9fab7698ca2e4",
+          "bytes": 1109
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@react-pdf/renderer",
+      "version": "4.9.2",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/diegomura/react-pdf",
+      "refType": "commit",
+      "ref": "3d0e2dad461f4896e40794932ebcd39e60da24b7",
+      "commit": "3d0e2dad461f4896e40794932ebcd39e60da24b7",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/3d0e2dad461f4896e40794932ebcd39e60da24b7/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/3d0e2dad461f4896e40794932ebcd39e60da24b7/LICENSE",
+          "sha256": "0c96b643c00775e094e8daf2de5707013d740621b735b0e4ceb9fab7698ca2e4",
+          "bytes": 1109
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@react-pdf/stylesheet",
+      "version": "6.3.4",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/diegomura/react-pdf",
+      "refType": "commit",
+      "ref": "3d0e2dad461f4896e40794932ebcd39e60da24b7",
+      "commit": "3d0e2dad461f4896e40794932ebcd39e60da24b7",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/3d0e2dad461f4896e40794932ebcd39e60da24b7/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/3d0e2dad461f4896e40794932ebcd39e60da24b7/LICENSE",
+          "sha256": "0c96b643c00775e094e8daf2de5707013d740621b735b0e4ceb9fab7698ca2e4",
+          "bytes": 1109
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@react-pdf/svg",
+      "version": "1.1.1",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/diegomura/react-pdf",
+      "refType": "commit",
+      "ref": "d5adf3db48fff165c433aaf5ba54600542700cff",
+      "commit": "d5adf3db48fff165c433aaf5ba54600542700cff",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/d5adf3db48fff165c433aaf5ba54600542700cff/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/d5adf3db48fff165c433aaf5ba54600542700cff/LICENSE",
+          "sha256": "0c96b643c00775e094e8daf2de5707013d740621b735b0e4ceb9fab7698ca2e4",
+          "bytes": 1109
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@react-pdf/textkit",
+      "version": "7.1.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/diegomura/react-pdf",
+      "refType": "commit",
+      "ref": "3d0e2dad461f4896e40794932ebcd39e60da24b7",
+      "commit": "3d0e2dad461f4896e40794932ebcd39e60da24b7",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/3d0e2dad461f4896e40794932ebcd39e60da24b7/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/3d0e2dad461f4896e40794932ebcd39e60da24b7/LICENSE",
+          "sha256": "0c96b643c00775e094e8daf2de5707013d740621b735b0e4ceb9fab7698ca2e4",
+          "bytes": 1109
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@react-pdf/types",
+      "version": "2.15.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/diegomura/react-pdf",
+      "refType": "commit",
+      "ref": "3d0e2dad461f4896e40794932ebcd39e60da24b7",
+      "commit": "3d0e2dad461f4896e40794932ebcd39e60da24b7",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/3d0e2dad461f4896e40794932ebcd39e60da24b7/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/diegomura/react-pdf/3d0e2dad461f4896e40794932ebcd39e60da24b7/LICENSE",
+          "sha256": "0c96b643c00775e094e8daf2de5707013d740621b735b0e4ceb9fab7698ca2e4",
+          "bytes": 1109
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@rolldown/binding-darwin-arm64",
+      "version": "1.3.4",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/rolldown/rolldown",
+      "refType": "tag",
+      "ref": "v1.3.4",
+      "commit": "7b6091df36258c6c908243ec15549872275e4413",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/rolldown/rolldown/v1.3.4/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/rolldown/rolldown/v1.3.4/LICENSE",
+          "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
+          "bytes": 1302
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@rolldown/binding-linux-arm64-gnu",
+      "version": "1.3.4",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/rolldown/rolldown",
+      "refType": "tag",
+      "ref": "v1.3.4",
+      "commit": "7b6091df36258c6c908243ec15549872275e4413",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/rolldown/rolldown/v1.3.4/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/rolldown/rolldown/v1.3.4/LICENSE",
+          "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
+          "bytes": 1302
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@rolldown/binding-linux-arm64-musl",
+      "version": "1.3.4",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/rolldown/rolldown",
+      "refType": "tag",
+      "ref": "v1.3.4",
+      "commit": "7b6091df36258c6c908243ec15549872275e4413",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/rolldown/rolldown/v1.3.4/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/rolldown/rolldown/v1.3.4/LICENSE",
+          "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
+          "bytes": 1302
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@rolldown/binding-linux-x64-gnu",
+      "version": "1.3.4",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/rolldown/rolldown",
+      "refType": "tag",
+      "ref": "v1.3.4",
+      "commit": "7b6091df36258c6c908243ec15549872275e4413",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/rolldown/rolldown/v1.3.4/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/rolldown/rolldown/v1.3.4/LICENSE",
+          "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
+          "bytes": 1302
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@rolldown/binding-linux-x64-musl",
+      "version": "1.3.4",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/rolldown/rolldown",
+      "refType": "tag",
+      "ref": "v1.3.4",
+      "commit": "7b6091df36258c6c908243ec15549872275e4413",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/rolldown/rolldown/v1.3.4/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/rolldown/rolldown/v1.3.4/LICENSE",
+          "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
+          "bytes": 1302
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@tailwindcss/oxide-wasm32-wasi",
+      "version": "4.3.5",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/tailwindlabs/tailwindcss",
+      "refType": "tag",
+      "ref": "v4.3.5",
+      "commit": "9b2c925c19aae46ff4f9cf54a2fa6d2dbac7fa19",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/tailwindlabs/tailwindcss/v4.3.5/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/tailwindlabs/tailwindcss/v4.3.5/LICENSE",
+          "sha256": "60e0b68c0f35c078eef3a5d29419d0b03ff84ec1df9c3f9d6e39a519a5ae7985",
+          "bytes": 1071
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@types/json5",
+      "version": "0.0.29",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+      "refType": "commit",
+      "ref": "a5f4d50cccf025b6a8088093e76da2b20c1220f3",
+      "commit": "a5f4d50cccf025b6a8088093e76da2b20c1220f3",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/DefinitelyTyped/DefinitelyTyped/a5f4d50cccf025b6a8088093e76da2b20c1220f3/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/DefinitelyTyped/DefinitelyTyped/a5f4d50cccf025b6a8088093e76da2b20c1220f3/LICENSE",
+          "sha256": "0a48f63d7d32a49d196dce4b2e0cbc236c2cc8fef42cb20e005e4d5f813cc8f6",
+          "bytes": 1167
+        }
+      ],
+      "note": "The published npm tarball has no license file. Its index.d.ts is byte-identical to DefinitelyTyped json5/index.d.ts at commit a5f4d50cccf025b6a8088093e76da2b20c1220f3; the repository root LICENSE at that commit is MIT and is used as the upstream license text."
+    },
+    {
+      "name": "@unrs/resolver-binding-darwin-arm64",
+      "version": "1.12.2",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/unrs/unrs-resolver",
+      "refType": "commit",
+      "ref": "ccb26d205e2938b16069c64a28996b48ee97ff94",
+      "commit": "ccb26d205e2938b16069c64a28996b48ee97ff94",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/unrs/unrs-resolver/ccb26d205e2938b16069c64a28996b48ee97ff94/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/unrs/unrs-resolver/ccb26d205e2938b16069c64a28996b48ee97ff94/LICENSE",
+          "sha256": "a9e35996693bd619302922c731fa2f620ad12d5f50b19a37c8a3e0e078c9bd2f",
+          "bytes": 1158
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@unrs/resolver-binding-linux-arm64-gnu",
+      "version": "1.12.2",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/unrs/unrs-resolver",
+      "refType": "commit",
+      "ref": "ccb26d205e2938b16069c64a28996b48ee97ff94",
+      "commit": "ccb26d205e2938b16069c64a28996b48ee97ff94",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/unrs/unrs-resolver/ccb26d205e2938b16069c64a28996b48ee97ff94/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/unrs/unrs-resolver/ccb26d205e2938b16069c64a28996b48ee97ff94/LICENSE",
+          "sha256": "a9e35996693bd619302922c731fa2f620ad12d5f50b19a37c8a3e0e078c9bd2f",
+          "bytes": 1158
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@unrs/resolver-binding-linux-arm64-musl",
+      "version": "1.12.2",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/unrs/unrs-resolver",
+      "refType": "commit",
+      "ref": "ccb26d205e2938b16069c64a28996b48ee97ff94",
+      "commit": "ccb26d205e2938b16069c64a28996b48ee97ff94",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/unrs/unrs-resolver/ccb26d205e2938b16069c64a28996b48ee97ff94/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/unrs/unrs-resolver/ccb26d205e2938b16069c64a28996b48ee97ff94/LICENSE",
+          "sha256": "a9e35996693bd619302922c731fa2f620ad12d5f50b19a37c8a3e0e078c9bd2f",
+          "bytes": 1158
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@unrs/resolver-binding-linux-x64-gnu",
+      "version": "1.12.2",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/unrs/unrs-resolver",
+      "refType": "commit",
+      "ref": "ccb26d205e2938b16069c64a28996b48ee97ff94",
+      "commit": "ccb26d205e2938b16069c64a28996b48ee97ff94",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/unrs/unrs-resolver/ccb26d205e2938b16069c64a28996b48ee97ff94/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/unrs/unrs-resolver/ccb26d205e2938b16069c64a28996b48ee97ff94/LICENSE",
+          "sha256": "a9e35996693bd619302922c731fa2f620ad12d5f50b19a37c8a3e0e078c9bd2f",
+          "bytes": 1158
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "@unrs/resolver-binding-linux-x64-musl",
+      "version": "1.12.2",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/unrs/unrs-resolver",
+      "refType": "commit",
+      "ref": "ccb26d205e2938b16069c64a28996b48ee97ff94",
+      "commit": "ccb26d205e2938b16069c64a28996b48ee97ff94",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/unrs/unrs-resolver/ccb26d205e2938b16069c64a28996b48ee97ff94/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/unrs/unrs-resolver/ccb26d205e2938b16069c64a28996b48ee97ff94/LICENSE",
+          "sha256": "a9e35996693bd619302922c731fa2f620ad12d5f50b19a37c8a3e0e078c9bd2f",
+          "bytes": 1158
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "abs-svg-path",
+      "version": "0.1.1",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/jkroso/abs-svg-path",
+      "refType": "tag",
+      "ref": "0.1.1",
+      "commit": "f0f57c97b12cdc4fc1d94798256fba357394e40a",
+      "path": "License",
+      "sourceUrl": "https://raw.githubusercontent.com/jkroso/abs-svg-path/0.1.1/License",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "License",
+          "storedAs": "License",
+          "sourceUrl": "https://raw.githubusercontent.com/jkroso/abs-svg-path/0.1.1/License",
+          "sha256": "2d5ffdfe09268750ba687a149db8392038772e7f156db3a98b615a7de0cab76e",
+          "bytes": 1093
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "eslint-config-next",
+      "version": "16.2.10",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/vercel/next.js",
+      "refType": "tag",
+      "ref": "v16.2.10",
+      "commit": "9dadfd693c5d26bb3c85d1c17802f49dde244b3e",
+      "path": "license.md",
+      "sourceUrl": "https://raw.githubusercontent.com/vercel/next.js/v16.2.10/license.md",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "license.md",
+          "storedAs": "license.md",
+          "sourceUrl": "https://raw.githubusercontent.com/vercel/next.js/v16.2.10/license.md",
+          "sha256": "ee765244e2d59f5234d474f62e0766fa0c8b99af967fdd4c0cb8dcb0c76ea224",
+          "bytes": 1079
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "http_ece",
+      "version": "1.2.1",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/martinthomson/encrypted-content-encoding",
+      "refType": "commit",
+      "ref": "676b0096206abc8b7689ea714c920a3c9a1d32dc",
+      "commit": "676b0096206abc8b7689ea714c920a3c9a1d32dc",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/martinthomson/encrypted-content-encoding/676b0096206abc8b7689ea714c920a3c9a1d32dc/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/martinthomson/encrypted-content-encoding/676b0096206abc8b7689ea714c920a3c9a1d32dc/LICENSE",
+          "sha256": "717363ac0c7f0883042868db171cfed1f4b423119249eac9bce5131291017ea8",
+          "bytes": 1082
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "imurmurhash",
+      "version": "0.1.4",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/jensyt/imurmurhash-js",
+      "refType": "tag",
+      "ref": "0.1.4",
+      "commit": "9f40361c7e2835a9b7b8eaa1cbab2a9f94ee22a2",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/jensyt/imurmurhash-js/0.1.4/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/jensyt/imurmurhash-js/0.1.4/LICENSE",
+          "sha256": "fa0943ddcaa857d901a9eb92254d89876297ecdfbc884d294a927df08ebcbbe8",
+          "bytes": 1090
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "proxy-agent-negotiate",
+      "version": "1.1.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/TooTallNate/proxy-agents",
+      "refType": "tag",
+      "ref": "proxy-agent-negotiate@1.1.0",
+      "commit": "b7e5f7ccce1a3ac5b339cc4c587974e8989cbc16",
+      "path": "packages/proxy-agent/LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/TooTallNate/proxy-agents/proxy-agent-negotiate@1.1.0/packages/proxy-agent/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "packages/proxy-agent/LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/TooTallNate/proxy-agents/proxy-agent-negotiate@1.1.0/packages/proxy-agent/LICENSE",
+          "sha256": "8d8c55319c7729d57be811c747452636688d54f19701ee0752b6b15ad3771d9a",
+          "bytes": 1101
+        }
+      ],
+      "note": "packages/negotiate at tag proxy-agent-negotiate@1.1.0 contains no license file and the repository has no root LICENSE. packages/negotiate/package.json declares MIT; the license text is the MIT text from sibling packages/proxy-agent/LICENSE at the same tag."
+    },
+    {
+      "name": "saxes",
+      "version": "6.0.0",
+      "declaredLicense": "ISC",
+      "repository": "https://github.com/lddubeau/saxes",
+      "refType": "commit",
+      "ref": "211fa0ebec9b628affc09219199639887174bfc3",
+      "commit": "211fa0ebec9b628affc09219199639887174bfc3",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/lddubeau/saxes/211fa0ebec9b628affc09219199639887174bfc3/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/lddubeau/saxes/211fa0ebec9b628affc09219199639887174bfc3/LICENSE",
+          "sha256": "0fac2374380621b22e6b50451057721a9c52935b02d16d106a9f04897f061d0e",
+          "bytes": 3011
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "standardwebhooks",
+      "version": "1.1.1",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/standard-webhooks/standard-webhooks",
+      "refType": "commit",
+      "ref": "b4d2c14fc5b4ccff3ff271e3b087dff812254c59",
+      "commit": "b4d2c14fc5b4ccff3ff271e3b087dff812254c59",
+      "path": "libraries/LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/standard-webhooks/standard-webhooks/b4d2c14fc5b4ccff3ff271e3b087dff812254c59/libraries/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "libraries/LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/standard-webhooks/standard-webhooks/b4d2c14fc5b4ccff3ff271e3b087dff812254c59/libraries/LICENSE",
+          "sha256": "5ec8c7b26b64d881a6706617bed25c049f97f2f35de034c756de8546fd6dbe27",
+          "bytes": 1088
+        }
+      ],
+      "note": "The repository root LICENSE is Apache-2.0 for the specification; the JavaScript library package declares MIT and the libraries/LICENSE file is the MIT license covering the SDK libraries."
+    },
+    {
+      "name": "unrs-resolver",
+      "version": "1.12.2",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/unrs/unrs-resolver",
+      "refType": "commit",
+      "ref": "ccb26d205e2938b16069c64a28996b48ee97ff94",
+      "commit": "ccb26d205e2938b16069c64a28996b48ee97ff94",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/unrs/unrs-resolver/ccb26d205e2938b16069c64a28996b48ee97ff94/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/unrs/unrs-resolver/ccb26d205e2938b16069c64a28996b48ee97ff94/LICENSE",
+          "sha256": "a9e35996693bd619302922c731fa2f620ad12d5f50b19a37c8a3e0e078c9bd2f",
+          "bytes": 1158
+        }
+      ],
+      "note": null
+    },
+    {
+      "name": "yoga-layout",
+      "version": "3.2.1",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/facebook/yoga",
+      "refType": "tag",
+      "ref": "v3.2.1",
+      "commit": "042f5013152eb81c1552dec945b88f7b95ca350f",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/facebook/yoga/v3.2.1/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/facebook/yoga/v3.2.1/LICENSE",
+          "sha256": "52412d7bc7ce4157ea628bbaacb8829e0a9cb3c58f57f99176126bc8cf2bfc85",
+          "bytes": 1086
+        }
+      ],
+      "note": null
+    }
+  ],
+  "unresolved": [
+    {
+      "name": "brotli",
+      "version": "2.2.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/devongovett/brotli.js",
+      "ref": "commit b382e31f2aec134a22003303c1e8aaa8bfe9ea43",
+      "reason": "The npm tarball contains no license file, and the upstream repository tree at the published commit contains no LICENSE, COPYING or NOTICE file. package.json declares MIT but there is no upstream license text to copy.",
+      "evidence": "Repository tree at b382e31f2aec134a22003303c1e8aaa8bfe9ea43 lists no license file; raw probes for LICENSE/LICENSE.md/LICENSE.txt/license/license.md/license.txt/License/LICENCE/COPYING/NOTICE at that commit returned 404."
+    },
+    {
+      "name": "client-only",
+      "version": "0.0.1",
+      "declaredLicense": "MIT",
+      "repository": null,
+      "ref": null,
+      "reason": "The npm tarball contains no license file, and npm metadata has no repository or gitHead field. No authoritative upstream source ref could be identified from which to copy a license text.",
+      "evidence": "registry.npmjs.org/client-only@0.0.1: license=MIT, repository=null, homepage=https://reactjs.org/, maintainers=[sebmarkbage]; package file listing: error.js, index.js, package.json. No matching source package was found in the React repository."
+    },
+    {
+      "name": "dfa",
+      "version": "2.0.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/devongovett/dfa",
+      "ref": "commit 0205982a2a4fff76a43ca0b678460925b409e1e9",
+      "reason": "The npm tarball contains no license file, and the upstream repository tree at the published commit contains no LICENSE, COPYING or NOTICE file. package.json declares MIT but there is no upstream license text to copy.",
+      "evidence": "Repository tree at 0205982a2a4fff76a43ca0b678460925b409e1e9 contains only source files, package.json, package-lock.json, README.md and rollup.config.js; no license file."
+    },
+    {
+      "name": "esrecurse",
+      "version": "4.3.0",
+      "declaredLicense": "BSD-2-Clause",
+      "repository": "https://github.com/estools/esrecurse",
+      "ref": "commit 8ceb63797813d9ac69572a671b95cf58ffdf35b6",
+      "reason": "The npm tarball contains no license file, and the upstream repository tree at the published commit and release tag v4.3.0 contains no LICENSE, COPYING or NOTICE file. package.json declares BSD-2-Clause but there is no upstream license text to copy.",
+      "evidence": "Repository tree at 8ceb63797813d9ac69572a671b95cf58ffdf35b6 has no license file; raw LICENSE probe at tag v4.3.0 returned 404."
+    },
+    {
+      "name": "hsl-to-hex",
+      "version": "1.0.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/davidmarkclements/hsl-to-hex",
+      "ref": null,
+      "reason": "The npm tarball contains no license file, and the upstream repository contains no LICENSE, COPYING or NOTICE file at any commit. The repository readme.md states 'License ISC' and the repository package.json says ISC, while npm metadata for 1.0.0 declares MIT; there is no license text in the source to copy and the declared license conflicts.",
+      "evidence": "Repository file list: example.js, index.js, package.json, readme.md, test/; no license file. Repository has no tags. npm metadata for hsl-to-hex@1.0.0: license=MIT, repository=git+ssh://git@github.com/davidmarkclements/hsl-to-hex.git. Current readme.md ends with '## License' followed by 'ISC'."
+    },
+    {
+      "name": "hsl-to-rgb-for-reals",
+      "version": "1.1.1",
+      "declaredLicense": "ISC",
+      "repository": "https://github.com/davidmarkclements/hsl_rgb_converter",
+      "ref": "commit f5c494e4c8ddb31262326304690964379f1ed697",
+      "reason": "The npm tarball contains no license file, and the upstream repository tree at the published commit contains no LICENSE, COPYING or NOTICE file. package.json declares ISC but there is no upstream license text to copy.",
+      "evidence": "Repository tree at f5c494e4c8ddb31262326304690964379f1ed697 contains converter.js, converter.spec.js, package.json, README.md and sample.json; no license file."
+    },
+    {
+      "name": "is-reference",
+      "version": "1.2.1",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/Rich-Harris/is-reference",
+      "ref": "commit 9d2719fbcc2059567203063f1e7b65d7831bfd64",
+      "reason": "The npm tarball contains no license file, and the upstream repository tree at the published commit contains no LICENSE, COPYING or NOTICE file. package.json declares MIT but there is no upstream license text to copy.",
+      "evidence": "Repository tree at 9d2719fbcc2059567203063f1e7b65d7831bfd64 contains index.ts, test.js, CHANGELOG.md, package.json, package-lock.json, README.md, rollup.config.js and tsconfig.json; no license file."
+    },
+    {
+      "name": "language-subtag-registry",
+      "version": "0.3.23",
+      "declaredLicense": "CC0-1.0",
+      "repository": "https://github.com/mattcg/language-subtag-registry",
+      "ref": "commit 1e7d67e7f9646f47f0766a04b08522f7df59e932",
+      "reason": "The npm tarball contains no license file, and the upstream repository tree at the published commit contains no LICENSE, COPYING or NOTICE file. package.json declares CC0-1.0 but there is no upstream license text to copy.",
+      "evidence": "Repository tree at 1e7d67e7f9646f47f0766a04b08522f7df59e932 contains registry JSON data plus importer.js, package files and metadata; no license file."
+    },
+    {
+      "name": "language-tags",
+      "version": "1.0.9",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/mattcg/language-tags",
+      "ref": "commit ea5aa61e53ced2a18e35783ff00bb2a533f6c77d",
+      "reason": "The npm tarball contains no license file, and the upstream repository tree at the published commit contains no LICENSE, COPYING or NOTICE file. A LICENSE file was added to the repository only later, on 2024-12-16 (commit 6fb4453f283b), after version 1.0.9 was published on 2023-08-16.",
+      "evidence": "Repository tree at ea5aa61e53ced2a18e35783ff00bb2a533f6c77d has no license file. GitHub commit history for LICENSE: 6fb4453f283b (2024-12-16, 'fix #23 - add license file'). Tags stop at v1.0.5; version 1.0.9 has no matching tag."
+    },
+    {
+      "name": "media-engine",
+      "version": "2.0.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/diegomura/media-engine",
+      "ref": "commit 491a0a6b8be9af2166a515af0bbc427a81f00930",
+      "reason": "The npm tarball contains no license file, and the upstream repository tree at the published commit contains no LICENSE, COPYING or NOTICE file. package.json declares MIT but there is no upstream license text to copy.",
+      "evidence": "Repository tree at 491a0a6b8be9af2166a515af0bbc427a81f00930 contains index.ts, operators.ts, parser.ts, queries.ts, tests, package.json, README.md, tsconfig.json and yarn.lock; no license file."
+    },
+    {
+      "name": "natural-compare",
+      "version": "1.4.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/litejs/natural-compare-lite",
+      "ref": "tag v1.4.0 (commit eec83eee67cfac84d6db30cdd65363f155673770)",
+      "reason": "The npm tarball contains no license file, and the upstream repository tree at release tag v1.4.0 contains no LICENSE, COPYING or NOTICE file. A LICENSE file was added to the repository only later, on 2024-10-11 (commit 6b42bc713dca), after version 1.4.0 was published on 2016-07-22.",
+      "evidence": "Repository tree at tag v1.4.0 / commit eec83eee67cfac84d6db30cdd65363f155673770 has no license file; raw LICENSE probe at v1.4.0 returned 404. GitHub commit history for LICENSE: 6b42bc713dca (2024-10-11, 'Add LICENSE')."
+    },
+    {
+      "name": "pg-types",
+      "version": "2.2.0",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/brianc/node-pg-types",
+      "ref": "commit d9d9dfb87eb50914043cbc178c301b7dd3b0c50d",
+      "reason": "The npm tarball contains no license file, and the upstream repository tree at the published commit contains no LICENSE, COPYING or NOTICE file. package.json declares MIT but there is no upstream license text to copy.",
+      "evidence": "Repository tree at d9d9dfb87eb50914043cbc178c301b7dd3b0c50d contains parsers, tests, README.md, package.json, package-lock.json and Makefile; no license file."
+    },
+    {
+      "name": "pgpass",
+      "version": "1.0.5",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/hoegaarden/pgpass",
+      "ref": "commit 4230ed5e417ba6044ea7eb80b7c33db9ec301398",
+      "reason": "The npm tarball contains no license file, and the upstream repository tree at the published commit and release tag v1.0.5 contains no LICENSE, COPYING or NOTICE file. package.json declares MIT but there is no upstream license text to copy.",
+      "evidence": "Repository tree at 4230ed5e417ba6044ea7eb80b7c33db9ec301398 has no license file; raw LICENSE probe at tag v1.0.5 returned 404."
+    },
+    {
+      "name": "react-remove-scroll-bar",
+      "version": "2.3.8",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/theKashey/react-remove-scroll-bar",
+      "ref": null,
+      "reason": "The npm tarball contains no license file. npm metadata points at commit b3b1287aad81def2e2ae707274b74531b61ddbaf, which is not present in the current repository history; the release has no matching tag (tags are v2.3.7 and v2.3.9). A LICENSE file was added to the repository only on 2025-05-21 (commit 7301c160fda4), after version 2.3.8 was published on 2024-12-15.",
+      "evidence": "registry.npmjs.org/react-remove-scroll-bar@2.3.8: gitHead=b3b1287aad81def2e2ae707274b74531b61ddbaf, published 2024-12-15. GitHub commit lookup for that SHA returned 'No commit found for SHA'. GitHub commit history for LICENSE: 7301c160fda4 (2025-05-21, 'chore: add LICENSE file')."
+    },
+    {
+      "name": "stable-hash",
+      "version": "0.0.5",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/shuding/stable-hash",
+      "ref": "commit 1b314f2cc3e9449bc8d49e417670175cf9afd42a",
+      "reason": "The npm tarball contains no license file, and the upstream repository tree at the published commit contains no LICENSE, COPYING or NOTICE file. package.json declares MIT but there is no upstream license text to copy.",
+      "evidence": "Repository tree at 1b314f2cc3e9449bc8d49e417670175cf9afd42a contains index.ts, unit.test.ts, benchmark.mjs, jest.config.js, package.json, pnpm-lock.yaml, README.md and tsconfig.build.json; no license file."
+    },
+    {
+      "name": "stackback",
+      "version": "0.0.2",
+      "declaredLicense": "MIT",
+      "repository": "https://github.com/shtylman/node-stackback",
+      "ref": "tag v0.0.2",
+      "reason": "The npm tarball contains no license file, and the upstream repository tree at release tag v0.0.2 contains no LICENSE, COPYING or NOTICE file. package.json declares MIT but there is no upstream license text to copy.",
+      "evidence": "Repository tree at tag v0.0.2 contains .travis.yml, formatstack.js, index.js, package.json, README.md and test.js; no license file."
+    }
+  ],
+  "coverage": {
+    "note": "Platform lists are the initial packages without a shipped license file, captured before this fallback bundle is merged. Host lists come from pnpm licenses list on macOS arm64; Linux lists are derived from the pnpm-lock.yaml optional-dependency graph and package file listings at the pinned versions. Resolved packages move to entries; unresolved packages stay in unresolved with evidence.",
+    "retrievedAt": "2026-12-18",
+    "platforms": {
+      "darwin-arm64": [
+        "@ai-sdk/provider-utils@5.0.11",
+        "@ai-sdk/provider-utils@5.0.58",
+        "@ai-sdk/provider-utils@5.0.87",
+        "@esbuild/darwin-arm64@0.28.2",
+        "@humanfs/types@0.15.0",
+        "@img/sharp-libvips-darwin-arm64@1.3.5",
+        "@napi-rs/canvas-darwin-arm64@1.1.0",
+        "@next/eslint-plugin-next@16.2.10",
+        "@oxc-parser/binding-darwin-arm64@0.152.0",
+        "@react-pdf/fns@3.1.3",
+        "@react-pdf/font@4.2.0",
+        "@react-pdf/hyphenate@0.1.1",
+        "@react-pdf/image@3.1.3",
+        "@react-pdf/layout@5.2.2",
+        "@react-pdf/paginate@1.0.2",
+        "@react-pdf/primitives@4.4.0",
+        "@react-pdf/reconciler@2.0.0",
+        "@react-pdf/render@4.7.2",
+        "@react-pdf/renderer@4.9.2",
+        "@react-pdf/stylesheet@6.3.4",
+        "@react-pdf/svg@1.1.1",
+        "@react-pdf/textkit@7.1.0",
+        "@react-pdf/types@2.15.0",
+        "@rolldown/binding-darwin-arm64@1.3.4",
+        "@tailwindcss/oxide-wasm32-wasi@4.3.5",
+        "@types/json5@0.0.29",
+        "@unrs/resolver-binding-darwin-arm64@1.12.2",
+        "abs-svg-path@0.1.1",
+        "brotli@2.2.0",
+        "client-only@0.0.1",
+        "dfa@2.0.0",
+        "eslint-config-next@16.2.10",
+        "esrecurse@4.3.0",
+        "hsl-to-hex@1.0.0",
+        "hsl-to-rgb-for-reals@1.1.1",
+        "http_ece@1.2.1",
+        "imurmurhash@0.1.4",
+        "is-reference@1.2.1",
+        "language-subtag-registry@0.3.23",
+        "language-tags@1.0.9",
+        "media-engine@2.0.0",
+        "natural-compare@1.4.0",
+        "pg-types@2.2.0",
+        "pgpass@1.0.5",
+        "proxy-agent-negotiate@1.1.0",
+        "react-remove-scroll-bar@2.3.8",
+        "saxes@6.0.0",
+        "stable-hash@0.0.5",
+        "stackback@0.0.2",
+        "standardwebhooks@1.1.1",
+        "unrs-resolver@1.12.2",
+        "yoga-layout@3.2.1"
+      ],
+      "linux-arm64": [
+        "@napi-rs/canvas-linux-arm64-musl@1.1.0",
+        "@napi-rs/canvas-linux-arm64-gnu@1.1.0",
+        "saxes@6.0.0",
+        "stackback@0.0.2",
+        "@esbuild/linux-arm64@0.28.2",
+        "@rolldown/binding-linux-arm64-musl@1.3.4",
+        "@rolldown/binding-linux-arm64-gnu@1.3.4",
+        "natural-compare@1.4.0",
+        "imurmurhash@0.1.4",
+        "esrecurse@4.3.0",
+        "@humanfs/types@0.15.0",
+        "eslint-config-next@16.2.10",
+        "language-tags@1.0.9",
+        "language-subtag-registry@0.3.23",
+        "@types/json5@0.0.29",
+        "unrs-resolver@1.12.2",
+        "@unrs/resolver-binding-linux-arm64-musl@1.12.2",
+        "@unrs/resolver-binding-linux-arm64-gnu@1.12.2",
+        "stable-hash@0.0.5",
+        "@next/eslint-plugin-next@16.2.10",
+        "pg-types@2.2.0",
+        "@tailwindcss/oxide-wasm32-wasi@4.3.5",
+        "proxy-agent-negotiate@1.1.0",
+        "http_ece@1.2.1",
+        "standardwebhooks@1.1.1",
+        "pgpass@1.0.5",
+        "@img/sharp-libvips-linuxmusl-arm64@1.3.5",
+        "@img/sharp-libvips-linux-arm64@1.3.5",
+        "client-only@0.0.1",
+        "@ai-sdk/provider-utils@5.0.87",
+        "@oxc-parser/binding-linux-arm64-musl@0.152.0",
+        "@oxc-parser/binding-linux-arm64-gnu@0.152.0",
+        "is-reference@1.2.1",
+        "@react-pdf/renderer@4.9.2",
+        "dfa@2.0.0",
+        "brotli@2.2.0",
+        "@react-pdf/types@2.15.0",
+        "@react-pdf/stylesheet@6.3.4",
+        "media-engine@2.0.0",
+        "hsl-to-hex@1.0.0",
+        "hsl-to-rgb-for-reals@1.1.1",
+        "@react-pdf/fns@3.1.3",
+        "@react-pdf/primitives@4.4.0",
+        "@react-pdf/font@4.2.0",
+        "@react-pdf/render@4.7.2",
+        "abs-svg-path@0.1.1",
+        "@react-pdf/textkit@7.1.0",
+        "@react-pdf/hyphenate@0.1.1",
+        "@react-pdf/reconciler@2.0.0",
+        "@react-pdf/layout@5.2.2",
+        "yoga-layout@3.2.1",
+        "@react-pdf/paginate@1.0.2",
+        "@react-pdf/image@3.1.3",
+        "@react-pdf/svg@1.1.1",
+        "react-remove-scroll-bar@2.3.8",
+        "@ai-sdk/provider-utils@5.0.11",
+        "@ai-sdk/provider-utils@5.0.58"
+      ],
+      "linux-x64": [
+        "@napi-rs/canvas-linux-x64-musl@1.1.0",
+        "@napi-rs/canvas-linux-x64-gnu@1.1.0",
+        "saxes@6.0.0",
+        "stackback@0.0.2",
+        "@esbuild/linux-x64@0.28.2",
+        "@rolldown/binding-linux-x64-musl@1.3.4",
+        "@rolldown/binding-linux-x64-gnu@1.3.4",
+        "natural-compare@1.4.0",
+        "imurmurhash@0.1.4",
+        "esrecurse@4.3.0",
+        "@humanfs/types@0.15.0",
+        "eslint-config-next@16.2.10",
+        "language-tags@1.0.9",
+        "language-subtag-registry@0.3.23",
+        "@types/json5@0.0.29",
+        "unrs-resolver@1.12.2",
+        "@unrs/resolver-binding-linux-x64-musl@1.12.2",
+        "@unrs/resolver-binding-linux-x64-gnu@1.12.2",
+        "stable-hash@0.0.5",
+        "@next/eslint-plugin-next@16.2.10",
+        "pg-types@2.2.0",
+        "@tailwindcss/oxide-wasm32-wasi@4.3.5",
+        "proxy-agent-negotiate@1.1.0",
+        "http_ece@1.2.1",
+        "standardwebhooks@1.1.1",
+        "pgpass@1.0.5",
+        "@img/sharp-libvips-linuxmusl-x64@1.3.5",
+        "@img/sharp-libvips-linux-x64@1.3.5",
+        "client-only@0.0.1",
+        "@ai-sdk/provider-utils@5.0.87",
+        "@oxc-parser/binding-linux-x64-musl@0.152.0",
+        "@oxc-parser/binding-linux-x64-gnu@0.152.0",
+        "is-reference@1.2.1",
+        "@react-pdf/renderer@4.9.2",
+        "dfa@2.0.0",
+        "brotli@2.2.0",
+        "@react-pdf/types@2.15.0",
+        "@react-pdf/stylesheet@6.3.4",
+        "media-engine@2.0.0",
+        "hsl-to-hex@1.0.0",
+        "hsl-to-rgb-for-reals@1.1.1",
+        "@react-pdf/fns@3.1.3",
+        "@react-pdf/primitives@4.4.0",
+        "@react-pdf/font@4.2.0",
+        "@react-pdf/render@4.7.2",
+        "abs-svg-path@0.1.1",
+        "@react-pdf/textkit@7.1.0",
+        "@react-pdf/hyphenate@0.1.1",
+        "@react-pdf/reconciler@2.0.0",
+        "@react-pdf/layout@5.2.2",
+        "yoga-layout@3.2.1",
+        "@react-pdf/paginate@1.0.2",
+        "@react-pdf/image@3.1.3",
+        "@react-pdf/svg@1.1.1",
+        "react-remove-scroll-bar@2.3.8",
+        "@ai-sdk/provider-utils@5.0.11",
+        "@ai-sdk/provider-utils@5.0.58"
+      ]
+    },
+    "counts": {
+      "darwin-arm64": 52,
+      "linux-arm64": 57,
+      "linux-x64": 57
+    }
+  }
+}
