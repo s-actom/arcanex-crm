@@ -32,6 +32,7 @@ if [ "$variant" = "wacalls" ]; then
     grep -q "jotadev66" /licenses/WaCalls-LICENSE
     grep -q "Permission is hereby granted" /licenses/mlow/LICENSE
     grep -q "whatsmeow" /licenses/THIRD_PARTY_NOTICES.md
+    grep -q "https://github.com/tulir/whatsmeow/tree/19d61352436f" /licenses/THIRD_PARTY_NOTICES.md
     grep -q "Mozilla Public License Version 2.0" /licenses/MPL-2.0.txt
     grep -q "whatsmeow" /licenses/go/MODULES.txt
     grep -q "Fallback licence files" /licenses/go/FALLBACKS.txt
@@ -50,6 +51,7 @@ required=(
   "$base/licenses/MPL-2.0.txt"
   "$base/licenses/LGPL-3.0-or-later.txt"
   "$base/licenses/FSL-1.1-Apache-2.0.txt"
+  "$base/licenses/npm-resolved/manifest.json"
 )
 if [ "$variant" != "scheduler" ]; then
   required+=("$base/npm/THIRD_PARTY_LICENSES.txt")
@@ -75,8 +77,12 @@ docker run --rm --entrypoint sh "$image" -c '
   grep -q "Permission is hereby granted" "$base/LICENSE"
   grep -q "ARCANEX CRM" "$base/NOTICE"
   grep -q "WaCalls" "$base/THIRD_PARTY_NOTICES.md"
+  grep -q "https://github.com/tulir/whatsmeow/tree/19d61352436f" "$base/THIRD_PARTY_NOTICES.md"
+  grep -q "https://github.com/lovell/sharp-libvips" "$base/THIRD_PARTY_NOTICES.md"
+  grep -q "https://github.com/getsentry/toolkit" "$base/THIRD_PARTY_NOTICES.md"
   if [ "$variant" != "scheduler" ]; then
     grep -q "Declared license" "$base/npm/THIRD_PARTY_LICENSES.txt"
+    grep -q "Packages without a shipped license file: 0" "$base/npm/THIRD_PARTY_LICENSES.txt"
   fi
   if [ "$variant" = "app" ]; then
     grep -q "SIL Open Font License" "$base/OFL.txt"
