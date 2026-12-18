@@ -60,11 +60,12 @@ if [ "$variant" = "app" ]; then
   required+=("$base/OFL.txt")
 fi
 
-docker run --rm --entrypoint sh "$image" -c '
+docker run --rm --entrypoint sh \
+  -e GATE_BASE="$base" -e GATE_VARIANT="$variant" \
+  "$image" -c '
   set -eu
-  base="$1"
-  variant="$2"
-  shift 2
+  base="$GATE_BASE"
+  variant="$GATE_VARIANT"
   for path in "$@"; do
     if [ ! -s "$path" ]; then
       echo "::error::missing or empty licence file in the image: $path" >&2
@@ -87,6 +88,6 @@ docker run --rm --entrypoint sh "$image" -c '
   if [ "$variant" = "app" ]; then
     grep -q "SIL Open Font License" "$base/OFL.txt"
   fi
-' sh "$base" "$variant" "${required[@]}"
+' sh "${required[@]}"
 
 echo "licence notices present: $image ($variant)"
