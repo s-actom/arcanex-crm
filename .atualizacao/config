@@ -1,0 +1,13 @@
+# .atualizacao/config: cada via põe este ficheiro em commit no seu ramo exp/<via>.
+# Só muda a linha base_origem. Tudo o resto é igual nas três.
+quarentena_horas=72
+# Registo npm vazio: a experiência não usa a rede. Uma dependência nova pára o travão 14.
+registo_npm=file:///var/empty
+endereco_origem=deskcomm\.com\.br
+endereco_origem=automatiklabs\.com\.br
+endereco_origem=ghcr\.io/[^/"' ]+/deskcomm
+endereco_origem=github\.com/[^/"' ]+/deskcomm
+# A e D (adotaram a v1.169.0 inteira):
+base_origem=ff7ce08ac625b5faa4bfdcc185ef823fcafb2fc6
+# B (importação seletiva): troca a linha acima por
+#   base_origem=0e2c123efc4792c0a8fa60e623e185cef40f3928
