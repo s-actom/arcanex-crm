@@ -38,7 +38,7 @@ fi
 if [ ! -f "package.json" ]; then
   step "Clonando o repositório Arcanex CRM..."
   git clone https://github.com/s-actom/arcanex-crm.git
-  cd Arcanex CRM
+  cd arcanex-crm
 fi
 
 if ! command -v pnpm >/dev/null 2>&1; then

@@ -750,7 +750,7 @@ upstream waha_upstream {
 # HTTP → HTTPS redirect + ACME challenge
 server {
     listen 80;
-    server_name waha.github.com/s-actom/arcanex-crm;
+    server_name waha.example.com;
 
     location /.well-known/acme-challenge/ {
         root /var/www/certbot;
@@ -762,10 +762,10 @@ server {
 
 server {
     listen 443 ssl http2;
-    server_name waha.github.com/s-actom/arcanex-crm;
+    server_name waha.example.com;
 
-    ssl_certificate     /etc/letsencrypt/live/waha.github.com/s-actom/arcanex-crm/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/waha.github.com/s-actom/arcanex-crm/privkey.pem;
+    ssl_certificate     /etc/letsencrypt/live/waha.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/waha.example.com/privkey.pem;
     include             /etc/nginx/snippets/ssl-hardening.conf;
 
     # Apenas Vercel egress IPs + IPs do dev team
@@ -809,7 +809,7 @@ Bootstrap inicial certbot (1ª vez, fora do compose):
 ```bash
 docker run --rm -v /etc/letsencrypt:/etc/letsencrypt -v /var/www/certbot:/var/www/certbot \
   -p 80:80 certbot/certbot certonly --standalone \
-  -d waha.github.com/s-actom/arcanex-crm --email ops@github.com/s-actom/arcanex-crm --agree-tos --no-eff-email
+  -d waha.example.com --email ops@example.com --agree-tos --no-eff-email
 ```
 
 ### 6.4 Firewall
@@ -1251,7 +1251,7 @@ Configuração: Sentry → Slack via integração nativa. Slack → PagerDuty vi
 
 **Diagnóstico.**
 ```bash
-ssh ops@waha.github.com/s-actom/arcanex-crm
+ssh ops@waha.example.com
 docker logs arcanex-waha --tail 200 | grep -i "session-{id}"
 docker exec arcanex-waha ls /app/.sessions/{sessionId}
 ```

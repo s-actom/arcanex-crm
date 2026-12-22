@@ -2140,7 +2140,7 @@ nome_do_projeto_atual() {
 #
 # Duas cópias do repo na mesma VPS — o clone de produção e um de teste ao lado —
 # recebem o MESMO nome de projeto compose: o docker o deriva do basename do
-# diretório, e `/root/Arcanex CRM` e `/root/apagar6/Arcanex CRM` dão os dois
+# diretório, e `/root/ArcanexCRM` e `/root/apagar6/ArcanexCRM` dão os dois
 # `arcanex-crm`. Os contêineres são UM conjunto só; os `.env` são dois. Cada
 # `up -d` recria o parque com as credenciais da SUA árvore, e a outra fica
 # falando com um transporte que não a reconhece mais.

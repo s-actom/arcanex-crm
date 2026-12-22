@@ -268,7 +268,7 @@ Só a árvore que criou os contêineres pode atualizá-los. Uma segunda cópia d
 mesma VPS **recusa** mexer, e diz por quê.
 
 - **Por quê:** `docker compose` deriva o nome do projeto do *basename* do diretório.
-  `/root/Arcanex CRM` e `/root/apagar6/Arcanex CRM` viram ambos `arcanex-crm` — um
+  `/root/ArcanexCRM` e `/root/apagar6/ArcanexCRM` viram ambos `arcanex-crm` — um
   conjunto só de contêineres, dois `.env` diferentes. Cada `up -d` recria o parque com as
   credenciais da sua árvore, e a outra passa a falar com serviços que não a reconhecem.
 - **Anti-exemplo real (medido, 2026-08):** o cron rodava o `agent.sh` das duas árvores a
@@ -297,8 +297,8 @@ mesma VPS **recusa** mexer, e diz por quê.
   `update.sh` chamavam o guarda; o `install.sh` não — ele é standalone de propósito (roda
   antes do clone) e tinha a própria varredura de portas, que perguntava só pelo **nome do
   projeto**. Como o nome colide justamente entre cópias irmãs, o instalador de uma aula em
-  `/root/apagar7/Arcanex CRM` concluiu "é a re-execução" ao ver o Caddy de
-  `/root/Arcanex CRM`, subiu por cima e trocou o banco da produção. O sintoma que chegou
+  `/root/apagar7/ArcanexCRM` concluiu "é a re-execução" ao ver o Caddy de
+  `/root/ArcanexCRM`, subiu por cima e trocou o banco da produção. O sintoma que chegou
   primeiro foi "minha senha parou de funcionar" — no outro banco a conta é outra —, o que
   manda a investigação para o lado errado por horas. **Nome de projeto igual não é
   identidade: só a árvore é.**

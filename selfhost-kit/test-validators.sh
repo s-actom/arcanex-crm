@@ -1181,8 +1181,8 @@ echo "cron: instalar uma instância não pode silenciar a outra"
 # a linha de QUALQUER instalação: subir uma segunda instância na mesma máquina
 # apagava as duas linhas da primeira, em silêncio.
 CRONTAB_VIZINHO='0 8 * * * /root/trend-radar/run_full_vps.sh
-* * * * * curl -fsS -H "Authorization: Bearer SEGREDO" "https://crm.github.com/s-actom/arcanex-crm/api/v1/cron/event-log-drain" >/dev/null 2>&1
-*/5 * * * * cd /root/Aula-Youtube/Arcanex CRM && bash selfhost-kit/agent.sh >/dev/null 2>&1'
+* * * * * curl -fsS -H "Authorization: Bearer SEGREDO" "https://crm.example.com/api/v1/cron/event-log-drain" >/dev/null 2>&1
+*/5 * * * * cd /root/Aula-Youtube/ArcanexCRM && bash selfhost-kit/agent.sh >/dev/null 2>&1'
 
 cron_ok() {  # cron_ok <descrição> <esperado_no_resultado> <marcador> <legado> <linha_nova>
   local desc="$1" espera="$2" marcador="$3" legado="$4" nova="$5" out
@@ -1192,9 +1192,9 @@ cron_ok() {  # cron_ok <descrição> <esperado_no_resultado> <marcador> <legado>
 }
 NOVO_TAG='# arcanex:/root/instalacao-nova'
 NOVA_URL='https://crm-novo.exemplo.com.br/api/v1/cron/event-log-drain'
-cron_ok "o drain do vizinho sobrevive"  'crm.github.com/s-actom/arcanex-crm/api/v1/cron/event-log-drain' \
+cron_ok "o drain do vizinho sobrevive"  'crm.example.com/api/v1/cron/event-log-drain' \
         "$NOVO_TAG" "$NOVA_URL" "* * * * * curl \"$NOVA_URL\" $NOVO_TAG"
-cron_ok "o agente do vizinho sobrevive" 'cd /root/Aula-Youtube/Arcanex CRM && bash selfhost-kit/agent.sh' \
+cron_ok "o agente do vizinho sobrevive" 'cd /root/Aula-Youtube/ArcanexCRM && bash selfhost-kit/agent.sh' \
         "$NOVO_TAG" "cd /root/instalacao-nova && bash selfhost-kit/agent.sh" \
         "*/5 * * * * cd /root/instalacao-nova && bash selfhost-kit/agent.sh $NOVO_TAG"
 cron_ok "a linha alheia (trend-radar) sobrevive" '/root/trend-radar/run_full_vps.sh' \
@@ -1202,9 +1202,9 @@ cron_ok "a linha alheia (trend-radar) sobrevive" '/root/trend-radar/run_full_vps
 
 # Re-executar a MESMA instalação substitui a própria linha em vez de empilhar —
 # inclusive a legada, escrita antes de o marcador existir.
-reexec="$(printf '%s\n' "$CRONTAB_VIZINHO" | cron_merge '# arcanex:/root/Aula-Youtube/Arcanex CRM' \
-          'cd /root/Aula-Youtube/Arcanex CRM && bash selfhost-kit/agent.sh' \
-          '*/5 * * * * cd /root/Aula-Youtube/Arcanex CRM && bash selfhost-kit/agent.sh # arcanex:/root/Aula-Youtube/Arcanex CRM')"
+reexec="$(printf '%s\n' "$CRONTAB_VIZINHO" | cron_merge '# arcanex:/root/Aula-Youtube/ArcanexCRM' \
+          'cd /root/Aula-Youtube/ArcanexCRM && bash selfhost-kit/agent.sh' \
+          '*/5 * * * * cd /root/Aula-Youtube/ArcanexCRM && bash selfhost-kit/agent.sh # arcanex:/root/Aula-Youtube/ArcanexCRM')"
 n_agent="$(printf '%s\n' "$reexec" | grep -cF 'selfhost-kit/agent.sh')"
 if [ "$n_agent" = 1 ]; then printf '  ✓ re-executar a mesma instalação não duplica a linha\n'
 else printf '  ✗ re-executar duplicou: %s linhas de agent.sh\n' "$n_agent"; fail=1; fi
@@ -1733,14 +1733,14 @@ dec_ok "Caddy de OUTRO Arcanex → bloqueia" bloqueia "80 e 443" "outro"     "cr
 # "crm") — e é justamente o nome do projeto que NÃO difere no caso real: o
 # projeto do compose é o basename da pasta, e toda cópia do repo se chama
 # Arcanex CRM. Medido numa VPS de produção em 2026-08-24: a instalação de uma
-# aula em /root/apagar7/Arcanex CRM viu o Caddy da produção em
+# aula em /root/apagar7/ArcanexCRM viu o Caddy da produção em
 # /root/ArcanexCRM com o MESMO projeto `arcanex-crm`, concluiu "é a
 # re-execução" e subiu por cima — trocando o banco do CRM no ar sem um aviso.
 # Quem distingue as duas é a ÁRVORE (label com.docker.compose.project.working_dir),
 # não o nome.
 dec_ok "cópia irmã: mesmo projeto, OUTRA árvore → bloqueia" \
   bloqueia "80 e 443" "arcanex-crm" "arcanex-crm" "caddy:2-alpine" "arcanex-crm-caddy-1" \
-  "/root/ArcanexCRM" "/root/apagar7/Arcanex CRM"
+  "/root/ArcanexCRM" "/root/apagar7/ArcanexCRM"
 # O outro lado da mesma moeda: re-execução DE VERDADE é mesma árvore, e tem de
 # seguir passando (é o caminho que o kit manda usar para corrigir uma resposta).
 dec_ok "re-execução real: mesmo projeto, MESMA árvore → segue" \
@@ -1752,7 +1752,7 @@ dec_ok "re-execução real: mesmo projeto, MESMA árvore → segue" \
 # sendo a rede que pega o resto.
 dec_ok "sem árvore conhecida: mantém o comportamento anterior" \
   caddy "80 e 443" "arcanex-crm" "arcanex-crm" "caddy:2-alpine" "arcanex-crm-caddy-1" \
-  "" "/root/apagar7/Arcanex CRM"
+  "" "/root/apagar7/ArcanexCRM"
 dec_ok "Traefik da hospedagem → por ele"    traefik  "80 e 443" "coolify"   "crm" "traefik:v3.3"   "coolify-proxy"
 dec_ok "ocupante não identificado → bloqueia" bloqueia "80"     ""          "crm" ""              ""
 dec_ok "projeto vazio não casa projeto vazio" bloqueia "80"     ""          ""    "nginx"         "web"
@@ -3030,7 +3030,7 @@ echo "integração: instalar de uma CÓPIA IRMÃ, com o CRM já no ar (2026-08-2
 # então o projeto colide e a versão anterior dizia "é a re-execução, siga".
 TMP_IRMA="$(mktemp -d)"
 (
-  montar_vps "$TMP_IRMA" "ArcanexCRM" <<'STUB'
+  montar_vps "$TMP_IRMA" "Arcanex CRM" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$DOCKER_LOG"
 case "$1" in

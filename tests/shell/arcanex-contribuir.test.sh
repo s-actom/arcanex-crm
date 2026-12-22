@@ -191,8 +191,8 @@ git reset -q --hard HEAD 2>/dev/null
 # bloqueia por isso, mas DIZ; e o pré-voo não dá ✓ de "livre" sobre essa régua.
 echo "2-ter. clone só com o fork: NÃO MEDIDO declarado"
 fork="$TMP/c2-fork"; clonar "$fork" "alguem@fork.dev"
-cfg "$fork" remote.origin.url "https://github.com/alguem/Arcanex CRM.git"
-cfg "$fork" "url.$principal.insteadOf" "https://github.com/alguem/Arcanex CRM.git"
+cfg "$fork" remote.origin.url "https://github.com/alguem/ArcanexCRM.git"
+cfg "$fork" "url.$principal.insteadOf" "https://github.com/alguem/ArcanexCRM.git"
 cd "$fork" || exit 1; git switch -q -c fix/no-fork
 printf 'select 8;\n' > supabase/migrations/20260909130000_0201_no_fork.sql
 printf -- '-- z\n' >> supabase/baseline.sql

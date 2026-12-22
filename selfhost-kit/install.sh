@@ -788,7 +788,7 @@ decide_proxy() {  # decide_proxy <portas_ocupadas> <projeto_do_dono> <projeto_at
   #
   # Só que "mesma instalação" NÃO é o mesmo que "mesmo nome de projeto": o nome
   # é o basename da pasta, e toda cópia do repo se chama Arcanex CRM. Duas
-  # árvores irmãs (/root/Arcanex CRM e /root/apagar7/Arcanex CRM) colidem no
+  # árvores irmãs (/root/ArcanexCRM e /root/apagar7/ArcanexCRM) colidem no
   # nome `arcanex-crm` e esta linha as declarava re-execução uma da outra —
   # exatamente o caso que a varredura de portas foi escrita para pegar. Medido
   # numa VPS de produção em 2026-08-24: a instalação de uma aula passou por

@@ -132,7 +132,7 @@ check "pausa do banco segue achando o Supabase próprio pelos nomes de sempre" \
   igual "$(PS_NOMES='supabase-rest\nsupabase-db\nrealtime-dev.supabase-realtime\nsupabase-studio\noutro\n' \
     kit 'supabase_local_containers' | tr '\n' ' ')" 'supabase-rest realtime-dev.supabase-realtime supabase-studio '
 
-APROJ="$WORK/root/comum/Arcanex CRM"
+APROJ="$WORK/root/comum/ArcanexCRM"
 mkdir -p "$APROJ"; touch "$APROJ/docker-compose.prod.yml"
 printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:x@db.exemplo.supabase.co:5432/postgres"' \
   'NEXT_PUBLIC_SUPABASE_URL="https://exemplo.supabase.co"' > "$APROJ/.env"

@@ -43,7 +43,7 @@ item()   { printf '  %s\n' "$*"; }
 # — em profundidade limitada, para não passear pelo disco inteiro.
 achar_projeto() {
   local c
-  for c in . ./arcanex-crm /root/Arcanex CRM /root/arcanex-crm /opt/arcanex-crm /var/www/crm; do
+  for c in . ./arcanex-crm /root/ArcanexCRM /root/arcanex-crm /opt/arcanex-crm /var/www/crm; do
     [ -f "$c/$COMPOSE_FILE" ] && { (cd "$c" && pwd); return 0; }
   done
   c="$(find /root /opt /home /var/www -maxdepth 4 -name "$COMPOSE_FILE" 2>/dev/null | head -1)"

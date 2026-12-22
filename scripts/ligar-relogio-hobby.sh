@@ -8,7 +8,7 @@ REPO="${2:-$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null || 
 
 if [ -z "$APP_URL" ]; then
   echo "Uso: $0 <APP_URL> [owner/repo]"
-  echo "Ex.: $0 https://SEU-DOMINIO SEU_USER/Arcanex CRM"
+  echo "Ex.: $0 https://SEU-DOMINIO SEU_USER/arcanex-crm"
   exit 1
 fi
 
@@ -20,9 +20,9 @@ cat <<EOF
 
 1) GitHub Actions (grátis, a cada ~5 min) — o workflow PRECISA estar na main:
 
-   gh variable set RELOGIO_LIGADO -R ${REPO:-SEU_USER/Arcanex CRM} -b 1
-   gh secret set RELOGIO_APP_URL -R ${REPO:-SEU_USER/Arcanex CRM} -b "${APP_URL}"
-   gh secret set RELOGIO_SECRET -R ${REPO:-SEU_USER/Arcanex CRM}
+   gh variable set RELOGIO_LIGADO -R ${REPO:-SEU_USER/arcanex-crm} -b 1
+   gh secret set RELOGIO_APP_URL -R ${REPO:-SEU_USER/arcanex-crm} -b "${APP_URL}"
+   gh secret set RELOGIO_SECRET -R ${REPO:-SEU_USER/arcanex-crm}
    # (cole o INTERNAL_SECRET do seu .env quando pedir)
 
    Depois: Actions → relogio → Run workflow

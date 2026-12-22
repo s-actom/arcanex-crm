@@ -674,7 +674,7 @@ Supabase emite JWT default; estendemos com custom claims via Auth Hook (`auth.us
   "aud": "authenticated",
   "exp": 1745846400,
   "iat": 1745842800,
-  "email": "operador@github.com/s-actom/arcanex-crm",
+  "email": "operador@example.com",
   "role": "authenticated",
   "aal": "aal2",
   "amr": [{"method":"password","timestamp":1745842800},{"method":"totp","timestamp":1745842810}],

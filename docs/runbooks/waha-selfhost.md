@@ -29,7 +29,7 @@ owner: Arcanex CRM
 ## 2. Pré-requisitos
 
 1. Acesso SSH administrativo ao VPS (preferir SSH-only).
-2. Domínio com DNS gerenciado em Cloudflare (ou outro provider) — ex.: `waha.github.com/s-actom/arcanex-crm`.
+2. Domínio com DNS gerenciado em Cloudflare (ou outro provider) — ex.: `waha.example.com`.
 3. Conta Backblaze B2 com bucket `arcanex-waha-backup` (R$0,06/GB/mês ≈ $0.005/GB).
 4. Licença ativa **WAHA Plus** (`https://waha.devlike.pro` — ~$30/mês).
 5. Uma instalação do CRM já de pé, com `WAHA_API_BASE_URL`, `WAHA_API_KEY`, `WAHA_WEBHOOK_BASE_URL` e `WAHA_HMAC_SECRET` no `.env` dela (ainda apontando pra dev — atualizamos no fim).
@@ -110,8 +110,8 @@ No Cloudflare (ou seu DNS provider):
 - Proxy = **DNS only** (cinza). Cloudflare Proxy (laranja) interfere em SSE/WebSocket que o WAHA usa.
 
 ```bash
-sudo certbot --nginx -d waha.github.com/s-actom/arcanex-crm \
-  --non-interactive --agree-tos -m ops@github.com/s-actom/arcanex-crm
+sudo certbot --nginx -d waha.example.com \
+  --non-interactive --agree-tos -m ops@example.com
 ```
 
 Certbot já injeta SSL no `/etc/nginx/sites-available/default`.
@@ -191,10 +191,10 @@ curl -s -H "X-Api-Key: $PLAIN" http://127.0.0.1:3000/api/sessions
 ```nginx
 server {
     listen 443 ssl http2;
-    server_name waha.github.com/s-actom/arcanex-crm;
+    server_name waha.example.com;
 
-    ssl_certificate     /etc/letsencrypt/live/waha.github.com/s-actom/arcanex-crm/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/waha.github.com/s-actom/arcanex-crm/privkey.pem;
+    ssl_certificate     /etc/letsencrypt/live/waha.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/waha.example.com/privkey.pem;
 
     # Egress allowlist — só o servidor onde o CRM roda pode chamar.
     include /etc/nginx/conf.d/crm-egress-allowlist.conf;
@@ -216,7 +216,7 @@ server {
 
 server {
     listen 80;
-    server_name waha.github.com/s-actom/arcanex-crm;
+    server_name waha.example.com;
     return 301 https://$host$request_uri;
 }
 ```
@@ -233,7 +233,7 @@ sudo nginx -t && sudo systemctl reload nginx
 ```bash
 sudo ln -s /etc/nginx/sites-available/waha /etc/nginx/sites-enabled/waha
 sudo nginx -t && sudo systemctl reload nginx
-curl -I https://waha.github.com/s-actom/arcanex-crm/api/health    # 401 esperado sem header
+curl -I https://waha.example.com/api/health    # 401 esperado sem header
 ```
 
 ---
@@ -283,7 +283,7 @@ Nunca confie em backup que você não testou restaurando.
 
 ### 8.1 Healthcheck externo
 
-UptimeRobot (free tier, 5min) apontando pra `https://waha.github.com/s-actom/arcanex-crm/ping` (rota pública sem auth). Alerta → email + WhatsApp via webhook do próprio app.
+UptimeRobot (free tier, 5min) apontando pra `https://waha.example.com/ping` (rota pública sem auth). Alerta → email + WhatsApp via webhook do próprio app.
 
 ### 8.2 Watchdog local
 
@@ -318,7 +318,7 @@ Better Stack ou Datadog Agent → `docker logs arcanex-waha`. Sem isso, logs fic
 As variáveis do CRM vivem no `.env` da instalação dele — não num painel. Edite lá:
 
 ```
-WAHA_API_BASE_URL=https://waha.github.com/s-actom/arcanex-crm
+WAHA_API_BASE_URL=https://waha.example.com
 WAHA_API_KEY=<mesmo plaintext do .env do VPS>
 WAHA_WEBHOOK_BASE_URL=http://app:3000
 WAHA_HMAC_SECRET=<mesmo do VPS>

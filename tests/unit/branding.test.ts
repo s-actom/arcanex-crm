@@ -154,7 +154,7 @@ describe("nome do arquivo de códigos de recuperação", () => {
  * furos independentes, e os dois só apareceram quando alguém foi olhar:
  *
  *  1. o padrão era `/Arcanex/` — **case-sensitive**. Passavam
- *     `support@github.com/s-actom/arcanex-crm` (tela de conta suspensa), `suporte@arcanex-crm`
+ *     `support@example.com` (tela de conta suspensa), `suporte@arcanex-crm`
  *     (tela de cobrança) e `arcanex-crm-recovery-codes.txt` (o arquivo que o
  *     usuário baixa e guarda por anos). Endereço e nome de arquivo são
  *     minúsculos por natureza — ou seja, o gate era cego justamente na forma em
@@ -400,7 +400,7 @@ const RAIZES_VARRIDAS = ["app", "components", "hooks", "lib", "workers"] as cons
  * Extrai as marcas de um texto, uma por ocorrência.
  *
  * Casa `arcanex` em qualquer caixa e leva junto o identificador inteiro em volta
- * (`x-arcanex-signature`, `support@github.com/s-actom/arcanex-crm`), porque é o identificador —
+ * (`x-arcanex-signature`, `support@example.com`), porque é o identificador —
  * não a palavra solta — que distingue contrato de fio de vazamento de marca.
  *
  * Linha que ABRE com `//`, `*` ou `/*` é comentário e não conta: comentário não
@@ -437,7 +437,7 @@ function linhasQueContam(fonte: string): string[] {
  * Extrai as marcas de um texto, uma por ocorrência.
  *
  * Casa `arcanex` em qualquer caixa e leva junto o identificador inteiro em volta
- * (`x-arcanex-signature`, `support@github.com/s-actom/arcanex-crm`), porque é o identificador —
+ * (`x-arcanex-signature`, `support@example.com`), porque é o identificador —
  * não a palavra solta — que distingue contrato de fio de vazamento de marca.
  */
 function marcasNoTexto(fonte: string): string[] {
