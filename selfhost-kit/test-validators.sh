@@ -156,12 +156,12 @@ echo "idioma: os códigos do menu (pt-BR, es, en, fr), e o atalho numérico do m
 # (com a tag pura o navegador resolve data e número pela região de quem lê), e
 # `en-US` de propósito NÃO entra — quem digitar isso no `.env` à mão cai no
 # padrão na gravação, em vez de gravar um código que o produto não tem.
-ok "aceita pt-BR (código)"     pass   v_locale "pt-BR"
-ok "aceita pt-BR (opção 1)"    pass   v_locale "1"
-ok "aceita es (código)"        pass   v_locale "es"
-ok "aceita es (opção 2)"       pass   v_locale "2"
 ok "aceita en (código)"        pass   v_locale "en"
-ok "aceita en (opção 3)"       pass   v_locale "3"
+ok "aceita en (opção 1)"       pass   v_locale "1"
+ok "aceita pt-BR (código)"     pass   v_locale "pt-BR"
+ok "aceita pt-BR (opção 2)"    pass   v_locale "2"
+ok "aceita es (código)"        pass   v_locale "es"
+ok "aceita es (opção 3)"       pass   v_locale "3"
 ok "aceita fr (código)"        pass   v_locale "fr"
 ok "aceita fr (opção 4)"       pass   v_locale "4"
 ok "aceita Enter (vazio)"      pass   v_locale ""
@@ -178,7 +178,7 @@ echo "idioma: a gravação usa a MESMA tabela da validação (o código, não o 
 # primeiro idioma novo, e o sintoma é mudo: o menu aceita `3`, a normalização não
 # conhece `3` e a instalação nasce em português — foi o defeito do modo `--yes`,
 # que não passa por `v_locale` nenhuma e por isso nem recusa nem avisa.
-for par in "1:pt-BR" "2:es" "3:en" "4:fr" "pt-BR:pt-BR" "es:es" "en:en" "fr:fr" ":pt-BR"; do
+for par in "1:en" "2:pt-BR" "3:es" "4:fr" "pt-BR:pt-BR" "es:es" "en:en" "fr:fr" ":en"; do
   entrada="${par%%:*}"; esperado="${par##*:}"; obtido=""
   obtido="$(codigo_do_idioma "$entrada" 2>/dev/null || true)"
   if [ "$obtido" != "$esperado" ]; then
@@ -191,7 +191,7 @@ done
 if codigo_do_idioma "en-US" >/dev/null 2>&1; then
   printf '  ✗ en-US foi aceito pela tabela — os códigos são os de lib/i18n/registro.ts\n'; fail=1
 else
-  printf '  ✓ en-US (fora do registro) é recusado; o .env cai no padrão pt-BR\n'
+  printf '  ✓ en-US (fora do registro) é recusado; o .env cai no padrão en\n'
 fi
 
 echo "URL do Supabase: a da nuvem E a de um Supabase próprio"
@@ -2607,11 +2607,11 @@ WACALLS_API_TOKEN=fixo-wacalls-token'
   # outra chave (imagem, tag, proxy), o diff abaixo mostra; e pt-BR × es continua
   # byte a byte igual ao que sempre foi. Ficam de fora as duas linhas do par VAPID,
   # que a instalação sorteia por conta própria (`completar_par_vapid`, ADR-0006) e
-  # não têm relação com o idioma.
+  # não têm relação com o idioma. The Server Actions key is drawn per installation too.
   for par in "pt-BR es" "pt-BR en" "pt-BR fr"; do
     set -- $par
-    if ! diff -u <(grep -vE '^(APP_LOCALE|VAPID_PUBLIC_KEY|VAPID_PRIVATE_KEY)=' "$TMP_EN/env-$1") \
-                 <(grep -vE '^(APP_LOCALE|VAPID_PUBLIC_KEY|VAPID_PRIVATE_KEY)=' "$TMP_EN/env-$2") \
+    if ! diff -u <(grep -vE '^(APP_LOCALE|VAPID_PUBLIC_KEY|VAPID_PRIVATE_KEY|NEXT_SERVER_ACTIONS_ENCRYPTION_KEY)=' "$TMP_EN/env-$1") \
+                 <(grep -vE '^(APP_LOCALE|VAPID_PUBLIC_KEY|VAPID_PRIVATE_KEY|NEXT_SERVER_ACTIONS_ENCRYPTION_KEY)=' "$TMP_EN/env-$2") \
                  > "$TMP_EN/diff-$1-$2"; then
       printf '  ✗ o .env gerado em %s e em %s difere em algo além do idioma:\n' "$1" "$2"
       sed 's/^/       /' "$TMP_EN/diff-$1-$2" | head -30

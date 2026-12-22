@@ -11,7 +11,7 @@
 #   bash install.sh --local    # tudo neste computador: sem domínio nem conta Supabase
 #
 # Idioma da instalação: o menu pergunta, e o `--yes` lê do `.env` —
-# `APP_LOCALE=pt-BR` (padrão), `es`, `en` ou `fr`.
+# `APP_LOCALE=en` (padrão), `pt-BR`, `es` ou `fr`.
 #
 set -euo pipefail
 
