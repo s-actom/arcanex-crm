@@ -30,8 +30,9 @@ describe("contratos API2 e API3 sobre leitores e bytes reais", () => {
     for (const [arquivo, registro] of Object.entries(proveniencia.files)) {
       expect(hash(readFileSync(fixture("leitor-api2", arquivo))), arquivo).toBe(registro.fixture_sha256);
     }
-    expect(bytesLegados.length).toBe(3379);
-    expect(hash(bytesLegados)).toBe("732fa4d6c1d3ef9d0237e00b1dcb25899d809d90c48add2f5f56654e713460f7");
+    // The bytes of the Arcanex feed: same entries as the origin's capture, under this publisher.
+    expect(bytesLegados.length).toBe(3361);
+    expect(hash(bytesLegados)).toBe("94f423f8110a67fa66c31b874c3be0237509ba865e4552f3702295db422d25eb");
   });
 
   it("o leitor antigo aceita os três artefatos API2 publicados", () => {
