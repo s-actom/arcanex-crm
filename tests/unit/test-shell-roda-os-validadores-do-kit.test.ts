@@ -18,7 +18,7 @@ describe("test:shell", () => {
   it.each([
     ["v1.90.0", "origin"],
     ["", "https://github.com/example/upstream.git"],
-  ])("prepares both kit tags before workers start with local release %s", (local, remote) => {
+  ])("prepares the kit tag before workers start with local release %s", (local, remote) => {
     const ci = readFileSync(".github/workflows/ci.yml", "utf8");
     const kitStep = ci.indexOf("- name: Kit self-host (bash)");
     expect(kitStep).toBeGreaterThan(0);
@@ -26,7 +26,7 @@ describe("test:shell", () => {
       /if: matrix\.parte == 9\s+env:\s+GH_TOKEN: \$\{\{ github\.token \}\}\s+run: bash scripts\/conferir-isolamento-do-kit\.sh --prepare-releases >> "\$GITHUB_ENV"/,
     );
 
-    // Simulate a shallow checkout with neither tag and no network access.
+    // Simulate a shallow checkout without the tag and no network access.
     const output = execFileSync(
       "bash",
       [
@@ -61,9 +61,8 @@ describe("test:shell", () => {
       },
     );
     const release = local || "v1.91.0";
-    for (const tag of [release, "v1.63.0"]) {
-      expect(output).toContain(`${remote} +refs/tags/${tag}:refs/tags/${tag}`);
-    }
+    // Only the last release: Arcanex never published the pre-filter kit the origin also checks.
+    expect(output).toContain(`${remote} +refs/tags/${release}:refs/tags/${release}`);
     expect(output).toContain(`CONFERENCIA_KIT_RELEASE=${release}\n`);
   });
 

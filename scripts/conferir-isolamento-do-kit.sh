@@ -107,11 +107,10 @@ update_sh_da() {  # update_sh_da <tag> — caminho de uma cópia do update.sh da
   printf '%s' "$TMP/$1"
 }
 
-# Resolve both tags while the parent remote is known. The workers still run
-# every database check, without racing to fetch the same tags or needing gh.
+# Resolve the tag while the parent remote is known. The workers still run
+# every database check, without racing to fetch the same tag or needing gh.
 if [ "$1" = --prepare-releases ]; then
   update_sh_da "$release" >/dev/null
-  update_sh_da "$ANTES_DO_FILTRO" >/dev/null
   printf 'CONFERENCIA_KIT_RELEASE=%s\n' "$release"
   exit 0
 fi
