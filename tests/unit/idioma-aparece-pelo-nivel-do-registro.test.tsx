@@ -87,15 +87,14 @@ describe("o registro de idiomas", () => {
     // esta lista.
     expect(nivelApareceParaQuemUsa("telas_principais")).toBe(true);
     expect(nivelApareceParaQuemUsa("em_construcao")).toBe(false);
-    // Inglês foi a primeira promoção real: a régua de telas principais autoriza
-    // a visibilidade com fallback em português para frases ainda ausentes. O
-    // `pt-PT` entra pelo mesmo nível, mas por outra porta: é variante do `pt-BR`
+    // English is this product's default and is `completo`, so it is not in the
+    // list. O `pt-PT` entra pelo nível de telas principais por outra porta: é variante do `pt-BR`
     // (`varianteDe`), e a régua mede a base (#6017).
     const nivelDeTelasPrincipais: NivelDeIdioma = "telas_principais";
     const declarantes = REGISTRO_DE_IDIOMAS.filter(
       (idioma: IdiomaRegistrado) => idioma.nivel === nivelDeTelasPrincipais,
     );
-    expect(declarantes.map((idioma) => idioma.codigo)).toEqual(["pt-PT", "fr", "en"]);
+    expect(declarantes.map((idioma) => idioma.codigo)).toEqual(["pt-PT", "fr"]);
   });
 });
 

@@ -266,9 +266,9 @@ describe("install-single-server.sh: o idioma da instalação não é fixo", () =
     );
   });
 
-  it("sem APP_LOCALE no ambiente, pergunta o idioma e aceita a opção 3 (English)", () => {
+  it("sem APP_LOCALE no ambiente, pergunta o idioma e aceita a opção 1 (English)", () => {
     const raiz = arvoreDoSingleServer();
-    const r = rodarInstalador(raiz, { entrada: "3\n" });
+    const r = rodarInstalador(raiz, { entrada: "1\n" });
     expect(r.codigo, r.saida.slice(-800)).toBe(0);
     expect(r.saida).toContain("English");
     expect(valor(path.join(raiz, ".env"), "APP_LOCALE")).toBe("en");

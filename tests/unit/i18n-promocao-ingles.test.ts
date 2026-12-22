@@ -12,9 +12,7 @@ describe("inglês promovido às telas principais", () => {
     expect(normalizarIdioma("en")).toBe("en");
     expect(parseAcceptLanguage("en-US,en;q=0.9")).toBe("en");
     expect(parseAcceptLanguage("en-US,en;q=0.9,es;q=0.8")).toBe("en");
-    expect(REGISTRO_DE_IDIOMAS.find((idioma) => idioma.codigo === "en")?.nivel).toBe(
-      "telas_principais",
-    );
+    expect(REGISTRO_DE_IDIOMAS.find((idioma) => idioma.codigo === "en")?.nivel).toBe("completo");
   });
 
   it("carrega tradução inglesa e mantém fallback legível para português", () => {
