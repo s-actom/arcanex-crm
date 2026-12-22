@@ -27,5 +27,15 @@
       "treinamento"
     ],
     "published_at": "2026-09-18"
+  },
+  "arcanex/consulta-de-laudos": {
+    "publisher_label": "Arcanex",
+    "repository": "https://github.com/s-actom/arcanex-crm",
+    "tags": [
+      "clinica",
+      "laudo",
+      "atendimento"
+    ],
+    "published_at": "2026-10-26"
   }
 }
