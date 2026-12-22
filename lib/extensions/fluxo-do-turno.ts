@@ -383,6 +383,10 @@ function tokens(texto: string): string[] {
  * `tests/unit/extensoes-idioma-sem-falso-amigo.test.ts`.
  */
 const PALAVRAS_DO_IDIOMA: Record<IdiomaDoTurno, readonly string[]> = {
+  // English is a complete interface language here, but the turn does not detect it: an
+  // English message goes to the AI, which is what the corpora in
+  // `tests/unit/extensoes-idioma-sem-falso-amigo.test.ts` measure.
+  en: [],
   "pt-BR": [
     "nao", "sim", "voce", "obrigado", "obrigada", "meu", "minha", "laudo", "exame",
     "quero", "preciso", "favor", "qual", "onde", "quando", "estou", "meus", "minhas",

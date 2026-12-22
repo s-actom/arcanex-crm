@@ -33,7 +33,6 @@ import { idiomaVisivelPorCodigo } from "./registro";
  * "Thursday" é o pior dos três mundos.
  */
 const LOCALE_DE_DATA: Record<Idioma, Locale> = {
-  en: enUS,
   "pt-BR": ptBR,
   // `pt` e não `ptBR`: é o Locale de PORTUGAL (#6017). O mapa é exaustivo pelo
   // tipo, então promover um idioma no registro obriga a decidir esta dupla —

@@ -212,10 +212,73 @@ const NOMES_ES: Record<string, string> = {
   "Não comprou": "No compró",
 };
 
+const NOMES_FR: Record<string, string> = {
+  "Agendamentos": "Rendez-vous",
+  "Interessados": "Prospects",
+  "Orçamentos": "Devis",
+  "Matrículas": "Inscriptions",
+  "Vendas": "Ventes",
+  "Clientes": "Clients",
+  "Novo contato": "Nouveau contact",
+  "Novo interessado": "Nouveau prospect",
+  "Pedido novo": "Nouvelle demande",
+  "Já respondi": "J'ai répondu",
+  "Entendendo o caso": "Compréhension du cas",
+  "Entendendo o que procura": "Compréhension de la recherche",
+  "Entendendo o projeto": "Compréhension du projet",
+  "Entendendo a necessidade": "Compréhension du besoin",
+  "Tirando dúvidas": "Réponses aux questions",
+  "Quer agendar": "Veut prendre rendez-vous",
+  "Sei o que oferecer": "Je sais quoi proposer",
+  "Quer entrar": "Veut s'inscrire",
+  "Escolhendo o produto": "Choix du produit",
+  "Escolhendo horário": "Choix de l'horaire",
+  "Visitando imóveis": "Visites de biens",
+  "Orçamento enviado": "Devis envoyé",
+  "Proposta enviada": "Proposition envoyée",
+  "Vai levar": "Va acheter",
+  "Fechando condições": "Finalisation des conditions",
+  "Aguardando pagamento": "En attente de paiement",
+  "Negociando": "Négociation",
+  "Consulta marcada": "Rendez-vous pris",
+  "Fechou negócio": "Affaire conclue",
+  "Fechou": "Conclu",
+  "Pedido pago": "Commande payée",
+  "Matriculado": "Inscrit",
+  "Não vai marcar": "Ne prendra pas rendez-vous",
+  "Desistiu": "A renoncé",
+  "Não fechou": "Non conclu",
+  "Não comprou": "N'a pas acheté",
+};
+
+/** Only the names that differ from the Brazilian ones; the rest read the same in Portugal. */
+const NOMES_PT_PT: Record<string, string> = {
+  "Novo contato": "Novo contacto",
+  "Entendendo o caso": "A perceber o caso",
+  "Entendendo o que procura": "A perceber o que procura",
+  "Entendendo o projeto": "A perceber o projeto",
+  "Entendendo a necessidade": "A perceber a necessidade",
+  "Tirando dúvidas": "A esclarecer dúvidas",
+  "Escolhendo o produto": "A escolher o produto",
+  "Escolhendo horário": "A escolher horário",
+  "Visitando imóveis": "A visitar imóveis",
+  "Fechando condições": "A fechar condições",
+  "Aguardando pagamento": "A aguardar pagamento",
+  "Negociando": "A negociar",
+};
+
+// Exhaustive by type: a language the registry promotes does not compile without its names here.
+const NOMES: Record<Exclude<Idioma, "pt-BR">, Record<string, string>> = {
+  en: NOMES_EN,
+  "pt-PT": NOMES_PT_PT,
+  es: NOMES_ES,
+  fr: NOMES_FR,
+};
+
 /** Preserves the pipeline's structure while presenting names in the reader's language. */
 export function localizarProposta(proposta: PropostaDeFunil, idioma: Idioma): PropostaDeFunil {
   if (idioma === "pt-BR") return proposta;
-  const mapa = idioma === "es" ? NOMES_ES : NOMES_EN;
+  const mapa = NOMES[idioma];
   return {
     ...proposta,
     nome: mapa[proposta.nome] ?? proposta.nome,

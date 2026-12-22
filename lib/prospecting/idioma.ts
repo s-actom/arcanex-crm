@@ -38,7 +38,6 @@ export async function idiomaDaOrganizacao(
  * `Record<Idioma, …>`: idioma novo no registro sem entrada aqui não compila.
  */
 export const IDIOMA_DA_CONVERSA: Record<Idioma, string> = {
-  en: "English",
   "pt-BR": "português do Brasil",
   // Ao MODELO, não à tela: "de Portugal" é o que evita o agente da campanha
   // tratar a lead portuguesa por "você" e escrever "contato" (#6017).

@@ -35,11 +35,25 @@ import {
  * quem não respondeu recebe a versão sem ele, e não uma inventada.
  */
 function ondeTrabalha(negocio: string, oQueFaz: string | undefined, idioma: Idioma): string {
-  if (!oQueFaz) return negocio;
-  if (idioma === "en") return `${negocio}, which is: ${oQueFaz}`;
-  if (idioma === "es") return `${negocio}, que es: ${oQueFaz}`;
-  return `${negocio}, que é: ${oQueFaz}`;
+  return oQueFaz ? `${negocio}, ${LIGACAO[idioma]}: ${oQueFaz}` : negocio;
 }
+
+// Exhaustive by type: a language the registry promotes does not compile without its text here.
+const LIGACAO: Record<Idioma, string> = {
+  en: "which is",
+  "pt-BR": "que é",
+  "pt-PT": "que é",
+  es: "que es",
+  fr: "qui est",
+};
+
+const NOME_PADRAO: Record<Idioma, string> = {
+  en: "AI Assistant",
+  "pt-BR": "Atendente IA",
+  "pt-PT": "Assistente de IA",
+  es: "Asistente de IA",
+  fr: "Assistant IA",
+};
 
 const PROMPT_BODIES: Record<Idioma, Record<PromptTemplate, (onde: string) => string>> = {
   en: {
@@ -65,6 +79,22 @@ const PROMPT_BODIES: Record<Idioma, Record<PromptTemplate, (onde: string) => str
       `Atiendes a los clientes de ${n}. Habla de forma objetiva, cordial y profesional. Ve al punto sin sonar frío y termina siempre indicando el próximo paso.`,
     support_minimal: (n) =>
       `Atiendes a los clientes de ${n}. Responde con frases cortas, pide solo lo necesario y llama a una persona del equipo en cuanto la duda supere tu alcance.`,
+  },
+  "pt-PT": {
+    ecommerce_friendly: (n) =>
+      `Atende os clientes de ${n}. Fale de forma calorosa e próxima, como alguém que gosta de ajudar. Cumprimente, perceba o que a pessoa precisa e ofereça opções claras. Confirme os detalhes antes de agir.`,
+    ecommerce_professional: (n) =>
+      `Atende os clientes de ${n}. Fale de forma objetiva, cordial e profissional. Vá direto ao assunto, sem parecer frio, e termine sempre por indicar o próximo passo.`,
+    support_minimal: (n) =>
+      `Atende os clientes de ${n}. Responda em frases curtas, peça apenas o necessário e chame uma pessoa da equipa assim que a dúvida ultrapassar o seu alcance.`,
+  },
+  fr: {
+    ecommerce_friendly: (n) =>
+      `Vous répondez aux clients de ${n}. Parlez de façon chaleureuse et proche, comme quelqu'un qui aime aider. Saluez, comprenez ce dont la personne a besoin et proposez des options claires. Confirmez les détails avant d'agir.`,
+    ecommerce_professional: (n) =>
+      `Vous répondez aux clients de ${n}. Parlez de façon objective, cordiale et professionnelle. Allez droit au but sans paraître froid et terminez toujours en indiquant la prochaine étape.`,
+    support_minimal: (n) =>
+      `Vous répondez aux clients de ${n}. Répondez par des phrases courtes, demandez seulement le nécessaire et appelez une personne de l'équipe dès que la question dépasse votre portée.`,
   },
 };
 
@@ -136,10 +166,7 @@ export async function createDefaultAgent(formData: FormData): Promise<CreateAgen
   }
 
   const raw = {
-    name: String(
-      formData.get("name") ||
-        (ctx.idioma === "en" ? "AI Assistant" : ctx.idioma === "es" ? "Asistente de IA" : "Atendente IA"),
-    ).trim(),
+    name: String(formData.get("name") || NOME_PADRAO[ctx.idioma]).trim(),
     prompt_template: String(formData.get("prompt_template") ?? "ecommerce_friendly"),
     regras_da_casa: String(formData.get("regras_da_casa") ?? "").trim() || undefined,
   };

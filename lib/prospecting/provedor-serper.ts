@@ -52,7 +52,6 @@ const MARCA = "serper:";
  * idioma novo no registro sem entrada aqui não compila.
  */
 const CONECTIVO: Record<Idioma, string> = {
-  en: "in",
   "pt-BR": "em",
   "pt-PT": "em",
   es: "en",
@@ -62,7 +61,6 @@ const CONECTIVO: Record<Idioma, string> = {
 
 /** O `hl` que a Serper entende para cada idioma da casa. */
 const HL: Record<Idioma, string> = {
-  en: "en",
   "pt-BR": "pt-br",
   // `pt-pt` existe no Google; sem a linha, a busca de uma organização portuguesa
   // sairia com `hl` brasileiro e traria o rótulo da empresa em pt-BR.

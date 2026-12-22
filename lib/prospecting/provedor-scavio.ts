@@ -59,7 +59,6 @@ const MARCA = "scavio:";
  * idioma novo no registro sem entrada aqui não compila.
  */
 const CONECTIVO: Record<Idioma, string> = {
-  en: "in",
   "pt-BR": "em",
   "pt-PT": "em",
   es: "en",
