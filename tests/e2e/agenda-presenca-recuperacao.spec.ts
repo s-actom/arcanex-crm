@@ -165,6 +165,8 @@ async function login(page: Page, email: string) {
   await page.context().clearCookies();
   await page.goto("/login");
   await page.getByLabel(/e-?mail/i).fill(email);
+  // O login é anônimo e segue o navegador: no describe em `en-US` ele sai em
+  // inglês desde que o `en` passou a ser servido.
   await page.getByLabel(/senha|password/i).fill(password);
   await page.getByRole("button", { name: /^(Entrar|Log in|Sign in)$/i }).click();
   await page.waitForURL(/\/app(?:\/|$)/, { timeout: 60000 });

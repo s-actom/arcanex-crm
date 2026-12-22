@@ -61,7 +61,10 @@ const MARCA = "scavio:";
 const CONECTIVO: Record<Idioma, string> = {
   en: "in",
   "pt-BR": "em",
+  "pt-PT": "em",
   es: "en",
+  en: "in",
+  fr: "à",
 };
 
 interface BuscaCodificada {
