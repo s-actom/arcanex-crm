@@ -44,7 +44,7 @@
 -- DELA e só acrescenta o turno: as 34 permissões, e o `configure` revalida o layout E o aceite juntos.
 --
 -- Histórico: estas mudanças nasceram como as propostas 0798 e 0800 do #3477 (26/10), nunca
--- aplicadas na `main`; a fonte original 0767 é de @webtecnica (commit 0d93c5489d). Esta migration
+-- aplicadas na `main`; a fonte original 0767 é de um contribuidor (commit 0d93c5489d). Esta migration
 -- as consolida com o número de hoje.
 --
 -- Idempotente: `create or replace`, `drop function if exists` da assinatura antiga, `add column if
