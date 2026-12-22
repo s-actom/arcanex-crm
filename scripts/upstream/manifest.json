@@ -1,0 +1,601 @@
+{
+  "about": "What this product changes in an origin release before merging it. Rules run in order. An origin address that `addresses.known` does not list is left as it is, for a person to decide. {ACCOUNT}, {HANDLES}, {FIRST}, {LAST} and {UNIX} are read from the origin tree. Expected counts live in counts.json and are written by normalize.py.",
+  "tokens": {
+    "account": {
+      "find": "github\\.com/([^/\\s]+)/",
+      "path": "^host[g]ator-setup-kit/install\\.sh$"
+    },
+    "people": {
+      "path": "^\\.all-contributorsrc$"
+    },
+    "credits": {
+      "path": "^CHANGELOG\\.md$",
+      "not_people": [
+        "Ana",
+        "BotFather",
+        "hono",
+        "lid",
+        "napi-rs"
+      ]
+    }
+  },
+  "prune": [
+    "^(evidence|curso(?!/(?:licao\\.ts|licoes/(?:follow-ups|webhooks)\\.json)$)|experiments|infra|loop|plan|tasks|triagem)/",
+    "^\\.changes/.+\\.md$",
+    "^docs/(assets|audits|decola-ai|deploy-host[g]ator|evidence|growth|handoffs?|plans|presentation|research|saas|stories|superpowers)/",
+    "^docs/(alertas-de-seguranca-triados|apostila-contribuidor|criadores|current-state|harness-audit|medir-acervo-waha|support-sessions|vendaval-[\\w-]+)\\.md$",
+    "^\\.(agents|claude)/skills/desk[c]omm-saas/",
+    "^(\\.all-contributorsrc|\\.mailmap|\\.github/FUNDING\\.yml|CONTRIBUTING\\.en\\.md|README\\.(en|es)\\.md|RELATORIO-W1-GATILHOS\\.md)$",
+    "^\\.github/workflows/(acolhida|agradecimento)\\.yml$",
+    "^scripts/agradecimento-no-merge\\.",
+    "^tests/shell/(deploy-host[g]ator-porta-ssh|guard-hooks-atualizados|hooks-nao-acusam-a-main|kit-host[g]ator-porta-ssh-restante|merge-auto-commit-passa-pelos-guards)\\.test\\.sh$",
+    "^tests/unit/(acolhida-nao-toca-no-fork|agradecimento-no-merge|as-extensoes-do-setup-dizem-o-mesmo|catalogo-de-ensaio-espelha-o-vocabulario|curso-tetos-do-supabase|evidencia-citada|evidencia-no-caminho-versionado|executor-proprio-so-roda-o-que-e-nosso|gatilho-dos-jobs-de-entrega|handoff-na-raiz-nao-volta|hooks-nao-acusam-o-merge-da-main|mailmap-so-com-prova|populacao-do-proximo-nnnn|projecao-conversador|release-chega-na-lp|sentry-comunidade-so-erro|triagem-termina-na-versao)\\.test\\.ts$"
+  ],
+  "owned": [
+    "README.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "CODE_OF_CONDUCT.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "ARCHITECTURE.md",
+    "SECURITY.md",
+    "VISION.md",
+    "docs/index.md",
+    "public/llms.txt",
+    ".github/PULL_REQUEST_TEMPLATE.md",
+    ".github/dependabot.yml",
+    ".github/ISSUE_TEMPLATE/bug_report.yml",
+    ".github/ISSUE_TEMPLATE/config.yml",
+    ".github/ISSUE_TEMPLATE/feature_request.yml"
+  ],
+  "paths": [
+    {
+      "find": "^curso/(?=licao\\.ts$|licoes/(?:follow-ups|webhooks)\\.json$)",
+      "put": "lib/assistente-gerencial/manual/"
+    },
+    {
+      "find": "^host[g]ator-setup-kit/comecar\\.sh$",
+      "put": "selfhost-kit/start.sh"
+    },
+    {
+      "find": "^host[g]ator-setup-kit/",
+      "put": "selfhost-kit/"
+    },
+    {
+      "find": "^\\.env\\.host[g]ator",
+      "put": ".env.selfhost"
+    },
+    {
+      "find": "waha-host[g]ator",
+      "put": "waha-selfhost"
+    },
+    {
+      "find": "^desinstalar_docker\\.sh$",
+      "put": "uninstall-docker.sh"
+    },
+    {
+      "find": "desk[c]omm",
+      "put": "arcanex"
+    }
+  ],
+  "verbatim": [
+    "^LICENSE$",
+    "^public/vendor/",
+    "^app/fonts/",
+    "^patches/",
+    "^pnpm-lock\\.yaml$",
+    "^docker/wacalls/"
+  ],
+  "restricted": [
+    {
+      "path": "^supabase/migrations/.*\\.sql$",
+      "rules": [
+        "sql-transaction-keys",
+        "sql-calendar-prefix",
+        "sql-comment-example"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "id": "manual-import",
+      "needs": [
+        "curso/"
+      ],
+      "find": "(?<=[\"'])@/curso/(?=licao[\"']|licoes/(?:follow-ups|webhooks)\\.json[\"'])",
+      "put": "@/lib/assistente-gerencial/manual/"
+    },
+    {
+      "id": "shell-word",
+      "needs": [
+        "desk"
+      ],
+      "find": "(?m)^(\\s*set_env_var \\\"\\$\\w+\\\" \\w+ )Desk[c]ommCRM$",
+      "put": "\\1\"Arcanex CRM\"",
+      "only": "\\.sh$"
+    },
+    {
+      "id": "home-repo",
+      "needs": [
+        "desk"
+      ],
+      "find": "/Users/{UNIX}/Desk[c]ommCRM(?:-\\w+)?",
+      "put": "<repo>"
+    },
+    {
+      "id": "home-slug",
+      "needs": [
+        "desk"
+      ],
+      "find": "-Users-{UNIX}-Desk[c]ommCRM",
+      "put": "-Users-dev-repo"
+    },
+    {
+      "id": "home",
+      "needs": [
+        "{UNIX}"
+      ],
+      "find": "/Users/{UNIX}(?=/)",
+      "put": "<home>"
+    },
+    {
+      "id": "owner-email",
+      "needs": [
+        "{FIRST}"
+      ],
+      "find": "(?i)\\b{FIRST}@(?![\\w.-]+\\.(?:test|example|invalid)\\b)[\\w-]+(?:\\.[\\w-]+)+",
+      "put": "contact@arcanexlabs.com"
+    },
+    {
+      "id": "owner-docs",
+      "needs": [
+        "{LAST}"
+      ],
+      "find": "\\b{FIRST} {LAST}\\b",
+      "put": "Arcanex CRM",
+      "only": "^docs/"
+    },
+    {
+      "id": "owner-name",
+      "needs": [
+        "{LAST}"
+      ],
+      "find": "\\b{FIRST} {LAST}\\b",
+      "put": "Cliente Exemplo",
+      "not": "^lib/ai/anonymize/"
+    },
+    {
+      "id": "owner-first-tests",
+      "needs": [
+        "{FIRST}"
+      ],
+      "find": "\\b{FIRST}\\b",
+      "put": "Miguel",
+      "only": "\\.(test|spec)\\.|^tests/|^scripts/lib/|^scripts/seed"
+    },
+    {
+      "id": "owner-first",
+      "needs": [
+        "{FIRST}"
+      ],
+      "find": "(?i)\\b{FIRST}\\b(?!(?:\\.\\w+)?@[\\w.-]+\\.(?:test|example|invalid)\\b)",
+      "put": "mantenedor",
+      "not": "^lib/ai/anonymize/"
+    },
+    {
+      "id": "owner-last",
+      "needs": [
+        "{LAST}"
+      ],
+      "find": "\\b{LAST}\\b",
+      "put": "Exemplo"
+    },
+    {
+      "id": "fork-pr",
+      "needs": [
+        "desk"
+      ],
+      "find": "(?i)\\b(?:{HANDLES})/desk[c]ommcrm#(\\d+)",
+      "put": "PR #\\1"
+    },
+    {
+      "id": "docs-names",
+      "needs": [
+        " "
+      ],
+      "find": "\\b(?:{NAMES})\\b",
+      "put": "Arcanex CRM contributors",
+      "only": "^docs/"
+    },
+    {
+      "id": "credit",
+      "needs": [
+        "@"
+      ],
+      "find": "((?:[Aa]chado|[Rr]elato|[Mm]edido|[Ii]deia|[Cc]rédito|PR #\\d+,?)(?: do desenho[^:\\n]{0,20}:|:| d[eo]| por| pelo)?[\\s#*/-]{1,6})@(?!BotFather)[A-Za-z][\\w-]{3,}",
+      "put": "\\1um contribuidor",
+      "not": "^supabase/"
+    },
+    {
+      "id": "credit-verb",
+      "needs": [
+        "@"
+      ],
+      "find": "@[A-Za-z][\\w-]{3,}(?= (?:relatou|apontou|achou|mediu|detalhou)\\b)",
+      "put": "um contribuidor"
+    },
+    {
+      "id": "handles",
+      "needs": [
+        "@"
+      ],
+      "find": "(?i)@(?<![\\w./]@)(?:{HANDLES}|(?:Dev|QA)Vivo|Maestro)(?![\\w-])",
+      "put": "um contribuidor"
+    },
+    {
+      "id": "kit-start-path",
+      "needs": [
+        "gator"
+      ],
+      "find": "host[g]ator-setup-kit/comecar",
+      "put": "selfhost-kit/start"
+    },
+    {
+      "id": "kit-start",
+      "needs": [
+        "comecar"
+      ],
+      "find": "(?<![\\w/-])comecar\\.sh",
+      "put": "start.sh"
+    },
+    {
+      "id": "kit",
+      "needs": [
+        "gator"
+      ],
+      "find": "host[g]ator-setup-kit",
+      "put": "selfhost-kit"
+    },
+    {
+      "id": "kit-env",
+      "needs": [
+        "gator"
+      ],
+      "find": "\\.env\\.host[g]ator",
+      "put": ".env.selfhost"
+    },
+    {
+      "id": "waha-runbook",
+      "needs": [
+        "gator"
+      ],
+      "find": "waha-host[g]ator",
+      "put": "waha-selfhost"
+    },
+    {
+      "id": "docker-uninstall",
+      "needs": [
+        "desinstalar_docker"
+      ],
+      "find": "desinstalar_docker",
+      "put": "uninstall-docker"
+    },
+    {
+      "id": "repo",
+      "needs": [
+        "desk"
+      ],
+      "find": "(?i){ACCOUNT}/desk[c]ommcrm",
+      "put": "s-actom/arcanex-crm"
+    },
+    {
+      "id": "repo-placeholder",
+      "needs": [
+        "desk"
+      ],
+      "find": "((?:SEU_USER|SEU_USUARIO|DONO_DESTE_REPO\\}|<[a-z-]+>)/)Desk[c]ommCRM",
+      "put": "\\1arcanex-crm"
+    },
+    {
+      "id": "clone-folder",
+      "needs": [
+        "desk"
+      ],
+      "find": "((?:\\.git|\\bcd) )Desk[c]ommCRM",
+      "put": "\\1arcanex-crm"
+    },
+    {
+      "id": "images",
+      "needs": [
+        "desk"
+      ],
+      "find": "desk[c]omm-(worker|scheduler|voice-agent)\\b",
+      "put": "arcanex-crm-\\1"
+    },
+    {
+      "id": "extension-host",
+      "needs": [
+        "desk"
+      ],
+      "find": "extensoes\\.desk[c]omm\\.com\\.br",
+      "put": "extensoes.arcanex.invalid",
+      "fixed": true
+    },
+    {
+      "id": "site-url",
+      "needs": [
+        "desk"
+      ],
+      "find": "https?://(?:www\\.)?desk[c]omm\\.com\\.br",
+      "put": "https://github.com/s-actom/arcanex-crm"
+    },
+    {
+      "id": "mail-domain",
+      "needs": [
+        "desk"
+      ],
+      "find": "@desk[c]omm\\.com\\.br",
+      "put": "@example.com"
+    },
+    {
+      "id": "site",
+      "needs": [
+        "desk"
+      ],
+      "find": "(?<![\\w@.-])(?:www\\.)?desk[c]omm\\.com\\.br",
+      "put": "github.com/s-actom/arcanex-crm"
+    },
+    {
+      "id": "subdomain",
+      "needs": [
+        "desk"
+      ],
+      "find": "\\.desk[c]omm\\.com\\.br",
+      "put": ".example.com"
+    },
+    {
+      "id": "community-url",
+      "needs": [
+        "automatik"
+      ],
+      "find": "https?://(?:lp-comunidade|club)\\.automa[t]iklabs\\.com\\.br",
+      "put": "https://github.com/s-actom/arcanex-crm/discussions"
+    },
+    {
+      "id": "landing",
+      "needs": [
+        "automatik"
+      ],
+      "find": "[\\w.-]*automa[t]iklabs\\.com\\.br",
+      "put": "github.com/s-actom/arcanex-crm"
+    },
+    {
+      "id": "ical-suffix",
+      "needs": [
+        "desk"
+      ],
+      "find": "\\\"desk[c]omm\\.app\\\"",
+      "put": "\"arcane.app\"",
+      "fixed": true
+    },
+    {
+      "id": "sentry-org",
+      "needs": [
+        "automatik"
+      ],
+      "find": "automa[t]ik-labs",
+      "put": "arcanex-crm"
+    },
+    {
+      "id": "app-domain",
+      "needs": [
+        "desk"
+      ],
+      "find": "desk[c]omm\\.app\\b",
+      "put": "arcanex-crm"
+    },
+    {
+      "id": "path-name",
+      "needs": [
+        "desk"
+      ],
+      "find": "(?<=[\\w~.>}]/)Desk[c]ommCRM|Desk[c]ommCRM(?=\\.git\\b|/[\\w.])",
+      "put": "ArcanexCRM"
+    },
+    {
+      "id": "compose-project",
+      "needs": [
+        "desk"
+      ],
+      "find": "desk[c]ommcrm(?=[-_](?:supabase|caddy|waha)|\\|caddy)|(?<=np_ok /root/ArcanexCRM  )desk[c]ommcrm|(?<=np_ok /root/desk[c]omm\\.crm )desk[c]ommcrm",
+      "put": "arcanexcrm",
+      "only": "^tests/shell/|/test-validators\\.sh$"
+    },
+    {
+      "id": "slug",
+      "needs": [
+        "desk"
+      ],
+      "find": "desk[c]ommcrm",
+      "put": "arcanex-crm"
+    },
+    {
+      "id": "product",
+      "needs": [
+        "desk"
+      ],
+      "find": "[Dd]esk ?[Cc]omm ?CRM",
+      "put": "Arcanex CRM"
+    },
+    {
+      "id": "voice",
+      "needs": [
+        "desk"
+      ],
+      "find": "Desk ?[V]oice",
+      "put": "Arcanex Voice"
+    },
+    {
+      "id": "calendar-prefix",
+      "needs": [
+        "desk"
+      ],
+      "find": "desk[c]ommapp",
+      "put": "arcaneapp",
+      "fixed": true
+    },
+    {
+      "id": "upper",
+      "needs": [
+        "desk"
+      ],
+      "find": "DESK[C]OMM",
+      "put": "ARCANEX"
+    },
+    {
+      "id": "title",
+      "needs": [
+        "desk"
+      ],
+      "find": "Desk ?[Cc]omm",
+      "put": "Arcanex"
+    },
+    {
+      "id": "lower",
+      "needs": [
+        "desk"
+      ],
+      "find": "desk[c]omm",
+      "put": "arcanex"
+    },
+    {
+      "id": "partner-vps-host",
+      "needs": [
+        "gator"
+      ],
+      "find": "host[g]ator-vps",
+      "put": "selfhost-vps"
+    },
+    {
+      "id": "partner-vps",
+      "needs": [
+        "gator"
+      ],
+      "find": "\\bVPS (?:d[ao] |n[ao] )?Host[Gg]ator\\b|\\bHost[Gg]ator VPS\\b",
+      "put": "VPS"
+    },
+    {
+      "id": "partner-upper",
+      "needs": [
+        "gator"
+      ],
+      "find": "HOST[G]ATOR",
+      "put": "SELFHOST"
+    },
+    {
+      "id": "partner-link",
+      "needs": [
+        "gator"
+      ],
+      "find": "https?://www\\.host[g]ator\\.com\\.br[^\\s\\\"')>]*",
+      "put": "https://github.com/s-actom/arcanex-crm"
+    },
+    {
+      "id": "partner",
+      "needs": [
+        "gator"
+      ],
+      "find": "\\bHost[Gg]ator\\b",
+      "put": "self-hosted VPS"
+    },
+    {
+      "id": "partner-lower",
+      "needs": [
+        "gator"
+      ],
+      "find": "host[g]ator",
+      "put": "selfhost"
+    },
+    {
+      "id": "account",
+      "needs": [
+        "{ACCOUNT}"
+      ],
+      "find": "(?i)\\b{ACCOUNT}\\b",
+      "put": "s-actom"
+    },
+    {
+      "id": "unix-name",
+      "needs": [
+        "{UNIX}"
+      ],
+      "find": "(?i)\\b{UNIX}\\b",
+      "put": "s-actom"
+    },
+    {
+      "id": "sql-comment-example",
+      "needs": [
+        "desk"
+      ],
+      "find": "\\(\\\"desk[c]omm\\\", o nome da empresa\\)",
+      "put": "(\"empresa\", o nome da empresa)",
+      "only": "^supabase/migrations/.*\\.sql$",
+      "fixed": true
+    },
+    {
+      "id": "sql-transaction-keys",
+      "needs": [
+        "desk"
+      ],
+      "find": "(?<![\\w-])desk[c]omm\\.(?=[a-z]+_)",
+      "put": "arcanex.",
+      "only": "^supabase/migrations/.*\\.sql$"
+    },
+    {
+      "id": "sql-calendar-prefix",
+      "needs": [
+        "desk"
+      ],
+      "find": "desk[c]ommapp",
+      "put": "arcaneapp",
+      "only": "^supabase/migrations/(202612(0[89]|[123]\\d)|202[7-9]).*\\.sql$"
+    }
+  ],
+  "addresses": {
+    "needs": [
+      "desk",
+      "automatik"
+    ],
+    "find": "(?i)(?:[\\w-]+\\.)*(?:desk[c]omm|automa[t]iklabs)\\.com\\.br|(?:github\\.com|githubusercontent\\.com|ghcr\\.io)[/:][^/\\\"'\\s?]+/desk[c]omm[\\w-]*",
+    "known": "(?i)(?:(?:www|crm|app|waha|extensoes|extensions)\\.)?desk[c]omm\\.com\\.br|(?:(?:lp-comunidade|club|desk[c]omm)\\.)?automa[t]iklabs\\.com\\.br|[\\w.]+[/:](?:{ACCOUNT}|{HANDLES}|desk[c]omm(?:crm)?|[^\\w\\s]+|\\$\\{\\w+\\}|SEU_USER|SEU_USUARIO|alguem|contrib|exemplo|up|x)/desk[c]omm[\\w-]*"
+  },
+  "residue": {
+    "needs": [
+      "desk",
+      "gator",
+      "automatik",
+      "{ACCOUNT}",
+      "{UNIX}",
+      "{LAST}"
+    ],
+    "find": "(?i)desk[ _-]?comm|desk[ _-]?labs|desk ?voice|host[ _-]?gator|automa[t]ik|{ACCOUNT}|{UNIX}|\\b{LAST}\\b",
+    "allow": [
+      {
+        "path": "^supabase/migrations/.*\\.sql$",
+        "line": "^\\s*--|desk[c]ommapp|X-Desk[c]omm",
+        "why": "applied migrations keep their text; comments never reach a user"
+      },
+      {
+        "path": "^LICENSE$",
+        "line": "",
+        "why": "licence text is never rewritten"
+      },
+      {
+        "path": "^(docker-compose\\.prod\\.yml|docs/specs/18-spec-voice-calls-wacalls\\.md|lib/wacalls/motivo-do-pareamento\\.ts)$",
+        "line": "(?i)wacalls|desk[l]abs",
+        "why": "attribution of an MIT component; the product replaces the image with its own"
+      }
+    ]
+  }
+}

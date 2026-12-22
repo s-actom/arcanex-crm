@@ -71,3 +71,9 @@ supabase/migrations/MANIFEST.md merge=union
 # texto é normalizado. Os blobs JÁ estão em LF, então isto não reescreve
 # arquivo nenhum: muda apenas o que o checkout entrega.
 * text=auto eol=lf
+
+# ─── Catalogues merge by key ─────────────────────────────────────────────────
+#
+# Both sides add phrases all over these files. The driver is only registered by
+# scripts/upstream/bring.sh; without it git falls back to the ordinary line merge.
+lib/i18n/traducoes/*.json merge=arcanex-catalogue
