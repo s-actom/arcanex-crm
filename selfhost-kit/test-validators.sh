@@ -2138,7 +2138,7 @@ montar_vps() {
   # de qualquer mensagem — e todo cenario reporta "o update.sh nao chegou ao
   # banco / ao fim / ao up -d", que le como defeito do produto e e cenario faltando.
   cp install.sh update.sh backup.sh _common.sh _manifestos.sh _i18n.sh _backup-schedule.sh scheduled-backup.sh marca-emails.sh manutencao.sh "$raiz/"
-  cp _fecho-do-restauro.sql "$raiz/"
+  cp _fecho-do-restauro.sql _senha-do-banco.sh _permissoes-da-copia.sql "$raiz/"
   cp -R manutencao "$raiz/"
   : > "$VPS_PROJ/docker-compose.prod.yml"
   cat > "$raiz/bin/docker"

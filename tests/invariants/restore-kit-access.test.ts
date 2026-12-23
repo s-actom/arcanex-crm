@@ -149,4 +149,36 @@ describe.skipIf(!container)("backup and restore SQL against a real database", ()
       || has_function_privilege('authenticated','public.operator_fn()','execute')::text
       || has_table_privilege('authenticated','public.contacts','select')::text`)).toBe("falsefalsetrue");
   }, 120000);
+
+  it("lists only the policies the product does not declare, however the baseline writes them", () => {
+    psql("kit_access", `drop schema public cascade; create schema public;
+      create table public.contacts(id int);
+      create policy plain_name on public.contacts using (true);
+      create policy "Quoted name" on public.contacts using (true);
+      create policy operator_policy on public.contacts using (true);
+      create policy tenant_isolation_contacts_all on public.contacts using (true);`);
+    const project = mkdtempSync(join(tmpdir(), "kit-list-"));
+    mkdirSync(join(project, "supabase"));
+    writeFileSync(join(project, "supabase/baseline.sql"), `CREATE TABLE public.contacts (id int);
+create policy plain_name on public.contacts using (true);
+CREATE POLICY "Quoted name" ON "public"."contacts" USING (true);
+execute format('create policy tenant_isolation_%s_all on public.%I for all', r.relname, r.relname);
+`);
+    try {
+      const output = execFileSync("bash", ["-c", `
+        set -euo pipefail
+        source "${kit}/_common.sh"
+        eval "$(sed -n '/^nomes_do_produto() {/,/^}/p;/^listar_o_que_o_produto_nao_declara() {/,/^}/p' "${kit}/restore.sh")"
+        pg_container() { while [ "$1" != psql ]; do shift; done; shift 2
+          docker exec -i "$TEST_DB_CONTAINER" psql -U postgres -d kit_access "$@"; }
+        url_do_restore() { echo unused; }
+        PROJECT_DIR="$1"; listar_o_que_o_produto_nao_declara`, "_", project], { encoding: "utf8" });
+      expect(output).toContain("operator_policy");
+      expect(output).not.toContain("plain_name");
+      expect(output).not.toContain("Quoted name");
+      expect(output).not.toContain("tenant_isolation_contacts_all");
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  }, 120000);
 });

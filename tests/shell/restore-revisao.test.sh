@@ -148,7 +148,7 @@ check "K22: leftovers of a killed run go away" test ! -e "$stale"
 
 echo "a dump that does not end is never published"
 fresh; mkdir -p "$WORK/gzip-cuts"; real_gzip="$(command -v gzip)"
-printf '#!/bin/sh\ncase "$1" in -*) exec %s "$@" ;; esac\nhead -n 2 | %s\n' "$real_gzip" "$real_gzip" > "$WORK/gzip-cuts/gzip"; chmod +x "$WORK/gzip-cuts/gzip"
+printf '#!/bin/sh\ncase "$1" in -*) exec %s "$@" ;; esac\n{ head -n 2; cat >/dev/null; } | %s\n' "$real_gzip" "$real_gzip" > "$WORK/gzip-cuts/gzip"; chmod +x "$WORK/gzip-cuts/gzip"
 check "exits non-zero" test "$(backup PATH="$WORK/gzip-cuts:$PATH")" != 0
 check "leaves no dump" test -z "$(find "$BK" -name '*db-*')"
 check "update.sh asks for the closed-door copy" contains "$KIT/update.sh" 'BACKUP_COM_ACESSO_PENDENTE=1 BACKUP_ESPERA_LOCK=300 bash "$KIT_DIR/backup.sh"'
