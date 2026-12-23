@@ -37,6 +37,8 @@ let linha: Record<string, string | null> | null = null;
 let erroDaLeitura: { code: string; message: string } | null = null;
 let usuario: { is_platform_admin: boolean; idioma: "pt-BR" } | null = null;
 
+// The page asks the platform guard by itself; mfa-session-screens.test.tsx covers it.
+vi.mock("@/lib/auth/requirePlatformAdmin", () => ({ requirePlatformAdmin: async () => ({}) }));
 vi.mock("@/lib/auth/server", () => ({ loadAuthUser: async () => usuario }));
 
 vi.mock("@/lib/supabase/admin", () => ({

@@ -28,6 +28,8 @@ const SENHA_EM_CLARO = "senha-do-smtp-que-nao-pode-vazar";
 let usuario: { is_platform_admin: boolean; idioma: "pt-BR" } | null = null;
 let config: Record<string, unknown>;
 
+// The page asks the platform guard by itself; mfa-session-screens.test.tsx covers it.
+vi.mock("@/lib/auth/requirePlatformAdmin", () => ({ requirePlatformAdmin: async () => ({}) }));
 vi.mock("@/lib/auth/server", () => ({ loadAuthUser: async () => usuario }));
 // `importOriginal` de propósito: a action de salvar importa constantes do MESMO
 // módulo, e um mock que só devolve `getSmtpConfig` apaga os outros exports
