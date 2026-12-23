@@ -12961,6 +12961,8 @@ export const DICIONARIO: Traducoes = {
   "Pedido aberto.": { es: "Solicitud abierta." },
   "Este contato já foi anonimizado.": { es: "Este contacto ya fue anonimizado." },
   "Já existe um pedido aberto deste tipo para este contato.": { es: "Ya hay una solicitud abierta de este tipo para este contacto." },
+  "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar": { es: "Documento no válido: use al menos dos cifras para que la búsqueda lo encuentre" },
+  "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar: ": { es: "Documento no válido: use al menos dos cifras para que la búsqueda lo encuentre: " },
   "Relatório de exportação disponível (a ligação expira em {horas} h).": {
     es: "Informe de exportación disponible (el enlace expira en {horas} h).",
   },

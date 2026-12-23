@@ -18123,5 +18123,7 @@
   "Abrir pedido": "Open request",
   "Pedido aberto.": "Request opened.",
   "Este contato já foi anonimizado.": "This contact has already been anonymized.",
-  "Já existe um pedido aberto deste tipo para este contato.": "There is already an open request of this type for this contact."
+  "Já existe um pedido aberto deste tipo para este contato.": "There is already an open request of this type for this contact.",
+  "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar": "Invalid document: use at least two digits so that search can find it",
+  "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar: ": "Invalid document: use at least two digits so that search can find it: "
 }

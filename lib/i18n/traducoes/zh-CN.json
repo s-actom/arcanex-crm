@@ -6264,5 +6264,7 @@
   "Abrir pedido": "提交请求",
   "Pedido aberto.": "请求已创建。",
   "Este contato já foi anonimizado.": "该联系人已被匿名化。",
-  "Já existe um pedido aberto deste tipo para este contato.": "该联系人已有同类型的未完成请求。"
+  "Já existe um pedido aberto deste tipo para este contato.": "该联系人已有同类型的未完成请求。",
+  "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar": "证件无效：请至少使用两位数字，以便搜索能找到",
+  "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar: ": "证件无效：请至少使用两位数字，以便搜索能找到："
 }

@@ -11783,5 +11783,7 @@
   "Abrir pedido": "Talebi aç",
   "Pedido aberto.": "Talep açıldı.",
   "Este contato já foi anonimizado.": "Bu kişi zaten anonimleştirildi.",
-  "Já existe um pedido aberto deste tipo para este contato.": "Bu kişi için bu türde açık bir talep zaten var."
+  "Já existe um pedido aberto deste tipo para este contato.": "Bu kişi için bu türde açık bir talep zaten var.",
+  "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar": "Geçersiz belge: aramanın bulabilmesi için en az iki rakam kullanın",
+  "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar: ": "Geçersiz belge: aramanın bulabilmesi için en az iki rakam kullanın: "
 }

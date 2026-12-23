@@ -537,11 +537,12 @@ export const PAIS_GENERICO: CodigoDePais = "XX";
 const DOCUMENTO_GENERICO: DocumentoDoTitular = {
   rotulo: "Documento",
   exemplo: "Número do documento",
-  regra: "texto livre, sem validação de dígito",
-  mensagemInvalido: "Documento inválido",
+  regra: "texto livre com pelo menos dois algarismos, sem validação de dígito",
+  mensagemInvalido: "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar",
   confereDigito: false,
   apelidosDoCabecalho: ["documento", "identidade", "bilhete", "nif"],
-  valida: (valor) => valor.trim().length > 0,
+  // Two digits is what the contact search needs to look a document up (E08).
+  valida: (valor) => (valor.match(/\p{N}/gu)?.length ?? 0) >= 2,
   normaliza: (valor) => valor.trim(),
 };
 
