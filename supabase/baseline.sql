@@ -99631,7 +99631,7 @@ end; $$;
 revoke all on function public.fn_agencia_criar_cliente_regiao(uuid,uuid,text,text,jsonb) from public,anon;
 grant execute on function public.fn_agencia_criar_cliente_regiao(uuid,uuid,text,text,jsonb) to authenticated;
 
--- ---- companies whose region nobody chose yet (idioma, migration 9831) ----
+-- ---- companies whose region nobody chose yet (idioma, migration 9833) ----
 -- Existing companies get `false`: they are never touched. Only rows inserted from now on start
 -- undecided, and the first write of the region, even with the same value, ends it.
 alter table public.organizations add column if not exists region_undecided boolean not null default false;
