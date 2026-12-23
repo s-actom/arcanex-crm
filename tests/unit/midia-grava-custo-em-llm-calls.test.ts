@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ModuloDeTranscricao from "@/lib/messaging/media/transcription";
 
+// OpenAI serves `whisper-1` until 2027-02-26; from then on the replacement is asked for. The day is fixed.
+vi.setSystemTime(new Date("2026-12-23T12:00:00Z"));
+
 /**
  * Visão e transcrição do worker de mídia saíam pagas e não deixavam linha em
  * `llm_calls` — a tabela que a tela de uso, Execuções e o teto de orçamento
@@ -347,7 +350,7 @@ describe("worker de mídia: chamada paga grava em llm_calls", () => {
       organization_id: "org1",
       purpose: PONTO_TRANSCRICAO_DE_AUDIO,
       provider: "openai",
-      model: "gpt-transcribe",
+      model: "whisper-1",
       input_tokens: 0,
       output_tokens: 0,
       cost_cents: null,
@@ -400,7 +403,7 @@ describe("worker de mídia: chamada paga grava em llm_calls", () => {
     expect(llmCallsInsertMock).toHaveBeenCalledTimes(1);
     expect(llmCallsInsertMock.mock.calls[0]![0]).toMatchObject({
       origem_da_escolha: "padrao_openai_compativel",
-      model: "gpt-transcribe",
+      model: "whisper-1",
       cost_cents: 0.3,
     });
   });

@@ -25,7 +25,7 @@ step "$(t "Removendo fatores MFA")"
 # fn_end_user_sessions also refuses the access already issued, from the moment it
 # writes down: that moment is what the check looks for.
 corte="$(psql_run -q -At -v email="$EMAIL" <<'SQL' | tail -n 1
-select to_regprocedure('public.fn_end_user_sessions(uuid)') is not null as cuts \gset
+select to_regproc('public.fn_end_user_sessions') is not null as cuts \gset
 begin;
 \if :cuts
 select public.fn_end_user_sessions(id) from auth.users where lower(email) = lower(:'email');

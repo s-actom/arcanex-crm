@@ -16,6 +16,7 @@ import { PIPE, authOk, funil, makeDb } from "@/tests/helpers/stages-db-double";
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 
 beforeEach(() => vi.clearAllMocks());

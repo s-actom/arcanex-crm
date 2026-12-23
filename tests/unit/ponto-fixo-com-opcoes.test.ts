@@ -91,7 +91,7 @@ describe("validarBinding — ponto fixo com menu", () => {
     const r = validarBinding({
       pontoId: "transcricao_de_audio",
       provider: "openai",
-      modelo: conhecido("gpt-transcribe"),
+      modelo: conhecido("whisper-1"),
     });
     expect(r.ok).toBe(true);
   });
@@ -123,7 +123,7 @@ describe("validarBinding — ponto fixo com menu", () => {
     const r = validarBinding({
       pontoId: "transcricao_de_audio",
       provider: "openai",
-      modelo: conhecido("gpt-transcribe"),
+      modelo: conhecido("whisper-1"),
     });
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.avisos).toEqual([]);

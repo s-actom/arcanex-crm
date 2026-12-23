@@ -13,6 +13,9 @@ import type * as ModuloDeEnv from "@/lib/env";
 
 import { requireRole } from "@/lib/auth/require-role";
 
+// OpenAI serves `whisper-1` until 2027-02-26; from then on the replacement is asked for. The day is fixed.
+vi.setSystemTime(new Date("2026-12-23T12:00:00Z"));
+
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
@@ -105,9 +108,9 @@ function comTranscricaoNoEnv(t: { model: string; apiKey?: string; baseUrl?: stri
 }
 
 describe("GET /api/v1/ai/providers — modelo de transcrição em vigor", () => {
-  it("sem TRANSCRIPTION_MODEL, anuncia gpt-transcribe — o de sempre", async () => {
+  it("sem TRANSCRIPTION_MODEL, anuncia whisper-1 — o de sempre", async () => {
     comTranscricaoNoEnv({ model: "" });
-    expect(modeloDo(await pontos(), "transcricao_de_audio")).toBe("gpt-transcribe");
+    expect(modeloDo(await pontos(), "transcricao_de_audio")).toBe("whisper-1");
   });
 
   it("com TRANSCRIPTION_MODEL, anuncia o modelo do .env — e só no ponto de transcrição", async () => {
@@ -119,9 +122,9 @@ describe("GET /api/v1/ai/providers — modelo de transcrição em vigor", () => 
     expect(outros.map((p) => p.efetivo.modelId)).not.toContain("gpt-transcribe");
   });
 
-  it("modelo de outro serviço (BASE_URL sem API_KEY) não é o que roda: anuncia gpt-transcribe", async () => {
+  it("modelo de outro serviço (BASE_URL sem API_KEY) não é o que roda: anuncia whisper-1", async () => {
     comTranscricaoNoEnv({ model: "whisper-large-v3", baseUrl: "https://api.groq.com/openai/v1" });
-    expect(modeloDo(await pontos(), "transcricao_de_audio")).toBe("gpt-transcribe");
+    expect(modeloDo(await pontos(), "transcricao_de_audio")).toBe("whisper-1");
   });
 });
 

@@ -38,7 +38,7 @@ import { logger } from "@/lib/logger";
 import { AVISO_DO_MATERIAL, delimitarMaterial } from "@/lib/ai/knowledge/nao-confiavel";
 import { QUADRO_DE_SILENCIO } from "./linha-viva";
 import { SessionGate } from "./session-gate";
-import { codeOnly, errorSummary } from "./error-summary";
+import { codeOnly, errorSummary } from "@/lib/voip/error-summary";
 import { noticeAudio, type VoiceFailure } from "./voice-failure";
 import {
   AVISO_DESPEDIR,

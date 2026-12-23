@@ -2,6 +2,7 @@ import { guardServiceEffect } from "@/lib/atendimento/fronteira-server";
 import { currentExecutionBoundary } from "@/lib/atendimento/fronteira-server";
 import { atualizarFontesDoServico } from "@/lib/agenda/servicos/consulta";
 import { execucaoDoServico, reciboDoServico, rpcDoServico } from "@/lib/agenda/servicos/escrita";
+import { emitirDepoisDeAutorizado } from "@/lib/events/emitir-depois-de-autorizado";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { randomUUID } from "node:crypto";
 import type { Json } from "@/lib/database.types";
@@ -1747,7 +1748,7 @@ async function fecharOLaco(
       : null;
     const leadIds = await leadIdsDoCompromisso(supabase, ctx, args.appointmentId, leadId);
 
-    const { error } = await supabase.rpc("emit_event", {
+    const { error } = await emitirDepoisDeAutorizado(supabase, {
       p_organization_id: ctx.organization_id,
       p_event_type: args.gatilho,
       p_entity_kind: ENTIDADE_DO_AGENDAMENTO,

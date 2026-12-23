@@ -18,6 +18,7 @@
 
 import WebSocket from "ws";
 
+import { errorSummary } from "./error-summary";
 import { NUMERO_DE_DESTINO, normalizarNumeroDeDestino } from "./numero-de-destino";
 
 const ARI_URL = process.env.ARI_URL!;
@@ -187,19 +188,25 @@ export type AriEventHandler = (event: AriEvent) => void | Promise<void>;
 
 export function connectAriEvents(onEvent: AriEventHandler): WebSocket {
   const wsUrl = `${process.env.ARI_WS_URL}?app=${ARI_APP}&api_key=${ARI_USERNAME}:${ARI_PASSWORD}&subscribeAll=true`;
-  const ws = new WebSocket(wsUrl);
+  let ws: WebSocket;
+  try {
+    ws = new WebSocket(wsUrl);
+  } catch (err) {
+    // The original quotes the whole address, password included, and nobody catches this one: it is printed.
+    throw new Error(`ARI_WS_URL does not open: ${errorSummary(err)}`);
+  }
 
   ws.on("message", (raw) => {
     try {
       const event = JSON.parse(raw.toString());
       void onEvent(event);
     } catch (err) {
-      console.error("[ari] evento inválido:", err);
+      console.error(`[ari] evento inválido: ${errorSummary(err)}`);
     }
   });
 
   ws.on("close", () => console.warn("[ari] websocket fechado — reconectar via supervisor do worker"));
-  ws.on("error", (err) => console.error("[ari] erro de websocket:", err));
+  ws.on("error", (err) => console.error(`[ari] erro de websocket: ${errorSummary(err)}`));
 
   return ws;
 }
