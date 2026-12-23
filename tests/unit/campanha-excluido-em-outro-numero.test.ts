@@ -12,8 +12,12 @@ function banco(linhas: Record<string, Record<string, unknown>[]>) {
         select: () => q,
         eq: (c: string, v: unknown) => (filtros.push((l) => l[c] === v), q),
         in: (c: string, v: unknown[]) => (filtros.push((l) => v.includes(l[c])), q),
-        then: (ok: (r: unknown) => unknown) =>
-          ok({ data: (linhas[tabela] ?? []).filter((l) => filtros.every((f) => f(l))), error: null }),
+        order: () => q,
+        range: () => q,
+        then: (ok: (r: unknown) => unknown) => {
+          const data = (linhas[tabela] ?? []).filter((l) => filtros.every((f) => f(l)));
+          return ok({ data, count: data.length, error: null });
+        },
       };
       return q;
     },
