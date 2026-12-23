@@ -103,7 +103,10 @@ function client(kind: "admin" | "session") {
         : { data: null, error: null };
     },
     storage,
-    auth: { getUser: async () => ({ data: { user: { id: VENDEDOR } }, error: null }) },
+    auth: {
+      getUser: async () => ({ data: { user: { id: VENDEDOR } }, error: null }),
+      admin: { getUserById: async () => ({ data: { user: null }, error: null }) },
+    },
   };
 }
 

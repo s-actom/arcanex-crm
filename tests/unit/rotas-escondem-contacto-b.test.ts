@@ -15,6 +15,8 @@ const ID_DA_CONVERSA = "44444444-4444-4444-8444-444444444444";
 const sessaoDoSetup = vi.fn(async () => ({ pode: true }));
 const inscreverNoFluxo = vi.fn(async () => ({ ok: true, enrollment: { id: "f1" } }));
 const garantirConversa = vi.fn(async () => ID_DA_CONVERSA);
+const criarNegocio = vi.fn(async () => ({ id: "l1" }));
+vi.mock("@/app/api/v1/leads/_handler", () => ({ createLeadHandler: criarNegocio }));
 vi.mock("@/lib/carteira/posse", () => ({ conferirPosse: sessaoDoSetup, respostaDaPosse: () => new Response(null, { status: 403 }) }));
 vi.mock("@/lib/followup/enroll", () => ({ enrollFollowupFlow: inscreverNoFluxo }));
 vi.mock("@/lib/automation/start-conversation", () => ({
@@ -302,5 +304,25 @@ describe("the load of each attendant", () => {
   it("counts as before with the option off", async () => {
     mundo.restricted = false;
     await expect(carga()).resolves.toBe(1);
+  });
+});
+
+describe("POST /leads in the own-contacts mode", () => {
+  const criar = async () => {
+    mundo.admin.organizations = [{ id: ORG, settings: { visibility_mode: "own" } }];
+    mundo.admin.contacts = [{ id: ID }];
+    const { POST } = await import("@/app/api/v1/leads/route");
+    return (await POST(pedido("POST", { contact_id: ID, pipeline_id: ID, stage_id: ID, title: "Deal" }))).status;
+  };
+
+  it("answers a hidden contact as not found, without saying it has an owner", async () => {
+    await expect(criar()).resolves.toBe(404);
+    expect(criarNegocio).not.toHaveBeenCalled();
+  });
+
+  it("goes on as before with the option off", async () => {
+    mundo.restricted = false;
+    await criar();
+    expect(criarNegocio).toHaveBeenCalledOnce();
   });
 });
