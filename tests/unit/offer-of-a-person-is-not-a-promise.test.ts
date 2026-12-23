@@ -21,6 +21,23 @@ const OFFERS = [
   "Je ne vois pas votre commande, puis-je demander à quelqu'un de l'équipe de vérifier ?",
   "Bu bilgiye sahip değilim. Talebinizi ekibimize iletmemi ister misiniz?",
   "我这边没有这个信息。需要我帮您转接人工客服吗？",
+  // What was looked at, or what is missing, is not what somebody will do.
+  "Oi, Alex. Entendo a preocupação, já que era para ter chegado ontem. Não tenho aqui a informação sobre o pedido 4821. Quer que eu passe para alguém da equipe verificar?",
+  "Já procurei o pedido e ele não aparece aqui. Quer que eu passe para alguém verificar?",
+  "Verifiquei no sistema e não achei o seu cadastro. Posso passar para a equipe ver isso?",
+  "Estou sem acesso às entregas por aqui. Quer que alguém da equipe dê uma olhada?",
+  "Fico sem essa informação daqui — quer que eu chame alguém da equipe agora?",
+  "O prazo já passou; quer que eu peça para a equipe conferir o que houve?",
+  "Consultei a agenda e está sem horários hoje - posso pedir para alguém da equipe te ligar?",
+  "Encontrei dois pedidos no seu nome. Quer que eu encaminhe para a equipe verificar qual atrasou? 😊",
+  "Já vi que a morada está certa; prefere que chame um colega?",
+  "I checked, and I don't have stock information here - shall I ask a colleague to confirm?",
+  "Before I pass this to our team, could you tell me your order number?",
+  "Lo siento, ya tendría que haber llegado — ¿quiere que avise a un compañero?",
+  "Antes de pasar tu caso al equipo, ¿me dices el número de pedido?",
+  "J'ai regardé, le stock n'est pas indiqué ; puis-je demander à un collègue de vérifier ?",
+  "Bu bilgi bende yok — ekibimize sorayım mı?",
+  "我可以请同事确认，您需要吗？",
 ];
 const PROMISES = [
   "Vou passar para alguém da equipe. Mais alguma coisa?",
@@ -39,6 +56,26 @@ const PROMISES = [
   "Talebinizi ekibimize iletiyorum, başka bir sorunuz var mı?",
   "我帮您转接人工客服。还有其他问题吗？",
   "我帮您转接人工客服，好吗？",
+  // A dash, a semicolon or an opening mark parts them as a comma does.
+  "Vou passar para alguém da equipe — mais alguma coisa?",
+  "Não achei o pedido; vou pedir para a equipe verificar. Quer saber mais alguma coisa?",
+  "I'll pass this on to our team - anything else?",
+  "I'll pass this on to our team — is there anything else I can help with?",
+  "Voy a pasar tu consulta al equipo ¿algo más?",
+  "Voy a pedir a alguien del equipo que lo revise - ¿te parece?",
+  "Je transmets votre demande à un collègue — autre chose ?",
+  "Talebinizi ekibimize iletiyorum — başka bir sorunuz var mı?",
+  "我帮您转接人工客服——还有其他问题吗？",
+  "Before I forget, I'll pass this on to our team, anything else?",
+  // The sentence before the offer says what will be done, whatever the verb.
+  "Já falei com eles. Quer que eu fale com a equipe de novo?",
+  "Vou resolver isso. Quer que eu chame alguém da equipe?",
+  // Said in passing, while something else is asked.
+  "Pode dar-me o número da encomenda enquanto chamo um colega?",
+  "Could you share your order number while I get a colleague to look into it?",
+  "¿Me das el número de pedido mientras aviso a un compañero?",
+  "Pouvez-vous me donner votre numéro pendant que je transmets la demande à l'équipe ?",
+  "Quer que eu passe para o gerente, que te liga ainda hoje?",
 ];
 
 describe("an offer of a person is not a promise of one", () => {

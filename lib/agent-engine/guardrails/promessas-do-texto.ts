@@ -32,6 +32,8 @@ const frases = (texto: string): string[] =>
       normal(linha)
         .replace(/\p{Extended_Pictographic}/gu, ' ')
         .replace(/(?<=\p{L})-(?=\p{L})/gu, ' ')
+        // A dash, and the mark that opens a question, part the clauses as a comma does.
+        .replace(/\s*[—–]+\s*|\s-\s|(?<=[\p{L}\p{N}] )¿/gu, ', ')
         .replace(/[¡¿"“”«»*_]/g, '')
         .split(/(?<=[.!?…;:])\s+|(?<=[。！？；])/u),
     )
@@ -81,7 +83,7 @@ const PASSAGENS: readonly Passagem[] = [
       String.raw`${DETERMINANTE_PT}(?:colegas?|equip[ae]s?|time|funcionari[oa]s?|colaborador(?:a|es|as)?|responsave(?:l|is)|gerentes?|gestor(?:a|es)?|supervisor(?:a|es)?|encarregad[oa]s?|assistentes? human[oa]s?|atendentes?|operador(?:a|es)?|especialistas?|consultor(?:a|es)?|comercia(?:l|is)|departamento|set?c?tor|apoio(?: ao cliente)?|suporte|gerencia|direcao|administracao|contabilidade|financeiro|chefes?|chefia|patrao|don[oa]s?|proprietari[oa]s?|pessoal (?:d\S+)|pessoa (?:responsavel|encarregada|que trata|certa))`,
     ),
     entrego: ou(
-      String.raw`(?:vou|vamos|irei|iremos|estou|estamos|to|deix[ae] (?:me|eu)|me deix[ae]|preciso|precisamos|ten(?:ho|emos)|fico de|terei) ${ate(3)}(?:chamar|pedir|passar|transferir|encaminhar|reencaminhar|enviar|transmitir|contacta?r|avisar|informar|acionar|escalar|partilhar|colocar|por|direcionar|repassar|comunicar|notificar|solicitar|reportar|deixar|entregar|confiar|alertar|perguntar|consultar|dar conhecimento|precisar)`,
+      String.raw`(?:vou|vamos|irei|iremos|acab(?:o|ei|amos) de|estou|estamos|to|deix[ae] (?:me|eu)|me deix[ae]|preciso|precisamos|ten(?:ho|emos)|fico de|terei) ${ate(3)}(?:chamar|pedir|passar|transferir|encaminhar|reencaminhar|enviar|transmitir|contacta?r|avisar|informar|acionar|escalar|partilhar|colocar|por|direcionar|repassar|comunicar|notificar|solicitar|reportar|deixar|entregar|confiar|alertar|perguntar|consultar|dar conhecimento|precisar)`,
       String.raw`(?:vou|vamos|irei|estou|preciso|precisamos|ten(?:ho|emos)|deix[ae] (?:me|eu)) ${ate(3)}(?:falar|confirmar|verificar|ver|validar|conferir|esclarecer|tratar|articular) ${ate(6)}(?:com|junto d[aeo]s?)`,
       '(?:passo|transmito|encaminho|reencaminho|transfiro|chamo|peco|aviso|contacto|aciono|escalo|repasso|comunico|notifico|coloco|direciono|reporto|deixo|confio|preciso(?! que)|dei conhecimento|passei|transmiti|encaminhei|reencaminhei|transferi|chamei|pedi|avisei|contactei|acionei|notifiquei|reportei|deixei|repassei)',
       String.raw`(?:foi|fica|ficou|sera|segue|seguiu) (?:\S+ )?(?:(?:enviad|encaminhad|reencaminhad|transmitid|passad|transferid|reportad)[oa]s?|entregue|para)`,
@@ -128,7 +130,7 @@ const PASSAGENS: readonly Passagem[] = [
       'administracion',
     ),
     entrego: ou(
-      String.raw`(?:voy a|vamos a|dej[ae]me|dej[ae] que|permit[ae]me|estoy|estamos|tengo que|tenemos que|necesito|debo|he|hemos) ${ate(3)}(?:llam|ped|pid|pas|transf[ei]r|deriv|traslad|envi|transmit|remit|reenvi|contact|avis|inform|escal|compart|pon|conect|comunic|notific|solicit|report|dej|pregunt|consult|alert|busc)\w*`,
+      String.raw`(?:voy a|vamos a|acab(?:o|amos) de|dej[ae]me|dej[ae] que|permit[ae]me|estoy|estamos|tengo que|tenemos que|necesito|debo|he|hemos) ${ate(3)}(?:llam|ped|pid|pas|transf[ei]r|deriv|traslad|envi|transmit|remit|reenvi|contact|avis|inform|escal|compart|pon|conect|comunic|notific|solicit|report|dej|pregunt|consult|alert|busc)\w*`,
       String.raw`(?:voy a|vamos a|dej[ae]me|tengo que|necesito|debo|he|hemos|estoy) ${ate(3)}(?:habl|confirm|verific|revis|comprob|valid|ver|consult)\w* ${ate(6)}con`,
       'necesito(?! que)',
       '(?:hago|hare|voy a hacer|he hecho) llegar',
@@ -152,7 +154,7 @@ const PASSAGENS: readonly Passagem[] = [
       String.raw`(?:(?:un|une|un de|une de|l'un de|l'une de|le|la|les|au|aux|mon|ma|mes|notre|nos|a|de) ){0,3}(?:l')?(?:(?!votre\b|vos\b)[^\s.!?,;:]+ (?:de |du |d')?(?:l'|notre |nos )?)?(?<!votre |vos )(?:collegues?|collaborat(?:eurs?|rices?)|equipes?|responsables?|conseill(?:er|ere|ers|eres)|specialistes?|gerante?s?|managers?|superviseurs?|agents?|personnel|patronn?e?s?|chefs?|direction|gerance|proprietaires?|personne (?:chargee|responsable|en charge|qui)|service(?: \S+)?)`,
     ),
     entrego: ou(
-      String.raw`(?:je vais|nous allons|on va|(?:laissez|laisse) moi|je dois|nous devons|j'ai|nous avons|je suis|j'aimerais|je voudrais|je|nous|on) ${ate(4)}(?:demande[rz]?|transmet\w*|transmis|pass(?:e|er|ons)|transfer(?:e|er|ons)|previen\w*|preveni[r]?|prevenu|appel(?:er|le|ons)|contact(?:er|e|ons)|sollicit(?:er|e|ons)|inform(?:er|e|ons)|alert(?:er|e|ons)|signal(?:er|e|ons)|confi(?:er|e|ons)|consult(?:er|e|ons)|remont(?:er|e|ons)|remets|remettre|envo(?:yer|ie|yons)|partag(?:er|e|eons)|mett(?:re|ons)|mets|laiss(?:er|e|ons)|avert\w+|faire (?:suivre|appel|remonter|passer|parvenir)|fais (?:suivre|appel|remonter|passer|parvenir)|besoin)`,
+      String.raw`(?:je vais|nous allons|on va|je viens de|nous venons de|(?:laissez|laisse) moi|je dois|nous devons|j'ai|nous avons|je suis|j'aimerais|je voudrais|je|nous|on) ${ate(4)}(?:demande[rz]?|transmet\w*|transmis|pass(?:e|er|ons)|transfer(?:e|er|ons)|previen\w*|preveni[r]?|prevenu|appel(?:er|le|ons)|contact(?:er|e|ons)|sollicit(?:er|e|ons)|inform(?:er|e|ons)|alert(?:er|e|ons)|signal(?:er|e|ons)|confi(?:er|e|ons)|consult(?:er|e|ons)|remont(?:er|e|ons)|remets|remettre|envo(?:yer|ie|yons)|partag(?:er|e|eons)|mett(?:re|ons)|mets|laiss(?:er|e|ons)|avert\w+|faire (?:suivre|appel|remonter|passer|parvenir)|fais (?:suivre|appel|remonter|passer|parvenir)|besoin)`,
       String.raw`(?:je vais|nous allons|on va|laissez moi|je dois|j'ai|je) ${ate(3)}(?:voir|parler|discuter|confirmer|verifier|valider|faire le point) ${ate(5)}(?:avec|a|aupres de)`,
       '(?:a ete|est|sera) (?:transmise?|envoyee?|confiee?|transferee?|remontee?|signalee?|passee?)',
     ),
@@ -189,7 +191,7 @@ const PASSO_A_ALGUEM: readonly RegExp[] = [
   // asked is a report, and its answer comes next.
   String.raw`\b(?:ekib|ekip|arkadas|yetkili|uzman|temsilci|danisman|sorumlu|meslektas|calisan|departman|yonetici|mudur|patron|sahib|sef|muhasebe|depo|magaza|birinden|birine)\w*(?: [^\s.!?]+){0,5}? (?:(?:ilet|aktar|yonlendir|sor|danis|bildir|haber ver|bagl|gonder|konus|gorus|yardim ist|ist|rica)\w*(?:iyor|uyor|acag|eceg|ayim|eyim|elim|alim)\w*|(?:ilet|aktar|yonlendir|bildir|haber ver|gonder|bagl)\w*(?:ildi|tim|dim|dum|tum|tik|dik))\b`,
   // Chinese: we, or "already", and the people after the verb.
-  '(?:我|我们|这边|这就|马上|现在|已经|已)[^。！？，,您你]{0,6}(?:帮您|为您|给您|把您[^。！？，,]{0,8}|将您[^。！？，,]{0,8})?(?:转接|转交|转达|转给|转到|转|请示|请|让|叫|找|(?:联系|咨询|询问|问)(?![过了到])|转告|通知|告知|汇报|安排|反馈给?|交给|向)[^。！？，,]{0,6}(?:同事|工作人员|人工|客服|专员|专家|团队|负责人|专人|他|她|人帮|人来|人联系|顾问|经理|店长|老板|主管|部门?|仓库|店员|技术人员)',
+  '(?:我|我们|这边|这就|马上|现在|已经|已)(?:(?!可以|能)[^。！？，,您你]){0,6}(?:帮您|为您|给您|把您[^。！？，,]{0,8}|将您[^。！？，,]{0,8})?(?:转接|转交|转达|转给|转到|转|请示|请|让|叫|找|(?:联系|咨询|询问|问)(?![过了到])|转告|通知|告知|汇报|安排|反馈给?|交给|向)[^。！？，,]{0,6}(?:同事|工作人员|人工|客服|专员|专家|团队|负责人|专人|他|她|人帮|人来|人联系|顾问|经理|店长|老板|主管|部门?|仓库|店员|技术人员)',
 ].map((p) => new RegExp(p, 'u'));
 
 /** They will act: "someone from the team will get back to you", "um colega liga-lhe". */
@@ -208,13 +210,19 @@ const PEDE_LICENCA = new RegExp(
   String.raw`(?:^|[,，] ?)(?:\S+ )??(?:quer(?:es|em|ia|ias)?|gostaria\w*|prefer(?:e|es|em)|deseja\w*|pretende\w*|autoriza\w*|posso|podemos|devo|would|do you|shall|should|can|could|may|want|is it ok|quier(?:e|es|en)|puedo|te gustaria|le gustaria|prefier\w+|desea\w*|necesitas?|voulez|veux|souhait\w+|puis|dois|aimeri\w+|desirez|prefer(?:ez|es)|est ce que|je peux)\b.*$`,
   'u',
 );
-/** What a question says before it asks: "I'll pass it on to a colleague, anything else?" */
-const antesDaPergunta = (f: string): string =>
-  PEDE_LICENCA.test(f) ? f.replace(PEDE_LICENCA, '') : f.replace(/(?:^|[,，])[^,，]*$/u, '');
+/** What is done in the meantime is said, not asked: "could you tell me your name while I call a colleague?" */
+const ENQUANTO = /\b(?:enquanto|while|mientras|pendant qu(?:e |'))(.*)$/u;
+/** "Before I pass this on, …": that clause has not been done. */
+const ANTES_DE = /^(?:\S+,? ){0,2}?(?:before|antes (?:de|que)|avant (?:de|que|d'|qu'))\b[^,，]*[,，]? ?/u;
+/** What a question says besides asking: "I'll pass it on to a colleague, anything else?" */
+const ditoNaPergunta = (f: string): string[] => {
+  const antes = PEDE_LICENCA.test(f) ? f.replace(PEDE_LICENCA, '') : f.replace(/(?:^|[,，])[^,，]*$/u, '');
+  return [antes.replace(ANTES_DE, ''), f.match(ENQUANTO)?.[1]?.trim() ?? ''];
+};
 
 const algumaFrase = (texto: string, padroes: readonly RegExp[]): boolean =>
   frases(texto)
-    .map((f) => (ehPergunta(f) ? antesDaPergunta(f) : f))
+    .flatMap((f) => (ehPergunta(f) ? ditoNaPergunta(f) : [f]))
     .some((f) => f !== '' && !OFERTA.test(f) && !NO_DIA.test(f) && padroes.some((p) => p.test(f)));
 
 /** We hand it over now: only true if somebody was called. */

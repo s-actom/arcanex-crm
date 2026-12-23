@@ -284,28 +284,46 @@ function escapeRegex(word: string): string {
  *   - qualquer frase DEPOIS da oferta ("O responsável retorna em 10 minutos",
  *     "Pode deixar que resolvem"): três rodadas de lista de sinais acharam, cada
  *     uma, uma família nova que escapava;
- *   - uma abertura em que quem fala diz que fez, vai fazer ou garante ("Já
- *     encaminhei.", "Vou anotar aqui.", "Fica tranquilo."). O que ele NÃO fez não
- *     conta ("não encontrei o pedido").
+ *   - uma abertura em que quem fala diz que fez, faz, vai fazer ou garante ("Já
+ *     encaminhei.", "Vou anotar aqui.", "Fica tranquilo."). OLHAR não é fazer: "já
+ *     procurei", "verifiquei", "estou sem acesso". O que ele NÃO fez também não conta
+ *     ("não encontrei o pedido"). Verbo desconhecido conta: na dúvida, lê-se tudo.
  */
 const PEDE_CONSENTIMENTO =
   /(?:(?:voce|vc|e|mas|ou|entao)\s+)*(?:quer(?:es|em|ia|ias)?|gostari(?:a|as|am)|prefer(?:e|es|em)|desej(?:a|as|am)|autoriza[sm]?|pretende[sm]?|posso|podemos)\b/
     .source;
-const FRASES = new RegExp(`(?<=[.!?\\n])|(?<=,)\\s+(?=${PEDE_CONSENTIMENTO}[^.!?\\n]*\\?)`);
-const COMPROMISSO =
-  /\b(?:ja|vou|vamos|irei|iremos|acab\w+|estou|estamos|pode(?:m)?\s+(?:deixar|ficar)|fic\w+|deix\w+|tranquil\w*|\w+ei|(?:encaminh|repass|pass|transf|acion|escal|avis|notific|cham|registr|anot)\w*[aei]mos|(?:encaminh|repass|pass|transfir|acion|escal|avis|notific|cham|registr|anot)o|peco|pedi)\b/;
+// A sentence ends in a stop, a semicolon or a dash; an offer also starts after a comma or a colon.
+const FRASES = new RegExp(`(?<=[.!?;\\n])|\\s*[—–]\\s*|\\s-\\s|(?<=[,:])\\s+(?=${PEDE_CONSENTIMENTO}[^.!?\\n]*\\?)`);
+const OLHEI = "(?:procur|verifiqu|consult|pesquis|busqu|olh|encontr|ach|localiz|chequ|revis|analis|fiqu|s)ei";
+const PASSAR = "(?:encaminh|repass|pass|transfer|transf|acion|escal|avis|notific|comunic|cham|registr|anot)";
+const COMPROMISSO = new RegExp(
+  "\\b(?:" +
+    [
+      "vou|vamos|irei|iremos|peco|pedi|tranquil\\w*",
+      `(?!${OLHEI}\\b)\\w+ei`,
+      "ja\\s+(?:(?:te|lhe|o|a)\\s+)?(?!(?:vi|li|conferi|aqui|ali)\\b)\\w*[^\\We]i",
+      "acab\\w+\\s+de\\s+(?!(?:procurar|verificar|consultar|pesquisar|buscar|olhar|ver|conferir)\\b)\\w+",
+      "(?:estou|estamos)\\s+(?!vendo\\b)(?:\\w+\\s+){0,2}?(?:\\w+ndo|a\\s+(?!ver\\b)\\w+r)",
+      `(?:ja|foi|foram|esta|estao|fica|ficou)\\s+(?:\\w+\\s+)?(?!passad)${PASSAR}[ai]d[oa]s?`,
+      "podem?\\s+(?:deixar|ficar)|fic(?:o|amos)\\s+(?!sem\\b|com\\b)\\w+|fi(?:ca|que|quem)\\s+(?:descansad\\w+|sossegad\\w+|comigo)",
+      "deix\\w+\\s+(?!(?:(?:eu|me)\\s+)?(?:(?:te|lhe)\\s+)?(?:explic|diz|esclarec)\\w*)\\w+",
+      `${PASSAR}\\w*[aei]mos`,
+      "encaminho|repasso|transfiro|aciono|escalo|notifico|comunico|chamo|anoto",
+      "(?<!\\b(?:o|um|do|no|ao|seu|meu|este|esse|proximo|algum|nenhum|de|sem)\\s)(?:aviso|registro|passo)",
+    ].join("|") +
+    ")\\b",
+);
 
+/** Within the question, what is said as a fact ("que te liga hoje", "que já chamei") is no longer asked. */
 const ehOferta = (f: string): boolean =>
   f.endsWith("?") &&
   new RegExp(`^${PEDE_CONSENTIMENTO}`).test(f) &&
-  /\b(?:encaminh|transfer|pass|fal|consult|verific|cham|ped|pec|avis|confir|vej|contact|contat|trat|ajud|analis)\w*/.test(f) &&
-  !/\b(?:ja|vou|vamos|vai|vao|ira|irao|transferi|encaminhei|registrei|acabei)\b/.test(f) &&
-  !/\b(?:hoje|amanha|agora|logo|ate|minutos?|horas?|semana|dias?|\d+\s*h|\d{1,2}:\d{2})\b/.test(f) &&
-  !/\b(?:te|lhe)\s+(?:lig|retorn|respond|contat|procur|cham|d[ae])\w*|\bretorn\w*|\bentr\w*\s+em\s+contato/.test(f);
+  !/\b(?:ja|vou|vamos|vai|vao|ira|irao|\w+ei)\b/.test(f) &&
+  !/\b(?:te|lhe)\s+(?:liga|retorna|responde|contata|contacta|procura|chama|atende|da|dara)m?\b|\bretornam?\b|\bentram?\s+em\s+contato/.test(f);
 
 /** The text to read for a promise: without the offers that end it, or whole. */
 function semAsOfertas(text: string): string {
-  const frases = text.split(FRASES).map((f) => f.trim()).filter(Boolean);
+  const frases = text.split(FRASES).map((f) => f.replace(/[^\w?]+$/, "").trim()).filter((f) => /\w/.test(f));
   const primeira = frases.findIndex(ehOferta);
   if (primeira < 0 || !frases.slice(primeira).every(ehOferta)) return text;
   const antes = frases.slice(0, primeira);
