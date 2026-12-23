@@ -2,6 +2,8 @@ import { mesmasFotosDoFeed } from "@/lib/catalogo/foto-do-feed";
 import { lerFeedXml } from "@/lib/catalogo/feed-xml";
 import { MAXIMO_DE_FOTOS } from "@/lib/catalogo/fotos";
 import { parseCsvComEstado } from "@/lib/csv/texto";
+import type { Idioma } from "@/lib/i18n/idiomas";
+import { ESCRITA_PADRAO, type Escrita } from "@/lib/money";
 import { precoParaCentavos } from "@/lib/schemas/produtos";
 
 /**
@@ -377,14 +379,13 @@ const ENVELOPES = ["itens", "items", "produtos", "products", "data"];
  * também o padrão Google Merchant / Yampi com sigla ISO de moeda (`199.90 BRL`)
  * — só quando a sigla é a MOEDA DA ORGANIZAÇÃO. Descartar outra sigla gravaria
  * `29.90 USD` como R$ 29,90 numa loja em reais. Falha fechado para o resto.
+ *
+ * A JSON number has no convention to guess: 45.375 is 45.38, never forty-five thousand.
  */
-function precoDoFeed(entrada: string, moeda: string | undefined): number | null {
-  const direto = precoParaCentavos(entrada);
-  if (direto !== null) return direto;
-  const sigla = /^(?:([A-Z]{3})\s+(.+)|(.+?)\s+([A-Z]{3}))$/i.exec(entrada.trim());
-  if (!sigla || moeda === undefined) return null;
-  if ((sigla[1] ?? sigla[4]!).toUpperCase() !== moeda.toUpperCase()) return null;
-  return precoParaCentavos((sigla[2] ?? sigla[3]!).trim());
+function precoDoFeed(valor: unknown, escrita: Escrita): number | null {
+  if (typeof valor !== "number") return precoParaCentavos(textoNormalizado(valor), escrita);
+  const cents = Math.round(valor * 100);
+  return valor >= 0 && Number.isSafeInteger(cents) ? cents : null;
 }
 
 /**
@@ -480,6 +481,8 @@ interface OpcoesDoPlano {
   formato?: FormatoDoFeed;
   /** A moeda da organização: preço com sigla (`149.90 BRL`) só vale nela. */
   moeda?: string;
+  /** The company's language: with the currency, it says what "1,300" is. */
+  idioma?: Idioma;
   /** O relógio da janela da promoção — o teste fixa; o resto usa o de agora. */
   agora?: Date;
 }
@@ -493,6 +496,10 @@ interface OpcoesDoPlano {
 export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPlano): PlanoDaRodada {
   const t = opcoes.t ?? semTraducao;
   const mapeamento = opcoes.mapeamento ?? {};
+  const escrita: Escrita = {
+    moeda: opcoes.moeda ?? ESCRITA_PADRAO.moeda,
+    idioma: opcoes.idioma ?? ESCRITA_PADRAO.idioma,
+  };
 
   const porChave = new Map<string, ProdutoDoCatalogo>();
   for (const produto of opcoes.existentes) {
@@ -567,9 +574,9 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
     const precoBruto = textoNormalizado(campos.get("preco"));
     const precoPromoCents =
       precoPromocional !== null && promocaoVigente(janelaDaPromocao, opcoes.agora ?? new Date())
-        ? precoDoFeed(precoPromocional, opcoes.moeda)
+        ? precoDoFeed(precoPromocional, escrita)
         : null;
-    const preco_cents = precoPromoCents ?? precoDoFeed(precoBruto, opcoes.moeda);
+    const preco_cents = precoPromoCents ?? precoDoFeed(campos.get("preco"), escrita);
     if (preco_cents === null) {
       plano.errosPorItem.push({
         referencia: idExterno,
@@ -730,6 +737,7 @@ export function planejarFeed(
       t: entrada.t,
       formato: leitura.formato,
       moeda: entrada.moeda,
+      idioma: entrada.idioma,
       agora: entrada.agora,
     }),
   };

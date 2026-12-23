@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 import { MAXIMO_DE_FOTOS } from "@/lib/catalogo/fotos";
-import { lerPrecoSolto } from "@/lib/money";
+import { semAMoeda } from "@/lib/leads/campo-de-moeda";
+import { ESCRITA_PADRAO, lerValorSemEco, type Escrita } from "@/lib/money";
 
 /**
  * O CONTRATO DO CATÁLOGO — um só, lido pela tela E pela rota.
@@ -52,12 +53,12 @@ export type OrigemDoProduto = (typeof ORIGENS_DO_PRODUTO)[number];
  * função devolver `null`. Preço é o campo onde adivinhar custa caro, então ele
  * falha FECHADO: a linha vira erro com motivo, que a pessoa lê e corrige, em
  * vez de virar um número plausível que ninguém confere.
+ *
+ * `escrita` is the company's currency and language: only its own symbol and code are noise
+ * ("29.90 USD" never enters as reais), and they decide what "1,300" is (`lerValorSemEco`).
  */
-export function precoParaCentavos(entrada: string): number | null {
-  // Só moeda e espaço são ruído conhecido. O `\u00A0` é o espaço não-quebrável
-  // que o Excel gera ao formatar como moeda, e ele não casa `\s` em toda engine.
-  const semRuido = entrada.replace(/\u00A0/g, " ").replace(/R\$/gi, " ").trim();
-  return lerPrecoSolto(semRuido);
+export function precoParaCentavos(entrada: string, escrita: Escrita = ESCRITA_PADRAO): number | null {
+  return lerValorSemEco(semAMoeda(entrada, escrita.moeda), escrita);
 }
 
 const codigo = z

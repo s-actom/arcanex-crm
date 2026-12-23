@@ -32,6 +32,7 @@ import { comIdDaRequisicao, fail, ok } from "@/lib/api/wrappers";
 import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { audit } from "@/lib/audit";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { escritaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { contatosDonosDosExtras } from "@/lib/channels/contato-por-telefone";
 import { canonicalPhoneBR, phoneLookupVariants } from "@/lib/channels/phone-variants";
 import { CSV_MAX_BYTES, CSV_MAX_DATA_ROWS, decodificarCsv } from "@/lib/contacts/csv";
@@ -40,6 +41,7 @@ import { lerPlanilhaDeLeads, type ErroDaLinha } from "@/lib/leads/planilha";
 import { codigoDoPaisDaImportacao } from "@/lib/legal/perfil-do-pais";
 import { createLeadHandler } from "@/app/api/v1/leads/_handler";
 import { logger } from "@/lib/logger";
+import type { Escrita } from "@/lib/money";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 
@@ -151,12 +153,14 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const supabase = authz.supabase;
   let pais: string;
+  let escrita: Escrita;
   try {
     pais = await codigoDoPaisDaImportacao(supabase, orgId);
+    escrita = await escritaDaOrganizacao(supabase, orgId);
   } catch (err) {
     return fail("internal_error", err instanceof Error ? err.message : "country_unreadable", 500, { requestId });
   }
-  const lido = lerPlanilhaDeLeads(decodificado.texto, t, pais);
+  const lido = lerPlanilhaDeLeads(decodificado.texto, t, pais, escrita);
   if ("erro" in lido) {
     return fail("validation_failed", lido.erro, 422, { requestId });
   }

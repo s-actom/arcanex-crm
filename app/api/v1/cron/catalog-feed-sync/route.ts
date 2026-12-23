@@ -76,7 +76,7 @@ import {
 import { aplicarPlano, type BancoDoFeed, type CamposDoUpdate, type LinhaDoProduto } from "@/lib/catalogo/feed-aplicacao";
 import { REF_DO_AVISO } from "@/lib/catalogo/fonte-do-feed";
 import { buscarFeedDaUrl } from "@/lib/catalogo/feed-remoto";
-import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { escritaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { lerProdutosDoFeed } from "@/lib/catalogo/produtos-do-feed";
 import { recursoOcioso } from "@/lib/cron/piso-ocioso";
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -205,13 +205,14 @@ export async function sincronizarFontes(
       const catalogo = await lerProdutosDoFeed(admin, fonte.organization_id);
       if (!catalogo.ok) throw new Error(catalogo.erro);
 
-      const moeda = await moedaDaOrganizacao(admin, fonte.organization_id);
+      const { moeda, idioma } = await escritaDaOrganizacao(admin, fonte.organization_id);
 
       const plano = planejarRodada(leitura.registros, {
         existentes: catalogo.produtos,
         mapeamento: fonte.mapeamento ?? {},
         formato: leitura.formato,
         moeda,
+        idioma,
       });
       // Trava da desativação (feed sem item reconhecível, ou mais da metade fora
       // de linha): nada é aplicado e a rodada é FALHA — conta para o aviso.

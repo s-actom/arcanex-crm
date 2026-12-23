@@ -1,5 +1,6 @@
 import { MAXIMO_DE_FOTOS } from "@/lib/catalogo/fotos";
 import { parseCsv } from "@/lib/contacts/csv";
+import type { Escrita } from "@/lib/money";
 import { precoParaCentavos } from "@/lib/schemas/produtos";
 
 /**
@@ -250,7 +251,7 @@ export interface ResultadoDaLeitura {
 export function lerPlanilha(
   conteudo: string,
   t?: (text: string) => string,
-  opcoes: { capacidade?: boolean } = {},
+  opcoes: { capacidade?: boolean; escrita?: Escrita } = {},
 ): ResultadoDaLeitura | { erro: string } {
   const _t = t || ((x) => x);
   const linhas = parseCsv(conteudo).filter((l) => l.some((c) => c.trim() !== ""));
@@ -334,7 +335,7 @@ export function lerPlanilha(
       continue;
     }
 
-    const preco_cents = precoParaCentavos(valor("preco"));
+    const preco_cents = precoParaCentavos(valor("preco"), opcoes.escrita);
     if (preco_cents === null) {
       // O valor cru entra na mensagem: quem vai corrigir precisa achar a célula.
       erros.push({
@@ -346,11 +347,12 @@ export function lerPlanilha(
     }
 
     const custoTexto = valor("custo");
-    const custo_cents = custoTexto === "" ? null : precoParaCentavos(custoTexto);
+    const custo_cents = custoTexto === "" ? null : precoParaCentavos(custoTexto, opcoes.escrita);
     if (custoTexto !== "" && custo_cents === null) {
       erros.push({
         linha: numeroNaPlanilha,
-        motivo: _t("custo não reconhecido (") + `"${custoTexto}"` + ")",
+        motivo:
+          _t("custo não reconhecido (") + `"${custoTexto}"` + ")" + _t(" — escreva assim: 5.499,00"),
       });
       continue;
     }
