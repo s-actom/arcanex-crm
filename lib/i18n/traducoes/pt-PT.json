@@ -541,5 +541,6 @@
   "Um negócio já ganho continua ganho ao entrar aqui. Um negócio aberto continua aberto.": "Um negócio já ganho continua ganho ao entrar aqui. Um negócio em aberto continua em aberto.",
   "Só uma etapa que não é de fechamento nem de perda pode manter o negócio ganho.": "Só uma etapa que não é de fecho nem de perda pode manter o negócio ganho.",
   "O negócio tem um valor mensal em outra moeda ({moeda}), por isso o valor dele não mudou. Se a proposta vale, atualize o negócio à mão.": "O negócio tem um valor mensal noutra moeda ({moeda}), por isso o valor dele não mudou. Se a proposta se mantém, atualize o negócio à mão.",
-  "Correção automática numa atualização": "Correção automática numa atualização"
+  "Correção automática numa atualização": "Correção automática numa atualização",
+  "Serviço indisponível. Tente de novo em instantes.": "Serviço indisponível. Tente de novo dentro de instantes."
 }

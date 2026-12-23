@@ -17947,5 +17947,6 @@
   "Um negócio já ganho continua ganho ao entrar aqui. Um negócio aberto continua aberto.": "Une affaire déjà gagnée le reste en arrivant ici. Une affaire ouverte reste ouverte.",
   "Só uma etapa que não é de fechamento nem de perda pode manter o negócio ganho.": "Seule une étape qui n'est ni de clôture ni de perte peut garder une affaire gagnée.",
   "O negócio tem um valor mensal em outra moeda ({moeda}), por isso o valor dele não mudou. Se a proposta vale, atualize o negócio à mão.": "L’affaire a une valeur mensuelle dans une autre devise ({moeda}) : sa valeur n’a donc pas changé. Si la proposition est retenue, mettez l’affaire à jour à la main.",
-  "Correção automática numa atualização": "Correction automatique lors d’une mise à jour"
+  "Correção automática numa atualização": "Correction automatique lors d’une mise à jour",
+  "Serviço indisponível. Tente de novo em instantes.": "Service indisponible. Réessayez dans quelques instants."
 }

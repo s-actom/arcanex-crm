@@ -15529,6 +15529,9 @@ export const DICIONARIO: Traducoes = {
   "Correção automática numa atualização": {
     es: "Corrección automática en una actualización",
   },
+  "Serviço indisponível. Tente de novo em instantes.": {
+    es: "Servicio no disponible. Inténtelo de nuevo en unos instantes.",
+  },
   "Avisar a equipe na Central quando um negócio entrar aqui": {
     es: "Avisar al equipo en la Central cuando un negocio entre aquí",
   },
