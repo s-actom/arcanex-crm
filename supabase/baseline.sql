@@ -11083,7 +11083,8 @@ begin
          select 1
            from public.demanda_conversas dc
            join public.demanda_conversas outra
-             on outra.conversation_id = dc.conversation_id and outra.demanda_id <> d.id
+             -- The organization is what lets the (organization_id, conversation_id) index be used.
+             on outra.organization_id = dc.organization_id and outra.conversation_id = dc.conversation_id and outra.demanda_id <> d.id
            join public.demandas d2 on d2.id = outra.demanda_id
           where dc.demanda_id = d.id
             and d2.origem <> 'derivada'
@@ -99461,12 +99462,14 @@ revoke execute on function public.fn_session_revoked() from public, anon, authen
 -- row, and a `security definer` SQL function plans itself again on every call.
 create or replace function public.fn_session_mfa_proven()
 returns boolean language plpgsql stable security definer set search_path=public as $$
+declare v_user uuid := auth.uid();
 begin
-  return auth.uid() is not null and not public.fn_session_revoked() and (coalesce(auth.jwt()->>'aal','aal1')='aal2' or not exists(
-  select 1 from auth.mfa_factors where user_id=auth.uid() and factor_type='totp' and status='verified')
+  if v_user is null or public.fn_session_revoked() then return false; end if;
+  return coalesce(auth.jwt()->>'aal','aal1')='aal2' or not exists(
+    select 1 from auth.mfa_factors where user_id=v_user and factor_type='totp' and status='verified')
   or exists(select 1 from public.mfa_trusted_devices d
    join auth.mfa_factors f on f.id=d.factor_id and f.user_id=d.user_id and f.status='verified'
-   where d.user_id=auth.uid() and d.session_id::text=auth.jwt()->>'session_id' and d.expires_at>now()));
+   where d.user_id=v_user and d.session_id::text=auth.jwt()->>'session_id' and d.expires_at>now());
 end $$;
 
 create or replace function public.fn_user_org_ids()
@@ -99477,24 +99480,32 @@ returns setof uuid language sql stable security definer set search_path = public
 $$;
 
 create or replace function public.fn_user_role_in_org(p_org uuid)
-returns text language sql stable security definer set search_path = public as $$
- with context as materialized (select public.fn_support_context() s)
- select case when s->>'status'='active' and (s->>'organization_id')::uuid=p_org
- then case when s->>'access_mode'='full' then 'admin' else 'viewer' end
- else (select role from public.user_organizations where user_id=auth.uid() and organization_id=p_org
-        and revoked_at is null and public.fn_session_mfa_proven() limit 1) end
- from context;
-$$;
+returns text language plpgsql stable security definer set search_path = public as $$
+declare
+  v_user uuid := auth.uid();
+  v_support jsonb := public.fn_support_context();
+begin
+  if v_support->>'status' = 'active' and (v_support->>'organization_id')::uuid = p_org then
+    return case when v_support->>'access_mode' = 'full' then 'admin' else 'viewer' end;
+  end if;
+  if not public.fn_session_mfa_proven() then return null; end if;
+  return (select role from public.user_organizations
+           where user_id = v_user and organization_id = p_org and revoked_at is null limit 1);
+end $$;
 
 -- Strict on purpose: a trusted device never opens platform power.
 create or replace function public.fn_is_platform_admin()
-returns boolean language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.platform_admins pa
-    where pa.user_id = auth.uid() and pa.revoked_at is null and not public.fn_session_revoked()
-      and (coalesce(auth.jwt()->>'aal','aal1') = 'aal2' or not exists (
+returns boolean language plpgsql stable security definer set search_path = public as $$
+declare v_user uuid := auth.uid();
+begin
+  if not exists (select 1 from public.platform_admins pa where pa.user_id = v_user and pa.revoked_at is null) then
+    return false;
+  end if;
+  return not public.fn_session_revoked()
+     and (coalesce(auth.jwt()->>'aal','aal1') = 'aal2' or not exists (
         select 1 from auth.mfa_factors f
-        where f.user_id = pa.user_id and f.factor_type = 'totp' and f.status = 'verified')));
-$$;
+        where f.user_id = v_user and f.factor_type = 'totp' and f.status = 'verified'));
+end $$;
 
 create or replace function public.fn_is_platform_admin_full()
 returns boolean language sql stable security definer set search_path=public as $$
@@ -99793,6 +99804,8 @@ revoke execute on function public.fn_proteger_modulo_provisionado() from public,
 
 -- Removing a factor (recovery code, operator reset) ends the sessions that were
 -- only as strong as the password, and the access already issued to them.
+-- Who applied an earlier form of 9801 would keep both, and a one-argument call would be ambiguous.
+drop function if exists public.fn_end_user_sessions(uuid);
 create or replace function public.fn_end_user_sessions(p_user uuid, p_keep uuid default null)
 returns integer language plpgsql security definer set search_path = public as $$
 declare n integer;
@@ -108080,5 +108093,34 @@ begin
 end $$;
 
 -- ---- package contas: plant the second factor locks on every table, last (migration 9801) ----
+-- It commits, so it is here and not in the migration, which runs as one transaction.
+-- The call after it covers Storage and the policies that differ, and takes no lock otherwise.
+do $locks$
+declare r record; v_try integer; v_missing text; q constant text := '( SELECT fn_session_mfa_proven() AS fn_session_mfa_proven)';
+begin
+  -- One table per transaction and a short wait: a reader in the way delays one table, never undoes the others.
+  for v_try in 1..20 loop
+    for r in select c.oid::regclass as t from pg_class c
+      where c.relkind in ('r','p') and c.relrowsecurity and c.relnamespace = 'public'::regnamespace
+        and (has_any_column_privilege('authenticated', c.oid, 'select,insert,update') or has_table_privilege('authenticated', c.oid, 'delete'))
+        and not exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'mfa_session_proven')
+    loop
+      begin
+        set local lock_timeout = '500ms';
+        execute format('create policy mfa_session_proven on %s as restrictive for all to authenticated '
+          'using ((select public.fn_session_mfa_proven())) with check ((select public.fn_session_mfa_proven()))', r.t);
+      exception when lock_not_available or deadlock_detected then null;
+      end;
+      commit;
+    end loop;
+  end loop;
+  select string_agg(c.relname, ', ' order by c.relname) into v_missing from pg_class c
+    where c.relkind in ('r','p') and c.relrowsecurity and c.relnamespace = 'public'::regnamespace
+      and (has_any_column_privilege('authenticated', c.oid, 'select,insert,update') or has_table_privilege('authenticated', c.oid, 'delete'))
+      and not exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'mfa_session_proven');
+  if v_missing is not null then
+    raise exception 'could not obtain lock: mfa_session_proven is missing on %', v_missing;
+  end if;
+end $locks$;
 do $$ begin perform public.fn_apply_mfa_session_locks(); end $$;
 notify pgrst, 'reload schema';

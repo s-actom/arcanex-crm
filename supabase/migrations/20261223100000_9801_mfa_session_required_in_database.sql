@@ -39,12 +39,14 @@ revoke execute on function public.fn_session_revoked() from public, anon, authen
 -- row, and a `security definer` SQL function plans itself again on every call.
 create or replace function public.fn_session_mfa_proven()
 returns boolean language plpgsql stable security definer set search_path=public as $$
+declare v_user uuid := auth.uid();
 begin
-  return auth.uid() is not null and not public.fn_session_revoked() and (coalesce(auth.jwt()->>'aal','aal1')='aal2' or not exists(
-  select 1 from auth.mfa_factors where user_id=auth.uid() and factor_type='totp' and status='verified')
+  if v_user is null or public.fn_session_revoked() then return false; end if;
+  return coalesce(auth.jwt()->>'aal','aal1')='aal2' or not exists(
+    select 1 from auth.mfa_factors where user_id=v_user and factor_type='totp' and status='verified')
   or exists(select 1 from public.mfa_trusted_devices d
    join auth.mfa_factors f on f.id=d.factor_id and f.user_id=d.user_id and f.status='verified'
-   where d.user_id=auth.uid() and d.session_id::text=auth.jwt()->>'session_id' and d.expires_at>now()));
+   where d.user_id=v_user and d.session_id::text=auth.jwt()->>'session_id' and d.expires_at>now());
 end $$;
 
 create or replace function public.fn_user_org_ids()
@@ -55,24 +57,32 @@ returns setof uuid language sql stable security definer set search_path = public
 $$;
 
 create or replace function public.fn_user_role_in_org(p_org uuid)
-returns text language sql stable security definer set search_path = public as $$
- with context as materialized (select public.fn_support_context() s)
- select case when s->>'status'='active' and (s->>'organization_id')::uuid=p_org
- then case when s->>'access_mode'='full' then 'admin' else 'viewer' end
- else (select role from public.user_organizations where user_id=auth.uid() and organization_id=p_org
-        and revoked_at is null and public.fn_session_mfa_proven() limit 1) end
- from context;
-$$;
+returns text language plpgsql stable security definer set search_path = public as $$
+declare
+  v_user uuid := auth.uid();
+  v_support jsonb := public.fn_support_context();
+begin
+  if v_support->>'status' = 'active' and (v_support->>'organization_id')::uuid = p_org then
+    return case when v_support->>'access_mode' = 'full' then 'admin' else 'viewer' end;
+  end if;
+  if not public.fn_session_mfa_proven() then return null; end if;
+  return (select role from public.user_organizations
+           where user_id = v_user and organization_id = p_org and revoked_at is null limit 1);
+end $$;
 
 -- Strict on purpose: a trusted device never opens platform power.
 create or replace function public.fn_is_platform_admin()
-returns boolean language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.platform_admins pa
-    where pa.user_id = auth.uid() and pa.revoked_at is null and not public.fn_session_revoked()
-      and (coalesce(auth.jwt()->>'aal','aal1') = 'aal2' or not exists (
+returns boolean language plpgsql stable security definer set search_path = public as $$
+declare v_user uuid := auth.uid();
+begin
+  if not exists (select 1 from public.platform_admins pa where pa.user_id = v_user and pa.revoked_at is null) then
+    return false;
+  end if;
+  return not public.fn_session_revoked()
+     and (coalesce(auth.jwt()->>'aal','aal1') = 'aal2' or not exists (
         select 1 from auth.mfa_factors f
-        where f.user_id = pa.user_id and f.factor_type = 'totp' and f.status = 'verified')));
-$$;
+        where f.user_id = v_user and f.factor_type = 'totp' and f.status = 'verified'));
+end $$;
 
 create or replace function public.fn_is_platform_admin_full()
 returns boolean language sql stable security definer set search_path=public as $$
@@ -371,6 +381,8 @@ revoke execute on function public.fn_proteger_modulo_provisionado() from public,
 
 -- Removing a factor (recovery code, operator reset) ends the sessions that were
 -- only as strong as the password, and the access already issued to them.
+-- Who applied an earlier form of 9801 would keep both, and a one-argument call would be ambiguous.
+drop function if exists public.fn_end_user_sessions(uuid);
 create or replace function public.fn_end_user_sessions(p_user uuid, p_keep uuid default null)
 returns integer language plpgsql security definer set search_path = public as $$
 declare n integer;
