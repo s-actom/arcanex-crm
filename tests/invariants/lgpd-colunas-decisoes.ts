@@ -272,7 +272,10 @@ export const MANTER: Record<string, string[]> = {
   ],
 };
 
-/** Raw channel deliveries: erased by the trigger of migration 9804 (package `permissoes`), tested there. */
+/**
+ * Raw channel deliveries: no contact key to walk, so 9804 looks for the number and 9839 says what an emptied row may
+ * hold. `lgpd-arquivo-em-bruto.test.ts` proves it over every column of the row, not over this list.
+ */
 export const TRATADA_NA_9804 = [
   "webhook_events_log.error_message",
   "webhook_events_log.event_type",

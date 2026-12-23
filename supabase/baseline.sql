@@ -102390,8 +102390,8 @@ begin
   for r in
     select x.id, x.organization_id, x.pessoa,
            coalesce(i.falhou, false) or coalesce(q.falhou, false) or cardinality(x.pessoa) = 0 as falhou,
-           coalesce(i.falta, false) or coalesce(q.falta, false) as falta
-      from (select id, organization_id,
+           coalesce(i.falta, false) or coalesce(q.falta, false) or w.falta as falta
+      from (select id, organization_id, updated_at,
                    array_remove(array[contact_id, (result ->> 'contact_id')::uuid], null) as pessoa
               from lgpd_requests where status = 'processing' and result ? 'aguarda_vinculos') x
       cross join lateral (
@@ -102401,6 +102401,11 @@ begin
         select bool_or(s.status = 'failed') as falhou, bool_or(s.status = 'pending') as falta
           from storage_redaction_queue s
          where s.organization_id = x.organization_id and s.request_id = x.id and s.status in ('pending', 'failed')) q
+      -- The raw webhook log is emptied by its own pass (9804). Only what was queued up to the mark counts: another
+      -- erasure that comes later does not hold this one.
+      cross join lateral (
+        select exists (select 1 from lgpd_arquivo_a_esvaziar a
+                        where a.organization_id = x.organization_id and a.created_at <= x.updated_at) as falta) w
   loop
     if r.falhou then
       update lgpd_requests set status = 'pending_review', error_message = 'apagamento_por_concluir',
@@ -113428,6 +113433,37 @@ begin
   revoke select on public.catalog_products from authenticated;
   execute format('grant select (%s) on public.catalog_products to authenticated', colunas);
 end $$;
+
+-- ---- dados: large accounts and the raw webhook log (migration 9839) ----
+-- Mirror of supabase/migrations/20261223140000_9839_large_accounts_and_the_raw_log.sql.
+-- 9839 - large accounts finish in time, and the raw webhook log keeps nobody
+-- manifest: **Large accounts finish in time, and an emptied webhook delivery keeps nobody.** The number inside the message id and the error text leaves with the body of the delivery (7 days, or the pass of an erasure).
+
+-- ==== 1. The raw webhook log: an emptied delivery holds nobody ====
+-- The 7-day retention and the pass of an erasure (9804) took the body and left the number inside the id the channel
+-- gave the message (`false_<number>@c.us_<id>`) and, at times, in the error text, for the 90 days of the row. One rule
+-- where a delivery is emptied, whoever empties it: the addresses go, the message id and the reason stay.
+create or replace function public.fn_webhook_esvaziar_ao_fechar() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  new.raw_body := null; new.payload_parsed := null; new.headers := null; new.archived_at := coalesce(new.archived_at, now());
+  new.external_id   := nullif(regexp_replace(new.external_id, '[^_]*@[^_]*', '', 'g'), '');
+  new.error_message := regexp_replace(new.error_message, '\S*@\S*|\+?\d[\d ().-]{6,}\d', '[…]', 'g');
+  return new;
+end $$;
+revoke execute on function public.fn_webhook_esvaziar_ao_fechar() from public, anon, authenticated;
+create or replace trigger trg_webhook_esvaziar_ao_arquivar before update of archived_at on public.webhook_events_log
+  for each row when (new.archived_at is not null and old.archived_at is null)
+  execute function public.fn_webhook_esvaziar_ao_fechar();
+-- Deliveries emptied before this rule: the trigger never sees them again.
+update public.webhook_events_log
+   set external_id = nullif(regexp_replace(external_id, '[^_]*@[^_]*', '', 'g'), ''),
+       error_message = regexp_replace(error_message, '\S*@\S*|\+?\d[\d ().-]{6,}\d', '[…]', 'g')
+ where archived_at is not null
+   and (external_id like '%@%' or error_message ~ '@|\d[\d ().-]{6,}\d');
+
+notify pgrst, 'reload schema';
+-- ---- end of migration 9839 ----
 
 -- ---- package contas: plant the second factor locks on every table, last (migration 9801) ----
 do $$ begin perform public.fn_apply_mfa_session_locks(); end $$;

@@ -898,8 +898,8 @@ begin
   for r in
     select x.id, x.organization_id, x.pessoa,
            coalesce(i.falhou, false) or coalesce(q.falhou, false) or cardinality(x.pessoa) = 0 as falhou,
-           coalesce(i.falta, false) or coalesce(q.falta, false) as falta
-      from (select id, organization_id,
+           coalesce(i.falta, false) or coalesce(q.falta, false) or w.falta as falta
+      from (select id, organization_id, updated_at,
                    array_remove(array[contact_id, (result ->> 'contact_id')::uuid], null) as pessoa
               from lgpd_requests where status = 'processing' and result ? 'aguarda_vinculos') x
       cross join lateral (
@@ -909,6 +909,11 @@ begin
         select bool_or(s.status = 'failed') as falhou, bool_or(s.status = 'pending') as falta
           from storage_redaction_queue s
          where s.organization_id = x.organization_id and s.request_id = x.id and s.status in ('pending', 'failed')) q
+      -- The raw webhook log is emptied by its own pass (9804). Only what was queued up to the mark counts: another
+      -- erasure that comes later does not hold this one.
+      cross join lateral (
+        select exists (select 1 from lgpd_arquivo_a_esvaziar a
+                        where a.organization_id = x.organization_id and a.created_at <= x.updated_at) as falta) w
   loop
     if r.falhou then
       update lgpd_requests set status = 'pending_review', error_message = 'apagamento_por_concluir',
