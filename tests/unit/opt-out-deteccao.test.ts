@@ -590,9 +590,10 @@ describe("negação e relato de terceiro antes de “parar de” seguem bloquean
     expect(performance.now() - inicio).toBeLessThan(500);
   });
 
-  it("limites declarados, iguais à main", () => {
-    // lacuna antiga: sem "parar de" nem "me", não há pedido inequívoco nem sinal
-    expect(ehOptOutProvavel("ele não quer mais receber")).toBe(false);
+  it("quem recusa por outra pessoa fica em dúvida", () => {
+    // Was a declared gap ("no signal"): a refusal on somebody's behalf goes to a person.
+    expect(ehPedidoDeOptOut("ele não quer mais receber")).toBe(false);
+    expect(ehOptOutProvavel("ele não quer mais receber")).toBe(true);
     // falso positivo antigo, do lado conservador: "parar de receber" bloqueia
   });
 

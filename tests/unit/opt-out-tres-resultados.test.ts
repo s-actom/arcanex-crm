@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ehOptOutProvavel, ehPedidoDeOptOut } from "@/lib/opt-out/deteccao";
 
 /**
- * Three outcomes. BLOCK: an unequivocal first-person request to us with no restriction.
+ * Three outcomes. BLOCK: the whole message is the request, courtesy and a polite question aside.
  * DOUBT: an exit signal inside a question, a negation, about somebody else, or limited to a
  * channel, time, place or list: a person decides. NONE: an ordinary message.
  */
@@ -14,11 +14,11 @@ const CASES: Record<string, { block: string[]; doubt: string[]; none: string[] }
       "Não quero receber mais mensagens", "Não quero mais mensagem", "Não me mande mais mensagem", "Não me contatem",
       "Me tira da lista", "Me remova da lista de contatos", "Quero sair da lista", "Me descadastra, por favor",
       "Parem de entrar em contato", "Não entrem mais em contato", "Quero cancelar a assinatura das mensagens",
-      "Não me liga mais", "A partir de hoje não me mandem mais nada", "Não quero receber em casa publicidade de vocês",
+      "Não me liga mais", "A partir de hoje não me mandem mais nada", "Pode parar de me mandar mensagem?",
     ],
     doubt: [
       "Me deixa em paz", "Quero cancelar a assinatura", "Já chega", "Chega de mensagem",
-      "Pode parar de me mandar mensagem?", 
+      "Não quero receber em casa publicidade de vocês",
       "Não me mande mais mensagem de noite, só depois das 9", "Não me mandem mais mensagens por e-mail",
       "Parem de me ligar no trabalho", "Não quero mais receber mensagens depois das 18h",
       "Não me mandem mais mensagens, só por aqui", "Não me contatem por telefone",
@@ -36,8 +36,8 @@ const CASES: Record<string, { block: string[]; doubt: string[]; none: string[] }
   "pt-PT": {
     block: [
       "Não me contactem", "Não me contactem mais", "Deixem de enviar mensagens", "Deixem de me enviar mensagens",
-      "Não pretendo receber mais mensagens", "Removam o meu número da vossa lista", "Deixem-me em paz",
-      "Não quero receber em casa publicidade vossa", "Não me enviem mais mensagens", "Retirem-me da vossa lista",
+      "Não pretendo receber mais mensagens", "Removam o meu número da vossa lista", "Podem deixar de me enviar mensagens?",
+      "Não me enviem mais mensagens", "Retirem-me da vossa lista",
       "Não volte a contactar-me", "Não quero ser contactado", "Não autorizo o envio de mensagens",
       "Parem de me ligar", "Removam-me da lista de contactos", "Quero deixar de receber mensagens",
       "Apaguem o meu contacto da vossa base", "Não me liguem mais, obrigado",
@@ -45,7 +45,7 @@ const CASES: Record<string, { block: string[]; doubt: string[]; none: string[] }
     doubt: [
       "Não me contactem mais por email, só por aqui", "Não me contactem antes das 10h", "Cancelem a minha subscrição e a fatura",
       "Deixem de me enviar mensagens para o trabalho no escritório", 
-      "Podem deixar de me enviar mensagens?", "Não deixem de me enviar mensagens", "Não me liguem, só mensagem",
+      "Deixem-me em paz", "Não quero receber em casa publicidade vossa", "Não deixem de me enviar mensagens", "Não me liguem, só mensagem",
       "Não enviem mais mensagens à minha mulher, não me contactem sobre o meu marido", "Não me contactem hoje",
       "Não me liguem no trabalho", "Removam o meu número da lista de espera de amanhã", "Deixa-me em paz",
       "Não me contactem por telefone", "Chega de publicidade", "Não insistam",
@@ -64,11 +64,11 @@ const CASES: Record<string, { block: string[]; doubt: string[]; none: string[] }
       "Stop texting me", "Please stop contacting me", "Stop sending me promotions", "Remove me from your list",
       "Take my number off your list", "I don't want to receive any more messages", "Do not contact me again",
       "Don't text me anymore", "Please opt out", "Unsubscribe me", "I no longer wish to receive these emails",
-      "From now on, do not message me",
+      "From now on, do not message me", "Can you stop messaging me?",
     ],
     doubt: [
       "Why did you stop messaging me?", "please don't ever stop messaging me", "Don't text me again before 9am",
-      "Remove me from the list for tomorrow's class", "Can you stop messaging me?", "Stop texting my wife",
+      "Remove me from the list for tomorrow's class", "Stop texting my wife",
       "Don't message me by email, only here", "Stop calling, text only. Don't contact me again", "Do not contact me at work",
       "Don't send me messages after 8pm", "Stop messaging me, email me instead", "Leave me alone",
       "Too many messages", "Enough with the messages", "Never stop sending me offers", "Don't text me today",
@@ -87,9 +87,10 @@ const CASES: Record<string, { block: string[]; doubt: string[]; none: string[] }
       "No quiero más publicidad", "Dame de baja", "No quiero que me contacten", "Sácame de la lista",
       "No me llamen más", "Quiero darme de baja", "Bórrame de tus contactos", "No me manden más mensajes",
       "Paren de enviarme mensajes", "No quiero recibir publicidad", "Salir de la lista", "Me desuscribo, desuscribirme",
+      "¿Puedes dejar de escribirme?",
     ],
     doubt: [
-      "Déjame en paz", "Quiero cancelar la suscripción", "¿Puedes dejar de escribirme?", "No me llamen antes de las 9",
+      "Déjame en paz", "Quiero cancelar la suscripción", "¿Cómo salgo de la lista?", "No me llamen antes de las 9",
       "No me escriban más por correo, solo por aquí", "Deja de escribirme a mi trabajo en la oficina",
       "No le escriban más a mi esposa, no me contacten más por ella, mi esposa", "Ya basta", "Basta de mensajes",
       "No me manden más mensajes hoy", "No dejen de escribirme", 
@@ -147,10 +148,10 @@ const CASES: Record<string, { block: string[]; doubt: string[]; none: string[] }
       "Ne m'envoyez plus de SMS", "Ne me contactez plus", "Ne m'appelez plus", "Retirez-moi de votre liste",
       "Supprimez-moi de vos listes", "Désabonnez-moi", "Désinscrivez-moi", "Je veux me désabonner",
       "Je ne souhaite plus recevoir de messages", "Je ne veux plus recevoir vos offres", "Ne m'écrivez plus",
-      "Arrêtez svp", "Je ne veux plus être contacté",
+      "Arrêtez svp", "Je ne veux plus être contacté", "Pouvez-vous arrêter de me contacter ?",
     ],
     doubt: [
-      "Ne m'appelez plus, envoyez un message", "Ne m'appelez plus au travail", "Pouvez-vous arrêter de me contacter ?",
+      "Ne m'appelez plus, envoyez un message", "Ne m'appelez plus au travail",
       "Ne me contactez plus avant 9h", "Ne m'envoyez plus de SMS, seulement par e-mail", "Laissez-moi tranquille",
       "Ça suffit", "Trop de messages", "Ne me contactez plus aujourd'hui", "Pourquoi arrêtez de me contacter",
       "Retirez-moi de la liste pour le cours de demain", "Ne me contactez plus, contactez ma femme",

@@ -1,162 +1,528 @@
+import {
+  CHINESE, COMMON, DOUBTFUL_ALONE, ENGLISH, EXIT_ALONE, FRENCH, PORTUGUESE, SPANISH, TURKISH, type Vocabulary,
+} from "./vocabulary";
+
 /**
- * Opt-out phrases for the served languages `deteccao.ts` did not cover: European
- * Portuguese gaps, English, Turkish, Chinese and French. Same rule as there: a
- * cessation verb plus the communication itself, never a loose word.
+ * Reads a message as a sequence of concepts instead of matching phrases.
  *
- * Every pattern runs on `normalizarTexto` output: lowercase, diacritics removed.
- * Turkish dotless `ı` survives that, hence `[ıi]`.
+ * Every word becomes one concept letter ("não" = N, "quero" = W, "receber" = r,
+ * "mensagens" = M). Two questions are then asked about the resulting string:
+ *
+ *  - `request`: is the WHOLE message the request? True only when every word is known and,
+ *    without greetings, courtesy, urgency and insistence, nothing is left but a request.
+ *    One unknown word is enough to say no, so a sentence nobody foresaw never blocks.
+ *  - `doubt`: does one sentence put a refusal, a stop or an exit next to a message, a
+ *    contact, a list, a number or advertising?
+ *
+ * The rules are the same for every language; a language only brings its words, which live in
+ * `./vocabulary` with the meaning of each letter.
  */
 
-/** Things that can be stopped without leaving: a parcel, an invoice, a quote. */
-const PT_GOODS = "pedido|pedidos|encomenda|encomendas|entrega|entregas|fatura|faturas|boleto|boletos|cobranca|produtos?";
-const FR_GOODS = "colis|commandes?|factures?|devis|produits?";
-const EN_MESSAGES =
-  "messages?|texts?|sms|e-?mails?|promotions?|promos|offers|ads|marketing|notifications?|newsletters?";
-const ZH_MESSAGES = "(?:消息|信息|訊息|短信|簡訊|简讯|广告|廣告)";
+interface Lexicon {
+  codes: ReadonlyMap<string, string>;
+  /** Words of the longest entry starting with this word. */
+  reach: ReadonlyMap<string, number>;
+  /** One-letter-off forms of the long words, for typing mistakes. */
+  near: ReadonlyMap<string, string>;
+  /** The long words by how they sound, for spelling mistakes ("resivir", "mensajem"). */
+  sounds: ReadonlyMap<string, string>;
+  headFinal: boolean;
+  /** Pronouns written glued to the verb ("mandarme"). */
+  glued: boolean;
+  /** An order has no subject: "you never write" is not "never write". */
+  imperativeFirst: boolean;
+  /** The infinitive looks like the present: "I do not receive" / "to receive". */
+  bareInfinitive: boolean;
+  infinitive: RegExp | null;
+}
 
-export const UNEQUIVOCAL_PHRASES: readonly RegExp[] = [
-  // ── Portuguese (Portugal) ──
-  new RegExp(
-    `\\b(?:par|deix)(?:a|e|em|ar)\\s+de\\s+me\\s+(?:enviar|mandar|contactar|contatar|ligar|escrever|chatear)\\b` +
-      `(?!\\s+(?:(?:o|a|os|as|meu|minha)\\s+)?(?:${PT_GOODS})\\b)`,
-    "u",
-  ),
-  /\b(?:quero|desejo|gostaria\s+de|pretendo)\s+deixar\s+de\s+receber\b(?=\s*(?:[.!]|$)|\s+(?:(?:mais|as|os|vossas|vossos|suas|seus)\s+)*(?:mensagens|sms|e-?mails|notificacoes|promocoes|ofertas|publicidade|campanhas|comunicacoes|newsletters?)\b)/u,
-  /\bnao\s+me\s+(?:volte|voltem|voltes)\s+a\s+(?:contactar|contatar|ligar|escrever|enviar|mandar|chatear)\b/u,
-  /\bnao\s+(?:volte|voltem)\s+a\s+(?:contactar|contatar|ligar|escrever|enviar|mandar)-me\b/u,
-  /\bnao\s+quero\s+(?:mais\s+)?(?:ser\s+contactad[oa]|que\s+me\s+(?:contactem|contatem))\b/u,
-  /\bnao\s+autorizo\s+(?:mais\s+)?(?:(?:o|a|os|qualquer)\s+)?(?:vosso\s+)?(?:contacto|contato|contactos|contatos|envio\s+de\s+(?:mensagens|sms|publicidade))\b(?!\s+(?:do|da|com)\b)/u,
-  /\bnao\s+autorizo\s+que\s+me\s+(?:contactem|contatem)\b/u,
-  // Only as the whole message: with a tail it is usually about the product plan.
-  /^\W*(?:por\s+favor\W+)?cancelem\s+(?:a\s+)?minha\s+subscricao(?:\W+por\s+favor)?\W*$/u,
+const MIN_FUZZY = 6;
+const FUZZY_CODES = /^[NWVSLEQCsizarMOTU~^ ]+$/;
+/** Letters people write one for the other in Portuguese, Spanish and French. */
+const soundOf = (word: string): string =>
+  word.replace(/h/g, "").replace(/qu|k/g, "c").replace(/c(?=[ei])|z|ss/g, "s").replace(/v/g, "b")
+    .replace(/j/g, "g").replace(/y/g, "i").replace(/m(?![aeiou])/g, "n");
+const without = (word: string): string[] => Array.from(word, (_, i) => word.slice(0, i) + word.slice(i + 1));
 
-  // ── English ──
-  /(?<!\b(?:not|never|don['’]?t)\s)\bstop\s+(?:messaging|texting|contacting|emailing|writing\s+to)\s+(?:me|us)\b/u,
-  new RegExp(
-    `(?<!\\b(?:not|never|don['’]?t)\\s)\\bstop\\s+sending\\s+(?:(?:me|us)\\s+)?(?:(?:any|more|these|those|your|the)\\s+)*(?:${EN_MESSAGES})\\b`,
-    "u",
-  ),
-  /\b(?:remove|take|delete)\s+(?:me|my\s+(?:number|e-?mail|contact))\s+(?:from|off)\s+(?:(?:your|this|the)\s+)?(?:(?:mailing|contact|distribution|broadcast|marketing|sms)\s+)?(?:list|database)\b(?!\s+of\b)/u,
-  new RegExp(
-    `\\b(?:(?:do\\s+not|don['’]?t)\\s+(?:want|wish)|no\\s+longer\\s+(?:want|wish))\\s+to\\s+(?:receive|get)\\s+(?:(?:any|more|these|your|further)\\s+)*(?:${EN_MESSAGES})\\b`,
-    "u",
-  ),
-  /\b(?:do\s+not|don['’]?t)\s+(?:contact|message|text|e-?mail|write\s+to)\s+(?:me|us)(?:\s+(?:again|any\s?more|ever\s+again)\b|\s*(?:[.!]|$))/u,
-  /\b(?:please\s+|(?:want|like|wish)\s+to\s+)opt[\s-]?out\b(?!\s+of\s+(?!(?:(?:your|these|the)\s+)?(?:messages|texts|e-?mails|sms|marketing|list)\b))/u,
-  /\bunsubscribe\s+me\b|\bplease\s+unsubscribe\b/u,
+function lexicon(
+  vocabularies: readonly Vocabulary[],
+  options: { headFinal?: boolean; glued?: boolean; imperativeFirst?: boolean; bareInfinitive?: boolean; infinitive?: RegExp } = {},
+): Lexicon {
+  const codes = new Map<string, string>();
+  const reach = new Map<string, number>();
+  const near = new Map<string, string>();
+  const sounds = new Map<string, string>();
+  for (const vocabulary of vocabularies) {
+    for (const [code, list] of Object.entries(vocabulary)) {
+      for (const entry of list.split(",")) {
+        if (entry === "") continue;
+        const words = entry.split(" ");
+        codes.set(entry, code);
+        reach.set(words[0]!, Math.max(reach.get(words[0]!) ?? 1, words.length));
+      }
+    }
+  }
+  for (const [entry, code] of codes) {
+    if (entry.length < MIN_FUZZY || entry.includes(" ") || !FUZZY_CODES.test(code)) continue;
+    for (const shorter of without(entry)) if (!codes.has(shorter)) near.set(shorter, entry);
+    sounds.set(soundOf(entry), entry);
+  }
+  return {
+    codes, reach, near, sounds,
+    headFinal: options.headFinal ?? false,
+    glued: options.glued ?? false,
+    imperativeFirst: options.imperativeFirst ?? false,
+    bareInfinitive: options.bareInfinitive ?? false,
+    infinitive: options.infinitive ?? null,
+  };
+}
 
-  // ── Requests without an object or a "more", one per served language ──
-  /\bnao\s+me\s+(?:contactem|contatem|contacte|contate|liguem|escrevam|chateiem|perturbem)\b(?=\s*(?:[.!,;]|$)|\s+(?:mais|nunca|novamente|outra\s+vez|por\s+favor)\b|\s+(?:por|pelo|no|antes|depois|a\s+noite|hoje|amanha)\b)/u,
-  /\bnao\s+me\s+(?:mandem|enviem)\s+(?:mais\s+)?(?:mensagens|sms|publicidade|nada|promocoes|e-?mails)\b/u,
-  new RegExp(
-    `\\b(?:deixem|deixe|parem|pare)\\s+de\\s+(?:me\\s+|nos\\s+)?(?:enviar|mandar|contactar|contatar|ligar|escrever|chatear|incomodar)(?:-me)?\\b(?=\\s*(?:[.!,;?]|$)|\\s+(?:mais\\s+)?(?:mensagens|sms|publicidade|promocoes|e-?mails|coisas|isto|isso|para\\s+(?:mim|o\\s+meu))\\b)`,
-    "u",
-  ),
-  /\bnao\s+(?:pretendo|quero|desejo)\s+(?:mais\s+)?(?:receber\s+(?:mais\s+)?)?(?:(?:as|os|vossas|suas)\s+)?(?:mensagens|publicidade|promocoes|sms|comunicacoes)\b/u,
-  /\bnao\s+pretendo\s+(?:mais\s+)?(?:ser\s+contactad[oa]|receber\s+mais)\b/u,
-  /\b(?:removam|remova|retirem|retire|tirem|tire|apaguem|apague|excluam|exclua|eliminem|elimine)\s+(?:o\s+)?(?:meu\s+)?(?:numero|contacto|contato|nome|telefone|telemovel)\s+d[ao]s?\s+(?:(?:vossas?|suas?)\s+)?(?:listas?|base|contactos|contatos)\b/u,
-  /(?<!\bnao\s)\bdeixem-me\s+em\s+paz\b/u,
-  /^\W*(?:please|pls|plz)\W+stop(?:\W+it)?\W*$|^\W*stop\W+(?:please|pls|it|now)\W*$/u,
-  /\bi(?:\s+(?:want|wish|need|would\s+like)|\s*['’]d\s+like)\s+to\s+unsubscribe\b/u,
-  /\b(?:(?:do\s+not|don['’]?t)\s+send|stop\s+sending)\s+(?:me|us)\s+(?:(?:any|more|these|those|your)\s+)*(?:messages?|texts?|sms|e-?mails?|promotions?|promos|offers|ads|marketing|anything|stuff)\b/u,
-  /\babonelikten\s+c[ıi]kmak\s+istiyorum/u,
-  /^[\s\p{P}]*(?:请|請)?(?:停止|别再发了?|別再發了?|不要再发了?|不要再發了?|别发了|別發了|不要发了|不要發了)[\s\p{P}]*$/u,
-  /\bnao\s+(?:me\s+)?(?:mandem|enviem|mande|envie)\s+mais\s+(?:mensage(?:m|ns)|sms|publicidade|nada|promocoes|e-?mails?)\b/u,
-  /(?:请勿|請勿)再?(?:发|發)了?[\s\p{P}]*$/u,
-  new RegExp(`(?:不要|别|別|请勿|請勿)再?(?:发|發)[给給]我(?:任何)?${ZH_MESSAGES}`, "u"),
-  /^\W*(?:arretez|stoppez)(?:\W+(?:svp|s['’]il\s+vous\s+plait))?\W*$/u,
-  /\bje\s+ne\s+(?:veux|souhaite|desire)\s+plus\s+(?:de\s+|recevoir\s+(?:de\s+|vos\s+)?)?(?:vos\s+)?(?:messages?|sms|e-?mails?|publicites?|pubs?)\b/u,
-
-  // ── Turkish ──
-  /(?:mesaj\s+(?:atmay[ıi]n(?:[ıi]z)?|gondermeyin(?:iz)?|yazmay[ıi]n(?:[ıi]z)?)|bana\s+(?:art[ıi]k\s+)?yazmay[ıi]n(?:[ıi]z)?)(?![a-zı])/u,
-  /(?:beni|numaram[ıi])\s+(?:(?:mesaj|gonderim|iletisim)\s+)?list(?:en?(?:iz)?|esin)den\s+(?:c[ıi]kar(?:[ıi]n(?:[ıi]z)?)?|sil(?:in(?:iz)?)?)(?![a-zı])/u,
-  /(?:mesaj|sms|bildirim|e-?posta)(?:lar[ıi](?:n[ıi]z[ıi])?|ler)?\s+almak\s+istemiyorum/u,
-
-  // ── Chinese ──
-  new RegExp(`(?:不要|别|別|请勿|請勿)(?:再(?:给我|給我)?|给我|給我)(?:发|發|传|傳)送?(?:任何)?${ZH_MESSAGES}`, "u"),
-  new RegExp(`停止(?:给我|給我|向我)?(?:发|發)送?${ZH_MESSAGES}`, "u"),
-  new RegExp(`不(?:想|要)再?(?:收到|接收)(?:任何)?(?:你们的|你們的|您的)?${ZH_MESSAGES}`, "u"),
-  /(?:不要|别|別|请勿|請勿)再(?:联系|聯繫|聯絡|联络|打扰|打擾|骚扰|騷擾)我/u,
-  /把我从[^,，。]{0,12}(?:名单|列表)[中里]?(?:删除|移除)/u,
-  /^[\s\p{P}]*(?:退订|退訂|取消订阅|取消訂閱)[\s\p{P}]*$/u,
-
-  // ── French ──
-  new RegExp(
-    `\\b(?:arretez|arrete|cessez|cesse)\\s+de\\s+(?:m['’]\\s*(?:envoyer|ecrire|contacter)|me\\s+(?:contacter|relancer|solliciter|ecrire|envoyer))\\b` +
-      `(?!\\s+(?:(?:le|la|les|mon|ma|mes)\\s+)?(?:${FR_GOODS})\\b)`,
-    "u",
-  ),
-  new RegExp(
-    `\\bne\\s+(?:me\\s+|m['’]\\s*)(?:envoyez|ecrivez|contactez|appelez)\\s+plus\\b` +
-      `(?!\\s+(?:(?:de\\s+|d['’]\\s*)?(?:${FR_GOODS})|tard)\\b)`,
-    "u",
-  ),
-  /\b(?:retirez|supprimez|enlevez)[-\s]+moi\s+de\s+(?:votre|vos|la|cette)\s+(?:listes?|base)\b(?!\s+d['’]\s*attente)/u,
-  /\b(?:desinscrivez|desabonnez)[-\s]+moi\b(?!\s+(?:du|de\s+la|de\s+l['’])\s*(?!(?:liste|newsletter)))/u,
-  /\bje\s+(?:veux|souhaite|voudrais)\s+(?:me\s+desabonner|me\s+desinscrire)(?=\s*(?:[.!]|$)|\s+de\s+(?:vos|votre|la)\s+(?:messages|sms|e-?mails|liste|newsletter)\b)/u,
-  /\bje\s+ne\s+(?:veux|souhaite|desire)\s+plus\s+(?:recevoir\s+(?:(?:de|vos)\s+)?(?:messages?|sms|e-?mails?|publicites?|offres|promotions?)|etre\s+contactee?)\b/u,
+const LEXICONS: readonly Lexicon[] = [
+  lexicon([COMMON, PORTUGUESE], { glued: true, infinitive: /[aeio]r$/ }),
+  lexicon([COMMON, SPANISH], { glued: true, infinitive: /[aei]r(?:me|se|lo|la)?$/ }),
+  lexicon([COMMON, ENGLISH], { imperativeFirst: true, bareInfinitive: true }),
+  lexicon([COMMON, FRENCH], { imperativeFirst: true, infinitive: /(?:er|ir|re)$/ }),
+  lexicon([COMMON, TURKISH], { headFinal: true, infinitive: /m[ae]k$/ }),
 ];
+const CHINESE_LEXICON = lexicon([COMMON, CHINESE]);
+const LONGEST_CHINESE = 6;
 
-/** Suggest the person wants out without saying so: stop replying, a human decides. */
-export const AMBIGUOUS_PHRASES: readonly RegExp[] = [
-  /\bcancele[m]?\s+(?:a\s+)?(?:minha\s+)?(?:subscricao|assinatura|inscricao)\b/u,
-  /\bleave\s+me\s+alone\b/u,
-  /\blaissez[-\s]moi\s+tranquille\b/u,
-  /beni\s+rahat\s+b[ıi]rak/u,
-  /(?:别|別|不要)(?:烦|煩)我/u,
+const FOLDED: ReadonlyMap<string, string> = new Map(
+  Array.from("發发訊讯聯联繫系絡络擾扰騷骚請请們们給给單单刪删號号碼码簡简廣广訂订閱阅別别夠够煩烦為为嗎吗從从電电話话說说過过還还後后應应關关閉闭這这個个傳传資资對对謝谢絕绝無无銷销來来時时間间週周會会價价錢钱機机東东樣样內内馬马終终經经組组垃垃圾圾".match(/../gu) ?? [], (pair) => [pair[0]!, pair[1]!] as const),
+);
+
+export interface Token {
+  word: string;
+  /** Offset right after the word, in the prepared text. */
+  end: number;
+  code: string;
+}
+
+export interface Reading {
+  tokens: readonly Token[];
+  unknown: number;
+  request: boolean;
+  doubt: boolean;
+}
+
+const HAN = /\p{Script=Han}/u;
+const PIECES = /\p{Script=Han}+|[\p{L}\p{N}]+|[.!?。！？;；\n]|[,，、:：()…]/gu;
+
+function chineseTokens(piece: string, start: number): Token[] {
+  const tokens: Token[] = [];
+  const text = Array.from(piece, (c) => FOLDED.get(c) ?? c).join("");
+  let at = 0;
+  while (at < text.length) {
+    let size = Math.min(LONGEST_CHINESE, text.length - at);
+    while (size > 1 && !CHINESE_LEXICON.codes.has(text.slice(at, at + size))) size -= 1;
+    const word = text.slice(at, at + size);
+    const code = CHINESE_LEXICON.codes.get(word);
+    const previous = tokens.at(-1);
+    // Characters nobody knows, side by side, are one unknown word.
+    if (code === undefined && previous?.code === "u" && !CHINESE_LEXICON.codes.has(previous.word)) {
+      tokens[tokens.length - 1] = { word: previous.word + word, end: start + at + size, code: "u" };
+    } else {
+      tokens.push({ word, end: start + at + size, code: code ?? "u" });
+    }
+    at += size;
+  }
+  return tokens;
+}
+
+const GLUED = /(me|nos|melo|les?|l[oa]s?)$/;
+
+/** One word: as written, with its glued pronoun taken off, or one letter away from a known word. */
+function codeOf(word: string, lex: Lexicon): string {
+  const exact = lex.codes.get(word);
+  if (exact !== undefined) return exact;
+  if (/^\d+$/.test(word)) return "#";
+  const glued = lex.glued ? GLUED.exec(word) : null;
+  if (glued) {
+    const verb = lex.codes.get(word.slice(0, glued.index));
+    if (verb !== undefined && /^[sizakrEQ]$/.test(verb)) return verb + (/^[mn]/.test(glued[1]!) ? "P" : "3");
+  }
+  if (word.length >= MIN_FUZZY - 1 && word.length <= 24) {
+    const known = lex.near.get(word) ?? lex.sounds.get(soundOf(word)) ?? without(word).find((s) => lex.codes.has(s) && s.length >= MIN_FUZZY - 1);
+    const other = known ?? without(word).map((s) => lex.near.get(s)).find((k) => k !== undefined && k[0] === word[0]);
+    const code = other === undefined ? undefined : lex.codes.get(other);
+    if (code !== undefined && FUZZY_CODES.test(code)) return code;
+  }
+  return lex.infinitive?.test(word) ? "j" : "u";
+}
+
+/** Portuguese and Spanish chat shorthand that hides a phrase: "parem d me mandar". */
+const SHORT: ReadonlyMap<string, string> = new Map([["d", "de"], ["m", "me"]]);
+
+function tokenize(text: string, lex: Lexicon): Token[] {
+  const full = (word: string): string => (lex.glued && SHORT.get(word)) || word;
+  const pieces = [...text.matchAll(PIECES)].map((m) => ({ word: full(m[0]), end: m.index + m[0].length, start: m.index }));
+  const tokens: Token[] = [];
+  for (let i = 0; i < pieces.length; ) {
+    const { word, end, start } = pieces[i]!;
+    if (/^[.!。！;；\n]$/.test(word)) tokens.push({ word, end, code: "/" });
+    else if (/^[?？]$/.test(word)) tokens.push({ word, end, code: "?" });
+    else if (/^[,，、:：()…]$/.test(word)) tokens.push({ word, end, code: "|" });
+    else if (HAN.test(word)) tokens.push(...chineseTokens(word, start));
+    else {
+      let size = Math.min(lex.reach.get(word) ?? 1, pieces.length - i);
+      const phrase = () => pieces.slice(i, i + size).map((p) => p.word).join(" ");
+      while (size > 1 && !lex.codes.has(phrase())) size -= 1;
+      const last = pieces[i + size - 1]!;
+      tokens.push({ word: phrase(), end: last.end, code: size > 1 ? lex.codes.get(phrase())! : codeOf(word, lex) });
+      i += size;
+      continue;
+    }
+    i += 1;
+  }
+  return tokens;
+}
+
+const BREAK = /[|/?]/;
+const NEARBY = 5;
+const NOW: ReadonlySet<string> = new Set("agora,ahora,now,right now,maintenant,simdi,现在".split(","));
+
+/** What the clause said before the word being read. */
+interface Heard {
+  negated: boolean;
+  stopped: boolean;
+  /** A wish, a stop or a consent: the verb after it is asked for, not told. */
+  governed: boolean;
+  asked: boolean;
+  polite: boolean;
+  /** "you never write": somebody states a fact. */
+  told: boolean;
+  /** A subject of its own came first: "manda" tells, it does not order. */
+  subject: boolean;
+}
+
+const NOTHING_HEARD: Heard = {
+  negated: false, stopped: false, governed: false, asked: false, polite: false, told: false, subject: false,
+};
+
+interface Place {
+  token: Token;
+  before: Token | undefined;
+  /** Concept of the next word. */
+  next: string;
+  /** The next words of the same clause. */
+  ahead: readonly Token[];
+  /** The last words, whatever the clause. */
+  behind: readonly Token[];
+  heard: Heard;
+  lex: Lexicon;
+}
+
+const has = (tokens: readonly Token[], codes: RegExp): boolean => tokens.some((t) => codes.test(t.code));
+
+/** A word with two meanings takes the one its neighbours call for. */
+function disambiguate({ token, before, next, ahead, behind, heard, lex }: Place): string {
+  const { code, word } = token;
+  const mine = /[pA]/.test(before?.code ?? "") || before?.word === "mi";
+  if (word === "off") return !has(behind, /E/) && has(ahead, /[Tm]/) ? "L" : " ";
+  if (word === "mi" && /^[UKMT3uEfd]$/.test(next)) return "p";
+  switch (code) {
+    case "Z":
+      if (/^[P3Ap]$/.test(next) || /^[Nq]/.test(before?.code ?? "") || /^(?:to|you)$/.test(before?.word ?? "")) return "z";
+      return word !== "contact" ? "M" : mine ? "U" : "K";
+    case "G":
+      if (heard.stopped && ahead.every((t) => /[ A+]/.test(t.code))) return "r";
+      return has(ahead, /[MOZl]/) ? "r" : " ";
+    case "%":
+      if (!ahead.some((t) => /^(?:off|out)$/.test(t.word))) return "u";
+      return word === "get me" ? "EP" : "E";
+    case "f": return mine ? "U" : "u";
+    case "=": return has(ahead, /[Tm]/) ? "U" : "u";
+    case "U": return mine || /mi?$/.test(word) ? "U" : "D";
+    case "K": return mine && before?.code !== "A" ? "U" : "K";
+    case "M": return word === "信息" && before?.code === "p" ? "U" : "M";
+    case "l": return word === "电话" && has([...behind, ...ahead], /E/) ? "U" : "l";
+    case "*B": return has(ahead, /[MTm]/) ? "B" : "u";
+    case "*a": return heard.stopped || /[NP]/.test((before?.code ?? "") + next) ? "a" : "u";
+    case "*s": case "*k": return heard.subject ? "u" : code.slice(1);
+    case "x": return has(ahead, /V/) ? "x" : "E";
+    case "¿": return heard.polite ? "q" : "H";
+    case "~": return heard.negated ? " " : "N";
+    case "^": return heard.negated ? "+" : "Y";
+    case "#": return ahead[0]?.code === "v" ? "v" : "u";
+    case "!": return word === "mas" && before && !BREAK.test(before.code) && /^[MrO/]/.test(next) ? "+" : "!";
+    // "How do I delete ...": the first person of a verb known by its infinitive.
+    case "u": return (heard.asked && lex.glued && word.endsWith("o") && lex.codes.get(`${word.slice(0, -1)}ar`)) || "u";
+    default: return code;
+  }
+}
+
+const TELLS = /(?:ing|ed|ndo)$/;
+
+/** A verb of ours is a request only when it is ordered or wished for; told as a fact it is conversation. */
+function asRequested(code: string, { token, before, ahead, behind, heard, lex }: Place): string {
+  const { word } = token;
+  const passive = /^(?:be|being)$/.test(before?.word ?? "");
+  if (/^[sizakr]$/.test(code)) {
+    // Chinese refuses in the first person: 我不接收 is "I do not accept".
+    if (heard.told && !(code === "r" && lex === CHINESE_LEXICON)) return "u";
+    if (!heard.governed && !passive && (TELLS.test(word) || (code === "r" && lex.bareInfinitive))) return "u";
+    // "Do not call me now, I am in a meeting" is about this minute.
+    const around = [...behind.slice(-3), ...ahead.slice(0, 3)];
+    if (code === "k" && heard.negated && !heard.stopped && around.some((t) => NOW.has(t.word)) && !has(around, /[+]/)) return "u";
+  }
+  // "I want to stop sending ...": the speaker is the one who sends.
+  if (code === "S" && /(?:r|r de|stop)$/.test(word)) {
+    const wish = behind.filter((t) => !/^(?:to|de|d)$/.test(t.word)).at(-1);
+    const verb = ahead.find((t) => t.code !== " ");
+    if (wish?.code === "W" && /^[izk]$/.test(verb?.code ?? "") && !ahead.some((t) => /P/.test(t.code) || t.word.endsWith(" me"))) return "j";
+  }
+  return code;
+}
+
+const SUBJECT = /^(?:i|i m|im|you|u|we|they|yall|guys|vous|tu|ils|elles|on|il|nobody|我|我们)$/;
+const ADDRESSED = /^(?:voces?|vcs?|vces|tu)$/;
+
+function hear(heard: Heard, code: string, { token, before, lex }: Place): Heard {
+  if (BREAK.test(code)) return NOTHING_HEARD;
+  const governs = /[SWVXwxy]/.test(code);
+  const denies = /N/.test(code) && !governs;
+  const ordersHaveNoSubject = lex.imperativeFirst || token.word === "不";
+  const told = denies && ordersHaveNoSubject && !heard.governed && !heard.polite && SUBJECT.test(before?.word ?? "");
+  return {
+    negated: heard.negated || /N/.test(code),
+    stopped: heard.stopped || code === "S",
+    governed: heard.governed || governs,
+    asked: heard.asked || code === "H",
+    polite: heard.polite || code === "q",
+    told: (heard.told || told) && !governs,
+    subject: heard.subject || (!heard.negated && (/[up3bUJj]/.test(code) || ADDRESSED.test(token.word))),
+  };
+}
+
+/** Words whose concept depends on their neighbours. */
+function resolve(tokens: readonly Token[], lex: Lexicon): Token[] {
+  let heard = NOTHING_HEARD;
+  return tokens.map((token, i) => {
+    const following = tokens.slice(i + 1, i + 1 + NEARBY);
+    const end = following.findIndex((t) => BREAK.test(t.code));
+    const place: Place = {
+      token, heard, lex,
+      before: tokens[i - 1],
+      next: tokens[i + 1]?.code ?? "/",
+      ahead: end === -1 ? following : following.slice(0, end),
+      behind: tokens.slice(Math.max(0, i - NEARBY), i),
+    };
+    const code = asRequested(disambiguate(place), place);
+    heard = hear(heard, code, place);
+    return code === token.code ? token : { ...token, code };
+  });
+}
+
+const FILLER = /[ A+qvtn]/g;
+
+/** The concepts that carry the meaning, in head-first order, with the noise taken out. */
+function skeleton(codes: readonly string[], headFinal: boolean): string {
+  const ordered = headFinal ? [...codes].reverse() : codes;
+  return ordered
+    .join("")
+    .replace(/y/g, "H")
+    .replace(/N[ A+]{0,2}[qH]/g, "F")
+    .replace(/(N[ P]?[+][ P]?)[ak]|[ak](?=[ P]?[+])/g, "$1z")
+    .replace(/N[ P]*[+][ +]*M/g, "NWM")
+    .replace(/D(?=[ ]?A)/g, "U")
+    .replace(FILLER, "")
+    .replace(/p/g, "")
+    .replace(/WY(?=P?[rzaski])/g, "NW")
+    .replace(/PP+/g, "P")
+    .replace(/P(?=3)/g, "")
+    .replace(/NN+/g, "N")
+    .replace(/xV/g, "NW")
+    .replace(/1P?S/g, "j");
+}
+
+const OBJECTS = "[PMOKUDTc]{0,5}";
+const NOT_WANTED = "P?(?:N[WV]|WP?N)";
+
+/** Each one is a complete request; the message must be made of nothing else. */
+const REQUESTS: readonly RegExp[] = [
+  `${NOT_WANTED}P?(?:[rz]|a(?=P?M))${OBJECTS}`,
+  `${NOT_WANTED}(?:P[si]|[si]P|s[MO]|[MO]s)${OBJECTS}`,
+  `${NOT_WANTED}P?M${OBJECTS}`,
+  `NV[KcMO]${OBJECTS}`,
+  `${NOT_WANTED}IT`,
+  `P?NP?(?:[zr]|a(?=P?M))${OBJECTS}`,
+  `(?:P?N(?:P[si]|[si][PMOU])|PM?N[si]|MN[si])${OBJECTS}`,
+  `W?S(?:P?[zark]|P[si]|[si][PMOU]|M|K|[MO][si])${OBJECTS}`,
+  `S[si](?![a-zA-Z])`,
+  `W?L[TMB]`,
+  `W?(?:PE[Tm]|P?E(?:[PUc][Tm]?|d[Tm])|P[Tm]?E|U[Tm]?E|d[Tm]E|E[Tm][PU])`,
+  `[PW]*Q[PMTODKB]*`,
+  `W?C(?:[sr][MO]|M[sr]?|[sr](?![a-zA-Z]))`,
+].map((source) => new RegExp(source, "y"));
+
+/** May stand next to a request without adding anything to it. */
+const HARMLESS = /N(?![a-zA-Z])|0|NW(?![rsizaMOLSECQ])|W(?=[WPNSLEQC])|X[MO]?|[PA]|M(?=X)|S(?=$)/y;
+
+const ONE_THING = new Set("foto,fotos,isso,isto,aquilo,eso,esto,this,that,these,those,it,ceci,cela,ca,bunu,sunu,这个,那个".split(","));
+
+/** "Do not send me this": one thing is refused, not every message. */
+function pointsAtOneThing(tokens: readonly Token[]): boolean {
+  return !has(tokens, /[+]/) && tokens.some((t, i) => ONE_THING.has(t.word) && !has(tokens.slice(i + 1, i + 3), /[MO]/));
+}
+
+function isRequest(tokens: readonly Token[], headFinal: boolean): boolean {
+  const codes = tokens.map((t) => t.code);
+  const raw = codes.join("");
+  const text = skeleton(codes, headFinal).replace(/N(?=[|/])/g, "").replace(/[|/?]/g, "");
+  let at = 0;
+  let found = false;
+  let onlyRefusals = true;
+  while (at < text.length) {
+    let size = 0;
+    for (const request of REQUESTS) {
+      request.lastIndex = at;
+      size = Math.max(size, request.exec(text)?.[0].length ?? 0);
+    }
+    if (size > 0) {
+      found = true;
+      if (/[SLEQC]/.test(text.slice(at, at + size))) onlyRefusals = false;
+    } else {
+      HARMLESS.lastIndex = at;
+      size = HARMLESS.exec(text)?.[0].length ?? 0;
+      if (size === 0) return false;
+    }
+    at += size;
+  }
+  if (!found) return false;
+  // "Not today", "you do not write?" and "do not send me this" say less than "stop" does.
+  if (onlyRefusals && (raw.includes("n") || /^[^q]*[?]/.test(raw) || pointsAtOneThing(tokens))) return false;
+  // "Before" and "times" only make sense next to "I already asked".
+  return !raw.includes("v") || /t|v[ ]?v/.test(raw);
+}
+
+const DOUBTS: readonly RegExp[] = [
+  // a refused contact: "do not write to me at work", "she does not want to be contacted"
+  /N[WVw]?[P3]?[za]/,
+  /N[WVw]?[P3][si](?![P3]?u?b)/,
+  /N[WVw]?[si][P3](?!b)/,
+  /N[Vw]?[si]u?[MOKUD]/,
+  /NWsu?[MOKUD]/,
+  /M[P3]?N[si]/,
+  /N[WVw]?(?:[P3]k|ku{0,2}[P3])|Nwk/,
+  /(?:N[WVw]?|X|Y)[P3]?r(?![P3]?[bl])/,
+  /N[WVw][P3]?r[P3]?l(?!\|)/,
+  /(?:N[WVw]|X|Y)[P3]?u?u?M/,
+  /N[P3]?M(?!b)|X[MO]|Mu?X(?=[|/?!]|$)|M[|]?N(?=[|/?]|$)|NO(?=[|/?!]|$)/,
+  /NV[KcMOUD]|N[Ww]K|N[Ww][Ij]?T(?![hbu])/,
+  // stop
+  /S[P3]?[zark](?!b)/,
+  /S[P3][si](?![P3]?b)|S[si][P3](?!b)/,
+  /S[si](?:u?[MOKUD]|(?=[|/?!]|$))/,
+  /Su?[MOK]/,
+  /M[P3]?[si]?S/,
+  // leave, remove, unsubscribe, cancel
+  /Lu?[TmM](?!h)/,
+  /E[P3]?[uo]{0,2}[UDKcd](?![hb])/,
+  /E[P3]?u{0,2}[P3]?u{0,2}[Tm](?![hbu])/,
+  /(?:PE|EP)[Tm](?!h)/,
+  /[UDKcd][Tm]?E|[Tm][P3]?E|(?:^|[^N])0/,
+  /Q/,
+  /C[P3]?[sir]?u?[MO]|CB|BC/,
+  // threats, frequency, limits
+  /J[^/?]{0,40}[MszairkUD]|[Mszairk][^/?]{0,40}J/,
+  /-u?[MOsiz]|[siz][P3]?u?-|[siz][P3]?oM|M-|Mu?bo|oMu?b|z[P3]?o|[sik][P3]?o@/,
+  /oW?[P3]?[szr]/,
+  /e[SLQC]|[SLQC]e/,
 ];
+/** Chinese puts the time and the place between the refusal and the verb. */
+const CHINESE_DOUBT = /N[WVw]?[P3]?u{1,3}[P3]?(?:[zak]|s[PM3])/;
+const ASKED_TO_LEAVE = /t[^/?]{0,8}[SLQE]|[SLQE][^/?]{0,4}t/;
+const ANY_TOPIC = /[MszarT]/;
+/** "Do not send any more", with nothing said about what. */
+const SEND_NO_MORE = /N[ PA]*(?:[+][ PA+]*[si]|[si][ PA]*[+])[ PA+]*(?=[|/?!]|$)/;
+const CHINESE_SEND_NO_MORE = /^[^1n]*N[ PA+]*s[ ]*$/;
+const WHY_KEEP = /y[^/?uN]{0,8}(?:[+][^/?uN]{0,4}[sizakM]|[sizakM][^/?uN]{0,5}[+])/;
+/** A clause that is only the stop word, unless a label announces it or the next word denies it. */
+const ONLY_STOP = /(?:^|[^:][|/;])[ Pt]*S[ PA+]*(?=[|/!;]|$)(?![|/;][ ]*N)/;
+const NAME_THEN_STOP = /^u{1,3}[:;]+S/;
+
+function isDoubt(tokens: readonly Token[], headFinal: boolean, chinese: boolean): boolean {
+  const codes = tokens.map((t) => t.code);
+  if (/^W?[LS]$/.test(skeleton(codes, headFinal))) return true;
+  const lines = tokens.map((t) => (t.word === ":" ? ":" : t.word === "\n" ? ";" : t.code)).join("");
+  if (ONLY_STOP.test(lines) && !NAME_THEN_STOP.test(lines)) return true;
+  let start = 0;
+  for (let i = 0; i <= codes.length; i += 1) {
+    if (i < codes.length && !/[/?]/.test(codes[i]!)) continue;
+    const sentence = codes.slice(start, i);
+    const bones = skeleton(sentence, headFinal).replace(/H/g, "");
+    // "Do not contact my husband, talk to me": the person stays, only the route changes.
+    const redirected = /[3@l]/.test(bones) && />/.test(bones) && !/[MP]/.test(bones);
+    if (!redirected && DOUBTS.some((doubt) => doubt.test(bones))) return true;
+    if (chinese && CHINESE_DOUBT.test(bones)) return true;
+    const raw = sentence.join("");
+    if (ASKED_TO_LEAVE.test(raw) && ANY_TOPIC.test(bones)) return true;
+    if (SEND_NO_MORE.test(raw) || WHY_KEEP.test(raw) || (chinese && CHINESE_SEND_NO_MORE.test(raw))) return true;
+    start = i + 1;
+  }
+  return false;
+}
+
+function readWith(text: string, lex: Lexicon): Reading {
+  const tokens = resolve(tokenize(text, lex), lex);
+  const codes = tokens.map((t) => t.code);
+  return {
+    tokens,
+    unknown: codes.filter((c) => /[uj]/.test(c)).length,
+    request: isRequest(tokens, lex.headFinal),
+    doubt: isDoubt(tokens, lex.headFinal, lex === CHINESE_LEXICON),
+  };
+}
+
+/** The readings that fit the message best: the language is never told, it is measured. */
+export function read(text: string): readonly Reading[] {
+  if (HAN.test(text)) return [readWith(text, CHINESE_LEXICON)];
+  const readings = LEXICONS.map((lex) => readWith(text, lex));
+  const best = Math.min(...readings.map((r) => r.unknown));
+  return readings.filter((r) => r.unknown <= best);
+}
+
+/** The whole message is one keyword of the channel, courtesy aside. */
+export function keyword(reading: Reading): "exit" | "doubt" | null {
+  const alone = (noise: RegExp): string => {
+    const [word = "", ...others] = new Set(reading.tokens.filter((t) => !noise.test(t.code)).map((t) => t.word));
+    return others.length === 0 ? word : "";
+  };
+  const word = alone(/[ |/?]/);
+  if (EXIT_ALONE.has(word) || EXIT_ALONE.has(word.replace(/(.)\1/g, "$1"))) return "exit";
+  return DOUBTFUL_ALONE.has(alone(/[ A+|/?]/)) ? "doubt" : null;
+}
+
+/** Where a request found by its wording sits in the prepared text. */
+export interface Span {
+  start: number;
+  end: number;
+}
 
 /**
- * A refusal that carries one of these is not "stop writing to me": it restricts the
- * request (who, when, where, which channel or list), negates it or asks about it.
- * Such a sentence never blocks; a person decides.
+ * A request found by its wording, inside a message that says something else: a question, a
+ * third party, a limit, a contrast, the opposite. Such a request goes to a person.
  */
-export const QUALIFIERS: readonly RegExp[] = [
-  // question
-  /[?？]|[吗嗎]\s*[。.!！]*$|^\W*(?:why|porque|por\s+que|pourquoi|neden|niye)\b|为什么|為什麼/u,
-  // the request itself is negated
-  /\b(?:don['’]?t|do\s+not|never|nao|no|ne)\s+(?:(?:ever|you|u|quero\s+que|quiero\s+que)\s+)?(?:stop|parem?|pares|deixem?\s+de|dejen?\s+de|arretez\s+(?:pas\s+)?de|cessez)\b|(?:别|別|不要)停|(?:durdurmay|kesmey)[ıi]n/u,
-  // about somebody else
-  /\b(?:(?:meu|minha)\s+(?:marido|esposa|mulher|filh[oa]|mae|pai|irma|irmao|namorad[oa]|chefe|soci[oa]|colega|funcionari[oa]|vizinh[oa]|av[oó]|ti[oa]|companheir[oa])(?!\s*,|\s+nao\s+me\s+(?:contate|contacte|mande|ligue|liga)\b)|mi\s+(?:esposa|esposo|marido|mujer|hij[oa]|madre|padre|mama|papa|herman[oa]|novi[oa]|jefe|soci[oa]|pareja)|my\s+(?:wife|husband|son|daughter|kids?|mom|mum|dad|mother|father|boss|partner|colleague|brother|sister|girlfriend|boyfriend|friend|assistant)|(?:ma|mon)\s+(?:femme|mari|fils|fille|mere|pere|patron|collegue|copine|copain|frere|soeur|ami|amie|conjoint))\b/u,
-  /(?:^|\s)(?:e[sş]im(?:e|i)?|kar[ıi]ma?|kocama?|annem(?:e|i)?|babam[ai]?|o[gğ]lum[au]?|k[ıi]z[ıi]m[ae]?|arkada[sş][ıi]m[ae]?)(?![a-zı])|我(?:的)?(?:太太|老婆|丈夫|老公|妻子|儿子|兒子|女儿|女兒|妈|媽|爸|父母|同事|朋友|老板|老闆)/u,
-  // a time of day or a period
-  /(?<!\b(?:nem|ni|nor)\s+)\b(?:antes|depois|despues|before|after|until|till|avant|apres)\b|\b(?:hoje|amanha|tonight|today|tomorrow|demain|aujourd['’]hui|hoy|manana|bugun)\b|yar[ıi]n(?![a-zı])|\ba\s+noite\b|\bde\s+(?:manha|madrugada)\b|\b(?:fim|fins)\s+de\s+semana\b|\bweekends?\b|\bat\s+night\b|\bce\s+soir\b|\bpor\s+la\s+noche\b|\bfin(?:es)?\s+de\s+semana\b|\bsaat\b|['’]?(?:dan|den|tan|ten)\s+(?:once|sonra)(?![a-zı])|晚上|今天|明天|之前|周末|週末|\b\d{1,2}\s*(?:h|am|pm)\b/u,
-  // a place
-  /\b(?:em\s+casa|no\s+trabalho|no\s+escritorio|na\s+loja|no\s+correio|at\s+(?:home|work|the\s+office)|au\s+(?:travail|bureau)|a\s+la\s+maison|en\s+(?:casa|el\s+trabajo|la\s+oficina))\b|(?:^|\s)(?:i[sş]te|evde)(?![a-zı])|在(?:家|公司|单位|單位)/u,
-  // one concrete list
-  /\b(?:list|database)\s+(?:for|of)\b|\blista\s+(?:para|del)\b|\bliste\s+(?:pour|d['’]|du)\b|\blista\s+de\s+(?!(?:contactos?|contatos?|transmissao|envios?|mensagens|mensajes|disparos?|divulgacao|promocoes|promociones|ofertas|whatsapp|zap|voces|vcs)\b)/u,
-];
-
-/** "From now on" is permanent, not a time restriction: removed before the qualifiers run. */
-export const FROM_NOW_ON =
-  /\b(?:a\s+partir\s+de|desde|apartir\s+de|partindo\s+de|de|from)\s+(?:hoje|agora|amanha|hoy|manana|ahora|now|today|tomorrow|maintenant|aujourd['’]hui|demain)(?:\s+(?:em\s+diante|on|en\s+adelante))?\b/gu;
-
-/** Publicity "of yours" sent home is still publicity: the place does not restrict it. */
-export const PUBLICITY = /\b(?:publicidade|propaganda|publicidad)\b/u;
-
-/** Exit signals that name no message outright: stop automated sends, a person decides. */
-export const EXIT_SIGNALS: readonly RegExp[] = [
-  /\b(?:chega|basta)\s+de\s+(?:mensage(?:m|ns)|publicidade|sms|mensajes?|publicidad)\b|\bja\s+chega\b|\bnao\s+(?:insistam|insista)\b/u,
-  /\bstop\s+it\b|\benough\s+(?:with\s+(?:the\s+)?)?(?:messages|texts|e-?mails)\b|\b(?:too\s+many|so\s+many)\s+(?:messages|texts|e-?mails)\b/u,
-  /\b(?:ca\s+suffit|fichez[-\s]moi\s+la\s+paix)\b|\btrop\s+de\s+(?:messages|sms|mails)\b/u,
-  /\bart[ıi]k\s+yeter\b|yeter\s+art[ıi]k/u,
-  /(?:太多|够了|夠了)(?:消息|信息|短信)?/u,
-  // a request that is limited or polite, with no "more": never enough to block on its own
-  /\b(?:don['’]?t|do\s+not)\s+(?:contact|message|text|call|e-?mail)\s+(?:me|us|my)\b/u,
-  /\bstop\s+(?:messaging|texting|contacting|calling|e-?mailing)\s+(?:me|us|my)\b/u,
-  /\bno\s+me\s+(?:llamen|llame|escriban|escriba|manden|mande|contacten|contacte)\b(?=\s*(?:[.!,]|$)|\s+(?:antes|depois|hoje|a\s+noite|despues|hoy|por|no|en)\b)/u,
-  /\bnao\s+me\s+(?:liguem|contactem|contatem|mandem|enviem|escrevam)\b(?=\s*(?:[.!,]|$)|\s+(?:antes|depois|hoje|a\s+noite|despues|hoy|por|no|en)\b)/u,
-  /(?<![a-z])deixa-me\s+em\s+paz/u,
-  /\barreter\s+de\s+(?:me\s+(?:contacter|ecrire|envoyer|appeler)|m['’]\s*(?:envoyer|ecrire|appeler|contacter))\b/u,
-  /(?:不要|别|別)[^，,。]{0,8}(?:联系|聯繫|打扰|打擾)我/u,
-];
-
-/**
- * Asking for another channel ("call me instead", "only here") restricts every sentence of
- * the message, not just the one that says it.
- */
-export const CHANNEL_REDIRECT: readonly RegExp[] = [
-  /\b(?:por|pelo|via)\s+(?:e-?mail|telefone|telemovel|sms|correio|correo|chamada|llamada|telefono)\b|\b(?:so|apenas|somente|solo|solamente)\s+(?:(?:por|pelo|no|en)\s+)?(?:aqui|whatsapp|e-?mail|mensagem|mensaje|correo)\b|\b(?:by|via)\s+(?:e-?mail|phone|sms|text|post|mail)\b|\b(?:only|just)\s+(?:here|on|by|via|whatsapp|text|e-?mail|call)\b|\b(?:whatsapp|e-?mail|text)\s+(?:only|is\s+(?:fine|enough|better))\b|\binstead\b|\bpar\s+(?:e-?mail|sms|telephone|courrier|mail)\b|\b(?:envoyez|ecrivez)(?:[-\s]+moi)?\s+(?:plutot\s+)?(?:un|des|par|sur)\b|\b(?:uniquement|seulement|plutot)\b|yeterli|yeter\s*$|\bsadece\b|[uü]zerinden|(?:只|仅|僅)(?:用|在|发|發)|(?:发|發)(?:短信|微信|消息|信息|邮件)(?:就|即)?(?:好|行|可以)/u,
-  /(?<!\b(?:nao|no)\s+(?:me\s+)?)\b(?:mandem|mande|enviem|envie|envien)(?:[-\s](?:me|nos))?\s+(?:um\s+|uma\s+|un\s+)?(?:mensagem|e-?mail|whatsapp|sms|mensaje|correo)\b/u,
-  /(?:^|[，,。])\s*(?:请|請)?(?:打电话|打電話|发邮件|發郵件)/u,
-];
+export function hasAnotherSense(reading: Reading, { start, end }: Span): boolean {
+  const codes = (tokens: readonly Token[]) => tokens.map((t) => t.code).join("");
+  const before = codes(reading.tokens.filter((t) => t.end <= start));
+  const inside = reading.tokens.filter((t) => t.end > start && t.end <= end);
+  const after = codes(reading.tokens.filter((t) => t.end > end));
+  const all = codes(reading.tokens);
+  const sentence = before.slice(before.search(/[^/?]*$/));
+  const clause = sentence.slice(sentence.search(/[^|]*$/));
+  const tail = /^[^|/?]*/.exec(after)![0].replace(/N[ P]*[ksz]/g, "");
+  const wants = all.replace(FILLER, "").replace(/NW/g, "");
+  return (
+    all.includes("?") ||
+    /[Hy]/.test(clause) ||
+    /3[^|/?]{0,4}[wg]/.test(sentence) ||
+    /1[ P]*$/.test(clause) ||
+    (/N[ A+qPVw]*W?[ PqA]*$/.test(clause) && /^[ P]*[SLEQ]/.test(codes(inside))) ||
+    (/^nao para/.test(inside[0]?.word ?? "") && codes(inside).includes("r")) ||
+    /[3j]/.test(codes(inside)) ||
+    /[ubh3njkolJ@-]/.test(tail) ||
+    /[obh!3@>-]/.test(after) ||
+    /W[^SLEQCNPrsiza|/]/.test(wants)
+  );
+}

@@ -42,15 +42,7 @@
  * a política — quem tem o poder de silenciar alguém para sempre é a pessoa.
  */
 
-import {
-  AMBIGUOUS_PHRASES,
-  CHANNEL_REDIRECT,
-  EXIT_SIGNALS,
-  FROM_NOW_ON,
-  PUBLICITY,
-  QUALIFIERS,
-  UNEQUIVOCAL_PHRASES,
-} from "./languages";
+import { hasAnotherSense, keyword, read, type Reading } from "./languages";
 
 /** minúsculas, sem acento — a forma sobre a qual todos os padrões daqui rodam. */
 export function normalizarTexto(texto: string): string {
@@ -83,10 +75,6 @@ export const PALAVRAS_DE_OPT_OUT: ReadonlySet<string> = new Set([
   "descadastrar",
   "remover",
   "unsubscribe",
-  "optout",
-  "desabonner",
-  "desinscrire",
-  "desabonnement",
   // ── espanhol ──────────────────────────────────────────────────────────────
   //
   // `baja` não é preferência de vocabulário: é a palavra que a PLANTILLA pede.
@@ -142,7 +130,7 @@ const VERBOS_DE_COMUNICACAO =
   // `contactar` faltava — "no me contacten más" e "deja de contactarme" não
   // casavam nenhum padrão, embora sejam pedido de descadastro tão direto
   // quanto "no me escriba".
-  "contactar|contacta|contacte|contacten|contactes|contactem|chateie|chateiem|" +
+  "contactar|contacta|contacte|contacten|contactes|" +
   // IMPERATIVO português (#1607). O padrão "não me X mais" tinha lista própria,
   // escrita à mão, e passou a ler esta constante — estas são as formas de
   // comando que ele precisa e que faltavam aqui (`contate` é a grafia
@@ -328,10 +316,12 @@ const NAO_ABRIM_SUJEITO =
  * "amanhã" e deixando "manha" na caixa de palavras do meio — a ordem de
  * amanhã deixava de bloquear, que era um falso negativo NOVO. Medido.
  */
+const PALAVRA_DO_SUJEITO = `(?!(?:${NAO_ABRIM_SUJEITO})\\b)[a-z]+\\s`;
+
 const SUJEITO_EXPLICITO_DE_TERCEIRA_PESSOA =
   `(?<=(?:^|[.!?,;:])\\s*(?:` +
-  `(?:${PRONOMES_DE_SUJEITO})\\b\\s*(?:(?!(?:${NAO_ABRIM_SUJEITO})\\b)[a-z]+\\s+){0,2}|` +
-  `(?:${DETERMINANTES_DE_SUJEITO})\\b\\s*(?:(?!(?:${NAO_ABRIM_SUJEITO})\\b)[a-z]+\\s+){1,2}` +
+  `(?:${PRONOMES_DE_SUJEITO})\\b\\s*(?:${PALAVRA_DO_SUJEITO})?(?:${PALAVRA_DO_SUJEITO})?|` +
+  `(?:${DETERMINANTES_DE_SUJEITO})\\b\\s*${PALAVRA_DO_SUJEITO}(?:${PALAVRA_DO_SUJEITO})?` +
   `)nao\\s+me\\s+)`;
 
 /**
@@ -371,7 +361,6 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   new RegExp(
     "\\bnao\\s+(?:quero|desejo|gostaria)\\s+(?:de\\s+)?(?:mais\\s+)?receber\\b" +
       "(?!\\s+(?:ligacao|ligacoes|chamada|chamadas|telefonema|telefonemas|telefone)\\b)" +
-      "(?!\\s+(?:em|no|na|pelo)\\s+(?:(?:minha|meu)\\s+)?(?:casa|loja|escritorio|trabalho|correio|balcao|morada|endereco|maos)\\b(?!\\s+(?:mais\\s+)?(?:publicidade|propaganda|mensagens|promocoes)\\b))" +
       `(?!\\s+(?:mais\\s+)?(?:(?:${DETERMINANTES_DE_OBJETO})\\s+)?(?!envios?\\b)(?:${OBJETOS_NAO_COMUNICATIVOS}|${OBJETOS_DE_COMPRA_RECEBIDOS})\\b${FREIO_DE_OBJETO_PROMOCIONAL})`,
     "u",
   ),
@@ -438,7 +427,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // querendo ser chamado, e bloqueava; "tira da lista de presentes" é compra.
   new RegExp(
     "\\bme\\s+(?:tira|tire|tirem|tirar|remove|remova|removam|remover|retira|retire|retirar|" +
-      "exclui|exclua|excluir|apaga|apague|apagar|retirem|removem|excluam|apaguem|eliminem)\\s+(?:da|dessa|desta|de\\s+sua|da\\s+sua|da\\s+vossa|de\\s+vossa|dessa\\s+vossa|desta\\s+vossa)\\s+lista\\b" +
+      "exclui|exclua|excluir|apaga|apague|apagar)\\s+(?:da|dessa|desta|de\\s+sua|da\\s+sua)\\s+lista\\b" +
       FREIO_DE_LISTA_QUALIFICADA,
     "u",
   ),
@@ -482,7 +471,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   new RegExp(
     "\\b(?:tira|tire|tirem|tirar|remove|remova|removam|remover|retira|retire|retirem|retiram|retirar|" +
       "exclui|exclua|excluam|excluir|apaga|apague|apaguem|apagar|elimina|elimine|eliminem|eliminar)" +
-      "-(?:me|nos)\\s+(?:d[ao]s?(?:\\s+vossas?)?|dessa|desta|de\\s+sua|da\\s+sua|dessa\\s+vossa|desta\\s+vossa|de\\s+vossa)\\s+" +
+      "-(?:me|nos)\\s+(?:d[ao]s?|dessa|desta|de\\s+sua|da\\s+sua)\\s+" +
       `lista\\b${FREIO_DE_LISTA_QUALIFICADA}`,
     "u",
   ),
@@ -562,7 +551,6 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // E o espelho da forma com objeto: "cancelar la suscripción a los mensajes"
   // bloqueia na hora; "cancelar la suscripción" sozinha só escala.
   /\bcancelar\s+(?:la\s+|mi\s+)?suscripcion\s+(?:a|de)\s+(?:los|estos|tus|sus)\s+(?:mensajes|promociones|ofertas)\b/u,
-  ...UNEQUIVOCAL_PHRASES,
 ];
 
 /**
@@ -632,7 +620,6 @@ const FRASES_AMBIGUAS_DE_OPT_OUT: readonly RegExp[] = [
   // e "quiero dar de baja la suscripcion" continuam em `FRASES_DE_OPT_OUT`.
   /\bcancelar\s+(?:la\s+|mi\s+)?suscripcion\b/u,
   /\bno\s+me\s+molest(?:e|en|es)\b/u,
-  ...AMBIGUOUS_PHRASES,
 ];
 
 /** A mensagem inteira é a palavra-chave (ignorando pontuação e emoji de borda). */
@@ -746,47 +733,74 @@ export function semAssinaturaDaAtendente(texto: string): string {
   return ehAssinaturaDaAtendente(texto.slice(0, quebra).trim()) ? resto : texto;
 }
 
-/** Sentences, each keeping its own terminator so a question stays a question. */
-function sentencas(normalizado: string): string[] {
-  return normalizado.split(/(?<=[.!?。！？？;\n])/u).map((s) => s.trim()).filter(Boolean);
-}
+/** Characters read at each end of a long message: a short request there is never lost. */
+const END_READ = 1_500;
 
-/** The request is restricted, negated or asked about: it cannot block on its own. */
-function temRessalva(sentenca: string): boolean {
-  const limpa = sentenca.replace(FROM_NOW_ON, " ");
-  return QUALIFIERS.some(
-    (re) => re.test(limpa) && !(PUBLICITY.test(limpa) && /\bem\s+casa\b/u.test(limpa) && re.test("em casa")),
-  );
+/** The two ends of a long text; a short one comes back whole. */
+export function asPontas(texto: string): string {
+  return texto.length <= 2 * END_READ ? texto : `${texto.slice(0, END_READ)}\n${texto.slice(-END_READ)}`;
 }
 
 /**
- * Three outcomes for one text. `bloqueia`: an unequivocal request, to us, with no
- * restriction. `duvida`: an exit signal that a person has to judge. `nada`: neither.
+ * The text every rule here reads: bounded, lowercase, without accents, and with one form for
+ * each apostrophe, blank and lengthened word ("PAREEEM", "ＳＴＯＰ", "don’t").
  */
-function classificar(texto: string): "bloqueia" | "duvida" | "nada" {
-  const normalizado = normalizarTexto(texto.trim());
-  if (normalizado === "") return "nada";
-  if (ehPalavraIsolada(normalizado)) return "bloqueia";
-  const outroCanal = CHANNEL_REDIRECT.some((re) => re.test(normalizado));
-  let duvida = false;
-  for (const s of sentencas(normalizado)) {
-    if (FRASES_DE_OPT_OUT.some((re) => re.test(s))) {
-      if (!outroCanal && !temRessalva(s)) return "bloqueia";
-      duvida = true;
-    } else if ([...FRASES_AMBIGUAS_DE_OPT_OUT, ...EXIT_SIGNALS].some((re) => re.test(s))) {
-      duvida = true;
-    }
+export function prepararTexto(texto: string): { texto: string; inteiro: boolean } {
+  const compacto = texto.replace(/[^\S\n]+/gu, " ").replace(/\n[ \n]*/gu, "\n").trim();
+  // One character can unfold into many, so the text is cut again after being unfolded.
+  const desdobrado = asPontas(compacto).normalize("NFKC");
+  return {
+    inteiro: compacto.length <= 2 * END_READ && desdobrado.length <= 2 * END_READ,
+    texto: normalizarTexto(asPontas(desdobrado))
+      .replace(/[\u200b-\u200f\u2060\ufeff\ufe0f]/gu, "")
+      .replace(/[’‘´`]/gu, "'")
+      .replace(/ı/gu, "i")
+      .replace(/œ/gu, "oe")
+      .replace(/n't\b/gu, "nt")
+      .replace(/([a-z])\1{2,}/gu, "$1"),
+  };
+}
+
+type Resultado = "bloqueia" | "duvida" | "nada";
+
+/** Every request the known wordings find goes on blocking, unless the message gives it another sense. */
+function pelasFrases(texto: string, leitura: Reading): Resultado {
+  let resultado: Resultado = "nada";
+  for (const frase of FRASES_DE_OPT_OUT) {
+    const achado = frase.exec(texto);
+    if (!achado) continue;
+    const trecho = { start: achado.index, end: achado.index + achado[0].length };
+    if (!hasAnotherSense(leitura, trecho)) return "bloqueia";
+    resultado = "duvida";
   }
-  return duvida ? "duvida" : "nada";
+  return resultado;
 }
 
-function ehPedidoInequivoco(texto: string): boolean {
-  return classificar(texto) === "bloqueia";
+/**
+ * Three outcomes for one text. `bloqueia`: the whole message is the request. `duvida`: a
+ * sentence refuses, stops or leaves something of ours, and a person decides. `nada`: neither.
+ * `./languages` explains how a message is read.
+ */
+function classificar(original: string): Resultado {
+  const { texto, inteiro } = prepararTexto(original);
+  if (texto === "") return "nada";
+  if (ehPalavraIsolada(texto)) return "bloqueia";
+  const leituras = read(texto);
+  const palavras = leituras.map(keyword);
+  if (palavras.includes("exit") || (inteiro && leituras.some((l) => l.request))) return "bloqueia";
+  const frases = pelasFrases(texto, leituras[0]!);
+  if (frases !== "nada") return frases;
+  const sinal =
+    palavras.includes("doubt") ||
+    leituras.some((l) => l.doubt) ||
+    FRASES_AMBIGUAS_DE_OPT_OUT.some((re) => re.test(texto));
+  return sinal ? "duvida" : "nada";
 }
 
-/** Any exit signal, unequivocal or not. */
-function ehSinalAmbiguo(texto: string): boolean {
-  return classificar(texto) !== "nada";
+/** The message as written and, when it differs, without the attendant's signature line. */
+function leiturasDaMensagem(texto: string): Resultado[] {
+  const semAssinatura = semAssinaturaDaAtendente(texto.trim());
+  return [...new Set([texto.trim(), semAssinatura])].map(classificar);
 }
 
 /**
@@ -804,7 +818,7 @@ function ehSinalAmbiguo(texto: string): boolean {
  */
 export function ehPedidoDeOptOut(texto: string | null | undefined): boolean {
   if (!texto) return false;
-  return ehPedidoInequivoco(texto) || ehPedidoInequivoco(semAssinaturaDaAtendente(texto.trim()));
+  return leiturasDaMensagem(texto).includes("bloqueia");
 }
 
 /**
@@ -814,8 +828,7 @@ export function ehPedidoDeOptOut(texto: string | null | undefined): boolean {
  */
 export function ehOptOutProvavel(texto: string | null | undefined): boolean {
   if (!texto) return false;
-  if (ehPedidoDeOptOut(texto)) return true;
-  return ehSinalAmbiguo(texto) || ehSinalAmbiguo(semAssinaturaDaAtendente(texto.trim()));
+  return leiturasDaMensagem(texto).some((resultado) => resultado !== "nada");
 }
 
 /**

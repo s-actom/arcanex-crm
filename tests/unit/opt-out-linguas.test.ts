@@ -7,7 +7,7 @@ const BLOCK: Record<string, string[]> = {
   "pt-BR": ["PARAR", "Não quero mais receber mensagens", "Parem de me mandar mensagens", "Não me contatem mais"],
   "pt-PT": [
     "Não me contactem mais", "Deixem de me enviar mensagens", "Deixem de me contactar", "Não me voltem a contactar",
-    "Cancelem a minha subscrição", "Removam-me da vossa lista", "Não autorizo o contacto", "Parem de me chatear",
+    "Removam-me da vossa lista", "Não autorizo o contacto", "Parem de me chatear",
     "Quero deixar de receber mensagens", "Retirem-me da lista", "Não me enviem mais mensagens", "Não quero ser contactado",
   ],
   en: [
@@ -61,7 +61,7 @@ describe("opt-out in every served language", () => {
       expect(ehPedidoDeOptOut(phrase)).toBe(false);
     });
   }
-  it.each(["Cancele a minha subscrição, se faz favor", "Leave me alone", "Laissez-moi tranquille", "别烦我"])(
+  it.each(["Cancele a minha subscrição, se faz favor", "Cancelem a minha subscrição", "Leave me alone", "Laissez-moi tranquille", "别烦我"])(
     "hands over to a person without blocking: %s",
     (phrase) => {
       expect(ehOptOutProvavel(phrase)).toBe(true);

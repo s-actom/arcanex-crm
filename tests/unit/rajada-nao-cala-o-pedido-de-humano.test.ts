@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildOpeningMessage, inboundsNaoRespondidos } from "@/lib/agent-engine/agent/inbound-turn";
 import { detectAmbiguousOptOut, detectHumanHandoffRequest } from "@/lib/agent-engine/agent/human-handoff";
+import { ehPedidoDeOptOut } from "@/lib/opt-out/deteccao";
 import type { LeadContext } from "@/lib/agent-engine/edge/crm/get-lead-context";
 
 /**
@@ -68,11 +69,13 @@ describe("rajada coalescida: o turno responde à 1ª e OUVE a 2ª", () => {
 
   it("por MENSAGEM, nunca emendado: 'PARAR' na 2ª ainda é palavra isolada", () => {
     // `ehPalavraIsolada` (lib/opt-out/deteccao.ts) exige que a mensagem INTEIRA
-    // seja a palavra-chave. Emendar a rajada num texto só — "oi\nPARAR" — mataria
-    // a propriedade, e o opt-out deixaria de disparar. Este caso é o que impede
-    // uma "simplificação" para `pendentes.join()`.
-    const rajada = [PRIMEIRA, "PARAR"];
-    expect(detectAmbiguousOptOut(rajada.join("\n"))).toBe(false);
+    // seja a palavra-chave. Emendar a rajada num texto só mataria a propriedade, e o
+    // opt-out deixaria de bloquear. Este caso é o que impede uma "simplificação" para
+    // `pendentes.join()`. A greeting before the word is courtesy and no longer hides it,
+    // so the first message here says something of its own.
+    const rajada = ["qual o preço da consulta?", "PARAR"];
+    expect(ehPedidoDeOptOut(rajada.join("\n"))).toBe(false);
+    expect(rajada.some((t) => ehPedidoDeOptOut(t))).toBe(true);
     expect(rajada.some((t) => detectAmbiguousOptOut(t))).toBe(true);
   });
 
