@@ -22,21 +22,28 @@ import {
   G1_REGEX,
   G4_LEGAL_REGEX,
   containsUncertaintyMarkers,
-  HUMAN_REQUEST_PATTERNS,
   LEGAL_PATTERNS,
+  PROCESS_AN_ORDER,
+  asksForPerson,
+  matchesUnrefused,
   normalizeForMatch,
 } from "@/lib/ai/handoff/regex";
 
 export function checkG1(body: string): boolean {
   if (!body) return false;
-  const normalized = normalizeForMatch(body);
-  return G1_REGEX.test(body) || HUMAN_REQUEST_PATTERNS.some((re) => re.test(normalized));
+  return asksForPerson(body) || matchesUnrefused(G1_REGEX, normalizedPortuguese(body));
+}
+
+/** Accents stay: `G1_REGEX` spells "alguém" and "não". */
+function normalizedPortuguese(body: string): string {
+  return body.slice(0, 4_000).toLowerCase().replace(/\s+/g, " ");
 }
 
 export function checkG4Legal(body: string): boolean {
   if (!body) return false;
   const normalized = normalizeForMatch(body);
-  return G4_LEGAL_REGEX.test(body) || LEGAL_PATTERNS.some((re) => re.test(normalized));
+  const portuguese = normalizedPortuguese(body).replace(PROCESS_AN_ORDER, " ");
+  return G4_LEGAL_REGEX.test(portuguese) || LEGAL_PATTERNS.some((re) => re.test(normalized));
 }
 
 export interface CheckG3Input {

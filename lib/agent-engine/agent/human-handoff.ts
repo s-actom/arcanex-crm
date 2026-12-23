@@ -49,7 +49,7 @@ import {
   type OrigemDaPassagem,
   type PassagemNova,
 } from '@/lib/escalacao/passagem';
-import { HUMAN_REQUEST_PATTERNS, normalizeForMatch as normalize } from '@/lib/ai/handoff/regex';
+import { asksForPerson, matchesUnrefused, normalizeForMatch as normalize } from '@/lib/ai/handoff/regex';
 import { traduzir } from '@/lib/i18n/dicionario';
 import { donoHumanoVetaIA, lerModoIaComDono } from '@/lib/ai/elegibilidade/ia-com-dono';
 import { normalizarIdioma, type Idioma } from '@/lib/i18n/idiomas';
@@ -72,7 +72,7 @@ import type { DeclaracaoDoTurno } from './declaracao';
 const SILENCE_INFINITY = 'infinity';
 
 /**
- * PT-BR patterns here; the other served languages come from `HUMAN_REQUEST_PATTERNS`.
+ * PT-BR patterns here; the other served languages come from `asksForPerson`.
  *
  * Padrões PT-BR CONSERVADORES de pedido explícito de atendimento humano (evita falso
  * positivo: exige o verbo de contato + o alvo humano, ou expressões inequívocas). Rodam
@@ -101,14 +101,13 @@ const HUMAN_HANDOFF_PATTERNS: readonly RegExp[] = [
   //     Pergunta respondida na sequência ("Tem atendimento humano? Temos sim…") é descrição.
   /^\W*(?:(?:voces|vcs|vc)\s+)?(?:tem|teria|existe|ha)\s+(?:algum\s+|um\s+|o\s+)?atendimento\s+humano(?:\s+(?:ai|aqui))?\s*\?(?![?!\s]*(?:temos|sim|nao|claro|tem\s+(?:sim|nao))\b)/,
   /\b(?:atendente|humano|pessoa)\s+de\s+verdade\b/,
-  ...HUMAN_REQUEST_PATTERNS,
 ];
 
 /** True se a mensagem do lead é um pedido explícito de atendimento humano (determinístico). */
 export function detectHumanHandoffRequest(message: string): boolean {
   if (message.trim() === '') return false;
   const normalized = normalize(message);
-  return HUMAN_HANDOFF_PATTERNS.some((re) => re.test(normalized));
+  return asksForPerson(message) || HUMAN_HANDOFF_PATTERNS.some((re) => matchesUnrefused(re, normalized));
 }
 
 /**
@@ -182,10 +181,13 @@ const SEPARADOR_DE_ITEM = /\n|\s[/|•]\s/;
  * (ver `SEPARADOR_DE_ITEM`), não números soltos no meio de uma frase: quem
  * escreve "chegou em 2 minutos" não está montando um menu.
  */
-const OPCAO_NUMERADA = /(?:^\s*|\n[^\S\n]*|\s[/|•]\s+)\*{0,2}\d{1,2}\s*[-–—.)\]]|\*\d{1,2}\*|\d\ufe0f?\u20e3/g;
+const OPCAO_NUMERADA = /(?:^\s*|\n[^\S\n]*|\s[/|•]\s+)\*{0,2}\d{1,2}\s*[-–—.)\]、]|\*\d{1,2}\*|\d\ufe0f?\u20e3/g;
+
+/** An option inside a line, or "press 0 for a person": enough next to an instruction. */
+const OPCAO_NA_LINHA = /(?<!\d)\d{1,2} ?[-–—.)\]、]? ?\p{L}|(?:按|回复|回覆)\d/u;
 
 /** O mesmo rótulo, perguntado a UM item já separado (sem `g`: `test` sem estado). */
-const ITEM_NUMERADO = /^\s*\*{0,2}\d{1,2}\s*[-–—.)\]]|\*\d{1,2}\*|\d\ufe0f?\u20e3/;
+const ITEM_NUMERADO = /^\s*\*{0,2}\d{1,2}\s*[-–—.)\]、]|\*\d{1,2}\*|\d\ufe0f?\u20e3/;
 
 /**
  * Como um menu PEDE a escolha. "digite o número", "responda com a opção",
@@ -198,7 +200,9 @@ const INSTRUCOES_DE_MENU: readonly RegExp[] = [
   /\bopcao\s+desejada\b/,
   /\bmenu\s+(?:de\s+opcoes|abaixo|acima|principal)\b/,
   /\b(?:as|nas)\s+opcoes\s+(?:abaixo|acima|ao\s+lado)\b/,
-  // en, es, fr
+  // en, es, fr, tr, zh
+  /\b(?:press|reply with a) (?:\d|number)\b|\breply with a number\b/,
+  /(?:tuslay[ıi]n|numara (?:tusla|yaz)|\d(?:'[a-zı]{1,3})? (?:tuslay|yazin))|请按|請按|请回复|請回覆|回复数字|人工(?:客服)?请按/,
   /\b(?:press|reply\s+with|type|choose|select)\s+(?:the\s+|a\s+|an\s+)?(?:number|option)\b/,
   /\b(?:marque|pulse|responda\s+con|escriba|elija)\s+(?:el\s+|la\s+|una?\s+)?(?:numero|opcion)\b/,
   /\b(?:tapez|repondez\s+avec|choisissez)\s+(?:le\s+|la\s+|une?\s+)?(?:numero|option|chiffre)\b/,
@@ -220,7 +224,7 @@ const MARCAS_DE_ROBO: readonly RegExp[] = [
   /\b(?:i\s+am|i'm)\s+(?:a|an|the|your)\s+(?:virtual|digital|automated)\s+assistant\b|\bthis\s+is\s+an\s+automat(?:ed|ic)\s+(?:message|reply|response)\b/,
   /(?<!\bno\s+)\bsoy\s+(?:el|la|un|una)\s+(?:asistente\s+(?:virtual|digital)|robot|bot)\b|\beste\s+es\s+un\s+mensaje\s+automatico\b/,
   /\bje\s+suis\s+(?:l'|un\s+|une\s+|votre\s+)assistante?\s+virtuel(?:le)?\b|\bceci\s+est\s+un\s+message\s+automatique\b/,
-  /\bbu\s+otomatik\s+bir\s+mesajd[ıi]r\b|我是(?:您的)?(?:智能|虚拟|虛擬)(?:助手|客服)|这是(?:一条)?自动(?:回复|消息)/,
+  /\bben (?:bir )?sanal asistan|\bbu\s+otomatik\s+bir\s+mesajd[ıi]r\b|我是(?:您的)?(?:智能|虚拟|虛擬)(?:助手|客服)|这是(?:一条)?自动(?:回复|消息)/,
 ];
 
 /**
@@ -266,8 +270,13 @@ export function pedidoEhOpcaoDoMenu(mensagem: string): boolean {
   if (!ehMenuDeOpcoesNumeradas(mensagem)) return false;
   const normalizada = normalize(mensagem);
   const numerados = normalizada.split(SEPARADOR_DE_ITEM).filter((item) => ITEM_NUMERADO.test(item));
-  if (numerados.some((item) => HUMAN_HANDOFF_PATTERNS.some((re) => re.test(item)))) return true;
-  return numerados.length > 0 && INSTRUCOES_DE_MENU.some((re) => re.test(normalizada));
+  if (INSTRUCOES_DE_MENU.some((re) => re.test(normalizada))) {
+    return numerados.length > 0 || OPCAO_NA_LINHA.test(normalizada);
+  }
+  // Somebody who numbers their own questions also asks outside the numbered lines.
+  const soltos = normalizada.split(SEPARADOR_DE_ITEM).filter((item) => !ITEM_NUMERADO.test(item));
+  if (soltos.some((item) => detectHumanHandoffRequest(item))) return false;
+  return numerados.some((item) => detectHumanHandoffRequest(item));
 }
 
 /**
