@@ -394,6 +394,7 @@ const REQUESTS: readonly RegExp[] = [
   `(?:${NOT_WANTED}P?|NP)IT|NI(?:PT|TP)`,
   `NP?k[si][PMO]${OBJECTS}`,
   `NMa`,
+  `P?MNW(?=[|]|$)`,
   `P?NP?(?:[zr]|a(?=P?M))${OBJECTS}`,
   `(?:P?N(?:U?P[si]|P?U?[si][PMOU])|PM?N[si]|MN[si])${OBJECTS}`,
   `W?S(?:(?:P?[zark]){1,3}(?:P?[si](?=P?M)|P[si])?|[PU]{1,2}[si]|[si][PMOU]|M|K|[MO][si])${OBJECTS}`,
@@ -405,7 +406,7 @@ const REQUESTS: readonly RegExp[] = [
   `W[MO]S(?=[|]|$)`,
   `S[MO]W(?=[|]|$)`,
   `NP[zka]N[zkasi]P?`,
-  `W?C(?:[sir][MO]|M[sr]?|BT)`,
+  `W?C(?:[sir][MO]|M[sr]?|BT)${OBJECTS}`,
 ].map((source) => new RegExp(source, "y"));
 
 /** May stand next to a request without adding anything to it. */
@@ -414,7 +415,7 @@ const HARMLESS = /[|]|[MO](?=[|]|$)|(?:PE|EP)(?=[|]|$)|NaP|NPa(?!M)|PNa(?!M)|Na(
 /** "No messages" may tell that none arrived; with a "please" it asks. */
 const PLEASE = new Set("por favor,please,pls,plz,merci,svp,s il vous plait,gracias,porfa,obrigado,obrigada,thanks,thank you,lutfen,谢谢,请,不要".split(","));
 /** A clause that only gives the reason: "not interested", "too many messages", "stop it". */
-const SAYS_WHY = /^(?:P?M?NWP?|S|[PMOzsirA]*2[PMOzsirA]*)$/;
+const SAYS_WHY = /^(?:[NXY][MO]|P?[MO]?N[WV]P?[MO]?|N[WV]r[MO]|S|[PMOzsirA]*2[PMOzsirA]*)$/;
 const ONE_THING = new Set("foto,fotos,isso,isto,aquilo,eso,esto,this,that,these,those,it,ceci,cela,ca,bunu,sunu,这个,那个".split(","));
 
 /** "Do not send me this": one thing is refused, not every message. */
@@ -459,8 +460,8 @@ function isRequest(tokens: readonly Token[], headFinal: boolean): boolean {
   if (raw.includes("R") && !/[SLEQC]/.test(raw)) return false;
   // "Not today", "you do not write?" and "do not send me this" say less than "stop" does.
   if (onlyRefusals && (raw.includes("n") || /^[^q]*[?]/.test(raw.replace(/^[ |/]*[?]/, "")) || pointsAtOneThing(tokens))) return false;
-  // "Before" and "times" only make sense next to "I already asked".
-  return !raw.includes("v") || /t|v[ ]?v/.test(raw);
+  // "Before" and "times" only make sense next to "stop" or "I already asked".
+  return !raw.includes("v") || /S/.test(text) || /t|v[ ]?v/.test(raw);
 }
 
 /**
@@ -504,7 +505,7 @@ const DOUBTS: readonly RegExp[] = [
   /Su?[MOK]/,
   /M[P3]?[si]?S/,
   // leave, remove, unsubscribe, cancel
-  /L(?:u?[Tm]|M)(?!h)/,
+  /L(?:u?[TmU]|M)(?!h)/,
   /E[P3]?[uo]{0,2}[UDKcd](?![hb])/,
   /E[P3]?u{0,2}[P3]?u{0,2}[Tm](?![hbu])/,
   /(?:PE|EP)[Tm](?!h)/,
@@ -529,7 +530,7 @@ const CONSENT_WITHDRAWN = /x[^|/?bh]{0,5}V|V[^|/?bh]{0,3}x/;
 const CHINESE_SEND_NO_MORE = /^[^1n]*N[ PA+]*s[ ]*$/;
 const WHY_KEEP = /y[^/?uN]{0,8}(?:[+R][^/?uN]{0,4}[sizakM]|[sizakM][^/?uN]{0,5}[+R])/;
 /** A clause that is only the stop word, unless a label announces it or the next word denies it. */
-const ONLY_STOP = /(?:^|[^:][|/;])[ Pt]*S[ PA+]*(?=[|/!;]|$)(?![|/;][ ]*N)/;
+const ONLY_STOP = /(?:^|[^:][|/;])[ Pt]*S[ PA+]*(?=[|/!;]|$)(?![|/;][ ]*N[ ]*(?:[SLEjub]|[|/;!]|$))/;
 const NAME_THEN_STOP = /^u{1,3}[:;]+S/;
 
 /** Many messages, or advertising as such: "a mensagem" may be the one that just arrived. */
@@ -586,10 +587,15 @@ function catches({ codes, calm, strange, messages, handled }: Clause, chinese: b
   return messages && strange && !asked && /[PW+N]/.test(codes) && !/[sizkq]/.test(codes);
 }
 
+const PLURAL_THIS = /^(?:these|those|ess[ae]s|est[ae]s|estos|esos|bunlar[iı]?|这些)$/;
+
 function isDoubt(tokens: readonly Token[], headFinal: boolean, chinese: boolean): boolean {
   const codes = tokens.map((t) => t.code);
   if (/^N[si]$/.test(skeleton(codes, headFinal)) && !/[nAR]/.test(codes.join(""))) return true;
   if (/NW/.test(codes.join("")) && /N[si](?=[|/]|$)/.test(skeleton(codes, headFinal))) return true;
+  // "No more of these", "get out of my WhatsApp".
+  if (/^[ ]*N[ ]*W[ A+]*$/.test(codes.join("")) && codes.includes("+") && tokens.some((t) => PLURAL_THIS.test(t.word))) return true;
+  if (/L[ ]*p[ ]*(?=[|/?!]|$)/.test(codes.join(""))) return true;
   if (/^P?W?[LS]$|^E$/.test(skeleton(codes, headFinal)) && !(codes.includes("q") && codes.includes("E"))) return true;
   const lines = tokens.map((t) => (t.word === ":" ? ":" : t.word === "\n" ? ";" : t.code)).join("");
   if (ONLY_STOP.test(lines) && !NAME_THEN_STOP.test(lines)) return true;
