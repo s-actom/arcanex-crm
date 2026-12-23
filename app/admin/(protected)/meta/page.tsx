@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 
+import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { loadAuthUser } from "@/lib/auth/server";
 import { appDaMetaDoAmbiente } from "@/lib/channels/meta/app";
 import { tagDeIdioma } from "@/lib/i18n/datas";
@@ -44,6 +45,8 @@ export const dynamic = "force-dynamic";
 export default async function Page() {
   const usuario = await loadAuthUser();
   if (!usuario?.is_platform_admin) notFound();
+  // The page asks by itself: a layout does not run again on client navigation.
+  await requirePlatformAdmin();
 
   // Server-side only (RLS ligada, zero policies, grants revogados de
   // anon/authenticated): o admin client é o único caminho.

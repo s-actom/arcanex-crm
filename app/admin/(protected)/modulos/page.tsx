@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 
 import { ModulosManager } from "@/components/modulos/ModulosManager";
+import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { loadAuthUser } from "@/lib/auth/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
@@ -21,6 +22,8 @@ export const dynamic = "force-dynamic";
 export default async function Page() {
   const usuario = await loadAuthUser();
   if (!usuario?.is_platform_admin) notFound();
+  // The page asks by itself: a layout does not run again on client navigation.
+  await requirePlatformAdmin();
   const idioma = normalizarIdioma(usuario.locale);
   const t = (s: string) => traduzir(s, idioma);
 

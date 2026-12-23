@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { AtalhosDoMenuDaInstalacao } from "./_atalhos-do-menu";
 import { CssPersonalizado } from "./_css-personalizado";
 import { TemaDaPlataforma } from "./_tema-da-plataforma";
+import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { loadAuthUser } from "@/lib/auth/server";
 import {
   cssPersonalizadoDaInstalacao,
@@ -71,6 +72,8 @@ function instanteLegivel(iso: string | null, idioma: string): string | null {
 export default async function Page() {
   const usuario = await loadAuthUser();
   if (!usuario?.is_platform_admin) notFound();
+  // The page asks by itself: a layout does not run again on client navigation.
+  await requirePlatformAdmin();
   const idioma = normalizarIdioma(usuario.locale);
 
   const [linha, cssPersonalizado, cssPersonalizadoEscuro, temasInstalados, temaEscolhido, atalhos] =
