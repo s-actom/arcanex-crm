@@ -70,6 +70,7 @@ cat > "$WORK/bin/uname" <<STUB
 exec "$REAL_UNAME" "\$@"
 STUB
 chmod +x "$WORK/bin/docker" "$WORK/bin/crontab" "$WORK/bin/uname"
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 export DOCKER_LOG="$WORK/docker.log" FAKE_CRONTAB="$WORK/crontab.txt"
 export PATH="$WORK/bin:$PATH"
 

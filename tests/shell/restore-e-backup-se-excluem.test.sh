@@ -44,7 +44,7 @@ export PATH="$WORK/bin:$PATH"
 PROJ="$WORK/project"; BK="$PROJ/backups"
 fresh() {
   rm -rf "$PROJ" "$GATE" "$LOADING"; mkdir -p "$PROJ/supabase" "$BK" "$WORK/dump"
-  : > "$PROJ/supabase/baseline.sql"; : > "$PROJ/docker-compose.prod.yml"; : > "$DUBLE_LOG"
+  echo 'select 1;' > "$PROJ/supabase/baseline.sql"; : > "$PROJ/docker-compose.prod.yml"; : > "$DUBLE_LOG"
   printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:x@db.example.supabase.co:5432/postgres"' \
     'NEXT_PUBLIC_SUPABASE_URL="https://example.supabase.co"' > "$PROJ/.env"
   printf '%s\n' 'COPY public.contacts (id) FROM stdin;' 1 '\.' '-- PostgreSQL database dump complete' | gzip > "$WORK/dump/db-old.sql.gz"

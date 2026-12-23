@@ -86,6 +86,7 @@ exit 0
 STUB
 } > "$WORK/bin/docker"
 chmod +x "$WORK/bin/docker"
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 PATH="$WORK/bin:$PATH"
 
 kit() {  # kit <código bash> — roda com o _common.sh carregado, numa subshell

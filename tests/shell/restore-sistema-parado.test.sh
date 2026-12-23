@@ -59,6 +59,7 @@ esac
 exit 0
 STUB
 chmod +x "$WORK/bin/docker"
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 export PATH="$WORK/bin:$PATH"
 
 PROJ="$WORK/arcanex-crm"; MARCA="$PROJ/.arcanex-acesso-pendente"
@@ -66,7 +67,7 @@ TUDO='app realtime-dev.supabase-realtime scheduler supabase-db supabase-rest sup
 SO_O_BANCO='supabase-db '
 preparar() {
   rm -rf "$PROJ" "$DORMINDO"; mkdir -p "$PROJ/backups" "$PROJ/supabase"
-  : > "$PROJ/docker-compose.prod.yml"; : > "$PROJ/supabase/baseline.sql"; : > "$LOG"
+  : > "$PROJ/docker-compose.prod.yml"; echo 'select 1;' > "$PROJ/supabase/baseline.sql"; : > "$LOG"
   printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:segr3do@supabase-db:5432/postgres"' \
     'NEXT_PUBLIC_SUPABASE_URL="https://banco.exemplo.com"' > "$PROJ/.env"
   printf '%s\n' 'COPY public.contacts (id) FROM stdin;' 1 '\.' '-- PostgreSQL database dump complete' | gzip > "$PROJ/backups/db-1.sql.gz"

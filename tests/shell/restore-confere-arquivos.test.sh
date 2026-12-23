@@ -85,6 +85,7 @@ done
 exit 0
 STUB
 chmod +x "$WORK/bin/docker"
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 PATH="$WORK/bin:$PATH"
 
 preparar() {

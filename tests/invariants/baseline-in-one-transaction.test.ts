@@ -129,12 +129,12 @@ describe("an optional module that fails", () => {
       select public.fn_reaplicar_modulos_instalados(); select public.fn_conferir_modulos_instalados(); commit;`);
     expect(r.code).toBe(0);
     expect(r.err).toContain("modulo suspenso na atualizacao: ouvidoria");
-    expect(run(state)).toBe('suspenso|relation "x" already exists');
+    expect(run(state)).toBe('suspenso|P0001: relation "x" already exists');
   });
 
   it("is not suspended when the server ran out of memory or disk", () => {
     run(`update public.modulos_instalados set estado = 'ativo', motivo_suspensao = null where modulo = 'ouvidoria';`);
-    for (const [code, message] of [["53200", "out of shared memory"], ["53100", "No space left on device"]]) {
+    for (const [code, message] of [["53200", "out of shared memory"], ["53100", "No space left on device"], ["58030", "could not write block"]]) {
       run(provision(`raise exception using errcode = '${code}', message = '${message}';`));
       expect(() => run("select public.fn_reaplicar_modulos_instalados();")).toThrow(message);
       expect(run(state)).toBe("ativo|");

@@ -42,11 +42,12 @@ esac
 exit 0
 STUB
 chmod +x "$WORK/bin/docker"
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 export PATH="$WORK/bin:$PATH"
 
 PROJ="$WORK/project"
 mkdir -p "$PROJ/supabase" "$PROJ/backups"
-: > "$PROJ/supabase/baseline.sql"
+echo 'select 1;' > "$PROJ/supabase/baseline.sql"
 : > "$PROJ/docker-compose.prod.yml"
 printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:x@db.example.supabase.co:5432/postgres"' \
   'NEXT_PUBLIC_SUPABASE_URL="https://example.supabase.co"' > "$PROJ/.env"

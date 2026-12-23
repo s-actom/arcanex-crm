@@ -213,6 +213,7 @@ esac
 STUB
 } > "$WORK/bin/docker"
 chmod +x "$WORK/bin/docker"
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 PATH="$WORK/bin:$PATH"
 
 # ── Os projetos falsos, com o que o restore.sh exige ─────────────────────────

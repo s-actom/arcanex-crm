@@ -1,0 +1,24 @@
+# shellcheck shell=bash
+# The kit asks whether a session of an earlier run is still alive, applies the baseline by
+# stdin, and believes only the database's own answer. A test that puts a double in the place
+# of `docker` calls `banco_responde <bin folder>` after writing it: the double still gets the
+# baseline, with the same input, and when it accepts it the database answers that this
+# transaction was committed. A double that fails stays failed.
+banco_responde() {
+  mv "$1/docker" "$1/docker.duble"
+  cat > "$1/docker" <<'STUB'
+#!/usr/bin/env bash
+case " $* " in
+  *"/*sessao-do-banco*/"*pg_xact_status*) echo committed; exit ;;
+  *"/*sessao-do-banco*/"*) echo nenhuma; exit ;;
+  *" psql "*" -qtA -f - ") ;;
+  *) exec "$0.duble" "$@" ;;
+esac
+sql="$(mktemp)"; trap 'rm -f "$sql"' EXIT
+cat > "$sql"
+"$0.duble" "$@" < "$sql" || exit
+marca="$(sed -n "s/^.set arcanex '\(.*\)'$/\1/p;/^begin;/q" "$sql")"
+printf '%s xid 1\n%s trancas\n' "$marca" "$marca"
+STUB
+  chmod +x "$1/docker"
+}

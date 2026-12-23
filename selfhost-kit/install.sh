@@ -266,15 +266,12 @@ show_recovery() {
   c_red "═══════════════════════════════════════════════════════"
   c_red " $(t "A instalação parou. Nada ficou pela metade sem conserto.")"
   c_red "═══════════════════════════════════════════════════════"
-  printf '\n%s\n\n' "$(t "Como voltar atrás e recomeçar do zero:")"
+  # Never a recipe that deletes: the answers are on the disk, the schema goes in whole or
+  # not at all, and running this again goes on from there.
+  printf '\n%s\n\n' "$(t "Nada foi apagado, e o que você já respondeu está guardado. Resolva o que está acima e rode de novo:")"
   printf '  %s\n' "cd ${dir}"
-  printf '  %s\n' "rm -f .env                                    # $(t "apaga a configuração digitada")"
-  printf '  %s\n' "rm -f ${MARCA_INSTALACAO_NOME:-.arcanex-instalado}          # $(t "apaga o marcador desta instalação")"
-  printf '  %s\n' "docker compose $(dc_files) down -v          # $(t "derruba o que subiu")"
-  printf '  %s\n' "bash ${KIT_DIR:-selfhost-kit}/install.sh   # $(t "começa de novo")"
-  printf '\n%s\n' "$(t "Se o schema chegou a ser aplicado e você quer o banco limpo de novo,")"
-  printf '%s\n'   "$(t "abra o Supabase > SQL Editor e rode (ATENÇÃO: apaga todos os dados):")"
-  printf '  %s\n\n' "drop schema public cascade; create schema public;"
+  printf '  %s\n\n' "bash ${KIT_DIR:-selfhost-kit}/install.sh"
+  printf '%s\n\n' "$(t "Para corrigir uma resposta, escolha o número dela na tela de conferência.")"
 }
 # O temporário da pendência de e-mail (passo 7) também sai aqui, em QUALQUER
 # saída: sem isto cada instalação deixava um /tmp/tmp.* com o aviso dentro.
@@ -991,17 +988,16 @@ sb_carrega_credenciais() {
 # `test-validators.sh` exercita os validadores:  INSTALL_SH_LIB=1 . install.sh
 if [ "${INSTALL_SH_LIB:-}" = "1" ]; then trap - EXIT; return 0; fi
 
-# Restauração sem as regras de acesso conferidas (`acesso_pendente`, _common.sh):
-# este instalador sobe o app, então para aqui, antes de perguntar ou mudar
-# qualquer coisa. Sem o trap de saída: "apague o .env e recomece" não vale aqui.
+# Uma atualização ou uma restauração por acabar (`em_curso`, _common.sh): este instalador
+# sobe o app, então para aqui, antes de perguntar ou mudar qualquer coisa. Sem o trap de
+# saída: "apague o .env e recomece" não vale aqui. O que uma execução DELE deixou a meio,
+# ele mesmo acaba no passo 7.
 pasta_do_projeto="$PWD"; [ -f "$COMPOSE" ] || pasta_do_projeto="$PWD/$REPO_DIR"
-# A marker with its `-porta` file is an unfinished database step of the kit: this
-# run finishes it. Without it, it is a restore's and nothing here may start.
-if [ -f "$pasta_do_projeto/.arcanex-acesso-pendente" ] && [ ! -f "$pasta_do_projeto/.arcanex-acesso-pendente-porta" ]; then
+if [ -f "$pasta_do_projeto/.arcanex-em-curso" ] && ! grep -qx 'quem=instalar' "$pasta_do_projeto/.arcanex-em-curso"; then
   trap - EXIT
   PROJECT_DIR="$pasta_do_projeto"
   source "$KIT_DIR/_common.sh"
-  recusar_instalacao_com_acesso_pendente
+  recusar_instalacao_por_acabar
 fi
 
 # Primeiro passo interativo de todos — antes do banner, para o resto da
@@ -2211,54 +2207,55 @@ if [ -f supabase/baseline.sql ]; then
          c_ylw "$(t "  Supabase próprio? Criar extensão exige o dono do banco: rode de novo com")"
          c_ylw "  SUPABASE_DB_ADMIN_URL='postgresql://<dono>:<senha>@<host>:5432/postgres'"; }
   SCHEMA_LOG="$PROJECT_DIR/baseline-apply.log"
-  # Banco novo ou re-execução? Re-aplicar com ON_ERROR_STOP pararia no primeiro
-  # "já existe" (ex.: multiple primary keys) e PULARIA o resto do arquivo —
-  # inclusive o apêndice com as migrations novas. Banco existente = modo update
-  # (mesmo contrato do update.sh); banco novo = ON_ERROR_STOP e falha é FATAL
-  # (schema pela metade = app sem RLS).
-  # O `|| true` não é preguiça: sem ele, um psql que falha aqui sai com código 2
-  # dentro da substituição e, com `set -e` + `pipefail`, derruba o instalador sem
-  # imprimir nada (o 2>/dev/null já tinha engolido a causa). Preferimos seguir e
-  # deixar o erro aparecer no ponto em que dá para explicá-lo.
-  # Silence is not "no": a database with data taken for a new one would get the
-  # baseline with the door open.
-  has_schema="$(perguntar_ao_banco "select 1 from information_schema.tables where table_schema='public' and table_name='organizations' limit 1" 2>/dev/null)" \
+  # Banco novo ou re-execução? O mesmo passo serve aos dois (`aplicar_banco`, _common.sh):
+  # tudo entra numa transação, é conferido e só então grava. O que muda é que num banco com
+  # dados há um CRM que pode estar no ar, e ele para e volta.
+  # Silence is not "no": a database with data taken for a new one would get the file with
+  # the CRM still writing to it.
+  has_schema="$(pg_container postgres:17-alpine psql "$(url_do_schema)" -tA -v ON_ERROR_STOP=1 -c \
+      "select count(*) from information_schema.tables where table_schema='public' and table_name='organizations'" </dev/null 2>/dev/null)" \
     || die "$(t "O banco não respondeu: nada mudou nele. Confira a conexão do .env e rode o install.sh de novo.")"
   has_schema="$(printf '%s' "$has_schema" | tr -d '[:space:]')"
 
-  if [ "$has_schema" = "1" ]; then
-    c_ylw "$(t "• schema já existe — re-aplicando em modo update (erros 'já existe' são esperados e ficam no log)")"
-    # Data is at stake: the recovery screen of the EXIT trap (drop schema) must
-    # not follow a failure or an interruption here.
-    trap apaga_temporarios EXIT
-    rc_banco=0
-    reaplicar_base_existente "$PROJECT_DIR/supabase/baseline.sql" "$SCHEMA_LOG" || rc_banco=$?
-    [ "$rc_banco" != 2 ] || die "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?): não mexi no banco." "$PROJECT_DIR")"
-    [ "$rc_banco" != 4 ] || die "$(t "O banco não respondeu: nada mudou nele. Confira a conexão do .env e rode o install.sh de novo.")"
-    [ "$rc_banco" != 3 ] || die "$(t "O schema não entrou inteiro. O CRM que estava a correr voltou. Resolva o que está acima e rode o install.sh de novo (log: {1})." "$SCHEMA_LOG")"
-    if [ -n "$BANCO_OK" ]; then
-      c_grn "$(t "✓ schema re-aplicado (apêndice de migrations incluído)")"
-    else
-      c_ylw "$(t "⚠ Erros no banco que NÃO são os esperados (log completo: {1}):" "$SCHEMA_LOG")"
-      # Sem `| head`: com pipefail, o head que fecha cedo mata o printf com SIGPIPE
-      # numa lista grande, e o set -e derrubava o instalador aqui.
-      listar_erros_do_banco "$BASELINE_INESPERADO" 20
+  servicos_de_antes=""
+  # The CRM that was running comes back whatever happens, once our own transaction is over.
+  voltar_o_crm() {
+    if [ "$(acabar_sessao_do_banco)" = desconhecido ]; then
+      c_ylw "$(t "O banco não responde, e não sei se a mudança entrou. Ele está inteiro nos dois casos. O CRM fica desligado até eu saber.")"
+      return 0
     fi
-    [ "$rc_banco" = 0 ] || { dizer_o_que_bloqueia; dizer_como_voltar_a_copia; }
-    [ "$rc_banco" = 0 ] || die "$(t "O schema não entrou inteiro: o sistema fica desligado e o acesso de visitantes e sessões ao banco não foi reaberto. Resolva o que está acima e rode o install.sh de novo (log: {1})." "$SCHEMA_LOG")"
+    religar_o_supabase
+    # shellcheck disable=SC2086
+    ligar_servicos $servicos_de_antes
+    apagar_registo
+    if [ -z "$servicos_de_antes" ]; then c_ylw "$(t "  Nenhum serviço do CRM corria neste servidor, e não liguei nenhum.")"
+    elif [ -n "$SERVICOS_FORA" ]; then c_red "$(t "⛔ Não voltaram: {1}. Para ligar à mão:  {2}" "$SERVICOS_FORA" "docker compose $(dc_files) up -d $SERVICOS_FORA")"
+    else c_grn "$(t "✓ O CRM que corria voltou.")"; fi
+  }
+  if [ "$has_schema" = 1 ]; then
+    c_ylw "$(t "• este banco já tem o schema: atualizo-o, sem apagar dados")"
+    if em_curso; then servicos_de_antes="$(ler_registo servicos)"
+    else servicos_de_antes="$(servicos_no_ar)" || die "$(t "O Docker não respondeu. Não parei nem mudei nada.")"; fi
+    medir_o_que_para
+    # shellcheck disable=SC2086
+    gravar_registo quem=instalar etapa=banco "servicos=$servicos_de_antes" "api=$(echo $PARADOS)" \
+      || die "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$PROJECT_DIR")"
+    # A CRM was running: whatever ends this script has to bring it back.
+    trap 'rc=$?; trap "" INT TERM HUP; set +e; apaga_temporarios; voltar_o_crm; exit $rc' EXIT
+    trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
+    pausar_o_que_fala_com_o_banco
+  fi
+  if ! aplicar_banco "$PROJECT_DIR/supabase/baseline.sql" "$SCHEMA_LOG"; then
+    dizer_porque_nao_entrou "$(versao_no_disco)"
+    die "$(t "O schema não entrou, e o banco ficou como estava. Resolva o que está acima e rode o install.sh de novo (log: {1})." "$SCHEMA_LOG")"
+  fi
+  c_grn "$(t "✓ schema aplicado e conferido (log: {1})" "$SCHEMA_LOG")"
+  dizer_avisos_do_banco "$(versao_no_disco)" || true
+  if [ "$has_schema" = 1 ]; then
+    trap - INT TERM HUP
     trap 'rc=$?; apaga_temporarios; [ "$rc" -ne 0 ] && show_recovery; exit $rc' EXIT
-  else
-    if pg_container -i -v "$PROJECT_DIR/supabase/baseline.sql:/baseline.sql:ro" \
-        postgres:17-alpine psql "$(url_do_schema)" -v ON_ERROR_STOP=1 -f /baseline.sql \
-        > "$SCHEMA_LOG" 2>&1; then
-      c_grn "$(t "✓ schema aplicado (log: {1})" "$SCHEMA_LOG")"
-    else
-      tail -5 "$SCHEMA_LOG"
-      die "$(t "baseline falhou num banco NOVO — o schema ficaria incompleto (sem RLS). Log completo: {1}
-     Se o erro fala em permissão: o baseline exige o DONO do banco. Num Supabase próprio,
-     rode de novo com SUPABASE_DB_ADMIN_URL='postgresql://<dono>:<senha>@<host>:5432/postgres'
-     — ela roda só o schema e NÃO é gravada no .env dos contêineres." "$SCHEMA_LOG")"
-    fi
+    religar_o_supabase
+    apagar_registo
   fi
 
   # Verificação real, não wishful thinking: o app precisa das tabelas core.
@@ -2864,14 +2861,6 @@ senha_no_banner() {
   fi
 }
 
-# No single-server o banco é outro projeto Compose, com os dados numa pasta de outro dono:
-# só o uninstall.sh apaga os dois e as tarefas agendadas.
-_recomecar="docker compose $(dc_files) down -v && rm -f .env ${MARCA_INSTALACAO_NOME:-.arcanex-instalado}"
-_recomecar_nota="$(t "(derruba tudo; depois rode o install.sh de novo)")"
-if [ "${SINGLE_SERVER:-0}" = 1 ]; then
-  _recomecar="bash selfhost-kit/uninstall.sh"
-  _recomecar_nota="$(t "(apaga tudo, incluindo esta pasta; para voltar, baixe o CRM de novo)")"
-fi
 # The last screen says what was really scheduled, never "every night" by default.
 if [ -n "${BACKUP_SEM_AGENDA:-}" ] || [ "$(backup_schedule_mode)" = off ]; then
   NOTA_DA_COPIA="$(t "(SEM cópias automáticas; para ligar: bash selfhost-kit/scheduled-backup.sh --daily)")"
@@ -2920,8 +2909,6 @@ $(telemetria_no_banner)
                    ${NOTA_DA_COPIA}
     $(t "trocar config:") bash selfhost-kit/install.sh
                    $(t "(mostra tudo o que você respondeu e deixa corrigir por número)")
-    $(t "recomeçar:")     ${_recomecar}
-                   ${_recomecar_nota}
 
 DONE
 

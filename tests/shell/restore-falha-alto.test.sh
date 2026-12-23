@@ -108,12 +108,13 @@ exit 0
 STUB
 } > "$WORK/bin/docker"
 chmod +x "$WORK/bin/docker"
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 PATH="$WORK/bin:$PATH"
 
 # ── Projeto falso com o que o restore.sh exige ───────────────────────────────
 PROJ="$WORK/projeto"
 mkdir -p "$PROJ/backups" "$PROJ/supabase"
-: > "$PROJ/supabase/baseline.sql"
+echo 'select 1;' > "$PROJ/supabase/baseline.sql"
 : > "$PROJ/docker-compose.prod.yml"
 printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:***@db.exemplo.supabase.co:5432/postgres"' \
   'NEXT_PUBLIC_SUPABASE_URL="https://exemplo.supabase.co"' > "$PROJ/.env"

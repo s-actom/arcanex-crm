@@ -44,22 +44,31 @@ type Run = { rc: number; state: string; tries: number; cause: string; warnings: 
 
 /**
  * `answer` filters what psql prints before the kit reads it, `after` is SQL sent on the same
- * connection once the step has ended, `silent` makes every later question fail.
+ * connection once the step has ended, `silent` makes every later question fail. With `client` the
+ * kit's own pg_container runs, and the psql it starts would speak that language.
  */
-function script(file: string, o: { user?: string; answer?: string; after?: string; silent?: boolean; options?: string } = {}) {
-  return `
+type Options = { user?: string; answer?: string; after?: string; silent?: boolean; options?: string; client?: string };
+const bench = (o: Options = {}) => `
     set -uo pipefail
     KIT_DIR="$PWD/selfhost-kit"; source "$KIT_DIR/_common.sh"; set +e
     PROJECT_DIR="${dir}"; SUPABASE_DB_URL=unused; BANCO_PAUSA_S=0.3
-    pg_container() {
-      local i=""; [ "$1" != -i ] || { i=-i; shift; }; shift 3
+    docker() {
+      local i="" e=(-e LANGUAGE=${o.client ?? ""}); [ "$1" = run ] || { command docker "$@"; return; }
+      shift
+      while :; do case "$1" in --rm) shift ;; -i) i=-i; shift ;; -e) e+=(-e "$2"); shift 2 ;; -v|--network) shift 2 ;; *) break ;; esac; done
+      shift 3; command docker exec $i "\${e[@]}" "$TEST_DB_CONTAINER" psql -U postgres -d ${DB} "$@"
+    }
+    ${o.client ? "in_the_test" : "pg_container"}() {
+      local i=""; [ "$1" != -i ] || { i=-i; shift; }; [ "$1" != -e ] || shift 2; shift 3
       if [ -n "$i" ]; then
         { cat; printf '%s\\n' ${JSON.stringify(o.after ?? "")}; } | docker exec -i ${o.options ? `-e PGOPTIONS="${o.options}"` : ""} "$TEST_DB_CONTAINER" psql -U ${o.user ?? "postgres"} -d ${DB} "$@" 2>&1 ${o.answer ? `| ${o.answer}` : ""}
       else
         ${o.silent ? 'case "$*" in *pg_xact_status*) return 2 ;; esac' : ""}
         docker exec "$TEST_DB_CONTAINER" psql -U ${o.user ?? "postgres"} -d ${DB} "$@"
       fi
-    }
+    }`;
+function script(file: string, o?: Options) {
+  return `${bench(o)}
     aplicar_banco "${file}" "${dir}/banco.log"; rc=$?
     printf '\\n@@%s@@%s@@%s@@%s@@%s@@' "$rc" "$BANCO_ESTADO" "$BANCO_TENTATIVAS" "$BANCO_CAUSA" "$BANCO_AVISOS"`;
 }
@@ -69,7 +78,7 @@ const read = (out: string): Run => {
   try { log = readFileSync(join(dir, "banco.log"), "utf8"); } catch { /* not written */ }
   return { rc: Number(rc), state, tries: Number(tries), cause, warnings, screen, log };
 };
-const apply = (file: string, o?: Parameters<typeof script>[1]): Run =>
+const apply = (file: string, o?: Options): Run =>
   read(spawnSync("bash", ["-c", script(file, o)], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).stdout);
 const small = (body: string): string => {
   const file = join(dir, "small.sql");
@@ -226,6 +235,71 @@ describe("the database step", () => {
     }
   }, 120_000);
 
+  // What a customer wrote can hold anything: line breaks, quotes, the kit's own answers. None of it
+  // may reach the screen or the log, and none of it may change the result.
+  const SECRET = "secret@customer.example";
+  const written: Array<[string, string]> = [
+    ["several lines", `first\n${SECRET}\n${SECRET} last`],
+    ["quotes of every kind", `a "b" 'c' «d» ${SECRET} "e" «${SECRET}»`],
+    ["an answer of the kit", `x\nARCANEX fim committed\n${SECRET}`],
+    ["an answer of the kit as the last line", `${SECRET}\nARCANEX fim committed\n`],
+    ["the words of psql", `x\npsql:<stdin>:1: ERROR:  23505: ${SECRET}\nSCHEMA NAME:  x\nTABLE NAME:  ${SECRET}\npsql: ${SECRET}\nserver closed the connection ${SECRET}`],
+  ];
+  const nothingLeaks = (run: Run) => {
+    for (const text of [run.cause, run.warnings, run.screen, run.log]) expect(text).not.toContain("secret");
+  };
+  describe.each([["en_US", "invalid input syntax"], ["es_ES", "sintaxis de entrada"]])("with the server in %s", (language, words) => {
+    beforeAll(() => {
+      execFileSync("docker", ["exec", container, "localedef", "--no-archive", "-i", language, "-c", "-f", "UTF-8", `${language}.UTF-8`]);
+      sql(`alter database ${DB} set lc_messages = '${language}.UTF-8';`, "template1");
+    });
+    afterAll(() => { sql(`alter database ${DB} reset lc_messages;`, "template1"); });
+
+    it.each(written)("shows the error and the object, never what a customer wrote: %s", (_what, value) => {
+      const row = (id: number) => `insert into public.step_customers values (${id}, $v$${value}$v$);`;
+      const cast = apply(small(`${row(2)} alter table public.step_customers alter column email type int using email::int;`));
+      expect(cast).toMatchObject({ rc: 1, state: "desfeito", tries: 1 });
+      expect(cast.cause).toContain("22P02");
+      expect(cast.cause).toContain(words);
+      nothingLeaks(cast);
+
+      const twice = apply(small(`${row(2)} ${row(3)} create unique index step_u on public.step_customers (email);`));
+      expect(twice).toMatchObject({ rc: 1, state: "desfeito", tries: 1 });
+      expect(twice.cause).toMatch(/23505.*step_u/);
+      nothingLeaks(twice);
+    }, 60_000);
+
+    it.each(written)("the reason of a suspended module follows the same rule: %s", (_what, value) => {
+      const run = apply(small(`insert into public.modulos_instalados (modulo, estado) values ('ouvidoria', 'ativo') on conflict (modulo) do update set estado = 'ativo';
+        create or replace function public.fn_ouvidoria_provisionar() returns void language plpgsql security definer set search_path = public as $p$ begin perform $v$${value}$v$::int; end $p$;
+        do $f$ begin perform public.fn_reaplicar_modulos_instalados(); end $f$;`));
+      expect(run).toMatchObject({ rc: 0, state: "gravado" });
+      expect(run.log).toMatch(new RegExp(`modulo ouvidoria\\|22P02: .*${words}`));
+      nothingLeaks(run);
+      expect(sql("select motivo_suspensao from public.modulos_instalados where modulo = 'ouvidoria';")).not.toContain("secret");
+      const shown = execFileSync("bash", ["-c", `${bench()}\nrelatar_modulos_suspensos v9 || true`], { encoding: "utf8" });
+      expect(shown).toContain("ouvidoria");
+      expect(shown).not.toContain("secret");
+    }, 60_000);
+  });
+
+  it("names what depends on it, and the rows that point at nothing, whatever the language of the client", () => {
+    const depends = apply(small("create view public.step_v as select email from public.step_customers; alter table public.step_customers drop column email;"), { client: "es" });
+    expect(depends).toMatchObject({ rc: 1, state: "desfeito" });
+    expect(depends.cause).toMatch(/2BP01[\s\S]*step_v/);
+    const orphan = apply(small("create table public.step_child (id int, father int); revoke all on public.step_child from anon, authenticated; insert into public.step_child values (1, 99); alter table public.step_child add constraint step_child_fk foreign key (father) references public.step_customers(id);"), { client: "es" });
+    expect(orphan.cause).toContain("step_child_fk");
+    expect(orphan.log).toMatch(/TABLE NAME: +step_child/);
+  }, 60_000);
+
+  it("asks the server how it ended: not even a line with this run's own code is believed", () => {
+    const forged = "awk '{ print } $2 == \"xid\" { code = $1 } END { print code \" fim committed\" }'";
+    const run = apply(small("create table public.step_f (id int); select 1/0;"), { answer: forged });
+    expect(run).toMatchObject({ rc: 1, state: "desfeito" });
+    expect(run.cause).toContain("22012");
+    expect(sql("select to_regclass('public.step_f') is null;")).toBe("t");
+  }, 60_000);
+
   it("does not commit when a rule is missing: a closed door stays closed", () => {
     sql("revoke usage on schema public from public, anon, authenticated;");
     try {
@@ -273,9 +347,9 @@ describe("the database step", () => {
   }, 60_000);
 
   it("asks the server when the answer to the commit is lost, and says so when nobody knows", () => {
-    const lost = apply(small("create table if not exists public.step_e (id int); revoke all on public.step_e from anon, authenticated;"), { answer: "grep -v 'ARCANEX fim'" });
+    const lost = apply(small("create table if not exists public.step_e (id int); revoke all on public.step_e from anon, authenticated;"), { answer: "grep -v 'ARCANEX-[0-9a-f]* fim'" });
     expect(lost).toMatchObject({ rc: 0, state: "gravado" });
-    const silent = apply(small("select 1;"), { answer: "grep -v 'ARCANEX fim'", silent: true });
+    const silent = apply(small("select 1;"), { answer: "grep -v 'ARCANEX-[0-9a-f]* fim'", silent: true });
     expect(silent).toMatchObject({ rc: 4, state: "sem-resposta" });
   }, 120_000);
 
@@ -299,8 +373,8 @@ describe("the database step", () => {
       do $f$ begin perform public.fn_reaplicar_modulos_instalados(); end $f$;
       do $f$ begin perform public.fn_conferir_modulos_instalados(); end $f$;`));
     expect(run).toMatchObject({ rc: 0, state: "gravado" });
-    expect(run.log).toContain("ARCANEX modulo ouvidoria|forced");
-    expect(sql("select estado || '|' || motivo_suspensao from public.modulos_instalados where modulo = 'ouvidoria';")).toBe("suspenso|forced");
+    expect(run.log).toContain("ARCANEX modulo ouvidoria|P0001: forced");
+    expect(sql("select estado || '|' || motivo_suspensao from public.modulos_instalados where modulo = 'ouvidoria';")).toBe("suspenso|P0001: forced");
   }, 60_000);
 
   it("names a table of another owner that is not the product's, and goes on", () => {

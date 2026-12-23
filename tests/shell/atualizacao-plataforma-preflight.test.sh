@@ -68,14 +68,17 @@ reject 'canal móvel não é update versionado' preflight_plataforma_atualizacao
 # recusada em ARM64 não pode ter feito backup, checkout ou tocado no banco. O
 # cron do agente e o GoTrue (signup/SMTP) ficam no passo 0, antes da decisão de
 # versão, de propósito: o "só convite" tem de chegar mesmo quando o update recusa.
-updater="$(<"$ROOT/selfhost-kit/update.sh")"
+# Fora da conta: o corpo das funções (definir não é fazer), o conserto do `_common.sh` que um
+# corte deixou a meio, e o fim de uma volta pedida a meio de outra atualização (`DESISTE`).
+updater="$(sed -e '/^[a-z_]*() {/,/^}/d' -e '/git checkout --quiet HEAD -- selfhost-kit\/_common.sh/d' \
+  -e '/^if \[ -n "\$DESISTE" \]; then/,/^elif/d' "$ROOT/selfhost-kit/update.sh")"
 # shellcheck disable=SC2016  # o literal é o TEXTO a procurar dentro do update.sh
 chamada='preflight_plataforma_atualizacao "$TARGET_TAG" "$PLATAFORMA_HOST"'
 before="${updater%%if \[ \"\$PLATAFORMA_HOST\" = linux/arm64 \] && *"$chamada"*}"
 test "$before" != "$updater" || { echo '✗ update.sh não chama preflight_plataforma_atualizacao só no ARM64'; exit 1; }
 after="${updater#*"$chamada"}"
 case "$before" in
-  *'bash "$KIT_DIR/backup.sh"'*|*'git checkout --quiet'*|*'atualizar_supabase_single_server ||'*)
+  *'bash "$KIT_DIR/backup.sh"'*|*'git checkout --quiet'*|*'voltar_ao_codigo "'*|*'subir_o_supabase'*)
     echo '✗ atualização altera estado antes do preflight'; exit 1 ;;
 esac
 case "$before" in
@@ -83,7 +86,7 @@ case "$before" in
   *) echo '✗ GoTrue/cron saíram do passo 0'; exit 1 ;;
 esac
 case "$after" in
-  *'bash "$KIT_DIR/backup.sh"'*'git checkout --quiet'*) : ;;
+  *'bash "$KIT_DIR/backup.sh"'*'git checkout --quiet "$TARGET_TAG"'*'aplicar_banco'*) : ;;
   *) echo '✗ ordem de backup/checkout incorreta'; exit 1 ;;
 esac
 echo '✓ update real em ARM64 consulta plataformas antes de efeitos'
@@ -91,7 +94,7 @@ echo '✓ update real em ARM64 consulta plataformas antes de efeitos'
 # O escape da #1955 (ARCANEX_BUILD_LOCAL) não pode sumir no ARM64: com o
 # registro fora, é justamente ele que deixa atualizar. Roda o `if` REAL do
 # update.sh, com `refuse` trocado por uma saída que o teste enxerga.
-guarda="$(sed -n '/^if \[ "\$PLATAFORMA_HOST" = linux\/arm64 \]/,/^fi$/p' "$ROOT/selfhost-kit/update.sh")"
+guarda="$(sed -n '/^  if \[ "\$PLATAFORMA_HOST" = linux\/arm64 \]/,/^  fi$/p' "$ROOT/selfhost-kit/update.sh")"
 [ -n "$guarda" ] || { echo '✗ não achei a guarda de plataforma no update.sh'; exit 1; }
 roda_guarda() ( refuse() { exit 3; }; PLATAFORMA_HOST=linux/arm64 TARGET_TAG=v1.66.1; eval "$guarda" )
 TEST_OFFLINE=1

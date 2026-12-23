@@ -776,7 +776,7 @@ if [ -n "$VOLTA_NO_TEMPO" ] || [ -n "$FORCA_PEDIDA" ]; then UPDATE_ARGS+=(--forc
 
 # Cada execução do agente começa sem medição nenhuma do banco: o arquivo da
 # rodada é desta rodada, e resíduo da execução anterior não pode virar história
-# desta (a tela conta o que aconteceu AGORA). Quem grava é o reaplicar_baseline,
+# desta (a tela conta o que aconteceu AGORA). Quem grava é o aplicar_banco,
 # no _common.sh.
 export RODADA_DO_BANCO_ARQUIVO="${TMPDIR:-/tmp}/arcanex-rodada-do-banco.$$"
 rm -f "$RODADA_DO_BANCO_ARQUIVO" 2>/dev/null || true
@@ -793,12 +793,22 @@ rm -f "$RODADA_DO_BANCO_ARQUIVO" 2>/dev/null || true
 CORPO_PROVISORIO="{\"kind\":\"run_result\",\"run_id\":\"${RUN_ID}\",\"status\":\"failed\",\"log_tail\":\"A atualização foi iniciada por este host e terminou sem desfecho (o agente parou no meio). Não repito a atualização sozinho: confira o .update.log e o estado dos serviços.\"}"
 run_tentado_gravar "$RUN_ID" "failed" "$CORPO_PROVISORIO"
 
+correr_update() {
+  ARCANEX_AGENT_REPORT=1 \
+  ARCANEX_AGENT_PREV_IMAGE="$PREV_IMAGE" \
+  ARCANEX_AGENT_REPORT_CMD="$(declare -f post report log_err); report" \
+    bash "$(dirname "$0")/update.sh" "$@" >>"$LOG" 2>&1
+}
+: >"$LOG"
 set +e
-ARCANEX_AGENT_REPORT=1 \
-ARCANEX_AGENT_PREV_IMAGE="$PREV_IMAGE" \
-ARCANEX_AGENT_REPORT_CMD="$(declare -f post report log_err); report" \
-  bash "$(dirname "$0")/update.sh" "${UPDATE_ARGS[@]+"${UPDATE_ARGS[@]}"}" >"$LOG" 2>&1
+correr_update "${UPDATE_ARGS[@]+"${UPDATE_ARGS[@]}"}"
 RC=$?
+# Morto a meio (falta de memória): ninguém religou nada. O registro diz onde ficou, e uma
+# segunda execução, uma só, acaba ou volta atrás.
+if [ "$RC" -eq 137 ] && em_curso; then
+  log_err "o update.sh foi morto a meio; continuo de onde ficou"
+  correr_update; RC=$?
+fi
 set -e
 
 # ── 5. O app voltou? Se não, volta a imagem anterior. ───────────────────────
@@ -812,10 +822,14 @@ if [ $RC -eq "$REFUSED_RC" ]; then
   # "voltei para a versão anterior" seria a mentira que esta feature passou uma
   # onda inteira consertando. O motivo em português já está no log.
   STATUS="failed"
+elif [ $RC -ne 0 ] && em_curso; then
+  # O update.sh já decidiu o que volta, e só ele sabe se o banco deixa: aqui só se mede.
+  STATUS="failed"
+  if [ -n "$PREV_IMAGE" ] && [ "$(dc images -q app 2>/dev/null | head -1)" = "$PREV_IMAGE" ] \
+     && [[ " $(servicos_no_ar || true)" == *" app "* ]]; then STATUS="failed_rolled_back"; fi
 elif [ $RC -ne 0 ]; then
   STATUS="failed"
-  # Com o acesso ao banco pendente o sistema fica desligado de propósito.
-  if [ -n "$PREV_IMAGE" ] && ! acesso_pendente; then
+  if [ -n "$PREV_IMAGE" ]; then
     # Os serviços que temos como voltar. Worker e scheduler entram só se o
     # `images -q` deles respondeu: numa instalação que ainda não tinha as
     # imagens novas, voltar o app sozinho continua sendo o comportamento certo,

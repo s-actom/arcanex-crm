@@ -1,0 +1,288 @@
+/**
+ * The whole update.sh, forward and back, from the published version and from this one, cut at every
+ * step. See tests/helpers/kit-bench.ts for what is real and what is a double.
+ */
+import { readFileSync } from "node:fs";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { database, Installation, oldSchema, picture, psql, type Run } from "../helpers/kit-bench";
+
+const DB = "kit_e2e";
+const DB_OLD = "kit_e2e_old";
+const DB_NEW = "kit_e2e_new";
+const FINISH = "";
+const GIVE_UP = "--to v0.8.0 --force";
+/** Somebody turned the scheduler off by hand before the update. */
+const BEFORE = ["app 0.8.0", "caddy 0.8.0", "supabase-rest", "waha 0.8.0", "worker 0.8.0"];
+const all = (version: string) => ["app", "caddy", "scheduler", "waha", "worker"].map((s) => `${s} ${version}`).concat("supabase-rest").sort();
+
+let kit: Installation;
+let oldPicture = "";
+let newPicture = "";
+const oldDatabase = () => database(DB, DB_OLD);
+const newDatabase = () => database(DB, DB_NEW);
+const installed = (tag: string) => kit.installed(tag, { scheduler: "exited" });
+const organizations = () => psql(DB, "select count(*) from public.organizations where slug like 'kit-%'");
+/** The two rules that the published version needs and this one closes. */
+const openRules = () =>
+  psql(
+    DB,
+    `select has_column_privilege('authenticated', 'public.catalog_products', 'custo_cents', 'select') || ',' ||
+       (select pg_get_expr(polwithcheck, polrelid) like '%starts_with%' from pg_policy where polrelid = 'public.messages'::regclass and polname = 'papel_minimo_insert')`,
+  );
+const ok = (run: Run, status = 0) => expect(run.status, run.out).toBe(status);
+const clean = (run: Run) => {
+  expect(run.out).not.toMatch(/unbound variable|command not found|syntax error|comando não encontrado/);
+  expect(kit.record()).toBe("");
+  expect(kit.dirty()).toBe("");
+};
+
+beforeAll(async () => {
+  oldSchema(DB_OLD);
+  psql(DB_OLD, "insert into public.organizations (slug, legal_name, display_name) values ('kit-a', 'A', 'A'), ('kit-b', 'B', 'B')");
+  psql("postgres", `drop role if exists kit_applies; drop role if exists kit_operator; create role kit_applies login createrole;
+    grant postgres to kit_applies; grant authenticated to kit_applies with admin option; create role kit_operator;`);
+  database(DB_NEW, DB_OLD);
+  psql(DB_NEW, readFileSync("supabase/baseline.sql", "utf8"));
+  [oldPicture, newPicture] = [picture(DB_OLD), picture(DB_NEW)];
+  expect(newPicture).not.toBe(oldPicture);
+  kit = new Installation(DB);
+}, 600_000);
+afterAll(() => {
+  for (const name of [DB, DB_OLD, DB_NEW]) psql("postgres", `drop database if exists ${name} with (force);`);
+  psql("postgres", "drop role if exists kit_applies; drop role if exists kit_operator;");
+  kit.remove();
+});
+
+describe("the whole update.sh", () => {
+  it("published version forward: the new kit takes over and the panel hears every step", async () => {
+    oldDatabase();
+    installed("v0.8.0");
+    const run = await kit.update("--to v0.9.0", { ARCANEX_AGENT_REPORT: "1", ARCANEX_AGENT_REPORT_CMD: "report() { echo \"@@$1\"; }; report" });
+    ok(run);
+    clean(run);
+    expect(run.out.match(/@@\w+/g)).toEqual(["@@backup", "@@codigo", "@@banco"]);
+    expect(kit.version()).toBe("v0.9.0");
+    expect(kit.running()).toEqual(all("0.9.0"));
+    expect(kit.file(".update-de-onde-vim").trim()).toBe("v0.8.0");
+    expect(organizations()).toBe("2");
+    expect(picture(DB)).toBe(newPicture);
+  }, 600_000);
+
+  // C8. Each line is one state of the disk, the database and the containers at the moment of the cut.
+  const steps: Array<[string, Record<string, string>, { stage: string; database: "old" | "new"; stopped: boolean }]> = [
+    ["the code is new, nothing stopped yet", { CUT: "compose * pull*" }, { stage: "codigo", database: "old", stopped: false }],
+    ["recorded, about to stop the CRM", { CUT: "compose * stop app*" }, { stage: "banco", database: "old", stopped: true }],
+    ["the database step is running and outlives the script", { CUT: "* -qtA -f -*", CUT_WHEN: "alive" }, { stage: "banco", database: "old", stopped: true }],
+    ["the database went in and nobody read the answer", { CUT: "* -qtA -f -*", CUT_WHEN: "after" }, { stage: "banco", database: "new", stopped: true }],
+    ["the .env names the new images, nothing started", { CUT: "compose * up -d*" }, { stage: "imagens", database: "new", stopped: true }],
+    ["the new app started, its health unknown", { CUT: "compose * exec *" }, { stage: "imagens", database: "new", stopped: true }],
+  ];
+  describe.each(steps)("cut when %s", (_name, cut, at) => {
+    const cutThere = async () => {
+      oldDatabase();
+      installed("v0.8.0");
+      const run = await kit.update("--to v0.9.0", cut);
+      expect(run.signal, run.out).toBe("SIGKILL");
+      expect(kit.record()).toContain(`etapa=${at.stage}`);
+      expect(kit.record()).toContain("servicos=app caddy waha worker");
+      expect(kit.version()).toBe("v0.9.0");
+    };
+
+    it("the same command finishes it", async () => {
+      await cutThere();
+      const run = await kit.update(FINISH);
+      ok(run);
+      clean(run);
+      expect(run.out).toContain("Continuo daí.");
+      expect(kit.version()).toBe("v0.9.0");
+      expect(kit.running()).toEqual(all("0.9.0"));
+      expect(kit.file(".update-de-onde-vim").trim()).toBe("v0.8.0");
+      expect(picture(DB)).toBe(newPicture);
+      expect(organizations()).toBe("2");
+    }, 600_000);
+
+    it("giving up goes back, and only what was running comes back", async () => {
+      await cutThere();
+      const run = await kit.update(GIVE_UP);
+      ok(run);
+      clean(run);
+      expect(kit.version()).toBe("v0.8.0");
+      expect(kit.env("APP_IMAGE")).toMatch(/:0\.8\.0$/);
+      expect(kit.running()).toEqual(BEFORE);
+      if (!at.stopped) expect(kit.calls()).not.toMatch(/^compose .* stop /m);
+      if (at.database === "new") expect(openRules()).toBe("true,true");
+      else if (!at.stopped) expect(picture(DB)).toBe(oldPicture);
+      expect(organizations()).toBe("2");
+    }, 600_000);
+  });
+
+  it("back to the published version: code and images only, two rules open, and the next update closes them", async () => {
+    newDatabase();
+    installed("v0.9.0");
+    expect(openRules()).toBe("false,false");
+    const back = await kit.update(GIVE_UP);
+    ok(back);
+    clean(back);
+    expect(kit.version()).toBe("v0.8.0");
+    expect(kit.running()).toEqual(BEFORE);
+    expect(back.out).toContain("Duas regras do banco ficam como a v0.8.0 precisa");
+    expect(back.out).toContain("Os dados não mudaram.");
+    expect(kit.calls()).not.toContain("-qtA -f -");
+    expect(openRules()).toBe("true,true");
+
+    const again = await kit.update("--to v0.9.0");
+    ok(again);
+    clean(again);
+    expect(openRules()).toBe("false,false");
+    expect(picture(DB)).toBe(newPicture);
+    expect(kit.running()).toEqual(all("0.9.0"));
+  }, 900_000);
+
+  it.each<[string, Record<string, string>]>([
+    ["the older images are about to start", { CUT: "compose * up -d*" }],
+    ["the older app started, its health unknown", { CUT: "compose * exec *" }],
+    ["the code switch has not begun", { CUT_GIT: "before", CUT_GIT_TO: "v0.8.0" }],
+    ["the code switch is half done", { CUT_GIT: "half", CUT_GIT_TO: "v0.8.0" }],
+  ])("going back, cut when %s: the same command finishes it", async (_name, cut) => {
+    newDatabase();
+    installed("v0.9.0");
+    const run = await kit.update(GIVE_UP, cut);
+    expect(run.signal, run.out).toBe("SIGKILL");
+    expect(kit.record()).toContain("sentido=volta");
+    const next = await kit.update(FINISH);
+    ok(next);
+    clean(next);
+    expect(kit.version()).toBe("v0.8.0");
+    expect(kit.running()).toEqual(BEFORE);
+    expect(openRules()).toBe("true,true");
+    expect(organizations()).toBe("2");
+  }, 600_000);
+
+  it.each(["before", "half", "after"])("forward from this kit, cut in the code switch (%s)", async (when) => {
+    newDatabase();
+    installed("v0.9.0");
+    const run = await kit.update("--to v0.9.1", { CUT_GIT: when, CUT_GIT_TO: "v0.9.1" });
+    expect(run.signal, run.out).toBe("SIGKILL");
+    expect(kit.record()).toContain("etapa=codigo");
+    const next = await kit.update(FINISH);
+    ok(next);
+    clean(next);
+    expect(kit.version()).toBe("v0.9.1");
+    expect(kit.running()).toEqual(all("0.9.1"));
+    expect(kit.file(".update-de-onde-vim").trim()).toBe("v0.9.0");
+  }, 600_000);
+
+  it("the new version does not answer: the one that ran comes back by itself, and the next run tries again", async () => {
+    oldDatabase();
+    installed("v0.8.0");
+    const sick = await kit.update("--to v0.9.0", { SICK: "0.9.0" });
+    ok(sick, 1);
+    expect(kit.running()).toEqual(BEFORE);
+    expect(kit.env("APP_IMAGE")).toMatch(/:0\.8\.0$/);
+    expect(sick.out).toContain("O banco já está na v0.9.0; falta ligar a versão nova.");
+    expect(sick.out).toContain("✓ O CRM voltou na v0.8.0.");
+    expect(openRules()).toBe("true,true");
+    const next = await kit.update(FINISH);
+    ok(next);
+    clean(next);
+    expect(kit.running()).toEqual(all("0.9.0"));
+    expect(picture(DB)).toBe(newPicture);
+  }, 900_000);
+
+  // The reviewer's P1: skipped in silence, this table stayed without the second-factor rule.
+  it.each(["v0.8.0", "v0.9.0"])("a module's table that belongs to somebody else stops the update from %s, untouched and named", async (from) => {
+    if (from === "v0.8.0") oldDatabase();
+    else newDatabase();
+    psql(DB, `insert into public.modulos_instalados (modulo, estado) values ('ouvidoria', 'ativo') on conflict (modulo) do update set estado = 'ativo';
+      select public.fn_ouvidoria_provisionar(); alter table public.ouvidoria_manifestacoes owner to kit_operator;`);
+    installed(from);
+    const before = picture(DB);
+    const run = await kit.update("--to v0.9.1", { DB_USER: "kit_applies" });
+    ok(run, 3);
+    clean(run);
+    expect(run.out).toContain("tabela do produto que pertence a outra conta do banco: ouvidoria_manifestacoes (kit_operator)");
+    expect(run.out).toContain(`✓ O CRM voltou na ${from}.`);
+    expect(picture(DB)).toBe(before);
+    expect(kit.version()).toBe(from);
+    expect(kit.running()).toEqual(BEFORE.map((s) => s.replace("0.8.0", from.slice(1))));
+
+    psql(DB, "alter table public.ouvidoria_manifestacoes owner to postgres");
+    const next = await kit.update("--to v0.9.1", { DB_USER: "kit_applies" });
+    ok(next);
+    clean(next);
+    expect(psql(DB, "select count(*) from pg_policy where polrelid = 'public.ouvidoria_manifestacoes'::regclass and polname = 'mfa_session_proven'")).toBe("1");
+  }, 900_000);
+
+  it("a database that does not answer stops nothing", async () => {
+    newDatabase();
+    installed("v0.9.0");
+    const run = await kit.update("--to v0.9.1", { DB_SILENT: "1" });
+    ok(run, 3);
+    clean(run);
+    expect(run.out).toContain("O banco não respondeu. Não mexi nele.");
+    expect(run.out).toContain("✓ O CRM segue no ar na v0.9.0: não o parei.");
+    expect(kit.version()).toBe("v0.9.0");
+    expect(kit.running()).toEqual(BEFORE.map((s) => s.replace("0.8.0", "0.9.0")));
+    expect(kit.calls()).not.toMatch(/^compose .* stop /m);
+  }, 600_000);
+
+  it("never says that the CRM is back where none was running", async () => {
+    newDatabase();
+    const off = { app: "exited", worker: "exited", scheduler: "exited", caddy: "exited", waha: "exited" };
+    kit.installed("v0.9.0", off);
+    psql(DB, "create view public.zz_operator as select * from public.fn_gasto_de_ia_do_mes((select id from public.organizations limit 1)); alter table public.contacts owner to kit_operator");
+    const run = await kit.update("--to v0.9.1", { DB_USER: "kit_applies" });
+    ok(run, 3);
+    clean(run);
+    expect(run.out).toContain("Nenhum serviço do CRM corria neste servidor, e não liguei nenhum.");
+    expect(run.out).not.toMatch(/O CRM (voltou|segue)/);
+    expect(kit.running()).toEqual(["supabase-rest"]);
+  }, 600_000);
+
+  // What the login service and the proxy run with goes with the version, and nothing else of the
+  // bundled Supabase is touched. Compose itself says whose settings changed.
+  it("with its own Supabase: the login service and the proxy get the settings of the version, forward and back", async () => {
+    oldDatabase();
+    installed("v0.8.0");
+    kit.withBundledSupabase("v0.8.0");
+    expect(kit.loginSettings()).not.toContain("GOTRUE_BENCH: new");
+
+    const run = await kit.update("--to v0.9.0");
+    ok(run);
+    clean(run);
+    expect(kit.recreated()).toEqual(["auth"]);
+    expect(kit.loginSettings()).toContain("GOTRUE_BENCH: new");
+    expect(kit.proxyHas("v0.9.0")).toBe(true);
+
+    const back = await kit.update(GIVE_UP);
+    ok(back);
+    clean(back);
+    expect(kit.recreated()).toEqual(["auth"]);
+    expect(kit.loginSettings()).not.toContain("GOTRUE_BENCH: new");
+    expect(kit.proxyHas("v0.8.0")).toBe(true);
+
+    // It went in, the new version does not answer, and the older one comes back by itself.
+    const sick = await kit.update("--to v0.9.0", { SICK: "0.9.0" });
+    ok(sick, 1);
+    expect(kit.recreated()).toEqual(["auth"]);
+    expect(kit.loginSettings()).not.toContain("GOTRUE_BENCH: new");
+    const next = await kit.update(FINISH);
+    ok(next);
+    clean(next);
+    expect(kit.recreated()).toEqual(["auth"]);
+    expect(kit.proxyHas("v0.9.0")).toBe(true);
+
+    // The database refused: the code, the images and the login service are the ones from before.
+    oldDatabase();
+    installed("v0.8.0");
+    kit.withBundledSupabase("v0.8.0");
+    psql(DB, "alter table public.contacts owner to kit_operator");
+    const refused = await kit.update("--to v0.9.0", { DB_USER: "kit_applies" });
+    ok(refused, 3);
+    clean(refused);
+    expect(kit.version()).toBe("v0.8.0");
+    expect(kit.loginSettings()).not.toContain("GOTRUE_BENCH: new");
+  }, 1_200_000);
+});
