@@ -12,7 +12,8 @@ const seed = `begin;
 insert into auth.users(id,email) values ('${actor}','owner-0219@invariant.test'),('${attacker}','attacker-0219@invariant.test');
 insert into public.platform_admins(user_id,granted_by,scope,mfa_required,reason) values ('${actor}','${actor}','full',false,'Local invariant fixture');
 insert into public.organizations(id,slug,display_name,legal_name) values ('${org}','attacker-0219','Attacker','Attacker'),('${victim}','victim-0219','Victim','Victim');
-insert into public.user_organizations(organization_id,user_id,role,accepted_at) values ('${org}','${attacker}','viewer',now());`;
+insert into public.user_organizations(organization_id,user_id,role,accepted_at) values ('${org}','${attacker}','agent',now());`;
+// 9802: a viewer no longer writes `idempotency_keys`, so the hostile member is the lowest role that does.
 const asAttacker = `set local role authenticated; select set_config('request.jwt.claims','{"sub":"${attacker}"}',true);`;
 const receipt = `(organization_id,key,endpoint,request_hash,status_code,response_body)`;
 function prove(body: string) { expect(sql(`${seed}\n${body}\nrollback; select 'proved';`)).toContain("proved"); }
@@ -57,7 +58,8 @@ describe("recibo administrativo só tem autoridade quando produzido pelo servido
       begin truncate public.idempotency_keys; raise exception 'truncate allowed'; exception when insufficient_privilege then null; end;
     end $$;`));
 
-  it("namespaces MCP e LGPD conservam INSERT/read/update/delete e isolamento", () => prove(`
+  // 9802: no session role deletes a receipt (no route does); expiry is the server's job.
+  it("namespaces MCP e LGPD conservam INSERT/read/update e isolamento; apagar é do servidor", () => prove(`
     ${asAttacker}
     do $$ declare e text; n integer; begin
       foreach e in array array['mcp:crm_send_whatsapp_message','/api/v1/lgpd/requests/${key}/approve'] loop
@@ -66,7 +68,7 @@ describe("recibo administrativo só tem autoridade quando produzido pelo servido
         update public.idempotency_keys set status_code=200 where key='compat' and endpoint=e;
         get diagnostics n = row_count; if n <> 1 then raise exception 'update broken'; end if;
         delete from public.idempotency_keys where key='compat' and endpoint=e;
-        get diagnostics n = row_count; if n <> 1 then raise exception 'delete broken'; end if;
+        get diagnostics n = row_count; if n <> 0 then raise exception 'session deleted a receipt'; end if;
         begin insert into public.idempotency_keys ${receipt} values ('${victim}','cross',e,decode('abcd','hex'),201,'{}');
           raise exception 'cross tenant allowed'; exception when insufficient_privilege then null; end;
       end loop;

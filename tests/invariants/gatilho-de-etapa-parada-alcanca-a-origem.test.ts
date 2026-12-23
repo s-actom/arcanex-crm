@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { GOV_ORG, GOV_VIEWER, lastLine, seedGov, sql } from "./gov-helpers";
+import { GOV_AGENT_A, GOV_ORG, GOV_VIEWER, lastLine, seedGov, sql } from "./gov-helpers";
 import { motivoDoErro } from "./psql-transporte";
 
 /**
@@ -304,13 +304,14 @@ describe("9206 — lead.stage_stale é do servidor (#4018)", () => {
     expect(erro).toContain("reserved_message_received");
   });
 
-  it("CONTROLE: o MESMO viewer emite um tipo não reservado", () => {
+  // 9827 (S03): a viewer no longer emits, so the control that isolates the reservation is an agent.
+  it("CONTROLE: um agent emite um tipo não reservado", () => {
     // Sem isto, um 42501 de outra origem (membership, suporte somente leitura)
     // leria como "a reserva funcionou".
     const saida = sql(`
       begin;
       set local role authenticated;
-      select set_config('request.jwt.claims', '{"sub":"${GOV_VIEWER}"}', true) is not null;
+      select set_config('request.jwt.claims', '{"sub":"${GOV_AGENT_A}"}', true) is not null;
       select 'EMITIU:' || public.emit_event('lead.stage_changed', 'crm_lead', '${NEGOCIO}'::uuid,
         '{}'::jsonb, '{}'::jsonb, '${GOV_ORG}'::uuid);
       rollback;`);
