@@ -6,6 +6,7 @@ import { ROLE_RANK } from "@/lib/auth/types";
 import { modulosLigados } from "@/lib/instalacao/modulos";
 import {
   CAPACIDADES_DE_MODULO_DE_TABELA,
+  capacidadesLigadas,
   MODULO_DA_CAPACIDADE_DA_EMPRESA,
   empresaDesligouModulo,
   type CapacidadeDeModuloDeTabela,
@@ -13,6 +14,7 @@ import {
 import { hotelariaAtivaNaEmpresa } from "@/lib/schemas/settings";
 import { createAdminClient } from "@/lib/supabase/admin";
 
+import { EscritasDoAtendente } from "./EscritasDoAtendente";
 import { Modulos, type ModuloComTelaPropria, type ModuloDestaEmpresa } from "./Modulos";
 
 export const dynamic = "force-dynamic";
@@ -68,6 +70,7 @@ export default async function Page() {
         <CabecalhoDaSubTela idioma={user.idioma} />
       </div>
       <Modulos instalados={instalados} comTelaPropria={comTelaPropria} />
+      <EscritasDoAtendente ativa={capacidadesLigadas(settings, []).includes("escritas_novas_do_atendente")} />
     </>
   );
 }

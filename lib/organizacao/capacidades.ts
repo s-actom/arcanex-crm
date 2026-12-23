@@ -85,6 +85,9 @@ export const CAPACIDADES_DA_ORGANIZACAO = [
   "honorarios",
   "comandas",
   "servicos",
+  // Owner decision TL17: the three newest write tools of the Atendente role ship off.
+  // Key: `settings.atendimento.escritas_novas`, on only with the boolean `true`.
+  "escritas_novas_do_atendente",
 ] as const;
 export type CapacidadeDaOrganizacao = (typeof CAPACIDADES_DA_ORGANIZACAO)[number];
 
@@ -130,6 +133,7 @@ const MODULO_DA_CAPACIDADE: Record<CapacidadeDaOrganizacao, ModuloOpcional | nul
   honorarios: "honorarios",
   comandas: "financeiro",
   servicos: "catalogo_servicos",
+  escritas_novas_do_atendente: null,
 };
 
 /**
@@ -216,6 +220,9 @@ export function capacidadesLigadas(
   const moduloDeHotelaria = MODULO_DA_CAPACIDADE.hotelaria;
   if (hotelariaAtivaNaEmpresa(settings) && moduloDeHotelaria && modulos.includes(moduloDeHotelaria)) {
     daEmpresa.push("hotelaria");
+  }
+  if (objeto(objeto(settings)?.atendimento)?.escritas_novas === true) {
+    daEmpresa.push("escritas_novas_do_atendente");
   }
   if (redeSocialConectada) daEmpresa.push("rede_social");
   // #5178 — módulos de TABELA com interruptor da empresa: a instalação é o TETO
