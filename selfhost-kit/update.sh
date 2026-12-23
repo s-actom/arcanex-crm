@@ -30,6 +30,8 @@ source "$KIT_DIR/_common.sh"
 # `_common.sh` e nao tem o que anunciar.
 # shellcheck source=manutencao.sh
 source "$KIT_DIR/manutencao.sh"
+# shellcheck source=_proxies-confiaveis.sh
+source "$KIT_DIR/_proxies-confiaveis.sh"
 enter_project
 
 # ── Cadeado: uma atualização por vez, inclusive contra o painel (#5052) ─────
@@ -213,6 +215,9 @@ done
 # parque com o .env DELA. Foi o que deixou o WhatsApp de uma VPS real três dias
 # em 401. Ver `recusar_projeto_de_outra_arvore` em _common.sh.
 recusar_projeto_de_outra_arvore || die "Atualização interrompida para não quebrar a instalação que está no ar."
+# A value Caddy cannot read would only show when it restarts, with the site down. With a run to
+# finish the answer comes below, where a refusal also puts back what that run had changed.
+em_curso || conferir_proxies_confiaveis .env || exit "$REFUSED_RC"
 
 # Single-server: o Supabase desta VPS também tem dono. E o e-mail de acesso
 # (GoTrue) acompanha o SMTP do CRM AQUI, antes da decisão de versão: é este
@@ -348,6 +353,8 @@ if em_curso; then
     fi
   fi
 fi
+
+conferir_proxies_confiaveis .env || exit "$REFUSED_RC"
 
 # ── 1.c Tem atualização mesmo? ───────────────────────────────────────────────
 if [ -z "$RETOMA$DESISTE" ]; then
@@ -789,6 +796,7 @@ else
   BASE=novo
   c_ylw "⚠ supabase/baseline.sql não encontrado — pulei a parte do banco."
 fi
+[ "${SINGLE_SERVER:-0}" != 1 ] || aviso_do_teto_do_proxy .env
 [ -n "${ARCANEX_AGENT_REPORT:-}" ] && eval "${ARCANEX_AGENT_REPORT_CMD}" banco
 
 # ── 4.5 E-mails de acesso, para quem já estava instalado ────────────────────

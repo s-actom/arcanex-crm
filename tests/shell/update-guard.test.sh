@@ -194,7 +194,7 @@ PROJ="$WORK/arcanex-crm"
 mkdir -p "$PROJ/selfhost-kit" "$PROJ/supabase"
 cp "$REPO_ROOT/selfhost-kit/_common.sh" "$REPO_ROOT/selfhost-kit/_manifestos.sh" "$REPO_ROOT/selfhost-kit/_i18n.sh" \
    "$REPO_ROOT/selfhost-kit/update.sh" \
-   "$REPO_ROOT/selfhost-kit/agent.sh" "$REPO_ROOT/selfhost-kit/manutencao.sh" \
+   "$REPO_ROOT/selfhost-kit/agent.sh" "$REPO_ROOT/selfhost-kit/manutencao.sh" "$REPO_ROOT/selfhost-kit/_proxies-confiaveis.sh" \
    "$PROJ/selfhost-kit/"
 # O aviso de manutencao entra no fixture porque o `update.sh` o carrega com
 # `source` DURO, como faz com o `_common.sh`. Deixa-lo de fora nao da um vermelho

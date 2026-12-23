@@ -2,7 +2,7 @@
  * The whole install.sh --yes over an empty database and over one that already has data, cut in the
  * middle of the database step. See tests/helpers/kit-bench.ts for what is real.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -109,6 +109,19 @@ describe("the whole install.sh", () => {
     expect(picture(DB)).toBe(before);
     expect(kit.running()).toEqual(running);
     expect(kit.record()).toContain("quem=repor");
+  }, 300_000);
+
+  it("a proxy address that Caddy cannot read: nothing is touched and what runs keeps running", async () => {
+    withData();
+    appendFileSync(join(kit.repo, ".env"), "AUTH_TRUSTED_PROXIES='203.0.113.0/24, 10.0.0.300'\n");
+    const before = [picture(DB), kit.file(".env")];
+    const run = await install();
+    expect(run.status, run.out).not.toBe(0);
+    expect(run.out).toMatch(/AUTH_TRUSTED_PROXIES.*10\.0\.0\.300/);
+    expect(kit.calls()).not.toMatch(/ up -d| stop |-qtA -f -/);
+    expect([picture(DB), kit.file(".env")]).toEqual(before);
+    expect(kit.running()).toEqual(WAS);
+    expect(kit.record()).toBe("");
   }, 300_000);
 
   it("a table of the product that belongs to somebody else: named, untouched, and what ran comes back", async () => {

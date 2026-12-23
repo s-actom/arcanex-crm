@@ -1141,6 +1141,9 @@ fase 2 "$(t "Suas informações")"
 step "$(t "Configuração")"
 # Se já existe .env, carrega pra não repetir perguntas (idempotência).
 if [ -f .env ]; then load_env .env; c_grn "$(t "✓ .env existente carregado")"; fi
+# shellcheck source=_proxies-confiaveis.sh
+source "$KIT_DIR/_proxies-confiaveis.sh"
+[ ! -f .env ] || conferir_proxies_confiaveis .env || exit 1
 
 # ── Onde fica o banco ───────────────────────────────────────────────────────
 # As perguntas abaixo supõem uma conta no Supabase e um domínio. Quem copiou o

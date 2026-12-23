@@ -2,7 +2,8 @@
  * The whole update.sh, forward and back, from the published version and from this one, cut at every
  * step. See tests/helpers/kit-bench.ts for what is real and what is a double.
  */
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -226,6 +227,21 @@ describe("the whole update.sh", () => {
     expect(kit.version()).toBe("v0.9.0");
     expect(kit.running()).toEqual(BEFORE.map((s) => s.replace("0.8.0", "0.9.0")));
     expect(kit.calls()).not.toMatch(/^compose .* stop /m);
+  }, 600_000);
+
+  it.each([["v0.8.0", "v0.9.0"], ["v0.9.0", "v0.9.1"]])("a proxy address that Caddy cannot read stops the update from %s, and what ran keeps running", async (from, to) => {
+    if (from === "v0.8.0") oldDatabase();
+    else newDatabase();
+    installed(from);
+    appendFileSync(join(kit.repo, ".env"), "AUTH_TRUSTED_PROXIES='203.0.113.0/24, 10.0.0.300'\n");
+    const before = kit.running();
+    const run = await kit.update(`--to ${to}`);
+    ok(run, 3);
+    expect(run.out).toMatch(/AUTH_TRUSTED_PROXIES.*10\.0\.0\.300/);
+    expect(kit.calls()).not.toMatch(/ up -d| stop |-qtA -f -/);
+    expect(kit.running()).toEqual(before);
+    expect(kit.record()).toBe("");
+    expect(kit.git("describe", "--tags", "--exact-match").trim()).toBe(from);
   }, 600_000);
 
   it("never says that the CRM is back where none was running", async () => {
