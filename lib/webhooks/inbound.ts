@@ -4,7 +4,7 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-import { normalizePhoneBR } from "@/lib/channels/phone-variants";
+import { normalizePhoneBR, normalizePhoneForCountry } from "@/lib/channels/phone-variants";
 import type {
   AtribuicaoDeAnuncio,
   PlataformaDeAnuncio,
@@ -167,6 +167,8 @@ function firstMatch(payload: Record<string, unknown>, aliases: string[]): { key:
 export function mapInboundPayload(
   payload: Record<string, unknown>,
   fieldMap: FieldMap = {},
+  /** The company's country, which completes a national number. */
+  pais?: string | null,
 ): MappedLead {
   const map: Required<FieldMap> = {
     name: [...(fieldMap.name ?? []), ...DEFAULT_FIELD_MAP.name],
@@ -200,7 +202,7 @@ export function mapInboundPayload(
 
   return {
     name: nameHit?.value ?? null,
-    phone: normalizePhoneBR(phoneHit?.value),
+    phone: normalizePhoneForCountry(phoneHit?.value, pais),
     email: emailHit?.value ?? null,
     custom_fields,
     source_metadata,

@@ -59,8 +59,8 @@
  * transação, status, produto, oferta e preço — o suficiente para quem abre o
  * card saber de que compra se trata.
  */
+import { normalizePhoneForCountry } from "@/lib/channels/phone-variants";
 import type { MappedLead } from "@/lib/webhooks/inbound";
-import { normalizePhoneBR } from "@/lib/webhooks/inbound";
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -207,12 +207,12 @@ function telefoneDoComprador(payload: unknown, pais: string | null): string | nu
 }
 
 /** Extrai identidade + metadados do evento de compra. Puro, sem I/O. */
-export function mapHotmartPayload(payload: unknown): HotmartMapped {
+export function mapHotmartPayload(payload: unknown, paisDaEmpresa?: string | null): HotmartMapped {
   const { nome, ambiguo: nomeAmbiguo } = nomeDoComprador(payload);
   const { pais, ambiguo: paisAmbiguo } = paisDoComprador(payload);
   const email = str(noCaminho(payload, CAMINHOS_DO_HOTMART.email));
   const telefoneBruto = telefoneDoComprador(payload, pais);
-  const phone = normalizePhoneBR(telefoneBruto);
+  const phone = normalizePhoneForCountry(telefoneBruto, pais ?? paisDaEmpresa); // the buyer's country wins
 
   const transacao = str(noCaminho(payload, CAMINHOS_DO_HOTMART.transacao));
   const custom_fields: Record<string, string> = {};
