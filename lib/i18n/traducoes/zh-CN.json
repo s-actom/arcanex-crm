@@ -5193,6 +5193,8 @@
   "Só quem administra esta empresa pode apagar os dados.": "只有此企业的管理员才能删除数据。",
   "O nome digitado não confere com o nome da organização.": "输入的名称与组织名称不匹配。",
   "Digite o nome da organização para confirmar.": "输入组织名称以确认。",
+  "Uma parte dos dados foi apagada, mas não tudo. Repita a limpeza para apagar o resto.": "部分数据已删除，但尚未全部删除。请再次执行清理以删除剩余数据。",
+  "Sobraram PDFs de propostas por apagar. Repita a limpeza para apagar o resto.": "部分报价 PDF 尚未删除。请再次执行清理以删除剩余文件。",
   "Não consegui apagar os dados agora.": "现在无法删除数据。",
   "Sua sessão expirou. Entre de novo para continuar.": "您的会话已过期。请重新登录以继续。",
   "Não consegui identificar sua empresa. Recarregue a página.": "无法识别您的企业。请刷新页面。",

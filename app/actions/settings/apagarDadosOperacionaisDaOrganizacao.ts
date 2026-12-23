@@ -18,7 +18,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 const entradaSchema = z.object({ confirmNome: z.string().min(1).max(200) });
 
 export type ApagarDadosOperacionaisResult =
-  | { ok: true; counts: ContagensApagadas }
+  | { ok: true; counts: ContagensApagadas; pdfsPorRemover: boolean }
   | {
       ok: false;
       error:
@@ -28,7 +28,9 @@ export type ApagarDadosOperacionaisResult =
         | "forbidden_role"
         | "mfa_required"
         | "confirmacao_nao_confere"
-        | "db_error";
+        | "db_error"
+        /** Some of it is gone for good and the rest is not: repeating continues. */
+        | "apagamento_parcial";
       details?: unknown;
     };
 
@@ -105,6 +107,7 @@ export async function apagarDadosOperacionaisDaOrganizacao(input: {
     metadata: {
       counts: resultado.counts,
       pdfs_removidos: resultado.pdfsRemovidos,
+      ...(resultado.pdfsPorRemover ? { pdfs_por_remover: true } : {}),
       ...(resultado.ok ? {} : { falhou_em: resultado.falha.tabela }),
     },
   });
@@ -122,7 +125,8 @@ export async function apagarDadosOperacionaisDaOrganizacao(input: {
   revalidatePath("/app/pipelines/[id]", "page");
 
   if (!resultado.ok) {
-    return { ok: false, error: "db_error", details: resultado.falha.mensagem };
+    const parcial = Object.values(resultado.counts).some((n) => n > 0);
+    return { ok: false, error: parcial ? "apagamento_parcial" : "db_error", details: resultado.falha.mensagem };
   }
-  return { ok: true, counts: resultado.counts };
+  return { ok: true, counts: resultado.counts, pdfsPorRemover: resultado.pdfsPorRemover };
 }

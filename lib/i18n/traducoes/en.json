@@ -7408,6 +7408,8 @@
   "Só quem administra esta empresa pode apagar os dados.": "Only someone who administers this company can delete the data.",
   "O nome digitado não confere com o nome da organização.": "The name you typed doesn't match the organization's name.",
   "Digite o nome da organização para confirmar.": "Type the organization's name to confirm.",
+  "Uma parte dos dados foi apagada, mas não tudo. Repita a limpeza para apagar o resto.": "Part of the data was deleted, but not all of it. Run the cleanup again to delete the rest.",
+  "Sobraram PDFs de propostas por apagar. Repita a limpeza para apagar o resto.": "Some proposal PDFs were not deleted. Run the cleanup again to delete the rest.",
   "Não consegui apagar os dados agora.": "Couldn't delete the data right now.",
   "Sua sessão expirou. Entre de novo para continuar.": "Your session expired. Sign in again to continue.",
   "Não consegui identificar sua empresa. Recarregue a página.": "Couldn't identify your company. Reload the page.",

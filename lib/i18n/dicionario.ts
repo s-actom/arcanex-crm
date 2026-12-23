@@ -16707,6 +16707,12 @@ export const DICIONARIO: Traducoes = {
     es: "Escribe el nombre de la organización para confirmar.",
   },
   "Não consegui apagar os dados agora.": { es: "No pude borrar los datos ahora." },
+  "Uma parte dos dados foi apagada, mas não tudo. Repita a limpeza para apagar o resto.": {
+    es: "Se borró una parte de los datos, pero no todo. Repite la limpieza para borrar el resto.",
+  },
+  "Sobraram PDFs de propostas por apagar. Repita a limpeza para apagar o resto.": {
+    es: "Quedaron PDF de propuestas sin borrar. Repite la limpieza para borrar el resto.",
+  },
   "Sua sessão expirou. Entre de novo para continuar.": {
     es: "Tu sesión expiró. Inicia sesión de nuevo para continuar.",
   },

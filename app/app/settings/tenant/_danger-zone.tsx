@@ -32,6 +32,7 @@ const ERRO_EM_PORTUGUES: Record<string, string> = {
   mfa_required: "Confirme o código do seu aplicativo de duas etapas e tente de novo.",
   confirmacao_nao_confere: "O nome digitado não confere com o nome da organização.",
   db_error: "Não consegui apagar os dados agora.",
+  apagamento_parcial: "Uma parte dos dados foi apagada, mas não tudo. Repita a limpeza para apagar o resto.",
 };
 
 interface Props {
@@ -95,10 +96,19 @@ export function ZonaDePerigoDaOrganizacao({ displayName }: Props) {
         toast.success(
           `${t("Dados apagados")}: ${c.messages} ${t("mensagens")}, ${c.conversations} ${t("conversas")}, ${c.crm_leads} ${t("negócios")}, ${c.contacts} ${t("contatos")}, ${c.companies} ${t("empresas")}, ${c.people} ${t("pessoas")}.`,
         );
+        if (resultado.pdfsPorRemover) {
+          toast.warning(t("Sobraram PDFs de propostas por apagar. Repita a limpeza para apagar o resto."));
+        }
         setOpen(false);
         setDigitado("");
         router.refresh();
         return;
+      }
+      if (resultado.error === "apagamento_parcial") {
+        // Reopening counts again: what is on screen is no longer what is left.
+        setOpen(false);
+        setDigitado("");
+        router.refresh();
       }
       toast.error(t(ERRO_EM_PORTUGUES[resultado.error] ?? "Não consegui apagar os dados agora."));
     });

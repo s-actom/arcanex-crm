@@ -9282,6 +9282,8 @@
   "Não consegue escanear? Digite o código manual": "Impossible de scanner ? Saisissez le code manuellement",
   "Não consegui abrir o áudio. Confira o microfone.": "Impossible d'ouvrir l'audio. Vérifiez le microphone.",
   "Não consegui acessar o microfone. Verifique a permissão do navegador.": "Impossible d'accéder au microphone. Vérifiez l'autorisation du navigateur.",
+  "Uma parte dos dados foi apagada, mas não tudo. Repita a limpeza para apagar o resto.": "Une partie des données a été supprimée, mais pas tout. Relancez le nettoyage pour supprimer le reste.",
+  "Sobraram PDFs de propostas por apagar. Repita a limpeza para apagar o resto.": "Des PDF de propositions n'ont pas été supprimés. Relancez le nettoyage pour supprimer le reste.",
   "Não consegui apagar os dados agora.": "Impossible de supprimer les données pour le moment.",
   "Não consegui atender esta solicitação.": "Je n'ai pas pu traiter cette demande.",
   "Não consegui ativar tudo": "Impossible de tout activer",

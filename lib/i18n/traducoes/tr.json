@@ -6111,6 +6111,8 @@
   "Não consegue escanear? Digite o código manual": "Tarayamıyor musunuz? Kodu elle girin",
   "Não consegui abrir o áudio. Confira o microfone.": "Sesi açamadım. Mikrofonu kontrol edin.",
   "Não consegui acessar o microfone. Verifique a permissão do navegador.": "Mikrofona erişemedim. Tarayıcı yetkisini kontrol edin.",
+  "Uma parte dos dados foi apagada, mas não tudo. Repita a limpeza para apagar o resto.": "Verilerin bir kısmı silindi, ama tamamı değil. Kalanı silmek için temizliği tekrarlayın.",
+  "Sobraram PDFs de propostas por apagar. Repita a limpeza para apagar o resto.": "Bazı teklif PDF'leri silinmedi. Kalanı silmek için temizliği tekrarlayın.",
   "Não consegui apagar os dados agora.": "Verileri şu anda silemedim.",
   "Não consegui ativar tudo": "Hepsini etkinleştiremedim",
   "Não consegui carregar a agenda": "Takvimi yükleyemedim",
