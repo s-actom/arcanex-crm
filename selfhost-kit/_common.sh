@@ -4889,60 +4889,126 @@ texto_em_json() {  # <text>
   printf '%s' "$s"
 }
 
-# gravar_segredo_na_base <name> <value>: the statement goes by stdin, because an argument
-# shows in the process list, and the value apart from it, because an error writes the whole
-# statement in the log of the server. The output is dropped: psql repeats what it was given.
-gravar_segredo_na_base() {
-  local aspa="'" nome valor
-  nome="${1//\\/\\\\}"; valor="${2//\\/\\\\}"; valor="${valor//$'\n'/\\n}"
-  psql_run >/dev/null 2>&1 <<SQL
-insert into private.app_secrets (name, value) values (\$1, \$2) on conflict (name) do update set value = excluded.value, updated_at = now() \\bind '${nome//$aspa/$aspa$aspa}' '${valor//$aspa/$aspa$aspa}' \\g
-SQL
+# A value for psql's \bind, on one line. It goes by stdin: an argument shows in the process
+# list, and written into the statement it would reach the server's log with any error.
+para_o_bind() {
+  local v="${1//\\/\\\\}" aspa="'"; v="${v//$'\n'/\\n}"
+  printf "'%s'" "${v//$aspa/$aspa$aspa}"
 }
 
-# Garante a chave de cifra dos segredos (webhooks/Nuvemshop) e a semeia no
-# banco (private.app_secrets, migration 0041). Idempotente: reusa a chave do
-# .env se existir (trocá-la invalidaria dados já cifrados); gera se ausente e
-# appenda ao .env. Chamada por install.sh e update.sh APÓS aplicar o baseline.
+# The two keys of the database functions (`fn_encrypt_oauth`, `encrypt_cpf`) live in
+# private.app_secrets; .env holds the same value. After a restore on another server the two
+# differ, and writing one over the other could destroy the only key that opens the data. So
+# what decides is what each one opens:
+#   the database's opens something  → it stays, and .env takes it
+#   only the one in .env does       → it goes into the database
+#   neither, or each one a part     → nothing is written, and the end of the run says so
+#   nothing is encrypted yet        → the database's, else the one in .env, else a new one
+# One statement decides and writes, and .env comes after it: cut in between, the next run
+# finds the key in the database and finishes.
+# Returns 1 when the database did not answer, 2 when nothing was written.
+CHAVES_POR_RESOLVER=""
+acertar_chave_de_cifra() {  # <name in app_secrets> <variable> <envfile>
+  local nome="$1" var="$2" envfile="$3" atual nova resposta valor
+  atual="${!var:-}"
+  if [ -z "$atual" ] && [ -f "$envfile" ]; then
+    atual="$(grep -E "^$var=" "$envfile" | head -1 | cut -d= -f2- | tr -d "'\"" || true)"
+  fi
+  nova="$(openssl rand -hex 32)" || return 1
+  resposta="$({
+    cat <<'SQL'
+begin;
+set local statement_timeout = 0;
+set local search_path = public, extensions, pg_temp;
+create or replace function pg_temp.abre(c bytea, k text) returns boolean language plpgsql as $f$
+begin
+  return pgp_sym_decrypt(c, k) is not null;
+exception when others then return false;
+end $f$;
+create or replace function pg_temp.acertar_chave(p_nome text, p_env text, p_nova text) returns text language plpgsql as $f$
+declare
+  banco text; col record; achar text; ha boolean;
+  cifrados boolean := false; abre_banco boolean := false; abre_env boolean := false;
+begin
+  p_env := nullif(p_env, '');
+  select value into banco from private.app_secrets where name = p_nome and length(value) >= 32;
+  -- A column with an _iv beside it is encrypted by the app, with AI_CRED_AES_KEY.
+  for col in
+    select c.oid::regclass as tabela, a.attname as nome
+      from pg_attribute a join pg_class c on c.oid = a.attrelid
+     where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and not a.attisdropped
+       and a.atttypid = 'bytea'::regtype and a.attname ~ '_encrypted$'
+       and (a.attname = 'cpf_encrypted') = (p_nome = 'cpf_key')
+       and not exists (select 1 from pg_attribute i where i.attrelid = a.attrelid and i.attname = regexp_replace(a.attname, '_encrypted$', '_iv'))
+  loop
+    -- The same floor as fn_decrypt_oauth: what is not a message of pgcrypto does not count.
+    achar := format('select exists (select 1 from %1$s where case when %2$I is null or octet_length(%2$I) < 66 then false
+      when get_byte(%2$I, 0) < 128 then false else $1 is null or pg_temp.abre(%2$I, $1) end)', col.tabela, col.nome);
+    execute achar into ha using null::text;
+    if not ha then continue; end if;
+    cifrados := true;
+    if banco is not null and not abre_banco then execute achar into abre_banco using banco; end if;
+    if p_env is distinct from banco and p_env is not null and not abre_env then execute achar into abre_env using p_env; end if;
+  end loop;
+  if cifrados and not abre_banco and not abre_env then return 'nenhuma'; end if;
+  if abre_banco and abre_env then return 'metade'; end if;
+  if abre_env or banco is null then
+    banco := coalesce(p_env, p_nova);
+    insert into private.app_secrets (name, value) values (p_nome, banco)
+      on conflict (name) do update set value = excluded.value, updated_at = now();
+  end if;
+  return 'vale ' || banco;
+end $f$;
+SQL
+    # shellcheck disable=SC2016  # $1 is the server's
+    printf 'select pg_temp.acertar_chave($1, $2, $3) \\bind %s %s %s \\g\ncommit;\n' \
+      "$(para_o_bind "$nome")" "$(para_o_bind "$atual")" "$(para_o_bind "$nova")"
+  } | psql_run -qtA 2>/dev/null)" || return 1
+  case "$resposta" in
+    "vale "?*) valor="${resposta#vale }" ;;
+    nenhuma)
+      CHAVES_POR_RESOLVER+="$(t "⚠ {1}: há dados cifrados neste banco que não abrem nem com a chave do banco nem com a do .env. Não mudei nenhuma das duas." "$var")
+$(t "  Falta a chave que os cifrou. Procure-a no .env do servidor antigo, ou na cópia restaurada (tabela private.app_secrets, linha {1}). Escreva-a no .env deste servidor e rode:  {2}" "$nome" "bash selfhost-kit/update.sh --force")
+$(t "  Se ela já não existe, escreva de novo nas telas do CRM o que estava cifrado.")
+"
+      return 2 ;;
+    metade)
+      CHAVES_POR_RESOLVER+="$(t "⚠ {1}: uma parte dos dados cifrados só abre com a chave do banco, e outra só com a do .env. Não mudei nenhuma das duas. O CRM usa a do banco; guarde também a do .env." "$var")
+"
+      return 2 ;;
+    *) return 1 ;;
+  esac
+  export "$var=$valor"
+  [ "$valor" != "$atual" ] || return 0
+  # What comes from a restored copy is not trusted: one line, and quoted as the installer does.
+  if [[ "$valor" == *[[:cntrl:]]* ]] || ! set_env_var "$envfile" "$var" "\"$(printf '%s' "$valor" | sed 's/[\\"$`]/\\&/g')\""; then
+    c_ylw "⚠ $(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$envfile")"
+  elif [ "$valor" != "$nova" ]; then
+    c_ylw "$(t "• {1}: o .env tinha outra chave ou nenhuma. Agora tem a do banco." "$var")"
+  elif [ "$nome" = cpf_key ]; then c_grn "$(t "✓ chave de cifra do CPF gerada e gravada no .env")"
+  else c_grn "$(t "✓ chave de cifra dos segredos gerada e gravada no .env")"; fi
+}
+# The last thing on the screen: 1 when there is something to solve.
+dizer_chaves_por_resolver() {
+  [ -n "$CHAVES_POR_RESOLVER" ] || return 0
+  c_ylw "${CHAVES_POR_RESOLVER%$'\n'}"; return 1
+}
 
+# Called by the installer and the update AFTER the baseline.
 ensure_encryption_key() {
-  local envfile="${1:-.env}"
-  local key="${NUVEMSHOP_OAUTH_ENCRYPTION_KEY:-}"
-  if [ -z "$key" ] && [ -f "$envfile" ]; then
-    key="$(grep -E '^NUVEMSHOP_OAUTH_ENCRYPTION_KEY=' "$envfile" | head -1 | cut -d= -f2- | tr -d "'\"" || true)"
-  fi
-  if [ -z "$key" ]; then
-    key="$(openssl rand -hex 32)"
-    printf '\nNUVEMSHOP_OAUTH_ENCRYPTION_KEY=%s\n' "$key" >> "$envfile"
-    c_grn "$(t "✓ chave de cifra dos segredos gerada e gravada no .env")"
-  fi
-  export NUVEMSHOP_OAUTH_ENCRYPTION_KEY="$key"
-
-  # Semeia no banco — é de lá que as funções de cifra leem (Supabase não
-  # permite configurar a chave via parâmetro de banco).
-  gravar_segredo_na_base nuvemshop_oauth_key "$key" \
-    && c_grn "$(t "✓ chave de cifra ativa no banco (segredos de webhook são guardados cifrados)")" \
-    || c_ylw "$(t "⚠ não consegui semear a chave de cifra no banco — segredos de webhook não poderão ser salvos até rodar update.sh de novo.")"
-
-  # ── Chave do CPF (#2522) ───────────────────────────────────────────────────
-  # `encrypt_cpf`/`decrypt_cpf` (migration 0597) leem `private.app_secrets`
-  # na linha `cpf_key`. SEM esta linha toda gravação de contato COM CPF cai na
-  # degradação: o contato é salvo sem CPF e a busca por CPF não acha ninguém —
-  # exatamente o problema que o reportante do #2522 descreveu.
-  local cpf="${CPF_ENCRYPTION_KEY:-}"
-  if [ -z "$cpf" ] && [ -f "$envfile" ]; then
-    cpf="$(grep -E '^CPF_ENCRYPTION_KEY=' "$envfile" | head -1 | cut -d= -f2- | tr -d "'\"" || true)"
-  fi
-  if [ -z "$cpf" ]; then
-    cpf="$(openssl rand -base64 32)"
-    printf '\nCPF_ENCRYPTION_KEY=%s\n' "$cpf" >> "$envfile"
-    c_grn "$(t "✓ chave de cifra do CPF gerada e gravada no .env")"
-  fi
-  export CPF_ENCRYPTION_KEY="$cpf"
-
-  gravar_segredo_na_base cpf_key "$cpf" \
-    && c_grn "$(t "✓ chave de cifra do CPF ativa no banco (contato com CPF é salvo cifrado)")" \
-    || c_ylw "$(t "⚠ não consegui semear a chave de cifra do CPF no banco — o contato será salvo sem CPF até rodar update.sh de novo.")"
+  local envfile="${1:-.env}" rc
+  CHAVES_POR_RESOLVER=""
+  rc=0; acertar_chave_de_cifra nuvemshop_oauth_key NUVEMSHOP_OAUTH_ENCRYPTION_KEY "$envfile" || rc=$?
+  case "$rc" in
+    0) c_grn "$(t "✓ chave de cifra ativa no banco (segredos de webhook são guardados cifrados)")" ;;
+    1) c_ylw "$(t "⚠ não consegui semear a chave de cifra no banco — segredos de webhook não poderão ser salvos até rodar update.sh de novo.")" ;;
+  esac
+  # Without this one a contact is saved without its CPF, and nobody finds it by CPF (#2522).
+  rc=0; acertar_chave_de_cifra cpf_key CPF_ENCRYPTION_KEY "$envfile" || rc=$?
+  case "$rc" in
+    0) c_grn "$(t "✓ chave de cifra do CPF ativa no banco (contato com CPF é salvo cifrado)")" ;;
+    1) c_ylw "$(t "⚠ não consegui semear a chave de cifra do CPF no banco — o contato será salvo sem CPF até rodar update.sh de novo.")" ;;
+  esac
 }
 
 # ── A ÚLTIMA RELEASE ESTÁVEL PUBLICADA ──────────────────────────────────────

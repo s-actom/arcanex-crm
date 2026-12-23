@@ -3,7 +3,7 @@
  * the data goes in and while the access rules do. See tests/helpers/kit-bench.ts for what is real.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 
@@ -32,6 +32,8 @@ const ready = () => {
 };
 /** Names that Postgres takes and that a script which splits text would lose. */
 const ODD = ['"clientes (1)"', `"d'agua"`, '"a|b"', '"x""y"', '"linha\nnova"'];
+const KEY = "key-that-came-in-the-copy-0123456789abcdef";
+const cpf = () => psql(DB, "select extensions.pgp_sym_decrypt(cpf_encrypted, private.fn_cpf_key()) from public.contacts where display_name = 'kit-cpf'");
 const organizations = () => psql(DB, "select count(*) from public.organizations where slug like 'kit-%'");
 const ok = (run: Run, status = 0) => expect(run.status, run.out).toBe(status);
 const over = (run: Run) => {
@@ -64,6 +66,8 @@ beforeAll(async () => {
      create table public.zz_shop (id int); insert into public.zz_shop values (1); alter table public.zz_shop enable row level security;
      create policy zz_shop_all on public.zz_shop using (true); revoke all on public.zz_shop from anon, authenticated; grant select on public.zz_shop to authenticated;
      ${ODD.map((t) => `create table public.${t} (id int); insert into public.${t} values (1), (2); alter table public.${t} enable row level security; revoke all on public.${t} from anon, authenticated;`).join("\n")}
+     insert into private.app_secrets (name, value) values ('cpf_key', '${KEY}') on conflict (name) do update set value = excluded.value;
+     insert into public.contacts (organization_id, display_name, cpf_encrypted, cpf_hash) select id, 'kit-cpf', public.encrypt_cpf('529'), 'x' from public.organizations where slug = 'kit-a';
      insert into public.modulos_instalados (modulo, estado) values ('ouvidoria', 'ativo') on conflict (modulo) do update set estado = 'ativo';
      select public.fn_ouvidoria_provisionar();`,
   );
@@ -101,6 +105,30 @@ describe("the whole restore.sh", () => {
     expect(psql(DB, "select has_table_privilege('authenticated', 'public.contacts', 'select')")).toBe("t");
     expect(run.out).toContain("política zz_shop_all em zz_shop");
   }, 600_000);
+
+  it("on another server, whose .env has keys of its own: the update after it still opens what the copy brought", async () => {
+    ready();
+    const other = "key-of-the-new-server-0123456789abcdef0123";
+    appendFileSync(join(kit.repo, ".env"), `CPF_ENCRYPTION_KEY=${other}\n`);
+    ok(await restore(copy));
+    const next = await kit.update("--to v0.9.1");
+    ok(next);
+    expect(cpf()).toBe("529");
+    expect(next.out).toContain("• CPF_ENCRYPTION_KEY: ");
+    expect(readFileSync(join(kit.repo, ".env"), "utf8")).toContain(`CPF_ENCRYPTION_KEY="${KEY}"`);
+
+    // Neither key opens it: the CRM goes on with the new version, and that is the last thing said.
+    psql(DB, `update private.app_secrets set value = '${other}' where name = 'cpf_key'`);
+    const file = readFileSync(join(kit.repo, ".env"), "utf8").replace(KEY, other);
+    writeFileSync(join(kit.repo, ".env"), file);
+    const lost = await kit.update("--to v0.9.1 --force");
+    ok(lost);
+    expect(lost.out.trim().split("\n").slice(-3)[0]).toContain("⚠ CPF_ENCRYPTION_KEY: ");
+    expect(psql(DB, "select value from private.app_secrets where name = 'cpf_key'")).toBe(other);
+    expect(readFileSync(join(kit.repo, ".env"), "utf8")).toContain(`CPF_ENCRYPTION_KEY="${other}"`);
+    expect(kit.running()).toContain("app 0.9.1");
+    for (const secret of [KEY, other]) expect(next.out + lost.out).not.toContain(secret);
+  }, 900_000);
 
   it("with its own Supabase, a copy from before the limit of second factor attempts locks nobody out", async () => {
     ready();

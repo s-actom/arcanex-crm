@@ -116,7 +116,7 @@ for segredo in chave.muito-secreta segredo-da-base senha-nova-inventada token-pe
   ok "fora dos argumentos de curl e docker: $segredo" nao grep -qF -e "$segredo" "$ARGS"
 done
 for segredo in cifra-da-loja-secreta cifra-do-cpf-secreta; do
-  ok "chega à base pela entrada do psql: $segredo" grep -q "app_secrets .*bind .*'$segredo'" "$ENTRADA"
+  ok "chega à base pela entrada do psql: $segredo" grep -q "acertar_chave.* \\\\bind .*'$segredo'" "$ENTRADA"
   ok "fora dos argumentos (_common.sh, ensure_encryption_key): $segredo" nao grep -qF -e "$segredo" "$ARGS"
 done
 

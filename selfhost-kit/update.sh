@@ -1116,6 +1116,8 @@ podar_imagens_nao_usadas || true
 # depois de tudo, que o dono lê: a tabela que não é do produto e o módulo suspenso.
 BANCO_COM_AVISOS=""
 dizer_avisos_do_banco "$TARGET_TAG" || BANCO_COM_AVISOS=1
+# Exit 0 all the same: with an error the panel would bring the older images back.
+dizer_chaves_por_resolver || BANCO_COM_AVISOS=1
 
 # A estrela, depois de tudo pelo mesmo motivo do bloco acima (ver
 # pedido_de_estrela, em _common.sh). Só sem avisos do banco — o pedido diz "tudo
