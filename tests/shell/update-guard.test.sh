@@ -534,6 +534,26 @@ check "não reportou rollback nenhum" test -z "$(grep -F 'failed_rolled_back' "$
 check "o motivo em português chegou no log que a tela mostra" \
   grep -qi 'anterior' "$CURL_LOG"
 
+echo "── 7b. Banco fechado por uma atualização que falhou: o agente não repõe a imagem"
+# With the pending marker the access rules are not confirmed: swapping the image
+# back would turn the CRM on over a closed database.
+for marca in sim nao; do
+  cd "$WORK" || exit 1
+  FECHADO="$WORK/agente-fechado-$marca"
+  clona_raso "$FECHADO"
+  cd "$FECHADO" || exit 1
+  : > "$DOCKER_LOG"; : > "$CURL_LOG"
+  printf '#!/usr/bin/env bash\n%s\nexit 1\n' \
+    "$([ "$marca" = sim ] && printf 'printf "db\\n\\napp\\n" > .arcanex-acesso-pendente')" > selfhost-kit/update.sh
+  bash selfhost-kit/agent.sh > "$WORK/agente-fechado-$marca.out" 2>&1
+  if [ "$marca" = sim ]; then
+    check "com a marca, não subiu o app de volta" test -z "$(grep -F 'up -d' "$DOCKER_LOG" || true)"
+    check "com a marca, não reportou volta" test -z "$(grep -F 'failed_rolled_back' "$CURL_LOG" || true)"
+  else
+    check "sem a marca (controlo), a volta acontece" test -n "$(grep -F 'up -d' "$DOCKER_LOG" || true)"
+  fi
+done
+
 echo "── 8. CONTIDA=2 (unshallow falhou) SOZINHO já acende compare_failed, mesmo com fetch --tags OK"
 # Isola a linha `[ "$CONTIDA" = 2 ] && COMPARE_FAILED=true`. O modo de falha
 # mais provável numa VPS fraca é exatamente este: um `fetch --tags` é barato e

@@ -2530,7 +2530,7 @@ STUB
   if grep -q 'drop schema' <<<"$saida"; then
     printf '  ✗ uma instalação completa sem agenda manda apagar o schema (ecrã de recuperação)\n'; exit 1
   fi
-  if ! grep -q 'NÃO há cópias automáticas' <<<"$saida"; then
+  if ! grep -q 'NÃO há cópias automáticas dos dados' <<<"$saida"; then
     printf '  ✗ o instalador não disse que não há cópias automáticas: %s\n' "$(grep -v '^$' <<<"$saida" | tail -3 | tr '\n' ' ')"; exit 1
   fi
   printf '  ✓ sem agenda: o instalador diz que não há cópias automáticas\n'
@@ -3654,9 +3654,11 @@ case "$1" in
   compose) case "$*" in *" exec "*) printf 'healthy\n{"data":{"status":"healthy"}}\n' ;; esac; exit 0 ;;
 esac
 case "$*" in
-  *"table_name='organizations'"*) printf '1\n' ;;
+  *"table_name='organizations'"*) [ -e "$(dirname "$DOCKER_LOG")/mudo" ] && exit 2; printf '1\n' ;;
+  *"/*conf-acesso*/"*) [ -e "$(dirname "$DOCKER_LOG")/reprova" ] && printf 'fn_aberta()\n' ;;
   # The door closes: PUBLIC had usage, and after the revoke nobody does.
-  *"/*tinha-public*/"*) printf 't\nf\n' ;;
+  *"/*tinha-public*/"*) printf 't\n' ;;
+  *"/*fechar-porta*/"*) printf 'f\n' ;;
   *" -f /b.sql") [ -e "$(dirname "$DOCKER_LOG")/consertado" ] || printf 'psql:/b.sql:9: ERROR:  must be owner of table x\n' ;;
 esac
 exit 0
@@ -3664,11 +3666,25 @@ STUB
   mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
   export BASELINE_ESPERA_S=0
   marca="$VPS_PROJ/.arcanex-acesso-pendente"
+  : > "$(dirname "$VPS_LOG")/mudo"
+  saida="$(rodar install.sh --yes)"
+  if ! grep -q 'O banco não respondeu' <<<"$saida" || grep -q -- '-f /b.sql' "$VPS_LOG" || grep -q -- '-f /baseline.sql' "$VPS_LOG"; then
+    tail -15 <<<"$saida"; printf '  ✗ sem resposta à pergunta "há schema?", o instalador aplicou o baseline\n'; exit 1
+  fi
+  printf '  ✓ sem resposta à pergunta "há schema?", nada é aplicado\n'
+  rm "$(dirname "$VPS_LOG")/mudo"; : > "$(dirname "$VPS_LOG")/reprova"
   rc=0; saida="$(rodar install.sh --yes)" || rc=$?
   if ! grep -q 'não entrou inteiro' <<<"$saida" || grep -q 'drop schema' <<<"$saida" \
      || grep -qE 'compose .* up -d' "$VPS_LOG" || [ ! -f "$marca" ]; then
     tail -15 <<<"$saida"; printf '  ✗ base reaplicada em parte: o instalador devia parar fechado, sem mandar apagar o schema\n'; exit 1
   fi
+  rm "$(dirname "$VPS_LOG")/reprova"
+  saida="$(rodar install.sh --yes)"
+  if [ -f "$marca" ] || ! grep -qE 'compose .* up -d' "$VPS_LOG" || ! grep -q 'must be owner' <<<"$saida"; then
+    tail -15 <<<"$saida"; printf '  ✗ erro que se repete com as regras a conferir: devia reabrir, religar e avisar\n'; exit 1
+  fi
+  printf '  ✓ erro que se repete com as regras a conferir: reabre, religa e avisa\n'
+  : > "$VPS_LOG"
   : > "$(dirname "$VPS_LOG")/consertado"
   saida="$(rodar install.sh --yes)"
   if [ -f "$marca" ] || ! grep -qE 'compose .* up -d' "$VPS_LOG"; then
