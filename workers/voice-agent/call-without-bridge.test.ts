@@ -511,6 +511,26 @@ describe("no voice agent", () => {
   });
 
   it.each([
+    ["before the bridge", () => void (agents.active = null)],
+    ["after it", () => undefined],
+  ])("the call fails %s: a regional code counts as its language, and an unknown language is told by the tones", async (_, arrange) => {
+    recordings.add("es.ulaw").add("en.ulaw").add("pt-BR.ulaw");
+    arrange();
+    const hears = async (locale: string | null) => {
+      read.length = 0;
+      db.tables.organizations![0]!.locale = locale;
+      await answer(ringing(), 100);
+      if (agents.active) FakeRealtimeProvider.last.emit("close");
+      await pass(12_000);
+      expect(line.hungUp).toBe(true);
+      return [...line.heard(), ...read];
+    };
+    expect(await hears("es-AR")).toEqual(["ai", "es.ulaw"]);
+    expect(await hears(null)).toEqual(["notice"]);
+    expect(await hears("de-DE")).toEqual(["notice"]);
+  });
+
+  it.each([
     ["from the start", /./],
     ["after the call was read", /^organizations/],
   ])("with the database stopped %s nobody knows the language: tones, never a phrase in another one", async (_, where) => {

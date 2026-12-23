@@ -42,7 +42,7 @@
  * seguem fora do escopo deste esqueleto.
  */
 
-import { normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
+import { normalizarIdioma, parseAcceptLanguage } from "@/lib/i18n/idiomas";
 import net from "node:net";
 import { randomUUID } from "node:crypto";
 import {
@@ -562,10 +562,10 @@ export async function handleAudioSocketConnection(socket: net.Socket, uuid: stri
     });
 
     const notice = await noticeAudio(async () => {
-      const locale = await fase.locale;
+      const language = parseAcceptLanguage(await fase.locale);
       // Without the language, the tones: a phrase in the wrong one says less than they do.
-      if (!fase.callRow || !locale) return null;
-      return failurePhrase(supabaseAdmin, fase.callRow.organization_id as string, normalizarIdioma(locale));
+      if (!fase.callRow || !language) return null;
+      return failurePhrase(supabaseAdmin, fase.callRow.organization_id as string, language);
     });
     soltarLinha();
     await playAndHangUp(socket, notice);
@@ -586,7 +586,8 @@ async function atenderAudioSocket(
   if ("cause" in preparo) return preparo;
   const { callRow, agent, locale, answeredAt, contactIdDaChamada, knowledgeSourceIdsPromise } = preparo;
 
-  const language = normalizarIdioma(locale) as Idioma;
+  // `null`: not known, or without a phrase in it. The customer then hears the tones, never the product's default.
+  const language = parseAcceptLanguage(locale);
 
   const bridge = new AudioSocketCallBridge(socket, {
     callId: callRow.id,
@@ -596,7 +597,7 @@ async function atenderAudioSocket(
     voiceSpeed: agent.voiceSpeed,
     voiceModel: agent.voiceModel,
     // Idioma da transcrição (#6030): lido na fase de banco, já dentro do prazo.
-    // `null` quando a leitura falhou — o bridge cai em `pt`.
+    // `null` quando a leitura falhou — the service detects it.
     locale,
     apiKey: agent.apiKey,
     onTranscriptTurn: (turn) => appendAudioSocketTranscriptTurn(uuid, turn),
@@ -607,12 +608,12 @@ async function atenderAudioSocket(
       void untilWritten(callRow.id, () =>
         handOverFailedCall(
           supabaseAdmin,
-          { organizationId: callRow.organization_id, callId: callRow.id, contactId: contactIdDaChamada, language },
+          { organizationId: callRow.organization_id, callId: callRow.id, contactId: contactIdDaChamada, language: normalizarIdioma(locale) },
           failure,
         ),
       );
     },
-    failureAudio: () => failurePhrase(supabaseAdmin, callRow.organization_id, language),
+    failureAudio: async () => (language ? failurePhrase(supabaseAdmin, callRow.organization_id, language) : null),
     // Recebida: quem atende fala primeiro. Feita por nós: quem atende diz "alô".
     falaPrimeiro: callRow.direction === "inbound",
     knowledgeSourceIdsPromise,
@@ -712,8 +713,8 @@ async function prepararAtendimento(
   // `session.update`). É aguardado logo antes do claim, para que o claim seja a
   // ÚLTIMA espera da fase de banco (#6799): depois dele não sobra espera em que
   // o prazo possa vencer com a linha já gravada como `connected`.
-  // Falha de leitura não derruba a ligação: cai em português, como todas as
-  // outras leituras de locale do produto (`idiomaDaOrganizacaoDoTurno`).
+  // Falha de leitura não derruba a ligação: the transcription goes without a
+  // language and the service detects it.
   const localeDaLigacao = (async (): Promise<string | null> => {
     try {
       const { data: orgDoIdioma, error: localeErr } = await supabaseAdmin
@@ -723,14 +724,14 @@ async function prepararAtendimento(
         .maybeSingle();
       if (localeErr) {
         console.warn(
-          `[audiosocket] locale da org ${callRow.organization_id} não lido — transcrição sai em português: ${errorSummary(localeErr)}`,
+          `[audiosocket] locale da org ${callRow.organization_id} não lido — transcrição sem idioma fixo: ${errorSummary(localeErr)}`,
         );
         return null;
       }
       return (orgDoIdioma?.locale as string | null | undefined) ?? null;
     } catch (err) {
       console.warn(
-        `[audiosocket] locale da org ${callRow.organization_id} não lido — transcrição sai em português: ${errorSummary(err)}`,
+        `[audiosocket] locale da org ${callRow.organization_id} não lido — transcrição sem idioma fixo: ${errorSummary(err)}`,
       );
       return null;
     }

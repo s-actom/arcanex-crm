@@ -7,40 +7,34 @@
  * numa organização em espanhol ou inglês a fala do cliente era transcrita
  * como se fosse português.
  *
- * A régua é a mesma do resto do produto — `organizations.locale`, passada por
- * `normalizarIdioma` (`lib/i18n/idiomas.ts`), que é quem fecha o desconhecido
- * no padrão. O Whisper não recebe a tag regional (`es-AR`), e sim o código
- * ISO-639-1 (`es`): a variante é da TELA (data, número), não do modelo. Por
- * isso a decisão é pela subtag primária, e o registro continua sendo o
- * porteiro — `de-DE` cai em `pt` como qualquer outra leitura de locale.
+ * A régua é `organizations.locale`. O Whisper não recebe a tag regional
+ * (`es-AR`), e sim o código ISO-639-1 (`es`): a variante é da TELA (data,
+ * número), não do modelo. Por isso a decisão é pela subtag primária.
+ *
+ * It does not go through `normalizarIdioma`: that one answers with the default of the product, which is
+ * English in an installation and Portuguese under test. It does not know `pt` either, so a Portuguese
+ * company was transcribed as English, and no test saw it. A language that is not known is left out.
  *
  * Pura de propósito: quem lê o banco é o worker (`index.ts`). Aqui entra
  * string (ou nada) e sai um dos códigos que o agente de voz atende hoje.
  */
 import { modeloEmVigor } from "@/lib/ai/modelos-com-fim";
-import { normalizarIdioma } from "@/lib/i18n/idiomas";
 
 /** Os idiomas que o produto serve na voz — e que o Whisper recebe por extenso. */
-const CODIGOS_DO_WHISPER: ReadonlySet<string> = new Set(["pt", "es", "en", "fr"]);
-
-/** Reserva: o padrão do produto, o mesmo de `normalizarIdioma(null)`. */
-const IDIOMA_DE_RESERVA = "pt";
+const CODIGOS_DO_WHISPER: ReadonlySet<string> = new Set(["pt", "es", "en", "fr", "tr", "zh"]);
 
 /**
  * `organizations.locale` → o código que o Whisper espera (`language`).
  *
  * `pt-BR`/`pt-PT`/`pt` → `"pt"`; `es-AR`/`es-419`/`es` → `"es"`;
- * `en-US`/`en` → `"en"`; `fr-CA`/`fr` → `"fr"`; nulo, vazio ou desconhecido
- * (`de-DE`) → `"pt"`.
+ * `en-US`/`en` → `"en"`; `fr-CA`/`fr` → `"fr"`; `tr` → `"tr"`; `zh-CN` → `"zh"`;
+ * nulo, vazio ou desconhecido (`de-DE`) → `null`: the service detects it.
  */
-export function idiomaDaTranscricao(locale: string | null | undefined): string {
+export function idiomaDaTranscricao(locale: string | null | undefined): string | null {
   // `-` e `_` são as duas formas de escrever a mesma tag (`es_AR` aparece em
   // integração que monta a string à mão); a primária é o que o modelo entende.
   const primaria = (locale ?? "").trim().toLowerCase().split(/[-_]/)[0] ?? "";
-  // O registro decide o que é servido: `es` continua `es`, `pt` vira `pt-BR`
-  // (o código do produto) e o que ele não conhece já sai daqui como `pt-BR`.
-  const servido = normalizarIdioma(primaria).toLowerCase().split("-")[0] ?? "";
-  return CODIGOS_DO_WHISPER.has(servido) ? servido : IDIOMA_DE_RESERVA;
+  return CODIGOS_DO_WHISPER.has(primaria) ? primaria : null;
 }
 
 /**
@@ -56,5 +50,6 @@ export function transcricaoDaChamada(
 ) {
   const idioma = idiomaDaTranscricao(locale);
   const model = servicoProprio ? "whisper-1" : modeloEmVigor("whisper-1", agora);
+  if (idioma === null) return { model };
   return model === "whisper-1" ? { model, language: idioma } : { model, languages: [idioma] };
 }
