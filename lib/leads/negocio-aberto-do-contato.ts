@@ -24,6 +24,7 @@
  * A failed lookup still returns null by default. Callers that could create or
  * transfer a deal on a miss can opt to propagate the error instead.
  */
+import { onlyWorkingDeals, postSaleStageIds } from "@/lib/leads/working-deals";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /**
@@ -61,13 +62,15 @@ export async function negocioAbertoDoContato(
   pipelineId: string,
   opcoes?: { propagarErro: boolean },
 ): Promise<NegocioAbertoNoFunil | null> {
-  const { data, error } = await admin
-    .from("crm_leads")
-    .select("id, contact_id, title, custom_fields, stage_id, external_id, webhook_source_id")
-    .eq("organization_id", organizationId)
-    .eq("contact_id", contactId)
-    .eq("pipeline_id", pipelineId)
-    .eq("status", "open")
+  const { data, error } = await onlyWorkingDeals(
+    admin
+      .from("crm_leads")
+      .select("id, contact_id, title, custom_fields, stage_id, external_id, webhook_source_id")
+      .eq("organization_id", organizationId)
+      .eq("contact_id", contactId)
+      .eq("pipeline_id", pipelineId),
+    await postSaleStageIds(admin, organizationId),
+  )
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();

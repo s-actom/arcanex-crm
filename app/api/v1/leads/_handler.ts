@@ -1656,7 +1656,7 @@ export async function moveLeadHandler(
 
   const { data: stage, error: stageErr } = await supabase
     .from("crm_stages")
-    .select("id, pipeline_id, organization_id, name, is_lost, is_won")
+    .select("id, pipeline_id, organization_id, name, is_lost, is_won, keeps_won")
     .eq("id", input.to_stage_id)
     .maybeSingle();
   if (stageErr) {

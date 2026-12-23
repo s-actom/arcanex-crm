@@ -45,6 +45,7 @@
  * semana sem mensagem gera UM lembrete, mesmo com a janela semanal. Sem
  * `agenda`, nada muda: a primeira rodada depois do prazo dispara.
  */
+import { onlyWorkingDeals, postSaleStageIds } from "@/lib/leads/working-deals";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -297,12 +298,16 @@ async function handle(req: NextRequest): Promise<Response> {
         const corte = new Date(agora.getTime() - etapa.dias * 86_400_000).toISOString();
         let cursor: string | null = null;
 
+        const posVenda = await postSaleStageIds(admin, org);
+
         for (;;) {
-          let consulta = admin
-            .from("crm_leads")
-            .select("id, contact_id, stage_changed_at")
-            .eq("organization_id", org)
-            .eq("status", "open")
+          let consulta = onlyWorkingDeals(
+            admin
+              .from("crm_leads")
+              .select("id, contact_id, stage_changed_at")
+              .eq("organization_id", org),
+            posVenda,
+          )
             .not("stage_changed_at", "is", null)
             .lte("stage_changed_at", corte)
             .order("id", { ascending: true })
