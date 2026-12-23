@@ -22,7 +22,35 @@ export const dynamic = "force-dynamic";
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
-const LOTE_DE_APAGAMENTOS = 20;
+/** Passes per tick, and the time they may take (the scheduler cuts at 25 s). */
+const PASSOS_POR_RODADA = 200;
+const ORCAMENTO_DOS_APAGAMENTOS_MS = 15_000;
+
+/**
+ * What an erasure left to do, one person and one pass per call: each claim and
+ * each pass is its own transaction, well inside the statement limit of the API.
+ * A pass that is cut anyway counts as an attempt and reaches the administrators.
+ */
+async function tratarApagamentos(requestId: string): Promise<string | null> {
+  const admin = createAdminClient();
+  const inicio = Date.now();
+  let erro: string | null = (await admin.rpc("fn_lgpd_expirar_exportacoes")).error?.message ?? null;
+  for (let i = 0; i < PASSOS_POR_RODADA && Date.now() - inicio < ORCAMENTO_DOS_APAGAMENTOS_MS; i++) {
+    const reclamado = await admin.rpc("fn_lgpd_reclamar_apagamento");
+    if (reclamado.error) return reclamado.error.message;
+    const item = reclamado.data as string | null;
+    if (!item) break;
+    const passo = await admin.rpc("fn_lgpd_apagamento_passo", { p_item: item });
+    if (passo.error) {
+      erro = passo.error.message;
+      await admin.rpc("fn_lgpd_apagamento_cortado", { p_item: item, p_erro: passo.error.message });
+    } else if (passo.data === "falhou") {
+      logger.error("[storage-redaction] erasure item failed", { requestId, item });
+    }
+  }
+  const concluidos = await admin.rpc("fn_lgpd_concluir_pedidos");
+  return concluidos.error?.message ?? erro;
+}
 
 /**
  * O QUE RODA DEPOIS DO PORTÃO DO PISO OCIOSO (#3773), na ordem do arquivo.
@@ -64,17 +92,9 @@ export async function GET(req: NextRequest): Promise<Response> {
   try {
     // What an erasure left to do (rows that only cite the person) and expired
     // export files: both end up in the queue drained right after.
-    const { data: apagamentos, error: erroDosApagamentos } = await createAdminClient().rpc(
-      "fn_lgpd_tratar_apagamentos",
-      { p_limite: LOTE_DE_APAGAMENTOS },
-    );
+    const erroDosApagamentos = await tratarApagamentos(requestId);
     if (erroDosApagamentos) {
-      logger.error("[storage-redaction] erasure batch failed", {
-        requestId,
-        error_message: erroDosApagamentos.message,
-      });
-    } else if ((apagamentos as { falhados?: number } | null)?.falhados) {
-      logger.error("[storage-redaction] erasure items failed", { requestId, apagamentos });
+      logger.error("[storage-redaction] erasure batch failed", { requestId, error_message: erroDosApagamentos });
     }
     const stats = await drainStorageRedactionQueue({ limit });
     if (erroDosApagamentos) return fail("internal_error", "lgpd_erasure_batch_failed", 500, { requestId });

@@ -91,6 +91,18 @@ describe("retrato do piso ocioso contra o baseline", () => {
     }
   });
 
+  it("apagamento pendente mantém a redação de armazenamento acordada; o que já falhou não", async () => {
+    const org = randomUUID();
+    await semFk("insert into lgpd_apagamentos_pendentes (organization_id) values ($1)", [org]);
+    try {
+      expect(await leitura("redacao_de_storage")).toBe(true);
+      await pool.query("update lgpd_apagamentos_pendentes set status = 'falhado' where organization_id = $1", [org]);
+      expect(await leitura("redacao_de_storage")).toBe(false);
+    } finally {
+      await pool.query("delete from lgpd_apagamentos_pendentes where organization_id = $1", [org]);
+    }
+  });
+
   it("ligação em toque há mais de 3 min mantém o recover-stuck-calls acordado; a recente e a encerrada não", async () => {
     const presa = randomUUID();
     const recente = randomUUID();

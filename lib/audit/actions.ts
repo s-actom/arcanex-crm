@@ -287,6 +287,7 @@ export const AUDIT_ACTIONS = [
   "lgpd.redact_skipped_already_anonymized",
   "lgpd.redact_no_local_footprint",
   "lgpd.redact_completed",
+  "lgpd.erasure_finished",
   "lgpd.redact_failed",
   "lgpd.tenant_redacted",
   // A organização que o `store/redact` antigo deixou `redacted` voltou ao estado

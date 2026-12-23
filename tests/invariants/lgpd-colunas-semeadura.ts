@@ -1,4 +1,5 @@
 import { sql } from "./gov-helpers";
+import { tratarFila as processarFila } from "./lgpd-fila";
 
 /**
  * Seeds one person into EVERY table of the organisation that can point at them,
@@ -185,9 +186,8 @@ export function residuo(): string[] {
 }
 
 /** The batched half of an erasure: every event processed, then the worker's batch. */
-export function tratarFila(): string {
+export function tratarFila(): void {
   sql(`update public.event_log set status='done' where organization_id='${ORG}' ;
        update public.lgpd_apagamentos_pendentes set next_attempt_at = now() where organization_id='${ORG}';`);
-  const r = sql("select public.fn_lgpd_tratar_apagamentos(100)::text;");
-  return r;
+  processarFila();
 }

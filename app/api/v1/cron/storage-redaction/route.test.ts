@@ -38,6 +38,9 @@ function world(withPending = false) {
     storageError: null as { message: string } | null,
     batches: 0,
     batchError: null as typeof READ_ERROR | null,
+    due: [] as string[],
+    cutError: null as typeof READ_ERROR | null,
+    calls: [] as { nome: string; body: unknown }[],
   };
   const requests: { url: URL; method: string; body: unknown }[] = [];
   const removed: string[] = [];
@@ -52,10 +55,18 @@ function world(withPending = false) {
         status,
         headers: { "content-type": "application/json" },
       });
-    if (url.pathname === "/rest/v1/rpc/fn_lgpd_tratar_apagamentos") {
-      state.batches += 1;
-      if (state.batchError) return json(state.batchError, 500);
-      return json({ tratados: 0, adiados: 0, falhados: 0 });
+    if (url.pathname.startsWith("/rest/v1/rpc/fn_lgpd_")) {
+      const nome = url.pathname.slice("/rest/v1/rpc/".length);
+      state.calls.push({ nome, body });
+      if (nome === "fn_lgpd_reclamar_apagamento") {
+        state.batches += 1;
+        if (state.batchError) return json(state.batchError, 500);
+        return json(state.due.shift() ?? null);
+      }
+      if (nome === "fn_lgpd_apagamento_passo") {
+        return state.cutError ? json(state.cutError, 500) : json("feito");
+      }
+      return new Response(null, { status: 204 });
     }
     requests.push({ url, method, body });
     if (url.pathname === "/rest/v1/storage_redaction_queue" && method === "GET") {
@@ -217,6 +228,32 @@ describe("storage-redaction queue write failures", () => {
 });
 
 describe("storage-redaction erasure batch", () => {
+  it("claims each item in its own call before working on it", async () => {
+    const w = world();
+    w.state.due = ["a", "b"];
+    expect((await GET(request())).status).toBe(200);
+    expect(w.state.calls.map((c) => c.nome.replace("fn_lgpd_", ""))).toEqual([
+      "expirar_exportacoes",
+      "reclamar_apagamento",
+      "apagamento_passo",
+      "reclamar_apagamento",
+      "apagamento_passo",
+      "reclamar_apagamento",
+      "concluir_pedidos",
+    ]);
+  });
+
+  it("records a pass cut by the statement limit and goes on to the next item", async () => {
+    const w = world();
+    w.state.due = ["a", "b"];
+    w.state.cutError = READ_ERROR;
+    expect((await GET(request())).status).toBe(500);
+    expect(w.state.calls.filter((c) => c.nome === "fn_lgpd_apagamento_cortado").map((c) => c.body)).toEqual([
+      { p_item: "a", p_erro: READ_ERROR.message },
+      { p_item: "b", p_erro: READ_ERROR.message },
+    ]);
+  });
+
   it("runs the pending erasures on the same tick that removes the files", async () => {
     const w = world(true);
     await GET(request());

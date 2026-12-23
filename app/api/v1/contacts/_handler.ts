@@ -1499,10 +1499,13 @@ export async function deleteContactHandler(
   );
   let apagou = false;
   try {
-    const { data, error: rpcErr } = await supabase.rpc("fn_apagar_contato_com_historico", {
+    const chamada = supabase.rpc("fn_apagar_contato_com_historico", {
       p_contact_id: contactId,
       p_organization_id: ctx.organization_id,
     });
+    // The database writes the audit entry of a person's deletion; this ties it to the request.
+    chamada.setHeader?.("x-request-id", ctx.requestId);
+    const { data, error: rpcErr } = await chamada;
     throwOnDbError(rpcErr, ctx.requestId, ctx.idioma);
     apagou = data === true;
   } catch (err) {
@@ -1549,15 +1552,17 @@ export async function deleteContactHandler(
       if (error) console.error("[contacts.delete] emit_event failed", error.message);
     });
 
-  await audit({
-    action: "contact.deleted",
-    actorUserId: a.actorUserId,
-    organizationId: ctx.organization_id,
-    resourceType: "contact",
-    resourceId: contactId,
-    requestId: ctx.requestId,
-    metadata: a.metadataActor,
-  });
+  // A signed-in person: the entry was written inside the deletion itself.
+  if (!a.actorUserId) {
+    await audit({
+      action: "contact.deleted",
+      organizationId: ctx.organization_id,
+      resourceType: "contact",
+      resourceId: contactId,
+      requestId: ctx.requestId,
+      metadata: a.metadataActor,
+    });
+  }
 
   return { id: contactId };
 }

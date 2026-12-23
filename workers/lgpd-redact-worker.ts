@@ -58,6 +58,12 @@ function shortId(id: string): string {
  * ponytail: sobra a janela entre esta leitura e o update; fechá-la pede uma
  * função SQL que mescle a chave no banco (mudança de schema, fora deste worker).
  */
+/** Best-effort: the cron closes the request if this call does not. */
+async function concluirPedidos(admin: ReturnType<typeof createAdminClient>): Promise<void> {
+  const { error } = await admin.rpc("fn_lgpd_concluir_pedidos" as never);
+  if (error) logger.warn("[lgpd-redact-worker] completion check failed", { error: error.message });
+}
+
 async function payloadAtual(
   admin: ReturnType<typeof createAdminClient>,
   orgId: string,
@@ -333,6 +339,12 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
     };
   }
 
+  // The record is already anonymised; the queue closes the request when nothing
+  // of the person is left (fn_lgpd_concluir_pedidos).
+  if (req.status === "processing" && (req.result as { aguarda_vinculos?: boolean } | null)?.aguarda_vinculos) {
+    return { consumer_key: "lgpd-redact-worker.v1", status: "skipped", detail: "aguarda_vinculos" };
+  }
+
   // 2. attempts cap + transition to processing.
   const nextAttempts = req.attempts + 1;
   if (nextAttempts > MAX_ATTEMPTS && req.status === "pending_review") {
@@ -527,19 +539,29 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
       });
 
       if (cascade.alreadyAnonymized) {
+        // Anonymised before is not finished: check what is left and do it.
+        const retomado = await admin.rpc("fn_lgpd_retomar_apagamento" as never, {
+          p_org: orgId,
+          p_contato: contactId,
+        } as never);
+        if (retomado.error) throw new Error(`erasure_resume_failed: ${retomado.error.message}`);
         await admin
           .from("lgpd_requests")
           .update({
-            status: "completed",
-            completed_at: new Date().toISOString(),
             ...payloadSemContatoDoTitular(await payloadAtual(admin, orgId, requestId)),
-            result: { already_anonymized: true, contact_id: contactId, orders_unlinked: pedidosDaLoja },
+            result: {
+              already_anonymized: true,
+              contact_id: contactId,
+              orders_unlinked: pedidosDaLoja,
+              aguarda_vinculos: true,
+            },
             error_message: null,
             cascaded_to: {},
           })
           .eq("organization_id", orgId)
           .eq("id", requestId)
           .eq("status", "processing");
+        await concluirPedidos(admin);
 
         await audit({
           action: "lgpd.redact_skipped_already_anonymized",
@@ -649,13 +671,13 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
         }
       }
 
+      // Not `completed` yet: the queue still holds what only cites the person.
       await admin
         .from("lgpd_requests")
         .update({
-          status: "completed",
-          completed_at: new Date().toISOString(),
           ...payloadSemContatoDoTitular(await payloadAtual(admin, orgId, requestId)),
           result: {
+            aguarda_vinculos: true,
             contact_id: contactId,
             cascaded_to: cascade.counts,
             orders_unlinked: pedidosDaLoja,
@@ -675,6 +697,8 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
         .eq("organization_id", orgId)
         .eq("id", requestId)
         .eq("status", "processing");
+
+      await concluirPedidos(admin);
 
       // Domain event — applied (consumed by SLA monitor / dashboards).
       await admin.rpc("emit_event" as never, {

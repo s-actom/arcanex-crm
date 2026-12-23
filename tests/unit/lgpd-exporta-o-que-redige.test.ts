@@ -92,6 +92,7 @@ const COPIAS_DE_TRABALHO = [
   "ai_router_decisions",
   "automation_rule_runs",
   "before_send_traces",
+  "lgpd_apagamentos_pendentes", // the erasure's own work list, removed when the erasure ends
   "calendar_appointment_outlook",
   "conversation_assignment_events",
   "cron_jobs",

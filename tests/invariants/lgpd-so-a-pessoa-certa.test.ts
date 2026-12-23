@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { sql } from "./gov-helpers";
+import { tratarFila as tratar } from "./lgpd-fila";
 
 /**
  * Erasing one person touches only what is linked to that person BY IDENTIFIER.
@@ -15,7 +16,6 @@ const ANA = "e8000000-0000-4000-8000-0000000000c2";
 const CANAL = "e8000000-0000-4000-8000-0000000000d1";
 const PEDIDO = "e8000000-0000-4000-8000-0000000000e1";
 
-const tratar = () => sql("select public.fn_lgpd_tratar_apagamentos(100)::text;");
 const um = (q: string) => sql(q).trim();
 
 beforeAll(() => {
@@ -44,7 +44,10 @@ beforeAll(() => {
 
 describe("LGPD: only the person asked for is erased", () => {
   it("an agent creating and deleting a record never touches the audit trail", () => {
-    const antes = um(`select string_agg(metadata::text, ';' order by metadata::text) from public.api_audit_log where organization_id='${O1}'`);
+    // The deletion itself is recorded (one entry); no other entry changes.
+    const trilha = `select string_agg(metadata::text, ';' order by metadata::text) from public.api_audit_log
+      where organization_id='${O1}' and action <> 'contact.deleted'`;
+    const antes = um(trilha);
     sql(`
       begin;
       set local role authenticated;
@@ -55,7 +58,7 @@ describe("LGPD: only the person asked for is erased", () => {
       commit;
     `);
     tratar();
-    expect(um(`select string_agg(metadata::text, ';' order by metadata::text) from public.api_audit_log where organization_id='${O1}'`)).toBe(antes);
+    expect(um(trilha)).toBe(antes);
   });
 
   it("anonymising Maria Silva leaves Ana Maria Silva Costa whole", () => {
