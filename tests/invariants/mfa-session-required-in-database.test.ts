@@ -4,6 +4,8 @@ import {
   GOV_ADMIN,
   GOV_AGENT_A,
   GOV_CONTACT_1,
+  GOV_CONV_AGENT_B,
+  GOV_CONTACT_2,
   GOV_CONV_UNASSIGNED,
   GOV_ORG,
   seedGov,
@@ -83,12 +85,14 @@ const memberRole = (s: Session) =>
   as(s, `select coalesce(public.fn_member_role_in_org('${GOV_ADMIN}', '${GOV_ORG}'), 'null');`);
 const emit = (s: Session) =>
   attempt(s, `select public.emit_event('test.event', 'contact', '${GOV_CONTACT_1}', '{}', '{}', '${GOV_ORG}') is not null;`);
-const personalOwner = (s: Session, fn: string) =>
+const personalField = (s: Session, fn: string, conversation = GOV_CONV_UNASSIGNED, contact = GOV_CONTACT_1) =>
   as(
     s,
     `select coalesce(public.${fn}(jsonb_populate_record(null::public.conversations,
-       jsonb_build_object('id', '${GOV_CONV_UNASSIGNED}', 'organization_id', '${GOV_ORG}', 'contact_id', '${GOV_CONTACT_1}')))::text, 'null');`,
+       jsonb_build_object('id', '${conversation}', 'organization_id', '${GOV_ORG}', 'contact_id', '${contact}')))::text, 'null');`,
   );
+// GOV_CONTACT_2 is not personal: `true` for it is the function refusing to tell.
+const notPersonal = (s: Session) => personalField(s, "contato_pessoal", GOV_CONV_AGENT_B, GOV_CONTACT_2);
 
 beforeAll(() => {
   seedGov();
@@ -142,8 +146,9 @@ describe("9801 — a password-only session of someone with a factor", () => {
   it("is refused by security definer functions", () => {
     expect(emit(PASSWORD_ONLY)).toMatch(/caller_not_authorized_for_org/);
   });
-  it.each(["contato_dono_pessoal", "contato_pessoal"])("learns nothing from %s", (fn) => {
-    expect(["null", "f"]).toContain(personalOwner(PASSWORD_ONLY, fn));
+  it("learns nothing from the personal-contact computed fields", () => {
+    expect(personalField(PASSWORD_ONLY, "contato_dono_pessoal")).toBe("null");
+    expect(notPersonal(PASSWORD_ONLY)).toBe("true");
   });
 });
 
@@ -159,7 +164,8 @@ describe.each([
     expect(role(session)).toBe("admin");
     expect(memberRole(session)).toBe("admin");
     expect(emit(session)).toBe("t");
-    expect(personalOwner(session, "contato_dono_pessoal")).toBe(GOV_ADMIN);
+    expect(personalField(session, "contato_dono_pessoal")).toBe(GOV_ADMIN);
+    expect(notPersonal(session)).toBe("false");
   });
 });
 
