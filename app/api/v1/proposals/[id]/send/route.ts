@@ -7,6 +7,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
+import { registrarEnvioNoLedger } from "@/lib/agent-engine/pacing/ledger-supabase";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { alocarNumero } from "@/lib/propostas/numeracao";
 import { decidirVersao } from "@/lib/propostas/versao";
@@ -277,6 +278,10 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
       .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id)
       .select("*").single();
     return ok(revertida, { requestId });
+  }
+
+  if (mensagem.status !== "failed" && conversa.channel_session_id) {
+    await registrarEnvioNoLedger(admin, authz.org.orgId, conversa.channel_session_id);
   }
 
   // ─── Desfecho decidido pelo status DEVOLVIDO pela mensagem, nunca pela

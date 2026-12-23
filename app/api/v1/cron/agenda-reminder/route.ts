@@ -138,7 +138,8 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { ensureConversation } from "@/lib/automation/start-conversation";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
-import { espacarEnvio } from "@/lib/automation/throttle";
+import { registrarEnvioNoLedger } from "@/lib/agent-engine/pacing/ledger-supabase";
+import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO, normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
@@ -879,6 +880,11 @@ async function handle(req: NextRequest): Promise<Response> {
       pular("fora_da_janela");
       continue;
     }
+    // Asked before the reminder is stamped: a capped number tries again next run.
+    if (!(await checkDailyLimit(admin, org, canal.id)).allowed) {
+      pular("teto_diario");
+      continue;
+    }
 
     let molde = moldeDoDegrauDaVez;
     if (!molde && tipo.reminder_template_name) {
@@ -957,7 +963,7 @@ async function handle(req: NextRequest): Promise<Response> {
       // o mesmo que `lib/followup/enviar-texto-fixo.ts` usa. O `id` é
       // o compromisso, para o audit da mensagem correlacionar com a linha que a
       // originou.
-      await sendMessageHandler(
+      const enviada = await sendMessageHandler(
         admin,
         {
           organization_id: org,
@@ -977,6 +983,7 @@ async function handle(req: NextRequest): Promise<Response> {
           typeof sendMessageHandler
         >[2],
       );
+      if (enviada?.status !== "failed") await registrarEnvioNoLedger(admin, org, canal.id);
       enviados += 1;
       if (modelo) enviadosPorModelo += 1;
     } catch (err) {

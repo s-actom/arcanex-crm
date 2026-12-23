@@ -131,7 +131,10 @@ class FakeQuery implements PromiseLike<QResult> {
 
   constructor(private table: string) {}
 
-  select(cols: string): this {
+  private countOnly = false;
+
+  select(cols: string, opts?: { count?: "exact"; head?: boolean }): this {
+    if (opts?.head) this.countOnly = true;
     if (this.mode === "insert" || this.mode === "update") {
       this.selectAfterMutation = true;
       this.selectCols = cols;
@@ -305,6 +308,10 @@ class FakeQuery implements PromiseLike<QResult> {
 
   private async execute(): Promise<QResult> {
     try {
+      if (this.countOnly) {
+        const count = Number(sql(`select count(*) from (${this.toSql()}) t;`));
+        return { data: null, count, error: null } as QResult;
+      }
       const needsRows = this.mode === "select" || this.selectAfterMutation;
       if (needsRows) {
         const inner = this.toSql();

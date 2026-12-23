@@ -138,17 +138,21 @@ export async function registrarEnvioNoLedger(
   channelSessionId: string,
   quando: Date = new Date(),
 ): Promise<void> {
-  const { error } = await admin.from("pacing_ledger").insert({
-    organization_id: organizationId,
-    channel_session_id: channelSessionId,
-    sent_at: quando.toISOString(),
-  });
-  if (error) {
+  const falhou = (causa: string) =>
     logger.warn("[pacing] envio não contabilizado no ledger", {
       organizationId,
       channelSessionId,
-      causa: error.message,
+      causa,
     });
+  try {
+    const { error } = await admin.from("pacing_ledger").insert({
+      organization_id: organizationId,
+      channel_session_id: channelSessionId,
+      sent_at: quando.toISOString(),
+    });
+    if (error) falhou(error.message);
+  } catch (erro) {
+    falhou(erro instanceof Error ? erro.message : String(erro));
   }
 }
 

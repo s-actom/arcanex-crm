@@ -42,6 +42,7 @@ import {
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { renderTemplate } from "@/lib/automation/template";
 import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
+import { registrarEnvioNoLedger } from "@/lib/agent-engine/pacing/ledger-supabase";
 import type { ActionCtx, ActionResultDetail } from "@/lib/automation/types";
 
 const TIPO = "request_satisfaction";
@@ -182,7 +183,12 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
 
   // O mesmo espaçamento por número das outras ações que falam com o cliente:
   // uma leva de check-outs não sai em rajada pelo mesmo número.
-  if (conversa.channel_session_id) await espacarEnvio(conversa.channel_session_id);
+  if (conversa.channel_session_id) {
+    if (!(await checkDailyLimit(ctx.admin, ctx.organizationId, conversa.channel_session_id)).allowed) {
+      return pulou("daily_limit");
+    }
+    await espacarEnvio(conversa.channel_session_id);
+  }
 
   const desfecho = await pedirSatisfacao(ctx.admin, {
     organizationId: ctx.organizationId,
@@ -193,6 +199,9 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
     pergunta,
     requestId: `rule:${ctx.ruleId}`,
   });
+  if (desfecho.pedida && conversa.channel_session_id) {
+    await registrarEnvioNoLedger(ctx.admin, ctx.organizationId, conversa.channel_session_id);
+  }
   return resultadoDoDesfecho(desfecho, conversa.id);
 }
 

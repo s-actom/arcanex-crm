@@ -105,7 +105,8 @@ import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { ensureConversation, escolherSessaoParaEnvio } from "@/lib/automation/start-conversation";
-import { espacarEnvio } from "@/lib/automation/throttle";
+import { registrarEnvioNoLedger } from "@/lib/agent-engine/pacing/ledger-supabase";
+import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
 import { contatosDonosDosExtras } from "@/lib/channels/contato-por-telefone";
 import { aJanelaRegulatoriaSeAplica, canalAceitaTextoLivreAgora } from "@/lib/channels/janela";
 import { phoneLookupVariants } from "@/lib/channels/phone-variants";
@@ -625,11 +626,13 @@ async function rodar(admin: ReturnType<typeof createAdminClient>, requestId: str
       if (!decisao.enviar) {
         // O pulo nunca é silencioso — a mesma régua do `agenda-reminder`.
         pular(`whatsapp_${decisao.motivo}`);
+      } else if (canalId && contatoId && !(await checkDailyLimit(admin, tarefa.organization_id, canalId)).allowed) {
+        pular("whatsapp_teto_diario");
       } else if (canalId && contatoId) {
         try {
           await espacarEnvio(canalId);
           const conversaId = await ensureConversation(admin, tarefa.organization_id, contatoId, canalId);
-          await sendMessageHandler(
+          const enviada = await sendMessageHandler(
             admin,
             {
               organization_id: tarefa.organization_id,
@@ -640,6 +643,9 @@ async function rodar(admin: ReturnType<typeof createAdminClient>, requestId: str
               typeof sendMessageHandler
             >[2],
           );
+          if (enviada?.status !== "failed") {
+            await registrarEnvioNoLedger(admin, tarefa.organization_id, canalId);
+          }
         } catch (err) {
           // A organização parou entre a leitura e o envio: não é erro, é a
           // suspensão (a porta de saída lança `OrgNaoOperanteError`). O aviso da

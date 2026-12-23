@@ -8704,6 +8704,9 @@ export const DICIONARIO: Traducoes = {
     es: "El contacto pidió no recibir mensajes (opt-out).",
   },
   "O contato não tem telefone cadastrado.": { es: "El contacto no tiene teléfono registrado." },
+  "O limite diário de envios deste número já foi atingido.": {
+    es: "Este número ya alcanzó su límite diario de envíos.",
+  },
   "O contato tem horário marcado na agenda — esta automação foi configurada para não enviar quando isso acontece.": {
     es: "El contacto tiene horario reservado en la agenda — esta automatización está configurada para no enviar cuando ocurre.",
   },

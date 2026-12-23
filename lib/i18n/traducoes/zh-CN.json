@@ -2287,6 +2287,7 @@
   "Esse lead entrou sem contato vinculado, então não havia para quem escrever.": "该销售线索进入时未关联联系人，因此没有可发送的对象。",
   "O contato pediu para não receber mensagens (opt-out).": "该联系人要求不接收消息（opt-out）。",
   "O contato não tem telefone cadastrado.": "该联系人未登记电话号码。",
+  "O limite diário de envios deste número já foi atingido.": "该号码已达到每日发送上限。",
   "Falta preencher alguma configuração desta ação — abra a automação e revise.": "此操作缺少某些配置——请打开自动化并检查。",
   "Está fora da janela de envio configurada para esse número. A mensagem sai sozinha quando ela reabrir.": "当前不在该号码配置的发送时间窗口内。窗口重新开放后，消息会自动发出。",
   "A mensagem está na fila e sai assim que o canal aceitar.": "消息已进入队列，渠道一接受就会发出。",

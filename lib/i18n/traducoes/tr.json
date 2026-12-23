@@ -6847,6 +6847,7 @@
   "O contato não tem e-mail cadastrado, então não havia endereço para onde enviar.": "Kişinin kayıtlı e-postası yok, bu yüzden gönderilecek adres yoktu.",
   "O contato não tem telefone cadastrado": "Kişinin kayıtlı telefonu yok",
   "O contato não tem telefone cadastrado.": "Kişinin kayıtlı telefonu yok.",
+  "O limite diário de envios deste número já foi atingido.": "Bu numara günlük gönderim sınırına ulaştı.",
   "O contato não tem telefone para receber a mensagem.": "Kişinin mesajı alacak telefonu yok.",
   "O contato pediu para não receber mensagens (opt-out).": "Kişi mesaj almak istemediğini bildirdi (opt-out).",
   "O contato pediu para não receber mensagens (opt-out). Nada será enviado a ele.": "Kişi mesaj almak istemediğini bildirdi (opt-out). Ona hiçbir şey gönderilmeyecek.",

@@ -3668,6 +3668,7 @@
   "Esse lead entrou sem contato vinculado, então não havia para quem escrever.": "This lead came in without a linked contact, so there was no one to message.",
   "O contato pediu para não receber mensagens (opt-out).": "The contact asked not to receive messages (opt-out).",
   "O contato não tem telefone cadastrado.": "The contact has no phone number on file.",
+  "O limite diário de envios deste número já foi atingido.": "This number has already reached its daily sending limit.",
   "Falta preencher alguma configuração desta ação — abra a automação e revise.": "Some setting for this action is missing — open the automation and review it.",
   "Está fora da janela de envio configurada para esse número. A mensagem sai sozinha quando ela reabrir.": "It's outside the sending window configured for this number. The message will go out on its own when the window reopens.",
   "A mensagem está na fila e sai assim que o canal aceitar.": "The message is queued and will go out as soon as the channel accepts it.",

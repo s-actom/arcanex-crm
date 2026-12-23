@@ -13,6 +13,7 @@ import { instanteDoEnvio } from "@/lib/automation/instante-do-envio";
 import { renderTemplate } from "@/lib/automation/template";
 import { serviceForAutomation } from "@/lib/atendimento/origem-automacao";
 import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
+import { registrarEnvioNoLedger } from "@/lib/agent-engine/pacing/ledger-supabase";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { reportarEnvio, type MensagemEnviada } from "@/lib/automation/desfecho-do-envio";
@@ -125,6 +126,11 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
       });
       if (recusa) return { type: "send_whatsapp_message", status: "failed", error: recusa };
     }
+    // `postponeUntil` is asked for the whole event before any action runs, so a
+    // second send in the same event can find the cap already used.
+    if (!(await checkDailyLimit(ctx.admin, ctx.organizationId, sessionId)).allowed) {
+      return { type: "send_whatsapp_message", status: "skipped", detail: { reason: "daily_limit" } };
+    }
     await espacarEnvio(sessionId);
     // #3687 — `{{saudacao}}` com o instante do envio, no fuso da organização;
     // o token só custa leitura quando aparece no texto.
@@ -151,6 +157,7 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
           }
         : { conversation_id: conversationId, type: "text", body }) as Parameters<typeof sendMessageHandler>[2],
     );
+    if (message.status !== "failed") await registrarEnvioNoLedger(ctx.admin, ctx.organizationId, sessionId);
     // O desfecho vem do ESTADO DA MENSAGEM, nunca da ausência de exceção:
     // `sendMessageHandler` marca `failed`/`queued` e devolve normalmente (ver
     // lib/automation/desfecho-do-envio.ts para o defeito medido).
