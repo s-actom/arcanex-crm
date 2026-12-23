@@ -599,9 +599,9 @@ v_openai() {
 }
 
 v_password() {
-  [ "${#1}" -ge 8 ] && return 0
-  echo "$(t "Senha muito curta ({1} caracteres). Use pelo menos 8 — é a senha de admin do seu CRM." "${#1}")"
-  return 1
+  local problema; problema="$(problema_da_senha "$1")"
+  [ -n "$problema" ] || return 0
+  printf '%s\n' "$problema"; return 1
 }
 
 # ── Pergunta uma coisa, valida, e aceita 'voltar' ───────────────────────────
@@ -611,7 +611,13 @@ v_password() {
 ask_one() {
   local var="$1" prompt="$2" default="${3:-}" validator="${4:-}" secret="${5:-}" optional="${6:-}"
   local cur="${!var:-}"
-  [ -n "$cur" ] && return 0
+  if [ -n "$cur" ]; then
+    # A password that an earlier run kept is looked at again: the login service would refuse
+    # it at the end, every time, with nobody asking for another.
+    { [ "$validator" = v_password ] && [ "$NONINTERACTIVE" != 1 ]; } || return 0
+    ! cur="$(v_password "$cur")" || return 0
+    c_red "  ✖ $cur"
+  fi
   if [ "$NONINTERACTIVE" = 1 ]; then
     if [ -n "$default" ]; then printf -v "$var" '%s' "$default"; return 0; fi
     [ -n "$optional" ] && return 0
@@ -620,10 +626,12 @@ ask_one() {
   local input
   while :; do
     if [ "$secret" = "secret" ]; then
-      if ! read -r -s -p "$prompt${default:+ [$default]}: " input; then
+      if ! IFS= read -r -s -p "$prompt${default:+ [$default]}: " input; then
         die "$(t "A entrada terminou antes de eu receber {1}. Rode o instalador num terminal interativo." "$var")"
       fi
       echo
+      # A password is kept as it was typed; the space around a pasted key is not part of it.
+      [ "$validator" = v_password ] || read -r input <<<"$input"
     else
       if ! read -r -p "$prompt${default:+ [$default]}: " input; then
         die "$(t "A entrada terminou antes de eu receber {1}. Rode o instalador num terminal interativo." "$var")"
@@ -1644,7 +1652,8 @@ if [ "$NONINTERACTIVE" = 0 ]; then
     n=1
     for f in "${FIELDS[@]}"; do
       IFS='|' read -r v p _d _val sec _o <<< "$f"
-      if [ "$sec" = "secret" ]; then printf '  [%2d] %-28s %s\n' "$n" "${v}" "$(mask "${!v:-}")"
+      if [ "$_val" = v_password ]; then printf '  [%2d] %-28s %s\n' "$n" "${v}" "$(t "•••• ({1} caracteres)" "$(printf '%s' "${!v:-}" | wc -m | tr -d ' ')")"
+      elif [ "$sec" = "secret" ]; then printf '  [%2d] %-28s %s\n' "$n" "${v}" "$(mask "${!v:-}")"
       else printf '  [%2d] %-28s %s\n' "$n" "${v}" "${!v:-$(t "(vazio)")}"; fi
       n=$((n+1))
     done
@@ -2456,29 +2465,45 @@ PENDENCIA_ARQUIVO="$PENDENCIA_EMAIL" \
 
 # ── 8. Bootstrap do 1º dono (cria no Auth + promove via psql) ───────────────
 step "$(t "Criando o primeiro admin ({1})" "$OWNER_EMAIL")"
-# 1) Cria o usuário no Supabase Auth. Se já existe, a API responde 422 — ignoramos
-#    (|| true): a re-execução é idempotente, o passo seguinte encontra o usuário.
-# No single-server o Caddy pode ainda estar emitindo o certificado: fala com o
-# gateway local, que já respondeu ao validador.
-# Senha com aspas ou barra invertida quebrava o JSON, e e-mail com apóstrofo quebrava o SQL.
+# Creates the owner's account in Supabase Auth. When Auth refuses the password it says so
+# and asks for another; any other refusal is kept for the next step, which knows whether the
+# account was already there. The password is never shown.
+CONTA_RECUSADA=""
+criar_conta_do_dono() {
+  local resposta codigo linha
+  while :; do
+    CONTA_RECUSADA=""
+    resposta="$(printf '{"email":"%s","password":"%s","email_confirm":true,"user_metadata":{"locale":"%s"}}' \
+        "$(texto_em_json "$OWNER_EMAIL")" "$(texto_em_json "$OWNER_PASSWORD")" "${APP_LOCALE:-en}" |
+      curl -sS -w '\n%{http_code}' -X POST "${SUPABASE_INTERNAL_URL:-${NEXT_PUBLIC_SUPABASE_URL}}/auth/v1/admin/users" \
+        -H @<(printf '%s\n' "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}") \
+        -H "Content-Type: application/json" --data-binary @- 2>/dev/null)" || resposta=$'\n000'
+    codigo="${resposta##*$'\n'}"
+    case "$codigo" in 2??) return 0 ;; esac
+    case "$resposta" in *email_exists*|*user_already_exists*|*"already been registered"*) return 0 ;; esac
+    CONTA_RECUSADA="$codigo $(sed -n 's/.*"error_code": *"\([a-z_]*\)".*/\1/p' <<<"$resposta" | head -1)"
+    case "$resposta" in *weak_password*|*[Pp]assword*) ;; *) return 0 ;; esac
+    c_red "  ✖ $(t "O Supabase recusou esta senha (curta ou fácil demais). A conta ainda não existe.")"
+    [ "$NONINTERACTIVE" != 1 ] || die "$(t "Troque OWNER_PASSWORD no .env por outra senha e rode de novo.")"
+    OWNER_PASSWORD=""
+    until ask_one OWNER_PASSWORD "$(t "Senha do primeiro admin (mínimo 8 caracteres)")" "" v_password secret; do :; done
+    linha="$(envq OWNER_PASSWORD "$OWNER_PASSWORD")"
+    set_env_var .env OWNER_PASSWORD "${linha#*=}"
+    rm -f "$PARTIAL_FILE"
+  done
+}
+# E-mail com apóstrofo quebrava o SQL.
 OWNER_EMAIL="$(printf '%s' "$OWNER_EMAIL" | tr '[:upper:]' '[:lower:]')"
-_senha_json="$(printf '%s' "$OWNER_PASSWORD" | sed 's/[\\"]/\\&/g')"
-_email_json="$(printf '%s' "$OWNER_EMAIL" | sed 's/[\\"]/\\&/g')"
 _email_sql="$(printf '%s' "$OWNER_EMAIL" | sed "s/'/''/g")"
-printf '{"email":"%s","password":"%s","email_confirm":true,"user_metadata":{"locale":"%s"}}' \
-  "$_email_json" "$_senha_json" "${APP_LOCALE:-en}" |
-curl -fsS -X POST "${SUPABASE_INTERNAL_URL:-${NEXT_PUBLIC_SUPABASE_URL}}/auth/v1/admin/users" \
-  -H @<(printf '%s\n' "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}") \
-  -H "Content-Type: application/json" \
-  --data-binary @- \
-  >/dev/null 2>&1 || true
+criar_conta_do_dono
 
 # 2) Resolve o id direto do auth.users e cria org + membership + platform_admin.
 #    Resolver o uid DENTRO do SQL evita parsing frágil de JSON e funciona tanto para
 #    usuário recém-criado quanto para um que já existia (re-execução).
 pg_container -i postgres:17-alpine psql "$(url_do_schema)" -v ON_ERROR_STOP=1 <<SQL \
   && c_grn "$(t "✓ dono criado e promovido a super-admin")" \
-  || die "$(t "Não consegui promover o admin. Confira a service_role key, a URL e a connection string do Supabase.
+  || die "${CONTA_RECUSADA:+$(t "O Supabase não criou a conta {1} (resposta: {2})." "$OWNER_EMAIL" "${CONTA_RECUSADA% }")
+     }$(t "Não consegui promover o admin. Confira a service_role key, a URL e a connection string do Supabase.
      Este passo lê auth.users e escreve em public: num Supabase próprio ele precisa do dono do
      banco — declare SUPABASE_DB_ADMIN_URL e rode de novo.")"
 do \$\$

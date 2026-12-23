@@ -4840,6 +4840,24 @@ ensure_next_actions_key() {
   export NEXT_SERVER_ACTIONS_ENCRYPTION_KEY="$key"
 }
 
+# What is wrong with a password for the login service, in words; nothing when it will do. The
+# service keeps at most 72 bytes, and an accented letter takes two.
+problema_da_senha() {  # <password>
+  local bytes; bytes="$(printf '%s' "$1" | wc -c | tr -d ' ')"
+  if [ "${#1}" -lt 8 ]; then t "Senha muito curta ({1} caracteres). Use pelo menos 8 — é a senha de admin do seu CRM." "${#1}"
+  elif [ "$bytes" -gt 72 ]; then t "Senha longa demais: ocupa {1} bytes, e o Supabase guarda no máximo 72 (letra com acento conta 2)." "$bytes"; fi
+}
+# The text between the quotes of a JSON string. A control character as it is makes the whole
+# body invalid.
+texto_em_json() {  # <text>
+  local s="${1//\\/\\\\}" i c; s="${s//\"/\\\"}"
+  for i in {1..31}; do
+    printf -v i '%02x' "$i"; printf -v c '%b' "\\x$i"
+    s="${s//"$c"/\\u00$i}"
+  done
+  printf '%s' "$s"
+}
+
 # gravar_segredo_na_base <name> <value>: the statement goes by stdin, because an argument
 # shows in the process list. The output is dropped whole: an error of psql repeats the
 # statement, and the value with it.

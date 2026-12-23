@@ -2,7 +2,8 @@
  * The whole install.sh --yes over an empty database and over one that already has data, cut in the
  * middle of the database step. See tests/helpers/kit-bench.ts for what is real.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -110,4 +111,75 @@ describe("the whole install.sh", () => {
     expect(kit.record()).toBe("");
     expect(kit.running()).toEqual(WAS);
   }, 600_000);
+
+  // Typed at the question, kept in the .env and sent to the login service: the same characters.
+  // A small file stands in for the baseline: here only the account is under test.
+  const typing = async (lines: string[], env: Record<string, string> = {}): Promise<Run> => {
+    writeFileSync(join(kit.repo, "supabase/baseline.sql"), "set statement_timeout = 0;\ncreate table if not exists public.organizations (id uuid);\n");
+    return kit.run("selfhost-kit/install.sh", env, `${lines.join("\n")}\n`);
+  };
+  const asking = () => {
+    ready(template, running);
+    kit.answers({ AI_PROVIDER: "anthropic", APP_NAME: "CRM", APP_LOCALE: "pt-BR", APP_ACCENT_HEX: "#112233", SUPPORT_EMAIL: "help@example.com", RESEND_API_KEY: "re_x", RESEND_FROM_EMAIL: "crm@example.com", OPENAI_API_KEY: "sk-x" });
+    psql(DB, "delete from auth.users");
+  };
+  it.each([
+    ["spaces at both ends", "  spaces at both ends  "],
+    ["a tab", "with\ta tab\t"],
+    ["quotes", `"double" and 'single'`],
+    ["backslashes", "back\\slash\\t\\"],
+    ["a dollar and a backtick", "$HOME `id` $(id)"],
+    ["accents", "çãé àü ñ 100%"],
+    ["exactly 72 bytes", `${"ã".repeat(35)}bc`],
+  ])("the first account gets the password exactly as typed: %s", async (_what, password) => {
+    asking();
+    kit.answers({ OWNER_PASSWORD: "" });
+    const run = await typing(["", "", password, "", "", "c", "", ""]);
+    expect(run.status, run.out).toBe(0);
+    expect(JSON.parse(kit.account()).password).toBe(password);
+    expect(run.out).not.toContain(password.trim());
+    // The next run takes it from the .env.
+    const next = await kit.run("selfhost-kit/install.sh --yes", {});
+    expect(next.status, next.out).toBe(0);
+    expect(JSON.parse(kit.account()).password).toBe(password);
+  }, 300_000);
+
+  it("a password over 72 bytes is refused at the question, with the reason, and another is asked for", async () => {
+    asking();
+    kit.answers({ OWNER_PASSWORD: "" });
+    const long = `${"ã".repeat(36)}b`;
+    const run = await typing(["", "", long, "good enough", "", "", "c", "", ""]);
+    expect(run.status, run.out).toBe(0);
+    expect(run.out).toMatch(/73 bytes/);
+    expect(run.out).not.toContain(long);
+    expect(JSON.parse(kit.account()).password).toBe("good enough");
+  }, 300_000);
+
+  it("a refused password that an earlier run kept: says why, asks for another and finishes", async () => {
+    asking();
+    const long = `${"ã".repeat(36)}b`;
+    kit.answers({ OWNER_PASSWORD: long });
+    const unattended = await kit.run("selfhost-kit/install.sh --yes", {});
+    expect(unattended.status).not.toBe(0);
+    expect(unattended.out).toMatch(/73 bytes/);
+    const run = await typing(["", "", "good enough", "", "", "c", "", ""]);
+    expect(run.status, run.out).toBe(0);
+    expect(unattended.out + run.out).not.toContain(long);
+    expect(JSON.parse(kit.account()).password).toBe("good enough");
+  }, 300_000);
+
+  it("Supabase finds the password too weak: says so, asks for another, and the .env keeps the one that worked", async () => {
+    asking();
+    kit.answers({ OWNER_PASSWORD: "password1" });
+    const weak = { LOGIN_REFUSES: "password1" };
+    const unattended = await kit.run("selfhost-kit/install.sh --yes", weak);
+    expect(unattended.status).not.toBe(0);
+    expect(unattended.out).toMatch(/recusou esta senha/);
+    expect(unattended.out).not.toMatch(/service_role/);
+    const run = await typing(["", "", "", "", "c", "another one"], weak);
+    expect(run.status, run.out).toBe(0);
+    expect(unattended.out + run.out).not.toMatch(/password1|another one/);
+    expect(JSON.parse(kit.account()).password).toBe("another one");
+    expect(readFileSync(join(kit.repo, ".env"), "utf8")).toContain('OWNER_PASSWORD="another one"');
+  }, 300_000);
 });
