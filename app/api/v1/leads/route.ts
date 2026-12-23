@@ -12,6 +12,7 @@ import { z } from "zod";
 import { chaveDaRequisicao, comIdempotencia, type DesfechoIdempotente } from "@/lib/api/idempotency";
 import { ApiError } from "@/lib/api/types";
 import { ok, fail } from "@/lib/api/wrappers";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { requireRole } from "@/lib/auth/require-role";
 import { somenteOProprio, type VisibilityMode } from "@/lib/auth/types";
@@ -132,6 +133,9 @@ export async function POST(req: NextRequest): Promise<Response> {
       //
       // O dono que NÃO conta (viewer, revogado, de outra org) passa como
       // `donoDaCarteira: null` — aí nada muda, que é o padrão.
+      // A hidden contact is "not found": saying it belongs to another seller would confirm it exists.
+      const escondido = await refuseUnseen(authz, "contacts", input.contact_id, requestId);
+      if (escondido) return escondido;
       const carteira = await carteiraDoContato(admin, organizationId, input.contact_id);
       if (
         recusaNegocioNaCarteiraDeOutro({

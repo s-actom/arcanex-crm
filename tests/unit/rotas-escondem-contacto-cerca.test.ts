@@ -13,6 +13,64 @@ import { hangingTables, unprovenEntries } from "./helpers/cerca-de-contactos";
 const EXCEPTIONS: Record<string, string> = {
   "app/api/v1/cadencias/[id]/inscricoes/[inscricaoId]/route.ts DELETE":
     "asks negocioVisivel (the session) about the enrollment's deal before changing it",
+  "app/actions/ouvidoria/mudar-status-manifestacao.ts mudarStatusDaManifestacao":
+    "ombudsman access only (acessoDaOuvidoria), and reads the record with the session before writing",
+  "app/actions/settings/apagarDadosOperacionaisDaOrganizacao.ts apagarDadosOperacionaisDaOrganizacao":
+    "company admin only, with MFA",
+  "app/actions/settings/listarFerramentasMcpExternas.ts listarFerramentasMcpExternas":
+    "platform admin only; lists the tools of the company server",
+  "app/api/v1/agenda/enderecos/route.ts GET":
+    "a person reads with the session; the other branch is an API token, never restricted",
+  "app/api/v1/agenda/microsoft/calendarios/route.ts PATCH":
+    "changes only the caller's own calendar connection",
+  "app/api/v1/agenda/servicos/atualizar/route.ts POST":
+    "answers only whether the run finished; returns no contact data",
+  "app/api/v1/ai/cases/route.ts GET":
+    "the service key only reads the cases of conversations the session itself lists",
+  "app/api/v1/ai/followups/enrollments/route.ts GET":
+    "the list is read with the session; the service key only computes whether the caller may enrol",
+  "app/api/v1/channels/partner/templates/media/route.ts POST":
+    "stores the header image the caller uploads; reads no contact file",
+  "app/api/v1/channels/templates/media/route.ts POST":
+    "stores the header image the caller uploads; reads no contact file",
+  "app/api/v1/companies/[id]/contatos/route.ts POST":
+    "reads and writes with the session; the service key only undoes rows this request created",
+  "app/api/v1/contacts/compare/route.ts GET":
+    "the service key only reads candidates of contacts the session already read",
+  "app/api/v1/contacts/duplicates/route.ts GET":
+    "contacts are paged with the session; the service key only reads extra data of those ids",
+  "app/api/v1/contacts/import/agenda/route.ts POST":
+    "only creates new contacts; existing ones are skipped and not returned",
+  "app/api/v1/contacts/route.ts GET":
+    "the service key serves API tokens only, never restricted",
+  "app/api/v1/contacts/route.ts POST":
+    "the service key serves API tokens and undoes rows this request created",
+  "app/api/v1/hotelaria/entrada/[token]/route.ts POST":
+    "outside notice authenticated by a path token, with no signed-in person",
+  "app/api/v1/hotelaria/propriedades/[id]/route.ts GET":
+    "manager and above (abrirPorta)",
+  "app/api/v1/hotelaria/reservas/route.ts GET":
+    "a person reads the bookings with the session; the service key serves API tokens",
+  "app/api/v1/imports/route.ts POST":
+    "the service key checks the member and sets the owner of the contacts this batch created",
+  "app/api/v1/integrations/amigo/execute/route.ts POST":
+    "checks the contact with the session first",
+  "app/api/v1/integrations/amigo/links/route.ts GET":
+    "checks the contact with the session first",
+  "app/api/v1/integrations/amigo/links/route.ts POST":
+    "checks the contact with the session first",
+  "app/api/v1/leads/at-risk/route.ts GET":
+    "a person reads with the session; the other branch is an API token of manager and above",
+  "app/api/v1/leads/bulk/route.ts POST":
+    "reads and changes with the session; the service key only records events of those rows",
+  "app/api/v1/mcp-oauth/callback/[servidor]/route.ts GET":
+    "public OAuth return opened by the contact; the request row was written by the agent's own turn",
+  "app/api/v1/mensagens-agendadas/route.ts POST":
+    "reads the conversation with the session before writing",
+  "app/api/v1/proposals/route.ts POST":
+    "creates with the session; the service key only updates the proposal just created",
+  "app/app/settings/conversoes/page.tsx page":
+    "company admin only (ROLE_RANK check)",
   "app/api/v1/cold-call/resultado/route.ts POST": "reads the deal and the contact with the session first; 404 otherwise",
   "app/api/v1/contacts/[id]/avatar/route.ts GET": "reads the contact with the session first; 404 otherwise",
   "app/api/v1/contacts/[id]/crm-summary/route.ts GET": "reads the contact with the session first; 404 otherwise",
