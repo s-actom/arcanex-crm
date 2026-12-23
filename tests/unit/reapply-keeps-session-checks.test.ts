@@ -62,3 +62,9 @@ describe("re-applying the baseline keeps contacts readable", () => {
     }
   });
 });
+
+describe("the update applies the baseline as one transaction", () => {
+  it("never commits in the middle of the file", () => {
+    expect(sql.match(/^\s*commit\s*;/gim)).toBeNull();
+  });
+});
