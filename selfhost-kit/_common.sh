@@ -5139,6 +5139,16 @@ ensure_next_actions_key() {
   export NEXT_SERVER_ACTIONS_ENCRYPTION_KEY="$key"
 }
 
+# gravar_segredo_na_base <name> <value>: the statement goes by stdin, because an argument
+# shows in the process list. The output is dropped whole: an error of psql repeats the
+# statement, and the value with it.
+gravar_segredo_na_base() {
+  local aspa="'"
+  psql_run >/dev/null 2>&1 <<SQL
+insert into private.app_secrets (name, value) values ('$1', '${2//$aspa/$aspa$aspa}') on conflict (name) do update set value = excluded.value, updated_at = now();
+SQL
+}
+
 # Garante a chave de cifra dos segredos (webhooks/Nuvemshop) e a semeia no
 # banco (private.app_secrets, migration 0041). Idempotente: reusa a chave do
 # .env se existir (trocá-la invalidaria dados já cifrados); gera se ausente e
@@ -5159,8 +5169,7 @@ ensure_encryption_key() {
 
   # Semeia no banco — é de lá que as funções de cifra leem (Supabase não
   # permite configurar a chave via parâmetro de banco).
-  psql_run -c "insert into private.app_secrets (name, value) values ('nuvemshop_oauth_key', '${key}') on conflict (name) do update set value = excluded.value, updated_at = now();" \
-    >/dev/null 2>&1 \
+  gravar_segredo_na_base nuvemshop_oauth_key "$key" \
     && c_grn "$(t "✓ chave de cifra ativa no banco (segredos de webhook são guardados cifrados)")" \
     || c_ylw "$(t "⚠ não consegui semear a chave de cifra no banco — segredos de webhook não poderão ser salvos até rodar update.sh de novo.")"
 
@@ -5180,8 +5189,7 @@ ensure_encryption_key() {
   fi
   export CPF_ENCRYPTION_KEY="$cpf"
 
-  psql_run -c "insert into private.app_secrets (name, value) values ('cpf_key', '${cpf}') on conflict (name) do update set value = excluded.value, updated_at = now();" \
-    >/dev/null 2>&1 \
+  gravar_segredo_na_base cpf_key "$cpf" \
     && c_grn "$(t "✓ chave de cifra do CPF ativa no banco (contato com CPF é salvo cifrado)")" \
     || c_ylw "$(t "⚠ não consegui semear a chave de cifra do CPF no banco — o contato será salvo sem CPF até rodar update.sh de novo.")"
 }
