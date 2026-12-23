@@ -69,7 +69,7 @@ describe("apiTranscriptionProvider", () => {
 describe("idioma da transcrição", () => {
   it("sem idioma configurado, o corpo não leva campo de idioma (comportamento de sempre)", async () => {
     const corpo = await corpoEnviado({ apiKey: "sk-test" });
-    expect(corpo.get("model")).toBe("whisper-1");
+    expect(corpo.get("model")).toBe("gpt-transcribe");
     expect(corpo.has("language")).toBe(false);
     expect(corpo.has("languages[]")).toBe(false);
   });
@@ -97,16 +97,16 @@ describe("idioma da transcrição", () => {
     expect(idiomasDaTranscricao(undefined)).toEqual([]);
   });
 
-  it("o modelo em vigor é o do ambiente quando definido, senão whisper-1 — o mesmo para worker e tela", () => {
+  it("o modelo em vigor é o do ambiente quando definido, senão gpt-transcribe — o mesmo para worker e tela", () => {
     const semServico = { apiKey: undefined, baseUrl: undefined };
-    expect(modeloDeTranscricaoEmVigor({ ...semServico, model: undefined })).toBe("whisper-1");
-    expect(modeloDeTranscricaoEmVigor({ ...semServico, model: "  " })).toBe("whisper-1");
+    expect(modeloDeTranscricaoEmVigor({ ...semServico, model: undefined })).toBe("gpt-transcribe");
+    expect(modeloDeTranscricaoEmVigor({ ...semServico, model: "  " })).toBe("gpt-transcribe");
     expect(modeloDeTranscricaoEmVigor({ ...semServico, model: "gpt-transcribe" })).toBe("gpt-transcribe");
   });
 
-  it("modelo escrito para outro serviço (BASE_URL sem API_KEY) não vai para a OpenAI: vale whisper-1", () => {
+  it("modelo escrito para outro serviço (BASE_URL sem API_KEY) não vai para a OpenAI: vale gpt-transcribe", () => {
     const groq = "https://api.groq.com/openai/v1";
-    expect(modeloDeTranscricaoEmVigor({ model: "whisper-large-v3", apiKey: "", baseUrl: groq })).toBe("whisper-1");
+    expect(modeloDeTranscricaoEmVigor({ model: "whisper-large-v3", apiKey: "", baseUrl: groq })).toBe("gpt-transcribe");
     // Com a chave própria, o modelo vai ao serviço dele — e vale.
     expect(modeloDeTranscricaoEmVigor({ model: "whisper-large-v3", apiKey: "k", baseUrl: groq })).toBe(
       "whisper-large-v3",

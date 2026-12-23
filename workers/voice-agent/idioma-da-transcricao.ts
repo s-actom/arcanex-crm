@@ -41,3 +41,14 @@ export function idiomaDaTranscricao(locale: string | null | undefined): string {
   const servido = normalizarIdioma(primaria).toLowerCase().split("-")[0] ?? "";
   return CODIGOS_DO_WHISPER.has(servido) ? servido : IDIOMA_DE_RESERVA;
 }
+
+/**
+ * `session.audio.input.transcription`. `whisper-1` ends on 2027-02-26, so OpenAI gets
+ * `gpt-transcribe` (which takes a list). A service of the installation's own keeps what it had.
+ */
+export function transcricaoDaChamada(locale: string | null | undefined, servicoProprio: boolean) {
+  const idioma = idiomaDaTranscricao(locale);
+  return servicoProprio
+    ? { model: "whisper-1", language: idioma }
+    : { model: "gpt-transcribe", languages: [idioma] };
+}

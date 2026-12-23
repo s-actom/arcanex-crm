@@ -384,9 +384,12 @@ export function costCentsComDegrau(
 
 // US$ por minuto, só modelos cobrados por DURAÇÃO e só da OpenAI. Fonte:
 // https://developers.openai.com/api/docs/pricing, linha "Whisper | Transcription |
-// $0.006 / minute", conferida em 31/10/2026. `Map`, e não objeto, para que uma chave do
+// $0.006 / minute", conferida em 31/10/2026; `gpt-transcribe` $0.0045 em 23/12/2026. `Map`, e não objeto, para que uma chave do
 // protótipo (`constructor`) nunca case como modelo.
-const USD_POR_MINUTO_DE_AUDIO: ReadonlyMap<string, number> = new Map([['whisper-1', 0.006]]);
+const USD_POR_MINUTO_DE_AUDIO: ReadonlyMap<string, number> = new Map([
+  ['whisper-1', 0.006],
+  ['gpt-transcribe', 0.0045],
+]);
 
 /**
  * Custo em CENTS de uma transcrição cobrada por duração, ou null. Recebe `unknown` porque

@@ -347,7 +347,7 @@ describe("worker de mídia: chamada paga grava em llm_calls", () => {
       organization_id: "org1",
       purpose: PONTO_TRANSCRICAO_DE_AUDIO,
       provider: "openai",
-      model: "whisper-1",
+      model: "gpt-transcribe",
       input_tokens: 0,
       output_tokens: 0,
       cost_cents: null,
@@ -400,7 +400,7 @@ describe("worker de mídia: chamada paga grava em llm_calls", () => {
     expect(llmCallsInsertMock).toHaveBeenCalledTimes(1);
     expect(llmCallsInsertMock.mock.calls[0]![0]).toMatchObject({
       origem_da_escolha: "padrao_openai_compativel",
-      model: "whisper-1",
+      model: "gpt-transcribe",
       cost_cents: 0.3,
     });
   });

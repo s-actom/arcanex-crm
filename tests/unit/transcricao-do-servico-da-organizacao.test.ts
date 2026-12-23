@@ -215,10 +215,10 @@ describe("#4713 — controles: o que já funcionava continua no mesmo lugar", ()
 
     expect(decisao.origem).toBe("servico_da_instalacao");
     expect(decisao.recusas).toEqual([]);
-    expect(decisao.anuncio).toEqual({ provider: "openai", modelId: "whisper-1" });
+    expect(decisao.anuncio).toEqual({ provider: "openai", modelId: "gpt-transcribe" });
     await decisao.transcriber!.transcribe(Buffer.from("ogg"), "audio/ogg");
     expect(new URL(ultimaChamada().url).host).toBe("api.openai.com");
-    expect((ultimaChamada().init.body as FormData).get("language")).toBe("pt");
+    expect((ultimaChamada().init.body as FormData).get("languages[]")).toBe("pt");
   });
 
   it("(e) o ElevenLabs (Scribe) continua sendo o degrau 0 — inclusive contra o serviço novo", async () => {

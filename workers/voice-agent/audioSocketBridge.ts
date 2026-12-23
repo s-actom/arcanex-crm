@@ -30,9 +30,9 @@ import WebSocket from "ws";
 import type { Socket } from "node:net";
 import { pcm16ToUlaw, ulawToPcm16 } from "@/lib/voip/ulaw";
 import { somarUsoDaResposta, usoVazio, type UsoDaSessao } from "./uso-da-sessao";
-import { sessaoDeVoz } from "./destino-da-voz";
+import { destinoProprio, sessaoDeVoz } from "./destino-da-voz";
 import { esperaDaVez } from "./espera-da-vez";
-import { idiomaDaTranscricao } from "./idioma-da-transcricao";
+import { transcricaoDaChamada } from "./idioma-da-transcricao";
 import { QUADRO_DE_SILENCIO } from "./linha-viva";
 import {
   AVISO_DESPEDIR,
@@ -52,7 +52,7 @@ import type { AgendaDaVoz, PreparoDaVoz } from "./agenda-da-voz";
 // e quem copia o exemplo receberia a string vazia no lugar do padrão — o nome
 // do modelo iria vazio para a API. Vazio (ou só espaço) conta como ausente,
 // mesma regra de `graphVersion()` em lib/graph-version.ts.
-const REALTIME_MODEL_FALLBACK = process.env.OPENAI_REALTIME_MODEL?.trim() || "gpt-realtime";
+const REALTIME_MODEL_FALLBACK = process.env.OPENAI_REALTIME_MODEL?.trim() || "gpt-realtime-2.1";
 
 // Quanto esperar antes de responder (ver ./espera-da-vez.ts). Padrão "low".
 const ESPERA_DA_VEZ = esperaDaVez(process.env.VOICE_VAD_EAGERNESS);
@@ -612,10 +612,7 @@ export class AudioSocketCallBridge {
                 // o idioma fixado é o ATIVO da organização (#6030), com
                 // português como reserva quando o locale falta ou é
                 // desconhecido (ver ./idioma-da-transcricao.ts).
-                transcription: {
-                  model: "whisper-1",
-                  language: idiomaDaTranscricao(this.ctx.locale),
-                },
+                transcription: transcricaoDaChamada(this.ctx.locale, destinoProprio() !== null),
               },
               output: {
                 format: { type: "audio/pcmu" },

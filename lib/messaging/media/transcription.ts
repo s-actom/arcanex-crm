@@ -4,6 +4,8 @@
  * modelo de chat (camada universal). Um backend mlx-whisper local implementa a
  * mesma interface para self-host em Apple Silicon (fora deste MVP).
  */
+import { fimAnunciado } from "@/lib/ai/modelos-com-fim";
+import { logger } from "@/lib/logger";
 import { custoDeAudioCents, type TokenUsage } from "@/lib/agent-engine/edge/llm/pricing";
 
 export interface TranscriptionProvider {
@@ -91,11 +93,16 @@ export class TranscriptionTooLargeError extends Error {
 }
 
 const DEFAULT_BASE = "https://api.openai.com";
-const DEFAULT_MODEL = "whisper-1";
+const DEFAULT_MODEL = "gpt-transcribe";
+/** A compatible service at another address keeps receiving the name it always got. */
+const DEFAULT_MODEL_FORA_DA_OPENAI = "whisper-1";
+
+const naOpenAi = (baseUrl: string | undefined) =>
+  ["", DEFAULT_BASE].includes((baseUrl ?? "").trim().replace(/\/+$/, "").replace(/\/v1$/, ""));
 
 /**
  * O modelo que transcreve de verdade: o de `TRANSCRIPTION_MODEL` quando a
- * instalação o define, senão `whisper-1`. Uma função só para o worker (que
+ * instalação o define, senão o padrão. Uma função só para o worker (que
  * transcreve) e a tela de Provedores (que ANUNCIA o modelo) — duas leituras
  * separadas fariam a tela dizer `whisper-1` com outro modelo em uso.
  *
@@ -103,7 +110,7 @@ const DEFAULT_MODEL = "whisper-1";
  * modelo do `.env` foi escrito para OUTRO serviço (o exemplo do `.env.example`
  * é `whisper-large-v3`, do Groq), e a chamada vai à OpenAI com a chave da
  * organização: pedir esse modelo lá quebraria no update uma transcrição que
- * funciona com `whisper-1`. Nesse caso vale `whisper-1`, como antes.
+ * funciona. Nesse caso vale o padrão da OpenAI.
  */
 export function modeloDeTranscricaoEmVigor(doAmbiente: {
   model: string | undefined;
@@ -111,8 +118,10 @@ export function modeloDeTranscricaoEmVigor(doAmbiente: {
   baseUrl: string | undefined;
 }): string {
   const m = (doAmbiente.model ?? "").trim();
-  const modeloDeOutroServico = (doAmbiente.baseUrl ?? "").trim() !== "" && (doAmbiente.apiKey ?? "").trim() === "";
-  return m === "" || modeloDeOutroServico ? DEFAULT_MODEL : m;
+  const semChaveDoServico = (doAmbiente.apiKey ?? "").trim() === "";
+  if (semChaveDoServico) return m === "" || (doAmbiente.baseUrl ?? "").trim() !== "" ? DEFAULT_MODEL : m;
+  if (m !== "") return m;
+  return naOpenAi(doAmbiente.baseUrl) ? DEFAULT_MODEL : DEFAULT_MODEL_FORA_DA_OPENAI;
 }
 
 /**
@@ -157,7 +166,8 @@ export function apiTranscriptionProvider(
 ): TranscriptionProvider {
   const rawBase = (creds.baseUrl ?? DEFAULT_BASE).trim().replace(/\/+$/, "");
   const base = rawBase.replace(/\/v1$/, "");
-  const model = creds.model ?? DEFAULT_MODEL;
+  const model = creds.model ?? (naOpenAi(creds.baseUrl) ? DEFAULT_MODEL : DEFAULT_MODEL_FORA_DA_OPENAI);
+  const fim = naOpenAi(creds.baseUrl) ? fimAnunciado(model) : null;
   const transcrever = async (audio: Buffer, mime: string) => {
     if (creds.maxAudioBytes !== undefined && audio.byteLength > creds.maxAudioBytes) {
       throw new TranscriptionTooLargeError(creds.maxAudioBytes);
@@ -169,6 +179,7 @@ export function apiTranscriptionProvider(
       new Blob([new Uint8Array(audio)], { type: mime.split(";")[0]!.trim() }),
       `audio.${extFor(mime)}`,
     );
+    if (fim) logger.warn("transcription model has an announced shutdown date", { model, shutdown: fim });
     for (const [campo, valor] of camposDeIdioma(model, creds.languages ?? [])) form.append(campo, valor);
     const res = await fetchImpl(`${base}/v1/audio/transcriptions`, {
       method: "POST",

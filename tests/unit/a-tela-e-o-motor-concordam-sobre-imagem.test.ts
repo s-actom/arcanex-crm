@@ -168,7 +168,7 @@ describe("a tela e o motor concordam sobre quem OUVE o áudio", () => {
     const escada = await comChaveOpenai();
     expect(escada.origem).toBe("padrao_openai_compativel");
     const d = tela(escada);
-    expect(d.modelId).toBe("whisper-1");
+    expect(d.modelId).toBe("gpt-transcribe");
     expect(d.modelId).toBe(escada.anuncio.modelId);
   });
 
@@ -243,7 +243,7 @@ describe("ponto FIXO anuncia o que ele mesmo usa", () => {
       padraoDaOrganizacao: { provider: "anthropic", defaultModel: "claude-sonnet-5" },
       transcricao: await comChaveOpenai(),
     });
-    expect(d.modelId).toBe("whisper-1");
+    expect(d.modelId).toBe("gpt-transcribe");
     expect(d.modelId, "a escolha do painel entrou no ponto fixo").not.toBe("gpt-5.6-sol");
   });
 
