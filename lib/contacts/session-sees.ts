@@ -43,7 +43,9 @@ async function restrictedSession(caller: Caller): Promise<SupabaseClient | null>
     return session;
   }
   const scope = (data ?? []) as Array<{ organization_id: string; org_wide_read: boolean }>;
-  return scope.some((s) => s.organization_id === caller.organizationId && !s.org_wide_read) ? session : null;
+  // Only a row for THIS company saying it reads everything lifts the question. An empty answer (seller
+  // removed, role still cached) keeps it.
+  return scope.some((s) => s.organization_id === caller.organizationId && s.org_wide_read) ? null : session;
 }
 
 /** True only for a session the option restricts. For lists that would otherwise read ids for nothing. */

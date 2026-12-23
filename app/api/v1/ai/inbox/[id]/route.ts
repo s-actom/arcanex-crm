@@ -16,9 +16,8 @@ import {
   SEM_AVISOS_DE_ADMINISTRACAO,
   veAvisosDeAdministracao,
 } from "@/lib/ai/inbox-destino";
-import { hiddenNotices, type NoticeRef } from "@/lib/ai/inbox-escondidos";
 import { requireRole } from "@/lib/auth/require-role";
-import { isRestricted } from "@/lib/contacts/session-sees";
+import { sessionSees } from "@/lib/contacts/session-sees";
 import { escreveComoPlatformAdmin } from "@/lib/auth/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -59,19 +58,11 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     });
   }
 
-  const admin = createAdminClient();
-  const caller = { organizationId: org.orgId, role: org.role };
-  if (await isRestricted(caller)) {
-    const { data: aviso } = await admin
-      .from("agent_inbox_items")
-      .select("id, ref_kind, ref_id")
-      .eq("organization_id", org.orgId)
-      .eq("id", id)
-      .maybeSingle();
-    if (!aviso || (await hiddenNotices(caller, [aviso as NoticeRef])).size > 0) {
-      return fail("not_found", t("Aviso não encontrado nesta organização."), 404, { requestId });
-    }
+  // The service key below skips the notice's own rule (9847), so the session is asked first.
+  if (!(await sessionSees({ organizationId: org.orgId, role: org.role }, "agent_inbox_items", id))) {
+    return fail("not_found", t("Aviso não encontrado nesta organização."), 404, { requestId });
   }
+  const admin = createAdminClient();
   let alteracao = admin
     .from("agent_inbox_items")
     .update({ status: parsed.data.status })

@@ -179,49 +179,76 @@ describe("the Central", () => {
     return (await res.json()).data as { items: Array<{ id: string }>; open_count: number };
   };
 
-  // The table rule shows the notice (it does not cover proposals); the proposal itself is hidden.
-  it("does not list or count a notice about a hidden record", async () => {
+  const outros = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ ...aviso("contact"), id: `99999999-0000-4000-8000-${String(i).padStart(12, "0")}` }));
+  const patch = async () =>
+    (await import("@/app/api/v1/ai/inbox/[id]/route")).PATCH(
+      new NextRequest("http://localhost/x", { method: "PATCH", body: '{"status":"resolved"}' }),
+      { params: Promise.resolve({ id: AVISO }) },
+    );
+  const fecharTodos = async () => (await import("@/app/api/v1/ai/inbox/resolve-all/route")).POST();
+
+  // The notices table carries the rule itself (9847): the session is asked about the notice, not about its record.
+  it("does not list or count a notice the session does not see", async () => {
     mundo.admin.agent_inbox_items = [aviso("proposal")];
-    mundo.session.agent_inbox_items = [aviso("proposal")];
     await expect(listar()).resolves.toMatchObject({ items: [], open_count: 0 });
   });
 
-  it("does not list a notice the table rule hides", async () => {
-    mundo.admin.agent_inbox_items = [aviso("contact")];
-    mundo.session.contacts = [{ id: ID }];
-    await expect(listar()).resolves.toMatchObject({ items: [] });
-  });
-
-  it("lists it for who sees it, and with the option off", async () => {
-    mundo.admin.agent_inbox_items = [aviso("proposal")];
-    mundo.session.agent_inbox_items = [aviso("proposal")];
-    mundo.session.crm_proposals = [{ id: ID }];
-    expect((await listar()).items).toHaveLength(1);
-    mundo.reset();
+  it("lists everything with the option off", async () => {
     mundo.restricted = false;
     mundo.admin.agent_inbox_items = [aviso("proposal")];
     expect((await listar()).items).toHaveLength(1);
   });
 
-  it("does not close a hidden notice", async () => {
-    mundo.admin.agent_inbox_items = [aviso("proposal")];
-    mundo.session.agent_inbox_items = [aviso("proposal")];
-    const res = await (
-      await import("@/app/api/v1/ai/inbox/[id]/route")
-    ).PATCH(new NextRequest("http://localhost/x", { method: "PATCH", body: '{"status":"resolved"}' }), {
-      params: Promise.resolve({ id: AVISO }),
-    });
-    expect(res.status).toBe(404);
-    expect(mundo.calls.filter((c) => c.op === "update")).toEqual([]);
+  it("lists a notice the session sees whose conversation it does not (unassigned conversation)", async () => {
+    mundo.admin.agent_inbox_items = [aviso("conversation")];
+    mundo.session.agent_inbox_items = [aviso("conversation")];
+    await expect(listar()).resolves.toMatchObject({ items: [{ id: AVISO }], open_count: 1 });
   });
 
-  it("closing all leaves the hidden ones open", async () => {
+  it("applies the limit after the rule, and counts beyond it", async () => {
+    mundo.admin.agent_inbox_items = [...outros(60), aviso("contact")];
+    mundo.session.agent_inbox_items = [aviso("contact")];
+    const res = await chamar("@/app/api/v1/ai/inbox/route", "GET", undefined, "?status=all&limit=50");
+    await expect(res.json()).resolves.toMatchObject({ data: { items: [{ id: AVISO }], open_count: 1 } });
+  });
+
+  it("does not close a hidden notice", async () => {
     mundo.admin.agent_inbox_items = [aviso("proposal")];
-    mundo.session.agent_inbox_items = [aviso("proposal")];
-    const { POST } = await import("@/app/api/v1/ai/inbox/resolve-all/route");
-    expect((await POST()).status).toBe(200);
-    const update = mundo.calls.find((c) => c.op === "update")!;
-    expect(update.filters).toContainEqual(["not", "id", "in"]);
+    expect((await patch()).status).toBe(404);
+    expect(mundo.updates).toEqual([]);
+  });
+
+  it("closing all closes what the session sees, in batches, and nothing else", async () => {
+    const meus = outros(250);
+    mundo.admin.agent_inbox_items = [aviso("contact"), ...meus];
+    mundo.session.agent_inbox_items = meus.map((m) => ({ ...m }));
+    const res = await fecharTodos();
+    await expect(res.json()).resolves.toMatchObject({ data: { resolved_count: 250 } });
+    expect(Math.max(...mundo.updates.map((u) => u.length))).toBeLessThanOrEqual(100);
+    expect(mundo.updates.flat()).not.toContain(AVISO);
+  });
+
+  it("closing all stops when the session read fails: nothing is closed", async () => {
+    mundo.admin.agent_inbox_items = [aviso("contact")];
+    mundo.readError.agent_inbox_items = { code: "XX000", message: "boom" };
+    expect((await fecharTodos()).status).toBe(500);
+    expect(mundo.updates).toEqual([]);
+  });
+});
+
+describe("when the scope does not say the seller sees everything, the session is asked", () => {
+  const OUTRA = "55555555-5555-4555-8555-555555555555";
+  it.each([
+    ["the scope cannot be read", { data: null, error: { code: "XX000", message: "boom" } }],
+    ["the scope is empty (seller removed, role still cached)", { data: [], error: null }],
+    ["the wide read belongs to another company", { data: [{ organization_id: OUTRA, org_wide_read: true }], error: null }],
+  ])("%s", async (_caso, scope) => {
+    mundo.scope = scope;
+    mundo.admin.crm_proposals = [{ id: ID, organization_id: ORG }];
+    const res = await chamar("@/app/api/v1/proposals/[id]/previa/route", "GET");
+    expect(res.status).toBe(404);
+    expect(mundo.adminCalls()).toEqual([]);
   });
 });
 

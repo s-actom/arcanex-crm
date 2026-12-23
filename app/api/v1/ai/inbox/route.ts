@@ -11,7 +11,6 @@ import { type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { ok, fail } from "@/lib/api/wrappers";
-import { hiddenNotices, type NoticeRef } from "@/lib/ai/inbox-escondidos";
 import { isRestricted } from "@/lib/contacts/session-sees";
 import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -59,8 +58,12 @@ export async function GET(req: NextRequest): Promise<Response> {
   const { status, limit } = parsed.data;
 
   const admin = createAdminClient();
+  // A restricted seller reads the notices with the session: the table carries the rule (9847), so the
+  // limit and the count apply after it.
+  const restrito = await isRestricted({ organizationId: org.orgId, role: org.role });
+  const avisos = restrito ? await createClient() : admin;
   const buscar = (severity?: (typeof GRAVIDADES)[number]) => {
-    let query = admin
+    let query = avisos
       .from("agent_inbox_items")
       .select("id, kind, severity, title, body, ref_kind, ref_id, negocios, status, created_at")
       .eq("organization_id", org.orgId)
@@ -82,34 +85,16 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (resultados.some((r) => r.error)) {
     return fail("internal_error", t("Falha ao carregar os avisos."), 500, { requestId });
   }
-  const lidos = resultados.flatMap((r) => r.data ?? []).slice(0, limit);
-  const caller = { organizationId: org.orgId, role: org.role };
-  const restrito = await isRestricted(caller);
-  const escondidos = restrito ? await hiddenNotices(caller, lidos as NoticeRef[]) : new Set<string>();
-  const data = lidos.filter((i) => !escondidos.has(i.id));
+  const data = resultados.flatMap((r) => r.data ?? []).slice(0, limit);
 
-  let contagem = admin
+  let contagem = avisos
     .from("agent_inbox_items")
     .select("id", { count: "exact", head: true })
     .eq("organization_id", org.orgId)
     .or(visivel)
     .eq("status", "open");
   if (!administra) contagem = contagem.or(SEM_AVISOS_DE_ADMINISTRACAO);
-  let { count: openCount } = await contagem;
-  if (restrito) {
-    // The badge counts what the list would show. ponytail: the first 1000 open notices.
-    let abertos = admin
-      .from("agent_inbox_items")
-      .select("id, ref_kind, ref_id")
-      .eq("organization_id", org.orgId)
-      .or(visivel)
-      .eq("status", "open")
-      .limit(1000);
-    if (!administra) abertos = abertos.or(SEM_AVISOS_DE_ADMINISTRACAO);
-    const { data: linhas } = await abertos;
-    const fora = await hiddenNotices(caller, (linhas ?? []) as NoticeRef[]);
-    openCount = (linhas ?? []).length - fora.size;
-  }
+  const { count: openCount } = await contagem;
 
   // Um client autenticado para as duas leituras da sessão: destino e negócio.
   const leitor = await createClient();
