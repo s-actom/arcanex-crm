@@ -151,9 +151,6 @@ PAR_VAPID_CRIADO=""
 PAR_LIGADO_AGORA=""
 completar_par_vapid .env
 
-# ── 0++. O consentimento de telemetria de quem já disse "sim" (#4936) ───────
-# No-op since an empty SENTRY_DSN stays empty (telemetry off); see _common.sh.
-migrar_consentimento_de_telemetria .env
 subir_para_ler_o_par() {
   [ -n "$PAR_VAPID_CRIADO" ] || return 0
   if acesso_pendente; then return 0; fi

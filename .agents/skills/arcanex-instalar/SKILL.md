@@ -136,9 +136,9 @@ Se precisar do modo sem perguntas (`--yes` com `.env` pronto), duas armadilhas m
   `.env.selfhost.example` — elas apontam para o canal móvel `stable`, e a instalação deve ficar
   presa a uma versão numerada. Deixe ausentes; o instalador põe a última versão publicada.
 - telemetria não é consentida por automação: se `SENTRY_DSN` estiver ausente, `--yes` grava
-  `SENTRY_DSN=off`. Não há Sentry do projeto: para ligar, escreva o DSN do Sentry de quem opera em `SENTRY_DSN` no `.env`
-  antes de rodar — o campo VAZIO significa **desligado** (issue #4936), e a escolha registrada é
-  preservada nas reexecuções (o `update.sh` converte sozinho o vazio de quem aceitou antes).
+  `SENTRY_DSN=off`. Não existe destino por omissão: para ligar, escreva o DSN do Sentry de quem opera em `SENTRY_DSN` no `.env`
+  antes de rodar — o campo VAZIO significa **desligado**, e a escolha registrada é
+  preservada nas reexecuções e nas atualizações.
 
 A chave de IA é **opcional** (issue #670, resolvida): dá para instalar sem conta em provedor de IA
 e cadastrar depois em IA › Credenciais — a tela final da instalação lembra quem pulou, com o

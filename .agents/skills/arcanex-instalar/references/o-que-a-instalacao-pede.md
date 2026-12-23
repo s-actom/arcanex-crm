@@ -39,7 +39,7 @@ projeto** e preenche as quatro sozinho (`selfhost-kit/supabase-provision.sh`).
 | `APP_ACCENT_HEX` (ex. `#7a5cd6`) | a cor do produto (verde) na tela e nos e-mails |
 | `SUPPORT_EMAIL` | a tela de "conta suspensa" fica sem endereço de contato |
 | `RESEND_API_KEY` + `RESEND_FROM_EMAIL` | envio de e-mail **desligado**: o convite mostra o link de aceite na própria tela; o export de LGPD fica pendente. O remetente precisa ser de um domínio **verificado** na Resend, senão toda tentativa falha com mensagem opaca |
-| Telemetria (`s/N`, padrão **não enviar**) | só erros, com CPF/telefone/e-mail redigidos, sem replay. `--yes` → não envia (`SENTRY_DSN=off`). Para aceitar o Sentry do projeto: `SENTRY_DSN=comunidade` — o campo vazio significa **desligado** (issue #4936) |
+| Telemetria (DSN do Sentry de quem opera; Enter = **desligada**) | relatórios de erro com CPF/telefone/e-mail redigidos, medições de desempenho e, quando há um erro, uma gravação mascarada dos instantes anteriores. Sem gravação contínua. `--yes` → não envia (`SENTRY_DSN=off`); o campo vazio também significa **desligada** |
 
 ## O que o instalador gera sozinho (não peça)
 

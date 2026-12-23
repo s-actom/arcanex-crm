@@ -108,10 +108,9 @@ WAHA_KEY_HASH=$(echo -n "$WAHA_KEY" | sha512sum | awk '{print $1}')
 # Até aqui este instalador gravava `SENTRY_DSN=` VAZIO no .env.local: a chave
 # existia, `load_env` a marcava como definida e ninguém era perguntado. Desde a
 # mudança do padrão, vazio significa DESLIGADO — então gravar vazio é o pior dos
-# dois mundos: parece consentimento e não envia nada. Quem responde "sim" leva o
-# token `comunidade`, que lib/sentry/dsn.ts resolve para o Sentry do projeto;
-# quem diz "não" — ou roda isto sem terminal, num provisionamento automático —
-# leva `off`, escrito com todas as letras.
+# dois mundos: parece consentimento e não envia nada. Quem informa o DSN do
+# próprio Sentry leva esse DSN; quem não informa — ou roda isto sem terminal, num
+# provisionamento automático — leva `off`, escrito com todas as letras.
 SENTRY_ESCOLHIDO="${SENTRY_DSN:-}"
 if [ -z "$SENTRY_ESCOLHIDO" ]; then
   if [ -t 0 ]; then

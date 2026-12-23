@@ -1,6 +1,4 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -17,46 +15,6 @@ function linhasAtivasDaChave(texto: string, chave: string): string[] {
     .split("\n")
     .map((linha) => linha.trim())
     .filter((linha) => linha.startsWith(`${chave}=`));
-}
-
-/**
- * Roda a conversão de VERDADE, num `.env` de mentira, com a função real de
- * `_common.sh`. Ler o fonte e procurar uma string provaria que a linha existe,
- * não que ela converte — e converter SÓ o caso que interessa é o trabalho todo
- * desta função: chave ausente, `off`, DSN próprio e chave vazia não se
- * distinguem por grep.
- */
-function migrar(conteudo: string, chamada = 'migrar_consentimento_de_telemetria "$1"'): string {
-  const dir = mkdtempSync(join(tmpdir(), "telemetria-4936-"));
-  const env = join(dir, ".env");
-  writeFileSync(env, conteudo);
-  try {
-    execFileSync(
-      "bash",
-      [
-        "-c",
-        `source selfhost-kit/_common.sh; ${chamada}`,
-        "_",
-        env,
-      ],
-      { cwd: RAIZ, stdio: "pipe", timeout: 60_000 },
-    );
-    return readFileSync(env, "utf8");
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-function valorDeSentryDsn(conteudo: string): string {
-  const linhas = conteudo
-    .split("\n")
-    .filter((linha) => /^[ \t]*(export[ \t]+)?SENTRY_DSN=/.test(linha));
-  if (linhas.length === 0) return "(ausente)";
-  const ultima = linhas[linhas.length - 1] ?? "";
-  return ultima
-    .replace(/^[ \t]*(export[ \t]+)?SENTRY_DSN=/, "")
-    .trim()
-    .replace(/^["']|["']$/g, "");
 }
 
 describe("consentimento de telemetria no primeiro install", () => {
@@ -99,64 +57,38 @@ describe("consentimento de telemetria no primeiro install", () => {
   });
 });
 
-describe("a atualização preserva o consentimento de quem já havia aceitado", () => {
-  it("o update.sh chama a conversão antes de qualquer saída de 'nada a atualizar'", () => {
-    const linhas = update.split("\n");
-    const chamada = linhas.findIndex(
-      (linha) => linha.trim() === "migrar_consentimento_de_telemetria .env",
-    );
-    // As saídas de "já está na versão mais recente" morrem sem passar pelo
-    // `up -d`: se a chamada ficar depois delas, quem está em dia — o caso mais
-    // comum de quem atualiza — nunca é convertido.
-    //
-    // A régua é a SAÍDA (a mensagem + o `exit 0` que vem com ela), e não o
-    // primeiro `exit 0` do arquivo: há funções no topo que saem com 0 de
-    // propósito (recusa pelo cadeado, por exemplo) e elas não têm nada a ver
-    // com "não há o que atualizar". Medir por `exit 0` reprovava só por causa
-    // de uma delas definida acima.
-    const saidaNadaAAtualizar = linhas.findIndex((linha) => linha.includes("Nada a atualizar."));
-    expect(chamada).toBeGreaterThan(0);
-    // No TOPO do script (sem indentação): dentro de função, a conversão só
-    // rodaria para quem chamasse aquela função.
-    expect(linhas[chamada], "a conversão ficou dentro de uma função").toBe(
-      "migrar_consentimento_de_telemetria .env",
-    );
-    expect(saidaNadaAAtualizar).toBeGreaterThan(chamada);
-  });
-
-  it("an empty SENTRY_DSN stays empty: the app reads it as telemetry off and rejects `comunidade`", () => {
-    for (const env of ['APP_NAME="Loja"\nSENTRY_DSN=""\n', "SENTRY_DSN=\n", 'export SENTRY_DSN=""\n']) {
-      expect(migrar(env)).toBe(env);
-    }
-    const viaUpdate = 'VAPID_PUBLIC_KEY="pub"\nVAPID_PRIVATE_KEY="priv"\nSENTRY_DSN=""\n';
-    expect(valorDeSentryDsn(migrar(viaUpdate, 'gravar_imagens "$1" 9.9.9'))).toBe("");
-  });
-
-  it("leaves what is already written alone: `comunidade`, `off`, an own DSN, no key", () => {
-    for (const env of [
-      "SENTRY_DSN=comunidade\n",
-      "SENTRY_DSN=off\n",
-      "SENTRY_DSN=https://abc123@o0.ingest.sentry.io/42\n",
-      'APP_NAME="Loja"\n',
-    ]) {
-      expect(migrar(env)).toBe(env);
+describe("nothing converts an empty SENTRY_DSN into a token the app rejects", () => {
+  it("the kit no longer carries the conversion", () => {
+    const common = readFileSync(join(RAIZ, "selfhost-kit/_common.sh"), "utf8");
+    for (const script of [install, update, common]) {
+      expect(script).not.toContain("consentimento_de_telemetria");
     }
   });
 
-  it("a linha comentada do template não é a chave declarada", () => {
-    const comentada = '# SENTRY_DSN=\nAPP_NAME="Loja"\n';
-    expect(migrar(comentada)).toBe(comentada);
+  // Every place an operator or an assistant reads installation instructions from.
+  it.each([
+    ".env.selfhost.example",
+    ".agents/skills/arcanex-instalar/SKILL.md",
+    ".claude/skills/arcanex-instalar/SKILL.md",
+    ".agents/skills/arcanex-instalar/references/o-que-a-instalacao-pede.md",
+    ".claude/skills/arcanex-instalar/references/o-que-a-instalacao-pede.md",
+    "ubuntu-local-installer.sh",
+    "selfhost-kit/install.sh",
+    "scripts/gerar-env-e2e.sh",
+    "workers/agent-worker/main.ts",
+    ".github/workflows/e2e.yml",
+  ])("%s does not send anyone to the community Sentry", (file) => {
+    expect(readFileSync(join(RAIZ, file), "utf8")).not.toMatch(
+      /SENTRY_DSN=comunidade|Sentry da comunidade|DSN da comunidade|Sentry do projeto/,
+    );
   });
-});
 
-describe("a marca do install.sh", () => {
-  it("o install.sh cria a marca logo depois de escrever o .env", () => {
-    const linhas = install.split("\n");
-    const fecho = linhas.findIndex((l) => l.trim() === "} > .env");
-    const marca = linhas.findIndex((l) => l.trim() === "marcar_consentimento_de_telemetria .env.consentimento-de-telemetria");
-    expect(fecho).toBeGreaterThan(-1);
-    expect(marca).toBeGreaterThan(fecho);
-    expect(marca - fecho).toBeLessThan(8);
+  it("the .claude and .agents copies of the installation skill are the same text", () => {
+    for (const file of ["SKILL.md", "references/o-que-a-instalacao-pede.md"]) {
+      expect(readFileSync(join(RAIZ, ".claude/skills/arcanex-instalar", file), "utf8")).toBe(
+        readFileSync(join(RAIZ, ".agents/skills/arcanex-instalar", file), "utf8"),
+      );
+    }
   });
 });
 
