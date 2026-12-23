@@ -24,7 +24,7 @@ const APAGAR = [
   "ai_invocations.response_blob_path", "ai_reply_drafts.approved_body", "ai_reply_drafts.edited_body",
   "ai_reply_drafts.error_code", "ai_reply_drafts.feedback", "ai_reply_drafts.original_body",
   "ai_reply_drafts.proposals", "ai_reply_drafts.status", "ai_reply_drafts.trace",
-  "ai_router_decisions.motivo", "api_audit_log.resource_type", "automation_rule_runs.actions_result",
+  "api_audit_log.resource_type", "automation_rule_runs.actions_result",
   "automation_rule_runs.error", "before_send_traces.trace", "calendar_appointment_outlook.conflict_details",
   "calendar_appointment_outlook.last_error", "calendar_appointments.cancellation_reason",
   "calendar_appointments.description", "calendar_appointments.google_base_projection",
@@ -55,10 +55,10 @@ const APAGAR = [
   "contacts.phone_label", "contacts.phone_number", "contacts.phone_type", "contacts.phone_whatsapp",
   "contacts.social_identity", "contacts.source", "contacts.source_metadata", "contacts.state",
   "contacts.street", "contacts.tags", "contacts.wa_identity", "contacts.wa_lid", "contacts.zip_code",
-  "contato_mcp_credenciais.access_token_encrypted", "contato_mcp_credenciais.access_token_iv",
-  "contato_mcp_credenciais.access_token_tag", "contato_mcp_credenciais.escopos",
-  "contato_mcp_credenciais.refresh_token_encrypted", "contato_mcp_credenciais.refresh_token_iv",
-  "contato_mcp_credenciais.refresh_token_tag", "conversation_assignment_events.reason",
+ 
+ 
+ 
+ 
   "conversation_drafts.body", "conversation_drafts.source", "conversation_notes.body",
   "conversation_notes.media_mime", "conversation_notes.media_storage_path", "conversations.active_intent",
   "conversations.last_handoff_reason", "conversations.last_message_preview", "conversations.metadata",
@@ -75,8 +75,8 @@ const APAGAR = [
   "crm_proposals.pagamento", "crm_proposals.pdf_path", "crm_proposals.rendered_snapshot",
   "crm_proposals.resumo_comercial", "crm_proposals.secoes_editadas", "crm_proposals.template_snapshot",
   "crm_proposals.titulo", "crm_proposals.ultima_falha_envio", "crm_proposals.version_reason",
-  "crm_tasks.description", "crm_tasks.prazo_motivo", "crm_tasks.title", "cron_jobs.last_error",
-  "cron_jobs.payload", "demandas.assunto", "demandas.desfecho", "demandas.proximo_passo",
+  "crm_tasks.description", "crm_tasks.title", "cron_jobs.last_error",
+  "cron_jobs.payload", "demandas.assunto", "demandas.proximo_passo",
   "entregas_de_aviso_de_caso.erro_detalhe", "event_log.entity_kind", "event_log.last_error",
   "event_log.metadata", "event_log.payload", "financial_entries.currency", "financial_entries.description",
   "financial_entries.direction", "financial_entries.origin", "financial_entries.status",
@@ -218,6 +218,12 @@ const MANTER: Record<string, string[]> = {
     "meta_ads_click_refs.utm",
     // Campaign keys; `fbc`/`fbp` are removed by the 9681 triggers.
     "meta_ads_click_refs.query_raw", "webhook_lead_captures.origin", "webhook_lead_captures.source_name",
+  ],
+  "closed list enforced by a database CHECK": [
+    "ai_router_decisions.motivo", "conversation_assignment_events.reason", "crm_tasks.prazo_motivo", "demandas.desfecho",
+  ],
+  "revoked at the provider, then deleted by the sweeper (fn_mcp_oauth_anonimizar)": [
+    "contato_mcp_credenciais.access_token_encrypted", "contato_mcp_credenciais.access_token_iv", "contato_mcp_credenciais.access_token_tag", "contato_mcp_credenciais.escopos", "contato_mcp_credenciais.refresh_token_encrypted", "contato_mcp_credenciais.refresh_token_iv", "contato_mcp_credenciais.refresh_token_tag",
   ],
   "irreversible digest or salt": [
     "calendar_appointment_outlook.base_guest_hash", "calendar_appointment_outlook.base_text_hash",

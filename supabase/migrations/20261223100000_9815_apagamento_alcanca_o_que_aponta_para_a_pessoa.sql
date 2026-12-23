@@ -148,13 +148,19 @@ begin
   where organization_id = p_org and id = any (v_negocios);
 
   update crm_lead_activities set
-    payload = '{}'::jsonb, metadata = '{}'::jsonb, evidence = null, reason = null
+    payload = '{}'::jsonb, metadata = '{}'::jsonb, reason = null,
+    -- An AI activity must keep the ids that prove it (ai_needs_evidence).
+    evidence = case when evidence is null then null else jsonb_strip_nulls(jsonb_build_object(
+      'run_ids', evidence -> 'run_ids', 'trace_ids', evidence -> 'trace_ids',
+      'llm_call_ids', evidence -> 'llm_call_ids')) end
   where organization_id = p_org and (contact_id = p_contato or lead_id = any (v_negocios));
   update crm_lead_links set metadata = '{}'::jsonb
   where organization_id = p_org and lead_id = any (v_negocios);
   update crm_lead_reactivations set draft = null
   where organization_id = p_org and lead_id = any (v_negocios);
-  update crm_lead_scores set ai_probability_reason = null, ai_probability_evidence = '{}'::jsonb
+  -- The score is derived from what the person wrote; it cannot exist without its reason.
+  update crm_lead_scores set ai_probability = null, ai_probability_band = null,
+    ai_probability_reason = null, ai_probability_evidence = '{}'::jsonb
   where organization_id = p_org and lead_id = any (v_negocios);
   update lead_field_proposals set
     trecho = p_rotulo, valor_proposto = null, valor_anterior = null, motivo_recusa = null
@@ -195,7 +201,7 @@ begin
 
   -- Tasks: of the person, or of a deal of the person (title is free text).
   update crm_tasks set
-    title = 'Tarefa anonimizada', description = null, prazo_motivo = null
+    title = 'Tarefa anonimizada', description = null
   where organization_id = p_org
     and (contact_id = p_contato or lead_id = any (v_negocios));
 
@@ -203,8 +209,6 @@ begin
     metadata = '{}'::jsonb, tags = '{}'::text[], last_message_preview = null,
     last_handoff_reason = null, provider_conversation_id = null, active_intent = null
   where organization_id = p_org and id = any (v_conversas);
-  update conversation_assignment_events set reason = c_marca
-  where organization_id = p_org and conversation_id = any (v_conversas);
   update channel_session_groups set subject = null
   where organization_id = p_org and (contact_id = p_contato or conversation_id = any (v_conversas));
   update messages set error_message = null
@@ -240,8 +244,6 @@ begin
   where organization_id = p_org
     and (contact_id = p_contato or conversation_id = any (v_conversas)
          or public.fn_lgpd_cita(to_jsonb(agent_turn_traces)::text, v_agulhas));
-  update ai_router_decisions set motivo = null
-  where organization_id = p_org and conversation_id = any (v_conversas);
   update ai_agent_runs set abort_reason = null
   where organization_id = p_org
     and (contact_id = p_contato or conversation_id = any (v_conversas));
@@ -270,23 +272,26 @@ begin
   update agent_case_chat_messages set body = null
   where organization_id = p_org
     and (contact_id = p_contato or conversation_id = any (v_conversas) or case_id = any (v_casos));
-  update demandas set assunto = null, desfecho = null, proximo_passo = null
+  update demandas set assunto = null, proximo_passo = null
   where organization_id = p_org
     and (contact_id = p_contato or lead_id = any (v_negocios) or agent_case_id = any (v_casos));
-  update golden_candidates set motivo = null
+  update golden_candidates set motivo = case when motivo is null then null else c_marca end
   where organization_id = p_org and public.fn_lgpd_cita(to_jsonb(golden_candidates)::text, v_agulhas);
 
   -- Scheduled and queued work: the job keeps its references, not the text.
   update followup_enrollments set last_error = null, timing_plan = null
   where organization_id = p_org and (contact_id = p_contato or lead_id = any (v_negocios));
+  -- Only rows that change are locked.
   update cron_jobs set payload = public.fn_lgpd_so_referencias(payload), last_error = null
   where organization_id = p_org
+    and (last_error is not null or payload is distinct from public.fn_lgpd_so_referencias(payload))
     and (contact_id = p_contato or public.fn_lgpd_cita(payload::text, v_agulhas));
   -- A signed-in user may not write follow-up turns (fn_followup_generation_write);
   -- their payload is internal references, and deleting the contact removes them.
   update job_queue set payload = public.fn_lgpd_so_referencias(payload), last_error = null
   where organization_id = p_org
     and (kind <> 'followup_turn' or auth.uid() is null)
+    and (last_error is not null or payload is distinct from public.fn_lgpd_so_referencias(payload))
     and (contact_id = p_contato or public.fn_lgpd_cita(payload::text, v_agulhas));
   insert into storage_redaction_queue (organization_id, bucket, object_path)
   select p_org, 'whatsapp-media', media_storage_path from send_ledger
@@ -295,8 +300,6 @@ begin
   on conflict (bucket, object_path) do nothing;
   update send_ledger set media_storage_path = null, last_error = null
   where organization_id = p_org and contact_id = p_contato;
-
-  delete from contato_mcp_credenciais where organization_id = p_org and contact_id = p_contato;
 
   -- Orders keep amounts, currency, status, dates and the order number.
   update orders set
@@ -315,9 +318,8 @@ begin
     fields = '{}'::jsonb, utm = '{}'::jsonb, user_agent = null, reject_reason = null
   where organization_id = p_org
     and (contact_id = p_contato or lead_id = any (v_negocios));
-  update google_ads_click_refs set
-    gclid = null, gbraid = null, wbraid = null, query_raw = '{}'::jsonb
-  where organization_id = p_org and contact_id = p_contato;
+  -- A Google click row is only its identifiers, and must keep one: it goes whole.
+  delete from google_ads_click_refs where organization_id = p_org and contact_id = p_contato;
   -- meta_ads_click_refs: the 9681 triggers on `contacts` already clear the
   -- click identity and keep the campaign keys.
   update ad_conversion_dispatches set detail = null
