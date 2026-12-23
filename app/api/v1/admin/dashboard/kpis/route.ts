@@ -116,7 +116,7 @@ export async function GET(_req: NextRequest) {
         status_reason,
         organization_id,
         updated_at,
-        organizations!inner(display_name)
+        organizations!channel_sessions_organization_id_fkey!inner(display_name)
       `)
       .or(
         `status.in.(ban_suspected,disconnected_unexpected),and(status.eq.disconnected,updated_at.gt.${cutoff24h})`,
