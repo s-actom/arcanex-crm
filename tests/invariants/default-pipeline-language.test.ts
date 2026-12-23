@@ -12,8 +12,8 @@ const LANGUAGES = [
   { locale: "es", name: "Pedidos", lead: "Cliente", first: "Carrito abandonado", last: "Cancelado" },
   { locale: "fr", name: "Commandes", lead: "Client", first: "Panier abandonné", last: "Annulé" },
   { locale: "tr", name: "Siparişler", lead: "Müşteri", first: "Terk edilen sepet", last: "İptal edildi" },
-  { locale: "zh-CN", name: "订单", lead: "客户", first: "弃购购物车", last: "已取消" },
-  { locale: "zh", name: "订单", lead: "客户", first: "弃购购物车", last: "已取消" },
+  { locale: "zh-CN", name: "订单", lead: "客户", first: "购物车未结算", last: "已取消" },
+  { locale: "zh", name: "订单", lead: "客户", first: "购物车未结算", last: "已取消" },
   // No translation: English, chosen on purpose.
   { locale: "de", name: "Orders", lead: "Customer", first: "Abandoned cart", last: "Cancelled" },
 ] as const;

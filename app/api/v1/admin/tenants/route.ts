@@ -1,4 +1,5 @@
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { perfilDaEmpresaNova } from "@/lib/auth/perfil-da-empresa-nova";
 import { createTenantSchema } from "@/lib/schemas/tenant-creation";
 import { issueInvite } from "@/lib/auth/issue-invite";
 import { type NextRequest } from "next/server";
@@ -169,7 +170,19 @@ export async function POST(req: NextRequest) {
   const { data: org, error } = await admin.rpc("fn_create_tenant_with_owner", {
     p_actor: adminCtx.user.id,
     p_key: key,
-    p_request: request,
+    // Same rule as sign-up: the screen the admin reads, then Accept-Language. Kept out of the
+    // hash so that a replay from another browser is still the same request.
+    p_request: {
+      ...request,
+      locale: perfilDaEmpresaNova({
+        idioma:
+          request.locale ??
+          (adminCtx.user.user_metadata?.locale as string | undefined) ??
+          process.env.APP_LOCALE ??
+          null,
+        acceptLanguage: req.headers.get("accept-language"),
+      }).locale,
+    },
     p_hash: createHash("sha256").update(JSON.stringify(request)).digest("hex"),
   });
   if (error) {

@@ -1,0 +1,110 @@
+/**
+ * The admin panel creates the organization in one SQL call, and the default pipeline is seeded
+ * on that insert: the language must travel in `p_request`, resolved on the server with the same
+ * rule as sign-up (screen language, then Accept-Language). The idempotency hash covers only what
+ * the client sent, so a replay from another browser is still the same request.
+ */
+import { NextRequest } from "next/server";
+import { createHash } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { bancoFalso, type BancoFalso } from "@/tests/helpers/banco-falso-da-cobranca";
+
+const h = vi.hoisted(() => ({
+  ator: "a2180000-0000-4000-8000-000000000001",
+  escrita: vi.fn(),
+  audit: vi.fn(),
+  invite: vi.fn(),
+  ligada: false,
+  banco: undefined as unknown as BancoFalso,
+}));
+vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
+vi.mock("@/lib/auth/server", () => ({ mfaEmDivida: async () => false, loadAuthUser: async () => null }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/auth/requirePlatformAdmin", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/auth/requirePlatformAdmin")>()),
+  requirePlatformAdminEscrita: h.escrita,
+}));
+vi.mock("@/lib/instalacao/modulos", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/instalacao/modulos")>()),
+  moduloLigado: async (_db: unknown, modulo: string) => modulo === "cobranca" && h.ligada,
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.banco.cliente }));
+vi.mock("@/lib/audit", () => ({ audit: h.audit }));
+vi.mock("@/lib/auth/issue-invite", () => ({ issueInvite: h.invite }));
+
+import { POST } from "@/app/api/v1/admin/tenants/route";
+
+const ORG = "a2180000-0000-4000-8000-000000000002";
+const PLANO = "a2180000-0000-4000-8000-000000000009";
+const pedido = (extra: Record<string, unknown> = {}, headers: Record<string, string> = {}) =>
+  new NextRequest("http://localhost/api/v1/admin/tenants", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": "a2180000-0000-4000-8000-000000000003", ...headers },
+    body: JSON.stringify({ display_name: "Minha organização", slug: "minha-org", owner_email: "owner@example.test", ...extra }),
+  });
+let planoLido: Record<string, unknown> | null;
+const pRequest = () =>
+  h.banco.rpcs.find((r) => r.nome === "fn_create_tenant_with_owner")?.args.p_request as Record<string, unknown> | undefined;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.ligada = false;
+  planoLido = { id: PLANO, intervalo: "mes", trial_dias: 14, max_assentos: null, max_canais: null, arquivado_em: null };
+  h.escrita.mockResolvedValue({ user: { id: h.ator, email: "owner@example.test", user_metadata: {} }, platformAdmin: { scope: "full" } });
+  h.banco = bancoFalso(
+    (c) => (c.tabela === "cobranca_planos" ? { data: planoLido } : {}),
+    () => ({ data: { id: ORG, display_name: "Minha organização", slug: "minha-org", created: true, invite_id: h.ator, issued_at: 1 } }),
+  );
+});
+
+const rpc = () => h.banco.rpcs.find((r) => r.nome === "fn_create_tenant_with_owner")!.args;
+const admin = (locale?: string) =>
+  h.escrita.mockResolvedValue({
+    user: { id: h.ator, email: "owner@example.test", user_metadata: locale ? { locale } : {} },
+    platformAdmin: { scope: "full" },
+  });
+
+beforeEach(() => vi.stubEnv("APP_LOCALE", ""));
+afterEach(() => vi.unstubAllEnvs());
+
+describe("POST /api/v1/admin/tenants — language of the new organization", () => {
+  it("follows the language of the admin screen", async () => {
+    admin("pt-PT");
+    await POST(pedido({}, { "Accept-Language": "fr" }));
+    expect(pRequest()?.locale).toBe("pt-PT");
+  });
+
+  it("falls back to the installation, then to Accept-Language", async () => {
+    vi.stubEnv("APP_LOCALE", "es");
+    await POST(pedido({}, { "Accept-Language": "fr" }));
+    expect(pRequest()?.locale).toBe("es");
+    vi.clearAllMocks();
+    h.banco.rpcs.length = 0;
+    vi.stubEnv("APP_LOCALE", "");
+    admin();
+    await POST(pedido({}, { "Accept-Language": "fr-FR,fr;q=0.9" }));
+    expect(pRequest()?.locale).toBe("fr");
+  });
+
+  it("accepts an explicit served language and refuses any other", async () => {
+    admin("pt-BR");
+    await POST(pedido({ locale: "pt-PT" }));
+    expect(pRequest()?.locale).toBe("pt-PT");
+    h.banco.rpcs.length = 0;
+    expect((await POST(pedido({ locale: "xx" }))).status).toBe(400);
+    expect(h.banco.rpcs).toEqual([]);
+  });
+
+  it("the hash does not change with the language the server resolved", async () => {
+    admin("pt-PT");
+    await POST(pedido());
+    const first = rpc();
+    h.banco.rpcs.length = 0;
+    admin("es");
+    await POST(pedido());
+    expect(rpc().p_hash).toBe(first.p_hash);
+    const { locale: _resolved, ...sent } = first.p_request as Record<string, unknown>;
+    expect(first.p_hash).toBe(createHash("sha256").update(JSON.stringify(sent)).digest("hex"));
+  });
+});

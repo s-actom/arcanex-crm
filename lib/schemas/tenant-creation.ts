@@ -1,5 +1,6 @@
 import { configuracaoAgenciaSchema } from "@/lib/agencias/configuracao";
 import { z } from "zod";
+import { IDIOMAS } from "@/lib/i18n/idiomas";
 import { interfaceSettingsSchema, interfaceTemDestino } from "@/lib/navigation/interface";
 
 /** Mesmo vocabulário no formulário e no limite HTTP. */
@@ -18,6 +19,8 @@ export const tenantCreationFields = {
   plano_id: z.string().uuid().optional(),
   owner_interface_settings: interfaceSettingsSchema.optional(),
   owner_email: z.string().trim().email(),
+  /** Language of the new organization; absent = the server resolves it like sign-up does. */
+  locale: z.enum(IDIOMAS as [string, ...string[]]).optional(),
 };
 export const createTenantSchema = z
   .object({ ...tenantCreationFields, plan: tenantCreationFields.plan.default("standard") })
