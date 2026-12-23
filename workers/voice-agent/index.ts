@@ -932,11 +932,15 @@ const RENEWAL_MS = 30_000;
 const RENEWALS_MISSED = 4;
 const DATABASE_DEADLINE_MS = 15_000;
 
-/** Shows that the calls of this worker are alive. A renewal that fails is made up for by the next one. */
+/** Shows that the calls of this worker are alive. Without calls it still writes, to no row: throws when the database takes no writes. */
 async function renewAnsweredCalls() {
   const ids = [...activeAudioSocketCalls.values()].map((call) => call.callRowId);
-  if (ids.length === 0) return;
-  await supabaseAdmin.from("voice_calls").update({ status: "connected" }).in("id", ids).eq("status", "connected");
+  const { error } = await supabaseAdmin
+    .from("voice_calls")
+    .update({ status: "connected" })
+    .in("id", ids)
+    .eq("status", "connected");
+  if (error) throw error;
 }
 
 /**
@@ -964,8 +968,8 @@ async function closeAbandonedCalls(): Promise<void> {
   try {
     for (let missed = 0; missed < RENEWALS_MISSED; missed++) {
       await new Promise((resolve) => setTimeout(resolve, RENEWAL_MS));
-      // Only to know that the database answers: with it stopped, a missed renewal says nothing.
-      await withDeadline(answered(), DATABASE_DEADLINE_MS);
+      // Only to know that the database takes writes: while it does not, a missed renewal says nothing.
+      await withDeadline(renewAnsweredCalls(), DATABASE_DEADLINE_MS);
     }
     for (const call of found) await withDeadline(closeAbandonedCall(call), DATABASE_DEADLINE_MS);
   } catch (err) {
@@ -1084,6 +1088,7 @@ function main() {
     }
   });
   startAudioSocketServer();
+  // A renewal that fails is made up for by the next one.
   setInterval(() => void renewAnsweredCalls().catch(() => undefined), RENEWAL_MS);
   void closeAbandonedCalls();
 }

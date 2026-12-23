@@ -606,7 +606,7 @@ export async function garantirLeadDaConversa(
       organization_id: organizationId,
       contact_id: contactId,
       conversation_id: conversationId,
-      error: decisaoDaConexao.erro,
+      error: errorSummary({ code: decisaoDaConexao.codigo, message: decisaoDaConexao.erro }),
     });
     return { criado: false, motivo: "erro", detalhe: `conexão: ${decisaoDaConexao.erro}` };
   }

@@ -225,6 +225,27 @@ function ehRelevante(row: VoiceCallRow): boolean {
   return row.status !== "ended";
 }
 
+/** Whose call it is, by who is written as being on the line and, with nobody there, by who dialled. */
+function ehDe(row: VoiceCallRow, userId: string): boolean {
+  return row.owner_user_id ? row.owner_user_id === userId : !!row.created_by && row.created_by === userId;
+}
+
+/**
+ * May this call take the one place this screen has? Only the ones the screen has something to show
+ * for: ringing for whoever is near, or of whoever is looking. The calls the AI or a colleague is on
+ * show nothing here, and with the place taken the next WhatsApp call would ring unseen and the call
+ * button would stay off. Everything that puts a call in the place asks here.
+ *
+ * WhatsApp says "connected" before the route writes who answered, so the call this tab is answering
+ * (its mark) keeps the place while nobody is written.
+ */
+function ocupaOLugar(row: VoiceCallRow, userId: string): boolean {
+  if (!ehRelevante(row)) return false;
+  if (ehDe(row, userId)) return true;
+  if (row.owner_user_id) return false;
+  return (row.direction === "inbound" && row.status === "ringing") || lerMarcaDaAba() === row.id;
+}
+
 /**
  * Sessão de chamada de voz — spec docs/specs/18-spec-voice-calls-wacalls.md §5.
  *
@@ -321,11 +342,7 @@ export function useVoiceCallSession(remoteAudioRef: RefObject<HTMLAudioElement |
    * A mesma regra que o servidor aplica em `podeEncerrar`
    * (`lib/wacalls/calls.ts`), aqui só para não OFERECER o que lá seria 403.
    */
-  const minha =
-    !!call &&
-    (call.owner_user_id
-      ? call.owner_user_id === user.id
-      : !!call.created_by && call.created_by === user.id);
+  const minha = !!call && ehDe(call, user.id);
 
   /**
    * O áudio desta ligação está noutra aba (ou noutro aparelho) deste usuário:
@@ -387,7 +404,7 @@ export function useVoiceCallSession(remoteAudioRef: RefObject<HTMLAudioElement |
           linhas = (await apiClient.get<VoiceCallsListResponse>("/api/v1/voice/calls/history?limit=5")).data;
         }
         if (cancelado) return;
-        const ativa = linhas.find((r) => ehRelevante(r) && !encerradasRef.current.has(r.id));
+        const ativa = linhas.find((r) => ocupaOLugar(r, user.id) && !encerradasRef.current.has(r.id));
         if (ativa) setCall((atual) => atual ?? ativa);
       })
       .catch(() => {
@@ -398,7 +415,7 @@ export function useVoiceCallSession(remoteAudioRef: RefObject<HTMLAudioElement |
     return () => {
       cancelado = true;
     };
-  }, [orgId]);
+  }, [orgId, user.id]);
 
   /**
    * Confere a ligação desta tela com o servidor.
@@ -433,12 +450,12 @@ export function useVoiceCallSession(remoteAudioRef: RefObject<HTMLAudioElement |
       setCall((agora) => {
         if (!agora || agora.id !== noServidor.id) return agora;
         if (ORDEM_DO_STATUS[noServidor.status] <= ORDEM_DO_STATUS[agora.status]) return agora;
-        return ehRelevante(noServidor) ? { ...agora, ...noServidor } : null;
+        return ocupaOLugar(noServidor, user.id) ? { ...agora, ...noServidor } : null;
       });
     } catch {
       // Sem resposta agora; o intervalo pergunta de novo.
     }
-  }, []);
+  }, [user.id]);
 
   const onRealtimeChange = useCallback((payload: unknown) => {
     // O canal voltou depois de cair: o que aconteceu enquanto ele esteve fora
@@ -468,9 +485,9 @@ export function useVoiceCallSession(remoteAudioRef: RefObject<HTMLAudioElement |
       // nenhuma em andamento (nova chamada chegando) — evita uma chamada de
       // outro atendente pisar no painel de quem já está em ligação.
       if (atual && atual.id !== row.id && ehRelevante(atual)) return atual;
-      return ehRelevante(row) ? row : null;
+      return ocupaOLugar(row, user.id) ? row : null;
     });
-  }, [reconciliar]);
+  }, [reconciliar, user.id]);
 
   useRealtimeChannel({
     name: "voice-calls",
@@ -779,11 +796,13 @@ export function useVoiceCallSession(remoteAudioRef: RefObject<HTMLAudioElement |
       void conectarMidia(atual.id);
     } catch (err) {
       gravarMarcaDaAba(null);
+      // Without the mark, a call that connected meanwhile may have nothing left to show here.
+      setCall((agora) => (agora && ocupaOLugar(agora, user.id) ? agora : null));
       showApiError(err);
     } finally {
       isAcceptingRef.current = false;
     }
-  }, [conectarMidia]);
+  }, [conectarMidia, user.id]);
 
   const rejectCall = useCallback(async () => {
     const atual = callRef.current;
