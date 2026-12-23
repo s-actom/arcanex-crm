@@ -30560,6 +30560,7 @@ alter table public.passagens_de_atendimento
     'legado_juridico','legado_etapa','legado_confianca','legado_teto',
     'mcp_externo','runtime_nativo','assinatura_sem_reserva'));
 
+-- 'falha_da_ia' mirrors supabase/migrations/20261223100000_9822_passagem_por_falha_da_ia.sql.
 alter table public.passagens_de_atendimento
   drop constraint if exists passagens_de_atendimento_motivo_codigo_check;
 alter table public.passagens_de_atendimento
@@ -30567,7 +30568,7 @@ alter table public.passagens_de_atendimento
   check (motivo_codigo in (
     'requested_human','suspected_optout','orcamento_de_ia','teto_do_visitante_anonimo','low_sentiment',
     'low_confidence','critical_stage','legal_mention','refund_mention',
-    'caso_escalado','verificacao_manual','restricao_comercial','assinatura_indisponivel'));
+    'caso_escalado','verificacao_manual','restricao_comercial','assinatura_indisponivel','falha_da_ia'));
 
 alter table public.passagens_de_atendimento
   drop constraint if exists passagens_de_atendimento_aviso_motivo_codigo_check;

@@ -503,6 +503,10 @@ export async function failJob(
              when attempts >= max_attempts then run_after
              else now() + (least(power(2, greatest(attempts - 1, 0)) * 10, 120) * interval '1 second')
            end,
+           -- The 24 h window of the failed-turn handover counts from this moment.
+           payload = case when attempts >= max_attempts
+                       then coalesce(payload, '{}'::jsonb) || jsonb_build_object('morto_em', now())
+                       else payload end,
            locked_by = null, locked_at = null, last_error = $3
        where id = $1 and status = 'running' and locked_by = $2 and ($4::timestamptz is null or locked_at=$4)
        returning *
@@ -690,6 +694,9 @@ export async function reapExpiredJobs(
            false
          ) then 'done'
          when attempts >= max_attempts then 'dead' else 'pending' end,
+           payload = case when attempts >= max_attempts
+                       then coalesce(payload, '{}'::jsonb) || jsonb_build_object('morto_em', now())
+                       else payload end,
            locked_by = null, locked_at = null,
            last_error = coalesce(last_error, 'visibility timeout excedido (worker morto?)')
        where status = 'running'

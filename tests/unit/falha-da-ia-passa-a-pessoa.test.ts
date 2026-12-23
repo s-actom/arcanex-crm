@@ -20,23 +20,20 @@ const job = {
   payload: { conversation_id: "conv-1" },
 };
 const conversa = {
-  status: "ai_handling", nome: "Marta Albuquerque", assigned_to_user_id: null, silenciada: false, force_human: false, respondida: false,
+  status: "ai_handling", assigned_to_user_id: null, silenciada: false, force_human: false, respondida: false,
 };
 
-/** Queue plus one conversation; the claim mark behaves like the real column. */
+/** Queue plus one conversation; the "done" mark behaves like the real column. */
 function banco(estado: Record<string, unknown> = {}, jobs = [job]) {
-  const marcados = new Set<string>();
+  const feitos = new Set<string>();
   const query = vi.fn(async (sql: string, v: unknown[] = []) => {
-    if (sql.includes("for update skip locked")) {
-      const livre = jobs.filter((j) => !marcados.has(j.id));
-      livre.forEach((j) => marcados.add(j.id));
-      return { rows: livre };
-    }
-    if (sql.includes("payload - ")) return marcados.delete(v[0] as string), { rows: [] };
+    if (sql.includes("pg_try_advisory_lock")) return { rows: [{ ok: true }] };
+    if (sql.includes("where status = 'dead'")) return { rows: jobs.filter((j) => !feitos.has(j.id)) };
+    if (sql.startsWith("update job_queue") && String(v[2]).includes('"handoff_por_falha"')) feitos.add(v[1] as string);
     if (sql.includes("from conversations")) return { rows: [{ ...conversa, ...estado }] };
     return { rows: [] };
   });
-  return { query } as never;
+  return { query, connect: async () => ({ query, release: () => undefined }) } as never;
 }
 
 beforeEach(() => vi.clearAllMocks());
@@ -48,8 +45,8 @@ describe("dead turn", () => {
     await passarFalhasDaIaParaPessoa(db, log);
     expect(mocks.handoff).toHaveBeenCalledOnce();
     expect(mocks.handoff.mock.calls[0]![1]).toEqual({ tenantId: "org-1", leadId: "contact-1", conversationId: "conv-1" });
-    // The notice says who the customer is.
-    expect(mocks.handoff.mock.calls[0]![2].inboxTitle).toContain("Marta Albuquerque");
+    // Members who cannot see the conversation read the notice: no customer name in its title.
+    expect(mocks.handoff.mock.calls[0]![2].inboxTitle).toBe("A IA não conseguiu responder a um cliente — assuma a conversa");
   });
 
   it.each([
