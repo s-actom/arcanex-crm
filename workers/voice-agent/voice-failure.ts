@@ -20,12 +20,13 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { ulawToPcm16 } from "@/lib/voip/ulaw";
+import { errorSummary } from "./error-summary";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
 export interface VoiceFailure {
   /** `server`: something of ours failed before there was a session, in practice the database. */
-  cause: "refused" | "unconfirmed" | "connection" | "no_instructions" | "no_agent" | "server";
+  cause: "refused" | "unconfirmed" | "instructions_not_shown" | "connection" | "no_instructions" | "no_agent" | "server";
   /** HTTP status of a refused connection. */
   status?: number;
 }
@@ -66,7 +67,7 @@ export function failureTone(): Buffer {
 export async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`no answer in ${ms} ms`)), ms);
+    timer = setTimeout(() => reject(Object.assign(new Error(`no answer in ${ms} ms`), { code: "ETIMEDOUT" })), ms);
   });
   try {
     return await Promise.race([work, late]);
@@ -163,7 +164,7 @@ export async function failurePhrase(admin: Admin, organizationId: string, langua
     if (spoken) spokenBefore.set(cacheKey, spoken);
     return spoken;
   } catch (err) {
-    console.error("[voice-agent] failure phrase not spoken:", err instanceof Error ? err.message : err);
+    console.error("[voice-agent] failure phrase not spoken:", errorSummary(err));
     return null;
   }
 }
@@ -171,6 +172,8 @@ export async function failurePhrase(admin: Admin, organizationId: string, langua
 const CAUSE: Record<VoiceFailure["cause"], string> = {
   refused: "O fornecedor de voz recusou a configuração: confirme o modelo em IA, Agentes, aba Voz",
   unconfirmed: "O fornecedor de voz não confirmou a configuração a tempo",
+  instructions_not_shown:
+    "O serviço de voz não mostra as instruções que usa, e a ligação não pode seguir sem essa prova. Se confia nesse serviço, falta ligar VOICE_REALTIME_HIDES_INSTRUCTIONS=true na instalação",
   connection: "A conexão com o fornecedor de voz falhou",
   no_instructions: "O agente de voz não tem instruções: escreva-as em IA, Agentes",
   no_agent: "Nenhum agente publicado atende este canal. Publique uma versão do agente em IA › Agentes.",
@@ -198,7 +201,7 @@ export async function untilWritten(call: string, write: () => Promise<void>): Pr
       const over = Date.now() - startedAt >= GIVE_UP_AFTER_MS;
       if (over || wait === FIRST_RETRY_MS) {
         console.error(
-          `[voice-agent] call=${call} handover of the failed call not written, ${over ? "given up" : "trying again"}: ${(err as { message?: string }).message}`,
+          `[voice-agent] call=${call} handover of the failed call not written, ${over ? "given up" : "trying again"}: ${errorSummary(err)}`,
         );
       }
       if (over) return;

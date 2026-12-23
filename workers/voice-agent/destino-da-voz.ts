@@ -19,6 +19,8 @@ export interface DestinoProprio {
   apiKey: string;
   /** Vazio = o modelo escolhido no agente. No Azure, é o nome do deployment. */
   modelo: string;
+  /** `VOICE_REALTIME_HIDES_INSTRUCTIONS`: this service leaves the instructions out of `session.updated`. */
+  hidesInstructions?: boolean;
 }
 
 export interface SessaoDeVoz {
@@ -36,12 +38,20 @@ type Ambiente = Record<string, string | undefined>;
  */
 export function destinoProprio(env: Ambiente = process.env): DestinoProprio | null {
   const endereco = env.VOICE_REALTIME_BASE_URL?.trim() ?? "";
+  // OpenAI shows the instructions. The option is only for a service that does not, and a word that is
+  // not understood stops here instead of making every call fail.
+  const hides = env.VOICE_REALTIME_HIDES_INSTRUCTIONS?.trim().toLowerCase() || "false";
+  if (hides !== "true" && hides !== "false") {
+    throw new Error('VOICE_REALTIME_HIDES_INSTRUCTIONS aceita só "true" ou "false"');
+  }
   if (endereco === "") {
     // Chave ou modelo sem endereço era ignorado em silêncio, e o áudio das
     // ligações seguia para a OpenAI com a chave de sempre: quem escolheu outro
     // serviço não percebia.
-    if (env.VOICE_REALTIME_API_KEY?.trim() || env.VOICE_REALTIME_MODEL?.trim()) {
-      throw new Error("VOICE_REALTIME_API_KEY e VOICE_REALTIME_MODEL exigem VOICE_REALTIME_BASE_URL");
+    if (env.VOICE_REALTIME_API_KEY?.trim() || env.VOICE_REALTIME_MODEL?.trim() || hides === "true") {
+      throw new Error(
+        "VOICE_REALTIME_API_KEY, VOICE_REALTIME_MODEL e VOICE_REALTIME_HIDES_INSTRUCTIONS exigem VOICE_REALTIME_BASE_URL",
+      );
     }
     return null;
   }
@@ -60,7 +70,7 @@ export function destinoProprio(env: Ambiente = process.env): DestinoProprio | nu
   const apiKey = env.VOICE_REALTIME_API_KEY?.trim() ?? "";
   if (apiKey === "") throw new Error("VOICE_REALTIME_BASE_URL exige VOICE_REALTIME_API_KEY");
 
-  return { baseUrl, apiKey, modelo: env.VOICE_REALTIME_MODEL?.trim() ?? "" };
+  return { baseUrl, apiKey, modelo: env.VOICE_REALTIME_MODEL?.trim() ?? "", hidesInstructions: hides === "true" };
 }
 
 /** O Azure recebe a chave do recurso em `api-key`; `Authorization` lá é para token do Entra. */

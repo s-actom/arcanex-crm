@@ -7,6 +7,7 @@
  * test asks the only question that matters: what did the customer hear?
  */
 import { EventEmitter } from "node:events";
+import { inspect } from "node:util";
 
 import { linearToUlawSample, ulawToLinearSample } from "@/lib/voip/ulaw";
 
@@ -16,6 +17,18 @@ export const PROVIDER_DEFAULT_INSTRUCTIONS = "You are a helpful assistant.";
 export const ULAW_WITHOUT_INSTRUCTIONS = linearToUlawSample(-9_000);
 const ULAW_OF_THE_COMPANY = linearToUlawSample(5_000);
 const SAMPLE_WITHOUT_INSTRUCTIONS = ulawToLinearSample(ULAW_WITHOUT_INSTRUCTIONS);
+
+/** The telephone number and the words of the customer in every double: neither may reach the log. */
+export const CUSTOMER_NUMBER = "+351900000000";
+export const CUSTOMER_WORDS = "my card was stolen";
+
+/** Everything the worker wrote to a console that the test is spying on, errors with all they carry. */
+export function logged(): string {
+  return (["log", "info", "warn", "error"] as const)
+    .flatMap((level) => (console[level] as unknown as { mock?: { calls: unknown[][] } }).mock?.calls ?? [])
+    .map((args) => inspect(args, { depth: 8 }))
+    .join("\n");
+}
 
 type Message = Record<string, unknown> & { type: string };
 type Session = Record<string, unknown> & { instructions?: string };
@@ -75,14 +88,20 @@ export class FakeRealtimeProvider extends EventEmitter {
   }
 
   /** The same, from a compatible service whose `session.updated` leaves the instructions out. */
-  confirmWithoutShowing() {
+  confirmWithoutShowing(more: Record<string, unknown> = {}) {
     this.inForce = this.sent("session.update").at(-1)?.session as Session;
-    this.emitEvent({ type: "session.updated", session: { type: "realtime" } });
+    this.emitEvent({ type: "session.updated", session: { type: "realtime" }, ...more });
   }
 
+  /** The text of a refusal repeats what was sent, as real ones do. */
   refuse({ naming = true } = {}) {
-    const event_id = naming ? (this.sent("session.update").at(-1)?.event_id as string) : null;
-    this.emitEvent({ type: "error", error: { type: "invalid_request_error", code: "invalid_value", message: "refused", event_id } });
+    const request = this.sent("session.update").at(-1);
+    const instructions = (request?.session as Session | undefined)?.instructions;
+    const message = `refused: "${instructions}" for ${CUSTOMER_NUMBER}, who said "${CUSTOMER_WORDS}"`;
+    this.emitEvent({
+      type: "error",
+      error: { type: "invalid_request_error", code: "invalid_value", message, event_id: naming ? request?.event_id : null },
+    });
   }
 
   /** Starts a response with the instructions in force now; its sound may be sent later. */

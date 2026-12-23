@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 let porta = 0;
 vi.mock("./destino-da-voz", () => ({
+  destinoProprio: () => null,
   sessaoDeVoz: () => ({ url: `ws://127.0.0.1:${porta}/realtime`, headers: {}, modelo: "m" }),
 }));
 

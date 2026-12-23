@@ -4,6 +4,8 @@
  * The double answers like the documented provider (see `fake-realtime-provider.ts`) and every test
  * asks what reached the telephone line, not which method was called.
  */
+import { EventEmitter } from "node:events";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("ws", async () => {
@@ -13,8 +15,11 @@ vi.mock("ws", async () => {
 
 import { AudioSocketCallBridge, CONFIRMATION_DEADLINE_MS, type AudioSocketCallContext } from "./audioSocketBridge";
 import {
+  CUSTOMER_NUMBER,
+  CUSTOMER_WORDS,
   FakeLine,
   FakeRealtimeProvider,
+  logged,
   PROVIDER_DEFAULT_INSTRUCTIONS,
   ULAW_WITHOUT_INSTRUCTIONS,
 } from "./fake-realtime-provider";
@@ -47,6 +52,13 @@ function call(ctx: Partial<AudioSocketCallContext> = {}) {
   });
 }
 
+/** `VOICE_REALTIME_*`: an installation with a compatible service, declared or not to hide the instructions. */
+function ownService(hides: "true" | "") {
+  vi.stubEnv("VOICE_REALTIME_BASE_URL", "https://voice.example.com/private-path/v1");
+  vi.stubEnv("VOICE_REALTIME_API_KEY", "key-of-the-service");
+  vi.stubEnv("VOICE_REALTIME_HIDES_INSTRUCTIONS", hides);
+}
+
 /** The customer hears the notice, the call ends once and the team is told why. */
 async function endsWithNotice(cause: string, before: string[] = []) {
   await pass(5_000);
@@ -67,9 +79,11 @@ beforeEach(() => {
 });
 afterEach(() => {
   bridge.close();
+  const written = logged();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   vi.useRealTimers();
+  for (const secret of [INSTRUCTIONS, CUSTOMER_NUMBER, CUSTOMER_WORDS]) expect(written).not.toContain(secret);
 });
 
 describe("start of the call", () => {
@@ -129,7 +143,8 @@ describe("start of the call", () => {
   });
 });
 
-describe("a service whose `session.updated` leaves the instructions out", () => {
+describe("a service declared to leave the instructions out of `session.updated`", () => {
+  beforeEach(() => ownService("true"));
   const silent = { type: "session.updated", session: { type: "realtime" } };
   const notes = () => vi.mocked(console.warn).mock.calls.map(([text]) => String(text)).filter((t) => t.includes("does not show"));
 
@@ -146,8 +161,6 @@ describe("a service whose `session.updated` leaves the instructions out", () => 
   });
 
   it("is noted once per call, by the name of the service and nothing else about it", async () => {
-    vi.stubEnv("VOICE_REALTIME_BASE_URL", "https://voice.example.com/private-path/v1");
-    vi.stubEnv("VOICE_REALTIME_API_KEY", "key-of-the-service");
     call();
     await provider().open();
     provider().confirmWithoutShowing();
@@ -235,16 +248,52 @@ describe("a service whose `session.updated` leaves the instructions out", () => 
     expect(provider().sent("session.update")).toHaveLength(2);
   });
 
-  it.each([
-    ["naming our request", true],
-    ["without naming it", false],
-  ])("a refusal after it, %s, takes the confirmation back", async (_, naming) => {
+  it("one that names an earlier request of ours proves nothing", async () => {
+    call();
+    await provider().open();
+    const first = provider().sent("session.update")[0]!.event_id;
+    provider().refuse({ naming: false });
+    provider().emitEvent({ ...silent, event_id: first });
+    provider().speak();
+    await pass(500);
+    expect(line.heard()).toEqual([]);
+    expect(provider().sent("response.create")).toHaveLength(0);
+    provider().confirmWithoutShowing({ event_id: provider().sent("session.update")[1]!.event_id });
+    await pass(500);
+    expect(line.heard()).toEqual(["ai"]);
+  });
+
+  it("the service's own number for the event says nothing about our request", async () => {
+    call();
+    await provider().open();
+    provider().confirmWithoutShowing({ event_id: "event_Bz31kP" });
+    await pass(500);
+    expect(line.heard()).toEqual(["ai"]);
+  });
+
+  it("errors that do not name our request do not end a call that was confirmed", async () => {
+    call();
+    await provider().open();
+    provider().confirmWithoutShowing();
+    const answer = provider().startResponse();
+    provider().refuse({ naming: false });
+    provider().refuse({ naming: false });
+    provider().refuse({ naming: false });
+    provider().sound(answer);
+    await pass(500);
+    expect(line.heard()).toEqual(["ai"]);
+    expect(provider().sent("session.update")).toHaveLength(1);
+    expect(provider().sent("response.cancel")).toHaveLength(0);
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it("a refusal of our request after it takes the confirmation back", async () => {
     call();
     await provider().open();
     provider().answers = false;
     provider().emitEvent(silent); // the service kept its own instructions
     const early = provider().startResponse();
-    provider().refuse({ naming });
+    provider().refuse();
     provider().sound(early);
     provider().speak();
     await pass(500);
@@ -259,13 +308,14 @@ describe("a service whose `session.updated` leaves the instructions out", () => 
     expect(line.heard()).toEqual(["ai"]);
   });
 
-  it("shown later after all, an error about something else no longer cuts the talk", async () => {
+  it("shown later after all, not even an error that names our request cuts the talk", async () => {
     call();
     await provider().open();
     provider().confirmWithoutShowing();
     provider().confirm();
     const answer = provider().startResponse();
     provider().refuse({ naming: false });
+    provider().refuse();
     provider().sound(answer);
     await pass(500);
     expect(line.heard()).toEqual(["ai"]);
@@ -282,6 +332,161 @@ describe("a service whose `session.updated` leaves the instructions out", () => 
     provider().refuse();
     provider().speak();
     await endsWithNotice("refused");
+  });
+});
+
+describe("a service that leaves the instructions out and is not declared to", () => {
+  it("is never heard: the notice at the deadline, and the team is told which option is missing", async () => {
+    ownService("");
+    call();
+    await provider().open();
+    provider().confirmWithoutShowing();
+    provider().speak();
+    await pass(CONFIRMATION_DEADLINE_MS);
+    expect(provider().sent("response.create")).toHaveLength(0);
+    await endsWithNotice("instructions_not_shown");
+  });
+
+  it("at OpenAI, where the option does not exist, it is a confirmation that never came", async () => {
+    call();
+    await provider().open();
+    provider().confirmWithoutShowing();
+    provider().speak();
+    await pass(CONFIRMATION_DEADLINE_MS);
+    await endsWithNotice("unconfirmed");
+  });
+
+  it("shown afterwards, in time: the call goes on", async () => {
+    ownService("");
+    call();
+    await provider().open();
+    provider().confirmWithoutShowing();
+    await pass(CONFIRMATION_DEADLINE_MS - 1);
+    provider().confirm();
+    await pass(500);
+    expect(line.heard()).toEqual(["ai"]);
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it("shown once, a later request without an answer is not blamed on the option", async () => {
+    ownService("");
+    call();
+    await provider().open();
+    provider().confirmWithoutShowing();
+    provider().confirm();
+    await pass(500);
+    provider().confirm({ instructions: PROVIDER_DEFAULT_INSTRUCTIONS });
+    await pass(CONFIRMATION_DEADLINE_MS);
+    await endsWithNotice("unconfirmed", ["ai"]);
+  });
+
+  it("in the middle of the call: cut and mute until they are shown again", async () => {
+    ownService("");
+    call();
+    await provider().open();
+    provider().confirm();
+    await pass(500);
+    line.forget();
+    const answer = provider().startResponse();
+    provider().emitEvent({ type: "session.updated", session: {} });
+    provider().sound(answer);
+    provider().speak();
+    await pass(500);
+    expect(line.heard()).toEqual([]);
+    expect(provider().sent("session.update")).toHaveLength(2);
+    provider().confirm();
+    await pass(500);
+    expect(line.heard()).toEqual(["ai"]);
+  });
+});
+
+/** The rest of the file checks after every test that the instructions and the customer are not in the log. */
+describe("the log of a failure", () => {
+  const private_ = `${INSTRUCTIONS} ${CUSTOMER_NUMBER} ${CUSTOMER_WORDS}`;
+
+  it("keeps the type, the code, the parameter and the id of a provider error, and nothing else", async () => {
+    call();
+    await provider().open();
+    provider().emitEvent({
+      type: "error",
+      error: { type: "invalid_request_error", code: "invalid_value", param: "session.tools[0].name", event_id: "event_9f", message: private_, detail: { private_ } },
+    });
+    expect(logged()).toContain("type=invalid_request_error code=invalid_value param=session.tools[0].name event_id=event_9f");
+  });
+
+  it("does not take a text for a code, whatever the field", async () => {
+    call();
+    await provider().open();
+    const fields = [INSTRUCTIONS, CUSTOMER_NUMBER, CUSTOMER_NUMBER.slice(1), "351-900-000-000", Number(CUSTOMER_NUMBER), CUSTOMER_WORDS, { private_ }];
+    for (const value of fields) {
+      provider().emitEvent({ type: "error", error: { type: value, code: value, param: value, event_id: value } });
+      provider().emitEvent({ type: value as string });
+    }
+    expect(logged()).not.toMatch(/351.?900/);
+  });
+
+  it("a refused connection keeps the status and the code, not the text of the answer", async () => {
+    call();
+    const refusal = Object.assign(new EventEmitter(), { statusCode: 400 });
+    provider().emit("unexpected-response", {}, refusal);
+    refusal.emit("data", JSON.stringify({ error: { type: "invalid_request_error", code: "model_not_found", message: private_ } }));
+    refusal.emit("end");
+    expect(logged()).toContain("HTTP 400: type=invalid_request_error code=model_not_found");
+    await endsWithNotice("connection");
+  });
+
+  it.each([
+    ["a refused connection that is not JSON", () => {
+      const refusal = Object.assign(new EventEmitter(), { statusCode: 502 });
+      provider().emit("unexpected-response", {}, refusal);
+      refusal.emit("data", private_);
+      refusal.emit("end");
+    }],
+    ["an error of the connection", () => provider().emit("error", Object.assign(new Error(private_), { code: "ECONNRESET" }))],
+    ["a reason to close", () => provider().emit("close", 1008, Buffer.from(private_))],
+    ["an error of the line", () => line.emit("error", new Error(private_))],
+  ])("%s", async (_, breaks) => {
+    call();
+    await provider().open();
+    provider().confirm();
+    breaks();
+    await pass(200);
+  });
+
+  it.each([
+    ["not JSON", private_],
+    ["nothing", "null"],
+    ["a number", CUSTOMER_NUMBER.slice(1)],
+    ["sound that is a number", `{"type":"response.output_audio.delta","delta":${CUSTOMER_NUMBER.slice(1)}}`],
+  ])("a message that cannot be read (%s) is dropped, and the call goes on", async (_, text) => {
+    call();
+    await provider().open();
+    provider().confirm();
+    expect(() => provider().emit("message", Buffer.from(text))).not.toThrow();
+    await pass(200);
+    expect(line.heard()).toEqual(["ai"]);
+  });
+
+  it("a tool that fails with what the customer asked for", async () => {
+    const breaks = async () => {
+      throw new Error(private_);
+    };
+    call({ searchKnowledge: breaks, knowledgeSourceIdsPromise: Promise.resolve(["s"]), agenda: { listarTipos: breaks } as never });
+    await provider().open();
+    provider().confirm();
+    const tools = [
+      ["consultar_conhecimento", JSON.stringify({ pergunta: CUSTOMER_WORDS })],
+      ["listar_tipos_de_atendimento", "{}"],
+    ];
+    for (const [name, args] of tools) {
+      const id = provider().startResponse();
+      provider().emitEvent({ type: "response.output_item.added", response_id: id, item: { type: "function_call", call_id: name, name } });
+      provider().emitEvent({ type: "response.function_call_arguments.done", response_id: id, call_id: name, arguments: args });
+      provider().finish(id);
+    }
+    await pass(200);
+    expect(logged()).toMatch(/busca de conhecimento falhou/);
+    expect(logged()).toMatch(/agenda \(listar_tipos_de_atendimento\) falhou/);
   });
 });
 

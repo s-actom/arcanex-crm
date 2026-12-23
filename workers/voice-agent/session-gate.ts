@@ -9,8 +9,9 @@
  * Hence the proof is a configuration that shows our instructions, and other instructions are a "no".
  *
  * `VOICE_REALTIME_BASE_URL` accepts a compatible service, and one of those may leave the instructions
- * out of its `session.updated`. Left out is not the same as different: after our request it counts as
- * the confirmation, until the service refuses or shows something else.
+ * out of its `session.updated`. That proves nothing: it may have been sent before ours were applied.
+ * Only for a service declared with `VOICE_REALTIME_HIDES_INSTRUCTIONS` does it count, after our
+ * request, as the confirmation, until the service refuses or shows something else.
  */
 
 /** Some services rearrange white space; the words have to be the same. */
@@ -24,6 +25,8 @@ function keyOf(responseId: unknown): string {
 }
 
 export class SessionGate {
+  /** A `session.updated` came without the instructions, from a service not declared to leave them out. */
+  leftOut = false;
   private expected: string | null = null;
   private inForce = false;
   /** In force because a `session.updated` came, not because it showed them. */
@@ -34,6 +37,8 @@ export class SessionGate {
   private readonly trusted = new Set<string>();
   /** Born without the instructions and not over yet: never heard, whatever is confirmed later. */
   private readonly unwanted = new Set<string>();
+
+  constructor(private readonly serviceHidesThem = false) {}
 
   /** The company's instructions are in force. */
   get confirmed(): boolean {
@@ -57,16 +62,24 @@ export class SessionGate {
   expect(instructions: string): void {
     this.expected = sameText(instructions);
     this.contradicted = false;
+    this.leftOut = false;
   }
 
-  /** The provider shows the configuration in force. Returns the responses to cancel. */
-  shown(event: "session.created" | "session.updated", session: unknown): string[] {
+  /**
+   * The provider shows the configuration in force. `ofAnotherRequest`: the event names a request of
+   * ours that is not the last one. Returns the responses to cancel.
+   */
+  shown(event: "session.created" | "session.updated", session: unknown, ofAnotherRequest = false): string[] {
     const instructions = (session as { instructions?: unknown } | null | undefined)?.instructions;
     const updated = event === "session.updated";
-    if (updated && instructions === undefined && this.expected !== null && !this.contradicted) {
-      this.assumed ||= !this.inForce;
-      this.inForce = true;
-      return [];
+    if (updated && instructions === undefined && this.expected !== null) {
+      if (!this.serviceHidesThem) this.leftOut = true;
+      else if (ofAnotherRequest) return [];
+      else if (!this.contradicted) {
+        this.assumed ||= !this.inForce;
+        this.inForce = true;
+        return [];
+      }
     }
     if (typeof instructions === "string" && sameText(instructions) === this.expected) {
       this.inForce = true;

@@ -11,6 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type Row = Record<string, unknown>;
 type Outage = "refuses" | "throws" | "hangs" | "never answers that query" | "loses the answer";
 
+/** The database repeats the value it refused: nothing of this may reach the log. */
+const PRIVATE = vi.hoisted(() => "Key (phone)=(+351900000000) COMPANY RULES");
 const db = vi.hoisted(() => ({
   /** What the database does to a query; `null` answers it. */
   outage: (_table: string, _op: string): Outage | null => null,
@@ -64,9 +66,9 @@ vi.mock("@/lib/supabase/admin", () => ({
         const outage = db.outage(table, op);
         if (outage === "hangs") await new Promise<void>((resolve) => db.stuck.push(resolve));
         if (outage === "never answers that query") return new Promise(() => undefined);
-        if (outage === "throws") throw new Error("socket closed");
+        if (outage === "throws") throw new Error(PRIVATE);
         const result = outage === "refuses" ? null : apply();
-        if (!result || outage === "loses the answer") return { data: null, error: { message: "down" } };
+        if (!result || outage === "loses the answer") return { data: null, error: { code: "57P01", message: PRIVATE, details: PRIVATE, hint: PRIVATE } };
         if (!one || result.error) return result;
         const row = result.data?.[0] ?? null;
         return { data: row, error: !row && required ? { code: "PGRST116", message: "no rows" } : null };
@@ -97,7 +99,7 @@ vi.mock("@/lib/voip/ariClient", () => ({
 }));
 vi.mock("@/lib/voip/resolve-caller", () => ({
   resolveOrCreateCallerContact: async () => {
-    if (agents.contactFails) throw new Error("down");
+    if (agents.contactFails) throw Object.assign(new Error(PRIVATE), { details: PRIVATE });
     return agents.contact;
   },
 }));
@@ -110,7 +112,7 @@ vi.mock("@/lib/ai/agents", () => ({
 vi.mock("@/lib/ai/knowledge/busca", () => ({ buscarConhecimento: vi.fn(), resolverAcervoDoAgente: async () => [] }));
 vi.mock("@/lib/ai/usage/registrar-chamada", () => ({ registrarChamadaDeIa: vi.fn(async () => undefined) }));
 
-import { FakeLine, FakeRealtimeProvider } from "./fake-realtime-provider";
+import { CUSTOMER_NUMBER, FakeLine, FakeRealtimeProvider, logged } from "./fake-realtime-provider";
 import { uuidDoAudioSocketDeEntrada } from "./canal-de-entrada";
 import { handleAudioSocketConnection, handleChannelDestroyed, handleStasisStart } from "./index";
 
@@ -188,8 +190,10 @@ beforeEach(() => {
 });
 afterEach(() => {
   line?.emit("close");
+  const written = logged();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  for (const secret of [CUSTOMER_NUMBER, "351210000000", "COMPANY RULES"]) expect(written).not.toContain(secret);
 });
 
 describe("the database stops when the line reaches the worker", () => {
@@ -210,6 +214,7 @@ describe("the database stops when the line reaches the worker", () => {
 
   it.each([
     ["the state of the company", () => stop("refuses", /^organizations/)],
+    ["the company, with an exception", () => stop("throws", /^organizations/)],
     ["the search for the agent", () => Object.assign(agents, { active: null, whenSearched: () => stop("refuses") })],
     ["the claim of the call", () => stop("refuses", /^voice_calls:update/)],
   ])("it stops at %s: the same notice, with the true cause", async (_, breaks) => {
@@ -368,7 +373,7 @@ describe("the database is already stopped when the call comes in", () => {
   const incoming = (exten = "351210000000") =>
     handleStasisStart({
       type: "StasisStart",
-      channel: { id: CHANNEL, dialplan: { exten }, caller: { number: "+351900000000", name: "Client" } },
+      channel: { id: CHANNEL, dialplan: { exten }, caller: { number: CUSTOMER_NUMBER, name: "Client" } },
     });
   afterEach(() => handleChannelDestroyed({ type: "ChannelDestroyed", channel: { id: CHANNEL } }));
 
@@ -448,9 +453,28 @@ describe("the database is already stopped when the call comes in", () => {
     stop("hangs", /^phone_numbers/);
     void incoming();
     await pass(10_000);
+    expect(logged()).toContain("code=ETIMEDOUT");
     recover();
     await pass(HOUR);
     expect(calls()).toEqual([expect.objectContaining({ status: "ended" })]);
+  });
+
+  it.each([
+    ["is not created", async () => ({ criado: false, motivo: "off" }) as never],
+    ["fails", async () => Promise.reject(new Error(PRIVATE))],
+  ])("the lead %s: the AI answers, and the log names the call and not the caller", async (_, outcome) => {
+    lead.mockImplementationOnce(outcome);
+    await incoming();
+    expect(logged()).toContain(calls()[0]!.id);
+    await answer(uuid, 100);
+    expect(FakeRealtimeProvider.last).not.toBe(sessions);
+  });
+
+  it("the caller cannot be looked up while the call comes in: it is answered, and the log names the line", async () => {
+    agents.contactFails = true;
+    await incoming();
+    expect(logged()).toContain(CHANNEL);
+    expect(calls()).toHaveLength(1);
   });
 
   it("only the lead takes too long: the call is registered, and the AI answers it", async () => {

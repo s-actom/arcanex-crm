@@ -38,6 +38,7 @@ import { logger } from "@/lib/logger";
 import { AVISO_DO_MATERIAL, delimitarMaterial } from "@/lib/ai/knowledge/nao-confiavel";
 import { QUADRO_DE_SILENCIO } from "./linha-viva";
 import { SessionGate } from "./session-gate";
+import { codeOnly, errorSummary } from "./error-summary";
 import { noticeAudio, type VoiceFailure } from "./voice-failure";
 import {
   AVISO_DESPEDIR,
@@ -347,6 +348,15 @@ const ID_DA_SESSAO = "sessao";
 const CANCEL_ID = "cancel-without-instructions";
 const FRAME_BYTES = 320; // 20ms @ 8kHz, PCM16 mono
 
+/** The body of a refused connection is the provider's text; when it is JSON, its codes can be written. */
+function refusalSummary(body: string): string {
+  try {
+    return errorSummary((JSON.parse(body) as { error?: unknown } | null)?.error);
+  } catch {
+    return "no code";
+  }
+}
+
 export class AudioSocketCallBridge {
   private realtimeWs: WebSocket;
   private recvBuffer = Buffer.alloc(0);
@@ -362,7 +372,7 @@ export class AudioSocketCallBridge {
   /** The company's configuration, kept to be asked for again if the provider refuses or loses it. */
   private sessaoPedida: { type: "session.update"; session: { instructions: string; audio: { input: object; output: object } } & Record<string, unknown> } | null = null;
   /** Nothing the provider says passes here before the company's instructions are in force. */
-  private readonly gate = new SessionGate();
+  private readonly gate: SessionGate;
   private request = { id: "", withTranscription: true, sentAt: 0 };
   private requests = 0;
   private confirmationTimer: NodeJS.Timeout | null = null;
@@ -378,6 +388,8 @@ export class AudioSocketCallBridge {
   private failure: VoiceFailure | null = null;
   /** The host of the voice service, for the log. The address may say more than it should. */
   private readonly service: string;
+  /** Not OpenAI, but the service of `VOICE_REALTIME_BASE_URL`. */
+  private readonly ownService: boolean;
   private silenceNoted = false;
 
   /**
@@ -486,10 +498,13 @@ export class AudioSocketCallBridge {
     private socket: Socket,
     private ctx: AudioSocketCallContext,
   ) {
-    const sessao = sessaoDeVoz({
-      modelo: ctx.voiceModel ?? REALTIME_MODEL_FALLBACK,
-      apiKey: ctx.apiKey || process.env.OPENAI_API_KEY!,
-    });
+    const proprio = destinoProprio();
+    const sessao = sessaoDeVoz(
+      { modelo: ctx.voiceModel ?? REALTIME_MODEL_FALLBACK, apiKey: ctx.apiKey || process.env.OPENAI_API_KEY! },
+      proprio,
+    );
+    this.gate = new SessionGate(proprio?.hidesInstructions);
+    this.ownService = proprio !== null;
     this.realtimeModel = sessao.modelo;
     this.service = new URL(sessao.url).host;
     const limite = limiteDeSilencioMs(process.env.VOICE_SILENCE_SECONDS);
@@ -590,7 +605,7 @@ export class AudioSocketCallBridge {
       this.drainFrames();
     });
     this.socket.on("close", () => this.handleEnd("socket fechado"));
-    this.socket.on("error", (err) => console.error(`[audiosocket] call=${this.ctx.callId} erro no socket:`, err.message));
+    this.socket.on("error", (err) => console.error(`[audiosocket] call=${this.ctx.callId} erro no socket: ${errorSummary(err)}`));
   }
 
   /** Consome quantos frames completos já estiverem no buffer acumulado. */
@@ -668,7 +683,7 @@ export class AudioSocketCallBridge {
                 // o idioma fixado é o ATIVO da organização (#6030), com
                 // português como reserva quando o locale falta ou é
                 // desconhecido (ver ./idioma-da-transcricao.ts).
-                transcription: transcricaoDaChamada(this.ctx.locale, destinoProprio() !== null),
+                transcription: transcricaoDaChamada(this.ctx.locale, this.ownService),
               },
               output: {
                 format: { type: "audio/pcmu" },
@@ -717,10 +732,20 @@ export class AudioSocketCallBridge {
 
     this.realtimeWs.on("message", (raw) => {
       if (this.closed || this.failure) return;
-      const event = JSON.parse(raw.toString());
+      let event;
+      try {
+        event = JSON.parse(raw.toString());
+      } catch {
+        event = null;
+      }
+      // Thrown from here, the error would quote the message and bring down every call of the worker.
+      if (event === null || typeof event !== "object") {
+        console.error(`[realtime] call=${this.ctx.callId} unreadable message from the provider`);
+        return;
+      }
 
       if (event.type !== "response.output_audio.delta") {
-        console.info(`[realtime] call=${this.ctx.callId} evento: ${event.type}`);
+        console.info(`[realtime] call=${this.ctx.callId} evento: ${codeOnly(event.type)}`);
       }
 
       switch (event.type) {
@@ -728,7 +753,7 @@ export class AudioSocketCallBridge {
         // The first one opens the session, still with the provider's own instructions. Another one,
         // later, means the session started over: ours are gone.
         case "session.created":
-          this.configurationShown(event.type, event.session);
+          this.configurationShown(event);
           break;
         case "response.created":
           this.responseAsked = false;
@@ -754,7 +779,7 @@ export class AudioSocketCallBridge {
           break;
         case "response.output_audio.delta":
           this.providerSpoke = true;
-          if (this.mayPass(event.response_id)) this.sendAudioToAsterisk(Buffer.from(event.delta, "base64"));
+          if (this.mayPass(event.response_id)) this.sendAudioToAsterisk(Buffer.from(typeof event.delta === "string" ? event.delta : "", "base64"));
           break;
         case "response.output_audio_transcript.done": {
           if (!this.mayPass(event.response_id)) break;
@@ -835,7 +860,7 @@ export class AudioSocketCallBridge {
           break;
         }
         case "error":
-          console.error(`[realtime] call=${this.ctx.callId} erro:`, JSON.stringify(event.error));
+          console.error(`[realtime] call=${this.ctx.callId} erro: ${errorSummary(event.error)}`);
           if (this.isRefusalOfTheSession(event.error?.event_id)) {
             this.sessionRefused();
             break;
@@ -864,7 +889,7 @@ export class AudioSocketCallBridge {
           message: `handshake rejeitado: ${body}`.slice(0, 500),
           ...(typeof res.statusCode === "number" ? { status: res.statusCode } : {}),
         };
-        console.error(`[realtime] call=${this.ctx.callId} handshake rejeitado, HTTP ${res.statusCode}: ${body}`);
+        console.error(`[realtime] call=${this.ctx.callId} handshake rejeitado, HTTP ${res.statusCode}: ${refusalSummary(body)}`);
         // Com este listener, o `ws` não emite `close`: sem encerrar aqui, a
         // ligação ficaria aberta e muda.
         this.fail({ cause: "connection", ...(typeof res.statusCode === "number" ? { status: res.statusCode } : {}) });
@@ -876,13 +901,13 @@ export class AudioSocketCallBridge {
     // fechar o WebSocket antes de ele abrir (quem ligou desistiu) emite `error`.
     this.realtimeWs.on("error", (err) => {
       if (this.closed || this.failure) return;
-      console.error(`[realtime] call=${this.ctx.callId} erro no websocket:`, err.message);
+      console.error(`[realtime] call=${this.ctx.callId} erro no websocket: ${errorSummary(err)}`);
       if (!this.realtimeReady) this.erroDeAbertura = { message: err.message.slice(0, 500) };
       this.connectionLost();
     });
 
-    this.realtimeWs.on("close", (code, reason) => {
-      console.info(`[realtime] call=${this.ctx.callId} ws fechado, code=${code} reason=${reason}`);
+    this.realtimeWs.on("close", (code) => {
+      console.info(`[realtime] call=${this.ctx.callId} ws fechado, code=${code}`);
       this.connectionLost();
     });
   }
@@ -908,9 +933,12 @@ export class AudioSocketCallBridge {
   }
 
   /** The provider says which configuration is in force. */
-  private configurationShown(type: "session.created" | "session.updated", session: unknown) {
+  private configurationShown(event: { type: "session.created" | "session.updated"; event_id?: unknown; session?: unknown }) {
+    const { type, event_id: id, session } = event;
     const wasConfirmed = this.gate.confirmed;
-    this.hold(this.gate.shown(type, session));
+    // The service numbers its own events. An id of ours is there only if it says which request it answers.
+    const ofAnotherRequest = typeof id === "string" && id.startsWith(`${ID_DA_SESSAO}-`) && id !== this.request.id;
+    this.hold(this.gate.shown(type, session, ofAnotherRequest));
     if (this.gate.confirmed) {
       if (!this.gate.proven && !this.silenceNoted) {
         this.silenceNoted = true;
@@ -994,12 +1022,13 @@ export class AudioSocketCallBridge {
    * that is sent is the configuration and cancellations, so an unnamed error is about one of them.
    * Taking it for a refusal costs one more request; only the second one would end the call, and there
    * a cancellation leaves the decision to the deadline. Once ours are shown in force, a refusal of a
-   * repeated request changes nothing. With a service that does not show them, it still does.
+   * repeated request changes nothing. Confirmed by a service that does not show them, only an error
+   * that names our request is a refusal: the others are about something else in the conversation.
    */
   private isRefusalOfTheSession(eventId: unknown): boolean {
     if (this.request.id === "" || this.gate.proven) return false;
     if (typeof eventId === "string") return eventId === this.request.id;
-    return this.request.withTranscription || !this.cancelSent;
+    return !this.gate.confirmed && (this.request.withTranscription || !this.cancelSent);
   }
 
   /**
@@ -1019,7 +1048,8 @@ export class AudioSocketCallBridge {
   }
 
   private notConfirmed(): VoiceFailure {
-    return { cause: this.realtimeWs.readyState === WebSocket.OPEN ? "unconfirmed" : "connection" };
+    if (this.realtimeWs.readyState !== WebSocket.OPEN) return { cause: "connection" };
+    return { cause: this.gate.leftOut && this.ownService ? "instructions_not_shown" : "unconfirmed" };
   }
 
   private stopConfirmationDeadline() {
@@ -1117,8 +1147,7 @@ export class AudioSocketCallBridge {
           : "Nada encontrado na base de conhecimento para esta pergunta -- responda com o que você já sabe e não invente fatos.";
     } catch (err) {
       console.error(
-        `[realtime] call=${this.ctx.callId} busca de conhecimento falhou:`,
-        err instanceof Error ? err.message : err,
+        `[realtime] call=${this.ctx.callId} busca de conhecimento falhou: ${errorSummary(err)}`,
       );
       output = "A base de conhecimento está indisponível agora -- responda com o que você já sabe e não invente fatos.";
     }
@@ -1177,8 +1206,7 @@ export class AudioSocketCallBridge {
       output = await this.executarAgenda(agenda, nome, args);
     } catch (err) {
       console.error(
-        `[realtime] call=${this.ctx.callId} agenda (${nome}) falhou:`,
-        err instanceof Error ? err.message : err,
+        `[realtime] call=${this.ctx.callId} agenda (${nome}) falhou: ${errorSummary(err)}`,
       );
       output =
         "A agenda não respondeu agora. Diga que vai verificar e peça para a pessoa aguardar um instante.";

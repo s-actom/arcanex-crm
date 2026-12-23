@@ -74,6 +74,7 @@ import { publicarLigacaoPerdida } from "@/lib/voip/evento-de-ligacao-perdida";
 import { destinoProprio } from "./destino-da-voz";
 import { playAndHangUp, segurarLinha } from "./linha-viva";
 import { linhaDaLigacao } from "./uso-da-sessao";
+import { errorSummary } from "./error-summary";
 import {
   failurePhrase,
   handOverFailedCall,
@@ -165,7 +166,7 @@ export async function handleStasisStart(event: AriEvent) {
   try {
     call = await withDeadline(registerIncomingCall(incoming), RINGING_DEADLINE_MS);
   } catch (err) {
-    console.error(`[voice-agent] registro da chamada de entrada incompleto:`, (err as { message?: string }).message);
+    console.error(`[voice-agent] registro da chamada de entrada incompleto: ${errorSummary(err)}`);
     // Hanging up here is a cut without a word. The line goes on to the AudioSocket, which plays the
     // notice; the call is registered, and the team told, when the database answers.
     if (!incoming.written) {
@@ -196,7 +197,7 @@ async function registerIncomingCall(incoming: IncomingCall, { failed = false } =
   const dialedNumber = channel.dialplan?.exten ?? "unknown";
   const routing = await resolveInboundNumber(dialedNumber);
   if (!routing) {
-    console.error(`[voice-agent] número ${dialedNumber} não mapeado em phone_numbers`);
+    console.error(`[voice-agent] canal ${channel.id}: número discado não mapeado em phone_numbers`);
     return null;
   }
 
@@ -217,7 +218,7 @@ async function registerIncomingCall(incoming: IncomingCall, { failed = false } =
   } catch (err) {
     // Later there is no hurry: a handover that opens the customer is worth another attempt.
     if (failed) throw err;
-    console.error(`[voice-agent] falha ao resolver contato de ${callerNumber}:`, err);
+    console.error(`[voice-agent] canal ${channel.id}: falha ao resolver o contato de quem liga: ${errorSummary(err)}`);
   }
   const callerContactId = contatoDeQuemLiga?.id ?? null;
 
@@ -243,7 +244,7 @@ async function registerIncomingCall(incoming: IncomingCall, { failed = false } =
       ended_at: agora,
     });
     if (refuseError) {
-      console.error(`[voice-agent] falha ao gravar recusa de bloqueado:`, refuseError.message);
+      console.error(`[voice-agent] falha ao gravar recusa de bloqueado: ${errorSummary(refuseError)}`);
     } else {
       console.info(`[voice-agent] chamada recusada de bloqueado`);
     }
@@ -273,7 +274,7 @@ async function registerIncomingCall(incoming: IncomingCall, { failed = false } =
       ended_at: agora,
     });
     if (refuseError) {
-      console.error(`[voice-agent] falha ao gravar recusa de pessoal:`, refuseError.message);
+      console.error(`[voice-agent] falha ao gravar recusa de pessoal: ${errorSummary(refuseError)}`);
     } else {
       console.info(`[voice-agent] chamada recusada de pessoal`);
     }
@@ -314,7 +315,7 @@ async function registerIncomingCall(incoming: IncomingCall, { failed = false } =
     .single();
 
   if ((error || !callRow) && !(failed && error?.code === "23505")) {
-    throw new Error(`falha ao criar voice_calls pra chamada de entrada: ${error?.message}`);
+    throw error ?? new Error("falha ao criar voice_calls pra chamada de entrada");
   }
   incoming.written = true;
 
@@ -333,10 +334,10 @@ async function registerIncomingCall(incoming: IncomingCall, { failed = false } =
         origem: { rotulo: "telefone", source: "voip", motivo: "primeira ligação recebida" },
       });
       if (!nascimento.criado) {
-        console.info(`[voice-agent] lead não criado para ${callerNumber}: ${nascimento.motivo}`);
+        console.info(`[voice-agent] lead não criado para a chamada ${id}: ${nascimento.motivo}`);
       }
     } catch (err) {
-      console.error(`[voice-agent] falha ao garantir lead da chamada de ${callerNumber}:`, err);
+      console.error(`[voice-agent] falha ao garantir lead da chamada ${id}: ${errorSummary(err)}`);
     }
   }
 
@@ -535,7 +536,7 @@ export async function handleAudioSocketConnection(socket: net.Socket, uuid: stri
     const failure = unregisteredLines.delete(uuid)
       ? SERVER_FAILED
       : await atenderAudioSocket(socket, uuid, leftover, fase).catch((err: unknown) => {
-          console.error(`[audiosocket] falha ao atender ${uuid}:`, err instanceof Error ? err.message : err);
+          console.error(`[audiosocket] falha ao atender ${uuid}: ${errorSummary(err)}`);
           return SERVER_FAILED;
         });
     if (!failure) return;
@@ -673,7 +674,7 @@ async function prepararAtendimento(
   if (fase.prazoVencido) return null;
 
   if (error || !callRow) {
-    console.error(`[audiosocket] uuid ${uuid} não corresponde a nenhuma voice_calls — encerrando`, error?.message);
+    console.error(`[audiosocket] uuid ${uuid} não corresponde a nenhuma voice_calls — encerrando: ${errorSummary(error)}`);
     return SERVER_FAILED;
   }
   fase.callRow = callRow;
@@ -708,16 +709,14 @@ async function prepararAtendimento(
         .maybeSingle();
       if (localeErr) {
         console.warn(
-          `[audiosocket] locale da org ${callRow.organization_id} não lido — transcrição sai em português`,
-          localeErr.message,
+          `[audiosocket] locale da org ${callRow.organization_id} não lido — transcrição sai em português: ${errorSummary(localeErr)}`,
         );
         return null;
       }
       return (orgDoIdioma?.locale as string | null | undefined) ?? null;
     } catch (err) {
       console.warn(
-        `[audiosocket] locale da org ${callRow.organization_id} não lido — transcrição sai em português`,
-        err instanceof Error ? err.message : String(err),
+        `[audiosocket] locale da org ${callRow.organization_id} não lido — transcrição sai em português: ${errorSummary(err)}`,
       );
       return null;
     }
@@ -734,7 +733,7 @@ async function prepararAtendimento(
     .maybeSingle();
   if (fase.prazoVencido) return null;
   if (orgErr) {
-    console.error(`[audiosocket] status da org ${callRow.organization_id} não lido:`, orgErr.message);
+    console.error(`[audiosocket] status da org ${callRow.organization_id} não lido: ${errorSummary(orgErr)}`);
     return SERVER_FAILED;
   }
   if (!ehOperante(org?.status)) {
@@ -782,7 +781,7 @@ async function prepararAtendimento(
     callRow.organization_id,
     agent.id,
   ).catch((err) => {
-    console.error(`[audiosocket] falha ao resolver acervo do agente de voz:`, err);
+    console.error(`[audiosocket] falha ao resolver acervo do agente de voz: ${errorSummary(err)}`);
     return [] as string[];
   });
 
@@ -810,7 +809,7 @@ async function prepararAtendimento(
     return null;
   }
   if (claimErr) {
-    console.error(`[audiosocket] falha ao marcar chamada ${callRow.id} como atendida:`, claimErr.message);
+    console.error(`[audiosocket] falha ao marcar chamada ${callRow.id} como atendida: ${errorSummary(claimErr)}`);
     return SERVER_FAILED;
   }
   if (!atendida || atendida.length === 0) {
@@ -854,7 +853,7 @@ async function desfazerAtendimentoSemPonte(callRow: Record<string, unknown>) {
     .eq("status", "connected")
     .select("id");
   if (error) {
-    console.error(`[audiosocket] falha ao desfazer o atendimento da chamada ${callRow.id} depois do prazo:`, error.message);
+    console.error(`[audiosocket] falha ao desfazer o atendimento da chamada ${callRow.id} depois do prazo: ${errorSummary(error)}`);
     return;
   }
   if (!desfeita || desfeita.length === 0) return;
@@ -896,7 +895,7 @@ function startAudioSocketServer() {
     };
 
     socket.on("data", onFirstData);
-    socket.on("error", (err) => console.error("[audiosocket] erro antes do UUID:", err.message));
+    socket.on("error", (err) => console.error(`[audiosocket] erro antes do UUID: ${errorSummary(err)}`));
   });
 
   server.listen(AUDIOSOCKET_PORT, () => {
@@ -954,7 +953,7 @@ export async function handleChannelDestroyed(event: AriEvent) {
     .maybeSingle();
 
   if (error) {
-    console.error(`[voice-agent] falha ao marcar timeout pro canal ${channelId}:`, error.message);
+    console.error(`[voice-agent] falha ao marcar timeout pro canal ${channelId}: ${errorSummary(error)}`);
     return;
   }
   if (!data) return;
@@ -989,7 +988,7 @@ function main() {
       if (event.type === "StasisStart") await handleStasisStart(event);
       if (event.type === "ChannelDestroyed") await handleChannelDestroyed(event);
     } catch (err) {
-      console.error("[voice-agent] erro processando evento ARI:", err);
+      console.error(`[voice-agent] erro processando evento ARI: ${errorSummary(err)}`);
     }
   });
   startAudioSocketServer();
