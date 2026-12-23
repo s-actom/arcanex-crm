@@ -60,6 +60,17 @@ describe("password login: strangers do not lock the owner out", () => {
     expect(await guess("b@example.test")).toBe(false);
   });
 
+  it("says when the account ceiling closes, for the audit trail", async () => {
+    vi.setSystemTime(Date.parse("2026-03-02T00:00:00Z"));
+    const events = [];
+    for (let i = 0; i < 200; i++) {
+      from(`10.3.0.${i}`);
+      events.push(await registrarFalhaDeLogin("f@example.test", AUTH_LIMITS.login));
+    }
+    expect(events.slice(0, 199)).toEqual(Array(199).fill(null));
+    expect(events[199]).toMatchObject({ acao: "auth.login_bloqueio_30min", segundos: 1800 });
+  });
+
   it("without a client address the account keeps the old limit", async () => {
     expect(await day("c@example.test", () => null)).toBe(57);
   });

@@ -418,6 +418,7 @@ export async function registrarFalhaNaRegua(email: string): Promise<DegrauDoBloq
   const antes = await bloqueioProgressivoDeConta(email);
 
   const { pair, known } = await connection(email);
+  let ceilingClosed = false;
   await checkRateLimit(
     chaveDiariaDaConta(pair),
     FALHAS_DO_ULTIMO_DEGRAU,
@@ -428,17 +429,19 @@ export async function registrarFalhaNaRegua(email: string): Promise<DegrauDoBloq
     await checkRateLimit(key, ACCOUNT_CEILING.falhas, JANELA_DIARIA_DA_CONTA_SEC);
     if ((await peekRateLimit(key, JANELA_DIARIA_DA_CONTA_SEC)) >= ACCOUNT_CEILING.falhas) {
       await aplicarPenalidade(accountLockKey(email), ACCOUNT_CEILING.segundos);
+      ceilingClosed = true;
     }
   }
   const falhas = await falhasNaJanelaDiaria(email);
   const indice = degrauDeFalhas(falhas);
   const degrau = DEGRAUS_DO_BLOQUEIO[indice - 1];
-  if (!degrau) return null;
+  if (!degrau) return ceilingClosed ? ACCOUNT_CEILING : null;
 
   await aplicarPenalidade(chaveDoDegrau(pair, indice - 1), degrau.segundos);
 
   // Já estava castigado neste degrau (o castigo foi renovado, não nasceu
   // agora): não é um evento novo. Castigo vencido e reincidente É evento novo.
+  if (ceilingClosed) return ACCOUNT_CEILING;
   return indice > antes.degrau ? degrau : null;
 }
 
