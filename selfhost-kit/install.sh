@@ -11,7 +11,7 @@
 #   bash install.sh --local    # tudo neste computador: sem domínio nem conta Supabase
 #
 # Idioma da instalação: o menu pergunta, e o `--yes` lê do `.env` —
-# `APP_LOCALE=en` (padrão), `pt-BR`, `es` ou `fr`.
+# `APP_LOCALE=en` (padrão), `pt-BR`, `pt-PT`, `es` ou `fr`.
 #
 set -euo pipefail
 
@@ -367,12 +367,13 @@ v_locale() {
 # Serve às duas pontas de propósito — a validação da resposta (`v_locale`) e a
 # normalização do que vai para o `.env`/banco. Quem acrescentar idioma acrescenta
 # aqui, e nas duas pontas de uma vez.
-codigo_do_idioma() {  # codigo_do_idioma <''|1|2|3|4|en|pt-BR|es|fr> → en|pt-BR|es|fr
+codigo_do_idioma() {  # codigo_do_idioma <''|1|2|3|4|en|pt-BR|pt-PT|es|fr> → en|pt-BR|pt-PT|es|fr
   case "$1" in
     ''|1|en)    printf 'en' ;;
     2|pt-BR)    printf 'pt-BR' ;;
     3|es)       printf 'es' ;;
     4|fr)       printf 'fr' ;;
+    pt-PT)      printf 'pt-PT' ;;
     *) return 1 ;;
   esac
 }

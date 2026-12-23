@@ -1,5 +1,9 @@
 /** scripts/bootstrap-owner.ts stores the language the installer chose. */
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { IDIOMAS } from "@/lib/i18n/idiomas";
 
 const inserted = vi.hoisted(() => [] as Array<{ table: string; row: Record<string, unknown> }>);
 const created = vi.hoisted(() => [] as Array<Record<string, unknown>>);
@@ -53,13 +57,28 @@ afterEach(() => {
 });
 
 describe("bootstrap-owner language", () => {
-  // The four the installer offers (install.sh: codigo_do_idioma).
-  it.each(["en", "pt-BR", "es", "fr"])("keeps %s", async (locale) => {
+  it.each([...IDIOMAS])("keeps %s", async (locale) => {
     expect(await bootstrap(locale)).toBe(locale);
     expect(created[0]).toMatchObject({ user_metadata: { locale } });
   });
 
   it("falls back to pt-BR for a language the product does not serve", async () => {
     expect(await bootstrap("xx")).toBe("pt-BR");
+  });
+});
+
+// The installers normalise APP_LOCALE before anything reads it: a served
+// language missing there is silently replaced by English.
+describe.each(["selfhost-kit/install.sh", "selfhost-kit/install-single-server.sh"])("%s", (file) => {
+  const fn = readFileSync(file, "utf8").match(/^codigo_do_idioma\(\) \{[\s\S]*?^\}/m)![0];
+  const code = (value: string) =>
+    execFileSync("bash", ["-c", `${fn}\ncodigo_do_idioma "$1" || printf rejected`, "_", value], { encoding: "utf8" });
+
+  it.each([...IDIOMAS])("keeps %s", (locale) => {
+    expect(code(locale)).toBe(locale);
+  });
+
+  it("rejects a language the product does not serve", () => {
+    expect(code("xx")).toBe("rejected");
   });
 });
