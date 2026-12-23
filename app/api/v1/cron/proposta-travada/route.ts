@@ -18,8 +18,9 @@
  *   - a person's message queued because the channel is stopped or not configured has
  *     nobody to retry it: it is marked failed and the proposal returns to draft.
  *   - a message still queued with no reason after the deadline means the process died
- *     between writing it and hearing from the channel: it is marked failed and the
- *     proposal returns to draft. Nothing is resent.
+ *     between writing it and hearing from the channel. If its echo is in the conversation
+ *     it left, and the proposal is closed as sent. Otherwise it may have gone out: the
+ *     proposal waits for a person as a draft that says so. Nothing is resent.
  */
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
@@ -56,9 +57,13 @@ interface MensagemDaProposta {
   sent_via?: string | null;
   updated_at?: string | null;
   metadata?: { proposal_id?: string; queued_reason?: string } | null;
+  conversation_id?: string;
+  type?: string | null;
+  body?: string | null;
 }
 
-const CAMPOS_DA_MENSAGEM = "id, organization_id, status, external_id, created_at, sent_by_user_id, sent_via, updated_at, metadata";
+const CAMPOS_DA_MENSAGEM = "id, organization_id, conversation_id, type, body, status, external_id, created_at, sent_by_user_id, sent_via, updated_at, metadata";
+const MAY_HAVE_GONE_OUT = "O envio pode ter saído: confira a conversa com o cliente antes de reenviar.";
 
 export interface RecuperarResult {
   scanned: number;
@@ -113,7 +118,29 @@ export async function recuperarPropostasTravadas(
           (m) => m.metadata?.proposal_id === p.id && m.organization_id === p.organization_id && m.status !== "failed",
         );
 
+  /** The channel's own copy of this message, ingested as a send of ours; `null` = unreadable. */
+  async function saiuNaConversa(orgId: string, m: MensagemDaProposta): Promise<boolean | null> {
+    if (!m.conversation_id || !m.created_at) return false;
+    const { data: ecos, error: erro } = await admin
+      .from("messages")
+      .select("id, type, body, external_id")
+      .eq("organization_id", orgId)
+      .eq("conversation_id", m.conversation_id)
+      .eq("direction", "outbound")
+      .eq("sent_via", "external_device")
+      .gte("created_at", m.created_at)
+      .limit(50);
+    if (erro) {
+      logger.error("[proposta-travada] leitura da conversa falhou", { error: erro.message, organization_id: orgId, requestId });
+      return null;
+    }
+    return ((ecos ?? []) as MensagemDaProposta[]).some(
+      (e) => e.id !== m.id && Boolean(e.external_id) && e.type === m.type && (e.body ?? "").trim() === (m.body ?? "").trim(),
+    );
+  }
+
   const elegiveis: PropostaTravada[] = [];
+  const emDuvida = new Set<string>();
   const porqueDe = new Map<string, string>();
   for (const p of travadas) {
     const mensagem = mensagemDe(p);
@@ -135,12 +162,25 @@ export async function recuperarPropostasTravadas(
         if (!p.message_id) await gravar(p, { message_id: mensagem.id });
         continue;
       }
-      const porque = semDono
-        ? traduzir(
-            "A conexão do WhatsApp estava parada ou por configurar e a mensagem não saiu. Religue a conexão e reenvie.",
-            await idiomaDoAviso(admin, p.organization_id),
-          )
-        : "Envio não confirmado — confira a conversa antes de reenviar.";
+      // A stopped or unconfigured channel certainly sent nothing; any other cut may have.
+      const eco = semDono ? false : await saiuNaConversa(p.organization_id, mensagem);
+      if (eco === null) continue;
+      if (eco) {
+        await admin
+          .from("messages")
+          .update({ status: "sent" })
+          .eq("organization_id", p.organization_id)
+          .eq("id", mensagem.id)
+          .eq("status", "queued");
+        await fechar(p, mensagem);
+        continue;
+      }
+      const porque = traduzir(
+        semDono
+          ? "A conexão do WhatsApp estava parada ou por configurar e a mensagem não saiu. Religue a conexão e reenvie."
+          : MAY_HAVE_GONE_OUT,
+        await idiomaDoAviso(admin, p.organization_id),
+      );
       // Claimed by status: if the send confirmed meanwhile, nothing changes here and the
       // next run sees it as sent.
       const { data: falhada, error: erroDaFalha } = await admin
@@ -157,11 +197,16 @@ export async function recuperarPropostasTravadas(
       if (erroDaFalha) {
         logger.error("[proposta-travada] update da mensagem falhou", { error: erroDaFalha.message, organization_id: p.organization_id, requestId });
       } else if ((falhada ?? []).length > 0) {
-        if (semDono) porqueDe.set(p.id, porque);
+        porqueDe.set(p.id, porque);
+        if (!semDono) emDuvida.add(p.id);
         elegiveis.push(p);
       }
       continue;
     }
+    await fechar(p, mensagem);
+  }
+
+  async function fechar(p: PropostaTravada, mensagem: MensagemDaProposta) {
     const { count, error: erroDosItens } = await admin
       .from("crm_proposal_items")
       .select("id", { count: "exact", head: true })
@@ -169,7 +214,7 @@ export async function recuperarPropostasTravadas(
       .eq("proposal_id", p.id);
     if (erroDosItens) {
       logger.error("[proposta-travada] leitura dos itens falhou", { error: erroDosItens.message, organization_id: p.organization_id, requestId });
-      continue;
+      return;
     }
     await fecharEnvioDaProposta(admin, {
       orgId: p.organization_id,
@@ -258,7 +303,9 @@ export async function recuperarPropostasTravadas(
           : preencher(traduzir("{n} propostas não confirmaram o envio", idioma), { n }),
       body: preencher(
         traduzir(
-          "Ficaram mais de {minutos} minutos em envio e voltaram a rascunho, com o número mantido. Verifique a conexão do WhatsApp e reenvie manualmente — nada foi reenviado sozinho.",
+          updated.some(({ id }) => emDuvida.has(id))
+            ? "Ficaram mais de {minutos} minutos em envio e voltaram a rascunho, com o número mantido. O envio pode ter saído: confira a conversa com o cliente antes de reenviar — nada foi reenviado sozinho."
+            : "Ficaram mais de {minutos} minutos em envio e voltaram a rascunho, com o número mantido. Verifique a conexão do WhatsApp e reenvie manualmente — nada foi reenviado sozinho.",
           idioma,
         ),
         { minutos: STUCK_AFTER_MS / 60000 },

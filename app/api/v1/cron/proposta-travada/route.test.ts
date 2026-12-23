@@ -29,6 +29,8 @@ vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
+import { fecharEnvioDaProposta } from "@/lib/propostas/fecho-do-envio";
+
 import { GET, recuperarPropostasTravadas } from "./route";
 
 interface LinhaFalsa {
@@ -59,7 +61,7 @@ function bancoFalso(linhas: LinhaFalsa[], apósSelecionar?: () => void, mensagen
             in: async (_c: string, ids: string[]) => ({
               data: ids
                 .filter((id) => id in mensagens)
-                .map((id) => ({ id, status: mensagens[id], sent_via: "ai", metadata: { queued_reason: "waha_not_configured" } })),
+                .map((id) => ({ id, status: mensagens[id], sent_via: "ai", metadata: { queued_reason: "channel_not_configured" } })),
               error: null,
             }),
           }),
@@ -386,6 +388,10 @@ describe("a crash at each step of a send: never stuck, never a second send", () 
     external_id: null,
     created_at: "2026-01-01T00:00:01Z",
     sent_by_user_id: "u1",
+    conversation_id: "conv",
+    direction: "outbound",
+    type: "document",
+    body: "Segue a proposta",
     metadata: { proposal_id: "p1" },
     ...extra,
   });
@@ -412,6 +418,57 @@ describe("a crash at each step of a send: never stuck, never a second send", () 
     expect(h.gravarValor).not.toHaveBeenCalled();
   });
 
+  it("the echo of the send is in the conversation: closed as sent, not failed", async () => {
+    const echo = mensagem("sent", { id: "echo", external_id: "wa-1", sent_via: "external_device", metadata: {}, created_at: "2026-01-01T00:00:03Z" });
+    const r = await rodar([mensagem("queued"), echo]);
+    expect(r.proposta.status).toBe("enviada");
+    expect(r.mensagem!.status).toBe("sent");
+  });
+
+  it("another text in the conversation is not the echo", async () => {
+    const other = mensagem("sent", { id: "o", external_id: "wa-2", sent_via: "external_device", metadata: {}, body: "obrigado" });
+    expect((await rodar([mensagem("queued"), other])).proposta.status).toBe("rascunho");
+  });
+
+  it("in doubt it waits for a person, saying it may have gone out", async () => {
+    const r = await rodar([mensagem("queued")]);
+    expect(r.proposta.ultima_falha_envio).toContain("pode ter saído");
+    expect(r.mensagem).toMatchObject({ error_message: expect.stringContaining("pode ter saído") });
+  });
+
+  it("the send confirms between the read and the write: the message is not marked failed", async () => {
+    const b = banco([mensagem("queued")]);
+    const original = (b.admin as unknown as { from: (t: string) => Record<string, unknown> }).from;
+    (b.admin as unknown as { from: unknown }).from = (tabela: string) => {
+      const q = original(tabela);
+      const update = q.update as (p: Record<string, unknown>) => unknown;
+      q.update = (p: Record<string, unknown>) => {
+        if (tabela === "messages" && p.status === "failed") b.linhas.messages![0]!.status = "sent";
+        return update(p);
+      };
+      return q;
+    };
+    await recuperarPropostasTravadas(b.admin, new Date(), "r", async () => true);
+    expect(b.linhas.messages![0]!.status).toBe("sent");
+    expect(b.linhas.crm_proposals![0]!.status).toBe("enviando");
+  });
+
+  it("a proposal already decided is not closed again", async () => {
+    const b = banco([], { status: "aceita" });
+    const closed = await fecharEnvioDaProposta(b.admin, {
+      orgId: "org",
+      proposta: b.linhas.crm_proposals![0] as never,
+      messageId: "m1",
+      sentAt: "2026-01-01T00:00:02Z",
+      actorUserId: null,
+      temItens: true,
+      requestId: "r",
+    });
+    expect(closed).toBeNull();
+    expect(b.linhas.crm_proposals![0]!.status).toBe("aceita");
+    expect(h.emitLeadActivity).not.toHaveBeenCalled();
+  });
+
   it("the same cut when `message_id` had been recorded", async () => {
     const r = await rodar([mensagem("queued")], { message_id: "m1" });
     expect(r.proposta.status).toBe("rascunho");
@@ -419,11 +476,11 @@ describe("a crash at each step of a send: never stuck, never a second send", () 
   });
 
   it("queued with a reason has an owner for the retry: keeps waiting", async () => {
-    const r = await rodar([mensagem("queued", { metadata: { proposal_id: "p1", queued_reason: "waha_429" } })]);
+    const r = await rodar([mensagem("queued", { metadata: { proposal_id: "p1", queued_reason: "channel_429" } })]);
     expect(r.proposta).toMatchObject({ status: "enviando", message_id: "m1" });
   });
 
-  it.each(["channel_session_not_working", "waha_not_configured"])(
+  it.each(["channel_session_not_working", "channel_not_configured"])(
     "a person's message waiting on %s past the deadline fails, and the draft says why",
     async (queued_reason) => {
       const r = await rodar([mensagem("queued", { sent_via: "user", metadata: { proposal_id: "p1", queued_reason } })]);
