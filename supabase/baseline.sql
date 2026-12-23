@@ -34088,6 +34088,8 @@ begin
 
   -- O nome só chega aqui depois de passar pelo slug e pela existência da função; `%I` o cita.
   execute format('select public.%I()', 'fn_' || p_modulo || '_provisionar');
+  -- 9847: at the end, when every table and key of the module exists.
+  perform public.fn_aplicar_contacto_escondido();
 
   insert into public.modulos_instalados (modulo, estado, instalado_por, reaplicado_em)
     values (p_modulo, 'ativo', p_actor, now())
@@ -34147,6 +34149,10 @@ begin
           where modulo = r.modulo;
     end;
   end loop;
+  -- 9847: at the end, when every table and key of the modules exists.
+  if to_regprocedure('public.fn_aplicar_contacto_escondido()') is not null then
+    perform public.fn_aplicar_contacto_escondido();
+  end if;
   perform pg_notify('pgrst', 'reload schema');
 end $$;
 
@@ -44526,6 +44532,11 @@ begin
     drop constraint if exists financeiro_sale_id_fkey,
     add constraint financeiro_sale_id_fkey
     foreign key (sale_id) references public.sales(id) on delete set null;
+  -- 9847: the key is born after the provisioner protected its tables; the hidden-contact rule follows it. The rule
+  -- does not exist yet on the first pass of the baseline, where the junction at the end applies it.
+  if to_regprocedure('public.fn_aplicar_contacto_escondido()') is not null then
+    perform public.fn_aplicar_contacto_escondido();
+  end if;
 end $f$;
 
 revoke execute on function public.fn_financeiro_ligar_caixa_a_comanda() from public, anon, authenticated;
