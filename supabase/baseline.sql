@@ -100827,6 +100827,26 @@ revoke execute on function public.fn_webhook_source_token_reservado() from publi
 create or replace trigger trg_webhook_source_token_reservado before insert or update of path_token on public.webhook_sources
   for each row execute function public.fn_webhook_source_token_reservado();
 
+-- "Hide contacts of other sellers": who owns what is worked out ONCE per statement, not once per contact.
+-- Pairs (organization, contact): crm_leads.contact_id and conversations.contact_id do not tie the organization.
+-- In `private`: a policy may call it, the API may not. It takes no organization from the caller.
+create or replace function private.fn_contactos_com_dono(p_so_meus boolean)
+returns table (organization_id uuid, contact_id uuid)
+language sql stable security definer set search_path = '' as $$
+  with ambito as materialized (
+    select s.organization_id from public.fn_contact_scope() s where not s.org_wide_read
+  )
+  select l.organization_id, l.contact_id from public.crm_leads l
+   where l.organization_id in (select a.organization_id from ambito a) and l.contact_id is not null
+     and case when p_so_meus then l.owner_user_id = (select auth.uid()) else l.owner_user_id is not null end
+  union
+  select c.organization_id, c.contact_id from public.conversations c
+   where c.organization_id in (select a.organization_id from ambito a) and c.contact_id is not null
+     and case when p_so_meus then c.assigned_to_user_id = (select auth.uid()) else c.assigned_to_user_id is not null end
+$$;
+revoke all on function private.fn_contactos_com_dono(boolean) from public, anon;
+grant execute on function private.fn_contactos_com_dono(boolean) to authenticated, service_role;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
@@ -108910,27 +108930,21 @@ alter function public.fn_conversa_calcula_trava_do_contato()
 
 -- One statement: row security is on, and between the two every reader would get nothing.
 do $contacts_read$ begin
+
+-- 9834 replaces the per-contact rule of 9696 here, so a re-apply never puts the old one back.
+-- ---- permissoes: seller's contacts worked out once per statement (migration 9834) ----
+
 drop policy if exists tenant_isolation_contacts_read on public.contacts;
-create policy tenant_isolation_contacts_read on public.contacts
-  for select using (
-    -- 1. plataforma: a primeira disjunção, sem argumento (InitPlan).
-    (select public.fn_is_platform_admin())
-    -- 2. papel amplo, modo não estrito ou opção desligada: a empresa toda.
-    or organization_id in (select s.organization_id from public.fn_contact_scope() s where s.org_wide_read)
-    -- 3. o criador da ficha, em organização de que é membro.
-    or (
-      created_by_user_id = (select auth.uid())
-      and organization_id in (select s.organization_id from public.fn_contact_scope() s)
-    )
-    -- 4. o ramo por CONTATO, e só ele: `agent` de empresa com o recorte ligado.
-    -- A checagem mora numa função `security definer` porque `conversations_select`
-    -- pergunta por `contacts.is_personal`: com os EXISTS aqui dentro, a policy
-    -- entra em recursão infinita e derruba tudo que toca contato por RLS.
-    or (
-      organization_id in (select s.organization_id from public.fn_contact_scope() s where not s.org_wide_read)
-      and public.fn_contact_visivel_por_dono(organization_id, id, created_by_user_id)
-    )
-  );
+create policy tenant_isolation_contacts_read on public.contacts for select using (
+  (select public.fn_is_platform_admin())
+  or organization_id in (select s.organization_id from public.fn_contact_scope() s where s.org_wide_read)
+  or (created_by_user_id = (select auth.uid())
+      and organization_id in (select s.organization_id from public.fn_contact_scope() s))
+  or (organization_id in (select s.organization_id from public.fn_contact_scope() s where not s.org_wide_read)
+      and ((organization_id, id) in (select d.organization_id, d.contact_id from private.fn_contactos_com_dono(true) d)
+           or (created_by_user_id is null
+               and (organization_id, id) not in (select d.organization_id, d.contact_id from private.fn_contactos_com_dono(false) d))))
+);
 end $contacts_read$;
 
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
@@ -109100,39 +109114,6 @@ begin
 end $locks$;
 do $$ begin perform public.fn_apply_mfa_session_locks(); end $$;
 notify pgrst, 'reload schema';
-
--- ---- permissoes: seller's contacts worked out once per statement (migration 9834) ----
--- "Hide contacts of other sellers": who owns what is worked out ONCE per statement, not once per contact.
--- Pairs (organization, contact): crm_leads.contact_id and conversations.contact_id do not tie the organization.
--- In `private`: a policy may call it, the API may not. It takes no organization from the caller.
-create or replace function private.fn_contactos_com_dono(p_so_meus boolean)
-returns table (organization_id uuid, contact_id uuid)
-language sql stable security definer set search_path = '' as $$
-  with ambito as materialized (
-    select s.organization_id from public.fn_contact_scope() s where not s.org_wide_read
-  )
-  select l.organization_id, l.contact_id from public.crm_leads l
-   where l.organization_id in (select a.organization_id from ambito a) and l.contact_id is not null
-     and case when p_so_meus then l.owner_user_id = (select auth.uid()) else l.owner_user_id is not null end
-  union
-  select c.organization_id, c.contact_id from public.conversations c
-   where c.organization_id in (select a.organization_id from ambito a) and c.contact_id is not null
-     and case when p_so_meus then c.assigned_to_user_id = (select auth.uid()) else c.assigned_to_user_id is not null end
-$$;
-revoke all on function private.fn_contactos_com_dono(boolean) from public, anon;
-grant execute on function private.fn_contactos_com_dono(boolean) to authenticated, service_role;
-
-drop policy if exists tenant_isolation_contacts_read on public.contacts;
-create policy tenant_isolation_contacts_read on public.contacts for select using (
-  (select public.fn_is_platform_admin())
-  or organization_id in (select s.organization_id from public.fn_contact_scope() s where s.org_wide_read)
-  or (created_by_user_id = (select auth.uid())
-      and organization_id in (select s.organization_id from public.fn_contact_scope() s))
-  or (organization_id in (select s.organization_id from public.fn_contact_scope() s where not s.org_wide_read)
-      and ((organization_id, id) in (select d.organization_id, d.contact_id from private.fn_contactos_com_dono(true) d)
-           or (created_by_user_id is null
-               and (organization_id, id) not in (select d.organization_id, d.contact_id from private.fn_contactos_com_dono(false) d))))
-);
 
 -- ---- permissoes: apply the minimum role (migration 9802) ----
 -- The baseline body never grants these by default; a base updated by migrations only still did (the grants already

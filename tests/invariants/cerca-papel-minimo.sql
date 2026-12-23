@@ -47,7 +47,9 @@ select 'piso de forma desconhecida: ' || p.polrelid::regclass || '.' || p.polnam
      || '|\( SELECT fn_is_platform_admin_full\(\) AS fn_is_platform_admin_full\)'
      || '|\(\(organization_id IN \( SELECT fn_orgs_com_papel\(''(viewer|agent|manager|admin)''::text\) AS fn_orgs_com_papel\)\) OR \( SELECT fn_is_platform_admin_full\(\) AS fn_is_platform_admin_full\)\)'
      || '|\(fn_role_at_least\(organization_id, ''(agent|manager|admin)''::text\) OR \( SELECT fn_is_platform_admin_full\(\) AS fn_is_platform_admin_full\)\)'
-     || '|\(\(fn_role_at_least\(organization_id, ''(agent|manager|admin)''::text\) OR \( SELECT fn_is_platform_admin_full\(\) AS fn_is_platform_admin_full\)\) AND .*\))$')
+     || '|\(\(fn_role_at_least\(organization_id, ''(agent|manager|admin)''::text\) OR \( SELECT fn_is_platform_admin_full\(\) AS fn_is_platform_admin_full\)\) AND .*\)'
+     -- The same floor asked once per statement, with the row conditions of `messages` after it (9834).
+     || '|\(\(\(organization_id IN \( SELECT fn_orgs_com_papel\(''(agent|manager|admin)''::text\) AS fn_orgs_com_papel\)\) OR \( SELECT fn_is_platform_admin_full\(\) AS fn_is_platform_admin_full\)\) AND .*\))$')
 union all
 -- h) a floor addressed to a role the session never has
 select 'piso dirigido a outro papel: ' || p.polrelid::regclass || '.' || p.polname from pg_policy p
