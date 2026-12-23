@@ -103212,7 +103212,7 @@ grant  execute on function public.fn_apagar_contato_com_historico(uuid, uuid) to
 -- for whoever administers the company: enforced here, not only on screen.
 drop policy if exists agent_inbox_items_lgpd_so_admin on public.agent_inbox_items;
 create policy agent_inbox_items_lgpd_so_admin on public.agent_inbox_items
-  as restrictive for all
+  as restrictive for select
   using (coalesce(ref_kind, '') not in ('lgpd_request', 'lgpd_apagamento')
          or (select public.fn_is_platform_admin())
          or public.fn_role_at_least(organization_id, 'admin'));
@@ -104168,7 +104168,7 @@ update public.crm_stages s set keeps_won = true
 -- A notice about money that needs checking is for whoever administers the company.
 drop policy if exists agent_inbox_items_money_so_admin on public.agent_inbox_items;
 create policy agent_inbox_items_money_so_admin on public.agent_inbox_items
-  as restrictive for all
+  as restrictive for select
   using (coalesce(ref_kind, '') <> 'money_repair'
          or (select public.fn_is_platform_admin())
          or public.fn_role_at_least(organization_id, 'admin'));
