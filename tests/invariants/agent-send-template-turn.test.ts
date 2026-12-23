@@ -323,7 +323,10 @@ beforeAll(async () => {
   );
 });
 
-beforeEach(() => {
+beforeEach(async () => {
+  // A turn that ends with nothing sent hands the customer to a person (A11): each case starts with the AI.
+  await pool.query("update contacts set force_human = false where force_human");
+  await pool.query("update conversations set bot_silenced_until = null where bot_silenced_until is not null");
   enviados = [];
   ultimoResultadoDeTool = null;
 });

@@ -1760,6 +1760,9 @@ describe("o veto que ensina: a 1ª tentativa volta ao modelo, a insistência tem
   ])("%s: uma vez não sai, duas vezes sai", async (_nome, frase, codigo) => {
     await responder({ passos: [dizer(frase), texto("ok")] });
     expect(corpos).toEqual([]);
+    // Nothing reached the customer, so a person has the conversation (A11): give it back to the AI.
+    await pool.query("update contacts set force_human = false where organization_id = $1", [ORG]);
+    await pool.query("update conversations set bot_silenced_until = null, status = 'ai_handling' where organization_id = $1", [ORG]);
 
     await responder({ passos: [dizer(frase), dizer(frase), texto("ok")] });
     expect(resultados()).toContain(codigo);
