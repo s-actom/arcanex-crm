@@ -12563,6 +12563,7 @@ export const DICIONARIO: Traducoes = {
   "etiqueta(s) acrescentada(s)": { es: "etiqueta(s) agregada(s)" },
   // #5296 (saída 3) — a importação única das etiquetas do WhatsApp Business
   // pela conexão pareada ("Importar etiquetas do WhatsApp").
+  "Ligar o mapa envia o seu endereço IP e a zona procurada ao OpenStreetMap.": { es: "Activar el mapa envía su dirección IP y la zona buscada a OpenStreetMap." },
   "Importar etiquetas do WhatsApp": { es: "Importar etiquetas de WhatsApp" },
   "Importar etiquetas": { es: "Importar etiquetas" },
   "As etiquetas do aplicativo WhatsApp Business viram etiquetas dos contatos que já existem no CRM. É uma importação única: não cria contato e não altera o WhatsApp.": {

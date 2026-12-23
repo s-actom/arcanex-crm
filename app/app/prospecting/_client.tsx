@@ -1454,6 +1454,10 @@ export function ProspectingClient() {
                     onChange={(e) => setUsarMapa(e.target.checked)}
                     label={t("Buscar num raio em volta de um ponto do mapa")}
                   />
+                  {/* Said before the box is ticked: nothing is sent until then. */}
+                  <p className="text-xs text-muted-foreground">
+                    {t("Ligar o mapa envia o seu endereço IP e a zona procurada ao OpenStreetMap.")}
+                  </p>
                   {usarMapa ? (
                     <>
                       <MapaDaBusca

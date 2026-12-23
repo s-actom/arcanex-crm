@@ -1409,3 +1409,17 @@ describe("A lista de empresas da campanha, paginada", () => {
     expect(screen.queryByText("Empresa número 1")).toBeNull();
   });
 });
+
+describe("TL16: the search map starts off and says where the data goes", () => {
+  it("is unchecked, loads no OpenStreetMap code, and warns before it is switched on", async () => {
+    api.get.mockImplementation(async () => ({ data: { ...fixture(), aceita_area: true } }));
+    openPage();
+
+    const caixa = await screen.findByRole("checkbox", { name: "Buscar num raio em volta de um ponto do mapa" });
+    expect(caixa).not.toBeChecked();
+    expect(screen.queryByTestId("prospecting-mapa")).toBeNull();
+    expect(
+      screen.getByText("Ligar o mapa envia o seu endereço IP e a zona procurada ao OpenStreetMap."),
+    ).toBeVisible();
+  });
+});
