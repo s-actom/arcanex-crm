@@ -14,17 +14,25 @@ import { sql } from "./gov-helpers";
 const CERCA = readFileSync(path.join(__dirname, "cerca-papel-minimo.sql"), "utf8");
 const defeitos = () => sql(CERCA).split("\n").filter(Boolean);
 
-beforeAll(() => {
-  sql(`do $$ declare r record; begin
-    for r in select proname from pg_proc
-              where pronamespace = 'public'::regnamespace and proname like 'fn\\_%\\_provisionar' and pronargs = 0
-              order by 1 loop
-      execute format('select public.%I()', r.proname);
-    end loop;
-  end $$;`);
+// FIRST, before anything provisions: each file gets a fresh clone of the installed database, and provisioning
+// re-applies the floor and re-closes `anon`, which would repair what a later appendix left open.
+describe("a instalação tal como sai, antes de qualquer módulo", () => {
+  it("a cerca não acusa nada (a regra das linhas mortas espera pelos módulos)", () => {
+    expect(defeitos().filter((d) => !d.startsWith("linha morta na lista"))).toEqual([]);
+  });
 });
 
 describe("papel mínimo por tabela", () => {
+  beforeAll(() => {
+    sql(`do $$ declare r record; begin
+      for r in select proname from pg_proc
+                where pronamespace = 'public'::regnamespace and proname like 'fn\\_%\\_provisionar' and pronargs = 0
+                order by 1 loop
+        execute format('select public.%I()', r.proname);
+      end loop;
+    end $$;`);
+  });
+
   it("nenhuma tabela gravável pela sessão fica sem papel declarado", () => {
     expect(defeitos()).toEqual([]);
   });
