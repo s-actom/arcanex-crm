@@ -59,7 +59,30 @@ const grafo = flowGraphSchema.parse({
   ],
 });
 
-async function escolha(trilha: string[]): Promise<unknown> {
+// Every AI branch goes to one node, and a condition on the answer picks the path afterwards.
+const convergente = flowGraphSchema.parse({
+  nodes: [
+    ...grafo.nodes,
+    {
+      id: "cond",
+      type: "condition",
+      label: "cond",
+      position: em,
+      config: { checks: [{ field: "last_outcome", op: "eq", value: "quente" }] },
+    },
+  ],
+  edges: [
+    sempre("t", "c1"),
+    { id: "quente", source: "c1", target: "cond", condition: { type: "class_match", value: "quente" } },
+    sempre("c1", "cond", 1),
+    { id: "sim", source: "cond", target: "mv", condition: { type: "cond_result", value: true } },
+    { id: "nao", source: "cond", target: "fim", condition: { type: "cond_result", value: false } },
+    sempre("cond", "fim", 1),
+    sempre("mv", "fim"),
+  ],
+});
+
+async function escolha(trilha: string[], desenho = grafo): Promise<unknown> {
   const inscricao = {
     id: "e1",
     organization_id: ORG,
@@ -85,7 +108,7 @@ async function escolha(trilha: string[]): Promise<unknown> {
   let recebido: unknown;
   const db = {
     claimDueEnrollments: async () => fila.splice(0),
-    loadFlowGraph: async () => grafo,
+    loadFlowGraph: async () => desenho,
     loadLeadFacts: async () => ({ lead_stage: "a", tags: [], contact_name: null, custom_fields: {} }),
     loadEnrollmentEvents: async () => trilha.map((node_id) => ({ node_id, event_type: "ai_classified", payload: {} })),
     insertEnrollmentEvent: async () => ({ inserted: true }),
@@ -142,6 +165,10 @@ describe("follow-up branch chosen by the AI", () => {
   it("the tick says the AI chose the path only when a classification was on it", async () => {
     expect(await escolha(["c1"])).toBe(true);
     expect(await escolha([])).toBe(false);
+  });
+
+  it("branches that converge and are told apart by last_outcome are still the AI's choice", async () => {
+    expect(await escolha(["c1", "cond"], convergente)).toBe(true);
   });
 
   it("a won stage reached that way becomes the last open stage plus a notice", async () => {

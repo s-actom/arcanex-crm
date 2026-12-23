@@ -759,13 +759,23 @@ async function caminhoEscolhidoPelaIA(
   events: EnrollmentEventRef[],
 ): Promise<boolean> {
   const graph = await db.loadFlowGraph(enrollment.organization_id, enrollment.version_id);
-  const queDecidem = (graph?.nodes ?? [])
-    .filter((n) => n.type === "ai_classify")
-    .filter((n) => new Set(graph!.edges.filter((a) => a.source === n.id).map((a) => a.target)).size > 1)
-    .map((n) => n.id);
-  if (queDecidem.length === 0) return false;
+  if (!graph) return false;
   const trilha = events.length > 0 ? events : await db.loadEnrollmentEvents(enrollment.id);
-  return trilha.some((ev) => ev.node_id !== null && queDecidem.includes(ev.node_id));
+  const passou = new Set(trilha.map((ev) => ev.node_id));
+  const ramifica = (id: string) => new Set(graph.edges.filter((a) => a.source === id).map((a) => a.target)).size > 1;
+  const classificacoes = graph.nodes.filter((n) => n.type === "ai_classify" && passou.has(n.id));
+  if (classificacoes.some((n) => ramifica(n.id))) return true;
+  // All branches into one node, then a condition on the answer: the classification still decides.
+  return (
+    classificacoes.length > 0 &&
+    graph.nodes.some(
+      (n) =>
+        n.type === "condition" &&
+        passou.has(n.id) &&
+        ramifica(n.id) &&
+        n.config.checks.some((c) => c.field === "last_outcome"),
+    )
+  );
 }
 
 async function applyResult(
