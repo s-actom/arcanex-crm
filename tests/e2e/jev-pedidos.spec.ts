@@ -520,7 +520,7 @@ test.describe("Jev — os pedidos do cliente, pela tela", () => {
         await page.goto("/app/ai/inbox");
         await expect(item).toHaveCount(1, { timeout: 5_000 });
       }).toPass({ timeout: 45_000, intervals: [1_000, 2_000, 3_000] });
-      await expect(item).toContainText("Pedido para falar com uma pessoa, percebido pelo Jev");
+      await expect(item).toContainText("Pedido para falar com uma pessoa");
       await expect(item).toContainText("o Jev não passa a conversa sozinho");
       // O aviso fica aberto por dias: não afirma com quem a conversa está.
       await expect(item).not.toContainText("segue com o assistente");

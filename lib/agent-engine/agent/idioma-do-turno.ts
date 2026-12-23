@@ -189,11 +189,25 @@ const LINGUA_POR_IDIOMA: Record<Exclude<Idioma, 'pt-BR'>, string> = {
 };
 
 /**
+ * What the seeded layer said about a request for a person. The system hands over only the
+ * requests its rules recognise, so a model that only confirmed promised a transfer nobody made.
+ * The seed never replaces the version an installation already has: this one sentence is
+ * corrected on reading, and a layer whose owner rewrote it stays as written.
+ */
+const PEDIDO_DE_PESSOA_ANTIGO =
+  /acolha o pedido de imediato — a\s+transferência é feita pelo sistema, você apenas confirma que vai acontecer\./;
+const PEDIDO_DE_PESSOA = `acolha o pedido e chame
+  \`request_human_handoff\` neste mesmo turno, como a descrição dela indica: só essa
+  ferramenta passa a conversa e avisa a equipe. Nunca diga que vai transferir, ou
+  que já transferiu, sem chamá-la. Se você não a tiver, não prometa a transferência.`;
+
+/**
  * The platform layer as this organization should read it. Applied when the prompt is
  * assembled, so it reaches the version already stored in the database without rewriting
  * it, and leaves alone a layer whose owner removed that sentence.
  */
-export function plataformaNoIdioma(conteudo: string, idioma: Idioma): string {
+export function plataformaNoIdioma(gravado: string, idioma: Idioma): string {
+  const conteudo = gravado.replace(PEDIDO_DE_PESSOA_ANTIGO, () => PEDIDO_DE_PESSOA);
   if (idioma === 'pt-BR') return conteudo;
   // The shipped text has a fixed translation in the catalog; an edited one only gets the
   // language sentence adjusted.

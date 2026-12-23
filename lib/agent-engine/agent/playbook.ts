@@ -158,8 +158,8 @@ export async function loadPlaybook(
         const row = byLayer.get(layer);
         if (!row) return [];
         const content =
-          layer === 'platform' && opts?.idioma !== undefined
-            ? plataformaNoIdioma(row.content, opts.idioma)
+          layer === 'platform'
+            ? plataformaNoIdioma(row.content, opts?.idioma ?? 'pt-BR')
             : row.content;
         return [{ layer, content }];
       }),
