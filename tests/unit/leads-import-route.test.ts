@@ -300,6 +300,7 @@ describe("POST /api/v1/leads/import", () => {
           { id: "owner", organization_id: ORG, phone_number: "+5511977776666", is_merged_into: null },
         ],
         contact_phones: [{ organization_id: ORG, phone_number: phone, contact_id: "owner" }],
+        organizations: [{ id: ORG, ...EMPRESA }],
       },
     });
     vi.mocked(createClient).mockResolvedValue(db.cliente as never);

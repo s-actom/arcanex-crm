@@ -3,7 +3,7 @@ import type * as NextServer from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { requireRole } from "@/lib/auth/require-role";
-import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { escritaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { buscarFeedDaUrl } from "@/lib/catalogo/feed-remoto";
 import { createClient } from "@/lib/supabase/server";
 
@@ -96,7 +96,7 @@ vi.mock("@/lib/instalacao/modulos", () => ({
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
 vi.mock("@/lib/catalogo/feed-remoto", () => ({ buscarFeedDaUrl: vi.fn() }));
-vi.mock("@/lib/catalogo/moeda-da-org", () => ({ moedaDaOrganizacao: vi.fn(async () => "BRL") }));
+vi.mock("@/lib/catalogo/moeda-da-org", () => ({ escritaDaOrganizacao: vi.fn() }));
 vi.mock("@/lib/catalogo/fotos-por-url", () => ({
   guardarFotosPorUrl: vi.fn(async ({ produtoId, urls }: { produtoId: string; urls: string[] }) => ({
     ok: true,
@@ -168,7 +168,7 @@ beforeEach(() => {
     user: { id: USER_ID, idioma: "pt" },
     org: { orgId: ORG_ID },
   } as never);
-  vi.mocked(moedaDaOrganizacao).mockResolvedValue("BRL");
+  vi.mocked(escritaDaOrganizacao).mockResolvedValue({ moeda: "BRL", idioma: "pt-BR" });
 });
 
 describe("POST /api/v1/products/feed — dry_run", () => {
