@@ -124,6 +124,7 @@ function clienteFalso(tabelas: Record<string, Linha[]>): SupabaseClient {
       if (fn === "fn_agenda_ocupacao_google_do_dono" || fn === "fn_agenda_conexoes_google_do_dono") {
         return { data: [], error: null };
       }
+      if (fn === "fn_agenda_ocupacao_escondida") return { data: [], error: null }; // 9845: nobody is hidden here
       throw new Error(`[duble] rpc não prevista: ${fn}`);
     },
   } as unknown as SupabaseClient;
