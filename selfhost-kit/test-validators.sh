@@ -3036,12 +3036,9 @@ echo "integração: consentimento de telemetria no --yes (issue #668)"
 # (chave DECLARADA com o token `comunidade`) — as duas viram texto igual em
 # qualquer grep do fonte, e só aparecem no comportamento.
 #
-# A #4936 mudou o token do aceite: vazio deixou de significar "Sentry do
-# projeto" e passou a significar DESLIGADO (lib/sentry/dsn.ts), então o que o
-# install.sh grava no "sim" é `SENTRY_DSN=comunidade`. A chave vazia que ficou
-# de quem instalou antes continua sendo PRESERVADA na reexecução (é escolha
-# registrada, não lacuna) e quem a converte é o update.sh — por isso o cenário
-# dela está aqui, esperando o vazio e não o token.
+# `SENTRY_DSN=comunidade` é o token antigo de aceite: a aplicação recusa-o e o
+# kit já não o grava nem o converte. Um valor que já está no `.env` é escolha
+# registrada e a reexecução não o troca — os cenários abaixo medem isso.
 #
 # O caso (a) COPIA do template as linhas do Sentry em vez de reescrevê-las: é
 # assim que reativar a chave lá reprova aqui. Sem isso, o cenário mediria o
