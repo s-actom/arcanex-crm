@@ -110,7 +110,13 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     .select("id, description, quantity, unit_price_cents, discount_cents, total_cents, commission_percent")
     .single();
 
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  if (error) {
+    // The check above can be stale: the database refuses a sale closed in the meantime.
+    if (error.message.includes("sale_not_open")) {
+      return fail("conflict", "A comanda não está mais aberta. Atualize a tela.", 409, { requestId });
+    }
+    return fail("internal_error", error.message, 500, { requestId });
+  }
 
   await audit({
     action: "comanda.item_incluido",

@@ -78,7 +78,13 @@ export async function DELETE(_req: NextRequest, ctx: Ctx): Promise<Response> {
     .select("id")
     .maybeSingle();
 
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  if (error) {
+    // The check above can be stale: the database refuses a sale closed in the meantime.
+    if (error.message.includes("sale_not_open")) {
+      return fail("conflict", "A comanda não está mais aberta. Atualize a tela.", 409, { requestId });
+    }
+    return fail("internal_error", error.message, 500, { requestId });
+  }
   if (!data) return fail("not_found", "Item não encontrado nesta comanda.", 404, { requestId });
 
   await audit({
