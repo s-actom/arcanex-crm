@@ -17,8 +17,7 @@ step "Removendo fatores MFA"
 # As sessões caem junto: sem o fator, uma sessão antiga só de senha passaria a ler tudo.
 psql_run <<SQL
 begin;
-delete from auth.sessions
-where user_id = (select id from auth.users where email = '${EMAIL}');
+select public.fn_end_user_sessions(id) from auth.users where email = '${EMAIL}';
 delete from public.push_subscriptions
 where user_id = (select id from auth.users where email = '${EMAIL}');
 delete from auth.mfa_factors

@@ -22,7 +22,7 @@ has() { grep -q -- "$1" "$LOG" || { echo "FAIL: $2"; fail=1; }; }
 
 : >"$LOG"; echo s | bash "$T/reset-mfa.sh" person@example.test >/dev/null
 has "delete from auth.mfa_factors" "reset-mfa removes the factor"
-has "delete from auth.sessions" "reset-mfa ends the sessions"
+has "fn_end_user_sessions" "reset-mfa ends the sessions and the access already issued"
 has "delete from public.push_subscriptions" "reset-mfa ends the push alerts"
 
 : >"$LOG"; echo 'Uma-senha-de-teste-1' | bash "$T/reset-password.sh" person@example.test >/dev/null

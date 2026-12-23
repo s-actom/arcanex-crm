@@ -19,6 +19,9 @@ import { revalidatePath } from "next/cache";
 import { audit } from "@/lib/audit";
 import { loadAuthUser, resolveActiveOrg, sessionAal, isMfaEnrolled, mfaEmDivida } from "@/lib/auth/server";
 import { esquecerDispositivosConfiaveis } from "@/lib/auth/dispositivo-confiavel";
+import { encerrarPushDeTodosOsAparelhos } from "@/lib/notifications/encerrar-push-de-todos-os-aparelhos";
+import { logger } from "@/lib/logger";
+import { headers } from "next/headers";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import {
   empresaExigeMfa,
@@ -225,6 +228,17 @@ export async function desativarMfaDaConta(): Promise<ResultadoDaPolitica> {
   }
 
   const supabase = await createClient();
+  // Before the factor goes: without it, an older password-only session would count as proven.
+  const { error: erroAoEncerrar } = await supabase.rpc("fn_end_other_sessions");
+  if (erroAoEncerrar) {
+    logger.error("mfa off refused: the other sessions could not be ended", {
+      userId: user.id,
+      message: erroAoEncerrar.message,
+    });
+    return { ok: false, erro: "Não consegui remover a verificação agora." };
+  }
+  // A signed-out device gets no alerts. Never throws.
+  await encerrarPushDeTodosOsAparelhos(user.id, (await headers()).get("x-request-id"));
   const { data: fatores } = await supabase.auth.mfa.listFactors();
   for (const f of fatores?.all ?? []) {
     if (f.factor_type !== "totp") continue;
