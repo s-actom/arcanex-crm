@@ -616,12 +616,30 @@ async function rodarUmaCampanha(
   // ela pode ter crescido depois do snapshot, e o ponto dela é impedir o envio.
   const enderecoAtual = (contato?.phone_number ?? alvo.recipient_address ?? "").trim();
   if (enderecoAtual !== "") {
-    const { data: suprimido } = await admin
+    const { data: suprimido, error: erroDasExclusoes } = await admin
       .from("campaign_suppressions")
       .select("id")
       .eq("organization_id", campanha.organization_id)
       .eq("recipient_address_hash", hashDoEndereco(enderecoAtual))
       .maybeSingle();
+    // Without the list nobody knows whether this person was excluded: nothing
+    // goes out, and the recipient stays queued for a later round.
+    if (erroDasExclusoes) {
+      logger.warn("[campanhas] exclusion list unreadable, send postponed", {
+        organizationId: campanha.organization_id,
+        campaignId: campanha.id,
+        causa: erroDasExclusoes.message,
+      });
+      await admin
+        .from("campaign_recipients")
+        .update({
+          next_attempt_at: new Date(agora.getTime() + 60_000).toISOString(),
+          last_error_code: "exclusoes_indisponiveis",
+        })
+        .eq("id", alvo.id)
+        .eq("status", "pending");
+      return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "erro:exclusoes_indisponiveis" };
+    }
     if (suprimido) {
       await admin
         .from("campaign_recipients")
