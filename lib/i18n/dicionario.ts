@@ -31,7 +31,6 @@
  * chave crua nem para erro. Uma tradução incompleta não pode deixar a tela pior
  * do que estava.
  */
-import { toEuropeanPortuguese } from "./european-portuguese";
 import { TEXTOS_CADENCIAS } from "./cadencias";
 import { TEXTOS_CADENCIAS_ORIGINAIS } from "./cadencias-originais";
 import { TEXTOS_HOTELARIA } from "./hotelaria";
@@ -26423,7 +26422,5 @@ export const DICIONARIO: Traducoes = {
  */
 export function traduzir(texto: string, idioma: Idioma): string {
   if (idioma === "pt-BR") return texto;
-  const traduzido = DICIONARIO[texto]?.[idioma] ?? entradaDoCatalogo(idioma, texto);
-  // pt-PT has no full catalog: the pt-BR fallback is converted, never shown raw.
-  return traduzido ?? (idioma === "pt-PT" ? toEuropeanPortuguese(texto) : texto);
+  return DICIONARIO[texto]?.[idioma] ?? entradaDoCatalogo(idioma, texto) ?? texto;
 }
