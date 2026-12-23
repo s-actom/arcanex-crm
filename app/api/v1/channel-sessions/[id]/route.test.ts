@@ -61,7 +61,7 @@ const CANAL = "44444444-4444-4444-8444-444444444444";
 type Linha = Record<string, unknown>;
 
 interface Escrita {
-  tipo: "update" | "delete" | "insert";
+  tipo: "update" | "delete" | "insert" | "upsert";
   table: string;
   patch: Linha | null;
   filtros: Array<[string, unknown]>;
@@ -127,8 +127,9 @@ function makeDb(opts: DbOpts = {}): Registro {
 
     constructor(
       private readonly table: string,
-      private readonly op: "select" | "update" | "delete" | "insert",
+      private readonly op: "select" | Escrita["tipo"],
       private readonly patch: Linha | null = null,
+      private readonly conflito: string[] = [],
     ) {}
 
     select(_cols?: string, o?: { count?: string; head?: boolean }): this {
@@ -192,6 +193,14 @@ function makeDb(opts: DbOpts = {}): Registro {
       registro.eventos.push(`${this.op}:${this.table}`);
       if (erro) return { data: null, error: erro };
 
+      if (this.op === "upsert") {
+        const novo = this.patch!;
+        const linhas = (tabelas[this.table] ??= []);
+        const igual = linhas.find((l) => this.conflito.every((c) => l[c] === novo[c]));
+        if (igual) Object.assign(igual, novo);
+        else linhas.push({ ...novo });
+        return { data: null, error: null };
+      }
       if (this.op === "insert") {
         const id = `novo-${nEscritas}`;
         const linha = { id, ...this.patch };
@@ -225,6 +234,7 @@ function makeDb(opts: DbOpts = {}): Registro {
       update: (patch: Linha) => new Q(table, "update", patch),
       delete: () => new Q(table, "delete"),
       insert: (linha: Linha) => new Q(table, "insert", linha),
+      upsert: (linha: Linha, o: { onConflict: string }) => new Q(table, "upsert", linha, o.onConflict.split(",")),
     }),
   };
 
@@ -706,6 +716,11 @@ describe("GET /api/v1/channel-sessions/[id]", () => {
     expect(patch.warmup_completed_at).toBeNull();
     // Compare-and-set: só quem virou a linha anuncia a troca.
     expect(db.escritas[0]?.filtros).toContainEqual(["phone_number", "5511966664444"]);
+
+    // This channel had no settings row: the age of the new number is written all the same.
+    expect(db.linhas("channel_knobs")).toMatchObject([
+      { organization_id: ORG, channel_session_id: CANAL, number_activated_at: expect.any(String) },
+    ]);
 
     const aviso = db.linhas("agent_inbox_items")[0];
     expect(aviso).toMatchObject({
