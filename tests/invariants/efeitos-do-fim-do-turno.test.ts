@@ -1396,6 +1396,15 @@ describe("a recusa definitiva do canal fecha o turno para qualquer envio", () =>
     expect(chamadas).toBe(1);
     expect(registro("error", "canal recusou o envio em definitivo — turno encerrado sem retry")).toMatchObject({ recusadas: 1 });
   });
+
+  it("the model hands over by itself after the refusal: still one notice, and it says that the channel refused", async () => {
+    const { erro } = await responder({ passos: [enviar(), PASSAR, texto("ok")], canal: recusa });
+    expect(erro).toBeNull();
+    const abertos = await linhas<{ kind: string; body: string }>(
+      "select kind, body from agent_inbox_items where organization_id = $1 and ref_id = $2", [ORG, CONV]);
+    expect(abertos.map((a) => a.kind)).toEqual(["handoff"]);
+    expect(abertos[0]!.body).toContain("O canal recusou o envio");
+  });
 });
 
 describe("promessa de pessoa sem caso (casos ligados)", () => {
@@ -2100,6 +2109,11 @@ describe("how a reply turn leaves the customer", () => {
     expect(erro).toBeNull();
     expect(await passou(CONV)).toBe(true);
     expect(ordens).toEqual([0]);
+    // One notice for the team, and it keeps what the limit had to say.
+    const abertos = await linhas<{ kind: string; body: string }>(
+      "select kind, body from agent_inbox_items where organization_id = $1 and ref_id = $2 and status = 'open'", [ORG, CONV]);
+    expect(abertos.map((a) => a.kind)).toEqual(["handoff"]);
+    expect(abertos[0]!.body).toContain("Confira se do outro lado é um robô");
   });
 
   it("a veto and a silence declared in the correction still hand the conversation over", async () => {

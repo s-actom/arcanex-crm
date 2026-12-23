@@ -19,13 +19,15 @@ import { avisarLeadDoCrm } from '@/lib/ai/handoff/aviso-ao-lead';
 import { emitAgentActivityForContact } from '@/lib/leads/agent-activity';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { cancelPendingCronsForLead } from '../cron/scheduler';
-import { insertInboxItem } from '../db/repository';
+import { acrescentarAoAvisoDaPassagem, insertInboxItem } from '../db/repository';
 import type { Logger } from '../obs/logger';
 import { DEVE_RESPOSTA_SQL, FECHO_PENDENTE as PENDENTE } from '../queue/queue';
+import { motivoDaRecusa, TITULO_DO_AVISO_DE_FALHA_PERMANENTE } from './falha-permanente-de-envio';
 import { fatosDaOrganizacao } from './fatos-da-organizacao';
 import { decidirFecho, lerFatos, type AlvoDoFecho } from './fecho-do-turno';
 import { registrarRetornoNaoEnviado } from './human-cases';
 import { performHumanHandoff } from './human-handoff';
+import { TITULO_DO_AVISO_DO_TETO_DE_RESPOSTAS } from './teto-de-respostas';
 
 /** Dead turns from before the mark existed: an upgrade must not reopen last month's failures. */
 const JANELA_DOS_SEM_MARCA = '24 hours';
@@ -46,6 +48,8 @@ const TITULOS_ANTIGOS = [
   'Resposta do agente truncada — nenhuma mensagem saiu',
   'A correção automática da IA também falhou — nenhuma mensagem saiu',
 ];
+/** Notices of why the AI stopped in one conversation: the handover notice says it instead. */
+const TITULOS_QUE_A_PASSAGEM_ABSORVE = [TITULO_DO_AVISO_DE_FALHA_PERMANENTE, TITULO_DO_AVISO_DO_TETO_DE_RESPOSTAS];
 const RETORNO_DESLIGADO = 'Retorno automático desligado; estava marcado para {quando}.';
 /** A backlog after an outage is handed over at this pace, not as a burst of messages. */
 const PAUSA_ENTRE_PASSAGENS_MS = 1_000;
@@ -137,6 +141,10 @@ async function passarReservada(
   if (!fatos || (fecho !== 'pessoa' && !aMeio)) return fecho === 'adiar' ? 'adiada' : 'fechada';
 
   const { idioma, fuso } = await fatosDaOrganizacao(pool, alvo.organizationId, log);
+  // Read from the message, so that the sweep after a crash says the same as the live turn.
+  const recusa = await motivoDaRecusa(pool, alvo);
+  const causa: CausaDaFalha = recusa ? 'envio_recusado' : opts.causa;
+  const detalhes = [opts.detalhe, recusa && traduzir(recusa, idioma)];
   // Read before the handover, which disables them, and kept for the attempt after a crash.
   let desligado = typeof payload.retornos_desligados === 'string' ? payload.retornos_desligados : null;
   if (!(INICIO in payload)) {
@@ -159,7 +167,7 @@ async function passarReservada(
       where organization_id = $1 and payload->>'causa_da_falha' = $2
         and payload->>'conversa_passada' <> $3
         and (payload->>'${FEITO}')::timestamptz > now() - interval '${JANELA_DA_FALHA_EM_MASSA}'`,
-    [alvo.organizationId, opts.causa, alvo.conversationId],
+    [alvo.organizationId, causa, alvo.conversationId],
   );
   const emMassa = (recentes[0]?.n ?? 0) >= LIMITE_DE_AVISOS_SOLTOS;
 
@@ -169,14 +177,14 @@ async function passarReservada(
     // Where a person approves every message, this one is not sent either.
     const aviso: DesfechoDoAvisoAoCliente = fatos.assistido
       ? { avisado: false, porque: 'modo_assistido' }
-      : opts.causa === 'envio_recusado'
+      : causa === 'envio_recusado'
         ? { avisado: false, porque: 'canal_falhou', motivoCodigo: 'falhou_no_envio' }
         : opts.avisarNoTurno
           ? await opts.avisarNoTurno()
           : await avisarSemTurno(alvo, log);
 
     const base = montarBriefingDaPassagem({ checkpoint: null, motivo: { codigo: 'falha_da_ia' }, idioma });
-    const linhas = [base.body, opts.detalhe, desligado].filter(Boolean);
+    const linhas = [base.body, ...detalhes, desligado].filter(Boolean);
     const passagem = {
       origem: 'runtime_nativo' as const,
       motivoCodigo: 'falha_da_ia' as const,
@@ -205,14 +213,14 @@ async function passarReservada(
   } else {
     await entregarADistribuicao(pool, alvo, log);
   }
-  await umSoAviso(pool, alvo, [opts.detalhe, desligado]);
+  await umSoAviso(pool, alvo, [...detalhes, desligado]);
   await marcar(pool, alvo.organizationId, alvo.jobId, {
-    causa_da_falha: opts.causa,
+    causa_da_falha: causa,
     conversa_passada: alvo.conversationId,
     [FEITO]: new Date().toISOString(),
     ...(emMassa ? { agrupar: 'sim' } : {}),
   });
-  if (emMassa) await agrupar(pool, alvo.organizationId, opts.causa, log);
+  if (emMassa) await agrupar(pool, alvo.organizationId, causa, log);
   return 'com_pessoa';
 }
 
@@ -239,18 +247,25 @@ async function passagemJaGravada(pool: pg.Pool, alvo: AlvoDoFecho, desde: unknow
 
 /**
  * The handover notice says it all: what it is composed from does not reach its line in the inbox, so
- * the reason and the follow-up are added to it. The notice of the dead job closes; the one that says
- * a customer waits for a person is closed by the database when the AI is silenced.
+ * the reason and the follow-up are added to it, and so is what a smaller notice of the same stop had
+ * to say. The smaller notices and the one of the dead job close; the one that says a customer waits
+ * for a person is closed by the database when the AI is silenced.
  */
 async function umSoAviso(pool: pg.Pool, alvo: AlvoDoFecho, linhas: Array<string | null | undefined>): Promise<void> {
-  for (const linha of linhas.filter(Boolean)) {
-    await pool.query(
-      `update agent_inbox_items set body = coalesce(body || ' · ', '') || $3
-        where organization_id = $1 and kind = 'handoff' and ref_id = $2 and status = 'open'
-          and position($3 in coalesce(body, '')) = 0`,
-      [alvo.organizationId, alvo.conversationId, linha],
-    );
+  const { rows: menores } = await pool.query<{ id: string; body: string | null }>(
+    `select id, body from agent_inbox_items
+      where organization_id = $1 and kind = 'other' and ref_kind = 'conversation' and ref_id = $2
+        and status = 'open' and title = any($3::text[])`,
+    [alvo.organizationId, alvo.conversationId, TITULOS_QUE_A_PASSAGEM_ABSORVE],
+  );
+  for (const linha of [...linhas, ...menores.map((m) => m.body)]) {
+    if (linha) await acrescentarAoAvisoDaPassagem(pool, alvo.organizationId, alvo.conversationId, linha);
   }
+  await pool.query(
+    `update agent_inbox_items set status = 'resolved', resolved_at = now()
+      where organization_id = $1 and id = any($2::uuid[]) and status = 'open'`,
+    [alvo.organizationId, menores.map((m) => m.id)],
+  );
   await fecharJobDead(pool, alvo);
 }
 

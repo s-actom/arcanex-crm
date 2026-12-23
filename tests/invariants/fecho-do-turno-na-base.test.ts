@@ -379,6 +379,37 @@ describe("a person already has it", () => {
   });
 });
 
+describe("the channel refused for good", () => {
+  it("is read from the message: one notice with the reason, and the channel is not asked again", async () => {
+    await cliente(1);
+    const job = await trabalho(1);
+    await envia(1, job, "Custa 90 euros.", 5, { falha_de_envio: { natureza: "permanente" } });
+    await q("update messages set status = 'failed', error_code = '131026' where conversation_id = $1 and direction = 'outbound'", [conversa(1)]);
+    await q("update send_ledger set status = 'failed' where job_id = $1", [job]);
+    // The process died after the refusal, or an older version left its notice.
+    const { avisarEquipeDaFalhaPermanenteDeEnvio } = await import("@/lib/agent-engine/agent/falha-permanente-de-envio");
+    await avisarEquipeDaFalhaPermanenteDeEnvio(pool, { organizationId: ORG, conversationId: conversa(1), jobId: job });
+    expect(await fecha(job)).toBe("com_pessoa");
+    expect(await estado(1)).toEqual({ ...PASSADA, aoCliente: 0 });
+    const [aviso] = await q<{ body: string }>("select body from agent_inbox_items where ref_id = $1 and status = 'open'", [conversa(1)]);
+    expect(aviso!.body).toContain("Este número não tem WhatsApp.");
+  });
+
+  it("another conversation's refusal, and a refusal that may pass, change nothing", async () => {
+    await cliente(1);
+    const job = await trabalho(1);
+    await envia(1, job, "Custa 90 euros.", 5, { falha_de_envio: { natureza: "transitoria" } });
+    await q("update messages set status = 'failed', error_code = '131026' where conversation_id = $1 and direction = 'outbound'", [conversa(1)]);
+    await q("update send_ledger set status = 'failed' where job_id = $1", [job]);
+    const { avisarEquipeDaFalhaPermanenteDeEnvio } = await import("@/lib/agent-engine/agent/falha-permanente-de-envio");
+    await cliente(2);
+    await avisarEquipeDaFalhaPermanenteDeEnvio(pool, { organizationId: ORG, conversationId: conversa(2), jobId: job });
+    expect(await fecha(job)).toBe("com_pessoa");
+    expect(await estado(1)).toEqual(PASSADA);
+    expect((await estado(2)).avisos).toBe(1);
+  });
+});
+
 describe("the one request to answer", () => {
   it("is on record before the model is called: a retry does not ask again, and an hour allows two", async () => {
     const { reservarCorrecao } = await import("@/lib/agent-engine/agent/fecho-do-turno");

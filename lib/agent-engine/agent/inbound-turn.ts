@@ -3040,9 +3040,10 @@ export async function runAgentTurn(
     // A finished turn that answered nothing gets a person here, while its own sender can still warn
     // the customer. What is left open closes in the worker, from the database (`fecharTurno`).
     const resposta = input.tracoDoTurno?.resposta;
+    let passou = false;
     if (resposta && eTurnoDeResposta(job) && !resposta.respondeu() && !resposta.dispensada()) {
       const detalhe = resposta.detalhe();
-      await passarConversaPorFalha(
+      const desfechoDaPassagem = await passarConversaPorFalha(
         pool,
         alvoDoFecho,
         logDaEscolta,
@@ -3057,6 +3058,11 @@ export async function runAgentTurn(
           avisarNoTurno: () => escoltaDoTurno.avisarLead('outro', { semTetoDeRespostas: true }),
         },
       );
+      passou = desfechoDaPassagem === 'com_pessoa';
+    }
+    // The handover notice says why the channel refused. Without a handover the refusal is still news.
+    if (resposta?.canalRecusou() && !passou) {
+      await avisarEquipeDaFalhaPermanenteDeEnvio(pool, { ...alvoDoFecho, log: logDaEscolta });
     }
   } catch (e) {
     erro = e;
@@ -8353,26 +8359,20 @@ async function executarTurnoDoAgente(
     }
 
     // O fim do turno lê os envios: falha TRANSITÓRIA lança (a fila re-tenta);
-    // só recusa DEFINITIVA registra e segue, sem retry — um aviso por turno.
-    let falhaPermanenteAvisada = false;
+    // só recusa DEFINITIVA registra e segue, sem retry. The team is told at the end of the turn
+    // (`runAgentTurn`), when it is known whether a person takes the conversation.
+    let falhaPermanenteRegistrada = false;
     const encerrarOuRetentarPelosEnvios = async (): Promise<void> => {
       const desfecho = desfechoDosEnvios(outcomes);
       if (desfecho === 'retentar') {
         throw new Error('envio marcado como failed pelo CRM — run re-tentado pela fila');
       }
-      if (desfecho !== 'falha_permanente' || falhaPermanenteAvisada) return;
-      falhaPermanenteAvisada = true;
+      if (desfecho !== 'falha_permanente' || falhaPermanenteRegistrada) return;
+      falhaPermanenteRegistrada = true;
       runLog.error('canal recusou o envio em definitivo — turno encerrado sem retry', {
         job_id: job?.id ?? null,
         recusadas: outcomes.filter((o) => o.kind === 'failed').length,
       });
-      if (!preview) {
-        await avisarEquipeDaFalhaPermanenteDeEnvio(pool, {
-          organizationId: tenantId,
-          conversationId: input.conversationId,
-          log: runLog,
-        });
-      }
     };
 
     if (runError !== null) {

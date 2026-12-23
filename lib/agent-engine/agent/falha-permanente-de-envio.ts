@@ -15,12 +15,20 @@
  * Mandar duas vezes é pior que não mandar: a falha permanente NUNCA vira nova
  * tentativa, nem neste turno nem pela fila. Quem resolve é uma pessoa, avisada
  * na Central.
+ *
+ * One notice, not two: when the conversation goes to a person, the handover notice carries the
+ * reason (`passagem-por-falha.ts`). The notice of this module is for the refusal nobody takes over.
  */
 import type pg from 'pg';
 
+import { CHAVE_DA_FALHA_DE_ENVIO } from '@/lib/channels/falha-de-envio';
+import { fraseDaFalhaDeCanal } from '@/lib/channels/frases-de-falha';
+import { traduzir } from '@/lib/i18n/dicionario';
+
 import type { ChannelSendResult } from '../channel-adapter';
-import { insertInboxItem } from '../db/repository';
+import { acrescentarAoAvisoDaPassagem, insertInboxItem } from '../db/repository';
 import type { Logger } from '../obs/logger';
+import { fatosDaOrganizacao } from './fatos-da-organizacao';
 
 type Queryable = Pick<pg.Pool, 'query'>;
 
@@ -56,9 +64,30 @@ export const TITULO_DO_AVISO_DE_FALHA_PERMANENTE =
   'A IA não conseguiu responder: o canal recusou a mensagem';
 
 /**
+ * Why the channel refused for good what this job tried to send, read from the refused message.
+ * Portuguese, a key of the dictionary. Null when nothing of this job was refused for good. The text
+ * the provider sent stays in the conversation: it can carry what the notice may not show.
+ */
+export async function motivoDaRecusa(
+  db: Queryable,
+  { organizationId, jobId }: { organizationId: string; jobId: string },
+): Promise<string | null> {
+  const { rows } = await db.query<{ error_code: string | null }>(
+    `select m.error_code
+       from send_ledger l
+       join messages m on m.organization_id = l.organization_id and m.id = l.crm_message_id
+      where l.organization_id = $1 and l.job_id = $2 and l.status = 'failed' and m.status = 'failed'
+        and m.metadata->$3::text->>'natureza' = 'permanente'
+      order by l.seq desc limit 1`,
+    [organizationId, jobId, CHAVE_DA_FALHA_DE_ENVIO],
+  );
+  return rows[0] ? (fraseDaFalhaDeCanal(rows[0].error_code) ?? 'O canal recusou o envio') : null;
+}
+
+/**
  * Avisa a equipe na Central, um aviso ABERTO por conversa (dedupe
- * `kind_ref_e_titulo`, o molde de `teto-de-respostas.ts`). O motivo exato está
- * na própria mensagem que falhou, na conversa — o aviso leva até ela.
+ * `kind_ref_e_titulo`, o molde de `teto-de-respostas.ts`), com o motivo da recusa.
+ * If a person was already called, the reason goes into that notice instead.
  *
  * **Nunca lança.** A falha já está registrada na mensagem e no log; o aviso é
  * camada auxiliar, e falhar nele não pode transformar o fim do turno num retry
@@ -66,9 +95,12 @@ export const TITULO_DO_AVISO_DE_FALHA_PERMANENTE =
  */
 export async function avisarEquipeDaFalhaPermanenteDeEnvio(
   db: Queryable,
-  input: { organizationId: string; conversationId: string; log?: Logger },
+  input: { organizationId: string; conversationId: string; jobId: string; log?: Logger },
 ): Promise<void> {
   try {
+    const { idioma } = await fatosDaOrganizacao(db, input.organizationId, input.log);
+    const motivo = traduzir((await motivoDaRecusa(db, input)) ?? 'O canal recusou o envio', idioma);
+    if (await acrescentarAoAvisoDaPassagem(db, input.organizationId, input.conversationId, motivo)) return;
     await insertInboxItem(
       db,
       input.organizationId,
@@ -79,7 +111,7 @@ export async function avisarEquipeDaFalhaPermanenteDeEnvio(
         body:
           'O canal recusou a resposta da IA nesta conversa, e o sistema não vai tentar de novo: ' +
           'repetir só repetiria a recusa. Abra a conversa para ver o motivo na mensagem que falhou ' +
-          'e responda o cliente.',
+          `e responda o cliente. ${motivo}`,
         refKind: 'conversation',
         refId: input.conversationId,
       },
