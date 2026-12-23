@@ -33,14 +33,15 @@ STUB
 cat > "$tmp/bin/crontab" <<'STUB'
 #!/usr/bin/env bash
 case "${1:-}" in
-  -l) cat "$CRONTAB" 2>/dev/null || exit 1 ;;
+  -l) [ ! -e "$ILEGIVEL" ] || { echo "crontab: permission denied" >&2; exit 1; }
+      cat "$CRONTAB" 2>/dev/null || { echo "no crontab for root" >&2; exit 1; } ;;
   -) novo="$(cat)"; [ ! -e "$RECUSAR" ] || { echo "crontab: refused" >&2; exit 1; }
      printf '%s\n' "$novo" > "$CRONTAB"; echo x >> "$CRONTAB.escritas" ;;
 esac
 STUB
 printf '#!/bin/sh\necho "$*" >> "$SYSLOG"\n' > "$tmp/bin/logger"
 chmod +x "$tmp/bin/"*
-export CRONTAB="$tmp/crontab" RECUSAR="$tmp/recusar" FALHAR="$tmp/falhar" SYSLOG="$tmp/syslog" PATH="$tmp/bin:$PATH"
+export CRONTAB="$tmp/crontab" ILEGIVEL="$tmp/ilegivel" RECUSAR="$tmp/recusar" FALHAR="$tmp/falhar" SYSLOG="$tmp/syslog" PATH="$tmp/bin:$PATH"
 
 sb() { (cd / && bash "$K/scheduled-backup.sh" "$@") > "$tmp/saida" 2>&1; }
 linhas() { grep -c 'scheduled-backup.sh' "$CRONTAB" 2>/dev/null || true; }
@@ -90,6 +91,15 @@ rm -f "$CRONTAB"; touch "$RECUSAR"
 ok "crontab recusa: instalar sai com erro" nao sb --install
 ok "e diz que a cópia não ficou agendada" grep -qiE 'c(ó|o)pia|backup' "$tmp/saida"
 rm -f "$RECUSAR"
+
+# It runs every five minutes from the agent: a crontab it cannot read must not be
+# replaced by one holding only our line.
+echo '15 4 * * * /opt/other/job.sh' > "$CRONTAB"; touch "$ILEGIVEL"
+ok "crontab ilegível: instalar sai com erro" nao sb --install
+ok "e não lhe toca" [ "$(cat "$CRONTAB")" = '15 4 * * * /opt/other/job.sh' ]
+rm -f "$ILEGIVEL" "$CRONTAB"
+ok "sem crontab nenhum: instala" sb --install
+ok "uma linha" minhas 1
 
 # agent.sh is read from disk on every run: it is what gives the schedule to an
 # installation that only ran update.sh.

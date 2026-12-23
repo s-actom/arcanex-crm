@@ -33,7 +33,14 @@ backup_schedule_install() {
   [ "$mode" != weekly ] || when="15 3 * * 0"
   [ -f "$dir/$BACKUP_SCHEDULE_FILE" ] || printf '%s\n' "$mode" > "$dir/$BACKUP_SCHEDULE_FILE" || return 1
   marker="$(cron_tag backup)"
-  current="$(crontab -l 2>/dev/null || true)"
+  # "No crontab yet" is empty; any other failure to READ stops here, so that the
+  # write below never replaces lines it could not see.
+  if ! current="$(crontab -l 2>&1)"; then
+    case "$current" in
+      ''|*"no crontab"*) current="" ;;
+      *) c_ylw "$(t "⚠ a cópia diária dos dados NÃO ficou agendada: o crontab recusou a linha. Depois de resolver, rode: bash selfhost-kit/scheduled-backup.sh --install")"; return 1 ;;
+    esac
+  fi
   new="$(printf '%s\n' "$current" | grep -vF -e "$marker" || true)"
   if [ "$mode" != off ] && ! backup_manual_line "$new"; then
     line="$when bash \"$dir/selfhost-kit/scheduled-backup.sh\" > \"$dir/.backup-cron.log\" 2>&1 $marker"
