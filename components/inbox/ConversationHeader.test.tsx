@@ -556,18 +556,23 @@ describe("celular deitado (max-height: 600px e pointer: coarse) — o que sai da
     expect(screen.getByTestId("buscar-na-conversa")).toBeTruthy();
   });
 
-  it("em tela curta, eles saem da barra e entram no ⋯ com o mesmo nome", async () => {
+  it("em tela curta, Transferir e Fechar seguem na barra; só a lupa vai para o ⋯ (E03)", async () => {
     comAlturaCurta(true);
     render(<ConversationHeader conversation={conversa("open")} onBuscar={() => {}} />);
-    // A barra guarda só o essencial: nada de Transferir, Fechar ou lupa.
-    expect(screen.queryByTestId("acao-transferir")).toBeNull();
-    expect(screen.queryByTestId("acao-fechar")).toBeNull();
+
+    expect(screen.getByTestId("acao-transferir")).toBeTruthy();
+    expect(screen.getByTestId("acao-fechar")).toBeTruthy();
     expect(screen.queryByTestId("buscar-na-conversa")).toBeNull();
-    // E nada some da conversa: os três estão no menu com o mesmo texto.
     const menu = await abrirOMenu();
-    expect(within(menu).getByTestId("acao-transferir-menu")).toBeTruthy();
-    expect(within(menu).getByTestId("acao-fechar-menu")).toBeTruthy();
+    expect(within(menu).queryByTestId("acao-transferir-menu")).toBeNull();
+    expect(within(menu).queryByTestId("acao-fechar-menu")).toBeNull();
     expect(within(menu).getByTestId("buscar-na-conversa-menu")).toBeTruthy();
+  });
+
+  it("em tela curta, Reabrir segue na barra numa conversa encerrada (E03)", () => {
+    comAlturaCurta(true);
+    render(<ConversationHeader conversation={conversa("closed")} />);
+    expect(screen.getByTestId("acao-reabrir")).toBeTruthy();
   });
 
   it("no computador com janela baixa (ponteiro fino), a barra fica inteira", () => {

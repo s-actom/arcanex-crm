@@ -149,9 +149,7 @@ function haDialogoAberto(): boolean {
 
 /**
  * CELULAR DEITADO (altura curta E dedo, `(max-height: 600px) and (pointer: coarse)`):
- * a barra do chat guarda só
- * o essencial e o resto vai para o menu ⋯, e o cabeçalho perde as linhas que
- * não são identidade.
+ * a lupa vai para o menu ⋯ e o cabeçalho perde as linhas que não são identidade.
  *
  * `useSyncExternalStore` e não `useEffect` + `useState`: a primeira pintura já
  * sai certa (o `getServerSnapshot` diz "não"), sem efeito depois da hidratação
@@ -159,7 +157,7 @@ function haDialogoAberto(): boolean {
  *
  * `pointer: coarse` e não só a altura: um notebook com escala de 150 % ou
  * zoom fica com ~600 px úteis no navegador, e a altura sozinha tirava dele
- * Transferir/Fechar da barra. Ponteiro fino = barra inteira, como antes.
+ * a lupa da barra. Ponteiro fino = barra inteira, como antes.
  */
 function useAlturaCurta(): boolean {
   return useSyncExternalStore(
@@ -717,7 +715,7 @@ export function ConversationHeader({
             {retomar.isPending ? t("Devolvendo...") : t("Devolver ao automático")}
           </Button>
         )}
-        {!encerrada && !alturaCurta && (
+        {!encerrada && (
           <Button
             size="sm"
             variant="outline"
@@ -733,7 +731,7 @@ export function ConversationHeader({
             {t("Transferir")}
           </Button>
         )}
-        {!encerrada && !alturaCurta && (
+        {!encerrada && (
           <Button
             size="sm"
             variant="outline"
@@ -752,7 +750,7 @@ export function ConversationHeader({
             {t("Fechar")}
           </Button>
         )}
-        {encerrada && !alturaCurta && <Button size="sm" variant="outline" data-testid="acao-reabrir" disabled={reopen.isPending}
+        {encerrada && <Button size="sm" variant="outline" data-testid="acao-reabrir" disabled={reopen.isPending}
           // GUIA CURTA (#3003): o par de "Fechar" precisa da mesma clareza — o
           // rótulo não diz que a conversa volta a ser atendida.
           title={t("Reabre o atendimento desta conversa, que estava encerrada.")}
@@ -808,60 +806,19 @@ export function ConversationHeader({
           </DropdownMenuTrigger>
           <DropdownMenuContent
             // CELULAR DEITADO: o menu abre à ESQUERDA do botão, dentro da tela,
-            // com a altura do espaço livre e rolagem por dentro — Transferir,
-            // Fechar e Reabrir, que saíram da barra, ficam alcançáveis.
+            // com a altura do espaço livre e rolagem por dentro.
             side={alturaCurta ? "left" : "bottom"}
             align={alturaCurta ? "start" : "end"}
             collisionPadding={8}
             className={alturaCurta ? "w-52 max-h-[calc(100dvh-1rem)]" : "w-64"}
             data-testid="menu-de-acoes-conteudo"
           >
-            {/* CELULAR DEITADO: o que saiu da barra entra aqui, com o MESMO
-                gesto e os mesmos textos. Os `data-testid` levam o sufixo
-                `-menu` para não colidirem com os do botão da barra — a
-                `inbox-barra-enxuta-3003` afirma a união `barra ∪ menu`. */}
+            {/* CELULAR DEITADO: a lupa saiu da barra e entra aqui. Transferir,
+                Fechar e Reabrir ficam na barra em qualquer altura. */}
             {alturaCurta && onBuscar && (
               <DropdownMenuItem data-testid="buscar-na-conversa-menu" onSelect={() => onBuscar()}>
                 {t("Buscar nesta conversa")}
               </DropdownMenuItem>
-            )}
-            {alturaCurta && !encerrada && (
-              <>
-                <DropdownMenuItem
-                  data-testid="acao-transferir-menu"
-                  title={t("Passa esta conversa para outro atendente. Se houver outro número conectado, dá para continuar o atendimento por ele.")}
-                  onSelect={() => setReassignOpen(true)}
-                >
-                  {t("Transferir")}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  data-testid="acao-fechar-menu"
-                  disabled={close.isPending}
-                  title={t("Encerra o atendimento. Depois você pode reabrir a conversa.")}
-                  onSelect={() => {
-                    setDevolverAoFechar(true);
-                    setConfirmFecharOpen(true);
-                  }}
-                >
-                  {t("Fechar")}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-              </>
-            )}
-            {alturaCurta && encerrada && (
-              <>
-                <DropdownMenuItem
-                  data-testid="acao-reabrir-menu"
-                  disabled={reopen.isPending}
-                  title={t("Reabre o atendimento desta conversa, que estava encerrada.")}
-                  onSelect={() =>
-                    reopen.mutate({ conversation_id: conversation.id, expected_revision: conversation.service_revision })
-                  }
-                >
-                  {t("Reabrir")}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-              </>
             )}
             {/* Por onde entrar em contato com a pessoa. Era `xl:hidden` na barra
                 porque a partir de 1280px o painel de CRM tem um "Ver contato"
