@@ -103176,6 +103176,21 @@ begin
   alter table public.orders
     drop constraint if exists orders_external_provider_check;
 
+  -- Going back to a version without the Yampi connector turns its orders into
+  -- 'external' (that version's shorter list). Without putting them back, the
+  -- store's next webhook books the same sale again. Two marks only the connector
+  -- leaves: its integration row and `is_pix_pending` (lib/yampi/payload.ts), so
+  -- an order from an installation's own bridge is not touched.
+  update public.orders o
+     set external_provider = 'yampi', external_id = substr(o.external_id, 7)
+   where o.external_provider = 'external' and o.external_id like 'yampi:%'
+     and o.payload->>'platform' = 'yampi' and o.payload ? 'is_pix_pending'
+     and exists (select 1 from public.tenant_integrations i
+                  where i.organization_id = o.organization_id and i.provider = 'yampi')
+     and not exists (select 1 from public.orders y
+                      where y.organization_id = o.organization_id
+                        and y.external_provider = 'yampi' and y.external_id = substr(o.external_id, 7));
+
   update public.orders
      set payload = jsonb_build_object('platform', external_provider) || payload,
          external_id = external_provider || ':' || external_id,
