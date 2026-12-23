@@ -41,6 +41,8 @@ const ORG = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const USER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const FUNIL = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const ETAPA = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+type Empresa = { country: string | null; currency: string; locale: string };
+const EMPRESA: Empresa = { country: "BR", currency: "BRL", locale: "pt-BR" };
 /** O k-ésimo contato que o fake insere; o primeiro é o da linha 1. */
 const contatoNovo = (k: number) => `eeeeeeee-eeee-4eee-8eee-${String(k).padStart(12, "0")}`;
 const CONTATO_NOVO = contatoNovo(1);
@@ -57,7 +59,7 @@ const PLANILHA = "nome,telefone\nMaria Silva,11999998888\n";
  * busca de contato (nada existe), insert do contato e o par
  * `crm_leads` (quem já tem card) + `delete` (o desfazimento).
  */
-function supabaseFake({ contatosComNegocio = [] as string[] } = {}) {
+function supabaseFake({ contatosComNegocio = [] as string[], empresa = EMPRESA as Empresa | null } = {}) {
   const inseridos: Record<string, unknown>[] = [];
   const remocoes: { tabela: string; ids: string[] }[] = [];
 
@@ -83,7 +85,10 @@ function supabaseFake({ contatosComNegocio = [] as string[] } = {}) {
       apagando = true;
       return cadeia;
     };
-    cadeia.maybeSingle = async () => ({ data: null, error: null });
+    cadeia.maybeSingle = async () =>
+      tabela !== "organizations"
+        ? { data: null, error: null }
+        : { data: empresa, error: empresa ? null : { message: "connection refused" } };
     cadeia.single = async () => ({
       data: { id: contatoNovo(inseridos.filter((i) => i.tabela === "contacts").length) },
       error: null,
@@ -130,13 +135,14 @@ async function importar(entrada: {
   recusaNaChamada?: number;
   contatosComNegocio?: string[];
   planilha?: string;
+  empresa?: Empresa | null;
 }) {
   vi.mocked(requireRole).mockResolvedValue({
     ok: true,
     org: { orgId: ORG },
     user: { id: USER, idioma: "pt-BR" },
   } as never);
-  const fake = supabaseFake({ contatosComNegocio: entrada.contatosComNegocio ?? [] });
+  const fake = supabaseFake({ contatosComNegocio: entrada.contatosComNegocio ?? [], empresa: entrada.empresa });
   vi.mocked(createClient).mockResolvedValue(fake.cliente as never);
   let chamada = 0;
   vi.mocked(createLeadHandler).mockImplementation(async () => {
@@ -152,6 +158,31 @@ async function importar(entrada: {
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+describe("POST /api/v1/leads/import — the amount is read the way the company writes it (J1)", () => {
+  const planilha = 'nome,valor\nAna,"1,300"\nBia,1.300\nCaio,10';
+
+  it.each([
+    [{ country: "BR", currency: "BRL", locale: "pt-BR" }, [130000, 1000], 2],
+    [{ country: "PT", currency: "EUR", locale: "pt-PT" }, [130000, 1000], 2],
+    [{ country: "US", currency: "USD", locale: "en" }, [130000, 1000], 3],
+    [{ country: "AR", currency: "USD", locale: "es" }, [130000, 1000], 2],
+  ])("%o: the ambiguous row stays out with its line, the others go in", async (empresa, saved, line) => {
+    const { status, corpo } = await importar({ planilha, empresa });
+    expect(status).toBe(200);
+    expect(vi.mocked(createLeadHandler).mock.calls.map((c) => (c.find((a) => a && typeof a === "object" && "value_cents" in a) as { value_cents: number }).value_cents)).toEqual(saved);
+    expect((corpo.data as { erros: unknown }).erros).toEqual([
+      { linha: line, motivo: expect.stringContaining("escreva assim: 1.200,00") },
+    ]);
+  });
+
+  it("without the company's row nothing is guessed and nothing is saved", async () => {
+    const { status, fake } = await importar({ planilha, empresa: null });
+    expect(status).toBe(500);
+    expect(createLeadHandler).not.toHaveBeenCalled();
+    expect(fake.inseridos).toHaveLength(0);
+  });
 });
 
 describe("POST /api/v1/leads/import — a recusa não deixa resto (#2297)", () => {

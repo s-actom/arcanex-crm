@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { MOEDA_PADRAO } from "@/lib/money";
+import { idiomaDoTexto } from "@/lib/i18n/idiomas";
+import { MOEDA_PADRAO, type Escrita } from "@/lib/money";
 
 /**
  * A moeda que a organização declarou — a fonte de `catalog_products.moeda`.
@@ -60,4 +61,20 @@ export async function moedaDaOrganizacao(
     });
 
   return MOEDA_PADRAO;
+}
+
+/**
+ * How the company writes money, for a value that is READ from a text (a sheet, a feed, a
+ * document). Throws where `moedaDaOrganizacao` falls back: there the default is a label the
+ * person sees and corrects, here it would decide whether "1,300" is thirteen hundred.
+ */
+export async function escritaDaOrganizacao(supabase: SupabaseClient, orgId: string): Promise<Escrita> {
+  const { data, error } = await supabase
+    .from("organizations")
+    .select("currency, locale")
+    .eq("id", orgId)
+    .maybeSingle();
+  if (error || !data) throw new Error(`organization_currency_unreadable: ${error?.message ?? "no row"}`);
+  const { currency, locale } = data as { currency: string | null; locale: string | null };
+  return { moeda: currency ?? MOEDA_PADRAO, idioma: idiomaDoTexto(locale) };
 }

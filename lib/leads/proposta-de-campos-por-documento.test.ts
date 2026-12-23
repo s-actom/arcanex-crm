@@ -73,6 +73,8 @@ function dbFalso(opcoes: {
    * "já existe" de "existe uma VENCIDA bloqueando".
    */
   propostaPendente?: Linha | null;
+  /** The company's row: how it writes money. */
+  empresa?: { currency: string; locale: string };
 }) {
   const inseridas: Linha[] = [];
   const toquesNoCard: string[] = [];
@@ -106,6 +108,13 @@ function dbFalso(opcoes: {
                 }),
               }),
             }),
+          }),
+        };
+      }
+      if (tabela === "organizations") {
+        return {
+          select: () => ({
+            eq: () => ({ maybeSingle: async () => ({ data: opcoes.empresa ?? null, error: null }) }),
           }),
         };
       }
@@ -184,6 +193,28 @@ describe("a proposta NASCE na fila, e o card fica intocado", () => {
     // A asserção da issue: SEM confirmação humana, zero escrita em
     // crm_leads.custom_fields. Nenhum update saiu contra o card.
     expect(toquesNoCard).toEqual([]);
+  });
+
+  it.each([
+    [{ currency: "BRL", locale: "pt-BR" }, "R$ 1.300,50", 1300.5],
+    [{ currency: "BRL", locale: "pt-BR" }, "1,300", null],
+    [{ currency: "EUR", locale: "pt-PT" }, "1.300 €", 1300],
+    [{ currency: "EUR", locale: "pt-PT" }, "1,300", null],
+    [{ currency: "USD", locale: "en" }, "US$ 1,300.50", 1300.5],
+    [{ currency: "USD", locale: "en" }, "1,300", 1300],
+    [{ currency: "USD", locale: "en" }, "1.300", null],
+  ])("money in a document is read the way the company writes it: %o, %s (J1)", async (empresa, valor, esperado) => {
+    const settings = { fields: [{ key: "sinal", label: "Sinal", type: "currency" }] };
+    const { db, inseridas } = dbFalso({ lead: leadDoCard({}), settings, empresa });
+
+    const r = await proporCamposDoNegocio(db, {
+      organizationId: ORG,
+      leadId: LEAD,
+      campos: [{ campo: "sinal", valor, trecho: `Sinal: ${valor}` }],
+    });
+
+    expect(inseridas.map((l) => l.valor_proposto)).toEqual(esperado === null ? [] : [esperado]);
+    expect(r.recusadas).toEqual(esperado === null ? [{ campo: "sinal", motivo: "valor_invalido" }] : []);
   });
 
   it("o valor IGUAL ao que já está no card não vira proposta — nada a decidir", async () => {

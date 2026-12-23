@@ -65,6 +65,9 @@ function sessao(papel: Role) {
   );
 }
 
+/** The import reads the sheet the way the company writes money, so its row has to exist. */
+const EMPRESA = { country: "BR", currency: "BRL", locale: "pt-BR" };
+
 /** Dublê de `contacts` que anota os INSERTs — é como se conta duplicata. */
 function fazerSupabase(existente: { id: string } | null) {
   const inseridos: Record<string, unknown>[] = [];
@@ -76,7 +79,8 @@ function fazerSupabase(existente: { id: string } | null) {
       return elo;
     };
     elo.single = () => Promise.resolve({ data: { id: `novo-${inseridos.length}` }, error: null });
-    elo.maybeSingle = () => Promise.resolve({ data: existente, error: null });
+    elo.maybeSingle = () =>
+      Promise.resolve({ data: tabela === "organizations" ? EMPRESA : existente, error: null });
     return elo;
   };
   vi.mocked(createClient).mockResolvedValue({ from } as never);
@@ -151,6 +155,7 @@ function fazerSupabaseComEtapas(etapas: EtapaDoFunil[]) {
     };
     elo.single = () => Promise.resolve({ data: { id: `novo-${inseridos.length}` }, error: null });
     elo.maybeSingle = () => {
+      if (tabela === "organizations") return Promise.resolve({ data: EMPRESA, error: null });
       if (tabela !== "crm_stages") return Promise.resolve({ data: null, error: null });
       const campo = (linha: EtapaDoFunil, coluna: string) =>
         (linha as unknown as Record<string, unknown>)[coluna];
@@ -507,7 +512,12 @@ describe("the phone decides who the person is", () => {
       };
       q.single = async () => ({ data: { id: novo!.id }, error: null });
       q.maybeSingle = async () => ({
-        data: tabela === "contacts" ? (contatos.find((l) => filtros.every((f) => f(l))) ?? null) : null,
+        data:
+          tabela === "organizations"
+            ? EMPRESA
+            : tabela === "contacts"
+              ? (contatos.find((l) => filtros.every((f) => f(l))) ?? null)
+              : null,
         error: null,
       });
       q.then = (ok: (r: unknown) => unknown) => ok({ data: [], error: null });

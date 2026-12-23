@@ -38,7 +38,7 @@ describe("lerPlanilha — mensagens de erro passam por t()", () => {
     const csv = "codigo,nome,preco,custo\nX1,Produto,10.00,xyz\n";
     const resultado = lerPlanilha(csv, gritar);
     if ("erro" in resultado) throw new Error("não deveria ser erro de planilha inteira");
-    expect(resultado.erros[0]!.motivo).toBe('COSTO NO RECONOCIDO ("xyz")');
+    expect(resultado.erros[0]!.motivo).toBe('COSTO NO RECONOCIDO ("xyz") — ESCRÍBALO ASÍ: 5.499,00');
   });
 
   it("traduz código repetido por completo", () => {

@@ -33,6 +33,9 @@ function lerEscrita(texto: string, grupos: readonly string[]): number | null {
 
 /** "," where the convention groups with it; "." everywhere else, including where it is a space. */
 const grupoDe = (sinal: string | undefined): string => (sinal === "," ? "," : ".");
+const grupoDaMoeda = (moeda: string): string => grupoDe(separadoresDaMoeda(moeda).grupo);
+const grupoDoIdioma = (idioma: Idioma): string =>
+  grupoDe(new Intl.NumberFormat(idioma).formatToParts(1234567).find((p) => p.type === "group")?.value);
 
 /**
  * What a PERSON typed in a form, in cents. `idioma` is the language of whoever writes:
@@ -45,17 +48,39 @@ export function parseReaisToCents(
   moeda: string = MOEDA_PADRAO,
   idioma?: Idioma,
 ): number | null {
-  const grupos = [grupoDe(separadoresDaMoeda(moeda).grupo)];
-  if (idioma) {
-    const partes = new Intl.NumberFormat(idioma).formatToParts(1234567);
-    grupos.push(grupoDe(partes.find((p) => p.type === "group")?.value));
-  }
-  return lerEscrita(input, grupos);
+  return lerEscrita(input, idioma ? [grupoDaMoeda(moeda), grupoDoIdioma(idioma)] : [grupoDaMoeda(moeda)]);
+}
+
+/** How a company writes money: `organizations.currency` and `organizations.locale`. */
+export interface Escrita {
+  moeda: string;
+  idioma: Idioma;
+}
+
+export const ESCRITA_PADRAO: Escrita = { moeda: "BRL", idioma: "pt-BR" };
+
+/**
+ * The reading for money that is saved with no echo on the screen (a sheet, a feed, what the
+ * AI read in a document). A form accepts the sign of the currency and the sign of the
+ * language because the person sees what was understood; here "1,300" needs certainty:
+ *
+ *   - the currency is of a country that speaks this language (es + MXN): its own habit;
+ *   - the dollar outside English is also what a country without a served currency gets, so
+ *     it says nothing and the language decides (es + USD, Argentina);
+ *   - otherwise both have to agree: en + EUR refuses "1,300" and "1.300" alike.
+ */
+export function lerValorSemEco(texto: string, { moeda, idioma }: Escrita): number | null {
+  const daMoeda = grupoDaMoeda(moeda);
+  const doIdioma = grupoDoIdioma(idioma);
+  const mesmaLingua = localeDaMoeda(moeda).slice(0, 2) === idioma.slice(0, 2);
+  if (mesmaLingua) return lerEscrita(texto, [daMoeda]);
+  return lerEscrita(texto, moeda === "USD" || daMoeda === doIdioma ? [doIdioma] : []);
 }
 
 /**
- * The same reading when nobody knows who wrote it (a sheet, a message, a stored text):
- * three digits after the only sign are thousands, whichever the sign.
+ * The same reading when nobody knows who wrote it: three digits after the only sign are
+ * thousands, whichever the sign. Only for comparing (the price guard over the AI's own
+ * message), never for a value that is saved.
  */
 export function lerPrecoSolto(texto: string): number | null {
   return lerEscrita(texto, [".", ","]);

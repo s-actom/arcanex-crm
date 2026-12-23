@@ -1,5 +1,6 @@
 import { normalizaTelefone } from "@/lib/contacts/csv";
 import { lerCsvDeImportacao } from "@/lib/csv/texto";
+import type { Escrita } from "@/lib/money";
 import { precoParaCentavos } from "@/lib/schemas/produtos";
 
 /**
@@ -115,6 +116,7 @@ export function lerPlanilhaDeLeads(
   conteudo: string,
   t?: (text: string) => string,
   pais?: string | null,
+  escrita?: Escrita,
 ): ResultadoDaLeitura | { erro: string } {
   const _t = t || ((x) => x);
   const csv = lerCsvDeImportacao(conteudo);
@@ -165,7 +167,7 @@ export function lerPlanilhaDeLeads(
     }
 
     const valorTexto = valor("valor");
-    const value_cents = valorTexto === "" ? null : precoParaCentavos(valorTexto);
+    const value_cents = valorTexto === "" ? null : precoParaCentavos(valorTexto, escrita);
     if (valorTexto !== "" && value_cents === null) {
       // O valor cru entra na mensagem: quem vai corrigir precisa achar a célula.
       erros.push({

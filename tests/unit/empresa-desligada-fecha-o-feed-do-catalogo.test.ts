@@ -53,6 +53,8 @@ const estado = vi.hoisted(() => ({
   empresas: {} as Record<string, "ligado" | "desligado">,
   /** A leitura da camada por empresa falhou (RLS, tabela fora do ar). */
   leituraDaEmpresaFalhou: false,
+  /** How the company writes money; null means that its row cannot be read. */
+  empresa: { moeda: "BRL", idioma: "pt-BR" } as { moeda: string; idioma: string } | null,
 }));
 
 const LINHAS: Record<string, () => { data: unknown; error: unknown }> = {
@@ -133,7 +135,12 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => clienteFalso }
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
 vi.mock("@/lib/catalogo/feed-remoto", () => ({ buscarFeedDaUrl: vi.fn() }));
-vi.mock("@/lib/catalogo/moeda-da-org", () => ({ moedaDaOrganizacao: vi.fn(async () => "BRL") }));
+vi.mock("@/lib/catalogo/moeda-da-org", () => ({
+  escritaDaOrganizacao: vi.fn(async (_db: unknown, orgId: string) => {
+    if (estado.empresa === null) throw new Error("organization_currency_unreadable");
+    return orgId === ORG_ID ? estado.empresa : { moeda: "BRL", idioma: "pt-BR" };
+  }),
+}));
 vi.mock("@/lib/catalogo/fotos-por-url", () => ({
   guardarFotosPorUrl: vi.fn(async ({ produtoId, urls }: { produtoId: string; urls: string[] }) => ({
     ok: true,
@@ -180,6 +187,7 @@ beforeEach(() => {
   estado.instalacao = "ligado";
   estado.empresas = {};
   estado.leituraDaEmpresaFalhou = false;
+  estado.empresa = { moeda: "BRL", idioma: "pt-BR" };
 
   vi.mocked(createClient).mockResolvedValue(clienteFalso as never);
   vi.mocked(requireRole).mockResolvedValue({
@@ -245,6 +253,39 @@ describe("POST /api/v1/products/feed — o módulo pela EMPRESA (#4871)", () => 
     expect(escritasEm("catalog_products").some((e) => e.tipo === "insert")).toBe(true);
     const fonte = escritasEm("catalog_feed_sources").find((e) => e.tipo === "upsert");
     expect(fonte?.valor).toMatchObject({ organization_id: ORG_ID, url: aplicarPelaUrl.url });
+  });
+
+  it.each([
+    [{ moeda: "BRL", idioma: "pt-BR" }, { B: 130000, C: 4538 }],
+    [{ moeda: "EUR", idioma: "pt-PT" }, { B: 130000, C: 4538 }],
+    [{ moeda: "USD", idioma: "en" }, { A: 130000, C: 4538 }],
+  ])("the price is read the way the company writes it: %o (J1)", async (empresa, saved) => {
+    estado.empresa = empresa;
+    const { POST } = await import("@/app/api/v1/products/feed/route");
+
+    const res = await POST(
+      pedido({
+        dry_run: true,
+        itens: [
+          { id: "A", nome: "Queijo", preco: "1,300" },
+          { id: "B", nome: "Azeite", preco: "1.300" },
+          { id: "C", nome: "Pao", preco: 45.375 },
+        ],
+      }),
+    );
+
+    const { data } = (await res.json()) as {
+      data: { plano: { criar: { id_externo: string; preco_cents: number }[]; errosPorItem: unknown[] } };
+    };
+    expect(Object.fromEntries(data.plano.criar.map((p) => [p.id_externo, p.preco_cents]))).toEqual(saved);
+    expect(data.plano.errosPorItem).toHaveLength(1);
+  });
+
+  it("without the company's row nothing is guessed: 500, nothing saved (J1)", async () => {
+    estado.empresa = null;
+    const { POST } = await import("@/app/api/v1/products/feed/route");
+    expect((await POST(pedido(aplicarPelaUrl))).status).toBe(500);
+    expect(escritasEm("catalog_products")).toEqual([]);
   });
 
   it("empresa SEM linha: herda a instalação ligada e passa", async () => {

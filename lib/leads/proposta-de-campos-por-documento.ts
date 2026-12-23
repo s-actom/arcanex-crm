@@ -61,6 +61,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { escritaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { lerValorSemEco, type Escrita } from "@/lib/money";
 import type { CustomFieldDef } from "@/lib/schemas/settings";
 import { camposDoFunil, camposPorEscopo } from "@/lib/leads/campos-do-funil";
 import { opcoesDoCampo, validarValorPesquisavel, valorCanonico } from "@/lib/leads/campos-pesquisaveis";
@@ -137,6 +139,7 @@ const MAX_VALOR = 2000;
 export function valorDoTipoAceitavel(
   campo: Pick<CustomFieldDef, "type" | "options" | "allow_new" | "multiple" | "padrao">,
   valorBruto: string,
+  escrita?: Escrita,
 ): { ok: true; valor: unknown } | { ok: false; motivo: MotivoSemPropostaDeCampo } {
   const texto = valorBruto.trim();
   if (texto === "" || texto.length > MAX_VALOR) return { ok: false, motivo: "valor_invalido" };
@@ -197,6 +200,13 @@ export function valorDoTipoAceitavel(
     // pessoa corrige na revisão — esta régua valida forma, não veracidade.
     const limpo = texto.replace(/^[^\d.,-]+|[^\d.,-]+$/g, "").replace(/\s/g, "");
     if (limpo === "") return { ok: false, motivo: "valor_invalido" };
+    if (tipo === "currency" && escrita) {
+      // Money follows whoever wrote it, and the ambiguous one is refused (`lerValorSemEco`).
+      const semSinal = limpo.replace(/^-/, "");
+      const cents = lerValorSemEco(semSinal, escrita);
+      if (cents === null) return { ok: false, motivo: "valor_invalido" };
+      return { ok: true, valor: (semSinal === limpo ? cents : -cents) / 100 };
+    }
     const n = Number(limpo.replace(/\.(?=\d{3}\b)/g, "").replace(",", "."));
     if (!Number.isFinite(n)) return { ok: false, motivo: "valor_invalido" };
     return { ok: true, valor: n };
@@ -265,6 +275,7 @@ export function confereCampoLido(
   campo: CustomFieldDef,
   valorBruto: string | number,
   testa = testaComPrazo,
+  escrita?: Escrita,
 ): { ok: true; valor: unknown } | { ok: false; motivo: MotivoSemPropostaDeCampo } {
   // A proposta já guarda número em jsonb. Na confirmação, convertê-lo de
   // novo pelo leitor de texto regional fazia 1.234 virar 1234. A correção
@@ -275,7 +286,7 @@ export function confereCampoLido(
       ? Number.isFinite(valorBruto)
         ? { ok: true, valor: valorBruto }
         : { ok: false, motivo: "valor_invalido" }
-      : valorDoTipoAceitavel(campo, String(valorBruto));
+      : valorDoTipoAceitavel(campo, String(valorBruto), escrita);
   if (!forma.ok) return forma;
   const veredito = validaPadraoDoCampo(campo, forma.valor, testa);
   if (!veredito.ok) return { ok: false, motivo: veredito.motivo };
@@ -374,6 +385,10 @@ export async function proporCamposDoNegocio(
   }
   const definicoes = definicoesDoFunil(settings);
   const gravados = camposGravados((lead as { custom_fields?: unknown }).custom_fields);
+  const pedidos = new Set(dados.campos.map((c) => c.campo.trim()));
+  const escrita = definicoes.doNegocio.some((c) => c.type === "currency" && pedidos.has(c.key))
+    ? await escritaDaOrganizacao(db, dados.organizationId)
+    : undefined;
 
   // A mesma chave duas vezes no MESMO lote: a primeira vence. Sem isto, o
   // índice único parcial viraria a segunda recusa — e o modelo receberia
@@ -405,7 +420,7 @@ export async function proporCamposDoNegocio(
       continue;
     }
 
-    const veredito = confereCampoLido(def, lido.valor);
+    const veredito = confereCampoLido(def, lido.valor, undefined, escrita);
     if (!veredito.ok) {
       r.recusadas.push({ campo: chave, motivo: veredito.motivo });
       continue;

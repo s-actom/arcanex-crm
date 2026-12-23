@@ -67,7 +67,7 @@ import {
 } from "@/lib/catalogo/feed";
 import { aplicarPlano, type BancoDoFeed, type CamposDoUpdate, type LinhaDoProduto } from "@/lib/catalogo/feed-aplicacao";
 import { buscarFeedDaUrl } from "@/lib/catalogo/feed-remoto";
-import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { escritaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { lerProdutosDoFeed } from "@/lib/catalogo/produtos-do-feed";
 import { REF_DO_AVISO } from "@/lib/catalogo/fonte-do-feed";
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -75,6 +75,7 @@ import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
+import type { Escrita } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
 
@@ -197,7 +198,13 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail("internal_error", t("Erro ao ler o catálogo."), 500, { requestId });
   }
 
-  const moeda = await moedaDaOrganizacao(supabase, orgId);
+  let escrita: Escrita;
+  try {
+    escrita = await escritaDaOrganizacao(supabase, orgId);
+  } catch {
+    return fail("internal_error", t("Erro ao ler o catálogo."), 500, { requestId });
+  }
+  const { moeda, idioma } = escrita;
 
   const plano: PlanoDaRodada = planejarRodada(registros, {
     existentes: leitura.produtos,
@@ -205,6 +212,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     t,
     formato: formatoLido,
     moeda,
+    idioma,
   });
   const resumo = resumoDoPlano(plano);
 
