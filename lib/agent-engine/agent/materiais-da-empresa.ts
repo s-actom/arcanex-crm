@@ -359,7 +359,8 @@ export async function prepararMaterialDaEmpresa(
       code: 'material_nao_copiado',
       message:
         'não consegui preparar o arquivo deste material agora — ele NÃO foi enviado. ' +
-        'Responda sem prometer o envio do arquivo e diga que a equipe envia em seguida.',
+        'Diga que não conseguiu enviá-lo e pergunte se o cliente quer que alguém da equipe o envie; ' +
+        'só passe a conversa para a equipe se ele quiser.',
     };
   }
 

@@ -52,6 +52,7 @@ import { encerraDemanda } from "@/lib/leads/encerramento";
 import { carregaRadarDeRisco } from "@/lib/leads/radar-de-risco";
 import { contatoDoNegocio } from "@/lib/operacao/modelos-de-mensagem";
 import { propoeReativacao } from "@/lib/leads/reactivation";
+import { OFERECA_A_EQUIPE } from "@/lib/ai/prompts/oferecer-a-equipe";
 import { resolveStageWindow } from "@/lib/leads/risk-radar";
 import type { McpContext, McpToolDefinition } from "../types";
 import { falhaInterna } from "../falha-interna";
@@ -122,7 +123,7 @@ export const crmScheduleFollowup: McpToolDefinition<typeof agendarShape> = {
     "ISTO NÃO É COMPROMISSO COM HORA MARCADA: é decisão interna nossa de voltar a falar. O cliente " +
     "não fica sabendo, e nada é reservado na agenda de ninguém. Se ele ESCOLHEU um horário para ser " +
     "atendido, é outra coisa — use a ferramenta de marcar compromisso, se você tiver uma; se não " +
-    "tiver, diga que alguém da equipe confirma o horário e NÃO registre isso como retorno.",
+    `tiver, ${OFERECA_A_EQUIPE}, e NÃO registre isso como retorno.`,
   inputSchema: agendarShape,
   category: "write",
   requiresRole: "ai_operator",

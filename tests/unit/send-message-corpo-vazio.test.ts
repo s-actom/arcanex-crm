@@ -23,16 +23,28 @@ const corpoDoSend = (() => {
   expect(j).toBeGreaterThan(i);
   return FONTE.slice(i, j);
 })();
+/** The checks that `send_message` and the handover notice share, before the chain. */
+const recusaPartilhada = (() => {
+  const i = FONTE.indexOf("const recusaDoCorpoDoModelo = (body: string)");
+  const j = FONTE.indexOf("\n  };", i);
+  expect(i).toBeGreaterThan(-1);
+  expect(j).toBeGreaterThan(i);
+  return FONTE.slice(i, j);
+})();
 
 describe("send_message nunca manda bolha em branco", () => {
   it("o execute recusa corpo vazio, com erro que ensina o modelo", () => {
-    expect(corpoDoSend).toMatch(/if \(semConteudoVisivel\(body\)\) \{\s*return \{\s*ok: false,/);
-    expect(corpoDoSend).toContain("code: 'corpo_vazio'");
+    expect(corpoDoSend).toMatch(
+      /const recusa = recusaDoCorpoDoModelo\(body\);\s*if \(recusa !== null\) return recusa;/,
+    );
+    expect(recusaPartilhada).toMatch(/if \(semConteudoVisivel\(body\)\) \{\s*return \{\s*ok: false,/);
+    expect(recusaPartilhada).toContain("code: 'corpo_vazio'");
   });
 
   it("a trava usa a função de conteúdo visível, não só trim(): U+200E não sai como bolha", () => {
     // spec 28: "‎".trim() continua "‎" (comprimento 1). Sem a função, a trava deixava passar.
     expect(corpoDoSend).not.toMatch(/body\.trim\(\) === ''/);
+    expect(recusaPartilhada).not.toMatch(/body\.trim\(\) === ''/);
     expect(FONTE).toContain("import { semConteudoVisivel } from './conteudo-visivel';");
     expect("‎".trim()).toBe("‎");
   });
@@ -40,7 +52,7 @@ describe("send_message nunca manda bolha em branco", () => {
   it("a recusa vem antes do teto de envios — corpo vazio não gasta a cota do turno", () => {
     // Presença antes de posição: `indexOf` de algo ausente é −1, e −1 é menor
     // que qualquer posição (o modo de falha já pago no teste irmão).
-    const recusa = corpoDoSend.indexOf("'corpo_vazio'");
+    const recusa = corpoDoSend.indexOf("recusaDoCorpoDoModelo(body)");
     const teto = corpoDoSend.indexOf("'max_sends_per_turn'");
     expect(recusa).toBeGreaterThan(-1);
     expect(teto).toBeGreaterThan(-1);

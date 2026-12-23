@@ -1,5 +1,5 @@
 import { contemAssuntoComercialNaSaida, contemAssuntoComercialRestrito, comercialExigeHumano } from '@/lib/escalacao/assunto-comercial';
-import { OFERECA_A_EQUIPE } from '@/lib/escalacao/oferecer-a-equipe';
+import { OFERECA_A_EQUIPE } from '@/lib/ai/prompts/oferecer-a-equipe';
 import { prospectingConversationContext } from "@/lib/prospecting/context";
 import { setExecutionAgentOperation } from '@/lib/atendimento/fronteira-server';
 import { TIPOS_DE_CASO, TIPOS_DE_CASO_PARA_A_IA } from "@/lib/ai/case-copy";
@@ -197,7 +197,7 @@ import {
   SEQ_DO_AVISO,
   type AvisoDeEscalacaoIds,
   type AvisoDeEscalacaoOpts,
-  type TravasDoCorpoDoModelo,
+  type TodasAsTravasDoCorpo,
   type DesfechoDoAviso,
 } from './aviso-de-escalacao';
 import {
@@ -880,8 +880,8 @@ export const SCHEDULE_FOLLOWUP_COM_NEGOCIO = {
     AGENT_TOOL_DEFS.schedule_followup.description +
     ' Isto NÃO é compromisso com hora marcada: é decisão interna de voltar a falar, e nada é ' +
     'reservado na agenda. Se a pessoa ESCOLHEU um horário para ser atendida, use a ferramenta ' +
-    'de marcar compromisso, se você tiver uma; se não tiver, diga que alguém da equipe confirma ' +
-    'o horário e NÃO registre isso como retorno.',
+    `de marcar compromisso, se você tiver uma; se não tiver, ${OFERECA_A_EQUIPE}, ` +
+    'e NÃO registre isso como retorno.',
   inputSchema: z
     .object({
       ...camposDoRetornoNativo,
@@ -4983,7 +4983,10 @@ async function executarTurnoDoAgente(
           log: runLog,
         })
       : null;
-  const travasDoCorpoDoModelo = async (): Promise<TravasDoCorpoDoModelo> => ({
+  //
+  // Everything that judges the TEXT goes here, never at a call site: `TodasAsTravasDoCorpo` does not
+  // compile while an argument of the chain is missing, so a new guard holds on both roads.
+  const travasDoCorpoDoModelo = async (corpo: string): Promise<TodasAsTravasDoCorpo> => ({
     // A rede contra vazamento de vocabulário interno arma só para corpo do MODELO: é o
     // único caminho em que o veto vira erro instrutivo que ele pode consertar. O
     // `send_template` fica desarmado de propósito — o texto lá é do humano e já aprovado
@@ -5012,7 +5015,70 @@ async function executarTurnoDoAgente(
     // Conferência de fato (#2231): só corpo do modelo, pelo mesmo motivo do vocabulário
     // interno. Um `null` devolvido (não conferido) é fail-open.
     conferirAfirmacoes,
+    // Nome(s) próprio(s) que o prompt do tenant usa pra retaguarda humana (ex.:
+    // "Fulano") — o mesmo vocabulário que `matchesHandoffKeyword` já usa do lado
+    // do CLIENTE, agora somado ao alvo genérico do `casePromiseGate` do lado do
+    // que o MODELO promete. Ver `GateContext.humanPromiseExtraTargets`.
+    humanPromiseExtraTargets: agentConfig?.handoffKeywords ?? [],
+    followup: {
+      disponivel: rawTools.schedule_followup !== undefined,
+      agendadoNesteTurno: estadoDoTurno.followupAgendadoNesteTurno,
+    },
+    // Só o corpo do modelo no `inbound_turn` arma: é o único com a correção do turno mudo
+    // atrás. Ver `GateContext.lastroComercial`.
+    lastroComercial: job?.kind === 'inbound_turn' ? await lastroComercialPara(corpo) : undefined,
+    // Gate 5 (F4-02): classificador semântico roteado pelo MESMO seam agnóstico (budget
+    // da org checado nele). Closure com tenant/lead/job da ROW fechados — nunca do payload.
+    classifyPromiseSemantic: semanticClassifier,
   });
+  // The checks that need no chain, for the same two roads.
+  const recusaDoCorpoDoModelo = (body: string): { ok: false; error: { code: string; message: string } } | null => {
+    // Segundo texto com preço depois de um veto comercial sem cliente esperando:
+    // nem chama a cadeia — o agente já foi avisado e insistir só gasta o turno.
+    if (estadoDoTurno.vetosComerciaisSemPendencia >= 2 && contemAssuntoComercialNaSaida(body)) {
+      return { ok: false, error: { code: 'commercial_requires_human', message: ERRO_COMERCIAL_SEM_PENDENCIA_2 } };
+    }
+    // CORPO VAZIO NÃO SAI. Medido ao vivo (2026-09-19): o `gpt-4o-mini`
+    // chamou `send_message` várias vezes com corpo que virou vazio e o
+    // WhatsApp do cliente recebeu bolhas em branco. O schema garante
+    // min(1) no argumento, mas um `\n`/espaço passa e vira vazio depois do
+    // trim/gates. Recusar aqui devolve ao modelo para reescrever — nunca
+    // manda bolha em branco. "Em branco" inclui o que o `trim()` não tira:
+    // caractere de formatação invisível (U+200E e afins), spec 28.
+    if (semConteudoVisivel(body)) {
+      return {
+        ok: false,
+        error: {
+          code: 'corpo_vazio',
+          message:
+            'O texto da mensagem ficou vazio. Escreva a resposta de verdade e chame send_message de novo.',
+        },
+      };
+    }
+    if (claimsCurrentInboundIsEmpty(body, mensagemDoJob)) {
+      falseEmptyInboundVetoCount += 1;
+      if (falseEmptyInboundVetoCount < MAX_VETOS_DE_FALSO_VAZIO) {
+        return {
+          ok: false,
+          error: {
+            code: 'false_empty_inbound',
+            message:
+              'O cliente enviou texto nesta mensagem. Não diga que ela veio vazia, em branco ou sem texto. ' +
+              `Responda ao pedido real agora: ${JSON.stringify(mensagemDoJob)}. ` +
+              `Esta é a tentativa de correção ${falseEmptyInboundVetoCount}.`,
+          },
+        };
+      }
+      // Não há segunda cadeia a re-rodar aqui (diferente do vocabulário
+      // interno, que desarma um gate e chama `runBeforeSend` de novo): esta
+      // barreira é local ao `execute`, então soltar é seguir para o resto do
+      // caminho de envio, com a cadeia inteira ainda pela frente.
+      runLog.warn('fail-safe do gate de falso-vazio: envio liberado após vetos seguidos', {
+        vetos: falseEmptyInboundVetoCount,
+      });
+    }
+    return null;
+  };
   const outcomes: ChannelSendResult[] = [];
   // Recorte 3 do #636 — o elo turno → decisão → envio. Vive no closure (nasce e
   // morre com o turno), é só memória: cada passagem pela cadeia `before_send`
@@ -5029,7 +5095,7 @@ async function executarTurnoDoAgente(
   // The last message that left promises the answer: it is still owed, unless its return is scheduled.
   let ultimaSoEspera = false;
   let devolvidaPorDeclarar = false;
-  // A message that may have said that a person comes. Known to be a plain "one moment", it did not.
+  // The customer has read, in this turn, that a person comes.
   let jaAnunciouPessoa = false;
   const soEspera = (): boolean => ultimaSoEspera && !estadoDoTurno.followupAgendadoNesteTurno;
   let detalheDoTurnoMudo: string | null = null;
@@ -5693,28 +5759,8 @@ async function executarTurnoDoAgente(
         if (input.historicoDoFollowup && !semConteudoVisivel(body)) {
           await input.historicoDoFollowup.registrar("gerada", numeroDaCandidata);
         }
-        // Segundo texto com preço depois de um veto comercial sem cliente esperando:
-        // nem chama a cadeia — o agente já foi avisado e insistir só gasta o turno.
-        if (estadoDoTurno.vetosComerciaisSemPendencia >= 2 && contemAssuntoComercialNaSaida(body)) {
-          return { ok: false, error: { code: 'commercial_requires_human', message: ERRO_COMERCIAL_SEM_PENDENCIA_2 } };
-        }
-        // CORPO VAZIO NÃO SAI. Medido ao vivo (2026-09-19): o `gpt-4o-mini`
-        // chamou `send_message` várias vezes com corpo que virou vazio e o
-        // WhatsApp do cliente recebeu bolhas em branco. O schema garante
-        // min(1) no argumento, mas um `\n`/espaço passa e vira vazio depois do
-        // trim/gates. Recusar aqui devolve ao modelo para reescrever — nunca
-        // manda bolha em branco. "Em branco" inclui o que o `trim()` não tira:
-        // caractere de formatação invisível (U+200E e afins), spec 28.
-        if (semConteudoVisivel(body)) {
-          return {
-            ok: false,
-            error: {
-              code: 'corpo_vazio',
-              message:
-                'O texto da mensagem ficou vazio. Escreva a resposta de verdade e chame send_message de novo.',
-            },
-          };
-        }
+        const recusa = recusaDoCorpoDoModelo(body);
+        if (recusa !== null) return recusa;
         // DUPLICATA PRÓXIMA NO MESMO TURNO (near-dup): o corpo é quase idêntico a algo
         // que JÁ foi aceito e enviado NESTE turno, ou que está EM VOO agora (tool calls
         // paralelas do mesmo passo — a reserva vira logo abaixo, antes do primeiro
@@ -5782,28 +5828,6 @@ async function executarTurnoDoAgente(
                 'senão encerre o turno agora.',
             },
           };
-        }
-        if (claimsCurrentInboundIsEmpty(body, mensagemDoJob)) {
-          falseEmptyInboundVetoCount += 1;
-          if (falseEmptyInboundVetoCount < MAX_VETOS_DE_FALSO_VAZIO) {
-            return {
-              ok: false,
-              error: {
-                code: 'false_empty_inbound',
-                message:
-                  'O cliente enviou texto nesta mensagem. Não diga que ela veio vazia, em branco ou sem texto. ' +
-                  `Responda ao pedido real agora: ${JSON.stringify(mensagemDoJob)}. ` +
-                  `Esta é a tentativa de correção ${falseEmptyInboundVetoCount}.`,
-              },
-            };
-          }
-          // Não há segunda cadeia a re-rodar aqui (diferente do vocabulário
-          // interno, que desarma um gate e chama `runBeforeSend` de novo): esta
-          // barreira é local ao `execute`, então soltar é seguir para o resto do
-          // caminho de envio, com a cadeia inteira ainda pela frente.
-          runLog.warn('fail-safe do gate de falso-vazio: envio liberado após vetos seguidos', {
-            vetos: falseEmptyInboundVetoCount,
-          });
         }
         if (seq >= maxTextosPorTurno) {
           return {
@@ -6049,8 +6073,9 @@ async function executarTurnoDoAgente(
           // the turn's closing reads it from there. The text is read whole, not in the pieces it is sent
           // in, and only to doubt an answer. An open case keeps a promise of a person; a handover does
           // too, and the closing finds it by itself.
+          let prometePessoa = false;
           const marcaDoEnvio = (temTexto = true): { marca?: 'so_espera' | 'convite' } => {
-            const prometePessoa =
+            prometePessoa =
               aindaFalta === 'uma_pessoa' || (temTexto && detectHumanPromise(corpoDoModelo, agentConfig?.handoffKeywords));
             ultimaSoEspera =
               aindaFalta === 'eu_neste_turno' ||
@@ -6058,7 +6083,6 @@ async function executarTurnoDoAgente(
               (prometePessoa
                 ? !hasOpenCase && !estadoDoTurno.openedCaseThisTurn
                 : temTexto && soPedeParaEsperar(corpoDoModelo));
-            jaAnunciouPessoa ||= prometePessoa || (ultimaSoEspera && !soPedeParaEsperar(corpoDoModelo));
             return ultimaSoEspera ? { marca: 'so_espera' } : aindaFalta === 'pergunto_ao_cliente' ? { marca: 'convite' } : {};
           };
           // Voz (Fase 6b): o TEXTO do turno sai como UMA nota de voz, nunca
@@ -6185,29 +6209,11 @@ async function executarTurnoDoAgente(
             // sem a chamada que a cumpre e o cliente ficava esperando.
             handoffFeitoNesteTurno: passouParaAEquipe,
             declaraPessoa: aindaFalta === 'uma_pessoa',
-            // Nome(s) próprio(s) que o prompt do tenant usa pra retaguarda humana (ex.:
-            // "Fulano") — o mesmo vocabulário que `matchesHandoffKeyword` já usa do lado
-            // do CLIENTE, agora somado ao alvo genérico do `casePromiseGate` do lado do
-            // que o MODELO promete. Ver `GateContext.humanPromiseExtraTargets`.
-            humanPromiseExtraTargets: agentConfig?.handoffKeywords ?? [],
-            // As travas de CONTEÚDO do corpo do modelo (vocabulário interno, afirmação
-            // clínica, restrição comercial, agenda, registro, conferência de fato) vêm
-            // de `travasDoCorpoDoModelo` — o mesmo ponto que a fala retida do #5525 usa.
-            ...(await travasDoCorpoDoModelo()),
-            followup: {
-              disponivel: rawTools.schedule_followup !== undefined,
-              agendadoNesteTurno: estadoDoTurno.followupAgendadoNesteTurno,
-            },
-            // Só o `send_message` do `inbound_turn` arma: é o único corpo escrito pelo modelo
-            // com a correção do turno mudo atrás. Ver `GateContext.lastroComercial`.
-            ...(job?.kind === 'inbound_turn' ? { lastroComercial: await lastroComercialPara(body) } : {}),
+            // As travas de CONTEÚDO do corpo do modelo vêm TODAS de `travasDoCorpoDoModelo` —
+            // o mesmo ponto que a fala retida do #5525 e o `aviso_ao_cliente` usam.
+            ...(await travasDoCorpoDoModelo(body)),
             ...(deps.knobs.disclosureMode !== undefined
               ? { disclosureMode: deps.knobs.disclosureMode }
-              : {}),
-            // Gate 5 (F4-02): classificador semântico roteado pelo MESMO seam agnóstico (budget
-            // da org checado nele). Closure com tenant/lead/job da ROW fechados — nunca do payload.
-            ...(semanticClassifier !== undefined
-              ? { classifyPromiseSemantic: semanticClassifier }
               : {}),
             // Pausa humana do turno, paga FORA do lock do número (issue #654). Antes ela
             // era paga dentro do `send` logo abaixo (via `antesDaPrimeira`), e o `send`
@@ -6693,6 +6699,7 @@ async function executarTurnoDoAgente(
           }
           const outcome = chain.outcome;
           outcomes.push(outcome);
+          jaAnunciouPessoa ||= outcome.kind === 'sent' && prometePessoa;
           // MEMÓRIA DE DUPLICATA: só o que saiu de fato vira referência para a régua.
           // sent/already_sent/queued = o corpo (ou quase) chegou/chegará ao cliente;
           // blocked/failed/unavailable não é resposta — não deve suprimir a próxima.
@@ -6959,71 +6966,56 @@ async function executarTurnoDoAgente(
         // passar para a equipe", até o `finally`.
         pararDigitando();
         try {
-          // ═══ O PISO: se o modelo não falou, o sistema fala ═══
+          // ═══ O AVISO: ninguém é passado a uma pessoa sem o ler ═══
           //
-          // A descrição da tool diz que quem avisa é o sistema. Capacidade que depende de o modelo
-          // LEMBRAR é capacidade que não existe metade das vezes — a mesma
-          // conclusão que fez `expectativaDeAtendimento` parar de esperar que
-          // ele consultasse a disponibilidade sozinho.
+          // Sai AGORA, antes do handoff: depois desta tool nada mais sai, porque
+          // `force_human` arma o `stopGate`. Capacidade que depende de o modelo LEMBRAR é
+          // capacidade que não existe metade das vezes — a mesma conclusão que fez
+          // `expectativaDeAtendimento` parar de esperar que ele consultasse a
+          // disponibilidade sozinho. Por ordem, até um chegar ao cliente:
           //
-          // `seq` é o contador de mensagens FÍSICAS já enviadas neste turno. Zero
-          // significa: o modelo decidiu passar a conversa sem dizer nada a
-          // ninguém — e depois desta tool ele não consegue mais falar, porque
-          // `force_human` arma o `stopGate`. Então o aviso determinístico sai
-          // AGORA, antes do handoff.
+          //   1. a fala do modelo que o gate reteve neste turno (#5525): pode trazer a
+          //      resposta junto, e só a passagem a deixa sair;
+          //   2. o que ele escreveu na chamada, na língua do cliente;
+          //   3. a frase configurada.
           //
-          // `seq > 0` significa que ele JÁ falou neste turno; mandar o aviso ali
-          // em cima seria o robô dizendo duas vezes a mesma coisa, com palavras
-          // diferentes. Confiamos na fala dele e registramos que o piso não foi
-          // preciso.
-          // #5525 — a promessa de passagem que o gate reteve neste turno é ELA que
-          // o cliente lê agora: o modelo avisou, mas o aviso não podia sair antes
-          // da tool que o cumpre. Sai pela mesma cadeia do piso — e, como ele,
-          // ANTES de `performHumanHandoff` armar o `force_human` — para não perder
-          // a fala do modelo para a frase genérica (ou para o silêncio).
-          //
-          // What the model wrote in the call takes its place, in the customer's language. Not when it
-          // already said so, nor with cases on, where the configured phrase is what leaves.
-          const doModelo =
-            jaAnunciouPessoa || agentConfig?.casesEnabled === true ? '' : (pedido.data.aviso_ao_cliente ?? '');
-          if (doModelo !== '') avisoDePassagemPendente.corpo = doModelo;
-          const decisao = decidirAvisoAntesDaPassagem(avisoDePassagemPendente, seq > 0 && doModelo === '');
-          // #5530 — a fala retida é RESPOSTA do modelo e conta no teto da conversa
-          // como o `send_message`: sem saldo, ela não sai, e a passagem segue.
-          const tetoDaFalaRetida = decisao.corpoRetido !== null ? await tetoDoTurnoDeResposta() : null;
-          const desfechoDoRetido =
-            decisao.corpoRetido !== null
-              ? await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
-                  ...avisoDaEscalacao().base,
-                  motivo: 'pediu_humano',
-                  corpo: {
-                    texto: decisao.corpoRetido,
-                    travas: {
-                      ...(await travasDoCorpoDoModelo()),
-                      ...(tetoDaFalaRetida !== null
-                        ? {
-                            tetoDeRespostas: {
-                              conversationId: input.conversationId,
-                              porConversa: tetoDaFalaRetida.porConversa,
-                              janelaMinutos: tetoDaFalaRetida.janelaMinutos,
-                            },
-                          }
-                        : {}),
+          // 2 e 3 só não saem se ele já leu, neste turno, que uma pessoa vem: um aviso
+          // repetido é melhor do que nenhum. São o último texto antes de uma pessoa, e o
+          // teto de respostas não os segura. A fala retida é RESPOSTA e conta nele (#5530).
+          const { corpoRetido, piso } = decidirAvisoAntesDaPassagem(avisoDePassagemPendente, jaAnunciouPessoa);
+          const avisar = async (texto: string | null, teto: Awaited<ReturnType<typeof tetoDoTurnoDeResposta>> = null) =>
+            avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
+              ...avisoDaEscalacao().base,
+              motivo: 'pediu_humano',
+              semTetoDeRespostas: true,
+              ...(texto !== null
+                ? {
+                    corpo: {
+                      texto,
+                      travas: {
+                        ...(await travasDoCorpoDoModelo(texto)),
+                        ...(teto !== null
+                          ? {
+                              tetoDeRespostas: {
+                                conversationId: input.conversationId,
+                                porConversa: teto.porConversa,
+                                janelaMinutos: teto.janelaMinutos,
+                              },
+                            }
+                          : {}),
+                      },
                     },
-                  },
-                  aoPassarPelaCadeia: (chain) => rastroDoEnvio.registrarCadeia(chain),
-                })
-              : null;
-          const aviso =
-            desfechoDoRetido?.avisado === true
-              ? desfechoDoRetido
-              : decisao.piso
-                ? await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
-                    ...avisoDaEscalacao().base,
-                    motivo: 'pediu_humano',
-                    aoPassarPelaCadeia: (chain) => rastroDoEnvio.registrarCadeia(chain),
-                  })
-                : ({ avisado: true } as const);
+                  }
+                : {}),
+              aoPassarPelaCadeia: (chain) => rastroDoEnvio.registrarCadeia(chain),
+            });
+          const doModelo =
+            agentConfig?.casesEnabled === true ? '' : formatarParaWhatsApp(pedido.data.aviso_ao_cliente ?? '');
+          let aviso = corpoRetido !== null ? await avisar(corpoRetido, await tetoDoTurnoDeResposta()) : null;
+          if (aviso?.avisado !== true && !piso) aviso = { avisado: true };
+          if (aviso?.avisado !== true && recusaDoCorpoDoModelo(doModelo) === null) aviso = await avisar(doModelo);
+          if (aviso?.avisado !== true) aviso = await avisar(null);
+          jaAnunciouPessoa ||= aviso.avisado;
           // O contexto do TURNO vai junto, e sai da closure: `previous` é o
           // checkpoint durável e `inboundsPendentes` é o que o cliente disse e
           // ainda não foi respondido — os dois já estão em memória, então o

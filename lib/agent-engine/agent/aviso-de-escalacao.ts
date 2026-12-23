@@ -120,22 +120,29 @@ export interface AvisoDeEscalacaoIds {
  *
  * O texto deste arquivo é nosso e passa sem elas. Um corpo do MODELO não: ele é
  * julgado pelas mesmas travas em qualquer caminho por onde chegue ao cliente.
- * Quem as monta é o turno (`inbound-turn.ts`), num ponto só, para o `send_message`
- * e a fala retida não divergirem.
+ * Quem as monta é o turno (`inbound-turn.ts`), num ponto só, para o `send_message`,
+ * a fala retida e o `aviso_ao_cliente` não divergirem.
+ *
+ * Written as what they are NOT: an argument that joins the chain is a guard of the text until
+ * someone lists it here as a fact about the send. That is what keeps the two roads equal.
  */
-export type TravasDoCorpoDoModelo = Pick<
-  RunBeforeSendArgs,
-  | 'enforceInternalVocabulary'
-  | 'enforceClinicalClaim'
-  | 'enforceCommercialRestriction'
-  | 'agenda'
-  | 'horariosDaAgenda'
-  | 'registro'
-  | 'conferirAfirmacoes'
-  // #5530 — o teto anti-ban de respostas por conversa (#4590). A fala retida é uma
-  // RESPOSTA do modelo como o `send_message`; sem ele, ela saía como a N+1.
-  | 'tetoDeRespostas'
->;
+export type ArgumentosDoEnvio =
+  | 'pool' | 'log' | 'tenantId' | 'leadId' | 'jobId' | 'channelSessionId' | 'agentId' | 'agentOperation'
+  | 'approvedReply' | 'meetingDelivery' | 'isTemplate' | 'body' | 'chaveDeRepeticao' | 'send' | 'esperaForaDoLock'
+  | 'now' | 'rng' | 'sleep' | 'gates' | 'lgpd' | 'disclosureMode'
+  // The number, its pace and who is on the other side.
+  | 'optedOutThisTurn' | 'crmDailyLimit' | 'resposta' | 'enforceSpinning' | 'tetoDeRespostas' | 'interlocutorAutomatico'
+  // Whether the person that a text promises is really coming: each road knows its own answer.
+  | 'casesEnabled' | 'hasOpenCase' | 'openedCaseThisTurn' | 'handoffDisponivel' | 'handoffFeitoNesteTurno' | 'declaraPessoa';
+
+type TravasDoTexto = Omit<RunBeforeSendArgs, ArgumentosDoEnvio>;
+
+/** What the turn builds: every guard named, even the ones switched off. */
+export type TodasAsTravasDoCorpo = { [K in keyof Required<TravasDoTexto>]: TravasDoTexto[K] };
+
+// #5530 — o teto anti-ban de respostas por conversa (#4590). A fala retida é uma
+// RESPOSTA do modelo como o `send_message`; sem ele, ela saía como a N+1.
+export type TravasDoCorpoDoModelo = TravasDoTexto & Pick<RunBeforeSendArgs, 'tetoDeRespostas'>;
 
 export interface AvisoDeEscalacaoOpts {
   motivo: MotivoDoAviso;

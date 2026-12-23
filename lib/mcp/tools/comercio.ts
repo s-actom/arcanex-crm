@@ -9,7 +9,7 @@
  * Service role bypassa RLS: TODA query filtra `organization_id` manualmente, e a
  * fonte é sempre `ctx.organizationId` (token/cookie), NUNCA o input.
  */
-import { OFERECA_A_EQUIPE } from "@/lib/escalacao/oferecer-a-equipe";
+import { OFERECA_A_EQUIPE } from "@/lib/ai/prompts/oferecer-a-equipe";
 import { z } from "zod";
 
 import type { McpToolDefinition } from "../types";

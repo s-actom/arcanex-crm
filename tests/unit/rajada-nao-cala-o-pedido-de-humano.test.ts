@@ -137,6 +137,9 @@ describe("fiação — as duas perguntas leem de fontes diferentes", () => {
     const j = FONTE.indexOf("update_lead_state: tool({", i);
     expect(i).toBeGreaterThan(-1);
     expect(j).toBeGreaterThan(i);
-    expect(FONTE.slice(i, j)).toMatch(/claimsCurrentInboundIsEmpty\(body, mensagemDoJob\)/);
+    expect(FONTE.slice(i, j)).toContain("recusaDoCorpoDoModelo(body)");
+    const r = FONTE.indexOf("const recusaDoCorpoDoModelo = (body: string)");
+    expect(r).toBeGreaterThan(-1);
+    expect(FONTE.slice(r, FONTE.indexOf("\n  };", r))).toMatch(/claimsCurrentInboundIsEmpty\(body, mensagemDoJob\)/);
   });
 });

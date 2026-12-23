@@ -203,8 +203,19 @@ const ALGUEM_VAI: readonly RegExp[] = [
   '(?:同事|工作人员|人工|客服|专员|团队|负责人|专人|有人|顾问|经理|店长|老板|主管|成员|店员|技术人员)[^。！？您你]{0,6}(?:会|将|稍后|马上|很快|尽快)[^。！？]{0,6}(?:回复|联系|答复|跟进|处理|查|确认|联络|告诉|通知|给您|给你|为您|为你|帮您|帮你|接待|接入|接手|核对|继续|打电话)',
 ].map((p) => new RegExp(p, 'u'));
 
+/** Where the customer is asked: from here on the sentence decides nothing. */
+const PEDE_LICENCA = new RegExp(
+  String.raw`(?:^|[,，] ?)(?:\S+ )??(?:quer(?:es|em|ia|ias)?|gostaria\w*|prefer(?:e|es|em)|deseja\w*|pretende\w*|autoriza\w*|posso|podemos|devo|would|do you|shall|should|can|could|may|want|is it ok|quier(?:e|es|en)|puedo|te gustaria|le gustaria|prefier\w+|desea\w*|necesitas?|voulez|veux|souhait\w+|puis|dois|aimeri\w+|desirez|prefer(?:ez|es)|est ce que|je peux)\b.*$`,
+  'u',
+);
+/** What a question says before it asks: "I'll pass it on to a colleague, anything else?" */
+const antesDaPergunta = (f: string): string =>
+  PEDE_LICENCA.test(f) ? f.replace(PEDE_LICENCA, '') : f.replace(/(?:^|[,，])[^,，]*$/u, '');
+
 const algumaFrase = (texto: string, padroes: readonly RegExp[]): boolean =>
-  frases(texto).some((f) => !ehPergunta(f) && !OFERTA.test(f) && !NO_DIA.test(f) && padroes.some((p) => p.test(f)));
+  frases(texto)
+    .map((f) => (ehPergunta(f) ? antesDaPergunta(f) : f))
+    .some((f) => f !== '' && !OFERTA.test(f) && !NO_DIA.test(f) && padroes.some((p) => p.test(f)));
 
 /** We hand it over now: only true if somebody was called. */
 export const passaAAlguem = (texto: string): boolean => algumaFrase(texto, PASSO_A_ALGUEM);

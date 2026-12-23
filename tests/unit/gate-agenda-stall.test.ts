@@ -312,7 +312,7 @@ describe("fiação do gate — a EXECUÇÃO da ferramenta de agenda arma o sinal
     expect(i).toBeGreaterThan(-1);
     expect(j).toBeGreaterThan(i);
     // #5525 — as travas do corpo do modelo moram num ponto só, que o send_message espalha.
-    expect(FONTE_INBOUND.slice(i, j)).toMatch(/\.\.\.\(await travasDoCorpoDoModelo\(\)\)/);
+    expect(FONTE_INBOUND.slice(i, j)).toMatch(/\.\.\.\(await travasDoCorpoDoModelo\(body\)\)/);
     const k = FONTE_INBOUND.indexOf("const travasDoCorpoDoModelo = ");
     const l = FONTE_INBOUND.indexOf("const outcomes", k);
     expect(k).toBeGreaterThan(-1);

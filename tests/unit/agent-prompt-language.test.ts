@@ -17,6 +17,7 @@ import { FERRAMENTA_EXTERNA } from "@/lib/mcp/servidor-externo/leitura-remota";
 import { loadPlaybook } from "@/lib/agent-engine/agent/playbook";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMAS } from "@/lib/i18n/idiomas";
+import { OFERECA_A_EQUIPE } from "@/lib/ai/prompts/oferecer-a-equipe";
 
 // What reaches the model, per organization language: the platform layer stored in the database
 // (the seeded file), the language directive, other system blocks and the tool descriptions.
@@ -165,17 +166,31 @@ describe("who tells the customer that a person will answer", () => {
 // Without an answer the customer is asked first. A promise to check needs a person to keep it, and
 // calling one takes the AI out of the conversation, once for each item missing from the catalogue.
 describe("no text the model reads asks for a promise that nobody keeps", () => {
-  const PROMISE =
-    /(?<!n[ãa]o |nunca |n[ãa]o me )\b(diga|avise|informe|responda)\b[^.;"“«]{0,110}\b(vai|vou|vão)\s+(confirmar|verificar|conferir|checar|passar (para|à|o seu|a conversa)|chamar|retornar|voltar)\b|pe[çc]a (mais )?um (instante|momento)|\bsay (that )?you(['’]ll| will) (check|confirm|pass|come back)|\bdites que vous allez (v[ée]rifier|confirmer|transmettre)|\bd[ií] que (lo )?vas a (verificar|confirmar|pasar)/i;
+  const PROMISE = new RegExp(
+    [
+      // «say that you, or the team, will check»
+      /(?<!n[ãa]o |nunca |n[ãa]o me )\b(diga|avise|informe|responda)\b[^.;"“«]{0,110}\b(vai|vou|vão)\s+(confirmar|verificar|conferir|checar|passar (para|à|o seu|a conversa)|chamar|retornar|voltar|terminar)\b/,
+      // «say that the team checks»: the same promise in the present tense
+      /(?<!n[ãa]o |nunca |n[ãa]o me )\b(diga|avise|informe|responda)\b[^.;"“«]{0,110}\b(equip[ea]|time|algu[ée]m|atendente|respons[áa]vel)\b[^.;,"“«]{0,30}\b(confirma|envia|manda|confere|verifica|responde|retorna|resolve|termina|finaliza|cuida|liga)\b/,
+      /(?<!n[ãa]o\s|nunca )\b(diga|avise|informe|responda)[^.;]{0,20}["“«]?vou (pedir|passar|chamar|encaminhar|confirmar|verificar)/,
+      /pe[çc]a (mais )?um (instante|momento)/,
+      /\bsay (that )?(you(['’]ll| will)|someone|somebody|the team)[^.;"“«]{0,30} (check|confirm|pass|come back|send)s?\b/,
+      /\bdites que (vous allez|quelqu['’]un|l['’][ée]quipe)[^.;"“«]{0,30} (v[ée]rifie|confirme|transme|envoie)/,
+      /\bd[ií] que (lo )?(vas a|alguien|el equipo)[^.;"“«]{0,30} ?(verifica|confirma|pasa|env[íi]a)/,
+    ].map((r) => r.source).join("|"), "i");
+  // A booking that waits for the team is already in its hands, and so is a case it was called for.
+  const TEAM_HAS_IT = /(separou|reservou) o hor[áa]rio|hor[áa]rio foi separado|A equipe já foi acionada|o pedido ficou registrado/;
 
   it("catches the texts it was written for, and not their denials", () => {
     for (const bad of [
       "diga que vai confirmar com a equipe", "diga que o time vai confirmar", "diga apenas que alguém vai conferir",
       "Diga que vai passar para a equipe confirmar", "diga que vai verificar", "say you will check", "di que vas a verificar",
-      "dites que vous allez vérifier",
+      "dites que vous allez vérifier", "avise que alguém da equipe confirma", "diga que a equipe envia em seguida",
+      "Avise que a equipe vai terminar esta etapa", "say that someone from the team confirms it", "di que alguien del equipo lo confirma",
+      "dites que quelqu'un de l'équipe confirme", 'Diga "Vou pedir para a equipe finalizar"', "diga que alguém da equipa confirma",
     ])
       expect(bad).toMatch(PROMISE);
-    for (const good of ["NÃO diga que vai chamar alguém", "pergunte se ele quer que alguém da equipe confirme"]) expect(good).not.toMatch(PROMISE);
+    for (const good of ["NÃO diga que vai chamar alguém", "pergunte se ele quer que alguém da equipe confirme", OFERECA_A_EQUIPE]) expect(good).not.toMatch(PROMISE);
   });
 
   it("in the engine, the tools, the external data recipes and the translations", () => {
@@ -189,11 +204,18 @@ describe("no text the model reads asks for a promise that nobody keeps", () => {
         .replace(/^\s*(\*|\/\/|\/\*).*$/gm, "") // comments
         .replace(/["'`]\s*\+\s*["'`]/g, ""); // a sentence is written over several lines
       return [...text.matchAll(new RegExp(PROMISE, "gi"))]
-        // The team was called before this one is sent back to the model.
-        .filter((m) => !text.slice(Math.max(0, m.index - 40), m.index).includes("A equipe já foi acionada"))
+        .filter((m) => !TEAM_HAS_IT.test(text.slice(Math.max(0, m.index - 40), m.index) + m[0]))
         .map((m) => `${file}: ${m[0]}`);
     });
     expect(found).toEqual([]);
+  });
+
+  it("in the playbooks that the product installs, as they are now", () => {
+    const seeded = [...readFileSync("supabase/baseline.sql", "utf8").matchAll(/values\s*\(\s*null,\s*'([a-z_]+)',[\s\S]*?\$body\$([\s\S]*?)\$body\$/g)];
+    // The last body of each name is the one in use.
+    const inUse = new Map(seeded.map((m) => [m[1]!, m[2]!.replace(/\s+/g, " ")]));
+    expect([...inUse.keys()]).toContain("agendamento");
+    expect([...inUse].filter(([, body]) => PROMISE.test(body) || /te retorno|vou confirmar/i.test(body)).map(([name]) => name)).toEqual([]);
   });
 });
 
