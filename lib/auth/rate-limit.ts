@@ -160,7 +160,7 @@ const DAILY_LIMIT = { max: 1000, windowSec: 86400 } as const;
 
 /** The first 64 bits of an IPv6 address; anything else as it came. */
 function networkOf(ip: string): string {
-  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip);
+  const mapped = ip.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
   if (mapped) return mapped[1]!;
   if (isIP(ip) !== 6) return ip;
   const [head = "", tail] = ip.split("%")[0]!.split("::");

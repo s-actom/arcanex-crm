@@ -71,7 +71,8 @@ function definicoes(sql: string): Definicao[] {
       guardas: {
         full: cont(/fn_is_platform_admin_full/gi),
         support: cont(/fn_support_write_allowed/gi),
-        mfa: cont(/fn_session_mfa_proven/gi),
+        // `_remember` é a mesma prova, perguntada uma vez por consulta (9801).
+        mfa: cont(/fn_session_mfa_(proven|remember)/gi),
       },
       corpo: bruto
         .split("\n")
