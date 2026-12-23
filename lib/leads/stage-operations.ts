@@ -675,7 +675,7 @@ export async function arquivarEtapa(
     error: contErr,
   } = await deps.supabase
     .from("crm_leads")
-    .select("id, contact_id", { count: "exact" })
+    .select("id, contact_id, status", { count: "exact" })
     .eq("organization_id", deps.organizationId)
     .eq("stage_id", stageId);
   if (contErr) {
@@ -722,12 +722,45 @@ export async function arquivarEtapa(
   // ⚠️ OS NEGÓCIOS ANDAM PRIMEIRO. Arquivar antes de mover deixaria os cards
   // apontando para uma coluna fora do quadro se a segunda escrita falhasse —
   // sumiço silencioso, o pior desfecho possível aqui.
+  //
+  // Closed deals do not follow the chosen destination: it is an open stage, and
+  // entering one reopens them. This stage can still hold sales after another one
+  // became the won stage, so each closed deal goes to the current stage of its
+  // outcome and keeps status and date (NUC-03).
+  const closed = (["won", "lost"] as const).flatMap((outcome) => {
+    const holds = (negociosDaEtapa ?? []).some((lead) => (lead as { status?: string }).status === outcome);
+    if (!holds) return [];
+    const flag = outcome === "won" ? "is_won" : "is_lost";
+    const target = etapas.find((e) => e[flag] && !e.is_archived && e.id !== stageId);
+    if (!target) {
+      throw new ApiError(
+        422,
+        "unprocessable_entity",
+        { negocios },
+        deps.requestId,
+        outcome === "won"
+          ? `A etapa «${alvo.name}» guarda vendas ganhas. Marque outra etapa como ganho antes de arquivá-la.`
+          : `A etapa «${alvo.name}» guarda negócios perdidos. Marque outra etapa como perda antes de arquivá-la.`,
+      );
+    }
+    return [{ outcome, target }];
+  });
+  const destinationOf = (status: string | undefined) =>
+    closed.find((c) => c.outcome === status)?.target.id ?? destinoId;
+
   if (negocios > 0 && destinoId) {
-    const { error } = await deps.supabase
-      .from("crm_leads")
-      .update({ stage_id: destinoId })
-      .eq("organization_id", deps.organizationId)
-      .eq("stage_id", stageId);
+    const move = (to: string) =>
+      deps.supabase
+        .from("crm_leads")
+        .update({ stage_id: to })
+        .eq("organization_id", deps.organizationId)
+        .eq("stage_id", stageId);
+    let error: { code?: string; message: string } | null = null;
+    for (const { outcome, target } of closed) {
+      ({ error } = await move(target.id).eq("status", outcome));
+      if (error) break;
+    }
+    if (!error) ({ error } = await move(destinoId));
     if (error) {
       // Levar um card encerrado para a etapa de destino o reabre; se ele é cópia
       // de um negócio que já tem outra aberta no funil, o índice único da 9496
@@ -766,10 +799,11 @@ export async function arquivarEtapa(
   // banco, tantas linhas quantos cards de fato se moveram.
   const movidos = destinoId ? (negociosDaEtapa ?? []) : [];
   if (movidos.length > 0) {
-    const destinoNome = etapas.find((e) => e.id === destinoId)?.name ?? null;
+    const nameOf = (id: string | null) => etapas.find((e) => e.id === id)?.name ?? null;
     const { error: ativErr } = await deps.supabase.from("crm_lead_activities").insert(
-      (movidos as Array<Record<string, unknown>>).map((lead) =>
-        buildLeadActivityRow({
+      (movidos as Array<Record<string, unknown>>).map((lead) => {
+        const to = destinationOf(lead.status as string | undefined);
+        return buildLeadActivityRow({
           organizationId: deps.organizationId,
           leadId: lead.id as string,
           contactId: (lead.contact_id as string | null) ?? null,
@@ -777,15 +811,15 @@ export async function arquivarEtapa(
           sourceModule: "crm",
           sourceId: stageId,
           actor: deps.actor,
-          reason: `${stageChangeReason(alvo.name, destinoNome)} (a etapa «${alvo.name}» foi arquivada)`,
+          reason: `${stageChangeReason(alvo.name, nameOf(to))} (a etapa «${alvo.name}» foi arquivada)`,
           payload: {
             from_stage_id: stageId,
-            to_stage_id: destinoId,
+            to_stage_id: to,
             pipeline_id: pipelineId,
             stage_archived: true,
           },
-        }),
-      ),
+        });
+      }),
     );
     // Falha BAIXO: os cards já se moveram e a operação não pode ser desfeita por
     // causa do rastro — mas falhar baixo é escolher não bloquear, não escolher

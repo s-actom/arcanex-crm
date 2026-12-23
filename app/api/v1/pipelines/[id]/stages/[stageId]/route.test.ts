@@ -574,6 +574,43 @@ describe("DELETE /api/v1/pipelines/[id]/stages/[stageId]", () => {
     expect(db.escritas).toEqual([]);
   });
 
+  // A stage that stopped being the won one still holds its sales: archiving it
+  // must not move them into an open stage, which would reopen them (NUC-03).
+  it("closed deals go to the current won and lost stages, open ones to the destination", async () => {
+    authOk();
+    const db = makeDb({
+      stages: funil(),
+      leads: [
+        negocio("l1", "e2", { status: "won" }),
+        negocio("l2", "e2", { status: "lost" }),
+        negocio("l3", "e2", { status: "open" }),
+      ],
+    });
+    const { DELETE } = await import("./route");
+    const res = await DELETE(reqDelete("e1"), ctx());
+
+    expect(res.status).toBe(200);
+    const stages = funil();
+    expect(db.tabelas.crm_leads.map((l) => l.stage_id)).toEqual([
+      stages.find((e) => e.is_won)!.id,
+      stages.find((e) => e.is_lost)!.id,
+      "e1",
+    ]);
+  });
+
+  it("refuses when there is no active stage to receive the closed deals, writing nothing", async () => {
+    authOk();
+    const db = makeDb({
+      stages: funil().map((e) => ({ ...e, is_won: false })),
+      leads: [negocio("l1", "e2", { status: "won" })],
+    });
+    const { DELETE } = await import("./route");
+    const res = await DELETE(reqDelete("e1"), ctx());
+
+    expect(res.status).toBe(422);
+    expect(db.escritas).toEqual([]);
+  });
+
   /**
    * ⭐ A ordem inversa deixaria negócio apontando para coluna arquivada se a
    * segunda escrita falhasse.
