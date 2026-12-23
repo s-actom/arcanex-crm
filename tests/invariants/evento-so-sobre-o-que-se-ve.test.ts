@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
-  GOV_AGENT_A, GOV_CONV_AGENT_B, GOV_CONV_UNASSIGNED, GOV_AGENT_B, GOV_LEAD, GOV_MANAGER, GOV_ORG, GOV_PIPELINE,
+  GOV_AGENT_A, GOV_CONTACT_PROBE, GOV_CONV_AGENT_B, GOV_CONV_UNASSIGNED, GOV_AGENT_B, GOV_LEAD, GOV_MANAGER, GOV_ORG, GOV_PIPELINE,
   GOV_SESSION, GOV_STAGE, lastLine, seedGov, sql,
 } from "./gov-helpers";
 
@@ -17,6 +17,7 @@ const HORARIO_DO_B = "98270000-0000-4000-8000-000000000002";
 const MENSAGEM_DO_B = "98270000-0000-4000-8000-000000000003";
 const CONTATO_DO_B = "98270000-0000-4000-8000-000000000004";
 const LEAD_DO_CONTATO = "98270000-0000-4000-8000-000000000005";
+const CONVERSA_DO_A = "98270000-0000-4000-8000-000000000006";
 
 beforeAll(() => {
   seedGov();
@@ -114,7 +115,7 @@ describe("evento sobre um negócio ou conversa que o agent não vê", () => {
 
 describe("com «esconder contactos de outros vendedores» ligado", () => {
   const sobreOContato = emitir("contact.tag_added", "contact", CONTATO_DO_B);
-  const noPayload = emitir("ai.handoff_triggered", "conversation", GOV_CONV_UNASSIGNED, `{"contact_id":"${CONTATO_DO_B}"}`);
+  const noPayload = emitir("ai.handoff_triggered", "conversation", CONVERSA_DO_A, `{"contact_id":"${CONTATO_DO_B}"}`);
   let antes = "";
 
   beforeAll(() => {
@@ -122,6 +123,8 @@ describe("com «esconder contactos de outros vendedores» ligado", () => {
     sql(`set session_replication_role = replica;
          insert into public.contacts (id, organization_id, name, phone_number)
            values ('${CONTATO_DO_B}', '${GOV_ORG}', 'Do B', '+5511900009827');
+         insert into public.conversations (id, organization_id, contact_id, channel_session_id, status, assigned_to_user_id, assigned_at)
+           values ('${CONVERSA_DO_A}', '${GOV_ORG}', '${GOV_CONTACT_PROBE}', '${GOV_SESSION}', 'closed', '${GOV_AGENT_A}', now());
          insert into public.crm_leads (id, organization_id, pipeline_id, stage_id, title, owner_user_id, contact_id)
            values ('${LEAD_DO_CONTATO}', '${GOV_ORG}', '${GOV_PIPELINE}', '${GOV_STAGE}', 'Do contacto', '${GOV_AGENT_B}', '${CONTATO_DO_B}');`);
   });
@@ -130,6 +133,12 @@ describe("com «esconder contactos de outros vendedores» ligado", () => {
       ligada ? `'{"visibility_mode":"own","crm":{"esconder_contatos_de_outros_vendedores":true}}'::jsonb` : "'{}'::jsonb"
     } where id = '${GOV_ORG}';`);
   afterAll(() => opcao(false));
+
+  // Without this, the payload case could be refused by the conversation and never reach the contact_id check.
+  it("a conversa usada no caso do payload é visível para ele", () => {
+    opcao(true);
+    expect(direto(GOV_AGENT_A, emitir("ai.handoff_triggered", "conversation", CONVERSA_DO_A))).toBe("ok");
+  });
 
   it.each([["como entidade", sobreOContato], ["no payload", noPayload]])("recusa o contacto alheio %s", (_n, chamada) => {
     opcao(true);

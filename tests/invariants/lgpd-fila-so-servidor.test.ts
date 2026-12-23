@@ -7,7 +7,7 @@ const O = "ec000000-0000-4000-8000-000000000001";
 const ADMIN = "ec000000-0000-4000-8000-0000000000a1";
 const ITEM = "ec000000-0000-4000-8000-0000000000f1";
 const PEDIDO = "ec000000-0000-4000-8000-0000000000f2";
-const TABELAS = ["lgpd_apagamentos_pendentes", "lgpd_ficheiros_do_apagamento", "lgpd_avisos_por_enviar"];
+const TABELAS = ["lgpd_apagamentos_pendentes", "lgpd_ficheiros_do_apagamento", "lgpd_avisos_por_enviar", "lgpd_arquivo_a_esvaziar", "lgpd_arquivo_passagem"];
 
 beforeAll(() => {
   sql(`
@@ -18,6 +18,8 @@ beforeAll(() => {
     insert into public.lgpd_ficheiros_do_apagamento (item_id, organization_id, bucket, object_path) values ('${ITEM}','${O}','b','p');
     insert into public.lgpd_requests (id, organization_id, request_type, source, status, due_at) values ('${PEDIDO}','${O}','redact','manual','processing', now());
     insert into public.lgpd_avisos_por_enviar (request_id, organization_id) values ('${PEDIDO}','${O}');
+    insert into public.lgpd_arquivo_a_esvaziar (organization_id, telefone, so_sem_outra_ficha) values ('${O}','5511900000000', false);
+    insert into public.lgpd_arquivo_passagem (organization_id) values ('${O}');
   `);
 });
 

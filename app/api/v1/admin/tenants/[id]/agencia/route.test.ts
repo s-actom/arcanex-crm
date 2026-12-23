@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   audit: vi.fn(),
   modulo: true,
 }));
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("next/navigation", () => ({
   redirect: (destino: string) => {
     throw new Error(`redirect:${destino}`);

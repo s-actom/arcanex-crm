@@ -11,6 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 // tabela do módulo. O gate tem teste próprio, com banco de verdade:
 // `tests/unit/modulos-por-empresa-5178.test.ts`. Aqui ele responde "pode", para o
 // caso sob teste continuar sendo o que o nome do arquivo diz.
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/organizacao/capacidades", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/organizacao/capacidades")>()),
   moduloDaEmpresaLigado: vi.fn(async () => true),
