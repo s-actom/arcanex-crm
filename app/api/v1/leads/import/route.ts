@@ -206,11 +206,28 @@ export async function POST(req: NextRequest): Promise<Response> {
     colunas_ignoradas: lido.colunasIgnoradas,
   };
 
-  // O mesmo telefone (ou, sem telefone, o mesmo e-mail) repetido na planilha vira
-  // UM contato, não N. Sem isto, uma lista com três negócios do mesmo cliente
-  // criaria três contatos idênticos — e o produto passaria a ter duplicata que ele
-  // mesmo fabricou.
-  const contatoPorChave = new Map<string, string>();
+  // O TELEFONE identifica a pessoa; o e-mail só identifica a linha que não tem
+  // telefone (um `geral@` de empresa é de várias pessoas). O mesmo identificador
+  // repetido na planilha vira UM contato, não N: sem isto a importação fabricaria
+  // duplicata.
+  const contatoPorTelefone = new Map<string, string>();
+  const contatoPorEmail = new Map<string, string>();
+
+  /** The live contact that already owns this address, in the sheet or in the database. */
+  async function donoDoEmail(email: string): Promise<string | null> {
+    const naFolha = contatoPorEmail.get(email);
+    if (naFolha) return naFolha;
+    const { data, error } = await supabase
+      .from("contacts")
+      .select("id")
+      .eq("organization_id", orgId)
+      .is("is_merged_into", null)
+      .eq("email_normalized", email)
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return (data as { id: string } | null)?.id ?? null;
+  }
 
   // Só os contatos que ESTA requisição criou, na ordem em que criou — é esta
   // lista que `desfazContatosCriados` devolve ao banco quando a importação cai
@@ -222,40 +239,34 @@ export async function POST(req: NextRequest): Promise<Response> {
     try {
       let contactId: string | null = null;
       const email = linha.email?.toLowerCase() ?? null;
-      const chaves = [linha.telefone, email].filter((c): c is string => c !== null);
-      if (chaves.length > 0) {
-        contactId = chaves.map((c) => contatoPorChave.get(c)).find(Boolean) ?? null;
-        if (!contactId && linha.telefone) {
-          const { data: existente } = await supabase
-            .from("contacts")
-            .select("id")
-            .eq("organization_id", orgId)
-            // A merged row retains this number. Its live owner may list it as an extra.
-            .is("is_merged_into", null)
-            .in("phone_number", phoneLookupVariants(linha.telefone))
-            .limit(1)
-            .maybeSingle();
+      if (linha.telefone || email) {
+        let emailDeOutro = false;
+        if (linha.telefone) {
+          contactId = contatoPorTelefone.get(linha.telefone) ?? null;
+          if (!contactId) {
+            const { data: existente } = await supabase
+              .from("contacts")
+              .select("id")
+              .eq("organization_id", orgId)
+              // A merged row retains this number. Its live owner may list it as an extra.
+              .is("is_merged_into", null)
+              .in("phone_number", phoneLookupVariants(linha.telefone))
+              .limit(1)
+              .maybeSingle();
 
-          // Sem principal com o número, a ficha que o tem como EXTRA é o contato:
-          // o negócio entra nela, e não se tenta um insert que o banco recusaria.
-          contactId = existente
-            ? (existente as { id: string }).id
-            : ((await contatosDonosDosExtras(supabase, orgId, [linha.telefone])).get(
-                canonicalPhoneBR(linha.telefone),
-              ) ?? null);
+            // Sem principal com o número, a ficha que o tem como EXTRA é o contato:
+            // o negócio entra nela, e não se tenta um insert que o banco recusaria.
+            contactId = existente
+              ? (existente as { id: string }).id
+              : ((await contatosDonosDosExtras(supabase, orgId, [linha.telefone])).get(
+                  canonicalPhoneBR(linha.telefone),
+                ) ?? null);
+          }
+          if (!contactId && email) emailDeOutro = (await donoDoEmail(email)) !== null;
+        } else if (email) {
+          contactId = await donoDoEmail(email);
         }
-        if (!contactId && email) {
-          const { data: existente, error: erroDaBusca } = await supabase
-            .from("contacts")
-            .select("id")
-            .eq("organization_id", orgId)
-            .is("is_merged_into", null)
-            .eq("email_normalized", email)
-            .limit(1)
-            .maybeSingle();
-          if (erroDaBusca) throw new Error(erroDaBusca.message);
-          contactId = (existente as { id: string } | null)?.id ?? null;
-        }
+
         if (!contactId) {
           const { data: criado, error: erroContato } = await supabase
             .from("contacts")
@@ -263,7 +274,7 @@ export async function POST(req: NextRequest): Promise<Response> {
               organization_id: orgId,
               display_name: linha.nome_do_contato ?? linha.title,
               phone_number: linha.telefone,
-              email: linha.email,
+              email: emailDeOutro ? null : linha.email,
               source: linha.source,
             })
             .select("id")
@@ -280,9 +291,18 @@ export async function POST(req: NextRequest): Promise<Response> {
             contactId = (criado as { id: string }).id;
             resumo.contatos_criados += 1;
             contatosCriados.push(contactId);
+            if (emailDeOutro) {
+              resumo.erros.push({
+                linha: linha.linha,
+                motivo: `${t("o e-mail já é de outro contato: a ficha foi criada sem ele")} ("${linha.email}")`,
+              });
+            }
           }
         }
-        if (contactId) for (const c of chaves) contatoPorChave.set(c, contactId);
+        if (contactId) {
+          if (linha.telefone) contatoPorTelefone.set(linha.telefone, contactId);
+          if (email && !emailDeOutro && !contatoPorEmail.has(email)) contatoPorEmail.set(email, contactId);
+        }
       } else if (linha.nome_do_contato && linha.nome_do_contato !== linha.title) {
         // Sem telefone nem e-mail não há ficha; o nome ficaria perdido em silêncio.
         resumo.erros.push({

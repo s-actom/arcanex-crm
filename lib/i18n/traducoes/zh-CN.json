@@ -5210,6 +5210,7 @@
   " — escreva assim: 1.200,00": " — 请这样写：1.200,00",
   "telefone não reconhecido (": "无法识别的电话（",
   " — o negócio entrou sem contato": " — 商机已导入，但没有联系人",
+  "o e-mail já é de outro contato: a ficha foi criada sem ele": "该电子邮件已属于另一位联系人：新建档案时未包含它",
   "e-mail não reconhecido (": "无法识别的电子邮件（",
   "sem telefone nem e-mail: o contato não foi criado": "没有电话和电子邮件：未创建联系人",
   "Envie o arquivo como multipart/form-data.": "请以 multipart/form-data 形式发送文件。",

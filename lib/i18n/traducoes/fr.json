@@ -20,6 +20,7 @@
   " — escreva assim: 5.499,00": " — écrivez ainsi : 5.499,00",
   " — não publicado": " — non publié",
   " — o negócio entrou sem contato": " — l'affaire est arrivée sans contact",
+  "o e-mail já é de outro contato: a ficha foi criada sem ele": "l'e-mail appartient déjà à un autre contact : la fiche a été créée sans lui",
   "e-mail não reconhecido (": "e-mail non reconnu (",
   "sem telefone nem e-mail: o contato não foi criado": "ni téléphone ni e-mail : le contact n'a pas été créé",
   " — se o número não responder, nada é salvo.": " : si le numéro ne répond pas, rien n'est enregistré.",

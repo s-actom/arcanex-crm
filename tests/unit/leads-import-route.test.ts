@@ -479,3 +479,68 @@ describe("name and e-mail without a phone are not thrown away", () => {
     expect(data.erros.map((e) => e.motivo).join(" ")).toContain("eva-at-example");
   });
 });
+
+describe("the phone decides who the person is", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessao("agent");
+    vi.mocked(createLeadHandler).mockResolvedValue({} as never);
+  });
+
+  /** A contacts double that honours the phone and e-mail filters. */
+  function banco(iniciais: Record<string, unknown>[]) {
+    const contatos = [...iniciais];
+    const from = (tabela: string) => {
+      const filtros: ((l: Record<string, unknown>) => boolean)[] = [];
+      let novo: Record<string, unknown> | null = null;
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "is", "limit", "order"]) q[m] = () => q;
+      q.eq = (c: string, v: unknown) => {
+        if (c === "email_normalized") filtros.push((l) => String(l.email ?? "").toLowerCase() === v);
+        return q;
+      };
+      q.in = (c: string, v: unknown[]) => (filtros.push((l) => v.includes(l[c])), q);
+      q.insert = (l: Record<string, unknown>) => {
+        novo = { id: `c${contatos.length + 1}`, ...l };
+        contatos.push(novo);
+        return q;
+      };
+      q.single = async () => ({ data: { id: novo!.id }, error: null });
+      q.maybeSingle = async () => ({
+        data: tabela === "contacts" ? (contatos.find((l) => filtros.every((f) => f(l))) ?? null) : null,
+        error: null,
+      });
+      q.then = (ok: (r: unknown) => unknown) => ok({ data: [], error: null });
+      return q;
+    };
+    vi.mocked(createClient).mockResolvedValue({ from } as never);
+    return contatos;
+  }
+
+  async function importar(csv: string, iniciais: Record<string, unknown>[] = []) {
+    const contatos = banco(iniciais);
+    const { POST } = await import("@/app/api/v1/leads/import/route");
+    const res = await POST(await pedido(csv));
+    const data = (await res.json()).data as { erros: { linha: number }[] };
+    const donos = vi.mocked(createLeadHandler).mock.calls.map((c) => c[2].contact_id);
+    const nomes = donos.map((id) => contatos.find((c) => c.id === id)?.display_name);
+    return { contatos, nomes, erros: data.erros.map((e) => e.linha) };
+  }
+
+  it("keeps two people who share a company address apart and says so", async () => {
+    const r = await importar(
+      "contato,telefone,email\nAna,+5511988880001,geral@empresa.pt\nRui,+5511988880002,geral@empresa.pt\n",
+    );
+    expect(r.nomes).toEqual(["Ana", "Rui"]);
+    expect(r.contatos.map((c) => c.email)).toEqual(["geral@empresa.pt", null]);
+    expect(r.erros).toEqual([3]);
+  });
+
+  const beto = { id: "beto", display_name: "Beto", phone_number: "+5511988880009", email: null };
+  it.each([
+    ["before", "contato,telefone,email\nAna,,x@empresa.pt\nBeto,+5511988880009,x@empresa.pt\n", ["Ana", "Beto"]],
+    ["after", "contato,telefone,email\nBeto,+5511988880009,x@empresa.pt\nAna,,x@empresa.pt\n", ["Beto", "Beto"]],
+  ])("a known phone wins over an address seen %s it in the sheet", async (_order, csv, nomes) => {
+    expect((await importar(csv, [beto])).nomes).toEqual(nomes);
+  });
+});

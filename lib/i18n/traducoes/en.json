@@ -7425,6 +7425,7 @@
   " — escreva assim: 1.200,00": " — write it like this: 1,200.00",
   "telefone não reconhecido (": "unrecognized phone number (",
   " — o negócio entrou sem contato": " — the deal was created without a contact",
+  "o e-mail já é de outro contato: a ficha foi criada sem ele": "the e-mail already belongs to another contact: the record was created without it",
   "e-mail não reconhecido (": "email not recognised (",
   "sem telefone nem e-mail: o contato não foi criado": "no phone or email: the contact was not created",
   "Envie o arquivo como multipart/form-data.": "Send the file as multipart/form-data.",

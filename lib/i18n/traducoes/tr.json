@@ -52,6 +52,7 @@
   " — escreva assim: 5.499,00": " — şöyle yazın: 5.499,00",
   " — não publicado": " — yayınlanmadı",
   " — o negócio entrou sem contato": " — fırsat kişi olmadan oluşturuldu",
+  "o e-mail já é de outro contato: a ficha foi criada sem ele": "e-posta zaten başka bir kişiye ait: kayıt e-postasız oluşturuldu",
   "e-mail não reconhecido (": "e-posta tanınmadı (",
   "sem telefone nem e-mail: o contato não foi criado": "telefon ve e-posta yok: kişi oluşturulmadı",
   " — se o número não responder, nada é salvo.": " — numara yanıt vermezse hiçbir şey kaydedilmez.",
