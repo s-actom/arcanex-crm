@@ -1,7 +1,7 @@
 /**
  * Pure trigger predicates for the 4 handoff gates (EPIC-06 wave 3).
  *
- *   G1 — checkG1(body)               — usuário pede humano (regex PT-BR).
+ *   G1 — checkG1(body)               — the customer asks for a person (all served languages).
  *   G3 — checkG3({ confidence, ... }) — bot inseguro. É **OU**, não "+": qualquer um
  *        dos dois sinais basta (similaridade medida abaixo do limiar, OU marcador de
  *        incerteza no texto). O "+" que este cabeçalho dizia até 2026-09-20 descrevia um
@@ -22,16 +22,21 @@ import {
   G1_REGEX,
   G4_LEGAL_REGEX,
   containsUncertaintyMarkers,
+  HUMAN_REQUEST_PATTERNS,
+  LEGAL_PATTERNS,
+  normalizeForMatch,
 } from "@/lib/ai/handoff/regex";
 
 export function checkG1(body: string): boolean {
   if (!body) return false;
-  return G1_REGEX.test(body);
+  const normalized = normalizeForMatch(body);
+  return G1_REGEX.test(body) || HUMAN_REQUEST_PATTERNS.some((re) => re.test(normalized));
 }
 
 export function checkG4Legal(body: string): boolean {
   if (!body) return false;
-  return G4_LEGAL_REGEX.test(body);
+  const normalized = normalizeForMatch(body);
+  return G4_LEGAL_REGEX.test(body) || LEGAL_PATTERNS.some((re) => re.test(normalized));
 }
 
 export interface CheckG3Input {

@@ -3,7 +3,7 @@ import { guardServiceEffect } from "@/lib/atendimento/fronteira-server";
  * Handoff humano como cidadão de 1ª classe (F4-06; blueprint 5.5 — escalação humana
  * clara e imediata é EXIGÊNCIA fiscalizada da Meta, não fallback). Dois gatilhos, uma
  * ação idempotente:
- *   1. DETERMINÍSTICO — regex PT-BR na última mensagem do lead ("falar com atendente",
+ *   1. DETERMINÍSTICO — regex nas línguas servidas na última mensagem do lead ("falar com atendente",
  *      "quero falar com uma pessoa"…). Roda no runtime ANTES do modelo: o turno não gasta
  *      LLM. Ele AVISA o lead (texto de código, `avisarLeadDaEscalacao`) e só então silencia
  *      — nesta ordem, porque `force_human` arma o `stopGate` e mata todo envio posterior.
@@ -49,6 +49,7 @@ import {
   type OrigemDaPassagem,
   type PassagemNova,
 } from '@/lib/escalacao/passagem';
+import { HUMAN_REQUEST_PATTERNS, normalizeForMatch as normalize } from '@/lib/ai/handoff/regex';
 import { traduzir } from '@/lib/i18n/dicionario';
 import { donoHumanoVetaIA, lerModoIaComDono } from '@/lib/ai/elegibilidade/ia-com-dono';
 import { normalizarIdioma, type Idioma } from '@/lib/i18n/idiomas';
@@ -71,17 +72,8 @@ import type { DeclaracaoDoTurno } from './declaracao';
 const SILENCE_INFINITY = 'infinity';
 
 /**
- * Normaliza para a detecção determinística: minúsculas + sem acento (NFD) — os padrões
- * abaixo são escritos sem acento, então "atendente"/"consultor" casam com/sem diacrítico.
- */
-function normalize(text: string): string {
-  return text
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/gu, '');
-}
-
-/**
+ * PT-BR patterns here; the other served languages come from `HUMAN_REQUEST_PATTERNS`.
+ *
  * Padrões PT-BR CONSERVADORES de pedido explícito de atendimento humano (evita falso
  * positivo: exige o verbo de contato + o alvo humano, ou expressões inequívocas). Rodam
  * sobre o texto normalizado (sem acento). Expressão que só NOMEIA o atendimento humano,
@@ -109,6 +101,7 @@ const HUMAN_HANDOFF_PATTERNS: readonly RegExp[] = [
   //     Pergunta respondida na sequência ("Tem atendimento humano? Temos sim…") é descrição.
   /^\W*(?:(?:voces|vcs|vc)\s+)?(?:tem|teria|existe|ha)\s+(?:algum\s+|um\s+|o\s+)?atendimento\s+humano(?:\s+(?:ai|aqui))?\s*\?(?![?!\s]*(?:temos|sim|nao|claro|tem\s+(?:sim|nao))\b)/,
   /\b(?:atendente|humano|pessoa)\s+de\s+verdade\b/,
+  ...HUMAN_REQUEST_PATTERNS,
 ];
 
 /** True se a mensagem do lead é um pedido explícito de atendimento humano (determinístico). */
@@ -205,6 +198,10 @@ const INSTRUCOES_DE_MENU: readonly RegExp[] = [
   /\bopcao\s+desejada\b/,
   /\bmenu\s+(?:de\s+opcoes|abaixo|acima|principal)\b/,
   /\b(?:as|nas)\s+opcoes\s+(?:abaixo|acima|ao\s+lado)\b/,
+  // en, es, fr
+  /\b(?:press|reply\s+with|type|choose|select)\s+(?:the\s+|a\s+|an\s+)?(?:number|option)\b/,
+  /\b(?:marque|pulse|responda\s+con|escriba|elija)\s+(?:el\s+|la\s+|una?\s+)?(?:numero|opcion)\b/,
+  /\b(?:tapez|repondez\s+avec|choisissez)\s+(?:le\s+|la\s+|une?\s+)?(?:numero|option|chiffre)\b/,
 ];
 
 /**
@@ -219,6 +216,11 @@ const INSTRUCOES_DE_MENU: readonly RegExp[] = [
 const MARCAS_DE_ROBO: readonly RegExp[] = [
   /(?<!\bnao\s+)\bsou\s+(?:o|a|um|uma)\s+(?:assistente\s+(?:virtual|digital)|robo|bot)\b/,
   /\best[ae]\s+(?:e\s+uma\s+(?:mensagem|resposta)\s+automatica|(?:mensagem|resposta)\s+e\s+automatica)\b/,
+  // en, es, fr, tr, zh: self-declaration only, like the two above
+  /\b(?:i\s+am|i'm)\s+(?:a|an|the|your)\s+(?:virtual|digital|automated)\s+assistant\b|\bthis\s+is\s+an\s+automat(?:ed|ic)\s+(?:message|reply|response)\b/,
+  /(?<!\bno\s+)\bsoy\s+(?:el|la|un|una)\s+(?:asistente\s+(?:virtual|digital)|robot|bot)\b|\beste\s+es\s+un\s+mensaje\s+automatico\b/,
+  /\bje\s+suis\s+(?:l'|un\s+|une\s+|votre\s+)assistante?\s+virtuel(?:le)?\b|\bceci\s+est\s+un\s+message\s+automatique\b/,
+  /\bbu\s+otomatik\s+bir\s+mesajd[ıi]r\b|我是(?:您的)?(?:智能|虚拟|虛擬)(?:助手|客服)|这是(?:一条)?自动(?:回复|消息)/,
 ];
 
 /**
