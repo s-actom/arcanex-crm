@@ -63,10 +63,17 @@ export const ERRO_DA_FALHA_PERMANENTE = {
 export const TITULO_DO_AVISO_DE_FALHA_PERMANENTE =
   'A IA não conseguiu responder: o canal recusou a mensagem';
 
+/** The turn saw the message leave, and a receipt or a reconciliation failed it afterwards. */
+export const RECUSADA_DEPOIS_SQL = (ledger: string, mensagem: string): string =>
+  `(${ledger}.status in ('accepted', 'queued') and ${mensagem}.status = 'failed')`;
+
 /**
  * Why the channel refused for good what this job tried to send, read from the refused message.
  * Portuguese, a key of the dictionary. Null when nothing of this job was refused for good. The text
  * the provider sent stays in the conversation: it can carry what the notice may not show.
+ *
+ * What the channel accepted and refused later (`RECUSADA_DEPOIS_SQL`) counts, whatever its code: the
+ * turn is over and nothing will send it again.
  */
 export async function motivoDaRecusa(
   db: Queryable,
@@ -76,8 +83,9 @@ export async function motivoDaRecusa(
     `select m.error_code
        from send_ledger l
        join messages m on m.organization_id = l.organization_id and m.id = l.crm_message_id
-      where l.organization_id = $1 and l.job_id = $2 and l.status = 'failed' and m.status = 'failed'
-        and m.metadata->$3::text->>'natureza' = 'permanente'
+      where l.organization_id = $1 and l.job_id = $2
+        and (${RECUSADA_DEPOIS_SQL('l', 'm')}
+          or (l.status = 'failed' and m.status = 'failed' and m.metadata->$3::text->>'natureza' = 'permanente'))
       order by l.seq desc limit 1`,
     [organizationId, jobId, CHAVE_DA_FALHA_DE_ENVIO],
   );

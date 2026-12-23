@@ -300,6 +300,21 @@ describe("turno completo — o canal recusa o envio", () => {
     expect(await avisosAbertos()).toHaveLength(1);
   });
 
+  it("the channel is refusing everybody: the outage has one notice, and this conversation none of its own", async () => {
+    await pool.query(
+      `insert into job_queue (organization_id, contact_id, kind, status, payload)
+       select $1, $2, 'inbound_turn', 'done', jsonb_build_object('causa_da_falha', 'envio_recusado',
+              'conversa_passada', gen_random_uuid(), 'handoff_por_falha', now()) from generate_series(1, 10)`,
+      [ORG, CONTACT],
+    );
+    expect(await rodaTurno(montaHandler(modeloQueInsiste(1, "permanente-e"), true))).toBeNull();
+    expect(await avisosAbertos()).toEqual([]);
+    expect(await passagem()).toEqual({ n: 1, silenciada: true });
+    const { rows } = await pool.query("select title from agent_inbox_items where organization_id = $1", [ORG]);
+    expect(rows).toHaveLength(1);
+    await pool.query("delete from job_queue where organization_id = $1", [ORG]);
+  });
+
   it("falha transitória (5xx/rede): o turno lança e a fila re-tenta, como sempre — sem aviso", async () => {
     const erro = await rodaTurno(montaHandler(modeloQueInsiste(1, "transitoria-a"), false));
 

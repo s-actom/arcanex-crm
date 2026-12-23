@@ -8,6 +8,7 @@ import { sqlContatoInterno } from '@/lib/contacts/tags-internas';
 import { VETOS_IRREVOGAVEIS } from '../guardrails/before-send';
 import { jobNaoRetidoSql, type Queryable } from '../queue/queue';
 import { nadaPedido, type MensagemDoCliente } from './cortesia';
+import { RECUSADA_DEPOIS_SQL } from './falha-permanente-de-envio';
 import { casoCobreAMensagem } from './human-cases';
 import { CODIGO_DO_TETO_DE_RESPOSTAS } from './teto-de-respostas';
 
@@ -82,6 +83,11 @@ export interface FatosLidos extends Omit<FatosDoFecho, 'iaPodeResponder'> {
   assistido: boolean;
   /** The AI may still be asked, in this conversation, to answer what it left unanswered. */
   podeCorrigir: boolean;
+  /**
+   * Something this turn sent was refused after it ended, no later answer makes up for it, and nobody
+   * has the conversation open. Even if nothing else is owed, the team is told.
+   */
+  recusaPorAvisar: boolean;
 }
 
 /**
@@ -108,6 +114,8 @@ export async function lerFatos(
     correcoes: number;
     tipo: string;
     este_respondeu: boolean;
+    encerrada: boolean;
+    recusada: boolean;
   }>(
     `with este as (
        select id, kind, payload, created_at, attempts,
@@ -147,13 +155,19 @@ export async function lerFatos(
      select ct.is_blocked or ct.is_anonymized or coalesce(ct.is_personal, false) or ${sqlContatoInterno('ct')}
               or exists (select 1 from before_send_traces b
                           where b.organization_id = $1 and b.job_id = $4 and b.vetoed_code = any($6::text[])) as proibido,
-            c.status in ('resolved', 'closed', 'archived')
-              or c.assigned_to_user_id is not null
+            c.status in ('resolved', 'closed', 'archived') as encerrada,
+            c.assigned_to_user_id is not null
               or (coalesce(c.metadata ? 'passada_em_grupo', false) and coalesce(c.bot_silenced_until > now(), false))
               or coalesce((e.payload->>'${SALTADO_PELA_PAUSA}')::int = e.attempts, false)
               or exists (select 1 from agent_inbox_items i
                           where i.organization_id = $1 and i.kind = 'handoff' and i.ref_kind = 'conversation'
                             and i.ref_id = c.id and i.status = 'open') as com_pessoa,
+            exists (select 1 from send_ledger l
+                      join messages m on m.organization_id = l.organization_id and m.id = l.crm_message_id
+                     where l.organization_id = $1 and l.job_id = $4 and ${RECUSADA_DEPOIS_SQL('l', 'm')}
+                       and not coalesce(m.metadata ? 'aviso_de_escalacao', false)
+                       and not exists (select 1 from completas k
+                                        where k.job_id is distinct from $4 and k.created_at > m.created_at)) as recusada,
             (select jsonb_agg(jsonb_build_object('type', type, 'body', body) order by created_at)
                from recebidas where pendente) as pendentes,
             (select array_agg(coalesce(body, '') order by created_at) from ditos
@@ -171,6 +185,7 @@ export async function lerFatos(
             exists (select 1 from ai_reply_drafts r
                      where r.organization_id = $1 and r.conversation_id = $2
                        and r.status in ('pending', 'approved', 'sending', 'sent', 'dismissed')
+                       and r.id::text is distinct from e.payload->>'draft_id'
                        and r.created_at >= (select max(created_at) from recebidas)) as rascunho,
             coalesce((select a.operation_mode = 'assisted' from ai_agents a
                        where a.organization_id = $1 and a.id = c.active_ai_agent_id),
@@ -202,7 +217,7 @@ export async function lerFatos(
   const devida = r.tipo !== 'inbound_turn';
   return {
     proibido: r.proibido,
-    comPessoa: r.com_pessoa,
+    comPessoa: r.encerrada || r.com_pessoa,
     pendentes: devida ? (r.este_respondeu ? [] : [{ type: r.tipo, body: null }]) : (r.pendentes ?? []),
     ditas: r.ditas ?? [],
     outroTurno: !devida && r.outro_turno,
@@ -211,6 +226,7 @@ export async function lerFatos(
     assistido: r.assistido,
     foraPorConfiguracao: r.fora,
     podeCorrigir: r.correcoes < CORRECOES_POR_HORA,
+    recusaPorAvisar: r.recusada && !r.com_pessoa && !r.proibido,
   };
 }
 

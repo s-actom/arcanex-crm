@@ -105696,6 +105696,34 @@ create trigger trg_forget_known_networks_revoked after update of revoked_at on p
   when (old.revoked_at is null and new.revoked_at is not null)
   execute function public.fn_forget_known_networks();
 
+-- ---- ai: an answer refused after it was accepted (migration 9844) ----
+-- The turn that sent it is closed again, by the same sweep that closes what a crash left open.
+create or replace function public.fn_late_refusal_reopens_the_turn()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  -- The ledger row of a message has its id. Refused while the turn was sending it, the row is not
+  -- accepted yet and the turn itself deals with it.
+  update job_queue j
+     set payload = j.payload || jsonb_build_object(
+           'recusa_tardia', new.conversation_id,
+           -- A receipt can still confirm the delivery, and a person may resend at once.
+           'fecho_pendente', now() + interval '2 minutes')
+    from send_ledger l
+   where l.id = new.id and l.organization_id = new.organization_id and l.status in ('accepted', 'queued')
+     and j.id = l.job_id and j.organization_id = l.organization_id
+     and (j.kind in ('inbound_turn', 'case_reply_turn', 'approved_reply')
+       or (j.kind = 'followup_turn' and j.payload ? 'promised_at'));
+  return null;
+end;
+$$;
+revoke execute on function public.fn_late_refusal_reopens_the_turn() from public, anon, authenticated;
+
+drop trigger if exists trg_late_refusal_reopens_the_turn on public.messages;
+create trigger trg_late_refusal_reopens_the_turn after update of status on public.messages for each row
+  when (new.status = 'failed' and old.status is distinct from 'failed' and new.direction = 'outbound'
+    and new.sent_via = 'ai' and not coalesce(new.metadata ? 'aviso_de_escalacao', false))
+  execute function public.fn_late_refusal_reopens_the_turn();
+
 -- ---- junction: fn_proteger_modulo_provisionado (migration 9831) ----
 -- Mirror of supabase/migrations/20261223130000_9831_one_door_closes_every_table.sql.
 -- 9831 - one door closes every table, whichever package created it

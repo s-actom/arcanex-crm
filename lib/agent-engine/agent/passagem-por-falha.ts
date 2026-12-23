@@ -3,7 +3,8 @@
  * the customer is warned, the conversation leaves the AI, the team gets one notice.
  *
  * Every job that owes an answer is marked when it is claimed, and the mark only leaves with a
- * decision. The worker closes its own jobs; the sweep closes the ones a crash left marked. Each step
+ * decision. The worker closes its own jobs; the sweep closes the ones a crash left marked, and the
+ * ones the database marks again because the channel refused later what it had accepted. Each step
  * of the handover can be repeated, so a restart between two of them loses and duplicates nothing.
  */
 import type pg from 'pg';
@@ -27,7 +28,11 @@ import { cancelPendingCronsForLead } from '../cron/scheduler';
 import { acrescentarAoAvisoDaPassagem, insertInboxItem } from '../db/repository';
 import type { Logger } from '../obs/logger';
 import { DEVE_RESPOSTA_SQL, FECHO_PENDENTE as PENDENTE } from '../queue/queue';
-import { motivoDaRecusa, TITULO_DO_AVISO_DE_FALHA_PERMANENTE } from './falha-permanente-de-envio';
+import {
+  avisarEquipeDaFalhaPermanenteDeEnvio,
+  motivoDaRecusa,
+  TITULO_DO_AVISO_DE_FALHA_PERMANENTE,
+} from './falha-permanente-de-envio';
 import { fatosDaOrganizacao } from './fatos-da-organizacao';
 import { decidirFecho, lerFatos, type AlvoDoFecho } from './fecho-do-turno';
 import { registrarRetornoNaoEnviado } from './human-cases';
@@ -42,6 +47,8 @@ const JANELA_DA_FALHA_CONTADA = '24 hours';
 const POSSE = '5 minutes';
 const INICIO = 'handoff_iniciado';
 const FEITO = 'handoff_por_falha';
+/** The conversation: left by the database, with the mark, when a message this job sent fails later. */
+const RECUSA_TARDIA = 'recusa_tardia';
 /** More handovers than this, in ten minutes, for one organization and cause, is one outage. */
 const LIMITE_DE_AVISOS_SOLTOS = 10;
 const JANELA_DA_FALHA_EM_MASSA = '10 minutes';
@@ -516,15 +523,17 @@ export async function fecharTurno(pool: pg.Pool, jobId: string, log: Logger): Pr
     if (!job) return null;
     tomado = true;
     const desfecho = await tratar(pool, job, log);
+    // Only the mark taken above: a refusal that arrived meanwhile left its own, still to be read.
     await pool.query(
       desfecho === 'adiada'
-        ? `update job_queue set payload = payload || jsonb_build_object('${PENDENTE}', now()) where id = $1`
+        ? `update job_queue set payload = payload || jsonb_build_object('${PENDENTE}', now())
+            where id = $1 and payload->>'${PENDENTE}' = $2`
         : `update job_queue
-              set payload = (payload - '${PENDENTE}' - 'fecho_desde')
+              set payload = (payload - '${PENDENTE}' - 'fecho_desde' - '${RECUSA_TARDIA}')
                 || case when status = 'dead' and not payload ? '${FEITO}'
                         then jsonb_build_object('${FEITO}', now()) else '{}'::jsonb end
-            where id = $1`,
-      [jobId],
+            where id = $1 and payload->>'${PENDENTE}' = $2`,
+      [jobId, job.payload?.[PENDENTE]],
     );
     return desfecho;
   } catch (err) {
@@ -542,10 +551,8 @@ async function tratar(pool: pg.Pool, job: TurnoTerminado, log: Logger): Promise<
   const conversationId =
     job.kind === 'case_reply_turn'
       ? await conversaDoCaso(pool, job)
-      : typeof job.payload?.conversation_id === 'string'
-        ? job.payload.conversation_id
-        : null;
-  if (conversationId === null) return 'fechada';
+      : (job.payload?.conversation_id ?? job.payload?.[RECUSA_TARDIA]);
+  if (typeof conversationId !== 'string') return 'fechada';
   // The service it was promised in is over. The team was told with the discard itself.
   if (job.kind === 'followup_turn' && job.last_error === 'service_boundary_stale') return 'fechada';
   const alvo = {
@@ -555,9 +562,15 @@ async function tratar(pool: pg.Pool, job: TurnoTerminado, log: Logger): Promise<
     jobId: job.id,
   };
   const causa = job.status === 'done' ? 'sem_resposta' : 'turno_falhou';
-  return job.kind === 'case_reply_turn'
-    ? respostaDoCaso(pool, job, alvo, causa, log)
-    : passarConversaPorFalha(pool, alvo, log, { causa });
+  const desfecho =
+    job.kind === 'case_reply_turn'
+      ? await respostaDoCaso(pool, job, alvo, causa, log)
+      : await passarConversaPorFalha(pool, alvo, log, { causa });
+  // Nothing else is owed, but part of what the customer was told never arrived.
+  if (desfecho === 'fechada' && RECUSA_TARDIA in (job.payload ?? {}) && (await lerFatos(pool, alvo))?.recusaPorAvisar) {
+    await avisarEquipeDaFalhaPermanenteDeEnvio(pool, { ...alvo, log });
+  }
+  return desfecho;
 }
 
 async function conversaDoCaso(pool: pg.Pool, job: TurnoTerminado): Promise<string | null> {
