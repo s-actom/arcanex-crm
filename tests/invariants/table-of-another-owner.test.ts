@@ -55,6 +55,8 @@ beforeAll(() => {
     create policy papel_minimo_insert on public.operator_closed as restrictive for insert to authenticated
       with check (public.fn_role_at_least(organization_id, 'agent'));
     create table public.operator_visitors (id uuid);
+    create table public.m_operator (id uuid); -- the prefix of extension tables, but nobody installed it
+    grant select on public.m_operator to authenticated;
     create sequence public.operator_seq;
     create view public.operator_view as select 1 as one;
     create function public.operator_fn() returns int language sql security definer as 'select 1';
@@ -69,6 +71,7 @@ beforeAll(() => {
     alter table public.operator_open owner to inv_operator;
     alter table public.operator_closed owner to inv_operator;
     alter table public.operator_visitors owner to inv_operator;
+    alter table public.m_operator owner to inv_operator;
     alter sequence public.operator_seq owner to inv_operator;
     alter view public.operator_view owner to inv_operator;
     alter function public.operator_fn() owner to inv_operator;`);
@@ -84,7 +87,7 @@ describe("a table of another owner", () => {
       select c.relname, pg_get_userbyid(c.relowner), c.relrowsecurity, c.relacl::text,
              (select string_agg(p.polname, ',' order by p.polname) from pg_policy p where p.polrelid = c.oid),
              (select count(*) from pg_index i where i.indrelid = c.oid)
-        from pg_class c where c.relname like 'operator\\_%'
+        from pg_class c where c.relname like 'operator\\_%' or c.relname = 'm_operator'
       union all select proname, pg_get_userbyid(proowner), prosecdef, proacl::text, null, null from pg_proc where proname = 'operator_fn'
       order by 1;`;
     const before = psql(DB, picture).out;
@@ -95,6 +98,20 @@ describe("a table of another owner", () => {
     expect(applied.code).toBe(0);
     expect(psql(DB, picture).out).toBe(before);
   }, 300_000);
+
+  // `inv_applies` is a member of `authenticated`, as on Supabase, and for a member a revoke that does
+  // nothing is only a warning. For an account that is not, it is an error.
+  it("the prefix of extension tables is no reason to touch it", () => {
+    const closed = psql(DB, `begin;
+      create role inv_closes;
+      grant usage, create on schema public to inv_closes;
+      alter function public.fn_fechar_privilegios_de_tabela() owner to inv_closes;
+      set local role inv_closes;
+      select public.fn_fechar_privilegios_de_tabela();
+      rollback;`);
+    expect(closed.err).toBe("");
+    expect(closed.code).toBe(0);
+  });
 
   it("a table of the product that belongs to somebody else still stops it", () => {
     psql(DB, "alter table public.contacts owner to inv_operator;");

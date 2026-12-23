@@ -33,6 +33,21 @@ _I18N_TABELA=0
 if [ $((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1])) -ge "${I18N_BASH_MINIMO:-404}" ]; then
 _I18N_TABELA=1
 declare -A _ES=(
+  ["A ligação ao banco acabou antes do fim."]="La conexión con la base de datos se cortó antes del final."
+  ["tabela de outra conta do banco, ficou como estava: {1}"]="tabla de otra cuenta de la base de datos, quedó como estaba: {1}"
+  ["tabela do produto que pertence a outra conta do banco: {1}"]="tabla del producto que pertenece a otra cuenta de la base de datos: {1}"
+  ["falta uma regra de isolamento: {1}"]="falta una regla de aislamiento: {1}"
+  ["a sessão não chega ao schema {1}"]="la sesión no llega al schema {1}"
+  ["tabela de extensão aberta à sessão: {1}"]="tabla de extensión abierta a la sesión: {1}"
+  ["o papel mínimo deixa escrever quem só lê: {1}"]="el rol mínimo deja escribir a quien solo lee: {1}"
+  ["sem o papel mínimo de quem escreve: {1}"]="sin el rol mínimo de quien escribe: {1}"
+  ["um visitante tem acesso a: {1}"]="un visitante tiene acceso a: {1}"
+  ["tabela sem RLS aberta à sessão: {1}"]="tabla sin RLS abierta a la sesión: {1}"
+  ["função que um visitante pode executar: {1}"]="función que un visitante puede ejecutar: {1}"
+  ["• o banco está ocupado ou não respondeu; nada mudou nele. Tento de novo ({1} de 5)."]="• la base de datos está ocupada o no respondió; nada cambió en ella. Lo intento de nuevo ({1} de 5)."
+  ["O banco não respondeu."]="La base de datos no respondió."
+  ["Falta o arquivo {1}, ou não consigo lê-lo."]="Falta el archivo {1}, o no puedo leerlo."
+  ["Não consegui escrever em {1} (disco cheio ou sem permissão?)."]="No pude escribir en {1} (¿disco lleno o sin permiso?)."
   ["Este servidor usa arquitetura '{1}', mas o Arcanex CRM não publica imagens para ela (linux/amd64 e linux/arm64 estão disponíveis)."]="Este servidor usa arquitectura '{1}', pero Arcanex CRM no publica imágenes para ella (linux/amd64 y linux/arm64 están disponibles)."
   ["  Use uma VPS x86_64/amd64 ou ARM64/aarch64. Repetir o download não resolve."]="  Usa una VPS x86_64/amd64 o ARM64/aarch64. Repetir la descarga no soluciona nada."
   ["Este servidor usa arquitetura '{1}', e as imagens publicadas do Arcanex CRM são linux/amd64 e linux/arm64."]="Este servidor usa arquitectura '{1}', y las imágenes publicadas de Arcanex CRM son linux/amd64 y linux/arm64."
@@ -687,6 +702,21 @@ Configúralo en /admin/email y ejecuta bash selfhost-kit/update.sh (se ejecuta a
 # Inglês claro, sem travessões; comandos, variáveis, placeholders {N} e quebras de linha
 # idênticos à chave. "voltar" fica em português porque é a palavra que o código lê.
 declare -A _EN=(
+  ["A ligação ao banco acabou antes do fim."]="The connection to the database ended before the end."
+  ["tabela de outra conta do banco, ficou como estava: {1}"]="table of another database account, left as it was: {1}"
+  ["tabela do produto que pertence a outra conta do banco: {1}"]="table of the product that belongs to another database account: {1}"
+  ["falta uma regra de isolamento: {1}"]="an isolation rule is missing: {1}"
+  ["a sessão não chega ao schema {1}"]="the session cannot reach the schema {1}"
+  ["tabela de extensão aberta à sessão: {1}"]="extension table open to the session: {1}"
+  ["o papel mínimo deixa escrever quem só lê: {1}"]="the minimum role lets a read-only member write: {1}"
+  ["sem o papel mínimo de quem escreve: {1}"]="without the minimum role of whoever writes: {1}"
+  ["um visitante tem acesso a: {1}"]="a visitor has access to: {1}"
+  ["tabela sem RLS aberta à sessão: {1}"]="table without RLS open to the session: {1}"
+  ["função que um visitante pode executar: {1}"]="function a visitor can run: {1}"
+  ["• o banco está ocupado ou não respondeu; nada mudou nele. Tento de novo ({1} de 5)."]="• the database is busy or did not answer; nothing changed in it. Trying again ({1} of 5)."
+  ["O banco não respondeu."]="The database did not answer."
+  ["Falta o arquivo {1}, ou não consigo lê-lo."]="The file {1} is missing, or I cannot read it."
+  ["Não consegui escrever em {1} (disco cheio ou sem permissão?)."]="I could not write to {1} (disk full or no permission?)."
   ["Este servidor usa arquitetura '{1}', mas o Arcanex CRM não publica imagens para ela (linux/amd64 e linux/arm64 estão disponíveis)."]="This server uses architecture '{1}', but Arcanex CRM does not publish images for it (linux/amd64 and linux/arm64 are available)."
   ["  Use uma VPS x86_64/amd64 ou ARM64/aarch64. Repetir o download não resolve."]="  Use an x86_64/amd64 or ARM64/aarch64 VPS. Downloading again will not fix this."
   ["Este servidor usa arquitetura '{1}', e as imagens publicadas do Arcanex CRM são linux/amd64 e linux/arm64."]="This server uses architecture '{1}', and the published Arcanex CRM images are linux/amd64 and linux/arm64."
