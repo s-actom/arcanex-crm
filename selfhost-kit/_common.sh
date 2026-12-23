@@ -3364,6 +3364,7 @@ conferir_regras_de_acesso() {
       BASELINE_INESPERADO="a conferência das regras de acesso do banco não rodou (veja o motivo acima)"
       return 1
     fi
+    c_dim "$(t "• a conferência das regras de acesso não respondeu: tento de novo em {1}s." "$((${BASELINE_ESPERA_S:-10} * vez))")"
     sleep "$((${BASELINE_ESPERA_S:-10} * vez))"
     vez=$((vez + 1))
   done
