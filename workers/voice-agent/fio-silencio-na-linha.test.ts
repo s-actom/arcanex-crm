@@ -36,6 +36,7 @@ vi.mock("ws", async () => {
 });
 
 import { AudioSocketCallBridge } from "./audioSocketBridge";
+import { confirmSession } from "./fake-realtime-provider";
 
 let ponte: AudioSocketCallBridge | null = null;
 const encerrou = vi.fn();
@@ -70,6 +71,7 @@ async function abrir(segundos: string, searchKnowledge = async () => ({ trechos:
   });
   fakes.ws!.emit("open");
   await vi.advanceTimersByTimeAsync(20);
+  confirmSession(fakes.ws!);
   fakes.ws!.send.mockClear();
 }
 

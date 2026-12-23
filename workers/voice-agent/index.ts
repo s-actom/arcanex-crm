@@ -42,7 +42,6 @@
  * seguem fora do escopo deste esqueleto.
  */
 
-import { traduzir } from "@/lib/i18n/dicionario";
 import { normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 import net from "node:net";
 import { randomUUID } from "node:crypto";
@@ -74,6 +73,7 @@ import { publicarLigacaoPerdida } from "@/lib/voip/evento-de-ligacao-perdida";
 import { destinoProprio } from "./destino-da-voz";
 import { segurarLinha } from "./linha-viva";
 import { linhaDaLigacao } from "./uso-da-sessao";
+import { failurePhrase, handOverFailedCall } from "./voice-failure";
 
 const supabaseAdmin = createAdminClient();
 
@@ -292,6 +292,8 @@ interface ActiveAudioSocketCall {
   contactId: string | null;
   answeredAt: string;
   transcript: { speaker: string; text: string; ts: string }[];
+  /** The voice could not go on: the call list shows it as failed, not as ended by a person. */
+  failed?: boolean;
 }
 const activeAudioSocketCalls = new Map<string, ActiveAudioSocketCall>(); // key = uuid (== voice_calls.asterisk_channel_id)
 
@@ -320,7 +322,7 @@ async function finalizeAudioSocketCall(uuid: string) {
     .from("voice_calls")
     .update({
       status: "ended",
-      end_reason: "user_ended",
+      end_reason: call.failed ? "failed" : "user_ended",
       ended_at: endedAt.toISOString(),
       duration_ms: durationMs,
       transcript: call.transcript,
@@ -437,6 +439,8 @@ async function atenderAudioSocket(socket: net.Socket, uuid: string, leftover: Bu
   if (!preparo) return;
   const { callRow, agent, locale, answeredAt, contactIdDaChamada, knowledgeSourceIdsPromise } = preparo;
 
+  const language = normalizarIdioma(locale) as Idioma;
+
   const bridge = new AudioSocketCallBridge(socket, {
     callId: callRow.id,
     organizationId: callRow.organization_id,
@@ -450,25 +454,16 @@ async function atenderAudioSocket(socket: net.Socket, uuid: string, leftover: Bu
     apiKey: agent.apiKey,
     onTranscriptTurn: (turn) => appendAudioSocketTranscriptTurn(uuid, turn),
     onCallEnded: () => finalizeAudioSocketCall(uuid),
-    onSessaoRecusada: () => {
-      const idioma = normalizarIdioma(locale) as Idioma;
-      void supabaseAdmin
-        .from("agent_inbox_items")
-        .insert({
-          organization_id: callRow.organization_id,
-          kind: "other",
-          severity: "critical",
-          title: traduzir("Uma chamada terminou: o fornecedor recusou a configuração da voz", idioma),
-          body: traduzir(
-            "A chamada foi terminada para não seguir sem as instruções da empresa. Confirme o modelo de voz e ligue de volta ao cliente.",
-            idioma,
-          ),
-          ...(callRow.contact_id ? { ref_kind: "contact", ref_id: callRow.contact_id as string } : {}),
-        })
-        .then(({ error }) => {
-          if (error) console.error(`[voice-agent] aviso da chamada recusada não gravado: ${error.message}`);
-        });
+    onVoiceFailed: (failure) => {
+      const call = activeAudioSocketCalls.get(uuid);
+      if (call) call.failed = true;
+      void handOverFailedCall(
+        supabaseAdmin,
+        { organizationId: callRow.organization_id, callId: callRow.id, contactId: contactIdDaChamada, language },
+        failure,
+      );
     },
+    failureAudio: () => failurePhrase(supabaseAdmin, callRow.organization_id, language),
     // Recebida: quem atende fala primeiro. Feita por nós: quem atende diz "alô".
     falaPrimeiro: callRow.direction === "inbound",
     knowledgeSourceIdsPromise,

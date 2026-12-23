@@ -28,7 +28,7 @@ const recusa = (eventId: string) =>
   ws.emit("message", Buffer.from(JSON.stringify({ type: "error", error: { event_id: eventId, message: "bad" } })));
 
 describe("refused session configuration", () => {
-  it("is sent again without the transcription; refused again, the call ends and Central is told", async () => {
+  it("is sent again without the transcription; refused again, the team is told and the call ends after the notice", async () => {
     const recusada = vi.fn();
     const fim = vi.fn();
     const socket = Object.assign(new EventEmitter(), { write: vi.fn(), end: vi.fn(), destroy: vi.fn(), setNoDelay: vi.fn(), destroyed: false });
@@ -40,7 +40,8 @@ describe("refused session configuration", () => {
       voiceSpeed: 1,
       onTranscriptTurn: vi.fn(),
       onCallEnded: fim,
-      onSessaoRecusada: recusada,
+      onVoiceFailed: recusada,
+      failureAudio: async () => Buffer.alloc(320, 1), // the notice, as short as it gets
       knowledgeSourceIdsPromise: Promise.resolve([]),
       searchKnowledge: async () => ({ trechos: [] }),
     });
@@ -59,6 +60,7 @@ describe("refused session configuration", () => {
 
     recusa(segunda!.event_id);
     expect(recusada).toHaveBeenCalledOnce();
-    expect(fim).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(fim).toHaveBeenCalledOnce());
+    expect(socket.end).toHaveBeenCalled();
   });
 });

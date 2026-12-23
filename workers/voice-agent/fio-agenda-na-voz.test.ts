@@ -100,6 +100,7 @@ vi.mock("ws", async () => {
 
 import type { AgendaDaVoz, PreparoDaVoz } from "./agenda-da-voz";
 import { AudioSocketCallBridge } from "./audioSocketBridge";
+import { confirmSession } from "./fake-realtime-provider";
 import { handleAudioSocketConnection } from "./index";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -203,6 +204,7 @@ function falaDoCliente() {
 async function abrirSessao() {
   fakes.ultimoWs!.emit("open");
   await vi.waitFor(() => expect(enviados()).toContain("session.update"));
+  confirmSession(fakes.ultimoWs!);
   await new Promise((r) => setTimeout(r, 0));
 }
 
