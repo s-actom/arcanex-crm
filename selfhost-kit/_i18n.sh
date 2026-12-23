@@ -642,6 +642,9 @@ Configúralo en /admin/email y ejecuta bash selfhost-kit/update.sh (se ejecuta a
   ["Supabase, banco, Auth, APIs, CRM, WhatsApp, Redis e proxy estao nesta VPS."]="Supabase, base de datos, Auth, APIs, CRM, WhatsApp, Redis y proxy están en esta VPS."
   ["A IA inicia desativada; configure um provedor depois em Agente de IA."]="La IA arranca desactivada; configura un proveedor después en Agente de IA."
   ["System language — 1) English  2) Português  3) Español  4) Français (Enter = English)"]="Idioma del sistema — 1) English  2) Português  3) Español  4) Français (Enter = English)"
+  # ── _proxies-confiaveis.sh ──
+  ["AUTH_TRUSTED_PROXIES no .env tem um valor que o Caddy não aceita: {1}. Use endereços ou faixas como 203.0.113.0/24, separados por espaço, ou deixe vazio. Nada mudou."]="AUTH_TRUSTED_PROXIES en el .env tiene un valor que Caddy no acepta: {1}. Usa direcciones o rangos como 203.0.113.0/24, separados por espacios, o déjalo vacío. No cambió nada."
+
   # ── reset-password.sh ──
   ["As sessões abertas não foram encerradas: use «Sair de todos os aparelhos»."]="Las sesiones abiertas no se cerraron: usa «Salir de todos los dispositivos»."
   ["Os aparelhos confiáveis não foram esquecidos: remova-os em Configurações › Segurança."]="Los dispositivos de confianza no se olvidaron: quítalos en Configuración › Seguridad."
@@ -1269,6 +1272,9 @@ Set it up in /admin/email and run bash selfhost-kit/update.sh (it runs even with
   ["Supabase, banco, Auth, APIs, CRM, WhatsApp, Redis e proxy estao nesta VPS."]="Supabase, database, Auth, APIs, CRM, WhatsApp, Redis and proxy are on this VPS."
   ["A IA inicia desativada; configure um provedor depois em Agente de IA."]="The AI starts disabled; set up a provider later in AI Agent."
   ["System language — 1) English  2) Português  3) Español  4) Français (Enter = English)"]="System language: 1) English  2) Português  3) Español  4) Français (Enter = English)"
+  # ── _proxies-confiaveis.sh ──
+  ["AUTH_TRUSTED_PROXIES no .env tem um valor que o Caddy não aceita: {1}. Use endereços ou faixas como 203.0.113.0/24, separados por espaço, ou deixe vazio. Nada mudou."]="AUTH_TRUSTED_PROXIES in .env has a value Caddy does not accept: {1}. Use addresses or ranges such as 203.0.113.0/24, separated by spaces, or leave it empty. Nothing changed."
+
   # ── reset-password.sh ──
   ["As sessões abertas não foram encerradas: use «Sair de todos os aparelhos»."]="The open sessions were not ended: use \"Sign out of all devices\"."
   ["Os aparelhos confiáveis não foram esquecidos: remova-os em Configurações › Segurança."]="The trusted devices were not forgotten: remove them in Settings › Security."
