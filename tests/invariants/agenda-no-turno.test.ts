@@ -252,6 +252,7 @@ function modelo(roteiro: Passo[], c: Cenario) {
 // ── rodar ────────────────────────────────────────────────────────────────────
 
 let corpos: string[] = [];
+let ordens: number[] = [];
 let avisos: Array<{ msg: string; campos: LogFields }> = [];
 const logGravador: Logger = {
   info: () => {},
@@ -305,9 +306,10 @@ function deps(roteiro: Passo[], c: Cenario): InboundTurn.InboundTurnDeps {
     channel: () =>
       ({
         channel: "captura",
-        send: async (envio: { body: string }): Promise<ChannelSendResult> => {
+        send: async (envio: { body: string; seq: number }): Promise<ChannelSendResult> => {
           passos.push("sai para o cliente");
           corpos.push(envio.body);
+          ordens.push(envio.seq);
           c.aoSair?.();
           return {
             kind: "sent",
@@ -463,6 +465,7 @@ beforeEach(async () => {
   envios = [];
   ensinos = [];
   corpos = [];
+  ordens = [];
   avisos = [];
   for (const t of [
     "calendar_appointments",
@@ -507,7 +510,8 @@ describe("a ferramenta rodou?", () => {
   it("sem chamar nenhuma, a promessa de olhar a agenda não sai", async () => {
     await responder([[envia(VOU_VER)]]);
     expect(envios).toEqual([SEM_FERRAMENTA]);
-    expect(corpos).toEqual([]);
+    // Nothing the model wrote left; the handover notice (seq 0) is the only thing that may.
+    expect(corpos.filter((_, k) => ordens[k] !== 0)).toEqual([]);
   });
 
   it.each(AS_DE_AGENDA)("%s libera a promessa para o resto do turno", async (ferramenta) => {

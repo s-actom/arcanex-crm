@@ -93,6 +93,7 @@ const enviarFinal = (body: string) => chamar("send_message", { body, encerra_tur
 type Resposta = ReturnType<typeof texto> | ReturnType<typeof chamar>;
 
 let enviados: string[] = [];
+let ordens: number[] = [];
 let chamadasComFerramentas = 0;
 /** As PROPRIEDADES do JSON schema do `send_message` que o modelo viu, por chamada. */
 let camposDoEnvio: string[][] = [];
@@ -182,8 +183,9 @@ function deps(roteiro: Resposta[], modo: Modo | undefined): InboundTurn.InboundT
     channel: () =>
       ({
         channel: "captura",
-        send: async (i: { body: string }) => {
+        send: async (i: { body: string; seq: number }) => {
           enviados.push(i.body);
+          ordens.push(i.seq);
           return { kind: "sent" as const, idempotencyKey: `k${enviados.length}`, messageId: `m${enviados.length}` };
         },
         sessionHealth: async () => ({ healthy: true, status: "WORKING" }),
@@ -247,6 +249,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   enviados = [];
+  ordens = [];
   chamadasComFerramentas = 0;
   camposDoEnvio = [];
   // `force_human` é irrevogável e o `spinning` veta corpo repetido entre turnos:
@@ -398,7 +401,8 @@ describe("knob 'on' — a TRAVA: envio que anuncia ação que falta não para o 
     // cliente e o laço segue de qualquer jeito. Agendado o retorno, o modelo
     // encerra em texto sem ter mandado nada, e o turno mudo ganha a UMA
     // correção de sempre — a 4ª chamada. A trava não é o que segura este caso.
-    expect(enviados, "a promessa antes do agendamento passou pela cadeia").toHaveLength(0);
+    // Nothing reached the customer, so a person takes over (A11); its notice (seq 0) is all that leaves.
+    expect(enviados.filter((_, k) => ordens[k] !== 0), "a promessa antes do agendamento passou pela cadeia").toHaveLength(0);
     expect(chamadasComFerramentas).toBe(4);
   });
 
