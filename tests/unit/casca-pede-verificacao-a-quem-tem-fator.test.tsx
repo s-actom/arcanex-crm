@@ -80,7 +80,7 @@ vi.mock("@/lib/instalacao/modulos", () => ({ modulosLigados: async () => [] }));
 vi.mock("@/lib/auth/vinculo-revogado", () => ({ acessoFoiRevogado: async () => false }));
 vi.mock("@/lib/branding/instalacao", () => ({ marcaDaInstalacao: async () => null }));
 vi.mock("@/lib/branding/saida", () => ({
-  marcaDaSaida: async () => ({ nome: "Arcanex", logoUrl: null }),
+  marcaDaSaida: async () => ({ nome: "Arcanex", logoUrl: null, origens: { nome: "padrao", cor: "padrao" } }),
 }));
 vi.mock("@/lib/branding/organizacao", () => ({
   resolverMarcaDaOrganizacao: () => ({

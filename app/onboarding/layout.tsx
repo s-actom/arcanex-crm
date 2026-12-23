@@ -1,5 +1,3 @@
-import type { CSSProperties } from "react";
-
 import { redirect } from "next/navigation";
 
 import { exigirProvaDeMfa, requireAuth, resolveActiveOrg } from "@/lib/auth/server";
@@ -8,7 +6,8 @@ import { Stepper } from "./_components/Stepper";
 import { OutrasOrganizacoes } from "./_components/OutrasOrganizacoes";
 import { SkipToEnd } from "./_components/SkipToEnd";
 import { SimboloDoProduto } from "@/components/branding/MarcaDoProduto";
-import { marcaEhADoProduto } from "@/lib/branding";
+import { cn } from "@/lib/utils";
+import { ACENTO_DE_ACESSO, marcaEhADoProduto } from "@/lib/branding";
 import { marcaDaInstalacao } from "@/lib/branding/instalacao";
 import { ICONE_DESENHADO, iconeDaAba } from "@/lib/branding/icone";
 import { marcaDaSaida } from "@/lib/branding/saida";
@@ -62,17 +61,7 @@ export default async function OnboardingLayout({ children }: { children: React.R
   return (
     <IdiomaProvider locale={user.idioma}>
       {/* Um fundo só em toda a página: os cartões dos passos é que levantam. */}
-      <div
-        className="flex min-h-dvh flex-col bg-bg"
-        style={
-          {
-            "--color-accent": "#5a1024",
-            "--color-accent-hover": "#4c1521",
-            "--color-accent-soft": "#f4dddf",
-            "--ring": "#853042",
-          } as CSSProperties
-        }
-      >
+      <div className={cn("flex min-h-dvh flex-col bg-bg", marcaDoIcone.origens.cor === "padrao" && ACENTO_DE_ACESSO)}>
         <header className="border-b border-border">
           <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
