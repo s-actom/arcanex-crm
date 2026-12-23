@@ -133,8 +133,20 @@ export function ferramentasNoIdioma<T extends object>(
   return saida;
 }
 
+/** A description may be a product sentence with more paragraphs appended at run time. */
+function comParagrafosNoIdioma<T extends object>(tool: T, idioma: Idioma): T {
+  const { description } = tool as { description?: unknown };
+  if (typeof description !== 'string') return tool;
+  const traduzida = description
+    .split('\n\n')
+    .map((paragrafo) => entradaDoCatalogo(idioma, paragrafo) ?? paragrafo)
+    .join('\n\n');
+  return traduzida === description ? tool : { ...tool, description: traduzida };
+}
+
 /** Parameter descriptions reach the model too. Field names, enums and validation stay. */
-function comParametrosNoIdioma<T extends object>(tool: T, idioma: Idioma): T {
+function comParametrosNoIdioma<T extends object>(original: T, idioma: Idioma): T {
+  const tool = comParagrafosNoIdioma(original, idioma);
   const { inputSchema } = tool as { inputSchema?: unknown };
   if (inputSchema === undefined) return tool;
   const esquema = asSchema(inputSchema as Parameters<typeof asSchema>[0]);

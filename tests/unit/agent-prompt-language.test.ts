@@ -107,6 +107,19 @@ describe("tool descriptions in pt-PT", () => {
     }),
   });
 
+  it("translates the tool sentences composed outside a description property", () => {
+    const source = readFileSync("lib/agent-engine/agent/materiais-da-empresa.ts", "utf8");
+    expect(source).toContain("não há material cadastrado");
+    const suffix =
+      "Materiais da empresa disponíveis para envio nesta conversa: NENHUM. " +
+      "Não use `material_id` — não há material cadastrado para este agente neste canal.";
+    const got = ferramentasNoIdioma(
+      { send: tool({ description: `Envia.\n\n${suffix}`, inputSchema: z.object({}) }) },
+      "pt-PT",
+    ).send!;
+    expect(got.description).toContain("material registado");
+  });
+
   it("reaches the parameters too, and keeps field names and validation", async () => {
     const got = ferramentasNoIdioma(build(), "pt-PT").hand!;
     const schema = asSchema(got.inputSchema);
