@@ -2,8 +2,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { render, screen } from "@testing-library/react";
+import { asSchema } from "ai";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
+import { AGENT_TOOL_DEFS, descricaoDaFerramentaDePassagem } from "@/lib/agent-engine/agent/inbound-turn";
+import { descreverMateriais } from "@/lib/agent-engine/agent/materiais-da-empresa";
+import { allTools } from "@/lib/mcp/tools";
 import { IdiomaProvider, useT } from "@/lib/i18n/IdiomaProvider";
 import { diaMesAno, localeDeData, tagDeIdioma } from "@/lib/i18n/datas";
 import { DICIONARIO, traduzir } from "@/lib/i18n/dicionario";
@@ -155,16 +160,62 @@ describe("a interface responde ao pt-PT", () => {
   });
 });
 
+/** Every whole text, paragraph, line and parameter description sent to the model. */
+function textosDoModelo(): Set<string> {
+  const texts = [
+    readFileSync(join(RAIZ, "lib", "agent-engine", "playbooks", "platform.md"), "utf8"),
+    ...[true, false].flatMap((legal) => [false, true].map((cases) => descricaoDaFerramentaDePassagem(legal, cases))),
+    descreverMateriais([]),
+    descreverMateriais([{ id: "m", nome: "n", quandoEnviar: "", mime: "application/pdf", type: "document" }] as never),
+  ];
+  const walk = (node: unknown): void => {
+    if (node === null || typeof node !== "object") return;
+    for (const [key, value] of Object.entries(node)) {
+      if (key === "description" && typeof value === "string") texts.push(value);
+      else walk(value);
+    }
+  };
+  for (const def of Object.values(AGENT_TOOL_DEFS) as Array<{ description?: string; inputSchema?: unknown }>) {
+    if (typeof def.description === "string") texts.push(def.description);
+    if (def.inputSchema) walk(asSchema(def.inputSchema as never).jsonSchema);
+  }
+  for (const def of allTools) {
+    texts.push(def.description);
+    walk(asSchema(z.object(def.inputSchema as z.ZodRawShape)).jsonSchema);
+  }
+  return new Set(texts.flatMap((t) => [t, t.trim(), ...t.split("\n\n"), ...t.split("\n")]));
+}
+
+const ler = (idioma: string) =>
+  JSON.parse(readFileSync(join(RAIZ, "lib", "i18n", "traducoes", `${idioma}.json`), "utf8")) as object;
+const ingles = ler("en");
+const frances = ler("fr");
+
+/** Entries `traduzir` can never be asked for: no dictionary, catalog or model text has the key. */
+function mortas(chaves: string[]): string[] {
+  const modelo = textosDoModelo();
+  return chaves.filter(
+    (chave) => !(chave in DICIONARIO) && !(chave in ingles) && !(chave in frances) && !modelo.has(chave),
+  );
+}
+
 describe("o catálogo da variante só tem DIFERENÇAS de chaves que existem", () => {
-  it("não é vazio, e toda chave é uma frase do dicionário", () => {
+  it("não é vazio, e nenhuma chave é uma entrada que nada consulta", () => {
     const chaves = Object.keys(CATALOGO_PT_PT);
     expect(chaves.length, "catálogo vazio: o idioma apareceria sem nenhuma diferença").toBeGreaterThan(50);
 
     // Chave que não está no dicionário é entrada MORTA: nunca é consultada,
     // porque a tela passa o texto português como chave. Ela envelhece calada e
     // faz o catálogo parecer maior do que é.
-    const mortas = chaves.filter((chave) => !(chave in DICIONARIO));
-    expect(mortas, `${mortas.length} chave(s) do catálogo que não existem no dicionário`).toEqual([]);
+    expect(mortas(chaves), "chave(s) do catálogo que nenhum texto do produto usa").toEqual([]);
+  });
+
+  it("aceita a chave que só os catálogos en/fr têm e recusa a que nenhum tem", () => {
+    const soNosCatalogos = Object.keys(CATALOGO_PT_PT).filter(
+      (chave) => !(chave in DICIONARIO) && (chave in ingles || chave in frances),
+    );
+    expect(soNosCatalogos.length).toBeGreaterThan(0);
+    expect(mortas([...soNosCatalogos, "Frase que nenhum catálogo tem"])).toEqual(["Frase que nenhum catálogo tem"]);
   });
 
   it("toda entrada DIFERE da chave — igual não é diferença", () => {
