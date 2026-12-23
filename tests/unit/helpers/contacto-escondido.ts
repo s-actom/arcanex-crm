@@ -96,6 +96,7 @@ function client(kind: "admin" | "session") {
   };
   return {
     from: (table: string) => builder(kind, table),
+    auth: { admin: { getUserById: async () => ({ data: { user: null }, error: null }) } },
     rpc: async (name: string) => {
       mundo.calls.push({ client: kind, table: name, op: "rpc", filters: [] });
       return name === "fn_contact_scope"

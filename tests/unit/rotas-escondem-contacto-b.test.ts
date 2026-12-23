@@ -304,3 +304,21 @@ describe("the load of each attendant", () => {
     await expect(carga()).resolves.toBe(1);
   });
 });
+
+describe("POST /leads in the own-contacts mode", () => {
+  const criar = async () => {
+    mundo.admin.organizations = [{ id: ORG, settings: { visibility_mode: "own" } }];
+    mundo.admin.contacts = [{ id: ID }];
+    const { POST } = await import("@/app/api/v1/leads/route");
+    return (await POST(pedido("POST", { contact_id: ID, pipeline_id: ID, stage_id: ID, title: "x" }))).status;
+  };
+
+  it("answers a hidden contact as not found, without saying it has an owner", async () => {
+    await expect(criar()).resolves.toBe(404);
+  });
+
+  it("goes on as before with the option off", async () => {
+    mundo.restricted = false;
+    await expect(criar()).resolves.not.toBe(404);
+  });
+});
