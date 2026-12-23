@@ -756,11 +756,10 @@ describe("POST /api/v1/proposals/[id]/send", () => {
     expect(mundo.propostaEnviada?.status).toBe("enviada");
   });
 
-  it("throttle: adiarAteAJanelaAbrir e checkDailyLimit são chamados ANTES de alocar numero/gerar PDF", async () => {
+  it("throttle: adiarAteAJanelaAbrir e espacarEnvio são chamados ANTES de alocar numero/gerar PDF", async () => {
     const mundo = montarMundoDeEnvio({ papel: "manager" });
     await mundo.POST();
     expect(mundo.ordemDeChamadas).toContain("adiarAteAJanelaAbrir");
-    expect(mundo.ordemDeChamadas).toContain("checkDailyLimit");
     expect(mundo.ordemDeChamadas).toContain("espacarEnvio");
     expect(mundo.ordemDeChamadas).toContain("sendMessageHandler");
   });
@@ -802,11 +801,11 @@ describe("POST /api/v1/proposals/[id]/send", () => {
     expect(mundo.pdfFoiGerado).toBe(false);
   });
 
-  it("limite diario atingido: 422, nao aloca numero nem gera PDF", async () => {
+  it("limite diario atingido: uma pessoa envia na mesma e o envio nao conta no teto", async () => {
     const mundo = montarMundoDeEnvio({ papel: "manager", limiteDiarioAtingido: true });
     const res = await mundo.POST();
-    expect(res.status).toBe(422);
-    expect(mundo.numeroFoiAlocado).toBe(false);
+    expect(res.status).toBe(200);
+    expect(mundo.ordemDeChamadas).not.toContain("checkDailyLimit");
   });
 
   it("recusada/vencida/cancelada: 409, não envia", async () => {

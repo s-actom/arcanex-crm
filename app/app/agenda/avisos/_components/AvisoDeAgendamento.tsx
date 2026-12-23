@@ -447,7 +447,7 @@ function FormularioDoAviso({ estado }: { estado: EstadoDaTelaDoAvisoDeAgendament
         ) : null}
       </div>
       <p className="text-xs text-muted-foreground">
-        {t("O teste manda uma mensagem de verdade e conta no limite diário desse número. Salve antes de testar.")}
+        {t("O teste manda uma mensagem de verdade por esse número. Salve antes de testar.")}
       </p>
     </Card>
   );

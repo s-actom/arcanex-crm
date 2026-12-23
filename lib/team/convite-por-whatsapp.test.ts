@@ -17,7 +17,7 @@
  *   - instalação sem endereço público que abre fora da máquina não manda link
  *     nenhum (`urlPublicaUsavel`), e o motivo tem nome.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { ConviteDeTime } from "./convites";
 import {
@@ -107,6 +107,14 @@ describe("convite de equipe pelo WhatsApp", () => {
     expect(envios[0]!.destino).toBe("5531999998888@c.us");
     expect(envios[0]!.corpo).toContain("https://crm.exemplo.com/team/accept-invite/");
     expect(envios[0]!.corpo).toContain("Clínica Sorriso");
+  });
+
+  it("o envio que uma pessoa pediu não conta no teto do dia", async () => {
+    const { deps } = dublês();
+    const registraEnvio = vi.fn(async () => undefined);
+    deps.pacing.registraEnvio = registraEnvio;
+    await enviarConvitePeloWhatsapp(deps, entrada());
+    expect(registraEnvio).toHaveBeenCalledWith(ORG, CANAL, AGORA, { resposta: true });
   });
 
   it("o destino mascarado volta na resposta — o telefone não entra em log de proxy", async () => {

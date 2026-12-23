@@ -19145,8 +19145,8 @@ export const DICIONARIO: Traducoes = {
     { es: "Aún no se configuró la dirección pública del sistema, así que el enlace del aviso no abriría nada. Pide a quien lo instaló que defina la dirección de tu dominio." },
   "O que saiu, o que não saiu e por quê. Esta lista é o registro do sistema — ela não some quando alguém resolve um alerta.":
     { es: "Lo que salió, lo que no salió y por qué. Esta lista es el registro del sistema — no desaparece cuando alguien resuelve una alerta." },
-  "O teste manda uma mensagem de verdade e conta no limite diário desse número. Salve antes de testar.":
-    { es: "La prueba envía un mensaje real y cuenta para el límite diario de ese número. Guarda antes de probar." },
+  "O teste manda uma mensagem de verdade por esse número. Salve antes de testar.":
+    { es: "La prueba envía un mensaje real desde ese número. Guarde antes de probar." },
   "Os avisos ficam esperando até 24 horas e, se a conexão não voltar, viram alerta na Central.":
     { es: "Los avisos esperan hasta 24 horas y, si la conexión no se restablece, se convierten en una alerta en la Central." },
   "Os avisos vão contar no mesmo limite diário desse número. Funciona — mas um número só para avisos é mais seguro.":
