@@ -1,19 +1,9 @@
 /**
- * #5769 — com UM funil vivo, a tela "Funis" é o quadro dele.
+ * A entrada "Funis" abre a LISTA de funis, mesmo quando há um só (ECRA-P1).
  *
- * A lista de funis existe para ESCOLHER. Numa instalação de um funil só ela é
- * uma lista de um item: todo acesso ao quadro custa um clique a mais (menu
- * "Funis" e depois o único cartão). O desvio é do SERVIDOR, não do cliente —
- * um `useEffect` que redireciona depois de pintar mostraria a lista por um
- * quadro antes de trocar.
- *
- * A régua é a QUANTIDADE de funis não arquivados, e não `is_default`: com dois
- * funis vivos e um deles padrão, a lista continua sendo a tela (a issue pede o
- * caso de um funil; abrir no padrão com vários é outra decisão de produto).
- *
- * E `?lista=1` é a porta de volta: a lista é onde se cria, reordena, arquiva e
- * importa funil, então quem administra precisa continuar chegando nela mesmo
- * com um funil só (o "Cuidado" do corpo da issue).
+ * A origem (#5769) passou a redirecionar para o quadro nesse caso; o dono
+ * decidiu repor o comportamento do produto. `?lista=1`, que o quadro usa em
+ * "Todos os funis", continua a ser um endereço válido da mesma lista.
  */
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -87,10 +77,8 @@ function bancoComFunil(funis: FunilDaConsulta[]): void {
   createClientMock.mockResolvedValue({ from: vi.fn(() => ({ select })) });
 }
 
-async function abrirTela(lista?: string) {
-  const elemento = await KanbanPickerPage({
-    searchParams: Promise.resolve(lista === undefined ? {} : { lista }),
-  });
+async function abrirTela() {
+  const elemento = await KanbanPickerPage();
   render(elemento);
 }
 
@@ -107,60 +95,18 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-describe("KanbanPickerPage — um funil só abre o quadro (#5769)", () => {
-  it("com um funil vivo, manda para o quadro dele em vez de mostrar a lista", async () => {
-    bancoComFunil([funil("p-1")]);
-
-    await expect(
-      abrirTela(),
-      "com um único funil não arquivado, /app/kanban deveria redirecionar para /app/pipelines/p-1 em vez de renderizar a lista de um item",
-    ).rejects.toThrow("REDIRECT:/app/pipelines/p-1");
-
-    expect(redirectMock).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId("lista-de-funis")).toBeNull();
-  });
-
-  it("sem funil nenhum, a lista continua sendo a tela", async () => {
-    bancoComFunil([]);
+describe("KanbanPickerPage — a lista é a tela, com qualquer número de funis", () => {
+  it.each([
+    ["nenhum funil", [], "0"],
+    ["um funil vivo", [funil("p-1")], "1"],
+    ["um vivo e um arquivado", [funil("p-1"), funil("p-2", { position: 1, is_archived: true })], "1"],
+    ["dois funis", [funil("p-1", { is_default: true }), funil("p-2", { position: 1 })], "2"],
+  ])("com %s mostra a lista", async (_, funis, quantidade) => {
+    bancoComFunil(funis);
 
     await abrirTela();
 
     expect(redirectMock).not.toHaveBeenCalled();
-    expect(screen.getByTestId("lista-de-funis")).toHaveAttribute("data-quantidade", "0");
-  });
-
-  it("com dois funis, a lista continua sendo a tela", async () => {
-    bancoComFunil([funil("p-1"), funil("p-2", { position: 1 })]);
-
-    await abrirTela();
-
-    expect(redirectMock).not.toHaveBeenCalled();
-    expect(screen.getByTestId("lista-de-funis")).toHaveAttribute("data-quantidade", "2");
-  });
-
-  it("com dois funis e um deles padrão, NÃO desvia — a régua é a quantidade", async () => {
-    bancoComFunil([funil("p-1", { is_default: true }), funil("p-2", { position: 1 })]);
-
-    await abrirTela();
-
-    expect(redirectMock).not.toHaveBeenCalled();
-    expect(screen.getByTestId("lista-de-funis")).toHaveAttribute("data-quantidade", "2");
-  });
-
-  it("funil arquivado não conta: um vivo e um arquivado desviam para o vivo", async () => {
-    bancoComFunil([funil("p-1"), funil("p-2", { position: 1, is_archived: true })]);
-
-    await expect(abrirTela()).rejects.toThrow("REDIRECT:/app/pipelines/p-1");
-
-    expect(screen.queryByTestId("lista-de-funis")).toBeNull();
-  });
-
-  it("`?lista=1` abre a lista mesmo com um funil só — a porta de quem administra", async () => {
-    bancoComFunil([funil("p-1")]);
-
-    await abrirTela("1");
-
-    expect(redirectMock).not.toHaveBeenCalled();
-    expect(screen.getByTestId("lista-de-funis")).toHaveAttribute("data-quantidade", "1");
+    expect(screen.getByTestId("lista-de-funis")).toHaveAttribute("data-quantidade", quantidade);
   });
 });
