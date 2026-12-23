@@ -24,13 +24,33 @@
 		respond @waha_global 403
 
 		# O GoTrue conta tentativas de senha pelo endereço deste cabeçalho
-		# (GOTRUE_RATE_LIMIT_HEADER). Só o Caddy o escreve: o que vier de fora é
-		# apagado. Origem de rede privada (app, worker, ou proxy na mesma máquina
-		# sem AUTH_TRUSTED_PROXIES) fica sem o cabeçalho, e o GoTrue não a conta:
-		# melhor isso do que todos os usuários no mesmo balde.
-		request_header -X-Arcanex-Client-Ip
+		# (GOTRUE_RATE_LIMIT_HEADER). Aqui só o Caddy o escreve: o que vier de fora
+		# é apagado. Origem pública é contada pelo endereço dela.
+		request_header -X-Real-Ip
 		@da_internet not client_ip private_ranges
-		request_header @da_internet X-Arcanex-Client-Ip {client_ip}
+		request_header @da_internet X-Real-Ip {client_ip}
+		# Porta publicada numa rede só IPv4: quem vem por IPv6 (ou por um proxy
+		# nesta máquina) chega com o endereço da ponte do Docker, o `.1` da rede,
+		# e não dá para distinguir um do outro. Todos partilham um balde em cada
+		# rota que aceita adivinhar: troca de senha, códigos (e-mail e segundo
+		# fator) e pedidos de e-mail. O produto não passa por aqui: o servidor
+		# fala com o Supabase por dentro (SUPABASE_SERVER_URL no compose), e o
+		# navegador só renova sessão, que é outro grant_type. Ou seja, um ataque
+		# por ali não tranca a entrada de ninguém no CRM.
+		@ponte_senha {
+			path /auth/v1/token*
+			query grant_type=password
+			client_ip private_ranges
+			expression {remote_host}.endsWith('.1')
+		}
+		@ponte_codigos {
+			method POST
+			path /auth/v1/verify* /auth/v1/otp* /auth/v1/recover* /auth/v1/resend* /auth/v1/magiclink* /auth/v1/signup* /auth/v1/factors*
+			client_ip private_ranges
+			expression {remote_host}.endsWith('.1')
+		}
+		request_header @ponte_senha X-Real-Ip ponte-do-docker
+		request_header @ponte_codigos X-Real-Ip ponte-do-docker
 
 		# Superfícies públicas necessárias aos SDKs Supabase no navegador.
 		@supabase path /auth/v1* /rest/v1* /realtime/v1* /storage/v1* /functions/v1* /graphql/v1*
