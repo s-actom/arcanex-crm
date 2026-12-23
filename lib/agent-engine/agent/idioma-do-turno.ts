@@ -139,7 +139,15 @@ function comParagrafosNoIdioma<T extends object>(tool: T, idioma: Idioma): T {
   if (typeof description !== 'string') return tool;
   const traduzida = description
     .split('\n\n')
-    .map((paragrafo) => entradaDoCatalogo(idioma, paragrafo) ?? paragrafo)
+    .map(
+      (paragrafo) =>
+        entradaDoCatalogo(idioma, paragrafo) ??
+        // A product header glued to a run-time list (the company's materials) matches line by line.
+        paragrafo
+          .split('\n')
+          .map((linha) => entradaDoCatalogo(idioma, linha) ?? linha)
+          .join('\n'),
+    )
     .join('\n\n');
   return traduzida === description ? tool : { ...tool, description: traduzida };
 }

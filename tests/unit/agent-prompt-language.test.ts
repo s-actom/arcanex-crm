@@ -10,6 +10,8 @@ import {
   diretivaDeIdioma,
   ferramentasNoIdioma,
 } from "@/lib/agent-engine/agent/idioma-do-turno";
+import { AGENT_TOOL_DEFS, aplicaAChaveDeAssuntoJuridico } from "@/lib/agent-engine/agent/inbound-turn";
+import { descreverMateriais } from "@/lib/agent-engine/agent/materiais-da-empresa";
 import { loadPlaybook } from "@/lib/agent-engine/agent/playbook";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMAS } from "@/lib/i18n/idiomas";
@@ -91,6 +93,43 @@ function brazilianDescriptions(file: string): string[] {
 
 const BRAZILIAN =
   /(?<!\p{L})(contat[oa]s?|equipes?|senhas?|arquivos?|registr(?:o|os|ar|ei|ad[oa]s?)|salv(?:ar|a|o))(?!\p{L})/iu;
+
+describe("tool descriptions built at run time, in pt-PT", () => {
+  const BRAZILIAN_LEFT = /(?<!\p{L})(você|equipe|registr\p{L}*|cadastr\p{L}*|aviso padrão)(?!\p{L})/iu;
+  const inPtPt = (name: string, description: string) =>
+    ferramentasNoIdioma({ [name]: tool({ description, inputSchema: z.object({}) }) }, "pt-PT")[name]!
+      .description as string;
+
+  it.each([
+    [true, false],
+    [true, true],
+    [false, false],
+    [false, true],
+  ])("handoff description, legal=%s cases=%s", (legal, cases) => {
+    const tools: Record<string, unknown> = {
+      request_human_handoff: tool({ description: "x", inputSchema: z.object({}) }),
+    };
+    aplicaAChaveDeAssuntoJuridico(tools, legal, cases);
+    const source = (tools.request_human_handoff as { description: string }).description;
+    const got = inPtPt("request_human_handoff", source);
+    expect(got).toContain("ATENDENTE HUMANO");
+    expect(got).toContain("equipa");
+    expect(got).not.toMatch(BRAZILIAN_LEFT);
+  });
+
+  it.each([[[]], [[{ id: "m1", nome: "Tabela", quandoEnviar: "se pedirem preço", mime: "application/pdf", type: "document" }]]])(
+    "send description with the company's materials %#",
+    (materials) => {
+      const got = inPtPt(
+        "send_message",
+        AGENT_TOOL_DEFS.send_message.description + descreverMateriais(materials as never),
+      );
+      expect(got).not.toMatch(BRAZILIAN_LEFT);
+      expect(got).toContain(materials.length ? "como FICHEIRO" : "material registado");
+      if (materials.length) expect(got).toContain("- m1 — Tabela");
+    },
+  );
+});
 
 describe("tool descriptions in pt-PT", () => {
   const texts = brazilianDescriptions("lib/agent-engine/agent/inbound-turn.ts");
