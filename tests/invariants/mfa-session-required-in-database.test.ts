@@ -468,6 +468,20 @@ describe("9801 — access already issued ends with the factor", () => {
     expect(afterRemoval(GOV_ADMIN, keeping, claims(GOV_ADMIN, KEPT), everything)).toMatch(/^[1-9]\d*:1:admin:admin:[1-9]/);
   });
 
+  // A mark only matters while a token issued before it can still be presented.
+  it.each([
+    ["the server", byServer(GOV_AGENT_A)],
+    ["the owner", byOwner],
+  ])("ending sessions (%s) drops marks older than any token", (_name, end) => {
+    const marks = `insert into public.mfa_session_cutoffs (user_id, ended_at) values
+          ('${PLATFORM}', now() - interval '31 days'), ('${GOV_AGENT_A}', now() - interval '29 days')
+        on conflict (user_id) do update set ended_at = excluded.ended_at;`;
+    const left = `reset role;
+        select count(*) filter (where user_id = '${PLATFORM}') || ':' || count(*) filter (where user_id = '${GOV_AGENT_A}')
+          from public.mfa_session_cutoffs;`;
+    expect(afterRemoval(GOV_ADMIN, marks + end, claims(GOV_ADMIN, KEPT, "aal2"), left)).toBe("0:1");
+  });
+
   it("only a session that proved the code can end the others", () => {
     expect(attempt(PASSWORD_ONLY, "select public.fn_end_other_sessions();")).toMatch(/mfa_required/);
     expect(attempt(NO_FACTOR, "select public.fn_end_other_sessions();")).toMatch(/mfa_required/);

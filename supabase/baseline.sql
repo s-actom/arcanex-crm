@@ -99443,14 +99443,17 @@ grant select, insert, update, delete on public.mfa_session_cutoffs to service_ro
 
 create or replace function public.fn_session_revoked()
 returns boolean language plpgsql stable security definer set search_path = public as $$
-declare v_session text;
+declare
+  -- Read once: `auth.uid()` in the query would parse the claims again for every mark.
+  v_user uuid := auth.uid();
+  v_session text;
 begin
-  if not exists (select 1 from public.mfa_session_cutoffs where user_id = auth.uid()) then
+  if not exists (select 1 from public.mfa_session_cutoffs where user_id = v_user) then
     return false;
   end if;
   v_session := nullif(auth.jwt()->>'session_id', '');
   return v_session is not null and not exists (
-    select 1 from auth.sessions where id = v_session::uuid and user_id = auth.uid());
+    select 1 from auth.sessions where id = v_session::uuid and user_id = v_user);
 end $$;
 revoke execute on function public.fn_session_revoked() from public, anon, authenticated;
 
@@ -99794,6 +99797,8 @@ create or replace function public.fn_end_user_sessions(p_user uuid, p_keep uuid 
 returns integer language plpgsql security definer set search_path = public as $$
 declare n integer;
 begin
+  -- Marks older than any token they could refuse (30 days, far above the access token lifetime).
+  delete from public.mfa_session_cutoffs where ended_at < now() - interval '30 days';
   insert into public.mfa_session_cutoffs (user_id) values (p_user)
     on conflict (user_id) do update set ended_at = now();
   delete from auth.sessions where user_id = p_user and id is distinct from p_keep;
@@ -99815,6 +99820,8 @@ begin
      or public.fn_session_revoked() then
     raise exception 'mfa_required' using errcode = '42501';
   end if;
+  -- Marks older than any token they could refuse (30 days, far above the access token lifetime).
+  delete from public.mfa_session_cutoffs where ended_at < now() - interval '30 days';
   insert into public.mfa_session_cutoffs (user_id) values (auth.uid())
     on conflict (user_id) do update set ended_at = now();
   delete from auth.sessions where user_id = auth.uid() and id <> v_session;
