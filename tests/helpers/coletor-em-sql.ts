@@ -56,6 +56,8 @@ function montarOnde(filtros: Filtro[], valores: unknown[]): string {
         return `${campo(filtro.coluna)}=any(${parametro(filtro.valores)})`;
       case "nao_nulo":
         return `${campo(filtro.coluna)} is not null`;
+      case "nao_falso":
+        return `${campo(filtro.coluna)} is not false`;
       case "nulo":
         return `${campo(filtro.coluna)} is null`;
       case "ou":

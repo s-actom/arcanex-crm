@@ -171,6 +171,12 @@ describe("em memória, responde como o banco", () => {
     expect(resposta.data).toEqual([{ id: "a" }, { id: "b" }]);
   });
 
+  it("not is false keeps true and what was never decided, as PostgREST does", async () => {
+    const linhas = [{ id: "a", ok: true }, { id: "b", ok: false }, { id: "c", ok: null }, { id: "d" }];
+    const resposta = await emMemoria(linhas).from("t").select("id").not("ok", "is", false);
+    expect(resposta.data).toEqual([{ id: "a" }, { id: "c" }, { id: "d" }]);
+  });
+
   it("maybeSingle com duas linhas é erro, e não a primeira", async () => {
     const cliente = emMemoria([{ id: "a" }, { id: "b" }]);
     const resposta = await cliente.from("t").select("id").maybeSingle();
@@ -187,6 +193,7 @@ describe("na família SQL, o comando montado (sem banco)", () => {
       .eq("organization_id", "o1")
       .in("kind", ["a", "b"])
       .not("matched_at", "is", null)
+      .not("ok", "is", false)
       .or("contact_id.eq.c1,metadata->>contact_id.eq.c1")
       .order("created_at", { ascending: false, nullsFirst: false })
       .range(500, 999);
@@ -196,7 +203,7 @@ describe("na família SQL, o comando montado (sem banco)", () => {
         sql:
           `with linha_do_coletor as (select "id","metadata"->>'phone' as "tel",` +
           `"metadata"->'group_sender'->>'lid' as "lid" from "t"` +
-          ` where "organization_id"=$1 and "kind"=any($2) and "matched_at" is not null` +
+          ` where "organization_id"=$1 and "kind"=any($2) and "matched_at" is not null and "ok" is not false` +
           ` and ("contact_id"=$3 or "metadata"->>'contact_id'=$4)` +
           ` order by "created_at" desc nulls last limit 500 offset 500)` +
           ` select to_jsonb(linha_do_coletor) j from linha_do_coletor`,

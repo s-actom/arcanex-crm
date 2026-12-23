@@ -29,6 +29,8 @@ export type Filtro =
   | { tipo: "in"; coluna: string; valores: Valor[] }
   /** `.not(coluna, "is", null)` */
   | { tipo: "nao_nulo"; coluna: string }
+  /** `.not(column, "is", false)`: true, or never decided (null). */
+  | { tipo: "nao_falso"; coluna: string }
   /** `.is(coluna, null)` */
   | { tipo: "nulo"; coluna: string }
   /** `.or("a.eq.x,b.eq.y")` — basta um termo casar. */
@@ -255,13 +257,13 @@ export class ConsultaDoColetor implements PromiseLike<Resultado> {
     return this;
   }
 
-  /** Só `.not(coluna, "is", null)`, o "não é nulo" do PostgREST. */
+  /** Só `.not(coluna, "is", null)`, o "não é nulo" do PostgREST, e `.not(coluna, "is", false)`. */
   not(coluna: string, operador: string, valor: unknown): this {
     const caminho = exigirCaminho(coluna, "not");
-    if (operador !== "is" || valor !== null) {
+    if (operador !== "is" || (valor !== null && valor !== false)) {
       naoSuportado(`not(${caminho}, ${descrever(operador)})`);
     }
-    this.filtros.push({ tipo: "nao_nulo", coluna: caminho });
+    this.filtros.push({ tipo: valor === null ? "nao_nulo" : "nao_falso", coluna: caminho });
     return this;
   }
 
