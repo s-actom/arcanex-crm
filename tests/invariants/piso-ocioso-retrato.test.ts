@@ -91,6 +91,40 @@ describe("retrato do piso ocioso contra o baseline", () => {
     }
   });
 
+  it("apagamento pendente mantém a redação de armazenamento acordada; o que já falhou não", async () => {
+    const org = randomUUID();
+    await semFk("insert into lgpd_apagamentos_pendentes (organization_id) values ($1)", [org]);
+    try {
+      expect(await leitura("redacao_de_storage")).toBe(true);
+      await pool.query("update lgpd_apagamentos_pendentes set status = 'falhado' where organization_id = $1", [org]);
+      expect(await leitura("redacao_de_storage")).toBe(false);
+    } finally {
+      await pool.query("delete from lgpd_apagamentos_pendentes where organization_id = $1", [org]);
+    }
+  });
+
+  it("a request waiting for its erasure, and a notice already owed, keep it awake too", async () => {
+    const org = randomUUID();
+    const pedido = randomUUID();
+    await semFk(
+      `insert into lgpd_requests (id, organization_id, request_type, source, status, due_at, result)
+       values ($1, $2, 'redact', 'manual', 'processing', now(), '{"aguarda_vinculos":true}')`,
+      [pedido, org],
+    );
+    await semFk("insert into lgpd_avisos_por_enviar (request_id, organization_id) values ($1, $2)", [pedido, org]);
+    try {
+      expect(await leitura("redacao_de_storage")).toBe(true);
+      await semFk("update lgpd_requests set status = 'completed', result = '{}' where id = $1", [pedido]);
+      // registered, but the request had not closed: nothing is owed yet
+      expect(await leitura("redacao_de_storage")).toBe(false);
+      await pool.query("update lgpd_avisos_por_enviar set tentar_em = now() where request_id = $1", [pedido]);
+      expect(await leitura("redacao_de_storage")).toBe(true);
+    } finally {
+      await pool.query("delete from lgpd_avisos_por_enviar where request_id = $1", [pedido]);
+      await pool.query("delete from lgpd_requests where id = $1", [pedido]);
+    }
+  });
+
   it("ligação em toque há mais de 3 min mantém o recover-stuck-calls acordado; a recente e a encerrada não", async () => {
     const presa = randomUUID();
     const recente = randomUUID();

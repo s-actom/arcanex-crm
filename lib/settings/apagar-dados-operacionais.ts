@@ -111,9 +111,59 @@ export interface FalhaAoApagar {
   readonly mensagem: string;
 }
 
+interface OQueSaiu {
+  readonly counts: ContagensApagadas;
+  readonly pdfsRemovidos: number;
+  /** The proposal PDFs could not all be removed: running it again does the rest. */
+  readonly pdfsPorRemover: boolean;
+}
+
 export type ResultadoDoApagamento =
-  | { readonly ok: true; readonly counts: ContagensApagadas; readonly pdfsRemovidos: number }
-  | { readonly ok: false; readonly falha: FalhaAoApagar; readonly counts: ContagensApagadas; readonly pdfsRemovidos: number };
+  | (OQueSaiu & { readonly ok: true })
+  | (OQueSaiu & { readonly ok: false; readonly falha: FalhaAoApagar });
+
+/**
+ * Rows per DELETE: a call has 8 s, and everything the rows drag along runs inside it. Measured with
+ * 300 000 records: 5000 records with their history take 4 to 7 s.
+ */
+const LINHAS_POR_PASSO = 2000;
+/** Common proxies cut a request at 60 s; stopping first is what lets the screen say it. */
+const PRAZO_DA_LIMPEZA_MS = 45_000;
+/** `statement_timeout`: the batch was rolled back whole, a smaller one may fit. */
+const PRAZO_ESGOTADO = "57014";
+
+/** Empties one table for one organization, in batches by id. */
+async function apagarTabela(
+  client: SupabaseClient,
+  tabela: TabelaOperacional,
+  organizationId: string,
+  ate: number,
+): Promise<{ apagadas: number; erro: string | null }> {
+  let apagadas = 0;
+  let passo = LINHAS_POR_PASSO;
+  for (;;) {
+    if (Date.now() > ate) return { apagadas, erro: "time_budget_spent" };
+    const { data: limite, error: erroAoLer } = await client
+      .from(tabela)
+      .select("id")
+      .eq("organization_id", organizationId)
+      .order("id")
+      .range(passo - 1, passo - 1)
+      .maybeSingle();
+    if (erroAoLer) return { apagadas, erro: erroAoLer.message };
+
+    const apagar = client.from(tabela).delete({ count: "exact" }).eq("organization_id", organizationId);
+    const { count, error } = await (limite ? apagar.lte("id", limite.id) : apagar);
+    if (error?.code === PRAZO_ESGOTADO && passo > 1) {
+      passo = Math.ceil(passo / 4);
+      continue;
+    }
+    if (error) return { apagadas, erro: error.message };
+    apagadas += count ?? 0;
+    if (!limite) return { apagadas, erro: null };
+    if (!count) return { apagadas, erro: "rows_not_deleted" };
+  }
+}
 
 function contagensZeradas(): ContagensApagadas {
   return {
@@ -177,23 +227,23 @@ export async function contarDadosParaLimparDaOrg(
  * escolhida para que uma parada no meio deixe o banco íntegro (filhos antes dos
  * pais) e para que repetir a ação continue de onde parou. Por isso as contagens
  * parciais voltam junto com a falha, em vez de serem perdidas.
+ *
+ * Each table goes in batches: one DELETE over a large account ran past the 8 s
+ * PostgREST gives a call, and the wipe stopped halfway every time.
  */
 export async function apagarDadosOperacionaisDaOrg(
   client: SupabaseClient,
   organizationId: string,
 ): Promise<ResultadoDoApagamento> {
   const counts = contagensZeradas();
+  const ate = Date.now() + PRAZO_DA_LIMPEZA_MS;
 
   for (const { tabela } of RAIZES_DO_APAGAMENTO) {
-    const { count, error } = await client
-      .from(tabela)
-      .delete({ count: "exact" })
-      .eq("organization_id", organizationId);
-
-    if (error) {
-      return { ok: false, falha: { tabela, mensagem: error.message }, counts, pdfsRemovidos: 0 };
+    const { apagadas, erro } = await apagarTabela(client, tabela, organizationId, ate);
+    counts[tabela] = apagadas;
+    if (erro) {
+      return { ok: false, falha: { tabela, mensagem: erro }, counts, pdfsRemovidos: 0, pdfsPorRemover: true };
     }
-    counts[tabela] = count ?? 0;
   }
 
   // D10: os PDFs de proposta (bucket `propostas`, path `<org>/<id>.pdf` —
@@ -210,21 +260,24 @@ export async function apagarDadosOperacionaisDaOrg(
   // confiar em) offset, que uma listagem que muda debaixo do pé tornaria
   // instável.
   let pdfsRemovidos = 0;
+  let pdfsPorRemover = false;
   const LOTE = 100;
   for (;;) {
     const { data: arquivos, error: listErr } = await client.storage
       .from("propostas")
       .list(organizationId, { limit: LOTE });
+    pdfsPorRemover = Boolean(listErr);
     if (listErr || !arquivos || arquivos.length === 0) break;
 
     const { error: removeErr } = await client.storage
       .from("propostas")
       .remove(arquivos.map((a) => `${organizationId}/${a.name}`));
+    pdfsPorRemover = Boolean(removeErr);
     if (removeErr) break;
     pdfsRemovidos += arquivos.length;
 
     if (arquivos.length < LOTE) break;
   }
 
-  return { ok: true, counts, pdfsRemovidos };
+  return { ok: true, counts, pdfsRemovidos, pdfsPorRemover };
 }

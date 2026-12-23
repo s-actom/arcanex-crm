@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { InboxKind } from "@/lib/agent-engine/db/repository";
-import { ROLE_RANK, type Role } from "@/lib/auth/types";
+import { ROLE_RANK, roleAtLeast, type Role } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { preencher } from "@/lib/i18n/idioma-do-aviso";
 import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
@@ -534,6 +534,16 @@ export async function resolverDestinosDosAvisos<T extends ReferenciaDoAviso>(
  * push dos avisos (`lib/notifications/push-dos-avisos.ts`) usa o mesmo.
  */
 export const PAPEL_MINIMO_DA_CENTRAL: Role = "agent";
+
+/**
+ * LGPD notices are for whoever administers the company. The database says so by
+ * policy; a service-role reader has to repeat it with this filter.
+ */
+export const SEM_AVISOS_DE_ADMINISTRACAO = "ref_kind.is.null,ref_kind.not.in.(lgpd_request,lgpd_apagamento)";
+
+export function veAvisosDeAdministracao(papel: Role, adminDaPlataforma: boolean): boolean {
+  return adminDaPlataforma || roleAtLeast(papel, "admin");
+}
 
 /**
  * Quem ENXERGA um aviso da Central (migration 0689, doc de decisão 162): sem

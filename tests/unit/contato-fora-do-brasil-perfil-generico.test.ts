@@ -31,7 +31,8 @@ describe("perfil genérico de país (issue #5285)", () => {
     expect(perfil.documento.rotulo).toBe("Documento");
     expect(perfil.documento.confereDigito).toBe(false);
     expect(perfil.documento.valida("003862011LA042")).toBe(true);
-    expect(perfil.documento.valida("qualquer coisa")).toBe(true);
+    // E08: fewer than two digits could be saved but never found by the search.
+    expect(perfil.documento.valida("qualquer coisa")).toBe(false);
     expect(perfil.documento.valida("")).toBe(false);
     expect(perfil.documento.normaliza("  BI-123  ")).toBe("BI-123");
   });

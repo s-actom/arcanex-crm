@@ -27,13 +27,10 @@ import { createHash } from "node:crypto";
 import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
-import { valorDaInstalacao } from "@/lib/instalacao/config";
 import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 import { findContactByExternalId, findLgpdRequest } from "@/lib/lgpd/repository";
-import { evidenciaDoPedido, exclusaoForaDoBrasil, type DadosDoAtestado } from "@/lib/lgpd/atestado-de-anonimizacao";
-import { avisarTitularAposApagamento } from "@/lib/lgpd/aviso-apos-apagar";
-import { emitirAtestadoDeAnonimizacao, type AtestadoEmitido } from "@/lib/lgpd/emitir-atestado";
-import { cascadeRedactContact } from "@/lib/lgpd/redact-cascade";
+import { exclusaoForaDoBrasil } from "@/lib/lgpd/atestado-de-anonimizacao";
+import { cascadeRedactContact, type CascadeResult } from "@/lib/lgpd/redact-cascade";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lojaTrocouDeEmpresaRecentemente } from "@/lib/nuvemshop/loja-em-varias-empresas";
 import { payloadSemDadoPessoal } from "@/workers/nuvemshop-order-worker";
@@ -49,6 +46,27 @@ function sha256(s: string): string {
 
 function shortId(id: string): string {
   return id.slice(0, 8);
+}
+
+async function fichaExiste(
+  admin: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  contactId: string,
+): Promise<boolean> {
+  const { data, error } = await admin
+    .from("contacts")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("id", contactId)
+    .maybeSingle();
+  if (error) throw new Error(`record_lookup_failed: ${error.message}`);
+  return data !== null;
+}
+
+/** Best-effort: the cron closes the request if this call does not. */
+async function concluirPedidos(admin: ReturnType<typeof createAdminClient>): Promise<void> {
+  const { error } = await admin.rpc("fn_lgpd_concluir_pedidos");
+  if (error) logger.warn("[lgpd-redact-worker] completion check failed", { error: error.message });
 }
 
 /**
@@ -333,6 +351,12 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
     };
   }
 
+  // The record is already anonymised; the queue closes the request when nothing
+  // of the person is left (fn_lgpd_concluir_pedidos).
+  if (req.status === "processing" && (req.result as { aguarda_vinculos?: boolean } | null)?.aguarda_vinculos) {
+    return { consumer_key: "lgpd-redact-worker.v1", status: "skipped", detail: "aguarda_vinculos" };
+  }
+
   // 2. attempts cap + transition to processing.
   const nextAttempts = req.attempts + 1;
   if (nextAttempts > MAX_ATTEMPTS && req.status === "pending_review") {
@@ -422,7 +446,9 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
     // CONTACT scope
     // ---------------------------------------------------------------------
     if (scope === "contact") {
-      let contactId = req.contact_id;
+      // The link goes when the record is deleted; the request still knows whose it was.
+      const jaTratado = (req.result as { contact_id?: string } | null)?.contact_id ?? null;
+      let contactId = req.contact_id ?? jaTratado;
 
       if (!contactId && req.external_customer_id) {
         const found = await findContactByExternalId(orgId, req.external_customer_id, null);
@@ -489,57 +515,84 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
       // A ordem, para quem PODE avisar, continua a de sempre: o endereço é lido
       // ANTES da cascata (o passo 1 zera `contacts.email` — é o dado que está
       // sendo apagado) e o aviso sai DEPOIS do apagamento (art. 12.º, n.º 3 do
-      // RGPD). O payload do pedido serve de fallback para o pedido que veio de
+      // RGPD): fica devido em `lgpd_avisos_por_enviar`, e o aviso e o atestado
+      // saem quando o pedido FECHA (`lib/lgpd/avisos-de-pedidos-fechados.ts`).
+      // O payload do pedido serve de fallback para o pedido que veio de
       // plataforma, onde o contato pode nem ter e-mail.
       const perfil = await perfilDaOrganizacao(admin, orgId);
       // A regra mora em `exclusaoForaDoBrasil`, a mesma que a rota de aprovação
       // lê para decidir se grava a evidência do ato: uma pergunta, uma resposta.
       const avisaTitular = exclusaoForaDoBrasil(req.request_type, perfil.codigo);
 
-      let emailTitular: string | null = null;
       if (avisaTitular) {
         // Só o ENDEREÇO: era o único campo do contato que o aviso consome, e o
         // atestado deixou de ler identidade (item 1 do CR) — trazer nome,
         // telefone e `custom_fields` "por via das dúvidas" seria carregar PII do
         // titular por um caminho que não a usa.
-        const { data: contatoAntes } = await admin
+        const { data: contatoAntes, error: erroAoLer } = await admin
           .from("contacts")
           .select("email")
           .eq("organization_id", orgId)
           .eq("id", contactId)
+          .eq("is_anonymized", false)
           .maybeSingle();
-        const emailNoPayload = req.request_payload?.["email"];
-        // Duas checagens `typeof` em vez de uma pilha de `??`: o endereço vem do
-        // contato (lido antes do apagamento) ou do payload, e o tipo de cada um
-        // é tratado de forma explícita — mesma ordem de preferência de antes.
-        const emailDoContato = (contatoAntes as { email?: string | null } | null)?.email;
-        if (typeof emailDoContato === "string") {
-          emailTitular = emailDoContato;
-        } else if (typeof emailNoPayload === "string") {
-          emailTitular = emailNoPayload;
+        if (erroAoLer) throw new Error(`erasure_notice_address_failed: ${erroAoLer.message}`);
+        // No row: already erased before, by a request that owes its own notice.
+        if (contatoAntes) {
+          const doContato = (contatoAntes as { email?: string | null }).email;
+          const doPayload = req.request_payload?.["email"];
+          const { error: erroAoRegistar } = await admin.from("lgpd_avisos_por_enviar").insert({
+            request_id: requestId,
+            organization_id: orgId,
+            email: doContato ?? (typeof doPayload === "string" ? doPayload : null),
+          });
+          // 23505: a previous attempt registered it.
+          if (erroAoRegistar && erroAoRegistar.code !== "23505") {
+            throw new Error(`erasure_notice_not_registered: ${erroAoRegistar.message}`);
+          }
         }
       }
 
-      const cascade = await cascadeRedactContact({
-        organizationId: orgId,
-        contactId,
-        requestId,
-      });
+      // Whose request this is outlives the record: it may be deleted from here on.
+      const { error: erroAoMarcarFicha } = await admin
+        .from("lgpd_requests")
+        .update({ result: { ...(req.result ?? {}), contact_id: contactId } })
+        .eq("organization_id", orgId)
+        .eq("id", requestId)
+        .eq("status", "processing");
+      if (erroAoMarcarFicha) throw new Error(`request_record_not_kept: ${erroAoMarcarFicha.message}`);
+
+      // Deleted since: nothing left to anonymise, only what the queue still holds.
+      const eliminada = !req.contact_id && contactId === jaTratado && !(await fichaExiste(admin, orgId, contactId));
+      const cascade: CascadeResult = eliminada
+        ? { alreadyAnonymized: true, counts: {}, mediaPaths: [] }
+        : await cascadeRedactContact({ organizationId: orgId, contactId, requestId });
 
       if (cascade.alreadyAnonymized) {
-        await admin
+        // Anonymised before is not finished: check what is left and do it.
+        const retomado = await admin.rpc("fn_lgpd_retomar_apagamento", {
+          p_org: orgId,
+          p_contato: contactId,
+        });
+        if (retomado.error) throw new Error(`erasure_resume_failed: ${retomado.error.message}`);
+        const { error: erroAoMarcar } = await admin
           .from("lgpd_requests")
           .update({
-            status: "completed",
-            completed_at: new Date().toISOString(),
             ...payloadSemContatoDoTitular(await payloadAtual(admin, orgId, requestId)),
-            result: { already_anonymized: true, contact_id: contactId, orders_unlinked: pedidosDaLoja },
+            result: {
+              already_anonymized: true,
+              contact_id: contactId,
+              orders_unlinked: pedidosDaLoja,
+              aguarda_vinculos: true,
+            },
             error_message: null,
             cascaded_to: {},
           })
           .eq("organization_id", orgId)
           .eq("id", requestId)
           .eq("status", "processing");
+        if (erroAoMarcar) throw new Error(`request_not_marked: ${erroAoMarcar.message}`);
+        await concluirPedidos(admin);
 
         await audit({
           action: "lgpd.redact_skipped_already_anonymized",
@@ -560,114 +613,19 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
       // Best-effort callback to upstream platform.
       const callback = await tryNuvemshopCallback(orgId, req.request_payload ?? {});
 
-      // O art. 12.º, n.º 3 (RGPD): avisar o titular DEPOIS de apagar — e só
-      // fora do Brasil (ver a guarda do país acima). Best-effort de propósito:
-      // o pedido já está cumprido quando aqui, e derrubar `completed` por causa
-      // de um e-mail trocaria um direito exercido por uma falha que o SLA
-      // registraria como atraso (#2342).
-      const aviso = avisaTitular
-        ? await avisarTitularAposApagamento(admin, {
-            organizationId: orgId,
-            requestId,
-            emailTitular,
-            recebidoEm: new Date(req.received_at),
-          })
-        : null;
-      // `null` = o aviso não é do país: a chave `art12_notice` não entra nem no
-      // pedido nem na auditoria, e é essa ausência que mantém o Brasil igual à
-      // main.
-      const art12Notice = aviso ? (aviso.enviado ? "sent" : aviso.motivo) : null;
-
-      // ─── O ATESTADO DE ANONIMIZAÇÃO (o papel do pedido) ──────────────────
-      //
-      // O aviso diz que apagou; o atestado é o PAPEL: datado, com o IP de quem
-      // executou, quem executou e um código de autenticidade. Nasce DEPOIS da
-      // cascata e — como o aviso, e pelo mesmo motivo (item 3 do CR do #3321) —
-      // só FORA do Brasil: no Brasil a decisão de 16/10 mantém tudo igual à
-      // main, e o papel é texto novo chegando ao titular brasileiro.
-      //
-      // O que ele NÃO carrega, pelo mesmo CR: a identidade do titular (item 1 —
-      // nome, documento e contatos, mesmo mascarados, seriam cópia nova de dado
-      // reidentificável sobrevivendo ao apagamento que o papel atesta) e citação
-      // de lei (item 2 — a citação do perfil é a do direito de ACESSO).
-      //
-      // Best-effort por decisão: o pedido do titular não pode virar `failed`
-      // porque o Storage, o renderizador ou a chave caíram. A falha fica dita
-      // em `result.atestado.erro` e no log — uma ausência silenciosa, aqui,
-      // leria-se como "não é para emitir". (No Brasil a AUSÊNCIA é a decisão, e
-      // é por isso que ela não deixa rastro: não houve falha nenhuma.)
-      let atestadoDoPedido: AtestadoEmitido | { erro: string } | null = null;
-      const instanteDaExecucao = new Date().toISOString();
-      if (avisaTitular) {
-        try {
-          const { data: orgLinha } = await admin
-            .from("organizations")
-            .select("legal_name, display_name, cnpj, dpo_email, timezone")
-            .eq("id", orgId)
-            .maybeSingle();
-          const org = orgLinha as {
-            legal_name?: string | null;
-            display_name?: string | null;
-            cnpj?: string | null;
-            dpo_email?: string | null;
-            timezone?: string | null;
-          } | null;
-          const dadosDoAtestado: DadosDoAtestado = {
-            request_id: requestId,
-            organization_id: orgId,
-            organization_name: org?.legal_name ?? org?.display_name ?? "não informado",
-            organization_document: org?.cnpj ?? null,
-            // O mesmo piso do relatório do art. 18, II (`lgpd-export-worker.ts`):
-            // sem encarregado no cadastro da organização, vale o da instalação.
-            organization_email:
-              org?.dpo_email?.trim() || (await valorDaInstalacao("LGPD_DPO_EMAIL")).valor?.trim() || null,
-            evidencia: evidenciaDoPedido(req.request_payload?.["execucao"], instanteDaExecucao),
-            escopo: req.scope === "tenant" ? "tenant" : "contact",
-            fuso: org?.timezone ?? "America/Sao_Paulo",
-          };
-          const emitido = await emitirAtestadoDeAnonimizacao(admin, dadosDoAtestado);
-          atestadoDoPedido = emitido;
-          await audit({
-            action: "lgpd.atestado_emitido",
-            organizationId: orgId,
-            resourceType: "lgpd_request",
-            resourceId: requestId,
-            metadata: {
-              codigo: emitido.codigo_curto,
-              algoritmo: emitido.algoritmo,
-              sha256: emitido.sha256,
-              path: emitido.path,
-              escopo: dadosDoAtestado.escopo,
-              origem: dadosDoAtestado.evidencia.origem,
-            },
-            bypassedRls: true,
-          });
-        } catch (erroDoAtestado) {
-          const motivo = erroDoAtestado instanceof Error ? erroDoAtestado.message : String(erroDoAtestado);
-          atestadoDoPedido = { erro: motivo };
-          logger.warn("lgpd: atestado de anonimização não emitido", { requestId, motivo });
-        }
-      }
-
-      await admin
+      // Not `completed` yet: the queue still holds what only cites the person. Without this
+      // mark nothing would ever close the request, so a write that fails is retried.
+      const { error: erroAoMarcar } = await admin
         .from("lgpd_requests")
         .update({
-          status: "completed",
-          completed_at: new Date().toISOString(),
           ...payloadSemContatoDoTitular(await payloadAtual(admin, orgId, requestId)),
           result: {
+            aguarda_vinculos: true,
             contact_id: contactId,
             cascaded_to: cascade.counts,
             orders_unlinked: pedidosDaLoja,
             media_queued: cascade.mediaPaths.length,
             callback_status: callback.status,
-            // O aviso do art. 12.º é prova do cumprimento, não enfeite: a razão
-            // fica no resultado (`result.art12_notice`), com o POR QUÊ quando não saiu.
-            ...(art12Notice ? { art12_notice: art12Notice } : {}),
-            // O PAPEL do pedido: código de autenticidade, caminho no Storage e
-            // hash do arquivo — ou o motivo de não ter saído. Omitir a chave
-            // quando falha faria o resultado mentir por ausência.
-            ...(atestadoDoPedido ? { atestado: atestadoDoPedido } : {}),
           },
           cascaded_to: cascade.counts,
           error_message: null,
@@ -675,6 +633,9 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
         .eq("organization_id", orgId)
         .eq("id", requestId)
         .eq("status", "processing");
+      if (erroAoMarcar) throw new Error(`request_not_marked: ${erroAoMarcar.message}`);
+
+      await concluirPedidos(admin);
 
       // Domain event — applied (consumed by SLA monitor / dashboards).
       await admin.rpc("emit_event" as never, {
@@ -703,7 +664,6 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
           media_queued: cascade.mediaPaths.length,
           callback_status: callback.status,
           attempts: nextAttempts,
-          ...(art12Notice ? { art12_notice: art12Notice } : {}),
         },
         bypassedRls: true,
       });

@@ -31,6 +31,7 @@ import { NextRequest } from "next/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { pgComoSupabase } from "../pg-como-supabase";
+import { tratarFila } from "./lgpd-fila";
 
 type Enviado = { to: string; subject: string; html: string; text: string; tags?: unknown };
 type Auditoria = { action: string; metadata?: Record<string, unknown> };
@@ -76,6 +77,7 @@ const database = pgComoSupabase(pool);
 
 import type { EventRow } from "@/lib/event-log/dispatcher";
 import { POST as postArt12 } from "@/app/api/v1/lgpd/requests/[id]/art12/route";
+import { avisarPedidosFechados } from "@/lib/lgpd/avisos-de-pedidos-fechados";
 import { processLgpdRedact } from "@/workers/lgpd-redact-worker";
 
 // Namespace próprio (`0657c000-`), para não colidir com os vizinhos que rodam no
@@ -91,6 +93,9 @@ const PEDIDO_PT = "0657c000-2222-4000-8000-000000000002";
 /** Pedido que a ROTA serve (fica aberto: o worker já fechou os de cima). */
 const PEDIDO_BR_ROTA = "0657c000-2222-4000-8000-000000000003";
 const PEDIDO_PT_ROTA = "0657c000-2222-4000-8000-000000000004";
+
+const CANAL_PT = "0657c000-4444-4000-8000-000000000002";
+const CONVERSA_PT = "0657c000-5555-4000-8000-000000000002";
 
 const EMAIL_BR = "titular.br@exemplo.test";
 const EMAIL_PT = "titular.pt@exemplo.test";
@@ -111,6 +116,13 @@ beforeAll(async () => {
      values ($1, $2, 'Beatriz BR', 'Beatriz BR', $3), ($4, $5, 'Ana PT', 'Ana PT', $6)`,
     [CONTATO_BR, ORG_BR, EMAIL_BR, CONTATO_PT, ORG_PT, EMAIL_PT],
   );
+  await pool.query(
+    "insert into channel_sessions (id, organization_id, webhook_secret_encrypted, waha_session_name) values ($1, $2, 'x', 'pt-2342')",
+    [CANAL_PT, ORG_PT],
+  );
+  await pool.query("insert into conversations (id, organization_id, contact_id, channel_session_id) values ($1, $2, $3, $4)", [
+    CONVERSA_PT, ORG_PT, CONTATO_PT, CANAL_PT,
+  ]);
   for (const [pedido, org, contato, payload] of [
     [PEDIDO_BR, ORG_BR, CONTATO_BR, {}],
     [PEDIDO_PT, ORG_PT, CONTATO_PT, {}],
@@ -137,6 +149,8 @@ afterAll(async () => {
     "delete from storage_redaction_queue where organization_id = any($1)",
     [[ORG_BR, ORG_PT]],
   );
+  await pool.query("delete from messages where organization_id = $1", [ORG_PT]);
+  await pool.query("delete from conversations where organization_id = $1", [ORG_PT]);
   await pool.query("delete from contacts where organization_id = any($1)", [[ORG_BR, ORG_PT]]);
   await pool.query("delete from organizations where id = any($1)", [[ORG_BR, ORG_PT]]);
   await pool.end();
@@ -191,6 +205,9 @@ describe("o WORKER: o aviso de apagamento só sai fora do Brasil", () => {
     const resultado = await processLgpdRedact(evento(ORG_BR, PEDIDO_BR));
 
     expect(resultado.status).toBe("ok");
+    tratarFila();
+    await avisarPedidosFechados(database, Date.now() + 60_000);
+    expect(await coluna<string>(PEDIDO_BR, "status")).toBe("completed");
     expect(enviados.length, "o Brasil voltou a receber o e-mail do art. 12.º").toBe(antes);
     // O pedido segue como na main: `result` sem a chave do aviso.
     const result = await coluna<Record<string, unknown>>(PEDIDO_BR, "result");
@@ -206,10 +223,31 @@ describe("o WORKER: o aviso de apagamento só sai fora do Brasil", () => {
 
   it("organização PORTUGUESA: o e-mail sai, e o resultado diz `sent`", async () => {
     const antes = enviados.length;
+    // Something only the queue can erase: the request stays open until it does.
+    await pool.query(
+      `insert into messages (organization_id, conversation_id, channel_session_id, contact_id, type, direction, sent_via, body, media_storage_path)
+       values ($1, $2, $3, $4, 'text', 'inbound', 'external_device', 'ola', $5)`,
+      [ORG_PT, CONVERSA_PT, CANAL_PT, CONTATO_PT, `${ORG_PT}/wa/pt.ogg`],
+    );
 
     const resultado = await processLgpdRedact(evento(ORG_PT, PEDIDO_PT));
 
     expect(resultado.status).toBe("ok");
+    const fechar = async () => {
+      await pool.query("update event_log set status = 'done' where organization_id = $1", [ORG_PT]);
+      await pool.query("update lgpd_apagamentos_pendentes set next_attempt_at = now()");
+      tratarFila();
+      await avisarPedidosFechados(database, Date.now() + 60_000);
+    };
+    await fechar();
+    expect(await coluna<string>(PEDIDO_PT, "status")).toBe("processing");
+    expect(enviados.length, "o aviso saiu com um ficheiro por apagar").toBe(antes);
+    expect(await coluna<Record<string, unknown>>(PEDIDO_PT, "result")).not.toHaveProperty("atestado");
+
+    await pool.query("update storage_redaction_queue set status = 'deleted' where organization_id = $1", [ORG_PT]);
+    await fechar();
+    await fechar();
+    expect(await coluna<string>(PEDIDO_PT, "status")).toBe("completed");
     expect(enviados.length - antes, "o aviso não saiu para a organização portuguesa").toBe(1);
     const email = enviados.at(-1)!;
     expect(email.to).toBe(EMAIL_PT);
@@ -217,9 +255,9 @@ describe("o WORKER: o aviso de apagamento só sai fora do Brasil", () => {
     expect(await coluna<Record<string, unknown>>(PEDIDO_PT, "result")).toMatchObject({
       art12_notice: "sent",
     });
-    expect(ultimaAuditoria("lgpd.redact_completed").metadata).toMatchObject({
-      art12_notice: "sent",
-    });
+    expect(ultimaAuditoria("lgpd.erasure_notice").metadata).toEqual({ art12_notice: "sent" });
+    // The address was kept only until then.
+    expect((await pool.query("select count(*)::int as n from lgpd_avisos_por_enviar")).rows[0].n).toBe(0);
   });
 });
 

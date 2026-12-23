@@ -256,7 +256,16 @@ describe("defeito 3 — anonimização LGPD", () => {
     };
 
     expect(await anonimizar()).toBe("anonymized");
-    await pool.query("update messages set media_derived_text = 'transcrição' where id = $1", [mensagem[0]!.id]);
+    // Text already on the row from before the late-write guard (9815): written
+    // with triggers off, so that the resume still has something to clean.
+    const legado = await pool.connect();
+    try {
+      await legado.query("set session_replication_role = replica");
+      await legado.query("update messages set media_derived_text = 'transcrição' where id = $1", [mensagem[0]!.id]);
+    } finally {
+      await legado.query("set session_replication_role = origin");
+      legado.release();
+    }
 
     expect(await anonimizar()).toBe("resumed");
     const { rows } = await pool.query("select body, media_derived_text from messages where id = $1", [

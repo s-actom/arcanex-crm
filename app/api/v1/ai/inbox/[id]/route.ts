@@ -10,7 +10,12 @@ import { z } from "zod";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
-import { avisoVisivelPara, PAPEL_MINIMO_DA_CENTRAL } from "@/lib/ai/inbox-destino";
+import {
+  avisoVisivelPara,
+  PAPEL_MINIMO_DA_CENTRAL,
+  SEM_AVISOS_DE_ADMINISTRACAO,
+  veAvisosDeAdministracao,
+} from "@/lib/ai/inbox-destino";
 import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -52,13 +57,17 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   }
 
   const admin = createAdminClient();
-  const { data, error } = await admin
+  let alteracao = admin
     .from("agent_inbox_items")
     .update({ status: parsed.data.status })
     .eq("id", id)
     .eq("organization_id", org.orgId)
     // O aviso pessoal do colega (0689) não existe para quem não o vê: 404.
-    .or(avisoVisivelPara(authUser.id))
+    .or(avisoVisivelPara(authUser.id));
+  if (!veAvisosDeAdministracao(org.role, authUser.is_platform_admin)) {
+    alteracao = alteracao.or(SEM_AVISOS_DE_ADMINISTRACAO);
+  }
+  const { data, error } = await alteracao
     .select("id, kind, severity, title, body, ref_kind, ref_id, status, created_at")
     .maybeSingle();
   if (error) {

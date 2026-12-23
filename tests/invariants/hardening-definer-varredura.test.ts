@@ -172,6 +172,14 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "ACL direto A/B, viewer/anon/cross-org, CAS e duas aprovações concorrentes.",
   },
   {
+    fn: "fn_lgpd_antes_de_apagar(uuid,uuid)",
+    razao:
+      "fn_apagar_contato_com_historico é security invoker e chama esta com a sessão de quem exclui. " +
+      "Sozinha não apaga nada: um gatilho adiado anula a transação se a ficha não for apagada nela, " +
+      "então quem decide é a RLS do DELETE. tests/invariants/lgpd-segunda-revisao.test.ts prova o " +
+      "agente sem visibilidade, a ficha inexistente e a chamada direta.",
+  },
+  {
     fn: "fn_lgpd_anonymize_contact(uuid,uuid)",
     razao:
       "POST app/api/v1/lgpd/anonymize/route.ts usa createClient da sessão " +

@@ -62,7 +62,6 @@ import { TEXTOS_RECADOS } from "./recados";
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
-  "Relatório de exportação disponível (expira em 24h).": { es: "Informe de exportación disponible (expira en 24 h)." },
 
   "Consultar indicadores com assistente": { es: "Consultar indicadores con el asistente", en: "Consult indicators with the assistant" },
   "Explica oportunidades e números consultados na organização, sem alterar registros.": { es: "Explica oportunidades y cifras de la organización sin modificar registros.", en: "Explains opportunities and figures from the company’s records." },
@@ -12961,8 +12960,28 @@ export const DICIONARIO: Traducoes = {
   "Recebido em": { es: "Recibido el" },
   "às": { es: "a las" },
   "Vence em": { es: "Vence el" },
-  "Relatório de exportação disponível (expira em 72h).": {
-    es: "Informe de exportación disponible (expira en 72h).",
+  "Novo pedido do titular": { es: "Nueva solicitud del titular" },
+  "O pedido fica à espera de aprovação antes de ser executado.": { es: "La solicitud espera aprobación antes de ejecutarse." },
+  "Tipo de pedido": { es: "Tipo de solicitud" },
+  "Acesso aos dados": { es: "Acceso a los datos" },
+  "Exportação dos dados": { es: "Exportación de los datos" },
+  "Apagamento (anonimização)": { es: "Eliminación (anonimización)" },
+  "Abrir pedido": { es: "Abrir solicitud" },
+  "Pedido aberto.": { es: "Solicitud abierta." },
+  "Este contato já foi anonimizado.": { es: "Este contacto ya fue anonimizado." },
+  "Já existe um pedido aberto deste tipo para este contato.": { es: "Ya hay una solicitud abierta de este tipo para este contacto." },
+  "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar": { es: "Documento no válido: use al menos dos cifras para que la búsqueda lo encuentre" },
+  "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar: ": { es: "Documento no válido: use al menos dos cifras para que la búsqueda lo encuentre: " },
+  "Guardar IP e navegador do clique no anúncio": { es: "Guardar IP y navegador del clic en el anuncio" },
+  "Vem desligado. Ligado, o link de anúncio da Meta guarda o IP e o navegador de quem clica, para casar a venda com o anúncio. São dados pessoais: ligue só se a sua política de privacidade cobre esse uso. O pedido de apagamento do contato os remove.": { es: "Viene desactivado. Activado, el enlace de anuncio de Meta guarda la IP y el navegador de quien hace clic, para asociar la venta con el anuncio. Son datos personales: actívelo solo si su política de privacidad cubre ese uso. La solicitud de eliminación del contacto los borra." },
+  "Os arquivos são apagados {dias} dias depois de gerados.": { es: "Los archivos se eliminan {dias} días después de generarse." },
+  "Esta cópia está incompleta.": { es: "Esta copia está incompleta." },
+  "A leitura da base falhou, mesmo depois de repetida, em: {partes}.": { es: "La lectura de la base falló, incluso tras repetirla, en: {partes}." },
+  "Atingiram o número máximo de registros e podem ter mais: {partes}.": { es: "Alcanzaron el número máximo de registros y pueden tener más: {partes}." },
+  "O total de conversas conta só o que foi lido.": { es: "El total de conversaciones cuenta solo lo que se leyó." },
+  "Das {total} mensagens contadas na base, o arquivo data.json traz {lidas}.": { es: "De los {total} mensajes contados en la base, el archivo data.json incluye {lidas}." },
+  "Relatório de exportação disponível (a ligação expira em {horas} h).": {
+    es: "Informe de exportación disponible (el enlace expira en {horas} h).",
   },
   "Baixar PDF": { es: "Descargar PDF" },
   "Baixar arquivo de dados (data.json)": { es: "Descargar archivo de datos (data.json)" },
@@ -16697,6 +16716,12 @@ export const DICIONARIO: Traducoes = {
     es: "Escribe el nombre de la organización para confirmar.",
   },
   "Não consegui apagar os dados agora.": { es: "No pude borrar los datos ahora." },
+  "Uma parte dos dados foi apagada, mas não tudo. Repita a limpeza para apagar o resto.": {
+    es: "Se borró una parte de los datos, pero no todo. Repite la limpieza para borrar el resto.",
+  },
+  "Sobraram PDFs de propostas por apagar. Repita a limpeza para apagar o resto.": {
+    es: "Quedaron PDF de propuestas sin borrar. Repite la limpieza para borrar el resto.",
+  },
   "Sua sessão expirou. Entre de novo para continuar.": {
     es: "Tu sesión expiró. Inicia sesión de nuevo para continuar.",
   },

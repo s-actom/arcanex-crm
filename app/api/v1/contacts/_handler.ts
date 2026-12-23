@@ -353,6 +353,10 @@ export async function listContactsHandler(
     if (/^(?=.*\p{L})(?=.*\p{N}.*\p{N})[^,()]+$/u.test(q.search)) {
       const idsPorDocumento = await idsDeContatosPorDocumento(ctx, q.search);
       if (idsPorDocumento.length > 0) orParts.push(`id.in.(${idsPorDocumento.join(",")})`);
+    } else if (/^[\d\s().\/-]+$/.test(q.search) && digits.length >= 2 && digits.length !== 11) {
+      // A digits-only document of any other length: the same normalisation that
+      // stores it, as one more criterion of this query (no extra round trip).
+      orParts.push(`cpf_hash.eq.${hashDoDocumento(q.search)}`);
     }
     if (digits.length === 8) {
       // ─── CEP DIGITADO: 8 dígitos também são endereço (#3494) ─────────────
@@ -1495,10 +1499,13 @@ export async function deleteContactHandler(
   );
   let apagou = false;
   try {
-    const { data, error: rpcErr } = await supabase.rpc("fn_apagar_contato_com_historico", {
+    const chamada = supabase.rpc("fn_apagar_contato_com_historico", {
       p_contact_id: contactId,
       p_organization_id: ctx.organization_id,
     });
+    // The database writes the audit entry of a person's deletion; this ties it to the request.
+    chamada.setHeader?.("x-request-id", ctx.requestId);
+    const { data, error: rpcErr } = await chamada;
     throwOnDbError(rpcErr, ctx.requestId, ctx.idioma);
     apagou = data === true;
   } catch (err) {
@@ -1545,15 +1552,17 @@ export async function deleteContactHandler(
       if (error) console.error("[contacts.delete] emit_event failed", error.message);
     });
 
-  await audit({
-    action: "contact.deleted",
-    actorUserId: a.actorUserId,
-    organizationId: ctx.organization_id,
-    resourceType: "contact",
-    resourceId: contactId,
-    requestId: ctx.requestId,
-    metadata: a.metadataActor,
-  });
+  // A signed-in person: the entry was written inside the deletion itself.
+  if (!a.actorUserId) {
+    await audit({
+      action: "contact.deleted",
+      organizationId: ctx.organization_id,
+      resourceType: "contact",
+      resourceId: contactId,
+      requestId: ctx.requestId,
+      metadata: a.metadataActor,
+    });
+  }
 
   return { id: contactId };
 }

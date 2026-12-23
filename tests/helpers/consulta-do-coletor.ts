@@ -29,6 +29,8 @@ export type Filtro =
   | { tipo: "in"; coluna: string; valores: Valor[] }
   /** `.not(coluna, "is", null)` */
   | { tipo: "nao_nulo"; coluna: string }
+  /** `.is(coluna, null)` */
+  | { tipo: "nulo"; coluna: string }
   /** `.or("a.eq.x,b.eq.y")` — basta um termo casar. */
   | { tipo: "ou"; termos: Array<{ coluna: string; valor: string }> };
 
@@ -242,6 +244,14 @@ export class ConsultaDoColetor implements PromiseLike<Resultado> {
       coluna: caminho,
       valores: valores.map((v) => exigirValor(v, `in(${caminho}, ${descrever(v)})`)),
     });
+    return this;
+  }
+
+  /** Só `.is(coluna, null)`. */
+  is(coluna: string, valor: unknown): this {
+    const caminho = exigirCaminho(coluna, "is");
+    if (valor !== null) naoSuportado(`is(${caminho}, ${descrever(valor)})`);
+    this.filtros.push({ tipo: "nulo", coluna: caminho });
     return this;
   }
 

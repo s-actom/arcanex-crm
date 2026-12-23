@@ -44,7 +44,7 @@ vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), info: vi.fn(), error: 
 
 import { logger } from "@/lib/logger";
 import { copiaDoTitular, partesDoArquivoDoTitular } from "@/lib/lgpd/copia-do-titular";
-import { collectExportData, type ExportPayload } from "@/lib/lgpd/export-collector";
+import { collectExportData, fecharAvisoDeCopiaIncompleta, type ExportPayload } from "@/lib/lgpd/export-collector";
 
 const RAIZ = join(__dirname, "..", "..");
 const leFonte = (relativo: string) => readFileSync(join(RAIZ, relativo), "utf8");
@@ -530,6 +530,11 @@ const ORG = "org-1";
 const CONTATO = "contato-1";
 let banco: Record<string, Row[]>;
 let falhaNaPaginaDeMensagens = false;
+/** How many times the second page still fails before it reads. */
+let falhasRestantes = Number.POSITIVE_INFINITY;
+let avisos: Row[] = [];
+let avisoNaoGrava = false;
+let fechados: { valores: Row; filtros: [string, unknown][] }[] = [];
 
 /** Banco falso: `eq`/`in` como o Postgres, `range` como o PostgREST. */
 function consulta(tabela: string): unknown {
@@ -543,7 +548,7 @@ function consulta(tabela: string): unknown {
       .filter((r) => ins.every(([k, vs]) => vs.includes(r[k])));
     if (cabeca) return { data: null, error: null, count: filtradas.length };
     // A SEGUNDA página de `messages_completas` falha (a de `range(0, 499)` não).
-    if (tabela === "messages" && falhaNaPaginaDeMensagens && faixa[0] >= 500) {
+    if (tabela === "messages" && falhaNaPaginaDeMensagens && faixa[0] >= 500 && falhasRestantes-- > 0) {
       return { data: null, error: { message: "paginação interrompida (simulação #2576)" }, count: 0 };
     }
     const data = filtradas.slice(faixa[0], faixa[1] + 1);
@@ -554,6 +559,16 @@ function consulta(tabela: string): unknown {
     {
       get(_, prop) {
         if (prop === "then") return (ok: (v: unknown) => unknown, erro: (e: unknown) => unknown) => executar().then(ok, erro);
+        if (prop === "insert")
+          return (linha: Row) => {
+            if (tabela === "agent_inbox_items" && !avisoNaoGrava) avisos.push(linha);
+            return avisoNaoGrava ? Promise.resolve({ error: { message: "sem escrita" } }) : q;
+          };
+        if (prop === "update")
+          return (valores: Row) => {
+            if (tabela === "agent_inbox_items") fechados.push({ valores, filtros: eqs });
+            return q;
+          };
         if (prop === "maybeSingle" || prop === "single")
           return async () => {
             const r = (await executar()) as { data: Row[] | null };
@@ -608,6 +623,10 @@ const linhaMensagem = (i: number): Row => ({
 
 beforeEach(() => {
   falhaNaPaginaDeMensagens = false;
+  falhasRestantes = Number.POSITIVE_INFINITY;
+  avisos = [];
+  avisoNaoGrava = false;
+  fechados = [];
   vi.mocked(logger.warn).mockClear();
   banco = {
     organizations: [{ id: ORG, legal_name: "Empresa A", display_name: "A", dpo_email: null }],
@@ -630,19 +649,60 @@ const coleta = () =>
   });
 
 describe("o arquivo parcial sai com ressalva", () => {
-  it("a página que falha no meio das mensagens põe a seção em secoes_no_limite", async () => {
+  it("a page that stays unreadable: the file leaves, says what is missing, and the admins are told", async () => {
     falhaNaPaginaDeMensagens = true;
     const dados = await coleta();
-    expect(dados.messages_completas, "só a primeira página chegou").toHaveLength(500);
-    expect(dados.secoes_no_limite, "a ressalva do que pode haver mais").toEqual([
-      "messages_completas",
+    expect(dados.messages_completas, "what was read is delivered").toHaveLength(500);
+    expect(dados.secoes_no_limite).toEqual(["messages_completas"]);
+    expect(dados.partes_em_falta).toEqual([
+      { parte: "messages_completas", motivo: expect.stringMatching(/3 tentativas.*500 de 600/) },
     ]);
-    expect(dados.messages_count_total, "a contagem total não mente").toBe(600);
-    expect(dados.messages_recent, "a amostra do PDF não muda").toHaveLength(100);
-    expect(logger.warn).toHaveBeenCalledWith(
-      "[lgpd-export-worker] messages completas load failed",
-      expect.objectContaining({ request_id: "pedido-2576" }),
-    );
+    expect(copiaDoTitular(dados, "BR"), "it is written in the file itself").toHaveProperty("partes_em_falta");
+    expect(avisos).toEqual([
+      expect.objectContaining({
+        organization_id: ORG,
+        severity: "warn",
+        ref_kind: "lgpd_request",
+        ref_id: "pedido-2576",
+      }),
+    ]);
+  }, 60_000);
+
+  it("a notice that cannot be written fails the request", async () => {
+    falhaNaPaginaDeMensagens = true;
+    avisoNaoGrava = true;
+    await expect(coleta()).rejects.toThrow("export_incomplete_notice_failed");
+  }, 60_000);
+
+  it("the file does not carry the database error", async () => {
+    falhaNaPaginaDeMensagens = true;
+    const dados = await coleta();
+    expect(JSON.stringify(dados.partes_em_falta)).not.toContain("simulação");
+  }, 60_000);
+
+  it("closing the notice of an earlier attempt touches only this request's open one", async () => {
+    await fecharAvisoDeCopiaIncompleta(mock.admin() as never, ORG, "pedido-2576");
+    expect(fechados).toEqual([
+      {
+        valores: expect.objectContaining({ status: "resolved" }),
+        filtros: expect.arrayContaining([
+          ["organization_id", ORG],
+          ["ref_kind", "lgpd_request"],
+          ["ref_id", "pedido-2576"],
+          ["status", "open"],
+        ]),
+      },
+    ]);
+  }, 60_000);
+
+  it("a page that reads on a later attempt leaves a complete file and no notice", async () => {
+    falhaNaPaginaDeMensagens = true;
+    falhasRestantes = 2;
+    const dados = await coleta();
+    expect(dados.messages_completas).toHaveLength(600);
+    expect(dados.secoes_no_limite).toEqual([]);
+    expect(dados).not.toHaveProperty("partes_em_falta");
+    expect(avisos).toEqual([]);
   }, 60_000);
 
   it("sem falha, a lista continua vazia: ressalva não vira ruído", async () => {
