@@ -618,7 +618,7 @@ TMP3="$(mktemp -d)"
 (
   MARCA="$TMP3/executou"
   mkdir -p "$TMP3/bin" "$TMP3/proj"
-  cp install.sh _common.sh _manifestos.sh _i18n.sh "$TMP3/"
+  cp install.sh _common.sh _manifestos.sh _i18n.sh _backup-schedule.sh "$TMP3/"
   : > "$TMP3/proj/docker-compose.prod.yml"
   cat > "$TMP3/bin/docker" <<'STUBDOCKER'
 #!/usr/bin/env bash
@@ -963,7 +963,7 @@ else
 fi
 
 hc_dir="$(mktemp -d)"
-cp ./healthcheck.sh ./_common.sh ./_i18n.sh ./_manifestos.sh "$hc_dir/"
+cp ./healthcheck.sh ./_common.sh ./_i18n.sh ./_manifestos.sh ./_backup-schedule.sh "$hc_dir/"
 printf 'NEXT_PUBLIC_SUPABASE_URL=\n' > "$hc_dir/.env"
 : > "$hc_dir/docker-compose.prod.yml"
 mkdir -p "$hc_dir/bin"
@@ -2137,7 +2137,7 @@ montar_vps() {
   # topo, igual ao `_common.sh`. Sem eles aqui, o script morre na LINHA 21 — antes
   # de qualquer mensagem — e todo cenario reporta "o update.sh nao chegou ao
   # banco / ao fim / ao up -d", que le como defeito do produto e e cenario faltando.
-  cp install.sh update.sh backup.sh _common.sh _manifestos.sh _i18n.sh marca-emails.sh manutencao.sh "$raiz/"
+  cp install.sh update.sh backup.sh _common.sh _manifestos.sh _i18n.sh _backup-schedule.sh scheduled-backup.sh marca-emails.sh manutencao.sh "$raiz/"
   cp _fecho-do-restauro.sql "$raiz/"
   cp -R manutencao "$raiz/"
   : > "$VPS_PROJ/docker-compose.prod.yml"
@@ -4501,7 +4501,7 @@ TMP_RASCUNHO="$(mktemp -d)"
 (
   KIT_AQUI="$PWD"
   cd "$TMP_RASCUNHO" || exit 1
-  cp "$KIT_AQUI/install.sh" "$KIT_AQUI/_common.sh" "$KIT_AQUI/_manifestos.sh" "$KIT_AQUI/_i18n.sh" . || exit 1
+  cp "$KIT_AQUI/install.sh" "$KIT_AQUI/_common.sh" "$KIT_AQUI/_manifestos.sh" "$KIT_AQUI/_i18n.sh" "$KIT_AQUI/_backup-schedule.sh" . || exit 1
   INSTALL_SH_LIB=1 . ./install.sh >/dev/null 2>&1
   set +e   # o install.sh liga `set -e`; aqui as sondas precisam poder sair != 0
 
