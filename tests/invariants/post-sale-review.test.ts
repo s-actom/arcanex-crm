@@ -192,7 +192,7 @@ describe("restored sales", () => {
     const notice = warnings(M9813);
     expect(one(`select status||'|'||value_cents from public.crm_leads where id='${edited}';`)).toBe("won|777");
     const line = one(`select reason from public.crm_lead_activities where lead_id='${edited}' and type='data_repaired';`);
-    expect(line).toMatch(/Current value: 7\.77 BRL; Won at: 1400\.00 BRL; Month: \d{2}\/\d{4}$/);
+    expect(line).toMatch(/Current value: 7\.77 BRL; Won at: 1400\.00 \(currency not recorded\); Month: \d{2}\/\d{4}$/);
     expect(one(`select reason from public.crm_lead_activities where lead_id='${same}' and type='data_repaired';`)).not.toContain("Won at");
     expect(one(`select metadata->'before'->>'lost_reason' from public.api_audit_log where resource_id='${edited}' and action='data.repaired';`)).toBe("price");
     const check = notice.split("\n").filter((l) => l.includes("please check")).join();

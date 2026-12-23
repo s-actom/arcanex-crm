@@ -99,7 +99,7 @@ begin
   -- 0 without a word, so the 20% is written over it and whoever runs the update is told.
   with invalid as (
     select valor from public.platform_config
-     where chave = 'COBRANCA_COMISSAO_INDICACAO_PERCENTUAL' and coalesce(valor, '') !~ '^(100|0?[0-9]{1,2})$'
+     where chave = 'COBRANCA_COMISSAO_INDICACAO_PERCENTUAL' and btrim(coalesce(valor, '')) !~ '^(100|0?[0-9]{1,2})$'
   ), fixed as (
     update public.platform_config c set valor = '20' from invalid
      where c.chave = 'COBRANCA_COMISSAO_INDICACAO_PERCENTUAL'

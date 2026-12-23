@@ -99292,6 +99292,10 @@ returns text language sql stable security definer set search_path = public, pg_t
       ('loss_leftover', '{"pt-BR": "Motivo de uma perda anterior retirado desta venda ganha", "pt-PT": "Motivo de uma perda anterior retirado desta venda ganha", "en": "Reason of an earlier loss removed from this won sale", "es": "Motivo de una pérdida anterior retirado de esta venta ganada", "fr": "Motif d’une perte antérieure retiré de cette vente gagnée", "tr": "Önceki kaybın nedeni bu kazanılan satıştan kaldırıldı", "zh-CN": "已从该成交记录中移除此前的流失原因"}'::jsonb),
       ('sale_restored', '{"pt-BR": "Venda reposta: uma mudança de etapa a tinha reaberto. Valor atual", "pt-PT": "Venda reposta: uma mudança de etapa tinha-a reaberto. Valor atual", "en": "Sale restored: a stage change had reopened it. Current value", "es": "Venta restaurada: un cambio de etapa la había reabierto. Valor actual", "fr": "Vente rétablie : un changement d’étape l’avait rouverte. Valeur actuelle", "tr": "Satış geri yüklendi: bir aşama değişikliği onu yeniden açmıştı. Güncel değer", "zh-CN": "已恢复成交：阶段变更曾将其重新打开。当前金额"}'::jsonb),
       ('won_value', '{"pt-BR": "Ganha por", "pt-PT": "Ganha por", "en": "Won at", "es": "Ganada por", "fr": "Gagnée à", "tr": "Kazanıldığı değer", "zh-CN": "成交金额"}'::jsonb),
+      ('currency_unknown', '{"pt-BR": "moeda não registada", "pt-PT": "moeda não registada", "en": "currency not recorded", "es": "moneda no registrada", "fr": "devise non enregistrée", "tr": "para birimi kaydedilmemiş", "zh-CN": "未记录币种"}'::jsonb),
+      ('no_value', '{"pt-BR": "sem valor", "pt-PT": "sem valor", "en": "no value", "es": "sin valor", "fr": "sans valeur", "tr": "değer yok", "zh-CN": "无金额"}'::jsonb),
+      ('current_value', '{"pt-BR": "Valor atual", "pt-PT": "Valor atual", "en": "Current value", "es": "Valor actual", "fr": "Valeur actuelle", "tr": "Güncel değer", "zh-CN": "当前金额"}'::jsonb),
+      ('differs_title', '{"pt-BR": "Vendas repostas: confira o valor", "pt-PT": "Vendas repostas: confirme o valor", "en": "Restored sales: check the value", "es": "Ventas restauradas: revise el valor", "fr": "Ventes rétablies : vérifiez la valeur", "tr": "Geri yüklenen satışlar: değeri kontrol edin", "zh-CN": "已恢复的成交：请核对金额"}'::jsonb),
       ('sale_month', '{"pt-BR": "Mês", "pt-PT": "Mês", "en": "Month", "es": "Mes", "fr": "Mois", "tr": "Ay", "zh-CN": "月份"}'::jsonb),
       ('template_currency', '{"pt-BR": "Moeda da cobrança recorrente corrigida", "pt-PT": "Moeda da cobrança recorrente corrigida", "en": "Currency of the recurring charge corrected", "es": "Moneda del cobro recurrente corregida", "fr": "Devise de la facturation récurrente corrigée", "tr": "Yinelenen tahsilatın para birimi düzeltildi", "zh-CN": "已更正周期性收款的币种"}'::jsonb),
       ('deal_currency', '{"pt-BR": "Moeda do negócio corrigida para a da proposta enviada", "pt-PT": "Moeda do negócio corrigida para a da proposta enviada", "en": "Deal currency corrected to the one of the sent proposal", "es": "Moneda del negocio corregida a la de la propuesta enviada", "fr": "Devise de l’affaire alignée sur la proposition envoyée", "tr": "Fırsatın para birimi gönderilen teklife göre düzeltildi", "zh-CN": "已将商机币种更正为已发送报价的币种"}'::jsonb),
@@ -99985,6 +99989,14 @@ update public.crm_stages s set keeps_won = true
  where s.pipeline_id = stock.id and s.slug in ('em_separacao', 'enviado', 'entregue', 'pos_venda')
    and s.keeps_won is null;
 
+-- A notice about money that needs checking is for whoever administers the company.
+drop policy if exists agent_inbox_items_money_so_admin on public.agent_inbox_items;
+create policy agent_inbox_items_money_so_admin on public.agent_inbox_items
+  as restrictive for all
+  using (coalesce(ref_kind, '') <> 'money_repair'
+         or (select public.fn_is_platform_admin())
+         or public.fn_role_at_least(organization_id, 'admin'));
+
 -- Sales that were reopened without anyone reopening them. Proof, all required: the last outcome
 -- event is a reopening that follows a win, and the move the app recorded on the timeline right
 -- after it (within a minute) was either won stage -> post-sale stage (in post-sale ever since),
@@ -99997,6 +100009,7 @@ declare
   v_won_stage uuid;
   v_after record;
   v_differ text[] := '{}';
+  v_notice jsonb := '[]'::jsonb;
 begin
   for r in
     with outcome as (
@@ -100008,7 +100021,7 @@ begin
        where e.event_type in ('lead.won', 'lead.lost', 'lead.reopened')
       window w as (partition by e.organization_id, e.payload->>'lead_id' order by e.created_at)
     )
-    select l.id, l.organization_id, l.pipeline_id, l.stage_id, l.closed_at, re.prev_at as won_at,
+    select l.id, l.organization_id, l.title, l.pipeline_id, l.stage_id, l.closed_at, re.prev_at as won_at,
            re.prev_value::bigint as won_value, l.value_cents, l.currency, l.lost_reason,
            (cur.keeps_won and src.is_won and dst.keeps_won) as post_sale
       from outcome re
@@ -100055,14 +100068,25 @@ begin
       -- The value is never written over: whoever edited it stays, and the won one is shown beside it.
       concat_ws('; ',
         concat_ws(' ', to_char(v_after.value_cents / 100.0, 'FM999999999990.00'), v_after.currency),
-        case when r.won_value <> v_after.value_cents then
+        -- The win did not record its currency: the deal's current one may not be it.
+        case when r.won_value is distinct from v_after.value_cents then
           public.fn_repair_text(r.organization_id, 'won_value') || ': '
-            || concat_ws(' ', to_char(r.won_value / 100.0, 'FM999999999990.00'), v_after.currency) end,
+            || to_char(r.won_value / 100.0, 'FM999999999990.00')
+            || ' (' || public.fn_repair_text(r.organization_id, 'currency_unknown') || ')' end,
         public.fn_repair_text(r.organization_id, 'sale_month') || ': '
           || to_char(public.fn_dia_civil_da_organizacao(r.organization_id, r.won_at), 'MM/YYYY')));
-    if r.won_value <> v_after.value_cents then
+    if r.won_value is distinct from v_after.value_cents then
       v_differ := v_differ || format('%s (won %s, now %s %s)', r.id,
-        to_char(r.won_value / 100.0, 'FM999999999990.00'), to_char(v_after.value_cents / 100.0, 'FM999999999990.00'), v_after.currency);
+        coalesce(to_char(r.won_value / 100.0, 'FM999999999990.00'), '-'),
+        coalesce(to_char(v_after.value_cents / 100.0, 'FM999999999990.00'), '-'), v_after.currency);
+      v_notice := v_notice || jsonb_build_object('org', r.organization_id, 'line',
+        r.title || ': ' || public.fn_repair_text(r.organization_id, 'won_value') || ' '
+          || coalesce(to_char(r.won_value / 100.0, 'FM999999999990.00')
+               || ' (' || public.fn_repair_text(r.organization_id, 'currency_unknown') || ')',
+               public.fn_repair_text(r.organization_id, 'no_value'))
+          || '; ' || public.fn_repair_text(r.organization_id, 'current_value') || ' '
+          || coalesce(to_char(v_after.value_cents / 100.0, 'FM999999999990.00') || ' ' || v_after.currency,
+               public.fn_repair_text(r.organization_id, 'no_value')));
     end if;
     update public.event_log set status = 'done', updated_at = now()
      where organization_id = r.organization_id and payload->>'lead_id' = r.id::text
@@ -100073,6 +100097,13 @@ begin
   if cardinality(v_differ) > 0 then
     raise warning '9813: value differs from the value won, please check: %', array_to_string(v_differ, ', ');
   end if;
+  -- In the app, for whoever administers each company: it stays until someone closes it.
+  insert into public.agent_inbox_items (organization_id, kind, severity, title, body, ref_kind)
+  select (item ->> 'org')::uuid, 'other', 'warn',
+         public.fn_repair_text((item ->> 'org')::uuid, 'differs_title'),
+         string_agg(item ->> 'line', E'\n' order by item ->> 'line'), 'money_repair'
+    from jsonb_array_elements(v_notice) item
+   group by item ->> 'org';
 end
 $repair$;
 
@@ -100782,7 +100813,7 @@ begin
   -- 0 without a word, so the 20% is written over it and whoever runs the update is told.
   with invalid as (
     select valor from public.platform_config
-     where chave = 'COBRANCA_COMISSAO_INDICACAO_PERCENTUAL' and coalesce(valor, '') !~ '^(100|0?[0-9]{1,2})$'
+     where chave = 'COBRANCA_COMISSAO_INDICACAO_PERCENTUAL' and btrim(coalesce(valor, '')) !~ '^(100|0?[0-9]{1,2})$'
   ), fixed as (
     update public.platform_config c set valor = '20' from invalid
      where c.chave = 'COBRANCA_COMISSAO_INDICACAO_PERCENTUAL'

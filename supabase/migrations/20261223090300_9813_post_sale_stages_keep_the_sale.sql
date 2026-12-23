@@ -167,6 +167,14 @@ update public.crm_stages s set keeps_won = true
  where s.pipeline_id = stock.id and s.slug in ('em_separacao', 'enviado', 'entregue', 'pos_venda')
    and s.keeps_won is null;
 
+-- A notice about money that needs checking is for whoever administers the company.
+drop policy if exists agent_inbox_items_money_so_admin on public.agent_inbox_items;
+create policy agent_inbox_items_money_so_admin on public.agent_inbox_items
+  as restrictive for all
+  using (coalesce(ref_kind, '') <> 'money_repair'
+         or (select public.fn_is_platform_admin())
+         or public.fn_role_at_least(organization_id, 'admin'));
+
 -- Sales that were reopened without anyone reopening them. Proof, all required: the last outcome
 -- event is a reopening that follows a win, and the move the app recorded on the timeline right
 -- after it (within a minute) was either won stage -> post-sale stage (in post-sale ever since),
@@ -179,6 +187,7 @@ declare
   v_won_stage uuid;
   v_after record;
   v_differ text[] := '{}';
+  v_notice jsonb := '[]'::jsonb;
 begin
   for r in
     with outcome as (
@@ -190,7 +199,7 @@ begin
        where e.event_type in ('lead.won', 'lead.lost', 'lead.reopened')
       window w as (partition by e.organization_id, e.payload->>'lead_id' order by e.created_at)
     )
-    select l.id, l.organization_id, l.pipeline_id, l.stage_id, l.closed_at, re.prev_at as won_at,
+    select l.id, l.organization_id, l.title, l.pipeline_id, l.stage_id, l.closed_at, re.prev_at as won_at,
            re.prev_value::bigint as won_value, l.value_cents, l.currency, l.lost_reason,
            (cur.keeps_won and src.is_won and dst.keeps_won) as post_sale
       from outcome re
@@ -237,14 +246,25 @@ begin
       -- The value is never written over: whoever edited it stays, and the won one is shown beside it.
       concat_ws('; ',
         concat_ws(' ', to_char(v_after.value_cents / 100.0, 'FM999999999990.00'), v_after.currency),
-        case when r.won_value <> v_after.value_cents then
+        -- The win did not record its currency: the deal's current one may not be it.
+        case when r.won_value is distinct from v_after.value_cents then
           public.fn_repair_text(r.organization_id, 'won_value') || ': '
-            || concat_ws(' ', to_char(r.won_value / 100.0, 'FM999999999990.00'), v_after.currency) end,
+            || to_char(r.won_value / 100.0, 'FM999999999990.00')
+            || ' (' || public.fn_repair_text(r.organization_id, 'currency_unknown') || ')' end,
         public.fn_repair_text(r.organization_id, 'sale_month') || ': '
           || to_char(public.fn_dia_civil_da_organizacao(r.organization_id, r.won_at), 'MM/YYYY')));
-    if r.won_value <> v_after.value_cents then
+    if r.won_value is distinct from v_after.value_cents then
       v_differ := v_differ || format('%s (won %s, now %s %s)', r.id,
-        to_char(r.won_value / 100.0, 'FM999999999990.00'), to_char(v_after.value_cents / 100.0, 'FM999999999990.00'), v_after.currency);
+        coalesce(to_char(r.won_value / 100.0, 'FM999999999990.00'), '-'),
+        coalesce(to_char(v_after.value_cents / 100.0, 'FM999999999990.00'), '-'), v_after.currency);
+      v_notice := v_notice || jsonb_build_object('org', r.organization_id, 'line',
+        r.title || ': ' || public.fn_repair_text(r.organization_id, 'won_value') || ' '
+          || coalesce(to_char(r.won_value / 100.0, 'FM999999999990.00')
+               || ' (' || public.fn_repair_text(r.organization_id, 'currency_unknown') || ')',
+               public.fn_repair_text(r.organization_id, 'no_value'))
+          || '; ' || public.fn_repair_text(r.organization_id, 'current_value') || ' '
+          || coalesce(to_char(v_after.value_cents / 100.0, 'FM999999999990.00') || ' ' || v_after.currency,
+               public.fn_repair_text(r.organization_id, 'no_value')));
     end if;
     update public.event_log set status = 'done', updated_at = now()
      where organization_id = r.organization_id and payload->>'lead_id' = r.id::text
@@ -255,5 +275,12 @@ begin
   if cardinality(v_differ) > 0 then
     raise warning '9813: value differs from the value won, please check: %', array_to_string(v_differ, ', ');
   end if;
+  -- In the app, for whoever administers each company: it stays until someone closes it.
+  insert into public.agent_inbox_items (organization_id, kind, severity, title, body, ref_kind)
+  select (item ->> 'org')::uuid, 'other', 'warn',
+         public.fn_repair_text((item ->> 'org')::uuid, 'differs_title'),
+         string_agg(item ->> 'line', E'\n' order by item ->> 'line'), 'money_repair'
+    from jsonb_array_elements(v_notice) item
+   group by item ->> 'org';
 end
 $repair$;
