@@ -122,12 +122,12 @@ export function buildLeadActivityRow(input: EmitLeadActivityInput): LeadActivity
 export async function emitLeadActivity(
   supabase: SupabaseClient,
   input: EmitLeadActivityInput,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; code?: string }> {
   const { error } = await supabase
     .from("crm_lead_activities")
     .insert(buildLeadActivityRow(input));
 
-  return error ? { ok: false, error: error.message } : { ok: true };
+  return error ? { ok: false, error: error.message, code: error.code } : { ok: true };
 }
 
 /** Traduz o Actor da API para o vocabulário da timeline. */

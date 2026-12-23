@@ -379,6 +379,244 @@ describe("a person already has it", () => {
   });
 });
 
+describe("a turn skipped because the conversation is paused", () => {
+  /** The customer writes, and the job runs through the engine's own handler until it is closed. */
+  const escreve = async (n: number, body: string, tentativas = 0) => {
+    const { createInboundTurnHandler } = await import("@/lib/agent-engine/agent/inbound-turn");
+    const msg = await diz(n, body);
+    const job = await trabalho(n, { status: "pending", marcado: false, ha: 0, payload: { inbound_message_id: msg, crm_event_id: crypto.randomUUID() } });
+    await q("update job_queue set attempts = $2 where id = $1", [job, tentativas]);
+    const [tomado] = await queue.claimJobs(pool, { workerId: "w", maxConcurrency: 1 });
+    expect(tomado!.id).toBe(job);
+    await createInboundTurnHandler({ log, knobs: {} } as never)(tomado!, pool, { workerId: "w" });
+    await queue.completeJob(pool, job, "w");
+    return fecha(job);
+  };
+  const pausa = async (n: number) =>
+    (await q("select bot_silenced_until::text as ate, last_handoff_reason as motivo from conversations where id = $1", [conversa(n)]))[0];
+
+  it("the team answered by phone and the customer writes again: no false notice, and the pause still ends", async () => {
+    await publicado("assisted");
+    await cliente(1);
+    await mensagem(1, "outbound", "Sim, temos vaga de manhã.", 5, "external_device");
+    await q("update conversations set bot_silenced_until = now() + interval '1 hour' where id = $1", [conversa(1)]);
+    const antes = await pausa(1);
+    expect(await escreve(1, "E à tarde?")).toBe("fechada");
+    expect(await estado(1)).toEqual({ ...NADA, silenciada: true });
+    expect(await pausa(1)).toEqual(antes);
+  });
+
+  it("a contact always served by people: the notice does not come back after each time it is resolved", async () => {
+    await publicado("assisted");
+    await cliente(1);
+    await q("update contacts set ai_opt_out = true where id = $1", [contato(1)]);
+    await q(
+      `insert into agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, ref_id, status, resolved_at)
+       values ($1,'handoff','critical','t','b','conversation',$2,'resolved',now())`, [ORG, conversa(1)]);
+    for (const body of ["Têm vaga?", "E amanhã?"]) {
+      expect(await escreve(1, body)).toBe("fechada");
+      expect(await estado(1)).toEqual(NADA);
+    }
+  });
+
+  it("a second attempt that finds the flag its own crash left still gets a person", async () => {
+    await publicado("assisted");
+    await cliente(1);
+    await q("update contacts set force_human = true where id = $1", [contato(1)]);
+    expect(await escreve(1, "Têm vaga?", 1)).toBe("com_pessoa");
+    expect(await estado(1)).toMatchObject({ silenciada: true, avisos: 1, passagens: 1 });
+  });
+});
+
+describe("the channel accepted the answer and refused it later", () => {
+  /** What the engine leaves when it sends, and then the receipt that takes it back. */
+  const responde = async (n: number, job: string, body: string, seq = 1, metadata: object = {}) => {
+    const msg = await mensagem(n, "outbound", body, 5, "ai", metadata);
+    await q("update messages set status = 'sent' where id = $1", [msg]);
+    await q(
+      `insert into send_ledger (id, organization_id, contact_id, job_id, seq, body_hash, status, crm_message_id)
+       values ($1,$2,$3,$4,$5,'h','accepted',$1)`, [msg, ORG, contato(n), job, seq]);
+    return msg;
+  };
+  const recusa = (msg: string) => q("update messages set status = 'failed', error_code = '131026' where id = $1", [msg]);
+  /** The channel has two minutes to change its mind. */
+  const passaram = (job: string) =>
+    q("update job_queue set payload = payload || '{\"fecho_pendente\":\"-infinity\"}' where id = $1 and payload ? 'fecho_pendente'", [job]);
+  const corpos = async (n: number) =>
+    (await q<{ body: string }>("select body from agent_inbox_items where ref_id = $1 and status = 'open'", [conversa(n)])).map((a) => a.body);
+
+  it("a person gets the conversation, one notice says why, and nothing more goes through that channel", async () => {
+    await cliente(1);
+    const job = await trabalho(1);
+    const msg = await responde(1, job, "Custa 90 euros.");
+    expect(await fecha(job)).toBe("fechada");
+    expect(await marcado(job)).toBe(false);
+    await recusa(msg);
+    expect(await marcado(job)).toBe(true);
+    await varre(); // too soon
+    expect(await estado(1)).toEqual(NADA);
+    await passaram(job);
+    await varre();
+    expect(await estado(1)).toEqual({ ...PASSADA, aoCliente: 0 });
+    expect((await corpos(1))[0]).toContain("Este número não tem WhatsApp.");
+    await varre();
+    expect(await estado(1)).toEqual({ ...PASSADA, aoCliente: 0 });
+    // The jobs that send are not run again: nothing is sent twice.
+    expect((await q<{ status: string }>("select status from job_queue where id = $1", [job]))[0]!.status).toBe("done");
+  });
+
+  it("a delivery confirmed after the refusal calls nobody", async () => {
+    await cliente(1);
+    const job = await trabalho(1);
+    const msg = await responde(1, job, "Custa 90 euros.");
+    await fecha(job);
+    await recusa(msg);
+    await q("update messages set status = 'delivered' where id = $1", [msg]);
+    await passaram(job);
+    await varre();
+    expect(await estado(1)).toEqual(NADA);
+    expect(await marcado(job)).toBe(false);
+  });
+
+  it("only part of the answer was refused, or nothing was asked: the team is still told, once, and the AI goes on", async () => {
+    await cliente(1);
+    await cliente(2, "Obrigado!");
+    const [a, b] = [await trabalho(1), await trabalho(2)];
+    const parte = await responde(1, a, "Custa 90 euros.", 1);
+    await responde(1, a, "Temos vaga na terça.", 2);
+    const vazia = await responde(2, b, "De nada!");
+    for (const job of [a, b]) await fecha(job);
+    await recusa(parte);
+    await recusa(vazia);
+    for (const job of [a, b]) await passaram(job);
+    await varre();
+    await varre();
+    for (const n of [1, 2]) {
+      expect(await estado(n)).toEqual({ ...NADA, avisos: 1 });
+      expect((await corpos(n))[0]).toContain("Este número não tem WhatsApp.");
+    }
+  });
+
+  it("a draft the team approved, and a conversation the AI already closed", async () => {
+    const { agente, versao } = await publicado("assisted");
+    await cliente(1);
+    const draft = crypto.randomUUID();
+    const aprovada = await trabalho(1, { kind: "approved_reply", marcado: false, ha: 5 });
+    await q("update job_queue set payload = $2 where id = $1", [aprovada, JSON.stringify({ draft_id: draft })]);
+    await q(
+      `insert into ai_reply_drafts (id, organization_id, conversation_id, contact_id, agent_id, agent_version_id, channel_session_id,
+         service_boundary, context_revision, operation_revision, status, send_job_id)
+       values ($1,$2,$3,$4,$5,$6,$7,'{}',1,1,'sent',$8)`,
+      [draft, ORG, conversa(1), contato(1), agente, versao, SESSION, aprovada]);
+    await recusa(await responde(1, aprovada, "Custa 90 euros."));
+    await cliente(2);
+    const job = await trabalho(2);
+    const msg = await responde(2, job, "Custa 90 euros.");
+    await q("update conversations set status = 'closed' where id = $1", [conversa(2)]);
+    await fecha(job);
+    // Held by the channel when the turn ended, and refused when it was sent again.
+    await q("update send_ledger set status = 'queued' where id = $1", [msg]);
+    await recusa(msg);
+    for (const j of [aprovada, job]) await passaram(j);
+    await varre();
+    expect(await estado(1)).toEqual({ ...PASSADA, aoCliente: 0 });
+    expect(await estado(2)).toEqual({ ...NADA, avisos: 1 });
+  });
+
+  it("a refusal that arrives while the turn is being closed is not lost", async () => {
+    await cliente(1);
+    const job = await trabalho(1);
+    const msg = await responde(1, job, "Custa 90 euros.");
+    let recusou = false;
+    const recusaAMeio = {
+      connect: () => pool.connect(),
+      query: async (sql: string, v?: unknown[]) => {
+        // The facts were already read, and the answer still counted.
+        if (!recusou && sql.includes("- 'fecho_desde'")) { recusou = true; await recusa(msg); }
+        return pool.query(sql, v);
+      },
+    } as unknown as pg.Pool;
+    expect(await fecha(job, recusaAMeio)).toBe("fechada");
+    expect(recusou).toBe(true);
+    expect(await marcado(job)).toBe(true);
+  });
+
+  it("our own notice, a person's message and an unpromised follow-up reopen nothing", async () => {
+    await cliente(1);
+    const job = await trabalho(1, { marcado: false });
+    const retorno = await trabalho(1, { kind: "followup_turn", marcado: false });
+    await recusa(await responde(1, job, "Uma pessoa vai responder.", 1, { aviso_de_escalacao: true }));
+    await recusa(await responde(1, retorno, "Ainda tem interesse?"));
+    const deles = await mensagem(1, "outbound", "Já vejo.", 1, "user");
+    await recusa(deles);
+    for (const j of [job, retorno]) expect(await marcado(j)).toBe(false);
+  });
+});
+
+describe("the channel refused for good", () => {
+  it("is read from the message: one notice with the reason, and the channel is not asked again", async () => {
+    await cliente(1);
+    const job = await trabalho(1);
+    await envia(1, job, "Custa 90 euros.", 5, { falha_de_envio: { natureza: "permanente" } });
+    await q("update messages set status = 'failed', error_code = '131026' where conversation_id = $1 and direction = 'outbound'", [conversa(1)]);
+    await q("update send_ledger set status = 'failed' where job_id = $1", [job]);
+    // The process died after the refusal, or an older version left its notice.
+    const { avisarEquipeDaFalhaPermanenteDeEnvio } = await import("@/lib/agent-engine/agent/falha-permanente-de-envio");
+    await avisarEquipeDaFalhaPermanenteDeEnvio(pool, { organizationId: ORG, conversationId: conversa(1), jobId: job });
+    expect(await fecha(job)).toBe("com_pessoa");
+    expect(await estado(1)).toEqual({ ...PASSADA, aoCliente: 0 });
+    const [aviso] = await q<{ body: string }>("select body from agent_inbox_items where ref_id = $1 and status = 'open'", [conversa(1)]);
+    expect(aviso!.body).toContain("Este número não tem WhatsApp.");
+  });
+
+  it("another conversation's refusal, and a refusal that may pass, change nothing", async () => {
+    await cliente(1);
+    const job = await trabalho(1);
+    await envia(1, job, "Custa 90 euros.", 5, { falha_de_envio: { natureza: "transitoria" } });
+    await q("update messages set status = 'failed', error_code = '131026' where conversation_id = $1 and direction = 'outbound'", [conversa(1)]);
+    await q("update send_ledger set status = 'failed' where job_id = $1", [job]);
+    const { avisarEquipeDaFalhaPermanenteDeEnvio } = await import("@/lib/agent-engine/agent/falha-permanente-de-envio");
+    await cliente(2);
+    await avisarEquipeDaFalhaPermanenteDeEnvio(pool, { organizationId: ORG, conversationId: conversa(2), jobId: job });
+    expect(await fecha(job)).toBe("com_pessoa");
+    expect(await estado(1)).toEqual(PASSADA);
+    expect((await estado(2)).avisos).toBe(1);
+  });
+});
+
+describe("a deal stage that requires a person", () => {
+  const passa = (n: number, job: string) =>
+    passagem.passarConversaPorFalha(
+      pool, { organizationId: ORG, contactId: contato(n), conversationId: conversa(n), jobId: job }, log, { causa: "etapa_exige_pessoa" });
+  const motivo = async (n: number) =>
+    (await q<{ m: string }>("select motivo_codigo as m from passagens_de_atendimento where conversation_id = $1", [conversa(n)])).map((r) => r.m);
+
+  it("is not an outage: every conversation keeps its own notice, however many come at once", async () => {
+    for (let n = 1; n <= 12; n++) {
+      await cliente(n);
+      expect(await passa(n, await trabalho(n, { status: "running" }))).toBe("com_pessoa");
+    }
+    for (let n = 1; n <= 12; n++) expect(await estado(n)).toEqual(PASSADA);
+    expect(await q("select 1 from agent_inbox_items where organization_id = $1 and status = 'open'", [ORG])).toHaveLength(12);
+  });
+
+  it("a crash after the row and before the notice leaves one row, with the reason of the stage", async () => {
+    await cliente(1);
+    const job = await trabalho(1, { status: "running" });
+    const cai = new Proxy(pool, {
+      get: (alvo, nome) => nome === "query"
+        ? (sql: string, v?: unknown[]) => /insert into agent_inbox_items/i.test(sql) ? Promise.reject(new Error("gone")) : alvo.query(sql, v)
+        : Reflect.get(alvo, nome).bind?.(alvo) ?? Reflect.get(alvo, nome),
+    }) as pg.Pool;
+    await passagem.passarConversaPorFalha(
+      cai, { organizationId: ORG, contactId: contato(1), conversationId: conversa(1), jobId: job }, log, { causa: "etapa_exige_pessoa" }).catch(() => undefined);
+    expect(await motivo(1)).toEqual(["critical_stage"]);
+    await passa(1, job);
+    expect(await motivo(1)).toEqual(["critical_stage"]);
+    expect((await estado(1)).avisos).toBe(1);
+  });
+});
+
 describe("the one request to answer", () => {
   it("is on record before the model is called: a retry does not ask again, and an hour allows two", async () => {
     const { reservarCorrecao } = await import("@/lib/agent-engine/agent/fecho-do-turno");
@@ -482,6 +720,11 @@ describe("what was promised", () => {
     const outro = await trabalho(2, { kind: "followup_turn", payload: promessa });
     await mensagem(2, "outbound", "Bom dia, tal como combinado", 1, "user");
     expect(await fecha(outro)).toBe("fechada");
+    await cliente(3, null);
+    const daIa = await trabalho(3, { kind: "followup_turn", payload: promessa });
+    await envia(3, daIa, "Bom dia, tal como combinado", 1);
+    expect(await fecha(daIa)).toBe("fechada");
+    expect(await estado(3)).toEqual(NADA);
   });
 
   it("the customer who came back earlier, and was answered, is not owed the return", async () => {

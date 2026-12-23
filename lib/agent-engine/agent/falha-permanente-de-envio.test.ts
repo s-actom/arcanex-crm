@@ -38,8 +38,9 @@ describe("desfechoDosEnvios", () => {
 describe("avisarEquipeDaFalhaPermanenteDeEnvio", () => {
   it("um aviso aberto por conversa na Central, levando à conversa", async () => {
     const query = vi.fn(async () => ({ rows: [{ id: "item" }] }));
-    await avisarEquipeDaFalhaPermanenteDeEnvio({ query } as never, { organizationId: "org", conversationId: "conv" });
-    const [sql, valores] = query.mock.calls[0] as unknown as [string, unknown[]];
+    await avisarEquipeDaFalhaPermanenteDeEnvio({ query } as never, { organizationId: "org", conversationId: "conv", jobId: "job" });
+    // Before it: the language, the reason, and whether a person was already called.
+    const [sql, valores] = query.mock.calls.at(-1) as unknown as [string, unknown[]];
     expect(sql).toMatch(/where not exists/);
     expect(valores.slice(0, 7)).toEqual([
       "org",
@@ -58,8 +59,8 @@ describe("avisarEquipeDaFalhaPermanenteDeEnvio", () => {
     });
     const log = { warn: vi.fn() };
     await expect(
-      avisarEquipeDaFalhaPermanenteDeEnvio({ query } as never, { organizationId: "org", conversationId: "conv", log: log as never }),
+      avisarEquipeDaFalhaPermanenteDeEnvio({ query } as never, { organizationId: "org", conversationId: "conv", jobId: "job", log: log as never }),
     ).resolves.toBeUndefined();
-    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.warn).toHaveBeenLastCalledWith("falha permanente de envio: aviso na Central não gravado", expect.anything());
   });
 });

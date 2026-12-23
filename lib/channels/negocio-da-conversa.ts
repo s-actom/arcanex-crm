@@ -98,7 +98,7 @@ export type DecisaoDaConexao =
       aguardandoResposta?: true;
       iniciadaPeloCelular?: true;
     }
-  | { erro: string };
+  | { erro: string; codigo?: string };
 
 /**
  * Códigos de "essa coluna não existe": `42703` é o SQLSTATE do Postgres (o que
@@ -165,7 +165,7 @@ export async function conversaAbreNegocio(
     if (ehColunaAusente(error)) return { cria: true, colunaAusente: true };
     // Falha de VERDADE: não cria nesta mensagem (ver o cabeçalho). A próxima
     // resolve — o nascimento é idempotente por contato.
-    return { erro: (error.message ?? "falha ao ler a conexão").slice(0, 120) };
+    return { erro: (error.message ?? "falha ao ler a conexão").slice(0, 120), codigo: error.code };
   }
 
   const conversa = data as { channel_sessions?: unknown; metadata?: unknown } | null;

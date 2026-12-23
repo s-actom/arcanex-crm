@@ -4,6 +4,7 @@
  * answers. Runs through the real wiring of `index.ts`; the database double keeps its rows, so "one
  * handover" is counted and not supposed.
  */
+import net from "node:net";
 import { basename } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,7 +16,7 @@ type Outage = "refuses" | "throws" | "hangs" | "never answers that query" | "los
 const PRIVATE = vi.hoisted(() => "Key (phone)=(+351900000000) COMPANY RULES");
 const db = vi.hoisted(() => ({
   /** What the database does to a query; `null` answers it. */
-  outage: (_table: string, _op: string): Outage | null => null,
+  outage: (_table: string, _op: string, _status?: unknown): Outage | null => null,
   tables: {} as Record<string, Row[]>,
   queries: 0,
   /** Queries stuck in a database that hangs: it runs them when it comes back. */
@@ -58,12 +59,13 @@ vi.mock("@/lib/supabase/admin", () => ({
           return { data: [values], error: null };
         }
         const found = rows.filter((row) => filters.every((f) => f(row)));
-        if (op === "update") for (const row of found) Object.assign(row, values);
+        // `updated_at` moves at every update, as `fn_set_updated_at` does.
+        if (op === "update") for (const row of found) Object.assign(row, values, { updated_at: new Date().toISOString() });
         return { data: found.map((row) => ({ ...row })), error: null };
       };
       const run = async (one: boolean, required: boolean): Promise<unknown> => {
         db.queries += 1;
-        const outage = db.outage(table, op);
+        const outage = db.outage(table, op, values.status);
         if (outage?.startsWith("hangs")) await new Promise<void>((resolve) => db.stuck.push(resolve));
         if (outage === "never answers that query") return new Promise(() => undefined);
         if (outage === "throws") throw new Error(PRIVATE);
@@ -124,7 +126,7 @@ const items = () => db.tables.agent_inbox_items ?? [];
 const calls = () => db.tables.voice_calls ?? [];
 /** The whole database, or one operation of it, stops answering. */
 const stop = (outage: Outage, where = /./) => {
-  db.outage = (table, op) => (where.test(`${table}:${op}`) ? outage : null);
+  db.outage = (table, op, status = "") => (where.test(`${table}:${op}:${String(status)}`) ? outage : null);
 };
 const recover = () => {
   db.outage = () => null;
@@ -349,6 +351,133 @@ describe("the database stops when the line reaches the worker", () => {
     const { queries } = db;
     await pass(HOUR);
     expect(db.queries).toBe(queries);
+  });
+});
+
+describe("the customer hangs up while the call is being answered", () => {
+  it.each([
+    ["before the claim is sent", /^organizations/],
+    ["with the claim on its way", /^voice_calls:update/],
+  ])("%s: the call does not stay as answered, and the paid session is not opened", async (_, where) => {
+    const uuid = ringing();
+    stop("hangs", where);
+    await answer(uuid, 1_000);
+    line.destroyed = true;
+    line.emit("close");
+    recover();
+    await pass(2 * 60_000);
+    expect(calls()[0]).toMatchObject({ status: "ended", end_reason: "timeout", answered_at: null });
+    expect(FakeRealtimeProvider.last).toBe(sessions);
+    expect(items()).toEqual([]);
+  });
+});
+
+describe("a worker starts, and the database says there are calls in progress", () => {
+  /** One more process of the worker, started as in production. The database is the same for all. */
+  async function startWorker() {
+    for (const [name, value] of Object.entries({ VITEST: "", VITEST_WORKER_ID: "", NODE_ENV: "development" })) vi.stubEnv(name, value);
+    for (const name of ["ARI_URL", "ARI_WS_URL", "ARI_USERNAME", "ARI_PASSWORD", "OPENAI_API_KEY"]) vi.stubEnv(name, "x");
+    vi.spyOn(net, "createServer").mockReturnValue({ listen: () => undefined } as never);
+    vi.resetModules();
+    const worker = await import("./index");
+    vi.unstubAllEnvs();
+    return worker;
+  }
+  const LAST_SIGN = "2026-12-23T10:00:00.123456+00:00";
+  const abandoned = (id: string, row: Row = {}): Row => ({
+    id, organization_id: "org-1", provider: "sip", handled_by: "ai", status: "connected", updated_at: LAST_SIGN, ...row,
+  });
+  const statusOf = (id: string) => calls().find((row) => row.id === id)?.status;
+
+  it("closes what a stopped worker left, and nothing else: another worker's call goes on to its own end", async () => {
+    const uuid = ringing({ provider: "sip" });
+    const other = await startWorker();
+    line = new FakeLine();
+    void other.handleAudioSocketConnection(line as never, uuid, Buffer.alloc(0));
+    await pass(100);
+    await FakeRealtimeProvider.last.open();
+    FakeRealtimeProvider.last.confirm();
+    calls().push(
+      abandoned("abandoned"),
+      abandoned("of another company", { organization_id: "org-2" }),
+      abandoned("whatsapp", { provider: "wacalls" }),
+      abandoned("a person's", { handled_by: "human" }),
+      abandoned("ringing", { status: "ringing" }),
+    );
+
+    await startWorker();
+    await pass(5 * 60_000);
+    for (const id of ["abandoned", "of another company"]) {
+      expect(calls().find((row) => row.id === id)).toMatchObject({ status: "ended", end_reason: "failed", ended_at: LAST_SIGN });
+    }
+    expect(["whatsapp", "a person's", "ringing"].map(statusOf)).toEqual(["connected", "connected", "ringing"]);
+    expect(calls()[0]).toMatchObject({ id: "call-1", status: "connected" });
+
+    // Closed by somebody else, a renewal does not open it again.
+    Object.assign(calls()[0]!, { status: "ended" });
+    await pass(2 * 60_000);
+    expect(statusOf("call-1")).toBe("ended");
+    line.emit("close");
+    await pass(100);
+    expect(calls()[0]).toMatchObject({ status: "ended", end_reason: "user_ended" });
+  });
+
+  it.each([
+    ["stopping during the wait", /./, 1, 119],
+    ["stopping beyond the wait", /./, 1, 181],
+    // Readable, and refusing every write: nobody can renew, and the reads say nothing of it.
+    ["refusing only the writes during the wait", /:update/, 1, 119],
+  ])("the database %s does not close another worker's call", async (_, where, from, to) => {
+    const uuid = ringing({ provider: "sip" });
+    const other = await startWorker();
+    line = new FakeLine();
+    void other.handleAudioSocketConnection(line as never, uuid, Buffer.alloc(0));
+    await pass(100);
+    await FakeRealtimeProvider.last.open();
+    FakeRealtimeProvider.last.confirm();
+    // Out of step with the renewals of the other worker.
+    await pass(7_000);
+    calls().push(abandoned("abandoned"));
+    await startWorker();
+    await pass(from * 1_000);
+    stop("refuses", where);
+    await pass((to - from) * 1_000);
+    recover();
+    const seen = new Set<unknown>();
+    for (let second = 0; second < 300; second++) {
+      await pass(1_000);
+      seen.add(statusOf("call-1"));
+    }
+    expect([...seen]).toEqual(["connected"]);
+    expect(statusOf("abandoned")).toBe("ended");
+  });
+
+  it.each([
+    ["at the start", /./],
+    ["while it waits", /^voice_calls:update/],
+    ["when it closes them", /:ended$/],
+  ])("with the database stopped %s, it closes them when it is back", async (_, where) => {
+    db.tables.voice_calls = [abandoned("abandoned")];
+    stop("refuses", where);
+    await startWorker();
+    await pass(HOUR);
+    expect(statusOf("abandoned")).toBe("connected");
+    recover();
+    await pass(10 * 60_000);
+    expect(statusOf("abandoned")).toBe("ended");
+  });
+
+  it("a call that ends while its closing is on its way keeps its own end", async () => {
+    db.tables.voice_calls = [abandoned("abandoned")];
+    await startWorker();
+    stop("hangs", /:ended$/);
+    await pass(2 * 60_000 + 1_000);
+    expect(db.stuck).toHaveLength(1);
+    const end = { status: "ended", end_reason: "user_ended", updated_at: "2026-12-23T10:05:00+00:00" };
+    Object.assign(calls()[0]!, end);
+    recover();
+    await pass(10 * 60_000);
+    expect(calls()[0]).toMatchObject(end);
   });
 });
 
