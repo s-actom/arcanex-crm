@@ -8,7 +8,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { AuthDual } from "@/lib/api/auth-dual";
+import { fail } from "@/lib/api/wrappers";
+import type { RoleCheck } from "@/lib/auth/require-role";
 import type { Role } from "@/lib/auth/types";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
+import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
 
 export interface Caller {
@@ -33,7 +38,10 @@ async function restrictedSession(caller: Caller): Promise<SupabaseClient | null>
   const session = caller.session ?? (await createClient());
   const { data, error } = await session.rpc("fn_contact_scope");
   // When the scope cannot be read, treat the caller as restricted: the row read below still answers.
-  if (error) return session;
+  if (error) {
+    logger.error("contact_scope_read_failed", { code: error.code, detail: error.message });
+    return session;
+  }
   const scope = (data ?? []) as Array<{ organization_id: string; org_wide_read: boolean }>;
   return scope.some((s) => s.organization_id === caller.organizationId && !s.org_wide_read) ? session : null;
 }
@@ -55,11 +63,13 @@ export async function unseenBySession(
   if (!session) return new Set();
   const unseen = new Set(wanted);
   for (let from = 0; from < wanted.length; from += BATCH) {
-    const { data } = await session
+    const { data, error } = await session
       .from(table)
       .select("id")
       .eq("organization_id", caller.organizationId)
       .in("id", wanted.slice(from, from + BATCH));
+    // Still hidden (fail closed), but logged: "not found" must not pass for a deleted record.
+    if (error) logger.error("contact_visibility_read_failed", { table, code: error.code, detail: error.message });
     for (const row of (data ?? []) as Array<{ id: string }>) unseen.delete(row.id);
   }
   return unseen;
@@ -68,4 +78,20 @@ export async function unseenBySession(
 /** False only for a restricted session that cannot read this row: answer "not found". */
 export async function sessionSees(caller: Caller, table: string, id: string | null | undefined): Promise<boolean> {
   return !(await unseenBySession(caller, table, [id])).has(id ?? "");
+}
+
+/**
+ * The gate of a route about one record: the 404 to answer, or null to go on. Takes the result of
+ * `requireRole` or of `resolveAuthDual`.
+ */
+export async function refuseUnseen(
+  authz: Extract<AuthDual, { ok: true }> | Extract<RoleCheck, { ok: true }>,
+  table: string,
+  id: string | null | undefined,
+  requestId: string,
+): Promise<Response | null> {
+  const caller: Caller = "org" in authz ? { organizationId: authz.org.orgId, role: authz.org.role } : callerOf(authz);
+  if (await sessionSees(caller, table, id)) return null;
+  const idioma = ("org" in authz ? authz.user.idioma : authz.idioma) ?? IDIOMA_PADRAO;
+  return fail("not_found", traduzir("Registro não encontrado.", idioma), 404, { requestId });
 }

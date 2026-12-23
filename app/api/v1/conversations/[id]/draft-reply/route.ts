@@ -12,6 +12,7 @@ import { logger } from "@/lib/logger";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
 async function context(ctx: Ctx, requestId: string) {
@@ -19,6 +20,8 @@ async function context(ctx: Ctx, requestId: string) {
   if (!auth.ok) return { response: auth.response } as const;
   const t = (texto: string) => traduzir(texto, auth.user.idioma);
   const { id } = await ctx.params;
+  const unseen = await refuseUnseen(auth, "conversations", id, requestId);
+  if (unseen) return { response: unseen } as const;
   const db = await createClient();
   const { data: conversation } = await db
     .from("conversations")

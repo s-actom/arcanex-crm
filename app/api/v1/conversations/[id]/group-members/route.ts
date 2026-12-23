@@ -30,6 +30,7 @@ import { rotularParticipantes } from "@/lib/grupos/rotulos-de-participantes";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +59,8 @@ export async function GET(_req: NextRequest, ctx: Context): Promise<Response> {
 
   const authz = await requireRole("agent", { requestId, resource: "conversations" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "conversations", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const organizationId = authz.org.orgId;
   const t = (texto: string) => traduzir(texto, authz.user.idioma ?? "pt-BR");
 

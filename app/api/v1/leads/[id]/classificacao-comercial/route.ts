@@ -35,6 +35,7 @@ import {
 } from "@/lib/leads/classificacao-comercial";
 import { MAX_MOTIVO_NAO_COMERCIAL } from "@/lib/leads/elegibilidade-comercial";
 import { createClient } from "@/lib/supabase/server";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +60,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
 
   const authz = await requireRole("agent", { requestId, resource: "crm_leads" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "crm_leads", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
 
   const parsed = Body.safeParse(await req.json().catch(() => null));
@@ -103,6 +106,8 @@ export async function DELETE(_req: NextRequest, ctx: RouteCtx): Promise<Response
   // Reverter também é decisão sobre o negócio: o mesmo piso do classificar.
   const authz = await requireRole("agent", { requestId, resource: "crm_leads" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "crm_leads", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
 
   const supabase = await createClient();
   const resultado = await reverteClassificacaoNaoComercial(supabase, {

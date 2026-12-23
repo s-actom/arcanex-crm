@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 const mocks=vi.hoisted(()=>({rpc:vi.fn(),audit:vi.fn(),atividade:vi.fn(),auth:vi.fn()}));
+vi.mock("@/lib/contacts/session-sees", () => import("./helpers/opcao-desligada"));
 vi.mock("@/lib/impersonate/support",()=>({requireSupportWrite:async()=>null}));
 // A transferência lê o número da conversa antes da troca (#3642): a leitura não acha nada aqui.
 const leitura=vi.hoisted(()=>{const l:Record<string,unknown>={};l.select=()=>l;l.eq=()=>l;l.maybeSingle=async()=>({data:null,error:null});return l;});

@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 
 import { POST } from "./route";
 
+vi.mock("@/lib/contacts/session-sees", () => import("../../../../../../tests/unit/helpers/opcao-desligada"));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn() }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));

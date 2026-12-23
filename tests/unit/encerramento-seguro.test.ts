@@ -12,6 +12,7 @@ import type { McpContext } from "@/lib/mcp/types";
 import { fecharConversaHandler } from "@/app/api/v1/conversations/[id]/_handler";
 import { POST } from "@/app/api/v1/conversations/[id]/close/route";
 
+vi.mock("@/lib/contacts/session-sees", () => import("./helpers/opcao-desligada"));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn() }));
 vi.mock("@/lib/api/auth-dual", () => ({
   resolveAuthDual: vi.fn(),

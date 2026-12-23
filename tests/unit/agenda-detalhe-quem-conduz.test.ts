@@ -43,6 +43,7 @@ function banco() {
   };
 }
 
+vi.mock("@/lib/contacts/session-sees", () => import("./helpers/opcao-desligada"));
 vi.mock("@/lib/auth/require-role", () => ({
   requireRole: async () => ({ ok: true, org: { orgId: ORG }, user: { id: "u1" } }),
 }));

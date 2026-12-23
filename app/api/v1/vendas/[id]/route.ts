@@ -18,6 +18,7 @@ import { roleAtLeast } from "@/lib/auth/types";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { podeApagarVenda } from "@/lib/vendas/registradas";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,8 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
   const requestId = randomUUID();
   const authz = await requireRole("agent", { requestId, resource: "vendas" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "vendas_registradas", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const orgId = authz.org.orgId;
 
   const { id } = await ctx.params;

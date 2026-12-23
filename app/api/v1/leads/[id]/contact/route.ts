@@ -9,6 +9,7 @@ import { contactCreateSchemaDoPais, validateRequest, type ContactCreate } from "
 import { ApiError } from "@/lib/api/types";
 import { ok, fail } from "@/lib/api/wrappers";
 import { createContactHandler } from "@/app/api/v1/contacts/_handler";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,8 @@ export async function POST(
   // spec 13 §4: escrita é agent+ (viewer é read-only).
   const authz = await requireRole("agent", { requestId, resource: "contacts" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "crm_leads", (await context.params).id, requestId);
+  if (unseen) return unseen;
   const user = authz.user;
   const activeOrg = authz.org;
   // O documento do titular é validado pela régua do PAÍS da organização (issue

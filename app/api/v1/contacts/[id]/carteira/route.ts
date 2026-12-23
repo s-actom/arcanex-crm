@@ -49,6 +49,7 @@ import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -130,6 +131,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   // colega", e era essa a diferença que travava o atendimento (#3746).
   const authz = await requireRole("agent", { requestId, resource: "contacts" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "contacts", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const orgId = authz.org.orgId;
   const { id: contactId } = await ctx.params;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
@@ -262,6 +265,8 @@ export async function GET(_req: NextRequest, ctx: Ctx): Promise<Response> {
     scope: "mcp:read",
   });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "contacts", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const teto = await tetoDeEscritaDoToken(authz, "contacts", requestId);
   if (teto) return teto;
   const orgId = authz.organizationId;
