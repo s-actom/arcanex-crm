@@ -626,6 +626,15 @@ describe("POST /api/v1/proposals/[id]/send", () => {
   // — que é o único campo que `GET /api/v1/messages/[id]/media` sabe reler
   // depois. Sem ele, todo clique caía no fallback de mídia de ENTRADA (o canal
   // de mensagens), que não serve para um documento que SAÍMOS enviando.
+  it("the message carries the proposal id, which is how a crashed send is recovered", async () => {
+    await montarMundoDeEnvio({ papel: "manager" }).POST();
+    expect(mocks.sendMessageHandler).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ metadata: { proposal_id: PROPOSTA_ID } }),
+    );
+  });
+
   it("grava media_storage_path na mensagem depois do envio, para o clique funcionar depois", async () => {
     const mundo = montarMundoDeEnvio({ papel: "manager" });
     const res = await mundo.POST();

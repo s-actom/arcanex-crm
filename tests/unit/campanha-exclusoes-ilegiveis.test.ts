@@ -158,7 +158,7 @@ beforeEach(() => {
   mundo.corpos.length = 0;
 });
 
-async function roda(falha: boolean, suprimido: boolean) {
+async function roda(falha: boolean, suprimido: boolean, doubt = false) {
   mundo.knobs = { ...PACING_DEFAULTS, throttleMs: 0, jitterMaxMs: 0 };
   mundo.ledger.clear();
   mundo.envios.length = 0;
@@ -171,6 +171,10 @@ async function roda(falha: boolean, suprimido: boolean) {
     campaign_channel_sessions: [],
     campaign_suppressions: suprimido ? [{ id: "s1", organization_id: "org-1", recipient_address_hash: hashDoEndereco(tel) }] : [],
     channel_sessions: [canal("principal-a", "WORKING")],
+    conversations: [{ id: "conv-1", organization_id: "org-1", contact_id: "ana" }],
+    agent_inbox_items: doubt
+      ? [{ organization_id: "org-1", kind: "other", ref_kind: "opt_out_review", ref_id: "conv-1", status: "open" }]
+      : [],
   }) as unknown as { from: (t: string) => unknown };
   const erro = { data: null, error: { message: "leitura falhou" } };
   const partido: unknown = new Proxy({}, { get: (_a, k) => k === "then" ? (ok: (v: unknown) => unknown) => Promise.resolve(erro).then(ok) : k === "maybeSingle" ? async () => erro : () => partido });
@@ -186,5 +190,10 @@ describe("campaign exclusion list", () => {
     expect(sent).toBe(0);
     expect(recipient).toMatchObject({ status: "pending", last_error_code: "exclusoes_indisponiveis" });
     expect(new Date(recipient.next_attempt_at as string).getTime()).toBeGreaterThan(AGORA.getTime());
+  });
+  it("holds a recipient whose possible opt-out waits for a person", async () => {
+    const { sent, recipient } = await roda(false, false, true);
+    expect(sent).toBe(0);
+    expect(recipient).toMatchObject({ status: "pending", last_error_code: "pedido_de_saida_por_confirmar" });
   });
 });

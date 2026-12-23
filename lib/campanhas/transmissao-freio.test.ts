@@ -322,6 +322,18 @@ describe("o teto do número e da campanha vale para a lista inteira", () => {
 // ─── Da triagem: as duas portas que a lista não pode atravessar ──────────────
 
 describe("o que segura a lista antes do envio", () => {
+  it("a contact whose possible opt-out waits for a person is left out of the broadcast", async () => {
+    const t = {
+      ...mundoCom(10, tres()),
+      conversations: [{ id: "conv-r2", organization_id: ORG, contact_id: "ct-r2" }],
+      agent_inbox_items: [{ organization_id: ORG, kind: "other", ref_kind: "opt_out_review", ref_id: "conv-r2", status: "open" }],
+    };
+    const { ops, chamadas } = provedor();
+    mundo.ops = ops;
+    await rodarCampanhaEmTransmissao(fakeAdmin(t), CAMPANHA, AGORA);
+    expect(chamadas.adicionados).toEqual(["595981000001", "595981000003"].map((n) => expect.stringContaining(n)));
+  });
+
   it("sem a lista de exclusão, ninguém sai: a rodada cai e a seguinte confere de novo", async () => {
     const t = mundoCom(10, tres());
     const { ops, chamadas } = provedor();
