@@ -333,7 +333,7 @@ export function PainelDasCondicoes({
   // das do evento, e não na tabela de cada um.
   const campos: CuratedField[] = evento
     ? [
-        ...camposOferecidos(CURATED_FIELDS[evento as TriggerEvent] ?? [], capacidadesLigadas ?? [], dados.linhas.map((l) => l.field)),
+        ...camposOferecidos(CURATED_FIELDS[evento as TriggerEvent] ?? [], capacidadesLigadas, dados.linhas.map((l) => l.field)),
         ...CONDICOES_DO_CONTATO,
       ]
     : [];

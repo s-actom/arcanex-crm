@@ -1,14 +1,37 @@
 // @vitest-environment jsdom
-import { readFileSync } from "node:fs";
-
 import "@testing-library/jest-dom/vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { camposOferecidos, CURATED_FIELDS } from "@/app/app/webhooks/_components/RuleEditor";
+import { PainelDasCondicoes } from "@/app/app/webhooks/automacoes/[id]/_components/PainelDaCaixa";
+import { camposOferecidos, CURATED_FIELDS, RuleEditor } from "@/app/app/webhooks/_components/RuleEditor";
 import { AvatarDoContato } from "@/components/contacts/AvatarDoContato";
 
+const h = vi.hoisted(() => ({ capacidades: [] as string[] }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
+vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useCapacidadesLigadas: () => h.capacidades,
+  useModulosLigados: () => [],
+  useActiveOrg: () => ({ orgId: "org-1", role: "admin" }),
+  useAuth: () => ({ activeOrg: { orgId: "org-1", role: "admin" }, user: { id: "u-1" } }),
+  usePermission: () => true,
+}));
+vi.mock("@/hooks/webhooks/useWebhookSources", async (original) => ({
+  ...(await original<object>()),
+  usePipelines: () => ({ data: { data: [] } }),
+  usePipelineStages: () => ({ data: { data: { stages: [] } } }),
+  useWebhookSources: () => ({ data: { data: [] } }),
+}));
+vi.mock("@/lib/api/client", () => ({
+  apiClient: { get: vi.fn(async () => ({ data: [] })), post: vi.fn(), patch: vi.fn(), put: vi.fn(), del: vi.fn() },
+}));
+
+// Radix Select needs these browser APIs, which jsdom lacks.
+window.HTMLElement.prototype.scrollIntoView = vi.fn();
+window.HTMLElement.prototype.hasPointerCapture = vi.fn(() => false);
+window.HTMLElement.prototype.releasePointerCapture = vi.fn();
 
 afterEach(cleanup);
 
@@ -40,9 +63,55 @@ describe("contact photo actions (ECRA-P9)", () => {
   });
 });
 
-describe("the visual editor offers the same condition fields as the form (E07)", () => {
-  it("filters its list through `camposOferecidos`", () => {
-    const painel = readFileSync("app/app/webhooks/automacoes/[id]/_components/PainelDaCaixa.tsx", "utf8");
-    expect(painel).toContain("camposOferecidos(CURATED_FIELDS[evento as TriggerEvent] ?? []");
+describe("the two editors, mounted without the hospitality module (E07)", () => {
+  const FUNIL = "Funil do negócio";
+  const condicao = (field: string) => ({ field, op: "eq" as const, value: "x" });
+  const comQuery = (ui: React.ReactElement) =>
+    render(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
+
+  async function opcoesDoCampo(campo: HTMLElement) {
+    await userEvent.setup().click(campo);
+    return screen.getAllByRole("option").map((o) => o.textContent);
+  }
+
+  const formulario = (field: string) =>
+    comQuery(
+      <RuleEditor
+        open
+        onOpenChange={() => {}}
+        rule={{ id: "r-1", name: "Regra", trigger_event: "lead.won", conditions: [condicao(field)], actions: [] } as never}
+      />,
+    );
+  const campoDoFormulario = (texto: string) =>
+    screen.getAllByRole("combobox").find((c) => c.textContent === texto)!;
+
+  const visual = (field: string) =>
+    comQuery(
+      <PainelDasCondicoes
+        dados={{ kind: "condicoes", linhas: [condicao(field)] }}
+        evento="lead.won"
+        onLinhas={() => {}}
+      />,
+    );
+  const rotulo = (value: string) => CURATED_FIELDS["lead.won"].find((f) => f.value === value)!.label;
+
+  it("form: a rule without it is not offered the funnel", async () => {
+    formulario("lead.title");
+    expect(await opcoesDoCampo(campoDoFormulario(rotulo("lead.title")))).not.toContain(FUNIL);
+  });
+
+  it("form: a saved rule that uses it keeps it", async () => {
+    formulario("lead.pipeline_id");
+    expect(await opcoesDoCampo(campoDoFormulario(FUNIL))).toContain(FUNIL);
+  });
+
+  it("visual editor: a rule without it is not offered the funnel", async () => {
+    visual("lead.title");
+    expect(await opcoesDoCampo(screen.getByRole("combobox", { name: "Campo" }))).not.toContain(FUNIL);
+  });
+
+  it("visual editor: a saved rule that uses it keeps it", async () => {
+    visual("lead.pipeline_id");
+    expect(await opcoesDoCampo(screen.getByRole("combobox", { name: "Campo" }))).toContain(FUNIL);
   });
 });
