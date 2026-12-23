@@ -13,8 +13,13 @@ const h = vi.hoisted(() => {
     deleteError: null as null | { message: string },
     deleted: [] as string[],
     forgotten: [] as string[],
-    limited: false,
-    limitCalls: [] as unknown[][],
+    ip: "203.0.113.1",
+    rowError: null as null | { message: string },
+    userError: null as null | { message: string },
+    burnError: null as null | { message: string },
+    endError: null as null | { message: string },
+    ended: [] as string[],
+    events: [] as string[],
   };
 });
 
@@ -24,10 +29,12 @@ function codesTable() {
   const filters: Array<(row: Row) => boolean> = [];
   let patch: Row | null = null;
   let max = Infinity;
+  const failure = () => (patch ? h.burnError : h.rowError);
   const run = async () => {
     // A turn of the event loop between read and write, as over the network.
     await new Promise((resolve) => setTimeout(resolve, 0));
     const rows = h.codes.filter((row) => filters.every((f) => f(row))).slice(0, max);
+    if (failure()) return null;
     if (patch) rows.forEach((row) => Object.assign(row, patch));
     return rows.map((row) => ({ ...row }));
   };
@@ -37,9 +44,9 @@ function codesTable() {
     is: (k: string, v: unknown) => (filters.push((row) => (row[k] ?? null) === v), chain),
     limit: (n: number) => ((max = n), chain),
     update: (p: Row) => ((patch = p), chain),
-    maybeSingle: async () => ({ data: (await run())[0] ?? null, error: null }),
+    maybeSingle: async () => ({ data: (await run())?.[0] ?? null, error: failure() }),
     then: (resolve: (value: unknown) => unknown, reject?: (e: unknown) => unknown) =>
-      run().then((data) => resolve({ data, error: null }), reject),
+      run().then((data) => resolve({ data, error: failure() }), reject),
   };
   return chain;
 }
@@ -47,9 +54,20 @@ function codesTable() {
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: () => codesTable(),
+    rpc: async (name: string, args: { p_user: string }) => {
+      if (name !== "fn_end_user_sessions") throw new Error(`unexpected rpc ${name}`);
+      if (!h.endError) {
+        h.ended.push(args.p_user);
+        h.events.push("sessions");
+      }
+      return { data: 1, error: h.endError };
+    },
     auth: {
       admin: {
-        getUserById: async (id: string) => ({ data: { user: accounts.find((a) => a.id === id) ?? null }, error: null }),
+        getUserById: async (id: string) => ({
+          data: { user: h.userError ? null : (accounts.find((a) => a.id === id) ?? null) },
+          error: h.userError,
+        }),
         listUsers: async ({ page, perPage }: { page: number; perPage: number }) => ({
           data: { users: accounts.slice((page - 1) * perPage, page * perPage) },
           error: null,
@@ -57,7 +75,10 @@ vi.mock("@/lib/supabase/admin", () => ({
         mfa: {
           listFactors: async () => ({ data: h.listError ? null : { factors: [{ id: "f1" }] }, error: h.listError }),
           deleteFactor: async ({ userId }: { userId: string }) => {
-            if (!h.deleteError) h.deleted.push(userId);
+            if (!h.deleteError) {
+              h.deleted.push(userId);
+              h.events.push("factor");
+            }
             return { data: null, error: h.deleteError };
           },
         },
@@ -65,7 +86,9 @@ vi.mock("@/lib/supabase/admin", () => ({
     },
   }),
 }));
-vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(h.ip ? { "x-forwarded-for": h.ip } : {}),
+}));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`REDIRECT ${url}`);
@@ -75,15 +98,12 @@ vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined), isServiceRo
 vi.mock("@/lib/auth/dispositivo-confiavel", () => ({
   esquecerDispositivosConfiaveis: vi.fn(async (id: string) => void h.forgotten.push(id)),
 }));
-vi.mock("@/lib/auth/rate-limit", async (original) => ({
-  ...(await original<typeof import("@/lib/auth/rate-limit")>()),
-  authRateLimited: vi.fn(async (...args: unknown[]) => {
-    h.limitCalls.push(args);
-    return h.limited;
-  }),
+vi.mock("@/lib/notifications/encerrar-push-de-todos-os-aparelhos", () => ({
+  encerrarPushDeTodosOsAparelhos: vi.fn(async (id: string) => void h.events.push(`push:${id}`)),
 }));
 
 import { useRecoveryCode as redeem } from "@/app/actions/auth/useRecoveryCode";
+import { recoveryCodeWait } from "@/lib/auth/rate-limit";
 import { hashRecoveryCode } from "@/lib/auth/recovery-codes";
 
 const CODE = "ABCD2345";
@@ -93,13 +113,27 @@ const seed = (...userIds: string[]) => {
 const attempt = (n: number) =>
   redeem({ email: `person${n}@example.test`, code: CODE }).catch((e: Error) => e.message);
 const REFUSED = { ok: false, error: "invalid_or_used" };
+const UNAVAILABLE = { ok: false, error: "service_unavailable" };
+// The counters are real and live in memory for the whole file: every case uses its own day.
+let day = Date.UTC(2030, 0, 1);
 const ACCEPTED = expect.stringContaining("REDIRECT /login?recovery_used=1");
 
 beforeEach(() => {
-  Object.assign(h, { listError: null, deleteError: null, limited: false });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime((day += 86_400_000));
+  Object.assign(h, {
+    ip: "203.0.113.1",
+    listError: null,
+    deleteError: null,
+    rowError: null,
+    userError: null,
+    burnError: null,
+    endError: null,
+  });
+  h.ended.length = 0;
+  h.events.length = 0;
   h.deleted.length = 0;
   h.forgotten.length = 0;
-  h.limitCalls.length = 0;
 });
 
 describe("recovery code", () => {
@@ -132,11 +166,73 @@ describe("recovery code", () => {
     expect(h.codes[0]!.used_at).toBeNull();
   });
 
-  it("over the attempt limit nothing is looked up", async () => {
+  it("ends the other sessions and their push before the factor goes", async () => {
     seed("u5");
-    h.limited = true;
-    await expect(attempt(5)).resolves.toEqual(REFUSED);
+    await expect(attempt(5)).resolves.toEqual(ACCEPTED);
+    expect(h.ended).toEqual(["u5"]);
+    expect(h.events).toEqual(["sessions", "push:u5", "factor"]);
+  });
+
+  it("sessions that cannot be ended leave the factor in place and the code unspent", async () => {
+    seed("u5");
+    h.endError = { message: "upstream" };
+    await expect(attempt(5)).resolves.toEqual(UNAVAILABLE);
+    expect(h.deleted).toEqual([]);
     expect(h.codes[0]!.used_at).toBeNull();
-    expect(h.limitCalls[0]).toEqual(["recovery_code", "person5@example.test", { ip: 30, id: 5, windowSec: 300 }]);
+  });
+
+  it.each(["rowError", "userError", "burnError"] as const)("%s is a temporary failure, not a wrong code", async (failure) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    seed("u5");
+    h[failure] = { message: "upstream" };
+    await expect(attempt(5)).resolves.toEqual(UNAVAILABLE);
+    expect(log).toHaveBeenCalled();
+    expect(h.deleted).toEqual([]);
+    log.mockRestore();
+  });
+});
+
+describe("recovery code attempt limits", () => {
+  const limited = expect.objectContaining({ ok: false, error: "rate_limited" });
+  const miss = (n: number) =>
+    redeem({ email: `person${n}@example.test`, code: "ZZZZ9999" }).catch((e: Error) => e.message);
+
+  it("says how long to wait, without spending the code", async () => {
+    seed("u9");
+    for (let i = 0; i < 5; i++) await expect(miss(9)).resolves.toEqual(REFUSED);
+    await expect(attempt(9)).resolves.toEqual({ ok: false, error: "rate_limited", retry_in_seconds: 900 });
+    expect(h.codes[0]!.used_at).toBeNull();
+  });
+
+  it("one address cannot keep the owner out from another", async () => {
+    seed("u10");
+    h.ip = "198.51.100.7";
+    for (let i = 0; i < 40; i++) await miss(10);
+    await expect(miss(10)).resolves.toEqual(limited);
+    h.ip = "203.0.113.50";
+    await expect(attempt(10)).resolves.toEqual(ACCEPTED);
+  });
+
+  it("answers the same for an account that does not exist", async () => {
+    for (let i = 0; i < 5; i++) await miss(9999);
+    await expect(miss(9999)).resolves.toEqual(limited);
+  });
+
+  it("caps one account over many addresses at 1000 a day", async () => {
+    seed("u11");
+    for (let i = 0; i < 1000; i++) {
+      h.ip = `10.${(i >> 8) & 255}.${i & 255}.1`;
+      // The limiter itself: 1000 refused codes would wait 200 ms each.
+      await expect(recoveryCodeWait("person11@example.test")).resolves.toBeNull();
+    }
+    h.ip = "203.0.113.99";
+    await expect(attempt(11)).resolves.toEqual(limited);
+  });
+
+  it("without a client address only the per-account cap applies", async () => {
+    seed("u12");
+    h.ip = "";
+    for (let i = 0; i < 50; i++) await miss(12);
+    await expect(attempt(12)).resolves.toEqual(ACCEPTED);
   });
 });

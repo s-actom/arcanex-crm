@@ -104,12 +104,16 @@ vi.mock("@/lib/auth/server", () => ({ sessionAal: async () => "aal2" }));
 // reuses one e-mail and would spend it.
 vi.mock("@/lib/auth/rate-limit", async (original) => ({
   ...(await original<typeof import("@/lib/auth/rate-limit")>()),
-  authRateLimited: vi.fn(async () => false),
+  recoveryCodeWait: vi.fn(async () => null),
+}));
+vi.mock("@/lib/notifications/encerrar-push-de-todos-os-aparelhos", () => ({
+  encerrarPushDeTodosOsAparelhos: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (t: string) => cliente.from(t),
+    rpc: async () => ({ data: 0, error: null }),
     auth: {
       admin: {
         getUserById: async () => ({ data: { user: { id: "eu", email: "eu@exemplo.com" } }, error: null }),

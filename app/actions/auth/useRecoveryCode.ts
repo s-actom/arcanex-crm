@@ -6,7 +6,8 @@ import { redirect } from "next/navigation";
 import { safeNext } from "@/lib/auth/safe-next";
 import { z } from "zod";
 
-import { AUTH_LIMITS, authRateLimited } from "@/lib/auth/rate-limit";
+import { recoveryCodeWait } from "@/lib/auth/rate-limit";
+import { encerrarPushDeTodosOsAparelhos } from "@/lib/notifications/encerrar-push-de-todos-os-aparelhos";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -16,6 +17,7 @@ import { esquecerDispositivosConfiaveis } from "@/lib/auth/dispositivo-confiavel
 
 export type UseRecoveryCodeResult =
   | { ok: false; error: "invalid_or_used" }
+  | { ok: false; error: "rate_limited"; retry_in_seconds: number }
   | { ok: false; error: "service_unavailable" };
 
 const inputSchema = z.object({
@@ -25,8 +27,9 @@ const inputSchema = z.object({
 
 /**
  * Burns a recovery code: marks it used, deletes ALL TOTP factors of the user
- * (so they can re-enroll on next login), then redirects to /login. Generic
- * errors are returned for any failure — never leak whether email exists.
+ * (so they can re-enroll on next login) and ends every session of the account,
+ * then redirects to /login. A wrong code and an unknown e-mail get the same
+ * answer; a failure of the database or the account service says so.
  *
  * Security:
  *  - 200ms artificial delay on miss (timing leak protection).
@@ -59,9 +62,16 @@ export async function useRecoveryCode(
   }
 
   const { email, code } = parsed.data;
-  // Guessing is the only attack on an 8-character code: cap it per IP and per account.
-  if (await authRateLimited("recovery_code", email, AUTH_LIMITS.recovery_code)) {
-    return { ok: false, error: "invalid_or_used" };
+  const wait = await recoveryCodeWait(email);
+  if (wait) {
+    await audit({
+      action: "auth.recovery_code_rate_limited",
+      metadata: { scope: wait.scope, retry_in_seconds: wait.seconds },
+      requestId,
+      ip,
+      userAgent,
+    });
+    return { ok: false, error: "rate_limited", retry_in_seconds: wait.seconds };
   }
   const admin = createAdminClient();
 
@@ -74,9 +84,11 @@ export async function useRecoveryCode(
     .eq("code_hash", hashRecoveryCode(code))
     .is("used_at", null)
     .limit(5);
+  if (rowErr) return unavailable("code lookup", rowErr);
   let row: { id: string; user_id: string } | undefined;
-  for (const candidate of rowErr ? [] : (rows ?? [])) {
-    const { data } = await admin.auth.admin.getUserById(candidate.user_id);
+  for (const candidate of rows ?? []) {
+    const { data, error } = await admin.auth.admin.getUserById(candidate.user_id);
+    if (error) return unavailable("account lookup", error);
     if (data?.user?.email?.toLowerCase() === email) {
       row = candidate;
       break;
@@ -95,14 +107,20 @@ export async function useRecoveryCode(
     .eq("id", row.id)
     .is("used_at", null)
     .select("id");
-  if (updErr || burnt?.length !== 1) {
+  if (updErr) return unavailable("spending the code", updErr);
+  if (burnt?.length !== 1) {
     return { ok: false, error: "invalid_or_used" };
   }
 
-  // 3) Delete ALL TOTP factors so they re-enroll on next login. If that fails
-  // the code is given back: a spent code with the factor still in place locks
-  // the person out.
+  // 3) End every session, then delete ALL TOTP factors so they re-enroll on next
+  // login. Sessions go first: without the factor a password-only session would
+  // count as proven. If anything fails the code is given back: a spent code with
+  // the factor still in place locks the person out.
   try {
+    const { error: endErr } = await admin.rpc("fn_end_user_sessions", { p_user: userId });
+    if (endErr) throw endErr;
+    // Same companion as "sign out everywhere": a signed-out device gets no alerts. Never throws.
+    await encerrarPushDeTodosOsAparelhos(userId, requestId);
     const { data: factors, error: listErr } = await admin.auth.admin.mfa.listFactors({ userId });
     if (listErr) throw listErr;
     for (const f of factors?.factors ?? []) {
@@ -110,7 +128,7 @@ export async function useRecoveryCode(
       if (error) throw error;
     }
   } catch (err) {
-    console.error("[useRecoveryCode] failed to delete factors", err);
+    console.error("[useRecoveryCode] failed to end sessions or delete factors", err);
     const { error } = await admin.from("user_recovery_codes").update({ used_at: null }).eq("id", row.id);
     if (error) console.error("[useRecoveryCode] could not give the code back", error.message);
     return { ok: false, error: "service_unavailable" };
@@ -145,6 +163,11 @@ export async function useRecoveryCode(
   const destino = safeNext(next, "");
   if (destino) params.set("next", destino);
   redirect(`/login?${params.toString()}`);
+}
+
+function unavailable(step: string, error: { message: string }): UseRecoveryCodeResult {
+  console.error(`[useRecoveryCode] ${step} failed`, error.message);
+  return { ok: false, error: "service_unavailable" };
 }
 
 function delay(ms: number): Promise<void> {

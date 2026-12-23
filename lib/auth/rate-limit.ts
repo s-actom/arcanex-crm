@@ -133,8 +133,43 @@ export const AUTH_LIMITS = {
   // folga para quem errou o nome duas vezes.
   org_recovery: { ip: 5, id: 3, windowSec: 3600 },
   mfa: { ip: 30, id: 3, windowSec: 60 },
-  recovery_code: { ip: 30, id: 5, windowSec: 300 },
 } satisfies Record<string, AuthRateLimits>;
+
+/**
+ * Attempt limits for the second-factor recovery code.
+ *
+ * A code has 8 characters out of 31 (31^8, about 8.5e11) and an account holds
+ * ten of them, so one guess hits with probability 1.2e-11. The account ceiling
+ * of 1000 attempts a day adds up to about 4.3e-6 a year, which is why it can be
+ * loose. The tight limit is per (client address, account): 5 in 15 minutes is at
+ * most 480 a day, under the account ceiling, so one address cannot keep the
+ * owner out. Without a client address (no proxy) only the other two apply.
+ */
+const RECOVERY_LIMITS = [
+  { scope: "ip", max: 30, windowSec: 300 },
+  { scope: "pair", max: 5, windowSec: 900 },
+  { scope: "id", max: 1000, windowSec: 86400 },
+] as const;
+
+/**
+ * `null` = go ahead; otherwise the limit that refused and the seconds left in its
+ * window. Counted by the e-mail presented, whether or not the account exists.
+ */
+export async function recoveryCodeWait(
+  email: string,
+): Promise<{ scope: "ip" | "pair" | "id"; seconds: number } | null> {
+  const ip = ipDoCliente(await headers());
+  const keys = { ip, pair: ip === null ? null : `${ip}\n${email}`, id: email };
+  // In this order and stopping at the first refusal: an attempt the address
+  // limits refuse never spends the account's budget.
+  for (const { scope, max, windowSec } of RECOVERY_LIMITS) {
+    const key = keys[scope];
+    if (key === null) continue;
+    const { allowed } = await checkRateLimit(`auth:recovery_code:${scope}:${opaque(key)}`, max, windowSec);
+    if (!allowed) return { scope, seconds: windowSec - (Math.floor(Date.now() / 1000) % windowSec) };
+  }
+  return null;
+}
 
 export const __LOGIN_IP_DEFAULT_PARA_TESTE = LOGIN_IP_DEFAULT;
 
