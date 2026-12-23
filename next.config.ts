@@ -216,6 +216,9 @@ export default withSentryConfig(nextConfig, {
   // Only print logs for uploading source maps in CI
   silent: !process.env.CI,
 
+  // Telemetry is opt-in and operator-owned: the plugin sends its own to sentry.io unless told not to.
+  telemetry: false,
+
   // For all available options, see:
   // https://docs.sentry.io/platforms/javascript/guides/nextjs/manual-setup/
 
