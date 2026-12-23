@@ -33,15 +33,21 @@ resultado="$(psql_run -q -At -v email="$EMAIL" <<'SQL'
 select count(*)
     || '|' || (select count(*) from auth.mfa_factors f join auth.users u on u.id = f.user_id where lower(u.email) = lower(:'email'))
     || '|' || (select count(*) from auth.sessions s join auth.users u on u.id = s.user_id where lower(u.email) = lower(:'email'))
+    || '|' || (to_regprocedure('public.fn_end_user_sessions(uuid)') is not null)::int
   from auth.users where lower(email) = lower(:'email');
 SQL
 )" || resultado=""
 
-IFS='|' read -r contas fatores sessoes <<<"$resultado"
+IFS='|' read -r contas fatores sessoes corta <<<"$resultado"
 [ -n "${sessoes:-}" ] || die "$(t "O banco não respondeu à conferência: não dá para afirmar se o segundo fator de {1} saiu. Confira rodando de novo: bash selfhost-kit/reset-mfa.sh {1}" "$EMAIL")"
 [ "$contas" != 0 ] || die "$(t "Não existe conta com o e-mail {1}: nada foi removido." "$EMAIL")"
 [ "$fatores" = 0 ] && [ "$sessoes" = 0 ] \
   || die "$(t "A remoção NÃO terminou: restam {1} fator(es) e {2} sessão(ões) de {3}." "$fatores" "$sessoes" "$EMAIL")"
 
 c_grn "$(t "✓ MFA removido e sessões encerradas. {1} entra só com a senha; cadastra um autenticador novo em Configurações › Segurança se quiser." "$EMAIL")"
-c_ylw "$(t "Um acesso já emitido pode valer até expirar (em geral 1 hora). Se suspeitar de invasão, troque também a senha: bash selfhost-kit/reset-password.sh {1}" "$EMAIL")"
+# A database with fn_end_user_sessions also refuses the access already issued.
+if [ "${corta:-}" = 1 ]; then
+  c_ylw "$(t "O acesso já emitido também termina já. Se suspeitar de invasão, troque também a senha: bash selfhost-kit/reset-password.sh {1}" "$EMAIL")"
+else
+  c_ylw "$(t "Um acesso já emitido pode valer até expirar (em geral 1 hora). Se suspeitar de invasão, troque também a senha: bash selfhost-kit/reset-password.sh {1}" "$EMAIL")"
+fi

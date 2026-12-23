@@ -637,6 +637,7 @@ Configúralo en /admin/email y ejecuta bash selfhost-kit/update.sh (se ejecuta a
   ["A remoção NÃO terminou: restam {1} fator(es) e {2} sessão(ões) de {3}."]="La eliminación NO terminó: quedan {1} factor(es) y {2} sesión(es) de {3}."
   ["✓ MFA removido e sessões encerradas. {1} entra só com a senha; cadastra um autenticador novo em Configurações › Segurança se quiser."]="✓ MFA eliminado y sesiones cerradas. {1} entra solo con la contraseña; puede registrar un autenticador nuevo en Configuración › Seguridad."
   ["Um acesso já emitido pode valer até expirar (em geral 1 hora). Se suspeitar de invasão, troque também a senha: bash selfhost-kit/reset-password.sh {1}"]="Un acceso ya emitido puede valer hasta que expire (normalmente 1 hora). Si sospechas una intrusión, cambia también la contraseña: bash selfhost-kit/reset-password.sh {1}"
+  ["O acesso já emitido também termina já. Se suspeitar de invasão, troque também a senha: bash selfhost-kit/reset-password.sh {1}"]="El acceso ya emitido también termina ya. Si sospechas una intrusión, cambia también la contraseña: bash selfhost-kit/reset-password.sh {1}"
   # ── scheduled backup ──
   ["⚠ a cópia diária dos dados NÃO ficou agendada: o crontab recusou a linha. Depois de resolver, rode: bash selfhost-kit/scheduled-backup.sh --install"]="⚠ la copia diaria de los datos NO quedó programada: crontab rechazó la línea. Cuando lo resuelvas, ejecuta: bash selfhost-kit/scheduled-backup.sh --install"
   ["✓ cópia agendada: {1}"]="✓ copia programada: {1}"
@@ -1235,6 +1236,7 @@ Set it up in /admin/email and run bash selfhost-kit/update.sh (it runs even with
   ["A remoção NÃO terminou: restam {1} fator(es) e {2} sessão(ões) de {3}."]="The removal did NOT finish: {1} factor(s) and {2} session(s) of {3} remain."
   ["✓ MFA removido e sessões encerradas. {1} entra só com a senha; cadastra um autenticador novo em Configurações › Segurança se quiser."]="✓ MFA removed and sessions ended. {1} signs in with the password only; a new authenticator can be enrolled in Settings › Security."
   ["Um acesso já emitido pode valer até expirar (em geral 1 hora). Se suspeitar de invasão, troque também a senha: bash selfhost-kit/reset-password.sh {1}"]="Access already issued can last until it expires (usually 1 hour). If you suspect a break-in, change the password too: bash selfhost-kit/reset-password.sh {1}"
+  ["O acesso já emitido também termina já. Se suspeitar de invasão, troque também a senha: bash selfhost-kit/reset-password.sh {1}"]="Access already issued ends now too. If you suspect a break-in, change the password too: bash selfhost-kit/reset-password.sh {1}"
   # ── scheduled backup ──
   ["⚠ a cópia diária dos dados NÃO ficou agendada: o crontab recusou a linha. Depois de resolver, rode: bash selfhost-kit/scheduled-backup.sh --install"]="⚠ the daily copy of your data was NOT scheduled: crontab refused the line. Once fixed, run: bash selfhost-kit/scheduled-backup.sh --install"
   ["✓ cópia agendada: {1}"]="✓ scheduled backup: {1}"

@@ -58,5 +58,11 @@ for tabela in public.mfa_trusted_devices auth.mfa_factors auth.sessions; do
 done
 grep -qF 'Dono@Empresa.example' "$tmp/args" && passa "o e-mail vai como variável do psql" || falha "o e-mail não foi como variável do psql"
 
+# The warning follows what the database can do with access already issued.
+correr '1|0|0|1'
+{ grep -q 'também termina já' <<<"$saida" && ! grep -q '1 hora' <<<"$saida"; } && passa "com fn_end_user_sessions: o acesso termina já" || falha "com a função: aviso errado: $saida"
+correr '1|0|0|0'
+grep -q '1 hora' <<<"$saida" && passa "sem a função: pode valer até 1 hora" || falha "sem a função: aviso errado: $saida"
+
 [ "$FALHAS" = 0 ] || { echo "$FALHAS falha(s)"; exit 1; }
 echo "ok"
