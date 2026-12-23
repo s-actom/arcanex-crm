@@ -2860,7 +2860,7 @@ if [ "${SINGLE_SERVER:-0}" = 1 ]; then
   _recomecar_nota="$(t "(apaga tudo, incluindo esta pasta; para voltar, baixe o CRM de novo)")"
 fi
 # The last screen says what was really scheduled, never "every night" by default.
-if [ -n "$BACKUP_SEM_AGENDA" ] || [ "$(backup_schedule_mode)" = off ]; then
+if [ -n "${BACKUP_SEM_AGENDA:-}" ] || [ "$(backup_schedule_mode)" = off ]; then
   NOTA_DA_COPIA="$(t "(SEM cópias automáticas; para ligar: bash selfhost-kit/scheduled-backup.sh --daily)")"
 else
   NOTA_DA_COPIA="$(t "(cópia agendada no crontab; mudar ou desligar: bash selfhost-kit/scheduled-backup.sh --weekly | --off)")"
@@ -2912,7 +2912,7 @@ $(telemetria_no_banner)
 
 DONE
 
-if [ -n "$BACKUP_SEM_AGENDA" ]; then
+if [ -n "${BACKUP_SEM_AGENDA:-}" ]; then
   c_ylw "$(t "⚠ NÃO há cópias automáticas dos dados. Resolva o que o aviso acima diz e rode: bash selfhost-kit/scheduled-backup.sh --install")"
   # The installation is complete and up: the recovery screen of the EXIT trap
   # (which tells how to wipe the database) must not follow this exit.
