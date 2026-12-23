@@ -55,6 +55,7 @@ function casaOr(linha: Linha, filtro: string): boolean {
     const valor = resto.join(".");
     if (op === "is" && valor === "null") return linha[coluna!] === null;
     if (op === "eq") return linha[coluna!] === valor;
+    if (op === "neq") return linha[coluna!] !== valor;
     throw new Error(`termo não suportado pelo dublê: ${termo}`);
   });
 }

@@ -35,6 +35,7 @@ import { audit } from "@/lib/audit";
 import { avisoVisivelPara, PAPEL_MINIMO_DA_CENTRAL } from "@/lib/ai/inbox-destino";
 import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { REF_DA_DUVIDA_DE_SAIDA } from "@/lib/opt-out/revisao";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -65,6 +66,9 @@ export async function POST(): Promise<Response> {
     .eq("organization_id", org.orgId)
     // Só o que ESTA pessoa vê: o aviso pessoal do colega (0689) não é dela para resolver.
     .or(avisoVisivelPara(authUser.id))
+    // A possible opt-out holds every automated send until someone reads that conversation:
+    // it is decided one by one, never in bulk, whatever the role.
+    .or(`ref_kind.is.null,ref_kind.neq.${REF_DA_DUVIDA_DE_SAIDA}`)
     .eq("status", "open")
     .select("id");
   if (error) {
