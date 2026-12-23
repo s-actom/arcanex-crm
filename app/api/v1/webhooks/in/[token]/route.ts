@@ -407,6 +407,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
      * existe para os cards antigos, e o segundo é jsonb de terceiros.
      */
     webhookSourceId: string | null;
+    status: string | null;
     title: string | null;
     customFields: Record<string, unknown>;
     pipelineId: string;
@@ -414,10 +415,11 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   };
 
   const COLUNAS_DO_CARD_POR_ID =
-    "id, contact_id, webhook_source_id, title, custom_fields, pipeline_id, stage_id";
+    "id, contact_id, webhook_source_id, title, custom_fields, pipeline_id, stage_id, status";
   const montarCardPorId = (data: Record<string, unknown>): LeadExistente => ({
     id: data.id as string,
     contactId: (data.contact_id as string | null) ?? null,
+    status: (data.status as string | null) ?? null,
     webhookSourceId: (data.webhook_source_id as string | null) ?? null,
     title: (data.title as string | null) ?? null,
     customFields: (data.custom_fields as Record<string, unknown> | null) ?? {},
@@ -813,7 +815,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     // o nome do comprador não o substitui (lote O da triagem do #4906).
     const tituloMudou =
       !respondiMapped && !hotmartMapped && !!mapped.name && mapped.name !== lead.title;
-    const etapaAlvo = hotmartSoAtualiza
+    // A won sale keeps its column on a resend too: moving it could reopen it.
+    const etapaAlvo = hotmartSoAtualiza || lead.status === "won"
       ? null
       : await etapaAlvoDoEnvio(
           admin,
@@ -1377,7 +1380,10 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   if (
     cardAberto &&
     daFonteOuDeNenhuma &&
-    (!externalId || !cardAberto.external_id || cardAberto.external_id === externalId)
+    (!externalId || !cardAberto.external_id || cardAberto.external_id === externalId) &&
+    // Another order id while the previous order is in fulfilment is a second purchase:
+    // it opens its own deal and leaves that order as it is.
+    !(cardAberto.status === "won" && externalId && cardAberto.external_id !== externalId)
   ) {
     /**
      * O `external_id` DO ENVIO VAI PARA O CARD ADOTADO (#3357).
