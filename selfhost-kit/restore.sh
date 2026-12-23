@@ -35,6 +35,18 @@ DUMP="${1:-}"
 tomar_trava_de_atualizacao \
   || die "Já há uma atualização ou outra restauração em andamento nesta instalação: nada foi alterado. Espere terminar e rode este comando de novo."
 
+# And the backup's own lock: a scheduled copy must not read a half-rebuilt
+# database, and a restore does not start over a running copy. flock is released
+# by the kernel, so a dead process never blocks. Without flock (no util-linux)
+# only the pending-access mark protects, which backup.sh also reads.
+if command -v flock >/dev/null 2>&1; then
+  pasta_dos_backups="${BACKUP_DIR:-$PROJECT_DIR/backups}"
+  ( umask 077; mkdir -p "$pasta_dos_backups" ) && exec 7>>"$pasta_dos_backups/.backup.lock" \
+    || die "Não consegui abrir a trava dos backups em $pasta_dos_backups: nada foi alterado."
+  flock -w "${RESTORE_ESPERA_BACKUP:-600}" 7 \
+    || die "Há um backup em curso nesta instalação: nada foi alterado. Espere terminar e rode este comando de novo."
+fi
+
 # Confira os arquivos ANTES de escrever no banco ou limpar um volume. Descobrir
 # um .tgz cortado só no `tar xzf` já teria apagado as sessões/anexos anteriores;
 # e, com o banco restaurado, a guarda de banco vazio impediria repetir o script.

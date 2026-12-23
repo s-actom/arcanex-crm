@@ -152,13 +152,7 @@ PAR_LIGADO_AGORA=""
 completar_par_vapid .env
 
 # ── 0++. O consentimento de telemetria de quem já disse "sim" (#4936) ───────
-# Antes desta versão, o "sim" do install.sh virava `SENTRY_DSN=""` no .env. A
-# partir dela, vazio significa DESLIGADO e o aceite é `SENTRY_DSN=comunidade`.
-# Converter aqui é o que impede a atualização de apagar, em silêncio, o
-# consentimento de quem já havia aceitado — e sem pedir edição manual do .env,
-# que a doutrina de empacotamento proíbe (docs/doctrine/packaging.md).
-# Fica junto do par VAPID, ANTES das saídas de "nada a atualizar": aquelas saem
-# do script sem passar pelo `up -d`, e a conversão precisa ter acontecido.
+# No-op since an empty SENTRY_DSN stays empty (telemetry off); see _common.sh.
 migrar_consentimento_de_telemetria .env
 subir_para_ler_o_par() {
   [ -n "$PAR_VAPID_CRIADO" ] || return 0
@@ -390,7 +384,7 @@ if [ -z "$SKIP_BACKUP" ]; then
   # outro está fazendo": este backup é a rede de segurança DESTA atualização, e
   # seguir sem ele seria pior que esperar o outro terminar. A trava é do
   # backup.sh; aqui só se diz que ela pode ser esperada.
-  if BACKUP_ESPERA_LOCK=300 bash "$KIT_DIR/backup.sh"; then
+  if BACKUP_COM_ACESSO_PENDENTE=1 BACKUP_ESPERA_LOCK=300 bash "$KIT_DIR/backup.sh"; then
     c_grn "✓ backup feito. Ele só volta num banco VAZIO, não por cima deste (restore.sh; ver selfhost-kit/README.md)."
   else
     if [ -n "${ARCANEX_AGENT_REPORT:-}" ] || [ ! -t 0 ]; then

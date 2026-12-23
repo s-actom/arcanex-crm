@@ -124,40 +124,23 @@ describe("a atualização preserva o consentimento de quem já havia aceitado", 
     expect(saidaNadaAAtualizar).toBeGreaterThan(chamada);
   });
 
-  it("gravar_imagens converte, porque é ela que o update.sh ANTIGO chama", () => {
-    // Quem atualiza roda o corpo do update.sh da versão que já tem: ele relê o
-    // kit e chama `gravar_imagens`, mas não conhece a chamada nova do corpo.
-    // A conversão precisa estar dentro dela para valer já nesta atualização.
-    const env = 'VAPID_PUBLIC_KEY="pub"\nVAPID_PRIVATE_KEY="priv"\nSENTRY_DSN=""\n';
-    const saida = migrar(env, 'gravar_imagens "$1" 9.9.9');
-    expect(valorDeSentryDsn(saida)).toBe("comunidade");
-    expect(saida).toMatch(/^APP_IMAGE=.*:9\.9\.9$/m);
+  it("an empty SENTRY_DSN stays empty: the app reads it as telemetry off and rejects `comunidade`", () => {
+    for (const env of ['APP_NAME="Loja"\nSENTRY_DSN=""\n', "SENTRY_DSN=\n", 'export SENTRY_DSN=""\n']) {
+      expect(migrar(env)).toBe(env);
+    }
+    const viaUpdate = 'VAPID_PUBLIC_KEY="pub"\nVAPID_PRIVATE_KEY="priv"\nSENTRY_DSN=""\n';
+    expect(valorDeSentryDsn(migrar(viaUpdate, 'gravar_imagens "$1" 9.9.9'))).toBe("");
   });
 
-  it("converte SENTRY_DSN vazio (o 'sim' da versão anterior) para o token", () => {
-    expect(valorDeSentryDsn(migrar('APP_NAME="Loja"\nSENTRY_DSN=""\n'))).toBe("comunidade");
-    // Sem aspas: foi assim que o template antigo documentava o aceite.
-    expect(valorDeSentryDsn(migrar("SENTRY_DSN=\n"))).toBe("comunidade");
-    // `export` e aspas simples são as formas que o Compose também lê.
-    expect(valorDeSentryDsn(migrar('export SENTRY_DSN=""\n'))).toBe("comunidade");
-    expect(valorDeSentryDsn(migrar("SENTRY_DSN=''\n"))).toBe("comunidade");
-  });
-
-  it("não toca em quem desligou, em quem apontou o próprio Sentry nem em quem nunca decidiu", () => {
-    expect(valorDeSentryDsn(migrar("SENTRY_DSN=off\n"))).toBe("off");
-    expect(valorDeSentryDsn(migrar('SENTRY_DSN="off"\n'))).toBe("off");
-    const proprio = "https://abc123@o0.ingest.sentry.io/42";
-    expect(valorDeSentryDsn(migrar(`SENTRY_DSN=${proprio}\n`))).toBe(proprio);
-    // Chave ausente = nunca decidiu. Gravá-la seria consentir por alguém.
-    const semChave = 'APP_NAME="Loja"\nOWNER_EMAIL=a@b.c\n';
-    expect(migrar(semChave)).toBe(semChave);
-  });
-
-  it("não deixa a chave duplicada nem mexe no resto do .env", () => {
-    const saida = migrar('APP_NAME="Loja"\nSENTRY_DSN=""\nINTERNAL_SECRET=abc\n');
-    expect(saida.match(/^SENTRY_DSN=/gm)).toHaveLength(1);
-    expect(saida).toContain('APP_NAME="Loja"');
-    expect(saida).toContain("INTERNAL_SECRET=abc");
+  it("leaves what is already written alone: `comunidade`, `off`, an own DSN, no key", () => {
+    for (const env of [
+      "SENTRY_DSN=comunidade\n",
+      "SENTRY_DSN=off\n",
+      "SENTRY_DSN=https://abc123@o0.ingest.sentry.io/42\n",
+      'APP_NAME="Loja"\n',
+    ]) {
+      expect(migrar(env)).toBe(env);
+    }
   });
 
   it("a linha comentada do template não é a chave declarada", () => {
@@ -166,62 +149,7 @@ describe("a atualização preserva o consentimento de quem já havia aceitado", 
   });
 });
 
-/**
- * Roda a conversão VÁRIAS vezes na MESMA pasta, como atualizações seguidas da
- * mesma instalação. Entre uma passada e outra, `editar` faz o que a pessoa
- * faria à mão no `.env`.
- */
-function migrarEmSequencia(
-  inicial: string,
-  passos: Array<(atual: string) => string>,
-  marcaAntes = false,
-): string[] {
-  const dir = mkdtempSync(join(tmpdir(), "telemetria-4948-"));
-  const env = join(dir, ".env");
-  writeFileSync(env, inicial);
-  if (marcaAntes) writeFileSync(join(dir, ".env.consentimento-de-telemetria"), "# marca\n");
-  const rodar = () =>
-    execFileSync(
-      "bash",
-      ["-c", 'source selfhost-kit/_common.sh; migrar_consentimento_de_telemetria "$1"', "_", env],
-      { cwd: RAIZ, stdio: "pipe", timeout: 60_000 },
-    );
-  try {
-    const saidas: string[] = [];
-    rodar();
-    saidas.push(readFileSync(env, "utf8"));
-    for (const editar of passos) {
-      writeFileSync(env, editar(readFileSync(env, "utf8")));
-      rodar();
-      saidas.push(readFileSync(env, "utf8"));
-    }
-    return saidas;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-const esvaziar = (t: string) => t.replace(/^SENTRY_DSN=.*$/m, "SENTRY_DSN=");
-
-describe("a conversão acontece uma vez só por instalação (#4948)", () => {
-  it("quem esvazia a chave DEPOIS da conversão continua desligado na atualização seguinte", () => {
-    const [primeira, segunda] = migrarEmSequencia('SENTRY_DSN=""\n', [esvaziar]);
-    expect(valorDeSentryDsn(primeira ?? "")).toBe("comunidade");
-    // Vazio agora é "desligado": religar aqui seria consentir pela pessoa.
-    expect(valorDeSentryDsn(segunda ?? "")).toBe("");
-  });
-
-  it("a primeira passada marca mesmo sem converter: quem estava em off e esvazia depois não é religado", () => {
-    const [primeira, segunda] = migrarEmSequencia("SENTRY_DSN=off\n", [esvaziar]);
-    expect(valorDeSentryDsn(primeira ?? "")).toBe("off");
-    expect(valorDeSentryDsn(segunda ?? "")).toBe("");
-  });
-
-  it("instalação feita pelo install.sh novo (com a marca) e chave vazia nunca é convertida", () => {
-    const [unica] = migrarEmSequencia("SENTRY_DSN=\n", [], true);
-    expect(valorDeSentryDsn(unica ?? "")).toBe("");
-  });
-
+describe("a marca do install.sh", () => {
   it("o install.sh cria a marca logo depois de escrever o .env", () => {
     const linhas = install.split("\n");
     const fecho = linhas.findIndex((l) => l.trim() === "} > .env");

@@ -3810,70 +3810,15 @@ marcar_consentimento_de_telemetria() {
   ( umask 077; printf '%s\n' "# Gerado pelo kit (#4948): a conversão do consentimento de telemetria já rodou nesta instalação. Não apague." > "$1" ) 2>/dev/null || true
 }
 
-# migrar_consentimento_de_telemetria [envfile] — usada pelo update.sh (#4936).
+# migrar_consentimento_de_telemetria [envfile] — kept as a no-op for update.sh.
 #
-# Antes desta versão, `SENTRY_DSN` VAZIO significava "aceito o Sentry do
-# projeto": era o que o install.sh gravava quando a pessoa respondia "sim".
-# Agora vazio significa DESLIGADO e o aceite é o token `comunidade`
-# (lib/sentry/dsn.ts). Sem esta conversão, quem já havia aceitado perderia a
-# telemetria em silêncio depois de atualizar — e o remédio seria editar o `.env`
-# à mão, que a doutrina de empacotamento proíbe exigir.
-#
-# Converte SÓ a chave DECLARADA e VAZIA. Três casos ficam intocados:
-#   - chave ausente: quem nunca decidiu; ausência já é "desligado", e gravá-la
-#     seria consentir por alguém;
-#   - `off`/`false`/`0`: escolha escrita de quem não quer telemetria;
-#   - um DSN literal: quem aponta para o próprio Sentry.
-# Sempre devolve 0: telemetria não derruba atualização. Deixa
-# TELEMETRIA_CONVERTIDA=1 quando converter (o `up -d` de lá já recria o app com
-# o `.env` novo, então não há nada a reiniciar por conta disto).
+# It used to turn an empty `SENTRY_DSN` into `comunidade`, a token this product
+# rejects (lib/sentry/dsn.ts): empty means telemetry off and stays empty. An
+# installation that already has `comunidade` written keeps it, and the app treats
+# it as off. The name stays because the update.sh of an older version calls it
+# after re-reading this file.
 migrar_consentimento_de_telemetria() {
-  local envfile="${1:-.env}" declarado tmp marca
   TELEMETRIA_CONVERTIDA=""
-  [ -f "$envfile" ] || return 0
-  # UMA VEZ por instalação (#4948). Depois desta versão, vazio é "desligado": quem
-  # esvazia a chave de propósito, ou o `install.sh --yes` com SENTRY_DSN vazio no
-  # ambiente, não pode ser religado pela atualização seguinte. A marca fica num
-  # arquivo ao lado (o nome casa com `.env*`, como o `.env.cron-drain`, e o
-  # `.gitignore` já o deixa de fora), para não mexer no `.env` de quem nunca
-  # decidiu. O install.sh novo a cria: instalação nova nunca é convertida.
-  marca="$(dirname -- "$envfile")/.env.consentimento-de-telemetria"
-  [ -e "$marca" ] && return 0
-  # `export ` e recuo no começo da linha: o Compose lê as duas formas, então
-  # elas também contam como a chave declarada (mesma régua do `completar_par_vapid`).
-  declarado="$(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?SENTRY_DSN=//p' "$envfile" 2>/dev/null | tail -1 | tr -d "\"' \t\r")"
-  if [ -n "$declarado" ]; then
-    marcar_consentimento_de_telemetria "$marca"
-    return 0
-  fi
-  if ! grep -qE '^[[:space:]]*(export[[:space:]]+)?SENTRY_DSN=' "$envfile" 2>/dev/null; then
-    marcar_consentimento_de_telemetria "$marca"
-    return 0
-  fi
-  if [ ! -w "$envfile" ]; then
-    # Montagem somente-leitura ou permissão errada: quem opera precisa saber que
-    # a conversão NÃO aconteceu, senão a telemetria some sem explicação.
-    c_ylw "$(t "  ⚠ Não converti o consentimento de telemetria: não consigo escrever no .env. Confira a permissão do arquivo e rode a atualização de novo.")"
-    return 0
-  fi
-
-  # Escrita atômica, como no `set_env_var`: o tmp nasce 600 e o `mv` troca o
-  # arquivo de uma vez, para uma queda no meio não deixar `.env` pela metade.
-  tmp="${envfile}.tmp.$$"
-  if ! ( umask 077
-         { { grep -vE '^[[:space:]]*(export[[:space:]]+)?SENTRY_DSN=' "$envfile" || true; } \
-           && printf 'SENTRY_DSN=%s\n' "comunidade"; } > "$tmp" ) \
-     || ! chmod 600 "$tmp" || ! mv "$tmp" "$envfile"; then
-    rm -f "$tmp"
-    c_ylw "$(t "  ⚠ Não converti o consentimento de telemetria no .env; a telemetria segue como estava. Para converter à mão: SENTRY_DSN=comunidade.")"
-    return 0
-  fi
-  # O ambiente também: o `load_env` já exportou o vazio, e é dele que o Compose
-  # lê o que interpola.
-  SENTRY_DSN="comunidade"; export SENTRY_DSN
-  TELEMETRIA_CONVERTIDA=1
-  marcar_consentimento_de_telemetria "$marca"
-  c_grn "$(t "✓ consentimento de telemetria preservado: o .env passou de SENTRY_DSN vazio para SENTRY_DSN=comunidade (vazio agora significa desligado; vale no próximo reinício do app)")"
 }
 
 # completar_par_vapid [envfile] — usada pelo install.sh (depois de escrever o
@@ -4831,7 +4776,7 @@ EOF
 # ── Retenção de backup ──────────────────────────────────────────────────────
 
 podar_backups() {  # podar_backups <diretório> <manter por tipo>
-  local dir="${1:-}" manter="${2:-14}" glob total apagados=0 i
+  local dir="${1:-}" manter="${2:-14}" glob total apagados=0 i f fim inteiro
   local -a lista
   [ -n "$dir" ] || return 0
   case "$manter" in
@@ -4843,11 +4788,21 @@ podar_backups() {  # podar_backups <diretório> <manter por tipo>
   for glob in 'db-*.sql.gz' 'waha-*.tgz' 'storage-*.tgz'; do
     lista=()
     mapfile -t lista < <(ls -1t -- "$dir"/$glob 2>/dev/null || true)
+    # The newest database dump that reached its end is never deleted, even with
+    # newer broken files around it.
+    inteiro=""
+    if [ "$glob" = 'db-*.sql.gz' ]; then
+      for f in ${lista[@]+"${lista[@]}"}; do
+        fim="$(gunzip -c "$f" 2>/dev/null | tail -n 5)" || continue
+        case "$fim" in *'-- arcanex-acl: fim'*|*'PostgreSQL database dump complete'*) inteiro="$f"; break ;; esac
+      done
+    fi
     total=${#lista[@]}
     [ "$total" -gt "$manter" ] || continue
     # `ls -1t` já vem do mais novo para o mais antigo: o que passa do limite é
     # o mais ANTIGO, e é ele que sai primeiro.
     for (( i = manter; i < total; i++ )); do
+      [ "${lista[$i]}" != "$inteiro" ] || continue
       if rm -f -- "${lista[$i]}"; then
         apagados=$(( apagados + 1 ))
         c_dim "  apagado: ${lista[$i]##*/}"
