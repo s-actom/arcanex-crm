@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { recusasDoEnvio, type EnvioDoTurno } from "../helpers/recusas-do-envio";
 import pg from "pg";
 
 import type * as InboundTurn from "@/lib/agent-engine/agent/inbound-turn";
@@ -183,7 +184,8 @@ function deps(roteiro: Resposta[], modo: Modo | undefined): InboundTurn.InboundT
     channel: () =>
       ({
         channel: "captura",
-        send: async (i: { body: string; seq: number }) => {
+        send: async (i: { body: string; seq: number } & EnvioDoTurno) => {
+          await recusasDoEnvio(pool, i);
           enviados.push(i.body);
           ordens.push(i.seq);
           return { kind: "sent" as const, idempotencyKey: `k${enviados.length}`, messageId: `m${enviados.length}` };
@@ -402,7 +404,7 @@ describe("knob 'on' — a TRAVA: envio que anuncia ação que falta não para o 
     // encerra em texto sem ter mandado nada, e o turno mudo ganha a UMA
     // correção de sempre — a 4ª chamada. A trava não é o que segura este caso.
     // Nothing reached the customer, so a person takes over (A11); its notice (seq 0) is all that leaves.
-    expect(enviados.filter((_, k) => ordens[k] !== 0), "a promessa antes do agendamento passou pela cadeia").toHaveLength(0);
+    expect(ordens, "a promessa antes do agendamento passou pela cadeia").toEqual([0]);
     expect(chamadasComFerramentas).toBe(4);
   });
 

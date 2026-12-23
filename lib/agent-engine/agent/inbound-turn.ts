@@ -2978,6 +2978,8 @@ export async function runAgentTurn(
             conversationId: input.conversationId,
             channelSessionId: input.channelSessionId,
             jobId: job.id,
+            // Without the claim the send guard refuses every notice of a live turn.
+            jobClaim: claimOfJob(job),
           },
           {
             // A FRASE muda com a causa: o teto de gasto e a assinatura caída não

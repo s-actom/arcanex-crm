@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { recusasDoEnvio, type EnvioDoTurno } from "../helpers/recusas-do-envio";
 import pg from "pg";
 
 import type * as InboundTurn from "@/lib/agent-engine/agent/inbound-turn";
@@ -306,7 +307,8 @@ function deps(roteiro: Passo[], c: Cenario): InboundTurn.InboundTurnDeps {
     channel: () =>
       ({
         channel: "captura",
-        send: async (envio: { body: string; seq: number }): Promise<ChannelSendResult> => {
+        send: async (envio: { body: string; seq: number } & EnvioDoTurno): Promise<ChannelSendResult> => {
+          await recusasDoEnvio(pool, envio);
           passos.push("sai para o cliente");
           corpos.push(envio.body);
           ordens.push(envio.seq);
@@ -511,7 +513,7 @@ describe("a ferramenta rodou?", () => {
     await responder([[envia(VOU_VER)]]);
     expect(envios).toEqual([SEM_FERRAMENTA]);
     // Nothing the model wrote left; the handover notice (seq 0) is the only thing that may.
-    expect(corpos.filter((_, k) => ordens[k] !== 0)).toEqual([]);
+    expect(ordens).toEqual([0]);
   });
 
   it.each(AS_DE_AGENDA)("%s libera a promessa para o resto do turno", async (ferramenta) => {

@@ -11,6 +11,7 @@ import type { LogFields, Logger } from "@/lib/agent-engine/obs/logger";
 import type * as Modulos from "@/lib/instalacao/modulos";
 import type * as Fronteira from "@/lib/atendimento/fronteira-server";
 import type { ChannelSendResult } from "@/lib/agent-engine/channel-adapter";
+import { recusasDoEnvio, type EnvioDoTurno } from "../helpers/recusas-do-envio";
 
 /**
  * OS EFEITOS PERSISTENTES DO FIM DO TURNO, pelo handler real e pelo banco real.
@@ -301,8 +302,9 @@ function deps(c: Cenario): InboundTurn.InboundTurnDeps {
     channel: () =>
       ({
         channel: "captura",
-        send: async (envio: { body: string; seq: number }) => {
+        send: async (envio: { body: string; seq: number } & EnvioDoTurno) => {
           ordens.push(envio.seq);
+          await recusasDoEnvio(pool, envio);
           const desfecho = await (c.canal ?? saiu)();
           if (desfecho.kind === "sent") corpos.push(envio.body);
           return desfecho;
@@ -1293,8 +1295,8 @@ describe("a correção que TENTOU enviar e não conseguiu é falha, não silênc
   ])("%s: a equipe é avisada", async (_nome, tentativa) => {
     await responder({ oficial: true, passos: [texto("solto"), tentativa(), texto("ok")] });
     expect(registro("warn", DE_NOVO)).toBeDefined();
-    // Nothing the model wrote left; the handover notice (seq 0) is the only thing that may.
-    expect(ordens.filter((s) => s !== 0)).toEqual([]);
+    // Nothing the model wrote left: only the handover notice (seq 0) reaches the customer.
+    expect(ordens).toEqual([0]);
     expect(await falhas()).toHaveLength(1);
   });
 
@@ -1316,8 +1318,8 @@ describe("a correção que TENTOU enviar e não conseguiu é falha, não silênc
   it("#5762 a correção que só escreve texto, sem enviar nem declarar, é falha", async () => {
     await responder({ oficial: true, passos: [texto("solto"), texto("nada a dizer")] });
     expect(registro("warn", DE_NOVO)).toBeDefined();
-    // Nothing the model wrote left; the handover notice (seq 0) is the only thing that may.
-    expect(ordens.filter((s) => s !== 0)).toEqual([]);
+    // Nothing the model wrote left: only the handover notice (seq 0) reaches the customer.
+    expect(ordens).toEqual([0]);
     const avisos = await falhas();
     expect(avisos).toHaveLength(1);
     expect(avisos[0]!.body).toContain("sem declarar uma decisão válida");
@@ -1519,8 +1521,8 @@ describe("a equipe resolve o caso no meio do turno", () => {
 
   it("controle: sem caso nenhum no turno, a mesma promessa é vetada", async () => {
     await responder({ semPassagem: true, passos: [dizer(OUTRA_PROMESSA), texto("ok"), texto("ok")] });
-    // Nothing the model wrote left; the handover notice (seq 0) is the only thing that may.
-    expect(ordens.filter((s) => s !== 0)).toEqual([]);
+    // Nothing the model wrote left: only the handover notice (seq 0) reaches the customer.
+    expect(ordens).toEqual([0]);
     expect(resultados()).toContain("case_promise_without_case");
   });
 
@@ -1550,8 +1552,8 @@ describe("a equipe resolve o caso no meio do turno", () => {
 
   it("o turno que termina sem mensagem não abre um segundo caso", async () => {
     await responder({ semPassagem: true, passos: [ABRIR, resolvidoAntesDe(cortado("e então")), texto("nada a dizer")] });
-    // Nothing the model wrote left; the handover notice (seq 0) is the only thing that may.
-    expect(ordens.filter((s) => s !== 0)).toEqual([]);
+    // Nothing the model wrote left: only the handover notice (seq 0) reaches the customer.
+    expect(ordens).toEqual([0]);
     expect(registros.some((x) => /sem nenhuma mensagem entregue/.test(x.msg)), "chegou à falha terminal").toBe(true);
     expect((await casos()).map((c) => c.status)).toEqual(["resolved"]);
   });
@@ -1772,8 +1774,8 @@ describe("o veto que ensina: a 1ª tentativa volta ao modelo, a insistência tem
     ["cliente acusado de mandar mensagem vazia", "A sua mensagem chegou vazia, pode repetir?", "false_empty_inbound"],
   ])("%s: uma vez não sai, duas vezes sai", async (_nome, frase, codigo) => {
     await responder({ passos: [dizer(frase), texto("ok")] });
-    // Nothing the model wrote left; the handover notice (seq 0) is the only thing that may.
-    expect(ordens.filter((s) => s !== 0)).toEqual([]);
+    // Nothing the model wrote left: only the handover notice (seq 0) reaches the customer.
+    expect(ordens).toEqual([0]);
     // Nothing reached the customer, so a person has the conversation (A11): give it back to the AI.
     await pool.query("update contacts set force_human = false where organization_id = $1", [ORG]);
     await pool.query("update conversations set bot_silenced_until = null, status = 'ai_handling' where organization_id = $1", [ORG]);
