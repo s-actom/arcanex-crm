@@ -32,6 +32,7 @@ import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { extractBearer } from "@/lib/mcp/auth";
 import { CHANNEL_PROVIDER_SOCIAL, CHANNEL_PROVIDER_WAHA } from "@/lib/channels/capabilities";
 import { BOT_CHANNEL_PROVIDER, desligarRoboNoFornecedor } from "@/lib/channels/bot/connect";
+import { isRestricted } from "@/lib/contacts/session-sees";
 import { PARTNER_CHANNEL_PROVIDER, desfazerNoProvedor } from "@/lib/channels/connect";
 import { resolverSaudeDaConexaoRemovida } from "@/lib/channels/health";
 import { sincronizarAvisoDePausa } from "@/lib/channels/central-de-pausa";
@@ -192,7 +193,10 @@ export async function GET(
   if (!activeOrg) return fail("forbidden_tenant", "Nenhuma organização ativa.", 403, { requestId });
 
   const supabase = await createClient();
-  return responderGet(supabase, activeOrg.orgId, user, requestId, id, req);
+  // The preflight counts every conversation on the channel: not for a seller the option restricts.
+  // Deleting a channel is admin-only, so such a seller never needs it.
+  const semImpacto = await isRestricted({ organizationId: activeOrg.orgId, role: activeOrg.role });
+  return responderGet(supabase, activeOrg.orgId, user, requestId, id, req, false, semImpacto);
 }
 
 async function responderGet(
@@ -203,6 +207,7 @@ async function responderGet(
   id: string,
   req: NextRequest,
   soLeitura = false,
+  semImpacto = false,
 ): Promise<Response> {
   const { data: session } = await db
     .from("channel_sessions")
@@ -213,7 +218,7 @@ async function responderGet(
   if (!session) return fail("not_found", "Canal não encontrado.", 404, { requestId });
 
   const impact =
-    req.nextUrl.searchParams.get("impact") === "1"
+    !semImpacto && req.nextUrl.searchParams.get("impact") === "1"
       ? await loadDeletionImpact(organizationId, id)
       : null;
   const comImpacto = <T extends object>(corpo: T): T & { deletion_impact?: ChannelDeletionImpact } =>

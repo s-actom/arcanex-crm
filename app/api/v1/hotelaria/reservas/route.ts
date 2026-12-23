@@ -217,7 +217,9 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   // Service role: a organização é a PRIMEIRA cláusula, sempre.
   const crescente = f.ordem === "chegada";
-  let consulta = admin
+  // A signed-in caller reads under the database's own rules, so hidden contacts' bookings are
+  // gone before the page is cut. A token keeps the service client.
+  let consulta = (authz.via === "session" ? authz.supabase : admin)
     .from("hotelaria_reservas")
     .select(COLUNAS_DA_RESERVA)
     .eq("organization_id", organizationId)
