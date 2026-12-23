@@ -77,3 +77,12 @@ describe("papel mínimo por tabela", () => {
       .toBe("push_subscriptions");
   });
 });
+
+describe("o papel mínimo é perguntado uma vez por instrução (9834)", () => {
+  it("nenhuma política `papel_minimo_*` chama `fn_role_at_least` por linha", () => {
+    const porLinha = `select coalesce(string_agg(tablename || '.' || policyname, ', ' order by 1), '') from pg_policies
+      where schemaname = 'public' and policyname like 'papel\\_minimo\\_%'
+        and coalesce(qual, '') || coalesce(with_check, '') ~ 'fn_role_at_least\\(organization_id'`;
+    expect(sql(`${porLinha};`).trim()).toBe("");
+  });
+});
