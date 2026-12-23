@@ -84,7 +84,7 @@ export function FormularioDoPercentualDeIndicacao({
         )}
         <p className="text-xs text-muted-foreground">
           {t(
-            "Percentual inteiro de 0 a 100, sobre o preço do plano pago. Vale para a instalação inteira e para os dois painéis de indicação. Sem valor gravado, vale 20%.",
+            "Percentual inteiro de 0 a 100, sobre o preço do plano pago. Vale para a instalação inteira e para os dois painéis de indicação. Sem valor gravado, vale 0%.",
           )}
         </p>
         <p className="text-xs text-muted-foreground">

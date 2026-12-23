@@ -2,7 +2,8 @@
  * A comissão de indicação da INSTALAÇÃO (#6442, saída 1).
  *
  * O que este arquivo prende:
- *   - sem valor gravado (ou com valor inválido), vale o padrão de 20% — 2000 bps;
+ *   - sem valor gravado (ou com valor inválido), vale o padrão de fábrica de 0% (ninguém decidiu uma comissão);
+ *   - quem gravou um percentual na tela conserva-o;
  *   - gravar 15 persiste a chave em `platform_config` e a leitura seguinte
  *     devolve 15% / 1500 bps;
  *   - só vale o que a TELA gravou: o mesmo nome no `.env` não muda a comissão;
@@ -50,27 +51,27 @@ beforeEach(() => {
   banco.gravacoes = [];
 });
 
-describe("percentual de comissão de indicação — o padrão é 20%", () => {
-  it("⭐ instalação sem a chave em platform_config vale 20% (2000 bps)", async () => {
-    expect(await lerPercentualDeIndicacao()).toEqual({ percentual: 20, bps: 2000 });
+describe("percentual de comissão de indicação — o padrão de fábrica é 0%", () => {
+  it("⭐ instalação sem a chave em platform_config vale 0% (0 bps)", async () => {
+    expect(await lerPercentualDeIndicacao()).toEqual({ percentual: 0, bps: 0 });
   });
 
-  it("⭐ valor inválido gravado à mão (fora da faixa, fração, texto, vazio) volta a 20%", async () => {
+  it("⭐ valor inválido gravado à mão (fora da faixa, fração, texto, vazio) volta a 0%", async () => {
     for (const invalido of ["101", "-1", "12.5", "quinze", "", " 15", "1e1"]) {
       valores.set(CHAVE, doBanco(invalido));
-      expect(await lerPercentualDeIndicacao(), JSON.stringify(invalido)).toEqual({ percentual: 20, bps: 2000 });
+      expect(await lerPercentualDeIndicacao(), JSON.stringify(invalido)).toEqual({ percentual: 0, bps: 0 });
     }
   });
 
   it("⭐ o mesmo nome no .env não vale: só a tela muda a comissão", async () => {
     valores.set(CHAVE, { valor: "15", fonte: "ambiente" });
-    expect(await lerPercentualDeIndicacao()).toEqual({ percentual: 20, bps: 2000 });
+    expect(await lerPercentualDeIndicacao()).toEqual({ percentual: 0, bps: 0 });
   });
 
-  it("banco mudo na leitura: 20%, nunca um número inventado", async () => {
+  it("banco mudo na leitura: 0%, nunca um número inventado", async () => {
     // `valorDaInstalacao` com o banco fora do ar cai no `.env` ou em `ausente`.
     valores.set(CHAVE, { valor: null, fonte: "ausente" });
-    expect(await lerPercentualDeIndicacao()).toEqual({ percentual: 20, bps: 2000 });
+    expect(await lerPercentualDeIndicacao()).toEqual({ percentual: 0, bps: 0 });
   });
 
   it("converte percentual em bps (inteiro 0..100) e recusa o resto", () => {
@@ -81,7 +82,7 @@ describe("percentual de comissão de indicação — o padrão é 20%", () => {
     expect(percentualDeIndicacaoValido("15")).toBeNull();
     expect(bpsDoPercentual(15)).toBe(1500);
     expect(bpsDoPercentual(0)).toBe(0);
-    expect(bpsDoPercentual(null)).toBe(2000);
+    expect(bpsDoPercentual(null)).toBe(0);
   });
 });
 
