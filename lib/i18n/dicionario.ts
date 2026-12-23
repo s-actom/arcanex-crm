@@ -56,6 +56,7 @@ import { TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP } from "./midia-do-passo-do-followup"
 import { TEXTOS_VETOS_DA_PREVIA } from "./vetos-da-previa";
 import { TEXTOS_ASSISTENTES_CANVAS } from "./assistentes-canvas";
 import { TEXTOS_PAREAMENTO_DE_VOZ } from "./pareamento-de-voz";
+import { TEXTOS_RECADOS } from "./recados";
 
 /** `pt-BR` não aparece: é a chave. Só o que DIFERE precisa de linha. */
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
@@ -103,15 +104,15 @@ export const DICIONARIO: Traducoes = {
   "Total de vendas": { es: "Total de ventas" },
   "venda(s) sem valor preenchido: contam em Vendas, mas não no valor.": { es: "venta(s) sin importe indicado: cuentan como ventas, pero no en el importe." },
   "Fuso:": { es: "Zona horaria:" },
-  "O funil conta contatos com conversa nova até o negócio ganho. O cartão soma as vendas registradas desses contatos e os ganhos sem venda registrada. Não representa receita recebida.": { es: "El embudo cuenta los contactos con una conversación nueva hasta la oportunidad ganada. La tarjeta suma las ventas registradas de esos contactos y las oportunidades ganadas sin venta registrada. No representa ingresos cobrados." },
+  "O funil mostra em que etapa estão hoje os negócios dos contatos com conversa nova no período. O cartão de vendas soma as vendas registradas desses contatos e os ganhos sem venda registrada. Não representa receita recebida.": { es: "El embudo muestra en qué etapa están hoy las oportunidades de los contactos con una conversación nueva en el período. La tarjeta de ventas suma las ventas registradas de esos contactos y las oportunidades ganadas sin venta registrada. No representa ingresos cobrados." },
+  "negócio(s)": { es: "oportunidad(es)" },
+  "Não foi possível carregar o funil. Tente aplicar os filtros novamente.": { es: "No se pudo cargar el embudo. Vuelve a aplicar los filtros." },
+  "Nenhuma etapa configurada em Funis.": { es: "Ninguna etapa configurada en Embudos." },
   "Sem vendas neste recorte.": { es: "No hay ventas en esta selección." },
   "Sem conversas neste recorte.": { es: "No hay conversaciones en esta selección." },
   "Conversas por origem e dia": { es: "Conversaciones por origen y día" },
   "Outras origens": { es: "Otros orígenes" },
   "Não rastreada": { es: "Sin seguimiento" },
-  "Contatos com conversa nova": { es: "Contactos con una conversación nueva" },
-  "Contatos com negócio": { es: "Contactos con una oportunidad" },
-  "Contatos com negócio ganho": { es: "Contactos con una oportunidad ganada" },
   "Leads por origem": { es: "Leads por origen" },
   "Veja quem chegou, de onde veio e quais entradas ficaram sem rastreio.": { es: "Consulta quién llegó, de dónde vino y qué entradas quedaron sin seguimiento." },
   "Ver conversas e vendas": { es: "Ver conversaciones y ventas" },
@@ -241,6 +242,8 @@ export const DICIONARIO: Traducoes = {
   ...TEXTOS_VETOS_DA_PREVIA,
   ...TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP,
   ...TEXTOS_PAREAMENTO_DE_VOZ,
+  // O canal de recados: faixa do topo, ícone, gaveta e Configurações › Recados.
+  ...TEXTOS_RECADOS,
   ...TEXTOS_ASSISTENTES_CANVAS,
   ...TEXTOS_CADENCIAS_ORIGINAIS,
   ...TEXTOS_CADENCIAS,
@@ -432,6 +435,7 @@ export const DICIONARIO: Traducoes = {
   "Informe um limite inteiro entre 0 e 10000.": { es: "Indica un límite entero entre 0 y 10000." },
   "Custo AI / dia (US$)": { es: "Costo IA / día (US$)" },
   "chamadas sem preço": { es: "llamadas sin precio" },
+  "chamadas na reserva da assinatura": { es: "llamadas en la reserva de la suscripción" },
   "A empresa ativa mudou. Recarregue a página antes de continuar.": { es: "La empresa activa cambió. Recarga la página antes de continuar." },
   // Servidores MCP por agente e OAuth por contato (migration 9095).
   "O link de autorização é automático: enquanto o cliente não autorizar, o agente recebe sozinho a ferramenta que gera o link. Não é preciso marcá-la aqui.": { es: "El enlace de autorización es automático: mientras el cliente no autorice, el agente recibe por sí solo la herramienta que genera el enlace. No hace falta marcarla aquí." },
@@ -5874,6 +5878,9 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível ler agora, e estes números podem aparecer zerados ou incompletos — recarregue a página em alguns instantes:": { es: "No se pudo leer ahora, y estos números pueden aparecer en cero o incompletos; recarga la página en unos instantes:" },
   "Não dá para dizer que nada está travando: parte dos dados deste período não pôde ser lida (veja o aviso no topo da página).": { es: "No se puede decir que nada esté frenando: parte de los datos de este período no se pudo leer (mira el aviso arriba en la página)." },
   "Custo no período": { es: "Costo en el período" },
+  "Tokens no período": { es: "Tokens en el período" },
+  "de entrada (com o cache)": { es: "de entrada (con la caché)" },
+  "de saída": { es: "de salida" },
   "Chamadas de IA": { es: "Llamadas a la IA" },
   "cada resposta do agente pode fazer várias": { es: "cada respuesta del agente puede hacer varias" },
   "Turnos do agente": { es: "Turnos del agente" },
@@ -6649,6 +6656,15 @@ export const DICIONARIO: Traducoes = {
   },
   "Informe o endereço do serviço para salvar esta escolha.": {
     es: "Informa la dirección del servicio para guardar esta elección.",
+  },
+  "Escolha a chave do serviço para salvar esta escolha. Ela é cadastrada em Credenciais, como provedor personalizado.": {
+    es: "Elige la clave del servicio para guardar esta elección. Se registra en Credenciales, como proveedor personalizado.",
+  },
+  "o serviço compatível com OpenAI precisa de uma chave personalizada cadastrada em Credenciais — sem ela o material continua sendo lido pela chave automática": {
+    es: "el servicio compatible con OpenAI necesita una clave personalizada registrada en Credenciales — sin ella el material sigue siendo leído por la clave automática",
+  },
+  "A chave do serviço compatível com OpenAI escolhida para o material não está disponível (apagada, desativada ou não validada). Enquanto isso, o material não é processado por nenhum outro provedor: escolha uma chave válida em IA › Provedores e ele volta sozinho.": {
+    es: "La clave del servicio compatible con OpenAI elegida para el material no está disponible (eliminada, desactivada o no validada). Mientras tanto, el material no es procesado por ningún otro proveedor: elige una clave válida en IA › Proveedores y vuelve solo.",
   },
   "o serviço compatível com OpenAI precisa do endereço (base URL) para onde o áudio vai — sem ele a escolha não pode ser cumprida e o áudio continua no serviço desta instalação": {
     es: "el servicio compatible con OpenAI necesita la dirección (base URL) a la que va el audio — sin ella la elección no se puede cumplir y el audio sigue en el servicio de esta instalación",
@@ -9982,6 +9998,10 @@ export const DICIONARIO: Traducoes = {
   },
   "Você está na versão": { es: "Estás en la versión" },
   "É a mais recente. Não há nada a fazer.": { es: "Es la más reciente. No hay nada que hacer." },
+  "Uma estrela no GitHub ajuda este projeto": { es: "Una estrella en GitHub ayuda a este proyecto" },
+  "Este sistema é gratuito e de código aberto, mantido por uma comunidade. A estrela é um marcador público no GitHub: mostra que o projeto é útil e faz ele aparecer para mais gente. Para dar a sua, entre na sua conta do GitHub e clique em ☆ Star, no topo da página. Não muda nada na sua instalação.": { es: "Este sistema es gratuito y de código abierto, mantenido por una comunidad. La estrella es un marcador público en GitHub: muestra que el proyecto es útil y hace que más gente lo encuentre. Para dar la tuya, inicia sesión en tu cuenta de GitHub y haz clic en ☆ Star, en la parte superior de la página. No cambia nada en tu instalación." },
+  "Abrir o projeto no GitHub": { es: "Abrir el proyecto en GitHub" },
+  "Já dei / não mostrar de novo": { es: "Ya la di / no mostrar más" },
   // #4955 — a release saiu e o host ainda não pode oferecê-la.
   "A versão": { es: "La versión" },
   "já saiu": { es: "ya salió" },
@@ -14429,6 +14449,9 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível trocar o provedor.": { es: "No se pudo cambiar el proveedor." },
   "Não consegui confirmar agora com que provedor a base é preparada. Tente de novo em instantes.": { es: "No pude confirmar ahora con qué proveedor se prepara la base. Inténtalo de nuevo en unos instantes." },
   "Não consegui confirmar agora com que provedor a base é preparada. Recarregue em instantes.": { es: "No pude confirmar ahora con qué proveedor se prepara la base. Recarga en unos instantes." },
+  "Não consegui confirmar agora qual chave o painel de Provedores escolheu para o material. Recarregue em instantes.": { es: "No pude confirmar ahora qué clave eligió el panel de Proveedores para el material. Recarga en unos instantes." },
+  "O material espera a chave do serviço compatível com OpenAI": { es: "El material espera la clave del servicio compatible con OpenAI" },
+  "Não consegui confirmar agora qual chave o painel de Provedores escolheu para o material. Tente de novo em instantes.": { es: "No pude confirmar ahora qué clave eligió el panel de Proveedores para el material. Inténtalo de nuevo en unos instantes." },
   "A base é preparada pelo Google, e a chave do Google não está mais utilizável": { es: "La base la prepara Google, y la clave de Google ya no se puede usar" },
   "A base é preparada pela OpenAI, e não há mais chave da OpenAI utilizável": { es: "La base la prepara OpenAI, y ya no hay una clave de OpenAI utilizable" },
   "O agente não consegue consultar o material até isso ser resolvido. Chaves de outro provedor não são usadas sozinhas: o material já preparado só é encontrado com o mesmo provedor. Cadastre a chave de novo ou troque o provedor, o que refaz a base.": { es: "El agente no puede consultar el material hasta que esto se resuelva. Las claves de otro proveedor no se usan por sí solas: el material ya preparado solo se encuentra con el mismo proveedor. Registra la clave de nuevo o cambia el proveedor, lo que rehace la base." },
@@ -14963,6 +14986,10 @@ export const DICIONARIO: Traducoes = {
   "Credential desativada.": { es: "Credencial desactivada." },
   "Credential não encontrada.": { es: "Credencial no encontrada." },
   "cron secret ausente ou inválido": { es: "cron secret ausente o inválido" },
+  "O CSV terminou com aspas abertas. Feche as aspas do campo e tente novamente.": {
+    es: "El CSV termina con comillas abiertas. Cierra las comillas del campo y vuelve a intentarlo.",
+    en: "The CSV ends with an unclosed quote. Close the quoted field and try again.",
+  },
   "CSV vazio ou sem linhas de dados.": { es: "CSV vacío o sin filas de datos." },
   "decision é obrigatório (accept | dismiss).": { es: "decision es obligatorio (accept | dismiss)." },
   "decision e proposal_id são obrigatórios.": { es: "decision y proposal_id son obligatorios." },
@@ -17729,6 +17756,9 @@ export const DICIONARIO: Traducoes = {
   },
   "Número": { es: "Número" },
   "Moeda (BRL)": { es: "Moneda (BRL)" },
+  "O envio passou de 1 MB e não foi lido. Confira se o formulário está mandando um arquivo dentro da resposta; mande o link do arquivo no lugar dele.": {
+    es: "El envío superó 1 MB y no se leyó. Revisa si el formulario está mandando un archivo dentro de la respuesta; envía el enlace del archivo en su lugar.",
+  },
   "Uma resposta numérica não estava no formato aceito pelo formulário. Confira se o campo contém apenas números e use o formato BRL na pergunta de moeda.": {
     es: "Una respuesta numérica no tenía un formato aceptado por el formulario. Comprueba que el campo contenga solo números y usa el formato BRL en la pregunta de moneda.",
   },
@@ -20467,6 +20497,12 @@ export const DICIONARIO: Traducoes = {
   "Número oficial só envia campanha com modelo aprovado: fora das 24 horas o texto livre é recusado.": { es: "El número oficial solo envía campañas con plantilla aprobada: fuera de las 24 horas el texto libre se rechaza." },
   "Número por QR envia texto livre; modelo aprovado é do número oficial.": { es: "El número por QR envía texto libre; la plantilla aprobada es del número oficial." },
   "Imagem, vídeo ou PDF (opcional)": { es: "Imagen, video o PDF (opcional)" },
+  // Dropzone e prévia da mídia da campanha (#6888).
+  "Mídia anexada": { es: "Archivo adjunto" },
+  "Não foi possível carregar a prévia do arquivo.": { es: "No se pudo cargar la vista previa del archivo." },
+  "Solte o arquivo aqui": { es: "Suelta el archivo aquí" },
+  "Arraste o arquivo aqui ou clique para escolher": { es: "Arrastra el archivo aquí o haz clic para elegir" },
+  "Escolher arquivo": { es: "Elegir archivo" },
   "Enviar um arquivo do computador": { es: "Enviar un archivo del computador" },
   "Enviando o arquivo…": { es: "Enviando el archivo…" },
   "Remover a mídia": { es: "Quitar el archivo" },
