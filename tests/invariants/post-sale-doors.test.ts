@@ -138,6 +138,14 @@ describe("a second purchase through the capture (route.ts)", () => {
     expect([titleOf(lead), slugOf(lead), dealsOf(who)]).toEqual(["order 301", "enviado|won", 2]);
   });
 
+  it("an id the order never had is a second purchase too", async () => {
+    const { who, lead } = buyer(205, "+5511988880205");
+    sql(`update public.crm_leads set external_id=null where id='${lead}';`);
+    const sent = await send({ name: "Lamp", phone: "+5511988880205", external_id: "order-first-time" });
+    expect(sent.body.data?.lead_id).not.toBe(lead);
+    expect([titleOf(lead), slugOf(lead), dealsOf(who)]).toEqual(["order 305", "enviado|won", 2]);
+  });
+
   it("without an id, the form after the purchase updates the same card", async () => {
     const { who, lead } = buyer(202, "+5511988880202");
     expect((await send({ name: "Chair", phone: "+5511988880202" })).body.data?.lead_id).toBe(lead);
@@ -146,8 +154,11 @@ describe("a second purchase through the capture (route.ts)", () => {
 
   it("with the same id, the resend updates and does not move the won card (T2)", async () => {
     const { who, lead } = buyer(203, "+5511988880203");
-    sql(`update public.webhook_sources set update_existing_lead_on_capture=true where id='${SOURCE}';`);
-    const sent = await send({ name: "Sofa", phone: "+5511988880203", external_id: "order-203", stage: "carrinho_abandonado" });
+    // A column further along that is neither won nor after-sales: moving there would reopen the sale.
+    sql(`insert into public.crm_stages (organization_id, pipeline_id, name, slug, position)
+         values ('${ORG}','${pipeline()}','Claims','claims', 99000);
+         update public.webhook_sources set update_existing_lead_on_capture=true where id='${SOURCE}';`);
+    const sent = await send({ name: "Sofa", phone: "+5511988880203", external_id: "order-203", stage: "Claims" });
     expect(sent.body.data?.lead_id).toBe(lead);
     expect([slugOf(lead), dealsOf(who)]).toEqual(["enviado|won", 1]);
   });
