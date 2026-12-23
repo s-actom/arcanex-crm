@@ -12,6 +12,8 @@ const h = vi.hoisted(() => ({
   aal: "aal1" as "aal1" | "aal2",
   platform: true,
   path: "/admin/marca",
+  search: "",
+  redirected: "",
 }));
 
 const proven = () => h.aal === "aal2" || !h.factor;
@@ -42,11 +44,12 @@ const client = () => {
 vi.mock("@supabase/ssr", () => ({ createServerClient: () => client() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => client()) }));
 vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ "x-pathname": h.path }),
+  headers: async () => new Headers({ "x-pathname": h.path, "x-search": h.search }),
   cookies: async () => ({ get: () => undefined, getAll: () => [], set: () => {}, delete: () => {} }),
 }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
+    h.redirected = url;
     throw new Error(`REDIRECT ${url}`);
   },
 }));
@@ -57,13 +60,18 @@ import { regraPlatformAdmin } from "@/lib/extensions/http";
 import { proxy } from "@/proxy";
 
 beforeEach(() => {
-  Object.assign(h, { factor: true, aal: "aal1", platform: true, path: "/admin/marca" });
+  Object.assign(h, { factor: true, aal: "aal1", platform: true, path: "/admin/marca", search: "", redirected: "" });
 });
 
 const admin = { id: "11111111-1111-4111-8111-111111111111", is_platform_admin: true } as AuthUser;
 const throughProxy = () => proxy(new NextRequest("http://app.test/admin/marca"));
 
 describe("requirePlatformAdmin", () => {
+  it("sends the challenge back to the address with its filters", async () => {
+    h.search = "?aba=cores";
+    await expect(requirePlatformAdmin()).rejects.toMatchObject({ code: "mfa_required" });
+    expect(h.redirected).toBe("/login/mfa?next=%2Fadmin%2Fmarca%3Faba%3Dcores");
+  });
   it("challenges instead of answering forbidden", async () => {
     await expect(requirePlatformAdmin()).rejects.toMatchObject({ code: "mfa_required" });
   });
