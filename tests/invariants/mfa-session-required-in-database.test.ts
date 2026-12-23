@@ -1,0 +1,244 @@
+import { beforeAll, describe, expect, it } from "vitest";
+
+import {
+  GOV_ADMIN,
+  GOV_AGENT_A,
+  GOV_CONTACT_1,
+  GOV_CONV_UNASSIGNED,
+  GOV_ORG,
+  seedGov,
+  sql,
+} from "./gov-helpers";
+
+/**
+ * Migration 9801 — a session that did not prove its second factor gets nothing
+ * from the database, on RLS tables, Storage and `security definer` functions.
+ *
+ * GOV_ADMIN has a verified TOTP factor. GOV_AGENT_A has none, and is the control
+ * that nothing changes for people without one.
+ */
+const FACTOR = "eeeeeeee-9801-4000-8000-0000000000f1";
+const TRUSTED_SESSION = "eeeeeeee-9801-4000-8000-0000000000a1";
+const OTHER_SESSION = "eeeeeeee-9801-4000-8000-0000000000a2";
+const PLATFORM = "eeeeeeee-9801-4000-8000-000000000001";
+const PLATFORM_FACTOR = "eeeeeeee-9801-4000-8000-0000000000f2";
+const PLATFORM_SESSION = "eeeeeeee-9801-4000-8000-0000000000a3";
+const OUTSIDER = "eeeeeeee-9801-4000-8000-000000000002";
+const OTHER_ORG = "eeeeeeee-9801-4000-8000-000000000010";
+
+interface Session {
+  sub: string;
+  aal: "aal1" | "aal2";
+  session_id: string;
+}
+const PASSWORD_ONLY: Session = { sub: GOV_ADMIN, aal: "aal1", session_id: OTHER_SESSION };
+const TRUSTED_DEVICE: Session = { sub: GOV_ADMIN, aal: "aal1", session_id: TRUSTED_SESSION };
+const CODE_PROVEN: Session = { sub: GOV_ADMIN, aal: "aal2", session_id: OTHER_SESSION };
+const NO_FACTOR: Session = { sub: GOV_AGENT_A, aal: "aal1", session_id: OTHER_SESSION };
+const PLATFORM_PASSWORD_ONLY: Session = { sub: PLATFORM, aal: "aal1", session_id: OTHER_SESSION };
+const PLATFORM_TRUSTED: Session = { sub: PLATFORM, aal: "aal1", session_id: PLATFORM_SESSION };
+const PLATFORM_PROVEN: Session = { sub: PLATFORM, aal: "aal2", session_id: OTHER_SESSION };
+
+/** Runs `query` as `authenticated` with the session's claims, rolled back; last line of output. */
+function as(session: Session, query: string): string {
+  const out = sql(`
+    begin;
+    set local role authenticated;
+    select set_config('request.jwt.claims', '${JSON.stringify(session)}', true) \\g /dev/null
+    ${query}
+    rollback;
+  `);
+  return out.split("\n").filter((l) => l !== "BEGIN" && l !== "ROLLBACK" && l !== "SET").pop() ?? "";
+}
+
+/** Same, answering with the refusal instead of throwing. */
+function attempt(session: Session, statement: string): string {
+  try {
+    const out = as(session, statement);
+    return out === "" || out.startsWith("INSERT") ? "ok" : out;
+  } catch (error) {
+    const stderr = String((error as { stderr?: string }).stderr ?? error);
+    return /ERROR: {2}([^\n]*)/.exec(stderr)?.[1] ?? stderr;
+  }
+}
+
+const contacts = (s: Session) => Number(as(s, `select count(*) from public.contacts where organization_id = '${GOV_ORG}';`));
+const otherOrgContacts = (s: Session) =>
+  Number(as(s, `select count(*) from public.contacts where organization_id = '${OTHER_ORG}';`));
+const updated = (s: Session) =>
+  Number(
+    as(s, `with w as (update public.contacts set display_name = 'changed' where id = '${GOV_CONTACT_1}' returning 1)
+           select count(*) from w;`),
+  );
+const insertAdmin = (s: Session) =>
+  attempt(
+    s,
+    `insert into public.user_organizations (user_id, organization_id, role, accepted_at)
+       values ('${OUTSIDER}', '${GOV_ORG}', 'admin', now());`,
+  );
+const storageObjects = (s: Session) =>
+  Number(as(s, `select count(*) from storage.objects where bucket_id = 'ai-policy';`));
+const role = (s: Session) => as(s, `select coalesce(public.fn_user_role_in_org('${GOV_ORG}'), 'null');`);
+const memberRole = (s: Session) =>
+  as(s, `select coalesce(public.fn_member_role_in_org('${GOV_ADMIN}', '${GOV_ORG}'), 'null');`);
+const emit = (s: Session) =>
+  attempt(s, `select public.emit_event('test.event', 'contact', '${GOV_CONTACT_1}', '{}', '{}', '${GOV_ORG}') is not null;`);
+const personalOwner = (s: Session, fn: string) =>
+  as(
+    s,
+    `select coalesce(public.${fn}(jsonb_populate_record(null::public.conversations,
+       jsonb_build_object('id', '${GOV_CONV_UNASSIGNED}', 'organization_id', '${GOV_ORG}', 'contact_id', '${GOV_CONTACT_1}')))::text, 'null');`,
+  );
+
+beforeAll(() => {
+  seedGov();
+  sql(`
+    insert into auth.users (id, email) values
+      ('${PLATFORM}', 'platform-9801@invariant.test'), ('${OUTSIDER}', 'outsider-9801@invariant.test')
+      on conflict do nothing;
+    insert into auth.mfa_factors (id, user_id, status, factor_type) values
+      ('${FACTOR}', '${GOV_ADMIN}', 'verified', 'totp'),
+      ('${PLATFORM_FACTOR}', '${PLATFORM}', 'verified', 'totp') on conflict do nothing;
+    insert into public.mfa_trusted_devices (user_id, factor_id, token_hash, session_id, expires_at) values
+      ('${GOV_ADMIN}', '${FACTOR}', 'trusted-9801', '${TRUSTED_SESSION}', now() + interval '1 day'),
+      ('${PLATFORM}', '${PLATFORM_FACTOR}', 'platform-9801', '${PLATFORM_SESSION}', now() + interval '1 day');
+    insert into public.platform_admins (user_id, granted_by, reason, scope)
+      values ('${PLATFORM}', '${PLATFORM}', 'invariant', 'full') on conflict do nothing;
+    insert into public.organizations (id, slug, legal_name, display_name)
+      values ('${OTHER_ORG}', 'other-9801', 'Other', 'Other') on conflict do nothing;
+    insert into public.contacts (organization_id, display_name) values ('${OTHER_ORG}', 'Other contact');
+    update public.contacts set is_personal = true, personal_owner_user_id = '${GOV_ADMIN}' where id = '${GOV_CONTACT_1}';
+    insert into public.push_subscriptions (organization_id, user_id, endpoint, p256dh, auth)
+      values ('${GOV_ORG}', '${GOV_ADMIN}', 'https://push.invalid/9801', 'k', 'a');
+    -- The bare Postgres stub has no Storage service: give the table what Supabase gives it.
+    alter table storage.objects enable row level security;
+    grant usage on schema storage to authenticated;
+    grant select, insert, update, delete on storage.objects to authenticated;
+    insert into storage.objects (bucket_id, name) values ('ai-policy', '${GOV_ORG}/policy.pdf');
+    -- Guarded so that, without the migration, the cases below fail on behaviour.
+    do $$ begin
+      if to_regprocedure('public.fn_apply_mfa_session_locks()') is not null then
+        execute 'select public.fn_apply_mfa_session_locks()';
+      end if;
+    end $$;
+  `);
+});
+
+describe("9801 — a password-only session of someone with a factor", () => {
+  it("reads and changes no contact", () => {
+    expect(contacts(PASSWORD_ONLY)).toBe(0);
+    expect(updated(PASSWORD_ONLY)).toBe(0);
+  });
+  it("cannot add an admin", () => {
+    expect(insertAdmin(PASSWORD_ONLY)).toMatch(/row-level security/);
+  });
+  it("reads no Storage object", () => {
+    expect(storageObjects(PASSWORD_ONLY)).toBe(0);
+  });
+  it("has no role", () => {
+    expect(role(PASSWORD_ONLY)).toBe("null");
+    expect(memberRole(PASSWORD_ONLY)).toBe("null");
+  });
+  it("is refused by security definer functions", () => {
+    expect(emit(PASSWORD_ONLY)).toMatch(/caller_not_authorized_for_org/);
+  });
+  it.each(["contato_dono_pessoal", "contato_pessoal"])("learns nothing from %s", (fn) => {
+    expect(["null", "f"]).toContain(personalOwner(PASSWORD_ONLY, fn));
+  });
+});
+
+describe.each([
+  ["a trusted device", TRUSTED_DEVICE],
+  ["aal2", CODE_PROVEN],
+])("9801 — %s keeps everything", (_name, session) => {
+  it("reads, changes, administers, reads Storage and calls definers", () => {
+    expect(contacts(session)).toBeGreaterThan(0);
+    expect(updated(session)).toBe(1);
+    expect(insertAdmin(session)).toBe("ok");
+    expect(storageObjects(session)).toBe(1);
+    expect(role(session)).toBe("admin");
+    expect(memberRole(session)).toBe("admin");
+    expect(emit(session)).toBe("t");
+    expect(personalOwner(session, "contato_dono_pessoal")).toBe(GOV_ADMIN);
+  });
+});
+
+describe("9801 — someone without a factor keeps everything they had", () => {
+  it("reads and changes contacts, reads Storage, keeps the role and calls definers", () => {
+    expect(contacts(NO_FACTOR)).toBeGreaterThan(0);
+    expect(storageObjects(NO_FACTOR)).toBe(1);
+    expect(role(NO_FACTOR)).toBe("agent");
+    expect(memberRole(NO_FACTOR)).toBe("admin");
+    expect(emit(NO_FACTOR)).toBe("t");
+  });
+});
+
+describe("9801 — platform power only opens with the code proven in the session", () => {
+  it.each([
+    ["password only", PLATFORM_PASSWORD_ONLY],
+    ["trusted device", PLATFORM_TRUSTED],
+  ])("%s reads no organization", (_name, session) => {
+    expect(otherOrgContacts(session)).toBe(0);
+    expect(as(session, "select public.fn_is_platform_admin();")).toBe("f");
+  });
+  it("aal2 reads every organization", () => {
+    expect(otherOrgContacts(PLATFORM_PROVEN)).toBe(1);
+    expect(as(PLATFORM_PROVEN, "select public.fn_is_platform_admin();")).toBe("t");
+  });
+});
+
+describe("9801 — the rest of the contract", () => {
+  it("push still reaches the subscriber who has a factor", () => {
+    expect(
+      sql(`select count(*) from public.fn_push_inscricoes_que_veem_a_conversa('${GOV_ORG}', '${GOV_CONV_UNASSIGNED}');`),
+    ).toBe("1");
+  });
+
+  it("every table the session reaches has the restrictive lock", () => {
+    expect(
+      sql(`select coalesce(string_agg(c.oid::regclass::text, ', ' order by 1), '') from pg_class c
+            where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p')
+              and (has_any_column_privilege('authenticated', c.oid, 'select,insert,update')
+                   or has_table_privilege('authenticated', c.oid, 'delete'))
+              and not exists (select 1 from pg_policy p where p.polrelid = c.oid
+                    and p.polname = 'mfa_session_proven' and not p.polpermissive and p.polcmd = '*');`),
+    ).toBe("");
+  });
+
+  it("server-only tables keep zero policies from this migration", () => {
+    expect(
+      sql(`select count(*) from pg_policy p join pg_class c on c.oid = p.polrelid
+            where p.polname = 'mfa_session_proven' and c.relnamespace = 'public'::regnamespace
+              and not has_any_column_privilege('authenticated', c.oid, 'select,insert,update')
+              and not has_table_privilege('authenticated', c.oid, 'delete');`),
+    ).toBe("0");
+  });
+
+  it("running the locks again changes nothing", () => {
+    const snapshot = () => sql(`select md5(string_agg(oid::text, ',' order by oid)) from pg_policy where polname = 'mfa_session_proven';`);
+    const before = snapshot();
+    sql("select public.fn_apply_mfa_session_locks();");
+    expect(snapshot()).toBe(before);
+  });
+
+  it("no client role can run the lock function, and anon cannot ask the question", () => {
+    expect(
+      sql(`select has_function_privilege('anon', 'public.fn_apply_mfa_session_locks()', 'execute'),
+                  has_function_privilege('authenticated', 'public.fn_apply_mfa_session_locks()', 'execute'),
+                  has_function_privilege('service_role', 'public.fn_apply_mfa_session_locks()', 'execute'),
+                  has_function_privilege('anon', 'public.fn_session_mfa_proven()', 'execute');`),
+    ).toBe("f|f|f|f");
+  });
+
+  it("the question is asked once per statement, not once per row", () => {
+    const plan = sql(`
+      begin;
+      set local role authenticated;
+      select set_config('request.jwt.claims', '${JSON.stringify(CODE_PROVEN)}', true) \\g /dev/null
+      explain (analyze, costs off, timing off, summary off) select count(*) from public.crm_pipelines;
+      rollback;
+    `);
+    expect(plan).toMatch(/InitPlan/);
+    expect(plan).not.toMatch(/Filter:[^\n]*fn_session_mfa_proven\(\)/);
+  });
+});
