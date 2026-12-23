@@ -6985,6 +6985,7 @@ begin
     where n.nspname = 'public'
       and c.relkind = 'r'
       and not c.relrowsecurity
+      and pg_has_role(c.relowner, 'usage')   -- a table of the operator's own role is not ours to change
       and exists (
         select 1 from pg_attribute a
          where a.attrelid = c.oid
@@ -28973,7 +28974,7 @@ begin
  for r in select c.oid,c.relname,case when c.relname='organizations' then 'id' else 'organization_id' end as col,
   has_table_privilege('authenticated',c.oid,'insert') or has_table_privilege('authenticated',c.oid,'update') or has_table_privilege('authenticated',c.oid,'delete') as gravavel
  from pg_class c join pg_namespace n on n.oid=c.relnamespace
- where n.nspname='public' and c.relkind='r' and c.relrowsecurity
+ where n.nspname='public' and c.relkind='r' and c.relrowsecurity and pg_has_role(c.relowner,'usage')
  and (exists(select 1 from pg_attribute a where a.attrelid=c.oid and a.attname='organization_id' and not a.attisdropped) or c.relname='organizations')
  loop
  v_check:=format('public.fn_support_write_allowed(%I)',r.col);
@@ -100574,7 +100575,7 @@ declare r record; q constant text := '( SELECT fn_session_mfa_proven() AS fn_ses
 begin
   for r in select c.oid, n.nspname, c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where c.relkind in ('r','p') and c.relrowsecurity
-      and (n.nspname = 'public' or (n.nspname = 'storage' and c.relname = 'objects'))
+      and ((n.nspname = 'public' and pg_has_role(c.relowner, 'usage')) or (n.nspname = 'storage' and c.relname = 'objects'))
   loop
     if r.nspname = 'public' and not has_any_column_privilege('authenticated', r.oid, 'select,insert,update')
        and not has_table_privilege('authenticated', r.oid, 'delete') then
@@ -100794,6 +100795,7 @@ begin
       from pg_class c
       left join public.fn_papeis_minimos_declarados() d on d.tabela = c.relname
      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p') and c.relrowsecurity
+       and pg_has_role(c.relowner, 'usage')
        and exists (select 1 from pg_attribute a
                     where a.attrelid = c.oid and a.attname = 'organization_id' and not a.attisdropped)
      order by c.relname
@@ -100818,7 +100820,7 @@ language plpgsql set search_path = public as $$
 declare r record;
 begin
   for r in select c.relname, c.relkind from pg_class c
-            where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p','v','m','S')
+            where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p','v','m','S') and pg_has_role(c.relowner, 'usage')
               and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e') loop
     if r.relkind = 'S' then
       if has_sequence_privilege('anon', format('public.%I', r.relname), 'usage, select, update') then
@@ -100829,7 +100831,7 @@ begin
     end if;
   end loop;
   -- `m_*` is the name `fn_modulo_dados_compilar` gives extension tables; the core does not use this prefix.
-  for r in select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'
+  for r in select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and pg_has_role(relowner, 'usage')
              and relname like 'm\_%' and has_table_privilege('authenticated', oid, 'select, insert, update, delete') loop
     execute format('revoke all on public.%I from authenticated', r.relname);
   end loop;
@@ -101648,7 +101650,7 @@ begin
       join lateral unnest(k.conkey, k.confkey) u(col, fcol) on true
       join pg_attribute fa on fa.attrelid = k.confrelid and fa.attnum = u.fcol and fa.attname = 'id'
       join pg_attribute a on a.attrelid = k.conrelid and a.attnum = u.col
-     where k.contype = 'f'
+     where k.contype = 'f' and pg_has_role(c.relowner, 'usage')
        and k.confrelid = any (array['public.contacts', 'public.conversations', 'public.messages', 'public.crm_leads',
              'public.crm_lead_activities', 'public.demandas', 'public.agent_cases', 'public.job_queue',
              'public.people', 'public.companies']::regclass[])
@@ -105083,6 +105085,7 @@ begin
       join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'public'
        and p.prosecdef
+       and pg_has_role(p.proowner, 'usage')
   loop
     tinha_auth := to_regrole('authenticated') is not null
                   and has_function_privilege('authenticated', f.oid, 'EXECUTE');
@@ -113473,7 +113476,8 @@ declare p record; v_q text; v_c text;
 begin
   for p in select tablename, policyname, cmd, qual, with_check from pg_policies
             where schemaname='public' and policyname like 'papel\_minimo\_%' and permissive='RESTRICTIVE'
-              and coalesce(qual, with_check) ~ '\mfn_role_at_least\(organization_id, ''\w+''::text\)' loop
+              and coalesce(qual, with_check) ~ '\mfn_role_at_least\(organization_id, ''\w+''::text\)'
+              and pg_has_role((select c.relowner from pg_class c where c.oid = format('public.%I', tablename)::regclass), 'usage') loop
     v_q := regexp_replace(p.qual,       '(?:public\.)?fn_role_at_least\(organization_id, (''\w+'')::text\)', 'organization_id in (select public.fn_orgs_com_papel(\1))', 'g');
     v_c := regexp_replace(p.with_check, '(?:public\.)?fn_role_at_least\(organization_id, (''\w+'')::text\)', 'organization_id in (select public.fn_orgs_com_papel(\1))', 'g');
     execute format('alter policy %I on public.%I %s %s', p.policyname, p.tablename,
