@@ -1,5 +1,6 @@
 /**
  * GET /api/v1/lgpd/requests
+ * POST /api/v1/lgpd/requests — the company opens a data subject request itself (PRIV-06).
  *
  * Lista paginada de lgpd_requests para o tenant ativo.
  * Apenas role >= admin pode acessar (lgpd:execute permission).
@@ -12,6 +13,10 @@ import { z } from "zod";
 import { ok, fail } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { requireSupportWrite } from "@/lib/impersonate/support";
+import { audit } from "@/lib/audit";
+import { createLgpdRequest } from "@/lib/lgpd/repository";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { computeSlaBucket, faixaDeDueAtDoBalde } from "@/lib/lgpd/balde-de-sla";
 import { statusEncerradosIn } from "@/lib/lgpd/status-encerrados";
@@ -195,4 +200,97 @@ export async function GET(req: NextRequest): Promise<Response> {
       has_more: offset + limit < total,
     },
   });
+}
+
+/** What the company asks for, and what the request pipeline runs. */
+const TIPOS_DE_ABERTURA = {
+  access: { requestType: "data_request", slaDays: 7, acao: "lgpd.data_request_received" },
+  export: { requestType: "data_request", slaDays: 7, acao: "lgpd.data_request_received" },
+  erasure: { requestType: "redact", slaDays: 15, acao: "lgpd.redact_received" },
+} as const;
+
+const aberturaSchema = z.object({
+  contact_id: z.string().uuid(),
+  request_type: z.enum(["access", "export", "erasure"]),
+});
+
+/**
+ * Opening only records the request, in `received`. Nothing is exported or erased
+ * until an admin approves it, the same step every Nuvemshop request goes through.
+ */
+export async function POST(req: NextRequest): Promise<Response> {
+  const supportDenied = await requireSupportWrite();
+  if (supportDenied) return supportDenied;
+
+  const requestId = randomUUID();
+  const authz = await requireRole("admin", {
+    requestId,
+    resource: "lgpd_requests",
+    allowPlatformAdmin: true,
+    permiteOrgSuspensa: true,
+  });
+  if (!authz.ok) return authz.response;
+  const t = (texto: string) => traduzir(texto, authz.user.idioma);
+  const orgId = authz.org.orgId;
+
+  const parsed = aberturaSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
+    return fail("validation_failed", t("Parâmetros inválidos."), 422, {
+      details: parsed.error.flatten(),
+      requestId,
+    });
+  }
+  const { contact_id: contactId, request_type: tipo } = parsed.data;
+  const { requestType, slaDays, acao } = TIPOS_DE_ABERTURA[tipo];
+  const admin = createAdminClient();
+
+  const { data: contato, error: erroDoContato } = await admin
+    .from("contacts")
+    .select("id, is_anonymized")
+    .eq("organization_id", orgId)
+    .eq("id", contactId)
+    .maybeSingle();
+  if (erroDoContato) return fail("internal_error", erroDoContato.message, 500, { requestId });
+  if (!contato) return fail("not_found", t("Contato não encontrado."), 404, { requestId });
+  if (contato.is_anonymized) {
+    return fail("conflict", t("Este contato já foi anonimizado."), 409, { requestId });
+  }
+
+  const { data: aberto, error: erroDoAberto } = await admin
+    .from("lgpd_requests")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("contact_id", contactId)
+    .eq("request_type", requestType)
+    .in("status", ["received", "processing", "pending_review"])
+    .limit(1)
+    .maybeSingle();
+  if (erroDoAberto) return fail("internal_error", erroDoAberto.message, 500, { requestId });
+  if (aberto) {
+    return fail("conflict", t("Já existe um pedido aberto deste tipo para este contato."), 409, {
+      requestId,
+    });
+  }
+
+  const criado = await createLgpdRequest({
+    organizationId: orgId,
+    requestType,
+    source: "manual",
+    contactId,
+    receivedAt: new Date(),
+    slaDays,
+    payload: { opened_as: tipo },
+  });
+
+  await audit({
+    action: acao,
+    actorUserId: authz.user.id,
+    organizationId: orgId,
+    resourceType: "lgpd_request",
+    resourceId: criado.id,
+    requestId,
+    metadata: { source: "manual", opened_as: tipo, contact_id: contactId, due_at: criado.due_at },
+  });
+
+  return ok({ id: criado.id, due_at: criado.due_at }, { requestId, status: 201 });
 }

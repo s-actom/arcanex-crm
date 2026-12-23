@@ -217,6 +217,9 @@ function jevResponde(noul: number): void {
   }));
 }
 
+/** A farewell with no word of stop, exit or refusal: only the AI reading can tell what it means. */
+const SEM_PALAVRA_DE_SAIDA = "já resolvi com outra empresa, podem seguir a vida sem mim";
+
 /** O que NUNCA pode conter a transcrição: log, gravados na Central e custos.
  *
  * De fora vai SÓ a gravação da própria transcrição em `messages` — é o que a
@@ -298,7 +301,7 @@ describe("o pedido ditado em áudio (#2233)", () => {
   });
 
   it("a regra não reconhece: o Jev é perguntado (só onde ela disse não) e o aviso dele abre", async () => {
-    H.transcricao = "pode tirar meu número daí, por favor";
+    H.transcricao = SEM_PALAVRA_DE_SAIDA;
     organizacao.settings = jevAvisando({ opt_out: { estado: "decidindo" } });
     jevResponde(0.95);
 
@@ -346,7 +349,7 @@ describe("o pedido ditado em áudio (#2233)", () => {
   });
 
   it("credencial ausente → zero linha em llm_calls e nenhum aviso", async () => {
-    H.transcricao = "pode tirar meu número daí, por favor";
+    H.transcricao = SEM_PALAVRA_DE_SAIDA;
     organizacao.settings = jevAvisando({ opt_out: { estado: "decidindo" } });
     decidirNoPontoMock.mockResolvedValue({
       ok: false,

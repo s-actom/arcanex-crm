@@ -39,11 +39,11 @@
  * (`webhooks/in/[token]`) cria 1 lead por request; suportar N exigiria mudança
  * estrutural na rota. Documentado no checkpoint.
  */
+import { normalizePhoneForCountry } from "@/lib/channels/phone-variants";
 import type { FieldMap, MappedLead } from "@/lib/webhooks/inbound";
 import {
   ehChaveDeAnuncio,
   mapInboundPayload,
-  normalizePhoneBR,
   valorDaChaveDeAnuncio,
 } from "@/lib/webhooks/inbound";
 
@@ -257,12 +257,14 @@ export function camposDoFormularioDoRd(payload: unknown): Record<string, unknown
 export function mapRdStationPayload(
   payload: unknown,
   fieldMap: FieldMap = {},
+  /** The company's country, which completes a national number. */
+  pais?: string | null,
 ): RdStationMapped {
   const lead = primeiroLead(payload) ?? {};
   const first = conversaoContent(lead, "first_conversion");
   const last = conversaoContent(lead, "last_conversion");
   const camposDoFormulario = camposDoFormularioDoRd(payload);
-  const doFormulario = mapInboundPayload(camposDoFormulario, fieldMap);
+  const doFormulario = mapInboundPayload(camposDoFormulario, fieldMap, pais);
 
   const name = str(lead.name) ?? str(last.Nome) ?? str(first.Nome);
   const email =
@@ -306,7 +308,7 @@ export function mapRdStationPayload(
 
   return {
     name,
-    phone: normalizePhoneBR(phoneRaw),
+    phone: normalizePhoneForCountry(phoneRaw, pais),
     email,
     custom_fields,
     // `utm_*` das respostas, como no genérico. As chaves de anúncio seguem SÓ a

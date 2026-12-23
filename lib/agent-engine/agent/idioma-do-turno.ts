@@ -53,6 +53,10 @@
  *     `rolling_summary`, `declaracao`…) tem chaves que o parser lê: a prosa em
  *     volta muda de língua, as chaves não.
  */
+import { FERRAMENTA_EXTERNA } from '@/lib/mcp/servidor-externo/leitura-remota';
+import { asSchema, jsonSchema } from 'ai';
+
+import { entradaDoCatalogo } from '@/lib/i18n/catalogos';
 import { traduzir } from '@/lib/i18n/dicionario';
 import { normalizarIdioma, type Idioma } from '@/lib/i18n/idiomas';
 
@@ -120,14 +124,109 @@ export function ferramentasNoIdioma<T extends object>(
 ): Record<string, T> {
   const saida: Record<string, T> = {};
   for (const [nome, tool] of Object.entries(tools)) {
-    const descricao = (tool as { description?: unknown }).description;
-    if (typeof descricao !== 'string') {
+    // An external server's text is not product prose: it reaches the model as written.
+    if (FERRAMENTA_EXTERNA in tool) {
       saida[nome] = tool;
       continue;
     }
-    saida[nome] = { ...tool, description: falaDoMotor(descricao, idioma) } as T;
+    const descricao = (tool as { description?: unknown }).description;
+    const traduzida =
+      typeof descricao === 'string'
+        ? ({ ...tool, description: falaDoMotor(descricao, idioma) } as T)
+        : tool;
+    saida[nome] =
+      idioma === 'pt-PT' ? comParametrosNoIdioma(traduzida, idioma, nome === 'send_message') : traduzida;
   }
   return saida;
+}
+
+/** A description may be a product sentence with more paragraphs appended at run time. */
+function comParagrafosNoIdioma<T extends object>(tool: T, idioma: Idioma, porLinha: boolean): T {
+  const { description } = tool as { description?: unknown };
+  if (typeof description !== 'string') return tool;
+  const traduzida = description
+    .split('\n\n')
+    .map(
+      (paragrafo) =>
+        entradaDoCatalogo(idioma, paragrafo) ??
+        // The send tool glues a product header to the company's materials: match line by line.
+        (porLinha
+          ? paragrafo
+              .split('\n')
+              .map((linha) => entradaDoCatalogo(idioma, linha) ?? linha)
+              .join('\n')
+          : paragrafo),
+    )
+    .join('\n\n');
+  return traduzida === description ? tool : { ...tool, description: traduzida };
+}
+
+/** Parameter descriptions reach the model too. Field names, enums and validation stay. */
+function comParametrosNoIdioma<T extends object>(original: T, idioma: Idioma, porLinha: boolean): T {
+  const tool = comParagrafosNoIdioma(original, idioma, porLinha);
+  const { inputSchema } = tool as { inputSchema?: unknown };
+  if (inputSchema === undefined) return tool;
+  const esquema = asSchema(inputSchema as Parameters<typeof asSchema>[0]);
+  const traduzirDescricoes = (no: unknown): unknown => {
+    if (Array.isArray(no)) return no.map(traduzirDescricoes);
+    if (no === null || typeof no !== 'object') return no;
+    return Object.fromEntries(
+      Object.entries(no).map(([chave, valor]) => [
+        chave,
+        chave === 'description' && typeof valor === 'string'
+          ? (entradaDoCatalogo(idioma, valor) ?? valor)
+          : traduzirDescricoes(valor),
+      ]),
+    );
+  };
+  return {
+    ...tool,
+    inputSchema: jsonSchema(
+      () => Promise.resolve(esquema.jsonSchema).then(traduzirDescricoes) as never,
+      { validate: esquema.validate },
+    ),
+  };
+}
+
+/** The seeded platform playbook names pt-BR for every organization. */
+const LINGUA_DA_PLATAFORMA = /sempre em(\s+)português do Brasil/;
+const LINGUA_POR_IDIOMA: Record<Exclude<Idioma, 'pt-BR'>, string> = {
+  'pt-PT': 'português europeu',
+  en: 'inglês',
+  es: 'espanhol',
+  fr: 'francês',
+};
+
+/**
+ * What the seeded layer said about a request for a person. The system hands over only the
+ * requests its rules recognise, so a model that only confirmed promised a transfer nobody made.
+ * The seed never replaces the version an installation already has: this one sentence is
+ * corrected on reading, and a layer whose owner rewrote it stays as written.
+ */
+const PEDIDO_DE_PESSOA_ANTIGO =
+  /acolha o pedido de imediato — a\s+transferência é feita pelo sistema, você apenas confirma que vai acontecer\./;
+const PEDIDO_DE_PESSOA = `acolha o pedido e chame
+  \`request_human_handoff\` neste mesmo turno, como a descrição dela indica: só essa
+  ferramenta passa a conversa e avisa a equipe. Nunca diga que vai transferir, ou
+  que já transferiu, sem chamá-la. Se você não a tiver, não prometa a transferência.`;
+
+/**
+ * The platform layer as this organization should read it. Applied when the prompt is
+ * assembled, so it reaches the version already stored in the database without rewriting
+ * it, and leaves alone a layer whose owner removed that sentence.
+ */
+export function plataformaNoIdioma(gravado: string, idioma: Idioma): string {
+  const conteudo = gravado.replace(PEDIDO_DE_PESSOA_ANTIGO, () => PEDIDO_DE_PESSOA);
+  if (idioma === 'pt-BR') return conteudo;
+  // The shipped text has a fixed translation in the catalog; an edited one only gets the
+  // language sentence adjusted.
+  const traduzido = entradaDoCatalogo(idioma, conteudo);
+  if (traduzido !== undefined) return traduzido;
+  return conteudo.replace(
+    LINGUA_DA_PLATAFORMA,
+    (_frase, espaco: string) =>
+      `por omissão em${espaco}${LINGUA_POR_IDIOMA[idioma]} (se a pessoa escrever noutra língua, siga a dela)`,
+  );
 }
 
 /**

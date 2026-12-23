@@ -129,7 +129,8 @@ describe("compromisso cancelado não impede excluir o contato (A9, migration 940
         sql(`select concat_ws('|', status, coalesce(contact_id::text, 'null'), coalesce(conversation_id::text, 'null'), title)
                from public.calendar_appointments where id = '${AGENDA_CANCELADA}'`),
       ),
-    ).toBe("cancelled|null|null|Consulta A9 cancelada");
+      // The title is free text about the person who was deleted, so it goes too (V11/V21).
+    ).toBe("cancelled|null|null|Compromisso anonimizado");
   });
 
   it("compromisso vivo continua barrando, e a recusa desfaz o desvínculo do cancelado", () => {

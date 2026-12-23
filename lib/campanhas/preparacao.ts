@@ -41,7 +41,7 @@ import {
   contatosJaEmCampanha,
   contatosQueRecusaramMarketingNaPlataforma,
 } from "./consulta-de-audiencia";
-import { hashDoEndereco, hashesExcluidos } from "./exclusoes";
+import { contatosExcluidos, hashDoEndereco, hashesExcluidos } from "./exclusoes";
 import {
   classificarAudiencia,
   contarExclusoes,
@@ -164,12 +164,18 @@ async function classificar(
     entrada.campanhaId,
   );
   const suprimidos = await hashesExcluidos(admin, entrada.organizationId);
+  const contatosSuprimidos = await contatosExcluidos(
+    admin,
+    entrada.organizationId,
+    candidatos.map((c) => c.contactId),
+  );
   const valoresDoModelo = new Map<string, Record<string, string>>();
   return {
     linhas: classificarAudiencia(candidatos, {
       excluidosAMao: new Set(entrada.filtro.excluir_contatos),
       jaEmCampanha,
       suprimidos,
+      contatosSuprimidos,
       hashDoEndereco,
       canal: entrada.canal ?? "whatsapp",
       renderizar: modelo

@@ -19,6 +19,7 @@ const m = vi.hoisted(() => ({
   admin: vi.fn(),
 }));
 
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: m.modulo }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: m.admin }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));

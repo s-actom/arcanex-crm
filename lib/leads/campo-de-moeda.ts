@@ -14,17 +14,18 @@
  * O VALOR GUARDADO NÃO MUDA: o campo continua gravando unidades da moeda
  * (`1250.5`). Muda só como ele é escrito e lido na tela.
  */
+import type { Idioma } from "@/lib/i18n/idiomas";
 import { formatValorDoNegocio, parseReaisToCents, simboloDaMoeda } from "@/lib/money";
 
 /** O valor guardado (`1250.5`), escrito na moeda: « R$ 1.250,50 », « 1250,50 € ». */
-export function valorDoCampoDeMoeda(valor: number, moeda: string): string {
+export function valorDoCampoDeMoeda(valor: number, moeda: string, idioma?: Idioma): string {
   // A régua do negócio (×100 em qualquer moeda) é a que `formatValorDoNegocio` lê.
-  return formatValorDoNegocio(Math.round(valor * 100), moeda);
+  return formatValorDoNegocio(Math.round(valor * 100), moeda, { idioma });
 }
 
 /** O exemplo do campo vazio: « R$ 0,00 », « 0,00 € ». */
-export function exemploDoCampoDeMoeda(moeda: string, valor = 0): string {
-  return valorDoCampoDeMoeda(valor, moeda);
+export function exemploDoCampoDeMoeda(moeda: string, valor = 0, idioma?: Idioma): string {
+  return valorDoCampoDeMoeda(valor, moeda, idioma);
 }
 
 function escaparRegex(texto: string): string {
@@ -33,21 +34,21 @@ function escaparRegex(texto: string): string {
 
 /**
  * O que se digitou, sem o símbolo e o código da moeda da organização (« R$ »,
- * « € », « EUR »), onde quer que estejam, e sem espaço nenhum. Vazio quer dizer
+ * « € », « EUR »), onde quer que estejam, e sem espaço nas pontas. Vazio quer dizer
  * que nada além da moeda foi digitado — quem chama decide se isso apaga o campo.
  */
 export function semAMoeda(texto: string, moeda: string): string {
-  let simbolo: string;
+  let simbolos: string[] = [];
   try {
-    simbolo = simboloDaMoeda(moeda);
+    // Both ways the dollar is shown: « US$ » first, then the bare « $ » of a reader in English.
+    simbolos = [simboloDaMoeda(moeda), simboloDaMoeda(moeda, "en")];
   } catch {
     // Moeda que o `Intl` recusa: fica só o código.
-    simbolo = moeda;
   }
-  const marcas = [...new Set([simbolo, moeda].filter((marca) => marca.length > 0))];
+  const marcas = [...new Set([...simbolos, moeda].filter((marca) => marca.length > 0))];
   let resto = texto;
   for (const marca of marcas) resto = resto.replace(new RegExp(escaparRegex(marca), "giu"), "");
-  return resto.replace(/\s/g, "");
+  return resto.trim();
 }
 
 /**
@@ -57,9 +58,9 @@ export function semAMoeda(texto: string, moeda: string): string {
  * coisa além de dígitos e separadores continua recusado. É o que a leitura de
  * antes fazia depois de tirar o « R$ », agora para toda moeda.
  */
-export function lerCampoDeMoeda(texto: string, moeda: string): number | null {
+export function lerCampoDeMoeda(texto: string, moeda: string, idioma?: Idioma): number | null {
   // ⚠️ A moeda vai ADIANTE (#3331): sem ela o parser lia `1,300` de uma
   // organização em dólar como 1,30 — a moeda chegava até aqui só para tirar o
   // símbolo e escrever o exemplo, e parava antes da leitura.
-  return parseReaisToCents(semAMoeda(texto, moeda), moeda);
+  return parseReaisToCents(semAMoeda(texto, moeda), moeda, idioma);
 }

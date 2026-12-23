@@ -38,12 +38,13 @@ import { DELETE, GET, POST } from "@/app/api/v1/leads/[id]/contatos-relacionados
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/auth/server", () => ({
+  mfaEmDivida: async () => false,
   loadAuthUser: vi.fn(async () => ({ idioma: "pt-BR" })),
 }));
 // As duas portas da ESCRITA: a guarda de efeito do suporte e o papel mínimo.
 // Nenhuma das duas é o que este arquivo julga — o que ele julga é a defesa de
 // organização do alvo.
-vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
+vi.mock("@/lib/auth/require-role", () => ({ recusaDeMfaDaApi: async () => null, requireRole: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
 // A trilha de auditoria: toda escrita bem-sucedida grava uma linha, e só ela.
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => {}) }));

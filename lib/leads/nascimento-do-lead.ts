@@ -51,6 +51,7 @@
  * imobiliária e um infoprodutor montam funis diferentes, e nenhum nome de funil
  * aparece neste arquivo.
  */
+import { onlyWorkingDeals, postSaleStageIds } from "@/lib/leads/working-deals";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { marcaDaOrigem, origemDeCampanhaDaConversa } from "@/lib/campanhas/origem-do-lead";
 import { entradaDoInboxDeclarada } from "@/lib/leads/entrada-do-inbox";
@@ -556,12 +557,15 @@ export async function garantirLeadDaConversa(
   }
 
   // 2 · já existe demanda aberta?
-  const { data: existente } = await db
-    .from("crm_leads")
-    .select("id")
-    .eq("organization_id", organizationId)
-    .eq("contact_id", contactId)
-    .eq("status", "open")
+  // An order being shipped is still the conversation's deal (A18).
+  const { data: existente } = await onlyWorkingDeals(
+    db
+      .from("crm_leads")
+      .select("id")
+      .eq("organization_id", organizationId)
+      .eq("contact_id", contactId),
+    await postSaleStageIds(db, organizationId),
+  )
     .limit(1)
     .maybeSingle();
 

@@ -235,7 +235,7 @@ describe('modo assistido: as detecções determinísticas rodam antes do rascunh
     // gate que o vetaria). É a mesma ordem do caminho automático.
     expect(mocks.aviso).toHaveBeenCalledTimes(1);
     expect(mocks.aviso.mock.calls[0]?.[2]).toEqual(
-      expect.objectContaining({ motivo: 'suspeita_de_opt_out' }),
+      expect.objectContaining({ motivo: 'pedido_de_saida' }),
     );
     // `performHumanHandoff` é o que silencia para sempre E cancela os crons
     // agendados (F4-07) — o mesmo mecanismo durável do automático.
@@ -246,6 +246,19 @@ describe('modo assistido: as detecções determinísticas rodam antes do rascunh
       expect.objectContaining({ reason: 'suspected_optout' }),
     );
     expect(mocks.draft, 'quem pediu para parar não ganha rascunho').not.toHaveBeenCalled();
+  });
+
+  // A limit is no request to leave: a person decides, and the customer hears no promise.
+  it('a doubt about leaving → the notice that a person will read it, and the same handoff', async () => {
+    mocks.leadContext.mockResolvedValue(
+      contexto([{ direction: 'inbound', body: 'Não me liguem de manhã, só depois das 18h' }]),
+    );
+    const p = pool();
+    await createInboundTurnHandler(deps)(inbound as never, p as never, { workerId: 'w' });
+
+    expect(mocks.aviso.mock.calls[0]?.[2]).toEqual(expect.objectContaining({ motivo: 'suspeita_de_opt_out' }));
+    expect(mocks.passagem).toHaveBeenCalledWith(p, expect.anything(), expect.objectContaining({ reason: 'suspected_optout' }));
+    expect(mocks.draft).not.toHaveBeenCalled();
   });
 
   // (2) PEDIDO DE HUMANO — a detecção regex built-in (F4-06).
@@ -299,7 +312,7 @@ describe('modo assistido: as detecções determinísticas rodam antes do rascunh
 
     expect(mocks.avisoLendo).toHaveBeenCalledTimes(1);
     expect(mocks.avisoLendo.mock.calls[0]?.[2]).toEqual(
-      expect.objectContaining({ motivo: 'suspeita_de_opt_out' }),
+      expect.objectContaining({ motivo: 'pedido_de_saida' }),
     );
     expect(mocks.avisoLendo.mock.calls[0]?.[2]).not.toHaveProperty('lgpd');
     expect(mocks.aviso, 'sem contexto, o aviso sem lgpd não pode sair').not.toHaveBeenCalled();

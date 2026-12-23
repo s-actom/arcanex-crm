@@ -1,3 +1,4 @@
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -49,7 +50,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   if (!authz.ok) return authz.response;
 
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "canal_bot"))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await moduloLigado(admin, "canal_bot"))) return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }));
   const sessao = await acharSessaoDoRobo(admin, authz.org.orgId);
   const ativa = sessao && !sessao.archivedAt ? sessao : null;
 
@@ -80,7 +81,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (!authz.ok) return authz.response;
 
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "canal_bot"))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await moduloLigado(admin, "canal_bot"))) return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }));
 
   const parsed = conectarSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {

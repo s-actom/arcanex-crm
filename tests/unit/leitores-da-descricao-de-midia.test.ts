@@ -37,6 +37,8 @@ const FORMAS_SQL_QUE_NAO_LEEM = [
   /add column if not exists media_derived_text text/,
   /media_derived_text\s*=\s*null/,
   /media_derived_text is not null/, // o filtro da cura que a zera
+  /^\s*new\.media_derived_text\s*:=\s*null;\s*$/, // the erasure trigger blanks it on a late write
+  /^\s*before insert or update of [\w, ]*\bmedia_derived_text\b[\w, ]*$/, // the columns that fire that trigger
 ];
 
 function leitoresEmSql(sql: string): string[] {

@@ -47,6 +47,16 @@ log_err() {  # log_err <mensagem> — grava com timestamp, corta pra ~200 linhas
 # base num número que não descreve o que está no ar.
 recusar_projeto_de_outra_arvore log_err || exit 0
 
+# The daily backup. Scheduled from HERE, and not only by install.sh, because this
+# file is read from disk on every run: an installation that only updates gets the
+# schedule too, with nothing to edit on the server. Idempotent.
+BACKUP_STATE=null
+if [ -f "$(dirname "$0")/_backup-schedule.sh" ]; then
+  source "$(dirname "$0")/_backup-schedule.sh"
+  backup_schedule_install >/dev/null 2>&1 || log_err "a cópia diária dos dados NÃO ficou agendada — rode: bash selfhost-kit/scheduled-backup.sh --install"
+  BACKUP_STATE="$(backup_state_json)" || BACKUP_STATE=null
+fi
+
 # A senha das rotinas que o log do sistema guardou (#1054) é trocada AQUI quando
 # a atualização veio do botão da tela: o `update.sh` dirigido por um agent.sh
 # não pode trocá-la (o agente que o dirige fala com a senha velha até o fim).
@@ -72,7 +82,7 @@ post() {  # post <json> → corpo da resposta em 2xx; VAZIO em qualquer falha
   # de falha — por isso o corpo só é impresso no ramo de sucesso).
   local out http_code body
   out="$(curl -sS -X POST "$API" \
-    -H "Authorization: Bearer ${SECRET}" \
+    -H @<(printf '%s\n' "Authorization: Bearer ${SECRET}") \
     -H 'Content-Type: application/json' \
     --max-time 20 -d "$1" \
     -w $'\n%{http_code}' 2>&1)" || true
@@ -512,7 +522,7 @@ if [ -n "$DE_VOLTA" ]; then
   fi
 fi
 
-BODY="{\"kind\":\"heartbeat\",\"supports_forced_update\":true,\"current_version\":\"${CURRENT}\",\"current_sha\":\"${CURRENT_SHA}\",\"off_release\":${OFF_RELEASE},\"latest_version\":\"${LATEST_TAG}\",\"compare_failed\":${COMPARE_FAILED},\"has_known_release\":${HAS_KNOWN_RELEASE},\"changelog\":\"$(esc "$CHANGELOG")\",\"runtime_confirmation\":$RUNTIME_CONFIRMATION}" || true
+BODY="{\"kind\":\"heartbeat\",\"supports_forced_update\":true,\"current_version\":\"${CURRENT}\",\"current_sha\":\"${CURRENT_SHA}\",\"off_release\":${OFF_RELEASE},\"latest_version\":\"${LATEST_TAG}\",\"compare_failed\":${COMPARE_FAILED},\"has_known_release\":${HAS_KNOWN_RELEASE},\"changelog\":\"$(esc "$CHANGELOG")\",\"runtime_confirmation\":$RUNTIME_CONFIRMATION,\"backup\":${BACKUP_STATE}}" || true
 
 # Só no log do host, de propósito. Mandar isto no heartbeat seria inútil: o
 # schema da rota é `z.object` sem `.strict()`, então o Zod DESCARTA chave

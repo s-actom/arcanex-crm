@@ -1,3 +1,4 @@
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
@@ -83,7 +84,7 @@ export async function POST(
   if (!authz.ok) return authz.response;
   const t = (text: string) => traduzir(text, authz.user.idioma);
   if (!(await apresentacaoDoCatalogoLigada(createAdminClient(), authz.org.orgId))) {
-    return fail("module_disabled", t("A apresentação do catálogo está desligada nesta empresa."), 422, { requestId });
+    return await recusaDeModulo(requestId, fail("module_disabled", t("A apresentação do catálogo está desligada nesta empresa."), 422, { requestId }), authz.org.orgId);
   }
   const parsedParams = paramsSchema.safeParse(await params);
   if (!parsedParams.success) {
@@ -237,7 +238,7 @@ export async function DELETE(
   if (!authz.ok) return authz.response;
   const t = (text: string) => traduzir(text, authz.user.idioma);
   if (!(await apresentacaoDoCatalogoLigada(createAdminClient(), authz.org.orgId))) {
-    return fail("module_disabled", t("A apresentação do catálogo está desligada nesta empresa."), 422, { requestId });
+    return await recusaDeModulo(requestId, fail("module_disabled", t("A apresentação do catálogo está desligada nesta empresa."), 422, { requestId }), authz.org.orgId);
   }
   const parsedParams = paramsSchema.safeParse(await params);
   const parsedBody = catalogProductPresentationAudioMutationSchema.safeParse(

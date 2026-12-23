@@ -28,6 +28,9 @@ const { ORG, CONV_A, CONV_B, linha } = vi.hoisted(() => {
   return { ORG, CONV_A, CONV_B, linha };
 });
 
+/** Phone lying down: the search button leaves the bar, so the layout's ref stays empty. */
+const tela = vi.hoisted(() => ({ deitada: false }));
+
 const get = vi.fn(async (bruta?: string): Promise<unknown> => {
   const url = bruta ?? "";
   if (url.startsWith("/api/v1/conversations?")) return new Promise(() => {});
@@ -94,9 +97,12 @@ vi.mock("@/components/inbox/ConversationHeader", () => ({
     buscaAberta?: boolean;
     botaoBuscaRef?: RefObject<HTMLButtonElement | null>;
   }) => (
-    <button ref={botaoBuscaRef} onClick={onBuscar} aria-expanded={buscaAberta}>
-      Buscar nesta conversa
-    </button>
+    <>
+      <button ref={tela.deitada ? undefined : botaoBuscaRef} onClick={onBuscar} aria-expanded={buscaAberta}>
+        Buscar nesta conversa
+      </button>
+      <button data-testid="menu-de-acoes">⋯</button>
+    </>
   ),
 }));
 vi.mock("@/components/inbox/RetentionNotice", () => ({ RetentionNotice: () => null }));
@@ -129,6 +135,7 @@ async function abrirBusca() {
 
 describe("busca dentro da conversa: o campo", () => {
   beforeEach(() => {
+    tela.deitada = false;
     window.history.replaceState(null, "", `/app/inbox?id=${CONV_A}`);
   });
 
@@ -148,6 +155,18 @@ describe("busca dentro da conversa: o campo", () => {
     expect(screen.getByTestId("fio")).toHaveAttribute("data-termo", "");
     expect(botao).toHaveAttribute("aria-expanded", "false");
     expect(botao).toHaveFocus();
+  });
+
+  it("phone lying down: Escape returns the focus to the actions menu, and the header can find the field", async () => {
+    tela.deitada = true;
+    montar();
+    const { campo } = await abrirBusca();
+    // ConversationHeader looks the field up by this attribute when the search opens from the menu.
+    expect(document.querySelector("input[data-busca-na-conversa]")).toBe(campo);
+
+    fireEvent.keyDown(campo, { key: "Escape" });
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.getByTestId("menu-de-acoes")).toHaveFocus();
   });
 
   it("o botão de fechar limpa o termo; reabrir começa vazio", async () => {

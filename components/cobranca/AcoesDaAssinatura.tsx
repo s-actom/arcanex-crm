@@ -115,7 +115,7 @@ export function AcoesDaAssinatura(p: PropsDasAcoes) {
         agora: new Date(p.instanteCalculo),
       });
   // A moeda é a do plano atual (migration 9332): a troca só oferece planos nela.
-  const reais = (centavos: number) => formatCents(centavos, p.planoAtual?.moeda ?? selecionado?.moeda ?? "BRL");
+  const reais = (centavos: number) => formatCents(centavos, p.planoAtual?.moeda ?? selecionado?.moeda ?? "BRL", idioma);
   const dolares = (centavos: number) => new Intl.NumberFormat(idioma, { style: "currency", currency: "USD" }).format(centavos / 100);
 
   const emDivida = p.estado === "em_atraso" || p.estado === "cancelada";

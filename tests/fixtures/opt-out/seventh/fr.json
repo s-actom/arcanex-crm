@@ -1,0 +1,61 @@
+{
+  "clear": [
+    "Je ne veux plus recevoir vos publicités",
+    "Pourriez-vous retirer mon numéro svp ?",
+    "Retirez-moi tout de suite de cette liste de pub",
+    "Je ne me suis pas inscrit pour ça, retirez mon numéro",
+    "Bonjour ! Je ne veux plus de notifications ici",
+    "Ne m'envoyez plus de messages svp, je l'ai déjà demandé",
+    "Je veux arrêter de recevoir ces offres",
+    "Annulez mon inscription à vos messages",
+    "Ne m'écrivez plus sur ce numéro",
+    "jen ai marre de ces messages arretez",
+    "Je ne veux plus jamais entendre parler de vous",
+    "Effacez-moi de votre liste",
+    "Bonsoir, merci de ne plus m'envoyer de messages",
+    "Ne menvoyez rien",
+    "Assez de ces messages",
+    "Faites-moi plaisir et arrêtez",
+    "Vous devez arrêter de m'écrire",
+    "Enlevez mon numéro de là",
+    "Je ne veux plus être contactée",
+    "Ces messages me dérangent, arrêtez",
+    "Je n'ai aucun intérêt pour vos messages",
+    "Suspendez l'envoi de messages à mon numéro",
+    "Se désabonner",
+    "Je ne veux plus de ces notifications sur mon téléphone"
+  ],
+  "limits": [
+    "Juste, ne m'écrivez pas le dimanche",
+    "Ma fille ne veut plus de vos messages",
+    "Que faire pour ne plus recevoir ça ?",
+    "C'est sa femme, il a demandé que vous arrêtiez les messages",
+    "Si je réponds STOP ça s'arrête ?",
+    "Les avis de livraison ça va, la pub non merci",
+    "Mon collègue ne travaille plus ici, ne lui envoyez plus rien"
+  ],
+  "ordinary": [
+    "Bonjour, il reste une place aujourd'hui ?",
+    "Combien coûte l'abonnement mensuel ?",
+    "Envoyez une photo du produit",
+    "D'accord, vous pouvez réserver",
+    "Quelle est la garantie ?",
+    "Vous prenez la mutuelle ?",
+    "J'arrive dans dix minutes"
+  ],
+  "near": [
+    "Vous pouvez annuler le deuxième article",
+    "Pas de glaçons dans la boisson svp",
+    "Aucun message n'est arrivé ici",
+    "Pour moi c'est parfait",
+    "Je ne veux pas la livraison, je passe le prendre",
+    "Je sors de la douche, je réponds bientôt",
+    "Personne ne m'a dit que l'horaire avait changé",
+    "Supprimez la dernière commande, je me suis trompé",
+    "Je veux arrêter de fumer, vous avez un programme ?",
+    "La liste que vous avez envoyée ne s'ouvre pas",
+    "Je ne veux pas déranger, mais avez-vous une réponse ?",
+    "Mon contact à l'hôpital, c'est Ana",
+    "Enlevez les mensualités, je paie tout"
+  ]
+}

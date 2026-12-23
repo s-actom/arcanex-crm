@@ -228,7 +228,22 @@ type Falso = ReturnType<typeof criarClienteAdminFalso>;
 let falso: Falso;
 
 function novoFalso(linhas: Record<string, Linha[]> = linhasDoBanco()): Falso {
-  return criarClienteAdminFalso({ orgDona: ORG_A, linhas });
+  // Archiving a column is one database function; only its organisation-scoped effect is mirrored here.
+  const f: Falso = criarClienteAdminFalso({
+    orgDona: ORG_A,
+    linhas,
+    rpc: {
+      fn_arquivar_etapa: (a: Record<string, unknown>) => {
+        const doFunil = (l: Linha) => l.organization_id === a.p_org && l.stage_id === a.p_stage;
+        const moved = (f.linhas.crm_leads ?? []).filter(doFunil);
+        for (const lead of moved) lead.stage_id = a.p_destination;
+        const etapa = f.linhas.crm_stages?.find((e) => e.id === a.p_stage && e.organization_id === a.p_org);
+        if (etapa) etapa.is_archived = true;
+        return { data: { done: true, moved: moved.map((l) => ({ id: l.id, contact_id: l.contact_id, to: a.p_destination })) }, error: null };
+      },
+    },
+  });
+  return f;
 }
 
 function linhaDe(f: Falso, tabela: string, id: string): Linha | undefined {

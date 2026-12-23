@@ -22,6 +22,7 @@
  * universal. Adaptador que busca no PMS dentro do pedido pode estourar o prazo
  * de quem manda — registrado no guia de adaptadores (T9).
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
@@ -99,7 +100,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     return fail("internal_error", "Falha ao receber a entrega.", 500, { requestId });
   }
   if (!propriedade || !propriedade.ativa || !(await hotelariaLigada(admin, propriedade.organization_id))) {
-    return desconhecido(requestId);
+    return await recusaDeModulo(requestId, desconhecido(requestId), propriedade?.organization_id);
   }
 
   const lido = await lerCorpoComTeto(req, TETO_DO_CORPO, {

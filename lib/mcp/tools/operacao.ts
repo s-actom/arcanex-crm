@@ -123,6 +123,8 @@ export const crmListStages: McpToolDefinition<typeof listStagesShape> = {
 const createStageShape = {
   pipeline_id: z.string().uuid(),
   name: z.string().min(1).max(80),
+  /** Post-sale column: a deal already won stays won when it enters. */
+  keeps_won: z.boolean().optional(),
 };
 
 export const crmCreateStage: McpToolDefinition<typeof createStageShape> = {
@@ -130,7 +132,8 @@ export const crmCreateStage: McpToolDefinition<typeof createStageShape> = {
   description:
     "Cria uma etapa no FIM do pipeline informado. O slug e a position são calculados no servidor. " +
     "Recusa nome que o usuário leria como duplicado (ignora acento e caixa). Não cria etapa de ganho/perda — " +
-    "para isso use crm_update_stage depois.",
+    "para isso use crm_update_stage depois. keeps_won=true marca uma etapa de pos-venda: negocio ja ganho " +
+    "continua ganho ao entrar nela.",
   inputSchema: createStageShape,
   category: "write",
   requiresRole: "manager",
@@ -139,6 +142,7 @@ export const crmCreateStage: McpToolDefinition<typeof createStageShape> = {
     const { stageId, funil } = await criarEtapa(deps(ctx), {
       pipelineId: input.pipeline_id,
       nome: input.name,
+      ...(input.keeps_won !== undefined ? { keeps_won: input.keeps_won } : {}),
     });
     return { stage_id: stageId, ...funil };
   },
@@ -150,6 +154,8 @@ const updateStageShape = {
   name: z.string().min(1).max(80).optional(),
   is_won: z.boolean().optional(),
   is_lost: z.boolean().optional(),
+  /** Post-sale mark: a deal already won stays won here. Not allowed on the won or lost stage. */
+  keeps_won: z.boolean().optional(),
   /** Id da etapa VIZINHA DA ESQUERDA; `null` = primeira coluna. Não é posição numérica. */
   after_stage_id: z.string().uuid().nullable().optional(),
   /**
@@ -180,6 +186,7 @@ export const crmUpdateStage: McpToolDefinition<typeof updateStageShape> = {
     "previsão de probabilidade), ajusta o esfriando (expected_duration_hours, HORAS 1-8760; null " +
     "volta a 24 h), escreve o critério da etapa (description: quando o card entra nela, até 500 " +
     "caracteres; null limpa) ou muda o papel de desfecho (is_won/is_lost). " +
+    "keeps_won=true marca etapa de pos-venda (negocio ja ganho continua ganho; so em etapa que nao e de ganho nem de perda). " +
     "after_stage_id é a etapa VIZINHA DA ESQUERDA (null = primeira coluna), não a posição. " +
     "Mover ganho/perda de etapa é permitido; REMOVÊ-LA sem substituta não — o pipeline ficaria " +
     "sem onde fechar.",
@@ -192,6 +199,7 @@ export const crmUpdateStage: McpToolDefinition<typeof updateStageShape> = {
     if (input.name !== undefined) pedido.name = input.name;
     if (input.is_won !== undefined) pedido.is_won = input.is_won;
     if (input.is_lost !== undefined) pedido.is_lost = input.is_lost;
+    if (input.keeps_won !== undefined) pedido.keeps_won = input.keeps_won;
     if (input.after_stage_id !== undefined) pedido.depois_de = input.after_stage_id;
     if (input.win_probability !== undefined) pedido.win_probability = input.win_probability;
     if (input.expected_duration_hours !== undefined) {

@@ -194,7 +194,7 @@ export function PainelDeMarcacao({
    */
   mesCarregado?: Date | null;
   /** Agenda conectada que parou de atualizar: o horário fica bloqueado, e a tela diz qual e desde quando (`desde` em ISO ou `null`). */
-  fontesDefasadas?: Array<{ nome: string; desde: string | null }>;
+  fontesDefasadas?: Array<{ nome: string | null; desde: string | null }>;
   /**
    * Quem vai ser atendido, e se ele aceita receber mensagem.
    *
@@ -1078,7 +1078,9 @@ export function PainelDeMarcacao({
           // e aberto na INFORMAÇÃO (a tela diz desde quando). O contrário —
           // bloquear em silêncio — faz a pessoa achar que a agenda está errada.
           <p data-testid="fontes-defasadas" className="mb-2 text-[11px] leading-4 text-warning">
-            {fontesDefasadas.length === 1
+            {fontesDefasadas.length === 1 && !fontesDefasadas[0]?.nome
+              ? t("Uma agenda conectada não está atualizando. Os horários dela seguem bloqueados por precaução.")
+              : fontesDefasadas.length === 1
               ? t(
                   "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela seguem bloqueados por precaução.",
                 )

@@ -21,6 +21,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { useApagarVenda, useVendasDoNegocio } from "@/hooks/vendas/useVendasRegistradas";
 import { formatCents } from "@/lib/money";
 import { Plus, Trash } from "@/lib/ui/icons";
@@ -49,6 +50,7 @@ export function VendasDoNegocio({
   compacto = false,
 }: Props) {
   const t = useT();
+  const idioma = useIdioma();
   const tagDeIdioma = useTagDeIdioma();
   const { data: vendas, isLoading, isError } = useVendasDoNegocio(leadId);
   const apagar = useApagarVenda();
@@ -88,7 +90,7 @@ export function VendasDoNegocio({
               <li key={v.id} className={cn("flex items-start justify-between gap-2 p-2", texto)} data-testid="venda-registrada">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-baseline gap-2">
-                    <span className="font-medium tabular-nums">{formatCents(v.valor_cents, v.currency)}</span>
+                    <span className="font-medium tabular-nums">{formatCents(v.valor_cents, v.currency, idioma)}</span>
                     <span className="text-xs text-text-muted">{dia.format(new Date(`${v.data}T00:00:00Z`))}</span>
                   </div>
                   {v.tags.length > 0 && (
@@ -121,7 +123,7 @@ export function VendasDoNegocio({
             ))}
           </ul>
           <p className="text-xs text-text-muted" data-testid="total-das-vendas">
-            {lista.length} {t("venda(s)")} · {t("total")} {formatCents(total, moeda)}
+            {lista.length} {t("venda(s)")} · {t("total")} {formatCents(total, moeda, idioma)}
           </p>
         </>
       )}

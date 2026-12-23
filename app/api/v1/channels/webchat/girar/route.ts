@@ -1,3 +1,4 @@
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
 
@@ -32,7 +33,7 @@ export async function POST(_req: NextRequest): Promise<NextResponse> {
 
   const admin = createAdminClient();
   const orgId = authz.org.orgId;
-  if (!(await chatNoSiteLigado(admin, orgId))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await chatNoSiteLigado(admin, orgId))) return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }), orgId);
 
   let conexao;
   try {

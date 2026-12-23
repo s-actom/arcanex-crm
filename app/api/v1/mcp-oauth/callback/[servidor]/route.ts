@@ -17,6 +17,7 @@
  * (a próxima mensagem dele) já encontra o token e monta as ferramentas. A
  * decisão e o próximo passo estão em `docs/integracao/mcp-oauth-por-contato.md`.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
@@ -46,7 +47,7 @@ export async function GET(req: NextRequest, contexto: { params: Promise<{ servid
     return comIdDaRequisicao(new NextResponse(null, { status: 429, headers: { "Retry-After": String(JANELA_SEGUNDOS) } }), req);
   }
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "mcp_por_agente"))) return comIdDaRequisicao(new NextResponse(null, { status: 404 }), req);
+  if (!(await moduloLigado(admin, "mcp_por_agente"))) return await recusaDeModulo(undefined, comIdDaRequisicao(new NextResponse(null, { status: 404 }), req));
   const p = req.nextUrl.searchParams;
   const { servidor } = await contexto.params;
   const desfecho = await processarRetorno(admin, {

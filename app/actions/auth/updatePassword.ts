@@ -1,5 +1,6 @@
 "use server";
 
+import { endIssuedAccess } from "@/lib/auth/end-issued-access";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
@@ -8,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { logger } from "@/lib/logger";
+import { esquecerDispositivosConfiaveis } from "@/lib/auth/dispositivo-confiavel";
 import { resetPasswordSchema, type ResetPasswordInput } from "@/lib/auth/schemas";
 import { validarSenhaComContexto } from "@/lib/auth/senha-contextual";
 import { parseAcceptLanguage } from "@/lib/i18n/idiomas";
@@ -128,6 +130,15 @@ export async function updatePassword(
     return { ok: false, error: "update_failed" };
   }
 
+  // A new password means no browser stays excused from the code. Never blocks the
+  // change, which already happened.
+  await esquecerDispositivosConfiaveis(user.id).catch((e: unknown) =>
+    logger.error("password changed, but the trusted devices were not forgotten", {
+      user_id: user.id,
+      message: e instanceof Error ? e.message : String(e),
+    }),
+  );
+
   await limparSenhaProvisoria(supabase, user.id, requestId);
 
   // O DESBLOQUEIO (issue #4743, item 1). Este é o caminho real medido no
@@ -162,6 +173,8 @@ export async function updatePassword(
     userAgent,
   });
 
+  // Before signing out: GoTrue alone leaves the issued tokens working until they expire.
+  await endIssuedAccess(user.id);
   await supabase.auth.signOut();
   redirect("/login?reset=success");
 }

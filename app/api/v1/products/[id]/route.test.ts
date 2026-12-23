@@ -17,6 +17,7 @@ vi.mock("@/lib/catalogo/custo-do-produto", () => ({
   ),
 }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/instalacao/modulos", () => ({
   moduloLigado: vi.fn(async () => false),
   modulosLigados: vi.fn(async () => []),

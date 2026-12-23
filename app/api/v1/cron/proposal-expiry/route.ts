@@ -4,6 +4,7 @@
  * recover-stuck-messages/route.ts (lógica pura separada do handler HTTP,
  * ok()/fail() como wrapper, audit() só quando houve efeito).
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
@@ -179,7 +180,7 @@ async function handle(req: NextRequest): Promise<Response> {
     // resposta diz POR QUE a rodada saiu, em vez de devolver `vencidas: 0`, que se
     // confunde com "nada vencia hoje".
     if (!(await moduloLigado(admin, "propostas"))) {
-      return ok({ pulado: "modulo_desligado" }, { requestId });
+      return await recusaDeModulo(requestId, ok({ pulado: "modulo_desligado" }, { requestId }));
     }
     result = await rodarVencimento(admin, requestId);
   } catch (err) {

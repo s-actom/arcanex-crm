@@ -1,5 +1,6 @@
 "use client";
 
+import { DIAS_DE_VIDA_DO_EXPORT } from "@/lib/lgpd/dias-de-vida-do-export";
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 
 import Link from "next/link";
@@ -126,7 +127,10 @@ export function LgpdRequestDetail({ id, hrefDaLista = "/app/lgpd/requests" }: Pr
           (issue #2341) — o manual entregava só o primeiro. */}
       {(signed_pdf_url || signed_json_url) && (
         <div className="rounded-md border bg-muted/30 px-4 py-3 text-sm flex flex-wrap items-center justify-between gap-4">
-          <span>{t("Relatório de exportação disponível (expira em 24h).")}</span>
+          <span>
+            {t("Relatório de exportação disponível (a ligação expira em {horas} h).").replace("{horas}", String(data.data.link_hours))}{" "}
+            {t("Os arquivos são apagados {dias} dias depois de gerados.").replace("{dias}", String(DIAS_DE_VIDA_DO_EXPORT))}
+          </span>
           <div className="flex flex-wrap items-center gap-2">
             {signed_pdf_url && (
               <Button size="sm" variant="outline" asChild className="shrink-0">

@@ -3,6 +3,7 @@
  * empresa troca o cartão e vê as faturas (spec §13). A troca de PLANO não
  * mora lá (o portal é configurado sem ela): é a nossa tela que agenda.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import { fail, ok } from "@/lib/api/wrappers";
@@ -24,7 +25,7 @@ export async function POST() {
   const authz = await requireRole("admin", { requestId, resource: "cobranca_assinaturas", permiteOrgSuspensa: true });
   if (!authz.ok) return authz.response;
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "cobranca"))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await moduloLigado(admin, "cobranca"))) return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }));
 
   const { data, error } = await admin
     .from("cobranca_assinaturas")

@@ -9,10 +9,13 @@
  * I/O aqui.
  */
 
-/** Comissão padrão: 20% do preço do plano, em pontos-base (2000 = 20%). */
-export const PERCENTUAL_PADRAO_BPS = 2000;
+/**
+ * Factory commission: nothing, until someone types a percentage on the screen. In
+ * basis points (100 = 1%). Shipping a rate would promise money nobody decided to pay.
+ */
+export const PERCENTUAL_PADRAO_BPS = 0;
 
-/** Padrão do produto: 20%, o mesmo de `PERCENTUAL_PADRAO_BPS`. */
+/** The same default as `PERCENTUAL_PADRAO_BPS`, as a percentage. */
 export const PERCENTUAL_DE_INDICACAO_PADRAO = PERCENTUAL_PADRAO_BPS / 100;
 export const PERCENTUAL_DE_INDICACAO_MINIMO = 0;
 export const PERCENTUAL_DE_INDICACAO_MAXIMO = 100;
@@ -24,7 +27,7 @@ export function percentualDeIndicacaoValido(bruto: unknown): number | null {
   return bruto;
 }
 
-/** Percentual -> bps. Qualquer coisa fora da faixa cai no padrão de 20%. */
+/** Percentual -> bps. Qualquer coisa fora da faixa cai no padrão de fábrica (0%). */
 export function bpsDoPercentual(bruto: unknown): number {
   const percentual = percentualDeIndicacaoValido(bruto);
   return percentual === null ? PERCENTUAL_PADRAO_BPS : percentual * 100;

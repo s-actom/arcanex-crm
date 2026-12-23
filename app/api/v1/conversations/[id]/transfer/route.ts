@@ -138,18 +138,20 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   });
 
   // Notificação ao destino (G1-06d): evento no bus; worker/Realtime consome.
-  await supabase
-    .rpc("emit_event", {
-      p_event_type: "conversation.transferred",
-      p_entity_kind: "conversation",
-      p_entity_id: conv.id,
-      p_payload: { assigned_to_user_id: input.to_user_id, transferred_by: user.id },
-      p_metadata: { request_id: requestId },
-      p_organization_id: conv.organization_id,
-    })
-    .then(({ error: emitErr }) => {
-      if (emitErr) console.error("[conversation.transfer] emit_event failed", emitErr.message);
-    });
+  const aviso = {
+    p_event_type: "conversation.transferred",
+    p_entity_kind: "conversation",
+    p_entity_id: conv.id,
+    p_payload: { assigned_to_user_id: input.to_user_id, transferred_by: user.id },
+    p_metadata: { request_id: requestId },
+    p_organization_id: conv.organization_id,
+  };
+  let { error: emitErr } = await supabase.rpc("emit_event", aviso);
+  // The sender may no longer see the conversation it has just handed over; the transfer was already authorized.
+  if (emitErr?.message === "entity_not_visible") {
+    ({ error: emitErr } = await createAdminClient().rpc("emit_event", aviso));
+  }
+  if (emitErr) console.error("[conversation.transfer] emit_event failed", emitErr.message);
 
   // O motivo que a pessoa escreveu ao transferir chega à TELA por aqui. Antes ele
   // ia só para `metadata` do audit log, cuja policy exige `admin` — ou seja,

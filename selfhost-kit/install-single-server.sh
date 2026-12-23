@@ -73,13 +73,14 @@ validar_dominio() {
 
 # A escolha do idioma → o código que o produto reconhece. A tabela é a MESMA do
 # `install.sh` (`codigo_do_idioma` de lá): os códigos são os do registro
-# (`pt-BR`, `es`, `en`, `fr`), e quem acrescentar idioma acrescenta nas duas pontas.
-codigo_do_idioma() {  # codigo_do_idioma <''|1|2|3|4|en|pt-BR|es|fr> → en|pt-BR|es|fr
+# (`pt-BR`, `pt-PT`, `es`, `en`, `fr`), e quem acrescentar idioma acrescenta nas duas pontas.
+codigo_do_idioma() {  # codigo_do_idioma <''|1|2|3|4|en|pt-BR|pt-PT|es|fr> → en|pt-BR|pt-PT|es|fr
   case "$1" in
     ''|1|en)    printf 'en' ;;
     2|pt-BR)    printf 'pt-BR' ;;
     3|es)       printf 'es' ;;
     4|fr)       printf 'fr' ;;
+    pt-PT)      printf 'pt-PT' ;;
     *) return 1 ;;
   esac
 }
@@ -459,7 +460,7 @@ set_env_var "$app_env" SUPABASE_DB_URL "postgresql://postgres:${postgres_passwor
 # publicada das TRES imagens e grava numero de versao (nunca tag movel).
 set_env_var "$app_env" OWNER_EMAIL "$owner_email"
 set_env_var "$app_env" OWNER_PASSWORD "$owner_password"
-set_env_var "$app_env" APP_NAME "Arcanex CRM"
+set_env_var "$app_env" APP_NAME "ARCANEX CRM"
 set_env_var "$app_env" APP_LOCALE "$APP_LOCALE"
 # IA: nenhuma chave e gravada, entao ela nasce sem credencial (desligada) e o
 # fim do install.sh aponta o caminho em IA > Credenciais. Chaves NAO sao

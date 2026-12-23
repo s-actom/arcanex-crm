@@ -61,6 +61,7 @@ case " $* " in
     exit 0 ;;
 esac
 case " $* " in *" run "*) ;; *) exit 0 ;; esac
+case " $* " in *" pg_dump "*|*" -f /acl.sql "*) printf '%s\n' '-- arcanex-porta: abaixo' 'GRANT USAGE ON SCHEMA public TO authenticated;' ;; esac
 case " $* " in *" tar czf - "*) ;; *) exit 0 ;; esac   # não é o snapshot (ex.: o pg_dump do banco)
 origem=""
 anterior=""

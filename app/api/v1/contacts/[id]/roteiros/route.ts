@@ -6,6 +6,7 @@
  * é pelo cliente de SESSÃO — a RLS decide o que o usuário enxerga; o contato e
  * os roteiros de outra empresa simplesmente não voltam.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
@@ -124,7 +125,7 @@ export async function GET(
   if (teto) return teto;
   const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
   if (!(await moduloLigado(createAdminClient(), "fluxos_atendimento"))) {
-    return fail("not_found", t("Recurso não encontrado."), 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", t("Recurso não encontrado."), 404, { requestId }));
   }
 
   const supabase = authz.supabase;

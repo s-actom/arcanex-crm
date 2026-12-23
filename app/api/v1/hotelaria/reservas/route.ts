@@ -17,6 +17,7 @@
  *
  * Hotelaria desligada na instalação ou na empresa: 404 nos dois.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
@@ -72,7 +73,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const admin = createAdminClient();
   if (!(await hotelariaLigada(admin, organizationId))) {
-    return fail("not_found", t("Hotelaria não está ligada nesta empresa."), 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", t("Hotelaria não está ligada nesta empresa."), 404, { requestId }), organizationId);
   }
 
   const lido = await lerCorpoComTeto(req, TETO_DO_CORPO, { requestId, idioma: authz.idioma });
@@ -200,7 +201,7 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   const admin = createAdminClient();
   if (!(await hotelariaLigada(admin, organizationId))) {
-    return fail("not_found", t("Hotelaria não está ligada nesta empresa."), 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", t("Hotelaria não está ligada nesta empresa."), 404, { requestId }), organizationId);
   }
 
   const q = consultaDeReservasSchema.safeParse(Object.fromEntries(req.nextUrl.searchParams));

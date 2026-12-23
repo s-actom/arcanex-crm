@@ -199,8 +199,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_set_conversation_sector": { tokens: 383, motivo: "capacidade nova (#3881): a triagem da IA escolhe a FILA da conversa; a descrição precisa nomear os setores de exemplo e as recusas, senão o modelo tenta resolver fila com crm_assign_conversation (que é dono, não setor)" },
   "crm_assign_conversation": { tokens: 380, motivo: "+26 da frase que diz ao modelo que atribuir não interrompe o próprio turno e pode ir junto com a passagem (#3926, veio da main)" },
   "crm_manage_tags": { tokens: 229, motivo: BASE },
-  "crm_create_stage": { tokens: 212, motivo: BASE },
-  "crm_update_stage": { tokens: 611, motivo: BASE },
+  "crm_create_stage": { tokens: 242, motivo: "+30 from the keeps_won field (post-sale stage mark) and its one-line description" },
+  "crm_update_stage": { tokens: 651, motivo: "+40 from the keeps_won field (post-sale stage mark) and its one-line description" },
   "crm_archive_stage": { tokens: 454, motivo: BASE },
   "crm_create_webhook_source": { tokens: 363, motivo: BASE },
   "crm_set_webhook_source_active": { tokens: 199, motivo: BASE },
@@ -386,8 +386,9 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +94 na mesma ferramenta (período encerrado, `taxa null`, origem). MEDIDO pelo próprio teste: 56443.
 // +15 na mesma ferramenta (cada taxa é de UMA passagem; não há taxa do funil inteiro). MEDIDO pelo
 // próprio teste: 56458.
-// +23 em `crm_close_demand` (o agente da casa não fecha; vira pedido). MEDIDO pelo próprio teste: 56481.
-const TETO_TOTAL = 56481;
+// +70: keeps_won on crm_create_stage (+30) and crm_update_stage (+40), measured by this test.
+// +23 em `crm_close_demand` (o agente da casa não fecha; vira pedido). MEDIDO pelo próprio teste com os dois: 56551.
+const TETO_TOTAL = 56551;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

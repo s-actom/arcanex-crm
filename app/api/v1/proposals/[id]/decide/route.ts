@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { moedaQueFicouNoNegocio } from "@/lib/propostas/valor-do-negocio";
 import { type NextRequest } from "next/server";
 import { z } from "zod";
 
@@ -49,7 +50,7 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     .eq("organization_id", authz.organizationId)
     .eq("id", id)
     .eq("status", "enviada")
-    .select("id, lead_id, contact_id, retorno_id")
+    .select("id, lead_id, contact_id, retorno_id, moeda")
     .maybeSingle();
   if (error) return fail("internal_error", t("Falha ao registrar a decisão."), 500, { requestId });
   if (!proposta) {
@@ -108,5 +109,10 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     requestId,
   });
 
-  return ok({ id, status: parsed.data.decisao }, { requestId });
+  const { lead_id: leadId, moeda } = proposta as { lead_id: string | null; moeda?: string | null };
+  const moedaNoNegocio = parsed.data.decisao === "aceita" && leadId && moeda
+    ? await moedaQueFicouNoNegocio(supabase, { organizationId: authz.organizationId, leadId, currency: moeda })
+    : null;
+
+  return ok({ id, status: parsed.data.decisao, ...(moedaNoNegocio ? { moeda_do_negocio: moedaNoNegocio } : {}) }, { requestId });
 }

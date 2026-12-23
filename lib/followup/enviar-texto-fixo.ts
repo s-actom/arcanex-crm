@@ -118,6 +118,8 @@ export async function enviarTextoFixoPendente(
     if (!claimed) continue;
     const jobClaim={worker_id:claimed.locked_by as string,acquired_at:claimed.locked_at as string};
 
+    // Slot of the number's daily cap taken for this job; given back unless the message left.
+    let vaga: string | null = null;
     try {
       const { data: enr } = await admin
         .from("followup_enrollments")
@@ -327,13 +329,14 @@ export async function enviarTextoFixoPendente(
         contactId,
       );
       if (sessaoDoRitmo !== null) {
-        const ritmo = adiamentoPorRitmo(
-          await ritmoDoCanal.decide(
-            job.organization_id as string,
-            sessaoDoRitmo,
-            new Date(),
-          ),
+        let ritmo = adiamentoPorRitmo(
+          await ritmoDoCanal.decide(job.organization_id as string, sessaoDoRitmo, new Date()),
         );
+        if (ritmo === null) {
+          const lugar = await ritmoDoCanal.reservar(job.organization_id as string, sessaoDoRitmo, new Date());
+          if (lugar.cheioAte) ritmo = { until: lugar.cheioAte, reason: "daily_cap" };
+          vaga = lugar.reservaId ?? null;
+        }
         if (ritmo !== null) {
           logger.info("[followup] texto fixo adiado pelo ritmo do canal", {
             organization_id: job.organization_id,
@@ -428,7 +431,8 @@ export async function enviarTextoFixoPendente(
       // Falha de gravação é ABERTA por construção: `registrarEnvioNoLedger`
       // engole o erro e loga (a mensagem JÁ saiu; derrubar aqui produziria
       // envio em dobro na tentativa seguinte).
-      if (sessaoDoRitmo !== null) {
+      if (vaga !== null) vaga = null; // the taken slot is this send's record
+      else if (sessaoDoRitmo !== null) {
         await ritmoDoCanal.registraEnvio(
           job.organization_id as string,
           sessaoDoRitmo,
@@ -461,6 +465,8 @@ export async function enviarTextoFixoPendente(
         err instanceof AgendaDeferredError
           ? { retryAt: err.protection.reavaliar_em ?? null, hold: err.protection.motivo !== "leitura_indisponivel" }
           : undefined);
+    } finally {
+      if (vaga !== null) await ritmoDoCanal.devolver(job.organization_id as string, vaga);
     }
   }
   return enviados;

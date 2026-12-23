@@ -104,6 +104,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
       titulo: proposta.titulo,
       condicoes: proposta.condicoes,
       valid_until: proposta.valid_until,
+      prazo_dias_uteis: proposta.prazo_dias_uteis,
+      pagamento: proposta.pagamento,
       total_cents: resolvido.totalCents,
       pricing_status: resolvido.pricingStatus,
       moeda: proposta.moeda,

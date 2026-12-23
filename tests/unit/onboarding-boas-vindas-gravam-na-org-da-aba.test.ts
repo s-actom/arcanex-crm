@@ -54,6 +54,7 @@ interface Resposta {
 let responder: (c: Consulta) => Resposta;
 /** O org id que cada UPDATE de `organizations` recebeu no `.eq("id", …)`. */
 let updates: string[] = [];
+let regioes: string[] = [];
 
 interface Membro {
   organization_id: string;
@@ -148,7 +149,12 @@ function clienteFalso() {
     };
     return b;
   };
-  return { from: abrir } as never;
+  // The region is written by the database function: it must hit the same company.
+  const rpc = async (_nome: string, args: { p_org: string; p_timezone: string }) => {
+    regioes.push(args.p_org);
+    return { data: args.p_timezone, error: null };
+  };
+  return { from: abrir, rpc } as never;
 }
 
 function montarBanco(mundo: { jaOnboarded?: boolean } = {}) {
@@ -182,6 +188,7 @@ function formulario(orgId: string, nome = "Clinica A"): FormData {
 beforeEach(() => {
   vi.clearAllMocks();
   updates = [];
+  regioes = [];
   mundo.membros = [mA, mB];
   mundo.support = null;
   mundo.redirects = [];
@@ -200,6 +207,7 @@ describe("onboarding/welcome: boas-vindas gravam na organização da aba, não n
     // ATIVA (B) e este `updates[0]` ficaria `ORG_B` — o caso fica VERMELHO.
     expect(updates[0]).toBe(ORG_A);
     expect(updates[0]).not.toBe(ORG_B);
+    expect(regioes).toEqual([ORG_A]);
   });
 
   it("id do corpo que NÃO é membership é recusado: não grava em lugar nenhum, nem na org ativa", async () => {
@@ -212,6 +220,7 @@ describe("onboarding/welcome: boas-vindas gravam na organização da aba, não n
 
     expect(r).toEqual({ ok: false, error: "forbidden" });
     expect(updates).toEqual([]);
+    expect(regioes).toEqual([]);
   });
 
   it("aba para B e org ativa B: grava em B (caso identidade, nada muda)", async () => {
@@ -230,6 +239,7 @@ describe("onboarding/welcome: boas-vindas gravam na organização da aba, não n
 
     expect(r).toEqual({ ok: false, error: "forbidden" });
     expect(updates).toEqual([]);
+    expect(regioes).toEqual([]);
   });
 
   it("org da aba SUSPENSA (vínculo real), B ativa: vai para /account-suspended e não grava", async () => {
@@ -253,6 +263,7 @@ describe("onboarding/welcome: boas-vindas gravam na organização da aba, não n
 
     expect(r).toEqual({ ok: false, error: "forbidden" });
     expect(updates).toEqual([]);
+    expect(regioes).toEqual([]);
   });
 
   it("sessão de agência (#4034) é recusada mesmo com a org ativa sendo o cliente aberto", async () => {
@@ -267,5 +278,6 @@ describe("onboarding/welcome: boas-vindas gravam na organização da aba, não n
 
     expect(r).toEqual({ ok: false, error: "forbidden" });
     expect(updates).toEqual([]);
+    expect(regioes).toEqual([]);
   });
 });

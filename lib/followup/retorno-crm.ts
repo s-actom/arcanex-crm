@@ -12,6 +12,7 @@ import { beginServiceAtOrigin } from "@/lib/atendimento/origem";
  * explicitamente, e o id da organização vem sempre de fonte confiável (JWT do
  * humano ou contexto do agente), nunca do payload de quem chamou.
  */
+import { comoTrabalho, postSaleStageIds } from "@/lib/leads/working-deals";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Actor } from "@/lib/api/handlers/types";
@@ -235,7 +236,7 @@ export async function resolveAlvoDoRetorno(
 
   const { data: candidatos } = await admin
     .from("crm_leads")
-    .select("id, organization_id, pipeline_id, status, last_activity_at, created_at")
+    .select("id, organization_id, pipeline_id, stage_id, status, last_activity_at, created_at")
     .eq("organization_id", orgId)
     .eq("contact_id", ref.contactId);
 
@@ -248,7 +249,11 @@ export async function resolveAlvoDoRetorno(
     .limit(1)
     .maybeSingle();
 
-  const rota = resolveActiveLeadForContact((candidatos ?? []) as LeadCandidate[], {
+  const trabalho = comoTrabalho(
+    (candidatos ?? []) as Array<LeadCandidate & { stage_id: string }>,
+    await postSaleStageIds(admin, orgId),
+  );
+  const rota = resolveActiveLeadForContact(trabalho, {
     defaultPipelineId: (padrao as { id: string } | null)?.id ?? null,
   });
 

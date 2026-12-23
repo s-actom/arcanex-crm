@@ -1,0 +1,143 @@
+/**
+ * The self-host kit applies `supabase/baseline.sql` in ONE transaction, on a server it does not
+ * configure: 64 locks per transaction and 60 connections is what a small Supabase has. Measured on
+ * pg15 and pg17, that server runs out at about 8,500 to 10,000 entries, and every policy dropped
+ * holds one until commit. The file must stay far below, with every optional module installed.
+ *
+ * And a module that fails must neither undo the whole update nor be blamed for the server's limits.
+ */
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const container = process.env.TEST_DB_CONTAINER as string;
+const template = process.env.TEST_DB_TEMPLATE_UMA_APLICACAO as string;
+if (!container || !template) throw new Error("run through `pnpm test:db`");
+
+const DB = "inv_baseline_one_transaction";
+const LOCK_LIMIT = 6000;
+
+function psql(db: string, input: string): { out: string; err: string; code: number | null } {
+  const r = spawnSync(
+    "docker",
+    ["exec", "-i", container, "psql", "-U", "postgres", "-d", db, "-v", "ON_ERROR_STOP=1", "-qtA", "-f", "-"],
+    { input, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
+  );
+  return { out: r.stdout.trim(), err: r.stderr, code: r.status };
+}
+function run(input: string): string {
+  const r = psql(DB, input);
+  if (r.code !== 0) throw new Error(r.err.split("\n").filter((l) => /ERROR|FATAL/.test(l)).join("\n") || r.err.slice(-500));
+  return r.out;
+}
+
+beforeAll(() => {
+  const r = psql("template1", `drop database if exists ${DB} with (force);\ncreate database ${DB} template ${template};\n`);
+  if (r.code !== 0) throw new Error(r.err);
+});
+afterAll(() => {
+  psql("template1", `drop database if exists ${DB} with (force);\n`);
+});
+
+describe("the baseline in one transaction", () => {
+  it("fits the lock table with every optional module installed", () => {
+    const modules = run(`
+      select substring(proname from '^fn_(.*)_provisionar$') from pg_proc
+       where pronamespace = 'public'::regnamespace and proname ~ '^fn_.*_provisionar$' order by 1;`).split("\n");
+    expect(modules.length).toBeGreaterThanOrEqual(7);
+    for (const m of modules) {
+      run(`select public.fn_${m}_provisionar();
+           insert into public.modulos_instalados (modulo, estado, reaplicado_em) values ('${m}', 'ativo', now())
+             on conflict (modulo) do update set estado = 'ativo';`);
+    }
+
+    const baseline = readFileSync(path.join(process.cwd(), "supabase/baseline.sql"), "utf8");
+    const out = run(`begin;
+      set local arcanex.transacao_unica = 'on';
+      select format('lock table %s in access exclusive mode', string_agg(c.oid::regclass::text, ', '))
+        from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
+      \\gexec
+      ${baseline}
+      select 'LOCKS ' || count(*) from pg_locks where pid = pg_backend_pid() and not fastpath;
+      select 'STATES ' || string_agg(distinct estado, ',') from public.modulos_instalados;
+      commit;`);
+    expect(out).toContain("STATES ativo");
+    const locks = Number(out.match(/LOCKS (\d+)/)?.[1]);
+    expect(locks).toBeGreaterThan(1000);
+    expect(locks).toBeLessThan(LOCK_LIMIT);
+  }, 300_000);
+
+  it("rewrites a support lock only when it differs from the right one", () => {
+    const snapshot = `select string_agg(oid || ':' || polrelid::regclass || ':' || polname, ',' order by polrelid, polname)
+                        from pg_policy where polname like 'support\\_write\\_%';`;
+    run("select public.fn_aplicar_travas_de_suporte();");
+    const before = run(snapshot);
+    run("select public.fn_aplicar_travas_de_suporte();");
+    expect(run(snapshot)).toBe(before);
+  });
+
+  const rule = "fn_support_write_allowed(organization_id)";
+  const shape = (table: string) => `select polname || '|' || polcmd::text || '|' || polpermissive::text || '|' || polroles::regrole[]::text
+      || '|' || coalesce(pg_get_expr(polqual, polrelid), '-') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), '-')
+      from pg_policy where polrelid = '${table}'::regclass and polname like 'support\\_write\\_%' order by 1;`;
+  const right = [
+    `support_write_delete|d|false|{authenticated}|${rule}|-`,
+    `support_write_insert|a|false|{authenticated}|-|${rule}`,
+    `support_write_update|w|false|{authenticated}|${rule}|${rule}`,
+  ];
+
+  it.each([
+    ["missing", "update", ""],
+    ["another command", "delete", `as restrictive for all to authenticated using (public.${rule})`],
+    ["another role", "update", `as restrictive for update to anon using (public.${rule}) with check (public.${rule})`],
+    ["one role too many", "insert", `as restrictive for insert to authenticated, anon with check (public.${rule})`],
+    ["permissive", "update", `as permissive for update to authenticated using (public.${rule}) with check (public.${rule})`],
+    ["another using", "update", `as restrictive for update to authenticated using (true) with check (public.${rule})`],
+    ["another with check", "update", `as restrictive for update to authenticated using (public.${rule}) with check (true)`],
+    ["no with check", "update", `as restrictive for update to authenticated using (public.${rule})`],
+    ["the rule on another column", "insert", "as restrictive for insert to authenticated with check (public.fn_support_write_allowed(id))"],
+  ])("puts back a support lock with the right name and %s", (_what, command, wrong) => {
+    const name = `support_write_${command}`;
+    run(`drop policy ${name} on public.contacts;${wrong ? `\ncreate policy ${name} on public.contacts ${wrong};` : ""}`);
+    expect(run(shape("public.contacts")).split("\n")).not.toEqual(right);
+    run("select public.fn_aplicar_travas_de_suporte();");
+    expect(run(shape("public.contacts")).split("\n")).toEqual(right);
+  });
+
+  it("gives a new table its three locks in the same call, and takes them from a server-only one", () => {
+    run(`create table public.inv_new_table (organization_id uuid);
+         alter table public.inv_new_table enable row level security;
+         grant insert on public.inv_new_table to authenticated;
+         select public.fn_aplicar_travas_de_suporte();`);
+    expect(run(shape("public.inv_new_table")).split("\n")).toEqual(right);
+    run("revoke all on public.inv_new_table from authenticated; select public.fn_aplicar_travas_de_suporte();");
+    expect(run(shape("public.inv_new_table"))).toBe("");
+    run("drop table public.inv_new_table;");
+  });
+});
+
+describe("an optional module that fails", () => {
+  const provision = (body: string) => `create or replace function public.fn_ouvidoria_provisionar() returns void
+    language plpgsql security definer set search_path = public as $p$ begin ${body} end $p$;`;
+  const state = "select estado || '|' || coalesce(motivo_suspensao, '') from public.modulos_instalados where modulo = 'ouvidoria';";
+
+  it("is suspended with its reason and the rest of the transaction is kept", () => {
+    run(provision("raise exception 'relation \"x\" already exists';"));
+    const r = psql(DB, `begin; set local arcanex.transacao_unica = 'on';
+      select public.fn_reaplicar_modulos_instalados(); select public.fn_conferir_modulos_instalados(); commit;`);
+    expect(r.code).toBe(0);
+    expect(r.err).toContain("modulo suspenso na atualizacao: ouvidoria");
+    expect(run(state)).toBe('suspenso|relation "x" already exists');
+  });
+
+  it("is not suspended when the server ran out of memory or disk", () => {
+    run(`update public.modulos_instalados set estado = 'ativo', motivo_suspensao = null where modulo = 'ouvidoria';`);
+    for (const [code, message] of [["53200", "out of shared memory"], ["53100", "No space left on device"]]) {
+      run(provision(`raise exception using errcode = '${code}', message = '${message}';`));
+      expect(() => run("select public.fn_reaplicar_modulos_instalados();")).toThrow(message);
+      expect(run(state)).toBe("ativo|");
+    }
+  });
+});

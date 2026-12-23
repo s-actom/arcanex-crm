@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 
+import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { loadAuthUser } from "@/lib/auth/server";
 import {
   CATALOGO_DA_INSTALACAO,
@@ -78,6 +79,8 @@ export default async function Page() {
   // própria página aplica. `notFound()` e não 403 — para quem não administra a
   // instalação, esta tela não faz parte do produto.
   if (!usuario?.is_platform_admin) notFound();
+  // The page asks by itself: a layout does not run again on client navigation.
+  await requirePlatformAdmin();
   const idioma = normalizarIdioma(usuario.locale);
 
   // Uma ida ao banco por chave, em paralelo. Sem cache de propósito — ver o

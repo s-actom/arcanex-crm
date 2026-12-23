@@ -60,7 +60,7 @@ export async function GET(_req: NextRequest): Promise<Response> {
     // Embedding applies the PostgREST row limit to each pipeline's stages.
     .select(`
       id, name, description, position,
-      etapas:crm_stages!crm_stages_pipeline_id_fkey(pipeline_id, name, color, is_won, is_lost)
+      etapas:crm_stages!crm_stages_pipeline_id_fkey(pipeline_id, name, color, is_won, is_lost, keeps_won)
     `)
     .eq("organization_id", authz.org.orgId)
     // Arquivado é histórico do destino, não configuração.

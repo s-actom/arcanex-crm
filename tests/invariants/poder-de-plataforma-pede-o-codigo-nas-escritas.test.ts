@@ -190,12 +190,20 @@ describe("0757 — o que não muda", () => {
     expect(criarContato(PLAT_SEM_FATOR, "aal1", OUTRA)).toBe("ok");
   });
 
+  // 9801: the role still writes, but only in a session that proved the factor
+  // (the code, or a trusted device).
   it("admin da plataforma COM fator segue escrevendo pelo papel na própria organização", () => {
-    expect(criarContato(PLAT, "aal1", PROPRIA)).toBe("ok");
+    confiar(true);
+    try {
+      expect(criarContato(PLAT, "aal1", PROPRIA)).toBe("ok");
+    } finally {
+      confiar(false);
+    }
+    expect(() => criarContato(PLAT, "aal1", PROPRIA)).toThrow(RLS);
   });
 
-  it("membro comum com fator escreve na própria organização como antes", () => {
-    expect(criarContato(MEMBRO, "aal1", PROPRIA)).toBe("ok");
+  it("membro comum com fator escreve na própria organização com o código, não sem ele", () => {
+    expect(() => criarContato(MEMBRO, "aal1", PROPRIA)).toThrow(RLS);
     expect(criarContato(MEMBRO, "aal2", PROPRIA)).toBe("ok");
   });
 

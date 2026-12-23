@@ -1100,7 +1100,7 @@ function ProntoParaLigar({ dados, recarregar }: { dados: DadosDoJev; recarregar:
             void mudar(pedeAceite ? { ligado: true, aceite_lgpd: true } : { ligado: true }, t("O Jev foi ligado."))
           }
         >
-          {enviando ? t("Ligando…") : t("Ligar o Jev")}
+          {enviando ? t("Ativando…") : t("Ligar o Jev")}
         </Button>
       )}
     </div>

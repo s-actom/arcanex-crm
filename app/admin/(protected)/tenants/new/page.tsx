@@ -1,3 +1,4 @@
+import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { lerMoldeDeIa } from "@/lib/instalacao/molde-de-ia-servidor";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -13,6 +14,8 @@ export const dynamic = "force-dynamic";
  * falha LANÇA: mostrar só "Sem cobrança" criaria isentas em silêncio.
  */
 export default async function NewTenantPage() {
+  // The page asks by itself: a layout does not run again on client navigation.
+  await requirePlatformAdmin();
   const admin = createAdminClient();
   const ligada = await moduloLigado(admin, "cobranca");
   let planos: PlanoParaEscolher[] = [];

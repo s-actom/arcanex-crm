@@ -132,7 +132,7 @@ async function lerCobrancaDoTenant(orgId: string) {
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "cobranca"))) return null;
   const [planos, assinatura, org, daInstalacao] = await Promise.all([
-    admin.from("cobranca_planos").select("id, nome, arquivado_em").order("nome"),
+    admin.from("cobranca_planos").select("id, nome, moeda, arquivado_em").order("nome"),
     admin
       .from("cobranca_assinaturas")
       .select(

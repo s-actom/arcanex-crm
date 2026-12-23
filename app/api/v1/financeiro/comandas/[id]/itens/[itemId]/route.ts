@@ -9,6 +9,7 @@
  * Depois de finalizada, o caminho é o ESTORNO. O guard abaixo é o que separa os
  * dois casos, e sem ele o mesmo verbo apagaria história.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -39,7 +40,7 @@ export async function DELETE(_req: NextRequest, ctx: Ctx): Promise<Response> {
   // #5178 — módulo da EMPRESA por cima do teto da instalação: empresa ligada
   // na instalação e desligada aqui dá 404, a MESMA resposta do módulo ausente.
   if (!(await moduloDaEmpresaLigado(admin, authz.org.orgId, "comandas"))) {
-    return fail("not_found", "Not found", 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }), authz.org.orgId);
   }
 
   const { id, itemId } = await ctx.params;
@@ -78,7 +79,13 @@ export async function DELETE(_req: NextRequest, ctx: Ctx): Promise<Response> {
     .select("id")
     .maybeSingle();
 
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  if (error) {
+    // The check above can be stale: the database refuses a sale closed in the meantime.
+    if (error.message.includes("sale_not_open")) {
+      return fail("conflict", "A comanda não está mais aberta. Atualize a tela.", 409, { requestId });
+    }
+    return fail("internal_error", error.message, 500, { requestId });
+  }
   if (!data) return fail("not_found", "Item não encontrado nesta comanda.", 404, { requestId });
 
   await audit({

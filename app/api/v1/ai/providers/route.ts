@@ -1,3 +1,4 @@
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { capacidadesDaOrganizacao, empresaHabilitouAssistente } from "@/lib/organizacao/capacidades";
 import { custoDoAssistente } from "@/lib/assistente-gerencial/custo";
 import { ehPontoDoAssistente } from "@/lib/assistente-gerencial/pontos";
@@ -507,7 +508,7 @@ export async function PUT(req: NextRequest): Promise<Response> {
   const corpo = parsed.data;
   if (ehPontoDoAssistente(corpo.purpose) &&
       !(await capacidadesDaOrganizacao(createAdminClient(), org.orgId)).includes("assistente_do_crm")) {
-    return fail("not_found", t("O assistente está desligado nesta empresa."), 404);
+    return await recusaDeModulo(undefined, fail("not_found", t("O assistente está desligado nesta empresa."), 404), org.orgId);
   }
   const desligado = await provedorDesligado(corpo.provider);
   if (desligado) return desligado;

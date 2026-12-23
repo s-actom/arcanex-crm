@@ -16,6 +16,7 @@ import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { pgComoSupabase } from "../pg-como-supabase";
+import { tratarFila } from "./lgpd-fila";
 
 const h = vi.hoisted(() => ({
   /** Roda entre a leitura do pedido e a gravação da rota de aprovação. */
@@ -621,6 +622,22 @@ describe("guardas de estado do worker: a execução atrasada não reescreve o pe
     expect((await lerPedido(id)).status).toBe("failed");
   });
 
+  it("the record is deleted while its request waits: reprocessing finishes what the queue gave up on", async () => {
+    const titular = await contatoDaLoja("5006");
+    const id = await pedidoLgpd({ org: ORG, escopo: "contact", contato: titular });
+    expect((await processLgpdRedact(evento(id, ORG, "contact"))).detail).toBe("completed");
+    await pool.query("update lgpd_apagamentos_pendentes set status = 'falhado' where contact_id = $1", [titular]);
+    await pool.query("select fn_lgpd_concluir_pedidos()");
+    expect((await lerPedido(id)).status).toBe("pending_review");
+
+    await pool.query("select fn_apagar_contato_com_historico($1, $2)", [titular, ORG]);
+    // What the approval route does with a request under review.
+    await pool.query("update lgpd_requests set status = 'processing', attempts = 0 where id = $1", [id]);
+    expect((await processLgpdRedact(evento(id, ORG, "contact"))).detail).toBe("already_anonymized");
+    tratarFila();
+    expect((await lerPedido(id)).status).toBe("completed");
+  });
+
   it("cascata concluída: o pedido que outra execução fechou como 'failed' não vira 'completed'", async () => {
     await contatoDaLoja("5002");
     await pedidoDaLoja("g-5002", "5002");
@@ -660,6 +677,7 @@ describe("guardas de estado do worker: a execução atrasada não reescreve o pe
     });
 
     expect((await processLgpdRedact(evento(id, ORG, "contact"))).detail).toBe("completed");
+    tratarFila();
 
     const pedido = await lerPedido(id);
     expect(pedido.status).toBe("completed");

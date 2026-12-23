@@ -537,11 +537,12 @@ export const PAIS_GENERICO: CodigoDePais = "XX";
 const DOCUMENTO_GENERICO: DocumentoDoTitular = {
   rotulo: "Documento",
   exemplo: "Número do documento",
-  regra: "texto livre, sem validação de dígito",
-  mensagemInvalido: "Documento inválido",
+  regra: "texto livre com pelo menos dois algarismos, sem validação de dígito",
+  mensagemInvalido: "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar",
   confereDigito: false,
   apelidosDoCabecalho: ["documento", "identidade", "bilhete", "nif"],
-  valida: (valor) => valor.trim().length > 0,
+  // Two digits is what the contact search needs to look a document up (E08).
+  valida: (valor) => (valor.match(/\p{N}/gu)?.length ?? 0) >= 2,
   normaliza: (valor) => valor.trim(),
 };
 
@@ -672,4 +673,14 @@ export async function perfilDaOrganizacao(
   }
 
   return perfil;
+}
+
+/**
+ * The country that completes imported phone numbers. Unlike `perfilDaOrganizacao`, an
+ * unreadable company is an error: guessing Brazil would write wrong numbers.
+ */
+export async function codigoDoPaisDaImportacao(supabase: SupabaseClient, orgId: string): Promise<string> {
+  const { data, error } = await supabase.from("organizations").select("country").eq("id", orgId).maybeSingle();
+  if (error) throw new Error(`country_unreadable: ${error.message}`);
+  return perfilDoPais((data as { country?: string | null } | null)?.country ?? null).codigo;
 }

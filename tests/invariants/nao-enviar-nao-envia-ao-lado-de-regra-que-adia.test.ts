@@ -93,7 +93,7 @@ type RowResult = {
   error: { message: string; code?: string } | null;
 };
 
-type FilterOp = "eq" | "in" | "gt" | "gte";
+type FilterOp = "eq" | "in" | "gt" | "gte" | "neq";
 interface Filter {
   op: FilterOp;
   col: string;
@@ -120,7 +120,7 @@ const EMBED_TABLE: Record<string, string> = {
  * chegava à segunda página).
  */
 class FakeQuery implements PromiseLike<QResult> {
-  private mode: "select" | "update" | "insert" | null = null;
+  private mode: "select" | "update" | "insert" | "delete" | null = null;
   private selectCols = "*";
   private selectAfterMutation = false;
   private mutationData: Record<string, unknown> | null = null;
@@ -131,7 +131,10 @@ class FakeQuery implements PromiseLike<QResult> {
 
   constructor(private table: string) {}
 
-  select(cols: string): this {
+  private countOnly = false;
+
+  select(cols: string, opts?: { count?: "exact"; head?: boolean }): this {
+    if (opts?.head) this.countOnly = true;
     if (this.mode === "insert" || this.mode === "update") {
       this.selectAfterMutation = true;
       this.selectCols = cols;
@@ -148,6 +151,11 @@ class FakeQuery implements PromiseLike<QResult> {
     return this;
   }
 
+  delete(): this {
+    this.mode = "delete";
+    return this;
+  }
+
   update(data: Record<string, unknown>): this {
     this.mode = "update";
     this.mutationData = data;
@@ -161,6 +169,11 @@ class FakeQuery implements PromiseLike<QResult> {
 
   in(col: string, vals: unknown[]): this {
     this.filters.push({ op: "in", col, val: vals });
+    return this;
+  }
+
+  neq(col: string, val: unknown): this {
+    this.filters.push({ op: "neq", col, val });
     return this;
   }
 
@@ -215,6 +228,7 @@ class FakeQuery implements PromiseLike<QResult> {
         const vals = (f.val as unknown[]).map(sqlLiteral).join(", ");
         return `${prefix}${f.col} in (${vals})`;
       }
+      if (f.op === "neq") return `${prefix}${f.col} <> ${sqlLiteral(f.val)}`;
       if (f.op === "gt") return `${prefix}${f.col} > ${sqlLiteral(f.val)}`;
       if (f.op === "gte") return `${prefix}${f.col} >= ${sqlLiteral(f.val)}`;
       const coluna = f.col === "actions_result->0->detail->>reason"
@@ -284,6 +298,7 @@ class FakeQuery implements PromiseLike<QResult> {
 
   private toSql(): string {
     if (this.mode === "select") return this.buildSelectSql();
+    if (this.mode === "delete") return `delete from public.${this.table}${this.buildWhere("")}`;
     if (this.mode === "update") {
       const setClauses = Object.entries(this.mutationData!)
         .map(([k, v]) => `${k} = ${sqlLiteral(v)}`)
@@ -305,6 +320,10 @@ class FakeQuery implements PromiseLike<QResult> {
 
   private async execute(): Promise<QResult> {
     try {
+      if (this.countOnly) {
+        const count = Number(sql(`select count(*) from (${this.toSql()}) t;`));
+        return { data: null, count, error: null } as QResult;
+      }
       const needsRows = this.mode === "select" || this.selectAfterMutation;
       if (needsRows) {
         const inner = this.toSql();
@@ -362,6 +381,17 @@ function fakeAdminClient(): SupabaseClient {
           try {
             const out = await noBanco(`select public.fn_contato_adicionar_etiquetas(${sqlLiteral(params.p_org)}::uuid, ${sqlLiteral(params.p_contato)}::uuid, ${sqlLiteral(params.p_etiquetas)})::text;`);
             return { data: JSON.parse(out), error: null };
+          } catch (error) {
+            return { data: null, error: { message: String(error) } };
+          }
+        }
+        if (name === "fn_reservar_envio") {
+          // The real function: a slot id, null when the cap is full, or its error.
+          try {
+            const out = await noBanco(
+              `select public.fn_reservar_envio(${sqlLiteral(params.p_organization_id)}::uuid, ${sqlLiteral(params.p_channel_session_id)}::uuid, ${sqlLiteral(params.p_desde)}::timestamptz, ${Number(params.p_teto)})::text;`,
+            );
+            return { data: out.trim() || null, error: null };
           } catch (error) {
             return { data: null, error: { message: String(error) } };
           }

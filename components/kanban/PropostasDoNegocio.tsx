@@ -3,6 +3,7 @@
 import Link from "next/link";
 
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { usePropostasDoLead } from "@/hooks/kanban/usePropostasDoLead";
 import { formatCents } from "@/lib/money";
 
@@ -27,6 +28,7 @@ interface Props {
  */
 export function PropostasDoNegocio({ leadId, podeCriar = false }: Props): React.ReactElement | null {
   const t = useT();
+  const idioma = useIdioma();
   const { data: propostas, isLoading, isError } = usePropostasDoLead(leadId);
 
   if (isError) return null;
@@ -48,7 +50,7 @@ export function PropostasDoNegocio({ leadId, podeCriar = false }: Props): React.
                   {p.versao > 1 ? ` — v${p.versao}` : ""} · {t(ROTULO_DE_STATUS[p.status] ?? p.status)}
                 </span>
                 {/* Sem itens ou com preço a definir, `total_cents` não é preço: R$ 0,00 se leria como grátis. */}
-                {p.pricing_status !== "missing" && <span>{formatCents(p.total_cents, p.moeda)}</span>}
+                {p.pricing_status !== "missing" && <span>{formatCents(p.total_cents, p.moeda, idioma)}</span>}
               </Link>
             </li>
           ))}

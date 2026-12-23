@@ -18,6 +18,8 @@ const m = vi.hoisted(() => ({
 }));
 
 vi.mock("next/navigation", () => ({ redirect: m.redirect }));
+const endAccess = vi.hoisted(() => vi.fn(async (_userId: string, _keep?: string) => undefined));
+vi.mock("@/lib/auth/end-issued-access", () => ({ endIssuedAccess: endAccess }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-request-id": "req-1" }) }));
 vi.mock("@/lib/audit", () => ({ audit: m.audit, auditForOrganizations: m.auditForOrganizations }));
 vi.mock("@/lib/logger", () => ({ logger: { warn: m.warn } }));
@@ -89,6 +91,11 @@ describe("signOutEverywhere", () => {
       }),
       ["org-a", "org-b"],
     );
+  });
+
+  it("ends the access already issued", async () => {
+    await signOutEverywhere();
+    expect(endAccess).toHaveBeenCalledWith("u-ana");
   });
 
   it("nada a apagar → sem auditoria de push", async () => {

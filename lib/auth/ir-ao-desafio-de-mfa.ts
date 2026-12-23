@@ -4,5 +4,5 @@
  * entrou por um dispositivo confiável, porque o login não pede o código.
  */
 export function irAoDesafioDeMfa(): void {
-  window.location.assign(`/login/mfa?next=${encodeURIComponent(window.location.pathname)}`);
+  window.location.assign(`/login/mfa?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
 }

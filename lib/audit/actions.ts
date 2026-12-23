@@ -65,6 +65,7 @@ export const AUDIT_ACTIONS = [
   "auth.mfa_device_trusted",
   "auth.mfa_trusted_devices_forgotten",
   "auth.recovery_code_used",
+  "auth.recovery_code_rate_limited",
   "nuvemshop.connected",
   "nuvemshop.disconnected",
   "nuvemshop.oauth_failed",
@@ -287,6 +288,9 @@ export const AUDIT_ACTIONS = [
   "lgpd.redact_skipped_already_anonymized",
   "lgpd.redact_no_local_footprint",
   "lgpd.redact_completed",
+  "lgpd.erasure_finished",
+  // The person was told the erasure is done, or `metadata.art12_notice` says why not.
+  "lgpd.erasure_notice",
   "lgpd.redact_failed",
   "lgpd.tenant_redacted",
   // A organização que o `store/redact` antigo deixou `redacted` voltou ao estado
@@ -1439,6 +1443,8 @@ export const AUDIT_ACTIONS = [
   // "Enviar vendas pelo canal da conversa" (doc 76, PR #1819): ligar faz o
   // valor da venda e o telefone do cliente saírem para o provedor do canal.
   "conversions.report_via_channel_updated",
+  // Recording the IP and browser of ad-link clicks (off by default).
+  "conversions.record_click_identity_updated",
   "calls.block_incoming_updated",
   // "Deduzir a origem do site pelo horário do clique" (doc 259, PR #3906):
   // ligar faz a Origem passar a aceitar palpite, além de prova.

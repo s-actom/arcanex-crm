@@ -1,4 +1,5 @@
 "use server";
+import { endIssuedAccess } from "@/lib/auth/end-issued-access";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
@@ -33,6 +34,8 @@ export async function signOut(): Promise<void> {
     // Fora de escopo de requisição não há cookie para esquecer; a saída acontece
     // e o cache da pessoa cai pelo `invalidarUsuario` abaixo.
   }
+  // First, so the tokens already issued stop working too.
+  if (user) await endIssuedAccess(user.id);
   await supabase.auth.signOut();
 
   // #3696: saída é revogação. O token pode continuar no cookie de outra aba, e

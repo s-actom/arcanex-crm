@@ -1,6 +1,6 @@
 /**
  * Processador de import companies/people/contacts.
- * NÃO cria crm_leads. Reusa normalizePhoneBR. Dedup por regras da Fase 1.
+ * NÃO cria crm_leads. Reusa normalizePhoneForCountry. Dedup por regras da Fase 1.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -11,7 +11,8 @@ import {
   normalizePersonName,
 } from "@/lib/crm-b2b/normalize";
 import { applyMapping, type MappingField, type SheetMatrix } from "@/lib/crm-b2b/spreadsheet";
-import { normalizePhoneBR } from "@/lib/webhooks/inbound";
+import { normalizePhoneForCountry } from "@/lib/channels/phone-variants";
+import { perfilDoPais } from "@/lib/legal/perfil-do-pais";
 import { contatosDonosDosExtras } from "@/lib/channels/contato-por-telefone";
 import { canonicalPhoneBR, phoneLookupVariants } from "@/lib/channels/phone-variants";
 import { logger } from "@/lib/logger";
@@ -73,11 +74,20 @@ export async function processCompaniesPeopleImport(
   // A31: a etiqueta de contato novo da empresa (Configurações › Tags), lida UMA vez
   // por lote. O contato que a linha CRIA já nasce com ela, como em `fn_upsert_wa_contact`
   // (9611). Desligada ou ilegível = `null`, o comportamento de antes.
-  const { data: organizacao } = await supabase
+  const { data: organizacao, error: erroDaOrganizacao } = await supabase
     .from("organizations")
-    .select("settings")
+    .select("settings, country")
     .eq("id", organizationId)
     .maybeSingle();
+  // Without the country a national number would be completed as Brazilian: stop.
+  if (erroDaOrganizacao) {
+    await supabase
+      .from("import_batches")
+      .update({ status: "failed" })
+      .eq("id", batchId)
+      .eq("organization_id", organizationId);
+    throw new Error(`country_unreadable: ${erroDaOrganizacao.message}`);
+  }
   const tagDeContatoNovo = tagDeContatoNovoDaOrg((organizacao as { settings?: unknown } | null)?.settings);
 
   const companyByKey = new Map<CompanyCacheKey, string>();
@@ -142,6 +152,7 @@ export async function processCompaniesPeopleImport(
         personByKey,
         companiesToEnrich,
         tagDeContatoNovo,
+        pais: perfilDoPais((organizacao as { country?: string | null } | null)?.country).codigo,
       });
 
       await supabase
@@ -222,6 +233,7 @@ async function processOneRow(
     companiesToEnrich: Set<string>;
     /** A31: a etiqueta que o contato CRIADO recebe no INSERT (`null` = opção desligada). */
     tagDeContatoNovo: string | null;
+    pais: string | null;
   },
 ): Promise<{
   status: "success" | "conflict" | "failed";
@@ -233,7 +245,7 @@ async function processOneRow(
   normalizedCnpj?: string | null;
 }> {
   const { organizationId, userId, mapped } = ctx;
-  const phoneE164 = mapped.phone ? normalizePhoneBR(mapped.phone) : null;
+  const phoneE164 = mapped.phone ? normalizePhoneForCountry(mapped.phone, ctx.pais) : null;
   const normalizedCnpj = mapped.cnpj ? normalizeCnpj(mapped.cnpj) : null;
   // Documento informado e inválido não é ausência: cair no cache por nome
   // juntaria empresas distintas e seus contatos sem avisar (#3497).

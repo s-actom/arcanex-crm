@@ -61,6 +61,7 @@ import {
   ErroAoApagarLinhasVelhas,
   LOTE_PADRAO,
   type ResultadoDaPoda,
+  esvaziarCorposDosApagados,
   podarArquivoDeWebhooks,
 } from "@/lib/channels/retencao-do-arquivo";
 import { podarMarcasDosEfeitos } from "@/lib/channels/meta/efeitos-da-entrada";
@@ -155,6 +156,28 @@ export async function GET(req: NextRequest): Promise<Response> {
     avisaSentry(err, requestId, "efeitos_da_entrada");
   }
 
+  // The raw bodies of erased records. Its own `try`, and a failure answers 500 below: an erasure request that is
+  // not being carried out has to be visible to the operator.
+  let corposDeApagados = 0;
+  try {
+    corposDeApagados = await esvaziarCorposDosApagados(admin);
+  } catch (err) {
+    const detalhe = err instanceof Error ? err.message : String(err);
+    falhaDoArquivo ??= detalhe;
+    void audit(linhaDeFalhaDePoda("arquivo_lgpd", detalhe, requestId));
+    registraFalhaDePoda("corpos de fichas apagadas", err, requestId);
+    avisaSentry(err, requestId, "arquivo_lgpd");
+  }
+  if (corposDeApagados > 0) {
+    void audit({
+      action: "retention.sweep_run",
+      organizationId: null,
+      bypassedRls: true,
+      metadata: { origem: "webhook-log-retention", poda: "arquivo_lgpd", esvaziadas: corposDeApagados },
+      requestId,
+    });
+  }
+
   // O HISTÓRICO de captação (`webhook_lead_captures`) roda no MESMO tique, e
   // não num cron novo: são duas tabelas do mesmo assunto, e uma rota a mais
   // seria mais uma linha no `entrypoint.sh` do scheduler para alguém esquecer
@@ -212,7 +235,10 @@ export async function GET(req: NextRequest): Promise<Response> {
     });
   }
 
-  return ok({ ...arquivo, captacao, marcas_dos_efeitos_apagadas: marcasApagadas }, { requestId });
+  return ok(
+    { ...arquivo, captacao, marcas_dos_efeitos_apagadas: marcasApagadas, corpos_de_apagados_esvaziados: corposDeApagados },
+    { requestId },
+  );
 }
 
 /**

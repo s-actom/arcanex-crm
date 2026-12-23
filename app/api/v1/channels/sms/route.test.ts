@@ -20,6 +20,8 @@ const h = vi.hoisted(() => ({
   erroAoGravar: null as null | { error: string; codigo: string | null; restricao?: string | null },
 }));
 
+// The doubles here have no module tables; an unreadable switch is pinned elsewhere (OUT-05).
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/auth/require-role", () => ({
   requireRole: async () => ({
     ok: true,

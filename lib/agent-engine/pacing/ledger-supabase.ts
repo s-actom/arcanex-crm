@@ -33,12 +33,13 @@
  * que não avisar; derrubar o chamador DEPOIS do envio produziria aviso em
  * dobro. Por isso o erro vira log e a função retorna.
  */
+import { ativacaoDoNumero } from "@/lib/ai/pacing-knobs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { knobsDoCanal } from "@/lib/automation/janela-do-canal";
 import { logger } from "@/lib/logger";
 
-import { dayStartInTz, warmupCapFor } from "./engine";
+import { dayStartInTz, tetoDoDia, type warmupCapFor } from "./engine";
 
 /** O que o ledger responde sobre este número. */
 export interface EstadoDoPacing {
@@ -46,7 +47,7 @@ export interface EstadoDoPacing {
   lastSentAt: Date | null;
   /** Envios deste número desde a meia-noite LOCAL do tenant. */
   sentToday: number;
-  /** `channel_knobs.number_activated_at`; `null` = idade 0 (o degrau mais conservador). */
+  /** `channel_knobs.number_activated_at`, or the channel's creation; `null` = day 0. */
   numberActivatedAt: Date | null;
 }
 
@@ -115,12 +116,23 @@ export async function lerEstadoDoPacing(
   }
 
   const sentAt = (ultimo.data as { sent_at?: string } | null)?.sent_at ?? null;
-  const ativado = (knobs.data as { number_activated_at?: string | null } | null)
+  let ativado = (knobs.data as { number_activated_at?: string | null } | null)
     ?.number_activated_at;
+  // No declared date: the day the channel was created counts. An unreadable one stays day 0.
+  if (!ativado && !knobs.error) {
+    const canal = await admin
+      .from("channel_sessions")
+      .select("created_at")
+      .eq("organization_id", organizationId)
+      .eq("id", channelSessionId)
+      .maybeSingle();
+    ativado = ativacaoDoNumero(null, (canal.data as { created_at?: string | null } | null)?.created_at);
+  }
 
   return {
     lastSentAt: sentAt ? new Date(sentAt) : null,
-    sentToday: doDia.count ?? 0,
+    // An unreadable count counts as "cap used": nothing automated passes on a guess.
+    sentToday: doDia.error ? Number.POSITIVE_INFINITY : (doDia.count ?? 0),
     numberActivatedAt: ativado ? new Date(ativado) : null,
   };
 }
@@ -137,19 +149,35 @@ export async function registrarEnvioNoLedger(
   organizationId: string,
   channelSessionId: string,
   quando: Date = new Date(),
+  opcoes: { resposta?: boolean } = {},
 ): Promise<void> {
-  const { error } = await admin.from("pacing_ledger").insert({
-    organization_id: organizationId,
-    channel_session_id: channelSessionId,
-    sent_at: quando.toISOString(),
-  });
-  if (error) {
+  const falhou = (causa: string) =>
     logger.warn("[pacing] envio não contabilizado no ledger", {
       organizationId,
       channelSessionId,
-      causa: error.message,
+      causa,
     });
+  try {
+    const { error } = await admin.from("pacing_ledger").insert({
+      organization_id: organizationId,
+      channel_session_id: channelSessionId,
+      sent_at: quando.toISOString(),
+      ...(opcoes.resposta ? { resposta: true } : {}),
+    });
+    if (error) falhou(error.message);
+  } catch (erro) {
+    falhou(erro instanceof Error ? erro.message : String(erro));
   }
+}
+
+/** The number's cap for today: warm-up step and the number's own limit; `null` = no cap. */
+export function tetoDoNumero(entrada: {
+  agora: Date;
+  estado: EstadoDoPacing;
+  warmupDailyCaps: Parameters<typeof warmupCapFor>[1];
+  crmDailyLimit: number | null;
+}): number | null {
+  return tetoDoDia(entrada.agora, entrada.warmupDailyCaps, entrada.estado.numberActivatedAt, entrada.crmDailyLimit);
 }
 
 /**
@@ -174,23 +202,15 @@ export function decidirEspacamento(entrada: {
   const { agora, estado } = entrada;
   const rng = entrada.rng ?? Math.random;
 
-  // Idade do número em dias. `Math.max(0, …)` porque `number_activated_at` no
-  // futuro (typo do admin, relógio torto) tem de cair no degrau MAIS
-  // conservador — o warm-up falha fechado, nunca aberto.
-  const idadeDias = estado.numberActivatedAt
-    ? Math.max(0, (agora.getTime() - estado.numberActivatedAt.getTime()) / 86_400_000)
-    : 0;
-  const capDoWarmup = warmupCapFor(idadeDias, entrada.warmupDailyCaps);
-  const caps = [capDoWarmup, entrada.crmDailyLimit].filter(
-    (c): c is number => typeof c === "number" && Number.isFinite(c),
-  );
-  const cap = caps.length > 0 ? Math.min(...caps) : null;
+  const cap = tetoDoNumero(entrada);
 
   if (cap !== null && estado.sentToday >= cap) {
     // O contador zera na meia-noite LOCAL do tenant — é exatamente esse o
     // instante em que este número volta a poder enviar. Um `+24h` cru daria uma
     // hora arbitrária e faria o aviso sair no meio da madrugada seguinte.
-    const amanha = dayStartInTz(new Date(agora.getTime() + 86_400_000), entrada.timezone);
+    const amanha = Number.isFinite(estado.sentToday)
+      ? dayStartInTz(new Date(agora.getTime() + 86_400_000), entrada.timezone)
+      : new Date(agora.getTime() + 300_000); // unreadable count: ask again soon
     return { liberado: false, motivo: "teto_diario", liberaEm: amanha };
   }
 
@@ -212,34 +232,72 @@ export function decidirEspacamento(entrada: {
  *
  * Existe para o chamador não ter de saber a ordem das três leituras — e para a
  * REGRA (`decidirEspacamento`) continuar testável sem banco nenhum.
+ *
+ * A send to a customer takes its slot with `reservar` right before it leaves and settles it
+ * with `devolver` if it did not. `avisoInterno`: a notice to the team is spaced and counted,
+ * but the daily cap does not hold it.
  */
-export async function criarPacingDoCanal(admin: SupabaseClient) {
+export async function criarPacingDoCanal(admin: SupabaseClient, opcoes: { avisoInterno?: boolean } = {}) {
+  async function ler(organizationId: string, channelSessionId: string, agora: Date, semTeto = opcoes.avisoInterno) {
+    const knobs = await knobsDoCanal(admin, organizationId, channelSessionId);
+    const estado = await lerEstadoDoPacing(admin, organizationId, channelSessionId, {
+      agora,
+      timezone: knobs.timezone,
+    });
+    const { data } = await admin
+      .from("channel_sessions")
+      .select("daily_message_limit")
+      .eq("organization_id", organizationId)
+      .eq("id", channelSessionId)
+      .maybeSingle();
+    return {
+      agora,
+      estado,
+      throttleMs: knobs.throttleMs,
+      jitterMaxMs: knobs.jitterMaxMs,
+      timezone: knobs.timezone,
+      warmupDailyCaps: semTeto ? [] : knobs.warmupDailyCaps,
+      crmDailyLimit: semTeto
+        ? null
+        : ((data as { daily_message_limit?: number | null } | null)?.daily_message_limit ?? null),
+    };
+  }
   return {
-    async decide(organizationId: string, channelSessionId: string, agora: Date) {
-      const knobs = await knobsDoCanal(admin, organizationId, channelSessionId);
-      const estado = await lerEstadoDoPacing(admin, organizationId, channelSessionId, {
-        agora,
-        timezone: knobs.timezone,
-      });
-      const { data } = await admin
-        .from("channel_sessions")
-        .select("daily_message_limit")
-        .eq("organization_id", organizationId)
-        .eq("id", channelSessionId)
-        .maybeSingle();
-      return decidirEspacamento({
-        agora,
-        estado,
-        throttleMs: knobs.throttleMs,
-        jitterMaxMs: knobs.jitterMaxMs,
-        timezone: knobs.timezone,
-        warmupDailyCaps: knobs.warmupDailyCaps,
-        crmDailyLimit:
-          (data as { daily_message_limit?: number | null } | null)?.daily_message_limit ?? null,
-      });
+    /** `resposta`: an answer to a customer is spaced but not held by the daily cap. */
+    async decide(organizationId: string, channelSessionId: string, agora: Date, envio: { resposta?: boolean } = {}) {
+      return decidirEspacamento(
+        await ler(organizationId, channelSessionId, agora, opcoes.avisoInterno || envio.resposta),
+      );
     },
-    async registraEnvio(organizationId: string, channelSessionId: string, quando: Date) {
-      await registrarEnvioNoLedger(admin, organizationId, channelSessionId, quando);
+    /** `cheioAte`: no slot left, try again then. Neither field: the number has no cap. */
+    async reservar(
+      organizationId: string,
+      channelSessionId: string,
+      agora: Date,
+    ): Promise<{ reservaId?: string; cheioAte?: Date }> {
+      const lido = await ler(organizationId, channelSessionId, agora);
+      const teto = tetoDoNumero(lido);
+      if (teto === null) return {};
+      const { data, error } = await admin.rpc("fn_reservar_envio", {
+        p_organization_id: organizationId,
+        p_channel_session_id: channelSessionId,
+        p_desde: dayStartInTz(agora, lido.timezone).toISOString(),
+        p_teto: teto,
+      });
+      if (error) return { cheioAte: new Date(agora.getTime() + 300_000) };
+      if (data === null) return { cheioAte: dayStartInTz(new Date(agora.getTime() + 86_400_000), lido.timezone) };
+      return typeof data === "string" ? { reservaId: data } : {};
+    },
+    async devolver(organizationId: string, reservaId: string) {
+      const { error } = await admin
+        .from("pacing_ledger")
+        .delete()
+        .eq("organization_id", organizationId)
+        .eq("id", reservaId);
+      if (error) logger.warn("[pacing] vaga não devolvida", { organizationId, causa: error.message });
+    },
+    async registraEnvio(organizationId: string, channelSessionId: string, quando: Date, envio: { resposta?: boolean } = {}) {
+      await registrarEnvioNoLedger(admin, organizationId, channelSessionId, quando, envio);
     },
   };
 }

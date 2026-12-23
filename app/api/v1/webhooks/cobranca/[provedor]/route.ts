@@ -11,6 +11,7 @@
  * reconciliação cura. Falha no emit → 503, e o provedor reentrega. Falha ao
  * identificar a empresa → o ponteiro fica `received`, com o motivo, antes do 500.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -43,7 +44,7 @@ export async function POST(req: NextRequest, { params }: Rota) {
   const provedor = PROVEDORES_DE_COBRANCA.find((p) => p === bruto);
   if (!provedor) return naoExiste();
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "cobranca"))) return naoExiste();
+  if (!(await moduloLigado(admin, "cobranca"))) return await recusaDeModulo(undefined, naoExiste());
   const segredo = await segredoDoWebhook(provedor);
   if (!segredo) return naoExiste();
   // Só a Stripe ASSINA (o cabeçalho é assinatura, não credencial). O Asaas manda o

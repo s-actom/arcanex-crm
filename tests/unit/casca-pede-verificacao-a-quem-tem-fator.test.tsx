@@ -23,6 +23,7 @@ const U = "11111111-1111-4111-8111-111111111111";
 const O = "22222222-2222-4222-8222-222222222222";
 
 const h = vi.hoisted(() => ({
+  corDaMarca: "padrao",
   caminho: "/app/inbox",
   /** Cabeçalhos que chegam SEM passar pelo proxy (caminho que o `matcher` exclui). */
   semProxy: null as null | Record<string, string>,
@@ -80,7 +81,7 @@ vi.mock("@/lib/instalacao/modulos", () => ({ modulosLigados: async () => [] }));
 vi.mock("@/lib/auth/vinculo-revogado", () => ({ acessoFoiRevogado: async () => false }));
 vi.mock("@/lib/branding/instalacao", () => ({ marcaDaInstalacao: async () => null }));
 vi.mock("@/lib/branding/saida", () => ({
-  marcaDaSaida: async () => ({ nome: "Arcanex", logoUrl: null }),
+  marcaDaSaida: async () => ({ nome: "Arcanex", logoUrl: null, origens: { nome: "padrao", cor: h.corDaMarca } }),
 }));
 vi.mock("@/lib/branding/organizacao", () => ({
   resolverMarcaDaOrganizacao: () => ({
@@ -256,6 +257,17 @@ describe("/onboarding: a mesma regra", () => {
   it("controle: sem fator → renderiza", async () => {
     sessao([], "aal1");
     await expect(onboarding()).resolves.toBeTruthy();
+  });
+
+  // O01: the product accent must never cover a reseller's colour.
+  it.each([
+    ["padrao", true],
+    ["banco", false],
+  ])("brand colour from %s → product accent applied: %s", async (cor, aplicado) => {
+    h.corDaMarca = cor;
+    sessao([], "aal1");
+    expect(JSON.stringify(await onboarding()).includes("[--color-accent:#5a1024]")).toBe(aplicado);
+    h.corDaMarca = "padrao";
   });
 });
 

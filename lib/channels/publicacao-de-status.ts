@@ -243,7 +243,7 @@ export interface PublicacaoDeStatusInput {
    * esperar vaga e sem contar outro envio, e o 429 de `segurar` libera a chave.
    * `registrar` vale também para o desfecho incerto, porque pode ter saído.
    */
-  freio?: { segurar(): Promise<void>; registrar(): Promise<void> };
+  freio?: { segurar(): Promise<void>; registrar(): Promise<void>; devolver?(): Promise<void> };
 }
 
 export interface PublicacaoDeStatusFeita {
@@ -359,6 +359,9 @@ export async function publicarStatusDoWhatsapp(
       imagem: input.imagem,
       legenda,
       publico: destino,
+    }).catch(async (err: unknown) => {
+      await input.freio?.devolver?.();
+      throw err;
     });
     await input.freio?.registrar();
     return {

@@ -107,6 +107,7 @@ vi.mock("@/lib/agent-engine/pacing/store", () => ({
   recordSend: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@/lib/agent-engine/pacing/engine", () => ({
+  tetoDoDia: () => null, // no cap here: the send is recorded as before
   janelaDeEnvioAberta: mocks.open,
   janelaDeProspeccaoAberta: () => true,
   proximaAberturaDaProspeccao: () => new Date(Date.now() + 3600000),

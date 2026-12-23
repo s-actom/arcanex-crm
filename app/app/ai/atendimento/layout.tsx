@@ -1,5 +1,5 @@
-import { notFound } from "next/navigation";
 
+import { telaSemModulo } from "@/lib/instalacao/porta-de-modulo";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -9,6 +9,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * existe — 404, a mesma resposta das rotas e do banco externo desligado.
  */
 export default async function RoteirosLayout({ children }: { children: React.ReactNode }) {
-  if (!(await moduloLigado(createAdminClient(), "fluxos_atendimento"))) notFound();
+  if (!(await moduloLigado(createAdminClient(), "fluxos_atendimento"))) await telaSemModulo();
   return children;
 }

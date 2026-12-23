@@ -214,7 +214,7 @@ cp -R "$REPO_ROOT/selfhost-kit/manutencao" "$PROJ/selfhost-kit/"
 BACKUP_MARK="$WORK/backup-rodou"
 cat > "$PROJ/selfhost-kit/backup.sh" <<STUB
 #!/usr/bin/env bash
-touch "$BACKUP_MARK"
+printf '%s\n' "\${BACKUP_COM_ACESSO_PENDENTE:-}" > "$BACKUP_MARK"
 STUB
 # shellcheck disable=SC2016  # o ${APP_IMAGE} é literal DENTRO do compose
 printf 'services:\n  app:\n    image: \${APP_IMAGE:-x}\n' > "$PROJ/docker-compose.prod.yml"
@@ -283,6 +283,9 @@ echo "── 3. --force é a saída explícita de quem quer mesmo voltar"
 : > "$DOCKER_LOG"
 run_update --to v0.9.0 --force
 check "passou da guarda e rodou o backup" test -f "$BACKUP_MARK"
+# The way out of a restore that did not finish is this update: without the flag
+# backup.sh refuses, and the update cannot take its safety copy.
+check "  e pede a cópia mesmo com uma reposição por fechar" grep -qx 1 "$BACKUP_MARK"
 # O pré-voo de PLATAFORMA (`preflight_plataforma_atualizacao`) é só do ARM64:
 # no AMD64 toda imagem publicada tem amd64. O preflight geral da #1955
 # (`preflight_atualizacao`) consulta o buildx em toda arquitetura, de propósito
@@ -530,6 +533,26 @@ check "reportou 'failed', não 'failed_rolled_back'" \
 check "não reportou rollback nenhum" test -z "$(grep -F 'failed_rolled_back' "$CURL_LOG" || true)"
 check "o motivo em português chegou no log que a tela mostra" \
   grep -qi 'anterior' "$CURL_LOG"
+
+echo "── 7b. Banco fechado por uma atualização que falhou: o agente não repõe a imagem"
+# With the pending marker the access rules are not confirmed: swapping the image
+# back would turn the CRM on over a closed database.
+for marca in sim nao; do
+  cd "$WORK" || exit 1
+  FECHADO="$WORK/agente-fechado-$marca"
+  clona_raso "$FECHADO"
+  cd "$FECHADO" || exit 1
+  : > "$DOCKER_LOG"; : > "$CURL_LOG"
+  printf '#!/usr/bin/env bash\n%s\nexit 1\n' \
+    "$([ "$marca" = sim ] && printf 'printf "db\\n\\napp\\n" > .arcanex-acesso-pendente')" > selfhost-kit/update.sh
+  bash selfhost-kit/agent.sh > "$WORK/agente-fechado-$marca.out" 2>&1
+  if [ "$marca" = sim ]; then
+    check "com a marca, não subiu o app de volta" test -z "$(grep -F 'up -d' "$DOCKER_LOG" || true)"
+    check "com a marca, não reportou volta" test -z "$(grep -F 'failed_rolled_back' "$CURL_LOG" || true)"
+  else
+    check "sem a marca (controlo), a volta acontece" test -n "$(grep -F 'up -d' "$DOCKER_LOG" || true)"
+  fi
+done
 
 echo "── 8. CONTIDA=2 (unshallow falhou) SOZINHO já acende compare_failed, mesmo com fetch --tags OK"
 # Isola a linha `[ "$CONTIDA" = 2 ] && COMPARE_FAILED=true`. O modo de falha

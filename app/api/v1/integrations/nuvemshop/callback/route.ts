@@ -164,7 +164,9 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         webhook_path_token: webhookPathToken,
         webhook_secret_encrypted: webhookSecretEnc.data,
         webhook_subscriptions: {},
-        last_sync_at: new Date().toISOString(),
+        // Database clock: the store/redact worker compares it with
+        // `lgpd_requests.received_at`, which the database stamps (S05).
+        last_sync_at: "now",
       },
       { onConflict: "organization_id,provider" },
     ).select("id").single();

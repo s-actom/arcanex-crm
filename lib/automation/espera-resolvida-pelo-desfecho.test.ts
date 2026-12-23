@@ -637,3 +637,42 @@ describe("o pulo congelado sobrevive ao bloqueio que fecha a espera (#6184)", ()
     expect(pulosVistos).toEqual([{ appointment_id: "compromisso-1" }]);
   });
 });
+
+describe("a held send whose wait cannot be saved", () => {
+  const CAPPED = "acao_no_teto";
+  registerAction({
+    type: CAPPED,
+    async postponeUntil(ctx) {
+      ctx.anotarEspera?.({ reason: "daily_limit", explicacao: "cap" });
+      return RETRY_AT;
+    },
+    async execute() {
+      return { type: CAPPED, status: "success" };
+    },
+  });
+
+  it("does not run the immediate actions again", async () => {
+    const world = mundo([regra({ actions: [{ type: ACAO_SEM_ESPERA, config: {} }, { type: CAPPED, config: {} }] })]);
+    const from = (world.cliente as unknown as { from: (t: string) => Record<string, unknown> }).from;
+    const client = {
+      from: (table: string) => {
+        const q = from(table);
+        const insert = q.insert as (l: Record<string, unknown>) => unknown;
+        q.insert = (line: Record<string, unknown>) =>
+          table === "automation_rule_runs" && line.status === "adiado"
+            ? Promise.resolve({ data: null, error: { message: "disk full" } })
+            : insert(line);
+        return q;
+      },
+    } as unknown as SupabaseClient;
+
+    const first = await runAutomationForEvent(client, evento());
+    // What the dispatcher does with a "retry": the event comes back.
+    if (first.status === "retry") await runAutomationForEvent(client, evento());
+
+    expect(execucoes).toBe(1);
+    expect(world.tabelas.automation_rule_runs).toMatchObject([
+      { status: "partial", actions_result: [{ type: ACAO_SEM_ESPERA }, { type: CAPPED, status: "skipped" }] },
+    ]);
+  });
+});

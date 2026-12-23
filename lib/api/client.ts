@@ -8,6 +8,7 @@ import {
 } from "@/lib/api/retentativa";
 import { mostrarAvisoOrgDivergente } from "@/lib/auth/aviso-org-divergente";
 import { CODIGO_ORG_DIVERGENTE, HEADER_ORG_DA_ABA, orgDaAba } from "@/lib/auth/org-da-aba";
+import { irAoDesafioDeMfa } from "@/lib/auth/ir-ao-desafio-de-mfa";
 import { CODIGO_SENHA_PROVISORIA } from "@/lib/auth/senha-provisoria";
 import { randomId } from "@/lib/random-id";
 import { registrarRetentativa } from "@/lib/api/registro-de-retentativa";
@@ -200,6 +201,12 @@ function irParaATelaDeTrocaDeSenha(): void {
   if (typeof window === "undefined") return;
   if (window.location.pathname === TELA_DE_TROCA_DE_SENHA) return;
   window.location.assign(TELA_DE_TROCA_DE_SENHA);
+}
+
+function irParaODesafioDeMfa(): void {
+  if (typeof window === "undefined") return;
+  if (window.location.pathname === "/login/mfa") return;
+  irAoDesafioDeMfa();
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -430,6 +437,11 @@ async function executarRequisicao<T>(
         }
         if (res.status === 403 && e.code === CODIGO_SENHA_PROVISORIA) {
           irParaATelaDeTrocaDeSenha();
+        }
+        // A session that has not proven its second factor: the code challenge,
+        // and back to this screen. The `throw` below still happens.
+        if (res.status === 403 && e.code === "mfa_required") {
+          irParaODesafioDeMfa();
         }
         // #2335: o servidor recusou a operação porque a organização
         // que ESTA aba declarou diverge do cookie `active_org`. A tela traduz

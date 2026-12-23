@@ -32,7 +32,9 @@
  * segundo é decisão de PRODUTO da fatia 2 — enquanto os painéis não separam os
  * dois, um "valor do contrato" na tela seria um número que ninguém pediu.
  */
-import { MOEDA_PADRAO, formatValorDoNegocio, parseReaisToCents } from "@/lib/money";
+import type { Idioma } from "@/lib/i18n/idiomas";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
+import { MOEDA_PADRAO, formatValorDoNegocio } from "@/lib/money";
 
 /** A periodicidade da v1. `text` no banco (vocabulário aberto, como o `layer`). */
 export const PERIODICIDADE_PADRAO = "monthly";
@@ -113,7 +115,7 @@ export type LeituraDoFormulario =
  *
  * Existe porque TRÊS formulários escrevem o negócio (criar, editar pelo funil,
  * editar pelo dossiê) e todos têm o mesmo par de campos: mensalidade em texto
- * (a moeda da organização decide a vírgula, #3331) e duração em meses. Sem uma
+ * (`lerCampoDeMoeda` decide os sinais, #3331) e duração em meses. Sem uma
  * régua só, "1.500" viraria 1,5 em um formulário e 1.500 no outro — o defeito
  * que o `parseReaisToCents` já pagou caro neste produto.
  *
@@ -125,11 +127,12 @@ export function lerRecorrenciaDoFormulario(
   reais: string,
   meses: string,
   moeda: string = MOEDA_PADRAO,
+  idioma?: Idioma,
 ): LeituraDoFormulario {
   const textoDoValor = reais.trim();
   let centavos: number | null = null;
   if (textoDoValor.length > 0) {
-    centavos = parseReaisToCents(textoDoValor, moeda);
+    centavos = lerCampoDeMoeda(textoDoValor, moeda, idioma);
     if (centavos === null) return { ok: false, campo: "valor", motivo: "valor_invalido" };
   }
 
@@ -161,12 +164,12 @@ export function rotuloDaRecorrencia(
   recurringValueCents: number | null | undefined,
   periodicidade: string | null | undefined,
   moeda: string = MOEDA_PADRAO,
-  opcoes: { semCentavos?: boolean; sufixo?: string } = {},
+  opcoes: { semCentavos?: boolean; sufixo?: string; idioma?: Idioma } = {},
 ): string | null {
   if (recurringValueCents === null || recurringValueCents === undefined) return null;
   const sufixo =
     opcoes.sufixo ??
     ROTULO_DA_PERIODICIDADE[periodicidade ?? PERIODICIDADE_PADRAO] ??
     ROTULO_DA_PERIODICIDADE[PERIODICIDADE_PADRAO]!;
-  return `${formatValorDoNegocio(recurringValueCents, moeda, { semCentavos: opcoes.semCentavos })}${sufixo}`;
+  return `${formatValorDoNegocio(recurringValueCents, moeda, opcoes)}${sufixo}`;
 }

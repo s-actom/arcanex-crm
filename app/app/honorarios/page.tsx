@@ -1,4 +1,5 @@
-import { notFound, redirect } from "next/navigation";
+import { telaSemModulo } from "@/lib/instalacao/porta-de-modulo";
+import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
@@ -26,7 +27,7 @@ export default async function Page() {
   // era a única das três sem portão nenhum: abria mesmo sem o módulo instalado e
   // estourava no primeiro fetch. Desligado na empresa = 404, como o módulo que a
   // instalação não tem.
-  if (!(await moduloDaEmpresaLigado(createAdminClient(), org.orgId, "honorarios"))) notFound();
+  if (!(await moduloDaEmpresaLigado(createAdminClient(), org.orgId, "honorarios"))) await telaSemModulo(org.orgId);
 
   const t = (texto: string) => traduzir(texto, user.idioma);
 

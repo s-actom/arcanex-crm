@@ -210,6 +210,24 @@ const TAG_ADDED_FIELD: CuratedField = {
 };
 
 /**
+ * The condition fields the company is offered. "Funil do negócio" arrived with
+ * the hospitality module and stays with it; a saved rule that already uses a
+ * field keeps it, otherwise the editor could not name what it runs on.
+ */
+export function camposOferecidos(
+  campos: readonly CuratedField[],
+  capacidadesLigadas: readonly string[],
+  emUso: readonly string[],
+): CuratedField[] {
+  return campos.filter(
+    (c) =>
+      c.value !== "lead.pipeline_id" ||
+      capacidadesLigadas.includes("hotelaria") ||
+      emUso.includes(c.value),
+  );
+}
+
+/**
  * O tipo vem do PAYLOAD, não da linha do compromisso, e é de propósito: a linha
  * guarda `event_type_id`, um uuid que ninguém digita numa condição. O nome
  * viajou no evento justamente para caber aqui, e `contém` resolve o caso real
@@ -647,7 +665,11 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
     : false;
   const curatedFields: CuratedField[] = triggerEvent
     ? [
-        ...CURATED_FIELDS[triggerEvent],
+        ...camposOferecidos(
+          CURATED_FIELDS[triggerEvent],
+          capacidadesLigadas,
+          conditions.map((c) => c.field),
+        ),
         ...CONDICOES_DO_CONTATO,
         ...(ehGatilhoDeNegocio ? CONDICOES_DO_CHECKLIST : []),
       ]

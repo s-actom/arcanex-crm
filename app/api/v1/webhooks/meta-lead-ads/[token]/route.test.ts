@@ -110,6 +110,7 @@ interface Estado {
   fonteDaUrl: typeof FONTE_DA_URL;
   /** As fontes que reivindicam páginas (resultado do filtro `in`). */
   donas: Array<typeof FONTE_DA_URL>;
+  paisIlegivel?: boolean;
   /** Cards que já existem no funil, por telefone normalizado. */
   cards: Array<{
     id: string;
@@ -158,6 +159,12 @@ function responder(cadeia: Cadeia) {
     const telefone = cadeia.passos.find((p) => p.args[0] === "phone_number")?.args[1];
     const encontrado = estado.cards.find((c) => c.phone_number === telefone);
     return { data: encontrado ?? null };
+  }
+  if (cadeia.tabela === "organizations") {
+    // Only the page owner's company is Portuguese: reading any other id gets nothing.
+    const id = cadeia.passos.find((p) => p.metodo === "eq" && p.args[0] === "id")?.args[1];
+    if (estado.paisIlegivel) return { data: null, error: { message: "timeout" } };
+    return { data: id === ORG_DA_PAGINA ? { country: "PT" } : null };
   }
   if (cadeia.tabela === "contacts") {
     const telefone = cadeia.passos.find((p) => p.args[0] === "phone_number")?.args[1];
@@ -710,5 +717,24 @@ describe("POST — o que quem opera vê, e o teto da porta pública", () => {
     const resposta = await entregar(entregaDoLeadAds());
     expect(resposta.status).toBe(429);
     expect(falso.cadeias).toEqual([]);
+  });
+});
+
+describe("the phone is completed with the page owner's country", () => {
+  it("looks the contact up as a Portuguese number", async () => {
+    estado.donas = [{ ...FONTE_DA_PAGINA }];
+    const falso = banco();
+    await entregar(entregaDoLeadAds({ telefone: "912345678" }));
+    expect(JSON.stringify(falso.cadeias)).toContain("+351912345678");
+  });
+
+  it("answers 500 when that country cannot be read, so Meta delivers again", async () => {
+    estado.donas = [{ ...FONTE_DA_PAGINA }];
+    estado.paisIlegivel = true;
+    const falso = banco();
+    const resposta = await entregar(entregaDoLeadAds({ telefone: "912345678" }));
+    estado.paisIlegivel = false;
+    expect(resposta.status).toBe(500);
+    expect(JSON.stringify(falso.cadeias)).not.toContain("912345678");
   });
 });

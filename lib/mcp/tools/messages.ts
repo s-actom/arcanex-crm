@@ -24,7 +24,7 @@ import {
 import { copiarMaterialNoStorage } from "@/lib/materiais/copiar-no-storage";
 import { MODOS_DE_ENVIO, MODO_DE_ENVIO_INSTITUCIONAL } from "@/lib/messaging/modo-de-envio";
 import { mediaMimeSchema, sendMessageSchema } from "@/lib/schemas/messaging";
-import { depsDoRitmo, registrarEnvioPorToken, segurarEnvioPorToken } from "@/lib/messaging/ritmo-do-envio-por-token";
+import { depsDoRitmo, devolverEnvioPorToken, registrarEnvioPorToken, segurarEnvioPorToken } from "@/lib/messaging/ritmo-do-envio-por-token";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { McpAuthError } from "../auth";
 import { enviarComChave } from "../idempotencia-da-ferramenta";
@@ -131,7 +131,10 @@ export const crmSendWhatsappMessage: McpToolDefinition<typeof inputShape> = {
             ...(ehInstitucional ? { dispatchMode: MODO_DE_ENVIO_INSTITUCIONAL } : {}),
           },
           parsed,
-        );
+        ).catch(async (err: unknown) => {
+          await devolverEnvioPorToken(ritmo, ctx.organizationId, segurado);
+          throw err;
+        });
         await registrarEnvioPorToken(ritmo, ctx.organizationId, segurado, message.status);
 
         return {
@@ -247,7 +250,10 @@ export const crmSendMaterial: McpToolDefinition<typeof materialInputShape> = {
             // O id no metadata é o que faz o freio de reenvio contar esta saída.
             metadata: { material_id: preparado.material.id },
           },
-        );
+        ).catch(async (err: unknown) => {
+          await devolverEnvioPorToken(ritmo, ctx.organizationId, segurado);
+          throw err;
+        });
         await registrarEnvioPorToken(ritmo, ctx.organizationId, segurado, message.status);
 
         return {

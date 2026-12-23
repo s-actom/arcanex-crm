@@ -20,6 +20,7 @@
  * o que degrada em instalação de nó único mas não deixa a porta escancarada.
  */
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 import { headers } from "next/headers";
 
 import {
@@ -36,12 +37,36 @@ export interface AuthRateLimits {
   ip: number;
   /** Tentativas por identificador na janela (omita para não contar por ele). */
   id?: number;
+  /** Attempts per (network, identifier) in the window; `id` is then the ceiling over all networks. */
+  pair?: number;
   windowSec: number;
 }
 
 
 function opaque(value: string): string {
   return createHash("sha256").update(value.trim().toLowerCase()).digest("hex").slice(0, 32);
+}
+
+/** The first 64 bits of an IPv6 address; anything else as it came. */
+function networkOf(ip: string): string {
+  const mapped = ip.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
+  if (mapped) return mapped[1]!;
+  if (isIP(ip) !== 6) return ip;
+  const [head = "", tail] = ip.split("%")[0]!.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const zeros = tail === undefined ? [] : Array<string>(Math.max(0, 8 - left.length - right.length)).fill("0");
+  return [...left, ...zeros, ...right].slice(0, 4).map((group) => parseInt(group, 16).toString(16)).join(":");
+}
+
+/** One (network, identifier). Without a client address there is only the identifier. */
+function connectionOf(ip: string | null, identifier: string): string {
+  return ip === null ? identifier : `${networkOf(ip)}\n${identifier}`;
+}
+
+async function connection(email: string): Promise<{ pair: string; known: boolean }> {
+  const ip = ipDoCliente(await headers());
+  return { pair: connectionOf(ip, email), known: ip !== null };
 }
 
 /**
@@ -77,6 +102,12 @@ export async function authRateLimited(
   if (ip !== null) {
     const byIp = await checkRateLimit(`auth:${action}:ip:${opaque(ip)}`, limits.ip, limits.windowSec);
     if (!byIp.allowed) return true;
+  }
+
+  // Before the ceiling: a connection refused here never spends what the others share.
+  if (identifier && limits.pair !== undefined) {
+    const key = `auth:${action}:pair:${opaque(connectionOf(ip, identifier))}`;
+    if (!(await checkRateLimit(key, limits.pair, limits.windowSec)).allowed) return true;
   }
 
   if (identifier && limits.id !== undefined) {
@@ -125,7 +156,8 @@ function loginIpLimit(): number {
 export const AUTH_LIMITS = {
   login: { ip: loginIpLimit(), id: 5, windowSec: 300 },
   signup: { ip: 20, windowSec: 3600 },
-  reset: { ip: 30, id: 3, windowSec: 3600 },
+  // `id` is also the most reset e-mails one inbox can be sent in an hour.
+  reset: { ip: 30, pair: 3, id: 9, windowSec: 3600 },
   invite_accept: { ip: 60, windowSec: 3600 },
   // Recuperação do primeiro acesso: o teto mais apertado da lista, e de
   // propósito. Cada acerto CRIA uma organização, e o caminho legítimo é
@@ -134,6 +166,62 @@ export const AUTH_LIMITS = {
   org_recovery: { ip: 5, id: 3, windowSec: 3600 },
   mfa: { ip: 30, id: 3, windowSec: 60 },
 } satisfies Record<string, AuthRateLimits>;
+
+/**
+ * Attempt limits for the second-factor recovery code.
+ *
+ * A code has 8 characters out of 31 (31^8, about 8.5e11) and an account holds
+ * ten of them, so one guess hits with probability 1.2e-11.
+ *
+ * Two budgets that never spend each other:
+ *  - anonymous: 30 per network in 5 minutes, 5 per (network, e-mail) in 15
+ *    minutes, 20 000 per e-mail a day. Using up the last one takes many networks
+ *    (one gets at most 480 a day per e-mail), but whoever has an IPv6 /56 has 256
+ *    of them, so it must not be the only door;
+ *  - signed in with that account, that is, the password was proven (the person
+ *    coming from `/login/mfa`): 5 per (network, account) in 15 minutes and 1000
+ *    per account a day. Strangers cannot touch it.
+ * Together at most 21 000 guesses a day per account: about 9.2e-5 a year.
+ *
+ * A network is one IPv4 address or one IPv6 /64, which a single host owns whole.
+ * Without a client address (no proxy) only the daily ceilings apply.
+ */
+const IP_LIMIT = { max: 30, windowSec: 300 } as const;
+const PAIR_LIMIT = { max: 5, windowSec: 900 } as const;
+const OWN_DAILY_LIMIT = { max: 1000, windowSec: 86400 } as const;
+const PUBLIC_DAILY_LIMIT = { max: 20_000, windowSec: 86400 } as const;
+
+/**
+ * `null` = go ahead; otherwise the limit that refused and the seconds left in its
+ * window. `provenUserId` is the signed-in account whose e-mail was presented.
+ * Anonymous attempts are counted by that e-mail, whether or not it has an account.
+ */
+export async function recoveryCodeWait(
+  email: string,
+  provenUserId: string | null,
+): Promise<{ scope: "ip" | "pair" | "id" | "own_pair" | "own"; seconds: number } | null> {
+  const ip = ipDoCliente(await headers());
+  const network = ip === null ? null : networkOf(ip);
+  const pair = (id: string) => (network === null ? null : `${network}\n${id}`);
+  const limits = provenUserId
+    ? ([
+        { scope: "own_pair", key: pair(provenUserId), ...PAIR_LIMIT },
+        { scope: "own", key: provenUserId, ...OWN_DAILY_LIMIT },
+      ] as const)
+    : ([
+        { scope: "ip", key: network, ...IP_LIMIT },
+        { scope: "pair", key: pair(email), ...PAIR_LIMIT },
+        { scope: "id", key: email, ...PUBLIC_DAILY_LIMIT },
+      ] as const);
+  // In this order and stopping at the first refusal: an attempt the narrow
+  // limits refuse never spends the daily one.
+  for (const { scope, key, max, windowSec } of limits) {
+    if (key === null) continue;
+    const { allowed } = await checkRateLimit(`auth:recovery_code:${scope}:${opaque(key)}`, max, windowSec);
+    if (!allowed) return { scope, seconds: windowSec - (Math.floor(Date.now() / 1000) % windowSec) };
+  }
+  return null;
+}
 
 export const __LOGIN_IP_DEFAULT_PARA_TESTE = LOGIN_IP_DEFAULT;
 
@@ -145,12 +233,15 @@ export const __LOGIN_IP_DEFAULT_PARA_TESTE = LOGIN_IP_DEFAULT;
  * Aqui a consulta vem antes do provedor (só assim o ataque é barrado *antes*
  * de acontecer) e o incremento vem depois, apenas quando a senha errou.
  *
- * Efeito: N senhas erradas trancam a conta pela janela, inclusive contra quem
- * distribui as tentativas por muitos IPs. Acertar na 3ª não custa nada.
+ * Counted per (network, account), so a stranger's wrong passwords do not shut the
+ * owner out; `ACCOUNT_CEILING` is what caps the guesses spread over many networks.
+ * Without a client address the account is the only key, as before. Acertar na 3ª
+ * não custa nada.
  */
 export async function contaBloqueadaPorFalhas(email: string, limits: AuthRateLimits): Promise<boolean> {
   if (limits.id === undefined) return false;
-  const atual = await peekRateLimit(`auth:login_fail:id:${opaque(email)}`, limits.windowSec);
+  const { pair } = await connection(email);
+  const atual = await peekRateLimit(`auth:login_fail:id:${opaque(pair)}`, limits.windowSec);
   return atual >= limits.id;
 }
 
@@ -160,7 +251,8 @@ export async function registrarFalhaDeLogin(
   limits: AuthRateLimits,
 ): Promise<DegrauDoBloqueio | null> {
   if (limits.id !== undefined) {
-    await checkRateLimit(`auth:login_fail:id:${opaque(email)}`, limits.id, limits.windowSec);
+    const { pair } = await connection(email);
+    await checkRateLimit(`auth:login_fail:id:${opaque(pair)}`, limits.id, limits.windowSec);
   }
   // A janela do dia é alimentada pela MESMA falha — é o que impede o ataque de
   // "5 erros a cada 5 minutos, para sempre": a curta esquece, a do dia não.
@@ -260,9 +352,25 @@ function chaveDoDegrau(email: string, indice: number): string {
   return `auth:falha_conta_bloqueio:id:${opaque(email)}:d${indice + 1}`;
 }
 
-/** Falhas da conta no dia UTC corrente (sem incrementar). */
+/**
+ * The ceiling over all networks together. A network is stopped by the ladder above
+ * (57 a day), so reaching this takes at least four of them. From here on each new
+ * failure renews 30 minutes: at most 200 + 48 = 248 guesses a day per account.
+ */
+const ACCOUNT_CEILING = { falhas: 200, segundos: 1800, acao: "auth.login_bloqueio_30min" } as const;
+
+function accountDailyKey(email: string): string {
+  return `auth:falha_conta_total:id:${opaque(email)}`;
+}
+
+function accountLockKey(email: string): string {
+  return `auth:falha_conta_total_bloqueio:id:${opaque(email)}`;
+}
+
+/** Failures of this (network, account) in the current UTC day, without counting one. */
 export async function falhasNaJanelaDiaria(email: string): Promise<number> {
-  return peekRateLimit(chaveDiariaDaConta(email), JANELA_DIARIA_DA_CONTA_SEC);
+  const { pair } = await connection(email);
+  return peekRateLimit(chaveDiariaDaConta(pair), JANELA_DIARIA_DA_CONTA_SEC);
 }
 
 /** `0` = abaixo do primeiro degrau; `n` = degrau `n` (1..2). */
@@ -279,8 +387,9 @@ export function degrauDeFalhas(falhas: number): number {
  * quem chegou ao 2 não pode "cair" para o 1 só porque o castigo do 1 venceu.
  */
 export async function bloqueioProgressivoDeConta(email: string): Promise<BloqueioProgressivo> {
+  const { pair, known } = await connection(email);
   const restantes = await Promise.all(
-    DEGRAUS_DO_BLOQUEIO.map((_, i) => segundosDePenalidade(chaveDoDegrau(email, i))),
+    DEGRAUS_DO_BLOQUEIO.map((_, i) => segundosDePenalidade(chaveDoDegrau(pair, i))),
   );
   for (let i = DEGRAUS_DO_BLOQUEIO.length - 1; i >= 0; i--) {
     const degrau = DEGRAUS_DO_BLOQUEIO[i];
@@ -288,6 +397,10 @@ export async function bloqueioProgressivoDeConta(email: string): Promise<Bloquei
     if (degrau && restanteSec > 0) {
       return { bloqueado: true, degrau: i + 1, acao: degrau.acao, restanteSec };
     }
+  }
+  const restanteSec = known ? await segundosDePenalidade(accountLockKey(email)) : 0;
+  if (restanteSec > 0) {
+    return { bloqueado: true, degrau: DEGRAUS_DO_BLOQUEIO.length, acao: ACCOUNT_CEILING.acao, restanteSec };
   }
   return { bloqueado: false, degrau: 0, acao: null, restanteSec: 0 };
 }
@@ -304,20 +417,31 @@ export async function bloqueioProgressivoDeConta(email: string): Promise<Bloquei
 export async function registrarFalhaNaRegua(email: string): Promise<DegrauDoBloqueio | null> {
   const antes = await bloqueioProgressivoDeConta(email);
 
+  const { pair, known } = await connection(email);
+  let ceilingClosed = false;
   await checkRateLimit(
-    chaveDiariaDaConta(email),
+    chaveDiariaDaConta(pair),
     FALHAS_DO_ULTIMO_DEGRAU,
     JANELA_DIARIA_DA_CONTA_SEC,
   );
+  if (known) {
+    const key = accountDailyKey(email);
+    await checkRateLimit(key, ACCOUNT_CEILING.falhas, JANELA_DIARIA_DA_CONTA_SEC);
+    if ((await peekRateLimit(key, JANELA_DIARIA_DA_CONTA_SEC)) >= ACCOUNT_CEILING.falhas) {
+      await aplicarPenalidade(accountLockKey(email), ACCOUNT_CEILING.segundos);
+      ceilingClosed = true;
+    }
+  }
   const falhas = await falhasNaJanelaDiaria(email);
   const indice = degrauDeFalhas(falhas);
   const degrau = DEGRAUS_DO_BLOQUEIO[indice - 1];
-  if (!degrau) return null;
+  if (!degrau) return ceilingClosed ? ACCOUNT_CEILING : null;
 
-  await aplicarPenalidade(chaveDoDegrau(email, indice - 1), degrau.segundos);
+  await aplicarPenalidade(chaveDoDegrau(pair, indice - 1), degrau.segundos);
 
   // Já estava castigado neste degrau (o castigo foi renovado, não nasceu
   // agora): não é um evento novo. Castigo vencido e reincidente É evento novo.
+  if (ceilingClosed) return ACCOUNT_CEILING;
   return indice > antes.degrau ? degrau : null;
 }
 
@@ -331,10 +455,13 @@ export async function registrarFalhaNaRegua(email: string): Promise<DegrauDoBloq
  * nova imediatamente — sem esperar os 30 minutos vencerem.
  */
 export async function liberarBloqueioProgressivo(email: string): Promise<void> {
+  const { pair } = await connection(email);
   for (let i = 0; i < DEGRAUS_DO_BLOQUEIO.length; i++) {
-    await limparRateLimit(chaveDoDegrau(email, i));
+    await limparRateLimit(chaveDoDegrau(pair, i));
   }
-  await limparRateLimit(chaveDiariaDaConta(email), [JANELA_DIARIA_DA_CONTA_SEC]);
+  await limparRateLimit(chaveDiariaDaConta(pair), [JANELA_DIARIA_DA_CONTA_SEC]);
+  await limparRateLimit(accountLockKey(email));
+  await limparRateLimit(accountDailyKey(email), [JANELA_DIARIA_DA_CONTA_SEC]);
 }
 
 /**

@@ -25,7 +25,8 @@ const limparSetor = vi.fn();
 vi.mock("@/lib/atendimento/setor-da-conversa", () => ({
   limparSetorDaIaNaDevolucao: (...a: unknown[]) => limparSetor(...a),
 }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ cliente: "servico" }) }));
+const rpcDoServico = vi.fn().mockResolvedValue({ data: null, error: null });
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ cliente: "servico", rpc: rpcDoServico }) }));
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const CONV = "44444444-4444-4444-8444-444444444444";
@@ -480,6 +481,19 @@ describe("devolver o atendimento ao agente", () => {
     // órfã o agendamento para sempre.
     expect(falhou).toMatchObject({ ok: false, erro: "resume_signal_failed" });
     expect(res.ok).toBe(true);
+  });
+
+  it("a conversa saiu da vista de quem devolveu: o sinal sai pelo servidor, só nesse caso", async () => {
+    rpcDoServico.mockClear();
+    await retomar(cenarioComAtendimentoHumano({ erroDoEmitEvent: { message: "boom" } }), novaCaptura());
+    expect(rpcDoServico).not.toHaveBeenCalled();
+
+    const res = await retomar(
+      cenarioComAtendimentoHumano({ erroDoEmitEvent: { message: "entity_not_visible" } }),
+      novaCaptura(),
+    );
+    expect(res.ok).toBe(true);
+    expect(rpcDoServico).toHaveBeenCalledWith("emit_event", expect.objectContaining({ p_event_type: "ai.handoff_resolved" }));
   });
 
   it("conversa de outra organização não é encontrada", async () => {

@@ -207,7 +207,7 @@ it("⛔ `resend` NÃO é porta lateral: papel e MFA valem como no `deliver`", as
     [fator, GOV_AGENT_A],
   );
   try {
-    await expect(comoUsuario(GOV_AGENT_A, alvo, "aal1")).rejects.toThrow("meet_mfa_required");
+    await expect(comoUsuario(GOV_AGENT_A, alvo, "aal1")).rejects.toThrow("meet_forbidden"); // 9801: no role without the code
     // CONTROLE POSITIVO, com o MESMO fator de pé: provada a verificação, passa.
     // Sem ele, o caso acima poderia estar vermelho por fixture errada.
     expect(await comoUsuario(GOV_AGENT_A, alvo, "aal2")).toBe(true);

@@ -46,6 +46,7 @@ vi.mock("@/lib/messaging/open-shared-contact-conversation", () => ({
   openSharedContactConversation: mocks.openShared,
 }));
 vi.mock("@/lib/messaging/ritmo-do-envio-por-token", () => ({
+  devolverEnvioPorToken: vi.fn(async () => {}),
   depsDoRitmo: vi.fn(async () => ({})),
   segurarEnvioPorToken: mocks.segurarRitmo,
   registrarEnvioPorToken: mocks.registrarRitmo,

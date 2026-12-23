@@ -20,6 +20,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { montarCompras, type LeadGanhoRow } from "@/lib/leads/compras-do-contato";
 import { camposDeCompraDaInterface } from "@/lib/navigation/interface";
 import { extractBearer } from "@/lib/mcp/auth";
+import { recusaDeMfaDaApi } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -60,6 +61,8 @@ export async function GET(
   if (authErr || !user) {
     return fail("unauthenticated", "Auth required.", 401, { requestId });
   }
+  const recusa = await recusaDeMfaDaApi(user, requestId);
+  if (recusa) return recusa;
 
   // A organização vem da linha do contato (nunca do corpo) e o filtro por ela é
   // explícito, como no crm-summary.

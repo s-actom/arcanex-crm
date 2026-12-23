@@ -21,6 +21,7 @@ import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
  * legado continua recusado: é o mesmo fato que o moveLeadHandler já emite com
  * `crm_lead`, e aceitá-lo entregaria o webhook duas vezes.
  */
+import { ESPERA_DO_TETO } from "@/lib/automation/espera-do-teto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { evaluateConditions, usaFatosDoChecklist, usaFatosDoContato, type Conditions } from "@/lib/automation/conditions";
@@ -268,6 +269,46 @@ export async function buildContext(admin: SupabaseClient, row: EventRow): Promis
   return context;
 }
 
+type AcaoFeita = { indice: number; resultado: ActionResultDetail };
+
+/**
+ * What earlier passes of this event already did. Only a pass that held a capped send and ran
+ * the rest leaves `feitas` on a wait row; without one, the event runs as always.
+ */
+async function passagemAnterior(
+  admin: SupabaseClient,
+  row: EventRow,
+  rules: RuleRow[],
+): Promise<{ concluidas: Set<string>; feitas: Map<string, Map<number, ActionResultDetail>> } | { error: string }> {
+  const nada = { concluidas: new Set<string>(), feitas: new Map<string, Map<number, ActionResultDetail>>() };
+  // Only a rule that can be held can have left something behind.
+  if (!rules.some((r) => (r.actions ?? []).some((a) => getAction(a.type)?.postponeUntil))) return nada;
+  let busca = admin
+    .from("automation_rule_runs")
+    .select("rule_id, status, actions_result")
+    .eq("organization_id", row.organization_id)
+    .eq("event_id", row.id);
+  if (row.created_at) busca = busca.gte("created_at", row.created_at);
+  const { data, error } = await busca;
+  if (error) return { error: error.message };
+  const linhas = (data ?? []) as Array<{
+    rule_id: string;
+    status: string;
+    actions_result: Array<{ detail?: { feitas?: AcaoFeita[] } }> | null;
+  }>;
+  const retidas = linhas.filter((l) => l.status === "adiado" && l.actions_result?.[0]?.detail?.feitas);
+  if (!retidas.length) return nada;
+  return {
+    concluidas: new Set(linhas.filter((l) => l.status !== "adiado").map((l) => l.rule_id)),
+    feitas: new Map(
+      retidas.map((l) => [
+        l.rule_id,
+        new Map(l.actions_result![0]!.detail!.feitas!.map((f) => [f.indice, f.resultado])),
+      ]),
+    ),
+  };
+}
+
 /**
  * Registra uma espera por regra e evento. O `created_at` da primeira linha
  * mostra desde quando a regra espera, e o `retry_at` acompanha a próxima volta.
@@ -282,8 +323,9 @@ export async function buildContext(admin: SupabaseClient, row: EventRow): Promis
  * esperava por outro motivo — o turno em curso, no `archive_conversation` —
  * contava ao operador uma causa que não era a dela.
  *
- * Fire-and-forget quanto a erro: perder o registro não pode impedir o
- * adiamento, que é o que protege o número.
+ * Perder o registro não impede o adiamento, que é o que protege o número. Devolve `false`
+ * quando não gravou: quem já executou ações precisa saber, porque é nesta linha que a
+ * próxima volta as lê.
  */
 async function registrarAdiamento(
   admin: SupabaseClient,
@@ -293,7 +335,8 @@ async function registrarAdiamento(
   retryAt: string,
   puladasPelaAgenda: Map<string, string | null>,
   motivoDaEspera: { reason: string; explicacao: string },
-): Promise<void> {
+  feitas?: AcaoFeita[],
+): Promise<boolean> {
   const motivo = motivoDaEspera.reason;
   let busca = admin
     .from("automation_rule_runs")
@@ -309,7 +352,7 @@ async function registrarAdiamento(
     .limit(1)
     .maybeSingle<{
       id: string;
-      actions_result: Array<{ detail?: { pular_por_agenda?: Record<string, string | null> } }>;
+      actions_result: Array<{ detail?: { pular_por_agenda?: Record<string, string | null>; feitas?: AcaoFeita[] } }>;
     }>();
   // Uma volta pode não ver mais o compromisso que decidiu um pulo. A primeira
   // decisão de cada regra segue valendo, junto com os pulos recém-observados.
@@ -317,6 +360,7 @@ async function registrarAdiamento(
     ...Object.fromEntries(puladasPelaAgenda),
     ...espera?.actions_result[0]?.detail?.pular_por_agenda,
   };
+  const jaFeitas = feitas ?? espera?.actions_result[0]?.detail?.feitas;
   const actionsResult = [
     {
       type: actionType,
@@ -326,6 +370,7 @@ async function registrarAdiamento(
         retry_at: retryAt,
         explicacao: motivoDaEspera.explicacao,
         ...(Object.keys(pulos).length ? { pular_por_agenda: pulos } : {}),
+        ...(jaFeitas ? { feitas: jaFeitas } : {}),
       },
     },
   ];
@@ -359,6 +404,7 @@ async function registrarAdiamento(
       error: error.message,
     });
   }
+  return !error;
 }
 
 /**
@@ -1054,8 +1100,16 @@ export async function runAutomationForEvent(
     }
   }
 
+  // A send held by the daily cap may have let the rest of the event run already. The run
+  // rows say what did: nothing of it runs again, and the held rule keeps its place in the
+  // once-per-contact rule. Unreadable state is an `error`, never a second execution.
+  const passagem = await passagemAnterior(admin, row, matched);
+  if ("error" in passagem) return { consumer_key: AUTOMATION_CONSUMER_KEY, status: "error", detail: passagem.error };
+  for (const id of passagem.feitas.keys()) motivoDoBloqueio.delete(id);
+
   const barradasPeloLimite: Array<{ rule: RuleRow; motivo: MotivoDoBloqueio }> = [];
   const applicable = matched.filter((rule) => {
+    if (passagem.concluidas.has(rule.id)) return false;
     // O recorte do GATILHO (fonte do negócio, post + palavra do comentário)
     // mora num registro por tipo de evento — `recorte-do-gatilho.ts`. Aqui só se
     // pergunta; um `if` por gatilho dentro desta seleção envelheceria em cadeia.
@@ -1129,28 +1183,50 @@ export async function runAutomationForEvent(
     espera: { reason: string; explicacao: string };
   } | null = null;
   const puladasPelaAgenda = new Map<string, string | null>();
+  // A daily cap can hold a send for many hours: it holds only that send. Everything else
+  // of the event runs now, and the send stays in the queue until the cap clears.
+  const retidas = new Map<string, { rule: RuleRow; indices: Set<number>; actionType: string; until: string }>();
   for (const rule of applicable) {
     if (adiamento && !regraPulaPelaAgenda(rule)) continue;
     let adiouAPropria = false;
-    for (const action of rule.actions ?? []) {
+    for (const [indice, action] of (rule.actions ?? []).entries()) {
       // A ação parada no assistido não roda agora: não pode adiar o evento inteiro.
-      if (acaoFicaParada(row, action)) continue;
+      if (acaoFicaParada(row, action) || passagem.feitas.get(rule.id)?.has(indice)) continue;
       const executor = getAction(action.type);
       if (!executor?.postponeUntil) continue;
+      let outraEspera: { reason: string; explicacao: string } | undefined;
       const until = await executor.postponeUntil(
         {
           admin, serviceBoundaries, organizationId: row.organization_id, ruleId: rule.id, ruleName: rule.name, event: row, context, requestId: row.id,
           anotarPuloPelaAgenda: (appointmentId) => puladasPelaAgenda.set(rule.id, appointmentId),
+          anotarEspera: (espera) => {
+            outraEspera = espera;
+          },
         },
         action.config ?? {},
       );
-      if (until) {
-        adiouAPropria = true;
-        adiamento ??= { rule, actionType: action.type, until, espera: executor.espera ?? ESPERA_DA_JANELA };
-        break;
+      if (!until) continue;
+      if (outraEspera?.reason === ESPERA_DO_TETO.reason) {
+        const retida = retidas.get(rule.id) ?? { rule, indices: new Set<number>(), actionType: action.type, until };
+        retida.indices.add(indice);
+        retidas.set(rule.id, retida);
+        continue;
       }
+      adiouAPropria = true;
+      adiamento ??= { rule, actionType: action.type, until, espera: outraEspera ?? executor.espera ?? ESPERA_DA_JANELA };
+      break;
     }
     if (adiouAPropria) puladasPelaAgenda.delete(rule.id);
+  }
+  // With nothing but held sends and nothing run before, the event simply waits.
+  const haOutraCoisa =
+    passagem.feitas.size > 0 ||
+    applicable.some((rule) =>
+      (rule.actions ?? []).some((a, i) => !acaoFicaParada(row, a) && !retidas.get(rule.id)?.indices.has(i)),
+    );
+  const primeiraRetida = retidas.values().next().value;
+  if (!adiamento && primeiraRetida && !haOutraCoisa) {
+    adiamento = { ...primeiraRetida, espera: ESPERA_DO_TETO };
   }
   if (adiamento) {
     // A ESPERA É UM ESTADO, e um estado que ninguém vê é indistinguível de
@@ -1205,7 +1281,7 @@ export async function runAutomationForEvent(
       // podem executar os dois dentro da janela — a corrida que a reserva fecha
       // para "uma vez" fica aberta aqui, e está declarada no PR.
       if (intervaloPorContatoHoras(rule) !== null) continue;
-      if (!regraRodaUmaVezPorContato(rule)) continue;
+      if (!regraRodaUmaVezPorContato(rule) || passagem.feitas.has(rule.id)) continue;
       if (!(await reservarExecucaoPorContato(admin, row, rule, contatoIdDoEvento))) {
         barradasPelaReserva.push(rule);
       }
@@ -1233,7 +1309,18 @@ export async function runAutomationForEvent(
     const results: ActionResultDetail[] = [];
     // O índice é o da lista INTEIRA — a posição do resultado em
     // `actions_result` e parte do id da entrega do webhook (#1529).
+    const retida = retidas.get(rule.id);
+    const jaFeitas = passagem.feitas.get(rule.id);
+    const indicesFeitos: number[] = [];
     for (const [indiceDaAcao, action] of (rule.actions ?? []).entries()) {
+      const anterior = jaFeitas?.get(indiceDaAcao);
+      if (anterior) {
+        indicesFeitos.push(indiceDaAcao);
+        results.push(anterior);
+        continue;
+      }
+      if (retida?.indices.has(indiceDaAcao)) continue;
+      indicesFeitos.push(indiceDaAcao);
       const executor = getAction(action.type);
       if (!executor) {
         results.push({ type: action.type, status: "failed", error: "unknown_action" });
@@ -1314,6 +1401,25 @@ export async function runAutomationForEvent(
     // (A regra em si vive em `statusDoRun`, porque o registro da decisão de
     // bloqueio por contato — #2974 — também precisa dela: duas cópias da mesma
     // régua divergem no primeiro conserto que só um lado recebe.)
+    if (retida) {
+      const recibos = resultadosParaRecibo(results);
+      const gravada = await registrarAdiamento(
+        admin, row, rule, retida.actionType, retida.until, puladasPelaAgenda, ESPERA_DO_TETO,
+        indicesFeitos.map((indice, n) => ({ indice, resultado: recibos[n]! })),
+      );
+      if (gravada) continue;
+      // Without that line a retry would run again what already ran: the rule closes here
+      // and the held send is recorded as not sent.
+      for (const indice of [...retida.indices].sort((a, b) => a - b)) {
+        results.splice(indice, 0, {
+          type: rule.actions[indice]!.type,
+          status: "skipped",
+          // Written out so the guard of stop reasons can charge it a sentence.
+          detail: { reason: "daily_limit" },
+        });
+      }
+      retidas.delete(rule.id);
+    }
     const status = statusDoRun(results);
     // #6184 — O DESFECHO TOMA O LUGAR DA ESPERA.
     //
@@ -1361,5 +1467,7 @@ export async function runAutomationForEvent(
       .eq("id", rule.id);
   }
 
+  const voltas = [...retidas.values()].map((r) => r.until).sort();
+  if (voltas.length) return { consumer_key: AUTOMATION_CONSUMER_KEY, status: "retry", retry_at: voltas[0] };
   return { consumer_key: AUTOMATION_CONSUMER_KEY, status: "ok" };
 }

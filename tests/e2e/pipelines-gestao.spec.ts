@@ -81,11 +81,8 @@ async function idDoFunil(page: Page, nome: string): Promise<string> {
 test.describe("gestão de funis", () => {
   test.beforeEach(async ({ page }) => {
     await login(page, creds.users.manager!.email);
-    // ⚠️ `?lista=1` NÃO É RUÍDO (#5769): com um único funil vivo, `/app/kanban`
-    // abre o quadro desse funil. A lista — que é o assunto desta spec inteira —
-    // é o endereço com o parâmetro, e é ele que o link "Todos os funis" do
-    // cabeçalho do quadro oferece. Sem o parâmetro, este `beforeEach` cairia no
-    // quadro e o título "Funis" nunca apareceria.
+    // `/app/kanban` is the pipeline list, the subject of this spec. `?lista=1`
+    // (an older address) still opens it.
     await page.goto("/app/kanban?lista=1");
     await expect(page.getByRole("heading", { name: "Funis" })).toBeVisible();
   });

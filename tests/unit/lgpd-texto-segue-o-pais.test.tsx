@@ -296,7 +296,7 @@ describe("alarme ao encarregado", () => {
       expect(subject).toMatch(/^\[Pedido de titular\] /);
       for (const corpo of [html, text])
         expect(corpo).toContain(
-          "Prazo interno do sistema, mais curto que o prazo legal (RGPD: um mês, art. 12.º, n.º 3).",
+          "Prazo interno do sistema, mais curto do que o prazo legal (RGPD: um mês, art. 12.º, n.º 3).",
         );
     }
   });
@@ -322,7 +322,7 @@ describe("alarme ao encarregado", () => {
     for (const { subject, html, text } of await alarmesPara("XI")) {
       const tudo = `${subject}\n${html}\n${text}`;
       expect(tudo).not.toMatch(/LGPD|13\.709|RGPD/);
-      expect(text).toContain("Prazo interno do sistema, mais curto que o prazo legal.");
+      expect(text).toContain("Prazo interno do sistema, mais curto do que o prazo legal.");
     }
   });
 });

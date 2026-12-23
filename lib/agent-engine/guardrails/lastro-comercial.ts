@@ -16,7 +16,7 @@
  *
  * Puro: sem rede e sem banco. Quem monta as fontes é o turno do agente.
  */
-import { MOEDAS_SERVIDAS, formatCents, parseReaisToCents } from '@/lib/money';
+import { MOEDAS_SERVIDAS, formatCents, lerPrecoSolto } from '@/lib/money';
 import type { LeadContext } from '@/lib/agent-engine/edge/crm/get-lead-context';
 import { extractPromises, normalizarParaLeitura } from './promise/engine';
 import type { PromiseTable } from './promise/table';
@@ -139,23 +139,23 @@ function valores(cru: string, daEmpresa = false, moedaDaOrg?: string): Set<strin
     for (const m of texto.matchAll(PRECO_SOLTO)) {
       const moeda = MOEDA_DO_SIMBOLO(m[1] ?? '');
       if (moeda === 'PEN' && !lePen) continue;
-      const cents = parseReaisToCents(m[2] ?? '', moeda);
+      const cents = lerPrecoSolto(m[2] ?? '');
       if (cents !== null) out.add(`price:${moeda}:${m[3] ? cents * 1000 : cents}`);
     }
     for (const m of texto.matchAll(DECIMAL_SEM_MOEDA)) {
-      const cents = parseReaisToCents(m[0], 'BRL');
+      const cents = lerPrecoSolto(m[0]);
       if (cents !== null)
         for (const moeda of moedaDaOrg === 'AOA' ? ['BRL', 'EUR', 'AOA'] : ['BRL', 'EUR'])
           out.add(`price:${moeda}:${cents}`);
     }
     if (moedaDaOrg === 'AOA')
       for (const m of texto.matchAll(DECIMAL_SEM_MOEDA_MILHAR_POR_ESPACO)) {
-        const cents = parseReaisToCents(m[0], 'AOA');
+        const cents = lerPrecoSolto(m[0]);
         if (cents !== null) out.add(`price:AOA:${cents}`);
       }
     if (moedaDecimalPorPonto)
       for (const m of texto.matchAll(DECIMAL_POR_PONTO_SEM_MOEDA)) {
-        const cents = parseReaisToCents(m[0], moedaDecimalPorPonto);
+        const cents = lerPrecoSolto(m[0]);
         if (cents !== null) out.add(`price:${moedaDecimalPorPonto}:${cents}`);
       }
   }

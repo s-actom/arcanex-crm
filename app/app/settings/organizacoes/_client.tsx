@@ -1,4 +1,5 @@
 "use client";
+import { fusoDoNavegador } from "@/lib/tempo/fuso-do-navegador";
 import { randomId } from "@/lib/random-id";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -39,7 +40,7 @@ export function ClientesDaAgencia() {
     try {
       await apiClient.post(
         "/api/v1/agencia/clientes",
-        { display_name: nome, slug },
+        { display_name: nome, slug, browser_timezone: fusoDoNavegador() },
         { idempotencyKey: chave },
       );
       setNome("");

@@ -4,6 +4,7 @@
  * De 5 a 30 dias inteiros: abaixo de 5, quem paga boleto na sexta seria
  * suspenso na segunda; a régua também tem o piso no código.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -38,7 +39,7 @@ export async function PATCH(req: NextRequest) {
   } catch (err) {
     return falhaDaEscritaDePlatformAdmin(err, requestId);
   }
-  if (!(await moduloLigado(createAdminClient(), "cobranca"))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await moduloLigado(createAdminClient(), "cobranca"))) return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }));
   const corpo = corpoSchema.safeParse(await req.json().catch(() => null));
   if (!corpo.success) {
     return fail("validation_failed", "A tolerância vai de 5 a 30 dias.", 422, { requestId, details: corpo.error.flatten() });

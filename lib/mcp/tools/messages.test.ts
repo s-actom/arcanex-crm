@@ -16,6 +16,7 @@ import { z } from "zod";
 vi.mock("@/app/api/v1/messages/_handler", () => ({ sendMessageHandler: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
 vi.mock("@/lib/messaging/ritmo-do-envio-por-token", () => ({
+  devolverEnvioPorToken: vi.fn(async () => {}),
   depsDoRitmo: vi.fn(async () => ({})),
   segurarEnvioPorToken: vi.fn(async () => null),
   registrarEnvioPorToken: vi.fn(async () => {}),

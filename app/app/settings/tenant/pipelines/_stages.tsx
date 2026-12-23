@@ -67,7 +67,7 @@ import { mensagemDeErro } from "./_mapping";
 export const ancoraDasEtapas = (pipelineId: string) => `etapas-${pipelineId}`;
 
 /** O papel de uma etapa no desfecho do negócio. `nenhum` é a maioria das colunas. */
-export type Papel = "nenhum" | "won" | "lost";
+export type Papel = "nenhum" | "won" | "lost" | "pos_venda";
 
 /**
  * ⚠️ OS RÓTULOS SÓ FAZEM SENTIDO SOB O CABEÇALHO DA COLUNA («O que acontece
@@ -80,6 +80,7 @@ const ROTULO_DO_PAPEL: Readonly<Record<Papel, string>> = {
   nenhum: "Nada especial",
   won: "Aqui o cliente fecha",
   lost: "Aqui o cliente desiste",
+  pos_venda: "Pós-venda: o ganho continua",
 };
 
 /** O valor do seletor de agente da etapa que quer dizer "nenhum" (o Select não aceita vazio). */
@@ -88,6 +89,7 @@ const SEM_AGENTE = "__roteador__";
 export function papelDaEtapa(etapa: EtapaDoFunil): Papel {
   if (etapa.is_won) return "won";
   if (etapa.is_lost) return "lost";
+  if (etapa.keeps_won) return "pos_venda";
   return "nenhum";
 }
 
@@ -106,6 +108,11 @@ export function patchDePapel(etapa: EtapaDoFunil, papel: Papel): PatchDeEtapa {
   const querLost = papel === "lost";
   if (etapa.is_won !== querWon) patch.is_won = querWon;
   if (etapa.is_lost !== querLost) patch.is_lost = querLost;
+  // Won and lost drop the mark on the server; only the other two roles send it.
+  const querPosVenda = papel === "pos_venda";
+  if (!querWon && !querLost && Boolean(etapa.keeps_won) !== querPosVenda) {
+    patch.keeps_won = querPosVenda;
+  }
   return patch;
 }
 
@@ -756,7 +763,7 @@ export function StagesSection({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {(["nenhum", "won", "lost"] as const).map((p) => (
+                      {(["nenhum", "won", "lost", "pos_venda"] as const).map((p) => (
                         <SelectItem key={p} value={p}>
                           {t(ROTULO_DO_PAPEL[p])}
                         </SelectItem>
@@ -835,6 +842,12 @@ export function StagesSection({
                 em={etapa.last_change_at ?? null}
                 className={`etapa-autoria-${etapa.id}`}
               />
+
+              {etapa.keeps_won ? (
+                <p className="text-xs leading-snug text-text-muted" data-testid={`ganho-continua-${etapa.id}`}>
+                  {t("Um negócio já ganho continua ganho ao entrar aqui. Um negócio aberto continua aberto.")}
+                </p>
+              ) : null}
 
               {/* #3603 — «quais fluxos disparam ao entrar aqui» é LEITURA: texto
                   simples, sem botão nem seletor. O fluxo se configura no editor

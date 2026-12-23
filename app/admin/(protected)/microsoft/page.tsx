@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { origemLocalDosCabecalhos } from "@/lib/agenda/google/config";
 import { enderecoDeRetornoDaMicrosoft } from "@/lib/agenda/microsoft/config";
+import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { loadAuthUser } from "@/lib/auth/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -18,6 +19,8 @@ export const dynamic = "force-dynamic";
 export default async function Page() {
   const usuario = await loadAuthUser();
   if (!usuario?.is_platform_admin) notFound();
+  // The page asks by itself: a layout does not run again on client navigation.
+  await requirePlatformAdmin();
   const origemLocal = origemLocalDosCabecalhos(await headers());
 
   const { data } = await createAdminClient()

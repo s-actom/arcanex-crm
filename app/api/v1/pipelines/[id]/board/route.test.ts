@@ -26,6 +26,7 @@ import { join } from "node:path";
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/auth/server", () => ({
+  mfaEmDivida: async () => false,
   loadAuthUser: vi.fn(async () => ({
     id: "11111111-1111-4111-8111-111111111111",
     idioma: "pt-BR",

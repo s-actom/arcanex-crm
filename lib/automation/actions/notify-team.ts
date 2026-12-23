@@ -292,7 +292,7 @@ async function decideEspera(ctx: ActionCtx): Promise<string | null> {
   const modelo = await modeloSeOCanalPedir(ctx.admin, ctx.organizationId, canal, numero);
   if ((await motivoDeBloqueioDoCanal(canal, modelo)) !== null) return null;
   const { criarPacingDoCanal } = await import("@/lib/agent-engine/pacing/ledger-supabase");
-  const pacing = await criarPacingDoCanal(ctx.admin);
+  const pacing = await criarPacingDoCanal(ctx.admin, { avisoInterno: true });
   const decisao = await pacing.decide(ctx.organizationId, canal.id, new Date());
   if (decisao.liberado) return null;
   return decisao.liberaEm.toISOString();

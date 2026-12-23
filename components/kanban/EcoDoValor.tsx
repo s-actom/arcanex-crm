@@ -2,7 +2,7 @@
 
 import { useWatch, type Control, type FieldValues, type Path } from "react-hook-form";
 
-import { formatValorDoNegocio, parseReaisToCents } from "@/lib/money";
+import { LeituraDoValor } from "@/components/feedback/LeituraDoValor";
 
 /**
  * Mostra, embaixo do campo, como o valor digitado foi entendido.
@@ -34,12 +34,5 @@ export function EcoDoValor<T extends FieldValues>({
   const digitado = useWatch({ control, name: campo }) as unknown as string | undefined;
   // A MESMA moeda do rótulo e do valor gravado: o eco é o que a pessoa vê
   // antes de salvar, então ele não pode ler o número por outra régua (#3331).
-  const centavos = parseReaisToCents(digitado ?? "", moeda);
-  if (centavos === null) return null;
-  // `formatValorDoNegocio`, e NÃO `formatCents`: o negócio guarda o valor ×100
-  // em qualquer moeda (é o que `parseReaisToCents` acabou de fazer logo acima),
-  // enquanto `formatCents` lê unidades menores. Em moeda sem centavos as duas
-  // réguas divergem por cem — o eco mostraria `Gs. 12.500.000` onde o card
-  // mostra `Gs. 125.000`.
-  return <p className="text-xs text-muted-foreground">= {formatValorDoNegocio(centavos, moeda)}</p>;
+  return <LeituraDoValor texto={digitado ?? ""} moeda={moeda} />;
 }

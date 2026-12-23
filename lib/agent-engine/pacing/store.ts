@@ -182,11 +182,14 @@ export async function loadChannelKnobs(
             k.atraso_notar_ms, k.ms_por_caractere, k.atraso_minimo_ms, k.atraso_maximo_ms,
             k.allow_sunday, k.teto_so_abordagem, k.followup_daily_cap, k.prospeccao_dias,
             k.horario_por_dia, k.timezone,
-            k.warmup_daily_caps, k.number_activated_at,
+            k.warmup_daily_caps,
+            coalesce(k.number_activated_at, s.created_at) as number_activated_at,
             o.timezone as org_timezone
      from organizations o
      left join channel_knobs k
        on k.organization_id = o.id and k.channel_session_id = $2
+     left join channel_sessions s
+       on s.organization_id = o.id and s.id = $2
      where o.id = $1`,
     [tenantId, channelSessionId],
   );

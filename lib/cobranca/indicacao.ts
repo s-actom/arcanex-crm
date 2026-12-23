@@ -36,7 +36,7 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 /** Prefixo do código. `IND` + 10 hex do UUID. */
 export const PREFIXO_DO_CODIGO = "IND";
 
-/** Comissão padrão: 20% do preço do plano, em pontos-base (2000 = 20%). Mora no módulo puro. */
+/** Factory commission in basis points. Lives in the pure module. */
 export { PERCENTUAL_PADRAO_BPS };
 
 const HEX_DO_CODIGO = 10;
@@ -207,7 +207,7 @@ export interface ResumoDaComissao {
 export function comissaoCents(precoCents: number, bps: number = PERCENTUAL_PADRAO_BPS): number {
   if (!Number.isFinite(precoCents) || precoCents <= 0) return 0;
   // `0` é um percentual válido (comissão de 0%); só ausência/negativo/lixo cai
-  // no padrão de 20%. Antes `bps > 0` fazia o 0% da tela virar 20%.
+  // no padrão (então 20%). Antes `bps > 0` fazia o 0% da tela virar 20%.
   const pontos = Number.isFinite(bps) && bps >= 0 ? bps : PERCENTUAL_PADRAO_BPS;
   return Math.round((precoCents * pontos) / 10_000);
 }

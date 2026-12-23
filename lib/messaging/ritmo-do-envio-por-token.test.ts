@@ -31,7 +31,7 @@ function deps(
   return {
     lerCanalDaConversa: vi.fn(async () => canal),
     lerCanalDaSessao: vi.fn(async () => canal),
-    pacing: { decide, registraEnvio: vi.fn(async () => {}) },
+    pacing: { decide, registraEnvio: vi.fn(async () => {}), reservar: vi.fn(async () => ({})), devolver: vi.fn(async () => {}) },
     sleep,
     agora: () => AGORA,
     decide,

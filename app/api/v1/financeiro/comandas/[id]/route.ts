@@ -11,6 +11,7 @@
  * o desconto ali deixaria os quatro números discordando em silêncio. O caminho
  * de desfazer é o ESTORNO, que faz contra-lançamento.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -50,7 +51,7 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   // #5178 — módulo da EMPRESA por cima do teto da instalação: empresa ligada
   // na instalação e desligada aqui dá 404, a MESMA resposta do módulo ausente.
   if (!(await moduloDaEmpresaLigado(admin, authz.organizationId, "comandas"))) {
-    return fail("not_found", "Not found", 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }), authz.organizationId);
   }
 
   const { id } = await ctx.params;
@@ -119,7 +120,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   // #5178 — módulo da EMPRESA por cima do teto da instalação: empresa ligada
   // na instalação e desligada aqui dá 404, a MESMA resposta do módulo ausente.
   if (!(await moduloDaEmpresaLigado(admin, authz.org.orgId, "comandas"))) {
-    return fail("not_found", "Not found", 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }), authz.org.orgId);
   }
 
   const lido = alterarComandaSchema.safeParse(await req.json().catch(() => ({})));

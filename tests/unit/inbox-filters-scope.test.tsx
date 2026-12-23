@@ -291,3 +291,27 @@ describe("InboxFilters — seletor de número e o filtro órfão", () => {
     expect(screen.queryByText("Número removido")).not.toBeInTheDocument();
   });
 });
+
+describe("InboxFilters — gaveta do celular", () => {
+  it("fecha quando a largura passa a ser de computador (virar o telefone)", () => {
+    let mudou: (() => void) | undefined;
+    const largo = {
+      matches: false,
+      addEventListener: (_: string, f: () => void) => void (mudou = f),
+      removeEventListener: () => {},
+    };
+    const original = window.matchMedia;
+    window.matchMedia = ((q: string) =>
+      q === "(min-width: 768px)" ? largo : original?.(q)) as typeof window.matchMedia;
+    try {
+      render(<InboxFilters value={VALUE} onChange={() => {}} />);
+      fireEvent.click(screen.getByRole("button", { name: /^Filtros/ }));
+      expect(screen.queryByTestId("gaveta-de-filtros")).not.toBeNull();
+      largo.matches = true;
+      act(() => mudou?.());
+      expect(screen.queryByTestId("gaveta-de-filtros")).toBeNull();
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+});

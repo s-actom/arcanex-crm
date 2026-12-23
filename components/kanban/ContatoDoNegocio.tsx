@@ -591,7 +591,7 @@ function FormularioDoTelefone({ leadId, onFechar }: { leadId: string; onFechar: 
       </div>
       <div className="flex gap-1">
         <Button type="submit" size="sm" className="h-7 px-2 text-xs" disabled={ligar.isPending}>
-          {ligar.isPending ? t("Ligando…") : t("Ligar ao negócio")}
+          {ligar.isPending ? t("Associando…") : t("Ligar ao negócio")}
         </Button>
         <Button
           type="button"

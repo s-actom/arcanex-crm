@@ -26,13 +26,14 @@
 
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
+import { horasDaLigacaoDoExport } from "@/lib/lgpd/validade-da-ligacao";
 import { valorDaInstalacao } from "@/lib/instalacao/config";
 
 import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { audit } from "@/lib/audit";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
-import { collectExportData } from "@/lib/lgpd/export-collector";
+import { collectExportData, fecharAvisoDeCopiaIncompleta } from "@/lib/lgpd/export-collector";
 import { findLgpdRequest } from "@/lib/lgpd/repository";
 // IMPORT TARDIO, e a razão é o laço rápido do `event_log`.
 //
@@ -73,12 +74,6 @@ const BUCKET = "lgpd-exports";
  * do export não pode deixar o pedido preso para sempre (issue #2751).
  */
 const EXPORT_CLAIM_STALE_MS = 10 * 60 * 1000;
-
-function expiresHours(): number {
-  const raw = process.env.LGPD_EXPORT_EXPIRES_HOURS ?? env.LGPD_EXPORT_EXPIRES_HOURS;
-  const n = Number.parseInt(String(raw ?? "72"), 10);
-  return Number.isFinite(n) && n > 0 ? n : 72;
-}
 
 function sha256(s: string): string {
   return createHash("sha256").update(s).digest("hex");
@@ -252,6 +247,46 @@ export async function processLgpdExport(event: EventRow): Promise<HandlerResult>
     };
   }
 
+  /**
+   * The person was erased while this copy was being made: the files go and the
+   * request keeps no path to sign. Erased before the request does not count.
+   */
+  const desistirSeApagada = async (): Promise<HandlerResult | null> => {
+    if (!req.contact_id) return null;
+    const { data: ficha, error: erroDaFicha } = await admin
+      .from("contacts")
+      .select("is_anonymized, anonymized_at")
+      .eq("organization_id", orgId)
+      .eq("id", req.contact_id)
+      .maybeSingle();
+    if (erroDaFicha) throw new Error(`contact_recheck_failed: ${erroDaFicha.code}`);
+    const apagada =
+      !ficha ||
+      (ficha.is_anonymized === true && Date.parse(ficha.anonymized_at ?? "") >= Date.parse(req.created_at));
+    if (!apagada) return null;
+
+    const { error: remocaoErr } = await admin.storage
+      .from(BUCKET)
+      .remove([`${orgId}/${requestId}/data.json`, `${orgId}/${requestId}/report.pdf`]);
+    // On failure the paths stay on the request, so the age-based clean-up still finds them.
+    if (remocaoErr) throw new Error(`erased_export_remove_failed: ${remocaoErr.message}`);
+    const { error: pedidoErr } = await admin
+      .from("lgpd_requests")
+      .update({ status: "failed", error_message: "contact_erased", result: null, export_claimed_at: null })
+      .eq("organization_id", orgId)
+      .eq("id", requestId);
+    if (pedidoErr) throw new Error(`erased_export_update_failed: ${pedidoErr.code}`);
+    await audit({
+      action: "lgpd.export_failed",
+      organizationId: orgId,
+      resourceType: "lgpd_request",
+      resourceId: requestId,
+      metadata: { reason: "contact_erased", attempts: nextAttempts },
+      bypassedRls: true,
+    });
+    return { consumer_key: "lgpd-export-worker.v1", status: "skipped", detail: "contact_erased" };
+  };
+
   try {
     // 3. Collect data. O país é lido UMA vez e vale para o PDF e para o e-mail:
     // duas leituras, se só uma falhasse, dariam ao titular duas leis (doc 88).
@@ -298,6 +333,16 @@ export async function processLgpdExport(event: EventRow): Promise<HandlerResult>
       })(),
     );
 
+    // The paths are recorded BEFORE the files exist, so that the clean-up and the
+    // erasure of the person find them however this run ends.
+    const geradoEm = new Date().toISOString();
+    const { error: caminhosErr } = await admin
+      .from("lgpd_requests")
+      .update({ result: { pdf_path: pdfPath, json_path: jsonPath, gerado_em: geradoEm } })
+      .eq("organization_id", orgId)
+      .eq("id", requestId);
+    if (caminhosErr) throw new Error(`export_paths_update_failed: ${caminhosErr.code}`);
+
     const { error: jsonUploadErr } = await admin.storage
       .from(BUCKET)
       .upload(jsonPath, corpoDoJson, {
@@ -319,7 +364,7 @@ export async function processLgpdExport(event: EventRow): Promise<HandlerResult>
     }
 
     // 7. Signed URL.
-    const expiresInSec = expiresHours() * 60 * 60;
+    const expiresInSec = horasDaLigacaoDoExport() * 60 * 60;
     const expiresAt = new Date(Date.now() + expiresInSec * 1000);
 
     const { data: signed, error: signedErr } = await admin.storage
@@ -340,6 +385,11 @@ export async function processLgpdExport(event: EventRow): Promise<HandlerResult>
       throw new Error(`signed_url_json_failed: ${signedDadosErr?.message ?? "no_url"}`);
     }
     const signedUrlDados = signedDados.signedUrl;
+
+    if (!data.partes_em_falta?.length) await fecharAvisoDeCopiaIncompleta(admin, orgId, requestId);
+
+    const apagadaAntesDoEnvio = await desistirSeApagada();
+    if (apagadaAntesDoEnvio) return apagadaAntesDoEnvio;
 
     // 8. Resolve delivery email.
     const deliveryFromPayload = (req.request_payload as Record<string, unknown>)?.delivery as
@@ -363,6 +413,7 @@ export async function processLgpdExport(event: EventRow): Promise<HandlerResult>
           result: {
             pdf_path: pdfPath,
             json_path: jsonPath,
+            gerado_em: geradoEm,
             sha256: signResult.sha256,
             signed_pades: signResult.signed_pades,
             warning: signResult.warning ?? null,
@@ -425,6 +476,7 @@ export async function processLgpdExport(event: EventRow): Promise<HandlerResult>
             result: {
               pdf_path: pdfPath,
               json_path: jsonPath,
+              gerado_em: geradoEm,
               sha256: signResult.sha256,
               signed_pades: signResult.signed_pades,
               warning: signResult.warning ?? null,
@@ -477,10 +529,14 @@ export async function processLgpdExport(event: EventRow): Promise<HandlerResult>
       };
     }
 
+    const apagadaNoEnvio = await desistirSeApagada();
+    if (apagadaNoEnvio) return apagadaNoEnvio;
+
     // 10. Mark completed.
     const result = {
       pdf_path: pdfPath,
       json_path: jsonPath,
+      gerado_em: geradoEm,
       sha256: signResult.sha256,
       signed_pades: signResult.signed_pades,
       warning: signResult.warning ?? null,

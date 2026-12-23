@@ -40,6 +40,9 @@ describe("/admin/tenants/new — os dois modos", () => {
     const enviado = await preencherEEnviar();
     expect(enviado.plan).toBe("standard");
     expect(enviado).not.toHaveProperty("plano_id");
+    // The browser is a hint in its own field; `timezone` is only for a choice made by hand.
+    expect(enviado.browser_timezone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    expect(enviado).not.toHaveProperty("timezone");
   });
 
   it("cobrança ligada: plano de cobrança no lugar do rótulo; o padrão é isenta e o rótulo não vai", async () => {

@@ -1,6 +1,8 @@
 # .atualizacao/config: cada via põe este ficheiro em commit no seu ramo exp/<via>.
 # Só muda a linha base_origem. Tudo o resto é igual nas três.
-quarentena_horas=72
+# Espera antes de aceitar uma versão nova da origem. 0: não trava desenvolvimento, integração nem validação.
+# Só faz sentido acima de 0 se um dia houver publicação automática, e essa decisão é do dono.
+quarentena_horas=0
 # Registo npm vazio: a experiência não usa a rede. Uma dependência nova pára o travão 14.
 registo_npm=file:///var/empty
 endereco_origem=deskcomm\.com\.br

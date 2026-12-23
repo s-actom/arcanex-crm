@@ -285,19 +285,22 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
           update: (dados: unknown) => {
             let alvoId: string | null = null;
             let statusFiltro: string | undefined;
+            let statusAceites: unknown[] | undefined;
             // Mimetiza o WHERE do Postgres: um `.eq("status", X)` só deixa o
             // UPDATE valer se a linha ainda estiver naquele status — 0 linhas
             // afetadas (sem erro) quando não bate, nunca sobrescreve.
             const bateFiltro = (linha: Proposta | undefined) =>
-              statusFiltro === undefined || linha?.status === statusFiltro;
+              (statusFiltro === undefined || linha?.status === statusFiltro) &&
+              (statusAceites === undefined || statusAceites.includes(linha?.status));
             const aplicar = () => {
               const linha = alvoId ? propostasNoMock[alvoId] : undefined;
-              if (!bateFiltro(linha)) return;
+              if (!bateFiltro(linha)) return false;
               updatesCrmProposals.push({ id: alvoId, dados });
               if (linha) {
                 Object.assign(linha, dados as object);
                 if (alvoId === PROPOSTA_ID) propostaEnviada = { ...linha };
               }
+              return true;
             };
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const cadeia: any = {
@@ -306,8 +309,16 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
                 if (campo === "status") statusFiltro = valor as string;
                 return cadeia;
               },
+              in(campo: string, valores: unknown[]) {
+                if (campo === "status") statusAceites = valores;
+                return cadeia;
+              },
               select() {
                 return {
+                  maybeSingle: async () => ({
+                    data: aplicar() && alvoId ? (propostasNoMock[alvoId] ?? null) : null,
+                    error: null,
+                  }),
                   single: async () => {
                     aplicar();
                     return { data: alvoId ? (propostasNoMock[alvoId] ?? null) : null, error: null };
@@ -409,6 +420,8 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
                 filtros[coluna] = valor;
                 return cadeia;
               },
+              // Currency guard (V20): the double's deal holds no monthly value, so it matches.
+              or: () => cadeia,
               select: async () => {
                 const casou = filtros.valor_pelas_vendas === (opts.leadComVenda ?? false);
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -615,6 +628,15 @@ describe("POST /api/v1/proposals/[id]/send", () => {
   // — que é o único campo que `GET /api/v1/messages/[id]/media` sabe reler
   // depois. Sem ele, todo clique caía no fallback de mídia de ENTRADA (o canal
   // de mensagens), que não serve para um documento que SAÍMOS enviando.
+  it("the message carries the proposal id, which is how a crashed send is recovered", async () => {
+    await montarMundoDeEnvio({ papel: "manager" }).POST();
+    expect(mocks.sendMessageHandler).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ metadata: { proposal_id: PROPOSTA_ID } }),
+    );
+  });
+
   it("grava media_storage_path na mensagem depois do envio, para o clique funcionar depois", async () => {
     const mundo = montarMundoDeEnvio({ papel: "manager" });
     const res = await mundo.POST();
@@ -741,6 +763,35 @@ describe("POST /api/v1/proposals/[id]/send", () => {
     expect(mundo.ordemDeChamadas).toContain("checkDailyLimit");
     expect(mundo.ordemDeChamadas).toContain("espacarEnvio");
     expect(mundo.ordemDeChamadas).toContain("sendMessageHandler");
+  });
+
+  it("two sends of the same draft at once: one message, one 409", async () => {
+    const mundo = montarMundoDeEnvio({ papel: "manager" });
+    const [a, b] = await Promise.all([mundo.POST(), mundo.POST()]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    expect(mocks.sendMessageHandler).toHaveBeenCalledTimes(1);
+    expect(mocks.alocarNumero).toHaveBeenCalledTimes(1);
+  });
+
+  it("a send that failed can be repeated", async () => {
+    const mundo = montarMundoDeEnvio({ papel: "manager" });
+    mocks.sendMessageHandler.mockResolvedValueOnce({ id: "m-falhou", status: "failed", error_message: "down" });
+    await mundo.POST();
+    expect(mundo.propostaEnviada?.status).toBe("rascunho");
+    await mundo.POST();
+    expect(mundo.propostaEnviada?.status).toBe("enviada");
+  });
+
+  it("the claim forgets the message of an earlier attempt and stores what the recovery needs", async () => {
+    const mundo = montarMundoDeEnvio({ papel: "manager", propostaOriginal: { message_id: "m-antiga" } });
+    mocks.sendMessageHandler.mockImplementationOnce(async () => {
+      expect(mundo.updatesCrmProposals[0]?.dados).toMatchObject({ status: "enviando", message_id: null });
+      expect(mundo.updatesCrmProposals.at(-1)?.dados).toHaveProperty("rendered_snapshot");
+      expect(mundo.updatesCrmProposals.at(-1)?.dados).toHaveProperty("destinatario_nome");
+      return { id: "m-nova", status: "sent" };
+    });
+    await mundo.POST();
+    expect(mundo.propostaEnviada).toMatchObject({ status: "enviada", message_id: "m-nova" });
   });
 
   it("fora da janela de envio: 422, nao aloca numero nem gera PDF", async () => {

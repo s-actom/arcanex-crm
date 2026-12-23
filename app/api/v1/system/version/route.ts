@@ -18,6 +18,7 @@ import {
   newerOfficialRelease,
   supportsForcedUpdate,
 } from "@/lib/system/runtime-identity";
+import { BACKUP_STATUS_KEY, backupAlert } from "@/lib/system/backup-status";
 import { agendamentoDaTela, lerAgendamentoAtivo } from "@/lib/system/agendamento";
 import { extractChangelogRange } from "@/lib/system/changelog";
 import { retratoDoHostVelho } from "@/lib/system/retrato";
@@ -215,9 +216,21 @@ export async function GET(_req: NextRequest): Promise<Response> {
     });
   }
 
+  // What the host last said about its scheduled backup. An unreadable row is
+  // "unknown", which warns about nothing and never breaks the screen.
+  const { data: backupRow, error: backupError } = await db
+    .from("platform_config")
+    .select("valor")
+    .eq("chave", BACKUP_STATUS_KEY)
+    .maybeSingle();
+  if (backupError) {
+    logger.warn("[system/version] the backup report could not be read", { error: backupError.message });
+  }
+
   return ok({
     current_version: running,
     identity,
+    backup_alert: backupAlert((backupRow as { valor?: string | null } | null)?.valor, now),
     runtime_services: observation.success ? observation.data.services : null,
     official_latest_version: officialLatest,
     // #4955 — a release EXISTE (o host viu a tag publicada) e o host ainda não

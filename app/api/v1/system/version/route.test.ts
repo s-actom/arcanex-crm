@@ -86,6 +86,8 @@ let runSelectError: { message: string } | null;
 let smtpRow: Record<string, unknown> | null;
 /** Erro que a leitura (`maybeSingle`) de `platform_smtp_settings` deve devolver. */
 let smtpSelectError: { message: string } | null;
+/** The `platform_config` row with the host's backup report. */
+let backupRow: Record<string, unknown> | null;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -105,6 +107,7 @@ beforeEach(() => {
   smtpRow = null;
   resend.configurada = false;
   smtpSelectError = null;
+  backupRow = null;
   versionRow = {
     id: 1,
     current_version: "1.0.0",
@@ -137,7 +140,9 @@ beforeEach(() => {
             ? versionRow
             : table === "platform_smtp_settings"
               ? smtpRow
-              : runRow,
+              : table === "platform_config"
+                ? backupRow
+                : runRow,
         error:
           table === "system_version"
             ? versionSelectError
@@ -1392,5 +1397,25 @@ describe("GET /api/v1/system/version — o agendamento (`schedule`)", () => {
     expect(data.schedule).toBeNull();
     expect(data.is_owner).toBe(true);
     expect(data.latest_version).toBe("1.1.0");
+  });
+});
+
+describe("GET /api/v1/system/version: scheduled backup warning", () => {
+  const failed = JSON.stringify({ schedule: "daily", failed: true, last_success_at: 0, since: 0 });
+
+  it("tells the installation owner that the backup failed", async () => {
+    vi.mocked(loadAuthUser).mockResolvedValue(OWNER as never);
+    backupRow = { valor: failed };
+    const { GET } = await import("./route");
+    const body = await (await GET(get())).json();
+    expect(body.data.backup_alert).toBe("failed");
+  });
+
+  it("does not tell a member, who cannot act on it", async () => {
+    vi.mocked(loadAuthUser).mockResolvedValue(MEMBRO as never);
+    backupRow = { valor: failed };
+    const { GET } = await import("./route");
+    const body = await (await GET(get())).json();
+    expect(body.data.backup_alert).toBeUndefined();
   });
 });

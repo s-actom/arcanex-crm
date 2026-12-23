@@ -15,6 +15,7 @@
  * faturar são coisas diferentes: alguém pode ter marcado o atendimento como
  * concluído na agenda e não ter aberto a comanda.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -52,7 +53,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   // #5178 — módulo da EMPRESA por cima do teto da instalação: empresa ligada
   // na instalação e desligada aqui dá 404, a MESMA resposta do módulo ausente.
   if (!(await moduloDaEmpresaLigado(admin, authz.organizationId, "comandas"))) {
-    return fail("not_found", "Not found", 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }), authz.organizationId);
   }
   const org = authz.organizationId;
 

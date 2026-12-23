@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { InboxKind } from "@/lib/agent-engine/db/repository";
-import { ROLE_RANK, type Role } from "@/lib/auth/types";
+import { ROLE_RANK, roleAtLeast, type Role } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { preencher } from "@/lib/i18n/idioma-do-aviso";
 import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
@@ -51,6 +51,8 @@ export const REFERENCIAS_DE_AVISO = {
   ai_agent: { tabela: "ai_agents", papel: "admin", rotulo: "Revisar agente", href: (id: string) => `/app/ai/agents/${id}`, ativo: true },
   agenda_reminder_sender: { tabela: "calendar_appointments", papel: "manager", rotulo: "Configurar canal do lembrete", href: () => "/app/settings/tenant/agenda" },
   appointment: {tabela:"calendar_appointments",papel:"agent",rotulo:"Abrir compromisso",href:(id:string)=>`/app/agenda?compromisso=${id}`},
+  // A possible opt-out waiting for a person (`lib/opt-out/revisao.ts`).
+  opt_out_review: { tabela: "conversations", papel: "agent", rotulo: "Abrir conversa", href: (id: string) => `/app/inbox/${id}` },
   conversation: { tabela: "conversations", papel: "agent", rotulo: "Abrir conversa", href: (id: string) => `/app/inbox/${id}` },
   contact: { tabela: "contacts", papel: "agent", rotulo: "Ver contato", href: (id: string) => `/app/contacts/${id}` },
   lead: { tabela: "crm_leads", papel: "agent", rotulo: "Abrir negócio", href: (id: string, pipelineId?: string) => `/app/pipelines/${pipelineId}?lead=${id}` },
@@ -534,6 +536,16 @@ export async function resolverDestinosDosAvisos<T extends ReferenciaDoAviso>(
  * push dos avisos (`lib/notifications/push-dos-avisos.ts`) usa o mesmo.
  */
 export const PAPEL_MINIMO_DA_CENTRAL: Role = "agent";
+
+/**
+ * LGPD notices and notices about money that needs checking are for whoever
+ * administers the company. The database says so by policy; a service-role reader has to repeat it with this filter.
+ */
+export const SEM_AVISOS_DE_ADMINISTRACAO = "ref_kind.is.null,ref_kind.not.in.(lgpd_request,lgpd_apagamento,money_repair)";
+
+export function veAvisosDeAdministracao(papel: Role, adminDaPlataforma: boolean): boolean {
+  return adminDaPlataforma || roleAtLeast(papel, "admin");
+}
 
 /**
  * Quem ENXERGA um aviso da Central (migration 0689, doc de decisão 162): sem

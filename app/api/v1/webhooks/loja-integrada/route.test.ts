@@ -20,6 +20,8 @@ const h = vi.hoisted(() => ({
   emissoes: [] as Array<Record<string, unknown>>,
 }));
 
+// The doubles here have no module tables; an unreadable switch is pinned elsewhere (OUT-05).
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/instalacao/modulos", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/instalacao/modulos")>();
   return {

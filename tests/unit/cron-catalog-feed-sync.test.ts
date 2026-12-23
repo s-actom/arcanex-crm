@@ -72,6 +72,8 @@ function cadeia(tabela: string) {
 
 const clienteFalso = { from: (tabela: string) => cadeia(tabela) };
 
+// The doubles here have no module tables; an unreadable switch is pinned elsewhere (OUT-05).
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/auth/cron-auth", () => ({ autorizaCron: () => true }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => clienteFalso }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));

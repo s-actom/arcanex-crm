@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -101,7 +102,7 @@ describe("o update.sh guarda a evidência e confere o resultado", () => {
     // `update.sh` CORRETO — e -1 é sempre "menor que a pausa", ou seja, vermelho
     // que acusa o código de uma ordem que ele respeita.
     const pausa = UPDATE.indexOf("pausar_o_que_fala_com_o_banco");
-    const aplica = UPDATE.indexOf('reaplicar_baseline "$PROJECT_DIR/supabase/baseline.sql"');
+    const aplica = UPDATE.indexOf('reaplicar_com_a_porta_fechada "$PROJECT_DIR/supabase/baseline.sql"');
     expect(pausa).toBeGreaterThan(-1);
     expect(aplica).toBeGreaterThan(pausa);
     expect(UPDATE).toMatch(/trap restaurar_servicos EXIT/);
@@ -471,7 +472,19 @@ describe.skipIf(!temAwk)("recriar o que falta: o comando INTEIRO, nunca o nome",
       } catch {
         return undefined;
       }
-      for (const loc of disponiveis) {
+      // A Mac lists 288 names for 97 collation tables, and one `sort`/`comm` round per name ran past the 60 s.
+      // Same tables, same order: one round for each. Where the tables are not files (Linux), every name is tried.
+      const tabelas = (loc: string) => {
+        try {
+          return ["LC_COLLATE", "LC_CTYPE"]
+            .map((t) => createHash("sha256").update(fs.readFileSync(`/usr/share/locale/${loc}/${t}`)).digest("hex"))
+            .join();
+        } catch {
+          return loc;
+        }
+      };
+      const umPorTabela = new Map(disponiveis.map((loc) => [tabelas(loc), loc]));
+      for (const loc of umPorTabela.values()) {
         // Sonda: a mesma comparação SEM o pin, com o locale candidato.
         const r = comparar(SONDA.esperadas, SONDA.existentes, "sort -u", semPin(linhaDeComparacao()), loc);
         // ⚠️ O aviso do `comm` NÃO é reprodução do defeito. Medido em 2026-11-30
@@ -494,7 +507,7 @@ describe.skipIf(!temAwk)("recriar o que falta: o comando INTEIRO, nunca o nome",
       regras = esperadas();
       noBanco = todasAsPoliticasDePublic();
       hostil = localeHostil();
-    }, 60_000);
+    }, 120_000); // still some hundreds of processes on a Mac, and the machine may be busy
 
     it("GUARDA DE VACUIDADE: o script tem o pin, e a linha foi achada", () => {
       // Sem este caso, um `match` que devolvesse o fallback sem pin faria os

@@ -1,3 +1,4 @@
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 /**
  * POST /api/v1/ai/followup-flows/:id/publish — valida o draft_graph
@@ -78,7 +79,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const surface = (pointer.surface ?? "followup") as FollowupFlowSurface;
   if (surface === "atendimento") {
     if (!(await moduloLigado(admin, "fluxos_atendimento"))) {
-      return fail("not_found", t("Fluxo não encontrado."), 404, { requestId });
+      return await recusaDeModulo(requestId, fail("not_found", t("Fluxo não encontrado."), 404, { requestId }));
     }
     const kind = (pointer.trigger_config as { kind?: string } | null)?.kind ?? "manual";
     if (kind !== "manual") {

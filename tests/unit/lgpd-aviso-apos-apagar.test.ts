@@ -4,8 +4,9 @@
  * ─── A ordem é o coração, e é medida ─────────────────────────────────────────────────────────
  *
  * O passo 1 da cascata zera `contacts.email`; a norma manda avisar DEPOIS do apagamento. O
- * worker lê o endereço enquanto ele ainda existe, roda a cascata e só então chama
- * `avisarTitularAposApagamento`. Inverter a ordem produz o pior resultado possível: pedido
+ * worker lê o endereço enquanto ele ainda existe, deixa o aviso devido e roda a cascata; quem
+ * chama `avisarTitularAposApagamento` é a rotina que fecha o pedido
+ * (`avisos-de-pedidos-fechados.ts`, medida em `atestado-no-worker.test.ts`). Inverter a ordem produz o pior resultado possível: pedido
  * cumprido, titular sem aviso, e nenhum erro em lugar nenhum. Por isso a ordem é asserção de
  * texto aqui — o worker inteiro roda no Postgres efêmero, mas a sequência das chamadas não
  * depende de banco nenhum.
@@ -127,24 +128,19 @@ describe("a ordem no worker: ler o endereço ANTES de apagar, avisar DEPOIS", ()
     join(process.cwd(), "workers", "lgpd-redact-worker.ts"),
     "utf8",
   );
-  const leitura = fonte.indexOf('from("contacts")');
+  const leitura = fonte.indexOf('.select("email")');
   const cascata = fonte.indexOf("cascadeRedactContact({");
-  const aviso = fonte.indexOf("avisarTitularAposApagamento(admin,");
+  const devido = fonte.indexOf('from("lgpd_avisos_por_enviar").insert');
 
   it("o worker lê o e-mail do contato antes de chamar a cascata", () => {
     expect(leitura, "o worker não lê mais o e-mail do contato").toBeGreaterThan(-1);
     expect(leitura, "a leitura do e-mail saiu de antes da cascata").toBeLessThan(cascata);
   });
 
-  it("e o aviso sai DEPOIS da cascata — nunca antes do apagamento", () => {
-    expect(aviso, "o worker não chama mais o aviso do art. 12.º").toBeGreaterThan(-1);
-    expect(aviso, "o aviso foi para antes da cascata — o titular seria avisado sem apagar").toBeGreaterThan(
-      cascata,
-    );
-  });
-
-  it("o resultado do aviso entra no resultado do pedido, não num log perdido", () => {
-    expect(fonte).toContain('const art12Notice = aviso ? (aviso.enviado ? "sent" : aviso.motivo) : null;');
+  it("the worker registers the notice before the cascade, and never sends it itself", () => {
+    expect(devido, "o worker não regista mais o aviso do art. 12.º").toBeGreaterThan(leitura);
+    expect(devido, "o endereço seria apagado antes de o aviso ficar registado").toBeLessThan(cascata);
+    expect(fonte, "o aviso sairia com trabalho por apagar").not.toContain("avisarTitularAposApagamento");
   });
 
   it("o worker pergunta o PAÍS antes de decidir o envio — e é aqui que a guarda mora", () => {

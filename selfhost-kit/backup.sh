@@ -8,8 +8,10 @@
 # no egress do Supabase (cota de 5 GB/mês). Confira no dia seguinte em
 # Settings → Usage → Egress, na linha "Shared Pooler". Se ela pesar, rode semanal
 # (0 3 * * 0): o update.sh já faz um backup antes de cada atualização.
-source "$(dirname "$0")/_common.sh"
+KIT_DIR="$(cd "$(dirname "$0")" && pwd)"
+source "$KIT_DIR/_common.sh"
 enter_project
+source "$KIT_DIR/_senha-do-banco.sh"
 
 BACKUP_DIR="${BACKUP_DIR:-$PROJECT_DIR/backups}"
 # Retenção por QUANTIDADE, por tipo (#4837). Vem do .env — `load_env` já rodou
@@ -28,6 +30,8 @@ umask 077
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR" 2>/dev/null \
   || c_ylw "⚠ não consegui fechar a pasta $BACKUP_DIR (chmod 700): os arquivos deste backup saem legíveis só pelo dono, mas a pasta ficou como estava."
+# restore.sh takes this same lock, so a scheduled copy never reads a database
+# that is being rebuilt.
 # ── Um backup por pasta de destino (#4222) ───────────────────────────────────
 # O cron diário e o backup de segurança do update.sh são DOIS caminhos para este
 # script, e o timestamp do host tem precisão de segundo: dois processos no mesmo
@@ -54,14 +58,22 @@ lock="$BACKUP_DIR/.backup.lock"
 espera="${BACKUP_ESPERA_LOCK:-0}"
 case "$espera" in ''|*[!0-9]*) espera=0 ;; esac
 if command -v flock >/dev/null 2>&1; then
-  if exec 9>"$lock"; then
-    if ! flock -w "$espera" 9; then
+  if exec 9>>"$lock"; then
+    if ! flock -n 9; then
       if [ "$espera" -gt 0 ]; then
-        die "outro backup em curso nesta pasta ($BACKUP_DIR) há mais de ${espera}s — não sigo sem um backup deste momento."
+        c_ylw "• há uma cópia ou uma restauração em curso nesta pasta: espero até ${espera}s."
+        flock -w "$espera" 9 \
+          || die "outro backup em curso nesta pasta ($BACKUP_DIR), ou uma restauração, há mais de ${espera}s — não sigo sem um backup deste momento."
+      elif [ "$(head -n 1 "$lock" 2>/dev/null)" = "copia" ]; then
+        c_ylw "⚠ outro backup em curso nesta pasta ($BACKUP_DIR) — saindo sem tocar em arquivo nenhum. O backup que está rodando publica o dump dele; dois ao mesmo tempo corromperiam o arquivo (#4222)."
+        exit 0
+      else
+        die "há uma restauração em curso nesta instalação: NÃO fiz o backup. Rode de novo quando ela terminar."
       fi
-      c_ylw "⚠ outro backup em curso nesta pasta ($BACKUP_DIR) — saindo sem tocar em arquivo nenhum. O backup que está rodando publica o dump dele; dois ao mesmo tempo corromperiam o arquivo (#4222)."
-      exit 0
     fi
+    printf 'copia\n' > "$lock"
+    # Leftovers of a run that was killed; safe only while holding the lock.
+    rm -f "$BACKUP_DIR"/.db-*.parcial "$BACKUP_DIR"/.waha-*.parcial "$BACKUP_DIR"/.storage-*.parcial
   else
     c_ylw "⚠ não consegui criar a trava $lock: sigo sem exclusão mútua — não rode dois backups ao mesmo tempo nesta pasta."
   fi
@@ -69,14 +81,47 @@ else
   c_ylw "⚠ flock não existe neste sistema: sigo sem exclusão mútua — não rode dois backups ao mesmo tempo nesta pasta."
 fi
 
+# A restore that did not finish leaves a half-loaded database (the mark of
+# `acesso_pendente`, _common.sh). Its copy would become "the newest" and push the
+# last good one out of retention: no copy and no pruning. Only update.sh, the way
+# out of that state, still takes its safety copy.
+PENDENTE=""
+if acesso_pendente && marca_deste_banco "$(arquivo_do_acesso_pendente)"; then PENDENTE=1; fi
+podar() {
+  if [ -n "$PENDENTE" ]; then
+    c_ylw "⚠ há uma restauração que não fechou: não apago nenhum backup antigo."
+    return 0
+  fi
+  podar_backups "$BACKUP_DIR" "$BACKUP_KEEP"
+}
+
 # `--podar` aplica SÓ a retenção e sai: é o comando que a recusa por falta de
 # espaço do update.sh ensina (`backup.sh --podar`), porque o caminho normal de
 # quem está com o disco cheio passaria primeiro por um backup novo — ocupando
 # mais espaço antes de liberar qualquer coisa.
 if [ "${1:-}" = "--podar" ]; then
   step "Aplicando a retenção dos backups (mantém $BACKUP_KEEP por tipo)"
-  podar_backups "$BACKUP_DIR" "$BACKUP_KEEP"
+  podar
   exit 0
+fi
+
+if [ -n "$PENDENTE" ] && [ "${BACKUP_COM_ACESSO_PENDENTE:-0}" != 1 ]; then
+  die "há uma restauração que não fechou neste banco: não fiz o backup (ele copiaria um banco pela metade). Conclua com: bash selfhost-kit/update.sh --force"
+fi
+
+# Is the door (USAGE on public) open in the source? Asked to the database, not
+# read from dump text. Closed means a restore that did not finish: only the
+# safety copy of update.sh is taken then, and it is marked so that restoring it
+# opens nothing by itself.
+porta="$(pg_container postgres:17-alpine psql "$(url_do_schema)" -tA -c \
+  "/*porta-origem*/ select has_schema_privilege('authenticated','public','usage')" </dev/null)" \
+  || die "não consegui falar com o banco (veja o motivo acima): NÃO fiz o backup."
+FECHADA=""
+if [ "$porta" = f ] || [ -n "$PENDENTE" ]; then
+  [ "${BACKUP_COM_ACESSO_PENDENTE:-0}" = 1 ] \
+    || die "o acesso ao banco está fechado (uma restauração que não acabou?): NÃO fiz o backup. Conclua com: bash selfhost-kit/update.sh --force"
+  FECHADA=1
+  c_ylw "⚠ o acesso ao banco está fechado: esta cópia fica assinalada assim, e restaurá-la não abre o acesso sozinha."
 fi
 
 # Timestamp vem do host (não do script) pra manter determinismo do kit.
@@ -97,14 +142,43 @@ step "Dump do banco → $BACKUP_DIR/db-$ts.sql.gz"
 #   2. o pipe sai com zero mas o arquivo não se lê: `gzip -t` percorre o arquivo
 #      inteiro e confere o CRC. BACKUP QUE NINGUÉM CONSEGUE LER NÃO É BACKUP.
 parcial_db="$BACKUP_DIR/.db-$ts.sql.gz.parcial"
-if ! pg_container postgres:17-alpine pg_dump "$(url_do_schema)" --no-owner --no-privileges \
-     | gzip > "$parcial_db"; then
+
+# The file closes the door on its own and reopens it on its last lines, so ANY way
+# of loading it (restore.sh or by hand) keeps anonymous visitors out, and a load
+# that stops halfway stays closed:
+#   1. the fence (_fecho-do-restauro.sql);
+#   2. the dump, without privileges;
+#   3. the source's permissions for `public`, from the catalog
+#      (_permissoes-da-copia.sql), with the schema itself last.
+# Steps are chained with && because `set -e` does not act inside `if !`.
+despejar_banco() {
+  local acl
+  cat "$KIT_DIR/_fecho-do-restauro.sql" &&
+  pg_container postgres:17-alpine pg_dump "$(url_do_schema)" --no-owner --no-privileges &&
+  acl="$(pg_container -v "$KIT_DIR/_permissoes-da-copia.sql:/acl.sql:ro" postgres:17-alpine \
+    psql "$(url_do_schema)" -qtA -v ON_ERROR_STOP=1 -f /acl.sql </dev/null)" &&
+  grep -qx -- '-- arcanex-porta: abaixo' <<<"$acl" &&
+  printf -- '-- arcanex-acl: 1\n' &&
+  if [ -n "$FECHADA" ]; then
+    printf '%s\n' "$acl" | sed '/^-- arcanex-porta: abaixo$/,$d' &&
+    printf -- '-- arcanex-porta: abaixo\n-- arcanex-porta: fechada\n'
+  else
+    printf '%s\n' "$acl"
+  fi &&
+  printf -- '-- arcanex-acl: fim\n'
+}
+
+if ! despejar_banco | gzip > "$parcial_db"; then
   rm -f "$parcial_db"
   die "o dump do banco falhou no meio (disco cheio? pg_dump interrompido?) — removi o arquivo incompleto. Sem backup válido, não siga com atualização."
 fi
 if ! gzip -t "$parcial_db" 2>/dev/null; then
   rm -f "$parcial_db"
   die "o dump do banco saiu corrompido (gzip -t reprovou) — removi o arquivo para ninguém confiar nele. Sem backup válido, não siga com atualização."
+fi
+if [ "$(gunzip -c "$parcial_db" | tail -n 1)" != '-- arcanex-acl: fim' ]; then
+  rm -f "$parcial_db"
+  die "o dump do banco não chegou ao fim (faltam as permissões) — removi o arquivo incompleto. Sem backup válido, não siga com atualização."
 fi
 mv "$parcial_db" "$BACKUP_DIR/db-$ts.sql.gz"
 c_grn "✓ banco: $(du -h "$BACKUP_DIR/db-$ts.sql.gz" | awk '{print $1}') (conferido)"
@@ -153,5 +227,5 @@ fi
 # 96 GB. A poda mora no `_common.sh`: apaga do mais antigo para o mais
 # novo e NUNCA o mais recente — nem quando a instalação tem um arquivo só.
 step "Limpando backups antigos (mantém $BACKUP_KEEP por tipo)"
-podar_backups "$BACKUP_DIR" "$BACKUP_KEEP"
+podar
 c_grn "✓ backup concluído em $BACKUP_DIR"

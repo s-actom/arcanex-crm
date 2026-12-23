@@ -47,8 +47,8 @@ export interface LinhaDeEventoExterno {
   situacaoDaConexao: string;
   /**
    * Identidade da conexão que produziu o evento, quando o banco a entrega.
-   * Ausente/nula = não há conexão identificada: o aviso cai no rótulo `Google`
-   * e em `desde: null`, sem inventar nome nem data.
+   * Ausente/nula = não há conexão identificada (a quem pergunta é um colega, 9804):
+   * o aviso sai sem nome e sem data, sem inventar nenhum dos dois.
    */
   conexaoId?: string | null;
   /** `calendar_connections.provider` — dá o NOME do aviso (`Google` / `Microsoft`). */
@@ -68,8 +68,8 @@ export interface LinhaDeEventoExterno {
 export interface FonteDefasada {
   conexaoId: string | null;
   situacao: SituacaoDaConexao;
-  /** O provedor da conta: `Google` ou `Microsoft`; fallback `Google`. */
-  nome: string;
+  /** O provedor da conta: `Google` ou `Microsoft`; nulo quando o banco não o entrega. */
+  nome: string | null;
   /** `last_sync_at` em ISO, ou `null` quando nunca sincronizou. */
   desde: string | null;
 }
@@ -132,9 +132,10 @@ function isoOuNulo(valor: string | null | undefined): string | null {
 /**
  * O rótulo da conexão é o PROVEDOR: a função devolve agendas do Google e do
  * Outlook, e um rótulo fixo nomearia a do Outlook como Google. Sem provedor
- * conhecido, `Google` — a origem histórica da coluna.
+ * (o banco não o entrega a um colega, 9804), nenhum nome.
  */
-function rotuloDaConexao(linha: LinhaDeEventoExterno): string {
+function rotuloDaConexao(linha: LinhaDeEventoExterno): string | null {
+  if (!linha.provedor) return null;
   return linha.provedor === PROVEDOR_MICROSOFT ? "Microsoft" : "Google";
 }
 

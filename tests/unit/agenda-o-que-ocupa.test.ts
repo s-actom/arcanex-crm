@@ -129,7 +129,7 @@ describe("a conexão expirada — DECISÃO 3.2, na versão corrigida", () => {
     // "sua agenda do Google desconectou; estes horários podem estar defasados".
     const r = ocupadosDoDono([], [externo("opaque", "confirmed", "token_expired")]);
     expect(r.fontesDefasadas).toEqual([
-      { conexaoId: null, situacao: "token_expired", nome: "Google", desde: null },
+      { conexaoId: null, situacao: "token_expired", nome: null, desde: null },
     ]);
   });
 
@@ -194,7 +194,8 @@ describe("a conexão expirada — DECISÃO 3.2, na versão corrigida", () => {
     ]);
   });
 
-  it("sem conexão identificada NÃO inventa nome nem data: Google e null", () => {
+  // 9804: a colleague receives no connection, so there is no provider to name; "Google" was a guess.
+  it("sem conexão identificada NÃO inventa nome nem data", () => {
     const r = ocupadosDoDono(
       [],
       [
@@ -206,7 +207,7 @@ describe("a conexão expirada — DECISÃO 3.2, na versão corrigida", () => {
       ],
     );
     expect(r.fontesDefasadas).toEqual([
-      { conexaoId: null, situacao: "token_expired", nome: "Google", desde: null },
+      { conexaoId: null, situacao: "token_expired", nome: null, desde: null },
     ]);
   });
 

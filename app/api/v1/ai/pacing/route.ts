@@ -83,7 +83,7 @@ export async function GET(req?: NextRequest): Promise<Response> {
   const [{ data: sessions, error: sErr }, { data: knobs, error: kErr }, fusoDaOrg] = await Promise.all([
     admin
       .from("channel_sessions")
-      .select("id, waha_session_name, display_name, phone_number, status, daily_message_limit")
+      .select("id, waha_session_name, display_name, phone_number, status, daily_message_limit, created_at")
       .eq("organization_id", org.orgId)
       // Canal arquivado foi excluído pelo usuário: não volta como opção aqui.
       .is("archived_at", null)
@@ -106,7 +106,7 @@ export async function GET(req?: NextRequest): Promise<Response> {
   );
   const items = (sessions ?? []).map((s) => ({
     channel_session: s,
-    ...knobsView(byuSession.get(s.id) ?? null, new Date(), fusoDaOrg),
+    ...knobsView(byuSession.get(s.id) ?? null, new Date(), fusoDaOrg, s.created_at),
   }));
   return ok({ items }, { requestId });
 }
@@ -147,13 +147,8 @@ export async function PUT(req: NextRequest): Promise<Response> {
   // formato dos degraus para dizer "este número já está aquecido".
   const knobFields = {
     ...camposDiretos,
-    // `null` na data é "não estou declarando", NUNCA "grave nulo": esta é a
-    // única coluna `not null` da tabela, e um null explícito ANULA o
-    // `default now()` em vez de cair nele — 23502, e a ficha inteira deixava de
-    // salvar para quem nunca informou a data (toda instalação nova). Omitindo,
-    // a linha nova nasce com `now()` (idade 0 — o "recém-criado" que a tela
-    // promete) e a linha existente preserva a data que já tem, em vez de
-    // rejuvenescer o número em silêncio de volta ao teto de 20 envios/dia.
+    // `null` means "not declaring a date": omit it. A new row stays without one (the age
+    // counts from the channel's creation) and an existing row keeps the date it has.
     ...(number_activated_at != null ? { number_activated_at } : {}),
     ...(skip_warmup !== undefined
       ? { warmup_daily_caps: skip_warmup ? [...WARMUP_PULADO] : null }
@@ -163,7 +158,7 @@ export async function PUT(req: NextRequest): Promise<Response> {
   const admin = createAdminClient();
   const { data: session } = await admin
     .from("channel_sessions")
-    .select("id")
+    .select("id, created_at")
     .eq("id", channel_session_id)
     .eq("organization_id", org.orgId)
     // O MESMO filtro do GET, e não por simetria: sem ele a tela sumia com a
@@ -359,6 +354,7 @@ export async function PUT(req: NextRequest): Promise<Response> {
         (savedRow as unknown as ChannelKnobsRow) ?? null,
         new Date(),
         await lerFusoDaOrganizacao(admin, org.orgId),
+        session.created_at as string,
       ),
     },
     { requestId },

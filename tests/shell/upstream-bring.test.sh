@@ -30,7 +30,14 @@ cd "$P" || exit 1
 
 # --- origin, release 1, on a branch without the product's history
 git checkout -q --orphan origin
-mkdir -p "$KIT" curso lib/ai/anonymize lib/agenda lib/i18n/traducoes scripts supabase/migrations docs
+mkdir -p "$KIT" curso lib/ai/anonymize lib/agenda lib/i18n/traducoes lib/recados/__fixtures__ scripts supabase/migrations docs tests/shell
+# Files the product later takes over, plus the two places that used to need a person.
+printf 'Guia da origem.\n' > "$KIT/README.md"
+printf 'assinado pela origem\n' > lib/recados/__fixtures__/assinado-de-teste.json
+printf 'chave publica da origem\n' > lib/recados/__fixtures__/chave-publica-de-teste.txt
+printf 'export const CHAVES_EMBUTIDAS: readonly ChaveDeRecados[] = [];\n' > lib/recados/chaves.ts
+printf '{\n  "scripts": {\n    "test:shell": "bash tests/shell/a.test.sh && bash tests/shell/guard-hooks-atualizados.test.sh && bash tests/shell/b.test.sh"\n  }\n}\n' > package.json
+for t in a b guard-hooks-atualizados; do printf 'true\n' > "tests/shell/$t.test.sh"; done
 printf 'REPO_URL="https://github.com/acme-dev/%scommcrm.git"\nset_env_var "$app_env" APP_NAME %scommCRM\n' "$l" "$d" > "$KIT/install.sh"
 printf 'export const KIT_HOST = "https://extensoes.%scomm.com.br/catalogo.json";\n' "$l" > "$KIT/extensao.sh"
 printf '{"contributors":[{"login":"acme-dev","name":"Zenobio Quartzo"},{"login":"helper-one","name":"Helper One"}]}\n' > .all-contributorsrc
@@ -47,11 +54,22 @@ git add -A && git commit -q -m one && one=$(git rev-parse HEAD)
 norm() { python3 "$RAIZ/scripts/upstream/normalize.py" "$P" "$@"; }
 first=$(norm "$one"); again=$(norm "$one")
 check "the same release gives the same tree twice" test "$first" = "$again"
+# The release was adopted before the product took these files over, so its vendor tree carries them.
+mkdir "$WORK/older" && cp "$RAIZ"/scripts/upstream/{normalize.py,manifest.json} "$WORK/older/"
+python3 - "$WORK/older/manifest.json" <<'PY'
+import json, sys
+m = json.load(open(sys.argv[1]))
+m["owned"] = [p for p in m["owned"] if p != "selfhost-kit/README.md" and not p.startswith("lib/recados/")]
+json.dump(m, open(sys.argv[1], "w"))
+PY
+first=$(python3 "$WORK/older/normalize.py" "$P" "$one")
 git branch -q vendor "$(printf 'vendor: import upstream one\n\nUpstream-Commit: %s\n' "$one" | git commit-tree "$first")"
 git checkout -q -f main 2>/dev/null || git checkout -q -f -B main vendor
 cp "$RAIZ"/scripts/upstream/{bring.sh,merge_catalog.py,refresh.py,normalize.py,manifest.json} scripts/upstream/
 printf 'lib/i18n/traducoes/*.json merge=arcanex-catalogue\n' > .gitattributes
 sed -i.bak 's/N = 1/N = 100/' lib/agenda/texto.ts && rm lib/agenda/texto.ts.bak
+printf 'Our guide.\n' > selfhost-kit/README.md
+printf 'signed by us\n' > lib/recados/__fixtures__/assinado-de-teste.json
 printf '{\n  "Olá": "Hi",\n  "Sair": "Leave",\n  "Nosso": "Ours"\n}\n' > lib/i18n/traducoes/en.json
 git add -A && git commit -q -m "product work"
 
@@ -67,9 +85,10 @@ check "an applied migration changes only its transaction key" \
 select set_config('arcanex.actor_id', '', true);"
 
 echo "── counts"
-norm "$one" --expect scripts/upstream/counts.json > /dev/null 2>&1
+git show "$again:scripts/upstream/counts.json" > "$WORK/now.json"
+norm "$one" --expect "$WORK/now.json" > /dev/null 2>&1
 check "the recorded counts match" test $? = 0
-sed 's/"product": [0-9]*/"product": 99/' scripts/upstream/counts.json > "$WORK/wrong.json"
+sed 's/"product": [0-9]*/"product": 99/' "$WORK/now.json" > "$WORK/wrong.json"
 norm "$one" --expect "$WORK/wrong.json" > /dev/null 2> "$WORK/err"
 check "a different count stops the run" test $? = 1
 check "and names the rule" grep -q '^product' "$WORK/err"
@@ -77,6 +96,13 @@ check "and names the rule" grep -q '^product' "$WORK/err"
 release() {  # release <label> <sed on texto.ts>: next origin commit on top of release 1
   git checkout -q -f "$one" && sed -i.bak "$2" lib/agenda/texto.ts && rm lib/agenda/texto.ts.bak
   printf '{\n  "Olá": "Hello there",\n  "Novo": "New"\n}\n' > lib/i18n/traducoes/en.json
+  printf 'Guia da origem, revisto.\n' > "$KIT/README.md"
+  printf 'assinado de novo pela origem\n' > lib/recados/__fixtures__/assinado-de-teste.json
+  printf 'export const CHAVES_EMBUTIDAS: readonly ChaveDeRecados[] = [\n  { id: "R1", papel: "uso", spki: "AAAA" },\n];\nexport const VERIFIES = 2;\n' > lib/recados/chaves.ts
+  mkdir -p docs
+  printf 'Bancada: `vps-%svoice`. Servico %svoice-agent.\n' "$l" "$l" > docs/voz.md
+  printf 'true\n' > tests/shell/c.test.sh
+  sed -i.bak 's#b.test.sh"#b.test.sh \&\& bash tests/shell/c.test.sh"#' package.json && rm package.json.bak
   git add -A && git commit -q -m "$1" && git rev-parse HEAD
   git checkout -q -f main
 }
@@ -94,6 +120,16 @@ check "the product's change survived" grep -q 'N = 100' lib/agenda/texto.ts
 check "catalogue: ours on divergence, additions and removals from both sides" \
   test "$(tr -d ' \n' < lib/i18n/traducoes/en.json)" = '{"Olá":"Hi","Novo":"New","Nosso":"Ours"}'
 check "the tree is clean" test -z "$(git status --porcelain)"
+check "a file the product takes over keeps its version" test "$(cat selfhost-kit/README.md)" = "Our guide."
+check "also when the origin changed it" test "$(cat lib/recados/__fixtures__/assinado-de-teste.json)" = "signed by us"
+check "also when the product never changed it" \
+  test "$(cat lib/recados/__fixtures__/chave-publica-de-teste.txt)" = "chave publica da origem"
+check "no notice key of the origin is embedded" grep -q '^export const CHAVES_EMBUTIDAS: readonly ChaveDeRecados\[\] = \[\];$' lib/recados/chaves.ts
+check "and the rest of that file still arrives" grep -q 'VERIFIES = 2' lib/recados/chaves.ts
+check "the lowercase voice name is renamed" \
+  test "$(cat docs/voz.md)" = 'Bancada: a test server. Servico arcanex-voice-agent.'
+check "shell tests: pruned ones leave the chain, new and product ones are in it" \
+  grep -q '"bash tests/shell/a.test.sh && bash tests/shell/b.test.sh && bash tests/shell/c.test.sh && bash tests/shell/nomes-legados-do-kit.test.sh && bash tests/shell/i18n-chaves.test.sh && bash tests/shell/upstream-bring.test.sh"' package.json
 tip=$(git rev-parse HEAD^2)
 bring two "$two"
 check "the vendor commit is the same when run again" test "$(git rev-parse HEAD^2)" = "$tip"

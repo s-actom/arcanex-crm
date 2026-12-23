@@ -151,6 +151,8 @@ export interface ContextoDaClassificacao {
    * opera, diferente do opt-out: aqui não se silencia o atendimento.
    */
   suprimidos: ReadonlySet<string>;
+  /** Contacts excluded through a merged record or another number (`contatosExcluidos`). */
+  contatosSuprimidos?: ReadonlySet<string>;
   /** O hash de um endereço — injetado para esta função continuar pura. */
   hashDoEndereco: (endereco: string) => string;
   /** Renderiza o texto e diz o que faltou. Injetado para esta função ficar pura. */
@@ -216,7 +218,10 @@ export function classificarAudiencia(
     // A lista de supressão da operação guarda HASH DE TELEFONE (migration 0376):
     // perguntá-la com um e-mail daria "não está suprimido" sempre, que é pior do
     // que não perguntar. A supressão de e-mail entra na fatia dela (#3441, E1).
-    if (canal === "whatsapp" && ctx.suprimidos.has(ctx.hashDoEndereco(endereco))) {
+    if (
+      canal === "whatsapp" &&
+      (ctx.suprimidos.has(ctx.hashDoEndereco(endereco)) || ctx.contatosSuprimidos?.has(candidato.contactId))
+    ) {
       excluir("suprimido");
       continue;
     }

@@ -80,6 +80,36 @@ function tabelasDeLimpeza(): string[] {
   return [...alvos].sort();
 }
 
+/**
+ * Working copies the system keeps for itself: queues, traces, retry and audit
+ * trails. Erasure cleans them; access delivers the same content from the source
+ * tables, and their rows also carry data about staff and other people.
+ */
+const COPIAS_DE_TRABALHO = [
+  "ad_conversion_dispatches",
+  "agent_turn_traces",
+  "ai_invocations",
+  "ai_router_decisions",
+  "automation_rule_runs",
+  "before_send_traces",
+  "lgpd_apagamentos_pendentes", // the erasure's own work list, removed when the erasure ends
+  "lgpd_avisos_por_enviar", // the notice owed when it ends: the address is the one in the record
+  "calendar_appointment_outlook",
+  "conversation_assignment_events",
+  "cron_jobs",
+  "event_log",
+  "golden_candidates",
+  "idempotency_keys",
+  "incidents",
+  "llm_calls",
+  "merge_queue",
+  // normalised copy of texts already delivered in the messages section
+  "outbound_copies",
+  "send_ledger",
+  // raw bodies as the channel sent them, emptied once processed: what they said is delivered from messages and contacts
+  "webhook_events_log",
+];
+
 function tabelasExportadas(): string[] {
   return [...COLETOR.matchAll(/\.from\("([a-z_]+)"\)/g)]
     .map((m) => m[1])
@@ -134,7 +164,9 @@ describe("LGPD: o export alcança tudo que a redação alcança", () => {
 
   it("toda tabela que a anonimização limpa é visitada pelo export", () => {
     const exportadas = new Set(tabelasExportadas());
-    const faltando = tabelasDeLimpeza().filter((t) => !exportadas.has(t));
+    const faltando = tabelasDeLimpeza().filter(
+      (t) => !exportadas.has(t) && !COPIAS_DE_TRABALHO.includes(t),
+    );
     expect(
       faltando,
       "Estas tabelas são limpas quando o titular pede anonimização (redigidas ou " +

@@ -13,7 +13,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { estadoDoModulo, moduloLigado } from "@/lib/instalacao/modulos";
 
 import { carregarConexao, type MotivoSemConexao } from "./credenciais";
 import type { Dialeto } from "./dialeto";
@@ -21,7 +21,7 @@ import { abrirDialeto } from "./drivers";
 import { validarHostDeBanco } from "./guardas";
 import type { ConexaoExterna } from "./types";
 
-export type MotivoAcesso = MotivoSemConexao | "host_bloqueado" | "dns_falhou" | "modulo_desligado";
+export type MotivoAcesso = MotivoSemConexao | "host_bloqueado" | "dns_falhou" | "modulo_desligado" | "modulo_ilegivel";
 
 export type Acesso =
   | { ok: true; conexao: ConexaoExterna; dialeto: Dialeto }
@@ -36,7 +36,11 @@ export async function abrirAcesso(
   // banco de outro sistema. Toda leitura passa por aqui — as rotas e as
   // ferramentas do agente —, então o módulo desligado recusa aqui também, e
   // nenhum caminho novo precisa lembrar de perguntar.
-  if (!(await moduloLigado(admin, "banco_externo", organizationId))) return { ok: false, motivo: "modulo_desligado" };
+  if (!(await moduloLigado(admin, "banco_externo", organizationId))) {
+    // "Off" and "could not read the switch" are different answers (OUT-05).
+    const unreadable = (await estadoDoModulo(admin, "banco_externo")) === "erro";
+    return { ok: false, motivo: unreadable ? "modulo_ilegivel" : "modulo_desligado" };
+  }
 
   const leitura = await carregarConexao(admin, organizationId, connectionId);
   if (!leitura.ok) return { ok: false, motivo: leitura.motivo };

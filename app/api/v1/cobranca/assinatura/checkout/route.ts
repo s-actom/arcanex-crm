@@ -7,6 +7,7 @@
  * dono, admin provisório da empresa que criou, e o e-mail fica no provedor.
  * Empresa suspensa também assina (o hub leva aqui). A org vem da sessão.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -42,7 +43,7 @@ export async function POST(req: NextRequest) {
   const authz = await requireRole("admin", { requestId, resource: "cobranca_assinaturas", permiteOrgSuspensa: true });
   if (!authz.ok) return authz.response;
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "cobranca"))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await moduloLigado(admin, "cobranca"))) return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }));
   const chave = chaveDaRequisicao(req);
   if (chave !== null && !z.string().uuid().safeParse(chave).success) {
     return fail("validation_error", "Idempotency-Key deve ser UUID", 400, { requestId });

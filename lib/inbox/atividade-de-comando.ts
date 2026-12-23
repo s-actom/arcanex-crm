@@ -28,6 +28,7 @@
  * Fire-and-forget, como todo o resto da timeline: a linha do tempo não pode
  * derrubar a operação que ela descreve.
  */
+import { comoTrabalho, postSaleStageIds } from "@/lib/leads/working-deals";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Actor } from "@/lib/api/handlers/types";
@@ -104,7 +105,7 @@ export async function registrarTrocaDeComando(entrada: Entrada): Promise<void> {
     const [{ data: leadsData }, { data: defaultPipeline }] = await Promise.all([
       leitor
         .from("crm_leads")
-        .select("id, organization_id, pipeline_id, status, last_activity_at, created_at")
+        .select("id, organization_id, pipeline_id, stage_id, status, last_activity_at, created_at")
         .eq("organization_id", organizationId)
         .eq("contact_id", contactId),
       leitor
@@ -117,7 +118,8 @@ export async function registrarTrocaDeComando(entrada: Entrada): Promise<void> {
         .maybeSingle(),
     ]);
 
-    const alvo = resolveActiveLeadForContact((leadsData ?? []) as LeadCandidate[], {
+    const alvo = resolveActiveLeadForContact(
+      comoTrabalho((leadsData ?? []) as Array<LeadCandidate & { stage_id: string }>, await postSaleStageIds(leitor, organizationId)), {
       defaultPipelineId: (defaultPipeline as { id: string } | null)?.id ?? null,
     });
     if (!alvo.routed) {

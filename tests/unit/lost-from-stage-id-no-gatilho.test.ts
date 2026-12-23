@@ -23,6 +23,11 @@ const MIGRATION = readFileSync(
   join(process.cwd(), "supabase", "migrations", "20260926150000_0426_motivo_de_perda_com_categoria.sql"),
   "utf8",
 );
+/** The latest migration that redefines the trigger: the body an upgraded installation ends with. */
+const LATEST = readFileSync(
+  join(process.cwd(), "supabase", "migrations", "20261223090300_9813_post_sale_stages_keep_the_sale.sql"),
+  "utf8",
+);
 const MANIFEST = readFileSync(join(process.cwd(), "supabase", "migrations", "MANIFEST.md"), "utf8");
 const TIPOS = readFileSync(join(process.cwd(), "lib", "database.types.ts"), "utf8");
 
@@ -48,11 +53,11 @@ function corpoDoGatilho(sql: string): string {
 
 describe("lost_from_stage_id gravado pelo gatilho (#1537)", () => {
   it("baseline e migration executam o MESMO corpo — instalação nova não diverge", () => {
-    expect(corpoDoGatilho(MIGRATION)).toBe(corpoDoGatilho(BASELINE));
+    expect(corpoDoGatilho(LATEST)).toBe(corpoDoGatilho(BASELINE));
   });
 
   it("a origem só nasce na transição para `lost`, preservando o que já havia", () => {
-    for (const sql of [BASELINE, MIGRATION]) {
+    for (const sql of [BASELINE, LATEST]) {
       expect(sql).toContain(
         "new.lost_from_stage_id := coalesce(new.lost_from_stage_id, old.stage_id);",
       );
@@ -64,7 +69,7 @@ describe("lost_from_stage_id gravado pelo gatilho (#1537)", () => {
     // Pelo corpo JÁ sem comentários: o texto entre `closed_at` e a limpeza é
     // comentário, e um teste que casa comentário quebra quando alguém explica
     // melhor a linha.
-    const corpo = corpoDoGatilho(MIGRATION);
+    const corpo = corpoDoGatilho(LATEST);
     expect(corpo).toContain(
       "new.status := 'open'; new.closed_at := null; new.lost_from_stage_id := null;",
     );

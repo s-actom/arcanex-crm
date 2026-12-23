@@ -50,6 +50,7 @@ vi.mock("@/lib/supabase/server", () => ({
       signUp: h.signUp,
       getUser: h.getUser,
       updateUser: h.updateUser,
+      getClaims: async () => ({ data: null }),
       mfa: { getAuthenticatorAssuranceLevel: h.getAal },
       signOut: h.signOut,
     },

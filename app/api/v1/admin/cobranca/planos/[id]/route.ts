@@ -11,6 +11,7 @@
  * `arquivado: true` grava `arquivado_em`: o plano sai do cadastro e da troca, e
  * quem já assina segue nele. Dois planos do cadastro → 409 `state_conflict`.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { type NextRequest } from "next/server";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -50,7 +51,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const { id } = await params;
   // O id entra no filtro `.or()` abaixo como TEXTO: só uuid passa daqui.
   if (!(await moduloLigado(admin, "cobranca")) || !z.string().uuid().safeParse(id).success) {
-    return fail("not_found", "Plano não encontrado", 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", "Plano não encontrado", 404, { requestId }));
   }
 
   const corpo = edicaoDoPlanoSchema.safeParse(await req.json().catch(() => null));

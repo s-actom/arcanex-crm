@@ -456,38 +456,13 @@ function concessoesTransitorias(sql: string): ConcessaoTransitoria[] {
  * fica vermelha.
  */
 const CONCESSOES_ACEITAS = new Map<string, string>([
-  [
-    "ai_budgets :: anon",
-    "O snapshot concede ALL e o bloco da 0160 + a companheira revogam I/U/D/T (só o serviço escreve " +
-      "orçamento; o T saiu na #2258 — não passa pela RLS e nenhum consumidor o usa). Estreitar mais mudaria o " +
-      "ACL FINAL: a chave anon fica com SELECT/REFERENCES/TRIGGER, e o SELECT é lido pelo PostgREST; a " +
-      "revogação acompanha o grant desde a #2255.",
-  ],
-  [
-    "api_audit_log :: anon",
-    "O snapshot concede SELECT/INSERT/REFERENCES/TRIGGER/TRUNCATE e a 0258 revoga U/D/T. O bloco fica no fim " +
-      "por ser a fonte do contrato (extraído por rótulo pelo invariante); a companheira ao lado do grant tira " +
-      "o TRUNCATE desde já — o único desses que a RLS não alcança (issue #2255).",
-  ],
+  // The four `:: anon` entries left with their grants: the dump no longer hands `anon` any table privilege, because
+  // every re-apply held it open for most of the file (measured by tests/invariants/reaplicar-nao-reabre).
   [
     "api_audit_log :: service_role",
     "O snapshot concede TRUNCATE a service_role e a 0258 revoga U/D/T; a companheira cobre service_role desde " +
       "a #2258 — era a única janela de 20 mil linhas que a cerca não via. O bloco continua a fonte do " +
       "contrato.",
-  ],
-  [
-    "lgpd_requests :: anon",
-    "O snapshot concede ALL e a 0672 revoga I/U/D/T de anon e authenticated: a escrita do pedido de dados é " +
-      "do servidor (webhook, workers e aprovação, todos com a chave de serviço). A revogação mora colada no " +
-      "grant desde a mesma migration; estreitar o grant mudaria o ACL FINAL (SELECT/REFERENCES/TRIGGER ficam).",
-  ],
-  [
-    "idempotency_keys :: anon",
-    "O snapshot concede ALL e o hardening revoga TRUNCATE (que a RLS não alcança). Estreitar a concessão " +
-      "mudaria o ACL FINAL " +
-      "(REFERENCES/TRIGGER nas duas majors, MAINTAIN no pg17), e o invariante " +
-      "organizacoes-recibo-confiavel prova o contrato final com TRUNCATE negado. A revogação passou a " +
-      "acompanhar a concessão (issue #2251): a forma fica, com esta justificativa, e a janela some.",
   ],
 ]);
 

@@ -33,6 +33,9 @@ import {
 const EMPRESA = "0b7c1f2e-1111-4a2b-9c3d-4e5f60718293";
 const OUTRA = "9f8e7d6c-2222-4b3c-8d4e-5f6071829304";
 
+// The factory rate is 0 (nobody decided one); these cases measure the arithmetic of a chosen 20%.
+const TWENTY = 2000;
+
 describe("codigoDeIndicacao — o link é da empresa-cliente, e é derivado", () => {
   it("⭐ mesmo cadastro, mesmo código; cadastro diferente, código diferente", () => {
     expect(codigoDeIndicacao(EMPRESA)).toBe(codigoDeIndicacao(EMPRESA));
@@ -272,9 +275,9 @@ const assinatura = (p: Partial<AssinaturaIndicada>): AssinaturaIndicada => ({
 
 describe("comissão — só assinatura paga gera valor a receber", () => {
   it("⭐ 20% de R$ 49,90 são R$ 9,98 (arredonda no centavo)", () => {
-    expect(comissaoCents(4990)).toBe(998);
-    expect(comissaoCents(5000)).toBe(1000);
-    expect(comissaoCents(1)).toBe(0);
+    expect(comissaoCents(4990, TWENTY)).toBe(998);
+    expect(comissaoCents(5000, TWENTY)).toBe(1000);
+    expect(comissaoCents(1, TWENTY)).toBe(0);
   });
 
   it("⭐ bps 0 é comissão de 0% (não cai no padrão de 20%)", () => {
@@ -289,7 +292,7 @@ describe("comissão — só assinatura paga gera valor a receber", () => {
       assinatura({ estado: "em_atraso" }),
       assinatura({ estado: "cancelada" }),
       assinatura({ estado: "ativa", periodoPagoDesde: null }),
-    ]);
+    ], TWENTY);
     expect(linhas.map((l) => l.paga)).toEqual([true, false, false, false, false]);
     expect(linhas[0]?.comissaoCents).toBe(998);
     expect(linhas.slice(1).every((l) => l.comissaoCents === 0)).toBe(true);
@@ -302,7 +305,7 @@ describe("comissão — só assinatura paga gera valor a receber", () => {
         assinatura({ organizacaoId: "aaaaaaaa-1111-4111-8111-111111111111", precoCents: 9970 }),
         assinatura({ organizacaoId: "bbbbbbbb-1111-4111-8111-111111111111", precoCents: 1900, moeda: "USD" }),
         assinatura({ organizacaoId: "cccccccc-1111-4111-8111-111111111111", estado: "trial", periodoPagoDesde: null }),
-      ]),
+      ], TWENTY),
     );
     expect(resumo).toEqual([
       { moeda: "BRL", assinaturasPagas: 2, baseCents: 14960, comissaoCents: 2992 },
@@ -360,7 +363,7 @@ describe("relatorioDoIndicador — o 'a receber' de quem indicou", () => {
       },
     } as never;
 
-    const relatorio = await relatorioDoIndicador(client, EMPRESA);
+    const relatorio = await relatorioDoIndicador(client, EMPRESA, { bps: TWENTY });
     expect(relatorio?.linhas).toHaveLength(1);
     expect(relatorio?.linhas[0]).toMatchObject({ organizacaoId: OUTRA, organizacaoNome: "Empresa Indicada", plano: "Mensal", comissaoCents: 998 });
     expect(relatorio?.resumo).toEqual([{ moeda: "BRL", assinaturasPagas: 1, baseCents: 4990, comissaoCents: 998 }]);
@@ -426,7 +429,7 @@ describe("relatorioDoIndicador — o 'a receber' de quem indicou", () => {
       },
     } as never;
 
-    const relatorio = await relatorioDoIndicador(client, EMPRESA);
+    const relatorio = await relatorioDoIndicador(client, EMPRESA, { bps: TWENTY });
     expect(relatorio?.indicadas).toEqual([
       { id: OUTRA, nome: "Empresa Indicada" },
       { id: "aaaaaaaa-1111-4111-8111-111111111111", nome: "Sem assinatura" },
@@ -485,7 +488,7 @@ describe("relatorioDasIndicacoes — a aba de quem revende", () => {
       },
     } as never;
 
-    const lista = await relatorioDasIndicacoes(client);
+    const lista = await relatorioDasIndicacoes(client, { bps: TWENTY });
     // A ordem de apresentação (`display_name`) é recomposta em memória — a
     // leitura por keyset ordena por (`created_at`, `id`), não por nome.
     expect(lista?.map((l) => [l.indicada.nome, l.comissao?.paga ?? null, l.comissao?.comissaoCents ?? null])).toEqual([

@@ -173,11 +173,9 @@ describe("deleteContactHandler", () => {
         ],
       },
     ]);
-    expect(ultimaAuditoria()).toMatchObject({
-      action: "contact.deleted",
-      resourceId: CONTATO,
-      organizationId: ORG,
-    });
+    // A signed-in person: the database writes the entry inside the deletion
+    // (tests/invariants/lgpd-segunda-revisao), so the route does not write a second one.
+    expect(auditSpy).not.toHaveBeenCalledWith(expect.objectContaining({ action: "contact.deleted" }));
     // Revogou os acessos MCP do contato, pela organização do ctx, ANTES da transação.
     expect(revogarAcessosSpy).toHaveBeenCalledWith(ADMIN, ORG, CONTATO);
     expect(ordem.indexOf("revogar_acessos_mcp")).toBeLessThan(ordem.indexOf(FUNCAO));

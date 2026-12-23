@@ -24,10 +24,9 @@ import {
   SEM_PREFERENCIA_DE_IDIOMA,
   type Locale,
 } from "@/lib/schemas/settings";
-import { FUSOS_OFERECIDOS } from "@/lib/tempo/fusos";
+import { fusosComAtual } from "@/lib/tempo/fusos";
 
 // A mesma lista de toda tela de fuso — ver `lib/tempo/fusos.ts`.
-const TIMEZONES = FUSOS_OFERECIDOS.map((f) => f.codigo);
 
 /**
  * `accept` do seletor de arquivo — o MESMO conjunto que a rota fareja nos bytes
@@ -63,7 +62,8 @@ export function ProfileForm({
   const router = useRouter();
   const [fullName, setFullName] = useState(initialFullName ?? "");
   const [locale, setLocale] = useState<Locale | typeof SEM_PREFERENCIA_DE_IDIOMA>(initialLocale);
-  const [timezone, setTimezone] = useState(initialTimezone);
+  const [openedZone] = useState(initialTimezone);
+  const [timezone, setTimezone] = useState(openedZone);
   const [avatarUrl, setAvatarUrl] = useState(initialAvatarUrl ?? "");
   // Upload and removal already persist the photo. Only an edit to the URL
   // field should write it again, as another tab may have replaced the file.
@@ -287,7 +287,7 @@ export function ProfileForm({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {TIMEZONES.map((tz) => (
+                {fusosComAtual(openedZone).map((f) => f.codigo).map((tz) => (
                   <SelectItem key={tz} value={tz}>
                     {tz}
                   </SelectItem>

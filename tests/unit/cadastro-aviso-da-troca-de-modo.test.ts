@@ -34,6 +34,8 @@ const cena = vi.hoisted(() => ({
   http: 200,
 }));
 
+// The page asks the platform guard by itself; mfa-session-screens.test.tsx covers it.
+vi.mock("@/lib/auth/requirePlatformAdmin", () => ({ requirePlatformAdmin: async () => ({}) }));
 vi.mock("next/navigation", () => ({
   notFound: vi.fn(() => {
     throw new Error("a tela de admin não pode cair em notFound neste teste");

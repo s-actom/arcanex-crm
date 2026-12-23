@@ -16,7 +16,7 @@ vi.mock("@/lib/audit", () => ({ audit: m.audit }));
 vi.mock("@/app/api/v1/messages/_handler", () => ({ sendMessageHandler: m.enviar }));
 vi.mock("@/lib/automation/start-conversation", () => ({ ensureConversation: m.conversa }));
 vi.mock("@/lib/automation/janela-do-canal", () => ({ adiarAteAJanelaAbrir: async () => null }));
-vi.mock("@/lib/automation/throttle", () => ({ espacarEnvio: async () => {} }));
+vi.mock("@/lib/automation/throttle", () => ({ espacarEnvio: async () => {}, checkDailyLimit: async () => ({ allowed: true }) }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     rpc: async () => ({ data: 0, error: null }),

@@ -31,7 +31,7 @@ vi.mock("@/lib/automation/start-conversation", () => ({
   },
 }));
 vi.mock("@/lib/automation/janela-do-canal", () => ({ adiarAteAJanelaAbrir: async () => null }));
-vi.mock("@/lib/automation/throttle", () => ({ espacarEnvio: async () => {} }));
+vi.mock("@/lib/automation/throttle", () => ({ espacarEnvio: async () => {}, checkDailyLimit: async () => ({ allowed: true }) }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     rpc: async () => ({ data: 0, error: null }),

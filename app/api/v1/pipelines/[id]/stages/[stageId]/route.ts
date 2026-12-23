@@ -48,6 +48,11 @@ const bodySchema = z
     name: z.string().min(1).max(80).optional(),
     is_won: z.boolean().optional(),
     is_lost: z.boolean().optional(),
+    /**
+     * Post-sale mark: a deal already won stays won when it enters this stage. Refused
+     * (422) on the won and lost stages.
+     */
+    keeps_won: z.boolean().optional(),
     depois_de: z.string().min(1).nullable().optional(),
     /**
      * Probabilidade de ganho da etapa, 0–100 (migration 0426). `null` limpa a
@@ -172,7 +177,7 @@ export async function DELETE(req: NextRequest, ctx: RouteCtx): Promise<Response>
   if (teto) return teto;
 
   const { id: pipelineId, stageId } = await ctx.params;
-  const destinoId = req.nextUrl.searchParams.get("destino");
+  const destinoId = req.nextUrl.searchParams.get("destino") || null;
 
   try {
     const { funil } = await arquivarEtapa(

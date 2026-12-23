@@ -75,7 +75,10 @@ const d = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => d.admin.valor }));
-vi.mock("@/lib/lgpd/export-collector", () => ({ collectExportData: d.collectExportData }));
+vi.mock("@/lib/lgpd/export-collector", () => ({
+  collectExportData: d.collectExportData,
+  fecharAvisoDeCopiaIncompleta: async () => undefined,
+}));
 vi.mock("@/lib/lgpd/pades-signer", () => ({
   isPadesConfigured: () => false,
   signPdfPades: async (bytes: Buffer) => ({
@@ -191,6 +194,15 @@ function criarAdmin() {
 
   const admin = {
     from(tabela: string) {
+      // The worker re-reads the record before sending: this person is still there.
+      if (tabela === "contacts") {
+        const leitura = {
+          select: () => leitura,
+          eq: () => leitura,
+          maybeSingle: async () => ({ data: { is_anonymized: false, anonymized_at: null }, error: null }),
+        };
+        return leitura as never;
+      }
       if (tabela !== "lgpd_requests") throw new Error(`tabela inesperada: ${tabela}`);
       return {
         select: (_colunas: string) => new Cadeia(),

@@ -11,6 +11,8 @@ const mock = vi.hoisted(() => ({
   tabelas: [] as string[],
 }));
 
+// The doubles here have no module tables; an unreadable switch is pinned elsewhere (OUT-05).
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/auth/require-role", () => ({
   requireRole: async () => ({ ok: true, user: { id: "u1" }, org: { orgId: "org-1", role: "manager" } }),
 }));

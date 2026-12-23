@@ -1,5 +1,5 @@
-import { notFound } from "next/navigation";
 
+import { telaSemModulo } from "@/lib/instalacao/porta-de-modulo";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -10,6 +10,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * layout cobre a lista e a tela da conexão de uma vez.
  */
 export default async function Layout({ children }: { children: React.ReactNode }) {
-  if (!(await moduloLigado(createAdminClient(), "banco_externo"))) notFound();
+  if (!(await moduloLigado(createAdminClient(), "banco_externo"))) await telaSemModulo();
   return children;
 }

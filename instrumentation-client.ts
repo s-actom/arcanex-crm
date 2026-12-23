@@ -37,7 +37,8 @@ if (sentryDsn) {
     // mantém os defaults maskAllText/blockAllMedia.
     tracesSampleRate: 1,
 
-    replaysSessionSampleRate: 0.1,
+    // No continuous session recording: the installer tells the operator so.
+    replaysSessionSampleRate: 0,
     replaysOnErrorSampleRate: 1.0,
 
     // Coleta restrita + scrub, num ponto só (Sentry 11 coleta amplo por default).

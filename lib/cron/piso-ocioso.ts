@@ -309,8 +309,17 @@ select
      where status in ('starting', 'ringing')
        and created_at < now() - interval '3 minutes'
   ) as ligacao_presa,
-  exists (
-    select 1 from storage_redaction_queue where status = 'pending'
+  (
+    exists (select 1 from storage_redaction_queue where status = 'pending')
+    or exists (select 1 from lgpd_apagamentos_pendentes where status = 'pendente' and next_attempt_at <= now())
+    or exists (
+      select 1 from lgpd_requests
+       where request_type = 'data_request'
+         and coalesce((result ->> 'gerado_em')::timestamptz, completed_at, created_at) < now() - interval '7 days'
+         and result ? 'json_path' and not result ? 'ficheiros_apagados_em'
+    )
+    or exists (select 1 from lgpd_requests where status = 'processing' and result ? 'aguarda_vinculos')
+    or exists (select 1 from lgpd_avisos_por_enviar where tentar_em <= now())
   ) as redacao_de_storage,
   exists (
     select 1 from conversations

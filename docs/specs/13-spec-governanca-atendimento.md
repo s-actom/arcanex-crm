@@ -315,6 +315,13 @@ a migration `20260716120000_0030_config_rls_role_policies.sql` aplica
 `fn_role_at_least(organization_id, 'agent')` no write de `conversations`
 (viewer read-only), mantendo todos os SELECTs org-flat.
 
+**Update (migration 9802): the "viewer can write" debt in the table above is closed.**
+Every table with `organization_id` now declares a minimum write role in
+`fn_papeis_minimos_declarados()`, enforced by restrictive `papel_minimo_*`
+policies and by table privileges; `tests/invariants/cerca-papel-minimo.sql`
+fails when a new table is added without a declaration. A viewer writes only its
+own push subscription. The table above is kept as the 2026-07-16 audit record.
+
 ## 5. Roteamento (decisões G1-06; G5 implementa)
 
 - **Modos no MVP** (decisão G1-06b): `manual` (só claim/atribuição humana) e

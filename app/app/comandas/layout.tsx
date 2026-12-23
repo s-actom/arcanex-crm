@@ -1,4 +1,5 @@
-import { notFound, redirect } from "next/navigation";
+import { telaSemModulo } from "@/lib/instalacao/porta-de-modulo";
+import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
@@ -26,6 +27,6 @@ export default async function Layout({ children }: { children: React.ReactNode }
   const user = await requireAuth();
   const org = await resolveActiveOrg(user);
   if (!org) redirect("/app");
-  if (!(await moduloDaEmpresaLigado(createAdminClient(), org.orgId, "comandas"))) notFound();
+  if (!(await moduloDaEmpresaLigado(createAdminClient(), org.orgId, "comandas"))) await telaSemModulo(org.orgId);
   return children;
 }

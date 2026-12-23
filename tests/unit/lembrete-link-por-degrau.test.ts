@@ -25,7 +25,7 @@ vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => {}) }));
 vi.mock("@/app/api/v1/messages/_handler", () => ({ sendMessageHandler: mocks.enviar }));
 vi.mock("@/lib/automation/start-conversation", () => ({ ensureConversation: async () => "conversa-1" }));
 vi.mock("@/lib/automation/janela-do-canal", () => ({ adiarAteAJanelaAbrir: async () => null }));
-vi.mock("@/lib/automation/throttle", () => ({ espacarEnvio: async () => {} }));
+vi.mock("@/lib/automation/throttle", () => ({ espacarEnvio: async () => {}, checkDailyLimit: async () => ({ allowed: true }) }));
 vi.mock("@/lib/agenda/aviso-de-remetente", () => ({ atualizarAvisoDeRemetente: async () => {} }));
 vi.mock("@/lib/agenda/remetente-do-lembrete", () => ({
   resolverRemetenteDoLembrete: async () => ({ canal: { id: "canal-1" }, motivo: null }),

@@ -1,5 +1,6 @@
+import { telaSemModulo } from "@/lib/instalacao/porta-de-modulo";
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { z } from "zod";
@@ -18,7 +19,7 @@ export default async function AmigoPage({
   const auth = await requireRole("agent", { resource: "amigo_operation" });
   if (!auth.ok) redirect("/app/inbox");
   // Módulo opcional (ADR-0002): sem instalar, a tela não existe — o mesmo 404 das rotas.
-  if (!(await moduloLigado(createAdminClient(), "amigo"))) notFound();
+  if (!(await moduloLigado(createAdminClient(), "amigo"))) await telaSemModulo();
   const params = await searchParams;
   const tabs: Tab[] = ["config", "agenda", "pacientes", "catalogos"];
   const tab = tabs.find((value) => value === params.aba);

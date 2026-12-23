@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   idDoTemaDaPlataforma: vi.fn(),
 }));
 
+// The page asks the platform guard by itself; mfa-session-screens.test.tsx covers it.
+vi.mock("@/lib/auth/requirePlatformAdmin", () => ({ requirePlatformAdmin: async () => ({}) }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
   notFound: () => {

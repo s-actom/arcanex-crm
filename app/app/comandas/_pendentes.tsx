@@ -19,6 +19,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { TETO_DO_LOTE } from "@/lib/financeiro/limite-do-lote";
 import { formatCents, formatSomaPorMoeda, somaPorMoeda } from "@/lib/money";
 
@@ -66,6 +67,7 @@ export function AtendimentosSemComanda({
   onFaturar: (corpo: { appointment_ids: string[]; payment_method_id: string }) => void;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const [marcados, setMarcados] = useState<Set<string>>(new Set());
   const [formaId, setFormaId] = useState("");
 
@@ -131,7 +133,7 @@ export function AtendimentosSemComanda({
                 {semPreco ? (
                   <span className="text-xs text-destructive">{t("sem preço no serviço")}</span>
                 ) : (
-                  formatCents(p.suggested_price_cents ?? 0, p.currency ?? moeda)
+                  formatCents(p.suggested_price_cents ?? 0, p.currency ?? moeda, idioma)
                 )}
               </span>
             </li>
@@ -178,7 +180,7 @@ export function AtendimentosSemComanda({
           >
             {t("Faturar")}{" "}
             {total.size > 0
-              ? `(${formatSomaPorMoeda(total, formatCents, { primeira: moeda })})`
+              ? `(${formatSomaPorMoeda(total, (cents, m) => formatCents(cents, m, idioma), { primeira: moeda, idioma })})`
               : ""}
           </Button>
 

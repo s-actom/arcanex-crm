@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
-import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
+import { fecharVaga } from "@/lib/automation/vaga-do-teto";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { alocarNumero } from "@/lib/propostas/numeracao";
 import { decidirVersao } from "@/lib/propostas/versao";
@@ -14,33 +14,14 @@ import { salvarPdfDaProposta } from "@/lib/propostas/storage";
 import { montarPdfDaProposta } from "@/lib/propostas/pdf-da-proposta";
 import { montarDocumentoDaProposta } from "@/lib/propostas/documento/documento-da-proposta";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
-import { emitLeadActivity } from "@/lib/leads/activity-emitter";
-import { agendaRetornoNoCrm } from "@/lib/followup/retorno-crm";
-import { buscarPadroesDaOrganizacao } from "@/lib/propostas/padroes-da-organizacao";
-import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
-import { resolverAvisoDeRevisaoSeProntaOuEncerrada } from "@/lib/propostas/aviso-de-revisao";
-import { gravarValorDaPropostaNoNegocio } from "@/lib/propostas/valor-do-negocio";
+import { fecharEnvioDaProposta } from "@/lib/propostas/fecho-do-envio";
+import { moedaQueFicouNoNegocio } from "@/lib/propostas/valor-do-negocio";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
-
-/**
- * N2 — traduz o código de recusa do agendamento em frase legível para a
- * timeline (`proposal_followup_skipped`). Códigos desconhecidos (futuros)
- * viajam crus em vez de virarem frase inventada.
- */
-function motivoDaRecusa(codigo: string): string {
-  if (codigo === "instante_fora_da_janela") return "a data calculada cai fora da janela de agendamento permitida";
-  if (codigo === "instante_no_passado") return "a data calculada já passou";
-  if (codigo === "instante_invalido") return "a data calculada é inválida";
-  if (codigo === "negocio_nao_encontrado") return "o negócio não foi encontrado";
-  if (codigo === "negocio_sem_contato") return "o negócio está sem contato vinculado";
-  if (codigo === "cliente_nao_encontrado") return "o contato não foi encontrado";
-  return codigo;
-}
 
 export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   const supportDenied = await requireSupportWrite();
@@ -162,16 +143,6 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
     return fail("validation_failed", t("Limite diário de mensagens desta conexão foi atingido."), 422, { requestId });
   }
 
-  // `maybeSingle` — D10: proposta órfã (lead_id/contact_id nulos) não pode
-  // derrubar o envio de uma v2 com um erro de "linha não encontrada".
-  const { data: lead } = proposta.lead_id
-    ? await admin
-        .from("crm_leads")
-        .select("id, contact_id, value_cents")
-        .eq("organization_id", authz.org.orgId)
-        .eq("id", proposta.lead_id)
-        .maybeSingle()
-    : { data: null };
   const { data: contato } = await admin
     .from("contacts")
     .select("name, display_name, email, phone_number")
@@ -185,24 +156,25 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   // versão: `propostaAlvo` é sempre a própria proposta.
   const propostaAlvo = proposta;
 
-  // ─── Entra em `enviando` e aloca numero (D3+D9) — número reservado ao
-  // entrar em `enviando`, não ao confirmar entrega ───
-  let numeroEAno: { numero: number; ano: number };
-  if (propostaAlvo.numero != null && propostaAlvo.ano != null) {
-    // Reenvio depois de uma falha anterior (D3): o número já foi reservado e
-    // RETIDO na volta a rascunho — chamar o contador de novo gastaria outro
-    // número a cada tentativa e o UPDATE de alocarNumero (que exige
-    // `numero is null`) nunca casaria, sempre lançando.
-    numeroEAno = { numero: propostaAlvo.numero, ano: propostaAlvo.ano };
-    await admin.from("crm_proposals")
-      .update({ status: "enviando", ultima_falha_envio: null })
-      .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id);
-  } else {
-    numeroEAno = await alocarNumero(admin, { orgId: authz.org.orgId, propostaId: propostaAlvo.id });
-    await admin.from("crm_proposals")
-      .update({ status: "enviando", ultima_falha_envio: null })
-      .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id);
+  // ─── Claim the draft (D3+D9). The status filter makes Postgres the guard: of
+  // two requests at once, only one gets the row back and goes on to send. A
+  // failed send returns to `rascunho`, so it can be claimed again. ───
+  const { data: tomada, error: erroDaTomada } = await admin
+    .from("crm_proposals")
+    // `message_id` of an earlier failed attempt would make the cron judge this one by it.
+    .update({ status: "enviando", ultima_falha_envio: null, message_id: null })
+    .eq("organization_id", authz.org.orgId)
+    .eq("id", propostaAlvo.id)
+    .eq("status", "rascunho")
+    .select("id")
+    .maybeSingle();
+  if (erroDaTomada) {
+    return fail("internal_error", t("Não foi possível enviar."), 500, { requestId });
   }
+  if (!tomada) {
+    return fail("proposal_context_stale", t("Esta proposta não pode ser enviada neste estado."), 409, { requestId });
+  }
+  let numeroEAno: { numero: number; ano: number };
 
   const destinatarioNome = rotuloDoContato(contato, t);
 
@@ -222,7 +194,16 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   let pdfPath: string;
   let signedUrl: string;
   let mensagem: Awaited<ReturnType<typeof sendMessageHandler>>;
+  let vaga: Awaited<ReturnType<typeof checkDailyLimit>> | null = null;
   try {
+    // Reenvio depois de uma falha anterior (D3): o número já foi reservado e
+    // RETIDO na volta a rascunho — chamar o contador de novo gastaria outro
+    // número a cada tentativa. Numbered only after the claim, inside this `try`,
+    // so a failure here also returns the draft.
+    numeroEAno =
+      propostaAlvo.numero != null && propostaAlvo.ano != null
+        ? { numero: propostaAlvo.numero, ano: propostaAlvo.ano }
+        : await alocarNumero(admin, { orgId: authz.org.orgId, propostaId: propostaAlvo.id });
     // A montagem do PDF é a MESMA função que a prévia da tela chama
     // (`lib/propostas/pdf-da-proposta.ts`): uma diferença entre o arquivo que
     // o gestor confere e o que o cliente recebe é defeito por construção.
@@ -247,12 +228,33 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
     pdfPath = salvo.path;
     signedUrl = salvo.signedUrl;
 
+    // Stored before the send: if the process dies after it, the cron closes the proposal
+    // with the same file, recipient and model copy.
+    await admin
+      .from("crm_proposals")
+      .update({
+        pdf_path: pdfPath, destinatario_nome: destinatarioNome,
+        template_snapshot: templateSnapshot, rendered_snapshot: renderedSnapshot,
+      })
+      .eq("organization_id", authz.org.orgId)
+      .eq("id", propostaAlvo.id);
+
     await espacarEnvio(conversa.channel_session_id);
+    vaga = await checkDailyLimit(admin, authz.org.orgId, conversa.channel_session_id, { reservar: true });
+    if (!vaga.allowed) throw new Error(t("Limite diário de mensagens desta conexão foi atingido."));
 
     mensagem = await sendMessageHandler(
       admin,
       { organization_id: authz.org.orgId, actor: { type: "user", id: authz.user.id }, requestId, idioma: authz.user.idioma },
-      { conversation_id: conversa.id, type: "document", media_url: signedUrl, media_mime: "application/pdf" },
+      {
+        conversation_id: conversa.id,
+        type: "document",
+        media_url: signedUrl,
+        media_mime: "application/pdf",
+        // The message row exists before the provider call: this is how `proposta-travada`
+        // knows that something left, even if the process died right after.
+        metadata: { proposal_id: propostaAlvo.id },
+      },
     );
 
     // O clique no anexo depois (GET /api/v1/messages/[id]/media) só reaproveita
@@ -268,6 +270,7 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
       .eq("organization_id", authz.org.orgId)
       .eq("id", mensagem.id);
   } catch (erro) {
+    if (vaga?.reservaId) await fecharVaga(admin, authz.org.orgId, conversa.channel_session_id, vaga, false);
     const { data: revertida } = await admin
       .from("crm_proposals")
       .update({
@@ -277,6 +280,10 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
       .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id)
       .select("*").single();
     return ok(revertida, { requestId });
+  }
+
+  if (conversa.channel_session_id) {
+    await fecharVaga(admin, authz.org.orgId, conversa.channel_session_id, vaga, mensagem.status !== "failed");
   }
 
   // ─── Desfecho decidido pelo status DEVOLVIDO pela mensagem, nunca pela
@@ -305,133 +312,25 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   }
 
   // sent | delivered | read → enviada de verdade.
-  const { data: enviada } = await admin
-    .from("crm_proposals")
-    .update({
-      status: "enviada", pdf_path: pdfPath, sent_at: new Date().toISOString(),
-      sent_by_user_id: authz.user.id, message_id: mensagem.id, destinatario_nome: destinatarioNome,
+  const enviada = await fecharEnvioDaProposta(admin, {
+    orgId: authz.org.orgId,
+    proposta: { ...propostaAlvo, numero: numeroEAno.numero, ano: numeroEAno.ano },
+    messageId: mensagem.id,
+    sentAt: new Date().toISOString(),
+    actorUserId: authz.user.id,
+    temItens: itens.length > 0,
+    requestId,
+    registro: {
+      pdf_path: pdfPath, destinatario_nome: destinatarioNome,
       template_snapshot: templateSnapshot, rendered_snapshot: renderedSnapshot,
-    })
-    .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id)
-    .select("*").single();
-
-  // N2 (aviso de revisão): enviada não está mais em rascunho — não faz mais
-  // sentido revisar. Fire-and-forget, nunca derruba o envio já confirmado.
-  void resolverAvisoDeRevisaoSeProntaOuEncerrada(admin, authz.org.orgId, propostaAlvo.id, { forcar: true });
-
-  // D4 — a v2 foi EFETIVAMENTE enviada: a v1 sai de cena (vira
-  // `substituida`). Só aqui: nem na criação da v2 (revise/route.ts, onde a v1
-  // continua `enviada` de propósito), nem em falha/fila (a v2 volta a
-  // rascunho e a v1 segue vigente).
-  //
-  // `.eq("status", "enviada")` (achado Crítico da revisão C4): a v1 pode ter
-  // sido decidida (aceita/recusada) ENQUANTO a v2 ficava em rascunho — nada
-  // impede `decide/route.ts` de agir sobre ela nesse meio-tempo, porque só
-  // exige `status = 'enviada'`. Sem o filtro, este UPDATE sobrescrevia a
-  // decisão já registrada (e `decided_at`/`decided_by_user_id` continuavam
-  // gravados numa linha que juridicamente não conta mais como aceita/
-  // recusada). Com o filtro, a v1 só vira `substituida` se AINDA estiver
-  // `enviada` — decidida, o UPDATE não afeta linha nenhuma, sem erro.
-  // Achado Importante da revisão final da C3b+E1: o retorno automático da v1
-  // (`v1.retorno_id`) sobrevivia à troca em silêncio — `agendaRetornoNoCrm`
-  // recusa por `ja_existe_retorno` (o negócio já tem retorno aberto, que É o
-  // da v1) e a v2 seguia sem `retorno_id`; o decide só cancela o retorno da
-  // proposta que ele está decidindo, então R1 nunca era cancelado e disparava
-  // depois do cliente já ter aceitado/recusado a v2. Guardamos aqui o
-  // `retorno_id` da v1 para herdá-lo na v2 quando o agendamento novo colidir
-  // com ele (ver bloco N2 abaixo).
-  let retornoHerdadoDaV1: string | null = null;
-  if (propostaAlvo.substitui_id) {
-    const { data: v1AntesDaTroca } = await admin
-      .from("crm_proposals")
-      .select("retorno_id")
-      .eq("organization_id", authz.org.orgId)
-      .eq("id", propostaAlvo.substitui_id)
-      .maybeSingle();
-    retornoHerdadoDaV1 = (v1AntesDaTroca as { retorno_id: string | null } | null)?.retorno_id ?? null;
-
-    await admin
-      .from("crm_proposals")
-      .update({ status: "substituida" })
-      .eq("organization_id", authz.org.orgId)
-      .eq("id", propostaAlvo.substitui_id)
-      .eq("status", "enviada");
-  }
-
-  const totalDoLead = propostaAlvo.total_cents;
-  const valorAntes = lead?.value_cents ?? null;
-  if (proposta.lead_id) {
-    // Com venda registrada o valor é a soma das vendas, e o envio não o troca (#5254).
-    const valorMudou = itens.length > 0 && await gravarValorDaPropostaNoNegocio(admin, {
-      organizationId: authz.org.orgId, leadId: proposta.lead_id, totalCents: totalDoLead,
-    });
-    await emitLeadActivity(admin, {
-      organizationId: authz.org.orgId, leadId: proposta.lead_id, contactId: proposta.contact_id,
-      type: "proposal_sent", sourceModule: "proposals", sourceId: propostaAlvo.id,
-      actor: { type: "user", id: authz.user.id },
-      reason: `Proposta ${numeroEAno.numero}/${numeroEAno.ano} enviada ao cliente`,
-    });
-    if (valorMudou) {
-      await emitLeadActivity(admin, {
-        organizationId: authz.org.orgId, leadId: proposta.lead_id, contactId: proposta.contact_id,
-        type: "proposal_value_changed", sourceModule: "proposals", sourceId: propostaAlvo.id,
-        actor: { type: "user", id: authz.user.id },
-        reason: `Valor do negócio atualizado de ${valorAntes ?? "—"} para ${totalDoLead} centavos (proposta enviada)`,
-      });
-    }
-
-    // N2 — ao enviar, agenda o retorno automático (nunca bloqueia o envio:
-    // qualquer recusa/erro do agendamento é fire-and-forget).
-    try {
-      const padroes = await buscarPadroesDaOrganizacao(admin, authz.org.orgId);
-      const promessa = `Retomar a proposta ${numeroEAno.numero}/${numeroEAno.ano}`;
-      const prometidoPara = new Date(Date.now() + padroes.followupDias * 24 * 60 * 60 * 1000).toISOString();
-      // nunca depois da validade da proposta.
-      const dentroDaValidade = !propostaAlvo.valid_until || prometidoPara.slice(0, 10) <= propostaAlvo.valid_until;
-      if (dentroDaValidade) {
-        const resultado = await agendaRetornoNoCrm(
-          { admin, orgId: authz.org.orgId, actor: { type: "api_token", id: "proposal:send" } },
-          { leadId: proposta.lead_id },
-          { motivo: promessa, prometidoPara, promessa },
-        );
-        if (resultado.ok) {
-          await admin.from("crm_proposals").update({ retorno_id: resultado.retorno.id }).eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id);
-        } else if (resultado.codigo === "ja_existe_retorno" && retornoHerdadoDaV1) {
-          // O retorno que já existe é o da v1 que acabamos de substituir: a
-          // v2 herda o ponteiro, para o decide poder cancelá-lo quando o
-          // cliente decidir sobre ELA (sem herança, R1 dispararia depois).
-          await admin.from("crm_proposals").update({ retorno_id: retornoHerdadoDaV1 }).eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id);
-        } else if (resultado.codigo !== "ja_existe_retorno") {
-          // `ja_existe_retorno`: o negócio já tem retorno (serve, e ele tem
-          // atividade própria) — nada a registrar. Qualquer OUTRA recusa é um
-          // follow-up que não virá e ninguém saberá: a timeline registra que
-          // não agendou e por quê (N2: nunca em silêncio).
-          await emitLeadActivity(admin, {
-            organizationId: authz.org.orgId, leadId: proposta.lead_id, contactId: proposta.contact_id,
-            type: "proposal_followup_skipped", sourceModule: "proposals", sourceId: propostaAlvo.id,
-            actor: { type: "user", id: authz.user.id },
-            reason: `Follow-up automático não agendado: ${motivoDaRecusa(resultado.codigo)}.`,
-          });
-        }
-      }
-    } catch (erro) {
-      // Best-effort de verdade: o WhatsApp já entregou, a proposta já é
-      // `enviada` — um erro inesperado aqui (banco instável no meio do
-      // request) não pode transformar o envio feito num 500.
-      logger.warn("proposal.send: follow-up automático falhou sem bloquear o envio", {
-        organizationId: authz.org.orgId, propostaId: propostaAlvo.id,
-        erro: erro instanceof Error ? erro.message : String(erro),
-      });
-    }
-  }
-  // Proposta órfã (lead_id nulo — D10): não há negócio para atualizar nem
-  // atividade para gravar; a proposta ainda vira `enviada` normalmente.
-
-  void audit({
-    action: "proposal.sent", actorUserId: authz.user.id, organizationId: authz.org.orgId,
-    resourceType: "crm_proposals", resourceId: propostaAlvo.id, requestId,
-    metadata: { numero: numeroEAno.numero, ano: numeroEAno.ano },
+    },
   });
 
-  return ok(enviada, { requestId });
+  const moedaNoNegocio = proposta.lead_id
+    ? await moedaQueFicouNoNegocio(admin, {
+        organizationId: authz.org.orgId, leadId: proposta.lead_id, currency: propostaAlvo.moeda,
+      })
+    : null;
+
+  return ok(moedaNoNegocio ? { ...enviada, moeda_do_negocio: moedaNoNegocio } : enviada, { requestId });
 }

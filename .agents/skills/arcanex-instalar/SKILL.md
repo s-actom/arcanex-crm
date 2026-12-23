@@ -136,9 +136,9 @@ Se precisar do modo sem perguntas (`--yes` com `.env` pronto), duas armadilhas m
   `.env.selfhost.example` — elas apontam para o canal móvel `stable`, e a instalação deve ficar
   presa a uma versão numerada. Deixe ausentes; o instalador põe a última versão publicada.
 - telemetria não é consentida por automação: se `SENTRY_DSN` estiver ausente, `--yes` grava
-  `SENTRY_DSN=off`. Para aceitar o Sentry do projeto escreva `SENTRY_DSN=comunidade` no `.env`
-  antes de rodar — o campo VAZIO significa **desligado** (issue #4936), e a escolha registrada é
-  preservada nas reexecuções (o `update.sh` converte sozinho o vazio de quem aceitou antes).
+  `SENTRY_DSN=off`. Não existe destino por omissão: para ligar, escreva o DSN do Sentry de quem opera em `SENTRY_DSN` no `.env`
+  antes de rodar — o campo VAZIO significa **desligado**, e a escolha registrada é
+  preservada nas reexecuções e nas atualizações.
 
 A chave de IA é **opcional** (issue #670, resolvida): dá para instalar sem conta em provedor de IA
 e cadastrar depois em IA › Credenciais — a tela final da instalação lembra quem pulou, com o
@@ -154,8 +154,8 @@ caminho. Se a pessoa já tiver a chave em mãos, ótimo: ela é validada na hora
    pede no primeiro acesso — era a regra antiga; o banner foi corrigido.)
 3. Onboarding: nome da empresa, o que ela faz, fuso horário; depois o WhatsApp — deixe o app do
    celular **já aberto em Aparelhos conectados** antes de clicar, o QR vale só uns minutos.
-4. Agendar backup diário (o Supabase grátis **não** faz backup sozinho):
-   `crontab -e` → `0 3 * * *  cd /caminho/arcanex-crm && bash selfhost-kit/backup.sh`.
+4. Conferir o backup diário: o instalador já o agenda no crontab (o Supabase grátis **não** faz
+   backup sozinho). `bash selfhost-kit/scheduled-backup.sh --weekly` passa a semanal e `--off` desliga.
    Os arquivos ficam **na mesma VPS**; copiar para fora é manual. No single-server isso não é
    opcional: o servidor guarda o banco e os anexos, e o backup é a única outra cópia — combine
    com a pessoa para onde ele vai (outro servidor, armazenamento da hospedagem, o computador dela).

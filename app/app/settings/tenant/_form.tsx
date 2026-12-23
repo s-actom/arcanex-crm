@@ -16,12 +16,13 @@ import {
 } from "@/components/ui/select";
 import { updateTenant } from "@/app/actions/settings/updateTenant";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { irAoDesafioDeMfa } from "@/lib/auth/ir-ao-desafio-de-mfa";
 import { IDIOMAS_VISIVEIS } from "@/lib/i18n/registro";
 import { MOEDAS_SERVIDAS, simboloDaMoeda, type MoedaServida } from "@/lib/money";
 import { paisesOferecidos, perfilDoPais } from "@/lib/legal/perfil-do-pais";
 import { tenantSchema, type Locale, type TenantInput } from "@/lib/schemas/settings";
-import { FUSOS_OFERECIDOS } from "@/lib/tempo/fusos";
+import { fusosComAtual } from "@/lib/tempo/fusos";
 
 interface Props {
   initial: TenantInput;
@@ -36,11 +37,12 @@ interface Props {
 }
 
 // A mesma lista de toda tela de fuso — ver `lib/tempo/fusos.ts`.
-const TIMEZONES = FUSOS_OFERECIDOS.map((f) => f.codigo);
 
 export function TenantForm({ initial, onSave, onSaved }: Props) {
   const t = useT();
+  const idioma = useIdioma();
   const [form, setForm] = useState<TenantInput>(initial);
+  const [openedZone] = useState(initial.timezone);
   const [isPending, startTransition] = useTransition();
 
   // O rótulo do nome legal e do número da empresa vem do PERFIL DO PAÍS
@@ -116,7 +118,7 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {TIMEZONES.map((tz) => (
+                {fusosComAtual(openedZone).map((f) => f.codigo).map((tz) => (
                   <SelectItem key={tz} value={tz}>
                     {tz}
                   </SelectItem>
@@ -154,7 +156,7 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
               <SelectContent>
                 {MOEDAS_SERVIDAS.map((moeda) => (
                   <SelectItem key={moeda} value={moeda}>
-                    {moeda} · {simboloDaMoeda(moeda)}
+                    {moeda} · {simboloDaMoeda(moeda, idioma)}
                   </SelectItem>
                 ))}
               </SelectContent>

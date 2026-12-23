@@ -123,7 +123,7 @@ async function alarme(opcoes: {
 
 describe("item 1 — o rodapé depois do mês legal vencido", () => {
   const VENCEU = "O prazo do art. 12.º, n.º 3 do RGPD (um mês) venceu.";
-  const AINDA_HA_FOLGA = "Prazo interno do sistema, mais curto que o prazo legal (RGPD: um mês, art. 12.º, n.º 3).";
+  const AINDA_HA_FOLGA = "Prazo interno do sistema, mais curto do que o prazo legal (RGPD: um mês, art. 12.º, n.º 3).";
 
   it("passado o mês, o rodapé diz que o prazo do art. 12.º, n.º 3 venceu", async () => {
     const { html, text, subject } = await alarme({
@@ -133,7 +133,7 @@ describe("item 1 — o rodapé depois do mês legal vencido", () => {
 
     expect(html).toContain(VENCEU);
     expect(text).toContain(VENCEU);
-    expect(`${subject}\n${html}\n${text}`).not.toContain("mais curto que o prazo legal");
+    expect(`${subject}\n${html}\n${text}`).not.toMatch(/mais curto (do )?que o prazo legal/);
   });
 
   it("ANTES do mês o rodapé continua como era, palavra por palavra", async () => {
@@ -184,7 +184,7 @@ describe("item 1 — o rodapé depois do mês legal vencido", () => {
     try {
       const { text } = await alarme({ country: "XI", recebido: RECEBIDO_HA_MAIS_DE_UM_MES });
 
-      expect(text).toContain("Prazo interno do sistema, mais curto que o prazo legal.");
+      expect(text).toContain("Prazo interno do sistema, mais curto do que o prazo legal.");
       expect(text).not.toMatch(/RGPD|LGPD|venceu/);
     } finally {
       delete PERFIS_DO_PAIS.XI;
@@ -210,10 +210,10 @@ describe("item 2 — o alarme é por IDIOMA do destinatário, não por país", (
     expect(html).toContain('<html lang="pt-PT">');
     expect(html).not.toContain('lang="pt-BR"');
     // Português europeu: desde a #6017 o `pt-PT` tem catálogo próprio, e o
-    // rótulo sai "Aceda:" — "Acesse" é a forma brasileira, que era justamente a
+    // rótulo sai "Aceda a:" — "Acesse" é a forma brasileira, que era justamente a
     // queixa da equipa em Portugal. O texto continua saindo em português (não é
     // um vazamento do espanhol nem da chave crua).
-    expect(text).toContain("Aceda:");
+    expect(text).toContain("Aceda a:");
     expect(text).not.toContain("Acesse:");
   });
 
@@ -235,7 +235,7 @@ describe("item 2 — o alarme é por IDIOMA do destinatário, não por país", (
     // A LEI não é do idioma: continua vindo do país (aqui, o RGPD de Portugal).
     expect(text).toContain("RGPD");
     // Nada de português sobrando no corpo de quem lê espanhol.
-    expect(`${subject}\n${html}\n${text}`).not.toContain("mais curto que o prazo legal");
+    expect(`${subject}\n${html}\n${text}`).not.toMatch(/mais curto (do )?que o prazo legal/);
     expect(text).not.toContain("Ver solicitação no painel");
   });
 

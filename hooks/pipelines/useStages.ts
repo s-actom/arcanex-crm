@@ -38,6 +38,8 @@ export interface PatchDeEtapa {
   name?: string;
   is_won?: boolean;
   is_lost?: boolean;
+  /** Post-sale mark: a won deal stays won in this stage. */
+  keeps_won?: boolean;
   depois_de?: string | null;
   /**
    * Probabilidade de ganho da etapa, 0–100. `null` limpa a calibração — e a
@@ -159,6 +161,9 @@ export function useArquivarEtapa(pipelineId: string) {
         destinoId
           ? `${daEtapa(pipelineId, stageId)}?destino=${encodeURIComponent(destinoId)}`
           : daEtapa(pipelineId, stageId),
+        undefined,
+        // Thousands of deals move in parts, well past the default limit of a write.
+        { timeoutMs: 300_000 },
       ),
     onSettled: reler,
   });

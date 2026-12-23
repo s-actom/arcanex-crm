@@ -888,11 +888,12 @@ export interface ExportPayload {
    * haver mais registros do que os entregues. Lista vazia = nenhuma bateu no
    * teto. Em todo país, junto de `messages_completas` (doc 110, 2A); fora do
    * Brasil é a ressalva que o PDF cita na linha do n.º 3 (o PDF brasileiro não
-   * muda). Entra também a seção cuja PAGINAÇÃO foi interrompida por erro
-   * (#2576): o arquivo sai com o que chegou, e a lista é o que avisa o titular
-   * de que pode haver mais do que o entregue.
+   * muda). A seção que NÃO PÔDE SER LIDA não entra aqui: o pedido falha e é
+   * retentado, nunca sai uma cópia parcial.
    */
   secoes_no_limite?: string[];
+  /** What could not be read, and why. Present only when something is missing. */
+  partes_em_falta?: Array<{ parte: string; motivo: string }>;
   /** O rótulo do documento do titular no país ("CPF", "Documento"). */
   documento_rotulo: string;
   generated_at: string;
@@ -927,6 +928,11 @@ export interface ExportPayload {
   }[];
   /** Módulo `hotelaria` (migration 9636): as reservas do titular nos hotéis da empresa. */
   hotelaria_reservas?: HotelariaReservaRow[];
+  /**
+   * Records that point at the person and that erasure also cleans (migration
+   * 9815). Absent when the person has none, so existing files do not change.
+   */
+  registos_ligados?: Record<string, Record<string, unknown>[]>;
   /** Módulo `hotelaria`: a amostra do PMS em captura, só quando o titular aparece nela. */
   hotelaria_amostras?: HotelariaAmostraRow[];
   lead_field_proposals: LeadFieldProposalRow[];
@@ -1365,7 +1371,69 @@ function cliqueDeAnuncioDoTitular(r: MetaAdsClickDbRow): MetaAdsClickRow {
   };
 }
 
+/** Waits before reading a failed page of messages again. */
+const ESPERAS_DA_PAGINA_MS = [500, 2000];
+
+/** One open notice per request. A notice that cannot be written fails the request. */
+async function avisarCopiaIncompleta(
+  admin: ReturnType<typeof createAdminClient>,
+  organizationId: string,
+  requestId: string,
+  partes: ReadonlyArray<{ parte: string }>,
+): Promise<void> {
+  const { data: aberto, error: erroDaBusca } = await admin
+    .from("agent_inbox_items")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .eq("ref_kind", "lgpd_request")
+    .eq("ref_id", requestId)
+    .eq("status", "open")
+    .limit(1);
+  if (!erroDaBusca && aberto?.length) return;
+  const { error } = await admin.from("agent_inbox_items").insert({
+    organization_id: organizationId,
+    kind: "other",
+    severity: "warn",
+    title: `Cópia de dados incompleta no pedido ${requestId.slice(0, 8)}`,
+    body:
+      `A cópia do pedido ${requestId} saiu sem uma parte (${partes.map((p) => p.parte).join(", ")}). ` +
+      `O ficheiro diz o que falta. Gere o pedido de novo quando a base responder.`,
+    ref_kind: "lgpd_request",
+    ref_id: requestId,
+  });
+  if (error) throw new Error(`export_incomplete_notice_failed: ${error.message}`);
+}
+
+/** A complete copy makes the notice of an earlier attempt untrue. */
+export async function fecharAvisoDeCopiaIncompleta(
+  admin: ReturnType<typeof createAdminClient>,
+  organizationId: string,
+  requestId: string,
+): Promise<void> {
+  const { error } = await admin
+    .from("agent_inbox_items")
+    .update({ status: "resolved", resolved_at: new Date().toISOString() })
+    .eq("organization_id", organizationId)
+    .eq("ref_kind", "lgpd_request")
+    .eq("ref_id", requestId)
+    .eq("status", "open");
+  // A stale warning must not hold back a data subject's complete copy.
+  if (error) {
+    logger.error("[lgpd-export-worker] incomplete copy notice not closed", {
+      request_id: requestId,
+      error: error.message,
+    });
+  }
+}
+
 export async function collectExportData(args: CollectArgs): Promise<ExportPayload> {
+  // A section that cannot be read must not leave as a complete copy: every failure
+  // is recorded, and the request fails (and is retried) at the end.
+  const falhas: string[] = [];
+  const falha = (mensagem: string, contexto: Record<string, unknown>) => {
+    logger.warn(mensagem, contexto);
+    falhas.push(mensagem);
+  };
   const admin = createAdminClient();
   const { organizationId, requestId, externalCustomerId } = args;
   // ANTES do primeiro `return`: o caminho "nenhum dado localizado" também gera
@@ -1384,7 +1452,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .eq("source_metadata->>nuvemshop_customer_id", externalCustomerId)
       .maybeSingle();
     if (error) {
-      logger.warn("[lgpd-export-worker] resolve-by-external failed", {
+      falha("[lgpd-export-worker] resolve-by-external failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -1418,6 +1486,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
   // as dezenove seções seria trocar a ressalva por memória sem teto no worker.
   // Sai em todo país (`corpoDaCopiaCompleta`, doc 110, 2A).
   const secoes_no_limite: string[] = [];
+  const partes_em_falta: Array<{ parte: string; motivo: string }> = [];
   const conferirTeto = (secao: string, linhas: readonly unknown[] | null, teto: number) => {
     if ((linhas?.length ?? 0) >= teto && !secoes_no_limite.includes(secao)) secoes_no_limite.push(secao);
   };
@@ -1436,7 +1505,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .eq("id", contactId)
       .maybeSingle();
     if (error) {
-      logger.warn("[lgpd-export-worker] contact load failed", {
+      falha("[lgpd-export-worker] contact load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -1467,13 +1536,13 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
           .eq("organization_id", organizationId)
           .in("id", versaoIds);
         if (versoesErr) {
-          logger.warn("[lgpd-export-worker] roteiros load failed", { request_id: requestId, error: versoesErr.message });
+          falha("[lgpd-export-worker] roteiros load failed", { request_id: requestId, error: versoesErr.message });
         }
         const porId = new Map((versoes ?? []).map((v) => [v.id as string, v.graph]));
         for (const id of versaoIds) grafos.push(porId.get(id)); // o mais recente primeiro
       }
       if (inscricoesErr) {
-        logger.warn("[lgpd-export-worker] roteiros load failed", {
+        falha("[lgpd-export-worker] roteiros load failed", {
           request_id: requestId,
           error: inscricoesErr.message,
         });
@@ -1524,7 +1593,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .eq("contact_id", contactId)
       .order("created_at", { ascending: true });
     if (error) {
-      logger.warn("[lgpd-export-worker] contact phones load failed", {
+      falha("[lgpd-export-worker] contact phones load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -1555,7 +1624,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .eq("contact_id", contactId)
       .order("criado_em", { ascending: true });
     if (error) {
-      logger.warn("[lgpd-export-worker] contact identities load failed", {
+      falha("[lgpd-export-worker] contact identities load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -1597,7 +1666,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("last_message_at", { ascending: false, nullsFirst: false })
       .limit(500);
     if (error) {
-      logger.warn("[lgpd-export-worker] conversations load failed", {
+      falha("[lgpd-export-worker] conversations load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -1654,7 +1723,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .eq("organization_id", organizationId)
       .eq("contact_id", contactId);
     if (countErr) {
-      logger.warn("[lgpd-export-worker] messages count failed", {
+      falha("[lgpd-export-worker] messages count failed", {
         request_id: requestId,
         error: countErr.message,
       });
@@ -1670,7 +1739,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("created_at", { ascending: false })
       .limit(RECENT_MESSAGES_LIMIT);
     if (error) {
-      logger.warn("[lgpd-export-worker] messages recent load failed", {
+      falha("[lgpd-export-worker] messages recent load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -1683,29 +1752,37 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     // exatamente o defeito da issue #2340.
     const completas: MessageRow[] = [];
     for (let de = 0; ; de += MENSAGENS_POR_PAGINA) {
-      const { data, error } = await admin
-        .from("messages")
-        .select(
-          "id, conversation_id, direction, type, status, body, media_url, media_derived_text, sent_at, created_at",
-        )
-        .eq("organization_id", organizationId)
-        .eq("contact_id", contactId)
-        .order("created_at", { ascending: false })
-        .range(de, de + MENSAGENS_POR_PAGINA - 1);
+      const lerPagina = () =>
+        admin
+          .from("messages")
+          .select(
+            "id, conversation_id, direction, type, status, body, media_url, media_derived_text, sent_at, created_at",
+          )
+          .eq("organization_id", organizationId)
+          .eq("contact_id", contactId)
+          .order("created_at", { ascending: false })
+          .range(de, de + MENSAGENS_POR_PAGINA - 1);
+      let { data, error } = await lerPagina();
+      for (const espera of ESPERAS_DA_PAGINA_MS) {
+        if (!error) break;
+        await new Promise((r) => setTimeout(r, espera));
+        ({ data, error } = await lerPagina());
+      }
       if (error) {
+        // A legal request cannot be held back by one page: the file leaves with
+        // what was read, and says so (here, in `secoes_no_limite`, and to the admins).
         logger.warn("[lgpd-export-worker] messages completas load failed", {
           request_id: requestId,
           error: error.message,
         });
-        // Página falhou NO MEIO da paginação (#2576): o arquivo sai com as
-        // mensagens até aqui, e sem esta linha o titular receberia um arquivo
-        // PARCIAL calado — sem dizer que pode haver mais. Registrar a seção
-        // como incompleta é o que `secoes_no_limite` existe para; falhar o
-        // pedido inteiro trocaria um aviso por uma tentativa de novo que leria
-        // a mesma página que acabou de falhar.
-        if (!secoes_no_limite.includes("messages_completas")) {
-          secoes_no_limite.push("messages_completas");
-        }
+        secoes_no_limite.push("messages_completas");
+        partes_em_falta.push({
+          parte: "messages_completas",
+          motivo:
+            `Parte das mensagens (das mais antigas) não pôde ser lida da base em ` +
+            `${ESPERAS_DA_PAGINA_MS.length + 1} tentativas. Este ficheiro traz ` +
+            `${completas.length} de ${messages_count_total}.`,
+        });
         break;
       }
       const linhas = data ?? [];
@@ -1726,7 +1803,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("created_at", { ascending: false })
       .limit(200);
     if (error) {
-      logger.warn("[lgpd-export-worker] leads load failed", {
+      falha("[lgpd-export-worker] leads load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -1750,7 +1827,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("created_at", { ascending: true })
       .limit(500);
     if (error) {
-      logger.warn("[lgpd-export-worker] lead attachments load failed", {
+      falha("[lgpd-export-worker] lead attachments load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -1977,7 +2054,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     }
     const { data, error } = await q;
     if (error) {
-      logger.warn("[lgpd-export-worker] orders load failed", {
+      falha("[lgpd-export-worker] orders load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -2006,7 +2083,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("performed_at", { ascending: false })
       .limit(500);
     if (error) {
-      logger.warn("[lgpd-export-worker] activities load failed", {
+      falha("[lgpd-export-worker] activities load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -2039,7 +2116,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("comment_created_at", { ascending: false, nullsFirst: false })
       .limit(500);
     if (error) {
-      logger.warn("[lgpd-export-worker] channel_comments load failed", {
+      falha("[lgpd-export-worker] channel_comments load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -2060,7 +2137,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("created_at", { ascending: false })
       .limit(500);
     if (error) {
-      logger.warn("[lgpd-export-worker] checkpoints load failed", {
+      falha("[lgpd-export-worker] checkpoints load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -2084,7 +2161,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("created_at", { ascending: false })
       .limit(500);
     if (pedidos.error) {
-      logger.warn("[lgpd-export-worker] mcp_oauth_pedidos load failed", { request_id: requestId, error: pedidos.error.message });
+      falha("[lgpd-export-worker] mcp_oauth_pedidos load failed", { request_id: requestId, error: pedidos.error.message });
     } else if (pedidos.data) {
       conferirTeto("mcp_pedidos_de_acesso", pedidos.data, 500);
       mcpPedidos = (pedidos.data as Array<Record<string, unknown>>).map((l) => ({
@@ -2102,7 +2179,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .eq("contact_id", contactId)
       .limit(500);
     if (acessos.error) {
-      logger.warn("[lgpd-export-worker] contato_mcp_credenciais load failed", { request_id: requestId, error: acessos.error.message });
+      falha("[lgpd-export-worker] contato_mcp_credenciais load failed", { request_id: requestId, error: acessos.error.message });
     } else if (acessos.data) {
       conferirTeto("mcp_acessos", acessos.data, 500);
       mcpAcessos = (acessos.data as Array<Record<string, unknown>>).map((l) => ({
@@ -2135,7 +2212,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("starts_at", { ascending: false })
       .limit(500);
     if (error) {
-      logger.warn("[lgpd-export-worker] appointments load failed", {
+      falha("[lgpd-export-worker] appointments load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -2193,7 +2270,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     // sem registrar falha. Instalado, a leitura acontece mesmo com o módulo
     // suspenso: o titular tem direito ao que já está gravado.
     if (error && error.code !== "42P01" && error.code !== "PGRST205") {
-      logger.warn("[lgpd-export-worker] sales load failed", {
+      falha("[lgpd-export-worker] sales load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -2219,7 +2296,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("created_at", { ascending: false })
       .limit(500);
     if (error) {
-      logger.warn("[lgpd-export-worker] proposals load failed", {
+      falha("[lgpd-export-worker] proposals load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -2294,7 +2371,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("due_date", { ascending: false })
       .limit(500);
     if (error) {
-      logger.warn("[lgpd-export-worker] tasks load failed", {
+      falha("[lgpd-export-worker] tasks load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -2315,7 +2392,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("scheduled_at", { ascending: false })
       .limit(500);
     if (error) {
-      logger.warn("[lgpd-export-worker] scheduled messages load failed", {
+      falha("[lgpd-export-worker] scheduled messages load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -2338,7 +2415,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("data", { ascending: false })
       .limit(500);
     if (error) {
-      logger.warn("[lgpd-export-worker] vendas registradas load failed", {
+      falha("[lgpd-export-worker] vendas registradas load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -2365,13 +2442,61 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("started_at", { ascending: false })
       .limit(500);
     if (error) {
-      logger.warn("[lgpd-export-worker] voice calls load failed", {
+      falha("[lgpd-export-worker] voice calls load failed", {
         request_id: requestId,
         error: error.message,
       });
     } else if (data) {
       conferirTeto("voice_calls", data, 500);
       voice_calls = data as VoiceCallRow[];
+    }
+  }
+
+  // Calls logged before the record existed have no `contact_id`. Erasure reaches
+  // them by number, so access delivers them by the same rule: a number that
+  // another record also holds is not only this person's.
+  if (contactId) {
+    const numeros = [
+      ...new Set(
+        [contact?.phone_number, ...telefonesExtras.map((t) => t.phone_number)]
+          .flatMap((n) => (n ? phoneLookupVariants(n) : []))
+          .flatMap((n) => [n.replace(/\D/g, ""), `+${n.replace(/\D/g, "")}`]),
+      ),
+    ];
+    if (numeros.length > 0) {
+      const { data: outros, error: erroDosOutros } = await admin
+        .from("contacts")
+        .select("id, phone_number")
+        .eq("organization_id", organizationId)
+        .eq("is_anonymized", false)
+        .in("phone_number", numeros);
+      const partilhados = new Set(
+        (outros ?? [])
+          .filter((c) => c.id !== contactId)
+          .map((c) => String(c.phone_number).replace(/\D/g, "")),
+      );
+      const soDele = numeros.filter((n) => !partilhados.has(n.replace(/\D/g, "")));
+      const { data, error } = soDele.length
+        ? await admin
+            .from("voice_calls")
+            .select(
+              "id, direction, peer_phone, status, end_reason, started_at, answered_at, ended_at, duration_ms",
+            )
+            .eq("organization_id", organizationId)
+            .is("contact_id", null)
+            .is("lead_id", null)
+            .in("peer_phone", soDele)
+            .limit(500)
+        : { data: [], error: null };
+      if (erroDosOutros || error) {
+        falha("[lgpd-export-worker] unlinked calls load failed", {
+          request_id: requestId,
+          error: (erroDosOutros ?? error)?.message,
+        });
+      } else if (data) {
+        conferirTeto("voice_calls", data, 500);
+        voice_calls = [...voice_calls, ...(data as VoiceCallRow[])];
+      }
     }
   }
 
@@ -2388,7 +2513,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("created_at", { ascending: false })
       .limit(500);
     if (error) {
-      logger.warn("[lgpd-export-worker] campaign recipients load failed", {
+      falha("[lgpd-export-worker] campaign recipients load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -2409,7 +2534,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("created_at", { ascending: false })
       .limit(100);
     if (error) {
-      logger.warn("[lgpd-export-worker] campaign suppressions load failed", {
+      falha("[lgpd-export-worker] campaign suppressions load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -2434,7 +2559,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("created_at", { ascending: false })
       .limit(500);
     if (error) {
-      logger.warn("[lgpd-export-worker] channel session groups load failed", {
+      falha("[lgpd-export-worker] channel session groups load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -2475,7 +2600,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("created_at", { ascending: false })
       .limit(RECENT_MESSAGES_LIMIT);
     if (error) {
-      logger.warn("[lgpd-export-worker] group messages load failed", {
+      falha("[lgpd-export-worker] group messages load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -2512,7 +2637,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("received_at", { ascending: false })
       .limit(500);
     if (error) {
-      logger.warn("[lgpd-export-worker] webhook captures load failed", {
+      falha("[lgpd-export-worker] webhook captures load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -2612,7 +2737,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("created_at", { ascending: false })
       .limit(AUDIT_LIMIT);
     if (error) {
-      logger.warn("[lgpd-export-worker] audit load failed", {
+      falha("[lgpd-export-worker] audit load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -2763,7 +2888,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
         .order("id")
         .range(offset, offset + pageSize - 1);
       if (error) {
-        logger.warn("[lgpd-export-worker] case conversation refs load failed", {
+        falha("[lgpd-export-worker] case conversation refs load failed", {
           request_id: requestId,
           error: error.message,
         });
@@ -2784,7 +2909,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
           .order("id")
           .range(offset, offset + pageSize - 1);
         if (error) {
-          logger.warn("[lgpd-export-worker] cases load failed", {
+          falha("[lgpd-export-worker] cases load failed", {
             request_id: requestId,
             error: error.message,
           });
@@ -2808,7 +2933,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
           .order("id")
           .range(offset, offset + pageSize - 1);
         if (error) {
-          logger.warn("[lgpd-export-worker] case events load failed", {
+          falha("[lgpd-export-worker] case events load failed", {
             request_id: requestId,
             error: error.message,
           });
@@ -2829,7 +2954,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .order("aberta_em", { ascending: false })
       .limit(500);
     if (error) {
-      logger.warn("[lgpd-export-worker] demandas load failed", {
+      falha("[lgpd-export-worker] demandas load failed", {
         request_id: requestId,
         error: error.message,
       });
@@ -2850,7 +2975,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
         .order("id")
         .range(offset, offset + pageSize - 1);
       if (erro) {
-        logger.warn("[lgpd-export-worker] case chat messages load failed", {
+        falha("[lgpd-export-worker] case chat messages load failed", {
           request_id: requestId,
           error: erro.message,
         });
@@ -2875,7 +3000,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
         .order("id")
         .range(offset, offset + pageSize - 1);
       if (erro) {
-        logger.warn("[lgpd-export-worker] passagens load failed", {
+        falha("[lgpd-export-worker] passagens load failed", {
           request_id: requestId,
           error: erro.message,
         });
@@ -2946,7 +3071,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
           .order("id")
           .range(offset, offset + pageSize - 1);
         if (erro) {
-          logger.warn("[lgpd-export-worker] avisos de caso load failed", {
+          falha("[lgpd-export-worker] avisos de caso load failed", {
             request_id: requestId,
             error: erro.message,
           });
@@ -2975,7 +3100,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
         .order("id")
         .range(offset, offset + pageSize - 1);
       if (error) {
-        logger.warn("[lgpd-export-worker] meeting references load failed", {
+        falha("[lgpd-export-worker] meeting references load failed", {
           request_id: requestId,
         });
         break;
@@ -2993,7 +3118,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
         .order("id")
         .range(offset, offset + pageSize - 1);
       if (error) {
-        logger.warn("[lgpd-export-worker] meeting deliveries load failed", {
+        falha("[lgpd-export-worker] meeting deliveries load failed", {
           request_id: requestId,
         });
         break;
@@ -3025,7 +3150,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
           .order("id")
           .range(offset, offset + pageSize - 1);
         if (error) {
-          logger.warn("[lgpd-export-worker] appointment notices load failed", {
+          falha("[lgpd-export-worker] appointment notices load failed", {
             request_id: requestId,
           });
           break;
@@ -3045,6 +3170,61 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     }
   }
 
+  // What erasure cleans, access delivers. No ids are selected: the file is for the
+  // person, and the columns are only what says something about them.
+  const registos_ligados: NonNullable<ExportPayload["registos_ligados"]> = {};
+  const juntar = (
+    secao: string,
+    { data, error }: { data: unknown; error: { code?: string; message: string } | null },
+  ) => {
+    // 42P01/PGRST205: optional module not installed here.
+    if (error && error.code !== "42P01" && error.code !== "PGRST205") {
+      throw new Error(`linked_records_load_failed: ${secao}: ${error.message}`);
+    }
+    const linhas = (data ?? []) as Record<string, unknown>[];
+    if (linhas.length === 0) return;
+    conferirTeto(secao, linhas, 500);
+    registos_ligados[secao] = [...(registos_ligados[secao] ?? []), ...linhas];
+  };
+  if (contactId) {
+    juntar("stage_transitions", await admin.from("lead_state_transitions")
+      .select("from_stage, to_stage, reason, created_at")
+      .eq("organization_id", organizationId).eq("contact_id", contactId).limit(500));
+    juntar("ad_clicks", await admin.from("google_ads_click_refs")
+      .select("gclid, gbraid, wbraid, query_raw, created_at, matched_at")
+      .eq("organization_id", organizationId).eq("contact_id", contactId).limit(500));
+    juntar("privacy_requests", await admin.from("lgpd_requests")
+      .select("request_type, source, status, received_at, completed_at")
+      .eq("organization_id", organizationId).eq("contact_id", contactId).limit(500));
+  }
+  if (leadIds.length > 0) {
+    juntar("deal_links", await admin.from("crm_lead_links")
+      .select("target_kind, link_kind, metadata, created_at")
+      .eq("organization_id", organizationId).in("lead_id", leadIds).limit(500));
+    juntar("reactivations", await admin.from("crm_lead_reactivations")
+      .select("status, draft, proposed_at, decided_at")
+      .eq("organization_id", organizationId).in("lead_id", leadIds).limit(500));
+    juntar("deal_scores", await admin.from("crm_lead_scores")
+      .select("ai_probability, ai_probability_reason, ai_probability_evidence, ai_probability_at")
+      .eq("organization_id", organizationId).in("lead_id", leadIds).limit(500));
+    juntar("recurring_entries", await admin.from("recurring_entries")
+      .select("name, amount_cents, currency, day_of_month, ends_on, created_at")
+      .eq("organization_id", organizationId).in("crm_lead_id", leadIds).limit(500));
+  }
+  for (const [coluna, valor] of [["email", contact?.email], ["phone", contact?.phone_number]] as const) {
+    if (!valor || registos_ligados.companies) continue;
+    juntar("companies", await admin.from("companies")
+      .select("legal_name, trade_name, cnpj, street, number, city, state, zip_code, email, phone")
+      .eq("organization_id", organizationId).eq(coluna, valor).limit(500));
+  }
+
+  if (falhas.length > 0) {
+    throw new Error(`export_sections_failed: ${falhas.join("; ")}`);
+  }
+  if (partes_em_falta.length > 0) {
+    await avisarCopiaIncompleta(admin, organizationId, requestId, partes_em_falta);
+  }
+
   return {
     request_id: requestId,
     organization_id: organizationId,
@@ -3055,6 +3235,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     ...foraDoBrasil(perfil, controlador),
     ...blocoArt15(perfil, controlador, decisoes_automatizadas),
     ...corpoDaCopiaCompleta(messages_completas, secoes_no_limite),
+    ...(partes_em_falta.length > 0 ? { partes_em_falta } : {}),
     documento_rotulo: perfil.documento.rotulo,
     generated_at: new Date().toISOString(),
     no_local_footprint:
@@ -3077,6 +3258,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     ...(amigoInstalado ? { amigo_vinculos } : {}),
     ...feegow,
     ...(hotelariaInstalada ? { hotelaria_reservas, hotelaria_amostras } : {}),
+    ...(Object.keys(registos_ligados).length > 0 ? { registos_ligados } : {}),
     orders,
     activities,
     ...(channel_comments.length > 0 ? { channel_comments } : {}),

@@ -17,8 +17,18 @@ vi.mock("@/lib/auth/server", async (importOriginal) => {
 });
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/auth/poder-de-plataforma", () => ({ agindoPeloPoderDePlataforma: vi.fn(async () => false) }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
-const deps = vi.hoisted(() => ({ update: vi.fn(), audit: vi.fn() }));
+const deps = vi.hoisted(() => ({
+  update: vi.fn(),
+  audit: vi.fn(),
+  events: [] as string[],
+  endError: null as null | { message: string },
+}));
+vi.mock("@/lib/auth/dispositivo-confiavel", () => ({ esquecerDispositivosConfiaveis: vi.fn(async () => undefined) }));
+vi.mock("@/lib/notifications/encerrar-push-de-todos-os-aparelhos", () => ({
+  encerrarPushDeTodosOsAparelhos: vi.fn(async () => void deps.events.push("push")),
+}));
 vi.mock("@/lib/audit", () => ({ audit: deps.audit }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -32,7 +42,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
-import { definirExigenciaDeMfa } from "./politicaDeMfa";
+import { definirExigenciaDeMfa, desativarMfaDaConta } from "./politicaDeMfa";
 
 function preparar({ temFator, aal }: { temFator: boolean; aal: "aal1" | "aal2" }): void {
   vi.mocked(loadAuthUser).mockResolvedValue({ id: "eu", is_platform_admin: false } as never);
@@ -79,5 +89,44 @@ describe("definirExigenciaDeMfa", () => {
     preparar({ temFator: false, aal: "aal1" });
     expect(await definirExigenciaDeMfa(true)).toEqual({ ok: true });
     expect(deps.update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("desativarMfaDaConta", () => {
+  beforeEach(() => {
+    deps.events.length = 0;
+    deps.endError = null;
+    preparar({ temFator: true, aal: "aal2" });
+    vi.mocked(createClient).mockResolvedValue({
+      rpc: async (name: string) => {
+        if (name === "fn_end_other_sessions") {
+          if (!deps.endError) deps.events.push("sessions");
+          return { data: 1, error: deps.endError };
+        }
+        return { data: false, error: null };
+      },
+      auth: {
+        getUser: async () => ({
+          data: { user: { id: "eu", factors: [{ id: "f1", factor_type: "totp", status: "verified" }] } },
+          error: null,
+        }),
+        mfa: {
+          getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: "aal2" }, error: null }),
+          listFactors: async () => ({ data: { all: [{ id: "f1", factor_type: "totp" }] }, error: null }),
+          unenroll: async () => (deps.events.push("factor"), { error: null }),
+        },
+      },
+    } as never);
+  });
+
+  it("ends the other sessions before the factor goes", async () => {
+    expect(await desativarMfaDaConta()).toEqual({ ok: true });
+    expect(deps.events).toEqual(["sessions", "push", "factor"]);
+  });
+
+  it("keeps the factor when the other sessions cannot be ended", async () => {
+    deps.endError = { message: "upstream" };
+    expect(await desativarMfaDaConta()).toMatchObject({ ok: false });
+    expect(deps.events).toEqual([]);
   });
 });

@@ -34,7 +34,12 @@ import { InboxFilters, type InboxFiltersValue, type InboxTab } from "./InboxFilt
 import { ChatThread } from "./ChatThread";
 import { Composer, type ComposerHandle, type RascunhoDoComposer } from "./Composer";
 import { ConversationHeader } from "./ConversationHeader";
-import { BotaoIniciarConversa } from "./PainelIniciarConversa";
+import {
+  BotaoIniciarConversa,
+  IniciarConversaDialog,
+  NovaConversaNoCelular,
+} from "./PainelIniciarConversa";
+import { useAlturaCurta } from "@/hooks/ui/useAlturaCurta";
 import { RetentionNotice } from "./RetentionNotice";
 import { AvisoDeRitmo } from "./AvisoDeRitmo";
 import { VagaDoAssistente } from "@/components/assistente-gerencial/VagaDoAssistente";
@@ -55,8 +60,6 @@ import { OpenConversationProvider } from "@/hooks/notifications/OpenConversation
 import {
   CaretLeft,
   ChatCircle,
-  ClockCounterClockwise,
-  Hourglass,
   IdentificationCard,
   MagnifyingGlass,
   X,
@@ -516,7 +519,8 @@ function InboxNoEscopo({
   const botaoBuscaRef = useRef<HTMLButtonElement | null>(null);
   const fecharBusca = useCallback(() => {
     setBusca(null);
-    botaoBuscaRef.current?.focus();
+    // Phone lying down: the search button is not on the bar; the menu that opened the search is.
+    (botaoBuscaRef.current ?? document.querySelector<HTMLElement>('[data-testid="menu-de-acoes"]'))?.focus();
   }, []);
   /**
    * A mensagem escolhida para responder "em cima".
@@ -559,6 +563,10 @@ function InboxNoEscopo({
   // contato novo para depois da primeira página e o atendente não o via. Lida
   // num efeito (nunca no `useState`), para o primeiro paint do servidor e do
   // navegador baterem.
+  const alturaCurta = useAlturaCurta();
+  // One dialog for every door: its state must not move with the button.
+  const [iniciarAberto, setIniciarAberto] = useState(false);
+  const abrirNovaConversa = () => setIniciarAberto(true);
   const [ordemDaFila, setOrdemDaFila] = useState<"recentes" | "espera">("espera");
   useEffect(() => {
     try {
@@ -1289,9 +1297,14 @@ function InboxNoEscopo({
             e pisaria a altura antes de acertar): a régua é a mesma do
             cabeçalho da conversa, `(max-height: 600px) and (pointer: coarse)`.
             Com ponteiro fino (notebook de janela baixa) nada muda. */}
-        <div className="shrink-0 [@media(max-height:600px)_and_(pointer:coarse)]:max-h-[45%] [@media(max-height:600px)_and_(pointer:coarse)]:overflow-y-auto">
+        <div className="@container shrink-0 [@media(max-height:600px)_and_(pointer:coarse)]:max-h-[45%] [@media(max-height:600px)_and_(pointer:coarse)]:overflow-y-auto">
+        {/* A lying phone has no height for a strip of its own: the command
+            moves into the search row there. */}
+        {!alturaCurta && <BotaoIniciarConversa aoAbrir={abrirNovaConversa} />}
         <InboxFilters
-          acaoDaBusca={<BotaoIniciarConversa />}
+          acaoDaBusca={
+            alturaCurta ? <BotaoIniciarConversa naLinhaDaBusca aoAbrir={abrirNovaConversa} /> : undefined
+          }
           value={filterValue}
           onChange={setFilterValue}
           filas={filasDaOrganizacao?.data ?? []}
@@ -1320,56 +1333,42 @@ function InboxNoEscopo({
         )}
         {filterValue.tab === "unassigned" && (
           <div
-            className="@container flex flex-nowrap items-center gap-1 border-b border-border px-3 py-px text-xs"
+            className="flex flex-wrap items-center gap-x-1 gap-y-3 border-b border-border px-3 py-1.5 text-xs"
             role="group"
             aria-label={t("Ordem da fila")}
             data-testid="ordem-da-fila"
           >
-            {/* AUDITORIA DE DESIGN (G2): numa linha só, e o rótulo "Ordem:" sai
-                da vista — o próprio grupo já se chama "Ordem da fila" para o
-                leitor de tela, e o texto "mr-1" gastava a largura que faltava
-                na coluna de 272 px.
-
-                Os dois rótulos juntos medem ~300 px e não cabem em 272 px: a
-                opção ATIVA mostra o texto inteiro e a outra vira ícone (o nome
-                acessível e a dica continuam inteiros, via `aria-label`/`title`).
-                Em contêiner com ≥ 21rem (336 px) — hoje a coluna vai até 300 px,
-                então é a régua para quando a lista tiver mais espaço — os dois
-                textos aparecem. */}
-            <span className="sr-only">{t("Ordem:")}</span>
+            <span className="text-text-muted">{t("Ordem:")}</span>
             {(
               [
-                ["recentes", t("Mais recentes"), ClockCounterClockwise],
-                ["espera", t("Esperando há mais tempo"), Hourglass],
+                ["recentes", t("Mais recentes")],
+                ["espera", t("Esperando há mais tempo")],
               ] as const
-            ).map(([valor, rotulo, Icone]) => (
+            ).map(([valor, rotulo]) => (
               <button
                 key={valor}
                 type="button"
                 aria-pressed={ordemDaFila === valor}
-                aria-label={rotulo}
-                title={rotulo}
                 data-testid={`ordem-da-fila-${valor}`}
                 onClick={() => escolherOrdemDaFila(valor)}
                 className={cn(
-                  // Mesma altura dos chips "Não lidos"/"Grupos" (32 px); o
-                  // rótulo nunca quebra de linha.
-                  "inline-flex h-8 min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 transition-colors",
+                  // Mesma altura de toque dos chips "Não lidos"/"Grupos" (32 px);
+                  // o rótulo não quebra — quem quebra é a faixa, entre os botões.
+                  "ds-alvo-44 h-8 shrink-0 whitespace-nowrap rounded-full px-3 transition-colors",
                   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                   ordemDaFila === valor
                     ? "bg-accent-soft font-medium text-accent"
                     : "text-text-muted hover:bg-surface-elevated hover:text-text",
                 )}
               >
-                <Icone size={14} aria-hidden />
-                <span className={ordemDaFila === valor ? undefined : "hidden @[21rem]:inline"}>
-                  {rotulo}
-                </span>
+                {rotulo}
               </button>
             ))}
           </div>
         )}
         </div>
+        <NovaConversaNoCelular aoAbrir={abrirNovaConversa} />
+        <IniciarConversaDialog open={iniciarAberto} onOpenChange={setIniciarAberto} />
         <div className="min-h-0 flex-1 overflow-hidden">
           <ConversationList
             listQuery={listQ}
@@ -1525,6 +1524,7 @@ function InboxNoEscopo({
                 <input
                   type="search"
                   autoFocus
+                  data-busca-na-conversa
                   className="min-w-0 flex-1 bg-transparent py-1 text-base outline-hidden placeholder:text-muted-foreground md:text-sm"
                   aria-label={t("Buscar nas mensagens carregadas")}
                   placeholder={t("Buscar nas mensagens carregadas")}

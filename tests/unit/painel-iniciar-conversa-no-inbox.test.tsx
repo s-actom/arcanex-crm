@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -59,7 +60,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import type { ChannelSession } from "@/hooks/channels/useChannelSessions";
-import { BotaoIniciarConversa } from "@/components/inbox/PainelIniciarConversa";
+import { BotaoIniciarConversa, IniciarConversaDialog } from "@/components/inbox/PainelIniciarConversa";
 import { ApiError } from "@/lib/api/types";
 
 const fetchMock = vi.fn();
@@ -113,11 +114,22 @@ function lerCanaisE(canais: ChannelSession[], contatos: ReturnType<typeof contat
   });
 }
 
+/** The button and the dialog, wired as `InboxLayout` wires them. */
+function PortaEJanela() {
+  const [aberto, setAberto] = useState(false);
+  return (
+    <>
+      <BotaoIniciarConversa aoAbrir={() => setAberto(true)} />
+      <IniciarConversaDialog open={aberto} onOpenChange={setAberto} />
+    </>
+  );
+}
+
 function montar() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <BotaoIniciarConversa />
+      <PortaEJanela />
     </QueryClientProvider>,
   );
 }

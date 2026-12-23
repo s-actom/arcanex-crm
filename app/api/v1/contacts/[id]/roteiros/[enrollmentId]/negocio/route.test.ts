@@ -21,6 +21,7 @@ vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: deps.suporte 
 vi.mock("@/lib/audit", () => ({ audit: deps.audit }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: deps.client }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: deps.modulo }));
 
 import { POST } from "./route";

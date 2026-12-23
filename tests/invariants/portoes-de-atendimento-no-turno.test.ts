@@ -12,6 +12,7 @@ import type * as Queue from "@/lib/agent-engine/queue/queue";
 import type * as Fronteira from "@/lib/atendimento/fronteira-server";
 import type { LogFields, Logger } from "@/lib/agent-engine/obs/logger";
 import type { ChannelSendResult } from "@/lib/agent-engine/channel-adapter";
+import { detectHumanHandoffRequest } from "@/lib/agent-engine/agent/human-handoff";
 
 /**
  * O AGENTE ATENDE ESTA MENSAGEM, AGORA? — o que o turno pergunta antes de chamar
@@ -748,13 +749,19 @@ describe("quem pede uma pessoa ou pede para parar", () => {
   });
 
   it("a palavra de passagem da tela passa a conversa, sem diferença de maiúscula", async () => {
+    expect(detectHumanHandoffRequest("isso é assunto da GERÊNCIA"), "only the configured word may catch it").toBe(false);
     await publicar({ palavrasDePassagem: ["Gerência"] });
-    await esperaPedido(await responder("chama a GERÊNCIA"), "requested_human");
+    await esperaPedido(await responder("isso é assunto da GERÊNCIA"), "requested_human");
   });
 
   it("a mesma frase sem a palavra na tela é atendida pelo modelo", async () => {
     await publicar(semPalavras);
-    await esperaAtendimento(await responder("chama a GERÊNCIA"));
+    await esperaAtendimento(await responder("isso é assunto da GERÊNCIA"));
+  });
+
+  it("calling the management is a request by itself, with no word on the screen", async () => {
+    await publicar(semPalavras);
+    await esperaPedido(await responder("chama a GERÊNCIA"), "requested_human");
   });
 
   // Até a #6390 a palavra da tela valia dentro de um menu. Pelo doc 520 ela passou a ficar sob a
@@ -768,7 +775,7 @@ describe("quem pede uma pessoa ou pede para parar", () => {
   it.each([
     ["pessoa", PESSOA],
     ["parar", PARAR],
-    ["palavra da tela", "chama a gerência"],
+    ["palavra da tela", "isso é assunto da gerência"],
   ] as const)("no teste da tela, o pedido (%s) é respondido pelo modelo e ninguém é chamado", async (_nome, corpo) => {
     const versao = await publicar({ palavrasDePassagem: ["gerência"] });
     const previa = await testarNaTela(versao, corpo);

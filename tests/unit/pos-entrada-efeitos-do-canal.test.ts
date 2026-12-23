@@ -440,7 +440,6 @@ describe("opt-out", () => {
     "esse zap nao para de mandar msg",
     "ela nao para de me mandar msg",
     "Não para de me mandar mensagem por favor",
-    "Meu marido pediu pra parar de mandar mensagem",
     "ele não para de mandar mensagem",
     "minha sogra não para de mandar mensagem",
     "o cliente não para de mandar mensagem pra gente",
@@ -461,6 +460,12 @@ describe("opt-out", () => {
       is_blocked: true,
       blocked_reason: "stop_keyword",
     });
+  });
+
+  // A third party is a doubt, not a block: a person decides (`lib/opt-out/revisao.ts`).
+  it("a relative's request does not block on its own", async () => {
+    await rodar({ texto: "Meu marido pediu pra parar de mandar mensagem" });
+    expect(sequencia).not.toContain("update:contacts");
   });
 
   it("mensagem sem texto não bloqueia ninguém", async () => {

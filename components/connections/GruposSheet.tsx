@@ -485,7 +485,7 @@ export function GruposSheet({
 
           {progresso && (
             <p className="text-xs text-muted-foreground" role="status">
-              {progresso.acao === "ligar" ? t("Ligando") : t("Desligando")} {progresso.atual}{" "}
+              {progresso.acao === "ligar" ? t("Ativando") : t("Desligando")} {progresso.atual}{" "}
               {t("de")} {progresso.total}
             </p>
           )}

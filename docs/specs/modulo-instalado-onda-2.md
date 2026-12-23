@@ -46,25 +46,27 @@ Uma linha por módulo instalado: nome, estado (`ativo` | `suspenso`), quem insta
 
 ### 3. A reaplicação nas atualizações — dois comandos, de propósito
 
-O kit aplica o `baseline.sql` **sem transação única** (`psql -f`, medido em `_common.sh`), e trata
-como falha toda linha `ERROR` que não esteja na lista de erros benignos (`already exists` e afins).
-Isso decide o desenho:
+O kit aplica o `baseline.sql` **numa só transação** e só grava depois de conferir. Quem o aplica à
+mão, com `psql -f`, confirma comando a comando. O desenho serve os dois:
 
 - **Comando A** — para cada módulo instalado, chama a provisionadora dentro de um bloco que
-  captura a falha, marca o módulo `suspenso` com a mensagem original, e **não relança**. Como o
-  comando se confirma sozinho, a marca de suspensão **persiste**.
-- **Comando B** — se há módulo suspenso, levanta um `ERROR` com texto próprio, que não casa com
-  nenhum erro benigno. O `update.sh` já coleta esse tipo de linha e avisa o operador: a
-  atualização **não diz que deu certo**.
+  captura a falha, marca o módulo `suspenso` com a mensagem original, e **não relança**. A marca de
+  suspensão **persiste** com o resto do que for gravado.
+- **Comando B** — se há módulo suspenso, diz. Fora do kit, levanta um `ERROR` com texto próprio.
+  Dentro da transação do kit (`arcanex.transacao_unica = on`) um `ERROR` desfaria a marca e a
+  atualização inteira por causa de um módulo opcional: ali é um aviso, e o kit lê
+  `modulos_instalados.motivo_suspensao` e mostra o motivo no ecrã.
 
-Se fosse um comando só, relançar o erro desfaria a marca de suspensão junto; e não relançar
-deixaria o kit dizer "banco atualizado". Dois comandos resolvem as duas coisas sem mexer no kit.
+Um módulo que falha fica desligado, com o motivo à vista, e não impede a atualização do CRM.
 
 **Disputa de trava não suspende.** Se a provisionadora falha por `deadlock detected`,
 `could not serialize access` ou `could not obtain lock` — o app no ar disputando a tabela —, o
 comando A relança em vez de marcar. A passada inteira se desfaz, e o texto do Postgres é
 exatamente o que o `_common.sh` reconhece como disputa: o kit aplica de novo. Suspender ali
 tiraria do ar um módulo que só precisava esperar.
+
+**Falta de memória ou de disco também não suspende** (classe 53 do SQLSTATE): é o servidor que
+está no limite, e não o módulo que está errado.
 
 Consequência que vale registrar: uma provisionadora que falhe com `already exists` — a mensagem
 que o kit engole — **deixa de ser engolida**, porque o comando B troca o texto.

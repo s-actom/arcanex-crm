@@ -25,3 +25,9 @@ export function marcarLeituraRemota<T extends object>(ferramenta: T): T {
 export function ehLeituraRemota(ferramenta: unknown): boolean {
   return typeof ferramenta === "object" && ferramenta !== null && leituras.has(ferramenta);
 }
+
+/**
+ * Set on every tool whose name and prose come from an external MCP server. A symbol property,
+ * not the identity set above, so that the turn's `{ ...tool }` wrappers keep it.
+ */
+export const FERRAMENTA_EXTERNA: unique symbol = Symbol("external-mcp-tool");

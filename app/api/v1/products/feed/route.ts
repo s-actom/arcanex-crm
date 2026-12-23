@@ -1,3 +1,4 @@
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 /**
  * POST /api/v1/products/feed — a revenda publica o estoque, o catálogo acompanha.
@@ -133,7 +134,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   // a mesma ordem do cron (`sincronizarFontes`), e o motivo de `requireRole` não
   // ser chamado aqui: quem não tem o módulo no servidor não recebe nem 401.
   if (!(await moduloLigado(admin, "catalogo_por_feed"))) {
-    return fail("not_found", "Not found", 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }));
   }
 
   const supportDenied = await requireSupportWrite();
@@ -152,7 +153,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   // da instalação desligada: nada de código novo, e nada lido nem buscado antes
   // disto. Empresa sem linha herda a instalação; leitura ilegível fecha.
   if (!(await moduloLigado(admin, "catalogo_por_feed", orgId))) {
-    return fail("not_found", "Not found", 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }), orgId);
   }
 
   const parsed = corpoSchema.safeParse(await req.json().catch(() => null));

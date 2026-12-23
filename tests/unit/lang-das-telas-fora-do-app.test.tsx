@@ -18,6 +18,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const locale = vi.hoisted(() => ({ valor: "es" as string | null }));
 
+// The page asks the platform guard by itself; mfa-session-screens.test.tsx covers it.
+vi.mock("@/lib/auth/requirePlatformAdmin", () => ({ requirePlatformAdmin: async () => ({}) }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: {
@@ -56,6 +58,7 @@ vi.mock("@/lib/auth/invite-token", () => ({ verifyInviteToken: () => null }));
 // de LGPD e a troca de org são clientes com dados próprios e ficam de fora daqui.
 // O que se mede aqui é só o `lang`.
 vi.mock("@/lib/auth/server", () => ({
+  exigirProvaDeMfa: async () => {},
   requireAuth: async () => ({
     id: "u",
     email: "x@exemplo.com",

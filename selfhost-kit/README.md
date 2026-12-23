@@ -101,8 +101,14 @@ is the supported fresh-install artifact.
 | `agent.sh` | Host-side update/heartbeat agent used by the update screen |
 | `change-email.sh` | Change the owner's login e-mail |
 | `reset-mfa.sh` | Reset MFA for the owner account |
+| `reset-password.sh` | Set a new password and end the open sessions |
 | `start.sh` | Interactive pre-install guidance |
 | `uninstall-docker.sh` | Remove only this Compose project's containers, volumes and networks |
+
+When someone loses their authenticator, run `reset-mfa.sh`; do not delete the factor in the
+Supabase dashboard. The dashboard removes the factor only: password-only sessions stay alive,
+start reading and writing everything, and keep renewing. The script also ends the sessions and the
+access already issued.
 
 Updates require a published image for the target architecture. The update path
 backs up the database before touching it, checks that policy/isolation objects
@@ -115,6 +121,22 @@ the post-check fails.
 Backups are kept per destination by count (`BACKUP_KEEP`, default 14). The
 update script prunes old images but never removes volumes or unrelated Docker
 resources. Run `df -h` before an update on a small disk.
+
+## Scheduled backup
+
+`install.sh` puts a nightly `scheduled-backup.sh` line in the host crontab, and an
+installation that only updates gets it from the update agent. A failed or missing
+copy is shown to the installation owner in the app (sidebar footer and the update
+screen) and by `healthcheck.sh`.
+
+```bash
+bash selfhost-kit/scheduled-backup.sh            # run now, as the schedule does
+bash selfhost-kit/scheduled-backup.sh --weekly   # Sundays (lighter on a paid egress quota)
+bash selfhost-kit/scheduled-backup.sh --off      # turn the schedule off (--daily turns it back on)
+```
+
+A `backup.sh` line you added to the crontab yourself is left as it is, and no
+second one is added.
 
 ## Security notes
 
@@ -182,3 +204,45 @@ tunnel only works with a hosted Supabase project.
 `restore.sh` only restores into an **empty** database. The app, the worker, the scheduler
 and the database API stay stopped while it runs. After loading the data it re-applies
 `baseline.sql`, checks the database access rules and starts the system only when they match.
+
+**Restore only files you trust.** A backup is SQL that runs with database-owner power.
+`restore.sh` loads it in psql's restricted mode, which refuses psql commands (`\!`, `\i`,
+`\copy`), but the SQL itself still runs. At the end it lists the policies and the anonymous or
+signed-in permissions that the product does not declare: check that each one is yours.
+
+A backup closes the door on itself: its first statements remove `USAGE` on the `public`
+schema, and the source's `GRANT`/`REVOKE` lines come back at the very end, so a load that
+stops halfway stays closed. `restore.sh` runs that fence on its own first and loads nothing
+if anonymous or signed-in users can still use the schema. A file that does not reach its
+end mark is refused (for a backup without that mark, the final line pg_dump writes is
+required instead). `baseline.sql` is re-applied in every case, without its own `GRANT USAGE`
+to anonymous and signed-in users; the schema opens only after the access checks pass.
+
+A copy that `update.sh` takes while the access is closed is marked, and restoring it does not
+open anything by itself: run `update.sh --force` to finish.
+
+Backups and restores exclude each other (same lock as between two backups): a
+scheduled copy waits for a running restore, `backup.sh` exits non-zero if it cannot copy,
+and a restore waits for a running copy
+(`RESTORE_ESPERA_BACKUP` seconds, default 600) or stops before touching anything. After a
+restore that did not finish, `backup.sh` refuses to copy and nothing old is pruned until
+`update.sh --force` completes it.
+
+**Backups taken before this** carry no permissions. `restore.sh` detects them, closes the
+door with `_fecho-do-restauro-antigo.sql` and, after the baseline, removes anonymous and
+signed-in access from objects in `public` that the product does not declare (it lists them;
+grant again what you need). Always prefer `restore.sh`. If you must load an old backup by
+hand, run these from the project folder, in this order, against an empty database:
+
+```bash
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f selfhost-kit/_fecho-do-restauro-antigo.sql   # mandatory, BEFORE the data
+gunzip -c backups/db-<date>.sql.gz | psql "$DB_URL"
+# mandatory: the baseline WITHOUT the two lines that would open the schema early
+grep -vE '^GRANT USAGE ON SCHEMA "public" TO "(anon|authenticated)";' supabase/baseline.sql | psql "$DB_URL"
+# must return no rows:
+psql "$DB_URL" -tAc "select oid::regprocedure from pg_proc where pronamespace = 'public'::regnamespace and prosecdef and has_function_privilege('anon', oid, 'execute')"
+# only when the query above returned nothing, open the schema:
+psql "$DB_URL" -c 'grant usage on schema public to public, anon, authenticated'
+```
+
+By hand, objects you created yourself in `public` stay open to signed-in users: review them.

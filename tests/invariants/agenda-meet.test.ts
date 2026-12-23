@@ -1083,7 +1083,7 @@ it("FIX1 I1: RPC direta exige aal2 com TOTP verificado, sem fator preserva acess
   try {
     await expect(
       actor(GOV_AGENT_A, human, args, undefined, "aal1"),
-    ).rejects.toThrow("meet_mfa_required");
+    ).rejects.toThrow("meet_forbidden"); // 9801: no role without the code
     await expect(
       actor(GOV_AGENT_A, human, args, undefined, "aal2"),
     ).resolves.toBeTruthy();

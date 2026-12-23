@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
   erroDoUpsert: null as { code: string; message: string } | null,
 }));
 
+// The doubles here have no module tables; an unreadable switch is pinned elsewhere (OUT-05).
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/auth/server", () => ({
   loadAuthUser: vi.fn(async () => ({
     id: "user-1",

@@ -24,7 +24,8 @@ vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => {}) }));
 vi.mock("@/app/api/v1/messages/_handler", () => ({ sendMessageHandler: mocks.enviar }));
 vi.mock("@/lib/automation/start-conversation", () => ({ ensureConversation: async () => "conversa-1" }));
 vi.mock("@/lib/automation/janela-do-canal", () => ({ adiarAteAJanelaAbrir: async () => null }));
-vi.mock("@/lib/automation/throttle", () => ({ espacarEnvio: async () => {} }));
+const teto = vi.hoisted(() => ({ allowed: true }));
+vi.mock("@/lib/automation/throttle", () => ({ espacarEnvio: async () => {}, checkDailyLimit: async () => teto }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     rpc: async () => ({ data: 0, error: null }),
@@ -81,6 +82,7 @@ beforeEach(() => {
   mocks.ordem.length = 0;
   mocks.carimbos.length = 0;
   mocks.erroNoCarimbo = null;
+  teto.allowed = true;
   mocks.enviar.mockReset();
   mocks.enviar.mockImplementation(async () => {
     mocks.ordem.push("enviar");
@@ -94,6 +96,13 @@ describe("agenda-reminder × carimbo antes do envio (#2223)", () => {
     expect(mocks.ordem).toEqual(["carimbo", "enviar"]);
     expect(mocks.carimbos[0]).toMatchObject({ reminder_sent_offsets_minutes: [60] });
     expect(data.enviados).toBe(1);
+  });
+
+  it("number over its daily cap: no stamp and no send, so it is tried again", async () => {
+    teto.allowed = false;
+    const { data } = await (await GET(pedido())).json();
+    expect(mocks.ordem).toEqual([]);
+    expect(data.motivos.teto_diario).toBe(1);
   });
 
   it("carimbo recusado pelo banco: não envia, e a rodada conta carimbo_falhou", async () => {

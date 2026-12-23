@@ -3,7 +3,7 @@
 import { useT } from "@/hooks/i18n/useT";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useMemo, useState } from "react";
-import { FUSOS_OFERECIDOS, fusoOferecidoOuPadrao } from "@/lib/tempo/fusos";
+import { fusosComAtual, fusoOferecidoOuPadrao } from "@/lib/tempo/fusos";
 
 import {
   useAttendants,
@@ -316,7 +316,8 @@ export function ScheduleDialog({
   const t = useT();
   const initial = attendant.availability?.schedule;
   const defaultTimezone = fusoOferecidoOuPadrao(organizationTimezone);
-  const [timezone, setTimezone] = useState(initial?.timezone || defaultTimezone);
+  const [openedZone] = useState(initial?.timezone || defaultTimezone);
+  const [timezone, setTimezone] = useState(openedZone);
   const [windows, setWindows] = useState<ScheduleWindow[]>(initial?.windows ?? []);
   /**
    * O que o SERVIDOR guardou no último "Salvar", lido do RETORNO da gravação.
@@ -378,7 +379,7 @@ export function ScheduleDialog({
               onChange={(e) => setTimezone(e.target.value)}
               className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
             >
-              {FUSOS_OFERECIDOS.map((f) => (
+              {fusosComAtual(openedZone).map((f) => (
                 <option key={f.codigo} value={f.codigo}>
                   {f.rotulo} — {f.codigo}
                 </option>

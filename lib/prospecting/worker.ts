@@ -4,12 +4,8 @@ import type pg from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { loadChannelKnobs, loadPacingState, recordSend } from "@/lib/agent-engine/pacing/store";
-import {
-  dayStartInTz,
-  decidePacing,
-  janelaDeProspeccaoAberta,
-  proximaAberturaDaProspeccao,
-} from "@/lib/agent-engine/pacing/engine";
+import { dayStartInTz, decidePacing, janelaDeProspeccaoAberta, proximaAberturaDaProspeccao, tetoDoDia } from "@/lib/agent-engine/pacing/engine";
+import { reservarVaga } from "@/lib/agent-engine/pacing/vaga";
 import { gerarAbordagemDeFormulario } from "@/lib/agent-engine/agent/abordagem-de-formulario";
 import { llmEdgeConfigFromEnv } from "@/lib/agent-engine/edge/llm/credentials";
 import { assertServiceBoundarySupabase } from "@/lib/atendimento/origem";
@@ -406,7 +402,25 @@ export async function sendNextCandidate(
       ],
     );
     // Reserve the shared channel budget before the external effect, including uncertain attempts.
-    await recordSend(db, c.organization_id, canal, now);
+    // Counted and taken in one step: another sender may have used the last slot meanwhile.
+    const teto = tetoDoDia(now, knobs.warmupDailyCaps, numberActivatedAt, channel.daily_message_limit ?? null);
+    const vaga =
+      teto === null
+        ? undefined
+        : await reservarVaga(db, {
+            organizationId: c.organization_id,
+            channelSessionId: canal,
+            desde: dayStartInTz(now, knobs.timezone),
+            teto,
+            soAbordagem: knobs.tetoSoAbordagem === true,
+            // A repeat of this candidate takes the same slot back.
+            lote: `prospeccao:${p.id}`,
+          });
+    if (vaga === null) {
+      await db.query("rollback");
+      return;
+    }
+    if (vaga === undefined) await recordSend(db, c.organization_id, canal, now);
     await db.query("commit");
   } catch (error) {
     await db.query("rollback");

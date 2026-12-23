@@ -15,9 +15,12 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Paginacao } from "@/components/ui/paginacao";
+import { LeituraDoValor } from "@/components/feedback/LeituraDoValor";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
-import { formatCents, parseReaisToCents } from "@/lib/money";
+import { formatCents } from "@/lib/money";
 
 export type Lancamento = {
   id: string;
@@ -84,6 +87,7 @@ export function ListaDeLancamentos({
   onRemover: (id: string) => void;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const [descricao, setDescricao] = useState("");
   const [valor, setValor] = useState("");
   const [direcao, setDirecao] = useState<"in" | "out">("out");
@@ -91,11 +95,10 @@ export function ListaDeLancamentos({
   const [data, setData] = useState(hoje);
   const [jaPago, setJaPago] = useState(true);
 
-  // Digitado na moeda da organização, viram centavos aqui (#3367): em dólar
-  // `1,300` é mil e trezentos, e em real continua um e trinta. `parseReaisToCents`
+  // Digitado na moeda da organização, viram centavos aqui (#3367). `lerCampoDeMoeda`
   // devolve null no que não é dinheiro, e o botão fica desabilitado — em vez de
   // mandar NaN para uma rota que escreve no extrato.
-  const cents = parseReaisToCents(valor, moeda);
+  const cents = lerCampoDeMoeda(valor, moeda, idioma);
   const pode = podeLancar && descricao.trim().length > 0 && cents !== null && contaId !== "";
 
   return (
@@ -170,6 +173,7 @@ export function ListaDeLancamentos({
               onChange={(e) => setValor(e.target.value)}
               className="w-28 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
             />
+            <LeituraDoValor texto={valor} moeda={moeda} />
           </label>
 
           <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -245,7 +249,7 @@ export function ListaDeLancamentos({
                 </td>
                 <td className="py-1 text-right tabular-nums">
                   {l.direction === "out" ? "-" : "+"}
-                  {formatCents(l.amount_cents, l.currency)}
+                  {formatCents(l.amount_cents, l.currency, idioma)}
                 </td>
                 <td className="py-1 text-right text-xs text-text-muted">
                   {l.status === "paid" ? t("pago") : t("pendente")}

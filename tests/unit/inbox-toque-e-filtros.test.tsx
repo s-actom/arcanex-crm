@@ -124,46 +124,34 @@ describe("G1 — «Iniciar conversa» na linha da busca", () => {
     expect(linha.contains(acao)).toBe(true);
   });
 
-  it("o layout monta o botão como `acaoDaBusca` e não como faixa própria", () => {
+  it("o layout monta «Iniciar conversa» em faixa própria, com texto à vista (ECRA-P4)", () => {
     const layout = fonte("components/inbox/InboxLayout.tsx");
-    expect(layout).toContain("acaoDaBusca={<BotaoIniciarConversa />}");
-    // A linha solta acima da busca era a faixa de 44 px — agora o componente só
-    // existe DENTRO de `acaoDaBusca`.
-    expect(layout, "a faixa própria de «Iniciar conversa» voltou para o topo da lista").not.toMatch(
-      /\n\s*<BotaoIniciarConversa\s*\/>\n/,
-    );
-  });
 
-  it("o botão do computador é ícone, mantém o nome acessível e sai do celular", () => {
     const painel = fonte("components/inbox/PainelIniciarConversa.tsx");
     expect(painel).toContain('data-testid="iniciar-conversa-no-computador"');
-    expect(painel).toContain('aria-label={t("Iniciar conversa")}');
-    expect(painel).toContain('title={t("Iniciar conversa")}');
-    expect(painel).toContain('className="ds-alvo-44 h-9 w-9 shrink-0 max-md:hidden"');
+    expect(painel).toContain('{t("Iniciar conversa")}');
+    // Ecrã baixo (R4): o comando muda-se para a linha da busca.
+    expect(layout).toContain("{!alturaCurta && <BotaoIniciarConversa aoAbrir={abrirNovaConversa} />}");
+    expect(layout).toContain("<BotaoIniciarConversa naLinhaDaBusca aoAbrir={abrirNovaConversa} />");
   });
 });
 
-describe("G2 — a linha «Ordem:» cabe em 272 px", () => {
+describe("a linha «Ordem:» escreve as duas ordens (ECRA-P2 e ECRA-P5)", () => {
   const layout = fonte("components/inbox/InboxLayout.tsx");
   const inicioDoBloco = layout.indexOf('{filterValue.tab === "unassigned" && (');
-  const ordem = layout.slice(inicioDoBloco, inicioDoBloco + 4000);
+  const ordem = layout.slice(inicioDoBloco, inicioDoBloco + 3000);
 
-  it("o rótulo «Ordem:» vira só texto para leitor de tela", () => {
-    expect(ordem).toContain('<span className="sr-only">{t("Ordem:")}</span>');
-    // O texto visível que sobrava na linha era o "mr-1 text-text-muted".
-    expect(layout).not.toContain('mr-1 text-text-muted">{t("Ordem:")}');
+  it("o rótulo «Ordem:» está à vista", () => {
+    expect(ordem).toContain('<span className="text-text-muted">{t("Ordem:")}</span>');
   });
 
-  it("os dois botões têm ícone, nome acessível e dica", () => {
-    expect(ordem).toContain("ClockCounterClockwise");
-    expect(ordem).toContain("Hourglass");
-    expect(ordem).toContain("aria-label={rotulo}");
-    expect(ordem).toContain("title={rotulo}");
+  it("nenhuma das opções esconde o texto", () => {
+    expect(ordem).toContain("{rotulo}\n              </button>");
+    expect(ordem).not.toContain("hidden @[21rem]:inline");
   });
 
-  it("a linha usa contêiner: em 272 px só o ativo mostra o texto", () => {
-    expect(ordem).toContain("@container flex flex-nowrap");
-    expect(ordem).toContain('hidden @[21rem]:inline');
+  it("a linha quebra entre os botões e tem folga à volta da pastilha", () => {
+    expect(ordem).toContain("flex flex-wrap items-center gap-x-1 gap-y-3 border-b border-border px-3 py-1.5");
   });
 });
 

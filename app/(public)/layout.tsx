@@ -1,8 +1,8 @@
-import type { CSSProperties } from "react";
 import { LogotipoDoProduto } from "@/components/branding/MarcaDoProduto";
-import { marcaEhADoProduto } from "@/lib/branding";
+import { ACENTO_DE_ACESSO, marcaEhADoProduto } from "@/lib/branding";
 import { marcaDaSaida } from "@/lib/branding/saida";
 import { createClient } from "@/lib/supabase/server";
+import { cn } from "@/lib/utils";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { idiomaDoVisitante } from "@/lib/i18n/idiomaAnonimo";
 
@@ -64,15 +64,10 @@ export default async function PublicLayout({ children }: { children: React.React
           título, e o formulário logo abaixo. `min-h-dvh` acompanha a barra do navegador
           no celular. */}
       <div
-        className="flex min-h-dvh items-center justify-center bg-background px-6 py-8"
-        style={
-          {
-            "--color-accent": "#5a1024",
-            "--color-accent-hover": "#4c1521",
-            "--color-accent-soft": "#f4dddf",
-            "--ring": "#853042",
-          } as CSSProperties
-        }
+        className={cn(
+          "flex min-h-dvh items-center justify-center bg-background px-6 py-8",
+          marca.origens.cor === "padrao" && ACENTO_DE_ACESSO,
+        )}
       >
         <div className="w-full max-w-[25rem]">
           <div className="mb-10 empty:hidden">

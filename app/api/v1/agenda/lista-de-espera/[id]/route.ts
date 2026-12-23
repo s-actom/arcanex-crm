@@ -5,6 +5,7 @@
  * recusa compromisso que já caiu e que cobra a aprovação humana do serviço que a
  * exige. `recusar` passa a vaga ao próximo. `sair` tira a pessoa da fila.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import { type NextRequest } from "next/server";
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   const authz = await requireRole("agent", { requestId, resource: "calendar_waitlist" });
   if (!authz.ok) return authz.response;
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "lista_de_espera"))) return fail("not_found", "Not found.", 404, { requestId });
+  if (!(await moduloLigado(admin, "lista_de_espera"))) return await recusaDeModulo(requestId, fail("not_found", "Not found.", 404, { requestId }));
 
   const { id } = await context.params;
   const corpo = corpoSchema.safeParse(await req.json().catch(() => null));

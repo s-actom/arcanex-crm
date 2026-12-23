@@ -32,9 +32,16 @@ import { randomUUID } from "node:crypto";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
-import { avisoVisivelPara, PAPEL_MINIMO_DA_CENTRAL } from "@/lib/ai/inbox-destino";
+import {
+  avisoVisivelPara,
+  PAPEL_MINIMO_DA_CENTRAL,
+  SEM_AVISOS_DE_ADMINISTRACAO,
+  veAvisosDeAdministracao,
+} from "@/lib/ai/inbox-destino";
 import { requireRole } from "@/lib/auth/require-role";
+import { escreveComoPlatformAdmin } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { REF_DA_DUVIDA_DE_SAIDA } from "@/lib/opt-out/revisao";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -59,14 +66,21 @@ export async function POST(): Promise<Response> {
   // ativa resolvida do cookie, nunca do corpo. Sem ele o update alcançaria os
   // avisos de todos os tenants da instalação.
   const admin = createAdminClient();
-  const { data, error } = await admin
+  let alteracao = admin
     .from("agent_inbox_items")
     .update({ status: "resolved" })
     .eq("organization_id", org.orgId)
     // Só o que ESTA pessoa vê: o aviso pessoal do colega (0689) não é dela para resolver.
     .or(avisoVisivelPara(authUser.id))
-    .eq("status", "open")
-    .select("id");
+    // A possible opt-out holds every automated send until someone reads that conversation:
+    // it is decided one by one, never in bulk, whatever the role.
+    .or(`ref_kind.is.null,ref_kind.neq.${REF_DA_DUVIDA_DE_SAIDA}`)
+    .eq("status", "open");
+  // Closing is a write: read-only platform support sees these notices and changes none.
+  if (!veAvisosDeAdministracao(org.role, escreveComoPlatformAdmin(authUser))) {
+    alteracao = alteracao.or(SEM_AVISOS_DE_ADMINISTRACAO);
+  }
+  const { data, error } = await alteracao.select("id");
   if (error) {
     return fail("internal_error", t("Falha ao resolver os avisos."), 500, { requestId });
   }

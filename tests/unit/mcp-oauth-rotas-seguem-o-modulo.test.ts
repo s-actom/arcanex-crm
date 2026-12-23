@@ -10,7 +10,11 @@ const ligado = vi.fn<(db: unknown, modulo: string) => Promise<boolean>>();
 const iniciar = vi.fn();
 const processar = vi.fn();
 
-vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: (db: unknown, m: string) => ligado(db, m) }));
+vi.mock("@/lib/instalacao/modulos", () => ({
+  moduloLigado: (db: unknown, m: string) => ligado(db, m),
+  // A refusal checks that the state could be read (OUT-05): here it can.
+  estadoDoModulo: async () => "desligado",
+}));
 vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({ checkRateLimit: async () => ({ allowed: true }) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/mcp/servidor-externo/do-agente/retorno", () => ({

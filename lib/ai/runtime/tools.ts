@@ -29,7 +29,7 @@ import {
 import type { ServidorMcpExternoMontado } from "@/lib/mcp/servidor-externo/carregar";
 import type { ServidorDoAgenteNoTurno } from "@/lib/mcp/servidor-externo/do-agente/carregar";
 import { escolhasDoServidor, escolhasRemotas } from "@/lib/mcp/servidor-externo/ids";
-import { marcarLeituraRemota } from "@/lib/mcp/servidor-externo/leitura-remota";
+import { marcarLeituraRemota, FERRAMENTA_EXTERNA } from "@/lib/mcp/servidor-externo/leitura-remota";
 import { resumirArgumentosDaEscrita } from "@/lib/mcp/servidor-externo/auditoria-da-escrita";
 import { recusaDaEscritaNaoLiberada } from "@/lib/mcp/servidor-externo/escrita-liberada";
 import { catalogEntry, deCapacidadeDesligada, deModuloDesligado } from "@/lib/mcp/tools/catalog";
@@ -996,7 +996,9 @@ export function pickToolsFromMcp(input: PickToolsInput): Record<string, Tool> {
         // nunca executada — com ou sem identidade.
         if (input.contatoDoTurno && def.category === "read" && !identificado) continue;
         if (input.remotasSoLeitura && def.category !== "read") continue;
-        const montada = wrapMcpTool(def, entradaDaRemota, executarEscrita);
+        const montada = Object.assign(wrapMcpTool(def, entradaDaRemota, executarEscrita), {
+          [FERRAMENTA_EXTERNA]: true,
+        });
         // A prévia libera só a remota marcada aqui (ver `leitura-remota.ts`).
         result[def.name] = def.category === "read" ? marcarLeituraRemota(montada) : montada;
         if (def.category === "read") input.leiturasRemotas?.add(def.name);
@@ -1028,7 +1030,9 @@ export function pickToolsFromMcp(input: PickToolsInput): Record<string, Tool> {
       );
       for (const def of defs) {
         if (input.remotasSoLeitura && def.category !== "read") continue;
-        const montada = wrapMcpTool(def, entradaDaRemota, executarEscrita);
+        const montada = Object.assign(wrapMcpTool(def, entradaDaRemota, executarEscrita), {
+          [FERRAMENTA_EXTERNA]: true,
+        });
         // #4317 — a MESMA marca do servidor externo da organização (#3575):
         // `category === "read"` aqui JÁ é as duas metades juntas, decididas em
         // `definirFerramentasDoServidorDoAgente` (marca `leitura` do admin em

@@ -31,6 +31,7 @@ import type { LinhaDeRanking } from "@/lib/relatorios/painel-de-vendas";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { usePainelDeVendas } from "@/hooks/reports/usePainelDeVendas";
 import { formatCents } from "@/lib/money";
 import type { Periodo } from "@/lib/relatorios/atalhos-de-periodo";
@@ -63,6 +64,7 @@ function Cartao({ titulo, valor, detalhe, testId }: { titulo: string; valor: Rea
 
 export function PainelDeVendas({ periodoInicial, tz }: { periodoInicial: Periodo; tz: string }) {
   const t = useT();
+  const idioma = useIdioma();
   const tagDeIdioma = useTagDeIdioma();
   const [periodo, setPeriodo] = useState<Periodo>(periodoInicial);
   const [recorte, setRecorte] = useState<RecorteDeVendas>({ pipelineId: "", tag: "" });
@@ -101,7 +103,7 @@ export function PainelDeVendas({ periodoInicial, tz }: { periodoInicial: Periodo
   }, [tagDeIdioma]);
 
   const moeda = painel?.moeda ?? "BRL";
-  const formatarMetrica = (v: number) => (metrica === "valor" ? formatCents(v, moeda) : inteiro.format(v));
+  const formatarMetrica = (v: number) => (metrica === "valor" ? formatCents(v, moeda, idioma) : inteiro.format(v));
 
   return (
     <div className="flex flex-col gap-4" data-testid="painel-de-vendas">
@@ -171,12 +173,12 @@ export function PainelDeVendas({ periodoInicial, tz }: { periodoInicial: Periodo
             <Cartao
               testId="cartao-valor"
               titulo={t("Valor vendido")}
-              valor={formatCents(painel.vendido_centavos, painel.moeda)}
+              valor={formatCents(painel.vendido_centavos, painel.moeda, idioma)}
             />
             <Cartao
               testId="cartao-ticket"
               titulo={t("Ticket médio")}
-              valor={painel.ticket_medio_centavos === null ? "—" : formatCents(painel.ticket_medio_centavos, painel.moeda)}
+              valor={painel.ticket_medio_centavos === null ? "—" : formatCents(painel.ticket_medio_centavos, painel.moeda, idioma)}
             />
             <Cartao
               testId="cartao-conversao"
@@ -379,7 +381,7 @@ export function PainelDeVendas({ periodoInicial, tz }: { periodoInicial: Periodo
                           ? t("outra moeda")
                           : v.centavos === 0
                             ? t("sem valor")
-                            : formatCents(v.centavos, painel.moeda)}
+                            : formatCents(v.centavos, painel.moeda, idioma)}
                       </td>
                     </tr>
                   ))}

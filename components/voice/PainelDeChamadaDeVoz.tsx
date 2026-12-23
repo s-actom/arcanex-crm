@@ -226,7 +226,7 @@ export function PainelDeChamadaDeVoz() {
             disabled={salvando || !aceitou}
             onClick={() => void mudar(true)}
           >
-            {salvando ? t("Ligando…") : t("Ligar chamada de voz")}
+            {salvando ? t("Ativando…") : t("Ligar chamada de voz")}
           </Button>
         </div>
       )}

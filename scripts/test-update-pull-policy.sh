@@ -108,6 +108,8 @@ cat > "$TMP/bin/docker" <<'STUB'
 # do AMBIENTE vence a do `.env`. É essa precedência que produz o `Skipped` do
 # app no defeito da #5116.
 printf '%s\n' "$*" >> "$DOCKER_LOG"
+# backup.sh refuses a dump whose permissions would not reopen the database.
+case " $* " in *" pg_dump "*|*" -f /acl.sql "*) printf '%s\n' '-- arcanex-porta: abaixo' 'GRANT USAGE ON SCHEMA public TO authenticated;' ;; esac
 
 do_env() {  # do_env <CHAVE> → ambiente, senão .env do diretório corrente
   local v="${!1:-}"

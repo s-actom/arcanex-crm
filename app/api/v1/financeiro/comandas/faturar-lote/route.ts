@@ -18,6 +18,7 @@
  * origem, e pelo mesmo motivo: deixar a forma variar por linha abre espaço para
  * a errada entrar sem ninguém notar, e o erro só aparece depois, no financeiro.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -56,7 +57,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   // #5178 — módulo da EMPRESA por cima do teto da instalação: empresa ligada
   // na instalação e desligada aqui dá 404, a MESMA resposta do módulo ausente.
   if (!(await moduloDaEmpresaLigado(admin, authz.org.orgId, "comandas"))) {
-    return fail("not_found", "Not found", 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }), authz.org.orgId);
   }
 
   const lido = corpoSchema.safeParse(await req.json().catch(() => ({})));

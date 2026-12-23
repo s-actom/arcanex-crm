@@ -52,7 +52,7 @@ type RowResult = {
   error: { message: string; code?: string } | null;
 };
 
-type FilterOp = "eq" | "in" | "gt";
+type FilterOp = "eq" | "in" | "gt" | "gte" | "neq";
 interface Filter {
   op: FilterOp;
   col: string;
@@ -79,7 +79,7 @@ const EMBED_TABLE: Record<string, string> = {
  * chegava à segunda página).
  */
 class FakeQuery implements PromiseLike<QResult> {
-  private mode: "select" | "update" | "insert" | null = null;
+  private mode: "select" | "update" | "insert" | "delete" | null = null;
   private selectCols = "*";
   private selectAfterMutation = false;
   private mutationData: Record<string, unknown> | null = null;
@@ -90,7 +90,15 @@ class FakeQuery implements PromiseLike<QResult> {
 
   constructor(private table: string) {}
 
-  select(cols: string): this {
+  private countOnly = false;
+
+  gte(col: string, val: unknown): this {
+    this.filters.push({ op: "gte", col, val });
+    return this;
+  }
+
+  select(cols: string, opts?: { count?: "exact"; head?: boolean }): this {
+    if (opts?.head) this.countOnly = true;
     if (this.mode === "insert" || this.mode === "update") {
       this.selectAfterMutation = true;
       this.selectCols = cols;
@@ -107,6 +115,11 @@ class FakeQuery implements PromiseLike<QResult> {
     return this;
   }
 
+  delete(): this {
+    this.mode = "delete";
+    return this;
+  }
+
   update(data: Record<string, unknown>): this {
     this.mode = "update";
     this.mutationData = data;
@@ -120,6 +133,11 @@ class FakeQuery implements PromiseLike<QResult> {
 
   in(col: string, vals: unknown[]): this {
     this.filters.push({ op: "in", col, val: vals });
+    return this;
+  }
+
+  neq(col: string, val: unknown): this {
+    this.filters.push({ op: "neq", col, val });
     return this;
   }
 
@@ -169,6 +187,8 @@ class FakeQuery implements PromiseLike<QResult> {
         const vals = (f.val as unknown[]).map(sqlLiteral).join(", ");
         return `${prefix}${f.col} in (${vals})`;
       }
+      if (f.op === "gte") return `${prefix}${f.col} >= ${sqlLiteral(f.val)}`;
+      if (f.op === "neq") return `${prefix}${f.col} <> ${sqlLiteral(f.val)}`;
       if (f.op === "gt") return `${prefix}${f.col} > ${sqlLiteral(f.val)}`;
       return `${prefix}${f.col} = ${sqlLiteral(f.val)}`;
     });
@@ -234,6 +254,7 @@ class FakeQuery implements PromiseLike<QResult> {
 
   private toSql(): string {
     if (this.mode === "select") return this.buildSelectSql();
+    if (this.mode === "delete") return `delete from public.${this.table}${this.buildWhere("")}`;
     if (this.mode === "update") {
       const setClauses = Object.entries(this.mutationData!)
         .map(([k, v]) => `${k} = ${sqlLiteral(v)}`)
@@ -255,6 +276,10 @@ class FakeQuery implements PromiseLike<QResult> {
 
   private async execute(): Promise<QResult> {
     try {
+      if (this.countOnly) {
+        const count = Number(sql(`select count(*) from (${this.toSql()}) t;`));
+        return { data: null, count, error: null } as QResult;
+      }
       const needsRows = this.mode === "select" || this.selectAfterMutation;
       if (needsRows) {
         const inner = this.toSql();
@@ -335,6 +360,17 @@ function fakeAdminClient(): SupabaseClient {
               `select public.fn_service_begin(p_org => ${sqlLiteral(params.p_org)}::uuid, p_contact => ${sqlLiteral(params.p_contact)}::uuid, p_session => ${sqlLiteral(params.p_session)}::uuid);`,
             );
             return { data: JSON.parse(out), error: null };
+          } catch (error) {
+            return { data: null, error: { message: String(error) } };
+          }
+        }
+        if (name === "fn_reservar_envio") {
+          // The real function: a slot id, null when the cap is full, or its error.
+          try {
+            const out = sql(
+              `select public.fn_reservar_envio(${sqlLiteral(params.p_organization_id)}::uuid, ${sqlLiteral(params.p_channel_session_id)}::uuid, ${sqlLiteral(params.p_desde)}::timestamptz, ${Number(params.p_teto)})::text;`,
+            );
+            return { data: out.trim() || null, error: null };
           } catch (error) {
             return { data: null, error: { message: String(error) } };
           }
@@ -536,25 +572,13 @@ describe("send_whatsapp_message — postponeUntil (Task 11)", () => {
     // janela —, então a checagem de janela vencia e este caso reprovava com
     // `expected 19 to be 7`. Medido rodando com TZ=Asia/Tokyo.
     //
-    // ⚠️ O QUE ESTE CASO NÃO PROVA, e é maior que ele: `channel_session_warmup`
-    // NÃO TEM ESCRITOR no produto — `grep -rn channel_session_warmup app/ lib/
-    // workers/ scripts/` devolve só o LEITOR (`lib/automation/throttle.ts`) e
-    // este `insert`, que é do próprio teste. O contador que o pacing de verdade
-    // usa é `pacing_ledger` (escrito em `lib/agent-engine/pacing/store.ts`).
-    // Ou seja: `sent` é sempre 0 em produção e o cap diário da automação NUNCA
-    // dispara — um controle que não controla. Este caso exercita o leitor
-    // contra uma tabela semeada à mão, e é isso que ele prova.
-    //
-    // E `checkDailyLimit` ainda calcula "hoje" em UTC e a volta com `setHours`
-    // no fuso do PROCESSO — o mesmo defeito de fuso que a janela acabou de
-    // deixar de ter. Não foi consertado aqui porque ligar a automação ao
-    // `pacing_ledger` muda comportamento anti-ban real e é frente própria; a
-    // asserção abaixo congela o comportamento ATUAL, não o desejado.
+    // The cap is counted from `pacing_ledger`, the same ledger the agent and token
+    // sends use. It used to read `channel_session_warmup`, which nothing writes.
     vi.setSystemTime(new Date("2026-07-17T13:00:00Z"));
     sql(`
-      insert into public.channel_session_warmup (channel_session_id, organization_id, day, messages_sent)
-        values ('${SESSION_ID}', '${GOV_ORG}', '2026-07-17', 300)
-        on conflict do nothing;
+      update public.channel_sessions set daily_message_limit = 1 where id = '${SESSION_ID}';
+      insert into public.pacing_ledger (organization_id, channel_session_id, sent_at)
+        values ('${GOV_ORG}', '${SESSION_ID}', '2026-07-17T12:00:00Z');
     `);
     const executor = getAction("send_whatsapp_message")!;
     // Contato que PASSA na guarda (#4467): a guarda vem antes da espera, e um
@@ -566,9 +590,29 @@ describe("send_whatsapp_message — postponeUntil (Task 11)", () => {
       template: "x",
     });
     expect(until).not.toBeNull();
-    const next = new Date(until!);
-    expect(next.getHours()).toBe(7);
-    expect(next.getDate()).toBe(18);
+    // The opening of the window after the count resets, on the tenant's clock
+    // (it used to be 7h on the process clock).
+    const inTenantTime = new Date(until!).toLocaleString("pt-BR", {
+      timeZone: "America/Sao_Paulo",
+      day: "2-digit",
+      month: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    expect(inTenantTime).toContain("18/07");
+    expect(inTenantTime).toContain("07:00");
+    const sent = await executor.execute(
+      baseCtx({ context: { contact: CONTATO_QUE_PASSA } }),
+      { channel_session_id: SESSION_ID, template: "Capped {{contact.name}}" },
+    );
+    expect(sent).toMatchObject({ status: "skipped", detail: { reason: "daily_limit" } });
+    expect(
+      rows(`select id from public.messages where organization_id = '${GOV_ORG}' and body like 'Capped%'`),
+    ).toHaveLength(0);
+    sql(`
+      update public.channel_sessions set daily_message_limit = 300 where id = '${SESSION_ID}';
+      delete from public.pacing_ledger where channel_session_id = '${SESSION_ID}';
+    `);
   });
 });
 

@@ -14,7 +14,13 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { avisoVisivelPara, PAPEL_MINIMO_DA_CENTRAL, resolverDestinosDosAvisos } from "@/lib/ai/inbox-destino";
+import {
+  avisoVisivelPara,
+  PAPEL_MINIMO_DA_CENTRAL,
+  resolverDestinosDosAvisos,
+  SEM_AVISOS_DE_ADMINISTRACAO,
+  veAvisosDeAdministracao,
+} from "@/lib/ai/inbox-destino";
 import { resolverNegocioDosAvisos } from "@/lib/ai/inbox-negocio";
 import { anexarLinkDePagamento } from "@/lib/cobranca/central";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -37,6 +43,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   const { org } = authz;
   // Aviso com destinatário (0689) só aparece para ele — na lista E no sino.
   const visivel = avisoVisivelPara(authz.user.id);
+  const administra = veAvisosDeAdministracao(org.role, authz.user.is_platform_admin);
 
   const parsed = querySchema.safeParse(
     Object.fromEntries(new URL(req.url).searchParams.entries()),
@@ -60,6 +67,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       .limit(limit);
     if (status !== "all") query = query.eq("status", status);
     if (severity) query = query.eq("severity", severity);
+    if (!administra) query = query.or(SEM_AVISOS_DE_ADMINISTRACAO);
     return query;
   };
   // Ordenar em memória os N mais recentes esconderia um crítico mais antigo
@@ -74,12 +82,14 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
   const data = resultados.flatMap((r) => r.data ?? []).slice(0, limit);
 
-  const { count: openCount } = await admin
+  let contagem = admin
     .from("agent_inbox_items")
     .select("id", { count: "exact", head: true })
     .eq("organization_id", org.orgId)
     .or(visivel)
     .eq("status", "open");
+  if (!administra) contagem = contagem.or(SEM_AVISOS_DE_ADMINISTRACAO);
+  const { count: openCount } = await contagem;
 
   // Um client autenticado para as duas leituras da sessão: destino e negócio.
   const leitor = await createClient();

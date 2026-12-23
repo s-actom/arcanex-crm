@@ -1,5 +1,6 @@
+import { telaSemModulo } from "@/lib/instalacao/porta-de-modulo";
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
@@ -30,7 +31,7 @@ export default async function ServicosPage() {
   const user = await requireAuth();
   const org = await resolveActiveOrg(user);
   if (!org) redirect("/app");
-  if (!(await moduloDaEmpresaLigado(createAdminClient(), org.orgId, "servicos"))) notFound();
+  if (!(await moduloDaEmpresaLigado(createAdminClient(), org.orgId, "servicos"))) await telaSemModulo(org.orgId);
 
   const t = (texto: string) => traduzir(texto, user.idioma);
   const podeEditar = (user.is_platform_admin && !user.support) || ROLE_RANK[org.role] >= ROLE_RANK.manager;

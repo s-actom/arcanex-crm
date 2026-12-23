@@ -14,6 +14,7 @@
  * Auth: mesmo contrato dos demais crons (Bearer INTERNAL_CRON_SECRET|
  * INTERNAL_SECRET, fail-closed).
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
@@ -34,7 +35,7 @@ async function handle(req: NextRequest): Promise<Response> {
     return fail("forbidden", "Cron secret missing or invalid.", 403, { requestId });
   }
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "hotelaria"))) return ok({ pulado: "modulo_desligado" }, { requestId });
+  if (!(await moduloLigado(admin, "hotelaria"))) return await recusaDeModulo(requestId, ok({ pulado: "modulo_desligado" }, { requestId }));
 
   let resultado;
   try {

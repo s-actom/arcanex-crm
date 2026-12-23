@@ -1,5 +1,5 @@
-import { notFound } from "next/navigation";
 
+import { telaSemModulo } from "@/lib/instalacao/porta-de-modulo";
 import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { toleranciaDias } from "@/lib/cobranca/configuracao";
 import { relatorioDasIndicacoes } from "@/lib/cobranca/indicacao";
@@ -44,7 +44,7 @@ export default async function CobrancaPage({
   const idioma = normalizarIdioma((user.user_metadata?.locale as string | undefined) ?? null);
   const t = (texto: string) => traduzir(texto, idioma);
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "cobranca"))) notFound();
+  if (!(await moduloLigado(admin, "cobranca"))) await telaSemModulo();
   const { aba, pagina: paginaDaUrl, tamanho: tamanhoDaUrl } = await searchParams;
   // A lista de clientes pagina NO BANCO (ver `lerClientesDaPagina`).
   const tamanho =

@@ -49,7 +49,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PISO_DE_TETO_CENTS } from "@/lib/agent-engine/edge/llm/orcamento";
 import { useAiBudget, useUpdateBudget, type BudgetStatus } from "@/hooks/ai/useAiBudget";
+import { LeituraDoValor } from "@/components/feedback/LeituraDoValor";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 
 interface Props {
   initialData?: BudgetStatus;
@@ -312,6 +315,7 @@ function OpcaoDeModo({
 
 function EditBudgetDialog({ status }: { status: BudgetStatus }) {
   const t = useT();
+  const idioma = useIdioma();
   const [open, setOpen] = useState(false);
   const update = useUpdateBudget();
   const [limitUsd, setLimitUsd] = useState<string>(
@@ -332,10 +336,9 @@ function EditBudgetDialog({ status }: { status: BudgetStatus }) {
 
   // Campo vazio é INVÁLIDO, e não zero: `Number("")` é 0, e cair em "sem teto"
   // por um campo apagado seria desarmar a proteção sem ninguém escolher isso.
-  const digitado = limitUsd.trim();
-  const valorUsd = digitado === "" ? Number.NaN : Number(digitado.replace(",", "."));
-  const centsValidos = Number.isFinite(valorUsd) && valorUsd >= 0;
-  const centsDigitados = centsValidos ? Math.round(valorUsd * 100) : 0;
+  const lido = lerCampoDeMoeda(limitUsd, "USD", idioma);
+  const centsValidos = lido !== null;
+  const centsDigitados = lido ?? 0;
   const tetoParaCopy = centsValidos ? centsDigitados : status.monthly_limit_cents;
 
   // A ESCADA, na tela. O servidor recusa `off → bloquear` com 422; aqui a opção
@@ -446,13 +449,13 @@ function EditBudgetDialog({ status }: { status: BudgetStatus }) {
             <Label htmlFor="limit-usd">{t("Limite mensal (US$)")}</Label>
             <Input
               id="limit-usd"
-              type="number"
-              min={0}
-              step="0.01"
+              type="text"
+              inputMode="decimal"
               value={limitUsd}
               onChange={(e) => setLimitUsd(e.target.value)}
               aria-invalid={tetoInsuficiente || !centsValidos}
             />
+            <LeituraDoValor texto={limitUsd} moeda="USD" />
             {tetoInsuficiente && (
               <p className="text-xs text-destructive">
                 {t("Para avisar ou parar no limite, ele precisa ser de pelo menos")}{" "}

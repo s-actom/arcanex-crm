@@ -88,9 +88,11 @@ async function abrir() {
   await db.query("set local role authenticated");
   await db.query("select fn_agencia_abrir_cliente($1,$2)", [agencia, cliente]);
 }
-async function negado(sql: string, args: unknown[]) {
+/** The older call and the one the application uses: same protections, so the same cases. */
+const CRIAR = ["fn_agencia_criar_cliente", "fn_agencia_criar_cliente_regiao"];
+async function negado(sql: string, args: unknown[], message?: string) {
   await db.query("savepoint tentativa");
-  await expect(db.query(sql, args)).rejects.toMatchObject({ code: "42501" });
+  await expect(db.query(sql, args)).rejects.toMatchObject({ code: "42501", ...(message ? { message } : {}) });
   await db.query("rollback to savepoint tentativa");
 }
 describe("agências: autorização real no banco", () => {
@@ -140,17 +142,56 @@ describe("agências: autorização real no banco", () => {
     ).toBe(0);
   });
 
-  it("sessão Auth expirada não pode criar cliente mesmo com JWT ainda não vencido", async () => {
+  it.each(CRIAR)("%s: sessão Auth expirada não pode criar cliente mesmo com JWT ainda não vencido", async (criar) => {
     await db.query("update auth.sessions set not_after=now()-interval '1 second' where id=$1", [
       sessao,
     ]);
     await db.query("set local role authenticated");
-    await negado("select fn_agencia_criar_cliente($1,$2,$3,$4)", [
-      agencia,
-      randomUUID(),
-      "Cliente recusado",
-      `qa-${randomUUID()}`,
+    await negado(
+      `select ${criar}($1,$2,$3,$4)`,
+      [agencia, randomUUID(), "Cliente recusado", `qa-${randomUUID()}`],
+      "agencia_sessao_invalida",
+    );
+  });
+
+  it.each(CRIAR)("%s: com segundo fator, só a sessão que o provou cria cliente", async (criar) => {
+    await db.query(
+      "insert into auth.mfa_factors(id,user_id,status,factor_type) values($1,$2,'verified','totp')",
+      [randomUUID(), ator],
+    );
+    await db.query("set local role authenticated");
+    const args = () => [agencia, randomUUID(), "Cliente", `qa-${randomUUID()}`];
+    await negado(`select ${criar}($1,$2,$3,$4)`, args(), "mfa_required");
+    await db.query("select set_config('request.jwt.claims',$1,true)", [
+      JSON.stringify({ sub: ator, session_id: sessao, aal: "aal2" }),
     ]);
+    expect((await db.query(`select ${criar}($1,$2,$3,$4) r`, args())).rows[0].r.created).toBe(true);
+  });
+
+  it.each(CRIAR)("%s: quem não administra esta agência não cria cliente nela", async (criar) => {
+    const [pessoa, sessaoDela] = [randomUUID(), randomUUID()];
+    await db.query("insert into auth.users(id,email) values($1,$2)", [pessoa, `qa-${pessoa}@invariant.test`]);
+    await db.query("insert into auth.sessions(id,user_id,aal) values($1,$2,'aal1')", [sessaoDela, pessoa]);
+    // A member of the agency without the admin role, then nobody in it.
+    await db.query(
+      "insert into user_organizations(organization_id,user_id,role,accepted_at) values($1,$2,'viewer',now())",
+      [agencia, pessoa],
+    );
+    await db.query("select set_config('request.jwt.claims',$1,true)", [
+      JSON.stringify({ sub: pessoa, session_id: sessaoDela, aal: "aal1" }),
+    ]);
+    const tentar = async () => {
+      await db.query("set local role authenticated");
+      await negado(
+        `select ${criar}($1,$2,$3,$4)`,
+        [agencia, randomUUID(), "Cliente", `qa-${randomUUID()}`],
+        "agencia_acesso_negado",
+      );
+      await db.query("reset role");
+    };
+    await tentar();
+    await db.query("delete from user_organizations where user_id=$1", [pessoa]);
+    await tentar();
   });
   it("cliente não lê agência nem organização irmã sem vínculo direto", async () => {
     const pessoa = randomUUID();
@@ -217,7 +258,7 @@ describe("agências: autorização real no banco", () => {
     ).toBe(true);
   });
 
-  it("duas criações simultâneas disputam a última vaga sem ultrapassar a cota", async () => {
+  it.each(CRIAR)("%s: duas criações simultâneas disputam a última vaga sem ultrapassar a cota", async (funcao) => {
     await db.query(
       "update agencia_configuracoes set clientes_inclusos=true where organization_id=$1",
       [agencia],
@@ -240,7 +281,7 @@ describe("agências: autorização real no banco", () => {
         await conexao.query("set local role authenticated");
         if (++prontos === 2) liberar();
         await barreira;
-        const resultado = await conexao.query("select fn_agencia_criar_cliente($1,$2,$3,$4) r", [
+        const resultado = await conexao.query(`select ${funcao}($1,$2,$3,$4) r`, [
           agencia,
           randomUUID(),
           "Cliente concorrente",
@@ -271,7 +312,7 @@ describe("agências: autorização real no banco", () => {
     ).toBe(2);
   });
 
-  it("inclui cliente no acordo autorizado, preserva ator e repete a criação sem duplicar", async () => {
+  it.each(CRIAR)("%s: inclui cliente no acordo autorizado, preserva ator e repete a criação sem duplicar", async (criar) => {
     await db.query(
       "update agencia_configuracoes set clientes_inclusos=true where organization_id=$1",
       [agencia],
@@ -279,9 +320,9 @@ describe("agências: autorização real no banco", () => {
     const chave = randomUUID();
     await db.query("set local role authenticated");
     const args = [agencia, chave, "Cliente criado", `qa-${randomUUID()}`];
-    const primeiro = (await db.query("select fn_agencia_criar_cliente($1,$2,$3,$4) r", args))
+    const primeiro = (await db.query(`select ${criar}($1,$2,$3,$4) r`, args))
       .rows[0].r;
-    const repetido = (await db.query("select fn_agencia_criar_cliente($1,$2,$3,$4) r", args))
+    const repetido = (await db.query(`select ${criar}($1,$2,$3,$4) r`, args))
       .rows[0].r;
     expect(primeiro.created).toBe(true);
     expect(repetido).toEqual({ id: primeiro.id, created: false });
@@ -464,10 +505,10 @@ describe("agências: autorização real no banco", () => {
         .rows[0].ok,
     ).toBe(false);
   });
-  it("módulo desligado: não abre nem cria cliente", async () => {
+  it.each(CRIAR)("módulo desligado: não abre nem cria cliente (%s)", async (criar) => {
     await desligarModulo();
     await negado("select fn_agencia_abrir_cliente($1,$2)", [agencia, cliente]);
-    await negado("select fn_agencia_criar_cliente($1,$2,$3,$4)", [
+    await negado(`select ${criar}($1,$2,$3,$4)`, [
       agencia,
       randomUUID(),
       "Cliente recusado",

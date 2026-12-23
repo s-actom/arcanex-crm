@@ -144,7 +144,7 @@ describe("a regra — o produto apresentado vira etiqueta do negócio", () => {
     expect(leitura.sql).toMatch(/l\.organization_id = \$1 and l\.contact_id = \$2/);
     expect(leitura.params).toEqual([ORG, CONTATO]);
     const escrita = b.consultas.find((c) => c.sql.includes("update crm_leads"))!;
-    expect(escrita.sql).toMatch(/where organization_id = \$1 and id = \$2 and status = 'open'/);
+    expect(escrita.sql).toMatch(/where organization_id = \$1 and id = \$2\s+and \(status = 'open'/);
     expect(escrita.params[0]).toBe(ORG);
   });
 

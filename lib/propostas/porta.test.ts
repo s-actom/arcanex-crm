@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ capacidades: vi.fn() }));
 vi.mock("@/lib/organizacao/capacidades", () => ({ capacidadesDaOrganizacao: mocks.capacidades }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+// A refusal now checks that the state could be read (OUT-05): here every read answers.
+vi.mock("@/lib/instalacao/modulos", () => ({ estadoDoModulo: async () => "desligado" }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({ from: () => ({ select: () => ({ eq: async () => ({ error: null }) }) }) }),
+}));
 
 import { sePropostasDesligadas } from "./porta";
 
