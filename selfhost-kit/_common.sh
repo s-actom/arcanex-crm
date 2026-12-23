@@ -1243,9 +1243,103 @@ guardar_api_de_outro_banco() {
     cp -f "$marca" "$(arquivo_da_api_parada)"
   fi
 }
+# ── THE DOOR OF THE PUBLIC SCHEMA ────────────────────────────────────────────
+# Reapplying the baseline puts old function bodies and policies back for a few
+# seconds. While that happens anon and authenticated must not reach `public`.
+# Shared by restore.sh and update.sh.
+PORTA_NO_BASELINE='^GRANT USAGE ON SCHEMA "public" TO "(anon|authenticated)";'
+# Written by the update next to the pending marker: the SQL that opens the door
+# the way it was. Its absence means the marker is a restore's.
+arquivo_da_porta() { printf '%s-porta' "$(arquivo_do_acesso_pendente)"; }
+porta_aberta() {
+  pg_container postgres:17-alpine psql "$(url_do_schema)" -tAc \
+    "/*conf-porta*/ select has_schema_privilege('anon','public','usage') or has_schema_privilege('authenticated','public','usage')" </dev/null
+}
+baseline_sem_porta() {  # baseline_sem_porta <baseline> <dest>
+  awk -v porta="$PORTA_NO_BASELINE" '$0 !~ porta' "$1" > "$2" && chmod 644 "$2"
+}
+abrir_a_porta() {  # abrir_a_porta <sql>
+  printf '%s\n' "$1" \
+    | pg_container -i postgres:17-alpine psql "$(url_do_schema)" -q -v abrir_porta=1 >/dev/null || return 1
+  local aberta
+  aberta="$(pg_container postgres:17-alpine psql "$(url_do_schema)" -tAc \
+    "/*conf-aberta*/ select has_schema_privilege('authenticated','public','usage')" </dev/null)" || return 1
+  [ "$aberta" != f ]
+}
+
+# The database step of an update, with the CRM already stopped. Returns 0 when
+# the whole baseline is in and the door is open again, 1 when the system must
+# stay off (the pending marker is kept, so any later run resumes), 2 when the
+# marker could not be written and nothing was touched.
+# PORTA_ESTADO: fechada | aberta | sem_poder | desconhecida.
+reaplicar_com_a_porta_fechada() {  # <baseline> <log>
+  local base="$1" log="$2" aplicar="$1" enxuto="" antes estado ok=""
+  PORTA_ESTADO=desconhecida; ACESSO_REPROVADO=""; VINHA_DO_RESTAURO=""
+  if acesso_pendente; then
+    [ -f "$(arquivo_da_porta)" ] || VINHA_DO_RESTAURO=1
+  else
+    marcar_acesso_pendente "app worker scheduler" || return 2
+  fi
+  local nova=""
+  if [ -z "$VINHA_DO_RESTAURO" ] && [ ! -f "$(arquivo_da_porta)" ]; then
+    printf '%s\n' 'GRANT USAGE ON SCHEMA public TO anon, authenticated;' 'GRANT USAGE ON SCHEMA public TO PUBLIC;' \
+      > "$(arquivo_da_porta)" || return 2
+    nova=1
+  fi
+  # One connection: was PUBLIC in, close, check. Each psql is a container, and
+  # the CRM is stopped while they start.
+  antes="$(pg_container postgres:17-alpine psql "$(url_do_schema)" -qtA \
+    -c "/*tinha-public*/ select has_schema_privilege('public','public','usage')" \
+    -c "/*fechar-porta*/ revoke usage on schema public from public, anon, authenticated" \
+    -c "/*conf-porta*/ select has_schema_privilege('anon','public','usage') or has_schema_privilege('authenticated','public','usage')" \
+    </dev/null)" || return 1
+  estado="$(printf '%s\n' "$antes" | sed -n '$p')"
+  if [ -n "$nova" ] && [ "$(printf '%s\n' "$antes" | sed -n 1p)" = f ]; then
+    printf '%s\n' 'GRANT USAGE ON SCHEMA public TO anon, authenticated;' > "$(arquivo_da_porta)"
+  fi
+  if [ "$estado" = f ]; then
+    PORTA_ESTADO=fechada
+    if ! enxuto="$(mktemp "${TMPDIR:-/tmp}/arcanex-baseline.XXXXXX")" || ! baseline_sem_porta "$base" "$enxuto"; then
+      rm -f ${enxuto:+"$enxuto"}
+      BASELINE_INESPERADO="não consegui preparar o baseline em ${TMPDIR:-/tmp} (disco cheio?)"
+      return 1
+    fi
+    aplicar="$enxuto"
+  else
+    PORTA_ESTADO=sem_poder
+    c_ylw "⚠ NÃO fechei o acesso de visitantes e sessões ao banco (a conexão do .env não tem esse poder): sigo com ele aberto."
+  fi
+  if reaplicar_baseline "$aplicar" "$log"; then
+    ok=1
+  elif [ "$PORTA_ESTADO" = fechada ] && [ "${BASELINE_PASSADAS:-1}" -lt 2 ]; then
+    # With the door closed the system stays off: one more try before that.
+    c_ylw "• o banco não entrou inteiro: tento mais uma vez."
+    ! reaplicar_baseline "$aplicar" "$log" || ok=1
+  fi
+  [ -z "$enxuto" ] || rm -f "$enxuto"
+  if [ -z "$ok" ]; then
+    # A door that could not be closed leaves the outcome as it always was.
+    if [ "$PORTA_ESTADO" = sem_poder ] && [ -z "$VINHA_DO_RESTAURO" ]; then acesso_concluido; fi
+    return 1
+  fi
+  # A table of the operator's without RLS is a warning, not a reason to stay off;
+  # after a restore the checks still decide.
+  conferir_regras_de_acesso || ACESSO_REPROVADO=1
+  [ -z "$VINHA_DO_RESTAURO" ] || [ -z "$ACESSO_REPROVADO" ] || return 1
+  local abrir='GRANT USAGE ON SCHEMA public TO anon, authenticated; GRANT USAGE ON SCHEMA public TO PUBLIC;'
+  [ -n "$VINHA_DO_RESTAURO" ] || abrir="$(cat "$(arquivo_da_porta)")"
+  abrir_a_porta "$abrir" || { BASELINE_INESPERADO="o banco entrou, mas não consegui reabrir o acesso a ele"; return 1; }
+  [ "$PORTA_ESTADO" = sem_poder ] || PORTA_ESTADO=aberta
+  if [ -n "$VINHA_DO_RESTAURO" ] && [ "${SINGLE_SERVER:-0}" != "1" ] && [ -z "${PARADOS:-}" ]; then
+    c_ylw "⚠ Supabase na nuvem: se a Data API está desligada no painel, ligue-a agora; se a conferência de saúde do app falhar abaixo, repita-a com: bash selfhost-kit/healthcheck.sh"
+  fi
+  acesso_concluido
+}
+
 # Troca o arquivo de uma vez: uma escrita que falha não estraga a marca anterior.
 marcar_acesso_pendente() {  # marcar_acesso_pendente <serviços do CRM que estavam no ar>
   local marca; marca="$(arquivo_do_acesso_pendente)"
+  rm -f "$(arquivo_da_porta)"
   guardar_api_de_outro_banco || return 1
   # shellcheck disable=SC2086
   if printf '%s\n' "$(endereco_do_banco)" "$(identidade_do_banco)" "$1" $PARADOS > "$marca.novo" \
@@ -1258,7 +1352,7 @@ acesso_concluido() {
   local api; api="$(arquivo_da_api_parada)"
   if [ -f "$api" ] && marca_deste_banco "$api"; then rm -f "$api" || return 1; fi
   guardar_api_de_outro_banco || return 1
-  rm -f "$(arquivo_do_acesso_pendente)"
+  rm -f "$(arquivo_do_acesso_pendente)" "$(arquivo_da_porta)"
 }
 
 # O que fazer com o sistema desligado por uma restauração sem conferência. `dados`
@@ -1269,6 +1363,11 @@ avisar_sistema_desligado() {  # avisar_sistema_desligado [dados|meio]
   c_red "⛔ O SISTEMA ESTÁ DESLIGADO DE PROPÓSITO: o app, o worker, o scheduler e a API do banco ficam parados"
   c_red "   até as regras de acesso do banco conferirem. Não ligue nada à mão."
   [ -z "${NUVEM:-}" ] || c_red "   No painel do Supabase, mantenha a Data API desligada até aparecer \"✓ banco atualizado\"."
+  if [ -f "$(arquivo_da_porta)" ]; then
+    c_ylw "  Uma atualização não terminou o passo do banco. Para concluir:"
+    c_ylw "    bash selfhost-kit/update.sh --to $versao --force"
+    return 0
+  fi
   if [ "${1:-}" != meio ]; then
     [ -n "${1:-}" ] || c_ylw "  Se o restore.sh disse que os dados já estão no banco:"
     c_ylw "  Os dados já estão no banco: não rode o restore.sh de novo."

@@ -294,7 +294,7 @@ echo "caso 17 — o gatilho cobre INTERRUPCAO, nao so saida normal"
 # as pecas paradas, exatamente o desfecho medido.
 UP="$(cat "$RAIZ/selfhost-kit/update.sh")"
 case "$UP" in
-  *"trap restaurar_servicos EXIT INT TERM HUP"*) ok "cobre EXIT, INT, TERM e HUP" ;;
+  *"trap restaurar_servicos EXIT"*"trap 'exit 130' INT"*"trap 'exit 143' TERM"*"trap 'exit 129' HUP"*) ok "cobre EXIT, INT, TERM e HUP" ;;
   *) nao "gatilho cobre sinais" "trap ... EXIT INT TERM HUP" "so EXIT" ;;
 esac
 

@@ -564,7 +564,11 @@ esac
 # EXIT nao basta: interrupcao (Ctrl+C, cron matando a rodada, reinicio da
 # maquina) nao passa por ele em todos os casos — e o desfecho seria a
 # instalacao com as pecas do banco paradas, que foi o que se mediu.
-trap restaurar_servicos EXIT INT TERM HUP
+trap restaurar_servicos EXIT
+# A signal ENDS the run: with the handler alone bash resumed after it.
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 step "Atualizando o banco de dados"
 # O que sobrou de errado no banco, para ser repetido no FIM da execução.
@@ -638,8 +642,10 @@ if [ -f supabase/baseline.sql ]; then
   # O segundo argumento de `reaplicar_baseline` já existe para isto e recebe
   # TODAS as passadas, cada uma com cabeçalho — melhor que a saída da última.
   BANCO_OK=1
-  reaplicar_baseline "$PROJECT_DIR/supabase/baseline.sql" "$PROJECT_DIR/.arcanex-banco.log" || BANCO_OK=""
-  if [ -n "$BANCO_OK" ] && ! conferir_regras_de_acesso; then BANCO_OK=""; ACESSO_REPROVADO=1; fi
+  rc_banco=0
+  reaplicar_com_a_porta_fechada "$PROJECT_DIR/supabase/baseline.sql" "$PROJECT_DIR/.arcanex-banco.log" || rc_banco=$?
+  [ "$rc_banco" != 2 ] || die "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): não mexi no banco."
+  if [ "$rc_banco" != 0 ] || [ -n "$ACESSO_REPROVADO" ]; then BANCO_OK=""; fi
   if [ -n "$BANCO_OK" ]; then
     if [ "$BASELINE_PASSADAS" -gt 1 ]; then
       c_grn "✓ banco atualizado na passada $BASELINE_PASSADAS — as anteriores não aplicaram tudo (banco ocupado ou conexão instável; o que faltou está listado acima)."
@@ -898,14 +904,6 @@ if [ -f supabase/baseline.sql ]; then
     # Fica no ramo do SUCESSO de proposito: com regra faltando o script sai no
     # `exit 1` acima, e a volta das pecas vira responsabilidade do gatilho de
     # saida — que religa o banco e deixa o CRM parado, como deve.
-    # Banco, acesso e isolamento conferidos: é o que uma restauração pendente
-    # esperava para o sistema poder voltar.
-    if [ -n "$BANCO_OK" ]; then
-      if acesso_pendente && [ "${SINGLE_SERVER:-0}" != "1" ] && [ -z "$PARADOS" ]; then
-        c_ylw "⚠ Supabase na nuvem: se a Data API está desligada no painel, ligue-a agora; se a conferência de saúde do app falhar abaixo, repita-a com: bash selfhost-kit/healthcheck.sh"
-      fi
-      acesso_concluido
-    fi
     religar_o_supabase
   fi
 else
@@ -917,6 +915,13 @@ fi
 # faltam e, se não conseguir, mantém o CRM parado. Sair antes dela deixaria o
 # trap subir o app sem regra — tela vazia para todo mundo.
 if acesso_pendente; then
+  orientar_banco_incompleto
+  case "${PORTA_ESTADO:-}" in
+    fechada) c_red "✗ O acesso de visitantes e sessões ao banco ficou FECHADO: as regras de acesso dele não foram confirmadas (log: .arcanex-banco.log)." ;;
+    desconhecida) c_red "✗ Não consegui confirmar se o acesso ao banco está fechado: o banco não respondeu." ;;
+    *) c_red "✗ Não consegui fechar nem reabrir com confirmação o acesso ao banco (log: .arcanex-banco.log)." ;;
+  esac
+  c_ylw "  Resolva o que está acima e acabe com:  bash selfhost-kit/update.sh --to $TARGET_TAG --force"
   die "As regras de acesso do banco ainda não conferem. A atualização PARA aqui, com o sistema desligado."
 fi
 [ -z "$BANCO_RESTANTE" ] || die "O banco NÃO terminou limpo e os erros acima repetir não cura: a migration NÃO chegou. A atualização PARA aqui."

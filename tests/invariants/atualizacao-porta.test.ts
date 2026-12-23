@@ -1,0 +1,175 @@
+/**
+ * reaplicar_com_a_porta_fechada (selfhost-kit/_common.sh) against a real
+ * Postgres: the database of the installed version (07209adc89), with data, taken
+ * to the current baseline. Only the transport to psql is replaced.
+ */
+import { execFileSync, spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const container = process.env.TEST_DB_CONTAINER ?? "";
+const OLD = "07209adc89";
+const DB = "porta";
+const dir = mkdtempSync(join(tmpdir(), "porta-"));
+
+function psql(database: string, script: string, stop = true): string {
+  return execFileSync(
+    "docker",
+    ["exec", "-i", container, "psql", "-U", "postgres", "-d", database, "-qAt", "-v", `ON_ERROR_STOP=${stop ? 1 : 0}`],
+    { input: script, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 },
+  ).trim();
+}
+const usage = () => psql(DB, "select has_schema_privilege('authenticated','public','usage')");
+const marker = () => existsSync(join(dir, ".arcanex-acesso-pendente"));
+
+/**
+ * `corte` ends the run (SIGTERM) or loses the connection at one of the points of
+ * the step; `semPoder` makes the closing statement a no-op, as on a hosted
+ * database whose account does not own the schema.
+ */
+function step(opts: { corte?: string; semPoder?: boolean; plain?: boolean } = {}) {
+  const script = `
+    set -uo pipefail
+    KIT_DIR="$PWD/selfhost-kit"; source "$KIT_DIR/_common.sh"
+    PROJECT_DIR="${dir}"; SUPABASE_DB_URL=unused; BASELINE_TENTATIVAS=1; SINGLE_SERVER=0; PARADOS=""
+    dc() { :; }
+    now() { python3 -c 'import time; print(int(time.time()*1000))'; }
+    pg_container() {
+      local file="" all
+      while [ $# -gt 0 ]; do case "$1" in -i) shift ;; -v) file="\${2%%:*}"; shift 2 ;; -e) shift 2 ;; *) break ;; esac; done
+      shift 3; all="$*"
+      case "\${CORTE:-}:$all" in
+        antes-de-fechar:*fechar-porta*|depois-de-aplicar:*conf-acesso*|antes-de-abrir:*abrir_porta*) kill -TERM $$; exit 143 ;;
+      esac
+      # The closing statement is dropped from the call, its questions are not.
+      case "\${SEM_PODER:-}:$all" in 1:*fechar-porta*) set -- -qtA -c "select 't'" -c "select has_schema_privilege('authenticated','public','usage')" ;; esac
+      case "\${CORTE:-}:$all" in
+        depois-de-fechar:*fechar-porta*) docker exec -i "$TEST_DB_CONTAINER" psql -U postgres -d ${DB} "$@" >/dev/null; kill -TERM $$; exit 143 ;;
+      esac
+      if [ -n "$file" ]; then
+        if [ "\${CORTE:-}" = a-meio ]; then
+          head -n "$(($(wc -l < "$file") / 2))" "$file" | docker exec -i -e PGAPPNAME=aplica "$TEST_DB_CONTAINER" psql -U postgres -d ${DB} -q >/dev/null 2>&1
+          echo "psql: error: connection to server was lost" >&2; return 2
+        fi
+        docker exec -i -e PGAPPNAME=aplica "$TEST_DB_CONTAINER" psql -U postgres -d ${DB} -q < "$file"; return
+      fi
+      docker exec -i "$TEST_DB_CONTAINER" psql -U postgres -d ${DB} "$@"
+    }
+    t0=$(now); rc=0
+    ${opts.plain ? 'reaplicar_baseline "$PWD/supabase/baseline.sql" "" || rc=$?' : 'reaplicar_com_a_porta_fechada "$PWD/supabase/baseline.sql" "$PROJECT_DIR/banco.log" || rc=$?'}
+    printf 'RESULT rc=%s porta=%s reprovado=%s ms=%s\\n' "$rc" "\${PORTA_ESTADO:-}" "\${ACESSO_REPROVADO:-}" "$(($(now) - t0))"
+    printf '%s\\n' "\${BASELINE_INESPERADO:-}"`;
+  return new Promise<{ status: number | null; out: string }>((resolve) => {
+    const child = spawn("bash", ["-c", script], {
+      env: { ...process.env, CORTE: opts.corte ?? "", SEM_PODER: opts.semPoder ? "1" : "" },
+    });
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (out += d));
+    child.on("close", (status) => resolve({ status, out }));
+  });
+}
+
+/** Samples the door for as long as `run` lasts; returns [open, applying] pairs. */
+async function sampled(run: () => Promise<{ status: number | null; out: string }>) {
+  const sampler = spawn("docker", ["exec", "-i", container, "psql", "-U", "postgres", "-d", DB, "-qAt"]);
+  let out = "";
+  sampler.stdout.on("data", (d) => (out += d));
+  sampler.stdin.write(
+    "set application_name='amostra';\n" +
+      "select has_schema_privilege('authenticated','public','usage'), exists(select 1 from pg_stat_activity where application_name='aplica') \\watch 0.02\n",
+  );
+  const result = await run();
+  psql("postgres", "select pg_terminate_backend(pid) from pg_stat_activity where application_name='amostra'");
+  sampler.stdin.end();
+  await new Promise((r) => sampler.on("close", r));
+  const samples = out.split("\n").filter((l) => /^[tf]\|[tf]$/.test(l));
+  return {
+    result,
+    total: samples.length,
+    openWhileApplying: samples.filter((s) => s === "t|t").length,
+    applying: samples.filter((s) => s.endsWith("|t")).length,
+  };
+}
+
+beforeAll(() => {
+  const prelude = readFileSync("scripts/test-db.sh", "utf8")
+    .split(/echo "==> prelude:.*\n/)[1]!
+    .split(/psql_install <<'SQL'\n/)[1]!
+    .split(/\nSQL\n/)[0]!;
+  psql("postgres", `drop database if exists ${DB} with (force);`);
+  psql("postgres", `create database ${DB};`);
+  psql(DB, prelude);
+  psql(DB, execFileSync("git", ["show", `${OLD}:supabase/baseline.sql`], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }));
+  psql(DB, "insert into public.organizations (slug, legal_name, display_name) values ('porta-a', 'A', 'A'), ('porta-b', 'B', 'B')");
+}, 600_000);
+
+afterAll(() => {
+  psql("postgres", `drop database if exists ${DB} with (force);`);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("the database step of an update keeps the door closed", () => {
+  it("is never open while the old installation is upgraded, nor while it is reapplied", async () => {
+    for (const round of ["upgrade", "reapply"]) {
+      const run = await sampled(() => step());
+      expect(run.result.out, round).toContain("RESULT rc=0 porta=aberta");
+      expect(run.applying, round).toBeGreaterThan(5);
+      expect(run.openWhileApplying, round).toBe(0);
+      expect(usage()).toBe("t");
+      expect(marker()).toBe(false);
+      console.log(round, run.total, "samples", run.result.out.match(/ms=\d+/)?.[0]);
+    }
+    expect(psql(DB, "select count(*) from public.organizations where slug like 'porta-%'")).toBe("2");
+  }, 900_000);
+
+  it("control: the sampler does see a plain reapplication leaving the door open", async () => {
+    const run = await sampled(() => step({ plain: true }));
+    expect(run.openWhileApplying).toBeGreaterThan(0);
+  }, 600_000);
+
+  it.each(["antes-de-fechar", "depois-de-fechar", "a-meio", "depois-de-aplicar", "antes-de-abrir"])(
+    "cut %s: the system stays marked off and the next run recovers alone",
+    async (corte) => {
+      const cut = await step({ corte });
+      expect(cut.out).not.toContain("rc=0");
+      expect(marker()).toBe(true);
+      // Before the closing statement nothing of the baseline has been touched.
+      if (corte !== "antes-de-fechar") expect(usage()).toBe("f");
+      const next = await step();
+      expect(next.out).toContain("RESULT rc=0 porta=aberta");
+      expect(usage()).toBe("t");
+      expect(marker()).toBe(false);
+    },
+    600_000,
+  );
+
+  it("a hosted database that refuses to close goes on as before and says so", async () => {
+    const run = await step({ semPoder: true });
+    expect(run.out).toContain("RESULT rc=0 porta=sem_poder");
+    expect(run.out).toContain("NÃO fechei o acesso");
+    expect(usage()).toBe("t");
+    expect(marker()).toBe(false);
+  }, 600_000);
+
+  it("a table of the operator's without RLS warns and does not keep the door closed", async () => {
+    psql(DB, "create table public.zz_do_operador(id int); grant select on public.zz_do_operador to authenticated;");
+    const run = await step();
+    expect(run.out).toContain("RESULT rc=0 porta=aberta reprovado=1");
+    expect(usage()).toBe("t");
+    expect(marker()).toBe(false);
+    psql(DB, "drop table public.zz_do_operador;");
+  }, 600_000);
+
+  it("after a restore the failed check keeps the door closed", async () => {
+    psql(DB, "create table public.zz_do_operador(id int); grant select on public.zz_do_operador to authenticated; revoke usage on schema public from public, anon, authenticated;");
+    writeFileSync(join(dir, ".arcanex-acesso-pendente"), "db\n\napp\n");
+    const run = await step();
+    expect(run.out).toContain("RESULT rc=1 porta=fechada reprovado=1");
+    expect(usage()).toBe("f");
+    expect(marker()).toBe(true);
+    psql(DB, "drop table public.zz_do_operador;");
+  }, 600_000);
+});

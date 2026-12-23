@@ -267,10 +267,6 @@ marca_da_carga="$(cat "$(arquivo_do_acesso_pendente)")"
 pg_container -v "$FECHO:/fecho.sql:ro" postgres:17-alpine psql "$(url_do_restore)" \
     -q -v ON_ERROR_STOP=1 -f /fecho.sql </dev/null \
   || die "Não consegui fechar o acesso ao banco antes da carga (veja acima): nenhum dado foi carregado."
-porta_aberta() {
-  pg_container postgres:17-alpine psql "$(url_do_restore)" -tAc \
-    "/*conf-porta*/ select has_schema_privilege('anon','public','usage') or has_schema_privilege('authenticated','public','usage')" </dev/null
-}
 porta="$(porta_aberta)" \
   || die "Não consegui conferir se o acesso ao banco fechou: nenhum dado foi carregado."
 [ "$porta" = f ] \
@@ -598,19 +594,10 @@ listar_o_que_o_produto_nao_declara() {
 
 # The baseline opens the door halfway through (its GRANT USAGE lines), long before
 # the last REVOKE. It is applied without them; the door opens after the checks.
-PORTA_NO_BASELINE='^GRANT USAGE ON SCHEMA "public" TO "(anon|authenticated)";'
 if [ "$linha_da_porta" -eq 0 ]; then
   porta_do_arquivo="$(grep -E "$PORTA_NO_BASELINE" "$PROJECT_DIR/supabase/baseline.sql" 2>/dev/null || true)
 GRANT USAGE ON SCHEMA public TO PUBLIC;"
 fi
-abrir_a_porta() {
-  printf '%s\n' "$porta_do_arquivo" \
-    | pg_container -i postgres:17-alpine psql "$(url_do_restore)" -q -v abrir_porta=1 >/dev/null || return 1
-  local aberta
-  aberta="$(pg_container postgres:17-alpine psql "$(url_do_restore)" -tAc \
-    "/*conf-aberta*/ select has_schema_privilege('authenticated','public','usage')" </dev/null)" || return 1
-  [ "$aberta" != f ]
-}
 
 step "Reaplicando as regras de acesso do banco (leva alguns minutos)"
 dados_ok=1
@@ -623,10 +610,9 @@ pg_container postgres:17-alpine psql "$(url_do_restore)" -c \
 if [ ! -f "$PROJECT_DIR/supabase/baseline.sql" ]; then
   motivo="não achei supabase/baseline.sql nesta pasta"
 elif ! baseline_sem_porta="$(mktemp "$MEUS_TMP.baseline.XXXXXX")" \
-     || ! awk -v porta="$PORTA_NO_BASELINE" '$0 !~ porta' "$PROJECT_DIR/supabase/baseline.sql" > "$baseline_sem_porta"; then
+     || ! baseline_sem_porta "$PROJECT_DIR/supabase/baseline.sql" "$baseline_sem_porta"; then
   motivo="não consegui preparar o baseline em ${TMPDIR:-/tmp} (disco cheio?)"
-elif ! chmod 644 "$baseline_sem_porta" \
-     || ! reaplicar_baseline "$baseline_sem_porta" "$PROJECT_DIR/.arcanex-banco.log" </dev/null; then
+elif ! reaplicar_baseline "$baseline_sem_porta" "$PROJECT_DIR/.arcanex-banco.log" </dev/null; then
   listar_erros_do_banco "$BASELINE_INESPERADO" 20 "    "
   relatar_modulos_suspensos </dev/null || true
   motivo="o baseline não foi aplicado por inteiro (log: .arcanex-banco.log)"
@@ -644,7 +630,7 @@ fi
 if [ -z "$motivo" ]; then
   if [ -n "$COPIA_FECHADA" ]; then
     motivo="esta cópia foi tirada com o acesso fechado, por isso não abro nada sozinho. Para concluir: bash selfhost-kit/update.sh --force"
-  elif ! abrir_a_porta; then
+  elif ! abrir_a_porta "$porta_do_arquivo"; then
     motivo="as regras conferem, mas não consegui abrir o acesso ao banco (veja acima)"
   fi
 fi
