@@ -53,6 +53,7 @@ export interface NegocioAbertoNoFunil {
   external_id: string | null;
   /** A fonte de webhook dona do card, ou `null` (card da conversa, manual...). */
   webhook_source_id: string | null;
+  status?: string;
 }
 
 export async function negocioAbertoDoContato(
@@ -60,16 +61,17 @@ export async function negocioAbertoDoContato(
   organizationId: string,
   contactId: string,
   pipelineId: string,
-  opcoes?: { propagarErro: boolean },
+  /** `somenteAbertos`: the caller moves the deal, so a won order in fulfilment is not a candidate. */
+  opcoes?: { propagarErro?: boolean; somenteAbertos?: boolean },
 ): Promise<NegocioAbertoNoFunil | null> {
   const { data, error } = await onlyWorkingDeals(
     admin
       .from("crm_leads")
-      .select("id, contact_id, title, custom_fields, stage_id, external_id, webhook_source_id")
+      .select("id, contact_id, title, custom_fields, stage_id, status, external_id, webhook_source_id")
       .eq("organization_id", organizationId)
       .eq("contact_id", contactId)
       .eq("pipeline_id", pipelineId),
-    await postSaleStageIds(admin, organizationId),
+    opcoes?.somenteAbertos ? [] : await postSaleStageIds(admin, organizationId),
   )
     .order("created_at", { ascending: false })
     .limit(1)

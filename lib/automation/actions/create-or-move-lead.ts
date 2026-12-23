@@ -366,6 +366,8 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
       // fora, pela mesma regra que recusa mover entre funis.
       const existente = await negocioAbertoDoContato(ctx.admin, ctx.organizationId, contact.id, pipelineId, {
         propagarErro: true,
+        // A rule never reopens or moves a won sale.
+        somenteAbertos: true,
       });
       if (existente) {
         if (deCaso && existente.stage_id === stageId) {

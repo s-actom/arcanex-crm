@@ -1437,13 +1437,17 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     // A etapa é a MESMA em que o card novo nasceria (`default_stage_id`), e só
     // para a FRENTE: a etapa da fonte é fixa e chega em todo envio, e um card
     // que a equipe já levou adiante não pode voltar para o começo do funil.
-    const etapaDestino = await etapaAlvoDoEnvio(
-      admin,
-      source.organization_id as string,
-      source.default_pipeline_id as string,
-      cardAberto.stage_id,
-      source.default_stage_id as string | null,
-    );
+    // A won order in fulfilment keeps its column: moving it on could reopen the sale.
+    const etapaDestino =
+      cardAberto.status === "won"
+        ? null
+        : await etapaAlvoDoEnvio(
+            admin,
+            source.organization_id as string,
+            source.default_pipeline_id as string,
+            cardAberto.stage_id,
+            source.default_stage_id as string | null,
+          );
     const ctxDoCard: HandlerCtx = {
       organization_id: source.organization_id,
       actor: { type: "webhook_source", id: source.id },
