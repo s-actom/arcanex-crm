@@ -63,7 +63,7 @@ vi.mock("@/lib/supabase/admin", async (original) => ({
 }));
 
 const { horariosLivresDaOrg } = await import("@/lib/agenda/consulta");
-const { marcarAgendamentoHandler, alterarAgendamentoHandler } = await import(
+const { marcarAgendamentoHandler, alterarAgendamentoHandler, cancelarAgendamentoHandler } = await import(
   "@/app/api/v1/agenda/agendamentos/_handler"
 );
 
@@ -351,7 +351,7 @@ describe("the session no longer sees what the notice is about", () => {
         ? { data: null, error: { code: "42501", message: "entity_not_visible" } }
         : rpc(fn, args)) as unknown as SupabaseClient["rpc"];
 
-    await alterarAgendamentoHandler(sessao, ctx, { id: AGENDAMENTO, status: "cancelled", reason: "x" });
+    await cancelarAgendamentoHandler(sessao, ctx, { id: AGENDAMENTO, reason: "x" });
 
     expect(
       servidor.emitidos.filter((l) => l.p_entity_kind === ENTIDADE_DO_AGENDAMENTO),
