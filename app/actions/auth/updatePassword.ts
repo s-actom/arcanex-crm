@@ -85,6 +85,7 @@ export async function updatePassword(
       challengeId: challenge.id,
       code: parsed.data.mfa_code,
     });
+    if (verifyErr?.status === 429) return { ok: false, error: "mfa_locked" };
     if (verifyErr) {
       await registrarFalhaDeMfa(user.id);
       return { ok: false, error: "mfa_invalid" };

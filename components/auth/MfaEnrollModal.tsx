@@ -71,7 +71,9 @@ export function MfaEnrollModal({ motivo = "obrigatorio" }: { motivo?: "obrigator
       () => confirmMfaEnroll(finalCode, enrollState.factor_id),
       (res) => {
         if (!res.ok) {
-          if (res.error === "verify_failed" || res.error === "invalid_code") {
+          if (res.error === "mfa_locked") {
+            setError(`${t("Muitas tentativas. Aguarde")} 300s ${t("e tente novamente.")}`);
+          } else if (res.error === "verify_failed" || res.error === "invalid_code") {
             setError(t("Código inválido. Tente novamente."));
           } else {
             setError(t("Falha ao confirmar. Tente novamente."));
