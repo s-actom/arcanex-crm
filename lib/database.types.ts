@@ -3228,6 +3228,24 @@ export type Database = {
           },
         ];
       };
+      auth_mfa_attempts: {
+        Row: {
+          failures: number;
+          user_id: string;
+          window_started_at: string;
+        };
+        Insert: {
+          failures?: number;
+          user_id: string;
+          window_started_at?: string;
+        };
+        Update: {
+          failures?: number;
+          user_id?: string;
+          window_started_at?: string;
+        };
+        Relationships: [];
+      };
       auth_known_networks: {
         Row: {
           expires_at: string;
@@ -22227,6 +22245,7 @@ export type Database = {
         };
         Returns: string;
       };
+      fn_mfa_verification_attempt: { Args: { event: Json }; Returns: Json };
       fn_network_is_known: {
         Args: { p_email: string; p_hash: string };
         Returns: boolean;
