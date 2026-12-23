@@ -29,7 +29,6 @@ export const metadata: Metadata = { title: "Funis" };
  * `podeGerenciar` usa o MESMO critério delas (o papel na organização ativa, sem
  * atalho de platform admin, que as rotas não concedem por padrão): mostrar um
  * botão que o servidor recusaria seria prometer o que não se cumpre.
- *
  */
 export default async function KanbanPickerPage() {
   const user = await requireAuth();
