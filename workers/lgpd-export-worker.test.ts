@@ -37,7 +37,10 @@ const d = vi.hoisted(() => ({
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => d.adminAtual.valor,
 }));
-vi.mock("@/lib/lgpd/export-collector", () => ({ collectExportData: d.collectExportData }));
+vi.mock("@/lib/lgpd/export-collector", () => ({
+  collectExportData: d.collectExportData,
+  fecharAvisoDeCopiaIncompleta: vi.fn(async () => undefined),
+}));
 vi.mock("@/lib/lgpd/pdf-renderer", () => ({ renderLgpdPdf: d.renderLgpdPdf }));
 vi.mock("@/lib/lgpd/pades-signer", () => ({
   signPdfPades: d.signPdfPades,
@@ -70,9 +73,14 @@ type Pedido = Record<string, unknown>;
  * `col.lt.valor`. O UPDATE só toca as linhas que casam TODOS os filtros — é
  * isto que a reivindicação usa como trava.
  */
-function criarBancoFalso(iniciais: Pedido[]) {
+function criarBancoFalso(iniciais: Pedido[], ficha: { linha: Pedido | null } = { linha: null }) {
   const pedidos = new Map<string, Pedido>(iniciais.map((p) => [p.id as string, { ...p }]));
-  const efeitos = { uploads: [] as string[], rpcs: [] as string[] };
+  const efeitos = {
+    uploads: [] as string[],
+    removidos: [] as string[],
+    rpcs: [] as string[],
+    resultadoNoUpload: [] as unknown[],
+  };
 
   const avaliarTermo = (p: Pedido, termo: string): boolean => {
     const [col = "", op = "", ...resto] = termo.split(".");
@@ -120,6 +128,14 @@ function criarBancoFalso(iniciais: Pedido[]) {
 
   const admin = {
     from(tabela: string) {
+      if (tabela === "contacts") {
+        const leitura = {
+          select: () => leitura,
+          eq: () => leitura,
+          maybeSingle: async () => ({ data: ficha.linha, error: null }),
+        };
+        return leitura as never;
+      }
       if (tabela !== "lgpd_requests") throw new Error(`tabela inesperada: ${tabela}`);
       return {
         update: (patch: Pedido) => {
@@ -138,7 +154,12 @@ function criarBancoFalso(iniciais: Pedido[]) {
       from: (bucket: string) => ({
         upload: async (path: string) => {
           efeitos.uploads.push(path);
+          efeitos.resultadoNoUpload.push(structuredClone(pedidos.get(PEDIDO)?.result ?? null));
           return { data: { path }, error: null };
+        },
+        remove: async (caminhos: string[]) => {
+          efeitos.removidos.push(...caminhos);
+          return { data: [], error: null };
         },
         createSignedUrl: async (path: string) => ({
           data: { signedUrl: `https://exemplo.invalid/${bucket}/${path}` },
@@ -396,5 +417,68 @@ describe("o pedido da Nuvemshop espera a aprovação (doc 134, opção A)", () =
     expect(resultado.detail).toBe("awaiting_approval");
     expect(d.sendExportEmail).not.toHaveBeenCalled();
     expect(banco.pedido().status).toBe("received");
+  });
+});
+
+describe("apagar a pessoa durante a exportação dela", () => {
+  const CONTATO = "44444444-4444-4444-8444-444444444444";
+  const FICHEIROS = [`${ORG}/${PEDIDO}/data.json`, `${ORG}/${PEDIDO}/report.pdf`];
+  const pedido = () => pedidoNove({ contact_id: CONTATO, created_at: "2026-01-01T00:00:00.000Z" });
+  const viva = { is_anonymized: false, anonymized_at: null };
+  const apagada = () => ({ is_anonymized: true, anonymized_at: new Date().toISOString() });
+
+  it("os caminhos ficam gravados ANTES do envio dos ficheiros", async () => {
+    const banco = criarBancoFalso([pedidoNove()]);
+    d.adminAtual.valor = banco.admin;
+    await processLgpdExport(evento("p1"));
+    expect(banco.efeitos.resultadoNoUpload).toHaveLength(2);
+    for (const gravado of banco.efeitos.resultadoNoUpload) {
+      expect(gravado).toMatchObject({ json_path: FICHEIROS[0], pdf_path: FICHEIROS[1] });
+    }
+  });
+
+  it.each([
+    ["anonimizada", apagada],
+    ["eliminada", () => null],
+  ])("ficha %s durante a coleta: não sai e-mail, não ficam ficheiros nem ligação", async (_como, depois) => {
+    const ficha: { linha: Pedido | null } = { linha: viva };
+    const banco = criarBancoFalso([pedido()], ficha);
+    d.adminAtual.valor = banco.admin;
+    d.collectExportData.mockImplementationOnce(async () => {
+      ficha.linha = depois();
+      return dadosDeExport();
+    });
+
+    const saida = await processLgpdExport(evento("p2"));
+
+    expect(saida.detail).toBe("contact_erased");
+    expect(d.sendExportEmail).not.toHaveBeenCalled();
+    expect(banco.efeitos.removidos).toEqual(FICHEIROS);
+    expect(banco.pedido()).toMatchObject({ status: "failed", error_message: "contact_erased", result: null });
+  });
+
+  it("apagada enquanto o e-mail saía: os ficheiros saem e o pedido não guarda ligação", async () => {
+    const ficha: { linha: Pedido | null } = { linha: viva };
+    const banco = criarBancoFalso([pedido()], ficha);
+    d.adminAtual.valor = banco.admin;
+    d.sendExportEmail.mockImplementationOnce(async () => {
+      ficha.linha = apagada();
+      return { messageId: "msg-2" };
+    });
+
+    const saida = await processLgpdExport(evento("p3"));
+
+    expect(saida.detail).toBe("contact_erased");
+    expect(banco.efeitos.removidos).toEqual(FICHEIROS);
+    expect(banco.pedido()).toMatchObject({ status: "failed", result: null });
+  });
+
+  it("ficha anonimizada ANTES do pedido continua a ser exportada", async () => {
+    const banco = criarBancoFalso([pedido()], {
+      linha: { is_anonymized: true, anonymized_at: "2025-12-01T00:00:00.000Z" },
+    });
+    d.adminAtual.valor = banco.admin;
+    expect((await processLgpdExport(evento("p4"))).status).toBe("ok");
+    expect(banco.efeitos.removidos).toEqual([]);
   });
 });

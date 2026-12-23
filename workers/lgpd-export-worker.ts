@@ -247,6 +247,46 @@ export async function processLgpdExport(event: EventRow): Promise<HandlerResult>
     };
   }
 
+  /**
+   * The person was erased while this copy was being made: the files go and the
+   * request keeps no path to sign. Erased before the request does not count.
+   */
+  const desistirSeApagada = async (): Promise<HandlerResult | null> => {
+    if (!req.contact_id) return null;
+    const { data: ficha, error: erroDaFicha } = await admin
+      .from("contacts")
+      .select("is_anonymized, anonymized_at")
+      .eq("organization_id", orgId)
+      .eq("id", req.contact_id)
+      .maybeSingle();
+    if (erroDaFicha) throw new Error(`contact_recheck_failed: ${erroDaFicha.code}`);
+    const apagada =
+      !ficha ||
+      (ficha.is_anonymized === true && Date.parse(ficha.anonymized_at ?? "") >= Date.parse(req.created_at));
+    if (!apagada) return null;
+
+    const { error: remocaoErr } = await admin.storage
+      .from(BUCKET)
+      .remove([`${orgId}/${requestId}/data.json`, `${orgId}/${requestId}/report.pdf`]);
+    // On failure the paths stay on the request, so the age-based clean-up still finds them.
+    if (remocaoErr) throw new Error(`erased_export_remove_failed: ${remocaoErr.message}`);
+    const { error: pedidoErr } = await admin
+      .from("lgpd_requests")
+      .update({ status: "failed", error_message: "contact_erased", result: null, export_claimed_at: null })
+      .eq("organization_id", orgId)
+      .eq("id", requestId);
+    if (pedidoErr) throw new Error(`erased_export_update_failed: ${pedidoErr.code}`);
+    await audit({
+      action: "lgpd.export_failed",
+      organizationId: orgId,
+      resourceType: "lgpd_request",
+      resourceId: requestId,
+      metadata: { reason: "contact_erased", attempts: nextAttempts },
+      bypassedRls: true,
+    });
+    return { consumer_key: "lgpd-export-worker.v1", status: "skipped", detail: "contact_erased" };
+  };
+
   try {
     // 3. Collect data. O país é lido UMA vez e vale para o PDF e para o e-mail:
     // duas leituras, se só uma falhasse, dariam ao titular duas leis (doc 88).
@@ -347,6 +387,9 @@ export async function processLgpdExport(event: EventRow): Promise<HandlerResult>
     const signedUrlDados = signedDados.signedUrl;
 
     if (!data.partes_em_falta?.length) await fecharAvisoDeCopiaIncompleta(admin, orgId, requestId);
+
+    const apagadaAntesDoEnvio = await desistirSeApagada();
+    if (apagadaAntesDoEnvio) return apagadaAntesDoEnvio;
 
     // 8. Resolve delivery email.
     const deliveryFromPayload = (req.request_payload as Record<string, unknown>)?.delivery as
@@ -485,6 +528,9 @@ export async function processLgpdExport(event: EventRow): Promise<HandlerResult>
         detail: "email_send_failed",
       };
     }
+
+    const apagadaNoEnvio = await desistirSeApagada();
+    if (apagadaNoEnvio) return apagadaNoEnvio;
 
     // 10. Mark completed.
     const result = {
