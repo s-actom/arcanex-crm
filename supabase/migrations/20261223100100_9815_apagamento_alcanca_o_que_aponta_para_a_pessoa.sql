@@ -226,10 +226,14 @@ begin
     select l.id from crm_leads l
      where l.organization_id = p_org and l.contact_id = any (v_contatos) and l.created_at <= p_ate
     union
-    -- A deal only linked through crm_lead_links that has ANOTHER owner is not theirs.
+    -- A deal only linked through crm_lead_links that has ANOTHER owner, or names another live contact, is not theirs.
     select l.id from crm_lead_links k join crm_leads l on l.organization_id = k.organization_id and l.id = k.lead_id
      where k.organization_id = p_org and k.target_kind = 'contact' and k.target_id = any (v_contatos)
        and l.contact_id is null and l.created_at <= p_ate
+       and not exists (select 1 from crm_lead_links k2
+                         join contacts o on o.organization_id = k2.organization_id and o.id = k2.target_id
+                        where k2.organization_id = p_org and k2.lead_id = l.id and k2.target_kind = 'contact'
+                          and o.id <> all (v_contatos) and not o.is_anonymized)
   ), soltas as materialized (
     -- calls linked to nobody, on one of the numbers
     select c.id, regexp_replace(c.peer_phone, '\D', '', 'g') as numero from voice_calls c
@@ -463,7 +467,6 @@ declare
   v_emails text[] := array(select distinct f ->> 'email' from jsonb_array_elements(p_fichas) f where f ->> 'email' is not null);
   v_conversas uuid[];
   v_negocios uuid[];
-  v_proprios uuid[];  -- deals whose own record is one of these, not only linked
   v_chamadas uuid[];
   v_casos uuid[];
   v_compromissos uuid[];
@@ -475,7 +478,6 @@ begin
 
   v_conversas := array(select id from conversations where organization_id = p_org and id = any (p_ids));
   v_negocios := array(select id from crm_leads where organization_id = p_org and id = any (p_ids));
-  v_proprios := array(select id from crm_leads where organization_id = p_org and contact_id = any (v_contatos) and created_at <= p_ate);
   v_chamadas := array(select id from voice_calls where organization_id = p_org and id = any (p_ids));
   v_casos := array(select id from agent_cases where organization_id = p_org and id = any (p_ids));
   v_compromissos := array(select id from calendar_appointments where organization_id = p_org and id = any (p_ids));
@@ -735,11 +737,11 @@ begin
   -- needs it too. A no-op after them.
   insert into storage_redaction_queue (organization_id, bucket, object_path)
   select distinct p_org, 'internal-media', a.storage_path from crm_lead_attachments a
-   where a.organization_id = p_org and a.lead_id = any (v_proprios) and a.created_at <= p_ate and a.storage_path <> ''
+   where a.organization_id = p_org and a.lead_id = any (v_negocios) and a.created_at <= p_ate and a.storage_path <> ''
   on conflict (bucket, object_path) do update
     set status = 'pending', attempts = 0, processed_at = null, error_message = null;
   delete from crm_lead_attachments a
-   where a.organization_id = p_org and a.lead_id = any (v_proprios) and a.created_at <= p_ate;
+   where a.organization_id = p_org and a.lead_id = any (v_negocios) and a.created_at <= p_ate;
   insert into storage_redaction_queue (organization_id, bucket, object_path)
   select p_org, 'whatsapp-media', media_storage_path from messages
    where organization_id = p_org and id = any (v_mensagens) and created_at <= p_ate
@@ -898,8 +900,8 @@ begin
   for r in
     select x.id, x.organization_id, x.pessoa,
            coalesce(i.falhou, false) or coalesce(q.falhou, false) or cardinality(x.pessoa) = 0 as falhou,
-           coalesce(i.falta, false) or coalesce(q.falta, false) as falta
-      from (select id, organization_id,
+           coalesce(i.falta, false) or coalesce(q.falta, false) or w.falta as falta
+      from (select id, organization_id, updated_at,
                    array_remove(array[contact_id, (result ->> 'contact_id')::uuid], null) as pessoa
               from lgpd_requests where status = 'processing' and result ? 'aguarda_vinculos') x
       cross join lateral (
@@ -909,6 +911,11 @@ begin
         select bool_or(s.status = 'failed') as falhou, bool_or(s.status = 'pending') as falta
           from storage_redaction_queue s
          where s.organization_id = x.organization_id and s.request_id = x.id and s.status in ('pending', 'failed')) q
+      -- The raw webhook log is emptied by its own pass (9804). Only what was queued up to the mark counts: another
+      -- erasure that comes later does not hold this one.
+      cross join lateral (
+        select exists (select 1 from lgpd_arquivo_a_esvaziar a
+                        where a.organization_id = x.organization_id and a.created_at <= x.updated_at) as falta) w
   loop
     if r.falhou then
       update lgpd_requests set status = 'pending_review', error_message = 'apagamento_por_concluir',

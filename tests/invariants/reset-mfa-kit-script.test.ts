@@ -61,18 +61,7 @@ describe("reset-mfa.sh", () => {
   }, 120000);
 
   it("ends the access already issued and promises it only when this run recorded it", () => {
-    // The accounts package brings the function; the same shape stands in until then.
-    sql(`create table if not exists public.mfa_session_cutoffs (
-           user_id uuid primary key references auth.users(id) on delete cascade, ended_at timestamptz not null default now());
-         do $$ begin
-           if to_regprocedure('public.fn_end_user_sessions(uuid)') is null then
-             create function public.fn_end_user_sessions(p_user uuid) returns integer language plpgsql as $f$ begin
-               insert into public.mfa_session_cutoffs (user_id) values (p_user)
-                 on conflict (user_id) do update set ended_at = now();
-               delete from auth.sessions where user_id = p_user; return 1; end $f$;
-           end if;
-         end $$;
-         delete from public.mfa_session_cutoffs where user_id='${GOV_ADMIN}';
+    sql(`delete from public.mfa_session_cutoffs where user_id='${GOV_ADMIN}';
          insert into public.mfa_session_cutoffs values ('${GOV_ADMIN}', now() - interval '1 day');`);
     const email = sql(`select email from auth.users where id='${GOV_ADMIN}';`);
 

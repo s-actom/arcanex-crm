@@ -22,6 +22,7 @@ import {
 } from "@/lib/legal/perfil-do-pais";
 import { logger } from "@/lib/logger";
 import { textoLegivelDeMencao } from "@/lib/notifications/mentions";
+import { lerEntrega, reconhecerTitular } from "@/lib/lgpd/entregas-por-tratar";
 import { camposLegiveis, perguntasDosGrafos, type CampoLegivel } from "@/lib/lgpd/campos-personalizados";
 import { maskPhone } from "@/lib/lgpd/mask";
 import { phoneLookupVariants } from "@/lib/channels/phone-variants";
@@ -3196,6 +3197,28 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     juntar("privacy_requests", await admin.from("lgpd_requests")
       .select("request_type, source, status, received_at, completed_at")
       .eq("organization_id", organizationId).eq("contact_id", contactId).limit(500));
+  }
+  // Deliveries of a messaging channel that never became a message (refused, abandoned, or still waiting): the raw log
+  // is the only place that has them. The processed ones are already in the messages; a form is in `webhook_captures`
+  // and a shop order in `orders`, whose log rows never change status. One whose signature failed proves no sender.
+  const ehTitular = reconhecerTitular(
+    [contact?.phone_number, ...telefonesExtras.map((t) => t.phone_number)],
+    [contactLid, ...telefonesExtras.map((t) => t.wa_lid)],
+  );
+  for (let de = 0; ehTitular; de += 200) {
+    const { data, error } = await admin.from("webhook_events_log")
+      .select("received_at, provider, event_type, status, payload_parsed")
+      .eq("organization_id", organizationId).not("channel_session_id", "is", null)
+      .in("status", ["received", "error", "dead"]).not("valid_signature", "is", false).not("payload_parsed", "is", null)
+      .order("received_at").order("id").range(de, de + 199);
+    juntar("deliveries_not_processed", {
+      error,
+      data: (data ?? []).flatMap(({ payload_parsed, provider, ...linha }) => {
+        const textos = lerEntrega(payload_parsed, ehTitular);
+        return textos ? [{ channel: provider, ...linha, texts: textos }] : [];
+      }),
+    });
+    if ((data ?? []).length < 200) break;
   }
   if (leadIds.length > 0) {
     juntar("deal_links", await admin.from("crm_lead_links")

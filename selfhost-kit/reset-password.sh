@@ -13,8 +13,11 @@ EMAIL="${1:-}"
 uid="$(owner_id_by_email "$EMAIL")"
 [ -n "$uid" ] || die "$(t "Não encontrei a conta {1}. Confira o e-mail e se o Supabase responde em {2}: nada mudou." "$EMAIL" "$NEXT_PUBLIC_SUPABASE_URL")"
 
-read -r -s -p "$(t "Nova senha para {1}: " "$EMAIL")" pw; echo
+# IFS= keeps the spaces and tabs at both ends: without it another password is stored.
+IFS= read -r -s -p "$(t "Nova senha para {1}: " "$EMAIL")" pw; echo
 [ -n "$pw" ] || die "$(t "Senha vazia: nada mudou.")"
+[ "$(printf '%s' "$pw" | wc -c)" -le 72 ] \
+  || die "$(t "A senha tem mais de 72 bytes, o máximo que o Supabase guarda: nada mudou. Escolha outra, mais curta, e rode de novo.")"
 
 step "$(t "Redefinindo senha")"
 # A quote or a backslash typed in the password would break the JSON, or store another

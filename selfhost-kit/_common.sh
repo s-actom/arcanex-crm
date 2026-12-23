@@ -3380,6 +3380,283 @@ listar_erros_do_banco() {
   [ "${total:-0}" -le "$maximo" ] || printf '%s(e mais %s linhas)\n' "$recuo" "$((total - maximo))"
 }
 
+# ── THE DATABASE STEP: ONE TRANSACTION ───────────────────────────────────────
+#
+# The whole baseline goes in, is checked, and only then commits. An error, a cut
+# connection or a kill -9 in between leaves the database exactly as it was, so there
+# is no door to close and no half to undo.
+#
+#   aplicar_banco <baseline.sql> <log>
+#     0  gravado       it is in, and the checks passed
+#     1  desfeito      the database refused something: BANCO_CAUSA names it
+#     2                the log could not be written: nothing was tried
+#     3  preso         busy, or out of reach before anything began: nothing changed
+#     4  sem-resposta  the connection died and the server does not say how it ended
+#   BANCO_ESTADO carries the word, BANCO_AVISOS what did not stop it (one per line), and
+#   BANCO_TENTATIVAS how many tries it took. Only getting hold of the tables is tried
+#   five times; once the file has begun it runs again once, and only after a deadlock.
+BANCO_SESSAO=arcanex-banco
+
+# What each policy ends as, in the order of the file: the last command on it counts.
+# Read by command and not by line, because half of them are written in two lines.
+politicas_do_baseline() {  # <baseline> → policy|table, one per line
+  awk '
+    BEGIN { RS = ";" }
+    {
+      rec = $0
+      gsub(/--[^\n]*/, "", rec)
+      if (match(rec, /create policy[[:space:]]+"?[a-zA-Z0-9_]+"?[[:space:]]+on[[:space:]]+"?(public"?\.)?"?[a-zA-Z0-9_]+/)) acao = "create"
+      else if (match(rec, /drop policy if exists[[:space:]]+"?[a-zA-Z0-9_]+"?[[:space:]]+on[[:space:]]+"?(public"?\.)?"?[a-zA-Z0-9_]+/)) acao = "drop"
+      else next
+      linha = substr(rec, RSTART, RLENGTH)
+      gsub(/"/, "", linha)
+      sub(/^.*policy (if exists)?[[:space:]]*/, "", linha)
+      sub(/[[:space:]]+on[[:space:]]+(public\.)?/, "|", linha)
+      estado[linha] = acao
+    }
+    END { for (k in estado) if (estado[k] == "create") print k }
+  ' "$1" | LC_ALL=C sort -u
+}
+nomes_do_produto() {  # <baseline> → the names of what the product creates, by spaces
+  { grep -oiE 'create (or replace )?(function|table|view|materialized view|sequence)( if not exists)? +("?public"?\.)?"?[a-z_][a-z0-9_]*' "$1" || [ $? = 1 ]; } \
+    | sed -E 's/.*[ ."]//' | tr 'A-Z' 'a-z' | LC_ALL=C sort -u | tr '\n' ' '
+}
+
+# What the database opens that the baseline does not declare. `do_produto` says whether
+# the product created the object: only then does it stop the update. A table or function
+# of the operator's is named on the screen and changes nothing. Each line is a code and
+# an object; the words are in `dizer_regra`. A function of an
+# extension of another owner stays out: this account could not alter it.
+# Same rule as tests/invariants/hardening-definer-varredura.test.ts.
+SQL_DAS_REGRAS_DE_ACESSO="
+  select p.proname in (select nome from arcanex_nomes) as do_produto, 'funcao|' || p.oid::regprocedure as o_que
+    from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and p.prosecdef and has_function_privilege('anon', p.oid, 'execute')
+     and (pg_has_role(p.proowner, 'usage') or not exists (
+           select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e'))
+  union all
+  select c.relname in (select nome from arcanex_nomes), f.o_que from pg_class c cross join lateral (
+    select 'rls|' || c.oid::regclass as o_que
+     where c.relkind in ('r','p') and not c.relrowsecurity
+       and (has_any_column_privilege('authenticated', c.oid, 'select, insert, update') or has_table_privilege('authenticated', c.oid, 'delete'))
+    union all
+    select 'visitante|' || c.oid::regclass
+     where c.relkind in ('r','p','v','m','S')
+       and case when c.relkind = 'S' then has_sequence_privilege('anon', c.oid, 'usage, select, update')
+                else has_table_privilege('anon', c.oid, 'select, insert, update, delete, truncate') end
+    union all
+    select 'piso|' || c.relname
+     where c.relkind in ('r','p') and pg_has_role(c.relowner, 'usage')
+       and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'organization_id' and not a.attisdropped)
+       and (has_any_column_privilege('authenticated', c.oid, 'insert, update') or has_table_privilege('authenticated', c.oid, 'delete'))
+       and (not c.relrowsecurity
+            or (select count(*) from pg_policy p where p.polrelid = c.oid and not p.polpermissive
+                  and (p.polname, p.polcmd) in (('papel_minimo_insert','a'),('papel_minimo_update','w'),('papel_minimo_delete','d'))) < 3)
+    union all
+    select 'viewer|' || c.relname from pg_policy p
+     where p.polrelid = c.oid and p.polname like 'papel\\_minimo\\_%'
+       and pg_get_expr(coalesce(p.polwithcheck, p.polqual), p.polrelid) ~ '''viewer''' and c.relname <> 'push_subscriptions'
+    union all
+    select 'extensao|' || c.relname
+     where c.relkind = 'r' and c.relname like 'm\\_%' and has_table_privilege('authenticated', c.oid, 'select, insert, update, delete')
+  ) f
+   where c.relnamespace = 'public'::regnamespace
+     and (pg_has_role(c.relowner, 'usage') or not exists (
+           select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e'))
+  union all
+  select true, 'schema|public' where not has_schema_privilege('authenticated', 'public', 'usage')"
+
+dizer_regra() {  # <code|object>
+  local o="${1#*|}"
+  case "${1%%|*}" in
+    funcao)    t "função que um visitante pode executar: {1}" "$o" ;;
+    rls)       t "tabela sem RLS aberta à sessão: {1}" "$o" ;;
+    visitante) t "um visitante tem acesso a: {1}" "$o" ;;
+    piso)      t "sem o papel mínimo de quem escreve: {1}" "$o" ;;
+    viewer)    t "o papel mínimo deixa escrever quem só lê: {1}" "$o" ;;
+    extensao)  t "tabela de extensão aberta à sessão: {1}" "$o" ;;
+    arquivo)   t "Falta o arquivo {1}, ou não consigo lê-lo." "$o" ;;
+    schema)    t "a sessão não chega ao schema {1}" "$o" ;;
+    politica)  t "falta uma regra de isolamento: {1}" "$o" ;;
+    dono)      t "tabela do produto que pertence a outra conta do banco: {1}" "$o" ;;
+    alheia)    t "tabela de outra conta do banco, ficou como estava: {1}" "$o" ;;
+    *)         printf '%s' "$1" ;;
+  esac
+}
+
+# The whole session, for `psql -f -`. Two lines of pg_dump's header are traded: with
+# them at 0 a lock would be waited for forever, and a session whose client vanished
+# would keep every table locked. The lines that start with ARCANEX are the answer.
+# `reset all` before the end: what the file SETs would otherwise stay in a connection
+# that a pooler hands to somebody else. A file that cannot be read to the end leaves out
+# the last part, and with it the commit.
+sql_da_transacao() {  # <baseline> [sql to run before the checks]
+  local nomes politicas
+  nomes="$(nomes_do_produto "$1")" && politicas="$(politicas_do_baseline "$1" | tr '\n' ',')" || return 1
+  cat <<SQL
+\set ON_ERROR_STOP on
+\set VERBOSITY verbose
+\set SHOW_CONTEXT never
+\o /dev/null
+begin;
+set local application_name = '$BANCO_SESSAO';
+SQL
+  cat <<'SQL'
+set local client_min_messages = error;
+set local lock_timeout = '5s';
+set local statement_timeout = '10s';
+set local idle_in_transaction_session_timeout = '60s';
+set local arcanex.transacao_unica = 'on';
+set constraints all immediate;
+select pg_current_xact_id() as xid \gset
+\echo ARCANEX xid :xid
+select format('lock table %s in access exclusive mode', string_agg(c.oid::regclass::text, ', ' order by c.oid))
+  from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
+   and pg_has_role(c.relowner, 'usage') having count(*) > 0
+\gexec
+\echo ARCANEX trancas
+set local statement_timeout = 0;
+SQL
+  # Who owns what, before the file: a table of the product that belongs to another role
+  # would stop it halfway with no advice, and one of the operator's is left alone.
+  printf "create temp table arcanex_nomes on commit drop as select unnest(string_to_array('%s', ' ')) as nome;\n" "$nomes"
+  cat <<'SQL'
+select exists (select 1 from pg_attribute where attrelid = to_regclass('public.extension_artifacts') and attname = 'manifest') as extensoes \gset
+\if :extensoes
+insert into arcanex_nomes -- the tables of extensions: the name `fn_modulo_dados_compilar` builds
+  select left(replace('m_' || (manifest ->> 'publisher') || '_' || (manifest ->> 'name') || '_', '-', '_') || (o ->> 'slug'), 63)
+    from public.extension_artifacts, jsonb_array_elements(case jsonb_typeof(manifest -> 'data' -> 'objetos') when 'array' then manifest -> 'data' -> 'objetos' else '[]' end) o;
+\endif
+create temp table arcanex_faltas on commit drop as
+  select c.relname in (select nome from arcanex_nomes) as do_produto,
+         case when c.relname in (select nome from arcanex_nomes) then 'dono|' else 'alheia|' end || c.relname || ' (' || pg_get_userbyid(c.relowner) || ')' as o_que
+    from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not pg_has_role(c.relowner, 'usage')
+     and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e');
+\o
+select 'ARCANEX falta ' || o_que from arcanex_faltas where do_produto order by 1;
+\o /dev/null
+select count(*) > 0 as parar from arcanex_faltas where do_produto \gset
+\if :parar
+\quit
+\endif
+SQL
+  sed -e "s/^SET lock_timeout = 0;/SET lock_timeout = '5s';/" \
+      -e "s/^SET idle_in_transaction_session_timeout = 0;/SET idle_in_transaction_session_timeout = '60s';/" \
+      -e "s/^SET client_min_messages = warning;/SET client_min_messages = error;/" "$1" \
+    || { printf '\n\\echo ARCANEX falta arquivo|%s\n' "$1"; return 1; }
+  printf '\nset local search_path = public, pg_temp;\n%s\n' "${2:-}"
+  printf "create temp table arcanex_politicas on commit drop as select split_part(l, '|', 1) as nome, split_part(l, '|', 2) as tabela from unnest(string_to_array('%s', ',')) l;\n" "$politicas"
+  printf 'insert into arcanex_faltas %s;\n' "$SQL_DAS_REGRAS_DE_ACESSO"
+  cat <<'SQL'
+insert into arcanex_faltas
+  select true, 'politica|' || p.nome || ' (' || p.tabela || ')' from arcanex_politicas p
+   where to_regclass('public.' || p.tabela) is not null
+     and not exists (select 1 from pg_policy x where x.polrelid = to_regclass('public.' || p.tabela) and x.polname = p.nome);
+\o
+select case when do_produto then 'ARCANEX falta ' else 'ARCANEX aviso ' end || o_que from arcanex_faltas order by 1;
+select 'ARCANEX modulo ' || modulo || '|' || translate(coalesce(motivo_suspensao, ''), E'|\n\r', '/  ')
+  from public.modulos_instalados where estado = 'suspenso' order by 1;
+\o /dev/null
+select count(*) = 0 as bom from arcanex_faltas where do_produto \gset
+\if :bom
+reset all;
+SQL
+  cat <<SQL
+set local application_name = '$BANCO_SESSAO';
+commit;
+\else
+rollback;
+\endif
+select pg_xact_status(:'xid'::xid8) as fim \gset
+\echo ARCANEX fim :fim
+SQL
+}
+
+# What may reach the screen and the log. DETAIL, CONTEXT and the text of a query can
+# carry rows of the customers; the server's language changes the words but never the
+# five characters of the SQLSTATE, so those decide.
+sem_dados_de_clientes() {
+  awk '
+    /^ARCANEX / { print; comecou = 1; next }
+    match($0, /^(psql:[^ ]* )?[^:]*: +[0-9A-Z][0-9A-Z][0-9A-Z][0-9A-Z][0-9A-Z]: /) {
+      codigo = substr($0, RSTART + RLENGTH - 7, 5)
+      vale = codigo !~ /^0[0-2]/
+      if (codigo ~ /^22/) gsub(/"[^"]*"/, "\"...\"")
+      if (vale) print
+      next
+    }
+    /^(TABLE|COLUMN|CONSTRAINT|DATATYPE) NAME: / { if (vale) print; next }
+    # "view x depends on table y": names only, and without them nobody finds the object.
+    /^DETAIL: / { dependentes = vale && codigo == "2BP01"; if (dependentes) print; next }
+    /^(HINT|LOCATION|SCHEMA NAME|CONTEXT|QUERY|LINE [0-9]+): ?/ { dependentes = 0; next }
+    dependentes || /^psql:|^server closed the connection|^connection to server/ { print; next }
+    !comecou && /^[^[:space:]]/ { print }
+  '
+}
+codigo_do_erro() { sed -nE 's/^(psql:[^ ]* )?[^:]*: +([0-9A-Z]{5}): .*/\2/p' <<<"$1" | tail -n 1; }
+
+# Ends whatever is left of a database step of this kit and says how the transaction
+# ended: committed | aborted | nenhuma (no xid given) | desconhecido (no answer).
+# A killed script leaves its psql running, and that psql can still commit.
+acabar_sessao_do_banco() {  # [xid]
+  local xid="${1:-}" vez resposta
+  for vez in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    if resposta="$(pg_container postgres:17-alpine psql "$(url_do_schema)" -qtA -v ON_ERROR_STOP=1 -c "/*sessao-do-banco*/
+        with minha as (select pid, pg_terminate_backend(pid) as fim from pg_stat_activity
+          where application_name = '$BANCO_SESSAO' and datname = current_database() and pid <> pg_backend_pid())
+        select case when (select count(fim) from minha) > 0 then 'viva' else
+          $([ -z "$xid" ] && printf "'nenhuma'" || printf "coalesce(pg_xact_status('%s'::xid8), 'aborted')" "$xid") end" </dev/null 2>/dev/null)"; then
+      case "$resposta" in nenhuma|committed|aborted) printf '%s' "$resposta"; return 0 ;; esac
+    elif [ "$vez" -ge "${BANCO_PERGUNTAS:-4}" ]; then break; fi
+    sleep "${BANCO_PAUSA_S:-5}"
+  done
+  printf desconhecido
+}
+
+aplicar_banco() {  # <baseline> <log> [sql to run before the checks]
+  local base="$1" log="$2" extra="${3:-}" saida xid fim codigo repetida=""
+  BANCO_ESTADO=preso BANCO_CAUSA="" BANCO_AVISOS="" BANCO_TENTATIVAS=0
+  ( umask 077; rm -f "$log"; : > "$log" ) 2>/dev/null || { BANCO_CAUSA="$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$log")"; return 2; }
+  { [ -s "$base" ] && nomes_do_produto "$base" >/dev/null; } || { BANCO_CAUSA="$(t "Falta o arquivo {1}, ou não consigo lê-lo." "$base")"; return 2; }
+  if [ "$(acabar_sessao_do_banco)" != nenhuma ]; then
+    BANCO_CAUSA="$(t "O banco não respondeu.")"; return 3
+  fi
+  while :; do
+    BANCO_TENTATIVAS=$((BANCO_TENTATIVAS + 1))
+    saida="$(sql_da_transacao "$base" "$extra" 2>/dev/null | pg_container -i postgres:17-alpine psql "$(url_do_schema)" -qtA -f - 2>&1 | sem_dados_de_clientes)" || true
+    printf '── tentativa %s ──\n%s\n' "$BANCO_TENTATIVAS" "$saida" >> "$log" || true
+    xid="$(sed -n 's/^ARCANEX xid \([0-9][0-9]*\)$/\1/p' <<<"$saida")"
+    BANCO_AVISOS="$(sed -n 's/^ARCANEX aviso //p' <<<"$saida" | while IFS= read -r l; do dizer_regra "$l"; echo; done)"
+    codigo="$(codigo_do_erro "$saida")"
+    BANCO_CAUSA="$(sed -n 's/^ARCANEX falta //p' <<<"$saida" | while IFS= read -r l; do dizer_regra "$l"; echo; done)"
+    [ -n "$BANCO_CAUSA" ] || BANCO_CAUSA="$(grep -v '^ARCANEX ' <<<"$saida" | sed -E 's/^psql:<stdin>:[0-9]+: //' || true)"
+    [ -n "$BANCO_CAUSA" ] || BANCO_CAUSA="$(t "A ligação ao banco acabou antes do fim.")"
+    # Without the answer to the commit, only the server knows how it ended.
+    fim="$(sed -n 's/^ARCANEX fim //p' <<<"$saida")"
+    [ -n "$fim" ] || [ -z "$xid" ] || fim="$(acabar_sessao_do_banco "$xid")"
+    case "$fim" in
+      committed)
+        BANCO_ESTADO=gravado BANCO_CAUSA=""
+        registrar_rodada_do_banco "$([ "$BANCO_TENTATIVAS" -gt 1 ] && printf 1 || printf 0)" "$((BANCO_TENTATIVAS - 1))" "$BANCO_TENTATIVAS"
+        return 0 ;;
+      aborted|"") ;;
+      *) BANCO_ESTADO=sem-resposta; return 4 ;;
+    esac
+    if ! grep -qx 'ARCANEX trancas' <<<"$saida"; then
+      case "$codigo" in
+        55P03|57014|40P01|53300|57P0[1-5]|08*|"")   # busy, or out of reach: nothing began
+          [ "$BANCO_TENTATIVAS" -lt 5 ] || { dizer_quem_bloqueia; return 3; }
+          c_dim "$(t "• o banco está ocupado ou não respondeu; nada mudou nele. Tento de novo ({1} de 5)." "$((BANCO_TENTATIVAS + 1))")"
+          sleep "${BANCO_PAUSA_S:-5}"; continue ;;
+      esac
+    elif [ "$codigo" = 40P01 ] && [ -z "$repetida" ]; then
+      repetida=1; sleep "${BANCO_PAUSA_S:-5}"; continue
+    fi
+    BANCO_ESTADO=desfeito
+    return 1
+  done
+}
+
 BASELINE_INESPERADO=""
 # The door does not hold the owner, service_role or what was open before, so the
 # baseline can meet them: deadlock and lock timeout are retried (the list above).
