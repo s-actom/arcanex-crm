@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { instrucaoDeIdioma, textoDoAssistente } from "@/lib/assistente-gerencial/textos";
@@ -126,6 +127,38 @@ describe("pt-PT shows no Brazilian vocabulary", () => {
       expect(traduzir(source, "pt-PT")).not.toMatch(/solicita/);
     },
   );
+
+  it.each([
+    ["Associando…", "A associar…"],
+    ["Ativando…", "A ativar…"],
+    ["Ativando", "A ativar"],
+  ])("a button that does not phone has its own waiting text: %s", (source, european) => {
+    expect(traduzir(source, "pt-PT")).toBe(european);
+    for (const idioma of ["en", "es", "fr"] as const) {
+      expect(traduzir(source, idioma), idioma).not.toBe(source);
+    }
+    // tr and zh-CN are not served yet, so `traduzir` does not load them: read the files.
+    for (const idioma of ["tr", "zh-CN"]) {
+      const catalog = JSON.parse(readFileSync(`lib/i18n/traducoes/${idioma}.json`, "utf8"));
+      expect(catalog[source], idioma).toBeTruthy();
+    }
+  });
+
+  it.each([
+    "components/kanban/ContatoDoNegocio.tsx",
+    "components/voice/PainelDeChamadaDeVoz.tsx",
+    "app/app/ai/providers/_components/CartaoDoJev.tsx",
+    "components/connections/GruposSheet.tsx",
+  ])("%s does not borrow the phone call's waiting text", (file) => {
+    expect(readFileSync(file, "utf8")).not.toMatch(/t\("Ligando…?"\)/);
+  });
+
+  it.each([
+    ["en", "Calling…"],
+    ["es", "Llamando…"],
+  ] as const)("the call button says it is calling in %s", (idioma, text) => {
+    expect(traduzir("Ligando…", idioma)).toBe(text);
+  });
 
   it("the other languages are untouched", () => {
     expect(traduzir("Salve a senha do usuário", "pt-BR")).toBe("Salve a senha do usuário");

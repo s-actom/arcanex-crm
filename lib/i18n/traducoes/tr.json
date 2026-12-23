@@ -5077,8 +5077,8 @@
   "Ligado: quem cria conta sem convite pede a empresa, e ela só é criada quando você aprova o pedido nesta tela.": "Açık: davetsiz hesap oluşturan kişi şirket talebinde bulunur ve şirket yalnızca bu ekranda talebi onayladığınızda oluşturulur.",
   "Ligado: quem marcar horário ganha a etiqueta “cliente” na hora.": "Açık: randevu alan kişi anında “müşteri” etiketini alır.",
   "Ligado: só entra quem recebeu um convite. Quem abrir a tela de cadastro sem convite vê um aviso e é levado ao login.": "Açık: yalnızca davet alan kişiler girebilir. Davetsiz kayıt ekranını açan kişi bir uyarı görür ve girişe yönlendirilir.",
-  "Ligando": "Açılıyor",
-  "Ligando…": "Açılıyor…",
+  "Ligando": "Aranıyor",
+  "Ligando…": "Aranıyor…",
   "Ligar": "Aç",
   "Ligar automação": "Otomasyonu aç",
   "Ligar chamada de voz": "Sesli aramayı aç",
@@ -11773,5 +11773,7 @@
   "Já dei / não mostrar de novo": "Verdim / bir daha gösterme",
   "Tokens no período": "Dönemdeki token",
   "de entrada (com o cache)": "girdi (önbellek dahil)",
-  "de saída": "çıktı"
+  "de saída": "çıktı",
+  "Associando…": "İlişkilendiriliyor…",
+  "Ativando": "Etkinleştiriliyor"
 }

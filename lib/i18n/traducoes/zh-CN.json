@@ -2807,7 +2807,7 @@
   "Desligando…": "正在关闭…",
   "Eu li o aviso acima e aceito o risco de o WhatsApp bloquear esta conta.": "我已阅读上述警告，并接受 WhatsApp 封禁此账号的风险。",
   "Ligar chamada de voz": "开启语音通话",
-  "Ligando…": "正在开启…",
+  "Ligando…": "正在呼叫…",
   "Chamada de voz ligada.": "语音通话已开启。",
   "Chamada de voz desligada.": "语音通话已关闭。",
   "Chamada de voz desligada e aparelho desconectado.": "语音通话已关闭，设备已断开。",
@@ -6254,5 +6254,9 @@
   "Já dei / não mostrar de novo": "已点过 / 不再显示",
   "Tokens no período": "该期间 token 数",
   "de entrada (com o cache)": "输入（含缓存）",
-  "de saída": "输出"
+  "de saída": "输出",
+  "Associando…": "正在关联…",
+  "Ativando": "正在开启",
+  "Ligando": "正在呼叫",
+  "Ativando…": "正在开启…"
 }

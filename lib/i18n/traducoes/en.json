@@ -3952,7 +3952,7 @@
   "Ligar os": "Turn on the",
   "do filtro": "in the filter",
   "Ligar todos mesmo assim": "Turn on all anyway",
-  "Ligando": "Turning on",
+  "Ligando": "Calling",
   "Não foi possível ligar todos os grupos.": "Could not turn on all groups.",
   "depois de ligar": "after turning on",
   "grupos vão ligar e aparecer no chat.": "groups will turn on and appear in the chat.",
@@ -4374,7 +4374,7 @@
   "Desligando…": "Turning off…",
   "Eu li o aviso acima e aceito o risco de o WhatsApp bloquear esta conta.": "I've read the warning above and accept the risk of WhatsApp blocking this account.",
   "Ligar chamada de voz": "Turn on voice calling",
-  "Ligando…": "Turning on…",
+  "Ligando…": "Calling…",
   "Chamada de voz ligada.": "Voice calling turned on.",
   "Chamada de voz desligada.": "Voice calling turned off.",
   "O número de voz está sem conexão com o WhatsApp neste momento. Aguarde alguns segundos e tente de novo; se continuar, desconecte o número e pareie de novo em Configurações › Canais.": "The voice number is disconnected from WhatsApp right now. Wait a few seconds and try again; if it continues, disconnect the number and pair it again in Settings › Channels.",
@@ -18114,5 +18114,7 @@
   "1 recado novo. Abrir recados.": "1 new notice. Open notices.",
   "{n} recados novos. Abrir recados.": "{n} new notices. Open notices.",
   "Recados da equipe que mantém este sistema": "Notices from the team that maintains this system",
-  "Recados da equipe que mantém este sistema. Quem atende não vê.": "Notices from the team that maintains this system. Agents do not see them."
+  "Recados da equipe que mantém este sistema. Quem atende não vê.": "Notices from the team that maintains this system. Agents do not see them.",
+  "Associando…": "Linking…",
+  "Ativando": "Activating"
 }

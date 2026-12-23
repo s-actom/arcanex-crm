@@ -7710,7 +7710,7 @@
   "Ligado: quem já comprou não cai mais no funil de captação.": "Activé : celui qui a déjà acheté ne tombe plus dans le pipeline d'acquisition.",
   "Ligado: quem marcar horário ganha a etiqueta “cliente” na hora.": "Activé : celui qui réserve un horaire reçoit aussitôt l'étiquette “client”.",
   "Ligado: só entra quem recebeu um convite. Quem abrir a tela de cadastro sem convite vê um aviso e é levado ao login.": "Activé : n'entre que celui qui a reçu une invitation. Celui qui ouvre l'écran d'inscription sans invitation voit un avis et est renvoyé vers la connexion.",
-  "Ligando": "Activation",
+  "Ligando": "Appel",
   "Ligando…": "Appel en cours…",
   "Ligar": "Activer",
   "Ligar a lista de espera nesta organização": "Activer la liste d'attente dans cette organisation",
@@ -17942,5 +17942,7 @@
   "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": "S'applique à toute conversation que votre équipe commence sur ce compte, jusqu'à la première réponse du contact. Ensuite, chaque message envoyé en dehors du CRM met l'IA en pause comme d'habitude.",
   "Tokens no período": "Tokens sur la période",
   "de entrada (com o cache)": "en entrée (cache compris)",
-  "de saída": "en sortie"
+  "de saída": "en sortie",
+  "Associando…": "Association…",
+  "Ativando": "Activation de"
 }

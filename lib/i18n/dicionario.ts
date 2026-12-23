@@ -9402,7 +9402,7 @@ export const DICIONARIO: Traducoes = {
   "Ligar os": { es: "Activar los" },
   "do filtro": { es: "del filtro" },
   "Ligar todos mesmo assim": { es: "Activar todos de todos modos" },
-  Ligando: { es: "Activando" },
+  Ligando: { es: "Llamando" },
   "Não foi possível ligar todos os grupos.": {
     es: "No se pudieron activar todos los grupos.",
   },
@@ -10401,7 +10401,7 @@ export const DICIONARIO: Traducoes = {
     es: "He leído el aviso de arriba y acepto el riesgo de que WhatsApp bloquee esta cuenta.",
   },
   "Ligar chamada de voz": { es: "Activar llamadas de voz" },
-  "Ligando…": { es: "Activando…" },
+  "Ligando…": { es: "Llamando…" },
   // Mensagens que as rotas de voz devolvem traduzidas (`traduzir(..., idioma)`).
   "Chamada de voz ligada.": { es: "Llamadas de voz activadas." },
   "Chamada de voz desligada.": { es: "Llamadas de voz desactivadas." },
@@ -19936,6 +19936,8 @@ export const DICIONARIO: Traducoes = {
   "foi criada antes e depois apagada": { es: "fue creada antes y luego eliminada" },
   "não deu para criar": { es: "no se pudo crear" },
   "Ativando…": { es: "Activando…" },
+  "Associando…": { es: "Asociando…" },
+  "Ativando": { es: "Activando" },
   "Ativar jornada": { es: "Activar recorrido" },
   "Só quem administra a empresa pode ativar uma jornada.": {
     es: "Solo quien administra la empresa puede activar un recorrido.",
