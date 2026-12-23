@@ -29,6 +29,8 @@ umask 077
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR" 2>/dev/null \
   || c_ylw "⚠ não consegui fechar a pasta $BACKUP_DIR (chmod 700): os arquivos deste backup saem legíveis só pelo dono, mas a pasta ficou como estava."
+# restore.sh takes this same lock, so a scheduled copy never reads a database
+# that is being rebuilt.
 # ── Um backup por pasta de destino (#4222) ───────────────────────────────────
 # O cron diário e o backup de segurança do update.sh são DOIS caminhos para este
 # script, e o timestamp do host tem precisão de segundo: dois processos no mesmo
@@ -58,9 +60,9 @@ if command -v flock >/dev/null 2>&1; then
   if exec 9>"$lock"; then
     if ! flock -w "$espera" 9; then
       if [ "$espera" -gt 0 ]; then
-        die "outro backup em curso nesta pasta ($BACKUP_DIR) há mais de ${espera}s — não sigo sem um backup deste momento."
+        die "outro backup em curso nesta pasta ($BACKUP_DIR), ou uma restauração, há mais de ${espera}s — não sigo sem um backup deste momento."
       fi
-      c_ylw "⚠ outro backup em curso nesta pasta ($BACKUP_DIR) — saindo sem tocar em arquivo nenhum. O backup que está rodando publica o dump dele; dois ao mesmo tempo corromperiam o arquivo (#4222)."
+      c_ylw "⚠ outro backup em curso nesta pasta ($BACKUP_DIR), ou uma restauração — saindo sem tocar em arquivo nenhum. O backup que está rodando publica o dump dele; dois ao mesmo tempo corromperiam o arquivo (#4222)."
       exit 0
     fi
   else
@@ -70,14 +72,32 @@ else
   c_ylw "⚠ flock não existe neste sistema: sigo sem exclusão mútua — não rode dois backups ao mesmo tempo nesta pasta."
 fi
 
+# A restore that did not finish leaves a half-loaded database (the mark of
+# `acesso_pendente`, _common.sh). Its copy would become "the newest" and push the
+# last good one out of retention: no copy and no pruning. Only update.sh, the way
+# out of that state, still takes its safety copy.
+PENDENTE=""
+if acesso_pendente && marca_deste_banco "$(arquivo_do_acesso_pendente)"; then PENDENTE=1; fi
+podar() {
+  if [ -n "$PENDENTE" ]; then
+    c_ylw "⚠ há uma restauração que não fechou: não apago nenhum backup antigo."
+    return 0
+  fi
+  podar_backups "$BACKUP_DIR" "$BACKUP_KEEP"
+}
+
 # `--podar` aplica SÓ a retenção e sai: é o comando que a recusa por falta de
 # espaço do update.sh ensina (`backup.sh --podar`), porque o caminho normal de
 # quem está com o disco cheio passaria primeiro por um backup novo — ocupando
 # mais espaço antes de liberar qualquer coisa.
 if [ "${1:-}" = "--podar" ]; then
   step "Aplicando a retenção dos backups (mantém $BACKUP_KEEP por tipo)"
-  podar_backups "$BACKUP_DIR" "$BACKUP_KEEP"
+  podar
   exit 0
+fi
+
+if [ -n "$PENDENTE" ] && [ "${BACKUP_COM_ACESSO_PENDENTE:-0}" != 1 ]; then
+  die "há uma restauração que não fechou neste banco: não fiz o backup (ele copiaria um banco pela metade). Conclua com: bash selfhost-kit/update.sh --force"
 fi
 
 # Timestamp vem do host (não do script) pra manter determinismo do kit.
@@ -189,5 +209,5 @@ fi
 # 96 GB. A poda mora no `_common.sh`: apaga do mais antigo para o mais
 # novo e NUNCA o mais recente — nem quando a instalação tem um arquivo só.
 step "Limpando backups antigos (mantém $BACKUP_KEEP por tipo)"
-podar_backups "$BACKUP_DIR" "$BACKUP_KEEP"
+podar
 c_grn "✓ backup concluído em $BACKUP_DIR"

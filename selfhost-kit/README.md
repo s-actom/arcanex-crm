@@ -189,6 +189,12 @@ stops halfway stays closed. `restore.sh` runs that fence on its own first and lo
 if anonymous or signed-in users can still use the schema. A file that does not reach its
 end mark is refused. `baseline.sql` is re-applied in every case.
 
+Backups and restores exclude each other (same lock as between two backups): a
+scheduled copy does not run during a restore, and a restore waits for a running copy
+(`RESTORE_ESPERA_BACKUP` seconds, default 600) or stops before touching anything. After a
+restore that did not finish, `backup.sh` refuses to copy and nothing old is pruned until
+`update.sh --force` completes it.
+
 **Backups taken before this** carry no permissions. `restore.sh` detects them, closes the
 door with `_fecho-do-restauro-antigo.sql` and, after the baseline, removes anonymous and
 signed-in access from objects in `public` that the product does not declare (it lists them;
