@@ -2303,8 +2303,8 @@ armar_rollback_de_versao() {  # armar_rollback_de_versao <envfile>
   tmp="${snap}.tmp.$$"
   # Só as chaves que EXISTEM agora: uma chave ausente é omissão de uma
   # instalação antiga, e a restauração tem de voltar a deixá-la ausente.
-  grep -E "^($(printf '%s' "$CHAVES_DE_VERSAO" | tr ' ' '|'))=" "$envfile" > "$tmp" 2>/dev/null || true
-  mv "$tmp" "$snap" 2>/dev/null || return 0
+  { grep -E "^($(printf '%s' "$CHAVES_DE_VERSAO" | tr ' ' '|'))=" "$envfile" || [ $? = 1 ]; } > "$tmp" 2>/dev/null \
+    && mv -f "$tmp" "$snap" 2>/dev/null || { rm -f "$tmp"; return 0; }
   ROLLBACK_ENV_SNAPSHOT="$snap"
   ROLLBACK_ENV_ARQUIVO="$envfile"
   return 0
@@ -2325,12 +2325,13 @@ restaurar_versao_anterior() {  # → 0 sempre (rollback que falha não mata a vo
   [ -n "$envfile" ] && [ -f "$envfile" ] || return 0
   re="^($(printf '%s' "$CHAVES_DE_VERSAO" | tr ' ' '|'))="
   tmp="${envfile}.rollback.$$"
-  grep -vE "$re" "$envfile" > "$tmp" 2>/dev/null || true
-  cat "$ROLLBACK_ENV_SNAPSHOT" >> "$tmp" 2>/dev/null || true
-  # O modo do `.env` (600) sobrevive ao `mv`: trocar de inode sem herdá-lo
-  # deixaria os segredos legíveis por outro usuário da VPS.
-  chmod --reference="$envfile" "$tmp" 2>/dev/null || chmod 600 "$tmp" 2>/dev/null || true
-  mv "$tmp" "$envfile" 2>/dev/null || return 0
+  # Whole or not at all, as in `set_env_var`.
+  if ! ( umask 077; { grep -vE "$re" "$envfile" || [ $? = 1 ]; } > "$tmp" && cat "$ROLLBACK_ENV_SNAPSHOT" >> "$tmp" ) 2>/dev/null \
+     || ! mv -f "$tmp" "$envfile" 2>/dev/null; then
+    rm -f "$tmp"
+    c_ylw "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$envfile")"
+    return 0
+  fi
   # E as variáveis EXPORTADAS voltam junto — sem isto o rollback é só papel.
   for k in $CHAVES_DE_VERSAO; do
     v="$(sed -n "s/^${k}=//p" "$envfile" 2>/dev/null | tail -1)"
@@ -4191,12 +4192,11 @@ set_env_var() {
   local envfile="$1" key="$2" value="$3" tmp
   [ -f "$envfile" ] || return 0
   tmp="${envfile}.tmp.$$"
-  # "|| true": com pipefail, grep -v que filtra TODAS as linhas (arquivo de uma
-  # linha só) sai 1 e derrubaria o script por set -e antes do append.
-  { grep -vE "^${key}=" "$envfile" || true; } > "$tmp"
-  printf '%s=%s\n' "$key" "$value" >> "$tmp"
-  chmod 600 "$tmp"   # o .env tem segredos: o tmp nasce com o mesmo rigor
-  mv "$tmp" "$envfile"
+  # The old file only gives way to a whole one: with the disk full, the keys that decrypt
+  # the data would go with the lines that did not fit. grep says 1 when no line is left,
+  # and more than 1 when it could not write.
+  if ( umask 077; { grep -vE "^${key}=" "$envfile" || [ $? = 1 ]; } > "$tmp" && printf '%s=%s\n' "$key" "$value" >> "$tmp" ) && mv -f "$tmp" "$envfile"; then return 0; fi
+  rm -f "$tmp"; return 1
 }
 
 # Resolve o UUID de um usuário pelo e-mail (admin API do Supabase).

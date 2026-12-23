@@ -181,7 +181,7 @@ check "    sem .env → não cria um, e sai com 0" test ! -e "$D/.env"
 check "    (rc=0)" contem "$SAIDA" "rc=0"
 
 echo "── o install chama a mesma função, depois de escrever o .env"
-L_ENV="$(grep -n '^} > \.env$' "$KIT/install.sh" | head -1 | cut -d: -f1)"
+L_ENV="$(grep -n '^mv -f \.env\.novo \.env$' "$KIT/install.sh" | head -1 | cut -d: -f1)"
 L_PAR="$(grep -n '^completar_par_vapid \.env' "$KIT/install.sh" | head -1 | cut -d: -f1)"
 check "(k) install.sh chama completar_par_vapid .env logo depois de '} > .env'" \
   test -n "$L_ENV" -a -n "$L_PAR" -a "${L_PAR:-0}" -gt "${L_ENV:-0}"

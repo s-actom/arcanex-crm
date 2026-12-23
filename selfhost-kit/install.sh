@@ -1914,6 +1914,8 @@ case "$TAG_ALVO" in
   *)                  PULL_POLICY_ALVO="missing" ;;
 esac
 
+# The old file only gives way to a whole one: the keys in it have no other copy.
+rm -f .env.novo; ( umask 077; : > .env.novo )
 {
   printf '# Gerado por install.sh — NÃO comitar. Contém segredos.\n'
   envq APP_IMAGE "$APP_IMAGE"
@@ -2141,8 +2143,8 @@ esac
     printf '\n# ── Acrescentadas manualmente (preservadas pelo install.sh) ──\n'
     printf '%s' "$PRESERVADAS"
   fi
-} > .env
-chmod 600 .env
+} > .env.novo
+mv -f .env.novo .env
 # O par dos avisos com o app fechado (Web Push): gerado aqui uma única vez, pela
 # MESMA função que a atualização usa (`gravar_imagens`). Reexecutar o install
 # não troca nada: o `load_env` lá em cima trouxe o par, e o `envq` o regravou.
