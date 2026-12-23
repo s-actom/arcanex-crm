@@ -110,6 +110,7 @@ const GIT = `#!/usr/bin/env bash
 if [ -n "\${CUT_GIT:-}" ] && [ "\${1:-}" = checkout ] && [ "\${*: -1}" = "\${CUT_GIT_TO:-}" ] && mkdir "$KIT_STATE/cut" 2>/dev/null; then
   case "$CUT_GIT" in
     half)
+      "$REAL_GIT" diff --name-only --diff-filter=D HEAD "$CUT_GIT_TO" -- selfhost-kit | xargs rm -f
       "$REAL_GIT" show "$CUT_GIT_TO:selfhost-kit/_common.sh" > selfhost-kit/_common.sh
       "$REAL_GIT" show "$CUT_GIT_TO:selfhost-kit/restore.sh" | head -c 3000 > selfhost-kit/restore.sh
       : > .git/index.lock ;;

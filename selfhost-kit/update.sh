@@ -19,10 +19,15 @@ KIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # `_common.sh` hands over to the update.sh on the disk when the one running does not do it
 # by itself (`tomar_o_comando`). This one does.
 ESTE_UPDATE_ENTREGA=1
-# A code switch that was cut leaves half of `_common.sh`, or the one of the other version: its
-# last line, the call above, is missing then.
-if [ -f "$KIT_DIR/../.arcanex-em-curso" ] && [ "$(tail -n 1 "$KIT_DIR/_common.sh")" != tomar_o_comando ]; then
-  ( cd "$KIT_DIR/.." && rm -f "$(git rev-parse --git-path index.lock)" && git checkout --quiet HEAD -- selfhost-kit/_common.sh )
+# A code switch that was cut leaves this file without some of those it reads (git removes before
+# it writes), or with half of `_common.sh`, or with the one of the other version: its last
+# line, the call above, is missing then.
+if [ -f "$KIT_DIR/../.arcanex-em-curso" ]; then
+  ( cd "$KIT_DIR/.."
+    faltam="$(git ls-files -d -- selfhost-kit)"
+    [ "$(tail -n 1 selfhost-kit/_common.sh 2>/dev/null)" = tomar_o_comando ] || faltam="$faltam selfhost-kit/_common.sh"
+    # shellcheck disable=SC2086
+    [ -z "$faltam" ] || { rm -f "$(git rev-parse --git-path index.lock)"; git checkout --quiet HEAD -- $faltam; } )
 fi
 source "$KIT_DIR/_common.sh"
 # O aviso que assume a porta enquanto o CRM esta parado. Fica em arquivo
