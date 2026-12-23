@@ -99549,8 +99549,11 @@ begin
   update cron_jobs set payload = public.fn_lgpd_so_referencias(payload), last_error = null
   where organization_id = p_org
     and (contact_id = p_contato or public.fn_lgpd_cita(payload::text, v_agulhas));
+  -- A signed-in user may not write follow-up turns (fn_followup_generation_write);
+  -- their payload is internal references, and deleting the contact removes them.
   update job_queue set payload = public.fn_lgpd_so_referencias(payload), last_error = null
   where organization_id = p_org
+    and (kind <> 'followup_turn' or auth.uid() is null)
     and (contact_id = p_contato or public.fn_lgpd_cita(payload::text, v_agulhas));
   insert into storage_redaction_queue (organization_id, bucket, object_path)
   select p_org, 'whatsapp-media', media_storage_path from send_ledger
@@ -99582,9 +99585,8 @@ begin
   update google_ads_click_refs set
     gclid = null, gbraid = null, wbraid = null, query_raw = '{}'::jsonb
   where organization_id = p_org and contact_id = p_contato;
-  update meta_ads_click_refs set
-    client_ip_address = null, client_user_agent = null, query_raw = '{}'::jsonb
-  where organization_id = p_org and contact_id = p_contato;
+  -- meta_ads_click_refs: the 9681 triggers on `contacts` already clear the
+  -- click identity and keep the campaign keys.
   update ad_conversion_dispatches set detail = null
   where organization_id = p_org and lead_id = any (v_negocios);
 

@@ -101,7 +101,7 @@ const APAGAR = [
   "mensagens_agendadas.title", "merge_queue.resolution",
   "merge_queue.trigger_payload", "messages.body", "messages.error_message", "messages.external_id",
   "messages.media_derived_text", "messages.media_mime", "messages.media_storage_path", "messages.media_url",
-  "messages.metadata", "meta_ads_click_refs.client_user_agent", "meta_ads_click_refs.query_raw",
+  "messages.metadata", "meta_ads_click_refs.client_user_agent", 
   "meta_ctwa_click_dispatches.ctwa_clid", "meta_ctwa_click_dispatches.detail",
   "meta_ctwa_click_dispatches.event_id", "meta_ctwa_click_dispatches.reason",
   "meta_ctwa_click_dispatches.status", "orders.currency", "orders.customer_external_id",
@@ -215,7 +215,9 @@ const MANTER: Record<string, string[]> = {
     "conversations.assigned_to_user_name", "crm_proposals.template_slug",
     "crm_proposals.template_slug_sugerido", "jev_router_decisions.intent_final",
     "jev_router_decisions.intent_jev", "jev_router_decisions.intent_tradicional", "messages.template_name",
-    "meta_ads_click_refs.utm", "webhook_lead_captures.origin", "webhook_lead_captures.source_name",
+    "meta_ads_click_refs.utm",
+    // Campaign keys; `fbc`/`fbp` are removed by the 9681 triggers.
+    "meta_ads_click_refs.query_raw", "webhook_lead_captures.origin", "webhook_lead_captures.source_name",
   ],
   "irreversible digest or salt": [
     "calendar_appointment_outlook.base_guest_hash", "calendar_appointment_outlook.base_text_hash",
