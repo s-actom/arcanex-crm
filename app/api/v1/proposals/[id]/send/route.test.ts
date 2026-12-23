@@ -292,12 +292,13 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
               statusFiltro === undefined || linha?.status === statusFiltro;
             const aplicar = () => {
               const linha = alvoId ? propostasNoMock[alvoId] : undefined;
-              if (!bateFiltro(linha)) return;
+              if (!bateFiltro(linha)) return false;
               updatesCrmProposals.push({ id: alvoId, dados });
               if (linha) {
                 Object.assign(linha, dados as object);
                 if (alvoId === PROPOSTA_ID) propostaEnviada = { ...linha };
               }
+              return true;
             };
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const cadeia: any = {
@@ -308,6 +309,10 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
               },
               select() {
                 return {
+                  maybeSingle: async () => ({
+                    data: aplicar() && alvoId ? (propostasNoMock[alvoId] ?? null) : null,
+                    error: null,
+                  }),
                   single: async () => {
                     aplicar();
                     return { data: alvoId ? (propostasNoMock[alvoId] ?? null) : null, error: null };
@@ -741,6 +746,23 @@ describe("POST /api/v1/proposals/[id]/send", () => {
     expect(mundo.ordemDeChamadas).toContain("checkDailyLimit");
     expect(mundo.ordemDeChamadas).toContain("espacarEnvio");
     expect(mundo.ordemDeChamadas).toContain("sendMessageHandler");
+  });
+
+  it("two sends of the same draft at once: one message, one 409", async () => {
+    const mundo = montarMundoDeEnvio({ papel: "manager" });
+    const [a, b] = await Promise.all([mundo.POST(), mundo.POST()]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    expect(mocks.sendMessageHandler).toHaveBeenCalledTimes(1);
+    expect(mocks.alocarNumero).toHaveBeenCalledTimes(1);
+  });
+
+  it("a send that failed can be repeated", async () => {
+    const mundo = montarMundoDeEnvio({ papel: "manager" });
+    mocks.sendMessageHandler.mockResolvedValueOnce({ id: "m-falhou", status: "failed", error_message: "down" });
+    await mundo.POST();
+    expect(mundo.propostaEnviada?.status).toBe("rascunho");
+    await mundo.POST();
+    expect(mundo.propostaEnviada?.status).toBe("enviada");
   });
 
   it("fora da janela de envio: 422, nao aloca numero nem gera PDF", async () => {

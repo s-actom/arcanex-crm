@@ -186,24 +186,24 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   // versão: `propostaAlvo` é sempre a própria proposta.
   const propostaAlvo = proposta;
 
-  // ─── Entra em `enviando` e aloca numero (D3+D9) — número reservado ao
-  // entrar em `enviando`, não ao confirmar entrega ───
-  let numeroEAno: { numero: number; ano: number };
-  if (propostaAlvo.numero != null && propostaAlvo.ano != null) {
-    // Reenvio depois de uma falha anterior (D3): o número já foi reservado e
-    // RETIDO na volta a rascunho — chamar o contador de novo gastaria outro
-    // número a cada tentativa e o UPDATE de alocarNumero (que exige
-    // `numero is null`) nunca casaria, sempre lançando.
-    numeroEAno = { numero: propostaAlvo.numero, ano: propostaAlvo.ano };
-    await admin.from("crm_proposals")
-      .update({ status: "enviando", ultima_falha_envio: null })
-      .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id);
-  } else {
-    numeroEAno = await alocarNumero(admin, { orgId: authz.org.orgId, propostaId: propostaAlvo.id });
-    await admin.from("crm_proposals")
-      .update({ status: "enviando", ultima_falha_envio: null })
-      .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id);
+  // ─── Claim the draft (D3+D9). The status filter makes Postgres the guard: of
+  // two requests at once, only one gets the row back and goes on to send. A
+  // failed send returns to `rascunho`, so it can be claimed again. ───
+  const { data: tomada, error: erroDaTomada } = await admin
+    .from("crm_proposals")
+    .update({ status: "enviando", ultima_falha_envio: null })
+    .eq("organization_id", authz.org.orgId)
+    .eq("id", propostaAlvo.id)
+    .eq("status", "rascunho")
+    .select("id")
+    .maybeSingle();
+  if (erroDaTomada) {
+    return fail("internal_error", t("Não foi possível enviar."), 500, { requestId });
   }
+  if (!tomada) {
+    return fail("proposal_context_stale", t("Esta proposta não pode ser enviada neste estado."), 409, { requestId });
+  }
+  let numeroEAno: { numero: number; ano: number };
 
   const destinatarioNome = rotuloDoContato(contato, t);
 
@@ -224,6 +224,14 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   let signedUrl: string;
   let mensagem: Awaited<ReturnType<typeof sendMessageHandler>>;
   try {
+    // Reenvio depois de uma falha anterior (D3): o número já foi reservado e
+    // RETIDO na volta a rascunho — chamar o contador de novo gastaria outro
+    // número a cada tentativa. Numbered only after the claim, inside this `try`,
+    // so a failure here also returns the draft.
+    numeroEAno =
+      propostaAlvo.numero != null && propostaAlvo.ano != null
+        ? { numero: propostaAlvo.numero, ano: propostaAlvo.ano }
+        : await alocarNumero(admin, { orgId: authz.org.orgId, propostaId: propostaAlvo.id });
     // A montagem do PDF é a MESMA função que a prévia da tela chama
     // (`lib/propostas/pdf-da-proposta.ts`): uma diferença entre o arquivo que
     // o gestor confere e o que o cliente recebe é defeito por construção.
