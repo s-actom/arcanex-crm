@@ -103,7 +103,7 @@ import { logger } from "@/lib/logger";
 import { variaveisPorPessoa } from "./conteudo-do-canal";
 import { motivoParaExcluir, recusouMarketing, statusDaSaida } from "./elegibilidade";
 import { estadoDeEnvio } from "./estado-de-envio";
-import { hashDoEndereco } from "./exclusoes";
+import { contatosExcluidos, hashDoEndereco } from "./exclusoes";
 import { variaveisDaCampanhaSchema } from "./modelo";
 import { contratoDe, definicaoDaCampanha } from "./modelo-da-conexao";
 import { podeMandarAgora } from "./ritmo";
@@ -502,7 +502,9 @@ async function revalidar(
   agora: Date,
   status: "pending" | "sending",
 ): Promise<{ prontos: Pronto[]; pulados: number }> {
-  const candidatos: Array<Pronto & { motivo: MotivoDeExclusao | null; endereco: string }> = [];
+  const candidatos: Array<
+    Pronto & { motivo: MotivoDeExclusao | null; endereco: string; contactId: string }
+  > = [];
   for (let pagina = 0; pagina < MAX_PAGINAS; pagina++) {
     const { data, error } = await admin
       .from("campaign_recipients")
@@ -535,6 +537,7 @@ async function revalidar(
         id: l.id,
         telefone: (telefone ?? "").trim(),
         endereco: (telefone ?? "").trim(),
+        contactId: l.contact_id,
         valores: valoresCongelados(l.variables),
         motivo: motivoParaExcluir({
           contactId: l.contact_id,
@@ -566,10 +569,17 @@ async function revalidar(
     for (const l of (data ?? []) as Array<{ recipient_address_hash: string }>) suprimidos.add(l.recipient_address_hash);
   }
 
+  const contatosSuprimidos = await contatosExcluidos(
+    admin,
+    campanha.organization_id,
+    semVeto.map((c) => c.contactId),
+  );
+
   const porMotivo = new Map<string, string[]>();
   const prontos: Pronto[] = [];
   for (const c of candidatos) {
-    const motivo = c.motivo ?? (suprimidos.has(hashDoEndereco(c.endereco)) ? "suprimido" : null);
+    const motivo = c.motivo ??
+      (suprimidos.has(hashDoEndereco(c.endereco)) || contatosSuprimidos.has(c.contactId) ? "suprimido" : null);
     if (motivo === null) {
       prontos.push({ id: c.id, telefone: c.telefone, valores: c.valores });
       continue;

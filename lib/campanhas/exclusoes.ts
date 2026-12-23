@@ -74,3 +74,56 @@ export async function hashesExcluidos(
     (data ?? []).map((l) => (l as { recipient_address_hash: string }).recipient_address_hash),
   );
 }
+
+const IDS_PER_QUERY = 100;
+
+/**
+ * Which of these contacts are excluded through anything that is theirs, whatever their
+ * current number: a suppression linked to the contact, or one for the number of a record
+ * merged into it, or for one of its extra numbers. The current number is the caller's check.
+ */
+export async function contatosExcluidos(
+  admin: SupabaseClient,
+  organizationId: string,
+  contactIds: readonly string[],
+): Promise<Set<string>> {
+  const excluidos = new Set<string>();
+  if (contactIds.length === 0) return excluidos;
+  const { data: lista, error } = await admin
+    .from("campaign_suppressions")
+    .select("contact_id, recipient_address_hash")
+    .eq("organization_id", organizationId);
+  if (error) throw new Error(`exclusões: leitura — ${error.message}`);
+  const linhas = (lista ?? []) as Array<{ contact_id: string | null; recipient_address_hash: string }>;
+  if (linhas.length === 0) return excluidos;
+
+  const hashes = new Set(linhas.map((l) => l.recipient_address_hash));
+  const ligados = new Set(linhas.map((l) => l.contact_id));
+  for (const id of contactIds) if (ligados.has(id)) excluidos.add(id);
+
+  const conferir = (dono: string | null, telefone: string | null) => {
+    if (dono && telefone && hashes.has(hashDoEndereco(telefone))) excluidos.add(dono);
+  };
+  for (let i = 0; i < contactIds.length; i += IDS_PER_QUERY) {
+    const lote = contactIds.slice(i, i + IDS_PER_QUERY);
+    const { data: absorvidos, error: erroDosAbsorvidos } = await admin
+      .from("contacts")
+      .select("is_merged_into, phone_number")
+      .eq("organization_id", organizationId)
+      .in("is_merged_into", lote);
+    if (erroDosAbsorvidos) throw new Error(`exclusões: fichas juntadas — ${erroDosAbsorvidos.message}`);
+    for (const c of (absorvidos ?? []) as Array<{ is_merged_into: string | null; phone_number: string | null }>) {
+      conferir(c.is_merged_into, c.phone_number);
+    }
+    const { data: extras, error: erroDosExtras } = await admin
+      .from("contact_phones")
+      .select("contact_id, phone_number")
+      .eq("organization_id", organizationId)
+      .in("contact_id", lote);
+    if (erroDosExtras) throw new Error(`exclusões: telefones extras — ${erroDosExtras.message}`);
+    for (const t of (extras ?? []) as Array<{ contact_id: string; phone_number: string | null }>) {
+      conferir(t.contact_id, t.phone_number);
+    }
+  }
+  return excluidos;
+}

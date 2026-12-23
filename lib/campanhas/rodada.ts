@@ -54,7 +54,8 @@ import { OrgNaoOperanteError, STATUS_OPERANTE, ehOperante, statusDaOrgEmbutida }
 import { baloesDaCampanha, enviarEmBaloes, pausaEntreBaloes } from "./baloes";
 import { motivoParaExcluir, recusouMarketing, statusDaSaida } from "./elegibilidade";
 import { estadoDeEnvio } from "./estado-de-envio";
-import { hashDoEndereco } from "./exclusoes";
+import { contatosExcluidos, hashDoEndereco } from "./exclusoes";
+import { temDuvidaDeSaidaAberta } from "@/lib/opt-out/revisao";
 import {
   conteudoDeEnvioDaCampanha,
   lerMidiaDaCampanha,
@@ -622,25 +623,42 @@ async function rodarUmaCampanha(
       .eq("organization_id", campanha.organization_id)
       .eq("recipient_address_hash", hashDoEndereco(enderecoAtual))
       .maybeSingle();
+    let impedimento = erroDasExclusoes?.message ?? null;
+    let excluido = Boolean(suprimido);
+    let emDuvida = false;
+    if (impedimento === null && !excluido) {
+      try {
+        // Excluded under another number (merged record, extra phone), or waiting for a
+        // person to judge a possible opt-out.
+        excluido = (await contatosExcluidos(admin, campanha.organization_id, [alvo.contact_id])).has(alvo.contact_id);
+        emDuvida = !excluido && (await temDuvidaDeSaidaAberta(admin, campanha.organization_id, alvo.contact_id));
+      } catch (err) {
+        impedimento = err instanceof Error ? err.message : String(err);
+      }
+    }
     // Without the list nobody knows whether this person was excluded: nothing
     // goes out, and the recipient stays queued for a later round.
-    if (erroDasExclusoes) {
-      logger.warn("[campanhas] exclusion list unreadable, send postponed", {
-        organizationId: campanha.organization_id,
-        campaignId: campanha.id,
-        causa: erroDasExclusoes.message,
-      });
+    if (impedimento !== null || emDuvida) {
+      const codigo = emDuvida ? "pedido_de_saida_por_confirmar" : "exclusoes_indisponiveis";
+      if (impedimento !== null) {
+        logger.warn("[campanhas] exclusion list unreadable, send postponed", {
+          organizationId: campanha.organization_id,
+          campaignId: campanha.id,
+          causa: impedimento,
+        });
+      }
       await admin
         .from("campaign_recipients")
         .update({
-          next_attempt_at: new Date(agora.getTime() + 60_000).toISOString(),
-          last_error_code: "exclusoes_indisponiveis",
+          // A person takes longer than a failed read.
+          next_attempt_at: new Date(agora.getTime() + (emDuvida ? 3_600_000 : 60_000)).toISOString(),
+          last_error_code: codigo,
         })
         .eq("id", alvo.id)
         .eq("status", "pending");
-      return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "erro:exclusoes_indisponiveis" };
+      return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: `erro:${codigo}` };
     }
-    if (suprimido) {
+    if (excluido) {
       await admin
         .from("campaign_recipients")
         .update({
