@@ -34,6 +34,8 @@ interface Lexicon {
   /** The infinitive looks like the present: "I do not receive" / "to receive". */
   bareInfinitive: boolean;
   infinitive: RegExp | null;
+  /** Endings a noun takes ("liste", "listenizdeki"). */
+  cases: RegExp | null;
 }
 
 const MIN_FUZZY = 6;
@@ -46,7 +48,7 @@ const without = (word: string): string[] => Array.from(word, (_, i) => word.slic
 
 function lexicon(
   vocabularies: readonly Vocabulary[],
-  options: { headFinal?: boolean; glued?: boolean; imperativeFirst?: boolean; bareInfinitive?: boolean; infinitive?: RegExp } = {},
+  options: { headFinal?: boolean; glued?: boolean; imperativeFirst?: boolean; bareInfinitive?: boolean; infinitive?: RegExp; cases?: RegExp } = {},
 ): Lexicon {
   const codes = new Map<string, string>();
   const reach = new Map<string, number>();
@@ -74,6 +76,7 @@ function lexicon(
     imperativeFirst: options.imperativeFirst ?? false,
     bareInfinitive: options.bareInfinitive ?? false,
     infinitive: options.infinitive ?? null,
+    cases: options.cases ?? null,
   };
 }
 
@@ -82,7 +85,11 @@ const LEXICONS: readonly Lexicon[] = [
   lexicon([COMMON, SPANISH], { glued: true, infinitive: /[aei]r(?:me|se|lo|la)?$/ }),
   lexicon([COMMON, ENGLISH], { imperativeFirst: true, bareInfinitive: true }),
   lexicon([COMMON, FRENCH], { imperativeFirst: true, infinitive: /(?:er|ir|re)$/ }),
-  lexicon([COMMON, TURKISH], { headFinal: true, infinitive: /m[ae]k$/ }),
+  lexicon([COMMON, TURKISH], {
+    headFinal: true,
+    infinitive: /m[ae]k$/,
+    cases: /^(?:l[ae]r)?(?:[iu]?(?:m|n)(?:[iu]z)?|s?[iu])?(?:y?[iuae]|n?[dt][ae]n?(?:ki)?|n[iue]n?|[iu]n|y?l[ae])?$/,
+  }),
 ];
 const CHINESE_LEXICON = lexicon([COMMON, CHINESE]);
 const LONGEST_CHINESE = 6;
@@ -140,6 +147,10 @@ function codeOf(word: string, lex: Lexicon): string {
   if (glued) {
     const verb = lex.codes.get(word.slice(0, glued.index));
     if (verb !== undefined && /^[sizakrEQ]$/.test(verb)) return verb + (/^[mn]/.test(glued[1]!) ? "P" : "3");
+  }
+  for (let size = word.length - 1; lex.cases && size >= 3; size -= 1) {
+    const noun = lex.codes.get(word.slice(0, size));
+    if (noun !== undefined && /^[MOTmUdBbC3KV]$/.test(noun) && lex.cases.test(word.slice(size))) return noun;
   }
   if (word.length >= MIN_FUZZY - 1 && word.length <= 24) {
     const known = lex.near.get(word) ?? lex.sounds.get(soundOf(word)) ?? without(word).find((s) => lex.codes.has(s) && s.length >= MIN_FUZZY - 1);
@@ -219,20 +230,26 @@ function disambiguate({ token, before, next, ahead, behind, heard, lex }: Place)
   const { code, word } = token;
   const mine = /[pA]/.test(before?.code ?? "") || before?.word === "mi";
   if (word === "off") return !has(behind, /E/) && has(ahead, /[Tm]/) ? "L" : " ";
-  if (word === "mi" && /^[UKMT3uEfd]$/.test(next)) return "p";
+  if (word === "mi" && /^[UKMT3uEfd=]$/.test(next)) return "p";
   switch (code) {
     case "Z":
       if (/^[P3Ap]$/.test(next) || /^[Nq]/.test(before?.code ?? "") || /^(?:to|you)$/.test(before?.word ?? "")) return "z";
       return word !== "contact" ? "M" : mine ? "U" : "K";
     case "G":
       if (heard.stopped && ahead.every((t) => /[ A+]/.test(t.code))) return "r";
-      return has(ahead, /[MOZl]/) ? "r" : " ";
+      return has(ahead, /[MOl]/) ? "r" : " ";
     case "%":
       if (!ahead.some((t) => /^(?:off|out)$/.test(t.word))) return "u";
       return word === "get me" ? "EP" : "E";
     case "f": return mine ? "U" : "u";
     case "=": return has(ahead, /[Tm]/) ? "U" : "u";
-    case "U": return mine || /mi?$/.test(word) ? "U" : "D";
+    case "U": return mine || /m(?:i|in)?$/.test(word) ? "U" : "D";
+    case "w": case "Nw": return NEED.test(word) && has(ahead, /[kb]/) ? "u" : code;
+    // "There is no need to send it" / "no need to send me anything any more".
+    case "N?": return has(ahead, /[Mzak]/) && has(ahead, /[+]/) ? "N" : "u";
+    case "-": return !MOST.test(word) || has([...behind, ...ahead], /M/) ? "-" : "u";
+    case "O": return !word.endsWith("s") && THE_ONE.test(before?.word ?? "") ? "u" : "O";
+    case "N": return word === "不要" && before?.word === "我" ? "NW" : "N";
     case "K": return mine && before?.code !== "A" ? "U" : "K";
     case "M": return word === "信息" && before?.code === "p" ? "U" : "M";
     case "l": return word === "电话" && has([...behind, ...ahead], /E/) ? "U" : "l";
@@ -251,6 +268,12 @@ function disambiguate({ token, before, next, ahead, behind, heard, lex }: Place)
   }
 }
 
+/** "There is no need to call" answers an offer; "no need to write me any more" does not. */
+const NEED = /need|precis|falta|necesari|peine|besoin|gerek/;
+/** "At most": a limit when it counts messages, a quantity otherwise. */
+const MOST = /max|most|no more|sumo|au plus|en (?:fazla|cok)|多$/;
+/** "I do not want the offer" refuses one offer. */
+const THE_ONE = /^(?:a|o|el|la|the|your|this|that|l|cette|votre|essa|esta|esa|sua|su|tu|vossa)$/;
 const TELLS = /(?:ing|ed|ndo)$/;
 
 /** A verb of ours is a request only when it is ordered or wished for; told as a fact it is conversation. */
@@ -260,7 +283,7 @@ function asRequested(code: string, { token, before, ahead, behind, heard, lex }:
   if (/^[sizakr]$/.test(code)) {
     // Chinese refuses in the first person: 我不接收 is "I do not accept".
     if (heard.told && !(code === "r" && lex === CHINESE_LEXICON)) return "u";
-    if (!heard.governed && !passive && (TELLS.test(word) || (code === "r" && lex.bareInfinitive))) return "u";
+    if (!heard.governed && !heard.polite && !passive && (TELLS.test(word) || (code === "r" && lex.bareInfinitive))) return "u";
     // "Do not call me now, I am in a meeting" is about this minute.
     const around = [...behind.slice(-3), ...ahead.slice(0, 3)];
     if (code === "k" && heard.negated && !heard.stopped && around.some((t) => NOW.has(t.word)) && !has(around, /[+]/)) return "u";
@@ -280,11 +303,13 @@ const ADDRESSED = /^(?:voces?|vcs?|vces|tu)$/;
 function hear(heard: Heard, code: string, { token, before, lex }: Place): Heard {
   if (BREAK.test(code)) return NOTHING_HEARD;
   // "Do not keep sending" orders the sending to end; "not receiving any more" tells a fact.
-  const goesOn = heard.negated && !heard.told && /^(?:sig|segu|contin|keep)/.test(token.word);
+  const goesOn = !heard.told && /^(?:sig|segu|contin|keep)/.test(token.word);
   const governs = goesOn || /[SWVXwxy]/.test(code);
   const denies = /N/.test(code) && !governs;
   const ordersHaveNoSubject = lex.imperativeFirst || /^不(?:会再)?$/.test(token.word);
-  const told = denies && ordersHaveNoSubject && !heard.governed && !heard.polite && SUBJECT.test(before?.word ?? "");
+  const states = ordersHaveNoSubject && !heard.governed && !heard.polite && SUBJECT.test(before?.word ?? "");
+  // "You keep not calling me back" complains about a fact.
+  const told = denies && (states || before?.word === "keep");
   return {
     negated: heard.negated || /N/.test(code),
     stopped: heard.stopped || code === "S",
@@ -331,6 +356,7 @@ function skeleton(codes: readonly string[], headFinal: boolean): string {
     .replace(/p/g, "")
     .replace(/WY(?=P?[rzaski])|YW/g, "NW")
     .replace(/PP+/g, "P")
+    .replace(/[UD]{2,}/g, "U")
     .replace(/P(?=3)/g, "")
     .replace(/NN+/g, "N")
     .replace(/xV/g, "NV")
@@ -345,16 +371,17 @@ const REQUESTS: readonly RegExp[] = [
   `${NOT_WANTED}P?(?:[rz]|a(?=P?M))${OBJECTS}`,
   `${NOT_WANTED}(?:P[si]|[si]P|s[MO]|[MO]s)${OBJECTS}`,
   `${NOT_WANTED}P?M${OBJECTS}`,
-  `NV[KcMO]${OBJECTS}`,
-  `${NOT_WANTED}IT`,
+  `NVP?(?:[KcMO]|[si](?=P?M)|(?<=P)[si])${OBJECTS}`,
+  `(?:${NOT_WANTED}|NP)IT`,
   `P?NP?(?:[zr]|a(?=P?M))${OBJECTS}`,
-  `(?:P?N(?:P[si]|[si][PMOU])|PM?N[si]|MN[si])${OBJECTS}`,
+  `(?:P?N(?:U?P[si]|U?[si][PMOU])|PM?N[si]|MN[si])${OBJECTS}`,
   `W?S(?:P?[zark]|P[si]|[si][PMOU]|M|K|[MO][si])${OBJECTS}`,
   `S[si](?![a-zA-Z])`,
   `W?L[TMB]`,
-  `W?(?:PE[Tm]|P?E(?:[PUc][Tm]?|d[Tm])|P[Tm]?E|U[Tm]?E|d[Tm]E|E[Tm][PU])`,
-  `[PW]*Q[PMTODKB]*`,
-  `W?C(?:[sr][MO]|M[sr]?|[sr](?![a-zA-Z]))`,
+  `W?(?:PE[Tm]|P?E(?:[PUc][Tm]?|d[Tm])|P[Tm]?E|U[Tm]?E|d[Tm]E|E[Tm][PU]|[Tm]E[PU])|WE[Tm]`,
+  `[PW]*Q[PMTODKBU]*`,
+  `(?:X[MO]|[MO]X)S(?=$)`,
+  `W?C(?:[sr][MO]|M[sr]?)`,
 ].map((source) => new RegExp(source, "y"));
 
 /** May stand next to a request without adding anything to it. */
@@ -364,7 +391,7 @@ const ONE_THING = new Set("foto,fotos,isso,isto,aquilo,eso,esto,this,that,these,
 
 /** "Do not send me this": one thing is refused, not every message. */
 function pointsAtOneThing(tokens: readonly Token[]): boolean {
-  return !has(tokens, /[+]/) && tokens.some((t, i) => ONE_THING.has(t.word) && !has(tokens.slice(i + 1, i + 3), /[MO]/));
+  return !has(tokens, /[+]/) && tokens.some((t, i) => ONE_THING.has(t.word) && !has(tokens.slice(i + 1, i + 3), /[MOTKUm]/));
 }
 
 function isRequest(tokens: readonly Token[], headFinal: boolean): boolean {
@@ -397,7 +424,19 @@ function isRequest(tokens: readonly Token[], headFinal: boolean): boolean {
   return !raw.includes("v") || /t|v[ ]?v/.test(raw);
 }
 
+/** Up to `n` other words between the two, but not a thing we sell, another list or a verb of its own. */
+const near = (n: number): string => `[^/?|!bhj]{0,${n}}`;
+
 const DOUBTS: readonly RegExp[] = [
+  // the refusal, stop or exit and its topic in one clause, whatever stands between them
+  new RegExp(`N[WVw]${near(5)}(?:[MTKcza]|P[si])(?!${near(1)}[bh])`),
+  new RegExp(`M${near(2)}N[WVw]`),
+  new RegExp(`S${near(3)}(?:[MKza]|P[si])(?!${near(1)}[bh])`),
+  new RegExp(`E${near(4)}[TUcd](?!${near(1)}[bh])`),
+  new RegExp(`[TUc]${near(3)}E(?!${near(1)}[bh])`),
+  new RegExp(`L${near(3)}T(?!${near(1)}[bh])`),
+  new RegExp(`X${near(3)}M(?!${near(1)}[bh])`),
+  /N[WVw]?O(?=[|/?!]|$)|(?:PE|EP)(?=[|/?!]|$)/,
   // a refused contact: "do not write to me at work", "she does not want to be contacted"
   /N[WVw]?[P3]?[za]/,
   /N[WVw]?[P3][si](?![P3]?u?b)/,
@@ -409,8 +448,8 @@ const DOUBTS: readonly RegExp[] = [
   /(?:N[WVw]?|X|Y)[P3]?r(?![P3]?[bl])/,
   /N[WVw][P3]?r[P3]?l(?!\|)/,
   /(?:N[WVw]|X|Y)[P3]?u?u?M/,
-  /N[P3]?M(?!b)|X[MO]|Mu?X(?=[|/?!]|$)|M[|]?N(?=[|/?]|$)|NO(?=[|/?!]|$)/,
-  /Nu?V[KcMOUDzrsi]|N[Ww]K|N[Ww][Ij]?T(?![hbu])/,
+  /N[P3]?M(?!b)|X[MO]|Mu?X(?=[|/?!]|$)|M[|]?N(?=[|/?]|$)/,
+  /Nu?VP?[KcMOUDzrsi]|N[Ww]K|N[Ww][Ij]?T(?![hbu])/,
   // stop
   /S[P3]?[zark](?!b)/,
   /S[P3][si](?![P3]?b)|S[si][P3](?!b)/,
@@ -424,15 +463,15 @@ const DOUBTS: readonly RegExp[] = [
   /(?:PE|EP)[Tm](?!h)/,
   /[UDKcd][Tm]?E|[Tm][P3]?E|(?:^|[^N])0/,
   /Q/,
-  /C[P3]?[sir]?u?[MO]|CB|BC/,
+  /C[P3]?[sir]?u?[MO]|C[sr](?=[|/?!]|$)|CB|BC/,
   // threats, frequency, limits
   /J[^/?]{0,40}[MszairkUD]|[Mszairk][^/?]{0,40}J/,
-  /-u?[MOsiz]|[siz][P3]?u?-|[siz][P3]?oM|M-|Mu?bo|oMu?b|z[P3]?o|[sik][P3]?o@/,
-  /oW?[P3]?[szr]/,
+  /-u?[MOsiz]|[siz][P3]?u?-|[siz][P3]?oM|M[^/?|]{0,3}-|Mu?bo|oMu?b|z[P3]?o|[sik][P3]?o@/,
+  /oW?[P3]?[szr]|oW[P3]?M/,
   /e[SLQC]|[SLQC]e/,
 ];
 /** Chinese puts the time and the place between the refusal and the verb. */
-const CHINESE_DOUBT = /N[WVw]?[P3]?u{1,3}[P3]?(?:[zak]|s[PM3])/;
+const CHINESE_DOUBT = /N[WVw]?[P3]?[Iu]{1,3}[P3]?(?:[zak]|s[PM3])/;
 const ASKED_TO_LEAVE = /t[^/?]{0,8}[SLQE]|[SLQE][^/?]{0,4}t/;
 const ANY_TOPIC = /[MszarT]/;
 /** "Do not send any more", with nothing said about what. */
@@ -497,6 +536,9 @@ export function keyword(reading: Reading): "exit" | "doubt" | null {
   return DOUBTFUL_ALONE.has(alone(/[ A+|/?]/)) ? "doubt" : null;
 }
 
+/** Verbs that ask for the request itself. */
+const ASKS = /^(?:ped|pec|pid|solicit|exij|agradec|ask|demand)/;
+
 /** Where a request found by its wording sits in the prepared text. */
 export interface Span {
   start: number;
@@ -516,7 +558,8 @@ export function hasAnotherSense(reading: Reading, { start, end }: Span): boolean
   const sentence = before.slice(before.search(/[^/?]*$/));
   const clause = sentence.slice(sentence.search(/[^|]*$/));
   const tail = /^[^|/?]*/.exec(after)![0].replace(/N[ P]*[ksz]/g, "");
-  const wants = all.replace(FILLER, "").replace(/NW/g, "");
+  const asks = reading.tokens.filter((t) => !ASKS.test(t.word));
+  const wants = codes(asks).replace(FILLER, "").replace(/NW/g, "");
   return (
     all.includes("?") ||
     /[Hy]/.test(clause) ||
