@@ -12,6 +12,7 @@ import {
 } from "@/lib/agent-engine/agent/idioma-do-turno";
 import { AGENT_TOOL_DEFS, aplicaAChaveDeAssuntoJuridico } from "@/lib/agent-engine/agent/inbound-turn";
 import { descreverMateriais } from "@/lib/agent-engine/agent/materiais-da-empresa";
+import { FERRAMENTA_EXTERNA } from "@/lib/mcp/servidor-externo/leitura-remota";
 import { loadPlaybook } from "@/lib/agent-engine/agent/playbook";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMAS } from "@/lib/i18n/idiomas";
@@ -129,6 +130,24 @@ describe("tool descriptions built at run time, in pt-PT", () => {
       if (materials.length) expect(got).toContain("- m1 — Tabela");
     },
   );
+});
+
+describe("text written by third parties", () => {
+  const schema = z.object({ q: z.string().describe("Pedidos") });
+  const only = (name: string, t: object, idioma: "pt-PT" | "es") =>
+    ferramentasNoIdioma({ [name]: t } as Record<string, object>, idioma)[name];
+
+  it.each(["pt-PT", "es"] as const)("an external tool reaches the model untouched (%s)", (idioma) => {
+    const external = { ...tool({ description: "Pedidos", inputSchema: schema }), [FERRAMENTA_EXTERNA]: true };
+    expect(only("shop__orders", external, idioma)).toBe(external);
+  });
+
+  it("only the send tool is matched line by line", () => {
+    const other = tool({ description: "Lista de registos:\nPedidos", inputSchema: z.object({}) });
+    expect((only("crm_other", other, "pt-PT") as { description: string }).description).toBe(
+      "Lista de registos:\nPedidos",
+    );
+  });
 });
 
 describe("tool descriptions in pt-PT", () => {

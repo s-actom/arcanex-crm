@@ -53,6 +53,7 @@
  *     `rolling_summary`, `declaracao`…) tem chaves que o parser lê: a prosa em
  *     volta muda de língua, as chaves não.
  */
+import { FERRAMENTA_EXTERNA } from '@/lib/mcp/servidor-externo/leitura-remota';
 import { asSchema, jsonSchema } from 'ai';
 
 import { entradaDoCatalogo } from '@/lib/i18n/catalogos';
@@ -123,18 +124,24 @@ export function ferramentasNoIdioma<T extends object>(
 ): Record<string, T> {
   const saida: Record<string, T> = {};
   for (const [nome, tool] of Object.entries(tools)) {
+    // An external server's text is not product prose: it reaches the model as written.
+    if (FERRAMENTA_EXTERNA in tool) {
+      saida[nome] = tool;
+      continue;
+    }
     const descricao = (tool as { description?: unknown }).description;
     const traduzida =
       typeof descricao === 'string'
         ? ({ ...tool, description: falaDoMotor(descricao, idioma) } as T)
         : tool;
-    saida[nome] = idioma === 'pt-PT' ? comParametrosNoIdioma(traduzida, idioma) : traduzida;
+    saida[nome] =
+      idioma === 'pt-PT' ? comParametrosNoIdioma(traduzida, idioma, nome === 'send_message') : traduzida;
   }
   return saida;
 }
 
 /** A description may be a product sentence with more paragraphs appended at run time. */
-function comParagrafosNoIdioma<T extends object>(tool: T, idioma: Idioma): T {
+function comParagrafosNoIdioma<T extends object>(tool: T, idioma: Idioma, porLinha: boolean): T {
   const { description } = tool as { description?: unknown };
   if (typeof description !== 'string') return tool;
   const traduzida = description
@@ -142,19 +149,21 @@ function comParagrafosNoIdioma<T extends object>(tool: T, idioma: Idioma): T {
     .map(
       (paragrafo) =>
         entradaDoCatalogo(idioma, paragrafo) ??
-        // A product header glued to a run-time list (the company's materials) matches line by line.
-        paragrafo
-          .split('\n')
-          .map((linha) => entradaDoCatalogo(idioma, linha) ?? linha)
-          .join('\n'),
+        // The send tool glues a product header to the company's materials: match line by line.
+        (porLinha
+          ? paragrafo
+              .split('\n')
+              .map((linha) => entradaDoCatalogo(idioma, linha) ?? linha)
+              .join('\n')
+          : paragrafo),
     )
     .join('\n\n');
   return traduzida === description ? tool : { ...tool, description: traduzida };
 }
 
 /** Parameter descriptions reach the model too. Field names, enums and validation stay. */
-function comParametrosNoIdioma<T extends object>(original: T, idioma: Idioma): T {
-  const tool = comParagrafosNoIdioma(original, idioma);
+function comParametrosNoIdioma<T extends object>(original: T, idioma: Idioma, porLinha: boolean): T {
+  const tool = comParagrafosNoIdioma(original, idioma, porLinha);
   const { inputSchema } = tool as { inputSchema?: unknown };
   if (inputSchema === undefined) return tool;
   const esquema = asSchema(inputSchema as Parameters<typeof asSchema>[0]);
