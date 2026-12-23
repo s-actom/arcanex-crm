@@ -124,7 +124,7 @@ export async function recuperarPropostasTravadas(
     if (!m.conversation_id || !m.created_at) return false;
     const { data: ecos, error: erro } = await admin
       .from("messages")
-      .select("id, type, body, external_id")
+      .select("id, type, body, external_id, metadata")
       .eq("organization_id", orgId)
       .eq("conversation_id", m.conversation_id)
       .eq("direction", "outbound")
@@ -135,8 +135,14 @@ export async function recuperarPropostasTravadas(
       logger.error("[proposta-travada] leitura da conversa falhou", { error: erro.message, organization_id: orgId, requestId });
       return null;
     }
+    // Without a caption any document would match: only the proposal's own file name does.
+    const legenda = (m.body ?? "").trim();
     return ((ecos ?? []) as MensagemDaProposta[]).some(
-      (e) => e.id !== m.id && Boolean(e.external_id) && e.type === m.type && (e.body ?? "").trim() === (m.body ?? "").trim(),
+      (e) =>
+        e.id !== m.id && Boolean(e.external_id) && e.type === m.type &&
+        (legenda
+          ? (e.body ?? "").trim() === legenda
+          : e.metadata?.media_filename === `${String(m.metadata?.proposal_id)}.pdf`),
     );
   }
 

@@ -430,6 +430,19 @@ describe("a crash at each step of a send: never stuck, never a second send", () 
     expect((await rodar([mensagem("queued"), other])).proposta.status).toBe("rascunho");
   });
 
+  it("a proposal without caption: only the file of this proposal is the echo", async () => {
+    const eco = (filename: string) =>
+      mensagem("sent", { id: "o", external_id: "wa-3", sent_via: "external_device", body: null, metadata: { media_filename: filename } });
+    const enviada = mensagem("queued", { body: null });
+    expect((await rodar([enviada, eco("tabela-de-precos.pdf")])).proposta.status).toBe("rascunho");
+    expect((await rodar([mensagem("queued", { body: null }), eco("p1.pdf")])).proposta.status).toBe("enviada");
+  });
+
+  it("a text with the same words is not the echo of a document", async () => {
+    const texto = mensagem("sent", { id: "t", external_id: "wa-4", type: "text", sent_via: "external_device", metadata: {} });
+    expect((await rodar([mensagem("queued"), texto])).proposta.status).toBe("rascunho");
+  });
+
   it("in doubt it waits for a person, saying it may have gone out", async () => {
     const r = await rodar([mensagem("queued")]);
     expect(r.proposta.ultima_falha_envio).toContain("pode ter saído");
@@ -490,6 +503,12 @@ describe("a crash at each step of a send: never stuck, never a second send", () 
       expect(r.proposta.ultima_falha_envio).toBe(r.mensagem!.error_message);
     },
   );
+
+  it("a stopped channel sent nothing, even with a look-alike in the conversation", async () => {
+    const echo = mensagem("sent", { id: "echo", external_id: "wa-5", sent_via: "external_device", metadata: {} });
+    const person = mensagem("queued", { sent_via: "user", metadata: { proposal_id: "p1", queued_reason: "channel_not_configured" } });
+    expect((await rodar([person, echo])).proposta.status).toBe("rascunho");
+  });
 
   it("an automated message on a stopped channel is re-sent by the watchdog: keeps waiting", async () => {
     const r = await rodar([
