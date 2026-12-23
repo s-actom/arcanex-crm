@@ -170,6 +170,10 @@ async function conversaDoTelefone(p: {
         p.t("Este canal está desligado ou fora do ar. Reative a conexão ou escolha outro canal."),
       );
     }
+    // A contact this seller does not see (or that is gone) is answered as `open-with-contact` answers it.
+    if (motivo === "contact_not_found") {
+      throw new ApiError(404, "not_found", undefined, p.requestId, p.t("Contato não encontrado."));
+    }
     if (motivo === "contact_personal") {
       throw new ApiError(403, "forbidden", undefined, p.requestId, p.t("Contato marcado como pessoal."));
     }

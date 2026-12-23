@@ -47,6 +47,7 @@ function builder(client: "admin" | "session", table: string) {
   const call: Call = { client, table, op: "select", filters: [] };
   mundo.calls.push(call);
   let limit = Infinity;
+  let from = 0;
   let patch: Row = {};
   const rows = () => {
     let out = mundo[client][table] ?? [];
@@ -55,7 +56,7 @@ function builder(client: "admin" | "session", table: string) {
       if (kind === "eq") out = out.filter((r) => !(column in r) || r[column] === value);
       if (kind === "in" && column === "id") out = out.filter((r) => (value as unknown[]).includes(r.id));
     }
-    return out.slice(0, limit);
+    return out.slice(from, from + limit);
   };
   const answer = (one: boolean) => {
     if (client === "session" && call.op !== "select" && mundo.writeError) return { data: null, error: mundo.writeError };
@@ -77,6 +78,8 @@ function builder(client: "admin" | "session", table: string) {
         return (...args: unknown[]) => {
           if (prop === "update") patch = args[0] as Row;
           if (prop === "limit") limit = args[0] as number;
+          // Paged readers stop on an empty page: without this the same page comes back for ever.
+          if (prop === "range") [from, limit] = [args[0] as number, (args[1] as number) - (args[0] as number) + 1];
           if (["insert", "update", "delete", "upsert"].includes(prop)) call.op = prop as Call["op"];
           else if (typeof args[0] === "string") call.filters.push([prop, args[0], args[1]]);
           return query;
