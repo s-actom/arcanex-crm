@@ -121,6 +121,7 @@ function chineseTokens(piece: string, start: number): Token[] {
   const tokens: Token[] = [];
   const text = Array.from(piece, (c) => FOLDED.get(c) ?? c).join("");
   let at = 0;
+  let lost = false;
   while (at < text.length) {
     let size = Math.min(LONGEST_CHINESE, text.length - at);
     while (size > 1 && !CHINESE_LEXICON.codes.has(text.slice(at, at + size))) size -= 1;
@@ -128,11 +129,12 @@ function chineseTokens(piece: string, start: number): Token[] {
     const code = CHINESE_LEXICON.codes.get(word);
     const previous = tokens.at(-1);
     // Characters nobody knows, side by side, are one unknown word.
-    if (code === undefined && previous?.code === "u" && !CHINESE_LEXICON.codes.has(previous.word)) {
+    if (code === undefined && lost && previous) {
       tokens[tokens.length - 1] = { word: previous.word + word, end: start + at + size, code: "u" };
     } else {
       tokens.push({ word, end: start + at + size, code: code ?? "u" });
     }
+    lost = code === undefined;
     at += size;
   }
   return tokens;
@@ -180,7 +182,7 @@ const SIGNS: ReadonlyMap<string, number> = LEXICONS.concat(CHINESE_LEXICON).redu
   return signs;
 }, new Map<string, number>());
 const SCANNED = /[.!?。！？;；\n]|\p{Script=Han}|[\p{L}\p{N}]+/gu;
-const LETTER = /[\p{L}\p{N}]/u;
+const ENDS: ReadonlySet<string> = new Set(".!?。！？;；\n");
 /** Characters between a refusal and what is refused. */
 const REACH = 80;
 /** Words kept before the one that completes the pair, and characters kept in all. */
@@ -188,6 +190,9 @@ const WORDS_BEFORE = 12;
 const PASSAGE = 320;
 /** Words outside the vocabulary looked at one by one, for endings and typing mistakes. */
 const MOST_NEW_WORDS = 400;
+const LONGEST_NEW_WORD = 16;
+/** A piece costs as much to read as this many characters of ordinary writing. */
+const PIECE_COST = 5;
 
 /** The passages of a long text that may hold a request, each once, up to about `limit` characters. */
 export function passages(text: string, limit: number): string {
@@ -200,18 +205,18 @@ export function passages(text: string, limit: number): string {
   let topic = -Infinity;
   const signs = (word: string): number => {
     const known = SIGNS.get(FOLDED.get(word) ?? word) ?? learnt.get(word);
-    if (known !== undefined || learnt.size >= MOST_NEW_WORDS) return known ?? 0;
+    if (known !== undefined || learnt.size >= MOST_NEW_WORDS || word.length > LONGEST_NEW_WORD) return known ?? 0;
     const sign = LEXICONS.reduce((all, lex) => all | signOf(codeOf(word, lex)), 0);
     learnt.set(word, sign);
     return sign;
   };
   const pick = (end: number): void => {
     const passage = `${text.slice(from, end)}.\n`;
-    if (!picked.has(passage)) size += passage.length;
+    if (!picked.has(passage)) size += Math.max(passage.length, PIECE_COST * (passage.match(PIECES)?.length ?? 0));
     picked.add(passage);
   };
   for (const { 0: word, index } of text.matchAll(SCANNED)) {
-    const ends = !LETTER.test(word);
+    const ends = ENDS.has(word);
     if (from >= 0) {
       if (!ends && index - from < PASSAGE) continue;
       pick(index);
@@ -423,6 +428,10 @@ function hear(heard: Heard, code: string, { token, before, lex }: Place): Heard 
 function resolve(tokens: readonly Token[], lex: Lexicon): Token[] {
   let heard = NOTHING_HEARD;
   return tokens.map((token, i) => {
+    if (/^[|/?]$/.test(token.code)) {
+      heard = NOTHING_HEARD;
+      return token;
+    }
     const following = tokens.slice(i + 1, i + 1 + NEARBY);
     const end = following.findIndex((t) => BREAK.test(t.code));
     const place: Place = {
