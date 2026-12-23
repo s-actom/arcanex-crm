@@ -38,6 +38,8 @@ const RULES = [
   // "my lawyer will contact you", "you will hear from my lawyer"
   `ML[dSaWBxi]{0,3}[VCPaQqRJ]${NOT_NEUTRAL}`,
   "Cd?ML",
+  // "vocês vão receber uma notificação do meu advogado"
+  `T[ad][dVx]{0,6}ML${NOT_NEUTRAL}`,
 ].map((source) => new RegExp(source, "gu"));
 
 /** "não vou processar", "I don't want to sue": small words only between the negation and the act. */
@@ -66,7 +68,7 @@ const TURKISH = [
   `\\bsikayet (?:ed|et|yaz|bulun)${TR_WILL}`,
   `\\b(?:tuketici (?:hakem|haklari|mahkeme)|hakem heyet|savcilig|sikayetvar|cimer|suc duyurusu|polis[ei])${TR_GAP}(?:basvur|git|gid|yaz|bulun|ver|bildir|ed|et|ilet|ara)${TR_WILL}`,
   `\\bavukat(?:im|imiz)(?:la|a|i)? (?:gorus|danis|konus|ara?|basvur|ilet|ver)${TR_WILL}${NO_CONTRACT}`,
-  "\\bavukat(?:im|imiz) (?:siz|size|sizi|sizinle|firmaniz)",
+  "\\bavukat(?:im|imiz) (?:siz|size|sizi|sizinle|firmaniz)[^.!?\\n]{0,30}(?:[ae]c[ae]k|iyor|[ae]r|ir)\\b",
   `\\bavukat(?:im|imiz)${TR_GAP}(?:geregini|ilgilen|halled|takip|islem|dava)`,
   `\\bavukat (?:tut|ayarla)${TR_WILL}`,
   `\\b(?:yasal|hukuki)${TR_GAP}(?:basvur|baslat|kullan|ara|al|git|gid)${TR_WILL}`,

@@ -26,18 +26,18 @@ const PORTUGUESE: Lexicon = {
     estou_a_ponderar estou_a_pensar_em vou vamos irei iremos quero queremos pretendo pretendemos queria tenho_de
     tenho_que tenho_q teremos_de terei_de terei_que vou_ter_de vou_ter_que penso_em pensando_em devia deveria
     vontade_de resta_me so_me_resta obrigado_a obrigada_a prefiro ameaco decidi`,
-  V: `reportar comunicar relatar expor responder preparar preparando expondo procure chame acione contrate mandar
+  V: `pode_esperar podem_esperar esperem aguardem reportar comunicar relatar expor responder preparar preparando expondo procure chame acione contrate mandar
     botar jogar ver encaminhar levar ir recorrer entrar procurar buscar abrir apresentar fazer registar registrar
     formalizar meter por colocar mover avancar seguir acionar ajuizar escrever reclamar queixar queixar_me
     me_queixar participar chamar partir dar resolver pedir falar_com contactar contatar abrindo entrando
     apresentando registrando fazendo procurando acionando reclamando indo tomar tomarei tomaremos tomo adotar
     adotarei intentar instaurar enviar enviarei serao_tomadas ver_vos tomando adotando falar consultar contratar
-    ligar conversar passar arranjar procurei acionei falando`,
-  v: `sigo falarei consultarei contratarei contactarei contatarei procurarei recorrerei apresentarei seguirei
+    ligar conversar passar arranjar procurei falando`,
+  v: `faco acionei sigo falarei consultarei contratarei contactarei contatarei procurarei recorrerei apresentarei seguirei
     avancarei falei contratei contactei consultei contatei conversei abri apresentei fiz registei registrei
     formalizei entrei meti pus recorri denunciei reclamei escrevi levo apresento abro registo registro formalizo
     aciono recorro avanco meto vou_ja fui queixo_me queixei_me participei`,
-  P: `processe denuncie processar denunciar prossessar prosessar processa_los processa_las processar_vos denunciar_vos`,
+  P: `denunciei processei processe denuncie processar denunciar prossessar prosessar processa_los processa_las processar_vos denunciar_vos`,
   w: `voces_no_pau vcs_no_pau isso_da_processo isto_da_processo isso_da_um_processo caso_de_justica caso_de_tribunal
     caso_de_policia processarei processaremos denunciarei denunciaremos acionarei_judicialmente processo_voces
     processo_vos denuncio_voces denuncio_vos atras_dos_meus_direitos buscar_meus_direitos buscar_os_meus_direitos
@@ -47,13 +47,13 @@ const PORTUGUESE: Lexicon = {
   O: `autoridades consumidor_|_gov portal_da_queixa consumidor_gov livro_de_reclamacoes anatel asae anacom cnpd anpd
     policia gnr psp delegacia defesa_do_consumidor direcao_geral_do_consumidor banco_central`,
   o: "deco",
-  Q: `queixa queixa_crime denuncia denuncias boletim_de_ocorrencia bo acao_contra uma_acao_na reclamacao_formal
+  Q: `entrar_com_uma_acao entrar_com_acao entrar_com_um_processo mover_uma_acao abrir_uma_acao queixa queixa_crime denuncia denuncias boletim_de_ocorrencia bo acao_contra uma_acao_na reclamacao_formal
     queixa_formal participacao_a participacao_na`,
   R: `medidas_legais medidas_judiciais providencias_legais providencias_judiciais vias_legais vias_judiciais
     via_judicial via_legal acao_judicial acoes_judiciais acao_legal acoes_legais processo_judicial meios_legais
     meios_judiciais providencias_cabiveis medidas_cabiveis medidas_legais_cabiveis notificacao_extrajudicial`,
   L: "advogado advogada advogados adivogado adevogado advogdo juridico departamento_juridico",
-  C: `carta_do carta_da tratar ta_sabendo esta_sabendo ja_ta_sabendo ja_esta_sabendo vai_saber sabe_de_tudo
+  C: `mandou_avisar mandou_dizer aguardem_contato_do aguardem_contacto_do aguarde_contato_do fala_com fale_com falem_com carta_do carta_da tratar ta_sabendo esta_sabendo ja_ta_sabendo ja_esta_sabendo vai_saber sabe_de_tudo
     noticias_do noticias_da noticias_dos ouvir_do ouvir_dos entrar_em_contato entrar_em_contacto entrar_em_ctt
     tratar_disto tratar_disso cuidar_disso notificar falar_com_voces entrara contactara contatara ligara tratara
     processara ja_sabe ja_foi_avisado foi_avisado foi_acionado esta_a_tratar esta_tratando esta_cuidando vai_adorar`,
@@ -62,13 +62,13 @@ const PORTUGUESE: Lexicon = {
   t: `ex patrao empregador vizinho vizinha senhorio inquilino inquilina marido esposa mulher irmao irma pai mae chefe
     seguradora construtora banco`,
   i: "isto isso caso assunto situacao coisa historia",
-  a: `resolve se_resolve vao vai voces_vao_ter_que voces_vao_ter_de vcs_vao_ter_que vai_acabar vai_parar vai_terminar
+  a: `vai_rolar resolve se_resolve vao vai voces_vao_ter_que voces_vao_ter_de vcs_vao_ter_que vai_acabar vai_parar vai_terminar
     vai_dar acaba termina segue seguira acabara terminara ira vai_seguir vai_ser_resolvido`,
-  e: `se_ver_com ver_se_com vemo_nos nos_vemos vejo_vos vejo_voces a_gente_se_ve encontramo_nos nos_encontramos
+  e: `falamos_em falamo_nos_em encontramo_nos_em falamos_no se_ver_com ver_se_com vemo_nos nos_vemos vejo_vos vejo_voces a_gente_se_ve encontramo_nos nos_encontramos
     te_vejo`,
   N: "nao n nem nunca jamais sem evitar",
   S: "pode podem consegue conseguem da_para poderia poderiam conseguiriam demora demoram tempo quando",
-  Z: `renovar passaporte documento documentos certidao fica aberto aberta horas entregar comprar voces_tem voces_teem
+  Z: `quero_ser queria_ser vou_ser entrega_na entrega_no entregam_na entregam_no renovar passaporte documento documentos certidao fica aberto aberta horas entregar comprar voces_tem voces_teem
     informacao informacoes fotos foto video videos arquivos ficheiros contrato contratos assinar assinatura proposta
     minuta rever revisar analisar parecer escritura clausula clausulas antes nota reputacao selo avaliacao
     avaliacoes vi li trabalho trabalhar trabalha perto lado frente atras endereco horario estacionamento edificio
@@ -76,7 +76,7 @@ const PORTUGUESE: Lexicon = {
     estagio curso aula cliente clientes buscar_um levantar entregar_um testemunha audiencia recomendam recomenda
     indicam preco desconto excelente otima boa bom reuniao`,
   M: "meu minha meus minhas nosso nossa nossos nossas",
-  d: `so somente se_explicar explicar se_nao a_nao_ser o a os as um uma de do da dos das no na nos nas em ao aos para
+  d: `te vos a_gente so somente se_explicar explicar se_nao a_nao_ser o a os as um uma de do da dos das no na nos nas em ao aos para
     pra pro com c pelo pela que me lhe se ja entao agora logo mesmo tambem e contra_a ate amanha hoje ainda
     diretamente direto formalmente imediatamente todos tudo por_isso eu nos_tambem ter ser estar reclamacao
     queixa_no competente uns esta essa este esse`,
@@ -102,7 +102,7 @@ const ENGLISH: Lexicon = {
     i_talked i've_talked i_hired i've_hired we've_hired we_hired i_called i_filed i've_filed i_reported
     i've_reported i_already_filed i_have_filed i_file i've_already_filed we_filed we_have_filed i_contacted
     i've_contacted`,
-  P: "sue suing prosecute prosecuting",
+  P: "sued sue suing prosecute prosecuting",
   w: `i_sue sue_you suing_you sue_your_company sue_your_business know_my_rights enforce_my_rights
     exercise_my_legal_rights`,
   J: "court courts small_claims small_claims_court courtroom tribunal judge",
@@ -126,7 +126,7 @@ const ENGLISH: Lexicon = {
   e: "see_you see_u see_ya meet_you",
   N: "not never don't dont won't wont no without can't cannot didn't isn't avoid rather_not",
   S: "do_you can_you could_you when_will how_long are_you is",
-  Z: `passport visa licence license certificate process closed opens hours contract contracts sign signing agreement
+  Z: `want_to_be want_to_become passport visa licence license certificate process closed opens hours contract contracts sign signing agreement
     review reviewing reviews before near next_to opposite parking tennis basketball squash badminton food volleyball
     address office firm clients client system software crm website app work works working job appointment recommend
     discount price rating booking book schedule jury witness hearing exam course school studying divorce property
@@ -178,7 +178,7 @@ const SPANISH: Lexicon = {
   e: "nos_vemos nos_veremos los_veo les_veo os_veo nos_encontraremos te_veo los_vere",
   N: "no nunca jamas ni sin tampoco evitar",
   S: "puede pueden podrian cuando hay tienen",
-  Z: `renovar pasaporte documento documentos certificado abre abierto horas contrato contratos firmar firma propuesta
+  Z: `quiero_ser quiere_ser renovar pasaporte documento documentos certificado abre abierto horas contrato contratos firmar firma propuesta
     revisar revise antes cerca lado frente direccion horario estacionamiento parking futbol medico despacho bufete
     clientes cliente sistema software crm trabajo trabaja trabajar recomiendan descuento descuentos divorcio
     herencia testigo audiencia curso examen precio bueno excelente resena resenas opiniones reunion electronica
@@ -226,7 +226,7 @@ const FRENCH: Lexicon = {
   e: "on_se_voit on_se_verra rendez_vous on_se_retrouve nous_nous_verrons on_se_retrouvera a_bientot",
   N: "ne n pas jamais sans ni eviter",
   S: "pouvez_vous avez_vous quand combien est_ce_que",
-  Z: `renouveler passeport document documents carte ouvert ferme heures papier attestation contrat contrats signer
+  Z: `veux_etre veux_devenir devenir renouveler passeport document documents carte ouvert ferme heures papier attestation contrat contrats signer
     signature relire relise avant pres cote face adresse horaires parking salade mur murs muree huile toast
     crevettes cabinet clients client logiciel crm site travaille travailler travail reduction remise prix divorce
     succession heritage temoin audience etudes recommandez avis excellent kilo kilos recette bio guacamole tomate

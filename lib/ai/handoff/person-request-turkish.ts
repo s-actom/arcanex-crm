@@ -12,7 +12,7 @@
  *          m could (needs "miyim" after it)  1 "miyim", "miyiz"  q the other question words
  *          h how, why  e "that I can talk to"  b with a machine  Z artificial  x anything else
  */
-import { COMMA, QUESTION, STOP, isBreak, type Word } from "@/lib/ai/handoff/tagged-text";
+import { COMMA, QUESTION, STOP, SlipFinder, isBreak, type Word } from "@/lib/ai/handoff/tagged-text";
 
 const PERSON_STEM = `insan|temsilci|yetkili|operator|yonetici|mudur|biri(?:si)?|kisi|danisman|uzman|calisan|gorevli|sorumlu|patron|sef|amir|supervizor|eleman|satici|personel|asistan|ekip|ekib|hizmet|destek|desteg|musteri temsilci|sahib|sahip|departman|birim|bolum|kimse`;
 const PLURAL_AND_YOURS = "(?:ler|lar)?(?:iniz|unuz|niz|nuz|leri|lari|si|su|i|u)?";
@@ -21,7 +21,8 @@ const MAY_BE_PERSON = new RegExp(`^(?:${PERSON_STEM})`, "u");
 const WITH_PERSON = person("(?:yla|yle|la|le)");
 const TO_PERSON = person("(?:n?[ae]|y[ae])");
 const PERSON_OBJECT = person("(?:n?[iu]|y[iu])");
-const PERSON = person("");
+/** Bare, or the owner of the verb: "birinin beni aramasını istiyorum". */
+const PERSON = person("(?:n?[iu]n)?");
 const WITH_MACHINE = /^(?:ro)?bot(?:lar)?(?:la|unuzla|inizla)$|^makineyle$|^zekayla$/u;
 /** "müdürüm", "patronumla": the customer's own manager. */
 const MY_PERSON = new RegExp(`^(?:${PERSON_STEM})(?:im|um|m|imiz|umuz|miz)(?:l[ae]|[aeiu])?$`, "u");
@@ -53,6 +54,19 @@ const JOINED: Readonly<Record<string, string>> = {
   "yok mu": "jq", "gerek yok": "-", "lazim degil": "-", "ihtiyacim yok": "-", "gerek degil": "-", "mumkun degil": "h", "istegim yok": "-",
 };
 
+const withEndings = (stems: string, endings: string) =>
+  stems.split(" ").flatMap((stem) => [stem, ...endings.split(" ").map((ending) => stem + ending)]);
+/** The words a request hangs on, also recognised with one typing slip. */
+const SLIPS = new SlipFinder(
+  [
+    ...withEndings("temsilci yetkili yonetici", "ye yle yi niz nizle nize"),
+    ...withEndings("danisman insan", "a la"),
+    ...withEndings("gorus konus baglan ulas", "mek mak ebilir abilir"),
+    ..."operator operatore operatorle musteri hizmetleri hizmetlerine destek istiyorum lazim baglayin aktarin".split(" "),
+  ],
+  new Set(["konular", "ulasim", "nisan"]),
+);
+
 function classOf(word: string): string {
   if (word === "ile") return "w";
   if (word === "var") return "j";
@@ -76,7 +90,9 @@ function classOf(word: string): string {
   if (PASS_ME_ON.test(word)) return "a";
   if (CALL_ME.test(word)) return "k";
   if (/^(?:(?:gorus|konus|ulas|baglan|yazis)(?:[ae]bil)?[ae]c[ae](?:k|gim|gimiz)|yardimci)$/u.test(word)) return "e";
-  return SMALL.test(word) ? "f" : "x";
+  if (SMALL.test(word)) return "f";
+  const meant = SLIPS.find(word);
+  return meant === undefined || meant === word ? "x" : classOf(meant);
 }
 
 const RULES: readonly RegExp[] = [
@@ -100,6 +116,7 @@ const RULES: readonly RegExp[] = [
   // "görüşebileceğim biri var mı", "temsilci var mı"
   /e[f]{0,2}[PO][f]{0,2}j/u,
   /(?:^|[|?,])[f]{0,3}P[f]{0,2}jq(?=$|[|?,f])/u,
+  /P[f]{0,2}q[f]{0,2}j(?=[f]{0,2}(?:$|[|?,]))/u,
 ];
 
 /** The whole message is the service: "canlı destek", "müşteri temsilcisi lütfen". */
@@ -129,7 +146,7 @@ const OWN_VOICE = /^(?:beni|bana|ben|bizi|istiyorum|isterim|istiyoruz|lazim|miyi
 
 export function asksForPersonInTurkish(words: readonly Word[], onlyInOwnVoice = false): boolean {
   if (onlyInOwnVoice && !words.some((word) => OWN_VOICE.test(word.text))) return false;
-  if (!words.some((word) => MAY_BE_PERSON.test(word.text) || WITH_MACHINE.test(word.text) || word.text === "canli" || word.text === "gercek")) return false;
+  if (!words.some(({ text }) => MAY_BE_PERSON.test(text) || WITH_MACHINE.test(text) || text === "canli" || text === "gercek" || SLIPS.find(text) !== undefined)) return false;
   const message = words.filter((word) => !isBreak(word)).map((word) => word.text);
   if (!onlyInOwnVoice && message.length <= 5 && ONLY_THE_SERVICE.test(message.join(" "))) return true;
   const classes = classify(words);

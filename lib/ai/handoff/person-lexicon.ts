@@ -29,6 +29,7 @@
  *   k  "pass to", with nothing in between
  *   O  "nobody"                                  g  "I only speak"
  *   u  "this", an object: what comes next is another clause
+ *   v  "tired of"
  *   a  "yes, we do": the message answers its own question
  *   |  ends what was being said ("não obrigado")
  * A word that has two uses gets the class the rules need it for.
@@ -70,9 +71,9 @@ const PORTUGUESE: Lexicon = {
     atendidas em_contato em_contacto trocar_ideia trocar_uma_ideia trocar_umas_ideias bater_um_papo conversa
     uma_palavra uma_palavrinha chamada ligacao`,
   c: "falo fala fale falando falamos converso conversando falasse",
-  J: `${portuguese("contat contact")} alcancar ajuda_de atendimento_de`,
+  J: `ligacao_de chamada_de contacto_de contato_de retorno_de ${portuguese("contat contact")} alcancar ajuda_de atendimento_de`,
   F: "encontrar achar",
-  T: `${portuguese("pass lig/ligu mand coloc/coloqu bot jog/jogu envi lev")} poe ponha ponham`,
+  T: `pasa ${portuguese("pass lig/ligu mand coloc/coloqu bot jog/jogu envi lev")} poe ponha ponham`,
   U: `${portuguese("encaminh direcion redirecion reencaminh conect")} transfere transferem transferir transferirem
     transferisse transferissem transferiria transfira transfiram por_me me_da me_de da_me de_me`,
   D: `${portuguese("arranj arrum")} deem dessem`,
@@ -83,7 +84,7 @@ const PORTUGUESE: Lexicon = {
     responderem responda respondam respondesse respondessem ${portuguese("retorn")} assuma assumir assume entrasse entrassem`,
   l: `${portuguese("ajud explic/expliqu cuid analis verific/verifiqu")} resolva resolve resolvam resolvesse esclarecer
     esclareca entenda entende entendesse trate tratem tratasse saiba sabe soubesse veja vejam olhem`,
-  P: `membro membros atendente atendentes humano humana humanos ser_humano seres_humanos operador operadora operadores
+  P: `asistente asistentes umatendente umhumano atentende membro membros atendente atendentes humano humana humanos ser_humano seres_humanos operador operadora operadores
     apoio_ao_cliente servico_ao_cliente servico_de_apoio atendimento_ao_cliente atendimento_humano assistente_humano
     assistente_humana agente_humano consultor consultora consultores representante representantes funcionario funcionaria
     funcionarios colaborador colaboradora colega colegas comercial vendedor vendedora vendedores especialista
@@ -93,12 +94,12 @@ const PORTUGUESE: Lexicon = {
     coordenadora superior pessoa_responsavel pessoa_encarregada`,
   H: `equipa equipe time pessoal setor sector departamento area financeiro vendas cobranca faturacao faturamento
     recepcao rececao secretaria sac central suporte apoio loja empresa administracao`,
-  G: "pessoa pessoas gente",
-  Q: "alguem",
+  G: "umapessoa umapesoa pessoa pessoas gente",
+  Q: "alguem esta_alguem",
   r: "de_verdade real reais verdadeiro verdadeira de_carne_e_osso a_serio vivo viva",
   B: `robo robos bot bots chatbot maquina maquinas ia inteligencia_artificial automatico automatica virtual virtuais
     digital atendimento_automatico eletronico gravacao`,
-  N: "nao n nem nunca jamais sem tampouco escusa escusam escusado dispenso dispensa evito evitar deixem_de parem_de pare_de",
+  N: "escusa_de_me escusam_de_me escusado_de_me deixem_de_me parem_de_me pare_de_me evitem_me nao n nem nunca jamais sem tampouco escusa escusam escusado dispenso dispensa evito evitar deixem_de parem_de pare_de",
   n: "necessidade interesse vontade intencao a_fim afim necessario vale_a_pena precisa precisam quer tenciono",
   b: "acho creio penso acredito parece",
   M: "meu minha meus minhas nosso nossa nossos nossas dele dela deles delas",
@@ -115,7 +116,7 @@ const PORTUGUESE: Lexicon = {
   t: "para pra pro pros pras p ao aos ate",
   i: `peca pede pecam diga diz digam avisa avise faco faz fazendo ter ir vir estar ficar querer precisar tentar voltar ser estou to tou tava estava vou vai vao iria fazer pedir dar
     e foi seria era fosse estao sido continuar entrar conseguir`,
-  j: "do_outro_lado por_tras atras_disso ao_telefone no_telefone na_linha disponivel disponiveis livre online",
+  j: "desse_lado deste_lado do_lado_de_la do_outro_lado por_tras atras_disso ao_telefone no_telefone na_linha disponivel disponiveis livre online",
   z: `por_gentileza por_favor se_faz_favor pf pfv pfvr pff pls plis obrigado obrigada urgente urgencia urgentemente agora ja
     neste_momento imediatamente hoje rapido o_mais_rapido_possivel quanto_antes se_possivel gentileza`,
   f: `aqui ai la so ainda mais muito mesmo tambem bem primeiro pelo_menos entao novamente de_novo outra_vez diretamente
@@ -126,6 +127,7 @@ const PORTUGUESE: Lexicon = {
   O: "ninguem",
   g: "so_falo so_converso so_trato so_resolvo so_quero_falo",
   a: "temos sim_temos sim_, claro_temos tem_sim tem_nao nao_temos claro_que_sim",
+  v: "cansei_de cansado_de cansada_de farto_de farta_de cheio_de cheia_de saturado_de saturada_de",
 };
 
 const ENGLISH: Lexicon = {
@@ -137,7 +139,7 @@ const ENGLISH: Lexicon = {
     impossible where who_can who_could who_do who_should allow`,
   C: `phone_call a_call complain complaining contacted called handled reviewed looked_at dealt_with talk speak chat converse discuss communicate correspond deal talking speaking chatting dealing get_in_touch in_touch
     in_contact a_word a_chat a_conversation liaise get_through helped assisted served attended get_to_talk get_to_speak`,
-  J: "reach contact get_hold_of get_a_hold_of get_ahold_of hold_of reaching contacting get_to help_from assistance_from",
+  J: "a_call_from a_callback_from call_from callback_from reach contact get_hold_of get_a_hold_of get_ahold_of hold_of reaching contacting get_to help_from assistance_from",
   F: "find see",
   T: "put pass bring hand patch send take route pull direct move",
   U: "transfer connect redirect forward escalate switch reroute transferring connecting transferred connected",
@@ -167,14 +169,14 @@ const ENGLISH: Lexicon = {
   y: "why how_come",
   S: "you they he she ya u",
   s: "i im i'm ive i've we",
-  o: "me us myself",
+  o: "me_on us_on me us myself",
   q: "whoever that who whom which",
   d: `a an the some any one another other this these one_of one_of_the `,
   e: "of from in at",
   w: "with w to too by",
   t: "through over into onto up",
   i: "ask tell bother be am is are was been being go going do did have had keep start if would will i'll gonna it it's",
-  j: "behind on_the_phone on_the_line on_the_other_side on_the_other_end available around free online",
+  j: "alive over_there on_the_other_end behind on_the_phone on_the_line on_the_other_side on_the_other_end available around free online",
   z: `please pls plz now asap immediately urgently urgent today thanks thank_you right_now right_away straight_away kindly
     at_once quickly`,
   f: `just really here there also actually directly again instead first already simply ok okay so well hi hello hey
@@ -184,6 +186,7 @@ const ENGLISH: Lexicon = {
   O: "nobody no_one noone",
   g: "only_talk only_speak only_deal",
   a: "yes_we yes_, we_do of_course_we",
+  v: "tired_of sick_of fed_up_with fed_up_of had_enough_of done_with",
 };
 
 /** Spanish writes "me" onto the verb: "pásame", "comuníqueme", "llamarme". */
@@ -204,7 +207,7 @@ const SPANISH: Lexicon = {
   C: `quejarme quejarnos contactado contactada ayudado ayudada hablar ablar charlar platicar conversar comunicarnos chatear dialogar tratar en_contacto en_comunicacion
     atendido atendida hablarle entenderme contacto conversacion`,
   c: "hablo hable hablando comunico converso",
-  J: `${spanish("contact")} atencion_de ayuda_de`,
+  J: `llamada_de ${spanish("contact")} atencion_de ayuda_de`,
   F: "localizar ubicar encontrar dar_con",
   T: `pasa pase pasen pasar pasan pasas comunica comunique comuniquen comunicar comunican comunicas pone ponga pongan poner
     pon conecta conecte conecten conectar conectan manda mande mandar lleva lleve envia envie enviar`,
@@ -256,10 +259,11 @@ const SPANISH: Lexicon = {
   O: "nadie",
   g: "solo_hablo solo_hablare solo_trato",
   a: "si_tenemos tenemos si_,",
+  v: "harto_de harta_de cansado_de cansada_de canse_de",
 };
 
 const FRENCH: Lexicon = {
-  W: `veux voudrais voulais voulons voudrions souhaite souhaiterais souhaiterions souhaitons aimerais aimerions desire
+  W: `ve il_faut il_faudrait veux voudrais voulais voulons voudrions souhaite souhaiterais souhaiterions souhaitons aimerais aimerions desire
     desirerais prefere prefererais exige exigeons demande demandons besoin faut faudrait dois jveux jvoudrais jveu veu
     voudrai cherche_a essaie essaye tente apprecierais aimerai souhaiterai demander insiste merci_de`,
   A: `puisse puissent peux puis pourrais pouvez pourriez peut pourrait possible est_ce_que est_ce_qu comment laissez laisse laisser pouvons
@@ -267,7 +271,7 @@ const FRENCH: Lexicon = {
   C: `plaindre contactee aidee servi parler discuter echanger dialoguer converser communiquer en_relation en_contact en_ligne en_communication
     avoir_affaire entretenir rappele rappelee recontacte recontactee conversation echange bavarder tchatter chatter traiter`,
   c: "parle parles parlez discute parlions",
-  J: "joindre contacter aide_de aide_d",
+  J: "appel_de appel_d joindre contacter aide_de aide_d",
   F: "trouver avoir voir obtenir rencontrer",
   T: `passer mettre mettez mets mettent passiez mettiez diriger dirigez orienter orientez envoyer envoyez renvoyez renvoyer`,
   U: `transferez transferer transfere transferiez redirigez rediriger connectez connecter connecte basculez basculer
@@ -277,7 +281,7 @@ const FRENCH: Lexicon = {
   E: "il_y_a y_a y_a_t_il avez_vous vous_avez existe_t_il y_aurait_il auriez_vous",
   L: "rappelle rappeler rappelez contacte recontacter repondre reponde repond prenne ecrive",
   l: "aider aide aidez renseigner renseigne resoudre expliquer explique comprenne comprend",
-  P: `membre membres conseiller conseillere conseillers conseilleres agent agente agents operateur operatrice humain humaine humains
+  P: `umain membre membres conseiller conseillere conseillers conseilleres agent agente agents operateur operatrice humain humaine humains
     etre_humain vendeur vendeuse commercial commerciale representant representante technicien technicienne employe employee
     assistant assistante teleconseiller teleconseillere interlocuteur interlocutrice service_client service_clients
     service_clientele service_commercial collegue specialiste expert standardiste`,
@@ -313,6 +317,8 @@ const FRENCH: Lexicon = {
   f: `ici juste vraiment aussi encore directement directe plutot bonjour bonsoir salut alors oui ok bien enfin absolument
     fois seulement simplement deja donc eh ben`,
   a: "oui_nous oui_, nous_avons",
+  v: "marre_de marre_d ras_le_bol_de fatigue_de fatiguee_de",
+  O: "personne_ne personne_n",
 };
 
 /** Without one of these the message names nobody. */

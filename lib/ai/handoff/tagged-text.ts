@@ -112,7 +112,7 @@ function isOneSlipAway(a: string, b: string): boolean {
 }
 
 /** Finds the known word behind a typing slip. First letters are rarely mistyped, so they must agree. */
-class SlipFinder {
+export class SlipFinder {
   private readonly shortened = new Map<string, string[]>();
 
   constructor(known: Iterable<string>, private readonly realWords: ReadonlySet<string>) {
