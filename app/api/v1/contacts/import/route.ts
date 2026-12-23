@@ -52,7 +52,7 @@ import { lerCsvDeImportacao } from "@/lib/csv/texto";
 import { normalizarTag, normalizarTags } from "@/lib/contacts/tag-normalizada";
 import { acrescentarEtiquetasAoContato } from "./etiquetas-do-existente";
 import { contactCreateSchemaDoPais } from "@/lib/schemas";
-import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
+import { codigoDoPaisDaImportacao, perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 import { contatosDonosDosExtras } from "@/lib/channels/contato-por-telefone";
 import { phoneLookupVariants } from "@/lib/channels/phone-variants";
 import { BYTES_DE_VALORES_POR_LOTE, buscaEmLotes } from "@/lib/supabase/em-lotes";
@@ -151,6 +151,13 @@ export async function POST(req: NextRequest): Promise<Response> {
   // cabeçalho aceito, a normalização do valor e a validação saem daqui. O país
   // vem da coluna da organização — nunca do arquivo enviado.
   const perfil = await perfilDaOrganizacao(supabase, orgId);
+  // The profile falls back to Brazil on a failed read; completing phones must not.
+  let pais: string;
+  try {
+    pais = await codigoDoPaisDaImportacao(supabase, orgId);
+  } catch (err) {
+    return fail("internal_error", err instanceof Error ? err.message : "country_unreadable", 500, { requestId });
+  }
   const doc = perfil.documento;
   const schemaDoPais = contactCreateSchemaDoPais(perfil);
 
@@ -242,7 +249,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   for (let i = 0; i < dataRows.length; i++) {
     const linha = i + 2; // 1-based contando o cabeçalho — bate com o editor de planilhas.
-    const { contato, motivo } = mapLinha(dataRows[i]!, indices, t, doc, perfil.telefoneExemplo, perfil.codigo);
+    const { contato, motivo } = mapLinha(dataRows[i]!, indices, t, doc, perfil.telefoneExemplo, pais);
     if (motivo !== null) {
       errors.push({ linha, motivo });
       continue;

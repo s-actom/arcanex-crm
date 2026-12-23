@@ -47,7 +47,7 @@ import {
   normalizePhoneForCountry,
   phoneLookupVariants,
 } from "@/lib/channels/phone-variants";
-import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
+import { codigoDoPaisDaImportacao } from "@/lib/legal/perfil-do-pais";
 
 type SB = SupabaseClient;
 
@@ -487,7 +487,7 @@ export async function previaDaImportacao(
   },
 ): Promise<LinhaClassificada[]> {
   const linhas = linhasDaPlanilha(opts.sheet, opts.mapping);
-  const { codigo } = await perfilDaOrganizacao(supabase, opts.organizationId);
+  const codigo = await codigoDoPaisDaImportacao(supabase, opts.organizationId);
   const existentes = await carregarExistentes(supabase, opts.organizationId, linhas, codigo);
   return classificarLinhas(linhas, existentes, codigo);
 }

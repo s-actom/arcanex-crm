@@ -74,11 +74,20 @@ export async function processCompaniesPeopleImport(
   // A31: a etiqueta de contato novo da empresa (Configurações › Tags), lida UMA vez
   // por lote. O contato que a linha CRIA já nasce com ela, como em `fn_upsert_wa_contact`
   // (9611). Desligada ou ilegível = `null`, o comportamento de antes.
-  const { data: organizacao } = await supabase
+  const { data: organizacao, error: erroDaOrganizacao } = await supabase
     .from("organizations")
     .select("settings, country")
     .eq("id", organizationId)
     .maybeSingle();
+  // Without the country a national number would be completed as Brazilian: stop.
+  if (erroDaOrganizacao) {
+    await supabase
+      .from("import_batches")
+      .update({ status: "failed" })
+      .eq("id", batchId)
+      .eq("organization_id", organizationId);
+    throw new Error(`country_unreadable: ${erroDaOrganizacao.message}`);
+  }
   const tagDeContatoNovo = tagDeContatoNovoDaOrg((organizacao as { settings?: unknown } | null)?.settings);
 
   const companyByKey = new Map<CompanyCacheKey, string>();
