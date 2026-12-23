@@ -51,6 +51,9 @@ function step(opts: { corte?: string; semPoder?: boolean; plain?: boolean; insta
         depois-de-fechar:*fechar-porta*) docker exec -i "$TEST_DB_CONTAINER" psql -U postgres -d ${DB} "$@" >/dev/null; kill -TERM $$; exit 143 ;;
       esac
       if [ -n "$file" ]; then
+        if [ "\${CORTE:-}" = uma-vez ] && [ ! -f "$PROJECT_DIR/caiu" ]; then
+          : > "$PROJECT_DIR/caiu"; echo "psql: error: connection to server was lost" >&2; return 2
+        fi
         if [ "\${CORTE:-}" = a-meio ]; then
           head -n "$(($(wc -l < "$file") / 2))" "$file" | docker exec -i -e PGAPPNAME=aplica "$TEST_DB_CONTAINER" psql -U postgres -d ${DB} -q >/dev/null 2>&1
           echo "psql: error: connection to server was lost" >&2; return 2
@@ -167,6 +170,14 @@ describe("the database step of an update keeps the door closed", () => {
     },
     600_000,
   );
+
+  it("one failed pass is tried again before the system is left off", async () => {
+    const run = await step({ corte: "uma-vez" });
+    expect(run.out).toContain("tento mais uma vez");
+    expect(run.out).toContain("RESULT rc=0 porta=aberta");
+    expect(usage()).toBe("t");
+    expect(marker()).toBe(false);
+  }, 600_000);
 
   it("a hosted database that refuses to close goes on as before and says so", async () => {
     const run = await step({ semPoder: true });
