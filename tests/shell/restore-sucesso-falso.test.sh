@@ -140,15 +140,11 @@ case " $* " in
     exit 0 ;;
 esac
 
-# As regras de acesso: extensões, o baseline reaplicado e a conferência.
-#   DUBLE_BASELINE → o que o psql do baseline imprime; DUBLE_ACESSO → as funções
-#   que a conferência acusa; DUBLE_ACESSO_RC → a própria conferência falha;
-#   DUBLE_ACESSO_AVISO → aviso do servidor no stderr, com a conferência fechando.
+# As regras de acesso: extensões e o baseline reaplicado, com a conferência dentro.
+#   DUBLE_BASELINE → o erro com que o banco o recusa.
 case " $* " in
   *"create extension"*) exit 0 ;;
-  *" -f /b.sql "*) [ -z "${DUBLE_BASELINE:-}" ] || printf '%s\n' "$DUBLE_BASELINE" >&2; exit 0 ;;
-  *"/*conf-acesso*/"*) [ -z "${DUBLE_ACESSO_AVISO:-}" ] || printf '%s\n' "$DUBLE_ACESSO_AVISO" >&2
-    [ -z "${DUBLE_ACESSO:-}" ] || printf '%s\n' "$DUBLE_ACESSO"; exit "${DUBLE_ACESSO_RC:-0}" ;;
+  *" -qtA -f - ") cat > /dev/null; [ -z "${DUBLE_BASELINE:-}" ] || { printf '%s\n' "$DUBLE_BASELINE" >&2; exit 3; }; exit 0 ;;
   *modulos_instalados*) exit 0 ;;
 esac
 
@@ -238,7 +234,7 @@ dump() {
 PROJ="$WORK/projeto"
 mkdir -p "$PROJ/.runtime/supabase" "$PROJ/backups"
 : > "$PROJ/docker-compose.prod.yml"
-mkdir -p "$PROJ/supabase"; : > "$PROJ/supabase/baseline.sql"
+mkdir -p "$PROJ/supabase"; echo 'select 1;' > "$PROJ/supabase/baseline.sql"
 printf '%s\n' 'SINGLE_SERVER="1"' \
   'SUPABASE_DB_URL="postgresql://postgres:***@supabase-db:5432/postgres"' \
   'PSQL_DOCKER_NETWORK="arcanex-crm_supabase"' \
@@ -251,7 +247,7 @@ dump "$PROJ/backups/db-20261004-030000.sql.gz"
 NUVEM="$WORK/nuvem"
 mkdir -p "$NUVEM/backups"
 : > "$NUVEM/docker-compose.prod.yml"
-mkdir -p "$NUVEM/supabase"; : > "$NUVEM/supabase/baseline.sql"
+mkdir -p "$NUVEM/supabase"; echo 'select 1;' > "$NUVEM/supabase/baseline.sql"
 printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:***@db.projeto.supabase.co:5432/postgres"' \
   'NEXT_PUBLIC_SUPABASE_URL="https://projeto.supabase.co"' > "$NUVEM/.env"
 dump "$NUVEM/backups/db-20261004-030000.sql.gz"
@@ -272,27 +268,21 @@ check "sai com rc 0 (só erros benignos de banco vazio)" igual "$RC_DONO" 0
 check "imprime '✓ banco restaurado'" contem "$WORK/dono.txt" "✓ banco restaurado"
 check "anuncia a conferência do resultado, com as tabelas e as linhas medidas" \
   contem "$WORK/dono.txt" "2 tabela(s) de public/auth conferidas contra os COPY do dump (3 linha(s))"
-# 15 chamadas com a MESMA conexão: a sonda do modo restrito, a porta depois do
-# baseline, a abertura, a confirmação dela, e ainda a checagem de banco vazio, a identidade do
-# banco, o fecho e a conferência da porta, o restore, as sobras, as duas
-# consultas da conferência e as três das regras de acesso (extensões, baseline
-# e a conferência delas). A conta é a de `url_do_schema` — a MESMA que o
+# Todas as chamadas vão pela MESMA conexão. A conta é a de `url_do_schema` — a MESMA que o
 # update.sh passa ao psql do baseline. Restaurar por outra conta (o
 # `supabase_admin` de antes) devolvia as tabelas e funções de `public` com outro
 # dono, e a atualização seguinte não reaplicava o banco (2.714 `must be owner`).
 check "a checagem, o restore e a conferência usam a conta da atualização (postgres)" \
-  igual "$(grep -c 'psql postgresql://postgres@' "$DUBLE_LOG")" 15
+  igual "$(grep -c ' psql ' "$DUBLE_LOG")" "$(grep -c 'psql postgresql://postgres@' "$DUBLE_LOG")"
 check "nenhum psql pela conexão de supabase_admin (o dono errado que a suíte prendia)" \
   igual "$(grep -c 'supabase_admin' "$DUBLE_LOG")" 0
 check "a conta usada é a mesma que o update.sh passa ao psql do baseline" \
-  contem "$KIT_DIR/update.sh" 'psql "$(url_do_schema)"'
+  contem "$KIT_DIR/_common.sh" 'psql "$(url_do_schema)" -qtA -f -'
 check "a senha crua do .env do Supabase nem é lida (não vaza em URL nenhuma)" \
   nao_contem "$DUBLE_LOG" 's3nh'
 
 check "o baseline do projeto é reaplicado depois da carga" \
-  contem "$DUBLE_LOG" ".baseline."
-check "e a conferência do acesso vem depois dele" \
-  test "$(grep -n 'conf-acesso' "$DUBLE_LOG" | cut -d: -f1)" -gt "$(grep -n -- '-f /b.sql' "$DUBLE_LOG" | cut -d: -f1)"
+  test "$(grep -n -- ' -qtA -f -$' "$DUBLE_LOG" | cut -d: -f1)" -gt "$(grep -n 'psql postgresql://[^ ]*$' "$DUBLE_LOG" | cut -d: -f1)"
 
 echo "regras de acesso: sem elas de volta, o restore NÃO anuncia sucesso:"
 acesso_reprova() {  # acesso_reprova <caso> <trecho esperado>
@@ -300,28 +290,18 @@ acesso_reprova() {  # acesso_reprova <caso> <trecho esperado>
   check "$1: sai com rc diferente de 0" diferente "$rc" 0
   check "$1: não imprime '✓ banco restaurado'" nao_contem "$WORK/acesso.txt" "✓ banco restaurado"
   check "$1: diz o que faltou" contem "$WORK/acesso.txt" "$2"
-  check "$1: diz qual comando rodar" contem "$WORK/acesso.txt" "bash selfhost-kit/update.sh --to"
+  check "$1: diz qual comando rodar" contem "$WORK/acesso.txt" "bash selfhost-kit/update.sh"
   check "$1: não manda ligar o sistema" nao_contem "$WORK/acesso.txt" "Para ligar:"
 }
-export DUBLE_ACESSO='fn_de_exemplo(uuid)'
-acesso_reprova "função fora do que o baseline declara" "fn_de_exemplo(uuid)"
-unset DUBLE_ACESSO
-export DUBLE_ACESSO_RC=2
-acesso_reprova "a conferência não rodou" "a conferência das regras de acesso do banco não rodou"
-unset DUBLE_ACESSO_RC
-export DUBLE_BASELINE='psql:/b.sql:10: ERROR:  must be owner of function fn_de_exemplo'
-acesso_reprova "baseline com erro fora do esperado" "must be owner of function fn_de_exemplo"
+# O que a conferência acusa (uma função a mais, uma regra a menos) mede-se num Postgres a sério,
+# dentro da transação: kit-database-step.test.ts e kit-restore-end-to-end.test.ts. Aqui, o que o
+# restore.sh diz e faz quando o passo do banco não fecha.
+export DUBLE_BASELINE='psql:<stdin>:10: ERROR:  42501: must be owner of function fn_de_exemplo'
+acesso_reprova "baseline com erro" "must be owner of function fn_de_exemplo"
 unset DUBLE_BASELINE
 mv "$PROJ/supabase/baseline.sql" "$WORK/baseline.guardado"
-acesso_reprova "sem o baseline na pasta" "não achei supabase/baseline.sql"
+acesso_reprova "sem o baseline na pasta" "supabase/baseline.sql"
 mv "$WORK/baseline.guardado" "$PROJ/supabase/baseline.sql"
-export DUBLE_BASELINE='psql:/b.sql:10: ERROR:  relation "contacts" already exists'
-check "ruído esperado do baseline ('already exists') não reprova" igual "$(rodar_restore "$WORK/acesso.txt" benignos)" 0
-unset DUBLE_BASELINE
-export DUBLE_ACESSO_AVISO='WARNING:  database "postgres" has a collation version mismatch'
-check "aviso do servidor durante a conferência não reprova" igual "$(rodar_restore "$WORK/acesso.txt" benignos)" 0
-check "e o aviso aparece na tela" contem "$WORK/acesso.txt" "collation version mismatch"
-unset DUBLE_ACESSO_AVISO
 
 echo "o log da issue: permission denied com psql saindo 0 → NUNCA verde:"
 : > "$DUBLE_LOG"

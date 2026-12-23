@@ -3471,8 +3471,10 @@ aplicar_banco() {  # <baseline> <log> [sql to run before the checks]
     [ -n "$BANCO_CAUSA" ] || BANCO_CAUSA="$(grep -v '^ARCANEX ' <<<"$saida" | sed -E 's/^psql:<stdin>:[0-9]+: //' || true)"
     [ -n "$BANCO_CAUSA" ] || BANCO_CAUSA="$(t "A ligação ao banco acabou antes do fim.")"
     # How it ended is never read from what psql printed: a new connection asks the server
-    # what became of this very transaction. Without its number nothing was sent to commit.
-    fim=""; [ -z "$xid" ] || fim="$(acabar_sessao_do_banco "$xid")"
+    # what became of this very transaction. Without its number we were cut off at the very
+    # start: end whatever is left of it before trying again.
+    if [ -n "$xid" ]; then fim="$(acabar_sessao_do_banco "$xid")"
+    else fim=""; BANCO_PERGUNTAS=1 acabar_sessao_do_banco >/dev/null; fi
     case "$fim" in
       committed)
         BANCO_ESTADO=gravado BANCO_CAUSA=""
@@ -4859,12 +4861,13 @@ texto_em_json() {  # <text>
 }
 
 # gravar_segredo_na_base <name> <value>: the statement goes by stdin, because an argument
-# shows in the process list. The output is dropped whole: an error of psql repeats the
-# statement, and the value with it.
+# shows in the process list, and the value apart from it, because an error writes the whole
+# statement in the log of the server. The output is dropped: psql repeats what it was given.
 gravar_segredo_na_base() {
-  local aspa="'"
+  local aspa="'" nome valor
+  nome="${1//\\/\\\\}"; valor="${2//\\/\\\\}"; valor="${valor//$'\n'/\\n}"
   psql_run >/dev/null 2>&1 <<SQL
-insert into private.app_secrets (name, value) values ('$1', '${2//$aspa/$aspa$aspa}') on conflict (name) do update set value = excluded.value, updated_at = now();
+insert into private.app_secrets (name, value) values (\$1, \$2) on conflict (name) do update set value = excluded.value, updated_at = now() \\bind '${nome//$aspa/$aspa$aspa}' '${valor//$aspa/$aspa$aspa}' \\g
 SQL
 }
 

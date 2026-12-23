@@ -107,7 +107,7 @@ dump_de_mentira() {
 # Uma instalação single-server falsa, com o que o install-single-server.sh deixa.
 PROJ="$WORK/root/ArcanexCRM"
 SB="$PROJ/.runtime/supabase"
-mkdir -p "$SB/volumes/storage" "$PROJ/backups" "$PROJ/supabase"; touch "$PROJ/supabase/baseline.sql"
+mkdir -p "$SB/volumes/storage" "$PROJ/backups" "$PROJ/supabase"; echo 'select 1;' > "$PROJ/supabase/baseline.sql"
 touch "$PROJ/docker-compose.prod.yml" "$SB/docker-compose.yml"
 env_sb_inicial() {
   printf '%s\n' 'COMPOSE_FILE=docker-compose.yml:docker-compose.arcanex.yml' \
@@ -137,7 +137,7 @@ check "pausa do banco segue achando o Supabase próprio pelos nomes de sempre" \
     kit 'supabase_local_containers' | tr '\n' ' ')" 'supabase-rest realtime-dev.supabase-realtime supabase-studio '
 
 APROJ="$WORK/root/comum/ArcanexCRM"
-mkdir -p "$APROJ/supabase"; touch "$APROJ/docker-compose.prod.yml" "$APROJ/supabase/baseline.sql"
+mkdir -p "$APROJ/supabase"; touch "$APROJ/docker-compose.prod.yml"; echo 'select 1;' > "$APROJ/supabase/baseline.sql"
 printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:x@db.exemplo.supabase.co:5432/postgres"' \
   'NEXT_PUBLIC_SUPABASE_URL="https://exemplo.supabase.co"' > "$APROJ/.env"
 : > "$LOG"
@@ -416,7 +416,7 @@ check "mas sobe o Supabase do mesmo jeito (rc=0)" bash -c '[ "$1" -eq 0 ] && gre
 
 : > "$LOG"
 PROJECT_DIR="$PROJ" SUPABASE_DB_URL=postgresql://x/y kit 'marcar_acesso_pendente ""; atualizar_supabase_single_server' >/dev/null 2>&1; rc=$?
-rm -f "$PROJ/.arcanex-acesso-pendente"
+rm -f "$PROJ/.arcanex-em-curso"
 check "com o acesso ao banco pendente, a API dele não sobe" \
   bash -c '[ "$1" -eq 0 ] && grep -qxF "compose up -d --no-deps --wait db auth storage" "$2"' _ "$rc" "$LOG"
 
@@ -435,7 +435,7 @@ check "e uma segunda conferência no outro banco não muda isso" nao_contem "$LO
 PROJECT_DIR="$PROJ" SUPABASE_DB_URL="$LOCAL" kit 'acesso_concluido' >/dev/null 2>&1; : > "$LOG"
 SUPABASE_DB_URL="$LOCAL" atualiza >/dev/null
 check "conferida no banco dela, a API volta a subir com o resto" contem "$LOG" 'compose up -d --wait'
-rm -f "$PROJ/.arcanex-acesso-pendente-api"
+rm -f "$PROJ/.arcanex-em-curso-api"
 
 printf 'ref=self-hosted/v0.8.0\n' > "$SB/.supabase-version"; : > "$LOG"
 touch "$FLAGS/upstream-falha"

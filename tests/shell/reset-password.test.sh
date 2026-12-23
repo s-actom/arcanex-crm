@@ -94,9 +94,9 @@ funcao() { awk "/^$2\\(\\) *\\{/,/^}/" "$ROOT/selfhost-kit/$1"; }
   v_openai sk-inventada-secreta
   API=https://api.example SUPABASE_ACCESS_TOKEN=token-da-marca-secreto api GET /x
   API=https://agente.example SECRET=segredo-do-agente agente_post '{}'
-  OWNER_EMAIL=dono@empresa.example _email_json=dono@empresa.example _senha_json=senha-do-dono-secreta \
+  OWNER_EMAIL=dono@empresa.example OWNER_PASSWORD=senha-do-dono-secreta \
     SUPABASE_SERVICE_ROLE_KEY=chave.muito-secreta NEXT_PUBLIC_SUPABASE_URL=https://base.example
-  eval "$(awk '/^printf .\{"email"/,/\|\| true$/' "$ROOT/selfhost-kit/install.sh")"
+  eval "$(funcao _common.sh texto_em_json; funcao install.sh criar_conta_do_dono)"; criar_conta_do_dono
 ) > "$tmp/varre/funcoes" 2>&1
 (
   export PATH="$tmp/bin2:$PATH" ARGS
@@ -116,7 +116,7 @@ for segredo in chave.muito-secreta segredo-da-base senha-nova-inventada token-pe
   ok "fora dos argumentos de curl e docker: $segredo" nao grep -qF -e "$segredo" "$ARGS"
 done
 for segredo in cifra-da-loja-secreta cifra-do-cpf-secreta; do
-  ok "chega à base pela entrada do psql: $segredo" grep -q "app_secrets .*'$segredo'" "$ENTRADA"
+  ok "chega à base pela entrada do psql: $segredo" grep -q "app_secrets .*bind .*'$segredo'" "$ENTRADA"
   ok "fora dos argumentos (_common.sh, ensure_encryption_key): $segredo" nao grep -qF -e "$segredo" "$ARGS"
 done
 

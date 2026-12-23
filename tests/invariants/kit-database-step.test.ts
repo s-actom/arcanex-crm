@@ -300,6 +300,23 @@ describe("the database step", () => {
     expect(sql("select to_regclass('public.step_f') is null;")).toBe("t");
   }, 60_000);
 
+  it("keeps a secret exactly, and an error leaves it out of the log of the server", () => {
+    const value = "it's \\n a \\ key\n$1 :x \"end\"";
+    const save = (name: string) =>
+      spawnSync("bash", ["-c", `${bench()}
+        gravar_segredo_na_base "${name}" "$VALUE"; echo "rc=$?"`], { encoding: "utf8", env: { ...process.env, VALUE: value } }).stdout;
+    expect(save("step's")).toContain("rc=0");
+    expect(sql("select value from private.app_secrets where name = 'step''s';")).toBe(value);
+    sql(`create function private.step_guard() returns trigger language plpgsql as $f$ begin raise exception 'step_guard'; end $f$;
+         create trigger step_guard before insert on private.app_secrets for each row when (new.name = 'refused') execute function private.step_guard();`);
+    const since = new Date().toISOString();
+    expect(save("refused")).not.toContain("rc=0");
+    const log = spawnSync("docker", ["logs", "--since", since, container], { encoding: "utf8" }).stderr;
+    expect(log).toContain("step_guard");
+    expect(log).toContain("STATEMENT:  insert into private.app_secrets");
+    expect(log).not.toContain(" key");
+  }, 60_000);
+
   it("does not commit when a rule is missing: a closed door stays closed", () => {
     sql("revoke usage on schema public from public, anon, authenticated;");
     try {

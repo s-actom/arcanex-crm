@@ -45,14 +45,14 @@ case " $* " in
   *" -f /fecho.sql "*|*"/*sobras*/"*) ;;
   *"/*conf-tabelas*/"*) echo public.contacts ;;
   *"/*conf-linhas*/"*) echo "public.contacts|${LINHAS:-1}" ;;
-  *"/*conf-acesso*/"*) tr '\n' ' ' < "$NO_AR" > "$NO_AR.na-conferencia"; printf '%s' "${ACESSO:-}" ;;
-  *"create extension"*|*" -f /b.sql "*) ;;
+  *" -qtA -f - ") tr '\n' ' ' < "$NO_AR" > "$NO_AR.na-conferencia"; cat > /dev/null ;;
+  *"create extension"*) ;;
   *" psql "*)
     tr '\n' ' ' < "$NO_AR" > "$NO_AR.na-carga"; cat > /dev/null
     if [ -e .update.lock ] && command -v flock >/dev/null; then
       if flock -n .update.lock true; then echo livre; else echo ocupado; fi > "$NO_AR.cadeado"
     fi
-    [ -z "${SOME_A_MARCA:-}" ] || rm -f .arcanex-acesso-pendente
+    [ -z "${SOME_A_MARCA:-}" ] || rm -f .arcanex-em-curso
     [ -z "${DORME:-}" ] || { : > "$DORMINDO"; sleep "$DORME"; } ;;
   *" alpine:"*) exit "${EXTRACAO_RC:-0}" ;;
 esac
@@ -62,7 +62,7 @@ chmod +x "$WORK/bin/docker"
 . "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 export PATH="$WORK/bin:$PATH"
 
-PROJ="$WORK/arcanex-crm"; MARCA="$PROJ/.arcanex-acesso-pendente"
+PROJ="$WORK/arcanex-crm"; MARCA="$PROJ/.arcanex-em-curso"
 TUDO='app realtime-dev.supabase-realtime scheduler supabase-db supabase-rest supabase-studio worker '
 SO_O_BANCO='supabase-db '
 preparar() {
@@ -87,11 +87,11 @@ check 'e diz que religou' contem "$WORK/saida" 'O sistema foi religado'
 check 'o Postgres nunca foi parado' nao_contem "$LOG" 'stop supabase-db'
 
 echo 'acesso que não confere:'
-preparar; ACESSO='fn_x()' rodar
+preparar; BANCO_RECUSA='fn_x()' rodar
 check 'sai com erro' test "$RC" -ne 0
 check 'só o banco segue no ar' igual "$(no_ar)" "$SO_O_BANCO"
-check 'diz que está desligado de propósito' contem "$WORK/saida" 'DESLIGADO DE PROPÓSITO'
-check 'diz o comando que conclui' contem "$WORK/saida" 'update.sh --to'
+check 'diz que está desligado de propósito' contem "$WORK/saida" 'DESLIGADOS de propósito'
+check 'diz o comando que conclui' contem "$WORK/saida" 'bash selfhost-kit/update.sh'
 check 'a marca guarda o que religar' contem "$MARCA" 'supabase-rest'
 check 'e não guarda a senha do banco' nao_contem "$MARCA" 'segr3do'
 # Outra restauração, agora num banco vazio: religa o que a primeira parou.
@@ -112,8 +112,8 @@ for caso in 'outra conta|postgresql://dono:outra@supabase-db:5432/postgres?sslmo
   'banco refeito no mesmo endereço|postgresql://dono:outra@supabase-db:5432/postgres|333/postgres'; do
   IFS='|' read -r nome url id <<< "$caso"
   echo "segunda restauração, $nome:"
-  preparar; ACESSO='fn_x()' rodar; conexao "$url"
-  ACESSO='fn_x()' BANCO_ID="$id" rodar
+  preparar; BANCO_RECUSA='fn_x()' rodar; conexao "$url"
+  BANCO_RECUSA='fn_x()' BANCO_ID="$id" rodar
   check 'reprovada: só o banco segue no ar' igual "$(no_ar)" "$SO_O_BANCO"
   check 'reprovada: a marca guarda o que religar' contem "$MARCA" 'supabase-rest'
   check 'a marca não guarda a conta nem a senha' nao_contem "$MARCA" 'dono'
@@ -162,7 +162,7 @@ recusou() {
   check "$1: não chama o docker" test ! -s "$LOG"
   check "$1: o .env fica como estava" cmp -s "$PROJ/.env" "$WORK/env-antes"
   check "$1: não cria nada" test ! -e "$PROJ/.runtime"
-  check "$1: diz o comando que conclui" contem "$WORK/saida" 'update.sh --to'
+  check "$1: diz o comando que conclui" contem "$WORK/saida" 'bash selfhost-kit/update.sh'
   check "$1: não manda apagar o .env" nao_contem "$WORK/saida" 'rm -f .env'
 }
 instalar "$PROJ" install.sh --yes; recusou 'install.sh'
@@ -198,7 +198,7 @@ for sinal in INT TERM HUP; do
   kill "-$sinal" "$pid"; rc=0; wait "$pid" || rc=$?
   check 'sai pelo sinal' test "$rc" -gt 128
   check 'só o banco segue no ar' igual "$(no_ar)" "$SO_O_BANCO"
-  check 'avisa que está desligado' contem "$WORK/saida" 'DESLIGADO DE PROPÓSITO'
+  check 'avisa que está desligado' contem "$WORK/saida" 'DESLIGADOS de propósito'
   check 'a marca fica' test -e "$MARCA"
 done
 
