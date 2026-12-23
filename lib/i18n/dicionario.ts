@@ -17799,6 +17799,9 @@ export const DICIONARIO: Traducoes = {
   "Cadastrar cliente, vincular outra pessoa ao negócio e enviar arquivo para a conversa. Desligadas, nem a IA nem uma integração as usa.": {
     es: "Registrar un cliente, vincular a otra persona a un negocio y subir un archivo a la conversación. Desactivadas, ni la IA ni una integración las usa.",
   },
+  "Ligada, a IA e as integrações passam a cadastrar clientes novos, vincular outra pessoa a um negócio e guardar arquivos na conversa para enviar ao cliente. Desligada, nada disso é feito por elas.": {
+    es: "Activada, la IA y las integraciones pueden registrar clientes nuevos, vincular a otra persona a un negocio y guardar archivos en la conversación para enviarlos al cliente. Desactivada, no hacen nada de eso.",
+  },
   "Modelo de voz": { es: "Modelo de voz" },
   "Voz do modelo": { es: "Voz del modelo" },
   "Velocidade da fala (0,25–1,5)": { es: "Velocidad del habla (0,25–1,5)" },
