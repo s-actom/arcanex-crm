@@ -228,6 +228,13 @@ and a restore waits for a running copy
 restore that did not finish, `backup.sh` refuses to copy and nothing old is pruned until
 `update.sh --force` completes it.
 
+**Encryption keys.** The keys that open the CPFs and the tokens of channels and shops travel in the
+database copy (`private.app_secrets`). The key in the database always stays: `install.sh` and
+`update.sh` make `.env` follow it and keep the one `.env` had as `<NAME>_ANTES_<date>`. If an older
+version of the kit replaced the right key, write that key in `.env` and run
+`ARCANEX_CHAVE_DO_ENV=1 bash selfhost-kit/update.sh --force`: it goes into the database, and the
+one that was there is kept in the same table under another name.
+
 **Backups taken before this** carry no permissions. `restore.sh` detects them, closes the
 door with `_fecho-do-restauro-antigo.sql` and, after the baseline, removes anonymous and
 signed-in access from objects in `public` that the product does not declare (it lists them;

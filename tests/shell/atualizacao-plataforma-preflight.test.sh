@@ -68,9 +68,9 @@ reject 'canal móvel não é update versionado' preflight_plataforma_atualizacao
 # recusada em ARM64 não pode ter feito backup, checkout ou tocado no banco. O
 # cron do agente e o GoTrue (signup/SMTP) ficam no passo 0, antes da decisão de
 # versão, de propósito: o "só convite" tem de chegar mesmo quando o update recusa.
-# Fora da conta: o corpo das funções (definir não é fazer), o conserto do `_common.sh` que um
-# corte deixou a meio, e o fim de uma volta pedida a meio de outra atualização (`DESISTE`).
-updater="$(sed -e '/^[a-z_]*() {/,/^}/d' -e '/git checkout --quiet HEAD -- selfhost-kit\/_common.sh/d' \
+# Fora da conta: o corpo das funções (definir não é fazer), o conserto dos ficheiros do kit que
+# um corte deixou a meio, e o fim de uma volta pedida a meio de outra atualização (`DESISTE`).
+updater="$(sed -e '/^[a-z_]*() {/,/^}/d' -e '/git checkout --quiet HEAD -- \$faltam/d' \
   -e '/^if \[ -n "\$DESISTE" \]; then/,/^elif/d' "$ROOT/selfhost-kit/update.sh")"
 # shellcheck disable=SC2016  # o literal é o TEXTO a procurar dentro do update.sh
 chamada='preflight_plataforma_atualizacao "$TARGET_TAG" "$PLATAFORMA_HOST"'

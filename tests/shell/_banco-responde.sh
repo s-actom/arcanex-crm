@@ -23,6 +23,7 @@ cat > "$sql"
 marca="$(sed -n "s/^.set arcanex '\(.*\)'$/\1/p;/^begin;/q" "$sql")"
 printf '%s xid 1\n%s trancas\n' "$marca" "$marca"
 [ -z "${BANCO_DIZ:-}" ] || sed "s/^/$marca /" "$BANCO_DIZ"
+printf '%s fecho\n' "$marca"
 STUB
   chmod +x "$1/docker"
 }

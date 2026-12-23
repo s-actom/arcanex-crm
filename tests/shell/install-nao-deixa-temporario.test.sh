@@ -106,6 +106,12 @@ case "\$*" in
 esac
 exec "$REAL_MKTEMP" "\$@"
 STUB
+# mv: with NAO_TROCA=1 the new .env never takes the place of the old one.
+cat > "$WORK/bin/mv" <<STUB
+#!/usr/bin/env bash
+[ "\${NAO_TROCA:-0}" = 1 ] && [[ " \$* " == *" .env.novo "* ]] && { echo 'mv: No space left on device' >&2; exit 1; }
+exec "$(command -v mv)" "\$@"
+STUB
 chmod +x "$WORK/bin/"*
 . "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 
@@ -208,6 +214,14 @@ check "morreu no baseline, antes do passo 7 (controle)" \
 check "não passou do passo 7 (controle)" eval '! passou_do_passo_7'
 check "saiu com != 0" [ "$RC" -ne 0 ]
 check "o arquivo que o install.sh não criou continua lá" [ -f "$ALHEIO" ]
+
+echo
+echo '── 5. o .env novo não chega a trocar com o antigo: a cópia dos segredos não fica no disco'
+rodar sem_troca NAO_TROCA=1
+check "saiu com != 0" [ "$RC" -ne 0 ]
+check "parou na troca (controle)" grep -q 'No space left on device' "$OUT"
+check "o .env.novo não ficou para trás" [ ! -e "$WORK/sem_troca/crm/.env.novo" ]
+check "o .env de antes está inteiro" eval 'grep -q "^OWNER_EMAIL=" "$WORK/sem_troca/crm/.env" && ! grep -q "^APP_IMAGE=" "$WORK/sem_troca/crm/.env"'
 
 echo
 if [ "$FAILS" -eq 0 ]; then

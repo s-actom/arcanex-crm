@@ -162,7 +162,7 @@ describe("the database step", () => {
       const file = small("alter table public.step_child\n  add constraint step_child_parent_fk foreign key (org, parent_id)\n  references public.step_parent (org, id) on delete cascade;");
       const run = apply(file);
       expect(run).toMatchObject({ rc: 1, state: "desfeito", tries: 1 });
-      const [counted, look, next] = run.cause.trim().split("\n").slice(-3);
+      const [counted, look = "", next] = run.cause.trim().split("\n").slice(-3);
       expect(counted).toBe("2 linha(s) de step_child apontam para um registro de step_parent que não existe, ou que é de outra empresa (regra step_child_parent_fk).");
       expect(next).toMatch(/^Corrija essa ligação .* O banco ficou como estava\.$/);
       expect(sql(look.slice(look.indexOf("select "))).split("\n").map((l) => l.split("|")[0])).toEqual(["2", "3"]);
@@ -301,7 +301,7 @@ describe("the database step", () => {
   }, 60_000);
 
   it("keeps an encryption key exactly, and an error leaves it out of the log of the server", () => {
-    const value = "it's \\n a \\ key\n$1 :x \"end\"";
+    const value = "it's \\n a \\ key\n$1 :x \"end\" of more than 32 characters";
     const save = (name: string) =>
       spawnSync("bash", ["-c", `${bench()}
         acertar_chave_de_cifra "${name}" STEP_KEY /dev/null; echo "rc=$?"`], { encoding: "utf8", env: { ...process.env, STEP_KEY: value } }).stdout;
@@ -313,7 +313,7 @@ describe("the database step", () => {
     expect(save("refused")).not.toContain("rc=0");
     const log = spawnSync("docker", ["logs", "--since", since, container], { encoding: "utf8" }).stderr;
     expect(log).toContain("step_guard");
-    expect(log).toContain("STATEMENT:  select pg_temp.acertar_chave($1, $2, $3)");
+    expect(log).toContain("STATEMENT:  insert into private.app_secrets (name, value) values ($1, $2)");
     expect(log).not.toContain(" key");
   }, 60_000);
 
@@ -442,6 +442,35 @@ describe("the database step", () => {
     const run = apply(small(`do $$ begin raise exception 'forced' using errcode = '${code}'; end $$;`));
     expect(run).toMatchObject({ rc: 1, state: "desfeito", tries });
   }, 60_000);
+
+  it("the connection falls before the commit: undone, said so, and the next run goes in", () => {
+    const table = "create table if not exists public.step_falls (id int); revoke all on public.step_falls from anon, authenticated;";
+    const there = () => sql("select to_regclass('public.step_falls') is not null");
+    const fell = apply(small(`${table} select pg_terminate_backend(pg_backend_pid());`));
+    expect(fell).toMatchObject({ rc: 1, state: "desfeito", tries: 1 });
+    expect(there()).toBe("f");
+    expect(apply(small(table))).toMatchObject({ rc: 0, state: "gravado" });
+    expect(there()).toBe("t");
+  }, 60_000);
+
+  // After a crash, a number that was only in memory goes to somebody else, or to nobody yet.
+  it("does not take the transaction of somebody else for its own", () => {
+    const fell = small("create table public.step_h (id int); select pg_terminate_backend(pg_backend_pid());");
+    const numbered = (xid: string) => apply(fell, { answer: `sed 's/^\\(ARCANEX-[0-9a-f]* xid\\) .*/\\1 ${xid}/'` });
+    const other = sql("select pg_current_xact_id();");
+    expect(sql(`select pg_xact_status('${other}');`)).toBe("committed");
+    expect(numbered(other)).toMatchObject({ rc: 4, state: "sem-resposta" });
+    expect(numbered("999999999999")).toMatchObject({ rc: 1, state: "desfeito" });
+    // One that is still running is not over, even when it is the last one given out.
+    execFileSync("docker", ["exec", "-d", container, "psql", "-U", "postgres", "-d", DB, "-c", "begin; select pg_current_xact_id(); select pg_sleep(60)"]);
+    const open = () => sql("select coalesce(max(backend_xid::text), '') from pg_stat_activity where query like '%pg_sleep(60)' and pid <> pg_backend_pid();");
+    while (!open()) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    expect(numbered(open())).toMatchObject({ rc: 4, state: "sem-resposta" });
+    sql("select pg_terminate_backend(pid) from pg_stat_activity where query like '%pg_sleep(60)' and pid <> pg_backend_pid();");
+    expect(sql("select pg_xact_status('3') is null;")).toBe("t");
+    expect(numbered("3")).toMatchObject({ rc: 4, state: "sem-resposta" });
+    expect(sql("select to_regclass('public.step_h') is null;")).toBe("t");
+  }, 120_000);
 
   it("asks the server when the answer to the commit is lost, and says so when nobody knows", () => {
     const lost = apply(small("create table if not exists public.step_e (id int); revoke all on public.step_e from anon, authenticated;"), { answer: "grep -v 'ARCANEX-[0-9a-f]* fim'" });

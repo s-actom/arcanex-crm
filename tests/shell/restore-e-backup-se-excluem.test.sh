@@ -39,6 +39,7 @@ esac
 exit 0
 STUB
 chmod +x "$WORK/bin/docker"
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 export PATH="$WORK/bin:$PATH"
 
 PROJ="$WORK/project"; BK="$PROJ/backups"

@@ -23,7 +23,7 @@ ligar_travao_do_segundo_fator() {
   [ "$alvo" = false ] &&
     c_ylw "$(t "O banco não tem o limite de tentativas do segundo fator: ele fica desligado. Os códigos certos continuam entrando.")"
   [ "${atual:-false}" = "$alvo" ] && return 0
-  set_env_var "$env_sb" ARCANEX_MFA_BRAKE "$alvo"
+  set_env_var "$env_sb" ARCANEX_MFA_BRAKE "$alvo" || return 1
   if ! dc_supabase up -d --no-deps auth >/dev/null 2>&1; then
     # So the next run tries again.
     set_env_var "$env_sb" ARCANEX_MFA_BRAKE "${atual:-false}"

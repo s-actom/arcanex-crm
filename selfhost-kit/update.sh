@@ -302,7 +302,9 @@ REG_ETAPA=""; RETOMA=""; DESISTE=""; ORIGEM=""; CODIGO=""
 # ── 1.a Uma restauração: faltam as regras de acesso ──────────────────────────
 # Fica fechada até ao `commit`. Nada de versão nova aqui: o que muda é o banco, com o
 # código que já está no disco.
+! banco_por_identificar || refuse "$(t "O banco não respondeu. Não mexi nele.")"
 retomar_restauro_deste_banco || true
+! restauro_deste_banco_tapado || refuse "$(t "Este banco está incompleto: não ligo o CRM nele. Não mexi em nada.")"
 if acesso_pendente; then
   INSTALADA="$(versao_no_disco)"
   if [ -n "$TARGET_TAG" ] && [ "$TARGET_TAG" != "$INSTALADA" ]; then
@@ -319,7 +321,7 @@ if acesso_pendente; then
   pausar_o_que_fala_com_o_banco
   EXTRA=""
   if marca_deste_banco "$(arquivo_em_curso)"; then
-    EXTRA="$SQL_DA_PORTA"
+    EXTRA="$(ler_registo porta)"; EXTRA="${EXTRA:-$SQL_DA_PORTA}"
     [ "$(ler_registo copia)" != antiga ] || EXTRA="$EXTRA $(sql_para_fechar_a_copia supabase/baseline.sql)"
   fi
   criar_extensoes || true
@@ -597,8 +599,12 @@ if [ -n "$VOLTA" ]; then
   if [ -z "$RETOMA" ] || [ "$REG_ETAPA" != codigo ]; then
     step "$(t "Baixando as imagens da {1}" "$TARGET_TAG")"
     VERSAO_ALVO="${TARGET_TAG#v}"
-    if ! baixar_imagens_da_versao .env "$VERSAO_ALVO" && ! docker image inspect "${IMG_APP}:${VERSAO_ALVO}" >/dev/null 2>&1; then
-      refuse "$(t "Não consegui baixar as imagens da {1}." "$TARGET_TAG")"
+    if ! baixar_imagens_da_versao .env "$VERSAO_ALVO" && FALTAM="$(imagens_em_falta "$VERSAO_ALVO")" && [ -n "$FALTAM" ]; then
+      # shellcheck disable=SC2086
+      if ! build_local_pedido || ! construir_a_versao_anterior "$TARGET_TAG" $FALTAM; then
+        build_local_pedido || c_ylw "$(t "  Para construí-las neste servidor (15 a 25 minutos, exige memória):  {1}" "ARCANEX_BUILD_LOCAL=1 bash selfhost-kit/update.sh --to $TARGET_TAG --force")"
+        refuse "$(t "Não consegui baixar as imagens da {1}." "$TARGET_TAG")"
+      fi
     fi
     em_curso || SERVICOS="$(servicos_no_ar)" || refuse "$(t "O Docker não respondeu. Não parei nem mudei nada.")"
     # The database step that was cut must be over before the older version comes back.
@@ -1116,8 +1122,6 @@ podar_imagens_nao_usadas || true
 # depois de tudo, que o dono lê: a tabela que não é do produto e o módulo suspenso.
 BANCO_COM_AVISOS=""
 dizer_avisos_do_banco "$TARGET_TAG" || BANCO_COM_AVISOS=1
-# Exit 0 all the same: with an error the panel would bring the older images back.
-dizer_chaves_por_resolver || BANCO_COM_AVISOS=1
 
 # A estrela, depois de tudo pelo mesmo motivo do bloco acima (ver
 # pedido_de_estrela, em _common.sh). Só sem avisos do banco — o pedido diz "tudo

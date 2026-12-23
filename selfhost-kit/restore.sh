@@ -116,7 +116,7 @@ if [ "$linha_da_porta" -gt 0 ]; then
   if grep -qvE '^(GRANT [A-Z,]+ ON SCHEMA public TO ("[^"$]+"|[A-Za-z0-9_]+)( WITH GRANT OPTION)?;)?$' <<<"$porta_do_arquivo"; then
     die "$(t "O fim do arquivo {1} traz comandos que um backup não tem: nada foi restaurado nem apagado. Não use este arquivo." "$DUMP")"
   fi
-  porta_do_arquivo="$(sed '/^$/d; s/^/begin /; s/$/ exception when undefined_object then null; end;/' <<<"$porta_do_arquivo")"
+  porta_do_arquivo="$(sed '/^$/d; s/^/begin /; s/$/ exception when undefined_object then null; end;/' <<<"$porta_do_arquivo" | tr '\n' ' ')"
   porta_do_arquivo="do \$porta\$ begin $porta_do_arquivo end \$porta\$;"
 fi
 # A marked copy taken while the door was closed: nothing in it opens the door.
@@ -268,7 +268,8 @@ psql_log="$(mktemp "$MEUS_TMP.psql.XXXXXX")" \
   || die "Não consegui criar o arquivo temporário do log em ${TMPDIR:-/tmp} (disco cheio?): nada foi restaurado."
 marcar_acesso_pendente "$CRM_NO_AR" \
   || die "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): nada foi restaurado."
-[ "$linha_da_porta" -gt 0 ] || gravar_registo copia=antiga \
+# If this stops halfway, the update that finishes it opens the door as the copy had it.
+gravar_registo "porta=$porta_do_arquivo" "copia=$([ "$linha_da_porta" -gt 0 ] || echo antiga)" \
   || die "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): nada foi restaurado."
 marca_da_carga="$(cat "$(arquivo_em_curso)")"
 
@@ -276,8 +277,15 @@ marca_da_carga="$(cat "$(arquivo_em_curso)")"
 # Services here are stopped, but a hosted Data API is not ours to stop, and the
 # data lands long before RLS is switched on. So the fence runs on its own and is
 # CHECKED: if anon or authenticated can still use `public`, nothing is loaded.
+# Keys this database already had (an installation whose `public` was emptied) would make the
+# load refuse the ones of the copy, which are what opens its data. They get another name.
+# shellcheck disable=SC2016
+chaves_que_ficam='do $chaves$ begin
+  if to_regclass($n$private.app_secrets$n$) is not null then
+    update private.app_secrets set name = name || $n$.antes-$n$ || to_char(now(), $n$YYYYMMDDHH24MISSUS$n$);
+  end if; end $chaves$;'
 pg_container -v "$FECHO:/fecho.sql:ro" postgres:17-alpine psql "$(url_do_restore)" \
-    -q -v ON_ERROR_STOP=1 -f /fecho.sql </dev/null \
+    -q -v ON_ERROR_STOP=1 -f /fecho.sql -c "$chaves_que_ficam" </dev/null \
   || die "Não consegui fechar o acesso ao banco antes da carga (veja acima): nenhum dado foi carregado."
 porta="$(porta_aberta)" \
   || die "Não consegui conferir se o acesso ao banco fechou: nenhum dado foi carregado."

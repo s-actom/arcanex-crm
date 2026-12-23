@@ -1,11 +1,11 @@
 /**
  * `ensure_encryption_key` (selfhost-kit/_common.sh) against the real schema. The two keys of the
  * database functions live in the database and in .env, and after a restore on another server the two
- * differ. Which one stays is decided by what it opens, and what was encrypted has to open afterwards.
+ * differ. The one in the database always stays, and what was encrypted has to open afterwards.
  * That no key is an argument of a process is pinned in tests/shell/reset-password.test.sh, and that
  * none reaches the log of the server in kit-database-step.
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -61,8 +61,7 @@ function run(before = "", role = "postgres") {
       # Only the transport is replaced: the same flags, against the test database.
       psql_run(){ docker exec -i ${container} psql -U postgres -d ${DB} -c 'set role ${role}' -v ON_ERROR_STOP=1 -f - "$@"; }
       ${before}
-      ensure_encryption_key .env
-      ! declare -F dizer_chaves_por_resolver >/dev/null || dizer_chaves_por_resolver || true`],
+      ensure_encryption_key .env`],
     { encoding: "utf8" },
   );
   const out = done.stdout + done.stderr;
@@ -83,7 +82,7 @@ beforeAll(() => {
   sql(`create database ${DB} template ${template};`, "template1");
 }, 120_000);
 beforeEach(() => {
-  sql("delete from public.contacts; delete from public.map_provider_credentials; delete from private.app_secrets where name in ('cpf_key', 'nuvemshop_oauth_key');");
+  sql("delete from public.contacts; delete from public.map_provider_credentials; delete from private.app_secrets;");
 });
 afterAll(() => {
   sql(`drop database if exists ${DB} with (force);`, "template1");
@@ -93,7 +92,11 @@ afterAll(() => {
 describe.each(KEYS)("ensure_encryption_key: $variable", (key) => {
   const CHANGED = new RegExp(`• ${key.variable}: `);
 
-  it("the database's key opens the data: it stays, .env takes it, and it is said", () => {
+  /** The keys kept under another name, in .env and in the database. */
+  const keptInEnv = () => [...readFileSync(env, "utf8").matchAll(new RegExp(`^${key.variable}_ANTES_\\d{14}="(.*)"$`, "gm"))].map((m) => m[1]);
+  const keptInDatabase = () => sql(`select value from private.app_secrets where name like '${key.name}.antes-%' order by name;`);
+
+  it("the database has a key: it stays, .env follows it, and the one .env had is kept there under another name", () => {
     store(key, A);
     key.encrypt("529");
     writeEnv(key, B);
@@ -104,84 +107,80 @@ describe.each(KEYS)("ensure_encryption_key: $variable", (key) => {
     expect([inEnv("OTHER"), inEnv("LAST")]).toEqual(["a b", "1"]);
     expect(statSync(env).mode & 0o777).toBe(0o600);
     expect(out).toMatch(CHANGED);
+    expect(keptInEnv()).toEqual([B]);
     const before = readFileSync(env, "utf8");
     expect(run().out).not.toMatch(CHANGED);
     expect(readFileSync(env, "utf8")).toBe(before);
-    expect(key.opens()).toBe("529");
   });
 
-  it("only the key in .env opens the data: it goes into the database, and .env stays as it is", () => {
-    store(key, A);
-    key.encrypt("529");
-    store(key, B);
-    writeEnv(key, A);
-    const before = readFileSync(env, "utf8");
-    run();
-    expect(stored(key)).toBe(A);
-    expect(key.opens()).toBe("529");
-    expect(readFileSync(env, "utf8")).toBe(before);
-  });
-
-  it.each([["another key", B], ["no key", null]])("neither opens the data, with %s in the database: writes nothing and says what is missing", (_what, kept) => {
-    store(key, C);
-    key.encrypt("529");
+  it.each([["no key", null], ["a key the functions refuse", "short"]])("the database has %s: the one in .env goes in, and .env stays as it is", (_what, kept) => {
     store(key, kept);
     writeEnv(key, A);
     const before = readFileSync(env, "utf8");
-    const { out } = run();
-    expect(stored(key)).toBe(kept ?? "");
-    expect(readFileSync(env, "utf8")).toBe(before);
-    expect(out).toContain(`⚠ ${key.variable}: `);
-    expect(out).toContain(`private.app_secrets, linha ${key.name}`);
-    expect(out.match(/✓/g)).toHaveLength(1); // the other key
-
-    writeEnv(key, C); // what the message asks for
     expect(run().out).not.toContain("⚠");
-    expect(key.opens()).toBe("529");
-  });
-
-  it("each key opens a part: neither gives way to the other", () => {
-    store(key, A);
+    expect(stored(key)).toBe(A);
     key.encrypt("529");
-    store(key, B);
-    key.encrypt("841");
-    writeEnv(key, A);
-    const before = readFileSync(env, "utf8");
-    expect(run().out).toContain(`⚠ ${key.variable}: `);
-    expect(stored(key)).toBe(B);
+    expect(key.opens()).toBe("529");
     expect(readFileSync(env, "utf8")).toBe(before);
   });
 
-  it("nothing encrypted yet: the database's key, else the one in .env, else a new one", () => {
-    store(key, A);
-    writeEnv(key, B);
-    run();
-    expect([stored(key), inEnv(key.variable)]).toEqual([A, A]);
-
-    store(key, null);
-    writeEnv(key, B);
-    run();
-    expect([stored(key), inEnv(key.variable)]).toEqual([B, B]);
-
+  it("neither has one: a new one goes into both", () => {
     store(key, null);
     writeEnv(key, "");
     run();
     expect(stored(key)).toMatch(/^[0-9a-f]{64}$/);
     expect(inEnv(key.variable)).toBe(stored(key));
+    expect(keptInEnv()).toEqual([]);
   });
 
-  it.each([["the key was new", "", null], ["the database's opens the data", B, A]])("killed after the database and before .env, when %s: the next run finishes", (_what, mine, kept) => {
+  it.each([["the key was new", "", null], ["the database had its own", B, A]])("killed after the database and before .env, when %s: the next run finishes", (_what, mine, kept) => {
     store(key, kept);
     if (kept) key.encrypt("529");
     writeEnv(key, mine);
     const before = readFileSync(env, "utf8");
-    expect(run(`set_env_var(){ [ "$2" != ${key.variable} ] || kill -9 $$; }`).signal).toBe("SIGKILL");
+    expect(run(`set_env_var(){ case "$2" in ${key.variable}*) kill -9 $$ ;; esac; }`).signal).toBe("SIGKILL");
     expect(readFileSync(env, "utf8")).toBe(before);
     const decided = stored(key);
     expect(decided.length).toBeGreaterThan(31);
     run();
     expect([stored(key), inEnv(key.variable)]).toEqual([decided, decided]);
+    expect(keptInEnv()).toEqual(mine ? [mine] : []);
     if (kept) expect(key.opens()).toBe("529");
+  });
+
+  it("two runs at the same time, each with a key of its own: both end with the same one", async () => {
+    store(key, null);
+    const both = ["first", "second"].map((name) => join(dir, name));
+    both.forEach((file, i) => writeFileSync(file, `${key.variable}=${[A, B][i]}\n`, { mode: 0o600 }));
+    // The first one stops before its commit until the second is waiting for it.
+    const held = (file: string, wait: string) =>
+      new Promise((done) => spawn("bash", ["-c", `KIT_DIR="$PWD/selfhost-kit"; source selfhost-kit/_common.sh; set -euo pipefail
+        psql_run(){ sed "s/^commit;/${wait}commit;/" | docker exec -i ${container} psql -U postgres -d ${DB} -v ON_ERROR_STOP=1 -f - "$@"; }
+        acertar_chave_de_cifra ${key.name} ${key.variable} "${file}"`], { stdio: "ignore", env: { PATH: process.env.PATH } }).on("close", done));
+    const first = held(both[0]!, "do \\$w\\$ begin for i in 1..200 loop perform pg_stat_clear_snapshot(); exit when exists (select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'); perform pg_sleep(0.05); end loop; end \\$w\\$; ");
+    while (!sql("select 1 from pg_stat_activity where datname = current_database() and query like 'do $w$%' and pid <> pg_backend_pid();")) await new Promise((r) => setTimeout(r, 50));
+    expect(await Promise.all([first, held(both[1]!, "")])).toEqual([0, 0]);
+    expect(stored(key)).toBe(A);
+    for (const file of both) expect(readFileSync(file, "utf8")).toMatch(new RegExp(`^${key.variable}="?${A}"?$`, "m"));
+    expect(readFileSync(both[1]!, "utf8")).toMatch(new RegExp(`_ANTES_\\d{14}="${B}"$`, "m"));
+  }, 60_000);
+
+  it("only when asked by name does the one in .env take the place of the database's, which is kept", () => {
+    store(key, A);
+    key.encrypt("529");
+    store(key, B); // what an older kit did
+    writeEnv(key, "short");
+    run("ARCANEX_CHAVE_DO_ENV=1");
+    expect(stored(key)).toBe(B);
+    writeEnv(key, A);
+    const before = readFileSync(env, "utf8");
+    expect(run("ARCANEX_CHAVE_DO_ENV=1").out).not.toContain("⚠");
+    expect(stored(key)).toBe(A);
+    expect(key.opens()).toBe("529");
+    expect(keptInDatabase()).toBe(B);
+    expect(readFileSync(env, "utf8")).toBe(before);
+    run("ARCANEX_CHAVE_DO_ENV=1");
+    expect([stored(key), keptInDatabase()]).toEqual([A, B]);
   });
 
   it("a key with quotes, spaces and dollars reaches .env as it is, and one with a line break never does", () => {
