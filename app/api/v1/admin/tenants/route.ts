@@ -1,5 +1,6 @@
 import { moduloIlegivel, recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { perfilDaEmpresaNova } from "@/lib/auth/perfil-da-empresa-nova";
 import { createTenantSchema } from "@/lib/schemas/tenant-creation";
 import { issueInvite } from "@/lib/auth/issue-invite";
 import { type NextRequest } from "next/server";
@@ -171,10 +172,21 @@ export async function POST(req: NextRequest) {
   }
   const normalizado = { ...parsed.data, owner_email: parsed.data.owner_email.trim().toLowerCase() };
   const request = cobrancaLigada ? { ...normalizado, plan: undefined } : normalizado;
+  // Same rule as sign-up: the screen the admin reads, then Accept-Language; what the admin
+  // sends wins. Kept out of the hash so a replay from another browser is still the same request.
+  const profile = perfilDaEmpresaNova({
+    idioma:
+      request.locale ??
+      (adminCtx.user.user_metadata?.locale as string | undefined) ??
+      process.env.APP_LOCALE ??
+      null,
+    fuso: request.timezone,
+    acceptLanguage: req.headers.get("accept-language"),
+  });
   const { data: org, error } = await admin.rpc("fn_create_tenant_with_owner", {
     p_actor: adminCtx.user.id,
     p_key: key,
-    p_request: request,
+    p_request: { ...profile, ...request, locale: profile.locale },
     p_hash: createHash("sha256").update(JSON.stringify(request)).digest("hex"),
   });
   if (error) {

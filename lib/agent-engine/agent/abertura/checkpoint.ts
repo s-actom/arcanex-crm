@@ -281,7 +281,9 @@ export function parseCheckpointText(text: string): CheckpointContent {
 export function correcaoDoFechamento(problemas: string): string {
   const campos = (schema: { shape: object }) => Object.keys(schema.shape);
   const lista = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} e ${xs.at(-1)}`);
-  const declaracao = campos(declaracaoDoTurnoSchema);
+  // The optional yes or no goes last, with its type: whoever corrects the close must not drop it.
+  const espera = 'espera_humano' satisfies keyof DeclaracaoDoTurno;
+  const declaracao = campos(declaracaoDoTurnoSchema).filter((c) => c !== espera);
   const itens: Record<string, string[]> = {
     intencoes: campos(intencaoSchema),
     promessas: campos(promessaSchema),
@@ -291,7 +293,7 @@ export function correcaoDoFechamento(problemas: string): string {
   return (
     `O JSON do fechamento foi recusado: ${problemas}. ` +
     'Os nomes dos campos são fixos e ficam em português, exatamente assim: ' +
-    `${lista(campos(checkpointContentSchema))}; dentro de declaracao: ${lista(dentro)}. ` +
+    `${lista(campos(checkpointContentSchema))}; dentro de declaracao: ${lista(dentro)}, mais ${espera} (true ou false). ` +
     'Responda de novo SOMENTE com o JSON, com estes nomes e nenhum outro. Sem texto fora do JSON.'
   );
 }

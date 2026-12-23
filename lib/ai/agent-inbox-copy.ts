@@ -106,10 +106,12 @@ export const KIND_LABEL = {
   // devia estar recebendo mensagem e não recebe, e é isso que faz alguém abrir
   // o aviso. O passo que conserta fica no corpo.
   followup_sem_agente: "Um follow-up está publicado e não está disparando",
+  // Quem percebeu vai no corpo: pode ter sido o Jev, a regra sobre um áudio ou a
+  // própria IA que atende (`fim/waiting-for-person.ts`). Também lá, que a conversa
+  // não foi passada e o que fazer.
+  jev_pedido_de_humano: "Pedido para falar com uma pessoa",
   // Diz QUEM percebeu: o pedido não foi visto pela regra de hoje, e o aviso é
-  // uma leitura do Jev — quem abre precisa saber que a conversa não foi passada
-  // nem o contato bloqueado. O que fazer vai no corpo.
-  jev_pedido_de_humano: "Pedido para falar com uma pessoa, percebido pelo Jev",
+  // uma leitura do Jev — quem abre precisa saber que o contato não foi bloqueado.
   jev_parar_de_receber: "Pedido para parar de receber mensagens, percebido pelo Jev",
   proposta_travada: "Uma proposta ficou presa em envio e voltou a rascunho",
   proposta_pronta_para_revisao: "Uma proposta está pronta para revisão",

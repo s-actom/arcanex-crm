@@ -3,7 +3,7 @@ import { guardServiceEffect } from "@/lib/atendimento/fronteira-server";
  * Handoff humano como cidadão de 1ª classe (F4-06; blueprint 5.5 — escalação humana
  * clara e imediata é EXIGÊNCIA fiscalizada da Meta, não fallback). Dois gatilhos, uma
  * ação idempotente:
- *   1. DETERMINÍSTICO — regex PT-BR na última mensagem do lead ("falar com atendente",
+ *   1. DETERMINÍSTICO — regex nas línguas servidas na última mensagem do lead ("falar com atendente",
  *      "quero falar com uma pessoa"…). Roda no runtime ANTES do modelo: o turno não gasta
  *      LLM. Ele AVISA o lead (texto de código, `avisarLeadDaEscalacao`) e só então silencia
  *      — nesta ordem, porque `force_human` arma o `stopGate` e mata todo envio posterior.
@@ -49,6 +49,9 @@ import {
   type OrigemDaPassagem,
   type PassagemNova,
 } from '@/lib/escalacao/passagem';
+import { declaresAutomation, isAutomaticMessage } from '@/lib/ai/handoff/automatic-message';
+import { asksForPerson, matchesUnrefused } from '@/lib/ai/handoff/person-request';
+import { normalizeForMatch as normalize } from '@/lib/ai/handoff/tagged-text';
 import { traduzir } from '@/lib/i18n/dicionario';
 import { donoHumanoVetaIA, lerModoIaComDono } from '@/lib/ai/elegibilidade/ia-com-dono';
 import { normalizarIdioma, type Idioma } from '@/lib/i18n/idiomas';
@@ -71,17 +74,9 @@ import type { DeclaracaoDoTurno } from './declaracao';
 const SILENCE_INFINITY = 'infinity';
 
 /**
- * Normaliza para a detecção determinística: minúsculas + sem acento (NFD) — os padrões
- * abaixo são escritos sem acento, então "atendente"/"consultor" casam com/sem diacrítico.
- */
-function normalize(text: string): string {
-  return text
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/gu, '');
-}
-
-/**
+ * The PT-BR patterns the product has always had, kept so that nothing they recognised is lost.
+ * The general rules, for every served language, are in `lib/ai/handoff/person-request.ts`.
+ *
  * Padrões PT-BR CONSERVADORES de pedido explícito de atendimento humano (evita falso
  * positivo: exige o verbo de contato + o alvo humano, ou expressões inequívocas). Rodam
  * sobre o texto normalizado (sem acento). Expressão que só NOMEIA o atendimento humano,
@@ -109,13 +104,12 @@ const HUMAN_HANDOFF_PATTERNS: readonly RegExp[] = [
   //     Pergunta respondida na sequência ("Tem atendimento humano? Temos sim…") é descrição.
   /^\W*(?:(?:voces|vcs|vc)\s+)?(?:tem|teria|existe|ha)\s+(?:algum\s+|um\s+|o\s+)?atendimento\s+humano(?:\s+(?:ai|aqui))?\s*\?(?![?!\s]*(?:temos|sim|nao|claro|tem\s+(?:sim|nao))\b)/,
   /\b(?:atendente|humano|pessoa)\s+de\s+verdade\b/,
-];
+].map((pattern) => new RegExp(pattern.source, 'g'));
 
 /** True se a mensagem do lead é um pedido explícito de atendimento humano (determinístico). */
 export function detectHumanHandoffRequest(message: string): boolean {
   if (message.trim() === '') return false;
-  const normalized = normalize(message);
-  return HUMAN_HANDOFF_PATTERNS.some((re) => re.test(normalized));
+  return asksForPerson(message) || matchesUnrefused(HUMAN_HANDOFF_PATTERNS, normalize(message));
 }
 
 /**
@@ -177,22 +171,11 @@ export interface MensagemDoHistorico {
 const SEGUNDOS_DA_SAUDACAO_AUTOMATICA = 60;
 
 /**
- * Onde começa um ITEM de menu: quebra de linha, ou o separador com espaço dos
- * dois lados (" / ", " | ", " • ") do menu de uma linha só — o da issue é
- * "1-Médicos / 2-Terapias / 3-Exames / 4-Falar com um atendente". O espaço é
- * exigido para que a data "12/10" não vire dois itens.
- */
-const SEPARADOR_DE_ITEM = /\n|\s[/|•]\s/;
-
-/**
  * Rótulos de OPÇÃO numerada: "1 - …", "2)", "3.", "*4*. Só no começo de um ITEM
- * (ver `SEPARADOR_DE_ITEM`), não números soltos no meio de uma frase: quem
+ * (quebra de linha, ou " / ", " | ", " • "), não números soltos no meio de uma frase: quem
  * escreve "chegou em 2 minutos" não está montando um menu.
  */
-const OPCAO_NUMERADA = /(?:^\s*|\n[^\S\n]*|\s[/|•]\s+)\*{0,2}\d{1,2}\s*[-–—.)\]]|\*\d{1,2}\*|\d\ufe0f?\u20e3/g;
-
-/** O mesmo rótulo, perguntado a UM item já separado (sem `g`: `test` sem estado). */
-const ITEM_NUMERADO = /^\s*\*{0,2}\d{1,2}\s*[-–—.)\]]|\*\d{1,2}\*|\d\ufe0f?\u20e3/;
+const OPCAO_NUMERADA = /(?:^\s*|\n[^\S\n]*|\s[/|•]\s+)\*{0,2}\d{1,2}\s*[-–—.)\]、]|\*\d{1,2}\*|\d\ufe0f?\u20e3/g;
 
 /**
  * Como um menu PEDE a escolha. "digite o número", "responda com a opção",
@@ -205,20 +188,12 @@ const INSTRUCOES_DE_MENU: readonly RegExp[] = [
   /\bopcao\s+desejada\b/,
   /\bmenu\s+(?:de\s+opcoes|abaixo|acima|principal)\b/,
   /\b(?:as|nas)\s+opcoes\s+(?:abaixo|acima|ao\s+lado)\b/,
-];
-
-/**
- * Marcas em que a própria mensagem se declara AUTOMAÇÃO. Lista CURTA e
- * deliberada: só entra o que uma pessoa não escreve sobre si ao pedir uma
- * pessoa passar a conversa — por isso só AUTODECLARAÇÃO ("sou o…", "esta é
- * uma…"), nunca a menção solta. "esse assistente virtual não resolve nada",
- * "cansei de mensagem automática de vocês" e "aqui é o bot de novo?" são gente
- * reclamando do NOSSO robô, e têm de passar — como "não sou um robô", que é
- * gente provando que é gente.
- */
-const MARCAS_DE_ROBO: readonly RegExp[] = [
-  /(?<!\bnao\s+)\bsou\s+(?:o|a|um|uma)\s+(?:assistente\s+(?:virtual|digital)|robo|bot)\b/,
-  /\best[ae]\s+(?:e\s+uma\s+(?:mensagem|resposta)\s+automatica|(?:mensagem|resposta)\s+e\s+automatica)\b/,
+  // en, es, fr, tr, zh
+  /\b(?:press|reply with a) (?:\d|number)\b|\breply with a number\b/,
+  /(?:tuslay[ıi]n|numara (?:tusla|yaz)|\d(?:'[a-zı]{1,3})? (?:tuslay|yazin))|请按|請按|请回复|請回覆|回复数字|人工(?:客服)?请按/,
+  /\b(?:press|reply\s+with|type|choose|select)\s+(?:the\s+|a\s+|an\s+)?(?:number|option)\b/,
+  /\b(?:marque|pulse|responda\s+con|escriba|elija)\s+(?:el\s+|la\s+|una?\s+)?(?:numero|opcion)\b/,
+  /\b(?:tapez|repondez\s+avec|choisissez)\s+(?:le\s+|la\s+|une?\s+)?(?:numero|option|chiffre)\b/,
 ];
 
 /**
@@ -253,31 +228,23 @@ export function ehMenuQuePedeEscolha(mensagem: string): boolean {
 /**
  * O pedido casado é UMA OPÇÃO do menu? (marca 1, a que a guarda usa)
  *
- * Ser menu não basta: uma pessoa que numera as próprias dúvidas ("1. o preço /
- * 2. o prazo / quero falar com um atendente") escreve um "menu" e pede gente
- * numa linha sem número; e quem reclama do nosso ("não sei qual a opção
- * desejada") cita a instrução sem montar opção nenhuma. Por isso, além de ser
- * menu, exige uma das duas: o pedido cai num ITEM numerado, ou há instrução de
- * menu JUNTO com pelo menos uma opção numerada.
+ * Só quando a mensagem INTEIRA é menu ou aviso automático: quem reclama do menu
+ * cita as mesmas palavras, e o pedido dela está fora das opções e das instruções.
+ * A regra, em todas as línguas, mora em `lib/ai/handoff/automatic-message.ts`.
  */
 export function pedidoEhOpcaoDoMenu(mensagem: string): boolean {
-  if (!ehMenuDeOpcoesNumeradas(mensagem)) return false;
-  const normalizada = normalize(mensagem);
-  const numerados = normalizada.split(SEPARADOR_DE_ITEM).filter((item) => ITEM_NUMERADO.test(item));
-  if (numerados.some((item) => HUMAN_HANDOFF_PATTERNS.some((re) => re.test(item)))) return true;
-  return numerados.length > 0 && INSTRUCOES_DE_MENU.some((re) => re.test(normalizada));
+  return isAutomaticMessage(mensagem);
 }
 
 /**
  * A mensagem se declara automação? (marca 2)
  *
- * `false` para vazio e para o que não casa nada — o turno pergunta isto a TODA
- * mensagem pendente, e a maioria é fala de gente.
+ * Só AUTODECLARAÇÃO ("sou o assistente virtual", "esta é uma mensagem
+ * automática"), nunca a menção solta: "cansei de mensagem automática de vocês" e
+ * "não sou um robô" são gente. O turno pergunta isto a TODA mensagem pendente.
  */
 export function ehMensagemDeRobo(mensagem: string): boolean {
-  if (mensagem.trim() === '') return false;
-  const normalizada = normalize(mensagem);
-  return MARCAS_DE_ROBO.some((re) => re.test(normalizada));
+  return declaresAutomation(mensagem);
 }
 
 /**
@@ -334,8 +301,7 @@ export function ehRespostaDeRobo(
   historico: readonly MensagemDoHistorico[] = [],
 ): boolean {
   if (mensagem.trim() === '') return false;
-  if (pedidoEhOpcaoDoMenu(mensagem)) return true;
-  if (ehMensagemDeRobo(mensagem)) return true;
+  if (isAutomaticMessage(mensagem)) return true;
   return chegouNaJanelaDaSaudacaoAutomatica(mensagem, historico);
 }
 

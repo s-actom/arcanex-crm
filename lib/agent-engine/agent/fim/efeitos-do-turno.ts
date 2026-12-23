@@ -5,11 +5,11 @@
  * mesmas mensagens de log. O que o turno entrega são VALORES, copiados na hora da
  * chamada; este módulo não lê nem escreve o estado do turno.
  *
- * A ordem é contrato, e por isso as cinco etapas são chamadas daqui e não do turno:
+ * A ordem é contrato, e por isso as etapas são chamadas daqui e não do turno:
  * o checkpoint anterior é lido antes de o novo existir (a timeline recebe a
  * diferença), e o Operador e a nota leem o checkpoint que acabou de ser gravado.
  *
- * Só o checkpoint pode derrubar o turno. Os outros quatro são derivados: o cliente
+ * Só o checkpoint pode derrubar o turno. Os outros são derivados: o cliente
  * já foi respondido, e cada um registra a própria falha e segue.
  *
  * Não roda em prévia: ela retorna antes, no turno.
@@ -35,6 +35,7 @@ import { promessasEmAberto } from '../declaracao';
 import type { Idioma } from '../idioma-do-turno';
 import type { LeadStage } from '../lead-state';
 import { recordStageDivergenceCandidate } from '../stage-classifier';
+import { avisarQuemEsperaPessoa } from './waiting-for-person';
 
 /**
  * A decisão de ENFILEIRAR o Operador — irmã de `decidirSeRoda`, que decide se ele
@@ -95,6 +96,7 @@ export async function gravarEfeitosDoFimDoTurno(fim: FimDoTurno): Promise<void> 
   const checkpointAnterior = await latestCheckpoint(pool, tenantId, leadId);
   await insertCheckpoint(pool, { tenantId, leadId, jobId: job.id, content });
 
+  await avisarQuemEsperaPessoa({ ...fim, declaracao: content.declaracao ?? null });
   await enfileirarOperadorDoTurno(fim);
   await registrarNaTimeline(fim, checkpointAnterior);
   await recalcularNotaDoNegocio(fim);

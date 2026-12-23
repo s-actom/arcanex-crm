@@ -13,6 +13,7 @@ import { IDIOMAS, type Idioma } from "./idiomas";
 
 const FRASES: Readonly<Record<string, Partial<Record<Idioma, string>>>> = {
   "Roteiro principal": {
+    "pt-PT": "Guião principal",
     es: "Guion principal",
     en: "Main script",
     fr: "Scénario principal",

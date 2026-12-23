@@ -49,7 +49,7 @@ import { composeSystemPrompt } from './org-memory';
 import { BLOCO_DA_RESPOSTA_FALADA } from './voz-do-turno';
 
 const modeloFake = vi.hoisted(() => ({
-  chamadas: [] as Array<{ purpose?: string; mensagens: unknown }>,
+  chamadas: [] as Array<{ purpose?: string; mensagens: unknown; pedido: Record<string, unknown> }>,
   invocouFerramenta: 0,
   textoDaResposta: "O endereço é Rua X, 10 — você prefere manhã, tarde ou noite?",
   resultadoFerramenta: null as unknown,
@@ -70,7 +70,7 @@ vi.mock("@/lib/agent-engine/edge/llm/run-model-call", async (importOriginal) => 
           tools?: Record<string, { execute?: (args: unknown, opts: unknown) => Promise<unknown> }>;
         },
       ) => {
-        modeloFake.chamadas.push({ purpose: input.purpose, mensagens: input.messages });
+        modeloFake.chamadas.push({ purpose: input.purpose, mensagens: input.messages, pedido: input });
         const send = input.tools?.send_message;
         if (
           input.purpose === "agent_turn" &&
@@ -452,6 +452,30 @@ describe("o turno em voo descarta antes da 1ª bolha quando o cliente escreve de
     };
     await rodarTurno(banco, jobDoTurno(JOB, MENSAGEM, marcas.get(JOB)!));
     expect(canalFalso.send.mock.calls.length).toBeGreaterThan(0);
+  });
+});
+
+describe("the turn hands the organization language to the prompt it sends", () => {
+  it("a pt-PT organization gets no order to speak Brazilian Portuguese", async () => {
+    const marcas = new Map<string, Date>([[JOB, new Date(AGORA.getTime() - 30_000)]]);
+    const banco = bancoFingido([mensagem(MENSAGEM, "Qual é o preço?", 60)], marcas);
+    const base = banco.pool.query.getMockImplementation()!;
+    const answer = async (sql: string, params: unknown[] = []) => {
+      if (sql.includes("select timezone, locale from organizations")) {
+        return { rows: [{ timezone: "Europe/Lisbon", locale: "pt-PT" }] };
+      }
+      if (sql.includes("playbook_pointers")) {
+        const content = "Você conversa em nome da empresa, sempre em\nportuguês do Brasil.";
+        return { rows: [{ layer: "platform", version_id: "v1", content }] };
+      }
+      return base(sql, params);
+    };
+    banco.pool.query.mockImplementation(answer as typeof base);
+    await rodarTurno(banco, jobDoTurno(JOB, MENSAGEM, marcas.get(JOB)!));
+    const pedido = modeloFake.chamadas.find((c) => c.purpose === "agent_turn")!.pedido;
+    const system = JSON.stringify(pedido.system);
+    expect(system).toContain("português europeu");
+    expect(system).not.toContain("português do Brasil");
   });
 });
 

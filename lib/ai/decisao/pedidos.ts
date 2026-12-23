@@ -5,9 +5,9 @@
  * Hoje quem percebe os dois pedidos é uma REGRA, sem IA: a detecção de pedido
  * explícito de pessoa e as palavras de passagem do agente (no turno), e
  * `lib/opt-out/deteccao.ts` (na entrada da mensagem, que bloqueia, e no turno,
- * que para de responder). Ela é precisa e estreita: medido, a de pessoa pegou 0
- * de 5 pedidos em linguagem natural ("alguém de verdade", "chama o dono"), em
- * que o Jev deu de 0,94 a 0,99.
+ * que para de responder). A de pessoa lê a estrutura do pedido em sete línguas:
+ * medido numa revisão independente, pegou 170 de 224 pedidos claros. O que ela
+ * deixa passar ("o gerente tem que ver isso") é o que se pergunta ao Jev.
  *
  * ═══ A CASCATA É ESTRUTURAL ═══
  *
