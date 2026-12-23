@@ -104,6 +104,14 @@ describe("accepting is asking", () => {
   });
 });
 
+describe("words nobody listed are never courtesy, not even next to a thank-you", () => {
+  it.each([
+    "Obrigado, mas a cremalheira encravou", "Valeu, só que o treco pifou de novo", "Thanks, though the sprocket went kaput",
+    "Gracias, pero el cachivache cruje", "Merci, sauf que le bidule grince", "Teşekkürler, yalnız zımbırtı gıcırdıyor", "谢谢，不过那玩意儿又嘎吱响",
+    "A cremalheira encravou", "O treco pifou", "The sprocket went kaput", "El cachivache cruje", "Le bidule grince", "Zımbırtı gıcırdıyor", "那玩意儿嘎吱响",
+  ])("%s", (corpo) => expect(calado([AFIRMA], corpo)).toBe(false));
+});
+
 describe("what is never courtesy", () => {
   it.each(["obrigado?", "123456789, obrigado", "obrigado 🆘", "Ajuda, obrigado", "ajuda", "obrigado, e o preço", "谢谢？", "ok", "bom dia", "Obrigado pela encomenda partida", "", null])(
     "%s",

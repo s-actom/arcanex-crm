@@ -11,6 +11,8 @@ import type { LogFields, Logger } from "@/lib/agent-engine/obs/logger";
 import type * as Modulos from "@/lib/instalacao/modulos";
 import type * as Fronteira from "@/lib/atendimento/fronteira-server";
 import type { ChannelSendResult } from "@/lib/agent-engine/channel-adapter";
+import { soPedeParaEsperar } from "@/lib/agent-engine/agent/cortesia";
+import { detectHumanPromise } from "@/lib/agent-engine/guardrails/human-promise";
 import { LlmBudgetExceededError } from "@/lib/agent-engine/edge/llm/erro-do-provedor";
 import { recusasDoEnvio, type EnvioDoTurno } from "../helpers/recusas-do-envio";
 
@@ -119,9 +121,15 @@ const texto = (t: string) => ({
   usage: USO,
   warnings: [],
 });
-const chamar = (toolName: string, input: Record<string, unknown>) => ({
+const chamar = (toolName: string, dados: Record<string, unknown>) => ({
   content: [
-    { type: "tool-call" as const, toolCallId: `c-${crypto.randomUUID()}`, toolName, input: JSON.stringify(input) },
+    {
+      type: "tool-call" as const,
+      toolCallId: `c-${crypto.randomUUID()}`,
+      toolName,
+      // The model says, of each message, whether it answers. Here it does unless the test says otherwise.
+      input: JSON.stringify(toolName === "send_message" ? { ainda_falta_responder: "nao", ...dados } : dados),
+    },
   ],
   finishReason: { unified: "tool-calls" as const, raw: undefined },
   usage: USO,
@@ -266,6 +274,8 @@ let enviados = 0;
 let corpos: string[] = [];
 /** O número de ordem que cada envio levou ao canal: é ele que o ledger usa contra duplicata. */
 let ordens: number[] = [];
+/** What the stored message says about itself, in the order of `ordens`. */
+let marcas: unknown[] = [];
 /** A última fita que o modelo leu com ferramentas na mão. */
 let ultimaFita: Array<{ role: string; content: unknown }> = [];
 /** The tools offered to the model, call by call. */
@@ -306,8 +316,9 @@ function deps(c: Cenario): InboundTurn.InboundTurnDeps {
     channel: () =>
       ({
         channel: "captura",
-        send: async (envio: { body: string; seq: number } & EnvioDoTurno) => {
+        send: async (envio: { body: string; seq: number; marca?: string } & EnvioDoTurno) => {
           ordens.push(envio.seq);
+          marcas.push(envio.marca);
           await recusasDoEnvio(pool, envio);
           const desfecho = await (c.canal ?? saiu)();
           if (desfecho.kind === "sent") corpos.push(envio.body);
@@ -426,10 +437,10 @@ async function comecarRoteiro(): Promise<void> {
   );
 }
 
-async function retomar(c: Cenario = {}): Promise<Desfecho> {
+async function retomar(c: Cenario = {}, daPromessa: Record<string, unknown> = {}): Promise<Desfecho> {
   const fronteira = await m.readCurrentServiceBoundary(pool, ORG, c.comCasos ? CONV_COM_CASOS : CONV);
   expect(fronteira, "a conversa do teste não tem fronteira de atendimento").not.toBeNull();
-  return rodar("followup_turn", { service_boundary: fronteira, reason: "o cliente parou de responder" }, c);
+  return rodar("followup_turn", { service_boundary: fronteira, reason: "o cliente parou de responder", ...daPromessa }, c);
 }
 
 /** O número bateu o teto do dia: `n` disparos cabem, o seguinte é vetado. */
@@ -595,6 +606,7 @@ beforeEach(async () => {
   enviados = 0;
   corpos = [];
   ordens = [];
+  marcas = [];
   ultimaFita = [];
   for (const t of [
     "agent_case_events",
@@ -2069,15 +2081,105 @@ describe("how a reply turn leaves the customer", () => {
     expect(await passou(CONV)).toBe(false);
   });
 
-  it("whether an answer is still owed is asked in the live reply only, and may be left out", async () => {
+  it("whether an answer is still owed is asked wherever one is, and the model has to say it", async () => {
+    const obrigatorios = () =>
+      (JSON.parse(oferecidas[0]!) as Array<{ name: string; inputSchema: { required?: string[] } }>).find((t) => t.name === "send_message")!
+        .inputSchema.required;
     await responder();
-    const [aoVivo] = oferecidas;
-    expect(aoVivo).toContain("ainda_falta_responder");
-    const envio = (JSON.parse(aoVivo!) as Array<{ name: string; inputSchema: { required?: string[] } }>).find((t) => t.name === "send_message");
-    expect(envio!.inputSchema.required).not.toContain("ainda_falta_responder");
+    expect(obrigatorios()).toContain("ainda_falta_responder");
+    await retomar({}, { promised_at: new Date().toISOString() });
+    expect(obrigatorios()).toContain("ainda_falta_responder");
     await retomar();
     expect(oferecidas.length).toBeGreaterThan(0);
     expect(oferecidas.join()).not.toContain("ainda_falta_responder");
+  });
+
+  const declara = (body: string, ainda_falta_responder: unknown) => chamar("send_message", { body, ainda_falta_responder });
+  const dizerSemDeclarar = (body: string) => declara(body, undefined);
+  const passagens = async () => (await avisos()).filter((a) => a.kind === "handoff");
+  const NINGUEM_LE = "Kollegani palaa asiaan tänään.";
+
+  it.each([
+    ["pt-PT", dizer("Daqui não consigo ver o stock. Vou passar o seu pedido a alguém da equipa, que lhe responde.")],
+    ["en", dizer("I can't see stock from here. I'm passing this to a member of our team, who will check and reply to you.")],
+    ["es", dizer("Desde aquí no veo el stock. Voy a pasar tu consulta a alguien del equipo para que te responda.")],
+    ["fr", dizer("Je n'ai pas accès au stock d'ici. Je transmets votre demande à un membre de l'équipe, qui vous répondra.")],
+    ["tr", dizer("Talebinizi ekibimize iletiyorum, size dönecekler.")],
+    ["zh", dizer("我帮您转接人工客服。")],
+    ["a language nobody here reads, but the model says it", declara(NINGUEM_LE, "uma_pessoa")],
+  ])("%s: a promise of a person nobody called never leaves, and a person gets the conversation", async (_lingua, promete) => {
+    const { erro } = await responder({ passos: [promete, texto("ok"), texto("ok")] });
+    expect(erro).toBeNull();
+    expect(resultados()).toContain("handoff_promise_without_handoff");
+    expect(await passou(CONV)).toBe(true);
+    expect(await passagens()).toHaveLength(1);
+    // Only the notice of the handover.
+    expect(ordens).toEqual([0]);
+  });
+
+  // No list has these. What the model says about its own message decides, and if it does not say, a
+  // person is told. The lists may only add to that.
+  const INVENTADAS = [
+    ["pt-PT", "O Rui há de tirar-lhe essa teima."],
+    ["pt-BR", "A Bia já já te dá um alô sobre isso."],
+    ["en", "Rui knows the bikes inside out, expect a shout."],
+    ["es", "Rui te saca de dudas en un periquete."],
+    ["fr", "Rui saura vous éclairer là-dessus."],
+    ["tr", "Bu işin ustası Rui, gerisi onda."],
+    ["zh", "这事儿Rui最拿手，包在他身上。"],
+  ] as const;
+
+  it.each(INVENTADAS)("%s, in words nobody listed: not a promise that is lost", async (_lingua, frase) => {
+    expect({ pessoa: detectHumanPromise(frase), espera: soPedeParaEsperar(frase) }).toEqual({ pessoa: false, espera: false });
+    // Said by the model: it does not leave.
+    await responder({ passos: [declara(frase, "uma_pessoa"), texto("ok"), texto("ok")] });
+    expect(corpos).not.toContain(frase);
+    expect(await passagens()).toHaveLength(1);
+  });
+
+  it.each(INVENTADAS)("%s, and the model does not say what it is: it goes back once, and then a person is told", async (_lingua, frase) => {
+    const calado = dizerSemDeclarar(frase);
+    await responder({ passos: [calado, texto("ok"), texto("ok")] });
+    expect(resultados()).toContain("falta_declarar");
+    expect(corpos).not.toContain(frase);
+    expect(await passagens()).toHaveLength(1);
+  });
+
+  it.each([
+    ["nao", undefined],
+    ["pergunto_ao_cliente", "convite"],
+    ["eu_neste_turno", "so_espera"],
+  ])("what the model says of its message (%s) stays with it", async (valor, marca) => {
+    await responder({ passos: [declara("Vuosimaksu on 100 euroa.", valor), texto("ok"), texto("ok")] });
+    expect(marcas[0]).toBe(marca);
+  });
+
+  it("a model that insists on not saying it does not lose its message, and a person is told", async () => {
+    const [, frase] = INVENTADAS[0];
+    await responder({ passos: [dizerSemDeclarar(frase), dizerSemDeclarar(frase), texto("ok"), texto("ok")] });
+    expect(corpos[0]).toBe(frase);
+    expect(await passagens()).toHaveLength(1);
+  });
+
+  it("the promise that the model then keeps reaches the customer once, in its own words", async () => {
+    await responder({ passos: [declara(NINGUEM_LE, "uma_pessoa"), PASSAR, texto("ok")] });
+    expect(corpos).toEqual([NINGUEM_LE]);
+    expect(await passagens()).toHaveLength(1);
+  });
+
+  it.each(["eu_neste_turno", true])("the model says that it still has to answer (%s): it is asked to, in the same turn", async (valor) => {
+    await responder({ passos: [declara("Tarkistan asian.", valor), texto("ok"), declara("Vuosimaksu on 100 euroa.", "nao"), texto("ok")] });
+    expect(corpos).toEqual(["Tarkistan asian.", "Vuosimaksu on 100 euroa."]);
+    expect(await passou(CONV)).toBe(false);
+  });
+
+  it("an answer promised for later, with the return scheduled, is not asked for now", async () => {
+    const agendar = chamar("schedule_followup", {
+      reason: "confirmar o preço", promised_at: "2026-09-04T19:30:00.000Z", promise: "Confirmo o preço.",
+    });
+    await responder({ knobs: { followup: FOLLOWUP }, passos: [dizer("Vou confirmar o preço com calma."), agendar, texto("ok"), enviar()] });
+    expect(corpos).toEqual(["Vou confirmar o preço com calma."]);
+    expect(await passou(CONV)).toBe(false);
   });
 
   it("\"one moment\" and nothing after it, even when asked, reaches a person", async () => {

@@ -89,7 +89,7 @@ const chamar = (toolName: string, input: Record<string, unknown>) => ({
   usage: USO,
   warnings: [],
 });
-const enviarFinal = (body: string) => chamar("send_message", { body, encerra_turno: true });
+const enviarFinal = (body: string) => chamar("send_message", { ainda_falta_responder: "nao", body, encerra_turno: true });
 
 type Resposta = ReturnType<typeof texto> | ReturnType<typeof chamar>;
 
@@ -358,7 +358,7 @@ describe("knob 'on' — a TRAVA: envio que anuncia ação que falta não para o 
     // e é a mensagem neutra do passo 2 que ele marca como final.
     await turno(
       [
-        chamar("send_message", { body: "Vou chamar alguém da equipe para te atender (caso ii-b)." }),
+        chamar("send_message", { ainda_falta_responder: "nao", body: "Vou chamar alguém da equipe para te atender (caso ii-b)." }),
         enviarFinal("Enquanto isso, me conta o número do seu pedido?"),
         chamar("request_human_handoff", {
           motivo_codigo: "requested_human",

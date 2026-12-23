@@ -271,6 +271,23 @@ describe("what counts as an answer", () => {
     expect(await estado(2)).toEqual(PASSADA);
   });
 
+  it("\"I will tell you tomorrow\" is enough while the return it promised is scheduled", async () => {
+    for (const n of [1, 2, 3]) {
+      await cliente(n);
+      const job = await trabalho(n);
+      await envia(n, job, "Vou confirmar e amanhã digo-lhe.", 5, { so_espera: true });
+      if (n > 1)
+        await q(
+          `insert into cron_jobs (organization_id, contact_id, kind, job_kind, payload, next_run_at, cancelled_at)
+           values ($1,$2,'at','followup_turn','{"promised_at":"2099-01-01T10:00:00Z"}', '2099-01-01T10:00:00Z', case when $3 then now() end)`,
+          [ORG, contato(n), n === 3]);
+      await fecha(job);
+    }
+    expect(await estado(1)).toEqual(PASSADA);
+    expect(await estado(2)).toEqual(NADA);
+    expect(await estado(3)).toEqual(PASSADA);
+  });
+
   it("a reply cut by the limit before its last part is not an answer", async () => {
     const { CODIGO_DO_TETO_DE_RESPOSTAS } = await import("@/lib/agent-engine/agent/teto-de-respostas");
     await cliente(1);
@@ -298,6 +315,18 @@ describe("what counts as an answer", () => {
       const antes = await trabalho(n, { ha: 19, marcado: false });
       await envia(n, antes, nossa, 18);
       await diz(n, "Obrigado!", 5);
+      await fecha(await trabalho(n, { ha: 4 }));
+    }
+    expect(await estado(1)).toEqual(NADA);
+    expect(await estado(2)).toEqual(PASSADA);
+  });
+
+  it("a thank-you to something we asked, in words nobody listed, is not a goodbye", async () => {
+    for (const [n, metadata] of [[1, {}], [2, { convite: true }]] as const) {
+      await cliente(n, "Olá", 20);
+      const antes = await trabalho(n, { ha: 19, marcado: false });
+      await envia(n, antes, "Fica então para sábado às dez, a seu gosto.", 18, metadata);
+      await diz(n, "Obrigada", 5);
       await fecha(await trabalho(n, { ha: 4 }));
     }
     expect(await estado(1)).toEqual(NADA);

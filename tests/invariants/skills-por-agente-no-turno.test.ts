@@ -96,7 +96,7 @@ function deps(prompts: string[]) {
                 type: "tool-call" as const,
                 toolCallId: randomUUID(),
                 toolName: "send_message",
-                input: JSON.stringify({ body: "Claro, vamos ver isso." }),
+                input: JSON.stringify({ ainda_falta_responder: "nao", body: "Claro, vamos ver isso." }),
               },
             ],
         finishReason: { unified: enviou ? ("stop" as const) : ("tool-calls" as const), raw: undefined },

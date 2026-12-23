@@ -341,9 +341,10 @@ describe("Sugerir resposta propõe quando o agente automático calaria (#3281)",
     const promptsTurno: string[] = [];
     const chamadasAutomaticas: string[] = [];
     const enviados = await turnoAutomatico(f, promptsTurno, chamadasAutomaticas);
-    // O controle precisa alcançar o modelo: primeiro turno + uma correção
-    // canônica. Silêncio por early-return não prova preservação do automático.
-    expect(chamadasAutomaticas).toHaveLength(2);
+    // O controle precisa alcançar o modelo: silêncio por early-return não prova
+    // preservação do automático. One call and no request to answer: the draft from
+    // the first part waits for approval, so a person already has this message.
+    expect(chamadasAutomaticas).toHaveLength(1);
     expect(enviados, "o turno automático passou a falar sozinho").toEqual([]);
     expect(
       promptsTurno.some((p) => p.includes(MARCA_DO_PEDIDO)),

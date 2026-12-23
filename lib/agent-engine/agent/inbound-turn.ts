@@ -367,6 +367,8 @@ import {
   DECISAO_EXPLICITA_DA_CORRECAO,
   PASSOS_DA_CORRECAO,
   criarEncerramentoSemResposta,
+  type AindaFaltaResponder,
+  FALTA_DECLARAR,
   CAMPO_AINDA_FALTA_RESPONDER,
   correcaoAoVivo,
   correcaoTerminouSemDecisao,
@@ -427,6 +429,7 @@ import { corposEnviadosDesdeUltimaInbound } from './memoria-envio';
 import { emitAgentActivityForContact } from '@/lib/leads/agent-activity';
 import { aplicaDestinoDaIntencao, funisDeProdutoDoRoteador } from './destino-da-intencao';
 import { soPedeParaEsperar } from './cortesia';
+import { detectHumanPromise } from '../guardrails/human-promise';
 import { carimbarForaPorConfiguracao, carimbarSaltadoPelaPausa, precisaDePessoa, reservarCorrecao } from './fecho-do-turno';
 import { passarConversaPorFalha } from './passagem-por-falha';
 import {
@@ -5038,8 +5041,10 @@ async function executarTurnoDoAgente(
   let falhaPermanenteNoTurno = false;
   // The routing question is sent outside `outcomes`.
   let roteiroEnviou = false;
-  // The last message that left only asked the customer to wait: the answer is still owed.
+  // The last message that left promises the answer: it is still owed, unless its return is scheduled.
   let ultimaSoEspera = false;
+  let devolvidaPorDeclarar = false;
+  const soEspera = (): boolean => ultimaSoEspera && !estadoDoTurno.followupAgendadoNesteTurno;
   let detalheDoTurnoMudo: string | null = null;
   const alvoDoFecho = () => ({
     organizationId: tenantId,
@@ -5048,7 +5053,7 @@ async function executarTurnoDoAgente(
     jobId: liveJob().id,
   });
   const semResposta = (): boolean =>
-    ultimaSoEspera || !outcomes.some((o) => o.kind === 'sent' || o.kind === 'already_sent' || o.kind === 'queued');
+    soEspera() || !outcomes.some((o) => o.kind === 'sent' || o.kind === 'already_sent' || o.kind === 'queued');
   if (!preview && input.tracoDoTurno !== undefined) {
     input.tracoDoTurno.resposta = {
       respondeu: () => roteiroEnviou || !semResposta(),
@@ -5633,12 +5638,12 @@ async function executarTurnoDoAgente(
         // Recusa definitiva já neste turno: nem chama a cadeia (ver a declaração da flag).
         if (falhaPermanenteNoTurno) return { ok: false, error: ERRO_DA_FALHA_PERMANENTE };
         if (turnoDescartado) return erroDoTurnoDescartado();
-        // One physical message at a time: the last one says whether the customer has their answer.
-        const marcaDoEnvio = (texto: string): { marca?: 'so_espera' } => {
-          ultimaSoEspera =
-            (soDaProducao as { ainda_falta_responder?: boolean }).ainda_falta_responder === true || soPedeParaEsperar(texto);
-          return ultimaSoEspera ? { marca: 'so_espera' } : {};
-        };
+        // Undefined where nobody is owed an answer: the field is not offered there.
+        const aindaFalta = (soDaProducao as { ainda_falta_responder?: AindaFaltaResponder }).ainda_falta_responder;
+        if (aindaFalta === 'por_dizer' && !devolvidaPorDeclarar) {
+          devolvidaPorDeclarar = true;
+          return { ok: false, error: FALTA_DECLARAR };
+        }
         // ─── A CITAÇÃO (#4880, ponto 2) ──────────────────────────────────────
         // Resolvida AQUI, antes da cadeia e fora do lock do número (a leitura é
         // banco, não canal). Nada de envio é reimplementado: o id da linha
@@ -6053,6 +6058,21 @@ async function executarTurnoDoAgente(
             agentConfig?.casesEnabled === true
               ? await hasOpenCaseForContact(pool, tenantId, input.conversationId)
               : false;
+          // One physical message at a time: the last one says whether the customer has their answer, and
+          // the turn's closing reads it from there. The text is read whole, not in the pieces it is sent
+          // in, and only to doubt an answer. An open case keeps a promise of a person; a handover does
+          // too, and the closing finds it by itself.
+          const marcaDoEnvio = (temTexto = true): { marca?: 'so_espera' | 'convite' } => {
+            const prometePessoa =
+              aindaFalta === 'uma_pessoa' || (temTexto && detectHumanPromise(corpoDoModelo, agentConfig?.handoffKeywords));
+            ultimaSoEspera =
+              aindaFalta === 'eu_neste_turno' ||
+              aindaFalta === 'por_dizer' ||
+              (prometePessoa
+                ? !hasOpenCase && !estadoDoTurno.openedCaseThisTurn
+                : temTexto && soPedeParaEsperar(corpoDoModelo));
+            return ultimaSoEspera ? { marca: 'so_espera' } : aindaFalta === 'pergunto_ao_cliente' ? { marca: 'convite' } : {};
+          };
           // Voz (Fase 6b): o TEXTO do turno sai como UMA nota de voz, nunca
           // bolhas — uma nota de voz é uma mensagem física só. Entra no lugar de
           // `sendInBubbles` e não antes da saída configurável nem das fotos: o
@@ -6090,7 +6110,7 @@ async function executarTurnoDoAgente(
                 // hash de idempotência do ledger (ver o comentário de
                 // `SendMessageInput.voz` em send-message.ts).
                 body: falado,
-                ...marcaDoEnvio(texto),
+                ...marcaDoEnvio(),
                 // #4880 (ponto 2) — a nota de voz é a primeira (e única)
                 // mensagem física deste envio quando o turno fala: ela leva o
                 // fio da citação, como o texto levaria.
@@ -6176,6 +6196,7 @@ async function executarTurnoDoAgente(
             // passou: com casos desligados, a promessa explícita de passagem saía
             // sem a chamada que a cumpre e o cliente ficava esperando.
             handoffFeitoNesteTurno: passouParaAEquipe,
+            declaraPessoa: aindaFalta === 'uma_pessoa',
             // Nome(s) próprio(s) que o prompt do tenant usa pra retaguarda humana (ex.:
             // "Fulano") — o mesmo vocabulário que `matchesHandoffKeyword` já usa do lado
             // do CLIENTE, agora somado ao alvo genérico do `casePromiseGate` do lado do
@@ -6347,7 +6368,7 @@ async function executarTurnoDoAgente(
                   conversationId: input.conversationId,
                   body: corpo,
                   ...(media ? { media } : {}),
-                  ...marcaDoEnvio(media ? '' : corpo),
+                  ...marcaDoEnvio(!media),
                   // #4880 (ponto 2) — só a PRIMEIRA bolha do envio leva a
                   // citação: um `send_message` fatiado em três não precisa de
                   // três fios apontando para a mesma mensagem. `seq` já avançou
@@ -7304,6 +7325,9 @@ async function executarTurnoDoAgente(
   // schema e o laço de sempre. Com o knob em 'off' nada aqui muda o prefixo.
   const modoDaParada: ModoDaParada = deps.knobs.paradaAposEnvioFinal ?? 'off';
   const paradaElegivel = !preview && job?.kind === 'inbound_turn';
+  // The turns that `fecharTurno` closes: a reply, a case's answer, and a return that was promised.
+  const respostaDevida =
+    !preview && job !== null && (eTurnoDeResposta(job) || (job.kind === 'followup_turn' && 'promised_at' in Object(job.payload)));
   // O schema do envio se COMPÕE: o base, + `falar` só no `agente_decide` (#4228),
   // + `encerra_turno` só com a parada. Partir do base em cada extend apagaria o
   // outro campo; sem nenhum dos dois, o prefixo é o de sempre.
@@ -7313,7 +7337,7 @@ async function executarTurnoDoAgente(
       inputSchema: AGENT_TOOL_DEFS.send_message.inputSchema.extend({
         ...(vozParaEsteTurno?.agenteDecide === true ? CAMPO_FALAR : {}),
         ...(modoDaParada !== 'off' && paradaElegivel ? CAMPO_ENCERRA_TURNO : {}),
-        ...(paradaElegivel ? CAMPO_AINDA_FALTA_RESPONDER : {}),
+        ...(respostaDevida ? CAMPO_AINDA_FALTA_RESPONDER : {}),
       }),
     };
   }
@@ -8456,7 +8480,7 @@ async function executarTurnoDoAgente(
             tentativasDeEnvio,
             vetoIrrevogavel,
             enviadas: outcomes.length,
-            soEspera: ultimaSoEspera,
+            soEspera: soEspera(),
             turnoDescartado,
             passouParaAEquipe,
             capDeEnvio: capDeEnvioAtingido(),
@@ -8475,7 +8499,7 @@ async function executarTurnoDoAgente(
           ? `${INSTRUCAO_DO_PEDIDO_HUMANO} ${DECISAO_EXPLICITA_DA_CORRECAO}`
           : preview
             ? CORRECAO_DO_TURNO_MUDO
-            : correcaoAoVivo(ultimaSoEspera),
+            : correcaoAoVivo(soEspera()),
       };
       const tentativasAntesDaCorrecao = tentativasDeEnvio;
       const encerramentoSemResposta = criarEncerramentoSemResposta(
@@ -8585,7 +8609,7 @@ async function executarTurnoDoAgente(
       !preview &&
       // Só turno que RESPONDE ao cliente: retomada (followup) cortada não é "cliente sem resposta".
       eTurnoDeResposta(liveJob()) &&
-      ((outcomes.length === 0 && seq === 0) || ultimaSoEspera) &&
+      ((outcomes.length === 0 && seq === 0) || soEspera()) &&
       !vetoIrrevogavel &&
       !turnoDescartado &&
       !passouParaAEquipe &&

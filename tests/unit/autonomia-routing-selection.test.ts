@@ -83,6 +83,8 @@ function setup(a: PublishedAgentConfig, b: PublishedAgentConfig, sticky: boolean
       expect(values.slice(0, 2)).toEqual([ids.org, ids.conversation]);
       return { rows: [] };
     }
+    // The turn the pause skipped is stamped on its own job.
+    if (sql.includes('saltado_pela_pausa')) return { rows: [] };
     expect(values).toEqual([ids.org, ids.conversation]);
     return { rows: [{ active_ai_agent_id: sticky ? 'A' : null, active_intent: sticky ? 'vendas' : null,
       body: 'Agora preciso de suporte técnico' }] };
