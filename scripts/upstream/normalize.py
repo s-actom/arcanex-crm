@@ -248,7 +248,7 @@ def normalize(repo, commit, manifest):
         return path.rstrip("/") in target or path.rstrip("/") in folders
 
     counts = {rule.id: 0 for rule in rules}
-    counts["unlink-pruned"] = 0
+    counts["unlink-pruned"] = counts["unchain-pruned"] = 0
     files = {}
     for path, (mode, sha) in target.items():
         data = body.get(sha)
@@ -259,6 +259,11 @@ def normalize(repo, commit, manifest):
         if not verbatim.search(path):
             lowered = text.lower()
             allowed = next((ids for find, ids in restricted if find.search(path)), None)
+            if path == "package.json":
+                # Before the rules: `prune` speaks of origin paths.
+                text, n = unchain_pruned(text, prune.search)
+                counts["unchain-pruned"] += n
+                lowered = text.lower()
             text, held = unmapped.hide(text, lowered)
             for rule in rules:
                 if rule.applies(path, lowered) and (allowed is None or rule.id in allowed):
@@ -291,6 +296,17 @@ def find_residue(files, spec, known):
             if find.search(line) and not any(p.search(path) and l.search(line) for p, l in allow):
                 left.append((path, f"origin brand left on line {number}"))
     return left
+
+
+CHAINED_TEST = re.compile(r' && bash ([\w./-]+\.sh)(?= &&|")')
+
+
+def unchain_pruned(text, pruned):
+    """A script that names a test this product does not carry would stop at it. Returns (text, how many)."""
+    dropped = [m.group(0) for m in CHAINED_TEST.finditer(text) if pruned(m.group(1))]
+    for step in dropped:
+        text = text.replace(step, "", 1)
+    return text, len(dropped)
 
 
 IMPORT = re.compile(r"""\b(?:from|import|require)\b[\s(]*["']((?:@|\.\.?)/[^"'\n]+)["']""")
