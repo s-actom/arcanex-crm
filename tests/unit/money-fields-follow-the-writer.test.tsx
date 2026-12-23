@@ -71,7 +71,7 @@ function ProposalLine({ sent }: { sent: (cents: number | null) => void }) {
 interface Field {
   name: string;
   screen: ReactElement;
-  open?: (idioma: Idioma) => void | Promise<void>;
+  open?: (idioma: Idioma) => unknown;
   input: () => HTMLInputElement;
   save: (idioma: Idioma) => void;
   /** The cents that left the screen, or undefined while nothing left. */
@@ -185,7 +185,7 @@ const CASES = FIELDS.flatMap((field) => IDIOMAS.map((idioma) => [field.name, idi
 describe("each money field follows its writer", () => {
   it.each(CASES)("%s, in %s: thousands are thousands", async (_name, idioma, field) => {
     await show(field, idioma);
-    write(field.input(), idioma === "en" || idioma === "zh-CN" ? "15,000" : "15.000");
+    write(field.input(), idioma === "en" ? "15,000" : "15.000");
     expect(screen.queryByRole("alert")).toBeNull();
     field.save(idioma);
     await waitFor(() => expect(field.sent()).toBe(1500000));

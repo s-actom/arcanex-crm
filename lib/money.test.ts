@@ -13,7 +13,7 @@ import {
   lerPrecoSolto,
   exemploDeValor,
 } from "./money";
-import { IDIOMAS, type Idioma } from "./i18n/idiomas";
+import { IDIOMAS } from "./i18n/idiomas";
 
 describe("parseReaisToCents", () => {
   it("lê ponto como decimal quando o grupo final não é de milhar", () => {
@@ -152,7 +152,7 @@ describe("parseReaisToCents — o separador vem da MOEDA da organização (#3331
  */
 describe("parseReaisToCents — the writer's language", () => {
   const EVERY = IDIOMAS.flatMap((idioma) => MOEDAS_SERVIDAS.map((moeda) => [idioma, moeda] as const));
-  const COMMA_LANGUAGES: readonly Idioma[] = ["en", "zh-CN"];
+  const COMMA_LANGUAGES: readonly string[] = ["en", "zh-CN"];
   const COMMA_CURRENCIES: readonly string[] = ["USD", "MXN", "PEN"];
 
   it.each(EVERY)("%s in %s: what no convention reads in two ways", (idioma, moeda) => {

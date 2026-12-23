@@ -13,8 +13,8 @@ vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: vi.fn() })
 import { CardDeCobranca } from "@/components/admin/tenants/CardDeCobranca";
 
 const ORG = "17171717-0000-4000-8000-000000000001";
-const BASICO = { id: "plano-a", nome: "Básico", arquivado_em: null };
-const PRO = { id: "plano-b", nome: "Pro", arquivado_em: null };
+const BASICO = { id: "plano-a", nome: "Básico", moeda: "BRL", arquivado_em: null };
+const PRO = { id: "plano-b", nome: "Pro", moeda: "BRL", arquivado_em: null };
 const PAGANDO = {
   plano_id: BASICO.id, plano_agendado_id: PRO.id, estado: "ativa" as const, trial_ate: null, prazo_extra_ate: null,
   provedor: "stripe", proximo_vencimento: "2026-11-01T12:00:00Z", pagamento_manual_em: null,
