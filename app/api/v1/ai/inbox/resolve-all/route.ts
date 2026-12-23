@@ -39,6 +39,7 @@ import {
   veAvisosDeAdministracao,
 } from "@/lib/ai/inbox-destino";
 import { requireRole } from "@/lib/auth/require-role";
+import { escreveComoPlatformAdmin } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -71,7 +72,8 @@ export async function POST(): Promise<Response> {
     // Só o que ESTA pessoa vê: o aviso pessoal do colega (0689) não é dela para resolver.
     .or(avisoVisivelPara(authUser.id))
     .eq("status", "open");
-  if (!veAvisosDeAdministracao(org.role, authUser.is_platform_admin)) {
+  // Closing is a write: read-only platform support sees these notices and changes none.
+  if (!veAvisosDeAdministracao(org.role, escreveComoPlatformAdmin(authUser))) {
     alteracao = alteracao.or(SEM_AVISOS_DE_ADMINISTRACAO);
   }
   const { data, error } = await alteracao.select("id");

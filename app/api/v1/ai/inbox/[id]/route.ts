@@ -17,6 +17,7 @@ import {
   veAvisosDeAdministracao,
 } from "@/lib/ai/inbox-destino";
 import { requireRole } from "@/lib/auth/require-role";
+import { escreveComoPlatformAdmin } from "@/lib/auth/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 
@@ -64,7 +65,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     .eq("organization_id", org.orgId)
     // O aviso pessoal do colega (0689) não existe para quem não o vê: 404.
     .or(avisoVisivelPara(authUser.id));
-  if (!veAvisosDeAdministracao(org.role, authUser.is_platform_admin)) {
+  // Closing is a write: read-only platform support sees these notices and changes none.
+  if (!veAvisosDeAdministracao(org.role, escreveComoPlatformAdmin(authUser))) {
     alteracao = alteracao.or(SEM_AVISOS_DE_ADMINISTRACAO);
   }
   const { data, error } = await alteracao

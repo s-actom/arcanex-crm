@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const ORG = "org-1";
 type Linha = Record<string, unknown>;
-const estado = vi.hoisted(() => ({ papel: "agent", plataforma: false, linhas: [] as Record<string, unknown>[] }));
+const estado = vi.hoisted(() => ({ papel: "agent", plataforma: false, escopo: "full", linhas: [] as Record<string, unknown>[] }));
 
 function termo(l: Linha, t: string): boolean {
   const [col = "", ...resto] = t.split(".");
@@ -52,7 +52,7 @@ vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => n
 vi.mock("@/lib/auth/require-role", () => ({
   requireRole: async () => ({
     ok: true,
-    user: { id: "u1", idioma: "pt-BR", is_platform_admin: estado.plataforma },
+    user: { id: "u1", idioma: "pt-BR", is_platform_admin: estado.plataforma, platform_admin_scope: estado.plataforma ? estado.escopo : undefined },
     org: { orgId: "org-1", role: estado.papel },
   }),
 }));
@@ -79,6 +79,7 @@ const aviso = (n: number, ref_kind: string | null): Linha => ({
 beforeEach(() => {
   estado.papel = "agent";
   estado.plataforma = false;
+  estado.escopo = "full";
   estado.linhas = [aviso(1, "lgpd_request"), aviso(2, "lgpd_apagamento"), aviso(3, "conversation"), aviso(4, null)];
 });
 
@@ -114,6 +115,20 @@ describe("LGPD notices are for whoever administers the company", () => {
     estado.papel = papel;
     estado.plataforma = plataforma;
     expect((await lista()).abertos).toBe(4);
+    expect((await fechar(1)).status).toBe(200);
+  });
+
+  it("read-only platform support sees them and closes none, by id or in bulk", async () => {
+    estado.plataforma = true;
+    estado.escopo = "support_readonly";
+    expect((await lista()).abertos).toBe(4);
+    expect((await fechar(1)).status).toBe(404);
+    await resolverTodos();
+    expect(estado.linhas.map((l) => l.status)).toEqual(["open", "open", "resolved", "resolved"]);
+  });
+
+  it("read-only platform support who administers the company closes them by that role", async () => {
+    Object.assign(estado, { papel: "admin", plataforma: true, escopo: "support_readonly" });
     expect((await fechar(1)).status).toBe(200);
   });
 });
