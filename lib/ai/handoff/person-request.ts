@@ -11,7 +11,7 @@
  */
 import { asksForPersonInChinese } from "@/lib/ai/handoff/person-request-chinese";
 import { asksForPersonInTurkish } from "@/lib/ai/handoff/person-request-turkish";
-import { isAdvice, talkedAboutIn } from "@/lib/ai/handoff/said-in-passing";
+import { isAdvice, talkedAbout } from "@/lib/ai/handoff/said-in-passing";
 import {
   DONE_IN_PASSING,
   FORGIVEN_WORDS,
@@ -332,9 +332,8 @@ export function namesWithoutAsking(text: string, word: string): boolean {
   if (at === -1) return false;
   const words = splitWords(normalized);
   const readings = tagWords(words);
-  const isTalkedAbout = talkedAboutIn(normalized);
   for (; at !== -1; at = normalized.indexOf(wanted, at + 1)) {
-    const talkedAbout = isTalkedAbout(at, at + wanted.length);
+    const isTalkedAbout = talkedAbout(normalized, at, at + wanted.length);
     const doesNotAsk = readings.some((message, language) => {
       if (message === null) return false;
       const start = tagAt(message, words, at);
@@ -343,7 +342,7 @@ export function namesWithoutAsking(text: string, word: string): boolean {
       const onlyRefuses = ONLY_REFUSES[0].test(before) && ONLY_REFUSES[1].test(message.tags.slice(end, end + LOOK_BACK));
       return (
         NAMES_PERSON.test(message.tags.slice(start, end)) &&
-        (talkedAbout || ((onlyRefuses || !NONE_THERE.test(before)) && isRefused(message.tags, start, end, language)))
+        (isTalkedAbout || ((onlyRefuses || !NONE_THERE.test(before)) && isRefused(message.tags, start, end, language)))
       );
     });
     if (!doesNotAsk) return false;

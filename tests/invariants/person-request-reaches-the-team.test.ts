@@ -553,15 +553,19 @@ describe("the notice", () => {
     await expect(pool.query(jev, [ORG, NUMBERS.tool.conversation])).rejects.toMatchObject({ code: "23505" });
   });
 
-  // A case that waits for the customer tells the team to wait too, and rings no bell.
+  // A case that waits for the customer tells the team to wait too, and rings no bell. A closed one
+  // and one of another conversation have nothing to do with this wait.
   it.each([
-    ["awaiting_human", 0],
-    ["awaiting_lead", 1],
-  ])("with a case %s, the team gets %i notice(s) for a promise with no handover", async (status, expected) => {
+    ["awaiting_human", "in this conversation", 0],
+    ["awaiting_lead", "in this conversation", 1],
+    ["resolved", "in this conversation", 1],
+    ["awaiting_human", "in another conversation", 1],
+  ])("with a case %s %s, the team gets %i notice(s) for a promise with no handover", async (status, where, expected) => {
+    const { conversation } = NUMBERS[where === "in this conversation" ? "cases" : "tool"];
     await pool.query(
       `insert into agent_cases (organization_id, conversation_id, status, title, summary, blocker, opened_at)
        values ($1,$2,$3,'Liberar acesso','x','x', now() - interval '9 days')`,
-      [ORG, NUMBERS.cases.conversation, status],
+      [ORG, conversation, status],
     );
     await answer(phrases.missed, waiting, "cases");
     expect(sent.length).toBeGreaterThan(0);
