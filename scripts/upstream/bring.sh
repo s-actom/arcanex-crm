@@ -60,6 +60,12 @@ rc=0
 git -c merge.renameLimit=30000 -c merge.arcanex-catalogue.driver="python3 $tool/merge_catalog.py %O %A %B" \
   merge --no-ff --no-commit "$commit" || rc=$?
 [ -e "$(git rev-parse --git-path MERGE_HEAD)" ] || fail "the merge did not start (code $rc)"
+# A file the product owns keeps the product's version. A release adopted before the file was listed
+# still carries it in the vendor history, so the merge would delete it or ask a person about it.
+python3 -c 'import json, sys; print(*json.load(open(sys.argv[1]))["owned"], sep="\n")' "$tool/manifest.json" >"$work/owned"
+while IFS= read -r file; do
+  if git cat-file -e "HEAD:$file" 2>/dev/null; then git checkout -q HEAD -- "$file"; fi
+done <"$work/owned"
 catalogue=extensoes/catalogo.json
 if [ -n "$(git ls-files -u -- "$catalogue")" ]; then git checkout --theirs -- "$catalogue" && git add -- "$catalogue"; fi
 git diff --name-only --diff-filter=U -z | while IFS= read -r -d '' file; do
@@ -71,6 +77,8 @@ if [ -s "$work/pending" ]; then
 fi
 python3 "$tool/refresh.py" | while IFS= read -r file; do git add -- "$file"; done
 git commit -q -m "merge: upstream $label"
+# A new sentence arrives without English and nothing here can see it: the dictionary is TypeScript.
+echo "== list the sentences without English: pnpm tsx scripts/i18n/lotes-para-traduzir.ts --idioma en --tamanho 400 --saida <empty folder>"
 
 if [ -s "$work/pending" ]; then
   mkdir -p "$(dirname "$pending")"

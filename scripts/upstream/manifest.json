@@ -47,7 +47,10 @@
     ".github/dependabot.yml",
     ".github/ISSUE_TEMPLATE/bug_report.yml",
     ".github/ISSUE_TEMPLATE/config.yml",
-    ".github/ISSUE_TEMPLATE/feature_request.yml"
+    ".github/ISSUE_TEMPLATE/feature_request.yml",
+    "selfhost-kit/README.md",
+    "lib/recados/__fixtures__/assinado-de-teste.json",
+    "lib/recados/__fixtures__/chave-publica-de-teste.txt"
   ],
   "paths": [
     {
@@ -437,6 +440,23 @@
       "put": "Arcanex Voice"
     },
     {
+      "id": "voice-host",
+      "needs": [
+        "voice"
+      ],
+      "find": "`vps-desk[v]oice`",
+      "put": "a test server",
+      "only": "^docs/"
+    },
+    {
+      "id": "voice-lower",
+      "needs": [
+        "desk"
+      ],
+      "find": "desk[-_]?voice",
+      "put": "arcanex-voice"
+    },
+    {
       "id": "calendar-prefix",
       "needs": [
         "desk"
@@ -560,6 +580,24 @@
       "find": "desk[c]ommapp",
       "put": "arcaneapp",
       "only": "^supabase/migrations/(202612(0[89]|[123]\\d)|202[7-9]).*\\.sql$"
+    },
+    {
+      "id": "no-embedded-keys",
+      "needs": [
+        "chaves_embutidas"
+      ],
+      "find": "(CHAVES_EMBUTIDAS: readonly ChaveDeRecados\\[\\] = )\\[[\\s\\S]*?\\];",
+      "put": "\\1[];",
+      "only": "^lib/recados/chaves\\.ts$"
+    },
+    {
+      "id": "product-shell-tests",
+      "needs": [
+        "test:shell"
+      ],
+      "find": "(\"test:shell\": \"[^\"\\n]*)",
+      "put": "\\1 && bash tests/shell/nomes-legados-do-kit.test.sh && bash tests/shell/i18n-chaves.test.sh && bash tests/shell/upstream-bring.test.sh",
+      "only": "^package\\.json$"
     }
   ],
   "addresses": {
