@@ -64,7 +64,7 @@ describe("post-sale stages", () => {
   it("upgrade: the untouched funnel is marked, a changed one is not", () => {
     createOrg(4, "en");
     createOrg(5, "en");
-    sql(`update public.crm_stages set keeps_won=false where organization_id in ('${org(4)}','${org(5)}');
+    sql(`update public.crm_stages set keeps_won=null where organization_id in ('${org(4)}','${org(5)}');
          update public.crm_stages set name='Kitchen' where organization_id='${org(5)}' and slug='em_separacao';`);
     rerun();
     expect([marked(4), marked(5)]).toEqual(["4", "0"]);
@@ -72,7 +72,7 @@ describe("post-sale stages", () => {
 
   it("upgrade: a sale reopened by moving to fulfilment is restored without firing automations", () => {
     createOrg(6, "en");
-    sql(`update public.crm_stages set keeps_won=false where organization_id='${org(6)}';`);
+    sql(`update public.crm_stages set keeps_won=null where organization_id='${org(6)}';`);
     const advanced = newLead(6, 1);
     const reopened = newLead(6, 2);
     const reopenedThenShipped = newLead(6, 3);

@@ -44326,7 +44326,7 @@ begin
      and to_regprocedure('public.fn_guard_closed_sale_items()') is not null then
     drop trigger if exists trg_guard_closed_sale_items on public.sale_items;
     create trigger trg_guard_closed_sale_items
-      before insert or delete or update of sale_id, quantity, unit_price_cents, discount_cents, total_cents
+      before insert or delete or update of organization_id, sale_id, quantity, unit_price_cents, discount_cents, total_cents
       on public.sale_items
       for each row execute function public.fn_guard_closed_sale_items();
   end if;
@@ -99280,6 +99280,49 @@ notify pgrst, 'reload schema';
 -- Mirror of supabase/migrations/20261223090000_9810_fully_discounted_sale_books_nothing.sql.
 -- manifest: A fully discounted sale records no revenue (it used to book 1 cent to satisfy the positive-amount check), and the 1-cent entries already booked get a counter-entry.
 
+-- The trail of a data repair: one audit row per record with what was there and what is there now,
+-- and a line on the deal's timeline, in the company's language, saying what changed and why.
+create or replace function public.fn_repair_text(p_org uuid, p_code text)
+returns text language sql stable security definer set search_path = public, pg_temp as $f$
+  select coalesce(t.m ->> coalesce((select locale from public.organizations where id = p_org), 'pt-BR'), t.m ->> 'en')
+    from (values
+      ('zero_sale_entry', '{"pt-BR": "Correção: venda totalmente descontada", "pt-PT": "Correção: venda totalmente descontada", "en": "Correction: fully discounted sale", "es": "Corrección: venta totalmente descontada", "fr": "Correction : vente entièrement remisée", "tr": "Düzeltme: tamamı indirimli satış", "zh-CN": "更正：全额折扣的销售"}'::jsonb),
+      ('won_date', '{"pt-BR": "Data do ganho corrigida: era a data de uma perda anterior", "pt-PT": "Data do ganho corrigida: era a data de uma perda anterior", "en": "Won date corrected: it was the date of an earlier loss", "es": "Fecha de ganancia corregida: era la de una pérdida anterior", "fr": "Date du gain corrigée : c’était celle d’une perte antérieure", "tr": "Kazanım tarihi düzeltildi: önceki bir kaybın tarihiydi", "zh-CN": "已更正成交日期：原为此前流失的日期"}'::jsonb),
+      ('lost_date', '{"pt-BR": "Data da perda corrigida: era a data de um ganho anterior", "pt-PT": "Data da perda corrigida: era a data de um ganho anterior", "en": "Lost date corrected: it was the date of an earlier win", "es": "Fecha de pérdida corregida: era la de una ganancia anterior", "fr": "Date de la perte corrigée : c’était celle d’un gain antérieur", "tr": "Kayıp tarihi düzeltildi: önceki bir kazanımın tarihiydi", "zh-CN": "已更正流失日期：原为此前成交的日期"}'::jsonb),
+      ('loss_leftover', '{"pt-BR": "Motivo de uma perda anterior retirado desta venda ganha", "pt-PT": "Motivo de uma perda anterior retirado desta venda ganha", "en": "Reason of an earlier loss removed from this won sale", "es": "Motivo de una pérdida anterior retirado de esta venta ganada", "fr": "Motif d’une perte antérieure retiré de cette vente gagnée", "tr": "Önceki kaybın nedeni bu kazanılan satıştan kaldırıldı", "zh-CN": "已从该成交记录中移除此前的流失原因"}'::jsonb),
+      ('sale_restored', '{"pt-BR": "Venda reposta: uma mudança de etapa a tinha reaberto. Valor reposto", "pt-PT": "Venda reposta: uma mudança de etapa tinha-a reaberto. Valor reposto", "en": "Sale restored: a stage change had reopened it. Restored value", "es": "Venta restaurada: un cambio de etapa la había reabierto. Valor restaurado", "fr": "Vente rétablie : un changement d’étape l’avait rouverte. Valeur rétablie", "tr": "Satış geri yüklendi: bir aşama değişikliği onu yeniden açmıştı. Geri yüklenen değer", "zh-CN": "已恢复成交：阶段变更曾将其重新打开。恢复金额"}'::jsonb),
+      ('template_currency', '{"pt-BR": "Moeda da cobrança recorrente corrigida", "pt-PT": "Moeda da cobrança recorrente corrigida", "en": "Currency of the recurring charge corrected", "es": "Moneda del cobro recurrente corregida", "fr": "Devise de la facturation récurrente corrigée", "tr": "Yinelenen tahsilatın para birimi düzeltildi", "zh-CN": "已更正周期性收款的币种"}'::jsonb),
+      ('deal_currency', '{"pt-BR": "Moeda do negócio corrigida para a da proposta enviada", "pt-PT": "Moeda do negócio corrigida para a da proposta enviada", "en": "Deal currency corrected to the one of the sent proposal", "es": "Moneda del negocio corregida a la de la propuesta enviada", "fr": "Devise de l’affaire alignée sur la proposition envoyée", "tr": "Fırsatın para birimi gönderilen teklife göre düzeltildi", "zh-CN": "已将商机币种更正为已发送报价的币种"}'::jsonb),
+      ('proposal_terms', '{"pt-BR": "Prazo e pagamento recuperados da proposta anterior", "pt-PT": "Prazo e pagamento recuperados da proposta anterior", "en": "Delivery time and payment terms recovered from the previous proposal", "es": "Plazo y pago recuperados de la propuesta anterior", "fr": "Délai et paiement récupérés de la proposition précédente", "tr": "Teslim süresi ve ödeme koşulları önceki tekliften geri alındı", "zh-CN": "已从上一版报价恢复交期和付款条件"}'::jsonb),
+      ('foreign_line', '{"pt-BR": "Linha de outra empresa retirada de uma comanda", "pt-PT": "Linha de outra empresa retirada de uma comanda", "en": "Line of another company removed from a sale", "es": "Línea de otra empresa retirada de una venta", "fr": "Ligne d’une autre entreprise retirée d’une vente", "tr": "Başka şirkete ait satır satıştan kaldırıldı", "zh-CN": "已从销售单中移除其他公司的明细"}'::jsonb)
+    ) as t(code, m)
+   where t.code = p_code
+$f$;
+revoke execute on function public.fn_repair_text(uuid, text) from public, anon, authenticated;
+
+create or replace function public.fn_repair_trace(
+  p_org uuid, p_lead uuid, p_resource_type text, p_resource_id uuid,
+  p_code text, p_before jsonb, p_after jsonb, p_detail text default null
+) returns void language plpgsql security definer set search_path = public, pg_temp as $f$
+declare v_last timestamptz;
+begin
+  insert into public.api_audit_log (organization_id, action, resource_type, resource_id, bypassed_rls, metadata)
+  values (p_org, 'data.repaired', p_resource_type, p_resource_id, true,
+          jsonb_build_object('reason', p_code, 'before', p_before, 'after', p_after));
+  if p_lead is null then return; end if;
+  select last_activity_at into v_last from public.crm_leads where id = p_lead and organization_id = p_org;
+  if not found then return; end if;
+  -- `reason` is the sentence the timeline shows.
+  insert into public.crm_lead_activities
+    (organization_id, lead_id, source_module, source_id, type, actor_kind, reason, payload)
+  values (p_org, p_lead, 'system', p_resource_id, 'data_repaired', 'system',
+          concat_ws(': ', public.fn_repair_text(p_org, p_code), p_detail),
+          jsonb_build_object('repair', p_code, 'before', p_before, 'after', p_after));
+  -- A repair is not activity of the customer: the deal does not look touched today.
+  update public.crm_leads set last_activity_at = v_last where id = p_lead and organization_id = p_org;
+end $f$;
+revoke execute on function public.fn_repair_trace(uuid, uuid, text, uuid, text, jsonb, jsonb, text) from public, anon, authenticated;
+
 create or replace function public.fn_finalizar_comanda(
   p_org uuid,
   p_sale uuid,
@@ -99376,7 +99419,7 @@ begin
   end if;
 
   select coalesce(sum(total_cents), 0) into v_total
-    from public.sale_items where sale_id = p_sale;
+    from public.sale_items where sale_id = p_sale and organization_id = p_org;
   v_total := greatest(v_total - coalesce(v_sale.discount_cents, 0), 0);
 
   -- (1) a venda
@@ -99389,7 +99432,8 @@ begin
 
   -- (2) a comissão por item, com o percentual CONGELADO na inclusão
   for v_item in
-    select * from public.sale_items where sale_id = p_sale and attendant_user_id is not null
+    select * from public.sale_items
+     where sale_id = p_sale and organization_id = p_org and attendant_user_id is not null
   loop
     insert into public.commissions
       (organization_id, sale_item_id, attendant_user_id, percent, amount_cents)
@@ -99538,23 +99582,31 @@ grant execute on function public.fn_estornar_comanda(uuid, uuid, text) to authen
 -- Existing rows: a 'sale' entry of 1 cent on a sale whose total is zero never was money.
 -- Paid entries are immutable and nothing is deleted, so it gets a counter-entry on the same day.
 do $repair$
-declare v_rows integer;
+declare r record; v_rows integer := 0; v_new uuid;
 begin
   if to_regclass('public.sales') is null or to_regclass('public.financial_entries') is null then
     return;
   end if;
-  insert into public.financial_entries
-    (organization_id, account_id, account_plan_id, sale_id, direction, amount_cents,
-     currency, description, entry_date, status, paid_at, origin, reverses_entry_id)
-  select e.organization_id, e.account_id, e.account_plan_id, e.sale_id, 'out', e.amount_cents,
-         e.currency, format('Correction: fully discounted sale #%s', s.number),
-         e.entry_date, 'paid', now(), 'reversal', e.id
-    from public.financial_entries e
-    join public.sales s on s.id = e.sale_id and s.organization_id = e.organization_id
-   where e.origin = 'sale' and e.direction = 'in' and e.amount_cents = 1 and s.total_cents = 0
-     and not exists (select 1 from public.financial_entries r where r.reverses_entry_id = e.id);
-  get diagnostics v_rows = row_count;
-  raise notice '9810: % one-cent entries counter-booked', v_rows;
+  for r in
+    select e.*, s.number as sale_number
+      from public.financial_entries e
+      join public.sales s on s.id = e.sale_id and s.organization_id = e.organization_id
+     where e.origin = 'sale' and e.direction = 'in' and e.amount_cents = 1 and s.total_cents = 0
+       and not exists (select 1 from public.financial_entries x where x.reverses_entry_id = e.id)
+  loop
+    insert into public.financial_entries
+      (organization_id, account_id, account_plan_id, sale_id, direction, amount_cents,
+       currency, description, entry_date, status, paid_at, origin, reverses_entry_id)
+    values (r.organization_id, r.account_id, r.account_plan_id, r.sale_id, 'out', r.amount_cents,
+       r.currency, format('%s #%s', public.fn_repair_text(r.organization_id, 'zero_sale_entry'), r.sale_number),
+       r.entry_date, 'paid', now(), 'reversal', r.id)
+    returning id into v_new;
+    perform public.fn_repair_trace(r.organization_id, null, 'financial_entry', r.id, 'zero_sale_entry',
+      jsonb_build_object('amount_cents', r.amount_cents, 'counter_entry', null),
+      jsonb_build_object('amount_cents', r.amount_cents, 'counter_entry', v_new));
+    v_rows := v_rows + 1;
+  end loop;
+  if v_rows > 0 then raise warning '9810: % one-cent entries counter-booked', v_rows; end if;
 end
 $repair$;
 
@@ -99567,31 +99619,70 @@ $repair$;
 create or replace function public.fn_guard_closed_sale_items()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $f$
 declare
-  v_row record;
+  v_api boolean := coalesce(current_setting('role', true), 'none') in ('authenticated', 'service_role');
+  v_sale uuid;
+  v_org uuid;
   v_status text;
 begin
-  if tg_op = 'DELETE' then v_row := old; else v_row := new; end if;
-  if coalesce(current_setting('role', true), 'none') not in ('authenticated', 'service_role') then
-    return v_row;
+  -- A line and its sale belong to the same company, whoever writes.
+  if tg_op <> 'DELETE' then
+    select organization_id into v_org from public.sales where id = new.sale_id;
+    if found and v_org <> new.organization_id then
+      raise exception 'sale_of_other_organization' using errcode = '42501';
+    end if;
   end if;
-  -- Removing a whole organization cascades here while its sales may still exist.
-  if tg_op = 'DELETE'
-     and not exists (select 1 from public.organizations where id = v_row.organization_id) then
-    return v_row;
+  if v_api then
+    -- Removing a whole organization cascades here while its sales may still exist.
+    if tg_op = 'DELETE'
+       and not exists (select 1 from public.organizations where id = old.organization_id) then
+      return old;
+    end if;
+    -- The sale the line leaves and the sale it lands on are both checked.
+    for v_sale in
+      select distinct x from unnest(array[
+        case when tg_op <> 'INSERT' then old.sale_id end,
+        case when tg_op <> 'DELETE' then new.sale_id end]) as x
+       where x is not null order by x
+    loop
+      select status into v_status from public.sales where id = v_sale for share;
+      if found and v_status <> 'open' then
+        raise exception 'sale_not_open' using errcode = 'P0001';
+      end if;
+    end loop;
   end if;
-  select status into v_status from public.sales
-   where id = v_row.sale_id and organization_id = v_row.organization_id
-   for share;
-  if found and v_status <> 'open' then
-    raise exception 'sale_not_open' using errcode = 'P0001';
-  end if;
-  return v_row;
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
 end $f$;
 revoke execute on function public.fn_guard_closed_sale_items() from public, anon, authenticated;
 
 -- fn_financeiro_ligar_caixa_a_comanda(), which installs the trigger, is changed in its own
 -- block above: it holds a constraint, and a constraint lives in one block only.
 select public.fn_financeiro_ligar_caixa_a_comanda();
+
+-- Lines already written on the sale of another company. In a sale still open the line is removed,
+-- with the whole row kept in the audit log; a closed sale is history and is only counted.
+do $repair$
+declare r record; v_removed integer := 0; v_kept integer := 0;
+begin
+  if to_regclass('public.sale_items') is null or to_regclass('public.sales') is null then return; end if;
+  for r in
+    select i.id, i.organization_id, s.status, to_jsonb(i) as row_data
+      from public.sale_items i join public.sales s on s.id = i.sale_id
+     where s.organization_id <> i.organization_id
+  loop
+    if r.status = 'open' then
+      delete from public.sale_items where id = r.id;
+      perform public.fn_repair_trace(r.organization_id, null, 'sale_item', r.id, 'foreign_line', r.row_data, null);
+      v_removed := v_removed + 1;
+    else
+      v_kept := v_kept + 1;
+    end if;
+  end loop;
+  if v_removed + v_kept > 0 then
+    raise warning '9811: % lines of another company removed from open sales, % left in closed sales', v_removed, v_kept;
+  end if;
+end
+$repair$;
 
 -- ---- pac/dinheiro (migration 9812) ----
 -- Mirror of supabase/migrations/20261223090200_9812_outcome_change_redates_the_deal.sql.
@@ -99654,10 +99745,11 @@ alter table public.crm_leads add column if not exists lost_from_stage_id uuid;
 -- Its date is corrected only when the events prove it: `closed_at` still equals the moment of a
 -- recorded loss and a later win was recorded. Everything else keeps its date.
 do $repair$
-declare v_dated integer; v_cleared integer;
+declare r record; v_won integer := 0; v_lost integer := 0; v_cleared integer := 0; v_unproven integer;
 begin
-  with proof as (
-    select l.id, max(w.created_at) as won_at
+  -- Won after a loss, still carrying the date of the loss.
+  for r in
+    select l.id, l.organization_id, l.closed_at, max(w.created_at) as at
       from public.crm_leads l
       join public.event_log x on x.organization_id = l.organization_id and x.event_type = 'lead.lost'
        and x.payload->>'lead_id' = l.id::text and x.created_at = l.closed_at
@@ -99665,13 +99757,53 @@ begin
        and w.payload->>'lead_id' = l.id::text and w.created_at > x.created_at
      where l.status = 'won'
      group by l.id
-  )
-  update public.crm_leads l set closed_at = p.won_at from proof p where l.id = p.id;
-  get diagnostics v_dated = row_count;
-  update public.crm_leads set lost_reason = null, lost_from_stage_id = null
-   where status = 'won' and (lost_reason is not null or lost_from_stage_id is not null);
-  get diagnostics v_cleared = row_count;
-  raise notice '9812: % won deals re-dated, % loss leftovers cleared', v_dated, v_cleared;
+  loop
+    update public.crm_leads set closed_at = r.at where id = r.id;
+    perform public.fn_repair_trace(r.organization_id, r.id, 'crm_lead', r.id, 'won_date',
+      jsonb_build_object('closed_at', r.closed_at), jsonb_build_object('closed_at', r.at));
+    v_won := v_won + 1;
+  end loop;
+
+  -- Lost after a win, still carrying the date of the win.
+  for r in
+    select l.id, l.organization_id, l.closed_at, max(x.created_at) as at
+      from public.crm_leads l
+      join public.event_log w on w.organization_id = l.organization_id and w.event_type = 'lead.won'
+       and w.payload->>'lead_id' = l.id::text and w.created_at = l.closed_at
+      join public.event_log x on x.organization_id = l.organization_id and x.event_type = 'lead.lost'
+       and x.payload->>'lead_id' = l.id::text and x.created_at > w.created_at
+     where l.status = 'lost'
+     group by l.id
+  loop
+    update public.crm_leads set closed_at = r.at where id = r.id;
+    perform public.fn_repair_trace(r.organization_id, r.id, 'crm_lead', r.id, 'lost_date',
+      jsonb_build_object('closed_at', r.closed_at), jsonb_build_object('closed_at', r.at));
+    v_lost := v_lost + 1;
+  end loop;
+
+  -- What the events cannot prove stays as it is, and is counted.
+  select count(*) into v_unproven from public.crm_leads l
+   where l.status in ('won', 'lost') and l.closed_at < (
+     select max(e.created_at) from public.event_log e
+      where e.organization_id = l.organization_id and e.payload->>'lead_id' = l.id::text
+        and e.event_type = 'lead.' || l.status);
+
+  -- A won deal has no loss reason. The value removed stays on the timeline and in the audit log.
+  for r in
+    select id, organization_id, lost_reason, lost_from_stage_id from public.crm_leads
+     where status = 'won' and (lost_reason is not null or lost_from_stage_id is not null)
+  loop
+    update public.crm_leads set lost_reason = null, lost_from_stage_id = null where id = r.id;
+    perform public.fn_repair_trace(r.organization_id, r.id, 'crm_lead', r.id, 'loss_leftover',
+      jsonb_build_object('lost_reason', r.lost_reason, 'lost_from_stage_id', r.lost_from_stage_id),
+      jsonb_build_object('lost_reason', null, 'lost_from_stage_id', null), r.lost_reason);
+    v_cleared := v_cleared + 1;
+  end loop;
+
+  if v_won + v_lost + v_cleared + v_unproven > 0 then
+    raise warning '9812: % won and % lost dates corrected, % loss leftovers cleared, % dates older than the last outcome left unproven',
+      v_won, v_lost, v_cleared, v_unproven;
+  end if;
 end
 $repair$;
 
@@ -99679,9 +99811,9 @@ $repair$;
 -- Mirror of supabase/migrations/20261223090300_9813_post_sale_stages_keep_the_sale.sql.
 -- manifest: In the stock order funnel a paid sale stays won while it moves through processing, shipping, delivery and after-sales. New organizations get it, untouched stock funnels are upgraded, and sales reopened by that move (or by archiving a final stage) are restored.
 
-alter table public.crm_stages add column if not exists keeps_won boolean not null default false;
+alter table public.crm_stages add column if not exists keeps_won boolean;
 comment on column public.crm_stages.keeps_won is
-  'Post-sale stage: a deal that is already won stays won when it enters. Never wins an open deal.';
+  'Post-sale stage: a deal that is already won stays won when it enters. Never wins an open deal. NULL = never chosen.';
 
 create or replace function public.fn_crm_lead_close_on_stage() returns trigger
     language plpgsql
@@ -99738,6 +99870,66 @@ begin
   return new;
 end$$;
 
+-- Archiving a column: who goes where is decided here, over every deal in it, in one transaction.
+-- The stage row is locked first, so a move into the column waits; the deals are locked next, so
+-- an outcome recorded meanwhile is seen. Closed deals keep their status and date: a sale goes to
+-- the chosen destination only when that stage keeps the sale, otherwise to the won stage.
+create or replace function public.fn_arquivar_etapa(
+  p_org uuid, p_pipeline uuid, p_stage uuid, p_destination uuid, p_actor_kind text
+) returns jsonb language plpgsql set search_path = public, pg_temp as $f$
+declare
+  v_won uuid;
+  v_lost uuid;
+  v_moved jsonb := '[]'::jsonb;
+begin
+  perform 1 from public.crm_stages
+   where id = p_stage and organization_id = p_org and pipeline_id = p_pipeline for update;
+  if not found then raise exception 'stage_not_found' using errcode = 'P0001'; end if;
+  perform 1 from public.crm_leads where organization_id = p_org and stage_id = p_stage for update;
+
+  if exists (select 1 from public.crm_leads where organization_id = p_org and stage_id = p_stage) then
+    if not exists (select 1 from public.crm_stages
+       where id = p_destination and id <> p_stage and organization_id = p_org
+         and pipeline_id = p_pipeline and not is_archived) then
+      raise exception 'destination_required' using errcode = 'P0001';
+    end if;
+    select id into v_won from public.crm_stages where id = p_destination and keeps_won;
+    if v_won is null then
+      select id into v_won from public.crm_stages
+       where organization_id = p_org and pipeline_id = p_pipeline and is_won and not is_archived and id <> p_stage
+       order by position limit 1;
+    end if;
+    select id into v_lost from public.crm_stages
+     where organization_id = p_org and pipeline_id = p_pipeline and is_lost and not is_archived and id <> p_stage
+     order by position limit 1;
+    if v_won is null and exists (select 1 from public.crm_leads
+        where organization_id = p_org and stage_id = p_stage and status = 'won') then
+      raise exception 'no_won_stage' using errcode = 'P0001';
+    end if;
+    if v_lost is null and exists (select 1 from public.crm_leads
+        where organization_id = p_org and stage_id = p_stage and status = 'lost') then
+      raise exception 'no_lost_stage' using errcode = 'P0001';
+    end if;
+
+    with moved as (
+      update public.crm_leads
+         set stage_id = case status when 'won' then v_won when 'lost' then v_lost else p_destination end
+       where organization_id = p_org and stage_id = p_stage
+      returning id, contact_id, stage_id
+    )
+    select coalesce(jsonb_agg(jsonb_build_object('id', id, 'contact_id', contact_id, 'to', stage_id)), '[]'::jsonb)
+      into v_moved from moved;
+  end if;
+
+  update public.crm_stages
+     set is_archived = true, last_change_actor_kind = p_actor_kind, last_change_at = now()
+   where id = p_stage and organization_id = p_org and pipeline_id = p_pipeline;
+  if not found then raise exception 'stage_not_archived' using errcode = '42501'; end if;
+  return v_moved;
+end $f$;
+revoke execute on function public.fn_arquivar_etapa(uuid, uuid, uuid, uuid, text) from public, anon;
+grant execute on function public.fn_arquivar_etapa(uuid, uuid, uuid, uuid, text) to authenticated, service_role;
+
 -- A new organization: the funnel was seeded a moment ago, so the slugs are enough.
 -- The trigger name sorts after the funnel seed, which is what makes it run second.
 create or replace function public.fn_seed_post_sale_stages() returns trigger
@@ -99771,7 +99963,7 @@ with stock as (
 update public.crm_stages s set keeps_won = true
   from stock
  where s.pipeline_id = stock.id and s.slug in ('em_separacao', 'enviado', 'entregue', 'pos_venda')
-   and not s.keeps_won;
+   and s.keeps_won is null;
 
 -- Sales that were reopened without anyone reopening them. Proof, all required: the last outcome
 -- event is a reopening that follows a win, and the move the app recorded on the timeline right
@@ -99783,6 +99975,7 @@ declare
   r record;
   v_done integer := 0;
   v_won_stage uuid;
+  v_after record;
 begin
   for r in
     with outcome as (
@@ -99793,7 +99986,7 @@ begin
        where e.event_type in ('lead.won', 'lead.lost', 'lead.reopened')
       window w as (partition by e.organization_id, e.payload->>'lead_id' order by e.created_at)
     )
-    select l.id, l.organization_id, l.pipeline_id, re.prev_at as won_at,
+    select l.id, l.organization_id, l.pipeline_id, l.stage_id, l.closed_at, re.prev_at as won_at,
            (cur.keeps_won and src.is_won and dst.keeps_won) as post_sale
       from outcome re
       join public.crm_leads l
@@ -99831,12 +100024,18 @@ begin
       continue when v_won_stage is null;
       update public.crm_leads set stage_id = v_won_stage, closed_at = r.won_at where id = r.id;
     end if;
+    select status, stage_id, closed_at, value_cents, currency into v_after from public.crm_leads where id = r.id;
+    perform public.fn_repair_trace(r.organization_id, r.id, 'crm_lead', r.id, 'sale_restored',
+      jsonb_build_object('status', 'open', 'stage_id', r.stage_id, 'closed_at', r.closed_at),
+      jsonb_build_object('status', v_after.status, 'stage_id', v_after.stage_id, 'closed_at', v_after.closed_at,
+        'value_cents', v_after.value_cents, 'currency', v_after.currency),
+      concat_ws(' ', to_char(v_after.value_cents / 100.0, 'FM999999999990.00'), v_after.currency));
     update public.event_log set status = 'done', updated_at = now()
      where organization_id = r.organization_id and payload->>'lead_id' = r.id::text
        and event_type in ('lead.won', 'lead.stage_changed') and created_at = now() and status = 'pending';
     v_done := v_done + 1;
   end loop;
-  raise notice '9813: % reopened sales restored', v_done;
+  if v_done > 0 then raise warning '9813: % reopened sales restored', v_done; end if;
 end
 $repair$;
 
@@ -99845,65 +100044,95 @@ $repair$;
 -- manifest: Repairs rows left by three money defects, only where nobody touched them since: recurring templates and deal currencies written in the wrong currency, and untouched proposal revisions that lost delivery time and payment terms.
 
 -- Recurring template created by a win in the organization currency while the deal is in another.
--- 'BRL' deals are left out: it is also the column default, so it proves nothing.
+-- 'BRL' deals are left out: it is also the column default, so it proves nothing. The template must
+-- be provably untouched: no edit in the audit log, and name and day still the ones it was born with.
 do $repair$
-declare v_rows integer;
+declare r record; v_rows integer := 0;
 begin
   if to_regclass('public.recurring_entries') is null then return; end if;
-  update public.recurring_entries r set currency = l.currency
-    from public.crm_leads l, public.organizations o
-   where r.crm_lead_id = l.id and r.organization_id = l.organization_id and o.id = r.organization_id
-     and l.currency <> 'BRL' and r.currency = o.currency and r.currency <> l.currency
-     and r.amount_cents = l.recurring_value_cents and r.updated_at = r.created_at
-     and not exists (select 1 from public.financial_entries e where e.recurring_entry_id = r.id)
-     -- a deal relabelled after the win says nothing about the currency the template was born in
-     and not exists (
-       select 1 from public.crm_lead_activities a
-        where a.organization_id = l.organization_id and a.lead_id = l.id
-          and a.created_at > r.created_at and a.payload::text ~ '"currency"');
-  get diagnostics v_rows = row_count;
-  raise notice '9814: % recurring templates moved to the deal currency', v_rows;
+  for r in
+    select t.id, t.organization_id, l.id as lead_id, t.currency as old_currency, l.currency as new_currency
+      from public.recurring_entries t
+      join public.crm_leads l on l.id = t.crm_lead_id and l.organization_id = t.organization_id
+      join public.organizations o on o.id = t.organization_id
+     where l.currency <> 'BRL' and t.currency = o.currency and t.currency <> l.currency
+       and t.amount_cents = l.recurring_value_cents and t.updated_at = t.created_at
+       and (t.name = 'Recorrência do negócio' or t.name like 'Recorrência · %')
+       and t.day_of_month = extract(day from l.created_at)::int
+       and not exists (select 1 from public.financial_entries e where e.recurring_entry_id = t.id)
+       and not exists (
+         select 1 from public.api_audit_log g
+          where g.organization_id = t.organization_id and g.resource_id = t.id
+            and g.action like 'financeiro.catalogo%')
+       -- a deal relabelled after the win says nothing about the currency the template was born in
+       and not exists (
+         select 1 from public.crm_lead_activities a
+          where a.organization_id = l.organization_id and a.lead_id = l.id
+            and a.created_at > t.created_at and a.payload::text ~ '"currency"')
+  loop
+    update public.recurring_entries set currency = r.new_currency where id = r.id;
+    perform public.fn_repair_trace(r.organization_id, r.lead_id, 'recurring_entry', r.id, 'template_currency',
+      jsonb_build_object('currency', r.old_currency), jsonb_build_object('currency', r.new_currency),
+      r.old_currency || ' → ' || r.new_currency);
+    v_rows := v_rows + 1;
+  end loop;
+  if v_rows > 0 then raise warning '9814: % recurring templates moved to the deal currency', v_rows; end if;
 end
 $repair$;
 
 -- Deal that took the value of a sent proposal and kept its old currency.
 do $repair$
-declare v_rows integer;
+declare r record; v_rows integer := 0;
 begin
-  update public.crm_leads l set currency = p.moeda
-    from public.crm_proposals p
-    join public.crm_lead_activities a
-      on a.source_id = p.id and a.type = 'proposal_value_changed' and a.organization_id = p.organization_id
-   where p.lead_id = l.id and p.organization_id = l.organization_id and p.sent_at is not null
-     and l.currency is distinct from p.moeda and l.value_cents = p.total_cents
-     and not l.valor_pelas_vendas and l.recurring_value_cents is null
-     -- the latest proposal that set the value, and nobody touched value or currency afterwards
-     and not exists (
-       select 1 from public.crm_lead_activities later
-        where later.organization_id = l.organization_id and later.lead_id = l.id
-          and later.created_at > a.created_at
-          and (later.type = 'proposal_value_changed'
-               or later.payload::text ~ '"(currency|value_cents)"'));
-  get diagnostics v_rows = row_count;
-  raise notice '9814: % deal currencies matched to the proposal that set the value', v_rows;
+  for r in
+    select distinct l.id, l.organization_id, l.currency as old_currency, p.moeda as new_currency
+      from public.crm_leads l
+      join public.crm_proposals p on p.lead_id = l.id and p.organization_id = l.organization_id
+      join public.crm_lead_activities a
+        on a.source_id = p.id and a.type = 'proposal_value_changed' and a.organization_id = p.organization_id
+     where p.sent_at is not null
+       and l.currency is distinct from p.moeda and l.value_cents = p.total_cents
+       and not l.valor_pelas_vendas and l.recurring_value_cents is null
+       -- the latest proposal that set the value, and nobody touched value or currency afterwards
+       and not exists (
+         select 1 from public.crm_lead_activities later
+          where later.organization_id = l.organization_id and later.lead_id = l.id
+            and later.created_at > a.created_at
+            and (later.type = 'proposal_value_changed'
+                 or later.payload::text ~ '"(currency|value_cents)"'))
+  loop
+    update public.crm_leads set currency = r.new_currency where id = r.id;
+    perform public.fn_repair_trace(r.organization_id, r.id, 'crm_lead', r.id, 'deal_currency',
+      jsonb_build_object('currency', r.old_currency), jsonb_build_object('currency', r.new_currency),
+      concat_ws(' → ', r.old_currency, r.new_currency));
+    v_rows := v_rows + 1;
+  end loop;
+  if v_rows > 0 then raise warning '9814: % deal currencies matched to the proposal that set the value', v_rows; end if;
 end
 $repair$;
 
 -- A revision draft nobody edited is a plain copy of its parent, minus the two dropped fields.
 do $repair$
-declare v_rows integer;
+declare r record; v_rows integer := 0;
 begin
-  update public.crm_proposals v
-     set prazo_dias_uteis = p.prazo_dias_uteis, pagamento = p.pagamento
-    from public.crm_proposals p
-   where v.substitui_id = p.id and v.organization_id = p.organization_id
-     and v.status = 'rascunho' and v.revision = 1 and v.updated_at = v.created_at
-     and v.prazo_dias_uteis is null and v.pagamento is null
-     and (p.prazo_dias_uteis is not null or p.pagamento is not null);
-  get diagnostics v_rows = row_count;
-  raise notice '9814: % revision drafts recovered delivery time and payment terms', v_rows;
+  for r in
+    select v.id, v.organization_id, v.lead_id, p.prazo_dias_uteis, p.pagamento
+      from public.crm_proposals v
+      join public.crm_proposals p on v.substitui_id = p.id and v.organization_id = p.organization_id
+     where v.status = 'rascunho' and v.revision = 1 and v.updated_at = v.created_at
+       and v.prazo_dias_uteis is null and v.pagamento is null
+       and (p.prazo_dias_uteis is not null or p.pagamento is not null)
+  loop
+    update public.crm_proposals set prazo_dias_uteis = r.prazo_dias_uteis, pagamento = r.pagamento where id = r.id;
+    perform public.fn_repair_trace(r.organization_id, r.lead_id, 'crm_proposal', r.id, 'proposal_terms',
+      jsonb_build_object('prazo_dias_uteis', null, 'pagamento', null),
+      jsonb_build_object('prazo_dias_uteis', r.prazo_dias_uteis, 'pagamento', r.pagamento));
+    v_rows := v_rows + 1;
+  end loop;
+  if v_rows > 0 then raise warning '9814: % revision drafts recovered delivery time and payment terms', v_rows; end if;
 end
 $repair$;
+
 
 -- ---- pac/dinheiro (migration 9829) ----
 -- Mirror of supabase/migrations/20261223090500_9829_onboarding_board_keeps_post_sale_mark.sql.
@@ -99926,6 +100155,7 @@ declare
   v_criadas bigint;
   v_marcadas_slugs text[];
   v_marcadas_nomes text[];
+  v_desmarcadas_slugs text[];
 begin
   -- O funil é DESTA organização? A função roda como `postgres` e passa por cima
   -- da RLS; o filtro de tenant é responsabilidade dela.
@@ -99961,6 +100191,11 @@ begin
    where pipeline_id = p_pipeline_id
      and organization_id = p_organization_id
      and keeps_won;
+  select array_agg(slug) into v_desmarcadas_slugs
+    from public.crm_stages
+   where pipeline_id = p_pipeline_id
+     and organization_id = p_organization_id
+     and keeps_won = false;
 
   delete from public.crm_stages
    where pipeline_id = p_pipeline_id
@@ -99976,11 +100211,14 @@ begin
          coalesce((e->>'is_won')::boolean, false),
          coalesce((e->>'is_lost')::boolean, false),
          nullif(e->>'agent_stage_hint', ''),
-         not coalesce((e->>'is_won')::boolean, false)
-           and not coalesce((e->>'is_lost')::boolean, false)
-           and (coalesce((e->>'keeps_won')::boolean, false)
-                or coalesce(e->>'slug' = any(v_marcadas_slugs), false)
-                or coalesce(e->>'nome' = any(v_marcadas_nomes), false))
+         case
+           when coalesce((e->>'is_won')::boolean, false) or coalesce((e->>'is_lost')::boolean, false) then null
+           when coalesce((e->>'keeps_won')::boolean, false)
+             or coalesce(e->>'slug' = any(v_marcadas_slugs), false)
+             or coalesce(e->>'nome' = any(v_marcadas_nomes), false) then true
+           when e->>'keeps_won' = 'false'
+             or coalesce(e->>'slug' = any(v_desmarcadas_slugs), false) then false
+         end
     from jsonb_array_elements(p_etapas) as e;
   get diagnostics v_criadas = row_count;
 
@@ -100496,6 +100734,26 @@ alter table public.platform_config enable row level security;
 -- grant que o Postgres dá ao dono. O repositório já registra alguém que
 -- conhecia a doutrina e errou exatamente aqui.
 revoke all on public.platform_config from anon, authenticated;
+
+-- ---- pac/dinheiro (migration 9814, TL18): needs platform_config, created just above ----
+-- The factory referral rate went from 20% to 0%. An installation that already has referrals and
+-- never saved a rate keeps seeing what it saw: 20% is written down. Decided once; the marker row
+-- keeps a later update from writing it for referrals that arrive afterwards.
+do $repair$
+begin
+  if exists (select 1 from public.platform_config where chave = 'REPAIR_REFERRAL_RATE_DECIDED') then return; end if;
+  if not exists (select 1 from public.platform_config where chave = 'COBRANCA_COMISSAO_INDICACAO_PERCENTUAL')
+     and exists (select 1 from public.organizations where settings -> 'indicacao' is not null) then
+    insert into public.platform_config (chave, valor) values ('COBRANCA_COMISSAO_INDICACAO_PERCENTUAL', '20');
+    insert into public.api_audit_log (organization_id, action, resource_type, bypassed_rls, metadata)
+    values (null, 'data.repaired', 'platform_config', true,
+      jsonb_build_object('reason', 'referral_rate_kept', 'key', 'COBRANCA_COMISSAO_INDICACAO_PERCENTUAL',
+        'before', null, 'after', '20'));
+    raise warning '9814: referral commission of 20 percent written down for an installation that already had referrals';
+  end if;
+  insert into public.platform_config (chave, valor) values ('REPAIR_REFERRAL_RATE_DECIDED', '1');
+end
+$repair$;
 grant select, insert, update, delete on public.platform_config to service_role;
 
 drop trigger if exists trg_platform_config_touch on public.platform_config;

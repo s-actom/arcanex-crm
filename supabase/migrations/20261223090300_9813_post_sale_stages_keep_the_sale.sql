@@ -1,8 +1,8 @@
 -- manifest: In the stock order funnel a paid sale stays won while it moves through processing, shipping, delivery and after-sales. New organizations get it, untouched stock funnels are upgraded, and sales reopened by that move (or by archiving a final stage) are restored.
 
-alter table public.crm_stages add column if not exists keeps_won boolean not null default false;
+alter table public.crm_stages add column if not exists keeps_won boolean;
 comment on column public.crm_stages.keeps_won is
-  'Post-sale stage: a deal that is already won stays won when it enters. Never wins an open deal.';
+  'Post-sale stage: a deal that is already won stays won when it enters. Never wins an open deal. NULL = never chosen.';
 
 create or replace function public.fn_crm_lead_close_on_stage() returns trigger
     language plpgsql
@@ -59,6 +59,66 @@ begin
   return new;
 end$$;
 
+-- Archiving a column: who goes where is decided here, over every deal in it, in one transaction.
+-- The stage row is locked first, so a move into the column waits; the deals are locked next, so
+-- an outcome recorded meanwhile is seen. Closed deals keep their status and date: a sale goes to
+-- the chosen destination only when that stage keeps the sale, otherwise to the won stage.
+create or replace function public.fn_arquivar_etapa(
+  p_org uuid, p_pipeline uuid, p_stage uuid, p_destination uuid, p_actor_kind text
+) returns jsonb language plpgsql set search_path = public, pg_temp as $f$
+declare
+  v_won uuid;
+  v_lost uuid;
+  v_moved jsonb := '[]'::jsonb;
+begin
+  perform 1 from public.crm_stages
+   where id = p_stage and organization_id = p_org and pipeline_id = p_pipeline for update;
+  if not found then raise exception 'stage_not_found' using errcode = 'P0001'; end if;
+  perform 1 from public.crm_leads where organization_id = p_org and stage_id = p_stage for update;
+
+  if exists (select 1 from public.crm_leads where organization_id = p_org and stage_id = p_stage) then
+    if not exists (select 1 from public.crm_stages
+       where id = p_destination and id <> p_stage and organization_id = p_org
+         and pipeline_id = p_pipeline and not is_archived) then
+      raise exception 'destination_required' using errcode = 'P0001';
+    end if;
+    select id into v_won from public.crm_stages where id = p_destination and keeps_won;
+    if v_won is null then
+      select id into v_won from public.crm_stages
+       where organization_id = p_org and pipeline_id = p_pipeline and is_won and not is_archived and id <> p_stage
+       order by position limit 1;
+    end if;
+    select id into v_lost from public.crm_stages
+     where organization_id = p_org and pipeline_id = p_pipeline and is_lost and not is_archived and id <> p_stage
+     order by position limit 1;
+    if v_won is null and exists (select 1 from public.crm_leads
+        where organization_id = p_org and stage_id = p_stage and status = 'won') then
+      raise exception 'no_won_stage' using errcode = 'P0001';
+    end if;
+    if v_lost is null and exists (select 1 from public.crm_leads
+        where organization_id = p_org and stage_id = p_stage and status = 'lost') then
+      raise exception 'no_lost_stage' using errcode = 'P0001';
+    end if;
+
+    with moved as (
+      update public.crm_leads
+         set stage_id = case status when 'won' then v_won when 'lost' then v_lost else p_destination end
+       where organization_id = p_org and stage_id = p_stage
+      returning id, contact_id, stage_id
+    )
+    select coalesce(jsonb_agg(jsonb_build_object('id', id, 'contact_id', contact_id, 'to', stage_id)), '[]'::jsonb)
+      into v_moved from moved;
+  end if;
+
+  update public.crm_stages
+     set is_archived = true, last_change_actor_kind = p_actor_kind, last_change_at = now()
+   where id = p_stage and organization_id = p_org and pipeline_id = p_pipeline;
+  if not found then raise exception 'stage_not_archived' using errcode = '42501'; end if;
+  return v_moved;
+end $f$;
+revoke execute on function public.fn_arquivar_etapa(uuid, uuid, uuid, uuid, text) from public, anon;
+grant execute on function public.fn_arquivar_etapa(uuid, uuid, uuid, uuid, text) to authenticated, service_role;
+
 -- A new organization: the funnel was seeded a moment ago, so the slugs are enough.
 -- The trigger name sorts after the funnel seed, which is what makes it run second.
 create or replace function public.fn_seed_post_sale_stages() returns trigger
@@ -92,7 +152,7 @@ with stock as (
 update public.crm_stages s set keeps_won = true
   from stock
  where s.pipeline_id = stock.id and s.slug in ('em_separacao', 'enviado', 'entregue', 'pos_venda')
-   and not s.keeps_won;
+   and s.keeps_won is null;
 
 -- Sales that were reopened without anyone reopening them. Proof, all required: the last outcome
 -- event is a reopening that follows a win, and the move the app recorded on the timeline right
@@ -104,6 +164,7 @@ declare
   r record;
   v_done integer := 0;
   v_won_stage uuid;
+  v_after record;
 begin
   for r in
     with outcome as (
@@ -114,7 +175,7 @@ begin
        where e.event_type in ('lead.won', 'lead.lost', 'lead.reopened')
       window w as (partition by e.organization_id, e.payload->>'lead_id' order by e.created_at)
     )
-    select l.id, l.organization_id, l.pipeline_id, re.prev_at as won_at,
+    select l.id, l.organization_id, l.pipeline_id, l.stage_id, l.closed_at, re.prev_at as won_at,
            (cur.keeps_won and src.is_won and dst.keeps_won) as post_sale
       from outcome re
       join public.crm_leads l
@@ -152,11 +213,17 @@ begin
       continue when v_won_stage is null;
       update public.crm_leads set stage_id = v_won_stage, closed_at = r.won_at where id = r.id;
     end if;
+    select status, stage_id, closed_at, value_cents, currency into v_after from public.crm_leads where id = r.id;
+    perform public.fn_repair_trace(r.organization_id, r.id, 'crm_lead', r.id, 'sale_restored',
+      jsonb_build_object('status', 'open', 'stage_id', r.stage_id, 'closed_at', r.closed_at),
+      jsonb_build_object('status', v_after.status, 'stage_id', v_after.stage_id, 'closed_at', v_after.closed_at,
+        'value_cents', v_after.value_cents, 'currency', v_after.currency),
+      concat_ws(' ', to_char(v_after.value_cents / 100.0, 'FM999999999990.00'), v_after.currency));
     update public.event_log set status = 'done', updated_at = now()
      where organization_id = r.organization_id and payload->>'lead_id' = r.id::text
        and event_type in ('lead.won', 'lead.stage_changed') and created_at = now() and status = 'pending';
     v_done := v_done + 1;
   end loop;
-  raise notice '9813: % reopened sales restored', v_done;
+  if v_done > 0 then raise warning '9813: % reopened sales restored', v_done; end if;
 end
 $repair$;

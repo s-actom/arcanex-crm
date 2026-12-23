@@ -17,6 +17,7 @@ declare
   v_criadas bigint;
   v_marcadas_slugs text[];
   v_marcadas_nomes text[];
+  v_desmarcadas_slugs text[];
 begin
   -- O funil é DESTA organização? A função roda como `postgres` e passa por cima
   -- da RLS; o filtro de tenant é responsabilidade dela.
@@ -52,6 +53,11 @@ begin
    where pipeline_id = p_pipeline_id
      and organization_id = p_organization_id
      and keeps_won;
+  select array_agg(slug) into v_desmarcadas_slugs
+    from public.crm_stages
+   where pipeline_id = p_pipeline_id
+     and organization_id = p_organization_id
+     and keeps_won = false;
 
   delete from public.crm_stages
    where pipeline_id = p_pipeline_id
@@ -67,11 +73,14 @@ begin
          coalesce((e->>'is_won')::boolean, false),
          coalesce((e->>'is_lost')::boolean, false),
          nullif(e->>'agent_stage_hint', ''),
-         not coalesce((e->>'is_won')::boolean, false)
-           and not coalesce((e->>'is_lost')::boolean, false)
-           and (coalesce((e->>'keeps_won')::boolean, false)
-                or coalesce(e->>'slug' = any(v_marcadas_slugs), false)
-                or coalesce(e->>'nome' = any(v_marcadas_nomes), false))
+         case
+           when coalesce((e->>'is_won')::boolean, false) or coalesce((e->>'is_lost')::boolean, false) then null
+           when coalesce((e->>'keeps_won')::boolean, false)
+             or coalesce(e->>'slug' = any(v_marcadas_slugs), false)
+             or coalesce(e->>'nome' = any(v_marcadas_nomes), false) then true
+           when e->>'keeps_won' = 'false'
+             or coalesce(e->>'slug' = any(v_desmarcadas_slugs), false) then false
+         end
     from jsonb_array_elements(p_etapas) as e;
   get diagnostics v_criadas = row_count;
 

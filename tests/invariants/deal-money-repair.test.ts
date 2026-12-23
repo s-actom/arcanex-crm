@@ -34,7 +34,7 @@ describe("deal money repair", () => {
       deal(n, currency);
       sql(`update public.crm_leads set recurring_value_cents=5000, recurring_period='monthly' where id='${id(n)}';
            insert into public.recurring_entries (id, organization_id, crm_lead_id, name, account_id, direction, amount_cents, currency, day_of_month)
-           values ('${id(n)}','${ORG}','${id(n)}','r','${ACCOUNT}','in',5000,'EUR',1);`);
+           values ('${id(n)}','${ORG}','${id(n)}','Recorrência do negócio','${ACCOUNT}','in',5000,'EUR',extract(day from now())::int);`);
     }
     sql(`update public.recurring_entries set updated_at = now() + interval '1 minute' where id='${id(2)}';`);
     sql(`insert into public.crm_lead_activities (organization_id, lead_id, source_module, type, payload, created_at)

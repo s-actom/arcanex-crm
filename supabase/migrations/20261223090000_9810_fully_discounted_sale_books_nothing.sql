@@ -1,5 +1,48 @@
 -- manifest: A fully discounted sale records no revenue (it used to book 1 cent to satisfy the positive-amount check), and the 1-cent entries already booked get a counter-entry.
 
+-- The trail of a data repair: one audit row per record with what was there and what is there now,
+-- and a line on the deal's timeline, in the company's language, saying what changed and why.
+create or replace function public.fn_repair_text(p_org uuid, p_code text)
+returns text language sql stable security definer set search_path = public, pg_temp as $f$
+  select coalesce(t.m ->> coalesce((select locale from public.organizations where id = p_org), 'pt-BR'), t.m ->> 'en')
+    from (values
+      ('zero_sale_entry', '{"pt-BR": "Correção: venda totalmente descontada", "pt-PT": "Correção: venda totalmente descontada", "en": "Correction: fully discounted sale", "es": "Corrección: venta totalmente descontada", "fr": "Correction : vente entièrement remisée", "tr": "Düzeltme: tamamı indirimli satış", "zh-CN": "更正：全额折扣的销售"}'::jsonb),
+      ('won_date', '{"pt-BR": "Data do ganho corrigida: era a data de uma perda anterior", "pt-PT": "Data do ganho corrigida: era a data de uma perda anterior", "en": "Won date corrected: it was the date of an earlier loss", "es": "Fecha de ganancia corregida: era la de una pérdida anterior", "fr": "Date du gain corrigée : c’était celle d’une perte antérieure", "tr": "Kazanım tarihi düzeltildi: önceki bir kaybın tarihiydi", "zh-CN": "已更正成交日期：原为此前流失的日期"}'::jsonb),
+      ('lost_date', '{"pt-BR": "Data da perda corrigida: era a data de um ganho anterior", "pt-PT": "Data da perda corrigida: era a data de um ganho anterior", "en": "Lost date corrected: it was the date of an earlier win", "es": "Fecha de pérdida corregida: era la de una ganancia anterior", "fr": "Date de la perte corrigée : c’était celle d’un gain antérieur", "tr": "Kayıp tarihi düzeltildi: önceki bir kazanımın tarihiydi", "zh-CN": "已更正流失日期：原为此前成交的日期"}'::jsonb),
+      ('loss_leftover', '{"pt-BR": "Motivo de uma perda anterior retirado desta venda ganha", "pt-PT": "Motivo de uma perda anterior retirado desta venda ganha", "en": "Reason of an earlier loss removed from this won sale", "es": "Motivo de una pérdida anterior retirado de esta venta ganada", "fr": "Motif d’une perte antérieure retiré de cette vente gagnée", "tr": "Önceki kaybın nedeni bu kazanılan satıştan kaldırıldı", "zh-CN": "已从该成交记录中移除此前的流失原因"}'::jsonb),
+      ('sale_restored', '{"pt-BR": "Venda reposta: uma mudança de etapa a tinha reaberto. Valor reposto", "pt-PT": "Venda reposta: uma mudança de etapa tinha-a reaberto. Valor reposto", "en": "Sale restored: a stage change had reopened it. Restored value", "es": "Venta restaurada: un cambio de etapa la había reabierto. Valor restaurado", "fr": "Vente rétablie : un changement d’étape l’avait rouverte. Valeur rétablie", "tr": "Satış geri yüklendi: bir aşama değişikliği onu yeniden açmıştı. Geri yüklenen değer", "zh-CN": "已恢复成交：阶段变更曾将其重新打开。恢复金额"}'::jsonb),
+      ('template_currency', '{"pt-BR": "Moeda da cobrança recorrente corrigida", "pt-PT": "Moeda da cobrança recorrente corrigida", "en": "Currency of the recurring charge corrected", "es": "Moneda del cobro recurrente corregida", "fr": "Devise de la facturation récurrente corrigée", "tr": "Yinelenen tahsilatın para birimi düzeltildi", "zh-CN": "已更正周期性收款的币种"}'::jsonb),
+      ('deal_currency', '{"pt-BR": "Moeda do negócio corrigida para a da proposta enviada", "pt-PT": "Moeda do negócio corrigida para a da proposta enviada", "en": "Deal currency corrected to the one of the sent proposal", "es": "Moneda del negocio corregida a la de la propuesta enviada", "fr": "Devise de l’affaire alignée sur la proposition envoyée", "tr": "Fırsatın para birimi gönderilen teklife göre düzeltildi", "zh-CN": "已将商机币种更正为已发送报价的币种"}'::jsonb),
+      ('proposal_terms', '{"pt-BR": "Prazo e pagamento recuperados da proposta anterior", "pt-PT": "Prazo e pagamento recuperados da proposta anterior", "en": "Delivery time and payment terms recovered from the previous proposal", "es": "Plazo y pago recuperados de la propuesta anterior", "fr": "Délai et paiement récupérés de la proposition précédente", "tr": "Teslim süresi ve ödeme koşulları önceki tekliften geri alındı", "zh-CN": "已从上一版报价恢复交期和付款条件"}'::jsonb),
+      ('foreign_line', '{"pt-BR": "Linha de outra empresa retirada de uma comanda", "pt-PT": "Linha de outra empresa retirada de uma comanda", "en": "Line of another company removed from a sale", "es": "Línea de otra empresa retirada de una venta", "fr": "Ligne d’une autre entreprise retirée d’une vente", "tr": "Başka şirkete ait satır satıştan kaldırıldı", "zh-CN": "已从销售单中移除其他公司的明细"}'::jsonb)
+    ) as t(code, m)
+   where t.code = p_code
+$f$;
+revoke execute on function public.fn_repair_text(uuid, text) from public, anon, authenticated;
+
+create or replace function public.fn_repair_trace(
+  p_org uuid, p_lead uuid, p_resource_type text, p_resource_id uuid,
+  p_code text, p_before jsonb, p_after jsonb, p_detail text default null
+) returns void language plpgsql security definer set search_path = public, pg_temp as $f$
+declare v_last timestamptz;
+begin
+  insert into public.api_audit_log (organization_id, action, resource_type, resource_id, bypassed_rls, metadata)
+  values (p_org, 'data.repaired', p_resource_type, p_resource_id, true,
+          jsonb_build_object('reason', p_code, 'before', p_before, 'after', p_after));
+  if p_lead is null then return; end if;
+  select last_activity_at into v_last from public.crm_leads where id = p_lead and organization_id = p_org;
+  if not found then return; end if;
+  -- `reason` is the sentence the timeline shows.
+  insert into public.crm_lead_activities
+    (organization_id, lead_id, source_module, source_id, type, actor_kind, reason, payload)
+  values (p_org, p_lead, 'system', p_resource_id, 'data_repaired', 'system',
+          concat_ws(': ', public.fn_repair_text(p_org, p_code), p_detail),
+          jsonb_build_object('repair', p_code, 'before', p_before, 'after', p_after));
+  -- A repair is not activity of the customer: the deal does not look touched today.
+  update public.crm_leads set last_activity_at = v_last where id = p_lead and organization_id = p_org;
+end $f$;
+revoke execute on function public.fn_repair_trace(uuid, uuid, text, uuid, text, jsonb, jsonb, text) from public, anon, authenticated;
+
 create or replace function public.fn_finalizar_comanda(
   p_org uuid,
   p_sale uuid,
@@ -96,7 +139,7 @@ begin
   end if;
 
   select coalesce(sum(total_cents), 0) into v_total
-    from public.sale_items where sale_id = p_sale;
+    from public.sale_items where sale_id = p_sale and organization_id = p_org;
   v_total := greatest(v_total - coalesce(v_sale.discount_cents, 0), 0);
 
   -- (1) a venda
@@ -109,7 +152,8 @@ begin
 
   -- (2) a comissão por item, com o percentual CONGELADO na inclusão
   for v_item in
-    select * from public.sale_items where sale_id = p_sale and attendant_user_id is not null
+    select * from public.sale_items
+     where sale_id = p_sale and organization_id = p_org and attendant_user_id is not null
   loop
     insert into public.commissions
       (organization_id, sale_item_id, attendant_user_id, percent, amount_cents)
@@ -258,22 +302,30 @@ grant execute on function public.fn_estornar_comanda(uuid, uuid, text) to authen
 -- Existing rows: a 'sale' entry of 1 cent on a sale whose total is zero never was money.
 -- Paid entries are immutable and nothing is deleted, so it gets a counter-entry on the same day.
 do $repair$
-declare v_rows integer;
+declare r record; v_rows integer := 0; v_new uuid;
 begin
   if to_regclass('public.sales') is null or to_regclass('public.financial_entries') is null then
     return;
   end if;
-  insert into public.financial_entries
-    (organization_id, account_id, account_plan_id, sale_id, direction, amount_cents,
-     currency, description, entry_date, status, paid_at, origin, reverses_entry_id)
-  select e.organization_id, e.account_id, e.account_plan_id, e.sale_id, 'out', e.amount_cents,
-         e.currency, format('Correction: fully discounted sale #%s', s.number),
-         e.entry_date, 'paid', now(), 'reversal', e.id
-    from public.financial_entries e
-    join public.sales s on s.id = e.sale_id and s.organization_id = e.organization_id
-   where e.origin = 'sale' and e.direction = 'in' and e.amount_cents = 1 and s.total_cents = 0
-     and not exists (select 1 from public.financial_entries r where r.reverses_entry_id = e.id);
-  get diagnostics v_rows = row_count;
-  raise notice '9810: % one-cent entries counter-booked', v_rows;
+  for r in
+    select e.*, s.number as sale_number
+      from public.financial_entries e
+      join public.sales s on s.id = e.sale_id and s.organization_id = e.organization_id
+     where e.origin = 'sale' and e.direction = 'in' and e.amount_cents = 1 and s.total_cents = 0
+       and not exists (select 1 from public.financial_entries x where x.reverses_entry_id = e.id)
+  loop
+    insert into public.financial_entries
+      (organization_id, account_id, account_plan_id, sale_id, direction, amount_cents,
+       currency, description, entry_date, status, paid_at, origin, reverses_entry_id)
+    values (r.organization_id, r.account_id, r.account_plan_id, r.sale_id, 'out', r.amount_cents,
+       r.currency, format('%s #%s', public.fn_repair_text(r.organization_id, 'zero_sale_entry'), r.sale_number),
+       r.entry_date, 'paid', now(), 'reversal', r.id)
+    returning id into v_new;
+    perform public.fn_repair_trace(r.organization_id, null, 'financial_entry', r.id, 'zero_sale_entry',
+      jsonb_build_object('amount_cents', r.amount_cents, 'counter_entry', null),
+      jsonb_build_object('amount_cents', r.amount_cents, 'counter_entry', v_new));
+    v_rows := v_rows + 1;
+  end loop;
+  if v_rows > 0 then raise warning '9810: % one-cent entries counter-booked', v_rows; end if;
 end
 $repair$;
