@@ -8488,12 +8488,6 @@ async function executarTurnoDoAgente(
             : tetoNaCorrecao
               ? 'correction_step_cap_failed'
               : 'correction_no_decision_failed';
-      // A reply turn with nothing delivered goes back to the queue within the job's own attempts;
-      // on the last one the case or notice below is written and a person gets the conversation. A
-      // reply the rules keep blocking does not retry: repeating it only repeats the block.
-      if (roteiro === null && !correcaoTentouEnviar && liveJob().attempts < liveJob().max_attempts) {
-        throw new Error('turno_sem_resposta: a IA terminou o turno sem mensagem ao cliente');
-      }
       // Doc 556 (18/12): a correção que só escreveu texto não abre caso, não move
       // o lead nem chama a equipe — o "obrigado 👍" do #2938, quando o modelo não
       // chama `finish_without_reply`. Fica visível só como aviso na Central.
@@ -8606,7 +8600,8 @@ async function executarTurnoDoAgente(
       }
     }
 
-    // Every reply turn that ends with nothing delivered, whatever the reason above, ends with a person.
+    // A reply turn that ends with nothing delivered, after its one correction, ends with a person:
+    // the case or notice above does not put anybody in the conversation.
     if (silencioSemRazaoLegitima && roteiro === null) {
       await passarConversaPorFalha(
         pool,

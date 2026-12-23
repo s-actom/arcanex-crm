@@ -92,6 +92,22 @@ const USO = {
 function modeloDeControle() {
   return async () => {
     modeloChamado += 1;
+    // An ordinary turn answers: one that ends with nothing sent now goes to a person (A11).
+    if (modeloChamado === 1) {
+      return {
+        content: [
+          {
+            type: "tool-call" as const,
+            toolCallId: "controle",
+            toolName: "send_message",
+            input: JSON.stringify({ body: "Bom dia! Funcionamos das 9h às 18h." }),
+          },
+        ],
+        finishReason: { unified: "tool-calls" as const, raw: undefined },
+        usage: USO,
+        warnings: [],
+      };
+    }
     return {
       content: [
         {

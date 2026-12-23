@@ -272,7 +272,7 @@ describe("a reply turn that ends with no message", () => {
     }
   }
 
-  it("is retried within the job's attempts and then handed over, once", async () => {
+  it("is handed over once, after the one correction, and the job does not run again", async () => {
     await cliente(1);
     await pool.query("update job_queue set status = 'done' where status = 'pending'");
     const { rows } = await pool.query<{ id: string }>(
@@ -280,8 +280,6 @@ describe("a reply turn that ends with no message", () => {
       [ORG, conversa(1)],
     );
     await turno(1, "inbound_turn", { inbound_message_id: rows[0]!.id, crm_event_id: id("8003", 1) }, 2);
-    expect((await corre())?.message).toMatch(/turno_sem_resposta/);
-    expect(await estado(1)).toEqual({ silenciada: false, avisos: 0, passagens: 0 });
     expect(await corre()).toBeNull();
     expect(await estado(1)).toEqual({ silenciada: true, avisos: 1, passagens: 1 });
   });
