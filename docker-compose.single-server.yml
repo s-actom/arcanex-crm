@@ -21,6 +21,8 @@ services:
       - supabase_private
 
   caddy:
+    environment:
+      AUTH_TRUSTED_PROXIES: ${AUTH_TRUSTED_PROXIES:-192.0.2.1/32}
     volumes:
       - ./Caddyfile.single-server:/etc/caddy/Caddyfile:ro
       # Ponto de extensão (#2724), a MESMA da variante normal: arquivos .caddy
