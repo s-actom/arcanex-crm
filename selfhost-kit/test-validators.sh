@@ -4039,8 +4039,7 @@ fi
 echo "integração: update.sh quando a rede do proxy sumiu"
 # O guard da rede nasceu só no install.sh, e o `dc up -d` do update.sh corre o
 # mesmo risco: a bridge é um artefato como outro qualquer e some num
-# `docker network prune` — ou no `down -v` que o próprio kit ensina como caminho
-# de recomeço. Sem o guard, a atualização morre no opaco "network X declared as
+# `docker network prune` ou num `down -v`. Sem o guard, a atualização morre no opaco "network X declared as
 # external, but could not be found", e pior: quem roda o update.sh é o agent.sh,
 # a cada 5 minutos, sem ninguém lendo a tela.
 #
