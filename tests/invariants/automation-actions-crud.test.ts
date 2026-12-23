@@ -38,7 +38,7 @@ function sqlLiteral(v: unknown): string {
 type QResult = { data: unknown; error: { message: string; code?: string } | null };
 type RowResult = { data: Record<string, unknown> | null; error: { message: string; code?: string } | null };
 
-type FilterOp = "eq" | "is" | "neq";
+type FilterOp = "eq" | "is" | "neq" | "working";
 interface Filter {
   op: FilterOp;
   col: string;
@@ -125,10 +125,20 @@ class FakeQuery implements PromiseLike<QResult> {
     return this;
   }
 
+  /** Only the `.or()` of `onlyWorkingDeals`: open, or won in one of these stages. */
+  or(expression: string): this {
+    const match = /^status\.eq\.open,and\(status\.eq\.won,stage_id\.in\.\(([0-9a-f,-]+)\)\)$/.exec(expression);
+    if (!match) throw new Error(`fakeAdminClient: unsupported or(${expression})`);
+    this.filters.push({ op: "working", col: "stage_id", val: match[1]!.split(",") });
+    return this;
+  }
+
   private buildWhere(): string {
     if (!this.filters.length) return "";
     const clauses = this.filters.map((f) =>
-      f.op === "is"
+      f.op === "working"
+        ? `(status = 'open' or (status = 'won' and ${f.col} in (${(f.val as string[]).map(sqlString).join(",")})))`
+        : f.op === "is"
         ? `${f.col} is ${f.val === null ? "null" : sqlLiteral(f.val)}`
         : f.op === "neq"
           ? `${f.col} <> ${sqlLiteral(f.val)}`

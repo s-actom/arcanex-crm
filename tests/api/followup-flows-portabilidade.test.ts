@@ -27,6 +27,8 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/instalacao/modulos", async (original) => ({
   ...(await original<typeof import("@/lib/instalacao/modulos")>()),
+  // A refusal checks that the state could be read (OUT-05): here it can.
+  estadoDoModulo: vi.fn(async () => "desligado"),
   moduloLigado: vi.fn(async () => true),
 }));
 vi.mock("@/lib/impersonate/support", async (importOriginal) => ({

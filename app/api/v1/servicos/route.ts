@@ -18,6 +18,7 @@
  * Escrita exige `manager`, como no catálogo: preço de venda não se altera com
  * papel de leitura. Um serviço é preço.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
@@ -51,7 +52,7 @@ export const dynamic = "force-dynamic";
  */
 async function seModuloDesligado(requestId: string, organizacaoId: string): Promise<Response | null> {
   if (await moduloDaEmpresaLigado(createAdminClient(), organizacaoId, "servicos")) return null;
-  return fail("not_found", "Not found.", 404, { requestId });
+  return await recusaDeModulo(requestId, fail("not_found", "Not found.", 404, { requestId }), organizacaoId);
 }
 
 export async function GET(req: NextRequest): Promise<Response> {

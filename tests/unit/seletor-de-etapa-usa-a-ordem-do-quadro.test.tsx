@@ -264,6 +264,8 @@ describe("escrever etapa em Configurações chega ao quadro", () => {
 
     expect(apiClient.delete).toHaveBeenCalledWith(
       `/api/v1/pipelines/${PIPELINE}/stages/s-2?destino=s-1`,
+      undefined,
+      { timeoutMs: 300_000 },
     );
     expect(qc.getQueryState(chaveDoQuadro(PIPELINE))?.isInvalidated).toBe(true);
   });

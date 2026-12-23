@@ -23,6 +23,7 @@
  * natural de `orders`, não um "já vi esse id" na entrada).
  */
 
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import type { NextRequest, NextResponse } from "next/server";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
@@ -73,7 +74,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   // instalação que não usa a Loja Integrada não recebe corpo de terceiro.
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "loja_integrada"))) {
-    return fail("not_found", "Not found", 404);
+    return await recusaDeModulo(undefined, fail("not_found", "Not found", 404));
   }
 
   const { event: slug } = await ctx.params;

@@ -11,6 +11,7 @@
  * organização da sessão, 404 com o módulo `canal_sms` desligado antes de ler o
  * banco. Só leitura: nada é gravado nem auditado.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
 
@@ -31,7 +32,7 @@ export async function GET(_req: NextRequest): Promise<NextResponse> {
   const orgId = authz.org.orgId;
 
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "canal_sms", orgId))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await moduloLigado(admin, "canal_sms", orgId))) return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }));
 
   const sessao = await acharSessaoDeSms(admin, orgId);
   if (!sessao || sessao.archivedAt || !sessao.numeroId) return ok(null, { requestId });

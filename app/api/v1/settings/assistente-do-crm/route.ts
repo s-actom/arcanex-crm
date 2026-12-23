@@ -1,3 +1,4 @@
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
@@ -33,7 +34,7 @@ export async function PATCH(req: NextRequest): Promise<Response> {
   if (parsed.data.organizacao_da_aba !== orgId)
     return fail("conflict", t("A organização mudou. Reabra a tela."), 409, { requestId });
   if (!(await moduloLigado(db, "studio", orgId)))
-    return fail("not_found", t("O módulo não está instalado."), 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", t("O módulo não está instalado."), 404, { requestId }), orgId);
   const { enabled } = parsed.data;
   // A função escreve só a chave da empresa e devolve o valor relido do registro.
   const salvo = await db.rpc("fn_studio_configurar_empresa", {

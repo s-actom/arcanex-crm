@@ -1624,6 +1624,8 @@ export interface MoveLeadAdminInput {
    * (issue #1536) — espelho do `lost_reason`, mesma disciplina de escrita.
    */
   won_reason?: string | null;
+  /** The move records a fact of the system of origin (a cancelled booking), not a rule. */
+  fatoExterno?: boolean;
 }
 
 export async function moveLeadHandler(
@@ -1656,7 +1658,7 @@ export async function moveLeadHandler(
 
   const { data: stage, error: stageErr } = await supabase
     .from("crm_stages")
-    .select("id, pipeline_id, organization_id, name, is_lost, is_won")
+    .select("id, pipeline_id, organization_id, name, is_lost, is_won, keeps_won")
     .eq("id", input.to_stage_id)
     .maybeSingle();
   if (stageErr) {
@@ -1707,6 +1709,24 @@ export async function moveLeadHandler(
         recusa.mensagem,
       );
     }
+  }
+
+  // An automation (rule, follow-up flow, integration) never takes a won sale out of the
+  // sale: every one of them writes the stage here, as `webhook_source`.
+  if (
+    ctx.actor.type === "webhook_source" &&
+    !input.fatoExterno &&
+    (lead as { status?: string }).status === "won" &&
+    !stage.is_won &&
+    stage.keeps_won !== true
+  ) {
+    throw new ApiError(
+      409,
+      "state_conflict",
+      { lead_id: leadId },
+      ctx.requestId,
+      traduzir("A venda está ganha: uma automação só a move para uma etapa de ganho ou de pós-venda.", ctx.idioma ?? "pt-BR"),
+    );
   }
 
   let position = input.position_in_stage;

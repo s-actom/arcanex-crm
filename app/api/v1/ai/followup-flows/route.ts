@@ -1,3 +1,4 @@
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 /**
  * GET  /api/v1/ai/followup-flows — lista pointers da org ativa (any member).
@@ -98,7 +99,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     parsed.data.surface === "atendimento" &&
     !(await moduloLigado(createAdminClient(), "fluxos_atendimento"))
   ) {
-    return fail("not_found", t("Fluxo não encontrado."), 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", t("Fluxo não encontrado."), 404, { requestId }));
   }
 
   const { data: created, error: insErr } = await supabase

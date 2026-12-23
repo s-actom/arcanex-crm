@@ -1,3 +1,4 @@
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 import { z } from "zod";
@@ -72,7 +73,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   // desligado de fábrica. Desligado, criar ou converter um recurso em lugar não
   // existe: 404, a resposta de uma capacidade nunca instalada.
   if (command.data.action === "resource" && command.data.input.kind === "space" && !(await moduloLigado(db, "reservas_de_lugar")))
-    return fail("not_found", "Not found.", 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", "Not found.", 404, { requestId }));
   const ctx = { organization_id: auth.organizationId, actor: auth.actor, requestId };
   try {
     const c = command.data;

@@ -14,6 +14,7 @@
  * (`app/api/v1/channels/bot/route.ts`): com `canal_sms` desligado em
  * `/admin/sistema`, as duas respondem 404 antes de ler o corpo ou o banco.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -58,7 +59,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   if (!authz.ok) return authz.response;
 
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "canal_sms", authz.org.orgId))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await moduloLigado(admin, "canal_sms", authz.org.orgId))) return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }));
   const sessao = await acharSessaoDeSms(admin, authz.org.orgId);
   const ativa = sessao && !sessao.archivedAt ? sessao : null;
   return ok(
@@ -85,7 +86,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const orgId = authz.org.orgId;
 
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "canal_sms", orgId))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await moduloLigado(admin, "canal_sms", orgId))) return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }));
 
   const parsed = conectarSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {

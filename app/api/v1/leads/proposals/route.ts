@@ -19,6 +19,7 @@
  * Tenancy: client de sessão (RLS), nunca admin. A lista é o que ESTE usuário
  * pode ver.
  */
+import { comoTrabalho, onlyWorkingDeals, postSaleStageIds } from "@/lib/leads/working-deals";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
@@ -98,6 +99,7 @@ async function responder(
   requestId: string,
 ): Promise<Response> {
   // ── PENDENTES ────────────────────────────────────────────────────────────
+  const posVenda = await postSaleStageIds(supabase, orgId);
   const [{ data: estados, error: estadosErr }, { data: candidatos, error: candErr }] =
     await Promise.all([
       supabase
@@ -105,20 +107,20 @@ async function responder(
         .select("contact_id, next_action, next_action_seq, updated_at")
         .eq("organization_id", orgId)
         .not("next_action", "is", null),
-      supabase
-        .from("crm_leads")
-        .select(
-          "id, organization_id, pipeline_id, status, last_activity_at, created_at, contact_id",
-        )
-        .eq("organization_id", orgId)
-        .eq("status", "open"),
+      onlyWorkingDeals(
+        supabase
+          .from("crm_leads")
+          .select("id, organization_id, pipeline_id, stage_id, status, last_activity_at, created_at, contact_id")
+          .eq("organization_id", orgId),
+        posVenda,
+      ),
     ]);
   if (estadosErr) return fail("internal", estadosErr.message, 500, { requestId });
   if (candErr) return fail("internal", candErr.message, 500, { requestId });
 
   const { porLead } = roteiaProximasAcoes(
     (estados ?? []) as EstadoDoContato[],
-    (candidatos ?? []) as Array<LeadCandidate & { contact_id: string | null }>,
+    comoTrabalho((candidatos ?? []) as Array<LeadCandidate & { contact_id: string | null; stage_id: string }>, posVenda),
   );
 
   // As ambíguas NÃO entram nesta lista: elas já viram item na caixa de avisos,

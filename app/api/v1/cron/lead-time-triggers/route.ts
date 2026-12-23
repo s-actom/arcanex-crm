@@ -45,6 +45,7 @@
  * semana sem mensagem gera UM lembrete, mesmo com a janela semanal. Sem
  * `agenda`, nada muda: a primeira rodada depois do prazo dispara.
  */
+import { onlyWorkingDeals, postSaleStageIds } from "@/lib/leads/working-deals";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -178,6 +179,7 @@ async function handle(req: NextRequest): Promise<Response> {
       }
 
       const candidatos: Candidato[] = [];
+      const posVenda = await postSaleStageIds(admin, org);
 
       // ═══ O TETO É O TAMANHO DA PÁGINA, NÃO O FIM DA VARREDURA (#1540) ═══
       //
@@ -203,11 +205,10 @@ async function handle(req: NextRequest): Promise<Response> {
         let cursor: string | null = null;
 
         for (;;) {
-          let consulta = admin
-            .from("crm_leads")
-            .select("id, contact_id, created_at")
-            .eq("organization_id", org)
-            .eq("status", "open")
+          let consulta = onlyWorkingDeals(
+            admin.from("crm_leads").select("id, contact_id, created_at").eq("organization_id", org),
+            posVenda,
+          )
             .not("contact_id", "is", null)
             .order("id", { ascending: true })
             .limit(TETO_POR_ORGANIZACAO);
@@ -298,11 +299,13 @@ async function handle(req: NextRequest): Promise<Response> {
         let cursor: string | null = null;
 
         for (;;) {
-          let consulta = admin
-            .from("crm_leads")
-            .select("id, contact_id, stage_changed_at")
-            .eq("organization_id", org)
-            .eq("status", "open")
+          let consulta = onlyWorkingDeals(
+            admin
+              .from("crm_leads")
+              .select("id, contact_id, stage_changed_at")
+              .eq("organization_id", org),
+            posVenda,
+          )
             .not("stage_changed_at", "is", null)
             .lte("stage_changed_at", corte)
             .order("id", { ascending: true })

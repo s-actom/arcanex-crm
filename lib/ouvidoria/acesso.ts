@@ -50,6 +50,7 @@
  * olhar a ouvidoria desta organização? Quem chama usa a resposta para escolher
  * o cliente (sessão ou serviço) e o predicado.
  */
+import { garantirLeituraDoModulo } from "@/lib/instalacao/porta-de-modulo";
 import { loadAuthUser, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK, type ActiveOrg, type AuthUser, type Role } from "@/lib/auth/types";
 import { supportWriteError } from "@/lib/impersonate/support";
@@ -70,7 +71,8 @@ export type AcessoDaOuvidoria =
   | { ok: false; error: RecusaDaOuvidoria };
 
 /**
- * A porta única da ouvidoria. Nunca lança: devolve resultado, e cada ação
+ * A porta única da ouvidoria. Só lança quando a chave do módulo não pôde ser lida
+ * (OUT-05, cai na tela de erro); nos demais casos devolve resultado, e cada ação
  * traduz o resultado na resposta que a tela sabe mostrar.
  */
 export async function acessoDaOuvidoria(): Promise<AcessoDaOuvidoria> {
@@ -87,7 +89,10 @@ export async function acessoDaOuvidoria(): Promise<AcessoDaOuvidoria> {
   if (ROLE_RANK[org.role] < ROLE_RANK[PAPEL_MINIMO_DA_OUVIDORIA]) {
     return { ok: false, error: "forbidden_role" };
   }
-  if (!(await moduloLigado(createAdminClient(), "ouvidoria"))) return { ok: false, error: "not_found" };
+  if (!(await moduloLigado(createAdminClient(), "ouvidoria"))) {
+    await garantirLeituraDoModulo();
+    return { ok: false, error: "not_found" };
+  }
 
   return { ok: true, user, org };
 }

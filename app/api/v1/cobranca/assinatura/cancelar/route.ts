@@ -4,6 +4,7 @@
  * automático. Depois de cancelar no provedor, grava a marca e audita; relê (melhor esforço): a tela já mostra
  * "Cancelada, acesso até DD/MM" sem esperar o aviso do provedor.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import { fail, ok } from "@/lib/api/wrappers";
@@ -42,7 +43,7 @@ export async function POST() {
   const authz = await requireRole("admin", { requestId, resource: "cobranca_assinaturas", permiteOrgSuspensa: true });
   if (!authz.ok) return authz.response;
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "cobranca"))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await moduloLigado(admin, "cobranca"))) return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }));
   const orgId = authz.org.orgId;
 
   const lerLinha = () =>

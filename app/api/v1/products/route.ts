@@ -1,3 +1,4 @@
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 /**
  * GET  /api/v1/products — o catálogo da organização ativa. `?busca=` filtra no
@@ -151,7 +152,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     parsed.data.capacidade &&
     !(await capacidadesDaOrganizacao(supabase, authz.organizationId)).includes("capacidade_do_produto")
   ) {
-    return fail("validation_failed", t("A capacidade do produto está desligada nesta empresa."), 422, { requestId });
+    return await recusaDeModulo(requestId, fail("validation_failed", t("A capacidade do produto está desligada nesta empresa."), 422, { requestId }), authz.organizationId);
   }
 
   // A moeda vem da organização, nunca do corpo — ver `moedaDaOrganizacao()`.

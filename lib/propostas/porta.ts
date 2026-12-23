@@ -4,6 +4,7 @@
  * (`app/api/v1/external-db/_falha.ts`). Configurações › Propostas NÃO passa
  * por aqui: é onde se liga.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import type { NextResponse } from "next/server";
 
 import { fail, type ApiError } from "@/lib/api/wrappers";
@@ -16,5 +17,5 @@ export async function sePropostasDesligadas(
 ): Promise<NextResponse<ApiError> | null> {
   const ligadas = await capacidadesDaOrganizacao(createAdminClient(), organizationId);
   if (ligadas.includes("propostas")) return null;
-  return fail("not_found", "Not found.", 404, { requestId });
+  return await recusaDeModulo(requestId, fail("not_found", "Not found.", 404, { requestId }), organizationId);
 }

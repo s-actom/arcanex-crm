@@ -10,7 +10,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { gravarValorDaPropostaNoNegocio } from "@/lib/propostas/valor-do-negocio";
+import { gravarValorDaPropostaNoNegocio, moedaQueFicouNoNegocio } from "@/lib/propostas/valor-do-negocio";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 const ORG = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -30,6 +30,7 @@ function bancoComNegocio(negocio: Record<string, unknown>) {
               filtros.push([coluna, valor]);
               return escrita;
             },
+            or: () => escrita,
             select: async () => {
               const casa = filtros.every(([coluna, valor]) => linha[coluna] === valor);
               if (casa) Object.assign(linha, valores);
@@ -47,14 +48,14 @@ function bancoComNegocio(negocio: Record<string, unknown>) {
 describe("enviar uma proposta e o valor do negócio", () => {
   it("com venda registrada, mantém a soma das vendas e diz que nada mudou", async () => {
     const { db, linha } = bancoComNegocio({ value_cents: 10_000, valor_pelas_vendas: true });
-    const mudou = await gravarValorDaPropostaNoNegocio(db, { organizationId: ORG, leadId: LEAD, totalCents: 5_000 });
+    const mudou = await gravarValorDaPropostaNoNegocio(db, { organizationId: ORG, leadId: LEAD, totalCents: 5_000, currency: "BRL" });
     expect(mudou).toBe(false);
     expect(linha.value_cents).toBe(10_000);
   });
 
   it("sem venda, grava o total da proposta (o controle)", async () => {
     const { db, linha } = bancoComNegocio({ value_cents: 10_000, valor_pelas_vendas: false });
-    const mudou = await gravarValorDaPropostaNoNegocio(db, { organizationId: ORG, leadId: LEAD, totalCents: 5_000 });
+    const mudou = await gravarValorDaPropostaNoNegocio(db, { organizationId: ORG, leadId: LEAD, totalCents: 5_000, currency: "BRL" });
     expect(mudou).toBe(true);
     expect(linha.value_cents).toBe(5_000);
   });
@@ -66,5 +67,24 @@ describe("enviar uma proposta e o valor do negócio", () => {
     expect(rota).toContain("gravarValorDaPropostaNoNegocio(");
     expect(rota).not.toMatch(/from\("crm_leads"\)\.update\(\{ value_cents/);
     expect(rota).toMatch(/if \(valorMudou\) \{\s*await emitLeadActivity\([\s\S]*?type: "proposal_value_changed"/);
+  });
+});
+
+describe("a deal left in another currency is told to whoever sends or accepts (A15)", () => {
+  const told = (lead: Record<string, unknown>) => {
+    const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: lead }) };
+    return moedaQueFicouNoNegocio({ from: () => q } as never, { organizationId: ORG, leadId: LEAD, currency: "USD" });
+  };
+
+  it("names the deal currency only when a monthly value kept it", async () => {
+    expect(await told({ currency: "BRL", recurring_value_cents: 100 })).toBe("BRL");
+    expect(await told({ currency: "BRL", recurring_value_cents: null })).toBeNull();
+    expect(await told({ currency: "USD", recurring_value_cents: 100 })).toBeNull();
+  });
+
+  it.each(["send", "decide"])("the %s route answers with it", (name) => {
+    const route = readFileSync(`app/api/v1/proposals/[id]/${name}/route.ts`, "utf8");
+    expect(route).toContain("await moedaQueFicouNoNegocio(");
+    expect(route).toContain("moeda_do_negocio: moedaNoNegocio");
   });
 });

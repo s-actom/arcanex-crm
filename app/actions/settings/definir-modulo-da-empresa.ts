@@ -26,6 +26,7 @@
  * DESLIGAR segue livre mesmo com o módulo fora da instalação, para nenhuma
  * empresa ficar presa com a chave ligada; LIGAR exige a instalação.
  */
+import { garantirLeituraDoModulo } from "@/lib/instalacao/porta-de-modulo";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -82,6 +83,7 @@ export async function definirModuloDaEmpresa(
   const { chave, modulo } = MODULO_DA_CAPACIDADE_DA_EMPRESA[lido.data.capacidade];
   const admin = createAdminClient();
   if (lido.data.ativa && !(await moduloLigado(admin, modulo))) {
+    await garantirLeituraDoModulo();
     return { ok: false, error: "modulo_nao_instalado" };
   }
 

@@ -4,11 +4,15 @@
  *   - the installation does not have the module: 409 `module_not_installed`, with
  *     the text that says who installs it and where (the screen shows it);
  *   - the module is installed and THIS company turned it off (#5178): 404.
+ *
+ * A database that cannot be read is neither: it answers 503, so nobody is told to
+ * install a module that is there (OUT-05).
  */
 import type { NextResponse } from "next/server";
 
 import { fail, type ApiError } from "@/lib/api/wrappers";
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { estadoDoModulo } from "@/lib/instalacao/modulos";
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -23,8 +27,9 @@ export async function seHonorariosIndisponiveis(
 ): Promise<NextResponse<ApiError> | null> {
   const admin = createAdminClient();
   if (await moduloDaEmpresaLigado(admin, organizationId, "honorarios")) return null;
-  if (await moduloLigado(admin, "honorarios")) {
-    return fail("not_found", "Not found.", 404, { requestId });
+  // Only a refusal pays for these reads; they tell the three reasons apart.
+  if ((await estadoDoModulo(admin, "honorarios")) === "desligado") {
+    return fail("module_not_installed", MODULO_NAO_INSTALADO, 409, { requestId });
   }
-  return fail("module_not_installed", MODULO_NAO_INSTALADO, 409, { requestId });
+  return await recusaDeModulo(requestId, fail("not_found", "Not found.", 404, { requestId }), organizationId);
 }

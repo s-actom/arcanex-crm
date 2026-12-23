@@ -1,4 +1,5 @@
-import { notFound, redirect } from "next/navigation";
+import { telaSemModulo } from "@/lib/instalacao/porta-de-modulo";
+import { redirect } from "next/navigation";
 
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
@@ -22,7 +23,7 @@ export default async function Page() {
   if (!org) redirect("/app");
   if (ROLE_RANK[org.role] < ROLE_RANK.admin) redirect("/403");
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "hotelaria", org.orgId))) notFound();
+  if (!(await moduloLigado(admin, "hotelaria", org.orgId))) await telaSemModulo(org.orgId);
   const { data, error } = await admin.from("organizations").select("settings").eq("id", org.orgId).single();
   if (error) throw new Error("hotelaria_settings_read_failed");
   return (

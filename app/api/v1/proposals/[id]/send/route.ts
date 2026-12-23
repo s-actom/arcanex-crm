@@ -18,6 +18,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
 import { fecharEnvioDaProposta } from "@/lib/propostas/fecho-do-envio";
+import { moedaQueFicouNoNegocio } from "@/lib/propostas/valor-do-negocio";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
@@ -325,5 +326,11 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
     },
   });
 
-  return ok(enviada, { requestId });
+  const moedaNoNegocio = proposta.lead_id
+    ? await moedaQueFicouNoNegocio(admin, {
+        organizationId: authz.org.orgId, leadId: proposta.lead_id, currency: propostaAlvo.moeda,
+      })
+    : null;
+
+  return ok(moedaNoNegocio ? { ...enviada, moeda_do_negocio: moedaNoNegocio } : enviada, { requestId });
 }

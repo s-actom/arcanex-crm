@@ -1,3 +1,4 @@
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { fail } from "@/lib/api/wrappers";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -25,8 +26,8 @@ export async function amigoDesligado(): Promise<boolean> {
   return !(await moduloLigado(createAdminClient(), "amigo"));
 }
 
-export function moduloIndisponivel(requestId: string) {
-  return fail("not_found", "Módulo indisponível.", 404, { requestId });
+export async function moduloIndisponivel(requestId: string) {
+  return await recusaDeModulo(requestId, fail("not_found", "Módulo indisponível.", 404, { requestId }));
 }
 
 /**

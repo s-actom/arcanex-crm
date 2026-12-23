@@ -1,4 +1,5 @@
 /** Instalar é decisão do servidor; usar é decisão explícita de cada empresa. */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
@@ -19,7 +20,7 @@ export async function PATCH(req: NextRequest): Promise<Response> {
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return fail("validation_failed", "Dados inválidos.", 422, { requestId });
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "cadencias"))) return fail("not_found", "Módulo indisponível.", 404, { requestId });
+  if (!(await moduloLigado(admin, "cadencias"))) return await recusaDeModulo(requestId, fail("not_found", "Módulo indisponível.", 404, { requestId }));
   const { data, error } = await admin.rpc("fn_cadencias_configurar", { p_organization_id: authz.org.orgId, p_enabled: parsed.data.enabled });
   if (error || data !== true) return fail("internal_error", "Não foi possível salvar a configuração.", 500, { requestId });
   void audit({ action: "cadencia.settings_updated", actorUserId: authz.user.id, organizationId: authz.org.orgId, resourceType: "organization", resourceId: authz.org.orgId, requestId, metadata: { enabled: parsed.data.enabled } });

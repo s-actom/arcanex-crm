@@ -41,6 +41,7 @@
  * (`(organization_id, chegada)` e `(organization_id, saida)`, migration 9636);
  * o plano de execução contra um Postgres com volume não foi exercitado.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -81,7 +82,7 @@ async function handle(req: NextRequest): Promise<Response> {
   }
 
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "hotelaria"))) return ok({ pulado: "modulo_desligado" }, { requestId });
+  if (!(await moduloLigado(admin, "hotelaria"))) return await recusaDeModulo(requestId, ok({ pulado: "modulo_desligado" }, { requestId }));
 
   const agora = new Date();
   const { data: regras, error: erroRegras } = await admin

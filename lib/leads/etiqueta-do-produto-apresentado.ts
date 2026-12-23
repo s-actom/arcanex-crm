@@ -94,9 +94,11 @@ export async function etiquetarNegocioComProdutoApresentado(
   if (etiqueta === null) return { etiquetou: false, motivo: "codigo_invalido" };
 
   const { rows } = await pool.query<NegocioDoContato>(
-    `select l.id, l.organization_id, l.pipeline_id, l.status,
+    `select l.id, l.organization_id, l.pipeline_id,
+            case when l.status = 'won' and s.keeps_won then 'open' else l.status end as status,
             l.last_activity_at, l.created_at, l.tags
        from crm_leads l
+       left join crm_stages s on s.id = l.stage_id and s.organization_id = l.organization_id
       where l.organization_id = $1 and l.contact_id = $2`,
     [input.organizationId, input.contactId],
   );
@@ -120,7 +122,9 @@ export async function etiquetarNegocioComProdutoApresentado(
     `update crm_leads
         set tags = array_append(coalesce(tags, '{}'::text[]), $3::text),
             updated_at = now()
-      where organization_id = $1 and id = $2 and status = 'open'
+      where organization_id = $1 and id = $2
+        and (status = 'open' or (status = 'won' and stage_id in
+          (select id from crm_stages where organization_id = $1 and keeps_won)))
         and not ($3::text = any(coalesce(tags, '{}'::text[])))
         and coalesce(cardinality(tags), 0) < $4
       returning tags`,

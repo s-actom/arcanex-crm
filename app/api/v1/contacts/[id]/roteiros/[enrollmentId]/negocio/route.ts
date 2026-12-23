@@ -15,6 +15,7 @@
  * (RLS: `followup_enrollment_events` só aceita insert de `manager`+), o mesmo
  * caminho que a policy da 0490 desenhou.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
@@ -64,7 +65,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
 
   if (!(await moduloLigado(createAdminClient(), "fluxos_atendimento"))) {
-    return fail("not_found", t("Recurso não encontrado."), 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", t("Recurso não encontrado."), 404, { requestId }));
   }
 
   let corpo: { lead_id?: unknown };

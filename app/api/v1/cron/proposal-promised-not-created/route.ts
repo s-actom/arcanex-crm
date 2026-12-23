@@ -3,6 +3,7 @@
  * (Tarefa 1) vence sem que NENHUMA proposta tenha sido criada para aquele
  * negócio depois da promessa.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
@@ -125,7 +126,7 @@ async function handle(req: NextRequest): Promise<Response> {
     // e não paga as três leituras da rodada para devolver `sinalizadas: 0`, que se
     // confunde com "nenhuma promessa venceu".
     if (!(await moduloLigado(admin, "propostas"))) {
-      return ok({ pulado: "modulo_desligado" }, { requestId });
+      return await recusaDeModulo(requestId, ok({ pulado: "modulo_desligado" }, { requestId }));
     }
     result = await rodar(admin, requestId);
   } catch (err) {

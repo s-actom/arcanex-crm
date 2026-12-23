@@ -7,6 +7,7 @@
  * só com leituras que falharam, não audita (cron-audita-so-quando-ha-efeito).
  * A empresa parada é filtrada na régua (`ehOperante` em lib/cobranca).
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -25,7 +26,7 @@ async function handle(req: NextRequest) {
   const requestId = randomUUID();
   if (!autorizaCron(req)) return fail("forbidden", "Cron secret missing or invalid.", 403, { requestId });
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "cobranca"))) return ok({ pulado: "modulo_desligado" }, { requestId });
+  if (!(await moduloLigado(admin, "cobranca"))) return await recusaDeModulo(requestId, ok({ pulado: "modulo_desligado" }, { requestId }));
 
   const resumo = await rodadaDaCobranca(admin);
   const efeito = resumo.relidas + resumo.avisos + resumo.suspensas + resumo.reativadas + resumo.canceladas + resumo.avisosDeIa;

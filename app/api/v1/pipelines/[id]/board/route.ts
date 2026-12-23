@@ -18,6 +18,7 @@
  * (PGRST116). Routing through the API ensures the server-side cookie reader
  * runs, same as every other authed query.
  */
+import { comoTrabalho, onlyWorkingDeals, postSaleStageIds } from "@/lib/leads/working-deals";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 
@@ -479,23 +480,23 @@ async function withNextActions(
   // negócios do contato que está em `estados`. Pedi-los para o quadro inteiro
   // custava uma consulta de `crm_leads` a cada 100 contatos em toda carga, para
   // quase sempre descartar tudo.
+  const posVenda = await postSaleStageIds(supabase, organizationId);
   const { data: candidatos, error: candErr } = await buscaEmLotes(
     [...new Set((estados as EstadoDoContato[]).map((e) => e.contact_id))],
     (lote) =>
-      supabase
-        .from("crm_leads")
-        .select(
-          "id, organization_id, pipeline_id, status, last_activity_at, created_at, contact_id",
-        )
-        .eq("organization_id", organizationId)
-        .eq("status", "open")
-        .in("contact_id", lote),
+      onlyWorkingDeals(
+        supabase
+          .from("crm_leads")
+          .select("id, organization_id, pipeline_id, stage_id, status, last_activity_at, created_at, contact_id")
+          .eq("organization_id", organizationId),
+        posVenda,
+      ).in("contact_id", lote),
   );
   if (candErr) return { leads, error: candErr.message };
 
   const { porLead, ambiguas } = roteiaProximasAcoes(
     estados as EstadoDoContato[],
-    (candidatos ?? []) as Array<LeadCandidate & { contact_id: string | null }>,
+    comoTrabalho((candidatos ?? []) as Array<LeadCandidate & { contact_id: string | null; stage_id: string }>, posVenda),
     { defaultPipelineId },
   );
 

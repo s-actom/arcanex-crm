@@ -1,3 +1,4 @@
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 import { z } from "zod";
@@ -38,7 +39,7 @@ const patchSchema = z.object({
  */
 async function seModuloDesligado(requestId: string, organizacaoId: string): Promise<Response | null> {
   if (await moduloLigado(createAdminClient(), "propostas", organizacaoId)) return null;
-  return fail("not_found", "Not found.", 404, { requestId });
+  return await recusaDeModulo(requestId, fail("not_found", "Not found.", 404, { requestId }), organizacaoId);
 }
 
 export async function GET(req: NextRequest): Promise<Response> {

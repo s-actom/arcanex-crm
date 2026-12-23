@@ -1,3 +1,4 @@
+import { moduloIlegivel, recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createTenantSchema } from "@/lib/schemas/tenant-creation";
 import { issueInvite } from "@/lib/auth/issue-invite";
@@ -142,6 +143,10 @@ export async function POST(req: NextRequest) {
   // deixa de ser gravado. Desligada, tudo segue como antes, e `plano_id` é
   // recusado aqui, com nome (a função SQL também o recusa).
   const cobrancaLigada = await moduloLigado(admin, "cobranca");
+  // Which creation path applies depends on the switch: not being able to read it is not "off".
+  if (!cobrancaLigada && (await moduloIlegivel())) {
+    return fail("service_unavailable", "Serviço indisponível. Tente de novo em instantes.", 503, { requestId });
+  }
   if (parsed.data.plano_id !== undefined) {
     const plano = cobrancaLigada ? await lerPlano(admin, parsed.data.plano_id) : null;
     if (plano === "erro")
@@ -160,9 +165,9 @@ export async function POST(req: NextRequest) {
   // Doc 321: a habilitação de agência só existe com o módulo `agencias` ligado.
   // Recusada com nome, como o `plano_id` acima (a função SQL também a recusa).
   if (parsed.data.agencia !== undefined && !(await moduloLigado(admin, "agencias"))) {
-    return fail("validation_error", "A gestão de agências está desligada nesta instalação.", 422, {
+    return await recusaDeModulo(requestId, fail("validation_error", "A gestão de agências está desligada nesta instalação.", 422, {
       requestId,
-    });
+    }));
   }
   const normalizado = { ...parsed.data, owner_email: parsed.data.owner_email.trim().toLowerCase() };
   const request = cobrancaLigada ? { ...normalizado, plan: undefined } : normalizado;

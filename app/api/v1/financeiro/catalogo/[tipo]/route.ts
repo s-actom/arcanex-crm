@@ -16,6 +16,7 @@
  * `agenda/tipos`, e a razão é igual: o passado não se reescreve porque alguém
  * parou de usar uma forma de pagamento.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
@@ -62,7 +63,7 @@ async function entidade(ctx: Ctx, requestId: string, organizacaoId: string) {
   ) {
     return {
       ok: false as const,
-      response: fail("not_found", "Catálogo desconhecido.", 404, { requestId }),
+      response: await recusaDeModulo(requestId, fail("not_found", "Catálogo desconhecido.", 404, { requestId }), organizacaoId),
     };
   }
   return { ok: true as const, tipo, tabela: ENTIDADES_DO_CATALOGO[tipo] };
@@ -212,7 +213,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from(e.tabela)
-    .update(campos)
+    // `updated_at` is how a later repair knows a person edited the row (no trigger does it).
+    .update(e.tabela === "recurring_entries" ? { ...campos, updated_at: new Date().toISOString() } : campos)
     .eq("id", base.data.id)
     .eq("organization_id", authz.org.orgId)
     .select(COLUNAS_POR_ENTIDADE[e.tipo])

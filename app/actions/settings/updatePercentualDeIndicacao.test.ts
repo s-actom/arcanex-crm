@@ -78,7 +78,7 @@ describe("updatePercentualDeIndicacao — a faixa é inteiro de 0 a 100", () => 
 });
 
 describe("updatePercentualDeIndicacao — grava e audita de/para", () => {
-  it("⭐ de 20 (padrão) para 15: grava a chave da cobrança e audita os dois valores", async () => {
+  it("⭐ de 0 (padrão) para 15: grava a chave da cobrança e audita os dois valores", async () => {
     expect(await updatePercentualDeIndicacao({ percentual: 15 })).toEqual({ ok: true });
     expect(deps.gravar).toHaveBeenCalledWith(CHAVE, "15", { ehSegredo: false, ator: "dono" });
     expect(deps.audit).toHaveBeenCalledTimes(1);
@@ -87,7 +87,7 @@ describe("updatePercentualDeIndicacao — grava e audita de/para", () => {
         action: "platform.indicacao_comissao_updated",
         actorUserId: "dono",
         resourceType: "platform_config",
-        metadata: { de: 20, para: 15 },
+        metadata: { de: 0, para: 15 },
       }),
     );
   });

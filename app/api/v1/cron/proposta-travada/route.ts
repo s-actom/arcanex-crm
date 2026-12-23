@@ -22,6 +22,7 @@
  *     it left, and the proposal is closed as sent. Otherwise it may have gone out: the
  *     proposal waits for a person as a draft that says so. Nothing is resent.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
@@ -87,7 +88,7 @@ export async function recuperarPropostasTravadas(
 
   const { data, error } = await admin
     .from("crm_proposals")
-    .select("id, organization_id, message_id, substitui_id, lead_id, contact_id, numero, ano, total_cents, valid_until")
+    .select("id, organization_id, message_id, substitui_id, lead_id, contact_id, numero, ano, total_cents, moeda, valid_until")
     .eq("status", "enviando")
     .lt("updated_at", cutoff)
     .limit(SCAN_LIMIT);
@@ -356,7 +357,7 @@ async function handle(req: NextRequest): Promise<Response> {
   // com "nada estava preso". Fica DEPOIS do portão do piso ocioso de propósito:
   // instalação ociosa sai antes de pagar a leitura do módulo (é o passo novo
   // declarado em PASSOS_DEPOIS_DO_PORTAO).
-  if (!(await moduloLigado(admin, "propostas"))) return ok({ pulado: "modulo_desligado" }, { requestId });
+  if (!(await moduloLigado(admin, "propostas"))) return await recusaDeModulo(requestId, ok({ pulado: "modulo_desligado" }, { requestId }));
 
   let result: RecuperarResult;
   try {

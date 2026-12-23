@@ -6,6 +6,7 @@
  * suspensa por cobrança, reativa na hora. O máximo é 60 dias; data passada ou
  * além disso → 422. Empresa sem assinatura é isenta: não há o que prorrogar → 404.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { type NextRequest } from "next/server";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "cobranca")) || !z.string().uuid().safeParse(tenantId).success) {
-    return fail("not_found", "Not found", 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }));
   }
 
   const corpo = corpoSchema.safeParse(await req.json().catch(() => null));

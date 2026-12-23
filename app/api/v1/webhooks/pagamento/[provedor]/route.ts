@@ -38,6 +38,7 @@
  * Evento desconhecido → 200 e nada muda. Valor divergente → 200 e nada muda: a
  * reentrega não muda o valor, e insistir só gastaria as tentativas do provedor.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -119,7 +120,7 @@ export async function POST(req: NextRequest, ctx: Contexto) {
 
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "link_de_pagamento"))) {
-    return fail("not_found", "Not found", 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }));
   }
 
   if (Number(req.headers.get("content-length") ?? "0") > LIMITE_DO_CORPO) {

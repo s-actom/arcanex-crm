@@ -1,3 +1,4 @@
+import { garantirLeituraDoModulo } from "@/lib/instalacao/porta-de-modulo";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -36,7 +37,10 @@ export default async function ContratarPage({ searchParams }: {
   if (!podeContinuarContratacao(user, ativa.role)) redirect("/account-suspended");
   await exigirProvaDeMfa();
   const db = createAdminClient();
-  if (!(await moduloLigado(db, "cobranca"))) redirect("/app");
+  if (!(await moduloLigado(db, "cobranca"))) {
+    await garantirLeituraDoModulo();
+    redirect("/app");
+  }
   const t = (v: string) => traduzir(v, user.idioma);
   // Leitura que falha não derruba a tela: sem estado não há continuação
   // automática, e a pessoa fica com "tentar de novo", o suporte e o Sair.

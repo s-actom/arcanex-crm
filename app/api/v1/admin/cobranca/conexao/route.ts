@@ -19,6 +19,7 @@
  *      apagar o aviso do modo de teste com a chave velha; auditar só os 4
  *      últimos e avisar todo dono com acesso total.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -100,7 +101,7 @@ export async function POST(req: NextRequest) {
     return falhaDaEscritaDePlatformAdmin(err, requestId);
   }
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "cobranca"))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await moduloLigado(admin, "cobranca"))) return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }));
 
   const corpo = corpoSchema.safeParse(await req.json().catch(() => null));
   if (!corpo.success) {

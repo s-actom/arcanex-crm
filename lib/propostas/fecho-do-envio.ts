@@ -35,6 +35,7 @@ export interface PropostaParaFechar {
   ano: number | null;
   substitui_id?: string | null;
   total_cents: number;
+  moeda: string;
   valid_until: string | null;
 }
 
@@ -132,6 +133,7 @@ export async function fecharEnvioDaProposta(
     // Com venda registrada o valor é a soma das vendas, e o envio não o troca (#5254).
     const valorMudou = temItens && await gravarValorDaPropostaNoNegocio(admin, {
       organizationId: orgId, leadId: proposta.lead_id, totalCents: totalDoLead,
+      currency: proposta.moeda,
     });
     await emitLeadActivity(admin, {
       organizationId: orgId, leadId: proposta.lead_id, contactId: proposta.contact_id,
@@ -144,7 +146,7 @@ export async function fecharEnvioDaProposta(
         organizationId: orgId, leadId: proposta.lead_id, contactId: proposta.contact_id,
         type: "proposal_value_changed", sourceModule: "proposals", sourceId: proposta.id,
         actor,
-        reason: `Valor do negócio atualizado de ${valorAntes ?? "—"} para ${totalDoLead} centavos (proposta enviada)`,
+        reason: `Valor do negócio atualizado de ${valorAntes ?? "—"} para ${totalDoLead} centavos em ${proposta.moeda} (proposta enviada)`,
       });
     }
 

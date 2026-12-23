@@ -15548,6 +15548,24 @@ export const DICIONARIO: Traducoes = {
   "Abra o negócio para dar o próximo passo. Este aviso foi pedido na configuração da etapa.": {
     es: "Abre el negocio para dar el siguiente paso. Este aviso se pidió en la configuración de la etapa.",
   },
+  "Pós-venda: o ganho continua": {
+    es: "Posventa: la venta sigue ganada",
+  },
+  "Um negócio já ganho continua ganho ao entrar aqui. Um negócio aberto continua aberto.": {
+    es: "Un negocio ya ganado sigue ganado al entrar aquí. Un negocio abierto sigue abierto.",
+  },
+  "Só uma etapa que não é de fechamento nem de perda pode manter o negócio ganho.": {
+    es: "Solo una etapa que no es de cierre ni de pérdida puede mantener el negocio ganado.",
+  },
+  "O negócio tem um valor mensal em outra moeda ({moeda}), por isso o valor dele não mudou. Se a proposta vale, atualize o negócio à mão.": {
+    es: "El negocio tiene un valor mensual en otra moneda ({moeda}), así que su valor no cambió. Si la propuesta es válida, actualice el negocio a mano.",
+  },
+  "Correção automática numa atualização": {
+    es: "Corrección automática en una actualización",
+  },
+  "Serviço indisponível. Tente de novo em instantes.": {
+    es: "Servicio no disponible. Inténtelo de nuevo en unos instantes.",
+  },
   "Avisar a equipe na Central quando um negócio entrar aqui": {
     es: "Avisar al equipo en la Central cuando un negocio entre aquí",
   },
@@ -17028,6 +17046,9 @@ export const DICIONARIO: Traducoes = {
     {
       es: "Este embudo no reabre negocios cerrados. Retomar crea un negocio nuevo con el mismo contacto, copiando campos y etiquetas, y guarda el vínculo con este — el negocio original queda intacto, con su motivo.",
     },
+  "A venda está ganha: uma automação só a move para uma etapa de ganho ou de pós-venda.": {
+    es: "La venta está ganada: una automatización solo la mueve a una etapa de ganada o de posventa.",
+  },
   "Este funil retoma como novo negócio: mover um negócio encerrado para uma etapa aberta não o reabre. Use POST /api/v1/leads/{id}/retomar para criar a nova tentativa.":
     {
       es: "Este embudo retoma como negocio nuevo: mover un negocio cerrado a una etapa abierta no lo reabre. Usa POST /api/v1/leads/{id}/retomar para crear el nuevo intento.",

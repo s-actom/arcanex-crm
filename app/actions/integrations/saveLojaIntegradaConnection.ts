@@ -19,6 +19,7 @@
  * conectou e devolveria SUCESSO — a tela diria "salvo" sem gravar nada. O
  * `upsert` com `onConflict` explícito é o que fecha esse modo de falha.
  */
+import { garantirLeituraDoModulo } from "@/lib/instalacao/porta-de-modulo";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -88,6 +89,7 @@ export async function saveLojaIntegradaConnection(
   // O módulo é o teto da instalação. Desligado, nem a tela abre; a action
   // também recusa, para o caso de a aba já estar aberta quando ele foi desligado.
   if (!(await moduloLigado(admin, "loja_integrada"))) {
+    await garantirLeituraDoModulo();
     return { ok: false, error: "modulo_desligado" };
   }
 

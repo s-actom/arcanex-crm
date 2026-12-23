@@ -48,6 +48,8 @@ const bodySchema = z
   .object({
     name: z.string().min(1).max(80),
     expected_duration_hours: z.number().int().min(1).max(8760).nullable().optional(),
+    /** A won deal stays won when it enters the new stage (post-sale column). */
+    keeps_won: z.boolean().optional(),
   })
   .strict();
 
@@ -88,7 +90,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     // e sem elas aqui, a tela de configurações do funil mostra os campos vazios
     // logo depois de salvar (issue #2999).
     .select(
-      "id, name, position, color, is_won, is_lost, expected_duration_hours, win_probability, avisar_na_central, agent_id",
+      "id, name, position, color, is_won, is_lost, expected_duration_hours, win_probability, avisar_na_central, agent_id, keeps_won",
     )
     .eq("organization_id", authz.organizationId)
     .eq("pipeline_id", id)
@@ -161,6 +163,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
         ...(parsed.data.expected_duration_hours !== undefined
           ? { expected_duration_hours: parsed.data.expected_duration_hours }
           : {}),
+        ...(parsed.data.keeps_won !== undefined ? { keeps_won: parsed.data.keeps_won } : {}),
       },
     );
     return ok(funil, { status: 201, requestId });

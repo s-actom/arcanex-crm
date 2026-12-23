@@ -14,6 +14,7 @@
  * Módulo desligado na instalação: a rodada sai antes de tocar em qualquer tabela.
  * Rodada que não mexeu em nada não audita (CLAUDE.md, seção de audit log).
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
@@ -35,7 +36,7 @@ async function handle(req: NextRequest): Promise<Response> {
     return fail("forbidden", "Cron secret missing or invalid.", 403, { requestId });
   }
   const db = createAdminClient();
-  if (!(await moduloLigado(db, "amigo"))) return ok({ pulado: "modulo_desligado" }, { requestId });
+  if (!(await moduloLigado(db, "amigo"))) return await recusaDeModulo(requestId, ok({ pulado: "modulo_desligado" }, { requestId }));
 
   const { data, error } = await db
     .from("amigo_connections")

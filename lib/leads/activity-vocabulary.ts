@@ -271,6 +271,7 @@ export type ActivityType =
   | "proposal_declined"
   | "proposal_expired"
   | "proposal_value_changed"
+  | "data_repaired"
   /**
    * N2 — o envio tentou agendar o follow-up automático e NÃO conseguiu por um
    * motivo que não é "já existe retorno" (esse tem atividade própria, a do
@@ -455,6 +456,7 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   proposal_declined: "Proposta recusada",
   proposal_expired: "Proposta venceu sem decisão",
   proposal_value_changed: "Valor do negócio atualizado pela proposta",
+  data_repaired: "Correção automática numa atualização",
   proposal_followup_skipped: "Follow-up automático não agendado",
   // Rótulos com o veredito, nunca o mecanismo: quem lê a timeline quer saber
   // que o contato saiu da operação (ou voltou), não o nome da coluna.

@@ -98,7 +98,7 @@ export async function POST(
   // REABRIRIA um negócio encerrado (issue #1538).
   const { data: stage, error: stageErr } = await supabase
     .from("crm_stages")
-    .select("id, pipeline_id, name, is_lost, is_won")
+    .select("id, pipeline_id, name, is_lost, is_won, keeps_won")
     .eq("id", input.stage_id)
     .eq("organization_id", organizationId)
     .maybeSingle();

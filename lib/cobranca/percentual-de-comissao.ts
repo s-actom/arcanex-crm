@@ -9,8 +9,8 @@
  * `/admin/cobranca`; o valor vira `bps` (percentual × 100) na hora de passar
  * às leituras (`relatorioDoIndicador` e `relatorioDasIndicacoes`).
  *
- * Ausente, fora da faixa ou banco mudo: vale `PERCENTUAL_PADRAO_BPS` (20%), o
- * comportamento de antes. NUNCA LANÇA — `valorDaInstalacao` degrada sozinho, e
+ * Ausente, fora da faixa ou banco mudo: vale `PERCENTUAL_PADRAO_BPS` (0%):
+ * nenhuma comissão que ninguém decidiu. NUNCA LANÇA — `valorDaInstalacao` degrada sozinho, e
  * a tela e os dois relatórios leem isto no caminho de render.
  */
 import {
