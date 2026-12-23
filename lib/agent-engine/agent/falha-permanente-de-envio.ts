@@ -24,6 +24,7 @@ import type pg from 'pg';
 import { CHAVE_DA_FALHA_DE_ENVIO } from '@/lib/channels/falha-de-envio';
 import { fraseDaFalhaDeCanal } from '@/lib/channels/frases-de-falha';
 import { traduzir } from '@/lib/i18n/dicionario';
+import type { Idioma } from '@/lib/i18n/idiomas';
 
 import type { ChannelSendResult } from '../channel-adapter';
 import { acrescentarAoAvisoDaPassagem, insertInboxItem } from '../db/repository';
@@ -69,7 +70,7 @@ export const RECUSADA_DEPOIS_SQL = (ledger: string, mensagem: string): string =>
 
 /**
  * Why the channel refused for good what this job tried to send, read from the refused message.
- * Portuguese, a key of the dictionary. Null when nothing of this job was refused for good. The text
+ * In the language of the organization. Null when nothing of this job was refused for good. The text
  * the provider sent stays in the conversation: it can carry what the notice may not show.
  *
  * What the channel accepted and refused later (`RECUSADA_DEPOIS_SQL`) counts, whatever its code: the
@@ -78,6 +79,7 @@ export const RECUSADA_DEPOIS_SQL = (ledger: string, mensagem: string): string =>
 export async function motivoDaRecusa(
   db: Queryable,
   { organizationId, jobId }: { organizationId: string; jobId: string },
+  idioma: Idioma,
 ): Promise<string | null> {
   const { rows } = await db.query<{ error_code: string | null }>(
     `select m.error_code
@@ -89,7 +91,7 @@ export async function motivoDaRecusa(
       order by l.seq desc limit 1`,
     [organizationId, jobId, CHAVE_DA_FALHA_DE_ENVIO],
   );
-  return rows[0] ? (fraseDaFalhaDeCanal(rows[0].error_code) ?? 'O canal recusou o envio') : null;
+  return rows[0] ? traduzir(fraseDaFalhaDeCanal(rows[0].error_code) ?? 'O canal recusou o envio', idioma) : null;
 }
 
 /**
@@ -107,7 +109,7 @@ export async function avisarEquipeDaFalhaPermanenteDeEnvio(
 ): Promise<void> {
   try {
     const { idioma } = await fatosDaOrganizacao(db, input.organizationId, input.log);
-    const motivo = traduzir((await motivoDaRecusa(db, input)) ?? 'O canal recusou o envio', idioma);
+    const motivo = (await motivoDaRecusa(db, input, idioma)) ?? traduzir('O canal recusou o envio', idioma);
     if (await acrescentarAoAvisoDaPassagem(db, input.organizationId, input.conversationId, motivo)) return;
     await insertInboxItem(
       db,

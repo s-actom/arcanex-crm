@@ -267,7 +267,8 @@ verificar_arquitetura_do_kit() {
       # guarda roda de novo no topo: sem esta trava o dono lia o mesmo aviso
       # duas vezes na mesma atualização. A variável não é exportada, então a
       # trava vale para ESTE processo e nenhum script filho herda o silêncio.
-      [ -n "${_ARCANEX_AVISO_ARQ_DADO:-}" ] && return 0
+      # ARCANEX_ENTREGA: the run that handed over to this kit has just said it.
+      [ -n "${_ARCANEX_AVISO_ARQ_DADO:-}${ARCANEX_ENTREGA:-}" ] && return 0
       _ARCANEX_AVISO_ARQ_DADO=1
       # `printf` e não c_ylw: este ponto roda no TOPO do arquivo, e as cores só
       # são definidas algumas linhas abaixo (é a mesma razão do `printf` da
@@ -932,6 +933,46 @@ ESTRELA
 # contra a versão de partida (.supabase-version), nunca toca em dado nem no
 # .env (só acrescenta chave nova). Falhar aqui NÃO derruba a atualização do
 # CRM: o Supabase segue na versão de antes e a próxima rodada tenta de novo.
+# The files the kit adds to the bundled Supabase, as this kit has them or as <version> does.
+ajustes_do_supabase() {  # [version]
+  local dir par de para
+  dir="$(dir_do_supabase)"
+  for par in override:arcanex traefik:arcanex-traefik; do
+    de="selfhost-kit/supabase-single-server.${par%:*}.yml"; para="$dir/docker-compose.${par#*:}.yml"
+    # O terceiro arquivo (Traefik em bridge) só existe em quem instalou com ele.
+    [ "$par" = override:arcanex ] || [ -f "$para" ] || continue
+    if [ -n "${1:-}" ]; then git show "$1:$de"; else cat "$KIT_DIR/${de#*/}"; fi > "$para.novo" 2>/dev/null \
+      && mv -f "$para.novo" "$para" || { rm -f "$para.novo"; return 1; }
+  done
+}
+# `up` recreates only the services whose settings changed; the others keep running.
+subir_o_supabase() {
+  if acesso_pendente || api_parada; then
+    # A API do banco fica de fora até o acesso conferir. ponytail: as três peças
+    # voltam depois com `docker start`, na imagem que já tinham; se a versão do
+    # Supabase mudou aqui, é a próxima atualização que as recria.
+    local servicos
+    servicos="$(dc_supabase config --services | grep -vxE 'rest|studio|realtime')" || return 1
+    # shellcheck disable=SC2086
+    dc_supabase up -d --no-deps --wait $servicos
+  else
+    dc_supabase up -d --wait
+  fi
+}
+# Going back, those settings go with the images: the older login service starts with its own.
+supabase_como_na() {  # <version>
+  [ "${SINGLE_SERVER:-0}" = 1 ] || return 0
+  ajustes_do_supabase "$1" && subir_o_supabase >/dev/null 2>&1 </dev/null \
+    || c_ylw "$(t "⚠ Não consegui devolver o Supabase deste servidor à configuração da {1}. Confira o serviço de login." "$1")"
+}
+# The limit of second factor attempts, right after the database was confirmed. The login service
+# is asked to start once more because a cut can leave the setting written and it with the old one.
+travao_do_segundo_fator() {
+  [ "${SINGLE_SERVER:-0}" = 1 ] || return 0
+  # shellcheck source=_travao-mfa.sh
+  { source "$KIT_DIR/_travao-mfa.sh" && ligar_travao_do_segundo_fator && dc_supabase up -d --no-deps auth >/dev/null 2>&1; } </dev/null \
+    || c_ylw "$(t "⚠ Não acabei de conferir o limite de tentativas do segundo fator. Para tentar de novo: {1}" "bash selfhost-kit/update.sh --force")"
+}
 atualizar_supabase_single_server() {
   local dir atual
   # O aviso do Site URL não tem o que dizer aqui: o Site URL é do kit (ver
@@ -941,11 +982,10 @@ atualizar_supabase_single_server() {
   : > "${PROJECT_DIR:-$PWD}/.arcanex-site-url-avisado" 2>/dev/null || true
   dir="$(dir_do_supabase)"
   [ -f "$dir/.env" ] || { c_red "⛔ $(t "Modo single-server sem {1}/.env — rode install-single-server.sh." "$dir")"; return 1; }
-  cp "$KIT_DIR/supabase-single-server.override.yml" "$dir/docker-compose.arcanex.yml" || return 1
-  # O terceiro arquivo (Traefik em bridge) só existe em quem instalou com ele.
-  if [ -f "$dir/docker-compose.arcanex-traefik.yml" ]; then
-    cp "$KIT_DIR/supabase-single-server.traefik.yml" "$dir/docker-compose.arcanex-traefik.yml" || return 1
-  fi
+  # An older version may have put back a copy from before the limit existed, and the settings
+  # below would start the login service asking for a function that is gone: nobody would get in.
+  [ "$(valor_do_env "$dir/.env" ARCANEX_MFA_BRAKE)" != true ] || travao_do_segundo_fator
+  ajustes_do_supabase || return 1
   set_env_var "$dir/.env" COMPOSE_PROJECT_NAME "$(projeto_do_supabase)"
   atual="$(sed -n 's/^ref=//p' "$dir/.supabase-version" 2>/dev/null | tail -1)"
   if [ "$atual" != "$SUPABASE_REF" ]; then
@@ -958,17 +998,7 @@ atualizar_supabase_single_server() {
   # motivo do #1653 logo abaixo. Antes do `up -d --wait`: o compose recria o
   # auth com o ambiente novo, sem reinício à parte.
   gravar_modelos_do_gotrue "$dir/.env" "$BASE_INTERNA_DO_APP" "${PROJECT_DIR:-$PWD}/.env"
-  if acesso_pendente || api_parada; then
-    # A API do banco fica de fora até o acesso conferir. ponytail: as três peças
-    # voltam depois com `docker start`, na imagem que já tinham; se a versão do
-    # Supabase mudou aqui, é a próxima atualização que as recria.
-    local servicos
-    servicos="$(dc_supabase config --services | grep -vxE 'rest|studio|realtime')" || return 1
-    # shellcheck disable=SC2086
-    dc_supabase up -d --no-deps --wait $servicos || return 1
-  else
-    dc_supabase up -d --wait || return 1
-  fi
+  subir_o_supabase || return 1
   # #1653 — a sincronização do modo de cadastro mora AQUI, no corpo desta
   # função, e não numa linha do update.sh. Na atualização que traz este
   # conserto, quem executa é o update.sh ANTIGO: o bash segue lendo o arquivo
@@ -1084,9 +1114,7 @@ supabase_local_containers() {
 # passos e o `trap`.
 #
 # `PARADOS` guarda o que esta rodada derrubou, para saber o que levantar.
-# `REGRAS_FALTANDO` é preenchida pela conferência e decide se o CRM volta.
 PARADOS="${PARADOS:-}"
-REGRAS_FALTANDO="${REGRAS_FALTANDO:-}"
 
 # ── A IMAGEM DAQUELA VERSÃO EXISTE MESMO? ────────────────────────────────────
 #
@@ -1191,27 +1219,142 @@ tomar_trava_de_atualizacao() {  # 1 = outro processo está com ele; quem chama d
   ARCANEX_UPDATE_LOCK_FD=9; export ARCANEX_UPDATE_LOCK_FD
 }
 
-# ── O ACESSO AINDA NÃO CONFERIDO DEIXA MARCA ─────────────────────────────────
+# ── THE RECORD OF WHAT IS UNDER WAY ──────────────────────────────────────────
 #
-# O restore.sh grava este arquivo antes de carregar o dump e o apaga quando as
-# regras de acesso do banco conferem. Enquanto ele existe, nada do kit religa o
-# app, o worker, o scheduler nem a API do banco; quem conclui é o próprio
-# restore.sh ou um `update.sh --force`. Precisa ser arquivo, e não variável:
-# quem termina o serviço é outra execução, e é aqui que ela descobre o que
-# religar (`docker ps` não lista o que está parado).
+# One file, `.arcanex-em-curso`, written BEFORE each step and removed when nothing is
+# left to do. While it exists the next run takes up from there, whoever cut this one
+# (kill -9 and power loss included). `key=value`, one per line:
+#   quem      atualizar | repor
+#   sentido   ida | volta (updates only)
+#   origem    the version that was running       alvo  the one asked for
+#   codigo    the branch or commit of `origem`
+#   etapa     codigo | banco | imagens (updates), carga | banco (restores)
+#   servicos  what was running, by spaces: only that comes back
+#   endereco, identidade, api   the database being restored and its API containers
+arquivo_em_curso() { printf '%s/.arcanex-em-curso' "${PROJECT_DIR:-$PWD}"; }
+em_curso() { [ -f "$(arquivo_em_curso)" ]; }
+ler_registo() {  # <key> [file]
+  sed -n "s/^$1=//p" "${2:-$(arquivo_em_curso)}" 2>/dev/null | head -n 1 || true
+}
+# Keeps the other keys. In one go, so that a full disk leaves the previous record whole.
+gravar_registo() {  # key=value...
+  local arq novo par chaves=""
+  arq="$(arquivo_em_curso)"
+  for par in "$@"; do chaves="$chaves${chaves:+|}${par%%=*}"; done
+  novo="$(printf '%s\n' "$@"; [ ! -f "$arq" ] || grep -vE "^($chaves)=" "$arq" || true)"
+  if ( umask 077; printf '%s\n' "$novo" > "$arq.novo" ) 2>/dev/null && mv -f "$arq.novo" "$arq" 2>/dev/null; then return 0; fi
+  rm -f "$arq.novo"
+  return 1
+}
+apagar_registo() { rm -f "$(arquivo_em_curso)"; }
+
+# The version the services come up with is the one the .env names.
+versao_dos_pins() {  # [if they name none]
+  local tag; tag="$(tag_da_imagem "${APP_IMAGE:-$(valor_do_env .env APP_IMAGE)}")"
+  if [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then printf 'v%s' "$tag"; else printf '%s' "${1:-}"; fi
+}
+# ORIGEM: the version that is running. CODIGO: what the disk goes back to. The images
+# decide: an update cut by an older kit left newer code with older images.
+medir_a_origem() {  # <tag on the disk, if any> <branch or commit on the disk>
+  local pin; pin="$(versao_dos_pins)"
+  ORIGEM="${1:-$2}"; CODIGO="${2:-$1}"
+  if [ -n "$pin" ] && [ "$pin" != "$1" ] && git rev-parse --verify --quiet "$pin^{commit}" >/dev/null; then
+    ORIGEM="$pin"; [ -z "$1" ] || CODIGO="$pin"
+  fi
+}
+
+# Every service of this installation that is running, the proxy included. Fails when
+# Docker does not answer: "nothing was running" is a measurement, not a guess.
+servicos_no_ar() {
+  local saida
+  # shellcheck disable=SC2046
+  saida="$(com_prazo 30 docker compose $(dc_files) ps -a --format '{{.Service}} {{.State}}' 2>/dev/null)" || return 1
+  awk '$2 ~ /^(running|Up)/ { print $1 }' <<<"$saida" | sort -u | tr '\n' ' '
+}
+# Turns on exactly these, with the images the .env names now. What is still off is
+# left in SERVICOS_FORA, read from Docker and not from the exit code.
+ligar_servicos() {  # <service>...
+  local s conhecidos no_ar pedir=""
+  conhecidos="$(dc config --services 2>/dev/null || true)"
+  for s in "$@"; do
+    if [ -z "$conhecidos" ] || grep -qxF -- "$s" <<<"$conhecidos"; then pedir="$pedir $s"; fi
+  done
+  # shellcheck disable=SC2086
+  [ -z "$pedir" ] || dc up -d --no-deps $pedir </dev/null >/dev/null 2>&1 || true
+  no_ar=" $(servicos_no_ar || true)"; SERVICOS_FORA=""
+  for s in $pedir; do case "$no_ar" in *" $s "*) ;; *) SERVICOS_FORA="$SERVICOS_FORA${SERVICOS_FORA:+ }$s" ;; esac; done
+}
+
+# What the newer version turned on and was not running before.
+parar_o_que_nao_corria() {  # <service that was running>...
+  local s sobra=""
+  for s in $(servicos_no_ar || true); do
+    case " $* " in *" $s "*) ;; *) sobra="$sobra $s" ;; esac
+  done
+  # shellcheck disable=SC2086
+  [ -z "$sobra" ] || dc stop $sobra >/dev/null 2>&1 || true
+}
+
+# A `git checkout` that was killed leaves its lock and some files of the new version,
+# the last one perhaps cut short, under the old index: the next checkout would take
+# them for changes of the operator's and refuse. Only those are put back.
+reparar_troca_de_codigo() {  # <version it was going to>
+  local f
+  rm -f "$(git rev-parse --git-path index.lock)"
+  git update-index -q --refresh >/dev/null 2>&1 || true
+  { git diff --name-only -z HEAD "$1"; printf '\n\0'; git diff-files --name-only -z; git ls-files -o --exclude-standard -z; } 2>/dev/null \
+    | { local -A muda=(); local fim=""
+        while IFS= read -r -d '' f; do
+          if [ "$f" = $'\n' ]; then fim=1; continue; fi
+          if [ -z "$fim" ]; then muda["$f"]=1; continue; fi
+          [ -n "${muda["$f"]:-}" ] || continue
+          if [ -f "$f" ] && ! cmp -s <(git show "$1:$f" 2>/dev/null | head -c "$(wc -c < "$f")") "$f"; then continue; fi
+          if git cat-file -e "HEAD:$f" 2>/dev/null; then git checkout --quiet HEAD -- "$f" || true; else rm -f "$f"; fi
+        done; }
+}
+# Would the checkout go through? Asked without touching a file.
+pode_trocar_o_codigo() {  # <version>
+  git update-index -q --refresh >/dev/null 2>&1 || true
+  git read-tree -n -u -m HEAD "$1" 2>/dev/null
+}
+
+# Going back changes the code and the images, never the database. A version older than
+# this kit needs two rules the way it left them; the next update closes both again.
+# REGRAS_ABERTAS: the version they are open for.
+abrir_para_a_versao_anterior() {  # <version that is going to run>
+  local saida
+  if git cat-file -e "$1:selfhost-kit/volta-so-codigo.sql" 2>/dev/null; then return 0; fi
+  if saida="$(pg_container -i postgres:17-alpine psql "$(url_do_schema)" -q -v ON_ERROR_STOP=1 -1 -f - < "$KIT_DIR/volta-so-codigo.sql" 2>&1)"; then
+    REGRAS_ABERTAS="$1"; return 0
+  fi
+  c_ylw "$(t "⚠ O banco não aceitou as duas regras de que a {1} precisa. Nela não vai dar para enviar foto, áudio ou documento, nem abrir a lista de produtos." "$1")"
+  printf '%s\n' "$saida" | sem_dados_de_clientes | head -n 3 | sed 's/^/    /'
+}
+
+# One transaction left open on a table of the product would keep the update waiting with
+# the CRM stopped. Asked before anything stops; fails when the database does not answer.
+transacoes_esquecidas() {
+  pg_container postgres:17-alpine psql "$(url_do_schema)" -tA -v ON_ERROR_STOP=1 -c "/*transacoes-esquecidas*/
+    select a.pid || ' (' || coalesce(a.usename, '?') || ', ' || coalesce(nullif(a.application_name, ''), '?')
+           || ', ' || extract(epoch from now() - a.xact_start)::int || 's)'
+      from pg_stat_activity a
+     where a.pid <> pg_backend_pid() and a.datname = current_database() and a.application_name <> '$BANCO_SESSAO'
+       and a.xact_start < now() - interval '60 seconds'
+       and exists (select 1 from pg_locks l join pg_class c on c.oid = l.relation
+                    where l.pid = a.pid and l.granted and c.relnamespace = 'public'::regnamespace)
+     order by a.xact_start limit 5" </dev/null 2>/dev/null
+}
+
+# ── A RESTORE THAT IS NOT OVER ───────────────────────────────────────────────
 #
-# Ela vale enquanto existir, qualquer que seja a conexão do .env: quem a tira é
-# a conferência, feita no banco que o .env aponta, e é esse o banco que o CRM usa.
-# Só a API é de UM banco, e por isso só volta quando ELE é o conferido. Se o CRM
-# segue em outro banco, a marca da API (mesmo formato, sufixo -api) guarda as peças
-# que ficaram desligadas até a conferência fechar no banco delas.
-#
-#   linha 1 → o endereço do banco (servidor, porta e base), sem conta nem senha;
-#   linha 2 → a identidade que o próprio Postgres informa;
-#   linha 3 → os serviços do CRM que estavam no ar;
-#   demais  → os contêineres da API do banco que foram parados.
-arquivo_do_acesso_pendente() { printf '%s/.arcanex-acesso-pendente' "${PROJECT_DIR:-$PWD}"; }
-acesso_pendente() { [ -f "$(arquivo_do_acesso_pendente)" ]; }
+# The same record, with `quem=repor`. The restore closes `public` before the first row and
+# the commit of the baseline opens it again: until then nothing turns on the app, the
+# worker, the scheduler or the database's API. In `carga` the data is not all in, and only
+# restore.sh into an empty database gets out of it. In `banco` the data is in and the rules
+# are missing: update.sh finishes it. It holds whatever the connection in the .env; only
+# the API belongs to ONE database, so it comes back when that is the one that checked out.
+# If the CRM goes on with another database, `-api` keeps the API of the first one off.
+acesso_pendente() { [ "$(ler_registo quem)" = repor ]; }
 endereco_do_banco() { url_do_schema | sed -E 's#^[^:/]+://(.*@)?##; s#[?].*$##'; }
 # A conta, o endereço e a porta mudam (pooler, conexão direta) e o banco é o mesmo.
 identidade_do_banco() {
@@ -1219,306 +1362,81 @@ identidade_do_banco() {
     select system_identifier || '/' || current_database() from pg_control_system()" </dev/null 2>/dev/null || true
 }
 # ponytail: uma marca de API por servidor, que é quantas o kit sobe.
-arquivo_da_api_parada() { printf '%s-api' "$(arquivo_do_acesso_pendente)"; }
+arquivo_da_api_parada() { printf '%s-api' "$(arquivo_em_curso)"; }
 api_parada() { [ -f "$(arquivo_da_api_parada)" ]; }
-marca_deste_banco() {  # marca_deste_banco <marca> — é do banco que o .env aponta agora?
+marca_deste_banco() {  # <record> — is it about the database the .env points at now?
   local id
-  [ "$(sed -n 1p "$1")" = "$(endereco_do_banco)" ] && return 0
-  id="$(sed -n 2p "$1")"
+  [ "$(ler_registo endereco "$1")" = "$(endereco_do_banco)" ] && return 0
+  id="$(ler_registo identidade "$1")"
   [ -n "$id" ] && [ "$id" = "$(identidade_do_banco)" ]
 }
-# As peças da API que as marcas guardam, só se são do banco que o .env aponta agora.
-# De outro banco, elas seguem desligadas: lá a conferência não fechou.
+# As peças da API que os registros guardam, só se são do banco que o .env aponta agora.
 pecas_do_acesso_pendente() {
   local marca
-  for marca in "$(arquivo_do_acesso_pendente)" "$(arquivo_da_api_parada)"; do
-    if [ -f "$marca" ] && marca_deste_banco "$marca"; then tail -n +4 "$marca"; fi
+  for marca in "$(arquivo_em_curso)" "$(arquivo_da_api_parada)"; do
+    if [ -n "$(ler_registo api "$marca")" ] && marca_deste_banco "$marca"; then ler_registo api "$marca" | tr ' ' '\n'; fi
   done
 }
-# A marca vai sair ou dar lugar a outra: as peças dela que são de outro banco ficam
+# O registro vai sair ou dar lugar a outro: as peças dele que são de outro banco ficam
 # na marca da API, para seguirem desligadas.
 guardar_api_de_outro_banco() {
-  local marca; marca="$(arquivo_do_acesso_pendente)"
-  if [ -f "$marca" ] && [ -n "$(tail -n +4 "$marca")" ] && ! marca_deste_banco "$marca"; then
+  local marca; marca="$(arquivo_em_curso)"
+  if acesso_pendente && [ -n "$(ler_registo api)" ] && ! marca_deste_banco "$marca"; then
     cp -f "$marca" "$(arquivo_da_api_parada)"
   fi
 }
-# ── THE DOOR OF THE PUBLIC SCHEMA ────────────────────────────────────────────
-# Reapplying the baseline puts old function bodies and policies back for a few
-# seconds. While that happens anon and authenticated must not reach `public`.
-# Shared by restore.sh and update.sh.
-PORTA_NO_BASELINE='^GRANT USAGE ON SCHEMA "public" TO "(anon|authenticated)";'
-# Written by the update next to the pending marker: the SQL that opens the door
-# the way it was. Its absence means the marker is a restore's.
-arquivo_da_porta() { printf '%s-porta' "$(arquivo_do_acesso_pendente)"; }
+# The .env points again at the database of a restore that stopped halfway: its record is the
+# one that counts, and only an update that finishes it opens that database. What runs now
+# comes back with it.
+retomar_restauro_deste_banco() {
+  local no_ar
+  if em_curso || ! api_parada || ! marca_deste_banco "$(arquivo_da_api_parada)"; then return 1; fi
+  no_ar="$(servicos_no_ar || true)"
+  mv -f "$(arquivo_da_api_parada)" "$(arquivo_em_curso)" || return 1
+  [ -z "$no_ar" ] || gravar_registo "servicos=$no_ar"
+}
 porta_aberta() {
   pg_container postgres:17-alpine psql "$(url_do_schema)" -tAc \
     "/*conf-porta*/ select has_schema_privilege('anon','public','usage') or has_schema_privilege('authenticated','public','usage')" </dev/null
 }
-baseline_sem_porta() {  # baseline_sem_porta <baseline> <dest>
-  awk -v porta="$PORTA_NO_BASELINE" '$0 !~ porta' "$1" > "$2" && chmod 644 "$2"
-}
-abrir_a_porta() {  # abrir_a_porta <sql>
-  printf '%s\n' "$1" \
-    | pg_container -i postgres:17-alpine psql "$(url_do_schema)" -q -v abrir_porta=1 >/dev/null || return 1
-  local aberta
-  aberta="$(pg_container postgres:17-alpine psql "$(url_do_schema)" -tAc \
-    "/*conf-aberta*/ select has_schema_privilege('authenticated','public','usage')" </dev/null)" || return 1
-  [ "$aberta" != f ]
-}
-
-# The database step of an update, with the CRM already stopped. Returns 0 when
-# the whole baseline is in and the door is open again, 1 when it did not (the
-# pending marker is kept; `abrir_depois_da_falha` decides whether the previous
-# version may come back), 2 when the marker could not be written and 4 when the
-# database did not answer: in both, nothing was touched.
-# PORTA_ESTADO: fechada | aberta | sem_poder | desconhecida.
-reaplicar_com_a_porta_fechada() {  # <baseline> <log>
-  local base="$1" log="$2" aplicar="$1" enxuto="" tinha estado ok="" PORTA_GERIDA=1
-  PORTA_ESTADO=desconhecida; ACESSO_REPROVADO=""; VINHA_DO_RESTAURO=""; BASELINE_INESPERADO=""; BASELINE_CHEGOU_AO_FIM=""
-  if acesso_pendente; then
-    [ -f "$(arquivo_da_porta)" ] || VINHA_DO_RESTAURO=1
-  else
-    marcar_acesso_pendente "app worker scheduler" || return 2
-  fi
-  local nova=""
-  if [ -z "$VINHA_DO_RESTAURO" ] && [ ! -f "$(arquivo_da_porta)" ]; then
-    printf '%s\n' 'GRANT USAGE ON SCHEMA public TO anon, authenticated;' 'GRANT USAGE ON SCHEMA public TO PUBLIC;' \
-      > "$(arquivo_da_porta)" || return 2
-    nova=1
-  fi
-  # Asked on its own: once the closing statement runs, the answer is lost.
-  if ! tinha="$(perguntar_ao_banco "/*tinha-public*/ select has_schema_privilege('public','public','usage')")"; then
-    [ -n "$nova" ] || return 1
-    nada_mudou_no_banco; return 4
-  fi
-  if [ -n "$nova" ] && [ "$tinha" = f ]; then
-    printf '%s\n' 'GRANT USAGE ON SCHEMA public TO anon, authenticated;' > "$(arquivo_da_porta)"
-  fi
-  if ! estado="$(perguntar_ao_banco "/*fechar-porta*/ revoke usage on schema public from public, anon, authenticated" \
-       "/*conf-porta*/ select has_schema_privilege('anon','public','usage') or has_schema_privilege('authenticated','public','usage')")"; then
-    # The connection may have dropped after the revoke: only a door that opens
-    # again proves that nothing stays changed.
-    if [ -n "$nova" ] && abrir_a_porta "$(cat "$(arquivo_da_porta)")" 2>/dev/null; then
-      nada_mudou_no_banco; return 4
-    fi
-    BASELINE_INESPERADO="o banco não respondeu ao fechar o acesso"
-    return 1
-  fi
-  estado="$(printf '%s\n' "$estado" | sed -n '$p')"
-  if [ "$estado" = f ]; then
-    PORTA_ESTADO=fechada
-    # One name per installation: a run also removes what a killed one left.
-    local meu; meu="${TMPDIR:-/tmp}/arcanex-baseline.$(printf '%s' "${PROJECT_DIR:-$PWD}" | cksum | cut -d' ' -f1)"
-    rm -f "$meu".* 2>/dev/null || true
-    if ! enxuto="$(mktemp "$meu.XXXXXX")" || ! baseline_sem_porta "$base" "$enxuto"; then
-      rm -f ${enxuto:+"$enxuto"}
-      BASELINE_INESPERADO="não consegui preparar o baseline em ${TMPDIR:-/tmp} (disco cheio?)"
-      return 1
-    fi
-    aplicar="$enxuto"
-  else
-    PORTA_ESTADO=sem_poder
-    c_ylw "⚠ NÃO fechei o acesso de visitantes e sessões ao banco (a conexão do .env não tem esse poder): sigo com ele aberto."
-  fi
-  if reaplicar_baseline "$aplicar" "$log"; then
-    ok=1
-  elif [ "$PORTA_ESTADO" = fechada ] && [ "${BASELINE_PASSADAS:-1}" -lt 2 ]; then
-    # With the door closed the system stays off: one more try before that.
-    c_ylw "• o banco não entrou inteiro: tento mais uma vez."
-    ! reaplicar_baseline "$aplicar" "$log" || ok=1
-  fi
-  [ -z "$enxuto" ] || rm -f "$enxuto"
-  [ -n "$ok" ] || return 1
-  # A table of the operator's without RLS is a warning, not a reason to stay off;
-  # after a restore the checks still decide.
-  conferir_regras_de_acesso || ACESSO_REPROVADO=1
-  [ -z "$VINHA_DO_RESTAURO" ] || [ -z "$ACESSO_REPROVADO" ] || return 1
-  local abrir='GRANT USAGE ON SCHEMA public TO anon, authenticated; GRANT USAGE ON SCHEMA public TO PUBLIC;'
-  [ -n "$VINHA_DO_RESTAURO" ] || abrir="$(cat "$(arquivo_da_porta)")"
-  abrir_a_porta "$abrir" || { BASELINE_INESPERADO="o banco entrou, mas não consegui reabrir o acesso a ele"; return 1; }
-  [ "$PORTA_ESTADO" = sem_poder ] || PORTA_ESTADO=aberta
-}
-
-# Up to three tries, a network blip is not a reason to stop.
-perguntar_ao_banco() {  # <sql>...
-  local -a comandos=(); local q vez=1
-  for q in "$@"; do comandos+=(-c "$q"); done
-  until pg_container postgres:17-alpine psql "$(url_do_schema)" -qtA -v ON_ERROR_STOP=1 "${comandos[@]}" </dev/null; do
-    [ "$vez" -lt 3 ] || return 1
-    sleep "${BASELINE_ESPERA_S:-10}"; vez=$((vez + 1))
-  done
-}
-nada_mudou_no_banco() {
-  rm -f "$(arquivo_do_acesso_pendente)" "$(arquivo_da_porta)"
-  BASELINE_INESPERADO="o banco não respondeu: nada mudou nele"
-}
-
-# A database step that did not go in whole must not be a dead end. When psql read
-# the file to the end (what failed will fail again) and the access rules check
-# out, the door opens as it was and the marker goes: returns 0, and the version
-# that was running comes back. Otherwise 1, and the system stays off.
-abrir_depois_da_falha() {  # <what comes next>
-  [ -z "${VINHA_DO_RESTAURO:-}" ] && [ "${PORTA_ESTADO:-}" = fechada ] \
-    && [ -n "${BASELINE_CHEGOU_AO_FIM:-}" ] && [ -f "$(arquivo_da_porta)" ] || return 1
-  local erros="$BASELINE_INESPERADO"
-  if ! conferir_regras_de_acesso; then
-    BASELINE_INESPERADO="$(printf '%s\n' "$erros" "$BASELINE_INESPERADO")"
-    return 1
-  fi
-  BASELINE_INESPERADO="$erros"
-  abrir_a_porta "$(cat "$(arquivo_da_porta)")" || return 1
-  PORTA_ESTADO=aberta
-  rm -f "$(arquivo_do_acesso_pendente)" "$(arquivo_da_porta)"
-  c_ylw "⚠ O banco NÃO entrou inteiro. As regras de acesso conferem, por isso reabri o acesso e $1."
-  dizer_o_que_bloqueia
-}
-
-# The errors that a new pass does not cure, with the object Postgres names.
-dizer_o_que_bloqueia() {
-  [ -n "${BASELINE_BLOQUEIO:-}" ] || return 0
-  if grep -qiE 'lock timeout|deadlock detected' <<<"$BASELINE_BLOQUEIO"; then
-    c_ylw "  Há ligações a usar o banco durante a atualização: pare integrações e relatórios ligados a ele,"
-    c_ylw "  ou escolha uma hora de pouco movimento, e repita a atualização."
-  fi
-  c_ylw "  O que bloqueia (mude ou apague o objeto e repita a atualização):"
-  printf '%s\n' "$BASELINE_BLOQUEIO" | awk 'NF && ++n <= 12 { print "    " $0 }'
-}
-
-# The exit when the system must stay off, with the real name of the copy.
-dizer_como_voltar_a_copia() {
-  local copia
-  copia="$(ls -1t "${BACKUP_DIR:-$PROJECT_DIR/backups}"/db-*.sql.gz 2>/dev/null | head -n 1 || true)"
-  [ -n "$copia" ] || return 0
-  c_ylw "  Ou volte à cópia feita antes. Ela NÃO entra por cima deste banco: aponte o .env para um banco"
-  c_ylw "  VAZIO (no Supabase na nuvem, um projeto novo) e rode:"
-  c_ylw "    bash selfhost-kit/restore.sh $copia"
-}
-
-# The disk goes back to the version that was running, with the images .env names.
-voltar_ao_codigo_anterior() {
-  [ -n "${CODIGO_ANTES:-}" ] || return 0
-  git -C "$PROJECT_DIR" checkout --quiet "$CODIGO_ANTES" 2>/dev/null \
-    || c_ylw "⚠ Não consegui devolver o código à versão anterior ($CODIGO_ANTES)."
-}
-
-# The first update of an installation is driven by the update.sh it already has,
-# which calls reaplicar_baseline with the door open. Same step, same rules; the
-# exit code 3 tells its agent that there is nothing to roll back.
-reaplicar_do_update_antigo() {  # <baseline> <log>
-  local rc=0
-  reaplicar_com_a_porta_fechada "$1" "${2:-/dev/null}" || rc=$?
-  case "$rc" in
-    0) encerrar_passo_do_banco 1; return 0 ;;
-    2) voltar_ao_codigo_anterior
-       refuse "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): não mexi no banco." ;;
-    4) voltar_ao_codigo_anterior
-       refuse "O banco não respondeu: nada mudou nele. Volto à versão que estava a correr; rode a atualização de novo." ;;
-  esac
-  [ "$PORTA_ESTADO" != sem_poder ] || { encerrar_passo_do_banco ""; return 1; }
-  if abrir_depois_da_falha "volto à versão que estava a correr"; then
-    voltar_ao_codigo_anterior
-    refuse "A atualização parou no banco. A versão que estava a correr volta."
-  fi
-  listar_erros_do_banco "$BASELINE_INESPERADO" 20 "    "
-  dizer_o_que_bloqueia
-  dizer_como_voltar_a_copia
-  exit "$REFUSED_RC"
-}
-
-# install.sh run again over a database that already has the schema: the same
-# step and the same rule as an update. Returns 0 to carry on (BANCO_OK=1 when
-# everything checked out), 1 to stop with the system off, 2 when the marker could
-# not be written, 3 when the database did not go in whole and the running version
-# is back, 4 when the database did not answer.
-reaplicar_base_existente() {  # <baseline> <log>
-  local rc=0
-  BANCO_OK=""
-  pausar_o_que_fala_com_o_banco
-  reaplicar_com_a_porta_fechada "$1" "$2" || rc=$?
-  [ "$rc" != 2 ] || return 2
-  if [ "$rc" = 4 ] || { [ "$rc" = 1 ] && abrir_depois_da_falha "volto à versão que estava a correr"; }; then
-    religar_o_supabase
-    dc up -d scheduler worker app </dev/null >/dev/null 2>&1 || true
-    [ "$rc" = 4 ] && return 4
-    return 3
-  fi
-  # A door that could not be closed leaves the outcome as it always was.
-  [ "$rc" = 0 ] || [ "$PORTA_ESTADO" = sem_poder ] || return 1
-  if [ "$rc" = 0 ] && [ -z "$ACESSO_REPROVADO" ]; then BANCO_OK=1; fi
-  encerrar_passo_do_banco "$BANCO_OK"
-  religar_o_supabase
-}
-
-# Releases the marker once update.sh has also checked the isolation rules.
-encerrar_passo_do_banco() {  # <non-empty when the database checked out>
-  if [ -n "$1" ]; then
-    if [ -n "${VINHA_DO_RESTAURO:-}" ] && [ "${SINGLE_SERVER:-0}" != "1" ] && [ -z "${PARADOS:-}" ]; then
-      c_ylw "⚠ Supabase na nuvem: se a Data API está desligada no painel, ligue-a agora; se a conferência de saúde do app falhar abaixo, repita-a com: bash selfhost-kit/healthcheck.sh"
-    fi
-    acesso_concluido
-  elif [ -z "${VINHA_DO_RESTAURO:-}" ]; then
-    # Only the update's own marker: an API marker left by a restore stays.
-    case "${PORTA_ESTADO:-}" in
-      aberta|sem_poder) rm -f "$(arquivo_do_acesso_pendente)" "$(arquivo_da_porta)" ;;
-    esac
-  fi
-}
-
-# Troca o arquivo de uma vez: uma escrita que falha não estraga a marca anterior.
-marcar_acesso_pendente() {  # marcar_acesso_pendente <serviços do CRM que estavam no ar>
-  local marca; marca="$(arquivo_do_acesso_pendente)"
-  rm -f "$(arquivo_da_porta)"
+marcar_acesso_pendente() {  # <services of the CRM that were running>
   guardar_api_de_outro_banco || return 1
   # shellcheck disable=SC2086
-  if printf '%s\n' "$(endereco_do_banco)" "$(identidade_do_banco)" "$1" $PARADOS > "$marca.novo" \
-     && mv -f "$marca.novo" "$marca"; then return 0; fi
-  rm -f "$marca.novo"
-  return 1
+  gravar_registo quem=repor sentido= etapa=carga "alvo=$(versao_no_disco)" "servicos=$(echo $1)" \
+    "endereco=$(endereco_do_banco)" "identidade=$(identidade_do_banco)" "api=$(echo $PARADOS)"
 }
-# Só para quem acabou de fechar a conferência no banco que o .env aponta.
-acesso_concluido() {
+# Só para quem acabou de gravar o baseline no banco que o .env aponta. With arguments the
+# record goes on as an update's, in one write; without them it ends here.
+acesso_concluido() {  # [key=value...]
   local api; api="$(arquivo_da_api_parada)"
   if [ -f "$api" ] && marca_deste_banco "$api"; then rm -f "$api" || return 1; fi
   guardar_api_de_outro_banco || return 1
-  rm -f "$(arquivo_do_acesso_pendente)" "$(arquivo_da_porta)"
+  if [ $# -gt 0 ]; then gravar_registo "$@" endereco= identidade=; else apagar_registo; fi
+}
+versao_no_disco() {
+  git -C "${PROJECT_DIR:-$PWD}" describe --tags --exact-match HEAD 2>/dev/null \
+    || git -C "${PROJECT_DIR:-$PWD}" rev-parse HEAD 2>/dev/null || true
 }
 
-# O que fazer com o sistema desligado por uma restauração sem conferência. `dados`
-# (os dados entraram) ou `meio` (a carga parou); sem saber qual, mostra os dois.
-avisar_sistema_desligado() {  # avisar_sistema_desligado [dados|meio]
-  local versao
-  versao="$(git -C "${PROJECT_DIR:-$PWD}" describe --tags --exact-match HEAD 2>/dev/null || printf '<a versão instalada, ex.: v1.2.3>')"
-  c_red "⛔ O SISTEMA ESTÁ DESLIGADO DE PROPÓSITO: o app, o worker, o scheduler e a API do banco ficam parados"
-  c_red "   até as regras de acesso do banco conferirem. Não ligue nada à mão."
-  [ -z "${NUVEM:-}" ] || c_red "   No painel do Supabase, mantenha a Data API desligada até aparecer \"✓ banco atualizado\"."
-  if [ -f "$(arquivo_da_porta)" ]; then
-    c_ylw "  Uma atualização não terminou o passo do banco. Para concluir:"
-    c_ylw "    bash selfhost-kit/update.sh --to $versao --force"
-    return 0
-  fi
-  if [ "${1:-}" != meio ]; then
-    [ -n "${1:-}" ] || c_ylw "  Se o restore.sh disse que os dados já estão no banco:"
-    c_ylw "  Os dados já estão no banco: não rode o restore.sh de novo."
-    c_ylw "  1. Confira se o banco está no ar e se a conexão do .env é a do dono dele."
-    c_ylw "  2. Rode:  bash selfhost-kit/update.sh --to $versao --force"
-    c_ylw "     Ele reaplica as regras de acesso, confere e liga o sistema sozinho."
-    c_ylw "  3. Se o erro voltar, guarde o arquivo .arcanex-banco.log desta pasta e peça ajuda."
-  fi
-  if [ "${1:-}" != dados ]; then
-    [ -n "${1:-}" ] || c_ylw "  Se o restore.sh disse que parou no meio:"
-    c_ylw "  A restauração parou no meio, e este banco está incompleto. Para seguir, escolha um:"
-    c_ylw "  - Tentar de novo: prepare um banco vazio e rode o restore.sh nele. Ele liga o sistema ao terminar."
-    c_ylw "  - Desistir: aponte o .env para o banco que você usava e rode"
-    c_ylw "      bash selfhost-kit/update.sh --to $versao --force"
+avisar_sistema_desligado() {
+  c_red "$(t "⛔ Uma restauração não terminou. O CRM e a API do banco ficam DESLIGADOS de propósito: não ligue nada à mão.")"
+  [ -z "${NUVEM:-}" ] || c_red "$(t "   No painel do Supabase, mantenha a Data API desligada até eu dizer que terminou.")"
+  if [ "$(ler_registo etapa)" = banco ]; then
+    c_ylw "$(t "  Os dados entraram todos; faltam as regras de acesso. Não rode o restore.sh de novo. Para concluir:")"
+    c_ylw "    bash selfhost-kit/update.sh"
+  else
+    c_ylw "$(t "  Os dados não entraram todos, e este banco está incompleto. Escolha um:")"
+    c_ylw "$(t "  - Tentar de novo: aponte o .env para um banco vazio e rode o restore.sh nele.")"
+    c_ylw "$(t "  - Desistir: aponte o .env para o banco que você usava e rode:  {1}" "bash selfhost-kit/update.sh")"
   fi
 }
-# Para os instaladores, antes de qualquer efeito: eles sobem o app e a API.
-recusar_instalacao_com_acesso_pendente() {
-  if acesso_pendente; then
-    avisar_sistema_desligado
-    die "Instalação interrompida: nada foi alterado."
+# For the installers, before any effect: they start the app and the API.
+recusar_instalacao_por_acabar() {
+  em_curso || return 0
+  if acesso_pendente; then avisar_sistema_desligado; else
+    c_ylw "$(t "⚠ A atualização para a {1} não terminou neste servidor. Para concluir:  {2}" "$(ler_registo alvo)" "bash selfhost-kit/update.sh")"
   fi
+  die "$(t "Instalação interrompida: nada foi alterado.")"
 }
 
 # Quem do CRM está no ar, pelos rótulos que o compose grava em cada contêiner.
@@ -1528,15 +1446,20 @@ crm_no_ar() {
     | grep -xE 'app|worker|scheduler' | sort -u || true
 }
 
-pausar_o_que_fala_com_o_banco() {
+# What this run will stop and, from the record, what a run that was cut had stopped.
+medir_o_que_para() {
   PARADOS="$(supabase_local_containers)"
   API_DE_OUTRO_BANCO=""
   if acesso_pendente || api_parada; then
     PARADOS="$(printf '%s\n' "$PARADOS" "$(pecas_do_acesso_pendente)" | sed '/^$/d' | sort -u)"
+    if acesso_pendente; then
+      API_DE_OUTRO_BANCO="$(ler_registo api | tr ' ' '\n' | sed '/^$/d' | grep -vxF -- "${PARADOS:--}" | tr '\n' ' ' || true)"
+    fi
+  elif em_curso; then
+    PARADOS="$(printf '%s\n' "$PARADOS" "$(ler_registo api | tr ' ' '\n')" | sed '/^$/d' | sort -u)"
   fi
-  if acesso_pendente; then
-    API_DE_OUTRO_BANCO="$(tail -n +4 "$(arquivo_do_acesso_pendente)" | grep -vxF -- "${PARADOS:--}" | tr '\n' ' ' || true)"
-  fi
+}
+pausar_o_que_fala_com_o_banco() {
   c_ylw "$(t "Pausando o sistema para mexer no banco com segurança.")"
   dc stop app worker scheduler >/dev/null 2>&1 || true
   if [ -n "$PARADOS" ]; then
@@ -1547,9 +1470,8 @@ pausar_o_que_fala_com_o_banco() {
 
 avisar_api_de_outro_banco() {
   [ -n "${API_DE_OUTRO_BANCO:-}" ] || return 0
-  c_ylw "⚠ A API do banco em que a restauração não terminou segue desligada: $API_DE_OUTRO_BANCO"
-  c_ylw "  Não a ligue à mão. Para voltar a usar aquele banco, aponte o .env para ele, conclua a restauração e rode"
-  c_ylw "  o update.sh com --force: ele confere as regras de acesso e a liga."
+  c_ylw "$(t "⚠ A API do banco em que a restauração não terminou segue desligada: {1}" "$API_DE_OUTRO_BANCO")"
+  c_ylw "$(t "  Não a ligue à mão. Para voltar a usar aquele banco, aponte o .env para ele, conclua a restauração e rode o update.sh.")"
   API_DE_OUTRO_BANCO=""
 }
 
@@ -1572,7 +1494,7 @@ religar_o_supabase() {
   if acesso_pendente; then return 0; fi
   if api_parada; then
     local da_api sem_ela
-    da_api="$(tail -n +4 "$(arquivo_da_api_parada)")"
+    da_api="$(ler_registo api "$(arquivo_da_api_parada)" | tr ' ' '\n')"
     sem_ela="$(printf '%s\n' "${PARADOS:-}" | grep -vxF -- "$da_api" || true)"
     [ "$sem_ela" = "${PARADOS:-}" ] || API_DE_OUTRO_BANCO="$(printf '%s' "$da_api" | tr '\n' ' ')"
     PARADOS="$sem_ela"
@@ -1618,59 +1540,6 @@ religar_o_supabase() {
     fi
     PARADOS=""
   fi
-}
-
-restaurar_servicos() {
-  # O código de SAÍDA da execução que está terminando, capturado antes de
-  # qualquer coisa: é ele que o diagnóstico (#1955) relata como desfecho. Este
-  # é o gatilho `trap restaurar_servicos EXIT INT TERM HUP` do update.sh — e é
-  # também por ele que TODO run termina com diagnóstico persistido.
-  local rc_da_execucao=$?
-  religar_o_supabase
-  # O rollback dos pins ANTES de qualquer subida (#1955, critério 4). É esta
-  # linha que faz o `dc up -d` lá embaixo trazer a versão de ANTES: sem ela, o
-  # ambiente e o `.env` seguem apontando para a imagem que falhou, e a "volta"
-  # deixa os serviços em `Created`/`Exited`. No-op quando a atualização não
-  # passou da troca de versão (ou quando terminou bem e o rollback foi
-  # desarmado) — e também é no-op em qualquer outro script do kit, que não
-  # arma nada.
-  restaurar_versao_anterior
-  if acesso_pendente; then
-    c_red "   O sistema segue DESLIGADO de propósito, inclusive a API do banco: as regras de acesso do banco ainda não foram conferidas."
-    c_ylw "   Resolva o que está acima e repita o update.sh com --force: ele confere e liga tudo sozinho."
-    # Desligado de propósito não é queda: o agente do host não pode "voltar" por isso.
-    vigia_encerrar
-    diagnostico_de_atualizacao "$rc_da_execucao"
-    return 0
-  fi
-  # ⛔ O CRM NÃO VOLTA AO AR COM REGRA DE ISOLAMENTO FALTANDO.
-  #
-  # Um CRM fora do ar é um problema visível que alguém resolve em minutos. Um
-  # CRM no ar sem regra de isolamento mostra tela VAZIA para todo mundo, sem um
-  # erro sequer, e é indistinguível de "não há nada aqui" — foi exatamente isso
-  # que custou um dia inteiro nesta instalação, com o funil vazio e a
-  # atualização dizendo "concluída com sucesso".
-  if [ -n "${REGRAS_FALTANDO:-}" ]; then
-    c_red "$(t "   O CRM segue PARADO de propósito. Resolva as regras antes de subir.")"
-    # ⚠️ O aviso de manutenção NÃO desce aqui, de propósito. Com regra faltando o
-    # CRM não volta, e a página é a única coisa que explica isso a quem tentar
-    # abrir o sistema — melhor que um erro de conexão sem autor.
-    diagnostico_de_atualizacao "$rc_da_execucao"
-    return 0
-  fi
-  # O aviso desce ANTES de o CRM subir, e não depois. Com o Caddy do próprio kit
-  # a página atende pelo apelido `app` na rede interna; com os dois de pé ao
-  # mesmo tempo o Docker faria rodízio, e metade das pessoas veria "estamos
-  # atualizando" com o CRM já no ar. A janela que isso abre dura o `docker rm`, e
-  # nela aparece o mesmo erro que aparecia o tempo todo antes desta página.
-  #
-  # `declare -F` porque quem carrega o aviso é só o update.sh: install.sh e
-  # agent.sh também sourceiam este arquivo e não têm o que derrubar.
-  declare -F manutencao_desce >/dev/null 2>&1 && manutencao_desce
-  dc up -d app worker scheduler >/dev/null 2>&1 || true
-  # Por ÚLTIMO: assim o diagnóstico mostra o estado DEPOIS da volta, que é o
-  # que interessa a quem for ler o arquivo depois (#1955, critério 5).
-  diagnostico_de_atualizacao "$rc_da_execucao"
 }
 
 # ── A revisão que um build feito AQUI pode carimbar (#5196) ──────────────────
@@ -2172,7 +2041,7 @@ explicar_falha_da_subida() {  # explicar_falha_da_subida <arquivo com a saída d
 # O download roda num SUBSHELL, com as imagens da versão alvo só no ambiente
 # dele, e NÃO grava o `.env`. É isso que preserva a volta: o snapshot dos pins
 # (`armar_rollback_de_versao`) tem de ler o `.env` da versão anterior, e o
-# gatilho de saída (`restaurar_servicos`) sobe com o ambiente do processo — um
+# gatilho de saída (`ao_sair`) sobe com o ambiente do processo — um
 # `export` aqui fora faria a "volta" de uma falha no banco subir a versão nova.
 # Quem grava os pins continua sendo `gravar_imagens`, no mesmo lugar de antes.
 #
@@ -2446,8 +2315,8 @@ armar_rollback_de_versao() {  # armar_rollback_de_versao <envfile>
   tmp="${snap}.tmp.$$"
   # Só as chaves que EXISTEM agora: uma chave ausente é omissão de uma
   # instalação antiga, e a restauração tem de voltar a deixá-la ausente.
-  grep -E "^($(printf '%s' "$CHAVES_DE_VERSAO" | tr ' ' '|'))=" "$envfile" > "$tmp" 2>/dev/null || true
-  mv "$tmp" "$snap" 2>/dev/null || return 0
+  { grep -E "^($(printf '%s' "$CHAVES_DE_VERSAO" | tr ' ' '|'))=" "$envfile" || [ $? = 1 ]; } > "$tmp" 2>/dev/null \
+    && mv -f "$tmp" "$snap" 2>/dev/null || { rm -f "$tmp"; return 0; }
   ROLLBACK_ENV_SNAPSHOT="$snap"
   ROLLBACK_ENV_ARQUIVO="$envfile"
   return 0
@@ -2468,12 +2337,13 @@ restaurar_versao_anterior() {  # → 0 sempre (rollback que falha não mata a vo
   [ -n "$envfile" ] && [ -f "$envfile" ] || return 0
   re="^($(printf '%s' "$CHAVES_DE_VERSAO" | tr ' ' '|'))="
   tmp="${envfile}.rollback.$$"
-  grep -vE "$re" "$envfile" > "$tmp" 2>/dev/null || true
-  cat "$ROLLBACK_ENV_SNAPSHOT" >> "$tmp" 2>/dev/null || true
-  # O modo do `.env` (600) sobrevive ao `mv`: trocar de inode sem herdá-lo
-  # deixaria os segredos legíveis por outro usuário da VPS.
-  chmod --reference="$envfile" "$tmp" 2>/dev/null || chmod 600 "$tmp" 2>/dev/null || true
-  mv "$tmp" "$envfile" 2>/dev/null || return 0
+  # Whole or not at all, as in `set_env_var`.
+  if ! ( umask 077; { grep -vE "$re" "$envfile" || [ $? = 1 ]; } > "$tmp" && cat "$ROLLBACK_ENV_SNAPSHOT" >> "$tmp" ) 2>/dev/null \
+     || ! mv -f "$tmp" "$envfile" 2>/dev/null; then
+    rm -f "$tmp"
+    c_ylw "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$envfile")"
+    return 0
+  fi
   # E as variáveis EXPORTADAS voltam junto — sem isto o rollback é só papel.
   for k in $CHAVES_DE_VERSAO; do
     v="$(sed -n "s/^${k}=//p" "$envfile" 2>/dev/null | tail -1)"
@@ -2491,7 +2361,7 @@ restaurar_versao_anterior() {  # → 0 sempre (rollback que falha não mata a vo
 # ── A vigília do app DEPOIS de uma atualização (#2757) ─────────────────────
 #
 # O buraco que isto fecha: o `update.sh` devolve os SERVIÇOS em qualquer
-# saída (o `trap restaurar_servicos`) e o `agent.sh` devolve a IMAGEM quando o
+# saída (o gatilho `ao_sair`) e o `agent.sh` devolve a IMAGEM quando o
 # run termina com erro — mas os dois dependem de alguém CONSTATAR a falha
 # enquanto ela acontece. Quando o app cai DEPOIS disso, quem mais precisa de
 # saída é justamente o dono com o painel em 502: o botão de voltar não responde
@@ -2646,9 +2516,7 @@ app_esta_no_ar() {
 
 # ── O diagnóstico que TODO run deixa para trás (#1955, critério 5) ──────────
 #
-# Escrito por um gatilho no TOPO do update.sh (cobre os caminhos que morrem
-# antes do banco) e por `restaurar_servicos` daí para baixo — os dois escrevem
-# no MESMO arquivo. Sem ele, a única evidência de um update que morreu era a
+# Escrito pelo gatilho de saída do update.sh, em toda saída. Sem ele, a única evidência de um update que morreu era a
 # cauda do log que o agente guarda, e o apagão de resolver descrito na issue
 # não deixava rastro nenhum de POR QUÊ.
 #
@@ -3320,71 +3188,14 @@ tls_do_banco() {
   pg_container postgres:17-alpine psql "$(url_tls_verificada "$(url_do_schema)")" -tAc 'select 1' >/dev/null
 }
 
-# ── Re-aplicar o baseline num banco que JÁ existe ────────────────────────────
-# Chamado pelo `update.sh` e pelo `install.sh` re-executado. Sem `ON_ERROR_STOP`,
-# de propósito: com a flag, o primeiro "já existe" de um clone antigo pararia o
-# arquivo, e o apêndice com as migrations novas nunca chegaria.
-#
-# O preço é que o psql segue depois de QUALQUER erro, inclusive dos que não vêm
-# do arquivo. Medido numa VPS real, na v1.27.3: com o app atendendo, dois
-# comandos perderam um `deadlock detected`, e um deles era o `create policy` logo
-# depois do `drop policy` da mesma policy — `ai_knowledge_sources` ficou sem a
-# policy de leitura até alguém refazer o bloco à mão. O aviso saiu na tela, no
-# meio das três linhas de ruído das atualizações daquela VPS (v1.27.2 e v1.27.3).
-#
-# O arquivo é idempotente (o job `invariants` o re-aplica com ON_ERROR_STOP=1),
-# então a cura de uma disputa é aplicá-lo de novo, inteiro. O veredito é o da
-# ÚLTIMA passada: o comando que perdeu na primeira rodou outra vez na seguinte,
-# e é o estado dela que fica no banco. Só re-aplica por erro de disputa ou de
-# conexão — a que cai no meio e a que nem chega a abrir. Erro de permissão ou de
-# dado se repetiria igual, só mais tarde. Medido contra um Postgres 17 real:
-# deadlock (psql sai 0), `pg_terminate_backend`, restart do servidor e
-# "too many clients" (psql sai 2) — todos curados na 2ª passada.
-#
-# O limite da cura, e por que cada nova passada imprime o que não aplicou: um
-# comando que COPIA dado guardado por uma checagem de catálogo, e que perde a
-# disputa enquanto o comando seguinte (o que destrói a origem) passa, não tem o
-# que copiar na passada seguinte — ela sai limpa e o dado não veio. O ✓ depois
-# de uma disputa nunca é mudo: cada nova passada lista na tela as linhas que não
-# aplicaram (as de disputa primeiro, até 10, dizendo quantas ficaram de fora) e,
-# quando quem chama passa um log, a saída inteira de cada passada vai para ele.
-#
-# Nada de `| grep -q` nem `| head` aqui: com `pipefail`, o leitor que sai cedo
-# mata o `printf` com SIGPIPE quando a saída passa do buffer do pipe (os milhares
-# de "must be owner" de uma role sem dono passam), e o pipeline inteiro vira
-# falha — medido: a disputa deixava de ser reconhecida. `grep` sem `-q`, `sed`
-# e `awk` leem até o fim; o `grep -q` que sobra lê de here-string, e se ela
-# falhar a função devolve 1 (aviso), nunca 0.
-#
-#   reaplicar_baseline <baseline.sql> [log]
-#     0 → a última passada não teve erro fora dos benignos
-#     1 → teve; as linhas ficam em BASELINE_INESPERADO
-#   BASELINE_PASSADAS diz quantas passadas foram feitas.
-#   O log, quando dado, recebe a saída de TODAS as passadas, cada uma com cabeçalho.
-#   BASELINE_TENTATIVAS (padrão 3) e BASELINE_ESPERA_S (padrão 10, vezes o número
-#   da passada) existem para a suíte de shell não esperar de verdade.
-BASELINE_ERROS_BENIGNOS='already exists|multiple primary keys|multiple default values|is already a member|already a partition'
-BASELINE_ERROS_DE_DISPUTA='deadlock detected|could not serialize access|lock timeout|could not obtain lock|terminating connection|server closed the connection|connection to server was lost|SSL connection has been closed unexpectedly|SSL SYSCALL error|remaining connection slots|too many clients|max client(s| connections) reached|the database system is (starting up|shutting down|in recovery mode|not yet accepting connections)|Temporary failure in name resolution|Connection refused|Connection timed out|timeout expired|Network (is )?unreachable'
-# listar_erros_do_banco <linhas> <máximo> [recuo]: as de disputa ou conexão primeiro
-# — são as que explicam uma nova passada, e numa lista de milhares de "must be
-# owner" ficariam fora do corte —, depois o resto, dizendo quantas ficaram de fora.
-listar_erros_do_banco() {
-  local linhas="$1" maximo="$2" recuo="${3:-}" total
-  total="$(printf '%s\n' "$linhas" | grep -c . || true)"
-  # `awk` com -v, e não `sed "s/^/$recuo/"`: assim o recuo e o máximo entram como
-  # DADO. Uma barra no recuo quebraria o programa do sed, e `maximo=0` viraria o
-  # endereço inválido `1,0` — os dois derrubariam o script sob set -e.
-  { printf '%s\n' "$linhas" | grep -iE "$BASELINE_ERROS_DE_DISPUTA" || true
-    printf '%s\n' "$linhas" | grep -viE "$BASELINE_ERROS_DE_DISPUTA" || true
-  } | awk -v r="$recuo" -v n="$maximo" 'NF && ++i <= n { print r $0 }'
-  [ "${total:-0}" -le "$maximo" ] || printf '%s(e mais %s linhas)\n' "$recuo" "$((total - maximo))"
-}
-
 # ── THE DATABASE STEP: ONE TRANSACTION ───────────────────────────────────────
 #
 # The whole baseline goes in, is checked, and only then commits. An error, a cut
 # connection or a kill -9 in between leaves the database exactly as it was, so there
-# is no door to close and no half to undo.
+# is no door to close and no half to undo. Applied command by command it was not so:
+# measured on a real server at v1.27.3, a `create policy` lost a deadlock right after the
+# `drop policy` before it, and a table stayed without its read rule until somebody noticed.
+# This is the only way the kit applies the file: install, update and restore.
 #
 #   aplicar_banco <baseline.sql> <log>
 #     0  gravado       it is in, and the checks passed
@@ -3395,7 +3206,7 @@ listar_erros_do_banco() {
 #   BANCO_ESTADO carries the word, BANCO_AVISOS what did not stop it (one per line), and
 #   BANCO_TENTATIVAS how many tries it took. Only getting hold of the tables is tried
 #   five times; once the file has begun it runs again once, and only after a deadlock.
-BANCO_SESSAO=arcanex-banco
+BANCO_SESSAO=arcanex-banco BANCO_MARCA=""
 
 # What each policy ends as, in the order of the file: the last command on it counts.
 # Read by command and not by line, because half of them are written in two lines.
@@ -3486,7 +3297,7 @@ dizer_regra() {  # <code|object>
 
 # The whole session, for `psql -f -`. Two lines of pg_dump's header are traded: with
 # them at 0 a lock would be waited for forever, and a session whose client vanished
-# would keep every table locked. The lines that start with ARCANEX are the answer.
+# would keep every table locked. The lines that start with BANCO_MARCA are the answer.
 # `reset all` before the end: what the file SETs would otherwise stay in a connection
 # that a pooler hands to somebody else. A file that cannot be read to the end leaves out
 # the last part, and with it the commit.
@@ -3494,6 +3305,7 @@ sql_da_transacao() {  # <baseline> [sql to run before the checks]
   local nomes politicas
   nomes="$(nomes_do_produto "$1")" && politicas="$(politicas_do_baseline "$1" | tr '\n' ',')" || return 1
   cat <<SQL
+\set arcanex '$BANCO_MARCA'
 \set ON_ERROR_STOP on
 \set VERBOSITY verbose
 \set SHOW_CONTEXT never
@@ -3509,12 +3321,12 @@ set local idle_in_transaction_session_timeout = '60s';
 set local arcanex.transacao_unica = 'on';
 set constraints all immediate;
 select pg_current_xact_id() as xid \gset
-\echo ARCANEX xid :xid
+\echo :arcanex xid :xid
 select format('lock table %s in access exclusive mode', string_agg(c.oid::regclass::text, ', ' order by c.oid))
   from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
    and pg_has_role(c.relowner, 'usage') having count(*) > 0
 \gexec
-\echo ARCANEX trancas
+\echo :arcanex trancas
 set local statement_timeout = 0;
 SQL
   # Who owns what, before the file: a table of the product that belongs to another role
@@ -3533,7 +3345,7 @@ create temp table arcanex_faltas on commit drop as
     from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not pg_has_role(c.relowner, 'usage')
      and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e');
 \o
-select 'ARCANEX falta ' || o_que from arcanex_faltas where do_produto order by 1;
+select :'arcanex' || ' falta ' || o_que from arcanex_faltas where do_produto order by 1;
 \o /dev/null
 select count(*) > 0 as parar from arcanex_faltas where do_produto \gset
 \if :parar
@@ -3543,7 +3355,7 @@ SQL
   sed -e "s/^SET lock_timeout = 0;/SET lock_timeout = '5s';/" \
       -e "s/^SET idle_in_transaction_session_timeout = 0;/SET idle_in_transaction_session_timeout = '60s';/" \
       -e "s/^SET client_min_messages = warning;/SET client_min_messages = error;/" "$1" \
-    || { printf '\n\\echo ARCANEX falta arquivo|%s\n' "$1"; return 1; }
+    || { printf '\n\\echo :arcanex falta arquivo|%s\n' "$1"; return 1; }
   printf '\nset local search_path = public, pg_temp;\n%s\n' "${2:-}"
   printf "create temp table arcanex_politicas on commit drop as select split_part(l, '|', 1) as nome, split_part(l, '|', 2) as tabela from unnest(string_to_array('%s', ',')) l;\n" "$politicas"
   printf 'insert into arcanex_faltas %s;\n' "$SQL_DAS_REGRAS_DE_ACESSO"
@@ -3553,9 +3365,13 @@ insert into arcanex_faltas
    where to_regclass('public.' || p.tabela) is not null
      and not exists (select 1 from pg_policy x where x.polrelid = to_regclass('public.' || p.tabela) and x.polname = p.nome);
 \o
-select case when do_produto then 'ARCANEX falta ' else 'ARCANEX aviso ' end || o_que from arcanex_faltas order by 1;
-select 'ARCANEX modulo ' || modulo || '|' || translate(coalesce(motivo_suspensao, ''), E'|\n\r', '/  ')
-  from public.modulos_instalados where estado = 'suspenso' order by 1;
+select :'arcanex' || case when do_produto then ' falta ' else ' aviso ' end || o_que from arcanex_faltas order by 1;
+SQL
+  cat <<SQL
+select :'arcanex' || ' modulo ' || m.modulo || '|' || translate($MOTIVO_SEM_DADOS_SQL, E'|\n\r', '/  ')
+  from public.modulos_instalados m where m.estado = 'suspenso' order by 1;
+SQL
+  cat <<'SQL'
 \o /dev/null
 select count(*) = 0 as bom from arcanex_faltas where do_produto \gset
 \if :bom
@@ -3567,33 +3383,48 @@ commit;
 \else
 rollback;
 \endif
-select pg_xact_status(:'xid'::xid8) as fim \gset
-\echo ARCANEX fim :fim
 SQL
 }
 
-# What may reach the screen and the log. DETAIL, CONTEXT and the text of a query can
-# carry rows of the customers; the server's language changes the words but never the
-# five characters of the SQLSTATE, so those decide.
+# What may reach the screen and the log. What a customer wrote can hold anything: line
+# breaks, quotes of any kind, and the kit's own words. So only the lines that carry this
+# run's code are the kit's; of an error, only its first line, cut at the first quote when
+# the class is 22 (that is where the value is); after it, names and nothing else: the
+# object of a broken constraint, and what depends on what cannot be dropped. The server's
+# language changes the words but never the five characters of the SQLSTATE.
 sem_dados_de_clientes() {
-  awk '
-    /^ARCANEX / { print; comecou = 1; next }
-    match($0, /^(psql:[^ ]* )?[^:]*: +[0-9A-Z][0-9A-Z][0-9A-Z][0-9A-Z][0-9A-Z]: /) {
-      codigo = substr($0, RSTART + RLENGTH - 7, 5)
-      vale = codigo !~ /^0[0-2]/
-      if (codigo ~ /^22/) gsub(/"[^"]*"/, "\"...\"")
-      if (vale) print
+  awk -v marca="$BANCO_MARCA " -v aspas="\" ' \` « » „ “ ” ‘ ’ ‚ ‹ › 「 『" '
+    BEGIN { n = split(aspas, aspa, " ") }
+    index($0, marca) == 1 { print "ARCANEX " substr($0, length(marca) + 1); comecou = 1; next }
+    codigo == "" && match($0, /^(psql:[^ ]* )?[^:]*: +[0-9A-Z][0-9A-Z][0-9A-Z][0-9A-Z][0-9A-Z]: /) {
+      lido = substr($0, RSTART + RLENGTH - 7, 5)
+      if (lido ~ /^0[0-2]/) next
+      codigo = lido; corte = 0
+      if (codigo ~ /^22/) for (i = 1; i <= n; i++) {
+        p = index(substr($0, RLENGTH + 1), aspa[i])
+        if (p && (!corte || p < corte)) corte = p
+      }
+      print corte ? substr($0, 1, RLENGTH + corte - 1) "..." : $0
       next
     }
-    /^(TABLE|COLUMN|CONSTRAINT|DATATYPE) NAME: / { if (vale) print; next }
-    # "view x depends on table y": names only, and without them nobody finds the object.
-    /^DETAIL: / { dependentes = vale && codigo == "2BP01"; if (dependentes) print; next }
-    /^(HINT|LOCATION|SCHEMA NAME|CONTEXT|QUERY|LINE [0-9]+): ?/ { dependentes = 0; next }
-    dependentes || /^psql:|^server closed the connection|^connection to server/ { print; next }
-    !comecou && /^[^[:space:]]/ { print }
+    codigo == "" { if (/^psql:|^server closed the connection|^connection to server/ || (!comecou && /^[^[:space:]]/)) print; next }
+    # psql writes the names last, from SCHEMA NAME on: whatever looked like them before was a value.
+    /^SCHEMA NAME: / { nomes = ""; juntar = codigo ~ /^23/; next }
+    juntar && /^(TABLE|COLUMN|CONSTRAINT|DATATYPE) NAME: / { nomes = nomes $0 "\n"; next }
+    /^LOCATION: / { dependentes = 0; next }
+    { nomes = ""; juntar = 0 }
+    # "view x depends on table y": without it nobody finds the object.
+    /^DETAIL: / { dependentes = codigo == "2BP01" }
+    /^(HINT|CONTEXT|QUERY|LINE [0-9]+): ?/ { dependentes = 0 }
+    dependentes { print }
+    END { printf "%s", nomes }
   '
 }
-codigo_do_erro() { sed -nE 's/^(psql:[^ ]* )?[^:]*: +([0-9A-Z]{5}): .*/\2/p' <<<"$1" | tail -n 1; }
+# The same cut for the reason a module was suspended, which is the text of an error: a
+# reason written before the SQLSTATE was kept is cut at the first quote whatever it is.
+MOTIVO_SEM_DADOS_SQL="case when m.motivo_suspensao ~ '^[0-9A-Z]{5}: ' and m.motivo_suspensao !~ '^22' then m.motivo_suspensao
+      else regexp_replace(coalesce(m.motivo_suspensao, ''), '[\"''\`«»„“”‘’‚‹›「『].*\$', '...') end"
+codigo_do_erro() { sed -nE 's/^(psql:[^ ]* )?[^:]*: +([0-9A-Z]{5}): .*/\2/p' <<<"$1" | head -n 1; }
 
 # Ends whatever is left of a database step of this kit and says how the transaction
 # ended: committed | aborted | nenhuma (no xid given) | desconhecido (no answer).
@@ -3613,27 +3444,68 @@ acabar_sessao_do_banco() {  # [xid]
   printf desconhecido
 }
 
+# Why it does not connect, in the words of psql, from a closed list: with an "@" in the
+# password the "host" that psql quotes is a piece of it.
+porque_nao_liga() {
+  pg_container postgres:17-alpine psql "$(url_do_schema)" -qtAc 'select 1' </dev/null 2>&1 \
+    | grep -oiE -m 1 'password authentication failed|could not translate host name|connection refused|timeout expired|network is unreachable|no route to host|too many (clients|connections)|no pg_hba.conf entry|database is (starting up|shutting down)' \
+    | sed -n '1s/.*/ (&)/p'
+}
+
+# Rows that point at nothing stop the update, and rightly so: the database never accepted
+# them. Says how many they are and how to find them, never what is in them. The key may
+# only exist in the file, because the transaction that was creating it is gone.
+explicar_linhas_sem_par() {  # <table> <constraint> <baseline>
+  local tabela="$1" regra="$2" no_arquivo achado n destino consulta
+  [[ "$tabela$regra" =~ ^[A-Za-z0-9_]+$ ]] || return 0
+  no_arquivo="$(tr '\n' ' ' < "$3" | grep -oiE "constraint +\"?$regra\"? +foreign key *\([^)]*\) *references +[a-z0-9_.\"]+ *\([^)]*\)" | tail -n 1 | sed -E 's/^.*(foreign key)/\1/I' || true)"
+  achado="$(pg_container -i postgres:17-alpine psql "$(url_do_schema)" -qtA -v ON_ERROR_STOP=1 -v "t=$tabela" -v "r=$regra" -v "f=$no_arquivo" -f - 2>/dev/null <<'SQL' | grep -v '^0|' | head -n 1
+/*linhas-sem-par*/ set statement_timeout = '60s'; set search_path = public;
+select format('select count(*) || ''|'' || %L from %s', m[2] || '|select * from ' || corpo || ';', corpo)
+  from (select 1 as ordem, pg_get_constraintdef(oid) as def from pg_constraint where conrelid = to_regclass('public.' || :'t') and conname = :'r' and contype = 'f'
+        union all select 2, :'f') d
+ cross join lateral regexp_match(d.def, 'foreign key *\(([^)]*)\) *references +([^ (]+) *\(([^)]*)\)', 'i') m
+ cross join lateral (
+   select format('public.%I a where %s and not exists (select 1 from %s b where %s)', :'t',
+                 string_agg(format('a.%s is not null', c), ' and ' order by n), m[2], string_agg(format('b.%s = a.%s', r, c), ' and ' order by n)) as corpo
+     from unnest(string_to_array(replace(m[1], ' ', ''), ','), string_to_array(replace(m[3], ' ', ''), ',')) with ordinality u(c, r, n)) q
+ where m is not null order by ordem
+\gexec
+SQL
+  )" || true
+  [ -n "$achado" ] || return 0
+  n="${achado%%|*}" consulta="${achado#*|}"; destino="${consulta%%|*}" consulta="${consulta#*|}"
+  t "{1} linha(s) de {2} apontam para um registro de {3} que não existe, ou que é de outra empresa (regra {4})." "$n" "$tabela" "${destino#public.}" "$regra"; echo
+  t "Para ver quais são, rode no banco: {1}" "$consulta"; echo
+  t "Corrija essa ligação em cada linha, ou deixe-a vazia se o campo permitir, e rode este comando de novo. O banco ficou como estava."; echo
+}
+
 aplicar_banco() {  # <baseline> <log> [sql to run before the checks]
   local base="$1" log="$2" extra="${3:-}" saida xid fim codigo repetida=""
-  BANCO_ESTADO=preso BANCO_CAUSA="" BANCO_AVISOS="" BANCO_TENTATIVAS=0
+  BANCO_ESTADO=por-comecar BANCO_CAUSA="" BANCO_AVISOS="" BANCO_TENTATIVAS=0
+  BANCO_MARCA="ARCANEX-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
+  [ "${#BANCO_MARCA}" = 32 ] || { BANCO_CAUSA=/dev/urandom; return 2; }
   ( umask 077; rm -f "$log"; : > "$log" ) 2>/dev/null || { BANCO_CAUSA="$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$log")"; return 2; }
   { [ -s "$base" ] && nomes_do_produto "$base" >/dev/null; } || { BANCO_CAUSA="$(t "Falta o arquivo {1}, ou não consigo lê-lo." "$base")"; return 2; }
+  BANCO_ESTADO=preso
   if [ "$(acabar_sessao_do_banco)" != nenhuma ]; then
-    BANCO_CAUSA="$(t "O banco não respondeu.")"; return 3
+    BANCO_CAUSA="$(t "O banco não respondeu.")$(porque_nao_liga)"; return 3
   fi
   while :; do
     BANCO_TENTATIVAS=$((BANCO_TENTATIVAS + 1))
-    saida="$(sql_da_transacao "$base" "$extra" 2>/dev/null | pg_container -i postgres:17-alpine psql "$(url_do_schema)" -qtA -f - 2>&1 | sem_dados_de_clientes)" || true
+    saida="$(sql_da_transacao "$base" "$extra" 2>/dev/null | pg_container -i -e LC_MESSAGES=C postgres:17-alpine psql "$(url_do_schema)" -qtA -f - 2>&1 | sem_dados_de_clientes)" || true
     printf '── tentativa %s ──\n%s\n' "$BANCO_TENTATIVAS" "$saida" >> "$log" || true
-    xid="$(sed -n 's/^ARCANEX xid \([0-9][0-9]*\)$/\1/p' <<<"$saida")"
+    xid="$(sed -n 's/^ARCANEX xid \([0-9][0-9]*\)$/\1/p' <<<"$saida" | head -n 1)"
     BANCO_AVISOS="$(sed -n 's/^ARCANEX aviso //p' <<<"$saida" | while IFS= read -r l; do dizer_regra "$l"; echo; done)"
     codigo="$(codigo_do_erro "$saida")"
     BANCO_CAUSA="$(sed -n 's/^ARCANEX falta //p' <<<"$saida" | while IFS= read -r l; do dizer_regra "$l"; echo; done)"
     [ -n "$BANCO_CAUSA" ] || BANCO_CAUSA="$(grep -v '^ARCANEX ' <<<"$saida" | sed -E 's/^psql:<stdin>:[0-9]+: //' || true)"
     [ -n "$BANCO_CAUSA" ] || BANCO_CAUSA="$(t "A ligação ao banco acabou antes do fim.")"
-    # Without the answer to the commit, only the server knows how it ended.
-    fim="$(sed -n 's/^ARCANEX fim //p' <<<"$saida")"
-    [ -n "$fim" ] || [ -z "$xid" ] || fim="$(acabar_sessao_do_banco "$xid")"
+    # How it ended is never read from what psql printed: a new connection asks the server
+    # what became of this very transaction. Without its number we were cut off at the very
+    # start: end whatever is left of it before trying again.
+    if [ -n "$xid" ]; then fim="$(acabar_sessao_do_banco "$xid")"
+    else fim=""; BANCO_PERGUNTAS=1 acabar_sessao_do_banco >/dev/null; fi
     case "$fim" in
       committed)
         BANCO_ESTADO=gravado BANCO_CAUSA=""
@@ -3653,30 +3525,76 @@ aplicar_banco() {  # <baseline> <log> [sql to run before the checks]
       repetida=1; sleep "${BANCO_PAUSA_S:-5}"; continue
     fi
     BANCO_ESTADO=desfeito
+    [ "$codigo" != 23503 ] || BANCO_CAUSA="$BANCO_CAUSA
+$(explicar_linhas_sem_par "$(sed -n 's/^TABLE NAME: *//p' <<<"$saida" | tail -n 1)" "$(sed -n 's/^CONSTRAINT NAME: *//p' <<<"$saida" | tail -n 1)" "$base")"
     return 1
   done
 }
 
-BASELINE_INESPERADO=""
-# The door does not hold the owner, service_role or what was open before, so the
-# baseline can meet them: deadlock and lock timeout are retried (the list above).
-reaplicar_baseline() {
-  # Called from the top level of update.sh only by the version installed before
-  # this door existed.
-  if [ -z "${PORTA_GERIDA:-}" ] && [ "${FUNCNAME[1]:-}" = main ] && [ "${0##*/}" = update.sh ]; then
-    reaplicar_do_update_antigo "$@"; return
+# Extensions the baseline needs and pg_dump does not create. Hosted Supabase leaves them out
+# of `public`.
+criar_extensoes() {
+  pg_container postgres:17-alpine psql "$(url_do_schema)" -v ON_ERROR_STOP=1 -c \
+    "create extension if not exists vector with schema public; create extension if not exists citext with schema public; create extension if not exists pg_trgm with schema public;" \
+    </dev/null >/dev/null 2>&1
+}
+
+# After `aplicar_banco` returned anything but 0: what happened, with the object and the cause.
+dizer_porque_nao_entrou() {  # <version>
+  case "$BANCO_ESTADO" in
+    por-comecar)  c_red "$(t "✖ O passo do banco não chegou a começar. Nada mudou nele.")" ;;
+    preso)        c_red "$(t "✖ O banco esteve ocupado ou não respondeu. Nada mudou nele.")" ;;
+    sem-resposta) c_red "$(t "✖ O banco deixou de responder e não sei se a mudança entrou. Ele está inteiro nos dois casos.")" ;;
+    *)            c_red "$(t "✖ O banco recusou parte da {1}. Desfiz tudo: ele ficou como estava." "$1")" ;;
+  esac
+  [ -z "$BANCO_CAUSA" ] || printf '%s\n' "$BANCO_CAUSA" | awk 'NF && ++n <= 20 { print "    " $0 } END { if (n > 20) print "    (+" n - 20 ")" }'
+  case "$BANCO_CAUSA" in *": 42501: "*)
+    c_ylw "$(t "  A conta do .env não é a dona do banco. Num Supabase próprio, escreva SUPABASE_DB_ADMIN_URL no .env com a conta dona e rode de novo.")" ;;
+  esac
+}
+
+# What did not stop the database step and still has to be seen: 1 when there is something.
+dizer_avisos_do_banco() {  # <version>
+  local rc=0
+  if [ -n "$BANCO_AVISOS" ]; then
+    rc=1
+    c_ylw "$(t "⚠ No banco há coisas que não são do produto. Não mexi nelas; confira:")"
+    printf '%s\n' "$BANCO_AVISOS" | awk 'NF && ++n <= 20 { print "    " $0 } END { if (n > 20) print "    (+" n - 20 ")" }'
   fi
-  local arquivo="$1" log="${2:-}" com_limite="" rc_dos_passos=0
-  # pg_dump's header waits for a lock for ever. With a limit, the pass fails, says
-  # who holds it and is retried.
-  local meu_limite; meu_limite="${TMPDIR:-/tmp}/arcanex-limite.$(printf '%s' "${PROJECT_DIR:-$PWD}" | cksum | cut -d' ' -f1).baseline"
-  rm -f "$meu_limite".* 2>/dev/null || true
-  if com_limite="$(mktemp "$meu_limite.XXXXXX" 2>/dev/null)" \
-     && sed "s/^SET lock_timeout = 0;/SET lock_timeout = '${BASELINE_LOCK_TIMEOUT:-15s}';/" "$arquivo" > "$com_limite" 2>/dev/null \
-     && chmod 644 "$com_limite"; then arquivo="$com_limite"; fi
-  aplicar_o_baseline "$arquivo" "$log" || rc_dos_passos=$?
-  [ -z "$com_limite" ] || rm -f "$com_limite"
-  return "$rc_dos_passos"
+  relatar_modulos_suspensos "$1" </dev/null || rc=1
+  return "$rc"
+}
+
+# Third argument of `aplicar_banco` after a restore. The fence took `public` from everybody;
+# the baseline gives it back to the roles of the product, and this to the rest.
+SQL_DA_PORTA='grant usage on schema public to public;'
+# For a copy taken by an older kit, which carries no permissions: what the operator created
+# by hand in `public` was born with the wide grants of the fence. Third argument of
+# `aplicar_banco`, so it is closed in the same transaction that opens the door.
+sql_para_fechar_a_copia() {  # <baseline>
+  local nomes; nomes="$(nomes_do_produto "$1")" || return 1
+  cat <<SQL
+/*sobras*/ do \$sobras\$
+declare o record; nomes text[] := string_to_array('$nomes', ' ');
+begin
+  for o in select p.oid::regprocedure::text as nome from pg_proc p
+            where p.pronamespace = 'public'::regnamespace and p.prokind <> 'a' and not (p.proname = any(nomes))
+              and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+  loop
+    execute format('revoke all on routine %s from public, anon, authenticated', o.nome);
+  end loop;
+  for o in select c.oid::regclass::text as nome, c.relkind from pg_class c
+            where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p','v','m','f','S')
+              and not (c.relname = any(nomes))
+              and not exists (select 1 from pg_depend d left join pg_class dono on dono.oid = d.refobjid
+                               where d.classid = 'pg_class'::regclass and d.objid = c.oid
+                                 and (d.deptype = 'e' or (c.relkind = 'S' and d.deptype in ('a','i') and dono.relname = any(nomes))))
+  loop
+    execute format('revoke all on %s %s from public, anon, authenticated',
+                   case when o.relkind = 'S' then 'sequence' else 'table' end, o.nome);
+  end loop;
+end \$sobras\$;
+SQL
 }
 
 # Who holds locks on the product's tables. No query text: it can carry data.
@@ -3694,149 +3612,6 @@ dizer_quem_bloqueia() {
   c_ylw "  Quem está a bloquear tabelas agora:"
   printf '%s\n' "$quem" | sed 's/^/    /'
   c_ylw "  Para terminar uma dessas sessões:  select pg_terminate_backend(<processo>);"
-}
-
-aplicar_o_baseline() {
-  local arquivo="$1" log="${2:-}" tentativas="${BASELINE_TENTATIVAS:-3}" espera="${BASELINE_ESPERA_S:-10}"
-  local raw rc causa
-  BASELINE_PASSADAS=1
-  [ -z "$log" ] || : > "$log"
-  while :; do
-    rc=0
-    raw="$(pg_container -i -v "$arquivo:/b.sql:ro" postgres:17-alpine \
-          psql "$(url_do_schema)" -q -f /b.sql 2>&1)" || rc=$?
-    [ -z "$log" ] || printf '── passada %s de %s (saída %s) ──\n%s\n' "$BASELINE_PASSADAS" "$tentativas" "$rc" "$raw" >> "$log"
-    BASELINE_INESPERADO="$(printf '%s\n' "$raw" | grep -iE 'ERROR|FATAL' | grep -viE "$BASELINE_ERROS_BENIGNOS" || true)"
-    # Each error that is not expected, with the object Postgres names under it.
-    BASELINE_BLOQUEIO="$(printf '%s\n' "$raw" | awk -v benigno="$BASELINE_ERROS_BENIGNOS" '
-      /(ERROR|FATAL):/ { vale = tolower($0) !~ benigno; if (vale) print; next }
-      /^(DETAIL|HINT):/ { if (vale) print; next }
-      { vale = 0 }')"
-    BASELINE_CHEGOU_AO_FIM=""; [ "$rc" -ne 0 ] || BASELINE_CHEGOU_AO_FIM=1
-    ! grep -qiE 'lock timeout|deadlock detected' <<<"$BASELINE_INESPERADO" || dizer_quem_bloqueia
-    # Sem ON_ERROR_STOP o psql sai 0 mesmo com erro de SQL: saída diferente de
-    # zero é o psql (ou o docker) que NÃO chegou ao fim do arquivo. Sem isto, uma
-    # conexão que cai no meio sem imprimir a palavra ERROR terminaria em
-    # "✓ banco atualizado" com metade do arquivo aplicada. A causa citada é a
-    # última linha que não é continuação indentada — a última de todas costuma ser
-    # a dica "Is the server running…", e não o motivo.
-    if [ "$rc" -ne 0 ]; then
-      causa="$(printf '%s\n' "$raw" | awk 'NF && !/^[[:space:]]/ { l = $0 } END { print l }')"
-      BASELINE_INESPERADO="$(printf '%s\n' "$BASELINE_INESPERADO" \
-        "a aplicação não chegou ao fim do arquivo (o psql saiu com código $rc): $causa" | sed '/^$/d')"
-    fi
-    if [ -z "$BASELINE_INESPERADO" ]; then
-      # Fechou: em qual passada, e quantas retentativas custou até aqui.
-      registrar_rodada_do_banco "$([ "$BASELINE_PASSADAS" -gt 1 ] && printf 1 || printf 0)" \
-        "$((BASELINE_PASSADAS - 1))" "$BASELINE_PASSADAS"
-      return 0
-    fi
-    if [ "$BASELINE_PASSADAS" -ge "$tentativas" ]; then
-      # Esgotou as passadas SEM fechar o banco. Não se registra nada: as frases
-      # da tela são todas escritas como "…até a atualização do banco fechar", e
-      # esta rodada não fechou — gravar aqui faria a tela afirmar um fechamento
-      # que não houve, na rodada em que ela mais precisa calar. (Antes, este
-      # ponto gravava os MESMOS três números do sucesso, e os dois desfechos
-      # ficavam indistinguíveis no registro.) O desfecho da rodada vive no log
-      # do kit e no `status` do run.
-      return 1
-    fi
-    if ! grep -qiE "$BASELINE_ERROS_DE_DISPUTA" <<<"$BASELINE_INESPERADO"; then
-      # Erro que retentativa não cura — e a rodada NÃO fechou. O `0 0 1` que
-      # este ponto gravava era literal, não medido: se a passada 1 teve disputa
-      # de lock e a passada 2 morreu num erro fatal, ele afirmava "primeira
-      # passada, sem disputa" em cima de duas coisas que ninguém mediu. Silêncio.
-      return 1
-    fi
-    c_ylw "$(t "• parte do banco não aplicou (disputa com o app no ar ou conexão instável) — aplicando de novo, é seguro (passada {1} de {2}). O que não aplicou:" "$((BASELINE_PASSADAS + 1))" "$tentativas")"
-    listar_erros_do_banco "$BASELINE_INESPERADO" 10 "    "
-    sleep "$((espera * BASELINE_PASSADAS))"
-    BASELINE_PASSADAS=$((BASELINE_PASSADAS + 1))
-  done
-}
-
-# ── As regras de acesso do banco conferem com o que o baseline declara? ──────
-#
-# Usada pelo restore.sh e pelo update.sh depois de `reaplicar_baseline`, pela
-# mesma conta. A régua é a de tests/invariants/hardening-definer-varredura.test.ts.
-# Fica de fora só a função que pertence a uma extensão E a outro dono: quem a
-# declara é a extensão, e esta conta não tem como alterá-la.
-#
-#   0 → conferem
-#   1 → não conferem, ou a conferência não rodou; as linhas ficam em BASELINE_INESPERADO
-# O stderr vai para a tela, fora da lista: aviso do servidor não é acusação.
-conferir_regras_de_acesso() {
-  local abertas vez=1
-  BASELINE_INESPERADO=""
-  until abertas="$(pg_container postgres:17-alpine psql "$(url_do_schema)" -tA -c "/*conf-acesso*/
-      select p.oid::regprocedure::text
-        from pg_proc p join pg_roles r on r.rolname = 'anon'
-       where p.pronamespace = 'public'::regnamespace and p.prosecdef
-         and has_function_privilege(r.oid, p.oid, 'execute')
-         and (pg_has_role(p.proowner, 'usage') or not exists (
-               select 1 from pg_depend d
-                where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e'))
-      union all
-      select 'tabela sem RLS aberta à sessão: ' || c.oid::regclass from pg_class c
-       where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p') and not c.relrowsecurity
-         and (has_any_column_privilege('authenticated', c.oid, 'select, insert, update')
-              or has_table_privilege('authenticated', c.oid, 'delete'))
-         and (pg_has_role(c.relowner, 'usage') or not exists (
-               select 1 from pg_depend d
-                where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e'))
-      -- The minimum-role fence (migration 9802): tables, views, sequences.
-      union all
-      select f.defeito from (
-        select 'anon com privilégio: ' || c.oid::regclass as defeito from pg_class c
-         where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p','v','m','S')
-           and case when c.relkind = 'S' then has_sequence_privilege('anon', c.oid, 'usage, select, update')
-                    else has_table_privilege('anon', c.oid, 'select, insert, update, delete, truncate') end
-        union all
-        select 'sem papel mínimo declarado: ' || c.relname from pg_class c
-         where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p')
-           and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'organization_id' and not a.attisdropped)
-           and (has_any_column_privilege('authenticated', c.oid, 'insert') or has_any_column_privilege('authenticated', c.oid, 'update')
-                or has_table_privilege('authenticated', c.oid, 'delete'))
-           and (not c.relrowsecurity
-                or (select count(*) from pg_policy p where p.polrelid = c.oid and not p.polpermissive
-                      and (p.polname, p.polcmd) in (('papel_minimo_insert','a'),('papel_minimo_update','w'),('papel_minimo_delete','d'))) < 3)
-        union all
-        select 'piso abre ao viewer: ' || p.polrelid::regclass from pg_policy p
-         where p.polname like 'papel\\_minimo\\_%' and pg_get_expr(coalesce(p.polwithcheck, p.polqual), p.polrelid) ~ '''viewer'''
-           and p.polrelid is distinct from to_regclass('public.push_subscriptions')
-        union all
-        select 'extensão aberta à sessão: ' || c.relname from pg_class c
-         where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname like 'm\\_%'
-           and has_table_privilege('authenticated', c.oid, 'select, insert, update, delete')
-      ) f where to_regprocedure('public.fn_aplicar_papel_minimo()') is not null
-      union all
-      select '#sem-cerca' where to_regprocedure('public.fn_aplicar_papel_minimo()') is null
-       order by 1" </dev/null)"; do
-    if [ "$vez" -ge "${BASELINE_TENTATIVAS:-3}" ]; then
-      BASELINE_INESPERADO="a conferência das regras de acesso do banco não rodou (veja o motivo acima)"
-      return 1
-    fi
-    c_dim "$(t "• a conferência das regras de acesso não respondeu: tento de novo em {1}s." "$((${BASELINE_ESPERA_S:-10} * vez))")"
-    sleep "$((${BASELINE_ESPERA_S:-10} * vez))"
-    vez=$((vez + 1))
-  done
-  if grep -qx '#sem-cerca' <<<"$abertas"; then
-    c_ylw "• a conferência do papel mínimo por tabela não se aplica: este banco ainda não tem essas regras."
-    abertas="$(grep -vx '#sem-cerca' <<<"$abertas" || true)"
-  fi
-  [ -n "$abertas" ] || return 0
-  local linha tabela
-  BASELINE_INESPERADO=""
-  while IFS= read -r linha; do
-    case "$linha" in
-      'tabela sem RLS aberta à sessão: '*)
-        # Usually a table the operator created: name both ways out.
-        tabela="${linha#*: }"
-        linha="$linha — $(t "resolva de um de dois modos: (1) alter table {1} enable row level security; e crie as políticas; (2) revoke all on {1} from authenticated;" "$tabela")" ;;
-    esac
-    BASELINE_INESPERADO="${BASELINE_INESPERADO:+$BASELINE_INESPERADO$'\n'}acesso diferente do que o baseline declara: $linha"
-  done <<<"$abertas"
-  return 1
 }
 
 # ---------------------------------------------------------------------------
@@ -3885,25 +3660,14 @@ ler_rodada_do_banco() {
 # ── Módulo opcional SUSPENSO: o motivo, e o dono da tabela (#5537) ───────────
 #
 # O baseline termina com `fn_conferir_modulos_instalados()` (migration 0340), que
-# levanta ERROR quando algum módulo ficou `suspenso`: é o que impede a suspensão
-# SILENCIOSA — numa versão anterior a ela, o módulo `financeiro` ficou suspenso e
-# a atualização terminou como "concluída", sem ninguém ver.
+# impede a suspensão SILENCIOSA: numa versão anterior a ela, o módulo `financeiro` ficou
+# suspenso e a atualização terminou como "concluída", sem ninguém ver. Na transação do
+# kit ela avisa em vez de desfazer tudo (um módulo que falha não prende a atualização), e
+# quem diz o motivo é esta leitura.
 #
-# A mensagem dela, porém, NÃO carrega o motivo, e isso é de propósito: se o texto
-# original entrasse ali, um `already exists` casaria com `BASELINE_ERROS_BENIGNOS`
-# e a linha seria ENGOLIDA pelo filtro do kit — exatamente o silêncio que a
-# conferência existe para impedir. O motivo fica em
-# `modulos_instalados.motivo_suspensao`.
-#
-# O preço é que o operador recebia "modulo suspenso na atualizacao: financeiro —
-# o motivo esta em modulos_instalados.motivo_suspensao" e, logo abaixo, "guarde a
-# mensagem e peça ajuda" — sem causa. Medido no relato do #5537: o motivo era
-# `must be owner of table contact_identities`, e o que decide o que fazer é QUEM
-# é o dono dessa tabela em relação à conta que roda o schema.
-#
-# Por isso a leitura vai por FORA do arquivo, num SELECT separado: a mensagem do
-# baseline continua sem o motivo (é o que a mantém fora da lista de benignos) e o
-# motivo chega à tela do mesmo jeito. Nada aqui altera dono de objeto — só lê
+# Medido no relato do #5537: o motivo era `must be owner of table contact_identities`, e o
+# que decide o que fazer é QUEM é o dono dessa tabela em relação à conta que roda o
+# schema. O motivo fica em `modulos_instalados.motivo_suspensao`. Nada aqui altera dono de objeto — só lê
 # catálogo. `alter table … owner to` em tabela de cliente é DDL irreversível e não
 # é decisão do kit; quem alinha a posse é `fn_normalizar_posse_do_public()`, no
 # próprio schema.
@@ -3912,7 +3676,7 @@ ler_rodada_do_banco() {
 # no MESMO SELECT: sem ida e volta, e sem montar SQL com texto vindo do banco.
 MODULOS_SUSPENSOS_SQL="with suspensos as (
   select m.modulo,
-         replace(replace(coalesce(m.motivo_suspensao, ''), '|', '/'), E'\n', ' ') as motivo,
+         translate($MOTIVO_SEM_DADOS_SQL, E'|\n\r', '/  ') as motivo,
          substring(m.motivo_suspensao from 'must be owner of (?:table|relation) \"?([^\"[:space:]]+)') as tabela
     from public.modulos_instalados m
    where m.estado = 'suspenso'
@@ -3934,7 +3698,7 @@ relatar_modulos_suspensos() {
   # sem privilégio) NÃO vira aviso e NÃO derruba o passo: o erro que interessa já
   # está na tela, vindo do baseline, e um diagnóstico que falha não pode inventar
   # causa nem sujar a saída de quem está no meio de uma atualização.
-  linhas="$(psql_run -tA -F'|' -c "$MODULOS_SUSPENSOS_SQL" 2>/dev/null)" || rc=$?
+  linhas="$(psql_run -tA -F'|' -c "$MODULOS_SUSPENSOS_SQL" 2>/dev/null </dev/null)" || rc=$?
   [ "$rc" -eq 0 ] || return 0
   while IFS='|' read -r modulo motivo tabela dono papel; do
     [ -n "$modulo" ] || continue
@@ -4448,12 +4212,11 @@ set_env_var() {
   local envfile="$1" key="$2" value="$3" tmp
   [ -f "$envfile" ] || return 0
   tmp="${envfile}.tmp.$$"
-  # "|| true": com pipefail, grep -v que filtra TODAS as linhas (arquivo de uma
-  # linha só) sai 1 e derrubaria o script por set -e antes do append.
-  { grep -vE "^${key}=" "$envfile" || true; } > "$tmp"
-  printf '%s=%s\n' "$key" "$value" >> "$tmp"
-  chmod 600 "$tmp"   # o .env tem segredos: o tmp nasce com o mesmo rigor
-  mv "$tmp" "$envfile"
+  # The old file only gives way to a whole one: with the disk full, the keys that decrypt
+  # the data would go with the lines that did not fit. grep says 1 when no line is left,
+  # and more than 1 when it could not write.
+  if ( umask 077; { grep -vE "^${key}=" "$envfile" || [ $? = 1 ]; } > "$tmp" && printf '%s=%s\n' "$key" "$value" >> "$tmp" ) && mv -f "$tmp" "$envfile"; then return 0; fi
+  rm -f "$tmp"; return 1
 }
 
 # Resolve o UUID de um usuário pelo e-mail (admin API do Supabase).
@@ -5109,13 +4872,32 @@ ensure_next_actions_key() {
   export NEXT_SERVER_ACTIONS_ENCRYPTION_KEY="$key"
 }
 
+# What is wrong with a password for the login service, in words; nothing when it will do. The
+# service keeps at most 72 bytes, and an accented letter takes two.
+problema_da_senha() {  # <password>
+  local bytes; bytes="$(printf '%s' "$1" | wc -c | tr -d ' ')"
+  if [ "${#1}" -lt 8 ]; then t "Senha muito curta ({1} caracteres). Use pelo menos 8 — é a senha de admin do seu CRM." "${#1}"
+  elif [ "$bytes" -gt 72 ]; then t "Senha longa demais: ocupa {1} bytes, e o Supabase guarda no máximo 72 (letra com acento conta 2)." "$bytes"; fi
+}
+# The text between the quotes of a JSON string. A control character as it is makes the whole
+# body invalid.
+texto_em_json() {  # <text>
+  local s="${1//\\/\\\\}" i c; s="${s//\"/\\\"}"
+  for i in {1..31}; do
+    printf -v i '%02x' "$i"; printf -v c '%b' "\\x$i"
+    s="${s//"$c"/\\u00$i}"
+  done
+  printf '%s' "$s"
+}
+
 # gravar_segredo_na_base <name> <value>: the statement goes by stdin, because an argument
-# shows in the process list. The output is dropped whole: an error of psql repeats the
-# statement, and the value with it.
+# shows in the process list, and the value apart from it, because an error writes the whole
+# statement in the log of the server. The output is dropped: psql repeats what it was given.
 gravar_segredo_na_base() {
-  local aspa="'"
+  local aspa="'" nome valor
+  nome="${1//\\/\\\\}"; valor="${2//\\/\\\\}"; valor="${valor//$'\n'/\\n}"
   psql_run >/dev/null 2>&1 <<SQL
-insert into private.app_secrets (name, value) values ('$1', '${2//$aspa/$aspa$aspa}') on conflict (name) do update set value = excluded.value, updated_at = now();
+insert into private.app_secrets (name, value) values (\$1, \$2) on conflict (name) do update set value = excluded.value, updated_at = now() \\bind '${nome//$aspa/$aspa$aspa}' '${valor//$aspa/$aspa$aspa}' \\g
 SQL
 }
 
@@ -5458,3 +5240,28 @@ podar_versoes_antigas_das_nossas_imagens() {
   return 0
 }
 
+# ── THE NEWER KIT TAKES THE WHEEL ────────────────────────────────────────────
+#
+# An update.sh already running reads this file again right after its `git checkout`, and
+# from there on would drive the new version with the old steps. The one of a published
+# version cannot be changed, so it is recognised here: it does not say that it hands over by
+# itself, and it already knows where it is going. The record is written with what it had
+# found out and the update.sh on disk goes on in the same process, which keeps the lock, the
+# report to the panel and the exit code. It happens before anything stops.
+tomar_o_comando() {
+  [ -z "${ESTE_UPDATE_ENTREGA:-}" ] && [ -n "${TARGET_TAG:-}" ] && [ "${0##*/}" = update.sh ] || return 0
+  em_curso && [ "$(ler_registo quem)" = repor ] || apagar_registo   # one left by a finished return
+  local servicos ORIGEM CODIGO
+  medir_a_origem "${CURRENT_TAG:-}" "${CODIGO_ANTES:-}"
+  if ! servicos="$(servicos_no_ar)" \
+     || ! gravar_registo quem=atualizar sentido=ida "origem=$ORIGEM" "codigo=$CODIGO" "alvo=$TARGET_TAG" etapa=codigo "servicos=$servicos"; then
+    [ -z "$CODIGO" ] || git checkout --quiet "$CODIGO" 2>/dev/null || true
+    refuse "$(t "Não consegui gravar em {1}, ou o Docker não respondeu. Não parei nem mudei nada." "$PROJECT_DIR")"
+  fi
+  entregar_o_comando
+}
+entregar_o_comando() {
+  export ARCANEX_ENTREGA=1 TRAVA_PROPRIA
+  exec bash "$PROJECT_DIR/selfhost-kit/update.sh" --to "$TARGET_TAG"
+}
+tomar_o_comando

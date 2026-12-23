@@ -51,7 +51,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_search_contacts": { tokens: 135, motivo: BASE },
   "crm_get_contact": { tokens: 188, motivo: BASE },
   "crm_create_contact": { tokens: 311, motivo: "#5900: ferramenta nova de cadastro sem mensagem, card ou conversa; medida na criação (2026-12-12)" },
-  "crm_propose_contact_field": { tokens: 438, motivo: BASE },
+  "crm_propose_contact_field": { tokens: 444, motivo: BASE },
   // #4517 — a ficha editável e os quatro comandos de conversa, medidos na
   // criação (2026-11-12) e remedidos neste head em 2026-11-18. Os quatro comandos
   // são pequenos de propósito: um input só (o id da conversa, mais a revisão
@@ -116,8 +116,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_publish_ai_agent_version": { tokens: 264, motivo: EDITAR_ASSISTENTES },
   "crm_rollback_ai_agent": { tokens: 235, motivo: EDITAR_ASSISTENTES },
   "crm_list_contact_orders": { tokens: 234, motivo: BASE },
-  "crm_search_products": { tokens: 362, motivo: BASE },
-  "crm_get_honorarios_contrato": { tokens: 253, motivo: BASE },
+  "crm_search_products": { tokens: 387, motivo: BASE },
+  "crm_get_honorarios_contrato": { tokens: 279, motivo: BASE },
   "crm_list_honorarios_parcelas": { tokens: 222, motivo: BASE },
   "crm_preparar_proposta": { tokens: 132, motivo: BASE },
   "crm_describe_external_data": { tokens: 300, motivo: BASE },
@@ -168,7 +168,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
     motivo:
       "#4666: a descrição diz que `tags` SUBSTITUI a lista inteira, e entram `tags_adicionar`/`tags_remover` — sem essas palavras o agente apagava etiqueta acreditando acrescentar",
   },
-  "crm_move_lead_stage": { tokens: 380, motivo: BASE },
+  "crm_move_lead_stage": { tokens: 384, motivo: BASE },
   "crm_link_contact_to_lead": { tokens: 508, motivo: "ferramenta nova (#1506 F3): vincula/desvincula pessoa ao negócio com papel; a descrição diz que o contato principal é recusado, que repetir atualiza o papel em vez de duplicar e que o agente nunca inventa o contact_id — medido na criação (2026-12-12)" },
   "crm_retomar_lead": { tokens: 394, motivo: BASE },
   "crm_propose_lead_fields_from_document": { tokens: 583, motivo: BASE },
@@ -224,12 +224,12 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "schedule_followup": { tokens: 200, motivo: BASE },
   "save_lead_note": { tokens: 229, motivo: BASE },
   "get_lead_note": { tokens: 99, motivo: BASE },
-  "search_knowledge": { tokens: 131, motivo: BASE },
+  "search_knowledge": { tokens: 159, motivo: BASE },
   // #4133: nasceu com o modo `leitura_direta` (índice no contexto + leitura do
   // documento pelo id). Entra no lugar da busca quando o agente escolhe o modo;
   // o teto é o da primeira medição, sem gordura.
   "ler_documento": { tokens: 142, motivo: "ferramenta nova do modo leitura_direta (#4133), medida na criação (2026-11-06)" },
-  "request_human_handoff": { tokens: 510, motivo: BASE },
+  "request_human_handoff": { tokens: 560, motivo: BASE },
   "read_skill_reference": { tokens: 154, motivo: BASE },
   "open_human_case": { tokens: 384, motivo: BASE },
   "provide_case_update": { tokens: 102, motivo: BASE },
@@ -388,7 +388,9 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // próprio teste: 56458.
 // +70: keeps_won on crm_create_stage (+30) and crm_update_stage (+40), measured by this test.
 // +23 em `crm_close_demand` (o agente da casa não fecha; vira pedido). MEDIDO pelo próprio teste com os dois: 56551.
-const TETO_TOTAL = 56551;
+// +50 on request_human_handoff (the notice to the customer, in their language), and +89 on five texts
+// that asked the model to promise a check nobody makes and now ask the customer first. Measured: 56690.
+const TETO_TOTAL = 56690;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

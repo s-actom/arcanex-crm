@@ -75,11 +75,15 @@ setup_event_log_drain_cron() { :; }
 janela_aberta() { return "${T_JANELA:-0}"; }
 janela_proxima_abertura() { :; }
 set_env_var() { :; }
+em_curso() { [ -f "$PROJECT_DIR/.arcanex-em-curso" ]; }
+servicos_no_ar() { printf 'app worker'; }
 flock() { return 0; }
 sleep() { :; }
 dc() {
+  printf '%s\n' "$*" >> "$PROJECT_DIR/dc.log"
   case "$*" in
     *' images -q '*) printf 'imagem-sintetica\n' ;;
+    'images -q app') [ ! -f "$PROJECT_DIR/mortes" ] || printf 'imagem-sintetica\n' ;;
     *' up '*) return 1 ;;
     *) return 0 ;;
   esac
@@ -124,6 +128,12 @@ n="$(cat "$T_CALLS" 2>/dev/null || printf 0)"
 printf '%s\n' "$((n + 1))" > "$T_CALLS"
 printf 'chamada %s | args: %s\n' "$((n + 1))" "$*" >> "$T_UPDATER_LOG"
 printf 'dublê: nada foi atualizado de verdade\n'
+# Killed as many times as `mortes` says, leaving the record that the real one leaves.
+mortes="$(cat "$T_PROJECT/mortes" 2>/dev/null || printf 0)"
+if [ "$mortes" -gt 0 ]; then
+  printf '%s\n' "$((mortes - 1))" > "$T_PROJECT/mortes"; : > "$T_PROJECT/.arcanex-em-curso"; kill -9 $$
+fi
+if [ -f "$T_PROJECT/.arcanex-em-curso" ]; then rm -f "$T_PROJECT/.arcanex-em-curso"; exit 0; fi
 exit 1
 UPDATER
 
@@ -206,6 +216,24 @@ contagem="$(chamadas)"
 if [ "$(rc_de fora-da-janela)" = 0 ]; then ok 'fora da janela termina em 0'; else falha "fora da janela terminou rc=$(rc_de fora-da-janela)"; fi
 if [ "$contagem" = "$antes" ]; then ok 'fora da janela não chama o update.sh'; else falha "fora da janela chamou o update.sh ($antes -> $contagem)"; fi
 if [ ! -e "$CASO/.update-run-tentado" ]; then ok 'fora da janela NÃO grava a marca do run tentado'; else falha 'fora da janela gravou a marca do run tentado'; fi
+
+# ── (f) o update.sh é morto (falta de memória): continua UMA vez, sem argumentos ──
+rm -f "$CASO/.update-run-tentado"; printf '1\n' > "$CASO/mortes"
+antes="$(chamadas)"
+ciclo morto-uma-vez "44444444-4444-4444-8444-444444444444" 1
+if [ "$(chamadas)" = "$((antes + 2))" ]; then ok 'morto uma vez: o agente continua a atualização, uma vez'; else falha "morto uma vez: $antes -> $(chamadas)"; fi
+case "$(tail -n 1 "$CASO/updater.log")" in *'args: ') ok 'e continua sem pedir versão: quem sabe é o registro' ;; *) falha "continuou com: $(tail -n 1 "$CASO/updater.log")" ;; esac
+if tem_run_result morto-uma-vez success; then ok 'e a tela recebe o desfecho da segunda'; else falha 'a tela não recebeu success'; fi
+
+# ── (g) morto outra vez: não insiste, não mexe em imagens, e diz só o que mediu ──
+rm -f "$CASO/.update-run-tentado" "$CASO/dc.log"; printf '5\n' > "$CASO/mortes"
+antes="$(chamadas)"
+ciclo morto-sempre "55555555-5555-4555-8555-555555555555" 1
+if [ "$(chamadas)" = "$((antes + 2))" ]; then ok 'morto sempre: tenta duas vezes ao todo e para'; else falha "morto sempre: $antes -> $(chamadas)"; fi
+if [ -f "$CASO/.arcanex-em-curso" ]; then ok 'o registro fica para a próxima execução'; else falha 'o registro sumiu'; fi
+if grep -qE '(^| )(up|stop|restart)( |$)' "$CASO/dc.log"; then falha 'o agente mexeu nos serviços com uma atualização pela metade'; else ok 'e não troca imagens com a base por saber'; fi
+if tem_run_result morto-sempre failed_rolled_back; then ok 'a imagem anterior corre: é isso que a tela recebe'; else falha 'a tela não recebeu o que foi medido'; fi
+rm -f "$CASO/mortes" "$CASO/.arcanex-em-curso"
 
 if [ "$FALHAS" -ne 0 ]; then
   printf 'FALHOU: %s verificação(ões)\n' "$FALHAS"

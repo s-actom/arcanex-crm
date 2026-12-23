@@ -14,7 +14,7 @@ check() { if "${@:2}"; then printf '  ✓ %s\n' "$1"; else printf '  ✗ %s\n' "
 contains() { grep -qF -- "$2" "$1" 2>/dev/null || { printf '    [%s] not in %s\n' "$2" "${1##*/}"; return 1; }; }
 lacks() { ! grep -qF -- "$2" "$1" 2>/dev/null || { printf '    [%s] showed up in %s\n' "$2" "${1##*/}"; return 1; }; }
 
-export LOG="$WORK/docker.log" OPENED="$WORK/opened.sql" LOADED="$WORK/loaded.sql" SEEN="$WORK/baseline.seen" DATA="$WORK/volume"
+export LOG="$WORK/docker.log" LOADED="$WORK/loaded.sql" SEEN="$WORK/applied.sql" BANCO_SQL="$WORK/applied.sql" DATA="$WORK/volume"
 export TMPDIR="$WORK/tmp"
 mkdir -p "$WORK/bin" "$TMPDIR"
 cat > "$WORK/bin/docker" <<'STUB'
@@ -39,26 +39,24 @@ case " $* " in
   *" -f /acl.sql "*) printf '%s\n' '-- arcanex-porta: abaixo' 'GRANT ALL ON SCHEMA public TO authenticated;' ;;
   *"/*porta-origem*/"*) echo "${DOOR_SRC:-t}" ;;
   *"/*conf-porta*/"*) echo f ;;
-  *"/*conf-aberta*/"*) echo t ;;
-  *"/*conf-acesso*/"*) printf '%s' "${ACCESS:-}" ;;
   *"/*conf-tabelas*/"*) echo public.contacts ;;
   *"/*conf-linhas*/"*) echo 'public.contacts|1' ;;
   *"pg_tables"*) [ -z "${PG_ERROR:-}" ] || { echo "psql: error: $PG_ERROR" >&2; exit 2; }; echo 0 ;;
   *sonda_restrita*) cat >/dev/null; exit "${PROBE_RC:-0}" ;;
-  *abrir_porta*) cat >> "$OPENED" ;;
-  *" -f /b.sql "*) for a in "$@"; do case "$a" in *:/b.sql:ro) cp "${a%:/b.sql:ro}" "$SEEN" ;; esac; done ;;
-  *" -f /fecho.sql "*|*"/*sobras*/"*|*"/*nao-declarado*/"*|*"create extension"*|*"/*id-do-banco*/"*) ;;
+  *" -qtA -f - ") cat >/dev/null ;;
+  *" -f /fecho.sql "*|*"/*nao-declarado*/"*|*"create extension"*|*"/*id-do-banco*/"*) ;;
   *) cat > "$LOADED"
      ! grep -q '^\\!' "$LOADED" || echo 'error: backslash commands are restricted; only \unrestrict is allowed' ;;
 esac
 exit 0
 STUB
 chmod +x "$WORK/bin/docker"
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 export PATH="$WORK/bin:$PATH"
 
 PROJ="$WORK/project"; BK="$PROJ/backups"
 fresh() {
-  rm -rf "$PROJ" "$OPENED" "$LOADED" "$SEEN" "$DATA"; mkdir -p "$PROJ/supabase" "$BK" "$DATA"; : > "$LOG"
+  rm -rf "$PROJ" "$LOADED" "$SEEN" "$DATA"; mkdir -p "$PROJ/supabase" "$BK" "$DATA"; : > "$LOG"
   : > "$PROJ/docker-compose.prod.yml"
   printf '%s\n' 'CREATE TABLE public.contacts (id int);' 'GRANT USAGE ON SCHEMA "public" TO "anon";' \
     'GRANT USAGE ON SCHEMA "public" TO "authenticated";' 'GRANT USAGE ON SCHEMA "public" TO "service_role";' > "$PROJ/supabase/baseline.sql"
@@ -76,14 +74,15 @@ new_file() { gunzip -c "$BK"/db-2*.sql.gz > "$WORK/file.sql" 2>/dev/null; cat "$
 echo "K1: the door opens only after the checks"
 fresh; old_dump db-a.sql.gz
 check "old file restores" test "$(restore db-a.sql.gz)" = 0
-check "the baseline is applied without the anon grant" lacks "$SEEN" 'TO "anon"'
-check "nor the session grant" lacks "$SEEN" 'TO "authenticated"'
-check "the service role keeps its line" contains "$SEEN" 'TO "service_role"'
-check "the door is opened by its own step" contains "$OPENED" 'TO "authenticated"'
-check "after the access check" test "$(grep -n conf-acesso "$LOG" | cut -d: -f1)" -lt "$(grep -n abrir_porta "$LOG" | cut -d: -f1)"
+# What opens the schema and what checks it enter together: nobody sees the first before the second.
+at() { grep -n -- "$1" "$SEEN" | tail -n 1 | cut -d: -f1; }
+check "the door opens inside the one transaction" test "$(at '^begin;')" -lt "$(at 'TO "authenticated"')"
+check "and is seen only once the checks passed" test "$(at arcanex_faltas)" -lt "$(at '^commit;')"
+check "with one commit" test "$(grep -c '^commit;' "$SEEN")" = 1
+check "and nothing else opens it" lacks "$LOG" abrir_porta
 fresh; old_dump db-a.sql.gz
-check "checks fail: exits non-zero" test "$(restore db-a.sql.gz ACCESS=fn_x BASELINE_ESPERA_S=0)" != 0
-check "checks fail: the door is never opened" test ! -e "$OPENED"
+check "checks fail: exits non-zero" test "$(restore db-a.sql.gz BANCO_RECUSA=fn_x)" != 0
+check "checks fail: nothing else opens the door" lacks "$LOG" abrir_porta
 # Every statement of the real baseline that opens `public` to a visitor or a
 # session must be one of the lines restore.sh leaves out.
 others="$(sed 's/--.*//' "$ROOT_DIR/supabase/baseline.sql" | tr '\n' ' ' | tr ';' '\n' \
@@ -109,13 +108,13 @@ check "and carries no schema grant" lacks "$WORK/file.sql" 'ON SCHEMA public TO 
 mv "$BK"/db-2*.sql.gz "$BK/db-closed.sql.gz"
 { gunzip -c "$BK/db-closed.sql.gz"; } | sed 's/^-- dump body$/COPY public.contacts (id) FROM stdin;\n1\n\\./' | gzip > "$BK/db-c.sql.gz"
 check "restoring it exits non-zero" test "$(restore db-c.sql.gz)" != 0
-check "and opens nothing" test ! -e "$OPENED"
+check "and opens nothing" test ! -e "$SEEN"
 check "and says so" contains "$WORK/restore.log" 'não abro nada sozinho'
 
 echo "K10: psql commands in a file"
 fresh; old_dump db-a.sql.gz '\! touch /tmp/x'
 check "exits non-zero" test "$(restore db-a.sql.gz)" != 0
-check "opens nothing" test ! -e "$OPENED"
+check "opens nothing" test ! -e "$SEEN"
 check "the load runs in restricted mode" contains "$LOADED" '\restrict arcanex'
 check "the screen says to restore only trusted files" contains "$WORK/restore.log" 'em que confia'
 fresh; old_dump db-a.sql.gz

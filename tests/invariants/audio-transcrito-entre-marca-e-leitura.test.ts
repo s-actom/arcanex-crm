@@ -220,7 +220,7 @@ function modelo(passos: PassoDoModelo[] = [{ tipo: "enviar", body: corpo("Sinto 
           type: "tool-call" as const,
           toolCallId: `c${chamadas}`,
           toolName: passo.tipo === "enviar" ? "send_message" : passo.nome,
-          input: JSON.stringify(passo.tipo === "enviar" ? { body: passo.body } : passo.entrada),
+          input: JSON.stringify(passo.tipo === "enviar" ? { ainda_falta_responder: "nao", body: passo.body } : passo.entrada),
         },
       ],
       finishReason: { unified: "tool-calls" as const, raw: undefined },

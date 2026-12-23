@@ -157,7 +157,7 @@ function montaHandler() {
             type: "tool-call" as const,
             toolCallId: "c1",
             toolName: "send_message",
-            input: JSON.stringify({ body: "Oi! Como posso ajudar?" }),
+            input: JSON.stringify({ ainda_falta_responder: "nao", body: "Oi! Como posso ajudar?" }),
           },
         ],
         finishReason: { unified: "tool-calls" as const, raw: undefined },

@@ -22,10 +22,8 @@
 #   O resto dos erros acima repetir não cura: guarde a mensagem e peça ajuda.
 #
 # O motivo existe, o dono da tabela existe, e nenhum dos dois chegava à tela. A
-# mensagem do baseline NÃO pode carregar o motivo (um `already exists` ali casaria
-# com `BASELINE_ERROS_BENIGNOS` e a linha seria engolida — é o que
-# `tests/invariants/modulo-suspenso-o-kit-reporta.test.ts` mede). Por isso a
-# leitura vai num SELECT separado: aqui está a prova de que ela chega inteira.
+# leitura vai num SELECT separado: aqui está a prova de que ela chega inteira. Num
+# Postgres de verdade, `tests/invariants/kit-database-step.test.ts`.
 set -uo pipefail
 
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -67,12 +65,12 @@ novo_caso() {
 # scripts de verdade, e guarda o que a prova lê: rc e tela.
 rodar() {
   bash -c '
-    export PATH="$1/bin:$PATH" DOCKER_LOG="$1/docker.log" ROTEIRO="$2"
+    export PATH="$1/bin:$PATH" DOCKER_LOG="$1/docker.log" ROTEIRO="$2" BANCO_AVISOS=""
     export SUPABASE_DB_URL="postgresql://postgres:***@db.exemplo:5432/postgres"
     source "$3/selfhost-kit/_common.sh" >/dev/null 2>&1
-    if relatar_modulos_suspensos "${4:-}"; then rc=0; else rc=1; fi
+    if "$5" "${4:-}"; then rc=0; else rc=1; fi
     printf "%s" "$rc" > "$1/rc"
-  ' _ "$WORK" "$ROTEIRO" "$RAIZ" "${1:-}" > "$WORK/tela" 2>&1
+  ' _ "$WORK" "$ROTEIRO" "$RAIZ" "${1:-}" "${2:-relatar_modulos_suspensos}" > "$WORK/tela" 2>&1
 }
 
 rc()    { cat "$WORK/rc"; }
@@ -162,37 +160,19 @@ check "  e a tela fica limpa" e_igual "$(tela)" ""
 echo "── 7. O motivo não carrega o separador para dentro dos campos"
 # O motivo é texto vindo do banco (sqlerrm). Se ele trouxesse um `|`, o dono da
 # tabela seria lido como se fosse o papel que aplica o schema — e a tela mentiria
-# sobre quem é o dono. O `replace` no SELECT é o que impede isso; a forma real da
+# sobre quem é o dono. O `translate` no SELECT é o que impede isso; a forma real da
 # consulta é medida contra Postgres de verdade na reprodução do PR.
 SQL="$(bash -c 'source "$1/selfhost-kit/_common.sh" >/dev/null 2>&1; printf "%s" "$MODULOS_SUSPENSOS_SQL"' _ "$RAIZ")"
-check "o SELECT troca o '|' do motivo por '/'" contem "$SQL" "replace\(replace\(coalesce\(m\.motivo_suspensao"
+check "o SELECT troca o '|' do motivo por '/'" contem "$SQL" "E'[|][^']*', '/ +'[)] as motivo"
 check "  e lê só o que está em estado suspenso" contem "$SQL" "where m\.estado = 'suspenso'"
 check "  e busca o dono da tabela no catálogo" contem "$SQL" "pg_get_userbyid\(k\.relowner\)"
 
-echo "── 8. O update.sh usa a leitura e tem desfecho para a linha da conferência"
-UPDATE="$RAIZ/selfhost-kit/update.sh"
-check "o passo do banco chama relatar_modulos_suspensos" grep -q 'relatar_modulos_suspensos "\$TARGET_TAG"' "$UPDATE"
-check "  antes de orientar_banco_incompleto" e_igual \
-  "$(awk '/relatar_modulos_suspensos "\$TARGET_TAG"/{r=NR} /orientar_banco_incompleto$/{if(!o)o=NR} END{print (r && o && r < o) ? "sim" : "nao"}' "$UPDATE")" "sim"
-# O desfecho, medido rodando a função de verdade (extraída do update.sh): a linha
-# da conferência do baseline tem de cair no ramo do módulo, não em "peça ajuda".
-ORIENTAR="$WORK/orientar.sh"
-awk '/^orientar_banco_incompleto\(\) \{/,/^\}/' "$UPDATE" > "$ORIENTAR"
-if [ -s "$ORIENTAR" ]; then
-  saida="$(bash -c '
-    source "$1/selfhost-kit/_common.sh" >/dev/null 2>&1; set +e
-    . "$2"
-    TARGET_TAG=1.129.0; BASELINE_PASSADAS=1
-    BANCO_INCOMPLETO="psql:/b.sql:92140: ERROR:  modulo suspenso na atualizacao: financeiro — o motivo esta em modulos_instalados.motivo_suspensao"
-    BANCO_RESTANTE="$BANCO_INCOMPLETO"
-    orientar_banco_incompleto
-  ' _ "$RAIZ" "$ORIENTAR" 2>&1)"
-  check "a linha 'modulo suspenso na atualizacao' tem desfecho próprio" contem "$saida" "módulo opcional SUSPENSO"
-  check "  e não cai mais em 'guarde a mensagem e peça ajuda'" nao_contem "$saida" "guarde a mensagem e peça ajuda"
-  check "  e não afirma a causa ('não é erro de código')" nao_contem "$saida" "não é erro de código"
-else
-  check "a função orientar_banco_incompleto foi extraída do update.sh" false
-fi
+echo "── 8. A leitura faz parte do que o kit diz depois do passo do banco"
+novo_caso no-fecho
+printf '%s\n' 'financeiro|must be owner of table contact_identities|contact_identities|supabase_admin|postgres' > "$ROTEIRO/modulos"
+rodar 1.129.0 dizer_avisos_do_banco
+check "o fecho do passo do banco devolve 1: há algo para ver" e_igual "$(rc)" 1
+check "  e nomeia o módulo" contem "$(tela)" "módulo opcional SUSPENSO: financeiro"
 
 if [ "$FAILS" -gt 0 ]; then printf '\n%d falha(s)\n' "$FAILS"; exit 1; fi
 printf '\ntudo verde\n'

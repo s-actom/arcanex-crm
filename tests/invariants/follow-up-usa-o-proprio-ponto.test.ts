@@ -99,7 +99,7 @@ function modeloQueMandaUmaMensagem(texto: string) {
             type: "tool-call" as const,
             toolCallId: "c1",
             toolName: "send_message",
-            input: JSON.stringify({ body: texto }),
+            input: JSON.stringify({ ainda_falta_responder: "nao", body: texto }),
           },
         ],
         finishReason: { unified: "tool-calls" as const, raw: undefined },

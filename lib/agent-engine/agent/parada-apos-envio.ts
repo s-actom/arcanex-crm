@@ -22,12 +22,10 @@
  * por passagem com `ok` ou caso aberto; promessa de RETORNO, também por
  * follow-up agendado. Diferente do gate, ela vale com `cases_enabled=false`, que
  * é o padrão do clone — é nesse cenário que "vou chamar alguém da equipe" passa
- * pela cadeia, e a ordem que o produto prescreve é avisar ANTES e só então
- * chamar `request_human_handoff`.
+ * pode vir antes de `request_human_handoff`.
  *
  * O sucesso da passagem é lido do RESULTADO em `steps`, não de
- * `passouParaAEquipe`: aquela flag liga antes do resultado e continua `true`
- * quando o payload é recusado. Caso aberto e follow-up chegam por leitor do
+ * `passouParaAEquipe`: aquela flag liga antes do resultado. Caso aberto e follow-up chegam por leitor do
  * closure do turno porque as flags só ligam em sucesso.
  */
 import type { StopCondition, ToolSet } from 'ai';

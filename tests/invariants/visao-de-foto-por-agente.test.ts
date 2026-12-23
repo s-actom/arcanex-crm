@@ -68,7 +68,7 @@ const texto = (t: string) => ({
 });
 const enviar = (body: string) => ({
   content: [
-    { type: "tool-call" as const, toolCallId: `c-${Math.random()}`, toolName: "send_message", input: JSON.stringify({ body }) },
+    { type: "tool-call" as const, toolCallId: `c-${Math.random()}`, toolName: "send_message", input: JSON.stringify({ ainda_falta_responder: "nao", body }) },
   ],
   finishReason: { unified: "tool-calls" as const, raw: undefined },
   usage: USO,

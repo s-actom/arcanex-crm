@@ -34140,12 +34140,14 @@ begin
       -- passada inteira (nenhum módulo é marcado), e o texto do Postgres — "deadlock
       -- detected", "could not obtain lock" — é o que o kit reconhece como disputa e o faz
       -- aplicar de novo. Suspender aqui tiraria do ar um módulo que só precisava esperar.
-      -- Falta de memória ou de disco (classe 53) também é do servidor, e não do módulo.
-      when deadlock_detected or serialization_failure or lock_not_available or insufficient_resources then
+      -- Falta de memória ou de disco (classe 53, e 58030) também é do servidor, e não do módulo.
+      when deadlock_detected or serialization_failure or lock_not_available or insufficient_resources or io_error then
         raise;
       when others then
         update public.modulos_instalados
-          set estado = 'suspenso', motivo_suspensao = sqlerrm
+          set estado = 'suspenso', motivo_suspensao = sqlstate || ': ' || case when sqlstate like '22%'
+                -- class 22 quotes the value it refused, which a customer may have written
+                then regexp_replace(sqlerrm, '["''`«»„“”‘’‚‹›「『].*$', '...') else sqlerrm end
           where modulo = r.modulo;
     end;
   end loop;

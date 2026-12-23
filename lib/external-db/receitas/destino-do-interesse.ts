@@ -62,8 +62,8 @@ export function orientacaoDeInteresse(
       motivo: "sem_destino",
       instrucao:
         "Esta receita não tem funil de destino configurado. Se o cliente demonstrar interesse em um item, " +
-        "NÃO abra negócio por conta própria nem escolha um funil: chame crm_request_human_handoff e diga " +
-        "ao cliente que a equipe dará continuidade.",
+        "NÃO abra negócio por conta própria nem escolha um funil: chame crm_request_human_handoff, " +
+        "e o sistema avisa o cliente.",
     };
   }
   if (!nomes) {
@@ -72,8 +72,8 @@ export function orientacaoDeInteresse(
       motivo: "destino_indisponivel",
       instrucao:
         "O funil de destino desta receita não está mais disponível (apagado ou arquivado). Se o cliente " +
-        "demonstrar interesse em um item, NÃO abra negócio por conta própria: chame crm_request_human_handoff " +
-        "e diga ao cliente que a equipe dará continuidade.",
+        "demonstrar interesse em um item, NÃO abra negócio por conta própria: chame crm_request_human_handoff, " +
+        "e o sistema avisa o cliente.",
     };
   }
   return {

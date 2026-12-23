@@ -110,7 +110,7 @@ function modeloQueManda(rotulo: string) {
             type: "tool-call" as const,
             toolCallId: "c1",
             toolName: "send_message",
-            input: JSON.stringify({ body: `oi, tudo bem? (${rotulo})` }),
+            input: JSON.stringify({ ainda_falta_responder: "nao", body: `oi, tudo bem? (${rotulo})` }),
           },
         ],
         finishReason: { unified: "tool-calls" as const, raw: undefined },

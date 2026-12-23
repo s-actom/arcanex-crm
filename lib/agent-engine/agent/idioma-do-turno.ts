@@ -205,9 +205,9 @@ const LINGUA_POR_IDIOMA: Record<Exclude<Idioma, 'pt-BR'>, string> = {
  */
 const PEDIDO_DE_PESSOA_ANTIGO =
   /acolha o pedido de imediato — a\s+transferência é feita pelo sistema, você apenas confirma que vai acontecer\./;
-const PEDIDO_DE_PESSOA = `acolha o pedido e chame
+const PEDIDO_DE_PESSOA = `não anuncie a passagem: chame
   \`request_human_handoff\` neste mesmo turno, como a descrição dela indica: só essa
-  ferramenta passa a conversa e avisa a equipe. Nunca diga que vai transferir, ou
+  ferramenta passa a conversa e avisa a equipe e a pessoa. Nunca diga que vai transferir, ou
   que já transferiu, sem chamá-la. Se você não a tiver, não prometa a transferência.`;
 
 /**

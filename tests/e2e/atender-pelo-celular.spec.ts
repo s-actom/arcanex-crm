@@ -489,6 +489,25 @@ test.describe("atender pelo celular", () => {
     }
   });
 
+  test("A-9 lying down with the keyboard up: the message box and Send stay on screen", async ({ page }) => {
+    await entrar(page);
+    await page.goto(`/app/inbox?filter=all&id=${conversa}`);
+    await esperarConversa(page);
+    try {
+      // 844x390 is past `md`: the two-column layout, not the phone full-screen layer.
+      await page.setViewportSize({ width: ALTURA, height: LARGURA });
+      const campo = page.getByLabel("Mensagem", { exact: true });
+      await campo.fill("Resposta");
+      await campo.tap();
+      await page.setViewportSize({ width: ALTURA, height: 180 });
+      await expect(campo).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("button", { name: "Enviar", exact: true })).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: path.join(EVIDENCE, "a9-deitado-teclado.png") });
+    } finally {
+      await page.setViewportSize({ width: LARGURA, height: ALTURA });
+    }
+  });
+
   test("B-1 todo campo da conversa usa 16px ou mais", async ({ page }) => {
     await entrar(page);
     await page.goto(`/app/inbox?filter=all&id=${conversa}`);

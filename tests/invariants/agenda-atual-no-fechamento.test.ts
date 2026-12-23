@@ -115,7 +115,7 @@ describe("o fechamento do motor recebe a reserva atual e a persiste", () => {
                 type: "tool-call",
                 toolCallId: "send-1",
                 toolName: "send_message",
-                input: JSON.stringify({ body: "Pronto, ficou para quarta às 17h." }),
+                input: JSON.stringify({ ainda_falta_responder: "nao", body: "Pronto, ficou para quarta às 17h." }),
               },
             ],
             finishReason: { unified: "tool-calls", raw: undefined },

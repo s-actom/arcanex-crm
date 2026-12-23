@@ -8,6 +8,7 @@
  *
  * Service role bypassa RLS: TODA query filtra `organization_id` manualmente.
  */
+import { OFERECA_A_EQUIPE } from "@/lib/escalacao/oferecer-a-equipe";
 import { z } from "zod";
 
 import type { McpToolDefinition } from "../types";
@@ -35,8 +36,8 @@ export const crmGetHonorariosContrato: McpToolDefinition<typeof contratoInputSha
   description:
     "Traz o contrato de honorários de um caso: modelo (fixo, êxito ou misto), valor fixo e/ou " +
     "percentual de êxito. Use antes de falar de valor com o cliente — nunca estime ou lembre um " +
-    "número. Se não houver contrato para este caso, devolve `contrato: null`: diga que o time " +
-    "vai confirmar, não invente um valor." +
+    "número. Se não houver contrato para este caso, devolve `contrato: null`: " +
+    `não invente um valor; ${OFERECA_A_EQUIPE}.` +
     " Em conversa de atendimento, só o contrato do caso do contato desta conversa.",
   inputSchema: contratoInputShape,
   category: "read",

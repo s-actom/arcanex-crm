@@ -106,14 +106,6 @@ case " $* " in
     fi
     [ "${IMAGEM_EM_DIA:-0}" = "1" ] && printf 'x@sha256:aaa\n' ;;
   *" imagetools inspect "*) [ "${IMAGEM_EM_DIA:-0}" = "1" ] && printf 'Digest: sha256:aaa\n' ;;
-  # Aplicação do baseline. Só com BASELINE_ROTEIRO no ambiente (caso 4c): cada
-  # chamada imprime a próxima passada do roteiro. Fora dele, sai limpa como antes.
-  *" -f /b.sql "*)
-    if [ -n "${BASELINE_ROTEIRO:-}" ]; then
-      n=$(( $(cat "$BASELINE_ROTEIRO/n" 2>/dev/null || echo 0) + 1 ))
-      printf '%s' "$n" > "$BASELINE_ROTEIRO/n"
-      [ -f "$BASELINE_ROTEIRO/passada.$n" ] && cat "$BASELINE_ROTEIRO/passada.$n"
-    fi ;;
   # VPS cuja arquitetura não é a das imagens publicadas (issue 1060): o registro
   # responde que não tem manifest para ela, então o `pull` não traz nada e o
   # `up -d` seguinte morre junto. Só vale com ARQ_DIFERENTE=1 — o gatilho do
@@ -192,6 +184,7 @@ cat > "$WORK/bin/uname" <<STUB
 exec "$REAL_UNAME" "\$@"
 STUB
 chmod +x "$WORK/bin/docker" "$WORK/bin/crontab" "$WORK/bin/flock" "$WORK/bin/curl" "$WORK/bin/git" "$WORK/bin/uname"
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 export DOCKER_LOG="$WORK/docker.log" CURL_LOG="$WORK/curl.log"
 export FAKE_CRONTAB="$WORK/crontab.txt"
 export PATH="$WORK/bin:$PATH"
@@ -201,7 +194,7 @@ PROJ="$WORK/arcanex-crm"
 mkdir -p "$PROJ/selfhost-kit" "$PROJ/supabase"
 cp "$REPO_ROOT/selfhost-kit/_common.sh" "$REPO_ROOT/selfhost-kit/_manifestos.sh" "$REPO_ROOT/selfhost-kit/_i18n.sh" \
    "$REPO_ROOT/selfhost-kit/update.sh" \
-   "$REPO_ROOT/selfhost-kit/agent.sh" "$REPO_ROOT/selfhost-kit/manutencao.sh" \
+   "$REPO_ROOT/selfhost-kit/agent.sh" "$REPO_ROOT/selfhost-kit/manutencao.sh" "$REPO_ROOT/selfhost-kit/_proxies-confiaveis.sh" \
    "$PROJ/selfhost-kit/"
 # O aviso de manutencao entra no fixture porque o `update.sh` o carrega com
 # `source` DURO, como faz com o `_common.sh`. Deixa-lo de fora nao da um vermelho
@@ -282,10 +275,10 @@ check "mesmo recusando, deixou o agente da tela instalado (com cd no diretório 
 echo "── 3. --force é a saída explícita de quem quer mesmo voltar"
 : > "$DOCKER_LOG"
 run_update --to v0.9.0 --force
-check "passou da guarda e rodou o backup" test -f "$BACKUP_MARK"
-# The way out of a restore that did not finish is this update: without the flag
-# backup.sh refuses, and the update cannot take its safety copy.
-check "  e pede a cópia mesmo com uma reposição por fechar" grep -qx 1 "$BACKUP_MARK"
+check "passou da guarda e foi para a versão pedida" test "$(git describe --tags --exact-match)" = v0.9.0
+# Going back changes code and images, never the database: there is nothing to copy first.
+check "  sem mexer no banco, e por isso sem cópia" \
+  bash -c "! test -e '$BACKUP_MARK' && ! grep -q -- '-qtA -f -' '$DOCKER_LOG'"
 # O pré-voo de PLATAFORMA (`preflight_plataforma_atualizacao`) é só do ARM64:
 # no AMD64 toda imagem publicada tem amd64. O preflight geral da #1955
 # (`preflight_atualizacao`) consulta o buildx em toda arquitetura, de propósito
@@ -350,110 +343,21 @@ check "o scheduler herda a política da tag imutável" \
 check "nenhuma das chaves novas duplicou" \
   test "$(grep -cE '^(WORKER|SCHEDULER)_(IMAGE|PULL_POLICY)=' .env)" -eq 4
 
-echo "── 4c. Deadlock com o app no ar: o banco é aplicado de novo antes do ✓"
-# Medido numa VPS real na v1.27.3: com o app atendendo, o `create policy` logo
-# depois de um `drop policy` perdeu um deadlock, o script avisou e seguiu, e a
-# tabela ficou sem a policy de leitura. A função tem a própria suíte
-# (baseline-reaplica-apos-disputa.test.sh); este caso prova que o update.sh
-# passa por ela e que a tela diz a verdade nos dois desfechos.
-ROTEIRO_UG="$WORK/roteiro-baseline"
-DEADLOCK_UG='psql:/b.sql:16766: ERROR:  deadlock detected'
-mkdir -p "$ROTEIRO_UG"
-printf '%s\n' "$DEADLOCK_UG" > "$ROTEIRO_UG/passada.1"
+echo "── 4c. O banco recusa: a versão nova não sobe, e a tela diz porquê"
+# What is tried again, when, and what reaches the screen is measured on a real Postgres:
+# tests/invariants/kit-database-step.test.ts and kit-update-end-to-end.test.ts.
 : > "$DOCKER_LOG"
-BASELINE_ROTEIRO="$ROTEIRO_UG" BASELINE_ESPERA_S=0 run_update --to v1.1.0 --force
-check "a atualização termina com sucesso" test "$RC" -eq 0
-check "o update.sh aplicou o baseline duas vezes" test "$(grep -c -- '-f /b.sql' "$DOCKER_LOG")" -eq 2
-check "e diz ✓ banco atualizado" grep -q "✓ banco atualizado" "$OUTFILE"
-check "  contando que foi na 2ª passada (o ✓ depois de disputa não é mudo)" grep -q "✓ banco atualizado na passada 2" "$OUTFILE"
-# linha_de <texto fixo>: número da primeira linha da saída que contém o texto (0 se nenhuma).
-linha_de() { grep -nF -- "$1" "$OUTFILE" | head -1 | cut -d: -f1 | grep . || echo 0; }
-check "  e a linha que perdeu a disputa foi listada ANTES do ✓" \
-  test "$(linha_de 'psql:/b.sql:16766: ERROR:  deadlock detected')" -gt 0 -a \
-       "$(linha_de 'psql:/b.sql:16766: ERROR:  deadlock detected')" -lt "$(linha_de '✓ banco atualizado na passada 2')"
-check "  sem o aviso de banco" test -z "$(grep 'NÃO são os esperados' "$OUTFILE" || true)"
-check "  e o fim diz Atualização concluída" grep -q "✓ Atualização concluída" "$OUTFILE"
-# Com --force na mesma tag ninguém conferiu a imagem: a frase antiga ("o app está
-# rodando uma imagem antiga") mentia justo para quem seguiu a dica de repetir.
+run_update --to v1.1.0 --force
 check "--force na mesma tag diz que está refazendo, sem inventar imagem antiga" grep -q "Refazendo a versão v1.1.0" "$OUTFILE"
 check "  (a frase da imagem antiga não aparece)" test -z "$(grep 'imagem antiga' "$OUTFILE" || true)"
-
-rm -rf "$ROTEIRO_UG"; mkdir -p "$ROTEIRO_UG"
-for n in 1 2 3; do printf '%s\n' "$DEADLOCK_UG" > "$ROTEIRO_UG/passada.$n"; done
+check "  e o fim diz Atualização concluída" grep -q "✓ Atualização concluída" "$OUTFILE"
 : > "$DOCKER_LOG"
-BASELINE_ROTEIRO="$ROTEIRO_UG" BASELINE_ESPERA_S=0 run_update --to v1.1.0 --force
-check "deadlock que não passa aplica 3 vezes e desiste" test "$(grep -c -- '-f /b.sql' "$DOCKER_LOG")" -eq 3
-check "  NÃO vira ✓ banco atualizado" test -z "$(grep '✓ banco atualizado' "$OUTFILE" || true)"
-check "  a tela mostra o deadlock" grep -q "deadlock detected" "$OUTFILE"
-# Sem --force, repetir o update.sh responderia "já está na versão mais recente"
-# e não tocaria no banco.
-check "  e ensina a repetir de um jeito que re-aplica" grep -qF "update.sh --to v1.1.0 --force" "$OUTFILE"
-# Na v1.27.3 de uma VPS real o aviso do passo 4 ficou soterrado pelo docker pull,
-# e a última frase da tela era "Atualização concluída".
-# O cabeçalho do bloco FINAL, e não a frase do passo 6: as duas diziam "banco NÃO
-# terminou limpo", e o check passava com o bloco final apagado (medido em sabotagem).
-check "  o FIM da tela repete que o banco NÃO terminou limpo" \
-  grep -q "Atenção: o banco NÃO terminou limpo nesta atualização" "$OUTFILE"
+BANCO_RECUSA='must be owner of table tabela_1' run_update --to v1.1.0 --force
+# 3: undone. The agent of the host has nothing to put back.
+check "recusado: sai com o código de quem não mudou nada (3)" test "$RC" -eq 3
+check "  a tela mostra a causa" grep -q "must be owner of table tabela_1" "$OUTFILE"
 check "  e não diz Atualização concluída" test -z "$(grep 'Atualização concluída' "$OUTFILE" || true)"
-check "  a dica aparece no passo do banco E no fim" test "$(grep -cF 'update.sh --to v1.1.0 --force' "$OUTFILE")" -eq 2
-# O backup não volta por cima do banco em uso (#2120): o aviso disso vem depois do
-# que se pode fazer, que é repetir.
-check "  no passo do banco, repetir vem ANTES do aviso sobre o backup" \
-  test "$(linha_de 'update.sh --to v1.1.0 --force')" -lt "$(linha_de 'O backup feito antes desta atualização NÃO volta')"
-check "  e a orientação é a ÚLTIMA coisa da saída, depois do passo 7" \
-  test -n "$(tail -n 8 "$OUTFILE" | grep -F 'update.sh --to v1.1.0 --force' || true)"
-
-# Lista grande (role sem dono: milhares de "must be owner") com a disputa no topo.
-# `printf | head -20` sob pipefail levava SIGPIPE e o set -e matava o update.sh
-# com 141 — antes do aviso de PERMISSÃO, que existe para este caso e agora o encerra.
-rm -rf "$ROTEIRO_UG"; mkdir -p "$ROTEIRO_UG"
-{ printf '%s\n' "$DEADLOCK_UG"; for i in $(seq 1 4000); do printf 'psql:/b.sql:%s: ERROR:  must be owner of table tabela_%s\n' "$i" "$i"; done; } > "$ROTEIRO_UG/passada.1"
-cp "$ROTEIRO_UG/passada.1" "$ROTEIRO_UG/passada.2"; cp "$ROTEIRO_UG/passada.1" "$ROTEIRO_UG/passada.3"
-: > "$DOCKER_LOG"
-BASELINE_ROTEIRO="$ROTEIRO_UG" BASELINE_ESPERA_S=0 run_update --to v1.1.0 --force
-check "lista de erros maior que o buffer do pipe não mata o update.sh (para com 1)" test "$RC" -eq 1
-check "  a disputa no topo foi reconhecida (3 passadas)" test "$(grep -c -- '-f /b.sql' "$DOCKER_LOG")" -eq 3
-check "  o aviso de PERMISSÃO chegou à tela" grep -q "erros de PERMISSÃO" "$OUTFILE"
-check "  e o fim diz que o banco NÃO terminou limpo" grep -q "banco NÃO terminou limpo" "$OUTFILE"
-# Lista misturada: repetir cura a parte da disputa e NÃO cura a de permissão. As
-# duas metades são ditas — escolher uma escondia a ação possível da outra.
-check "  a metade que repetir cura é dita" grep -q "Parte não aplicou porque o banco seguiu ocupado" "$OUTFILE"
-check "  e a metade que repetir NÃO cura também" grep -q "esses repetir não cura" "$OUTFILE"
-check "  e o fim orienta a conexão do dono" test -n "$(tail -n 8 "$OUTFILE" | grep -F 'SUPABASE_DB_ADMIN_URL' || true)"
-
-# Só permissão, sem disputa nenhuma: uma passada, e o fim diz o que fazer.
-rm -rf "$ROTEIRO_UG"; mkdir -p "$ROTEIRO_UG"
-for i in $(seq 1 200); do printf 'psql:/b.sql:%s: ERROR:  must be owner of table tabela_%s\n' "$i" "$i"; done > "$ROTEIRO_UG/passada.1"
-: > "$DOCKER_LOG"
-BASELINE_ROTEIRO="$ROTEIRO_UG" BASELINE_ESPERA_S=0 run_update --to v1.1.0 --force
-check "só permissão: uma passada (repetir não cura)" test "$(grep -c -- '-f /b.sql' "$DOCKER_LOG")" -eq 1
-check "  sem a metade de banco ocupado (não houve disputa)" test -z "$(grep 'Parte não aplicou' "$OUTFILE" || true)"
-check "  e o FIM orienta a conexão do dono" test -n "$(tail -n 8 "$OUTFILE" | grep -F 'SUPABASE_DB_ADMIN_URL' || true)"
-check "  e PARA com 1, sem baixar a imagem nova" test "$RC" -eq 1
-# Desde a #5580 as imagens descem ANTES do banco, com o CRM no ar — então o log
-# TEM pull. O que esta prova guarda é o que vem DEPOIS da aplicação do baseline:
-# com o banco pela metade, nada da versão nova desce nem sobe.
-check "  (nenhum pull depois do banco)" \
-  test -z "$(awk '/-f \/b\.sql/{b=1; next} b && / pull( |$)/' "$DOCKER_LOG" || true)"
-check "  (e as imagens desceram ANTES do banco, com o CRM no ar)" \
-  test -n "$(awk '/-f \/b\.sql/{exit} / pull( |$)/' "$DOCKER_LOG" || true)"
-
-# Erro que repetir não cura DEPOIS de um `drop policy` que o `create` não refez.
-# A parada por banco incompleto vem DEPOIS da conferência das regras: saindo
-# antes dela, o trap subia app, worker e scheduler sem a regra — tela vazia para
-# todo mundo. Com a ordem certa o CRM fica parado com o aviso vermelho.
-printf 'drop policy if exists "leitura" on public.leads;\ncreate policy "leitura" on public.leads using (true);\n' > "$PROJ/supabase/baseline.sql"
-rm -rf "$ROTEIRO_UG"; mkdir -p "$ROTEIRO_UG"
-printf 'psql:/b.sql:2: ERROR:  column "organization_id" does not exist\n' > "$ROTEIRO_UG/passada.1"
-: > "$DOCKER_LOG"
-BASELINE_ROTEIRO="$ROTEIRO_UG" BASELINE_ESPERA_S=0 run_update --to v1.1.0 --force
-check "regra derrubada + erro não curável: o baseline aplicado tinha a regra (controle)" \
-  grep -q 'create policy "leitura" on public.leads' "$PROJ/supabase/baseline.sql"
-check "  para com 1" test "$RC" -eq 1
-check "  a conferência das regras rodou e acusou a ausente" grep -q "REGRAS DE ISOLAMENTO AUSENTES" "$OUTFILE"
-check "  e o CRM NÃO subiu depois do banco" \
-  test -z "$(awk '/-f \/b.sql/ {b=1} b && / up -d/' "$DOCKER_LOG")"
-git -C "$PROJ" checkout --quiet -- supabase/baseline.sql
+check "  as imagens desceram ANTES do banco, com o CRM no ar" grep -q ' pull' "$DOCKER_LOG"
 
 # ── Clone RASO: a topologia que o install.sh realmente entrega ───────────────
 # `install.sh` instala com `git clone --depth 1`. Num repositório raso o
@@ -544,7 +448,7 @@ for marca in sim nao; do
   cd "$FECHADO" || exit 1
   : > "$DOCKER_LOG"; : > "$CURL_LOG"
   printf '#!/usr/bin/env bash\n%s\nexit 1\n' \
-    "$([ "$marca" = sim ] && printf 'printf "db\\n\\napp\\n" > .arcanex-acesso-pendente')" > selfhost-kit/update.sh
+    "$([ "$marca" = sim ] && printf 'printf "db\\n\\napp\\n" > .arcanex-em-curso')" > selfhost-kit/update.sh
   bash selfhost-kit/agent.sh > "$WORK/agente-fechado-$marca.out" 2>&1
   if [ "$marca" = sim ]; then
     check "com a marca, não subiu o app de volta" test -z "$(grep -F 'up -d' "$DOCKER_LOG" || true)"

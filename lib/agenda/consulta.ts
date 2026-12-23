@@ -1,4 +1,5 @@
 import { googleRpc } from "./google/sync-store";
+import { OFERECA_A_EQUIPE } from "@/lib/escalacao/oferecer-a-equipe";
 import { consultarServico, lerServico, type DisponibilidadeDoServico } from "./servicos/consulta";
 import { lerCorposDoLembrete, lerDegrausSemLink } from "./lembretes";
 import { RECUSA_DE_TIPO_EXTERNO } from "./autoridade";
@@ -1023,7 +1024,7 @@ export async function listaAgendamentos(
             "use `contact_id`.",
           motivoParaCliente:
             "Não consegui confirmar a agenda dessa pessoa agora. NÃO diga que ela não tem nada " +
-            "marcado — diga que vai confirmar com a equipe.",
+            `marcado: ${OFERECA_A_EQUIPE}.`,
         };
       }
       // Lead de verdade, sem nenhum vínculo: "nada marcado" é a resposta certa.

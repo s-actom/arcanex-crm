@@ -349,16 +349,12 @@ check "a guarda reconhece o marcador sem chamar o docker" \
   grep -q '^REAL$' "$WORK/caso6.txt"
 check "e de fato não chamou o docker" docker_nao_falou
 
-# O install.sh grava o marcador SÓ com o app saudável, e as duas receitas de
-# "recomeçar" o apagam junto com o `.env`. Um marcador que sobrasse depois de
-# derrubar tudo faria a guarda mentir sobre uma instalação que não existe mais
-# — a mesma classe de defeito que este conserto veio tirar.
+# O install.sh grava o marcador SÓ com o app saudável. As receitas de "recomeçar"
+# saíram: apagavam o `.env` e os volumes de quem só queria tentar de novo.
 check "o install.sh só grava o marcador quando o app está saudável" \
   grep -qE 'if \[ "\$\{APP_SAUDAVEL:-0\}" = 1 \]; then' "$REPO_ROOT/selfhost-kit/install.sh"
-check "e a receita de 'recomeçar' apaga o marcador junto com o .env" \
-  grep -q 'rm -f .env ${MARCA_INSTALACAO_NOME' "$REPO_ROOT/selfhost-kit/install.sh"
-check "e o painel de recuperação do install.sh também o apaga" \
-  grep -q 'rm -f \${MARCA_INSTALACAO_NOME' "$REPO_ROOT/selfhost-kit/install.sh"
+nao_manda_apagar() { ! grep -vE '^[[:space:]]*#' "$REPO_ROOT/selfhost-kit/install.sh" | grep -qE 'down -v|volume rm|rm -f \.env( |"|$)|rm -f \\?\$\{MARCA_INSTALACAO_NOME'; }
+check "e nenhuma saída do install.sh manda apagar o .env, os volumes ou o marcador" nao_manda_apagar
 check "e o marcador está no .gitignore (estado da VPS, não do repositório)" \
   grep -qx '.arcanex-instalado' "$REPO_ROOT/.gitignore"
 # O update.sh também grava, com o app saudável. Depois deste conserto, uma

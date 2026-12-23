@@ -139,7 +139,7 @@ function modeloQueGravaOPrompt() {
             type: "tool-call" as const,
             toolCallId: "c1",
             toolName: "send_message",
-            input: JSON.stringify({ body: "oi, consigo te encaixar sim" }),
+            input: JSON.stringify({ ainda_falta_responder: "nao", body: "oi, consigo te encaixar sim" }),
           },
         ],
         finishReason: { unified: "tool-calls" as const, raw: undefined },

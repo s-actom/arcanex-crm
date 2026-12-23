@@ -266,15 +266,12 @@ show_recovery() {
   c_red "═══════════════════════════════════════════════════════"
   c_red " $(t "A instalação parou. Nada ficou pela metade sem conserto.")"
   c_red "═══════════════════════════════════════════════════════"
-  printf '\n%s\n\n' "$(t "Como voltar atrás e recomeçar do zero:")"
+  # Never a recipe that deletes: the answers are on the disk, the schema goes in whole or
+  # not at all, and running this again goes on from there.
+  printf '\n%s\n\n' "$(t "Nada foi apagado, e o que você já respondeu está guardado. Resolva o que está acima e rode de novo:")"
   printf '  %s\n' "cd ${dir}"
-  printf '  %s\n' "rm -f .env                                    # $(t "apaga a configuração digitada")"
-  printf '  %s\n' "rm -f ${MARCA_INSTALACAO_NOME:-.arcanex-instalado}          # $(t "apaga o marcador desta instalação")"
-  printf '  %s\n' "docker compose $(dc_files) down -v          # $(t "derruba o que subiu")"
-  printf '  %s\n' "bash ${KIT_DIR:-selfhost-kit}/install.sh   # $(t "começa de novo")"
-  printf '\n%s\n' "$(t "Se o schema chegou a ser aplicado e você quer o banco limpo de novo,")"
-  printf '%s\n'   "$(t "abra o Supabase > SQL Editor e rode (ATENÇÃO: apaga todos os dados):")"
-  printf '  %s\n\n' "drop schema public cascade; create schema public;"
+  printf '  %s\n\n' "bash ${KIT_DIR:-selfhost-kit}/install.sh"
+  printf '%s\n\n' "$(t "Para corrigir uma resposta, escolha o número dela na tela de conferência.")"
 }
 # O temporário da pendência de e-mail (passo 7) também sai aqui, em QUALQUER
 # saída: sem isto cada instalação deixava um /tmp/tmp.* com o aviso dentro.
@@ -602,9 +599,9 @@ v_openai() {
 }
 
 v_password() {
-  [ "${#1}" -ge 8 ] && return 0
-  echo "$(t "Senha muito curta ({1} caracteres). Use pelo menos 8 — é a senha de admin do seu CRM." "${#1}")"
-  return 1
+  local problema; problema="$(problema_da_senha "$1")"
+  [ -n "$problema" ] || return 0
+  printf '%s\n' "$problema"; return 1
 }
 
 # ── Pergunta uma coisa, valida, e aceita 'voltar' ───────────────────────────
@@ -614,7 +611,13 @@ v_password() {
 ask_one() {
   local var="$1" prompt="$2" default="${3:-}" validator="${4:-}" secret="${5:-}" optional="${6:-}"
   local cur="${!var:-}"
-  [ -n "$cur" ] && return 0
+  if [ -n "$cur" ]; then
+    # A password that an earlier run kept is looked at again: the login service would refuse
+    # it at the end, every time, with nobody asking for another.
+    { [ "$validator" = v_password ] && [ "$NONINTERACTIVE" != 1 ]; } || return 0
+    ! cur="$(v_password "$cur")" || return 0
+    c_red "  ✖ $cur"
+  fi
   if [ "$NONINTERACTIVE" = 1 ]; then
     if [ -n "$default" ]; then printf -v "$var" '%s' "$default"; return 0; fi
     [ -n "$optional" ] && return 0
@@ -623,10 +626,12 @@ ask_one() {
   local input
   while :; do
     if [ "$secret" = "secret" ]; then
-      if ! read -r -s -p "$prompt${default:+ [$default]}: " input; then
+      if ! IFS= read -r -s -p "$prompt${default:+ [$default]}: " input; then
         die "$(t "A entrada terminou antes de eu receber {1}. Rode o instalador num terminal interativo." "$var")"
       fi
       echo
+      # A password is kept as it was typed; the space around a pasted key is not part of it.
+      [ "$validator" = v_password ] || read -r input <<<"$input"
     else
       if ! read -r -p "$prompt${default:+ [$default]}: " input; then
         die "$(t "A entrada terminou antes de eu receber {1}. Rode o instalador num terminal interativo." "$var")"
@@ -991,17 +996,16 @@ sb_carrega_credenciais() {
 # `test-validators.sh` exercita os validadores:  INSTALL_SH_LIB=1 . install.sh
 if [ "${INSTALL_SH_LIB:-}" = "1" ]; then trap - EXIT; return 0; fi
 
-# Restauração sem as regras de acesso conferidas (`acesso_pendente`, _common.sh):
-# este instalador sobe o app, então para aqui, antes de perguntar ou mudar
-# qualquer coisa. Sem o trap de saída: "apague o .env e recomece" não vale aqui.
+# Uma atualização ou uma restauração por acabar (`em_curso`, _common.sh): este instalador
+# sobe o app, então para aqui, antes de perguntar ou mudar qualquer coisa. Sem o trap de
+# saída: "apague o .env e recomece" não vale aqui. O que uma execução DELE deixou a meio,
+# ele mesmo acaba no passo 7.
 pasta_do_projeto="$PWD"; [ -f "$COMPOSE" ] || pasta_do_projeto="$PWD/$REPO_DIR"
-# A marker with its `-porta` file is an unfinished database step of the kit: this
-# run finishes it. Without it, it is a restore's and nothing here may start.
-if [ -f "$pasta_do_projeto/.arcanex-acesso-pendente" ] && [ ! -f "$pasta_do_projeto/.arcanex-acesso-pendente-porta" ]; then
+if [ -f "$pasta_do_projeto/.arcanex-em-curso" ] && ! grep -qx 'quem=instalar' "$pasta_do_projeto/.arcanex-em-curso"; then
   trap - EXIT
   PROJECT_DIR="$pasta_do_projeto"
   source "$KIT_DIR/_common.sh"
-  recusar_instalacao_com_acesso_pendente
+  recusar_instalacao_por_acabar
 fi
 
 # Primeiro passo interativo de todos — antes do banner, para o resto da
@@ -1137,6 +1141,9 @@ fase 2 "$(t "Suas informações")"
 step "$(t "Configuração")"
 # Se já existe .env, carrega pra não repetir perguntas (idempotência).
 if [ -f .env ]; then load_env .env; c_grn "$(t "✓ .env existente carregado")"; fi
+# shellcheck source=_proxies-confiaveis.sh
+source "$KIT_DIR/_proxies-confiaveis.sh"
+[ ! -f .env ] || conferir_proxies_confiaveis .env || exit 1
 
 # ── Onde fica o banco ───────────────────────────────────────────────────────
 # As perguntas abaixo supõem uma conta no Supabase e um domínio. Quem copiou o
@@ -1648,7 +1655,8 @@ if [ "$NONINTERACTIVE" = 0 ]; then
     n=1
     for f in "${FIELDS[@]}"; do
       IFS='|' read -r v p _d _val sec _o <<< "$f"
-      if [ "$sec" = "secret" ]; then printf '  [%2d] %-28s %s\n' "$n" "${v}" "$(mask "${!v:-}")"
+      if [ "$_val" = v_password ]; then printf '  [%2d] %-28s %s\n' "$n" "${v}" "$(t "•••• ({1} caracteres)" "$(printf '%s' "${!v:-}" | wc -m | tr -d ' ')")"
+      elif [ "$sec" = "secret" ]; then printf '  [%2d] %-28s %s\n' "$n" "${v}" "$(mask "${!v:-}")"
       else printf '  [%2d] %-28s %s\n' "$n" "${v}" "${!v:-$(t "(vazio)")}"; fi
       n=$((n+1))
     done
@@ -1906,6 +1914,8 @@ case "$TAG_ALVO" in
   *)                  PULL_POLICY_ALVO="missing" ;;
 esac
 
+# The old file only gives way to a whole one: the keys in it have no other copy.
+rm -f .env.novo; ( umask 077; : > .env.novo )
 {
   printf '# Gerado por install.sh — NÃO comitar. Contém segredos.\n'
   envq APP_IMAGE "$APP_IMAGE"
@@ -2133,8 +2143,8 @@ esac
     printf '\n# ── Acrescentadas manualmente (preservadas pelo install.sh) ──\n'
     printf '%s' "$PRESERVADAS"
   fi
-} > .env
-chmod 600 .env
+} > .env.novo
+mv -f .env.novo .env
 # O par dos avisos com o app fechado (Web Push): gerado aqui uma única vez, pela
 # MESMA função que a atualização usa (`gravar_imagens`). Reexecutar o install
 # não troca nada: o `load_env` lá em cima trouxe o par, e o `envq` o regravou.
@@ -2211,54 +2221,57 @@ if [ -f supabase/baseline.sql ]; then
          c_ylw "$(t "  Supabase próprio? Criar extensão exige o dono do banco: rode de novo com")"
          c_ylw "  SUPABASE_DB_ADMIN_URL='postgresql://<dono>:<senha>@<host>:5432/postgres'"; }
   SCHEMA_LOG="$PROJECT_DIR/baseline-apply.log"
-  # Banco novo ou re-execução? Re-aplicar com ON_ERROR_STOP pararia no primeiro
-  # "já existe" (ex.: multiple primary keys) e PULARIA o resto do arquivo —
-  # inclusive o apêndice com as migrations novas. Banco existente = modo update
-  # (mesmo contrato do update.sh); banco novo = ON_ERROR_STOP e falha é FATAL
-  # (schema pela metade = app sem RLS).
-  # O `|| true` não é preguiça: sem ele, um psql que falha aqui sai com código 2
-  # dentro da substituição e, com `set -e` + `pipefail`, derruba o instalador sem
-  # imprimir nada (o 2>/dev/null já tinha engolido a causa). Preferimos seguir e
-  # deixar o erro aparecer no ponto em que dá para explicá-lo.
-  # Silence is not "no": a database with data taken for a new one would get the
-  # baseline with the door open.
-  has_schema="$(perguntar_ao_banco "select 1 from information_schema.tables where table_schema='public' and table_name='organizations' limit 1" 2>/dev/null)" \
+  # Banco novo ou re-execução? O mesmo passo serve aos dois (`aplicar_banco`, _common.sh):
+  # tudo entra numa transação, é conferido e só então grava. O que muda é que num banco com
+  # dados há um CRM que pode estar no ar, e ele para e volta.
+  # Silence is not "no": a database with data taken for a new one would get the file with
+  # the CRM still writing to it.
+  has_schema="$(pg_container postgres:17-alpine psql "$(url_do_schema)" -tA -v ON_ERROR_STOP=1 -c \
+      "select count(*) from information_schema.tables where table_schema='public' and table_name='organizations'" </dev/null 2>/dev/null)" \
     || die "$(t "O banco não respondeu: nada mudou nele. Confira a conexão do .env e rode o install.sh de novo.")"
   has_schema="$(printf '%s' "$has_schema" | tr -d '[:space:]')"
 
-  if [ "$has_schema" = "1" ]; then
-    c_ylw "$(t "• schema já existe — re-aplicando em modo update (erros 'já existe' são esperados e ficam no log)")"
-    # Data is at stake: the recovery screen of the EXIT trap (drop schema) must
-    # not follow a failure or an interruption here.
-    trap apaga_temporarios EXIT
-    rc_banco=0
-    reaplicar_base_existente "$PROJECT_DIR/supabase/baseline.sql" "$SCHEMA_LOG" || rc_banco=$?
-    [ "$rc_banco" != 2 ] || die "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?): não mexi no banco." "$PROJECT_DIR")"
-    [ "$rc_banco" != 4 ] || die "$(t "O banco não respondeu: nada mudou nele. Confira a conexão do .env e rode o install.sh de novo.")"
-    [ "$rc_banco" != 3 ] || die "$(t "O schema não entrou inteiro. O CRM que estava a correr voltou. Resolva o que está acima e rode o install.sh de novo (log: {1})." "$SCHEMA_LOG")"
-    if [ -n "$BANCO_OK" ]; then
-      c_grn "$(t "✓ schema re-aplicado (apêndice de migrations incluído)")"
-    else
-      c_ylw "$(t "⚠ Erros no banco que NÃO são os esperados (log completo: {1}):" "$SCHEMA_LOG")"
-      # Sem `| head`: com pipefail, o head que fecha cedo mata o printf com SIGPIPE
-      # numa lista grande, e o set -e derrubava o instalador aqui.
-      listar_erros_do_banco "$BASELINE_INESPERADO" 20
+  servicos_de_antes=""
+  # The CRM that was running comes back whatever happens, once our own transaction is over.
+  voltar_o_crm() {
+    if [ "$(acabar_sessao_do_banco)" = desconhecido ]; then
+      c_ylw "$(t "O banco não responde, e não sei se a mudança entrou. Ele está inteiro nos dois casos. O CRM fica desligado até eu saber.")"
+      return 0
     fi
-    [ "$rc_banco" = 0 ] || { dizer_o_que_bloqueia; dizer_como_voltar_a_copia; }
-    [ "$rc_banco" = 0 ] || die "$(t "O schema não entrou inteiro: o sistema fica desligado e o acesso de visitantes e sessões ao banco não foi reaberto. Resolva o que está acima e rode o install.sh de novo (log: {1})." "$SCHEMA_LOG")"
+    religar_o_supabase
+    # shellcheck disable=SC2086
+    ligar_servicos $servicos_de_antes
+    apagar_registo
+    if [ -z "$servicos_de_antes" ]; then c_ylw "$(t "  Nenhum serviço do CRM corria neste servidor, e não liguei nenhum.")"
+    elif [ -n "$SERVICOS_FORA" ]; then c_red "$(t "⛔ Não voltaram: {1}. Para ligar à mão:  {2}" "$SERVICOS_FORA" "docker compose $(dc_files) up -d $SERVICOS_FORA")"
+    else c_grn "$(t "✓ O CRM que corria voltou.")"; fi
+  }
+  if [ "$has_schema" = 1 ]; then
+    if retomar_restauro_deste_banco; then recusar_instalacao_por_acabar; fi
+    c_ylw "$(t "• este banco já tem o schema: atualizo-o, sem apagar dados")"
+    if em_curso; then servicos_de_antes="$(ler_registo servicos)"
+    else servicos_de_antes="$(servicos_no_ar)" || die "$(t "O Docker não respondeu. Não parei nem mudei nada.")"; fi
+    medir_o_que_para
+    # shellcheck disable=SC2086
+    gravar_registo quem=instalar etapa=banco "servicos=$servicos_de_antes" "api=$(echo $PARADOS)" \
+      || die "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$PROJECT_DIR")"
+    # A CRM was running: whatever ends this script has to bring it back.
+    trap 'rc=$?; trap "" INT TERM HUP; set +e; apaga_temporarios; voltar_o_crm; exit $rc' EXIT
+    trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
+    pausar_o_que_fala_com_o_banco
+  fi
+  if ! aplicar_banco "$PROJECT_DIR/supabase/baseline.sql" "$SCHEMA_LOG"; then
+    dizer_porque_nao_entrou "$(versao_no_disco)"
+    die "$(t "O schema não entrou, e o banco ficou como estava. Resolva o que está acima e rode o install.sh de novo (log: {1})." "$SCHEMA_LOG")"
+  fi
+  c_grn "$(t "✓ schema aplicado e conferido (log: {1})" "$SCHEMA_LOG")"
+  travao_do_segundo_fator
+  dizer_avisos_do_banco "$(versao_no_disco)" || true
+  if [ "$has_schema" = 1 ]; then
+    trap - INT TERM HUP
     trap 'rc=$?; apaga_temporarios; [ "$rc" -ne 0 ] && show_recovery; exit $rc' EXIT
-  else
-    if pg_container -i -v "$PROJECT_DIR/supabase/baseline.sql:/baseline.sql:ro" \
-        postgres:17-alpine psql "$(url_do_schema)" -v ON_ERROR_STOP=1 -f /baseline.sql \
-        > "$SCHEMA_LOG" 2>&1; then
-      c_grn "$(t "✓ schema aplicado (log: {1})" "$SCHEMA_LOG")"
-    else
-      tail -5 "$SCHEMA_LOG"
-      die "$(t "baseline falhou num banco NOVO — o schema ficaria incompleto (sem RLS). Log completo: {1}
-     Se o erro fala em permissão: o baseline exige o DONO do banco. Num Supabase próprio,
-     rode de novo com SUPABASE_DB_ADMIN_URL='postgresql://<dono>:<senha>@<host>:5432/postgres'
-     — ela roda só o schema e NÃO é gravada no .env dos contêineres." "$SCHEMA_LOG")"
-    fi
+    religar_o_supabase
+    apagar_registo
   fi
 
   # Verificação real, não wishful thinking: o app precisa das tabelas core.
@@ -2459,29 +2472,45 @@ PENDENCIA_ARQUIVO="$PENDENCIA_EMAIL" \
 
 # ── 8. Bootstrap do 1º dono (cria no Auth + promove via psql) ───────────────
 step "$(t "Criando o primeiro admin ({1})" "$OWNER_EMAIL")"
-# 1) Cria o usuário no Supabase Auth. Se já existe, a API responde 422 — ignoramos
-#    (|| true): a re-execução é idempotente, o passo seguinte encontra o usuário.
-# No single-server o Caddy pode ainda estar emitindo o certificado: fala com o
-# gateway local, que já respondeu ao validador.
-# Senha com aspas ou barra invertida quebrava o JSON, e e-mail com apóstrofo quebrava o SQL.
+# Creates the owner's account in Supabase Auth. When Auth refuses the password it says so
+# and asks for another; any other refusal is kept for the next step, which knows whether the
+# account was already there. The password is never shown.
+CONTA_RECUSADA=""
+criar_conta_do_dono() {
+  local resposta codigo linha
+  while :; do
+    CONTA_RECUSADA=""
+    resposta="$(printf '{"email":"%s","password":"%s","email_confirm":true,"user_metadata":{"locale":"%s"}}' \
+        "$(texto_em_json "$OWNER_EMAIL")" "$(texto_em_json "$OWNER_PASSWORD")" "${APP_LOCALE:-en}" |
+      curl -sS -w '\n%{http_code}' -X POST "${SUPABASE_INTERNAL_URL:-${NEXT_PUBLIC_SUPABASE_URL}}/auth/v1/admin/users" \
+        -H @<(printf '%s\n' "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}") \
+        -H "Content-Type: application/json" --data-binary @- 2>/dev/null)" || resposta=$'\n000'
+    codigo="${resposta##*$'\n'}"
+    case "$codigo" in 2??) return 0 ;; esac
+    case "$resposta" in *email_exists*|*user_already_exists*|*"already been registered"*) return 0 ;; esac
+    CONTA_RECUSADA="$codigo $(sed -n 's/.*"error_code": *"\([a-z_]*\)".*/\1/p' <<<"$resposta" | head -1)"
+    case "$resposta" in *weak_password*|*[Pp]assword*) ;; *) return 0 ;; esac
+    c_red "  ✖ $(t "O Supabase recusou esta senha (curta ou fácil demais). A conta ainda não existe.")"
+    [ "$NONINTERACTIVE" != 1 ] || die "$(t "Troque OWNER_PASSWORD no .env por outra senha e rode de novo.")"
+    OWNER_PASSWORD=""
+    until ask_one OWNER_PASSWORD "$(t "Senha do primeiro admin (mínimo 8 caracteres)")" "" v_password secret; do :; done
+    linha="$(envq OWNER_PASSWORD "$OWNER_PASSWORD")"
+    set_env_var .env OWNER_PASSWORD "${linha#*=}"
+    rm -f "$PARTIAL_FILE"
+  done
+}
+# E-mail com apóstrofo quebrava o SQL.
 OWNER_EMAIL="$(printf '%s' "$OWNER_EMAIL" | tr '[:upper:]' '[:lower:]')"
-_senha_json="$(printf '%s' "$OWNER_PASSWORD" | sed 's/[\\"]/\\&/g')"
-_email_json="$(printf '%s' "$OWNER_EMAIL" | sed 's/[\\"]/\\&/g')"
 _email_sql="$(printf '%s' "$OWNER_EMAIL" | sed "s/'/''/g")"
-printf '{"email":"%s","password":"%s","email_confirm":true,"user_metadata":{"locale":"%s"}}' \
-  "$_email_json" "$_senha_json" "${APP_LOCALE:-en}" |
-curl -fsS -X POST "${SUPABASE_INTERNAL_URL:-${NEXT_PUBLIC_SUPABASE_URL}}/auth/v1/admin/users" \
-  -H @<(printf '%s\n' "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}") \
-  -H "Content-Type: application/json" \
-  --data-binary @- \
-  >/dev/null 2>&1 || true
+criar_conta_do_dono
 
 # 2) Resolve o id direto do auth.users e cria org + membership + platform_admin.
 #    Resolver o uid DENTRO do SQL evita parsing frágil de JSON e funciona tanto para
 #    usuário recém-criado quanto para um que já existia (re-execução).
 pg_container -i postgres:17-alpine psql "$(url_do_schema)" -v ON_ERROR_STOP=1 <<SQL \
   && c_grn "$(t "✓ dono criado e promovido a super-admin")" \
-  || die "$(t "Não consegui promover o admin. Confira a service_role key, a URL e a connection string do Supabase.
+  || die "${CONTA_RECUSADA:+$(t "O Supabase não criou a conta {1} (resposta: {2})." "$OWNER_EMAIL" "${CONTA_RECUSADA% }")
+     }$(t "Não consegui promover o admin. Confira a service_role key, a URL e a connection string do Supabase.
      Este passo lê auth.users e escreve em public: num Supabase próprio ele precisa do dono do
      banco — declare SUPABASE_DB_ADMIN_URL e rode de novo.")"
 do \$\$
@@ -2864,14 +2893,6 @@ senha_no_banner() {
   fi
 }
 
-# No single-server o banco é outro projeto Compose, com os dados numa pasta de outro dono:
-# só o uninstall.sh apaga os dois e as tarefas agendadas.
-_recomecar="docker compose $(dc_files) down -v && rm -f .env ${MARCA_INSTALACAO_NOME:-.arcanex-instalado}"
-_recomecar_nota="$(t "(derruba tudo; depois rode o install.sh de novo)")"
-if [ "${SINGLE_SERVER:-0}" = 1 ]; then
-  _recomecar="bash selfhost-kit/uninstall.sh"
-  _recomecar_nota="$(t "(apaga tudo, incluindo esta pasta; para voltar, baixe o CRM de novo)")"
-fi
 # The last screen says what was really scheduled, never "every night" by default.
 if [ -n "${BACKUP_SEM_AGENDA:-}" ] || [ "$(backup_schedule_mode)" = off ]; then
   NOTA_DA_COPIA="$(t "(SEM cópias automáticas; para ligar: bash selfhost-kit/scheduled-backup.sh --daily)")"
@@ -2920,8 +2941,6 @@ $(telemetria_no_banner)
                    ${NOTA_DA_COPIA}
     $(t "trocar config:") bash selfhost-kit/install.sh
                    $(t "(mostra tudo o que você respondeu e deixa corrigir por número)")
-    $(t "recomeçar:")     ${_recomecar}
-                   ${_recomecar_nota}
 
 DONE
 

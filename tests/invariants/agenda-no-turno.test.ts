@@ -163,6 +163,8 @@ const recusado = { marcado: false, motivo: "horario_indisponivel", horarios: [] 
 // ── o que o modelo escreve ───────────────────────────────────────────────────
 
 const VOU_VER = "Vou verificar os horários disponíveis.";
+/** What follows it: a turn that only says it will check ends with a person. */
+const PERIODO = "Prefere de manhã ou à tarde?";
 const ESTA_AGENDADA = "Sua consulta está agendada!";
 const oferecer = (...horas: string[]) => `Tenho ${horas.map((h) => `${DIA} às ${h}`).join(" e ")}. Qual prefere?`;
 
@@ -170,7 +172,7 @@ interface Chamada {
   toolName: string;
   input: Record<string, unknown>;
 }
-const envia = (body: string): Chamada => ({ toolName: "send_message", input: { body } });
+const envia = (body: string): Chamada => ({ toolName: "send_message", input: { ainda_falta_responder: "nao", body } });
 const usa = (toolName: Ferramenta): Chamada => ({ toolName, input: { pedido: crypto.randomUUID() } });
 const CONSULTA = usa("crm_find_free_slots");
 const MARCA = usa("crm_book_appointment");
@@ -518,14 +520,14 @@ describe("a ferramenta rodou?", () => {
 
   it.each(AS_DE_AGENDA)("%s libera a promessa para o resto do turno", async (ferramenta) => {
     agenda = [recusado];
-    await responder([[usa(ferramenta)], [envia(VOU_VER)]]);
-    expect(corpos).toEqual([VOU_VER]);
+    await responder([[usa(ferramenta)], [envia(VOU_VER)], [envia(PERIODO)]]);
+    expect(corpos).toEqual([VOU_VER, PERIODO]);
   });
 
   it("a que falhou também conta como chamada", async () => {
     agenda = [() => Promise.reject(new Error("agenda fora do ar"))];
-    await responder([[CONSULTA], [envia(VOU_VER)]]);
-    expect(corpos).toEqual([VOU_VER]);
+    await responder([[CONSULTA], [envia(VOU_VER)], [envia(PERIODO)]]);
+    expect(corpos).toEqual([VOU_VER, PERIODO]);
   });
 
   it("listar os tipos de atendimento não conta", async () => {

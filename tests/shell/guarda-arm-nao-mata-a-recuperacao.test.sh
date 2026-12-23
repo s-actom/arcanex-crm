@@ -147,6 +147,7 @@ cat > "$WORK/bin/psql" <<'STUB'
 exit 0
 STUB
 chmod +x "$WORK/bin/docker" "$WORK/bin/crontab" "$WORK/bin/flock" "$WORK/bin/curl" "$WORK/bin/uname" "$WORK/bin/psql"
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 export DOCKER_LOG="$WORK/docker.log" FAKE_CRONTAB="$WORK/crontab.txt"
 export PATH="$WORK/bin:$PATH"
 
@@ -193,9 +194,6 @@ ENV
     git add -A
     git commit --quiet -m "v0.9.0"
     git tag v0.9.0
-    echo topo > topo.txt
-    git add -A
-    git commit --quiet -m "topo da main"
   ) >/dev/null 2>&1
 }
 

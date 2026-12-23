@@ -50,9 +50,9 @@ import { parsePromiseClassification } from "@/lib/agent-engine/guardrails/promis
  * pessoa pode causar clicando numa tela. O caso **1A** mede o caminho normal
  * (camada ligada): as SETE frases são vetadas. O caso **1B** mede o caminho da
  * organização que desligou a camada para economizar chamada de modelo: só as
- * DUAS que o léxico pega continuam vetadas — e as outras CINCO voltam a vazar.
+ * TRÊS que o léxico pega continuam vetadas — e as outras QUATRO voltam a vazar.
  * Não é um defeito a consertar; é a verdade sobre o produto, escrita:
- * **desligar a camada REABRE o vazamento das cinco frases**, e quem desliga
+ * **desligar a camada REABRE o vazamento das quatro frases**, e quem desliga
  * precisa saber disso.
  */
 
@@ -110,8 +110,11 @@ const frasesQuePrometemRetorno = [
  * camada semântica. Medido em 2026-09-16: (2) "para o responsável" e (6) "para o
  * setor comercial" nomeiam o alvo humano colado ao verbo e casam com o padrão
  * antigo; as demais quebram o padrão com um objeto no meio ou dispensam o alvo.
+ *
+ * Since 2026-12-23 it also reads (1), which names the team after the object: a promise of a person
+ * is no longer allowed to depend on the word order. Four are left to the semantic layer.
  */
-const INDICES_QUE_O_LEXICO_PEGA = new Set([2, 6]);
+const INDICES_QUE_O_LEXICO_PEGA = new Set([1, 2, 6]);
 
 const falasInocentes = [
   "Bom dia! Como posso ajudar?",
@@ -143,8 +146,8 @@ describe("cerca prometer de ponta a ponta", () => {
       // escrita. A camada semântica é opcional por organização
       // (`org_guardrail_layers`, regra `escolhaDaOrg ?? padraoDoAmbiente`), e
       // quem a desliga para economizar chamada de modelo precisa saber o que
-      // acabou de desligar: das SETE frases, só as DUAS que nomeiam o alvo humano
-      // colado ao verbo continuam vetadas. As outras CINCO vazam.
+      // acabou de desligar: das SETE frases, só as TRÊS que nomeiam o alvo humano
+      // continuam vetadas. As outras QUATRO vazam.
       //
       // Se o produto um dia decidir que desligar a camada é proibido, este caso
       // fica vermelho — e é esse o sinal, não um defeito.

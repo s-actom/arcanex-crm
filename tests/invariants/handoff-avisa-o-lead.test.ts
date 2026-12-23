@@ -100,7 +100,7 @@ function modeloDeControle() {
             type: "tool-call" as const,
             toolCallId: "controle",
             toolName: "send_message",
-            input: JSON.stringify({ body: "Bom dia! Funcionamos das 9h às 18h." }),
+            input: JSON.stringify({ ainda_falta_responder: "nao", body: "Bom dia! Funcionamos das 9h às 18h." }),
           },
         ],
         finishReason: { unified: "tool-calls" as const, raw: undefined },
