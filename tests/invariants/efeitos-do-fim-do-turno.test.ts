@@ -180,6 +180,7 @@ function modelo(c: Cenario) {
       await antes?.();
       antes = undefined;
       ultimaFita = (opts.prompt ?? []) as typeof ultimaFita;
+      oferecidas.push(JSON.stringify(opts.tools));
       const passo = passos.shift() ?? texto("ok");
       return typeof passo === "function" ? await passo() : passo;
     }
@@ -267,6 +268,8 @@ let corpos: string[] = [];
 let ordens: number[] = [];
 /** A última fita que o modelo leu com ferramentas na mão. */
 let ultimaFita: Array<{ role: string; content: unknown }> = [];
+/** The tools offered to the model, call by call. */
+let oferecidas: string[] = [];
 /** O que as ferramentas devolveram ao modelo. */
 const resultados = (): string => JSON.stringify(ultimaFita.filter((x) => x.role === "tool").map((x) => x.content));
 const saiu = (): ChannelSendResult => {
@@ -351,6 +354,7 @@ async function rodar(
     kind === "inbound_turn" ? m.createInboundTurnHandler(deps(c)) : m.createFollowupTurnHandler(deps(c));
   escritas = [];
   registros = [];
+  oferecidas = [];
   try {
     await handler(claimed!, poolGravador(c.falhar ?? [], c.falharCom), { workerId: WORKER });
     return { jobId: job.id, erro: null };
@@ -1962,6 +1966,53 @@ describe("how a reply turn leaves the customer", () => {
     expect(await passou(CONV_COM_CASOS)).toBe(false);
   });
 
+  it("a message outside the agent's keywords closes only if the keywords were there when it arrived", async () => {
+    const { fecharTurno } = await import("@/lib/agent-engine/agent/passagem-por-falha");
+    const [antes] = await linhas<{ id: string }>("select published_version_id as id from ai_agents where organization_id = $1 and id = $2", [ORG, AGENT]);
+    const publicar = (versao: string) => pool.query("update ai_agents set published_version_id = $2 where id = $1", [AGENT, versao]);
+    // A published version cannot change: the keywords come with a new one.
+    const novaVersao = async (quando: string) => {
+      const [v] = await linhas<{ id: string }>(
+        `insert into ai_agent_versions (organization_id, agent_id, version_number, system_prompt, provider, model, channel_session_id, status, trigger_config, published_at)
+         select organization_id, agent_id, (select max(version_number) + 1 from ai_agent_versions where agent_id = $2), system_prompt, provider, model,
+                channel_session_id, 'published', '{"filters":{"keyword_regex":"or[cç]amento"}}'::jsonb, now() + $4::interval
+           from ai_agent_versions where organization_id = $1 and agent_id = $2 and id = $3 returning id`,
+        [ORG, AGENT, antes!.id, quando],
+      );
+      await publicar(v!.id);
+    };
+    const fechar = async (quando: string) => {
+      await novaVersao(quando);
+      const { jobId, erro } = await responder();
+      expect(erro).toBeNull();
+      expect(oferecidas).toEqual([]);
+      await m.queue.completeJob(pool, jobId, WORKER);
+      return fecharTurno(pool, jobId, logGravador);
+    };
+    try {
+      expect(await fechar("-1 hour")).toBe("fechada");
+      expect(await passou(CONV)).toBe(false);
+      expect(await avisos()).toEqual([]);
+      // Published after the customer wrote: the message had an agent, and it was taken away.
+      expect(await fechar("1 second")).toBe("com_pessoa");
+      expect(await passou(CONV)).toBe(true);
+    } finally {
+      await publicar(antes!.id);
+    }
+  });
+
+  it("a cut reply to a thank-you opens no case and calls nobody", async () => {
+    const msg = await mensagemDoCliente("Obrigado!", CONV_COM_CASOS, SESSION_COM_CASOS);
+    await rodar(
+      "inbound_turn",
+      { conversation_id: CONV_COM_CASOS, contact_id: CONTACT, channel_session_id: SESSION_COM_CASOS, inbound_message_id: msg, crm_event_id: crypto.randomUUID() },
+      { comCasos: true, passos: [cortado("De na")] },
+    );
+    expect(await casos()).toEqual([]);
+    expect(await avisos()).toEqual([]);
+    expect(await passou(CONV_COM_CASOS)).toBe(false);
+  });
+
   it("with a script question pending, the question is the answer", async () => {
     await responder({ roteiro: true, passos: [texto("ok")] });
     expect(corpos).toEqual([PERGUNTA]);
@@ -2009,6 +2060,17 @@ describe("how a reply turn leaves the customer", () => {
     expect(await passou(CONV)).toBe(false);
   });
 
+  it("whether an answer is still owed is asked in the live reply only, and may be left out", async () => {
+    await responder();
+    const [aoVivo] = oferecidas;
+    expect(aoVivo).toContain("ainda_falta_responder");
+    const envio = (JSON.parse(aoVivo!) as Array<{ name: string; inputSchema: { required?: string[] } }>).find((t) => t.name === "send_message");
+    expect(envio!.inputSchema.required).not.toContain("ainda_falta_responder");
+    await retomar();
+    expect(oferecidas.length).toBeGreaterThan(0);
+    expect(oferecidas.join()).not.toContain("ainda_falta_responder");
+  });
+
   it("\"one moment\" and nothing after it, even when asked, reaches a person", async () => {
     const { erro } = await responder({ passos: [dizer("Um momento, vou verificar."), texto("ok"), texto("ok")] });
     expect(erro).toBeNull();
@@ -2054,7 +2116,8 @@ describe("how a reply turn leaves the customer", () => {
       passos: [texto("solto"), chamar("finish_without_reply", { reason: "conversation_closed" }), texto("ok")],
     });
     expect(erro).toBeNull();
-    expect(resultados()).not.toContain("no_reply");
+    expect(oferecidas.length).toBeGreaterThan(1);
+    expect(oferecidas.filter((t) => t.includes("finish_without_reply"))).toEqual([]);
     expect(await passou(CONV)).toBe(true);
     expect(ordens).toEqual([0]);
   });

@@ -371,10 +371,15 @@ describe("Ciclo de vida institucional (PR 02)", () => {
     expect(painel.aguardando.map((c) => c.id)).toEqual(["conv-fila"]);
     expect(painel.emAtendimento).toEqual([]);
 
-    // Espera de saldo não cancela turno da IA pendente porque last_outbound_at não avançou.
+    // Espera de saldo não cancela turno da IA pendente: o aviso institucional não responde à
+    // pergunta (na base: fecho-do-turno-na-base, «an institutional notice»).
     const respondida = await jaNaoHaOQueResponder(
-      { query: (async () => ({ rows: [{ respondida: false }] })) as never },
-      { kind: "inbound_turn", organization_id: "org-1", payload: { conversation_id: "conv-1" } },
+      {
+        query: (async () => ({
+          rows: [{ tipo: "inbound_turn", pendentes: [{ type: "text", body: "Quanto custa?" }], ditas: ["Hoje estamos fechados."] }],
+        })) as never,
+      },
+      { id: "job-1", kind: "inbound_turn", organization_id: "org-1", contact_id: "ct-1", payload: { conversation_id: "conv-1" } },
     );
     expect(respondida).toBe(false);
 

@@ -248,6 +248,7 @@ describe("what counts as an answer", () => {
     ["only \"one moment\"", (n, j) => envia(n, j, "Um momento, vou verificar.", 5, { so_espera: true }), PASSADA],
     ["our own notice", (n, j) => envia(n, j, "Já chamei a equipa.", 5, { aviso_de_escalacao: true }, 0), PASSADA],
     ["an automation", (n) => mensagem(n, "outbound", "Siga-nos no Instagram", 5, "automation"), PASSADA],
+    ["an institutional notice", (n) => mensagem(n, "outbound", "Hoje estamos fechados.", 5, "system"), PASSADA],
     ["nothing", async () => undefined, PASSADA],
   ];
   it.each(casos)("%s", async (_nome, sai, esperado) => {
