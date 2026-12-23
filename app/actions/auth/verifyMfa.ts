@@ -21,6 +21,7 @@ export type VerifyMfaResult =
 const ATTEMPT_COOKIE = "mfa_attempts";
 const ATTEMPT_TTL_SECONDS = 60;
 const MAX_ATTEMPTS = 3;
+const ACCOUNT_WAIT_SECONDS = 300;
 
 /**
  * Verifies a TOTP code against the user's verified factor and (on success)
@@ -77,6 +78,11 @@ export async function verifyMfa(code: string, next?: string, confiar = false): P
     challengeId: challenge.id,
     code,
   });
+
+  // The account brake (migration 9846): no code was judged, so nothing is counted here.
+  if (verifyErr?.status === 429) {
+    return { ok: false, error: "mfa_locked", retry_in_seconds: ACCOUNT_WAIT_SECONDS };
+  }
 
   if (verifyErr) {
     await registrarFalhaDeMfa(user.id);

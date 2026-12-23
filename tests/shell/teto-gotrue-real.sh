@@ -46,13 +46,24 @@ SUBREDE="${SUBREDE:-10.97.83.0/24}"
 docker network create --subnet "$SUBREDE" $N >/dev/null || exit 2
 run --name $N-db -e POSTGRES_PASSWORD=postgres "$PG"
 for _ in $(seq 1 90); do docker exec $N-db psql -h 127.0.0.1 -U postgres -qc 'select 1' >/dev/null 2>&1 && break; sleep 1; done
-docker exec $N-db psql -U postgres -qc 'create schema auth'
+# GoTrue connects with the role Supabase gives it, so the hook's grants are proven too.
+sql() { docker exec -i $N-db psql -U postgres -v ON_ERROR_STOP=1 -qtA "$@"; }
+sql <<'SQL' || exit 2
+create role anon; create role authenticated; create role service_role;
+create role supabase_auth_admin login password 'postgres' createrole;
+alter role supabase_auth_admin set search_path = auth;
+create schema auth authorization supabase_auth_admin;
+SQL
+HOOK=()
+while IFS= read -r linha; do HOOK+=(-e "$linha"); done < <(
+  sed -n 's/^ *\(GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_[A-Z]*\): *"\{0,1\}\([^"]*\)"\{0,1\}$/\1=\2/p' "$OVERRIDE")
+MIGRACAO="$(ls "$ROOT"/supabase/migrations/*_9846_*.sql 2>/dev/null)"
 run --name $N-auth -p 127.0.0.1::9999 -e GOTRUE_DB_DRIVER=postgres \
-  -e "DATABASE_URL=postgres://postgres:postgres@$N-db:5432/postgres?sslmode=disable&search_path=auth" \
+  -e "DATABASE_URL=postgres://supabase_auth_admin:postgres@$N-db:5432/postgres?sslmode=disable" \
   -e GOTRUE_API_HOST=0.0.0.0 -e PORT=9999 -e API_EXTERNAL_URL=http://localhost -e GOTRUE_SITE_URL=http://localhost \
   -e GOTRUE_JWT_SECRET=invented-jwt-secret-for-a-throwaway-container -e GOTRUE_MAILER_AUTOCONFIRM=true \
   -e GOTRUE_MFA_TOTP_ENROLL_ENABLED=true -e GOTRUE_MFA_TOTP_VERIFY_ENABLED=true \
-  -e "GOTRUE_RATE_LIMIT_HEADER=$HEADER" "$GOTRUE"
+  -e "GOTRUE_RATE_LIMIT_HEADER=$HEADER" ${HOOK[@]+"${HOOK[@]}"} "$GOTRUE"
 # Stands for Envoy: strips the prefix and hands the request to GoTrue, headers untouched.
 printf '{\n\tadmin off\n}\n:8000 {\n\thandle_path /auth/v1/* {\n\t\treverse_proxy %s-auth:9999\n\t}\n}\n' $N >"$tmp/envoy"
 com "$tmp/envoy" /etc/caddy/Caddyfile --name $N-envoy --network-alias supabase-envoy "$CADDY"
@@ -75,6 +86,9 @@ CADDY_URL="http://127.0.0.1:$(porta caddy 80/tcp)/auth/v1"
 NPM_URL="http://127.0.0.1:$(porta npm 80/tcp)/auth/v1"
 for _ in $(seq 1 90); do curl -fsS -m 2 "$DIRETO/health" >/dev/null 2>&1 && break; sleep 1; done
 sleep 2
+# The account brake lives in the CRM's database; it goes in when the override turns it on.
+if [ ${#HOOK[@]} -gt 0 ]; then sql <"$MIGRACAO" || { echo "a migração do travão não aplicou"; exit 2; }; fi
+echo "travão por conta: $([ ${#HOOK[@]} -gt 0 ] && echo ligado || echo nenhum)"
 
 # The account under attack, set up the way the CRM server reaches GoTrue: inside, no header.
 json() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
@@ -108,8 +122,11 @@ echo "cabeçalho do teto: ${HEADER:-nenhum}"
 for borda in "Caddy do kit (ponte)|$CADDY_URL" "como o NPM|$NPM_URL"; do
   for rota in "${ROTAS[@]}"; do
     IFS='|' read -r nome caminho corpo token <<<"$rota"
+    SECONDS=0
     n="$(passam "${borda#*|}" "$caminho" "$corpo" "$token")"
-    if [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -le 32 ]; then marca='✓'; else marca='✗'; FALHAS=$((FALHAS + 1)); fi
+    # The bucket holds 30 and gets one back every 2 s, also while this loop is still running.
+    teto=$((32 + SECONDS / 2)); [ "$teto" -lt 45 ] || teto=45
+    if [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -le "$teto" ]; then marca='✓'; else marca='✗'; FALHAS=$((FALHAS + 1)); fi
     echo "  $marca ${borda%|*}, $nome: passaram $n de 60"
   done
 done
@@ -261,6 +278,65 @@ else
   atras "sem endereços confiáveis" "" "" teto -
   atras "confiável e a escrever X-Real-IP" "$FRENTE_IP" 'proxy_set_header X-Real-IP $remote_addr;' teto 200
   atras "confiável mas só com X-Forwarded-For" "$FRENTE_IP" "" - -
+
+  # ── Second factor, in that same design: whoever has the password, one account ──
+  # GoTrue only judges a code when challenge and verify come from the same address, so both
+  # go through the edge, and what counts is the codes JUDGED, not the requests sent.
+  SEGREDO="$(post /factors '{"factor_type":"totp","friendly_name":"dono"}' "$TOKEN" | tee "$tmp/fator.json" | json secret)"
+  FATOR="$(json id <"$tmp/fator.json")"
+  totp() {
+    python3 -I -c 'import base64,hmac,struct,sys,time
+k=base64.b32decode(sys.argv[1]+"="*(-len(sys.argv[1])%8))
+h=hmac.new(k,struct.pack(">Q",int(time.time())//30),"sha1").digest(); o=h[-1]&15
+print("%06d"%((struct.unpack(">I",h[o:o+4])[0]&0x7fffffff)%1000000))' "$SEGREDO"
+  }
+  DESAFIO="$(post "/factors/$FATOR/challenge" '{}' "$TOKEN" | json id)"
+  DONO="$(post "/factors/$FATOR/verify" "{\"challenge_id\":\"$DESAFIO\",\"code\":\"$(totp)\"}" "$TOKEN" | json access_token)"
+  [ -n "$DONO" ] || { echo "  ✗ o dono não entrou com o segundo fator"; exit 1; }
+  limpa_travao() { if [ ${#HOOK[@]} -gt 0 ]; then sql -c 'delete from public.auth_mfa_attempts'; fi; }
+  cat >"$tmp/codigos.sh" <<'CODIGOS'
+# codigos.sh <url> <token> <challenge> <n> <code> -> prints one status per try; X-Real-Ip forged
+curl -ksS -m 10 -o /tmp/r.$4 -w '%{http_code}' --connect-to "crm.example.test:443:$TRAEFIK_HOSTNAME:443" \
+  -H "Host: crm.example.test" -H "X-Real-Ip: 198.51.100.$4" -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $2" -d "{\"challenge_id\":\"$3\",\"code\":\"$5\"}" "$1"
+grep -q mfa_verification_failed /tmp/r.$4 && echo " avaliado" || echo " recusado"
+CODIGOS
+  docker cp "$tmp/codigos.sh" $N-c1:/tmp/codigos.sh >/dev/null
+  zera; traefik "$FRENTE_IP"; frente ""
+  ATACANTE="$(post '/token?grant_type=password' '{"email":"mfa@example.test","password":"Invented-pass-123"}' | json access_token)"
+  pede() { docker exec -e TRAEFIK_HOSTNAME=$N-traefik $N-c1 curl -ksS -m 10 -H 'Content-Type: application/json' \
+    ${3:+-H "Authorization: Bearer $3"} -d "$2" "$F$1"; }
+  DESAFIO="$(pede "/factors/$FATOR/challenge" '{}' "$ATACANTE" | json id)"
+  # 000000 stands for a wrong guess.
+  rajada() { # rajada <parallel> -> codes judged out of 60
+    docker exec -e TRAEFIK_HOSTNAME=$N-traefik $N-c1 sh -c \
+      "seq 1 60 | xargs -P $1 -I{} sh /tmp/codigos.sh '$F/factors/$FATOR/verify' '$ATACANTE' '$DESAFIO' {} 000000" |
+      grep -c avaliado
+  }
+  for par in 1 10; do
+    limpa_travao; zera
+    n="$(rajada $par)"
+    marca='✗'; if [ "$n" -ge 1 ] && [ "$n" -le 5 ]; then marca='✓'; else FALHAS=$((FALHAS + 1)); fi
+    echo "  $marca segundo fator, X-Real-Ip novo a cada pedido, $par de cada vez: $n códigos avaliados em 60"
+  done
+  certo() { docker exec -e TRAEFIK_HOSTNAME=$N-traefik $N-c1 sh /tmp/codigos.sh \
+    "$F/factors/$FATOR/verify" "$ATACANTE" "$DESAFIO" 7 "$(totp)" | cut -d' ' -f1; }
+  c="$(certo)"; diz "$([ "$c" = 429 ] && echo 200)" 200 "travado, nem o código certo passa: HTTP $c"
+  c="$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $DONO" "$DIRETO/user")"
+  diz "$c" 200 "a sessão que o dono já tinha continua viva: HTTP $c"
+  antes="$(sql -c 'select coalesce(sum(failures),0) from public.auth_mfa_attempts' 2>/dev/null)"
+  c="$(pede "/factors/$FATOR/verify" "{\"challenge_id\":\"$DESAFIO\",\"code\":\"000000\"}" | grep -o '"code":[0-9]*' | cut -d: -f2)"
+  depois="$(sql -c 'select coalesce(sum(failures),0) from public.auth_mfa_attempts' 2>/dev/null)"
+  diz "$([ "$c" = 401 ] && [ "$antes" = "$depois" ] && echo 200)" 200 "sem a senha (sem sessão): HTTP $c e o contador não mexe"
+  sql -c "update public.auth_mfa_attempts set window_started_at = now() - interval '5 minutes'" 2>/dev/null
+  zera
+  c="$(certo)"; diz "$c" 200 "passados os 5 minutos, o código certo entra: HTTP $c"
+  sql -c 'drop function if exists public.fn_mfa_verification_attempt(jsonb)' 2>/dev/null
+  zera
+  # The sign-in above dropped every aal1 session: a new one, and a new challenge.
+  ATACANTE="$(post '/token?grant_type=password' '{"email":"mfa@example.test","password":"Invented-pass-123"}' | json access_token)"
+  DESAFIO="$(pede "/factors/$FATOR/challenge" '{}' "$ATACANTE" | json id)"
+  c="$(certo)"; diz "$([ "$c" = 500 ] && echo 200)" 200 "sem a função na base nem o código certo passa (falha fechada): HTTP $c"
 fi
 
 [ "$FALHAS" = 0 ] && echo "ok$([ -n "$TRAEFIK_MEDIDO" ] || echo ' (Traefik NÃO medido)')" || { echo "$FALHAS falha(s)"; exit 1; }
