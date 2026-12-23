@@ -1,4 +1,5 @@
 import { contemAssuntoComercialNaSaida, contemAssuntoComercialRestrito, comercialExigeHumano } from '@/lib/escalacao/assunto-comercial';
+import { OFERECA_A_EQUIPE } from '@/lib/escalacao/oferecer-a-equipe';
 import { prospectingConversationContext } from "@/lib/prospecting/context";
 import { setExecutionAgentOperation } from '@/lib/atendimento/fronteira-server';
 import { TIPOS_DE_CASO, TIPOS_DE_CASO_PARA_A_IA } from "@/lib/ai/case-copy";
@@ -209,6 +210,7 @@ import {
   buildHandoffSummary,
   detectAmbiguousOptOut,
   detectHumanHandoffRequest,
+  lerPedidoDePassagem,
   ehRespostaDeRobo,
   iaVetadaNoEnvio,
   isLeadInHandoff,
@@ -367,6 +369,8 @@ import {
   DECISAO_EXPLICITA_DA_CORRECAO,
   PASSOS_DA_CORRECAO,
   criarEncerramentoSemResposta,
+  type AindaFaltaResponder,
+  FALTA_DECLARAR,
   CAMPO_AINDA_FALTA_RESPONDER,
   correcaoAoVivo,
   correcaoTerminouSemDecisao,
@@ -427,6 +431,7 @@ import { corposEnviadosDesdeUltimaInbound } from './memoria-envio';
 import { emitAgentActivityForContact } from '@/lib/leads/agent-activity';
 import { aplicaDestinoDaIntencao, funisDeProdutoDoRoteador } from './destino-da-intencao';
 import { soPedeParaEsperar } from './cortesia';
+import { detectHumanPromise } from '../guardrails/human-promise';
 import { carimbarForaPorConfiguracao, carimbarSaltadoPelaPausa, precisaDePessoa, reservarCorrecao } from './fecho-do-turno';
 import { passarConversaPorFalha } from './passagem-por-falha';
 import {
@@ -482,30 +487,9 @@ import { passarAudioParaEquipe, temAudioSemResposta } from './pausa-por-audio';
  * e `handoff_keywords` (a escolha de quem configura o agente) continuam sempre
  * ligados.
  *
- * `true` devolve, BYTE A BYTE, a descrição de antes — é a garantia de que quem
- * não mexer em nada não muda nada. O texto de um lado só existe uma vez: quem
- * editar o rodapé altera os dois.
+ * O texto de um lado só existe uma vez: quem editar o rodapé altera os dois.
  */
-export function descricaoDaFerramentaDePassagem(
-  handoffLegalEnabled: boolean,
-  casosLigados = false,
-): string {
-  // #5191 — com casos LIGADOS, o aviso que o gate anti-alucinação veta é o
-  // MESMO texto que a ferramenta pede. Quem escreve o aviso é o sistema
-  // (`aviso-de-escalacao`, que roda com `casesEnabled: false` porque ali a
-  // promessa é verdadeira por construção) e a frase é configurável em "Frase do
-  // aviso de passagem". Então a instrução inverte: NÃO escreva, CHAME.
-  //
-  // Sem casos, o texto fica byte a byte o de hoje — o `false` é o lado que
-  // `AGENT_TOOL_DEFS` publica, e é o que `aplicaAChaveDeAssuntoJuridico` troca
-  // no turno quando a coluna desliga.
-  const aviso = casosLigados
-    ? 'NÃO escreva o aviso você mesmo: não diga que vai chamar alguém nem que vai passar a conversa. ' +
-      'Chame esta ferramenta e encerre o turno — o sistema avisa o lead com a frase do aviso de ' +
-      'passagem. '
-    : 'AVISE O LEAD ANTES: mande uma mensagem dizendo que você vai chamar alguém da equipe e SÓ ENTÃO ' +
-      'chame esta ferramenta — depois dela você não consegue mais falar com ele. Se você não avisar, ' +
-      'o sistema manda um aviso padrão no seu lugar. Acionada a ferramenta, encerre o turno. ';
+export function descricaoDaFerramentaDePassagem(handoffLegalEnabled: boolean): string {
   return (
     'Passa a conversa para um ATENDENTE HUMANO imediatamente. Use quando o lead pedir para falar com ' +
     'uma pessoa, quando a situação exigir alguém humano ' +
@@ -514,7 +498,10 @@ export function descricaoDaFerramentaDePassagem(
       : '(reclamação séria, questão financeira sensível; assunto jurídico é o trabalho normal ' +
         'deste atendimento e não é, sozinho, motivo para passar a conversa) ') +
     'ou quando você atingir o limite do que pode resolver. ' +
-    aviso +
+    // One order, with cases on or off, the same as in `ainda_falta_responder` and in the platform layer:
+    // after this call nothing the model writes leaves, and it is the system that tells the customer.
+    'NÃO mande o aviso em send_message: não diga que vai chamar alguém nem que vai passar a conversa. ' +
+    'Chame esta ferramenta e encerre o turno — o sistema avisa o lead. ' +
     'NUNCA diga ao lead que "já chamei alguém" ou "já passei para a equipe" sem ter chamado esta ' +
     'ferramenta NO MESMO turno — a frase no passado não substitui a ação, e ninguém é avisado de ' +
     'verdade. Preencha por_que, o_que_tentei e cliente_quer — quem assumir só vê o que você escrever ' +
@@ -530,13 +517,8 @@ export function descricaoDaFerramentaDePassagem(
  * está mais no conjunto (chave irmã desligada), aqui não há o que trocar e a
  * função devolve sem tocar em nada — a ausência é da irmã, não dela.
  *
- * Duas chaves decidem o texto, e ele sai sempre da MESMA função
- * (`descricaoDaFerramentaDePassagem`, uma fonte só):
- *
- *   - `handoffLegalEnabled` (#2156) escolhe o trecho do assunto jurídico;
- *   - `casosLigados` (#5191) escolhe entre "AVISE O LEAD ANTES" e "não escreva
- *     o aviso, chame a ferramenta" — com casos ligados o aviso que o modelo
- *     escreveria é vetado pelo `casePromiseGate`, e quem avisa é o sistema.
+ * O texto sai sempre da MESMA função (`descricaoDaFerramentaDePassagem`, uma fonte
+ * só), e `handoffLegalEnabled` (#2156) escolhe o trecho do assunto jurídico.
  *
  * `undefined` (fixture antiga que ainda não lê a coluna) conta como LIGADO:
  * é o lado seguro e é o padrão da coluna.
@@ -544,14 +526,10 @@ export function descricaoDaFerramentaDePassagem(
 export function aplicaAChaveDeAssuntoJuridico(
   rawTools: Record<string, unknown>,
   handoffLegalEnabled: boolean | undefined,
-  casosLigados = false,
 ): void {
   const ferramenta = rawTools.request_human_handoff;
   if (typeof ferramenta !== 'object' || ferramenta === null) return;
-  const desejada = descricaoDaFerramentaDePassagem(
-    handoffLegalEnabled !== false,
-    casosLigados,
-  );
+  const desejada = descricaoDaFerramentaDePassagem(handoffLegalEnabled !== false);
   const atual = (ferramenta as { description?: unknown }).description;
   if (atual === desejada) return;
   rawTools.request_human_handoff = {
@@ -718,7 +696,8 @@ export const AGENT_TOOL_DEFS = {
       'Busca na BASE DE CONHECIMENTO da organização (FAQ, políticas, catálogo) os trechos mais ' +
       'relevantes para uma pergunta. Use ANTES de responder qualquer dúvida factual sobre produto, ' +
       'preço, prazo, política ou funcionamento — responda com base nos trechos retornados e não ' +
-      'invente o que não encontrar. Sem resultados = diga que vai confirmar, nunca chute.',
+      'invente o que não encontrar. Sem resultados, nunca chute: ' +
+      `${OFERECA_A_EQUIPE}.`,
     inputSchema: z
       .object({
         query: z.string().min(2).describe('a pergunta ou termos a buscar, no idioma da conversa com o lead'),
@@ -790,6 +769,14 @@ export const AGENT_TOOL_DEFS = {
           .string()
           .optional()
           .describe('o que a pessoa está pedindo, nas palavras dela'),
+        aviso_ao_cliente: z
+          .string()
+          .optional()
+          .describe(
+            'uma frase curta, na língua em que o cliente escreve, dizendo que alguém da equipe vai continuar a conversa. ' +
+              'O sistema a envia ao cliente antes de passar a conversa. Preencha, a menos que você já tenha dito isso ' +
+              'neste turno: sem ela, sai a frase padrão da empresa, que pode estar em outra língua.',
+          ),
         reason: z.string().optional().describe('sinônimo antigo de por_que (ainda aceito)'),
       })
       .passthrough(),
@@ -1583,8 +1570,8 @@ export const TRANSPARENCIA_SYSTEM_BLOCK =
   'sistema", "falha na confirmação", "erro técnico" ou qualquer variação que admita que algo deu errado ' +
   'do lado interno. Isso vale mesmo quando você está incerto do resultado de uma ferramenta ou algo ' +
   'falhou sem você entender o motivo. O lead não precisa do diagnóstico, precisa saber o que fazer ' +
-  'agora: diga que vai verificar/confirmar e volta com a resposta, peça mais um instante, ou pergunte de ' +
-  'novo o que falta — nunca admita que "o sistema" ou "a confirmação" teve um problema.';
+  'agora: diga que não tem essa informação confirmada e pergunte se ele quer que alguém da equipe confirme, ' +
+  'ou pergunte de novo o que falta — nunca admita que "o sistema" ou "a confirmação" teve um problema.';
 
 /**
  * Bloco de sistema RESIDENTE de autoria — SEMPRE presente, como o de transparência.
@@ -1679,7 +1666,8 @@ function agendaSystemBlock(toolIds: readonly string[], idioma: Idioma = 'pt-BR')
         'ainda depende de alguém da equipe aprovar. Nesse caso NÃO diga que está confirmado: diga que ' +
         'separou o horário e que a equipe confirma. ' +
         'Se ainda não chamou a ferramenta neste turno, chame antes de responder; se a chamada falhar ou você não ' +
-        'tiver certeza do resultado, diga que vai verificar e NÃO afirme que está confirmado.\n',
+        'tiver certeza do resultado, NÃO afirme que está confirmado: diga que o horário ainda não está confirmado e ' +
+        'pergunte se ele quer que alguém da equipe confirme.\n',
       idioma,
     ) +
     (tem('crm_find_free_slots')
@@ -1759,13 +1747,13 @@ const AGENDA_CONSULTA_SYSTEM_BLOCK =
   'aceitável na MESMA resposta em que você já chamou e ela falhou ou não trouxe resultado.\n' +
   'Você NÃO tem ferramenta para marcar: quem confirma o horário é uma pessoa da equipe. Então ' +
   'NUNCA diga "confirmado", "está marcado", "reservei" ou equivalente — nem depois de o lead ' +
-  'aceitar um horário que você ofereceu. Diga que vai passar para a equipe confirmar. Isso é como ' +
+  'aceitar um horário que você ofereceu. Passe a conversa para a equipe confirmar. Isso é como ' +
   'o negócio funciona, não uma limitação a esconder nem uma incerteza sua.\n' +
   'Consultar a agenda com crm_find_free_slots está SEMPRE dentro da sua autonomia — mesmo que as ' +
   'instruções da empresa peçam para encaminhar decisões a um responsável nomeado. Aquilo vale para ' +
   'OUTRAS decisões (desconto, exceção de política); nunca para simplesmente olhar quais horários ' +
   'existem. Não use "vou confirmar com [nome]" como desculpa para não ter consultado: consulte ' +
-  'primeiro, e aí diga a quem passa.';
+  'primeiro.';
 
 /**
  * O PRIMEIRO PASSO da cadeia de agenda, residente (#1019).
@@ -1902,7 +1890,7 @@ const INTERESSE_EXTERNO_SYSTEM_BLOCK =
   'etapa que a empresa configurou para essa receita.\n' +
   'Só diga ao cliente que o interesse foi registrado DEPOIS de `crm_create_lead` responder com sucesso. ' +
   'Escrever "registrei" sem ter chamado a ferramenta é o defeito. Se ela responder que a receita não ' +
-  'tem funil configurado, passe a conversa para a equipe e diga ao cliente que a equipe dará continuidade.';
+  'tem funil configurado, passe a conversa para a equipe: o sistema avisa o cliente.';
 
 /**
  * O bloco do interesse num item do banco externo — a decisão num lugar só, testável.
@@ -4745,7 +4733,7 @@ async function executarTurnoDoAgente(
   // ACOMPANHADA DA TOOL. O `casePromiseGate` veta a promessa que sairia sozinha
   // (casos desligados, sem `request_human_handoff` no turno) e a devolve ao modelo
   // como erro de ensino. Mas a frase não é lixo: ela é o aviso que o cliente devia
-  // ler, e a ordem que o produto prescreve é avisar ANTES e só então passar. Aqui
+  // ler, na língua dele, quando o modelo escreve antes de chamar a tool. Aqui
   // ela fica guardada e sai NA HORA da passagem, pela mesma cadeia do aviso de
   // escalação (`avisarLeadDaEscalacao`, `corpo`) — antes de `performHumanHandoff`
   // armar o `force_human`. Sem isso o cliente recebia a frase genérica do piso no
@@ -5038,8 +5026,12 @@ async function executarTurnoDoAgente(
   let falhaPermanenteNoTurno = false;
   // The routing question is sent outside `outcomes`.
   let roteiroEnviou = false;
-  // The last message that left only asked the customer to wait: the answer is still owed.
+  // The last message that left promises the answer: it is still owed, unless its return is scheduled.
   let ultimaSoEspera = false;
+  let devolvidaPorDeclarar = false;
+  // A message that may have said that a person comes. Known to be a plain "one moment", it did not.
+  let jaAnunciouPessoa = false;
+  const soEspera = (): boolean => ultimaSoEspera && !estadoDoTurno.followupAgendadoNesteTurno;
   let detalheDoTurnoMudo: string | null = null;
   const alvoDoFecho = () => ({
     organizationId: tenantId,
@@ -5048,7 +5040,7 @@ async function executarTurnoDoAgente(
     jobId: liveJob().id,
   });
   const semResposta = (): boolean =>
-    ultimaSoEspera || !outcomes.some((o) => o.kind === 'sent' || o.kind === 'already_sent' || o.kind === 'queued');
+    soEspera() || !outcomes.some((o) => o.kind === 'sent' || o.kind === 'already_sent' || o.kind === 'queued');
   if (!preview && input.tracoDoTurno !== undefined) {
     input.tracoDoTurno.resposta = {
       respondeu: () => roteiroEnviou || !semResposta(),
@@ -5633,12 +5625,12 @@ async function executarTurnoDoAgente(
         // Recusa definitiva já neste turno: nem chama a cadeia (ver a declaração da flag).
         if (falhaPermanenteNoTurno) return { ok: false, error: ERRO_DA_FALHA_PERMANENTE };
         if (turnoDescartado) return erroDoTurnoDescartado();
-        // One physical message at a time: the last one says whether the customer has their answer.
-        const marcaDoEnvio = (texto: string): { marca?: 'so_espera' } => {
-          ultimaSoEspera =
-            (soDaProducao as { ainda_falta_responder?: boolean }).ainda_falta_responder === true || soPedeParaEsperar(texto);
-          return ultimaSoEspera ? { marca: 'so_espera' } : {};
-        };
+        // Undefined where nobody is owed an answer: the field is not offered there.
+        const aindaFalta = (soDaProducao as { ainda_falta_responder?: AindaFaltaResponder }).ainda_falta_responder;
+        if (aindaFalta === 'por_dizer' && !devolvidaPorDeclarar) {
+          devolvidaPorDeclarar = true;
+          return { ok: false, error: FALTA_DECLARAR };
+        }
         // ─── A CITAÇÃO (#4880, ponto 2) ──────────────────────────────────────
         // Resolvida AQUI, antes da cadeia e fora do lock do número (a leitura é
         // banco, não canal). Nada de envio é reimplementado: o id da linha
@@ -6053,6 +6045,22 @@ async function executarTurnoDoAgente(
             agentConfig?.casesEnabled === true
               ? await hasOpenCaseForContact(pool, tenantId, input.conversationId)
               : false;
+          // One physical message at a time: the last one says whether the customer has their answer, and
+          // the turn's closing reads it from there. The text is read whole, not in the pieces it is sent
+          // in, and only to doubt an answer. An open case keeps a promise of a person; a handover does
+          // too, and the closing finds it by itself.
+          const marcaDoEnvio = (temTexto = true): { marca?: 'so_espera' | 'convite' } => {
+            const prometePessoa =
+              aindaFalta === 'uma_pessoa' || (temTexto && detectHumanPromise(corpoDoModelo, agentConfig?.handoffKeywords));
+            ultimaSoEspera =
+              aindaFalta === 'eu_neste_turno' ||
+              aindaFalta === 'por_dizer' ||
+              (prometePessoa
+                ? !hasOpenCase && !estadoDoTurno.openedCaseThisTurn
+                : temTexto && soPedeParaEsperar(corpoDoModelo));
+            jaAnunciouPessoa ||= prometePessoa || (ultimaSoEspera && !soPedeParaEsperar(corpoDoModelo));
+            return ultimaSoEspera ? { marca: 'so_espera' } : aindaFalta === 'pergunto_ao_cliente' ? { marca: 'convite' } : {};
+          };
           // Voz (Fase 6b): o TEXTO do turno sai como UMA nota de voz, nunca
           // bolhas — uma nota de voz é uma mensagem física só. Entra no lugar de
           // `sendInBubbles` e não antes da saída configurável nem das fotos: o
@@ -6090,7 +6098,7 @@ async function executarTurnoDoAgente(
                 // hash de idempotência do ledger (ver o comentário de
                 // `SendMessageInput.voz` em send-message.ts).
                 body: falado,
-                ...marcaDoEnvio(texto),
+                ...marcaDoEnvio(),
                 // #4880 (ponto 2) — a nota de voz é a primeira (e única)
                 // mensagem física deste envio quando o turno fala: ela leva o
                 // fio da citação, como o texto levaria.
@@ -6176,6 +6184,7 @@ async function executarTurnoDoAgente(
             // passou: com casos desligados, a promessa explícita de passagem saía
             // sem a chamada que a cumpre e o cliente ficava esperando.
             handoffFeitoNesteTurno: passouParaAEquipe,
+            declaraPessoa: aindaFalta === 'uma_pessoa',
             // Nome(s) próprio(s) que o prompt do tenant usa pra retaguarda humana (ex.:
             // "Fulano") — o mesmo vocabulário que `matchesHandoffKeyword` já usa do lado
             // do CLIENTE, agora somado ao alvo genérico do `casePromiseGate` do lado do
@@ -6347,7 +6356,7 @@ async function executarTurnoDoAgente(
                   conversationId: input.conversationId,
                   body: corpo,
                   ...(media ? { media } : {}),
-                  ...marcaDoEnvio(media ? '' : corpo),
+                  ...marcaDoEnvio(!media),
                   // #4880 (ponto 2) — só a PRIMEIRA bolha do envio leva a
                   // citação: um `send_message` fatiado em três não precisa de
                   // três fios apontando para a mesma mensagem. `seq` já avançou
@@ -6932,10 +6941,17 @@ async function executarTurnoDoAgente(
     // lead/conversation vêm da ROW do job (closure), nunca do payload do modelo.
     request_human_handoff: tool({
       ...AGENT_TOOL_DEFS.request_human_handoff,
+      inputSchema:
+        agentConfig?.casesEnabled === true
+          ? (AGENT_TOOL_DEFS.request_human_handoff.inputSchema.omit({ aviso_ao_cliente: true }) as never)
+          : AGENT_TOOL_DEFS.request_human_handoff.inputSchema,
       execute: async (raw) => {
         if (estadoDoTurno.vetosComerciaisSemPendencia > 0) {
           return { ok: false, error: { code: 'handoff_bloqueado_apos_veto_comercial', message: ERRO_HANDOFF_APOS_VETO_COMERCIAL } };
         }
+        // Before the notice: a refused call hands nothing over, so nobody is told that it did.
+        const pedido = lerPedidoDePassagem(raw);
+        if (!pedido.ok) return pedido;
         passouParaAEquipe = true;
         // A conversa vai para a equipe: o robô não fala mais neste turno. O aviso
         // do piso logo abaixo sai pelo canal SEM passar pelos `send` que param a
@@ -6945,8 +6961,7 @@ async function executarTurnoDoAgente(
         try {
           // ═══ O PISO: se o modelo não falou, o sistema fala ═══
           //
-          // A descrição da tool manda avisar o lead ANTES de chamá-la, e a
-          // mensagem de retorno repete. Mas capacidade que depende de o modelo
+          // A descrição da tool diz que quem avisa é o sistema. Capacidade que depende de o modelo
           // LEMBRAR é capacidade que não existe metade das vezes — a mesma
           // conclusão que fez `expectativaDeAtendimento` parar de esperar que
           // ele consultasse a disponibilidade sozinho.
@@ -6966,7 +6981,13 @@ async function executarTurnoDoAgente(
           // da tool que o cumpre. Sai pela mesma cadeia do piso — e, como ele,
           // ANTES de `performHumanHandoff` armar o `force_human` — para não perder
           // a fala do modelo para a frase genérica (ou para o silêncio).
-          const decisao = decidirAvisoAntesDaPassagem(avisoDePassagemPendente, seq > 0);
+          //
+          // What the model wrote in the call takes its place, in the customer's language. Not when it
+          // already said so, nor with cases on, where the configured phrase is what leaves.
+          const doModelo =
+            jaAnunciouPessoa || agentConfig?.casesEnabled === true ? '' : (pedido.data.aviso_ao_cliente ?? '');
+          if (doModelo !== '') avisoDePassagemPendente.corpo = doModelo;
+          const decisao = decidirAvisoAntesDaPassagem(avisoDePassagemPendente, seq > 0 && doModelo === '');
           // #5530 — a fala retida é RESPOSTA do modelo e conta no teto da conversa
           // como o `send_message`: sem saldo, ela não sai, e a passagem segue.
           const tetoDaFalaRetida = decisao.corpoRetido !== null ? await tetoDoTurnoDeResposta() : null;
@@ -7159,12 +7180,7 @@ async function executarTurnoDoAgente(
   // `AGENT_TOOL_DEFS` já carrega a descrição ligada. A lógica mora em
   // `aplicaAChaveDeAssuntoJuridico` para o teste do turno exercitá-la fora do
   // turno (tests/unit/chave-juridico-so-troca-a-descricao.test.ts).
-  //
-  // #5191 — o MESMO ponto troca o trecho do aviso: com casos ligados, o texto
-  // vira "não escreva o aviso, chame a ferramenta" (quem avisa é o sistema).
-  // Sem a troca, o modelo continua lendo a instrução contrária ao gate.
-  const casosLigados = agentConfig !== null && agentConfig.casesEnabled;
-  aplicaAChaveDeAssuntoJuridico(rawTools, agentConfig?.handoffLegalEnabled, casosLigados);
+  aplicaAChaveDeAssuntoJuridico(rawTools, agentConfig?.handoffLegalEnabled);
 
   // Spec 15: snapshot mínimo do contexto disponível pro humano que for atender o
   // caso — campo de CONVENIÊNCIA pra UI, não load-bearing (nada aqui é relido pelo
@@ -7304,6 +7320,9 @@ async function executarTurnoDoAgente(
   // schema e o laço de sempre. Com o knob em 'off' nada aqui muda o prefixo.
   const modoDaParada: ModoDaParada = deps.knobs.paradaAposEnvioFinal ?? 'off';
   const paradaElegivel = !preview && job?.kind === 'inbound_turn';
+  // The turns that `fecharTurno` closes: a reply, a case's answer, and a return that was promised.
+  const respostaDevida =
+    !preview && job !== null && (eTurnoDeResposta(job) || (job.kind === 'followup_turn' && 'promised_at' in Object(job.payload)));
   // O schema do envio se COMPÕE: o base, + `falar` só no `agente_decide` (#4228),
   // + `encerra_turno` só com a parada. Partir do base em cada extend apagaria o
   // outro campo; sem nenhum dos dois, o prefixo é o de sempre.
@@ -7313,7 +7332,7 @@ async function executarTurnoDoAgente(
       inputSchema: AGENT_TOOL_DEFS.send_message.inputSchema.extend({
         ...(vozParaEsteTurno?.agenteDecide === true ? CAMPO_FALAR : {}),
         ...(modoDaParada !== 'off' && paradaElegivel ? CAMPO_ENCERRA_TURNO : {}),
-        ...(paradaElegivel ? CAMPO_AINDA_FALTA_RESPONDER : {}),
+        ...(respostaDevida ? CAMPO_AINDA_FALTA_RESPONDER : {}),
       }),
     };
   }
@@ -8456,7 +8475,7 @@ async function executarTurnoDoAgente(
             tentativasDeEnvio,
             vetoIrrevogavel,
             enviadas: outcomes.length,
-            soEspera: ultimaSoEspera,
+            soEspera: soEspera(),
             turnoDescartado,
             passouParaAEquipe,
             capDeEnvio: capDeEnvioAtingido(),
@@ -8475,7 +8494,7 @@ async function executarTurnoDoAgente(
           ? `${INSTRUCAO_DO_PEDIDO_HUMANO} ${DECISAO_EXPLICITA_DA_CORRECAO}`
           : preview
             ? CORRECAO_DO_TURNO_MUDO
-            : correcaoAoVivo(ultimaSoEspera),
+            : correcaoAoVivo(soEspera()),
       };
       const tentativasAntesDaCorrecao = tentativasDeEnvio;
       const encerramentoSemResposta = criarEncerramentoSemResposta(
@@ -8585,7 +8604,7 @@ async function executarTurnoDoAgente(
       !preview &&
       // Só turno que RESPONDE ao cliente: retomada (followup) cortada não é "cliente sem resposta".
       eTurnoDeResposta(liveJob()) &&
-      ((outcomes.length === 0 && seq === 0) || ultimaSoEspera) &&
+      ((outcomes.length === 0 && seq === 0) || soEspera()) &&
       !vetoIrrevogavel &&
       !turnoDescartado &&
       !passouParaAEquipe &&

@@ -87,7 +87,7 @@ function modeloQueInsiste(n: number, rotulo: string) {
             type: "tool-call" as const,
             toolCallId: `c${chamadas}`,
             toolName: "send_message",
-            input: JSON.stringify({ body: `resposta ${chamadas} (${rotulo})` }),
+            input: JSON.stringify({ ainda_falta_responder: "nao", body: `resposta ${chamadas} (${rotulo})` }),
           },
         ],
         finishReason: { unified: "tool-calls" as const, raw: undefined },

@@ -96,7 +96,7 @@ function modeloQueResponde(rotulo: string, noMeio: () => Promise<void>) {
             type: "tool-call" as const,
             toolCallId: "c1",
             toolName: "send_message",
-            input: JSON.stringify({ body: `resposta da IA (${rotulo})` }),
+            input: JSON.stringify({ ainda_falta_responder: "nao", body: `resposta da IA (${rotulo})` }),
           },
         ],
         finishReason: { unified: "tool-calls" as const, raw: undefined },

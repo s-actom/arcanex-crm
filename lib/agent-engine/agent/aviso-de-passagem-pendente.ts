@@ -6,9 +6,9 @@
  * Com os casos desligados, o `casePromiseGate` (`before-send.ts`) veta a fala do
  * modelo que anuncia a passagem para humano sem `request_human_handoff` no turno
  * — e devolve o motivo ao modelo para ele chamar a tool. Mas a frase não é lixo:
- * ela é o aviso que o cliente devia ler, e a ordem que o produto prescreve é
- * avisar ANTES e só então passar (`request_human_handoff` grava `force_human`, e
- * o `stopGate` cala todo envio depois dela). Então o corpo vetado fica AQUI e sai
+ * ela é o aviso que o cliente devia ler. O modelo é mandado chamar a tool sem
+ * escrever o aviso, mas há os que escrevem primeiro, e depois dela nada sai
+ * (`request_human_handoff` grava `force_human`, e o `stopGate` cala todo envio). Então o corpo vetado fica AQUI e sai
  * na hora da passagem, pela cadeia do aviso de escalação, antes do `force_human`.
  *
  * ## As duas metades que este arquivo torna testáveis

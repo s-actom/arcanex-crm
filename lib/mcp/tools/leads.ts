@@ -774,7 +774,7 @@ export const crmMoveLeadStage: McpToolDefinition<typeof moveInputShape> = {
     // cliente uma ação que nunca acontece — o mesmo defeito da #922, do outro
     // lado. A tool de clone é fatia própria; até lá, a saída honesta é o humano.
     "Levar o negócio para OUTRO funil é proibido aqui e ainda não é uma ferramenta sua: " +
-    "não prometa ao cliente que você vai mudar o funil — diga que vai passar para a equipe.",
+    "não prometa ao cliente que você vai mudar o funil. Se ele precisar disso, passe a conversa para a equipe.",
   inputSchema: moveInputShape,
   category: "write",
   requiresRole: "agent",

@@ -1049,18 +1049,36 @@ export const requestHumanHandoffInputSchema = z.strictObject({
     .max(6)
     .optional(),
   cliente_quer: z.string().min(1).max(300).optional(),
+  // A notice that cannot be used never costs the handover: the configured phrase leaves instead.
+  aviso_ao_cliente: z.string().trim().max(500).optional().catch(undefined),
 });
 
 const PAYLOAD_TEACHING =
   'Campos aceitos: motivo_codigo (requested_human para pedido de uma pessoa; critical_stage para ' +
   'uma etapa do atendimento que exige finalização humana), por_que (por que você está passando, em uma frase), o_que_tentei (lista curta ' +
   'do que você já tentou, com o desfecho de cada um), cliente_quer (o que a pessoa está pedindo, ' +
-  'nas palavras dela). `reason` ainda é aceito como sinônimo de por_que. Nada além disso. Lead, ' +
+  'nas palavras dela), aviso_ao_cliente (uma frase curta para ela, na língua dela). ' +
+  '`reason` ainda é aceito como sinônimo de por_que. Nada além disso. Lead, ' +
   'organização e conversa vêm do runtime, nunca do payload da tool.';
 
 export type RequestHumanHandoffResult =
   | { ok: true; status: 'handoff_solicitado'; message: string }
   | { ok: false; error: { code: 'invalid_payload'; message: string } };
+
+/** What the model asked, or the teaching error. Read before anybody is told anything. */
+export function lerPedidoDePassagem(
+  rawInput: unknown,
+): { ok: true; data: z.infer<typeof requestHumanHandoffInputSchema> } | Extract<RequestHumanHandoffResult, { ok: false }> {
+  const forbidden = findForbiddenKey(rawInput);
+  if (forbidden !== null) {
+    return { ok: false, error: { code: 'invalid_payload', message: `campos não reconhecidos: ${forbidden}. ${PAYLOAD_TEACHING}` } };
+  }
+  const parsed = requestHumanHandoffInputSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    return { ok: false, error: { code: 'invalid_payload', message: `payload inválido em request_human_handoff (${zodIssuesSummary(parsed.error)}). ${PAYLOAD_TEACHING}` } };
+  }
+  return { ok: true, data: parsed.data };
+}
 
 /**
  * Wrapper da tool request_human_handoff exposta ao modelo. Valida o payload e delega a
@@ -1097,20 +1115,14 @@ export async function applyRequestHumanHandoff(
   },
   rawInput: unknown,
 ): Promise<RequestHumanHandoffResult> {
-  const forbidden = findForbiddenKey(rawInput);
-  if (forbidden !== null) {
-    return { ok: false, error: { code: 'invalid_payload', message: `campos não reconhecidos: ${forbidden}. ${PAYLOAD_TEACHING}` } };
-  }
-  const parsed = requestHumanHandoffInputSchema.safeParse(rawInput);
-  if (!parsed.success) {
-    return { ok: false, error: { code: 'invalid_payload', message: `payload inválido em request_human_handoff (${zodIssuesSummary(parsed.error)}). ${PAYLOAD_TEACHING}` } };
-  }
+  const pedido = lerPedidoDePassagem(rawInput);
+  if (!pedido.ok) return pedido;
 
   // O que o MODELO declarou é dado NÃO CONFIÁVEL, e a montagem sabe disso: ela
   // rotula os blocos de leitura da IA e cita a fala do cliente entre aspas.
   // `por_que` vence `reason` porque `reason` é o sinônimo antigo — quem preenche
   // os dois está declarando o mesmo campo duas vezes.
-  const declarado = parsed.data;
+  const declarado = pedido.data;
   const porQue = declarado.por_que ?? declarado.reason ?? null;
   // ⚠️ **AUSENTE NÃO É "O CLIENTE PEDIU" (#3310).** Era `?? 'requested_human'`,
   // e o modelo que passava a conversa sem declarar o motivo — escalar por não ter

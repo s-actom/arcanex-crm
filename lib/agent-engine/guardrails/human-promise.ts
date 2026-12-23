@@ -18,7 +18,11 @@
  * CLARA de humano e falso-positivo, o detector prioriza pegar a promessa clara —
  * o fail-safe do gate (auto-abre caso na 2ª insistência) cobre o excesso, mas
  * NUNCA deixa a promessa passar sem caso.
+ *
+ * The other languages, and the Portuguese of Portugal, are in `promessas-do-texto.ts`.
  */
+
+import { alguemVaiResponder, passaAAlguem } from "./promessas-do-texto";
 
 /** Alvo humano/retaguarda genérico (já sem acento — o texto é normalizado antes de casar). */
 const TARGET_WORDS = [
@@ -335,7 +339,7 @@ function soPedeConsentimento(text: string): boolean {
  * só nomes próprios simples entram no alvo estendido.
  */
 export function detectHumanPromise(body: string, extraHumanNames?: readonly string[]): boolean {
-  return avaliaFamilias(body, extraHumanNames, buildPatterns, PATTERNS);
+  return avaliaFamilias(body, extraHumanNames, buildPatterns, PATTERNS) || passaAAlguem(body) || alguemVaiResponder(body);
 }
 
 /**
@@ -393,5 +397,5 @@ export function detectHumanHandoffPromise(
   body: string,
   extraHumanNames?: readonly string[],
 ): boolean {
-  return avaliaFamilias(body, extraHumanNames, buildPatternsDaAcao, PATTERNS_DA_ACAO);
+  return avaliaFamilias(body, extraHumanNames, buildPatternsDaAcao, PATTERNS_DA_ACAO) || passaAAlguem(body);
 }

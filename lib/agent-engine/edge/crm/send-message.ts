@@ -141,7 +141,7 @@ export interface SendMessageInput {
    */
   materialId?: string;
   /** See `ChannelSendInput.marca`. */
-  marca?: 'so_espera' | 'aviso_de_escalacao';
+  marca?: 'so_espera' | 'convite' | 'aviso_de_escalacao';
   /**
    * A mensagem desta conversa que ESTA resposta cita (#4880, ponto 2) — o id da
    * NOSSA linha (`messages.id`), nunca o do provider.

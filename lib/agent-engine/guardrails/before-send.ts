@@ -1,4 +1,5 @@
 import { comercialExigeHumano, contemAssuntoComercialNaSaida, restricaoComercialBarra, trechoComercialNaSaida } from '@/lib/escalacao/assunto-comercial';
+import { OFERECA_A_EQUIPE } from '@/lib/escalacao/oferecer-a-equipe';
 import { assertAgentOperationPg, type AgentOperationContext } from '@/lib/ai/agents/operation';
 import { assertApprovedReplyPg, type ApprovedReplyContext } from '@/lib/ai/replies/delivery';
 import { assertMeetingDeliveryPg, type MeetingDeliveryContext } from '@/lib/agenda/meet-delivery';
@@ -348,6 +349,8 @@ export interface GateContext {
    * "nenhuma passagem no turno".
    */
   handoffFeitoNesteTurno?: boolean;
+  /** The model itself says that a person will answer (`ainda_falta_responder`), in any language. */
+  declaraPessoa?: boolean;
   /**
    * Nome(s) próprio(s) que o PROMPT do tenant usa para a retaguarda humana (ex.:
    * "Fulano"), somados ao vocabulário genérico do `casePromiseGate`
@@ -740,7 +743,8 @@ export const RAZAO_DE_PASSAGEM_SEM_CASO =
 export const casePromiseGate: Gate = {
   name: 'case_promise',
   evaluate: (ctx) => {
-    const lexicoHumano = detectHumanPromise(ctx.body, ctx.humanPromiseExtraTargets);
+    const declaraPessoa = ctx.declaraPessoa === true;
+    const lexicoHumano = declaraPessoa || detectHumanPromise(ctx.body, ctx.humanPromiseExtraTargets);
     // #3725: o léxico de humano tem DUAS famílias, e só uma pede caso humano. A de
     // AÇÃO ("já encaminhei para a equipe") envolve alguém agora; a de RETORNO ("nossa
     // equipe vai te responder outro dia") é promessa de VOLTAR A FALAR. Mandar abrir
@@ -752,9 +756,8 @@ export const casePromiseGate: Gate = {
     // ligados. Calcular aqui também impede que os dois discordem: era essa divergência
     // que fazia a razão mandar chamar `schedule_followup` e o gate vetar a mesma frase
     // depois de o modelo obedecer.
-    const handoffExplicito = lexicoHumano
-      ? detectHumanHandoffPromise(ctx.body, ctx.humanPromiseExtraTargets)
-      : false;
+    const handoffExplicito =
+      declaraPessoa || (lexicoHumano && detectHumanHandoffPromise(ctx.body, ctx.humanPromiseExtraTargets));
     const soRetornoDeHumano = lexicoHumano && !handoffExplicito;
     // ── (A) Retorno do PRÓPRIO assistente — vale com casos LIGADOS ou DESLIGADOS ──
     // (#2916, resíduo) A guarda de casos abaixo existe porque promessa de HUMANO
@@ -1307,12 +1310,12 @@ function renderVetoDeRegistroSemEfeito(desfecho: LeituraDoEfeito, ferramentas: s
   const caminhoHonesto =
     'Diga ao cliente o que é verdade — o interesse ainda NÃO está registrado — e chame a ' +
     'ferramenta agora, respondendo com base no retorno dela. Se não conseguir registrar, ' +
-    'diga que vai passar para a equipe em vez de afirmar que está feito.';
+    'passe a conversa para a equipe em vez de afirmar que está feito.';
   if (desfecho === 'incerto') {
     return (
       `Você disse que o interesse foi registrado, mas ${ferramentas} ficou SEM DESFECHO ` +
       'confirmado neste turno: não se sabe se gravou. Não afirme sucesso nem repita a escrita ' +
-      '— peça à equipe para conferir e diga ao cliente que você vai confirmar.'
+      `— ${OFERECA_A_EQUIPE}.`
     );
   }
   if (desfecho === 'falhou') {
@@ -1758,6 +1761,8 @@ export interface RunBeforeSendArgs {
    * `passouParaAEquipe`, e o aviso de escalação, com `true`.
    */
   handoffFeitoNesteTurno?: boolean;
+  /** Ver `GateContext.declaraPessoa`. */
+  declaraPessoa?: boolean;
   /** Ver `GateContext.humanPromiseExtraTargets`. Ausente = só cargos genéricos. */
   humanPromiseExtraTargets?: readonly string[];
   /**
@@ -2235,6 +2240,7 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
       ...(args.handoffFeitoNesteTurno !== undefined
         ? { handoffFeitoNesteTurno: args.handoffFeitoNesteTurno }
         : {}),
+      ...(args.declaraPessoa !== undefined ? { declaraPessoa: args.declaraPessoa } : {}),
       ...(args.humanPromiseExtraTargets !== undefined
         ? { humanPromiseExtraTargets: args.humanPromiseExtraTargets }
         : {}),

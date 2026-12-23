@@ -46,7 +46,7 @@ describe("os dois lados do schema da tool de passagem", () => {
 
   it("a sonda não é vazia: o conjunto tem o motivo e os campos que a pessoa vai ler", () => {
     // GUARDA DE VACUIDADE. Sem ela, dois schemas VAZIOS passariam no caso acima.
-    expect(chaves(LARGO)).toEqual(["cliente_quer", "motivo_codigo", "o_que_tentei", "por_que", "reason"]);
+    expect(chaves(LARGO)).toEqual(["aviso_ao_cliente", "cliente_quer", "motivo_codigo", "o_que_tentei", "por_que", "reason"]);
   });
 
   it("todo campo do lado que o modelo lê tem `.describe()`", () => {

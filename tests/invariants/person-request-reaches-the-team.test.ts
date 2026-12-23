@@ -186,7 +186,7 @@ function obedientModel(s: Scenario) {
         promised = true;
         did.push("promised");
         // Vetoed, it says it again in other words, as a model that insists; then it just answers.
-        steps = [call("send_message", { body: s.phrases.promise }), call("send_message", { body: s.phrases.reply }), say("ok")];
+        steps = [call("send_message", { ainda_falta_responder: "nao", body: s.phrases.promise }), call("send_message", { ainda_falta_responder: "nao", body: s.phrases.reply }), say("ok")];
       } else if (wantsPerson && sendsToTheTool && handOver) {
         did.push("called the tool");
         const request = call("request_human_handoff", {
@@ -197,10 +197,10 @@ function obedientModel(s: Scenario) {
         });
         // Without the answer the turn would leave the customer with nothing, and the system hands
         // such a turn over by itself: the scenario would no longer be a refused call.
-        steps = s.callsItWrong ? [request, call("send_message", { body: s.phrases.reply }), say("ok")] : [request, say("ok")];
+        steps = s.callsItWrong ? [request, call("send_message", { ainda_falta_responder: "nao", body: s.phrases.reply }), say("ok")] : [request, say("ok")];
       } else {
         did.push("answered");
-        steps = [call("send_message", { body: s.phrases.reply }), say("ok")];
+        steps = [call("send_message", { ainda_falta_responder: "nao", body: s.phrases.reply }), say("ok")];
       }
     }
     return steps.shift() ?? say("ok");

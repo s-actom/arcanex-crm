@@ -158,7 +158,7 @@ const modelo = async (opts: { tools?: unknown[] }) => {
   // Corpo único: o anti-repetição veta a mesma cópia entre turnos.
   const body = `Tudo certo por aqui (${crypto.randomUUID().slice(0, 8)}).`;
   return responde(
-    [{ type: "tool-call", toolCallId: "c-1", toolName: "send_message", input: JSON.stringify({ body }) }],
+    [{ type: "tool-call", toolCallId: "c-1", toolName: "send_message", input: JSON.stringify({ ainda_falta_responder: "nao", body }) }],
     "tool-calls",
   );
 };

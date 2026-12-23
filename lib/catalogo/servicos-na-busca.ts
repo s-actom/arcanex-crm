@@ -28,7 +28,8 @@ export const INSTRUCOES_DE_SERVICO =
   "`preco_a_partir`, as `variacoes` e o `sinal` que estiverem ali, e com o `prazo_dias_uteis` " +
   "quando houver — não invente esses valores. O campo " +
   "`instrucoes_internas_nao_repita_ao_cliente` é instrução PARA VOCÊ: nunca cite esse texto ao " +
-  "cliente. Se vier `variacoes_podem_estar_incompletas`, diga que vai confirmar as opções com a equipe.";
+  "cliente. Se vier `variacoes_podem_estar_incompletas`, diga que pode haver mais opções e " +
+  "pergunte se ele quer que alguém da equipe confirme; só passe a conversa para a equipe se ele quiser.";
 
 export interface VitrineDeServicos<T extends ItemDoServico> {
   visiveis: T[];

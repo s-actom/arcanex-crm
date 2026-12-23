@@ -11,47 +11,17 @@
  * A word that also greets, chooses or accepts ("salut", "one night", "until Friday", "no problem")
  * proves nothing, so it closes only next to one that does.
  */
+import { ficaPorVerificar, normal } from '../guardrails/promessas-do-texto';
+
 export interface MensagemDoCliente {
   type: string;
   body: string | null;
 }
 
-const normal = (s: string): string =>
-  s
-    .replace(/[\u{1F3FB}-\u{1F3FF}\uFE0F\u200D]/gu, '')
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/ı/g, 'i')
-    .replace(/[’`´]/g, "'")
-    .replace(/\s+/g, ' ')
-    .trim();
-
 // ---- what we said ---------------------------------------------------------------------------------
 
-const VAMOS_VER =
-  'verific|verifi|confirm|confer|consult|analis|analiz|ver\\b|vejo\\b|olh|check|look|verify|find out|see\\b|pull up|revis|comprob|averigu|mir[ao]|regard|renseign|voir\\b|trat[ao]|procur|busc';
-const ESPERA = new RegExp(
-  [
-    // "It takes a minute" and "an ideal moment to…" are answers.
-    String.raw`(?<!\b(?:leva|levam|demora|demoram|takes?|prend|prennent|tarda|tardan|dura|duram|ha|in|em|en|dans) )(?:(?:so|solo|just|juste|only|apenas) )?\b(?:um|uns|un|une|one|a|bir) (?:momento|momentinho|momentito|instante|instantinho|minuto|minutinho|minutito|segundo|segundinho|segundito|bocadinho|bocado|pouquinho|moment|minute|min|second|sec|instant|dakika|saniye)\b(?! (?:ideal|perfe|para|pra|to|pour|de|d'|of))`,
-    String.raw`\b(?:aguarde|aguarda|espere|espera|pera|perai|hold on|hang on|bear with|patientez|ne quittez pas|bekleyin)\b(?! (?:por si|a sua|o seu))`,
-    String.raw`\b(?:vou|deixa eu|deixe-me|deixa-me|estou(?: a)?|let me|i'll|i will|we'll|voy a|dejame|dejeme|estoy|ya (?:te|le|lo)|je vais|je|laissez-moi) (?:(?:ja|lo|le|te|me|just|quickly|vite|tout de suite) )*(?:${VAMOS_VER})`,
-    String.raw`\b(?:i'm|i am|we're|we are) (?:(?:just|now|currently) )*(?:check|look|verif|confirm)ing\b`,
-    String.raw`\b(?:vou|voy a) (?:dar|echar|deitar) (?:uma|um|una) (?:olhada|olhadela|olho|vistazo|ojeada)\b`,
-    String.raw`\b(?:consulto|verifico|reviso|averiguo|investigo|miro)\b`,
-    String.raw`\b(?:que )?(?:eu )?ja (?:(?:te|lhe|o|a) )?(?:vejo|verifico|confirmo|trato|volto|retorno|digo|falo)\b`,
-    String.raw`\b(?:volto ja|get back to you|be right back|je reviens|enseguida (?:te|le)|ahora (?:te|le))\b`,
-    '稍等|等一下',
-  ].join('|'),
-  'u',
-);
-
-/** Short, no figure, no question, and it asks to wait or says "I will check": it answers nothing. */
-export function soPedeParaEsperar(texto: string): boolean {
-  const t = normal(texto);
-  return !/[\d?？]/.test(t) && t.split(' ').length <= 16 && ESPERA.test(t);
-}
+/** It only says that we will check, or asks to wait: it answers nothing. */
+export const soPedeParaEsperar = ficaPorVerificar;
 
 /** "Can I help with anything else?": the one question a plain no closes. No alternative in it. */
 const OFERTA_DE_AJUDA =

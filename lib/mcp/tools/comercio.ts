@@ -9,6 +9,7 @@
  * Service role bypassa RLS: TODA query filtra `organization_id` manualmente, e a
  * fonte é sempre `ctx.organizationId` (token/cookie), NUNCA o input.
  */
+import { OFERECA_A_EQUIPE } from "@/lib/escalacao/oferecer-a-equipe";
 import { z } from "zod";
 
 import type { McpToolDefinition } from "../types";
@@ -199,7 +200,8 @@ export const crmSearchProducts: McpToolDefinition<typeof produtosInputShape> = {
     "casam igualmente o que ela disse, e a diferença entre eles é de preço. Pergunte qual é. " +
     "Lista vazia só significa que a loja não tem esse item quando a busca conseguiu varrer o " +
     "catálogo INTEIRO: se a resposta disser que a varredura foi parcial, não afirme que a loja não " +
-    "tem — diga que vai confirmar com a equipe. Em qualquer caso, não invente preço e nunca " +
+    `tem: ${OFERECA_A_EQUIPE}. ` +
+    "Em qualquer caso, não invente preço e nunca " +
     "invente um valor que você lembra. " +
     "Produto com `fotos` tem foto cadastrada: ao apresentá-lo, passe o `codigo` dele em " +
     "`produto_codigo` no send_message, e a foto vai junto com o texto.",
@@ -378,9 +380,9 @@ export const crmSearchProducts: McpToolDefinition<typeof produtosInputShape> = {
               ? "o servidor não informou quantos produtos o catálogo desta loja tem ao todo: " +
                 "eu não sei. "
               : `o catálogo desta loja tem ${total}. `) +
-            "NÃO diga que a loja não tem — diga que vai confirmar com a equipe. Se a pessoa souber " +
-            "o código ou o nome exato, peça: com ele a busca acha."
-          : "não há nada com esse nome no catálogo da loja. Não invente preço — diga que vai confirmar com a equipe.",
+            "NÃO diga que a loja não tem. Se a pessoa souber o código ou o nome exato, peça: com ele a " +
+            `busca acha. Se não souber, ${OFERECA_A_EQUIPE}.`
+          : `não há nada com esse nome no catálogo da loja. Não invente preço: ${OFERECA_A_EQUIPE}.`,
       };
     }
 

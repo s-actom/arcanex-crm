@@ -282,7 +282,7 @@ export const crmProposeContactField: McpToolDefinition<typeof propostaShape> = {
     "para ficha SEM nome pode ser gravado quando o servidor confirmar a mensagem real deste turno. " +
     "As opções vêm desligadas. Só o retorno motivo aplicado_automaticamente permite dizer que o cadastro " +
     "foi atualizado. Nome ou telefone preexistente diferente, email e nascimento exigem revisão humana. " +
-    "Sem esse motivo no retorno, diga apenas que alguém vai conferir. Proposta já pendente ou contato " +
+    "Sem esse motivo no retorno, diga apenas que anotou e que o cadastro ainda não mudou. Proposta já pendente ou contato " +
     "anonimizado pode impedir o registro.",
   inputSchema: propostaShape,
   category: "write",

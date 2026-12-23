@@ -82,18 +82,37 @@ export const correcaoAoVivo = (soEspera: boolean): string =>
   RECEITA_DA_AGENDA;
 
 /**
- * Only in the live reply turn, outside the common schema. What the model leaves out stays unknown,
- * and the text itself is still read (`soPedeParaEsperar`).
+ * What the model says about each message of a turn whose answer is owed. This decides, not the text:
+ * the lists of phrases know few words of few languages, and may only add to what is owed. Required in
+ * the schema the model sees. Left out, it goes back once (`FALTA_DECLARAR`); left out again, the
+ * message leaves and counts as no answer.
  */
 export const CAMPO_AINDA_FALTA_RESPONDER = {
   ainda_falta_responder: z
-    .boolean()
-    .optional()
+    .preprocess(
+      (v) => (v === true ? 'eu_neste_turno' : v === false ? 'nao' : v),
+      z.enum(['nao', 'pergunto_ao_cliente', 'eu_neste_turno', 'uma_pessoa']),
+    )
+    // Outside the values the model is offered, on purpose.
+    .catch('por_dizer' as 'nao')
     .describe(
-      'true quando esta mensagem NÃO responde ao que o cliente pediu: só avisa que você vai verificar ou pede que ele espere. ' +
-        'Depois dela você ainda tem de mandar a resposta neste mesmo turno.',
+      'Depois desta mensagem, o cliente ainda fica à espera de resposta? ' +
+        '"nao": a mensagem responde a tudo o que ele pediu. ' +
+        '"pergunto_ao_cliente": agora é ele que tem de responder, escolher ou confirmar. ' +
+        '"eu_neste_turno": você só avisa que vai verificar, ou pede que ele espere; mande a resposta neste mesmo turno ' +
+        'e, se não a tiver, passe a conversa para a equipe. ' +
+        '"uma_pessoa": a mensagem diz que alguém da equipe vai ver ou responder; só sai com um caso já aberto. ' +
+        'Para passar a conversa a uma pessoa não mande mensagem: chame a ferramenta, e o sistema avisa o cliente.',
     ),
 };
+export type AindaFaltaResponder = 'nao' | 'pergunto_ao_cliente' | 'eu_neste_turno' | 'uma_pessoa' | 'por_dizer';
+
+export const FALTA_DECLARAR = {
+  code: 'falta_declarar',
+  message:
+    'A mensagem não saiu: falta o campo ainda_falta_responder. Repita a mesma chamada com ele preenchido: ' +
+    'nao, pergunto_ao_cliente, eu_neste_turno ou uma_pessoa.',
+} as const;
 
 /**
  * Teto de passos da correção. Folgado, não arbitrário: com 3 a correção do teste 10

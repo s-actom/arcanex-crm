@@ -94,7 +94,7 @@ export interface FatosLidos extends Omit<FatosDoFecho, 'iaPodeResponder'> {
  * Null when the conversation is gone. `iaPodeResponder` is the caller's: only a live turn knows.
  *
  * A message of ours is a complete answer when a person wrote it, or when it is the last one of a
- * reply turn that did not die, does not only ask to wait, and was not cut by the reply limit. It
+ * reply turn that did not die, does not only promise one, and was not cut by the reply limit. It
  * answers what that turn had read, not what arrived meanwhile. Notices, automations and follow-ups
  * answer nothing.
  */
@@ -124,6 +124,13 @@ export async function lerFatos(
      ), ditos as (
        select o.body, o.created_at, o.sent_via, o.metadata, l.job_id, q.id is null as sem_trabalho,
               q.kind, q.status, coalesce((q.payload->>'ultima_inbound_vista_em')::timestamptz, q.created_at) as leu_ate,
+              -- "I will tell you tomorrow", with the return scheduled, is owed by that return.
+              coalesce(o.metadata ? 'so_espera', false) and not exists (
+                select 1 from cron_jobs r
+                 where r.organization_id = $1 and r.contact_id = $3 and r.job_kind = 'followup_turn'
+                   and r.payload ? 'promised_at' and r.cancelled_at is null
+                   and r.created_at between o.created_at - interval '10 minutes' and o.created_at + interval '10 minutes'
+              ) as so_espera,
               row_number() over (partition by l.job_id order by o.created_at desc, l.seq desc) as da_ultima
          from messages o
          left join send_ledger l on l.organization_id = o.organization_id and l.crm_message_id = o.id
@@ -139,7 +146,7 @@ export async function lerFatos(
            -- The queue forgets old jobs. A recent message with no job behind it says nothing.
            or (sent_via = 'ai' and sem_trabalho and created_at < now() - interval '1 day')
            or (kind in ('inbound_turn', 'case_reply_turn', 'approved_reply') and status <> 'dead'
-               and da_ultima = 1 and not coalesce(metadata ? 'so_espera', false)
+               and da_ultima = 1 and not so_espera
                and not exists (
                  select 1 from before_send_traces b
                   where b.organization_id = $1 and b.job_id = d.job_id
@@ -170,7 +177,9 @@ export async function lerFatos(
                                         where k.job_id is distinct from $4 and k.created_at > m.created_at)) as recusada,
             (select jsonb_agg(jsonb_build_object('type', type, 'body', body) order by created_at)
                from recebidas where pendente) as pendentes,
-            (select array_agg(coalesce(body, '') order by created_at) from ditos
+            -- What the model says is a question is one, whatever words it used.
+            (select array_agg(coalesce(body, '') || case when metadata ? 'convite' and body !~ '[?？]' then '?' else '' end
+                              order by created_at) from ditos
               where created_at > coalesce((select max(created_at) from recebidas where not pendente), '-infinity'::timestamptz)
             ) as ditas,
             e.no_prazo and (
@@ -200,8 +209,7 @@ export async function lerFatos(
             e.kind as tipo,
             exists (select 1 from completas where job_id = $4 or created_at >= e.created_at)
               -- A promised return answers what it promised, and nothing else.
-              or exists (select 1 from ditos where job_id = $4 and da_ultima = 1 and kind = 'followup_turn'
-                          and not coalesce(metadata ? 'so_espera', false))
+              or exists (select 1 from ditos where job_id = $4 and da_ultima = 1 and kind = 'followup_turn' and not so_espera)
               -- The customer came back before the promised time, and that was answered.
               or exists (select 1 from recebidas
                           where not pendente and created_at > (e.payload->>'agendado_em')::timestamptz) as este_respondeu
