@@ -32,7 +32,7 @@ describe("what is written of an error", () => {
 
 it("no line of the worker writes an error text, a whole error or a telephone number", () => {
   // The worker, and what it calls that writes to the log on its own.
-  const called = ["voip/ariClient.ts", "voip/evento-de-ligacao-perdida.ts", "ai/usage/registrar-chamada.ts"];
+  const called = ["voip/ariClient.ts", "voip/evento-de-ligacao-perdida.ts", "ai/usage/registrar-chamada.ts", "leads/nascimento-do-lead.ts"];
   const writes = [...readdirSync(__dirname), ...called.map((name) => `../../lib/${name}`)]
     .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts") && name !== "fake-realtime-provider.ts")
     .flatMap((name) => {
@@ -40,6 +40,6 @@ it("no line of the worker writes an error text, a whole error or a telephone num
       return [...source.matchAll(/(?:console|logger)\.(?:log|info|warn|error|debug)\(([\s\S]*?)\);?\n/g)].map(([, args]) => `${name}: ${args}`);
     });
   expect(writes.length).toBeGreaterThan(30);
-  const text = /\.message|\.details|JSON\.stringify|reason=|\bbody\}|Number\}|[pP]hone\b|pergunta|transcript\b|(?<![\w.])(?:err|error)\b(?!\s*:)/;
-  expect(writes.filter((write) => text.test(write.replace(/errorSummary\(\w+\)/g, "")))).toEqual([]);
+  const text = /\.message|\.error\b|\.details|JSON\.stringify|reason=|\bbody\}|Number\}|[pP]hone\b|pergunta|transcript\b|(?<![\w.])(?:err|error)\b(?!\s*:)/;
+  expect(writes.filter((write) => text.test(write.replace(/errorSummary\([^)]*\)/g, "")))).toEqual([]);
 });

@@ -38,7 +38,7 @@ async function ariFetch(path: string, init: RequestInit = {}) {
   });
   if (!res.ok) {
     const body = await res.text().catch(() => "");
-    throw new Error(`ARI ${init.method ?? "GET"} ${path} -> ${res.status}: ${body}`);
+    throw Object.assign(new Error(`ARI ${init.method ?? "GET"} ${path} -> ${res.status}: ${body}`), { status: res.status });
   }
   const ct = res.headers.get("content-type") ?? "";
   return ct.includes("application/json") ? res.json() : null;

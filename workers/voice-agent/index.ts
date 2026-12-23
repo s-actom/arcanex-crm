@@ -833,6 +833,12 @@ async function prepararAtendimento(
     return;
   }
 
+  if (socket.destroyed) {
+    // Nobody is left on the line, and the bridge would wait for a `close` that has already gone by.
+    void untilWritten(callRow.id, () => desfazerAtendimentoSemPonte(callRow));
+    return null;
+  }
+
   // Quem está sendo atendido nesta linha. É daqui — e só daqui — que saem o
   // contato das tools de agenda e o `contact_id` de qualquer marcação.
   const contactIdDaChamada = (callRow.contact_id as string | null | undefined) ?? null;
@@ -916,6 +922,70 @@ function startAudioSocketServer() {
   server.listen(AUDIOSOCKET_PORT, () => {
     console.info(`[audiosocket] servidor TCP escutando na porta ${AUDIOSOCKET_PORT}`);
   });
+}
+
+// ---------- calls of a worker that stopped ----------
+
+/** How often a worker renews `updated_at` in the calls it has answered. */
+const RENEWAL_MS = 30_000;
+/** An answered call that misses this many renewals in a row has no worker. */
+const RENEWALS_MISSED = 4;
+const DATABASE_DEADLINE_MS = 15_000;
+
+/** Shows that the calls of this worker are alive. A renewal that fails is made up for by the next one. */
+async function renewAnsweredCalls() {
+  const ids = [...activeAudioSocketCalls.values()].map((call) => call.callRowId);
+  if (ids.length === 0) return;
+  await supabaseAdmin.from("voice_calls").update({ status: "connected" }).in("id", ids).eq("status", "connected");
+}
+
+/**
+ * Closes the calls left `connected` by a worker that stopped in the middle of them: the line fell with
+ * it, and nothing else closes them. Nothing in the row says whose it was, and another worker may have
+ * calls of its own on the same database, so the renewal decides: only what nobody renews while this
+ * looks is closed. No clock is compared. `ended_at` is the last sign of life.
+ */
+async function closeAbandonedCalls(): Promise<void> {
+  const answered = async () => {
+    const { data, error } = await supabaseAdmin
+      .from("voice_calls")
+      .select("id, organization_id, updated_at")
+      .eq("provider", "sip")
+      .eq("handled_by", "ai")
+      .eq("status", "connected");
+    if (error) throw error;
+    return data;
+  };
+  let found: Awaited<ReturnType<typeof answered>> = [];
+  await untilWritten("left by a stopped worker", async () => {
+    found = await answered();
+  });
+  if (found.length === 0) return;
+  try {
+    for (let missed = 0; missed < RENEWALS_MISSED; missed++) {
+      await new Promise((resolve) => setTimeout(resolve, RENEWAL_MS));
+      // Only to know that the database answers: with it stopped, a missed renewal says nothing.
+      await withDeadline(answered(), DATABASE_DEADLINE_MS);
+    }
+    for (const call of found) await withDeadline(closeAbandonedCall(call), DATABASE_DEADLINE_MS);
+  } catch (err) {
+    // Every call gets the whole time again.
+    console.error(`[voice-agent] calls left by a stopped worker not closed, trying again: ${errorSummary(err)}`);
+    return closeAbandonedCalls();
+  }
+}
+
+/** Does nothing when the row moved since it was read: renewed, or ended by its own worker. */
+async function closeAbandonedCall(call: { id: string; organization_id: string; updated_at: string }) {
+  const { data, error } = await supabaseAdmin
+    .from("voice_calls")
+    .update({ status: "ended", end_reason: "failed", ended_at: call.updated_at })
+    .eq("id", call.id)
+    .eq("organization_id", call.organization_id)
+    .eq("updated_at", call.updated_at)
+    .select("id");
+  if (error) throw error;
+  if (data.length > 0) console.info(`[voice-agent] call=${call.id} closed: its worker stopped in the middle of it`);
 }
 
 // ---------- bootstrap ----------
@@ -1014,6 +1084,8 @@ function main() {
     }
   });
   startAudioSocketServer();
+  setInterval(() => void renewAnsweredCalls().catch(() => undefined), RENEWAL_MS);
+  void closeAbandonedCalls();
 }
 
 // O teste do fio importa `handleStasisStart` deste módulo: sem esta guarda,
