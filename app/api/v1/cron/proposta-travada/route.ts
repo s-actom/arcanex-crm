@@ -57,7 +57,7 @@ interface MensagemDaProposta {
   sent_by_user_id?: string | null;
   sent_via?: string | null;
   updated_at?: string | null;
-  metadata?: { proposal_id?: string; queued_reason?: string } | null;
+  metadata?: { proposal_id?: string; queued_reason?: string; media_filename?: string } | null;
   conversation_id?: string;
   type?: string | null;
   body?: string | null;
