@@ -39,6 +39,14 @@ describe("suppression list", () => {
 });
 
 describe("possible opt-outs waiting for a person", () => {
+  it("throws when the conversations of the contacts come back cut", async () => {
+    const page = cut((n) => ({ id: `c${n}`, contact_id: "ana" }));
+    const base = admin((table, from) =>
+      table === "conversations" ? page(from) : { data: [{ ref_id: "c0" }], error: null },
+    );
+    await expect(contatosEmDuvida(base, "org", ["ana"])).rejects.toThrow("opt_out_review_unreadable: truncated");
+  });
+
   it("throws when the notices cannot be read", async () => {
     await expect(contatosEmDuvida(admin(() => broken), "org", ["ana"])).rejects.toThrow("opt_out_review_unreadable");
   });

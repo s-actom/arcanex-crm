@@ -167,6 +167,15 @@ describe("send_whatsapp_message — guarda do contato na sessão social (#6508)"
     );
   });
 
+  it("a message the channel refused does not count in the daily cap", async () => {
+    sendMessageHandler.mockResolvedValue({ id: "mensagem-1", status: "failed" });
+    const { admin } = bancoFalso({ provider: CHANNEL_PROVIDER_SOCIAL });
+
+    await executar(admin, CONTATO_SOCIAL, SESSAO_SOCIAL);
+
+    expect(fecharVaga).toHaveBeenCalledWith(admin, ORG, SESSAO_SOCIAL, expect.anything(), false);
+  });
+
   it("contato sem telefone e sem social_identity: no_phone", async () => {
     const { admin } = bancoFalso({ provider: CHANNEL_PROVIDER_SOCIAL });
 
