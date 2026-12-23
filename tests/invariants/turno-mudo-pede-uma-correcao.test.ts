@@ -742,6 +742,8 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
 
     expect(prompts[2]).toContain(MARCA_DA_CORRECAO);
     expect(await avisosDaConversa(conversa), "silêncio escolhido virou aviso à toa").toEqual([]);
+    // What the customer wrote was not a thank-you: the handover's notice is there, and it is the only one.
+    expect(await avisosDaConversa(conversa, "handoff")).toHaveLength(1);
   });
 
   it("#4665 o mesmo turno de novo na mesma conversa não empilha um segundo aviso", async () => {

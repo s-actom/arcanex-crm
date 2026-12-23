@@ -351,6 +351,32 @@ describe("a person already has it", () => {
     await fecha(await trabalho(1));
     expect(await estado(1)).toEqual(PASSADA);
   });
+
+  it("the notice of a dead job closes with the handover, and also when a person already had the conversation", async () => {
+    const morre = async (n: number) => {
+      const job = await trabalho(n, { status: "running" });
+      await q("update job_queue set attempts = max_attempts, locked_by = 'w' where id = $1", [job]);
+      expect((await queue.failJob(pool, job, "w", new Error("boom")))?.status).toBe("dead");
+      return job;
+    };
+    const aberto = async (job: string) =>
+      (await q("select 1 from agent_inbox_items where kind = 'job_dead' and ref_id = $1 and status = 'open'", [job])).length;
+    await cliente(1);
+    const primeiro = await morre(1);
+    expect(await aberto(primeiro)).toBe(1);
+    expect(await fecha(primeiro)).toBe("com_pessoa");
+    expect(await aberto(primeiro)).toBe(0);
+    await diz(1, "Continuam aí?");
+    const segundo = await morre(1);
+    expect(await fecha(segundo)).toBe("fechada");
+    expect(await aberto(segundo)).toBe(0);
+    expect(await estado(1)).toEqual(PASSADA);
+    // Nobody was told about this one: the dead job is still news.
+    await cliente(2, "Obrigado!");
+    const terceiro = await morre(2);
+    expect(await fecha(terceiro)).toBe("fechada");
+    expect(await aberto(terceiro)).toBe(1);
+  });
 });
 
 describe("the one request to answer", () => {
@@ -507,7 +533,7 @@ describe("a handover that dies half way", () => {
     "insert into agent_inbox_items",
     "agent.activity_unrouted",
     "fn_pedir_roteamento_da_conversa",
-    "kind = 'jev_pedido_de_humano'",
+    "kind = 'job_dead'",
   ];
   const caiDepoisDe = (passo: string) => {
     let morto = false;

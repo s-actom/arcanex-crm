@@ -239,7 +239,8 @@ async function passagemJaGravada(pool: pg.Pool, alvo: AlvoDoFecho, desde: unknow
 
 /**
  * The handover notice says it all: what it is composed from does not reach its line in the inbox, so
- * the reason and the follow-up are added to it, and the smaller notices of the same turn close.
+ * the reason and the follow-up are added to it. The notice of the dead job closes; the one that says
+ * a customer waits for a person is closed by the database when the AI is silenced.
  */
 async function umSoAviso(pool: pg.Pool, alvo: AlvoDoFecho, linhas: Array<string | null | undefined>): Promise<void> {
   for (const linha of linhas.filter(Boolean)) {
@@ -250,12 +251,7 @@ async function umSoAviso(pool: pg.Pool, alvo: AlvoDoFecho, linhas: Array<string 
       [alvo.organizationId, alvo.conversationId, linha],
     );
   }
-  await pool.query(
-    `update agent_inbox_items set status = 'resolved', resolved_at = now()
-      where organization_id = $1 and status = 'open'
-        and ((kind = 'jev_pedido_de_humano' and ref_id = $2) or (kind = 'job_dead' and ref_id = $3))`,
-    [alvo.organizationId, alvo.conversationId, alvo.jobId],
-  );
+  await fecharJobDead(pool, alvo);
 }
 
 /** The CRM sender: same text, language and limits as any handover decided outside a turn. */
