@@ -53,7 +53,8 @@ describe("o fuso da janela, lido do banco", () => {
     expect(knobs.timezone).toBe("Europe/Lisbon");
     // O resto da linha segue os defaults, como antes da consulta partir da organização.
     expect({ ...knobs, timezone: PACING_DEFAULTS.timezone }).toEqual(PACING_DEFAULTS);
-    expect(numberActivatedAt).toBeNull();
+    // Without a settings row the number is as old as its channel.
+    expect(numberActivatedAt).toBeInstanceOf(Date);
   });
 
   it("número com fuso próprio: o do número vence, e o resto da linha é lido", async () => {

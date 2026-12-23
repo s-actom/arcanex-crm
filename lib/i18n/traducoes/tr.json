@@ -1,4 +1,6 @@
 {
+  "O envio pode ter saído: confira a conversa com o cliente antes de reenviar.": "Gönderim yapılmış olabilir: yeniden göndermeden önce müşteriyle görüşmeyi kontrol edin.",
+  "Ficaram mais de {minutos} minutos em envio e voltaram a rascunho, com o número mantido. O envio pode ter saído: confira a conversa com o cliente antes de reenviar — nada foi reenviado sozinho.": "{minutos} dakikadan uzun süre gönderimde kaldılar ve numaraları korunarak taslağa döndüler. Gönderim yapılmış olabilir: yeniden göndermeden önce müşteriyle görüşmeyi kontrol edin — hiçbir şey kendiliğinden yeniden gönderilmedi.",
   "Dono da carteira dos contatos criados": "Oluşturulan kişilerin portföy sahibi",
   "Eu (quem importa)": "Ben (içe aktaran)",
   "contatos ficaram sem dono na carteira.": "kişi portföyde sahipsiz kaldı.",
@@ -53,7 +55,7 @@
   " — não publicado": " — yayınlanmadı",
   " — o negócio entrou sem contato": " — fırsat kişi olmadan oluşturuldu",
   "O limite diário de envios do número foi atingido": "Numara günlük gönderim sınırına ulaştı",
-  "Há lembretes e mensagens automáticas que não saíram agora. Se o horário importa, avise o cliente por outro meio.": "Bazı hatırlatmalar ve otomatik mesajlar şu an gönderilmedi. Zamanlama önemliyse müşteriye başka yoldan haber verin.",
+  "Há lembretes e mensagens automáticas que não saíram agora. Se o horário importa, avise o cliente por outro meio. Se o número já é usado há mais tempo do que o CRM sabe, indique a data em Conexões › Proteção de envio, no campo “Este número é usado desde”.": "Bazı hatırlatmalar ve otomatik mesajlar şu an gönderilmedi. Zamanlama önemliyse müşteriye başka yoldan haber verin. Numara CRM'in bildiğinden daha uzun süredir kullanılıyorsa tarihi Bağlantılar › Gönderim koruması bölümündeki “Bu numara şu tarihten beri kullanımda:” alanında belirtin.",
   "o e-mail já é de outro contato: a ficha foi criada sem ele": "e-posta zaten başka bir kişiye ait: kayıt e-postasız oluşturuldu",
   "Possível pedido para parar de receber mensagens": "Mesaj almayı bırakma talebi olabilir",
   "Os envios automáticos e de campanha para este contato estão suspensos. Leia a conversa: bloqueie o contato ou resolva este aviso para liberar os envios.": "Bu kişiye otomatik ve kampanya gönderimleri durduruldu. Konuşmayı okuyun: kişiyi engelleyin ya da gönderimleri açmak için bu uyarıyı çözün.",

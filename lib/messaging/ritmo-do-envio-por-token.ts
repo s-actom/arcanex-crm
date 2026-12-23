@@ -44,20 +44,23 @@ import type { ChannelProvider } from "@/lib/channels/types";
  * acima disto a requisição devolve 429 em vez de segurar a conexão aberta.
  */
 export const ESPERA_MAXIMA_MS = 5_000;
+const JANELA_DE_RESPOSTA_MS = 24 * 60 * 60 * 1000;
 
 export interface CanalDaConversa {
   channelSessionId: string;
   provider: string | null;
+  /** The contact wrote in the last 24 hours: this send answers them. */
+  responde?: boolean;
 }
 
 export interface DepsDoRitmo {
   lerCanalDaConversa(organizationId: string, conversationId: string): Promise<CanalDaConversa | null>;
   lerCanalDaSessao?(organizationId: string, channelSessionId: string): Promise<CanalDaConversa | null>;
   pacing: {
-    decide(organizationId: string, channelSessionId: string, agora: Date): Promise<DecisaoDeEspacamento>;
+    decide(organizationId: string, channelSessionId: string, agora: Date, opcoes?: { resposta?: boolean }): Promise<DecisaoDeEspacamento>;
     reservar(organizationId: string, channelSessionId: string, agora: Date): Promise<{ reservaId?: string; cheioAte?: Date }>;
     devolver(organizationId: string, reservaId: string): Promise<void>;
-    registraEnvio(organizationId: string, channelSessionId: string, quando: Date): Promise<void>;
+    registraEnvio(organizationId: string, channelSessionId: string, quando: Date, opcoes?: { resposta?: boolean }): Promise<void>;
   };
   sleep(ms: number): Promise<void>;
   agora(): Date;
@@ -69,7 +72,7 @@ export type EntradaDoFreio =
   | { organizationId: string; channelSessionId: string; requestId: string };
 
 /** O que `segurarEnvioPorToken` devolve e `registrarEnvioPorToken` consome. */
-export type EnvioSegurado = { channelSessionId: string; reservaId?: string } | null;
+export type EnvioSegurado = { channelSessionId: string; reservaId?: string; resposta?: boolean } | null;
 
 function temRiscoDeBan(provider: string | null): boolean {
   try {
@@ -116,12 +119,15 @@ export async function segurarEnvioPorToken(
     );
   };
 
-  const decisao = await deps.pacing.decide(entrada.organizationId, canal.channelSessionId, agora);
+  // An answer to a customer is spaced like any send but neither held by the daily cap nor counted in it.
+  const resposta = canal.responde === true;
+  const decisao = await deps.pacing.decide(entrada.organizationId, canal.channelSessionId, agora, { resposta });
   if (!decisao.liberado) {
     const esperaMs = Math.max(0, decisao.liberaEm.getTime() - agora.getTime());
     if (decisao.motivo !== "espacamento" || esperaMs > ESPERA_MAXIMA_MS) recusar(decisao.motivo, decisao.liberaEm);
     await deps.sleep(esperaMs);
   }
+  if (resposta) return { channelSessionId: canal.channelSessionId, resposta };
   const vaga = await deps.pacing.reservar(entrada.organizationId, canal.channelSessionId, deps.agora());
   if (vaga.cheioAte) recusar("teto_diario", vaga.cheioAte);
   return { channelSessionId: canal.channelSessionId, ...(vaga.reservaId ? { reservaId: vaga.reservaId } : {}) };
@@ -148,7 +154,9 @@ export async function registrarEnvioPorToken(
 ): Promise<void> {
   if (!segurado) return;
   if (status === "failed") return devolverEnvioPorToken(deps, organizationId, segurado);
-  if (!segurado.reservaId) await deps.pacing.registraEnvio(organizationId, segurado.channelSessionId, deps.agora());
+  if (!segurado.reservaId) {
+    await deps.pacing.registraEnvio(organizationId, segurado.channelSessionId, deps.agora(), { resposta: segurado.resposta });
+  }
 }
 
 /** As dependências reais. `admin` é service role: toda leitura filtra `organization_id`. */
@@ -157,18 +165,20 @@ export async function depsDoRitmo(admin: SupabaseClient): Promise<DepsDoRitmo> {
     async lerCanalDaConversa(organizationId, conversationId) {
       const { data } = await admin
         .from("conversations")
-        .select("channel_session_id, channel_sessions:channel_session_id(provider)")
+        .select("channel_session_id, last_inbound_at, channel_sessions:channel_session_id(provider)")
         .eq("organization_id", organizationId)
         .eq("id", conversationId)
         .maybeSingle();
       const linha = data as {
         channel_session_id: string | null;
+        last_inbound_at?: string | null;
         channel_sessions: { provider: string | null } | null;
       } | null;
       if (!linha?.channel_session_id) return null;
       return {
         channelSessionId: linha.channel_session_id,
         provider: linha.channel_sessions?.provider ?? null,
+        responde: Boolean(linha.last_inbound_at) && Date.now() - Date.parse(linha.last_inbound_at!) < JANELA_DE_RESPOSTA_MS,
       };
     },
     async lerCanalDaSessao(organizationId, channelSessionId) {

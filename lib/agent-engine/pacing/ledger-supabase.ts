@@ -46,7 +46,7 @@ export interface EstadoDoPacing {
   lastSentAt: Date | null;
   /** Envios deste número desde a meia-noite LOCAL do tenant. */
   sentToday: number;
-  /** `channel_knobs.number_activated_at`; `null` = idade 0 (o degrau mais conservador). */
+  /** `channel_knobs.number_activated_at`, or the channel's creation; `null` = day 0. */
   numberActivatedAt: Date | null;
 }
 
@@ -115,8 +115,18 @@ export async function lerEstadoDoPacing(
   }
 
   const sentAt = (ultimo.data as { sent_at?: string } | null)?.sent_at ?? null;
-  const ativado = (knobs.data as { number_activated_at?: string | null } | null)
+  let ativado = (knobs.data as { number_activated_at?: string | null } | null)
     ?.number_activated_at;
+  // No declared date: the day the channel was created counts. An unreadable one stays day 0.
+  if (!ativado && !knobs.error) {
+    const canal = await admin
+      .from("channel_sessions")
+      .select("created_at")
+      .eq("organization_id", organizationId)
+      .eq("id", channelSessionId)
+      .maybeSingle();
+    ativado = (canal.data as { created_at?: string | null } | null)?.created_at;
+  }
 
   return {
     lastSentAt: sentAt ? new Date(sentAt) : null,
@@ -138,6 +148,7 @@ export async function registrarEnvioNoLedger(
   organizationId: string,
   channelSessionId: string,
   quando: Date = new Date(),
+  opcoes: { resposta?: boolean } = {},
 ): Promise<void> {
   const falhou = (causa: string) =>
     logger.warn("[pacing] envio não contabilizado no ledger", {
@@ -150,6 +161,7 @@ export async function registrarEnvioNoLedger(
       organization_id: organizationId,
       channel_session_id: channelSessionId,
       sent_at: quando.toISOString(),
+      ...(opcoes.resposta ? { resposta: true } : {}),
     });
     if (error) falhou(error.message);
   } catch (erro) {
@@ -225,7 +237,7 @@ export function decidirEspacamento(entrada: {
  * but the daily cap does not hold it.
  */
 export async function criarPacingDoCanal(admin: SupabaseClient, opcoes: { avisoInterno?: boolean } = {}) {
-  async function ler(organizationId: string, channelSessionId: string, agora: Date) {
+  async function ler(organizationId: string, channelSessionId: string, agora: Date, semTeto = opcoes.avisoInterno) {
     const knobs = await knobsDoCanal(admin, organizationId, channelSessionId);
     const estado = await lerEstadoDoPacing(admin, organizationId, channelSessionId, {
       agora,
@@ -243,15 +255,18 @@ export async function criarPacingDoCanal(admin: SupabaseClient, opcoes: { avisoI
       throttleMs: knobs.throttleMs,
       jitterMaxMs: knobs.jitterMaxMs,
       timezone: knobs.timezone,
-      warmupDailyCaps: opcoes.avisoInterno ? [] : knobs.warmupDailyCaps,
-      crmDailyLimit: opcoes.avisoInterno
+      warmupDailyCaps: semTeto ? [] : knobs.warmupDailyCaps,
+      crmDailyLimit: semTeto
         ? null
         : ((data as { daily_message_limit?: number | null } | null)?.daily_message_limit ?? null),
     };
   }
   return {
-    async decide(organizationId: string, channelSessionId: string, agora: Date) {
-      return decidirEspacamento(await ler(organizationId, channelSessionId, agora));
+    /** `resposta`: an answer to a customer is spaced but not held by the daily cap. */
+    async decide(organizationId: string, channelSessionId: string, agora: Date, envio: { resposta?: boolean } = {}) {
+      return decidirEspacamento(
+        await ler(organizationId, channelSessionId, agora, opcoes.avisoInterno || envio.resposta),
+      );
     },
     /** `cheioAte`: no slot left, try again then. Neither field: the number has no cap. */
     async reservar(
@@ -280,8 +295,8 @@ export async function criarPacingDoCanal(admin: SupabaseClient, opcoes: { avisoI
         .eq("id", reservaId);
       if (error) logger.warn("[pacing] vaga não devolvida", { organizationId, causa: error.message });
     },
-    async registraEnvio(organizationId: string, channelSessionId: string, quando: Date) {
-      await registrarEnvioNoLedger(admin, organizationId, channelSessionId, quando);
+    async registraEnvio(organizationId: string, channelSessionId: string, quando: Date, envio: { resposta?: boolean } = {}) {
+      await registrarEnvioNoLedger(admin, organizationId, channelSessionId, quando, envio);
     },
   };
 }

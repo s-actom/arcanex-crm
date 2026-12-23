@@ -1,4 +1,6 @@
 {
+  "O envio pode ter saído: confira a conversa com o cliente antes de reenviar.": "The message may have gone out: check the conversation with the customer before sending again.",
+  "Ficaram mais de {minutos} minutos em envio e voltaram a rascunho, com o número mantido. O envio pode ter saído: confira a conversa com o cliente antes de reenviar — nada foi reenviado sozinho.": "They stayed in sending for more than {minutos} minutes and went back to draft, keeping their number. The message may have gone out: check the conversation with the customer before sending again — nothing was resent on its own.",
   "Não foi possível liberar a leitura de grupos.": "Could not allow reading groups.",
   "Pacientes, recursos da clínica e consultas particulares.": "Patients, clinic resources and private appointments.",
   "Agenda principal: Feegow": "Main calendar: Feegow",
@@ -7426,7 +7428,7 @@
   "telefone não reconhecido (": "unrecognized phone number (",
   " — o negócio entrou sem contato": " — the deal was created without a contact",
   "O limite diário de envios do número foi atingido": "The number reached its daily sending limit",
-  "Há lembretes e mensagens automáticas que não saíram agora. Se o horário importa, avise o cliente por outro meio.": "Some reminders and automated messages did not go out now. If timing matters, tell the customer another way.",
+  "Há lembretes e mensagens automáticas que não saíram agora. Se o horário importa, avise o cliente por outro meio. Se o número já é usado há mais tempo do que o CRM sabe, indique a data em Conexões › Proteção de envio, no campo “Este número é usado desde”.": "Some reminders and automated messages did not go out now. If timing matters, tell the customer another way. If the number has been in use for longer than the CRM knows, set the date in Connections › Send protection, in the field “This number has been in use since”.",
   "o e-mail já é de outro contato: a ficha foi criada sem ele": "the e-mail already belongs to another contact: the record was created without it",
   "Possível pedido para parar de receber mensagens": "Possible request to stop receiving messages",
   "Os envios automáticos e de campanha para este contato estão suspensos. Leia a conversa: bloqueie o contato ou resolva este aviso para liberar os envios.": "Automated and campaign sends to this contact are on hold. Read the conversation: block the contact, or resolve this notice to release the sends.",

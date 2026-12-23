@@ -108,11 +108,8 @@ function finalDoNumero(numero: string): string {
  *     degrau;
  *  3. a auditoria `channel.numero_trocado` — quem trocou o aparelho e quando.
  *
- * `update` e não `upsert`: sem linha de knobs o controle de ritmo já lê idade 0
- * ("sem linha = ainda aquecendo", o lado seguro) e criar a linha aqui teria um
- * efeito colateral fora deste assunto — `channel_knobs` com linha impede o
- * hard delete do canal (`loadDeletionImpact`), e um canal ainda sem histórico
- * passaria a ser arquivado em vez de apagado.
+ * `upsert`: without a settings row the pacing reads the channel's creation date, and the
+ * new chip would inherit the age of an old channel.
  *
  * Devolve `falhou` quando alguma escrita deu erro, para quem chamou registrar no
  * log. Não lança: o número já está trocado e a resposta da rota não pode virar
@@ -126,9 +123,15 @@ export async function reiniciarAquecimentoNaTroca(
   // anterior — o defeito inteiro cabe nesta linha.
   const { error: erroDosKnobs } = await admin
     .from("channel_knobs")
-    .update({ number_activated_at: troca.agora, updated_at: troca.agora })
-    .eq("organization_id", troca.organizationId)
-    .eq("channel_session_id", troca.channelSessionId);
+    .upsert(
+      {
+        organization_id: troca.organizationId,
+        channel_session_id: troca.channelSessionId,
+        number_activated_at: troca.agora,
+        updated_at: troca.agora,
+      },
+      { onConflict: "organization_id,channel_session_id" },
+    );
   if (erroDosKnobs) {
     logger.warn("[canal] troca de número: a idade do número novo não voltou a zero", {
       channel_session_id: troca.channelSessionId,

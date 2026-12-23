@@ -1,4 +1,6 @@
 {
+  "O envio pode ter saído: confira a conversa com o cliente antes de reenviar.": "L'envoi est peut-être parti : vérifiez la conversation avec le client avant de renvoyer.",
+  "Ficaram mais de {minutos} minutos em envio e voltaram a rascunho, com o número mantido. O envio pode ter saído: confira a conversa com o cliente antes de reenviar — nada foi reenviado sozinho.": "Elles sont restées plus de {minutos} minutes en cours d'envoi et sont revenues en brouillon, avec leur numéro. L'envoi est peut-être parti : vérifiez la conversation avec le client avant de renvoyer — rien n'a été renvoyé automatiquement.",
   " (ou `crm_reschedule_appointment`, para remarcação)": " (ou `crm_reschedule_appointment`, pour un report)",
   " (personalizada)": " (personnalisée)",
   " (publicada como v": " (publiée en v",
@@ -21,7 +23,7 @@
   " — não publicado": " — non publié",
   " — o negócio entrou sem contato": " — l'affaire est arrivée sans contact",
   "O limite diário de envios do número foi atingido": "Le numéro a atteint sa limite d'envois quotidienne",
-  "Há lembretes e mensagens automáticas que não saíram agora. Se o horário importa, avise o cliente por outro meio.": "Des rappels et des messages automatiques ne sont pas partis pour le moment. Si l'heure compte, prévenez le client autrement.",
+  "Há lembretes e mensagens automáticas que não saíram agora. Se o horário importa, avise o cliente por outro meio. Se o número já é usado há mais tempo do que o CRM sabe, indique a data em Conexões › Proteção de envio, no campo “Este número é usado desde”.": "Des rappels et des messages automatiques ne sont pas partis pour le moment. Si l'heure compte, prévenez le client autrement. Si le numéro est utilisé depuis plus longtemps que ce que sait le CRM, indiquez la date dans Connexions › Protection des envois, au champ « Ce numéro est utilisé depuis ».",
   "o e-mail já é de outro contato: a ficha foi criada sem ele": "l'e-mail appartient déjà à un autre contact : la fiche a été créée sans lui",
   "Possível pedido para parar de receber mensagens": "Demande possible d'arrêt des messages",
   "Os envios automáticos e de campanha para este contato estão suspensos. Leia a conversa: bloqueie o contato ou resolva este aviso para liberar os envios.": "Les envois automatiques et de campagne vers ce contact sont suspendus. Lisez la conversation : bloquez le contact ou résolvez cet avis pour reprendre les envois.",

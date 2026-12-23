@@ -453,9 +453,11 @@ export function knobsView(
   row: ChannelKnobsRow | null,
   agora: Date = new Date(),
   fusoDaOrg?: string | null,
+  /** `channel_sessions.created_at`: the age of a number without a declared date. */
+  canalCriadoEm?: string | null,
 ) {
   const efetivo = effectiveKnobs(row, fusoDaOrg);
-  const dias = idadeEmDias(row, agora);
+  const dias = idadeEmDias({ number_activated_at: row?.number_activated_at ?? canalCriadoEm }, agora);
   return {
     effective: efetivo,
     overrides: row,

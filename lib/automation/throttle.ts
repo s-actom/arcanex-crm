@@ -71,9 +71,7 @@ export async function checkDailyLimit(
   const limites = {
     agora,
     estado,
-    // Warm-up only for a number whose activation date is known; the number's own
-    // daily limit always applies.
-    warmupDailyCaps: estado.numberActivatedAt ? knobs.warmupDailyCaps : [],
+    warmupDailyCaps: knobs.warmupDailyCaps,
     crmDailyLimit: linha?.daily_message_limit ?? null,
   };
   let decisao = decidirEspacamento({ ...limites, throttleMs: 0, jitterMaxMs: 0, timezone: knobs.timezone });

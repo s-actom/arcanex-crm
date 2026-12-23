@@ -108249,3 +108249,8 @@ begin
   revoke select on public.catalog_products from authenticated;
   execute format('grant select (%s) on public.catalog_products to authenticated', colunas);
 end $$;
+
+-- ---- envio: a number without a declared date (migration 9809) ----
+-- Mirror of supabase/migrations/20261223090400_9809_number_activation_date_is_optional.sql.
+alter table public.channel_knobs alter column number_activated_at drop not null;
+alter table public.channel_knobs alter column number_activated_at drop default;

@@ -33,7 +33,7 @@ export async function avisarTetoDiario(
       severity: "warn",
       title: traduzir("O limite diário de envios do número foi atingido", idioma),
       body: traduzir(
-        "Há lembretes e mensagens automáticas que não saíram agora. Se o horário importa, avise o cliente por outro meio.",
+        "Há lembretes e mensagens automáticas que não saíram agora. Se o horário importa, avise o cliente por outro meio. Se o número já é usado há mais tempo do que o CRM sabe, indique a data em Conexões › Proteção de envio, no campo “Este número é usado desde”.",
         idioma,
       ),
       ref_kind: "channel_session",
