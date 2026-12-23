@@ -18120,5 +18120,6 @@
   "Só uma etapa que não é de fechamento nem de perda pode manter o negócio ganho.": "Only a stage that is neither the closing nor the lost one can keep a deal won.",
   "O negócio tem um valor mensal em outra moeda ({moeda}), por isso o valor dele não mudou. Se a proposta vale, atualize o negócio à mão.": "The deal has a monthly value in another currency ({moeda}), so its value did not change. If the proposal stands, update the deal by hand.",
   "Correção automática numa atualização": "Automatic correction during an update",
-  "Serviço indisponível. Tente de novo em instantes.": "Service unavailable. Try again shortly."
+  "Serviço indisponível. Tente de novo em instantes.": "Service unavailable. Try again shortly.",
+  "A venda está ganha: uma automação só a move para uma etapa de ganho ou de pós-venda.": "The sale is won: an automation only moves it to a won or after-sales stage."
 }

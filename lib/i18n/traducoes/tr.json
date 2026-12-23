@@ -11779,5 +11779,6 @@
   "Só uma etapa que não é de fechamento nem de perda pode manter o negócio ganho.": "Yalnızca kapanış veya kayıp aşaması olmayan bir aşama fırsatı kazanılmış tutabilir.",
   "O negócio tem um valor mensal em outra moeda ({moeda}), por isso o valor dele não mudou. Se a proposta vale, atualize o negócio à mão.": "Fırsatın başka bir para biriminde ({moeda}) aylık değeri var, bu yüzden değeri değişmedi. Teklif geçerliyse fırsatı elle güncelleyin.",
   "Correção automática numa atualização": "Güncelleme sırasında otomatik düzeltme",
-  "Serviço indisponível. Tente de novo em instantes.": "Hizmet kullanılamıyor. Birazdan tekrar deneyin."
+  "Serviço indisponível. Tente de novo em instantes.": "Hizmet kullanılamıyor. Birazdan tekrar deneyin.",
+  "A venda está ganha: uma automação só a move para uma etapa de ganho ou de pós-venda.": "Satış kazanıldı: otomasyon onu yalnızca kazanım veya satış sonrası aşamasına taşır."
 }

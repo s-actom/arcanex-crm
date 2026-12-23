@@ -542,5 +542,6 @@
   "Só uma etapa que não é de fechamento nem de perda pode manter o negócio ganho.": "Só uma etapa que não é de fecho nem de perda pode manter o negócio ganho.",
   "O negócio tem um valor mensal em outra moeda ({moeda}), por isso o valor dele não mudou. Se a proposta vale, atualize o negócio à mão.": "O negócio tem um valor mensal noutra moeda ({moeda}), por isso o valor dele não mudou. Se a proposta se mantém, atualize o negócio à mão.",
   "Correção automática numa atualização": "Correção automática numa atualização",
-  "Serviço indisponível. Tente de novo em instantes.": "Serviço indisponível. Tente de novo dentro de instantes."
+  "Serviço indisponível. Tente de novo em instantes.": "Serviço indisponível. Tente de novo dentro de instantes.",
+  "A venda está ganha: uma automação só a move para uma etapa de ganho ou de pós-venda.": "A venda está ganha: uma automatização só a move para uma etapa de ganho ou de pós-venda."
 }

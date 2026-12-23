@@ -16996,6 +16996,9 @@ export const DICIONARIO: Traducoes = {
     {
       es: "Este embudo no reabre negocios cerrados. Retomar crea un negocio nuevo con el mismo contacto, copiando campos y etiquetas, y guarda el vínculo con este — el negocio original queda intacto, con su motivo.",
     },
+  "A venda está ganha: uma automação só a move para uma etapa de ganho ou de pós-venda.": {
+    es: "La venta está ganada: una automatización solo la mueve a una etapa de ganada o de posventa.",
+  },
   "Este funil retoma como novo negócio: mover um negócio encerrado para uma etapa aberta não o reabre. Use POST /api/v1/leads/{id}/retomar para criar a nova tentativa.":
     {
       es: "Este embudo retoma como negocio nuevo: mover un negocio cerrado a una etapa abierta no lo reabre. Usa POST /api/v1/leads/{id}/retomar para crear el nuevo intento.",

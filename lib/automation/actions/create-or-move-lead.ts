@@ -364,10 +364,17 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
       // ganhava um negócio novo a cada vez que a regra rodava (#958). O negócio
       // procurado é o ABERTO no funil de destino — negócio de outro funil segue
       // fora, pela mesma regra que recusa mover entre funis.
+      const { data: destino, error: destinoErr } = await ctx.admin
+        .from("crm_stages")
+        .select("keeps_won")
+        .eq("organization_id", ctx.organizationId)
+        .eq("id", stageId)
+        .maybeSingle();
+      if (destinoErr) throw destinoErr;
       const existente = await negocioAbertoDoContato(ctx.admin, ctx.organizationId, contact.id, pipelineId, {
         propagarErro: true,
-        // A rule never reopens or moves a won sale.
-        somenteAbertos: true,
+        // A won order only advances between post-sale columns; anywhere else it is not a candidate.
+        somenteAbertos: (destino as { keeps_won?: boolean | null } | null)?.keeps_won !== true,
       });
       if (existente) {
         if (deCaso && existente.stage_id === stageId) {

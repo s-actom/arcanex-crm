@@ -93,6 +93,7 @@ async function cardPelaReserva(admin: SupabaseClient, orgId: string, reservaId: 
 }
 
 interface CardGravado {
+  status?: string;
   id: string;
   stage_id: string | null;
   pipeline_id: string | null;
@@ -101,7 +102,7 @@ interface CardGravado {
 async function lerCard(admin: SupabaseClient, orgId: string, leadId: string): Promise<CardGravado | null> {
   const { data } = await admin
     .from("crm_leads")
-    .select("id, stage_id, pipeline_id")
+    .select("id, stage_id, pipeline_id, status")
     .eq("organization_id", orgId)
     .eq("id", leadId)
     .maybeSingle();
@@ -206,15 +207,18 @@ export async function garantirNegocioDaReserva(
     if (!etapaId || card.pipeline_id !== funilId || card.stage_id === etapaId) return card.id;
 
     const motivo = MOTIVO_DA_PERDA_DO_STATUS[reserva.status];
+    // The booking changed at its source (a cancellation): that may take a won sale out of the sale.
+    const fato = card.status === "won" ? { fatoExterno: true } : {};
     try {
       await moveLeadHandler(admin, ctx, card.id, {
         to_stage_id: etapaId,
+        ...fato,
         ...(motivo ? { lost_reason: motivo } : {}),
       });
     } catch (erro) {
       const deFabrica = MOTIVO_DE_FABRICA_DO_STATUS[reserva.status];
       if (!deFabrica) throw erro;
-      await moveLeadHandler(admin, ctx, card.id, { to_stage_id: etapaId, lost_reason: deFabrica });
+      await moveLeadHandler(admin, ctx, card.id, { to_stage_id: etapaId, ...fato, lost_reason: deFabrica });
     }
     return card.id;
   } catch (erro) {
