@@ -47,7 +47,7 @@ import {
   ValorDaCondicaoDoContato,
   valorDaCondicaoNaTela,
 } from "@/app/app/webhooks/_components/CondicaoDoContato";
-import { CURATED_FIELDS, OP_LABELS, type CuratedField, type Op } from "@/app/app/webhooks/_components/RuleEditor";
+import { CURATED_FIELDS, camposOferecidos, OP_LABELS, type CuratedField, type Op } from "@/app/app/webhooks/_components/RuleEditor";
 import { FunilDaCondicao, HotelDaCondicao } from "@/app/app/webhooks/_components/ValoresDeCondicao";
 import {
   ACTION_LABELS,
@@ -324,6 +324,7 @@ export function PainelDasCondicoes({
   onLinhas: (linhas: LinhaDeCondicao[]) => void;
 }) {
   const t = useT();
+  const capacidadesLigadas = useCapacidadesLigadas();
   const { data: funisRes } = usePipelines();
   const padrao = funisRes?.data?.find((p) => p.is_default) ?? funisRes?.data?.[0] ?? null;
   const { data: quadro } = usePipelineStages(padrao?.id ?? null);
@@ -331,7 +332,10 @@ export function PainelDasCondicoes({
   // As condições do contato (#3814) valem em qualquer gatilho: entram depois
   // das do evento, e não na tabela de cada um.
   const campos: CuratedField[] = evento
-    ? [...(CURATED_FIELDS[evento as TriggerEvent] ?? []), ...CONDICOES_DO_CONTATO]
+    ? [
+        ...camposOferecidos(CURATED_FIELDS[evento as TriggerEvent] ?? [], capacidadesLigadas ?? [], dados.linhas.map((l) => l.field)),
+        ...CONDICOES_DO_CONTATO,
+      ]
     : [];
   const linhas = dados.linhas;
   const grupoPreservado = dados.grupoPreservado;

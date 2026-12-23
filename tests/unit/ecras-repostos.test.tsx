@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -35,5 +37,12 @@ describe("contact photo actions (ECRA-P9)", () => {
     const botao = screen.getByRole("button", { name: "Atualizar foto do WhatsApp" });
     expect(botao).toHaveAttribute("title", "Atualizar foto do WhatsApp");
     expect(screen.getByText("Atualizar foto do WhatsApp").className).toContain("max-sm:sr-only");
+  });
+});
+
+describe("the visual editor offers the same condition fields as the form (E07)", () => {
+  it("filters its list through `camposOferecidos`", () => {
+    const painel = readFileSync("app/app/webhooks/automacoes/[id]/_components/PainelDaCaixa.tsx", "utf8");
+    expect(painel).toContain("camposOferecidos(CURATED_FIELDS[evento as TriggerEvent] ?? []");
   });
 });
