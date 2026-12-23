@@ -259,7 +259,9 @@ function divergenciasDeAlcance(): string[] {
             ? UNIVERSO_CONTATOS
             : `(values ('${ORG_A}'::uuid, 'propria'), ('${ORG_B}'::uuid, 'alheia')) v(${coluna}, ponto)`
         };`;
-    const linhas = dados(`set role authenticated;\n${PAPEIS.map(consulta).join("\n")}`);
+    // This comparison re-runs the policy TEXT as the session role, which looks names up again; the stored policy does
+    // not. The contact read policy calls a helper in `private` (9834), so the usage is lent for this query only.
+    const linhas = dados(`begin;\ngrant usage on schema private to authenticated;\nset local role authenticated;\n${PAPEIS.map(consulta).join("\n")}\nrollback;`);
     for (const linha of linhas) {
       const [papel, org, ponto, leituraViva, leituraAntiga, i2, u2, d2, escritaAntiga] = linha.split("|");
       if (leituraViva !== leituraAntiga) {
