@@ -230,14 +230,22 @@ describe("dead turn on a real database", () => {
 
   it("a handover and a sweep at the same time tell the customer once", async () => {
     await cliente(1);
-    const job = await turno(1);
-    await mata(job);
+    await mata(await turno(1));
+    // Another job of the same conversation, still running its own handover.
+    const outro = await turno(1);
+    await pool.query("update job_queue set status = 'done' where id = $1", [outro]);
     avisarLead.mockClear();
+    // A real send takes a while: that is the window in which both would tell the customer.
+    avisarLead.mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 200));
+      return { avisado: true as const };
+    });
     const alvo = { organizationId: ORG, contactId: contato(1), conversationId: conversa(1) };
-    const direto = () => m.passagem.passarConversaPorFalha(pool, alvo, log, { causa: "sem_resposta", jobId: job, casoCobre: true });
-    await Promise.all([varre(), direto(), direto()]);
+    const direto = () => m.passagem.passarConversaPorFalha(pool, alvo, log, { causa: "sem_resposta", jobId: outro, casoCobre: true });
+    await Promise.all([varre(), direto()]);
     expect(avisarLead).toHaveBeenCalledTimes(1);
     expect((await estado(1)).passagens).toBe(1);
+    avisarLead.mockImplementation(async () => ({ avisado: true as const }));
   });
 
   it("the team is told which follow-up was switched off, and the sweep pauses between customers", async () => {

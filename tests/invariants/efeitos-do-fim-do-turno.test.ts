@@ -1194,10 +1194,10 @@ const casos = () =>
     "select id, title, source, status from agent_cases where organization_id = $1 order by created_at",
   );
 /** O teto por conversa é 1 e a IA já respondeu: a próxima resposta é vetada, e o veto manda parar. */
-async function tetoDeRespostasAtingido(conversa: string, sessao: string): Promise<void> {
+async function tetoDeRespostasAtingido(conversa: string, sessao: string, silenciarMinutos = 0): Promise<void> {
   await pool.query("update organizations set settings = $2::jsonb where id = $1", [
     ORG,
-    JSON.stringify({ anti_ban: { teto_de_respostas: { por_conversa: 1, janela_minutos: 60, silenciar_minutos: 0 } } }),
+    JSON.stringify({ anti_ban: { teto_de_respostas: { por_conversa: 1, janela_minutos: 60, silenciar_minutos: silenciarMinutos } } }),
   ]);
   await pool.query(
     `insert into messages (id, organization_id, conversation_id, channel_session_id, contact_id,
@@ -1981,7 +1981,8 @@ describe("how a reply turn leaves the customer", () => {
   });
 
   it("the reply limit hands the conversation to a person and tells the customer once", async () => {
-    await tetoDeRespostasAtingido(CONV, SESSION);
+    // The default pauses the conversation for an hour; the pause is not a person having it.
+    await tetoDeRespostasAtingido(CONV, SESSION, 60);
     const { erro } = await responder({ passos: [enviar(), texto("ok")] });
     expect(erro).toBeNull();
     expect(await passou(CONV)).toBe(true);
@@ -2022,7 +2023,7 @@ describe("how a reply turn leaves the customer", () => {
     await pool.query("update ai_agents set config = coalesce(config, '{}'::jsonb) || '{\"knowledge_mode\":\"leitura_direta\"}'::jsonb where id = $1", [AGENT_COM_CASOS]);
     try {
       await responder({ comCasos: true, passos: [chamar("ler_documento", { source_id: MATERIAL }), enviar(), texto("ok")] });
-      expect(resultados()).toContain("<material_nao_confiavel>");
+      expect(resultados().match(/<\/material_nao_confiavel>/g)).toHaveLength(2); // once in the notice, once closing the block
     } finally {
       await pool.query("update ai_agents set config = config - 'knowledge_mode' where id = $1", [AGENT_COM_CASOS]);
     }
