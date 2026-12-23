@@ -27,6 +27,8 @@ export const TEXTOS_DO_MOTOR_GRAVADO = {
   "O canal recusou o envio": { es: "El canal rechazó el envío" },
   "A IA terminou sem enviar resposta": { es: "La IA terminó sin enviar respuesta" },
   "O atendimento automático falhou": { es: "La atención automática falló" },
+  "A conversa passou do limite de respostas automáticas": { es: "La conversación superó el límite de respuestas automáticas" },
+  "Retorno automático desligado; estava marcado para {quando}.": { es: "Seguimiento automático desactivado; estaba programado para {quando}." },
   "A voz usa o modelo {modelo}, que o fornecedor desliga em {data}": { es: "La voz usa el modelo {modelo}, que el proveedor desactiva el {data}" },
   "A partir dessa data as chamadas passam a usar {substituto}. Confirme o modelo em IA, Agentes, aba Voz, e faça uma chamada de teste.": { es: "A partir de esa fecha las llamadas usarán {substituto}. Revise el modelo en IA, Agentes, pestaña Voz, y haga una llamada de prueba." },
   "Uma chamada terminou: o fornecedor recusou a configuração da voz": { es: "Una llamada terminó: el proveedor rechazó la configuración de voz" },

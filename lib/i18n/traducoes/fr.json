@@ -17957,6 +17957,8 @@
   "O canal recusou o envio": "Le canal a refusé l'envoi",
   "A IA terminou sem enviar resposta": "L'IA a terminé sans envoyer de réponse",
   "O atendimento automático falhou": "Le service automatique a échoué",
+  "A conversa passou do limite de respostas automáticas": "La conversation a dépassé la limite de réponses automatiques",
+  "Retorno automático desligado; estava marcado para {quando}.": "Relance automatique désactivée ; elle était prévue pour {quando}.",
   "A voz usa o modelo {modelo}, que o fornecedor desliga em {data}": "La voix utilise le modèle {modelo}, que le fournisseur désactive le {data}",
   "A partir dessa data as chamadas passam a usar {substituto}. Confirme o modelo em IA, Agentes, aba Voz, e faça uma chamada de teste.": "À partir de cette date, les appels utiliseront {substituto}. Vérifiez le modèle dans IA, Agents, onglet Voix, et passez un appel d'essai.",
   "Uma chamada terminou: o fornecedor recusou a configuração da voz": "Un appel s'est terminé : le fournisseur a refusé la configuration vocale",

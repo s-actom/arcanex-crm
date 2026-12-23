@@ -176,6 +176,8 @@ export interface AvisoDeEscalacaoOpts {
    * valendo num caminho e não no outro — o defeito que este campo evita.
    * Ausente = o padrão do produto (`TETO_DE_RESPOSTAS_PADRAO`).
    */
+  /** The one notice of a conversation going to a person after a failure: the reply limit does not hold it. */
+  semTetoDeRespostas?: boolean;
   tetoDeRespostasBase?: Partial<TetoDeRespostasKnobs> | null;
   disclosureMode?: 'inject' | 'veto';
   sleep?: (ms: number) => Promise<void>;
@@ -262,7 +264,9 @@ export async function avisarLeadDaEscalacao(
     // resposta a quem escreveu agora, e retomada não é resposta. Corpo do modelo
     // já traz o seu nas `travas` (#5530) — não se resolve duas vezes o mesmo.
     const tetoDoAviso =
-      opts.origem !== 'disparo' && opts.corpo?.travas.tetoDeRespostas === undefined
+      !opts.semTetoDeRespostas &&
+      opts.origem !== 'disparo' &&
+      opts.corpo?.travas.tetoDeRespostas === undefined
         ? await resolverTetoDeRespostasDaOrganizacao(pool, {
             organizationId: ids.tenantId,
             base: opts.tetoDeRespostasBase ?? null,

@@ -115,7 +115,8 @@ async function mata(jobId: string, erro = "provider timeout"): Promise<void> {
   await m.queue.failJob(pool, jobId, "w", new Error(erro));
 }
 
-const varre = () => m.passagem.passarFalhasDaIaParaPessoa(pool, log);
+const pausas: number[] = [];
+const varre = () => m.passagem.passarFalhasDaIaParaPessoa(pool, log, async (ms) => void pausas.push(ms));
 
 async function estado(n: number) {
   const { rows } = await pool.query<{ silenciada: boolean; avisos: number; passagens: number }>(
@@ -159,12 +160,104 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  for (const tabela of ["agent_inbox_items", "passagens_de_atendimento", "job_queue", "agent_cases", "messages", "conversations", "contacts"]) {
+  for (const tabela of ["cron_jobs", "agent_inbox_items", "passagens_de_atendimento", "job_queue", "agent_cases", "messages", "conversations", "contacts"]) {
     await pool.query(`delete from ${tabela} where organization_id = $1`, [ORG]);
   }
 });
 
 describe("dead turn on a real database", () => {
+  const diz = async (n: number, body: string, type = "text") => {
+    const msg = await mensagem(n, "inbound", "delivered");
+    await pool.query("update messages set body = $2, type = $3 where id = $1", [msg, body, type]);
+  };
+  const casoAberto = (n: number) =>
+    pool.query(
+      `insert into agent_cases (organization_id, conversation_id, title, summary, blocker) values ($1,$2,'t','s','b')`,
+      [ORG, conversa(n)],
+    );
+
+  it("a thank-you after a question whose only answer came from the turn that died calls a person", async () => {
+    await cliente(1);
+    const job = await turno(1);
+    await envioDoTurno(1, job);
+    await diz(1, "Obrigado!");
+    await mata(job);
+    await varre();
+    expect((await estado(1)).silenciada).toBe(true);
+  });
+
+  it("a photo captioned thank you is not a thank-you", async () => {
+    await cliente(1);
+    await mensagem(1, "outbound", "sent", "crm");
+    await diz(1, "obrigado", "image");
+    await mata(await turno(1));
+    await varre();
+    expect((await estado(1)).silenciada).toBe(true);
+  });
+
+  it("an open case older than the message does not cover it; one opened after does", async () => {
+    await cliente(1);
+    await casoAberto(1);
+    await diz(1, "E o preço?");
+    await mata(await turno(1));
+    await varre();
+    expect((await estado(1)).silenciada).toBe(true);
+
+    await cliente(2);
+    await casoAberto(2);
+    await mata(await turno(2));
+    await varre();
+    expect((await estado(2)).silenciada).toBe(false);
+  });
+
+  it("an outage absorbs the loose critical notices of the mute turns too", async () => {
+    for (let n = 1; n <= 12; n += 1) {
+      await cliente(n);
+      await pool.query(
+        `insert into agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, ref_id)
+         values ($1,'other','critical','A correção automática da IA também falhou — nenhuma mensagem saiu','x','conversation',$2)`,
+        [ORG, conversa(n)],
+      );
+      await mata(await turno(n));
+    }
+    await varre();
+    const { rows } = await pool.query<{ n: number }>(
+      "select count(*)::int as n from agent_inbox_items where organization_id = $1 and kind = 'other' and status = 'open'",
+      [ORG],
+    );
+    expect(rows[0]!.n).toBe(0);
+  });
+
+  it("a handover and a sweep at the same time tell the customer once", async () => {
+    await cliente(1);
+    const job = await turno(1);
+    await mata(job);
+    avisarLead.mockClear();
+    const alvo = { organizationId: ORG, contactId: contato(1), conversationId: conversa(1) };
+    const direto = () => m.passagem.passarConversaPorFalha(pool, alvo, log, { causa: "sem_resposta", jobId: job, casoCobre: true });
+    await Promise.all([varre(), direto(), direto()]);
+    expect(avisarLead).toHaveBeenCalledTimes(1);
+    expect((await estado(1)).passagens).toBe(1);
+  });
+
+  it("the team is told which follow-up was switched off, and the sweep pauses between customers", async () => {
+    await cliente(1);
+    await pool.query(
+      `insert into cron_jobs (organization_id, contact_id, kind, job_kind, payload, next_run_at, tz)
+       values ($1,$2,'at','followup_turn','{}','2030-03-05T10:00:00Z','UTC')`,
+      [ORG, contato(1)],
+    );
+    await mata(await turno(1));
+    pausas.length = 0;
+    await varre();
+    const { rows } = await pool.query<{ body: string }>(
+      "select body from agent_inbox_items where organization_id = $1 and kind = 'handoff'",
+      [ORG],
+    );
+    expect(rows[0]!.body).toContain("05/03/2030");
+    expect(pausas).toEqual([1000]);
+  });
+
   it.each(["failed", "queued"])("a %s message is not an answer: the conversation is handed over once", async (status) => {
     await cliente(1);
     await mensagem(1, "outbound", status);

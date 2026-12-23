@@ -251,7 +251,8 @@ export async function startWorker(
   if (bootReap.revived + bootReap.dead + bootReap.concluidos > 0) {
     log.warn("órfãos soltos no boot", bootReap);
   }
-  await passarFalhasDaIaParaPessoa(pool, log);
+  // Not awaited: a backlog after an outage must not delay the start of the worker.
+  void passarFalhasDaIaParaPessoa(pool, log);
   await avisarModelosDeVozComFim(pool).catch((err) => log.warn("voice model warning not written", { error: String(err) }));
 
   // O comportamento da INSTALAÇÃO entra no processo ANTES dos laços que

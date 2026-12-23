@@ -6270,6 +6270,8 @@
   "O canal recusou o envio": "渠道拒绝了发送",
   "A IA terminou sem enviar resposta": "AI 结束时未发送回复",
   "O atendimento automático falhou": "自动客服出现故障",
+  "A conversa passou do limite de respostas automáticas": "该会话超过了自动回复上限",
+  "Retorno automático desligado; estava marcado para {quando}.": "自动跟进已关闭；原定时间为 {quando}。",
   "A voz usa o modelo {modelo}, que o fornecedor desliga em {data}": "语音使用模型 {modelo}，供应商将于 {data} 停用该模型",
   "A partir dessa data as chamadas passam a usar {substituto}. Confirme o modelo em IA, Agentes, aba Voz, e faça uma chamada de teste.": "自该日期起，通话将使用 {substituto}。请在“AI、智能体、语音”标签页确认模型，并拨打一次测试电话。",
   "Uma chamada terminou: o fornecedor recusou a configuração da voz": "一通电话已结束：供应商拒绝了语音配置",

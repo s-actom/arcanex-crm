@@ -11789,6 +11789,8 @@
   "O canal recusou o envio": "Kanal gönderimi reddetti",
   "A IA terminou sem enviar resposta": "Yapay zekâ yanıt göndermeden bitirdi",
   "O atendimento automático falhou": "Otomatik hizmet başarısız oldu",
+  "A conversa passou do limite de respostas automáticas": "Görüşme otomatik yanıt sınırını aştı",
+  "Retorno automático desligado; estava marcado para {quando}.": "Otomatik geri dönüş kapatıldı; {quando} için planlanmıştı.",
   "A voz usa o modelo {modelo}, que o fornecedor desliga em {data}": "Ses, sağlayıcının {data} tarihinde kapatacağı {modelo} modelini kullanıyor",
   "A partir dessa data as chamadas passam a usar {substituto}. Confirme o modelo em IA, Agentes, aba Voz, e faça uma chamada de teste.": "Bu tarihten itibaren aramalar {substituto} kullanacak. Modeli Yapay Zekâ, Temsilciler, Ses sekmesinden kontrol edin ve bir deneme araması yapın.",
   "Uma chamada terminou: o fornecedor recusou a configuração da voz": "Bir arama sona erdi: sağlayıcı ses yapılandırmasını reddetti",

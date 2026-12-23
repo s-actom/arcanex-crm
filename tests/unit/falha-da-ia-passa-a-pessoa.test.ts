@@ -28,6 +28,8 @@ function banco(estado: Record<string, unknown> = {}, jobs = [job]) {
   const feitos = new Set<string>();
   const query = vi.fn(async (sql: string, v: unknown[] = []) => {
     if (sql.includes("pg_try_advisory_lock")) return { rows: [{ ok: true }] };
+    // The claim that keeps one handover per conversation at a time.
+    if (sql.includes("'{passagem_por_falha}'")) return { rows: [], rowCount: 1 };
     if (sql.includes("where status = 'dead'")) return { rows: jobs.filter((j) => !feitos.has(j.id)) };
     if (sql.startsWith("update job_queue") && String(v[2]).includes('"handoff_por_falha"')) feitos.add(v[1] as string);
     // "Answered" is its own query since it has to look at which job sent what.

@@ -393,6 +393,7 @@ import {
 // rastro do turno moram em `./envio/`: a decisão é pura e testável sem banco, e
 // o turno só entrega o estado dele.
 import { avisarEquipePeloVeto, avisosDoVeto } from './envio/aviso-do-veto';
+import { CODIGO_DO_TETO_DE_RESPOSTAS } from './teto-de-respostas';
 // ── Recorte 3 do #636 ────────────────────────────────────────────────────────
 // O rastro encadeia turno → decisão → envio em memória (sem consulta nova);
 // quem persiste continua sendo `before_send_traces`/`agent_turn_traces`.
@@ -422,7 +423,7 @@ import { vetoReason } from '@/lib/leads/veto-activity';
 import { corposEnviadosDesdeUltimaInbound } from './memoria-envio';
 import { emitAgentActivityForContact } from '@/lib/leads/agent-activity';
 import { aplicaDestinoDaIntencao, funisDeProdutoDoRoteador } from './destino-da-intencao';
-import { nadaAResponder, passarConversaPorFalha } from './passagem-por-falha';
+import { nadaAResponder, TITULOS_DO_TURNO_MUDO, passarConversaPorFalha } from './passagem-por-falha';
 import {
   JAILBREAK_ESCALATION_LEVEL,
   classifyJailbreak,
@@ -1295,7 +1296,10 @@ interface ContextoDaEscoltaDaIa {
    * então não gasta um token — o que aqui não é detalhe, é o único jeito de
    * ele existir: o motivo do desvio é justamente a IA que não responde.
    */
-  avisarLead: (motivo: AvisoDeEscalacaoOpts['motivo']) => Promise<DesfechoDoAviso>;
+  avisarLead: (
+    motivo: AvisoDeEscalacaoOpts['motivo'],
+    opcoes?: { semTetoDeRespostas: boolean },
+  ) => Promise<DesfechoDoAviso>;
   log: Logger;
 }
 
@@ -2494,6 +2498,8 @@ export interface AgentTurnInput {
       enviadas: () => number;
       dispensada: () => boolean;
       canalRecusou: () => boolean;
+      /** The conversation's reply limit refused the send. */
+      porLimite: () => boolean;
     };
   };
   /** monta a abertura APÓS o ritual de leitura (inbound vs. bloco temporal do follow-up). */
@@ -2969,7 +2975,7 @@ export async function runAgentTurn(
       // pagar por um adapter que só o caminho de erro usa. Sem `agentActorId` de
       // propósito — quando o teto estoura antes da primeira chamada, não houve
       // agente resolvido para creditar.
-      avisarLead: (motivo) =>
+      avisarLead: (motivo, opcoes) =>
         avisarLeadLendoOContato(
           pool,
           {
@@ -2986,6 +2992,7 @@ export async function runAgentTurn(
             // são a mesma história, e quem está do outro lado não leu nenhuma das
             // duas. Quem escolhe é a escolta que pegou o erro.
             motivo,
+            ...opcoes,
             channel: (deps.channel ?? ((p: pg.Pool) => new WahaChannelAdapter(p, deps.crmCfg)))(
               pool,
             ),
@@ -3017,11 +3024,15 @@ export async function runAgentTurn(
         { organizationId: job.organization_id, contactId: leadIdDoJob, conversationId: input.conversationId },
         logDaEscolta,
         {
-          causa: resposta.canalRecusou() ? 'envio_recusado' : 'sem_resposta',
+          causa: resposta.canalRecusou()
+            ? 'envio_recusado'
+            : resposta.porLimite()
+              ? 'teto_de_respostas'
+              : 'sem_resposta',
           jobId: job.id,
           casoCobre: job.kind === 'inbound_turn',
           // Same sender, gates and language as every other handover of a live turn.
-          avisarNoTurno: () => escoltaDoTurno.avisarLead('outro'),
+          avisarNoTurno: () => escoltaDoTurno.avisarLead('outro', { semTetoDeRespostas: true }),
         },
       );
     }
@@ -4688,6 +4699,9 @@ async function executarTurnoDoAgente(
   // Veto que manda PARAR (stop/LGPD): pedir a correção seria pedir ao modelo que
   // tente de novo o que a cadeia proíbe — ver `VETOS_IRREVOGAVEIS`.
   let vetoIrrevogavel = false;
+  // The reply limit stops the model, but the customer still goes to a person; other such vetoes do not.
+  let vetoPeloLimite = false;
+  let vetoQueCala = false;
   let passouParaAEquipe = false;
   // #5525 — A FALA DO MODELO QUE ANUNCIAVA A PASSAGEM E FOI VETADA POR NÃO VIR
   // ACOMPANHADA DA TOOL. O `casePromiseGate` veta a promessa que sairia sozinha
@@ -4993,8 +5007,9 @@ async function executarTurnoDoAgente(
         outcomes.filter((o) => o.kind === 'sent' || o.kind === 'already_sent' || o.kind === 'queued').length +
         (roteiroEnviou ? 1 : 0),
       dispensada: () =>
-        vetoIrrevogavel || turnoDescartado || passouParaAEquipe || capDeEnvioAtingido() || silencioEscolhido,
+        vetoQueCala || turnoDescartado || passouParaAEquipe || capDeEnvioAtingido() || silencioEscolhido,
       canalRecusou: () => falhaPermanenteNoTurno,
+      porLimite: () => vetoPeloLimite,
     };
   }
   // Citações acumuladas por buscas de conhecimento DESTE turno — anexadas à
@@ -5437,7 +5452,11 @@ async function executarTurnoDoAgente(
               familias: [],
             });
           }
-          if (VETOS_IRREVOGAVEIS.has(chain.code)) vetoIrrevogavel = true;
+          if (VETOS_IRREVOGAVEIS.has(chain.code)) {
+            vetoIrrevogavel = true;
+            if (chain.code === CODIGO_DO_TETO_DE_RESPOSTAS) vetoPeloLimite = true;
+            else vetoQueCala = true;
+          }
           return { ok: false, error: { code: chain.code, message: chain.message } };
         }
         const outcome = chain.outcome;
@@ -6598,7 +6617,11 @@ async function executarTurnoDoAgente(
                     : [],
               });
             }
-            if (VETOS_IRREVOGAVEIS.has(chain.code)) vetoIrrevogavel = true;
+            if (VETOS_IRREVOGAVEIS.has(chain.code)) {
+            vetoIrrevogavel = true;
+            if (chain.code === CODIGO_DO_TETO_DE_RESPOSTAS) vetoPeloLimite = true;
+            else vetoQueCala = true;
+          }
             // Erro de ENSINO pt-br (mesmo shape de get_lead_context/breaker): o
             // modelo o vê no turno seguinte. NÃO é exceção — não derruba o run.
             return { ok: false, error: { code: chain.code, message: chain.message } };
@@ -8402,6 +8425,13 @@ async function executarTurnoDoAgente(
       const tentativasAntesDaCorrecao = tentativasDeEnvio;
       const encerramentoSemResposta = criarEncerramentoSemResposta(
         () => tentativasDeEnvio - tentativasAntesDaCorrecao,
+        async () =>
+          !!preview ||
+          nadaAResponder(
+            pool,
+            { organizationId: tenantId, contactId: leadId, conversationId: input.conversationId },
+            { despedida: true },
+          ),
       );
       const ferramentasDaCorrecao = {
         ...tools,
@@ -8560,8 +8590,8 @@ async function executarTurnoDoAgente(
       // o caso sai em português, como sempre; o aviso, no idioma da organização.
       const textosDaFalha = (idioma: Idioma) => ({
         titulo: saidaTruncada
-          ? traduzir('Resposta do agente truncada — nenhuma mensagem saiu', idioma)
-          : traduzir('A correção automática da IA também falhou — nenhuma mensagem saiu', idioma),
+          ? traduzir(TITULOS_DO_TURNO_MUDO.truncada, idioma)
+          : traduzir(TITULOS_DO_TURNO_MUDO.semCorrecao, idioma),
         resumo: traduzir(
           'O cliente ficou sem resposta neste turno: a IA não entregou mensagem nenhuma e a correção automática não recuperou. Atendente precisa retomar a conversa e responder o cliente.',
           idioma,

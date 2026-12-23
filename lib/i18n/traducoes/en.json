@@ -18129,6 +18129,8 @@
   "O canal recusou o envio": "The channel refused the message",
   "A IA terminou sem enviar resposta": "The AI finished without sending a reply",
   "O atendimento automático falhou": "The automatic service failed",
+  "A conversa passou do limite de respostas automáticas": "The conversation went over the limit of automatic replies",
+  "Retorno automático desligado; estava marcado para {quando}.": "Automatic follow-up switched off; it was scheduled for {quando}.",
   "A voz usa o modelo {modelo}, que o fornecedor desliga em {data}": "Voice uses the model {modelo}, which the provider switches off on {data}",
   "A partir dessa data as chamadas passam a usar {substituto}. Confirme o modelo em IA, Agentes, aba Voz, e faça uma chamada de teste.": "From that date calls will use {substituto}. Check the model under AI, Agents, Voice tab, and make a test call.",
   "Uma chamada terminou: o fornecedor recusou a configuração da voz": "A call ended: the provider refused the voice configuration",

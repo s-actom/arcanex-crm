@@ -11,6 +11,7 @@ import type { LogFields, Logger } from "@/lib/agent-engine/obs/logger";
 import type * as Modulos from "@/lib/instalacao/modulos";
 import type * as Fronteira from "@/lib/atendimento/fronteira-server";
 import type { ChannelSendResult } from "@/lib/agent-engine/channel-adapter";
+import { LlmBudgetExceededError } from "@/lib/agent-engine/edge/llm/erro-do-provedor";
 import { recusasDoEnvio, type EnvioDoTurno } from "../helpers/recusas-do-envio";
 
 /**
@@ -1761,7 +1762,8 @@ describe("send_template: resposta obsoleta (#6124) e teto (#6127)", () => {
     await tetoDeRespostasAtingido(CONV_OFICIAL, SESSION_OFICIAL);
     await responder({ oficial: true, passos: [enviar(), modeloDeMensagem("Caio"), texto("ok")] });
     expect(resultados().match(/teto_de_respostas/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
-    expect(corpos).toEqual([]);
+    // Nothing the model wrote left: the reply limit hands over, with the one notice (seq 0).
+    expect(ordens).toEqual([0]);
   });
 });
 
@@ -1976,6 +1978,67 @@ describe("how a reply turn leaves the customer", () => {
     expect(erro).toBeNull();
     expect(await passou(CONV)).toBe(false);
     expect(await avisos()).toEqual([]);
+  });
+
+  it("the reply limit hands the conversation to a person and tells the customer once", async () => {
+    await tetoDeRespostasAtingido(CONV, SESSION);
+    const { erro } = await responder({ passos: [enviar(), texto("ok")] });
+    expect(erro).toBeNull();
+    expect(await passou(CONV)).toBe(true);
+    expect(ordens).toEqual([0]);
+  });
+
+  it("a veto and a silence declared in the correction still hand the conversation over", async () => {
+    await responder({
+      oficial: true,
+      passos: [dizer("Combinado, vou encaminhar para a equipe ainda hoje."), texto("ok"), chamar("finish_without_reply", { reason: "acknowledgement_only" }), texto("ok")],
+      semPassagem: true,
+    });
+    expect(await passou(CONV_SEM_PASSAGEM)).toBe(true);
+  });
+
+  it("\"conversation closed\" on a question is refused, and a model that stays silent loses the conversation", async () => {
+    const { erro } = await responder({
+      passos: [texto("solto"), chamar("finish_without_reply", { reason: "conversation_closed" }), texto("ok")],
+    });
+    expect(erro).toBeNull();
+    expect(resultados()).toContain("reply_needed");
+    expect(await passou(CONV)).toBe(true);
+    expect(ordens).toEqual([0]);
+  });
+
+  it("\"conversation closed\" after a goodbye stands", async () => {
+    const msg = await mensagemDoCliente("Obrigado, até amanhã!", CONV, SESSION);
+    await rodar(
+      "inbound_turn",
+      { conversation_id: CONV, contact_id: CONTACT, channel_session_id: SESSION, inbound_message_id: msg, crm_event_id: crypto.randomUUID() },
+      { passos: [texto("solto"), chamar("finish_without_reply", { reason: "conversation_closed" }), texto("ok")] },
+    );
+    expect(await passou(CONV)).toBe(false);
+    expect(await avisos()).toEqual([]);
+  });
+
+  it("a whole document read is delimited too", async () => {
+    await pool.query("update ai_agents set config = coalesce(config, '{}'::jsonb) || '{\"knowledge_mode\":\"leitura_direta\"}'::jsonb where id = $1", [AGENT_COM_CASOS]);
+    try {
+      await responder({ comCasos: true, passos: [chamar("ler_documento", { source_id: MATERIAL }), enviar(), texto("ok")] });
+      expect(resultados()).toContain("<material_nao_confiavel>");
+    } finally {
+      await pool.query("update ai_agents set config = config - 'knowledge_mode' where id = $1", [AGENT_COM_CASOS]);
+    }
+  });
+
+  it("an exhausted AI budget hands over and tells the customer once", async () => {
+    const { erro } = await responder({
+      passos: [
+        () => {
+          throw new LlmBudgetExceededError();
+        },
+      ],
+    });
+    expect(erro?.name).toBe("llm_budget_exceeded");
+    expect(await passou(CONV)).toBe(true);
+    expect(ordens).toEqual([0]);
   });
 
   it("hidden orders inside a knowledge document reach the model marked as untrusted", async () => {

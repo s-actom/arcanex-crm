@@ -24,8 +24,9 @@ import { cancelPendingCronsForLead } from '../cron/scheduler';
 import { insertInboxItem } from '../db/repository';
 import type { Logger } from '../obs/logger';
 import { fatosDaOrganizacao } from './fatos-da-organizacao';
-import { hasOpenCaseForContact, registrarRetornoNaoEnviado } from './human-cases';
+import { casoCobreAMensagem, registrarRetornoNaoEnviado } from './human-cases';
 import { performHumanHandoff } from './human-handoff';
+import { MOTIVO_DO_SILENCIO_PELO_TETO } from './teto-de-respostas';
 
 /** Counted from the death of the job: an upgrade must not reopen last month's failures. */
 const JANELA_DA_VARREDURA = '24 hours';
@@ -37,14 +38,24 @@ const JANELA_DA_FALHA_EM_MASSA = '10 minutes';
 const TITULO = 'A IA não conseguiu responder a um cliente — assuma a conversa';
 const TITULO_DO_CASO = 'A resposta da equipe a um caso não chegou ao cliente — responda pela conversa';
 const TITULO_EM_MASSA = 'A IA falhou em {n} conversas — estão na fila à espera de uma pessoa';
+/** The mute-turn notices of a reply turn. An outage absorbs them like its own. */
+export const TITULOS_DO_TURNO_MUDO = {
+  truncada: 'Resposta do agente truncada — nenhuma mensagem saiu',
+  semCorrecao: 'A correção automática da IA também falhou — nenhuma mensagem saiu',
+} as const;
+const RETORNO_DESLIGADO = 'Retorno automático desligado; estava marcado para {quando}.';
+/** A backlog after an outage is handed over at this pace, not as a burst of messages. */
+const PAUSA_ENTRE_PASSAGENS_MS = 1_000;
+const esperar = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** What makes two failures the same outage. A code, never the text of an error. */
-export type CausaDaFalha = 'envio_recusado' | 'sem_resposta' | 'turno_falhou';
+export type CausaDaFalha = 'envio_recusado' | 'sem_resposta' | 'turno_falhou' | 'teto_de_respostas';
 
 const NOME_DA_CAUSA: Record<CausaDaFalha, string> = {
   envio_recusado: 'O canal recusou o envio',
   sem_resposta: 'A IA terminou sem enviar resposta',
   turno_falhou: 'O atendimento automático falhou',
+  teto_de_respostas: 'A conversa passou do limite de respostas automáticas',
 };
 
 export interface ConversaComFalha {
@@ -67,14 +78,28 @@ export interface OpcoesDaPassagem {
   titulo?: string;
 }
 
-/** A message that only thanks asks for nothing. Anything else does, media included. */
-export function soAgradece(corpo: string | null): boolean {
+// Digits, "?" and any other symbol carry a request of their own.
+const SO_CORTESIA = /^[\p{L}\p{M}\s.,!;…'’\-。！，、🙏👍❤\uFE0F😊]*$/u;
+const AGRADECE = /^(obrigad[oa]|obg|valeu|grat[oa]|thanks|thank|thx|merci|gracias|🙏|teşekkürler|teşekkür|sağol|sağolun|(好的?|嗯)?(非常|太)?(谢谢|感谢|多谢)(你们?|您|啦|了)?)$/u;
+const DESPEDE = /^(tchau|adeus|abraços?|bye|goodbye|adiós|chau|再见|拜拜)$/u;
+const ENCHIMENTO = /^(you|muito|mto|ok|okay|beleza|blz|vocês|vc|so|much|very|beaucoup|muchas|çok|ederim|ederiz|好的|👍|❤|😊)$/u;
+
+function semPedido(corpo: string | null, despedidaConta: boolean): boolean {
   if (corpo === null) return false;
-  const palavras = corpo.toLowerCase().match(/[\p{L}]+|[🙏]/gu) ?? [];
-  const agradece = /^(obrigad[oa]|obg|valeu|grat[oa]|thanks|thank|thx|merci|gracias|🙏)$/u;
-  const enchimento = /^(you|muito|mto|ok|okay|beleza|blz|vocês|vc|pela|por|ajuda|atenção|so|much|very|beaucoup|muchas)$/u;
-  return palavras.some((p) => agradece.test(p)) && palavras.every((p) => agradece.test(p) || enchimento.test(p));
+  const texto = corpo
+    .toLowerCase()
+    .replace(/\u0307/g, '')
+    .replace(/sağ ol/g, 'sağol')
+    .replace(/até (logo|mais|amanhã)|au revoir|güle güle|hoşça kal/g, 'tchau')
+    .replace(/(pela|pela sua|por sua) (ajuda|atenção)|for your help|por tu ayuda/g, ' ');
+  if (!SO_CORTESIA.test(texto)) return false;
+  const palavras = texto.match(/[\p{L}\p{M}]+|[🙏👍❤😊]/gu) ?? [];
+  const encerra = (p: string) => AGRADECE.test(p) || (despedidaConta && DESPEDE.test(p));
+  return palavras.some(encerra) && palavras.every((p) => encerra(p) || ENCHIMENTO.test(p));
 }
+
+/** A message that only thanks asks for nothing. Anything else does. */
+export const soAgradece = (corpo: string | null): boolean => semPedido(corpo, false);
 
 /**
  * Hands the conversation to a person, warning the customer first, unless a person already has it,
@@ -87,6 +112,38 @@ export async function passarConversaPorFalha(
   log: Logger,
   opts: OpcoesDaPassagem,
 ): Promise<boolean> {
+  // One handover per conversation at a time, so the customer is told once. Claimed in the row and
+  // not with a lock, which would hold a pool connection across the whole handover. The same job
+  // takes its own claim back after a crash; anyone else waits for it to expire.
+  const dono = [alvo.organizationId, alvo.conversationId, opts.jobId];
+  const reserva = await pool.query(
+    `update conversations
+        set metadata = jsonb_set(coalesce(metadata, '{}'::jsonb), '{passagem_por_falha}',
+                                 jsonb_build_object('job', $3::text, 'em', now()))
+      where organization_id = $1 and id = $2
+        and (metadata->'passagem_por_falha' is null
+          or metadata->'passagem_por_falha'->>'job' = $3::text
+          or (metadata->'passagem_por_falha'->>'em')::timestamptz < now() - interval '5 minutes')`,
+    dono,
+  );
+  if (!reserva.rowCount) return false;
+  try {
+    return await passarReservada(pool, alvo, log, opts);
+  } finally {
+    await pool.query(
+      `update conversations set metadata = metadata - 'passagem_por_falha'
+        where organization_id = $1 and id = $2 and metadata->'passagem_por_falha'->>'job' = $3::text`,
+      dono,
+    );
+  }
+}
+
+async function passarReservada(
+  pool: pg.Pool,
+  alvo: ConversaComFalha,
+  log: Logger,
+  opts: OpcoesDaPassagem,
+): Promise<boolean> {
   const { rows } = await pool.query<{
     status: string;
     assigned_to_user_id: string | null;
@@ -94,8 +151,9 @@ export async function passarConversaPorFalha(
     force_human: boolean;
     channel_session_id: string | null;
     avisada: boolean;
+    last_handoff_reason: string | null;
   }>(
-    `select c.status, c.assigned_to_user_id, ct.force_human, c.channel_session_id,
+    `select c.status, c.assigned_to_user_id, ct.force_human, c.channel_session_id, c.last_handoff_reason,
             coalesce(c.bot_silenced_until > now(), false) as silenciada,
             exists (select 1 from agent_inbox_items i
                      where i.organization_id = c.organization_id and i.kind = 'handoff'
@@ -108,13 +166,22 @@ export async function passarConversaPorFalha(
   const c = rows[0];
   if (!c || c.assigned_to_user_id) return false;
   if (['resolved', 'closed', 'archived'].includes(c.status)) return false;
-  if (opts.retomar ? c.avisada : c.silenciada || c.force_human) return false;
+  // The reply limit pauses the conversation by itself; that pause is not a person having it.
+  const pausadaPeloLimite =
+    opts.causa === 'teto_de_respostas' && c.last_handoff_reason === MOTIVO_DO_SILENCIO_PELO_TETO;
+  if (opts.retomar ? c.avisada : (c.silenciada && !pausadaPeloLimite) || c.force_human) return false;
   if (opts.casoCobre) {
-    if (await hasOpenCaseForContact(pool, alvo.organizationId, alvo.conversationId)) return false;
-    if (await nadaAResponder(pool, alvo)) return false;
+    if (await casoCobreAMensagem(pool, alvo.organizationId, alvo.conversationId)) return false;
+    if (await nadaAResponder(pool, alvo, { jobId: opts.jobId })) return false;
   }
 
-  const idioma = (await fatosDaOrganizacao(pool, alvo.organizationId, log)).idioma;
+  const { idioma, fuso } = await fatosDaOrganizacao(pool, alvo.organizationId, log);
+  // Read before the handover, which disables them.
+  const { rows: retornos } = await pool.query<{ next_run_at: Date }>(
+    `select next_run_at from cron_jobs
+      where organization_id = $1 and contact_id = $2 and enabled order by next_run_at`,
+    [alvo.organizationId, alvo.contactId],
+  );
   const { rows: recentes } = await pool.query<{ n: number }>(
     `select count(distinct payload->>'conversa_passada')::int as n from job_queue
       where organization_id = $1 and payload->>'causa_da_falha' = $2
@@ -133,7 +200,12 @@ export async function passarConversaPorFalha(
         ? await opts.avisarNoTurno()
         : await avisarSemTurno(alvo, log);
 
-  const briefing = montarBriefingDaPassagem({ checkpoint: null, motivo: { codigo: 'falha_da_ia' }, idioma });
+  const base = montarBriefingDaPassagem({ checkpoint: null, motivo: { codigo: 'falha_da_ia' }, idioma });
+  const quando = retornos
+    .map((r) => r.next_run_at.toLocaleString(idioma, { timeZone: fuso, dateStyle: 'short', timeStyle: 'short' }))
+    .join(', ');
+  const desligado = quando ? preencher(traduzir(RETORNO_DESLIGADO, idioma), { quando }) : null;
+  const briefing = desligado ? { ...base, body: `${base.body}\n${desligado}` } : base;
   const passagem = { origem: 'runtime_nativo' as const, motivoCodigo: 'falha_da_ia' as const, briefing, idioma };
 
   if (emMassa) {
@@ -152,6 +224,14 @@ export async function passarConversaPorFalha(
         log,
       },
     );
+    // The inbox line is composed from the reason alone; the follow-up is added to it here.
+    if (desligado) {
+      await pool.query(
+        `update agent_inbox_items set body = body || ' · ' || $3
+          where organization_id = $1 and kind = 'handoff' and ref_id = $2 and status = 'open'`,
+        [alvo.organizationId, alvo.conversationId, desligado],
+      );
+    }
   }
   await marcar(pool, alvo.organizationId, opts.jobId, {
     causa_da_falha: opts.causa,
@@ -163,17 +243,30 @@ export async function passarConversaPorFalha(
   return true;
 }
 
-/** Every message since the last thing anyone sent is a thank-you. */
-export async function nadaAResponder(pool: pg.Pool, alvo: ConversaComFalha): Promise<boolean> {
-  const { rows } = await pool.query<{ body: string | null }>(
-    `select m.body from messages m
+/**
+ * Every message since the last thing anyone sent is a thank-you (or, to close a conversation, a
+ * goodbye). What a turn that died sent ("one moment") did not answer anything.
+ */
+export async function nadaAResponder(
+  pool: pg.Pool,
+  alvo: ConversaComFalha,
+  { jobId = null, despedida = false }: { jobId?: string | null; despedida?: boolean } = {},
+): Promise<boolean> {
+  const { rows } = await pool.query<{ body: string | null; type: string }>(
+    `select m.body, m.type from messages m
       where m.organization_id = $1 and m.conversation_id = $2 and m.direction = 'inbound'
-        and m.created_at > coalesce((select max(o.created_at) from messages o
-                                      where o.organization_id = $1 and o.conversation_id = $2
-                                        and o.direction = 'outbound'), '-infinity'::timestamptz)`,
-    [alvo.organizationId, alvo.conversationId],
+        and m.created_at > coalesce((
+          select max(o.created_at) from messages o
+           where o.organization_id = $1 and o.conversation_id = $2
+             and o.direction = 'outbound' and o.status <> 'failed'
+             and not exists (
+               select 1 from send_ledger l
+                 join job_queue j on j.organization_id = l.organization_id and j.id = l.job_id
+                where l.organization_id = $1 and l.crm_message_id = o.id
+                  and (j.status = 'dead' or j.id = $3::uuid))), '-infinity'::timestamptz)`,
+    [alvo.organizationId, alvo.conversationId, jobId],
   );
-  return rows.length > 0 && rows.every((r) => soAgradece(r.body));
+  return rows.length > 0 && rows.every((r) => r.type === 'text' && semPedido(r.body, despedida));
 }
 
 /** The CRM sender: same text, language and limits as any handover decided outside a turn. */
@@ -278,7 +371,11 @@ interface TurnoMorto {
 }
 
 /** Idempotent and safe to run on every tick. Never throws. */
-export async function passarFalhasDaIaParaPessoa(pool: pg.Pool, log: Logger): Promise<void> {
+export async function passarFalhasDaIaParaPessoa(
+  pool: pg.Pool,
+  log: Logger,
+  dormir: (ms: number) => Promise<void> = esperar,
+): Promise<void> {
   try {
     // One sweep at a time across workers: the marks below are not a lock.
     const trava = await pool.connect();
@@ -288,7 +385,7 @@ export async function passarFalhasDaIaParaPessoa(pool: pg.Pool, log: Logger): Pr
       );
       if (!rows[0]?.ok) return;
       try {
-        await varrer(pool, log);
+        await varrer(pool, log, dormir);
       } finally {
         await trava.query(`select pg_advisory_unlock(hashtext('${FEITO}'))`);
       }
@@ -302,7 +399,7 @@ export async function passarFalhasDaIaParaPessoa(pool: pg.Pool, log: Logger): Pr
 
 const mensagemDe = (err: unknown): string => (err instanceof Error ? err.message.slice(0, 200) : String(err));
 
-async function varrer(pool: pg.Pool, log: Logger): Promise<void> {
+async function varrer(pool: pg.Pool, log: Logger, dormir: (ms: number) => Promise<void>): Promise<void> {
   const { rows } = await pool.query<TurnoMorto>(
     `select id, organization_id, contact_id, kind, payload
        from job_queue
@@ -315,13 +412,14 @@ async function varrer(pool: pg.Pool, log: Logger): Promise<void> {
   for (const job of rows) {
     try {
       await marcar(pool, job.organization_id, job.id, { [INICIO]: new Date().toISOString() });
-      await tratar(pool, job, log);
+      const passou = await tratar(pool, job, log);
       // Nothing to hand over is also done; a handover has already written its own, richer, mark.
       await pool.query(
         `update job_queue set payload = payload || jsonb_build_object('${FEITO}', now())
           where organization_id = $1 and id = $2 and not payload ? '${FEITO}'`,
         [job.organization_id, job.id],
       );
+      if (passou) await dormir(PAUSA_ENTRE_PASSAGENS_MS);
     } catch (err) {
       log.error('AI failure not handed over, will try again', { job_id: job.id, error: mensagemDe(err) });
     }
@@ -335,16 +433,15 @@ async function varrer(pool: pg.Pool, log: Logger): Promise<void> {
   for (const p of pendentes) await agrupar(pool, p.organization_id, p.causa, log);
 }
 
-async function tratar(pool: pg.Pool, job: TurnoMorto, log: Logger): Promise<void> {
+async function tratar(pool: pg.Pool, job: TurnoMorto, log: Logger): Promise<boolean> {
   const payload = job.payload ?? {};
   const retomar = INICIO in payload;
   if (job.kind === 'case_reply_turn') {
-    await respostaDoCasoPerdida(pool, job, log, retomar);
-    return;
+    return respostaDoCasoPerdida(pool, job, log, retomar);
   }
-  if (typeof payload.conversation_id !== 'string') return;
-  if (await respondidaPorOutro(pool, job.organization_id, payload.conversation_id, job.id)) return;
-  await passarConversaPorFalha(
+  if (typeof payload.conversation_id !== 'string') return false;
+  if (await respondidaPorOutro(pool, job.organization_id, payload.conversation_id, job.id)) return false;
+  return passarConversaPorFalha(
     pool,
     {
       organizationId: job.organization_id,
@@ -387,15 +484,15 @@ async function respondidaPorOutro(
 }
 
 /** The team answered a case and the answer never left: earlier AI messages do not make it delivered. */
-async function respostaDoCasoPerdida(pool: pg.Pool, job: TurnoMorto, log: Logger, retomar: boolean): Promise<void> {
+async function respostaDoCasoPerdida(pool: pg.Pool, job: TurnoMorto, log: Logger, retomar: boolean): Promise<boolean> {
   const casoId = job.payload?.case_id;
-  if (typeof casoId !== 'string') return;
+  if (typeof casoId !== 'string') return false;
   const { rows } = await pool.query<{ conversation_id: string | null }>(
     'select conversation_id from agent_cases where organization_id = $1 and id = $2',
     [job.organization_id, casoId],
   );
   const conversationId = rows[0]?.conversation_id;
-  if (!conversationId) return;
+  if (!conversationId) return false;
   await registrarRetornoNaoEnviado(pool, job.organization_id, casoId, 'o turno falhou em todas as tentativas');
   const idioma = (await fatosDaOrganizacao(pool, job.organization_id, log)).idioma;
   const titulo = traduzir(TITULO_DO_CASO, idioma);
@@ -405,7 +502,7 @@ async function respostaDoCasoPerdida(pool: pg.Pool, job: TurnoMorto, log: Logger
     log,
     { causa: 'turno_falhou', jobId: job.id, casoCobre: false, retomar, titulo },
   );
-  if (passou) return;
+  if (passou) return true;
   // A person already has the conversation: they still need to know the answer did not leave.
   await insertInboxItem(
     pool,
@@ -423,6 +520,7 @@ async function respostaDoCasoPerdida(pool: pg.Pool, job: TurnoMorto, log: Logger
     },
     'kind_ref_e_titulo',
   );
+  return false;
 }
 
 /** One critical notice for the whole outage. Never throws: the sweep repeats it until written. */
@@ -478,9 +576,14 @@ async function avisoDaFalhaEmMassa(
     `update agent_inbox_items set status = 'resolved', resolved_at = now()
       where organization_id = $1 and status = 'open'
         and ((kind = 'job_dead' and ref_id::text = any($2::text[]))
-          or (kind = 'handoff' and ref_kind = 'conversation' and ref_id::text = any($3::text[])
+          or (kind in ('handoff', 'other') and ref_kind = 'conversation' and ref_id::text = any($3::text[])
               and title = any($4::text[])))`,
-    [organizationId, rows[0]!.jobs, conversas, [traduzir(TITULO, idioma), traduzir(TITULO_DO_CASO, idioma)]],
+    [
+      organizationId,
+      rows[0]!.jobs,
+      conversas,
+      [TITULO, TITULO_DO_CASO, ...Object.values(TITULOS_DO_TURNO_MUDO)].map((t) => traduzir(t, idioma)),
+    ],
   );
   await pool.query(
     `update job_queue set payload = payload || '{"agrupado":"sim"}'::jsonb
