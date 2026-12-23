@@ -206,7 +206,7 @@ async function turno(
     channel: () =>
       ({
         channel: "captura",
-        send: async (input: { body: string }) => {
+        send: async (input: { body: string; seq: number }) => {
           enviados.push(input.body);
           ordens.push(input.seq);
           return { kind: "sent" as const, idempotencyKey: `k${enviados.length}`, messageId: `m${enviados.length}` };

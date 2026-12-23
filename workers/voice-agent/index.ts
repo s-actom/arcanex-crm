@@ -43,8 +43,7 @@
  */
 
 import { traduzir } from "@/lib/i18n/dicionario";
-import type { Idioma } from "@/lib/i18n/idioma-do-aviso";
-import { normalizarIdioma } from "@/lib/i18n/idiomas";
+import { normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 import net from "node:net";
 import { randomUUID } from "node:crypto";
 import {

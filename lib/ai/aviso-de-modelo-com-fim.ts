@@ -5,8 +5,8 @@
 import type pg from "pg";
 
 import { traduzir } from "@/lib/i18n/dicionario";
-import { preencher, type Idioma } from "@/lib/i18n/idioma-do-aviso";
-import { normalizarIdioma } from "@/lib/i18n/idiomas";
+import { preencher } from "@/lib/i18n/idioma-do-aviso";
+import { normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 import { fimAnunciado, substitutoDoModelo } from "./modelos-com-fim";
 
 const ANTECEDENCIA_EM_DIAS = 60;

@@ -349,7 +349,7 @@ export class AudioSocketCallBridge {
    *  (onde os argumentos chegam completos, mas sem o nome de novo). */
   private pendingFunctionCalls = new Map<string, string>();
   /** The `session.update` sent on open, kept to be sent again if the provider refuses it. */
-  private sessaoPedida: { type: "session.update"; event_id: string; session: { audio: { input: object } } } | null = null;
+  private sessaoPedida: { type: "session.update"; event_id: string; session: { audio: { input: object; output: object } } & Record<string, unknown> } | null = null;
 
   /**
    * O QUE FOI PREPARADO NESTA LIGAÇÃO (#4221), por código opaco.

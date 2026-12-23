@@ -11,7 +11,8 @@
 import type pg from 'pg';
 
 import { traduzir } from '@/lib/i18n/dicionario';
-import { preencher, type Idioma } from '@/lib/i18n/idioma-do-aviso';
+import { preencher } from '@/lib/i18n/idioma-do-aviso';
+import type { Idioma } from '@/lib/i18n/idiomas';
 import { montarBriefingDaPassagem } from '@/lib/escalacao/briefing-da-passagem';
 import { registrarPassagem, type DesfechoDoAvisoAoCliente } from '@/lib/escalacao/passagem';
 import { entregarAoDonoDoHandoff } from '@/lib/escalacao/destino-do-handoff';

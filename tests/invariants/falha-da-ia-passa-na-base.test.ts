@@ -14,6 +14,19 @@ vi.mock("@/lib/ai/handoff/aviso-ao-lead", async (original) => ({
   ...(await original<object>()), avisarLeadDoCrm: avisarLead,
 }));
 
+// Watched, not replaced: who owns the conversation is decided there.
+const entrega = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/escalacao/destino-do-handoff", async (original) => {
+  const real = await original<typeof import("@/lib/escalacao/destino-do-handoff")>();
+  return {
+    ...real,
+    entregarAoDonoDoHandoff: (...args: Parameters<typeof real.entregarAoDonoDoHandoff>) => {
+      entrega(args[1].conversationId);
+      return real.entregarAoDonoDoHandoff(...args);
+    },
+  };
+});
+
 /** A11 on a real database: whatever way the AI gives up, a person gets the conversation. */
 
 if (!process.env.TEST_DB_CONTAINER) {
@@ -346,8 +359,13 @@ describe("an outage", () => {
       `update organizations set settings = coalesce(settings, '{}'::jsonb) || '{"routing":{"mode":"round_robin"}}' where id = $1`,
       [ORG],
     );
+    // A new conversation asks for routing by itself: create them first, so only the handover counts.
+    for (let n = 1; n <= 12; n++) await cliente(n);
     await pool.query("delete from event_log where organization_id = $1", [ORG]);
+    entrega.mockClear();
     await recusas(12);
+    // Also the two past the outage threshold, which get no notice of their own.
+    expect(new Set(entrega.mock.calls.map(([c]) => c)).size).toBe(12);
     const { rows } = await pool.query(
       "select distinct entity_id from event_log where organization_id = $1 and event_type = 'conversation.routing_requested'",
       [ORG],

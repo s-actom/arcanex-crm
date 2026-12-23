@@ -8502,7 +8502,7 @@ async function executarTurnoDoAgente(
     // A "thank you" left unanswered calls nobody.
     const soAgradecimento =
       !preview &&
-      job.kind === 'inbound_turn' &&
+      liveJob().kind === 'inbound_turn' &&
       tentativasDeEnvio === 0 &&
       (await nadaAResponder(pool, { organizationId: tenantId, contactId: leadId, conversationId: input.conversationId }));
     silencioEscolhido =
