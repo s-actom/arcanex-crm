@@ -3405,7 +3405,6 @@ echo "DDL: a conexão do schema é separada da que vai para os contêineres (iss
 # nenhum cenário anterior desta suíte tocava neste caminho.
 
 # As connection strings que chegaram ao psql/pg_dump no cenário, sem repetir.
-sem_senha() { sed -E 's#^(postgres(ql)?://[^:/@]+):[^@]*@#\1@#'; }
 strings_de_banco() { grep -oE '(psql|pg_dump) [^ ]+' "$VPS_LOG" | awk '{print $2}' | sort -u; }
 # Idem, tirando a sonda do validador (`psql <url> -tAc select 1`): ela existe
 # justamente para testar a conexão DO APP, então usar a string do app ali é o
@@ -3419,6 +3418,10 @@ strings_de_schema() {
 # no dia em que o cenário-base trocar de string, e aí o teste reprova por engano.
 URL_DO_APP="$(printf '%s\n' "$BASE_ENV" | sed -n "s/^SUPABASE_DB_URL='\(.*\)'$/\1/p")"
 URL_DO_DONO='postgresql://supabase_admin:senhadodono@db-proprio.exemplo.com.br:5432/postgres'
+
+# What reaches the docker command line is the string WITHOUT its password, which
+# travels in the environment (tests/shell/senha-da-base-fora-dos-argumentos).
+sem_senha() { printf '%s' "$1" | sed -E 's#(://[^:/@]+):[^@]*@#\1@#'; }
 
 TMP_DDL_A="$(mktemp -d)"
 (
@@ -3549,10 +3552,8 @@ NEXT_PUBLIC_APP_URL='https://crm.exemplo.com.br'")"
       "${n_dump:-0}" "${n_psql:-0}"
     printf '     última linha da saída: %s\n' "$(printf '%s' "$saida" | tail -1)"; exit 1
   fi
-  # The backup takes the password out of the URL (it goes in PGPASSWORD), so the
-  # owner's connection is compared without it.
-  vistas="$(strings_de_banco | sem_senha | sort -u)"
-  if [ "$vistas" != "$(printf '%s\n' "$URL_DO_DONO" | sem_senha)" ]; then
+  vistas="$(strings_de_banco)"
+  if [ "$vistas" != "$(sem_senha "$URL_DO_DONO")" ]; then
     printf '  ✗ a atualização não usou a conexão do dono:\n'
     printf '%s\n' "$vistas" | sed 's/^/       /'; exit 1
   fi
