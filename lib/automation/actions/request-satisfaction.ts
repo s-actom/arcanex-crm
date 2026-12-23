@@ -43,7 +43,6 @@ import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { renderTemplate } from "@/lib/automation/template";
 import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
 import { ESPERA_DO_TETO } from "@/lib/automation/espera-do-teto";
-import { registrarEnvioNoLedger } from "@/lib/agent-engine/pacing/ledger-supabase";
 import type { ActionCtx, ActionResultDetail } from "@/lib/automation/types";
 
 const TIPO = "request_satisfaction";
@@ -156,6 +155,8 @@ function resultadoDoDesfecho(desfecho: DesfechoDoPedido, conversationId: string)
       return pulou("contact_blocked");
     case "contato_pessoal":
       return pulou("contato_pessoal");
+    case "teto_diario":
+      return pulou("daily_limit");
     case "fora_da_janela":
       return pulou("fora_da_janela_de_envio");
     case "org_parada":
@@ -202,9 +203,6 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
     pergunta,
     requestId: `rule:${ctx.ruleId}`,
   });
-  if (desfecho.pedida && conversa.channel_session_id) {
-    await registrarEnvioNoLedger(ctx.admin, ctx.organizationId, conversa.channel_session_id);
-  }
   return resultadoDoDesfecho(desfecho, conversa.id);
 }
 

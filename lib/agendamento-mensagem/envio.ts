@@ -12,9 +12,11 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
+import { registrarEnvioNoLedger } from "@/lib/agent-engine/pacing/ledger-supabase";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
 import { beginServiceAtOrigin } from "@/lib/atendimento/origem";
+import { checkDailyLimit } from "@/lib/automation/throttle";
 import { roleAtLeast } from "@/lib/auth/types";
 import { kindFromMime } from "@/lib/messaging/media/upload-validation";
 import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
@@ -55,7 +57,9 @@ export type DesfechoDoEnvio =
   | { desfecho: "encaminhada"; message_id: string }
   | { desfecho: "falhou"; motivo: string }
   /** Org suspensa, redigida ou arquivada no meio do envio: nada é gravado; o envio espera. */
-  | { desfecho: "org_parada" };
+  | { desfecho: "org_parada" }
+  /** The number used its daily cap: nothing sent, the message waits. */
+  | { desfecho: "teto_diario" };
 
 /**
  * Quem agendou ainda é da equipe, com papel de atendente ou acima? Conferido na
@@ -80,6 +84,9 @@ export async function autorAindaTemAcesso(admin: SupabaseClient, ag: Agendamento
 
 export async function encaminharAgendamento(admin: SupabaseClient, ag: AgendamentoParaEnvio): Promise<DesfechoDoEnvio> {
   try {
+    if (!(await checkDailyLimit(admin, ag.organization_id, ag.channel_session_id)).allowed) {
+      return { desfecho: "teto_diario" };
+    }
     const boundary = await beginServiceAtOrigin(admin, ag.organization_id, ag.contact_id, ag.channel_session_id);
     const serie = Boolean(ag.recorrencia) && ag.recorrencia !== "nenhuma" && Boolean(ag.scheduled_at);
     const idDaMensagem = serie ? idDaOcorrencia(ag.id, ag.scheduled_at as string) : ag.id;
@@ -124,6 +131,7 @@ export async function encaminharAgendamento(admin: SupabaseClient, ag: Agendamen
     };
     const message = await sendMessageHandler(admin, ctx, input);
     if (message.status === "failed") return { desfecho: "falhou", motivo: "envio_recusado" };
+    await registrarEnvioNoLedger(admin, ag.organization_id, ag.channel_session_id);
     return { desfecho: "encaminhada", message_id: message.id };
   } catch (err) {
     if (err instanceof OrgNaoOperanteError) return { desfecho: "org_parada" };

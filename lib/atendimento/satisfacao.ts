@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { registrarEnvioNoLedger } from "@/lib/agent-engine/pacing/ledger-supabase";
+import { checkDailyLimit } from "@/lib/automation/throttle";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaDoTexto } from "@/lib/i18n/idiomas";
@@ -145,6 +147,7 @@ export type DesfechoDoPedido =
         | "sem_contato"
         | "contato_bloqueado"
         | "contato_pessoal"
+        | "teto_diario"
         | "fora_da_janela"
         | "org_parada"
         | "erro";
@@ -249,6 +252,12 @@ export async function pedirSatisfacao(
     ) {
       return { pedida: false, motivo: "fora_da_janela" };
     }
+    if (
+      entrada.channelSessionId &&
+      !(await checkDailyLimit(admin, entrada.organizationId, entrada.channelSessionId)).allowed
+    ) {
+      return { pedida: false, motivo: "teto_diario" };
+    }
     const expira = new Date(agora.getTime() + opcao.janela_horas * 60 * 60 * 1000);
 
     // O PEDIDO NASCE ANTES DO ENVIO. Se o envio falhar, existe um pedido que
@@ -320,6 +329,9 @@ export async function pedirSatisfacao(
     if (mensagem.status !== "sent" && mensagem.status !== "queued") {
       await fecharSemNota(admin, entrada.organizationId, pedidoId);
       return { pedida: false, motivo: "falha_ao_enviar" };
+    }
+    if (entrada.channelSessionId) {
+      await registrarEnvioNoLedger(admin, entrada.organizationId, entrada.channelSessionId);
     }
     return { pedida: true, pedidoId };
   } catch (erro) {

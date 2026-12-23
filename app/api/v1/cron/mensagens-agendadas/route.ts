@@ -282,6 +282,12 @@ async function handle(req: NextRequest): Promise<Response> {
             await soltar(ag.id);
             continue;
           }
+          // Daily cap used: back to the queue (the team already has the notice).
+          if (desfecho.desfecho === "teto_diario") {
+            await soltar(ag.id);
+            resumo.esperando++;
+            continue;
+          }
           final =
             desfecho.desfecho === "encaminhada"
               ? { status: "encaminhada", message_id: desfecho.message_id }

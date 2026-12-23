@@ -49,6 +49,9 @@ const banco = vi.hoisted(() => ({
   envios: [] as Array<{ conversation_id: string; input: Record<string, unknown> }>,
   ocorrencias: [] as Array<Record<string, unknown>>,
 }));
+// The daily cap has its own tests (tests/unit/teto-diario-agendada-e-pesquisa.test.ts).
+vi.mock("@/lib/automation/throttle", () => ({ checkDailyLimit: async () => ({ allowed: true }) }));
+vi.mock("@/lib/agent-engine/pacing/ledger-supabase", () => ({ registrarEnvioNoLedger: async () => {} }));
 vi.mock("@/lib/auth/cron-auth", () => ({ autorizaCron: vi.fn(() => true) }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => admin() }));
