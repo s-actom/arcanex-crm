@@ -23,3 +23,9 @@ curl -fsS -X PUT "${NEXT_PUBLIC_SUPABASE_URL}/auth/v1/admin/users/${uid}" \
   -d "{\"password\":\"${pw}\"}" >/dev/null \
   && c_grn "✓ senha redefinida para $EMAIL" \
   || die "Falha ao redefinir. Confira a service_role key."
+
+# Senha nova: nenhum navegador continua dispensado do código.
+curl -fsS -X DELETE "${NEXT_PUBLIC_SUPABASE_URL}/rest/v1/mfa_trusted_devices?user_id=eq.${uid}" \
+  -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" \
+  -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}" >/dev/null \
+  || c_ylw "Os aparelhos confiáveis não foram esquecidos: remova-os em Configurações › Segurança."

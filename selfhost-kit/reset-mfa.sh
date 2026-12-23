@@ -14,8 +14,15 @@ c_ylw "Isto remove TODOS os fatores MFA de $EMAIL."
 read -r -p "Confirmar? (s/N) " a; resposta_sim "$a" || die "Cancelado."
 
 step "Removendo fatores MFA"
+# As sessões caem junto: sem o fator, uma sessão antiga só de senha passaria a ler tudo.
 psql_run <<SQL
+begin;
+delete from auth.sessions
+where user_id = (select id from auth.users where email = '${EMAIL}');
+delete from public.push_subscriptions
+where user_id = (select id from auth.users where email = '${EMAIL}');
 delete from auth.mfa_factors
 where user_id = (select id from auth.users where email = '${EMAIL}');
+commit;
 SQL
 c_grn "✓ MFA removido. $EMAIL entra só com a senha; cadastra um autenticador novo em Configurações › Segurança se quiser."

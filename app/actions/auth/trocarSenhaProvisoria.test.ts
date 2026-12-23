@@ -37,6 +37,8 @@ vi.mock("next/navigation", () => ({ redirect: h.redirect }));
 vi.mock("@/lib/http/ip-do-cliente", () => ({ ipDoCliente: () => null }));
 vi.mock("@/lib/auth/server", () => ({ loadAuthUser: h.loadAuthUser }));
 vi.mock("@/lib/auth/cache-curto", () => ({ invalidarUsuario: h.invalidar }));
+const forget = vi.hoisted(() => vi.fn(async (_id: string) => undefined));
+vi.mock("@/lib/auth/dispositivo-confiavel", () => ({ esquecerDispositivosConfiaveis: forget }));
 vi.mock("@/lib/audit", () => ({ audit: h.audit }));
 vi.mock("@/lib/logger", () => ({ logger: { error: h.log, warn: vi.fn(), info: vi.fn() } }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -123,6 +125,11 @@ describe("trocarSenhaProvisoria — o gate do primeiro acesso", () => {
     expect(h.updateUser).not.toHaveBeenCalled();
     expect(h.invalidar).not.toHaveBeenCalled();
     expect(h.audit).not.toHaveBeenCalled();
+  });
+
+  it("a new password forgets the trusted devices", async () => {
+    await trocarSenhaProvisoria(entrada);
+    expect(forget).toHaveBeenCalledWith(USER_ID);
   });
 
   it("sem sessão devolve session_expired", async () => {

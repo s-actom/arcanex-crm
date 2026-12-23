@@ -52,6 +52,8 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-request-id": "req-4313" }),
 }));
 vi.mock("next/navigation", () => ({ redirect: m.redirect }));
+const forget = vi.hoisted(() => vi.fn(async (_id: string) => undefined));
+vi.mock("@/lib/auth/dispositivo-confiavel", () => ({ esquecerDispositivosConfiaveis: forget }));
 vi.mock("@/lib/audit", () => ({ audit: m.audit }));
 vi.mock("@/lib/auth/rate-limit", () => ({
   mfaBloqueadoPorFalhas: async () => false,
@@ -119,6 +121,13 @@ describe("updatePassword — recuperação desliga a senha provisória (#3876)",
     expect(m.adminIn).toHaveBeenCalledWith("organization_id", ["org-a"]);
     expect(m.adminEq).toHaveBeenCalledWith("user_id", "u-ana");
     expect(m.invalidar).toHaveBeenCalledWith("u-ana");
+    expect(m.redirect).toHaveBeenCalledWith("/login?reset=success");
+  });
+
+  it("a new password forgets the trusted devices, and a failure there does not undo it", async () => {
+    forget.mockRejectedValueOnce(new Error("db"));
+    await updatePassword({ password: SENHA, password_confirm: SENHA });
+    expect(forget).toHaveBeenCalledWith("u-ana");
     expect(m.redirect).toHaveBeenCalledWith("/login?reset=success");
   });
 

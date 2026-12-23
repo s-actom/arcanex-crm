@@ -15,6 +15,7 @@ import { organizacoesComSenhaProvisoria } from "@/lib/auth/senha-provisoria";
 import { bloqueioProgressivoDeConta } from "@/lib/auth/rate-limit";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
+import { esquecerDispositivosConfiaveis } from "@/lib/auth/dispositivo-confiavel";
 
 export type TrocaSenhaProvisoriaResult = {
   ok: false;
@@ -123,6 +124,15 @@ export async function trocarSenhaProvisoria(
     });
     return { ok: false, error: "update_failed" };
   }
+
+  // A new password means no browser stays excused from the code. Never blocks the
+  // change, which already happened.
+  await esquecerDispositivosConfiaveis(user.id).catch((e: unknown) =>
+    logger.error("password changed, but the trusted devices were not forgotten", {
+      user_id: user.id,
+      message: e instanceof Error ? e.message : String(e),
+    }),
+  );
 
   // Quem escreve é o service-role: a coluna não tem caminho de escrita para o
   // usuário comum (ver o cabeçalho de `lib/auth/senha-provisoria.ts`). O filtro
