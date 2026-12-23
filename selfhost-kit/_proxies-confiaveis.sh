@@ -40,11 +40,18 @@ conferir_proxies_confiaveis() {
   [ "$limpo" = "$valor" ] || set_env_var "$envfile" AUTH_TRUSTED_PROXIES "$limpo"
 }
 
-# aviso_do_teto_atras_do_npm [envfile]: with REVERSE_PROXY=npm the person writes the
-# proxy by hand. NPM sends X-Real-IP by default; the kit cannot check it, so it says so.
-aviso_do_teto_atras_do_npm() {
+# aviso_do_teto_do_proxy [envfile]: with a proxy of the person's own, the limit counts
+# whatever it puts in X-Real-IP, and the kit cannot check that proxy: it says so.
+aviso_do_teto_do_proxy() {
   local envfile="${1:-.env}"
-  [ "$(valor_do_env "$envfile" REVERSE_PROXY)" = "npm" ] || return 0
-  c_ylw "$(t "Com o Nginx Proxy Manager, o limite de tentativas em /auth/v1 usa o endereço que o NPM envia em X-Real-IP, o que ele faz por padrão.")"
-  c_ylw "$(t "Se você configurou o local /auth/v1 à mão, confira que ele tem esta linha: {1}" 'proxy_set_header X-Real-IP $remote_addr;')"
+  case "$(valor_do_env "$envfile" REVERSE_PROXY)" in
+    npm)
+      c_ylw "$(t "Com o Nginx Proxy Manager, o limite de tentativas em /auth/v1 usa o endereço que o NPM envia em X-Real-IP, o que ele faz por padrão.")"
+      c_ylw "$(t "Se você configurou o local /auth/v1 à mão, confira que ele tem esta linha: {1}" 'proxy_set_header X-Real-IP $remote_addr;')"
+      ;;
+    traefik)
+      c_ylw "$(t "Com o Traefik, o limite de tentativas em /auth/v1 é contado pelo endereço de quem se liga a ele. Atrás de outro proxy (Cloudflare, balanceador), todos dividem o mesmo limite, mas o login do CRM não é afetado.")"
+      c_ylw "$(t "Se você marcou esse outro proxy como confiável no Traefik (forwardedHeaders.trustedIPs), ele precisa escrever o endereço do visitante em X-Real-IP, por cima do que vier. Sem isso, o limite pode ser burlado.")"
+      ;;
+  esac
 }

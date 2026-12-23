@@ -44,7 +44,7 @@ check "so origem publica e contada" grep -qE '^\s*request_header @da_internet X-
 check "troca de senha vinda pela ponte do Docker tem teto" grep -qF 'request_header @ponte_senha X-Real-Ip ponte-do-docker' "$ROOT_DIR/Caddyfile.single-server"
 check "codigos e segundo fator pela ponte tem teto" grep -qF 'request_header @ponte_codigos X-Real-Ip ponte-do-docker' "$ROOT_DIR/Caddyfile.single-server"
 check "o servidor do CRM nao passa pela borda publica" grep -qF 'SUPABASE_SERVER_URL: ${SUPABASE_SERVER_URL:-http://supabase-envoy:8000}' "$ROOT_DIR/docker-compose.single-server.yml"
-check "o instalador avisa quem usa o Nginx Proxy Manager" grep -qF 'aviso_do_teto_atras_do_npm "$app_env"' "$ROOT_DIR/selfhost-kit/install-single-server.sh"
+check "o instalador avisa quem usa proxy proprio" grep -qF 'aviso_do_teto_do_proxy "$app_env"' "$ROOT_DIR/selfhost-kit/install-single-server.sh"
 check "Compose conecta Caddy a rede privada" grep -q 'supabase_private' "$ROOT_DIR/docker-compose.single-server.yml"
 check "dominio resolve internamente para o Caddy" grep -q -- '- ${DOMAIN}' "$ROOT_DIR/docker-compose.single-server.yml"
 check "gateway Supabase escuta apenas em loopback" grep -q '127.0.0.1:${API_GW_HTTP_PORT' "$ROOT_DIR/selfhost-kit/supabase-single-server.override.yml"

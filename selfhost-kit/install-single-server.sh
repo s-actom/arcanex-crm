@@ -450,7 +450,7 @@ set_env_var "$app_env" ACME_EMAIL "admin@${domain}"
 set_env_var "$app_env" REVERSE_PROXY "${REVERSE_PROXY:-caddy}"
 # shellcheck source=_proxies-confiaveis.sh
 source "$KIT_DIR/_proxies-confiaveis.sh"
-aviso_do_teto_atras_do_npm "$app_env"
+aviso_do_teto_do_proxy "$app_env"
 set_env_var "$app_env" SINGLE_SERVER 1
 set_env_var "$app_env" SINGLE_SERVER_NETWORK "$SINGLE_SERVER_NETWORK"
 set_env_var "$app_env" PSQL_DOCKER_NETWORK "$SINGLE_SERVER_NETWORK"
