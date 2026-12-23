@@ -256,8 +256,24 @@ function projecaoSql(
   return { sql, temEmbed };
 }
 
+/** `onlyWorkingDeals` (lib/leads/working-deals.ts): open, or won in one of these stages. */
+const OU_EM_TRABALHO = /^status\.eq\.open,and\(status\.eq\.won,stage_id\.in\.\(([0-9a-f,-]+)\)\)$/;
+
+type Ou = { coluna: string; operador: string; valor: string } | { etapas: string[] };
+
+function ouSql(ou: Ou, valores: unknown[]): string {
+  if ("etapas" in ou) {
+    valores.push(ou.etapas);
+    return `("status" = 'open' or ("status" = 'won' and "stage_id" = any($${valores.length})))`;
+  }
+  valores.push(ou.valor);
+  return `("${ou.coluna}" is null or "${ou.coluna}" ${ou.operador} $${valores.length})`;
+}
+
 /** Forma temporal usada pelos claims antigos: a condição continua no SQL. */
-function ouTemporal(expressao: string): { coluna: string; operador: string; valor: string } {
+function lerOu(expressao: string): Ou {
+  const emTrabalho = OU_EM_TRABALHO.exec(expressao);
+  if (emTrabalho) return { etapas: emTrabalho[1]!.split(",") };
   const m = /^([a-z_][a-z0-9_]*)\.is\.null,\1\.(lt|lte)\.(.+)$/.exec(expressao);
   if (!m) return naoImplementado(`or(${expressao})`);
   return { coluna: m[1]!, operador: m[2] === "lt" ? "<" : "<=", valor: m[3]! };
@@ -281,7 +297,7 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
   private ordem: { coluna: string; asc: boolean } | null = null;
   private teto: number | null = null;
   /** Uma cláusula por `.or()` — o PostgREST conjunta chamadas seguidas com AND. */
-  private ous: Array<ReturnType<typeof ouTemporal>> = [];
+  private ous: Ou[] = [];
   private fkReversa: ReadonlyMap<string, string> = new Map();
 
   constructor(
@@ -297,7 +313,7 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     return this;
   }
 
-  or(expressao: string): this { this.ous.push(ouTemporal(expressao)); return this; }
+  or(expressao: string): this { this.ous.push(lerOu(expressao)); return this; }
 
   /**
    * `is` — a coluna contra `null`/`true`/`false`.
@@ -445,10 +461,7 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
       if (op === "not = any") return `not (${colunaRef(c)} = any($${valores.length}))`;
       return `${colunaRef(c)} ${op} $${valores.length}`;
     });
-    for (const ou of this.ous) {
-      valores.push(ou.valor);
-      onde.push(`("${ou.coluna}" is null or "${ou.coluna}" ${ou.operador} $${valores.length})`);
-    }
+    for (const ou of this.ous) onde.push(ouSql(ou, valores));
     let texto = `select ${contagem ? "count(*)::int as quantidade" : projecao.sql} from public."${this.tabela}"`;
     // O alias entra com embed (subquery aponta para a FK da linha externa) ou
     // quando um filtro usa coluna calculada f(linha).
@@ -628,7 +641,7 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
   private filtros: Array<[string, string, unknown]> = [];
   private colunasDeVolta: string | null = null;
   /** Uma cláusula por `.or()` — o PostgREST conjunta chamadas seguidas com AND. */
-  private ous: Array<ReturnType<typeof ouTemporal>> = [];
+  private ous: Ou[] = [];
 
   constructor(
     private readonly pool: pg.Pool,
@@ -650,7 +663,7 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
   lte(coluna: string, valor: unknown): this { this.filtros.push(["<=", coluna, valor]); return this; }
   /** `.neq()` na ESCRITA — o claim do export worker (`status <> completed/refused`, #6680). */
   neq(coluna: string, valor: unknown): this { this.filtros.push(["<>", coluna, valor]); return this; }
-  or(expressao: string): this { this.ous.push(ouTemporal(expressao)); return this; }
+  or(expressao: string): this { this.ous.push(lerOu(expressao)); return this; }
   /** `.in(coluna, lista)` na ESCRITA — a guarda de estado da rota do art. 12.º (só pedido aberto). */
   in(coluna: string, valores: unknown): this {
     this.filtros.push(["= any", coluna, listaDoPostgrest(valores)]);
@@ -714,10 +727,7 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
       if (op === "= any") return `${colunaSql(c)} = any($${valores.length})`;
       return `${colunaSql(c)} ${op} $${valores.length}`;
     });
-    for (const ou of this.ous) {
-      valores.push(ou.valor);
-      onde.push(`("${ou.coluna}" is null or "${ou.coluna}" ${ou.operador} $${valores.length})`);
-    }
+    for (const ou of this.ous) onde.push(ouSql(ou, valores));
     let texto = `update public."${this.tabela}" set ${sets.join(", ")}`;
     if (onde.length > 0) texto += ` where ${onde.join(" and ")}`;
     if (this.colunasDeVolta) texto += ` returning ${colunasSql(this.colunasDeVolta)}`;
