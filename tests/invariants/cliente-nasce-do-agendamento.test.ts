@@ -971,7 +971,8 @@ describe("quem pode ligar", () => {
     try {
       await expect(ligar(ADMIN_E, ORG_E, true, { aal: "aal1" })).rejects.toMatchObject({
         code: "42501",
-        message: "cliente_pela_agenda_mfa_required",
+        // 9801: no role without the code, so the role check refuses first.
+        message: "cliente_pela_agenda_forbidden",
       });
       expect(await crmDe(ORG_E)).toBeNull();
       const r = await ligar(ADMIN_E, ORG_E, true, { aal: "aal2" });

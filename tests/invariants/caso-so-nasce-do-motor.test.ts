@@ -323,7 +323,8 @@ describe("0279 — a escrita das três tabelas do caso sai de `authenticated`", 
   });
 
   it.each(TABELAS)("`%s` fica sem policy permissiva de escrita — a origem (B) também fecha", (tabela) => {
-    const escrita = policiesDe(tabela).filter((p) => /:(INSERT|UPDATE|DELETE|ALL)$/.test(p));
+    // `mfa_session_proven` (9801) is restrictive: it grants no write.
+    const escrita = policiesDe(tabela).filter((p) => /:(INSERT|UPDATE|DELETE|ALL)$/.test(p) && p !== "mfa_session_proven:ALL");
     expect(escrita, `${tabela} ainda tem policy de escrita: ${escrita.join(", ")}`).toEqual([]);
   });
 

@@ -193,6 +193,24 @@ describe("9801 — platform power only opens with the code proven in the session
   });
 });
 
+describe("9801 — a support session opened with the code proven", () => {
+  it("still reads the supported organization and keeps its role", () => {
+    const session = "eeeeeeee-9801-4000-8000-0000000000a4";
+    const claims = JSON.stringify({ sub: PLATFORM, aal: "aal2", session_id: session });
+    const out = sql(`
+      begin;
+      insert into auth.sessions (id, user_id, aal) values ('${session}', '${PLATFORM}', 'aal2');
+      select fn_start_support('${PLATFORM}', '${session}', '${OTHER_ORG}', null, 'full', 900) \\g /dev/null
+      set local role authenticated;
+      select set_config('request.jwt.claims', '${claims}', true) \\g /dev/null
+      select public.fn_user_role_in_org('${OTHER_ORG}') || ':' ||
+             (select count(*) from public.contacts where organization_id = '${OTHER_ORG}');
+      rollback;
+    `);
+    expect(out).toContain("admin:1");
+  });
+});
+
 describe("9801 — the rest of the contract", () => {
   it("push still reaches the subscriber who has a factor", () => {
     expect(
