@@ -34,7 +34,7 @@ import {
   encontrarContatoPorEmail,
   nomeDoIndiceUnico,
 } from "@/lib/contacts/conflito-unico";
-import { camposCpfParaGravar, hashCpf } from "@/lib/contacts/cpf";
+import { camposCpfParaGravar, hashDoDocumento } from "@/lib/contacts/cpf";
 import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 import type { Contact } from "@/lib/types/contacts";
 import {
@@ -77,7 +77,7 @@ const SELECT_COLS =
  * A linha como o banco devolve. `cpf_encrypted` é interno a este módulo e só diz
  * se há CPF: `contacts_cpf_consistency` obriga as duas colunas de CPF a serem
  * nulas juntas, e a cifra só se abre em `decrypt_cpf`. Comparar por CPF é do
- * servidor (`idsDeContatosPorCpf`, `erroDeConflitoUnico`).
+ * servidor (`idsDeContatosPorDocumento`, `erroDeConflitoUnico`).
  */
 type LinhaDeContato = Omit<Contact, "cpf_available"> & { cpf_encrypted: unknown };
 
@@ -90,16 +90,17 @@ function fichaDaResposta({ cpf_encrypted, ...ficha }: LinhaDeContato): Contact {
 }
 
 /**
- * As fichas vivas desta organização com o CPF de `digits`. Sem `limit`: o índice
+ * As fichas vivas desta organização com o documento `valor`, pela mesma chave com
+ * que ele é gravado (só letras e algarismos, em maiúsculas). Sem `limit`: o índice
  * único de CPF nasce com `if not exists`, e a ficha repetida num clone sem ele
  * também tem de aparecer na busca.
  */
-async function idsDeContatosPorCpf(ctx: HandlerCtx, digits: string): Promise<string[]> {
+async function idsDeContatosPorDocumento(ctx: HandlerCtx, valor: string): Promise<string[]> {
   const { data, error } = await createAdminClient()
     .from("contacts")
     .select("id")
     .eq("organization_id", ctx.organization_id)
-    .eq("cpf_hash", hashCpf(digits))
+    .eq("cpf_hash", hashDoDocumento(valor))
     .is("is_merged_into", null);
   if (error) {
     throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
@@ -343,8 +344,15 @@ export async function listContactsHandler(
       }
     }
     if (digits.length === 11) {
-      const idsPorCpf = await idsDeContatosPorCpf(ctx, digits);
+      const idsPorCpf = await idsDeContatosPorDocumento(ctx, digits);
       if (idsPorCpf.length > 0) orParts.push(`id.in.(${idsPorCpf.join(",")})`);
+    }
+    // Documento com letras ("Outro país", texto livre): o termo inteiro é a chave.
+    // Só o que tem cara de documento (letra e dois algarismos, sem `,` nem parênteses):
+    // um nome ou uma frase não paga uma consulta a mais.
+    if (/^(?=.*\p{L})(?=.*\p{N}.*\p{N})[^,()]+$/u.test(q.search)) {
+      const idsPorDocumento = await idsDeContatosPorDocumento(ctx, q.search);
+      if (idsPorDocumento.length > 0) orParts.push(`id.in.(${idsPorDocumento.join(",")})`);
     }
     if (digits.length === 8) {
       // ─── CEP DIGITADO: 8 dígitos também são endereço (#3494) ─────────────

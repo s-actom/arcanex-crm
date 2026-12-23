@@ -25,6 +25,7 @@ import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { audit } from "@/lib/audit";
 import { isPublicPath } from "@/lib/auth/public-paths";
 import { requireRole } from "@/lib/auth/require-role";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -627,6 +628,8 @@ describe("financeiro e honorários aceitam token", () => {
       expect(res.headers.get("Retry-After")).toBeTruthy();
       expect(falso.cadeias.filter((ch) => !SEM_ORGANIZACAO.includes(ch.tabela))).toEqual([]);
       expect(falso.rpcs).toEqual([]);
+      // The module gate reads the organization row: over the limit, not even that is read.
+      expect(moduloDaEmpresaLigado).not.toHaveBeenCalled();
       const recurso = c.recursoDoTeto ?? c.recurso;
       expect(vi.mocked(checkRateLimit).mock.calls[0]?.[0]).toBe(`${recurso}:tok:${TOKEN_A}`);
       expect(vi.mocked(checkRateLimit).mock.calls[1]?.[0]).toBe(`${recurso}:org:${ORG_A}`);

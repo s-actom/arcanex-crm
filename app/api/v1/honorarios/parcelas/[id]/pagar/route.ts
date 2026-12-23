@@ -22,19 +22,14 @@ import { chaveDaRequisicao, comIdempotencia } from "@/lib/api/idempotency";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { MODULO_NAO_INSTALADO, seHonorariosIndisponiveis } from "@/lib/honorarios/porta";
 import { requireSupportWrite } from "@/lib/impersonate/support";
-import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
 /** Tag do endpoint no recibo de idempotência. */
 const ENDPOINT = "/api/v1/honorarios/parcelas/[id]/pagar";
-
-const MODULO_NAO_INSTALADO =
-  "O módulo de honorários não está instalado nesta instalação. Peça ao administrador para " +
-  "instalar em Configurações da instalação › Módulos.";
 
 function moduloNaoInstalado(error: { code?: string } | null): boolean {
   return error?.code === "42P01";
@@ -54,12 +49,9 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
 
   const authz = await requireRole("manager", { requestId, resource: "honorarios_parcelas" });
   if (!authz.ok) return authz.response;
-  // #5178 — o módulo de TABELA pergunta pela EMPRESA: instalação ligada E a
-  // empresa não desligou (`settings.honorarios.ativa`). Desligado = 404, a mesma
-  // resposta do módulo não instalado.
-  if (!(await moduloDaEmpresaLigado(createAdminClient(), authz.org.orgId, "honorarios"))) {
-    return fail("not_found", "Not found.", 404, { requestId });
-  }
+  // #5178 — instalação sem o módulo: 409; empresa que o desligou: 404.
+  const indisponivel = await seHonorariosIndisponiveis(authz.org.orgId, requestId);
+  if (indisponivel) return indisponivel;
   const { id: parcelaId } = await ctx.params;
 
   const lido = bodySchema.safeParse(await req.json().catch(() => ({})));

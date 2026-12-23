@@ -235,7 +235,7 @@ describe("#5178 — tela de Comandas: dois níveis, e o teto vence", () => {
   });
 });
 
-describe("#5178 — rota de Honorários: 404 e nenhuma leitura da tabela do módulo", () => {
+describe("#5178 — rota de Honorários: recusa sem nenhuma leitura da tabela do módulo", () => {
   function pedido() {
     return new Request("http://localhost/api/v1/honorarios/contratos") as never;
   }
@@ -260,14 +260,17 @@ describe("#5178 — rota de Honorários: 404 e nenhuma leitura da tabela do mód
     expect(banco.escritas()).toHaveLength(0);
   });
 
-  it("instalação DESLIGADA + empresa ligando: 404 — o teto vence a empresa", async () => {
+  it("instalação DESLIGADA + empresa ligando: 409 `module_not_installed` — o teto vence a empresa", async () => {
     mundo({
       instalacaoLigada: false,
       modulo: "honorarios",
       settings: { honorarios: { ativa: true } },
     });
     const r = await contratosGet(pedido());
-    expect(r.status).toBe(404);
+    expect(r.status).toBe(409);
+    expect(await r.json()).toMatchObject({
+      error: { code: "module_not_installed", message: expect.stringContaining("não está instalado") },
+    });
   });
 });
 

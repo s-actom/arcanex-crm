@@ -90,10 +90,11 @@ describe("G2 — uma fila só de filtros no computador", () => {
     expect(fila.contains(grupos)).toBe(true);
     expect(fila.contains(seletorDeFila)).toBe(true);
 
-    // Uma linha só, que rola por dentro e não aparece no celular (lá a ganha
-    // a gaveta do #5465).
-    expect(classes(fila)).toContain("flex-nowrap");
-    expect(classes(fila)).toContain("overflow-x-auto");
+    // Quebra de linha em vez de rolar por dentro: a 272 px a rolagem cortava o
+    // seletor de atendente e escondia a seta. No celular quem os mostra é a
+    // gaveta do #5465.
+    expect(classes(fila)).toContain("flex-wrap");
+    expect(classes(fila)).not.toContain("overflow-x-auto");
     expect(classes(fila)).toContain("hidden");
     expect(classes(fila)).toContain("md:flex");
     // A busca não entra na fila.

@@ -93,6 +93,29 @@ describe("buscarNegociosParaProposta", () => {
     expect(or[1]).toContain("phone_number.ilike.*999991234*");
   });
 
+  it("sem termo traz os 300 mais recentes, só da organização", async () => {
+    const { db, consultas } = banco([]);
+    await buscarNegociosParaProposta(db, "org-a");
+    expect(consultas).toHaveLength(1);
+    expect(consultas[0]).toContainEqual(["limit", 300]);
+    expect(consultas[0]).toContainEqual(["eq", "organization_id", "org-a"]);
+  });
+
+  it.each(["9", "99", "999", "+35"])("%s procura no telefone, mesmo com menos de 4 algarismos", async (termo) => {
+    const { db, consultas } = banco([]);
+    await buscarNegociosParaProposta(db, "org-a", termo);
+    const or = consultas.flat().find(([nome]) => nome === "or");
+    expect(or?.[1]).toContain(`phone_number.ilike.*${termo.replace(/\D/g, "")}*`);
+    for (const passos of consultas) expect(passos).toContainEqual(["eq", "organization_id", "org-a"]);
+  });
+
+  it("palavra com algarismos não vira busca de telefone", async () => {
+    const { db, consultas } = banco([]);
+    await buscarNegociosParaProposta(db, "org-a", "sala 12");
+    const or = consultas.flat().find(([nome]) => nome === "or")!;
+    expect(or[1]).not.toContain("phone_number");
+  });
+
   it("erro do banco sobe, em vez de virar lista vazia", async () => {
     const { db } = banco([{ data: null, error: { message: "boom" } }]);
     await expect(buscarNegociosParaProposta(db, "org-a", "maria")).rejects.toEqual({ message: "boom" });

@@ -199,6 +199,15 @@ export function destinosDasFerramentasExternas(
   });
 }
 
+/**
+ * O destino `href` é a tela aberta? Com um funil só, `/app/kanban` entrega o quadro
+ * (`/app/pipelines/<id>`, #5769): o quadro conta como a tela de Funis.
+ */
+export function destinoAberto(href: string, pathname: string): boolean {
+  const dentroDe = (base: string) => pathname === base || pathname.startsWith(`${base}/`);
+  return dentroDe(href) || (href === "/app/kanban" && dentroDe("/app/pipelines"));
+}
+
 /** Projeção do sidebar: só o uso diário, agrupado, sem grupo vazio. */
 export function sidebarGroups(
   isPlatformAdmin: boolean,

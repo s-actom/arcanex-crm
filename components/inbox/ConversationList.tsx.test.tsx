@@ -27,7 +27,7 @@
  *   - o invólucro do campo NÃO pede mais a linha inteira (`md:basis-full`
  *     sumiu) e segue com `flex-1` + `min-w-0`;
  *   - os chips não têm faixa própria: moram na `fila-de-filtros`, escondida
- *     abaixo de `md` (`hidden md:flex`), que não quebra e rola por dentro;
+ *     abaixo de `md` (`hidden md:flex`), que quebra de linha e não rola;
  *   - a busca fica FORA da fila;
  *   - a ação que vem de fora mora ao lado do campo, não dentro dele.
  *
@@ -93,12 +93,12 @@ describe("busca da lista na coluna padrão (#6051), com o topo compacto", () => 
     expect(classes(involucro)).toContain("min-w-0");
 
     // Os chips não ocupam faixa própria: moram na fila única, ao lado dos
-    // seletores, que não quebra e rola por dentro.
+    // seletores, que quebra de linha em vez de cortar o último seletor.
     expect(fila.contains(chips)).toBe(true);
     expect(classes(fila)).toContain("hidden");
     expect(classes(fila)).toContain("md:flex");
-    expect(classes(fila)).toContain("flex-nowrap");
-    expect(classes(fila)).toContain("overflow-x-auto");
+    expect(classes(fila)).toContain("flex-wrap");
+    expect(classes(fila)).not.toContain("overflow-x-auto");
 
     // A busca fica FORA da fila — a fila é só de filtro.
     expect(fila.contains(campo)).toBe(false);

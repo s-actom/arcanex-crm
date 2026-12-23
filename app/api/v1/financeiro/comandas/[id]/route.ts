@@ -44,13 +44,14 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
     scope: "mcp:read",
   });
   if (!authz.ok) return authz.response;
+  // Rate limit first: over it, neither the company nor its data is read.
+  const teto = await tetoDeEscritaDoToken(authz, "financeiro_comanda_ler", requestId);
+  if (teto) return teto;
   // #5178 — módulo da EMPRESA por cima do teto da instalação: empresa ligada
   // na instalação e desligada aqui dá 404, a MESMA resposta do módulo ausente.
   if (!(await moduloDaEmpresaLigado(admin, authz.organizationId, "comandas"))) {
     return fail("not_found", "Not found", 404, { requestId });
   }
-  const teto = await tetoDeEscritaDoToken(authz, "financeiro_comanda_ler", requestId);
-  if (teto) return teto;
 
   const { id } = await ctx.params;
   const supabase = authz.supabase;

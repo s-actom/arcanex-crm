@@ -79,11 +79,12 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
     scope: "mcp:read",
   });
   if (!authz.ok) return authz.response;
+  // Rate limit first: over it, neither the company nor its data is read.
+  const teto = await tetoDeEscritaDoToken(authz, "financeiro_catalogo", requestId);
+  if (teto) return teto;
   // #5178 — o módulo agora responde pela EMPRESA, abaixo do teto da instalação.
   const e = await entidade(ctx, requestId, authz.organizationId);
   if (!e.ok) return e.response;
-  const teto = await tetoDeEscritaDoToken(authz, "financeiro_catalogo", requestId);
-  if (teto) return teto;
 
   const supabase = authz.supabase;
   // `inativos=1` para quem precisa ver o que saiu de uso — a tela normal não

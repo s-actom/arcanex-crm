@@ -91,7 +91,7 @@ export async function camposCpfParaGravar(
  * documento só de dígitos (Brasil, Portugal) a chave é a de `hashCpf`, então
  * nenhum hash já gravado muda e a busca por CPF continua achando.
  */
-function hashDoDocumento(valor: string): string {
+export function hashDoDocumento(valor: string): string {
   const chave = valor.toUpperCase().replace(/[^\p{L}\p{N}]/gu, "");
   return createHash("sha256").update(chave).digest("hex");
 }

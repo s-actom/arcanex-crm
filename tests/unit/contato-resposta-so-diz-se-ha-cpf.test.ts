@@ -9,10 +9,11 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { hashCpf } from "@/lib/contacts/cpf";
+import { camposCpfParaGravar, hashCpf } from "@/lib/contacts/cpf";
 import { audit } from "@/lib/audit";
 import { roleAtLeast, type Role } from "@/lib/auth/types";
 import type * as PerfilDoPais from "@/lib/legal/perfil-do-pais";
+import { PAIS_GENERICO, perfilDoPais } from "@/lib/legal/perfil-do-pais";
 
 vi.mock("@/lib/audit", () => ({
   audit: vi.fn(async () => undefined),
@@ -341,6 +342,23 @@ describe("o que é interno segue funcionando", () => {
     expect(estado.buscas.join(",")).toContain(`id.in.(${COM_CPF})`);
     expect(estado.buscas.join(",")).not.toContain(HASH);
   });
+
+  // "Outro país": o documento é texto livre. O que o cadastro grava, a busca acha.
+  it.each(["BI 003525392-LA042", "BI003525392LA042", "bi 003525392 la042", "bi.003525392/la042"])(
+    "documento com letras: %s acha a ficha gravada",
+    async (termo) => {
+      const cifra = { rpc: async () => ({ data: "\\xc30d04", error: null }) };
+      const gravado = await camposCpfParaGravar(
+        cifra as never,
+        "BI 003525392-LA042",
+        perfilDoPais(PAIS_GENERICO).documento,
+      );
+      expect(gravado.cpf_hash).toBeTruthy();
+      await listar(`?search=${encodeURIComponent(termo)}`);
+      expect(estado.servidorComparou).toContain(gravado.cpf_hash);
+      expect(estado.servidorFiltrou.every((org) => org === ORG)).toBe(true);
+    },
+  );
 
   it("CPF que ninguém tem não vira filtro de id, e a busca segue pelo resto", async () => {
     await listar(`?search=11144477735`);

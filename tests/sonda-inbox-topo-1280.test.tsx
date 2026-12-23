@@ -20,7 +20,7 @@
  *
  *                    coluna 240   272   300   380
  *   origin/main         325      325   287   249   ← topo do InboxFilters
- *   com o recorte       241      241   203   165   (−84 px em toda a faixa)
+ *   com o recorte       241      241   203   165   (−84 px, com a fila a rolar por dentro)
  *   abas (inalteradas)  144      144   106    68
  *   campo de busca      216      248   276   356   (igual antes e depois)
  *
@@ -44,14 +44,26 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { render } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import postcss from "postcss";
 import tailwind from "@tailwindcss/postcss";
 import { chromium, type Browser } from "@playwright/test";
 
 import { InboxFilters, type InboxFiltersValue } from "@/components/inbox/InboxFilters";
 
-vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
+import en from "@/lib/i18n/traducoes/en.json";
+
+const idioma = vi.hoisted(() => ({ atual: "pt-BR" }));
+vi.mock("@/hooks/i18n/useT", () => ({
+  useT: () => (s: string) => (idioma.atual === "en" ? ((en as Record<string, string>)[s] ?? s) : s),
+}));
+// Without a query provider the agent selector does not render at all, and the
+// probe would measure a row that is missing the control it is about.
+vi.mock("@/hooks/inbox/useAssignableMembers", () => {
+  const data = [{ user_id: "u-1", full_name: "Ana", email: "ana@example.com" }];
+  return { useAssignableMembers: () => ({ data }) };
+});
 vi.mock("@/hooks/auth/AuthProvider", () => {
   const activeOrg = { orgId: "org-1", name: "Org", role: "manager", visibility_mode: "all" };
   return { useAuth: () => ({ activeOrg }) };
@@ -122,8 +134,56 @@ function fonteRealEmBase64(): string {
   return `@font-face{font-family:"AtkinsonSonda";src:url(data:font/woff2;base64,${readFileSync(woff2).toString("base64")}) format("woff2");}`;
 }
 
+function montar() {
+  return render(
+    <QueryClientProvider client={new QueryClient()}>
+      <InboxFilters value={VALUE} onChange={() => {}} filas={FILAS} />
+    </QueryClientProvider>,
+  );
+}
+
+/** The phone drawer, open: that is where the selectors live below `md`. */
+function htmlDaGaveta(): string {
+  montar();
+  fireEvent.click(screen.getByTestId("abrir-filtros"));
+  return screen.getByTestId("gaveta-de-filtros").outerHTML;
+}
+
+/** Each selector against its box: whole label, whole arrow, inside `caixa`. */
+const MEDIR_SELETORES = `(() => {
+  const gaveta = document.querySelector('[data-testid="gaveta-de-filtros"]');
+  const caixa = gaveta || document.getElementById("coluna");
+  const filtros = gaveta || caixa.querySelector('[data-testid="fila-de-filtros"]');
+  const limite = caixa.getBoundingClientRect();
+  const seletores = Array.prototype.filter.call(
+    filtros.querySelectorAll('[role=combobox], [aria-haspopup=menu]'),
+    (el) => el.getBoundingClientRect().width > 0,
+  );
+  return {
+    rolagem: Math.max(caixa.scrollWidth - caixa.clientWidth, document.documentElement.scrollWidth - innerWidth),
+    seletores: seletores.map((el) => {
+      const r = el.getBoundingClientRect();
+      const rotulo = el.querySelector("span");
+      const seta = el.querySelector("svg");
+      const s = seta ? seta.getBoundingClientRect() : null;
+      return {
+        nome: el.textContent,
+        largura: Math.round(r.width),
+        dentro: r.left >= limite.left - 0.5 && r.right <= limite.right + 0.5,
+        rotuloInteiro: !rotulo || rotulo.scrollWidth <= rotulo.clientWidth + 1,
+        seta: el.getAttribute("role") !== "combobox" || (s.width >= 15 && s.right <= r.right && s.left >= r.left),
+      };
+    }),
+  };
+})()`;
+
+type Medida = {
+  rolagem: number;
+  seletores: Array<{ nome: string; largura: number; dentro: boolean; rotuloInteiro: boolean; seta: boolean }>;
+};
+
 function htmlDoInboxFilters(): string {
-  const { container } = render(<InboxFilters value={VALUE} onChange={() => {}} filas={FILAS} />);
+  const { container } = montar();
   const raiz = container.firstElementChild;
   expect(raiz, "o InboxFilters não renderizou nada").toBeTruthy();
   return raiz!.outerHTML;
@@ -137,7 +197,7 @@ const ARMADA = process.env.SONDA_TOPO_INBOX === "1";
 
 describe("sonda — o topo da lista do Inbox, medido em browser", () => {
   it.skipIf(!ARMADA)(
-    "os filtros cabem numa fila só e o bloco encolhe em toda a faixa de coluna",
+    "a busca fica larga e nenhum filtro rola nem fica cortado em toda a faixa de coluna",
     async () => {
       const css = await compilarCssDoProduto();
       const html = htmlDoInboxFilters();
@@ -207,21 +267,52 @@ describe("sonda — o topo da lista do Inbox, medido em browser", () => {
       // que verificar.
       expect(linhas).toHaveLength(COLUNAS.length);
       for (const r of linhas) {
-        // A fila existe e é UMA linha: 32 px de controle + o resto do nada.
-        expect(r.fila_h as number, "a fila de filtros quebrou em mais de uma linha").toBeLessThanOrEqual(34);
-        expect(r.fila_linhas as number, "os controles da fila não estão lado a lado").toBe(1);
+        // The row wraps; it never scrolls, because scrolling cut the last selector.
+        expect(r.fila_h as number, "a fila de filtros não existe").toBeGreaterThanOrEqual(32);
+        expect(r.fila_rolagem as number, "a fila de filtros voltou a rolar").toBe(0);
         // O campo de busca ganhou largura: antes, dividindo a linha com os
         // chips, sobravam ~92 px a 272.
         expect(r.campo_w as number, "o campo de busca sumiu ou não é flex-1").toBeGreaterThan(200);
-        // O bloco inteiro (busca + fila + abas) cabe em menos que antes.
-        // Medido no `origin/main` com esta MESMA sonda, com os 4 seletores:
-        //   240 → 325 · 272 → 325 · 300 → 287 · 380 → 249
-        // e aqui: 240 → 241 · 272 → 241 · 300 → 203 · 380 → 165 (−84 em toda a faixa).
-        expect(
-          r.topo_h as number,
-          "o topo não encolheu: no origin/main este bloco media 325 px a 272 px",
-        ).toBeLessThanOrEqual(245);
       }
     },
   );
+
+  it.skipIf(!ARMADA).each([
+    ["en", 1440, "coluna"],
+    ["en", 390, "gaveta"],
+    ["pt-BR", 1440, "coluna"],
+    ["pt-BR", 390, "gaveta"],
+  ] as const)("%s a %i px: cada seletor inteiro, com a seta, sem deslocamento horizontal", async (lingua, largura, onde) => {
+    idioma.atual = lingua;
+    let html: string;
+    try {
+      html = onde === "gaveta" ? htmlDaGaveta() : `<div id="coluna" style="width:272px">${htmlDoInboxFilters()}</div>`;
+    } finally {
+      idioma.atual = "pt-BR";
+      cleanup();
+    }
+    const css = await compilarCssDoProduto();
+    const browser = await chromium.launch({ executablePath: chromeBinario() });
+    try {
+      const page = await browser.newPage({ viewport: { width: largura, height: 900 } });
+      await page.setContent(
+        `<!doctype html><html><head><meta charset="utf-8"><style>${fonteRealEmBase64()}</style>` +
+          `<style>:root{--font-atkinson:"AtkinsonSonda"}</style><style>${css}</style></head>` +
+          `<body style="margin:0">${html}</body></html>`,
+      );
+      const medida = (await page.evaluate(MEDIR_SELETORES)) as Medida;
+      if (process.env.SONDA_FOTO) {
+        await page.waitForTimeout(600);
+        await page.screenshot({ path: `${process.env.SONDA_FOTO}/filtros-${lingua}-${largura}.png` });
+      }
+      console.info(lingua, largura, JSON.stringify(medida));
+      expect(medida.seletores).toHaveLength(4);
+      expect(medida.rolagem).toBeLessThanOrEqual(0);
+      for (const s of medida.seletores) {
+        expect(s, s.nome).toMatchObject({ dentro: true, rotuloInteiro: true, seta: true });
+      }
+    } finally {
+      await browser.close();
+    }
+  });
 });

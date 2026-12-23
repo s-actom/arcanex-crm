@@ -42146,7 +42146,7 @@ create policy company_people_update on public.company_people
          and public.fn_role_at_least(organization_id, 'agent'))
   with check (organization_id in (select public.fn_user_org_ids())
               and public.fn_role_at_least(organization_id, 'agent'));
--- company_people_delete: definida adiante, no bloco da migration 9740 (piso agent).
+-- company_people_delete: definida adiante, no bloco da migration 9713 (piso manager).
 
 revoke all on table public.company_people from anon;
 grant select, insert, update, delete on table public.company_people to authenticated;
@@ -91807,10 +91807,7 @@ grant execute on function public.fn_mesclar_contatos(uuid, uuid, uuid[]) to auth
 -- ---- Atendente desfaz o vínculo pessoa↔empresa (migration 9740) ----
 -- O piso do DELETE de company_people desce de `manager` para `agent`. Excluir pessoa e
 -- empresa segue `manager`. Idempotente: drop policy if exists + create policy.
-drop policy if exists company_people_delete on public.company_people;
-create policy company_people_delete on public.company_people
-  for delete using (organization_id in (select public.fn_user_org_ids())
-                    and public.fn_role_at_least(organization_id, 'agent'));
+-- Replaced by migration 9713 (floor `manager`): the policy is defined further down, in its block.
 
 -- ---- anonimizar alcança as fichas fundidas: a cascata (migration 9243) ----
 -- Espelho de supabase/migrations/20261107120001_9243_anonimizar_alcanca_fichas_fundidas.sql.
@@ -107257,6 +107254,16 @@ do $f$ begin perform public.fn_normalizar_posse_do_public(); end $f$;
 -- ---- default_locale_en (migration 9700) ----
 alter table if exists public.organizations
   alter column locale set default 'en';
+
+
+-- ---- unlinking_a_person_needs_manager (migration 9713) ----
+-- Unlinking a person from a company goes back to `manager` in the database, the same floor as
+-- `DELETE /api/v1/company-people/:id`. Migration 9740 had lowered it to `agent`; creating the link
+-- stays at `agent` (9370). Only the policy changes: no row is touched.
+drop policy if exists company_people_delete on public.company_people;
+create policy company_people_delete on public.company_people
+  for delete using (organization_id in (select public.fn_user_org_ids())
+                    and public.fn_role_at_least(organization_id, 'manager'));
 
 
 -- ---- arcanex_transaction_keys (migration 9707) ----

@@ -32,7 +32,7 @@ export interface NegocioParaProposta {
 }
 
 /** Teto de UMA resposta, não do que se alcança: quem tem mais, digita. */
-export const NEGOCIOS_POR_BUSCA = 50;
+export const NEGOCIOS_POR_BUSCA = 300;
 
 const CAMPOS_DO_CONTATO = "id, name, display_name, phone_number";
 const CAMPOS = `id, title, contact_id, created_at, contacts (${CAMPOS_DO_CONTATO})`;
@@ -98,8 +98,12 @@ export async function buscarNegociosParaProposta(
       .order("created_at", { ascending: false })
       .limit(NEGOCIOS_POR_BUSCA);
 
+  // Só algarismos e pontuação de número: procura no telefone, por curto que seja.
+  const digitos = busca.replace(/\D/g, "");
+  const pareceTelefone = digitos !== "" && /^[\d\s()+.-]+$/.test(busca.trim());
+
   // Só pontuação ou uma letra casaria a organização inteira.
-  if (busca.trim() === "" || !buscaValeConsulta(busca)) {
+  if (busca.trim() === "" || (!pareceTelefone && !buscaValeConsulta(busca))) {
     const { data, error } = await recentes(CAMPOS);
     if (error) throw error;
     return ((data ?? []) as unknown as Linha[]).map(paraNegocio);
@@ -107,10 +111,7 @@ export async function buscarNegociosParaProposta(
 
   const nome = termoSemAcento(termoSeguroParaOr(normalizarTermoDeBusca(busca)));
   const doContato = [`busca_sem_acento.like.*${nome}*`];
-  const digitos = busca.replace(/\D/g, "");
-  if (digitos.length >= 4 && /^[\d\s()+.-]+$/.test(busca.trim())) {
-    doContato.push(`phone_number.ilike.*${digitos}*`);
-  }
+  if (pareceTelefone) doContato.push(`phone_number.ilike.*${digitos}*`);
 
   const [porTitulo, porContato] = await Promise.all([
     negociosDaOrg(db, organizationId, CAMPOS)

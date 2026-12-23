@@ -8,7 +8,7 @@ import { ContadorDeCasos } from "@/components/shell/ContadorDeCasos";
 import { GavetaDeNavegacao } from "@/components/shell/MobileSidebar";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
-import { sidebarGroups, type NavDestination } from "@/lib/navigation/registry";
+import { destinoAberto, sidebarGroups, type NavDestination } from "@/lib/navigation/registry";
 import { usePecaDoRodape, type PecaDoRodape } from "@/lib/ui/rodape-ocupado";
 import { usePrefetchPorIntencao } from "@/hooks/navigation/prefetchPorIntencao";
 import { cn } from "@/lib/utils";
@@ -159,11 +159,11 @@ export function BarraInferior() {
       <ul className="flex items-stretch justify-around py-1">
         {abas.map((aba) => {
           const Icone = aba.icon;
-          // `startsWith` e não igualdade: em `/app/inbox/[id]` a aba Inbox
+          // Prefixo e não igualdade: em `/app/inbox/[id]` a aba Inbox
           // continua sendo onde a pessoa está. A igualdade deixaria a barra
           // inteira apagada justamente na tela de conversa, que é onde se passa
           // mais tempo no celular.
-          const aqui = pathname === aba.href || pathname.startsWith(`${aba.href}/`);
+          const aqui = destinoAberto(aba.href, pathname);
           return (
             <li key={aba.href} className="flex min-w-0 flex-1">
               <Link

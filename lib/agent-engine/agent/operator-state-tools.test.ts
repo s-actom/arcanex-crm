@@ -4,7 +4,7 @@ import type { z } from 'zod';
 import type { PublishedAgentConfig } from './agent-config';
 import { AGENT_TOOL_DEFS } from './inbound-turn';
 import { applyLeadStateUpdate } from './lead-state';
-import type { OperatorEvidence } from './operator-evidence';
+import { renderOperatorEvidence, type OperatorEvidence } from './operator-evidence';
 
 const mocks = vi.hoisted(() => ({
   guard: vi.fn(),
@@ -82,9 +82,41 @@ beforeEach(() => {
   });
 });
 
+/** A fonte com `hint` na única etapa do funil. */
+function comEtapa(hint: string | null, extra: Partial<PublishedAgentConfig> = {}): OperatorStateToolsInput {
+  return {
+    ...input(extra),
+    evidence: {
+      ...EVIDENCE as Extract<OperatorEvidence, { ok: true }>,
+      stages: [{ name: 'Proposta', description: null, agent_stage_hint: hint, is_won: false, is_lost: false }],
+    },
+  };
+}
+
 describe('estado canônico entregue ao Operador', () => {
+  it.each([
+    ['funil sem nenhuma etapa', () => input()],
+    ['etapa sem agent_stage_hint', () => comEtapa(null)],
+    ['agent_stage_hint que a máquina de estados não conhece', () => comEtapa('desconhecida')],
+  ])('sem etapa mapeada conserva crm_move_lead_stage: %s', (_caso, setup) => {
+    const result = buildOperatorStateTools(setup());
+    expect(result.mcpConfig.toolIds).toEqual(['crm_get_lead', 'crm_move_lead_stage']);
+    expect(result.mcpReadOnly).toBe(false);
+    expect(result.toolIds).toEqual(['update_lead_state']);
+    expect(renderOperatorEvidence(setup().evidence)).toContain('use crm_move_lead_stage');
+  });
+
+  it('com etapa mapeada o texto ao modelo não manda usar crm_move_lead_stage', () => {
+    expect(renderOperatorEvidence(comEtapa('qualified').evidence)).not.toContain('crm_move_lead_stage');
+  });
+
+  it('fonte que não pôde ser conferida não devolve a movimentação de CRM', () => {
+    const setup = { ...input(), evidence: { ok: false as const, reason: 'source_checkpoint_unavailable' as const } };
+    expect(buildOperatorStateTools(setup).mcpConfig.toolIds).toEqual(['crm_get_lead']);
+  });
+
   it('a capacidade de avanço entrega a nativa e retira só a movimentação duplicada', () => {
-    const result = buildOperatorStateTools(input({
+    const result = buildOperatorStateTools(comEtapa('qualified', {
       operatorToolIds: ['crm_get_lead', 'crm_move_lead_stage', 'crm_update_lead'],
     }));
     expect(result.toolIds).toEqual(['update_lead_state']);
@@ -95,7 +127,7 @@ describe('estado canônico entregue ao Operador', () => {
   });
 
   it('só leituras restantes recebem token MCP sem escrita', () => {
-    const result = buildOperatorStateTools(input());
+    const result = buildOperatorStateTools(comEtapa('qualified'));
     expect(result.mcpConfig.toolIds).toEqual(['crm_get_lead']);
     expect(result.mcpReadOnly).toBe(true);
   });

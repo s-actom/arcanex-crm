@@ -198,4 +198,13 @@ describe("o conteúdo diz em que seção a pessoa está", () => {
     // A classe nova é do CONTEÚDO: ela não vaza para dentro do menu.
     expect(nav.querySelector(".tela-secao")).toBeNull();
   });
+
+  it.each(["/app/kanban", "/app/pipelines/funil-1"])("(e) em %s só Funis fica ativo no menu", (caminho) => {
+    comoAdmin();
+    rota.caminho = caminho;
+    render(<Sidebar collapsed={false} />);
+    expect(screen.getAllByRole("link", { current: "page" }).map((a) => a.getAttribute("href"))).toEqual([
+      "/app/kanban",
+    ]);
+  });
 });

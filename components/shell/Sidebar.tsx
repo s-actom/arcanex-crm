@@ -17,7 +17,7 @@ import { marcaEhADoProduto } from "@/lib/branding";
 import { useMarcaDaInstalacao } from "@/lib/branding/contexto";
 import { useAtalhosDoMenu } from "@/lib/branding/atalhos-contexto";
 import { hostDoAtalho } from "@/lib/branding/atalhos-do-menu";
-import { GRUPO_NO_RODAPE, sidebarGroups } from "@/lib/navigation/registry";
+import { destinoAberto, GRUPO_NO_RODAPE, sidebarGroups } from "@/lib/navigation/registry";
 import {
   CLASSE_DO_ITEM_ATIVO,
   classeDoGrupo,
@@ -403,7 +403,7 @@ export function SidebarContent({
                   className="space-y-1"
                 >
                   {items.map((item) => {
-                    const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
+                    const isActive = destinoAberto(item.href, pathname);
                     const Icon = item.icon;
                     const classe = cn(
                       // A classe do DESTINO é contrato estável para o CSS da

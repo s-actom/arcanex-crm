@@ -712,7 +712,7 @@ export function InboxFilters({
   const seletoresDeFiltro = (
     <>
       {(showChannelSwitch || mostrarSeletorDeTag || mostrarSeletorDeAtendente) && (
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {showChannelSwitch && (
             <Select
               value={value.channel_session_id ?? "all"}
@@ -722,7 +722,7 @@ export function InboxFilters({
             >
               <SelectTrigger
                 className={cn(
-                  "h-8 min-w-0 flex-1 rounded-full border-transparent bg-surface-elevated px-3 text-xs shadow-none",
+                  "h-8 min-w-fit max-w-full flex-1 rounded-full border-transparent bg-surface-elevated px-3 text-xs shadow-none",
                   value.channel_session_id != null && "border-accent bg-accent-soft text-accent",
                 )}
                 aria-label={t("Filtrar por número de WhatsApp")}
@@ -778,7 +778,7 @@ export function InboxFilters({
                 <button
                   type="button"
                   className={cn(
-                    "h-8 min-w-0 flex-1 truncate rounded-full border border-transparent bg-surface-elevated px-3 text-left text-xs shadow-none",
+                    "h-8 min-w-fit max-w-full flex-1 truncate rounded-full border border-transparent bg-surface-elevated px-3 text-left text-xs shadow-none",
                     "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                     etiquetas.length > 0 && "border-accent bg-accent-soft text-accent",
                   )}
@@ -929,7 +929,7 @@ export function InboxFilters({
             <SelectTrigger
               data-testid="filtro-de-fila"
               className={cn(
-                "h-8 min-w-0 flex-1 rounded-full border-transparent bg-surface-elevated px-3 text-xs shadow-none",
+                "h-8 min-w-fit max-w-full flex-1 rounded-full border-transparent bg-surface-elevated px-3 text-xs shadow-none",
                 value.sector_id != null && "border-accent bg-accent-soft text-accent",
               )}
               aria-label={t("Filtrar por fila")}
@@ -1063,15 +1063,15 @@ export function InboxFilters({
           </div>
 
           {/*
-            UMA FILA SÓ NO COMPUTADOR (auditoria de design, G2).
+            UM BLOCO SÓ NO COMPUTADOR (auditoria de design, G2).
 
             Antes: os dois chips «Não lidos»/«Grupos» numa linha e os seletores
             de número, etiqueta, atendente e fila em até duas linhas abaixo —
             três faixas, ~112 px de topo numa coluna de 272 px, e a lista abria
-            mostrando 2 ou 3 conversas. Agora chips e seletores moram numa fila
-            única que rola POR DENTRO; a barra de rolagem some
-            (`[scrollbar-width:none]`) porque o corte do último controle já diz
-            que a fila anda — e nada fica escondido atrás de um menu (#5465).
+            mostrando 2 ou 3 conversas. Agora chips e seletores moram num bloco
+            único que QUEBRA de linha conforme a coluna. Ele já rolou por dentro,
+            e a 272 px o seletor de atendente aparecia cortado, sem a seta: cada
+            seletor mede pelo menos o próprio rótulo e desce quando não cabe.
 
             Nada foi apagado: os mesmos controles, o mesmo `value`, o mesmo
             `onChange`. Abaixo de `md` a fila não existe (`hidden md:flex`): lá
@@ -1079,7 +1079,7 @@ export function InboxFilters({
           */}
           <div
             data-testid="fila-de-filtros"
-            className="hidden w-full min-w-0 flex-nowrap items-center gap-2 overflow-x-auto [scrollbar-width:none] md:flex [&>div]:flex-none [&>div]:flex-nowrap [&_[role=combobox]]:w-44 [&_[role=combobox]]:flex-none"
+            className="hidden w-full min-w-0 flex-wrap items-center gap-2 md:flex [&>div]:contents"
           >
             {/* Os chips ficam NESSA fila (antes desciam a uma linha própria).
                 `md:pointer-fine:h-8` alinha a altura deles à dos seletores no

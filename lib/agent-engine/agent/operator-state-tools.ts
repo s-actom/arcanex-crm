@@ -4,7 +4,8 @@
  * A seleção publicada continua sendo crm_move_lead_stage; só a mão do
  * Operador troca essa ferramenta pela nativa. crm_update_lead permanece para
  * descrição, valor e outros campos próprios: não substitui o estado canônico.
- * Sem etapa mapeada não há segunda escrita por CRM para contornar o espelho.
+ * Sem nenhuma etapa mapeada no funil, a nativa não alcança o cartão: ela fica só
+ * com os fatos e crm_move_lead_stage continua na mão do Operador.
  */
 import { z } from 'zod';
 import type pg from 'pg';
@@ -21,7 +22,7 @@ import { isLeadInHandoff } from './human-handoff';
 import { AGENT_TOOL_DEFS } from './inbound-turn';
 import { applyLeadStateUpdateAndMirror } from './lead-state-operation';
 import { findForbiddenKey, LEAD_STAGE_TRANSITIONS, type LeadStage, type LeadStateRow } from './lead-state';
-import { validateOperatorStateEvidence, type OperatorEvidence } from './operator-evidence';
+import { etapasMapeadas, validateOperatorStateEvidence, type OperatorEvidence } from './operator-evidence';
 
 export interface OperatorStateToolsInput {
   pool: pg.Pool;
@@ -119,11 +120,8 @@ export function buildOperatorStateTools(input: OperatorStateToolsInput) {
 
   if (operatorHasLeadStateCapability(input.agentConfig)) {
     const stages = input.evidence.ok
-      ? input.evidence.stages.flatMap(({ agent_stage_hint, name, description }) =>
-          agent_stage_hint !== null && Object.hasOwn(LEAD_STAGE_TRANSITIONS, agent_stage_hint)
-            ? [{ value: agent_stage_hint, name, criterion: description }]
-            : [],
-        )
+      ? etapasMapeadas(input.evidence.stages).map(({ agent_stage_hint, name, description }) => (
+          { value: agent_stage_hint!, name, criterion: description }))
       : [];
     const stageChoices = stages.map((stage) => stage.value);
     const stageSchema = stageChoices.length ? z.enum(stageChoices) : z.string();
@@ -215,8 +213,10 @@ export function buildOperatorStateTools(input: OperatorStateToolsInput) {
 
   const mcpConfig = {
     ...mao,
-    // Só remove a movimentação de CRM quando a nativa REAL foi montada.
-    toolIds: mao.toolIds.filter((id) => id !== 'crm_move_lead_stage' || !tools.update_lead_state),
+    // Só remove a movimentação de CRM quando a nativa REAL foi montada e alcança alguma etapa.
+    // Fonte não conferida não diz que falta mapeamento: aí a movimentação também não volta.
+    toolIds: mao.toolIds.filter((id) => id !== 'crm_move_lead_stage' || !tools.update_lead_state ||
+      (input.evidence.ok && etapasMapeadas(input.evidence.stages).length === 0)),
   };
   return {
     tools,

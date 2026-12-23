@@ -1,9 +1,9 @@
 /**
- * A35 — O ATENDENTE DESFAZ O VÍNCULO PESSOA↔EMPRESA PELA TELA.
+ * QUEM DESFAZ O VÍNCULO PESSOA↔EMPRESA PELA TELA.
  *
- * A migration 9740 desceu o piso do DELETE de `company_people` de `manager` para
- * `agent`. A ficha da pessoa e a da empresa mostram "Remover" ao atendente; o
- * visualizador não vê.
+ * A migration 9740 desceu o piso do DELETE de `company_people` para `agent`; a
+ * 9713 o devolve a `manager`. A ficha da pessoa e a da empresa mostram "Remover"
+ * ao gerente; o atendente e o visualizador não veem um botão que daria 403.
  */
 import { createElement } from "react";
 import { cleanup, render, screen } from "@testing-library/react";
@@ -59,13 +59,14 @@ function montar() {
 }
 
 describe("Ficha da pessoa › Remover da empresa", () => {
-  it("o atendente vê o Remover", async () => {
+  it("o gerente vê o Remover", async () => {
+    auth.role = "manager";
     montar();
     expect(await screen.findByRole("button", { name: "Remover" })).toBeInTheDocument();
   });
 
-  it("o visualizador não vê o Remover", async () => {
-    auth.role = "viewer";
+  it.each(["agent", "viewer"])("%s não vê o Remover", async (papel) => {
+    auth.role = papel;
     montar();
     await screen.findByText("Empresa X");
     expect(screen.queryByRole("button", { name: "Remover" })).toBeNull();

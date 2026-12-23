@@ -138,9 +138,9 @@ describe("escrita por papel no banco (RLS por operação)", () => {
     expect(writeCountAs(GOV_MANAGER, apagar("pelo agent"))).toBe(1);
   });
 
-  // Migration 9740 (#6415): o piso do DELETE do vínculo desceu de `manager` para `agent`.
+  // Migration 9713: o piso do DELETE do vínculo volta a `manager` (a 9740 o tinha descido para `agent`).
   // Desfazer o vínculo apaga só a linha da junção; a pessoa e a empresa ficam.
-  it("viewer e quem é de outra organização não desfazem o vínculo; agent desfaz, e pessoa e empresa ficam", () => {
+  it("viewer, agent e quem é de outra organização não desfazem o vínculo; manager desfaz, e pessoa e empresa ficam", () => {
     const PESSOA_DO_VINCULO = "b2b00000-3333-4000-8000-000000000002";
     sql(`
       insert into public.people (id, organization_id, full_name)
@@ -151,7 +151,8 @@ describe("escrita por papel no banco (RLS por operação)", () => {
     const desfazer = `delete from public.company_people where person_id = '${PESSOA_DO_VINCULO}'`;
     expect(writeCountAs(GOV_VIEWER, desfazer)).toBe(0);
     expect(writeCountAs(USER_B, desfazer)).toBe(0);
-    expect(writeCountAs(GOV_AGENT_A, desfazer)).toBe(1);
+    expect(writeCountAs(GOV_AGENT_A, desfazer)).toBe(0);
+    expect(writeCountAs(GOV_MANAGER, desfazer)).toBe(1);
     expect(lastLine(sql(`select count(*) from public.people where id = '${PESSOA_DO_VINCULO}';`))).toBe("1");
     expect(lastLine(sql(`select count(*) from public.companies where id = '${EMPRESA}';`))).toBe("1");
   });

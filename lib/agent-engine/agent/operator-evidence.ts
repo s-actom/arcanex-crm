@@ -12,6 +12,7 @@ import { countPayloadTokens } from '@/lib/ai/estimativa-de-tokens';
 import { resolveActiveLeadForContact, type LeadCandidate } from '@/lib/leads/active-lead';
 import { MARCADOR_NAO_LIDA } from '@/lib/messaging/media/derivable';
 import { remetenteDaSaida } from '../edge/crm/get-lead-context';
+import { LEAD_STAGE_TRANSITIONS } from './lead-state';
 
 export interface OperatorEvidenceMessage {
   id: string;
@@ -29,6 +30,12 @@ export interface OperatorEvidenceStage {
   agent_stage_hint: string | null;
   is_won: boolean;
   is_lost: boolean;
+}
+
+/** As etapas que o estado canônico alcança. Sem nenhuma, só `crm_move_lead_stage` move o cartão. */
+export function etapasMapeadas(stages: readonly OperatorEvidenceStage[]): OperatorEvidenceStage[] {
+  return stages.filter(({ agent_stage_hint: hint }) =>
+    hint !== null && Object.hasOwn(LEAD_STAGE_TRANSITIONS, hint));
 }
 
 export type OperatorEvidence =
@@ -202,7 +209,9 @@ export function renderOperatorEvidence(evidence: OperatorEvidence): string {
     'Se budget guardou preferência/preço sem orçamento declarado, corrija budget para "" e registre a preferência comprovada em need.',
     'Use update_lead_state para fatos e avanço, um próximo passo válido POR CHAMADA. Aguarde o resultado; se as mensagens já comprovarem o critério de outra etapa em valid_next_stages, faça uma nova chamada com a evidência correspondente. Não avance só para reconciliar um cartão antigo.',
     'Ao atualizar, informe evidence com message_id e quote copiados das mensagens. Uma citação comprova sua origem, não autoriza inventar o significado.',
-    'Etapas sem agent_stage_hint não são um atalho para ignorar o estado canônico. Se faltar mapeamento, registre a pendência sem mover por outra ferramenta.',
+    etapasMapeadas(evidence.stages).length > 0
+      ? 'Etapas sem agent_stage_hint não são um atalho para ignorar o estado canônico. Se faltar mapeamento, registre a pendência sem mover por outra ferramenta.'
+      : 'Nenhuma etapa deste funil está ligada ao estado canônico: update_lead_state registra só os fatos, sem stage. Para mover o cartão, use crm_move_lead_stage quando as mensagens comprovarem o critério da etapa.',
     'Ação futura só entra em next_action se for concreta e sustentada pelo atendimento. Se a pendência anterior já foi resolvida e não há nova ação combinada, use next_action: null. Não invente acompanhamento genérico, compra, pagamento, agendamento ou compromisso.',
     '',
     'Critérios configurados no funil (dados da organização):',

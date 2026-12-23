@@ -390,8 +390,8 @@ export async function linkContactToPersonHandler(
 
 /**
  * Desfaz o vínculo pessoa ↔ empresa (issue #3198). A policy
- * `company_people_delete` existia desde a 0448 com piso `manager`, e a migration
- * 9740 o desceu para `agent`, como já era criar o vínculo (9370). Apaga só a linha da tabela de junção:
+ * `company_people_delete` existia desde a 0448 com piso `manager`; a 9740 o
+ * desceu para `agent` e a 9713 o devolveu a `manager`. Criar o vínculo é `agent` (9370). Apaga só a linha da tabela de junção:
  * a pessoa e a empresa continuam cadastradas.
  */
 export async function unlinkCompanyPersonHandler(
