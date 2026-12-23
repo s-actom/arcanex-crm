@@ -4562,13 +4562,11 @@ GRANT ALL ON TABLE "public"."ai_agent_versions" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."ai_agents" TO "anon";
 GRANT ALL ON TABLE "public"."ai_agents" TO "authenticated";
 GRANT ALL ON TABLE "public"."ai_agents" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."ai_budgets" TO "anon";
 GRANT ALL ON TABLE "public"."ai_budgets" TO "authenticated";
 GRANT ALL ON TABLE "public"."ai_budgets" TO "service_role";
 
@@ -4592,7 +4590,6 @@ GRANT ALL ON TABLE "public"."ai_faq_items" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."ai_invocations" TO "anon";
 GRANT ALL ON TABLE "public"."ai_invocations" TO "authenticated";
 GRANT ALL ON TABLE "public"."ai_invocations" TO "service_role";
 
@@ -4608,13 +4605,11 @@ GRANT ALL ON TABLE "public"."ai_knowledge_versions" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."ai_models" TO "anon";
 GRANT ALL ON TABLE "public"."ai_models" TO "authenticated";
 GRANT ALL ON TABLE "public"."ai_models" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."ai_pricing" TO "anon";
 GRANT ALL ON TABLE "public"."ai_pricing" TO "authenticated";
 GRANT ALL ON TABLE "public"."ai_pricing" TO "service_role";
 
@@ -4630,7 +4625,6 @@ GRANT ALL ON TABLE "public"."ai_provider_credentials_safe" TO "service_role";
 
 
 
-GRANT SELECT,INSERT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."api_audit_log" TO "anon";
 GRANT SELECT,INSERT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."api_audit_log" TO "authenticated";
 GRANT SELECT,INSERT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."api_audit_log" TO "service_role";
 
@@ -4644,73 +4638,61 @@ revoke update, delete, truncate on table public.api_audit_log from public, anon,
 
 
 
-GRANT ALL ON TABLE "public"."api_tokens" TO "anon";
 GRANT ALL ON TABLE "public"."api_tokens" TO "authenticated";
 GRANT ALL ON TABLE "public"."api_tokens" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."channel_session_warmup" TO "anon";
 GRANT ALL ON TABLE "public"."channel_session_warmup" TO "authenticated";
 GRANT ALL ON TABLE "public"."channel_session_warmup" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."channel_sessions" TO "anon";
 GRANT ALL ON TABLE "public"."channel_sessions" TO "authenticated";
 GRANT ALL ON TABLE "public"."channel_sessions" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."contacts" TO "anon";
 GRANT ALL ON TABLE "public"."contacts" TO "authenticated";
 GRANT ALL ON TABLE "public"."contacts" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."conversations" TO "anon";
 GRANT ALL ON TABLE "public"."conversations" TO "authenticated";
 GRANT ALL ON TABLE "public"."conversations" TO "service_role";
 
 
 
-GRANT SELECT,INSERT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."crm_lead_activities" TO "anon";
 GRANT SELECT,INSERT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."crm_lead_activities" TO "authenticated";
 GRANT ALL ON TABLE "public"."crm_lead_activities" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."crm_lead_links" TO "anon";
 GRANT ALL ON TABLE "public"."crm_lead_links" TO "authenticated";
 GRANT ALL ON TABLE "public"."crm_lead_links" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."crm_leads" TO "anon";
 GRANT ALL ON TABLE "public"."crm_leads" TO "authenticated";
 GRANT ALL ON TABLE "public"."crm_leads" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."crm_pipelines" TO "anon";
 GRANT ALL ON TABLE "public"."crm_pipelines" TO "authenticated";
 GRANT ALL ON TABLE "public"."crm_pipelines" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."crm_stages" TO "anon";
 GRANT ALL ON TABLE "public"."crm_stages" TO "authenticated";
 GRANT ALL ON TABLE "public"."crm_stages" TO "service_role";
 
 
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."event_log" TO "anon";
 GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."event_log" TO "authenticated";
 GRANT ALL ON TABLE "public"."event_log" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."idempotency_keys" TO "anon";
 GRANT ALL ON TABLE "public"."idempotency_keys" TO "authenticated";
 GRANT ALL ON TABLE "public"."idempotency_keys" TO "service_role";
 
@@ -4723,13 +4705,11 @@ revoke truncate on public.idempotency_keys from public, anon, authenticated;
 
 
 
-GRANT ALL ON TABLE "public"."incidents" TO "anon";
 GRANT ALL ON TABLE "public"."incidents" TO "authenticated";
 GRANT ALL ON TABLE "public"."incidents" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."lgpd_requests" TO "anon";
 GRANT ALL ON TABLE "public"."lgpd_requests" TO "authenticated";
 GRANT ALL ON TABLE "public"."lgpd_requests" TO "service_role";
 
@@ -4742,37 +4722,31 @@ revoke insert, update, delete, truncate on table public.lgpd_requests from authe
 
 
 
-GRANT ALL ON TABLE "public"."merge_queue" TO "anon";
 GRANT ALL ON TABLE "public"."merge_queue" TO "authenticated";
 GRANT ALL ON TABLE "public"."merge_queue" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."messages" TO "anon";
 GRANT ALL ON TABLE "public"."messages" TO "authenticated";
 GRANT ALL ON TABLE "public"."messages" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."nuvemshop_products" TO "anon";
 GRANT ALL ON TABLE "public"."nuvemshop_products" TO "authenticated";
 GRANT ALL ON TABLE "public"."nuvemshop_products" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."orders" TO "anon";
 GRANT ALL ON TABLE "public"."orders" TO "authenticated";
 GRANT ALL ON TABLE "public"."orders" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."organizations" TO "anon";
 GRANT ALL ON TABLE "public"."organizations" TO "authenticated";
 GRANT ALL ON TABLE "public"."organizations" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."platform_admins" TO "anon";
 GRANT ALL ON TABLE "public"."platform_admins" TO "authenticated";
 GRANT ALL ON TABLE "public"."platform_admins" TO "service_role";
 
@@ -4783,13 +4757,11 @@ GRANT ALL ON TABLE "public"."storage_redaction_queue" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."tenant_integrations" TO "anon";
 GRANT ALL ON TABLE "public"."tenant_integrations" TO "authenticated";
 GRANT ALL ON TABLE "public"."tenant_integrations" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."user_organizations" TO "anon";
 GRANT ALL ON TABLE "public"."user_organizations" TO "authenticated";
 GRANT ALL ON TABLE "public"."user_organizations" TO "service_role";
 
@@ -4799,14 +4771,13 @@ GRANT ALL ON TABLE "public"."user_recovery_codes" TO "service_role";
 
 
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."webhook_events_log" TO "anon";
 GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."webhook_events_log" TO "authenticated";
 GRANT ALL ON TABLE "public"."webhook_events_log" TO "service_role";
 
 
 
 ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON SEQUENCES TO "postgres";
-ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON SEQUENCES TO "anon";
+ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" REVOKE ALL ON SEQUENCES FROM "anon";
 ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON SEQUENCES TO "authenticated";
 ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON SEQUENCES TO "service_role";
 
@@ -4826,7 +4797,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON FUN
 
 
 ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON TABLES TO "postgres";
-ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON TABLES TO "anon";
+ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" REVOKE ALL ON TABLES FROM "anon";
 ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON TABLES TO "authenticated";
 ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON TABLES TO "service_role";
 
@@ -99223,9 +99194,10 @@ as $$
          e.transparency,
          e.status,
          c.status,
-         c.id,
-         c.provider,
-         c.last_sync_at
+         -- Identifies the connection only for who may read it (9804): no window during an update.
+         case when (auth.uid() is null or auth.uid() = p_owner or public.fn_role_at_least(p_org, 'manager') or public.fn_is_platform_admin()) then c.id end,
+         case when (auth.uid() is null or auth.uid() = p_owner or public.fn_role_at_least(p_org, 'manager') or public.fn_is_platform_admin()) then c.provider end,
+         case when (auth.uid() is null or auth.uid() = p_owner or public.fn_role_at_least(p_org, 'manager') or public.fn_is_platform_admin()) then c.last_sync_at end
     from public.calendar_selected_external_events e
     join public.calendar_connections c
       on c.organization_id = e.organization_id
@@ -99646,21 +99618,33 @@ alter table public.webhook_events_log add column if not exists esvaziar_ao_fecha
 
 create or replace function public.fn_lgpd_esvaziar_arquivo_de_webhooks() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $$
-declare v_regex text; v_literais text[];
+declare v_regex text; v_literais text[]; v_volta public.contacts;
 begin
-  select string_agg(distinct v, '|') into v_regex
+  -- A BEFORE DELETE trigger that returns null cancels the delete.
+  if tg_op = 'DELETE' then
+    v_volta := old;
+    -- A company being deleted takes everything; a duplicate that shares the number keeps the other person's bodies.
+    if not exists (select 1 from public.organizations o where o.id = old.organization_id)
+       or exists (select 1 from public.contacts c
+                   where c.organization_id = old.organization_id and c.id <> old.id
+                     and public.fn_telefone_variantes(c.phone_number) && public.fn_telefone_variantes(old.phone_number)) then
+      return v_volta;
+    end if;
+  end if;
+  -- Spaces, parentheses, dots and dashes between the digits are the same number.
+  select string_agg(distinct regexp_replace(v, '(\d)(?=\d)', '\1[ ().-]{0,3}', 'g'), '|') into v_regex
     from (select unnest(public.fn_telefone_variantes(old.phone_number)) v
           union all
           select unnest(public.fn_telefone_variantes(t.phone_number)) from public.contact_phones t
-           where t.organization_id = new.organization_id and t.contact_id = new.id) x
+           where t.organization_id = old.organization_id and t.contact_id = old.id) x
    where length(v) >= 8;
   select array_agg(distinct '%' || replace(replace(replace(l, '\', '\\'), '%', '\%'), '_', '\_') || '%') into v_literais
     from (select lower(regexp_replace(old.wa_lid, '@.*$', '')) l
           union all select lower(btrim(old.email))
           union all select lower(regexp_replace(t.wa_lid, '@.*$', '')) from public.contact_phones t
-                     where t.organization_id = new.organization_id and t.contact_id = new.id) y
+                     where t.organization_id = old.organization_id and t.contact_id = old.id) y
    where length(l) >= 6;
-  if v_regex is null and v_literais is null then return null; end if;
+  if v_regex is null and v_literais is null then return v_volta; end if;
 
   update public.webhook_events_log w
      set esvaziar_ao_fechar = true,
@@ -99670,16 +99654,19 @@ begin
          archived_at    = case when p.pendente then w.archived_at else now() end
     from (select id, status = 'received' or (status = 'error' and error_message like 'transitoria:%') as pendente
             from public.webhook_events_log
-           where organization_id = new.organization_id and archived_at is null and raw_body is not null
+           where organization_id = old.organization_id and archived_at is null and raw_body is not null
              and (raw_body ~ ('(^|[^0-9])(' || v_regex || ')([^0-9]|$)') or lower(raw_body) like any (v_literais))) p
    where w.id = p.id;
-  return null;
+  return v_volta;
 end $$;
 revoke execute on function public.fn_lgpd_esvaziar_arquivo_de_webhooks() from public, anon, authenticated;
-drop trigger if exists trg_lgpd_esvaziar_arquivo_de_webhooks on public.contacts;
-create trigger trg_lgpd_esvaziar_arquivo_de_webhooks after update of is_anonymized on public.contacts
+create or replace trigger trg_lgpd_esvaziar_arquivo_de_webhooks after update of is_anonymized on public.contacts
   for each row when (new.is_anonymized and not old.is_anonymized)
   execute function public.fn_lgpd_esvaziar_arquivo_de_webhooks();
+-- Deleting the record, without anonymising it first, reaches the archive too. Contact deletion itself belongs to the
+-- LGPD package (9815), which does not read this table: there is one eraser of raw bodies.
+create or replace trigger trg_lgpd_esvaziar_arquivo_ao_excluir before delete on public.contacts
+  for each row execute function public.fn_lgpd_esvaziar_arquivo_de_webhooks();
 
 create or replace function public.fn_webhook_esvaziar_ao_fechar() returns trigger
 language plpgsql set search_path = public as $$
@@ -99688,8 +99675,7 @@ begin
   return new;
 end $$;
 revoke execute on function public.fn_webhook_esvaziar_ao_fechar() from public, anon, authenticated;
-drop trigger if exists trg_webhook_esvaziar_ao_fechar on public.webhook_events_log;
-create trigger trg_webhook_esvaziar_ao_fechar before update of status on public.webhook_events_log
+create or replace trigger trg_webhook_esvaziar_ao_fechar before update of status on public.webhook_events_log
   for each row when (new.esvaziar_ao_fechar and new.raw_body is not null and new.status in ('processed','dead')
                      or new.esvaziar_ao_fechar and new.status = 'error' and new.error_message not like 'transitoria:%')
   execute function public.fn_webhook_esvaziar_ao_fechar();
@@ -99834,22 +99820,43 @@ as $campo$
   );
 $campo$;
 
+-- B1: same question as before, in plpgsql. It runs once per row of the count by command, and a sql function with a
+-- SET clause re-initialises on every call (measured, 50k rows: 0.9 s of the total).
+create or replace function public.fn_org_tem_automatico(p_organization_id uuid)
+returns boolean language plpgsql stable security invoker set search_path = public as $org$
+begin
+  return exists (select 1 from public.ai_agents a
+                  where a.organization_id = p_organization_id and a.archived_at is null
+                    and a.paused_at is null and a.published_version_id is not null);
+end
+$org$;
+
 create or replace function public.comando_da_conversa(public.conversations)
 returns text
-language sql stable security invoker
+language plpgsql stable security invoker
 set search_path = public
 as $guarda$
-  select case when current_user not in ('authenticated', 'anon') or public.fn_sessao_ve_a_conversa($1)
-              then public.fn_comando_da_conversa_da_linha($1) end;
+begin
+  -- plpgsql, not sql: a sql function re-initialises what it calls on every row (measured, 50k rows: 3.4 s, 2.3 s).
+  if current_user not in ('authenticated', 'anon') or public.fn_sessao_ve_a_conversa($1) then
+    return public.fn_comando_da_conversa_da_linha($1);
+  end if;
+  return null;
+end
 $guarda$;
 
 create or replace function public.automatico_da_conversa(public.conversations)
 returns boolean
-language sql stable security invoker
+language plpgsql stable security invoker
 set search_path = public
 as $guarda$
-  select case when current_user not in ('authenticated', 'anon') or public.fn_sessao_ve_a_conversa($1)
-              then public.fn_automatico_da_conversa_da_linha($1) end;
+begin
+  -- plpgsql, not sql: a sql function re-initialises what it calls on every row (measured, 50k rows: 3.4 s, 2.3 s).
+  if current_user not in ('authenticated', 'anon') or public.fn_sessao_ve_a_conversa($1) then
+    return public.fn_automatico_da_conversa_da_linha($1);
+  end if;
+  return null;
+end
 $guarda$;
 
 revoke execute on function public.fn_sessao_ve_a_conversa(public.conversations) from public, anon;
@@ -99866,29 +99873,24 @@ grant  execute on function public.automatico_da_conversa(public.conversations) t
 notify pgrst, 'reload schema';
 
 -- ---- permissoes: emit_event asks for agent (migration 9827) ----
--- True unless the row EXISTS in the organization and the caller cannot see it (9827, direct calls only).
-create or replace function public.fn_sessao_ve_a_entidade(p_org uuid, p_kind text, p_id uuid)
-returns boolean language plpgsql security definer set search_path = public as $ve$
-begin
-  if p_id is null then return true; end if;
-  if p_kind in ('lead', 'crm_lead') then
-    return not exists (select 1 from public.crm_leads l where l.organization_id = p_org and l.id = p_id
-                          and not public.fn_can_view_lead(l.organization_id, l.owner_user_id));
-  elsif p_kind = 'conversation' then
-    return not exists (select 1 from public.conversations c where c.organization_id = p_org and c.id = p_id
-                          and not public.fn_sessao_ve_a_conversa(c));
-  elsif p_kind = 'message' then
-    return not exists (select 1 from public.messages m join public.conversations c on c.id = m.conversation_id
-                        where m.organization_id = p_org and m.id = p_id and not public.fn_sessao_ve_a_conversa(c));
-  elsif p_kind = 'calendar_appointment' then
-    return not exists (select 1 from public.calendar_appointments a where a.organization_id = p_org and a.id = p_id
-                          and not (public.fn_can_view_appointment(a.organization_id, a.owner_user_id)
-                                   or (a.organization_id in (select public.fn_user_org_ids())
-                                       and public.fn_colegas_podem_mexer_na_agenda(a.organization_id))));
-  end if;
-  return true;
-end $ve$;
-revoke execute on function public.fn_sessao_ve_a_entidade(uuid, text, uuid) from public, anon, authenticated;
+-- True unless the id EXISTS in the organization as something the caller cannot see (9827, direct calls only).
+-- Looked up in all four tables: several consumers read an id without reading its `entity_kind`.
+create or replace function public.fn_sessao_ve_a_entidade(p_org uuid, p_id uuid)
+returns boolean language sql stable security definer set search_path = public as $ve$
+  select p_id is null or not (
+    exists (select 1 from public.crm_leads l where l.organization_id = p_org and l.id = p_id
+               and not public.fn_can_view_lead(l.organization_id, l.owner_user_id))
+    or exists (select 1 from public.conversations c where c.organization_id = p_org and c.id = p_id
+               and not public.fn_sessao_ve_a_conversa(c))
+    or exists (select 1 from public.messages m join public.conversations c on c.id = m.conversation_id
+               where m.organization_id = p_org and m.id = p_id and not public.fn_sessao_ve_a_conversa(c))
+    or exists (select 1 from public.calendar_appointments a where a.organization_id = p_org and a.id = p_id
+               and not (public.fn_can_view_appointment(a.organization_id, a.owner_user_id)
+                        or (a.organization_id in (select public.fn_user_org_ids())
+                            and public.fn_colegas_podem_mexer_na_agenda(a.organization_id))))
+  );
+$ve$;
+revoke execute on function public.fn_sessao_ve_a_entidade(uuid, uuid) from public, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.emit_event(p_event_type text, p_entity_kind text, p_entity_id uuid, p_payload jsonb DEFAULT '{}'::jsonb, p_metadata jsonb DEFAULT '{}'::jsonb, p_organization_id uuid DEFAULT NULL::uuid)
  RETURNS uuid
@@ -99902,6 +99904,7 @@ declare
   v_contact uuid;
   v_origin jsonb;
   v_stack text;
+  v_frames text[];
   v_direct boolean;
 begin
   -- message.received nasce somente do INSERT inbound interno. Um chamador
@@ -99986,9 +99989,11 @@ begin
   -- A DIRECT call from the session (RPC, alone or through fn_log_event). Triggers and database functions that emit
   -- on behalf of an operation they already authorized keep another frame on the stack and are not checked again.
   get diagnostics v_stack = pg_context;
-  v_direct := auth.uid() is not null and not exists (
-    select 1 from unnest(string_to_array(v_stack, E'\n')) f
-     where f ~ '^(PL/pgSQL|SQL) function ' and f !~ '^PL/pgSQL function (public\.)?(emit_event|fn_log_event)\(');
+  -- Told by the SHAPE of the stack, never by words that `lc_messages` translates: this frame alone, or this frame
+  -- and the one of `fn_log_event` (function signatures are not translated).
+  v_frames := string_to_array(v_stack, E'\n');
+  v_direct := auth.uid() is not null
+    and (cardinality(v_frames) = 1 or (cardinality(v_frames) = 2 and position('fn_log_event(' in v_frames[2]) > 0));
   if v_direct then
     -- Types that drive automations and that no route emits with the session.
     if p_event_type in ('message.failed', 'lead.silent_for', 'voice_call.missed', 'instagram.comment',
@@ -99997,13 +100002,17 @@ begin
        or p_event_type like 'hotelaria.%' then
       raise exception 'reserved_event_type' using errcode = '42501';
     end if;
-    if not (public.fn_sessao_ve_a_entidade(v_org_id, p_entity_kind, p_entity_id)
-            and public.fn_sessao_ve_a_entidade(v_org_id, 'crm_lead',
-                  case when p_payload->>'lead_id' ~* '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'
-                       then (p_payload->>'lead_id')::uuid end)
-            and public.fn_sessao_ve_a_entidade(v_org_id, 'conversation',
-                  case when p_payload->>'conversation_id' ~* '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'
-                       then (p_payload->>'conversation_id')::uuid end)) then
+    -- An id the database would read in another spelling (no hyphens, braces, spaces) is refused, not skipped.
+    if exists (select 1 from jsonb_each(coalesce(p_payload, '{}'::jsonb)) e
+                where e.key in ('lead_id', 'conversation_id', 'appointment_id', 'message_id', 'inbound_message_id')
+                  and jsonb_typeof(e.value) <> 'null'
+                  and not (jsonb_typeof(e.value) = 'string' and e.value #>> '{}' ~* '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$')) then
+      raise exception 'payload_id_invalid' using errcode = '22023';
+    end if;
+    if exists (select 1 from unnest(array[p_entity_id, (p_payload->>'lead_id')::uuid, (p_payload->>'conversation_id')::uuid,
+                 (p_payload->>'appointment_id')::uuid, (p_payload->>'message_id')::uuid,
+                 (p_payload->>'inbound_message_id')::uuid]) x(id)
+                where not public.fn_sessao_ve_a_entidade(v_org_id, x.id)) then
       raise exception 'entity_not_visible' using errcode = '42501';
     end if;
   end if;
@@ -100054,6 +100063,21 @@ end $function$;
 
 revoke execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) from public, anon;
 grant  execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) to authenticated, service_role;
+
+-- ---- permissoes: a source never takes a channel token (migration 9826) ----
+create or replace function public.fn_webhook_source_token_reservado() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from public.channel_sessions c where c.webhook_path_token = new.path_token)
+     or exists (select 1 from public.tenant_integrations i where i.webhook_path_token = new.path_token) then
+    raise exception 'webhook_source_path_token_reserved' using errcode = '23505';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.fn_webhook_source_token_reservado() from public, anon, authenticated;
+
+create or replace trigger trg_webhook_source_token_reservado before insert or update of path_token on public.webhook_sources
+  for each row execute function public.fn_webhook_source_token_reservado();
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
@@ -108293,22 +108317,6 @@ begin
   revoke select on public.catalog_products from authenticated;
   execute format('grant select (%s) on public.catalog_products to authenticated', colunas);
 end $$;
-
--- ---- permissoes: a source never takes a channel token (migration 9826) ----
-create or replace function public.fn_webhook_source_token_reservado() returns trigger
-language plpgsql security definer set search_path = public as $$
-begin
-  if exists (select 1 from public.channel_sessions c where c.webhook_path_token = new.path_token)
-     or exists (select 1 from public.tenant_integrations i where i.webhook_path_token = new.path_token) then
-    raise exception 'webhook_source_path_token_reserved' using errcode = '23505';
-  end if;
-  return new;
-end $$;
-revoke execute on function public.fn_webhook_source_token_reservado() from public, anon, authenticated;
-
-drop trigger if exists trg_webhook_source_token_reservado on public.webhook_sources;
-create trigger trg_webhook_source_token_reservado before insert or update of path_token on public.webhook_sources
-  for each row execute function public.fn_webhook_source_token_reservado();
 
 -- ---- permissoes: apply the minimum role (migration 9802) — LAST statements of this file ----
 -- 6. The calls (last statements of the migration and last block of the baseline appendix).

@@ -13,21 +13,33 @@ alter table public.webhook_events_log add column if not exists esvaziar_ao_fecha
 
 create or replace function public.fn_lgpd_esvaziar_arquivo_de_webhooks() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $$
-declare v_regex text; v_literais text[];
+declare v_regex text; v_literais text[]; v_volta public.contacts;
 begin
-  select string_agg(distinct v, '|') into v_regex
+  -- A BEFORE DELETE trigger that returns null cancels the delete.
+  if tg_op = 'DELETE' then
+    v_volta := old;
+    -- A company being deleted takes everything; a duplicate that shares the number keeps the other person's bodies.
+    if not exists (select 1 from public.organizations o where o.id = old.organization_id)
+       or exists (select 1 from public.contacts c
+                   where c.organization_id = old.organization_id and c.id <> old.id
+                     and public.fn_telefone_variantes(c.phone_number) && public.fn_telefone_variantes(old.phone_number)) then
+      return v_volta;
+    end if;
+  end if;
+  -- Spaces, parentheses, dots and dashes between the digits are the same number.
+  select string_agg(distinct regexp_replace(v, '(\d)(?=\d)', '\1[ ().-]{0,3}', 'g'), '|') into v_regex
     from (select unnest(public.fn_telefone_variantes(old.phone_number)) v
           union all
           select unnest(public.fn_telefone_variantes(t.phone_number)) from public.contact_phones t
-           where t.organization_id = new.organization_id and t.contact_id = new.id) x
+           where t.organization_id = old.organization_id and t.contact_id = old.id) x
    where length(v) >= 8;
   select array_agg(distinct '%' || replace(replace(replace(l, '\', '\\'), '%', '\%'), '_', '\_') || '%') into v_literais
     from (select lower(regexp_replace(old.wa_lid, '@.*$', '')) l
           union all select lower(btrim(old.email))
           union all select lower(regexp_replace(t.wa_lid, '@.*$', '')) from public.contact_phones t
-                     where t.organization_id = new.organization_id and t.contact_id = new.id) y
+                     where t.organization_id = old.organization_id and t.contact_id = old.id) y
    where length(l) >= 6;
-  if v_regex is null and v_literais is null then return null; end if;
+  if v_regex is null and v_literais is null then return v_volta; end if;
 
   update public.webhook_events_log w
      set esvaziar_ao_fechar = true,
@@ -37,16 +49,19 @@ begin
          archived_at    = case when p.pendente then w.archived_at else now() end
     from (select id, status = 'received' or (status = 'error' and error_message like 'transitoria:%') as pendente
             from public.webhook_events_log
-           where organization_id = new.organization_id and archived_at is null and raw_body is not null
+           where organization_id = old.organization_id and archived_at is null and raw_body is not null
              and (raw_body ~ ('(^|[^0-9])(' || v_regex || ')([^0-9]|$)') or lower(raw_body) like any (v_literais))) p
    where w.id = p.id;
-  return null;
+  return v_volta;
 end $$;
 revoke execute on function public.fn_lgpd_esvaziar_arquivo_de_webhooks() from public, anon, authenticated;
-drop trigger if exists trg_lgpd_esvaziar_arquivo_de_webhooks on public.contacts;
-create trigger trg_lgpd_esvaziar_arquivo_de_webhooks after update of is_anonymized on public.contacts
+create or replace trigger trg_lgpd_esvaziar_arquivo_de_webhooks after update of is_anonymized on public.contacts
   for each row when (new.is_anonymized and not old.is_anonymized)
   execute function public.fn_lgpd_esvaziar_arquivo_de_webhooks();
+-- Deleting the record, without anonymising it first, reaches the archive too. Contact deletion itself belongs to the
+-- LGPD package (9815), which does not read this table: there is one eraser of raw bodies.
+create or replace trigger trg_lgpd_esvaziar_arquivo_ao_excluir before delete on public.contacts
+  for each row execute function public.fn_lgpd_esvaziar_arquivo_de_webhooks();
 
 create or replace function public.fn_webhook_esvaziar_ao_fechar() returns trigger
 language plpgsql set search_path = public as $$
@@ -55,8 +70,7 @@ begin
   return new;
 end $$;
 revoke execute on function public.fn_webhook_esvaziar_ao_fechar() from public, anon, authenticated;
-drop trigger if exists trg_webhook_esvaziar_ao_fechar on public.webhook_events_log;
-create trigger trg_webhook_esvaziar_ao_fechar before update of status on public.webhook_events_log
+create or replace trigger trg_webhook_esvaziar_ao_fechar before update of status on public.webhook_events_log
   for each row when (new.esvaziar_ao_fechar and new.raw_body is not null and new.status in ('processed','dead')
                      or new.esvaziar_ao_fechar and new.status = 'error' and new.error_message not like 'transitoria:%')
   execute function public.fn_webhook_esvaziar_ao_fechar();

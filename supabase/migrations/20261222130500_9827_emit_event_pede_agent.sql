@@ -3,29 +3,24 @@
 -- The server (no `auth.uid()`) is unchanged. The one viewer path that depended on it, the profile action, now emits
 -- with the service role. Mirrored in the `supabase/baseline.sql` appendix.
 
--- True unless the row EXISTS in the organization and the caller cannot see it (9827, direct calls only).
-create or replace function public.fn_sessao_ve_a_entidade(p_org uuid, p_kind text, p_id uuid)
-returns boolean language plpgsql security definer set search_path = public as $ve$
-begin
-  if p_id is null then return true; end if;
-  if p_kind in ('lead', 'crm_lead') then
-    return not exists (select 1 from public.crm_leads l where l.organization_id = p_org and l.id = p_id
-                          and not public.fn_can_view_lead(l.organization_id, l.owner_user_id));
-  elsif p_kind = 'conversation' then
-    return not exists (select 1 from public.conversations c where c.organization_id = p_org and c.id = p_id
-                          and not public.fn_sessao_ve_a_conversa(c));
-  elsif p_kind = 'message' then
-    return not exists (select 1 from public.messages m join public.conversations c on c.id = m.conversation_id
-                        where m.organization_id = p_org and m.id = p_id and not public.fn_sessao_ve_a_conversa(c));
-  elsif p_kind = 'calendar_appointment' then
-    return not exists (select 1 from public.calendar_appointments a where a.organization_id = p_org and a.id = p_id
-                          and not (public.fn_can_view_appointment(a.organization_id, a.owner_user_id)
-                                   or (a.organization_id in (select public.fn_user_org_ids())
-                                       and public.fn_colegas_podem_mexer_na_agenda(a.organization_id))));
-  end if;
-  return true;
-end $ve$;
-revoke execute on function public.fn_sessao_ve_a_entidade(uuid, text, uuid) from public, anon, authenticated;
+-- True unless the id EXISTS in the organization as something the caller cannot see (9827, direct calls only).
+-- Looked up in all four tables: several consumers read an id without reading its `entity_kind`.
+create or replace function public.fn_sessao_ve_a_entidade(p_org uuid, p_id uuid)
+returns boolean language sql stable security definer set search_path = public as $ve$
+  select p_id is null or not (
+    exists (select 1 from public.crm_leads l where l.organization_id = p_org and l.id = p_id
+               and not public.fn_can_view_lead(l.organization_id, l.owner_user_id))
+    or exists (select 1 from public.conversations c where c.organization_id = p_org and c.id = p_id
+               and not public.fn_sessao_ve_a_conversa(c))
+    or exists (select 1 from public.messages m join public.conversations c on c.id = m.conversation_id
+               where m.organization_id = p_org and m.id = p_id and not public.fn_sessao_ve_a_conversa(c))
+    or exists (select 1 from public.calendar_appointments a where a.organization_id = p_org and a.id = p_id
+               and not (public.fn_can_view_appointment(a.organization_id, a.owner_user_id)
+                        or (a.organization_id in (select public.fn_user_org_ids())
+                            and public.fn_colegas_podem_mexer_na_agenda(a.organization_id))))
+  );
+$ve$;
+revoke execute on function public.fn_sessao_ve_a_entidade(uuid, uuid) from public, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.emit_event(p_event_type text, p_entity_kind text, p_entity_id uuid, p_payload jsonb DEFAULT '{}'::jsonb, p_metadata jsonb DEFAULT '{}'::jsonb, p_organization_id uuid DEFAULT NULL::uuid)
  RETURNS uuid
@@ -39,6 +34,7 @@ declare
   v_contact uuid;
   v_origin jsonb;
   v_stack text;
+  v_frames text[];
   v_direct boolean;
 begin
   -- message.received nasce somente do INSERT inbound interno. Um chamador
@@ -123,9 +119,11 @@ begin
   -- A DIRECT call from the session (RPC, alone or through fn_log_event). Triggers and database functions that emit
   -- on behalf of an operation they already authorized keep another frame on the stack and are not checked again.
   get diagnostics v_stack = pg_context;
-  v_direct := auth.uid() is not null and not exists (
-    select 1 from unnest(string_to_array(v_stack, E'\n')) f
-     where f ~ '^(PL/pgSQL|SQL) function ' and f !~ '^PL/pgSQL function (public\.)?(emit_event|fn_log_event)\(');
+  -- Told by the SHAPE of the stack, never by words that `lc_messages` translates: this frame alone, or this frame
+  -- and the one of `fn_log_event` (function signatures are not translated).
+  v_frames := string_to_array(v_stack, E'\n');
+  v_direct := auth.uid() is not null
+    and (cardinality(v_frames) = 1 or (cardinality(v_frames) = 2 and position('fn_log_event(' in v_frames[2]) > 0));
   if v_direct then
     -- Types that drive automations and that no route emits with the session.
     if p_event_type in ('message.failed', 'lead.silent_for', 'voice_call.missed', 'instagram.comment',
@@ -134,13 +132,17 @@ begin
        or p_event_type like 'hotelaria.%' then
       raise exception 'reserved_event_type' using errcode = '42501';
     end if;
-    if not (public.fn_sessao_ve_a_entidade(v_org_id, p_entity_kind, p_entity_id)
-            and public.fn_sessao_ve_a_entidade(v_org_id, 'crm_lead',
-                  case when p_payload->>'lead_id' ~* '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'
-                       then (p_payload->>'lead_id')::uuid end)
-            and public.fn_sessao_ve_a_entidade(v_org_id, 'conversation',
-                  case when p_payload->>'conversation_id' ~* '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'
-                       then (p_payload->>'conversation_id')::uuid end)) then
+    -- An id the database would read in another spelling (no hyphens, braces, spaces) is refused, not skipped.
+    if exists (select 1 from jsonb_each(coalesce(p_payload, '{}'::jsonb)) e
+                where e.key in ('lead_id', 'conversation_id', 'appointment_id', 'message_id', 'inbound_message_id')
+                  and jsonb_typeof(e.value) <> 'null'
+                  and not (jsonb_typeof(e.value) = 'string' and e.value #>> '{}' ~* '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$')) then
+      raise exception 'payload_id_invalid' using errcode = '22023';
+    end if;
+    if exists (select 1 from unnest(array[p_entity_id, (p_payload->>'lead_id')::uuid, (p_payload->>'conversation_id')::uuid,
+                 (p_payload->>'appointment_id')::uuid, (p_payload->>'message_id')::uuid,
+                 (p_payload->>'inbound_message_id')::uuid]) x(id)
+                where not public.fn_sessao_ve_a_entidade(v_org_id, x.id)) then
       raise exception 'entity_not_visible' using errcode = '42501';
     end if;
   end if;

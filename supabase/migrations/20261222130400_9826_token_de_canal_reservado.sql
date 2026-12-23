@@ -13,6 +13,5 @@ begin
 end $$;
 revoke execute on function public.fn_webhook_source_token_reservado() from public, anon, authenticated;
 
-drop trigger if exists trg_webhook_source_token_reservado on public.webhook_sources;
-create trigger trg_webhook_source_token_reservado before insert or update of path_token on public.webhook_sources
+create or replace trigger trg_webhook_source_token_reservado before insert or update of path_token on public.webhook_sources
   for each row execute function public.fn_webhook_source_token_reservado();
