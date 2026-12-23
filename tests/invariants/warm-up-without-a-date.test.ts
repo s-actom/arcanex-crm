@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -45,5 +46,25 @@ describe("warm-up without an activation date", () => {
   it("keeps a declared date", async () => {
     await pool.query(`update channel_knobs set number_activated_at = now() - interval '2 days' where organization_id = $1`, [org]);
     expect(age((await loadChannelKnobs(pool, org, session)).numberActivatedAt)).toBe(2);
+  });
+});
+
+describe("dates written by the old column default", () => {
+  it("are cleared, and a date set when the number was swapped stays", async () => {
+    const other = randomUUID();
+    await pool.query(
+      `insert into channel_sessions(id,organization_id,provider,waha_session_name,status,webhook_secret_encrypted,created_at)
+       values($1,$2,'waha','warm-swapped','WORKING','\\x00'::bytea, now() - interval '2 years')`,
+      [other, org],
+    );
+    // The old default stamped both columns with the same now(); a swap writes its own instant.
+    await pool.query(`update channel_knobs set number_activated_at = created_at where channel_session_id = $1`, [session]);
+    await pool.query(
+      `insert into channel_knobs(organization_id,channel_session_id,number_activated_at) values($1,$2,$3)`,
+      [org, other, new Date()],
+    );
+    await pool.query(readFileSync("supabase/migrations/20261223080400_9809_number_activation_date_is_optional.sql", "utf8"));
+    expect(age((await loadChannelKnobs(pool, org, session)).numberActivatedAt)).toBe(365);
+    expect(age((await loadChannelKnobs(pool, org, other)).numberActivatedAt)).toBe(0);
   });
 });

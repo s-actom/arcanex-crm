@@ -114171,6 +114171,9 @@ do $f$ begin perform public.fn_lgpd_indexar_chaves(); end $f$;
 alter table public.channel_knobs alter column number_activated_at drop not null;
 alter table public.channel_knobs alter column number_activated_at drop default;
 
+-- Dates written by the old `now()` default, not declared by anyone: the same instant as the row.
+update public.channel_knobs set number_activated_at = null where number_activated_at = created_at;
+
 -- ---- index for the daily cap count (migration 9808) ----
 -- Only the sends that count toward the cap, so replies are never read under the lock.
 create index if not exists idx_pacing_ledger_cap
