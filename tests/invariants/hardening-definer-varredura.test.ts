@@ -67,6 +67,13 @@ const ANON_PERMITIDO: readonly Excecao[] = [];
  */
 const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
   {
+    fn: "fn_end_other_sessions()",
+    razao:
+      "desativarMfaDaConta em app/actions/auth/politicaDeMfa.ts, com o client da " +
+      "sessão. Só mexe nas sessões do próprio auth.uid(), sem argumento, e recusa " +
+      "quem não está em aal2: uma senha roubada não encerra nada (migração 9801).",
+  },
+  {
     fn: "encrypt_cpf(text)",
     razao:
       "POST/PATCH app/api/v1/contacts/route.ts e app/api/v1/contacts/[id]/route.ts, " +
