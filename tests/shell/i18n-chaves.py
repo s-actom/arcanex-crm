@@ -14,7 +14,8 @@ import os, re, sys
 
 KIT = sys.argv[1] if len(sys.argv) > 1 else "selfhost-kit"
 ARQUIVOS = ["install.sh", "_common.sh", "install-single-server.sh",
-            "update.sh", "backup.sh", "restore.sh", "healthcheck.sh"]
+            "update.sh", "backup.sh", "restore.sh", "healthcheck.sh",
+            "reset-mfa.sh"]
 
 
 def unesc(s):

@@ -640,6 +640,18 @@ Configúralo en /admin/email y ejecuta bash selfhost-kit/update.sh (se ejecuta a
   ["Supabase, banco, Auth, APIs, CRM, WhatsApp, Redis e proxy estao nesta VPS."]="Supabase, base de datos, Auth, APIs, CRM, WhatsApp, Redis y proxy están en esta VPS."
   ["A IA inicia desativada; configure um provedor depois em Agente de IA."]="La IA arranca desactivada; configura un proveedor después en Agente de IA."
   ["System language — 1) English  2) Português  3) Español  4) Français (Enter = English)"]="Idioma del sistema — 1) English  2) Português  3) Español  4) Français (Enter = English)"
+  # ── reset-mfa.sh ──
+  ["Uso: reset-mfa.sh <email>"]="Uso: reset-mfa.sh <email>"
+  ["Isto remove TODOS os fatores MFA de {1} e encerra as sessões abertas dessa conta."]="Esto elimina TODOS los factores MFA de {1} y cierra las sesiones abiertas de esa cuenta."
+  ["Confirmar? (s/N) "]="¿Confirmar? (s/N) "
+  ["Cancelado."]="Cancelado."
+  ["Removendo fatores MFA"]="Eliminando factores MFA"
+  ["O banco recusou a remoção: o segundo fator de {1} CONTINUA como estava."]="La base de datos rechazó la eliminación: el segundo factor de {1} SIGUE como estaba."
+  ["O banco não respondeu à conferência: não dá para afirmar que o segundo fator de {1} saiu."]="La base de datos no respondió a la comprobación: no se puede afirmar que el segundo factor de {1} se haya eliminado."
+  ["Não existe conta com o e-mail {1}: nada foi removido."]="No existe ninguna cuenta con el correo {1}: no se eliminó nada."
+  ["A remoção NÃO terminou: restam {1} fator(es) e {2} sessão(ões) de {3}."]="La eliminación NO terminó: quedan {1} factor(es) y {2} sesión(es) de {3}."
+  ["✓ MFA removido e sessões encerradas. {1} entra só com a senha; cadastra um autenticador novo em Configurações › Segurança se quiser."]="✓ MFA eliminado y sesiones cerradas. {1} entra solo con la contraseña; puede registrar un autenticador nuevo en Configuración › Seguridad."
+  ["Um acesso já emitido pode valer até expirar (em geral 1 hora). Se suspeitar de invasão, troque também a senha: bash selfhost-kit/reset-password.sh {1}"]="Un acceso ya emitido puede valer hasta que expire (normalmente 1 hora). Si sospechas una intrusión, cambia también la contraseña: bash selfhost-kit/reset-password.sh {1}"
 )
 
 # Tabela pt-BR → en: as MESMAS chaves de _ES (cobrado por tests/shell/i18n-chaves.test.sh).
@@ -1208,6 +1220,18 @@ Set it up in /admin/email and run bash selfhost-kit/update.sh (it runs even with
   ["Supabase, banco, Auth, APIs, CRM, WhatsApp, Redis e proxy estao nesta VPS."]="Supabase, database, Auth, APIs, CRM, WhatsApp, Redis and proxy are on this VPS."
   ["A IA inicia desativada; configure um provedor depois em Agente de IA."]="The AI starts disabled; set up a provider later in AI Agent."
   ["System language — 1) English  2) Português  3) Español  4) Français (Enter = English)"]="System language: 1) English  2) Português  3) Español  4) Français (Enter = English)"
+  # ── reset-mfa.sh ──
+  ["Uso: reset-mfa.sh <email>"]="Usage: reset-mfa.sh <email>"
+  ["Isto remove TODOS os fatores MFA de {1} e encerra as sessões abertas dessa conta."]="This removes ALL MFA factors of {1} and ends the open sessions of that account."
+  ["Confirmar? (s/N) "]="Confirm? (y/N) "
+  ["Cancelado."]="Cancelled."
+  ["Removendo fatores MFA"]="Removing MFA factors"
+  ["O banco recusou a remoção: o segundo fator de {1} CONTINUA como estava."]="The database refused the removal: the second factor of {1} is UNCHANGED."
+  ["O banco não respondeu à conferência: não dá para afirmar que o segundo fator de {1} saiu."]="The database did not answer the check: the second factor of {1} cannot be confirmed as removed."
+  ["Não existe conta com o e-mail {1}: nada foi removido."]="There is no account with the email {1}: nothing was removed."
+  ["A remoção NÃO terminou: restam {1} fator(es) e {2} sessão(ões) de {3}."]="The removal did NOT finish: {1} factor(s) and {2} session(s) of {3} remain."
+  ["✓ MFA removido e sessões encerradas. {1} entra só com a senha; cadastra um autenticador novo em Configurações › Segurança se quiser."]="✓ MFA removed and sessions ended. {1} signs in with the password only; a new authenticator can be enrolled in Settings › Security."
+  ["Um acesso já emitido pode valer até expirar (em geral 1 hora). Se suspeitar de invasão, troque também a senha: bash selfhost-kit/reset-password.sh {1}"]="Access already issued can last until it expires (usually 1 hour). If you suspect a break-in, change the password too: bash selfhost-kit/reset-password.sh {1}"
 )
 fi
 
