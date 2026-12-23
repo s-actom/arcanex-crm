@@ -47,6 +47,29 @@ describe("9801 — the role and session questions stay cheap", () => {
     expect(ask("now()")).toBe("power:false");
   });
 
+  it("gives a support session a role in its own company only", () => {
+    const admin = "eeeeeeee-9801-4000-8000-0000000000d2";
+    const company = "eeeeeeee-9801-4000-8000-0000000000b2";
+    const session = "eeeeeeee-9801-4000-8000-0000000000c2";
+    const answer = sql(`begin;
+      insert into auth.users (id, email) values ('${admin}', 'support-9801@invariant.test');
+      insert into auth.sessions (id, user_id, aal) values ('${session}', '${admin}', 'aal2');
+      insert into public.organizations (id, slug, legal_name, display_name)
+        values ('${company}', 'support-9801', 'Support 9801 Org', 'Support 9801');
+      insert into public.platform_admins (user_id, granted_by, reason, scope)
+        values ('${admin}', '${admin}', 'invariant', 'full');
+      insert into public.platform_support_sessions (id, organization_id, actor_user_id, auth_session_id, access_mode, expires_at)
+        values (gen_random_uuid(), '${company}', '${admin}', '${session}', 'full', now() + interval '30 minutes');
+      set local role authenticated;
+      select set_config('request.jwt.claims', '{"sub":"${admin}","aal":"aal2","session_id":"${session}"}', true) \\g /dev/null
+      select 'roles:' || coalesce(public.fn_user_role_in_org('${company}'), 'null')
+             || ':' || coalesce(public.fn_user_role_in_org('${GOV_ORG}'), 'null');
+      rollback;`)
+      .split("\n")
+      .find((l) => l.startsWith("roles:"));
+    expect(answer).toBe("roles:admin:null");
+  });
+
   it("answers nothing for a revoked membership and for a user with no organization", () => {
     const ask = (sub: string) => `set local role authenticated;
       select set_config('request.jwt.claims', '{"sub":"${sub}","aal":"aal1"}', true) \\g /dev/null
