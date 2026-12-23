@@ -292,6 +292,7 @@ REG_ETAPA=""; RETOMA=""; DESISTE=""; ORIGEM=""; CODIGO=""
 # ── 1.a Uma restauração: faltam as regras de acesso ──────────────────────────
 # Fica fechada até ao `commit`. Nada de versão nova aqui: o que muda é o banco, com o
 # código que já está no disco.
+retomar_restauro_deste_banco || true
 if acesso_pendente; then
   INSTALADA="$(versao_no_disco)"
   if [ -n "$TARGET_TAG" ] && [ "$TARGET_TAG" != "$INSTALADA" ]; then

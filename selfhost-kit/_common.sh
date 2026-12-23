@@ -1373,6 +1373,16 @@ guardar_api_de_outro_banco() {
     cp -f "$marca" "$(arquivo_da_api_parada)"
   fi
 }
+# The .env points again at the database of a restore that stopped halfway: its record is the
+# one that counts, and only an update that finishes it opens that database. What runs now
+# comes back with it.
+retomar_restauro_deste_banco() {
+  local no_ar
+  if em_curso || ! api_parada || ! marca_deste_banco "$(arquivo_da_api_parada)"; then return 1; fi
+  no_ar="$(servicos_no_ar || true)"
+  mv -f "$(arquivo_da_api_parada)" "$(arquivo_em_curso)" || return 1
+  [ -z "$no_ar" ] || gravar_registo "servicos=$no_ar"
+}
 porta_aberta() {
   pg_container postgres:17-alpine psql "$(url_do_schema)" -tAc \
     "/*conf-porta*/ select has_schema_privilege('anon','public','usage') or has_schema_privilege('authenticated','public','usage')" </dev/null

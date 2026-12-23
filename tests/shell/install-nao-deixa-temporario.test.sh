@@ -202,7 +202,7 @@ echo
 echo '── 4. PENDENCIA_EMAIL herdado do ambiente, morte ANTES do passo 7'
 mkdir -p "$WORK/herdado"
 ALHEIO="$WORK/herdado/arquivo-alheio.txt"; echo 'não é do install.sh' > "$ALHEIO"
-rodar herdado FALHA_BASELINE=1 PENDENCIA_EMAIL="$ALHEIO"
+rodar herdado BANCO_RECUSA='baseline falhou' PENDENCIA_EMAIL="$ALHEIO"
 check "morreu no baseline, antes do passo 7 (controle)" \
   grep -q 'baseline falhou' "$OUT"
 check "não passou do passo 7 (controle)" eval '! passou_do_passo_7'

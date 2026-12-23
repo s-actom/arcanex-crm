@@ -2242,6 +2242,7 @@ if [ -f supabase/baseline.sql ]; then
     else c_grn "$(t "✓ O CRM que corria voltou.")"; fi
   }
   if [ "$has_schema" = 1 ]; then
+    if retomar_restauro_deste_banco; then recusar_instalacao_por_acabar; fi
     c_ylw "$(t "• este banco já tem o schema: atualizo-o, sem apagar dados")"
     if em_curso; then servicos_de_antes="$(ler_registo servicos)"
     else servicos_de_antes="$(servicos_no_ar)" || die "$(t "O Docker não respondeu. Não parei nem mudei nada.")"; fi

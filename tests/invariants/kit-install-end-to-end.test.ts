@@ -98,6 +98,19 @@ describe("the whole install.sh", () => {
     expect(picture(DB)).toBe(applied);
   }, 600_000);
 
+  it("the settings point again at the database of a restore that stopped halfway: only the update opens it", async () => {
+    withData();
+    writeFileSync(join(kit.repo, ".arcanex-em-curso-api"), "quem=repor\netapa=banco\nendereco=x/y\nservicos=app\napi=supabase-rest\n");
+    const before = picture(DB);
+    const running = kit.running();
+    const run = await install();
+    expect(run.status, run.out).not.toBe(0);
+    expect(run.out).toContain("bash selfhost-kit/update.sh");
+    expect(picture(DB)).toBe(before);
+    expect(kit.running()).toEqual(running);
+    expect(kit.record()).toContain("quem=repor");
+  }, 300_000);
+
   it("a table of the product that belongs to somebody else: named, untouched, and what ran comes back", async () => {
     withData();
     psql("postgres", "drop role if exists kit_other; create role kit_other;");
