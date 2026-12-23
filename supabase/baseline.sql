@@ -100847,6 +100847,25 @@ $$;
 revoke all on function private.fn_contactos_com_dono(boolean) from public, anon;
 grant execute on function private.fn_contactos_com_dono(boolean) to authenticated, service_role;
 
+-- ---- junction: fn_proteger_modulo_provisionado (migration 9831) ----
+-- Mirror of supabase/migrations/20261223130000_9831_one_door_closes_every_table.sql.
+-- 9831 - one door closes every table, whichever package created it
+--
+-- 9801 and 9802 each redefined the function without the other's part: whichever ran last silently
+-- undid the other. Runs after both.
+
+create or replace function public.fn_proteger_modulo_provisionado() returns void
+language plpgsql set search_path = public as $$
+begin
+  perform public.fn_proteger_tabelas_de_organizacao();
+  perform public.fn_aplicar_travas_de_suporte();
+  perform public.fn_fechar_privilegios_de_tabela();   -- before the next two: both skip server-only tables
+  perform public.fn_apply_mfa_session_locks();
+  perform public.fn_aplicar_papel_minimo();
+end $$;
+revoke execute on function public.fn_proteger_modulo_provisionado() from public, anon, authenticated, service_role;
+-- ---- end of migration 9831 ----
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
