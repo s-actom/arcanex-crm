@@ -40,6 +40,6 @@ it("no line of the worker writes an error text, a whole error or a telephone num
       return [...source.matchAll(/(?:console|logger)\.(?:log|info|warn|error|debug)\(([\s\S]*?)\);?\n/g)].map(([, args]) => `${name}: ${args}`);
     });
   expect(writes.length).toBeGreaterThan(30);
-  const text = /\.message|\.details|JSON\.stringify|reason=|\bbody\}|Number\}|[pP]hone\b|pergunta|transcript\b|[(,]\s*(?:err|error)\s*[,)]?$/;
+  const text = /\.message|\.details|JSON\.stringify|reason=|\bbody\}|Number\}|[pP]hone\b|pergunta|transcript\b|(?<![\w.])(?:err|error)\b(?!\s*:)/;
   expect(writes.filter((write) => text.test(write.replace(/errorSummary\(\w+\)/g, "")))).toEqual([]);
 });
