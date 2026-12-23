@@ -628,19 +628,13 @@ describe("DELETE /api/v1/pipelines/[id]/stages/[stageId]", () => {
     const res = await DELETE(reqDelete("e1"), ctx());
 
     expect(res.status).toBe(200);
-    expect(db.escritas.map((e) => e.table)).toEqual([
-      "crm_leads",
-      "crm_stages",
-      "crm_lead_activities",
-    ]);
-    expect(db.escritas[0]?.patch).toEqual({ stage_id: "e1" });
-    expect(db.escritas[1]?.patch).toEqual(comAutoria({ is_archived: true }));
-    expect(db.eventos.slice(0, 4)).toEqual([
-      "start:crm_leads:0",
-      "end:crm_leads:0",
-      "start:crm_stages:1",
-      "end:crm_stages:1",
-    ]);
+    // Move and archive are one database transaction (`fn_arquivar_etapa`), scoped by tenant.
+    expect(db.rpcs[0]).toMatchObject({
+      nome: "fn_arquivar_etapa",
+      args: { p_org: ORG_ID, p_pipeline: PIPE, p_stage: "e2", p_destination: "e1", p_actor_kind: "user" },
+    });
+    expect(db.escritas.map((e) => e.table)).toEqual(["crm_lead_activities"]);
+    expect(db.tabelas.crm_stages.find((e) => e.id === "e2")?.is_archived).toBe(true);
     // Cada negócio ficou onde devia: os dois da etapa arquivada andaram, o de
     // «Cancelado» não se mexeu.
     expect(db.tabelas.crm_leads.map((l) => [l.id, l.stage_id])).toEqual([
@@ -648,13 +642,6 @@ describe("DELETE /api/v1/pipelines/[id]/stages/[stageId]", () => {
       ["l2", "e1"],
       ["l3", "e4"],
     ]);
-    // Os dois UPDATEs são filtrados por tenant — o de negócios pela etapa de
-    // origem, o da etapa pelo funil.
-    expect(db.escritas[0]?.filtros).toContainEqual(["organization_id", ORG_ID]);
-    expect(db.escritas[0]?.filtros).toContainEqual(["stage_id", "e2"]);
-    expect(db.escritas[1]?.filtros).toContainEqual(["organization_id", ORG_ID]);
-    expect(db.escritas[1]?.filtros).toContainEqual(["pipeline_id", PIPE]);
-    expect(db.escritas[1]?.filtros).toContainEqual(["id", "e2"]);
   });
 
   /**
@@ -708,7 +695,7 @@ describe("DELETE /api/v1/pipelines/[id]/stages/[stageId]", () => {
 
     expect(res.status).toBe(200);
     expect(db.tabelas.crm_stages.find((e) => e.id === "e2")?.is_archived).toBe(true);
-    expect(db.rpcs.map((r) => r.nome)).toEqual(["emit_event"]);
+    expect(db.rpcs.map((r) => r.nome)).toEqual(["fn_arquivar_etapa", "emit_event"]);
   });
 
   it("destino é a etapa de GANHO → 422, e nenhuma escrita", async () => {
@@ -744,7 +731,8 @@ describe("DELETE /api/v1/pipelines/[id]/stages/[stageId]", () => {
     const res = await DELETE(reqDelete(), ctx());
 
     expect(res.status).toBe(200);
-    expect(db.escritas.map((e) => e.table)).toEqual(["crm_stages"]);
+    expect(db.rpcs[0]?.nome).toBe("fn_arquivar_etapa");
+    expect(db.tabelas.crm_stages.find((e) => e.id === "e2")?.is_archived).toBe(true);
 
     const body = (await res.json()) as { data: { etapas: Array<{ id: string }> } };
     expect(body.data.etapas.map((e) => e.id)).toEqual(["e1", "e3", "e4"]);
@@ -798,14 +786,14 @@ describe("DELETE /api/v1/pipelines/[id]/stages/[stageId]", () => {
     const db = makeDb({
       stages: funil(),
       leads: [negocio("l1", "e2")],
-      writeError: (_n, table) =>
-        table === "crm_leads" ? { code: "08006", message: "connection failure" } : null,
+      rpcResult: (nome) =>
+        nome === "fn_arquivar_etapa" ? { data: null, error: { message: "connection failure" } } : null,
     });
     const { DELETE } = await import("./route");
     const res = await DELETE(reqDelete("e1"), ctx());
 
     expect(res.status).toBe(500);
-    expect(db.escritas.map((e) => e.table)).toEqual(["crm_leads"]);
+    expect(db.escritas).toEqual([]);
     expect(db.tabelas.crm_stages.find((e) => e.id === "e2")?.is_archived).toBe(false);
 
     // A frase é escrita para leigo — o texto do banco vai em `details`, nunca

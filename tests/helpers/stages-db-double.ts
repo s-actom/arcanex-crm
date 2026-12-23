@@ -905,6 +905,28 @@ export function makeDb(opts: DbOpts = {}): Registro {
     const declarada = opts.rpcResult?.(nome, args);
     // Quem declara a resposta pelo dublê manda: é o gancho genérico da main.
     if (declarada !== undefined) return declarada;
+    if (nome === "fn_arquivar_etapa") {
+      // Mirrors the SQL function; the real one is measured in tests/invariants.
+      const a = args as { p_org: string; p_pipeline: string; p_stage: string; p_destination: string | null; p_actor_kind: string };
+      const etapas = registro.tabelas.crm_stages.filter((s) => s.pipeline_id === a.p_pipeline);
+      const ativa = (flag: "is_won" | "is_lost") =>
+        etapas.find((e) => e[flag] && !e.is_archived && e.id !== a.p_stage)?.id as string | undefined;
+      const destino = etapas.find((e) => e.id === a.p_destination);
+      const moved: Array<{ id: unknown; contact_id: unknown; to: unknown }> = [];
+      const daEtapa = registro.tabelas.crm_leads.filter((l) => l.organization_id === a.p_org && l.stage_id === a.p_stage);
+      const won = destino?.keeps_won ? (destino.id as string) : ativa("is_won");
+      const lost = ativa("is_lost");
+      if (!won && daEtapa.some((l) => l.status === "won")) return { data: null, error: { message: "no_won_stage" } };
+      if (!lost && daEtapa.some((l) => l.status === "lost")) return { data: null, error: { message: "no_lost_stage" } };
+      for (const linha of daEtapa) {
+        const to = linha.status === "won" ? won : linha.status === "lost" ? lost : a.p_destination;
+        linha.stage_id = to as string;
+        moved.push({ id: linha.id, contact_id: linha.contact_id, to });
+      }
+      const alvo = etapas.find((e) => e.id === a.p_stage);
+      if (alvo) Object.assign(alvo, { is_archived: true, last_change_actor_kind: a.p_actor_kind });
+      return { data: moved, error: null };
+    }
     if (nome === "fn_mover_leads_em_lote") {
       const a = args as { p_organization_id: string; p_lead_ids: string[]; p_stage_id: string };
       const etapa = registro.tabelas.crm_stages.find((s) => s.id === a.p_stage_id) as
