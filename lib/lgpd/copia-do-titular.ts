@@ -83,6 +83,7 @@ export const O_QUE_FICA = {
   art15: "as informações do art. 15.º do RGPD devidas a ele",
   messages_completas: "todas as mensagens dele, sem o recorte de 100 (doc 110, 2A: também no Brasil)",
   secoes_no_limite: "a ressalva de que pode haver mais registros do que os entregues",
+  partes_em_falta: "o que não pôde ser lido e porquê: a cópia nunca sai incompleta sem o dizer",
   documento_rotulo: "o nome do documento dele no país (\"CPF\")",
   generated_at: "quando a cópia foi gerada",
   no_local_footprint: "se a instalação tem ou não dado dele",

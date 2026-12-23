@@ -892,6 +892,8 @@ export interface ExportPayload {
    * retentado, nunca sai uma cópia parcial.
    */
   secoes_no_limite?: string[];
+  /** What could not be read, and why. Present only when something is missing. */
+  partes_em_falta?: Array<{ parte: string; motivo: string }>;
   /** O rótulo do documento do titular no país ("CPF", "Documento"). */
   documento_rotulo: string;
   generated_at: string;
@@ -1369,6 +1371,39 @@ function cliqueDeAnuncioDoTitular(r: MetaAdsClickDbRow): MetaAdsClickRow {
   };
 }
 
+/** Waits before reading a failed page of messages again. */
+const ESPERAS_DA_PAGINA_MS = [500, 2000];
+
+/** One open notice per request. A notice that cannot be written fails the request. */
+async function avisarCopiaIncompleta(
+  admin: ReturnType<typeof createAdminClient>,
+  organizationId: string,
+  requestId: string,
+  partes: ReadonlyArray<{ parte: string }>,
+): Promise<void> {
+  const { data: aberto, error: erroDaBusca } = await admin
+    .from("agent_inbox_items")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .eq("ref_kind", "lgpd_request")
+    .eq("ref_id", requestId)
+    .eq("status", "open")
+    .limit(1);
+  if (!erroDaBusca && aberto?.length) return;
+  const { error } = await admin.from("agent_inbox_items").insert({
+    organization_id: organizationId,
+    kind: "other",
+    severity: "warn",
+    title: `Cópia de dados incompleta no pedido ${requestId.slice(0, 8)}`,
+    body:
+      `A cópia do pedido ${requestId} saiu sem uma parte (${partes.map((p) => p.parte).join(", ")}). ` +
+      `O ficheiro diz o que falta. Gere o pedido de novo quando a base responder.`,
+    ref_kind: "lgpd_request",
+    ref_id: requestId,
+  });
+  if (error) throw new Error(`export_incomplete_notice_failed: ${error.message}`);
+}
+
 export async function collectExportData(args: CollectArgs): Promise<ExportPayload> {
   // A section that cannot be read must not leave as a complete copy: every failure
   // is recorded, and the request fails (and is retried) at the end.
@@ -1429,6 +1464,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
   // as dezenove seções seria trocar a ressalva por memória sem teto no worker.
   // Sai em todo país (`corpoDaCopiaCompleta`, doc 110, 2A).
   const secoes_no_limite: string[] = [];
+  const partes_em_falta: Array<{ parte: string; motivo: string }> = [];
   const conferirTeto = (secao: string, linhas: readonly unknown[] | null, teto: number) => {
     if ((linhas?.length ?? 0) >= teto && !secoes_no_limite.includes(secao)) secoes_no_limite.push(secao);
   };
@@ -1694,19 +1730,36 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     // exatamente o defeito da issue #2340.
     const completas: MessageRow[] = [];
     for (let de = 0; ; de += MENSAGENS_POR_PAGINA) {
-      const { data, error } = await admin
-        .from("messages")
-        .select(
-          "id, conversation_id, direction, type, status, body, media_url, media_derived_text, sent_at, created_at",
-        )
-        .eq("organization_id", organizationId)
-        .eq("contact_id", contactId)
-        .order("created_at", { ascending: false })
-        .range(de, de + MENSAGENS_POR_PAGINA - 1);
+      const lerPagina = () =>
+        admin
+          .from("messages")
+          .select(
+            "id, conversation_id, direction, type, status, body, media_url, media_derived_text, sent_at, created_at",
+          )
+          .eq("organization_id", organizationId)
+          .eq("contact_id", contactId)
+          .order("created_at", { ascending: false })
+          .range(de, de + MENSAGENS_POR_PAGINA - 1);
+      let { data, error } = await lerPagina();
+      for (const espera of ESPERAS_DA_PAGINA_MS) {
+        if (!error) break;
+        await new Promise((r) => setTimeout(r, espera));
+        ({ data, error } = await lerPagina());
+      }
       if (error) {
-        falha("[lgpd-export-worker] messages completas load failed", {
+        // A legal request cannot be held back by one page: the file leaves with
+        // what was read, and says so (here, in `secoes_no_limite`, and to the admins).
+        logger.warn("[lgpd-export-worker] messages completas load failed", {
           request_id: requestId,
           error: error.message,
+        });
+        secoes_no_limite.push("messages_completas");
+        partes_em_falta.push({
+          parte: "messages_completas",
+          motivo:
+            `Parte das mensagens (das mais antigas) não pôde ser lida da base em ` +
+            `${ESPERAS_DA_PAGINA_MS.length + 1} tentativas. Este ficheiro traz ` +
+            `${completas.length} de ${messages_count_total}.`,
         });
         break;
       }
@@ -3146,6 +3199,9 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
   if (falhas.length > 0) {
     throw new Error(`export_sections_failed: ${falhas.join("; ")}`);
   }
+  if (partes_em_falta.length > 0) {
+    await avisarCopiaIncompleta(admin, organizationId, requestId, partes_em_falta);
+  }
 
   return {
     request_id: requestId,
@@ -3157,6 +3213,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     ...foraDoBrasil(perfil, controlador),
     ...blocoArt15(perfil, controlador, decisoes_automatizadas),
     ...corpoDaCopiaCompleta(messages_completas, secoes_no_limite),
+    ...(partes_em_falta.length > 0 ? { partes_em_falta } : {}),
     documento_rotulo: perfil.documento.rotulo,
     generated_at: new Date().toISOString(),
     no_local_footprint:
