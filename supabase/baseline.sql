@@ -31,7 +31,7 @@ begin
           select 1 from auth.mfa_factors where user_id = auth.uid() and factor_type = 'totp' and status = 'verified'))
       $b$
     $f$;
-    execute 'revoke all on function public.fn_session_mfa_proven() from public, anon';
+    execute 'revoke all on function public.fn_session_mfa_proven() from public, anon, authenticated';
   end if;
   execute 'grant execute on function public.fn_session_mfa_proven() to authenticated';
   execute 'create policy mfa_session_proven on storage.objects as restrictive for all to authenticated '
