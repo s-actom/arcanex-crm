@@ -67,6 +67,7 @@ export const SECOES_DA_EQUIPE = {
  * `CAMPOS_DA_EQUIPE` vai sem eles.
  */
 export const O_QUE_FICA = {
+  registos_ligados: "records linked to the person (stages, ad clicks, scores, companies with their contact): what erasure cleans, access delivers",
   request_id: "o protocolo do pedido dele (o e-mail cita o começo)",
   organization_id: "o \"ID interno\" que o PDF já imprime para o suporte",
   organization_legal_name: "o controlador: quem responde pelos dados",

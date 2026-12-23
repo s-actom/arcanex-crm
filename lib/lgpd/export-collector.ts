@@ -927,6 +927,11 @@ export interface ExportPayload {
   }[];
   /** Módulo `hotelaria` (migration 9636): as reservas do titular nos hotéis da empresa. */
   hotelaria_reservas?: HotelariaReservaRow[];
+  /**
+   * Records that point at the person and that erasure also cleans (migration
+   * 9815). Absent when the person has none, so existing files do not change.
+   */
+  registos_ligados?: Record<string, Record<string, unknown>[]>;
   /** Módulo `hotelaria`: a amostra do PMS em captura, só quando o titular aparece nela. */
   hotelaria_amostras?: HotelariaAmostraRow[];
   lead_field_proposals: LeadFieldProposalRow[];
@@ -3045,6 +3050,54 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     }
   }
 
+  // What erasure cleans, access delivers. No ids are selected: the file is for the
+  // person, and the columns are only what says something about them.
+  const registos_ligados: NonNullable<ExportPayload["registos_ligados"]> = {};
+  const juntar = (
+    secao: string,
+    { data, error }: { data: unknown; error: { code?: string; message: string } | null },
+  ) => {
+    // 42P01/PGRST205: optional module not installed here.
+    if (error && error.code !== "42P01" && error.code !== "PGRST205") {
+      throw new Error(`linked_records_load_failed: ${secao}: ${error.message}`);
+    }
+    const linhas = (data ?? []) as Record<string, unknown>[];
+    if (linhas.length === 0) return;
+    conferirTeto(secao, linhas, 500);
+    registos_ligados[secao] = [...(registos_ligados[secao] ?? []), ...linhas];
+  };
+  if (contactId) {
+    juntar("stage_transitions", await admin.from("lead_state_transitions")
+      .select("from_stage, to_stage, reason, created_at")
+      .eq("organization_id", organizationId).eq("contact_id", contactId).limit(500));
+    juntar("ad_clicks", await admin.from("google_ads_click_refs")
+      .select("gclid, gbraid, wbraid, query_raw, created_at, matched_at")
+      .eq("organization_id", organizationId).eq("contact_id", contactId).limit(500));
+    juntar("privacy_requests", await admin.from("lgpd_requests")
+      .select("request_type, source, status, received_at, completed_at")
+      .eq("organization_id", organizationId).eq("contact_id", contactId).limit(500));
+  }
+  if (leadIds.length > 0) {
+    juntar("deal_links", await admin.from("crm_lead_links")
+      .select("target_kind, link_kind, metadata, created_at")
+      .eq("organization_id", organizationId).in("lead_id", leadIds).limit(500));
+    juntar("reactivations", await admin.from("crm_lead_reactivations")
+      .select("status, draft, proposed_at, decided_at")
+      .eq("organization_id", organizationId).in("lead_id", leadIds).limit(500));
+    juntar("deal_scores", await admin.from("crm_lead_scores")
+      .select("ai_probability, ai_probability_reason, ai_probability_evidence, ai_probability_at")
+      .eq("organization_id", organizationId).in("lead_id", leadIds).limit(500));
+    juntar("recurring_entries", await admin.from("recurring_entries")
+      .select("name, amount_cents, currency, day_of_month, ends_on, created_at")
+      .eq("organization_id", organizationId).in("crm_lead_id", leadIds).limit(500));
+  }
+  for (const [coluna, valor] of [["email", contact?.email], ["phone", contact?.phone_number]] as const) {
+    if (!valor || registos_ligados.companies) continue;
+    juntar("companies", await admin.from("companies")
+      .select("legal_name, trade_name, cnpj, street, number, city, state, zip_code, email, phone")
+      .eq("organization_id", organizationId).eq(coluna, valor).limit(500));
+  }
+
   return {
     request_id: requestId,
     organization_id: organizationId,
@@ -3077,6 +3130,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     ...(amigoInstalado ? { amigo_vinculos } : {}),
     ...feegow,
     ...(hotelariaInstalada ? { hotelaria_reservas, hotelaria_amostras } : {}),
+    ...(Object.keys(registos_ligados).length > 0 ? { registos_ligados } : {}),
     orders,
     activities,
     ...(channel_comments.length > 0 ? { channel_comments } : {}),
