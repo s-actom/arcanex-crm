@@ -1,18 +1,43 @@
 -- 9801 - the second factor holds in the database, not only on the screens
 -- manifest: A session that has not proven its second factor (aal1 with a verified TOTP factor and no trusted device) no longer reads or writes anything: a restrictive policy `mfa_session_proven` on every table the session reaches and on `storage.objects`, and the helpers behind RLS and the `security definer` functions ask `fn_session_mfa_proven()` (platform power stays strict, `aal2` only). Push recipients are still evaluated by what they may see. Proof: `tests/invariants/mfa-session-required-in-database.test.ts`.
 --
--- Also: `fn_end_user_sessions` for the server, optional modules born locked, and an index
+-- Also: removing a factor ends the other sessions and the access already issued to them
+-- (`mfa_session_cutoffs`), optional modules are born locked, and an index
 -- for the recovery code lookup.
 -- Restrictive policies can only narrow. Idempotent: a second run issues no DDL
 -- on the tables. `create or replace` keeps the existing grants of the functions
 -- redefined here.
+
+-- A token stays signed until it expires. Removing a factor ends the sessions, and for
+-- those accounts, and only those, the database checks that the token's session still exists.
+-- Claims without a session id (the push evaluation writes them) are not looked up.
+create table if not exists public.mfa_session_cutoffs (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  ended_at timestamptz not null default now()
+);
+alter table public.mfa_session_cutoffs enable row level security;
+revoke all on public.mfa_session_cutoffs from anon, authenticated;
+grant select, insert, update, delete on public.mfa_session_cutoffs to service_role;
+
+create or replace function public.fn_session_revoked()
+returns boolean language plpgsql stable security definer set search_path = public as $$
+declare v_session text;
+begin
+  if not exists (select 1 from public.mfa_session_cutoffs where user_id = auth.uid()) then
+    return false;
+  end if;
+  v_session := nullif(auth.jwt()->>'session_id', '');
+  return v_session is not null and not exists (
+    select 1 from auth.sessions where id = v_session::uuid and user_id = auth.uid());
+end $$;
+revoke execute on function public.fn_session_revoked() from public, anon, authenticated;
 
 -- Same answer as before (0747), in plpgsql: row-level callers reach it once per
 -- row, and a `security definer` SQL function plans itself again on every call.
 create or replace function public.fn_session_mfa_proven()
 returns boolean language plpgsql stable security definer set search_path=public as $$
 begin
-  return auth.uid() is not null and (coalesce(auth.jwt()->>'aal','aal1')='aal2' or not exists(
+  return auth.uid() is not null and not public.fn_session_revoked() and (coalesce(auth.jwt()->>'aal','aal1')='aal2' or not exists(
   select 1 from auth.mfa_factors where user_id=auth.uid() and factor_type='totp' and status='verified')
   or exists(select 1 from public.mfa_trusted_devices d
    join auth.mfa_factors f on f.id=d.factor_id and f.user_id=d.user_id and f.status='verified'
@@ -40,10 +65,43 @@ $$;
 create or replace function public.fn_is_platform_admin()
 returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.platform_admins pa
-    where pa.user_id = auth.uid() and pa.revoked_at is null
+    where pa.user_id = auth.uid() and pa.revoked_at is null and not public.fn_session_revoked()
       and (coalesce(auth.jwt()->>'aal','aal1') = 'aal2' or not exists (
         select 1 from auth.mfa_factors f
         where f.user_id = pa.user_id and f.factor_type = 'totp' and f.status = 'verified')));
+$$;
+
+create or replace function public.fn_is_platform_admin_full()
+returns boolean language sql stable security definer set search_path=public as $$
+  select exists (
+    select 1 from public.platform_admins pa
+    where pa.user_id = auth.uid() and pa.revoked_at is null and pa.scope = 'full' and not public.fn_session_revoked()
+      and (coalesce(auth.jwt()->>'aal','aal1') = 'aal2' or not exists (
+        select 1 from auth.mfa_factors f
+        where f.user_id = pa.user_id and f.factor_type = 'totp' and f.status = 'verified'))
+  );
+$$;
+
+create or replace function public.fn_agencia_autoridade(p_actor uuid,p_agencia uuid)
+returns boolean language sql stable security definer set search_path=public,pg_temp as $$
+ select not public.fn_session_revoked() and public.fn_agencias_ligado() and exists(select 1 from agencia_configuracoes c
+ join organizations o on o.id=c.organization_id
+ join user_organizations u on u.organization_id=o.id
+ where c.organization_id=p_agencia and c.habilitada and o.status='active'
+ and u.user_id=p_actor and u.role='admin' and u.accepted_at is not null and u.revoked_at is null);
+$$;
+
+create or replace function public.fn_agencia_pode_gerir(p_agencia uuid)
+returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select not public.fn_session_revoked() and public.fn_agencias_ligado() and exists (
+    select 1 from public.agencia_configuracoes c
+    join public.organizations o on o.id = c.organization_id
+    join public.user_organizations u on u.organization_id = c.organization_id
+    where c.organization_id = p_agencia and c.habilitada and o.status = 'active'
+      and u.user_id = auth.uid() and u.role = 'admin'
+      and u.revoked_at is null and u.accepted_at is not null
+      and public.fn_support_context() is null
+  );
 $$;
 
 create or replace function public.fn_member_role_in_org(p_user uuid, p_org uuid)
@@ -55,6 +113,22 @@ returns text language sql stable security definer set search_path = public as $$
           where me.user_id = auth.uid() and me.organization_id = p_org and me.revoked_at is null)))
    limit 1;
 $$;
+
+-- The computed fields below are called once per row. A positive answer is kept for the
+-- rest of the statement, keyed by the claims that produced it, so the question is asked
+-- once per query. Setting it by hand needs the same SQL access that can set the claims.
+create or replace function public.fn_session_mfa_remember()
+returns boolean language plpgsql set search_path = public as $$
+begin
+  if not public.fn_session_mfa_proven() then
+    return false;
+  end if;
+  perform set_config('arcanex.mfa_proven', statement_timestamp()::text
+    || coalesce(current_setting('request.jwt.claim.sub', true), '')
+    || coalesce(current_setting('request.jwt.claims', true), ''), true);
+  return true;
+end $$;
+revoke execute on function public.fn_session_mfa_remember() from public, anon, authenticated, service_role;
 
 create or replace function public.contato_pessoal(c public.conversations)
   returns boolean
@@ -71,9 +145,10 @@ as $$
       or exists (select 1 from public.user_organizations u
                   where u.user_id = auth.uid() and u.organization_id = c.organization_id
                     and u.revoked_at is null
-                    and (auth.jwt()->>'aal' = 'aal2' or not exists (select 1 from auth.mfa_factors f
-                          where f.user_id = u.user_id and f.factor_type = 'totp' and f.status = 'verified')
-                         or public.fn_session_mfa_proven()))
+                    and (current_setting('arcanex.mfa_proven', true) = statement_timestamp()::text
+                          || coalesce(current_setting('request.jwt.claim.sub', true), '')
+                          || coalesce(current_setting('request.jwt.claims', true), '')
+                         or public.fn_session_mfa_remember()))
       or public.fn_is_platform_admin())
     then coalesce((select k.is_personal from public.contacts k
                     where k.id = c.contact_id and k.organization_id = c.organization_id), false)
@@ -97,9 +172,10 @@ as $$
       or exists (select 1 from public.user_organizations u
                   where u.user_id = auth.uid() and u.organization_id = c.organization_id
                     and u.revoked_at is null
-                    and (auth.jwt()->>'aal' = 'aal2' or not exists (select 1 from auth.mfa_factors f
-                          where f.user_id = u.user_id and f.factor_type = 'totp' and f.status = 'verified')
-                         or public.fn_session_mfa_proven()))
+                    and (current_setting('arcanex.mfa_proven', true) = statement_timestamp()::text
+                          || coalesce(current_setting('request.jwt.claim.sub', true), '')
+                          || coalesce(current_setting('request.jwt.claims', true), '')
+                         or public.fn_session_mfa_remember()))
       or public.fn_is_platform_admin())
     then k.personal_owner_user_id
   end
@@ -122,9 +198,10 @@ as $$
       or exists (select 1 from public.user_organizations u
                   where u.user_id = auth.uid() and u.organization_id = l.organization_id
                     and u.revoked_at is null
-                    and (auth.jwt()->>'aal' = 'aal2' or not exists (select 1 from auth.mfa_factors f
-                          where f.user_id = u.user_id and f.factor_type = 'totp' and f.status = 'verified')
-                         or public.fn_session_mfa_proven()))
+                    and (current_setting('arcanex.mfa_proven', true) = statement_timestamp()::text
+                          || coalesce(current_setting('request.jwt.claim.sub', true), '')
+                          || coalesce(current_setting('request.jwt.claims', true), '')
+                         or public.fn_session_mfa_remember()))
       or public.fn_is_platform_admin())
     then coalesce((select k.is_personal from public.contacts k
                     where k.id = l.contact_id and k.organization_id = l.organization_id), false)
@@ -147,9 +224,10 @@ as $$
       or exists (select 1 from public.user_organizations u
                   where u.user_id = auth.uid() and u.organization_id = v.organization_id
                     and u.revoked_at is null
-                    and (auth.jwt()->>'aal' = 'aal2' or not exists (select 1 from auth.mfa_factors f
-                          where f.user_id = u.user_id and f.factor_type = 'totp' and f.status = 'verified')
-                         or public.fn_session_mfa_proven()))
+                    and (current_setting('arcanex.mfa_proven', true) = statement_timestamp()::text
+                          || coalesce(current_setting('request.jwt.claim.sub', true), '')
+                          || coalesce(current_setting('request.jwt.claims', true), '')
+                         or public.fn_session_mfa_remember()))
       or public.fn_is_platform_admin())
     then coalesce((select k.is_personal from public.contacts k
                     where k.id = v.contact_id and k.organization_id = v.organization_id), false)
@@ -289,17 +367,40 @@ end $f$;
 revoke execute on function public.fn_proteger_modulo_provisionado() from public, anon, authenticated, service_role;
 
 -- Removing a factor (recovery code, operator reset) ends the sessions that were
--- only as strong as the password; without the factor they would read everything.
+-- only as strong as the password, and the access already issued to them.
 create or replace function public.fn_end_user_sessions(p_user uuid)
 returns integer language plpgsql security definer set search_path = public as $$
 declare n integer;
 begin
+  insert into public.mfa_session_cutoffs (user_id) values (p_user)
+    on conflict (user_id) do update set ended_at = now();
   delete from auth.sessions where user_id = p_user;
   get diagnostics n = row_count;
   return n;
 end $$;
 revoke execute on function public.fn_end_user_sessions(uuid) from public, anon, authenticated;
 grant execute on function public.fn_end_user_sessions(uuid) to service_role;
+
+-- The owner turning verification off keeps the session that did it and ends the others.
+-- Only a session that proved the code may, so a stolen password ends nothing.
+create or replace function public.fn_end_other_sessions()
+returns integer language plpgsql security definer set search_path = public as $$
+declare
+  v_session uuid := nullif(auth.jwt()->>'session_id', '')::uuid;
+  n integer;
+begin
+  if auth.uid() is null or v_session is null or coalesce(auth.jwt()->>'aal', 'aal1') <> 'aal2'
+     or public.fn_session_revoked() then
+    raise exception 'mfa_required' using errcode = '42501';
+  end if;
+  insert into public.mfa_session_cutoffs (user_id) values (auth.uid())
+    on conflict (user_id) do update set ended_at = now();
+  delete from auth.sessions where user_id = auth.uid() and id <> v_session;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke execute on function public.fn_end_other_sessions() from public, anon;
+grant execute on function public.fn_end_other_sessions() to authenticated;
 
 -- Asked once per statement, not once per message.
 alter policy messages_select on public.messages using (

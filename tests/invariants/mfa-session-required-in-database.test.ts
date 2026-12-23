@@ -257,7 +257,8 @@ describe("9801 — the rest of the contract", () => {
   it.each([
     ["no factor", NO_FACTOR],
     ["aal2", CODE_PROVEN],
-  ])("the personal-contact fields do not ask once per row (%s)", (_name, session) => {
+    ["a trusted device", TRUSTED_DEVICE],
+  ])("the personal-contact fields ask at most once per query (%s)", (_name, session) => {
     // The same query with and without the fields: row security asks its own questions in both.
     const asked = (filter: string) => {
       const out = sql(`
@@ -273,7 +274,27 @@ describe("9801 — the rest of the contract", () => {
       expect(out).toMatch(/rows:[1-9]/);
       return Number(/asked:(\d+)/.exec(out)?.[1]);
     };
-    expect(asked("and (public.contato_pessoal(c) is not null or public.contato_dono_pessoal(c) is not null)")).toBe(asked(""));
+    expect(
+      asked("and (public.contato_pessoal(c) is not null or public.contato_dono_pessoal(c) is not null)") - asked(""),
+    ).toBeLessThanOrEqual(1);
+  });
+
+  it("an answer remembered for one person is not reused for another in the same statement", () => {
+    const out = as(
+      CODE_PROVEN,
+      `select coalesce(public.contato_dono_pessoal(c)::text, 'null') || '/' ||
+              set_config('request.jwt.claims', '${JSON.stringify(PASSWORD_ONLY)}', true)
+         from public.conversations c where c.id = '${GOV_CONV_UNASSIGNED}';
+       select coalesce(public.contato_dono_pessoal(jsonb_populate_record(null::public.conversations,
+         jsonb_build_object('id', '${GOV_CONV_UNASSIGNED}', 'organization_id', '${GOV_ORG}', 'contact_id', '${GOV_CONTACT_1}')))::text, 'null');`,
+    );
+    expect(out).toBe("null");
+  });
+
+  it("the platform question in the message list is asked once per statement", () => {
+    expect(sql(`select qual from pg_policies where policyname = 'messages_select';`)).toMatch(
+      /SELECT fn_is_platform_admin\(\)/,
+    );
   });
 
   it("only the server can end someone's sessions", () => {
@@ -342,5 +363,79 @@ describe("9801 — the rest of the contract", () => {
     `);
     expect(plan).toMatch(/InitPlan/);
     expect(plan).not.toMatch(/Filter:[^\n]*fn_session_mfa_proven\(\)/);
+  });
+});
+
+/**
+ * A token issued before the factor was removed stays signed until it expires. The session
+ * it belongs to is gone, so the database stops accepting it at once.
+ */
+describe("9801 — access already issued ends with the factor", () => {
+  const OLD = "eeeeeeee-9801-4000-8000-0000000000c1";
+  const KEPT = "eeeeeeee-9801-4000-8000-0000000000c2";
+  const claims = (sub: string, session_id: string | null, aal = "aal1") =>
+    JSON.stringify(session_id ? { sub, aal, session_id } : { sub, aal });
+
+  /** Sessions exist, the factor goes, `end` runs; then `query` with the given claims. */
+  function afterRemoval(user: string, end: string, token: string, query: string): string {
+    const out = sql(`
+      begin;
+      insert into auth.sessions (id, user_id, aal) values ('${OLD}', '${user}', 'aal1'), ('${KEPT}', '${user}', 'aal2');
+      ${end}
+      delete from auth.mfa_factors where user_id = '${user}';
+      set local role authenticated;
+      select set_config('request.jwt.claims', '${token}', true) \\g /dev/null
+      ${query}
+      rollback;
+    `);
+    return out.split("\n").filter((l) => !/^(BEGIN|ROLLBACK|SET|RESET|INSERT|DELETE|DO)\b/.test(l)).pop() ?? "";
+  }
+
+  const byServer = (user: string) => `set local role service_role;
+      select public.fn_end_user_sessions('${user}') \\g /dev/null
+      reset role;`;
+  const byOwner = `set local role authenticated;
+      select set_config('request.jwt.claims', '${claims(GOV_ADMIN, KEPT, "aal2")}', true) \\g /dev/null
+      select public.fn_end_other_sessions() \\g /dev/null
+      reset role;`;
+  const everything = `select (select count(*) from public.contacts) || ':' ||
+      (select count(*) from storage.objects) || ':' ||
+      coalesce(public.fn_user_role_in_org('${GOV_ORG}'), 'null') || ':' ||
+      coalesce(public.fn_member_role_in_org('${GOV_ADMIN}', '${GOV_ORG}'), 'null') || ':' ||
+      (select count(*) from public.fn_user_org_ids());`;
+
+  it.each([
+    ["ended by the server", byServer(GOV_ADMIN), claims(GOV_ADMIN, OLD)],
+    ["ended by the owner", byOwner, claims(GOV_ADMIN, OLD)],
+  ])("an old password-only token reads nothing (%s)", (_name, end, token) => {
+    expect(afterRemoval(GOV_ADMIN, end, token, everything)).toBe("0:0:null:null:0");
+  });
+
+  it("the session that removed the factor goes on", () => {
+    expect(afterRemoval(GOV_ADMIN, byOwner, claims(GOV_ADMIN, KEPT, "aal2"), everything)).toMatch(/^[1-9]\d*:1:admin:admin:[1-9]/);
+  });
+
+  it("an old token loses platform power too", () => {
+    const query = `select public.fn_is_platform_admin() || ':' || public.fn_is_platform_admin_full();`;
+    expect(afterRemoval(PLATFORM, byServer(PLATFORM), claims(PLATFORM, OLD), query)).toBe("false:false");
+  });
+
+  it("claims without a session, as the push evaluation writes them, are still answered", () => {
+    expect(afterRemoval(GOV_ADMIN, byServer(GOV_ADMIN), claims(GOV_ADMIN, null, "aal2"),
+      `select public.fn_user_role_in_org('${GOV_ORG}');`)).toBe("admin");
+  });
+
+  it("an account that never had a factor is not looked up in the sessions", () => {
+    expect(as(NO_FACTOR, `select public.fn_user_role_in_org('${GOV_ORG}');`)).toBe("agent");
+  });
+
+  it("only a session that proved the code can end the others", () => {
+    expect(attempt(PASSWORD_ONLY, "select public.fn_end_other_sessions();")).toMatch(/mfa_required/);
+    expect(attempt(NO_FACTOR, "select public.fn_end_other_sessions();")).toMatch(/mfa_required/);
+    expect(
+      sql(`select has_function_privilege('anon', 'public.fn_end_other_sessions()', 'execute'),
+                  has_function_privilege('authenticated', 'public.fn_session_revoked()', 'execute'),
+                  has_table_privilege('authenticated', 'public.mfa_session_cutoffs', 'select');`),
+    ).toBe("f|f|f");
   });
 });
