@@ -28,6 +28,7 @@ const PESSOA = [
 const SOBREVIVE_POR_DESENHO: string[] = [
   "api_audit_log.metadata", // deleting a record never touches the audit trail
   "calendar_appointments.google_etag", // opaque version tag issued by Google
+  "lgpd_ficheiros_do_apagamento.object_path", // the files still to be deleted; goes with the last of them
   "lgpd_requests.request_payload", // the request is the proof; identifiers are removed, the rest stays
   "lgpd_requests.result",
   "orders.payload", // items and amounts stay; customer and address keys are removed

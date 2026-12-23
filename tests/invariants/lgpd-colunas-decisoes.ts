@@ -2,10 +2,9 @@
 
 /** Emptied (or replaced by a label) when the person is anonymised or deleted. */
 export const APAGAR = [
-  // the queue row holds the needles until the batch is done, then goes
+  // the queue row holds what identifies the person until the closing, then only its files
   "webhook_lead_captures.remote_ip", "meta_ads_click_refs.client_ip_address",
-  "lgpd_apagamentos_pendentes.email", "lgpd_apagamentos_pendentes.last_error",
-  "lgpd_apagamentos_pendentes.nome", "lgpd_apagamentos_pendentes.telefones",
+  "lgpd_apagamentos_pendentes.fichas", "lgpd_apagamentos_pendentes.last_error",
   "ad_conversion_dispatches.detail", "agent_case_chat_messages.body", "agent_case_events.body",
   "agent_case_events.metadata", "agent_cases.blocker", "agent_cases.context_snapshot", "agent_cases.summary",
   "agent_cases.title", "agent_inbox_items.body", "agent_inbox_items.negocios", "agent_inbox_items.ref_kind",
@@ -263,6 +262,9 @@ export const MANTER: Record<string, string[]> = {
   ],
   "the path the sweeper needs to delete the file": [
     "storage_redaction_queue.object_path",
+  ],
+  "where the notice of the erasure goes; the row is deleted once it is sent or no longer owed": [
+    "lgpd_avisos_por_enviar.email",
   ],
   "team member invitation, not a contact": [
     "team_invites.email", "team_invites.interface_settings", "team_invites.inviter_name",

@@ -19,7 +19,7 @@ beforeAll(() => {
       values ('${CV}','${O}','${P}','${CANAL}');
     insert into public.crm_leads (id, organization_id, pipeline_id, stage_id, title, contact_id)
       select 'eb000000-0000-4000-8000-000000000101', '${O}', pipeline_id, id, 'n', '${P}'
-        from public.crm_stages where organization_id = '${O}' limit 1;
+        from public.crm_stages where organization_id = '${O}' order by position limit 1;
     select public.fn_lgpd_cascade_redact_contact('${O}','${P}',null);
     insert into public.messages (organization_id, conversation_id, channel_session_id, contact_id, type, direction, sent_via, body, media_storage_path, sent_at)
       values

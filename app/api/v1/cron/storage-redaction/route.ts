@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
+import { avisarPedidosFechados } from "@/lib/lgpd/avisos-de-pedidos-fechados";
 import { drainStorageRedactionQueue } from "@/lib/lgpd/storage-redaction-queue";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 import { recursoOcioso } from "@/lib/cron/piso-ocioso";
@@ -25,6 +26,8 @@ const MAX_LIMIT = 200;
 /** Passes per tick, and the time they may take (the scheduler cuts at 25 s). */
 const PASSOS_POR_RODADA = 200;
 const ORCAMENTO_DOS_APAGAMENTOS_MS = 15_000;
+/** No new notice is started after this, counted from the start of the tick. */
+const ORCAMENTO_DOS_AVISOS_MS = 20_000;
 
 /**
  * What an erasure left to do, one person and one pass per call: each claim and
@@ -48,8 +51,20 @@ async function tratarApagamentos(requestId: string): Promise<string | null> {
       logger.error("[storage-redaction] erasure item failed", { requestId, item });
     }
   }
-  const concluidos = await admin.rpc("fn_lgpd_concluir_pedidos");
-  return concluidos.error?.message ?? erro;
+  return erro;
+}
+
+/** With the files gone, the requests that have nothing left close, and only then is the person told. */
+async function fecharPedidos(ate: number): Promise<string | null> {
+  const admin = createAdminClient();
+  const { error } = await admin.rpc("fn_lgpd_concluir_pedidos");
+  if (error) return error.message;
+  try {
+    await avisarPedidosFechados(admin, ate);
+    return null;
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
 }
 
 /**
@@ -65,6 +80,7 @@ const PASSOS_DEPOIS_DO_PORTAO = [
   "const url",
   "const limitParam",
   "const limit",
+  "const inicio",
   "try",
 ] as const;
 void PASSOS_DEPOIS_DO_PORTAO;
@@ -89,6 +105,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       ? Math.min(limitParam, MAX_LIMIT)
       : DEFAULT_LIMIT;
 
+  const inicio = Date.now();
   try {
     // What an erasure left to do (rows that only cite the person) and expired
     // export files: both end up in the queue drained right after.
@@ -97,7 +114,11 @@ export async function GET(req: NextRequest): Promise<Response> {
       logger.error("[storage-redaction] erasure batch failed", { requestId, error_message: erroDosApagamentos });
     }
     const stats = await drainStorageRedactionQueue({ limit });
-    if (erroDosApagamentos) return fail("internal_error", "lgpd_erasure_batch_failed", 500, { requestId });
+    const erroAoFechar = await fecharPedidos(inicio + ORCAMENTO_DOS_AVISOS_MS);
+    if (erroAoFechar) {
+      logger.error("[storage-redaction] closing requests failed", { requestId, error_message: erroAoFechar });
+    }
+    if (erroDosApagamentos || erroAoFechar) return fail("internal_error", "lgpd_erasure_batch_failed", 500, { requestId });
     return ok(stats, { requestId });
   } catch (error) {
     logger.error("[storage-redaction] queue drain failed", {

@@ -20,6 +20,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { pgComoSupabase } from "../pg-como-supabase";
+import { tratarFila } from "./lgpd-fila";
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => database }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
@@ -296,6 +297,9 @@ describe("webhooks LGPD da Nuvemshop — a reentrega não duplica o pedido", () 
 
     await rodarWorker(pedidoId);
 
+    // The store request names no record; it closes with the queue, never before it.
+    expect((await lerPedido(pedidoId)).status).toBe("processing");
+    tratarFila();
     const concluido = await lerPedido(pedidoId);
     expect(concluido.status).toBe("completed");
     soOId(concluido.request_payload, titular);
@@ -308,6 +312,7 @@ describe("webhooks LGPD da Nuvemshop — a reentrega não duplica o pedido", () 
     await contatoDaLoja(titular.id, true);
 
     expect((await rodarWorker(pedidoId)).detail).toBe("already_anonymized");
+    tratarFila();
 
     const concluido = await lerPedido(pedidoId);
     expect(concluido.status).toBe("completed");

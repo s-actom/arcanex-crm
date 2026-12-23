@@ -288,6 +288,8 @@ export const AUDIT_ACTIONS = [
   "lgpd.redact_no_local_footprint",
   "lgpd.redact_completed",
   "lgpd.erasure_finished",
+  // The person was told the erasure is done, or `metadata.art12_notice` says why not.
+  "lgpd.erasure_notice",
   "lgpd.redact_failed",
   "lgpd.tenant_redacted",
   // A organização que o `store/redact` antigo deixou `redacted` voltou ao estado

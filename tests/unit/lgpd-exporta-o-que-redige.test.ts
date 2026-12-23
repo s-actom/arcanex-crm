@@ -93,6 +93,7 @@ const COPIAS_DE_TRABALHO = [
   "automation_rule_runs",
   "before_send_traces",
   "lgpd_apagamentos_pendentes", // the erasure's own work list, removed when the erasure ends
+  "lgpd_avisos_por_enviar", // the notice owed when it ends: the address is the one in the record
   "calendar_appointment_outlook",
   "conversation_assignment_events",
   "cron_jobs",
