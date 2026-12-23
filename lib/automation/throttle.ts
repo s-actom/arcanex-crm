@@ -22,8 +22,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { janelaDeEnvioAberta, proximaAberturaDaJanela } from "@/lib/agent-engine/pacing/engine";
-import { decidirEspacamento, lerEstadoDoPacing } from "@/lib/agent-engine/pacing/ledger-supabase";
+import { dayStartInTz, janelaDeEnvioAberta, proximaAberturaDaJanela } from "@/lib/agent-engine/pacing/engine";
+import { decidirEspacamento, lerEstadoDoPacing, tetoDoNumero } from "@/lib/agent-engine/pacing/ledger-supabase";
 import { avisarTetoDiario } from "@/lib/automation/aviso-de-teto";
 import { knobsDoCanal } from "@/lib/automation/janela-do-canal";
 import { canalTemRiscoDeBanimento } from "@/lib/channels/capabilities";
@@ -32,18 +32,22 @@ export interface ThrottleVerdict {
   allowed: boolean;
   retry_at?: string;
   reason?: string;
+  /** The ledger row already taken for this send; settle it with `fecharVaga`. */
+  reservaId?: string;
 }
 
 /**
  * The number's daily cap for automated sends. Same ledger (`pacing_ledger`) and
  * same rule (warm-up and `daily_message_limit`) as token sends and the agent.
  * Spacing is not decided here: `espacarEnvio` handles it.
- * Callers must count what they send with `registrarEnvioNoLedger`.
+ * Call it with `reservar` right before the send: counting and taking the slot then happen
+ * in one step in the database. Settle every allowed send with `fecharVaga`.
  */
 export async function checkDailyLimit(
   admin: SupabaseClient,
   organizationId: string,
   channelSessionId: string,
+  opcoes: { reservar?: boolean } = {},
 ): Promise<ThrottleVerdict> {
   const { data: session, error } = await admin
     .from("channel_sessions")
@@ -64,18 +68,38 @@ export async function checkDailyLimit(
     agora,
     timezone: knobs.timezone,
   });
-  const decisao = decidirEspacamento({
+  const limites = {
     agora,
     estado,
-    throttleMs: 0,
-    jitterMaxMs: 0,
-    timezone: knobs.timezone,
     // Warm-up only for a number whose activation date is known; the number's own
     // daily limit always applies.
     warmupDailyCaps: estado.numberActivatedAt ? knobs.warmupDailyCaps : [],
     crmDailyLimit: linha?.daily_message_limit ?? null,
-  });
-  if (decisao.liberado || decisao.motivo !== "teto_diario") return { allowed: true };
+  };
+  let decisao = decidirEspacamento({ ...limites, throttleMs: 0, jitterMaxMs: 0, timezone: knobs.timezone });
+  if (decisao.liberado || decisao.motivo !== "teto_diario") {
+    const teto = tetoDoNumero(limites);
+    if (!opcoes.reservar || teto === null) return { allowed: true };
+    const { data: reservaId, error: erroDaReserva } = await admin.rpc("fn_reservar_envio", {
+      p_organization_id: organizationId,
+      p_channel_session_id: channelSessionId,
+      p_desde: dayStartInTz(agora, knobs.timezone).toISOString(),
+      p_teto: teto,
+    });
+    if (erroDaReserva) {
+      return { allowed: false, retry_at: new Date(Date.now() + 300_000).toISOString(), reason: "daily_limit" };
+    }
+    if (reservaId) return { allowed: true, reservaId: reservaId as string };
+    // Another send took the last slot between the read and the reservation.
+    decisao = decidirEspacamento({
+      ...limites,
+      estado: { ...estado, sentToday: teto },
+      throttleMs: 0,
+      jitterMaxMs: 0,
+      timezone: knobs.timezone,
+    });
+    if (decisao.liberado) return { allowed: true };
+  }
   await avisarTetoDiario(admin, organizationId, channelSessionId);
   // The count resets at local midnight; retry when the sending window opens after it.
   const retryAt =

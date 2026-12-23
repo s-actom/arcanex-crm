@@ -157,6 +157,27 @@ export async function registrarEnvioNoLedger(
   }
 }
 
+/** The number's cap for today: warm-up step and the number's own limit; `null` = no cap. */
+export function tetoDoNumero(entrada: {
+  agora: Date;
+  estado: EstadoDoPacing;
+  warmupDailyCaps: Parameters<typeof warmupCapFor>[1];
+  crmDailyLimit: number | null;
+}): number | null {
+  const { agora, estado } = entrada;
+  // Idade do número em dias. `Math.max(0, …)` porque `number_activated_at` no
+  // futuro (typo do admin, relógio torto) tem de cair no degrau MAIS
+  // conservador — o warm-up falha fechado, nunca aberto.
+  const idadeDias = estado.numberActivatedAt
+    ? Math.max(0, (agora.getTime() - estado.numberActivatedAt.getTime()) / 86_400_000)
+    : 0;
+  const capDoWarmup = warmupCapFor(idadeDias, entrada.warmupDailyCaps);
+  const caps = [capDoWarmup, entrada.crmDailyLimit].filter(
+    (c): c is number => typeof c === "number" && Number.isFinite(c),
+  );
+  return caps.length > 0 ? Math.min(...caps) : null;
+}
+
 /**
  * A decisão PURA: dá para mandar agora, e se não dá, quando dá?
  *
@@ -179,17 +200,7 @@ export function decidirEspacamento(entrada: {
   const { agora, estado } = entrada;
   const rng = entrada.rng ?? Math.random;
 
-  // Idade do número em dias. `Math.max(0, …)` porque `number_activated_at` no
-  // futuro (typo do admin, relógio torto) tem de cair no degrau MAIS
-  // conservador — o warm-up falha fechado, nunca aberto.
-  const idadeDias = estado.numberActivatedAt
-    ? Math.max(0, (agora.getTime() - estado.numberActivatedAt.getTime()) / 86_400_000)
-    : 0;
-  const capDoWarmup = warmupCapFor(idadeDias, entrada.warmupDailyCaps);
-  const caps = [capDoWarmup, entrada.crmDailyLimit].filter(
-    (c): c is number => typeof c === "number" && Number.isFinite(c),
-  );
-  const cap = caps.length > 0 ? Math.min(...caps) : null;
+  const cap = tetoDoNumero(entrada);
 
   if (cap !== null && estado.sentToday >= cap) {
     // O contador zera na meia-noite LOCAL do tenant — é exatamente esse o

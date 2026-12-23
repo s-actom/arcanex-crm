@@ -6,7 +6,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
-import { registrarEnvioNoLedger } from "@/lib/agent-engine/pacing/ledger-supabase";
+import { fecharVaga } from "@/lib/automation/vaga-do-teto";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { alocarNumero } from "@/lib/propostas/numeracao";
 import { decidirVersao } from "@/lib/propostas/versao";
@@ -193,6 +193,7 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   let pdfPath: string;
   let signedUrl: string;
   let mensagem: Awaited<ReturnType<typeof sendMessageHandler>>;
+  let vaga: Awaited<ReturnType<typeof checkDailyLimit>> | null = null;
   try {
     // Reenvio depois de uma falha anterior (D3): o número já foi reservado e
     // RETIDO na volta a rascunho — chamar o contador de novo gastaria outro
@@ -238,6 +239,8 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
       .eq("id", propostaAlvo.id);
 
     await espacarEnvio(conversa.channel_session_id);
+    vaga = await checkDailyLimit(admin, authz.org.orgId, conversa.channel_session_id, { reservar: true });
+    if (!vaga.allowed) throw new Error(t("Limite diário de mensagens desta conexão foi atingido."));
 
     mensagem = await sendMessageHandler(
       admin,
@@ -266,6 +269,7 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
       .eq("organization_id", authz.org.orgId)
       .eq("id", mensagem.id);
   } catch (erro) {
+    if (vaga?.reservaId) await fecharVaga(admin, authz.org.orgId, conversa.channel_session_id, vaga, false);
     const { data: revertida } = await admin
       .from("crm_proposals")
       .update({
@@ -277,8 +281,8 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
     return ok(revertida, { requestId });
   }
 
-  if (mensagem.status !== "failed" && conversa.channel_session_id) {
-    await registrarEnvioNoLedger(admin, authz.org.orgId, conversa.channel_session_id);
+  if (conversa.channel_session_id) {
+    await fecharVaga(admin, authz.org.orgId, conversa.channel_session_id, vaga, mensagem.status !== "failed");
   }
 
   // ─── Desfecho decidido pelo status DEVOLVIDO pela mensagem, nunca pela

@@ -10,8 +10,12 @@ function admin(world: {
   sentToday: number;
   unreadableCount?: boolean;
   notices?: Record<string, unknown>[];
+  /** What `fn_reservar_envio` answers: a ledger row id, or null when the last slot is gone. */
+  slot?: string | null;
+  asked?: unknown[];
 }): SupabaseClient {
   return {
+    rpc: async (name: string, args: unknown) => (world.asked?.push([name, args]), { data: world.slot ?? null, error: null }),
     from: (table: string) => {
       const row =
         table === "channel_sessions"
@@ -77,5 +81,23 @@ describe("when the cap holds something back", () => {
     );
     expect(verdict.allowed).toBe(false);
     expect(new Date(verdict.retry_at!).getTime()).toBeLessThan(Date.now() + 86_400_000);
+  });
+});
+
+describe("count and slot in one step", () => {
+  it("asks the database for the slot, with the cap, and keeps its id", async () => {
+    const asked: unknown[] = [];
+    const verdict = await checkDailyLimit(admin({ provider: "waha", limit: 10, sentToday: 5, slot: "r1", asked }), "o", "s", {
+      reservar: true,
+    });
+    expect(verdict).toMatchObject({ allowed: true, reservaId: "r1" });
+    expect(asked).toMatchObject([["fn_reservar_envio", { p_teto: 10, p_channel_session_id: "s" }]]);
+  });
+
+  it("refuses when another send took the last slot after the read", async () => {
+    const verdict = await checkDailyLimit(admin({ provider: "waha", limit: 10, sentToday: 9, slot: null }), "o", "s", {
+      reservar: true,
+    });
+    expect(verdict).toMatchObject({ allowed: false, reason: "daily_limit" });
   });
 });

@@ -105,7 +105,7 @@ import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { ensureConversation, escolherSessaoParaEnvio } from "@/lib/automation/start-conversation";
-import { registrarEnvioNoLedger } from "@/lib/agent-engine/pacing/ledger-supabase";
+import { fecharVaga } from "@/lib/automation/vaga-do-teto";
 import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
 import { contatosDonosDosExtras } from "@/lib/channels/contato-por-telefone";
 import { aJanelaRegulatoriaSeAplica, canalAceitaTextoLivreAgora } from "@/lib/channels/janela";
@@ -626,10 +626,14 @@ async function rodar(admin: ReturnType<typeof createAdminClient>, requestId: str
       if (!decisao.enviar) {
         // O pulo nunca é silencioso — a mesma régua do `agenda-reminder`.
         pular(`whatsapp_${decisao.motivo}`);
-      } else if (canalId && contatoId && !(await checkDailyLimit(admin, tarefa.organization_id, canalId)).allowed) {
-        pular("whatsapp_teto_diario");
       } else if (canalId && contatoId) {
+        let vaga: Awaited<ReturnType<typeof checkDailyLimit>> | null = null;
         try {
+          vaga = await checkDailyLimit(admin, tarefa.organization_id, canalId, { reservar: true });
+          if (!vaga.allowed) {
+            pular("whatsapp_teto_diario");
+            continue;
+          }
           await espacarEnvio(canalId);
           const conversaId = await ensureConversation(admin, tarefa.organization_id, contatoId, canalId);
           const enviada = await sendMessageHandler(
@@ -643,10 +647,10 @@ async function rodar(admin: ReturnType<typeof createAdminClient>, requestId: str
               typeof sendMessageHandler
             >[2],
           );
-          if (enviada?.status !== "failed") {
-            await registrarEnvioNoLedger(admin, tarefa.organization_id, canalId);
-          }
+          await fecharVaga(admin, tarefa.organization_id, canalId, vaga, enviada?.status !== "failed");
+          vaga = null;
         } catch (err) {
+          if (vaga?.reservaId) await fecharVaga(admin, tarefa.organization_id, canalId, vaga, false);
           // A organização parou entre a leitura e o envio: não é erro, é a
           // suspensão (a porta de saída lança `OrgNaoOperanteError`). O aviso da
           // Central e o push JÁ saíram e não voltam; o WhatsApp desta rodada é o

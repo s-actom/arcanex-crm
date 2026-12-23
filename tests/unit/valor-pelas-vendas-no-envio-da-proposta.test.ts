@@ -60,7 +60,9 @@ describe("enviar uma proposta e o valor do negócio", () => {
   });
 
   it("a rota de envio grava pelo helper e só registra proposal_value_changed quando o valor mudou", () => {
-    const rota = readFileSync("app/api/v1/proposals/[id]/send/route.ts", "utf8");
+    // The closing moved out of the route: the recovery cron runs the same one.
+    expect(readFileSync("app/api/v1/proposals/[id]/send/route.ts", "utf8")).toContain("fecharEnvioDaProposta(");
+    const rota = readFileSync("lib/propostas/fecho-do-envio.ts", "utf8");
     expect(rota).toContain("gravarValorDaPropostaNoNegocio(");
     expect(rota).not.toMatch(/from\("crm_leads"\)\.update\(\{ value_cents/);
     expect(rota).toMatch(/if \(valorMudou\) \{\s*await emitLeadActivity\([\s\S]*?type: "proposal_value_changed"/);

@@ -138,7 +138,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { ensureConversation } from "@/lib/automation/start-conversation";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
-import { registrarEnvioNoLedger } from "@/lib/agent-engine/pacing/ledger-supabase";
+import { fecharVaga } from "@/lib/automation/vaga-do-teto";
 import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -956,8 +956,23 @@ async function handle(req: NextRequest): Promise<Response> {
       continue;
     }
 
+    let vaga: Awaited<ReturnType<typeof checkDailyLimit>> | null = null;
     try {
       await espacarEnvio(canal.id);
+      vaga = await checkDailyLimit(admin, org, canal.id, { reservar: true });
+      if (!vaga.allowed) {
+        // The last slot went to another send after the reminder was stamped: give the stamp back.
+        await admin
+          .from("calendar_appointments")
+          .update({
+            reminder_sent_at: linha.reminder_sent_at ?? null,
+            reminder_sent_offsets_minutes: linha.reminder_sent_offsets_minutes ?? [],
+          })
+          .eq("id", linha.id)
+          .eq("organization_id", org);
+        pular("teto_diario");
+        continue;
+      }
       const conversaId = await ensureConversation(admin, org, contato.id, canal.id);
       // `webhook_source` é o ator que esta base dá a envio nascido de worker —
       // o mesmo que `lib/followup/enviar-texto-fixo.ts` usa. O `id` é
@@ -983,10 +998,12 @@ async function handle(req: NextRequest): Promise<Response> {
           typeof sendMessageHandler
         >[2],
       );
-      if (enviada?.status !== "failed") await registrarEnvioNoLedger(admin, org, canal.id);
+      await fecharVaga(admin, org, canal.id, vaga, enviada?.status !== "failed");
+      vaga = null;
       enviados += 1;
       if (modelo) enviadosPorModelo += 1;
     } catch (err) {
+      if (vaga?.reservaId) await fecharVaga(admin, org, canal.id, vaga, false);
       // A org parou entre a leitura da rodada e o envio: não é erro, é a
       // suspensão (a porta de saída lança OrgNaoOperanteError). Nesta corrida o
       // degrau JÁ foi carimbado (o carimbo vem antes do envio) e fica consumido
