@@ -121,6 +121,11 @@ function fakeSupabase(resolve: Resolver, cap: Capturas) {
   };
 }
 
+/** A person behind the call: only they may close a deal (A10). */
+function ctxDePessoa(resolve: Resolver, cap: Capturas): McpContext {
+  return { ...ctxDe(resolve, cap), actor: { type: "user", id: "pessoa-1", role: "agent" } } as McpContext;
+}
+
 function ctxDe(resolve: Resolver, cap: Capturas): McpContext {
   return {
     organizationId: ORG,
@@ -620,7 +625,7 @@ describe("crm_close_demand", () => {
 
     const res = (await crmCloseDemand.handler(
       { lead_id: LEAD, outcome: "lost", reason: "sem orçamento" },
-      ctxDe(resolver, cap),
+      ctxDePessoa(resolver, cap),
     )) as { encerrado: boolean };
 
     expect(res.encerrado).toBe(true);
@@ -812,7 +817,7 @@ describe("o texto que aparece na linha do tempo", () => {
     };
     await crmCloseDemand.handler(
       { lead_id: LEAD, outcome: "lost", reason: "sem orçamento" },
-      ctxDe(resolver, cap),
+      ctxDePessoa(resolver, cap),
     );
     const reason = String(
       cap.inserts.find((i) => i.table === "crm_lead_activities")?.values.reason,

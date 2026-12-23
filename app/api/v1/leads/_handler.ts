@@ -12,6 +12,7 @@ import { logger } from "@/lib/logger";
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { ehIA, fechaONegocio, recusaFechoSemPessoa } from "@/lib/leads/fecho-exige-pessoa";
 import { ApiError } from "@/lib/api/types";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
@@ -672,6 +673,33 @@ export type PersistirCriacaoDeLead = (linha: Record<string, unknown>) => Promise
   error: { code?: string; message: string } | null;
 }>;
 
+export async function recusaCriacaoJaFechada(
+  supabase: SB,
+  ctx: HandlerCtx,
+  stageId: string,
+): Promise<void> {
+  const { data, error } = await supabase
+    .from("crm_stages")
+    .select("name, is_won, is_lost")
+    .eq("organization_id", ctx.organization_id)
+    .eq("id", stageId)
+    .maybeSingle();
+  if (error) {
+    throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
+  }
+  const etapa = data as { name: string; is_won: boolean; is_lost: boolean } | null;
+  const desfecho = etapa && fechaONegocio(etapa);
+  if (etapa && desfecho) {
+    await recusaFechoSemPessoa(supabase, {
+      organizationId: ctx.organization_id,
+      leadId: null,
+      desfecho,
+      etapa: etapa.name,
+      requestId: ctx.requestId,
+    });
+  }
+}
+
 export async function createLeadHandler(
   supabase: SB,
   ctx: HandlerCtx,
@@ -969,6 +997,9 @@ export async function createLeadHandler(
       ctx.organization_id,
       input.contact_id ?? null,
     ));
+  if (ehIA(ctx.actor)) {
+    await recusaCriacaoJaFechada(supabase, ctx, input.stage_id);
+  }
   await guardServiceEffect();
   const linha = {
     organization_id: ctx.organization_id,
@@ -1753,6 +1784,17 @@ export async function moveLeadHandler(
   // Fora da régua, e não dentro dela: `campos-exigidos.ts` segue sem saber o que
   // é "mesma etapa" — quem sabe é quem lê a etapa atual ao lado do destino.
   const mesmaEtapa = stage.id === lead.stage_id;
+
+  const desfechoDaEtapa = fechaONegocio(stage);
+  if (!mesmaEtapa && desfechoDaEtapa && ehIA(ctx.actor)) {
+    await recusaFechoSemPessoa(supabase, {
+      organizationId: ctx.organization_id,
+      leadId,
+      desfecho: desfechoDaEtapa,
+      etapa: stage.name,
+      requestId: ctx.requestId,
+    });
+  }
 
   // ── OS CAMPOS OBRIGATÓRIOS (issue #1536) ────────────────────────────────────
   //

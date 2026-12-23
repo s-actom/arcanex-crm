@@ -20,8 +20,10 @@ import {
   createLeadHandler,
   updateLeadHandler,
   moveLeadHandler,
+  recusaCriacaoJaFechada,
   retomarLeadHandler,
 } from "@/app/api/v1/leads/_handler";
+import { ehIA, fechaONegocio, recusaFechoSemPessoa } from "@/lib/leads/fecho-exige-pessoa";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import {
   CHAVE_DA_REFERENCIA,
@@ -510,6 +512,13 @@ export const crmCreateLead: McpToolDefinition<typeof createInputShape> = {
     if (!completo.ok) return completo.resposta;
     const pipelineId = destinoArgs.pipeline_id as string;
     const stageId = destinoArgs.stage_id as string;
+    if (ctx.actor.type !== "user") {
+      await recusaCriacaoJaFechada(
+        ctx.supabase,
+        { organization_id: ctx.organizationId, actor: ctx.actor, requestId: ctx.requestId },
+        stageId,
+      );
+    }
 
     // Spec 25 (R5a) — o MESMO cliente repetindo o interesse no MESMO item não abre
     // outro negócio: acha o que já está aberto no funil e deixa uma nota na
@@ -781,6 +790,7 @@ export const crmMoveLeadStage: McpToolDefinition<typeof moveInputShape> = {
   requiresRole: "agent",
   requiresScope: "mcp:write",
   handler: async (input, ctx) => {
+    await recusaFechoPorMcp(ctx, input.lead_id, input.to_stage_id);
     const lead = await moveLeadHandler(
       ctx.supabase,
       {
@@ -804,6 +814,38 @@ export const crmMoveLeadStage: McpToolDefinition<typeof moveInputShape> = {
 // ---------------------------------------------------------------------------
 // retomar como novo negócio (issue #1538)
 // ---------------------------------------------------------------------------
+
+/**
+ * MCP has no person behind the call, whatever the token says it is, so it never closes a deal.
+ * A read that fails falls through to `moveLeadHandler`, which reports it.
+ */
+async function recusaFechoPorMcp(ctx: McpContext, leadId: string, toStageId: string): Promise<void> {
+  // `moveLeadHandler` already refuses the AI agent; this covers tokens and other actors.
+  if (ctx.actor.type === "user" || ehIA(ctx.actor)) return;
+  const { data: etapa } = await ctx.supabase
+    .from("crm_stages")
+    .select("name, is_won, is_lost")
+    .eq("organization_id", ctx.organizationId)
+    .eq("id", toStageId)
+    .maybeSingle();
+  const desfecho = etapa && fechaONegocio(etapa);
+  if (!etapa || !desfecho) return;
+  const { data: lead } = await ctx.supabase
+    .from("crm_leads")
+    .select("stage_id")
+    .eq("organization_id", ctx.organizationId)
+    .eq("id", leadId)
+    .maybeSingle();
+  // Reordering inside a closing stage closes nothing; an unknown deal is the handler's 404.
+  if (!lead || lead.stage_id === toStageId) return;
+  await recusaFechoSemPessoa(ctx.supabase, {
+    organizationId: ctx.organizationId,
+    leadId,
+    desfecho,
+    etapa: etapa.name as string,
+    requestId: ctx.requestId,
+  });
+}
 
 const retomarInputShape = {
   lead_id: z.string().uuid(),

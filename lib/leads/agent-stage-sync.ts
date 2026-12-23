@@ -36,6 +36,8 @@ export interface EstagioCandidato {
    * decide — nunca o NOME da etapa, que é do tenant e muda.
    */
   is_lost?: boolean | null;
+  /** Closes the deal as won. Only a person does that. */
+  is_won?: boolean | null;
 }
 
 export type DestinoDoAgente =
@@ -85,7 +87,9 @@ export type DestinoDoAgente =
    * onde o nome é conhecido — `alvo` já veio da leitura de etapas. Sem propagá-lo,
    * o espelho recusado só teria à mão o passo interno do agente, que é o defeito.
    */
-  | { move: false; motivo: "perda_sem_motivo"; passo: string; stageName: string };
+  | { move: false; motivo: "perda_sem_motivo"; passo: string; stageName: string }
+  /** The destination closes the deal as won: the card stays and a person is asked to confirm. */
+  | { move: false; motivo: "ganho_sem_pessoa"; passo: string; stageName: string };
 
 /**
  * Para onde o negócio vai quando o agente avança para `passo`.
@@ -108,6 +112,7 @@ export function resolveDestinoDoAgente(
   const alvo = estagios.find((e) => !e.is_archived && e.agent_stage_hint === passo);
   if (!alvo) return { move: false, motivo: "sem_mapeamento", passo };
   if (alvo.id === estagioAtualId) return { move: false, motivo: "ja_esta_la", passo };
+  if (alvo.is_won) return { move: false, motivo: "ganho_sem_pessoa", passo, stageName: alvo.name };
   // A decisão é a MESMA função do arrasto e do lote (issue #917) — sem motivo e
   // SEM `motivoAtual`: o agente não manda motivo, e o que está na linha é o da
   // perda anterior de um negócio reaberto (ver `perda_sem_motivo` acima).
@@ -183,6 +188,8 @@ export interface ResultadoDaSincronizacao {
      * #917 era justamente o card NÃO andar em silêncio (ou estourar num 500).
      */
     | "perda_sem_motivo"
+    /** Winning is a person's decision: the card stays and the notice centre asks for it. */
+    | "ganho_sem_pessoa"
     /**
      * A etapa de destino exige CAMPOS que o negócio não tem (issue #1536) — o
      * `obrigatorio_em` do funil, a MESMA régua dos outros cinco caminhos.
@@ -327,7 +334,9 @@ export async function sincronizaEstagioDoAgente(
       // Central nomeia o quadro do dono ("Perdido"), nunca o passo interno do
       // agente. `sem_mapeamento`/`ja_esta_la` não têm etapa de destino (são
       // warn-only, sem aviso) e por isso não carregam nome.
-      ...(destino.motivo === "perda_sem_motivo" ? { stageName: destino.stageName } : {}),
+      ...(destino.motivo === "perda_sem_motivo" || destino.motivo === "ganho_sem_pessoa"
+        ? { stageName: destino.stageName }
+        : {}),
     };
   }
 

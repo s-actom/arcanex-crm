@@ -49,6 +49,7 @@ import {
 import { duracaoLegivel } from "@/lib/followup/retorno";
 import { ApiError } from "@/lib/api/types";
 import { encerraDemanda } from "@/lib/leads/encerramento";
+import { recusaFechoSemPessoa, type Desfecho } from "@/lib/leads/fecho-exige-pessoa";
 import { carregaRadarDeRisco } from "@/lib/leads/radar-de-risco";
 import { contatoDoNegocio } from "@/lib/operacao/modelos-de-mensagem";
 import { propoeReativacao } from "@/lib/leads/reactivation";
@@ -459,19 +460,48 @@ const encerrarShape = {
   reason: z.string().min(1).max(500).optional(),
 };
 
+/** MCP has no person behind the call: record the request and refuse. An unknown or already closed deal falls through. */
+async function recusaFechoPorFerramenta(ctx: McpContext, leadId: string, desfecho: Desfecho): Promise<void> {
+  const { data: lead } = await ctx.supabase
+    .from("crm_leads")
+    .select("pipeline_id, status")
+    .eq("organization_id", ctx.organizationId)
+    .eq("id", leadId)
+    .maybeSingle();
+  if (!lead || lead.status === desfecho) return;
+  const { data: etapa } = await ctx.supabase
+    .from("crm_stages")
+    .select("name")
+    .eq("organization_id", ctx.organizationId)
+    .eq("pipeline_id", lead.pipeline_id)
+    .eq(desfecho === "won" ? "is_won" : "is_lost", true)
+    .eq("is_archived", false)
+    .limit(1)
+    .maybeSingle();
+  if (!etapa) return;
+  await recusaFechoSemPessoa(ctx.supabase, {
+    organizationId: ctx.organizationId,
+    leadId,
+    desfecho,
+    etapa: etapa.name as string,
+    requestId: ctx.requestId,
+  });
+}
+
 export const crmCloseDemand: McpToolDefinition<typeof encerrarShape> = {
   name: "crm_close_demand",
   description:
-    "Encerra a demanda: move a oportunidade para o estágio terminal do funil como ganha " +
-    "(outcome='won') ou perdida (outcome='lost', com reason obrigatório). É o outro lado do " +
-    "acompanhamento: demanda aberta precisa de próximo passo OU de desfecho registrado. " +
-    "Idempotente — encerrar de novo devolve o estado atual sem alterar nada.",
+    "Pede o encerramento da demanda: só uma pessoa fecha um negócio, então a chamada registra o " +
+    "pedido na Central e não altera o card. Sirva-se dela quando a oportunidade parecer ganha " +
+    "(outcome='won') ou perdida (outcome='lost', com reason obrigatório). Nunca diga ao cliente " +
+    "que o negócio foi fechado.",
   inputSchema: encerrarShape,
   category: "write",
   requiresRole: "agent",
   requiresScope: "mcp:write",
   handler: async (input, ctx) => {
     try {
+      if (ctx.actor.type !== "user") await recusaFechoPorFerramenta(ctx, input.lead_id, input.outcome);
       const { lead, jaEstava } = await encerraDemanda(
         ctx.supabase,
         {
