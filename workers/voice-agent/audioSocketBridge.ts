@@ -126,8 +126,11 @@ para desligar a ligação. Não chame antes de terminar de falar a despedida.
 Quando o cliente perguntar algo específico da empresa (preço, política,
 horário, procedimento, catálogo) que você não tem certeza, chame a function
 "${CONSULTAR_CONHECIMENTO_TOOL_NAME}" com a pergunta antes de responder — não
-invente. Se a busca não achar nada, diga que vai verificar e retornar, não
-afirme um fato sem fonte.`;
+invente. Se a busca não achar nada, diga que não tem essa informação confirmada
+e não afirme um fato sem fonte. Nesta ligação você não tem como chamar a
+equipe: não prometa nem ofereça verificar, retornar ou que alguém confirme,
+mesmo que o resultado de uma ferramenta peça. A única exceção é o horário que a
+agenda disser que ficou reservado à espera da equipe.`;
 
 /**
  * Ligação RECEBIDA: quem atende fala primeiro. Sem isto a IA ficava calada até
@@ -1239,7 +1242,7 @@ export class AudioSocketCallBridge {
         `[realtime] call=${this.ctx.callId} agenda (${nome}) falhou: ${errorSummary(err)}`,
       );
       output =
-        "A agenda não respondeu agora. Diga que vai verificar e peça para a pessoa aguardar um instante.";
+        "A agenda não respondeu. Diga que não conseguiu consultar a agenda agora, sem prometer um retorno.";
     }
     this.responderFunctionCall(callId, output);
   }
@@ -1313,7 +1316,7 @@ export class AudioSocketCallBridge {
       }
 
       default:
-        return "Não consegui usar a agenda agora. Diga que vai verificar.";
+        return "Diga que não conseguiu consultar a agenda agora, sem prometer um retorno.";
     }
   }
 

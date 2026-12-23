@@ -27,6 +27,7 @@
  *   derruba (h).
  */
 import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -446,6 +447,37 @@ describe("(g) sem o sim da pessoa, nada é gravado", () => {
 
     expect(agenda.preparar).toHaveBeenCalledTimes(1);
     expect(agenda.executar).not.toHaveBeenCalled();
+  });
+});
+
+// The call has no tool to bring a person or to open a case: whoever hears "someone will check" waits
+// for a call that nobody was asked to make. What the diary says when the shared tools refuse is in
+// `diary-refusals.test.ts`.
+describe("(i) no promise that nobody was asked to keep", () => {
+  const PROMISE = /diga que vai|aguardar um instante|algu[ée]m da equipe confirma/i;
+
+  it("the instructions ask it to say that it does not have the information, whatever a tool asks for", async () => {
+    abrirPonte(agendaFalsa());
+    await abrirSessao();
+    const { instructions } = sessao();
+    expect(instructions).toContain("diga que não tem essa informação confirmada");
+    expect(instructions.replace(/\s+/g, " ")).toContain(
+      "não prometa nem ofereça verificar, retornar ou que alguém confirme, mesmo que o resultado de uma ferramenta peça",
+    );
+    expect(instructions).not.toMatch(PROMISE);
+  });
+
+  it("the diary fails: it says so, and does not ask the person to wait", async () => {
+    abrirPonte({ ...agendaFalsa(), listarTipos: vi.fn(async () => Promise.reject(new Error("down"))) });
+    await abrirSessao();
+    chamarTool("listar_tipos_de_atendimento", "call-i", {});
+    const output = await outputDe("call-i");
+    expect(output).toContain("não conseguiu consultar a agenda agora");
+    expect(output).not.toMatch(PROMISE);
+  });
+
+  it.each(["audioSocketBridge.ts", "agenda-da-voz.ts"])("no text of %s makes one", (file) => {
+    expect(readFileSync(new URL(file, import.meta.url), "utf8").match(new RegExp(PROMISE, "gi"))).toBeNull();
   });
 });
 

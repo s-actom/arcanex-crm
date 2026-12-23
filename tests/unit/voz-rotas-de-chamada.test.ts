@@ -62,6 +62,8 @@ let inseridas: Array<{ tabela: string; linha: Record<string, unknown> }>;
 let selecionadas: Array<{ tabela: string; colunas: string }>;
 /** Todo `.eq()` de leitura, por tabela — o filtro é o que decide QUAL linha volta. */
 let filtrosLidos: Array<{ tabela: string; coluna: string; valor: unknown }>;
+/** The calls that the database holds as connected: what any question about them gets. */
+let ligadas: Array<Record<string, unknown>>;
 
 function dubleSupabase() {
   return {
@@ -78,7 +80,9 @@ function dubleSupabase() {
         selecionadas.push({ tabela, colunas: colunas ?? "*" });
         return cadeia;
       };
+      const iguais: Array<[string, unknown]> = [];
       cadeia.eq = (coluna: string, valor: unknown) => {
+        iguais.push([coluna, valor]);
         if (filtrosDaEscrita) filtrosDaEscrita.push([coluna, valor]);
         else filtrosLidos.push({ tabela, coluna, valor });
         return cadeia;
@@ -105,7 +109,12 @@ function dubleSupabase() {
       };
       cadeia.single = async () => resposta() ?? { data: null, error: null };
       cadeia.maybeSingle = async () => resposta() ?? { data: null, error: null };
-      cadeia.then = (ok: (r: unknown) => unknown) => ok(resposta() ?? { data: [], error: null });
+      cadeia.then = (ok: (r: unknown) => unknown) => {
+        if (tabela === "voice_calls" && iguais.some(([c, v]) => c === "status" && v === "connected")) {
+          return ok({ data: ligadas.filter((l) => iguais.every(([c, v]) => l[c] === v)), error: null });
+        }
+        return ok(resposta() ?? { data: [], error: null });
+      };
       return cadeia;
     },
   };
@@ -155,6 +164,7 @@ beforeEach(() => {
   inseridas = [];
   selecionadas = [];
   filtrosLidos = [];
+  ligadas = [];
   autorizadoComo(EU);
   // ⚠️ CONSENTIMENTO DA ORGANIZAÇÃO, e ele é PRÉ-CONDIÇÃO desde que
   // `exigirVozLigada` ganhou chamadores. Sem esta linha, `POST /voice/calls`
@@ -260,6 +270,35 @@ describe("o discador respeita quem pediu para não ser incomodado", () => {
     expect(res.status).toBe(422);
     expect((await corpo(res)).error).toMatchObject({ code: "contact_anonymized" });
     expect(wacalls.startCall).not.toHaveBeenCalled();
+  });
+});
+
+describe("a call left connected when the worker stopped in the middle of it", () => {
+  const stuck = (provider: string, handledBy: string | null) => ({
+    organization_id: ORG, contact_id: CONTATO, status: "connected", provider, handled_by: handledBy,
+    answered_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+  });
+
+  // Nobody can tell it from a live one, and hanging up does not close it: refusing here would leave the
+  // whole company without a way to call the contact.
+  it.each([
+    ["with the AI", stuck("sip", "ai")],
+    ["with a person, on the telephone", stuck("sip", "human")],
+    ["with a colleague, on WhatsApp", stuck("wacalls", null)],
+  ])("%s: the contact can still be called", async (_, call) => {
+    ligadas = [call];
+    respostas["channel_sessions"] = { data: { id: "canal-de-voz", wacalls_session_id: "sessao-up" }, error: null };
+    respostas["contacts"] = {
+      data: { id: CONTATO, phone_number: "5511900000000", name: "Fulano", is_blocked: false, is_anonymized: false },
+      error: null,
+    };
+    respostas["voice_calls"] = { data: { id: CHAMADA }, error: null };
+    const { POST } = await import("@/app/api/v1/voice/calls/route");
+    const res = await POST(
+      new Request("http://x/api/v1/voice/calls", { method: "POST", body: JSON.stringify({ contactId: CONTATO }) }),
+    );
+    expect(res.status).toBe(201);
+    expect(wacalls.startCall).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -709,6 +748,8 @@ describe("erro de consulta não é 'nunca ligou'", () => {
     const res = await historico();
     expect(res.status).toBe(200);
     expect((await corpo(res)).data).toHaveLength(1);
+    // The banner offers "Atender" only where this screen can answer.
+    expect(selecionadas.at(-1)?.colunas).toContain("provider");
   });
 
   it("com ?id=, filtra pela ligação — é assim que o painel confere UMA ligação", async () => {
