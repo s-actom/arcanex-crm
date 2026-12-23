@@ -122,7 +122,9 @@ export async function etiquetarNegocioComProdutoApresentado(
     `update crm_leads
         set tags = array_append(coalesce(tags, '{}'::text[]), $3::text),
             updated_at = now()
-      where organization_id = $1 and id = $2 and status = 'open'
+      where organization_id = $1 and id = $2
+        and (status = 'open' or (status = 'won' and stage_id in
+          (select id from crm_stages where organization_id = $1 and keeps_won)))
         and not ($3::text = any(coalesce(tags, '{}'::text[])))
         and coalesce(cardinality(tags), 0) < $4
       returning tags`,

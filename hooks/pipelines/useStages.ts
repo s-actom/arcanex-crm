@@ -161,6 +161,9 @@ export function useArquivarEtapa(pipelineId: string) {
         destinoId
           ? `${daEtapa(pipelineId, stageId)}?destino=${encodeURIComponent(destinoId)}`
           : daEtapa(pipelineId, stageId),
+        undefined,
+        // Thousands of deals move in parts, well past the default limit of a write.
+        { timeoutMs: 300_000 },
       ),
     onSettled: reler,
   });

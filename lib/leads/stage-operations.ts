@@ -768,6 +768,28 @@ export async function arquivarEtapa(
       p_limit: PARTE_DO_ARQUIVO,
     });
     if (error) {
+      // Parts already moved stay moved: say how many went and how many are left.
+      let faltam = 0;
+      if (negociosMovidos > 0) {
+        const { count: resto } = await deps.supabase
+          .from("crm_leads")
+          .select("id", { count: "exact", head: true })
+          .eq("organization_id", deps.organizationId)
+          .eq("stage_id", stageId);
+        faltam = resto ?? Math.max(negocios - negociosMovidos, 0);
+      }
+      const andamento =
+        negociosMovidos > 0 ? ` Foram movidos ${negociosMovidos} negócios e faltam ${faltam}.` : "";
+      // The destination left the board between two parts: ask for another one.
+      if (error.message.includes("destination_required")) {
+        throw new ApiError(
+          422,
+          "unprocessable_entity",
+          { negocios: faltam || negocios, movidos: negociosMovidos, precisa_destino: true },
+          deps.requestId,
+          `Escolha outra etapa de destino para os negócios de «${alvo.name}».${andamento}`,
+        );
+      }
       // Levar um card encerrado para a etapa de destino o reabre; se ele é cópia
       // de um negócio que já tem outra aberta no funil, o índice único da 9496
       // recusa (#5281). Nada foi movido nem arquivado.
@@ -788,9 +810,9 @@ export async function arquivarEtapa(
       throw new ApiError(
         500,
         "internal_error",
-        { erro: error.message },
+        { erro: error.message, movidos: negociosMovidos, faltam },
         deps.requestId,
-        `Não consegui mover os negócios de «${alvo.name}». A etapa continua no quadro — tente de novo.`,
+        `Não consegui mover os negócios de «${alvo.name}». A etapa continua no quadro — tente de novo.${andamento}`,
       );
     }
 
@@ -841,6 +863,27 @@ export async function arquivarEtapa(
       }
     }
 
+    // One entry per part, written as it happens: a later failure keeps what was done on record.
+    const autor = autorDoAudit(deps.actor);
+    void audit({
+      action: "pipeline.stage_archived",
+      actorUserId: autor.actorUserId,
+      ...tokenDoAudit(deps),
+      organizationId: deps.organizationId,
+      resourceType: "crm_stage",
+      resourceId: stageId,
+      requestId: deps.requestId,
+      metadata: {
+        ...autor.metadata,
+        pipeline_id: pipelineId,
+        name: alvo.name,
+        destino_id: destinoId,
+        negocios_movidos: movidos.length,
+        parte: parte + 1,
+        concluido: resposta.done,
+      },
+    });
+
     if (resposta.done) break;
     // Deals keep arriving faster than they leave: stop instead of looping for ever.
     if (parte > negocios / PARTE_DO_ARQUIVO + 10) {
@@ -848,24 +891,6 @@ export async function arquivarEtapa(
         `Não consegui mover os negócios de «${alvo.name}». A etapa continua no quadro — tente de novo.`);
     }
   }
-
-  const autor = autorDoAudit(deps.actor);
-  void audit({
-    action: "pipeline.stage_archived",
-    actorUserId: autor.actorUserId,
-    ...tokenDoAudit(deps),
-    organizationId: deps.organizationId,
-    resourceType: "crm_stage",
-    resourceId: stageId,
-    requestId: deps.requestId,
-    metadata: {
-      ...autor.metadata,
-      pipeline_id: pipelineId,
-      name: alvo.name,
-      destino_id: destinoId,
-      negocios_movidos: negociosMovidos,
-    },
-  });
 
   return {
     funil: await funilDepois(deps, pipelineId),

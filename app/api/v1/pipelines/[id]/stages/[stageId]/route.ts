@@ -177,7 +177,7 @@ export async function DELETE(req: NextRequest, ctx: RouteCtx): Promise<Response>
   if (teto) return teto;
 
   const { id: pipelineId, stageId } = await ctx.params;
-  const destinoId = req.nextUrl.searchParams.get("destino");
+  const destinoId = req.nextUrl.searchParams.get("destino") || null;
 
   try {
     const { funil } = await arquivarEtapa(
