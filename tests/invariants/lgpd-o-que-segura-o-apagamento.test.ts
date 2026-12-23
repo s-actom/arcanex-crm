@@ -226,6 +226,31 @@ it("the trail of a repaired deal keeps what was repaired, not the words written 
   expect(antes(776)).toEqual({ lost_reason: "a Dona Reparo mudou de casa", value_cents: 100 });
 });
 
+it("a deletion the agenda refuses is refused by the foreign key, by its name, whatever kind of appointment holds it", () => {
+  const marcado = (n: number, ficha: number, estado: string, reserva: string) => `
+    insert into public.calendar_appointments (id, organization_id, contact_id, owner_user_id, title, starts_at, ends_at, status, cancelled_at, participant_key, participant_name, service_operation_key, event_type_id, service_occurrence_id)
+      values ('${id(n)}','${O}','${id(ficha)}','${EQUIPA}','Consulta', now() + interval '5 days', now() + interval '5 days 30 minutes', '${estado}', ${estado === "cancelled" ? "now()" : "null"}, ${reserva});`;
+  sql(`${pessoa(80, "Com Consulta")} ${pessoa(81, "Com Reserva")} ${pessoa(82, "Que Fica")} ${pessoa(83, "Absorvida Com Consulta")}
+    update public.contacts set is_merged_into = '${id(82)}', merged_at = now() where id = '${id(83)}';
+    insert into public.calendar_event_types (id, organization_id, name, slug) values ('${id(890)}','${O}','Corte','corte');
+    insert into public.calendar_service_occurrences (id, organization_id, event_type_id, starts_at, ends_at, booking_mode)
+      values ('${id(891)}','${O}','${id(890)}', now() + interval '5 days', now() + interval '5 days 30 minutes', 'individual');
+    alter table public.calendar_appointments disable trigger trg_calendar_service_appointment_guard;
+    ${marcado(880, 80, "confirmed", "null, null, null, null, null")}
+    ${marcado(881, 81, "cancelled", `'${id(81)}:primary', 'Com Reserva', 'corte-1', '${id(890)}', '${id(891)}'`)}
+    ${marcado(883, 83, "confirmed", "null, null, null, null, null")}
+    alter table public.calendar_appointments enable trigger trg_calendar_service_appointment_guard;`);
+  const recusa = (n: number) => {
+    try {
+      return sql(`set role authenticated; select set_config('request.jwt.claims', '{"sub":"${EQUIPA}"}', false); ${eliminar(n)}`);
+    } catch (e) {
+      return String((e as { stderr?: string }).stderr ?? e);
+    }
+  };
+  for (const n of [80, 81, 82]) expect(recusa(n), `record ${n}`).toContain("calendar_appointments_contact_id_fkey");
+  expect(um(`select count(*) from public.contacts where id in ('${id(80)}','${id(81)}','${id(82)}','${id(83)}')`)).toBe("4");
+});
+
 it("no helper of the erasure can be called without signing in", () => {
   expect(um(`select coalesce(string_agg(proname, ','), '-') from pg_proc
     where pronamespace = 'public'::regnamespace and proname like 'fn\\_lgpd\\_%' and has_function_privilege('anon', oid, 'execute')`)).toBe("-");

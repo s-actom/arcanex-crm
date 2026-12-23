@@ -102109,7 +102109,9 @@ begin
     google_pending_write = null,
     google_sync_error = null,
     service_operation_request = null
-  where organization_id = p_org and id = any (v_compromissos) and id <> all (p_limpos);
+  where organization_id = p_org and id = any (v_compromissos) and id <> all (p_limpos)
+    -- One that still names a record already deleted: its foreign key is about to refuse the deletion, by name.
+    and (contact_id is null or exists (select 1 from contacts c where c.id = calendar_appointments.contact_id));
   update calendar_appointment_outlook set conflict_details = null, last_error = null
   where organization_id = p_org and appointment_id = any (v_compromissos) and created_at <= p_ate;
 
@@ -102924,6 +102926,9 @@ declare
       from unnest(p_contatos) x(id) left join contacts c on c.organization_id = p_org and c.id = x.id));
   v_item uuid;
 begin
+  -- A standing appointment or a reservation: its foreign key refuses the deletion, by name, so there is nothing to prepare.
+  if exists (select 1 from calendar_appointments where organization_id = p_org and contact_id = any (p_contatos)
+              and (status <> 'cancelled' or service_occurrence_id is not null)) then return; end if;
   v_item := public.fn_lgpd_enfileirar(p_org, v_fichas, 'excluir', true);
   perform public.fn_lgpd_redigir(p_org, v_fichas, (select ids from lgpd_apagamentos_pendentes where id = v_item),
                                  'Contato anonimizado', false);
