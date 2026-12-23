@@ -66,6 +66,9 @@ const banco = vi.hoisted(() => ({
   saudeEstoura: false,
   consultasDeSaude: [] as string[],
   encaminhadas: [] as string[],
+  /** What the send answers instead of leaving. */
+  retencao: null as null | "teto_diario" | "duvida_aberta" | "fora_da_janela",
+  ocorrencias: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("@/lib/auth/cron-auth", () => ({ autorizaCron: () => true }));
@@ -135,6 +138,10 @@ vi.mock("@/lib/supabase/admin", () => {
     };
 
     const cadeia: Record<string, unknown> = {
+      insert: async (linha: Record<string, unknown>) => {
+        banco.ocorrencias.push(linha);
+        return { error: null };
+      },
       select: () => {
         if (operacao === "update") devolverLinhas = true;
         else operacao = "select";
@@ -177,6 +184,7 @@ vi.mock("@/lib/supabase/admin", () => {
 vi.mock("@/lib/agendamento-mensagem/envio", () => ({
   autorAindaTemAcesso: async () => true,
   encaminharAgendamento: async (_admin: unknown, ag: { id: string }) => {
+    if (banco.retencao) return { desfecho: banco.retencao };
     banco.encaminhadas.push(ag.id);
     return { desfecho: "encaminhada", message_id: `msg-${ag.id}` };
   },
@@ -256,6 +264,8 @@ beforeEach(() => {
   banco.encaminhadas.length = 0;
   banco.sessaoDeEnvio = "sessao-1";
   banco.saudeEstoura = false;
+  banco.retencao = null;
+  banco.ocorrencias.length = 0;
   banco.orgs.set("org-a", "active");
 });
 
@@ -273,7 +283,7 @@ describe("mensagens agendadas — número mudo retém o envio (#5358)", () => {
 
     const linha = porId("retida");
     expect(linha.status).toBe("agendada");
-    expect(linha.motivo).toBeNull();
+    expect(linha.motivo).toBe("espera_numero_mudo");
     expect(linha.body).toBe("texto original");
     expect(linha.claimed_until).toBeNull();
     // Carimbo da tentativa: sem ele a linha volta a ser a mais antiga da fila.
@@ -315,5 +325,41 @@ describe("mensagens agendadas — número mudo retém o envio (#5358)", () => {
 
     expect(resumo.encaminhadas).toBe(1);
     expect(banco.encaminhadas).toEqual(["segue"]);
+  });
+});
+
+describe("a scheduled message held by the daily cap", () => {
+  const holdTwice = async (id: string) => {
+    banco.retencao = "teto_diario";
+    for (let run = 0; run < 2; run++) {
+      expect((await rodar()).esperando).toBe(1);
+      expect(porId(id)).toMatchObject({ status: "agendada", motivo: "espera_teto_diario", claimed_until: null });
+    }
+    banco.retencao = null;
+    expect((await rodar()).encaminhadas).toBe(1);
+  };
+
+  it("one-off: stays queued with the reason and leaves when the cap opens", async () => {
+    semear([{ id: "one" }]);
+    await holdTwice("one");
+    expect(porId("one")).toMatchObject({ status: "encaminhada", motivo: null, message_id: "msg-one" });
+  });
+
+  it("series: the held occurrence stays queued, leaves, and the series moves on", async () => {
+    semear([{ id: "daily", recorrencia: "diaria" as never, inicio_local: "2026-01-01T06:00" }]);
+    await holdTwice("daily");
+    expect(banco.ocorrencias).toMatchObject([{ status: "encaminhada", motivo: null }]);
+    expect(porId("daily")).toMatchObject({ status: "agendada", motivo: null });
+    expect(porId("daily").scheduled_at > "2026-01-01T09:00:00.000Z").toBe(true);
+  });
+
+  it.each([
+    ["duvida_aberta", "espera_duvida"],
+    ["fora_da_janela", "espera_janela"],
+  ] as const)("%s is written as %s", async (retencao, motivo) => {
+    semear([{ id: "held" }]);
+    banco.retencao = retencao;
+    await rodar();
+    expect(porId("held")).toMatchObject({ status: "agendada", motivo });
   });
 });

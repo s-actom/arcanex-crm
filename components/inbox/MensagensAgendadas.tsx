@@ -90,6 +90,18 @@ function rotuloDoContato(contato: Agendamento["contato"], t: (texto: string) => 
 
 function rotuloDoMotivo(motivo: string | null, t: (texto: string) => string): string | null {
   switch (motivo) {
+    case "espera_teto_diario":
+      return t("retida pelo limite diário do número: tenta de novo a partir de amanhã, no horário de envio");
+    case "espera_duvida":
+      return t("retida porque o cliente pode ter pedido para não receber: sai depois que alguém resolver o aviso na Central");
+    case "espera_janela":
+      return t("retida fora do horário de envio: sai quando o horário abrir");
+    case "espera_numero_desconectado":
+      return t("retida porque o número está desconectado: sai quando ele for reconectado");
+    case "espera_numero_mudo":
+      return t("retida porque o número não está entregando: nova tentativa a cada minuto");
+    case "espera_anexo":
+      return t("retida porque o anexo ainda não está disponível: nova tentativa a cada minuto");
     case "cancelada_pelo_atendente":
       return t("cancelada na conversa");
     case "numero_desconectado":
@@ -350,6 +362,9 @@ function MensagensAgendadasDialog({
                               {rotuloDoContato(a.contato, t)} · {quando(a.scheduled_at)}
                               {a.media_storage_path ? ` · ${t("com anexo")}` : ""}
                             </p>
+                            {a.status === "agendada" && a.motivo && (
+                              <p className="text-xs text-muted-foreground">{rotuloDoMotivo(a.motivo, t)}</p>
+                            )}
                           </div>
                           <Badge variant={a.status === "agendada" ? "info" : d.tom}>
                             {a.status === "agendada" ? t("Agendada") : rotuloDoDesfecho(d.desfecho, t)}
@@ -454,6 +469,7 @@ function MensagensAgendadasDialog({
                             }`
                           : ""}
                       </p>
+                      {a.motivo && <p className="text-xs text-muted-foreground">{rotuloDoMotivo(a.motivo, t)}</p>}
                     </div>
                     <Button
                       type="button"

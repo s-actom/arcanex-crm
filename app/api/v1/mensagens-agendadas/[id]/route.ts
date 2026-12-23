@@ -128,6 +128,8 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       termino_local: v.termino_local ?? null,
       tz: v.tz,
       se_desconectado: v.se_desconectado,
+      // Why it was held belongs to the previous version; the next run writes it again.
+      motivo: null,
       updated_at: new Date().toISOString(),
     })
     .eq("id", id)

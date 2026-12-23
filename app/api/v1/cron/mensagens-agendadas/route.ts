@@ -85,6 +85,12 @@ function regraDaLinha(ag: LinhaDevida): RegraDeRecorrencia {
   };
 }
 
+const MOTIVO_DE_ESPERA = {
+  teto_diario: "espera_teto_diario",
+  duvida_aberta: "espera_duvida",
+  fora_da_janela: "espera_janela",
+} as const;
+
 type Final =
   | { status: "encaminhada"; message_id: string }
   | { status: "falhou" | "cancelada"; motivo: string };
@@ -114,10 +120,11 @@ async function handle(req: NextRequest): Promise<Response> {
 
   // Soltar = devolver ao lote E registrar a tentativa: sem o carimbo, a linha
   // reordenada continuaria sendo a mais antiga e voltaria a travar as 50 vagas.
-  const soltar = (id: string) =>
+  // `motivo` of a held line is what the screen tells whoever scheduled it.
+  const soltar = (id: string, motivo?: string) =>
     admin
       .from("mensagens_agendadas")
-      .update({ claimed_until: null, updated_at: new Date().toISOString() })
+      .update({ claimed_until: null, updated_at: new Date().toISOString(), ...(motivo ? { motivo } : {}) })
       .eq("id", id);
 
   // Número mudo (#5358): `WORKING` não garante entrega. O aviso na Central sai
@@ -208,7 +215,7 @@ async function handle(req: NextRequest): Promise<Response> {
         // espera a reconexão, em série e em envio único. "Cancelar" pula esta ocorrência;
         // na série, a próxima data segue agendada.
         if (ag.se_desconectado === "esperar") {
-          await soltar(ag.id);
+          await soltar(ag.id, "espera_numero_desconectado");
           resumo.esperando++;
           continue;
         }
@@ -227,7 +234,7 @@ async function handle(req: NextRequest): Promise<Response> {
         } else if (anexo.tipo === "indisponivel") {
           // Storage fora do ar ou objeto recém-chegado: a linha volta para a fila
           // e é retentada; a cópia é idempotente, nada é duplicado.
-          await soltar(ag.id);
+          await soltar(ag.id, "espera_anexo");
           resumo.esperando++;
           continue;
         } else {
@@ -259,7 +266,7 @@ async function handle(req: NextRequest): Promise<Response> {
           // Número mudo: o agendamento volta para a fila em vez de sair por um
           // número que aceita e não entrega. O aviso único já foi aberto acima.
           if (await numeroMudo(ag.organization_id, escolha.channel_session_id)) {
-            await soltar(ag.id);
+            await soltar(ag.id, "espera_numero_mudo");
             resumo.esperando++;
             continue;
           }
@@ -285,7 +292,7 @@ async function handle(req: NextRequest): Promise<Response> {
           // Held (daily cap, open opt-out doubt, window closed): back to the queue. The team
           // already has the notice of the cap or of the doubt.
           if (desfecho.desfecho !== "encaminhada" && desfecho.desfecho !== "falhou") {
-            await soltar(ag.id);
+            await soltar(ag.id, MOTIVO_DE_ESPERA[desfecho.desfecho]);
             resumo.esperando++;
             continue;
           }
