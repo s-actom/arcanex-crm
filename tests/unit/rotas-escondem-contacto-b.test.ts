@@ -319,6 +319,7 @@ describe("POST /leads in the own-contacts mode", () => {
 
   it("goes on as before with the option off", async () => {
     mundo.restricted = false;
+    mundo.session.contacts = [{ id: ID, is_personal: false }];
     await expect(criar()).resolves.not.toBe(404);
   });
 });
