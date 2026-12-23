@@ -449,18 +449,19 @@ describe("ligada — a transição", () => {
     // ficha capturada em 15/09: `min(starts_at)` punha na ficha uma data que
     // ainda não tinha chegado. A relação começa quando se combina a hora.
     const contato = await criarContato(ORG_A, "Marcou para o futuro");
-    const { rows } = await pool.query<{ criado: Date; inicio: Date }>(
+    // One clock, the database's: the container and this process can be some milliseconds apart.
+    const { rows } = await pool.query<{ criado: Date; inicio: Date; agora: Date }>(
       `insert into calendar_appointments (organization_id, title, starts_at, ends_at, contact_id)
        values ($1, 'Futuro', now() + interval '30 days', now() + interval '30 days 1 hour', $2)
-       returning created_at as criado, starts_at as inicio`,
+       returning created_at as criado, starts_at as inicio, clock_timestamp() as agora`,
       [ORG_A, contato],
     );
-    const { criado, inicio } = rows[0]!;
-    expect(inicio.getTime(), "controle: o horário é mesmo futuro").toBeGreaterThan(Date.now());
+    const { criado, inicio, agora } = rows[0]!;
+    expect(inicio.getTime(), "controle: o horário é mesmo futuro").toBeGreaterThan(agora.getTime());
 
     const depois = await lerContato(contato);
     expect(depois.first_service_at?.toISOString()).toBe(criado.toISOString());
-    expect(depois.first_service_at!.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(depois.first_service_at!.getTime()).toBeLessThanOrEqual(agora.getTime());
     expect(depois.tags).toContain(TAG_DE_CLIENTE);
   });
 
