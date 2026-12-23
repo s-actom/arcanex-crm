@@ -53,7 +53,8 @@ correr ''
 
 correr '1|0|0'
 grep -qi 'dono@empresa' "$tmp/sql" && falha "o e-mail entrou no texto do SQL" || passa "o e-mail não entra no texto do SQL"
-for tabela in public.mfa_trusted_devices auth.mfa_factors auth.sessions; do
+grep -q 'select public.fn_end_user_sessions(id) from auth.users ' "$tmp/apagou" && passa "encerra as sessões e o acesso já emitido" || falha "não encerra as sessões"
+for tabela in public.push_subscriptions public.mfa_trusted_devices auth.mfa_factors; do
   grep -q "delete from $tabela " "$tmp/apagou" && passa "apaga $tabela" || falha "não apaga $tabela"
 done
 grep -qF 'Dono@Empresa.example' "$tmp/args" && passa "o e-mail vai como variável do psql" || falha "o e-mail não foi como variável do psql"

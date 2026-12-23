@@ -37,7 +37,8 @@ describe("pagamento_recebimentos: a sessão do usuário lê e não escreve", () 
     expect(
       sql(`
         select count(*) from pg_policies
-         where schemaname = 'public' and tablename = 'pagamento_recebimentos' and cmd <> 'SELECT';
+         where schemaname = 'public' and tablename = 'pagamento_recebimentos' and cmd <> 'SELECT'
+           and policyname <> 'mfa_session_proven';
       `),
     ).toBe("0");
   });

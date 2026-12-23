@@ -35,6 +35,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { loadAuthUser } from "@/lib/auth/server";
 import { extractBearer } from "@/lib/mcp/auth";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { recusaDeMfaDaApi } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import {
@@ -88,6 +89,8 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
   if (authErr || !user) {
     return fail("unauthenticated", "Auth required.", 401, { requestId });
   }
+  const recusa = await recusaDeMfaDaApi(user, requestId);
+  if (recusa) return recusa;
   const authUser = await loadAuthUser();
   return responder(supabase, null, authUser?.idioma ?? "pt-BR", leadId, requestId);
 }

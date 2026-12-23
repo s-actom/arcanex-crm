@@ -312,6 +312,7 @@ describe("#4371 — o card só troca de dono pela transferência", () => {
             where schemaname = 'public' and tablename = 'crm_leads' order by cmd, policyname;`),
     ).toBe(
       [
+        "ALL:mfa_session_proven", // restrictive session lock (9801), grants nothing
         "DELETE:crm_leads_delete",
         "DELETE:support_write_delete",
         "INSERT:crm_leads_insert",

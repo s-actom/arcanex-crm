@@ -22,11 +22,13 @@ step "$(t "Removendo fatores MFA")"
 # without case: GoTrue stores it in lower case.
 # The removal and the check are separate calls: an error here may come after the
 # commit, so only the check below says what is left.
-psql_run -q -At -v email="$EMAIL" <<'SQL' || c_ylw "$(t "O banco devolveu um erro na remoção; confiro o que ficou.")"
+# fn_end_user_sessions deletes the sessions and also cuts the access already issued.
+psql_run -q -At -v email="$EMAIL" <<'SQL' >/dev/null || c_ylw "$(t "O banco devolveu um erro na remoção; confiro o que ficou.")"
 begin;
+select public.fn_end_user_sessions(id) from auth.users where lower(email) = lower(:'email');
+delete from public.push_subscriptions where user_id in (select id from auth.users where lower(email) = lower(:'email'));
 delete from public.mfa_trusted_devices where user_id in (select id from auth.users where lower(email) = lower(:'email'));
 delete from auth.mfa_factors where user_id in (select id from auth.users where lower(email) = lower(:'email'));
-delete from auth.sessions where user_id in (select id from auth.users where lower(email) = lower(:'email'));
 commit;
 SQL
 resultado="$(psql_run -q -At -v email="$EMAIL" <<'SQL'

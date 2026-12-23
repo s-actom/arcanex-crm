@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 
+import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { loadAuthUser } from "@/lib/auth/server";
 import { estadoDosDestinosInternos } from "@/lib/automation/destinos-internos-autorizados";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -41,6 +42,8 @@ export const dynamic = "force-dynamic";
 export default async function Page() {
   const usuario = await loadAuthUser();
   if (!usuario?.is_platform_admin) notFound();
+  // The page asks by itself: a layout does not run again on client navigation.
+  await requirePlatformAdmin();
 
   const estado = await estadoDosDestinosInternos();
 

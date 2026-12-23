@@ -215,7 +215,7 @@ describe("ai_agent_version_channels — cercas da fatia 1", () => {
         sql(
           `select count(*) from pg_policies
             where schemaname = 'public' and tablename = 'ai_agent_version_channels'
-              and cmd = 'ALL';`,
+              and cmd = 'ALL' and policyname <> 'mfa_session_proven';`,
         ),
       ),
     ).toBe(0);

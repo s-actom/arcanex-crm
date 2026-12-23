@@ -91,7 +91,9 @@ describe("0762 — o ramo de plataforma de decrypt_cpf pede scope full e a sess�
 });
 
 describe("0762 — o membro da organização do contato segue como estava", () => {
-  it("manager com fator verificado e sessão aal1 decifra", () => {
-    expect(decifrar(MEMBRO, "aal1")).toBe(CPF);
+  // 9801: without the code (and no trusted device) a member with a factor has no role.
+  it("manager com fator verificado decifra com aal2, não com aal1", () => {
+    expect(() => decifrar(MEMBRO, "aal1")).toThrow(RECUSA);
+    expect(decifrar(MEMBRO, "aal2")).toBe(CPF);
   });
 });

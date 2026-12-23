@@ -115,8 +115,16 @@ describe("os outros lados", () => {
     expect(await codigo(await escrita())).toEqual([403, "mfa_required"]);
   });
 
-  it("controle: quem não é platform admin segue com forbidden, nos dois", async () => {
+  // 9801 closes `platform_admins` to an unproven session: with a factor and no
+  // code nobody is known to be or not to be an admin, so the answer is the code.
+  it("com fator por provar, a resposta é mfa_required mesmo sem linha visível", async () => {
     sessao({ fator: true, nivel: "aal1", admin: null });
+    expect(await codigo(await leitura())).toEqual([403, "mfa_required"]);
+    expect(await codigo(await escrita())).toEqual([403, "mfa_required"]);
+  });
+
+  it("controle: quem não é platform admin segue com forbidden, nos dois", async () => {
+    sessao({ fator: true, nivel: "aal2", admin: null });
     expect(await codigo(await leitura())).toEqual([403, "forbidden"]);
     expect(await codigo(await escrita())).toEqual([403, "forbidden"]);
   });

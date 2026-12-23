@@ -53,10 +53,14 @@ describe("casca do /app: leituras paralelas não mudam a ordem dos erros nem dei
   it("loadAuthUser: erro de permissão E de suporte juntos -> o de permissão vence", async () => {
     const pedidos: string[] = [];
     vi.mocked(createClient).mockResolvedValue({
-      ...cliente(pedidos, { user_organizations: { data: null, error: { code: "X", message: "boom" } } }),
+      ...cliente(pedidos, {}),
       rpc: async () => ({ data: null, error: { message: "rpc caiu" } }),
       auth: { getUser: async () => ({ data: { user: { id: U, user_metadata: {} } }, error: null }) },
     } as never);
+    // Permissions are read with the service role (9801).
+    vi.mocked(createAdminClient).mockReturnValue(
+      cliente(pedidos, { user_organizations: { data: null, error: { code: "X", message: "boom" } } }) as never,
+    );
     const { loadAuthUser } = await import("@/lib/auth/server");
     await expect(loadAuthUser()).rejects.toThrow(/auth_permissions_unavailable/);
     await new Promise((r) => setTimeout(r, 10));
@@ -65,10 +69,11 @@ describe("casca do /app: leituras paralelas não mudam a ordem dos erros nem dei
 
   it("loadAuthUser: so o suporte falha -> lança a mensagem do suporte", async () => {
     vi.mocked(createClient).mockResolvedValue({
-      ...cliente([], { user_organizations: { data: [], error: null } }),
+      ...cliente([], {}),
       rpc: async () => ({ data: null, error: { message: "rpc caiu" } }),
       auth: { getUser: async () => ({ data: { user: { id: U, user_metadata: {} } }, error: null }) },
     } as never);
+    vi.mocked(createAdminClient).mockReturnValue(cliente([], { user_organizations: { data: [], error: null } }) as never);
     const { loadAuthUser } = await import("@/lib/auth/server");
     await expect(loadAuthUser()).rejects.toThrow(/acompanhamento administrativo/);
   });
@@ -80,6 +85,7 @@ describe("casca do /app: leituras paralelas não mudam a ordem dos erros nem dei
       ...cliente(pedidos, {}), rpc,
       auth: { getUser: async () => ({ data: { user: null }, error: { name: "AuthSessionMissingError" } }) },
     } as never);
+    vi.mocked(createAdminClient).mockReturnValue(cliente(pedidos, {}) as never);
     const { loadAuthUser } = await import("@/lib/auth/server");
     await expect(loadAuthUser()).resolves.toBeNull();
     expect(pedidos).toEqual([]);

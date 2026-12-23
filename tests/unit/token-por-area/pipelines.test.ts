@@ -40,6 +40,7 @@ vi.mock("@/lib/auth/require-role", async (importOriginal) => ({
 vi.mock("@/lib/auth/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/auth/server")>()),
   loadAuthUser: vi.fn(),
+  mfaEmDivida: async () => false,
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));

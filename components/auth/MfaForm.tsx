@@ -7,6 +7,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { TOTPInput } from "@/components/auth/TOTPInput";
 import { Button } from "@/components/ui/button";
 import { verifyMfa } from "@/app/actions/auth/verifyMfa";
+import { resetRealtimeAuthentication } from "@/lib/supabase/browser";
 import { AvisoSemResposta, useEnvioComTeto } from "@/components/auth/teto-da-espera";
 
 interface MfaFormProps {
@@ -41,7 +42,10 @@ export function MfaForm({ next }: MfaFormProps) {
     const finalCode = codeArg ?? code;
     if (finalCode.length !== 6 || locked) return;
     setError(null);
-    void enviar(() => verifyMfa(finalCode, next, confiar), (res) => {
+    // Success comes back as a server redirect, which keeps this document alive:
+    // the realtime token held in memory is from before the code and must go.
+    const verificar = () => verifyMfa(finalCode, next, confiar).finally(resetRealtimeAuthentication);
+    void enviar(verificar, (res) => {
       if (!res) return; // server-side redirect on success
       if (res.error === "mfa_locked") {
         setLocked(true);

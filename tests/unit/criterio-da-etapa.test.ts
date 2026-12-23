@@ -21,6 +21,19 @@ import { requireRole } from "@/lib/auth/require-role";
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+// The route asks for the person's permissions, read with the service role (9801).
+vi.mock("@/lib/supabase/admin", () => {
+  const query: unknown = new Proxy(() => query, {
+    get: (_target, method) => {
+      if (method === "maybeSingle") return async () => ({ data: null, error: null });
+      if (method === "then") {
+        return (resolve: (result: unknown) => void) => resolve({ data: [], error: null });
+      }
+      return () => query;
+    },
+  });
+  return { createAdminClient: () => ({ from: () => query }) };
+});
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 
 import { crmListStages, crmUpdateStage } from "@/lib/mcp/tools/operacao";

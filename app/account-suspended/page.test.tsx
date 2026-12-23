@@ -46,6 +46,7 @@ vi.mock("@/lib/auth/server", () => ({
     orgId: cena.B, name: "Empresa B", role: cena.papel,
     org_status: cena.statusNaSessao ?? cena.status[cena.B],
   }),
+  exigirProvaDeMfa: async () => {},
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({

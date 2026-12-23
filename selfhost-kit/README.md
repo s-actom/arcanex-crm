@@ -101,8 +101,14 @@ is the supported fresh-install artifact.
 | `agent.sh` | Host-side update/heartbeat agent used by the update screen |
 | `change-email.sh` | Change the owner's login e-mail |
 | `reset-mfa.sh` | Reset MFA for the owner account |
+| `reset-password.sh` | Set a new password and end the open sessions |
 | `start.sh` | Interactive pre-install guidance |
 | `uninstall-docker.sh` | Remove only this Compose project's containers, volumes and networks |
+
+When someone loses their authenticator, run `reset-mfa.sh`; do not delete the factor in the
+Supabase dashboard. The dashboard removes the factor only: password-only sessions stay alive,
+start reading and writing everything, and keep renewing. The script also ends the sessions and the
+access already issued.
 
 Updates require a published image for the target architecture. The update path
 backs up the database before touching it, checks that policy/isolation objects

@@ -78,6 +78,13 @@ Detalhe por área em `references/funcionalidades/` (uma linha do que há em cada
 
 Cada funcionalidade traz "desde <versão>" (a versão em que apareceu; a base 1.0.0 está incluída).
 
+## Perdeu o autenticador
+
+Use `bash selfhost-kit/reset-mfa.sh <email>`. **Não apague o fator pelo painel do Supabase**: o
+painel remove só o fator. As sessões abertas só com senha continuam vivas e, sem o fator, passam a
+ler e escrever tudo, podendo ainda se renovar. O script remove o fator, encerra as sessões, o acesso
+já emitido e os avisos push no mesmo passo.
+
 ## Quando só há o MCP
 
 Quem opera pelo servidor MCP (um agente com o endereço e um token, sem tela) segue os roteiros

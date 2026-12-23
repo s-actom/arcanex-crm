@@ -136,12 +136,17 @@ describe("RLS, grants e o que sai de organizations", () => {
   });
 
   it("planos sem policy; assinaturas com UMA, de leitura, para authenticated", () => {
+    // The second-factor lock (9801) sits on every table a session can reach. It is
+    // restrictive, so it grants nothing: the read policy is still the only one that does.
     expect(numero(`select count(*) from pg_policy where polrelid = 'public.cobranca_planos'::regclass;`)).toBe(0);
     expect(
       valor(`select string_agg(p.polname || '|' || p.polcmd::text || '|' ||
-                     (select string_agg(r.rolname, ',') from pg_roles r where r.oid = any(p.polroles)), ' ## ')
+                     (select string_agg(r.rolname, ',') from pg_roles r where r.oid = any(p.polroles)) ||
+                     case when p.polpermissive then '' else '|restrictive' end, ' ## ' order by p.polname)
                from pg_policy p where p.polrelid = 'public.cobranca_assinaturas'::regclass;`),
-    ).toBe("tenant_isolation_cobranca_assinaturas_select|r|authenticated");
+    ).toBe(
+      "mfa_session_proven|*|authenticated|restrictive ## tenant_isolation_cobranca_assinaturas_select|r|authenticated",
+    );
   });
 
   it("⭐ anon e authenticated não escrevem em nenhuma das duas (nem TRUNCATE)", () => {

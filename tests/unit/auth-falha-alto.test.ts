@@ -33,14 +33,40 @@ vi.mock("next/navigation", () => ({ redirect: () => { throw new Error("redirect"
 
 /** A organização do acompanhamento administrativo, lida por id (sem membership). */
 const orgDoSuporte: { data: unknown } = { data: { timezone: "Europe/Lisbon", currency: "EUR", country: "PT" } };
+// Memberships and the platform row are read with the service role (9801 closes
+// them to an unproven session); both clients answer from the same tables.
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
-    from: () => {
+    from: (tabela: string) => {
+      if (tabela !== "organizations") return tabelaDaSessao(tabela);
       const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => orgDoSuporte };
       return chain;
     },
   }),
 }));
+
+function tabelaDaSessao(tabela: string) {
+  const alvo = tabela === "platform_admins" ? "platformAdmins" : "memberships";
+  const resultado = () => consultas[alvo as keyof typeof consultas];
+  const chain = {
+    select: () => chain,
+    eq: () => chain,
+    // ⚠️ `is()` para memberships devolve o RESULTADO, e não a cadeia — o que
+    // fazia dele o terminal obrigatório. A consulta de memberships passou a
+    // ordenar (a lista decide qual organização fica ativa sem cookie, e sem
+    // `ORDER BY` "a primeira" é o que o Postgres devolver), então o terminal
+    // agora pode vir depois de `.order()`. O dublê precisa aceitar as duas
+    // formas — e é thenable, então `await` no fim resolve igual.
+    is: () =>
+      alvo === "platformAdmins"
+        ? { maybeSingle: async () => resultado() }
+        : { ...chain, then: chain.then },
+    order: () => ({ ...chain, then: chain.then }),
+    maybeSingle: async () => resultado(),
+    then: (r: (v: unknown) => unknown) => Promise.resolve(resultado()).then(r),
+  };
+  return chain;
+}
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -51,28 +77,7 @@ vi.mock("@/lib/supabase/server", () => ({
         error: null,
       }),
     },
-    from: (tabela: string) => {
-      const alvo = tabela === "platform_admins" ? "platformAdmins" : "memberships";
-      const resultado = () => consultas[alvo as keyof typeof consultas];
-      const chain = {
-        select: () => chain,
-        eq: () => chain,
-        // ⚠️ `is()` para memberships devolve o RESULTADO, e não a cadeia — o que
-        // fazia dele o terminal obrigatório. A consulta de memberships passou a
-        // ordenar (a lista decide qual organização fica ativa sem cookie, e sem
-        // `ORDER BY` "a primeira" é o que o Postgres devolver), então o terminal
-        // agora pode vir depois de `.order()`. O dublê precisa aceitar as duas
-        // formas — e é thenable, então `await` no fim resolve igual.
-        is: () =>
-          alvo === "platformAdmins"
-            ? { maybeSingle: async () => resultado() }
-            : { ...chain, then: chain.then },
-        order: () => ({ ...chain, then: chain.then }),
-        maybeSingle: async () => resultado(),
-        then: (r: (v: unknown) => unknown) => Promise.resolve(resultado()).then(r),
-      };
-      return chain;
-    },
+    from: (tabela: string) => tabelaDaSessao(tabela),
   }),
 }));
 

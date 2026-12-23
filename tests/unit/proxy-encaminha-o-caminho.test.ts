@@ -24,6 +24,11 @@ describe("proxy: x-pathname chega aos Server Components", () => {
     expect(h.get("x-pathname")).toBe("/app/contacts");
   });
 
+  it("os filtros do endereço seguem em x-search, e o valor do navegador não vale", async () => {
+    const h = await cabecalhosQueOProxyEntrega("https://crm.exemplo/app/contacts?aba=2", { "x-search": "?forjado=1" });
+    expect(h.get("x-search")).toBe("?aba=2");
+  });
+
   it("rota pública: também", async () => {
     const h = await cabecalhosQueOProxyEntrega("https://crm.exemplo/login");
     expect(h.get("x-pathname")).toBe("/login");

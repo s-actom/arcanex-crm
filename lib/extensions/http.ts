@@ -50,6 +50,9 @@ export type RegraPlatformAdmin =
 /** A conferência em si: plataforma, sessão de suporte, escopo `full` e `aal2`. */
 export async function regraPlatformAdmin(user: AuthUser): Promise<RegraPlatformAdmin> {
   if (!user.is_platform_admin || user.support) return { ok: false, codigo: "forbidden" };
+  // Before the read: the database closes `platform_admins` to a session that did
+  // not prove its factor (migration 9801), and that answer is not "forbidden".
+  if (await mfaEmDividaEstrita()) return { ok: false, codigo: "mfa_required" };
   const db = await createClient();
   const { data: platform, error } = await db
     .from("platform_admins")
@@ -59,7 +62,7 @@ export async function regraPlatformAdmin(user: AuthUser): Promise<RegraPlatformA
     .maybeSingle();
   if (error) return { ok: false, codigo: "upstream_unavailable" };
   if (!platform || platform.scope !== "full") return { ok: false, codigo: "forbidden" };
-  if ((platform.mfa_required && (await sessionAal()) !== "aal2") || (await mfaEmDividaEstrita())) {
+  if (platform.mfa_required && (await sessionAal()) !== "aal2") {
     return { ok: false, codigo: "mfa_required" };
   }
   return { ok: true, user };
