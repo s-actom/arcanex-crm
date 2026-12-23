@@ -101,6 +101,9 @@ const CLIENTE_EM_PAZ = `${base}3`;
 const CLIENTE_AVISADO = `${base}4`;
 const CLIENTE_DO_ATENDENTE = `${base}5`;
 const CLIENTE_QUE_SAI = `${base}6`;
+/** Uma conversa para a pergunta: a regra de hoje fica em dúvida e segura os envios. */
+const CLIENTE_EM_DUVIDA = `${base}7`;
+const FRASE_EM_DUVIDA = `Por favor, apaguem meu telefone do cadastro de vocês (${CLIENTE_EM_DUVIDA})`;
 const FRASE_NATURAL = `Essa conversa com máquina não tá dando certo pra mim (${CLIENTE_QUE_PEDE_PESSOA})`;
 const FRASE_EM_PAZ = `Me deixa em paz (${CLIENTE_EM_PAZ})`;
 const FRASE_AVISADA = `Vocês só têm máquina respondendo aqui? Assim não resolvo nada (${CLIENTE_AVISADO})`;
@@ -658,6 +661,48 @@ test.describe("Jev — os pedidos do cliente, pela tela", () => {
         .eq("ref_id", quemSai);
       expect(avisos).toEqual([{ kind: "jev_parar_de_receber", status: "open" }]);
       await page.screenshot({ path: "evidence/jev/central-parar-segue-depois-de-assumir.png", fullPage: true });
+    });
+
+    await test.step("o pedido que a regra deixa em dúvida vai para a Central e segura os envios automáticos", async () => {
+      await mandarMensagemDoCliente(page, FRASE_EM_DUVIDA, CLIENTE_EM_DUVIDA, 1);
+      const emDuvida = await conversaDaMensagem(FRASE_EM_DUVIDA);
+      const emPaz = await conversaDaMensagem(FRASE_AVISADA); // controle: conversa sem dúvida aberta
+      await expect(async () => {
+        await drenar(page);
+        const { data } = await admin
+          .from("agent_inbox_items")
+          .select("status")
+          .eq("organization_id", orgId)
+          .eq("ref_kind", "opt_out_review")
+          .eq("ref_id", emDuvida);
+        expect(data).toEqual([{ status: "open" }]);
+      }).toPass({ timeout: 90_000, intervals: [2_000, 3_000, 5_000] });
+      await page.goto("/app/ai/inbox");
+      await expect(page.getByTestId("inbox-item").filter({ hasText: "Possível pedido para parar de receber mensagens" })).not.toHaveCount(0);
+      await page.screenshot({ path: "evidence/jev/central-possivel-pedido-de-saida.png", fullPage: true });
+
+      // Duas mensagens agendadas e vencidas: a do controle sai da fila, a em dúvida fica.
+      const amanha = new Date(Date.now() + 86_400_000).toISOString().slice(0, 16);
+      const agendar = async (conversa: string) => {
+        const r = await page.request.post("/api/v1/mensagens-agendadas", {
+          data: { conversation_id: conversa, body: "Lembrete agendado", inicio_local: amanha, tz: "America/Sao_Paulo", se_desconectado: "esperar" },
+        });
+        expect(r.status(), await r.text()).toBeLessThan(300);
+        const { id } = ((await r.json()) as { data: { id: string } }).data;
+        await ok(admin.from("mensagens_agendadas").update({ scheduled_at: new Date(Date.now() - 1_000).toISOString() } as never).eq("id", id), "vencer o agendamento");
+        return id;
+      };
+      // Sem número conectado o agendamento espera antes de olhar a dúvida.
+      await ok(admin.from("channel_sessions").update({ status: "WORKING" } as never).eq("organization_id", orgId).eq("waha_session_name", sessao), "ligar o número");
+      const [presa, livre] = [await agendar(emDuvida), await agendar(emPaz)];
+      const estado = async (id: string) =>
+        ((await admin.from("mensagens_agendadas").select("status").eq("id", id).single()).data as { status: string }).status;
+      const cron = await page.request.post("/api/v1/cron/mensagens-agendadas", {
+        headers: { authorization: `Bearer ${process.env.INTERNAL_SECRET}` },
+      });
+      expect(cron.status()).toBe(200);
+      expect(await estado(livre), "o controle tem de sair da fila").not.toBe("agendada");
+      expect(await estado(presa), "com a dúvida aberta nada automático sai").toBe("agendada");
     });
   });
 });
