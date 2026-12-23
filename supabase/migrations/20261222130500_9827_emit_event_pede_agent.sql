@@ -4,7 +4,7 @@
 -- with the service role. Mirrored in the `supabase/baseline.sql` appendix.
 
 -- True unless the id EXISTS in the organization as something the caller cannot see (9827, direct calls only).
--- Looked up in all four tables: several consumers read an id without reading its `entity_kind`.
+-- Looked up in all five tables: several consumers read an id without reading its `entity_kind`.
 create or replace function public.fn_sessao_ve_a_entidade(p_org uuid, p_id uuid)
 returns boolean language sql stable security definer set search_path = public as $ve$
   select p_id is null or not (
@@ -18,6 +18,15 @@ returns boolean language sql stable security definer set search_path = public as
                and not (public.fn_can_view_appointment(a.organization_id, a.owner_user_id)
                         or (a.organization_id in (select public.fn_user_org_ids())
                             and public.fn_colegas_podem_mexer_na_agenda(a.organization_id))))
+    -- The contact read policy, which only narrows with "hide other sellers' contacts". CASE: the per-contact
+    -- helper raises for a non member, so it is asked last.
+    or exists (select 1 from public.contacts k where k.organization_id = p_org and k.id = p_id
+               and not case
+                 when public.fn_is_platform_admin() then true
+                 when p_org in (select s.organization_id from public.fn_contact_scope() s where s.org_wide_read) then true
+                 when p_org not in (select s.organization_id from public.fn_contact_scope() s) then false
+                 else coalesce(k.created_by_user_id = auth.uid(), false)
+                      or public.fn_contact_visivel_por_dono(k.organization_id, k.id, k.created_by_user_id) end)
   );
 $ve$;
 revoke execute on function public.fn_sessao_ve_a_entidade(uuid, uuid) from public, anon, authenticated;
@@ -134,14 +143,14 @@ begin
     end if;
     -- An id the database would read in another spelling (no hyphens, braces, spaces) is refused, not skipped.
     if exists (select 1 from jsonb_each(coalesce(p_payload, '{}'::jsonb)) e
-                where e.key in ('lead_id', 'conversation_id', 'appointment_id', 'message_id', 'inbound_message_id')
+                where e.key in ('lead_id', 'conversation_id', 'appointment_id', 'message_id', 'inbound_message_id', 'contact_id')
                   and jsonb_typeof(e.value) <> 'null'
                   and not (jsonb_typeof(e.value) = 'string' and e.value #>> '{}' ~* '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$')) then
       raise exception 'payload_id_invalid' using errcode = '22023';
     end if;
     if exists (select 1 from unnest(array[p_entity_id, (p_payload->>'lead_id')::uuid, (p_payload->>'conversation_id')::uuid,
                  (p_payload->>'appointment_id')::uuid, (p_payload->>'message_id')::uuid,
-                 (p_payload->>'inbound_message_id')::uuid]) x(id)
+                 (p_payload->>'inbound_message_id')::uuid, (p_payload->>'contact_id')::uuid]) x(id)
                 where not public.fn_sessao_ve_a_entidade(v_org_id, x.id)) then
       raise exception 'entity_not_visible' using errcode = '42501';
     end if;
