@@ -8488,6 +8488,12 @@ async function executarTurnoDoAgente(
             : tetoNaCorrecao
               ? 'correction_step_cap_failed'
               : 'correction_no_decision_failed';
+      // A reply turn with nothing delivered goes back to the queue within the job's own attempts;
+      // on the last one the case or notice below is written and a person gets the conversation. A
+      // reply the rules keep blocking does not retry: repeating it only repeats the block.
+      if (roteiro === null && !correcaoTentouEnviar && liveJob().attempts < liveJob().max_attempts) {
+        throw new Error('turno_sem_resposta: a IA terminou o turno sem mensagem ao cliente');
+      }
       // Doc 556 (18/12): a correção que só escreveu texto não abre caso, não move
       // o lead nem chama a equipe — o "obrigado 👍" do #2938, quando o modelo não
       // chama `finish_without_reply`. Fica visível só como aviso na Central.
@@ -8526,7 +8532,7 @@ async function executarTurnoDoAgente(
           correction_truncated_failed:
             traduzir('O turno terminou sem mensagem para o cliente e a correção automática da IA também veio cortada no limite de tamanho.', idioma),
           correction_send_blocked_failed:
-            traduzir('A IA tentou responder, as regras de segurança barraram a mensagem, e a resposta da correção automática também foi barrada.', idioma),
+            traduzir('A IA tentou responder, as regras de segurança barraram a mensagem, e a resposta da correção automática também foi barrada. Se a frase barrada for uma condição comercial (preço, oferta, garantia, prazo), registre-a no catálogo ou num material ligado ao agente: a memória da empresa sozinha não autoriza a IA a afirmá-la. As regras ficam em IA, Agentes.', idioma),
           correction_step_cap_failed:
             traduzir('O turno terminou sem mensagem para o cliente e a correção automática da IA gastou todas as etapas em consultas, sem chegar a responder.', idioma),
           correction_no_decision_failed:
@@ -8598,6 +8604,15 @@ async function executarTurnoDoAgente(
           });
         }
       }
+    }
+
+    // Every reply turn that ends with nothing delivered, whatever the reason above, ends with a person.
+    if (silencioSemRazaoLegitima && roteiro === null) {
+      await passarConversaPorFalha(
+        pool,
+        { organizationId: tenantId, contactId: leadId, conversationId: input.conversationId },
+        runLog,
+      );
     }
 
     // ROTEIRO: a pergunta pendente é compromisso. Se o modelo não a fez, o motor
