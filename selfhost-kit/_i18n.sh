@@ -642,6 +642,11 @@ Configúralo en /admin/email y ejecuta bash selfhost-kit/update.sh (se ejecuta a
   ["Supabase, banco, Auth, APIs, CRM, WhatsApp, Redis e proxy estao nesta VPS."]="Supabase, base de datos, Auth, APIs, CRM, WhatsApp, Redis y proxy están en esta VPS."
   ["A IA inicia desativada; configure um provedor depois em Agente de IA."]="La IA arranca desactivada; configura un proveedor después en Agente de IA."
   ["System language — 1) English  2) Português  3) Español  4) Français (Enter = English)"]="Idioma del sistema — 1) English  2) Português  3) Español  4) Français (Enter = English)"
+  # ── _travao-mfa.sh ──
+  ["O limite de tentativas do segundo fator ficou como estava: não achei o .env do Supabase."]="El límite de intentos del segundo factor quedó como estaba: no encontré el .env de Supabase."
+  ["O limite de tentativas do segundo fator ficou como estava: não consegui ler o banco."]="El límite de intentos del segundo factor quedó como estaba: no pude leer la base de datos."
+  ["O banco não tem o limite de tentativas do segundo fator: ele fica desligado. Os códigos certos continuam entrando."]="La base de datos no tiene el límite de intentos del segundo factor: queda desactivado. Los códigos correctos siguen entrando."
+  ["O limite de tentativas do segundo fator ficou como estava: não consegui reiniciar o login do Supabase."]="El límite de intentos del segundo factor quedó como estaba: no pude reiniciar el inicio de sesión de Supabase."
   # ── _proxies-confiaveis.sh ──
   ["Com o Traefik, o limite de tentativas em /auth/v1 é contado pelo endereço de quem se liga a ele. Atrás de outro proxy (Cloudflare, balanceador), todos dividem o mesmo limite, mas o login do CRM não é afetado."]="Con Traefik, el límite de intentos en /auth/v1 se cuenta por la dirección de quien se conecta a él. Detrás de otro proxy (Cloudflare, balanceador), todos comparten el mismo límite, pero el inicio de sesión del CRM no se ve afectado."
   ["Se você marcou esse outro proxy como confiável no Traefik (forwardedHeaders.trustedIPs), ele precisa escrever o endereço do visitante em X-Real-IP, por cima do que vier. Sem isso, o limite pode ser burlado."]="Si marcaste ese otro proxy como de confianza en Traefik (forwardedHeaders.trustedIPs), debe escribir la dirección del visitante en X-Real-IP, sustituyendo lo que llegue. Sin eso, el límite se puede eludir."
@@ -1276,6 +1281,11 @@ Set it up in /admin/email and run bash selfhost-kit/update.sh (it runs even with
   ["Supabase, banco, Auth, APIs, CRM, WhatsApp, Redis e proxy estao nesta VPS."]="Supabase, database, Auth, APIs, CRM, WhatsApp, Redis and proxy are on this VPS."
   ["A IA inicia desativada; configure um provedor depois em Agente de IA."]="The AI starts disabled; set up a provider later in AI Agent."
   ["System language — 1) English  2) Português  3) Español  4) Français (Enter = English)"]="System language: 1) English  2) Português  3) Español  4) Français (Enter = English)"
+  # ── _travao-mfa.sh ──
+  ["O limite de tentativas do segundo fator ficou como estava: não achei o .env do Supabase."]="The second factor attempt limit was left as it was: the Supabase .env was not found."
+  ["O limite de tentativas do segundo fator ficou como estava: não consegui ler o banco."]="The second factor attempt limit was left as it was: the database could not be read."
+  ["O banco não tem o limite de tentativas do segundo fator: ele fica desligado. Os códigos certos continuam entrando."]="The database does not have the second factor attempt limit: it stays off. Correct codes keep working."
+  ["O limite de tentativas do segundo fator ficou como estava: não consegui reiniciar o login do Supabase."]="The second factor attempt limit was left as it was: the Supabase sign-in service could not be restarted."
   # ── _proxies-confiaveis.sh ──
   ["Com o Traefik, o limite de tentativas em /auth/v1 é contado pelo endereço de quem se liga a ele. Atrás de outro proxy (Cloudflare, balanceador), todos dividem o mesmo limite, mas o login do CRM não é afetado."]="With Traefik, the attempt limit on /auth/v1 counts the address of whoever connects to it. Behind another proxy (Cloudflare, load balancer), everyone shares one limit, but the CRM sign-in is not affected."
   ["Se você marcou esse outro proxy como confiável no Traefik (forwardedHeaders.trustedIPs), ele precisa escrever o endereço do visitante em X-Real-IP, por cima do que vier. Sem isso, o limite pode ser burlado."]="If you marked that other proxy as trusted in Traefik (forwardedHeaders.trustedIPs), it must write the visitor address in X-Real-IP, replacing whatever arrives. Without that, the limit can be bypassed."
