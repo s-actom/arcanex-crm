@@ -638,7 +638,16 @@
     "Salió sin aviso",
     "Não recebi lembrete",
     "Will be removed",
-    "No contactado"
+    "No contactado",
+    "Não quero nada, obrigado",
+    "I don't want anything, thanks",
+    "No quiero nada más, gracias",
+    "C'est tout, je n'ai besoin de rien d'autre",
+    "Hepsi bu, başka bir şey istemiyorum",
+    "就这些，不需要别的了",
+    "Me tira da lista de espera",
+    "Um mês sem mensagem de vocês",
+    "I blocked my card"
   ],
   "not_blocked": [
     "Não parem de me mandar mensagens",
@@ -709,6 +718,15 @@
     "Vocês me tiraram da lista?",
     "Did you take me off the list?",
     "¿Me sacaron de la lista?",
-    "Sem querer pedi para sair da lista, me coloquem de novo"
+    "Sem querer pedi para sair da lista, me coloquem de novo",
+    "I don't like your message",
+    "No me gusta el mensaje",
+    "Je n'aime pas le message",
+    "Bu mesajı sevmiyorum",
+    "我不喜欢这条短信",
+    "我不喜欢这个广告",
+    "Não gosto de mensagem, me liga",
+    "I don't need your contact, I have it",
+    "Quero sair do grupo de mensagens da minha turma"
   ]
 }

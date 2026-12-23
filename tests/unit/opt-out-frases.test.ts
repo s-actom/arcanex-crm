@@ -9,7 +9,7 @@ import { classificarSemInteresse } from "@/lib/opt-out/sem-interesse";
 /**
  * The detector against phrases written before it. Each language has 102 phrases in six
  * groups; the even ones were used to build the rules and the odd ones only to measure them.
- * `second/` to `fifth/` hold 80 to 106 more per language each. Every set was committed before the
+ * `second/` to `sixth/` hold 60 to 106 more per language each. Every set was committed before the
  * rules were measured on it; once measured, it is a regression test and the next one is new.
  */
 const FIXTURES = join(process.cwd(), "tests/fixtures/opt-out");
@@ -49,7 +49,11 @@ describe.each(LANGUAGES)("opt-out phrases in %s", (language) => {
   });
 });
 
-const LATER_SETS = ["second", "third", "fourth", "fifth"].flatMap((set) => LANGUAGES.map((language) => [set, language] as const));
+/** The sixth has more threats, lone verbs and "enough offers", which go to a person by design. */
+const LEAST_BLOCKED = { second: 0.8, third: 0.8, fourth: 0.8, fifth: 0.8, sixth: 0.7 } as const;
+const LATER_SETS = (Object.keys(LEAST_BLOCKED) as (keyof typeof LEAST_BLOCKED)[]).flatMap((set) =>
+  LANGUAGES.map((language) => [set, language] as const),
+);
 
 describe.each(LATER_SETS)("%s held-out phrases in %s", (set, language) => {
   const phrases = load<Record<"clear" | "limits" | "ordinary" | "near", string[]>>(`${set}/${language}`);
@@ -58,7 +62,7 @@ describe.each(LATER_SETS)("%s held-out phrases in %s", (set, language) => {
 
   it("keeps the same marks", () => {
     expect(count("clear", "none")).toBeLessThanOrEqual(0.02);
-    expect(count("clear", "block")).toBeGreaterThanOrEqual(0.8);
+    expect(count("clear", "block")).toBeGreaterThanOrEqual(LEAST_BLOCKED[set]);
     expect([...phrases.ordinary, ...phrases.near, ...phrases.limits].filter((t) => outcome(t) === "block")).toEqual([]);
     expect(count("ordinary", "doubt")).toBeLessThanOrEqual(0.1);
     expect(count("near", "doubt")).toBeLessThanOrEqual(0.25);
@@ -75,7 +79,7 @@ describe("opt-out probes", () => {
     expect(probes[expected].filter((t) => outcome(t) !== expected).map((t) => `${t} => ${outcome(t)}`)).toEqual([]);
   });
 
-  it("asking to stay, or to come back, never blocks", () => {
+  it("asking to stay, to come back, or giving an opinion never blocks", () => {
     expect(probes.not_blocked.filter((t) => outcome(t) === "block")).toEqual([]);
   });
 });

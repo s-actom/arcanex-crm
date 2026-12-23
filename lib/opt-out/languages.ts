@@ -365,7 +365,7 @@ function skeleton(codes: readonly string[], headFinal: boolean): string {
     .join("")
     .replace(/y/g, "H")
     .replace(/N[ A+]{0,2}[qH]/g, "F")
-    .replace(/(N[ P]?[+][ P]?)[ak]|[ak](?=[ P]?[+])/g, "$1z")
+    .replace(/(N[ P]?W?[ P]{0,2}[+][ P]{0,3})[ak]|[ak](?=[ P]?[+])/g, "$1z")
     .replace(/N[ P]*[+][ +]*M/g, "NWM")
     .replace(/D(?=[ ]?A)/g, "U")
     .replace(FILLER, "")
@@ -373,6 +373,8 @@ function skeleton(codes: readonly string[], headFinal: boolean): string {
     // "The marketing list", "the list of offers".
     .replace(/[MOT]T|T[MO](?![a-zA-OQ-Z])/g, "T")
     .replace(/WY(?=P?[rzaski])|YW/g, "NW")
+    // "Neither calls nor messages".
+    .replace(/lN?M|MN?l/g, "M")
     .replace(/PP+/g, "P")
     .replace(/[UD]{2,}/g, "U")
     .replace(/P(?=3)/g, "")
@@ -389,19 +391,20 @@ const NOT_WANTED = "P?(?:N[WV]|WP?N)";
 const REQUESTS: readonly RegExp[] = [
   `${NOT_WANTED}P?(?:[rz]|a(?=P?M))${OBJECTS}`,
   `${NOT_WANTED}(?:P[si]|[si]P|s[MO]|[MO]s)${OBJECTS}`,
-  `${NOT_WANTED}P?Ma?${OBJECTS}`,
+  `${NOT_WANTED}P?(?:Ma?|K)${OBJECTS}`,
   `NVP?(?:[KcMO]|U[MO]|[si](?=P?M)|(?<=P)[si])${OBJECTS}`,
   `(?:${NOT_WANTED}P?|NP)IT|NI(?:PT|TP)`,
   `NP?k[si][PMO]${OBJECTS}`,
   `NMa`,
-  `P?MNW(?=[|]|$)`,
+  `P?MP?NW(?=[|]|$)`,
+  `SP?IP?T`,
   `P?NP?(?:[zr]|a(?=P?M))${OBJECTS}`,
   `(?:P?N(?:U?P[si]|P?U?[si][PMOU])|PM?N[si]|MN[si])${OBJECTS}`,
   `W?S(?:(?:P?[zark]){1,3}(?:P?[si](?=P?M)|P[si])?|[PU]{1,2}[si]|[si][PMOU]|M|K|[MO][si])${OBJECTS}`,
   `S[zarksiPMO]*(?:P[zarksi]|[zarksi]P|[siO]M|M[si]|z)[zarksiPMO]*`,
   `S[si](?![a-zA-Z])`,
   `W?L[TMB]`,
-  `W?(?:PE[TmKM]|P?E(?:P[TmKM]?|U[Tm]?|d[Tm]|mT)|P[Tm]?E|U[Tm]?EP?[Tm]?|d[Tm]E|E[Tm][PU]|[Tm]P?E[PUd]?(?<=[PUd]E?))|WE[Tm]`,
+  `W?(?:PE[TmKM]|P?E(?:P[TmKM]?|U[Tm]?|d[Tm]|mT)|P[Tm]?E|U[Tm]?EP?[Tm]?|d[Tm]E|E[Tm][PU]|[Tm]P?E[PUd]?(?<=[PUd]E?))|WE[Tm]|WP?[Tm]E`,
   `[PW]*[Tm]?Q[PMTODKBU]*`,
   `W[MO]S(?=[|]|$)`,
   `S[MO]W(?=[|]|$)`,
@@ -415,7 +418,7 @@ const HARMLESS = /[|]|[MO](?=[|]|$)|(?:PE|EP)(?=[|]|$)|NaP|NPa(?!M)|PNa(?!M)|Na(
 /** "No messages" may tell that none arrived; with a "please" it asks. */
 const PLEASE = new Set("por favor,please,pls,plz,merci,svp,s il vous plait,gracias,porfa,obrigado,obrigada,thanks,thank you,lutfen,谢谢,请,不要".split(","));
 /** A clause that only gives the reason: "not interested", "too many messages", "stop it". */
-const SAYS_WHY = /^(?:[NXY][MO]|P?[MO]?N[WV]P?[MO]?|N[WV]r[MO]|S|[PMOzsirA]*2[PMOzsirA]*)$/;
+const SAYS_WHY = /^(?:[NXY][MO]|P?[MO]?N[WV]P?[MO]?|P?N[WV]=?r?[MO]|S|[PMOzsirA]*2[PMOzsirA]*)$/;
 const ONE_THING = new Set("foto,fotos,isso,isto,aquilo,eso,esto,this,that,these,those,it,ceci,cela,ca,bunu,sunu,这个,那个".split(","));
 
 /** "Do not send me this": one thing is refused, not every message. */
@@ -527,6 +530,8 @@ const ANY_TOPIC = /[MszarT]/;
 const SEND_NO_MORE = /N[ PA]*(?:[+][ PA+]*[si]|[si][ PA]*[+])[ PA+]*(?=[|/?!]|$)/;
 /** A consent taken back, whatever it was for. */
 const CONSENT_WITHDRAWN = /x[^|/?bh]{0,5}V|V[^|/?bh]{0,3}x/;
+/** "As I said, I want nothing from you." */
+const SAID_BEFORE = /t[ |PA]*N[ PA]*W[ PA+]*$/;
 const CHINESE_SEND_NO_MORE = /^[^1n]*N[ PA+]*s[ ]*$/;
 const WHY_KEEP = /y[^/?uN]{0,8}(?:[+R][^/?uN]{0,4}[sizakM]|[sizakM][^/?uN]{0,5}[+R])/;
 /** A clause that is only the stop word, unless a label announces it or the next word denies it. */
@@ -580,10 +585,11 @@ function refusesTheTopic(tokens: readonly Token[], chinese: boolean): boolean {
 
 function catches({ codes, calm, strange, messages, handled }: Clause, chinese: boolean, asked: boolean): boolean {
   if (calm) return false;
-  if (/S/.test(codes) && /[Mza]/.test(codes)) return true;
+  if (/S/.test(codes) && (/[MzaKT]/.test(codes) || (/S[^N]*P/.test(codes) && !/N/.test(codes) && !asked))) return true;
+  if (/M/.test(codes) && (/[CL]/.test(codes) || (/E/.test(codes) && messages))) return true;
   if (/T/.test(codes) && (chinese ? handled : /P/.test(codes)) && !/[sir]/.test(codes) && (!/I/.test(codes) || /[NHu]/.test(codes))) return true;
   if (/H/.test(codes)) return false;
-  if (/[NX2]/.test(codes) && (/[Mza]|P[sik]|[sik]P/.test(codes) || (/O/.test(codes) && /[+]/.test(codes)))) return true;
+  if (/[NX2]/.test(codes) && (/[Mza]|P[sik]|[sik]P|K.*[PW]|[PW].*K/.test(codes) || (/O/.test(codes) && /[+X2]/.test(codes)))) return true;
   return messages && strange && !asked && /[PW+N]/.test(codes) && !/[sizkq]/.test(codes);
 }
 
@@ -613,6 +619,7 @@ function isDoubt(tokens: readonly Token[], headFinal: boolean, chinese: boolean)
     if (ASKED_TO_LEAVE.test(raw) && ANY_TOPIC.test(bones)) return true;
     if (/N[ ]*R/.test(raw) && /[MOszi]/.test(bones)) return true;
     if (/(?:P[ ]*E|E[ ]*P)[ ]*A/.test(raw) && !/[bh]/.test(raw)) return true;
+    if (SAID_BEFORE.test(raw)) return true;
     if (CONSENT_WITHDRAWN.test(raw) || SEND_NO_MORE.test(raw) || WHY_KEEP.test(raw) || (chinese && CHINESE_SEND_NO_MORE.test(raw))) return true;
     start = i + 1;
   }
