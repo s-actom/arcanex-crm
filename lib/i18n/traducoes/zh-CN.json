@@ -6255,5 +6255,7 @@
   "Tokens no período": "该期间 token 数",
   "de entrada (com o cache)": "输入（含缓存）",
   "de saída": "输出",
-  "Ligar o mapa envia o seu endereço IP e a zona procurada ao OpenStreetMap.": "打开地图会将您的 IP 地址和搜索的区域发送给 OpenStreetMap。"
+  "Ligar o mapa envia o seu endereço IP e a zona procurada ao OpenStreetMap.": "打开地图会将您的 IP 地址和搜索的区域发送给 OpenStreetMap。",
+  "{intervalo} de {total}": "第 {intervalo} 个，共 {total} 个",
+  "Selecionar os {total} contatos carregados": "选择已加载的 {total} 位联系人"
 }

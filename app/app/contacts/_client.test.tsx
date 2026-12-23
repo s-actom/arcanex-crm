@@ -136,20 +136,15 @@ describe("caixas de seleção da lista de contatos", () => {
     expect(caixas()).toHaveLength(3);
     for (const caixa of caixas()) expect(caixa).toHaveAttribute("aria-checked", "true");
   });
-  it("mantém os contatos selecionados ao navegar e seleciona só os visíveis", async () => {
+  it("mantém a seleção ao navegar; 'selecionar todos' alcança os carregados e diz quantos", async () => {
     duasPaginas = true;
     const user = userEvent.setup();
     renderLista();
-    await user.click(screen.getByRole("button", { name: "Selecionar todos os contatos visíveis" }));
-    expect(screen.getByText("2 contatos selecionados")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Selecionar os 3 contatos carregados" }));
+    expect(screen.getByText("3 contatos selecionados")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Próxima página" }));
     expect(screen.queryByText("Joana Prado")).toBeNull();
     expect(screen.getByText("Ana Silva")).toBeInTheDocument();
-    expect(screen.getByText("2 contatos selecionados")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Selecionar todos os contatos visíveis" }));
-    expect(screen.getByText("3 contatos selecionados")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Página anterior" }));
-    expect(screen.getByText("Joana Prado")).toBeInTheDocument();
     expect(screen.getByText("3 contatos selecionados")).toBeInTheDocument();
   });
 });
@@ -160,10 +155,23 @@ it("starts at 25 per page and says how many contacts are loaded (ECRA-P7)", () =
   expect(screen.getByText("2 contatos")).toBeInTheDocument();
 });
 
-it("keeps the WhatsApp label import on one short button with its full name (ECRA-P8)", () => {
+it("counts the rows on screen as a range once there is a second page (ECRA-P7)", async () => {
+  duasPaginas = true;
+  const user = userEvent.setup();
   renderLista();
-  const botao = screen.getByRole("button", { name: "Importar etiquetas do WhatsApp" });
-  expect(botao).toHaveTextContent(/^Etiquetas$/);
+  expect(screen.getByText("1–2 de 3")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Próxima página" }));
+  expect(screen.getByText("3–3 de 3")).toBeInTheDocument();
+});
+
+it("keeps both imports under one «Importar» menu, with their full names (ECRA-P8)", async () => {
+  const user = userEvent.setup();
+  renderLista();
+  expect(screen.queryByRole("button", { name: "Importar CSV" })).toBeNull();
+  screen.getByRole("button", { name: "Importar" }).focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("menuitem", { name: "Importar CSV" })).toBeInTheDocument();
+  expect(screen.getByRole("menuitem", { name: "Importar etiquetas do WhatsApp" })).toBeInTheDocument();
 });
 
 it("can combine mutually exclusive contact tags and switch from AND to OR", async () => {

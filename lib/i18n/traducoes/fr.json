@@ -17943,5 +17943,7 @@
   "Tokens no período": "Tokens sur la période",
   "de entrada (com o cache)": "en entrée (cache compris)",
   "de saída": "en sortie",
-  "Ligar o mapa envia o seu endereço IP e a zona procurada ao OpenStreetMap.": "Activer la carte envoie votre adresse IP et la zone recherchée à OpenStreetMap."
+  "Ligar o mapa envia o seu endereço IP e a zona procurada ao OpenStreetMap.": "Activer la carte envoie votre adresse IP et la zone recherchée à OpenStreetMap.",
+  "{intervalo} de {total}": "{intervalo} sur {total}",
+  "Selecionar os {total} contatos carregados": "Sélectionner les {total} contacts chargés"
 }

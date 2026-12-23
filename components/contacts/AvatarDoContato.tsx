@@ -233,6 +233,7 @@ export function AvatarDoContato({ contactId, nome, origem, versao, podeEditar, o
                 disabled={ocupado}
                 // Below `sm` only the icon shows: the label pushed to a second
                 // line and dragged the avatar off the first one.
+                className="max-sm:min-w-11"
                 aria-label={t("Atualizar foto do WhatsApp")}
                 title={t("Atualizar foto do WhatsApp")}
                 onClick={() => void atualizarDoWhatsapp()}
