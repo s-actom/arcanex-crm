@@ -82,7 +82,7 @@ post() {  # post <json> → corpo da resposta em 2xx; VAZIO em qualquer falha
   # de falha — por isso o corpo só é impresso no ramo de sucesso).
   local out http_code body
   out="$(curl -sS -X POST "$API" \
-    -H "Authorization: Bearer ${SECRET}" \
+    -H @<(printf '%s\n' "Authorization: Bearer ${SECRET}") \
     -H 'Content-Type: application/json' \
     --max-time 20 -d "$1" \
     -w $'\n%{http_code}' 2>&1)" || true
