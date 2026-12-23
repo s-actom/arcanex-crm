@@ -100668,7 +100668,17 @@ begin
        order by c.organization_id, c.is_merged_into, c.blocked_at, c.created_at, c.id
     ) as s
    where p.organization_id = s.organization_id and p.id = s.id
-     and not p.is_blocked and p.is_merged_into is null and not p.is_anonymized;
+     and not p.is_blocked and p.is_merged_into is null and not p.is_anonymized
+     -- Somebody a person unblocked after the merge stays unblocked.
+     and not exists (
+       select 1 from public.api_audit_log a
+        where a.organization_id = p.organization_id and a.resource_id = p.id
+          and a.action = 'contact.unblocked'
+          and a.created_at > coalesce(
+            (select max(m.merged_at) from public.contacts m
+              where m.organization_id = p.organization_id and m.is_merged_into = p.id),
+            '-infinity'::timestamptz)
+     );
   get diagnostics v_bloqueadas = row_count;
 
   -- A refusal is `declined_at` or `granted: false` (lib/lgpd/recusa-registrada.ts). The

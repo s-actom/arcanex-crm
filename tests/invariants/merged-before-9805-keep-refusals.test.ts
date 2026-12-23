@@ -38,3 +38,20 @@ describe("backfill of records already merged", () => {
     expect(state()).toMatchObject({ blocked: false });
   });
 });
+
+describe("backfill and a person's unblock", () => {
+  it("does not block again who a person unblocked after the merge", () => {
+    const unblocked = "55555555-9807-4000-8000-00000000000c";
+    const absorbed = "55555555-9807-4000-8000-00000000000d";
+    sql(`
+      delete from public.platform_config where chave = 'BACKFILL_9807_MERGED_CONTACTS';
+      insert into public.contacts (id, organization_id, name) values ('${unblocked}', '${GOV_ORG}', 'Freed');
+      insert into public.contacts (id, organization_id, name, is_blocked, blocked_reason, blocked_at, is_merged_into, merged_at)
+        values ('${absorbed}', '${GOV_ORG}', 'Old', true, 'opt_out', now() - interval '3 days', '${unblocked}', now() - interval '2 days');
+      insert into public.api_audit_log (organization_id, action, resource_type, resource_id, created_at)
+        values ('${GOV_ORG}', 'contact.unblocked', 'contact', '${unblocked}', now() - interval '1 day');
+    `);
+    sql(migration);
+    expect(sql(`select is_blocked from public.contacts where id = '${unblocked}';`).trim()).toBe("f");
+  });
+});
