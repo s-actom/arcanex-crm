@@ -20,7 +20,7 @@ cat > "$WORK/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$DUBLE_LOG"
 case " $* " in
-  *" pg_dump "*) printf '%s\n' '-- Name: SCHEMA public; Type: ACL; Schema: -; Owner: -' 'GRANT USAGE ON SCHEMA public TO authenticated;'; exit 0 ;;
+  *" pg_dump "*|*" -f /acl.sql "*) printf '%s\n' '-- arcanex-porta: abaixo' 'GRANT USAGE ON SCHEMA public TO authenticated;'; exit 0 ;;
   *" tar czf - "*) exit 1 ;;
   *" psql "*) ;;
   *) exit 0 ;;
@@ -47,7 +47,7 @@ fresh() {
   : > "$PROJ/supabase/baseline.sql"; : > "$PROJ/docker-compose.prod.yml"; : > "$DUBLE_LOG"
   printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:x@db.example.supabase.co:5432/postgres"' \
     'NEXT_PUBLIC_SUPABASE_URL="https://example.supabase.co"' > "$PROJ/.env"
-  printf '%s\n' 'COPY public.contacts (id) FROM stdin;' 1 '\.' | gzip > "$WORK/dump/db-old.sql.gz"
+  printf '%s\n' 'COPY public.contacts (id) FROM stdin;' 1 '\.' '-- PostgreSQL database dump complete' | gzip > "$WORK/dump/db-old.sql.gz"
 }
 backup() { ( cd "$PROJ" && env "$@" bash "$KIT_DIR/backup.sh" ) > "$WORK/backup.log" 2>&1; }
 restore() { ( cd "$PROJ" && printf 'RESTAURAR\n' | env "$@" bash "$KIT_DIR/restore.sh" "$WORK/dump/db-old.sql.gz" ) > "$WORK/restore.log" 2>&1; }

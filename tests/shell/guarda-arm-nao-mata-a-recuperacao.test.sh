@@ -81,7 +81,7 @@ cat > "$WORK/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$DOCKER_LOG"
 # backup.sh refuses a dump whose permissions would not reopen the database.
-case " $* " in *" pg_dump "*) printf '%s\n' '-- Name: SCHEMA public; Type: ACL; Schema: -; Owner: -' 'GRANT USAGE ON SCHEMA public TO authenticated;' ;; esac
+case " $* " in *" pg_dump "*|*" -f /acl.sql "*) printf '%s\n' '-- arcanex-porta: abaixo' 'GRANT USAGE ON SCHEMA public TO authenticated;' ;; esac
 # O WAHA que o compose vai puxar: o ambiente vence o .env no compose.
 case " $* " in *" pull"*) printf 'ambiente WAHA_IMAGE=%s\n' "${WAHA_IMAGE:-}" >> "$DOCKER_LOG" ;; esac
 case " $* " in

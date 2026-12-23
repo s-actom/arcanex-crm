@@ -2159,7 +2159,7 @@ if [ "${1:-}" = buildx ] && [ "${2:-}" = imagetools ] && [ "${3:-}" = inspect ];
 fi
 "$(dirname "$0")/docker-inner" "$@"; rc=$?
 # backup.sh refuses a dump whose permissions would not reopen the database (V02).
-case " $* " in *" pg_dump "*) printf '%s\n' '-- Name: SCHEMA public; Type: ACL; Schema: -; Owner: -' 'GRANT USAGE ON SCHEMA public TO authenticated;' ;; esac
+case " $* " in *" pg_dump "*|*" -f /acl.sql "*) printf '%s\n' '-- arcanex-porta: abaixo' 'GRANT USAGE ON SCHEMA public TO authenticated;' ;; esac
 exit "$rc"
 STUBOCI
   chmod +x "$raiz/bin/docker-inner"

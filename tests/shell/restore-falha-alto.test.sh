@@ -58,6 +58,7 @@ mkdir -p "$WORK/bin"
   cat <<'STUB'
 printf '%s\n' "$*" >> "$DUBLE_LOG"
 case " $* " in *" psql "*) ;; *) exit 0 ;; esac
+case " $* " in *sonda_restrita*|*abrir_porta*|*"/*nao-declarado*/"*) exit 0 ;; esac
 
 # A CONFERÊNCIA do resultado (#2381, reescrita de 16/10): o restore.sh
 # identifica as duas consultas dela por estes marcadores no SQL. Aqui o banco
@@ -122,7 +123,7 @@ printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:***@db.exemplo.supabase.co
   'CREATE TABLE public.contacts (' '  id uuid NOT NULL PRIMARY KEY' ');' \
   'COPY public.contacts (id) FROM stdin;' \
   '11111111-1111-1111-1111-111111111111' \
-  '\.'; } \
+  '\.'; printf '%s\n' '-- PostgreSQL database dump complete'; } \
   | gzip > "$PROJ/backups/db-20261002-030000.sql.gz"
 
 rodar_restore() {  # rodar_restore <arquivo-de-saída> <DUBLE_BANCO_EXISTE> → rc
@@ -152,8 +153,8 @@ check "imprime '✓ banco restaurado'" contem "$WORK/vazio.txt" "✓ banco resta
 check "o dublê emitiu o erro de schema do dump real" contem "$WORK/vazio.txt" 'schema "auth" already exists'
 check "o dublê emitiu o erro de extensão do dump real" contem "$WORK/vazio.txt" 'extension "pg_net" is not available'
 check "a CARGA não recebe ON_ERROR_STOP=1 (sem ela ela segue e sai 0)" igual "$(grep -c 'psql postgresql://[^ ]*$' "$DUBLE_LOG")" 1
-check "o psql foi chamado 8 vezes (checagem, identidade do banco, fecho, conferência da porta, restore, 2 da conferência, extensões, baseline, sobras, conferência do acesso)" \
-  igual "$(grep -c 'psql' "$DUBLE_LOG")" 11
+check "o psql foi chamado 15 vezes (sonda do modo restrito, porta depois do baseline, abertura e confirmação, checagem, identidade do banco, fecho, conferência da porta, restore, 2 da conferência, extensões, baseline, sobras, conferência do acesso)" \
+  igual "$(grep -c 'psql' "$DUBLE_LOG")" 15
 check "a conferência do resultado fechou e nomeia o que foi medido" \
   contem "$WORK/vazio.txt" "1 tabela(s) de public/auth conferidas contra os COPY do dump (1 linha(s))"
 

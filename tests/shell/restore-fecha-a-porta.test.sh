@@ -21,24 +21,11 @@ cat > "$WORK/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$DUBLE_LOG"
 case " $* " in
-  *" pg_dump "*)
-    case " $* " in
-      *" --schema-only "*)
-        [ -z "${DUBLE_ACL_FAILS:-}" ] || exit 1
-        printf '%s\n' '-- Name: SCHEMA public; Type: ACL; Schema: -; Owner: -' '' \
-          'GRANT USAGE ON SCHEMA public TO anon;'
-        [ -n "${DUBLE_NO_SCHEMA_GRANT:-}" ] || printf '%s\n' 'GRANT USAGE ON SCHEMA public TO authenticated;'
-        [ -z "${DUBLE_PUBLIC_REVOKED:-}" ] || printf '%s\n' 'REVOKE USAGE ON SCHEMA public FROM PUBLIC;'
-        printf '%s\n' '-- Name: FUNCTION f(); Type: ACL; Schema: public; Owner: -' '' \
-          'REVOKE ALL ON FUNCTION public.f() FROM PUBLIC;' \
-          '-- Name: g(); Type: FUNCTION; Schema: public; Owner: -' '' \
-          'GRANT SELECT ON TABLE public.line_inside_a_function_body TO anon;' \
-          '-- Name: TABLE contacts; Type: ACL; Schema: public; Owner: -' '' \
-          'GRANT SELECT,MAINTAIN ON TABLE public.contacts TO authenticated;' \
-          '-- Name: DEFAULT PRIVILEGES FOR TABLES; Type: DEFAULT ACL; Schema: public; Owner: -' '' \
-          'ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO authenticated;' ;;
-      *) printf '%s\n' '-- dump body' ;;
-    esac
+  *" pg_dump "*) printf '%s\n' '-- dump body'; exit 0 ;;
+  *" -f /acl.sql "*)
+    [ -z "${DUBLE_ACL_FAILS:-}" ] || exit 1
+    printf '%s\n' 'GRANT SELECT ON TABLE public.contacts TO authenticated;'
+    [ -n "${DUBLE_NO_DOOR_MARK:-}" ] || printf '%s\n' '-- arcanex-porta: abaixo' 'GRANT USAGE ON SCHEMA public TO anon;' 'GRANT USAGE ON SCHEMA public TO authenticated;'
     exit 0 ;;
   *" tar czf - "*) exit 1 ;;
   *" psql "*) ;;
@@ -79,17 +66,11 @@ check "last line is the end mark" equals "$(tail -n 1 "$WORK/file.sql")" '-- arc
 check "the fence revokes the schema door" contains "$WORK/file.sql" 'revoke usage on schema public'
 check "the dump body sits between fence and permissions" test "$(line '-- dump body')" -lt "$(line '-- arcanex-acl: 1')"
 check "schema grants are the last statements" equals \
-  "$(tail -n 4 "$WORK/file.sql" | grep -c ' ON SCHEMA public ')" 3
-check "PUBLIC gets USAGE back when the source never revoked it" contains "$WORK/file.sql" 'GRANT USAGE ON SCHEMA public TO PUBLIC;'
-check "MAINTAIN is stripped (Postgres 15 targets)" contains "$WORK/file.sql" 'GRANT SELECT ON TABLE public.contacts TO authenticated;'
-check "only ACL sections are copied, never a line from a function body" lacks "$WORK/file.sql" 'line_inside_a_function_body'
-check "default privileges travel" contains "$WORK/file.sql" 'ALTER DEFAULT PRIVILEGES FOR ROLE postgres'
-run_backup revoked DUBLE_PUBLIC_REVOKED=1 >/dev/null
-gunzip -c "$WORK"/revoked/db-*.sql.gz > "$WORK/revoked.sql" 2>/dev/null
-check "a source that revoked PUBLIC stays revoked" lacks "$WORK/revoked.sql" 'TO PUBLIC;'
+  "$(tail -n 3 "$WORK/file.sql" | grep -c ' ON SCHEMA public ')" 2
+check "object permissions come from the catalog query" contains "$WORK/file.sql" 'GRANT SELECT ON TABLE public.contacts TO authenticated;'
 
 echo "backup.sh: never save a file that closes and does not reopen"
-for fault in DUBLE_ACL_FAILS=1 DUBLE_NO_SCHEMA_GRANT=1; do
+for fault in DUBLE_ACL_FAILS=1 DUBLE_NO_DOOR_MARK=1; do
   check "$fault: exits non-zero" test "$(run_backup "$fault" "$fault")" -ne 0
   check "$fault: leaves no dump behind" equals "$(saved "$fault")" 0
 done
@@ -97,7 +78,7 @@ done
 dump() {  # dump <file> <first line> <last line>
   { printf '%s\n' "$2" 'COPY public.contacts (id) FROM stdin;' '1' '\.' "$3"; } | gzip > "$PROJ/backups/$1"
 }
-dump db-new.sql.gz '-- arcanex-fecho: 1' '-- arcanex-acl: fim'
+dump db-new.sql.gz '-- arcanex-fecho: 1' $'-- arcanex-porta: abaixo\nGRANT USAGE ON SCHEMA public TO authenticated;\n-- arcanex-acl: fim'
 dump db-cut.sql.gz '-- arcanex-fecho: 1' 'GRANT USAGE ON SCHEMA public TO anon;'
 dump db-old.sql.gz '-- old dump' '-- PostgreSQL database dump complete'
 run_restore() {  # run_restore <file> [door] → rc

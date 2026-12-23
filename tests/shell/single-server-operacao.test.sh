@@ -73,7 +73,8 @@ case " $* " in
       # restore que entrou mesmo, e a conferência fecha.
       *"/*conf-tabelas*/"*) printf 'public.contacts\n' ;;
       *"/*conf-linhas*/"*)  printf 'public.contacts|1\n' ;;
-      *" pg_dump "*) printf '%s\n' '-- Name: SCHEMA public; Type: ACL; Schema: -; Owner: -' 'GRANT USAGE ON SCHEMA public TO authenticated;' ;;
+      *" pg_dump "*|*" -f /acl.sql "*) printf '%s\n' '-- arcanex-porta: abaixo' 'GRANT USAGE ON SCHEMA public TO authenticated;' ;;
+      *sonda_restrita*|*abrir_porta*|*"/*nao-declarado*/"*) ;;
       *"/*conf-porta*/"*) printf 'f\n' ;;
       *" tar czf - "*)
         # o snapshot sai pela saída padrão; quem grava o arquivo é o host
@@ -99,7 +100,7 @@ dump_de_mentira() {
   { printf '%s\n' 'CREATE TABLE public.contacts (' '  id uuid NOT NULL PRIMARY KEY' ');' \
     'COPY public.contacts (id) FROM stdin;' \
     '11111111-1111-1111-1111-111111111111' \
-    '\.'; } | gzip > "$1"
+    '\.'; printf '%s\n' '-- PostgreSQL database dump complete'; } | gzip > "$1"
 }
 
 # Uma instalação single-server falsa, com o que o install-single-server.sh deixa.
@@ -299,7 +300,7 @@ tar czf "$PROJ/backups/storage-20260922-030000.tgz" -C "$SB/volumes/storage" .
 (cd "$PROJ" && printf 'RESTAURAR\n' | bash "$KIT_DIR/restore.sh" backups/db-20260922-030000.sql.gz) > "$WORK/rs.out" 2>&1; rc=$?
 check "restore.sh single-server termina bem" test "$rc" -eq 0
 check "restore.sh devolve os anexos ao Storage" contem "$LOG" "-v $SB/volumes/storage:/data "
-check "restore.sh usa o arquivo PAR do dump" contem "$LOG" 'tar xzf /in/storage-20260922-030000.tgz'
+check "restore.sh usa o arquivo PAR do dump" contem "$LOG" '_ storage-20260922-030000.tgz'
 rm -f "$PROJ/backups/storage-20260922-030000.tgz"
 (cd "$PROJ" && printf 'RESTAURAR\n' | bash "$KIT_DIR/restore.sh" backups/db-20260922-030000.sql.gz) > "$WORK/rs.out" 2>&1
 check "sem o arquivo dos anexos, o restore DIZ que eles não voltaram" grep -q "os ANEXOS não" "$WORK/rs.out"
