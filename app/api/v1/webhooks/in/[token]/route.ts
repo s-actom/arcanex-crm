@@ -829,8 +829,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     // o nome do comprador não o substitui (lote O da triagem do #4906).
     const tituloMudou =
       !respondiMapped && !hotmartMapped && !!mapped.name && mapped.name !== lead.title;
-    // A won sale keeps its column on a resend too: moving it could reopen it.
-    const etapaAlvo = hotmartSoAtualiza || lead.status === "won"
+    // A won sale may advance to another post-sale column; the move itself refuses to reopen it.
+    const etapaAlvo = hotmartSoAtualiza
       ? null
       : await etapaAlvoDoEnvio(
           admin,
