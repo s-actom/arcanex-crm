@@ -9,7 +9,7 @@
  *        gate é agressivo concluiria o contrário. O código está certo — dois sinais
  *        independentes de insegurança, e exigir os dois juntos deixaria passar o texto
  *        que se declara inseguro apoiado em material de boa similaridade.
- *   G4 — checkG4Legal(body)          — termos jurídicos no inbound.
+ *   G4 — checkG4Legal(body)          — the customer threatens legal action (all served languages).
  *   G4 — checkG4Stage(leadId, org)   — lead está em stage `requires_human=true`.
  *
  * (G2 = low sentiment é consumido por `ai-handoff-from-sentiment.handler.ts`,
@@ -18,32 +18,22 @@
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logger } from "@/lib/logger";
-import {
-  G1_REGEX,
-  G4_LEGAL_REGEX,
-  containsUncertaintyMarkers,
-  LEGAL_PATTERNS,
-  PROCESS_AN_ORDER,
-  asksForPerson,
-  matchesUnrefused,
-  normalizeForMatch,
-} from "@/lib/ai/handoff/regex";
+import { isAutomaticMessage } from "@/lib/ai/handoff/automatic-message";
+import { threatensLegalAction } from "@/lib/ai/handoff/legal-threat";
+import { asksForPerson, matchesUnrefused } from "@/lib/ai/handoff/person-request";
+import { G1_REGEX, G4_LEGAL_REGEX, GRIEVANCE, LEGAL_REFUSED, containsUncertaintyMarkers } from "@/lib/ai/handoff/regex";
+import { normalizeForMatch } from "@/lib/ai/handoff/tagged-text";
 
 export function checkG1(body: string): boolean {
   if (!body) return false;
-  return asksForPerson(body) || matchesUnrefused(G1_REGEX, normalizedPortuguese(body));
-}
-
-/** Accents stay: `G1_REGEX` spells "alguém" and "não". */
-function normalizedPortuguese(body: string): string {
-  return body.slice(0, 4_000).toLowerCase().replace(/\s+/g, " ");
+  return (asksForPerson(body) || matchesUnrefused([G1_REGEX], normalizeForMatch(body))) && !isAutomaticMessage(body);
 }
 
 export function checkG4Legal(body: string): boolean {
   if (!body) return false;
+  if (threatensLegalAction(body)) return true;
   const normalized = normalizeForMatch(body);
-  const portuguese = normalizedPortuguese(body).replace(PROCESS_AN_ORDER, " ");
-  return G4_LEGAL_REGEX.test(portuguese) || LEGAL_PATTERNS.some((re) => re.test(normalized));
+  return G4_LEGAL_REGEX.test(normalized) && GRIEVANCE.test(normalized) && !LEGAL_REFUSED.test(normalized);
 }
 
 export interface CheckG3Input {

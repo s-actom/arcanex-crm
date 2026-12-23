@@ -49,7 +49,9 @@ import {
   type OrigemDaPassagem,
   type PassagemNova,
 } from '@/lib/escalacao/passagem';
-import { asksForPerson, matchesUnrefused, normalizeForMatch as normalize } from '@/lib/ai/handoff/regex';
+import { declaresAutomation, isAutomaticMessage } from '@/lib/ai/handoff/automatic-message';
+import { asksForPerson, matchesUnrefused } from '@/lib/ai/handoff/person-request';
+import { normalizeForMatch as normalize } from '@/lib/ai/handoff/tagged-text';
 import { traduzir } from '@/lib/i18n/dicionario';
 import { donoHumanoVetaIA, lerModoIaComDono } from '@/lib/ai/elegibilidade/ia-com-dono';
 import { normalizarIdioma, type Idioma } from '@/lib/i18n/idiomas';
@@ -72,7 +74,8 @@ import type { DeclaracaoDoTurno } from './declaracao';
 const SILENCE_INFINITY = 'infinity';
 
 /**
- * PT-BR patterns here; the other served languages come from `asksForPerson`.
+ * The PT-BR patterns the product has always had, kept so that nothing they recognised is lost.
+ * The general rules, for every served language, are in `lib/ai/handoff/person-request.ts`.
  *
  * Padrões PT-BR CONSERVADORES de pedido explícito de atendimento humano (evita falso
  * positivo: exige o verbo de contato + o alvo humano, ou expressões inequívocas). Rodam
@@ -101,13 +104,12 @@ const HUMAN_HANDOFF_PATTERNS: readonly RegExp[] = [
   //     Pergunta respondida na sequência ("Tem atendimento humano? Temos sim…") é descrição.
   /^\W*(?:(?:voces|vcs|vc)\s+)?(?:tem|teria|existe|ha)\s+(?:algum\s+|um\s+|o\s+)?atendimento\s+humano(?:\s+(?:ai|aqui))?\s*\?(?![?!\s]*(?:temos|sim|nao|claro|tem\s+(?:sim|nao))\b)/,
   /\b(?:atendente|humano|pessoa)\s+de\s+verdade\b/,
-];
+].map((pattern) => new RegExp(pattern.source, 'g'));
 
 /** True se a mensagem do lead é um pedido explícito de atendimento humano (determinístico). */
 export function detectHumanHandoffRequest(message: string): boolean {
   if (message.trim() === '') return false;
-  const normalized = normalize(message);
-  return asksForPerson(message) || HUMAN_HANDOFF_PATTERNS.some((re) => matchesUnrefused(re, normalized));
+  return asksForPerson(message) || matchesUnrefused(HUMAN_HANDOFF_PATTERNS, normalize(message));
 }
 
 /**
@@ -169,25 +171,11 @@ export interface MensagemDoHistorico {
 const SEGUNDOS_DA_SAUDACAO_AUTOMATICA = 60;
 
 /**
- * Onde começa um ITEM de menu: quebra de linha, ou o separador com espaço dos
- * dois lados (" / ", " | ", " • ") do menu de uma linha só — o da issue é
- * "1-Médicos / 2-Terapias / 3-Exames / 4-Falar com um atendente". O espaço é
- * exigido para que a data "12/10" não vire dois itens.
- */
-const SEPARADOR_DE_ITEM = /\n|\s[/|•]\s/;
-
-/**
  * Rótulos de OPÇÃO numerada: "1 - …", "2)", "3.", "*4*. Só no começo de um ITEM
- * (ver `SEPARADOR_DE_ITEM`), não números soltos no meio de uma frase: quem
+ * (quebra de linha, ou " / ", " | ", " • "), não números soltos no meio de uma frase: quem
  * escreve "chegou em 2 minutos" não está montando um menu.
  */
 const OPCAO_NUMERADA = /(?:^\s*|\n[^\S\n]*|\s[/|•]\s+)\*{0,2}\d{1,2}\s*[-–—.)\]、]|\*\d{1,2}\*|\d\ufe0f?\u20e3/g;
-
-/** An option inside a line, or "press 0 for a person": enough next to an instruction. */
-const OPCAO_NA_LINHA = /(?<!\d)\d{1,2} ?[-–—.)\]、]? ?\p{L}|(?:按|回复|回覆)\d/u;
-
-/** O mesmo rótulo, perguntado a UM item já separado (sem `g`: `test` sem estado). */
-const ITEM_NUMERADO = /^\s*\*{0,2}\d{1,2}\s*[-–—.)\]、]|\*\d{1,2}\*|\d\ufe0f?\u20e3/;
 
 /**
  * Como um menu PEDE a escolha. "digite o número", "responda com a opção",
@@ -206,25 +194,6 @@ const INSTRUCOES_DE_MENU: readonly RegExp[] = [
   /\b(?:press|reply\s+with|type|choose|select)\s+(?:the\s+|a\s+|an\s+)?(?:number|option)\b/,
   /\b(?:marque|pulse|responda\s+con|escriba|elija)\s+(?:el\s+|la\s+|una?\s+)?(?:numero|opcion)\b/,
   /\b(?:tapez|repondez\s+avec|choisissez)\s+(?:le\s+|la\s+|une?\s+)?(?:numero|option|chiffre)\b/,
-];
-
-/**
- * Marcas em que a própria mensagem se declara AUTOMAÇÃO. Lista CURTA e
- * deliberada: só entra o que uma pessoa não escreve sobre si ao pedir uma
- * pessoa passar a conversa — por isso só AUTODECLARAÇÃO ("sou o…", "esta é
- * uma…"), nunca a menção solta. "esse assistente virtual não resolve nada",
- * "cansei de mensagem automática de vocês" e "aqui é o bot de novo?" são gente
- * reclamando do NOSSO robô, e têm de passar — como "não sou um robô", que é
- * gente provando que é gente.
- */
-const MARCAS_DE_ROBO: readonly RegExp[] = [
-  /(?<!\bnao\s+)\bsou\s+(?:o|a|um|uma)\s+(?:assistente\s+(?:virtual|digital)|robo|bot)\b/,
-  /\best[ae]\s+(?:e\s+uma\s+(?:mensagem|resposta)\s+automatica|(?:mensagem|resposta)\s+e\s+automatica)\b/,
-  // en, es, fr, tr, zh: self-declaration only, like the two above
-  /\b(?:i\s+am|i'm)\s+(?:a|an|the|your)\s+(?:virtual|digital|automated)\s+assistant\b|\bthis\s+is\s+an\s+automat(?:ed|ic)\s+(?:message|reply|response)\b/,
-  /(?<!\bno\s+)\bsoy\s+(?:el|la|un|una)\s+(?:asistente\s+(?:virtual|digital)|robot|bot)\b|\beste\s+es\s+un\s+mensaje\s+automatico\b/,
-  /\bje\s+suis\s+(?:l'|un\s+|une\s+|votre\s+)assistante?\s+virtuel(?:le)?\b|\bceci\s+est\s+un\s+message\s+automatique\b/,
-  /\bben (?:bir )?sanal asistan|\bbu\s+otomatik\s+bir\s+mesajd[ıi]r\b|我是(?:您的)?(?:智能|虚拟|虛擬)(?:助手|客服)|这是(?:一条)?自动(?:回复|消息)/,
 ];
 
 /**
@@ -259,36 +228,23 @@ export function ehMenuQuePedeEscolha(mensagem: string): boolean {
 /**
  * O pedido casado é UMA OPÇÃO do menu? (marca 1, a que a guarda usa)
  *
- * Ser menu não basta: uma pessoa que numera as próprias dúvidas ("1. o preço /
- * 2. o prazo / quero falar com um atendente") escreve um "menu" e pede gente
- * numa linha sem número; e quem reclama do nosso ("não sei qual a opção
- * desejada") cita a instrução sem montar opção nenhuma. Por isso, além de ser
- * menu, exige uma das duas: o pedido cai num ITEM numerado, ou há instrução de
- * menu JUNTO com pelo menos uma opção numerada.
+ * Só quando a mensagem INTEIRA é menu ou aviso automático: quem reclama do menu
+ * cita as mesmas palavras, e o pedido dela está fora das opções e das instruções.
+ * A regra, em todas as línguas, mora em `lib/ai/handoff/automatic-message.ts`.
  */
 export function pedidoEhOpcaoDoMenu(mensagem: string): boolean {
-  if (!ehMenuDeOpcoesNumeradas(mensagem)) return false;
-  const normalizada = normalize(mensagem);
-  const numerados = normalizada.split(SEPARADOR_DE_ITEM).filter((item) => ITEM_NUMERADO.test(item));
-  if (INSTRUCOES_DE_MENU.some((re) => re.test(normalizada))) {
-    return numerados.length > 0 || OPCAO_NA_LINHA.test(normalizada);
-  }
-  // Somebody who numbers their own questions also asks outside the numbered lines.
-  const soltos = normalizada.split(SEPARADOR_DE_ITEM).filter((item) => !ITEM_NUMERADO.test(item));
-  if (soltos.some((item) => detectHumanHandoffRequest(item))) return false;
-  return numerados.some((item) => detectHumanHandoffRequest(item));
+  return isAutomaticMessage(mensagem);
 }
 
 /**
  * A mensagem se declara automação? (marca 2)
  *
- * `false` para vazio e para o que não casa nada — o turno pergunta isto a TODA
- * mensagem pendente, e a maioria é fala de gente.
+ * Só AUTODECLARAÇÃO ("sou o assistente virtual", "esta é uma mensagem
+ * automática"), nunca a menção solta: "cansei de mensagem automática de vocês" e
+ * "não sou um robô" são gente. O turno pergunta isto a TODA mensagem pendente.
  */
 export function ehMensagemDeRobo(mensagem: string): boolean {
-  if (mensagem.trim() === '') return false;
-  const normalizada = normalize(mensagem);
-  return MARCAS_DE_ROBO.some((re) => re.test(normalizada));
+  return declaresAutomation(mensagem);
 }
 
 /**
@@ -345,8 +301,7 @@ export function ehRespostaDeRobo(
   historico: readonly MensagemDoHistorico[] = [],
 ): boolean {
   if (mensagem.trim() === '') return false;
-  if (pedidoEhOpcaoDoMenu(mensagem)) return true;
-  if (ehMensagemDeRobo(mensagem)) return true;
+  if (isAutomaticMessage(mensagem)) return true;
   return chegouNaJanelaDaSaudacaoAutomatica(mensagem, historico);
 }
 

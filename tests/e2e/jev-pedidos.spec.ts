@@ -16,7 +16,7 @@
  *
  *  - "PARAR": a regra de descadastro pega (e bloqueia o contato na entrada) —
  *    a pergunta de parar de receber NUNCA sai para esta mensagem;
- *  - a frase natural ("alguém de verdade, não com robô"): a regra não pega
+ *  - a frase natural ("conversa com máquina não tá dando certo"): a regra não pega
  *    nenhum dos dois, as duas perguntas saem, o Jev percebe o pedido de pessoa,
  *    e o cartão mostra "percebeu 1 mensagem pedindo…" com o link para a
  *    conversa — que segue do jeito que estava (o Jev não passa nem bloqueia
@@ -101,9 +101,9 @@ const CLIENTE_EM_PAZ = `${base}3`;
 const CLIENTE_AVISADO = `${base}4`;
 const CLIENTE_DO_ATENDENTE = `${base}5`;
 const CLIENTE_QUE_SAI = `${base}6`;
-const FRASE_NATURAL = `Quero falar com alguém de verdade aí, não com robô (${CLIENTE_QUE_PEDE_PESSOA})`;
+const FRASE_NATURAL = `Essa conversa com máquina não tá dando certo pra mim (${CLIENTE_QUE_PEDE_PESSOA})`;
 const FRASE_EM_PAZ = `Me deixa em paz (${CLIENTE_EM_PAZ})`;
-const FRASE_AVISADA = `Chama alguém de verdade pra mim, por favor, não quero robô (${CLIENTE_AVISADO})`;
+const FRASE_AVISADA = `Vocês só têm máquina respondendo aqui? Assim não resolvo nada (${CLIENTE_AVISADO})`;
 const FRASE_DO_ATENDENTE = `Quero falar com um atendente (${CLIENTE_DO_ATENDENTE})`;
 /**
  * Um pedido de sair que a regra de hoje NÃO reconhece (`ehPedidoDeOptOut` e

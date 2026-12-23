@@ -1146,7 +1146,7 @@ const CONTATO = "abababab-abab-4bab-8bab-abababababab";
 /** O número da conversa, e outro número da mesma empresa. */
 const SESSAO = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd";
 const OUTRO_NUMERO = "efefefef-efef-4fef-8fef-efefefefefef";
-const FRASE_NATURAL = "quero falar com alguém de verdade aí, não com robô";
+const FRASE_NATURAL = "essa conversa com máquina não tá dando certo pra mim";
 
 /** Um agente (e a versão dele) — publicado no número da conversa, salvo quando dito. */
 function agente(id: string, versao: string, over: { sessao?: string; palavras?: string[] } & Linha = {}): [Linha, Linha] {
