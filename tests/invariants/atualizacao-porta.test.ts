@@ -59,6 +59,7 @@ function step(opts: { corte?: string; semPoder?: boolean; plain?: boolean } = {}
     }
     t0=$(now); rc=0
     ${opts.plain ? 'reaplicar_baseline "$PWD/supabase/baseline.sql" "" || rc=$?' : 'reaplicar_com_a_porta_fechada "$PWD/supabase/baseline.sql" "$PROJECT_DIR/banco.log" || rc=$?'}
+    [ "$rc" != 0 ] || [ -n "${opts.plain ? "1" : ""}" ] || encerrar_passo_do_banco "$([ -n "$ACESSO_REPROVADO" ] || echo 1)"
     printf 'RESULT rc=%s porta=%s reprovado=%s ms=%s\\n' "$rc" "\${PORTA_ESTADO:-}" "\${ACESSO_REPROVADO:-}" "$(($(now) - t0))"
     printf '%s\\n' "\${BASELINE_INESPERADO:-}"`;
   return new Promise<{ status: number | null; out: string }>((resolve) => {

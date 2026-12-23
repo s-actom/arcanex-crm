@@ -904,6 +904,7 @@ if [ -f supabase/baseline.sql ]; then
     # Fica no ramo do SUCESSO de proposito: com regra faltando o script sai no
     # `exit 1` acima, e a volta das pecas vira responsabilidade do gatilho de
     # saida — que religa o banco e deixa o CRM parado, como deve.
+    encerrar_passo_do_banco "$BANCO_OK"
     religar_o_supabase
   fi
 else

@@ -1317,11 +1317,7 @@ reaplicar_com_a_porta_fechada() {  # <baseline> <log>
     ! reaplicar_baseline "$aplicar" "$log" || ok=1
   fi
   [ -z "$enxuto" ] || rm -f "$enxuto"
-  if [ -z "$ok" ]; then
-    # A door that could not be closed leaves the outcome as it always was.
-    if [ "$PORTA_ESTADO" = sem_poder ] && [ -z "$VINHA_DO_RESTAURO" ]; then acesso_concluido; fi
-    return 1
-  fi
+  [ -n "$ok" ] || return 1
   # A table of the operator's without RLS is a warning, not a reason to stay off;
   # after a restore the checks still decide.
   conferir_regras_de_acesso || ACESSO_REPROVADO=1
@@ -1330,10 +1326,21 @@ reaplicar_com_a_porta_fechada() {  # <baseline> <log>
   [ -n "$VINHA_DO_RESTAURO" ] || abrir="$(cat "$(arquivo_da_porta)")"
   abrir_a_porta "$abrir" || { BASELINE_INESPERADO="o banco entrou, mas não consegui reabrir o acesso a ele"; return 1; }
   [ "$PORTA_ESTADO" = sem_poder ] || PORTA_ESTADO=aberta
-  if [ -n "$VINHA_DO_RESTAURO" ] && [ "${SINGLE_SERVER:-0}" != "1" ] && [ -z "${PARADOS:-}" ]; then
-    c_ylw "⚠ Supabase na nuvem: se a Data API está desligada no painel, ligue-a agora; se a conferência de saúde do app falhar abaixo, repita-a com: bash selfhost-kit/healthcheck.sh"
+}
+
+# Releases the marker once update.sh has also checked the isolation rules.
+encerrar_passo_do_banco() {  # <non-empty when the database checked out>
+  if [ -n "$1" ]; then
+    if [ -n "${VINHA_DO_RESTAURO:-}" ] && [ "${SINGLE_SERVER:-0}" != "1" ] && [ -z "${PARADOS:-}" ]; then
+      c_ylw "⚠ Supabase na nuvem: se a Data API está desligada no painel, ligue-a agora; se a conferência de saúde do app falhar abaixo, repita-a com: bash selfhost-kit/healthcheck.sh"
+    fi
+    acesso_concluido
+  elif [ -z "${VINHA_DO_RESTAURO:-}" ]; then
+    # Only the update's own marker: an API marker left by a restore stays.
+    case "${PORTA_ESTADO:-}" in
+      aberta|sem_poder) rm -f "$(arquivo_do_acesso_pendente)" "$(arquivo_da_porta)" ;;
+    esac
   fi
-  acesso_concluido
 }
 
 # Troca o arquivo de uma vez: uma escrita que falha não estraga a marca anterior.
