@@ -16733,6 +16733,9 @@ export const DICIONARIO: Traducoes = {
   "telefone não reconhecido (": { es: "teléfono no reconocido (" },
   " — o negócio entrou sem contato": { es: " — el negocio entró sin contacto" },
   "o e-mail já é de outro contato: a ficha foi criada sem ele": { es: "el correo ya es de otro contacto: la ficha se creó sin él" },
+  "Possível pedido para parar de receber mensagens": { es: "Posible pedido de dejar de recibir mensajes" },
+  "Os envios automáticos e de campanha para este contato estão suspensos. Leia a conversa: bloqueie o contato ou resolva este aviso para liberar os envios.": { es: "Los envíos automáticos y de campaña para este contacto están suspendidos. Lee la conversación: bloquea el contacto o resuelve este aviso para liberar los envíos." },
+  "Envio automático suspenso: há um pedido de saída aguardando uma pessoa.": { es: "Envío automático suspendido: hay un pedido de baja esperando a una persona." },
   "e-mail não reconhecido (": { es: "correo no reconocido (" },
   "sem telefone nem e-mail: o contato não foi criado": { es: "sin teléfono ni correo: el contacto no se creó" },
   "Envie o arquivo como multipart/form-data.": {

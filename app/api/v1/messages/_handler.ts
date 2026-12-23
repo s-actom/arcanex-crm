@@ -1,4 +1,5 @@
 import { assertProspectingDelivery } from "@/lib/prospecting/guard";
+import { temDuvidaDeSaidaAberta } from "@/lib/opt-out/revisao";
 import { assertAgentOperationSupabase, mesmaOperacao } from "@/lib/ai/agents/operation";
 import {
   assertApprovedReplySupabase,
@@ -872,6 +873,23 @@ export async function sendMessageHandler(
       undefined,
       ctx.requestId,
       traduzir("Contato bloqueou o atendimento.", ctx.idioma ?? "pt-BR"),
+    );
+  }
+
+  // A possible opt-out waits for a person: nothing automated goes out meanwhile. The one
+  // exception is the notice that tells the contact a person will take over.
+  if (
+    ctx.actor.type !== "user" &&
+    ctx.actor.id !== "handoff-orchestrator" &&
+    c.contact_id &&
+    (await temDuvidaDeSaidaAberta(supabase, ctx.organization_id, c.contact_id))
+  ) {
+    throw new ApiError(
+      403,
+      "forbidden",
+      undefined,
+      ctx.requestId,
+      traduzir("Envio automático suspenso: há um pedido de saída aguardando uma pessoa.", ctx.idioma ?? "pt-BR"),
     );
   }
 

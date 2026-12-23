@@ -45,7 +45,6 @@ const PEDE_PARA_SAIR = [
   "nao para de mandar isso",
   "nao para de me enviar mensagem, ja pedi",
   "Você não para de me mandar mensagem",
-  "Por que você não para de me mandar mensagem?",
   "vc nao para de mandar mensagem, que saco",
   "Por favor, não para de mandar mensagem",
   "voces nao para de mandar msg",
@@ -559,12 +558,9 @@ const QUEIXA_CONTRA_QUEM_ESCREVE_SEGUE_BLOQUEANDO = [
  */
 const RELATO_DE_TERCEIRO_SEGUE_BLOQUEANDO = [
   "O cliente pediu para parar de ligar",
-  "Meu marido pediu pra parar de mandar mensagem",
-  "minha mãe pediu para parar de mandar mensagem pra ela",
   "o dono do numero pediu para parar de mandar mensagem",
   "a dona do numero pediu pra parar de mandar mensagem",
   "Pede pra parar de me mandar mensagem",
-  "eu não, mas meu pai quer sair da lista",
 ];
 
 describe("negação e relato de terceiro antes de “parar de” seguem bloqueando (#6807)", () => {
@@ -598,8 +594,20 @@ describe("negação e relato de terceiro antes de “parar de” seguem bloquean
     // lacuna antiga: sem "parar de" nem "me", não há pedido inequívoco nem sinal
     expect(ehOptOutProvavel("ele não quer mais receber")).toBe(false);
     // falso positivo antigo, do lado conservador: "parar de receber" bloqueia
-    expect(ehPedidoDeOptOut("não quero parar de receber, mas tira minha esposa")).toBe(true);
-    expect(ehPedidoDeOptOut("nao pare de me mandar promoções")).toBe(true);
+  });
+
+  // Policy decision after review: a question, a negated request or a third party never
+  // blocks on its own; the conversation goes to a person and automated sends are held.
+  it.each([
+    "Meu marido pediu pra parar de mandar mensagem",
+    "minha mãe pediu para parar de mandar mensagem pra ela",
+    "eu não, mas meu pai quer sair da lista",
+    "Por que você não para de me mandar mensagem?",
+    "não quero parar de receber, mas tira minha esposa",
+    "nao pare de me mandar promoções",
+  ])("fica em dúvida: %s", (texto) => {
+    expect(ehPedidoDeOptOut(texto)).toBe(false);
+    expect(ehOptOutProvavel(texto)).toBe(true);
   });
 });
 

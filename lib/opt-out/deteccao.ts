@@ -42,7 +42,15 @@
  * a política — quem tem o poder de silenciar alguém para sempre é a pessoa.
  */
 
-import { AMBIGUOUS_PHRASES, UNEQUIVOCAL_PHRASES } from "./languages";
+import {
+  AMBIGUOUS_PHRASES,
+  CHANNEL_REDIRECT,
+  EXIT_SIGNALS,
+  FROM_NOW_ON,
+  PUBLICITY,
+  QUALIFIERS,
+  UNEQUIVOCAL_PHRASES,
+} from "./languages";
 
 /** minúsculas, sem acento — a forma sobre a qual todos os padrões daqui rodam. */
 export function normalizarTexto(texto: string): string {
@@ -363,7 +371,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   new RegExp(
     "\\bnao\\s+(?:quero|desejo|gostaria)\\s+(?:de\\s+)?(?:mais\\s+)?receber\\b" +
       "(?!\\s+(?:ligacao|ligacoes|chamada|chamadas|telefonema|telefonemas|telefone)\\b)" +
-      "(?!\\s+(?:em|no|na|pelo)\\s+(?:(?:minha|meu)\\s+)?(?:casa|loja|escritorio|trabalho|correio|balcao|morada|endereco|maos)\\b)" +
+      "(?!\\s+(?:em|no|na|pelo)\\s+(?:(?:minha|meu)\\s+)?(?:casa|loja|escritorio|trabalho|correio|balcao|morada|endereco|maos)\\b(?!\\s+(?:mais\\s+)?(?:publicidade|propaganda|mensagens|promocoes)\\b))" +
       `(?!\\s+(?:mais\\s+)?(?:(?:${DETERMINANTES_DE_OBJETO})\\s+)?(?!envios?\\b)(?:${OBJETOS_NAO_COMUNICATIVOS}|${OBJETOS_DE_COMPRA_RECEBIDOS})\\b${FREIO_DE_OBJETO_PROMOCIONAL})`,
     "u",
   ),
@@ -738,22 +746,47 @@ export function semAssinaturaDaAtendente(texto: string): string {
   return ehAssinaturaDaAtendente(texto.slice(0, quebra).trim()) ? resto : texto;
 }
 
-/**
- * A régua de UM texto: a palavra sozinha ou uma frase de `FRASES_DE_OPT_OUT`.
- * É a mesma régua de sempre — não sabe nada sobre assinatura.
- */
-function ehPedidoInequivoco(texto: string): boolean {
-  const normalizado = normalizarTexto(texto.trim());
-  if (normalizado === "") return false;
-  if (ehPalavraIsolada(normalizado)) return true;
-  return FRASES_DE_OPT_OUT.some((re) => re.test(normalizado));
+/** Sentences, each keeping its own terminator so a question stays a question. */
+function sentencas(normalizado: string): string[] {
+  return normalizado.split(/(?<=[.!?。！？？;\n])/u).map((s) => s.trim()).filter(Boolean);
 }
 
-/** A régua do AMBÍGUO sobre um texto — o irmão conservador de cima. */
-function ehSinalAmbiguo(texto: string): boolean {
+/** The request is restricted, negated or asked about: it cannot block on its own. */
+function temRessalva(sentenca: string): boolean {
+  const limpa = sentenca.replace(FROM_NOW_ON, " ");
+  return QUALIFIERS.some(
+    (re) => re.test(limpa) && !(PUBLICITY.test(limpa) && /\bem\s+casa\b/u.test(limpa) && re.test("em casa")),
+  );
+}
+
+/**
+ * Three outcomes for one text. `bloqueia`: an unequivocal request, to us, with no
+ * restriction. `duvida`: an exit signal that a person has to judge. `nada`: neither.
+ */
+function classificar(texto: string): "bloqueia" | "duvida" | "nada" {
   const normalizado = normalizarTexto(texto.trim());
-  if (normalizado === "") return false;
-  return FRASES_AMBIGUAS_DE_OPT_OUT.some((re) => re.test(normalizado));
+  if (normalizado === "") return "nada";
+  if (ehPalavraIsolada(normalizado)) return "bloqueia";
+  const outroCanal = CHANNEL_REDIRECT.some((re) => re.test(normalizado));
+  let duvida = false;
+  for (const s of sentencas(normalizado)) {
+    if (FRASES_DE_OPT_OUT.some((re) => re.test(s))) {
+      if (!outroCanal && !temRessalva(s)) return "bloqueia";
+      duvida = true;
+    } else if ([...FRASES_AMBIGUAS_DE_OPT_OUT, ...EXIT_SIGNALS].some((re) => re.test(s))) {
+      duvida = true;
+    }
+  }
+  return duvida ? "duvida" : "nada";
+}
+
+function ehPedidoInequivoco(texto: string): boolean {
+  return classificar(texto) === "bloqueia";
+}
+
+/** Any exit signal, unequivocal or not. */
+function ehSinalAmbiguo(texto: string): boolean {
+  return classificar(texto) !== "nada";
 }
 
 /**
