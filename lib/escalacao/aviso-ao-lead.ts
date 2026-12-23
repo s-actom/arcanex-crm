@@ -51,6 +51,8 @@
 
 import { createHash } from "node:crypto";
 
+import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
+
 import { normalizarFraseDoAviso } from "./frase-do-aviso-configurada";
 import type { QuemPodeAssumir } from "./disponibilidade";
 
@@ -362,13 +364,157 @@ const FECHOS_FR = {
   ],
 } as const;
 
+/**
+ * OS MESMOS avisos em português europeu. Tratamento na terceira pessoa ("lhe",
+ * "consigo"), que é o de uma empresa com o cliente, e vocabulário de Portugal.
+ */
+const ABERTURAS_PT_PT: Record<MotivoDoAviso, readonly string[]> = {
+  suspeita_de_opt_out: [
+    "Entendido. Deixo de lhe enviar mensagens automáticas por aqui.",
+    "Certo, fica anotado: este número não recebe mais mensagens automáticas.",
+    "Muito bem! Termino agora mesmo os envios automáticos neste canal.",
+  ],
+  pediu_humano: [
+    "Claro! Estou já a chamar alguém da equipa para falar consigo.",
+    "Sem problema. Acabei de avisar uma pessoa da equipa, que continua a partir daqui.",
+    "Com certeza. Passei agora a sua conversa a um colega.",
+  ],
+  orcamento_de_ia: [
+    "Vou passar o seu atendimento a uma pessoa da equipa.",
+    "A partir daqui, quem continua consigo é um colega.",
+    "Estou a transferir esta conversa para alguém da equipa.",
+  ],
+  teto_do_visitante_anonimo: [
+    "Para continuar, deixe aqui o seu telefone ou e-mail, e uma pessoa da equipa segue consigo.",
+    "Pode indicar-me o seu telefone ou e-mail? Assim um colega continua o seu atendimento.",
+    "Daqui em diante quem continua é a equipa. Deixe o seu telefone ou e-mail para o contacto.",
+  ],
+  outro: [
+    "Este assunto resolve-se melhor com uma pessoa. Já avisei a equipa.",
+    "Deixei isto com um colega, que continua a partir daqui.",
+    "Vou pedir a alguém da equipa que trate disto consigo.",
+  ],
+};
+
+const FECHOS_PT_PT = {
+  sem_equipe: [
+    "O seu pedido ficou registado e a equipa responde assim que possível.",
+    "Deixei tudo anotado; voltamos ao contacto logo que pudermos.",
+    "Já tomei nota, e alguém lhe responde na primeira oportunidade.",
+  ],
+  fora_de_expediente: [
+    "De momento não há ninguém disponível, mas o seu pedido ficou registado.",
+    "Agora não está ninguém livre; deixei o seu pedido anotado para a equipa.",
+    "Neste instante os colegas estão ocupados; a sua conversa ficou em fila de espera.",
+  ],
+  com_equipe: [
+    "Basta aguardar um momento nesta conversa.",
+    "Fique por aqui, que já lhe respondem.",
+    "Espere só um instante, por favor.",
+  ],
+} as const;
+
+/** OS MESMOS avisos em inglês, sem prazo: prometem o mesmo que o português, e nada além. */
+const ABERTURAS_EN: Record<MotivoDoAviso, readonly string[]> = {
+  suspeita_de_opt_out: [
+    "Understood. I'll stop sending you automated messages here.",
+    "Got it, noted: no more automated messages will go to this number.",
+    "Okay! I'm ending the automated messages on this channel right now.",
+  ],
+  pediu_humano: [
+    "Of course! I'm calling someone from the team to talk to you.",
+    "No problem. I've just let a colleague know, and they will continue from here.",
+    "Sure. I've passed your conversation to a member of our staff.",
+  ],
+  orcamento_de_ia: [
+    "I'm going to pass your conversation to someone on the team.",
+    "From here on, a colleague will be helping you.",
+    "This chat is being transferred to a member of our staff.",
+  ],
+  teto_do_visitante_anonimo: [
+    "To continue, leave your phone number or email here and someone on the team will follow up with you.",
+    "Could you share your phone number or email? That way a colleague can carry on helping you.",
+    "Our team takes over from here. Leave a phone number or email so they can reach you.",
+  ],
+  outro: [
+    "A person can sort this out better. I've already told the team.",
+    "I've left this with a colleague, who will take it from here.",
+    "I'm going to ask someone on the team to look into this with you.",
+  ],
+};
+
+const FECHOS_EN = {
+  sem_equipe: [
+    "Your request has been saved and the team will reply as soon as possible.",
+    "I've noted everything down; we'll get back to you when we can.",
+    "It's on record, and somebody will answer you at the first opportunity.",
+  ],
+  fora_de_expediente: [
+    "Nobody is available right now, but your request has been saved.",
+    "There's no one free at the moment; I've left the team a note about it.",
+    "Our staff can't answer just yet; your conversation is in the queue.",
+  ],
+  com_equipe: [
+    "Just wait a moment here in the chat.",
+    "Stay right here, you'll get a reply shortly.",
+    "Please hold on for a little while.",
+  ],
+} as const;
+
+/** OS MESMOS avisos em chinês simplificado, com o tratamento formal ("您"). */
+const ABERTURAS_ZH: Record<MotivoDoAviso, readonly string[]> = {
+  suspeita_de_opt_out: [
+    "明白了。我不会再在这里给您发送自动消息。",
+    "好的，已经记下：这个号码不会再收到自动消息。",
+    "没问题！我现在就停止这个渠道的自动发送。",
+  ],
+  pediu_humano: [
+    "当然可以！我正在请团队的同事来和您沟通。",
+    "没问题。我刚刚通知了工作人员，由他们接着为您服务。",
+    "好的，您的对话现在已经转给人工客服。",
+  ],
+  orcamento_de_ia: [
+    "我会把您的对话转给团队的同事。",
+    "接下来由我们的工作人员为您服务。",
+    "正在把这个对话转给人工客服。",
+  ],
+  teto_do_visitante_anonimo: [
+    "要继续的话，请在这里留下您的电话或邮箱，团队的同事会接着为您服务。",
+    "方便留一下您的电话或邮箱吗？这样我们的工作人员就能继续跟进。",
+    "接下来由团队为您服务。请留下电话或邮箱，方便他们联系您。",
+  ],
+  outro: [
+    "这件事由同事来处理会更合适，我已经通知了团队。",
+    "我已经把这件事交给工作人员，由他们接着处理。",
+    "我会请团队的同事来和您一起处理这件事。",
+  ],
+};
+
+const FECHOS_ZH = {
+  sem_equipe: [
+    "您的请求已经登记，团队会尽快回复您。",
+    "内容我都记下了，我们会尽早与您联系。",
+    "已经登记好了，一有机会就会有人回复您。",
+  ],
+  fora_de_expediente: [
+    "目前没有人在线，不过您的请求已经登记。",
+    "现在暂时没有同事有空，我已经为团队记下您的请求。",
+    "此刻没有客服可以接待，您的对话已经进入排队。",
+  ],
+  com_equipe: [
+    "请在这个对话里稍等片刻。",
+    "请不要离开，很快就会有人回复您。",
+    "麻烦您在这里等一下。",
+  ],
+} as const;
+
 interface TextosDoAviso {
   aberturas: Record<MotivoDoAviso, readonly string[]>;
   fechos: { sem_equipe: readonly string[]; fora_de_expediente: readonly string[]; com_equipe: readonly string[] };
   fechoDoOptOut: string;
 }
 
-const TEXTOS: Record<"pt" | "es" | "tr" | "fr", TextosDoAviso> = {
+const TEXTOS = {
   pt: {
     aberturas: ABERTURAS,
     fechos: FECHOS,
@@ -377,7 +523,7 @@ const TEXTOS: Record<"pt" | "es" | "tr" | "fr", TextosDoAviso> = {
   es: {
     aberturas: ABERTURAS_ES,
     fechos: FECHOS_ES,
-    fechoDoOptOut: "Le pasé tu pedido a una persona del equipo para que lo confirme.",
+    fechoDoOptOut: "Le pasé tu solicitud a una persona del equipo para que la confirme.",
   },
   tr: {
     aberturas: ABERTURAS_TR,
@@ -389,18 +535,35 @@ const TEXTOS: Record<"pt" | "es" | "tr" | "fr", TextosDoAviso> = {
     fechos: FECHOS_FR,
     fechoDoOptOut: "J'ai transmis votre demande à une personne de l'équipe pour qu'elle la confirme.",
   },
-};
+  "pt-pt": {
+    aberturas: ABERTURAS_PT_PT,
+    fechos: FECHOS_PT_PT,
+    fechoDoOptOut: "Encaminhei o seu pedido para uma pessoa da equipa confirmar.",
+  },
+  en: {
+    aberturas: ABERTURAS_EN,
+    fechos: FECHOS_EN,
+    fechoDoOptOut: "I've passed your request to someone on the team to confirm it.",
+  },
+  zh: {
+    aberturas: ABERTURAS_ZH,
+    fechos: FECHOS_ZH,
+    fechoDoOptOut: "我已经把您的请求转给团队的同事确认。",
+  },
+} satisfies Record<string, TextosDoAviso>;
 
 /**
- * `organizations.locale` → o conjunto de frases. Idioma sem frases próprias (ou
- * ausente) segue em português, que é o comportamento de antes desta tabela.
+ * `organizations.locale` → o conjunto de frases: a variante exata, depois a língua. O que não
+ * tem frases próprias (ou não foi lido) segue no idioma padrão do produto, e não em português:
+ * a empresa que o lê pode ser de qualquer país.
  */
 function textosDoIdioma(idioma: string | null | undefined): TextosDoAviso {
-  const codigo = (idioma ?? "").trim().toLowerCase();
-  if (codigo.startsWith("es")) return TEXTOS.es;
-  if (codigo.startsWith("tr")) return TEXTOS.tr;
-  if (codigo.startsWith("fr")) return TEXTOS.fr;
-  return TEXTOS.pt;
+  const textos: Record<string, TextosDoAviso | undefined> = TEXTOS;
+  const procurar = (bruto: string) => {
+    const codigo = bruto.trim().toLowerCase();
+    return textos[codigo] ?? textos[codigo.split("-")[0]!];
+  };
+  return procurar(idioma ?? "") ?? procurar(IDIOMA_PADRAO) ?? TEXTOS.en;
 }
 
 /**
