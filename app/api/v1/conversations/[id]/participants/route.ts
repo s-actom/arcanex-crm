@@ -59,6 +59,7 @@ import {
 } from "@/lib/schemas";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -165,6 +166,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
 
   const authz = await requireRole("agent", { requestId, resource: "conversations" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "conversations", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const user = authz.user;
   const orgId = authz.org.orgId;
@@ -269,6 +272,8 @@ export async function DELETE(req: NextRequest, ctx: RouteCtx): Promise<Response>
 
   const authz = await requireRole("agent", { requestId, resource: "conversations" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "conversations", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const user = authz.user;
   const orgId = authz.org.orgId;

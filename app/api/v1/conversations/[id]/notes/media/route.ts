@@ -35,6 +35,7 @@ import { tipoCanonico } from "@/lib/messaging/media/tipo-canonico";
 import { validateOutboundMedia } from "@/lib/messaging/media/upload-validation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +59,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     scope: "mcp:write",
   });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "conversations", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   // Está em PUBLIC_PATHS: o Bearer chega ao handler, e o teto de escrita do
   // token é o único que conta as chamadas dele (sem o teto daqui não há
   // contagem a montante). Anexo de nota é escrita real no bucket.

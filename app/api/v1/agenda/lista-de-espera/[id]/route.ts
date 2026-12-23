@@ -22,6 +22,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +41,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   const requestId = randomUUID();
   const authz = await requireRole("agent", { requestId, resource: "calendar_waitlist" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "calendar_waitlist", (await context.params).id, requestId);
+  if (unseen) return unseen;
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "lista_de_espera"))) return await recusaDeModulo(requestId, fail("not_found", "Not found.", 404, { requestId }));
 

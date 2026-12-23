@@ -15,6 +15,7 @@ const deps = vi.hoisted(() => ({
   maybeSingle: vi.fn(),
 }));
 
+vi.mock("@/lib/contacts/session-sees", () => import("../../../../../../tests/unit/helpers/opcao-desligada"));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: deps.requireRole }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: deps.createClient }));

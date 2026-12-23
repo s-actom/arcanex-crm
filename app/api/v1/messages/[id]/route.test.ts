@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   enderecos: [] as Array<Record<string, unknown>>,
 }));
 
+vi.mock("@/lib/contacts/session-sees", () => import("../../../../../tests/unit/helpers/opcao-desligada"));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
 vi.mock("@/lib/auth/require-role", () => ({
   requireRole: async () => ({ ok: true, user: { id: "usuario-1", idioma: "pt-BR" }, org: { orgId: "org-1" } }),

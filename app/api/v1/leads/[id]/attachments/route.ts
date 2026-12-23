@@ -17,6 +17,7 @@ import { logger } from "@/lib/logger";
 import { isLeadAttachmentPathOwnedBy } from "@/lib/messaging/media/upload-validation";
 import { MAX_MEDIA_BYTES, recusaDeAnexoGrande } from "@/lib/messaging/media/types";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -147,6 +148,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     scope: "mcp:write",
   });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "crm_leads", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const teto = await tetoDeEscritaDoToken(authz, "leads_attachments", requestId);
   if (teto) return teto;
   const { supabase, organizationId, actor, idioma } = authz;
@@ -323,6 +326,8 @@ export async function DELETE(req: NextRequest, ctx: RouteCtx): Promise<Response>
     scope: "mcp:write",
   });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "crm_leads", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const teto = await tetoDeEscritaDoToken(authz, "leads_attachments", requestId);
   if (teto) return teto;
   const { supabase, organizationId, actor, idioma } = authz;

@@ -19,6 +19,7 @@ import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -121,6 +122,8 @@ export async function GET(
     scope: "mcp:read",
   });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "contacts", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const teto = await tetoDeEscritaDoToken(authz, "contacts", requestId);
   if (teto) return teto;
   const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);

@@ -9,6 +9,7 @@ import { CHANNEL_SESSION_REF_COLUMNS, getAdapter, resolveSessionRef, transportaM
 import { enderecoDaUltimaRecebida } from "@/lib/channels/endereco-da-ultima-recebida";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { createClient } from "@/lib/supabase/server";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 const schema = z.object({ emoji: z.string().min(1).max(32).refine((emoji) => {
@@ -23,6 +24,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const requestId = randomUUID();
   const auth = await requireRole("agent", { requestId, resource: "messages" });
   if (!auth.ok) return auth.response;
+  const unseen = await refuseUnseen(auth, "messages", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const t = (texto: string) => traduzir(texto, auth.user.idioma);
   const { id } = await ctx.params;
   const parsed = schema.safeParse(await req.json().catch(() => null));

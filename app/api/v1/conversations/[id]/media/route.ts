@@ -25,6 +25,7 @@ import {
   statusHttpDaRecusaDeMidia,
 } from "@/lib/messaging/media/upload-da-conversa";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +54,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     scope: "mcp:write",
   });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "conversations", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   // Rota que aceita Bearer (PUBLIC_PATHS): o que não for contado aqui não é
   // contado em lugar nenhum — mesmo teto das irmãs que já aplicam sobre
   // resolveAuthDual. Upstream de mídia é exatamente o tipo de escrita em laço

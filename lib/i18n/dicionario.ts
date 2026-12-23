@@ -16727,6 +16727,9 @@ export const DICIONARIO: Traducoes = {
     es: "El negocio o contacto vinculado no existe.",
   },
   "Erro ao salvar a tarefa.": { es: "Error al guardar la tarea." },
+  "Registro não encontrado.": { es: "Registro no encontrado." },
+  "Proposta pronta para revisar": { es: "Propuesta lista para revisar" },
+  "Você não pode passar esta tarefa: ela é de um contato que você não vê. Peça a um gestor.": { es: "No puedes pasar esta tarea: es de un contacto que no ves. Pídelo a un gestor." },
   "Erro ao listar as tarefas.": { es: "Error al listar las tareas." },
   "Erro ao apagar a tarefa.": { es: "Error al eliminar la tarea." },
 

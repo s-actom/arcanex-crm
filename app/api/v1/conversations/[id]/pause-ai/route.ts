@@ -51,6 +51,7 @@ import { ESCOPO_CONVERSAS_ESCRITA } from "@/lib/api/escopos-do-token";
 import { ApiError } from "@/lib/api/types";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { pausarIaHandler } from "../_handler";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -73,6 +74,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     tokenRole: "agent",
   });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "conversations", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   // #1999 — rota de `PUBLIC_PATHS`: o `proxy.ts` não decide sobre ela e nada a
   // montante conta as chamadas. Sem este teto, o Bearer escreve sem cota. A
   // sessão passa sem contagem (quem digita é uma pessoa).

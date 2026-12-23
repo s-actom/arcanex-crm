@@ -17,6 +17,7 @@ import {
 } from "@/lib/crm-b2b/route-helpers";
 import { createClient } from "@/lib/supabase/server";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -32,6 +33,8 @@ export async function GET(req: NextRequest, { params }: Ctx): Promise<Response> 
   if (desligado) return desligado;
   const authz = await requireRole("viewer", { requestId, resource: "contacts" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "contacts", (await params).id, requestId);
+  if (unseen) return unseen;
   const { id } = await params;
 
   try {
@@ -60,6 +63,8 @@ export async function PATCH(req: NextRequest, { params }: Ctx): Promise<Response
     scope: "mcp:write",
   });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "contacts", (await params).id, requestId);
+  if (unseen) return unseen;
   const teto = await tetoDeEscritaDoToken(authz, "contacts", requestId);
   if (teto) return teto;
   const { id } = await params;

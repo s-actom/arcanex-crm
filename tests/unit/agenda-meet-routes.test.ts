@@ -1,4 +1,5 @@
 import { logger } from "@/lib/logger";
+vi.mock("@/lib/contacts/session-sees", () => import("./helpers/opcao-desligada"));
 vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn() } }));
 import { beforeEach, expect, it, vi } from "vitest";
 import { requireRole } from "@/lib/auth/require-role";

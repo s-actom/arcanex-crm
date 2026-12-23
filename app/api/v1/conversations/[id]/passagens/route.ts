@@ -48,6 +48,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 import { ferramentasDoTurnoDaPassagem } from "@/lib/escalacao/envios-do-turno";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -104,6 +105,8 @@ export async function GET(req: NextRequest, { params }: RouteParams): Promise<Re
   // Caminho de sessão: byte a byte igual.
   const authz = await requireRole("agent", { requestId, resource: "passagens_de_atendimento" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "conversations", (await params).id, requestId);
+  if (unseen) return unseen;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { org } = authz;
   const supabase = await createClient();

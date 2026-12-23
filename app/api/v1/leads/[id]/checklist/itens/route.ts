@@ -36,6 +36,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
 import { adicionarItemAvulsoAoChecklist } from "@/lib/tarefas/checklist";
 import { criarTarefaInterna } from "@/lib/tarefas/criar-tarefa";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -57,6 +58,8 @@ export async function POST(
 
   const authz = await requireRole("agent", { requestId, resource: "crm_tasks" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "crm_leads", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
 
   const parsed = itemSchema.safeParse(await req.json().catch(() => null));

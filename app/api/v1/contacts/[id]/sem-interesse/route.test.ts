@@ -8,6 +8,7 @@ import { desfazerSemInteresse, registrarSemInteresse } from "@/lib/lgpd/registra
 
 import { DELETE, POST } from "./route";
 
+vi.mock("@/lib/contacts/session-sees", () => import("../../../../../../tests/unit/helpers/opcao-desligada"));
 vi.mock("@/lib/auth/server", () => ({ loadAuthUser: vi.fn() }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));

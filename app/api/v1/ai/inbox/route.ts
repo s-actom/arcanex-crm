@@ -11,6 +11,7 @@ import { type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { ok, fail } from "@/lib/api/wrappers";
+import { isRestricted } from "@/lib/contacts/session-sees";
 import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -57,8 +58,12 @@ export async function GET(req: NextRequest): Promise<Response> {
   const { status, limit } = parsed.data;
 
   const admin = createAdminClient();
+  // A restricted seller reads the notices with the session: the table carries the rule (9847), so the
+  // limit and the count apply after it.
+  const restrito = await isRestricted({ organizationId: org.orgId, role: org.role });
+  const avisos = restrito ? await createClient() : admin;
   const buscar = (severity?: (typeof GRAVIDADES)[number]) => {
-    let query = admin
+    let query = avisos
       .from("agent_inbox_items")
       .select("id, kind, severity, title, body, ref_kind, ref_id, negocios, status, created_at")
       .eq("organization_id", org.orgId)
@@ -82,7 +87,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
   const data = resultados.flatMap((r) => r.data ?? []).slice(0, limit);
 
-  let contagem = admin
+  let contagem = avisos
     .from("agent_inbox_items")
     .select("id", { count: "exact", head: true })
     .eq("organization_id", org.orgId)

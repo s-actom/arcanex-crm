@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
   rate: vi.fn<typeof checkRateLimit>(async () => ({ allowed: true, limit: 20, count: 1, window_sec: 60 })),
 }));
 
+vi.mock("@/lib/contacts/session-sees", () => import("./helpers/opcao-desligada"));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
 // O portão de papel é o de verdade em miniatura: abaixo do mínimo pedido, 403.
 const ORDEM_DOS_PAPEIS = ["viewer", "agent", "manager", "admin"];

@@ -27,6 +27,7 @@ const estado = vi.hoisted(() => ({
   org: { data: { settings: {}, locale: "pt-BR" }, error: null } as { data: unknown; error: { message: string } | null },
 }));
 
+vi.mock("@/lib/contacts/session-sees", () => import("../../../../../../tests/unit/helpers/opcao-desligada"));
 vi.mock("@/lib/auth/require-role", () => ({
   requireRole: vi.fn(async () => ({
     ok: true,

@@ -27,6 +27,7 @@ const { chamadas } = vi.hoisted(() => ({
   }>,
 }));
 
+vi.mock("@/lib/contacts/session-sees", () => import("../../../../../../tests/unit/helpers/opcao-desligada"));
 vi.mock("@/lib/impersonate/support", () => ({
   requireSupportWrite: vi.fn(async () => {
     chamadas.push({ tabela: "support", op: "check", filtros: [] });

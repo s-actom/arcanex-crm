@@ -31,6 +31,7 @@ import { regraDeRecorrenciaSchema } from "@/lib/tarefas/recorrencia";
 import { PRIORIDADES_DA_TAREFA, SITUACOES_DA_TAREFA } from "@/lib/tarefas/tipos";
 
 import { editarTarefaHandler, excluirTarefaHandler } from "../_handler";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -87,6 +88,8 @@ export async function PATCH(req: NextRequest, ctx: Contexto): Promise<Response> 
     tokenRole: "agent",
   });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "crm_tasks", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
 
   const parsed = edicaoSchema.safeParse(await req.json().catch(() => null));

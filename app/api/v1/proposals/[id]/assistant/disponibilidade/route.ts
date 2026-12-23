@@ -11,6 +11,7 @@ import { orcamentoDeIaDisponivel } from "@/lib/propostas/orcamento-de-ia-disponi
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
@@ -31,6 +32,8 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   const requestId = randomUUID();
   const authz = await resolveAuthDual(req, { requestId, resource: "crm_proposals", role: "agent", scope: "mcp:read" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "crm_proposals", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const teto = await tetoDeEscritaDoToken(authz, "proposals_disponibilidade", requestId);
   if (teto) return teto;
   const desligada = await sePropostasDesligadas(authz.organizationId, requestId);

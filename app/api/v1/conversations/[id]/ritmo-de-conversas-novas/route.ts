@@ -33,6 +33,7 @@ import {
   depsDoRitmoDeConversasNovas,
 } from "@/lib/messaging/ritmo-de-conversas-novas";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +52,8 @@ export async function GET(req: NextRequest, { params }: RouteParams): Promise<Re
     scope: "mcp:read",
   });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "conversations", (await params).id, requestId);
+  if (unseen) return unseen;
   const teto = await tetoDeEscritaDoToken(authz, "conversations", requestId);
   if (teto) return teto;
   const t = (texto: string) => traduzir(texto, authz.idioma ?? "pt-BR");

@@ -9,6 +9,7 @@ import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { callerOf, sessionSees } from "@/lib/contacts/session-sees";
 import { resolverAvisoDeRevisaoSeProntaOuEncerrada } from "@/lib/propostas/aviso-de-revisao";
 import { definirCaminho } from "@/lib/propostas/briefing-caminho";
 import { lerSecoesEditadas, montarDocumentoDaProposta } from "@/lib/propostas/documento/documento-da-proposta";
@@ -101,6 +102,9 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (desligada) return desligada;
   const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
   const { id } = await ctx.params;
+  if (!(await sessionSees(callerOf(authz), "crm_proposals", id))) {
+    return fail("not_found", t("Proposta não encontrada."), 404, { requestId });
+  }
   const admin = createAdminClient();
 
   const proposta = await buscarProposta(admin, authz.organizationId, id);
@@ -175,6 +179,9 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   const parsed = patchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return fail("validation_failed", t("Campos inválidos."), 422, { requestId });
 
+  if (!(await sessionSees(callerOf(authz), "crm_proposals", id))) {
+    return fail("not_found", t("Proposta não encontrada."), 404, { requestId });
+  }
   const admin = createAdminClient();
   const proposta = await buscarProposta(admin, authz.organizationId, id);
   if (!proposta) return fail("not_found", t("Proposta não encontrada."), 404, { requestId });

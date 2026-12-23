@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   resolverAvisoDeRevisaoSeProntaOuEncerrada: vi.fn(),
 }));
 
+vi.mock("@/lib/contacts/session-sees", () => import("../../../../../tests/unit/helpers/opcao-desligada"));
 vi.mock("@/lib/propostas/porta", () => ({ sePropostasDesligadas: vi.fn(async () => null) }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: mocks.requireRole }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));

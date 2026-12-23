@@ -113,6 +113,7 @@ function clienteFalso() {
   return { from: (tabela: string) => consulta(tabela) };
 }
 
+vi.mock("@/lib/contacts/session-sees", () => import("./helpers/opcao-desligada"));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => clienteFalso() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
 vi.mock("@/lib/auth/require-role", () => ({

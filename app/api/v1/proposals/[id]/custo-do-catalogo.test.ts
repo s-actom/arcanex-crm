@@ -22,6 +22,7 @@ const estado = vi.hoisted(() => ({
   colunasDoServico: [] as string[],
 }));
 
+vi.mock("@/lib/contacts/session-sees", () => import("../../../../../tests/unit/helpers/opcao-desligada"));
 vi.mock("@/lib/api/auth-dual", () => ({
   resolveAuthDual: vi.fn(async () => estado.auth),
   tetoDeEscritaDoToken: vi.fn(async () => null),
