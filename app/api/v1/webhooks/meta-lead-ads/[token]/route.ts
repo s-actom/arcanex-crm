@@ -407,7 +407,7 @@ export async function POST(req: NextRequest, { params }: RouteCtx) {
       respostas = busca.respostas;
     }
     // The phone is completed with the country of the company that owns the page.
-    const { codigo: pais } = await perfilDaOrganizacao(admin, fonte.organization_id);
+    const { codigo: pais } = await perfilDaOrganizacao(admin, fonte.organizationId);
     completo = leadComRespostas(lead, respostas, pais);
 
     const idade = idadeDoSinal(lead.entradaEm, agora);

@@ -31,3 +31,11 @@ describe("S06: Lead Ads and webhooks use the company's country", () => {
     expect(mapRespondiPayload({ form: {}, respondent: { answers } } as never, "PT").phone).toBe("+351912345678");
   });
 });
+
+describe("a number that cannot be completed", () => {
+  it("stays among the Lead Ads answers", () => {
+    const lead = leadComRespostas({} as never, [{ campo: "phone_number", valor: "11 98888-7777" }] as never, "PT");
+    expect(lead.telefone).toBeNull();
+    expect(lead.campos.phone_number).toBe("11 98888-7777");
+  });
+});

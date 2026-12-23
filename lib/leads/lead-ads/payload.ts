@@ -317,8 +317,10 @@ export function leadComRespostas(
   // resposta do formulário e vai para `custom_fields`. A remoção é por CAMPO, e
   // não por posição: um formulário que mande o telefone duas vezes não pode
   // deixar a segunda cópia aparecendo como pergunta respondida.
+  const telefone = normalizePhoneForCountry(doTelefone?.valor, pais);
+  // A number that cannot be completed stays visible as an answer instead of vanishing.
   const consumidos = new Set(
-    [doNome?.campo, doTelefone?.campo, doEmail?.campo].filter((c): c is string => Boolean(c)),
+    [doNome?.campo, telefone === null ? undefined : doTelefone?.campo, doEmail?.campo].filter((c): c is string => Boolean(c)),
   );
   const campos: Record<string, string> = {};
   for (const resposta of respostas) {
@@ -337,7 +339,7 @@ export function leadComRespostas(
     // Sem número reconhecível o contato nasce sem telefone — o que NÃO pode
     // acontecer é o número cru entrar na coluna, que tem CHECK de E.164 e
     // derrubaria o INSERT inteiro.
-    telefone: normalizePhoneForCountry(doTelefone?.valor, pais),
+    telefone,
     email: email !== null && email.trim() !== "" ? email : null,
   };
 }

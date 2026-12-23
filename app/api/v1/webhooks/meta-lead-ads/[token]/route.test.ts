@@ -159,6 +159,11 @@ function responder(cadeia: Cadeia) {
     const encontrado = estado.cards.find((c) => c.phone_number === telefone);
     return { data: encontrado ?? null };
   }
+  if (cadeia.tabela === "organizations") {
+    // Only the page owner's company is Portuguese: reading any other id gets nothing.
+    const id = cadeia.passos.find((p) => p.metodo === "eq" && p.args[0] === "id")?.args[1];
+    return { data: id === ORG_DA_PAGINA ? { country: "PT" } : null };
+  }
   if (cadeia.tabela === "contacts") {
     const telefone = cadeia.passos.find((p) => p.args[0] === "phone_number")?.args[1];
     const encontrado = estado.contatos.find((c) => c.phone_number === telefone);
@@ -710,5 +715,14 @@ describe("POST — o que quem opera vê, e o teto da porta pública", () => {
     const resposta = await entregar(entregaDoLeadAds());
     expect(resposta.status).toBe(429);
     expect(falso.cadeias).toEqual([]);
+  });
+});
+
+describe("the phone is completed with the page owner's country", () => {
+  it("looks the contact up as a Portuguese number", async () => {
+    estado.donas = [{ ...FONTE_DA_PAGINA }];
+    const falso = banco();
+    await entregar(entregaDoLeadAds({ telefone: "912345678" }));
+    expect(JSON.stringify(falso.cadeias)).toContain("+351912345678");
   });
 });
