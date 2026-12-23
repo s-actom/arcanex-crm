@@ -15,6 +15,8 @@ const tagWords = createTagger(LEGAL_LANGUAGES, { forgiven: "", anchors: LEGAL_CL
 const GAP = "[dMTiVv]";
 /** The rest of the clause gives an ordinary reason: "vou falar com o meu advogado antes de assinar". */
 const NOT_NEUTRAL = "(?!d{0,2}Y)(?![^|?,]{0,10}Z)";
+/** Asking is not telling: "meu advogado já viu isso?" is what a client of a law office writes. */
+const TOLD = `${NOT_NEUTRAL}(?![^|?,]{0,10}\\?)`;
 const RULES = [
   // "vou processar vocês", "I'm suing you"; not "my landlord"
   `[WB]${GAP}{0,4}P(?![dM]{0,3}[tZ])`,
@@ -40,6 +42,11 @@ const RULES = [
   "Cd?ML",
   // "a DECO vai ficar a saber disto"
   "[OoE][dT]{0,2}C",
+  // The case is with the lawyer: "advogado meu já tá vendo isso", "já passei pro meu advogado", "tá na mão do advogado"
+  `(?:ML|LM)d{0,3}(?:[KC]|a[dV])${TOLD}`,
+  `Ld{0,2}(?:Kd?i|C)${TOLD}`,
+  `U[dMTix]{0,4}ML${TOLD}`,
+  `(?<!Z[^|?,]{0,12})(?:Hd?M?|Xd{0,2}M|(?<=^|[|,?di])Xd{0,2})L${TOLD}`,
   // "vocês vão receber uma notificação do meu advogado"
   `T[ad][dVx]{0,6}ML${NOT_NEUTRAL}`,
 ].map((source) => new RegExp(source, "gu"));

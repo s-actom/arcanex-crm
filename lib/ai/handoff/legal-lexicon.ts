@@ -16,10 +16,27 @@
  *   N  negation                                      S  you, they (asked)
  *   Y  what a process or a demand is for
  *   Z  a neutral reason to name them                 M  mine                  d  small words
+ *
+ * The case is already with the lawyer, in Portuguese only: it is what installed companies caught.
+ *   K  is looking at it, has taken it                U  handed over to        X  is with     H  is in the hands of
  */
 import type { Lexicon } from "@/lib/ai/handoff/tagged-text";
 
+/** "tá vendo", "está cuidando", "anda a par": any of the first with any of the second. */
+const ON_IT = ["ta", "tah", "esta", "anda", "segue"].flatMap((is) =>
+  `vendo olhando lendo analisando avaliando acompanhando estudando cuidando resolvendo tratando mexendo trabalhando ciente
+   sabendo a_par por_dentro com_isso com_tudo com_o_caso com_esse_caso com_as_provas em_cima no_caso
+   de_olho montando preparando`
+    .split(/\s+/u)
+    .map((doing) => `${is}_${doing}`),
+);
+
 const PORTUGUESE: Lexicon = {
+  K: `${ON_IT.join(" ")} viu leu pegou assumiu recebeu entrou_no_caso entrou_nisso tem_tudo vai_cuidar vai_assumir vai_pegar`,
+  U: "passei mandei entreguei encaminhei enviei repassei deixei levei mostrei coloquei botei joguei larguei contei relatei expliquei dei",
+  X: `ta_com tah_com esta_com ficou_com fica_com vai_ficar_com segue_com foi_para foi_pra foi_pro agora_e_com
+    daqui_pra_frente_e_com`,
+  H: "na_mao_do nas_maos_do na_mao_da nas_maos_da na_mao_de nas_maos_de na_mesa_do na_mesa_da",
   W: `decidido_a decidida_a disposto_a disposta_a pronto_para pronta_para pronto_pra pronta_pra tenciono acabei_de acabo_de nao_vou_hesitar_em nao_hesitarei_em nao_hesito_em e_melhor_eu melhor_eu
     serei_obrigado_a serei_obrigada_a minha_familia_vai meu_marido_vai minha_esposa_vai minha_mulher_vai meu_pai_vai
     minha_mae_vai me_obriguem_a me_obriga_a me_obrigar_a me_obrigando_a querem_que_eu quer_que_eu faltava_eu
@@ -38,7 +55,7 @@ const PORTUGUESE: Lexicon = {
     formalizei entrei meti pus recorri denunciei reclamei escrevi levo apresento abro registo registro formalizo
     aciono recorro avanco meto vou_ja fui queixo_me queixei_me participei`,
   P: `denunciei processei processe denuncie processar denunciar prossessar prosessar processa_los processa_las processar_vos denunciar_vos`,
-  w: `voces_no_pau vcs_no_pau isso_da_processo isto_da_processo isso_da_um_processo caso_de_justica caso_de_tribunal
+  w: `advogado_no_caso advogada_no_caso voces_no_pau vcs_no_pau isso_da_processo isto_da_processo isso_da_um_processo caso_de_justica caso_de_tribunal
     caso_de_policia processarei processaremos denunciarei denunciaremos acionarei_judicialmente processo_voces
     processo_vos denuncio_voces denuncio_vos atras_dos_meus_direitos buscar_meus_direitos buscar_os_meus_direitos
     fazer_valer_os_meus_direitos fazer_valer_meus_direitos exigir_os_meus_direitos denuncio`,
@@ -53,7 +70,7 @@ const PORTUGUESE: Lexicon = {
     via_judicial via_legal acao_judicial acoes_judiciais acao_legal acoes_legais processo_judicial meios_legais
     meios_judiciais providencias_cabiveis medidas_cabiveis medidas_legais_cabiveis notificacao_extrajudicial`,
   L: "advogado advogada advogados adivogado adevogado advogdo juridico departamento_juridico",
-  C: `vai_ficar_a_saber vao_ficar_a_saber ficar_a_saber vai_ficar_sabendo ficar_sabendo saber_disto saber_disso mandou_avisar mandou_dizer aguardem_contato_do aguardem_contacto_do aguarde_contato_do fala_com fale_com falem_com carta_do carta_da tratar ta_sabendo esta_sabendo ja_ta_sabendo ja_esta_sabendo vai_saber sabe_de_tudo
+  C: `vai_ficar_a_saber vao_ficar_a_saber ficar_a_saber vai_ficar_sabendo ficar_sabendo saber_disto saber_disso mandou_avisar mandou_dizer aguardem_contato_do aguardem_contacto_do aguarde_contato_do fala_com fale_com falem_com carta_do carta_da tratar ta_sabendo esta_sabendo ja_ta_sabendo ja_esta_sabendo vai_saber sabe_de_tudo mandou_guardar mandou_juntar mandou_gravar
     noticias_do noticias_da noticias_dos ouvir_do ouvir_dos entrar_em_contato entrar_em_contacto entrar_em_ctt
     tratar_disto tratar_disso cuidar_disso notificar falar_com_voces entrara contactara contatara ligara tratara
     processara ja_sabe ja_foi_avisado foi_avisado foi_acionado esta_a_tratar esta_tratando esta_cuidando vai_adorar`,

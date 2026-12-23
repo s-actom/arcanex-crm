@@ -35,6 +35,53 @@ describe("Brazilian Portuguese threats customers' installations already caught",
   });
 });
 
+describe("the case is already with the lawyer", () => {
+  // Installed companies already caught all of these: the regex there took any "advogado".
+  const seesIt = [
+    "tá vendo isso", "está vendo isso", "tá analisando o caso", "está cuidando disso", "tá sabendo de tudo", "está por dentro",
+    "tá com o caso", "está a par de tudo", "tá em cima disso", "viu tudo", "já assumiu", "pegou o caso", "vai cuidar disso",
+    "vai resolver isso", "já foi acionado", "tá de olho", "tá montando o caso", "mandou guardar tudo",
+  ];
+  const handed = ["passei", "mandei tudo", "entreguei o caso", "encaminhei isso", "deixei tudo", "repassei", "levei o caso", "mostrei tudo", "expliquei tudo", "dei"];
+  const isWith = ["tá na mão do advogado", "está nas mãos do meu advogado", "tá com meu advogado", "o caso já está com o meu advogado", "isso ficou com a minha advogada", "agora é com meu advogado",
+    "agora tá com o advogado", "o advogado já tá vendo isso", "o advogado já foi acionado", "já tem advogado no caso", "a justiça vai resolver isso"];
+  const phrases = [
+    ...["Advogado meu já", "meu advogado já", "minha advogada", "nosso advogado já", "o meu advogado"].flatMap((who) => seesIt.map((what) => `${who} ${what}`)),
+    ...handed.flatMap((what) => ["pro meu advogado", "para a minha advogada", "pro nosso advogado"].flatMap((to) => [`já ${what} ${to}`, `${what} ${to}`])),
+    ...isWith,
+  ].flatMap((phrase) => [phrase, `não aguento mais, ${phrase}`, `${phrase}, viu`, `${phrase}. Aguardem`]);
+
+  it("is a threat, as it was", () => {
+    expect(phrases.length).toBeGreaterThan(400);
+    expect(phrases.filter((phrase) => !G4_LEGAL_REGEX.test(phrase)), "the comparison is with what fired").toEqual([]);
+    expect(phrases.filter((phrase) => !checkG4Legal(phrase))).toEqual([]);
+  });
+
+  it.each([
+    // The lawyer reads a paper, which is their work.
+    "meu advogado tá vendo o contrato",
+    "já passei o contrato pro meu advogado",
+    "mandei a proposta pro meu advogado analisar",
+    "o contrato está com o meu advogado para revisão",
+    "a minuta tá na mão do advogado",
+    "já enviei os documentos para o meu advogado",
+    "meu advogado já viu a proposta e gostou",
+    // The company is a law office, and the lawyer is theirs.
+    "o advogado já está vendo meu processo?",
+    "o advogado já viu os documentos que mandei?",
+    "já passei tudo pro advogado aí na recepção",
+    "o processo está com o advogado",
+    "já tenho advogado, obrigado",
+    "queria saber se o advogado já está com o meu caso",
+    "meu advogado já viu isso?",
+    // It has not happened.
+    "ainda não passei pro meu advogado",
+    "meu advogado não está vendo isso",
+    "meu marido é advogado e está vendo o jogo",
+    "meu advogado também comprou com vocês",
+  ])("an ordinary sentence stays ordinary: %s", (phrase) => expect(checkG4Legal(phrase)).toBe(false));
+});
+
 describe("a legal word together with a grievance keeps counting", () => {
   it.each(["advogado neles, isso é golpe", "caso pra juizado, fui enganado"])("%s", (phrase) => {
     expect(checkG4Legal(phrase)).toBe(true);
