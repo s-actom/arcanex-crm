@@ -36,7 +36,7 @@
  *    "Abrir a conversa" levando a ela — e a conversa segue sem dono, sem
  *    silêncio e sem bloqueio, no mesmo estado da conversa que o Jev só observou;
  *  - com o pedido de parar de receber também em "Avisar a equipe", o pedido
- *    natural de sair ("apaguem meu telefone do cadastro", que a regra de hoje
+ *    natural de sair ("não era pra vocês terem meu número", que a regra de hoje
  *    não reconhece) abre UM aviso na Central com o que a equipe pode fazer
  *    ("…peça que ele responda PARAR…", "O Jev nunca bloqueia ninguém.") — e
  *    assumir a conversa PELA TELA não o fecha: ele pede os dois passos, e só o
@@ -110,7 +110,7 @@ const FRASE_DO_ATENDENTE = `Quero falar com um atendente (${CLIENTE_DO_ATENDENTE
  * `ehOptOutProvavel` dizem não — medido com as funções reais): é onde o Jev é
  * perguntado sobre parar de receber.
  */
-const FRASE_QUE_SAI = `Por favor, apaguem meu telefone do cadastro de vocês (${CLIENTE_QUE_SAI})`;
+const FRASE_QUE_SAI = `Não era pra vocês terem meu número (${CLIENTE_QUE_SAI})`;
 /** O título do aviso na Central (`AVISOS_DOS_PEDIDOS.humano.titulo`), em pt-BR. */
 const TITULO_DO_AVISO = "Um cliente parece pedir para falar com uma pessoa";
 /** O de parar de receber (`AVISOS_DOS_PEDIDOS.opt_out.titulo`). */
@@ -602,7 +602,7 @@ test.describe("Jev — os pedidos do cliente, pela tela", () => {
         "Se o cliente quer mesmo parar de receber mensagens, assuma o atendimento para o assistente parar de responder e peça que ele responda PARAR — é assim que o contato fica bloqueado. O Jev nunca bloqueia ninguém.",
       );
       // A Central é lida pela empresa inteira: o que o cliente escreveu fica na conversa.
-      await expect(item).not.toContainText("cadastro");
+      await expect(item).not.toContainText("terem");
       await expect(item.getByRole("link", { name: "Abrir a conversa" })).toHaveAttribute("href", `/app/inbox/${id}`);
       await page.screenshot({ path: "evidence/jev/central-aviso-de-parar-de-receber.png", fullPage: true });
 
