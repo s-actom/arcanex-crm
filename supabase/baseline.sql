@@ -6985,6 +6985,7 @@ begin
     where n.nspname = 'public'
       and c.relkind = 'r'
       and not c.relrowsecurity
+      and pg_has_role(c.relowner, 'usage')   -- a table of the operator's own role is not ours to change
       and exists (
         select 1 from pg_attribute a
          where a.attrelid = c.oid
@@ -28968,25 +28969,33 @@ returns void
 language plpgsql
 set search_path = public
 as $f$
-declare r record; v_col text;
+declare r record; p record; v_check text;
 begin
- for r in select c.oid,c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
- where n.nspname='public' and c.relkind='r' and c.relrowsecurity
+ for r in select c.oid,c.relname,case when c.relname='organizations' then 'id' else 'organization_id' end as col,
+  has_table_privilege('authenticated',c.oid,'insert') or has_table_privilege('authenticated',c.oid,'update') or has_table_privilege('authenticated',c.oid,'delete') as gravavel
+ from pg_class c join pg_namespace n on n.oid=c.relnamespace
+ where n.nspname='public' and c.relkind='r' and c.relrowsecurity and pg_has_role(c.relowner,'usage')
  and (exists(select 1 from pg_attribute a where a.attrelid=c.oid and a.attname='organization_id' and not a.attisdropped) or c.relname='organizations')
  loop
- v_col:=case when r.relname='organizations' then 'id' else 'organization_id' end;
- if not (has_table_privilege('authenticated',r.oid,'insert') or has_table_privilege('authenticated',r.oid,'update') or has_table_privilege('authenticated',r.oid,'delete')) then
-   execute format('drop policy if exists support_write_insert on public.%I',r.relname);
-   execute format('drop policy if exists support_write_update on public.%I',r.relname);
-   execute format('drop policy if exists support_write_delete on public.%I',r.relname);
-   continue; -- tabela server-only mantém ZERO policies, contrato mais restritivo
- end if;
- execute format('drop policy if exists support_write_insert on public.%I',r.relname);
- execute format('create policy support_write_insert on public.%I as restrictive for insert to authenticated with check (public.fn_support_write_allowed(%I))',r.relname,v_col);
- execute format('drop policy if exists support_write_update on public.%I',r.relname);
- execute format('create policy support_write_update on public.%I as restrictive for update to authenticated using (public.fn_support_write_allowed(%I)) with check (public.fn_support_write_allowed(%I))',r.relname,v_col,v_col);
- execute format('drop policy if exists support_write_delete on public.%I',r.relname);
- execute format('create policy support_write_delete on public.%I as restrictive for delete to authenticated using (public.fn_support_write_allowed(%I))',r.relname,v_col);
+ v_check:=format('public.fn_support_write_allowed(%I)',r.col);
+ for p in select x.nome,x.cmd,x.cmd_sql,x.usa_using,x.usa_check,k.oid as existente,
+   not k.polpermissive and k.polcmd=x.cmd and k.polroles=array['authenticated'::regrole::oid]
+    and pg_get_expr(k.polqual,k.polrelid) is not distinct from case when x.usa_using then substr(v_check,8) end
+    and pg_get_expr(k.polwithcheck,k.polrelid) is not distinct from case when x.usa_check then substr(v_check,8) end as igual
+  from (values ('support_write_insert','a'::"char",'insert',false,true),('support_write_update','w','update',true,true),('support_write_delete','d','delete',true,false)) x(nome,cmd,cmd_sql,usa_using,usa_check)
+  left join pg_policy k on k.polrelid=r.oid and k.polname=x.nome
+ loop
+  -- Tabela server-only mantém ZERO policies, contrato mais restritivo. A trava que já está
+  -- certa fica: recriá-la prende uma entrada da tabela de trancas até ao fim da transação.
+  if p.existente is not null and (not r.gravavel or not p.igual) then
+   execute format('drop policy %I on public.%I',p.nome,r.relname);
+  end if;
+  if r.gravavel and p.igual is not true then
+   execute format('create policy %I on public.%I as restrictive for %s to authenticated',p.nome,r.relname,p.cmd_sql)
+    ||case when p.usa_using then ' using ('||v_check||')' else '' end
+    ||case when p.usa_check then ' with check ('||v_check||')' else '' end;
+  end if;
+ end loop;
  end loop;
 end $f$;
 
@@ -34105,12 +34114,11 @@ revoke execute on function public.fn_modulo_instalar(uuid, uuid, text) from auth
 grant execute on function public.fn_modulo_instalar(uuid, uuid, text) to service_role;
 
 -- ── 4. A reaplicação nas atualizações (D6) — dois comandos, de propósito ─────
--- O kit aplica o baseline SEM transação única (`psql -f`) e trata como falha toda linha ERROR
--- que não case com a lista de benignos (`already exists` e afins, em _common.sh). Então:
---   A) captura a falha de cada módulo e o marca `suspenso` SEM relançar — o comando se confirma
---      sozinho e a marca PERSISTE;
---   B) se há módulo suspenso, levanta um ERROR com texto próprio, que o update.sh já reporta.
--- Num comando só, relançar desfaria a marca; não relançar deixaria o kit dizer "atualizado".
+--   A) captura a falha de cada módulo e o marca `suspenso` SEM relançar, e a marca PERSISTE;
+--   B) se há módulo suspenso, diz. Quem aplica o arquivo comando a comando (`psql -f`) recebe
+--      um ERROR com texto próprio. O kit, que aplica tudo numa só transação, recebe um aviso:
+--      um ERROR desfazia a marca junto com o resto.
+-- Num comando só, relançar desfaria a marca; não relançar deixaria o aviso por dar.
 create or replace function public.fn_reaplicar_modulos_instalados()
 returns void language plpgsql set search_path = public, pg_temp as $$
 declare
@@ -34130,7 +34138,8 @@ begin
       -- passada inteira (nenhum módulo é marcado), e o texto do Postgres — "deadlock
       -- detected", "could not obtain lock" — é o que o kit reconhece como disputa e o faz
       -- aplicar de novo. Suspender aqui tiraria do ar um módulo que só precisava esperar.
-      when deadlock_detected or serialization_failure or lock_not_available then
+      -- Falta de memória ou de disco (classe 53) também é do servidor, e não do módulo.
+      when deadlock_detected or serialization_failure or lock_not_available or insufficient_resources then
         raise;
       when others then
         update public.modulos_instalados
@@ -34152,7 +34161,11 @@ begin
   -- "already exists" e o texto viesse junto, a linha casaria com a lista de erros benignos do
   -- kit e seria ENGOLIDA — exatamente o silêncio que esta função existe para impedir. O motivo
   -- fica em modulos_instalados.motivo_suspensao; o aviso só nomeia o módulo.
-  if v_suspensos is not null then
+  -- O kit aplica o arquivo numa só transação: um ERROR aqui desfazia a marca e a atualização
+  -- inteira por causa de um módulo opcional. Ele avisa que é ele e lê o motivo antes do commit.
+  if v_suspensos is not null and current_setting('arcanex.transacao_unica', true) = 'on' then
+    raise warning 'modulo suspenso na atualizacao: %', v_suspensos;
+  elsif v_suspensos is not null then
     raise exception 'modulo suspenso na atualizacao: % — o motivo esta em modulos_instalados.motivo_suspensao', v_suspensos;
   end if;
 end $$;
@@ -100562,7 +100575,7 @@ declare r record; q constant text := '( SELECT fn_session_mfa_proven() AS fn_ses
 begin
   for r in select c.oid, n.nspname, c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where c.relkind in ('r','p') and c.relrowsecurity
-      and (n.nspname = 'public' or (n.nspname = 'storage' and c.relname = 'objects'))
+      and ((n.nspname = 'public' and pg_has_role(c.relowner, 'usage')) or (n.nspname = 'storage' and c.relname = 'objects'))
   loop
     if r.nspname = 'public' and not has_any_column_privilege('authenticated', r.oid, 'select,insert,update')
        and not has_table_privilege('authenticated', r.oid, 'delete') then
@@ -100782,6 +100795,7 @@ begin
       from pg_class c
       left join public.fn_papeis_minimos_declarados() d on d.tabela = c.relname
      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p') and c.relrowsecurity
+       and pg_has_role(c.relowner, 'usage')
        and exists (select 1 from pg_attribute a
                     where a.attrelid = c.oid and a.attname = 'organization_id' and not a.attisdropped)
      order by c.relname
@@ -100806,7 +100820,7 @@ language plpgsql set search_path = public as $$
 declare r record;
 begin
   for r in select c.relname, c.relkind from pg_class c
-            where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p','v','m','S')
+            where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p','v','m','S') and pg_has_role(c.relowner, 'usage')
               and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e') loop
     if r.relkind = 'S' then
       if has_sequence_privilege('anon', format('public.%I', r.relname), 'usage, select, update') then
@@ -100817,7 +100831,7 @@ begin
     end if;
   end loop;
   -- `m_*` is the name `fn_modulo_dados_compilar` gives extension tables; the core does not use this prefix.
-  for r in select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'
+  for r in select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and pg_has_role(relowner, 'usage')
              and relname like 'm\_%' and has_table_privilege('authenticated', oid, 'select, insert, update, delete') loop
     execute format('revoke all on public.%I from authenticated', r.relname);
   end loop;
@@ -101636,7 +101650,7 @@ begin
       join lateral unnest(k.conkey, k.confkey) u(col, fcol) on true
       join pg_attribute fa on fa.attrelid = k.confrelid and fa.attnum = u.fcol and fa.attname = 'id'
       join pg_attribute a on a.attrelid = k.conrelid and a.attnum = u.col
-     where k.contype = 'f'
+     where k.contype = 'f' and pg_has_role(c.relowner, 'usage')
        and k.confrelid = any (array['public.contacts', 'public.conversations', 'public.messages', 'public.crm_leads',
              'public.crm_lead_activities', 'public.demandas', 'public.agent_cases', 'public.job_queue',
              'public.people', 'public.companies']::regclass[])
@@ -105071,6 +105085,7 @@ begin
       join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'public'
        and p.prosecdef
+       and pg_has_role(p.proowner, 'usage')
   loop
     tinha_auth := to_regrole('authenticated') is not null
                   and has_function_privilege('authenticated', f.oid, 'EXECUTE');
@@ -106228,7 +106243,8 @@ create policy tenant_isolation_lead_field_proposals_select on public.lead_field_
 --
 -- A provisionadora de cada módulo instalado roda de novo, sobre o núcleo já
 -- atualizado. Falha de um módulo NÃO derruba este comando: ele marca o módulo
--- `suspenso` e a marca se confirma sozinha (o kit aplica sem transação única).
+-- `suspenso` e a atualização segue: no kit, que aplica tudo numa só transação, a marca
+-- grava com o resto; fora dele, confirma-se sozinha.
 -- Vem ANTES das proteções e das travas, para que tabela recriada aqui passe por elas.
 do $f$ begin perform public.fn_reaplicar_modulos_instalados(); end $f$;
 
@@ -113460,7 +113476,8 @@ declare p record; v_q text; v_c text;
 begin
   for p in select tablename, policyname, cmd, qual, with_check from pg_policies
             where schemaname='public' and policyname like 'papel\_minimo\_%' and permissive='RESTRICTIVE'
-              and coalesce(qual, with_check) ~ '\mfn_role_at_least\(organization_id, ''\w+''::text\)' loop
+              and coalesce(qual, with_check) ~ '\mfn_role_at_least\(organization_id, ''\w+''::text\)'
+              and pg_has_role((select c.relowner from pg_class c where c.oid = format('public.%I', tablename)::regclass), 'usage') loop
     v_q := regexp_replace(p.qual,       '(?:public\.)?fn_role_at_least\(organization_id, (''\w+'')::text\)', 'organization_id in (select public.fn_orgs_com_papel(\1))', 'g');
     v_c := regexp_replace(p.with_check, '(?:public\.)?fn_role_at_least\(organization_id, (''\w+'')::text\)', 'organization_id in (select public.fn_orgs_com_papel(\1))', 'g');
     execute format('alter policy %I on public.%I %s %s', p.policyname, p.tablename,

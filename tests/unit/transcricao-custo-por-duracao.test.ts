@@ -15,6 +15,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { apiTranscriptionProvider } from "@/lib/messaging/media/transcription";
 
+// OpenAI serves `whisper-1` until 2027-02-26; from then on the replacement is asked for. The day is fixed.
+vi.setSystemTime(new Date("2026-12-23T12:00:00Z"));
+
 function fetchQueResponde(corpo: unknown) {
   return vi.fn(async () => new Response(typeof corpo === "string" ? corpo : JSON.stringify(corpo), {
     status: 200,

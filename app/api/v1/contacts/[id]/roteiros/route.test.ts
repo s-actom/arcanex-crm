@@ -9,6 +9,7 @@ const deps = vi.hoisted(() => ({ role: vi.fn(), client: vi.fn(), modulo: vi.fn()
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: deps.role }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: deps.client }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: deps.modulo }));
 
 import { GET } from "./route";

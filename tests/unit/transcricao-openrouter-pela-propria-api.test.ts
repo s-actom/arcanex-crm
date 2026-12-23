@@ -20,6 +20,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ModuloDeEnv from "@/lib/env";
 
+// OpenAI serves `whisper-1` until 2027-02-26; from then on the replacement is asked for. The day is fixed.
+vi.setSystemTime(new Date("2026-12-23T12:00:00Z"));
+
 /**
  * O modelo de conversa SÓ é chamado no degrau errado — é o que o teste prende.
  * A implementação padrão devolve o formato real de `generateText`: sem ela o
@@ -168,13 +171,13 @@ describe("controles — os degraus de antes não mudaram de lugar", () => {
     transcricaoDoEnv.languages = "";
   });
 
-  it("organização OpenRouter COM chave OpenAI continua no gpt-transcribe da OpenAI — ninguém troca de fornecedor numa atualização", async () => {
+  it("organização OpenRouter COM chave OpenAI continua no whisper-1 da OpenAI — ninguém troca de fornecedor numa atualização", async () => {
     const decisao = await decidirTranscricao({
       conversa: CONVERSA_OPENROUTER,
       chaveOpenai: async () => "chave-openai-de-controle",
     });
     expect(decisao.origem).toBe("padrao_openai_compativel");
-    expect(decisao.anuncio.modelId).toBe("gpt-transcribe");
+    expect(decisao.anuncio.modelId).toBe("whisper-1");
   });
 
   it("o serviço de transcrição da instalação continua ANTES de tudo (#2171)", async () => {

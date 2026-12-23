@@ -16,6 +16,7 @@ vi.mock("next/navigation", () => ({ notFound: vi.fn(() => { throw new Error("NOT
 vi.mock("@/lib/auth/server", () => ({
   loadAuthUser: vi.fn(async () => ({ is_platform_admin: true, locale: "pt-BR" })),
 }));
+vi.mock("@/lib/auth/requirePlatformAdmin", () => ({ requirePlatformAdmin: vi.fn(async () => ({})) }));
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() } }));
 vi.mock("@/lib/env", () => ({ env: { INTERNAL_SECRET: "segredo-interno-do-servidor-0123456789" } }));
 vi.mock("@/lib/supabase/admin", () => ({
