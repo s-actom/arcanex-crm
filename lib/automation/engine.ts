@@ -323,8 +323,9 @@ async function passagemAnterior(
  * esperava por outro motivo — o turno em curso, no `archive_conversation` —
  * contava ao operador uma causa que não era a dela.
  *
- * Fire-and-forget quanto a erro: perder o registro não pode impedir o
- * adiamento, que é o que protege o número.
+ * Perder o registro não impede o adiamento, que é o que protege o número. Devolve `false`
+ * quando não gravou: quem já executou ações precisa saber, porque é nesta linha que a
+ * próxima volta as lê.
  */
 async function registrarAdiamento(
   admin: SupabaseClient,
@@ -335,7 +336,7 @@ async function registrarAdiamento(
   puladasPelaAgenda: Map<string, string | null>,
   motivoDaEspera: { reason: string; explicacao: string },
   feitas?: AcaoFeita[],
-): Promise<void> {
+): Promise<boolean> {
   const motivo = motivoDaEspera.reason;
   let busca = admin
     .from("automation_rule_runs")
@@ -403,6 +404,7 @@ async function registrarAdiamento(
       error: error.message,
     });
   }
+  return !error;
 }
 
 /**
@@ -1401,11 +1403,21 @@ export async function runAutomationForEvent(
     // régua divergem no primeiro conserto que só um lado recebe.)
     if (retida) {
       const recibos = resultadosParaRecibo(results);
-      await registrarAdiamento(
+      const gravada = await registrarAdiamento(
         admin, row, rule, retida.actionType, retida.until, puladasPelaAgenda, ESPERA_DO_TETO,
         indicesFeitos.map((indice, n) => ({ indice, resultado: recibos[n]! })),
       );
-      continue;
+      if (gravada) continue;
+      // Without that line a retry would run again what already ran: the rule closes here
+      // and the held send is recorded as not sent.
+      for (const indice of [...retida.indices].sort((a, b) => a - b)) {
+        results.splice(indice, 0, {
+          type: rule.actions[indice]!.type,
+          status: "skipped",
+          detail: { reason: ESPERA_DO_TETO.reason },
+        });
+      }
+      retidas.delete(rule.id);
     }
     const status = statusDoRun(results);
     // #6184 — O DESFECHO TOMA O LUGAR DA ESPERA.

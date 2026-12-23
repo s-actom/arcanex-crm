@@ -79,7 +79,7 @@ const EMBED_TABLE: Record<string, string> = {
  * chegava à segunda página).
  */
 class FakeQuery implements PromiseLike<QResult> {
-  private mode: "select" | "update" | "insert" | null = null;
+  private mode: "select" | "update" | "insert" | "delete" | null = null;
   private selectCols = "*";
   private selectAfterMutation = false;
   private mutationData: Record<string, unknown> | null = null;
@@ -112,6 +112,11 @@ class FakeQuery implements PromiseLike<QResult> {
   insert(data: Record<string, unknown>): this {
     this.mode = "insert";
     this.mutationData = data;
+    return this;
+  }
+
+  delete(): this {
+    this.mode = "delete";
     return this;
   }
 
@@ -243,6 +248,7 @@ class FakeQuery implements PromiseLike<QResult> {
 
   private toSql(): string {
     if (this.mode === "select") return this.buildSelectSql();
+    if (this.mode === "delete") return `delete from public.${this.table}${this.buildWhere("")}`;
     if (this.mode === "update") {
       const setClauses = Object.entries(this.mutationData!)
         .map(([k, v]) => `${k} = ${sqlLiteral(v)}`)
@@ -348,6 +354,17 @@ function fakeAdminClient(): SupabaseClient {
               `select public.fn_service_begin(p_org => ${sqlLiteral(params.p_org)}::uuid, p_contact => ${sqlLiteral(params.p_contact)}::uuid, p_session => ${sqlLiteral(params.p_session)}::uuid);`,
             );
             return { data: JSON.parse(out), error: null };
+          } catch (error) {
+            return { data: null, error: { message: String(error) } };
+          }
+        }
+        if (name === "fn_reservar_envio") {
+          // The real function: a slot id, null when the cap is full, or its error.
+          try {
+            const out = sql(
+              `select public.fn_reservar_envio(${sqlLiteral(params.p_organization_id)}::uuid, ${sqlLiteral(params.p_channel_session_id)}::uuid, ${sqlLiteral(params.p_desde)}::timestamptz, ${Number(params.p_teto)})::text;`,
+            );
+            return { data: out.trim() || null, error: null };
           } catch (error) {
             return { data: null, error: { message: String(error) } };
           }
