@@ -30,8 +30,12 @@ describe("defaults", () => {
 
   it("phone call", () => {
     expect(agentConfigSchema.parse({}).voice_model).toBe("gpt-realtime-2.1");
-    expect(transcricaoDaChamada("es-AR", false)).toEqual({ model: "gpt-transcribe", languages: ["es"] });
-    expect(transcricaoDaChamada("es-AR", true)).toEqual({ model: "whisper-1", language: "es" });
+    // Until its shutdown date the call keeps what works today; a realtime key is needed to prove the other.
+    const vespera = new Date("2027-02-25T23:59:00Z");
+    expect(transcricaoDaChamada("es-AR", false, vespera)).toEqual({ model: "whisper-1", language: "es" });
+    const fim = new Date("2027-02-26T00:00:00Z");
+    expect(transcricaoDaChamada("es-AR", false, fim)).toEqual({ model: "gpt-transcribe", languages: ["es"] });
+    expect(transcricaoDaChamada("es-AR", true, fim)).toEqual({ model: "whisper-1", language: "es" });
   });
 });
 

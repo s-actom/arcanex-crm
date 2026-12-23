@@ -6,7 +6,7 @@
  * põe esse código no `session.update` — o payload que vai de verdade para a
  * OpenAI. Só a segunda prova que a primeira está ligada em algo.
  *
- * O que continua igual de propósito: o modelo (`gpt-transcribe`; `whisper-1` acaba em 2027) e a FIXAÇÃO do
+ * O que continua igual de propósito: o modelo (`whisper-1`) e a FIXAÇÃO do
  * idioma. A issue não pede detecção automática de volta — sem `language`, o
  * Whisper re-detecta a cada trecho e troca de idioma no meio da ligação.
  *
@@ -117,24 +117,24 @@ async function transcriptionDaSessao(locale?: string | null) {
   await vi.waitFor(() => expect(fakes.ultimoWs!.send.mock.calls.length).toBeGreaterThan(0));
 
   const sessao = JSON.parse(fakes.ultimoWs!.send.mock.calls[0]![0] as string) as {
-    session: { audio: { input: { transcription: { model: string; languages: string[] } } } };
+    session: { audio: { input: { transcription: { model: string; language: string } } } };
   };
   return sessao.session.audio.input.transcription;
 }
 
 describe("a ponte manda o idioma da organização no payload da sessão", () => {
-  it("organização em espanhol (es-AR): languages es, modelo gpt-transcribe", async () => {
+  it("organização em espanhol (es-AR): language es, modelo whisper-1 intacto", async () => {
     const transcription = await transcriptionDaSessao("es-AR");
-    expect(transcription).toEqual({ model: "gpt-transcribe", languages: ["es"] });
+    expect(transcription).toEqual({ model: "whisper-1", language: "es" });
   });
 
   it("contexto SEM o campo (como os testes antigos montam): language pt", async () => {
     const transcription = await transcriptionDaSessao();
-    expect(transcription).toEqual({ model: "gpt-transcribe", languages: ["pt"] });
+    expect(transcription).toEqual({ model: "whisper-1", language: "pt" });
   });
 
   it("locale nulo no banco: language pt", async () => {
     const transcription = await transcriptionDaSessao(null);
-    expect(transcription).toEqual({ model: "gpt-transcribe", languages: ["pt"] });
+    expect(transcription).toEqual({ model: "whisper-1", language: "pt" });
   });
 });

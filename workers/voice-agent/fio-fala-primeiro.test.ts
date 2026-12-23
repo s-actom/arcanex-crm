@@ -206,9 +206,9 @@ describe("o fio: o idioma da organização chega à transcrição (#6030)", () =
     await handleAudioSocketConnection(socket as never, "uuid-1", Buffer.alloc(0));
     await abrirSessao();
     const sessao = JSON.parse(fakes.ultimoWs!.send.mock.calls[0]![0] as string) as {
-      session: { audio: { input: { transcription: { languages: string[] } } } };
+      session: { audio: { input: { transcription: { language: string } } } };
     };
-    return sessao.session.audio.input.transcription.languages[0];
+    return sessao.session.audio.input.transcription.language;
   }
 
   it("organização em espanhol: o worker lê o locale e a sessão transcreve em es", async () => {
