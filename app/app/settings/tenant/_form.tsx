@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/select";
 import { updateTenant } from "@/app/actions/settings/updateTenant";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { irAoDesafioDeMfa } from "@/lib/auth/ir-ao-desafio-de-mfa";
 import { IDIOMAS_VISIVEIS } from "@/lib/i18n/registro";
 import { MOEDAS_SERVIDAS, simboloDaMoeda, type MoedaServida } from "@/lib/money";
@@ -39,6 +40,7 @@ interface Props {
 
 export function TenantForm({ initial, onSave, onSaved }: Props) {
   const t = useT();
+  const idioma = useIdioma();
   const [form, setForm] = useState<TenantInput>(initial);
   const [openedZone] = useState(initial.timezone);
   const [isPending, startTransition] = useTransition();
@@ -154,7 +156,7 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
               <SelectContent>
                 {MOEDAS_SERVIDAS.map((moeda) => (
                   <SelectItem key={moeda} value={moeda}>
-                    {moeda} · {simboloDaMoeda(moeda)}
+                    {moeda} · {simboloDaMoeda(moeda, idioma)}
                   </SelectItem>
                 ))}
               </SelectContent>

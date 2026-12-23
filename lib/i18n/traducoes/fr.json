@@ -15332,6 +15332,7 @@
   "Valor fixo": "Valeur fixe",
   "Valor fora do formato esperado para este campo.": "Valeur hors du format attendu pour ce champ.",
   "Valor ganho": "Valeur gagnée",
+  "Não deu para ler este valor. Escreva assim: {exemplo}": "Ce montant n'a pas pu être lu. Écrivez-le ainsi : {exemplo}",
   "Valor inválido": "Valeur invalide",
   "Valor no mês": "Valeur du mois",
   "Valor não é um número válido.": "La valeur n'est pas un nombre valide.",

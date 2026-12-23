@@ -13373,6 +13373,9 @@ export const DICIONARIO: Traducoes = {
   "Informe o valor.": { es: "Indica el valor." },
   "Valor atualizado.": { es: "Valor actualizado." },
   "Valor inválido": { es: "Valor inválido" },
+  "Não deu para ler este valor. Escreva assim: {exemplo}": {
+    es: "No se pudo leer este importe. Escríbelo así: {exemplo}",
+  },
   // O VALOR RECORRENTE do negócio (#3602): setup + mensalidade no mesmo card.
   // "sem prazo" é o estado de omitir a duração — não é 12 meses, é contrato
   // aberto, e o texto tem de dizer isso sem parecer erro.

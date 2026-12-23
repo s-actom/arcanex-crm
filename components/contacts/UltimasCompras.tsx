@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { useUltimasCompras } from "@/hooks/contacts/useUltimasCompras";
 import type { CompraDoContato } from "@/lib/leads/compras-do-contato";
 import { rotuloDaRecorrencia } from "@/lib/leads/valor-recorrente";
@@ -35,6 +36,7 @@ export function UltimasCompras({
   onTentarDeNovo?: () => void;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const localeDaData = useLocaleDeData();
 
   // Leitura que FALHA não vira "sem compras" — é o defeito que o painel inteiro
@@ -71,7 +73,7 @@ export function UltimasCompras({
             compra.recurring_value_cents,
             compra.recurring_period,
             compra.currency ?? "BRL",
-            { sufixo: t("/mês") },
+            { sufixo: t("/mês"), idioma },
           );
           return (
           <li

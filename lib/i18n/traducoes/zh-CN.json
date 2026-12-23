@@ -4041,6 +4041,7 @@
   "Sem resposta há": "已无回复",
   "Cliente solicitou cancelamento": "客户请求取消",
   "Pediu para não receber mensagens": "要求不再接收消息",
+  "Não deu para ler este valor. Escreva assim: {exemplo}": "无法读取此金额。请按此格式填写：{exemplo}",
   "Preço": "价格",
   "Sem resposta do cliente": "客户未回复",
   "Produto indisponível": "产品不可用",

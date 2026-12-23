@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { MAXIMO_DE_FOTOS } from "@/lib/catalogo/fotos";
+import { lerPrecoSolto } from "@/lib/money";
 
 /**
  * O CONTRATO DO CATÁLOGO — um só, lido pela tela E pela rota.
@@ -56,30 +57,7 @@ export function precoParaCentavos(entrada: string): number | null {
   // Só moeda e espaço são ruído conhecido. O `\u00A0` é o espaço não-quebrável
   // que o Excel gera ao formatar como moeda, e ele não casa `\s` em toda engine.
   const semRuido = entrada.replace(/\u00A0/g, " ").replace(/R\$/gi, " ").trim();
-  // Qualquer coisa fora de dígito e separador significa que não sabemos ler
-  // esta célula — e não saber é um desfecho melhor que chutar.
-  if (!/^\d[\d.,]*$/.test(semRuido)) return null;
-  const limpo = semRuido;
-
-  const ultimoPonto = limpo.lastIndexOf(".");
-  const ultimaVirgula = limpo.lastIndexOf(",");
-  const corte = Math.max(ultimoPonto, ultimaVirgula);
-
-  let inteiros = limpo;
-  let decimais = "";
-  if (corte !== -1) {
-    const depois = limpo.slice(corte + 1);
-    // Um ou dois dígitos depois do último separador = centavos, porque grupo de
-    // milhar tem sempre TRÊS. Três dígitos, ou nenhum, é separador de milhar.
-    if (/^\d{1,2}$/.test(depois)) {
-      inteiros = limpo.slice(0, corte);
-      decimais = depois;
-    }
-  }
-
-  const so = inteiros.replace(/[.,]/g, "");
-  if (so === "" || !/^\d+$/.test(so)) return null;
-  return Number(so) * 100 + Number(decimais.padEnd(2, "0") || 0);
+  return lerPrecoSolto(semRuido);
 }
 
 const codigo = z

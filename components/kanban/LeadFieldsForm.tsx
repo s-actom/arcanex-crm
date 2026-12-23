@@ -2,6 +2,8 @@
 
 import { useActiveOrg } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { useEffect, useImperativeHandle, useState, type Ref } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -13,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useEditLead } from "@/hooks/kanban/useUpdateLead";
 import type { Lead } from "@/lib/types/leads";
 import { updateLeadSchema, type UpdateLeadInput } from "@/lib/schemas/leads";
-import { MOEDA_PADRAO, parseReaisToCents, simboloDaMoeda } from "@/lib/money";
+import { MOEDA_PADRAO, simboloDaMoeda } from "@/lib/money";
 import { useVendasDoNegocio } from "@/hooks/vendas/useVendasRegistradas";
 import { soChavesAlteradas } from "@/lib/leads/custom-fields-so-diff";
 import { CustomFieldsEditor, type CustomFieldDef } from "@/components/contacts/CustomFieldsEditor";
@@ -83,6 +85,7 @@ function mesesComoTexto(meses: number | null | undefined): string {
  */
 export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCancel, controle, descricaoAlta = false }: Props) {
   const t = useT();
+  const idioma = useIdioma();
   const org = useActiveOrg();
   // A moeda do negócio JÁ GRAVADO vence: trocar a moeda da empresa não
   // reescreve o que nasceu antes, e o cartão e o dossiê mostram a persistida.
@@ -158,7 +161,7 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
     if (reais.length > 0) {
       // A MESMA moeda que o rótulo do campo mostra ao lado («Valor ($)»): é ela
       // que decide se a vírgula é decimal ou separador de milhar (#3331).
-      valueCents = parseReaisToCents(reais, moedaDoValor);
+      valueCents = lerCampoDeMoeda(reais, moedaDoValor, idioma);
       if (valueCents === null) {
         form.setError("valueReais", { message: t("Valor inválido") });
         return;
@@ -249,7 +252,7 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
             <div className="space-y-2">
               {/* O rótulo segue a moeda do NEGÓCIO (a organização é a reserva):
                     `R$` em duro mentia para quem opera em euro. */}
-              <Label htmlFor="valueReais">{t("Valor previsto")} ({simboloDaMoeda(moedaDoValor)})</Label>
+              <Label htmlFor="valueReais">{t("Valor previsto")} ({simboloDaMoeda(moedaDoValor, idioma)})</Label>
               <Input id="valueReais" inputMode="decimal" placeholder="0,00" {...form.register("valueReais")} />
               <EcoDoValor control={form.control} moeda={moedaDoValor} />
               {form.formState.errors.valueReais && (
@@ -276,7 +279,7 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-2">
             <Label htmlFor="valorRecorrenteReais">
-              {t("Valor recorrente (mensal)")} ({simboloDaMoeda(moedaDoValor)})
+              {t("Valor recorrente (mensal)")} ({simboloDaMoeda(moedaDoValor, idioma)})
             </Label>
             <Input
               id="valorRecorrenteReais"

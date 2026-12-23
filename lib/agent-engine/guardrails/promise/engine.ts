@@ -35,10 +35,10 @@
  * R$ 2.000, não R$ 2 — lido mil vezes menor, o preço legítimo virava veto.
  */
 
-import { formatCents, parseReaisToCents } from '@/lib/money';
+import { formatCents, lerPrecoSolto } from '@/lib/money';
 
 /**
- * `unreadable`: numeral de compatibilidade (sobrescrito, fração, circulado, romano) numa mensagem
+ * `unreadable`: preço sem convenção que o leia ("$1.5000"), ou numeral de compatibilidade (sobrescrito, fração, circulado, romano) numa mensagem
  * com marcador de preço, desconto ou parcela. Não há leitura segura, e a trava falha fechado.
  */
 export type PromiseKind = 'price' | 'discount' | 'installments' | 'unreadable';
@@ -84,7 +84,7 @@ const MONEY_EU =
   '(?<![\\d.,])(\\d{1,3}(?:[.\\u0020\\u00a0\\u202f]\\d{3})+(?:,\\d{2})?|\\d+(?:,\\d{2})?)(?![.,\\u0020\\u00a0\\u202f]?\\d)';
 const RE_PRICE_EUR_PREFIX = new RegExp(`€\\s*${MONEY_EU}`, 'gi');
 const RE_PRICE_EUR_SUFFIX = new RegExp(`${MONEY_EU}\\s*(?:€|euros?\\b|EUR\\b)`, 'gi');
-// O token numérico inteiro, que `parseReaisToCents(…, 'PEN')` desambigua, e o grupo 2 é o
+// O token numérico inteiro, que `lerPrecoSolto` desambigua, e o grupo 2 é o
 // multiplicador ("S/ 2k", "5 mil soles"). As bordas olham LETRA ou DÍGITO (`\p{L}\p{N}`),
 // nunca `\w`: o `_` do itálico do WhatsApp ("_S/ 1,50_") não pode esconder o preço.
 //   - Antes de `S/` e `PEN`: nem letra, nem dígito, nem `/` (URL: `loja.pe/s/12345`).
@@ -270,12 +270,17 @@ export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPro
   for (const re of [RE_PRICE_EUR_PREFIX, RE_PRICE_EUR_SUFFIX])
     for (const cents of collect(re, body, (m) => moneyToCents(m[1] ?? '0')))
       out.push({ kind: 'price', value: cents, moeda: 'EUR' });
+  // A price written in no known convention ("$1.5000") is unreadable, and unreadable vetoes:
+  // dropping it would let the message through unchecked.
+  let semLeitura = false;
+  const lido = (texto: string, mult: string | undefined): number => {
+    const c = lerPrecoSolto(texto);
+    if (c === null) semLeitura = true;
+    return c === null ? -1 : c * fator(mult);
+  };
   if (moedaDaOrg === 'PEN')
     for (const re of [RE_PRICE_PEN_SIMBOLO, RE_PRICE_PEN_CODIGO, RE_PRICE_PEN_SUFFIX])
-      for (const cents of collect(re, body, (m) => {
-        const c = parseReaisToCents(m[1] ?? m[3] ?? '', 'PEN');
-        return c === null ? -1 : c * fator(m[2]);
-      }))
+      for (const cents of collect(re, body, (m) => lido(m[1] ?? m[3] ?? '', m[2])))
         if (cents >= 0) out.push({ kind: 'price', value: cents, moeda: 'PEN' });
   // Leitura DUPLA: o texto inteiro e o texto sem URL (ancorada no esquema, que pode vir colado
   // a um dígito, "$5https://x.co", e parando nos delimitadores do markdown). Vale o preço que
@@ -287,10 +292,7 @@ export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPro
     for (const [i, t] of leituras.entries()) {
       const achados: number[] = [];
       for (const re of RE_PRICE_DA_ORG[moedaDaOrg])
-        achados.push(...collect(re, t, (m) => {
-          const c = parseReaisToCents(m[1] ?? '', moedaDaOrg);
-          return c === null ? -1 : c * fator(m[2]);
-        }));
+        achados.push(...collect(re, t, (m) => lido(m[1] ?? '', m[2])));
       if (moedaDaOrg !== 'AOA') achados.push(...collect(RE_CENTAVOS, t, (m) => Number(m[1])));
       // A segunda leitura só acrescenta o que a primeira não achou.
       for (const cents of achados) if (cents >= 0 && (i === 0 || !daOrg.includes(cents))) daOrg.push(cents);
@@ -315,8 +317,9 @@ export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPro
   // NFKC pode colar uma letra nele ("em 1㍘x" vira "em 10点x"). Vai na frente, para o veto
   // dizer o motivo certo.
   if (
-    (temNumeralEspecial(semFormato.replace(POTENCIA_DE_UNIDADE, '')) || EMOJI_NUMERO_COLADO.test(semMarcas(texto))) &&
-    (out.length > 0 || MARCADOR_DE_PROMESSA.test(body) || MARCADOR_DE_PROMESSA.test(semFormato))
+    semLeitura ||
+    ((temNumeralEspecial(semFormato.replace(POTENCIA_DE_UNIDADE, '')) || EMOJI_NUMERO_COLADO.test(semMarcas(texto))) &&
+    (out.length > 0 || MARCADOR_DE_PROMESSA.test(body) || MARCADOR_DE_PROMESSA.test(semFormato)))
   )
     out.unshift({ kind: 'unreadable', value: 0 });
   return out;

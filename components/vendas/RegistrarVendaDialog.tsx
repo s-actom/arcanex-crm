@@ -26,10 +26,12 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { LeituraDoValor } from "@/components/feedback/LeituraDoValor";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { useRegistrarVenda } from "@/hooks/vendas/useVendasRegistradas";
 import { normalizarTags } from "@/lib/contacts/tag-normalizada";
-import { parseReaisToCents } from "@/lib/money";
 
 /** "Atacado, recompra ,  VIP" → as tags como o servidor vai gravar. */
 export function tagsDoTexto(texto: string): string[] {
@@ -55,6 +57,7 @@ interface Props {
 
 export function RegistrarVendaDialog({ open, onOpenChange, leadId, titulo, moeda = "BRL", aoRegistrar }: Props) {
   const t = useT();
+  const idioma = useIdioma();
   const registrar = useRegistrarVenda();
   const [valor, setValor] = useState("");
   // Hoje, lido quando a JANELA nasce: quem a usa monta este componente só
@@ -75,7 +78,7 @@ export function RegistrarVendaDialog({ open, onOpenChange, leadId, titulo, moeda
     onOpenChange(proximo);
   }
 
-  const valorCents = parseReaisToCents(valor, moeda);
+  const valorCents = lerCampoDeMoeda(valor, moeda, idioma);
   const valido = valorCents !== null && valorCents > 0 && data !== "";
 
   // Trava de verdade contra dois cliques no mesmo instante: `isPending` só muda
@@ -127,6 +130,7 @@ export function RegistrarVendaDialog({ open, onOpenChange, leadId, titulo, moeda
               onChange={(e) => setValor(e.target.value)}
               autoFocus
             />
+            <LeituraDoValor texto={valor} moeda={moeda} />
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="data-da-venda">{t("Data da venda")}</Label>

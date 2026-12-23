@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/table";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { useContatosNovos } from "@/hooks/metrics/useContatosNovos";
 import type { LinhaDeAnuncio } from "@/lib/metrics/contatos-novos";
 import type { TotaisDaConversao } from "@/lib/metrics/conversao-por-anuncio";
@@ -62,6 +63,7 @@ function CelulasDeConversao({
   moeda: string;
   porcentagem: Intl.NumberFormat;
 }) {
+  const idioma = useIdioma();
   return (
     <>
       <TableCell data-rotulo={t("Contatos")} className={CELULA_DE_NUMERO}>
@@ -74,7 +76,7 @@ function CelulasDeConversao({
         {linha.vendas}
       </TableCell>
       <TableCell data-rotulo={t("Valor vendido")} className={CELULA_DE_NUMERO}>
-        {formatValorDoNegocio(linha.valor_fechado_centavos, moeda)}
+        {formatValorDoNegocio(linha.valor_fechado_centavos, moeda, { idioma })}
       </TableCell>
       <TableCell data-rotulo={t("Taxa de conversão")} className={CELULA_DE_NUMERO}>
         {linha.taxa_conversao === null ? "—" : porcentagem.format(linha.taxa_conversao)}

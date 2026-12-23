@@ -85,11 +85,6 @@ export interface PlanoParaEscolher {
 /** Valor do item "Sem cobrança": o Select do Radix não aceita valor vazio. */
 const ISENTA = "isenta";
 
-/** O preço na moeda do plano (migration 9332), na convenção dela. */
-function formatarPreco(cents: number, moeda: string): string {
-  return formatCents(cents, moeda);
-}
-
 export function NewTenantForm({
   cobranca,
   moldeDeIa = null,
@@ -335,7 +330,7 @@ export function NewTenantForm({
                     <SelectItem value={ISENTA}>{t("Sem cobrança (isenta)")}</SelectItem>
                     {cobranca.planos.map((p) => (
                       <SelectItem key={p.id} value={p.id}>
-                        {p.nome} · {formatarPreco(p.preco_cents, p.moeda)}{" "}
+                        {p.nome} · {formatCents(p.preco_cents, p.moeda, idioma)}{" "}
                         {p.intervalo === "mes" ? t("por mês") : t("por ano")} · {p.trial_dias} {t("dias de teste")}
                       </SelectItem>
                     ))}

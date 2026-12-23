@@ -4,6 +4,8 @@ import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { useActiveOrg } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import {
   Dialog,
   DialogContent,
@@ -19,7 +21,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useEditLead } from "@/hooks/kanban/useUpdateLead";
 import type { Lead } from "@/lib/types/leads";
 import { updateLeadSchema, type UpdateLeadInput } from "@/lib/schemas/leads";
-import { MOEDA_PADRAO, formatCents, parseReaisToCents, simboloDaMoeda } from "@/lib/money";
+import { MOEDA_PADRAO, formatCents, simboloDaMoeda } from "@/lib/money";
 import { useVendasDoNegocio } from "@/hooks/vendas/useVendasRegistradas";
 import { ContactTagsEditor } from "@/components/inbox/ContactTagsEditor";
 import { useContact } from "@/hooks/contacts/useContact";
@@ -64,6 +66,7 @@ function mesesComoTexto(meses: number | null | undefined): string {
 
 export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) {
   const t = useT();
+  const idioma = useIdioma();
   const org = useActiveOrg();
   // A moeda do negócio JÁ GRAVADO vence: trocar a moeda da empresa não
   // reescreve o que nasceu antes, e o cartão e o dossiê mostram a persistida.
@@ -125,7 +128,7 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
       if (reais.length > 0) {
         // A MESMA moeda que o rótulo do campo mostra ao lado («Valor ($)»): é ela
         // que decide se a vírgula é decimal ou separador de milhar (#3331).
-        valueCents = parseReaisToCents(reais, moedaDoValor);
+        valueCents = lerCampoDeMoeda(reais, moedaDoValor, idioma);
         if (valueCents === null) {
           form.setError("valueReais", { message: t("Valor inválido") });
           return;
@@ -146,6 +149,7 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
       values.valorRecorrenteReais,
       apagouAMensalidade ? "" : values.recorrenciaMeses,
       moedaDoValor,
+      idioma,
     );
     if (!leitura.ok) {
       form.setError(leitura.campo === "valor" ? "valorRecorrenteReais" : "recorrenciaMeses", {
@@ -221,7 +225,7 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
             <div className="space-y-2">
               {/* O rótulo segue a moeda do NEGÓCIO (a organização é a reserva):
                   `R$` em duro mentia para quem opera em euro. */}
-              <Label htmlFor="valueReais">{t("Valor")} ({simboloDaMoeda(moedaDoValor)})</Label>
+              <Label htmlFor="valueReais">{t("Valor")} ({simboloDaMoeda(moedaDoValor, idioma)})</Label>
               {valorPelasVendas ? (
                 <>
                   <Input
@@ -229,7 +233,7 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
                     readOnly
                     aria-readonly
                     data-testid="valor-pelas-vendas"
-                    value={formatCents(somaDasVendas, moedaDoValor)}
+                    value={formatCents(somaDasVendas, moedaDoValor, idioma)}
                     className="bg-surface-elevated"
                   />
                   <p className="text-xs text-text-muted" data-testid="valor-pelas-vendas-legenda">
@@ -271,7 +275,7 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">
               <Label htmlFor="valorRecorrenteReais">
-                {t("Valor recorrente (mensal)")} ({simboloDaMoeda(moedaDoValor)})
+                {t("Valor recorrente (mensal)")} ({simboloDaMoeda(moedaDoValor, idioma)})
               </Label>
               <Input
                 id="valorRecorrenteReais"

@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/table";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { useCommercialReport } from "@/hooks/reports/useCommercialReport";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { formatCents } from "@/lib/money";
@@ -76,6 +77,7 @@ export function RankingsDeNegociosGanhos({
   aoMudarRecorte?: (recorte: RecorteDeVendas) => void;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const tagDeIdioma = useTagDeIdioma();
   const [pipelineLocal, setPipelineLocal] = useState<string>("");
   const [tagLocal, setTagLocal] = useState<string>("");
@@ -260,7 +262,7 @@ export function RankingsDeNegociosGanhos({
                           </TableCell>
                           <TableCell className={CELULA_DE_NUMERO}>{linha.negocios}</TableCell>
                           <TableCell className={CELULA_DE_NUMERO}>
-                            {formatCents(linha.centavos, relatorio.moeda)}
+                            {formatCents(linha.centavos, relatorio.moeda, idioma)}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -296,7 +298,7 @@ export function RankingsDeNegociosGanhos({
                           </TableCell>
                           <TableCell className={CELULA_DE_NUMERO}>{linha.negocios}</TableCell>
                           <TableCell className={CELULA_DE_NUMERO}>
-                            {formatCents(linha.centavos, relatorio.moeda)}
+                            {formatCents(linha.centavos, relatorio.moeda, idioma)}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -327,7 +329,7 @@ export function RankingsDeNegociosGanhos({
                         </TableCell>
                         <TableCell className={CELULA_DE_NUMERO}>{linha.negocios}</TableCell>
                         <TableCell className={CELULA_DE_NUMERO}>
-                          {formatCents(linha.centavos, relatorio.moeda)}
+                          {formatCents(linha.centavos, relatorio.moeda, idioma)}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -382,7 +384,7 @@ export function RankingsDeNegociosGanhos({
                       <TableCell className={CELULA_DE_NUMERO}>
                         {venda.centavos === null
                           ? t("sem valor")
-                          : formatCents(venda.centavos, relatorio.moeda)}
+                          : formatCents(venda.centavos, relatorio.moeda, idioma)}
                       </TableCell>
                     </TableRow>
                   ))}

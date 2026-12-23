@@ -13,10 +13,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMoedaDaOrgAtiva } from "@/hooks/auth/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
+import { LeituraDoValor } from "@/components/feedback/LeituraDoValor";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { apiClient } from "@/lib/api/client";
-import { MOEDA_PADRAO, formatCents, parseReaisToCents } from "@/lib/money";
+import { MOEDA_PADRAO, formatCents } from "@/lib/money";
 import { randomId } from "@/lib/random-id";
 
 type Parcela = {
@@ -41,6 +44,7 @@ export function Parcelas({
   podeGerenciar: boolean;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const tagDoIdioma = useTagDeIdioma();
   const qc = useQueryClient();
   const [contaId, setContaId] = useState("");
@@ -149,7 +153,7 @@ export function Parcelas({
                 <td className="py-1 text-text-muted">#{p.numero}</td>
                 <td className="py-1">{new Date(p.vencimento).toLocaleDateString(tagDoIdioma, { timeZone: "UTC" })}</td>
                 <td className="py-1 text-right tabular-nums">
-                  {formatCents(p.valor_cents, p.currency)}
+                  {formatCents(p.valor_cents, p.currency, idioma)}
                 </td>
                 <td className="py-1 text-right text-xs text-text-muted">
                   {p.status === "pago" ? t("pago") : t("pendente")}
@@ -186,6 +190,7 @@ function FormularioDeParcela({
   onCriar: (corpo: Record<string, unknown>, onSuccess: () => void) => void;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const [numeroManual, setNumeroManual] = useState<string | null>(null);
   const numero = numeroManual ?? String(proximoNumero);
   const [vencimento, setVencimento] = useState("");
@@ -197,7 +202,7 @@ function FormularioDeParcela({
   // GRAVAR a parcela (#3379) — a régua de quem digita e a unidade da linha são a
   // mesma, senão o número sai certo e o rótulo errado.
   const moeda = useMoedaDaOrgAtiva() ?? MOEDA_PADRAO;
-  const cents = parseReaisToCents(valor, moeda);
+  const cents = lerCampoDeMoeda(valor, moeda, idioma);
   const pode = !criando && Number(numero) > 0 && vencimento !== "" && cents !== null;
 
   return (
@@ -249,6 +254,7 @@ function FormularioDeParcela({
           onChange={(e) => setValor(e.target.value)}
           className="w-28 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
         />
+        <LeituraDoValor texto={valor} moeda={moeda} />
       </label>
 
       <Button type="submit" disabled={!pode} data-testid="criar-parcela">

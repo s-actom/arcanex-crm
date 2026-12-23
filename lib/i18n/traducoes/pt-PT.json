@@ -4269,6 +4269,7 @@
   "Não deu para gerar o relatório agora.": "Não foi possível gerar o relatório agora.",
   "Não deu para ler a configuração salva agora, então o que aparece abaixo pode não ser o que está valendo. Recarregue a página antes de trocar qualquer coisa.": "Não foi possível ler agora a configuração guardada, por isso o que aparece abaixo pode não ser o que está em vigor. Recarregue a página antes de mudar qualquer coisa.",
   "Não deu para ler a lista de empresas agora. Recarregue a página em instantes.": "Não foi possível ler a lista de empresas agora. Recarregue a página dentro de instantes.",
+  "Não deu para ler este valor. Escreva assim: {exemplo}": "Não foi possível ler este valor. Escreva-o assim: {exemplo}",
   "Não deu para ler os módulos desta empresa agora. Recarregue a página em instantes.": "Não foi possível ler os módulos desta empresa agora. Recarregue a página dentro de instantes.",
   "Não deu para responder agora. Tente de novo; se continuar, mande este código para quem instalou o sistema.": "Não foi possível responder agora. Tente novamente; se continuar, envie este código a quem instalou o sistema.",
   "Não deu para saber quem atende este contato: a consulta ao sistema falhou na hora (rede ou banco), e não é erro de configuração. Tente de novo em alguns minutos.": "Não foi possível saber quem atende este contacto: a consulta ao sistema falhou no momento (rede ou base de dados), e não é um erro de configuração. Tente novamente dentro de alguns minutos.",

@@ -22,6 +22,8 @@
  * dívida que não existe.
  */
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import type { Idioma } from "@/lib/i18n/idiomas";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ValoresDoPeriodo } from "@/lib/metrics/valores-do-periodo";
@@ -71,9 +73,9 @@ interface Props {
 }
 
 /** Número da meta na UNIDADE do indicador: reais em valor, contagem em quantidade. */
-function numeroDaMeta(meta: MetaDaEmpresa, valor: number): string {
+function numeroDaMeta(meta: MetaDaEmpresa, valor: number, idioma: Idioma): string {
   if (meta.indicador === "valor_vendido") {
-    return formatValorDoNegocio(valor, meta.moeda ?? MOEDA_PADRAO);
+    return formatValorDoNegocio(valor, meta.moeda ?? MOEDA_PADRAO, { idioma });
   }
   return String(valor);
 }
@@ -87,6 +89,7 @@ export function MetaDoMesPanel({
   nomes,
 }: Props) {
   const t = useT();
+  const idioma = useIdioma();
   const mes = mesLegivel(periodo);
 
   return (
@@ -171,11 +174,11 @@ export function MetaDoMesPanel({
                 <div className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
                   <span>
                     <span className="tabular-nums" data-meta="realizado">
-                      {numeroDaMeta(m, m.realizado)}
+                      {numeroDaMeta(m, m.realizado, idioma)}
                     </span>{" "}
                     {t("de")}{" "}
                     <span className="tabular-nums" data-meta="alvo">
-                      {numeroDaMeta(m, m.alvo)}
+                      {numeroDaMeta(m, m.alvo, idioma)}
                     </span>{" "}
                     {m.indicador === "valor_vendido" ? t("vendidos") : t("Vendas ganhas")}
                   </span>
@@ -186,7 +189,7 @@ export function MetaDoMesPanel({
                       <>
                         {t("Faltam")}{" "}
                         <span className="tabular-nums" data-meta="falta">
-                          {numeroDaMeta(m, m.falta)}
+                          {numeroDaMeta(m, m.falta, idioma)}
                         </span>{" "}
                         {t("para a meta")}
                       </>
@@ -201,7 +204,7 @@ export function MetaDoMesPanel({
                   <p className="text-xs text-muted-foreground">
                     {t("No ritmo atual, o mês fecha em")}{" "}
                     <span className="tabular-nums" data-meta="projecao">
-                      {numeroDaMeta(m, m.projecao)}
+                      {numeroDaMeta(m, m.projecao, idioma)}
                     </span>
                     .
                   </p>
@@ -232,7 +235,7 @@ export function MetaDoMesPanel({
                   <span>
                     <span className="text-muted-foreground">{t("Vendido único")}: </span>
                     <span className="tabular-nums" data-valores="unico">
-                      {formatValorDoNegocio(balde.unico_centavos, balde.moeda ?? MOEDA_PADRAO)}
+                      {formatValorDoNegocio(balde.unico_centavos, balde.moeda ?? MOEDA_PADRAO, { idioma })}
                     </span>
                   </span>
                   <span>
@@ -243,6 +246,7 @@ export function MetaDoMesPanel({
                       {formatValorDoNegocio(
                         balde.recorrente_mensal_centavos,
                         balde.moeda ?? MOEDA_PADRAO,
+                        { idioma },
                       )}
                     </span>
                     <span className="text-muted-foreground">{t("/mês")}</span>

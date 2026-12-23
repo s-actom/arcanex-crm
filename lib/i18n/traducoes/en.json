@@ -5725,6 +5725,7 @@
   "Desmarcar todos em": "Deselect all in",
   "Abrir esta conversa no Inbox": "Open this conversation in Inbox",
   "conversa sem mensagens": "conversation with no messages",
+  "Não deu para ler este valor. Escreva assim: {exemplo}": "This amount could not be read. Write it like this: {exemplo}",
   "Valor inválido": "Invalid value",
   "Negócio atualizado": "Deal updated",
   "Editar negócio": "Edit deal",

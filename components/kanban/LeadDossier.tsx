@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import type { Idioma } from "@/lib/i18n/idiomas";
 import { useActiveOrg, usePermission, useUser } from "@/hooks/auth/AuthProvider";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -101,10 +103,10 @@ interface Props {
   atalhos?: AtalhoDoCard[];
 }
 
-function formatValor(cents: number | null, currency: string | null): string {
+function formatValor(cents: number | null, currency: string | null, idioma: Idioma): string {
   // Mesma régua e mesmo locale do card e do total da coluna (`formatValorDoNegocio`).
   if (cents === null) return "—";
-  return formatValorDoNegocio(cents, currency ?? MOEDA_PADRAO, { semCentavos: true });
+  return formatValorDoNegocio(cents, currency ?? MOEDA_PADRAO, { semCentavos: true, idioma });
 }
 
 /**
@@ -173,6 +175,7 @@ export function LeadDossier({
 }: Props) {
   const tagDoIdioma = useTagDeIdioma();
   const t = useT();
+  const idioma = useIdioma();
   const origem = origemDoContato(lead.source_metadata, lead.source);
   // Sem prop, nenhum botão: quem abre o dossiê TEM o funil em mão (o quadro, a
   // lista e o calendário passam `atalhos`) e é de lá que sai o `settings`. Ler
@@ -293,7 +296,7 @@ export function LeadDossier({
         />
       )}
       <span className="font-medium text-text tabular-nums">
-        {formatValor(lead.value_cents, lead.currency)}
+        {formatValor(lead.value_cents, lead.currency, idioma)}
       </span>
       {etapas && onMudarEtapa ? (
         <EtapaNoDossie

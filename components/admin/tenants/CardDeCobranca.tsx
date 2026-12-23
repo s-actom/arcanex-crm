@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { LeituraDoValor } from "@/components/feedback/LeituraDoValor";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
@@ -19,10 +20,14 @@ import { formatadorDeData } from "@/lib/cobranca/fuso";
 import { ROTULO_DO_ESTADO } from "@/lib/cobranca/rotulos";
 import type { EstadoDaAssinatura } from "@/lib/cobranca/vocabulario";
 import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
+import { MOEDA_PADRAO } from "@/lib/money";
 
 export interface PlanoDoCard {
   id: string;
   nome: string;
+  /** A moeda do plano: é nela que o pagamento recebido se escreve e se grava. */
+  moeda: string;
   arquivado_em: string | null;
 }
 
@@ -105,8 +110,9 @@ export function CardDeCobranca({
   const [remover, setRemover] = useState<ReturnType<typeof oQueRemover>>([]);
   const [documento, setDocumento] = useState(documentoDoCadastro ?? "");
   const [link, setLink] = useState<string | null>(null);
-  const centavos = Math.round(Number(valor.replace(",", ".")) * 100);
-  const valorValido = Number.isFinite(centavos) && centavos >= 1;
+  const moedaDoPlano = planos.find((p) => p.id === assinatura?.plano_id)?.moeda ?? MOEDA_PADRAO;
+  const centavos = lerCampoDeMoeda(valor, moedaDoPlano, idioma);
+  const valorValido = centavos !== null && centavos >= 1;
   const documentoNormalizado = documentoDoPagador(documento);
   const documentoErrado = documento.trim() !== "" && documentoNormalizado === null;
   const base = `/api/v1/admin/tenants/${orgId}/assinatura`;
@@ -350,6 +356,7 @@ export function CardDeCobranca({
                 value={valor}
                 onChange={(e) => setValor(e.target.value)}
               />
+              <LeituraDoValor texto={valor} moeda={moedaDoPlano} />
             </div>
             <div className="space-y-1">
               <Label htmlFor="dia-do-pagamento">{t("Dia do pagamento")}</Label>
