@@ -1414,7 +1414,8 @@ export async function runAutomationForEvent(
         results.splice(indice, 0, {
           type: rule.actions[indice]!.type,
           status: "skipped",
-          detail: { reason: ESPERA_DO_TETO.reason },
+          // Written out so the guard of stop reasons can charge it a sentence.
+          detail: { reason: "daily_limit" },
         });
       }
       retidas.delete(rule.id);
