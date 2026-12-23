@@ -257,14 +257,7 @@ begin
       v_differ := v_differ || format('%s (won %s, now %s %s)', r.id,
         coalesce(to_char(r.won_value / 100.0, 'FM999999999990.00'), '-'),
         coalesce(to_char(v_after.value_cents / 100.0, 'FM999999999990.00'), '-'), v_after.currency);
-      v_notice := v_notice || jsonb_build_object('org', r.organization_id, 'line',
-        r.title || ': ' || public.fn_repair_text(r.organization_id, 'won_value') || ' '
-          || coalesce(to_char(r.won_value / 100.0, 'FM999999999990.00')
-               || ' (' || public.fn_repair_text(r.organization_id, 'currency_unknown') || ')',
-               public.fn_repair_text(r.organization_id, 'no_value'))
-          || '; ' || public.fn_repair_text(r.organization_id, 'current_value') || ' '
-          || coalesce(to_char(v_after.value_cents / 100.0, 'FM999999999990.00') || ' ' || v_after.currency,
-               public.fn_repair_text(r.organization_id, 'no_value')));
+      v_notice := v_notice || jsonb_build_object('org', r.organization_id, 'lead', r.id);
     end if;
     update public.event_log set status = 'done', updated_at = now()
      where organization_id = r.organization_id and payload->>'lead_id' = r.id::text
@@ -276,11 +269,27 @@ begin
     raise warning '9813: value differs from the value won, please check: %', array_to_string(v_differ, ', ');
   end if;
   -- In the app, for whoever administers each company: it stays until someone closes it.
-  insert into public.agent_inbox_items (organization_id, kind, severity, title, body, ref_kind)
-  select (item ->> 'org')::uuid, 'other', 'warn',
-         public.fn_repair_text((item ->> 'org')::uuid, 'differs_title'),
-         string_agg(item ->> 'line', E'\n' order by item ->> 'line'), 'money_repair'
-    from jsonb_array_elements(v_notice) item
-   group by item ->> 'org';
+  -- Only ids in `negocios` (at most 200 each, what the Central reads): titles carry people's names,
+  -- and this text would keep them after an erasure.
+  insert into public.agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, negocios)
+  select org, 'other', 'warn', public.fn_repair_text(org, 'differs_title'),
+         public.fn_repair_text(org, 'differs_body'), 'money_repair',
+         jsonb_agg(jsonb_build_object('id', lead) order by lead)
+    from (select (item ->> 'org')::uuid as org, item ->> 'lead' as lead,
+                 (row_number() over (partition by item ->> 'org' order by item ->> 'lead') - 1) / 200 as part
+            from jsonb_array_elements(v_notice) item) n
+   group by org, part;
+  -- A notice written with titles by an earlier build of this repair is rewritten the same way.
+  update public.agent_inbox_items i
+     set body = public.fn_repair_text(i.organization_id, 'differs_body'),
+         negocios = coalesce((
+           select jsonb_agg(jsonb_build_object('id', x.lead_id))
+             from (select distinct a.lead_id from public.crm_lead_activities a
+                    where a.organization_id = i.organization_id and a.type = 'data_repaired'
+                      and a.payload->>'repair' = 'sale_restored'
+                      and a.reason like '%' || public.fn_repair_text(i.organization_id, 'won_value') || ': %'
+                    limit 200) x), '[]'::jsonb)
+   where i.ref_kind = 'money_repair' and i.negocios = '[]'::jsonb
+     and i.body is distinct from public.fn_repair_text(i.organization_id, 'differs_body');
 end
 $repair$;

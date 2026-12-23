@@ -776,7 +776,7 @@ export function InboxFilters({
                 `DropdownMenuCheckboxItem` marca e NÃO fecha, que é a
                 diferença entre um filtro de duas etiquetas e um formulário.
 
-                O gatilho continua com `aria-label="Filtrar por tag"` e a MESMA
+                O nome do gatilho termina em "Filtrar por tag" e mantém a MESMA
                 aparência de cápsula, porque quem procura este controle no
                 Inbox (e o teste `inbox-filtro-de-tag-nao-desmonta`, que
                 vigia a desmontagem) não pode ver o filtro mudar de figura.
@@ -789,7 +789,12 @@ export function InboxFilters({
                     "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                     etiquetas.length > 0 && "border-accent bg-accent-soft text-accent",
                   )}
-                  aria-label={t("Filtrar por tag")}
+                  // Label in name (WCAG 2.5.3): what the button shows, then what it does.
+                  aria-label={`${
+                    etiquetas.length === 0
+                      ? t("Todas as tags")
+                      : `${etiquetas[0]}${etiquetas.length > 1 ? ` +${etiquetas.length - 1}` : ""}`
+                  }, ${t("Filtrar por tag")}`}
                 >
                   {etiquetas.length > 0 ? (
                     <span className="inline-flex items-center gap-1">

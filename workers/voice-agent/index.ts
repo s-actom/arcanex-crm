@@ -74,7 +74,7 @@ import { publicarLigacaoPerdida } from "@/lib/voip/evento-de-ligacao-perdida";
 import { destinoProprio } from "./destino-da-voz";
 import { playAndHangUp, segurarLinha } from "./linha-viva";
 import { linhaDaLigacao } from "./uso-da-sessao";
-import { errorSummary } from "@/lib/voip/error-summary";
+import { errorSummary } from "@/lib/error-summary";
 import {
   failurePhrase,
   handOverFailedCall,
@@ -142,7 +142,12 @@ interface IncomingCall {
   written: boolean;
   /** Given up, the caller gets the notice: an attempt still on its way must not make it ring. */
   abandoned: boolean;
+  /** The caller hung up with the row still on its way: it is closed as soon as it is written. */
+  hungUp: boolean;
 }
+
+/** The incoming calls whose row is on its way to the database. */
+const registering = new Map<string, IncomingCall>();
 
 /**
  * Exportada para o teste do fio (`fio-recusa-bloqueado.test.ts`) provar que
@@ -160,11 +165,14 @@ export async function handleStasisStart(event: AriEvent) {
     receivedAt: new Date().toISOString(),
     written: false,
     abandoned: false,
+    hungUp: false,
   };
   const { audioSocketUuid } = incoming;
+  registering.set(audioSocketUuid, incoming);
+  const registered = registerIncomingCall(incoming).finally(() => registering.delete(audioSocketUuid));
   let call: FailedCall | null | undefined;
   try {
-    call = await withDeadline(registerIncomingCall(incoming), RINGING_DEADLINE_MS);
+    call = await withDeadline(registered, RINGING_DEADLINE_MS);
   } catch (err) {
     console.error(`[voice-agent] registro da chamada de entrada incompleto: ${errorSummary(err)}`);
     // Hanging up here is a cut without a word. The line goes on to the AudioSocket, which plays the
@@ -318,6 +326,7 @@ async function registerIncomingCall(incoming: IncomingCall, { failed = false } =
     throw error ?? new Error("falha ao criar voice_calls pra chamada de entrada");
   }
   incoming.written = true;
+  if (incoming.hungUp) void closeUnanswered(channel.id);
 
   // A ligação é uma demanda nova, igual a uma mensagem de WhatsApp: sem isto,
   // quem liga e não é atendido fica de fora do funil e do radar de risco (os
@@ -419,16 +428,20 @@ async function finalizeAudioSocketCall(uuid: string) {
   // calcula na mão a partir do answered_at que a gente mesmo gravou.
   const durationMs = endedAt.getTime() - new Date(call.answeredAt).getTime();
 
-  await supabaseAdmin
-    .from("voice_calls")
-    .update({
-      status: "ended",
-      end_reason: call.failed ? "failed" : "user_ended",
-      ended_at: endedAt.toISOString(),
-      duration_ms: durationMs,
-      transcript: call.transcript,
-    })
-    .eq("id", call.callRowId);
+  // Nothing else closes an answered call: `recover-stuck-calls` does not touch `connected`.
+  const closed = untilWritten(call.callRowId, async () => {
+    const { error } = await supabaseAdmin
+      .from("voice_calls")
+      .update({
+        status: "ended",
+        end_reason: call.failed ? "failed" : "user_ended",
+        ended_at: endedAt.toISOString(),
+        duration_ms: durationMs,
+        transcript: call.transcript,
+      })
+      .eq("id", call.callRowId);
+    if (error) throw error;
+  });
 
   // ─── O uso da sessão vai para `llm_calls` ───────────────────────────────
   //
@@ -461,6 +474,7 @@ async function finalizeAudioSocketCall(uuid: string) {
     saida_texto: sessao.uso.saidaTexto,
     duracao_ms: durationMs,
   });
+  await closed;
 }
 
 /**
@@ -805,7 +819,8 @@ async function prepararAtendimento(
     // encerrado: se ele pegou, a linha ficou `connected` sem ponte, e nada mais
     // a fecharia (o ChannelDestroyed só casa `ringing`; o recover-stuck-calls
     // não toca em `connected`).
-    if (atendida && atendida.length > 0) await desfazerAtendimentoSemPonte(callRow);
+    // An error does not say it did not: the answer may have been lost after the write.
+    if (claimErr || (atendida && atendida.length > 0)) await untilWritten(callRow.id, () => desfazerAtendimentoSemPonte(callRow));
     return null;
   }
   if (claimErr) {
@@ -836,6 +851,9 @@ async function prepararAtendimento(
  * update casou a linha. `publicarLigacaoPerdida` é um INSERT sem chave única;
  * publicar sem conferir o casamento abriria o evento em dobro quando outro
  * caminho já fechou a linha.
+ *
+ * Throws when the database refuses it: whoever calls repeats it (`untilWritten`), because nothing else
+ * would close the call.
  */
 async function desfazerAtendimentoSemPonte(callRow: Record<string, unknown>) {
   const { data: desfeita, error } = await supabaseAdmin
@@ -852,10 +870,7 @@ async function desfazerAtendimentoSemPonte(callRow: Record<string, unknown>) {
     .eq("id", callRow.id as string)
     .eq("status", "connected")
     .select("id");
-  if (error) {
-    console.error(`[audiosocket] falha ao desfazer o atendimento da chamada ${callRow.id} depois do prazo: ${errorSummary(error)}`);
-    return;
-  }
+  if (error) throw error;
   if (!desfeita || desfeita.length === 0) return;
   console.info(`[audiosocket] chamada ${callRow.id} marcada sem resposta (prazo do banco ao atender)`);
 
@@ -939,7 +954,17 @@ export async function handleChannelDestroyed(event: AriEvent) {
   if (!channelId) return;
   // The caller gave up before the line got here: the mark does not wait for another call.
   unregisteredLines.delete(uuidDoAudioSocketDeEntrada(channelId));
+  const incoming = registering.get(uuidDoAudioSocketDeEntrada(channelId));
+  if (incoming) incoming.hungUp = true;
+  await closeUnanswered(channelId, event.cause_txt);
+}
 
+/** Closes the call of a channel that is gone, if it was still ringing. Repeated until the database answers. */
+function closeUnanswered(channelId: string, cause?: string): Promise<void> {
+  return untilWritten(channelId, () => encerrarSemResposta(channelId, cause));
+}
+
+async function encerrarSemResposta(channelId: string, cause?: string) {
   // As colunas vêm no `select` do UPDATE porque é este o único ponto que sabe
   // que a recebida morreu TOCANDO: quem publica o `voice_call.missed` precisa do
   // contato, do telefone e da organização, e uma segunda leitura abriria a
@@ -952,14 +977,11 @@ export async function handleChannelDestroyed(event: AriEvent) {
     .select("id, organization_id, direction, contact_id, peer_phone")
     .maybeSingle();
 
-  if (error) {
-    console.error(`[voice-agent] falha ao marcar timeout pro canal ${channelId}: ${errorSummary(error)}`);
-    return;
-  }
+  if (error) throw error;
   if (!data) return;
 
   console.info(
-    `[voice-agent] chamada ${data.id} marcada sem resposta (${event.cause_txt ?? "motivo desconhecido"})`,
+    `[voice-agent] chamada ${data.id} marcada sem resposta (${cause ?? "motivo desconhecido"})`,
   );
 
   // SÓ A RECEBIDA É "PERDIDA" (#4365): quem ligou e não foi atendido é quem

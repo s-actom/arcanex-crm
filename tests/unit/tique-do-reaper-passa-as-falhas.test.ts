@@ -44,10 +44,17 @@ describe("reaper tick", () => {
     expect(mocks.passar).toHaveBeenCalledWith(pool, log);
   });
 
+  it("every job the worker runs is closed when it ends", () => {
+    const main = readFileSync("workers/agent-worker/main.ts", "utf8");
+    const corrida = main.slice(main.indexOf("const runJob = async"), main.indexOf("const workerLoop"));
+    expect(corrida.replace(/\s+/g, " ")).toMatch(/await executarJob\(job\);.*await fecharTurno\(pool, job\.id, log\);/);
+  });
+
   it("is what the worker runs on the reaper interval, after sweeping once at boot", () => {
     const main = readFileSync("workers/agent-worker/main.ts", "utf8");
     const intervalo = main.slice(main.indexOf("const reaperTimer = setInterval("), main.indexOf("const holdsTimer"));
     expect(intervalo).toContain("void tiqueDoReaper(pool, env.QUEUE_VISIBILITY_TIMEOUT_MS, log);");
-    expect(main.slice(0, main.indexOf("const reaperTimer"))).toContain("await passarFalhasDaIaParaPessoa(pool, log);");
+    // Not awaited: a backlog after an outage must not delay the start of the worker.
+    expect(main.slice(0, main.indexOf("const reaperTimer"))).toContain("void passarFalhasDaIaParaPessoa(pool, log);");
   });
 });

@@ -11855,5 +11855,8 @@
   "Ligar o mapa envia o seu endereço IP e a zona procurada ao OpenStreetMap.": "Haritayı açmak IP adresinizi ve aradığınız bölgeyi OpenStreetMap'e gönderir.",
   "{intervalo} de {total}": "{total} içinden {intervalo}",
   "Selecionar os {total} contatos à vista": "Ekrandaki {total} kişiyi seç",
-  "Selecionar o 1 contato à vista": "Ekrandaki 1 kişiyi seç"
+  "Selecionar o 1 contato à vista": "Ekrandaki 1 kişiyi seç",
+  "A automação não moveu o negócio: o estado em que ele está não permite esta mudança. Uma venda ganha só sai por uma etapa de perda com motivo, e nunca por uma regra de prazo. Nada mudou.": "Otomasyon fırsatı taşımadı: mevcut durumu bu değişikliğe izin vermiyor. Kazanılmış bir satış yalnızca nedeni belirtilen bir kayıp aşamasıyla çıkar, süre kuralıyla asla. Hiçbir şey değişmedi.",
+  "A venda estava ganha e passou a perdida, com o motivo escolhido na automação: saiu da receita.": "Satış kazanılmıştı ve otomasyonda seçilen nedenle kaybedildiye geçti: gelirden çıktı.",
+  "Abrir funis": "Satış hunilerini aç"
 }

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import pg from "pg";
 
 import {
@@ -176,22 +176,35 @@ describe("o aviso na Central", () => {
 });
 
 describe("a conversa já foi respondida enquanto a IA esperava?", () => {
-  const job = { kind: "inbound_turn" as const, organization_id: ORG, payload: { conversation_id: CONVERSA } };
+  // Read from the messages, not from the conversation's "last outbound": our own notices move that
+  // column too, and a notice answers nothing.
+  let job: Parameters<typeof jaNaoHaOQueResponder>[1];
+  const diz = (direction: "inbound" | "outbound", body: string, sentVia: string, metadata: object, minutos: number) =>
+    pool.query(
+      `insert into messages (organization_id, conversation_id, channel_session_id, contact_id, type, direction, status, body, sent_via, metadata, created_at)
+       values ($1,$2,$3,$4,'text',$5,'delivered',$6,$7,$8, now() - $9 * interval '1 minute')`,
+      [ORG, CONVERSA, SESSAO, CONTATO, direction, body, sentVia, JSON.stringify(metadata), minutos],
+    );
+  beforeEach(async () => {
+    await pool.query("delete from messages where organization_id = $1", [ORG]);
+    await diz("inbound", "Quanto custa o plano anual?", "external_device", {}, 10);
+    job = (await enqueueJob(pool, ORG, { kind: "inbound_turn", leadId: CONTATO, payload: { conversation_id: CONVERSA } })).job;
+  });
 
   it("a última palavra é do cliente → ainda há o que responder", async () => {
-    await pool.query(
-      "update conversations set last_inbound_at = now(), last_outbound_at = now() - interval '5 minutes' where id = $1",
-      [CONVERSA],
-    );
     expect(await jaNaoHaOQueResponder(pool, job)).toBe(false);
   });
 
-  it("alguém do nosso lado falou depois → não há o que responder", async () => {
-    await pool.query(
-      "update conversations set last_inbound_at = now() - interval '5 minutes', last_outbound_at = now() where id = $1",
-      [CONVERSA],
-    );
+  it("uma pessoa respondeu depois → não há o que responder", async () => {
+    await diz("outbound", "São cem euros por ano.", "user", {}, 5);
     expect(await jaNaoHaOQueResponder(pool, job)).toBe(true);
+  });
+
+  it("o nosso aviso de atraso, e o «ok, obrigado» a ele, não apagam a pergunta", async () => {
+    await diz("outbound", "O seu pedido ficou registado.", "ai", { aviso_de_escalacao: true }, 5);
+    expect(await jaNaoHaOQueResponder(pool, job)).toBe(false);
+    await diz("inbound", "ok, obrigado", "external_device", {}, 2);
+    expect(await jaNaoHaOQueResponder(pool, job)).toBe(false);
   });
 
   it("a conversa de outra organização não responde por esta", async () => {

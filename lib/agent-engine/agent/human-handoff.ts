@@ -564,6 +564,8 @@ export async function performHumanHandoff(
       casoId?: string | null;
       /** O idioma da ORGANIZAÇÃO, quando o chamador já o tem. Default: pt-BR. */
       idioma?: Idioma;
+      /** The row was written by an attempt that died before the notice. */
+      jaRegistrada?: boolean;
     };
     /**
      * O desfecho do aviso que o chamador mandou ao lead ANTES desta passagem
@@ -682,7 +684,7 @@ export async function performHumanHandoff(
   //
   // Dentro do guard de fronteira como os quatro efeitos acima: escrita fora dele
   // pode gravar sobre um atendimento que já trocou de mãos.
-  if (opts.passagem !== undefined) {
+  if (opts.passagem !== undefined && !opts.passagem.jaRegistrada) {
     await guardServiceEffect();
     const gravou = await registrarPassagem(db, {
       organizationId: ids.tenantId,

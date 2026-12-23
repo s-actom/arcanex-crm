@@ -19,22 +19,23 @@ const job = {
   id: "job-1", organization_id: "org-1", contact_id: "contact-1", kind: "inbound_turn",
   payload: { conversation_id: "conv-1" },
 };
-const conversa = {
-  status: "ai_handling", assigned_to_user_id: null, silenciada: false, force_human: false, respondida: false,
+/** What the one reading of the facts returns: a question, nobody on it, nothing sent. */
+const fatos = {
+  proibido: false, com_pessoa: false, pendentes: [{ type: "text", body: "Quanto custa?" }], ditas: [],
+  outro_turno: false, rascunho: false, assistido: false, fora: false, correcoes: 0, tipo: "inbound_turn", este_respondeu: false,
 };
 
-/** Queue plus one conversation; the "done" mark behaves like the real column. */
+/** Queue plus one conversation; the mark of a turn still to close behaves like the real column. */
 function banco(estado: Record<string, unknown> = {}, jobs = [job]) {
-  const feitos = new Set<string>();
+  const fechados = new Set<string>();
   const query = vi.fn(async (sql: string, v: unknown[] = []) => {
     if (sql.includes("pg_try_advisory_lock")) return { rows: [{ ok: true }] };
     // The claim that keeps one handover per conversation at a time.
     if (sql.includes("'{passagem_por_falha}'")) return { rows: [], rowCount: 1 };
-    if (sql.includes("where status = 'dead'")) return { rows: jobs.filter((j) => !feitos.has(j.id)) };
-    if (sql.startsWith("update job_queue") && String(v[2]).includes('"handoff_por_falha"')) feitos.add(v[1] as string);
-    // "Answered" is its own query since it has to look at which job sent what.
-    if (sql.includes("as respondida")) return { rows: [{ respondida: estado.respondida === true }] };
-    if (sql.includes("from conversations")) return { rows: [{ ...conversa, ...estado }] };
+    if (sql.includes("select id from job_queue")) return { rows: jobs.filter((j) => !fechados.has(j.id)) };
+    if (sql.includes("returning id, organization_id, contact_id, kind, status, last_error, payload")) return { rows: [{ ...job, status: "dead" }] };
+    if (sql.includes("(payload - 'fecho_pendente'")) fechados.add(v[0] as string);
+    if (sql.includes("as com_pessoa")) return { rows: [{ ...fatos, ...estado }] };
     return { rows: [] };
   });
   return { query, connect: async () => ({ query, release: () => undefined }) } as never;
@@ -56,10 +57,9 @@ describe("dead turn", () => {
   });
 
   it.each([
-    ["already with a person", { assigned_to_user_id: "user-1" }],
-    ["already handed over", { silenciada: true }],
-    ["closed", { status: "resolved" }],
-    ["already answered", { respondida: true }],
+    ["already with a person, handed over or closed", { com_pessoa: true }],
+    ["already answered", { pendentes: null }],
+    ["one we may not write to", { proibido: true }],
   ])("does nothing when the conversation is %s", async (_nome, estado) => {
     await passarFalhasDaIaParaPessoa(banco(estado), log);
     expect(mocks.handoff).not.toHaveBeenCalled();

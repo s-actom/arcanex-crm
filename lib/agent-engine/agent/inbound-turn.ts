@@ -108,7 +108,6 @@ import type { ProviderRegistry } from '../edge/llm/providers';
 import { HANDOFF_REASON_ORCAMENTO } from '../edge/llm/orcamento';
 import { bindingOuNulo } from '../edge/llm/binding-do-ponto';
 import { applyLeadStateUpdateAndMirror } from './lead-state-operation';
-import { insertInboxItem } from '../db/repository';
 import { criarConferidorDeAfirmacoes } from '@/lib/ai/decisao/afirmacao-de-fato';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { moverLeadParaEtapaDeHandoff } from '@/lib/leads/handoff-stage-move';
@@ -367,6 +366,8 @@ import {
   DECISAO_EXPLICITA_DA_CORRECAO,
   PASSOS_DA_CORRECAO,
   criarEncerramentoSemResposta,
+  CAMPO_AINDA_FALTA_RESPONDER,
+  correcaoAoVivo,
   correcaoTerminouSemDecisao,
   turnoMudoPedeCorrecao,
 } from './turno-mudo';
@@ -424,7 +425,9 @@ import { vetoReason } from '@/lib/leads/veto-activity';
 import { corposEnviadosDesdeUltimaInbound } from './memoria-envio';
 import { emitAgentActivityForContact } from '@/lib/leads/agent-activity';
 import { aplicaDestinoDaIntencao, funisDeProdutoDoRoteador } from './destino-da-intencao';
-import { nadaAResponder, TITULOS_DO_TURNO_MUDO, passarConversaPorFalha } from './passagem-por-falha';
+import { soPedeParaEsperar } from './cortesia';
+import { carimbarForaPorConfiguracao, precisaDePessoa, reservarCorrecao } from './fecho-do-turno';
+import { passarConversaPorFalha } from './passagem-por-falha';
 import {
   JAILBREAK_ESCALATION_LEVEL,
   classifyJailbreak,
@@ -1301,6 +1304,8 @@ interface ContextoDaEscoltaDaIa {
     motivo: AvisoDeEscalacaoOpts['motivo'],
     opcoes?: { semTetoDeRespostas: boolean },
   ) => Promise<DesfechoDoAviso>;
+  /** False when nobody is waiting for an answer, or when we may not write to them. Absent: always hand over. */
+  precisaDePessoa?: () => Promise<boolean>;
   log: Logger;
 }
 
@@ -1329,6 +1334,10 @@ async function abrirHandoffDaIa(
   ctx: ContextoDaEscoltaDaIa,
   causa: CausaDoHandoffDaIa,
 ): Promise<{ avisado: boolean }> {
+  if (ctx.precisaDePessoa && !(await ctx.precisaDePessoa())) {
+    ctx.log.info('sem resposta em falta — a queda da IA não chama ninguém', { motivo: causa.motivoCodigo });
+    return { avisado: false };
+  }
   const doCheckpoint = await ctx.briefingDoCheckpoint();
   // O try/catch NÃO é defesa contra o emissor de hoje (`avisarLeadLendoOContato`
   // já promete não lançar) — é contra a dependência que a ordem cria. Sem ele,
@@ -2496,8 +2505,11 @@ export interface AgentTurnInput {
     desfecho: DesfechoDoTurno;
     /** Filled once the turn owes the customer a reply; read when it ends (`passagem-por-falha.ts`). */
     resposta?: {
-      enviadas: () => number;
+      /** Something reached the customer, and it did not only ask them to wait. */
+      respondeu: () => boolean;
       dispensada: () => boolean;
+      /** Why the turn ended without an answer, for the team's notice. */
+      detalhe: () => string | null;
       canalRecusou: () => boolean;
       /** The conversation's reply limit refused the send. */
       porLimite: () => boolean;
@@ -2966,8 +2978,15 @@ export async function runAgentTurn(
     // reserva (#3371). Os erros são tipos distintos, então a ordem entre elas não
     // muda o desfecho — e o turno INTEIRO fica coberto pelas duas, inclusive as
     // chamadas auxiliares que correm antes do modelo principal.
+    const alvoDoFecho = {
+      organizationId: job.organization_id,
+      contactId: leadIdDoJob,
+      conversationId: input.conversationId,
+      jobId: job.id,
+    };
     const escoltaDoTurno: ContextoDaEscoltaDaIa = {
       pool,
+      precisaDePessoa: () => precisaDePessoa(pool, alvoDoFecho),
       tenantId: job.organization_id,
       leadId: leadIdDoJob,
       conversationId: input.conversationId,
@@ -3018,12 +3037,14 @@ export async function runAgentTurn(
         executarTurnoDoAgente(deps, job, pool, ctx, input),
       ),
     );
-    // The one place where a finished turn that reached nobody gets a person (A11).
+    // A finished turn that answered nothing gets a person here, while its own sender can still warn
+    // the customer. What is left open closes in the worker, from the database (`fecharTurno`).
     const resposta = input.tracoDoTurno?.resposta;
-    if (resposta && eTurnoDeResposta(job) && resposta.enviadas() === 0 && !resposta.dispensada()) {
+    if (resposta && eTurnoDeResposta(job) && !resposta.respondeu() && !resposta.dispensada()) {
+      const detalhe = resposta.detalhe();
       await passarConversaPorFalha(
         pool,
-        { organizationId: job.organization_id, contactId: leadIdDoJob, conversationId: input.conversationId },
+        alvoDoFecho,
         logDaEscolta,
         {
           causa: resposta.canalRecusou()
@@ -3031,8 +3052,7 @@ export async function runAgentTurn(
             : resposta.porLimite()
               ? 'teto_de_respostas'
               : 'sem_resposta',
-          jobId: job.id,
-          casoCobre: job.kind === 'inbound_turn',
+          ...(detalhe ? { detalhe } : {}),
           // Same sender, gates and language as every other handover of a live turn.
           avisarNoTurno: () => escoltaDoTurno.avisarLead('outro', { semTetoDeRespostas: true }),
         },
@@ -4255,8 +4275,13 @@ async function executarTurnoDoAgente(
     };
     if (await passarQuemPediuPessoa(turnoNoPortao, pedidos)) return;
     if (await passarQuemPediuParaParar(turnoNoPortao, pedidos)) return;
-    if (foraDoPublico(turnoNoPortao, routed)) return;
-    if (await foraDoFiltroDePalavraChave(turnoNoPortao, { inboundsPendentes, mensagemDoJob })) return;
+    if (
+      foraDoPublico(turnoNoPortao, routed) ||
+      (await foraDoFiltroDePalavraChave(turnoNoPortao, { inboundsPendentes, mensagemDoJob }))
+    ) {
+      await carimbarForaPorConfiguracao(pool, liveJob());
+      return;
+    }
     await adiarForaDoHorario(turnoNoPortao, deps);
     await adiarPeloIntervaloMinimo(turnoNoPortao);
   }
@@ -5003,16 +5028,24 @@ async function executarTurnoDoAgente(
   // Daqui em diante nada mais sai neste turno: cada nova tentativa seria outro
   // balão vermelho na conversa, com o mesmo destino.
   let falhaPermanenteNoTurno = false;
-  // The routing question is sent outside `outcomes`; a deliberate, declared silence is not a failure.
+  // The routing question is sent outside `outcomes`.
   let roteiroEnviou = false;
-  let silencioEscolhido = false;
+  // The last message that left only asked the customer to wait: the answer is still owed.
+  let ultimaSoEspera = false;
+  let detalheDoTurnoMudo: string | null = null;
+  const alvoDoFecho = () => ({
+    organizationId: tenantId,
+    contactId: leadId,
+    conversationId: input.conversationId,
+    jobId: liveJob().id,
+  });
+  const semResposta = (): boolean =>
+    ultimaSoEspera || !outcomes.some((o) => o.kind === 'sent' || o.kind === 'already_sent' || o.kind === 'queued');
   if (!preview && input.tracoDoTurno !== undefined) {
     input.tracoDoTurno.resposta = {
-      enviadas: () =>
-        outcomes.filter((o) => o.kind === 'sent' || o.kind === 'already_sent' || o.kind === 'queued').length +
-        (roteiroEnviou ? 1 : 0),
-      dispensada: () =>
-        vetoQueCala || turnoDescartado || passouParaAEquipe || capDeEnvioAtingido() || silencioEscolhido,
+      respondeu: () => roteiroEnviou || !semResposta(),
+      dispensada: () => vetoQueCala || turnoDescartado || passouParaAEquipe || capDeEnvioAtingido(),
+      detalhe: () => detalheDoTurnoMudo,
       canalRecusou: () => falhaPermanenteNoTurno,
       porLimite: () => vetoPeloLimite,
     };
@@ -5402,6 +5435,7 @@ async function executarTurnoDoAgente(
             if (await pessoaAssumiuDuranteOTurno()) return ENVIO_ABORTADO_PELA_PESSOA;
             pararDigitando(); // a mensagem sai agora; renovar depois dela mentiria
             seq += 1;
+            ultimaSoEspera = false;
             return liveChannel().send({
               tenantId,
               leadId,
@@ -5585,11 +5619,18 @@ async function executarTurnoDoAgente(
         // #4228: no modo `agente_decide` é o modelo que pede a nota de voz,
         // envio a envio. Nos outros modos o campo nem chega ao modelo.
         falar,
+        ...soDaProducao
       }) => {
         const numeroDaCandidata = ++tentativasDeEnvio;
         // Recusa definitiva já neste turno: nem chama a cadeia (ver a declaração da flag).
         if (falhaPermanenteNoTurno) return { ok: false, error: ERRO_DA_FALHA_PERMANENTE };
         if (turnoDescartado) return erroDoTurnoDescartado();
+        // One physical message at a time: the last one says whether the customer has their answer.
+        const marcaDoEnvio = (texto: string): { marca?: 'so_espera' } => {
+          ultimaSoEspera =
+            (soDaProducao as { ainda_falta_responder?: boolean }).ainda_falta_responder === true || soPedeParaEsperar(texto);
+          return ultimaSoEspera ? { marca: 'so_espera' } : {};
+        };
         // ─── A CITAÇÃO (#4880, ponto 2) ──────────────────────────────────────
         // Resolvida AQUI, antes da cadeia e fora do lock do número (a leitura é
         // banco, não canal). Nada de envio é reimplementado: o id da linha
@@ -6041,6 +6082,7 @@ async function executarTurnoDoAgente(
                 // hash de idempotência do ledger (ver o comentário de
                 // `SendMessageInput.voz` em send-message.ts).
                 body: falado,
+                ...marcaDoEnvio(texto),
                 // #4880 (ponto 2) — a nota de voz é a primeira (e única)
                 // mensagem física deste envio quando o turno fala: ela leva o
                 // fio da citação, como o texto levaria.
@@ -6297,6 +6339,7 @@ async function executarTurnoDoAgente(
                   conversationId: input.conversationId,
                   body: corpo,
                   ...(media ? { media } : {}),
+                  ...marcaDoEnvio(media ? '' : corpo),
                   // #4880 (ponto 2) — só a PRIMEIRA bolha do envio leva a
                   // citação: um `send_message` fatiado em três não precisa de
                   // três fios apontando para a mesma mensagem. `seq` já avançou
@@ -7262,6 +7305,7 @@ async function executarTurnoDoAgente(
       inputSchema: AGENT_TOOL_DEFS.send_message.inputSchema.extend({
         ...(vozParaEsteTurno?.agenteDecide === true ? CAMPO_FALAR : {}),
         ...(modoDaParada !== 'off' && paradaElegivel ? CAMPO_ENCERRA_TURNO : {}),
+        ...(paradaElegivel ? CAMPO_AINDA_FALTA_RESPONDER : {}),
       }),
     };
   }
@@ -8410,10 +8454,12 @@ async function executarTurnoDoAgente(
             tentativasDeEnvio,
             vetoIrrevogavel,
             enviadas: outcomes.length,
+            soEspera: ultimaSoEspera,
             turnoDescartado,
             passouParaAEquipe,
             capDeEnvio: capDeEnvioAtingido(),
-          });
+          }) &&
+          (await reservarCorrecao(pool, alvoDoFecho()));
     if (correcaoDoTurnoMudoPedida) {
       runLog.warn('turno terminou sem mensagem ao cliente — pedindo UMA correção', {
         // `liveJob()` LANÇA na prévia (`preview_operational_job_forbidden`, #2996):
@@ -8425,23 +8471,19 @@ async function executarTurnoDoAgente(
         role: 'user',
         content: pedidoHumano
           ? `${INSTRUCAO_DO_PEDIDO_HUMANO} ${DECISAO_EXPLICITA_DA_CORRECAO}`
-          : CORRECAO_DO_TURNO_MUDO,
+          : preview
+            ? CORRECAO_DO_TURNO_MUDO
+            : correcaoAoVivo(ultimaSoEspera),
       };
       const tentativasAntesDaCorrecao = tentativasDeEnvio;
       const encerramentoSemResposta = criarEncerramentoSemResposta(
         () => tentativasDeEnvio - tentativasAntesDaCorrecao,
-        async () =>
-          !!preview ||
-          nadaAResponder(
-            pool,
-            { organizationId: tenantId, contactId: leadId, conversationId: input.conversationId },
-            { despedida: true },
-          ),
       );
+      // Only the draft may declare silence: in a live turn the customer is owed an answer.
       const ferramentasDaCorrecao = {
         ...tools,
         ...envolverFerramentasComTraco(
-          { finish_without_reply: encerramentoSemResposta.ferramenta },
+          preview ? { finish_without_reply: encerramentoSemResposta.ferramenta } : {},
           input.tracoDoTurno?.coletor,
         ),
       };
@@ -8528,7 +8570,8 @@ async function executarTurnoDoAgente(
     // são re-avaliados DEPOIS da correção: se nela nasceu handoff/teto/descarte,
     // aquilo é a razão e não há caso. O caso humano abre só com `casesEnabled`
     // ligado (mesma régua dos fail-safes clínico e de promessa; `openCase`
-    // deduplica caso aberto); com casos desligados, vira aviso na Central (#4665).
+    // deduplica caso aberto) e se o cliente ainda espera. Sem caso, a conversa passa
+    // a uma pessoa no fim do turno (`runAgentTurn`), e a causa vai no único aviso (#4665).
     // O bloco não despacha nada (só registra e abre caso) — logo nunca duplica
     // mensagem; `caso.ok` gateia o move do funil — logo nunca duplica caso
     // humano. O retry continua limitado à UMA correção.
@@ -8536,26 +8579,15 @@ async function executarTurnoDoAgente(
     // passar por ferramenta ou envio. Caso e aviso são efeitos do atendimento:
     // o claim/fronteira original precisa continuar válido. A recusa fica fora
     // dos catches best-effort, para o worker descartar o trabalho obsoleto.
-    // A "thank you" left unanswered calls nobody.
-    const soAgradecimento =
-      !preview &&
-      liveJob().kind === 'inbound_turn' &&
-      tentativasDeEnvio === 0 &&
-      (await nadaAResponder(pool, { organizationId: tenantId, contactId: leadId, conversationId: input.conversationId }));
-    silencioEscolhido =
-      soAgradecimento || (silencioDeclarado && tentativasDeEnvio === 0 && !saidaTruncada && !correcaoTruncou);
-    let tituloDoAvisoMudo: string | null = null;
     const silencioSemRazaoLegitima =
       !preview &&
       // Só turno que RESPONDE ao cliente: retomada (followup) cortada não é "cliente sem resposta".
       eTurnoDeResposta(liveJob()) &&
-      outcomes.length === 0 &&
-      seq === 0 &&
+      ((outcomes.length === 0 && seq === 0) || ultimaSoEspera) &&
       !vetoIrrevogavel &&
       !turnoDescartado &&
       !passouParaAEquipe &&
       !capDeEnvioAtingido() &&
-      !soAgradecimento &&
       // A declaração de silêncio não apaga truncamento já observado.
       (!silencioDeclarado || saidaTruncada || correcaoTruncou);
     if (silencioSemRazaoLegitima && (saidaTruncada || correcaoTruncou || correcaoTentouEnviar || tetoNaCorrecao || correcaoSemDesfecho)) {
@@ -8571,7 +8603,7 @@ async function executarTurnoDoAgente(
               : 'correction_no_decision_failed';
       // Doc 556 (18/12): a correção que só escreveu texto não abre caso, não move
       // o lead nem chama a equipe — o "obrigado 👍" do #2938, quando o modelo não
-      // chama `finish_without_reply`. Fica visível só como aviso na Central.
+      // chama `finish_without_reply`.
       const soAvisoNaCentral = desfechoTerminal === 'correction_no_decision_failed';
       runLog.error(`${desfechoTerminal} — sem nenhuma mensagem entregue`, {
         job_id: job?.id ?? null,
@@ -8584,24 +8616,15 @@ async function executarTurnoDoAgente(
         correcao_sem_desfecho: correcaoSemDesfecho,
       });
       // Cases vêm desligados por padrão (`ai_agent_versions.cases_enabled`) — a
-      // mesma régua dos fail-safes clínico e de promessa de caso. Com a feature
-      // desligada a falha vira aviso na Central (abaixo); o caso para o time (e o
+      // mesma régua dos fail-safes clínico e de promessa de caso. O caso para o time (e o
       // move do funil) só acontece com ela ligada e sem caso aberto.
       const haCasoAberto =
         agentConfig?.casesEnabled === true && !soAvisoNaCentral
           ? await hasOpenCaseForContact(pool, tenantId, input.conversationId)
           : false;
-      // O texto do caso é também o do aviso na Central (casos desligados, abaixo):
-      // o caso sai em português, como sempre; o aviso, no idioma da organização.
-      const textosDaFalha = (idioma: Idioma) => ({
-        titulo: saidaTruncada
-          ? traduzir(TITULOS_DO_TURNO_MUDO.truncada, idioma)
-          : traduzir(TITULOS_DO_TURNO_MUDO.semCorrecao, idioma),
-        resumo: traduzir(
-          'O cliente ficou sem resposta neste turno: a IA não entregou mensagem nenhuma e a correção automática não recuperou. Atendente precisa retomar a conversa e responder o cliente.',
-          idioma,
-        ),
-        motivo: {
+      // O caso sai em português, como sempre; o aviso da passagem, no idioma da organização.
+      const motivo = (idioma: Idioma): string =>
+        ({
           output_truncated_recovered_failed:
             traduzir('A resposta da IA veio cortada no limite de tamanho, e mensagem cortada não é enviada ao cliente.', idioma),
           correction_truncated_failed:
@@ -8612,18 +8635,31 @@ async function executarTurnoDoAgente(
             traduzir('O turno terminou sem mensagem para o cliente e a correção automática da IA gastou todas as etapas em consultas, sem chegar a responder.', idioma),
           correction_no_decision_failed:
             traduzir('A correção automática terminou sem enviar resposta e sem declarar uma decisão válida de não responder.', idioma),
-        }[desfechoTerminal],
-      });
-      let aberturaDoCasoLancou = false;
-      if (agentConfig?.casesEnabled === true && !soAvisoNaCentral && !estadoDoTurno.openedCaseThisTurn && !haCasoAberto) {
+        })[desfechoTerminal];
+      detalheDoTurnoMudo = motivo(idiomaDaOrg);
+      if (
+        agentConfig?.casesEnabled === true &&
+        !soAvisoNaCentral &&
+        !estadoDoTurno.openedCaseThisTurn &&
+        !haCasoAberto &&
+        (await precisaDePessoa(pool, alvoDoFecho()))
+      ) {
         try {
           const caso = await openCase(
             pool,
             { tenantId, conversationId: input.conversationId, agentId: agentConfig?.agentId ?? null },
             {
-              title: textosDaFalha('pt-BR').titulo,
-              summary: textosDaFalha('pt-BR').resumo,
-              blocker: textosDaFalha('pt-BR').motivo,
+              title: traduzir(
+                saidaTruncada
+                  ? 'Resposta do agente truncada — nenhuma mensagem saiu'
+                  : 'A correção automática da IA também falhou — nenhuma mensagem saiu',
+                'pt-BR',
+              ),
+              summary: traduzir(
+                'O cliente ficou sem resposta neste turno: a IA não entregou mensagem nenhuma e a correção automática não recuperou. Atendente precisa retomar a conversa e responder o cliente.',
+                'pt-BR',
+              ),
+              blocker: motivo('pt-BR'),
               kind: 'problema',
               source: 'guardrail_autofallback',
               contextSnapshot: buildCaseContextSnapshot(),
@@ -8641,40 +8677,9 @@ async function executarTurnoDoAgente(
             });
           }
         } catch (err) {
-          // Best-effort: erro do banco não pode mascarar a causa original.
+          // Best-effort: erro do banco não pode mascarar a causa original. #6470: sem o caso,
+          // a conversa passa a uma pessoa como as outras.
           runLog.error(`${desfechoTerminal} — openCase lançou`, {
-            job_id: job?.id ?? null,
-            error: (err instanceof Error ? err.message : String(err)).slice(0, 160),
-          });
-          aberturaDoCasoLancou = true;
-        }
-      }
-      // #6470: o caso que LANÇOU (fronteira do atendimento obsoleta, erro de banco)
-      // cai no mesmo aviso dos casos desligados — sem isto a equipe não fica sabendo.
-      if (agentConfig?.casesEnabled !== true || aberturaDoCasoLancou || soAvisoNaCentral) {
-        // #4665: com casos desligados (o padrão) o log de erro acima era o único
-        // rastro — o cliente sem resposta e ninguém na Central sabendo. O aviso
-        // leva o MESMO texto do caso, no idioma da organização, e aponta para a
-        // conversa; um aberto por conversa e causa (`kind_ref_e_titulo`).
-        const aviso = textosDaFalha(idiomaDaOrg);
-        tituloDoAvisoMudo = aviso.titulo;
-        try {
-          await insertInboxItem(
-            pool,
-            tenantId,
-            {
-              kind: 'other',
-              severity: 'critical',
-              title: aviso.titulo,
-              body: `${aviso.resumo} ${aviso.motivo}`,
-              refKind: 'conversation',
-              refId: input.conversationId,
-            },
-            'kind_ref_e_titulo',
-          );
-        } catch (err) {
-          // Best-effort, como o caso: erro do banco não pode mascarar a causa original.
-          runLog.error(`${desfechoTerminal} — aviso na Central não foi gravado`, {
             job_id: job?.id ?? null,
             error: (err instanceof Error ? err.message : String(err)).slice(0, 160),
           });
@@ -8750,15 +8755,6 @@ async function executarTurnoDoAgente(
             return saiu;
           },
         },
-      );
-    }
-
-    // The script's question went out after all: "no message was sent" would be false.
-    if (roteiroEnviou && tituloDoAvisoMudo !== null) {
-      await pool.query(
-        `update agent_inbox_items set status = 'resolved', resolved_at = now()
-          where organization_id = $1 and kind = 'other' and ref_id = $2 and title = $3 and status = 'open'`,
-        [tenantId, input.conversationId, tituloDoAvisoMudo],
       );
     }
 
