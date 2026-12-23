@@ -6259,7 +6259,7 @@
   "O assistente concluiu que este negócio deveria ir para {etapa}, que no seu funil é uma etapa de ganho. Só uma pessoa fecha um negócio. Ninguém mexeu no card: ele continua onde estava. Se a venda se confirmou, abra o card no funil e marque como ganho; se não, não há nada a fazer.": "助手判断这笔交易应移至 {etapa}，该阶段在您的销售管道中是赢单阶段。只有人员才能结束交易。卡片未被改动，仍停留在原处。如果销售已确认，请在销售管道中打开卡片并标记为赢单；否则无需任何操作。",
   "O assistente acha que um negócio se perdeu — confirme": "助手认为有一笔交易已丢单——请确认",
   "O assistente concluiu que este negócio deveria ir para {etapa}, que no seu funil é uma etapa de perda. Só uma pessoa fecha um negócio. Ninguém mexeu no card: ele continua onde estava. Se o negócio se perdeu mesmo, abra o card no funil, marque como perdido e informe o motivo; se não, não há nada a fazer.": "助手判断这笔交易应移至 {etapa}，该阶段在您的销售管道中是丢单阶段。只有人员才能结束交易。卡片未被改动，仍停留在原处。如果交易确实丢失，请在销售管道中打开卡片，标记为丢单并填写原因；否则无需任何操作。",
-  "O fornecedor anunciou que este modelo de voz deixa de funcionar em {data}. Escolha outro antes disso.": "服务商已宣布该语音模型将于 {data} 停止运行。请在此之前选择其他模型。",
+  "A OpenAI desliga este modelo de voz em {data}. A partir dessa data, na OpenAI, usa-se {substituto} no lugar.": "OpenAI 将于 {data} 停用该语音模型。自该日期起，在 OpenAI 上改用 {substituto}。",
   "Ferramentas novas do atendente": "客服新工具",
   "Cadastrar cliente, vincular outra pessoa ao negócio e enviar arquivo para a conversa. Desligadas, nem a IA nem uma integração as usa.": "登记客户、将其他人关联到商机、向会话上传文件。关闭时，AI 和集成都无法使用。",
   "A IA não conseguiu responder a {nome} — assuma a conversa": "AI 未能回复 {nome}——请接手会话"

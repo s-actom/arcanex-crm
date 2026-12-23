@@ -402,6 +402,23 @@ export function custoDeAudioCents(model: string, segundos: unknown): number | nu
   return (segundos / 60) * usd * 100;
 }
 
+// US$ per million tokens, only transcription models whose token prices are published
+// (pricing page, read 2026-12-23). gpt-transcribe returns token counts but is priced per minute.
+const USD_POR_MILHAO_NA_TRANSCRICAO: ReadonlyMap<string, { audio: number; texto: number; saida: number }> = new Map([
+  ['gpt-4o-transcribe', { audio: 6, texto: 2.5, saida: 10 }],
+  ['gpt-4o-mini-transcribe', { audio: 3, texto: 1.25, saida: 5 }],
+]);
+
+/** Cents for a transcription billed by tokens, or null when the model has no published token price. */
+export function custoDeAudioPorTokensCents(
+  model: string,
+  tokens: { audio: number; texto: number; saida: number },
+): number | null {
+  const p = USD_POR_MILHAO_NA_TRANSCRICAO.get(model);
+  if (!p) return null;
+  return ((tokens.audio * p.audio + tokens.texto * p.texto + tokens.saida * p.saida) / 1_000_000) * 100;
+}
+
 /** A gravação de cache em USD × milhão de tokens: dividida por TTL quando o provedor disse. */
 function custoDaGravacao(p: Preco, usage: TokenUsage, cacheTtl: CacheTtl): number {
   if (p.cacheWrite30m !== undefined && p.cacheWrite12h !== undefined) {

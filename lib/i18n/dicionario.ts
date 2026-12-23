@@ -17710,8 +17710,8 @@ export const DICIONARIO: Traducoes = {
   "Este agente fala pela Realtime API da OpenAI -- o modelo de voz se escolhe na aba Voz, não aqui.": {
     es: "Este agente habla con la Realtime API de OpenAI. El modelo de voz se elige en la pestaña Voz, no aquí.",
   },
-  "O fornecedor anunciou que este modelo de voz deixa de funcionar em {data}. Escolha outro antes disso.": {
-    es: "El proveedor anunció que este modelo de voz deja de funcionar el {data}. Elija otro antes de esa fecha.",
+  "A OpenAI desliga este modelo de voz em {data}. A partir dessa data, na OpenAI, usa-se {substituto} no lugar.": {
+    es: "OpenAI apaga este modelo de voz el {data}. Desde esa fecha, en OpenAI, se usa {substituto} en su lugar.",
   },
   "Ferramentas novas do atendente": {
     es: "Herramientas nuevas del agente de atención",

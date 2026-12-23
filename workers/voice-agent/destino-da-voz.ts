@@ -9,6 +9,9 @@
  * A chave da OpenAI (da organização ou do `.env`) NUNCA vai para o endereço
  * próprio: por isso a chave dele é obrigatória, sem queda para a outra.
  */
+import { modeloEmVigor } from "@/lib/ai/modelos-com-fim";
+import { logger } from "@/lib/logger";
+
 export const REALTIME_DA_OPENAI = "https://api.openai.com/v1";
 
 export interface DestinoProprio {
@@ -69,7 +72,15 @@ export function sessaoDeVoz(
   agente: { modelo: string; apiKey: string },
   proprio: DestinoProprio | null = destinoProprio(),
 ): SessaoDeVoz {
-  const modelo = proprio?.modelo || agente.modelo;
+  // A service of the operator's own is left as configured; on OpenAI a model that has been
+  // switched off is replaced for this call, so the line is still answered.
+  const modelo = proprio ? proprio.modelo || agente.modelo : modeloEmVigor(agente.modelo);
+  if (!proprio && modelo !== agente.modelo) {
+    logger.warn("voice model was shut down by the provider, using its replacement", {
+      configured: agente.modelo,
+      used: modelo,
+    });
+  }
   const base = proprio?.baseUrl ?? new URL(REALTIME_DA_OPENAI);
   const url = new URL(base);
   url.protocol = "wss:";

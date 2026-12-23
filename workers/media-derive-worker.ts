@@ -1502,9 +1502,10 @@ function comCustoRegistrado(
       let texto: string;
       let uso: TokenUsage | null = null;
       let custoInformado: number | null | undefined;
+      let modeloUsado: string | undefined;
       try {
         if (servico.transcribeMedindo) {
-          ({ texto, uso, custoCents: custoInformado } = await servico.transcribeMedindo(audio, mime));
+          ({ texto, uso, custoCents: custoInformado, modelo: modeloUsado } = await servico.transcribeMedindo(audio, mime));
         } else {
           texto = await servico.transcribe(audio, mime);
         }
@@ -1527,7 +1528,7 @@ function comCustoRegistrado(
         const linhaCom = (cost_cents: number | null): ChamadaDeMidia => ({
           purpose: PONTO_TRANSCRICAO_DE_AUDIO,
           provider: ctx.provider,
-          model: ctx.model,
+          model: modeloUsado ?? ctx.model,
           origem_da_escolha: ctx.origem,
           input_tokens: uso?.inputTokens ?? 0,
           output_tokens: uso?.outputTokens ?? 0,

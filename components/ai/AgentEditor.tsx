@@ -35,7 +35,7 @@ import {
   type AgentPatch,
   type GuardrailItem,
 } from "@/lib/ai/guardrails-schema";
-import { fimAnunciado } from "@/lib/ai/modelos-com-fim";
+import { fimAnunciado, substitutoDoModelo } from "@/lib/ai/modelos-com-fim";
 
 interface Props {
   agentId: string;
@@ -388,10 +388,9 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
                 </Select>
                 {fimAnunciado(formState.config.voice_model) && (
                   <p role="alert" className="text-destructive text-sm">
-                    {t("O fornecedor anunciou que este modelo de voz deixa de funcionar em {data}. Escolha outro antes disso.").replace(
-                      "{data}",
-                      fimAnunciado(formState.config.voice_model)!,
-                    )}
+                    {t("A OpenAI desliga este modelo de voz em {data}. A partir dessa data, na OpenAI, usa-se {substituto} no lugar.")
+                      .replace("{data}", fimAnunciado(formState.config.voice_model)!)
+                      .replace("{substituto}", substitutoDoModelo(formState.config.voice_model)!)}
                   </p>
                 )}
               </div>
