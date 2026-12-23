@@ -17,9 +17,10 @@ import type { LgpdRequest, LgpdRequestType, LgpdScope } from "./types";
 export interface CreateLgpdRequestInput {
   organizationId: string;
   requestType: LgpdRequestType;
-  source: "nuvemshop" | "admin_panel" | "api";
+  source: "nuvemshop" | "manual" | "api";
   contactId?: string | null;
   externalCustomerId?: string | null;
+  /** When the application got the request; only the deadline is counted from it. */
   receivedAt: Date;
   /** Number of BR business days for SLA (e.g. 15 for redact, 7 for data export). */
   slaDays: number;
@@ -52,7 +53,8 @@ export async function createLgpdRequest(
       source: input.source,
       contact_id: input.contactId ?? null,
       external_customer_id: input.externalCustomerId ?? null,
-      received_at: input.receivedAt.toISOString(),
+      // Left to the column default (database clock): the redact worker compares it
+      // with `orders.created_at`, which the database stamps (S05).
       due_at: dueAt.toISOString(),
       status: "received",
       request_payload: input.payload ?? {},
