@@ -16,7 +16,9 @@ const mocks = vi.hoisted(() => ({
   paradas: vi.fn(),
   prepare: vi.fn(),
   preparo: vi.fn(),
+  aviso: vi.fn(),
 }));
+vi.mock("@/lib/automation/aviso-de-teto", () => ({ avisarTetoDiario: mocks.aviso }));
 vi.mock("@/app/api/v1/messages/_handler", () => ({ sendMessageHandler: mocks.send }));
 vi.mock("@/lib/audit", () => ({ audit: mocks.audit }));
 vi.mock("@/lib/agent-engine/agent/abordagem-de-formulario", () => ({
@@ -1570,6 +1572,10 @@ describe("the number's daily cap on the cold approach", () => {
     expect(mocks.send).not.toHaveBeenCalled();
     expect(comandos(db)).toContain("rollback");
     expect(comandos(db)).not.toContain("commit");
+    // The team is told why nothing left, and the repeat of this candidate keeps one slot.
+    expect(mocks.aviso).toHaveBeenCalledWith(expect.anything(), id, id);
+    const pedido = db.query.mock.calls.find(([sql]) => String(sql).includes("fn_reservar_envio"));
+    expect(pedido?.[1]).toContain("prospeccao:candidate");
   });
 
   it("with room: takes the slot and sends", async () => {

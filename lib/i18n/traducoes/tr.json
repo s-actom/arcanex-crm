@@ -61,7 +61,7 @@
   " — não publicado": " — yayınlanmadı",
   " — o negócio entrou sem contato": " — fırsat kişi olmadan oluşturuldu",
   "O limite diário de envios do número foi atingido": "Numara günlük gönderim sınırına ulaştı",
-  "Há lembretes e mensagens automáticas que não saíram agora. Se o horário importa, avise o cliente por outro meio. Se o número já é usado há mais tempo do que o CRM sabe, indique a data em Conexões › Proteção de envio, no campo “Este número é usado desde”.": "Bazı hatırlatmalar ve otomatik mesajlar şu an gönderilmedi. Zamanlama önemliyse müşteriye başka yoldan haber verin. Numara CRM'in bildiğinden daha uzun süredir kullanılıyorsa tarihi Bağlantılar › Gönderim koruması bölümündeki “Bu numara şu tarihten beri kullanımda:” alanında belirtin.",
+  "Há lembretes, mensagens automáticas e mensagens agendadas que não saíram agora. Se o horário importa, avise o cliente por outro meio. Se o número já é usado há mais tempo do que o CRM sabe, indique a data em Conexões › Proteção de envio, no campo “Este número é usado desde”.": "Bazı hatırlatmalar, otomatik mesajlar ve zamanlanmış mesajlar şimdi gönderilmedi. Saat önemliyse müşteriye başka bir yoldan haber verin. Numara CRM'in bildiğinden daha uzun süredir kullanılıyorsa tarihi Bağlantılar › Gönderim koruması bölümündeki “Bu numara şu tarihten beri kullanılıyor” alanına girin.",
   "o e-mail já é de outro contato: a ficha foi criada sem ele": "e-posta zaten başka bir kişiye ait: kayıt e-postasız oluşturuldu",
   "Possível pedido para parar de receber mensagens": "Mesaj almayı bırakma talebi olabilir",
   "Os envios automáticos e de campanha para este contato estão suspensos. Leia a conversa: bloqueie o contato ou resolva este aviso para liberar os envios.": "Bu kişiye otomatik ve kampanya gönderimleri durduruldu. Konuşmayı okuyun: kişiyi engelleyin ya da gönderimleri açmak için bu uyarıyı çözün.",
@@ -11855,5 +11855,11 @@
   "{intervalo} de {total}": "{total} içinden {intervalo}",
   "Selecionar os {total} contatos à vista": "Ekrandaki {total} kişiyi seç",
   "Selecionar o 1 contato à vista": "Ekrandaki 1 kişiyi seç",
-  "A espera pelo limite diário não pôde ser gravada.": "Günlük sınır için bekleme kaydedilemedi."
+  "A espera pelo limite diário não pôde ser gravada.": "Günlük sınır için bekleme kaydedilemedi.",
+  "retida pelo limite diário do número: tenta de novo a partir de amanhã, no horário de envio": "numaranın günlük sınırı nedeniyle bekletildi: yarından itibaren gönderim saatlerinde yeniden denenecek",
+  "retida porque o cliente pode ter pedido para não receber: sai depois que alguém resolver o aviso na Central": "müşteri mesaj almak istemediğini belirtmiş olabileceği için bekletildi: biri Central'daki uyarıyı çözünce gönderilir",
+  "retida fora do horário de envio: sai quando o horário abrir": "gönderim saatleri dışında bekletildi: saatler başlayınca gönderilir",
+  "retida porque o número está desconectado: sai quando ele for reconectado": "numara bağlı olmadığı için bekletildi: yeniden bağlanınca gönderilir",
+  "retida porque o número não está entregando: nova tentativa a cada minuto": "numara teslim etmediği için bekletildi: her dakika yeniden deneniyor",
+  "retida porque o anexo ainda não está disponível: nova tentativa a cada minuto": "ek henüz kullanılabilir olmadığı için bekletildi: her dakika yeniden deneniyor"
 }

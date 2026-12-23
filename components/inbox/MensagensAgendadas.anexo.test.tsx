@@ -116,3 +116,11 @@ it("remover o anexo devolve o texto como o único conteúdo exigido", async () =
   // O aviso sai por toast (fora desta árvore); o que a tela garante é que NADA sobe.
   await waitFor(() => expect(apiClient.post).not.toHaveBeenCalled());
 });
+
+it("tells whoever scheduled why a message was held and when it is tried again", async () => {
+  vi.mocked(apiClient.get).mockResolvedValue({
+    data: [{ id: "a", body: "oi", scheduled_at: "2030-01-10T09:00:00Z", status: "agendada", se_desconectado: "esperar", recorrencia: "nenhuma", motivo: "espera_teto_diario", mensagem: null }],
+  });
+  abrirFormulario();
+  expect(await screen.findByText(/retida pelo limite diário do número: tenta de novo a partir de amanhã/)).toBeInTheDocument();
+});
