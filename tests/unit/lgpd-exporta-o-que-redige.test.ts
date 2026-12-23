@@ -106,8 +106,6 @@ const COPIAS_DE_TRABALHO = [
   // normalised copy of texts already delivered in the messages section
   "outbound_copies",
   "send_ledger",
-  // raw bodies as the channel sent them, emptied at 7 days or by the erasure: what they said is delivered from messages and contacts
-  "webhook_events_log",
 ];
 
 function tabelasExportadas(): string[] {
