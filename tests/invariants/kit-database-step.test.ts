@@ -143,6 +143,72 @@ describe("the database step", () => {
     expect(picture()).toBe(before);
   }, 60_000);
 
+  // Two ways to a refused key: one that exists, and one that only the file would have created.
+  it("says how many rows point at nothing, how to find them and what to do, and shows none", () => {
+    sql(`create table public.step_parent (org int, id int primary key, unique (org, id)); create table public.step_child (id int primary key, org int, parent_id int, note text);
+         revoke all on public.step_parent, public.step_child from anon, authenticated;
+         insert into public.step_parent values (1, 10), (2, 20);
+         insert into public.step_child values (1, 1, 10, 'fine'), (2, 1, 20, 'secret@customer.example'), (3, 1, 99, 'secret@customer.example'), (4, 1, null, 'no parent');`);
+    try {
+      const file = small("alter table public.step_child\n  add constraint step_child_parent_fk foreign key (org, parent_id)\n  references public.step_parent (org, id) on delete cascade;");
+      const run = apply(file);
+      expect(run).toMatchObject({ rc: 1, state: "desfeito", tries: 1 });
+      const [counted, look, next] = run.cause.trim().split("\n").slice(-3);
+      expect(counted).toBe("2 linha(s) de step_child apontam para um registro de step_parent que não existe, ou que é de outra empresa (regra step_child_parent_fk).");
+      expect(next).toMatch(/^Corrija essa ligação .* O banco ficou como estava\.$/);
+      expect(sql(look.slice(look.indexOf("select "))).split("\n").map((l) => l.split("|")[0])).toEqual(["2", "3"]);
+      expect(run.cause + run.log + run.screen).not.toContain("secret@customer.example");
+
+      sql(`set session_replication_role = replica; alter table public.step_child add constraint step_child_parent_fk foreign key (parent_id) references public.step_parent (id) not valid;`);
+      expect(apply(small("update public.step_child set note = 'x'; update public.step_child set note = 'y';")).cause).toContain("1 linha(s) de step_child ");
+    } finally {
+      sql("drop table public.step_child, public.step_parent;");
+    }
+  }, 60_000);
+
+  // `crm_integrity_legacy_invalid`: the baseline knows that an old installation can hold a deal or a stage
+  // in the funnel of another company, and a skill whose version is gone. It keeps their old keys. The rows
+  // here also need every repair of the file, so they are written many times in the one transaction.
+  it("goes in over the rows that the baseline itself lets through, and leaves their links alone", () => {
+    const id = (n: string) => `00000000-0000-4000-8000-0000000000${n}`;
+    sql(`set session_replication_role = replica;
+      alter table crm_leads drop constraint crm_leads_stage_id_fkey, drop constraint crm_leads_pipeline_id_fkey;
+      alter table crm_stages drop constraint crm_stages_pipeline_id_fkey;
+      alter table skill_pointers drop constraint skill_pointers_version_id_fkey;
+      insert into organizations (id, slug, legal_name, display_name, currency) values ('${id("a1")}', 'step-x', 'X', 'X', 'EUR'), ('${id("a2")}', 'step-y', 'Y', 'Y', 'EUR');
+      insert into crm_pipelines (id, organization_id, slug, name) values ('${id("b1")}', '${id("a1")}', 'sx', 'X'), ('${id("b2")}', '${id("a2")}', 'sy', 'Y');
+      insert into crm_stages (id, organization_id, pipeline_id, slug, name, position, is_won) values
+        ('${id("c1")}', '${id("a1")}', '${id("b1")}', 'c1', 'X', 1, false), ('${id("c2")}', '${id("a2")}', '${id("b2")}', 'c2', 'Y', 1, false),
+        ('${id("c3")}', '${id("a1")}', '${id("b2")}', 'c3', 'Em separacao', 2, true);
+      insert into webhook_sources (id, organization_id, name, path_token, default_pipeline_id, default_stage_id) values ('${id("aa")}', '${id("a1")}', 'w', 'step-w', '${id("b1")}', '${id("c1")}');
+      insert into crm_leads (id, organization_id, pipeline_id, stage_id, title, status, closed_at, lost_reason, owner_user_id, stage_changed_at, currency, source, source_metadata)
+        select i::uuid, '${id("a1")}', p::uuid, s::uuid, 'step', 'won', now(), 'left over', '${id("ee")}', null, 'BRL', 'webhook', '{"webhook_source_id": "${id("aa")}"}'
+          from (values ('${id("e1")}', '${id("b2")}', '${id("c2")}'), ('${id("e2")}', '${id("b1")}', '${id("c2")}')) v (i, p, s);
+      insert into skill_pointers (organization_id, name, version_id) values ('${id("a1")}', 'step-orphan', '${id("f8")}');
+      alter table crm_stages add constraint crm_stages_pipeline_id_fkey foreign key (pipeline_id) references crm_pipelines (id) on delete cascade;
+      alter table crm_leads add constraint crm_leads_pipeline_id_fkey foreign key (pipeline_id) references crm_pipelines (id) on delete restrict;
+      alter table crm_leads add constraint crm_leads_stage_id_fkey foreign key (stage_id) references crm_stages (id) on delete restrict;
+      create table public.step_writes (what text); revoke all on public.step_writes from anon, authenticated;
+      create function public.step_write() returns trigger language plpgsql as $w$ begin insert into public.step_writes values (tg_table_name || ' ' || new.id); return null; end $w$;
+      revoke execute on function public.step_write() from public, anon, authenticated;
+      create trigger zz_step after update on crm_leads for each row execute function public.step_write();
+      create trigger zz_step after update on crm_stages for each row execute function public.step_write();`);
+    const links = () => sql(`select id, organization_id, pipeline_id, stage_id from crm_leads where title = 'step' union all select id, organization_id, pipeline_id, null from crm_stages where id = '${id("c3")}'
+      union all select version_id, organization_id, null, null from skill_pointers where name = 'step-orphan' order by 1;`);
+    try {
+      const before = links();
+      expect(before.split("\n")).toHaveLength(4);
+      expect(apply("$PWD/supabase/baseline.sql")).toMatchObject({ rc: 0, state: "gravado", tries: 1 });
+      expect(links()).toBe(before);
+      const writes = sql(`select min(n) from (select count(*) as n from public.step_writes where what in ('crm_leads ${id("e1")}', 'crm_leads ${id("e2")}', 'crm_stages ${id("c3")}') group by what) t;`);
+      expect(Number(writes)).toBeGreaterThan(1); // written once, a wrong link is not even looked at again
+      expect(sql("select convalidated from pg_constraint where conname = 'skill_pointers_version_id_fkey';")).toBe("f");
+    } finally {
+      sql(`drop trigger zz_step on crm_leads; drop trigger zz_step on crm_stages; drop function public.step_write(); drop table public.step_writes;
+           delete from crm_leads where title = 'step'; delete from skill_pointers where name = 'step-orphan'; delete from organizations where slug in ('step-x', 'step-y');`);
+    }
+  }, 120_000);
+
   it("reads the code and not the words, with the server in another language", async () => {
     execFileSync("docker", ["exec", container, "localedef", "--no-archive", "-i", "pt_BR", "-c", "-f", "UTF-8", "pt_BR.UTF-8"]);
     sql(`alter database ${DB} set lc_messages = 'pt_BR.UTF-8';`, "template1");

@@ -33,6 +33,9 @@ _I18N_TABELA=0
 if [ $((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1])) -ge "${I18N_BASH_MINIMO:-404}" ]; then
 _I18N_TABELA=1
 declare -A _ES=(
+  ["Corrija essa ligação em cada linha, ou deixe-a vazia se o campo permitir, e rode este comando de novo. O banco ficou como estava."]="Corrija ese enlace en cada fila, o déjelo vacío si el campo lo permite, y ejecute este comando de nuevo. La base de datos quedó como estaba."
+  ["Para ver quais são, rode no banco: {1}"]="Para ver cuáles son, ejecute en la base de datos: {1}"
+  ["{1} linha(s) de {2} apontam para um registro de {3} que não existe, ou que é de outra empresa (regra {4})."]="{1} fila(s) de {2} apuntan a un registro de {3} que no existe, o que es de otra empresa (regla {4})."
   ["A ligação ao banco acabou antes do fim."]="La conexión con la base de datos se cortó antes del final."
   ["tabela de outra conta do banco, ficou como estava: {1}"]="tabla de otra cuenta de la base de datos, quedó como estaba: {1}"
   ["tabela do produto que pertence a outra conta do banco: {1}"]="tabla del producto que pertenece a otra cuenta de la base de datos: {1}"
@@ -705,6 +708,9 @@ Configúralo en /admin/email y ejecuta bash selfhost-kit/update.sh (se ejecuta a
 # Inglês claro, sem travessões; comandos, variáveis, placeholders {N} e quebras de linha
 # idênticos à chave. "voltar" fica em português porque é a palavra que o código lê.
 declare -A _EN=(
+  ["Corrija essa ligação em cada linha, ou deixe-a vazia se o campo permitir, e rode este comando de novo. O banco ficou como estava."]="Fix that link in each row, or leave it empty if the field allows it, and run this command again. The database is as it was."
+  ["Para ver quais são, rode no banco: {1}"]="To see which ones, run this in the database: {1}"
+  ["{1} linha(s) de {2} apontam para um registro de {3} que não existe, ou que é de outra empresa (regra {4})."]="{1} row(s) of {2} point to a record of {3} that does not exist, or that belongs to another company (rule {4})."
   ["A ligação ao banco acabou antes do fim."]="The connection to the database ended before the end."
   ["tabela de outra conta do banco, ficou como estava: {1}"]="table of another database account, left as it was: {1}"
   ["tabela do produto que pertence a outra conta do banco: {1}"]="table of the product that belongs to another database account: {1}"

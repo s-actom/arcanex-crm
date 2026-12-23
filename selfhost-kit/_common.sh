@@ -3613,6 +3613,34 @@ acabar_sessao_do_banco() {  # [xid]
   printf desconhecido
 }
 
+# Rows that point at nothing stop the update, and rightly so: the database never accepted
+# them. Says how many they are and how to find them, never what is in them. The key may
+# only exist in the file, because the transaction that was creating it is gone.
+explicar_linhas_sem_par() {  # <table> <constraint> <baseline>
+  local tabela="$1" regra="$2" no_arquivo achado n destino consulta
+  [[ "$tabela$regra" =~ ^[A-Za-z0-9_]+$ ]] || return 0
+  no_arquivo="$(tr '\n' ' ' < "$3" | grep -oiE "constraint +\"?$regra\"? +foreign key *\([^)]*\) *references +[a-z0-9_.\"]+ *\([^)]*\)" | tail -n 1 | sed -E 's/^.*(foreign key)/\1/I' || true)"
+  achado="$(pg_container -i postgres:17-alpine psql "$(url_do_schema)" -qtA -v ON_ERROR_STOP=1 -v "t=$tabela" -v "r=$regra" -v "f=$no_arquivo" -f - 2>/dev/null <<'SQL' | grep -v '^0|' | head -n 1
+/*linhas-sem-par*/ set statement_timeout = '60s'; set search_path = public;
+select format('select count(*) || ''|'' || %L from %s', m[2] || '|select * from ' || corpo || ';', corpo)
+  from (select 1 as ordem, pg_get_constraintdef(oid) as def from pg_constraint where conrelid = to_regclass('public.' || :'t') and conname = :'r' and contype = 'f'
+        union all select 2, :'f') d
+ cross join lateral regexp_match(d.def, 'foreign key *\(([^)]*)\) *references +([^ (]+) *\(([^)]*)\)', 'i') m
+ cross join lateral (
+   select format('public.%I a where %s and not exists (select 1 from %s b where %s)', :'t',
+                 string_agg(format('a.%s is not null', c), ' and ' order by n), m[2], string_agg(format('b.%s = a.%s', r, c), ' and ' order by n)) as corpo
+     from unnest(string_to_array(replace(m[1], ' ', ''), ','), string_to_array(replace(m[3], ' ', ''), ',')) with ordinality u(c, r, n)) q
+ where m is not null order by ordem
+\gexec
+SQL
+  )" || true
+  [ -n "$achado" ] || return 0
+  n="${achado%%|*}" consulta="${achado#*|}"; destino="${consulta%%|*}" consulta="${consulta#*|}"
+  t "{1} linha(s) de {2} apontam para um registro de {3} que não existe, ou que é de outra empresa (regra {4})." "$n" "$tabela" "${destino#public.}" "$regra"; echo
+  t "Para ver quais são, rode no banco: {1}" "$consulta"; echo
+  t "Corrija essa ligação em cada linha, ou deixe-a vazia se o campo permitir, e rode este comando de novo. O banco ficou como estava."; echo
+}
+
 aplicar_banco() {  # <baseline> <log> [sql to run before the checks]
   local base="$1" log="$2" extra="${3:-}" saida xid fim codigo repetida=""
   BANCO_ESTADO=preso BANCO_CAUSA="" BANCO_AVISOS="" BANCO_TENTATIVAS=0
@@ -3653,6 +3681,8 @@ aplicar_banco() {  # <baseline> <log> [sql to run before the checks]
       repetida=1; sleep "${BANCO_PAUSA_S:-5}"; continue
     fi
     BANCO_ESTADO=desfeito
+    [ "$codigo" != 23503 ] || BANCO_CAUSA="$BANCO_CAUSA
+$(explicar_linhas_sem_par "$(sed -n 's/^TABLE NAME: *//p' <<<"$saida" | tail -n 1)" "$(sed -n 's/^CONSTRAINT NAME: *//p' <<<"$saida" | tail -n 1)" "$base")"
     return 1
   done
 }
