@@ -965,6 +965,14 @@ supabase_como_na() {  # <version>
   ajustes_do_supabase "$1" && subir_o_supabase >/dev/null 2>&1 </dev/null \
     || c_ylw "$(t "⚠ Não consegui devolver o Supabase deste servidor à configuração da {1}. Confira o serviço de login." "$1")"
 }
+# The limit of second factor attempts, right after the database was confirmed. The login service
+# is asked to start once more because a cut can leave the setting written and it with the old one.
+travao_do_segundo_fator() {
+  [ "${SINGLE_SERVER:-0}" = 1 ] || return 0
+  # shellcheck source=_travao-mfa.sh
+  { source "$KIT_DIR/_travao-mfa.sh" && ligar_travao_do_segundo_fator && dc_supabase up -d --no-deps auth >/dev/null 2>&1; } </dev/null \
+    || c_ylw "$(t "⚠ Não acabei de conferir o limite de tentativas do segundo fator. Para tentar de novo: {1}" "bash selfhost-kit/update.sh --force")"
+}
 atualizar_supabase_single_server() {
   local dir atual
   # O aviso do Site URL não tem o que dizer aqui: o Site URL é do kit (ver
@@ -974,6 +982,9 @@ atualizar_supabase_single_server() {
   : > "${PROJECT_DIR:-$PWD}/.arcanex-site-url-avisado" 2>/dev/null || true
   dir="$(dir_do_supabase)"
   [ -f "$dir/.env" ] || { c_red "⛔ $(t "Modo single-server sem {1}/.env — rode install-single-server.sh." "$dir")"; return 1; }
+  # An older version may have put back a copy from before the limit existed, and the settings
+  # below would start the login service asking for a function that is gone: nobody would get in.
+  [ "$(valor_do_env "$dir/.env" ARCANEX_MFA_BRAKE)" != true ] || travao_do_segundo_fator
   ajustes_do_supabase || return 1
   set_env_var "$dir/.env" COMPOSE_PROJECT_NAME "$(projeto_do_supabase)"
   atual="$(sed -n 's/^ref=//p' "$dir/.supabase-version" 2>/dev/null | tail -1)"

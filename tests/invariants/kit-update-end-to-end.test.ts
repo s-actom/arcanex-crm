@@ -346,4 +346,48 @@ describe("the whole update.sh", () => {
     expect(kit.version()).toBe("v0.8.0");
     expect(kit.loginSettings()).not.toContain("GOTRUE_BENCH: new");
   }, 1_200_000);
+
+  // The login service asks the database for the limit of second factor attempts. Asked for a
+  // function that is not there, it refuses every code: the bench writes that down.
+  it("the limit of second factor attempts goes on once the database has it, and never locks anybody out", async () => {
+    oldDatabase();
+    installed("v0.8.0");
+    kit.withBundledSupabase("v0.8.0");
+    const cut = await kit.update("--to v0.9.0", { CUT: "*fn_mfa_verification_attempt(jsonb)*" });
+    expect(cut.signal, cut.out).toBe("SIGKILL");
+    expect(kit.brake()).toBe("false");
+    const run = await kit.update(FINISH);
+    ok(run);
+    clean(run);
+    expect(kit.brake()).toBe("true");
+
+    // Back on the older version, whose kit then puts back a copy made before the limit existed.
+    ok(await kit.update(GIVE_UP));
+    expect(kit.brake()).toBe("none");
+    oldDatabase();
+    psql(DB, "alter table public.contacts owner to kit_operator");
+    const refused = await kit.update("--to v0.9.0", { DB_USER: "kit_applies" });
+    ok(refused, 3);
+    clean(refused);
+    expect(kit.lockedOut()).toBe("");
+    psql(DB, "alter table public.contacts owner to postgres");
+    const again = await kit.update("--to v0.9.0");
+    ok(again);
+    clean(again);
+    expect(kit.brake()).toBe("true");
+    expect(kit.lockedOut()).toBe("");
+  }, 1_200_000);
+
+  it("a login service that does not start again: the update ends, and says how to try again", async () => {
+    newDatabase();
+    installed("v0.9.0");
+    kit.withBundledSupabase("v0.9.0");
+    const run = await kit.update("--to v0.9.1", { LOGIN_STAYS: "1" });
+    ok(run);
+    clean(run);
+    expect(run.out).toContain("não consegui reiniciar o login do Supabase.");
+    expect(run.out).toContain("Para tentar de novo: bash selfhost-kit/update.sh --force");
+    ok(await kit.update("--to v0.9.1 --force"));
+    expect(kit.brake()).toBe("true");
+  }, 600_000);
 });

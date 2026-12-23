@@ -335,6 +335,9 @@ gravar_modelos_do_gotrue "$supabase_env" "$BASE_INTERNA_DO_APP" "$app_env"
 # para que um bump do SUPABASE_REF nao a desligue calado. Vigiado por
 # tests/shell/single-server-installer.test.sh.
 set_env_var "$supabase_env" ENABLE_EMAIL_AUTOCONFIRM false
+# On again only when the install.sh below has confirmed the database: with it on and its
+# function missing, the login service refuses every second factor code.
+set_env_var "$supabase_env" ARCANEX_MFA_BRAKE false
 set_env_var "$supabase_env" PROXY_DOMAIN "$domain"
 set_env_var "$supabase_env" CERTBOT_EMAIL "admin@${domain}"
 set_env_var "$supabase_env" SINGLE_SERVER_NETWORK "$SINGLE_SERVER_NETWORK"

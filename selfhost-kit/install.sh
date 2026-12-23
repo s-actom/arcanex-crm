@@ -2265,6 +2265,7 @@ if [ -f supabase/baseline.sql ]; then
     die "$(t "O schema não entrou, e o banco ficou como estava. Resolva o que está acima e rode o install.sh de novo (log: {1})." "$SCHEMA_LOG")"
   fi
   c_grn "$(t "✓ schema aplicado e conferido (log: {1})" "$SCHEMA_LOG")"
+  travao_do_segundo_fator
   dizer_avisos_do_banco "$(versao_no_disco)" || true
   if [ "$has_schema" = 1 ]; then
     trap - INT TERM HUP

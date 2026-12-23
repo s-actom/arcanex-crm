@@ -21,23 +21,31 @@ const container = process.env.TEST_DB_CONTAINER ?? "";
  */
 const DOCKER = `#!/usr/bin/env bash
 : "\${KIT_STATE:=@STATE@}" "\${REAL_DOCKER:=@DOCKER@}"   # the kit calls the bundled Supabase with a clean environment
+[ -n "\${KIT_PID:-}" ] || . "$KIT_STATE/asked"
 S="$KIT_STATE/services"
 printf '%s\\n' "$(tr '\\n' ' ' <<<"$*" | cut -c1-400)" >> "$KIT_STATE/calls"
 cut_now=""
 if [ -n "\${CUT:-}" ] && [[ "$*" == $CUT ]] && mkdir "$KIT_STATE/cut" 2>/dev/null; then cut_now="\${CUT_WHEN:-before}"; fi
 [ "$cut_now" != before ] || { kill -9 "$KIT_PID"; exit 137; }
 set_state() { printf '%s\\n' "$1" > "$S/$2"; }
+# With its hook on and no function in the database, the login service refuses every code.
+locked_out() {
+  grep -q 'HOOK_MFA_VERIFICATION_ATTEMPT_ENABLED: "true"' "$KIT_STATE/login" 2>/dev/null || return 0
+  [ "$("$REAL_DOCKER" exec "$TEST_DB_CONTAINER" psql -U postgres -d "$DB_NAME" -tAc "select to_regprocedure('public.fn_mfa_verification_attempt(jsonb)') is null")" != t ] || echo "$1" >> "$KIT_STATE/locked-out"
+}
 # Compose itself says what the settings of each service are; like the real \`up\`, only a service
 # whose settings changed is created again.
 supabase() {
   [ "\${1:-}" = up ] || { "$REAL_DOCKER" compose "$@"; return; }
   shift; while [ "\${1#-}" != "\${1:-}" ]; do shift; done
+  [ -z "\${LOGIN_STAYS:-}" ] || [ "$*" != auth ] || return 1
   local s hash
   "$REAL_DOCKER" compose config --hash '*' | while read -r s hash; do
     [ $# -eq 0 ] || [[ " $* " == *" $s "* ]] || continue
     [ "$(cat "$KIT_STATE/supabase/$s" 2>/dev/null)" != "$hash" ] || continue
     printf '%s\n' "$hash" > "$KIT_STATE/supabase/$s"; printf '%s\n' "$s" >> "$KIT_STATE/recreated"
     [ "$s" != auth ] || "$REAL_DOCKER" compose config auth > "$KIT_STATE/login"
+    [ "$s" != auth ] || locked_out "auth created"
   done
 }
 real() {
@@ -82,6 +90,7 @@ real() {
           [ $# -gt 0 ] || set -- $(ls "$S" | grep -v '^supabase-')
           image="\${APP_IMAGE:-$(sed -n 's/^APP_IMAGE=//p' .env)}"
           case " $* " in *" app "*) [ ! -f "$KIT_STATE/notice" ] || : > "$KIT_STATE/notice-over-app" ;; esac
+          case " $* " in *" app "*) locked_out "app started" ;; esac
           for s in "$@"; do set_state "running \${image##*:}" "$s"; done ;;
         exec)
           s="$(cat "$S/app")"
@@ -236,7 +245,7 @@ export class Installation {
       ].join("\n"),
       { mode: 0o600 },
     );
-    for (const f of ["services", "notice", "notice-over-app"]) rmSync(join(this.state, f), { recursive: true, force: true });
+    for (const f of ["services", "notice", "notice-over-app", "login", "locked-out"]) rmSync(join(this.state, f), { recursive: true, force: true });
     mkdirSync(join(this.state, "services"));
     const all = { app: "running", worker: "running", scheduler: "running", caddy: "running", waha: "running", "supabase-rest": "running", ...services };
     for (const [name, state] of Object.entries(all)) writeFileSync(join(this.state, "services", name), `${state} ${version}\n`);
@@ -256,6 +265,7 @@ export class Installation {
     writeFileSync(join(this.repo, ".env"), `${readFileSync(join(this.repo, ".env"), "utf8")}SINGLE_SERVER=1\n`);
     rmSync(join(this.state, "supabase"), { recursive: true });
     mkdirSync(join(this.state, "supabase"));
+    writeFileSync(join(this.state, "asked"), `KIT_PID=0 DB_NAME=${this.db} TEST_DB_CONTAINER=${container}\n`);
     sh(join(this.bin, "docker"), ["compose", "up", "-d"], dir);
     this.recreated();
   }
@@ -284,6 +294,17 @@ export class Installation {
   }
   /** What the running login service was created with. */
   loginSettings = () => readFileSync(join(this.state, "login"), "utf8");
+  /** When the hook of the second factor was on and the database had no function for it. */
+  lockedOut = () => (existsSync(join(this.state, "locked-out")) ? readFileSync(join(this.state, "locked-out"), "utf8") : "");
+  brake = () => this.loginSettings().match(/HOOK_MFA_VERIFICATION_ATTEMPT_ENABLED: "?(\w+)/)?.[1] ?? "none";
+  /** The setting of the bundled Supabase, as an earlier run left it. */
+  brakeWas(value: string) {
+    const env = join(this.repo, ".runtime/supabase/.env");
+    writeFileSync(env, `${readFileSync(env, "utf8")}ARCANEX_MFA_BRAKE=${value}\n`);
+    sh(join(this.bin, "docker"), ["compose", "up", "-d"], join(this.repo, ".runtime/supabase"));
+    this.recreated();
+    rmSync(join(this.state, "locked-out"), { force: true });
+  }
   proxyHas = (tag: string) =>
     existsSync(join(this.state, "caddyfile")) &&
     readFileSync(join(this.state, "caddyfile"), "utf8") === execFileSync("cksum", { input: execFileSync("git", ["show", `${tag}:Caddyfile.single-server`], { cwd: this.repo }), encoding: "utf8" });
@@ -293,7 +314,7 @@ export class Installation {
     rmSync(join(this.state, "cut"), { recursive: true, force: true });
     rmSync(join(this.state, "calls"), { force: true });
     return new Promise((resolve) => {
-      const child = spawn("bash", ["-c", `export KIT_PID=$$; exec bash ${command}`], {
+      const child = spawn("bash", ["-c", `export KIT_PID=$$; declare -p KIT_PID CUT CUT_WHEN LOGIN_STAYS DB_NAME TEST_DB_CONTAINER > "$KIT_STATE/asked" 2>/dev/null; exec bash ${command}`], {
         cwd: this.repo,
         stdio: ["pipe", "pipe", "pipe"],
         env: {
@@ -346,7 +367,9 @@ export const prelude = () =>
   readFileSync("scripts/test-db.sh", "utf8")
     .split(/echo "==> prelude:.*\n/)[1]!
     .split(/psql_install <<'SQL'\n/)[1]!
-    .split(/\nSQL\n/)[0]!;
+    .split(/\nSQL\n/)[0]! +
+  // The role of the login service, which every Supabase has.
+  "\ndo $$ begin create role supabase_auth_admin nologin; exception when duplicate_object or unique_violation then null; end $$;\n";
 /** A template with the schema of the published version, once per run of the suite. */
 export function oldSchema(name: string) {
   psql("postgres", `drop database if exists ${name} with (force);`);

@@ -598,6 +598,7 @@ if [ -n "$motivo" ]; then
   c_red "✗ Os dados voltaram ($tabelas_conferidas tabela(s), $linhas_conferidas linha(s) conferidas), mas a etapa das regras de acesso do banco não fechou: $motivo."
 else
   dizer_avisos_do_banco "$(versao_no_disco)" || true
+  travao_do_segundo_fator
   acesso_concluido || c_ylw "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$PROJECT_DIR")"
   marca_da_carga=""
   religar_tudo

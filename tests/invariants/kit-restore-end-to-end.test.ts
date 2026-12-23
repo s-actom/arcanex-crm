@@ -52,6 +52,9 @@ const closed = (stage: string) => {
 
 beforeAll(async () => {
   psql("postgres", "drop role if exists kit_applies; drop role if exists kit_operator; create role kit_applies login createrole; grant postgres to kit_applies; grant authenticated to kit_applies with admin option; create role kit_operator;");
+  psql("postgres", `drop database if exists ${EMPTY} with (force);`);
+  psql("postgres", `create database ${EMPTY};`);
+  psql(EMPTY, prelude());
   database(SOURCE, template);
   // As any installation that was updated once: a view of the calendar only then has every column.
   psql(SOURCE, readFileSync("supabase/baseline.sql", "utf8"));
@@ -64,9 +67,6 @@ beforeAll(async () => {
      insert into public.modulos_instalados (modulo, estado) values ('ouvidoria', 'ativo') on conflict (modulo) do update set estado = 'ativo';
      select public.fn_ouvidoria_provisionar();`,
   );
-  psql("postgres", `drop database if exists ${EMPTY} with (force);`);
-  psql("postgres", `create database ${EMPTY};`);
-  psql(EMPTY, prelude());
   source = new Installation(SOURCE);
   source.installed("v0.9.0");
   copy = await source.copy();
@@ -101,6 +101,26 @@ describe("the whole restore.sh", () => {
     expect(psql(DB, "select has_table_privilege('authenticated', 'public.contacts', 'select')")).toBe("t");
     expect(run.out).toContain("política zz_shop_all em zz_shop");
   }, 600_000);
+
+  it("with its own Supabase, a copy from before the limit of second factor attempts locks nobody out", async () => {
+    ready();
+    kit.withBundledSupabase("v0.9.0");
+    kit.brakeWas("true");
+    const run = await restore(olderCopy);
+    ok(run);
+    expect(kit.brake()).toBe("true");
+    expect(kit.lockedOut()).toBe("");
+
+    // Written down, and cut before the login service starts with it: the next run finishes that too.
+    ready();
+    kit.withBundledSupabase("v0.9.0");
+    const cut = await restore(olderCopy, { CUT: "compose up -d --no-deps auth" });
+    expect(cut.signal, cut.out).toBe("SIGKILL");
+    expect(kit.brake()).toBe("false");
+    ok(await kit.run("selfhost-kit/update.sh"));
+    expect(kit.brake()).toBe("true");
+    expect(kit.lockedOut()).toBe("");
+  }, 900_000);
 
   it("cut while the data goes in: nobody reads it, and neither the update nor the installer starts anything", async () => {
     ready();

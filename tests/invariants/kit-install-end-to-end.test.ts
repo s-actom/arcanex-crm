@@ -69,6 +69,16 @@ describe("the whole install.sh", () => {
     psql(DB, "insert into public.organizations (slug, legal_name, display_name) values ('kit-a', 'A', 'A')");
   };
 
+  it.each([["an empty database", EMPTY], ["one that already has data", template]])("with its own Supabase and %s: the limit of second factor attempts goes on", async (_, from) => {
+    ready(from, { scheduler: "exited" });
+    kit.withBundledSupabase("v0.9.0");
+    kit.answers({ SUPABASE_INTERNAL_URL: "http://127.0.0.1:8000" });
+    const run = await install();
+    expect(run.status, run.out).toBe(0);
+    expect(kit.brake()).toBe("true");
+    expect(kit.lockedOut()).toBe("");
+  }, 600_000);
+
   it("a database that already has data: nobody writes while the schema goes in, and the data stays", async () => {
     withData();
     const run = await install();
