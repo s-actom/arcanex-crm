@@ -1588,7 +1588,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
               // `min-w-20` (80px) é o piso DENTRO do grupo (#6134): sem ele o
               // `flex-1` deixaria o campo ir a zero quando o grupo desce para a
               // segunda linha. É este número que entra no `basis-[8.25rem]`.
-              "max-h-40 min-h-11 min-w-20 flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 text-base md:text-sm lg:min-h-9",
+              "max-h-40 group-data-[camada-deitada]/conversa:max-h-[max(2.75rem,calc(var(--vv-altura,100dvh)-8rem))] min-h-11 min-w-20 flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 text-base md:text-sm lg:min-h-9",
               "placeholder:text-muted-foreground focus:ring-1 focus:ring-ring focus:outline-hidden",
             )}
             disabled={mode === "note" ? isDisabled : respostaBarrada}

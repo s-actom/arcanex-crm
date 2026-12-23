@@ -128,11 +128,12 @@ const CAMADA_DA_CONVERSA = [
   "max-md:h-[calc(var(--vv-topo,0px)+var(--vv-altura,100dvh)-max(var(--vv-topo,0px),var(--faixas-de-cima,0px)))]",
   "max-md:pt-[env(safe-area-inset-top)] max-md:pb-[env(safe-area-inset-bottom)] max-md:data-[teclado-aberto]:pb-0",
   // A phone lying down is past `md`, where the grid leaves ~100px for the conversation once
-  // the keyboard is up: the same full-screen layer applies there, only while it is open.
-  "[@media(max-height:600px)_and_(pointer:coarse)]:data-[teclado-aberto]:fixed [@media(max-height:600px)_and_(pointer:coarse)]:data-[teclado-aberto]:inset-x-0",
-  "[@media(max-height:600px)_and_(pointer:coarse)]:data-[teclado-aberto]:z-[45] [@media(max-height:600px)_and_(pointer:coarse)]:data-[teclado-aberto]:bg-background",
-  "[@media(max-height:600px)_and_(pointer:coarse)]:data-[teclado-aberto]:top-[max(var(--vv-topo,0px),var(--faixas-de-cima,0px))]",
-  "[@media(max-height:600px)_and_(pointer:coarse)]:data-[teclado-aberto]:h-[calc(var(--vv-topo,0px)+var(--vv-altura,100dvh)-max(var(--vv-topo,0px),var(--faixas-de-cima,0px)))]",
+  // the keyboard is up: the same full-screen layer applies there, only while its own field
+  // is being typed in (`useAlturaVisivel`), clear of the side notch.
+  "data-[camada-deitada]:fixed data-[camada-deitada]:inset-x-0 data-[camada-deitada]:z-[45] data-[camada-deitada]:bg-background",
+  "data-[camada-deitada]:top-[max(var(--vv-topo,0px),var(--faixas-de-cima,0px))]",
+  "data-[camada-deitada]:h-[calc(var(--vv-topo,0px)+var(--vv-altura,100dvh)-max(var(--vv-topo,0px),var(--faixas-de-cima,0px)))]",
+  "data-[camada-deitada]:pl-[env(safe-area-inset-left)] data-[camada-deitada]:pr-[env(safe-area-inset-right)]",
 ].join(" ");
 
 export function colunasDoCelular(temSelecao: boolean): { lista: string; conversa: string } {
