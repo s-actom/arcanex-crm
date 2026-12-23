@@ -256,12 +256,27 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
     pdfPath = salvo.path;
     signedUrl = salvo.signedUrl;
 
+    // Stored before the send: if the process dies after it, the cron still has the file.
+    await admin
+      .from("crm_proposals")
+      .update({ pdf_path: pdfPath })
+      .eq("organization_id", authz.org.orgId)
+      .eq("id", propostaAlvo.id);
+
     await espacarEnvio(conversa.channel_session_id);
 
     mensagem = await sendMessageHandler(
       admin,
       { organization_id: authz.org.orgId, actor: { type: "user", id: authz.user.id }, requestId, idioma: authz.user.idioma },
-      { conversation_id: conversa.id, type: "document", media_url: signedUrl, media_mime: "application/pdf" },
+      {
+        conversation_id: conversa.id,
+        type: "document",
+        media_url: signedUrl,
+        media_mime: "application/pdf",
+        // The message row exists before the provider call: this is how `proposta-travada`
+        // knows that something left, even if the process died right after.
+        metadata: { proposal_id: propostaAlvo.id },
+      },
     );
 
     // O clique no anexo depois (GET /api/v1/messages/[id]/media) só reaproveita

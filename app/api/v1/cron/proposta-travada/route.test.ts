@@ -327,3 +327,58 @@ describe("GET /api/v1/cron/proposta-travada — a rodada por empresa (#4871)", (
     expect(cena.avisos).toEqual([]);
   });
 });
+
+describe("a crash after the send never invites a second send", () => {
+  function banco(mensagens: Record<string, unknown>[]) {
+    const patches: Record<string, unknown>[] = [];
+    const admin = {
+      from: (tabela: string) => {
+        const filtros: ((l: Record<string, unknown>) => boolean)[] = [];
+        let patch: Record<string, unknown> | null = null;
+        const linhas: Record<string, Record<string, unknown>[]> = {
+          crm_proposals: [{ id: "p1", organization_id: "org", status: "enviando", message_id: null, updated_at: "2026-01-01T00:00:00Z" }],
+          messages: mensagens,
+          agent_inbox_items: [],
+        };
+        const q: Record<string, unknown> = {};
+        for (const m of ["select", "lt", "limit", "gte", "order"]) q[m] = () => q;
+        q.eq = (c: string, v: unknown) => (filtros.push((l) => !(c in l) || l[c] === v), q);
+        q.in = (c: string, v: unknown[]) =>
+          (filtros.push((l) => v.includes(c === "metadata->>proposal_id" ? (l.metadata as { proposal_id?: string }).proposal_id : l[c])), q);
+        q.update = (p: Record<string, unknown>) => ((patch = p), q);
+        q.insert = async () => ({ error: null });
+        q.then = (ok: (r: unknown) => unknown) => {
+          const achadas = (linhas[tabela] ?? []).filter((l) => filtros.every((f) => f(l)));
+          if (patch && achadas.length) patches.push(patch);
+          return ok({ data: achadas, error: null });
+        };
+        return q;
+      },
+    };
+    return { admin: admin as never, patches };
+  }
+  const mensagem = (status: string) => ({
+    id: "m1",
+    organization_id: "org",
+    status,
+    created_at: "2026-01-01T00:00:01Z",
+    metadata: { proposal_id: "p1" },
+  });
+  const rodar = (mensagens: Record<string, unknown>[]) => {
+    const b = banco(mensagens);
+    return recuperarPropostasTravadas(b.admin, new Date(), "r", async () => true).then(() => b.patches);
+  };
+
+  it.each(["sent", "delivered", "read"])("marks it sent when the message is %s", async (status) => {
+    expect(await rodar([mensagem(status)])).toMatchObject([{ status: "enviada", message_id: "m1" }]);
+  });
+
+  it("leaves it in flight while the message is queued", async () => {
+    expect(await rodar([mensagem("queued")])).toEqual([{ message_id: "m1" }]);
+  });
+
+  it("returns it to draft when nothing left", async () => {
+    expect(await rodar([])).toMatchObject([{ status: "rascunho" }]);
+    expect(await rodar([mensagem("failed")])).toMatchObject([{ status: "rascunho" }]);
+  });
+});

@@ -12,6 +12,8 @@
  *   - abre UM aviso por organização por rodada (`agent_inbox_items`, kind
  *     `proposta_travada`, migration 0401);
  *   - não reenvia nada — mesma doutrina do `recover-stuck-messages`.
+ *   - a proposal whose message exists (`metadata.proposal_id`, written before the provider
+ *     call) is never returned to draft: sent becomes `enviada`, queued keeps waiting.
  */
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
@@ -35,6 +37,7 @@ interface PropostaTravada {
   id: string;
   organization_id: string;
   message_id: string | null;
+  substitui_id?: string | null;
 }
 
 export interface RecuperarResult {
@@ -59,7 +62,7 @@ export async function recuperarPropostasTravadas(
 
   const { data, error } = await admin
     .from("crm_proposals")
-    .select("id, organization_id, message_id")
+    .select("id, organization_id, message_id, substitui_id")
     .eq("status", "enviando")
     .lt("updated_at", cutoff)
     .limit(SCAN_LIMIT);
@@ -81,7 +84,63 @@ export async function recuperarPropostasTravadas(
     if (msgErr) throw new Error(`query_messages_failed: ${msgErr.message}`);
     for (const m of (mensagens ?? []) as Array<{ id: string; status: string }>) statusPorMensagem.set(m.id, m.status);
   }
-  const elegiveis = travadas.filter((p) => statusPorMensagem.get(p.message_id ?? "") !== "queued");
+  // No `message_id` does not mean nothing left: the process may have died between the send
+  // and the write. The message carries the proposal id.
+  const semMensagem = travadas.filter((p) => p.message_id === null).map((p) => p.id);
+  const achadas = new Map<string, { id: string; status: string; created_at: string }>();
+  if (semMensagem.length > 0) {
+    const { data: mensagens, error: msgErr } = await admin
+      .from("messages")
+      .select("id, status, created_at, organization_id, metadata")
+      .in("metadata->>proposal_id", semMensagem);
+    if (msgErr) throw new Error(`query_messages_failed: ${msgErr.message}`);
+    for (const m of (mensagens ?? []) as unknown as Array<{
+      id: string;
+      status: string;
+      created_at: string;
+      organization_id: string;
+      metadata: { proposal_id?: string } | null;
+    }>) {
+      const p = travadas.find((t) => t.id === m.metadata?.proposal_id && t.organization_id === m.organization_id);
+      // An earlier attempt that failed does not count.
+      if (p && m.status !== "failed") achadas.set(p.id, m);
+    }
+  }
+
+  const elegiveis: PropostaTravada[] = [];
+  for (const p of travadas) {
+    const achada = achadas.get(p.id);
+    const mensagemId = p.message_id ?? achada?.id ?? null;
+    const status = p.message_id ? statusPorMensagem.get(p.message_id) : achada?.status;
+    if (status === undefined || status === "failed") {
+      elegiveis.push(p);
+      continue;
+    }
+    if (!(await permitida(p.organization_id))) continue;
+    if (status === "queued") {
+      if (!p.message_id) await gravar(p, { message_id: mensagemId });
+      continue;
+    }
+    await gravar(p, { status: "enviada", message_id: mensagemId, sent_at: achada?.created_at ?? now.toISOString() });
+    if (p.substitui_id) {
+      await admin
+        .from("crm_proposals")
+        .update({ status: "substituida" })
+        .eq("organization_id", p.organization_id)
+        .eq("id", p.substitui_id)
+        .eq("status", "enviada");
+    }
+  }
+
+  async function gravar(p: PropostaTravada, patch: Record<string, unknown>) {
+    const { error: erro } = await admin
+      .from("crm_proposals")
+      .update(patch)
+      .eq("organization_id", p.organization_id)
+      .eq("id", p.id)
+      .eq("status", "enviando");
+    if (erro) logger.error("[proposta-travada] update falhou", { error: erro.message, organization_id: p.organization_id, requestId });
+  }
 
   const porOrg = new Map<string, PropostaTravada[]>();
   for (const p of elegiveis) porOrg.set(p.organization_id, [...(porOrg.get(p.organization_id) ?? []), p]);
