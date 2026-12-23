@@ -52,6 +52,16 @@ const POR_APAGAR = `select count(*) from public.lgpd_arquivo_a_esvaziar where or
 
 const CONTAR = `select count(*) from public.webhook_events_log where organization_id = '${GOV_ORG}';`;
 
+// Another company holding a delivery with the erased person's number: the pass of one company never reaches it.
+const OUTRA_ORG = "98040000-0000-4000-8000-00000000000e";
+beforeAll(() => {
+  sql(`set session_replication_role = replica;
+    insert into public.organizations (id, slug, legal_name, display_name) values ('${OUTRA_ORG}', 'outra-9804', 'Outra', 'Outra');
+    insert into public.webhook_events_log
+      (id, organization_id, provider, http_method, raw_body, payload_parsed, headers, status, error_message) values
+      ${entrega(13, "meta_cloud", '{"from":"5511987654321"}', "processed").replace(GOV_ORG, OUTRA_ORG)};`);
+});
+
 describe("quem lê o corpo em bruto", () => {
   it.each([["viewer", GOV_VIEWER], ["agent", GOV_AGENT_A], ["manager", GOV_MANAGER]])("%s lê 0", (_p, usuario) => {
     expect(countAs(usuario, CONTAR)).toBe(0);
@@ -82,6 +92,10 @@ describe("o pedido de apagamento alcança o corpo em bruto", () => {
 
   it.each([5, 6, 10, 12])("não toca na entrega %i, de outra pessoa", (n) => {
     expect(linha(n)).toBe(INTACTA);
+  });
+
+  it("não toca na entrega de outra empresa com o mesmo número", () => {
+    expect(linha(13)).toBe(INTACTA);
   });
 
   it("a entrega ainda por processar fica marcada e esvazia-se quando fecha", () => {
