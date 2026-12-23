@@ -18125,5 +18125,6 @@
   "Açores": "Azores",
   "Paris": "Paris",
   "Londres": "London",
-  "Luanda": "Luanda"
+  "Luanda": "Luanda",
+  "A empresa já trabalha com preços ou com uma região escolhida, por isso o fuso ficou como estava. Mude-o em Configurações › Empresa.": "The company already works with prices or with a region someone chose, so the time zone stayed as it was. Change it in Settings › Company."
 }

@@ -1,13 +1,17 @@
-/** First step: currency and country follow the zone only while the company is untouched. */
+/**
+ * First step, region: the action asks the database once (`fn_set_region_from_first_step`, whose
+ * rules live in tests/invariants/first-step-region.test.ts) and never writes the region by itself.
+ */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const ORG = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const h = vi.hoisted(() => ({
-  org: {} as Record<string, unknown>,
-  deals: 0,
+  answer: undefined as { data: string | null; error: { message: string } | null } | undefined,
+  rpc: vi.fn(),
   patch: vi.fn(async (..._args: unknown[]) => undefined),
+  redirect: vi.fn(),
 }));
-vi.mock("next/navigation", () => ({ redirect: () => undefined }));
+vi.mock("next/navigation", () => ({ redirect: h.redirect }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
 vi.mock("@/app/actions/onboarding/_shared", () => ({
@@ -17,58 +21,63 @@ vi.mock("@/app/actions/onboarding/_shared", () => ({
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
-    from: (table: string) => {
-      const query = {
-        select: () => query,
-        eq: () => query,
-        single: async () => ({ data: h.org, error: null }),
-        then: (ok: (r: unknown) => unknown) => ok({ count: table === "crm_leads" ? h.deals : 0, error: null }),
-      };
-      return query;
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      h.rpc(name, args);
+      return h.answer ?? { data: args.p_timezone, error: null };
     },
   }),
 }));
 
 import { acceptWelcome } from "@/app/actions/onboarding/acceptWelcome";
 
-const written = async (timezone: string) => {
+const submit = (timezone: string) => {
   const form = new FormData();
   form.set("display_name", "Clinica A");
   form.set("timezone", timezone);
   form.set("organization_id", ORG);
-  await acceptWelcome(form);
-  return h.patch.mock.calls.at(-1)![2];
+  return acceptWelcome(form);
 };
-const FACTORY = { currency: "BRL", country: null, region_undecided: true };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  h.org = { ...FACTORY };
-  h.deals = 0;
+  h.answer = undefined;
 });
 
-describe("acceptWelcome, currency and country", () => {
+describe("acceptWelcome, region", () => {
   it.each([
-    ["Europe/Lisbon", { currency: "EUR", country: "PT" }],
-    ["Atlantic/Madeira", { currency: "EUR", country: "PT" }],
-    ["Africa/Luanda", { currency: "AOA" }],
-    ["Europe/London", { currency: "USD" }],
-  ])("a factory company takes the region of %s", async (timezone, region) => {
-    expect(await written(timezone)).toEqual({ display_name: "Clinica A", timezone, ...region });
+    ["Europe/Lisbon", "EUR", "PT"],
+    ["Atlantic/Madeira", "EUR", "PT"],
+    ["Africa/Luanda", "AOA", undefined],
+    ["Europe/London", "USD", undefined],
+    ["America/Argentina/Buenos_Aires", "USD", undefined],
+    ["America/Sao_Paulo", "BRL", "BR"],
+    ["America/Manaus", "BRL", "BR"],
+    ["UTC", undefined, undefined],
+  ])("%s asks for its three values at once", async (timezone, currency, country) => {
+    await submit(timezone);
+    expect(h.rpc.mock.calls).toEqual([
+      ["fn_set_region_from_first_step", { p_org: ORG, p_timezone: timezone, p_currency: currency, p_country: country }],
+    ]);
+    expect(h.patch.mock.calls[0]![2]).toEqual({ display_name: "Clinica A" });
+    expect(h.redirect).toHaveBeenCalledWith("/onboarding");
   });
 
-  it.each(["America/Sao_Paulo", "America/Manaus", "UTC"])("changes only the zone for %s", async (timezone) => {
-    expect(await written(timezone)).toEqual({ display_name: "Clinica A", timezone });
+  it("a company that keeps its region says so, with its zone, and nothing else is written", async () => {
+    h.answer = { data: "America/Sao_Paulo", error: null };
+    expect(await submit("Europe/Lisbon")).toEqual({ ok: false, error: "region_in_use", timezone: "America/Sao_Paulo" });
+    expect(h.patch).not.toHaveBeenCalled();
+    expect(h.redirect).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["already chose or existed before", { ...FACTORY, region_undecided: false }, 0],
-    ["has another currency", { ...FACTORY, currency: "EUR" }, 0],
-    ["has a country", { ...FACTORY, country: "BR" }, 0],
-    ["has deals", FACTORY, 1],
-  ])("never touches a company that %s", async (_name, org, deals) => {
-    h.org = org;
-    h.deals = deals;
-    expect(await written("Europe/Lisbon")).toEqual({ display_name: "Clinica A", timezone: "Europe/Lisbon" });
+  it("a company that finished the wizard follows the usual path", async () => {
+    h.answer = { data: null, error: null };
+    await submit("Europe/Lisbon");
+    expect(h.patch).toHaveBeenCalled();
+  });
+
+  it("a database error is an error, never a step done with the old region", async () => {
+    h.answer = { data: null, error: { message: "boom" } };
+    expect(await submit("Europe/Lisbon")).toMatchObject({ ok: false, error: "db_error" });
+    expect(h.patch).not.toHaveBeenCalled();
   });
 });

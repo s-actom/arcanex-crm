@@ -177,7 +177,8 @@ export function fusoUtilizavel(...candidatos: (string | null | undefined)[]): st
 
 /**
  * As opções de um <select> de fuso: as oferecidas e, se for outro fuso válido, o
- * atual. Sem a opção, o campo ficaria vazio ou mostraria outro lugar.
+ * inicial. Sem a opção, o campo ficaria vazio ou mostraria outro lugar. Passe o fuso com
+ * que o formulário ABRIU, não o escolhido: este tirava o gravado da lista ao trocar.
  */
 export function fusosComAtual(atual: string | null | undefined): { codigo: string; rotulo: string }[] {
   const tz = atual?.trim() ?? "";

@@ -183,7 +183,13 @@ export async function POST(req: NextRequest) {
   const { data: org, error } = await admin.rpc("fn_create_tenant_with_owner", {
     p_actor: adminCtx.user.id,
     p_key: key,
-    p_request: { ...profile, ...request, locale: profile.locale },
+    p_request: {
+      ...profile,
+      ...request,
+      locale: profile.locale,
+      // Without it the region is a guess, which the first onboarding step may still redo.
+      ...(request.timezone || request.currency || request.country ? { region_chosen: true } : {}),
+    },
     p_hash: createHash("sha256").update(JSON.stringify(request)).digest("hex"),
   });
   if (error) {

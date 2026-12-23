@@ -37,6 +37,12 @@ export function WelcomeForm({
   const [displayName, setDisplayName] = useState(defaultOrgName);
   const [oQueFaz, setOQueFaz] = useState("");
   const [timezone, setTimezone] = useState(companyTimezone);
+  /** Offered besides the list, also after picking another: the company's zone and the browser's. */
+  const [extraZones, setExtraZones] = useState([companyTimezone]);
+  const suggest = (zone: string) => {
+    setTimezone(zone);
+    setExtraZones((zones) => (zones.includes(zone) ? zones : [...zones, zone]));
+  };
 
   // The company's zone, except while it is still the factory São Paulo that nobody chose: then
   // the browser's. In an effect because the server does not know the browser's zone.
@@ -44,18 +50,24 @@ export function WelcomeForm({
     const doNavegador = fusoDoNavegador();
     // Read once, after hydration, of a value only the browser has.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (regionUndecided && companyTimezone === FUSO_PADRAO && doNavegador) setTimezone(doNavegador);
+    if (regionUndecided && companyTimezone === FUSO_PADRAO && doNavegador) suggest(doNavegador);
   }, [companyTimezone, regionUndecided]);
-  const options = FUSOS_DO_ONBOARDING.some((f) => f.id === timezone)
-    ? FUSOS_DO_ONBOARDING
-    : [...FUSOS_DO_ONBOARDING, { id: timezone, cidade: timezone }];
+  const options = [
+    ...FUSOS_DO_ONBOARDING,
+    ...extraZones
+      .filter((zone) => !FUSOS_DO_ONBOARDING.some((f) => f.id === zone))
+      .map((zone) => ({ id: zone, cidade: zone })),
+  ];
   const [accepted, setAccepted] = useState(false);
   const [pending, startTransition] = useTransition();
 
   return (
     <form
       className="space-y-6"
-      action={(formData) => {
+      // Not `action`: React resets the form after it, and the select would go back to its first zone.
+      onSubmit={(event) => {
+        event.preventDefault();
+        const formData = new FormData(event.currentTarget);
         if (!accepted) {
           toast.error(t("Aceite os termos para continuar."));
           return;
@@ -63,6 +75,15 @@ export function WelcomeForm({
         startTransition(async () => {
           const res = await acceptWelcome(formData);
           if (res && !res.ok) {
+            if (res.error === "region_in_use") {
+              suggest(res.timezone);
+              toast.error(
+                t(
+                  "A empresa já trabalha com preços ou com uma região escolhida, por isso o fuso ficou como estava. Mude-o em Configurações › Empresa.",
+                ),
+              );
+              return;
+            }
             toast.error(
               res.error === "organization_changed"
                 ? t("A empresa ativa mudou. Recarregue a página antes de continuar.")

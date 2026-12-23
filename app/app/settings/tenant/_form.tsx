@@ -40,6 +40,7 @@ interface Props {
 export function TenantForm({ initial, onSave, onSaved }: Props) {
   const t = useT();
   const [form, setForm] = useState<TenantInput>(initial);
+  const [openedZone] = useState(initial.timezone);
   const [isPending, startTransition] = useTransition();
 
   // O rótulo do nome legal e do número da empresa vem do PERFIL DO PAÍS
@@ -115,7 +116,7 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {fusosComAtual(form.timezone).map((f) => f.codigo).map((tz) => (
+                {fusosComAtual(openedZone).map((f) => f.codigo).map((tz) => (
                   <SelectItem key={tz} value={tz}>
                     {tz}
                   </SelectItem>

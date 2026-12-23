@@ -19945,6 +19945,7 @@ export const DICIONARIO: Traducoes = {
   "Paris": { es: "París" },
   "Londres": { es: "Londres" },
   "Luanda": { es: "Luanda" },
+  "A empresa já trabalha com preços ou com uma região escolhida, por isso o fuso ficou como estava. Mude-o em Configurações › Empresa.": { es: "La empresa ya trabaja con precios o con una región elegida, por eso la zona horaria quedó como estaba. Cámbiala en Configuración › Empresa." },
   "Associando…": { es: "Asociando…" },
   "Ativando": { es: "Activando" },
   "Ativar jornada": { es: "Activar recorrido" },

@@ -1,8 +1,8 @@
 "use server";
 
 /**
- * Server Action: completes the welcome step. Updates `display_name`/`timezone`
- * on the org and stamps `onboarding_state.welcome` with accepted_at + meta.
+ * Server Action: completes the welcome step. Updates `display_name` and the region
+ * (time zone, currency, country) on the org and stamps `onboarding_state.welcome` with accepted_at + meta.
  */
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -26,7 +26,9 @@ export type AcceptWelcomeResult =
         | "db_error"
         | "organization_changed";
       details?: unknown;
-    };
+    }
+  /** The company keeps its region; `timezone` is the one it has. */
+  | { ok: false; error: "region_in_use"; timezone: string };
 
 export async function acceptWelcome(formData: FormData): Promise<AcceptWelcomeResult> {
   // A aba de boas-vindas foi aberta para UMA organização; é ela que este
@@ -63,31 +65,18 @@ export async function acceptWelcome(formData: FormData): Promise<AcceptWelcomeRe
     throw err;
   }
 
-  // A company nobody has configured was born with the factory BRL: the zone the person confirms
-  // here is the first thing that says where it is. Never one that chose, existed or has deals.
-  const admin = createAdminClient();
-  const company = await admin
-    .from("organizations")
-    .select("currency, country, region_undecided")
-    .eq("id", ctx.orgId)
-    .single();
-  let untouched =
-    company.data?.region_undecided === true &&
-    company.data.currency === "BRL" &&
-    company.data.country === null;
-  if (untouched) {
-    const deals = await admin
-      .from("crm_leads")
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", ctx.orgId);
-    untouched = deals.count === 0;
-  }
-  const region = untouched ? regiaoDoFuso(input.timezone) : {};
-  // Brazil is already the factory value: nothing to write.
-  if (region.currency === "BRL") {
-    delete region.currency;
-    delete region.country;
-  }
+  // One locked write, which alone knows whether the region is still open (migration 9834).
+  // It answers the zone the company is left with; null = the wizard was finished in another tab,
+  // which `patchOnboardingState` refuses below.
+  const region = regiaoDoFuso(input.timezone);
+  const { data: zone, error } = await createAdminClient().rpc("fn_set_region_from_first_step", {
+    p_org: ctx.orgId,
+    p_timezone: input.timezone,
+    p_currency: region.currency,
+    p_country: region.country,
+  });
+  if (error) return { ok: false, error: "db_error", details: error.message };
+  if (zone !== null && zone !== input.timezone) return { ok: false, error: "region_in_use", timezone: zone };
 
   try {
     await patchOnboardingState(
@@ -100,7 +89,7 @@ export async function acceptWelcome(formData: FormData): Promise<AcceptWelcomeRe
           ...(input.o_que_faz ? { o_que_faz: input.o_que_faz } : {}),
         },
       },
-      { display_name: input.display_name, timezone: input.timezone, ...region },
+      { display_name: input.display_name },
       { soNoWizard: true },
     );
   } catch (err) {

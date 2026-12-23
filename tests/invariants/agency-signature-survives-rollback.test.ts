@@ -103,7 +103,7 @@ describe("rollback and upgrade", () => {
     apply(`drop trigger if exists trg_organization_region_chosen on public.organizations;
       alter table public.organizations drop column region_undecided;
       insert into public.organizations (slug, display_name, legal_name) values ('before-9833', 'B', 'B');`);
-    const migrations = ["20261223120200_9828_delegated_creation_language", "20261223120300_9830_admin_creation_region", "20261223120400_9833_region_undecided"]
+    const migrations = ["20261223120200_9828_delegated_creation_language", "20261223120300_9830_admin_creation_region", "20261223120400_9833_region_undecided", "20261223120500_9834_region_first_step"]
       .map((m) => readFileSync(`supabase/migrations/${m}.sql`, "utf8")).join("\n");
     expect(apply(migrations)).toEqual([]);
     apply(`insert into public.organizations (slug, display_name, legal_name) values ('after-9833', 'A', 'A');`);

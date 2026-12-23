@@ -108,7 +108,8 @@ const MOEDA_DO_PAIS: Record<string, MoedaServida> = {
   AO: "AOA",
   PE: "PEN",
   ...Object.fromEntries(
-    "AD AT BE CY DE EE ES FI FR GR HR IE IT LT LU LV MC ME MT NL PT SI SK SM VA XK"
+    // Bulgaria since January 2026; then Åland and the French territories that use the euro.
+    "AD AT BE BG CY DE EE ES FI FR GR HR IE IT LT LU LV MC ME MT NL PT SI SK SM VA XK AX BL GF GP MF MQ PM RE TF YT"
       .split(" ")
       .map((pais) => [pais, "EUR" as const]),
   ),
@@ -190,9 +191,11 @@ export function perfilDaEmpresaNova(pistas: PistasDoCadastro): PerfilDaEmpresaNo
     ? paisDoFuso(fusoDoNavegador)
     : (regiaoDoAcceptLanguage(pistas.acceptLanguage) ?? undefined);
 
-  const timezone = fusoDoNavegador ?? (pais ? FUSO_DO_PAIS[pais] : undefined);
+  // Zone, currency and country are born together: a country without a zone of its own gives none.
+  const zonaDoLugar = lugar ? fusoDoNavegador : pais ? FUSO_DO_PAIS[pais] : undefined;
+  const timezone = zonaDoLugar ?? fusoDoNavegador;
 
-  return { locale, ...(timezone ? { timezone } : {}), ...regiaoDoLugar(pais, fusoDoNavegador) };
+  return { locale, ...(timezone ? { timezone } : {}), ...(zonaDoLugar ? regiaoDoLugar(pais, zonaDoLugar) : {}) };
 }
 
 /**

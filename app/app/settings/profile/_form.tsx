@@ -62,7 +62,8 @@ export function ProfileForm({
   const router = useRouter();
   const [fullName, setFullName] = useState(initialFullName ?? "");
   const [locale, setLocale] = useState<Locale | typeof SEM_PREFERENCIA_DE_IDIOMA>(initialLocale);
-  const [timezone, setTimezone] = useState(initialTimezone);
+  const [openedZone] = useState(initialTimezone);
+  const [timezone, setTimezone] = useState(openedZone);
   const [avatarUrl, setAvatarUrl] = useState(initialAvatarUrl ?? "");
   // Upload and removal already persist the photo. Only an edit to the URL
   // field should write it again, as another tab may have replaced the file.
@@ -286,7 +287,7 @@ export function ProfileForm({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {fusosComAtual(timezone).map((f) => f.codigo).map((tz) => (
+                {fusosComAtual(openedZone).map((f) => f.codigo).map((tz) => (
                   <SelectItem key={tz} value={tz}>
                     {tz}
                   </SelectItem>

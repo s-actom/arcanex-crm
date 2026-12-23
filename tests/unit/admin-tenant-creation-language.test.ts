@@ -125,6 +125,21 @@ describe("POST /api/v1/admin/tenants — language of the new organization", () =
     expect(pRequest()).toMatchObject(sent);
   });
 
+  it.each([{ timezone: "America/Sao_Paulo" }, { currency: "BRL" }, { country: "BR" }])(
+    "a region the administrator sends is a choice: %j",
+    async (sent) => {
+      admin("pt-PT");
+      await POST(pedido(sent));
+      expect(pRequest()).toHaveProperty("region_chosen", true);
+    },
+  );
+
+  it("a guessed region is not a choice, and the client cannot say otherwise", async () => {
+    admin("pt-PT");
+    await POST(pedido({ browser_timezone: "Europe/Lisbon", region_chosen: true }));
+    expect(pRequest()).not.toHaveProperty("region_chosen");
+  });
+
   const hash = () => rpc().p_hash;
 
   it("the browser time zone is a hint with the sign-up rule, never a stored field", async () => {

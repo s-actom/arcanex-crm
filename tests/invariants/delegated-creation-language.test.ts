@@ -142,7 +142,10 @@ describe("a region nobody has chosen yet", () => {
 
   it.each([
     [{}, "t"],
-    [{ timezone: "America/Sao_Paulo" }, "f"],
+    // A guess of the server: the first step may still redo it. Only what the admin typed is a choice.
+    [{ timezone: "Europe/Lisbon", currency: "EUR", country: "PT" }, "t"],
+    [{ timezone: "Europe/Lisbon", region_chosen: false }, "t"],
+    [{ timezone: "America/Sao_Paulo", region_chosen: true }, "f"],
   ])("after admin creation with region %j", (region, expected) => {
     const script = asAdmin + create("pt-PT").replace(`"locale":"pt-PT"`, JSON.stringify({ locale: "pt-PT", ...region }).slice(1, -1));
     const out = sql(`${script} select region_undecided from public.organizations where slug = 'probe-9828'; rollback;`);
@@ -178,6 +181,13 @@ describe("organization created by an agency", () => {
       rollback;`).replace(/\nROLLBACK$/, "").split("\n");
     expect(out.at(-2)).toBe("Europe/Lisbon|EUR|PT");
     expect(out.at(-1)).not.toBe("Europe/Lisbon|EUR|PT");
+  });
+
+  it("what the agency's browser suggests is a guess: the first step may redo it", () => {
+    const out = sql(`${byAgency({ timezone: "Europe/Lisbon", currency: "EUR", country: "PT" })}
+      select region_undecided from public.organizations where slug = 'probe-9828';
+      rollback;`);
+    expect(lastRow(out)).toBe("t");
   });
 
   it("keeps the four-argument call of an older app, and only that signature", () => {
