@@ -297,6 +297,13 @@ export function InboxFilters({
    * conversa, não formulário.
    */
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
+  // The drawer is `md:hidden` but its overlay is not: rotating left a dark veil.
+  useEffect(() => {
+    const largo = window.matchMedia?.("(min-width: 768px)");
+    const fechar = () => largo?.matches && setFiltrosAbertos(false);
+    largo?.addEventListener("change", fechar);
+    return () => largo?.removeEventListener("change", fechar);
+  }, []);
   const filtrosAtivos = contarFiltrosAtivos(value);
   const tabsListRef = useRef<HTMLDivElement>(null);
   const [moreTabs, setMoreTabs] = useState({ left: false, right: false });

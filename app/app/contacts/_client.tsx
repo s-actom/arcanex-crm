@@ -66,7 +66,7 @@ const SOURCE_OPTIONS = [
   { value: "google_ads", label: "Anúncio do Google" },
 ];
 
-const PAGE_SIZE_OPTIONS = [20, 50, 100] as const;
+const PAGE_SIZE_OPTIONS = [25, 50, 100] as const;
 
 export function ContactsListClient() {
   const t = useT();
@@ -86,7 +86,7 @@ export function ContactsListClient() {
   const [soPessoais, setSoPessoais] = useState(false);
   const [orderBy, setOrderBy] = useState<ContactOrderBy>("last_activity_at");
   const [orderDir, setOrderDir] = useState<"asc" | "desc">("desc");
-  const [limit, setLimit] = useState<number>(20);
+  const [limit, setLimit] = useState<number>(25);
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
@@ -156,6 +156,25 @@ export function ContactsListClient() {
   // cache; o número total não é conhecido e não deve ser inventado.
   const contatosVisiveis = q.data?.pages[pagina - 1]?.data ?? [];
   const paginasCarregadas = q.data?.pages.length ?? 0;
+  const antes = (q.data?.pages.slice(0, pagina - 1) ?? []).reduce((n, p) => n + p.data.length, 0);
+  // Once there is a second page, a bare total would contradict the rows on screen.
+  const intervalo = `${antes + 1}–${antes + contatosVisiveis.length}`;
+  const contagem =
+    paginasCarregadas < 2
+      ? `${allContacts.length} ${allContacts.length === 1 ? t("contato") : t("contatos")}${q.hasNextPage ? ` ${t("carregados — há mais resultados")}` : ""}`
+      : q.hasNextPage
+        ? `${intervalo} ${t("carregados — há mais resultados")}`
+        : t("{intervalo} de {total}")
+            .replace("{intervalo}", intervalo)
+            .replace("{total}", String(allContacts.length));
+  // "Select all" takes what is on screen; the selection adds up across pages.
+  const selecionarVisiveis = () => selecao.selecionarTodos(contatosVisiveis.map((c) => c.id));
+  const rotuloDeSelecionar =
+    paginasCarregadas < 2
+      ? t("Selecionar todos os contatos visíveis")
+      : contatosVisiveis.length === 1
+        ? t("Selecionar o 1 contato à vista")
+        : t("Selecionar os {total} contatos à vista").replace("{total}", String(contatosVisiveis.length));
   const temProxima = pagina < paginasCarregadas || Boolean(q.hasNextPage);
   const irParaProxima = async () => {
     if (pagina < paginasCarregadas) {
@@ -301,10 +320,27 @@ export function ContactsListClient() {
             <UsersThree size={16} weight="bold" aria-hidden />
             <span>{t("Duplicados")}</span>
           </Button>
-          <Button variant="outline" onClick={() => setImportOpen(true)}>
-            <UploadSimple size={16} weight="bold" aria-hidden />
-            <span>{t("Importar CSV")}</span>
-          </Button>
+          {/* One "Importar" for both file and WhatsApp labels: two buttons pushed
+              the actions under the title. */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" className="ds-alvo-44">
+                <UploadSimple size={16} weight="bold" aria-hidden />
+                <span>{t("Importar")}</span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => setImportOpen(true)}>
+                <UploadSimple size={16} aria-hidden className="mr-2" />
+                {t("Importar CSV")}
+              </DropdownMenuItem>
+              {/* #5296: the dialog itself only offers channels that declare the capability. */}
+              <DropdownMenuItem onSelect={() => setImportEtiquetasOpen(true)}>
+                <Tag size={16} aria-hidden className="mr-2" />
+                {t("Importar etiquetas do WhatsApp")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           {/*
             O lado de cá do mesmo gesto (#2736): a base que a equipe já tem
             mora na agenda do celular pareado, e ela não passa por CSV nenhum.
@@ -315,14 +351,6 @@ export function ContactsListClient() {
           <Button variant="outline" onClick={() => setSyncOpen(true)}>
             <ArrowsClockwise size={16} weight="bold" aria-hidden />
             <span>{t("Sincronizar agenda")}</span>
-          </Button>
-          {/* #5296 (saída 3): a etiqueta que a pessoa já organizou no
-              aplicativo WhatsApp Business entra pelo mesmo lugar que as outras
-              portas de "trazer base de fora". O diálogo só aparece com canal
-              que declara a capability — a tela não pergunta provider. */}
-          <Button variant="outline" onClick={() => setImportEtiquetasOpen(true)}>
-            <Tag size={16} weight="bold" aria-hidden />
-            <span>{t("Importar etiquetas do WhatsApp")}</span>
           </Button>
           {/*
             A porta de VOLTA do mesmo dado: importar sem exportar deixava o CRM
@@ -550,10 +578,10 @@ export function ContactsListClient() {
             <Button
               size="sm"
               variant="outline"
-              className="md:hidden"
-              onClick={() => selecao.selecionarTodos(contatosVisiveis.map((c) => c.id))}
+              className="ds-alvo-44 md:hidden"
+              onClick={selecionarVisiveis}
             >
-              {t("Selecionar todos os contatos visíveis")}
+              {rotuloDeSelecionar}
             </Button>
           )}
           <Card className="overflow-hidden">
@@ -568,12 +596,16 @@ export function ContactsListClient() {
               selecionados={podeAgirEmLote ? selecao.selecionados : undefined}
               onAlternarSelecao={podeAgirEmLote ? selecao.alternar : undefined}
               onSelecionarTodosVisiveis={
-                podeAgirEmLote
-                  ? () => selecao.selecionarTodos(contatosVisiveis.map((c) => c.id))
-                  : undefined
+                podeAgirEmLote ? selecionarVisiveis : undefined
+              }
+              rotuloDeSelecionarTodos={
+                paginasCarregadas < 2 ? undefined : rotuloDeSelecionar
               }
             />
           </Card>
+          <p className="text-sm text-muted-foreground">
+            {contagem}
+          </p>
           <PaginacaoPorCursor
             pagina={pagina}
             temProxima={temProxima}

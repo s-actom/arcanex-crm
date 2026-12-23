@@ -17942,5 +17942,9 @@
   "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": "S'applique à toute conversation que votre équipe commence sur ce compte, jusqu'à la première réponse du contact. Ensuite, chaque message envoyé en dehors du CRM met l'IA en pause comme d'habitude.",
   "Tokens no período": "Tokens sur la période",
   "de entrada (com o cache)": "en entrée (cache compris)",
-  "de saída": "en sortie"
+  "de saída": "en sortie",
+  "Ligar o mapa envia o seu endereço IP e a zona procurada ao OpenStreetMap.": "Activer la carte envoie votre adresse IP et la zone recherchée à OpenStreetMap.",
+  "{intervalo} de {total}": "{intervalo} sur {total}",
+  "Selecionar os {total} contatos à vista": "Sélectionner les {total} contacts à l’écran",
+  "Selecionar o 1 contato à vista": "Sélectionner le contact à l’écran"
 }

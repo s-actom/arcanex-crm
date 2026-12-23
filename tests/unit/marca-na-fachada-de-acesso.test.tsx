@@ -91,4 +91,20 @@ describe("a casca das telas de acesso", () => {
     // qualquer outra coisa aqui seria inventar um tenant para pintar a fachada.
     expect(marcaDaSaida).toHaveBeenCalledWith(null);
   });
+
+  it("sem cor de revenda, a entrada usa o bordô do produto no claro e o dourado no escuro (OUT-04)", async () => {
+    const html = await fachada({ ...MARCA, origens: { nome: "banco", cor: "padrao" } });
+
+    expect(html).toContain("[--color-accent:#5a1024]");
+    expect(html).toContain("dark:[--color-accent:#d4af37]");
+    expect(html).toContain("dark:[--color-accent-fg:#161510]");
+    expect(html).not.toContain("style=");
+  });
+
+  it("com cor de revenda, a entrada não a tapa (O01)", async () => {
+    const html = await fachada(MARCA); // colour set by the reseller: origens.cor === "banco"
+
+    expect(html).not.toContain("--color-accent");
+    expect(html).toContain("formulário");
+  });
 });

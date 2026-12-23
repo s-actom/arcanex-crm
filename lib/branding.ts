@@ -19,6 +19,16 @@
 export const DEFAULT_APP_NAME = "ARCANEX CRM";
 
 /**
+ * The product accent of the sign-in and onboarding screens: burgundy on light,
+ * the symbol's gold on dark (burgundy on the dark background reads at 1.34:1).
+ * Apply it only when no reseller colour is configured, so it never hides one.
+ * Ratios are computed in `tests/unit/contraste-da-entrada.test.ts`.
+ */
+export const ACENTO_DE_ACESSO =
+  "[--color-accent:#5a1024] [--color-accent-fg:#ffffff] [--color-accent-hover:#4c1521] [--color-accent-soft:#f4dddf] " +
+  "dark:[--color-accent:#d4af37] dark:[--color-accent-fg:#161510] dark:[--color-accent-hover:#e0c15c] dark:[--color-accent-soft:#2e2816]";
+
+/**
  * O endereço do repositório do produto. NÃO é exportado de propósito: a única
  * saída é `enderecoDoPedidoDeEstrela`, logo abaixo de `marcaEhADoProduto`, então
  * não existe caminho para ele chegar a uma tela sem passar pela marca. A catraca

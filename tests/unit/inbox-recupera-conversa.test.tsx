@@ -106,7 +106,11 @@ vi.mock("@/components/inbox/Composer", () => ({
 }));
 vi.mock("@/components/inbox/CRMSidePanel", () => ({ CRMSidePanel: () => null }));
 vi.mock("@/components/inbox/InboxFilters", () => ({ InboxFilters: () => null }));
-vi.mock("@/components/inbox/PainelIniciarConversa", () => ({ BotaoIniciarConversa: () => null }));
+vi.mock("@/components/inbox/PainelIniciarConversa", () => ({
+  BotaoIniciarConversa: () => null,
+  NovaConversaNoCelular: () => null,
+  IniciarConversaDialog: () => null,
+}));
 vi.mock("@/components/inbox/RetentionNotice", () => ({ RetentionNotice: () => null }));
 vi.mock("@/components/inbox/JanelaFechadaAviso", () => ({ JanelaFechadaAviso: () => null }));
 vi.mock("@/components/inbox/NumeroForaDoAr", () => ({ NumeroForaDoAr: () => null }));

@@ -58,6 +58,8 @@ interface Props {
   selecionados?: Set<string>;
   onAlternarSelecao?: (id: string) => void;
   onSelecionarTodosVisiveis?: () => void;
+  /** Accessible name of the header box, when the caller says how many it selects. */
+  rotuloDeSelecionarTodos?: string;
 }
 
 function displayName(c: Contact, t: (texto: string) => string = (texto) => texto): string {
@@ -129,6 +131,7 @@ export function ContactsTable({
   selecionados,
   onAlternarSelecao,
   onSelecionarTodosVisiveis,
+  rotuloDeSelecionarTodos,
 }: Props) {
   const localeDaData = useLocaleDeData();
   const t = useT();
@@ -229,8 +232,8 @@ export function ContactsTable({
                 aria-checked={
                   selecionados ? contacts.every((c) => selecionados.has(c.id)) : false
                 }
-                aria-label={t("Selecionar todos os contatos visíveis")}
-                title={t("Selecionar todas")}
+                aria-label={rotuloDeSelecionarTodos ?? t("Selecionar todos os contatos visíveis")}
+                title={rotuloDeSelecionarTodos ?? t("Selecionar todas")}
                 data-testid="selecionar-todos-contatos"
                 onClick={onSelecionarTodosVisiveis}
                 className="flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border border-muted-foreground bg-background transition-colors hover:bg-surface-elevated focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"

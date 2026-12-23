@@ -187,18 +187,6 @@ const COR_DO_COMANDO: Record<string, string> = {
  * muda um número, não caça dois literais `2` soltos na função.
  */
 const LIMITE_DE_TAGS_NA_LISTA = 4;
-/**
- * QUANTAS ETIQUETAS CABEM NO CARTÃO DO CELULAR (#5589).
- *
- * Abaixo do `md` o cartão divide 414 px com avatar, nome, hora e prévia — as
- * quatro etiquetas do computador quebravam a faixa em duas linhas em boa parte
- * dos cartões, e a linha inteira crescia. Duas devolvem a altura sem perder o
- * funil: o resto continua no `+N`, com o nome das escondidas no `title`.
- *
- * O teto do computador NÃO muda (`LIMITE_DE_TAGS_NA_LISTA`, #5212): a regra é
- * `max-md:` na classe, não um `slice` menor para todo mundo.
- */
-const LIMITE_DE_TAGS_NO_CELULAR = 2;
 
 function initials(name: string | null | undefined, fallback: string): string {
   const v = (name ?? "").trim();
@@ -276,10 +264,6 @@ export function ConversationListItem({
   const visibleTags = tags.slice(0, LIMITE_DE_TAGS_NA_LISTA);
   const hiddenTags = tags.slice(LIMITE_DE_TAGS_NA_LISTA);
   const overflow = tags.length - visibleTags.length;
-  // O celular tem teto próprio (#5589): as duas primeiras ficam, o resto vira
-  // "+N" — e o `+N` do computador continua contando a partir de 4.
-  const overflowNoCelular = Math.max(0, tags.length - LIMITE_DE_TAGS_NO_CELULAR);
-  const tagsEscondidasNoCelular = tags.slice(LIMITE_DE_TAGS_NO_CELULAR);
   const preview = ocultarPrevia ? "" : conversation.last_message_preview?.trim() || t("Sem mensagens");
   const truncated = preview.length > 60 ? `${preview.slice(0, 60)}…` : preview;
   const naFila = queuePosition !== undefined;
@@ -485,12 +469,10 @@ export function ConversationListItem({
             // SÓ AO PASSAR O PONTEIRO OU NO MODO SELEÇÃO (#5472, revisto no
             // #5589): a caixa em todo cartão de celular dava à lista o peso de
             // formulário que a fatia 2 tirou. As saídas continuam sendo foco de
-            // teclado (`focus-visible`), hover e seleção em curso — no celular
-            // quem liga a seleção é o toque longo, que publica
-            // `data-selecionando` na lista. O tablet (`md:` para cima, sem
-            // hover) segue com a caixa à vista, como o #5472 pediu: a fatia é
-            // só do celular. `opacity` e não `hidden`: o Tab segue chegando.
-            "opacity-0 group-hover/linha:opacity-100 focus-visible:opacity-100 md:pointer-coarse:opacity-100 group-data-[selecionando]/lista:opacity-100",
+            // teclado (`focus-visible`), hover e seleção em curso — no toque a caixa
+            // fica à vista em qualquer largura (sem hover não há outra pista); o
+            // toque longo (#5589) continua a ligar a seleção. `opacity` e não `hidden`: o Tab segue chegando.
+            "opacity-0 group-hover/linha:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 group-data-[selecionando]/lista:opacity-100",
             selecionado && "opacity-100",
             "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
             selecionado
@@ -584,12 +566,12 @@ export function ConversationListItem({
               {queuePosition}
               {localeDaData?.code === "fr" ? (queuePosition === 1 ? "er" : "e") : "º"}
             </span>
-            <span className="text-xs text-text-muted">
+            <span className="min-w-0 text-xs text-text-muted">
               {waitingLabel(conversation, t, localeDaData, agora)}
             </span>
           </div>
         )}
-        <div className="flex items-baseline justify-between gap-2">
+        <div className="flex items-baseline justify-between gap-1">
           <span className="flex min-w-0 items-center gap-1.5">
             <span
               className={cn(
@@ -736,41 +718,23 @@ export function ConversationListItem({
             {(visibleTags.length > 0 || overflow > 0) && (
               <div
                 data-testid="faixa-de-etiquetas"
-                // A faixa de ETIQUETAS tem o próprio contêiner: o `nowrap` do
-                // celular (#5589) não pode esconder os selos que não são
-                // etiqueta — canal, atendente e bloqueio continuam na linha de
-                // baixo do cartão, fora deste recorte.
-                className="flex min-w-0 flex-wrap items-center gap-1 max-md:flex-nowrap max-md:overflow-hidden"
+                className="flex min-w-0 flex-wrap items-center gap-1"
               >
-                {visibleTags.map((tag, indice) => (
+                {visibleTags.map((tag) => (
                   <ChipDeEtiqueta
                     key={tag}
                     tag={tag}
                     title={tag}
-                    className={cn(
-                      "h-4 min-w-0 max-w-[9rem] inline-block truncate px-1.5 py-0 text-xs leading-none",
-                      // Do terceiro em diante some no celular: o `+N` abaixo é
-                      // quem devolve os nomes.
-                      indice >= LIMITE_DE_TAGS_NO_CELULAR && "max-md:hidden",
-                    )}
+                    className="h-4 min-w-0 max-w-[9rem] inline-block truncate px-1.5 py-0 text-xs leading-none"
                   />
                 ))}
                 {overflow > 0 && (
                   <span
                     data-testid="tags-a-mais"
-                    className="max-md:hidden text-xs text-text-muted"
+                    className="text-xs text-text-muted"
                     title={hiddenTags.join(", ")}
                   >
                     +{overflow}
-                  </span>
-                )}
-                {overflowNoCelular > 0 && (
-                  <span
-                    data-testid="tags-a-mais-no-celular"
-                    className="md:hidden text-xs text-text-muted"
-                    title={tagsEscondidasNoCelular.join(", ")}
-                  >
-                    +{overflowNoCelular}
                   </span>
                 )}
               </div>
