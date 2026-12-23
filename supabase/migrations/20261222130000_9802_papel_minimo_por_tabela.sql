@@ -194,6 +194,20 @@ begin
   perform public.fn_aplicar_papel_minimo();
 end $$;
 
+-- The baseline body never grants these by default; a base updated by migrations only still did (the grants already
+-- given are revoked by `fn_fechar_privilegios_de_tabela` below). `supabase_admin` is the owner that applies the
+-- schema when SUPABASE_DB_ADMIN_URL is set; only a role that holds it can change its defaults, and only such a role
+-- can create objects as it. Idempotent.
+do $$
+declare v_dono name;
+begin
+  for v_dono in select r.rolname from pg_roles r
+                 where r.rolname in ('postgres', 'supabase_admin', current_user) and pg_has_role(current_user, r.oid, 'usage') loop
+    execute format('alter default privileges for role %I in schema public revoke all on tables from anon', v_dono);
+    execute format('alter default privileges for role %I in schema public revoke all on sequences from anon', v_dono);
+  end loop;
+end $$;
+
 -- 6. The calls (last statements of the migration and last block of the baseline appendix).
 select public.fn_fechar_privilegios_de_tabela();
 select public.fn_aplicar_papel_minimo();
