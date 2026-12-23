@@ -114,6 +114,8 @@ describe("automations and a won order (T1, T10)", () => {
       expect(refused).toMatchObject({ status: "failed", error: "state_conflict" });
     }
     expect(slugOf(lead)).toBe("enviado|won");
+    // A reason does not open any other stage: the door is for a loss, and this stage is not one.
+    expect(await runRule({ lead: row() }, "carrinho_abandonado", "lead.tag_added", { lost_reason: "other" })).toMatchObject({ error: "state_conflict" });
     const done = await runRule({ lead: row() }, "cancelado", "lead.tag_added", { lost_reason: "other" });
     expect(done.detail).toEqual({ moved: lead, reason: "venda_passou_a_perdida" });
     expect(slugOf(lead)).toBe("cancelado|lost");
