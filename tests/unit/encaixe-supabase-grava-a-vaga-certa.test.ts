@@ -9,9 +9,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/app/api/v1/messages/_handler", () => ({ sendMessageHandler: vi.fn() }));
+vi.mock("@/lib/atendimento/origem", () => ({ beginServiceAtOrigin: async () => ({ conversation_id: "conv-1" }) }));
+vi.mock("@/lib/automation/throttle", () => ({ espacarEnvio: async () => {} }));
 
+import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { decideEncaixe } from "@/lib/agenda/lista-de-espera";
-import { inscreverNaEspera, lerJanelas } from "@/lib/agenda/encaixe-supabase";
+import { inscreverNaEspera, lerJanelas, portaSupabase } from "@/lib/agenda/encaixe-supabase";
 
 describe("as janelas da inscrição falham fechado", () => {
   it("lista vazia é qualquer horário", () => {
@@ -112,5 +115,58 @@ describe("pedir encaixe", () => {
     const segunda = await inscreverNaEspera(db as never, pedido);
     expect(segunda).toEqual({ inscrito: true, esperaId: "espera-1", jaEstava: true });
     expect(db.linhas).toHaveLength(1);
+  });
+});
+
+describe("the number's daily cap on the waitlist notice", () => {
+  /** `vaga`: what `fn_reservar_envio` answers (`null` = cap full). */
+  function banco(vaga: string | null) {
+    const devolvidas: unknown[] = [];
+    const linhas: Record<string, unknown> = {
+      contacts: { id: "contato-a", is_blocked: false, is_anonymized: false, is_personal: false, consent: {}, phone_number: "+5581999990000" },
+      channel_sessions: { daily_message_limit: 10 },
+    };
+    const from = (tabela: string) => {
+      let apagar = false;
+      const b: Record<string, unknown> = new Proxy(
+        {},
+        {
+          get(_alvo, k) {
+            const data = tabela === "conversations" ? [{ channel_session_id: "s1" }] : [];
+            if (k === "then") return (ok: (v: unknown) => unknown) => Promise.resolve({ data, count: 0, error: null }).then(ok);
+            if (k === "maybeSingle") return async () => ({ data: linhas[tabela] ?? null, error: null });
+            if (k === "delete") return () => ((apagar = true), b);
+            if (k === "eq") return (c: string, v: unknown) => (apagar && c === "id" && devolvidas.push(v), b);
+            return () => b;
+          },
+        },
+      );
+      return b;
+    };
+    return { devolvidas, admin: { from, rpc: async () => ({ data: vaga, error: null }) } as never };
+  }
+  const avisar = (db: ReturnType<typeof banco>) => portaSupabase(db.admin).avisar("org-1", "contato-a", "vaga livre");
+
+  // Positive control: without it a harness that stops early would pass the cap cases.
+  it("with room: the notice leaves and the slot is kept", async () => {
+    vi.mocked(sendMessageHandler).mockClear().mockResolvedValueOnce({ id: "m", status: "sent" } as never);
+    const db = banco("slot-1");
+    expect(await avisar(db)).toBe(true);
+    expect(sendMessageHandler).toHaveBeenCalledTimes(1);
+    expect(db.devolvidas).toEqual([]);
+  });
+
+  it("full: nothing leaves and the caller is told the notice did not go out", async () => {
+    vi.mocked(sendMessageHandler).mockClear();
+    expect(await avisar(banco(null))).toBe(false);
+    expect(sendMessageHandler).not.toHaveBeenCalled();
+  });
+
+  it.each(["failed", "throws"])("a send that %s gives the slot back", async (como) => {
+    if (como === "failed") vi.mocked(sendMessageHandler).mockResolvedValueOnce({ id: "m", status: "failed" } as never);
+    else vi.mocked(sendMessageHandler).mockRejectedValueOnce(new Error("channel down"));
+    const db = banco("slot-1");
+    expect(await avisar(db)).toBe(false);
+    expect(db.devolvidas).toEqual(["slot-1"]);
   });
 });

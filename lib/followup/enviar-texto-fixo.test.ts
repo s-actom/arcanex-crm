@@ -52,6 +52,7 @@ const statusUpdates: string[] = [];
 const ledgerInserts: Record<string, unknown>[] = [];
 const filtrosRunAfter: { op: string; col: string; v: string }[] = [];
 const settleCalls: Record<string, unknown>[] = [];
+const vagasDevolvidas: unknown[] = [];
 
 /**
  * Configuração por trás do stub `admin()` — as leituras que o atalho faz para
@@ -83,6 +84,8 @@ const CONFIG = {
   },
   /** #2734 — `channel_sessions.provider`; `null` = a leitura não acha a sessão (sem régua de 24 h). */
   provider: null as string | null,
+  /** What `fn_reservar_envio` answers: a slot id, `null` = cap full, `undefined` = no answer. */
+  vaga: undefined as string | null | undefined,
   /** #2734 — `conversations.last_inbound_at` (ISO), para a janela de 24 h. */
   ultimoInbound: null as string | null,
   /** #2877 — `org_guardrail_layers.restricao_comercial`; `"falha"` = a leitura estoura. */
@@ -115,6 +118,8 @@ function reiniciarConfig() {
   CONFIG.followup = null;
   CONFIG.ritmo = { ultimoEnvioIso: null, doDia: 0 };
   CONFIG.provider = null;
+  CONFIG.vaga = undefined;
+  vagasDevolvidas.length = 0;
   CONFIG.ultimoInbound = null;
   CONFIG.camadaComercial = false;
   CONFIG.opcaoComDono = { ligada: false, contato: null, conversas: [] };
@@ -140,7 +145,12 @@ function admin(revogado = false, falhaDeLeitura: Error | null = null) {
       _table: table,
       _upd: null as Record<string, unknown> | null,
       select: () => chain,
-      eq: () => chain,
+      _del: false,
+      delete: () => ((chain._del = true), chain),
+      eq: (col: string, v: unknown) => {
+        if (chain._del && col === "id") vagasDevolvidas.push(v);
+        return chain;
+      },
       lte: (col: string, v: string) => (filtrosRunAfter.push({ op: "lte", col, v }), chain),
       lt: (col: string, v: string) => (filtrosRunAfter.push({ op: "lt", col, v }), chain),
       // `lerEstadoDoPacing` conta as linhas do dia com `.gte("sent_at", …)`.
@@ -203,6 +213,7 @@ function admin(revogado = false, falhaDeLeitura: Error | null = null) {
     return chain;
   };
   return { from: (t: string) => make(t), rpc: async (name:string,args:Record<string,unknown>) => {
+    if(name==="fn_reservar_envio" && CONFIG.vaga !== undefined) return {data:CONFIG.vaga,error:null};
     if(name==="fn_autonomous_turn_revoked") { return {data:revogado,error:falhaDeLeitura}; }
     if(name==="fn_followup_inline_settle") {statusUpdates.push(args.p_done?"done":"pending");settleCalls.push(args);return {data:true,error:null};}
     if(name==="fn_followup_turno_descartado") {statusUpdates.push(`descartado:${args.p_org}:${args.p_job}`);return {data:true,error:null};}
@@ -882,5 +893,33 @@ describe("enviarTextoFixoPendente · opção 'enviar com a conversa atribuída' 
     CONFIG.opcaoComDono.conversas = [conversaComDono];
 
     expect(await enviarTextoFixoPendente(admin())).toBe(0);
+  });
+});
+
+describe("the number's daily cap", () => {
+  beforeEach(() => decidir.mockResolvedValue({ permite: true }));
+
+  it("full when the slot is taken: nothing leaves and the step is deferred", async () => {
+    CONFIG.vaga = null;
+    expect(await enviarTextoFixoPendente(admin())).toBe(0);
+    expect(sendMessageHandler).not.toHaveBeenCalled();
+    expect(completeTurnForEnrollment.mock.calls[0]![4]).toMatchObject({ kind: "deferred", reason: "daily_cap" });
+    expect(statusUpdates).toContain("pending");
+    expect(ledgerInserts).toEqual([]);
+  });
+
+  it.each(["failed", "throws"])("a send that %s gives the slot back", async (como) => {
+    CONFIG.vaga = "slot-1";
+    if (como === "failed") sendMessageHandler.mockResolvedValueOnce({ id: "msg-1", status: "failed" });
+    else sendMessageHandler.mockRejectedValueOnce(new Error("channel down"));
+    expect(await enviarTextoFixoPendente(admin())).toBe(0);
+    expect(vagasDevolvidas).toEqual(["slot-1"]);
+  });
+
+  it("a send that leaves keeps the slot and records nothing twice", async () => {
+    CONFIG.vaga = "slot-1";
+    expect(await enviarTextoFixoPendente(admin())).toBe(1);
+    expect(vagasDevolvidas).toEqual([]);
+    expect(ledgerInserts).toEqual([]);
   });
 });
