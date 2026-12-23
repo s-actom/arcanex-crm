@@ -2501,6 +2501,42 @@ STUB
 ) || fail=1
 rm -rf "$TMP3B"
 
+echo "integração: sem cópias agendadas, o instalador di-lo e não promete o contrário"
+TMP_SEM_AGENDA="$(mktemp -d)"
+(
+  montar_vps "$TMP_SEM_AGENDA" "crmsemagenda" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$DOCKER_LOG"
+case "$1" in
+  compose) case "$*" in *" exec "*) printf 'healthy\n{"data":{"status":"healthy"}}\n' ;; esac; exit 0 ;;
+esac
+exit 0
+STUB
+  # A crontab that refuses only the backup line: the other crons of the installer
+  # die on a refusal, before the backup is reached.
+  cat > "$TMP_SEM_AGENDA/bin/crontab" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+  -l) [ -f "$CRONTAB_SANDBOX" ] || { echo "no crontab for t" >&2; exit 1; }; cat "$CRONTAB_SANDBOX" ;;
+  -) novo="$(cat)"; case "$novo" in *crmsemagenda/selfhost-kit/scheduled-backup.sh*) exit 1 ;; esac; printf '%s\n' "$novo" > "$CRONTAB_SANDBOX" ;;
+esac
+STUB
+  chmod +x "$TMP_SEM_AGENDA/bin/crontab"
+  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  saida="$(rodar install.sh --yes)"
+  if grep -qE 'cópia agendada (todas as noites|no crontab)' <<<"$saida"; then
+    printf '  ✗ o ecrã final promete cópias que não foram agendadas\n'; exit 1
+  fi
+  if grep -q 'drop schema' <<<"$saida"; then
+    printf '  ✗ uma instalação completa sem agenda manda apagar o schema (ecrã de recuperação)\n'; exit 1
+  fi
+  if ! grep -q 'NÃO há cópias automáticas' <<<"$saida"; then
+    printf '  ✗ o instalador não disse que não há cópias automáticas: %s\n' "$(grep -v '^$' <<<"$saida" | tail -3 | tr '\n' ' ')"; exit 1
+  fi
+  printf '  ✓ sem agenda: o instalador diz que não há cópias automáticas\n'
+) || fail=1
+rm -rf "$TMP_SEM_AGENDA"
+
 echo "integração: instalação em inglês — o terceiro idioma chega ao .env E ao banco (#755)"
 # A tradução inglesa já existia no produto (`lib/i18n/registro.ts:101`, nível
 # `telas_principais`, catálogo em `lib/i18n/traducoes/en.json`); o que faltava era
@@ -3419,6 +3455,10 @@ strings_de_schema() {
 URL_DO_APP="$(printf '%s\n' "$BASE_ENV" | sed -n "s/^SUPABASE_DB_URL='\(.*\)'$/\1/p")"
 URL_DO_DONO='postgresql://supabase_admin:senhadodono@db-proprio.exemplo.com.br:5432/postgres'
 
+# What reaches the docker command line is the string WITHOUT its password, which
+# travels in the environment (tests/shell/senha-da-base-fora-dos-argumentos).
+sem_senha() { printf '%s' "$1" | sed -E 's#(://[^:/@]+):[^@]*@#\1@#'; }
+
 TMP_DDL_A="$(mktemp -d)"
 (
   montar_vps "$TMP_DDL_A" "crmddla" <<'STUB'
@@ -3440,7 +3480,7 @@ STUB
     printf '     (esperadas: extensões, sonda de schema, baseline, contagem de tabelas, promoção do dono)\n'; exit 1
   fi
   vistas="$(strings_de_banco)"
-  if [ "$vistas" != "$URL_DO_APP" ]; then
+  if [ "$vistas" != "$(sem_senha "$URL_DO_APP")" ]; then
     printf '  ✗ sem SUPABASE_DB_ADMIN_URL o kit deixou de usar a string de sempre — quem já instalou quebra:\n'
     printf '%s\n' "$vistas" | sed 's/^/       /'; exit 1
   fi
@@ -3472,7 +3512,7 @@ STUB
     printf '  ✗ o install.sh falou %s vez(es) com o Postgres — teste inconclusivo, não verde\n' "${n:-0}"; exit 1
   fi
   vistas="$(strings_de_schema)"
-  if [ "$vistas" != "$URL_DO_DONO" ]; then
+  if [ "$vistas" != "$(sem_senha "$URL_DO_DONO")" ]; then
     printf '  ✗ com SUPABASE_DB_ADMIN_URL declarada, o schema NÃO foi por ela:\n'
     printf '%s\n' "$vistas" | sed 's/^/       /'
     printf '     esperava só: %s\n' "$URL_DO_DONO"
@@ -3484,7 +3524,7 @@ STUB
   # MESMA execução, a sonda que confere a connection string do app tem de
   # continuar usando a do app. Um patch que substituísse a variável em bloco
   # deixaria a asserção de cima verde e esta vermelha.
-  if ! grep -qF -- "psql $URL_DO_APP -tAc select 1" "$VPS_LOG"; then
+  if ! grep -qF -- "psql $(sem_senha "$URL_DO_APP") -tAc select 1" "$VPS_LOG"; then
     printf '  ✗ a sonda que valida a conexão do APP deixou de usar a string do app\n'
     printf '     — ela passaria a aprovar uma credencial que o app nunca vai usar.\n'
     grep -nE 'psql .* -tAc select 1$' "$VPS_LOG" | sed 's/^/       /'; exit 1
@@ -3549,7 +3589,7 @@ NEXT_PUBLIC_APP_URL='https://crm.exemplo.com.br'")"
     printf '     última linha da saída: %s\n' "$(printf '%s' "$saida" | tail -1)"; exit 1
   fi
   vistas="$(strings_de_banco)"
-  if [ "$vistas" != "$URL_DO_DONO" ]; then
+  if [ "$vistas" != "$(sem_senha "$URL_DO_DONO")" ]; then
     printf '  ✗ a atualização não usou a conexão do dono:\n'
     printf '%s\n' "$vistas" | sed 's/^/       /'; exit 1
   fi

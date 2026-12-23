@@ -214,7 +214,7 @@ cp -R "$REPO_ROOT/selfhost-kit/manutencao" "$PROJ/selfhost-kit/"
 BACKUP_MARK="$WORK/backup-rodou"
 cat > "$PROJ/selfhost-kit/backup.sh" <<STUB
 #!/usr/bin/env bash
-touch "$BACKUP_MARK"
+printf '%s\n' "\${BACKUP_COM_ACESSO_PENDENTE:-}" > "$BACKUP_MARK"
 STUB
 # shellcheck disable=SC2016  # o ${APP_IMAGE} é literal DENTRO do compose
 printf 'services:\n  app:\n    image: \${APP_IMAGE:-x}\n' > "$PROJ/docker-compose.prod.yml"
@@ -283,6 +283,9 @@ echo "── 3. --force é a saída explícita de quem quer mesmo voltar"
 : > "$DOCKER_LOG"
 run_update --to v0.9.0 --force
 check "passou da guarda e rodou o backup" test -f "$BACKUP_MARK"
+# The way out of a restore that did not finish is this update: without the flag
+# backup.sh refuses, and the update cannot take its safety copy.
+check "  e pede a cópia mesmo com uma reposição por fechar" grep -qx 1 "$BACKUP_MARK"
 # O pré-voo de PLATAFORMA (`preflight_plataforma_atualizacao`) é só do ARM64:
 # no AMD64 toda imagem publicada tem amd64. O preflight geral da #1955
 # (`preflight_atualizacao`) consulta o buildx em toda arquitetura, de propósito
