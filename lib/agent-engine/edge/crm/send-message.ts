@@ -140,6 +140,8 @@ export interface SendMessageInput {
    * IA sem depender de cruzar o caminho do Storage.
    */
   materialId?: string;
+  /** See `ChannelSendInput.marca`. */
+  marca?: 'so_espera' | 'aviso_de_escalacao';
   /**
    * A mensagem desta conversa que ESTA resposta cita (#4880, ponto 2) — o id da
    * NOSSA linha (`messages.id`), nunca o do provider.
@@ -208,6 +210,7 @@ export function corpoDoEnvio(
     metadata: {
       idempotency_key: idempotencyKey,
       ...(input.materialId ? { material_id: input.materialId } : {}),
+      ...(input.marca ? { [input.marca]: true } : {}),
     },
   };
 }

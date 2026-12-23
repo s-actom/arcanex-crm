@@ -120,6 +120,11 @@ export interface ChannelSendInput {
    */
   materialId?: string;
   /**
+   * This message answers nothing, and the stored row says so (`metadata`): it only asks the customer
+   * to wait, or it is the system's own notice. Absent means unknown, never "complete".
+   */
+  marca?: 'so_espera' | 'aviso_de_escalacao';
+  /**
    * A mensagem que ESTA resposta CITA (#4880, ponto 2) — o NOSSO id
    * (`messages.id`), não o do provider.
    *
