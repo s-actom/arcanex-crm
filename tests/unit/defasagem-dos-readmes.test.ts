@@ -128,63 +128,14 @@ describe("defasagem dos READMEs — acha o que falta", () => {
   });
 });
 
+// This edition ships a single README (in English), so the cases that compared the
+// real Portuguese/English pair are gone; the synthetic fixtures above cover the library.
 describe("defasagem dos READMEs — os READMEs de verdade", () => {
-  it("a leitura não varre zero: README.md tem dezenas de seções e blocos", () => {
-    // A mesma vacidade que o selo de tradução guarda: lista vazia devolveria
-    // "nada falta" e seria indistinguível de um parser quebrado.
-    const r = par("README.md", "README.en.md");
-
-    expect(r.secoes.original).toBeGreaterThanOrEqual(30);
-    expect(r.blocos.original).toBeGreaterThanOrEqual(10);
-    expect(r.secoes.traducao).toBeGreaterThanOrEqual(30);
-    expect(r.blocos.traducao).toBeGreaterThanOrEqual(10);
-  });
-
   it("aplicado a si mesmo, o README não acusa defasagem", () => {
     const r = par("README.md", "README.md");
 
     expect(r.achados).toEqual([]);
     expect(r.emDia).toBe(true);
-  });
-
-  it("não inventa achado assimétrico: A→B e B→A são espelhos", () => {
-    // A prova de falso positivo que NÃO congela a dívida: não importa quanta
-    // defasagem exista hoje ou amanhã, o que o original deve à tradução tem de
-    // ser exatamente o que a tradução deve ao original, com a mesma quantidade.
-    // Um parser que só olhasse um lado, ou que contasse errado numa direção,
-    // reprova aqui — e o teste continua verde quando alguém zera a dívida.
-    const ida = par("README.md", "README.en.md");
-    const volta = par("README.en.md", "README.md");
-
-    // O lado entra na chave invertido na volta: o que a ida diz faltar na
-    // tradução, a volta diz faltar no original. Não se afirma QUAL lado deve —
-    // isso dependeria do README de hoje e travaria quem edita só um deles.
-    const chave = (r: Relatorio, inverter: boolean) =>
-      r.achados
-        .map((a) => {
-          const lado = inverter === (a.lado === "traducao") ? "original" : "traducao";
-          return `${a.tipo}:${a.quantidade}:${lado}`;
-        })
-        .sort()
-        .join("|");
-
-    expect(chave(volta, true)).toBe(chave(ida, false));
-  });
-
-  it("TODO achado do par real aponta para uma seção que existe no arquivo", () => {
-    const r = par("README.md", "README.en.md");
-    const pt = ler("README.md");
-    const en = ler("README.en.md");
-
-    for (const a of r.achados) {
-      // O nome é opcional (seção não se nomeia pela contagem); quando vem, tem
-      // de existir no arquivo de onde ele diz que veio.
-      if (a.secaoDoOriginal)
-        expect(pt, `seção inventada: ${a.secaoDoOriginal}`).toContain(a.secaoDoOriginal);
-      if (a.secaoDaTraducao)
-        expect(en, `seção inventada: ${a.secaoDaTraducao}`).toContain(a.secaoDaTraducao);
-      expect(a.detalhe.length).toBeGreaterThan(0);
-    }
   });
 });
 

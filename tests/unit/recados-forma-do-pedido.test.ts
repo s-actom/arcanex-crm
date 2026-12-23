@@ -2,7 +2,7 @@
 /**
  * A FORMA DO PEDIDO DOS RECADOS É UMA FRASE DO README (desenho: C9 e C15).
  *
- * O README promete, em português, o que o único pedido de rede do canal NÃO
+ * O README promete, em inglês, o que o único pedido de rede do canal NÃO
  * leva. A promessa só vale enquanto o pedido tiver a forma que a sustenta: a URL
  * fixa (igual para todas as instalações), sem query, sem corpo, só o cabeçalho
  * `accept`. Por isso este teste prende os dois lados juntos — a frase, citada
@@ -41,8 +41,8 @@ vi.mock("@/lib/instalacao/config", () => ({
 import { atualizarRecados, esquecerRecados, pedidoDosRecados } from "@/lib/recados/busca";
 import type { EstadoDosRecados } from "@/lib/recados/estado";
 
-/** Citada LITERALMENTE do README (seção de privacidade, item "Canal de recados"). */
-const FRASE_DO_README = "O pedido não leva nome, conversa, cliente nem a versão do seu sistema.";
+/** Citada LITERALMENTE do README (seção "Notices channel"). */
+const FRASE_DO_README = "The request carries no name, conversation, customer or version of your system.";
 
 /** A URL que sustenta a frase: a mesma para todo mundo, sem nada da instalação. */
 const URL_PROMETIDA = "https://raw.githubusercontent.com/s-actom/recados/main/v1/publicado.json";
