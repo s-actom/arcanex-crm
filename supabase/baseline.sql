@@ -12,6 +12,33 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 
+-- Storage keeps its second-factor lock from the first statement (9801).
+-- This file is applied statement by statement. An install older than 9801 already has
+-- permissive storage policies and no restrictive one; without this block they would stay
+-- unguarded until the last lines. The full definition and the grants come further down.
+do $storage_lock$
+begin
+  if to_regclass('storage.objects') is null or exists (
+    select 1 from pg_catalog.pg_policy where polrelid = 'storage.objects'::regclass and polname = 'mfa_session_proven'
+  ) then
+    return;
+  end if;
+  if to_regprocedure('public.fn_session_mfa_proven()') is null then
+    execute $f$
+      create function public.fn_session_mfa_proven()
+      returns boolean language sql stable security definer set search_path = public as $b$
+        select auth.uid() is not null and (coalesce(auth.jwt()->>'aal','aal1') = 'aal2' or not exists (
+          select 1 from auth.mfa_factors where user_id = auth.uid() and factor_type = 'totp' and status = 'verified'))
+      $b$
+    $f$;
+    execute 'revoke all on function public.fn_session_mfa_proven() from public, anon';
+  end if;
+  execute 'grant execute on function public.fn_session_mfa_proven() to authenticated';
+  execute 'create policy mfa_session_proven on storage.objects as restrictive for all to authenticated '
+    'using ((select public.fn_session_mfa_proven())) with check ((select public.fn_session_mfa_proven()))';
+end
+$storage_lock$;
+
 
 CREATE SCHEMA IF NOT EXISTS "public";
 
