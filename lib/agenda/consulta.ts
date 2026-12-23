@@ -594,6 +594,7 @@ export async function coletaOQueOcupa(
     { data: agendaRaw, error: erroAg },
     { data: adicionalRaw, error: erroAdicional },
     { data: externosRaw, error: erroExt },
+    { data: escondidosRaw, error: erroEscondidos },
   ] = await Promise.all([
     agendamentos,
     comoAdicional,
@@ -611,10 +612,18 @@ export async function coletaOQueOcupa(
       p_de: params.de.toISOString(),
       p_ate: params.ate.toISOString(),
     }),
+    // 9845: an appointment on a contact this session does not see still takes the hour. Times only.
+    supabase.rpc("fn_agenda_ocupacao_escondida", {
+      p_org: organizationId,
+      p_dono: params.donoId,
+      p_de: params.de.toISOString(),
+      p_ate: params.ate.toISOString(),
+      p_ignorar: params.ignorarAgendamentoId ?? null,
+    }),
   ]);
 
-  // Falha em qualquer uma das três leituras recusa: sem saber o que ocupa, nada é livre.
-  const erro = erroAg ?? erroAdicional ?? erroExt;
+  // Falha em qualquer uma das leituras recusa: sem saber o que ocupa, nada é livre.
+  const erro = erroAg ?? erroAdicional ?? erroExt ?? erroEscondidos;
   if (erro) return { ok: false, erro: erro.message };
 
   // O embed de uma FK chega como objeto; `flatMap` aceita também a forma de lista.
@@ -627,7 +636,7 @@ export async function coletaOQueOcupa(
   return {
     ok: true,
     ...ocupadosDoDono(
-      [...((agendaRaw ?? []) as LinhaDeAgendamento[]), ...deAdicional],
+      [...((agendaRaw ?? []) as LinhaDeAgendamento[]), ...deAdicional, ...((escondidosRaw ?? []) as LinhaDeAgendamento[])],
       ((externosRaw ?? []) as LinhaDaOcupacaoDoGoogle[]).map(
         (linha) =>
           ({

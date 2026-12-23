@@ -129,3 +129,21 @@ describe("who was erased, and who was anonymised, is in no column after the pass
     expect(citam(ANONIMA.numero)).toBe("");
   });
 });
+
+describe("the number is shared with another record: only the number stays", () => {
+  const DUPLA = { numero: "5511987650011", lid: "881234567890011", email: "sai@exemplo.test" };
+
+  it("the e-mail and the lid of the deleted record are still erased", () => {
+    sql(`
+      insert into public.contacts (id, organization_id, name, phone_number, email, source_metadata)
+        values ('${id(11)}','${O}','P','+${DUPLA.numero}','${DUPLA.email}','{"waha_lid":"${DUPLA.lid}@lid"}');
+      insert into public.contacts (id, organization_id, name, phone_number, is_merged_into)
+        values ('${id(12)}','${O}','Q','+${DUPLA.numero}','${FICA.ficha}');
+      ${entrega(121, `${DUPLA.numero}@c.us`, "false_x_3EB0D1")}
+      ${entrega(122, `${DUPLA.lid}@lid`, "false_x_3EB0D2")}
+      ${entrega(123, DUPLA.email, "false_x_3EB0D3")}
+      delete from public.contacts where id = '${id(11)}';`);
+    passar();
+    expect(citam(DUPLA.numero, DUPLA.lid, DUPLA.email)).toBe("121");
+  });
+});
