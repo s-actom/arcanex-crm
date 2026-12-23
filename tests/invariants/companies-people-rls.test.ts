@@ -180,9 +180,33 @@ describe("escrita por papel no banco (RLS por operação)", () => {
   });
 });
 
-describe("LGPD: anonimizar o contato alcança pessoa, vínculo e planilha", () => {
+// Migration 9839: the B2B person another live record still uses is that record's too.
+describe("LGPD: anonimizar um dos dois contatos da pessoa", () => {
   beforeAll(() => {
     sql(`select public.fn_lgpd_cascade_redact_contact('${GOV_ORG}', '${CONTATO_1}', gen_random_uuid());`);
+  });
+
+  it("o OUTRO telefone da pessoa e a empresa não são tocados", () => {
+    expect(
+      lastLine(sql(`select is_anonymized::text || '|' || phone_number from public.contacts where id = '${CONTATO_2}';`)),
+    ).toBe("false|+5585988881111");
+    expect(
+      lastLine(sql(`select legal_name || '|' || email from public.companies where id = '${EMPRESA}';`)),
+    ).toBe("Globo LTDA|contato@globo.invariant.test");
+  });
+
+  it("a pessoa e o vínculo ficam para o outro, o contato deixa de apontar para ela, e a planilha dele é zerada", () => {
+    expect(lastLine(sql(`select full_name || '|' || email from public.people where id = '${PESSOA}';`))).toBe("José Decisor|jose@invariant.test");
+    expect(lastLine(sql(`select job_title from public.company_people where person_id = '${PESSOA}';`))).toBe("Diretor financeiro");
+    expect(lastLine(sql(`select coalesce(person_id::text, '∅') from public.contacts where id = '${CONTATO_1}';`))).toBe("∅");
+    expect(lastLine(sql(`select string_agg(row_number || ':' || (raw_data = '{}'), ',' order by row_number) from public.import_rows where batch_id = '${LOTE}';`)))
+      .toBe("2:true,3:false,4:false");
+  });
+});
+
+describe("LGPD: anonimizar o último contato da pessoa alcança pessoa, vínculo e planilha", () => {
+  beforeAll(() => {
+    sql(`select public.fn_lgpd_cascade_redact_contact('${GOV_ORG}', '${CONTATO_2}', gen_random_uuid());`);
   });
 
   it("a pessoa perde nome, e-mail e anotações", () => {
@@ -211,15 +235,6 @@ describe("LGPD: anonimizar o contato alcança pessoa, vínculo e planilha", () =
       "3:{}:{}:∅",
       '4:{"Pessoa": "Maria Outra"}:{}:Telefone inválido.',
     ]);
-  });
-
-  it("o OUTRO telefone da pessoa e a empresa não são tocados", () => {
-    expect(
-      lastLine(sql(`select is_anonymized::text || '|' || phone_number from public.contacts where id = '${CONTATO_2}';`)),
-    ).toBe("false|+5585988881111");
-    expect(
-      lastLine(sql(`select legal_name || '|' || email from public.companies where id = '${EMPRESA}';`)),
-    ).toBe("Globo LTDA|contato@globo.invariant.test");
   });
 });
 

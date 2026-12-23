@@ -161,7 +161,13 @@ begin
      where k.contype = 'f' and pg_has_role(c.relowner, 'usage')
        and k.confrelid = any (array['public.contacts', 'public.conversations', 'public.messages', 'public.crm_leads',
              'public.crm_lead_activities', 'public.demandas', 'public.agent_cases', 'public.job_queue',
-             'public.people', 'public.companies']::regclass[])
+             'public.people', 'public.companies',
+             -- the other roots of «clear data»
+             'public.calendar_appointments', 'public.crm_tasks', 'public.orders', 'public.crm_proposals', 'public.vendas_registradas',
+             'public.pagamento_recebimentos', 'public.webhook_lead_captures', 'public.voice_calls', 'public.import_batches',
+             -- what a company being deleted drags along by the thousand
+             'public.event_log', 'public.channel_sessions', 'public.ai_agents', 'public.crm_stages', 'public.crm_pipelines'
+             ]::regclass[])
        and not exists (select 1 from pg_index i
                         where i.indrelid = k.conrelid and i.indisvalid and i.indkey[0] = a.attnum
                           and (i.indpred is null or pg_get_expr(i.indpred, i.indrelid) = format('(%s IS NOT NULL)', a.attname)))

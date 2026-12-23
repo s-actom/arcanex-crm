@@ -195,9 +195,18 @@ begin
   get diagnostics v_count = row_count;
   v_counts := v_counts || jsonb_build_object('messages', v_count);
 
-  -- 3z. Only the person's own deals. One that only names them is somebody else's, or nobody's: 9815 decides
-  -- (`fn_lgpd_ids_das_fichas`), and its trigger already emptied it in step 1 when no other live contact uses it.
-  v_leads := array(select id from crm_leads where organization_id = p_organization_id and contact_id = p_contact_id);
+  -- 3z. The person's own deals, and the ones without an owner that name no other live contact: the rule of 9815
+  -- (`fn_lgpd_ids_das_fichas`), whose trigger empties at COMMIT whatever this pass does not count.
+  v_leads := array(
+    select id from crm_leads where organization_id = p_organization_id and contact_id = p_contact_id
+    union
+    select l.id from crm_lead_links k join crm_leads l on l.organization_id = k.organization_id and l.id = k.lead_id
+     where k.organization_id = p_organization_id and k.target_kind = 'contact' and k.target_id = p_contact_id
+       and l.contact_id is null
+       and not exists (select 1 from crm_lead_links k2
+                         join contacts o on o.organization_id = k2.organization_id and o.id = k2.target_id
+                        where k2.organization_id = p_organization_id and k2.lead_id = l.id and k2.target_kind = 'contact'
+                          and o.id <> p_contact_id and not o.is_anonymized));
 
   -- 4. crm_lead_activities — strip payload, metadata E reason (migration 0071).
   update crm_lead_activities set

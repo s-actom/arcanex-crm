@@ -101538,6 +101538,7 @@ returns jsonb language sql immutable set search_path = public, pg_temp as $$
     else p
   end
 $$;
+revoke all on function public.fn_lgpd_so_referencias(jsonb, text) from public, anon, authenticated, service_role;
 
 -- Does this text cite the person? `p_agulhas` are lower-case ids, phone digits and e-mail.
 create or replace function public.fn_lgpd_cita(p_texto text, p_agulhas text[])
@@ -101545,6 +101546,7 @@ returns boolean language sql immutable set search_path = public, pg_temp as $$
   select p_texto is not null and exists (
     select 1 from unnest(p_agulhas) a where position(a in lower(p_texto)) > 0)
 $$;
+revoke all on function public.fn_lgpd_cita(text, text[]) from public, anon, authenticated, service_role;
 
 -- Drops only the strings that cite the person; the rest of the document stays.
 create or replace function public.fn_lgpd_sem_identificadores(p jsonb, p_agulhas text[])
@@ -101560,6 +101562,7 @@ returns jsonb language sql immutable set search_path = public, pg_temp as $$
     else p
   end
 $$;
+revoke all on function public.fn_lgpd_sem_identificadores(jsonb, text[]) from public, anon, authenticated, service_role;
 
 -- Work that is too slow for the transaction that erases: everything found by an id
 -- cited inside JSON or free text. One row is ONE piece of work and knows whose it is;
@@ -101592,7 +101595,9 @@ create table if not exists public.lgpd_apagamentos_pendentes (
   canais uuid[] not null default '{}',
   -- Set by a direct redaction: the records must be gone at COMMIT.
   exige_exclusao boolean not null default false,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  -- The last deletion that joined this item: writes still open at it are waited for too.
+  juntado_em timestamptz not null default now()
 );
 create index if not exists lgpd_apagamentos_pendentes_prontos_idx
   on public.lgpd_apagamentos_pendentes (next_attempt_at) where status = 'pendente';
@@ -101653,7 +101658,13 @@ begin
      where k.contype = 'f' and pg_has_role(c.relowner, 'usage')
        and k.confrelid = any (array['public.contacts', 'public.conversations', 'public.messages', 'public.crm_leads',
              'public.crm_lead_activities', 'public.demandas', 'public.agent_cases', 'public.job_queue',
-             'public.people', 'public.companies']::regclass[])
+             'public.people', 'public.companies',
+             -- the other roots of «clear data»
+             'public.calendar_appointments', 'public.crm_tasks', 'public.orders', 'public.crm_proposals', 'public.vendas_registradas',
+             'public.pagamento_recebimentos', 'public.webhook_lead_captures', 'public.voice_calls', 'public.import_batches',
+             -- what a company being deleted drags along by the thousand
+             'public.event_log', 'public.channel_sessions', 'public.ai_agents', 'public.crm_stages', 'public.crm_pipelines'
+             ]::regclass[])
        and not exists (select 1 from pg_index i
                         where i.indrelid = k.conrelid and i.indisvalid and i.indkey[0] = a.attnum
                           and (i.indpred is null or pg_get_expr(i.indpred, i.indrelid) = format('(%s IS NOT NULL)', a.attname)))
@@ -101665,7 +101676,7 @@ begin
 end;
 $$;
 revoke all on function public.fn_lgpd_indexar_chaves() from public, anon, authenticated, service_role;
-do $f$ begin perform public.fn_lgpd_indexar_chaves(); end $f$;
+-- The migration calls it here. This file does it once, after every table: here it would repeat indexes created further down.
 
 -- Whatever queues a file inside an erasing transaction, the file belongs to that item.
 -- Also when it was already queued: BEFORE INSERT runs before ON CONFLICT.
@@ -101801,7 +101812,8 @@ declare v_item uuid;
 begin
   update lgpd_apagamentos_pendentes p
      set ids = p.ids || p_ids,
-         titulares = array(select distinct unnest(p.titulares || p_titulares))
+         titulares = array(select distinct unnest(p.titulares || p_titulares)),
+         juntado_em = now()
    where p.id = (select id from lgpd_apagamentos_pendentes
                   where organization_id = p_org and contact_id is null and status = 'pendente'
                     and not exige_exclusao and volta_desde is null and attempts = 0
@@ -101862,7 +101874,7 @@ begin
       esperar_ate = coalesce(excluded.esperar_ate, p.esperar_ate),
       canais = array(select distinct unnest(p.canais || excluded.canais)),
       status = 'pendente', attempts = 0, last_error = null, next_attempt_at = now(),
-      etapa = 1, cursor_id = null, volta_desde = null, created_at = now()
+      etapa = 1, cursor_id = null, volta_desde = null, created_at = now(), juntado_em = now()
     returning p.id into v_item;
   end if;
   -- From here to COMMIT, what is queued for removal belongs to this item.
@@ -101944,11 +101956,13 @@ returns boolean language sql immutable set search_path = public, pg_temp as $$
            and not public.fn_lgpd_cita(concat_ws(' ', p_titulo, p_corpo), p_ids)
          else false end;
 $$;
+revoke all on function public.fn_lgpd_aviso_agrupado(text, text, jsonb, text[]) from public, anon, authenticated, service_role;
 create or replace function public.fn_lgpd_sem_negocios(p_negocios jsonb, p_ids text[])
 returns jsonb language sql immutable set search_path = public, pg_temp as $$
   select coalesce(jsonb_agg(e), '[]'::jsonb) from jsonb_array_elements(p_negocios) e
    where not (e ->> 'id' = any (p_ids));
 $$;
+revoke all on function public.fn_lgpd_sem_negocios(jsonb, text[]) from public, anon, authenticated, service_role;
 
 -- What is linked to these people by a column: cheap enough for the erasing transaction,
 -- and one statement per table however many records there are.
@@ -102224,7 +102238,9 @@ begin
     except
     select person_id from contacts
      where organization_id = p_org and person_id = any (v_pessoas) and id <> all (v_contatos) and not is_anonymized);
-  update people set full_name = p_rotulo, normalized_name = null, email = null, notes = null
+  -- The anonymisation trigger (0449) may have named it already: one label, not two.
+  update people set full_name = case when full_name = 'Pessoa anonimizada #' || left(id::text, 8) then full_name else p_rotulo end,
+    normalized_name = null, email = null, notes = null
   where organization_id = p_org and id = any (v_so_deles);
   update company_people set notes = null, job_title = null, department = null
   where organization_id = p_org and person_id = any (v_so_deles) and num_nonnulls(notes, job_title, department) > 0;
@@ -102495,8 +102511,8 @@ begin
   select * into i from lgpd_apagamentos_pendentes where id = p_item for update;
   if not found or i.status <> 'pendente' then return; end if;
   if i.contact_id is null and cardinality(i.ids) > 1 then
-    insert into lgpd_apagamentos_pendentes (organization_id, ids, titulares, last_error, created_at, esperar_ate, canais)
-    values (i.organization_id, i.ids[cardinality(i.ids) / 2 + 1 :], i.titulares, i.last_error, i.created_at, i.esperar_ate, i.canais);
+    insert into lgpd_apagamentos_pendentes (organization_id, ids, titulares, last_error, created_at, juntado_em, esperar_ate, canais)
+    values (i.organization_id, i.ids[cardinality(i.ids) / 2 + 1 :], i.titulares, i.last_error, i.created_at, i.juntado_em, i.esperar_ate, i.canais);
     update lgpd_apagamentos_pendentes
        set ids = i.ids[: cardinality(i.ids) / 2], attempts = 0, etapa = 1, cursor_id = null, volta_desde = null, next_attempt_at = now()
      where id = p_item;
@@ -102595,7 +102611,7 @@ begin
     when 'merge_queue' then
       muda := $q$trigger_payload = public.fn_lgpd_so_referencias(t.trigger_payload),
         resolution = public.fn_lgpd_so_referencias(t.resolution)$q$;
-      cita := format(c_cita, $q$concat_ws(' ', t.trigger_payload::text, t.resolution::text)$q$);
+      cita := '(t.candidates && $2 or ' || format(c_cita, $q$concat_ws(' ', t.trigger_payload::text, t.resolution::text)$q$) || ')';
   end case;
   pode := pode || ' and t.created_at < $4';
 end;
@@ -102707,7 +102723,7 @@ begin
            select 1 from job_queue
             where organization_id = i.organization_id and contact_id = i.contact_id and status = 'running')) then
         v_espera := interval '2 minutes';
-      elsif now() < i.created_at + interval '1 hour' then
+      elsif now() < i.juntado_em + interval '1 hour' then
         v_escritores := array(
           select distinct l.virtualtransaction from pg_locks l join pg_class c on c.oid = l.relation
            where l.database = (select oid from pg_database where datname = current_database())
@@ -102779,6 +102795,10 @@ begin
         update api_audit_log set metadata = public.fn_lgpd_so_referencias(metadata)
          where organization_id = i.organization_id
            and resource_type = 'contact' and resource_id = i.contact_id;
+        -- A repair of the data (9812) keeps the words that were on the deal.
+        update api_audit_log set metadata = public.fn_lgpd_so_referencias(metadata)
+         where organization_id = i.organization_id and action = 'data.repaired'
+           and resource_type = 'crm_lead' and resource_id = any (i.ids);
       end if;
 
       -- Everything written since the walk began, wherever its id fell.
@@ -102952,6 +102972,13 @@ begin
     end if;
     perform set_config('lgpd.apagamento', v_item::text, true);
     perform public.fn_lgpd_redigir(r.organization_id, r.linhas, v_ids, 'Contato anonimizado', true);
+    -- The photo, as the anonymisation does it: only a path this product gives to a record's photo.
+    perform public.fn_fila_de_remocao_de_arquivo(a.organization_id, null, 'whatsapp-media', a.avatar_storage_path)
+       from apagadas a
+      where a.organization_id = r.organization_id
+        and (a.avatar_storage_path = a.organization_id || '/avatars/' || a.id || '.jpg'
+             or a.avatar_storage_path ~ ('^' || a.organization_id
+                  || '/avatars/manual/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg)$'));
 
     -- One entry per deletion a person asked for, in the same transaction. A signed-in
     -- user deleting a record never touches the entries that were there.
@@ -102996,27 +103023,28 @@ returns text language sql immutable set search_path = public, extensions, pg_tem
   select encode(sha256(convert_to(btrim(regexp_replace(regexp_replace(
     lower(p_texto), 'https://meet\.google\.com/[a-z0-9-]+/?', '[meet-link]', 'g'), '\s+', ' ', 'g')), 'UTF8')), 'hex');
 $$;
-revoke all on function public.fn_lgpd_resumo_da_copia(text) from public, anon, authenticated, service_role;
+-- It reads nothing, and the index below runs it as whoever inserts the message.
+revoke all on function public.fn_lgpd_resumo_da_copia(text) from public, anon;
+grant execute on function public.fn_lgpd_resumo_da_copia(text) to authenticated, service_role;
 
 -- A copy kept for the anti-repetition window goes when it is this person's text and
--- nobody else was sent the same one. "The same" is asked by md5 alone, never by the text next to
--- it: with the text the planner takes the trigram index and reads every row of a common greeting.
--- Two texts with one md5 can only make a copy STAY (somebody else seems to have been sent it),
--- until the 30-day retention of the copies; they never remove another person's.
+-- nobody else was sent the same one. "The same" is what the copy itself keeps: the fingerprint of the text without
+-- capitals and with single spaces. It is asked alone, never with the text next to it: with the text the planner takes
+-- the trigram index and reads every row of a common greeting.
 create index if not exists outbound_copies_resumo_idx
   on public.outbound_copies (organization_id, channel_session_id, normalized_hash);
-create index if not exists messages_texto_enviado_idx
-  on public.messages (organization_id, md5(body)) where direction = 'outbound';
+create index if not exists messages_resumo_enviado_idx
+  on public.messages (organization_id, public.fn_lgpd_resumo_da_copia(body)) where direction = 'outbound';
 create or replace function public.fn_lgpd_apagar_copias_enviadas(p_org uuid, p_contato uuid)
 returns void language sql security definer set search_path = public, extensions, pg_temp as $$
   with textos as materialized (
-    select t.channel_session_id, public.fn_lgpd_resumo_da_copia(t.body) as resumo
-      from (select distinct m.channel_session_id, m.body from messages m
+    select t.channel_session_id, t.resumo
+      from (select distinct m.channel_session_id, public.fn_lgpd_resumo_da_copia(m.body) as resumo from messages m
              where m.organization_id = p_org and m.contact_id = p_contato
                and m.direction = 'outbound' and m.body is not null) t
      where not exists (select 1 from messages o
                         where o.organization_id = p_org and o.contact_id <> p_contato and o.direction = 'outbound'
-                          and md5(o.body) = md5(t.body))
+                          and public.fn_lgpd_resumo_da_copia(o.body) = t.resumo)
   )
   delete from outbound_copies c using textos t
    where c.organization_id = p_org and c.channel_session_id = t.channel_session_id and c.normalized_hash = t.resumo;
@@ -103069,14 +103097,14 @@ begin
   -- EXECUTE: planned for the size of THIS statement, not for the first one the connection ran.
   execute $q$
     delete from outbound_copies c
-     using (select t.organization_id, t.channel_session_id, public.fn_lgpd_resumo_da_copia(t.body) as resumo
-              from (select distinct organization_id, channel_session_id, body
+     using (select t.organization_id, t.channel_session_id, t.resumo
+              from (select distinct organization_id, channel_session_id, public.fn_lgpd_resumo_da_copia(body) as resumo
                       from apagadas where direction = 'outbound' and body is not null) t
              -- A company being deleted takes everything with it.
              where exists (select 1 from organizations g where g.id = t.organization_id)
                and not exists (select 1 from messages o
                                 where o.organization_id = t.organization_id and o.direction = 'outbound'
-                                  and md5(o.body) = md5(t.body))
+                                  and public.fn_lgpd_resumo_da_copia(o.body) = t.resumo)
              offset 0) t
      where c.organization_id = t.organization_id and c.channel_session_id = t.channel_session_id
        and c.normalized_hash = t.resumo$q$;
@@ -104979,6 +105007,81 @@ end $$;
 revoke all on function public.fn_set_region_from_first_step(uuid,text,text,text) from public,anon,authenticated;
 grant execute on function public.fn_set_region_from_first_step(uuid,text,text,text) to service_role;
 
+-- ---- junction: fn_proteger_modulo_provisionado (migration 9831) ----
+-- Mirror of supabase/migrations/20261223130000_9831_one_door_closes_every_table.sql.
+-- 9831 - one door closes every table, whichever package created it
+--
+-- 9801 and 9802 each redefined the function without the other's part: whichever ran last silently
+-- undid the other. Runs after both.
+
+create or replace function public.fn_proteger_modulo_provisionado() returns void
+language plpgsql set search_path = public as $$
+begin
+  perform public.fn_proteger_tabelas_de_organizacao();
+  perform public.fn_aplicar_travas_de_suporte();
+  perform public.fn_fechar_privilegios_de_tabela();   -- before the next two: both skip server-only tables
+  perform public.fn_apply_mfa_session_locks();
+  perform public.fn_aplicar_papel_minimo();
+end $$;
+revoke execute on function public.fn_proteger_modulo_provisionado() from public, anon, authenticated, service_role;
+-- ---- end of migration 9831 ----
+
+-- ---- junction: contato_pessoal (migration 9832) ----
+-- Mirror of supabase/migrations/20261223130100_9832_a_personal_call_keeps_both_rules.sql.
+-- 9832 - a personal call keeps both rules: the second factor and the number with no contact record
+--
+-- 9801 and 9816 each redefined the call field without the other's part. Runs after both.
+
+create or replace function public.contato_pessoal(v public.voice_calls)
+  returns boolean
+  language sql
+  stable
+  security definer
+  set search_path = public
+as $$
+  select case
+    when exists (select 1 from public.voice_calls x
+                  where x.id = v.id and x.organization_id = v.organization_id
+                    and x.contact_id is not distinct from v.contact_id)
+     and (current_setting('role') in ('none', 'service_role')
+      or exists (select 1 from public.user_organizations u
+                  where u.user_id = auth.uid() and u.organization_id = v.organization_id
+                    and u.revoked_at is null
+                    and (current_setting('arcanex.mfa_proven', true) = statement_timestamp()::text
+                          || coalesce(current_setting('request.jwt.claim.sub', true), '')
+                          || coalesce(current_setting('request.jwt.claims', true), '')
+                         or public.fn_session_mfa_remember()))
+      or public.fn_is_platform_admin())
+    then case
+      when v.contact_id is not null then
+        coalesce((select k.is_personal from public.contacts k
+                   where k.id = v.contact_id and k.organization_id = v.organization_id), false)
+      else exists (
+        select 1
+          from unnest(public.fn_telefone_variantes(v.peer_phone)) as n(digitos)
+          join lateral (
+            select k.id from public.contacts k
+             where k.organization_id = v.organization_id and k.is_personal
+               and k.phone_number = '+' || n.digitos
+            union all
+            select k.id from public.contact_phones p
+              join public.contacts k on k.id = p.contact_id and k.organization_id = p.organization_id
+             where p.organization_id = v.organization_id and k.is_personal
+               and p.phone_number = '+' || n.digitos
+          ) pessoal on true)
+    end
+    else true
+  end
+$$;
+revoke execute on function public.contato_pessoal(public.voice_calls) from public, anon;
+grant  execute on function public.contato_pessoal(public.voice_calls) to authenticated, service_role;
+-- ---- end of migration 9832 ----
+
+-- ---- dados: large accounts and the raw webhook log (migration 9839) ----
+-- Mirror of supabase/migrations/20261223140200_9839_large_accounts_and_the_raw_log.sql.
+-- 9839 - large accounts finish in time, and the raw webhook log keeps nobody
+-- manifest: **Large accounts finish in time, and an emptied webhook delivery keeps nobody.** The number inside the message id and the error text leaves with the body of the delivery (7 days, or the pass of an erasure). Anonymising a person no longer empties another contact's deal that only names them, nor the B2B person another record uses.
+
 -- ==== 1. The raw webhook log: an emptied delivery holds nobody ====
 -- The 7-day retention and the pass of an erasure (9804) took the body and left the number inside the id the channel
 -- gave the message (`false_<number>@c.us_<id>`) and, at times, in the error text, for the 90 days of the row. One rule
@@ -104992,6 +105095,15 @@ begin
   return new;
 end $$;
 revoke execute on function public.fn_webhook_esvaziar_ao_fechar() from public, anon, authenticated;
+create or replace trigger trg_webhook_esvaziar_ao_arquivar before update of archived_at on public.webhook_events_log
+  for each row when (new.archived_at is not null and old.archived_at is null)
+  execute function public.fn_webhook_esvaziar_ao_fechar();
+-- Deliveries emptied before this rule: the trigger never sees them again.
+update public.webhook_events_log
+   set external_id = nullif(regexp_replace(external_id, '[^_]*@[^_]*', '', 'g'), ''),
+       error_message = regexp_replace(error_message, '\S*@\S*|\+?\d[\d ().-]{6,}\d', '[…]', 'g')
+ where archived_at is not null
+   and (external_id like '%@%' or error_message ~ '@|\d[\d ().-]{6,}\d');
 
 -- ==== 2. Anonymising a person does not empty what belongs to somebody else ====
 -- A deal of another contact that only named the person as related was emptied with them (title, description, fields,
@@ -105164,9 +105276,18 @@ begin
   get diagnostics v_count = row_count;
   v_counts := v_counts || jsonb_build_object('messages', v_count);
 
-  -- 3z. Only the person's own deals. One that only names them is somebody else's, or nobody's: 9815 decides
-  -- (`fn_lgpd_ids_das_fichas`), and its trigger already emptied it in step 1 when no other live contact uses it.
-  v_leads := array(select id from crm_leads where organization_id = p_organization_id and contact_id = p_contact_id);
+  -- 3z. The person's own deals, and the ones without an owner that name no other live contact: the rule of 9815
+  -- (`fn_lgpd_ids_das_fichas`), whose trigger empties at COMMIT whatever this pass does not count.
+  v_leads := array(
+    select id from crm_leads where organization_id = p_organization_id and contact_id = p_contact_id
+    union
+    select l.id from crm_lead_links k join crm_leads l on l.organization_id = k.organization_id and l.id = k.lead_id
+     where k.organization_id = p_organization_id and k.target_kind = 'contact' and k.target_id = p_contact_id
+       and l.contact_id is null
+       and not exists (select 1 from crm_lead_links k2
+                         join contacts o on o.organization_id = k2.organization_id and o.id = k2.target_id
+                        where k2.organization_id = p_organization_id and k2.lead_id = l.id and k2.target_kind = 'contact'
+                          and o.id <> p_contact_id and not o.is_anonymized));
 
   -- 4. crm_lead_activities — strip payload, metadata E reason (migration 0071).
   update crm_lead_activities set
@@ -105629,75 +105750,8 @@ end;
 $$;
 revoke execute on function public.fn_redigir_b2b_do_contato_anonimizado() from public, anon, authenticated;
 
--- ---- junction: fn_proteger_modulo_provisionado (migration 9831) ----
--- Mirror of supabase/migrations/20261223130000_9831_one_door_closes_every_table.sql.
--- 9831 - one door closes every table, whichever package created it
---
--- 9801 and 9802 each redefined the function without the other's part: whichever ran last silently
--- undid the other. Runs after both.
-
-create or replace function public.fn_proteger_modulo_provisionado() returns void
-language plpgsql set search_path = public as $$
-begin
-  perform public.fn_proteger_tabelas_de_organizacao();
-  perform public.fn_aplicar_travas_de_suporte();
-  perform public.fn_fechar_privilegios_de_tabela();   -- before the next two: both skip server-only tables
-  perform public.fn_apply_mfa_session_locks();
-  perform public.fn_aplicar_papel_minimo();
-end $$;
-revoke execute on function public.fn_proteger_modulo_provisionado() from public, anon, authenticated, service_role;
--- ---- end of migration 9831 ----
-
--- ---- junction: contato_pessoal (migration 9832) ----
--- Mirror of supabase/migrations/20261223130100_9832_a_personal_call_keeps_both_rules.sql.
--- 9832 - a personal call keeps both rules: the second factor and the number with no contact record
---
--- 9801 and 9816 each redefined the call field without the other's part. Runs after both.
-
-create or replace function public.contato_pessoal(v public.voice_calls)
-  returns boolean
-  language sql
-  stable
-  security definer
-  set search_path = public
-as $$
-  select case
-    when exists (select 1 from public.voice_calls x
-                  where x.id = v.id and x.organization_id = v.organization_id
-                    and x.contact_id is not distinct from v.contact_id)
-     and (current_setting('role') in ('none', 'service_role')
-      or exists (select 1 from public.user_organizations u
-                  where u.user_id = auth.uid() and u.organization_id = v.organization_id
-                    and u.revoked_at is null
-                    and (current_setting('arcanex.mfa_proven', true) = statement_timestamp()::text
-                          || coalesce(current_setting('request.jwt.claim.sub', true), '')
-                          || coalesce(current_setting('request.jwt.claims', true), '')
-                         or public.fn_session_mfa_remember()))
-      or public.fn_is_platform_admin())
-    then case
-      when v.contact_id is not null then
-        coalesce((select k.is_personal from public.contacts k
-                   where k.id = v.contact_id and k.organization_id = v.organization_id), false)
-      else exists (
-        select 1
-          from unnest(public.fn_telefone_variantes(v.peer_phone)) as n(digitos)
-          join lateral (
-            select k.id from public.contacts k
-             where k.organization_id = v.organization_id and k.is_personal
-               and k.phone_number = '+' || n.digitos
-            union all
-            select k.id from public.contact_phones p
-              join public.contacts k on k.id = p.contact_id and k.organization_id = p.organization_id
-             where p.organization_id = v.organization_id and k.is_personal
-               and p.phone_number = '+' || n.digitos
-          ) pessoal on true)
-    end
-    else true
-  end
-$$;
-revoke execute on function public.contato_pessoal(public.voice_calls) from public, anon;
-grant  execute on function public.contato_pessoal(public.voice_calls) to authenticated, service_role;
--- ---- end of migration 9832 ----
+notify pgrst, 'reload schema';
+-- ---- end of migration 9839 ----
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
@@ -114101,26 +114155,6 @@ begin
   revoke select on public.catalog_products from authenticated;
   execute format('grant select (%s) on public.catalog_products to authenticated', colunas);
 end $$;
-
--- ---- dados: large accounts and the raw webhook log (migration 9839) ----
--- Mirror of supabase/migrations/20261223140200_9839_large_accounts_and_the_raw_log.sql.
--- 9839 - large accounts finish in time, and the raw webhook log keeps nobody
--- manifest: **Large accounts finish in time, and an emptied webhook delivery keeps nobody.** The number inside the message id and the error text leaves with the body of the delivery (7 days, or the pass of an erasure). Anonymising a person no longer empties another contact's deal that only names them, nor the B2B person another record uses.
-
-create or replace trigger trg_webhook_esvaziar_ao_arquivar before update of archived_at on public.webhook_events_log
-  for each row when (new.archived_at is not null and old.archived_at is null)
-  execute function public.fn_webhook_esvaziar_ao_fechar();
--- Deliveries emptied before this rule: the trigger never sees them again.
-update public.webhook_events_log
-   set external_id = nullif(regexp_replace(external_id, '[^_]*@[^_]*', '', 'g'), ''),
-       error_message = regexp_replace(error_message, '\S*@\S*|\+?\d[\d ().-]{6,}\d', '[…]', 'g')
- where archived_at is not null
-   and (external_id like '%@%' or error_message ~ '@|\d[\d ().-]{6,}\d');
-
-
-
-notify pgrst, 'reload schema';
--- ---- end of migration 9839 ----
 
 -- ---- package contas: plant the second factor locks on every table, last (migration 9801) ----
 do $$ begin perform public.fn_apply_mfa_session_locks(); end $$;
