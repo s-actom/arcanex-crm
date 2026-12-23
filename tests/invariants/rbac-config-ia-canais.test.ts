@@ -231,6 +231,7 @@ describe("0150 — a dívida de RBAC não cresce", () => {
       select coalesce(string_agg(distinct tablename, ',' order by tablename), '') from pg_policies
        where schemaname = 'public'
          and cmd = 'ALL'
+         and policyname <> 'mfa_session_proven' -- restrictive session lock (9801), grants nothing
          and (coalesce(qual, '') || coalesce(with_check, '')) not like '%role_at_least%';
     `)
       .trim()

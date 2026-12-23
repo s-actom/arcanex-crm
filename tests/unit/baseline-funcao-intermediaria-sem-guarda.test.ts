@@ -154,6 +154,14 @@ const SEM_GUARDA_DECLARADAS = new Map<string, string>([
   ["fn_appointment_change_core #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (linha 21931)"],
   ["fn_google_selection #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (linha 21931)"],
   ["fn_google_resolve #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (linha 21931)"],
+  ["fn_user_org_ids #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (migration 9801)"],
+  ["fn_user_role_in_org #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (migration 9801)"],
+  ["fn_user_role_in_org #2", "sem `fn_session_mfa_proven`; a guarda nasceu depois (migration 9801)"],
+  ["fn_member_role_in_org #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (migration 9801)"],
+  ["contato_pessoal #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (migration 9801)"],
+  ["contato_pessoal #2", "sem `fn_session_mfa_proven`; a guarda nasceu depois (migration 9801)"],
+  ["contato_pessoal #3", "sem `fn_session_mfa_proven`; a guarda nasceu depois (migration 9801)"],
+  ["contato_dono_pessoal #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (migration 9801)"],
 ]);
 
 const SINTETICO = `

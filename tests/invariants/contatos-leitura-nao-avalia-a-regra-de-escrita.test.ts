@@ -416,7 +416,7 @@ describe("9614 — a leitura dos contatos e da organização não paga a regra d
     expect(
       noBanco(
         `select count(*) from pg_policies where schemaname = 'public' and tablename = 'contacts'
-           and cmd = 'ALL';`,
+           and cmd = 'ALL' and policyname <> 'mfa_session_proven';`,
       ),
       "a for all da sabotagem sobreviveu ao fim do caso",
     ).toBe("0");
