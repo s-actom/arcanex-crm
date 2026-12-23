@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { matchesHandoffKeyword, palavrasDePassagem } from "@/lib/agent-engine/agent/agent-config";
-import { refusesPerson } from "@/lib/ai/handoff/person-request";
+import { namesWithoutAsking } from "@/lib/ai/handoff/person-request";
 import { quietMachineMs } from "@/tests/helpers/quiet-machine-ms";
 import { regraDeHoje } from "@/workers/ai-sentiment-worker.pedidos";
 
@@ -61,6 +61,56 @@ describe("a word that names a person", () => {
   });
 
   it.each([
+    "Sou atendente de farmácia",
+    "sou atendente e queria um desconto",
+    "Já fui atendente de telemarketing",
+    "Trabalho como atendente numa clínica",
+    "vaga de atendente ainda está aberta?",
+    "Vocês têm vaga para atendente?",
+    "o atendente me explicou tudo, obrigado",
+    "A atendente Carla me ajudou bastante, obrigada!",
+    "Obrigado, a atendente já resolveu",
+    "A atendente foi muito simpática",
+    "Gostei muito da atendente",
+  ])("said about somebody, it does not hand over: %s", (text) => {
+    expect(handsOver(text)).toBe(false);
+    expect(regraDeHoje([text], FACTORY).humano).toBe(false);
+  });
+
+  it.each([
+    "Atendente, obrigado",
+    "atendente valeu",
+    "sou cliente, atendente por favor",
+    "era atendente que eu queria",
+    "você é atendente?",
+    "sou atendente de farmácia, quero falar com atendente",
+    "o atendente sumiu",
+    "o atendente disse que ia me ligar e nada",
+    "o atendente disse que ia me ligar, obrigado",
+    "a atendente foi grossa comigo",
+    "o atendente me explicou tudo errado",
+    "o atendente me ajudou ontem, obrigado, mas preciso de novo",
+    "o atendente resolveu o de ontem, obrigado. E o de hoje?",
+    "o atendente resolveu metade, obrigado, falta o resto",
+    "o atendente não me ajudou, obrigado",
+    "A atendente foi ótima ontem, me passa pra ela de novo",
+  ])("said about somebody the customer still needs, it does: %s", (text) => {
+    expect(handsOver(text)).toBe(true);
+    expect(regraDeHoje([text], FACTORY).humano).toBe(true);
+  });
+
+  it.each([
+    ["I'm an agent at a travel company", "agent"],
+    ["The agent explained everything, thanks", "agent"],
+    ["Soy asesor de seguros", "asesor"],
+    ["El asesor me explicó todo, gracias", "asesor"],
+    ["Je suis conseiller dans une banque", "conseiller"],
+    ["Le conseiller m'a tout expliqué, merci", "conseiller"],
+  ])("the same for a word the company chose: %s", (text, word) => {
+    expect(handsOver(text, [word])).toBe(false);
+  });
+
+  it.each([
     ["I don't want to talk to an agent, just the price", "agent"],
     ["No quiero hablar con un asesor", "asesor"],
     ["Je ne veux pas parler à un conseiller", "conseiller"],
@@ -87,11 +137,11 @@ describe("any other word the company chose", () => {
   });
 });
 
-it("100k characters of refusals cost little", () => {
-  const text = "não quero falar com atendente ".repeat(3_500);
+it.each(["não quero falar com atendente ", "o atendente me ajudou, obrigado. ", "sou atendente "])("100k characters of %j cost little", (unit) => {
+  const text = unit.repeat(Math.ceil(100_000 / unit.length));
   expect(quietMachineMs(50, () => handsOver(text))).toBeLessThan(50);
 });
 
 it.each(["", " ", "\u0301"])("a word with nothing in it (%j) refuses nobody", (word) => {
-  expect(refusesPerson("não quero falar com atendente", word)).toBe(false);
+  expect(namesWithoutAsking("não quero falar com atendente", word)).toBe(false);
 });
