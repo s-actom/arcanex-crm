@@ -39,3 +39,12 @@ conferir_proxies_confiaveis() {
   done
   [ "$limpo" = "$valor" ] || set_env_var "$envfile" AUTH_TRUSTED_PROXIES "$limpo"
 }
+
+# aviso_do_teto_atras_do_npm [envfile]: with REVERSE_PROXY=npm the person writes the
+# proxy by hand. NPM sends X-Real-IP by default; the kit cannot check it, so it says so.
+aviso_do_teto_atras_do_npm() {
+  local envfile="${1:-.env}"
+  [ "$(valor_do_env "$envfile" REVERSE_PROXY)" = "npm" ] || return 0
+  c_ylw "$(t "Com o Nginx Proxy Manager, o limite de tentativas em /auth/v1 usa o endereço que o NPM envia em X-Real-IP, o que ele faz por padrão.")"
+  c_ylw "$(t "Se você configurou o local /auth/v1 à mão, confira que ele tem esta linha: {1}" 'proxy_set_header X-Real-IP $remote_addr;')"
+}

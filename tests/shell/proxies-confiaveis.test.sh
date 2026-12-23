@@ -27,4 +27,9 @@ for valor in 'exemplo.test' '203.0.113.0/33' '300.1.1.1' '203.0.113' '2001:db8::
   conferir "$valor"
   ok "recusa e diz qual: [$valor]" test "$rc" != 0 -a -n "$(grep -F 'AUTH_TRUSTED_PROXIES' <<<"$saida")" -a "$gravado" = "$valor"
 done
+printf "REVERSE_PROXY='npm'\n" > "$tmp/.env"
+saida="$(aviso_do_teto_atras_do_npm "$tmp/.env" 2>&1)"
+ok "NPM: diz a linha a colar" grep -qF 'proxy_set_header X-Real-IP $remote_addr;' <<<"$saida"
+printf "REVERSE_PROXY='caddy'\n" > "$tmp/.env"
+ok "Caddy: calado" test -z "$(aviso_do_teto_atras_do_npm "$tmp/.env" 2>&1)"
 [ "$FALHAS" = 0 ] && echo "ok" || { echo "$FALHAS falha(s)"; exit 1; }

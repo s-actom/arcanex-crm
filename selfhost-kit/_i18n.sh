@@ -643,6 +643,8 @@ Configúralo en /admin/email y ejecuta bash selfhost-kit/update.sh (se ejecuta a
   ["A IA inicia desativada; configure um provedor depois em Agente de IA."]="La IA arranca desactivada; configura un proveedor después en Agente de IA."
   ["System language — 1) English  2) Português  3) Español  4) Français (Enter = English)"]="Idioma del sistema — 1) English  2) Português  3) Español  4) Français (Enter = English)"
   # ── _proxies-confiaveis.sh ──
+  ["Com o Nginx Proxy Manager, o limite de tentativas em /auth/v1 usa o endereço que o NPM envia em X-Real-IP, o que ele faz por padrão."]="Con Nginx Proxy Manager, el límite de intentos en /auth/v1 usa la dirección que NPM envía en X-Real-IP, algo que hace por defecto."
+  ["Se você configurou o local /auth/v1 à mão, confira que ele tem esta linha: {1}"]="Si configuraste la ubicación /auth/v1 a mano, comprueba que tiene esta línea: {1}"
   ["AUTH_TRUSTED_PROXIES no .env tem um valor que o Caddy não aceita: {1}. Use endereços ou faixas como 203.0.113.0/24, separados por espaço, ou deixe vazio. Nada mudou."]="AUTH_TRUSTED_PROXIES en el .env tiene un valor que Caddy no acepta: {1}. Usa direcciones o rangos como 203.0.113.0/24, separados por espacios, o déjalo vacío. No cambió nada."
 
   # ── reset-password.sh ──
@@ -1273,6 +1275,8 @@ Set it up in /admin/email and run bash selfhost-kit/update.sh (it runs even with
   ["A IA inicia desativada; configure um provedor depois em Agente de IA."]="The AI starts disabled; set up a provider later in AI Agent."
   ["System language — 1) English  2) Português  3) Español  4) Français (Enter = English)"]="System language: 1) English  2) Português  3) Español  4) Français (Enter = English)"
   # ── _proxies-confiaveis.sh ──
+  ["Com o Nginx Proxy Manager, o limite de tentativas em /auth/v1 usa o endereço que o NPM envia em X-Real-IP, o que ele faz por padrão."]="With Nginx Proxy Manager, the attempt limit on /auth/v1 uses the address NPM sends in X-Real-IP, which it does by default."
+  ["Se você configurou o local /auth/v1 à mão, confira que ele tem esta linha: {1}"]="If you configured the /auth/v1 location by hand, check that it has this line: {1}"
   ["AUTH_TRUSTED_PROXIES no .env tem um valor que o Caddy não aceita: {1}. Use endereços ou faixas como 203.0.113.0/24, separados por espaço, ou deixe vazio. Nada mudou."]="AUTH_TRUSTED_PROXIES in .env has a value Caddy does not accept: {1}. Use addresses or ranges such as 203.0.113.0/24, separated by spaces, or leave it empty. Nothing changed."
 
   # ── reset-password.sh ──

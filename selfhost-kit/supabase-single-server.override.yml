@@ -82,8 +82,11 @@ services:
       GOTRUE_DISABLE_SIGNUP: "${DISABLE_SIGNUP:-false}"
 
       # Teto de tentativas no próprio GoTrue: `/auth/v1` é público, e sem a chave
-      # ele não conta nada. O cabeçalho é escrito pelo Caddyfile.single-server.
-      GOTRUE_RATE_LIMIT_HEADER: X-Arcanex-Client-Ip
+      # ele não conta nada. `X-Real-Ip` é o nome que o proxy da frente escreve por
+      # cima do que o cliente mandou: o Caddyfile.single-server, o Traefik (apaga
+      # o que vem de remetente não confiável) e o Nginx Proxy Manager
+      # (`proxy.conf`). O servidor do CRM fala por dentro e não o envia.
+      GOTRUE_RATE_LIMIT_HEADER: X-Real-Ip
 
       # #2109 — os dois modelos de e-mail de acesso. O molde padrão do GoTrue
       # devolve a sessão no FRAGMENTO da URL (`/auth/v1/verify`), e fragmento
