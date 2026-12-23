@@ -9,7 +9,7 @@ O que este runbook **não** é: instalação nova. Para instalação do zero, o 
 o `install-single-server.sh` ([`.agents/skills/arcanex-instalar/references/supabase-local.md`](../../.agents/skills/arcanex-instalar/references/supabase-local.md)).
 **Não rode o `install-single-server.sh` numa instalação com dados**: ele termina sempre no
 `install.sh --yes`, que grava um dono novo e aplica o schema. Com o schema aplicado, o `restore.sh`
-recusa o backup, porque só restaura em banco vazio (`selfhost-kit/restore.sh:98-122`: conta
+recusa o backup, porque só restaura em banco vazio (`selfhost-kit/restore.sh:128-156`: conta
 as tabelas de `public` e para se houver alguma).
 
 Não existe script que faça esta migração: os passos abaixo são feitos à mão, com as funções que o
@@ -155,7 +155,7 @@ ls -lt backups/ | head -5
 
 Anote o arquivo `backups/db-<data>.sql.gz` que acabou de sair (e o `waha-<data>.tgz` ao lado, com
 as sessões do WhatsApp). Como a instalação ainda **não** é single-server, este backup **não** leva
-os anexos (`selfhost-kit/backup.sh:187-205`) — eles vêm no passo 1.5.
+os anexos (`selfhost-kit/backup.sh:206-222`) — eles vêm no passo 1.5.
 
 ### 1.5. Baixe os anexos de cada bucket
 

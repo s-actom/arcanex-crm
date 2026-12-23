@@ -26,6 +26,7 @@ KIT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$KIT_DIR/_common.sh"
 source "$KIT_DIR/manutencao.sh"
 enter_project
+source "$KIT_DIR/_senha-do-banco.sh"
 
 DUMP="${1:-}"
 [ -n "$DUMP" ] && [ -f "$DUMP" ] || die "Uso: restore.sh <arquivo-db-*.sql.gz>"
@@ -43,9 +44,18 @@ if command -v flock >/dev/null 2>&1; then
   pasta_dos_backups="${BACKUP_DIR:-$PROJECT_DIR/backups}"
   ( umask 077; mkdir -p "$pasta_dos_backups" ) && exec 7>>"$pasta_dos_backups/.backup.lock" \
     || die "Não consegui abrir a trava dos backups em $pasta_dos_backups: nada foi alterado."
-  flock -w "${RESTORE_ESPERA_BACKUP:-600}" 7 \
-    || die "Há um backup em curso nesta instalação: nada foi alterado. Espere terminar e rode este comando de novo."
+  if ! flock -n 7; then
+    c_ylw "• há um backup em curso nesta instalação: espero até ${RESTORE_ESPERA_BACKUP:-600}s."
+    flock -w "${RESTORE_ESPERA_BACKUP:-600}" 7 \
+      || die "Há um backup em curso nesta instalação: nada foi alterado. Espere terminar e rode este comando de novo."
+  fi
+  printf 'restauro\n' > "$pasta_dos_backups/.backup.lock"
 fi
+
+# Temporary files carry this installation's number, so a run also removes what a
+# killed one left behind (the update lock above means no other run is using them).
+MEUS_TMP="${TMPDIR:-/tmp}/restore-$(printf '%s' "$PROJECT_DIR" | cksum | cut -d' ' -f1)"
+rm -rf "$MEUS_TMP".* 2>/dev/null || true
 
 # Confira os arquivos ANTES de escrever no banco ou limpar um volume. Descobrir
 # um .tgz cortado só no `tar xzf` já teria apagado as sessões/anexos anteriores;
@@ -77,20 +87,40 @@ if ! gzip -t "$DUMP" 2>/dev/null; then
   die "O dump $DUMP está corrompido ou incompleto: nada foi restaurado nem apagado. Recupere uma cópia íntegra do backup antes de tentar de novo."
 fi
 # A backup from this kit opens with the fence mark and ends with the end mark
-# (backup.sh). The first without the second is a file cut short: loading it would
-# leave a closed database with no permissions. No mark at all: an older backup.
-pontas="$(gunzip -c "$DUMP" | awk 'NR==1 { p=$0 } NF { u=$0 } END { print p; print u }')"
+# (backup.sh); an older one must end with pg_dump's own last line. A file cut
+# short would load as far as it goes and pass the row count of what is there.
+c_dim "  (lendo o arquivo para conferir se está inteiro)"
+pontas="$(gunzip -c "$DUMP" | awk '
+  NR==1 { p=$0 }
+  NF { u=$0; ult[++n % 6]=$0 }
+  /^-- arcanex-porta: abaixo$/ { porta=NR }
+  /^-- PostgreSQL database dump complete$/ { completo=NR; depois=0 }
+  completo && NF { depois++ }
+  END { print p; print u; print porta+0; print (completo && depois<=4) ? 1 : 0 }')"
+{ read -r primeira; read -r ultima; read -r linha_da_porta; read -r pg_completo; } <<<"$pontas"
 FECHO="$KIT_DIR/_fecho-do-restauro-antigo.sql"
-if [ "${pontas%%$'\n'*}" = '-- arcanex-fecho: 1' ]; then
+if [ "$primeira" = '-- arcanex-fecho: 1' ]; then
   FECHO="$KIT_DIR/_fecho-do-restauro.sql"
-  [ "${pontas#*$'\n'}" = '-- arcanex-acl: fim' ] \
+  [ "$ultima" = '-- arcanex-acl: fim' ] && [ "$linha_da_porta" -gt 0 ] \
     || die "O dump $DUMP não chegou ao fim (faltam as permissões): nada foi restaurado nem apagado. Recupere uma cópia íntegra do backup antes de tentar de novo."
+else
+  linha_da_porta=0
+  [ "$pg_completo" = 1 ] \
+    || die "O dump $DUMP não chegou ao fim (falta a linha final do pg_dump): nada foi restaurado nem apagado. Recupere uma cópia íntegra do backup antes de tentar de novo."
+fi
+# A marked copy taken while the door was closed: nothing in it opens the door.
+porta_do_arquivo=""
+[ "$linha_da_porta" -eq 0 ] || porta_do_arquivo="$(gunzip -c "$DUMP" | awk -v de="$linha_da_porta" 'NR>de && !/^--/')"
+COPIA_FECHADA=""
+if [ "$linha_da_porta" -gt 0 ] && gunzip -c "$DUMP" | awk -v de="$linha_da_porta" 'NR>de && /^-- arcanex-porta: fechada$/ { a=1 } END { exit !a }'; then
+  COPIA_FECHADA=1
 fi
 conferir_snapshot "$WAHA_TAR"
 if [ "${SINGLE_SERVER:-0}" = "1" ]; then
   conferir_snapshot "$STORAGE_TAR"
 fi
 
+c_ylw "⚠ Restaure SÓ arquivos em que confia: um arquivo de backup corre SQL no seu banco, com a conta que é dona dele."
 c_ylw "⚠ Isto vai restaurar o backup no banco em $NEXT_PUBLIC_SUPABASE_URL (só se ele estiver vazio)."
 c_ylw "⚠ O dump do backup.sh sai SEM --clean: ele não restaura por cima de um banco que já tem o schema."
 c_ylw "   Ele também traz auth, storage e extensões — os erros de \"already exists\" aparecem até em banco novo."
@@ -106,9 +136,11 @@ c_ylw "   Ele também traz auth, storage e extensões — os erros de \"already 
 # A contagem e o restore usam a MESMA conexão (url_do_restore → url_do_schema,
 # #2381): a conta do dono, a mesma que a atualização usa — conferir com uma role
 # e restaurar com outra mediria um banco que não é o do restore.
+erro_da_conta="$MEUS_TMP.conta"
 if tabela="$(pg_container -i postgres:17-alpine psql "$(url_do_restore)" \
       -tAc "select count(*) from pg_tables where schemaname='public'" \
-      </dev/null 2>/dev/null)"; then
+      </dev/null 2>"$erro_da_conta")"; then
+  rm -f "$erro_da_conta"
   # Falhar fechado também quando a conexão "deu certo" e a resposta não é um
   # número (vazio, aviso no stdout): sem saber a contagem, não restauramos.
   case "$tabela" in ''|*[!0-9]*)
@@ -118,7 +150,9 @@ if tabela="$(pg_container -i postgres:17-alpine psql "$(url_do_restore)" \
     die "O banco em $NEXT_PUBLIC_SUPABASE_URL já tem as tabelas do sistema ($tabela em public): nada foi alterado. Este backup só volta num banco vazio — por exemplo, um projeto Supabase novo em que o instalador ainda não rodou. Veja \"Restaurar um backup\" em selfhost-kit/README.md, ou peça ajuda."
   fi
 else
-  die "Não consegui conferir se o banco em $NEXT_PUBLIC_SUPABASE_URL está vazio: nada foi alterado."
+  motivo_da_conta="$(grep -v '^[[:space:]]*$' "$erro_da_conta" 2>/dev/null | head -n 3 | tr '\n' ' ')"
+  rm -f "$erro_da_conta"
+  die "Não consegui conferir se o banco em $NEXT_PUBLIC_SUPABASE_URL está vazio: nada foi alterado. O banco respondeu: ${motivo_da_conta:-nada (o docker ou o psql não correu)}"
 fi
 
 # Supabase na nuvem: a API do banco não é um contêiner daqui, e o script não tem
@@ -133,6 +167,13 @@ if [ "${SINGLE_SERVER:-0}" != "1" ] && [ -z "$pecas_da_api" ]; then
   c_ylw "   2. Só então volte aqui e confirme. A restauração funciona com ela desligada."
   c_ylw "   3. Deixe desligada até eu avisar, no fim, que pode ligar de novo."
 fi
+
+# The file is loaded with psql in restricted mode (\restrict, psql 17.6+): no
+# backslash command of the file runs, wherever it sits on a line.
+chave="arcanex$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+printf '\\restrict %s\n\\unrestrict %s\n' "$chave" "$chave" \
+  | pg_container -i postgres:17-alpine psql "$(url_do_restore)" -q -v ON_ERROR_STOP=1 -v sonda_restrita=1 >/dev/null \
+  || die "O psql deste servidor não sabe carregar um arquivo em modo restrito (veja acima): nada foi alterado. Atualize a imagem com 'docker pull postgres:17-alpine' e rode de novo."
 
 read -r -p "Digite 'RESTAURAR' para confirmar: " a
 [ "$a" = "RESTAURAR" ] || die "Cancelado."
@@ -166,7 +207,7 @@ ao_sair() {
   set +e
   trap '' INT TERM HUP PIPE
   # Os blocos de auth guardados em conf_dir têm hash de senha e segredo de MFA.
-  rm -rf ${conf_dir:+"$conf_dir"} ${psql_log:+"$psql_log"}
+  rm -rf ${conf_dir:+"$conf_dir"} ${psql_log:+"$psql_log"} "$MEUS_TMP".*
   if [ -n "$pausou" ]; then
     if [ -n "$marca_da_carga" ] && ! acesso_pendente; then
       printf '%s\n' "$marca_da_carga" > "$(arquivo_do_acesso_pendente)"
@@ -213,7 +254,7 @@ step "Restaurando $DUMP"
 # `postgres`, que não é dono de auth/storage/realtime). As flags continuam
 # fora por medição; quem decide agora é o VEREDITO logo abaixo, sobre a saída
 # INTEIRA do psql — capturada num log que segue aparecendo na tela (tee).
-psql_log="$(mktemp "${TMPDIR:-/tmp}/restore-psql.XXXXXX")" \
+psql_log="$(mktemp "$MEUS_TMP.psql.XXXXXX")" \
   || die "Não consegui criar o arquivo temporário do log em ${TMPDIR:-/tmp} (disco cheio?): nada foi restaurado."
 marcar_acesso_pendente "$CRM_NO_AR" \
   || die "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): nada foi restaurado."
@@ -226,18 +267,41 @@ marca_da_carga="$(cat "$(arquivo_do_acesso_pendente)")"
 pg_container -v "$FECHO:/fecho.sql:ro" postgres:17-alpine psql "$(url_do_restore)" \
     -q -v ON_ERROR_STOP=1 -f /fecho.sql </dev/null \
   || die "Não consegui fechar o acesso ao banco antes da carga (veja acima): nenhum dado foi carregado."
-porta="$(pg_container postgres:17-alpine psql "$(url_do_restore)" -tAc \
-    "/*conf-porta*/ select has_schema_privilege('anon','public','usage') or has_schema_privilege('authenticated','public','usage')" </dev/null)" \
+porta_aberta() {
+  pg_container postgres:17-alpine psql "$(url_do_restore)" -tAc \
+    "/*conf-porta*/ select has_schema_privilege('anon','public','usage') or has_schema_privilege('authenticated','public','usage')" </dev/null
+}
+porta="$(porta_aberta)" \
   || die "Não consegui conferir se o acesso ao banco fechou: nenhum dado foi carregado."
 [ "$porta" = f ] \
   || die "O schema public continua aberto a visitantes depois do fecho (a conexão do .env não tem poder para retirar esse acesso): nenhum dado foi carregado."
-rc_restore=0
-gunzip -c "$DUMP" | pg_container -i postgres:17-alpine psql "$(url_do_restore)" 2>&1 \
-  | tee "$psql_log" || rc_restore=$?
+# The dump's own \restrict lines are replaced by ours, and the schema grants at
+# the end of a marked file are left out: they are applied only after the checks.
+corpo_do_dump() {
+  gunzip -c "$DUMP" | awk -v chave="$chave" -v ate="$linha_da_porta" '
+    BEGIN { print "\\restrict " chave }
+    ate && NR >= ate { next }
+    !dentro && /^\\(un)?restrict / { next }
+    !dentro && /^COPY .* FROM stdin;$/ { dentro = 1 }
+    dentro && /^\\\.$/ { dentro = 0 }
+    { print }
+    END { print "\\unrestrict " chave }'
+}
+c_dim "  (carregando os dados: num banco grande leva vários minutos, com o ecrã parado entre linhas)"
+set +e
+corpo_do_dump | pg_container -i postgres:17-alpine psql "$(url_do_restore)" 2>&1 | tee "$psql_log"
+estados=("${PIPESTATUS[@]}")
+set -e
 
-if [ "$rc_restore" -ne 0 ]; then
+if [ "${estados[0]}" -ne 0 ] || [ "${estados[1]}" -ne 0 ]; then
   rm -f "$psql_log"
-  die "Falha na restauração (psql saiu com $rc_restore) — o dump NÃO restaurou. Confira o log acima e o estado do banco antes de repetir."
+  die "Falha na restauração (psql saiu com ${estados[1]}, leitura do arquivo com ${estados[0]}) — o dump NÃO restaurou. Confira o log acima e o estado do banco antes de repetir."
+fi
+if [ "${estados[2]}" -ne 0 ]; then
+  c_ylw "⚠ não consegui escrever o log da carga em ${TMPDIR:-/tmp} (disco cheio?). A carga correu; quem decide é a conferência."
+fi
+if grep -q 'backslash commands are restricted' "$psql_log" 2>/dev/null; then
+  die "O arquivo $DUMP traz comandos do psql, que um backup não tem: recusei-os (nenhum correu). NADA foi considerado restaurado. Não use este arquivo."
 fi
 
 # ── O VEREDITO É A CONFERÊNCIA DO RESULTADO (#2381, reescrita de 16/10) ─────
@@ -265,7 +329,7 @@ fi
 #
 # Nada aqui depende de ferramenta que o kit não tenha: psql (o mesmo
 # pg_container de sempre), awk/grep/sed e gunzip, os mesmos do backup.sh.
-conf_dir="$(mktemp -d "${TMPDIR:-/tmp}/restore-conf.XXXXXX")" \
+conf_dir="$(mktemp -d "$MEUS_TMP.conf.XXXXXX")" \
   || die "Não consegui criar o diretório temporário da conferência em ${TMPDIR:-/tmp} (disco cheio?): o dump pode ter entrado, mas NADA foi conferido."
 
 # 1. O ESPERADO: as contagens que os blocos COPY do dump declaram, de public e
@@ -307,6 +371,7 @@ if ! gunzip -c "$DUMP" 2>/dev/null | awk -v dir="$conf_dir" '
         dentro = 0; next
       }
       dentro { n++; if (bloco != "") print > bloco }
+      END { if (dentro) exit 1 }
     ' > "$conf_dir/esperado"; then
   rm -rf "$conf_dir" "$psql_log"
   die "Não consegui ler o dump ($DUMP) para conferir o resultado: arquivo cortado ou corrompido. NADA foi considerado restaurado."
@@ -470,12 +535,14 @@ fi
 # sem caminho de volta. O erro fica guardado e o script sai com ele no fim.
 # Older backups carry no permissions, so what the operator created by hand in
 # `public` (the names the baseline never declares) was born with the fence's
-# broad grants: take anon and the session off it and say which objects. The same
-# statement gives PUBLIC back the USAGE a new database has (the fence took it).
+# broad grants: take anon and the session off it and say which objects.
+nomes_do_produto() {
+  grep -oiE 'create (or replace )?(function|table|view|materialized view|sequence)( if not exists)? +("?public"?\.)?"?[a-z_][a-z0-9_]*' \
+    "$PROJECT_DIR/supabase/baseline.sql" | sed -E 's/.*[ ."]//' | tr 'A-Z' 'a-z' | LC_ALL=C sort -u | tr '\n' ' '
+}
 fechar_o_que_o_produto_nao_declara() {
   local nomes
-  nomes="$(grep -oiE 'create (or replace )?(function|table|view|materialized view|sequence)( if not exists)? +("?public"?\.)?"?[a-z_][a-z0-9_]*' \
-      "$PROJECT_DIR/supabase/baseline.sql" | sed -E 's/.*[ ."]//' | tr 'A-Z' 'a-z' | LC_ALL=C sort -u | tr '\n' ' ')" || nomes=""
+  nomes="$(nomes_do_produto)" || nomes=""
   pg_container postgres:17-alpine psql "$(url_do_restore)" -q -v ON_ERROR_STOP=1 -c "/*sobras*/
     do \$sobras\$
     declare o record; nomes text[] := string_to_array('$nomes', ' ');
@@ -498,8 +565,51 @@ fechar_o_que_o_produto_nao_declara() {
                        case when o.relkind = 'S' then 'sequence' else 'table' end, o.nome);
         raise warning 'não é do produto, fechado a anónimos e à sessão: %', o.nome;
       end loop;
-      grant usage on schema public to public;
     end \$sobras\$" </dev/null
+}
+
+# What the product does not declare and a visitor or a session can use: printed at
+# the end, so whoever restored the file sees what came with it.
+listar_o_que_o_produto_nao_declara() {
+  local nomes politicas achados
+  nomes="$(nomes_do_produto)" || return 0
+  politicas="$(grep -oiE 'create policy +"?[a-z0-9_ -]+"?' "$PROJECT_DIR/supabase/baseline.sql" \
+    | sed -E 's/^create policy +//I; s/"//g; s/ +$//' | LC_ALL=C sort -u | tr '\n' '|')" || politicas=""
+  achados="$(pg_container postgres:17-alpine psql "$(url_do_restore)" -tA -c "/*nao-declarado*/
+    select 'política ' || p.polname || ' em ' || p.polrelid::regclass from pg_policy p join pg_class c on c.oid = p.polrelid
+     where c.relnamespace in ('public'::regnamespace, to_regnamespace('storage'))
+       and not (p.polname = any(string_to_array('$politicas', '|')))
+    union all
+    select 'permissão de anónimo ou sessão em ' || c.oid::regclass from pg_class c
+     where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p','v','m','f')
+       and not (c.relname = any(string_to_array('$nomes', ' ')))
+       and (has_table_privilege('anon', c.oid, 'select, insert, update, delete')
+            or has_table_privilege('authenticated', c.oid, 'select, insert, update, delete'))
+    union all
+    select 'permissão de anónimo ou sessão em ' || p.oid::regprocedure from pg_proc p
+     where p.pronamespace = 'public'::regnamespace and not (p.proname = any(string_to_array('$nomes', ' ')))
+       and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+       and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))
+     order by 1" </dev/null 2>/dev/null)" || { c_ylw "⚠ não consegui listar o que o produto não declara."; return 0; }
+  [ -n "$achados" ] || return 0
+  c_ylw "⚠ O produto não declara o que segue (criado à mão, ou vindo de um arquivo que não é de confiança). Confira:"
+  printf '%s\n' "$achados" | sed 's/^/    /'
+}
+
+# The baseline opens the door halfway through (its GRANT USAGE lines), long before
+# the last REVOKE. It is applied without them; the door opens after the checks.
+PORTA_NO_BASELINE='^GRANT USAGE ON SCHEMA "public" TO "(anon|authenticated)";'
+if [ "$linha_da_porta" -eq 0 ]; then
+  porta_do_arquivo="$(grep -E "$PORTA_NO_BASELINE" "$PROJECT_DIR/supabase/baseline.sql" 2>/dev/null || true)
+GRANT USAGE ON SCHEMA public TO PUBLIC;"
+fi
+abrir_a_porta() {
+  printf '%s\n' "$porta_do_arquivo" \
+    | pg_container -i postgres:17-alpine psql "$(url_do_restore)" -q -v abrir_porta=1 >/dev/null || return 1
+  local aberta
+  aberta="$(pg_container postgres:17-alpine psql "$(url_do_restore)" -tAc \
+    "/*conf-aberta*/ select has_schema_privilege('authenticated','public','usage')" </dev/null)" || return 1
+  [ "$aberta" != f ]
 }
 
 step "Reaplicando as regras de acesso do banco (leva alguns minutos)"
@@ -512,7 +622,11 @@ pg_container postgres:17-alpine psql "$(url_do_restore)" -c \
   </dev/null >/dev/null 2>&1 || true
 if [ ! -f "$PROJECT_DIR/supabase/baseline.sql" ]; then
   motivo="não achei supabase/baseline.sql nesta pasta"
-elif ! reaplicar_baseline "$PROJECT_DIR/supabase/baseline.sql" "$PROJECT_DIR/.arcanex-banco.log" </dev/null; then
+elif ! baseline_sem_porta="$(mktemp "$MEUS_TMP.baseline.XXXXXX")" \
+     || ! awk -v porta="$PORTA_NO_BASELINE" '$0 !~ porta' "$PROJECT_DIR/supabase/baseline.sql" > "$baseline_sem_porta"; then
+  motivo="não consegui preparar o baseline em ${TMPDIR:-/tmp} (disco cheio?)"
+elif ! chmod 644 "$baseline_sem_porta" \
+     || ! reaplicar_baseline "$baseline_sem_porta" "$PROJECT_DIR/.arcanex-banco.log" </dev/null; then
   listar_erros_do_banco "$BASELINE_INESPERADO" 20 "    "
   relatar_modulos_suspensos </dev/null || true
   motivo="o baseline não foi aplicado por inteiro (log: .arcanex-banco.log)"
@@ -522,15 +636,36 @@ elif ! conferir_regras_de_acesso; then
   listar_erros_do_banco "$BASELINE_INESPERADO" 20 "    "
   motivo="elas não conferem com o que o baseline declara, ou a conferência não rodou (veja acima)"
 fi
+# Belt: if anything opened the door before the checks ended, close it again.
+if [ "$(porta_aberta 2>/dev/null)" != f ]; then
+  pg_container -v "$FECHO:/fecho.sql:ro" postgres:17-alpine psql "$(url_do_restore)" -q -f /fecho.sql </dev/null >/dev/null 2>&1 || true
+  motivo="${motivo:-o acesso ao banco abriu antes de as regras serem conferidas}"
+fi
+if [ -z "$motivo" ]; then
+  if [ -n "$COPIA_FECHADA" ]; then
+    motivo="esta cópia foi tirada com o acesso fechado, por isso não abro nada sozinho. Para concluir: bash selfhost-kit/update.sh --force"
+  elif ! abrir_a_porta; then
+    motivo="as regras conferem, mas não consegui abrir o acesso ao banco (veja acima)"
+  fi
+fi
 
 if [ -n "$motivo" ]; then
-  c_red "✗ Os dados voltaram, mas a etapa das regras de acesso do banco não fechou: $motivo."
+  c_red "✗ Os dados voltaram ($tabelas_conferidas tabela(s), $linhas_conferidas linha(s) conferidas), mas a etapa das regras de acesso do banco não fechou: $motivo."
 else
   acesso_concluido
   marca_da_carga=""
   religar_tudo
   c_grn "✓ banco restaurado — $tabelas_conferidas tabela(s) de public/auth conferidas contra os COPY do dump ($linhas_conferidas linha(s)); regras de acesso reaplicadas"
+  listar_o_que_o_produto_nao_declara
 fi
+
+# Extracts beside the current files and only then removes them, so a bad archive
+# leaves what was there. The file name is an argument, never part of the script.
+# shortcut: needs room for both copies, stream and swap differently if disks are tight.
+TROCAR_PELO_TAR='novo=/data/.restauro-novo
+rm -rf "$novo" && mkdir "$novo" && tar xzf "/in/$1" -C "$novo" &&
+find /data -mindepth 1 -maxdepth 1 ! -name .restauro-novo -exec rm -rf {} + &&
+find "$novo" -mindepth 1 -maxdepth 1 -exec mv {} /data/ \; && rmdir "$novo"'
 
 # Restaura o estado das sessões do WhatsApp (WAHA) se o snapshot emparelhado existir
 if [ -f "$WAHA_TAR" ]; then
@@ -539,7 +674,7 @@ if [ -f "$WAHA_TAR" ]; then
   WAHA_DIR="$(cd "$(dirname "$WAHA_TAR")" && pwd)"
   WAHA_FILE="$(basename "$WAHA_TAR")"
   docker run --rm -v "${vol}:/data" -v "${WAHA_DIR}:/in:ro" alpine:3.20 \
-    sh -c "rm -rf /data/* && tar xzf /in/${WAHA_FILE} -C /data" \
+    sh -c "$TROCAR_PELO_TAR" _ "$WAHA_FILE" \
     && c_grn "✓ sessões do WhatsApp restauradas" \
     || die "Falha ao restaurar sessões do WhatsApp. O banco JÁ foi restaurado; as sessões podem estar incompletas. Confira o volume antes de reiniciar o app — repetir este script não restaura por cima do banco."
 fi
@@ -550,7 +685,7 @@ if [ "${SINGLE_SERVER:-0}" = "1" ]; then
     step "Restaurando os arquivos anexados de $STORAGE_TAR"
     docker run --rm -v "$(dir_do_supabase)/volumes/storage:/data" \
       -v "$(cd "$(dirname "$STORAGE_TAR")" && pwd):/in:ro" alpine:3.20 \
-      sh -c "find /data -mindepth 1 -delete && tar xzf /in/$(basename "$STORAGE_TAR") -C /data" \
+      sh -c "$TROCAR_PELO_TAR" _ "$(basename "$STORAGE_TAR")" \
       && c_grn "✓ anexos restaurados" \
       || die "Falha ao restaurar os anexos. O banco JÁ foi restaurado; os anexos podem estar incompletos. Confira o Storage antes de reiniciar o app — repetir este script não restaura por cima do banco."
   else

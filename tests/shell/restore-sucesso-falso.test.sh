@@ -90,6 +90,7 @@ mkdir -p "$WORK/bin"
   cat <<'STUB'
 printf '%s\n' "$*" >> "$DUBLE_LOG"
 case " $* " in *" psql "*) ;; *) exit 0 ;; esac
+case " $* " in *sonda_restrita*|*abrir_porta*|*"/*nao-declarado*/"*) exit 0 ;; esac
 
 case " $* " in
   *"/*conf-porta*/"*) printf 'f\n'; exit 0 ;;
@@ -226,7 +227,7 @@ dump() {
     '\.' \
     'COPY auth.users (id) FROM stdin;' \
     '33333333-3333-3333-3333-333333333333' \
-    '\.'; } | gzip > "$1"
+    '\.'; printf '%s\n' '-- PostgreSQL database dump complete'; } | gzip > "$1"
 }
 
 # Single-server: a conta do restore passa a ser a MESMA da atualização
@@ -270,7 +271,8 @@ check "sai com rc 0 (só erros benignos de banco vazio)" igual "$RC_DONO" 0
 check "imprime '✓ banco restaurado'" contem "$WORK/dono.txt" "✓ banco restaurado"
 check "anuncia a conferência do resultado, com as tabelas e as linhas medidas" \
   contem "$WORK/dono.txt" "2 tabela(s) de public/auth conferidas contra os COPY do dump (3 linha(s))"
-# 11 chamadas com a MESMA conexão: a checagem de banco vazio, a identidade do
+# 15 chamadas com a MESMA conexão: a sonda do modo restrito, a porta depois do
+# baseline, a abertura, a confirmação dela, e ainda a checagem de banco vazio, a identidade do
 # banco, o fecho e a conferência da porta, o restore, as sobras, as duas
 # consultas da conferência e as três das regras de acesso (extensões, baseline
 # e a conferência delas). A conta é a de `url_do_schema` — a MESMA que o
@@ -278,7 +280,7 @@ check "anuncia a conferência do resultado, com as tabelas e as linhas medidas" 
 # `supabase_admin` de antes) devolvia as tabelas e funções de `public` com outro
 # dono, e a atualização seguinte não reaplicava o banco (2.714 `must be owner`).
 check "a checagem, o restore e a conferência usam a conta da atualização (postgres)" \
-  igual "$(grep -c 'psql postgresql://postgres:' "$DUBLE_LOG")" 11
+  igual "$(grep -c 'psql postgresql://postgres@' "$DUBLE_LOG")" 15
 check "nenhum psql pela conexão de supabase_admin (o dono errado que a suíte prendia)" \
   igual "$(grep -c 'supabase_admin' "$DUBLE_LOG")" 0
 check "a conta usada é a mesma que o update.sh passa ao psql do baseline" \
@@ -287,7 +289,7 @@ check "a senha crua do .env do Supabase nem é lida (não vaza em URL nenhuma)" 
   nao_contem "$DUBLE_LOG" 's3nh'
 
 check "o baseline do projeto é reaplicado depois da carga" \
-  contem "$DUBLE_LOG" "$PROJ/supabase/baseline.sql:/b.sql:ro"
+  contem "$DUBLE_LOG" ".baseline."
 check "e a conferência do acesso vem depois dele" \
   test "$(grep -n 'conf-acesso' "$DUBLE_LOG" | cut -d: -f1)" -gt "$(grep -n -- '-f /b.sql' "$DUBLE_LOG" | cut -d: -f1)"
 
@@ -359,7 +361,7 @@ echo "SUPABASE_DB_ADMIN_URL declarada vence o single-server (quem já declarou n
 RC_DECL="$(rodar_restore "$WORK/decl.txt" benignos 'postgresql://supabase_admin:***@db.proprio:5432/postgres')"
 check "sai com rc 0" igual "$RC_DECL" 0
 check "o psql foi chamado com a string declarada" \
-  contem "$DUBLE_LOG" 'postgresql://supabase_admin:***@db.proprio:5432/postgres'
+  contem "$DUBLE_LOG" 'postgresql://supabase_admin@db.proprio:5432/postgres'
 check "e não com a montada do .env local" nao_contem "$DUBLE_LOG" 's3nh%3A%40%2Fa'
 
 echo "Supabase GERENCIADO recusando escrita: a mensagem não pede uma conexão que o operador não tem:"
@@ -429,7 +431,7 @@ mkdir -p "$AUTH/.runtime/supabase"; cp "$PROJ/.runtime/supabase/.env" "$AUTH/.ru
   'COPY auth.schema_migrations (version) FROM stdin;' '20171026211738' '20171026211808' '\.' \
   'COPY auth.users (id) FROM stdin;' '33333333-3333-3333-3333-333333333333' '\.' \
   'COPY public.contacts (id) FROM stdin;' \
-  '11111111-1111-1111-1111-111111111111' '22222222-2222-2222-2222-222222222222' '\.'; } \
+  '11111111-1111-1111-1111-111111111111' '22222222-2222-2222-2222-222222222222' '\.'; printf '%s\n' '-- PostgreSQL database dump complete'; } \
   | gzip > "$AUTH/backups/db-20261004-030000.sql.gz"
 
 echo "#6835: auth.identities vazia depois do psql e a recarga não resolve → NUNCA verde:"
@@ -476,7 +478,7 @@ cp -R "$PROJ/.env" "$PROJ/supabase" "$PROJ/docker-compose.prod.yml" "$INJ/"; cp 
   '\.' \
   'COPY auth.users (id) FROM stdin;' '33333333-3333-3333-3333-333333333333' '\.' \
   'COPY public.contacts (id) FROM stdin;' \
-  '11111111-1111-1111-1111-111111111111' '22222222-2222-2222-2222-222222222222' '\.'; } \
+  '11111111-1111-1111-1111-111111111111' '22222222-2222-2222-2222-222222222222' '\.'; printf '%s\n' '-- PostgreSQL database dump complete'; } \
   | gzip > "$INJ/backups/db-20261004-030000.sql.gz"
 rm -f "$DUBLE_LOG.recarga" "$DUBLE_LOG.recargas"; : > "$DUBLE_LOG.executado"; : > "$DUBLE_LOG"
 export DUBLE_IDENT=injecao
@@ -503,7 +505,7 @@ dump_com() {  # dump_com <projeto> <linhas do bloco extra...>
     printf '%s\n' "$@"
     printf '%s\n' 'COPY auth.users (id) FROM stdin;' '33333333-3333-3333-3333-333333333333' '\.' \
       'COPY public.contacts (id) FROM stdin;' \
-      '11111111-1111-1111-1111-111111111111' '22222222-2222-2222-2222-222222222222' '\.'; } \
+      '11111111-1111-1111-1111-111111111111' '22222222-2222-2222-2222-222222222222' '\.'; printf '%s\n' '-- PostgreSQL database dump complete'; } \
     | gzip > "$proj/backups/db-20261004-030000.sql.gz"
 }
 
@@ -577,12 +579,12 @@ TMP_TERM="$WORK/tmp-term"; mkdir -p "$TMP_TERM"; rm -f "$DUBLE_LOG.dormindo"
 pid_term=$!
 for _ in $(seq 1 100); do [ -e "$DUBLE_LOG.dormindo" ] && break; sleep 0.1; done
 check "o diretório dos blocos existia durante a conferência" \
-  igual "$(find "$TMP_TERM" -maxdepth 1 -name 'restore-conf.*' | wc -l | tr -d ' ')" 1
+  igual "$(find "$TMP_TERM" -maxdepth 1 -name 'restore-*.conf.*' | wc -l | tr -d ' ')" 1
 kill -TERM "$pid_term" 2>/dev/null
 rc_term=0; wait "$pid_term" || rc_term=$?
 check "o restore saiu pelo sinal (rc 143)" igual "$rc_term" 143
 check "e o diretório com hash de senha e segredo de MFA foi apagado" \
-  igual "$(find "$TMP_TERM" -maxdepth 1 -name 'restore-conf.*' | wc -l | tr -d ' ')" 0
+  igual "$(find "$TMP_TERM" -maxdepth 1 -name 'restore-*.conf.*' | wc -l | tr -d ' ')" 0
 
 [ "$FAILS" -eq 0 ] || { echo "✖ $FAILS falha(s)" >&2; exit 1; }
 echo "ok: o veredito do restore.sh é a conferência do resultado, não a lista de erros tolerados (#2381)"
