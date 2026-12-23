@@ -239,7 +239,7 @@ function novoFalso(linhas: Record<string, Linha[]> = linhasDoBanco()): Falso {
         for (const lead of moved) lead.stage_id = a.p_destination;
         const etapa = f.linhas.crm_stages?.find((e) => e.id === a.p_stage && e.organization_id === a.p_org);
         if (etapa) etapa.is_archived = true;
-        return { data: moved.map((l) => ({ id: l.id, contact_id: l.contact_id, to: a.p_destination })), error: null };
+        return { data: { done: true, moved: moved.map((l) => ({ id: l.id, contact_id: l.contact_id, to: a.p_destination })) }, error: null };
       },
     },
   });

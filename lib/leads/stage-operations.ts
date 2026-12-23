@@ -137,6 +137,9 @@ type EtapaLida = EtapaEditavel & {
  * `uniq_crm_stages_pipeline_slug` não é parcial (arquivada continua ocupando o
  * slug), enquanto os índices de ganho/perda são.
  */
+/** Deals moved per call while archiving a column. */
+const PARTE_DO_ARQUIVO = 500;
+
 export async function lerFunil(
   supabase: SB,
   orgId: string,
@@ -751,81 +754,98 @@ export async function arquivarEtapa(
   // mantém desfecho e data (NUC-03); venda vai ao destino escolhido quando a
   // etapa de destino mantém o ganho.
   const autoria = autoriaDaMudanca(deps.actor);
-  const { data: movidosPeloBanco, error } = await deps.supabase.rpc("fn_arquivar_etapa", {
-    p_org: deps.organizationId,
-    p_pipeline: pipelineId,
-    p_stage: stageId,
-    p_destination: destinoId,
-    p_actor_kind: autoria.last_change_actor_kind,
-  });
-  if (error) {
-    // Levar um card encerrado para a etapa de destino o reabre; se ele é cópia
-    // de um negócio que já tem outra aberta no funil, o índice único da 9496
-    // recusa (#5281). Nada foi movido nem arquivado.
-    const copiaAberta = recusaDeCopiaAbertaPeloBanco(error);
-    if (copiaAberta) {
-      throw new ApiError(409, copiaAberta.codigo, undefined, deps.requestId, copiaAberta.mensagem);
+  // In parts: each call is its own short transaction, under the statement timeout of a request.
+  // The column stays on the board until the call that empties it, so a failure midway leaves
+  // every deal in a live column, with its timeline line, and trying again finishes the job.
+  let negociosMovidos = 0;
+  for (let parte = 0; ; parte++) {
+    const { data, error } = await deps.supabase.rpc("fn_arquivar_etapa", {
+      p_org: deps.organizationId,
+      p_pipeline: pipelineId,
+      p_stage: stageId,
+      p_destination: destinoId,
+      p_actor_kind: autoria.last_change_actor_kind,
+      p_limit: PARTE_DO_ARQUIVO,
+    });
+    if (error) {
+      // Levar um card encerrado para a etapa de destino o reabre; se ele é cópia
+      // de um negócio que já tem outra aberta no funil, o índice único da 9496
+      // recusa (#5281). Nada foi movido nem arquivado.
+      const copiaAberta = recusaDeCopiaAbertaPeloBanco(error);
+      if (copiaAberta) {
+        throw new ApiError(409, copiaAberta.codigo, undefined, deps.requestId, copiaAberta.mensagem);
+      }
+      const semDestino = error.message.includes("no_won_stage")
+        ? `A etapa «${alvo.name}» guarda vendas ganhas. Marque outra etapa como ganho antes de arquivá-la.`
+        : error.message.includes("no_lost_stage")
+          ? `A etapa «${alvo.name}» guarda negócios perdidos. Marque outra etapa como perda antes de arquivá-la.`
+          : null;
+      if (semDestino) {
+        throw new ApiError(422, "unprocessable_entity", { negocios }, deps.requestId, semDestino);
+      }
+      // O texto do Postgres vai em `details`, não colado na frase: a mensagem é
+      // o que a tela mostra ao dono da clínica.
+      throw new ApiError(
+        500,
+        "internal_error",
+        { erro: error.message },
+        deps.requestId,
+        `Não consegui mover os negócios de «${alvo.name}». A etapa continua no quadro — tente de novo.`,
+      );
     }
-    const semDestino = error.message.includes("no_won_stage")
-      ? `A etapa «${alvo.name}» guarda vendas ganhas. Marque outra etapa como ganho antes de arquivá-la.`
-      : error.message.includes("no_lost_stage")
-        ? `A etapa «${alvo.name}» guarda negócios perdidos. Marque outra etapa como perda antes de arquivá-la.`
-        : null;
-    if (semDestino) {
-      throw new ApiError(422, "unprocessable_entity", { negocios }, deps.requestId, semDestino);
-    }
-    // O texto do Postgres vai em `details`, não colado na frase: a mensagem é
-    // o que a tela mostra ao dono da clínica.
-    throw new ApiError(
-      500,
-      "internal_error",
-      { erro: error.message },
-      deps.requestId,
-      `Não consegui mover os negócios de «${alvo.name}». A etapa continua no quadro — tente de novo.`,
-    );
-  }
 
-  // ⚠️ O CARD MUDOU DE COLUNA — A LINHA DO TEMPO DELE TEM QUE DIZER POR QUÊ.
-  // O `api_audit_log` registra a ação de configuração, mas nenhuma tela de lead
-  // o lê: sem isto o cliente vê o card noutra coluna e a timeline não explica
-  // nada (doutrina do sistema vivo, §3). É UM insert multi-linha: uma ida ao
-  // banco, tantas linhas quantos cards de fato se moveram.
-  const movidos = (movidosPeloBanco ?? []) as Array<{ id: string; contact_id: string | null; to: string }>;
-  if (movidos.length > 0) {
-    const nameOf = (id: string | null) => etapas.find((e) => e.id === id)?.name ?? null;
-    const { error: ativErr } = await deps.supabase.from("crm_lead_activities").insert(
-      movidos.map((lead) => {
-        const to = lead.to;
-        return buildLeadActivityRow({
+    const resposta = data as { moved?: unknown; done: boolean };
+
+    // ⚠️ O CARD MUDOU DE COLUNA — A LINHA DO TEMPO DELE TEM QUE DIZER POR QUÊ.
+    // O `api_audit_log` registra a ação de configuração, mas nenhuma tela de lead
+    // o lê: sem isto o cliente vê o card noutra coluna e a timeline não explica
+    // nada (doutrina do sistema vivo, §3). É UM insert multi-linha: uma ida ao
+    // banco, tantas linhas quantos cards de fato se moveram.
+    const movidos = (resposta.moved ?? []) as Array<{ id: string; contact_id: string | null; to: string }>;
+    negociosMovidos += movidos.length;
+    if (movidos.length > 0) {
+      const nameOf = (id: string | null) => etapas.find((e) => e.id === id)?.name ?? null;
+      const { error: ativErr } = await deps.supabase.from("crm_lead_activities").insert(
+        movidos.map((lead) => {
+          const to = lead.to;
+          return buildLeadActivityRow({
+            organizationId: deps.organizationId,
+            leadId: lead.id,
+            contactId: lead.contact_id,
+            type: "stage_changed",
+            sourceModule: "crm",
+            sourceId: stageId,
+            actor: deps.actor,
+            reason: `${stageChangeReason(alvo.name, nameOf(to))} (a etapa «${alvo.name}» foi arquivada)`,
+            payload: {
+              from_stage_id: stageId,
+              to_stage_id: to,
+              pipeline_id: pipelineId,
+              stage_archived: true,
+            },
+          });
+        }),
+      );
+      // Falha BAIXO: os cards já se moveram e a operação não pode ser desfeita por
+      // causa do rastro — mas falhar baixo é escolher não bloquear, não escolher
+      // não contar (`registraFalhaDeAtividade` avisa em `event_log`).
+      if (ativErr) {
+        await registraFalhaDeAtividade(deps.supabase, {
           organizationId: deps.organizationId,
-          leadId: lead.id,
-          contactId: lead.contact_id,
-          type: "stage_changed",
-          sourceModule: "crm",
-          sourceId: stageId,
-          actor: deps.actor,
-          reason: `${stageChangeReason(alvo.name, nameOf(to))} (a etapa «${alvo.name}» foi arquivada)`,
-          payload: {
-            from_stage_id: stageId,
-            to_stage_id: to,
-            pipeline_id: pipelineId,
-            stage_archived: true,
-          },
+          leadId: movidos[0]!.id,
+          tipo: "stage_changed",
+          origem: `pipelines/${pipelineId}/stages/${stageId} arquivar (${movidos.length} negócios)`,
+          erro: ativErr.message,
+          requestId: deps.requestId,
         });
-      }),
-    );
-    // Falha BAIXO: os cards já se moveram e a operação não pode ser desfeita por
-    // causa do rastro — mas falhar baixo é escolher não bloquear, não escolher
-    // não contar (`registraFalhaDeAtividade` avisa em `event_log`).
-    if (ativErr) {
-      await registraFalhaDeAtividade(deps.supabase, {
-        organizationId: deps.organizationId,
-        leadId: movidos[0]!.id,
-        tipo: "stage_changed",
-        origem: `pipelines/${pipelineId}/stages/${stageId} arquivar (${movidos.length} negócios)`,
-        erro: ativErr.message,
-        requestId: deps.requestId,
-      });
+      }
+    }
+
+    if (resposta.done) break;
+    // Deals keep arriving faster than they leave: stop instead of looping for ever.
+    if (parte > negocios / PARTE_DO_ARQUIVO + 10) {
+      throw new ApiError(500, "internal_error", undefined, deps.requestId,
+        `Não consegui mover os negócios de «${alvo.name}». A etapa continua no quadro — tente de novo.`);
     }
   }
 
@@ -843,12 +863,12 @@ export async function arquivarEtapa(
       pipeline_id: pipelineId,
       name: alvo.name,
       destino_id: destinoId,
-      negocios_movidos: movidos.length,
+      negocios_movidos: negociosMovidos,
     },
   });
 
   return {
     funil: await funilDepois(deps, pipelineId),
-    negociosMovidos: movidos.length,
+    negociosMovidos,
   };
 }

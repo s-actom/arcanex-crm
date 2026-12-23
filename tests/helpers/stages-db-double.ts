@@ -925,7 +925,7 @@ export function makeDb(opts: DbOpts = {}): Registro {
       }
       const alvo = etapas.find((e) => e.id === a.p_stage);
       if (alvo) Object.assign(alvo, { is_archived: true, last_change_actor_kind: a.p_actor_kind });
-      return { data: moved, error: null };
+      return { data: { moved, done: true }, error: null };
     }
     if (nome === "fn_mover_leads_em_lote") {
       const a = args as { p_organization_id: string; p_lead_ids: string[]; p_stage_id: string };
