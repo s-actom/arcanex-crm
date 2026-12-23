@@ -1,6 +1,7 @@
 import { disporJobAposFalha } from "./dispor-job-apos-falha";
 import { tiqueDoReaper } from "./tique-do-reaper";
 import { passarFalhasDaIaParaPessoa } from "@/lib/agent-engine/agent/passagem-por-falha";
+import { avisarModelosDeVozComFim } from "@/lib/ai/aviso-de-modelo-com-fim";
 import { createApprovedReplyHandler } from "@/lib/agent-engine/agent/approved-reply";
 import { turnKnobsFromEnv } from "@/lib/agent-engine/agent/turn-knobs";
 import { createMeetDeliveryHandler } from "@/lib/agent-engine/agent/meet-delivery";
@@ -251,6 +252,7 @@ export async function startWorker(
     log.warn("órfãos soltos no boot", bootReap);
   }
   await passarFalhasDaIaParaPessoa(pool, log);
+  await avisarModelosDeVozComFim(pool).catch((err) => log.warn("voice model warning not written", { error: String(err) }));
 
   // O comportamento da INSTALAÇÃO entra no processo ANTES dos laços que
   // consomem turnos: a releitura abaixo só acontece no primeiro tique do reaper
@@ -280,6 +282,7 @@ export async function startWorker(
       log.error("comportamento da instalação: releitura falhou", { error: errMsg(err) }),
     );
     void tiqueDoReaper(pool, env.QUEUE_VISIBILITY_TIMEOUT_MS, log);
+    void avisarModelosDeVozComFim(pool).catch((err) => log.warn("voice model warning not written", { error: String(err) }));
     // O AVISO DE LAÇO PARADO (#2505) sai do relógio do reaper, e não do laço:
     // um laço travado não pode ser quem avisa de si mesmo. No caso saudável o
     // custo é um UPDATE que casa zero linhas, e `sincronizarAvisoDoDrain` nunca

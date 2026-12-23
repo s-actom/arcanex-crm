@@ -263,6 +263,8 @@ export interface AudioSocketCallContext {
   apiKey?: string;
   onTranscriptTurn: (turn: { speaker: "agent" | "customer"; text: string }) => void;
   onCallEnded: () => void;
+  /** The provider refused the session configuration twice: the call was ended. */
+  onSessaoRecusada?: () => void;
   /**
    * true na ligação RECEBIDA: a IA abre a conversa assim que a sessão fica
    * pronta (ver INSTRUCAO_FALA_PRIMEIRO). Ausente ou false: espera o cliente
@@ -330,6 +332,8 @@ function buildFrame(type: number, payload: Buffer): Buffer {
 const FRAME_MS = 20;
 /** `event_id` do `response.create` da despedida: o `error` que o recusa o traz de volta. */
 const ID_DA_DESPEDIDA = "despedida-por-silencio";
+/** `event_id` do `session.update`, pela mesma razão. */
+const ID_DA_SESSAO = "sessao";
 const FRAME_BYTES = 320; // 20ms @ 8kHz, PCM16 mono
 
 export class AudioSocketCallBridge {
@@ -344,6 +348,8 @@ export class AudioSocketCallBridge {
    *  (onde o nome chega) e consumido em response.function_call_arguments.done
    *  (onde os argumentos chegam completos, mas sem o nome de novo). */
   private pendingFunctionCalls = new Map<string, string>();
+  /** The `session.update` sent on open, kept to be sent again if the provider refuses it. */
+  private sessaoPedida: { type: "session.update"; event_id: string; session: { audio: { input: object } } } | null = null;
 
   /**
    * O QUE FOI PREPARADO NESTA LIGAÇÃO (#4221), por código opaco.
@@ -590,9 +596,9 @@ export class AudioSocketCallBridge {
       const knowledgeSourceIds = await this.ctx.knowledgeSourceIdsPromise;
 
       console.info(`[realtime] call=${this.ctx.callId} websocket aberto, enviando session.update`);
-      this.realtimeWs.send(
-        JSON.stringify({
+      this.sessaoPedida = {
           type: "session.update",
+          event_id: ID_DA_SESSAO,
           session: {
             type: "realtime",
             model: this.realtimeModel,
@@ -665,8 +671,8 @@ export class AudioSocketCallBridge {
             ],
             tool_choice: "auto",
           },
-        }),
-      );
+        };
+      this.realtimeWs.send(JSON.stringify(this.sessaoPedida));
 
       // Ligação recebida: a IA abre a conversa. Vai ANTES de drenar o áudio
       // acumulado — se a fala do cliente fosse primeiro, o VAD poderia criar
@@ -789,6 +795,10 @@ export class AudioSocketCallBridge {
         }
         case "error":
           console.error(`[realtime] call=${this.ctx.callId} erro:`, JSON.stringify(event.error));
+          if (String(event.error?.event_id ?? "").startsWith(ID_DA_SESSAO)) {
+            this.sessaoRecusada(event.error.event_id);
+            break;
+          }
           // A API recusou a despedida (ex.: já havia uma resposta em curso, que
           // então herdou a marca no response.created): ela não vai existir.
           // ponytail: depende de o `error` trazer o `event_id` de volta. Se a API
@@ -834,6 +844,32 @@ export class AudioSocketCallBridge {
       console.info(`[realtime] call=${this.ctx.callId} ws fechado, code=${code} reason=${reason}`);
       this.handleEnd("openai ws fechado");
     });
+  }
+
+  /**
+   * A call never goes on without the company's instructions. A refused configuration is sent again
+   * without the transcription part (the piece that changes with a retired model); refused again, the
+   * call ends and Central is told.
+   */
+  private sessaoRecusada(eventId: string) {
+    if (eventId === ID_DA_SESSAO && this.sessaoPedida) {
+      // Whatever the model started saying was said without instructions.
+      this.realtimeWs.send(JSON.stringify({ type: "response.cancel" }));
+      this.outboundQueue = Buffer.alloc(0);
+      const input: Record<string, unknown> = { ...this.sessaoPedida.session.audio.input };
+      delete input.transcription;
+      this.realtimeWs.send(
+        JSON.stringify({
+          ...this.sessaoPedida,
+          event_id: `${ID_DA_SESSAO}-sem-transcricao`,
+          session: { ...this.sessaoPedida.session, audio: { ...this.sessaoPedida.session.audio, input } },
+        }),
+      );
+      if (this.ctx.falaPrimeiro) this.realtimeWs.send(JSON.stringify({ type: "response.create" }));
+      return;
+    }
+    this.ctx.onSessaoRecusada?.();
+    this.handleEnd("sessão de voz recusada");
   }
 
   /**

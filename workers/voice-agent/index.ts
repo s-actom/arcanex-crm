@@ -42,6 +42,9 @@
  * seguem fora do escopo deste esqueleto.
  */
 
+import { traduzir } from "@/lib/i18n/dicionario";
+import type { Idioma } from "@/lib/i18n/idioma-do-aviso";
+import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import net from "node:net";
 import { randomUUID } from "node:crypto";
 import {
@@ -448,6 +451,25 @@ async function atenderAudioSocket(socket: net.Socket, uuid: string, leftover: Bu
     apiKey: agent.apiKey,
     onTranscriptTurn: (turn) => appendAudioSocketTranscriptTurn(uuid, turn),
     onCallEnded: () => finalizeAudioSocketCall(uuid),
+    onSessaoRecusada: () => {
+      const idioma = normalizarIdioma(locale) as Idioma;
+      void supabaseAdmin
+        .from("agent_inbox_items")
+        .insert({
+          organization_id: callRow.organization_id,
+          kind: "other",
+          severity: "critical",
+          title: traduzir("Uma chamada terminou: o fornecedor recusou a configuração da voz", idioma),
+          body: traduzir(
+            "A chamada foi terminada para não seguir sem as instruções da empresa. Confirme o modelo de voz e ligue de volta ao cliente.",
+            idioma,
+          ),
+          ...(callRow.contact_id ? { ref_kind: "contact", ref_id: callRow.contact_id as string } : {}),
+        })
+        .then(({ error }) => {
+          if (error) console.error(`[voice-agent] aviso da chamada recusada não gravado: ${error.message}`);
+        });
+    },
     // Recebida: quem atende fala primeiro. Feita por nós: quem atende diz "alô".
     falaPrimeiro: callRow.direction === "inbound",
     knowledgeSourceIdsPromise,
