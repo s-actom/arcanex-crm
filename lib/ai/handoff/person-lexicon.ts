@@ -29,6 +29,7 @@
  *   k  "pass to", with nothing in between
  *   O  "nobody"                                  g  "I only speak"
  *   u  "this", an object: what comes next is another clause
+ *   I  asking or telling somebody to do something
  *   v  "tired of"
  *   a  "yes, we do": the message answers its own question
  *   |  ends what was being said ("não obrigado", "quero saber se")
@@ -67,11 +68,11 @@ const PORTUGUESE: Lexicon = {
     desejava desejaria prefiro preferia preferiria exijo exigimos solicito solicitamos peco pedia pedi pedimos
     agradeco agradecia querendo insisto tento tentei tentando tenho_de tenho_que tenho_mesmo_de tenho_mesmo_que
     tenho_q era_bom seria_bom era_para era_pra temos_de temos_que vou_querer vou_precisar vou_ter_que vou_ter_de vamos_ter_que vamos_ter_de vai_ter_que faco_questao`,
-  A: `rola posso podia poderia podemos poderiamos consigo conseguia conseguiria conseguimos conseguindo consegue conseguem
+  A: `numero_para numero_pra telefone_para telefone_pra contato_para contato_pra contacto_para rola posso podia poderia podemos poderiamos consigo conseguia conseguiria conseguimos conseguindo consegue conseguem
     consegui pode podem poderiam podiam da_para da_pra da_p daria_para daria_pra dava_para dava_pra tem_como teria_como
     ha_como ha_forma ha_maneira tem_jeito possivel possibilidade como onde sera deixa deixe deixem deixar deixam
     impossivel dificil complicado permite permitam poder quando possa possam possamos consiga`,
-  C: `trocar_umas_palavras trocar_palavras reclamar tratar contactado contactada contatado contatada ajudado ajudada ouvido ouvida falar conversar dialogar contato contacto comunicar resolver negociar atendimento atendido atendida atendidos
+  C: `tirar_uma_duvida tirar_duvidas esclarecer_uma_duvida esclarecer_duvidas trocar_umas_palavras trocar_palavras reclamar tratar contactado contactada contatado contatada ajudado ajudada ouvido ouvida falar conversar dialogar contato contacto comunicar resolver negociar atendimento atendido atendida atendidos
     atendidas em_contato em_contacto trocar_ideia trocar_uma_ideia trocar_umas_ideias bater_um_papo conversa
     uma_palavra uma_palavrinha chamada ligacao`,
   c: "falo fala fale falando falamos converso conversando falasse",
@@ -86,7 +87,7 @@ const PORTUGUESE: Lexicon = {
   E: "tem teria existe existem ha haveria havera tera",
   L: `ligame ligueme dar_um_retorno dar_retorno dar_uma_ligada dar_um_toque dar_um_alo atendendo respondendo entrasse_em_contato entrasse_em_contacto entre_em_contato entre_em_contacto entrem_em_contato entrem_em_contacto atende atendem atender atenderem atenda atendam atendesse atendessem atenderia responde respondem responder
     responderem responda respondam respondesse respondessem ${portuguese("retorn")} assuma assumir assume entrasse entrassem`,
-  l: `trata tratam ${portuguese("ajud explic/expliqu cuid analis verific/verifiqu")} resolva resolve resolvam resolvesse esclarecer
+  l: `perceba percebe percebam trata tratam ${portuguese("ajud explic/expliqu cuid analis verific/verifiqu")} resolva resolve resolvam resolvesse esclarecer
     esclareca entenda entende entendesse trate tratem tratasse saiba sabe soubesse veja vejam olhem`,
   P: people(`assistencia_humana ajuda_humana contato_humano contacto_humano suporte_humano umas_pessoas umano umana asistente asistentes umatendente umhumano atentende membro membros atendente atendentes humano humana humanos ser_humano seres_humanos operador operadora operadores
     apoio_ao_cliente servico_ao_cliente servico_de_apoio atendimento_ao_cliente atendimento_humano assistente_humano
@@ -118,7 +119,7 @@ const PORTUGUESE: Lexicon = {
   e: "nessa nesse neste nesta naquele naquela deste desta desse dessa de do da dos das dum duma em no na num numa daqui dai dali",
   w: "cm com c co cum por pelo pela",
   t: "para pra pro pros pras p ao aos ate",
-  i: `seja sejam peca pede pecam diga diz digam avisa avise faco faz fazendo ter ir vir estar ficar querer precisar tentar voltar ser estou to tou tava estava vou vai vao iria fazer pedir dar
+  i: `seja sejam faco faz fazendo ter ir vir estar ficar querer precisar tentar voltar ser estou to tou tava estava vou vai vao iria fazer dar
     e foi seria era fosse estao sido continuar entrar conseguir`,
   j: "desse_lado deste_lado do_lado_de_la do_outro_lado por_tras atras_disso ao_telefone no_telefone na_linha disponivel disponiveis livre online",
   z: `por_gentileza por_favor se_faz_favor pf pfv pfvr pff pls plis obrigado obrigada urgente urgencia urgentemente agora ja
@@ -132,16 +133,17 @@ const PORTUGUESE: Lexicon = {
   g: "so_falo so_converso so_trato so_resolvo so_quero_falo",
   a: "temos sim_temos sim_, claro_temos tem_sim tem_nao nao_temos claro_que_sim",
   v: "cansei_de cansado_de cansada_de farto_de farta_de cheio_de cheia_de saturado_de saturada_de",
+  I: "peca pede pecam pedem pedir pedirem diz diga digam dizer avisa avise avisem avisar da_um_jeito_de de_um_jeito_de",
 };
 
 const ENGLISH: Lexicon = {
-  W: `i_ned want need wanna wish prefer rather demand insist require wanted needed gotta must would_like would_love would_prefer
+  W: `feel_better i_ned want need wanna wish prefer rather demand insist require wanted needed gotta must would_like would_love would_prefer
     would_rather would_appreciate i'd_like i'd_love i'd_prefer i'd_rather id_like id_love id_prefer id_rather like_to asking ask_for
     asked_for asking_for trying tried try request requesting looking_to hoping appreciate have_to beg
     can_i_have could_i_have may_i_have can_i_get could_i_get may_i_get can_we_get let_me_have`,
-  A: `would_you_mind can could may might how possible possibility let any_way chance able can't cant cannot couldn't couldnt unable
+  A: `let what's_the_best_way what_is_the_best_way best_way_to number_to way_to would_you_mind can could may might how possible possibility any_way chance able can't cant cannot couldn't couldnt unable
     impossible where who_can who_could who_do who_should allow`,
-  C: `conversation conversations tlk phone_call a_call complain complaining contacted called handled reviewed looked_at dealt_with talk speak chat converse discuss communicate correspond deal talking speaking chatting dealing get_in_touch in_touch
+  C: `discussing communicating conversing conversation conversations tlk phone_call a_call complain complaining contacted called handled reviewed looked_at dealt_with talk speak chat converse discuss communicate correspond deal talking speaking chatting dealing get_in_touch in_touch
     in_contact a_word a_chat a_conversation liaise get_through helped assisted served attended get_to_talk get_to_speak`,
   J: "a_call_from a_callback_from call_from callback_from reach contact get_hold_of get_a_hold_of get_ahold_of hold_of reaching contacting get_to help_from assistance_from",
   F: "find see",
@@ -179,7 +181,7 @@ const ENGLISH: Lexicon = {
   e: "of from in at",
   w: "wth wiht with w to too by",
   t: "through over into onto up",
-  i: "ask tell bother be am is are was been being go going do did have had keep start if would will i'll gonna it it's",
+  i: "bother be am is are was been being go going do did have had keep start if would will i'll gonna it it's",
   j: "alive over_there on_the_other_end behind on_the_phone on_the_line on_the_other_side on_the_other_end available around free online",
   z: `please pls plz now asap immediately urgently urgent today thanks thank_you right_now right_away straight_away kindly
     at_once quickly`,
@@ -193,6 +195,7 @@ const ENGLISH: Lexicon = {
   a: "yes_we yes_, we_do of_course_we",
   v: "done tired_of sick_of fed_up_with fed_up_of had_enough_of done_with",
   u: "my_case my_issue my_problem my_order my_account my_bill my_complaint my_request my_question my_questions my_situation my_ticket",
+  I: "ask tell have make",
 };
 
 /** Spanish writes "me" onto the verb: "pásame", "comuníqueme", "llamarme". */
@@ -207,12 +210,12 @@ const SPANISH: Lexicon = {
   u: "mi_caso mi_problema mi_pedido mi_cuenta mi_factura mi_queja mi_situacion mis_dudas mi_duda mi_consulta esto eso",
   W: `haga_que hagan_que haz_que quiero kiero quisiera queria quisieramos queremos necesito necesitaba necesitamos necesitaria deseo desearia deseamos
     prefiero preferiria exijo exigimos solicito solicitamos pido pedi pedimos requiero me_gustaria me_urge me_encantaria
-    tengo_que debo intento intentando trato insisto agradeceria agradezco nesecito necesitando queriendo ocupo pedir`,
-  A: `pueda puedan pudiera puedo podria podriamos puede pueden podrian podrias puedes podemos se_puede posible hay_forma hay_manera hay_modo como
+    tengo_que debo intento intentando trato insisto agradeceria agradezco nesecito necesitando queriendo ocupo`,
+  A: `numero_para telefono_para a_que_numero_llamo pueda puedan pudiera puedo podria podriamos puede pueden podrian podrias puedes podemos se_puede posible hay_forma hay_manera hay_modo como
     dejame deja dejen dejeme dejenme permitame permitanme donde imposible dificil logro consigo poder cuando`,
   C: `busco_hablar busco_contactar quejarme quejarnos contactado contactada ayudado ayudada hablar ablar charlar platicar conversar comunicarnos chatear dialogar tratar en_contacto en_comunicacion
     atendido atendida hablarle entenderme contacto conversacion`,
-  c: "hablo hable hablando comunico converso",
+  c: "devuelva_la_llamada hablo hable hablando comunico converso",
   J: `llamada_de ${spanish("contact")} atencion_de ayuda_de`,
   F: "localizar ubicar encontrar dar_con",
   T: `pasa pase pasen pasar pasan pasas comunica comunique comuniquen comunicar comunican comunicas pone ponga pongan poner
@@ -254,7 +257,7 @@ const SPANISH: Lexicon = {
   e: "de del en",
   w: "con kon c por",
   t: "a al hacia para",
-  i: "dile digale diganle pidele pidale pidanle hago estoy estar ser ir voy tener haber he ha han es fue seria vamos volver seguir intentar va estaba quedar era",
+  i: "hago estoy estar ser ir voy tener haber he ha han es fue seria vamos volver seguir intentar va estaba quedar era",
   j: "detras del_otro_lado al_telefono en_linea disponible disponibles libre",
   z: `por_favor porfavor porfa porfis plis gracias ahora ya ahorita urgente urgentemente de_inmediato inmediatamente hoy pronto
     cuanto_antes lo_antes_posible en_este_momento rapido`,
@@ -267,13 +270,14 @@ const SPANISH: Lexicon = {
   g: "solo_hablo solo_hablare solo_trato",
   a: "si_tenemos tenemos si_,",
   v: "harto_de harta_de cansado_de cansada_de canse_de",
+  I: "pedir pedirle pedirles decirle dile digale diganle pidele pidale pidanle haga hagan",
 };
 
 const FRENCH: Lexicon = {
   W: `ve il_faut il_faudrait veux voudrais voulais voulons voudrions souhaite souhaiterais souhaiterions souhaitons aimerais aimerions desire
     desirerais prefere prefererais exige exigeons demande demandons besoin faut faudrait dois jveux jvoudrais jveu veu
-    voudrai cherche_a essaie essaye tente apprecierais aimerai souhaiterai demander insiste merci_de`,
-  A: `puije puisje puisse puissent peux puis pourrais pouvez pourriez peut pourrait possible est_ce_que est_ce_qu comment laissez laisse laisser pouvons
+    voudrai cherche_a essaie essaye tente apprecierais aimerai souhaiterai insiste merci_de`,
+  A: `a_quel_numero numero_pour quel_numero puije puisje puisse puissent peux puis pourrais pouvez pourriez peut pourrait possible est_ce_que est_ce_qu comment laissez laisse laisser pouvons
     moyen impossible difficile arrive arriver`,
   C: `faites_moi_rappeler fais_moi_rappeler plaindre contactee aidee servi parler discuter echanger dialoguer converser communiquer en_relation en_contact en_ligne en_communication
     avoir_affaire entretenir rappele rappelee recontacte recontactee conversation echange bavarder tchatter chatter traiter`,
@@ -317,7 +321,7 @@ const FRENCH: Lexicon = {
   e: "de d du des en dans chez",
   w: "a avec au aux par",
   t: "vers pour",
-  i: "dites dis demandez fais etre suis est ete ai vais aller va serait sont soit mis mise fait faire en_train as avait c etait",
+  i: "fais etre suis est ete ai vais aller va serait sont soit mis mise fait faire en_train as avait c etait",
   j: "au_telephone au_bout_du_fil derriere de_l_autre_cote disponible disponibles libre joignable",
   z: `s_il_vous_plait s_il_te_plait svp stp maintenant urgent urgence d_urgence immediatement tout_de_suite aujourd'hui vite
     rapidement merci des_que_possible au_plus_vite`,
@@ -328,6 +332,7 @@ const FRENCH: Lexicon = {
   v: "marre_de marre_d ras_le_bol_de fatigue_de fatiguee_de",
   O: "personne_ne personne_n",
   u: "mon_dossier mon_cas mon_probleme ma_commande mon_compte ma_demande ma_facture ma_reclamation ma_question mes_questions ma_situation ca cela ceci",
+  I: "demander demandez dites dis faites",
 };
 
 /** Without one of these the message names nobody. */
@@ -354,6 +359,14 @@ export const REAL_WORDS = `
   parlor parley parker querido quieto quiere quiera necesite conseille conseils operado operator operated operate
   humaine humains responsible responsables asesoria transfers transferor transfert transferiu transferee transferi
   comunicado comunicarse direction directeurs someones persons humans`;
+
+/** People one also books with or brings along: "marcar com um especialista" is not a request. */
+export const WEAK_PERSON = /^(?:especialist|specialist|expert|tecnic|technic|consult|coleg|colleg|colleague|companer|assist|asist|associate|membr|miembr|member)/u;
+/** Done with an employee without wanting to talk: "posso deixar a chave com o atendente?". */
+export const DONE_IN_PASSING =
+  /^(?:deix|dej|laiss|pag|pay|busc|retir|entreg|levant|recog|recuper|jant|almoc|cen|almorz|din|cas|viaj|voyag|trein|entren|trabalh|trabaj|travaill|estud|etudi)[aei]r$|^(?:leave|pay|collect|pick|drop|lunch|dinner|dine|marry|travel|train|work|study|picture|photo|foto)$/u;
+/** "with", among the words of its class. */
+export const WITH = /^(?:com|c|cm|cum|con|kon|with|wth|wiht|avec)$/u;
 
 export const LANGUAGES: readonly Lexicon[] = [PORTUGUESE, ENGLISH, SPANISH, FRENCH];
 export const PORTUGUESE_INDEX = 0;

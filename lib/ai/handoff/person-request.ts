@@ -12,13 +12,16 @@
 import { asksForPersonInChinese } from "@/lib/ai/handoff/person-request-chinese";
 import { asksForPersonInTurkish } from "@/lib/ai/handoff/person-request-turkish";
 import {
+  DONE_IN_PASSING,
   FORGIVEN_WORDS,
   LANGUAGES,
   PERSON_CLASSES,
   PORTUGUESE_INDEX,
   REAL_WORDS,
+  WEAK_PERSON,
+  WITH,
 } from "@/lib/ai/handoff/person-lexicon";
-import { createTagger, normalizeForMatch, splitWords, type TaggedMessage } from "@/lib/ai/handoff/tagged-text";
+import { createTagger, normalizeForMatch, splitWords, type TaggedMessage, type Word } from "@/lib/ai/handoff/tagged-text";
 
 const tagWords = createTagger(LANGUAGES, {
   forgiven: FORGIVEN_WORDS,
@@ -30,9 +33,9 @@ const START = "(?:^|(?<=[|?,]))[fzsoY]{0,4}";
 /** End of the clause, politeness aside. */
 const END = "(?=[fzrYej]{0,4}(?:$|[-|?,]))";
 /** What may stand between the will and the verb; a comma only around "please". */
-const GAP = "(?:[WAJfzosidtewqnbSYjru]|,(?=z)|(?<=z),)";
+const GAP = "(?:[WAJIfzosidtewqnbSYjru]|,(?=z)|(?<=z),)";
 /** The same after "can" or "cannot", where a negation is a complaint and not a refusal. */
-const ABLE_GAP = "(?:[WAfzosidtewqnbSYjruNp]|,(?=z)|(?<=z),)";
+const ABLE_GAP = "(?:[WAIfzosidtewqnbSYjruNp]|,(?=z)|(?<=z),)";
 /** Whatever else is said inside the clause, unless it denies it or names a machine. */
 const ANYTHING = "[^|?,NpB-]";
 const BEFORE_PERSON = "(?:[dYrfHh]|e(?=[dYPRGH])){0,5}";
@@ -81,7 +84,7 @@ const RULES = [
   `W[fzsdeoYr]{0,4}[dr]{0,2}Q[fz]{0,2}[wtq]{1,2}[fsoi]{0,2}A?C`,
   `W[teofz]{0,3}Q(?:${END}|[ed]{1,2}Y?[PRH])`,
   // "bota um humano pra falar comigo", "get your manager on the line"
-  `(?:${START}|[WA]${GAP}{0,3})[TDKV][fzd]{0,2}${BEFORE_PERSON}[PRGQ][fzj]{0,2}[tqwe]{1,2}[fsSiA]{0,2}(?:[CcL][fzw]{0,2}o|o[CcLl]|m)`,
+  `(?:${START}|[WA]${GAP}{0,3})[TDKV][fzd]{0,2}${BEFORE_PERSON}[PRGQ][fzj]{0,2}[tqwe]{0,2}[fsSiA]{0,2}(?:[CcL][fzw]{0,2}o|o[CcLl]|m)`,
   `(?:${START}|[WA]${GAP}{0,3})[TDKV][fzd]{0,2}(?:${ROLE}|${BEFORE_PERSON}[GQ])j`,
   // "llame a su supervisor"
   `${START}[KV][td]{0,2}Y[PRH]${END}`,
@@ -110,6 +113,13 @@ const RULES = [
   `O[fz]{0,2}A[fz]{0,2}o[LlC](?=[^|,?]{0,3}\\?)`,
   `${START}QP${END}`,
   `${START}i?Q[fj]{1,2}(?=$|[|?,])`,
+  // "está aí alguém que me possa responder?", "is anyone there who can answer a question?"
+  `[EidA][^|?,NMB-]{0,4}Q[fzeHYdrS]{0,4}q[fo]{0,2}A[fo]{0,2}[LCJ]`,
+  `[Ei]Q[fz]{1,2}A[fo]{0,2}[LCJ]`,
+  // "send my question to a real person", "gostaria de expor o meu problema a um responsável"
+  `(?:[TUDI]|[WA]${ANYTHING}{0,4})[fzd]{0,2}u[fz]{0,2}${TO}${ROLE}`,
+  // "arranjem-me alguém que perceba do assunto"
+  `(?:o[Afizs]{0,3}D|D[ow])[fzd]{0,2}[GQ]${OURS}(?=[f]{0,2}q[^|?,NM-])`,
   // "someone I can talk to", "alguien con quien pueda hablar"
   `[DEW][^|?]{0,5}Q[wqs]{0,3}A[fiso]{0,2}C`,
   // Being called or attended by one: "alguém pode me ligar", "que me atienda una persona"
@@ -125,8 +135,10 @@ const RULES = [
   `Wqi?${BEFORE_PERSON}[PRGQ][fzeHYd]{0,3}[Aifz]{0,2}(?:[Ll](?:[uoM]|(?=[|?,]|$))|C[uo])`,
   `(?:W${GAP}{0,3}|A${ABLE_GAP}{0,3})${BEFORE_PERSON}(?:[PR]|G)[fz]{0,2}[wtA]?[fiz]{0,2}l[fz]{0,2}o`,
   // "peça ao gerente para falar comigo", "have an agent call me"
-  `${START}i?[wt]{0,2}${BEFORE_PERSON}[PRGQ][fzwt]{0,2}(?:[LVJ][fzwt]{0,2}o|m)`,
-  `${START}i[wt]{0,2}${BEFORE_PERSON}[PRGQ][fzwt]{0,2}[Cc][fzw]{0,2}o`,
+  `${START}[iI]?[wt]{0,2}${BEFORE_PERSON}[PRGQ][fzwt]{0,2}(?:[LVJ][fzwt]{0,2}o|m)`,
+  `${START}[iI][wt]{0,2}${BEFORE_PERSON}[PRGQ][fzwt]{0,2}[Cc][fzw]{0,2}o`,
+  // "podem pedir a um técnico para me ligar", "have one of your agents email me"
+  `I[fzwtde]{0,3}${BEFORE_PERSON}[PRGQ][fzeHYdrS]{0,4}[qtweAfi]{0,3}(?:o[fz]?[LlCcTJVKUDx]|[LVJCc][fzwt]{0,3}o|xo|m)`,
   `[WA]${GAP}{0,3}[DTK]?${BEFORE_PERSON}[PRGQ][fzeHYdrwt]{0,4}[Aifz]{0,2}m`,
   `(?:${START}|q)${BEFORE_PERSON}[PRGQ][fzeHYdrS]{0,4}A[ifz]{0,2}m`,
   `(?:o[fz]?A[ofz]{0,2}|A[fz]{0,2}o[fz]{0,2})[LlVJ][fz]{0,2}${BEFORE_PERSON}[PRGQ]${ANY_OURS}`,
@@ -140,6 +152,16 @@ const RULES = [
   `(?:N${ABLE_GAP}{0,5}|v[fz]{0,2})[Cc][fz]{0,2}[wt][dfrY]{0,3}B`,
 ].map((source) => new RegExp(source, "gu"));
 
+/**
+ * Any verb will do when it is done with one of the staff: "gostaria de resolver isto com o
+ * responsável", "I want to raise it with the manager". `isDoneWithStaff` reads the words.
+ */
+const WITHIN = "[^|?,NpBHXM-]{0,8}";
+const DONE_WITH_STAFF = new RegExp(
+  `(?:W${WITHIN}w[dYrf]{0,3}(?:[PR]|(?<=r)G|Q[edx]{1,2}Y?[HP])|A${WITHIN}w[dYrf]{0,3}(?:R|(?<=r)G))${OURS}`,
+  "gu",
+);
+
 /** "no", then only small words, and the request starts: "no me pases", "ne me passez pas". */
 const REFUSED = /N[Nofdizp]{0,4}(?:b[qsof]{0,3})?$/u;
 /** The refusal reaches the verb through another one: "não preciso que me passem", "no need to". */
@@ -147,7 +169,7 @@ const REFUSED_THROUGH_WILL = /[Np](?:[Nofdipsz]{0,3}(?:b[qsof]{0,3})?[Wnb]|[^NWA
 /** "no quiero que me llame un asesor", where the match itself starts at the negation; not wanting a machine is a request. */
 const NOT_WANTED = /^N[^A]{0,4}[Wn].*[^B]$/u;
 /** "por que não me passam?" and "vocês não me passam" complain about not getting a person. */
-const COMPLAINT = /[ySO][fsS]{0,2}N[of]{0,3}$/u;
+const COMPLAINT = /(?:y|(?<!W[qf]{0,2})[SO])[fsS]{0,2}N[of]{0,3}$/u;
 /** "quero falar com atendente não": Brazilian Portuguese repeats or moves the negation to the end. */
 const REFUSED_AFTER = /^(?:[fzou]{0,2}[wt]{1,2}[dYr]{0,2}[PRGQH]r?)?[fz]{0,2}N[fz]{0,3}(?:$|[-|,])/u;
 const LOOK_BACK = 16;
@@ -170,22 +192,39 @@ function isRefused(tags: string, start: number, end: number, language: number): 
 /** The customer's own words, and not a menu label: they say what they want, or say "me". */
 const IN_OWN_VOICE = /^[WAoN]|o/u;
 
-function hasRequest({ tags }: TaggedMessage, language: number, onlyInOwnVoice: boolean): boolean {
-  return RULES.some((rule) => {
+function isDoneWithStaff({ wordAt }: TaggedMessage, words: readonly Word[], request: string, start: number): boolean {
+  const said = Array.from(request, (_, at) => words[wordAt[start + at]!]!.text);
+  const link = request.lastIndexOf("w");
+  return (
+    WITH.test(said[link]!) &&
+    !(request.endsWith("P") && WEAK_PERSON.test(said.at(-1)!)) &&
+    !said.slice(1, link).some((word) => DONE_IN_PASSING.test(word))
+  );
+}
+
+function hasRequest(message: TaggedMessage, words: readonly Word[], language: number, onlyInOwnVoice: boolean): boolean {
+  const { tags } = message;
+  const matches = (rule: RegExp, holds: (request: string, start: number) => boolean = () => true) => {
     rule.lastIndex = 0;
     for (let match = rule.exec(tags); match !== null; match = rule.exec(tags)) {
+      const [request] = match;
       const start = match.index;
       if (
         !isAskedOfSomebodyElse(tags, start) &&
-        !isRefused(tags, start, start + match[0].length, language) &&
-        (!onlyInOwnVoice || IN_OWN_VOICE.test(match[0]))
+        !isRefused(tags, start, start + request.length, language) &&
+        (!onlyInOwnVoice || IN_OWN_VOICE.test(request)) &&
+        holds(request, start)
       ) {
         return true;
       }
       rule.lastIndex = start + 1;
     }
     return false;
-  });
+  };
+  return (
+    RULES.some((rule) => matches(rule)) ||
+    matches(DONE_WITH_STAFF, (request, start) => isDoneWithStaff(message, words, request, start))
+  );
 }
 
 /** "if you want to talk to a person" offers one; it does not ask for one. */
@@ -211,7 +250,7 @@ function findRequest(normalized: string, onlyInOwnVoice: boolean): boolean {
   const words = splitWords(normalized);
   return (
     asksForPersonInTurkish(words, onlyInOwnVoice) ||
-    tagWords(words).some((message, language) => message !== null && hasRequest(message, language, onlyInOwnVoice))
+    tagWords(words).some((message, language) => message !== null && hasRequest(message, words, language, onlyInOwnVoice))
   );
 }
 

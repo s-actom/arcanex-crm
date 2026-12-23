@@ -7,6 +7,8 @@
  * in `person-request.ts`. The text arrives without accents and without the dotless i.
  *
  * Classes: P person (bare)  O person as object  I with a person  D to a person  M somebody of mine
+ *          G the person whose act is wanted: "birinin beni araması"
+ *          F asked of a person: "birinden"
  *          v meeting or talking  g getting connected or reaching  c the same, already asked for
  *          a pass me on  k call me  + want or need  - refuse  ? question  j is there
  *          m could (needs "miyim" after it)  1 "miyim", "miyiz"  q the other question words
@@ -21,8 +23,9 @@ const MAY_BE_PERSON = new RegExp(`^(?:${PERSON_STEM})`, "u");
 const WITH_PERSON = person("(?:yla|yle|la|le)");
 const TO_PERSON = person("(?:n?[ae]|y[ae])");
 const PERSON_OBJECT = person("(?:n?[iu]|y[iu])");
-/** Bare, or the owner of the verb: "birinin beni aramasını istiyorum". */
-const PERSON = person("(?:n?[iu]n)?");
+const PERSON = person("");
+const PERSON_OWNER = person("n?[iu]n");
+const FROM_PERSON = person("n?d[ae]n");
 const WITH_MACHINE = /^(?:ro)?bot(?:lar)?(?:la|unuzla|inizla)$|^makineyle$|^zekayla$/u;
 /** "müdürüm", "patronumla": the customer's own manager. */
 const MY_PERSON = new RegExp(`^(?:${PERSON_STEM})(?:im|um|m|imiz|umuz|miz)(?:l[ae]|[aeiu])?$`, "u");
@@ -42,7 +45,7 @@ const REACH_ASKING = asking(REACH);
 const TALK_COULD = COULD(TALK);
 const REACH_COULD = COULD(REACH);
 const PASS_ME_ON = /^(?:gorustur|baglan|bagla|aktar|yonlendir|gecir|cevir|devret)(?:y?[iu]n(?:iz)?|r|ir|y?[ae]bil(?:ir)?|sana|sen|s[ae]niz|verin|yiver)?$/u;
-const CALL_ME = /^(?:ara|cagir)(?:s[iu]n|y[iu]n|[iu]n|r|[iu]r|yabilir|abilir|mas[iu]n[iu]|sana)?$|^(?:ilgilen|don|ulas|yaz|baglan|gorus|konus)s[iu]n$/u;
+const CALL_ME = /^(?:ara|cagir)(?:s[iu]n|y[iu]n|[iu]n|r|[iu]r|yabilir|abilir|mas[iu](?:n[iu])?|sana)?$|^(?:ilgilen|don|ulas|yaz|baglan|gorus|konus)(?:s[iu]n|m[ae]s[iu](?:n[iu])?)$/u;
 const WANT = /^(?:ist(?:iyorum|erim|iyoruz|eriz|iyom|iyrum|iyorm|erdim|emekteyim)|lazim|gerek|gerekiyor|gerekli|sart|mumkun|rica|talep|ihtiyacim|tercih|arzu)$/u;
 const REFUSE = /^(?:istem(?:iyorum|em|iyoruz|iyom|edim|ez)|gerekm[ei]\w*|degil|yok|gereksiz|istemeden|olmasin)$/u;
 const SMALL = /^(?:bir|bi|gercek|canli|hemen|simdi|lutfen|acil|acilen|artik|direkt|dogrudan|hakkinda|ile|musteri|satis|teknik|yetkili|uzman|sizden|sizin|biriyle|de|da|ben|beni|bana|bizi|bize|benim|benimle|bizimle|icin|daha|cok|hala|tekrar|ayrica|acaba|merhaba|selam|tesekkurler|rica|ederim|ediyorum|su|an|orada|orda|burada|baska|herhangi|sorumlu|olan|en|yakin|zamanda|bugun|sadece|yalnizca|telefonda|telefonla|sesli|destek)$/u;
@@ -51,6 +54,7 @@ const SMALL = /^(?:bir|bi|gercek|canli|hemen|simdi|lutfen|acil|acilen|artik|dire
 const JOINED: Readonly<Record<string, string>> = {
   "sohbet etmek": "v", "iletisim kurmak": "v", "iletisime gecmek": "v", "irtibata gecmek": "v", "temasa gecmek": "v",
   "insan kaynaklari": "x", "insan boyu": "x", "yetkili servis": "x", "yetkili bayi": "x", "yapay zeka": "Z", "sanal asistan": "Z",
+  "yardim etmesi": "k", "yardim etmesini": "k", "yardim etsin": "k", "cevap vermesi": "k", "cevap vermesini": "k", "cevap versin": "k",
   "yok mu": "jq", "gerek yok": "-", "lazim degil": "-", "ihtiyacim yok": "-", "gerek degil": "-", "mumkun degil": "h", "istegim yok": "-",
 };
 
@@ -71,7 +75,7 @@ const SLIPS = new SlipFinder(
 function classOf(word: string): string {
   if (word === "ile") return "w";
   if (word === "var") return "j";
-  if (/^(?:nasil|neden|niye|nicin|nereden)$/u.test(word)) return "h";
+  if (/^(?:nasil|neden|niye|nicin|nereden|nerede|hangi|kimi)$/u.test(word)) return "h";
   if (/^m[iu]y[iu][mz]$/u.test(word)) return "1";
   if (/^m[iu](?:s[iu]n(?:[iu]z)?)?$/u.test(word)) return "q";
   if (WITH_MACHINE.test(word)) return "b";
@@ -86,11 +90,13 @@ function classOf(word: string): string {
   if (REACH_COULD.test(word)) return "n";
   if (WITH_PERSON.test(word)) return "I";
   if (PERSON.test(word)) return "P";
+  if (PERSON_OWNER.test(word)) return "G";
+  if (FROM_PERSON.test(word)) return "F";
   if (TO_PERSON.test(word)) return "D";
   if (PERSON_OBJECT.test(word)) return "O";
   if (PASS_ME_ON.test(word)) return "a";
   if (CALL_ME.test(word)) return "k";
-  if (/^(?:(?:gorus|konus|ulas|baglan|yazis)(?:[ae]bil)?[ae]c[ae](?:k|gim|gimiz)|yardimci)$/u.test(word)) return "e";
+  if (/^(?:(?:gorus|konus|ulas|baglan|yazis)(?:[ae]bil)?[ae]c[ae](?:k|gim|gimiz)|yardimci|[a-z]+[ae]bilecek)$/u.test(word)) return "e";
   if (SMALL.test(word)) return "f";
   const [meant = word] = SLIPS.find(word);
   return meant === word ? "x" : classOf(meant);
@@ -114,6 +120,12 @@ const RULES: readonly RegExp[] = [
   /(?<!Z[f]{0,2})[PO][f]{0,2}\+(?!v)/u,
   // "bir yetkili beni arasın", "birinin beni aramasını istiyorum"
   /[PO][f]{0,3}k/u,
+  // "birinin beni aramasını istiyorum", "bir insanın yardım etmesini istiyorum"
+  /G[fx]{0,2}k[f]{0,2}\+/u,
+  // "birinden beni geri aramasını isteyebilir misiniz"
+  /F[fx]{0,3}k[fx]{0,2}[q+]/u,
+  // "bir çalışanla konuşmak için hangi numarayı aramalıyım"
+  /(?:I|[PO]f?w)[fP]{0,3}v[f]{0,2}h/u,
   // "robotla konuşmak istemiyorum"
   /b[f]{0,2}v[f]{0,2}-/u,
   // "görüşebileceğim biri var mı", "temsilci var mı"
