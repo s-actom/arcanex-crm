@@ -106362,6 +106362,7 @@ begin
   perform public.fn_fechar_privilegios_de_tabela();   -- before the next two: both skip server-only tables
   perform public.fn_apply_mfa_session_locks();
   perform public.fn_aplicar_papel_minimo();
+  perform public.fn_aplicar_contacto_escondido();
 end $$;
 revoke execute on function public.fn_proteger_modulo_provisionado() from public, anon, authenticated, service_role;
 -- ---- end of migration 9831 ----
