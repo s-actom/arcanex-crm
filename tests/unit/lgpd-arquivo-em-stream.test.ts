@@ -630,15 +630,11 @@ const coleta = () =>
   });
 
 describe("o arquivo parcial sai com ressalva", () => {
-  it("a página que falha no meio das mensagens põe a seção em secoes_no_limite", async () => {
+  // Replaces the #2576 caveat: a section that cannot be read now rejects the
+  // request, which the worker retries. A partial copy is never delivered.
+  it("a page that fails halfway through the messages rejects the export", async () => {
     falhaNaPaginaDeMensagens = true;
-    const dados = await coleta();
-    expect(dados.messages_completas, "só a primeira página chegou").toHaveLength(500);
-    expect(dados.secoes_no_limite, "a ressalva do que pode haver mais").toEqual([
-      "messages_completas",
-    ]);
-    expect(dados.messages_count_total, "a contagem total não mente").toBe(600);
-    expect(dados.messages_recent, "a amostra do PDF não muda").toHaveLength(100);
+    await expect(coleta()).rejects.toThrow(/messages completas load failed/);
     expect(logger.warn).toHaveBeenCalledWith(
       "[lgpd-export-worker] messages completas load failed",
       expect.objectContaining({ request_id: "pedido-2576" }),
