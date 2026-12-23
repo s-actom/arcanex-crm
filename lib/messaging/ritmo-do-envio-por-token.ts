@@ -121,7 +121,8 @@ export async function segurarEnvioPorToken(
 
   // An answer to a customer is spaced like any send but neither held by the daily cap nor counted in it.
   const resposta = canal.responde === true;
-  const decisao = await deps.pacing.decide(entrada.organizationId, canal.channelSessionId, agora, { resposta });
+  const comResposta: [{ resposta: true }?] = resposta ? [{ resposta }] : [];
+  const decisao = await deps.pacing.decide(entrada.organizationId, canal.channelSessionId, agora, ...comResposta);
   if (!decisao.liberado) {
     const esperaMs = Math.max(0, decisao.liberaEm.getTime() - agora.getTime());
     if (decisao.motivo !== "espacamento" || esperaMs > ESPERA_MAXIMA_MS) recusar(decisao.motivo, decisao.liberaEm);
@@ -155,7 +156,8 @@ export async function registrarEnvioPorToken(
   if (!segurado) return;
   if (status === "failed") return devolverEnvioPorToken(deps, organizationId, segurado);
   if (!segurado.reservaId) {
-    await deps.pacing.registraEnvio(organizationId, segurado.channelSessionId, deps.agora(), { resposta: segurado.resposta });
+    const comResposta: [{ resposta: true }?] = segurado.resposta ? [{ resposta: true }] : [];
+    await deps.pacing.registraEnvio(organizationId, segurado.channelSessionId, deps.agora(), ...comResposta);
   }
 }
 

@@ -3,6 +3,10 @@
 -- 9808_daily_send_slot_for_every_sender
 -- The four-argument shape of 9806 is replaced; the extra arguments have defaults.
 drop function if exists public.fn_reservar_envio(uuid, uuid, timestamptz, integer);
+-- Only the sends that count toward the cap, so replies are never read under the lock.
+create index if not exists idx_pacing_ledger_cap
+  on public.pacing_ledger (organization_id, channel_session_id, sent_at) include (abordagem, id) where not resposta;
+
 create or replace function public.fn_reservar_envio(
   p_organization_id uuid,
   p_channel_session_id uuid,
@@ -24,21 +28,28 @@ begin
   select array_agg(case when p_lote is null then gen_random_uuid() else md5(p_lote || ':' || n)::uuid end order by n)
     into v_ids
     from generate_series(1, p_quantas) n;
-  if (select count(*) from public.pacing_ledger
-       where organization_id = p_organization_id
-         and channel_session_id = p_channel_session_id
-         and not resposta
-         and (not p_so_abordagem or abordagem)
-         and sent_at >= p_desde
-         and id <> all(v_ids)) + p_quantas > p_teto then
+  -- Stops at the first row that proves the cap is full.
+  if (select count(*) from (
+        select 1 from public.pacing_ledger l
+         where l.organization_id = p_organization_id
+           and l.channel_session_id = p_channel_session_id
+           and not l.resposta
+           and (not p_so_abordagem or l.abordagem)
+           and l.sent_at >= p_desde
+           and not exists (select 1 from unnest(v_ids) v(id) where v.id = l.id)
+         limit greatest(p_teto - p_quantas + 1, 0)) z) + p_quantas > p_teto then
     return null;
   end if;
   insert into public.pacing_ledger (id, organization_id, channel_session_id)
   select i, p_organization_id, p_channel_session_id from unnest(v_ids) i
-  on conflict (id) do nothing;
+  -- A lot repeated on a later day counts on the day it is repeated.
+  on conflict (id) do update set sent_at = excluded.sent_at where pacing_ledger.sent_at < p_desde;
   return v_ids[1];
 end;
 $$;
+
+-- Only the server writes the ledger: a member deleting rows would reopen the daily cap.
+revoke insert, update, delete on public.pacing_ledger from anon, authenticated;
 
 revoke all on function public.fn_reservar_envio(uuid, uuid, timestamptz, integer, integer, text, boolean) from public, anon, authenticated;
 grant execute on function public.fn_reservar_envio(uuid, uuid, timestamptz, integer, integer, text, boolean) to service_role;

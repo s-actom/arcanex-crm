@@ -52,7 +52,7 @@ type RowResult = {
   error: { message: string; code?: string } | null;
 };
 
-type FilterOp = "eq" | "in" | "gt" | "gte";
+type FilterOp = "eq" | "in" | "gt" | "gte" | "neq";
 interface Filter {
   op: FilterOp;
   col: string;
@@ -136,6 +136,11 @@ class FakeQuery implements PromiseLike<QResult> {
     return this;
   }
 
+  neq(col: string, val: unknown): this {
+    this.filters.push({ op: "neq", col, val });
+    return this;
+  }
+
   gt(col: string, val: unknown): this {
     this.filters.push({ op: "gt", col, val });
     return this;
@@ -183,6 +188,7 @@ class FakeQuery implements PromiseLike<QResult> {
         return `${prefix}${f.col} in (${vals})`;
       }
       if (f.op === "gte") return `${prefix}${f.col} >= ${sqlLiteral(f.val)}`;
+      if (f.op === "neq") return `${prefix}${f.col} <> ${sqlLiteral(f.val)}`;
       if (f.op === "gt") return `${prefix}${f.col} > ${sqlLiteral(f.val)}`;
       return `${prefix}${f.col} = ${sqlLiteral(f.val)}`;
     });

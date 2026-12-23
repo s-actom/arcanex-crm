@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/logger", () => ({ logger: { info: () => {}, warn: () => {}, error: () => {} } }));
 
 import { checkDailyLimit } from "@/lib/automation/throttle";
+import { avaliarRitmoDaConversa } from "@/lib/messaging/ritmo-de-conversas-novas";
 import { depsDoRitmo, registrarEnvioPorToken, segurarEnvioPorToken } from "@/lib/messaging/ritmo-do-envio-por-token";
 
 type Row = Record<string, unknown>;
@@ -92,5 +93,23 @@ describe("token send with the daily cap used up", () => {
     expect(await token({ conversationId: "conv" })).toBe(false);
     channel(hoursAgo(0), 20, hoursAgo(25));
     expect(await token({ conversationId: "conv" })).toBe(false);
+  });
+});
+
+describe("the new-conversations warning uses the same age", () => {
+  it.each([
+    [24 * 365, true],
+    [1, false],
+  ])("channel created %i hours ago without settings: warmed up = %s", async (hours, warmed) => {
+    const ritmo = await avaliarRitmoDaConversa(
+      {
+        lerCanalDaConversa: async () => ({ channelSessionId: SESSION, provider: "waha", criadoEm: hoursAgo(hours) }),
+        lerKnobsDaConexao: async () => null,
+        contar: async () => 0,
+        agora: () => new Date(),
+      },
+      { organizationId: ORG, conversationId: "conv" },
+    );
+    expect(ritmo?.aquecido).toBe(warmed);
   });
 });

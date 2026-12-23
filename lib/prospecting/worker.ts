@@ -413,6 +413,8 @@ export async function sendNextCandidate(
             desde: dayStartInTz(now, knobs.timezone),
             teto,
             soAbordagem: knobs.tetoSoAbordagem === true,
+            // A repeat of this candidate takes the same slot back.
+            lote: `prospeccao:${p.id}`,
           });
     if (vaga === null) {
       await db.query("rollback");

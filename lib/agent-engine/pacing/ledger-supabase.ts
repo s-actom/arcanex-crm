@@ -33,6 +33,7 @@
  * que não avisar; derrubar o chamador DEPOIS do envio produziria aviso em
  * dobro. Por isso o erro vira log e a função retorna.
  */
+import { ativacaoDoNumero } from "@/lib/ai/pacing-knobs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { knobsDoCanal } from "@/lib/automation/janela-do-canal";
@@ -125,7 +126,7 @@ export async function lerEstadoDoPacing(
       .eq("organization_id", organizationId)
       .eq("id", channelSessionId)
       .maybeSingle();
-    ativado = (canal.data as { created_at?: string | null } | null)?.created_at;
+    ativado = ativacaoDoNumero(null, (canal.data as { created_at?: string | null } | null)?.created_at);
   }
 
   return {
