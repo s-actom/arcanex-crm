@@ -563,6 +563,9 @@ create policy "webhook_events_log_tenant_read"
 revoke insert, update, delete on public.webhook_events_log from anon, authenticated;
 ```
 
+Since migration 9804 the SELECT policy also requires the `admin` role, and
+anonymizing a contact empties the raw rows that carry its identifiers.
+
 ### 3.5 RLS — recap & policies extras
 
 Toda tabela tenant-aware acima já tem `tenant_isolation_*_all`. Pra `messages` e `conversations`, RLS adicional pra `agent` (W2/W3): só pode `SELECT` conversations atribuídas + não-atribuídas; pode `INSERT message` apenas em conversation atribuída a si:

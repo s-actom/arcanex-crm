@@ -2406,7 +2406,8 @@ export async function sendMessageHandler(
         // A linha passou a `failed` — é AGORA que o integrador tem de saber
         // (#1614). Este é o caminho das falhas de PRÉ-VOO do envio; a recusa
         // que chega depois, pelo webhook de status, emite pelo outro.
-        await emitirFalhaDeEntrega(supabase, {
+        // Server client: the database refuses `message.failed` from a session (it starts automations).
+        await emitirFalhaDeEntrega(createAdminClient(), {
           organizationId: ctx.organization_id,
           source: "messages-send",
           requestId: ctx.requestId,

@@ -346,7 +346,8 @@ function payloadDeHorarios(
     /** true = o fuso veio do padrão, ninguém escolheu (DECISÃO 20.2). */
     fuso_suposto: consulta.fusoSuposto,
     /** Agendas externas que não estão saudáveis: o horário pode estar defasado. */
-    fontes_defasadas: consulta.fontesDefasadas,
+    // The tool runs with the service role, so the database hides nothing here: the connection id stays behind.
+    fontes_defasadas: consulta.fontesDefasadas.map(({ conexaoId: _conexaoId, ...fonte }) => fonte),
     /**
      * NENHUMA conexão viva jamais sincronizou — a lista de ocupados pode estar
      * vazia porque ninguém perguntou, não porque a agenda está livre.

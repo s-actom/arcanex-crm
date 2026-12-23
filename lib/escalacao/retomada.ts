@@ -518,7 +518,7 @@ export async function devolverAtendimentoAoAgente(
   // mesma razão que a rota original documentava: é o ÚNICO produtor do sinal que
   // retoma um follow-up pausado por passagem a humano (lib/followup/reactivity.ts).
   // Perder aqui órfã o enrollment para sempre.
-  const { error: emitErr } = await supabase.rpc("emit_event", {
+  const sinal = {
     p_event_type: "ai.handoff_resolved",
     p_entity_kind: "conversation",
     p_entity_id: input.conversationId,
@@ -529,7 +529,12 @@ export async function devolverAtendimentoAoAgente(
     },
     p_metadata: { source: "escalacao.retomada", request_id: deps.requestId },
     p_organization_id: organizationId,
-  });
+  };
+  let { error: emitErr } = await supabase.rpc("emit_event", sinal);
+  // Releasing the conversation can take it out of the caller's sight; the release was already authorized above.
+  if (emitErr?.message === "entity_not_visible") {
+    ({ error: emitErr } = await createAdminClient().rpc("emit_event", sinal));
+  }
   if (emitErr) {
     return { ok: false, erro: "resume_signal_failed", detalhe: emitErr.message };
   }

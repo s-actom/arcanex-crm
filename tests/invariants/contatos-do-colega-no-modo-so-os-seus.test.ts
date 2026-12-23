@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { countAs, lastLine, sql } from "./gov-helpers";
@@ -7,11 +8,11 @@ import { countAs, lastLine, sql } from "./gov-helpers";
  * no meio — a mesma técnica de
  * `contatos-leitura-nao-avalia-a-regra-de-escrita.test.ts`.
  */
-function chamadasDe(userId: string, consulta: string, funcao: string): number {
+function chamadasDe(userId: string, consulta: string, funcao: string, esquema = "public"): number {
   sql(`
     select pg_stat_reset_single_function_counters(p.oid)
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-     where p.proname = '${funcao}' and n.nspname = 'public';
+     where p.proname = '${funcao}' and n.nspname = '${esquema}';
     set track_functions = 'all';
     set role authenticated;
     select set_config('request.jwt.claims', '{"sub":"${userId}"}', false);
@@ -336,15 +337,99 @@ describe("#4381 — no modo \"Só os seus\", a opção esconde os contatos de ou
     expect(
       chamadasDe(AGENTE_A, consulta, "fn_contact_visivel_por_dono"),
     ).toBe(0);
-    // Controle positivo do zero acima: com a opção LIGADA a mesma função é
-    // chamada — o zero é do desenho, não de um coletor que não contou.
-    expect(
-      chamadasDe(AGENTE_A, `select count(*) from public.contacts where organization_id = '${ORG}';`, "fn_contact_visivel_por_dono"),
-    ).toBeGreaterThan(0);
+    // With the option ON, who owns what is asked once per statement (9834), never once per contact: at most one
+    // call for "mine" and one for "anyone's", and none to the per-contact rule.
+    const comOpcao = `select count(*) from public.contacts where organization_id = '${ORG}';`;
+    const chamadas = chamadasDe(AGENTE_A, comOpcao, "fn_contactos_com_dono", "private");
+    // Positive control of the zero above: the collector does count this branch.
+    expect(chamadas).toBeGreaterThan(0);
+    expect(chamadas).toBeLessThanOrEqual(2);
+    expect(chamadasDe(AGENTE_A, comOpcao, "fn_contact_visivel_por_dono")).toBe(0);
+    // And the plan itself: a policy that goes back to asking per row names the per-contact rule in it.
+    const plano = sql(`
+      set role authenticated;
+      select set_config('request.jwt.claims', '{"sub":"${AGENTE_A}"}', false);
+      explain (costs off) ${comOpcao}`);
+    expect(plano).toContain("fn_contactos_com_dono");
+    expect(plano).not.toContain("fn_contact_visivel_por_dono");
 
     // A função por linha da primeira versão não sobrevive: nada a chamar 300 vezes.
     expect(
       lastLine(sql(`select coalesce(to_regprocedure('public.fn_can_view_contact(uuid,uuid,uuid)')::text, 'ausente');`)),
     ).toBe("ausente");
+  });
+});
+
+describe("9834 — the set-based rule shows exactly the contacts the per-contact rule showed", () => {
+  const PASTA = "supabase/migrations";
+  const ANTIGA = /create policy tenant_isolation_contacts_read[\s\S]*?\n\s*\);/i.exec(
+    readFileSync(`${PASTA}/${readdirSync(PASTA).find((f) => f.includes("_9696_"))}`, "utf8"),
+  )![0];
+  const CONTATOS = `select coalesce(string_agg(id::text, ',' order by id), '') from public.contacts
+                      where organization_id::text like 'd4381000-%'`;
+
+  /** The ids the session sees, under the policy in place or under the 9696 one (rolled back). */
+  function ve(userId: string, antiga: boolean, antes = "", aal = "aal2"): string {
+    const saida = sql(`
+      begin;
+      ${antiga ? `drop policy tenant_isolation_contacts_read on public.contacts;\n${ANTIGA}` : ""}
+      ${antes}
+      set local role authenticated;
+      select set_config('request.jwt.claims', '{"sub":"${userId}","aal":"${aal}"}', true);
+      select 'R=' || (${CONTATOS});
+      rollback;
+    `);
+    return /R=([0-9a-f,-]*)/.exec(saida)![1]!;
+  }
+
+  beforeAll(() => {
+    // A deal and a conversation of one company pointing at a contact of another: nothing in the schema forbids it.
+    sql(`set session_replication_role = replica;
+         ${lead(ORG, PIPELINE, STAGE, CONTATO.semDonoNaOrg, AGENTE_A)};
+         ${conv("d4381000-4444-4000-8000-00000000000b", ORG_SEM_OPCAO, CONTATO.semDono, SESSAO_SEM_OPCAO, AGENTE_B)};
+         -- The colleague's conversation is shared with the agent.
+         insert into public.conversation_participants (organization_id, conversation_id, user_id)
+           values ('${ORG}', 'd4381000-4444-4000-8000-000000000001', '${AGENTE_A}') on conflict do nothing;`);
+  });
+
+  it.each([["the agent in several companies", AGENTE_A], ["the colleague", AGENTE_B], ["the manager", GESTOR]])(
+    "%s",
+    (_nome, usuario) => {
+      const antes = ve(usuario, true);
+      expect(antes).not.toBe("");
+      expect(ve(usuario, false)).toBe(antes);
+    },
+  );
+
+  it("a contact of the colleague with a shared conversation stays hidden, and one without an owner stays visible", () => {
+    const vistos = ve(AGENTE_A, false);
+    expect(vistos).not.toContain(CONTATO.conversaDoB);
+    expect(vistos).toContain(CONTATO.semDono);
+  });
+
+  it("a session without the second factor sees what it saw before", () => {
+    const fator = `insert into auth.mfa_factors (id, user_id, factor_type, status)
+                     values (gen_random_uuid(), '${AGENTE_A}', 'totp', 'verified');`;
+    expect(ve(AGENTE_A, false, fator, "aal1")).toBe(ve(AGENTE_A, true, fator, "aal1"));
+  });
+
+  it.each([
+    ["promoted to manager", `update public.user_organizations set role = 'manager' where user_id = '${AGENTE_A}' and organization_id = '${ORG}';`],
+    ["membership revoked", `update public.user_organizations set revoked_at = now() where user_id = '${AGENTE_A}' and organization_id = '${ORG}';`],
+  ])("role changed midway: %s", (_nome, mudanca) => {
+    const saida = sql(`
+      begin;
+      set local role authenticated;
+      select set_config('request.jwt.claims', '{"sub":"${AGENTE_A}"}', true);
+      select 'A=' || (${CONTATOS});
+      reset role;
+      ${mudanca}
+      set local role authenticated;
+      select 'D=' || (${CONTATOS});
+      rollback;
+    `);
+    const [antes, depois] = [/A=([0-9a-f,-]*)/, /D=([0-9a-f,-]*)/].map((r) => r.exec(saida)![1]!);
+    expect(depois).not.toBe(antes);
+    expect(depois).toBe(ve(AGENTE_A, true, mudanca));
   });
 });

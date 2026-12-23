@@ -6249,6 +6249,7 @@
   "Não pausar a IA antes da primeira resposta do contato (prospecção externa)": "在联系人首次回复前不暂停 AI（外部潜在客户开发）",
   "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": "适用于您的团队在此账号上发起的所有对话，直到联系人首次回复为止。此后，每条在 CRM 之外发送的消息都会像往常一样暂停 AI。",
   "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela seguem bloqueados por precaução.": "已连接的日历 {nome} 自 {desde} 起未更新。其时段仍出于谨慎被锁定。",
+  "Uma agenda conectada não está atualizando. Os horários dela seguem bloqueados por precaução.": "有一个已连接的日历未在更新。为谨慎起见，其时段保持占用。",
   "{n} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.": "有 {n} 个已连接的日历未更新。其时段仍出于谨慎被锁定。",
   "algum tempo": "一段时间",
   "hoje às {hora}": "今天 {hora}",

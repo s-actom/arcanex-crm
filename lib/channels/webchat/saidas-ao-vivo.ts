@@ -48,6 +48,10 @@ export interface CanalAoVivo {
   assinar(p: TopicoDoVisitante & { aoSinal: () => void }): Promise<AssinaturaAoVivo | null>;
 }
 
+/**
+ * Public on purpose (no `private`): empty payload, server on both ends. The decision is written in
+ * `tests/unit/sem-canal-broadcast-sem-ouvinte.test.ts`.
+ */
 /** O tópico do visitante: organização e conexão entram nele para não haver colisão entre elas. */
 export function topicoDoVisitante(p: TopicoDoVisitante): string {
   return `webchat-visitante:${p.organizationId}:${p.channelSessionId}:${p.visitanteId}`;

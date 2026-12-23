@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { GOV_CONTACT_1, GOV_ORG, GOV_PIPELINE, GOV_STAGE, GOV_VIEWER, seedGov, sql } from "./gov-helpers";
+import { GOV_AGENT_A, GOV_CONTACT_1, GOV_ORG, GOV_PIPELINE, GOV_STAGE, GOV_VIEWER, seedGov, sql } from "./gov-helpers";
 import { motivoDoErro } from "./psql-transporte";
 
 /**
@@ -16,11 +16,11 @@ import { motivoDoErro } from "./psql-transporte";
 const CONTATO = "cccccccc-3333-4000-8000-000000003286";
 const NEGOCIO = "cccccccc-6666-4000-8000-000000003286";
 
-function emitirComo(papel: "viewer" | "service_role", tipo: string, kind: string, id: string): string {
+function emitirComo(papel: "viewer" | "agent" | "service_role", tipo: string, kind: string, id: string): string {
   const sessao =
-    papel === "viewer"
+    papel !== "service_role"
       ? `set local role authenticated;
-         select set_config('request.jwt.claims', '{"sub":"${GOV_VIEWER}"}', true) is not null;`
+         select set_config('request.jwt.claims', '{"sub":"${papel === "agent" ? GOV_AGENT_A : GOV_VIEWER}"}', true) is not null;`
       : `set local role service_role;`;
   return `
     \\set VERBOSITY verbose
@@ -58,10 +58,11 @@ describe("0743 — emit_event reserva lead.date_field_due ao servidor", () => {
     expect(erro).toContain("reserved_message_received");
   });
 
-  it("CONTROLE: o MESMO viewer emite um tipo não reservado", () => {
+  // 9827 (S03): a viewer no longer emits, so the control that isolates the reservation is an agent.
+  it("CONTROLE: um agent emite um tipo não reservado", () => {
     // Sem isto, um 42501 de outra origem (membership, suporte somente leitura)
     // leria como "a reserva funcionou".
-    expect(sql(emitirComo("viewer", "contact.tag_added", "contact", GOV_CONTACT_1))).toContain("CARIMBO:");
+    expect(sql(emitirComo("agent", "contact.tag_added", "contact", GOV_CONTACT_1))).toContain("CARIMBO:");
   });
 
   it("o servidor (service_role, como o cron) emite lead.date_field_due e o evento nasce com origem", () => {

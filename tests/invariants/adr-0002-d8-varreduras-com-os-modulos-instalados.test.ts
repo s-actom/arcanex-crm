@@ -553,6 +553,8 @@ begin
     organization_id uuid not null references public.organizations(id) on delete cascade,
     nota_tecnica text
   );
+  -- A new table is no longer born with an anon grant (9802): the lying provisioner gives it, so both detectors run.
+  grant all on public.sonda_rls_sem_protecao to anon;
 end`;
 
 /** Provisionadora bem-comportada: só cria tabela, não cria função nenhuma (controle). */

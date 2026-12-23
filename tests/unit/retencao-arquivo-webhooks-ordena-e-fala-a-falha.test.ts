@@ -72,6 +72,9 @@ let respostaDeleteMarcas: { data: { message_id: string }[]; error: { message: st
 /** A ordem que cada poda mandou ao banco, e com que lote. `apagando` diz de que cadeia veio. */
 let ordensPedidas: { tabela: string; coluna: string; lote: number; apagando: boolean }[] = [];
 
+/** The parts of the erasure pass the route asks for (`fn_lgpd_esvaziar_arquivo_passo`), in order. */
+let partesDaPassagem: { data: { esvaziadas: number; resta: boolean } | null; error: { message: string } | null }[] = [];
+
 /**
  * O dublê de banco das DUAS tabelas, e o coração do arquivo: `limit` sem
  * `order` LANÇA, como o PostgREST 12.2 faz (400 PGRST109). Uma exceção vinda
@@ -88,6 +91,7 @@ let ordensPedidas: { tabela: string; coluna: string; lote: number; apagando: boo
  */
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
+    rpc: async () => partesDaPassagem.shift() ?? { data: { esvaziadas: 0, resta: false }, error: null },
     from: (tabela: string) => {
       const arquivo = tabela === "webhook_events_log";
       // O que a CADEIA de chamadas devolve. A do DELETE é a resposta de um
@@ -448,5 +452,29 @@ describe("o handler do cron — a falha do arquivo sai pelo mesmo canal das irm�
     expect(auditou).toHaveBeenCalledTimes(2);
     const podas = auditou.mock.calls.map((c) => (c[0] as { metadata: { poda: string } }).metadata.poda);
     expect(podas.sort()).toEqual(["webhook_events_log", "webhook_lead_captures"]);
+  });
+
+  it("the bodies of erased records are emptied part by part until none is left, and audited", async () => {
+    await banco();
+    partesDaPassagem = [
+      { data: { esvaziadas: 3, resta: true }, error: null },
+      { data: { esvaziadas: 2, resta: false }, error: null },
+    ];
+    const resposta = await chamarCron();
+    expect(resposta.status).toBe(200);
+    expect((await resposta.json()).data).toMatchObject({ corpos_de_apagados_esvaziados: 5 });
+    expect(auditou.mock.calls.map((c) => (c[0] as { metadata: object }).metadata)).toEqual([
+      { origem: "webhook-log-retention", poda: "arquivo_lgpd", esvaziadas: 5 },
+    ]);
+  });
+
+  it("a failure of the erasure pass answers 500 and is reported", async () => {
+    await banco();
+    partesDaPassagem = [{ data: null, error: { message: "permission denied" } }];
+    const resposta = await chamarCron();
+    expect(resposta.status).toBe(500);
+    expect(auditou.mock.calls.map((c) => (c[0] as { metadata: { poda: string; falhou: boolean } }).metadata)).toEqual([
+      expect.objectContaining({ poda: "arquivo_lgpd", falhou: true }),
+    ]);
   });
 });

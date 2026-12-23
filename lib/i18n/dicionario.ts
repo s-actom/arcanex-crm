@@ -26413,6 +26413,7 @@ export const DICIONARIO: Traducoes = {
   "Não consegui ler a fonte do catálogo: {erro}": { es: "No pude leer la fuente del catálogo: {erro}" },
   "Editar horário de {nome}": { es: "Editar horario de {nome}" },
   "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela seguem bloqueados por precaução.": { es: "La agenda conectada {nome} no se actualiza desde {desde}. Sus horarios siguen bloqueados por precaución." },
+  "Uma agenda conectada não está atualizando. Os horários dela seguem bloqueados por precaução.": { es: "Una agenda conectada no se está actualizando. Sus horarios siguen bloqueados por precaución." },
   "{n} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.": { es: "{n} agendas conectadas no se están actualizando. Sus horarios siguen bloqueados por precaución." },
   "algum tempo": { es: "algún tiempo" },
   "hoje às {hora}": { es: "hoy a las {hora}" },

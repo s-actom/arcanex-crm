@@ -67,6 +67,7 @@ import { logger } from "@/lib/logger";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { lerPaginado, lerPaginadoEmLotes } from "@/lib/supabase/pagina";
 import { recusaDeMfaDaApi } from "@/lib/auth/require-role";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { BoardData, Pipeline, Stage } from "@/lib/kanban/types";
 import type { Lead } from "@/lib/types/leads";
@@ -176,16 +177,19 @@ async function withOwnerAgents(
  * do handler — o que não pode é o usuário perder o board por causa do aviso.
  */
 async function avisaAmbiguas(
-  supabase: SupabaseClient,
   organizationId: string,
   ambiguas: PropostaAmbigua[],
 ): Promise<void> {
   if (ambiguas.length === 0) return;
 
+  // Service role: opening the board must raise the warning for a viewer too, and since 9802 the session of a viewer
+  // cannot insert. `organizationId` is the one of the pipeline the session read under RLS.
+  const admin = createAdminClient();
+
   const { data: jaAbertos } = await buscaEmLotes(
     ambiguas.map((a) => a.contact_id),
     (lote) =>
-      supabase
+      admin
         .from("agent_inbox_items")
         .select("ref_id")
         .eq("organization_id", organizationId)
@@ -211,7 +215,7 @@ async function avisaAmbiguas(
     }));
   if (novos.length === 0) return;
 
-  await supabase.from("agent_inbox_items").insert(novos);
+  await admin.from("agent_inbox_items").insert(novos);
 }
 
 /**
@@ -507,7 +511,7 @@ async function withNextActions(
   // `agent_inbox_items` como efeito colateral (nem sai em `api_audit_log`). A
   // resposta continua trazendo o `next_action` calculado; o aviso aparece quando
   // alguém abre o quadro pela sessão.
-  if (abreAvisos) await avisaAmbiguas(supabase, organizationId, ambiguas);
+  if (abreAvisos) await avisaAmbiguas(organizationId, ambiguas);
 
   if (porLead.size === 0) return { leads, error: null };
 
@@ -783,7 +787,12 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const recusa = await recusaDeMfaDaApi(user, requestId);
   if (recusa) return recusa;
   const authUser = await loadAuthUser();
-  return responder(supabase, null, pipelineId, req, requestId, authUser?.idioma ?? "pt-BR");
+  return responder(supabase, null, pipelineId, req, requestId, authUser?.idioma ?? "pt-BR", undefined, (orgId) =>
+    // Who the warning may be opened for: a member of that organization, outside read-only support. RLS used to
+    // decide this on the insert; the service role does not ask.
+    authUser?.support?.access_mode !== "support_readonly" &&
+    (authUser?.organizations?.some((o) => o.organization_id === orgId) ?? false),
+  );
 }
 
 /**
@@ -816,6 +825,8 @@ async function responder(
   idioma: Idioma,
   /** Só no caminho do token: módulo sem a área `contatos` não recebe dado de contato (Spec 33, F3). */
   quemChama?: { actor: { type: string }; contatoVisivel?: boolean },
+  /** Session path only: whether this person's visit may open inbox warnings in the funnel's organization. */
+  podeAbrirAviso: (orgId: string) => boolean = () => false,
 ): Promise<Response> {
   const t = (texto: string) => traduzir(texto, idioma);
 
@@ -990,7 +1001,7 @@ async function responder(
     (pipelinePadrao as { id: string } | null)?.id ?? null,
     // Aviso de ambiguidade é efeito de escrita: só a sessão o abre (ver
     // `withNextActions`). Com token (`orgDoToken` preenchido) a leitura é pura.
-    orgDoToken === null,
+    orgDoToken === null && podeAbrirAviso((pipeline as Pipeline).organization_id),
   );
   if (leadsComAcao.error) {
     return fail("internal_error", leadsComAcao.error, 500, { requestId });

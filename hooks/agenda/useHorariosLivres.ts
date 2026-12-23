@@ -31,7 +31,7 @@ export interface HorariosLivresResposta {
   publicou_horarios: boolean;
   fuso_suposto: boolean;
   google_cobertura_parcial?: boolean;
-  fontes_defasadas?: Array<{ nome: string; desde: string | null }>;
+  fontes_defasadas?: Array<{ nome: string | null; desde: string | null }>;
 }
 
 export interface HorariosLivresFiltro {

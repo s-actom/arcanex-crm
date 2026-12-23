@@ -4,7 +4,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { KPICards } from "@/components/admin/dashboard/KPICards";
 import { AlertsBanner } from "@/components/admin/dashboard/AlertsBanner";
 import { useAdminDashboardKPIs } from "@/hooks/useAdminDashboardKPIs";
-import { useAlertsRealtime } from "@/hooks/useAlertsRealtime";
 import { useT } from "@/hooks/i18n/useT";
 
 function KPISkeleton() {
@@ -38,7 +37,6 @@ function AlertsSkeleton() {
 export function DashboardClient() {
   const t = useT();
   const { data, isLoading } = useAdminDashboardKPIs();
-  useAlertsRealtime();
 
   return (
     <div className="space-y-6">

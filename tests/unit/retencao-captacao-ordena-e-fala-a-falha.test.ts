@@ -65,6 +65,8 @@ let lotePedido = 0;
 
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
+    // The erasure pass of the same route: nothing queued.
+    rpc: async () => ({ data: { esvaziadas: 0, resta: false }, error: null }),
     from: (tabela: string) => {
       if (tabela === "webhook_lead_captures") {
         // O heart da cerca: `limit` sem `order` LANÇA, como o PostgREST 12.2

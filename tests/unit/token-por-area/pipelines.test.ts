@@ -743,11 +743,35 @@ describe("GET board — token lê só a própria organização, sem escrever", (
       from: (tabela: string) => cliente.from(tabela).eq("organization_id", ORG_A),
       auth: { getUser: async () => ({ data: { user: { id: "usuario-a" } }, error: null }) },
     } as never);
-    vi.mocked(loadAuthUser).mockResolvedValueOnce(null);
+    // 9802: the warning is written with the service role, so the route checks membership itself.
+    vi.mocked(loadAuthUser).mockResolvedValueOnce({
+      id: "usuario-a",
+      support: null,
+      organizations: [{ organization_id: ORG_A }],
+    } as never);
     const res = await chamar(caso, undefined);
     expect(res.status).toBe(200);
     expect(cadeiasDeEscrita(falso.cadeias).map((c) => c.tabela)).toEqual(["agent_inbox_items"]);
     expect(validateBearerToken).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["quem não é membro da organização do funil", { support: null, organizations: [{ organization_id: ORG_B }] }],
+    ["suporte somente leitura", { support: { access_mode: "support_readonly" }, organizations: [{ organization_id: ORG_A }] }],
+  ])("pela sessão, %s não abre aviso", async (_quem, usuario) => {
+    const caso = quadroDe(PIPE_A);
+    preparar(caso.linhas);
+    vi.mocked(createClient).mockResolvedValueOnce({
+      from: (tabela: string) =>
+        (falso.cliente as unknown as { from: (t: string) => { eq: (c: string, v: unknown) => unknown } })
+          .from(tabela)
+          .eq("organization_id", ORG_A),
+      auth: { getUser: async () => ({ data: { user: { id: "usuario-a" } }, error: null }) },
+    } as never);
+    vi.mocked(loadAuthUser).mockResolvedValueOnce({ id: "usuario-a", ...usuario } as never);
+    const res = await chamar(caso, undefined);
+    expect(res.status).toBe(200);
+    expect(cadeiasDeEscrita(falso.cadeias)).toEqual([]);
   });
 });
 
