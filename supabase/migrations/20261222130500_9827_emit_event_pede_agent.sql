@@ -85,13 +85,14 @@ begin
     raise exception 'emit_event: organization_id obrigatorio';
   end if;
 
+  -- Before the role: a read-only support session counts as `viewer` and must keep its own refusal.
+  if not public.fn_support_write_allowed(v_org_id) then raise exception 'support_readonly' using errcode='42501'; end if;
+
   if auth.uid() is not null
      and not public.fn_role_at_least(v_org_id, 'agent') then
     raise exception 'caller_not_authorized_for_org'
       using hint = 'emit_event: caller must hold at least the agent role in the organization';
   end if;
-
-  if not public.fn_support_write_allowed(v_org_id) then raise exception 'support_readonly' using errcode='42501'; end if;
 
   -- A ORIGEM E RESERVADA AO SERVIDOR — ENTAO O SERVIDOR TEM DE ESCREVE-LA.
   --
