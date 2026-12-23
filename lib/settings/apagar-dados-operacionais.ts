@@ -131,18 +131,23 @@ const LINHAS_POR_PASSO = 2000;
 const PRAZO_DA_LIMPEZA_MS = 45_000;
 /** `statement_timeout`: the batch was rolled back whole, a smaller one may fit. */
 const PRAZO_ESGOTADO = "57014";
+/** The erasure queue was changing the same rows: the batch was rolled back whole, the same one goes again. */
+const IMPASSE = "40P01";
+/** Somebody wrote about a contact after its history had been deleted. */
+const AINDA_REFERENCIADA = "23503";
+const HISTORICO_DO_CONTATO = ["messages", "conversations", "calendar_appointments"] as const;
 
-/** Empties one table for one organization, in batches by id. */
+/** Empties one table for one organization, in batches by id, adding what went to `counts`. Returns the error, if any. */
 async function apagarTabela(
   client: SupabaseClient,
   tabela: TabelaOperacional,
   organizationId: string,
   ate: number,
-): Promise<{ apagadas: number; erro: string | null }> {
-  let apagadas = 0;
+  counts: ContagensApagadas,
+): Promise<string | null> {
   let passo = LINHAS_POR_PASSO;
   for (;;) {
-    if (Date.now() > ate) return { apagadas, erro: "time_budget_spent" };
+    if (Date.now() > ate) return "time_budget_spent";
     const { data: limite, error: erroAoLer } = await client
       .from(tabela)
       .select("id")
@@ -150,7 +155,7 @@ async function apagarTabela(
       .order("id")
       .range(passo - 1, passo - 1)
       .maybeSingle();
-    if (erroAoLer) return { apagadas, erro: erroAoLer.message };
+    if (erroAoLer) return erroAoLer.message;
 
     const apagar = client.from(tabela).delete({ count: "exact" }).eq("organization_id", organizationId);
     const { count, error } = await (limite ? apagar.lte("id", limite.id) : apagar);
@@ -158,10 +163,20 @@ async function apagarTabela(
       passo = Math.ceil(passo / 4);
       continue;
     }
-    if (error) return { apagadas, erro: error.message };
-    apagadas += count ?? 0;
-    if (!limite) return { apagadas, erro: null };
-    if (!count) return { apagadas, erro: "rows_not_deleted" };
+    if (error?.code === IMPASSE) continue;
+    if (error?.code === AINDA_REFERENCIADA && tabela === "contacts") {
+      // Messages kept arriving during the wipe: the new history goes first, then this batch again.
+      const antes = HISTORICO_DO_CONTATO.reduce((n, h) => n + counts[h], 0);
+      for (const historico of HISTORICO_DO_CONTATO) {
+        const erro = await apagarTabela(client, historico, organizationId, ate, counts);
+        if (erro) return erro;
+      }
+      if (HISTORICO_DO_CONTATO.reduce((n, h) => n + counts[h], 0) > antes) continue;
+    }
+    if (error) return error.message;
+    counts[tabela] += count ?? 0;
+    if (!limite) return null;
+    if (!count) return "rows_not_deleted";
   }
 }
 
@@ -239,8 +254,7 @@ export async function apagarDadosOperacionaisDaOrg(
   const ate = Date.now() + PRAZO_DA_LIMPEZA_MS;
 
   for (const { tabela } of RAIZES_DO_APAGAMENTO) {
-    const { apagadas, erro } = await apagarTabela(client, tabela, organizationId, ate);
-    counts[tabela] = apagadas;
+    const erro = await apagarTabela(client, tabela, organizationId, ate, counts);
     if (erro) {
       return { ok: false, falha: { tabela, mensagem: erro }, counts, pdfsRemovidos: 0, pdfsPorRemover: true };
     }

@@ -1,5 +1,5 @@
 -- 9839 - large accounts finish in time, and the raw webhook log keeps nobody
--- manifest: **Large accounts finish in time, and an emptied webhook delivery keeps nobody.** The number inside the message id and the error text leaves with the body of the delivery (7 days, or the pass of an erasure). Anonymising a person no longer empties another contact's deal that only names them, nor the B2B person another record uses. The inbox counts take tenths of a second on a large account, not seconds.
+-- manifest: **Large accounts finish in time, and an emptied webhook delivery keeps nobody.** The number inside the message id and the error text leaves with the body of the delivery (7 days, or the pass of an erasure). Anonymising a person no longer empties another contact's deal that only names them, nor the B2B person another record uses. The inbox counts take tenths of a second on a large account, not seconds. Clearing the data of a company that keeps receiving messages finishes.
 
 -- ==== 1. The raw webhook log: an emptied delivery holds nobody ====
 -- The 7-day retention and the pass of an erasure (9804) took the body and left the number inside the id the channel
@@ -787,5 +787,22 @@ cross join lateral (
   from unnest(p_setores) as s
 ) pf;
 $function$;
+
+-- «Clear data» on a large account. History that belongs only to the contact goes with it. The rows are found by contact alone, behind
+-- a barrier: right after the deals are deleted the statistics still say no activity lacks a deal, and the planner would read the whole
+-- company for each contact.
+create or replace function public.fn_contato_apaga_historico_sem_negocio()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  with do_contato as materialized (
+    select a.id, a.lead_id, a.organization_id from public.crm_lead_activities a where a.contact_id = old.id
+  )
+  delete from public.crm_lead_activities a using do_contato h
+   where a.id = h.id and h.lead_id is null and h.organization_id = old.organization_id;
+  return old;
+end;
+$$;
+-- Finding the end of each batch of messages (lib/settings/apagar-dados-operacionais.ts, in order of id) reads the whole table without it.
+create index if not exists messages_org_id_idx on public.messages (organization_id, id);
 
 notify pgrst, 'reload schema';

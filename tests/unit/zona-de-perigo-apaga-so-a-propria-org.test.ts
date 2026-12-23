@@ -438,6 +438,15 @@ describe("wiping an account of any size", () => {
     expect(auditadas[0]!.metadata).toMatchObject({ falhou_em: "contacts", counts: { messages: 5, contacts: 0 } });
   });
 
+  it("a contact something else still holds stops the wipe, instead of trying for ever", async () => {
+    tabelaQueFalha = "contacts";
+    linhasPorTabela.messages = 4;
+    const r = await apagarDadosOperacionaisDaOrganizacao({ confirmNome: NOME_DA_ORG });
+    expect(r).toMatchObject({ ok: false, error: "apagamento_parcial" });
+    expect(delecoes.filter((d) => d.tabela === "contacts")).toHaveLength(1);
+    expect(auditadas[0]!.metadata).toMatchObject({ falhou_em: "contacts", counts: { messages: 4 } });
+  });
+
   it("stops before the proxy cuts the request, and says it is not finished", async () => {
     linhasPorTabela.messages = 100_000;
     let agora = 1_000_000;
