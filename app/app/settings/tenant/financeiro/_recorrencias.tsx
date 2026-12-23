@@ -14,8 +14,11 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useMoedaDaOrgAtiva } from "@/hooks/auth/AuthProvider";
+import { LeituraDoValor } from "@/components/feedback/LeituraDoValor";
 import { useT } from "@/hooks/i18n/useT";
-import { MOEDA_PADRAO, formatCents, parseReaisToCents } from "@/lib/money";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
+import { MOEDA_PADRAO, formatCents } from "@/lib/money";
 
 export type Recorrencia = {
   id: string;
@@ -49,6 +52,7 @@ export function Recorrencias({
   onInativar: (id: string) => void;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const [nome, setNome] = useState("");
   const [valor, setValor] = useState("");
   const [dia, setDia] = useState("5");
@@ -71,7 +75,7 @@ export function Recorrencias({
   // este leitor lê a mesma coluna (`organizations.currency`) para escrever o
   // número na mesma unidade em que ele será gravado.
   const moeda = useMoedaDaOrgAtiva() ?? MOEDA_PADRAO;
-  const cents = parseReaisToCents(valor, moeda);
+  const cents = lerCampoDeMoeda(valor, moeda, idioma);
   const diaNumero = Number(dia);
   const diaValido = Number.isInteger(diaNumero) && diaNumero >= 1 && diaNumero <= 31;
   const pode = nome.trim().length >= 2 && cents !== null && cents > 0 && diaValido && contaId !== "";
@@ -130,6 +134,7 @@ export function Recorrencias({
             value={valor}
             onChange={(e) => setValor(e.target.value)}
           />
+          <LeituraDoValor texto={valor} moeda={moeda} />
 
           <label className="flex flex-col gap-1 text-xs text-text-muted">
             {t("Dia do mês")}
@@ -190,7 +195,7 @@ export function Recorrencias({
             >
               <span>
                 {r.name} · {r.direction === "out" ? t("Saída") : t("Entrada")} ·{" "}
-                {formatCents(r.amount_cents, r.currency)} · {t("dia")} {r.day_of_month}
+                {formatCents(r.amount_cents, r.currency, idioma)} · {t("dia")} {r.day_of_month}
               </span>
               {podeEditar ? (
                 <span className="flex items-center gap-1">

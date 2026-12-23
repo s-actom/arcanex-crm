@@ -12635,6 +12635,7 @@ export type Database = {
           onboarding_state: NonNullable<Json>;
           privacy_policy_url: string | null;
           redacted_at: string | null;
+          region_undecided: boolean;
           settings: NonNullable<Json>;
           slug: string;
           status: string;
@@ -12672,6 +12673,7 @@ export type Database = {
           onboarding_state?: NonNullable<Json>;
           privacy_policy_url?: string | null;
           redacted_at?: string | null;
+          region_undecided?: boolean;
           settings?: NonNullable<Json>;
           slug: string;
           status?: string;
@@ -12708,6 +12710,7 @@ export type Database = {
           onboarding_state?: NonNullable<Json>;
           privacy_policy_url?: string | null;
           redacted_at?: string | null;
+          region_undecided?: boolean;
           settings?: NonNullable<Json>;
           slug?: string;
           status?: string;
@@ -16197,6 +16200,10 @@ export type Database = {
         Args: { p_agencia: string; p_chave: string; p_nome: string; p_slug: string };
         Returns: Json;
       };
+      fn_agencia_criar_cliente_regiao: {
+        Args: { p_agencia: string; p_chave: string; p_nome: string; p_slug: string; p_regiao?: Json };
+        Returns: Json;
+      };
       fn_agencia_encerrar_sessao: {
         Args: Record<PropertyKey, never>;
         Returns: Json;
@@ -17646,6 +17653,10 @@ export type Database = {
         };
       };
       fn_session_mfa_proven: { Args: Record<PropertyKey, never>; Returns: boolean };
+      fn_set_region_from_first_step: {
+        Args: { p_country?: string; p_currency?: string; p_org: string; p_timezone: string };
+        Returns: string;
+      };
       fn_set_channel_ai_wait: {
         Args: { p_channel: string; p_minutes: number; p_org: string };
         Returns: number;

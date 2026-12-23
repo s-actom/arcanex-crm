@@ -11,11 +11,14 @@ import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { LeituraDoValor } from "@/components/feedback/LeituraDoValor";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { cadastroExigeEscolhaDePlano } from "@/lib/cobranca/cadastro";
 import { MOEDAS, type Intervalo, type Moeda } from "@/lib/cobranca/vocabulario";
 import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import type { Idioma } from "@/lib/i18n/idiomas";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { formatCents } from "@/lib/money";
 import { novoPlanoSchema } from "@/lib/schemas/cobranca-plano";
 
@@ -52,20 +55,20 @@ const VAZIO: Campos = { nome: "", preco: "", moeda: "BRL", intervalo: "mes", tri
 const AVISO_DE_CAMPOS =
   "Confira os campos do plano: preço a partir de 5,00 na moeda do plano, teste grátis de 0 a 90 dias e limites a partir de 1.";
 
-const centavos = (v: string) => Math.round(Number(v.replace(",", ".")) * 100);
 const inteiroOuNulo = (v: string) => (v.trim() === "" ? null : Number(v));
 const decimal = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
 
 /** O corpo que as rotas de plano recebem. Campo de limite vazio = sem limite (null). */
-function corpoDoPlano(c: Campos) {
+function corpoDoPlano(c: Campos, idioma: Idioma) {
   return {
     nome: c.nome.trim(),
-    preco_cents: centavos(c.preco),
+    preco_cents: lerCampoDeMoeda(c.preco, c.moeda, idioma),
     intervalo: c.intervalo,
     trial_dias: Number(c.trial_dias),
     max_assentos: inteiroOuNulo(c.max_assentos),
     max_canais: inteiroOuNulo(c.max_canais),
-    teto_ia_usd_cents: c.teto_ia.trim() === "" ? null : centavos(c.teto_ia),
+    // Null means "no cap": a cap that cannot be read must be refused by the schema instead.
+    teto_ia_usd_cents: c.teto_ia.trim() === "" ? null : (lerCampoDeMoeda(c.teto_ia, "USD", idioma) ?? Number.NaN),
   };
 }
 
@@ -103,7 +106,7 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
 
   async function salvar(e: FormEvent) {
     e.preventDefault();
-    const corpo = corpoDoPlano(campos);
+    const corpo = corpoDoPlano(campos, idioma);
     if (!novoPlanoSchema.safeParse(corpo).success) {
       toast.error(t(AVISO_DE_CAMPOS));
       return;
@@ -154,7 +157,10 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
               ))}
             </NativeSelect>
           </Field>
-          <Field label={`${t("Preço")} (${campos.moeda})`}>
+          <Field
+            label={`${t("Preço")} (${campos.moeda})`}
+            description={campos.preco.trim() && <LeituraDoValor texto={campos.preco} moeda={campos.moeda} />}
+          >
             <Input id="plano-preco" inputMode="decimal" {...campo("preco")} />
           </Field>
         </FieldRow>
@@ -189,6 +195,7 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
         <div className="space-y-1">
           <Label htmlFor="plano-ia">{t("Teto de uso de IA por mês (US$)")}</Label>
           <Input id="plano-ia" inputMode="decimal" {...campo("teto_ia")} />
+          <LeituraDoValor texto={campos.teto_ia} moeda="USD" />
         </div>
         <p className="text-xs text-muted-foreground">{t("Deixe um limite vazio para não limitar.")}</p>
         <div className="flex flex-wrap gap-2">
@@ -232,7 +239,7 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
                     {!p.oferecido_ao_cliente && <span className="ml-2 rounded-md bg-muted px-1.5 py-0.5 text-xs">{t("Só você atribui")}</span>}
                   </p>
                   <p className="text-muted-foreground">
-                    {formatCents(p.preco_cents, p.moeda)} {p.intervalo === "mes" ? t("por mês") : t("por ano")} · {p.trial_dias} {t("dias de teste")}
+                    {formatCents(p.preco_cents, p.moeda, idioma)} {p.intervalo === "mes" ? t("por mês") : t("por ano")} · {p.trial_dias} {t("dias de teste")}
                   </p>
                   <p className="text-muted-foreground">
                     {t("Pessoas")}: {limite(p.max_assentos)} · {t("Números conectados")}: {limite(p.max_canais)} · {t("IA")}:{" "}

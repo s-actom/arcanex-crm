@@ -24,7 +24,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { LeituraDoValor } from "@/components/feedback/LeituraDoValor";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import { centavosParaTexto } from "@/lib/catalogo/edicao-do-produto";
@@ -36,7 +39,6 @@ import {
   type UnidadeDeCobranca,
 } from "@/lib/catalogo/servicos";
 import { formatCents } from "@/lib/money";
-import { precoParaCentavos } from "@/lib/schemas/produtos";
 import type { RegraDoServico } from "@/lib/schemas/servicos";
 
 const CHAVE = ["catalogo", "servicos"];
@@ -125,6 +127,7 @@ function rascunhoDe(s: ServicoMontado): Rascunho {
 function corpoDoRascunho(
   r: Rascunho,
   t: (s: string) => string,
+  ler: (texto: string) => number | null,
   edicao?: { revision: number; precoOriginal: string },
 ): { corpo: Record<string, unknown> } | { erro: string } {
   const corpo: Record<string, unknown> = {
@@ -139,7 +142,7 @@ function corpoDoRascunho(
   corpo.instrucoes_ia = r.instrucoes.trim() || vazio;
 
   if (!edicao || r.preco.trim() !== edicao.precoOriginal) {
-    const preco = precoParaCentavos(r.preco);
+    const preco = ler(r.preco);
     if (preco === null) return { erro: t("Preço inválido. Escreva assim: 5.499,00") };
     corpo.preco_cents = preco;
   }
@@ -157,7 +160,7 @@ function corpoDoRascunho(
     if (!Number.isFinite(valor) || valor < 1 || valor > 100) return { erro: t("O sinal em percentual vai de 1 a 100.") };
     corpo.sinal = { tipo: "percentual", valor };
   } else if (r.sinalTipo === "fixo") {
-    const valor = precoParaCentavos(r.sinalValor);
+    const valor = ler(r.sinalValor);
     if (valor === null || valor < 1) return { erro: t("Sinal inválido. Escreva assim: 50,00") };
     corpo.sinal = { tipo: "fixo", valor };
   }
@@ -228,13 +231,16 @@ function AvisoDaRecusa({ id, mensagem }: { id?: string; mensagem: string }) {
 
 function FormularioDoServico({
   servico,
+  moeda,
   aoFechar,
 }: {
   /** Ausente = cadastro novo. */
   servico?: ServicoMontado;
+  moeda: string;
   aoFechar: () => void;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const qc = useQueryClient();
   const [inicial] = useState(() => (servico ? rascunhoDe(servico) : VAZIO));
   const [r, setR] = useState<Rascunho>(inicial);
@@ -267,6 +273,7 @@ function FormularioDoServico({
     const saida = corpoDoRascunho(
       r,
       t,
+      (texto) => lerCampoDeMoeda(texto, moeda, idioma),
       servico ? { revision: servico.revision ?? 0, precoOriginal: inicial.preco } : undefined,
     );
     if ("erro" in saida) {
@@ -337,6 +344,7 @@ function FormularioDoServico({
             value={r.preco}
             onChange={(e) => setR({ ...r, preco: e.target.value })}
           />
+          <LeituraDoValor texto={r.preco} moeda={moeda} />
           {servico && servico.variacoes.length > 0 ? (
             <p className="text-xs text-text-muted">{t("Deixe em branco para manter o preço atual deste serviço.")}</p>
           ) : null}
@@ -380,6 +388,7 @@ function FormularioDoServico({
               value={r.sinalValor}
               onChange={(e) => setR({ ...r, sinalValor: e.target.value })}
             />
+            {r.sinalTipo === "fixo" && <LeituraDoValor texto={r.sinalValor} moeda={moeda} />}
             <AvisoDaRecusa id={campo("sinal-erro")} mensagem={erroSinal} />
           </div>
         ) : null}
@@ -426,8 +435,9 @@ function FormularioDoServico({
   );
 }
 
-function NovaVariacao({ paiId, aoFechar }: { paiId: string; aoFechar: () => void }) {
+function NovaVariacao({ paiId, moeda, aoFechar }: { paiId: string; moeda: string; aoFechar: () => void }) {
   const t = useT();
+  const idioma = useIdioma();
   const qc = useQueryClient();
   const [nome, setNome] = useState("");
   const [codigo, setCodigo] = useState("");
@@ -453,7 +463,7 @@ function NovaVariacao({ paiId, aoFechar }: { paiId: string; aoFechar: () => void
   const outrosErros = textoDasRecusas(regras.filter((regra) => regra !== "sinal_fixo_acima_do_preco"), t);
 
   function enviar() {
-    const centavos = precoParaCentavos(preco);
+    const centavos = lerCampoDeMoeda(preco, moeda, idioma);
     if (centavos === null) {
       toast.error(t("Preço inválido. Escreva assim: 5.499,00"));
       return;
@@ -489,6 +499,7 @@ function NovaVariacao({ paiId, aoFechar }: { paiId: string; aoFechar: () => void
             aria-describedby={erroPreco ? campo("preco-erro") : undefined}
             onChange={(e) => setPreco(e.target.value)}
           />
+          <LeituraDoValor texto={preco} moeda={moeda} />
           <AvisoDaRecusa id={campo("preco-erro")} mensagem={erroPreco} />
         </div>
       </div>
@@ -509,6 +520,7 @@ type Pagina = { data: ServicoMontado[]; meta?: { pagina: number; has_more: boole
 
 export function ServicosClient({ podeEditar, moeda }: { podeEditar: boolean; moeda: string }) {
   const t = useT();
+  const idioma = useIdioma();
   const qc = useQueryClient();
   const [criando, setCriando] = useState(false);
   const [editando, setEditando] = useState<string | null>(null);
@@ -534,8 +546,8 @@ export function ServicosClient({ podeEditar, moeda }: { podeEditar: boolean; moe
   const preco = (cents: number, unidade: UnidadeDeCobranca) => {
     if (cents === 0) return t("Grátis");
     return unidade === "valor_fechado"
-      ? formatCents(cents, moeda)
-      : `${formatCents(cents, moeda)} ${t(SUFIXO_DA_UNIDADE[unidade])}`;
+      ? formatCents(cents, moeda, idioma)
+      : `${formatCents(cents, moeda, idioma)} ${t(SUFIXO_DA_UNIDADE[unidade])}`;
   };
 
   if (consulta.isPending) return <p className="text-sm text-text-muted">{t("Carregando…")}</p>;
@@ -559,7 +571,7 @@ export function ServicosClient({ podeEditar, moeda }: { podeEditar: boolean; moe
           <Button onClick={() => setCriando(true)}>{t("Novo serviço")}</Button>
         </div>
       ) : null}
-      {criando ? <FormularioDoServico aoFechar={() => setCriando(false)} /> : null}
+      {criando ? <FormularioDoServico moeda={moeda} aoFechar={() => setCriando(false)} /> : null}
 
       {servicos.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-8 text-center" data-testid="servicos-vazio">
@@ -573,7 +585,7 @@ export function ServicosClient({ podeEditar, moeda }: { podeEditar: boolean; moe
           {servicos.map((s) =>
             editando === s.id ? (
               <li key={s.id}>
-                <FormularioDoServico servico={s} aoFechar={() => setEditando(null)} />
+                <FormularioDoServico servico={s} moeda={moeda} aoFechar={() => setEditando(null)} />
               </li>
             ) : (
               <li key={s.id} className="space-y-3 rounded-lg border border-border p-4" data-testid="servico">
@@ -591,7 +603,7 @@ export function ServicosClient({ podeEditar, moeda }: { podeEditar: boolean; moe
                       {preco(s.preco_a_partir_cents, s.unidade)}
                       {s.prazo_dias_uteis ? ` · ${s.prazo_dias_uteis} ${t("dias úteis")}` : ""}
                       {s.sinal?.cents != null
-                        ? ` · ${t("sinal de")} ${formatCents(s.sinal.cents, moeda)}${s.sinal.tipo === "percentual" ? ` (${s.sinal.valor}%)` : ""}`
+                        ? ` · ${t("sinal de")} ${formatCents(s.sinal.cents, moeda, idioma)}${s.sinal.tipo === "percentual" ? ` (${s.sinal.valor}%)` : ""}`
                         : ""}
                     </p>
                   </div>
@@ -626,7 +638,7 @@ export function ServicosClient({ podeEditar, moeda }: { podeEditar: boolean; moe
                   </ul>
                 ) : null}
 
-                {variacaoDe === s.id ? <NovaVariacao paiId={s.id} aoFechar={() => setVariacaoDe(null)} /> : null}
+                {variacaoDe === s.id ? <NovaVariacao paiId={s.id} moeda={moeda} aoFechar={() => setVariacaoDe(null)} /> : null}
 
                 {podeEditar ? (
                   <div className="flex flex-wrap gap-2">

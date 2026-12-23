@@ -17,9 +17,12 @@ import { useState } from "react";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { Paginacao } from "@/components/ui/paginacao";
+import { LeituraDoValor } from "@/components/feedback/LeituraDoValor";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { apiClient } from "@/lib/api/client";
-import { formatCents, parseReaisToCents } from "@/lib/money";
+import { formatCents } from "@/lib/money";
 
 import { AtendimentosSemComanda, type Pendente } from "./_pendentes";
 
@@ -69,6 +72,7 @@ export function Comandas({
   moedaDaOrg: string;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const qc = useQueryClient();
   const [abertaId, setAbertaId] = useState<string | null>(null);
 
@@ -214,7 +218,7 @@ export function Comandas({
                   <span className="font-medium">#{c.number}</span>{" "}
                   <span className="text-xs text-text-muted">{t(ROTULO_DO_STATUS[c.status])}</span>
                 </span>
-                <span className="tabular-nums">{formatCents(c.total_cents, c.currency)}</span>
+                <span className="tabular-nums">{formatCents(c.total_cents, c.currency, idioma)}</span>
               </button>
             </li>
           ))}
@@ -289,7 +293,7 @@ export function Comandas({
                       ) : null}
                     </td>
                     <td className="py-1 text-right tabular-nums">
-                      {formatCents(i.total_cents, moeda)}
+                      {formatCents(i.total_cents, moeda, idioma)}
                     </td>
                     <td className="w-8 text-right">
                       {comanda.status === "open" && podeLancar ? (
@@ -310,7 +314,7 @@ export function Comandas({
                 <tr>
                   <td className="pt-2 font-medium">{t("Total")}</td>
                   <td className="pt-2 text-right font-medium tabular-nums" data-testid="total-da-comanda">
-                    {formatCents(comanda.total_cents, moeda)}
+                    {formatCents(comanda.total_cents, moeda, idioma)}
                   </td>
                   <td />
                 </tr>
@@ -363,15 +367,16 @@ function FormularioDeItem({
   pendente: boolean;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const [descricao, setDescricao] = useState("");
   const [preco, setPreco] = useState({ valor: "", manual: false });
   const [tipoId, setTipoId] = useState("");
 
-  // O preço é digitado na moeda da comanda e convertido AQUI. `parseReaisToCents`
-  // lê o separador pela régua dessa moeda (#3367) e devolve null no que não é
+  // O preço é digitado na moeda da comanda e convertido AQUI. `lerCampoDeMoeda`
+  // lê o separador pela língua de quem digita e por essa moeda (#3367) e devolve null no que não é
   // dinheiro, e o botão fica desabilitado — em vez de mandar `NaN` para uma rota
   // que lança venda.
-  const cents = parseReaisToCents(preco.valor, moeda);
+  const cents = lerCampoDeMoeda(preco.valor, moeda, idioma);
   const podeIncluir = descricao.trim().length > 0 && cents !== null && !pendente;
 
   return (
@@ -444,6 +449,7 @@ function FormularioDeItem({
           }}
           className="w-28 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
         />
+        <LeituraDoValor texto={preco.valor} moeda={moeda} />
       </label>
 
       <Button type="submit" disabled={!podeIncluir} data-testid="incluir-item">

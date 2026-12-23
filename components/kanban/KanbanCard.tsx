@@ -2,6 +2,8 @@
 import { Draggable } from "@hello-pangea/dnd";
 import { memo, type MouseEvent } from "react";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import type { Idioma } from "@/lib/i18n/idiomas";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { cn } from "@/lib/utils";
 import { formatValorDoNegocio, MOEDA_PADRAO } from "@/lib/money";
@@ -82,12 +84,12 @@ interface KanbanCardProps {
   naColuna?: boolean;
 }
 
-function formatValor(cents: number | null, currency: string | null): string | null {
+function formatValor(cents: number | null, currency: string | null, idioma: Idioma): string | null {
   // A régua do negócio (×100 em qualquer moeda) e o locale da moeda moram em
   // `formatValorDoNegocio` — a mesma função do total da coluna, para o card e o
   // topo da coluna nunca escreverem o mesmo dinheiro de dois jeitos.
   if (cents == null) return null;
-  return formatValorDoNegocio(cents, currency ?? MOEDA_PADRAO, { semCentavos: true });
+  return formatValorDoNegocio(cents, currency ?? MOEDA_PADRAO, { semCentavos: true, idioma });
 }
 
 /**
@@ -127,7 +129,8 @@ export const KanbanCard = memo(function KanbanCard({
   naColuna = true,
 }: KanbanCardProps) {
   const t = useT();
-  const value = formatValor(card.valueCents, card.currency);
+  const idioma = useIdioma();
+  const value = formatValor(card.valueCents, card.currency, idioma);
   /**
    * A MENSALIDADE, ao lado do valor único (fatia 1 da #3602): o card escreve
    * "R$ 3.000 + R$ 500/mês". Os dois números aparecem — nunca a soma, que é
@@ -140,7 +143,7 @@ export const KanbanCard = memo(function KanbanCard({
     card.recurringValueCents,
     card.recurringPeriod,
     card.currency ?? MOEDA_PADRAO,
-    { semCentavos: true, sufixo: t("/mês") },
+    { semCentavos: true, sufixo: t("/mês"), idioma },
   );
   const state = resolveCardState(card, t);
   const age = stageAgeLabel(card.hoursInStage, t);

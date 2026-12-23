@@ -104664,7 +104664,28 @@ end; $$;
 revoke all on function public.fn_agencia_criar_cliente(uuid,uuid,text,text) from public,anon;
 grant execute on function public.fn_agencia_criar_cliente(uuid,uuid,text,text) to authenticated;
 
--- ---- admin-created organizations get time zone, currency and country (idioma, migration 9830) ----
+-- ---- organizations created by admin or agency get time zone, currency and country (idioma, migration 9830) ----
+-- Only for the two creation functions below, on the organization they have just inserted.
+-- An absent or empty key keeps the column default; the values are the ones the routes accept.
+create or replace function public.fn_apply_new_organization_region(p_org uuid, p_region jsonb)
+returns void language plpgsql set search_path = public, pg_temp as $$
+declare
+  v_timezone text := nullif(p_region->>'timezone', '');
+  v_currency text := nullif(p_region->>'currency', '');
+  v_country text := nullif(p_region->>'country', '');
+begin
+  if (v_timezone is not null and not exists (select 1 from pg_timezone_names where name = v_timezone))
+    or v_currency not in ('AOA', 'BRL', 'EUR', 'MXN', 'PEN', 'USD')
+    or v_country not in ('BR', 'PT', 'XX') then
+    raise exception 'regiao_invalida' using errcode = '22023';
+  end if;
+  update public.organizations set
+    timezone = coalesce(v_timezone, timezone),
+    currency = coalesce(v_currency, currency),
+    country = coalesce(v_country, country)
+  where id = p_org and coalesce(v_timezone, v_currency, v_country) is not null;
+end $$;
+revoke all on function public.fn_apply_new_organization_region(uuid,jsonb) from public,anon,authenticated;
 create or replace function public.fn_platform_create_tenant_with_owner(
   p_actor uuid, p_key uuid, p_request jsonb, p_hash text
 ) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
@@ -104724,13 +104745,8 @@ begin
       p_actor,
       coalesce(nullif(p_request->>'locale', ''), 'en'))
     returning * into org;
-  -- 9830: what sign-up stores besides the language; a key the request omits keeps the column default.
-  update public.organizations set
-    timezone = coalesce(nullif(p_request->>'timezone',''), timezone),
-    currency = coalesce(nullif(p_request->>'currency',''), currency),
-    country = coalesce(nullif(p_request->>'country',''), country)
-  where id = org.id
-  returning * into org;
+  -- 9830: what sign-up stores besides the language.
+  perform public.fn_apply_new_organization_region(org.id, p_request);
   insert into public.user_organizations(organization_id, user_id, role, accepted_at, interface_settings, provisional_until_handover)
     values (org.id, p_actor, 'admin', now(),
       case when dono_e_outra_pessoa
@@ -104758,6 +104774,189 @@ begin
 end $$;
 revoke all on function public.fn_platform_create_tenant_with_owner(uuid,uuid,jsonb,text) from public,anon,authenticated;
 grant execute on function public.fn_platform_create_tenant_with_owner(uuid,uuid,jsonb,text) to service_role;
+-- The four-argument call keeps its signature and body: reapplying an older baseline (rollback)
+-- must not leave two signatures behind, which PostgREST answers with 300.
+create or replace function public.fn_agencia_criar_cliente(p_agencia uuid,p_chave uuid,p_nome text,p_slug text)
+returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
+declare v_id uuid; v_recibo public.agencia_criacoes; v_pedido jsonb;
+begin
+ -- Mesma ordem de lock da hierarquia; habilitação, cota e criação se serializam.
+ perform pg_advisory_xact_lock(739021,1);
+ perform 1 from agencia_configuracoes where organization_id=p_agencia for update;
+ if not exists(select 1 from auth.sessions where id=nullif(auth.jwt()->>'session_id','')::uuid
+ and user_id=auth.uid() and (not_after is null or not_after>now())) then
+ raise exception 'agencia_sessao_invalida' using errcode='42501'; end if;
+ if not public.fn_agencia_pode_gerir(p_agencia) then raise exception 'agencia_acesso_negado' using errcode='42501'; end if;
+ if p_chave is null or p_nome is null or length(btrim(p_nome)) not between 2 and 120
+ or p_slug is null or length(p_slug) not between 2 and 40 or p_slug !~ '^[a-z0-9-]+$' then
+ raise exception 'agencia_cadastro_invalido' using errcode='22023'; end if;
+ if exists(select 1 from auth.mfa_factors where user_id=auth.uid() and status='verified')
+ and coalesce(auth.jwt()->>'aal','aal1')<>'aal2' then raise exception 'mfa_required' using errcode='42501'; end if;
+ v_pedido:=jsonb_build_object('display_name',btrim(p_nome),'slug',p_slug);
+ select * into v_recibo from agencia_criacoes where organization_id=p_agencia and actor_user_id=auth.uid() and chave=p_chave;
+ if found then
+ if v_recibo.pedido<>v_pedido then raise exception 'agencia_chave_divergente' using errcode='PT409'; end if;
+ return jsonb_build_object('id',v_recibo.cliente_id,'created',false);
+ end if;
+ -- Só a plataforma autoriza clientes inclusos no acordo comercial da agência.
+ if public.fn_cobranca_ligada() and not (select clientes_inclusos from agencia_configuracoes where organization_id=p_agencia) then raise exception 'agencia_cobranca_exige_plataforma' using errcode='PT409'; end if;
+ insert into organizations(display_name,legal_name,slug,status,settings,created_by)
+ values(btrim(p_nome),btrim(p_nome),p_slug,'active','{}'::jsonb,null) returning id into v_id;
+ -- Evita o trial do cadastro público: o acordo da agência já autorizou a inclusão.
+ -- Ator real preservado antes de concluir a mesma transação.
+ update organizations set created_by=auth.uid() where id=v_id;
+ insert into agencia_clientes(organization_id,agencia_id) values(v_id,p_agencia);
+ insert into agencia_criacoes values(p_agencia,auth.uid(),p_chave,v_pedido,v_id);
+ return jsonb_build_object('id',v_id,'created',true);
+end; $$;
+revoke all on function public.fn_agencia_criar_cliente(uuid,uuid,text,text) from public,anon;
+grant execute on function public.fn_agencia_criar_cliente(uuid,uuid,text,text) to authenticated;
+-- The application calls this one: agency language on insert, then the region.
+create or replace function public.fn_agencia_criar_cliente_regiao(p_agencia uuid,p_chave uuid,p_nome text,p_slug text,p_regiao jsonb default '{}'::jsonb)
+returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
+declare v_id uuid; v_recibo public.agencia_criacoes; v_pedido jsonb;
+begin
+ -- Mesma ordem de lock da hierarquia; habilitação, cota e criação se serializam.
+ perform pg_advisory_xact_lock(739021,1);
+ perform 1 from agencia_configuracoes where organization_id=p_agencia for update;
+ if not exists(select 1 from auth.sessions where id=nullif(auth.jwt()->>'session_id','')::uuid
+ and user_id=auth.uid() and (not_after is null or not_after>now())) then
+ raise exception 'agencia_sessao_invalida' using errcode='42501'; end if;
+ if not public.fn_agencia_pode_gerir(p_agencia) then raise exception 'agencia_acesso_negado' using errcode='42501'; end if;
+ if p_chave is null or p_nome is null or length(btrim(p_nome)) not between 2 and 120
+ or p_slug is null or length(p_slug) not between 2 and 40 or p_slug !~ '^[a-z0-9-]+$' then
+ raise exception 'agencia_cadastro_invalido' using errcode='22023'; end if;
+ if exists(select 1 from auth.mfa_factors where user_id=auth.uid() and status='verified')
+ and coalesce(auth.jwt()->>'aal','aal1')<>'aal2' then raise exception 'mfa_required' using errcode='42501'; end if;
+ v_pedido:=jsonb_build_object('display_name',btrim(p_nome),'slug',p_slug);
+ select * into v_recibo from agencia_criacoes where organization_id=p_agencia and actor_user_id=auth.uid() and chave=p_chave;
+ if found then
+ if v_recibo.pedido<>v_pedido then raise exception 'agencia_chave_divergente' using errcode='PT409'; end if;
+ return jsonb_build_object('id',v_recibo.cliente_id,'created',false);
+ end if;
+ -- Só a plataforma autoriza clientes inclusos no acordo comercial da agência.
+ if public.fn_cobranca_ligada() and not (select clientes_inclusos from agencia_configuracoes where organization_id=p_agencia) then raise exception 'agencia_cobranca_exige_plataforma' using errcode='PT409'; end if;
+ -- A client is born in the agency's language; the pipeline is seeded on this insert.
+ insert into organizations(display_name,legal_name,slug,status,settings,created_by,locale)
+ select btrim(p_nome),btrim(p_nome),p_slug,'active','{}'::jsonb,null,a.locale
+ from organizations a where a.id=p_agencia returning id into v_id;
+ -- Evita o trial do cadastro público: o acordo da agência já autorizou a inclusão.
+ -- Ator real preservado antes de concluir a mesma transação.
+ update organizations set created_by=auth.uid() where id=v_id;
+ perform fn_apply_new_organization_region(v_id,p_regiao);
+ insert into agencia_clientes(organization_id,agencia_id) values(v_id,p_agencia);
+ insert into agencia_criacoes values(p_agencia,auth.uid(),p_chave,v_pedido,v_id);
+ return jsonb_build_object('id',v_id,'created',true);
+end; $$;
+revoke all on function public.fn_agencia_criar_cliente_regiao(uuid,uuid,text,text,jsonb) from public,anon;
+grant execute on function public.fn_agencia_criar_cliente_regiao(uuid,uuid,text,text,jsonb) to authenticated;
+
+-- ---- companies whose region nobody chose yet (idioma, migration 9833) ----
+-- Existing companies get `false`: they are never touched. Only rows inserted from now on start
+-- undecided, and the first write of the region, even with the same value, ends it.
+alter table public.organizations add column if not exists region_undecided boolean not null default false;
+alter table public.organizations alter column region_undecided set default true;
+
+create or replace function public.fn_organization_region_chosen()
+returns trigger language plpgsql set search_path = public, pg_temp as $$
+begin
+  new.region_undecided := false;
+  return new;
+end $$;
+revoke all on function public.fn_organization_region_chosen() from public,anon,authenticated;
+drop trigger if exists trg_organization_region_chosen on public.organizations;
+create trigger trg_organization_region_chosen before update of timezone, currency, country
+  on public.organizations for each row execute function public.fn_organization_region_chosen();
+
+-- ---- first onboarding step writes the whole region, or nothing (idioma, migration 9835) ----
+-- `region_undecided` tells who set the region: true = guessed at birth or written by the first
+-- step (open), false = chosen, or older than the mark. Every write of the region ends it (trigger),
+-- so the two functions below, which are not a choice, put it back.
+
+-- A guess stays open; only a region the administrator typed (`region_chosen`) is a choice.
+create or replace function public.fn_apply_new_organization_region(p_org uuid, p_region jsonb)
+returns void language plpgsql set search_path = public, pg_temp as $$
+declare
+  v_timezone text := nullif(p_region->>'timezone', '');
+  v_currency text := nullif(p_region->>'currency', '');
+  v_country text := nullif(p_region->>'country', '');
+begin
+  if (v_timezone is not null and not exists (select 1 from pg_timezone_names where name = v_timezone))
+    or v_currency not in ('AOA', 'BRL', 'EUR', 'MXN', 'PEN', 'USD')
+    or v_country not in ('BR', 'PT', 'XX') then
+    raise exception 'regiao_invalida' using errcode = '22023';
+  end if;
+  update public.organizations set
+    timezone = coalesce(v_timezone, timezone),
+    currency = coalesce(v_currency, currency),
+    country = coalesce(v_country, country)
+  where id = p_org and coalesce(v_timezone, v_currency, v_country) is not null;
+  if (p_region->>'region_chosen') is distinct from 'true' then
+    update public.organizations set region_undecided = true where id = p_org;
+  end if;
+end $$;
+revoke all on function public.fn_apply_new_organization_region(uuid,jsonb) from public,anon,authenticated;
+
+-- Does the company keep anything with a price or a currency? Reads the catalog, so a new table
+-- counts by itself; the exceptions are what the installation spends or charges, not its prices.
+create or replace function public.fn_organization_has_prices(p_org uuid)
+returns boolean language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_table record;
+  v_found boolean;
+begin
+  for v_table in
+    select c.oid::regclass as name, string_agg(quote_ident(a.attname), ',') as columns
+      from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+     where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
+       and a.attname ~ '(^|_)(cents|currency|moeda)$'
+       and exists (select 1 from pg_attribute o
+         where o.attrelid = c.oid and o.attname = 'organization_id' and not o.attisdropped)
+       and c.relname not in ('agent_turn_traces', 'ai_agent_runs', 'ai_agent_versions', 'ai_budgets',
+         'ai_invocations', 'cobranca_assinaturas', 'jev_router_decisions', 'llm_calls')
+     group by c.oid
+  loop
+    execute format('select exists (select 1 from %s where organization_id = $1 and num_nonnulls(%s) > 0)',
+      v_table.name, v_table.columns) into v_found using p_org;
+    if v_found then return true; end if;
+  end loop;
+  -- Amounts kept without a column of their own.
+  return exists (select 1 from public.crm_metas where organization_id = p_org and indicador = 'valor_vendido')
+    or exists (select 1 from public.promise_table_versions where organization_id = p_org and values ? 'minPriceCents')
+    or exists (select 1
+         from public.crm_pipelines p
+         cross join lateral jsonb_array_elements(
+           case when jsonb_typeof(p.settings->'fields') = 'array' then p.settings->'fields' else '[]'::jsonb end) f
+         join public.contacts c on c.organization_id = p_org and c.custom_fields ? (f->>'key')
+        where p.organization_id = p_org and f->>'type' = 'currency');
+end $$;
+revoke all on function public.fn_organization_has_prices(uuid) from public,anon,authenticated;
+
+-- The first onboarding step. Answers the zone the company is left with: another one than the one
+-- asked means the region was kept as it was; null, that the company already finished the wizard.
+-- FOR UPDATE waits for a choice in Settings and for any row being inserted for this company.
+create or replace function public.fn_set_region_from_first_step(
+  p_org uuid, p_timezone text, p_currency text default null, p_country text default null
+) returns text language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_org public.organizations%rowtype;
+begin
+  select * into v_org from public.organizations where id = p_org and onboarded_at is null for update;
+  if not found then return null; end if;
+  if not v_org.region_undecided or public.fn_organization_has_prices(p_org) then
+    return v_org.timezone;
+  end if;
+  -- No currency = the zone names no place (UTC): there is no country to follow.
+  update public.organizations set
+    timezone = p_timezone,
+    currency = coalesce(p_currency, currency),
+    country = case when p_currency is null then country else p_country end
+  where id = p_org;
+  update public.organizations set region_undecided = true where id = p_org;
+  return p_timezone;
+end $$;
+revoke all on function public.fn_set_region_from_first_step(uuid,text,text,text) from public,anon,authenticated;
+grant execute on function public.fn_set_region_from_first_step(uuid,text,text,text) to service_role;
 
 -- ---- junction: fn_proteger_modulo_provisionado (migration 9831) ----
 -- Mirror of supabase/migrations/20261223130000_9831_one_door_closes_every_table.sql.

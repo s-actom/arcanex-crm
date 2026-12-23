@@ -131,7 +131,12 @@ function clienteFalso() {
     };
     return b;
   };
-  return { from: abrir } as never;
+  // `fn_set_region_from_first_step`: the zone it wrote, or null once the wizard is finished.
+  const rpc = async (_nome: string, args: { p_timezone: string }) => ({
+    data: linha.onboarded_at === null ? args.p_timezone : null,
+    error: null,
+  });
+  return { from: abrir, rpc } as never;
 }
 
 /**
@@ -202,7 +207,7 @@ describe("patchOnboardingState: organização já configurada não é regravada"
     const erro = await patchOnboardingState(
       ORG,
       { welcome: { accepted_at: "2026-02-02T00:00:00.000Z", timezone: "America/Sao_Paulo", display_name: "Clínica Nova" } },
-      { display_name: "Clínica Nova", timezone: "America/Sao_Paulo" },
+      { display_name: "Clínica Nova" },
       { soNoWizard: true },
     ).then(
       () => null,
@@ -224,7 +229,7 @@ describe("patchOnboardingState: organização já configurada não é regravada"
     await patchOnboardingState(
       ORG,
       { welcome: { accepted_at: "2026-02-02T00:00:00.000Z", timezone: "America/Sao_Paulo", display_name: "Clínica Nova" } },
-      { display_name: "Clínica Nova", timezone: "America/Sao_Paulo" },
+      { display_name: "Clínica Nova" },
       { soNoWizard: true },
     );
 

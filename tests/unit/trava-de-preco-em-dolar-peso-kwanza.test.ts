@@ -62,6 +62,12 @@ describe("na organização em dólar", () => {
     expect(veta(texto, "USD", 3900)).toBe(false);
   });
 
+  it("thousands written with a point are thousands, and an unreadable price vetoes", () => {
+    expect(precos("Te lo dejo en $15.000", "USD")).toEqual(["USD:1500000"]);
+    expect(extractPromises("Te lo dejo en $1.5000", "USD")).toEqual([{ kind: "unreadable", value: 0 }]);
+    expect(veta("Te lo dejo en $1.5000", "USD", 100)).toBe(true);
+  });
+
   it("o R$ do real e o MX$ do peso não viram dólar", () => {
     expect(precos("Lá no Brasil sai R$ 1.", "USD")).toEqual(["BRL:100"]);
     expect(precos("Lá no Brasil sai R$5.", "USD")).toEqual(["BRL:500"]);

@@ -17,6 +17,7 @@
  *
  * Roda com: pnpm vitest run tests/unit/mcp-externo-monta-pela-escolha.test.ts
  */
+import { FERRAMENTA_EXTERNA } from "@/lib/mcp/servidor-externo/leitura-remota";
 import { describe, expect, it, vi } from "vitest";
 
 // A auditoria só atrapalharia o arranjo (o recuso é devolvido ao modelo).
@@ -115,6 +116,12 @@ describe("o turno monta as ferramentas que o editor marcou (#3586)", () => {
     }
     // As do catálogo continuam montadas: remota SOMA, nunca substitui.
     for (const id of CATALOGO) expect(Object.keys(comRemotas)).toContain(id);
+  });
+
+  it("every tool of the organization's external server carries the third-party mark", () => {
+    const tools = montar({ toolIds: [...CATALOGO, ...TRES_MARCADAS], comServidor: true });
+    for (const { name } of FERRAMENTAS) expect(FERRAMENTA_EXTERNA in tools[name]!, name).toBe(true);
+    for (const id of CATALOGO) expect(FERRAMENTA_EXTERNA in tools[id]!, id).toBe(false);
   });
 
   it("desmarcar UMA derruba uma só: duas escolhas = duas ferramentas a mais", () => {

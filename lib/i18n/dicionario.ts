@@ -9413,7 +9413,7 @@ export const DICIONARIO: Traducoes = {
   "Ligar os": { es: "Activar los" },
   "do filtro": { es: "del filtro" },
   "Ligar todos mesmo assim": { es: "Activar todos de todos modos" },
-  Ligando: { es: "Activando" },
+  Ligando: { es: "Llamando" },
   "Não foi possível ligar todos os grupos.": {
     es: "No se pudieron activar todos los grupos.",
   },
@@ -10417,7 +10417,7 @@ export const DICIONARIO: Traducoes = {
     es: "He leído el aviso de arriba y acepto el riesgo de que WhatsApp bloquee esta cuenta.",
   },
   "Ligar chamada de voz": { es: "Activar llamadas de voz" },
-  "Ligando…": { es: "Activando…" },
+  "Ligando…": { es: "Llamando…" },
   // Mensagens que as rotas de voz devolvem traduzidas (`traduzir(..., idioma)`).
   "Chamada de voz ligada.": { es: "Llamadas de voz activadas." },
   "Chamada de voz desligada.": { es: "Llamadas de voz desactivadas." },
@@ -13413,6 +13413,9 @@ export const DICIONARIO: Traducoes = {
   "Informe o valor.": { es: "Indica el valor." },
   "Valor atualizado.": { es: "Valor actualizado." },
   "Valor inválido": { es: "Valor inválido" },
+  "Não deu para ler este valor. Escreva assim: {exemplo}": {
+    es: "No se pudo leer este importe. Escríbelo así: {exemplo}",
+  },
   // O VALOR RECORRENTE do negócio (#3602): setup + mensalidade no mesmo card.
   // "sem prazo" é o estado de omitir a duração — não é 12 meses, é contrato
   // aberto, e o texto tem de dizer isso sem parecer erro.
@@ -20024,6 +20027,18 @@ export const DICIONARIO: Traducoes = {
   "foi criada antes e depois apagada": { es: "fue creada antes y luego eliminada" },
   "não deu para criar": { es: "no se pudo crear" },
   "Ativando…": { es: "Activando…" },
+  "Madeira (Portugal)": { es: "Madeira (Portugal)" },
+  "Açores (Portugal)": { es: "Azores (Portugal)" },
+  "Paris (França)": { es: "París (Francia)" },
+  "Londres (Reino Unido)": { es: "Londres (Reino Unido)" },
+  "Madeira": { es: "Madeira" },
+  "Açores": { es: "Azores" },
+  "Paris": { es: "París" },
+  "Londres": { es: "Londres" },
+  "Luanda": { es: "Luanda" },
+  "A empresa já trabalha com preços ou com uma região escolhida, por isso o fuso ficou como estava. Mude-o em Configurações › Empresa.": { es: "La empresa ya trabaja con precios o con una región elegida, por eso la zona horaria quedó como estaba. Cámbiala en Configuración › Empresa." },
+  "Associando…": { es: "Asociando…" },
+  "Ativando": { es: "Activando" },
   "Ativar jornada": { es: "Activar recorrido" },
   "Só quem administra a empresa pode ativar uma jornada.": {
     es: "Solo quien administra la empresa puede activar un recorrido.",

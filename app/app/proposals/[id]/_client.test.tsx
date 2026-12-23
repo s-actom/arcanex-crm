@@ -156,7 +156,7 @@ describe("ProposalEditorClient — drift de preço do catálogo (N4)", () => {
     render(<ProposalEditorClient id="p1" podeEditar={true} />);
     fireEvent.click(await screen.findByRole("button", { name: /atualizar preços/i }));
     // 6000/100 = 60 no input de preço (desabilitado para item de catálogo, mas exibe o valor).
-    expect(screen.getByDisplayValue("60")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("60.00")).toBeInTheDocument();
     // local: não chamou PATCH sozinho.
     expect(vi.mocked(apiClient.patch)).not.toHaveBeenCalled();
   });
@@ -543,7 +543,8 @@ describe("ProposalEditorClient — margem bruta (só no editor)", () => {
     responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, itens: [deCatalogo] } });
     render(<ProposalEditorClient id="p1" podeEditar={true} podeVerMargem={true} />);
     const linha = (await screen.findByDisplayValue("Licença")).closest("tr")!;
-    const [, , desconto] = within(linha).getAllByRole("spinbutton");
+    // Description, price, discount: the amounts are text, so that "15.000" is read as written.
+    const [, , desconto] = within(linha).getAllByRole("textbox");
     fireEvent.change(desconto!, { target: { value: "50" } });
     expect(screen.getByTestId("margem-da-proposta")).toHaveTextContent(/30,00 · 20,0%/);
   });

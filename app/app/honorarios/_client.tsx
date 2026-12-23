@@ -13,7 +13,10 @@ import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { Paginacao } from "@/components/ui/paginacao";
 import { Button } from "@/components/ui/button";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
+import { LeituraDoValor } from "@/components/feedback/LeituraDoValor";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
@@ -162,6 +165,7 @@ function FormularioDeContrato({
   onCriar: (corpo: Record<string, unknown>) => void;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const [leadId, setLeadId] = useState("");
   const [modelo, setModelo] = useState<Modelo>("fixo");
   const [valorFixo, setValorFixo] = useState("");
@@ -170,7 +174,7 @@ function FormularioDeContrato({
 
   const precisaFixo = modelo === "fixo" || modelo === "misto";
   const precisaExito = modelo === "exito" || modelo === "misto";
-  const valorFixoCents = valorFixo ? Math.round(Number(valorFixo.replace(",", ".")) * 100) : null;
+  const valorFixoCents = lerCampoDeMoeda(valorFixo, "BRL", idioma);
   const percentualExito = percentual ? Number(percentual.replace(",", ".")) : null;
 
   const pode =
@@ -222,6 +226,7 @@ function FormularioDeContrato({
             onChange={(e) => setValorFixo(e.target.value)}
             className="w-28 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
           />
+          <LeituraDoValor texto={valorFixo} moeda="BRL" />
         </label>
       ) : null}
 

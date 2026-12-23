@@ -10,7 +10,10 @@ import {
   formatValorDoNegocio,
   somaPorMoeda,
   formatSomaPorMoeda,
+  lerPrecoSolto,
+  exemploDeValor,
 } from "./money";
+import { IDIOMAS, type Idioma } from "./i18n/idiomas";
 
 describe("parseReaisToCents", () => {
   it("lê ponto como decimal quando o grupo final não é de milhar", () => {
@@ -84,20 +87,17 @@ describe("parseReaisToCents — o separador vem da MOEDA da organização (#3331
    * de ser o formulário.
    */
   it("⭐ a mesma string muda de leitura conforme a moeda", () => {
-    expect(parseReaisToCents("1.300", "BRL")).toBe(130000);
-    expect(parseReaisToCents("1.300", "USD")).toBe(130);
+    expect(parseReaisToCents("1,300", "BRL")).toBeNull();
     expect(parseReaisToCents("1,300", "USD")).toBe(130000);
   });
 
   /**
    * Euro entra pelo mesmo caminho, e não por uma tabela nova: em pt-PT o
-   * milhar é espaço (que o parser já descarta) e o decimal é vírgula, então o
-   * ponto sobra sem papel declarado e cai na régua de três dígitos — que é
-   * exatamente a leitura de antes. Cobre o ramo "sinal que a moeda não usa".
+   * milhar é espaço, e quem usa espaço também lê o ponto como milhar.
    */
-  it("euro (pt-PT): o ponto também é milhar, e a vírgula é decimal", () => {
+  it("euro (pt-PT): o ponto também é milhar, e a vírgula com três casas é recusada", () => {
     expect(parseReaisToCents("1.300", "EUR")).toBe(130000);
-    expect(parseReaisToCents("1,300", "EUR")).toBe(130);
+    expect(parseReaisToCents("1,300", "EUR")).toBeNull();
   });
 
   /**
@@ -113,17 +113,15 @@ describe("parseReaisToCents — o separador vem da MOEDA da organização (#3331
    *
    * O que NÃO fica resolvido, de propósito: se a pessoa queria dizer 130
    * dólares e digitou a vírgula por hábito, o parser não adivinha — o eco
-   * embaixo do campo (`EcoDoValor`) escreve `= $1.30` antes de salvar, que é
-   * onde esse engano aparece; e `130` ou `1.30` saem certos. O parser também
-   * não recusa o texto: devolver `null` transformaria uma leitura duvidosa em
-   * campo inválido, e "Valor inválido" não ensina qual dos dois números era.
+   * embaixo do campo (`LeituraDoValor`) escreve o valor entendido antes de
+   * salvar, que é onde esse engano aparece; e `130` ou `1.30` saem certos.
    */
   it("⭐ ambiguidade declarada: '1,30' em dólar é decimal (e o eco mostra isso)", () => {
     expect(parseReaisToCents("1,30", "USD")).toBe(130);
-    // No real nada muda: três casas depois da vírgula não existem em real, e a
-    // vírgula é o decimal da moeda — "1,300" segue sendo um e trinta.
     expect(parseReaisToCents("1,30", "BRL")).toBe(130);
-    expect(parseReaisToCents("1,300", "BRL")).toBe(130);
+    // Três casas não existem em real: ou é milhar em inglês, ou é engano. Era lido
+    // como um e trinta em silêncio; agora é recusado com mensagem.
+    expect(parseReaisToCents("1,300", "BRL")).toBeNull();
   });
 
   it("sem moeda, a régua é a de sempre (o padrão é o real)", () => {
@@ -144,6 +142,76 @@ describe("parseReaisToCents — o separador vem da MOEDA da organização (#3331
     expect(() => parseReaisToCents("1.300", "BR")).not.toThrow();
     expect(parseReaisToCents("1.300", "BR")).toBe(130000);
     expect(parseReaisToCents("1.300", "")).toBe(130000);
+  });
+});
+
+/**
+ * H5 — "15.000" may never be recorded as 15.00, whoever writes it and in whatever currency.
+ * The writer's language decides the sign, and the currency's own convention counts too: a
+ * Mexican writer uses Spanish, whose generic convention is Spain's, and groups with a comma.
+ */
+describe("parseReaisToCents — the writer's language", () => {
+  const EVERY = IDIOMAS.flatMap((idioma) => MOEDAS_SERVIDAS.map((moeda) => [idioma, moeda] as const));
+  const COMMA_LANGUAGES: readonly Idioma[] = ["en", "zh-CN"];
+  const COMMA_CURRENCIES: readonly string[] = ["USD", "MXN", "PEN"];
+
+  it.each(EVERY)("%s in %s: what no convention reads in two ways", (idioma, moeda) => {
+    const read = (text: string) => parseReaisToCents(text, moeda, idioma);
+    // Thousands with a space (three kinds) or with two signs; pasted values included.
+    for (const text of ["15000", "15 000", "15\u00a0000", "15\u202f000", "15.000,00", "15,000.00", " 15 000,00 "])
+      expect([text, read(text)]).toEqual([text, 1500000]);
+    for (const text of ["1.234.567", "1,234,567", "1 234 567", "1.234.567,00", "1,234,567.00"])
+      expect([text, read(text)]).toEqual([text, 123456700]);
+    for (const text of ["249,90", "249.90"]) expect([text, read(text)]).toEqual([text, 24990]);
+    for (const text of ["1,5", "1.5"]) expect([text, read(text)]).toEqual([text, 150]);
+    // What the form itself writes when it opens.
+    for (const cents of [1, 90, 150, 24990, 1500000]) expect(read((cents / 100).toFixed(2))).toBe(cents);
+    // The example shown to whoever was refused is itself accepted.
+    expect(read(exemploDeValor(idioma))).toBe(1500000);
+  });
+
+  it.each(EVERY)("%s in %s: one sign and three digits are thousands or refused, never 15.00", (idioma, moeda) => {
+    const comma = COMMA_LANGUAGES.includes(idioma) || COMMA_CURRENCIES.includes(moeda);
+    const point = !COMMA_LANGUAGES.includes(idioma) || !COMMA_CURRENCIES.includes(moeda);
+    expect(parseReaisToCents("15,000", moeda, idioma)).toBe(comma ? 1500000 : null);
+    expect(parseReaisToCents("15.000", moeda, idioma)).toBe(point ? 1500000 : null);
+  });
+
+  it.each(EVERY)("%s in %s: what is malformed is refused, never guessed", (idioma, moeda) => {
+    for (const text of ["", ".", ",", "abc", "15k", "-15", "15.00.0", "1.5000", "1,5000", "1500.000", "0.500", "0,500", "1.23.456", "1 5000", "1.234.5", "1,234.567"])
+      expect([text, parseReaisToCents(text, moeda, idioma)]).toEqual([text, null]);
+  });
+
+  it("without a known writer, three digits are thousands with either sign", () => {
+    expect(["15.000", "15,000", "15.000,50", "249.90", "15.00.0"].map(lerPrecoSolto)).toEqual([1500000, 1500000, 1500050, 24990, null]);
+  });
+
+  // The currency of every company that exists today: the same cents as before the change.
+  it("what was recorded right in reais is recorded the same", () => {
+    for (const idioma of [undefined, ...IDIOMAS]) {
+      const read = (text: string) => parseReaisToCents(text, "BRL", idioma);
+      expect(["15000", "15.000,00", "15,5", "15,50", "15.50", "0,99", ",99", "15,", "1.234,56", "1,234.56", "1.234.567,89"].map(read))
+        .toEqual([1500000, 1500000, 1550, 1550, 1550, 99, 99, 1500, 123456, 123456, 123456789]);
+      expect(read("15.000")).toBe(1500000);
+    }
+  });
+});
+
+describe("the dollar sign follows the reader", () => {
+  const plain = (text: string) => text.replace(/[\u00a0\u202f]/g, " ");
+
+  it("« $ » in English, « US$ » in every other language and when the reader is not known", () => {
+    for (const idioma of [undefined, ...IDIOMAS]) {
+      const sign = idioma === "en" ? "$" : "US$";
+      expect(simboloDaMoeda("USD", idioma)).toBe(sign);
+      expect(formatCents(1500050, "USD", idioma)).toBe(`${sign}15,000.50`);
+      expect(formatValorDoNegocio(1500050, "USD", { idioma, semCentavos: true })).toBe(`${sign}15,001`);
+    }
+  });
+
+  it("no other currency changes with the reader", () => {
+    for (const moeda of MOEDAS_SERVIDAS.filter((m) => m !== "USD"))
+      for (const idioma of IDIOMAS) expect(plain(formatCents(1500050, moeda, idioma))).toBe(plain(formatCents(1500050, moeda)));
   });
 });
 
@@ -175,7 +243,8 @@ describe("formatCents", () => {
   it("formata cada moeda na convenção de quem a usa", () => {
     expect(semNbsp(formatCents(24990, "BRL"))).toBe("R$ 249,90");
     expect(semNbsp(formatCents(24990, "MXN"))).toBe("$249.90");
-    expect(semNbsp(formatCents(24990, "USD"))).toBe("$249.90");
+    expect(semNbsp(formatCents(24990, "USD"))).toBe("US$249.90");
+    expect(semNbsp(formatCents(24990, "USD", "en"))).toBe("$249.90");
     // Kwanza: símbolo DEPOIS do número e vírgula decimal, que é a convenção de
     // Angola — `formatadorDa` maximiza `und-AO` para `pt-AO` e é o ICU que
     // decide, não uma tabela nossa.
@@ -357,11 +426,11 @@ describe("formatSomaPorMoeda", () => {
       ["BRL", 10000],
     ]);
     expect(semNbsp(formatSomaPorMoeda(soma, formatCents, { primeira: "USD" }))).toBe(
-      "$100.00 + R$ 100,00 + 100,00 €",
+      "US$100.00 + R$ 100,00 + 100,00 €",
     );
     // `primeira` fora da soma é ignorada — não inventa uma parcela zerada.
     expect(semNbsp(formatSomaPorMoeda(soma, formatCents, { primeira: "MXN" }))).toBe(
-      "R$ 100,00 + 100,00 € + $100.00",
+      "R$ 100,00 + 100,00 € + US$100.00",
     );
   });
 
@@ -370,9 +439,12 @@ describe("formatSomaPorMoeda", () => {
       ["MXN", 150000],
       ["USD", 10000],
     ]);
-    expect(semNbsp(formatSomaPorMoeda(pesoEDolar, formatCents))).toBe(
+    const emIngles = (cents: number, moeda: string) => formatCents(cents, moeda, "en");
+    expect(semNbsp(formatSomaPorMoeda(pesoEDolar, emIngles, { idioma: "en" }))).toBe(
       "$1,500.00 MXN + $100.00 USD",
     );
+    // Fora do inglês o dólar é « US$ », e os dois já se distinguem.
+    expect(semNbsp(formatSomaPorMoeda(pesoEDolar, formatCents))).toBe("$1,500.00 + US$100.00");
 
     const realEEuro = new Map([
       ["BRL", 10000],

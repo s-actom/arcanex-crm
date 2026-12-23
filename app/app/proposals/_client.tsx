@@ -7,6 +7,7 @@ import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { Paginacao } from "@/components/ui/paginacao";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { apiClient } from "@/lib/api/client";
 import type { ApiSuccess } from "@/lib/api/wrappers";
 import { formatCents } from "@/lib/money";
@@ -36,6 +37,7 @@ function ordenarParaRevisao(lista: PropostaResumo[]): PropostaResumo[] {
 
 export function ProposalsClient({ podeCriar }: { podeCriar: boolean }) {
   const t = useT();
+  const idioma = useIdioma();
   const statusLabels: Record<ProposalStatus, string> = {
     rascunho: t("Rascunho"),
     enviando: t("Enviando"),
@@ -227,7 +229,7 @@ export function ProposalsClient({ podeCriar }: { podeCriar: boolean }) {
                       )}
                     </td>
                     <td className="p-3 text-right whitespace-nowrap tabular-nums max-md:p-0 max-md:text-xs">
-                      {formatCents(p.total_cents, p.moeda)}
+                      {formatCents(p.total_cents, p.moeda, idioma)}
                     </td>
                   </tr>
                 ))}

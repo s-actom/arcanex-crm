@@ -5,6 +5,7 @@ import { PaginacaoPorCursor } from "@/components/ui/paginacao-por-cursor";
 import { useAssignableMembers } from "@/hooks/inbox/useAssignableMembers";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { useLeadsPaginados } from "@/hooks/kanban/useLeadsPaginados";
 import { atalhosDoFunil } from "@/lib/leads/atalhos-do-card";
 import type { LeadFilters } from "@/lib/kanban/filters";
@@ -81,6 +82,7 @@ const SEM_FILTRO: LeadFilters = {};
  */
 export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SEM_FILTRO }: Props) {
   const t = useT();
+  const idioma = useIdioma();
   const tag = useTagDeIdioma();
   const { data: members } = useAssignableMembers(true);
   const ownerNames = useMemo(
@@ -143,7 +145,7 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SE
   const valorUnico = (l: Lead): string | null =>
     l.value_cents === null || l.value_cents === undefined
       ? null
-      : formatValorDoNegocio(l.value_cents, l.currency ?? "BRL", { semCentavos: true });
+      : formatValorDoNegocio(l.value_cents, l.currency ?? "BRL", { semCentavos: true, idioma });
 
   /**
    * A MENSALIDADE na MESMA célula (fatia 1 da #3602), em linha própria: a
@@ -154,6 +156,7 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SE
     rotuloDaRecorrencia(l.recurring_value_cents, l.recurring_period, l.currency ?? "BRL", {
       semCentavos: true,
       sufixo: t("/mês"),
+      idioma,
     });
 
   return (

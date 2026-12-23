@@ -1,4 +1,6 @@
-import { precoParaCentavos, type Produto } from "@/lib/schemas/produtos";
+import type { Idioma } from "@/lib/i18n/idiomas";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
+import type { Produto } from "@/lib/schemas/produtos";
 
 /**
  * EDITAR O PRODUTO PELA TELA — o texto de quem digita vira o corpo do PATCH.
@@ -17,7 +19,7 @@ import { precoParaCentavos, type Produto } from "@/lib/schemas/produtos";
  *     regravaria `updated_at` e geraria auditoria de mutação que não houve.
  *     Por isso o corpo é um DIFF contra a linha que está na tela — e a única
  *     coisa que não dá pra comparar é o preço em texto, que passa pela mesma
- *     régua fechada de sempre (`precoParaCentavos`).
+ *     régua fechada de sempre (`lerCampoDeMoeda`).
  *
  *  2. **`origem` manda.** Vocabulário de `origem` é ABERTO (sem CHECK no
  *     banco): "manual" e "planilha" são escritos por quem opera este CRM,
@@ -113,12 +115,13 @@ export function corpoDaEdicao(
   rascunho: RascunhoDaEdicao,
   produto: Produto,
   t: Tradutor,
+  idioma?: Idioma,
 ): ResultadoDaEdicao {
   // Preço e custo falham FECHADO, como na criação: texto que não dá pra ler é
   // erro com motivo, não um número chutado.
-  const preco = precoParaCentavos(rascunho.preco);
+  const preco = lerCampoDeMoeda(rascunho.preco, produto.moeda, idioma);
   if (preco === null) return { corpo: {}, erro: t("Preço inválido. Escreva assim: 5.499,00") };
-  const custo = rascunho.custo.trim() === "" ? null : precoParaCentavos(rascunho.custo);
+  const custo = rascunho.custo.trim() === "" ? null : lerCampoDeMoeda(rascunho.custo, produto.moeda, idioma);
   if (rascunho.custo.trim() !== "" && custo === null) {
     return { corpo: {}, erro: t("Custo inválido.") };
   }

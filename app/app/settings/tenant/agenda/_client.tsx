@@ -11,8 +11,11 @@ import { DiasBloqueados } from "@/components/agenda/DiasBloqueados";
 import { ConfiguracaoDoServico } from "@/components/agenda/ConfiguracaoDoServico";
 
 import { useMoedaDaOrgAtiva } from "@/hooks/auth/AuthProvider";
+import { useAvisoDeValor } from "@/components/feedback/LeituraDoValor";
 import { useT } from "@/hooks/i18n/useT";
-import { MOEDA_PADRAO, parseReaisToCents } from "@/lib/money";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
+import { MOEDA_PADRAO } from "@/lib/money";
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -531,6 +534,8 @@ export function TiposDeAgendamentoClient({
   podeMudarMeetAberto: boolean;
 }) {
   const t = useT();
+  const idioma = useIdioma();
+  const avisoDeValor = useAvisoDeValor();
   const router = useRouter();
   // A moeda da organização é a régua do preço padrão digitado aqui (#3367).
   // O leitor de sessão devolve a MESMA coluna que `moedaDaOrganizacao` lê no
@@ -872,6 +877,14 @@ export function TiposDeAgendamentoClient({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   const dados = new FormData(e.currentTarget);
+                  // Vazio é uma ESCOLHA (voltar a digitar na hora), e por isso vira
+                  // `null`; o que não se consegue ler é recusado, e não apaga o preço.
+                  const precoDigitado = String(dados.get("default_price_cents") ?? "").trim();
+                  const precoPadrao = lerCampoDeMoeda(precoDigitado, moeda, idioma);
+                  if (precoDigitado !== "" && precoPadrao === null) {
+                    toast.error(avisoDeValor);
+                    return;
+                  }
                   const feito = await comErro(
                     () =>
                       apiClient.patch("/api/v1/agenda/tipos", {
@@ -898,18 +911,7 @@ export function TiposDeAgendamentoClient({
                           String(dados.get("default_owner_user_id") ?? "") || null,
                         // Caixa desmarcada não aparece no `FormData` — daí a
                         // comparação, e não um `Boolean(...)` do valor ausente.
-                        // Vazio é uma ESCOLHA (voltar a digitar na hora), e
-                        // por isso vira `null` em vez de sumir do corpo: omitir
-                        // deixaria o preço antigo gravado e a tela mentindo.
-                        default_price_cents: (() => {
-                          const bruto = String(dados.get("default_price_cents") ?? "").trim();
-                          if (bruto === "") return null;
-                          // Lido pela régua da moeda da organização (#3367): em
-                          // dólar `1,300` é mil e trezentos, e o preço sugerido
-                          // que a comanda recebe nasce no mesmo centavo.
-                          const cents = parseReaisToCents(bruto, moeda);
-                          return cents === null ? null : cents;
-                        })(),
+                        default_price_cents: precoPadrao,
                         reminder_enabled: dados.get("reminder_enabled") === "on",
                         // Vazio vira `null` para o tipo VOLTAR à frase de
                         // fábrica — o mesmo contrato de `reminder_body`. Se o

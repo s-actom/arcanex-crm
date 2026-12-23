@@ -44,7 +44,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { LeituraDoValor } from "@/components/feedback/LeituraDoValor";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import type { Idioma } from "@/lib/i18n/idiomas";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { useTeamMembers } from "@/hooks/team/useTeamMembers";
 import { apiClient } from "@/lib/api/client";
 import { janelaDoMes } from "@/lib/metas/periodo";
@@ -80,9 +84,9 @@ export interface MetaGravada {
 }
 
 /** "R$", "€"… — código que o `Intl` recusa vira o próprio código, sem derrubar a tela. */
-function simboloOuCodigo(moeda: string): string {
+function simboloOuCodigo(moeda: string, idioma: Idioma): string {
   try {
-    return simboloDaMoeda(moeda);
+    return simboloDaMoeda(moeda, idioma);
   } catch {
     return moeda;
   }
@@ -103,6 +107,7 @@ export function FormularioDaMeta({
   funis?: ReadonlyArray<{ id: string; name: string }>;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const equipe = useTeamMembers();
@@ -161,7 +166,7 @@ export function FormularioDaMeta({
     vendedorId !== null &&
     (recusados.has(vendedorId) ||
       (equipe.data !== undefined && !naEquipe.some((membro) => membro.user_id === vendedorId)));
-  const simbolo = simboloOuCodigo(moeda);
+  const simbolo = simboloOuCodigo(moeda, idioma);
 
   // Ao trocar mês, indicador ou dono, o campo mostra o que JÁ está gravado para
   // aquela combinação — em vez de obrigar a pessoa a lembrar o número antigo.
@@ -222,8 +227,11 @@ export function FormularioDaMeta({
     );
   }
 
-  const numero = indicador === "valor_vendido" ? Number(alvo.replace(",", ".")) : Number(alvo);
-  const alvoEmUnidade = Math.round(numero * (indicador === "valor_vendido" ? 100 : 1));
+  // `NaN` is what neither reading accepts, and `podeSalvar` refuses it.
+  const alvoEmUnidade =
+    indicador === "valor_vendido"
+      ? (lerCampoDeMoeda(alvo, moeda, idioma) ?? Number.NaN)
+      : Math.round(Number(alvo));
   const podeSalvar =
     /^\d{4}-\d{2}$/.test(periodo) &&
     alvo.trim() !== "" &&
@@ -404,16 +412,17 @@ export function FormularioDaMeta({
           </Label>
           <Input
             id="alvo"
-            type="number"
-            inputMode="decimal"
-            min={indicador === "valor_vendido" ? 0.01 : 1}
-            step={indicador === "valor_vendido" ? 0.01 : 1}
+            // A number input reads "15.000" as 15, in every language.
+            {...(indicador === "valor_vendido"
+              ? { type: "text", inputMode: "decimal" as const }
+              : { type: "number", min: 1, step: 1 })}
             value={alvo}
             onChange={(e) => setAlvo(e.target.value)}
             // Enquanto o mês não foi lido, o que a pessoa digitasse seria
             // trocado pelo número gravado quando a leitura chegasse.
             disabled={metasDoPeriodo === null}
           />
+          {indicador === "valor_vendido" && <LeituraDoValor texto={alvo} moeda={moeda} />}
           <p className="text-xs text-muted-foreground">
             {lendo
               ? t("Lendo as metas deste mês…")

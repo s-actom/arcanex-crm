@@ -6,7 +6,12 @@ const f = vi.hoisted(() => ({
   patch: vi.fn(),
   audit: vi.fn(),
   refresh: vi.fn(),
+  rpc: vi.fn(async (_name: string, args: { p_org: string; p_timezone: string }) => ({
+    data: args.p_timezone,
+    error: null,
+  })),
 }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc: f.rpc }) }));
 vi.mock("@/app/actions/onboarding/_shared", () => ({
   requireOnboardingCtx: f.context,
   patchOnboardingState: f.patch,
@@ -59,6 +64,7 @@ describe("welcome preserva organização e condição atômica do wizard", () =>
   it("pin do formulário é validado pelo contexto e só grava A em wizard", async () => {
     await expect(acceptWelcome(form())).rejects.toThrow("REDIRECT:/onboarding");
     expect(f.context).toHaveBeenCalledWith(A);
+    expect(f.rpc.mock.calls.map(([, args]) => args.p_org)).toEqual([A]);
     expect(f.patch).toHaveBeenCalledWith(
       A,
       expect.objectContaining({
@@ -67,7 +73,7 @@ describe("welcome preserva organização e condição atômica do wizard", () =>
           o_que_faz: "Serviços de teste",
         }),
       }),
-      { display_name: "Empresa A", timezone: "America/Sao_Paulo" },
+      { display_name: "Empresa A" },
       { soNoWizard: true },
     );
     expect(f.audit).toHaveBeenCalledWith(

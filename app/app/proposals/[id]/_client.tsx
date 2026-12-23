@@ -16,7 +16,9 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { CampoDeValor } from "@/components/feedback/LeituraDoValor";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import type { ApiSuccess } from "@/lib/api/wrappers";
@@ -168,6 +170,7 @@ export function ProposalEditorClient({
   podeVerMargem?: boolean;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const [proposta, setProposta] = useState<Proposta | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -667,37 +670,26 @@ export function ProposalEditorClient({
                     />
                   </td>
                   <td className="p-3">
-                    <input
-                      type="number"
+                    <CampoDeValor
                       className="w-full border rounded-md px-2 py-1 text-sm text-right disabled:bg-muted"
-                      value={it.preco_unitario_cents === null ? "" : it.preco_unitario_cents / 100}
+                      cents={it.preco_unitario_cents}
+                      moeda={proposta.moeda}
                       placeholder={t("A definir")}
                       disabled={!editavel || it.product_id !== null}
-                      onChange={(e) => {
-                        const texto = e.target.value;
-                        atualizarItem(idx, {
-                          preco_unitario_cents: texto === "" ? null : Math.round(Number(texto) * 100) || 0,
-                        });
-                      }}
-                      min="0"
-                      step="0.01"
+                      aoMudar={(cents) => atualizarItem(idx, { preco_unitario_cents: cents })}
                     />
                   </td>
                   <td className="p-3">
-                    <input
-                      type="number"
+                    <CampoDeValor
                       className="w-full border rounded-md px-2 py-1 text-sm text-right disabled:bg-muted"
-                      value={it.desconto_cents / 100}
+                      cents={it.desconto_cents}
+                      moeda={proposta.moeda}
                       disabled={!editavel}
-                      onChange={(e) =>
-                        atualizarItem(idx, { desconto_cents: Math.round(Number(e.target.value) * 100) || 0 })
-                      }
-                      min="0"
-                      step="0.01"
+                      aoMudar={(cents) => atualizarItem(idx, { desconto_cents: cents ?? 0 })}
                     />
                   </td>
                   <td className="p-3 text-right font-medium tabular-nums">
-                    {subtotal === null ? t("A definir") : formatCents(Math.max(0, subtotal), proposta.moeda)}
+                    {subtotal === null ? t("A definir") : formatCents(Math.max(0, subtotal), proposta.moeda, idioma)}
                   </td>
                 </tr>
               );
@@ -750,7 +742,7 @@ export function ProposalEditorClient({
                   >
                     <div className="font-medium">{produto.nome}</div>
                     <div className="text-xs text-muted-foreground">
-                      {t("Código")}: {produto.codigo} • {formatCents(produto.preco_cents, produto.moeda)}
+                      {t("Código")}: {produto.codigo} • {formatCents(produto.preco_cents, produto.moeda, idioma)}
                     </div>
                   </button>
                 ))}
@@ -767,7 +759,7 @@ export function ProposalEditorClient({
               seria um total falso. Mesma regra do PDF (`[a definir]`) e do
               painel do negócio (não mostra R$ 0,00). */}
           <div className="text-2xl font-bold tabular-nums">
-            {temPrecoADefinir ? t("A definir") : formatCents(total, proposta.moeda)}
+            {temPrecoADefinir ? t("A definir") : formatCents(total, proposta.moeda, idioma)}
           </div>
         </div>
       )}
@@ -786,7 +778,7 @@ export function ProposalEditorClient({
             <div className="text-lg font-semibold tabular-nums">
               {margem.itensComCusto === 0
                 ? "—"
-                : `${formatCents(margem.margemCents, proposta.moeda)} · ${
+                : `${formatCents(margem.margemCents, proposta.moeda, idioma)} · ${
                     margem.margemPontosBase === null ? "—" : formatarPontosBase(margem.margemPontosBase, decimalDaMoeda)
                   }`}
             </div>
@@ -809,8 +801,8 @@ export function ProposalEditorClient({
                 : margem.margemPontosBase === null
                   ? t("Sem receita depois dos descontos: não há percentual.")
                   : t("Receita {receita} − custo {custo}, pelo custo atual do catálogo.")
-                      .replace("{receita}", formatCents(margem.receitaComCustoCents, proposta.moeda))
-                      .replace("{custo}", formatCents(margem.custoCents, proposta.moeda))}
+                      .replace("{receita}", formatCents(margem.receitaComCustoCents, proposta.moeda, idioma))
+                      .replace("{custo}", formatCents(margem.custoCents, proposta.moeda, idioma))}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">{t("Só a sua equipe vê. Não vai para o cliente.")}</p>
         </section>

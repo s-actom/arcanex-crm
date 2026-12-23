@@ -1,6 +1,7 @@
 "use client";
 
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { usePrevisaoFunil } from "@/hooks/metrics/usePrevisaoFunil";
 import { formatValorDoNegocio } from "@/lib/money";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -27,6 +28,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
  */
 export function PrevisaoPanel() {
   const t = useT();
+  const idioma = useIdioma();
   const { data, isLoading, isError } = usePrevisaoFunil();
 
   if (isLoading) {
@@ -60,7 +62,7 @@ export function PrevisaoPanel() {
     data.sem_data.length === 0 &&
     data.sem_probabilidade.length === 0;
 
-  const dinheiro = (centavos: number, moeda: string) => formatValorDoNegocio(centavos, moeda);
+  const dinheiro = (centavos: number, moeda: string) => formatValorDoNegocio(centavos, moeda, { idioma });
 
   return (
     <Card>

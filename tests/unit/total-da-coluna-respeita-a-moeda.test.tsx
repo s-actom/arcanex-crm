@@ -40,6 +40,8 @@ vi.mock("@/components/kanban/KanbanCard", () => ({
 }));
 
 import { StageColumn } from "@/components/kanban/StageColumn";
+import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
+import type { Idioma } from "@/lib/i18n/idiomas";
 import type { Lead } from "@/lib/types/leads";
 import type { Stage } from "@/lib/kanban/types";
 
@@ -77,11 +79,13 @@ function lead(over: Partial<Lead>): Lead {
   } as unknown as Lead;
 }
 
-function montar(leads: Lead[], stage: Stage = etapa) {
+function montar(leads: Lead[], stage: Stage = etapa, idioma: Idioma = "pt-BR") {
   return render(
-    <DragDropContext onDragEnd={() => {}}>
-      <StageColumn stage={stage} leads={leads} pipelineId={etapa.pipeline_id} />
-    </DragDropContext>,
+    <IdiomaProvider locale={idioma}>
+      <DragDropContext onDragEnd={() => {}}>
+        <StageColumn stage={stage} leads={leads} pipelineId={etapa.pipeline_id} />
+      </DragDropContext>
+    </IdiomaProvider>,
   );
 }
 
@@ -141,7 +145,7 @@ describe("total da coluna do funil", () => {
     ]);
 
     const total = screen.getByText((texto) => semNbsp(texto).includes("100.00"));
-    expect(semNbsp(total.textContent ?? "")).toBe("$100.00");
+    expect(semNbsp(total.textContent ?? "")).toBe("US$100.00");
     // Sem valor não é "R$ 0,00": a moeda do lead vazio não aparece na faixa.
     expect(document.body.textContent).not.toContain("R$");
     expect(document.body.textContent).not.toContain(" + ");
@@ -195,18 +199,26 @@ describe("total da coluna do funil", () => {
     ]);
 
     const total = screen.getByText((texto) => semNbsp(texto).includes("100,00"));
-    expect(semNbsp(total.textContent ?? "")).toBe("R$ 100,00 + $200.00");
+    expect(semNbsp(total.textContent ?? "")).toBe("R$ 100,00 + US$200.00");
   });
 
-  it("⭐ peso e dólar escrevem '$': cada total leva o código da moeda", () => {
-    // "$1,500.00 + $100.00" não diz qual é o peso e qual é o dólar.
-    montar([
-      lead({ id: "m1", currency: "MXN", value_cents: 150_000 }),
-      lead({ id: "m2", currency: "USD", value_cents: 10_000 }),
-    ]);
+  it.each([
+    // Outside English the dollar already says which one it is.
+    ["pt-BR", "$1,500.00 + US$100.00"],
+    // "$1,500.00 + $100.00" does not tell the peso from the dollar: the code does.
+    ["en", "$1,500.00 MXN + $100.00 USD"],
+  ] as const)("⭐ peso e dólar nunca se confundem: %s", (idioma, esperado) => {
+    montar(
+      [
+        lead({ id: "m1", currency: "MXN", value_cents: 150_000 }),
+        lead({ id: "m2", currency: "USD", value_cents: 10_000 }),
+      ],
+      etapa,
+      idioma,
+    );
 
     const total = screen.getByText((texto) => semNbsp(texto).includes("1,500.00"));
-    expect(semNbsp(total.textContent ?? "")).toBe("$1,500.00 MXN + $100.00 USD");
+    expect(semNbsp(total.textContent ?? "")).toBe(esperado);
   });
 
   it("⭐ o ponderado com duas moedas separa igual, na mesma ordem do total", () => {

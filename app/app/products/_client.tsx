@@ -5,14 +5,18 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
+import { useMoedaDaOrgAtiva } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import type { Idioma } from "@/lib/i18n/idiomas";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { Button } from "@/components/ui/button";
 import { apiClient } from "@/lib/api/client";
 import { queryDaTela } from "@/lib/catalogo/busca-da-tela";
 import { quantidadeDoFormulario } from "@/lib/catalogo/edicao-do-produto";
 import { MAXIMO_DE_FOTOS } from "@/lib/catalogo/fotos";
-import { formatCents } from "@/lib/money";
-import { precoParaCentavos, type Produto } from "@/lib/schemas/produtos";
+import { formatCents, MOEDA_PADRAO } from "@/lib/money";
+import { type Produto } from "@/lib/schemas/produtos";
 
 import { EdicaoDoProduto } from "./_edicao";
 
@@ -62,10 +66,12 @@ const VAZIO: Rascunho = {
 function doRascunho(
   r: Rascunho,
   t: (s: string) => string,
+  moeda: string,
+  idioma: Idioma,
 ): Record<string, unknown> | { erro: string } {
-  const preco_cents = precoParaCentavos(r.preco);
+  const preco_cents = lerCampoDeMoeda(r.preco, moeda, idioma);
   if (preco_cents === null) return { erro: t("Preço inválido. Escreva assim: 5.499,00") };
-  const custo_cents = r.custo.trim() === "" ? null : precoParaCentavos(r.custo);
+  const custo_cents = r.custo.trim() === "" ? null : lerCampoDeMoeda(r.custo, moeda, idioma);
   if (r.custo.trim() !== "" && custo_cents === null) return { erro: t("Custo inválido.") };
 
   const quantidade = r.controla_estoque ? quantidadeDoFormulario(r.quantidade, t) : 0;
@@ -252,6 +258,8 @@ export function ProdutosClient({
   textos: Textos;
 }) {
   const t = useT();
+  const idioma = useIdioma();
+  const moeda = useMoedaDaOrgAtiva() ?? MOEDA_PADRAO;
   const router = useRouter();
   const [busca, setBusca] = React.useState(buscaInicial);
   const [carregando, iniciarNavegacao] = React.useTransition();
@@ -297,7 +305,7 @@ export function ProdutosClient({
   const ultimo = Math.min(pagina * porPagina, total);
 
   async function salvar() {
-    const corpo = doRascunho(rascunho, t);
+    const corpo = doRascunho(rascunho, t, moeda, idioma);
     if ("erro" in corpo) {
       toast.error(corpo.erro as string);
       return;
@@ -634,7 +642,7 @@ export function ProdutosClient({
                 </p>
               </div>
               <span className="shrink-0 tabular-nums font-medium">
-                {formatCents(p.preco_cents, p.moeda)}
+                {formatCents(p.preco_cents, p.moeda, idioma)}
               </span>
               {podeEditar ? (
                 // Grupo próprio para as ações: sozinhas elas não cabem ao lado do

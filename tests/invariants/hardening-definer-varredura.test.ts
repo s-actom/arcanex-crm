@@ -457,6 +457,18 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "(tests/invariants/agencias.test.ts, #4034).",
   },
   {
+    fn: "fn_agencia_criar_cliente_regiao(uuid,uuid,text,text,jsonb)",
+    razao:
+      "POST app/api/v1/agencia/clientes/route.ts → auth.db de requireAgencia, " +
+      "createClient da sessão. Precisa da sessão: o recibo idempotente e o " +
+      "organizations.created_by são de auth.uid(). Definer porque cria a " +
+      "organização, o vínculo e o recibo numa transação, sob a trava da " +
+      "hierarquia. A guarda está no corpo: sessão Auth viva, fn_agencia_pode_gerir " +
+      "(admin direto, agência habilitada e ativa, módulo ligado, sem " +
+      "acompanhamento), aal2 se há fator, e a cota no gatilho de hierarquia " +
+      "(tests/invariants/agencias.test.ts, #4034).",
+  },
+  {
     fn: "fn_agencia_encerrar_sessao()",
     razao:
       "POST app/api/v1/agencia/sessao/encerrar/route.ts usa createClient da " +

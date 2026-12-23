@@ -2,6 +2,8 @@
 
 import { useActiveOrg } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -37,7 +39,7 @@ import { createLeadSchema, type CreateLeadInput } from "@/lib/schemas/leads";
 import { camposExigidosNoDestino, validaCamposExigidos } from "@/lib/leads/campos-exigidos";
 import { lerRecorrenciaDoFormulario } from "@/lib/leads/valor-recorrente";
 import { CustomFieldsEditor } from "@/components/contacts/CustomFieldsEditor";
-import { MOEDA_PADRAO, parseReaisToCents, simboloDaMoeda } from "@/lib/money";
+import { MOEDA_PADRAO, simboloDaMoeda } from "@/lib/money";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import type { Contact } from "@/lib/types/contacts";
 import { AbrirConversaAposSalvar } from "@/components/channels/AbrirConversaAposSalvar";
@@ -107,6 +109,7 @@ export function NewLeadDialog({
   onCreated,
 }: Props) {
   const t = useT();
+  const idioma = useIdioma();
   const org = useActiveOrg();
   // Negócio NOVO nasce na moeda da organização (createLeadHandler).
   const moedaDoValor = org?.currency ?? MOEDA_PADRAO;
@@ -307,7 +310,7 @@ export function NewLeadDialog({
       // Negócio NOVO nasce na moeda da organização (é ela que o servidor grava
       // e é ela que o rótulo do campo mostra) — e é ela que diz se a vírgula é
       // decimal ou separador de milhar (#3331).
-      valueCents = parseReaisToCents(reais, moedaDoValor);
+      valueCents = lerCampoDeMoeda(reais, moedaDoValor, idioma);
       if (valueCents === null) {
         form.setError("valueReais", { message: t("Valor inválido") });
         return;
@@ -526,7 +529,7 @@ export function NewLeadDialog({
             <div className="space-y-2">
               {/* Negócio novo: o rótulo segue a moeda da organização, que é onde ele
                   vai nascer. `R$` em duro mentia para quem opera em euro. */}
-              <Label htmlFor="valueReais">{t("Valor")} ({simboloDaMoeda(moedaDoValor)})</Label>
+              <Label htmlFor="valueReais">{t("Valor")} ({simboloDaMoeda(moedaDoValor, idioma)})</Label>
               <Input
                 id="valueReais"
                 inputMode="decimal"
@@ -559,7 +562,7 @@ export function NewLeadDialog({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">
               <Label htmlFor="valorRecorrenteReais">
-                {t("Valor recorrente (mensal)")} ({simboloDaMoeda(moedaDoValor)})
+                {t("Valor recorrente (mensal)")} ({simboloDaMoeda(moedaDoValor, idioma)})
               </Label>
               <Input
                 id="valorRecorrenteReais"

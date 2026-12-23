@@ -104,7 +104,7 @@ describe("as telas OFERECEM em vez de pedir para digitar", () => {
 
   it("e a agenda do atendente", () => {
     const fonte = readFileSync("app/app/team/_components/AttendantsClient.tsx", "utf8");
-    expect(fonte).toMatch(/FUSOS_OFERECIDOS\.map/);
+    expect(fonte).toMatch(/fusosComAtual\([a-zA-Z.]+\)\.map/);
   });
 });
 
@@ -119,7 +119,7 @@ describe("os fusos OFERECIDOS — a lista, não o padrão", () => {
     expect(FUSOS_OFERECIDOS.map((f) => f.codigo)).toContain("Africa/Luanda");
     // A tela da empresa não escreve mais a lista à mão: ela é `FUSOS_OFERECIDOS`.
     const formulario = readFileSync("app/app/settings/tenant/_form.tsx", "utf8");
-    expect(formulario).toContain("FUSOS_OFERECIDOS.map(");
+    expect(formulario).toContain("fusosComAtual(");
   });
 
   // As telas da empresa e do perfil tinham listas escritas à mão — e Lisboa
@@ -129,7 +129,7 @@ describe("os fusos OFERECIDOS — a lista, não o padrão", () => {
   it("oferece Lisboa, e as telas da empresa e do perfil leem a mesma lista", () => {
     expect(FUSOS_OFERECIDOS.map((f) => f.codigo)).toContain("Europe/Lisbon");
     for (const arquivo of ["app/app/settings/tenant/_form.tsx", "app/app/settings/profile/_form.tsx"]) {
-      expect(readFileSync(arquivo, "utf8"), arquivo).toContain("FUSOS_OFERECIDOS.map(");
+      expect(readFileSync(arquivo, "utf8"), arquivo).toContain("fusosComAtual(");
     }
   });
 

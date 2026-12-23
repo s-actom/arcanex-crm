@@ -40,6 +40,8 @@ describe("centavosDe — o preço que a empresa digita", () => {
     expect(centavosDe("-10,00")).toBeNull();
     expect(centavosDe("1.2.3")).toBeNull();
     expect(centavosDe("R$")).toBeNull();
+    // Fifteen thousand in an English sheet, fifteen in a Portuguese one.
+    expect(centavosDe("15,000")).toBeNull();
   });
 });
 

@@ -18,7 +18,10 @@ import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 import type { Locale } from "date-fns";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
+import { LeituraDoValor } from "@/components/feedback/LeituraDoValor";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import type { Idioma } from "@/lib/i18n/idiomas";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { format } from "date-fns";
 import { ChipDeEtiqueta } from "@/components/tags/ChipDeEtiqueta";
@@ -333,16 +336,8 @@ function MarcarProximoPasso({ demandaId, onPronto }: { demandaId: string; onPron
   );
 }
 
-function formatMoney(cents: number | null, currency: string | null): string {
-  if (cents == null) return "—";
-  const cur = currency ?? "BRL";
-  try {
-    return new Intl.NumberFormat("pt-BR", { style: "currency", currency: cur }).format(
-      cents / 100,
-    );
-  } catch {
-    return `${(cents / 100).toFixed(2)} ${cur}`;
-  }
+function formatMoney(cents: number | null, currency: string | null, idioma: Idioma): string {
+  return cents == null ? "—" : formatValorDoNegocio(cents, currency ?? "BRL", { idioma });
 }
 
 function shortDate(iso: string, locale: Locale): string {
@@ -515,6 +510,7 @@ function InboxLeadEditor({
   onTrocouDeNegocio: () => void;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const ativo = leads.find((l) => l.id === selecionadoId) ?? leads[0]!;
   const status = (l: LeadRow) => t(STATUS_DO_LEAD[l.status] ?? l.status);
   /**
@@ -528,6 +524,7 @@ function InboxLeadEditor({
   const recorrenteDoNegocio = (l: LeadRow) =>
     rotuloDaRecorrencia(l.recurring_value_cents, l.recurring_period, l.currency ?? "BRL", {
       sufixo: t("/mês"),
+      idioma,
     });
 
   return (
@@ -553,7 +550,7 @@ function InboxLeadEditor({
                     {ondeEstaOLead(l)}
                   </div>
                   <div className="text-muted-foreground">
-                    {status(l)} · {formatMoney(l.value_cents, l.currency)}
+                    {status(l)} · {formatMoney(l.value_cents, l.currency, idioma)}
                     {/* A MENSALIDADE ao lado do valor único (fatia 1 da #3602):
                         os dois aparecem, e o negócio de valor único fica sem
                         este trecho — nada de "/mês" inventado. */}
@@ -577,7 +574,7 @@ function InboxLeadEditor({
               negócio, que antes não mostrava valor nenhum no painel (fatia 1
               da #3602: quem atende precisa ver o contrato sem abrir o quadro). */}
           <p data-testid="inbox-lead-unico-valor">
-            {formatMoney(ativo.value_cents, ativo.currency)}
+            {formatMoney(ativo.value_cents, ativo.currency, idioma)}
             {recorrenteDoNegocio(ativo) && <> + {recorrenteDoNegocio(ativo)}</>}
           </p>
           <p className={CLASSES_DE_ONDE_ESTA} title={ondeEstaOLead(ativo)}>
@@ -666,6 +663,7 @@ function NegocioEmDestaque({
   onMovido: () => void;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   return (
     <section
       data-testid="inbox-negocio-em-destaque"
@@ -674,7 +672,7 @@ function NegocioEmDestaque({
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-xs font-semibold text-text">{t("Negócio em destaque")}</h3>
         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-          {formatMoney(lead.value_cents, lead.currency ?? moeda)}
+          {formatMoney(lead.value_cents, lead.currency ?? moeda, idioma)}
         </span>
       </div>
       <p className="mt-1 truncate text-sm font-medium" title={lead.title}>
@@ -728,6 +726,7 @@ function ValorDoNegocio({
   onSalvo: () => void;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const edit = useEditLead(lead.pipeline_id);
   // Uma porta só para "quanto vendeu" (#5124): o bloco Vendas, com "Registrar
   // venda" em cima e as vendas embaixo. O campo ao lado é a ESTIMATIVA, e só
@@ -737,7 +736,7 @@ function ValorDoNegocio({
   // lista OU a coluna do negócio, para o campo não piscar enquanto a lista carrega.
   const { data: vendas } = useVendasDoNegocio(lead.id);
   const temVenda = (Array.isArray(vendas) && vendas.length > 0) || lead.valor_pelas_vendas === true;
-  const textoDoBanco = lead.value_cents == null ? "" : valorDoCampoDeMoeda(lead.value_cents / 100, moeda);
+  const textoDoBanco = lead.value_cents == null ? "" : valorDoCampoDeMoeda(lead.value_cents / 100, moeda, idioma);
   // A saved estimate can be refreshed by the summary or by removing the last
   // sale. Neither response should replace the operator's next draft.
   const [salvo, setSalvo] = useState(textoDoBanco);
@@ -749,8 +748,6 @@ function ValorDoNegocio({
     setSalvo(textoDoBanco);
   }
   const [erro, setErro] = useState<string | null>(null);
-  // O eco do quadro: dinheiro nunca é interpretado em silêncio.
-  const entendido = texto.trim() === "" ? null : lerCampoDeMoeda(texto, moeda);
 
   async function salvar() {
     if (edit.isPending) return;
@@ -758,7 +755,7 @@ function ValorDoNegocio({
       setErro(t("Informe o valor."));
       return;
     }
-    const cents = lerCampoDeMoeda(texto, moeda);
+    const cents = lerCampoDeMoeda(texto, moeda, idioma);
     if (cents === null) {
       setErro(t("Valor inválido"));
       return;
@@ -766,7 +763,7 @@ function ValorDoNegocio({
     setErro(null);
     try {
       await edit.mutateAsync({ leadId: lead.id, patch: { value_cents: cents } });
-      setSalvo(valorDoCampoDeMoeda(cents / 100, moeda));
+      setSalvo(valorDoCampoDeMoeda(cents / 100, moeda, idioma));
       setRascunho((current) => current === rascunho ? null : current);
       toast.success(t("Valor atualizado."));
       onSalvo();
@@ -778,7 +775,7 @@ function ValorDoNegocio({
   const previsto = temVenda ? null : podeEditar ? (
     <div className="space-y-1">
       <label className="block text-xs font-medium text-text" htmlFor={`valor-${lead.id}`}>
-        {t("Valor previsto")} ({simboloDaMoeda(moeda)})
+        {t("Valor previsto")} ({simboloDaMoeda(moeda, idioma)})
       </label>
       <div className="flex items-center gap-1">
         <Input
@@ -813,16 +810,15 @@ function ValorDoNegocio({
           {t("Salvar")}
         </Button>
       </div>
-      {entendido !== null && (
-        <p className="text-xs text-muted-foreground">= {formatValorDoNegocio(entendido, moeda)}</p>
-      )}
+      {/* O eco do quadro: dinheiro nunca é interpretado em silêncio. */}
+      <LeituraDoValor texto={texto} moeda={moeda} />
       {erro && <p className="text-xs text-error-fg">{erro}</p>}
     </div>
   ) : (
     <div className="space-y-0.5">
       <span className="block text-xs font-medium text-text">{t("Valor previsto")}</span>
       <p className="text-xs text-muted-foreground" data-testid="inbox-valor-somente-leitura">
-        {formatMoney(lead.value_cents, lead.currency)}
+        {formatMoney(lead.value_cents, lead.currency, idioma)}
       </p>
     </div>
   );
@@ -1262,6 +1258,7 @@ export function CRMSidePanel({
   const podeMarcarSemInteresse = (user.is_platform_admin && !user.support) || roleAtLeast(activeOrg?.role, "agent");
   const localeDaData = useLocaleDeData();
   const t = useT();
+  const idioma = useIdioma();
   const contact = conversation?.contacts ?? null;
   const contactId = contact?.id ?? null;
   const [desfechoDraft, setDesfechoDraft] = useState<DesfechoDraft | null>(null);
@@ -1978,7 +1975,7 @@ export function CRMSidePanel({
                       {o.external_id ?? o.id.slice(0, 8)}
                     </div>
                     <div className="text-muted-foreground">
-                      {o.status ?? "—"} · {formatMoney(o.total_cents, o.currency)}
+                      {o.status ?? "—"} · {formatMoney(o.total_cents, o.currency, idioma)}
                     </div>
                   </div>
                 </li>

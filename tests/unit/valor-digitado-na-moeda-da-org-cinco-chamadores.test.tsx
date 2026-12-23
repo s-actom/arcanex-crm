@@ -220,7 +220,7 @@ describe("honorários — a parcela é lida na moeda da organização (#3367)", 
 });
 
 describe("agenda — o preço padrão do serviço é lido na moeda da organização (#3367)", () => {
-  it("⭐ dólar: `1,300` grava 130000 no preço padrão do tipo", async () => {
+  async function salvarPreco(texto: string) {
     const usuario = userEvent.setup();
     renderTela(
       <TiposDeAgendamentoClient
@@ -241,8 +241,12 @@ describe("agenda — o preço padrão do serviço é lido na moeda da organizaç
     await usuario.click(await screen.findByTestId(`editar-${TIPO_ID}`));
     const preco = screen.getByTestId(`editar-preco-${TIPO_ID}`);
     await usuario.clear(preco);
-    await usuario.type(preco, "1,300");
+    await usuario.type(preco, texto);
     await usuario.click(screen.getByTestId(`salvar-${TIPO_ID}`));
+  }
+
+  it("⭐ dólar: `1,300` grava 130000 no preço padrão do tipo", async () => {
+    await salvarPreco("1,300");
 
     await waitFor(() =>
       expect(api.patch).toHaveBeenCalledWith(
@@ -250,6 +254,11 @@ describe("agenda — o preço padrão do serviço é lido na moeda da organizaç
         expect.objectContaining({ default_price_cents: 130000 }),
       ),
     );
+  });
+
+  it("a price that cannot be read is refused: it does not erase the one the service has", async () => {
+    await salvarPreco("15.00.0");
+    expect(api.patch).not.toHaveBeenCalled();
   });
 });
 

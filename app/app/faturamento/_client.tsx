@@ -23,6 +23,7 @@ import { Fragment, useState } from "react";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { RankingsDeNegociosGanhos } from "@/components/relatorios/rankings-de-negocios-ganhos";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
 import { apiClient } from "@/lib/api/client";
 import { rotuloDoContato, type ContatoNomeavel } from "@/lib/contacts/rotulo-do-contato";
@@ -342,13 +343,14 @@ function BlocoDaMoeda({
   nomeDoContato: (id: string) => string;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Cartao titulo={t("Entrou")} valor={formatCents(totais.entradas_cents, moeda)} destaque />
-        <Cartao titulo={t("Saiu")} valor={formatCents(totais.saidas_cents, moeda)} />
-        <Cartao titulo={t("Saldo")} valor={formatCents(totais.saldo_cents, moeda)} destaque />
-        <Cartao titulo={t("Ticket médio")} valor={formatCents(totais.ticket_medio_cents, moeda)} />
+        <Cartao titulo={t("Entrou")} valor={formatCents(totais.entradas_cents, moeda, idioma)} destaque />
+        <Cartao titulo={t("Saiu")} valor={formatCents(totais.saidas_cents, moeda, idioma)} />
+        <Cartao titulo={t("Saldo")} valor={formatCents(totais.saldo_cents, moeda, idioma)} destaque />
+        <Cartao titulo={t("Ticket médio")} valor={formatCents(totais.ticket_medio_cents, moeda, idioma)} />
       </div>
 
       <p className="text-sm text-text-muted" data-testid="resumo-de-comandas">
@@ -357,7 +359,7 @@ function BlocoDaMoeda({
           ? `, ${totais.comandas_estornadas} ${t("estornada(s)")}`
           : ""}
         {" · "}
-        {formatCents(totais.faturado_cents, moeda)} {t("faturado")}
+        {formatCents(totais.faturado_cents, moeda, idioma)} {t("faturado")}
       </p>
 
       {/*
@@ -381,7 +383,7 @@ function BlocoDaMoeda({
           <tr key={f.nome} className="border-b border-border/60">
             <td className="py-1">{f.nome}</td>
             <td className="py-1 text-right text-text-muted">{f.quantidade}</td>
-            <td className="py-1 text-right tabular-nums">{formatCents(f.total_cents, moeda)}</td>
+            <td className="py-1 text-right tabular-nums">{formatCents(f.total_cents, moeda, idioma)}</td>
             <td className="py-1 text-right text-text-muted">
               {totais.faturado_cents > 0
                 ? `${Math.round((f.total_cents / totais.faturado_cents) * 100)}%`
@@ -397,7 +399,7 @@ function BlocoDaMoeda({
             <td className="py-1">{sv.nome}</td>
             <td className="py-1 text-right text-text-muted">{sv.quantidade}</td>
             <td className="py-1 text-right tabular-nums" colSpan={2}>
-              {formatCents(sv.total_cents, moeda)}
+              {formatCents(sv.total_cents, moeda, idioma)}
             </td>
           </tr>
         ))}
@@ -409,7 +411,7 @@ function BlocoDaMoeda({
             <td className="py-1">{nomeDoContato(c.contact_id)}</td>
             <td className="py-1 text-right text-text-muted">{c.comandas}</td>
             <td className="py-1 text-right tabular-nums" colSpan={2}>
-              {formatCents(c.total_cents, moeda)}
+              {formatCents(c.total_cents, moeda, idioma)}
             </td>
           </tr>
         ))}
@@ -421,7 +423,7 @@ function BlocoDaMoeda({
             <td className="py-1">{nomeDe(p.attendant_user_id)}</td>
             <td className="py-1 text-right text-text-muted">{p.itens}</td>
             <td className="py-1 text-right tabular-nums" colSpan={2}>
-              {formatCents(p.comissao_cents, moeda)}
+              {formatCents(p.comissao_cents, moeda, idioma)}
             </td>
           </tr>
         ))}
