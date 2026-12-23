@@ -99648,7 +99648,7 @@ drop trigger if exists trg_organization_region_chosen on public.organizations;
 create trigger trg_organization_region_chosen before update of timezone, currency, country
   on public.organizations for each row execute function public.fn_organization_region_chosen();
 
--- ---- first onboarding step writes the whole region, or nothing (idioma, migration 9834) ----
+-- ---- first onboarding step writes the whole region, or nothing (idioma, migration 9835) ----
 -- `region_undecided` tells who set the region: true = guessed at birth or written by the first
 -- step (open), false = chosen, or older than the mark. Every write of the region ends it (trigger),
 -- so the two functions below, which are not a choice, put it back.

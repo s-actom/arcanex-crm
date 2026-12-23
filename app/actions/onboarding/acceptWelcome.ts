@@ -65,7 +65,7 @@ export async function acceptWelcome(formData: FormData): Promise<AcceptWelcomeRe
     throw err;
   }
 
-  // One locked write, which alone knows whether the region is still open (migration 9834).
+  // One locked write, which alone knows whether the region is still open (migration 9835).
   // It answers the zone the company is left with; null = the wizard was finished in another tab,
   // which `patchOnboardingState` refuses below.
   const region = regiaoDoFuso(input.timezone);
