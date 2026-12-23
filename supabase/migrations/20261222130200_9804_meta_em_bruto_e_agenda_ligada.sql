@@ -124,12 +124,15 @@ begin
       exit when v_org is null;
       update public.lgpd_arquivo_a_esvaziar set em_passagem = true where organization_id = v_org;
       -- A deleted duplicate that shares the number with a record still there keeps the other person's bodies.
-      with vivos as materialized (
-        select distinct v from public.contacts c, unnest(public.fn_telefone_variantes(c.phone_number)) v
-         where c.organization_id = v_org and not c.is_anonymized and c.phone_number is not null)
       delete from public.lgpd_arquivo_a_esvaziar f
        where f.organization_id = v_org and f.em_passagem and f.so_sem_outra_ficha
-         and exists (select 1 from unnest(public.fn_telefone_variantes(f.telefone)) t join vivos on vivos.v = t);
+         -- Two branches so that each one has its index: one lookup per queued number, never a walk over the records.
+         and (exists (select 1 from public.contacts c
+                       where c.organization_id = f.organization_id and c.is_merged_into is null and not c.is_anonymized
+                         and c.phone_number = any (array(select '+' || v from unnest(public.fn_telefone_variantes(f.telefone)) v)))
+           or exists (select 1 from public.contacts c
+                       where c.organization_id = f.organization_id and c.is_merged_into is not null and not c.is_anonymized
+                         and c.phone_number = any (array(select '+' || v from unnest(public.fn_telefone_variantes(f.telefone)) v))));
       insert into public.lgpd_arquivo_passagem (organization_id) values (v_org) returning * into v_passagem;
     end if;
     v_org := v_passagem.organization_id;

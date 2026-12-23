@@ -184,3 +184,54 @@ describe("apagar muitas fichas de uma vez não percorre os corpos", () => {
                  where organization_id = '${GOV_ORG}' and raw_body ~ '"55119000[0-9]{5}"';`).trim()).toBe("18000");
   }, 120_000);
 });
+
+describe("a ficha fundida também segura o número", () => {
+  const APAGADA = "98040000-0000-4000-8000-000000000006";
+  const FUNDIDA = "98040000-0000-4000-8000-000000000007";
+  const ALVO = "98040000-0000-4000-8000-000000000008";
+  beforeAll(() => {
+    sql(`
+      insert into public.contacts (id, organization_id, name, phone_number) values
+        ('${APAGADA}', '${GOV_ORG}', 'Apagada', '+5511966665555'),
+        ('${ALVO}', '${GOV_ORG}', 'Alvo', '+5511933332222');
+      set session_replication_role = replica;
+      -- Merged into another record, holding the same number without the ninth digit.
+      insert into public.contacts (id, organization_id, name, phone_number, is_merged_into)
+        values ('${FUNDIDA}', '${GOV_ORG}', 'Fundida', '+551166665555', '${ALVO}');
+      insert into public.webhook_events_log
+        (id, organization_id, provider, http_method, raw_body, payload_parsed, headers, status, error_message)
+        values ${entrega(40, "meta_cloud", '{"from":"5511966665555"}', "processed")};
+      set session_replication_role = origin;
+      delete from public.contacts where id = '${APAGADA}';
+    `);
+    passar();
+  });
+
+  it("o corpo fica", () => {
+    expect(linha(40)).toBe(INTACTA);
+  });
+});
+
+describe("o trabalho de uma passagem não cresce com as fichas da empresa", () => {
+  it("com 3000 fichas e um número na fila, lê menos de 50 linhas de `contacts`", () => {
+    // Work done, not the clock: rows of `contacts` read by the call, inside a transaction that is rolled back.
+    const LIDAS = `select coalesce(sum(coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0)), 0)
+                     from pg_stat_xact_user_tables where relname = 'contacts'`;
+    const saida = sql(`
+      begin;
+      set local session_replication_role = replica;
+      insert into public.contacts (organization_id, name, phone_number)
+        select '${GOV_ORG}', 'Volume 9804', '+55219' || lpad(g::text, 8, '0') from generate_series(1, 3000) g;
+      set local session_replication_role = origin;
+      analyze public.contacts;
+      insert into public.lgpd_arquivo_a_esvaziar (organization_id, telefone, so_sem_outra_ficha)
+        values ('${GOV_ORG}', '+5511922221111', true);
+      select 'A=' || (${LIDAS});
+      select public.fn_lgpd_esvaziar_arquivo_passo(3000);
+      select 'D=' || (${LIDAS});
+      rollback;
+    `);
+    const [antes, depois] = [/A=(\d+)/, /D=(\d+)/].map((r) => Number(r.exec(saida)?.[1]));
+    expect(depois! - antes!).toBeLessThan(50);
+  });
+});
