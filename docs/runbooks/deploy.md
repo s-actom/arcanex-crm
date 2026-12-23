@@ -151,9 +151,11 @@ VPS: não está no registry, não está no git, e qualquer `docker compose up -d
 sem `APP_PULL_POLICY=never` a substitui pela do GHCR — silenciosamente, sem erro
 nenhum, revertendo o que você acabou de subir.
 
-Requisitos: >= 4 GB de RAM **ou** swap (medido: ~4min num VPS de 3.8 GB com 4 GB
-de swap) — e isto é o requisito **deste caminho de exceção**, não da operação
-normal. A régua de operação é outra, e não mudou. Ela tem três parcelas, e **duas
+Requisitos: >= 8 GB de RAM e swap **somados**. Medido em 24/12/2026: a compilação do
+app chegou a 6,3 GB (5,5 GB dos processos) e levou 9 min com o heap em 6144
+(`NODE_HEAP_MB` no `Dockerfile`); com 4096 ela para por falta de memória. A stack
+continua no ar ao lado. Isto é o requisito **deste caminho de exceção**, não da
+operação normal. A régua de operação é outra, e não mudou. Ela tem três parcelas, e **duas
 são medidas e uma é herdada** — a distinção importa porque a herdada é a que
 costuma ser citada como se fosse nossa:
 

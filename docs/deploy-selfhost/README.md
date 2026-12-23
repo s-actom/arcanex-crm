@@ -171,7 +171,7 @@ docker compose -f docker-compose.prod.yml up -d
 
 > A imagem do app vem pronta do GHCR (`APP_IMAGE` no .env). Para buildar
 > localmente (fork/sem registry): adicione `-f docker-compose.build.yml` e
-> rode `... build` antes do `up` (precisa de ≥4 GB RAM; ~15-25 min).
+> rode `... build` antes do `up` (precisa de ≥8 GB de RAM e swap somados; ~15-25 min).
 
 Sobe: `caddy` (HTTPS automático via Let's Encrypt) → `app` (CRM) → `worker`
 (agente 24/7) → `waha` (WhatsApp) → `redis`/`srh` → `scheduler` (crons).
