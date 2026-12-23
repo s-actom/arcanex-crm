@@ -59,7 +59,7 @@ fresh
 restore HOLD_LOAD=1 & bg=$!
 for _ in $(seq 200); do [ -e "$LOADING" ] && break; sleep 0.05; done
 check "the restore reached the load" test -e "$LOADING"
-check "cron-style backup exits 0" backup X=1
+check "a plain backup that cannot copy exits non-zero" test "$(backup X=1; echo $?)" -ne 0
 check "and says why" contains "$WORK/backup.log" 'restauração'
 check "and dumps nothing" test "$(dumps)" -eq 0
 check "a backup that waits and gives up exits non-zero" test "$(backup BACKUP_ESPERA_LOCK=1; echo $?)" -ne 0
