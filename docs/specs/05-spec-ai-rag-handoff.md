@@ -1087,9 +1087,8 @@ async function triggerHandoff(opts: HandoffOpts) {
     reason,
   });
 
-  // 4. Realtime broadcast para atendentes online
-  await sb.channel(`org:${opts.organization_id}:queue`)
-    .send({ type: "broadcast", event: "handoff_pending", payload: { conversation_id, reason } });
+  // No realtime broadcast: the `org:<org>:queue` topic was public and had no listener, so it was removed.
+  // A new broadcast topic is opened with `private: true` and ships its own `realtime.messages` policies.
 }
 ```
 
