@@ -503,17 +503,19 @@ describe("the notice", () => {
 
   it("is written in the language of the company", async () => {
     const titles = new Set<string>();
+    const bodies = new Set<string>();
     for (const locale of ["pt-BR", "pt-PT", "en", "es", "fr"]) {
       await pool.query("delete from agent_inbox_items where organization_id = $1", [ORG]);
       await speak(locale);
       const own = LANGUAGES[locale]!;
       await answer(own.missed, { phrases: { ...own, reply: `${own.reply} ${locale}` }, kind: "missed", promisesAnyway: true });
       const [notice] = await notices();
-      titles.add(`${notice!.title} ${notice!.body}`);
+      titles.add(notice!.title);
+      bodies.add(notice!.body);
       // The Central is read by the whole company: what the customer wrote stays in the conversation.
       expect(notice!.body).not.toContain(own.missed);
     }
-    expect(titles.size).toBe(5);
+    expect([titles.size, bodies.size]).toEqual([5, 5]);
   });
 
   it("is one per conversation, however many times the customer asks", async () => {
