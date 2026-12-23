@@ -536,6 +536,7 @@ describe("what the provider says before the confirmation", () => {
     await provider().open();
     const noise = Buffer.alloc(480, ULAW_WITHOUT_INSTRUCTIONS).toString("base64");
     provider().emitEvent({ type: "response.output_audio.delta", response_id: "ghost", delta: noise });
+    provider().emitEvent({ type: "response.output_audio.delta", response_id: "ghost", delta: noise }); // one cancel is enough
     expect(provider().sent("response.cancel")).toEqual([expect.objectContaining({ response_id: "ghost" })]);
     provider().confirm();
     provider().emitEvent({ type: "response.output_audio.delta", response_id: "ghost", delta: noise });
