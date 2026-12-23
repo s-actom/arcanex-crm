@@ -108093,34 +108093,5 @@ begin
 end $$;
 
 -- ---- package contas: plant the second factor locks on every table, last (migration 9801) ----
--- It commits, so it is here and not in the migration, which runs as one transaction.
--- The call after it covers Storage and the policies that differ, and takes no lock otherwise.
-do $locks$
-declare r record; v_try integer; v_missing text; q constant text := '( SELECT fn_session_mfa_proven() AS fn_session_mfa_proven)';
-begin
-  -- One table per transaction and a short wait: a reader in the way delays one table, never undoes the others.
-  for v_try in 1..20 loop
-    for r in select c.oid::regclass as t from pg_class c
-      where c.relkind in ('r','p') and c.relrowsecurity and c.relnamespace = 'public'::regnamespace
-        and (has_any_column_privilege('authenticated', c.oid, 'select,insert,update') or has_table_privilege('authenticated', c.oid, 'delete'))
-        and not exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'mfa_session_proven')
-    loop
-      begin
-        set local lock_timeout = '500ms';
-        execute format('create policy mfa_session_proven on %s as restrictive for all to authenticated '
-          'using ((select public.fn_session_mfa_proven())) with check ((select public.fn_session_mfa_proven()))', r.t);
-      exception when lock_not_available or deadlock_detected then null;
-      end;
-      commit;
-    end loop;
-  end loop;
-  select string_agg(c.relname, ', ' order by c.relname) into v_missing from pg_class c
-    where c.relkind in ('r','p') and c.relrowsecurity and c.relnamespace = 'public'::regnamespace
-      and (has_any_column_privilege('authenticated', c.oid, 'select,insert,update') or has_table_privilege('authenticated', c.oid, 'delete'))
-      and not exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'mfa_session_proven');
-  if v_missing is not null then
-    raise exception 'could not obtain lock: mfa_session_proven is missing on %', v_missing;
-  end if;
-end $locks$;
 do $$ begin perform public.fn_apply_mfa_session_locks(); end $$;
 notify pgrst, 'reload schema';

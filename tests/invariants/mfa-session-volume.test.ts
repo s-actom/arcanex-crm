@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -15,16 +14,6 @@ function slice(start: string, end: string): string {
   const to = baseline.indexOf(end, from);
   if (from < 0 || to < 0) throw new Error(`not in the baseline: ${start}`);
   return baseline.slice(from, to + end.length);
-}
-
-/** `sql` that answers with the error text instead of throwing. */
-function refusal(script: string): string {
-  try {
-    sql(script);
-    return "";
-  } catch (error) {
-    return String((error as { stderr?: string }).stderr ?? error);
-  }
 }
 
 beforeAll(() => {
@@ -52,36 +41,6 @@ describe("9801 — the role and session questions stay cheap", () => {
       where user_id = '${GOV_AGENT_A}'; ${ask(GOV_AGENT_A)} rollback;`))).toBe("null:true:false");
     expect(last(sql(`begin; ${ask("eeeeeeee-9801-4000-8000-0000000000e9")} rollback;`))).toBe("null:true:false");
   });
-});
-
-describe("9801 — planting the locks with readers in the way", () => {
-  const missing = `select coalesce(string_agg(c.relname, ',' order by c.relname), '') from pg_class c
-    where c.relname in ('contacts', 'crm_leads', 'messages') and c.relnamespace = 'public'::regnamespace
-      and not exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'mfa_session_proven');`;
-
-  it("locks every other table, fails visibly, and a second application finishes", async () => {
-    const block = slice("do $locks$", "end $locks$;");
-    sql(`drop policy mfa_session_proven on public.contacts;
-         drop policy mfa_session_proven on public.messages;
-         drop policy mfa_session_proven on public.crm_leads;`);
-
-    // A reader that does not let go until told to.
-    const reader = spawn("docker", ["exec", "-i", process.env.TEST_DB_CONTAINER!, "psql", "-U", "postgres", "-d", "postgres", "-tA"]);
-    const held = new Promise<void>((resolve) => reader.stdout.on("data", (d) => String(d).includes("held") && resolve()));
-    reader.stdin.write("begin; lock table public.messages in access share mode; select 'held';\n");
-    await held;
-
-    const refused = refusal(block);
-    // The kit applies the file again on this wording (`BASELINE_ERROS_DE_DISPUTA`).
-    expect(refused).toMatch(/could not obtain lock.*messages/);
-    expect(sql(missing)).toBe("messages");
-
-    const gone = new Promise((resolve) => reader.on("close", resolve));
-    reader.stdin.end("rollback;\n");
-    await gone;
-    sql(block);
-    expect(sql(missing)).toBe("");
-  }, 60_000);
 });
 
 describe("9801 — an install that had the one-argument session end", () => {
