@@ -9,7 +9,8 @@ import { classificarSemInteresse } from "@/lib/opt-out/sem-interesse";
 /**
  * The detector against phrases written before it. Each language has 102 phrases in six
  * groups; the even ones were used to build the rules and the odd ones only to measure them.
- * `second/` holds 106 more per language, written after that first measurement.
+ * `second/` and `third/` hold 106 more per language each. Every set was committed before the
+ * rules were measured on it; once measured, it is a regression test and the next one is new.
  */
 const FIXTURES = join(process.cwd(), "tests/fixtures/opt-out");
 const LANGUAGES = ["pt-BR", "pt-PT", "en", "es", "fr", "tr", "zh-CN"] as const;
@@ -48,8 +49,10 @@ describe.each(LANGUAGES)("opt-out phrases in %s", (language) => {
   });
 });
 
-describe.each(LANGUAGES)("second held-out phrases in %s", (language) => {
-  const phrases = load<Record<"clear" | "limits" | "ordinary" | "near", string[]>>(`second/${language}`);
+const LATER_SETS = ["second", "third"].flatMap((set) => LANGUAGES.map((language) => [set, language] as const));
+
+describe.each(LATER_SETS)("%s held-out phrases in %s", (set, language) => {
+  const phrases = load<Record<"clear" | "limits" | "ordinary" | "near", string[]>>(`${set}/${language}`);
   const count = (group: keyof typeof phrases, wanted: Outcome) =>
     phrases[group].filter((t) => outcome(t) === wanted).length / phrases[group].length;
 
