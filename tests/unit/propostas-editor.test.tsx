@@ -87,6 +87,7 @@ describe("editor de propostas", () => {
     });
   });
 
+  // The amounts are text in the language of the page: "50,00", not the bare number "50".
   it("recalcula o total ao editar preço unitário", async () => {
     const user = userEvent.setup();
     // Item manual (sem product_id): preço editável. Item de catálogo tem o
@@ -97,7 +98,7 @@ describe("editor de propostas", () => {
       itens: [{ ...mockProposalData.itens[0]!, product_id: null }],
     });
     render(await ProposalPage({ params: Promise.resolve({ id: "proposta-a" }) }));
-    const priceInputs = await screen.findAllByDisplayValue("50");
+    const priceInputs = await screen.findAllByDisplayValue("50,00");
     await user.clear(priceInputs[0]!);
     await user.type(priceInputs[0]!, "100");
     await waitFor(() => {
@@ -108,14 +109,14 @@ describe("editor de propostas", () => {
 
   it("trava o preço de item de catálogo na tela (o servidor resolve do catálogo)", async () => {
     render(await ProposalPage({ params: Promise.resolve({ id: "proposta-a" }) }));
-    const priceInputs = await screen.findAllByDisplayValue("50");
+    const priceInputs = await screen.findAllByDisplayValue("50,00");
     expect(priceInputs[0]).toBeDisabled();
   });
 
   it("recalcula o total ao editar desconto", async () => {
     const user = userEvent.setup();
     render(await ProposalPage({ params: Promise.resolve({ id: "proposta-a" }) }));
-    const descontoInputs = await screen.findAllByDisplayValue("0");
+    const descontoInputs = await screen.findAllByDisplayValue("0,00");
     await user.clear(descontoInputs[0]!);
     await user.type(descontoInputs[0]!, "10");
     await waitFor(() => {
