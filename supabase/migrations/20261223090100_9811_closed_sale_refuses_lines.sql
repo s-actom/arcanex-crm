@@ -30,9 +30,11 @@ revoke execute on function public.fn_guard_closed_sale_items() from public, anon
 create or replace function public.fn_financeiro_ligar_caixa_a_comanda()
 returns void language plpgsql security definer set search_path = public, pg_temp as $f$
 begin
-  -- A closed sale takes no new or removed lines. Installed here because the provisioner
-  -- calls this routine, so a module installed later gets the guard too.
-  if to_regclass('public.sale_items') is not null then
+  -- A closed sale takes no new or removed lines (migration 9811). Installed here because the
+  -- provisioner calls this routine, so a module installed later gets the guard too. The guard
+  -- function is created by a later block on the first pass of the baseline.
+  if to_regclass('public.sale_items') is not null
+     and to_regprocedure('public.fn_guard_closed_sale_items()') is not null then
     drop trigger if exists trg_guard_closed_sale_items on public.sale_items;
     create trigger trg_guard_closed_sale_items
       before insert or delete or update of sale_id, quantity, unit_price_cents, discount_cents, total_cents
