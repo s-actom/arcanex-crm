@@ -58,11 +58,17 @@ for tabela in public.mfa_trusted_devices auth.mfa_factors auth.sessions; do
 done
 grep -qF 'Dono@Empresa.example' "$tmp/args" && passa "o e-mail vai como variável do psql" || falha "o e-mail não foi como variável do psql"
 
-# The warning follows what the database can do with access already issued.
+# The sessions end with the access already issued, in the same transaction as the rest.
+awk '/^begin;/{d=1} /^commit;/{d=0} d && /fn_end_user_sessions\(id\)/{f=1} END{exit !f}' "$tmp/apagou" \
+  && passa "corta o acesso já emitido dentro da transação" || falha "não chama fn_end_user_sessions dentro da transação"
+# The check asks for the cut this run wrote down, not for the function being there.
+grep -q "ended_at::text = :'corte'" "$tmp/sql" && passa "confere o corte gravado" || falha "não confere o corte gravado"
+
+# The warning follows what the database recorded.
 correr '1|0|0|1'
-{ grep -q 'também termina já' <<<"$saida" && ! grep -q '1 hora' <<<"$saida"; } && passa "com fn_end_user_sessions: o acesso termina já" || falha "com a função: aviso errado: $saida"
+{ grep -q 'também termina já' <<<"$saida" && ! grep -q '1 hora' <<<"$saida"; } && passa "corte gravado: o acesso termina já" || falha "corte gravado: aviso errado: $saida"
 correr '1|0|0|0'
-grep -q '1 hora' <<<"$saida" && passa "sem a função: pode valer até 1 hora" || falha "sem a função: aviso errado: $saida"
+grep -q '1 hora' <<<"$saida" && passa "sem corte gravado: pode valer até 1 hora" || falha "sem corte gravado: aviso errado: $saida"
 
 [ "$FALHAS" = 0 ] || { echo "$FALHAS falha(s)"; exit 1; }
 echo "ok"

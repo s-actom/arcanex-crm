@@ -22,18 +22,33 @@ step "$(t "Removendo fatores MFA")"
 # without case: GoTrue stores it in lower case.
 # The removal and the check are separate calls: an error here may come after the
 # commit, so only the check below says what is left.
-psql_run -q -At -v email="$EMAIL" <<'SQL' || c_ylw "$(t "O banco devolveu um erro na remoção; confiro o que ficou.")"
+# fn_end_user_sessions also refuses the access already issued, from the moment it
+# writes down: that moment is what the check looks for.
+corte="$(psql_run -q -At -v email="$EMAIL" <<'SQL' | tail -n 1
+select to_regprocedure('public.fn_end_user_sessions(uuid)') is not null as cuts \gset
 begin;
+\if :cuts
+select public.fn_end_user_sessions(id) from auth.users where lower(email) = lower(:'email');
+select ended_at from public.mfa_session_cutoffs where user_id in (select id from auth.users where lower(email) = lower(:'email'));
+\endif
+delete from public.push_subscriptions where user_id in (select id from auth.users where lower(email) = lower(:'email'));
 delete from public.mfa_trusted_devices where user_id in (select id from auth.users where lower(email) = lower(:'email'));
 delete from auth.mfa_factors where user_id in (select id from auth.users where lower(email) = lower(:'email'));
 delete from auth.sessions where user_id in (select id from auth.users where lower(email) = lower(:'email'));
 commit;
 SQL
-resultado="$(psql_run -q -At -v email="$EMAIL" <<'SQL'
+)" || c_ylw "$(t "O banco devolveu um erro na remoção; confiro o que ficou.")"
+resultado="$(psql_run -q -At -v email="$EMAIL" -v corte="$corte" <<'SQL'
+\set cut 0
+select to_regclass('public.mfa_session_cutoffs') is not null as cuts \gset
+\if :cuts
+select count(*) as cut from public.mfa_session_cutoffs c join auth.users u on u.id = c.user_id
+ where lower(u.email) = lower(:'email') and c.ended_at::text = :'corte' \gset
+\endif
 select count(*)
     || '|' || (select count(*) from auth.mfa_factors f join auth.users u on u.id = f.user_id where lower(u.email) = lower(:'email'))
     || '|' || (select count(*) from auth.sessions s join auth.users u on u.id = s.user_id where lower(u.email) = lower(:'email'))
-    || '|' || (to_regprocedure('public.fn_end_user_sessions(uuid)') is not null)::int
+    || '|' || :cut
   from auth.users where lower(email) = lower(:'email');
 SQL
 )" || resultado=""
@@ -45,7 +60,7 @@ IFS='|' read -r contas fatores sessoes corta <<<"$resultado"
   || die "$(t "A remoção NÃO terminou: restam {1} fator(es) e {2} sessão(ões) de {3}." "$fatores" "$sessoes" "$EMAIL")"
 
 c_grn "$(t "✓ MFA removido e sessões encerradas. {1} entra só com a senha; cadastra um autenticador novo em Configurações › Segurança se quiser." "$EMAIL")"
-# A database with fn_end_user_sessions also refuses the access already issued.
+# Only what the database recorded in this run is promised.
 if [ "${corta:-}" = 1 ]; then
   c_ylw "$(t "O acesso já emitido também termina já. Se suspeitar de invasão, troque também a senha: bash selfhost-kit/reset-password.sh {1}" "$EMAIL")"
 else

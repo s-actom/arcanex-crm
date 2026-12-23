@@ -60,6 +60,29 @@ describe("reset-mfa.sh", () => {
     expect(left()).toBe("0|0|0");
   }, 120000);
 
+  it("ends the access already issued and promises it only when this run recorded it", () => {
+    // The accounts package brings the function; the same shape stands in until then.
+    sql(`create table if not exists public.mfa_session_cutoffs (
+           user_id uuid primary key references auth.users(id) on delete cascade, ended_at timestamptz not null default now());
+         do $$ begin
+           if to_regprocedure('public.fn_end_user_sessions(uuid)') is null then
+             create function public.fn_end_user_sessions(p_user uuid) returns integer language plpgsql as $f$ begin
+               insert into public.mfa_session_cutoffs (user_id) values (p_user)
+                 on conflict (user_id) do update set ended_at = now();
+               delete from auth.sessions where user_id = p_user; return 1; end $f$;
+           end if;
+         end $$;
+         delete from public.mfa_session_cutoffs where user_id='${GOV_ADMIN}';
+         insert into public.mfa_session_cutoffs values ('${GOV_ADMIN}', now() - interval '1 day');`);
+    const email = sql(`select email from auth.users where id='${GOV_ADMIN}';`);
+
+    const result = reset(email);
+
+    expect(result.code, result.output).toBe(0);
+    expect(result.output).toContain("também termina já");
+    expect(sql(`select ended_at > now() - interval '5 minutes' from public.mfa_session_cutoffs where user_id='${GOV_ADMIN}';`)).toBe("t");
+  }, 120000);
+
   it("fails for an account that does not exist", () => {
     const result = reset("nobody@invariant.test");
     expect(result.code).not.toBe(0);
