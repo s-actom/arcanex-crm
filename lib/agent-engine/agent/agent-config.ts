@@ -15,6 +15,7 @@
  */
 import type pg from 'pg';
 
+import { refusesPerson } from '@/lib/ai/handoff/person-request';
 import { lerFraseDoAvisoConfigurada } from '@/lib/escalacao/frase-do-aviso-configurada';
 
 import {
@@ -765,11 +766,14 @@ export function palavrasDePassagem(brutas: readonly string[] | null | undefined)
  * Detecção de handoff por keywords CONFIGURADAS na tela (soma-se à detecção
  * determinística regex do engine — nunca a substitui). Case-insensitive,
  * substring simples: a semântica do EPIC-13 (sentinel de handoff_keywords).
+ *
+ * A word that names a person ("atendente", from the factory list) does not count when the
+ * customer is refusing that person: "não quero falar com atendente, só quero o preço".
  */
 export function matchesHandoffKeyword(signal: string, keywords: readonly string[]): boolean {
   if (keywords.length === 0) return false;
   const lower = signal.toLowerCase();
-  return keywords.some((k) => lower.includes(k));
+  return keywords.some((k) => lower.includes(k) && !refusesPerson(signal, k));
 }
 
 /** Exact authenticated version, including a draft: uses the production projection. */

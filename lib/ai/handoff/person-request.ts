@@ -192,7 +192,7 @@ const REFUSED_AFTER = /^(?:[fzou]{0,2}[wt]{1,2}[dYr]{0,2}[PRGQH]r?)?[fz]{0,2}N[f
 const LOOK_BACK = 16;
 
 /** An older pattern may start at the person: "não quero falar com [um humano de verdade]". */
-const VERB_BEFORE_PERSON = /[CcJTUDKVF][fzoudwt]{0,5}$/u;
+const VERB_BEFORE_PERSON = /(?:[CcJTUDKVF][fzoudwt]{0,5}|k)$/u;
 
 function isRefused(tags: string, start: number, end: number, language: number): boolean {
   let before = tags.slice(Math.max(0, start - LOOK_BACK), start);
@@ -293,6 +293,44 @@ export function matchesUnrefused(patterns: readonly RegExp[], normalized: string
     }
     return false;
   });
+}
+
+/** Somebody of the team, and not a robot or nobody. */
+const NAMES_PERSON = /[PRGQH]/u;
+/** "estou sem atendente", "nem atendente vocês têm": the negation is of having one. */
+const NONE_THERE = /N[fdr]{0,2}$/u;
+/** But "sem atendente, por favor", with nothing else in the clause, refuses. */
+const ONLY_REFUSES = [/(?:^|[|?,-])[fzr]{0,3}N[fdr]{0,2}$/u, new RegExp(`^${END}`, "u")] as const;
+
+/**
+ * Is `word` in the message only because the customer refuses that person?
+ *
+ * It is for the words a company chose to hand over on. A word that does not name a person
+ * ("cancelar") is never refused: the company wants to know about it wherever it appears.
+ */
+export function refusesPerson(text: string, word: string): boolean {
+  const normalized = normalizeForMatch(text);
+  const wanted = normalizeForMatch(word);
+  let at = normalized.indexOf(wanted);
+  if (at === -1) return false;
+  const words = splitWords(normalized);
+  const readings = tagWords(words);
+  for (; at !== -1; at = normalized.indexOf(wanted, at + 1)) {
+    const refused = readings.some((message, language) => {
+      if (message === null) return false;
+      const start = tagAt(message, words, at);
+      const end = tagAt(message, words, at + wanted.length);
+      const before = message.tags.slice(Math.max(0, start - LOOK_BACK), start);
+      const onlyRefuses = ONLY_REFUSES[0].test(before) && ONLY_REFUSES[1].test(message.tags.slice(end, end + LOOK_BACK));
+      return (
+        NAMES_PERSON.test(message.tags.slice(start, end)) &&
+        (onlyRefuses || !NONE_THERE.test(before)) &&
+        isRefused(message.tags, start, end, language)
+      );
+    });
+    if (!refused) return false;
+  }
+  return true;
 }
 
 /** The class that stands for the word at `position` of the message, by bisection. */
