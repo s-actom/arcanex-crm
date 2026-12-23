@@ -99290,7 +99290,9 @@ returns text language sql stable security definer set search_path = public, pg_t
       ('won_date', '{"pt-BR": "Data do ganho corrigida: era a data de uma perda anterior", "pt-PT": "Data do ganho corrigida: era a data de uma perda anterior", "en": "Won date corrected: it was the date of an earlier loss", "es": "Fecha de ganancia corregida: era la de una pérdida anterior", "fr": "Date du gain corrigée : c’était celle d’une perte antérieure", "tr": "Kazanım tarihi düzeltildi: önceki bir kaybın tarihiydi", "zh-CN": "已更正成交日期：原为此前流失的日期"}'::jsonb),
       ('lost_date', '{"pt-BR": "Data da perda corrigida: era a data de um ganho anterior", "pt-PT": "Data da perda corrigida: era a data de um ganho anterior", "en": "Lost date corrected: it was the date of an earlier win", "es": "Fecha de pérdida corregida: era la de una ganancia anterior", "fr": "Date de la perte corrigée : c’était celle d’un gain antérieur", "tr": "Kayıp tarihi düzeltildi: önceki bir kazanımın tarihiydi", "zh-CN": "已更正流失日期：原为此前成交的日期"}'::jsonb),
       ('loss_leftover', '{"pt-BR": "Motivo de uma perda anterior retirado desta venda ganha", "pt-PT": "Motivo de uma perda anterior retirado desta venda ganha", "en": "Reason of an earlier loss removed from this won sale", "es": "Motivo de una pérdida anterior retirado de esta venta ganada", "fr": "Motif d’une perte antérieure retiré de cette vente gagnée", "tr": "Önceki kaybın nedeni bu kazanılan satıştan kaldırıldı", "zh-CN": "已从该成交记录中移除此前的流失原因"}'::jsonb),
-      ('sale_restored', '{"pt-BR": "Venda reposta: uma mudança de etapa a tinha reaberto. Valor reposto", "pt-PT": "Venda reposta: uma mudança de etapa tinha-a reaberto. Valor reposto", "en": "Sale restored: a stage change had reopened it. Restored value", "es": "Venta restaurada: un cambio de etapa la había reabierto. Valor restaurado", "fr": "Vente rétablie : un changement d’étape l’avait rouverte. Valeur rétablie", "tr": "Satış geri yüklendi: bir aşama değişikliği onu yeniden açmıştı. Geri yüklenen değer", "zh-CN": "已恢复成交：阶段变更曾将其重新打开。恢复金额"}'::jsonb),
+      ('sale_restored', '{"pt-BR": "Venda reposta: uma mudança de etapa a tinha reaberto. Valor atual", "pt-PT": "Venda reposta: uma mudança de etapa tinha-a reaberto. Valor atual", "en": "Sale restored: a stage change had reopened it. Current value", "es": "Venta restaurada: un cambio de etapa la había reabierto. Valor actual", "fr": "Vente rétablie : un changement d’étape l’avait rouverte. Valeur actuelle", "tr": "Satış geri yüklendi: bir aşama değişikliği onu yeniden açmıştı. Güncel değer", "zh-CN": "已恢复成交：阶段变更曾将其重新打开。当前金额"}'::jsonb),
+      ('won_value', '{"pt-BR": "Ganha por", "pt-PT": "Ganha por", "en": "Won at", "es": "Ganada por", "fr": "Gagnée à", "tr": "Kazanıldığı değer", "zh-CN": "成交金额"}'::jsonb),
+      ('sale_month', '{"pt-BR": "Mês", "pt-PT": "Mês", "en": "Month", "es": "Mes", "fr": "Mois", "tr": "Ay", "zh-CN": "月份"}'::jsonb),
       ('template_currency', '{"pt-BR": "Moeda da cobrança recorrente corrigida", "pt-PT": "Moeda da cobrança recorrente corrigida", "en": "Currency of the recurring charge corrected", "es": "Moneda del cobro recurrente corregida", "fr": "Devise de la facturation récurrente corrigée", "tr": "Yinelenen tahsilatın para birimi düzeltildi", "zh-CN": "已更正周期性收款的币种"}'::jsonb),
       ('deal_currency', '{"pt-BR": "Moeda do negócio corrigida para a da proposta enviada", "pt-PT": "Moeda do negócio corrigida para a da proposta enviada", "en": "Deal currency corrected to the one of the sent proposal", "es": "Moneda del negocio corregida a la de la propuesta enviada", "fr": "Devise de l’affaire alignée sur la proposition envoyée", "tr": "Fırsatın para birimi gönderilen teklife göre düzeltildi", "zh-CN": "已将商机币种更正为已发送报价的币种"}'::jsonb),
       ('proposal_terms', '{"pt-BR": "Prazo e pagamento recuperados da proposta anterior", "pt-PT": "Prazo e pagamento recuperados da proposta anterior", "en": "Delivery time and payment terms recovered from the previous proposal", "es": "Plazo y pago recuperados de la propuesta anterior", "fr": "Délai et paiement récupérés de la proposition précédente", "tr": "Teslim süresi ve ödeme koşulları önceki tekliften geri alındı", "zh-CN": "已从上一版报价恢复交期和付款条件"}'::jsonb),
@@ -99783,7 +99785,12 @@ begin
 
   -- What the events cannot prove stays as it is, and is counted.
   select count(*) into v_unproven from public.crm_leads l
-   where l.status in ('won', 'lost') and l.closed_at < (
+   where l.status in ('won', 'lost')
+     -- A sale restored by 9813 keeps its original date on purpose.
+     and not exists (select 1 from public.crm_lead_activities a
+       where a.organization_id = l.organization_id and a.lead_id = l.id
+         and a.type = 'data_repaired' and a.payload->>'repair' = 'sale_restored')
+     and l.closed_at < (
      select max(e.created_at) from public.event_log e
       where e.organization_id = l.organization_id and e.payload->>'lead_id' = l.id::text
         and e.event_type = 'lead.' || l.status);
@@ -99871,21 +99878,30 @@ begin
 end$$;
 
 -- Archiving a column: who goes where is decided here, over every deal in it, in one transaction.
--- The stage row is locked first, so a move into the column waits; the deals are locked next, so
--- an outcome recorded meanwhile is seen. Closed deals keep their status and date: a sale goes to
+-- Moves at most `p_limit` deals a call, so no request runs into the statement timeout; the column
+-- is archived by the call that leaves it empty, and until then it stays on the board.
+-- The funnel's columns are locked in one order, so two archivings take turns and neither can send
+-- deals to a column the other is archiving. The stage row is then locked against moves into it,
+-- and the deals of this part, so an outcome recorded meanwhile is seen. Closed deals keep their status and date: a sale goes to
 -- the chosen destination only when that stage keeps the sale, otherwise to the won stage.
 create or replace function public.fn_arquivar_etapa(
-  p_org uuid, p_pipeline uuid, p_stage uuid, p_destination uuid, p_actor_kind text
+  p_org uuid, p_pipeline uuid, p_stage uuid, p_destination uuid, p_actor_kind text,
+  p_limit integer default 500
 ) returns jsonb language plpgsql set search_path = public, pg_temp as $f$
 declare
   v_won uuid;
   v_lost uuid;
   v_moved jsonb := '[]'::jsonb;
+  v_part uuid[];
 begin
+  perform 1 from public.crm_stages
+   where organization_id = p_org and pipeline_id = p_pipeline order by id for no key update;
   perform 1 from public.crm_stages
    where id = p_stage and organization_id = p_org and pipeline_id = p_pipeline for update;
   if not found then raise exception 'stage_not_found' using errcode = 'P0001'; end if;
-  perform 1 from public.crm_leads where organization_id = p_org and stage_id = p_stage for update;
+  select array_agg(part.id) into v_part from (
+    select id from public.crm_leads where organization_id = p_org and stage_id = p_stage
+     limit p_limit for update) part;
 
   if exists (select 1 from public.crm_leads where organization_id = p_org and stage_id = p_stage) then
     if not exists (select 1 from public.crm_stages
@@ -99914,21 +99930,25 @@ begin
     with moved as (
       update public.crm_leads
          set stage_id = case status when 'won' then v_won when 'lost' then v_lost else p_destination end
-       where organization_id = p_org and stage_id = p_stage
+       where organization_id = p_org and stage_id = p_stage and id = any(v_part)
       returning id, contact_id, stage_id
     )
     select coalesce(jsonb_agg(jsonb_build_object('id', id, 'contact_id', contact_id, 'to', stage_id)), '[]'::jsonb)
       into v_moved from moved;
   end if;
 
+  if exists (select 1 from public.crm_leads where organization_id = p_org and stage_id = p_stage) then
+    return jsonb_build_object('moved', v_moved, 'done', false);
+  end if;
+
   update public.crm_stages
      set is_archived = true, last_change_actor_kind = p_actor_kind, last_change_at = now()
    where id = p_stage and organization_id = p_org and pipeline_id = p_pipeline;
   if not found then raise exception 'stage_not_archived' using errcode = '42501'; end if;
-  return v_moved;
+  return jsonb_build_object('moved', v_moved, 'done', true);
 end $f$;
-revoke execute on function public.fn_arquivar_etapa(uuid, uuid, uuid, uuid, text) from public, anon;
-grant execute on function public.fn_arquivar_etapa(uuid, uuid, uuid, uuid, text) to authenticated, service_role;
+revoke execute on function public.fn_arquivar_etapa(uuid, uuid, uuid, uuid, text, integer) from public, anon;
+grant execute on function public.fn_arquivar_etapa(uuid, uuid, uuid, uuid, text, integer) to authenticated, service_role;
 
 -- A new organization: the funnel was seeded a moment ago, so the slugs are enough.
 -- The trigger name sorts after the funnel seed, which is what makes it run second.
@@ -99976,17 +99996,20 @@ declare
   v_done integer := 0;
   v_won_stage uuid;
   v_after record;
+  v_differ text[] := '{}';
 begin
   for r in
     with outcome as (
       select e.organization_id, e.payload->>'lead_id' as lead_id, e.event_type, e.created_at,
              lag(e.event_type) over w as prev_type, lag(e.created_at) over w as prev_at,
+             lag(e.payload->>'value_cents') over w as prev_value,
              lead(e.event_type) over w as next_type
         from public.event_log e
        where e.event_type in ('lead.won', 'lead.lost', 'lead.reopened')
       window w as (partition by e.organization_id, e.payload->>'lead_id' order by e.created_at)
     )
     select l.id, l.organization_id, l.pipeline_id, l.stage_id, l.closed_at, re.prev_at as won_at,
+           re.prev_value::bigint as won_value, l.value_cents, l.currency, l.lost_reason,
            (cur.keeps_won and src.is_won and dst.keeps_won) as post_sale
       from outcome re
       join public.crm_leads l
@@ -100007,7 +100030,7 @@ begin
               join public.crm_stages s on s.id::text = later.payload->>'to_stage_id'
              where later.organization_id = l.organization_id and later.lead_id = l.id
                and later.type = 'stage_changed' and later.created_at > mv.created_at
-               and not s.keeps_won))
+               and s.keeps_won is not true))
          or (mv.payload->>'stage_archived' = 'true' and src.is_archived and l.stage_id = dst.id
              and not exists (
                select 1 from public.crm_lead_activities later
@@ -100026,16 +100049,30 @@ begin
     end if;
     select status, stage_id, closed_at, value_cents, currency into v_after from public.crm_leads where id = r.id;
     perform public.fn_repair_trace(r.organization_id, r.id, 'crm_lead', r.id, 'sale_restored',
-      jsonb_build_object('status', 'open', 'stage_id', r.stage_id, 'closed_at', r.closed_at),
+      jsonb_build_object('status', 'open', 'stage_id', r.stage_id, 'closed_at', r.closed_at, 'lost_reason', r.lost_reason),
       jsonb_build_object('status', v_after.status, 'stage_id', v_after.stage_id, 'closed_at', v_after.closed_at,
         'value_cents', v_after.value_cents, 'currency', v_after.currency),
-      concat_ws(' ', to_char(v_after.value_cents / 100.0, 'FM999999999990.00'), v_after.currency));
+      -- The value is never written over: whoever edited it stays, and the won one is shown beside it.
+      concat_ws('; ',
+        concat_ws(' ', to_char(v_after.value_cents / 100.0, 'FM999999999990.00'), v_after.currency),
+        case when r.won_value <> v_after.value_cents then
+          public.fn_repair_text(r.organization_id, 'won_value') || ': '
+            || concat_ws(' ', to_char(r.won_value / 100.0, 'FM999999999990.00'), v_after.currency) end,
+        public.fn_repair_text(r.organization_id, 'sale_month') || ': '
+          || to_char(public.fn_dia_civil_da_organizacao(r.organization_id, r.won_at), 'MM/YYYY')));
+    if r.won_value <> v_after.value_cents then
+      v_differ := v_differ || format('%s (won %s, now %s %s)', r.id,
+        to_char(r.won_value / 100.0, 'FM999999999990.00'), to_char(v_after.value_cents / 100.0, 'FM999999999990.00'), v_after.currency);
+    end if;
     update public.event_log set status = 'done', updated_at = now()
      where organization_id = r.organization_id and payload->>'lead_id' = r.id::text
        and event_type in ('lead.won', 'lead.stage_changed') and created_at = now() and status = 'pending';
     v_done := v_done + 1;
   end loop;
   if v_done > 0 then raise warning '9813: % reopened sales restored', v_done; end if;
+  if cardinality(v_differ) > 0 then
+    raise warning '9813: value differs from the value won, please check: %', array_to_string(v_differ, ', ');
+  end if;
 end
 $repair$;
 
@@ -100741,6 +100778,24 @@ revoke all on public.platform_config from anon, authenticated;
 -- keeps a later update from writing it for referrals that arrive afterwards.
 do $repair$
 begin
+  -- A stored rate the app cannot read used to be worth the 20% fallback. It would now be read as
+  -- 0 without a word, so the 20% is written over it and whoever runs the update is told.
+  with invalid as (
+    select valor from public.platform_config
+     where chave = 'COBRANCA_COMISSAO_INDICACAO_PERCENTUAL' and coalesce(valor, '') !~ '^(100|0?[0-9]{1,2})$'
+  ), fixed as (
+    update public.platform_config c set valor = '20' from invalid
+     where c.chave = 'COBRANCA_COMISSAO_INDICACAO_PERCENTUAL'
+    returning invalid.valor as old
+  )
+  insert into public.api_audit_log (organization_id, action, resource_type, bypassed_rls, metadata)
+  select null, 'data.repaired', 'platform_config', true,
+    jsonb_build_object('reason', 'referral_rate_invalid', 'key', 'COBRANCA_COMISSAO_INDICACAO_PERCENTUAL',
+      'before', old, 'after', '20')
+    from fixed;
+  if found then
+    raise warning '9814: invalid referral commission stored; the 20 percent it was worth is kept, please check it';
+  end if;
   if exists (select 1 from public.platform_config where chave = 'REPAIR_REFERRAL_RATE_DECIDED') then return; end if;
   if not exists (select 1 from public.platform_config where chave = 'COBRANCA_COMISSAO_INDICACAO_PERCENTUAL')
      and exists (select 1 from public.organizations where settings -> 'indicacao' is not null) then

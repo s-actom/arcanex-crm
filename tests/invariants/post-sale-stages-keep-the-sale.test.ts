@@ -76,6 +76,8 @@ describe("post-sale stages", () => {
     const advanced = newLead(6, 1);
     const reopened = newLead(6, 2);
     const reopenedThenShipped = newLead(6, 3);
+    const sentBack = newLead(6, 4);
+    for (const slug of ["pago", "em_separacao", "aguardando_pagamento", "enviado"]) appMove(6, sentBack, slug);
     appMove(6, advanced, "pago");
     appMove(6, advanced, "em_separacao");
     appMove(6, advanced, "enviado");
@@ -91,6 +93,7 @@ describe("post-sale stages", () => {
     expect(read(advanced)).toBe("won|true");
     expect(read(reopened)).toBe("open|false");
     expect(read(reopenedThenShipped)).toBe("open|false");
+    expect(read(sentBack)).toBe("open|false");
     expect(lastLine(sql(`select count(*) from public.event_log where organization_id='${org(6)}' and status='pending';`))).toBe("0");
   });
 

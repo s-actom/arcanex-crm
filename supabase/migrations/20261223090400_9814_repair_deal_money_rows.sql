@@ -95,6 +95,24 @@ $repair$;
 -- keeps a later update from writing it for referrals that arrive afterwards.
 do $repair$
 begin
+  -- A stored rate the app cannot read used to be worth the 20% fallback. It would now be read as
+  -- 0 without a word, so the 20% is written over it and whoever runs the update is told.
+  with invalid as (
+    select valor from public.platform_config
+     where chave = 'COBRANCA_COMISSAO_INDICACAO_PERCENTUAL' and coalesce(valor, '') !~ '^(100|0?[0-9]{1,2})$'
+  ), fixed as (
+    update public.platform_config c set valor = '20' from invalid
+     where c.chave = 'COBRANCA_COMISSAO_INDICACAO_PERCENTUAL'
+    returning invalid.valor as old
+  )
+  insert into public.api_audit_log (organization_id, action, resource_type, bypassed_rls, metadata)
+  select null, 'data.repaired', 'platform_config', true,
+    jsonb_build_object('reason', 'referral_rate_invalid', 'key', 'COBRANCA_COMISSAO_INDICACAO_PERCENTUAL',
+      'before', old, 'after', '20')
+    from fixed;
+  if found then
+    raise warning '9814: invalid referral commission stored; the 20 percent it was worth is kept, please check it';
+  end if;
   if exists (select 1 from public.platform_config where chave = 'REPAIR_REFERRAL_RATE_DECIDED') then return; end if;
   if not exists (select 1 from public.platform_config where chave = 'COBRANCA_COMISSAO_INDICACAO_PERCENTUAL')
      and exists (select 1 from public.organizations where settings -> 'indicacao' is not null) then

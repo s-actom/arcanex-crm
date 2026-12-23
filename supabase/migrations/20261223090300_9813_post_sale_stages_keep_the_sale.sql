@@ -60,21 +60,30 @@ begin
 end$$;
 
 -- Archiving a column: who goes where is decided here, over every deal in it, in one transaction.
--- The stage row is locked first, so a move into the column waits; the deals are locked next, so
--- an outcome recorded meanwhile is seen. Closed deals keep their status and date: a sale goes to
+-- Moves at most `p_limit` deals a call, so no request runs into the statement timeout; the column
+-- is archived by the call that leaves it empty, and until then it stays on the board.
+-- The funnel's columns are locked in one order, so two archivings take turns and neither can send
+-- deals to a column the other is archiving. The stage row is then locked against moves into it,
+-- and the deals of this part, so an outcome recorded meanwhile is seen. Closed deals keep their status and date: a sale goes to
 -- the chosen destination only when that stage keeps the sale, otherwise to the won stage.
 create or replace function public.fn_arquivar_etapa(
-  p_org uuid, p_pipeline uuid, p_stage uuid, p_destination uuid, p_actor_kind text
+  p_org uuid, p_pipeline uuid, p_stage uuid, p_destination uuid, p_actor_kind text,
+  p_limit integer default 500
 ) returns jsonb language plpgsql set search_path = public, pg_temp as $f$
 declare
   v_won uuid;
   v_lost uuid;
   v_moved jsonb := '[]'::jsonb;
+  v_part uuid[];
 begin
+  perform 1 from public.crm_stages
+   where organization_id = p_org and pipeline_id = p_pipeline order by id for no key update;
   perform 1 from public.crm_stages
    where id = p_stage and organization_id = p_org and pipeline_id = p_pipeline for update;
   if not found then raise exception 'stage_not_found' using errcode = 'P0001'; end if;
-  perform 1 from public.crm_leads where organization_id = p_org and stage_id = p_stage for update;
+  select array_agg(part.id) into v_part from (
+    select id from public.crm_leads where organization_id = p_org and stage_id = p_stage
+     limit p_limit for update) part;
 
   if exists (select 1 from public.crm_leads where organization_id = p_org and stage_id = p_stage) then
     if not exists (select 1 from public.crm_stages
@@ -103,21 +112,25 @@ begin
     with moved as (
       update public.crm_leads
          set stage_id = case status when 'won' then v_won when 'lost' then v_lost else p_destination end
-       where organization_id = p_org and stage_id = p_stage
+       where organization_id = p_org and stage_id = p_stage and id = any(v_part)
       returning id, contact_id, stage_id
     )
     select coalesce(jsonb_agg(jsonb_build_object('id', id, 'contact_id', contact_id, 'to', stage_id)), '[]'::jsonb)
       into v_moved from moved;
   end if;
 
+  if exists (select 1 from public.crm_leads where organization_id = p_org and stage_id = p_stage) then
+    return jsonb_build_object('moved', v_moved, 'done', false);
+  end if;
+
   update public.crm_stages
      set is_archived = true, last_change_actor_kind = p_actor_kind, last_change_at = now()
    where id = p_stage and organization_id = p_org and pipeline_id = p_pipeline;
   if not found then raise exception 'stage_not_archived' using errcode = '42501'; end if;
-  return v_moved;
+  return jsonb_build_object('moved', v_moved, 'done', true);
 end $f$;
-revoke execute on function public.fn_arquivar_etapa(uuid, uuid, uuid, uuid, text) from public, anon;
-grant execute on function public.fn_arquivar_etapa(uuid, uuid, uuid, uuid, text) to authenticated, service_role;
+revoke execute on function public.fn_arquivar_etapa(uuid, uuid, uuid, uuid, text, integer) from public, anon;
+grant execute on function public.fn_arquivar_etapa(uuid, uuid, uuid, uuid, text, integer) to authenticated, service_role;
 
 -- A new organization: the funnel was seeded a moment ago, so the slugs are enough.
 -- The trigger name sorts after the funnel seed, which is what makes it run second.
@@ -165,17 +178,20 @@ declare
   v_done integer := 0;
   v_won_stage uuid;
   v_after record;
+  v_differ text[] := '{}';
 begin
   for r in
     with outcome as (
       select e.organization_id, e.payload->>'lead_id' as lead_id, e.event_type, e.created_at,
              lag(e.event_type) over w as prev_type, lag(e.created_at) over w as prev_at,
+             lag(e.payload->>'value_cents') over w as prev_value,
              lead(e.event_type) over w as next_type
         from public.event_log e
        where e.event_type in ('lead.won', 'lead.lost', 'lead.reopened')
       window w as (partition by e.organization_id, e.payload->>'lead_id' order by e.created_at)
     )
     select l.id, l.organization_id, l.pipeline_id, l.stage_id, l.closed_at, re.prev_at as won_at,
+           re.prev_value::bigint as won_value, l.value_cents, l.currency, l.lost_reason,
            (cur.keeps_won and src.is_won and dst.keeps_won) as post_sale
       from outcome re
       join public.crm_leads l
@@ -196,7 +212,7 @@ begin
               join public.crm_stages s on s.id::text = later.payload->>'to_stage_id'
              where later.organization_id = l.organization_id and later.lead_id = l.id
                and later.type = 'stage_changed' and later.created_at > mv.created_at
-               and not s.keeps_won))
+               and s.keeps_won is not true))
          or (mv.payload->>'stage_archived' = 'true' and src.is_archived and l.stage_id = dst.id
              and not exists (
                select 1 from public.crm_lead_activities later
@@ -215,15 +231,29 @@ begin
     end if;
     select status, stage_id, closed_at, value_cents, currency into v_after from public.crm_leads where id = r.id;
     perform public.fn_repair_trace(r.organization_id, r.id, 'crm_lead', r.id, 'sale_restored',
-      jsonb_build_object('status', 'open', 'stage_id', r.stage_id, 'closed_at', r.closed_at),
+      jsonb_build_object('status', 'open', 'stage_id', r.stage_id, 'closed_at', r.closed_at, 'lost_reason', r.lost_reason),
       jsonb_build_object('status', v_after.status, 'stage_id', v_after.stage_id, 'closed_at', v_after.closed_at,
         'value_cents', v_after.value_cents, 'currency', v_after.currency),
-      concat_ws(' ', to_char(v_after.value_cents / 100.0, 'FM999999999990.00'), v_after.currency));
+      -- The value is never written over: whoever edited it stays, and the won one is shown beside it.
+      concat_ws('; ',
+        concat_ws(' ', to_char(v_after.value_cents / 100.0, 'FM999999999990.00'), v_after.currency),
+        case when r.won_value <> v_after.value_cents then
+          public.fn_repair_text(r.organization_id, 'won_value') || ': '
+            || concat_ws(' ', to_char(r.won_value / 100.0, 'FM999999999990.00'), v_after.currency) end,
+        public.fn_repair_text(r.organization_id, 'sale_month') || ': '
+          || to_char(public.fn_dia_civil_da_organizacao(r.organization_id, r.won_at), 'MM/YYYY')));
+    if r.won_value <> v_after.value_cents then
+      v_differ := v_differ || format('%s (won %s, now %s %s)', r.id,
+        to_char(r.won_value / 100.0, 'FM999999999990.00'), to_char(v_after.value_cents / 100.0, 'FM999999999990.00'), v_after.currency);
+    end if;
     update public.event_log set status = 'done', updated_at = now()
      where organization_id = r.organization_id and payload->>'lead_id' = r.id::text
        and event_type in ('lead.won', 'lead.stage_changed') and created_at = now() and status = 'pending';
     v_done := v_done + 1;
   end loop;
   if v_done > 0 then raise warning '9813: % reopened sales restored', v_done; end if;
+  if cardinality(v_differ) > 0 then
+    raise warning '9813: value differs from the value won, please check: %', array_to_string(v_differ, ', ');
+  end if;
 end
 $repair$;

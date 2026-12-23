@@ -95,7 +95,12 @@ begin
 
   -- What the events cannot prove stays as it is, and is counted.
   select count(*) into v_unproven from public.crm_leads l
-   where l.status in ('won', 'lost') and l.closed_at < (
+   where l.status in ('won', 'lost')
+     -- A sale restored by 9813 keeps its original date on purpose.
+     and not exists (select 1 from public.crm_lead_activities a
+       where a.organization_id = l.organization_id and a.lead_id = l.id
+         and a.type = 'data_repaired' and a.payload->>'repair' = 'sale_restored')
+     and l.closed_at < (
      select max(e.created_at) from public.event_log e
       where e.organization_id = l.organization_id and e.payload->>'lead_id' = l.id::text
         and e.event_type = 'lead.' || l.status);
