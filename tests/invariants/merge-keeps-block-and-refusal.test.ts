@@ -37,3 +37,37 @@ describe("fn_mesclar_contatos keeps the most restrictive state", () => {
     expect(merge(2002, true)).toEqual(expected);
   });
 });
+
+describe("fn_mesclar_contatos keeps every refusal", () => {
+  function consentAfter(seed: number, staysConsent: string, ...absorbed: string[]) {
+    const id = (n: number) => `55555555-9805-4000-8000-000${seed}0000000${n}`;
+    [staysConsent, ...absorbed].forEach((consent, n) =>
+      sql(`insert into public.contacts (id, organization_id, name, consent)
+        values ('${id(n)}', '${GOV_ORG}', 'N${n}', '${consent}');`),
+    );
+    const goes = absorbed.map((_, n) => `'${id(n + 1)}'`).join(",");
+    sql(`select public.fn_mesclar_contatos('${GOV_ORG}', '${id(0)}', array[${goes}]::uuid[]);`);
+    return JSON.parse(sql(`select consent from public.contacts where id = '${id(0)}';`)) as Record<
+      string,
+      { granted?: boolean }
+    >;
+  }
+
+  it("a refusal without a date", () => {
+    seedGov();
+    expect(consentAfter(3, granted, '{"marketing":{"granted":false}}').marketing?.granted).toBe(false);
+  });
+
+  it("other purposes, without touching what was granted", () => {
+    seedGov();
+    const consent = consentAfter(4, granted, '{"profiling":{"granted":false}}');
+    expect(consent.profiling?.granted).toBe(false);
+    expect(consent.marketing?.granted).toBe(true);
+  });
+
+  it("three records, each refusing something else", () => {
+    seedGov();
+    const consent = consentAfter(5, granted, '{"profiling":{"granted":false}}', refused, granted);
+    expect([consent.marketing?.granted, consent.profiling?.granted]).toEqual([false, false]);
+  });
+});
