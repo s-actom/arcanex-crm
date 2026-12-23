@@ -3228,24 +3228,6 @@ export type Database = {
           },
         ];
       };
-      auth_mfa_attempts: {
-        Row: {
-          failures: number;
-          user_id: string;
-          window_started_at: string;
-        };
-        Insert: {
-          failures?: number;
-          user_id: string;
-          window_started_at?: string;
-        };
-        Update: {
-          failures?: number;
-          user_id?: string;
-          window_started_at?: string;
-        };
-        Relationships: [];
-      };
       auth_known_networks: {
         Row: {
           expires_at: string;
@@ -3262,6 +3244,25 @@ export type Database = {
           expires_at?: string;
           network_hash?: string;
           user_id?: string;
+        };
+        Relationships: [];
+      };
+      auth_mfa_attempts: {
+        Row: {
+          failures: number;
+          user_id: string;
+          window_started_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          failures?: number;
+          user_id: string;
+          window_started_at?: string;
+        };
+        Update: {
+          failures?: number;
+          user_id?: string;
+          window_started_at?: string;
         };
         Relationships: [];
       };
@@ -20105,6 +20106,20 @@ export type Database = {
         Args: { p_default: number; p_key: string; p_settings: Json };
         Returns: number;
       };
+      fn_agenda_ocupacao_escondida: {
+        Args: {
+          p_ate: string;
+          p_de: string;
+          p_dono: string;
+          p_ignorar?: string;
+          p_org: string;
+        };
+        Returns: {
+          ends_at: string;
+          starts_at: string;
+          status: string;
+        }[];
+      };
       fn_agenda_ocupacao_google_do_dono: {
         Args: { p_ate: string; p_de: string; p_org: string; p_owner: string };
         Returns: {
@@ -20186,6 +20201,10 @@ export type Database = {
       fn_apagar_contato_com_historico: {
         Args: { p_contact_id: string; p_organization_id: string };
         Returns: boolean;
+      };
+      fn_aplicar_contacto_escondido: {
+        Args: Record<PropertyKey, never>;
+        Returns: undefined;
       };
       fn_aplicar_papel_minimo: {
         Args: Record<PropertyKey, never>;
@@ -22174,6 +22193,7 @@ export type Database = {
           link_id: string;
         }[];
       };
+      fn_mfa_verification_attempt: { Args: { event: Json }; Returns: Json };
       fn_microsoft_appointment_apply: {
         Args: {
           p_cancel: boolean;
@@ -22248,7 +22268,6 @@ export type Database = {
         };
         Returns: string;
       };
-      fn_mfa_verification_attempt: { Args: { event: Json }; Returns: Json };
       fn_network_is_known: {
         Args: { p_email: string; p_hash: string };
         Returns: boolean;
