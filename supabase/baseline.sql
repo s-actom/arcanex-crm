@@ -103511,6 +103511,7 @@ returns text language sql stable security definer set search_path = public, pg_t
       ('currency_unknown', '{"pt-BR": "moeda não registada", "pt-PT": "moeda não registada", "en": "currency not recorded", "es": "moneda no registrada", "fr": "devise non enregistrée", "tr": "para birimi kaydedilmemiş", "zh-CN": "未记录币种"}'::jsonb),
       ('no_value', '{"pt-BR": "sem valor", "pt-PT": "sem valor", "en": "no value", "es": "sin valor", "fr": "sans valeur", "tr": "değer yok", "zh-CN": "无金额"}'::jsonb),
       ('current_value', '{"pt-BR": "Valor atual", "pt-PT": "Valor atual", "en": "Current value", "es": "Valor actual", "fr": "Valeur actuelle", "tr": "Güncel değer", "zh-CN": "当前金额"}'::jsonb),
+      ('differs_body', '{"pt-BR": "O valor destas vendas é diferente do valor com que foram ganhas. Abra cada uma: o histórico mostra os dois.", "pt-PT": "O valor destas vendas é diferente do valor com que foram ganhas. Abra cada uma: o histórico mostra os dois.", "en": "The value of these sales differs from the value they were won at. Open each one: its history shows both.", "es": "El valor de estas ventas difiere del valor con el que se ganaron. Abra cada una: el historial muestra ambos.", "fr": "La valeur de ces ventes diffère de celle à laquelle elles ont été gagnées. Ouvrez chacune : l’historique montre les deux.", "tr": "Bu satışların değeri, kazanıldıkları değerden farklı. Her birini açın: geçmişinde ikisi de görünür.", "zh-CN": "这些成交的当前金额与成交时的金额不同。请逐一打开：历史记录中两者都有显示。"}'::jsonb),
       ('differs_title', '{"pt-BR": "Vendas repostas: confira o valor", "pt-PT": "Vendas repostas: confirme o valor", "en": "Restored sales: check the value", "es": "Ventas restauradas: revise el valor", "fr": "Ventes rétablies : vérifiez la valeur", "tr": "Geri yüklenen satışlar: değeri kontrol edin", "zh-CN": "已恢复的成交：请核对金额"}'::jsonb),
       ('sale_month', '{"pt-BR": "Mês", "pt-PT": "Mês", "en": "Month", "es": "Mes", "fr": "Mois", "tr": "Ay", "zh-CN": "月份"}'::jsonb),
       ('template_currency', '{"pt-BR": "Moeda da cobrança recorrente corrigida", "pt-PT": "Moeda da cobrança recorrente corrigida", "en": "Currency of the recurring charge corrected", "es": "Moneda del cobro recurrente corregida", "fr": "Devise de la facturation récurrente corrigée", "tr": "Yinelenen tahsilatın para birimi düzeltildi", "zh-CN": "已更正周期性收款的币种"}'::jsonb),
@@ -104295,14 +104296,7 @@ begin
       v_differ := v_differ || format('%s (won %s, now %s %s)', r.id,
         coalesce(to_char(r.won_value / 100.0, 'FM999999999990.00'), '-'),
         coalesce(to_char(v_after.value_cents / 100.0, 'FM999999999990.00'), '-'), v_after.currency);
-      v_notice := v_notice || jsonb_build_object('org', r.organization_id, 'line',
-        r.title || ': ' || public.fn_repair_text(r.organization_id, 'won_value') || ' '
-          || coalesce(to_char(r.won_value / 100.0, 'FM999999999990.00')
-               || ' (' || public.fn_repair_text(r.organization_id, 'currency_unknown') || ')',
-               public.fn_repair_text(r.organization_id, 'no_value'))
-          || '; ' || public.fn_repair_text(r.organization_id, 'current_value') || ' '
-          || coalesce(to_char(v_after.value_cents / 100.0, 'FM999999999990.00') || ' ' || v_after.currency,
-               public.fn_repair_text(r.organization_id, 'no_value')));
+      v_notice := v_notice || jsonb_build_object('org', r.organization_id, 'lead', r.id);
     end if;
     update public.event_log set status = 'done', updated_at = now()
      where organization_id = r.organization_id and payload->>'lead_id' = r.id::text
@@ -104314,12 +104308,28 @@ begin
     raise warning '9813: value differs from the value won, please check: %', array_to_string(v_differ, ', ');
   end if;
   -- In the app, for whoever administers each company: it stays until someone closes it.
-  insert into public.agent_inbox_items (organization_id, kind, severity, title, body, ref_kind)
-  select (item ->> 'org')::uuid, 'other', 'warn',
-         public.fn_repair_text((item ->> 'org')::uuid, 'differs_title'),
-         string_agg(item ->> 'line', E'\n' order by item ->> 'line'), 'money_repair'
-    from jsonb_array_elements(v_notice) item
-   group by item ->> 'org';
+  -- Only ids in `negocios` (at most 200 each, what the Central reads): titles carry people's names,
+  -- and this text would keep them after an erasure.
+  insert into public.agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, negocios)
+  select org, 'other', 'warn', public.fn_repair_text(org, 'differs_title'),
+         public.fn_repair_text(org, 'differs_body'), 'money_repair',
+         jsonb_agg(jsonb_build_object('id', lead) order by lead)
+    from (select (item ->> 'org')::uuid as org, item ->> 'lead' as lead,
+                 (row_number() over (partition by item ->> 'org' order by item ->> 'lead') - 1) / 200 as part
+            from jsonb_array_elements(v_notice) item) n
+   group by org, part;
+  -- A notice written with titles by an earlier build of this repair is rewritten the same way.
+  update public.agent_inbox_items i
+     set body = public.fn_repair_text(i.organization_id, 'differs_body'),
+         negocios = coalesce((
+           select jsonb_agg(jsonb_build_object('id', x.lead_id))
+             from (select distinct a.lead_id from public.crm_lead_activities a
+                    where a.organization_id = i.organization_id and a.type = 'data_repaired'
+                      and a.payload->>'repair' = 'sale_restored'
+                      and a.reason like '%' || public.fn_repair_text(i.organization_id, 'won_value') || ': %'
+                    limit 200) x), '[]'::jsonb)
+   where i.ref_kind = 'money_repair' and i.negocios = '[]'::jsonb
+     and i.body is distinct from public.fn_repair_text(i.organization_id, 'differs_body');
 end
 $repair$;
 
@@ -106101,6 +106111,63 @@ create trigger trg_empresa_a_ser_excluida_nao_volta
 
 notify pgrst, 'reload schema';
 -- ---- end of migration 9839 ----
+
+-- ---- accounts: known sign-in networks (migration 9843) ----
+-- Networks an account has already completed a sign-in from. The login limits let them through
+-- while strangers share one ceiling. Only an HMAC of the network is stored, never the address.
+create table if not exists public.auth_known_networks (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  network_hash text not null,
+  expires_at timestamptz not null,
+  primary key (user_id, network_hash)
+);
+alter table public.auth_known_networks enable row level security;
+revoke all on public.auth_known_networks from public, anon, authenticated;
+grant select, insert, update, delete on public.auth_known_networks to service_role;
+
+create or replace function public.fn_network_is_known(p_email text, p_hash text)
+returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select exists (
+    select 1 from public.auth_known_networks n join auth.users u on u.id = n.user_id
+     where lower(u.email) = lower(p_email) and n.network_hash = p_hash and n.expires_at > now());
+$$;
+
+create or replace function public.fn_remember_network(p_user uuid, p_hash text)
+returns void language sql security definer set search_path = public, pg_temp as $$
+  delete from public.auth_known_networks where user_id = p_user and expires_at <= now();
+  insert into public.auth_known_networks (user_id, network_hash, expires_at)
+  values (p_user, p_hash, now() + interval '90 days')
+  on conflict (user_id, network_hash) do update set expires_at = excluded.expires_at;
+$$;
+
+-- A new password, or a person removed from a company, forgets every network.
+create or replace function public.fn_forget_known_networks()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  delete from public.auth_known_networks
+   where user_id = (to_jsonb(old) ->> case when tg_table_schema = 'auth' then 'id' else 'user_id' end)::uuid;
+  return null;
+end;
+$$;
+
+revoke execute on function public.fn_network_is_known(text, text) from public, anon, authenticated;
+revoke execute on function public.fn_remember_network(uuid, text) from public, anon, authenticated;
+revoke execute on function public.fn_forget_known_networks() from public, anon, authenticated;
+grant execute on function public.fn_network_is_known(text, text) to service_role;
+grant execute on function public.fn_remember_network(uuid, text) to service_role;
+
+-- Compared through jsonb so the trigger does not depend on GoTrue's column list.
+drop trigger if exists trg_forget_known_networks_password on auth.users;
+create trigger trg_forget_known_networks_password after update on auth.users for each row
+  when (to_jsonb(old) ->> 'encrypted_password' is distinct from to_jsonb(new) ->> 'encrypted_password')
+  execute function public.fn_forget_known_networks();
+drop trigger if exists trg_forget_known_networks_removed on public.user_organizations;
+create trigger trg_forget_known_networks_removed after delete on public.user_organizations for each row
+  execute function public.fn_forget_known_networks();
+drop trigger if exists trg_forget_known_networks_revoked on public.user_organizations;
+create trigger trg_forget_known_networks_revoked after update of revoked_at on public.user_organizations for each row
+  when (old.revoked_at is null and new.revoked_at is not null)
+  execute function public.fn_forget_known_networks();
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --

@@ -20,6 +20,8 @@ const m = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({ redirect: m.redirect }));
 const endAccess = vi.hoisted(() => vi.fn(async (_userId: string, _keep?: string) => undefined));
 vi.mock("@/lib/auth/end-issued-access", () => ({ endIssuedAccess: endAccess }));
+const forget = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth/known-network", () => ({ forgetKnownNetworks: forget }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-request-id": "req-1" }) }));
 vi.mock("@/lib/audit", () => ({ audit: m.audit, auditForOrganizations: m.auditForOrganizations }));
 vi.mock("@/lib/logger", () => ({ logger: { warn: m.warn } }));
@@ -91,6 +93,11 @@ describe("signOutEverywhere", () => {
       }),
       ["org-a", "org-b"],
     );
+  });
+
+  it("forgets the networks the account signed in from", async () => {
+    await signOutEverywhere();
+    expect(forget).toHaveBeenCalledWith(expect.any(String));
   });
 
   it("ends the access already issued", async () => {

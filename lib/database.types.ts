@@ -3228,6 +3228,25 @@ export type Database = {
           },
         ];
       };
+      auth_known_networks: {
+        Row: {
+          expires_at: string;
+          network_hash: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          expires_at: string;
+          network_hash: string;
+          user_id: string;
+        };
+        Update: {
+          expires_at?: string;
+          network_hash?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       automation_rodizio_atribuicoes: {
         Row: {
           created_at: string;
@@ -22208,6 +22227,10 @@ export type Database = {
         };
         Returns: string;
       };
+      fn_network_is_known: {
+        Args: { p_email: string; p_hash: string };
+        Returns: boolean;
+      };
       fn_nomes_dos_membros: {
         Args: { p_ids: string[]; p_org: string };
         Returns: {
@@ -22457,6 +22480,10 @@ export type Database = {
       fn_relatorio_financeiro: {
         Args: { p_ate: string; p_de: string; p_org: string };
         Returns: Json;
+      };
+      fn_remember_network: {
+        Args: { p_hash: string; p_user: string };
+        Returns: undefined;
       };
       fn_repair_text: {
         Args: { p_code: string; p_org: string };

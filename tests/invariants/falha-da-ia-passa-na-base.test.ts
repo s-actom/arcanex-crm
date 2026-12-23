@@ -240,8 +240,8 @@ describe("dead turn on a real database", () => {
       await new Promise((r) => setTimeout(r, 200));
       return { avisado: true as const };
     });
-    const alvo = { organizationId: ORG, contactId: contato(1), conversationId: conversa(1) };
-    const direto = () => m.passagem.passarConversaPorFalha(pool, alvo, log, { causa: "sem_resposta", jobId: outro, casoCobre: true });
+    const alvo = { organizationId: ORG, contactId: contato(1), conversationId: conversa(1), jobId: outro };
+    const direto = () => m.passagem.passarConversaPorFalha(pool, alvo, log, { causa: "sem_resposta" });
     await Promise.all([varre(), direto()]);
     expect(avisarLead).toHaveBeenCalledTimes(1);
     expect((await estado(1)).passagens).toBe(1);
@@ -441,9 +441,9 @@ describe("an outage", () => {
       const job = await turno(n);
       await m.passagem.passarConversaPorFalha(
         pool,
-        { organizationId: ORG, contactId: contato(n), conversationId: conversa(n) },
+        { organizationId: ORG, contactId: contato(n), conversationId: conversa(n), jobId: job },
         log,
-        { causa: "envio_recusado", jobId: job, casoCobre: true },
+        { causa: "envio_recusado" },
       );
     }
   }
@@ -476,14 +476,15 @@ describe("an outage", () => {
   });
 
   it("a notice that could not be written is written on the next sweep, and closes nothing else", async () => {
-    for (let n = 1; n <= 11; n++) {
+    // The twelfth is already with a person: its open notice is not this outage's to close.
+    for (let n = 1; n <= 12; n++) {
       await cliente(n);
       await mata(await turno(n), `provider 503 request ${n}`);
     }
     await pool.query(
       `insert into agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, ref_id)
        values ($1,'handoff','warn','Outro aviso','x','conversation',$2)`,
-      [ORG, conversa(11)],
+      [ORG, conversa(12)],
     );
     const semAviso = {
       connect: () => pool.connect(),

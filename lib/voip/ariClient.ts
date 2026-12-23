@@ -18,7 +18,7 @@
 
 import WebSocket from "ws";
 
-import { errorSummary } from "./error-summary";
+import { errorSummary } from "@/lib/error-summary";
 import { NUMERO_DE_DESTINO, normalizarNumeroDeDestino } from "./numero-de-destino";
 
 const ARI_URL = process.env.ARI_URL!;

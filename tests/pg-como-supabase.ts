@@ -259,7 +259,7 @@ function projecaoSql(
 /** `onlyWorkingDeals` (lib/leads/working-deals.ts): open, or won in one of these stages. */
 const OU_EM_TRABALHO = /^status\.eq\.open,and\(status\.eq\.won,stage_id\.in\.\(([0-9a-f,-]+)\)\)$/;
 
-type Ou = { coluna: string; operador: string; valor: string } | { etapas: string[] };
+type Ou = { coluna: string; operador: string; valor: string | string[] } | { etapas: string[] };
 
 function ouSql(ou: Ou, valores: unknown[]): string {
   if ("etapas" in ou) {
@@ -267,16 +267,20 @@ function ouSql(ou: Ou, valores: unknown[]): string {
     return `("status" = 'open' or ("status" = 'won' and "stage_id" = any($${valores.length})))`;
   }
   valores.push(ou.valor);
-  return `("${ou.coluna}" is null or "${ou.coluna}" ${ou.operador} $${valores.length})`;
+  const alvo = ou.operador === "<> all" ? `($${valores.length})` : `$${valores.length}`;
+  return `("${ou.coluna}" is null or "${ou.coluna}" ${ou.operador} ${alvo})`;
 }
 
 /** Forma temporal usada pelos claims antigos: a condição continua no SQL. */
 function lerOu(expressao: string): Ou {
   const emTrabalho = OU_EM_TRABALHO.exec(expressao);
   if (emTrabalho) return { etapas: emTrabalho[1]!.split(",") };
-  const m = /^([a-z_][a-z0-9_]*)\.is\.null,\1\.(lt|lte)\.(.+)$/.exec(expressao);
+  const fora = /^([a-z_][a-z0-9_]*)\.is\.null,\1\.not\.in\.\(([a-z0-9_,]+)\)$/.exec(expressao);
+  if (fora) return { coluna: fora[1]!, operador: "<> all", valor: fora[2]!.split(",") };
+  const m = /^([a-z_][a-z0-9_]*)\.is\.null,\1\.(lt|lte|eq|neq)\.(.+)$/.exec(expressao);
   if (!m) return naoImplementado(`or(${expressao})`);
-  return { coluna: m[1]!, operador: m[2] === "lt" ? "<" : "<=", valor: m[3]! };
+  const operadores = { lt: "<", lte: "<=", eq: "=", neq: "<>" } as const;
+  return { coluna: m[1]!, operador: operadores[m[2] as keyof typeof operadores], valor: m[3]! };
 }
 
 /**

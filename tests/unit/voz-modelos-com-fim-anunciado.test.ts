@@ -44,18 +44,21 @@ describe("defaults", () => {
     }
   });
 
-  it("the end of the default is written once, not at every voice note", async () => {
+  it("the end of a model is written once for each model, not at every voice note", async () => {
     vi.useFakeTimers({ now: new Date("2026-12-23T12:00:00Z"), toFake: ["Date"] });
     vi.resetModules();
     const { logger } = await import("@/lib/logger");
     const { apiTranscriptionProvider: novo } = await import("@/lib/messaging/media/transcription");
     const aviso = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
     const nota = novo({ apiKey: "k" }, (async () => Response.json({ text: "", usage: { type: "duration", seconds: 1 } })) as never);
-    await nota.transcribe(Buffer.from("x"), "audio/ogg");
-    await nota.transcribe(Buffer.from("x"), "audio/ogg");
-    expect(aviso.mock.calls).toEqual([
-      ["transcription model has an announced shutdown date", { model: "whisper-1", shutdown: "2027-02-26" }],
-    ]);
+    const outra = novo({ apiKey: "k", model: "gpt-4o-transcribe" }, (async () => Response.json({ text: "" })) as never);
+    for (const n of [nota, nota, outra, outra]) await n.transcribe(Buffer.from("x"), "audio/ogg");
+    expect(aviso.mock.calls.filter(([frase]) => String(frase).includes("shut"))).toEqual(
+      ["whisper-1", "gpt-4o-transcribe"].map((model) => [
+        "transcription model has an announced shutdown date",
+        { model, shutdown: "2027-02-26" },
+      ]),
+    );
   });
 
   it("a compatible service the operator pointed at keeps what it was getting", async () => {
@@ -134,6 +137,7 @@ describe("from the shutdown date on", () => {
   it("a service at another address is left as it is", async () => {
     em("2027-03-01");
     expect(await modeloPedido({ apiKey: "k", model: "whisper-1", baseUrl: "https://stt.example.test" })).toBe("whisper-1");
+    expect(modeloDeTranscricaoEmVigor({ model: "whisper-1", apiKey: "k", baseUrl: "https://stt.example.test" })).toBe("whisper-1");
     const proprio = { baseUrl: new URL("https://voz.example.test/v1"), apiKey: "p", modelo: "" };
     expect(sessaoDeVoz({ modelo: "gpt-realtime", apiKey: "k" }, proprio).modelo).toBe("gpt-realtime");
   });

@@ -56,7 +56,7 @@ vi.mock("@/hooks/inbox/useConversationCounts", () => ({
   useConversationCounts: () => ({ data: { fila: 1 } }),
 }));
 
-const GATILHO = "Filtrar por tag";
+const GATILHO = /Filtrar por tag$/;
 const gatilho = () => screen.queryByLabelText(GATILHO);
 const base: InboxFiltersValue = { tab: "unassigned", search: "", onlyUnread: false };
 
@@ -229,5 +229,16 @@ describe("o menu aberto sobrevive a re-render do pai", () => {
     rerender(<InboxFilters value={{ ...base }} onChange={() => {}} />);
 
     expect(screen.getByRole("menuitem", { name: "Todas as tags" })).toBeInTheDocument();
+  });
+});
+
+describe("accessible name (WCAG 2.5.3, label in name)", () => {
+  it.each([
+    ["no tag", base, "Todas as tags"],
+    ["one tag", { ...base, tag: "vip" }, "vip"],
+  ] as const)("%s: the name carries the visible text", (_case, value, visible) => {
+    render(<InboxFilters value={value} onChange={() => {}} />);
+    expect(gatilho()!.textContent).toBe(visible);
+    expect(gatilho()!.getAttribute("aria-label")).toBe(`${visible}, Filtrar por tag`);
   });
 });

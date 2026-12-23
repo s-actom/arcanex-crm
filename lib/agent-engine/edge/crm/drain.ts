@@ -21,7 +21,8 @@ import type pg from 'pg';
 import { loadConversationAgentConfig, type PublishedAgentConfig } from '../../agent/agent-config';
 import { insertInboxItem } from '../../db/repository';
 import type { Logger } from '../../obs/logger';
-import { enqueueJob } from '../../queue/queue';
+import { enqueueJob, FECHO_PENDENTE } from '../../queue/queue';
+import { HA_ASSISTIDO_NO_CANAL_SQL } from '../../agent/fecho-do-turno';
 import { janelaDeRespostaAberta, soltarAdiadoPelaJanela } from '../../pacing/adiados-da-janela';
 import { decidirRajada, debounceEfetivo } from './debounce';
 import {
@@ -174,6 +175,7 @@ export async function drainTick(pool: pg.Pool, knobs: DrainKnobs, log: Logger): 
     } catch (err) {
       const message = (err instanceof Error ? err.message : String(err)).slice(0, 300);
       const terminal = event.attempts >= 5;
+      if (terminal) await entregarDespachoMorto(pool, event, message, log);
       await pool.query(
         `update event_log
          set status = $2, last_error = $3, next_attempt_at = now() + interval '30 seconds',
@@ -231,6 +233,43 @@ async function avisarDespachoMorto(
     );
   } catch (err) {
     log.error('drain: aviso de despacho morto falhou', {
+      event_id: event.id,
+      error: (err instanceof Error ? err.message : String(err)).slice(0, 300),
+    });
+  }
+}
+
+/**
+ * The turn that was never born is recorded as one that died, so the sweep closes it like any other:
+ * the notice above counts failures, but does not say which customer is waiting. Written before the
+ * event is given up, and safe to repeat: the event is its key. A payload outside the contract names
+ * no conversation, and an event is never kept alive because of this.
+ */
+async function entregarDespachoMorto(pool: pg.Pool, event: EventRow, motivo: string, log: Logger): Promise<void> {
+  const p = dispatchPayloadSchema.safeParse(event.payload);
+  if (!p.success) return;
+  try {
+    await pool.query(
+      `insert into job_queue (organization_id, contact_id, kind, source_event_id, status, last_error, payload)
+       values ($1, $2, 'inbound_turn', $3, 'dead', $4, $5)
+       on conflict (organization_id, source_event_id) where source_event_id is not null do nothing`,
+      [
+        event.organization_id,
+        p.data.contact_id,
+        event.id,
+        motivo,
+        {
+          conversation_id: p.data.conversation_id,
+          contact_id: p.data.contact_id,
+          channel_session_id: p.data.channel_session_id,
+          inbound_message_id: p.data.inbound_message_id,
+          crm_event_id: event.id,
+          [FECHO_PENDENTE]: '-infinity',
+        },
+      ],
+    );
+  } catch (err) {
+    log.error('drain: despacho morto não chegou à fila de quem espera uma pessoa', {
       event_id: event.id,
       error: (err instanceof Error ? err.message : String(err)).slice(0, 300),
     });
@@ -502,12 +541,15 @@ async function processEvent(
   // profundidade realmente acontece.
   // This is a capability check, never a selection by priority. The canonical
   // router chooses once in the worker, then automatic eligibility is rechecked.
-  const {rows:assistance}=await pool.query<{available:boolean}>(`select exists(
-    select 1 from ai_agents a join ai_agent_versions v on v.organization_id=a.organization_id and v.id=a.published_version_id
-    where a.organization_id=$1 and a.archived_at is null and a.operation_mode='assisted' and v.status='published'
-    and(v.channel_session_id=$2 or exists(select 1 from ai_routers r where r.organization_id=a.organization_id and r.channel_session_id=$2 and r.is_active and(r.fallback_agent_id=a.id or exists(select 1 from ai_router_members m where m.organization_id=r.organization_id and m.router_id=r.id and m.agent_id=a.id))))) as available`,[event.organization_id,p.channel_session_id]);
+  const { rows: assistance } = await pool.query<{ available: boolean }>(
+    `select ${HA_ASSISTIDO_NO_CANAL_SQL('$1', '$2')} as available`,
+    [event.organization_id, p.channel_session_id],
+  );
   const canAssist=assistance[0]?.available===true;
   let puladoPor: MotivoDeElegibilidade | null = null;
+  // Only the assisted agent brings this conversation here: the settings leave it out for the others,
+  // and the turn may find that they are the ones who serve it.
+  let foraPorConfiguracao = false;
   try {
     const elegib = await decidirElegibilidadeDaConversa(pool, {
       organizationId: event.organization_id,
@@ -519,6 +561,11 @@ async function processEvent(
     // e passa a conversa para a equipe é o TURNO. Descartado aqui, o visitante
     // ficaria no silêncio. O turno revalida e não chama o modelo; depois da
     // passagem, o `force_human` veta nesta mesma consulta.
+    foraPorConfiguracao =
+      canAssist &&
+      elegib?.permite === false &&
+      elegib.motivo !== 'teto_do_visitante_anonimo' &&
+      !MOTIVOS_DA_PAUSA.has(elegib.motivo);
     if (
       !canAssist &&
       elegib !== null &&
@@ -775,6 +822,7 @@ async function processEvent(
       channel_session_id: p.channel_session_id,
       inbound_message_id: p.inbound_message_id,
       crm_event_id: event.id,
+      ...(foraPorConfiguracao ? { fora_por_configuracao: '-infinity' } : {}),
     },
     ...(runAfter !== undefined ? { runAfter } : {}),
   });

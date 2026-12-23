@@ -211,6 +211,17 @@ const JOB_SEM_HOLD_DE_CANAL_SQL = `(j.kind not in ('inbound_turn', 'followup_tur
                    and (h.health_hold_reason is distinct from 'go_live' or j.kind = 'followup_turn')))
       ))`;
 
+/**
+ * A job that ended without anybody checking that the customer was left with an answer or a person.
+ * Written when the job is claimed, so no crash can skip the check; it leaves with the decision
+ * (`passagem-por-falha.ts`). The value is the instant before which somebody is already checking.
+ */
+export const FECHO_PENDENTE = 'fecho_pendente';
+
+/** The kinds of job whose silence leaves a customer waiting. A follow-up only when it was promised. */
+export const DEVE_RESPOSTA_SQL = (j: string): string =>
+  `(${j}.kind in ('inbound_turn', 'case_reply_turn') or (${j}.kind = 'followup_turn' and ${j}.payload ? 'promised_at'))`;
+
 const CLAIM_SQL = `
   -- Reter também respeita o contrato não-bloqueante do claim: uma linha
   -- travada por outra conexão não segura o job saudável de outra lane. Usa
@@ -262,7 +273,8 @@ const CLAIM_SQL = `
       -- A marca de renovação é do lease ANTERIOR (#5926): sem apagá-la no claim,
       -- a próxima execução herdaria a batida da que morreu e o reaper nunca mais
       -- devolveria este job. O operador - do jsonb preserva o resto do payload.
-      payload = job_queue.payload - 'lease_renovado_em'
+      payload = (job_queue.payload - 'lease_renovado_em')
+        || case when ${DEVE_RESPOSTA_SQL('job_queue')} then '{"${FECHO_PENDENTE}": "-infinity"}'::jsonb else '{}'::jsonb end
   where id in (select id from runnable)
   returning *, locked_at::text as claim_acquired_at`;
 

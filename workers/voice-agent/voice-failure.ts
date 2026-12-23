@@ -20,7 +20,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { ulawToPcm16 } from "@/lib/voip/ulaw";
-import { errorSummary } from "@/lib/voip/error-summary";
+import { errorSummary } from "@/lib/error-summary";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -188,7 +188,7 @@ export interface FailedCall {
 
 /**
  * Repeats `write` until the database takes it, for a day: a call that failed because the database
- * stopped can only be handed over when it is back. Never rejects. What is waiting lives in this
+ * stopped can only be handed over, or closed, when it is back. Never rejects. What is waiting lives in this
  * process, so a restart during the outage loses it; the call itself stays in the call list.
  */
 export async function untilWritten(call: string, write: () => Promise<void>): Promise<void> {
@@ -201,7 +201,7 @@ export async function untilWritten(call: string, write: () => Promise<void>): Pr
       const over = Date.now() - startedAt >= GIVE_UP_AFTER_MS;
       if (over || wait === FIRST_RETRY_MS) {
         console.error(
-          `[voice-agent] call=${call} handover of the failed call not written, ${over ? "given up" : "trying again"}: ${errorSummary(err)}`,
+          `[voice-agent] call=${call} not written in the database, ${over ? "given up" : "trying again"}: ${errorSummary(err)}`,
         );
       }
       if (over) return;

@@ -64,7 +64,7 @@ function script(file: string, o: { user?: string; answer?: string; after?: strin
     printf '\\n@@%s@@%s@@%s@@%s@@%s@@' "$rc" "$BANCO_ESTADO" "$BANCO_TENTATIVAS" "$BANCO_CAUSA" "$BANCO_AVISOS"`;
 }
 const read = (out: string): Run => {
-  const [screen, rc, state, tries, cause, warnings] = out.split("@@");
+  const [screen = "", rc, state = "", tries, cause = "", warnings = ""] = out.split("@@");
   let log = "";
   try { log = readFileSync(join(dir, "banco.log"), "utf8"); } catch { /* not written */ }
   return { rc: Number(rc), state, tries: Number(tries), cause, warnings, screen, log };

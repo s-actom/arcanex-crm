@@ -115,6 +115,7 @@ const CODIGOS_DAS_ACOES = new Set([
   /* #6168 — o arquivamento que espera o turno da IA terminar (adiamento). */
   "turno_em_curso",
   "uma_vez_por_contato",
+  "venda_passou_a_perdida",
   /* #2974, fatia 2 — o motor barra pela JANELA por contato. Sem o código aqui o
      recibo trocaria a razão por uma frase genérica, e a aba Atividade não
      conseguiria dizer qual das duas réguas decidiu. */
