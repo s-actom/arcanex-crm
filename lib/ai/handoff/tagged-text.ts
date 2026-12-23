@@ -111,6 +111,8 @@ function isOneSlipAway(a: string, b: string): boolean {
   return left.length === 2 && right.length === 2 && left[0] === right[1] && left[1] === right[0];
 }
 
+const NONE: readonly string[] = [];
+
 /** Finds the known word behind a typing slip. First letters are rarely mistyped, so they must agree. */
 export class SlipFinder {
   private readonly shortened = new Map<string, string[]>();
@@ -128,15 +130,15 @@ export class SlipFinder {
     else if (!words.includes(word)) words.push(word);
   }
 
-  find(word: string): string | undefined {
-    if (word.length < SLIP_MIN_LENGTH || word.length > SLIP_MAX_LENGTH || this.realWords.has(word)) return undefined;
-    const direct = this.shortened.get(word);
-    if (direct !== undefined) return direct[0];
+  /** Every known word one slip away: "alguen" is as near to "alguem" as to "alguien". */
+  find(word: string): readonly string[] {
+    if (word.length < SLIP_MIN_LENGTH || word.length > SLIP_MAX_LENGTH || this.realWords.has(word)) return NONE;
+    let found = this.shortened.get(word);
     for (let at = 1; at < word.length; at += 1) {
-      const found = this.shortened.get(withoutLetter(word, at))?.find((known) => isOneSlipAway(word, known));
-      if (found !== undefined) return found;
+      const near = this.shortened.get(withoutLetter(word, at))?.filter((known) => isOneSlipAway(word, known));
+      if (near !== undefined && near.length > 0) found = found === undefined ? near : [...found, ...near];
     }
-    return undefined;
+    return found ?? NONE;
   }
 }
 
@@ -177,8 +179,15 @@ export function createTagger(lexicons: readonly Lexicon[], options: TaggerOption
   const lookUp = (word: string): Entry | undefined => {
     const exact = entries.get(word);
     if (exact !== undefined) return exact;
-    const meant = slips.find(word);
-    return meant === undefined ? undefined : entries.get(meant);
+    const meant = slips.find(word).flatMap((known) => entries.get(known) ?? []);
+    if (meant.length < 2) return meant[0];
+    // Each language reads the slip as its own word.
+    const own = lexicons.map((_, language) => meant.find((entry) => entry.letters[language] !== UNKNOWN));
+    return {
+      letters: own.map((entry, language) => entry?.letters[language] ?? UNKNOWN),
+      expressions: [],
+      anchors: own.map((entry, language) => entry?.anchors[language] ?? false),
+    };
   };
 
   return (words) => {

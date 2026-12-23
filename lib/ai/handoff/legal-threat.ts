@@ -38,6 +38,8 @@ const RULES = [
   // "my lawyer will contact you", "you will hear from my lawyer"
   `ML[dSaWBxi]{0,3}[VCPaQqRJ]${NOT_NEUTRAL}`,
   "Cd?ML",
+  // "a DECO vai ficar a saber disto"
+  "[OoE][dT]{0,2}C",
   // "vocês vão receber uma notificação do meu advogado"
   `T[ad][dVx]{0,6}ML${NOT_NEUTRAL}`,
 ].map((source) => new RegExp(source, "gu"));

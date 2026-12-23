@@ -92,8 +92,8 @@ function classOf(word: string): string {
   if (CALL_ME.test(word)) return "k";
   if (/^(?:(?:gorus|konus|ulas|baglan|yazis)(?:[ae]bil)?[ae]c[ae](?:k|gim|gimiz)|yardimci)$/u.test(word)) return "e";
   if (SMALL.test(word)) return "f";
-  const meant = SLIPS.find(word);
-  return meant === undefined || meant === word ? "x" : classOf(meant);
+  const [meant = word] = SLIPS.find(word);
+  return meant === word ? "x" : classOf(meant);
 }
 
 const RULES: readonly RegExp[] = [
@@ -103,11 +103,13 @@ const RULES: readonly RegExp[] = [
   // The other way round: "görüşmek istiyorum bir temsilciyle"
   /v[f]{0,2}\+[fP]{0,3}(?:I|[PO]w)/u,
   // "temsilciye bağlanmak istiyorum", "temsilciye nasıl ulaşırım"
-  /D[fhx]{0,3}(?:g[f]{0,2}(?:\+|(?=$|[|?,]))|r|n1)/u,
+  /D[fhx]{0,3}(?:[gv][f]{0,2}(?:\+|(?=$|[|?,]))|r|n1)/u,
   /h[f]{0,2}[PO]?D[f]{0,2}[rgn]/u,
   // "beni bir temsilciye bağlayın", "müşteri hizmetlerini bağlar mısınız"
   /[DOPI][f]{0,3}(?:a|nq)/u,
   /a[f]{0,2}D(?=$|[|?,f])/u,
+  // "birine ihtiyacım var"
+  /D[f]{0,2}\+j/u,
   // "bir temsilci istiyorum", "bana bir yetkili lazım"
   /(?<!Z[f]{0,2})[PO][f]{0,2}\+(?!v)/u,
   // "bir yetkili beni arasın", "birinin beni aramasını istiyorum"
@@ -147,7 +149,7 @@ const OWN_VOICE = /^(?:beni|bana|ben|bizi|istiyorum|isterim|istiyoruz|lazim|miyi
 
 export function asksForPersonInTurkish(words: readonly Word[], onlyInOwnVoice = false): boolean {
   if (onlyInOwnVoice && !words.some((word) => OWN_VOICE.test(word.text))) return false;
-  if (!words.some(({ text }) => MAY_BE_PERSON.test(text) || WITH_MACHINE.test(text) || text === "canli" || text === "gercek" || SLIPS.find(text) !== undefined)) return false;
+  if (!words.some(({ text }) => MAY_BE_PERSON.test(text) || WITH_MACHINE.test(text) || text === "canli" || text === "gercek" || SLIPS.find(text).length > 0)) return false;
   const message = words.filter((word) => !isBreak(word)).map((word) => word.text);
   if (!onlyInOwnVoice && message.length <= 5 && ONLY_THE_SERVICE.test(message.join(" "))) return true;
   const classes = classify(words);

@@ -33,7 +33,7 @@ const PORTUGUESE: Lexicon = {
     apresentando registrando fazendo procurando acionando reclamando indo tomar tomarei tomaremos tomo adotar
     adotarei intentar instaurar enviar enviarei serao_tomadas ver_vos tomando adotando falar consultar contratar
     ligar conversar passar arranjar procurei falando`,
-  v: `entro faco acionei sigo falarei consultarei contratarei contactarei contatarei procurarei recorrerei apresentarei seguirei
+  v: `ponho entro faco acionei sigo falarei consultarei contratarei contactarei contatarei procurarei recorrerei apresentarei seguirei
     avancarei falei contratei contactei consultei contatei conversei abri apresentei fiz registei registrei
     formalizei entrei meti pus recorri denunciei reclamei escrevi levo apresento abro registo registro formalizo
     aciono recorro avanco meto vou_ja fui queixo_me queixei_me participei`,
@@ -53,7 +53,7 @@ const PORTUGUESE: Lexicon = {
     via_judicial via_legal acao_judicial acoes_judiciais acao_legal acoes_legais processo_judicial meios_legais
     meios_judiciais providencias_cabiveis medidas_cabiveis medidas_legais_cabiveis notificacao_extrajudicial`,
   L: "advogado advogada advogados adivogado adevogado advogdo juridico departamento_juridico",
-  C: `mandou_avisar mandou_dizer aguardem_contato_do aguardem_contacto_do aguarde_contato_do fala_com fale_com falem_com carta_do carta_da tratar ta_sabendo esta_sabendo ja_ta_sabendo ja_esta_sabendo vai_saber sabe_de_tudo
+  C: `vai_ficar_a_saber vao_ficar_a_saber ficar_a_saber vai_ficar_sabendo ficar_sabendo saber_disto saber_disso mandou_avisar mandou_dizer aguardem_contato_do aguardem_contacto_do aguarde_contato_do fala_com fale_com falem_com carta_do carta_da tratar ta_sabendo esta_sabendo ja_ta_sabendo ja_esta_sabendo vai_saber sabe_de_tudo
     noticias_do noticias_da noticias_dos ouvir_do ouvir_dos entrar_em_contato entrar_em_contacto entrar_em_ctt
     tratar_disto tratar_disso cuidar_disso notificar falar_com_voces entrara contactara contatara ligara tratara
     processara ja_sabe ja_foi_avisado foi_avisado foi_acionado esta_a_tratar esta_tratando esta_cuidando vai_adorar`,
@@ -62,7 +62,7 @@ const PORTUGUESE: Lexicon = {
   t: `ex patrao empregador vizinho vizinha senhorio inquilino inquilina marido esposa mulher irmao irma pai mae chefe
     seguradora construtora banco`,
   i: "isto isso caso assunto situacao coisa historia",
-  a: `vai_virar virou vai_rolar resolve se_resolve vao vai voces_vao_ter_que voces_vao_ter_de vcs_vao_ter_que vai_acabar vai_parar vai_terminar
+  a: `vem vai_virar virou vai_rolar resolve se_resolve vao vai voces_vao_ter_que voces_vao_ter_de vcs_vao_ter_que vai_acabar vai_parar vai_terminar
     vai_dar acaba termina segue seguira acabara terminara ira vai_seguir vai_ser_resolvido`,
   e: `se_haver_com ver_com falamos_em falamo_nos_em encontramo_nos_em falamos_no se_ver_com ver_se_com vemo_nos nos_vemos vejo_vos vejo_voces a_gente_se_ve encontramo_nos nos_encontramos
     te_vejo`,
@@ -76,7 +76,7 @@ const PORTUGUESE: Lexicon = {
     estagio curso aula cliente clientes buscar_um levantar entregar_um testemunha audiencia recomendam recomenda
     indicam preco desconto excelente otima boa bom reuniao`,
   M: "meu minha meus minhas nosso nossa nossos nossas",
-  d: `ai la te vos a_gente so somente se_explicar explicar se_nao a_nao_ser o a os as um uma de do da dos das no na nos nas em ao aos para
+  d: `maos se_preparem_que preparem_se_que se_prepare_que ai la te vos a_gente so somente se_explicar explicar se_nao a_nao_ser o a os as um uma de do da dos das no na nos nas em ao aos para
     pra pro com c pelo pela que me lhe se ja entao agora logo mesmo tambem e contra_a ate amanha hoje ainda
     diretamente direto formalmente imediatamente todos tudo por_isso eu nos_tambem ter ser estar reclamacao
     queixa_no competente uns esta essa este esse`,
@@ -106,7 +106,7 @@ const ENGLISH: Lexicon = {
   w: `i_sue sue_you suing_you sue_your_company sue_your_business know_my_rights enforce_my_rights
     exercise_my_legal_rights`,
   J: "court courts small_claims small_claims_court courtroom tribunal judge",
-  O: `regulator regulators authorities ombudsman trading_standards better_business_bureau bbb consumer_protection consumer_affairs
+  O: `consumer_agency consumer_council consumer_protection_agency regulator regulators authorities ombudsman trading_standards better_business_bureau bbb consumer_protection consumer_affairs
     attorney_general ftc fca police citizens_advice consumer_rights financial_ombudsman data_protection_authority
     ico action_fraud chargeback`,
   Q: `formal_complaint official_complaint lawsuit lawsuits charges legal_complaint police_report a_claim_against
@@ -132,7 +132,7 @@ const ENGLISH: Lexicon = {
     discount price rating booking book schedule jury witness hearing exam course school studying divorce property
     house deed will_and_testament birthday dinner meeting terms policy`,
   M: "my our mine",
-  d: `only a an the to with of for in at and from by about all also then now today tomorrow straight directly over up
+  d: `complaint only a an the to with of for in at and from by about all also then now today tomorrow straight directly over up
     them it's my_own right away on just been already be some immediately if necessary proper via me us`,
   A: "i_can i_could we_can we_could",
   B: "i'm i_am we_are we're i'll_be we'll_be i_will_be we_will_be",
@@ -154,7 +154,7 @@ const SPANISH: Lexicon = {
     presentare pondre interpondre llevare metere levantare llevaremos presentaremos pondremos acudiremos iniciaremos`,
   P: `demandar demandarlos demandarles demandarlo demandarte demandaros denunciar denunciarlos denunciarles
     denunciaros querellar querellarme`,
-  w: `demandare demandaremos denunciare denunciaremos los_demando los_denuncio les_demando les_denuncio os_demando
+  w: `demando denuncio demandare demandaremos denunciare denunciaremos los_demando los_denuncio les_demando les_denuncio os_demando
     os_denuncio te_demando te_denuncio los_demandare los_denunciare hacer_valer_mis_derechos defender_mis_derechos
     exigir_mis_derechos los_demandamos los_denunciamos`,
   J: "juicio tribunal tribunales juzgado juzgados corte justicia judicialmente via_judicial los_tribunales juez",
@@ -184,7 +184,7 @@ const SPANISH: Lexicon = {
     herencia testigo audiencia curso examen precio bueno excelente resena resenas opiniones reunion electronica
     electricidad`,
   M: "mi mis nuestro nuestra nuestros nuestras",
-  d: `reclamacion queja solo el la un una unos unas a al de del en con por para que me se ya entonces ahora mismo tambien y si hoy
+  d: `denuncia_en reclamacion queja solo el la un una unos unas a al de del en con por para que me se ya entonces ahora mismo tambien y si hoy
     manana directamente todo esta este formalmente inmediatamente yo ante hasta lo le`,
   A: "puedo podria podemos",
   B: "estoy estamos",
@@ -200,7 +200,7 @@ const FRENCH: Lexicon = {
     attaquer trainer amener contacter traduire recourir passer me_plaindre plaindre reclamer ecrire appeler alerter
     assigner prevenir engagerons entamerai intenterai prendre envoyer envoie enverrai recevrez vais_passer_par
     envisage attendez_vous_a passer_par prendrons parler consulter voir demander mandater faire_appel_a`,
-  v: `parlerai contacterai consulterai appellerai prendrai engagerai ai_contacte ai_consulte ai_parle ai_pris
+  v: `ai_deja_pris ai_deja_mandate parlerai contacterai consulterai appellerai prendrai engagerai ai_contacte ai_consulte ai_parle ai_pris
     ai_mandate ai_deja_contacte ai_deja_consulte porte portons depose deposons saisis saisissons ai_porte ai_depose
     ai_saisi engage signale contacte appelle porterai deposerai saisirai signalerai saisirons porterons deposerons
     avons_porte avons_depose`,
