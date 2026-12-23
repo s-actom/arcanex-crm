@@ -1,4 +1,5 @@
 import { disporJobAposFalha } from "./dispor-job-apos-falha";
+import { tiqueDoReaper } from "./tique-do-reaper";
 import { passarFalhasDaIaParaPessoa } from "@/lib/agent-engine/agent/passagem-por-falha";
 import { createApprovedReplyHandler } from "@/lib/agent-engine/agent/approved-reply";
 import { turnKnobsFromEnv } from "@/lib/agent-engine/agent/turn-knobs";
@@ -278,15 +279,7 @@ export async function startWorker(
     carregarComportamentoPorPool(pool, pisoDoComportamentoDoMotor(env)).catch((err: unknown) =>
       log.error("comportamento da instalação: releitura falhou", { error: errMsg(err) }),
     );
-    reapExpiredJobs(pool, { visibilityTimeoutMs: env.QUEUE_VISIBILITY_TIMEOUT_MS })
-      .then((reaped) => {
-        if (reaped.revived + reaped.dead + reaped.concluidos > 0) {
-          log.warn("reaper devolveu jobs órfãos", reaped);
-        }
-      })
-      .catch((err: unknown) => log.error("reaper falhou", { error: errMsg(err) }))
-      // Turns the reaper just gave up on, and any handover that failed last tick.
-      .then(() => passarFalhasDaIaParaPessoa(pool, log));
+    void tiqueDoReaper(pool, env.QUEUE_VISIBILITY_TIMEOUT_MS, log);
     // O AVISO DE LAÇO PARADO (#2505) sai do relógio do reaper, e não do laço:
     // um laço travado não pode ser quem avisa de si mesmo. No caso saudável o
     // custo é um UPDATE que casa zero linhas, e `sincronizarAvisoDoDrain` nunca

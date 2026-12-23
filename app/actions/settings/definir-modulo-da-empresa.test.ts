@@ -33,7 +33,7 @@ vi.mock("@/lib/impersonate/support", () => ({ supportWriteError: () => null }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mocks.createAdminClient }));
 vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: mocks.moduloLigado }));
 
-import { definirModuloDaEmpresa } from "./definir-modulo-da-empresa";
+import { definirEscritasNovasDoAtendente, definirModuloDaEmpresa } from "./definir-modulo-da-empresa";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 
@@ -167,6 +167,59 @@ describe("definirModuloDaEmpresa — quem pode", () => {
     expect(await definirModuloDaEmpresa({ capacidade: "comandas", ativa: false })).toEqual({
       ok: false,
       error: "forbidden_role",
+    });
+    expect(fake.updates).toHaveLength(0);
+  });
+});
+
+describe("definirEscritasNovasDoAtendente (TL17)", () => {
+  it("an administrator turns the three tools on: sibling settings kept, audited", async () => {
+    const banco = mundo({ atendimento: { outro: 1 }, crm: { x: 1 } });
+
+    expect(await definirEscritasNovasDoAtendente({ ativa: true })).toEqual({ ok: true });
+    expect(banco.updates).toEqual([
+      { settings: { crm: { x: 1 }, atendimento: { outro: 1, escritas_novas: true } } },
+    ]);
+    expect(mocks.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "settings.modulo_da_empresa_updated",
+        organizationId: ORG,
+        metadata: { capacidade: "escritas_novas_do_atendente", ativa: true },
+      }),
+    );
+  });
+
+  it.each(["manager", "agent", "viewer"])("%s is refused, nothing written", async (role) => {
+    mocks.resolveActiveOrg.mockResolvedValue({ orgId: ORG, role });
+
+    expect(await definirEscritasNovasDoAtendente({ ativa: true })).toEqual({
+      ok: false,
+      error: "forbidden_role",
+    });
+    expect(fake.updates).toHaveLength(0);
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("an administrator with a pending second factor is refused", async () => {
+    mocks.mfaEmDivida.mockResolvedValue(true);
+
+    expect(await definirEscritasNovasDoAtendente({ ativa: true })).toEqual({
+      ok: false,
+      error: "mfa_required",
+    });
+    expect(fake.updates).toHaveLength(0);
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("nobody signed in, or a malformed input, writes nothing", async () => {
+    mocks.loadAuthUser.mockResolvedValue(null);
+    expect(await definirEscritasNovasDoAtendente({ ativa: true })).toEqual({
+      ok: false,
+      error: "unauthenticated",
+    });
+    expect(await definirEscritasNovasDoAtendente({ ativa: "yes" } as never)).toEqual({
+      ok: false,
+      error: "validation_failed",
     });
     expect(fake.updates).toHaveLength(0);
   });
