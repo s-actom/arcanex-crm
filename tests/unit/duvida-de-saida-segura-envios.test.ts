@@ -13,10 +13,13 @@ function banco() {
   };
   const from = (tabela: string) => {
     const filtros: ((l: Record<string, unknown>) => boolean)[] = [];
-    const achadas = () => (linhas[tabela] ?? []).filter((l) => filtros.every((f) => f(l)));
+    let faixa: [number, number] = [0, Number.MAX_SAFE_INTEGER];
+    const achadas = () => (linhas[tabela] ?? []).filter((l) => filtros.every((f) => f(l))).slice(...faixa);
     const q = {
       select: () => q,
       limit: () => q,
+      order: () => q,
+      range: (de: number, ate: number) => ((faixa = [de, ate + 1]), q),
       eq: (c: string, v: unknown) => (filtros.push((l) => l[c] === v), q),
       neq: (c: string, v: unknown) => (filtros.push((l) => l[c] !== v), q),
       in: (c: string, v: unknown[]) => (filtros.push((l) => v.includes(l[c])), q),
@@ -57,7 +60,9 @@ describe("sendMessageHandler while a doubt is open", () => {
       const unico = async () => ({ data: linha, error: null });
       q.single = unico;
       q.maybeSingle = unico;
-      q.then = (ok: (r: unknown) => unknown) => ok({ data: lista, error: null });
+      let inicio = 0;
+      q.range = (de: number) => ((inicio = de), q);
+      q.then = (ok: (r: unknown) => unknown) => ok({ data: lista.slice(inicio), error: null });
       return q;
     };
     return { from } as never;
