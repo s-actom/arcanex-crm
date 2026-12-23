@@ -113,41 +113,6 @@ it("uma linha forjada com o contacto trocado não responde", () => {
   expect(out).toContain("R:nulo");
 });
 
-it("um contacto pessoal fecha o ramo do participante", () => {
-  const preparo = `
-    update public.conversations set assigned_to_user_id = '${GOV_AGENT_A}' where organization_id = '${GOV_ORG}';
-    insert into public.conversation_participants (organization_id, conversation_id, user_id)
-      values ('${GOV_ORG}', '${GOV_CONV_UNASSIGNED}', '${GOV_AGENT_B}');
-    update public.contacts set is_personal = true where id =
-      (select contact_id from public.conversations where id = '${GOV_CONV_UNASSIGNED}');`;
-  const { pelaRls, comando } = visto(GOV_AGENT_B, "own", preparo);
-  expect(pelaRls).not.toContain(GOV_CONV_UNASSIGNED);
-  expect(comando).toBe(pelaRls);
-});
-
-it("quem já saiu da conversa deixa de receber resposta", () => {
-  const preparo = `
-    update public.conversations set assigned_to_user_id = '${GOV_AGENT_A}' where organization_id = '${GOV_ORG}';
-    insert into public.conversation_participants (organization_id, conversation_id, user_id, left_at)
-      values ('${GOV_ORG}', '${GOV_CONV_UNASSIGNED}', '${GOV_AGENT_B}', now());`;
-  const { pelaRls, comando } = visto(GOV_AGENT_B, "own", preparo);
-  expect(pelaRls).not.toContain(GOV_CONV_UNASSIGNED);
-  expect(comando).toBe(pelaRls);
-});
-
-it("uma linha forjada com o contacto trocado não responde", () => {
-  const out = sql(`
-    begin;
-    create temp table forjada on commit drop as select c.* from public.conversations c where c.id = '${GOV_CONV_UNASSIGNED}';
-    update forjada set contact_id = gen_random_uuid();
-    grant select on forjada to authenticated;
-    select set_config('request.jwt.claims', '{"sub":"${GOV_ADMIN}","role":"authenticated"}', true);
-    set local role authenticated;
-    select 'R:' || coalesce(public.comando_da_conversa(row(f.*)::public.conversations), 'nulo') from forjada f;
-    rollback;`);
-  expect(out).toContain("R:nulo");
-});
-
 it("uma linha forjada com o id de uma conversa visível e a empresa trocada não responde", () => {
   const out = sql(`
     begin;

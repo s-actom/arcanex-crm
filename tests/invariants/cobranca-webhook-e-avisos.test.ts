@@ -113,13 +113,13 @@ describe("inv. 8 — um evento de cobrança, uma linha", () => {
 });
 
 describe("inv. 1 (parte do arquivo) — o tenant não lê a linha de cobrança", () => {
-  it("⭐ viewer de A lê 0 linhas com provider stripe ou asaas", () => {
+  it("⭐ o admin de A, que lê as linhas da própria org, lê 0 com provider stripe ou asaas", () => {
     sql(`${evento("stripe", "evt_invisivel")}; ${evento("asaas", "evt_invisivel")};`);
     expect(
       numero(`select count(*) from public.webhook_events_log where provider in ('stripe', 'asaas');`),
     ).toBeGreaterThanOrEqual(2);
     expect(
-      countAs(VIEWER_A, `select count(*) from public.webhook_events_log where provider in ('stripe', 'asaas');`),
+      countAs(ADMIN_A, `select count(*) from public.webhook_events_log where provider in ('stripe', 'asaas');`),
     ).toBe(0);
   });
 

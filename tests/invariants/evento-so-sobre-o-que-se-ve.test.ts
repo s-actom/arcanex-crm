@@ -4,6 +4,7 @@
  * An event can fire automations, and the engine does not check where it came from. Also 9826 (M1): a webhook
  * source never takes the path token of a channel.
  */
+import { execFileSync } from "node:child_process";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -12,12 +13,22 @@ import {
 } from "./gov-helpers";
 
 const LEAD_DO_B = "98270000-0000-4000-8000-000000000001";
+const HORARIO_DO_B = "98270000-0000-4000-8000-000000000002";
+const MENSAGEM_DO_B = "98270000-0000-4000-8000-000000000003";
 
 beforeAll(() => {
   seedGov();
   sql(`insert into public.crm_leads (id, organization_id, pipeline_id, stage_id, title, owner_user_id)
          values ('${LEAD_DO_B}', '${GOV_ORG}', '${GOV_PIPELINE}', '${GOV_STAGE}', 'Do B', '${GOV_AGENT_B}')
-         on conflict do nothing;`);
+         on conflict do nothing;
+       -- By default colleagues may act on each other's agenda, and then the appointment is visible by design.
+       update public.organizations set settings = settings || '{"colegas_podem_mexer_na_agenda": false}' where id = '${GOV_ORG}';
+       set session_replication_role = replica;
+       insert into public.calendar_appointments (id, organization_id, owner_user_id, title, starts_at, ends_at)
+         values ('${HORARIO_DO_B}', '${GOV_ORG}', '${GOV_AGENT_B}', 'Do B', now() + interval '1 day', now() + interval '25 hours');
+       insert into public.messages (id, organization_id, conversation_id, contact_id, channel_session_id, direction, type)
+         select '${MENSAGEM_DO_B}', organization_id, id, contact_id, channel_session_id, 'inbound', 'text'
+           from public.conversations where id = '${GOV_CONV_AGENT_B}';`);
 });
 
 /** "ok" or the error message of one statement run as the session user, always rolled back. */
@@ -36,10 +47,11 @@ function como(usuario: string, instrucao: string): string {
 }
 
 /** Direct call: the session role runs the statement with no wrapper function on the stack. */
-function direto(usuario: string, chamada: string): string {
+function direto(usuario: string, chamada: string, lingua = ""): string {
   try {
     sql(`
       begin;
+      ${lingua ? `set local lc_messages = '${lingua}';` : ""}
       select set_config('request.jwt.claims', '{"sub":"${usuario}","role":"authenticated"}', true);
       set local role authenticated;
       ${chamada};
@@ -47,7 +59,9 @@ function direto(usuario: string, chamada: string): string {
     `);
     return "ok";
   } catch (error) {
-    return /ERROR: {2}(\w+)/.exec((error as { stderr?: string }).stderr ?? "")?.[1] ?? String(error);
+    const saida = (error as { stderr?: string }).stderr ?? "";
+    const prefixo = lingua ? "ERRO" : "ERROR";
+    return new RegExp(`${prefixo}: {1,2}(\\w+)`).exec(saida)?.[1] ?? saida;
   }
 }
 
@@ -81,6 +95,54 @@ describe("evento sobre um negócio ou conversa que o agent não vê", () => {
 
   it("um caminho com outra função na pilha não é verificado de novo (gatilhos e funções da base)", () => {
     expect(como(GOV_AGENT_A, emitir("lead.stage_changed", "crm_lead", LEAD_DO_B))).toBe("ok");
+  });
+});
+
+describe("o mesmo id escrito de outra forma, ou noutro campo", () => {
+  const comPayload = (payload: string) => emitir("contact.tag_added", "contact", GOV_SESSION, payload);
+
+  it.each([
+    ["sem hífenes", `{"lead_id":"${LEAD_DO_B.replaceAll("-", "")}"}`],
+    ["entre chavetas", `{"lead_id":"{${LEAD_DO_B}}"}`],
+    ["com espaços", `{"lead_id":" ${LEAD_DO_B} "}`],
+    ["numa lista", `{"lead_id":["${LEAD_DO_B}"]}`],
+    ["num objeto", `{"conversation_id":{"id":"${GOV_CONV_AGENT_B}"}}`],
+    ["vazio", `{"lead_id":""}`],
+    ["compromisso sem hífenes", `{"appointment_id":"${HORARIO_DO_B.replaceAll("-", "")}"}`],
+    ["mensagem entre chavetas", `{"message_id":"{${MENSAGEM_DO_B}}"}`],
+  ])("um id fora do formato é recusado: %s", (_nome, payload) => {
+    expect(direto(GOV_AGENT_A, comPayload(payload))).toBe("payload_id_invalid");
+  });
+
+  it.each([
+    ["em maiúsculas", comPayload(`{"lead_id":"${LEAD_DO_B.toUpperCase()}"}`)],
+    ["tipo desconhecido", emitir("lead.stage_changed", "deal", LEAD_DO_B)],
+    ["tipo de outra entidade", emitir("contact.tag_added", "contact", LEAD_DO_B)],
+    ["lead_id com o id de uma conversa", comPayload(`{"lead_id":"${GOV_CONV_AGENT_B}"}`)],
+    ["compromisso no payload", comPayload(`{"appointment_id":"${HORARIO_DO_B}"}`)],
+    ["mensagem no payload", comPayload(`{"message_id":"${MENSAGEM_DO_B}"}`)],
+    ["mensagem recebida no payload", comPayload(`{"inbound_message_id":"${MENSAGEM_DO_B}"}`)],
+  ])("o negócio ou a conversa de outro é procurado em todas as tabelas: %s", (_nome, chamada) => {
+    expect(direto(GOV_AGENT_A, chamada)).toBe("entity_not_visible");
+  });
+
+  it("um id nulo no payload continua a passar", () => {
+    expect(direto(GOV_AGENT_A, comPayload('{"lead_id":null,"conversation_id":null}'))).toBe("ok");
+  });
+});
+
+describe("com as mensagens do Postgres noutra língua", () => {
+  // The image ships the translations but not the locale; without it `lc_messages` cannot change.
+  beforeAll(() => {
+    execFileSync("docker", ["exec", "-u", "root", process.env.TEST_DB_CONTAINER!,
+      "localedef", "--no-archive", "-i", "pt_BR", "-f", "UTF-8", "pt_BR.UTF-8"]);
+  });
+
+  it.each([
+    ["emit_event", emitir("lead.stage_changed", "crm_lead", LEAD_DO_B)],
+    ["fn_log_event", `select public.fn_log_event('${GOV_ORG}','lead.created','{"lead_id":"${LEAD_DO_B}"}')`],
+  ])("a chamada direta continua a ser verificada: %s", (_nome, chamada) => {
+    expect(direto(GOV_AGENT_A, chamada, "pt_BR.UTF-8")).toBe("entity_not_visible");
   });
 });
 

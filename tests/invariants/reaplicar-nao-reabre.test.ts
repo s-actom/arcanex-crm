@@ -69,6 +69,11 @@ beforeAll(() => {
       papel text := current_setting('role');
       claims text := current_setting('request.jwt.claims', true);
     begin
+      insert into a1.visto
+        select 'anon em ' || c.relname, tg_tag from pg_class c
+         where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p','v','m','f')
+           and (has_any_column_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE')
+                or has_table_privilege('anon', c.oid, 'DELETE,TRUNCATE'));
       for s in select * from a1.sondas loop
         n := 0;
         begin
@@ -98,7 +103,14 @@ describe("reaplicar o baseline numa instalação em dia", () => {
   it("nenhuma sonda recusada passou, em nenhum instante", () => {
     expect(
       sql(`select coalesce(string_agg(sonda || ' x' || n, ', ' order by sonda), '') from
-        (select sonda, count(*) n from a1.visto where sonda <> 'controlo' group by sonda) t;`),
+        (select sonda, count(*) n from a1.visto where sonda <> 'controlo' and sonda not like 'anon em %' group by sonda) t;`),
+    ).toBe("");
+  });
+
+  it("o anónimo não ganha privilégio em nenhuma tabela ou vista, em nenhum instante", () => {
+    expect(
+      sql(`select coalesce(string_agg(sonda || ' x' || n || ' desde ' || comando, ', ' order by sonda), '') from
+        (select sonda, count(*) n, min(comando) comando from a1.visto where sonda like 'anon em %' group by sonda) t;`),
     ).toBe("");
   });
 });

@@ -46,6 +46,17 @@ describe("papel mínimo por tabela", () => {
     sql(`drop table public.nova_sem_papel;`);
   });
 
+  it.each([
+    ["coluna aberta ao anónimo", "grant select (id) on public.contacts to anon", "anon com privilegio: contacts"],
+    ["piso que deixa passar tudo", "alter policy papel_minimo_delete on public.ai_agents using (true)", "piso diferente do declarado: ai_agents.delete"],
+    ["piso só de membro", "alter policy papel_minimo_update on public.ai_agents using (organization_id in (select public.fn_user_org_ids()))", "piso diferente do declarado: ai_agents.update"],
+    ["piso mais frouxo do que o declarado", "alter policy papel_minimo_delete on public.ai_agents using (organization_id in (select public.fn_orgs_com_papel('agent')) or (select public.fn_is_platform_admin_full()))", "piso diferente do declarado: ai_agents.delete"],
+    ["piso por linha aberto", "alter policy papel_minimo_delete on public.contact_field_proposals using (public.fn_role_at_least(organization_id, 'agent') or true)", "piso de forma desconhecida: contact_field_proposals.papel_minimo_delete"],
+    ["piso dirigido a outro papel", "alter policy papel_minimo_delete on public.ai_agents to service_role", "piso dirigido a outro papel: ai_agents.papel_minimo_delete"],
+  ])("sabotagem: %s", (_nome, sabotagem, defeito) => {
+    expect(sql(`begin; ${sabotagem};\n${CERCA}\nrollback;`).split("\n")).toContain(defeito);
+  });
+
   it("o piso é avaliado por conjunto, nunca por linha (salvo nas nove da 9788)", () => {
     const porLinha = sql(`
       select count(*) from pg_policy p
