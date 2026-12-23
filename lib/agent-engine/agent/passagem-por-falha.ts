@@ -163,11 +163,11 @@ async function passarReservada(
 
   const { idioma, fuso } = await fatosDaOrganizacao(pool, alvo.organizationId, log);
   // Read from the message, so that the sweep after a crash says the same as the live turn.
-  const recusa = await motivoDaRecusa(pool, alvo);
+  const recusa = await motivoDaRecusa(pool, alvo, idioma);
   const causa: CausaDaFalha = recusa ? 'envio_recusado' : opts.causa;
   const daEtapa = causa === 'etapa_exige_pessoa';
   const motivoCodigo: MotivoDaPassagem = daEtapa ? 'critical_stage' : 'falha_da_ia';
-  const detalhes = [opts.detalhe, recusa && traduzir(recusa, idioma)];
+  const detalhes = [opts.detalhe, recusa];
   // Read before the handover, which disables them, and kept for the attempt after a crash.
   let desligado = typeof payload.retornos_desligados === 'string' ? payload.retornos_desligados : null;
   if (!(INICIO in payload)) {
