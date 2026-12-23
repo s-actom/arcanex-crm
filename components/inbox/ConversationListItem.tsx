@@ -469,12 +469,10 @@ export function ConversationListItem({
             // SÓ AO PASSAR O PONTEIRO OU NO MODO SELEÇÃO (#5472, revisto no
             // #5589): a caixa em todo cartão de celular dava à lista o peso de
             // formulário que a fatia 2 tirou. As saídas continuam sendo foco de
-            // teclado (`focus-visible`), hover e seleção em curso — no celular
-            // quem liga a seleção é o toque longo, que publica
-            // `data-selecionando` na lista. O tablet (`md:` para cima, sem
-            // hover) segue com a caixa à vista, como o #5472 pediu: a fatia é
-            // só do celular. `opacity` e não `hidden`: o Tab segue chegando.
-            "opacity-0 group-hover/linha:opacity-100 focus-visible:opacity-100 md:pointer-coarse:opacity-100 group-data-[selecionando]/lista:opacity-100",
+            // teclado (`focus-visible`), hover e seleção em curso — no toque a caixa
+            // fica à vista em qualquer largura (sem hover não há outra pista); o
+            // toque longo (#5589) continua a ligar a seleção. `opacity` e não `hidden`: o Tab segue chegando.
+            "opacity-0 group-hover/linha:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 group-data-[selecionando]/lista:opacity-100",
             selecionado && "opacity-100",
             "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
             selecionado
@@ -568,12 +566,12 @@ export function ConversationListItem({
               {queuePosition}
               {localeDaData?.code === "fr" ? (queuePosition === 1 ? "er" : "e") : "º"}
             </span>
-            <span className="whitespace-nowrap text-xs text-text-muted">
+            <span className="min-w-0 text-xs text-text-muted">
               {waitingLabel(conversation, t, localeDaData, agora)}
             </span>
           </div>
         )}
-        <div className="flex items-baseline justify-between gap-2">
+        <div className="flex items-baseline justify-between gap-1">
           <span className="flex min-w-0 items-center gap-1.5">
             <span
               className={cn(

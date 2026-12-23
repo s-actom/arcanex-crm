@@ -408,11 +408,9 @@ export function ConversationList({
             // A linha fixa em cima de toda a lista era o segundo peso de
             // formulário da coluna (#5472). Ela continua no DOM e ocupa o
             // mesmo espaço; só aparece com o ponteiro sobre a lista, com o
-            // foco dentro dela ou com uma seleção em curso. O toque em si
-            // deixou de revelá-la no CELULAR no #5589: lá quem entra no modo é
-            // o toque longo no cartão, e é `data-selecionando` que a traz. O
-            // tablet (`md:` para cima, sem hover) segue vendo-a (#5472).
-            className="flex items-center gap-2 border-b border-border/70 px-3 py-1.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/lista:opacity-100 md:pointer-coarse:opacity-100 group-data-[selecionando]/lista:opacity-100"
+            // foco dentro dela ou com uma seleção em curso. No toque não há hover
+            // nem outra pista: a linha fica à vista em qualquer largura.
+            className="flex items-center gap-2 border-b border-border/70 px-3 py-1.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/lista:opacity-100 pointer-coarse:opacity-100 group-data-[selecionando]/lista:opacity-100"
           >
             <button
               type="button"

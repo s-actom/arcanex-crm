@@ -774,9 +774,7 @@
    (as caixas da lista do Inbox: `selecionar-todas-visiveis` e as de cada
    cartão). Ele fica com `opacity: 0` fora do modo seleção e continua recebendo
    toque — por isso a área extra só nasce quando a caixa aparece: com a lista em
-   `data-selecionando`, ou no tablet (`md` com toque), onde a caixa fica sempre à
-   vista. No celular em repouso vale o tamanho de antes, e o toque no cartão
-   continua abrindo a conversa — a caixa escondida não pode roubar o gesto. */
+   `data-selecionando`, ou no toque, onde a caixa fica sempre à vista. */
 .ds-alvo-44-na-selecao {
   position: relative;
 }
@@ -794,7 +792,7 @@
   }
 }
 
-@media (48rem <= width < 64rem) and (pointer: coarse) {
+@media (width < 64rem) and (pointer: coarse) {
   .ds-alvo-44-na-selecao::after {
     content: "";
     position: absolute;

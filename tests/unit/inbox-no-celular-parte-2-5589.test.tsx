@@ -152,7 +152,7 @@ describe("etiquetas no cartão do celular — as mesmas quatro do computador (E0
     expect(classes).not.toContain("max-md:overflow-hidden");
   });
 
-  it("\"Aguardando há…\" não parte em duas linhas, sem descer dos 12px (ECRA-P6, #6270)", () => {
+  it("\"Aguardando há…\" quebra dentro do seu espaço em vez de tapar o botão de IA (ECRA-P6, #6270)", () => {
     render(
       <ConversationListItem
         conversation={conversa("conv-espera")}
@@ -162,7 +162,8 @@ describe("etiquetas no cartão do celular — as mesmas quatro do computador (E0
       />,
     );
     const espera = screen.getByText("1º").nextElementSibling as HTMLElement;
-    expect(espera.className).toContain("whitespace-nowrap");
+    expect(espera.className).toContain("min-w-0");
+    expect(espera.className).not.toContain("whitespace-nowrap");
     expect(espera.className).toContain("text-xs");
   });
 });
@@ -227,7 +228,7 @@ describe("seleção por toque longo no celular (#5589 — fatia 2)", () => {
     expect(aoToqueLongo).toHaveBeenCalledWith("conv-1");
   });
 
-  it("sem modo seleção, a caixa e o 'Selecionar todas' não se anunciam no toque", () => {
+  it("sem modo seleção, a caixa e o 'Selecionar todas' ficam à vista no toque, em qualquer largura (R5)", () => {
     montarLista([conversa("conv-1")], {
       selecionados: new Set<string>(),
       onAlternarSelecao: () => undefined,
@@ -235,19 +236,12 @@ describe("seleção por toque longo no celular (#5589 — fatia 2)", () => {
     });
 
     const caixa = screen.getByTestId("selecao-em-lote-conv-1");
-    // `pointer-coarse:opacity-100` (a regra do #5472) mostrava a caixa em todo
-    // cartão de celular e tablet. O #5589 troca a porta: o modo seleção, que o
-    // toque longo liga, é o que revela as caixas.
-    expect(caixa.className.split(/\s+/), "a caixa voltou a aparecer em todo cartão do celular").not.toContain(
-      "pointer-coarse:opacity-100",
-    );
-    // No tablet (`md:` para cima, sem hover) a caixa segue à vista (#5472).
-    expect(caixa.className.split(/\s+/)).toContain("md:pointer-coarse:opacity-100");
-    expect(caixa.className).toContain("group-data-[selecionando]/lista:opacity-100");
+    // Sem hover não há outra pista de que existe seleção em massa: o produto
+    // mostrava-as, e o dono decidiu repor (o toque longo do #5589 continua).
+    expect(caixa.className.split(/\s+/)).toContain("pointer-coarse:opacity-100");
 
     const cabecalho = screen.getByTestId("selecionar-todas-visiveis").parentElement!;
-    expect(cabecalho.className.split(/\s+/)).not.toContain("pointer-coarse:opacity-100");
-    expect(cabecalho.className.split(/\s+/)).toContain("md:pointer-coarse:opacity-100");
+    expect(cabecalho.className.split(/\s+/)).toContain("pointer-coarse:opacity-100");
     expect(cabecalho.className).toContain("group-data-[selecionando]/lista:opacity-100");
   });
 
