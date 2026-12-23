@@ -350,15 +350,7 @@ identifique a rede dele e ponha TRAEFIK_NETWORK=<nome> no .env antes de tentar d
 identifica su red y pon TRAEFIK_NETWORK=<nombre> en el .env antes de volver a intentarlo."
   ["  (entrypoints do seu Traefik: {1} para HTTP, {2} para HTTPS)"]="  (entrypoints de tu Traefik: {1} para HTTP, {2} para HTTPS)"
   ["Telemetria de erros (opcional)"]="Telemetría de errores (opcional)"
-  ["Podemos receber os relatórios de ERRO desta instalação (stack trace) para"]="Podemos recibir los reportes de ERROR de esta instalación (stack trace) para"
-  ["corrigir bugs que afetam todo mundo. CPF, telefone e e-mail são substituídos,"]="corregir errores que afectan a todos. El CPF, teléfono y correo se sustituyen,"
-  ["cabeçalhos sensíveis removidos e tokens de webhook/convite redigidos da URL."]="se eliminan los encabezados sensibles y se ocultan los tokens de webhooks e invitaciones en las URL."
-  ["Não há rastreamento de desempenho nem gravação contínua da sessão."]="No hay rastreo de rendimiento ni grabación continua de la sesión."
-  ["O relatório pode incluir uma gravação dos instantes antes do erro,"]="El informe puede incluir una grabación de los instantes antes del error,"
-  ["com texto e mídia mascarados."]="con el texto y el contenido multimedia ocultos."
   ["Você pode mudar depois no .env, a qualquer momento."]="Puedes cambiarlo después en el .env, en cualquier momento."
-  ["  Enviar relatórios de erro anonimizados? (s/N) "]="  ¿Enviar reportes de error anonimizados? (s/N) "
-  ["✓ Telemetria de erros ligada — obrigado, isso ajuda o projeto."]="✓ Telemetría de errores activada — gracias, esto ayuda al proyecto."
   ["✓ Telemetria desligada — nada será enviado."]="✓ Telemetría desactivada — no se enviará nada."
   # ── install.sh: canal de recados (só informa) ────────────────────────────
   ["Canal de recados (só para informar)"]="Canal de recados (solo para informar)"
@@ -508,9 +500,6 @@ identifica su red y pon TRAEFIK_NETWORK=<nombre> en el .env antes de volver a in
 
   # ── install.sh: telemetria_no_banner() ───────────────────────────────────
   ["  Telemetria: DESLIGADA — nenhum relatório de erro sai desta instalação."]="  Telemetría: DESACTIVADA — ningún reporte de error sale de esta instalación."
-  ["  Para ligar, ponha SENTRY_DSN=comunidade (ou o seu DSN) no .env e rode: {1}"]="  Para activarla, pon SENTRY_DSN=comunidade (o tu DSN) en el .env y ejecuta: {1}"
-  ["  Telemetria: LIGADA — só relatórios de erro anonimizados vão ao Sentry do"]="  Telemetría: ACTIVADA — solo reportes de error anonimizados van al Sentry del"
-  ["  projeto. Para desligar, ponha SENTRY_DSN='off' no .env e rode: {1}"]="  proyecto. Para desactivarla, pon SENTRY_DSN='off' en el .env y ejecuta: {1}"
 
   # ── install.sh: mensaje final "Instalación concluida" (DONE) ────────────
   ["Instalação concluída!"]="¡Instalación completada!"
@@ -662,6 +651,17 @@ Configúralo en /admin/email y ejecuta bash selfhost-kit/update.sh (se ejecuta a
   ["⚠ a cópia diária não está agendada. Rode: bash selfhost-kit/scheduled-backup.sh --install"]="⚠ la copia diaria no está programada. Ejecuta: bash selfhost-kit/scheduled-backup.sh --install"
   ["  cópia agendada desligada por você (ligar: bash selfhost-kit/scheduled-backup.sh --daily)"]="  copia programada desactivada por ti (activar: bash selfhost-kit/scheduled-backup.sh --daily)"
   ["⚠ a última cópia agendada FALHOU. Veja o motivo: bash selfhost-kit/backup.sh"]="⚠ la última copia programada FALLÓ. Ve el motivo: bash selfhost-kit/backup.sh"
+  # ── telemetry ──
+  ["A telemetria vem DESLIGADA. Se você usa o seu próprio Sentry, pode informar o DSN dele:"]="La telemetría viene DESACTIVADA. Si usas tu propio Sentry, puedes indicar su DSN:"
+  ["vão para lá os relatórios de erro (CPF, telefone e e-mail substituídos), medições de"]="allí van los reportes de error (CPF, teléfono y correo sustituidos), mediciones de"
+  ["desempenho e, quando há um erro, uma gravação dos instantes anteriores, com texto e"]="rendimiento y, cuando hay un error, una grabación de los instantes anteriores, con el texto y"
+  ["mídia mascarados. Não há gravação contínua da sessão."]="el contenido multimedia ocultos. No hay grabación continua de la sesión."
+  ["  DSN do seu Sentry (Enter deixa desligado): "]="  DSN de tu Sentry (Enter lo deja desactivado): "
+  ["✓ Telemetria ligada: vai para o seu próprio Sentry."]="✓ Telemetría activada: va a tu propio Sentry."
+  ["⚠ Isso não é um DSN do Sentry (https://chave@servidor/projeto)."]="⚠ Eso no es un DSN de Sentry (https://clave@servidor/proyecto)."
+  ["  Para ligar, ponha o DSN do seu Sentry em SENTRY_DSN no .env e rode: {1}"]="  Para activarla, pon el DSN de tu Sentry en SENTRY_DSN en el .env y ejecuta: {1}"
+  ["  Telemetria: LIGADA — os relatórios vão para o SEU Sentry."]="  Telemetría: ACTIVADA — los reportes van a TU Sentry."
+  ["  Para desligar, ponha SENTRY_DSN='off' no .env e rode: {1}"]="  Para desactivarla, pon SENTRY_DSN='off' en el .env y ejecuta: {1}"
 )
 
 # Tabela pt-BR → en: as MESMAS chaves de _ES (cobrado por tests/shell/i18n-chaves.test.sh).
@@ -965,15 +965,7 @@ identifique a rede dele e ponha TRAEFIK_NETWORK=<nome> no .env antes de tentar d
 identify its network and set TRAEFIK_NETWORK=<name> in the .env before trying again."
   ["  (entrypoints do seu Traefik: {1} para HTTP, {2} para HTTPS)"]="  (your Traefik entrypoints: {1} for HTTP, {2} for HTTPS)"
   ["Telemetria de erros (opcional)"]="Error telemetry (optional)"
-  ["Podemos receber os relatórios de ERRO desta instalação (stack trace) para"]="We can receive the ERROR reports from this installation (stack trace) to"
-  ["corrigir bugs que afetam todo mundo. CPF, telefone e e-mail são substituídos,"]="fix bugs that affect everyone. CPF, phone and email are replaced,"
-  ["cabeçalhos sensíveis removidos e tokens de webhook/convite redigidos da URL."]="sensitive headers are removed and webhook/invitation tokens are redacted from the URL."
-  ["Não há rastreamento de desempenho nem gravação contínua da sessão."]="There is no performance tracing and no continuous session recording."
-  ["O relatório pode incluir uma gravação dos instantes antes do erro,"]="The report may include a recording of the moments before the error,"
-  ["com texto e mídia mascarados."]="with text and media masked."
   ["Você pode mudar depois no .env, a qualquer momento."]="You can change this later in the .env, at any time."
-  ["  Enviar relatórios de erro anonimizados? (s/N) "]="  Send anonymized error reports? (y/N) "
-  ["✓ Telemetria de erros ligada — obrigado, isso ajuda o projeto."]="✓ Error telemetry on: thank you, this helps the project."
   ["✓ Telemetria desligada — nada será enviado."]="✓ Telemetry off: nothing will be sent."
   ["Escrevendo .env"]="Writing .env"
   ["→ preservando {1} variável(is) que você acrescentou à mão"]="→ preserving {1} variable(s) you added by hand"
@@ -1095,9 +1087,6 @@ identify its network and set TRAEFIK_NETWORK=<name> in the .env before trying ag
   ["Quando der 307, rode de novo o mesmo comando de instalação: ele confere"]="When it returns 307, run the same installation command again: it checks"
   ["o que falta e termina, sem apagar nada."]="what is missing and finishes, without deleting anything."
   ["  Telemetria: DESLIGADA — nenhum relatório de erro sai desta instalação."]="  Telemetry: OFF. No error report leaves this installation."
-  ["  Para ligar, ponha SENTRY_DSN=comunidade (ou o seu DSN) no .env e rode: {1}"]="  To turn it on, set SENTRY_DSN=comunidade (or your own DSN) in the .env and run: {1}"
-  ["  Telemetria: LIGADA — só relatórios de erro anonimizados vão ao Sentry do"]="  Telemetry: ON. Only anonymized error reports go to the project's"
-  ["  projeto. Para desligar, ponha SENTRY_DSN='off' no .env e rode: {1}"]="  Sentry. To turn it off, set SENTRY_DSN='off' in the .env and run: {1}"
   ["Instalação concluída!"]="Installation complete!"
   ["Acesse:"]="Open:"
   ["(o SSL leva ~1min pra emitir no primeiro acesso)"]="(SSL takes ~1 min to be issued on first access)"
@@ -1252,6 +1241,17 @@ Set it up in /admin/email and run bash selfhost-kit/update.sh (it runs even with
   ["⚠ a cópia diária não está agendada. Rode: bash selfhost-kit/scheduled-backup.sh --install"]="⚠ the daily backup is not scheduled. Run: bash selfhost-kit/scheduled-backup.sh --install"
   ["  cópia agendada desligada por você (ligar: bash selfhost-kit/scheduled-backup.sh --daily)"]="  scheduled backup turned off by you (turn on: bash selfhost-kit/scheduled-backup.sh --daily)"
   ["⚠ a última cópia agendada FALHOU. Veja o motivo: bash selfhost-kit/backup.sh"]="⚠ the last scheduled backup FAILED. See why: bash selfhost-kit/backup.sh"
+  # ── telemetry ──
+  ["A telemetria vem DESLIGADA. Se você usa o seu próprio Sentry, pode informar o DSN dele:"]="Telemetry is OFF by default. If you run your own Sentry, you can enter its DSN:"
+  ["vão para lá os relatórios de erro (CPF, telefone e e-mail substituídos), medições de"]="it receives the error reports (CPF, phone and email replaced), performance"
+  ["desempenho e, quando há um erro, uma gravação dos instantes anteriores, com texto e"]="measurements and, when an error happens, a recording of the moments before it, with text"
+  ["mídia mascarados. Não há gravação contínua da sessão."]="and media masked. There is no continuous session recording."
+  ["  DSN do seu Sentry (Enter deixa desligado): "]="  Your Sentry DSN (Enter keeps it off): "
+  ["✓ Telemetria ligada: vai para o seu próprio Sentry."]="✓ Telemetry on: it goes to your own Sentry."
+  ["⚠ Isso não é um DSN do Sentry (https://chave@servidor/projeto)."]="⚠ That is not a Sentry DSN (https://key@server/project)."
+  ["  Para ligar, ponha o DSN do seu Sentry em SENTRY_DSN no .env e rode: {1}"]="  To turn it on, put your Sentry DSN in SENTRY_DSN in the .env and run: {1}"
+  ["  Telemetria: LIGADA — os relatórios vão para o SEU Sentry."]="  Telemetry: ON. The reports go to YOUR Sentry."
+  ["  Para desligar, ponha SENTRY_DSN='off' no .env e rode: {1}"]="  To turn it off, put SENTRY_DSN='off' in the .env and run: {1}"
 )
 fi
 

@@ -1760,36 +1760,27 @@ fi
 garantir_rede_do_proxy
 
 # ── Telemetria: perguntar, não presumir ─────────────────────────────────────
-# Issue #100. Antes, quem não definisse SENTRY_DSN mandava relatório de erro pro
-# Sentry da comunidade sem ter decidido nada — e só ficava sabendo na mensagem
-# final, DEPOIS de instalado. Num produto que roda na infraestrutura do usuário,
-# com dados de clientes dele, o consentimento vem antes.
+# Opcional e de quem instala: não há DSN do projeto, e lib/sentry/dsn.ts recusa o
+# antigo token `comunidade`. Ligar é informar o DSN do próprio Sentry.
 # Quem já tem valor no .env manda: a pergunta não sobrescreve escolha anterior.
 if [ -z "${SENTRY_DSN+x}" ]; then
-  if [ "$NONINTERACTIVE" = 1 ]; then
-    # Automação não consente por ninguém. Sem valor explícito, fica desligado.
-    SENTRY_DSN="off"
-  else
+  SENTRY_DSN="off"
+  if [ "$NONINTERACTIVE" != 1 ]; then
     step "$(t "Telemetria de erros (opcional)")"
-    printf '%s\n' "$(t "Podemos receber os relatórios de ERRO desta instalação (stack trace) para")"
-    printf '%s\n' "$(t "corrigir bugs que afetam todo mundo. CPF, telefone e e-mail são substituídos,")"
-    printf '%s\n' "$(t "cabeçalhos sensíveis removidos e tokens de webhook/convite redigidos da URL.")"
-    printf '%s\n' "$(t "Não há rastreamento de desempenho nem gravação contínua da sessão.")"
-    printf '%s\n' "$(t "O relatório pode incluir uma gravação dos instantes antes do erro,")"
-    printf '%s\n' "$(t "com texto e mídia mascarados.")"
+    printf '%s\n' "$(t "A telemetria vem DESLIGADA. Se você usa o seu próprio Sentry, pode informar o DSN dele:")"
+    printf '%s\n' "$(t "vão para lá os relatórios de erro (CPF, telefone e e-mail substituídos), medições de")"
+    printf '%s\n' "$(t "desempenho e, quando há um erro, uma gravação dos instantes anteriores, com texto e")"
+    printf '%s\n' "$(t "mídia mascarados. Não há gravação contínua da sessão.")"
     printf '\n%s\n' "$(t "Você pode mudar depois no .env, a qualquer momento.")"
-    read -r -p "$(t "  Enviar relatórios de erro anonimizados? (s/N) ")" _tel
-    if resposta_sim "${_tel:-}"; then
-      # `comunidade` é o TOKEN do consentimento, não um DSN: o `.env` de quem
-      # instala não leva a chave do Sentry do projeto (#4936). Vazio aqui virou
-      # "desligado" em lib/sentry/dsn.ts — gravar vazio transformaria o "sim"
-      # em silêncio.
-      SENTRY_DSN="comunidade"
-      c_grn "$(t "✓ Telemetria de erros ligada — obrigado, isso ajuda o projeto.")"
-    else
-      SENTRY_DSN="off"
-      c_grn "$(t "✓ Telemetria desligada — nada será enviado.")"
-    fi
+    read -r -p "$(t "  DSN do seu Sentry (Enter deixa desligado): ")" _tel
+    case "${_tel:-}" in
+      http://*@*|https://*@*)
+        SENTRY_DSN="$_tel"
+        c_grn "$(t "✓ Telemetria ligada: vai para o seu próprio Sentry.")" ;;
+      *)
+        [ -z "${_tel:-}" ] || c_ylw "$(t "⚠ Isso não é um DSN do Sentry (https://chave@servidor/projeto).")"
+        c_grn "$(t "✓ Telemetria desligada — nada será enviado.")" ;;
+    esac
   fi
 fi
 
@@ -2082,13 +2073,9 @@ esac
   printf '# só ao sistema que vai criar empresas (depois: docker compose up -d app).\n'
   envq TENANT_PROVISIONING_SECRET "${TENANT_PROVISIONING_SECRET:-}"
   printf '# Telemetria de erros (você escolheu isto durante a instalação).\n'
-  printf '#   "off"        = não envia nada.\n'
-  printf '#   "comunidade" = só ERRO pro Sentry do projeto, com CPF/telefone/e-mail\n'
-  printf '#                  substituídos e token de URL redigido. Sem rastreamento de\n'
-  printf '#                  desempenho nem gravação contínua. O relatório pode incluir\n'
-  printf '#                  os instantes antes do erro, com texto e mídia mascarados.\n'
-  printf '#   <dsn>        = manda pro SEU Sentry (aí com performance e replay).\n'
-  printf '#   vazio        = DESLIGADA, igual a "off".\n'
+  printf '#   "off" ou vazio = não envia nada.\n'
+  printf '#   <dsn>          = manda para o SEU Sentry: erros, desempenho e a gravação\n'
+  printf '#                    mascarada dos instantes antes de um erro.\n'
   envq SENTRY_DSN "${SENTRY_DSN:-}"
   envq INTERNAL_SECRET "$INTERNAL_SECRET"
   envq INTERNAL_CRON_SECRET "$INTERNAL_CRON_SECRET"
@@ -2844,13 +2831,14 @@ fi
 # .env do exemplo saindo com a telemetria ligada sem ninguém escolher). O texto
 # passa a refletir a escolha feita, em vez de afirmar um padrão.
 telemetria_no_banner() {
-  if [ "${SENTRY_DSN:-}" = "off" ]; then
-    printf '%s\n' "$(t "  Telemetria: DESLIGADA — nenhum relatório de erro sai desta instalação.")"
-    printf '%s\n' "$(t "  Para ligar, ponha SENTRY_DSN=comunidade (ou o seu DSN) no .env e rode: {1}" "docker compose $(dc_files) up -d")"
-  else
-    printf '%s\n' "$(t "  Telemetria: LIGADA — só relatórios de erro anonimizados vão ao Sentry do")"
-    printf '%s\n' "$(t "  projeto. Para desligar, ponha SENTRY_DSN='off' no .env e rode: {1}" "docker compose $(dc_files) up -d")"
-  fi
+  case "${SENTRY_DSN:-}" in
+    ''|off|OFF|false|0|comunidade)
+      printf '%s\n' "$(t "  Telemetria: DESLIGADA — nenhum relatório de erro sai desta instalação.")"
+      printf '%s\n' "$(t "  Para ligar, ponha o DSN do seu Sentry em SENTRY_DSN no .env e rode: {1}" "docker compose $(dc_files) up -d")" ;;
+    *)
+      printf '%s\n' "$(t "  Telemetria: LIGADA — os relatórios vão para o SEU Sentry.")"
+      printf '%s\n' "$(t "  Para desligar, ponha SENTRY_DSN='off' no .env e rode: {1}" "docker compose $(dc_files) up -d")" ;;
+  esac
 }
 
 senha_no_banner() {
