@@ -1328,6 +1328,23 @@ reaplicar_com_a_porta_fechada() {  # <baseline> <log>
   [ "$PORTA_ESTADO" = sem_poder ] || PORTA_ESTADO=aberta
 }
 
+# install.sh run again over a database that already has the schema: the same
+# step and the same rule as an update. Returns 0 to carry on (BANCO_OK=1 when
+# everything checked out), 1 to stop with the system off, 2 when the marker could
+# not be written.
+reaplicar_base_existente() {  # <baseline> <log>
+  local rc=0
+  BANCO_OK=""
+  pausar_o_que_fala_com_o_banco
+  reaplicar_com_a_porta_fechada "$1" "$2" || rc=$?
+  [ "$rc" != 2 ] || return 2
+  # A door that could not be closed leaves the outcome as it always was.
+  [ "$rc" = 0 ] || [ "$PORTA_ESTADO" = sem_poder ] || return 1
+  if [ "$rc" = 0 ] && [ -z "$ACESSO_REPROVADO" ]; then BANCO_OK=1; fi
+  encerrar_passo_do_banco "$BANCO_OK"
+  religar_o_supabase
+}
+
 # Releases the marker once update.sh has also checked the isolation rules.
 encerrar_passo_do_banco() {  # <non-empty when the database checked out>
   if [ -n "$1" ]; then

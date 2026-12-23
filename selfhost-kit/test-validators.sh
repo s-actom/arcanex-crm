@@ -3644,6 +3644,40 @@ STUB
 ) || fail=1
 rm -rf "$TMP_REAPLICA"
 
+echo "install.sh re-executado: banco que não entra inteiro fica fechado, e a corrida seguinte recupera"
+TMP_PORTA="$(mktemp -d)"
+(
+  montar_vps "$TMP_PORTA" "crmporta" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$DOCKER_LOG"
+case "$1" in
+  compose) case "$*" in *" exec "*) printf 'healthy\n{"data":{"status":"healthy"}}\n' ;; esac; exit 0 ;;
+esac
+case "$*" in
+  *"table_name='organizations'"*) printf '1\n' ;;
+  # The door closes: PUBLIC had usage, and after the revoke nobody does.
+  *"/*tinha-public*/"*) printf 't\nf\n' ;;
+  *" -f /b.sql") [ -e "$(dirname "$DOCKER_LOG")/consertado" ] || printf 'psql:/b.sql:9: ERROR:  must be owner of table x\n' ;;
+esac
+exit 0
+STUB
+  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  export BASELINE_ESPERA_S=0
+  marca="$VPS_PROJ/.arcanex-acesso-pendente"
+  rc=0; saida="$(rodar install.sh --yes)" || rc=$?
+  if ! grep -q 'não entrou inteiro' <<<"$saida" || grep -q 'drop schema' <<<"$saida" \
+     || grep -qE 'compose .* up -d' "$VPS_LOG" || [ ! -f "$marca" ]; then
+    tail -15 <<<"$saida"; printf '  ✗ base reaplicada em parte: o instalador devia parar fechado, sem mandar apagar o schema\n'; exit 1
+  fi
+  : > "$(dirname "$VPS_LOG")/consertado"
+  saida="$(rodar install.sh --yes)"
+  if [ -f "$marca" ] || ! grep -qE 'compose .* up -d' "$VPS_LOG"; then
+    tail -15 <<<"$saida"; printf '  ✗ a corrida seguinte do install.sh não recuperou\n'; exit 1
+  fi
+  printf '  ✓ base em parte: fica fechado e desligado; a corrida seguinte recupera\n'
+) || fail=1
+rm -rf "$TMP_PORTA"
+
 echo "install.sh re-executado: aviso de banco com lista grande não derruba o instalador"
 # O ramo de aviso ("⚠ Erros no banco que NÃO são os esperados") imprimia com
 # `| head -20`: sob pipefail, numa lista maior que o buffer do pipe (milhares de

@@ -29,7 +29,9 @@ const marker = () => existsSync(join(dir, ".arcanex-acesso-pendente"));
  * the step; `semPoder` makes the closing statement a no-op, as on a hosted
  * database whose account does not own the schema.
  */
-function step(opts: { corte?: string; semPoder?: boolean; plain?: boolean } = {}) {
+function step(opts: { corte?: string; semPoder?: boolean; plain?: boolean; install?: boolean } = {}) {
+  // update.sh runs the step and then releases the marker; install.sh has one call for both.
+  const base = '"$PWD/supabase/baseline.sql" "$PROJECT_DIR/banco.log" || rc=$?';
   const script = `
     set -uo pipefail
     KIT_DIR="$PWD/selfhost-kit"; source "$KIT_DIR/_common.sh"
@@ -58,8 +60,14 @@ function step(opts: { corte?: string; semPoder?: boolean; plain?: boolean } = {}
       docker exec -i "$TEST_DB_CONTAINER" psql -U postgres -d ${DB} "$@"
     }
     t0=$(now); rc=0
-    ${opts.plain ? 'reaplicar_baseline "$PWD/supabase/baseline.sql" "" || rc=$?' : 'reaplicar_com_a_porta_fechada "$PWD/supabase/baseline.sql" "$PROJECT_DIR/banco.log" || rc=$?'}
-    [ "$rc" != 0 ] || [ -n "${opts.plain ? "1" : ""}" ] || encerrar_passo_do_banco "$([ -n "$ACESSO_REPROVADO" ] || echo 1)"
+    ${
+      opts.plain
+        ? 'reaplicar_baseline "$PWD/supabase/baseline.sql" "" || rc=$?'
+        : opts.install
+          ? `reaplicar_base_existente ${base}`
+          : `reaplicar_com_a_porta_fechada ${base}
+    [ "$rc" != 0 ] || encerrar_passo_do_banco "$([ -n "$ACESSO_REPROVADO" ] || echo 1)"`
+    }
     printf 'RESULT rc=%s porta=%s reprovado=%s ms=%s\\n' "$rc" "\${PORTA_ESTADO:-}" "\${ACESSO_REPROVADO:-}" "$(($(now) - t0))"
     printf '%s\\n' "\${BASELINE_INESPERADO:-}"`;
   return new Promise<{ status: number | null; out: string }>((resolve) => {
@@ -186,4 +194,22 @@ describe("the database step of an update keeps the door closed", () => {
     expect(marker()).toBe(true);
     psql(DB, "drop table public.zz_do_operador;");
   }, 600_000);
+
+  it("install.sh over an existing database: never reachable, and a cut run is recovered by the next", async () => {
+    const run = await sampled(() => step({ install: true }));
+    expect(run.result.out).toContain("RESULT rc=0 porta=aberta");
+    expect(run.applying).toBeGreaterThan(5);
+    expect(run.openWhileApplying).toBe(0);
+    expect(run.reachable).toBe(0);
+    console.log("install", run.total, "samples", run.applying, "applying", run.granted, "transient grants", run.reachable, "reachable");
+
+    const cut = await step({ install: true, corte: "a-meio" });
+    expect(cut.out).toContain("RESULT rc=1 porta=fechada");
+    expect(usage()).toBe("f");
+    expect(marker()).toBe(true);
+    const next = await step({ install: true });
+    expect(next.out).toContain("RESULT rc=0 porta=aberta");
+    expect(usage()).toBe("t");
+    expect(marker()).toBe(false);
+  }, 900_000);
 });

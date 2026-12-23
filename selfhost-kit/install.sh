@@ -995,7 +995,9 @@ if [ "${INSTALL_SH_LIB:-}" = "1" ]; then trap - EXIT; return 0; fi
 # este instalador sobe o app, então para aqui, antes de perguntar ou mudar
 # qualquer coisa. Sem o trap de saída: "apague o .env e recomece" não vale aqui.
 pasta_do_projeto="$PWD"; [ -f "$COMPOSE" ] || pasta_do_projeto="$PWD/$REPO_DIR"
-if [ -f "$pasta_do_projeto/.arcanex-acesso-pendente" ]; then
+# A marker with its `-porta` file is an unfinished database step of the kit: this
+# run finishes it. Without it, it is a restore's and nothing here may start.
+if [ -f "$pasta_do_projeto/.arcanex-acesso-pendente" ] && [ ! -f "$pasta_do_projeto/.arcanex-acesso-pendente-porta" ]; then
   trap - EXIT
   PROJECT_DIR="$pasta_do_projeto"
   source "$KIT_DIR/_common.sh"
@@ -2223,9 +2225,13 @@ if [ -f supabase/baseline.sql ]; then
 
   if [ "$has_schema" = "1" ]; then
     c_ylw "$(t "• schema já existe — re-aplicando em modo update (erros 'já existe' são esperados e ficam no log)")"
-    # Mesmo contrato do update.sh, inclusive a nova passada quando o banco está
-    # em disputa: `reaplicar_baseline` em _common.sh.
-    if reaplicar_baseline "$PROJECT_DIR/supabase/baseline.sql" "$SCHEMA_LOG"; then
+    # Data is at stake: the recovery screen of the EXIT trap (drop schema) must
+    # not follow a failure or an interruption here.
+    trap apaga_temporarios EXIT
+    rc_banco=0
+    reaplicar_base_existente "$PROJECT_DIR/supabase/baseline.sql" "$SCHEMA_LOG" || rc_banco=$?
+    [ "$rc_banco" != 2 ] || die "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?): não mexi no banco." "$PROJECT_DIR")"
+    if [ -n "$BANCO_OK" ]; then
       c_grn "$(t "✓ schema re-aplicado (apêndice de migrations incluído)")"
     else
       c_ylw "$(t "⚠ Erros no banco que NÃO são os esperados (log completo: {1}):" "$SCHEMA_LOG")"
@@ -2233,6 +2239,8 @@ if [ -f supabase/baseline.sql ]; then
       # numa lista grande, e o set -e derrubava o instalador aqui.
       listar_erros_do_banco "$BASELINE_INESPERADO" 20
     fi
+    [ "$rc_banco" = 0 ] || die "$(t "O schema não entrou inteiro: o sistema fica desligado e o acesso de visitantes e sessões ao banco não foi reaberto. Resolva o que está acima e rode o install.sh de novo (log: {1})." "$SCHEMA_LOG")"
+    trap 'rc=$?; apaga_temporarios; [ "$rc" -ne 0 ] && show_recovery; exit $rc' EXIT
   else
     if pg_container -i -v "$PROJECT_DIR/supabase/baseline.sql:/baseline.sql:ro" \
         postgres:17-alpine psql "$(url_do_schema)" -v ON_ERROR_STOP=1 -f /baseline.sql \
