@@ -1377,6 +1377,10 @@ abrir_depois_da_falha() {  # <what comes next>
 # The errors that a new pass does not cure, with the object Postgres names.
 dizer_o_que_bloqueia() {
   [ -n "${BASELINE_BLOQUEIO:-}" ] || return 0
+  if grep -qiE 'lock timeout|deadlock detected' <<<"$BASELINE_BLOQUEIO"; then
+    c_ylw "  Há ligações a usar o banco durante a atualização: pare integrações e relatórios ligados a ele,"
+    c_ylw "  ou escolha uma hora de pouco movimento, e repita a atualização."
+  fi
   c_ylw "  O que bloqueia (mude ou apague o objeto e repita a atualização):"
   printf '%s\n' "$BASELINE_BLOQUEIO" | awk 'NF && ++n <= 12 { print "    " $0 }'
 }
@@ -3377,6 +3381,8 @@ listar_erros_do_banco() {
 }
 
 BASELINE_INESPERADO=""
+# The door does not hold the owner, service_role or what was open before, so the
+# baseline can meet them: deadlock and lock timeout are retried (the list above).
 reaplicar_baseline() {
   # Called from the top level of update.sh only by the version installed before
   # this door existed.
@@ -3430,7 +3436,7 @@ aplicar_o_baseline() {
       /^(DETAIL|HINT):/ { if (vale) print; next }
       { vale = 0 }')"
     BASELINE_CHEGOU_AO_FIM=""; [ "$rc" -ne 0 ] || BASELINE_CHEGOU_AO_FIM=1
-    ! grep -qiE 'lock timeout' <<<"$BASELINE_INESPERADO" || dizer_quem_bloqueia
+    ! grep -qiE 'lock timeout|deadlock detected' <<<"$BASELINE_INESPERADO" || dizer_quem_bloqueia
     # Sem ON_ERROR_STOP o psql sai 0 mesmo com erro de SQL: saída diferente de
     # zero é o psql (ou o docker) que NÃO chegou ao fim do arquivo. Sem isto, uma
     # conexão que cai no meio sem imprimir a palavra ERROR terminaria em
