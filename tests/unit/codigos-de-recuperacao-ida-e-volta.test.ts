@@ -79,10 +79,12 @@ async function postgrest(entrada: RequestInfo | URL, init?: RequestInit): Promis
     }
     if (metodo === "PATCH") {
       const mudanca = JSON.parse(String(init?.body)) as { used_at: string };
-      for (const l of banco.linhas.filter(casa)) l.used_at = mudanca.used_at;
-      return new Response(null, { status: 204 });
+      const alvo = banco.linhas.filter(casa);
+      for (const l of alvo) l.used_at = mudanca.used_at;
+      if (!url.searchParams.has("select")) return new Response(null, { status: 204 });
+      return new Response(JSON.stringify(alvo.map((l) => ({ id: l.id }))), { status: 200, headers: { "content-type": "application/json" } });
     }
-    const achadas = banco.linhas.filter(casa).map((l) => ({ id: l.id, used_at: l.used_at }));
+    const achadas = banco.linhas.filter(casa).map((l) => ({ id: l.id, user_id: l.user_id, used_at: l.used_at }));
     return new Response(JSON.stringify(achadas), { status: 200, headers: { "content-type": "application/json" } });
   } catch (err) {
     return new Response(JSON.stringify({ code: "22P02", message: (err as Error).message }), { status: 400 });
@@ -98,13 +100,19 @@ vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => ({ get: () => null })) }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined), isServiceRoleConfigured: () => true }));
 vi.mock("@/lib/auth/server", () => ({ sessionAal: async () => "aal2" }));
+// The attempt cap has its own case (recovery-code-use.test.ts); here every case
+// reuses one e-mail and would spend it.
+vi.mock("@/lib/auth/rate-limit", async (original) => ({
+  ...(await original<typeof import("@/lib/auth/rate-limit")>()),
+  authRateLimited: vi.fn(async () => false),
+}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (t: string) => cliente.from(t),
     auth: {
       admin: {
-        listUsers: async () => ({ data: { users: [{ id: "eu", email: "eu@exemplo.com" }] }, error: null }),
+        getUserById: async () => ({ data: { user: { id: "eu", email: "eu@exemplo.com" } }, error: null }),
         mfa: { listFactors: async () => ({ data: { factors: [] }, error: null }), deleteFactor: async () => ({ error: null }) },
       },
     },
