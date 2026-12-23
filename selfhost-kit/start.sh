@@ -16,8 +16,13 @@ set -euo pipefail
 REPO_URL="${REPO_URL:-https://github.com/s-actom/arcanex-crm.git}"
 # Link de parceria com a self-hosted VPS. Mesma URL e mesmo rótulo do README: uma
 # promessa só, num lugar só — duas redações da mesma oferta viram duas ofertas.
+<<<<<<< HEAD
 VPS_URL=""
 COMUNIDADE_URL="https://github.com/s-actom/arcanex-crm/discussions"
+=======
+VPS_URL="https://github.com/s-actom/arcanex-crm"
+COMUNIDADE_GRATUITA_URL="https://github.com/s-actom/arcanex-crm"
+>>>>>>> 2b3c29c9ea92f904ec519fc3af961f3742642ec8
 
 # ── Aparência ───────────────────────────────────────────────────────────────
 # Gêmeas das do install.sh (que por sua vez é standalone porque roda antes do
@@ -237,9 +242,9 @@ done
 cat <<FIM
   ─── Quando travar ────────────────────────────────────────
 
-  Tem gente rodando exatamente este CRM na comunidade, e é lá que saem os
-  avisos de versão nova:
+  Tem gente rodando exatamente este CRM na comunidade gratuita, e dá pra
+  perguntar lá:
 
-       ${COMUNIDADE_URL}
+       ${COMUNIDADE_GRATUITA_URL}
 
 FIM

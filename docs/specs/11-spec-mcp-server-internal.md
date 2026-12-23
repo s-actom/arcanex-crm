@@ -139,6 +139,8 @@ MCP error codes mapeados:
 | 429 rate limit | `-32004` Rate Limited |
 | 500 | `-32603` Internal Error |
 
+Quando a conferência do token não pôde ser feita por falha da instalação (a leitura de `api_tokens` não respondeu, ou a validação lançou por outro motivo), a resposta é a de 500 / `-32603` com a mensagem `Could not validate access right now. Try again in a moment.` (`ACESSO_NAO_VALIDADO_AGORA`, `lib/mcp/auth.ts`). O detalhe técnico fica no log — `[mcp.auth] a leitura do token falhou` ou `[mcp] a validação do acesso falhou` — com o `request_id` que a resposta devolve em `X-Request-Id`. As recusas do token (não reconhecido, revogado, expirado, organização suspensa) mantêm status e mensagem próprios. A mesma conferência serve às rotas da API que aceitam token (`lib/api/auth-dual.ts`, `app/api/v1/contacts/route.ts`): nelas, quando a leitura de `api_tokens` não respondeu, a resposta é o 500 no envelope de erro da API, com a mesma mensagem, e a linha de log leva o `request_id` do pedido. Preso em `tests/unit/mcp-acesso-nao-validado-diz-o-que-fazer.test.ts`.
+
 ---
 
 ## 3. Catálogo de Tools (MVP)
@@ -326,7 +328,7 @@ inputSchema: z.object({
   media_url: z.string().url().optional(),
   media_storage_path: z.string().optional(),   // #5034
   media_filename: z.string().optional(),       // #5034 (caminho e nome ficam fora da auditoria)
-  media_mime: z.string().optional(),
+  media_mime: mediaMimeSchema.optional(),
   dispatch_mode: z.enum(['operational', 'institutional']).optional() // #5284: apenas token de integração com messages:institutional (bloqueado para ai_agent)
 })
 // Precisa de body, media_url ou media_storage_path.
@@ -642,7 +644,14 @@ export function createMcpServer() {
 - **Recusa que o handler devolve** — qualquer formato que `recusaDaChamada` reconhece (`lib/mcp/desfecho-da-chamada.ts`), menos o desfecho incerto — sai com `isError: true`. O corpo não muda: `content` e `structuredContent` trazem o objeto do handler, com `motivo` e `mensagem`. Cliente que trata `isError` como exceção cai nesse ramo.
 - **Desfecho incerto** (`resultado_incerto: true`) sai SEM `isError`, mesmo quando a resposta também traz `error`. Não é recusa: a escrita pode ter sido feita no sistema de fora, e a marca convidaria o cliente a repetir. Continua auditado como não-sucesso.
 - **Vazio declarado** ("não achei") é resposta: sai sem `isError`.
-- **Exceção** sai com `isError: true` e o texto do erro. Quando o que foi lançado não é `Error`, só um objeto com `message` de texto em forma de nome (o erro do banco, `{ code, message, details, hint }`, com `message: "service_channel_not_found"`) sai com esse NOME; qualquer outra coisa sai `unknown_error`. `details` e `hint` nunca saem, e a causa fica no log do servidor, com o `request_id` da linha de auditoria.
+- **Argumento que a ferramenta não declara** é recusado, em toda ferramenta: `isError: true`, nada é executado, e o texto diz quais argumentos não existem e quais ela aceita — só nomes. Vale para a raiz de `arguments`; o campo que a ferramenta declara aberto (`custom_fields`, `metadata`) aceita o que aceitava, e `_meta` do protocolo não é argumento. O `inputSchema` que o `tools/list` publica é o de antes: o teste compara o de cada ferramenta com o que o SDK publica da mesma forma crua.
+  - **Chaves que o cliente injeta.** `sessionId`, `action`, `chatInput` e `toolCallId` — que o nó de agente do n8n põe em toda chamada, sem ajuste que desligue — são descartadas antes da validação quando a ferramenta não as declara: a chamada não é recusada, não vira linha de falha e a ferramenta não as recebe. Ferramenta que declara uma delas vale pelo esquema dela. A lista é uma constante em `lib/mcp/server.ts`, com a origem de cada nome.
+  - **Válvula.** `MCP_UNKNOWN_ARGUMENTS=ignore` (`lib/env.ts`) volta a descartar em silêncio o argumento desconhecido da raiz. Vazio, `reject` ou qualquer outro valor recusa. O valor inválido segue recusado, auditado e contado nos dois modos.
+  - **Nome é texto de quem chamou.** O nome de uma chave desconhecida, na raiz ou dentro de um objeto aninhado, só volta se tiver forma de nome (`^[A-Za-z_][A-Za-z0-9_]{0,63}$`), até 20 por problema; o resto vira `(+N not shown)`. O caminho do problema (`at campo.subcampo`) sai só até onde é chave do esquema. O nome da ferramenta que não existe segue a mesma regra: fora da forma, a resposta é `Tool not found`, sem o nome.
+- **Valor inválido em argumento declarado** segue recusado com o texto de sempre (`MCP error -32602: Input validation error: Invalid arguments for tool …`).
+- As duas recusas acima passam pelo teto (§7) e pela auditoria (§6) como qualquer chamada. Quem faz a validação é `lib/mcp/server.ts`, no tratador de `tools/call`, e não mais o SDK antes de o nosso código rodar. O contrato está preso em `tests/unit/mcp-servidor-argumento-desconhecido.test.ts`, que varre o catálogo inteiro.
+- **Exceção** sai com `isError: true` e o texto do erro — a que a ferramenta lança e a que a validação dos argumentos lança (um `refine` ou `transform` do esquema), as duas com linha na auditoria. Se o próprio tratamento falhar (a escrita da auditoria), a resposta é `isError` com `unknown_error` e a causa vai ao log: nenhuma exceção de dentro do tratador de `tools/call` sai como erro JSON-RPC. Quando o que foi lançado não é `Error`, só um objeto com `message` de texto em forma de nome (o erro do banco, `{ code, message, details, hint }`, com `message: "service_channel_not_found"`) sai com esse NOME; qualquer outra coisa sai `unknown_error`. `details` e `hint` nunca saem, e a causa fica no log do servidor, com o `request_id` da linha de auditoria.
+- **Falha interna registrada por `falhaInterna`** (`lib/mcp/falha-interna.ts`): a ferramenta que registra por essa função a leitura ou a gravação que não concluiu grava o detalhe técnico no log, com o `request_id`, e a mensagem que sai diz o que fazer — tentar de novo em instantes e, se repetir, informar o `request_id` a quem administra a instalação. Quando parte da operação já tinha sido gravada antes do ponto que falhou (a passagem para humano já registrada, um dos assistentes já salvo numa chamada com vários), a função é chamada com `jaGravouParte` e a frase é outra: não manda tentar de novo, diz que parte já foi gravada e que é para conferir antes de repetir. A ferramenta segue avisando no formato dela: exceção com o código que já usava, `{ erro, mensagem }` ou `ApiError`. Texto em forma de nome segue na mensagem, pela mesma régua da exceção acima. `crm_get_channel_status` mantém a frase que já tinha e registra o detalhe pela mesma função. `crm_enroll_followup_flow` repassa a frase da inscrição (`lib/followup/enroll.ts`), que registra o detalhe na linha `[followup/enroll] a inscrição não concluiu`. O contrato está preso em `tests/unit/mcp-falha-da-ferramenta-diz-o-que-fazer.test.ts`, que varre `lib/mcp/tools` e a inscrição, e em `tests/unit/mcp-falha-interna-pela-rota.test.ts`.
 
 Recusa em formato que a régua não reconhece volta sem a marca. Para ler os formatos que ela reconhece hoje: `grep -n -A11 "OS FORMATOS RECONHECIDOS" lib/mcp/desfecho-da-chamada.ts`. O contrato está preso em `tests/unit/mcp-servidor-recusa-nao-e-sucesso.test.ts`.
 
@@ -690,6 +699,8 @@ insert into api_audit_log (
 ```
 
 `actor_type='ai_agent'` permite filtrar audit por origem (humana vs automática) — útil pra LGPD e investigações.
+
+O bloco acima é o desenho original; o que é gravado hoje está em `lib/mcp/audit.ts` (`metadata`). A chamada recusada por validação de argumentos também deixa linha: `success: false`, `desfecho: "recusa"`, `motivo` `argumento_desconhecido` ou `argumento_invalido`, e em `args` só `recusados`, com o campo e o tipo do problema de cada um. Quando é a própria validação que lança, a linha sai com `args` vazio.
 
 ---
 
