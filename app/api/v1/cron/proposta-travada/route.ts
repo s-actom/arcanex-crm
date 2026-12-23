@@ -14,7 +14,9 @@
  *   - não reenvia nada — mesma doutrina do `recover-stuck-messages`.
  *   - a proposal whose message exists (`metadata.proposal_id`, written before the provider
  *     call) is closed like a normal send when the message left, and keeps waiting while
- *     the message is queued with a reason (`queued_reason`).
+ *     the message is queued with somebody to retry it.
+ *   - a person's message queued because the channel is stopped or not configured has
+ *     nobody to retry it: it is marked failed and the proposal returns to draft.
  *   - a message still queued with no reason after the deadline means the process died
  *     between writing it and hearing from the channel: it is marked failed and the
  *     proposal returns to draft. Nothing is resent.
@@ -51,10 +53,12 @@ interface MensagemDaProposta {
   external_id?: string | null;
   created_at?: string;
   sent_by_user_id?: string | null;
+  sent_via?: string | null;
+  updated_at?: string | null;
   metadata?: { proposal_id?: string; queued_reason?: string } | null;
 }
 
-const CAMPOS_DA_MENSAGEM = "id, organization_id, status, external_id, created_at, sent_by_user_id, metadata";
+const CAMPOS_DA_MENSAGEM = "id, organization_id, status, external_id, created_at, sent_by_user_id, sent_via, updated_at, metadata";
 
 export interface RecuperarResult {
   scanned: number;
@@ -110,6 +114,7 @@ export async function recuperarPropostasTravadas(
         );
 
   const elegiveis: PropostaTravada[] = [];
+  const porqueDe = new Map<string, string>();
   for (const p of travadas) {
     const mensagem = mensagemDe(p);
     if (!mensagem || mensagem.status === "failed") {
@@ -118,19 +123,32 @@ export async function recuperarPropostasTravadas(
     }
     if (!(await permitida(p.organization_id))) continue;
     if (mensagem.status === "queued" && !mensagem.external_id) {
-      if (mensagem.metadata?.queued_reason) {
-        // Somebody owns the retry: keep waiting.
+      const motivo = mensagem.metadata?.queued_reason;
+      // Only these two have no retry of their own, and only for a person's message: the
+      // watchdog re-sends automated ones, and a slowed-down send has its own event.
+      const semDono =
+        !!motivo &&
+        (motivo === "channel_session_not_working" || motivo.endsWith("_not_configured")) &&
+        !["ai", "automation", "system"].includes(mensagem.sent_via ?? "");
+      // Touched a moment ago: a retry may be in flight.
+      if ((motivo && !semDono) || (mensagem.updated_at ?? "") >= cutoff) {
         if (!p.message_id) await gravar(p, { message_id: mensagem.id });
         continue;
       }
+      const porque = semDono
+        ? traduzir(
+            "A conexão do WhatsApp estava parada ou por configurar e a mensagem não saiu. Religue a conexão e reenvie.",
+            await idiomaDoAviso(admin, p.organization_id),
+          )
+        : "Envio não confirmado — confira a conversa antes de reenviar.";
       // Claimed by status: if the send confirmed meanwhile, nothing changes here and the
       // next run sees it as sent.
       const { data: falhada, error: erroDaFalha } = await admin
         .from("messages")
         .update({
           status: "failed",
-          error_code: "send_timeout",
-          error_message: "Envio não confirmado — confira a conversa antes de reenviar.",
+          error_code: semDono ? motivo : "send_timeout",
+          error_message: porque,
         })
         .eq("organization_id", p.organization_id)
         .eq("id", mensagem.id)
@@ -139,6 +157,7 @@ export async function recuperarPropostasTravadas(
       if (erroDaFalha) {
         logger.error("[proposta-travada] update da mensagem falhou", { error: erroDaFalha.message, organization_id: p.organization_id, requestId });
       } else if ((falhada ?? []).length > 0) {
+        if (semDono) porqueDe.set(p.id, porque);
         elegiveis.push(p);
       }
       continue;
@@ -209,6 +228,19 @@ export async function recuperarPropostasTravadas(
       logger.error("[proposta-travada] update falhou", { error: updErr.message, organization_id: orgId, requestId });
       continue;
     }
+    // A more specific reason replaces the generic one, where this run reverted the row.
+    for (const { id } of updated) {
+      const porque = porqueDe.get(id);
+      if (!porque) continue;
+      const { error: erro } = await admin
+        .from("crm_proposals")
+        .update({ ultima_falha_envio: porque })
+        .eq("organization_id", orgId)
+        .eq("id", id)
+        .eq("status", "rascunho");
+      if (erro) logger.error("[proposta-travada] motivo não gravado", { error: erro.message, organization_id: orgId, requestId });
+    }
+
     const n = updated.length;
     if (n === 0) continue;
     revertidas += n;

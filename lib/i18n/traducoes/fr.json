@@ -17951,5 +17951,6 @@
   "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": "S'applique à toute conversation que votre équipe commence sur ce compte, jusqu'à la première réponse du contact. Ensuite, chaque message envoyé en dehors du CRM met l'IA en pause comme d'habitude.",
   "Tokens no período": "Tokens sur la période",
   "de entrada (com o cache)": "en entrée (cache compris)",
-  "de saída": "en sortie"
+  "de saída": "en sortie",
+  "A conexão do WhatsApp estava parada ou por configurar e a mensagem não saiu. Religue a conexão e reenvie.": "La connexion WhatsApp était arrêtée ou non configurée et le message n'est pas parti. Reconnectez-la puis renvoyez."
 }

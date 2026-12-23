@@ -8778,6 +8778,9 @@ export const DICIONARIO: Traducoes = {
   "Enviar esta mensagem de novo?": {
     es: "¿Enviar este mensaje de nuevo?",
   },
+  "A conexão do WhatsApp estava parada ou por configurar e a mensagem não saiu. Religue a conexão e reenvie.": {
+    es: "La conexión de WhatsApp estaba detenida o sin configurar y el mensaje no salió. Vuelve a conectarla y envíalo de nuevo.",
+  },
   "Pode ser que esta mensagem já tenha chegado. Confira no WhatsApp do cliente antes de enviar de novo.": {
     es: "Puede que este mensaje ya haya llegado. Verifica en el WhatsApp del cliente antes de enviarlo de nuevo.",
   },

@@ -18123,5 +18123,6 @@
   "1 recado novo. Abrir recados.": "1 new notice. Open notices.",
   "{n} recados novos. Abrir recados.": "{n} new notices. Open notices.",
   "Recados da equipe que mantém este sistema": "Notices from the team that maintains this system",
-  "Recados da equipe que mantém este sistema. Quem atende não vê.": "Notices from the team that maintains this system. Agents do not see them."
+  "Recados da equipe que mantém este sistema. Quem atende não vê.": "Notices from the team that maintains this system. Agents do not see them.",
+  "A conexão do WhatsApp estava parada ou por configurar e a mensagem não saiu. Religue a conexão e reenvie.": "The WhatsApp connection was stopped or not set up, so the message did not go out. Reconnect it and send again."
 }

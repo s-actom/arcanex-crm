@@ -59,7 +59,7 @@ function bancoFalso(linhas: LinhaFalsa[], apósSelecionar?: () => void, mensagen
             in: async (_c: string, ids: string[]) => ({
               data: ids
                 .filter((id) => id in mensagens)
-                .map((id) => ({ id, status: mensagens[id], metadata: { queued_reason: "waha_not_configured" } })),
+                .map((id) => ({ id, status: mensagens[id], sent_via: "ai", metadata: { queued_reason: "waha_not_configured" } })),
               error: null,
             }),
           }),
@@ -421,6 +421,31 @@ describe("a crash at each step of a send: never stuck, never a second send", () 
   it("queued with a reason has an owner for the retry: keeps waiting", async () => {
     const r = await rodar([mensagem("queued", { metadata: { proposal_id: "p1", queued_reason: "waha_429" } })]);
     expect(r.proposta).toMatchObject({ status: "enviando", message_id: "m1" });
+  });
+
+  it.each(["channel_session_not_working", "waha_not_configured"])(
+    "a person's message waiting on %s past the deadline fails, and the draft says why",
+    async (queued_reason) => {
+      const r = await rodar([mensagem("queued", { sent_via: "user", metadata: { proposal_id: "p1", queued_reason } })]);
+      expect(r.mensagem).toMatchObject({ status: "failed", error_code: queued_reason });
+      expect(r.proposta.status).toBe("rascunho");
+      expect(r.proposta.ultima_falha_envio).toContain("WhatsApp");
+      expect(r.proposta.ultima_falha_envio).toBe(r.mensagem!.error_message);
+    },
+  );
+
+  it("an automated message on a stopped channel is re-sent by the watchdog: keeps waiting", async () => {
+    const r = await rodar([
+      mensagem("queued", { sent_via: "automation", metadata: { proposal_id: "p1", queued_reason: "channel_session_not_working" } }),
+    ]);
+    expect(r.proposta.status).toBe("enviando");
+    expect(r.mensagem!.status).toBe("queued");
+  });
+
+  it("a row touched just now is a retry in flight: left alone", async () => {
+    const r = await rodar([mensagem("queued", { updated_at: new Date().toISOString() })]);
+    expect(r.proposta.status).toBe("enviando");
+    expect(r.mensagem!.status).toBe("queued");
   });
 
   it("an earlier failed attempt does not decide the current one", async () => {
