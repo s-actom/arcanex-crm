@@ -213,7 +213,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from(e.tabela)
-    .update(campos)
+    // `updated_at` is how a later repair knows a person edited the row (no trigger does it).
+    .update(e.tabela === "recurring_entries" ? { ...campos, updated_at: new Date().toISOString() } : campos)
     .eq("id", base.data.id)
     .eq("organization_id", authz.org.orgId)
     .select(COLUNAS_POR_ENTIDADE[e.tipo])

@@ -51,6 +51,7 @@
  * exceção. O card já moveu, e o financeiro atrasado é melhor do que um arrasto
  * que não acontece.
  */
+import { dealCurrency } from "@/lib/financeiro/deal-currency";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
@@ -189,9 +190,10 @@ export async function recorrenciaDoNegocio(
     .eq("organization_id", entrada.organizationId)
     .maybeSingle();
   if (dealError) return { estado: "falhou", erro: `deal: ${dealError.message}` };
-  const currency =
-    (deal as { currency?: string | null } | null)?.currency ??
-    (await moedaDaOrganizacao(supabase, entrada.organizationId));
+  const currency = dealCurrency(
+    (deal as { currency?: string | null } | null)?.currency,
+    await moedaDaOrganizacao(supabase, entrada.organizationId),
+  );
 
   const diaDoMes = diaDoMesDoNegocio(entrada.criadoEm);
   const fim = fimDaRecorrencia(entrada.meses, diaDoMes);

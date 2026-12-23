@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "sonner";
 import { useEffect, useRef, useState } from "react";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
@@ -422,6 +423,11 @@ export function ProposalEditorClient({
    * estava só na tela. O conserto é gravar antes, e abortar o envio se a
    * gravação falhar: enviar o rascunho velho é pior do que não enviar.
    */
+  function avisarMoedaDoNegocio(moeda: string | undefined) {
+    if (!moeda) return;
+    toast.warning(t("O negócio tem um valor mensal em outra moeda ({moeda}), por isso o valor dele não mudou. Se a proposta vale, atualize o negócio à mão.").replace("{moeda}", moeda), { duration: 15000 });
+  }
+
   async function enviar() {
     if (!proposta) return;
     // A mesma pergunta do render, respondida NO CLIQUE: o que está na tela é
@@ -435,10 +441,11 @@ export function ProposalEditorClient({
     setSalvando(true);
     setErro(null);
     try {
-      await apiClient.post<ApiSuccess<{ id: string; numero: number; ano: number; message_id: string }>>(
+      const enviada = await apiClient.post<ApiSuccess<{ id: string; numero: number; ano: number; message_id: string; moeda_do_negocio?: string }>>(
         `/api/v1/proposals/${id}/send`,
         {},
       );
+      avisarMoedaDoNegocio(enviada?.data?.moeda_do_negocio);
       const res = await apiClient.get<ApiSuccess<Proposta>>(`/api/v1/proposals/${id}`);
       ultimaGravacao.current = assinaturaDoRascunho(res.data);
       setProposta(res.data);
@@ -480,7 +487,8 @@ export function ProposalEditorClient({
 
   async function decidir(decisao: "aceita" | "recusada", motivo?: string) {
     try {
-      await apiClient.post(`/api/v1/proposals/${id}/decide`, { decisao, motivo });
+      const decidida = await apiClient.post<ApiSuccess<{ moeda_do_negocio?: string }>>(`/api/v1/proposals/${id}/decide`, { decisao, motivo });
+      avisarMoedaDoNegocio(decidida?.data?.moeda_do_negocio);
       const res = await apiClient.get<ApiSuccess<Proposta>>(`/api/v1/proposals/${id}`);
       ultimaGravacao.current = assinaturaDoRascunho(res.data);
       setProposta(res.data);

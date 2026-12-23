@@ -15523,6 +15523,12 @@ export const DICIONARIO: Traducoes = {
   "Só uma etapa que não é de fechamento nem de perda pode manter o negócio ganho.": {
     es: "Solo una etapa que no es de cierre ni de pérdida puede mantener el negocio ganado.",
   },
+  "O negócio tem um valor mensal em outra moeda ({moeda}), por isso o valor dele não mudou. Se a proposta vale, atualize o negócio à mão.": {
+    es: "El negocio tiene un valor mensual en otra moneda ({moeda}), así que su valor no cambió. Si la propuesta es válida, actualice el negocio a mano.",
+  },
+  "Correção automática numa atualização": {
+    es: "Corrección automática en una actualización",
+  },
   "Avisar a equipe na Central quando um negócio entrar aqui": {
     es: "Avisar al equipo en la Central cuando un negocio entre aquí",
   },

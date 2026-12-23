@@ -33,3 +33,22 @@ export async function gravarValorDaPropostaNoNegocio(
     .select("id");
   return (data?.length ?? 0) > 0;
 }
+
+/**
+ * The deal currency, when the deal keeps a monthly value in another currency than the proposal
+ * and was therefore left unchanged: whoever sends or accepts the proposal is told (A15).
+ */
+export async function moedaQueFicouNoNegocio(
+  admin: SupabaseClient,
+  alvo: { organizationId: string; leadId: string; currency: string },
+): Promise<string | null> {
+  const { data } = await admin
+    .from("crm_leads")
+    .select("currency, recurring_value_cents, valor_pelas_vendas")
+    .eq("organization_id", alvo.organizationId)
+    .eq("id", alvo.leadId)
+    .maybeSingle();
+  const lead = data as { currency: string | null; recurring_value_cents: number | null; valor_pelas_vendas: boolean | null } | null;
+  if (!lead || lead.valor_pelas_vendas || lead.recurring_value_cents == null) return null;
+  return lead.currency === alvo.currency ? null : (lead.currency ?? "—");
+}
