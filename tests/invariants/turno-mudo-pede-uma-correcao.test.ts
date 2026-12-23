@@ -111,8 +111,8 @@ const naoResponder = () => ({
   content: [{ type: "tool-call" as const, toolCallId: "silencio", toolName: "finish_without_reply", input: JSON.stringify({ reason: "acknowledgement_only" }) }],
 });
 /** Resposta cortada no teto de tokens — o seam devolve `finishReason: 'length'`. */
-const cortado = (t: string, comDeclaracao = false) => ({
-  content: comDeclaracao ? naoResponder().content : [{ type: "text" as const, text: t }],
+const cortado = (t: string) => ({
+  content: [{ type: "text" as const, text: t }],
   finishReason: { unified: "length" as const, raw: undefined },
   usage: USO,
   warnings: [],
@@ -136,7 +136,7 @@ function modelo(roteiro: Resposta[], aoGerar?: (chamada: number) => Promise<void
 
 async function turno(
   fake: ReturnType<typeof modelo>["fake"],
-  opts: { sessao?: string; conversa?: string; fronteiraReal?: boolean } = {},
+  opts: { sessao?: string; conversa?: string; fronteiraReal?: boolean; diz?: string } = {},
 ): Promise<void> {
   const sessao = opts.sessao ?? SESSION;
   const conversa = opts.conversa ?? CONV;
@@ -153,7 +153,7 @@ async function turno(
     `insert into messages (id, organization_id, conversation_id, channel_session_id, contact_id,
        type, direction, status, body, sent_via, sent_at, created_at)
      values ($1,$2,$3,$4,$5,'text','inbound','delivered',$6,'external_device',now(),now())`,
-    [msg, ORG, conversa, sessao, CONTACT, "Juan Pérez, barrio Centro, portón verde, a las 12"],
+    [msg, ORG, conversa, sessao, CONTACT, opts.diz ?? "Juan Pérez, barrio Centro, portón verde, a las 12"],
   );
   const fronteira = opts.fronteiraReal
     ? await m.readCurrentServiceBoundary(pool, ORG, conversa)
@@ -237,18 +237,19 @@ async function contarCasos(conversa: string): Promise<number> {
 }
 
 /**
- * Avisos `other` da Central que apontam para a conversa — o rastro do desfecho
- * terminal quando os casos estão desligados (#4665). Só `other`: o agente com
- * agenda destes fixtures também abre `capabilities_missing` na mesma conversa.
+ * Avisos da Central que apontam para a conversa. Com os casos desligados, o turno mudo passa a
+ * conversa a uma pessoa e o aviso é UM, o `handoff`, que traz a razão (#4665). Um tipo de cada vez:
+ * o agente com agenda destes fixtures também abre `capabilities_missing` na mesma conversa.
  */
 async function avisosDaConversa(
   conversa: string,
+  kind: "other" | "handoff" = "other",
 ): Promise<Array<{ kind: string; severity: string; title: string; body: string | null }>> {
   const { rows } = await pool.query<{ kind: string; severity: string; title: string; body: string | null }>(
     `select kind, severity, title, body from agent_inbox_items
-      where organization_id = $1 and kind = 'other' and ref_kind = 'conversation' and ref_id = $2
+      where organization_id = $1 and kind = $3 and ref_kind = 'conversation' and ref_id = $2
         and status = 'open'`,
-    [ORG, conversa],
+    [ORG, conversa, kind],
   );
   return rows;
 }
@@ -434,9 +435,10 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
       // Doc 556: nem com casos ligados o texto solto abre caso (o "obrigado 👍"
       // do #2938 não move o lead nem chama a equipe); vira só aviso na Central.
       expect(await contarCasos(conversa), "texto solto na correção abriu caso humano").toBe(0);
-      const avisos = await avisosDaConversa(conversa);
+      const avisos = await avisosDaConversa(conversa, "handoff");
       expect(avisos).toHaveLength(1);
       expect(avisos[0]?.body).toContain("sem declarar uma decisão válida");
+      expect(await avisosDaConversa(conversa), "um segundo aviso pelo mesmo turno").toEqual([]);
     },
   );
 
@@ -543,18 +545,27 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     expect(prompts).toHaveLength(3);
   });
 
-  it("⭐ silêncio deliberado NÃO abre caso humano (#2938)", async () => {
-    // Mantenedor: o modelo escolheu não responder (autorizado pela correção) —
-    // isso é resposta, não defeito. Antes disto o caso abria à toa.
-    const { fake } = modelo([texto("(nada a dizer)"), naoResponder()]);
+  // The pair of #2938. What it protected, with the sentence it was about: a thank-you the model
+  // leaves unanswered is nobody's business. The customer's name, address and time are not that.
+  it.each([
+    { diz: "Obrigado 👍", ordensEsperadas: [], passagens: 0 },
+    { diz: undefined, ordensEsperadas: [0], passagens: 1 },
+  ])("⭐ silêncio do modelo perante «$diz»: sem caso nem funil, e só o pedido chega a uma pessoa (#2938)", async (c) => {
+    const { fake, prompts } = modelo([texto("(nada a dizer)"), naoResponder()]);
     const conversa = crypto.randomUUID();
-    await turno(fake, { sessao: SESSION_CASOS, conversa });
+    await turno(fake, { sessao: SESSION_CASOS, conversa, diz: c.diz });
 
-    expect(enviados).toEqual([]);
-    expect(
-      await contarCasos(conversa),
-      "silêncio autorizado pela correção virou caso humano à toa",
-    ).toBe(0);
+    expect(ordens).toEqual(c.ordensEsperadas);
+    expect(prompts.some((p) => p.includes(MARCA_DA_CORRECAO))).toBe(c.passagens === 1);
+    expect(await contarCasos(conversa), "silêncio do modelo virou caso humano à toa").toBe(0);
+    expect(await avisosDaConversa(conversa)).toEqual([]);
+    expect(await avisosDaConversa(conversa, "handoff")).toHaveLength(c.passagens);
+    const { rows } = await pool.query(
+      `select (select count(*)::int from passagens_de_atendimento where conversation_id = $2) as passagens,
+              (select count(*)::int from lead_state_transitions where organization_id = $1 and contact_id = $3) as funil`,
+      [ORG, conversa, CONTACT],
+    );
+    expect(rows[0]).toEqual({ passagens: c.passagens, funil: 0 });
   });
 
   it("⭐ saída truncada (length) sem envio abre caso para o time", async () => {
@@ -627,7 +638,7 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
   it("a correção que TAMBÉM trunca é sinal de falha — abre caso", async () => {
     // Decisão (b): a 1ª chamada parou em silêncio normal, mas a correção
     // limitada bateu no mesmo teto (length) → a recuperação falhou → caso.
-    const { fake } = modelo([texto("(nada a dizer)"), cortado("(tentei corrigir mas a resposta cortou", true)]);
+    const { fake } = modelo([texto("(nada a dizer)"), cortado("(tentei corrigir mas a resposta cortou")]);
     const conversa = crypto.randomUUID();
     await turno(fake, { sessao: SESSION_CASOS, conversa });
 
@@ -656,10 +667,11 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     }
 
     expect(await contarCasos(conversa)).toBe(0);
-    const avisos = await avisosDaConversa(conversa);
+    const avisos = await avisosDaConversa(conversa, "handoff");
     expect(avisos, "o caso não abriu e nada apareceu na Central").toHaveLength(1);
-    expect(avisos[0]).toMatchObject({ kind: "other", severity: "critical" });
-    expect(avisos[0]!.body).toContain("O cliente ficou sem resposta neste turno");
+    expect(avisos[0]).toMatchObject({ severity: "critical" });
+    expect(avisos[0]!.body).toContain("a correção automática da IA também veio cortada");
+    expect(await avisosDaConversa(conversa), "um segundo aviso pelo mesmo turno").toEqual([]);
   });
 
   it("⭐ #4665 veto que se repete na correção, casos DESLIGADOS: abre aviso na Central", async () => {
@@ -679,16 +691,15 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     expect(ordens, "a confirmação passou sem veto — o agenda_stall não estava armado").toEqual([0]);
     expect(prompts[2], "a correção do turno mudo não foi pedida").toContain(MARCA_DA_CORRECAO);
     expect(await contarCasos(conversa), "caso abriu com casos desligados").toBe(0);
-    const avisos = await avisosDaConversa(conversa);
+    const avisos = await avisosDaConversa(conversa, "handoff");
     expect(avisos, "o cliente ficou sem resposta e nada apareceu na Central").toHaveLength(1);
     expect(avisos[0]).toMatchObject({
-      kind: "other",
       severity: "critical",
-      title: "A correção automática da IA também falhou — nenhuma mensagem saiu",
+      title: "A IA não conseguiu responder a um cliente — assuma a conversa",
     });
-    // O mesmo texto do caso: o que aconteceu com o cliente e por que a IA travou.
-    expect(avisos[0]!.body).toContain("O cliente ficou sem resposta neste turno");
+    // Por que a IA travou, no único aviso do turno.
     expect(avisos[0]!.body).toContain("as regras de segurança barraram a mensagem");
+    expect(await avisosDaConversa(conversa), "um segundo aviso pelo mesmo turno").toEqual([]);
   });
 
   it("#4665 saída truncada numa sessão SEM casos ligados também avisa a Central", async () => {
@@ -697,10 +708,10 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
 
     // Nothing the model wrote left; the handover notice (seq 0) is the only thing that may.
     expect(ordens).toEqual([0]);
-    const avisos = await avisosDaConversa(CONV);
+    const avisos = await avisosDaConversa(CONV, "handoff");
     expect(avisos).toHaveLength(1);
-    expect(avisos[0]!.title).toBe("Resposta do agente truncada — nenhuma mensagem saiu");
     expect(avisos[0]!.body).toContain("veio cortada no limite de tamanho");
+    expect(await avisosDaConversa(CONV), "um segundo aviso pelo mesmo turno").toEqual([]);
   });
 
   it("#4665 controle: com casos ligados o caso abre e a Central não ganha aviso duplicado", async () => {
@@ -715,7 +726,7 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
 
     expect(await contarCasos(conversa)).toBe(1);
     expect(
-      await avisosDaConversa(conversa),
+      [...(await avisosDaConversa(conversa)), ...(await avisosDaConversa(conversa, "handoff"))],
       "o caso já avisa o time — um aviso a mais seria duplicado",
     ).toEqual([]);
   });
@@ -739,6 +750,7 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     await turno(roteiro());
     await turno(roteiro());
 
-    expect(await avisosDaConversa(CONV)).toHaveLength(1);
+    expect(await avisosDaConversa(CONV, "handoff")).toHaveLength(1);
+    expect(await avisosDaConversa(CONV)).toEqual([]);
   });
 });

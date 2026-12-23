@@ -20,7 +20,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type pg from 'pg';
 
 import type { Logger } from '../obs/logger';
-import { enqueueJob, type JobKind, type Queryable } from '../queue/queue';
+import { enqueueJob, FECHO_PENDENTE, type JobKind, type Queryable } from '../queue/queue';
 import {
   classifyFireError,
   computeInitialRunAt,
@@ -168,6 +168,7 @@ async function applyFailure(
   cfg: CronTickConfig,
   nowMs: number,
   err: unknown,
+  log: Logger,
 ): Promise<FailureOutcome> {
   const reason = errMsg(err);
   const classification = classifyFireError(err);
@@ -182,6 +183,7 @@ async function applyFailure(
        values ($1, 'job_dead', 'critical', 'Cron desabilitado após falha de disparo', $2, 'cron_jobs', $3)`,
       [cron.organization_id, `kind=${cron.kind}; job_kind=${cron.job_kind}; motivo=${classification}; attempts=${attempts}`, cron.id],
     );
+    await devolverRetornoPrometido(client, cron, reason, log);
     return { outcome: 'disabled', classification, attempts };
   }
   const backoffMs = retryBackoffMs(attempts, cfg.retryBaseMs);
@@ -191,6 +193,42 @@ async function applyFailure(
   );
   return { outcome: 'retried', classification, attempts };
 }
+
+/**
+ * A return that was promised to the customer and cannot be fired is recorded as a turn that died, so
+ * the sweep hands the conversation to a person. In its own savepoint: whatever stopped the shot may
+ * stop this row too, and the notice above still stands.
+ */
+async function devolverRetornoPrometido(
+  client: pg.PoolClient,
+  cron: CronJobRow,
+  motivo: string,
+  log: Logger,
+): Promise<void> {
+  if (!prometido(cron)) return;
+  await client.query('savepoint devolver');
+  try {
+    await client.query(
+      `insert into job_queue (organization_id, contact_id, kind, status, last_error, payload)
+       values ($1, $2, 'followup_turn', 'dead', $3, $4)`,
+      [
+        cron.organization_id,
+        cron.contact_id,
+        motivo,
+        { ...cron.payload, agendado_em: cron.created_at, [FECHO_PENDENTE]: '-infinity' },
+      ],
+    );
+  } catch (err) {
+    await client.query('rollback to savepoint devolver');
+    log.error('cron: retorno prometido não chegou à fila de quem espera uma pessoa', {
+      cron_job_id: cron.id,
+      error: errMsg(err),
+    });
+  }
+}
+
+const prometido = (cron: CronJobRow): boolean =>
+  cron.job_kind === 'followup_turn' && 'promised_at' in cron.payload;
 
 /**
  * Dispara no máximo UM cron vencido. Devolve 'empty' quando não há vencido claimável.
@@ -248,7 +286,7 @@ async function fireOneDue(
       await enqueueJob(client, cron.organization_id, {
         kind: cron.job_kind,
         leadId: cron.contact_id,
-        payload: cron.payload,
+        payload: prometido(cron) ? { ...cron.payload, agendado_em: cron.created_at } : cron.payload,
       });
       const next = computeNextRunAt(spec, cron.next_run_at.getTime(), nowMs, cfg.staggerWindowMs, cron.contact_id);
       if (next === null) {
@@ -267,7 +305,7 @@ async function fireOneDue(
       return 'fired';
     } catch (fireErr) {
       await client.query('rollback to savepoint fire'); // desfaz enqueue parcial, mantém o lock
-      const failure = await applyFailure(client, cron, cfg, nowMs, fireErr);
+      const failure = await applyFailure(client, cron, cfg, nowMs, fireErr, log);
       await client.query('commit');
       if (failure.outcome === 'disabled') {
         log.error('cron: job desabilitado por falha de disparo', {

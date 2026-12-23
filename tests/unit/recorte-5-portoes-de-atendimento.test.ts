@@ -30,8 +30,10 @@ describe("o turno chama os pedidos e as réguas", () => {
     const marcos = [
       "if (await passarQuemPediuPessoa(turnoNoPortao, pedidos)) return;",
       "if (await passarQuemPediuParaParar(turnoNoPortao, pedidos)) return;",
-      "if (foraDoPublico(turnoNoPortao, routed)) return;",
-      "if (await foraDoFiltroDePalavraChave(turnoNoPortao, { inboundsPendentes, mensagemDoJob })) return;",
+      "foraDoPublico(turnoNoPortao, routed) ||",
+      "(await foraDoFiltroDePalavraChave(turnoNoPortao, { inboundsPendentes, mensagemDoJob }))",
+      // The published settings that left the customer out are recorded with the job (condition C3).
+      "await carimbarForaPorConfiguracao(pool, liveJob());\n      return;",
       "await adiarForaDoHorario(turnoNoPortao, deps);",
       "await adiarPeloIntervaloMinimo(turnoNoPortao);",
       "await prepararRoteiroDoTurno(",

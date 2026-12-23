@@ -1253,7 +1253,9 @@ describe("o silêncio que é decisão: nem correção, nem falha terminal", () =
     ]);
     const { erro } = await responder({ semAgente: true, passos: [cortado("e então"), texto("nada a dizer")] });
     expect(erro).toBeNull();
-    expect((await avisos()).map((a) => a.title)).toContain("Resposta do agente truncada — nenhuma mensagem saiu");
+    // One notice for the turn: the handover's, with the reason in it.
+    const doTurno = (await avisos()).filter((a) => a.kind === "handoff" || a.kind === "other");
+    expect(doTurno).toEqual([expect.objectContaining({ kind: "handoff", body: expect.stringContaining("veio cortada no limite de tamanho") })]);
     expect(await casos()).toEqual([]);
   });
 
@@ -1287,8 +1289,8 @@ describe("a correção do turno mudo lê o que as ferramentas marcaram NELA", ()
 });
 
 describe("a correção que TENTOU enviar e não conseguiu é falha, não silêncio", () => {
-  const SEM_RESPOSTA = "A correção automática da IA também falhou — nenhuma mensagem saiu";
-  const falhas = async () => (await avisos()).filter((a) => a.title === SEM_RESPOSTA);
+  // The mute turn's notice and the handover's are one: whatever is found here is all the team gets.
+  const falhas = async () => (await avisos()).filter((a) => a.kind === "handoff" || a.kind === "other");
 
   it.each([
     ["texto vetado", () => dizer(PROMESSA)],
@@ -1298,7 +1300,9 @@ describe("a correção que TENTOU enviar e não conseguiu é falha, não silênc
     expect(registro("warn", DE_NOVO)).toBeDefined();
     // Nothing the model wrote left: only the handover notice (seq 0) reaches the customer.
     expect(ordens).toEqual([0]);
-    expect(await falhas()).toHaveLength(1);
+    expect(await falhas()).toEqual([
+      expect.objectContaining({ kind: "handoff", severity: "critical", body: expect.stringContaining("as regras de segurança barraram") }),
+    ]);
   });
 
   it("a blocked phrase insisted on: a person gets the conversation and the notice says where to change the rule", async () => {
@@ -1310,10 +1314,26 @@ describe("a correção que TENTOU enviar e não conseguiu é falha, não silênc
     expect(rows[0]).toEqual({ force_human: true });
   });
 
-  it("controle: a correção que declara o silêncio é silêncio escolhido", async () => {
-    await responder({ oficial: true, passos: [texto("solto"), chamar("finish_without_reply", { reason: "acknowledgement_only" })] });
-    expect(registro("warn", DE_NOVO)).toBeDefined();
-    expect(await falhas()).toEqual([]);
+  // The pair that replaces "a declared silence is a chosen silence", which was proven with a request.
+  it.each([
+    { diz: "Obrigado!", chamados: 0 },
+    { diz: "Quero saber do plano anual", chamados: 1 },
+  ])("controle: o modelo que se cala perante «$diz» abre $chamados aviso, nenhum caso, e não mexe no funil", async ({ diz, chamados }) => {
+    const msg = await mensagemDoCliente(diz, CONV_OFICIAL, SESSION_OFICIAL);
+    const { erro } = await rodar(
+      "inbound_turn",
+      { conversation_id: CONV_OFICIAL, contact_id: CONTACT, channel_session_id: SESSION_OFICIAL, inbound_message_id: msg, crm_event_id: crypto.randomUUID() },
+      { oficial: true, passos: [texto("solto"), chamar("finish_without_reply", { reason: "acknowledgement_only" })] },
+    );
+    expect(erro).toBeNull();
+    expect((await falhas()).map((a) => a.kind)).toEqual(chamados ? ["handoff"] : []);
+    expect(await casos()).toEqual([]);
+    const [conta] = await linhas<{ passagens: number; funil: number }>(
+      `select (select count(*)::int from passagens_de_atendimento where organization_id = $1 and conversation_id = $2) as passagens,
+              (select count(*)::int from lead_state_transitions where organization_id = $1) as funil`,
+      [ORG, CONV_OFICIAL],
+    );
+    expect(conta).toEqual({ passagens: chamados, funil: 0 });
   });
 
   it("#5762 a correção que só escreve texto, sem enviar nem declarar, é falha", async () => {
@@ -1980,6 +2000,22 @@ describe("how a reply turn leaves the customer", () => {
     expect(await avisos()).toEqual([]);
   });
 
+  it("\"one moment\" is not an answer: the turn is asked for it, and it leaves in the same turn", async () => {
+    const { erro } = await responder({
+      passos: [dizer("Um momento, vou verificar."), texto("ok"), dizer("O plano anual sai por 12 parcelas."), texto("ok")],
+    });
+    expect(erro).toBeNull();
+    expect(corpos).toEqual(["Um momento, vou verificar.", "O plano anual sai por 12 parcelas."]);
+    expect(await passou(CONV)).toBe(false);
+  });
+
+  it("\"one moment\" and nothing after it, even when asked, reaches a person", async () => {
+    const { erro } = await responder({ passos: [dizer("Um momento, vou verificar."), texto("ok"), texto("ok")] });
+    expect(erro).toBeNull();
+    expect(await passou(CONV)).toBe(true);
+    expect((await avisos()).filter((a) => a.kind === "handoff")).toHaveLength(1);
+  });
+
   it("the reply limit hands the conversation to a person and tells the customer once", async () => {
     // The default pauses the conversation for an hour; the pause is not a person having it.
     await tetoDeRespostasAtingido(CONV, SESSION, 60);
@@ -1998,12 +2034,12 @@ describe("how a reply turn leaves the customer", () => {
     expect(await passou(CONV_SEM_PASSAGEM)).toBe(true);
   });
 
-  it("\"conversation closed\" on a question is refused, and a model that stays silent loses the conversation", async () => {
+  it("\"conversation closed\" on a question is not even offered, and a model that stays silent loses the conversation", async () => {
     const { erro } = await responder({
       passos: [texto("solto"), chamar("finish_without_reply", { reason: "conversation_closed" }), texto("ok")],
     });
     expect(erro).toBeNull();
-    expect(resultados()).toContain("reply_needed");
+    expect(resultados()).not.toContain("no_reply");
     expect(await passou(CONV)).toBe(true);
     expect(ordens).toEqual([0]);
   });
@@ -2040,6 +2076,25 @@ describe("how a reply turn leaves the customer", () => {
     expect(erro?.name).toBe("llm_budget_exceeded");
     expect(await passou(CONV)).toBe(true);
     expect(ordens).toEqual([0]);
+  });
+
+  it("an exhausted AI budget on a thank-you calls nobody", async () => {
+    const msg = await mensagemDoCliente("Obrigado!", CONV, SESSION);
+    const { erro } = await rodar(
+      "inbound_turn",
+      { conversation_id: CONV, contact_id: CONTACT, channel_session_id: SESSION, inbound_message_id: msg, crm_event_id: crypto.randomUUID() },
+      {
+        passos: [
+          () => {
+            throw new LlmBudgetExceededError();
+          },
+        ],
+      },
+    );
+    expect(erro?.name).toBe("llm_budget_exceeded");
+    expect(await passou(CONV)).toBe(false);
+    expect(await avisos()).toEqual([]);
+    expect(ordens).toEqual([]);
   });
 
   it("hidden orders inside a knowledge document reach the model marked as untrusted", async () => {

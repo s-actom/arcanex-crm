@@ -1,6 +1,10 @@
 import { disporJobAposFalha } from "./dispor-job-apos-falha";
 import { tiqueDoReaper } from "./tique-do-reaper";
-import { passarFalhasDaIaParaPessoa } from "@/lib/agent-engine/agent/passagem-por-falha";
+import {
+  avisarClienteDaEspera,
+  fecharTurno,
+  passarFalhasDaIaParaPessoa,
+} from "@/lib/agent-engine/agent/passagem-por-falha";
 import { avisarModelosDeVozComFim } from "@/lib/ai/aviso-de-modelo-com-fim";
 import { createApprovedReplyHandler } from "@/lib/agent-engine/agent/approved-reply";
 import { turnKnobsFromEnv } from "@/lib/agent-engine/agent/turn-knobs";
@@ -434,7 +438,7 @@ export async function startWorker(
     cacheHitAlertMinRuns: env.CACHE_HIT_ALERT_MIN_RUNS,
   };
 
-  const runJob = async (job: JobRow): Promise<void> => {
+  const executarJob = async (job: JobRow): Promise<void> => {
     try {
       const handler = handlers.get(job.kind);
       if (!handler) {
@@ -535,6 +539,7 @@ export async function startWorker(
         } catch (avisoErr) {
           log.error("aviso de falta de saldo não entrou na Central", { job_id: job.id, error: errMsg(avisoErr) });
         }
+        if (!esperouPorSaldo(job)) await avisarClienteDaEspera(pool, job, log);
         try {
           await adiarAteORecarregar(pool, job, workerId, err, carimboExigido(claimOfJob(job)));
         } catch (adiarErr) {
@@ -577,6 +582,13 @@ export async function startWorker(
         Sentry.captureException(failErr);
       }
     }
+  };
+
+  const runJob = async (job: JobRow): Promise<void> => {
+    await executarJob(job);
+    // Whatever the turn did, the customer has an answer or a person does. Does nothing to a job that
+    // went back to the queue, or that owes no answer.
+    await fecharTurno(pool, job.id, log);
   };
 
   const workerLoop = rodarLoopDaFila<JobRow>({
