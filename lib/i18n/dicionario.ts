@@ -62,7 +62,6 @@ import { TEXTOS_RECADOS } from "./recados";
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
-  "Relatório de exportação disponível (expira em 24h).": { es: "Informe de exportación disponible (expira en 24 h)." },
 
   "Consultar indicadores com assistente": { es: "Consultar indicadores con el asistente", en: "Consult indicators with the assistant" },
   "Explica oportunidades e números consultados na organização, sem alterar registros.": { es: "Explica oportunidades y cifras de la organización sin modificar registros.", en: "Explains opportunities and figures from the company’s records." },
@@ -12952,8 +12951,18 @@ export const DICIONARIO: Traducoes = {
   "Recebido em": { es: "Recibido el" },
   "às": { es: "a las" },
   "Vence em": { es: "Vence el" },
-  "Relatório de exportação disponível (expira em 72h).": {
-    es: "Informe de exportación disponible (expira en 72h).",
+  "Novo pedido do titular": { es: "Nueva solicitud del titular" },
+  "O pedido fica à espera de aprovação antes de ser executado.": { es: "La solicitud espera aprobación antes de ejecutarse." },
+  "Tipo de pedido": { es: "Tipo de solicitud" },
+  "Acesso aos dados": { es: "Acceso a los datos" },
+  "Exportação dos dados": { es: "Exportación de los datos" },
+  "Apagamento (anonimização)": { es: "Eliminación (anonimización)" },
+  "Abrir pedido": { es: "Abrir solicitud" },
+  "Pedido aberto.": { es: "Solicitud abierta." },
+  "Este contato já foi anonimizado.": { es: "Este contacto ya fue anonimizado." },
+  "Já existe um pedido aberto deste tipo para este contato.": { es: "Ya hay una solicitud abierta de este tipo para este contacto." },
+  "Relatório de exportação disponível (a ligação expira em {horas} h).": {
+    es: "Informe de exportación disponible (el enlace expira en {horas} h).",
   },
   "Baixar PDF": { es: "Descargar PDF" },
   "Baixar arquivo de dados (data.json)": { es: "Descargar archivo de datos (data.json)" },

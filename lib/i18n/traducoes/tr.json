@@ -8443,7 +8443,7 @@
   "Reinstalar versão {versao}": "Sürümü yeniden kur: {versao}",
   "Reinstalar {titulo}?": "{titulo} yeniden kurulsun mu?",
   "Rejeitar": "Reddet",
-  "Relatório de exportação disponível (expira em 72h).": "Dışa aktarma raporu hazır (72 saat sonra sona erer).",
+  "Relatório de exportação disponível (a ligação expira em {horas} h).": "Dışa aktarma raporu hazır (bağlantı {horas} saat sonra sona erer).",
   "Relatório do que a equipe e os agentes fizeram no período: quanto, quem e de que tipo.": "Dönemde ekibin ve asistanların yaptıklarının raporu: ne kadar, kim ve hangi türde.",
   "Religa o atendimento automático para este cliente — vale para todas as conversas dele.": "Bu müşteri için otomatik görüşmeyi yeniden açar — tüm konuşmaları için geçerlidir.",
   "Religar": "Yeniden aç",
@@ -11773,5 +11773,15 @@
   "Já dei / não mostrar de novo": "Verdim / bir daha gösterme",
   "Tokens no período": "Dönemdeki token",
   "de entrada (com o cache)": "girdi (önbellek dahil)",
-  "de saída": "çıktı"
+  "de saída": "çıktı",
+  "Novo pedido do titular": "Yeni ilgili kişi talebi",
+  "O pedido fica à espera de aprovação antes de ser executado.": "Talep yürütülmeden önce onay bekler.",
+  "Tipo de pedido": "Talep türü",
+  "Acesso aos dados": "Verilere erişim",
+  "Exportação dos dados": "Verilerin dışa aktarımı",
+  "Apagamento (anonimização)": "Silme (anonimleştirme)",
+  "Abrir pedido": "Talebi aç",
+  "Pedido aberto.": "Talep açıldı.",
+  "Este contato já foi anonimizado.": "Bu kişi zaten anonimleştirildi.",
+  "Já existe um pedido aberto deste tipo para este contato.": "Bu kişi için bu türde açık bir talep zaten var."
 }

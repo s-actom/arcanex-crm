@@ -28,6 +28,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
+import { horasDaLigacaoDoExport } from "@/lib/lgpd/validade-da-ligacao";
 
 export const dynamic = "force-dynamic";
 
@@ -117,6 +118,7 @@ export async function GET(
   // Signed URLs when the export exists: delivered (completed) or waiting for the
   // operator to deliver it by hand (pending_review). O pacote é DOIS arquivos —
   // ver o cabeçalho: o manual entregava só o PDF.
+  const linkHours = horasDaLigacaoDoExport();
   let signed_pdf_url: string | null = null;
   let signed_json_url: string | null = null;
 
@@ -142,7 +144,7 @@ export async function GET(
         const { data: signedData, error: signErr } = await admin.storage
           .from("lgpd-exports")
           // O atributo HTML download sozinho não cobre Storage cross-origin.
-          .createSignedUrl(caminho, 24 * 60 * 60, { download: nome });
+          .createSignedUrl(caminho, linkHours * 60 * 60, { download: nome });
         if (!signErr && signedData?.signedUrl) return signedData.signedUrl;
       } catch {
         // Uma exceção neste arquivo não impede a assinatura do outro.
@@ -158,7 +160,7 @@ export async function GET(
   }
 
   return ok(
-    { request, audit_trail, signed_pdf_url, signed_json_url, titular },
+    { request, audit_trail, signed_pdf_url, signed_json_url, link_hours: linkHours, titular },
     { requestId },
   );
 }

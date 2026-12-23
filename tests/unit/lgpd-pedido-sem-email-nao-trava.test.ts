@@ -30,6 +30,7 @@ const estado = vi.hoisted(() => ({
   semTransporte: true,
   detalhe: null as Record<string, unknown> | null,
   assinados: [] as string[],
+  validades: [] as number[],
 }));
 
 vi.mock("@/lib/instalacao/config", () => ({ valorDaInstalacao: async () => ({ valor: "" }) }));
@@ -105,7 +106,8 @@ vi.mock("@/lib/supabase/admin", () => ({
     storage: {
       from: () => ({
         upload: async () => ({ error: null }),
-        createSignedUrl: async (caminho: string) => {
+        createSignedUrl: async (caminho: string, segundos: number) => {
+          estado.validades.push(segundos);
           estado.assinados.push(caminho);
           return { data: { signedUrl: "https://storage.test/x" }, error: null };
         },
@@ -251,5 +253,17 @@ describe("GET /api/v1/lgpd/requests/[id]: o pacote da revisão pendente chega ao
     });
     expect(corpo.data.signed_pdf_url).toBe("https://storage.test/x");
     expect(corpo.data.signed_json_url).toBe("https://storage.test/x");
+  });
+
+  it("8. OUT-02: the operator's link and the screen use the same validity as the e-mail", async () => {
+    process.env.LGPD_EXPORT_EXPIRES_HOURS = "48";
+    try {
+      estado.validades = [];
+      const corpo = (await pedirDetalhe("completed")) as unknown as { data: { link_hours: number } };
+      expect(corpo.data.link_hours).toBe(48);
+      expect(estado.validades).toEqual([48 * 60 * 60]);
+    } finally {
+      delete process.env.LGPD_EXPORT_EXPIRES_HOURS;
+    }
   });
 });

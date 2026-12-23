@@ -12999,7 +12999,7 @@
   "Rejeitar": "Rejeter",
   "Relato": "Témoignage",
   "Relatório": "Rapport",
-  "Relatório de exportação disponível (expira em 72h).": "Rapport d'exportation disponible (expire dans 72 h).",
+  "Relatório de exportação disponível (a ligação expira em {horas} h).": "Rapport d'exportation disponible (le lien expire dans {horas} h).",
   "Relatório do dia": "Rapport du jour",
   "Relatório do dia salvo.": "Rapport du jour enregistré.",
   "Relatório do que a equipe e os agentes fizeram no período: quanto, quem e de que tipo.": "Rapport de ce que l'équipe et les agents ont fait sur la période : combien, qui et de quel type.",
@@ -17942,5 +17942,15 @@
   "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": "S'applique à toute conversation que votre équipe commence sur ce compte, jusqu'à la première réponse du contact. Ensuite, chaque message envoyé en dehors du CRM met l'IA en pause comme d'habitude.",
   "Tokens no período": "Tokens sur la période",
   "de entrada (com o cache)": "en entrée (cache compris)",
-  "de saída": "en sortie"
+  "de saída": "en sortie",
+  "Novo pedido do titular": "Nouvelle demande de la personne concernée",
+  "O pedido fica à espera de aprovação antes de ser executado.": "La demande attend une approbation avant d'être exécutée.",
+  "Tipo de pedido": "Type de demande",
+  "Acesso aos dados": "Accès aux données",
+  "Exportação dos dados": "Exportation des données",
+  "Apagamento (anonimização)": "Effacement (anonymisation)",
+  "Abrir pedido": "Ouvrir la demande",
+  "Pedido aberto.": "Demande ouverte.",
+  "Este contato já foi anonimizado.": "Ce contact a déjà été anonymisé.",
+  "Já existe um pedido aberto deste tipo para este contato.": "Une demande de ce type est déjà ouverte pour ce contact."
 }

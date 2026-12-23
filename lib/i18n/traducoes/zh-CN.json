@@ -3861,7 +3861,7 @@
   "Recebido em": "接收于",
   "às": "于",
   "Vence em": "到期于",
-  "Relatório de exportação disponível (expira em 72h).": "导出报告已可用（72 小时后过期）。",
+  "Relatório de exportação disponível (a ligação expira em {horas} h).": "导出报告已可用（链接将在 {horas} 小时后过期）。",
   "Baixar PDF": "下载 PDF",
   "Linha do tempo SLA": "SLA 时间线",
   "SLA não definido.": "未定义 SLA。",
@@ -6254,5 +6254,15 @@
   "Já dei / não mostrar de novo": "已点过 / 不再显示",
   "Tokens no período": "该期间 token 数",
   "de entrada (com o cache)": "输入（含缓存）",
-  "de saída": "输出"
+  "de saída": "输出",
+  "Novo pedido do titular": "新建数据主体请求",
+  "O pedido fica à espera de aprovação antes de ser executado.": "请求在执行前需等待批准。",
+  "Tipo de pedido": "请求类型",
+  "Acesso aos dados": "访问数据",
+  "Exportação dos dados": "导出数据",
+  "Apagamento (anonimização)": "删除（匿名化）",
+  "Abrir pedido": "提交请求",
+  "Pedido aberto.": "请求已创建。",
+  "Este contato já foi anonimizado.": "该联系人已被匿名化。",
+  "Já existe um pedido aberto deste tipo para este contato.": "该联系人已有同类型的未完成请求。"
 }

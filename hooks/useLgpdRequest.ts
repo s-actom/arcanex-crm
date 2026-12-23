@@ -32,6 +32,7 @@ export interface LgpdRequestDetailResponse {
      * `json_path` ou a assinatura falhou.
      */
     signed_json_url: string | null;
+    link_hours: number;
     /** Quem recebe o envio — mostrado na confirmação da aprovação (doc 134). */
     titular: { nome: string | null; email_destino: string | null };
   };

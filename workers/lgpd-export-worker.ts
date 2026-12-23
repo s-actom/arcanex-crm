@@ -26,6 +26,7 @@
 
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
+import { horasDaLigacaoDoExport } from "@/lib/lgpd/validade-da-ligacao";
 import { valorDaInstalacao } from "@/lib/instalacao/config";
 
 import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
@@ -73,12 +74,6 @@ const BUCKET = "lgpd-exports";
  * do export não pode deixar o pedido preso para sempre (issue #2751).
  */
 const EXPORT_CLAIM_STALE_MS = 10 * 60 * 1000;
-
-function expiresHours(): number {
-  const raw = process.env.LGPD_EXPORT_EXPIRES_HOURS ?? env.LGPD_EXPORT_EXPIRES_HOURS;
-  const n = Number.parseInt(String(raw ?? "72"), 10);
-  return Number.isFinite(n) && n > 0 ? n : 72;
-}
 
 function sha256(s: string): string {
   return createHash("sha256").update(s).digest("hex");
@@ -319,7 +314,7 @@ export async function processLgpdExport(event: EventRow): Promise<HandlerResult>
     }
 
     // 7. Signed URL.
-    const expiresInSec = expiresHours() * 60 * 60;
+    const expiresInSec = horasDaLigacaoDoExport() * 60 * 60;
     const expiresAt = new Date(Date.now() + expiresInSec * 1000);
 
     const { data: signed, error: signedErr } = await admin.storage

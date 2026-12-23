@@ -5551,7 +5551,7 @@
   "Recebido em": "Received on",
   "às": "at",
   "Vence em": "Due on",
-  "Relatório de exportação disponível (expira em 72h).": "Export report available (expires in 72h).",
+  "Relatório de exportação disponível (a ligação expira em {horas} h).": "Export report available (the link expires in {horas} h).",
   "Baixar PDF": "Download PDF",
   "Baixar arquivo de dados (data.json)": "Download data file (data.json)",
   "Linha do tempo SLA": "SLA timeline",
@@ -16863,7 +16863,6 @@
   "Reconecte em Conexões: enquanto nenhum número estiver no ar, a fila não anda.": "Reconnect under Connections: while no number is live, the queue does not move.",
   "Referência (opcional)": "Reference (optional)",
   "Registrar pagamento": "Record payment",
-  "Relatório de exportação disponível (expira em 24h).": "Export report available (expires in 24h).",
   "Relatório do dia": "Daily report",
   "Remover a autorização de leitura de {conta}? O envio de conversões será preservado.": "Remove read authorization for {conta}? Conversion sending will be preserved.",
   "Remover acesso de leitura": "Remove read access",
@@ -18114,5 +18113,15 @@
   "1 recado novo. Abrir recados.": "1 new notice. Open notices.",
   "{n} recados novos. Abrir recados.": "{n} new notices. Open notices.",
   "Recados da equipe que mantém este sistema": "Notices from the team that maintains this system",
-  "Recados da equipe que mantém este sistema. Quem atende não vê.": "Notices from the team that maintains this system. Agents do not see them."
+  "Recados da equipe que mantém este sistema. Quem atende não vê.": "Notices from the team that maintains this system. Agents do not see them.",
+  "Novo pedido do titular": "New data subject request",
+  "O pedido fica à espera de aprovação antes de ser executado.": "The request waits for approval before it runs.",
+  "Tipo de pedido": "Request type",
+  "Acesso aos dados": "Access to the data",
+  "Exportação dos dados": "Data export",
+  "Apagamento (anonimização)": "Erasure (anonymization)",
+  "Abrir pedido": "Open request",
+  "Pedido aberto.": "Request opened.",
+  "Este contato já foi anonimizado.": "This contact has already been anonymized.",
+  "Já existe um pedido aberto deste tipo para este contato.": "There is already an open request of this type for this contact."
 }

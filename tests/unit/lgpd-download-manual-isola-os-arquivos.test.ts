@@ -101,6 +101,8 @@ import { GET } from "@/app/api/v1/lgpd/requests/[id]/route";
 import { requireRole } from "@/lib/auth/require-role";
 import { logger } from "@/lib/logger";
 
+// OUT-02: the same single source as the e-mail to the data subject (default 72 h).
+const VALIDADE = 72 * 60 * 60;
 const pdf = `${ORG}/${PEDIDO}/report.pdf`;
 const json = `${ORG}/${PEDIDO}/data.json`;
 const pedir = () =>
@@ -130,13 +132,13 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("download manual de LGPD: duas assinaturas sem cruzar pedidos", () => {
   it.each(["pending_review", "completed"] as const)(
-    "%s pede download dos dois anexos com os nomes fixos do worker e prazo de 24h",
+    "%s pede download dos dois anexos com os nomes fixos do worker e o prazo do e-mail ao titular",
     async (status) => {
       estado.status = status;
       await urls();
       expect(estado.assinados).toEqual([
-        { path: pdf, segundos: 86400 },
-        { path: json, segundos: 86400 },
+        { path: pdf, segundos: VALIDADE },
+        { path: json, segundos: VALIDADE },
       ]);
       expect(estado.opcoesAssinatura).toEqual([
         { download: "report.pdf" },
@@ -145,14 +147,14 @@ describe("download manual de LGPD: duas assinaturas sem cruzar pedidos", () => {
     },
   );
 
-  it("controle: assina os dois arquivos emitidos pelo worker por 24h, com filtro de organização e guard original", async () => {
+  it("controle: assina os dois arquivos emitidos pelo worker pelo prazo do e-mail, com filtro de organização e guard original", async () => {
     const r = await urls();
     expect(r.signed_pdf_url).toContain(pdf);
     expect(r.signed_json_url).toContain(json);
     expect(r.signed_pdf_url).not.toBe(r.signed_json_url);
     expect(estado.assinados).toEqual([
-      { path: pdf, segundos: 86400 },
-      { path: json, segundos: 86400 },
+      { path: pdf, segundos: VALIDADE },
+      { path: json, segundos: VALIDADE },
     ]);
     expect(estado.filtros).toEqual(
       expect.arrayContaining([
@@ -182,7 +184,7 @@ describe("download manual de LGPD: duas assinaturas sem cruzar pedidos", () => {
     if (campo === "json_path") {
       expect(r.signed_json_url).toBeNull();
       expect(r.signed_pdf_url).toContain(pdf);
-      expect(estado.assinados).toEqual([{ path: pdf, segundos: 86400 }]);
+      expect(estado.assinados).toEqual([{ path: pdf, segundos: VALIDADE }]);
     } else {
       expect(r.signed_pdf_url).toBeNull();
       expect(r.signed_json_url).toContain(json);
@@ -211,7 +213,7 @@ describe("download manual de LGPD: duas assinaturas sem cruzar pedidos", () => {
     const r = await urls();
     expect(r.signed_pdf_url).toContain(pdf);
     expect(r.signed_json_url).toBeNull();
-    expect(estado.assinados).toEqual([{ path: pdf, segundos: 86400 }]);
+    expect(estado.assinados).toEqual([{ path: pdf, segundos: VALIDADE }]);
     expect(estado.opcoesAssinatura).toEqual([{ download: "report.pdf" }]);
   });
 
