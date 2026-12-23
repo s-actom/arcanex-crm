@@ -127,6 +127,12 @@ const CAMADA_DA_CONVERSA = [
   "max-md:top-[max(var(--vv-topo,0px),var(--faixas-de-cima,0px))]",
   "max-md:h-[calc(var(--vv-topo,0px)+var(--vv-altura,100dvh)-max(var(--vv-topo,0px),var(--faixas-de-cima,0px)))]",
   "max-md:pt-[env(safe-area-inset-top)] max-md:pb-[env(safe-area-inset-bottom)] max-md:data-[teclado-aberto]:pb-0",
+  // A phone lying down is past `md`, where the grid leaves ~100px for the conversation once
+  // the keyboard is up: the same full-screen layer applies there, only while it is open.
+  "[@media(max-height:600px)_and_(pointer:coarse)]:data-[teclado-aberto]:fixed [@media(max-height:600px)_and_(pointer:coarse)]:data-[teclado-aberto]:inset-x-0",
+  "[@media(max-height:600px)_and_(pointer:coarse)]:data-[teclado-aberto]:z-[45] [@media(max-height:600px)_and_(pointer:coarse)]:data-[teclado-aberto]:bg-background",
+  "[@media(max-height:600px)_and_(pointer:coarse)]:data-[teclado-aberto]:top-[max(var(--vv-topo,0px),var(--faixas-de-cima,0px))]",
+  "[@media(max-height:600px)_and_(pointer:coarse)]:data-[teclado-aberto]:h-[calc(var(--vv-topo,0px)+var(--vv-altura,100dvh)-max(var(--vv-topo,0px),var(--faixas-de-cima,0px)))]",
 ].join(" ");
 
 export function colunasDoCelular(temSelecao: boolean): { lista: string; conversa: string } {
