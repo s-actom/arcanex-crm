@@ -2831,14 +2831,17 @@ fi
 # .env do exemplo saindo com a telemetria ligada sem ninguém escolher). O texto
 # passa a refletir a escolha feita, em vez de afirmar um padrão.
 telemetria_no_banner() {
-  case "${SENTRY_DSN:-}" in
-    ''|off|OFF|false|0|comunidade)
-      printf '%s\n' "$(t "  Telemetria: DESLIGADA — nenhum relatório de erro sai desta instalação.")"
-      printf '%s\n' "$(t "  Para ligar, ponha o DSN do seu Sentry em SENTRY_DSN no .env e rode: {1}" "docker compose $(dc_files) up -d")" ;;
-    *)
-      printf '%s\n' "$(t "  Telemetria: LIGADA — os relatórios vão para o SEU Sentry.")"
-      printf '%s\n' "$(t "  Para desligar, ponha SENTRY_DSN='off' no .env e rode: {1}" "docker compose $(dc_files) up -d")" ;;
-  esac
+  local dsn=""
+  dsn="$(printf '%s' "${SENTRY_DSN:-}" | tr '[:upper:]' '[:lower:]')"
+  # The same values lib/sentry/dsn.ts treats as off.
+  case "$dsn" in ''|false|0|comunidade) dsn=off ;; esac
+  if [ "${SENTRY_DSN:-}" = "off" ] || [ "$dsn" = off ]; then
+    printf '%s\n' "$(t "  Telemetria: DESLIGADA — nenhum relatório de erro sai desta instalação.")"
+    printf '%s\n' "$(t "  Para ligar, ponha o DSN do seu Sentry em SENTRY_DSN no .env e rode: {1}" "docker compose $(dc_files) up -d")"
+  else
+    printf '%s\n' "$(t "  Telemetria: LIGADA — os relatórios vão para o SEU Sentry.")"
+    printf '%s\n' "$(t "  Para desligar, ponha SENTRY_DSN='off' no .env e rode: {1}" "docker compose $(dc_files) up -d")"
+  fi
 }
 
 senha_no_banner() {

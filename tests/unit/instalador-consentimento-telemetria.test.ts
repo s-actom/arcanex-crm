@@ -71,33 +71,30 @@ describe("consentimento de telemetria no primeiro install", () => {
   it.each([
     ["VPS", install],
     ["Ubuntu", local],
-  ])("%s explains masked error replay before asking for consent", (_, script) => {
+  ])("%s says what the operator's own Sentry receives before asking for its DSN", (_, script) => {
     const start = script.indexOf("Telemetria de erros (opcional)");
-    const question = script.indexOf("Enviar relatórios de erro anonimizados?", start);
+    const question = script.indexOf("DSN do seu Sentry (Enter deixa desligado)", start);
     expect(start).toBeGreaterThanOrEqual(0);
     expect(question).toBeGreaterThan(start);
     const prompt = script.slice(start, question);
-    expect(prompt).toContain("Não há rastreamento de desempenho nem gravação contínua");
-    expect(prompt).toContain("O relatório pode incluir uma gravação dos instantes antes do erro");
-    expect(prompt).toContain("texto e mídia mascarados");
+    expect(prompt).toContain("medições de");
+    expect(prompt).toContain("Não há gravação contínua da sessão");
+    expect(prompt).toContain("gravação dos instantes anteriores");
+    expect(prompt).toContain("mascarados");
   });
 
-  it("o instalador grava o token do 'sim' e nunca a chave vazia", () => {
+  it("o instalador nunca grava o token da comunidade, que o app recusa, nem a chave vazia", () => {
     expect(install).toContain('if [ -z "${SENTRY_DSN+x}" ]; then');
     expect(install).toContain('SENTRY_DSN="off"');
-    // O token do "sim" é `comunidade`, não a chave vazia: desde a #4936 o vazio
-    // significa DESLIGADO (lib/sentry/dsn.ts), então gravar "" transformaria o
-    // consentimento em silêncio — e a chave do ingest não vai pro .env de quem
-    // instala.
-    expect(install).toContain('SENTRY_DSN="comunidade"');
+    expect(install).not.toContain('SENTRY_DSN="comunidade"');
     expect(install).not.toContain('SENTRY_DSN=""');
     expect(install).toContain('envq SENTRY_DSN "${SENTRY_DSN:-}"');
   });
 
-  it("a documentação do template explica as três escolhas persistentes", () => {
+  it("a documentação do template explica as escolhas persistentes", () => {
     expect(template).toContain("O install.sh pergunta na primeira instalação");
     expect(template).toContain("SENTRY_DSN=off");
-    expect(template).toContain("SENTRY_DSN=comunidade   → aceita o Sentry do projeto");
+    expect(template).not.toContain("aceita o Sentry do projeto");
     expect(template).toContain("SENTRY_DSN=<seu-dsn>");
   });
 });
@@ -256,7 +253,7 @@ describe("as traduções mantêm o token do aceite", () => {
 
 describe("o instalador da VM local pergunta, em vez de gravar vazio", () => {
   it("faz a pergunta e grava a resposta", () => {
-    expect(local).toContain("Enviar relatórios de erro anonimizados?");
+    expect(local).toContain("DSN do seu Sentry (Enter deixa desligado)");
     expect(local).toContain("SENTRY_DSN=$SENTRY_ESCOLHIDO");
     // O defeito que a #4936 mede: a chave gravada VAZIA no .env.local, que
     // parecia consentimento e (com o padrão novo) desliga a telemetria.
@@ -269,6 +266,6 @@ describe("o instalador da VM local pergunta, em vez de gravar vazio", () => {
 
   it("sem terminal não consente por ninguém: desliga dito por extenso", () => {
     expect(local).toContain('SENTRY_ESCOLHIDO="off"');
-    expect(local).toContain('SENTRY_ESCOLHIDO="comunidade"');
+    expect(local).not.toContain('SENTRY_ESCOLHIDO="comunidade"');
   });
 });

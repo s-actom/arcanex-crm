@@ -116,16 +116,15 @@ SENTRY_ESCOLHIDO="${SENTRY_DSN:-}"
 if [ -z "$SENTRY_ESCOLHIDO" ]; then
   if [ -t 0 ]; then
     step "Telemetria de erros (opcional)"
-    paint 36 "Podemos receber os relatórios de ERRO desta instalação (stack trace) para corrigir bugs que afetam todo mundo."
-    paint 36 "CPF, telefone e e-mail são substituídos, cabeçalhos sensíveis removidos e tokens de webhook redigidos da URL."
-    paint 36 "Não há rastreamento de desempenho nem gravação contínua da sessão."
-    paint 36 "O relatório pode incluir uma gravação dos instantes antes do erro,"
-    paint 36 "com texto e mídia mascarados."
+    paint 36 "A telemetria vem DESLIGADA. Se você usa o seu próprio Sentry, pode informar o DSN dele:"
+    paint 36 "vão para lá os relatórios de erro (CPF, telefone e e-mail substituídos), medições de desempenho"
+    paint 36 "e, quando há um erro, uma gravação dos instantes anteriores, com texto e mídia mascarados."
+    paint 36 "Não há gravação contínua da sessão."
     _tel=""
-    read -r -p "  Enviar relatórios de erro anonimizados? (s/N) " _tel || _tel=""
-    case "$(printf '%s' "$_tel" | tr '[:upper:]' '[:lower:]')" in
-      s|sim|y|yes) SENTRY_ESCOLHIDO="comunidade" ;;
-      *)           SENTRY_ESCOLHIDO="off" ;;
+    read -r -p "  DSN do seu Sentry (Enter deixa desligado): " _tel || _tel=""
+    case "$_tel" in
+      http://*@*|https://*@*) SENTRY_ESCOLHIDO="$_tel" ;;
+      *) SENTRY_ESCOLHIDO="off" ;;
     esac
   else
     # Sem terminal não há consentimento: desligado, e dito por extenso.
