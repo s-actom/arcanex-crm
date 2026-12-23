@@ -42,8 +42,6 @@ check "GoTrue conta tentativas pelo cabecalho do nosso Caddy" grep -q 'GOTRUE_RA
 check "o cabecalho vindo de fora e apagado antes" grep -qE '^\s*request_header -X-Real-Ip$' "$ROOT_DIR/Caddyfile.single-server"
 check "so origem publica e contada" grep -qE '^\s*request_header @da_internet X-Real-Ip \{client_ip\}$' "$ROOT_DIR/Caddyfile.single-server"
 check "segundo fator tem travao por conta na base" grep -q 'GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_URI: "pg-functions://postgres/public/fn_mfa_verification_attempt"' "$ROOT_DIR/selfhost-kit/supabase-single-server.override.yml"
-check "o travao entra desligado no primeiro arranque: quem liga e o install.sh, com a base confirmada" \
-  awk '/ARCANEX_MFA_BRAKE false/ {d=NR} /^dc_supabase up -d --wait/ && !u {u=NR} END {exit !(d && d < u)}' "$INSTALLER"
 check "o travao liga pelo .env, e nao fixo no override" grep -qxF '      GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_ENABLED: "${ARCANEX_MFA_BRAKE:-false}"' "$ROOT_DIR/selfhost-kit/supabase-single-server.override.yml"
 check "o Connection do cliente sai de /auth/v1 antes da marca" test "$(grep -nE '^\s*request_header @auth -Connection$' "$ROOT_DIR/Caddyfile.single-server" | cut -d: -f1)" -lt "$(grep -nE '^\s*request_header -X-Real-Ip$' "$ROOT_DIR/Caddyfile.single-server" | cut -d: -f1)"
 check "troca de senha vinda pela ponte do Docker tem teto" grep -qF 'request_header @ponte_senha X-Real-Ip ponte-do-docker' "$ROOT_DIR/Caddyfile.single-server"

@@ -111,16 +111,21 @@ describe("the whole restore.sh", () => {
     expect(kit.brake()).toBe("true");
     expect(kit.lockedOut()).toBe("");
 
-    // Written down, and cut before the login service starts with it: the next run finishes that too.
+  }, 600_000);
+
+  it.each([
+    ["before it is known if the database has it", "*fn_mfa_verification_attempt(jsonb)*"],
+    ["written down, before the login service starts with it", "compose up -d --no-deps auth"],
+  ])("the limit of second factor attempts, cut %s: the next run finishes that too", async (_, CUT) => {
     ready();
     kit.withBundledSupabase("v0.9.0");
-    const cut = await restore(olderCopy, { CUT: "compose up -d --no-deps auth" });
+    const cut = await restore(olderCopy, { CUT });
     expect(cut.signal, cut.out).toBe("SIGKILL");
     expect(kit.brake()).toBe("false");
     ok(await kit.run("selfhost-kit/update.sh"));
     expect(kit.brake()).toBe("true");
     expect(kit.lockedOut()).toBe("");
-  }, 900_000);
+  }, 600_000);
 
   it("cut while the data goes in: nobody reads it, and neither the update nor the installer starts anything", async () => {
     ready();

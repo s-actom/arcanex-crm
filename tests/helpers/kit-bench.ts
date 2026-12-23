@@ -39,6 +39,7 @@ supabase() {
   [ "\${1:-}" = up ] || { "$REAL_DOCKER" compose "$@"; return; }
   shift; while [ "\${1#-}" != "\${1:-}" ]; do shift; done
   [ -z "\${LOGIN_STAYS:-}" ] || [ "$*" != auth ] || return 1
+  [ $# -gt 0 ] || : > "$KIT_STATE/database-up"
   local s hash
   "$REAL_DOCKER" compose config --hash '*' | while read -r s hash; do
     [ $# -eq 0 ] || [[ " $* " == *" $s "* ]] || continue
@@ -46,6 +47,7 @@ supabase() {
     printf '%s\n' "$hash" > "$KIT_STATE/supabase/$s"; printf '%s\n' "$s" >> "$KIT_STATE/recreated"
     [ "$s" != auth ] || "$REAL_DOCKER" compose config auth > "$KIT_STATE/login"
     [ "$s" != auth ] || locked_out "auth created"
+    [ "$s" != auth ] || sed -n 's/.*HOOK_MFA_VERIFICATION_ATTEMPT_ENABLED: "\\{0,1\\}\\([a-z]*\\).*/\\1/p' "$KIT_STATE/login" >> "$KIT_STATE/brakes"
   done
 }
 real() {
@@ -63,7 +65,7 @@ real() {
       esac; done
       case "\${2:-}" in psql|pg_dump) ;; *) return 0 ;; esac
       tool="$2"; shift 3
-      [ -z "\${DB_SILENT:-}" ] || { echo 'psql: error: connection to server failed' >&2; return 2; }
+      [ -z "\${DB_SILENT:-}" ] || { [ "$DB_SILENT" = until-up ] && [ -f "$KIT_STATE/database-up" ]; } || { echo 'psql: error: connection to server failed' >&2; return 2; }
       if [ -n "\${BEFORE_APPLY:-}" ] && [ "$*" = "-qtA -f -" ]; then
         "$REAL_DOCKER" exec "$TEST_DB_CONTAINER" psql -U postgres -d "$DB_NAME" -qc "$BEFORE_APPLY" >/dev/null
       fi
@@ -186,6 +188,7 @@ export class Installation {
       git: GIT,
       crontab: '#!/bin/sh\n[ "$1" = "-" ] && cat >/dev/null\nexit 0\n',
       flock: "#!/bin/sh\nexit 0\n",
+      awk: `#!/bin/sh\ncase "$*" in */proc/meminfo) echo 8000000 ;; *) exec ${sh("bash", ["-c", "command -v awk"], this.work)} "$@" ;; esac\n`,
       curl: CURL,
       uname: '#!/bin/sh\n[ "$*" = "-m" ] && { echo x86_64; exit 0; }\nexec /usr/bin/uname "$@"\n',
     };
@@ -259,7 +262,7 @@ export class Installation {
     const names = ["studio", "api-gw", "auth", "rest", "realtime", "storage", "imgproxy", "meta", "functions", "db", "supavisor"];
     writeFileSync(join(dir, "docker-compose.yml"), `services:\n${names.map((n) => `  ${n}: { image: "x/${n}:1", container_name: supabase-${n} }\n`).join("")}`);
     writeFileSync(join(dir, "docker-compose.arcanex.yml"), this.git("show", `${tag}:selfhost-kit/supabase-single-server.override.yml`) + "\n");
-    writeFileSync(join(dir, ".env"), "COMPOSE_PROJECT_NAME=arcanex-crm-supabase\nCOMPOSE_FILE=docker-compose.yml:docker-compose.arcanex.yml\nSITE_URL=https://crm.example.com\n");
+    writeFileSync(join(dir, ".env"), "COMPOSE_PROJECT_NAME=arcanex-crm-supabase\nCOMPOSE_FILE=docker-compose.yml:docker-compose.arcanex.yml\nSITE_URL=https://crm.example.com\nDISABLE_SIGNUP=false\nANON_KEY=sb_publishable_x\nSERVICE_ROLE_KEY=sb_secret_x\nPOSTGRES_PASSWORD=word\n");
     const ref = this.git("show", `${tag}:selfhost-kit/_common.sh`).match(/^SUPABASE_REF="?([^"\n]+)/m)![1];
     writeFileSync(join(dir, ".supabase-version"), `ref=${ref}\n`);
     writeFileSync(join(this.repo, ".env"), `${readFileSync(join(this.repo, ".env"), "utf8")}SINGLE_SERVER=1\n`);
@@ -296,6 +299,8 @@ export class Installation {
   loginSettings = () => readFileSync(join(this.state, "login"), "utf8");
   /** When the hook of the second factor was on and the database had no function for it. */
   lockedOut = () => (existsSync(join(this.state, "locked-out")) ? readFileSync(join(this.state, "locked-out"), "utf8") : "");
+  /** What each login service created since `brakeWas` had in that hook. */
+  brakes = () => (existsSync(join(this.state, "brakes")) ? readFileSync(join(this.state, "brakes"), "utf8").trim().split("\n") : []);
   brake = () => this.loginSettings().match(/HOOK_MFA_VERIFICATION_ATTEMPT_ENABLED: "?(\w+)/)?.[1] ?? "none";
   /** The setting of the bundled Supabase, as an earlier run left it. */
   brakeWas(value: string) {
@@ -303,7 +308,7 @@ export class Installation {
     writeFileSync(env, `${readFileSync(env, "utf8")}ARCANEX_MFA_BRAKE=${value}\n`);
     sh(join(this.bin, "docker"), ["compose", "up", "-d"], join(this.repo, ".runtime/supabase"));
     this.recreated();
-    rmSync(join(this.state, "locked-out"), { force: true });
+    for (const f of ["locked-out", "brakes"]) rmSync(join(this.state, f), { force: true });
   }
   proxyHas = (tag: string) =>
     existsSync(join(this.state, "caddyfile")) &&
@@ -312,7 +317,7 @@ export class Installation {
   /** What an operator types, with the script as the process that a cut kills. */
   run(command: string, env: Record<string, string> = {}, input = ""): Promise<Run> {
     rmSync(join(this.state, "cut"), { recursive: true, force: true });
-    rmSync(join(this.state, "calls"), { force: true });
+    for (const f of ["calls", "database-up"]) rmSync(join(this.state, f), { force: true });
     return new Promise((resolve) => {
       const child = spawn("bash", ["-c", `export KIT_PID=$$; declare -p KIT_PID CUT CUT_WHEN LOGIN_STAYS DB_NAME TEST_DB_CONTAINER > "$KIT_STATE/asked" 2>/dev/null; exec bash ${command}`], {
         cwd: this.repo,

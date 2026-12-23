@@ -68,6 +68,10 @@ describe("the whole install.sh", () => {
     ready(template, running);
     psql(DB, "insert into public.organizations (slug, legal_name, display_name) values ('kit-a', 'A', 'A')");
   };
+  const otherOwner = () => {
+    psql("postgres", "drop role if exists kit_installs; drop role if exists kit_other; create role kit_other; create role kit_installs login createrole; grant postgres to kit_installs; grant authenticated to kit_installs with admin option;");
+    psql(DB, "alter table public.contacts owner to kit_other");
+  };
 
   it.each([["an empty database", EMPTY], ["one that already has data", template]])("with its own Supabase and %s: the limit of second factor attempts goes on", async (_, from) => {
     ready(from, { scheduler: "exited" });
@@ -77,6 +81,59 @@ describe("the whole install.sh", () => {
     expect(run.status, run.out).toBe(0);
     expect(kit.brake()).toBe("true");
     expect(kit.lockedOut()).toBe("");
+  }, 600_000);
+
+  // The installer with its own Supabase, run again over an installation. `FAILS` stops the
+  // install.sh at the database, which stays as it was.
+  const again = (env: Record<string, string> = {}) =>
+    kit.run("selfhost-kit/install-single-server.sh --domain crm.example.com", { SINGLE_SERVER_ALLOW_LOW_MEMORY: "1", APP_LOCALE: "pt-BR", ...env });
+  const FAILS = { DB_USER: "kit_installs" };
+  const installed = (brake: string, withFunction: boolean) => {
+    withData();
+    otherOwner();
+    // The template may be older than the role of the login service: then it lacks the baseline's grants.
+    psql(DB, withFunction ? "grant usage on schema public to supabase_auth_admin; grant execute on function public.fn_mfa_verification_attempt(jsonb) to supabase_auth_admin" : "drop function public.fn_mfa_verification_attempt(jsonb)");
+    kit.withBundledSupabase("v0.9.0");
+    kit.brakeWas(brake);
+    writeFileSync(join(kit.repo, ".runtime/admin-credentials"), "OWNER_EMAIL=owner@example.com\nOWNER_PASSWORD=eight-or-more\n");
+  };
+  const has = () => psql(DB, "select to_regprocedure('public.fn_mfa_verification_attempt(jsonb)') is not null");
+  const finishes = async () => {
+    psql(DB, "alter table public.contacts owner to postgres");
+    const run = await again();
+    expect(run.status, run.out).toBe(0);
+    expect([kit.brake(), has()]).toEqual(["true", "t"]);
+  };
+  it("run again with the limit of second factor attempts off: on at the end, and only then", async () => {
+    installed("false", true);
+    const stopped = await again(FAILS);
+    expect(stopped.status, stopped.out).not.toBe(0);
+    expect(kit.brake()).toBe("false");
+    await finishes();
+    expect(kit.lockedOut()).toBe("");
+  }, 600_000);
+  it("run again with the limit on and its function there: never goes off, even if the installer stops", async () => {
+    installed("true", true);
+    const stopped = await again(FAILS);
+    expect(stopped.status, stopped.out).not.toBe(0);
+    expect(kit.brake()).toBe("true");
+    await finishes();
+    expect(kit.brakes()).not.toContain("false");
+  }, 600_000);
+  it.each([["answering", ""], ["stopped until Supabase starts", "until-up"]])("run again with the limit on, over an old copy without its function, %s: people get in, even if the installer stops", async (_, DB_SILENT) => {
+    installed("true", false);
+    const stopped = await again({ ...FAILS, DB_SILENT });
+    expect(stopped.status, stopped.out).not.toBe(0);
+    expect([kit.brake(), has()]).toEqual(["false", "f"]);
+    await finishes();
+  }, 600_000);
+  it("run again with the limit on and a database that never answers: it stays as it was, and says so", async () => {
+    installed("true", true);
+    const run = await again({ DB_SILENT: "1" });
+    expect(run.status, run.out).not.toBe(0);
+    expect(run.out).toContain("ficou como estava: não consegui ler o banco.");
+    expect(kit.brake()).toBe("true");
+    expect(kit.brakes()).not.toContain("false");
   }, 600_000);
 
   it("a database that already has data: nobody writes while the schema goes in, and the data stays", async () => {
@@ -136,8 +193,7 @@ describe("the whole install.sh", () => {
 
   it("a table of the product that belongs to somebody else: named, untouched, and what ran comes back", async () => {
     withData();
-    psql("postgres", "drop role if exists kit_other; create role kit_other;");
-    psql(DB, "alter table public.contacts owner to kit_other; create role kit_installs login createrole; grant postgres to kit_installs; grant authenticated to kit_installs with admin option;");
+    otherOwner();
     const before = picture(DB);
     const run = await install({ DB_USER: "kit_installs" });
     expect(run.status, run.out).not.toBe(0);
