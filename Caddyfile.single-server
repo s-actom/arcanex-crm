@@ -25,12 +25,23 @@
 
 		# O GoTrue conta tentativas de senha pelo endereço deste cabeçalho
 		# (GOTRUE_RATE_LIMIT_HEADER). Só o Caddy o escreve: o que vier de fora é
-		# apagado. Origem de rede privada (app, worker, ou proxy na mesma máquina
-		# sem AUTH_TRUSTED_PROXIES) fica sem o cabeçalho, e o GoTrue não a conta:
-		# melhor isso do que todos os usuários no mesmo balde.
+		# apagado. Origem pública é contada pelo endereço dela.
 		request_header -X-Arcanex-Client-Ip
 		@da_internet not client_ip private_ranges
 		request_header @da_internet X-Arcanex-Client-Ip {client_ip}
+		# Porta publicada numa rede só IPv4: quem vem por IPv6 (ou por um proxy
+		# nesta máquina) chega com o endereço da ponte do Docker, o `.1` da rede,
+		# e não dá para distinguir um do outro. Todos partilham um balde, só na
+		# troca de senha por token. O produto não passa por ele: o login é feito
+		# pelo container da app (outro endereço), e renovar sessão é outro
+		# grant_type. Ou seja, um ataque por ali não tranca ninguém do CRM.
+		@pela_ponte {
+			path /auth/v1/token*
+			query grant_type=password
+			client_ip private_ranges
+			expression {remote_host}.endsWith('.1')
+		}
+		request_header @pela_ponte X-Arcanex-Client-Ip ponte-do-docker
 
 		# Superfícies públicas necessárias aos SDKs Supabase no navegador.
 		@supabase path /auth/v1* /rest/v1* /realtime/v1* /storage/v1* /functions/v1* /graphql/v1*
