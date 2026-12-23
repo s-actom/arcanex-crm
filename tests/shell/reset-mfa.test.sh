@@ -19,11 +19,15 @@ enter_project() { :; }
 die() { echo "ERRO: $*"; exit 1; }
 c_ylw() { echo "$*"; }; c_grn() { echo "$*"; }; step() { echo "== $*"; }
 resposta_sim() { [ "$1" = s ]; }
-psql_run() { printf '%s\n' "$@" > "$ARGS"; cat > "$SQL"; [ "${PSQL_RC:-0}" = 0 ] || return "$PSQL_RC"; printf '%s\n' "$RESPOSTA"; }
+psql_run() {
+  printf '%s\n' "$@" > "$ARGS"; cat > "$SQL"
+  if grep -q '^delete' "$SQL"; then cp "$SQL" "$APAGOU"; return "${APAGAR_RC:-0}"; fi
+  [ "${PSQL_RC:-0}" = 0 ] || return "$PSQL_RC"; printf '%s\n' "$RESPOSTA"
+}
 STUB
 
-correr() { # correr <resposta: contas|fatores que restam|sessões que restam> [rc do psql]
-  saida="$(printf 's\n' | ARGS="$tmp/args" SQL="$tmp/sql" RESPOSTA="$1" PSQL_RC="${2:-0}" bash "$tmp/reset-mfa.sh" "Dono@Empresa.example" 2>&1)"
+correr() { # correr <resposta: contas|fatores que restam|sessões que restam> [rc da conferência] [rc da remoção]
+  saida="$(printf 's\n' | ARGS="$tmp/args" SQL="$tmp/sql" APAGOU="$tmp/apagou" APAGAR_RC="${3:-0}" RESPOSTA="$1" PSQL_RC="${2:-0}" bash "$tmp/reset-mfa.sh" "Dono@Empresa.example" 2>&1)"
   rc=$?
 }
 afirmou_remocao() { grep -q '✓' <<<"$saida"; }
@@ -36,13 +40,22 @@ correr '1|1|0'
 { [ "$rc" != 0 ] && ! afirmou_remocao; } && passa "fator ficou: erro" || falha "fator ficou: disse sucesso (rc=$rc)"
 correr '1|0|2'
 { [ "$rc" != 0 ] && ! afirmou_remocao; } && passa "sessão ficou: erro" || falha "sessão ficou: disse sucesso (rc=$rc)"
-correr '1|0|0' 3
+correr '1|1|1' 0 3
 { [ "$rc" != 0 ] && ! afirmou_remocao; } && passa "base recusou: erro" || falha "base recusou: disse sucesso (rc=$rc)"
+correr '1|0|0' 3
+{ [ "$rc" != 0 ] && ! afirmou_remocao; } && passa "conferência falhou: erro" || falha "conferência falhou: disse sucesso (rc=$rc)"
+{ grep -qi 'não dá para afirmar' <<<"$saida" && ! grep -q 'CONTINUA como estava' <<<"$saida"; } \
+  && passa "conferência falhou: não afirma que ficou como estava" || falha "conferência falhou: afirmou o que não sabe: $saida"
+correr '1|0|0' 0 3
+{ [ "$rc" = 0 ] && afirmou_remocao; } && passa "erro depois do commit, conferência limpa: sucesso" || falha "erro depois do commit com tudo removido (rc=$rc: $saida)"
 correr ''
 { [ "$rc" != 0 ] && ! afirmou_remocao; } && passa "base sem resposta: erro" || falha "base sem resposta: disse sucesso (rc=$rc)"
 
 correr '1|0|0'
 grep -qi 'dono@empresa' "$tmp/sql" && falha "o e-mail entrou no texto do SQL" || passa "o e-mail não entra no texto do SQL"
+for tabela in public.mfa_trusted_devices auth.mfa_factors auth.sessions; do
+  grep -q "delete from $tabela " "$tmp/apagou" && passa "apaga $tabela" || falha "não apaga $tabela"
+done
 grep -qF 'Dono@Empresa.example' "$tmp/args" && passa "o e-mail vai como variável do psql" || falha "o e-mail não foi como variável do psql"
 
 [ "$FALHAS" = 0 ] || { echo "$FALHAS falha(s)"; exit 1; }

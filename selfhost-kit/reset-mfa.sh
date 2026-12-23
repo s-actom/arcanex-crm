@@ -19,22 +19,26 @@ read -r -p "$(t "Confirmar? (s/N) ")" a; resposta_sim "$a" || die "$(t "Cancelad
 
 step "$(t "Removendo fatores MFA")"
 # The e-mail goes in as a psql variable (never into the SQL text) and is compared
-# without case: GoTrue stores it in lower case. The last SELECT is the proof.
-resultado="$(psql_run -q -At -v email="$EMAIL" <<'SQL'
+# without case: GoTrue stores it in lower case.
+# The removal and the check are separate calls: an error here may come after the
+# commit, so only the check below says what is left.
+psql_run -q -At -v email="$EMAIL" <<'SQL' || c_ylw "$(t "O banco devolveu um erro na remoção; confiro o que ficou.")"
 begin;
 delete from public.mfa_trusted_devices where user_id in (select id from auth.users where lower(email) = lower(:'email'));
 delete from auth.mfa_factors where user_id in (select id from auth.users where lower(email) = lower(:'email'));
 delete from auth.sessions where user_id in (select id from auth.users where lower(email) = lower(:'email'));
 commit;
+SQL
+resultado="$(psql_run -q -At -v email="$EMAIL" <<'SQL'
 select count(*)
     || '|' || (select count(*) from auth.mfa_factors f join auth.users u on u.id = f.user_id where lower(u.email) = lower(:'email'))
     || '|' || (select count(*) from auth.sessions s join auth.users u on u.id = s.user_id where lower(u.email) = lower(:'email'))
   from auth.users where lower(email) = lower(:'email');
 SQL
-)" || die "$(t "O banco recusou a remoção: o segundo fator de {1} CONTINUA como estava." "$EMAIL")"
+)" || resultado=""
 
 IFS='|' read -r contas fatores sessoes <<<"$resultado"
-[ -n "${sessoes:-}" ] || die "$(t "O banco não respondeu à conferência: não dá para afirmar que o segundo fator de {1} saiu." "$EMAIL")"
+[ -n "${sessoes:-}" ] || die "$(t "O banco não respondeu à conferência: não dá para afirmar se o segundo fator de {1} saiu. Confira rodando de novo: bash selfhost-kit/reset-mfa.sh {1}" "$EMAIL")"
 [ "$contas" != 0 ] || die "$(t "Não existe conta com o e-mail {1}: nada foi removido." "$EMAIL")"
 [ "$fatores" = 0 ] && [ "$sessoes" = 0 ] \
   || die "$(t "A remoção NÃO terminou: restam {1} fator(es) e {2} sessão(ões) de {3}." "$fatores" "$sessoes" "$EMAIL")"
