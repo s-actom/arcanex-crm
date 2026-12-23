@@ -310,7 +310,7 @@ describe("POST /leads in the own-contacts mode", () => {
     mundo.admin.organizations = [{ id: ORG, settings: { visibility_mode: "own" } }];
     mundo.admin.contacts = [{ id: ID }];
     const { POST } = await import("@/app/api/v1/leads/route");
-    return (await POST(pedido("POST", { contact_id: ID, pipeline_id: ID, stage_id: ID, title: "x" }))).status;
+    return (await POST(pedido("POST", { contact_id: ID, pipeline_id: ID, stage_id: ID, title: "Deal" }))).status;
   };
 
   it("answers a hidden contact as not found, without saying it has an owner", async () => {
