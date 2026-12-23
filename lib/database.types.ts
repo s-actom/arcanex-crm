@@ -13751,6 +13751,7 @@ export type Database = {
           fichas: NonNullable<Json>;
           id: string;
           ids: string[];
+          juntado_em: string;
           last_error: string | null;
           limpar_auditoria: boolean;
           next_attempt_at: string;
@@ -13774,6 +13775,7 @@ export type Database = {
           fichas?: NonNullable<Json>;
           id?: string;
           ids?: string[];
+          juntado_em?: string;
           last_error?: string | null;
           limpar_auditoria?: boolean;
           next_attempt_at?: string;
@@ -13796,6 +13798,7 @@ export type Database = {
           fichas?: NonNullable<Json>;
           id?: string;
           ids?: string[];
+          juntado_em?: string;
           last_error?: string | null;
           limpar_auditoria?: boolean;
           next_attempt_at?: string;
