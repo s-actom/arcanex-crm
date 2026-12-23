@@ -172,7 +172,9 @@ export function ContactsListClient() {
   const rotuloDeSelecionar =
     paginasCarregadas < 2
       ? t("Selecionar todos os contatos visíveis")
-      : t("Selecionar os {total} contatos à vista").replace("{total}", String(contatosVisiveis.length));
+      : contatosVisiveis.length === 1
+        ? t("Selecionar o 1 contato à vista")
+        : t("Selecionar os {total} contatos à vista").replace("{total}", String(contatosVisiveis.length));
   const temProxima = pagina < paginasCarregadas || Boolean(q.hasNextPage);
   const irParaProxima = async () => {
     if (pagina < paginasCarregadas) {

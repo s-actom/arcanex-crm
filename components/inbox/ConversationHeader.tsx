@@ -1,6 +1,6 @@
 "use client";
 import { useAlturaCurta } from "@/hooks/ui/useAlturaCurta";
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useT } from "@/hooks/i18n/useT";
 import Link from "next/link";
 import {
@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { JanelaSelo } from "@/components/inbox/JanelaSelo";
 import { ChannelLogo } from "@/components/inbox/ChannelLogo";
-import { Phone, MagnifyingGlass, DotsThree, Pause, Archive, EyeSlash, UserCircle, UsersThree, Robot, Check, DownloadSimple, CalendarCheck, IdentificationCard } from "@/lib/ui/icons";
+import { Phone, MagnifyingGlass, DotsThree, Pause, Archive, EyeSlash, UserCircle, UsersThree, Robot, Check, DownloadSimple, CalendarCheck, IdentificationCard, ArrowBendUpRight, CheckCircle, ClockCounterClockwise } from "@/lib/ui/icons";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { NovaTarefaDaConversa } from "@/components/inbox/NovaTarefaDaConversa";
 import { useClaimConversation } from "@/hooks/inbox/useClaimConversation";
@@ -172,6 +172,7 @@ export function ConversationHeader({
   // atendendo em instalação que nunca configurou agente nenhum.
   const automaticoDaOrg = useAutomaticoAtivo();
   const alturaCurta = useAlturaCurta();
+  const irParaABusca = useRef(false);
   const [reassignOpen, setReassignOpen] = useState(false);
   const [confirmFecharOpen, setConfirmFecharOpen] = useState(false);
   /**
@@ -579,8 +580,11 @@ export function ConversationHeader({
             ações» and «Ficha», outside it, stay on screen. */}
         <div data-testid="faixa-que-desliza"
           // The browser does not scroll a half-visible button into view on focus.
-          onFocus={(e) => e.target.scrollIntoView?.({ block: "nearest", inline: "nearest" })}
-          className="contents [@media(max-height:600px)_and_(pointer:coarse)]:flex [@media(max-height:600px)_and_(pointer:coarse)]:shrink! [@media(max-height:600px)_and_(pointer:coarse)]:min-w-0 [@media(max-height:600px)_and_(pointer:coarse)]:flex-1 [@media(max-height:600px)_and_(pointer:coarse)]:items-center [@media(max-height:600px)_and_(pointer:coarse)]:gap-1.5 [@media(max-height:600px)_and_(pointer:coarse)]:overflow-x-auto [@media(max-height:600px)_and_(pointer:coarse)]:py-1 [@media(max-height:600px)_and_(pointer:coarse)]:pl-1 [@media(max-height:600px)_and_(pointer:coarse)]:pr-6 [@media(max-height:600px)_and_(pointer:coarse)]:scroll-pl-1 [@media(max-height:600px)_and_(pointer:coarse)]:scroll-pr-6 [@media(max-height:600px)_and_(pointer:coarse)]:[&>*]:shrink-0 [@media(max-height:600px)_and_(pointer:coarse)]:[mask-image:linear-gradient(to_right,black_calc(100%_-_1.5rem),transparent)]">
+          // Keyboard focus only: scrolling under a finger moved the button before the click.
+          onFocus={(e) => {
+            if (e.target.matches(":focus-visible")) e.target.scrollIntoView?.({ block: "nearest", inline: "center" });
+          }}
+          className="contents [@media(max-height:600px)_and_(pointer:coarse)]:flex [@media(max-height:600px)_and_(pointer:coarse)]:shrink! [@media(max-height:600px)_and_(pointer:coarse)]:min-w-0 [@media(max-height:600px)_and_(pointer:coarse)]:flex-1 [@media(max-height:600px)_and_(pointer:coarse)]:items-center [@media(max-height:600px)_and_(pointer:coarse)]:gap-1.5 [@media(max-height:600px)_and_(pointer:coarse)]:overflow-x-auto [@media(max-height:600px)_and_(pointer:coarse)]:py-1 [@media(max-height:600px)_and_(pointer:coarse)]:pl-1 [@media(max-height:600px)_and_(pointer:coarse)]:pr-6 [@media(max-height:600px)_and_(pointer:coarse)]:scroll-pl-1 [@media(max-height:600px)_and_(pointer:coarse)]:scroll-pr-1 [@media(max-height:600px)_and_(pointer:coarse)]:[&>*]:shrink-0 [@media(max-height:600px)_and_(pointer:coarse)]:[mask-image:linear-gradient(to_right,black_calc(100%_-_1.5rem),transparent)] [@media(max-height:600px)_and_(pointer:coarse)]:has-[:focus-visible]:[mask-image:none]">
         {/* Primeira da barra e sem rótulo escrito: é ferramenta de LEITURA, não
             ação de atendimento, e não muda de lugar com o estado da conversa.
             Só o ícone porque a barra já quebrou a caixa útil em 1280px uma vez
@@ -800,16 +804,27 @@ export function ConversationHeader({
             collisionPadding={8}
             className={alturaCurta ? "w-52 max-h-[calc(100dvh-1rem)]" : "w-64"}
             data-testid="menu-de-acoes-conteudo"
+            // Returning focus to ⋯ would take it away from the search field just opened.
+            onCloseAutoFocus={(e) => {
+              if (!irParaABusca.current) return;
+              irParaABusca.current = false;
+              const campo = document.querySelector<HTMLInputElement>("input[data-busca-na-conversa]");
+              if (!campo) return;
+              e.preventDefault();
+              campo.focus();
+            }}
           >
             {/* CELULAR DEITADO: a lupa saiu da barra e entra aqui. Transferir,
                 Fechar e Reabrir ficam na barra, que ali desliza; por isso
                 repetem-se aqui. */}
             {alturaCurta && !encerrada && (
               <>
-                <DropdownMenuItem data-testid="acao-transferir-menu" onSelect={() => setReassignOpen(true)}>
+                <DropdownMenuItem className="gap-2" data-testid="acao-transferir-menu" onSelect={() => setReassignOpen(true)}>
+                  <ArrowBendUpRight size={16} aria-hidden />
                   {t("Transferir")}
                 </DropdownMenuItem>
                 <DropdownMenuItem
+                  className="gap-2"
                   data-testid="acao-fechar-menu"
                   disabled={close.isPending}
                   onSelect={() => {
@@ -817,23 +832,32 @@ export function ConversationHeader({
                     setConfirmFecharOpen(true);
                   }}
                 >
+                  <CheckCircle size={16} aria-hidden />
                   {t("Fechar")}
                 </DropdownMenuItem>
               </>
             )}
             {alturaCurta && encerrada && (
               <DropdownMenuItem
+                className="gap-2"
                 data-testid="acao-reabrir-menu"
                 disabled={reopen.isPending}
                 onSelect={() =>
                   reopen.mutate({ conversation_id: conversation.id, expected_revision: conversation.service_revision })
                 }
               >
+                <ClockCounterClockwise size={16} aria-hidden />
                 {t("Reabrir")}
               </DropdownMenuItem>
             )}
             {alturaCurta && onBuscar && (
-              <DropdownMenuItem data-testid="buscar-na-conversa-menu" onSelect={() => onBuscar()}>
+              <DropdownMenuItem
+                data-testid="buscar-na-conversa-menu"
+                onSelect={() => {
+                  irParaABusca.current = true;
+                  onBuscar();
+                }}
+              >
                 {t("Buscar nesta conversa")}
               </DropdownMenuItem>
             )}

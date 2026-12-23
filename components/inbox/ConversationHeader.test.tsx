@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,6 +15,7 @@ import type { EnderecoDaResposta } from "@/hooks/inbox/useEnderecoDaResposta";
  */
 
 const closeMutate = vi.hoisted(() => vi.fn());
+const reopenMutate = vi.hoisted(() => vi.fn());
 const arquivarMutate = vi.hoisted(() => vi.fn());
 const startCall = vi.hoisted(() => vi.fn());
 const claimMutate = vi.hoisted(() => vi.fn());
@@ -32,7 +33,7 @@ vi.mock("@/hooks/inbox/useReleaseConversation", () => ({
 }));
 vi.mock("@/hooks/inbox/useCloseConversation", () => ({
   useCloseConversation: () => ({ mutate: closeMutate, isPending: false }),
-  useReopenConversation: () => ({ mutate: vi.fn(), isPending: false }),
+  useReopenConversation: () => ({ mutate: reopenMutate, isPending: false }),
   useArchiveConversation: () => ({ mutate: arquivarMutate, isPending: false }),
 }));
 vi.mock("@/hooks/inbox/useResumeAiAttendance", () => ({
@@ -130,6 +131,7 @@ async function abrirOMenu(): Promise<HTMLElement> {
 
 beforeEach(() => {
   closeMutate.mockReset();
+  reopenMutate.mockReset();
   arquivarMutate.mockReset();
   startCall.mockReset();
   claimMutate.mockReset();
@@ -583,14 +585,61 @@ describe("celular deitado (max-height: 600px e pointer: coarse) — o que sai da
     expect(faixa.parentElement).toBe(screen.getByTestId("barra-de-acoes-do-chat"));
   });
 
+  it("«Fechar» no menu pede confirmação e fecha; a busca do menu põe o foco no campo", async () => {
+    comAlturaCurta(true);
+    const user = userEvent.setup();
+    const buscar = vi.fn();
+    render(
+      <>
+        <ConversationHeader conversation={conversa("open")} onBuscar={buscar} />
+        <input aria-label="campo" data-busca-na-conversa />
+      </>,
+    );
+
+    await abrirOMenu();
+    await user.click(screen.getByTestId("acao-fechar-menu"));
+    expect(closeMutate).not.toHaveBeenCalled();
+    const dialogo = await screen.findByRole("alertdialog");
+    await user.click(within(dialogo).getByRole("button", { name: "Fechar" }));
+    await waitFor(() => expect(closeMutate).toHaveBeenCalledTimes(1));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await abrirOMenu();
+    await user.click(screen.getByTestId("buscar-na-conversa-menu"));
+    expect(buscar).toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByTestId("menu-de-acoes-conteudo")).toBeNull());
+    expect(document.activeElement).toBe(screen.getByLabelText("campo"));
+  });
+
+  it("«Reabrir» no menu reabre a conversa", async () => {
+    comAlturaCurta(true);
+    const user = userEvent.setup();
+    render(<ConversationHeader conversation={conversa("closed")} />);
+
+    await abrirOMenu();
+    await user.click(screen.getByTestId("acao-reabrir-menu"));
+    expect(reopenMutate).toHaveBeenCalledWith(expect.objectContaining({ conversation_id: conversa("closed").id }));
+  });
+
+  it("o foco por toque não desliza a faixa (o botão fugia do dedo antes do clique)", () => {
+    comAlturaCurta(true);
+    render(<ConversationHeader conversation={conversa("open")} />);
+    const botao = within(screen.getByTestId("faixa-que-desliza")).getAllByRole("button")[0]!;
+    const rolar = vi.fn();
+    botao.scrollIntoView = rolar;
+    vi.spyOn(botao, "matches").mockReturnValue(false);
+    act(() => botao.focus());
+    expect(rolar).not.toHaveBeenCalled();
+  });
+
   it("o foco numa ação traz-na para a vista (N7)", () => {
     comAlturaCurta(true);
     render(<ConversationHeader conversation={conversa("open")} />);
     const botao = screen.getByTestId("acao-transferir");
     const rolar = vi.fn();
     botao.scrollIntoView = rolar;
-    fireEvent.focus(botao);
-    expect(rolar).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
+    act(() => botao.focus());
+    expect(rolar).toHaveBeenCalledWith({ block: "nearest", inline: "center" });
   });
 
   it("no celular os botões da barra não encolhem, lupa incluída (N3)", () => {

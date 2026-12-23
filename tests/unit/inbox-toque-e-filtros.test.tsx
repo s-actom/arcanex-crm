@@ -142,7 +142,7 @@ describe("a linha «Ordem:» escreve as duas ordens (ECRA-P2 e ECRA-P5)", () => 
   const ordem = layout.slice(inicioDoBloco, inicioDoBloco + 3000);
 
   it("o rótulo «Ordem:» está à vista", () => {
-    expect(ordem).toContain('<span className="mr-1 text-text-muted">{t("Ordem:")}</span>');
+    expect(ordem).toContain('<span className="text-text-muted">{t("Ordem:")}</span>');
   });
 
   it("nenhuma das opções esconde o texto", () => {

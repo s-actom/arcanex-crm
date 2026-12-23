@@ -18117,5 +18117,6 @@
   "Recados da equipe que mantém este sistema. Quem atende não vê.": "Notices from the team that maintains this system. Agents do not see them.",
   "Ligar o mapa envia o seu endereço IP e a zona procurada ao OpenStreetMap.": "Turning the map on sends your IP address and the area you search to OpenStreetMap.",
   "{intervalo} de {total}": "{intervalo} of {total}",
-  "Selecionar os {total} contatos à vista": "Select the {total} contacts on screen"
+  "Selecionar os {total} contatos à vista": "Select the {total} contacts on screen",
+  "Selecionar o 1 contato à vista": "Select the 1 contact on screen"
 }

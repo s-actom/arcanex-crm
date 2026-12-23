@@ -152,7 +152,7 @@ describe("caixas de seleção da lista de contatos", () => {
     await user.click(screen.getByRole(papel, { name: "Selecionar os 2 contatos à vista" }));
     expect(screen.getByText("2 contatos selecionados")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Próxima página" }));
-    await user.click(screen.getByRole(papel, { name: "Selecionar os 1 contatos à vista" }));
+    await user.click(screen.getByRole(papel, { name: "Selecionar o 1 contato à vista" }));
     expect(screen.getByText("3 contatos selecionados")).toBeInTheDocument();
   });
 });

@@ -1337,7 +1337,7 @@ function InboxNoEscopo({
             aria-label={t("Ordem da fila")}
             data-testid="ordem-da-fila"
           >
-            <span className="mr-1 text-text-muted">{t("Ordem:")}</span>
+            <span className="text-text-muted">{t("Ordem:")}</span>
             {(
               [
                 ["recentes", t("Mais recentes")],
@@ -1523,6 +1523,7 @@ function InboxNoEscopo({
                 <input
                   type="search"
                   autoFocus
+                  data-busca-na-conversa
                   className="min-w-0 flex-1 bg-transparent py-1 text-base outline-hidden placeholder:text-muted-foreground md:text-sm"
                   aria-label={t("Buscar nas mensagens carregadas")}
                   placeholder={t("Buscar nas mensagens carregadas")}
