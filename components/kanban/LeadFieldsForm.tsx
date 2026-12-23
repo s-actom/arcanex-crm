@@ -180,6 +180,7 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
       values.valorRecorrenteReais,
       apagouAMensalidade ? "" : values.recorrenciaMeses,
       moedaDoValor,
+      idioma,
     );
     if (!leitura.ok) {
       form.setError(leitura.campo === "valor" ? "valorRecorrenteReais" : "recorrenciaMeses", {
