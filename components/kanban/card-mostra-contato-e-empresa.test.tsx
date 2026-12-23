@@ -109,13 +109,13 @@ describe("card confortável — quem é o cliente", () => {
     expect(grupo).toHaveAttribute("aria-label", "Negócio: Ana Souza");
   });
 
-  it("com o contato: linha com o nome, título em UMA linha (h-5) e o texto inteiro no `title`", () => {
+  it("com o contato: linha com o nome, título em DUAS linhas (h-10, E04) e o texto inteiro no `title`", () => {
     const { grupo, h3 } = montar(false, { contact_label: "Ana Souza" });
     const linha = screen.getByTestId("identidade-do-card");
     expect(linha).toHaveTextContent("Contato: Ana Souza");
     expect(linha.className).toContain("h-5");
-    expect(h3.className).toContain("line-clamp-1");
-    expect(h3.className).toContain("h-5");
+    expect(h3.className).toContain("line-clamp-2");
+    expect(h3.className).toContain("h-10");
     expect(h3).toHaveAttribute("title", "CA2316 visita");
     expect(grupo).toHaveAttribute("aria-label", "Negócio: CA2316 visita — Ana Souza");
   });

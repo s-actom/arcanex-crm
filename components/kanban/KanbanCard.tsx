@@ -192,7 +192,7 @@ export const KanbanCard = memo(function KanbanCard({
   // O TÍTULO é o elemento ativável, não o card inteiro. `role="group"` no card foi decisão da wave 2 (o dnd
   // marca o handle como button, e com o menu de ações dentro isso vira nested-interactive no axe). O título
   // como button atende mouse, teclado e leitor sem desfazer essa decisão. Com identidade (contato/empresa),
-  // o título fica numa linha e a identidade na outra: a faixa ① continua com a mesma altura (h-5 + h-5).
+  // o título mantém as duas linhas e a identidade ganha uma terceira.
   const tituloDoCard = (
     <h3
       // Compacto: UMA linha, com o texto inteiro no `title` (e no
@@ -208,7 +208,7 @@ export const KanbanCard = memo(function KanbanCard({
       }
       className={cn(
         "text-sm leading-5 font-medium text-text",
-        denso || identidade ? "line-clamp-1 h-5" : "line-clamp-2 h-10",
+        denso ? "line-clamp-1 h-5" : "line-clamp-2 h-10",
       )}
     >
       <button
