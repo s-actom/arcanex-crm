@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { detectHumanHandoffRequest, ehMensagemDeRobo, pedidoEhOpcaoDoMenu } from "@/lib/agent-engine/agent/human-handoff";
 import { checkG1, checkG4Legal } from "@/lib/ai/handoff/triggers";
 import table from "@/tests/fixtures/handoff-phrase-table.json";
+import { quietMachineMs } from "@/tests/helpers/quiet-machine-ms";
 
 // Columns: language, kind (P clear request, I indirect, N ordinary or refusal, R bot), phrase.
 // Indirect wording is left to the model on purpose, so it is not asserted.
@@ -38,15 +39,12 @@ describe("hostile text costs little", () => {
   const units = [" ", ", ", "\t ", "preciso ", "preciso  ", "quero falar com ", "i want to talk to ", "no ", "je ne ", "nao ", "我要", "不", "istiyorum ", "1 - ", "a "];
   it.each(units)("100k characters of %j", (unit) => {
     const text = `preciso${unit.repeat(Math.ceil(100_000 / unit.length))}x`;
-    // The best of three: the limit is on the rules, not on what else the machine is doing.
-    const times = [1, 2, 3].map(() => {
-      const started = performance.now();
+    const cost = quietMachineMs(50, () => {
       detectHumanHandoffRequest(text);
       checkG1(text);
       checkG4Legal(text);
-      return performance.now() - started;
     });
-    expect(Math.min(...times)).toBeLessThan(50);
+    expect(cost).toBeLessThan(50);
   });
 });
 

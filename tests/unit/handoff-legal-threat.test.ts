@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { checkG4Legal } from "@/lib/ai/handoff/triggers";
 import { G4_LEGAL_REGEX } from "@/tests/fixtures/handoff-rules-before-every-language";
 import tuned from "@/tests/fixtures/handoff-tuned-phrases.json";
+import { quietMachineMs } from "@/tests/helpers/quiet-machine-ms";
 
 // The fixture holds the phrases the rules were written with (T threat, L ordinary sentence with
 // a legal word). `handoff-unseen-phrases.test.ts` measures new ones.
@@ -47,10 +48,5 @@ it.each([1_900, 2_100, 5_000, 30_000])("a threat after %d characters of ordinary
 
 it.each(["vou processar ", "meu advogado ", "procon nota ", "avukatim sozlesme ", "我要告", "vou a ", "ja vi "])("100k characters of %j cost little", (unit) => {
   const text = unit.repeat(Math.ceil(100_000 / unit.length));
-  const times = [1, 2, 3].map(() => {
-    const started = performance.now();
-    checkG4Legal(text);
-    return performance.now() - started;
-  });
-  expect(Math.min(...times)).toBeLessThan(50);
+  expect(quietMachineMs(50, () => checkG4Legal(text))).toBeLessThan(50);
 });

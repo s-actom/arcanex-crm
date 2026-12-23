@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { detectHumanHandoffRequest, ehRespostaDeRobo } from "@/lib/agent-engine/agent/human-handoff";
 import { checkG1 } from "@/lib/ai/handoff/triggers";
 import tuned from "@/tests/fixtures/handoff-tuned-phrases.json";
+import { quietMachineMs } from "@/tests/helpers/quiet-machine-ms";
 
 // The fixture holds the phrases the rules were written with, so it guards against regressions
 // and proves nothing about new phrases: `handoff-unseen-phrases.test.ts` measures those.
@@ -128,13 +129,10 @@ describe("hostile text costs little", () => {
   const units = ["ab", "gorusme", "a,", "1、", "falar com ", "quero um atendente nao ", "nao quero falar com ", "bir temsilci ", "我要转", "digite 1 ", "\n1) falar ", "atendnte ", "para para para ", "alguem que ", "temsilci a a a a a a a a ", `${"ab".repeat(6_000)} `];
   it.each(units.map((unit) => [unit.slice(0, 40), unit]))("100k characters of %j", (_label, unit) => {
     const text = `x${unit.repeat(Math.ceil(100_000 / unit.length))}`;
-    // The best of three: the machine that runs this does other things too.
-    const times = [1, 2, 3].map(() => {
-      const started = performance.now();
+    const cost = quietMachineMs(50, () => {
       detectHumanHandoffRequest(text);
       ehRespostaDeRobo(text);
-      return performance.now() - started;
     });
-    expect(Math.min(...times)).toBeLessThan(50);
+    expect(cost).toBeLessThan(50);
   });
 });
