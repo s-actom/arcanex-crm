@@ -136,7 +136,8 @@ describe("o comando da conversa lê o bit do contato (#2739)", () => {
 
   it("a definição EM VIGOR lê a coluna e não tem subconsulta a contacts (prova estrutural)", () => {
     const definicao = sql(
-      `select pg_get_functiondef('public.comando_da_conversa(public.conversations)'::regprocedure)`,
+      // 9825 (S01): the public field is a visibility guard; the decision it guards moved, unchanged, to `_da_linha`.
+      `select pg_get_functiondef('public.fn_comando_da_conversa_da_linha(public.conversations)'::regprocedure)`,
     );
 
     expect(definicao, "o wrapper deixou de ler o bit da linha").toContain("contato_trava_humano");

@@ -89,8 +89,8 @@ if (!CONTAINER) {
  * descrever o repositório de hoje.
  */
 const MIGRATIONS_QUE_NAO_RODAM: Record<string, string> = {
-  "20260429080000_0014_storage_policies_ai_policy.sql":
-    'policy "tenant_read_ai_policy" for table "objects" already exists',
+  // `0014_storage_policies_ai_policy` left this list with 9803: the install state no longer has those
+  // policies, so it applies again and 9803 drops them later in the chain.
   "20260429130000_0021_incidents.sql":
     'trigger "incidents_updated_at" for relation "incidents" already exists',
   "20260805180000_0108_revoke_definer_exposto.sql":

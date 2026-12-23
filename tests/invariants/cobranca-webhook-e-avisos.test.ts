@@ -25,6 +25,7 @@ import { criarOrg, criarUsuarios, erroDe, numero, uuid, valor, vincular } from "
 const P = "c0b3a001-0000-4000-8000";
 const ORG_A = uuid(P, 1);
 const VIEWER_A = uuid(P, 11);
+const ADMIN_A = uuid(P, 12);
 
 /** INSERT de uma linha do arquivo na forma que a rota de cobrança grava (§2.4). SEM `;`. */
 function evento(provider: string, externalId: string, org: string | null = null): string {
@@ -34,9 +35,10 @@ function evento(provider: string, externalId: string, org: string | null = null)
 }
 
 beforeAll(() => {
-  criarUsuarios([[VIEWER_A, "viewer-a-0601@invariant.test"]]);
+  criarUsuarios([[VIEWER_A, "viewer-a-0601@invariant.test"], [ADMIN_A, "admin-a-0601@invariant.test"]]);
   criarOrg(ORG_A, "cob-webhook-a");
   vincular(VIEWER_A, ORG_A, "viewer");
+  vincular(ADMIN_A, ORG_A, "admin");
 });
 
 describe("webhook_events_log aceita os provedores de cobrança", () => {
@@ -121,8 +123,10 @@ describe("inv. 1 (parte do arquivo) — o tenant não lê a linha de cobrança",
     ).toBe(0);
   });
 
-  it("controle: o mesmo viewer lê a linha de canal da própria org (a sonda enxerga)", () => {
+  it("controle: o admin lê a linha de canal da própria org, e o viewer não (9804)", () => {
     sql(`${evento("generic", "evt_visivel", ORG_A)};`);
-    expect(countAs(VIEWER_A, `select count(*) from public.webhook_events_log where external_id = 'evt_visivel';`)).toBe(1);
+    const contar = `select count(*) from public.webhook_events_log where external_id = 'evt_visivel';`;
+    expect(countAs(ADMIN_A, contar)).toBe(1);
+    expect(countAs(VIEWER_A, contar)).toBe(0);
   });
 });

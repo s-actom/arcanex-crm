@@ -25,8 +25,9 @@ import { GOV_AGENT_A, GOV_AGENT_B, GOV_MANAGER, GOV_ORG, seedGov } from "./gov-h
  * 4. Pertencimento conferido no corpo: quem é de OUTRA organização recebe zero,
  *    mesmo passando o `p_org` certo.
  * 5. `anon` não executa (as duas origens de EXECUTE revogadas).
- * 6. O que volta é ocupação: as colunas são as oito declaradas (as cinco de
- *    ocupação + identidade/provedor/última sincronização da conexão), e nem o
+ * 6. O que volta é ocupação: as colunas são as oito declaradas, as três da
+ *    conexão (identificador, provedor, última sincronização) só chegam a quem a
+ *    RLS de `calendar_connections` deixa ler (9804), e nem o
  *    TÍTULO do evento nem o endereço da conta aparecem em lugar nenhum da resposta.
  * 7. `service_role` (a ferramenta MCP, sem JWT) continua lendo.
  *
@@ -189,12 +190,29 @@ describe("fn_agenda_ocupacao_google_do_dono", () => {
       "connection_provider",
       "connection_last_sync_at",
     ]);
-    expect(r.rows[0].connection_id).toBe(CONEXAO_DO_DONO);
-    expect(r.rows[0].connection_provider).toBe("google_calendar");
-    expect(r.rows[0].connection_last_sync_at).not.toBeNull();
+    // 9804: the busy time is for everyone; which connection it came from is not.
+    expect(r.rows[0].connection_id).toBeNull();
+    expect(r.rows[0].connection_provider).toBeNull();
+    expect(r.rows[0].connection_last_sync_at).toBeNull();
     expect(JSON.stringify(r.rows)).not.toContain("Cirurgia");
     expect(JSON.stringify(r.rows)).not.toContain(TITULO_SIGILOSO);
     expect(JSON.stringify(r.rows)).not.toContain("@invariant.test");
+  });
+
+  it.each([["o dono", GOV_AGENT_A], ["o gerente", GOV_MANAGER]])("%s recebe os três dados da conexão", async (_p, id) => {
+    const r = await como(usuario(id), OCUPACAO, [GOV_ORG, GOV_AGENT_A, ...JANELA]);
+    expect(r.rows[0].connection_id).toBe(CONEXAO_DO_DONO);
+    expect(r.rows[0].connection_provider).toBe("google_calendar");
+    expect(r.rows[0].connection_last_sync_at).not.toBeNull();
+  });
+
+  it("o espelho dos eventos não entrega ao colega o identificador da agenda do dono", async () => {
+    for (const relacao of ["calendar_external_events", "calendar_selected_external_events"]) {
+      const sqlText = `select connection_id from public.${relacao} where connection_id = $1`;
+      expect((await como(usuario(GOV_AGENT_B), sqlText, [CONEXAO_DO_DONO])).rowCount, relacao).toBe(0);
+      expect((await como(usuario(GOV_AGENT_A), sqlText, [CONEXAO_DO_DONO])).rowCount, relacao).toBe(1);
+      expect((await como(usuario(GOV_MANAGER), sqlText, [CONEXAO_DO_DONO])).rowCount, relacao).toBe(1);
+    }
   });
 
   it("service_role (a ferramenta MCP, sem JWT) continua lendo", async () => {
@@ -218,7 +236,13 @@ describe("fn_agenda_conexoes_google_do_dono", () => {
     expect(r.fields.map((f) => f.name)).toEqual(["status", "last_sync_at"]);
     expect(r.rows).toHaveLength(1);
     expect(r.rows[0].status).toBe("healthy");
-    expect(r.rows[0].last_sync_at).not.toBeNull();
+    // 9804: a colleague learns that it was read at least once, never when.
+    expect(new Date(r.rows[0].last_sync_at).getTime()).toBe(0);
+  });
+
+  it("o dono recebe a data real da última sincronização", async () => {
+    const r = await como(usuario(GOV_AGENT_A), CONEXOES, [GOV_ORG, GOV_AGENT_A]);
+    expect(new Date(r.rows[0].last_sync_at).getTime()).toBeGreaterThan(0);
   });
 
   it("outra organização recebe zero; anon não executa", async () => {

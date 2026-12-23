@@ -313,11 +313,17 @@ describe("#4371 — o card só troca de dono pela transferência", () => {
     ).toBe(
       [
         "DELETE:crm_leads_delete",
+        // 9802: restrictive write floor, it only narrows.
+        "DELETE:papel_minimo_delete",
         "DELETE:support_write_delete",
         "INSERT:crm_leads_insert",
+        // 9802: restrictive write floor, it only narrows.
+        "INSERT:papel_minimo_insert",
         "INSERT:support_write_insert",
         "SELECT:crm_leads_select",
         "UPDATE:crm_leads_update",
+        // 9802: restrictive write floor, it only narrows.
+        "UPDATE:papel_minimo_update",
         "UPDATE:support_write_update",
       ].join("\n"),
     );

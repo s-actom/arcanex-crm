@@ -275,3 +275,51 @@ describe("messages — o que a sessão muda", () => {
     expect(como(GOV_MANAGER, marcar(DO_COLEGA))).toBe("1");
   });
 });
+
+/** 9802 — the rule reaches every organization table, not only the nine above. */
+describe("papel mínimo nas restantes tabelas (9802)", () => {
+  beforeAll(() => {
+    sql(`
+      select public.fn_financeiro_provisionar();
+      set session_replication_role = replica;
+      insert into public.sales (organization_id, number) values ('${GOV_ORG}', 98020);
+      insert into public.commissions (organization_id, sale_item_id, attendant_user_id, percent, amount_cents)
+        values ('${GOV_ORG}', gen_random_uuid(), '${GOV_AGENT_A}', 10, 100);
+      insert into public.loyalty_ledger (organization_id, contact_id, points, reason)
+        values ('${GOV_ORG}', '${GOV_CONTACT_1}', 5, 'x');
+      insert into public.playbook_pointers (organization_id, layer, version_id) values ('${GOV_ORG}', 'tenant', gen_random_uuid());
+      insert into public.api_audit_log (organization_id, action) values ('${GOV_ORG}', 'seed.9802');
+      insert into public.push_subscriptions (organization_id, user_id, endpoint, p256dh, auth)
+        values ('${GOV_ORG}', '${GOV_AGENT_A}', 'https://push.example.test/agent', 'p', 'a');
+    `);
+  });
+
+  it.each(["sales", "commissions", "loyalty_ledger", "playbook_pointers", "api_audit_log"])(
+    "viewer não apaga %s",
+    (tabela) => {
+      const onde = `from public.${tabela} where organization_id = '${GOV_ORG}'`;
+      // Counted as the owner of the database: a viewer does not read `api_audit_log`.
+      expect(Number(sql(`select count(*) ${onde};`))).toBeGreaterThan(0);
+      expect(como(GOV_VIEWER, `delete ${onde}`)).not.toMatch(/^[1-9]\d*$/);
+    },
+  );
+
+  it("viewer não forja registos de auditoria", () => {
+    expect(como(GOV_VIEWER, `insert into public.api_audit_log (organization_id, action) values ('${GOV_ORG}', 'forjado')`))
+      .toContain("row-level security");
+  });
+
+  it("agent abre uma comanda; viewer não", () => {
+    const comanda = `insert into public.sales (organization_id, number) values ('${GOV_ORG}', 98021)`;
+    expect(como(GOV_AGENT_A, comanda)).toBe("1");
+    expect(como(GOV_VIEWER, comanda)).toContain("row-level security");
+  });
+
+  it("viewer guarda a própria inscrição de notificações e não toca na de outra pessoa", () => {
+    const inscrever = (dono: string) => `insert into public.push_subscriptions (organization_id, user_id, endpoint, p256dh, auth)
+      values ('${GOV_ORG}', '${dono}', 'https://push.example.test/${dono}/v', 'p', 'a')`;
+    expect(como(GOV_VIEWER, inscrever(GOV_VIEWER))).toBe("1");
+    expect(como(GOV_VIEWER, inscrever(GOV_AGENT_A))).toContain("row-level security");
+    expect(como(GOV_VIEWER, `delete from public.push_subscriptions where user_id = '${GOV_AGENT_A}'`)).toBe("0");
+  });
+});
