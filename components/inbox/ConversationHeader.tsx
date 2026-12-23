@@ -574,10 +574,13 @@ export function ConversationHeader({
           deixa o último botão fora da máscara quando rolado até o fim. Tudo
           `max-md:` — no computador encolher a janela não é teclado. */}
       <div className="flex min-w-0 flex-col items-end gap-1 [@media(max-height:600px)_and_(pointer:coarse)]:w-full [@media(max-height:600px)_and_(pointer:coarse)]:items-stretch max-md:w-full max-md:items-stretch max-md:group-data-[teclado-aberto]/conversa:hidden">
-      <div data-testid="barra-de-acoes-do-chat" className="flex min-w-0 flex-wrap items-center gap-1.5 [@media(max-height:600px)_and_(pointer:coarse)]:flex-nowrap max-md:flex-nowrap max-md:overflow-x-auto max-md:pb-1 max-md:pr-8 max-md:[&>*]:shrink-0 max-md:[mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)] [@media(max-height:600px)_and_(pointer:coarse)]:max-md:[mask-image:none] [@media(max-height:600px)_and_(pointer:coarse)]:max-md:pr-0 [@media(max-height:600px)_and_(pointer:coarse)]:max-md:overflow-visible">
+      <div data-testid="barra-de-acoes-do-chat" className="flex min-w-0 flex-wrap items-center gap-1.5 [@media(max-height:600px)_and_(pointer:coarse)]:flex-nowrap max-md:flex-nowrap max-md:overflow-x-auto max-md:pb-1 max-md:pr-8 max-md:[&>*]:shrink-0 max-md:[&_button]:shrink-0 max-md:[mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)] [@media(max-height:600px)_and_(pointer:coarse)]:max-md:[mask-image:none] [@media(max-height:600px)_and_(pointer:coarse)]:max-md:pr-0 [@media(max-height:600px)_and_(pointer:coarse)]:max-md:overflow-visible">
         {/* On a lying phone this strip scrolls sideways under a fade, and «Mais
             ações» and «Ficha», outside it, stay on screen. */}
-        <div data-testid="faixa-que-desliza" className="contents [@media(max-height:600px)_and_(pointer:coarse)]:flex [@media(max-height:600px)_and_(pointer:coarse)]:shrink! [@media(max-height:600px)_and_(pointer:coarse)]:min-w-0 [@media(max-height:600px)_and_(pointer:coarse)]:flex-1 [@media(max-height:600px)_and_(pointer:coarse)]:items-center [@media(max-height:600px)_and_(pointer:coarse)]:gap-1.5 [@media(max-height:600px)_and_(pointer:coarse)]:overflow-x-auto [@media(max-height:600px)_and_(pointer:coarse)]:py-1 [@media(max-height:600px)_and_(pointer:coarse)]:pr-6 [@media(max-height:600px)_and_(pointer:coarse)]:[&>*]:shrink-0 [@media(max-height:600px)_and_(pointer:coarse)]:[mask-image:linear-gradient(to_right,black_calc(100%_-_1.5rem),transparent)]">
+        <div data-testid="faixa-que-desliza"
+          // The browser does not scroll a half-visible button into view on focus.
+          onFocus={(e) => e.target.scrollIntoView?.({ block: "nearest", inline: "nearest" })}
+          className="contents [@media(max-height:600px)_and_(pointer:coarse)]:flex [@media(max-height:600px)_and_(pointer:coarse)]:shrink! [@media(max-height:600px)_and_(pointer:coarse)]:min-w-0 [@media(max-height:600px)_and_(pointer:coarse)]:flex-1 [@media(max-height:600px)_and_(pointer:coarse)]:items-center [@media(max-height:600px)_and_(pointer:coarse)]:gap-1.5 [@media(max-height:600px)_and_(pointer:coarse)]:overflow-x-auto [@media(max-height:600px)_and_(pointer:coarse)]:py-1 [@media(max-height:600px)_and_(pointer:coarse)]:pl-1 [@media(max-height:600px)_and_(pointer:coarse)]:pr-6 [@media(max-height:600px)_and_(pointer:coarse)]:scroll-pl-1 [@media(max-height:600px)_and_(pointer:coarse)]:scroll-pr-6 [@media(max-height:600px)_and_(pointer:coarse)]:[&>*]:shrink-0 [@media(max-height:600px)_and_(pointer:coarse)]:[mask-image:linear-gradient(to_right,black_calc(100%_-_1.5rem),transparent)]">
         {/* Primeira da barra e sem rótulo escrito: é ferramenta de LEITURA, não
             ação de atendimento, e não muda de lugar com o estado da conversa.
             Só o ícone porque a barra já quebrou a caixa útil em 1280px uma vez
@@ -799,7 +802,36 @@ export function ConversationHeader({
             data-testid="menu-de-acoes-conteudo"
           >
             {/* CELULAR DEITADO: a lupa saiu da barra e entra aqui. Transferir,
-                Fechar e Reabrir ficam na barra em qualquer altura. */}
+                Fechar e Reabrir ficam na barra, que ali desliza; por isso
+                repetem-se aqui. */}
+            {alturaCurta && !encerrada && (
+              <>
+                <DropdownMenuItem data-testid="acao-transferir-menu" onSelect={() => setReassignOpen(true)}>
+                  {t("Transferir")}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  data-testid="acao-fechar-menu"
+                  disabled={close.isPending}
+                  onSelect={() => {
+                    setDevolverAoFechar(true);
+                    setConfirmFecharOpen(true);
+                  }}
+                >
+                  {t("Fechar")}
+                </DropdownMenuItem>
+              </>
+            )}
+            {alturaCurta && encerrada && (
+              <DropdownMenuItem
+                data-testid="acao-reabrir-menu"
+                disabled={reopen.isPending}
+                onSelect={() =>
+                  reopen.mutate({ conversation_id: conversation.id, expected_revision: conversation.service_revision })
+                }
+              >
+                {t("Reabrir")}
+              </DropdownMenuItem>
+            )}
             {alturaCurta && onBuscar && (
               <DropdownMenuItem data-testid="buscar-na-conversa-menu" onSelect={() => onBuscar()}>
                 {t("Buscar nesta conversa")}

@@ -556,7 +556,7 @@ describe("celular deitado (max-height: 600px e pointer: coarse) — o que sai da
     expect(screen.getByTestId("buscar-na-conversa")).toBeTruthy();
   });
 
-  it("em tela curta, Transferir e Fechar seguem na barra; só a lupa vai para o ⋯ (E03)", async () => {
+  it("em tela curta, Transferir e Fechar seguem na barra; e o ⋯ repete-as (E03, R3)", async () => {
     comAlturaCurta(true);
     render(<ConversationHeader conversation={conversa("open")} onBuscar={() => {}} />);
 
@@ -564,8 +564,9 @@ describe("celular deitado (max-height: 600px e pointer: coarse) — o que sai da
     expect(screen.getByTestId("acao-fechar")).toBeTruthy();
     expect(screen.queryByTestId("buscar-na-conversa")).toBeNull();
     const menu = await abrirOMenu();
-    expect(within(menu).queryByTestId("acao-transferir-menu")).toBeNull();
-    expect(within(menu).queryByTestId("acao-fechar-menu")).toBeNull();
+    // The bar scrolls on a lying phone, so these two may be out of sight there.
+    expect(within(menu).getByTestId("acao-transferir-menu")).toBeTruthy();
+    expect(within(menu).getByTestId("acao-fechar-menu")).toBeTruthy();
     expect(within(menu).getByTestId("buscar-na-conversa-menu")).toBeTruthy();
   });
 
@@ -580,6 +581,21 @@ describe("celular deitado (max-height: 600px e pointer: coarse) — o que sai da
     expect(within(faixa).queryByTestId("acao-abrir-ficha")).toBeNull();
     expect(screen.getByTestId("acao-abrir-ficha").textContent).toContain("Ficha");
     expect(faixa.parentElement).toBe(screen.getByTestId("barra-de-acoes-do-chat"));
+  });
+
+  it("o foco numa ação traz-na para a vista (N7)", () => {
+    comAlturaCurta(true);
+    render(<ConversationHeader conversation={conversa("open")} />);
+    const botao = screen.getByTestId("acao-transferir");
+    const rolar = vi.fn();
+    botao.scrollIntoView = rolar;
+    fireEvent.focus(botao);
+    expect(rolar).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
+  });
+
+  it("no celular os botões da barra não encolhem, lupa incluída (N3)", () => {
+    render(<ConversationHeader conversation={conversa("open")} onBuscar={() => {}} />);
+    expect(screen.getByTestId("barra-de-acoes-do-chat").className).toContain("max-md:[&_button]:shrink-0");
   });
 
   it("em tela curta, Reabrir segue na barra numa conversa encerrada (E03)", () => {
