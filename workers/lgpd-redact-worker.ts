@@ -60,7 +60,7 @@ function shortId(id: string): string {
  */
 /** Best-effort: the cron closes the request if this call does not. */
 async function concluirPedidos(admin: ReturnType<typeof createAdminClient>): Promise<void> {
-  const { error } = await admin.rpc("fn_lgpd_concluir_pedidos" as never);
+  const { error } = await admin.rpc("fn_lgpd_concluir_pedidos");
   if (error) logger.warn("[lgpd-redact-worker] completion check failed", { error: error.message });
 }
 
@@ -540,10 +540,10 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
 
       if (cascade.alreadyAnonymized) {
         // Anonymised before is not finished: check what is left and do it.
-        const retomado = await admin.rpc("fn_lgpd_retomar_apagamento" as never, {
+        const retomado = await admin.rpc("fn_lgpd_retomar_apagamento", {
           p_org: orgId,
           p_contato: contactId,
-        } as never);
+        });
         if (retomado.error) throw new Error(`erasure_resume_failed: ${retomado.error.message}`);
         await admin
           .from("lgpd_requests")
