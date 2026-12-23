@@ -165,6 +165,75 @@ function codeOf(word: string, lex: Lexicon): string {
   return lex.infinitive?.test(word) ? "j" : "u";
 }
 
+/**
+ * What a word may be part of: 1 a refusal or a stop, 2 what is refused, 3 a way out, which needs
+ * nothing else.
+ */
+const signOf = (code: string): number =>
+  /[EQL0]/.test(code) ? 3 : (/[NXYSCxJ2^]/.test(code) ? 1 : 0) | (/[MOTKcUDVZszakirB]/.test(code) ? 2 : 0);
+/** An expression is known by its longest word, and a Chinese one by its first character. */
+const SIGNS: ReadonlyMap<string, number> = LEXICONS.concat(CHINESE_LEXICON).reduce((signs, { codes }) => {
+  for (const [entry, code] of codes) {
+    const word = HAN.test(entry) ? entry[0]! : entry.split(" ").reduce((a, b) => (b.length > a.length ? b : a));
+    signs.set(word, (signs.get(word) ?? 0) | (code === "S" && word === entry ? 3 : signOf(code)));
+  }
+  return signs;
+}, new Map<string, number>());
+const SCANNED = /[.!?。！？;；\n]|\p{Script=Han}|[\p{L}\p{N}]+/gu;
+const LETTER = /[\p{L}\p{N}]/u;
+/** Characters between a refusal and what is refused. */
+const REACH = 80;
+/** Words kept before the one that completes the pair, and characters kept in all. */
+const WORDS_BEFORE = 12;
+const PASSAGE = 320;
+/** Words outside the vocabulary looked at one by one, for endings and typing mistakes. */
+const MOST_NEW_WORDS = 400;
+
+/** The passages of a long text that may hold a request, each once, up to about `limit` characters. */
+export function passages(text: string, limit: number): string {
+  const picked = new Set<string>();
+  const learnt = new Map<string, number>();
+  let size = 0;
+  let recent: number[] = [];
+  let from = -1;
+  let refusal = -Infinity;
+  let topic = -Infinity;
+  const signs = (word: string): number => {
+    const known = SIGNS.get(FOLDED.get(word) ?? word) ?? learnt.get(word);
+    if (known !== undefined || learnt.size >= MOST_NEW_WORDS) return known ?? 0;
+    const sign = LEXICONS.reduce((all, lex) => all | signOf(codeOf(word, lex)), 0);
+    learnt.set(word, sign);
+    return sign;
+  };
+  const pick = (end: number): void => {
+    const passage = `${text.slice(from, end)}.\n`;
+    if (!picked.has(passage)) size += passage.length;
+    picked.add(passage);
+  };
+  for (const { 0: word, index } of text.matchAll(SCANNED)) {
+    const ends = !LETTER.test(word);
+    if (from >= 0) {
+      if (!ends && index - from < PASSAGE) continue;
+      pick(index);
+      if (size >= limit) break;
+    }
+    if (ends || from >= 0) {
+      recent = [];
+      from = -1;
+      refusal = topic = -Infinity;
+    }
+    if (ends) continue;
+    recent.push(index);
+    if (recent.length > WORDS_BEFORE) recent.shift();
+    const sign = signs(word);
+    if (sign & 1) refusal = index;
+    if (sign & 2) topic = index;
+    if (Math.abs(refusal - topic) <= REACH) from = Math.min(refusal, topic, recent[0]!);
+  }
+  if (from >= 0 && size < limit) pick(text.length);
+  return [...picked].join("");
+}
+
 /** Portuguese and Spanish chat shorthand that hides a phrase: "parem d me mandar". */
 const SHORT: ReadonlyMap<string, string> = new Map([["d", "de"], ["m", "me"]]);
 
@@ -234,7 +303,7 @@ function disambiguate({ token, before, next, ahead, behind, heard, lex }: Place)
   const { code, word } = token;
   const mine = /[pA]/.test(before?.code ?? "") || /^(?:mi|我)$/.test(before?.word ?? "") || /^[此该这]/.test(word);
   if (word === "off") return !has(behind, /E/) && has(ahead, /[Tm]/) ? "L" : " ";
-  if (word === "mi" && /^[UKMT3uEfd=mB]$/.test(next)) return "p";
+  if (word === "mi" && /^[UKMT3uEfd=mBV]$/.test(next)) return "p";
   switch (code) {
     case "Z":
       // "No contact", "no text" name a thing; "do not contact" asks.
@@ -268,7 +337,13 @@ function disambiguate({ token, before, next, ahead, behind, heard, lex }: Place)
     case "*B": return has(ahead, /[MTm]/) || ahead.every((t) => /^[ A+]$/.test(t.code)) ? "B" : "u";
     case "*a": return heard.stopped || /[NP]/.test((before?.code ?? "") + next) ? "a" : "u";
     case "*s": case "*k": case "*S": return heard.subject ? "u" : code.slice(1);
-    case "x": return has([...behind, ...ahead], /V/) ? "x" : "E";
+    case "x": return has([...behind, ...ahead], /V/) ? "x" : /^revo.+r$/.test(word) ? "j" : "E";
+    // "Remove", "cancel" and "retirar" take a consent back when that is what they act on.
+    case "E": case "C": {
+      const object = (lex.headFinal ? [...behind].reverse() : ahead).find((t) => !/^[ pPA]$/.test(t.code));
+      const mine = has(ahead, /p/) && ahead.every((t) => /^[ pV]$/.test(t.code));
+      return object?.code === "V" && (mine || wasGiven([...behind, ...ahead])) ? "x" : code;
+    }
     case "¿": return heard.polite ? "q" : "H";
     case "~": return heard.negated ? " " : "N";
     case "^": return heard.negated ? "+" : "Y";
@@ -287,6 +362,14 @@ const MOST = /max|most|no more|sumo|au plus|en (?:fazla|cok)|多$/;
 /** "I do not want the offer" refuses one offer. */
 const THE_ONE = /^(?:a|o|el|la|the|your|this|that|l|cette|votre|essa|esta|esa|sua|su|tu|vossa)$/;
 const WITHOUT = /^(?:sem|sin|sans)$/;
+const CONSENT = /^(?:consent|accord|onay|riza|muvafakat|同意|授权)/;
+const GAVE = /(?:^| )(?:dei|di|dado|gave|donnee?|verdigim)$/;
+const gave = (tokens: readonly Token[]): boolean => tokens.some((t) => GAVE.test(t.word));
+/** A consent, or an authorisation the speaker gave. */
+const wasGiven = (tokens: readonly Token[]): boolean => gave(tokens) || tokens.some((t) => t.code === "V" && CONSENT.test(t.word));
+/** "Retirar a autorização" also collects a document; "iznimi iptal", a day off; "取消授权", an app. */
+const meansAnotherThing = (verb: string, tokens: readonly Token[]): boolean =>
+  verb.startsWith("retir") ? !wasGiven(tokens) : /^(?:iptal|取消)/.test(verb) && !gave(tokens) && !has(tokens, /p/);
 const TELLS = /(?:ing|ed|ndo|ad[oa]s?)$/;
 
 /** A verb of ours is a request only when it is ordered or wished for; told as a fact it is conversation. */
@@ -380,7 +463,8 @@ function skeleton(codes: readonly string[], headFinal: boolean): string {
     .replace(/[UD]{2,}/g, "U")
     .replace(/P(?=3)/g, "")
     .replace(/NN+/g, "N")
-    .replace(/xV/g, "NV")
+    // On its own it is the whole request; with a topic it reads as "I do not consent to ...".
+    .replace(/xP?V(?=P?[a-zA-Z])/g, "NV")
     .replace(/NP(?=W)/g, "N")
     .replace(/1P?S/g, "j");
 }
@@ -411,10 +495,11 @@ const REQUESTS: readonly RegExp[] = [
   `S[MO]W(?=[|]|$)`,
   `NP[zka]N[zkasi]P?`,
   `W?C(?:[sir][MO]|M[sr]?|BT)${OBJECTS}`,
+  `[PW]*xP?V(?=[|]|$)`,
 ].map((source) => new RegExp(source, "y"));
 
 /** May stand next to a request without adding anything to it. */
-const HARMLESS = /[|]|[MO](?=[|]|$)|(?:PE|EP)(?=[|]|$)|NaP|NPa(?!M)|PNa(?!M)|Na(?![a-zA-Z])|2r?[MO]?|(?:CB|BC)(?=[a-zA-Z])|N(?![a-zA-Z])|0|NW(?![rsizaMOLSECQ])|W(?=[WPNSLEQC])|X[MO]?|[PA]|M(?=X)|S(?=[|]|$)/y;
+const HARMLESS = /[|]|[MO](?=[|]|$)|(?:PE|EP)(?=[|]|$)|NaP|NPa(?!M)|PNa(?!M)|Na(?![a-zA-Z])|2r?[MO]?|(?:CB|BC)(?=[a-zA-Z])|N(?![a-zA-Z])|0|NW(?![rsizaMOLSECQx])|W(?=[WPNSLEQC])|X[MO]?|[PA]|M(?=X)|S(?=[|]|$)/y;
 
 /** "No messages" may tell that none arrived; with a "please" it asks. */
 const PLEASE = new Set("por favor,please,pls,plz,merci,svp,s il vous plait,gracias,porfa,obrigado,obrigada,thanks,thank you,lutfen,谢谢,请,不要".split(","));
@@ -449,7 +534,7 @@ function isRequest(tokens: readonly Token[], headFinal: boolean): boolean {
     }
     if (size > 0) {
       found = true;
-      if (/[SLEQC]/.test(text.slice(at, at + size))) onlyRefusals = false;
+      if (/[SLEQCx]/.test(text.slice(at, at + size))) onlyRefusals = false;
     } else {
       HARMLESS.lastIndex = at;
       size = HARMLESS.exec(text)?.[0].length ?? 0;
@@ -459,13 +544,14 @@ function isRequest(tokens: readonly Token[], headFinal: boolean): boolean {
   }
   if (!found || asksToStay(raw)) return false;
   // "Can these messages be cancelled?" asks how, not for it to be done.
-  if (/C/.test(text) && raw.includes("?")) return false;
+  if (/[Cx]/.test(text) && raw.includes("?")) return false;
+  if (/x/.test(text) && tokens.some((t) => t.code === "x" && meansAnotherThing(t.word, tokens))) return false;
   // "Do not write to me every day" may be about how often.
   if (raw.includes("R") && !/[SLEQC]/.test(raw)) return false;
   // "Not today", "you do not write?" and "do not send me this" say less than "stop" does.
   if (onlyRefusals && (raw.includes("n") || /^[^q]*[?]/.test(raw.replace(/^[ |/]*[?]/, "")) || pointsAtOneThing(tokens))) return false;
   // "Before" and "times" only make sense next to "stop" or "I already asked".
-  return !raw.includes("v") || /S/.test(text) || /t|v[ ]?v/.test(raw);
+  return !raw.includes("v") || /[Sx]/.test(text) || /t|v[ ]?v/.test(raw);
 }
 
 /**
@@ -473,7 +559,7 @@ function isRequest(tokens: readonly Token[], headFinal: boolean): boolean {
  * "no more" in between ends its own sentence ("não quero mais parem").
  */
 function asksToStay(raw: string): boolean {
-  return /N[ APWVpqtw]*[SLEQC]/.test(raw) || /[SLEQC][ APpq]*NW/.test(raw);
+  return /N[ APWVpqtw]*[SLEQCx]/.test(raw) || /[SLEQC][ APpq]*NW/.test(raw);
 }
 
 /** Up to `n` other words between the two, but not a thing we sell, another list or a verb of its own. */
@@ -532,6 +618,7 @@ const ANY_TOPIC = /[MszarT]/;
 const SEND_NO_MORE = /N[ PA]*(?:[+][ PA+]*[si]|[si][ PA]*[+])[ PA+]*(?=[|/?!]|$)/;
 /** A consent taken back, whatever it was for. */
 const CONSENT_WITHDRAWN = /x[^|/?bh]{0,5}V|V[^|/?bh]{0,3}x/;
+const CONSENT_KEPT = /N[ APWpqt1]*x/;
 /** "As I said, I want nothing from you." */
 const SAID_BEFORE = /t[ |PA]*N[ PA]*W[ PA+]*$/;
 const CHINESE_SEND_NO_MORE = /^[^1n]*N[ PA+]*s[ ]*$/;
@@ -624,7 +711,7 @@ function isDoubt(tokens: readonly Token[], headFinal: boolean, chinese: boolean)
     if (/N[ ]*R/.test(raw) && /[MOszi]/.test(bones)) return true;
     if (/(?:P[ ]*E|E[ ]*P)[ ]*A/.test(raw) && !/[bh]/.test(raw)) return true;
     if (SAID_BEFORE.test(raw)) return true;
-    if (CONSENT_WITHDRAWN.test(raw) || SEND_NO_MORE.test(raw) || WHY_KEEP.test(raw) || (chinese && CHINESE_SEND_NO_MORE.test(raw))) return true;
+    if ((CONSENT_WITHDRAWN.test(raw) && !CONSENT_KEPT.test(raw)) || SEND_NO_MORE.test(raw) || WHY_KEEP.test(raw) || (chinese && CHINESE_SEND_NO_MORE.test(raw))) return true;
     start = i + 1;
   }
   return false;

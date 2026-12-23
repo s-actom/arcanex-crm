@@ -42,7 +42,7 @@
  * a política — quem tem o poder de silenciar alguém para sempre é a pessoa.
  */
 
-import { hasAnotherSense, keyword, read, type Reading } from "./languages";
+import { hasAnotherSense, keyword, passages, read, type Reading } from "./languages";
 
 /** minúsculas, sem acento — a forma sobre a qual todos os padrões daqui rodam. */
 export function normalizarTexto(texto: string): string {
@@ -733,32 +733,40 @@ export function semAssinaturaDaAtendente(texto: string): string {
   return ehAssinaturaDaAtendente(texto.slice(0, quebra).trim()) ? resto : texto;
 }
 
-/** Characters read at each end of a long message: a short request there is never lost. */
+/** Characters read at each end of a long message, and in the passages picked in between. */
 const END_READ = 1_500;
+const MIDDLE_READ = 6_000;
+/** The middle starts this much before the end of the first part: a request may sit on the cut. */
+const OVERLAP = 300;
+/** Beyond this only the ends are read. WhatsApp stops at 65 536. */
+const LONGEST = 120_000;
 
 /** The two ends of a long text; a short one comes back whole. */
-export function asPontas(texto: string): string {
-  return texto.length <= 2 * END_READ ? texto : `${texto.slice(0, END_READ)}\n${texto.slice(-END_READ)}`;
+export function asPontas(texto: string, cada = END_READ): string {
+  return texto.length <= 2 * cada ? texto : `${texto.slice(0, cada)}\n${texto.slice(-cada)}`;
 }
 
 /**
  * The text every rule here reads: bounded, lowercase, without accents, and with one form for
- * each apostrophe, blank and lengthened word ("PAREEEM", "ＳＴＯＰ", "don’t").
+ * each apostrophe, blank and lengthened word ("PAREEEM", "ＳＴＯＰ", "don’t"). Of a long message,
+ * `texto` keeps the ends and the passages in between that may hold a request; `completo` keeps
+ * everything, for the known wordings, which are cheap to look for.
  */
-export function prepararTexto(texto: string): { texto: string; inteiro: boolean } {
-  const compacto = texto.replace(/[^\S\n]+/gu, " ").replace(/\n[ \n]*/gu, "\n").trim();
+export function prepararTexto(original: string): { texto: string; completo: string; inteiro: boolean } {
+  const compacto = original.replace(/[^\S\n]+/gu, " ").replace(/\n[ \n]*/gu, "\n").trim();
   // One character can unfold into many, so the text is cut again after being unfolded.
-  const desdobrado = asPontas(compacto).normalize("NFKC");
-  return {
-    inteiro: compacto.length <= 2 * END_READ && desdobrado.length <= 2 * END_READ,
-    texto: normalizarTexto(asPontas(desdobrado))
-      .replace(/[\u200b-\u200f\u2060\ufeff\ufe0f]/gu, "")
-      .replace(/[’‘´`]/gu, "'")
-      .replace(/ı/gu, "i")
-      .replace(/œ/gu, "oe")
-      .replace(/n't\b/gu, "nt")
-      .replace(/([a-z])\1{2,}/gu, "$1"),
-  };
+  const desdobrado = asPontas(compacto, LONGEST / 2).normalize("NFKC");
+  const completo = normalizarTexto(asPontas(desdobrado, LONGEST / 2))
+    .replace(/[\u200b-\u200f\u2060\ufeff\ufe0f]/gu, "")
+    .replace(/[’‘´`]/gu, "'")
+    .replace(/ı/gu, "i")
+    .replace(/œ/gu, "oe")
+    .replace(/n't\b/gu, "nt")
+    .replace(/([a-z])\1{2,}/gu, "$1");
+  const inteiro = compacto.length <= 2 * END_READ && desdobrado.length <= 2 * END_READ;
+  if (inteiro || completo.length <= 2 * END_READ) return { inteiro, completo, texto: completo };
+  const meio = passages(completo.slice(END_READ - OVERLAP, OVERLAP - END_READ), MIDDLE_READ);
+  return { inteiro, completo, texto: `${completo.slice(0, END_READ)}\n${meio}\n${completo.slice(-END_READ)}` };
 }
 
 type Resultado = "bloqueia" | "duvida" | "nada";
@@ -782,7 +790,7 @@ function pelasFrases(texto: string, leitura: Reading): Resultado {
  * `./languages` explains how a message is read.
  */
 function classificar(original: string): Resultado {
-  const { texto, inteiro } = prepararTexto(original);
+  const { texto, completo, inteiro } = prepararTexto(original);
   if (texto === "") return "nada";
   if (ehPalavraIsolada(texto)) return "bloqueia";
   const leituras = read(texto);
@@ -793,14 +801,17 @@ function classificar(original: string): Resultado {
   const sinal =
     palavras.includes("doubt") ||
     leituras.some((l) => l.doubt) ||
-    FRASES_AMBIGUAS_DE_OPT_OUT.some((re) => re.test(texto));
+    FRASES_AMBIGUAS_DE_OPT_OUT.some((re) => re.test(completo)) ||
+    (!inteiro && FRASES_DE_OPT_OUT.some((re) => re.test(completo)));
   return sinal ? "duvida" : "nada";
 }
 
 /** The message as written and, when it differs, without the attendant's signature line. */
 function leiturasDaMensagem(texto: string): Resultado[] {
-  const semAssinatura = semAssinaturaDaAtendente(texto.trim());
-  return [...new Set([texto.trim(), semAssinatura])].map(classificar);
+  const inteiro = texto.trim();
+  // The signature only matters to a message that is nothing else than the request.
+  const semAssinatura = inteiro.length <= 2 * END_READ ? semAssinaturaDaAtendente(inteiro) : inteiro;
+  return [...new Set([inteiro, semAssinatura])].map(classificar);
 }
 
 /**

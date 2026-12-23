@@ -84,9 +84,44 @@ describe("opt-out probes", () => {
   });
 });
 
+describe.each(LANGUAGES)("a consent taken back in %s", (language) => {
+  const phrases = load<Record<"block" | "not_blocked", Record<string, string[]>>>("consent");
+
+  it("blocks when the message is that and nothing else", () => {
+    expect(phrases.block[language]!.filter((t) => outcome(t) !== "block")).toEqual([]);
+  });
+
+  it("does not block another authorisation, a question, or keeping it", () => {
+    expect(phrases.not_blocked[language]!.filter((t) => outcome(t) === "block")).toEqual([]);
+  });
+});
+
 describe("long and hostile messages", () => {
   const SIZE = 100_000;
-  const long = (piece: string) => piece.repeat(Math.ceil(SIZE / piece.length)).slice(0, SIZE);
+  const long = (piece: string, size = SIZE) => piece.repeat(Math.ceil(size / piece.length)).slice(0, size);
+
+  /** One word asks to leave when it is the whole message, not inside a long text. */
+  const LONE_WORDS = new Set(["Sair", "BAJA", "Salir", "İPTAL", "TD退订"]);
+
+  describe.each(LANGUAGES)("in %s", (language) => {
+    const { clear, ordinary } = load<Record<Group, string[]>>(language);
+    const talk = `${ordinary.filter((t) => outcome(t) === "none").join(". ")}. `;
+
+    it.each([5_000, SIZE])("finds a request in the middle of %i characters", (size) => {
+      const half = long(talk, size / 2);
+      const lost = clear.filter((t) => outcome(`${half}. ${t}. ${half}`) === "none");
+      expect(lost.filter((t) => !LONE_WORDS.has(t))).toEqual([]);
+    });
+
+    it("leaves a long conversation alone", () => {
+      expect([5_000, 20_000, SIZE].map((size) => outcome(long(talk, size)))).toEqual(["none", "none", "none"]);
+    });
+  });
+
+  it("finds a request in the middle of a text without punctuation", () => {
+    const half = long("eu fui ao mercado e comprei pão e depois passei na farmácia ", 10_000);
+    expect(outcome(`${half} não quero receber mais mensagens ${half}`)).not.toBe("none");
+  });
 
   it.each([
     ["at the start", `Não me mandem mais mensagens. ${long("bla ")}`],
@@ -106,6 +141,9 @@ describe("long and hostile messages", () => {
     ["characters that unfold", long("ﷺ")],
     ["conditions", `${long("se eu ")}. não tenho interesse`],
     ["origins", `não tenho interesse ${long("de onde ")}?`],
+    ["words nobody knows", Array.from({ length: SIZE / 25 }, (_, i) => `${(i * 7919).toString(26).padStart(6, "x").repeat(4)} `).join("")],
+    ["pairs with no space", long("stop|,;.?")],
+    ["requests cut by punctuation", Array.from({ length: SIZE / 320 }, (_, i) => `nao x${i} mensagem ${",(".repeat(150)}`).join("")],
   ])("reads 100 000 characters of %s in under 50 ms", (_name, text) => {
     const times = Array.from({ length: 5 }, () => {
       const start = performance.now();
