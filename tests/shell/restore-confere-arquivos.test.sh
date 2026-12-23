@@ -32,6 +32,8 @@ cat > "$WORK/bin/docker" <<'STUB'
 set -euo pipefail
 printf '%s\n' "$*" >> "$DUBLE_LOG"
 case " $* " in
+  *"/*conf-porta*/"*) printf 'f\n'; exit 0 ;;
+  *" -f /fecho.sql "*|*"/*sobras*/"*) exit 0 ;;
   *"/*conf-tabelas*/"*) printf 'public.contacts\n'; exit 0 ;;
   *"/*conf-linhas*/"*) printf 'public.contacts|1\n'; exit 0 ;;
   *"pg_tables"*) printf '0\n'; exit 0 ;;

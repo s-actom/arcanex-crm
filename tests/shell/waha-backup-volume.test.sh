@@ -61,6 +61,7 @@ case " $* " in
     exit 0 ;;
 esac
 case " $* " in *" run "*) ;; *) exit 0 ;; esac
+case " $* " in *" pg_dump "*) printf '%s\n' '-- Name: SCHEMA public; Type: ACL; Schema: -; Owner: -' 'GRANT USAGE ON SCHEMA public TO authenticated;' ;; esac
 case " $* " in *" tar czf - "*) ;; *) exit 0 ;; esac   # não é o snapshot (ex.: o pg_dump do banco)
 origem=""
 anterior=""

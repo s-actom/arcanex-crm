@@ -22,8 +22,9 @@
 # atualização (url_do_restore → url_do_schema, #2381): o dono esperado.
 #
 #   bash selfhost-kit/restore.sh backups/db-20260702-030000.sql.gz
-source "$(dirname "$0")/_common.sh"
-source "$(dirname "$0")/manutencao.sh"
+KIT_DIR="$(cd "$(dirname "$0")" && pwd)"
+source "$KIT_DIR/_common.sh"
+source "$KIT_DIR/manutencao.sh"
 enter_project
 
 DUMP="${1:-}"
@@ -62,6 +63,16 @@ conferir_snapshot() {
 
 if ! gzip -t "$DUMP" 2>/dev/null; then
   die "O dump $DUMP está corrompido ou incompleto: nada foi restaurado nem apagado. Recupere uma cópia íntegra do backup antes de tentar de novo."
+fi
+# A backup from this kit opens with the fence mark and ends with the end mark
+# (backup.sh). The first without the second is a file cut short: loading it would
+# leave a closed database with no permissions. No mark at all: an older backup.
+pontas="$(gunzip -c "$DUMP" | awk 'NR==1 { p=$0 } NF { u=$0 } END { print p; print u }')"
+FECHO="$KIT_DIR/_fecho-do-restauro-antigo.sql"
+if [ "${pontas%%$'\n'*}" = '-- arcanex-fecho: 1' ]; then
+  FECHO="$KIT_DIR/_fecho-do-restauro.sql"
+  [ "${pontas#*$'\n'}" = '-- arcanex-acl: fim' ] \
+    || die "O dump $DUMP não chegou ao fim (faltam as permissões): nada foi restaurado nem apagado. Recupere uma cópia íntegra do backup antes de tentar de novo."
 fi
 conferir_snapshot "$WAHA_TAR"
 if [ "${SINGLE_SERVER:-0}" = "1" ]; then
@@ -195,6 +206,19 @@ psql_log="$(mktemp "${TMPDIR:-/tmp}/restore-psql.XXXXXX")" \
 marcar_acesso_pendente "$CRM_NO_AR" \
   || die "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): nada foi restaurado."
 marca_da_carga="$(cat "$(arquivo_do_acesso_pendente)")"
+
+# ── THE DOOR CLOSES BEFORE THE FIRST ROW ────────────────────────────────────
+# Services here are stopped, but a hosted Data API is not ours to stop, and the
+# data lands long before RLS is switched on. So the fence runs on its own and is
+# CHECKED: if anon or authenticated can still use `public`, nothing is loaded.
+pg_container -v "$FECHO:/fecho.sql:ro" postgres:17-alpine psql "$(url_do_restore)" \
+    -q -v ON_ERROR_STOP=1 -f /fecho.sql </dev/null \
+  || die "Não consegui fechar o acesso ao banco antes da carga (veja acima): nenhum dado foi carregado."
+porta="$(pg_container postgres:17-alpine psql "$(url_do_restore)" -tAc \
+    "/*conf-porta*/ select has_schema_privilege('anon','public','usage') or has_schema_privilege('authenticated','public','usage')" </dev/null)" \
+  || die "Não consegui conferir se o acesso ao banco fechou: nenhum dado foi carregado."
+[ "$porta" = f ] \
+  || die "O schema public continua aberto a visitantes depois do fecho (a conexão do .env não tem poder para retirar esse acesso): nenhum dado foi carregado."
 rc_restore=0
 gunzip -c "$DUMP" | pg_container -i postgres:17-alpine psql "$(url_do_restore)" 2>&1 \
   | tee "$psql_log" || rc_restore=$?
@@ -432,6 +456,40 @@ fi
 # Falha aqui NÃO para o script na hora: o banco já tem os dados e este script
 # não roda de novo por cima dele, então parar deixaria as sessões e os anexos
 # sem caminho de volta. O erro fica guardado e o script sai com ele no fim.
+# Older backups carry no permissions, so what the operator created by hand in
+# `public` (the names the baseline never declares) was born with the fence's
+# broad grants: take anon and the session off it and say which objects. The same
+# statement gives PUBLIC back the USAGE a new database has (the fence took it).
+fechar_o_que_o_produto_nao_declara() {
+  local nomes
+  nomes="$(grep -oiE 'create (or replace )?(function|table|view|materialized view|sequence)( if not exists)? +("?public"?\.)?"?[a-z_][a-z0-9_]*' \
+      "$PROJECT_DIR/supabase/baseline.sql" | sed -E 's/.*[ ."]//' | tr 'A-Z' 'a-z' | LC_ALL=C sort -u | tr '\n' ' ')" || nomes=""
+  pg_container postgres:17-alpine psql "$(url_do_restore)" -q -v ON_ERROR_STOP=1 -c "/*sobras*/
+    do \$sobras\$
+    declare o record; nomes text[] := string_to_array('$nomes', ' ');
+    begin
+      for o in select p.oid::regprocedure::text as nome from pg_proc p
+                where p.pronamespace = 'public'::regnamespace and p.prokind <> 'a' and not (p.proname = any(nomes))
+                  and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+      loop
+        execute format('revoke all on routine %s from public, anon, authenticated', o.nome);
+        raise warning 'não é do produto, fechado a anónimos e à sessão: %', o.nome;
+      end loop;
+      for o in select c.oid::regclass::text as nome, c.relkind from pg_class c
+                where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p','v','m','f','S')
+                  and not (c.relname = any(nomes))
+                  and not exists (select 1 from pg_depend d left join pg_class dono on dono.oid = d.refobjid
+                                   where d.classid = 'pg_class'::regclass and d.objid = c.oid
+                                     and (d.deptype = 'e' or (c.relkind = 'S' and d.deptype in ('a','i') and dono.relname = any(nomes))))
+      loop
+        execute format('revoke all on %s %s from public, anon, authenticated',
+                       case when o.relkind = 'S' then 'sequence' else 'table' end, o.nome);
+        raise warning 'não é do produto, fechado a anónimos e à sessão: %', o.nome;
+      end loop;
+      grant usage on schema public to public;
+    end \$sobras\$" </dev/null
+}
+
 step "Reaplicando as regras de acesso do banco (leva alguns minutos)"
 dados_ok=1
 motivo=""
@@ -446,6 +504,8 @@ elif ! reaplicar_baseline "$PROJECT_DIR/supabase/baseline.sql" "$PROJECT_DIR/.ar
   listar_erros_do_banco "$BASELINE_INESPERADO" 20 "    "
   relatar_modulos_suspensos </dev/null || true
   motivo="o baseline não foi aplicado por inteiro (log: .arcanex-banco.log)"
+elif [ "$FECHO" = "$KIT_DIR/_fecho-do-restauro-antigo.sql" ] && ! fechar_o_que_o_produto_nao_declara; then
+  motivo="não consegui fechar os objetos que não são do produto (veja acima)"
 elif ! conferir_regras_de_acesso; then
   listar_erros_do_banco "$BASELINE_INESPERADO" 20 "    "
   motivo="elas não conferem com o que o baseline declara, ou a conferência não rodou (veja acima)"

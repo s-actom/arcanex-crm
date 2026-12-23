@@ -105,7 +105,8 @@ recente**, é porque não havia nada novo pra baixar; está tudo certo.
   - **qualquer outra coisa:** guarde a mensagem e peça ajuda.
   O backup feito antes da atualização **não** volta por cima do banco em uso: o `restore.sh` só
   restaura num banco vazio (ver `selfhost-kit/README.md`). Se precisar voltar o banco ao
-  estado anterior, peça ajuda.
+  estado anterior, peça ajuda. O arquivo do backup já leva as permissões do banco e só abre o
+  acesso nas últimas linhas; ao repor, o `baseline.sql` é sempre reaplicado.
 
 - **`(WAHA atualizado para devlikeapro/waha:latest-2026.11.1: …)`** (ou `noweb-arm-2026.11.1`
   em ARM64): a atualização trocou a versão do WhatsApp por QR Code que o próprio instalador

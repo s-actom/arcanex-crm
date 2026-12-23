@@ -3200,13 +3200,48 @@ conferir_regras_de_acesso() {
   local abertas vez=1
   BASELINE_INESPERADO=""
   until abertas="$(pg_container postgres:17-alpine psql "$(url_do_schema)" -tA -c "/*conf-acesso*/
-      select p.oid::regprocedure
+      select p.oid::regprocedure::text
         from pg_proc p join pg_roles r on r.rolname = 'anon'
        where p.pronamespace = 'public'::regnamespace and p.prosecdef
          and has_function_privilege(r.oid, p.oid, 'execute')
          and (pg_has_role(p.proowner, 'usage') or not exists (
                select 1 from pg_depend d
                 where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e'))
+      union all
+      select 'tabela sem RLS aberta à sessão: ' || c.oid::regclass from pg_class c
+       where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p') and not c.relrowsecurity
+         and (has_any_column_privilege('authenticated', c.oid, 'select, insert, update')
+              or has_table_privilege('authenticated', c.oid, 'delete'))
+         and (pg_has_role(c.relowner, 'usage') or not exists (
+               select 1 from pg_depend d
+                where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e'))
+      -- The minimum-role fence (migration 9802): tables, views, sequences.
+      union all
+      select f.defeito from (
+        select 'anon com privilégio: ' || c.oid::regclass as defeito from pg_class c
+         where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p','v','m','S')
+           and case when c.relkind = 'S' then has_sequence_privilege('anon', c.oid, 'usage, select, update')
+                    else has_table_privilege('anon', c.oid, 'select, insert, update, delete, truncate') end
+        union all
+        select 'sem papel mínimo declarado: ' || c.relname from pg_class c
+         where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p')
+           and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'organization_id' and not a.attisdropped)
+           and (has_any_column_privilege('authenticated', c.oid, 'insert') or has_any_column_privilege('authenticated', c.oid, 'update')
+                or has_table_privilege('authenticated', c.oid, 'delete'))
+           and (not c.relrowsecurity
+                or (select count(*) from pg_policy p where p.polrelid = c.oid and not p.polpermissive
+                      and (p.polname, p.polcmd) in (('papel_minimo_insert','a'),('papel_minimo_update','w'),('papel_minimo_delete','d'))) < 3)
+        union all
+        select 'piso abre ao viewer: ' || p.polrelid::regclass from pg_policy p
+         where p.polname like 'papel\\_minimo\\_%' and pg_get_expr(coalesce(p.polwithcheck, p.polqual), p.polrelid) ~ '''viewer'''
+           and p.polrelid is distinct from to_regclass('public.push_subscriptions')
+        union all
+        select 'extensão aberta à sessão: ' || c.relname from pg_class c
+         where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname like 'm\\_%'
+           and has_table_privilege('authenticated', c.oid, 'select, insert, update, delete')
+      ) f where to_regprocedure('public.fn_aplicar_papel_minimo()') is not null
+      union all
+      select '#sem-cerca' where to_regprocedure('public.fn_aplicar_papel_minimo()') is null
        order by 1" </dev/null)"; do
     if [ "$vez" -ge "${BASELINE_TENTATIVAS:-3}" ]; then
       BASELINE_INESPERADO="a conferência das regras de acesso do banco não rodou (veja o motivo acima)"
@@ -3215,6 +3250,10 @@ conferir_regras_de_acesso() {
     sleep "$((${BASELINE_ESPERA_S:-10} * vez))"
     vez=$((vez + 1))
   done
+  if grep -qx '#sem-cerca' <<<"$abertas"; then
+    c_ylw "• a conferência do papel mínimo por tabela não se aplica: este banco ainda não tem essas regras."
+    abertas="$(grep -vx '#sem-cerca' <<<"$abertas" || true)"
+  fi
   [ -n "$abertas" ] || return 0
   BASELINE_INESPERADO="$(printf '%s\n' "$abertas" | sed 's/^/acesso diferente do que o baseline declara: /')"
   return 1

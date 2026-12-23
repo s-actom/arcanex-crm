@@ -2138,6 +2138,7 @@ montar_vps() {
   # de qualquer mensagem — e todo cenario reporta "o update.sh nao chegou ao
   # banco / ao fim / ao up -d", que le como defeito do produto e e cenario faltando.
   cp install.sh update.sh backup.sh _common.sh _manifestos.sh _i18n.sh marca-emails.sh manutencao.sh "$raiz/"
+  cp _fecho-do-restauro.sql "$raiz/"
   cp -R manutencao "$raiz/"
   : > "$VPS_PROJ/docker-compose.prod.yml"
   cat > "$raiz/bin/docker"
@@ -2156,7 +2157,10 @@ if [ "${1:-}" = buildx ] && [ "${2:-}" = imagetools ] && [ "${3:-}" = inspect ];
   esac
   exit 0
 fi
-exec "$(dirname "$0")/docker-inner" "$@"
+"$(dirname "$0")/docker-inner" "$@"; rc=$?
+# backup.sh refuses a dump whose permissions would not reopen the database (V02).
+case " $* " in *" pg_dump "*) printf '%s\n' '-- Name: SCHEMA public; Type: ACL; Schema: -; Owner: -' 'GRANT USAGE ON SCHEMA public TO authenticated;' ;; esac
+exit "$rc"
 STUBOCI
   chmod +x "$raiz/bin/docker-inner"
   # Só o v_supabase_url exige resposta online (000 reprova, e quem responde tem

@@ -73,7 +73,8 @@ case " $* " in
       # restore que entrou mesmo, e a conferência fecha.
       *"/*conf-tabelas*/"*) printf 'public.contacts\n' ;;
       *"/*conf-linhas*/"*)  printf 'public.contacts|1\n' ;;
-      *" pg_dump "*) echo "-- dump" ;;
+      *" pg_dump "*) printf '%s\n' '-- Name: SCHEMA public; Type: ACL; Schema: -; Owner: -' 'GRANT USAGE ON SCHEMA public TO authenticated;' ;;
+      *"/*conf-porta*/"*) printf 'f\n' ;;
       *" tar czf - "*)
         # o snapshot sai pela saída padrão; quem grava o arquivo é o host
         [ "${STORAGE_FALHA:-0}" = "1" ] && case " $* " in *volumes/storage*) printf 'cortado'; exit 1;; esac

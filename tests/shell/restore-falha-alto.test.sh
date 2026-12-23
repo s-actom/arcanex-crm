@@ -64,6 +64,9 @@ case " $* " in *" psql "*) ;; *) exit 0 ;; esac
 # falso TEM a tabela do dump com as linhas que o COPY declara — é o restore
 # que entrou mesmo, e a conferência fecha.
 case " $* " in
+  # The fence before the load, its check and the sweep of old backups (V02).
+  *"/*conf-porta*/"*) printf 'f\n'; exit 0 ;;
+  *" -f /fecho.sql "*|*"/*sobras*/"*) exit 0 ;;
   *"/*conf-tabelas*/"*) printf 'public.contacts\n'; exit 0 ;;
   *"/*conf-linhas*/"*)  printf 'public.contacts|1\n'; exit 0 ;;
   # As regras de acesso: extensões, baseline e a conferência (nada a acusar).
@@ -148,9 +151,9 @@ check "sai com rc 0" igual "$RC_VAZIO" 0
 check "imprime '✓ banco restaurado'" contem "$WORK/vazio.txt" "✓ banco restaurado"
 check "o dublê emitiu o erro de schema do dump real" contem "$WORK/vazio.txt" 'schema "auth" already exists'
 check "o dublê emitiu o erro de extensão do dump real" contem "$WORK/vazio.txt" 'extension "pg_net" is not available'
-check "o psql não recebe ON_ERROR_STOP=1 (sem ela ele segue e sai 0)" nao_contem "$DUBLE_LOG" "ON_ERROR_STOP"
-check "o psql foi chamado 8 vezes (checagem, identidade do banco, restore, 2 da conferência, extensões, baseline, conferência do acesso)" \
-  igual "$(grep -c 'psql' "$DUBLE_LOG")" 8
+check "a CARGA não recebe ON_ERROR_STOP=1 (sem ela ela segue e sai 0)" igual "$(grep -c 'psql postgresql://[^ ]*$' "$DUBLE_LOG")" 1
+check "o psql foi chamado 8 vezes (checagem, identidade do banco, fecho, conferência da porta, restore, 2 da conferência, extensões, baseline, sobras, conferência do acesso)" \
+  igual "$(grep -c 'psql' "$DUBLE_LOG")" 11
 check "a conferência do resultado fechou e nomeia o que foi medido" \
   contem "$WORK/vazio.txt" "1 tabela(s) de public/auth conferidas contra os COPY do dump (1 linha(s))"
 

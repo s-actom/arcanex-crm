@@ -73,6 +73,7 @@ case " \$* " in
     else
       printf '%s\n' '-- dump curto'
     fi
+    printf '%s\n' '-- Name: SCHEMA public; Type: ACL; Schema: -; Owner: -' 'GRANT USAGE ON SCHEMA public TO authenticated;'
     exit 0 ;;
   *" tar czf - "*)
     exec "$REAL_TAR" czf - -C "$PROVA_WAHA" . ;;

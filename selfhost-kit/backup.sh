@@ -8,7 +8,8 @@
 # no egress do Supabase (cota de 5 GB/mês). Confira no dia seguinte em
 # Settings → Usage → Egress, na linha "Shared Pooler". Se ela pesar, rode semanal
 # (0 3 * * 0): o update.sh já faz um backup antes de cada atualização.
-source "$(dirname "$0")/_common.sh"
+KIT_DIR="$(cd "$(dirname "$0")" && pwd)"
+source "$KIT_DIR/_common.sh"
 enter_project
 
 BACKUP_DIR="${BACKUP_DIR:-$PROJECT_DIR/backups}"
@@ -97,14 +98,49 @@ step "Dump do banco → $BACKUP_DIR/db-$ts.sql.gz"
 #   2. o pipe sai com zero mas o arquivo não se lê: `gzip -t` percorre o arquivo
 #      inteiro e confere o CRC. BACKUP QUE NINGUÉM CONSEGUE LER NÃO É BACKUP.
 parcial_db="$BACKUP_DIR/.db-$ts.sql.gz.parcial"
-if ! pg_container postgres:17-alpine pg_dump "$(url_do_schema)" --no-owner --no-privileges \
-     | gzip > "$parcial_db"; then
+
+# The file closes the door on its own and reopens it on its last lines, so ANY way
+# of loading it (restore.sh or by hand) keeps anonymous visitors out, and a load
+# that stops halfway stays closed:
+#   1. the fence (_fecho-do-restauro.sql);
+#   2. the dump, without privileges;
+#   3. the source's own GRANT/REVOKE/default privileges for `public`, with the
+#      `ON SCHEMA public` ones last: pg_dump writes them first, and until the
+#      function REVOKEs run, every function is still open to PUBLIC.
+# Steps are chained with && because `set -e` does not act inside `if !`.
+despejar_banco() {
+  local esquema acl
+  cat "$KIT_DIR/_fecho-do-restauro.sql" &&
+  pg_container postgres:17-alpine pg_dump "$(url_do_schema)" --no-owner --no-privileges &&
+  esquema="$(pg_container postgres:17-alpine pg_dump "$(url_do_schema)" --no-owner --schema-only -n public)" &&
+  # Only ACL sections: a line inside a function body may also start with GRANT.
+  # MAINTAIN does not exist before Postgres 17.
+  acl="$(printf '%s\n' "$esquema" | awk '
+      /^-- (Data for )?Name: .*; Type: / { acl = ($0 ~ /; Type: (DEFAULT )?ACL;/) }
+      acl && /^(GRANT|REVOKE|ALTER DEFAULT PRIVILEGES) /' | sed -E 's/,MAINTAIN//; s/MAINTAIN,//')" &&
+  # A file that closes and cannot reopen is not a backup.
+  grep -qE '^GRANT .*USAGE.* ON SCHEMA public TO .*authenticated' <<<"$acl" &&
+  printf -- '-- arcanex-acl: 1\n' &&
+  # pg_dump only writes what differs from a new database, where PUBLIC has USAGE:
+  # no REVOKE line means the source still had it, and the fence took it away.
+  printf '%s\n' "$acl" | awk '
+      / ON SCHEMA public / { if ($0 ~ /^REVOKE .*USAGE.* FROM PUBLIC;/) revogado = 1; porta = porta $0 "\n"; next }
+      { print }
+      END { if (!revogado) print "GRANT USAGE ON SCHEMA public TO PUBLIC;"; printf "%s", porta }' &&
+  printf -- '-- arcanex-acl: fim\n'
+}
+
+if ! despejar_banco | gzip > "$parcial_db"; then
   rm -f "$parcial_db"
   die "o dump do banco falhou no meio (disco cheio? pg_dump interrompido?) — removi o arquivo incompleto. Sem backup válido, não siga com atualização."
 fi
 if ! gzip -t "$parcial_db" 2>/dev/null; then
   rm -f "$parcial_db"
   die "o dump do banco saiu corrompido (gzip -t reprovou) — removi o arquivo para ninguém confiar nele. Sem backup válido, não siga com atualização."
+fi
+if [ "$(gunzip -c "$parcial_db" | tail -n 1)" != '-- arcanex-acl: fim' ]; then
+  rm -f "$parcial_db"
+  die "o dump do banco não chegou ao fim (faltam as permissões) — removi o arquivo incompleto. Sem backup válido, não siga com atualização."
 fi
 mv "$parcial_db" "$BACKUP_DIR/db-$ts.sql.gz"
 c_grn "✓ banco: $(du -h "$BACKUP_DIR/db-$ts.sql.gz" | awk '{print $1}') (conferido)"

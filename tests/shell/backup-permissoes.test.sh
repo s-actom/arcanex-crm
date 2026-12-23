@@ -48,7 +48,7 @@ cat > "$WORK/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 set -uo pipefail
 case " $* " in *" run "*) ;; *) exit 0 ;; esac          # compose ps/inspect: nada a dizer
-case " $* " in *" pg_dump "*) echo "-- dump"; exit 0 ;; esac
+case " $* " in *" pg_dump "*) printf '%s\n' '-- Name: SCHEMA public; Type: ACL; Schema: -; Owner: -' 'GRANT USAGE ON SCHEMA public TO authenticated;'; exit 0 ;; esac
 shift                                                     # "run"
 declare -A monta=()
 while [ $# -gt 0 ]; do

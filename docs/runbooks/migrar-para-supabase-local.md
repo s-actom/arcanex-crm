@@ -9,7 +9,7 @@ O que este runbook **não** é: instalação nova. Para instalação do zero, o 
 o `install-single-server.sh` ([`.agents/skills/arcanex-instalar/references/supabase-local.md`](../../.agents/skills/arcanex-instalar/references/supabase-local.md)).
 **Não rode o `install-single-server.sh` numa instalação com dados**: ele termina sempre no
 `install.sh --yes`, que grava um dono novo e aplica o schema. Com o schema aplicado, o `restore.sh`
-recusa o backup, porque só restaura em banco vazio (`selfhost-kit/restore.sh:74-98`: conta
+recusa o backup, porque só restaura em banco vazio (`selfhost-kit/restore.sh:86-110`: conta
 as tabelas de `public` e para se houver alguma).
 
 Não existe script que faça esta migração: os passos abaixo são feitos à mão, com as funções que o
@@ -155,7 +155,7 @@ ls -lt backups/ | head -5
 
 Anote o arquivo `backups/db-<data>.sql.gz` que acabou de sair (e o `waha-<data>.tgz` ao lado, com
 as sessões do WhatsApp). Como a instalação ainda **não** é single-server, este backup **não** leva
-os anexos (`selfhost-kit/backup.sh:132-148`) — eles vêm no passo 1.5.
+os anexos (`selfhost-kit/backup.sh:167-185`) — eles vêm no passo 1.5.
 
 ### 1.5. Baixe os anexos de cada bucket
 
@@ -331,6 +331,13 @@ está**: é ele que abre o que o dump traz cifrado.
 ```bash
 bash selfhost-kit/restore.sh backups/db-<data>.sql.gz
 ```
+
+**Use o `restore.sh`, não o `psql` à mão.** Um backup feito por este kit começa por fechar o
+schema `public` (ninguém chega a tabela nem função) e só o reabre, com as permissões da origem, nas
+últimas linhas: uma carga que pare no meio fica fechada. Um backup **antigo** (sem a primeira linha
+`-- arcanex-fecho: 1`) não faz isso. O `restore.sh` cobre os dois; se, mesmo assim, for preciso
+carregar um backup antigo à mão, o passo que fecha o acesso é **obrigatório e vem antes da carga**
+([`selfhost-kit/README.md`](../../selfhost-kit/README.md#restoring-a-backup)).
 
 Ele confere o arquivo, confere que o banco local está vazio, pede `RESTAURAR` e, ao fim, compara
 tabela a tabela o que o dump declara com o que entrou. O sucesso é a linha

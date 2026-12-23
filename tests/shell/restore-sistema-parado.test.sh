@@ -40,6 +40,8 @@ esac
 case " $* " in
   *"pg_tables"*) echo 0 ;;
   *"/*id-do-banco*/"*) printf '%s\n' "${BANCO_ID-111/postgres}" ;;
+  *"/*conf-porta*/"*) echo f ;;
+  *" -f /fecho.sql "*|*"/*sobras*/"*) ;;
   *"/*conf-tabelas*/"*) echo public.contacts ;;
   *"/*conf-linhas*/"*) echo "public.contacts|${LINHAS:-1}" ;;
   *"/*conf-acesso*/"*) tr '\n' ' ' < "$NO_AR" > "$NO_AR.na-conferencia"; printf '%s' "${ACESSO:-}" ;;

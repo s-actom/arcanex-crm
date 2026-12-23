@@ -182,3 +182,26 @@ tunnel only works with a hosted Supabase project.
 `restore.sh` only restores into an **empty** database. The app, the worker, the scheduler
 and the database API stay stopped while it runs. After loading the data it re-applies
 `baseline.sql`, checks the database access rules and starts the system only when they match.
+
+A backup closes the door on itself: its first statements remove `USAGE` on the `public`
+schema, and the source's `GRANT`/`REVOKE` lines come back at the very end, so a load that
+stops halfway stays closed. `restore.sh` runs that fence on its own first and loads nothing
+if anonymous or signed-in users can still use the schema. A file that does not reach its
+end mark is refused. `baseline.sql` is re-applied in every case.
+
+**Backups taken before this** carry no permissions. `restore.sh` detects them, closes the
+door with `_fecho-do-restauro-antigo.sql` and, after the baseline, removes anonymous and
+signed-in access from objects in `public` that the product does not declare (it lists them;
+grant again what you need). Always prefer `restore.sh`. If you must load an old backup by
+hand, run these from the project folder, in this order, against an empty database:
+
+```bash
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f selfhost-kit/_fecho-do-restauro-antigo.sql   # mandatory, BEFORE the data
+gunzip -c backups/db-<date>.sql.gz | psql "$DB_URL"
+psql "$DB_URL" -f supabase/baseline.sql                                          # mandatory, reopens the door
+psql "$DB_URL" -c 'grant usage on schema public to public'
+# must return no rows:
+psql "$DB_URL" -tAc "select oid::regprocedure from pg_proc where pronamespace = 'public'::regnamespace and prosecdef and has_function_privilege('anon', oid, 'execute')"
+```
+
+By hand, objects you created yourself in `public` stay open to signed-in users: review them.
