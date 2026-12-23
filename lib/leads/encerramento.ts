@@ -21,7 +21,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
-import { ehIA, recusaFechoSemPessoa } from "@/lib/leads/fecho-exige-pessoa";
+import { ehAgenteInterno, recusaFechoSemPessoa } from "@/lib/leads/fecho-exige-pessoa";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -193,7 +193,7 @@ export async function preparaEncerramentoDemanda(
   }
 
   // A funnel transfer closes the origin as an internal move, not as a commercial loss.
-  if (!input.transferenciaDeFunil && ehIA(ctx.actor)) {
+  if (!input.transferenciaDeFunil && ehAgenteInterno(ctx.actor)) {
     await recusaFechoSemPessoa(supabase, {
       organizationId: ctx.organization_id,
       leadId: input.leadId,

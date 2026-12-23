@@ -41,6 +41,19 @@ export function textoDoPedidoDeFecho(
       };
 }
 
+function textoDaCriacaoRecusada(desfecho: Desfecho, etapa: string, idioma: Idioma): { title: string; body: string } {
+  return {
+    title:
+      desfecho === "won"
+        ? traduzir("O assistente quis registrar um negócio já ganho — confirme", idioma)
+        : traduzir("O assistente quis registrar um negócio já perdido — confirme", idioma),
+    body: preencher(
+      traduzir("O assistente tentou criar um negócio direto em {etapa}, que no seu funil encerra o negócio. Só uma pessoa fecha um negócio, então nada foi criado. Abra o cliente: se o desfecho se confirmou, crie o negócio e encerre; se não, não há nada a fazer.", idioma),
+      { etapa },
+    ),
+  };
+}
+
 /**
  * Records the request once per deal and outcome, then refuses. Always throws.
  * The notice is best effort: failing to write it never turns the refusal into a closing.
@@ -50,9 +63,12 @@ export async function recusaFechoSemPessoa(
   input: {
     organizationId: string;
     leadId: string | null;
+    /** A refused creation has no card: the notice points at the customer instead. */
+    contactId?: string | null;
     desfecho: Desfecho;
     etapa: string;
     requestId: string;
+    movidoParaAUltimaAberta?: boolean;
   },
 ): Promise<never> {
   try {
@@ -62,25 +78,35 @@ export async function recusaFechoSemPessoa(
       .eq("id", input.organizationId)
       .maybeSingle();
     const idioma = normalizarIdioma((org as { locale?: string | null } | null)?.locale);
-    const { title, body } = textoDoPedidoDeFecho(input.desfecho, `"${input.etapa}"`, idioma);
-    const aberto = input.leadId
-      ? await supabase
-          .from("agent_inbox_items")
-          .select("id")
-          .eq("organization_id", input.organizationId)
-          .eq("ref_id", input.leadId)
-          .eq("title", title)
-          .eq("status", "open")
-          .limit(1)
-          .maybeSingle()
-      : null;
-    if (!aberto?.data) {
+    const texto = input.leadId === null ? textoDaCriacaoRecusada : textoDoPedidoDeFecho;
+    const pedido = texto(input.desfecho, `"${input.etapa}"`, idioma);
+    const title = pedido.title;
+    const body = input.movidoParaAUltimaAberta
+      ? preencher(
+          traduzir("Um fluxo de acompanhamento, num caminho escolhido pela classificação da IA, ia levar este negócio para {etapa}, que encerra o negócio. Só uma pessoa decide isso: o card foi para a última etapa aberta. Abra o card e encerre se o desfecho se confirmou.", idioma),
+          { etapa: `"${input.etapa}"` },
+        )
+      : pedido.body;
+    const ref = input.leadId
+      ? { ref_kind: "lead", ref_id: input.leadId }
+      : input.contactId
+        ? { ref_kind: "contact", ref_id: input.contactId }
+        : null;
+    let jaAberto = supabase
+      .from("agent_inbox_items")
+      .select("id")
+      .eq("organization_id", input.organizationId)
+      .eq("title", title)
+      .eq("status", "open");
+    if (ref) jaAberto = jaAberto.eq("ref_id", ref.ref_id);
+    const aberto = await jaAberto.limit(1).maybeSingle();
+    if (!aberto.data) {
       const { error } = await supabase.from("agent_inbox_items").insert({
         organization_id: input.organizationId,
         kind: "other",
         title,
         body,
-        ...(input.leadId ? { ref_kind: "lead", ref_id: input.leadId } : {}),
+        ...ref,
       });
       if (error) throw new Error(error.message);
     }
@@ -96,9 +122,16 @@ export async function recusaFechoSemPessoa(
     CODIGO_FECHO_EXIGE_PESSOA,
     undefined,
     input.requestId,
-    "Só uma pessoa fecha um negócio como ganho ou perdido. Nada foi alterado; o pedido ficou na Central para a equipe confirmar. Não diga ao cliente que o negócio foi fechado.",
+    input.leadId === null
+      ? "Só uma pessoa fecha um negócio: não se cria um negócio já numa etapa de ganho ou de perda. Nada foi criado. Crie o negócio numa etapa aberta do funil ou passe a conversa a uma pessoa. Não diga ao cliente que o negócio foi fechado."
+      : "Só uma pessoa fecha um negócio como ganho ou perdido. Nada foi alterado; o pedido ficou na Central para a equipe confirmar. Não diga ao cliente que o negócio foi fechado.",
   );
 }
 
-/** The AI is the actor the handlers can recognise; MCP tools add their own rule (no person behind them). */
-export const ehIA = (actor: Actor): boolean => actor.type === "ai_agent";
+/**
+ * The house agent, the only actor that may not close. A token marked `actor:ai_agent` that arrives
+ * from outside carries its token id and no `agent_id`: an administrator issued it, so it is an
+ * integration like any other.
+ */
+export const ehAgenteInterno = (actor: Actor): boolean =>
+  actor.type === "ai_agent" && (actor.agent_id !== undefined || actor.api_token_id === undefined);

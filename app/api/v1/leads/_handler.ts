@@ -12,7 +12,7 @@ import { logger } from "@/lib/logger";
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { ehIA, fechaONegocio, recusaFechoSemPessoa } from "@/lib/leads/fecho-exige-pessoa";
+import { ehAgenteInterno, fechaONegocio, recusaFechoSemPessoa } from "@/lib/leads/fecho-exige-pessoa";
 import { ApiError } from "@/lib/api/types";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
@@ -677,6 +677,7 @@ export async function recusaCriacaoJaFechada(
   supabase: SB,
   ctx: HandlerCtx,
   stageId: string,
+  contactId: string | null = null,
 ): Promise<void> {
   const { data, error } = await supabase
     .from("crm_stages")
@@ -693,6 +694,7 @@ export async function recusaCriacaoJaFechada(
     await recusaFechoSemPessoa(supabase, {
       organizationId: ctx.organization_id,
       leadId: null,
+      contactId,
       desfecho,
       etapa: etapa.name,
       requestId: ctx.requestId,
@@ -997,8 +999,8 @@ export async function createLeadHandler(
       ctx.organization_id,
       input.contact_id ?? null,
     ));
-  if (ehIA(ctx.actor)) {
-    await recusaCriacaoJaFechada(supabase, ctx, input.stage_id);
+  if (ehAgenteInterno(ctx.actor)) {
+    await recusaCriacaoJaFechada(supabase, ctx, input.stage_id, input.contact_id ?? null);
   }
   await guardServiceEffect();
   const linha = {
@@ -1786,7 +1788,7 @@ export async function moveLeadHandler(
   const mesmaEtapa = stage.id === lead.stage_id;
 
   const desfechoDaEtapa = fechaONegocio(stage);
-  if (!mesmaEtapa && desfechoDaEtapa && ehIA(ctx.actor)) {
+  if (!mesmaEtapa && desfechoDaEtapa && ehAgenteInterno(ctx.actor)) {
     await recusaFechoSemPessoa(supabase, {
       organizationId: ctx.organization_id,
       leadId,

@@ -11,6 +11,7 @@ import { encerraDemanda } from "@/lib/leads/encerramento";
 import { moverLeadParaEtapaDeHandoff } from "@/lib/leads/handoff-stage-move";
 import { crmCreateLead, crmMoveLeadStage } from "@/lib/mcp/tools/leads";
 import { crmCloseDemand } from "@/lib/mcp/tools/retencao";
+import { deriveActor } from "@/lib/mcp/auth";
 
 const ORG = "11000000-0000-4000-8000-000000000001";
 const LEAD = "11000000-0000-4000-8000-000000000002";
@@ -53,7 +54,13 @@ function banco(rows: Record<string, unknown[]> = { crm_leads: [negocio], crm_sta
   };
 }
 
-const ia = { type: "ai_agent" as const, id: "agent-1", role: "ai_operator" };
+const ia = { type: "ai_agent" as const, id: "agent-1", agent_id: "agent-1", role: "ai_operator" };
+// The three identities the MCP server really produces for an outside caller (lib/mcp/auth.ts).
+const externas = [
+  ["integration key", deriveActor(["mcp:read", "mcp:write", "role:agent"], "tok-1")],
+  ["administrator OAuth", deriveActor(["mcp:read", "mcp:write", "role:admin", "aud:mcp"], "tok-2")],
+  ["key marked as AI by an administrator", deriveActor(["mcp:write", "actor:ai_agent", "role:agent"], "tok-3")],
+] as const;
 const ctxHandler = (actor: unknown = ia) => ({ organization_id: ORG, actor: actor as never, requestId: "req-1" });
 const ctxMcp = (cliente: never, actor: unknown) =>
   ({ organizationId: ORG, actor, requestId: "req-1", supabase: cliente }) as never;
@@ -78,37 +85,25 @@ describe("the funnel mirror", () => {
 });
 
 describe("tools and handlers", () => {
-  it.each([
-    ["ai agent", ia],
-    ["MCP token without the AI mark", { type: "api_token", id: "tok-1", role: "agent" }],
-  ])("crm_close_demand does not close (%s)", async (_nome, actor) => {
+  it("crm_close_demand does not close for the house agent", async () => {
     const b = banco();
-    const r = await crmCloseDemand.handler({ lead_id: LEAD, outcome: "won" } as never, ctxMcp(b.cliente, actor));
+    const r = await crmCloseDemand.handler({ lead_id: LEAD, outcome: "won" } as never, ctxMcp(b.cliente, ia));
     expect(r).toMatchObject({ encerrado: false, motivo: "fecho_exige_pessoa" });
     expect(b.negocios()).toEqual([]);
     expect(b.avisos()).toHaveLength(1);
   });
 
-  it("crm_move_lead_stage does not move into a won stage", async () => {
-    const b = banco();
-    await expect(
-      crmMoveLeadStage.handler(
-        { lead_id: LEAD, to_stage_id: GANHO } as never,
-        ctxMcp(b.cliente, { type: "api_token", id: "tok-1", role: "agent" }),
-      ),
-    ).rejects.toMatchObject({ code: "fecho_exige_pessoa" });
-    expect(b.negocios()).toEqual([]);
-  });
-
-  it("crm_create_lead does not create a deal already won", async () => {
-    const b = banco();
-    await expect(
-      crmCreateLead.handler(
-        { pipeline_id: FUNIL, stage_id: GANHO, title: "Venda" } as never,
-        ctxMcp(b.cliente, { type: "api_token", id: "tok-1", role: "agent" }),
-      ),
-    ).rejects.toMatchObject({ code: "fecho_exige_pessoa" });
-    expect(b.negocios()).toEqual([]);
+  it.each(externas)("crm_move_lead_stage and crm_create_lead still close for an %s", async (_nome, actor) => {
+    const movido = banco();
+    await crmMoveLeadStage.handler({ lead_id: LEAD, to_stage_id: GANHO } as never, ctxMcp(movido.cliente, actor));
+    expect(movido.negocios()).not.toEqual([]);
+    const criado = banco();
+    await crmCreateLead.handler(
+      { pipeline_id: FUNIL, stage_id: GANHO, title: "Venda" } as never,
+      ctxMcp(criado.cliente, actor),
+    );
+    expect(criado.negocios()).not.toEqual([]);
+    expect([...movido.avisos(), ...criado.avisos()]).toEqual([]);
   });
 
   it("the move handler refuses the AI on any route", async () => {
@@ -117,6 +112,16 @@ describe("tools and handlers", () => {
       moveLeadHandler(b.cliente, ctxHandler(), LEAD, { to_stage_id: GANHO }),
     ).rejects.toMatchObject({ code: "fecho_exige_pessoa" });
     expect(b.negocios()).toEqual([]);
+  });
+
+  it("a refused creation points at the customer and tells the model what to do instead", async () => {
+    const b = banco({ crm_stages: etapas, contacts: [{ id: "contact-9", organization_id: ORG }] });
+    await expect(
+      createLeadHandler(b.cliente, ctxHandler(), {
+        pipeline_id: FUNIL, stage_id: GANHO, title: "Venda", contact_id: "contact-9",
+      } as never),
+    ).rejects.toMatchObject({ message: expect.stringContaining("etapa aberta") });
+    expect(b.avisos()[0]!.valor).toMatchObject({ ref_kind: "contact", ref_id: "contact-9" });
   });
 
   it("the create handler refuses the AI on any route", async () => {
