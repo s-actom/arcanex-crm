@@ -23,6 +23,9 @@ import { GET as metricsDaSatisfacao } from "@/app/api/v1/metrics/satisfacao/rout
 vi.mock("@/app/api/v1/messages/_handler", () => ({ sendMessageHandler: vi.fn() }));
 // A janela de envio do número (`channel_knobs`) é DUBLÊ: a régua real lê o
 // relógio e o fuso, e um teste que depende da hora real reprova de madrugada.
+// The daily cap has its own tests (tests/unit/teto-diario-agendada-e-pesquisa.test.ts).
+vi.mock("@/lib/automation/throttle", () => ({ checkDailyLimit: async () => ({ allowed: true }) }));
+vi.mock("@/lib/agent-engine/pacing/ledger-supabase", () => ({ registrarEnvioNoLedger: async () => {} }));
 vi.mock("@/lib/automation/janela-do-canal", () => ({ adiarAteAJanelaAbrir: vi.fn() }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));

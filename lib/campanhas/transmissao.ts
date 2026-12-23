@@ -82,6 +82,7 @@
  * Nunca lança para o cron por falha do provedor: limite de velocidade espera a
  * próxima rodada; o resto pausa a campanha com a frase.
  */
+import { contatosEmDuvida } from "@/lib/opt-out/revisao";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
@@ -575,11 +576,23 @@ async function revalidar(
     semVeto.map((c) => c.contactId),
   );
 
+  // A broadcast is one shot: a contact waiting for a person to judge a possible opt-out
+  // is left out of it, not queued.
+  const emDuvida = await contatosEmDuvida(
+    admin,
+    campanha.organization_id,
+    semVeto.map((c) => c.contactId),
+  );
+
   const porMotivo = new Map<string, string[]>();
   const prontos: Pronto[] = [];
   for (const c of candidatos) {
     const motivo = c.motivo ??
-      (suprimidos.has(hashDoEndereco(c.endereco)) || contatosSuprimidos.has(c.contactId) ? "suprimido" : null);
+      (suprimidos.has(hashDoEndereco(c.endereco)) ||
+      contatosSuprimidos.has(c.contactId) ||
+      emDuvida.has(c.contactId)
+        ? "suprimido"
+        : null);
     if (motivo === null) {
       prontos.push({ id: c.id, telefone: c.telefone, valores: c.valores });
       continue;

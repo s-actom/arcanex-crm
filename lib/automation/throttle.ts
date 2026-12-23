@@ -45,12 +45,16 @@ export async function checkDailyLimit(
   organizationId: string,
   channelSessionId: string,
 ): Promise<ThrottleVerdict> {
-  const { data: session } = await admin
+  const { data: session, error } = await admin
     .from("channel_sessions")
     .select("provider, daily_message_limit")
     .eq("id", channelSessionId)
     .eq("organization_id", organizationId)
     .maybeSingle();
+  // Without the number's limit nothing automated goes out; ask again soon.
+  if (error) {
+    return { allowed: false, retry_at: new Date(Date.now() + 300_000).toISOString(), reason: "daily_limit" };
+  }
   const linha = session as { provider?: string; daily_message_limit?: number | null } | null;
   if (!canalTemRiscoDeBanimento(linha?.provider)) return { allowed: true };
 

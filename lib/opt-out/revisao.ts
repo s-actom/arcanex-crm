@@ -10,12 +10,12 @@ import { idiomaDoTexto } from "@/lib/i18n/idiomas";
 
 export const REF_DA_DUVIDA_DE_SAIDA = "opt_out_review";
 
-/** Is there an open doubt on any conversation of this contact? Unreadable state throws. */
-export async function temDuvidaDeSaidaAberta(
+/** Which of these contacts have an open doubt. Unreadable state throws. */
+export async function contatosEmDuvida(
   admin: SupabaseClient,
   organizationId: string,
-  contactId: string,
-): Promise<boolean> {
+  contactIds: readonly string[],
+): Promise<Set<string>> {
   const { data: abertos, error } = await admin
     .from("agent_inbox_items")
     .select("ref_id")
@@ -26,16 +26,25 @@ export async function temDuvidaDeSaidaAberta(
   const conversas = ((abertos ?? []) as Array<{ ref_id: string | null }>)
     .map((a) => a.ref_id)
     .filter((id): id is string => Boolean(id));
-  if (conversas.length === 0) return false;
+  if (conversas.length === 0 || contactIds.length === 0) return new Set();
   const { data, error: erroDaConversa } = await admin
     .from("conversations")
-    .select("id")
+    .select("contact_id")
     .eq("organization_id", organizationId)
-    .eq("contact_id", contactId)
-    .in("id", conversas)
-    .limit(1);
+    .in("id", conversas);
   if (erroDaConversa) throw new Error(`opt_out_review_unreadable: ${erroDaConversa.message}`);
-  return (data ?? []).length > 0;
+  const pedidos = new Set(contactIds);
+  return new Set(
+    ((data ?? []) as Array<{ contact_id: string }>).map((c) => c.contact_id).filter((id) => pedidos.has(id)),
+  );
+}
+
+export async function temDuvidaDeSaidaAberta(
+  admin: SupabaseClient,
+  organizationId: string,
+  contactId: string,
+): Promise<boolean> {
+  return (await contatosEmDuvida(admin, organizationId, [contactId])).has(contactId);
 }
 
 export async function abrirDuvidaDeSaida(

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 
-import { abrirDuvidaDeSaida, temDuvidaDeSaidaAberta } from "@/lib/opt-out/revisao";
+import { abrirDuvidaDeSaida, contatosEmDuvida, temDuvidaDeSaidaAberta } from "@/lib/opt-out/revisao";
 
 /** A doubt is an open notice on a conversation; it holds sends until a person resolves it. */
 function banco() {
@@ -39,6 +39,7 @@ describe("possible opt-out waiting for a person", () => {
     expect(avisos).toHaveLength(1);
     expect(await temDuvidaDeSaidaAberta(admin, "org", "ana")).toBe(true);
     expect(await temDuvidaDeSaidaAberta(admin, "org", "rui")).toBe(false);
+    expect([...(await contatosEmDuvida(admin, "org", ["ana", "rui"]))]).toEqual(["ana"]);
     avisos[0]!.status = "resolved";
     expect(await temDuvidaDeSaidaAberta(admin, "org", "ana")).toBe(false);
   });
