@@ -38,8 +38,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
-import { decidePacing } from "@/lib/agent-engine/pacing/engine";
+import { dayStartInTz, decidePacing, tetoDoDia } from "@/lib/agent-engine/pacing/engine";
 import { loadChannelKnobs, loadPacingState, recordSend } from "@/lib/agent-engine/pacing/store";
+import { confirmarNoLote, devolverLote, reservarVaga } from "@/lib/agent-engine/pacing/vaga";
 import { beginServiceAtOrigin } from "@/lib/atendimento/origem";
 import { canalTemRiscoDeBanimento } from "@/lib/channels/capabilities";
 import {
@@ -731,6 +732,7 @@ async function rodarUmaCampanha(
   // ─── O RODÍZIO: qual número fala com esta pessoa ───
   const disponiveis: NumeroDisponivel[] = [];
   const knobsPorNumero = new Map<string, Awaited<ReturnType<typeof loadChannelKnobs>>>();
+  const tetoPorNumero = new Map<string, number>();
   for (const sessionId of numeros) {
     const k =
       sessionId === campanha.channel_session_id
@@ -777,6 +779,10 @@ async function rodarUmaCampanha(
       // ritmo próprio da campanha (intervalo, janela, tetos) continua valendo.
       banRisk: canalTemRiscoDeBanimento(linha.provider),
     });
+    const teto = canalTemRiscoDeBanimento(linha.provider)
+      ? tetoDoDia(agora, k.knobs.warmupDailyCaps, k.numberActivatedAt, linha.daily_message_limit ?? null)
+      : null;
+    if (teto !== null) tetoPorNumero.set(sessionId, teto);
     disponiveis.push({
       sessionId,
       folgaDoDia:
@@ -869,7 +875,34 @@ async function rodarUmaCampanha(
         midia: midia && midia.ok ? { tipo: midia.tipo, mime: midia.mime, url: midia.url } : null,
       });
 
+  // ─── The number's slot, counted and taken in one step, one per balloon ───
+  const teto = tetoPorNumero.get(sessionEscolhida) ?? null;
+  const lote = `campaign:${alvo.id}:${messageId}`;
+  let vaga = false;
+  let saidos = 0;
+
   try {
+    if (teto !== null) {
+      const tomada = await reservarVaga(pool, {
+        organizationId: campanha.organization_id,
+        channelSessionId: sessionEscolhida,
+        desde: dayStartInTz(agora, knobs.timezone),
+        teto,
+        quantas: baloesPrevistos,
+        lote,
+        soAbordagem: knobs.tetoSoAbordagem === true,
+      });
+      // Another sender took the last slot meanwhile: back to the queue, not a failure.
+      if (tomada === null) {
+        await admin
+          .from("campaign_recipients")
+          .update({ status: "pending", sending_at: null })
+          .eq("id", alvo.id)
+          .eq("status", "sending");
+        return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "canal:sem_numero_livre" };
+      }
+      vaga = tomada !== undefined;
+    }
     const boundary = await beginServiceAtOrigin(
       admin,
       campanha.organization_id,
@@ -921,13 +954,12 @@ async function rodarUmaCampanha(
       // `agora` da rodada deixava o destinatário seguinte sair a menos de
       // `throttleMs` do último balão (medido na prova de tela: 941 ms). O 1º
       // balão segue com `agora`, como o envio único de antes.
-      registrar: (i) =>
-        recordSend(
-          pool,
-          campanha.organization_id,
-          sessionEscolhida,
-          i === 0 ? agora : new Date(agora.getTime() + (Date.now() - relogioDosBaloes)),
-        ),
+      registrar: async (i) => {
+        const quando = i === 0 ? agora : new Date(agora.getTime() + (Date.now() - relogioDosBaloes));
+        if (!vaga) return recordSend(pool, campanha.organization_id, sessionEscolhida, quando);
+        saidos = i + 1;
+        await confirmarNoLote(pool, campanha.organization_id, lote, i + 1, quando);
+      },
       // Pausa curta e fixa no ritmo anti-ban do número, nunca o intervalo da
       // campanha: este laço é dividido por todas as campanhas da instalação.
       esperar: () => new Promise((ok) => setTimeout(ok, pausaEntreBaloes(knobs))),
@@ -938,6 +970,8 @@ async function rodarUmaCampanha(
     // do primeiro que falhou (ou o do último, se todos saíram).
     const status = mensagem.status;
     const falhou = status === "failed";
+    // A balloon that failed did not use its slot.
+    if (falhou) saidos = indiceDoDesfecho;
     const erro = mensagem;
     const codigoDaFalha = falhou ? codigoDaPlataforma(erro.error_code, erro.error_message) : null;
 
@@ -1009,6 +1043,15 @@ async function rodarUmaCampanha(
       detalhe: await registrarExcecaoDoEnvio(admin, alvo.id, err),
       numero: sessionEscolhida,
     };
+  } finally {
+    if (vaga) {
+      await devolverLote(pool, campanha.organization_id, lote, saidos + 1, baloesPrevistos).catch((err: unknown) => {
+        logger.warn("[campanhas] vaga do número não devolvida", {
+          campanha: campanha.id,
+          causa: err instanceof Error ? err.message : String(err),
+        });
+      });
+    }
   }
 }
 

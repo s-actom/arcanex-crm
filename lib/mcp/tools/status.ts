@@ -24,6 +24,7 @@ import { z } from "zod";
 import { publicarStatusDoWhatsapp } from "@/lib/channels/publicacao-de-status";
 import {
   depsDoRitmo,
+  devolverEnvioPorToken,
   registrarEnvioPorToken,
   segurarEnvioPorToken,
   type EnvioSegurado,
@@ -94,6 +95,7 @@ export const crmPublishWhatsappStatus: McpToolDefinition<typeof inputShape> = {
           });
         },
         registrar: () => registrarEnvioPorToken(ritmo, ctx.organizationId, segurado, "sent"),
+        devolver: () => devolverEnvioPorToken(ritmo, ctx.organizationId, segurado),
       },
     });
 

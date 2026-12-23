@@ -29,6 +29,14 @@ const mundo = vi.hoisted(() => ({
 
 vi.mock("@/lib/logger", () => ({ logger: { info: () => undefined, warn: () => undefined, error: () => undefined } }));
 vi.mock("@/lib/agent-engine/db/request-pool", () => ({ getRequestPool: () => ({}) }));
+// The number's slot lives in the database; these fakes have none, so nothing is taken here.
+// The cap across senders is proven in `tests/unit/teto-do-numero-nos-quatro-caminhos.test.ts`.
+vi.mock("@/lib/agent-engine/pacing/vaga", () => ({
+  reservarVaga: async () => undefined,
+  devolverVaga: async () => {},
+  devolverLote: async () => {},
+  confirmarNoLote: async () => {},
+}));
 vi.mock("@/lib/agent-engine/pacing/store", () => ({
   loadChannelKnobs: async () => ({
     knobs: { ...PACING_DEFAULTS, windowStartHour: 0, windowEndHour: 24, allowSunday: true, timezone: "America/Asuncion" },

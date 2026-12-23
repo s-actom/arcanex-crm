@@ -22,12 +22,12 @@
  * A janela de horário (7h-22h) também fica de fora: integração legítima manda
  * confirmação de pedido às 23h, e represá-la até as 7h quebraria o caso de uso.
  *
- * ## Limite conhecido
+ * ## The daily cap
  *
- * Não há lock por número (o agente usa `pg_advisory_xact_lock`, que o PostgREST
- * não oferece). Duas chamadas CONCORRENTES leem o mesmo ledger e passam juntas.
- * O que segura a rajada paralela é o teto de chamadas por token (REST: nesta
- * rota; MCP: `lib/mcp/rate-limit.ts`), não este freio.
+ * The slot is counted and taken in one database step (`fn_reservar_envio`), so calls
+ * running at the same time cannot pass the cap together; a send that did not leave gives it
+ * back. Spacing still reads before it waits: parallel calls are limited by the token's rate
+ * limit, not by this.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -55,6 +55,8 @@ export interface DepsDoRitmo {
   lerCanalDaSessao?(organizationId: string, channelSessionId: string): Promise<CanalDaConversa | null>;
   pacing: {
     decide(organizationId: string, channelSessionId: string, agora: Date): Promise<DecisaoDeEspacamento>;
+    reservar(organizationId: string, channelSessionId: string, agora: Date): Promise<{ reservaId?: string; cheioAte?: Date }>;
+    devolver(organizationId: string, reservaId: string): Promise<void>;
     registraEnvio(organizationId: string, channelSessionId: string, quando: Date): Promise<void>;
   };
   sleep(ms: number): Promise<void>;
@@ -67,7 +69,7 @@ export type EntradaDoFreio =
   | { organizationId: string; channelSessionId: string; requestId: string };
 
 /** O que `segurarEnvioPorToken` devolve e `registrarEnvioPorToken` consome. */
-export type EnvioSegurado = { channelSessionId: string } | null;
+export type EnvioSegurado = { channelSessionId: string; reservaId?: string } | null;
 
 function temRiscoDeBan(provider: string | null): boolean {
   try {
@@ -98,39 +100,55 @@ export async function segurarEnvioPorToken(
   if (!canal || !temRiscoDeBan(canal.provider)) return null;
 
   const agora = deps.agora();
+  const recusar = (motivo: "espacamento" | "teto_diario", ate: Date): never => {
+    const retryAfterSeconds = Math.max(1, Math.ceil((ate.getTime() - agora.getTime()) / 1000));
+    const liberaEm = ate.toISOString();
+    // O valor vai no texto, não só em `details`: o servidor MCP devolve ao cliente apenas a
+    // mensagem do erro (lib/mcp/server.ts), e um modelo sem o horário não sabe quando voltar.
+    throw new ApiError(
+      429,
+      "rate_limited",
+      { motivo, libera_em: liberaEm, retry_after_seconds: retryAfterSeconds },
+      entrada.requestId,
+      motivo === "teto_diario"
+        ? `Este número atingiu o limite de envios de hoje. Tente de novo depois de ${liberaEm} (em ${retryAfterSeconds}s).`
+        : `Envios rápidos demais para este número. Tente de novo em ${retryAfterSeconds}s.`,
+    );
+  };
+
   const decisao = await deps.pacing.decide(entrada.organizationId, canal.channelSessionId, agora);
-  if (decisao.liberado) return { channelSessionId: canal.channelSessionId };
-
-  const esperaMs = Math.max(0, decisao.liberaEm.getTime() - agora.getTime());
-  if (decisao.motivo === "espacamento" && esperaMs <= ESPERA_MAXIMA_MS) {
+  if (!decisao.liberado) {
+    const esperaMs = Math.max(0, decisao.liberaEm.getTime() - agora.getTime());
+    if (decisao.motivo !== "espacamento" || esperaMs > ESPERA_MAXIMA_MS) recusar(decisao.motivo, decisao.liberaEm);
     await deps.sleep(esperaMs);
-    return { channelSessionId: canal.channelSessionId };
   }
-
-  const retryAfterSeconds = Math.max(1, Math.ceil(esperaMs / 1000));
-  const liberaEm = decisao.liberaEm.toISOString();
-  // O valor vai no texto, não só em `details`: o servidor MCP devolve ao cliente apenas a
-  // mensagem do erro (lib/mcp/server.ts), e um modelo sem o horário não sabe quando voltar.
-  throw new ApiError(
-    429,
-    "rate_limited",
-    { motivo: decisao.motivo, libera_em: liberaEm, retry_after_seconds: retryAfterSeconds },
-    entrada.requestId,
-    decisao.motivo === "teto_diario"
-      ? `Este número atingiu o limite de envios de hoje. Tente de novo depois de ${liberaEm} (em ${retryAfterSeconds}s).`
-      : `Envios rápidos demais para este número. Tente de novo em ${retryAfterSeconds}s.`,
-  );
+  const vaga = await deps.pacing.reservar(entrada.organizationId, canal.channelSessionId, deps.agora());
+  if (vaga.cheioAte) recusar("teto_diario", vaga.cheioAte);
+  return { channelSessionId: canal.channelSessionId, ...(vaga.reservaId ? { reservaId: vaga.reservaId } : {}) };
 }
 
-/** Conta no `pacing_ledger` o envio que passou pelo freio e não falhou. Nunca lança. */
+/** A send that did not leave gives its slot back. */
+export async function devolverEnvioPorToken(
+  deps: Pick<DepsDoRitmo, "pacing">,
+  organizationId: string,
+  segurado: EnvioSegurado,
+): Promise<void> {
+  if (segurado?.reservaId) await deps.pacing.devolver(organizationId, segurado.reservaId);
+}
+
+/**
+ * Conta no `pacing_ledger` o envio que passou pelo freio e não falhou. Nunca lança.
+ * A taken slot already is that count.
+ */
 export async function registrarEnvioPorToken(
   deps: Pick<DepsDoRitmo, "pacing" | "agora">,
   organizationId: string,
   segurado: EnvioSegurado,
   status: string,
 ): Promise<void> {
-  if (!segurado || status === "failed") return;
-  await deps.pacing.registraEnvio(organizationId, segurado.channelSessionId, deps.agora());
+  if (!segurado) return;
+  if (status === "failed") return devolverEnvioPorToken(deps, organizationId, segurado);
+  if (!segurado.reservaId) await deps.pacing.registraEnvio(organizationId, segurado.channelSessionId, deps.agora());
 }
 
 /** As dependências reais. `admin` é service role: toda leitura filtra `organization_id`. */

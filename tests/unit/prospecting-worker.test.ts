@@ -48,6 +48,7 @@ vi.mock("@/lib/agent-engine/pacing/store", () => ({
   recordSend: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@/lib/agent-engine/pacing/engine", () => ({
+  tetoDoDia: () => null, // no cap here: the send is recorded as before
   janelaDeEnvioAberta: mocks.open,
   // A prospecção lê o portão próprio (dias + horas, 0642) — o genérico não é
   // mais chamado neste worker. Sem estas duas chaves o import morre e TODOS os

@@ -47,10 +47,40 @@ describe("fn_reservar_envio", () => {
     expect(rows[0]!.n).toBe(5);
   });
 
+  it("takes a whole list or nothing, and a repeat of the same lot adds nothing", async () => {
+    const take = async (quantas: number, lote: string) =>
+      (
+        await pool.query<{ id: string | null }>(
+          `select fn_reservar_envio($1, $2, date_trunc('day', now()), 10, $3, $4) as id`,
+          [org, session, quantas, lote],
+        )
+      ).rows[0]!.id;
+    expect(await take(6, "list-a")).toBeNull(); // 5 taken above, 10 is the cap
+    expect(await take(5, "list-a")).not.toBeNull();
+    expect(await take(5, "list-a")).not.toBeNull();
+    expect(await take(1, "list-b")).toBeNull();
+    const { rows } = await pool.query<{ n: number }>(
+      `select count(*)::int as n from pacing_ledger where channel_session_id = $1`,
+      [session],
+    );
+    expect(rows[0]!.n).toBe(10);
+  });
+
+  it("counts only first approaches when the cap of the number does", async () => {
+    await pool.query(`update pacing_ledger set abordagem = false where channel_session_id = $1`, [session]);
+    const { rows } = await pool.query<{ so: string | null; todos: string | null }>(
+      `select fn_reservar_envio($1, $2, date_trunc('day', now()), 10, 1, null, true) as so,
+              fn_reservar_envio($1, $2, date_trunc('day', now()), 10) as todos`,
+      [org, session],
+    );
+    expect(rows[0]!.so).not.toBeNull();
+    expect(rows[0]!.todos).toBeNull();
+  });
+
   it("is not callable by a signed-in user or anonymously", async () => {
     const { rows } = await pool.query<{ anon: boolean; auth: boolean }>(
-      `select has_function_privilege('anon', 'fn_reservar_envio(uuid,uuid,timestamptz,integer)', 'execute') as anon,
-              has_function_privilege('authenticated', 'fn_reservar_envio(uuid,uuid,timestamptz,integer)', 'execute') as auth`,
+      `select has_function_privilege('anon', 'fn_reservar_envio(uuid,uuid,timestamptz,integer,integer,text,boolean)', 'execute') as anon,
+              has_function_privilege('authenticated', 'fn_reservar_envio(uuid,uuid,timestamptz,integer,integer,text,boolean)', 'execute') as auth`,
     );
     expect(rows[0]).toEqual({ anon: false, auth: false });
   });

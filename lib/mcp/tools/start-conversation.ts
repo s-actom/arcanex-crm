@@ -39,7 +39,7 @@ import { openSharedContactConversation } from "@/lib/messaging/open-shared-conta
 import { encontrarContatoPorTelefone } from "@/lib/channels/contato-por-telefone";
 import { telefoneWhatsappSchema } from "@/lib/schemas/contacts";
 import { mediaMimeSchema, sendMessageSchema } from "@/lib/schemas/messaging";
-import { depsDoRitmo, registrarEnvioPorToken, segurarEnvioPorToken } from "@/lib/messaging/ritmo-do-envio-por-token";
+import { depsDoRitmo, devolverEnvioPorToken, registrarEnvioPorToken, segurarEnvioPorToken } from "@/lib/messaging/ritmo-do-envio-por-token";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { enviarComChave } from "../idempotencia-da-ferramenta";
 import type { McpToolDefinition } from "../types";
@@ -176,7 +176,10 @@ export const crmStartConversationAndSend: McpToolDefinition<typeof inputShape> =
             requestId: ctx.requestId,
           },
           parsed,
-        );
+        ).catch(async (err: unknown) => {
+          await devolverEnvioPorToken(ritmo, ctx.organizationId, segurado);
+          throw err;
+        });
         await registrarEnvioPorToken(ritmo, ctx.organizationId, segurado, message.status);
 
         return {

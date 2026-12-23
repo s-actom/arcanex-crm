@@ -45,12 +45,14 @@ import { assertMeetingDeliveryPg, type MeetingDeliveryContext } from '@/lib/agen
  * gargalo, o upgrade é reservar o slot antes do POST e reconciliar no watchdog.
  */
 import type pg from 'pg';
+import { canalTemRiscoDeBanimento } from '@/lib/channels/capabilities';
 import type { ChannelSendResult } from '../channel-adapter';
 
 import type { Logger } from '../obs/logger';
 import { emitVetoActivity } from '@/lib/leads/veto-activity';
 import type { Queryable } from '../queue/queue';
-import { decidePacing } from '../pacing/engine';
+import { dayStartInTz, decidePacing, tetoDoDia } from '../pacing/engine';
+import { devolverVaga, reservarVaga } from '../pacing/vaga';
 import type { PacingState } from '../pacing/engine';
 import type { PacingKnobs } from '../pacing/defaults';
 import { loadChannelKnobs, loadPacingState, recordSend } from '../pacing/store';
@@ -2012,7 +2014,21 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
     args.conferirAfirmacoes ? args.conferirAfirmacoes(bodyDoModelo) : null,
   ]);
 
-  const client = await args.pool.connect();
+  // The number's slot: taken before the connection and the number's lock, in its own
+  // statement, so it is committed at once and no sender ever waits for one lock holding the other.
+  const { vaga, teto: tetoDaVaga } = await reservarVagaDoNumero(args);
+  let vagaGasta = false;
+  const devolverASobra = async () => {
+    // Vetoed or failed: the rollback kept the slot, and nothing left.
+    if (!vaga || vagaGasta) return;
+    await devolverVaga(args.pool, args.tenantId, vaga).catch((err: unknown) => {
+      args.log.warn('vaga do número não devolvida', { error: err instanceof Error ? err.name : 'unknown' });
+    });
+  };
+  const client = await args.pool.connect().catch(async (err: unknown) => {
+    await devolverASobra();
+    throw err;
+  });
   // #2506: consulta que estoura o query_timeout rejeita sem destruir o socket
   // (pg 8.23). Liberar com release() sem erro devolve um cliente com a transação
   // antiga aberta, e o pool o reempresta nela — o envio seguinte rodaria dentro
@@ -2079,11 +2095,19 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
       args.channelSessionId,
       args.log,
     );
+    // Inside this transaction only: others still see the slot taken; here it must not count
+    // twice, nor look like the last message sent. Commit swaps it for the send's record.
+    if (vaga) await devolverVaga(client, args.tenantId, vaga);
     const pacingState = await loadPacingState(client, args.tenantId, args.channelSessionId, {
       now: args.now,
       timezone: pacingCfg.knobs.timezone,
       numberActivatedAt: pacingCfg.numberActivatedAt,
     });
+    // No slot left: the gate must say so even if one was given back meanwhile.
+    if (vaga === null && tetoDaVaga !== null) {
+      pacingState.sentToday = Math.max(pacingState.sentToday, tetoDaVaga);
+      pacingState.abordagensToday = Math.max(pacingState.abordagensToday ?? 0, tetoDaVaga);
+    }
     const spinningKnobs = await loadSpinningKnobs(
       client,
       args.tenantId,
@@ -2341,6 +2365,7 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
     }
     await client.query('commit');
     transacaoFechada = true;
+    vagaGasta = true; // swapped for the send's record, or given back by the delete above
     // Auditoria DURÁVEL por run (F4-08 acc 3): gravada DEPOIS do commit — antes, o insert em
     // `before_send_traces` (FK `contacts`) saía pelo pool enquanto a tx aberta segurava o
     // `contacts` e podia enfileirar atrás de um DDL (#2426). Autônoma no pool; falha vira
@@ -2360,7 +2385,34 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
     throw err;
   } finally {
     client.release(erroNaTransacao);
+    await devolverASobra();
   }
+}
+
+/** `teto: null` = this send spends no cap. `vaga: null` with a cap = the cap is full. */
+async function reservarVagaDoNumero(
+  args: RunBeforeSendArgs,
+): Promise<{ vaga?: string | null; teto: number | null }> {
+  if (tipoDeEnvio(args.resposta) === 'resposta') return { teto: null };
+  const cfg = await loadChannelKnobs(args.pool, args.tenantId, args.channelSessionId, args.log);
+  if (!canalTemRiscoDeBanimento(await loadChannelProvider(args.pool, args.tenantId, args.channelSessionId))) {
+    return { teto: null };
+  }
+  const soAbordagem = cfg.knobs.tetoSoAbordagem === true;
+  // A follow-up of someone already approached does not spend a cap that counts approaches.
+  if (soAbordagem && (await countPriorAcceptedSends(args.pool, args.tenantId, args.leadId, args.channelSessionId)) > 0) {
+    return { teto: null };
+  }
+  const teto = tetoDoDia(args.now, cfg.knobs.warmupDailyCaps, cfg.numberActivatedAt, args.crmDailyLimit);
+  if (teto === null) return { teto };
+  const vaga = await reservarVaga(args.pool, {
+    organizationId: args.tenantId,
+    channelSessionId: args.channelSessionId,
+    desde: dayStartInTz(args.now, cfg.knobs.timezone),
+    teto,
+    soAbordagem,
+  });
+  return { vaga, teto };
 }
 
 /**

@@ -86,8 +86,9 @@ import { contatosEmDuvida } from "@/lib/opt-out/revisao";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
-import { decidePacing } from "@/lib/agent-engine/pacing/engine";
+import { dayStartInTz, decidePacing } from "@/lib/agent-engine/pacing/engine";
 import { loadChannelKnobs, loadPacingState, recordSends } from "@/lib/agent-engine/pacing/store";
+import { devolverLote, reservarVaga } from "@/lib/agent-engine/pacing/vaga";
 import { buildComponents, slotKey } from "@/lib/channels/meta/build-components";
 import {
   ESTADOS_FINAIS_DA_TRANSMISSAO,
@@ -308,6 +309,40 @@ async function entregarAoProvedor(
     // Alguém saiu da fila depois da conferência, e o rascunho já tinha o telefone.
     return await descartarRascunho(admin, campanha, ops, idExistente, lista, pulados, agora);
   }
+  // The whole list takes its slots of the number's cap in one step, or none does. The lot is
+  // the one `contarNoRitmoDoNumero` writes, so counting it again adds nothing.
+  const lote = `${campanha.id}:${id}`;
+  let vaga = false;
+  if (janela.limiteDoNumero !== null && lista.length > 0) {
+    const tomada = await reservarVaga(getRequestPool(), {
+      organizationId: campanha.organization_id,
+      channelSessionId: campanha.channel_session_id,
+      desde: dayStartInTz(agora, janela.fuso),
+      teto: janela.limiteDoNumero,
+      quantas: lista.length,
+      lote,
+    });
+    if (tomada === null) {
+      await devolverAFila(admin, reservados.map((d) => d.id));
+      await pausar(admin, campanha.id, agora, {
+        codigo: "transmissao_acima_do_teto",
+        detalhe: DETALHE_ACIMA_DO_TETO_DO_NUMERO,
+      });
+      return { ...SO_O_CONTADOR, pulados, detalhe: "pausada:transmissao_acima_do_teto" };
+    }
+    vaga = tomada !== undefined;
+  }
+  // Nothing of this broadcast left before: what was taken for it can be given back.
+  const devolverAsVagas = async () => {
+    if (!vaga || emVoo.length > 0) return;
+    await devolverLote(getRequestPool(), campanha.organization_id, lote, 1, lista.length).catch((err: unknown) => {
+      logger.warn("[campanha] vagas do número não devolvidas", {
+        campanha: campanha.id,
+        motivo: err instanceof Error ? err.message : String(err),
+      });
+    });
+  };
+
   let estado: EstadoDaTransmissao;
   let puladosNoProvedor: number;
   try {
@@ -334,11 +369,13 @@ async function entregarAoProvedor(
           reservados.map((d) => d.id),
         );
       }
+      await devolverAsVagas();
       return { ...SO_O_CONTADOR, pulados: pulados + relida.pulados, detalhe: `parada_antes_de_mandar:${status}` };
     }
     // O id sozinho não basta: o que o `enviar` usa é o telefone que já subiu.
     const aindaNaLista = new Map(relida.prontos.map((d) => [d.id, digitosDoTelefone(d.telefone)]));
     if (lista.some((d) => aindaNaLista.get(d.id) !== digitosDoTelefone(d.telefone))) {
+      await devolverAsVagas();
       return await descartarRascunho(admin, campanha, ops, id, lista, pulados + relida.pulados, agora);
     }
     estado = (await ops.enviar(id)).estado;
@@ -356,6 +393,7 @@ async function entregarAoProvedor(
     // Nada saiu (ou não dá para saber): quem foi reservado volta à fila. Se o
     // provedor tiver mandado mesmo assim, o relatório da próxima rodada corrige
     // — `desfechoDaTransmissao` aceita `pending` como ponto de partida.
+    await devolverAsVagas();
     await devolverAFila(
       admin,
       reservados.map((d) => d.id),

@@ -289,6 +289,9 @@ export function portaSupabase(admin: SB): PortaDoEncaixe {
         if (!sessao) return false;
         await espacarEnvio(sessao);
         const boundary = await beginServiceAtOrigin(admin, organizationId, contatoId, sessao);
+        const pacing = await criarPacingDoCanal(admin);
+        const vaga = await pacing.reservar(organizationId, sessao, new Date());
+        if (vaga.cheioAte) return false;
         const mensagem = await sendMessageHandler(
           admin,
           {
@@ -303,10 +306,14 @@ export function portaSupabase(admin: SB): PortaDoEncaixe {
             requestId: `lista-de-espera:${randomUUID()}`,
           },
           { conversation_id: boundary.conversation_id, type: "text", body: texto },
-        );
+        ).catch(async (erro: unknown) => {
+          if (vaga.reservaId) await pacing.devolver(organizationId, vaga.reservaId);
+          throw erro;
+        });
         // `queued` conta como saída: o motor reenvia quando o canal volta.
         const saiu = desfechoDoEnvio(MODULO, mensagem as unknown as MensagemEnviada).status !== "failed";
-        if (saiu) await (await criarPacingDoCanal(admin)).registraEnvio(organizationId, sessao, new Date());
+        if (!saiu && vaga.reservaId) await pacing.devolver(organizationId, vaga.reservaId);
+        if (saiu && !vaga.reservaId) await pacing.registraEnvio(organizationId, sessao, new Date());
         return saiu;
       } catch (erro) {
         logger.warn("[encaixe] o aviso da vaga não saiu", {
