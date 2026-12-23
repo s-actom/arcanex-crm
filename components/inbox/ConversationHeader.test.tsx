@@ -569,6 +569,19 @@ describe("celular deitado (max-height: 600px e pointer: coarse) — o que sai da
     expect(within(menu).getByTestId("buscar-na-conversa-menu")).toBeTruthy();
   });
 
+  it("em tela curta, «Mais ações» e «Ficha» ficam fora da faixa que desliza (R3)", () => {
+    comAlturaCurta(true);
+    render(<ConversationHeader conversation={conversa("open")} onAbrirFicha={() => {}} />);
+
+    const faixa = screen.getByTestId("faixa-que-desliza");
+    expect(faixa.className).toContain("overflow-x-auto");
+    expect(within(faixa).getByTestId("acao-fechar")).toBeTruthy();
+    expect(within(faixa).queryByTestId("menu-de-acoes")).toBeNull();
+    expect(within(faixa).queryByTestId("acao-abrir-ficha")).toBeNull();
+    expect(screen.getByTestId("acao-abrir-ficha").textContent).toContain("Ficha");
+    expect(faixa.parentElement).toBe(screen.getByTestId("barra-de-acoes-do-chat"));
+  });
+
   it("em tela curta, Reabrir segue na barra numa conversa encerrada (E03)", () => {
     comAlturaCurta(true);
     render(<ConversationHeader conversation={conversa("closed")} />);

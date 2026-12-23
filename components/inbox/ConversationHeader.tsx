@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState, useSyncExternalStore, type RefObject } from "react";
+import { useAlturaCurta } from "@/hooks/ui/useAlturaCurta";
+import { useEffect, useState, type RefObject } from "react";
 import { useT } from "@/hooks/i18n/useT";
 import Link from "next/link";
 import {
@@ -145,31 +146,6 @@ function focoEstaEmCampoDeTexto(): boolean {
 
 function haDialogoAberto(): boolean {
   return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
-}
-
-/**
- * CELULAR DEITADO (altura curta E dedo, `(max-height: 600px) and (pointer: coarse)`):
- * a lupa vai para o menu ⋯ e o cabeçalho perde as linhas que não são identidade.
- *
- * `useSyncExternalStore` e não `useEffect` + `useState`: a primeira pintura já
- * sai certa (o `getServerSnapshot` diz "não"), sem efeito depois da hidratação
- * — o mesmo motivo de o layout não usar `useMediaQuery` em JS.
- *
- * `pointer: coarse` e não só a altura: um notebook com escala de 150 % ou
- * zoom fica com ~600 px úteis no navegador, e a altura sozinha tirava dele
- * a lupa da barra. Ponteiro fino = barra inteira, como antes.
- */
-function useAlturaCurta(): boolean {
-  return useSyncExternalStore(
-    (aoMudar) => {
-      if (typeof window === "undefined" || !window.matchMedia) return () => {};
-      const mq = window.matchMedia("(max-height: 600px) and (pointer: coarse)");
-      mq.addEventListener("change", aoMudar);
-      return () => mq.removeEventListener("change", aoMudar);
-    },
-    () => (typeof window !== "undefined" && !!window.matchMedia ? window.matchMedia("(max-height: 600px) and (pointer: coarse)").matches : false),
-    () => false,
-  );
 }
 
 export function ConversationHeader({
@@ -495,9 +471,10 @@ export function ConversationHeader({
         <FaixaDaCarteira contactId={c.id} quemAtendeId={conversation.assigned_to_user_id} />
       )}
       <div className="min-w-0">
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-1.5 max-md:flex-wrap">
           <ChannelLogo channel={conversation.channel_sessions} size={20} />
-          <h2 className="min-w-0 truncate text-sm font-semibold" title={displayName}>{displayName}</h2>
+          {/* Below `md` the badges wrap under the name instead of cutting it. */}
+          <h2 className="min-w-0 truncate text-sm font-semibold max-md:max-w-[calc(100%-1.75rem)]" title={displayName}>{displayName}</h2>
           <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-xs">
             {t(STATUS_LABEL[status] ?? status)}
           </Badge>
@@ -545,6 +522,7 @@ export function ConversationHeader({
             funil e do dossiê: um terceiro jeito de dizer "quem manda", por cor ou
             por texto, faria a mesma pergunta ter três respostas diferentes na
             mesma tela. Cor não sobrevive ao daltonismo nem ao teste do metro. */}
+        <div className="[@media(max-height:600px)_and_(pointer:coarse)]:flex [@media(max-height:600px)_and_(pointer:coarse)]:items-center [@media(max-height:600px)_and_(pointer:coarse)]:gap-3">
         <div className="mt-1 flex items-center gap-2" data-testid="comando-da-conversa">
           {comando.quem === "humano" ? (
             <OwnerBadge ownerKind="user" ownerName={comando.nome ?? t("Atendente")} />
@@ -559,7 +537,7 @@ export function ConversationHeader({
         {phone && (
           // No celular o telefone sai: cada linha do cabeçalho é altura tirada
           // do fio, e o número continua na Ficha.
-          <p className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-xs text-muted-foreground max-md:hidden [@media(max-height:600px)_and_(pointer:coarse)]:hidden">
+          <p className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-xs text-muted-foreground max-md:hidden [@media(max-height:600px)_and_(pointer:coarse)]:mt-1">
             <Phone size={11} weight="regular" aria-hidden /> {phone}
           </p>
         )}
@@ -573,13 +551,14 @@ export function ConversationHeader({
           // inteiro: o `title` é onde ele continua legível quando o corte
           // acontece.
           <p
-            className="mt-0.5 min-w-0 truncate text-xs text-muted-foreground max-md:hidden [@media(max-height:600px)_and_(pointer:coarse)]:hidden"
+            className="mt-0.5 min-w-0 truncate text-xs text-muted-foreground max-md:hidden [@media(max-height:600px)_and_(pointer:coarse)]:mt-1"
             data-testid="resposta-sai-por"
             title={`${t("A resposta sai por:")} ${phoneForDisplay(endereco.phone_number)}`}
           >
             {t("A resposta sai por:")} {phoneForDisplay(endereco.phone_number)}
           </p>
         )}
+        </div>
       </div>
 
       {/* `shrink-0` saiu daqui: era ele que impunha o piso de largura. Agora a
@@ -595,7 +574,10 @@ export function ConversationHeader({
           deixa o último botão fora da máscara quando rolado até o fim. Tudo
           `max-md:` — no computador encolher a janela não é teclado. */}
       <div className="flex min-w-0 flex-col items-end gap-1 [@media(max-height:600px)_and_(pointer:coarse)]:w-full [@media(max-height:600px)_and_(pointer:coarse)]:items-stretch max-md:w-full max-md:items-stretch max-md:group-data-[teclado-aberto]/conversa:hidden">
-      <div data-testid="barra-de-acoes-do-chat" className="flex min-w-0 flex-wrap items-center gap-1.5 [@media(max-height:600px)_and_(pointer:coarse)]:flex-nowrap [@media(max-height:600px)_and_(pointer:coarse)]:overflow-x-auto [@media(max-height:600px)_and_(pointer:coarse)]:[&>*]:shrink-0 max-md:flex-nowrap max-md:overflow-x-auto max-md:pb-1 max-md:pr-8 max-md:[&>*]:shrink-0 max-md:[mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)]">
+      <div data-testid="barra-de-acoes-do-chat" className="flex min-w-0 flex-wrap items-center gap-1.5 [@media(max-height:600px)_and_(pointer:coarse)]:flex-nowrap max-md:flex-nowrap max-md:overflow-x-auto max-md:pb-1 max-md:pr-8 max-md:[&>*]:shrink-0 max-md:[mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)] [@media(max-height:600px)_and_(pointer:coarse)]:max-md:[mask-image:none] [@media(max-height:600px)_and_(pointer:coarse)]:max-md:pr-0 [@media(max-height:600px)_and_(pointer:coarse)]:max-md:overflow-visible">
+        {/* On a lying phone this strip scrolls sideways under a fade, and «Mais
+            ações» and «Ficha», outside it, stay on screen. */}
+        <div data-testid="faixa-que-desliza" className="contents [@media(max-height:600px)_and_(pointer:coarse)]:flex [@media(max-height:600px)_and_(pointer:coarse)]:shrink! [@media(max-height:600px)_and_(pointer:coarse)]:min-w-0 [@media(max-height:600px)_and_(pointer:coarse)]:flex-1 [@media(max-height:600px)_and_(pointer:coarse)]:items-center [@media(max-height:600px)_and_(pointer:coarse)]:gap-1.5 [@media(max-height:600px)_and_(pointer:coarse)]:overflow-x-auto [@media(max-height:600px)_and_(pointer:coarse)]:py-1 [@media(max-height:600px)_and_(pointer:coarse)]:pr-6 [@media(max-height:600px)_and_(pointer:coarse)]:[&>*]:shrink-0 [@media(max-height:600px)_and_(pointer:coarse)]:[mask-image:linear-gradient(to_right,black_calc(100%_-_1.5rem),transparent)]">
         {/* Primeira da barra e sem rótulo escrito: é ferramenta de LEITURA, não
             ação de atendimento, e não muda de lugar com o estado da conversa.
             Só o ícone porque a barra já quebrou a caixa útil em 1280px uma vez
@@ -719,6 +701,7 @@ export function ConversationHeader({
           <Button
             size="sm"
             variant="outline"
+            className="ds-alvo-44"
             data-testid="acao-transferir"
             // GUIA CURTA (#3003): "Transferir" não diz PARA QUEM. A aba Número do
             // diálogo é a outra metade da resposta — mas ela aparece quando a org
@@ -735,6 +718,7 @@ export function ConversationHeader({
           <Button
             size="sm"
             variant="outline"
+            className="ds-alvo-44"
             data-testid="acao-fechar"
             disabled={close.isPending}
             // GUIA CURTA (#3003): "Fechar" sozinho não distingue encerrar de
@@ -750,13 +734,14 @@ export function ConversationHeader({
             {t("Fechar")}
           </Button>
         )}
-        {encerrada && <Button size="sm" variant="outline" data-testid="acao-reabrir" disabled={reopen.isPending}
+        {encerrada && <Button size="sm" variant="outline" className="ds-alvo-44" data-testid="acao-reabrir" disabled={reopen.isPending}
           // GUIA CURTA (#3003): o par de "Fechar" precisa da mesma clareza — o
           // rótulo não diz que a conversa volta a ser atendida.
           title={t("Reabre o atendimento desta conversa, que estava encerrada.")}
           onClick={() => reopen.mutate({ conversation_id: conversation.id, expected_revision: conversation.service_revision })}>
           {t("Reabrir")}
         </Button>}
+        </div>
         {/* ─── A PORTA DA FICHA ENTRE O TABLET E O MONITOR (#4822) ─────────────
             A terceira coluna do Inbox só nasce no `xl` (1280px), e a decisão está
             medida em `InboxLayout.tsx` — não se mexe nela aqui. O buraco era a
@@ -796,7 +781,7 @@ export function ConversationHeader({
             <Button
               size="sm"
               variant="ghost"
-              className="w-11 px-0 lg:w-8"
+              className="ds-alvo-44 w-11 px-0 lg:w-8"
               aria-label={t("Mais ações")}
               title={t("Mais ações desta conversa")}
               data-testid="menu-de-acoes"
@@ -1025,24 +1010,21 @@ export function ConversationHeader({
             )}
           </DropdownMenuContent>
         </DropdownMenu>
-        {/* Depois do menu e não antes: no celular deitado a ficha é o último
-            botão da fileira (só o ícone, 40 px); nas demais larguras segue
-            como antes, com o texto "Ficha", entre o tablet e o monitor. */}
+        {/* Depois do menu: entre o tablet e o monitor, com o texto "Ficha". */}
         {onAbrirFicha && (
           <div className="hidden md:block xl:hidden">
             <Button
               size="sm"
               variant="outline"
-              className={alturaCurta ? "size-10 px-0" : "gap-1 px-2"}
+              className="ds-alvo-44 gap-1 px-2"
               data-testid="acao-abrir-ficha"
               title={t("Ficha do contato")}
-              aria-label={alturaCurta ? t("Ficha do contato") : undefined}
               aria-haspopup="dialog"
               aria-expanded={fichaAberta ?? false}
               onClick={(e) => onAbrirFicha(e.currentTarget)}
             >
               <IdentificationCard size={16} aria-hidden />
-              {!alturaCurta && t("Ficha")}
+              {t("Ficha")}
             </Button>
           </div>
         )}
