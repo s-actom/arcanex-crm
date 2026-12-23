@@ -41,7 +41,7 @@ const REACH_WAITING = waiting(REACH);
 const REACH_ASKING = asking(REACH);
 const TALK_COULD = COULD(TALK);
 const REACH_COULD = COULD(REACH);
-const PASS_ME_ON = /^(?:baglan|bagla|aktar|yonlendir|gecir|cevir|devret)(?:y?[iu]n(?:iz)?|r|ir|y?[ae]bil(?:ir)?|sana|sen|s[ae]niz|verin|yiver)?$/u;
+const PASS_ME_ON = /^(?:gorustur|baglan|bagla|aktar|yonlendir|gecir|cevir|devret)(?:y?[iu]n(?:iz)?|r|ir|y?[ae]bil(?:ir)?|sana|sen|s[ae]niz|verin|yiver)?$/u;
 const CALL_ME = /^(?:ara|cagir)(?:s[iu]n|y[iu]n|[iu]n|r|[iu]r|yabilir|abilir|mas[iu]n[iu]|sana)?$|^(?:ilgilen|don|ulas|yaz|baglan|gorus|konus)s[iu]n$/u;
 const WANT = /^(?:ist(?:iyorum|erim|iyoruz|eriz|iyom|iyrum|iyorm|erdim|emekteyim)|lazim|gerek|gerekiyor|gerekli|sart|mumkun|rica|talep|ihtiyacim|tercih|arzu)$/u;
 const REFUSE = /^(?:istem(?:iyorum|em|iyoruz|iyom|edim|ez)|gerekm[ei]\w*|degil|yok|gereksiz|istemeden|olmasin)$/u;
@@ -61,6 +61,7 @@ const SLIPS = new SlipFinder(
   [
     ...withEndings("temsilci yetkili yonetici", "ye yle yi niz nizle nize"),
     ...withEndings("danisman insan", "a la"),
+    ...withEndings("biri birisi", "yle ne nle"),
     ...withEndings("gorus konus baglan ulas", "mek mak ebilir abilir"),
     ..."operator operatore operatorle musteri hizmetleri hizmetlerine destek istiyorum lazim baglayin aktarin".split(" "),
   ],
@@ -105,7 +106,7 @@ const RULES: readonly RegExp[] = [
   /D[fhx]{0,3}(?:g[f]{0,2}(?:\+|(?=$|[|?,]))|r|n1)/u,
   /h[f]{0,2}[PO]?D[f]{0,2}[rgn]/u,
   // "beni bir temsilciye bağlayın", "müşteri hizmetlerini bağlar mısınız"
-  /[DOP][f]{0,3}(?:a|nq)/u,
+  /[DOPI][f]{0,3}(?:a|nq)/u,
   /a[f]{0,2}D(?=$|[|?,f])/u,
   // "bir temsilci istiyorum", "bana bir yetkili lazım"
   /(?<!Z[f]{0,2})[PO][f]{0,2}\+(?!v)/u,

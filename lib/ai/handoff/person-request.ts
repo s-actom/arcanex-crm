@@ -30,7 +30,7 @@ const START = "(?:^|(?<=[|?,]))[fzsoY]{0,4}";
 /** End of the clause, politeness aside. */
 const END = "(?=[fzrYej]{0,4}(?:$|[-|?,]))";
 /** What may stand between the will and the verb; a comma only around "please". */
-const GAP = "(?:[WAfzosidtewqnbSYjru]|,(?=z)|(?<=z),)";
+const GAP = "(?:[WAJfzosidtewqnbSYjru]|,(?=z)|(?<=z),)";
 /** The same after "can" or "cannot", where a negation is a complaint and not a refusal. */
 const ABLE_GAP = "(?:[WAfzosidtewqnbSYjruNp]|,(?=z)|(?<=z),)";
 const BEFORE_PERSON = "(?:[dYrfHh]|e(?=[dYPRGH])){0,5}";
@@ -52,6 +52,8 @@ const RULES = [
   `W${GAP}{0,6}[Cc][fzou]{0,3}[wt]${PERSON}`,
   // "posso falar com alguém", "como falo com um humano", "não consigo falar com ninguém daí"
   `A${ABLE_GAP}{0,6}[Cc][fzou]{0,3}[wt]${PERSON}`,
+  // The subject comes in between: "quero falar sobre a minha encomenda com um colega"
+  `[WA]${GAP}{0,4}[Cc][^|,?NWAqB]{1,6}w${ROLE}`,
   `(?:W${GAP}{0,6}|A${ABLE_GAP}{0,6})J[fzwt]{0,2}${PERSON}`,
   `(?:W${GAP}{0,6}|A${ABLE_GAP}{0,6})F${ROLE}`,
   // The clause is the contact itself: "falar com atendente"
@@ -75,17 +77,19 @@ const RULES = [
   // Wanting one: "quero um atendente", "necesito una persona real", "I need someone to talk to"
   `W[fzsdeoYrq]{0,4}${BEFORE_PERSON}(?:[PR]P?|G)${OURS}(?:${END}|(?=[fzrj]{0,2}[tqwe](?:[fodsSiAz]{0,4}[Cc]|${WITH_ME})))`,
   `W[fzsdeoYr]{0,4}[dr]{0,2}Q[fz]{0,2}[wtq]{1,2}[fsoi]{0,2}A?C`,
-  `W[teofz]{0,3}Q${END}`,
+  `W[teofz]{0,3}Q(?:${END}|[ed]{1,2}Y?[PRH])`,
   // "bota um humano pra falar comigo", "get your manager on the line"
   `(?:${START}|[WA]${GAP}{0,3})[TDKV][fzd]{0,2}${BEFORE_PERSON}[PRGQ][fzj]{0,2}[tqwe]{1,2}[fsSiA]{0,2}(?:[CcL][fzw]{0,2}o|o[CcLl]|m)`,
   `(?:${START}|[WA]${GAP}{0,3})[TDKV][fzd]{0,2}(?:${ROLE}|${BEFORE_PERSON}[GQ])j`,
+  // "llame a su supervisor"
+  `${START}[KV][td]{0,2}Y[PRH]${END}`,
   // "me passa pra um": the person was named before
   `o[Afizs]{0,3}k(?=d${END})`,
   // "passa pro supervisor"
   `${START}k[dY]{0,2}${ROLE}${END}`,
   `(?:o[Afizs]{0,3}|[WA]${GAP}{0,3})k${PERSON}`,
   // "com quem posso falar", "who can I talk to"
-  `wq[sf]{0,2}A[sfi]{0,2}C`,
+  `wq[PRGH]?[eSYdHf]{0,4}A[sfi]{0,2}C`,
   // "um atendente, por favor"
   `${START}[drfg]{0,4}(?:[PR]P?|(?<=r)G|G(?=r))[frj]{0,2},?[fr]{0,2}z[fzr]{0,3}(?=$|[|?,])`,
   // "con un humano, por favor"
@@ -107,14 +111,16 @@ const RULES = [
   // "someone I can talk to", "alguien con quien pueda hablar"
   `[DEW][^|?]{0,5}Q[wqs]{0,3}A[fiso]{0,2}C`,
   // Being called or attended by one: "alguém pode me ligar", "que me atienda una persona"
-  `[WA]${GAP}{0,3}${BEFORE_PERSON}[PRGQ][fzeHYdr]{0,4}[Aifzdq]{0,3}o[Aifz]{0,2}[LTCcJVK]`,
+  `[WA]${GAP}{0,3}${BEFORE_PERSON}[PRGQ][fzeHYdr]{0,4}[Aifzdq]{0,3}o[Aifzd]{0,2}[LTCcJVKUDlx]`,
+  // The same with a verb nobody listed: "could somebody walk me through it", "que un técnico se ponga en contacto conmigo"
+  `[WA]${GAP}{0,3}${BEFORE_PERSON}[PRGQ][fzeHYdr]{0,4}[Aifz]{0,2}(?:xo|L[tfz]{0,2}[wt]?o|x{0,2}C[fzw]{0,2}o)`,
   `(?:${START}(?:i[wt]?|q)|t)${BEFORE_PERSON}[PRGQ][fzeHYdqt]{0,3}o[LTCcJVK]`,
-  `[WA]${GAP}{0,3}${BEFORE_PERSON}[PRGQ][fzeHYdr]{0,4}[Aifzd]{0,3}[LVJ][fz]{0,2}(?:o|w[od]|u|d?C)`,
+  `[WA]${GAP}{0,3}${BEFORE_PERSON}[PRGQ][fzeHYdr]{0,4}[Aifzd]{0,3}(?:[LVJ][fz]{0,2}(?:o|w[od]|u|d?C)|L${END}|l[fzd]{0,2}(?:wo|u|C|M))`,
   `(?:${START}|q)${BEFORE_PERSON}[PRGQ][fzeHYdr]{0,4}o?A[fizoS]{0,3}[LTCcJVK][fz]{0,2}(?:o|(?<=o[AfizLTCcJVK]{0,5}))`,
-  `[WAq]${GAP}{0,3}q[ofsS]{0,3}[LlVJTUK][ofzwt]{0,3}${BEFORE_PERSON}[PRGQ]${ANY_OURS}`,
+  `[WAq]${GAP}{0,3}q[ofsSd]{0,3}[LlVJTUK][ofzwt]{0,3}${BEFORE_PERSON}[PRGQ]${ANY_OURS}`,
   `Wqi?${BEFORE_PERSON}[PRGQ][fzeHYd]{0,3}[Aifz]{0,2}(?:[Ll](?:[uoM]|(?=[|?,]|$))|C[uo])`,
   `(?:W${GAP}{0,3}|A${ABLE_GAP}{0,3})${BEFORE_PERSON}(?:[PR]|G)[fz]{0,2}[wtA]?[fiz]{0,2}l[fz]{0,2}o`,
-  `${START}i?${BEFORE_PERSON}[PRGQ][fzw]{0,2}(?:[LVJ][fz]{0,2}o|m)`,
+  `${START}i?${BEFORE_PERSON}[PRGQ][fzw]{0,2}(?:[LVJ][fzwt]{0,2}o|m)`,
   `[WA]${GAP}{0,3}[DTK]?${BEFORE_PERSON}[PRGQ][fzeHYdrwt]{0,4}[Aifz]{0,2}m`,
   `(?:${START}|q)${BEFORE_PERSON}[PRGQ][fzeHYdr]{0,4}A[ifz]{0,2}m`,
   `(?:o[fz]?A[ofz]{0,2}|A[fz]{0,2}o[fz]{0,2})[LlVJ][fz]{0,2}${BEFORE_PERSON}[PRGQ]${ANY_OURS}`,
@@ -127,8 +133,8 @@ const RULES = [
 const REFUSED = /N[Nofdizp]{0,4}(?:b[qsof]{0,3})?$/u;
 /** The refusal reaches the verb through another one: "não preciso que me passem", "no need to". */
 const REFUSED_THROUGH_WILL = /[Np](?:[Nofdipsz]{0,3}(?:b[qsof]{0,3})?[Wnb]|[^NWA|,?]{1,3}n)[NpqtewodsfinS]{0,5}$/u;
-/** "não é necessário que me chamem um atendente", where the request itself starts at the negation. */
-const NOT_NEEDED = /^N[^WA]{0,4}n/u;
+/** "no quiero que me llame un asesor", where the match itself starts at the negation; not wanting a machine is a request. */
+const NOT_WANTED = /^N[^A]{0,4}[Wn].*[^B]$/u;
 /** "por que não me passam?" and "vocês não me passam" complain about not getting a person. */
 const COMPLAINT = /[ySO][fsS]{0,2}N[of]{0,3}$/u;
 /** "quero falar com atendente não": Brazilian Portuguese repeats or moves the negation to the end. */
@@ -143,7 +149,7 @@ function isRefused(tags: string, start: number, end: number, language: number): 
   if (PERSON_CLASSES.includes(tags[start]!)) before = before.replace(VERB_BEFORE_PERSON, "");
   const first = tags[start]!;
   if (language === PORTUGUESE_INDEX && REFUSED_AFTER.test(tags.slice(end, end + LOOK_BACK))) return true;
-  if (first === "N") return NOT_NEEDED.test(tags.slice(start, end));
+  if (first === "N") return NOT_WANTED.test(tags.slice(start, end));
   if (first === "A" || first === "E") return false;
   if (COMPLAINT.test(before)) return false;
   if (REFUSED.test(before) || (first === "W" && before.endsWith("p"))) return true;

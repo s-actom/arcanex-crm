@@ -20,7 +20,7 @@
 import type { Lexicon } from "@/lib/ai/handoff/tagged-text";
 
 const PORTUGUESE: Lexicon = {
-  W: `tenciono acabei_de acabo_de nao_vou_hesitar_em nao_hesitarei_em nao_hesito_em e_melhor_eu melhor_eu
+  W: `decidido_a decidida_a disposto_a disposta_a pronto_para pronta_para pronto_pra pronta_pra tenciono acabei_de acabo_de nao_vou_hesitar_em nao_hesitarei_em nao_hesito_em e_melhor_eu melhor_eu
     serei_obrigado_a serei_obrigada_a minha_familia_vai meu_marido_vai minha_esposa_vai minha_mulher_vai meu_pai_vai
     minha_mae_vai me_obriguem_a me_obriga_a me_obrigar_a me_obrigando_a querem_que_eu quer_que_eu faltava_eu
     estou_a_ponderar estou_a_pensar_em vou vamos irei iremos quero queremos pretendo pretendemos queria tenho_de
@@ -33,7 +33,7 @@ const PORTUGUESE: Lexicon = {
     apresentando registrando fazendo procurando acionando reclamando indo tomar tomarei tomaremos tomo adotar
     adotarei intentar instaurar enviar enviarei serao_tomadas ver_vos tomando adotando falar consultar contratar
     ligar conversar passar arranjar procurei falando`,
-  v: `faco acionei sigo falarei consultarei contratarei contactarei contatarei procurarei recorrerei apresentarei seguirei
+  v: `entro faco acionei sigo falarei consultarei contratarei contactarei contatarei procurarei recorrerei apresentarei seguirei
     avancarei falei contratei contactei consultei contatei conversei abri apresentei fiz registei registrei
     formalizei entrei meti pus recorri denunciei reclamei escrevi levo apresento abro registo registro formalizo
     aciono recorro avanco meto vou_ja fui queixo_me queixei_me participei`,
@@ -44,7 +44,7 @@ const PORTUGUESE: Lexicon = {
     fazer_valer_os_meus_direitos fazer_valer_meus_direitos exigir_os_meus_direitos denuncio`,
   J: `tribunal tribunais justica juizado juizados juiz juiza pequenas_causas julgado_de_paz julgados_de_paz
     esfera_judicial foro_judicial judicial judicialmente`,
-  O: `autoridades consumidor_|_gov portal_da_queixa consumidor_gov livro_de_reclamacoes anatel asae anacom cnpd anpd
+  O: `entidade_reguladora entidades_reguladoras regulador autoridade autoridades consumidor_|_gov portal_da_queixa consumidor_gov livro_de_reclamacoes anatel asae anacom cnpd anpd
     policia gnr psp delegacia defesa_do_consumidor direcao_geral_do_consumidor banco_central`,
   o: "deco",
   Q: `entrar_com_uma_acao entrar_com_acao entrar_com_um_processo mover_uma_acao abrir_uma_acao queixa queixa_crime denuncia denuncias boletim_de_ocorrencia bo acao_contra uma_acao_na reclamacao_formal
@@ -62,9 +62,9 @@ const PORTUGUESE: Lexicon = {
   t: `ex patrao empregador vizinho vizinha senhorio inquilino inquilina marido esposa mulher irmao irma pai mae chefe
     seguradora construtora banco`,
   i: "isto isso caso assunto situacao coisa historia",
-  a: `vai_rolar resolve se_resolve vao vai voces_vao_ter_que voces_vao_ter_de vcs_vao_ter_que vai_acabar vai_parar vai_terminar
+  a: `vai_virar virou vai_rolar resolve se_resolve vao vai voces_vao_ter_que voces_vao_ter_de vcs_vao_ter_que vai_acabar vai_parar vai_terminar
     vai_dar acaba termina segue seguira acabara terminara ira vai_seguir vai_ser_resolvido`,
-  e: `falamos_em falamo_nos_em encontramo_nos_em falamos_no se_ver_com ver_se_com vemo_nos nos_vemos vejo_vos vejo_voces a_gente_se_ve encontramo_nos nos_encontramos
+  e: `se_haver_com ver_com falamos_em falamo_nos_em encontramo_nos_em falamos_no se_ver_com ver_se_com vemo_nos nos_vemos vejo_vos vejo_voces a_gente_se_ve encontramo_nos nos_encontramos
     te_vejo`,
   N: "nao n nem nunca jamais sem evitar",
   S: "pode podem consegue conseguem da_para poderia poderiam conseguiriam demora demoram tempo quando",
@@ -76,7 +76,7 @@ const PORTUGUESE: Lexicon = {
     estagio curso aula cliente clientes buscar_um levantar entregar_um testemunha audiencia recomendam recomenda
     indicam preco desconto excelente otima boa bom reuniao`,
   M: "meu minha meus minhas nosso nossa nossos nossas",
-  d: `te vos a_gente so somente se_explicar explicar se_nao a_nao_ser o a os as um uma de do da dos das no na nos nas em ao aos para
+  d: `ai la te vos a_gente so somente se_explicar explicar se_nao a_nao_ser o a os as um uma de do da dos das no na nos nas em ao aos para
     pra pro com c pelo pela que me lhe se ja entao agora logo mesmo tambem e contra_a ate amanha hoje ainda
     diretamente direto formalmente imediatamente todos tudo por_isso eu nos_tambem ter ser estar reclamacao
     queixa_no competente uns esta essa este esse`,
@@ -88,7 +88,7 @@ const PORTUGUESE: Lexicon = {
 };
 
 const ENGLISH: Lexicon = {
-  W: `won't_hesitate_to will_not_hesitate_to wont_hesitate_to my_husband_will my_wife_will you're_forcing_me_to
+  W: `prepared_to willing_to determined_to ready_to won't_hesitate_to will_not_hesitate_to wont_hesitate_to my_husband_will my_wife_will you're_forcing_me_to
     you_leave_me_no_choice_but_to i'll ill we'll i_will we_will i_am_going_to we_are_going_to i'm_going_to
     im_going_to we're_going_to gonna i_want_to we_want_to i_intend_to i'm_gonna i_shall i_have_to i'll_have_to
     i_might i_may i_should i'm_about_to i'm_thinking_of i_am_ready_to i'm_ready_to i'm_planning_to i_plan_to
@@ -106,7 +106,7 @@ const ENGLISH: Lexicon = {
   w: `i_sue sue_you suing_you sue_your_company sue_your_business know_my_rights enforce_my_rights
     exercise_my_legal_rights`,
   J: "court courts small_claims small_claims_court courtroom tribunal judge",
-  O: `authorities ombudsman trading_standards better_business_bureau bbb consumer_protection consumer_affairs
+  O: `regulator regulators authorities ombudsman trading_standards better_business_bureau bbb consumer_protection consumer_affairs
     attorney_general ftc fca police citizens_advice consumer_rights financial_ombudsman data_protection_authority
     ico action_fraud chargeback`,
   Q: `formal_complaint official_complaint lawsuit lawsuits charges legal_complaint police_report a_claim_against
@@ -139,7 +139,7 @@ const ENGLISH: Lexicon = {
 };
 
 const SPANISH: Lexicon = {
-  W: `no_dudare_en no_voy_a_dudar_en no_dudaremos_en me_obligan_a mi_familia_va_a mi_esposo_va_a mi_esposa_va_a
+  W: `dispuesto_a dispuesta_a listo_para lista_para no_dudare_en no_voy_a_dudar_en no_dudaremos_en me_obligan_a mi_familia_va_a mi_esposo_va_a mi_esposa_va_a
     sere_obligado_a voy_a vamos_a ire iremos quiero queremos pienso pensamos tengo_que tendre_que tendremos_que debo
     deberia voy vamos pretendo ganas_de me_vere_obligado_a me_vere_obligada_a obligado_a obligada_a pensando_en
     decidido_a tenemos_que`,
@@ -158,7 +158,7 @@ const SPANISH: Lexicon = {
     os_denuncio te_demando te_denuncio los_demandare los_denunciare hacer_valer_mis_derechos defender_mis_derechos
     exigir_mis_derechos los_demandamos los_denunciamos`,
   J: "juicio tribunal tribunales juzgado juzgados corte justicia judicialmente via_judicial los_tribunales juez",
-  O: `autoridades ocu asociacion_de_consumidores profeco indecopi sernac consumo omic facua condusef
+  O: `ente_regulador autoridad autoridades ocu asociacion_de_consumidores profeco indecopi sernac consumo omic facua condusef
     defensa_del_consumidor defensoria_del_consumidor proteccion_al_consumidor superintendencia
     libro_de_reclamaciones hoja_de_reclamaciones hojas_de_reclamaciones hojas_de_reclamacion policia fiscalia
     oficina_del_consumidor ministerio_publico defensoria procuraduria`,
@@ -175,7 +175,7 @@ const SPANISH: Lexicon = {
   i: "esto eso caso asunto tema",
   a: `se_resuelve se_resolvera van va va_a_acabar va_a_terminar termina acaba terminara acabara ira va_a_ir
     va_a_llegar va_a_parar`,
-  e: "nos_vemos nos_veremos los_veo les_veo os_veo nos_encontraremos te_veo los_vere",
+  e: "vera_con veran_con nos_vemos nos_veremos los_veo les_veo os_veo nos_encontraremos te_veo los_vere",
   N: "no nunca jamas ni sin tampoco evitar",
   S: "puede pueden podrian cuando hay tienen",
   Z: `quiero_ser quiere_ser renovar pasaporte documento documentos certificado abre abierto horas contrato contratos firmar firma propuesta
@@ -184,7 +184,7 @@ const SPANISH: Lexicon = {
     herencia testigo audiencia curso examen precio bueno excelente resena resenas opiniones reunion electronica
     electricidad`,
   M: "mi mis nuestro nuestra nuestros nuestras",
-  d: `solo el la un una unos unas a al de del en con por para que me se ya entonces ahora mismo tambien y si hoy
+  d: `reclamacion queja solo el la un una unos unas a al de del en con por para que me se ya entonces ahora mismo tambien y si hoy
     manana directamente todo esta este formalmente inmediatamente yo ante hasta lo le`,
   A: "puedo podria podemos",
   B: "estoy estamos",
@@ -193,7 +193,7 @@ const SPANISH: Lexicon = {
 };
 
 const FRENCH: Lexicon = {
-  W: `on_va viens_de n_hesiterai_pas_a n_hesiterons_pas_a m_obligez_a mon_mari_va ma_femme_va vais allons veux voulons
+  W: `decide_a decidee_a pret_a prete_a on_va viens_de n_hesiterai_pas_a n_hesiterons_pas_a m_obligez_a mon_mari_va ma_femme_va vais allons veux voulons
     compte comptons dois devrai pense pensons suis_pret_a suis_prete_a voudrais souhaite vais_devoir oblige_de
     obligee_de serai_oblige_de serai_obligee_de irai irons vous_allez_voir`,
   V: `regler informer exposer preparer porter aller deposer saisir faire engager intenter entamer lancer signaler
@@ -208,7 +208,7 @@ const FRENCH: Lexicon = {
   w: `poursuivrai poursuivrons attaquerai attaquerons assignerai porte_plainte porterai_plainte porterons_plainte
     attaque_en_justice faire_valoir_mes_droits defendre_mes_droits denoncerai`,
   J: "tribunal tribunaux justice proces juge prud'hommes prudhommes au_tribunal conciliateur_de_justice",
-  O: `autorites dgccrf repression_des_fraudes que_choisir ufc 60_millions signalconso signal_conso
+  O: `autorite autorites dgccrf repression_des_fraudes que_choisir ufc 60_millions signalconso signal_conso
     association_de_consommateurs mediateur mediateur_de_la_consommation cnil police gendarmerie
     direction_des_fraudes`,
   Q: "plainte reclamation_officielle reclamation_formelle main_courante",
@@ -223,7 +223,7 @@ const FRENCH: Lexicon = {
   t: "ex patron employeur voisin voisine proprietaire mari femme banque assureur bailleur",
   i: "ca cela ceci affaire dossier histoire",
   a: "se_regle va va_finir finira va_se_terminer se_terminera ira se_reglera va_se_regler va_aller finit",
-  e: "on_se_voit on_se_verra rendez_vous on_se_retrouve nous_nous_verrons on_se_retrouvera a_bientot",
+  e: "avoir_affaire_a aurez_affaire_a on_se_voit on_se_verra rendez_vous on_se_retrouve nous_nous_verrons on_se_retrouvera a_bientot",
   N: "ne n pas jamais sans ni eviter",
   S: "pouvez_vous avez_vous quand combien est_ce_que",
   Z: `veux_etre veux_devenir devenir renouveler passeport document documents carte ouvert ferme heures papier attestation contrat contrats signer
@@ -232,7 +232,7 @@ const FRENCH: Lexicon = {
     succession heritage temoin audience etudes recommandez avis excellent kilo kilos recette bio guacamole tomate
     tomates citron legumes fruits fromage menu sandwich`,
   M: "mon ma mes notre nos",
-  d: `seulement devant je j on nous le la les l un une de d du des a au aux en et avec chez pour que qu me m y tout
+  d: `bien seulement devant je j on nous le la les l un une de d du des a au aux en et avec chez pour que qu me m y tout
     alors maintenant donc aussi meme directement immediatement aujourd'hui demain deja aupres formellement si par
     etre`,
   A: "peux pourrais pouvons",

@@ -29,7 +29,7 @@ const RULES = [
   // "tomaremos medidas legales"
   `[Vv][dMTi]{0,4}R${NOT_NEUTRAL}`,
   // "isto vai para tribunal", "vocês vão responder na justiça", "vemo-nos em tribunal"
-  `(?:[iT]|(?<=^|[|,?]))[dM]{0,2}a[dV]{0,4}[JQqOER]${NOT_NEUTRAL}`,
+  `(?:[iT]|(?<=^|[|,?]))[dM]{0,2}a[dVT]{0,4}[JQqOER]${NOT_NEUTRAL}`,
   "e[dMZ]{0,4}J",
   // "a justiça vai resolver isso"
   "J[d]{0,2}a[dV]",
