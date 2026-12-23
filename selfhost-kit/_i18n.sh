@@ -530,7 +530,6 @@ identifica su red y pon TRAEFIK_NETWORK=<nombre> en el .env antes de volver a in
   ["Perdeu o celular?"]="¿Perdiste el celular?"
   ["A comunidade"]="La comunidad"
   ["É gratuita: dúvidas, o que outras pessoas montaram e quem roda este CRM:"]="Es gratuita: dudas, lo que otras personas armaron y quien corre este CRM:"
-  ["Comunidade paga do criador do projeto: {1}"]="Comunidad de pago del creador del proyecto: {1}"
   ["Comandos úteis:"]="Comandos útiles:"
   ["ver logs:"]="ver logs:"
   ["reiniciar:"]="reiniciar:"
@@ -540,9 +539,7 @@ identifica su red y pon TRAEFIK_NETWORK=<nombre> en el .env antes de volver a in
   ["(mostra tudo o que você respondeu e deixa corrigir por número)"]="(muestra todo lo que respondiste y permite corregir por número)"
   ["recomeçar:"]="empezar de nuevo:"
   ["(derruba tudo; depois rode o install.sh de novo)"]="(derriba todo; después vuelve a ejecutar install.sh)"
-<<<<<<< HEAD
   ["(apaga tudo, incluindo esta pasta; para voltar, baixe o CRM de novo)"]="(borra todo, incluida esta carpeta; para volver, descarga el CRM de nuevo)"
-=======
   # pedido_de_estrela (_common.sh), dentro do mesmo banner
   ["Uma ajuda de 10 segundos"]="Una ayuda de 10 segundos"
   ["O Arcanex CRM é gratuito e aberto. Quando o CRM abrir aí, deixe uma"]="Arcanex CRM es gratuito y abierto. Cuando el CRM abra, deja una"
@@ -550,7 +547,6 @@ identifica su red y pon TRAEFIK_NETWORK=<nombre> en el .env antes de volver a in
   ["grátis) e clique em ☆ Star, no topo da página."]="es gratis) y haz clic en ☆ Star, arriba de la página."
   ["A estrela faz o projeto aparecer para mais gente. Não muda nada na"]="La estrella hace que el proyecto aparezca para más gente. No cambia"
   ["sua instalação e não custa nada."]="nada en tu instalación y no cuesta nada."
->>>>>>> 2b3c29c9ea92f904ec519fc3af961f3742642ec8
 
   # ── install.sh: títulos de step() restantes ──────────────────────────────
   ["Verificando dependências"]="Verificando dependencias"
@@ -1096,8 +1092,21 @@ identify its network and set TRAEFIK_NETWORK=<name> in the .env before trying ag
   ["Configurações → Segurança (guarde os códigos de recuperação)."]="Settings → Security (keep the recovery codes)."
   ["Perdeu o celular?"]="Lost your phone?"
   ["A comunidade"]="The community"
-  ["É onde saem os avisos de versão nova, os agentes que outras pessoas já"]="This is where new version notices, the agents other people have"
-  ["configuraram e a resposta de quem roda exatamente este CRM:"]="already set up and answers from people running exactly this CRM are posted:"
+  ["É gratuita: dúvidas, o que outras pessoas montaram e quem roda este CRM:"]="It is free: questions, what other people have built and who runs this CRM:"
+  ["Uma ajuda de 10 segundos"]="A 10-second favour"
+  ["O Arcanex CRM é gratuito e aberto. Quando o CRM abrir aí, deixe uma"]="Arcanex CRM is free and open. Once the CRM opens for you, leave a"
+  ["estrela no GitHub: abra o link abaixo, entre na sua conta (criar é"]="star on GitHub: open the link below, sign in (creating an account is"
+  ["grátis) e clique em ☆ Star, no topo da página."]="free) and click ☆ Star, at the top of the page."
+  ["A estrela faz o projeto aparecer para mais gente. Não muda nada na"]="The star helps more people find the project. It changes nothing in"
+  ["sua instalação e não custa nada."]="your installation and costs nothing."
+  ["Canal de recados (só para informar)"]="Notice channel (for your information only)"
+  ["Este sistema tem um canal de recados de quem o mantém: avisos sobre o sistema"]="This system has a notice channel from its maintainer: notices about the system"
+  ["e oportunidades de parceiros (conteúdo comercial). Só quem administra vê."]="and partner offers (commercial content). Only administrators see it."
+  ["Quando ativo, ele baixa um arquivo de recados do GitHub (o pedido não leva"]="When active, it downloads a notice file from GitHub (the request carries no"
+  ["nome, conversa, cliente nem a versão) e só começa depois do aviso de estreia"]="name, conversation, customer or version) and only starts after the first notice"
+  ["no topo da tela. Para desligar: Configurações › Recados, ou"]="at the top of the screen. To turn it off: Settings › Notices, or"
+  ["RECADOS_GERAL=desligado no .env."]="RECADOS_GERAL=desligado in .env."
+  ["Nesta versão o canal ainda não está ativo: não baixa nem mostra nada."]="In this version the channel is not active yet: it downloads and shows nothing."
   ["Comandos úteis:"]="Useful commands:"
   ["ver logs:"]="view logs:"
   ["reiniciar:"]="restart:"

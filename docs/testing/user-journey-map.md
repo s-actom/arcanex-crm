@@ -4978,7 +4978,7 @@ canal é dormente**: a lista de chaves embutidas está vazia, e numa instalaçã
 de `RECADOS_CHAVE_PUBLICA` e `RECADOS_ORIGEM` de teste e de um receptor HTTP local que **conte acessos**.
 
 **No CI, só o J79.1 tem spec de tela:** `tests/e2e/recados-canal-dormente.spec.ts` (sem chave, o estado em
-que esta versão sai). Os outros casos foram **provados pela tela em 2026-12-22**, na bancada (`vps-deskvoice`,
+que esta versão sai). Os outros casos foram **provados pela tela em 2026-12-22**, na bancada (a test server,
 candidato = `main` + head `bcc6006cbd` do PR #6850), com o servidor nascido com uma chave de teste descartável e um receptor
 HTTP local que registra cada pedido e seus cabeçalhos. A coluna "Hoje" diz o resultado visto nessa data e, depois do ponto, o
 teste de unidade que cobre a regra — que não substitui a prova da jornada. **Um caso saiu com defeito, corrigido no mesmo PR (J79.5), um

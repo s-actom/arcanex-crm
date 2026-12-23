@@ -96,13 +96,12 @@ describe("estrela na conclusão da instalação", () => {
 });
 
 describe("comunidade no fim da instalação", () => {
-  it("o fim feliz mostra a gratuita primeiro e a paga depois, dita como paga", () => {
+  // ARCANEX has no paid community: the origin's second link would send people to a free page called "paid".
+  it("o fim feliz mostra a comunidade gratuita e nenhuma paga", () => {
     const saida = banner(false);
-    const gratuita = saida.indexOf("https://gratuita.exemplo.com");
-    const paga = saida.indexOf("https://paga.exemplo.com");
-    expect(gratuita).toBeGreaterThanOrEqual(0);
-    expect(paga).toBeGreaterThan(gratuita);
-    expect(saida).toContain("Comunidade paga do criador do projeto: https://paga.exemplo.com");
+    expect(saida).toContain("https://gratuita.exemplo.com");
+    expect(saida).not.toContain("https://paga.exemplo.com");
+    expect(install).not.toContain("COMUNIDADE_PAGA_URL");
   });
 
   it("quem travou recebe a gratuita, nunca a página de vendas da paga", () => {

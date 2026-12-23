@@ -7,7 +7,7 @@ endereco_origem=deskcomm\.com\.br
 endereco_origem=automatiklabs\.com\.br
 endereco_origem=ghcr\.io/[^/"' ]+/deskcomm
 endereco_origem=github\.com/[^/"' ]+/deskcomm
-# A e D (adotaram a v1.169.0 inteira):
-base_origem=ff7ce08ac625b5faa4bfdcc185ef823fcafb2fc6
+# A e D (adotaram a v1.174.0 inteira):
+base_origem=bcdc5271caabd35620b78e79c246e06e39251bf1
 # B (importação seletiva): troca a linha acima por
 #   base_origem=0e2c123efc4792c0a8fa60e623e185cef40f3928

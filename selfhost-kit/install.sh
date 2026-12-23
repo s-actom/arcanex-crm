@@ -20,12 +20,9 @@ set -euo pipefail
 KIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 
 REPO_URL="${REPO_URL:-https://github.com/s-actom/arcanex-crm.git}"
-# Duas constantes, de propósito com nomes que não se confundem: quem travou
-# recebe SEMPRE a gratuita (ajuda, não página de vendas); a paga só aparece, dita
-# como paga, no fim feliz. O start.sh tem a gêmea da gratuita. Link repetido
-# à mão vira link divergente na primeira troca.
-COMUNIDADE_GRATUITA_URL="https://github.com/s-actom/arcanex-crm"
-COMUNIDADE_PAGA_URL="https://github.com/s-actom/arcanex-crm/discussions"
+# The start.sh has a twin of this constant. ARCANEX has no paid community, so the
+# origin's second link is left out on purpose.
+COMUNIDADE_GRATUITA_URL="https://github.com/s-actom/arcanex-crm/discussions"
 REPO_DIR="${REPO_DIR:-arcanex-crm}"
 COMPOSE="docker-compose.prod.yml"
 COMPOSE_TRAEFIK="docker-compose.traefik.yml"
@@ -2900,8 +2897,6 @@ $(c_grn "  ─── $(t "A comunidade") ─────────────
   $(t "É gratuita: dúvidas, o que outras pessoas montaram e quem roda este CRM:")
 
        ${COMUNIDADE_GRATUITA_URL}
-
-  $(t "Comunidade paga do criador do projeto: {1}" "${COMUNIDADE_PAGA_URL}")
 
 $(telemetria_no_banner)
 
