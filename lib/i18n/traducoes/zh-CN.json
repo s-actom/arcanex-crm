@@ -6349,5 +6349,8 @@
   "Ligar o mapa envia o seu endereço IP e a zona procurada ao OpenStreetMap.": "打开地图会将您的 IP 地址和搜索的区域发送给 OpenStreetMap。",
   "{intervalo} de {total}": "第 {intervalo} 个，共 {total} 个",
   "Selecionar os {total} contatos à vista": "选择屏幕上的 {total} 位联系人",
-  "Selecionar o 1 contato à vista": "选择屏幕上的 1 位联系人"
+  "Selecionar o 1 contato à vista": "选择屏幕上的 1 位联系人",
+  "A automação não moveu o negócio: o estado em que ele está não permite esta mudança. Uma venda ganha só sai por uma etapa de perda com motivo, e nunca por uma regra de prazo. Nada mudou.": "自动化未移动该商机：其当前状态不允许此更改。已成交的销售只能通过带原因的流失阶段移出，且绝不能由时间类规则移出。未做任何更改。",
+  "A venda estava ganha e passou a perdida, com o motivo escolhido na automação: saiu da receita.": "该销售原为成交，现按自动化中选择的原因记为流失：已从收入中扣除。",
+  "Abrir funis": "打开销售漏斗"
 }

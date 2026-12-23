@@ -9,6 +9,8 @@ import { originFromAutomationEvent } from "@/lib/atendimento/origem-automacao";
  * esse prefixo "rule:" que o engine (Task 8) usa pra não reprocessar os
  * eventos derivados (anti-loop profundidade 1: regra→ação→handler→evento).
  */
+import { GATILHO_DE_DATA_DO_FUNIL } from "../gatilho-de-data-do-funil";
+import { GATILHO_ETAPA_PARADA, GATILHO_SILENCIO } from "../gatilhos-de-tempo";
 import { registerAction } from "@/lib/automation/actions";
 import { marcaHerdadaDoEvento } from "@/lib/automation/parada-no-assistido";
 import { mensagemDeErro } from "@/lib/automation/actions/erro-legivel";
@@ -37,6 +39,9 @@ import { ehGatilhoDeCaso } from "@/lib/schemas/webhooks";
 
 /** O que a linha do tempo diz de quem levou o card — o roteador de intenção diz outra coisa. */
 const RAZAO_DA_AUTOMACAO = "Levado para outro funil pela automação";
+
+/** Triggers that only say time passed: none of them is evidence that a sale fell through. */
+const GATILHOS_DE_PRAZO = new Set([GATILHO_SILENCIO, GATILHO_ETAPA_PARADA, GATILHO_DE_DATA_DO_FUNIL]);
 
 async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise<ActionResultDetail> {
   const pipelineId = typeof config.pipeline_id === "string" ? config.pipeline_id : null;
@@ -330,12 +335,19 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
           error: "continuacao_exige_outro_funil",
         };
       }
+      const eraVenda = (lead as { status?: string }).status === "won";
       const movido = await moveLeadHandler(ctx.admin, handlerCtx, lead.id, {
         to_stage_id: stageId,
         ...(motivoDaPerda ? { lost_reason: motivoDaPerda } : {}),
+        anulaVendaPorRegra: !GATILHOS_DE_PRAZO.has(ctx.event?.event_type ?? ""),
       });
       publicaNoContexto(ctx, movido, contactId);
-      return { type: "create_or_move_lead", status: "success", detail: { moved: lead.id } };
+      const anulada = eraVenda && (movido as { status?: string }).status === "lost";
+      return {
+        type: "create_or_move_lead",
+        status: "success",
+        detail: { moved: lead.id, ...(anulada ? { reason: "venda_passou_a_perdida" } : {}) },
+      };
     }
     if (contact) {
       // ── O CASO (#4900): DUAS RÉGUAS SÓ DELE ─────────────────────────────

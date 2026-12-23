@@ -15575,6 +15575,15 @@ export const DICIONARIO: Traducoes = {
   "Serviço indisponível. Tente de novo em instantes.": {
     es: "Servicio no disponible. Inténtelo de nuevo en unos instantes.",
   },
+  "A automação não moveu o negócio: o estado em que ele está não permite esta mudança. Uma venda ganha só sai por uma etapa de perda com motivo, e nunca por uma regra de prazo. Nada mudou.": {
+    es: "La automatización no movió el negocio: su estado actual no permite este cambio. Una venta ganada solo sale por una etapa de pérdida con motivo, y nunca por una regla de plazo. No cambió nada.",
+  },
+  "A venda estava ganha e passou a perdida, com o motivo escolhido na automação: saiu da receita.": {
+    es: "La venta estaba ganada y pasó a perdida, con el motivo elegido en la automatización: salió de los ingresos.",
+  },
+  "Abrir funis": {
+    es: "Abrir embudos",
+  },
   "Avisar a equipe na Central quando um negócio entrar aqui": {
     es: "Avisar al equipo en la Central cuando un negocio entre aquí",
   },
