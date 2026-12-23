@@ -1,4 +1,9 @@
 {
+  "Esta cópia está incompleta.": "Bu kopya eksik.",
+  "A leitura da base falhou, mesmo depois de repetida, em: {partes}.": "Veritabanı okuması, yinelenmesine rağmen şu bölümlerde başarısız oldu: {partes}.",
+  "Atingiram o número máximo de registros e podem ter mais: {partes}.": "Şu bölümler en yüksek kayıt sayısına ulaştı ve daha fazlasını içerebilir: {partes}.",
+  "O total de conversas conta só o que foi lido.": "Toplam görüşme sayısı yalnızca okunanları sayar.",
+  "Das {total} mensagens contadas na base, o arquivo data.json traz {lidas}.": "Veritabanında sayılan {total} mesajdan data.json dosyasında {lidas} tanesi var.",
   "Os arquivos são apagados {dias} dias depois de gerados.": "Dosyalar oluşturulduktan {dias} gün sonra silinir.",
   "Dono da carteira dos contatos criados": "Oluşturulan kişilerin portföy sahibi",
   "Eu (quem importa)": "Ben (içe aktaran)",

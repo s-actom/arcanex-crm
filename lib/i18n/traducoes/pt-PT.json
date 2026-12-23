@@ -1,4 +1,8 @@
 {
+  "A leitura da base falhou, mesmo depois de repetida, em: {partes}.": "A leitura da base de dados falhou, mesmo depois de repetida, em: {partes}.",
+  "Atingiram o número máximo de registros e podem ter mais: {partes}.": "Atingiram o número máximo de registos e podem ter mais: {partes}.",
+  "O total de conversas conta só o que foi lido.": "O total de conversas conta apenas o que foi lido.",
+  "Das {total} mensagens contadas na base, o arquivo data.json traz {lidas}.": "Das {total} mensagens contadas na base de dados, o ficheiro data.json traz {lidas}.",
   "Os arquivos são apagados {dias} dias depois de gerados.": "Os ficheiros são apagados {dias} dias depois de gerados.",
   "## Idioma da conversa\nEsta organização atende em português (Brasil). Responda ao lead nesse idioma e no idioma em que ele escrever — siga a pessoa, não imponha o seu. O texto das suas instruções internas não é a língua do atendimento: se o lead escreve em espanhol ou em inglês, a resposta sai em espanhol ou em inglês, mesmo que as regras acima estejam em português.": "## Idioma da conversa\nEsta organização atende em português (Portugal). Responda ao lead nesse idioma e no idioma em que ele escrever — siga a pessoa, não imponha o seu. O texto das suas instruções internas não é a língua do atendimento: se o lead escreve em espanhol ou em inglês, a resposta sai em espanhol ou em inglês, mesmo que as regras acima estejam em português.",
   "(anterior ao registro)": "(anterior ao registo)",

@@ -1,4 +1,9 @@
 {
+  "Esta cópia está incompleta.": "This copy is incomplete.",
+  "A leitura da base falhou, mesmo depois de repetida, em: {partes}.": "Reading the database failed, even after retrying, for: {partes}.",
+  "Atingiram o número máximo de registros e podem ter mais: {partes}.": "These reached the maximum number of records and may have more: {partes}.",
+  "O total de conversas conta só o que foi lido.": "The conversation total counts only what was read.",
+  "Das {total} mensagens contadas na base, o arquivo data.json traz {lidas}.": "Of the {total} messages counted in the database, the data.json file holds {lidas}.",
   "Os arquivos são apagados {dias} dias depois de gerados.": "The files are deleted {dias} days after they are generated.",
   "Não foi possível liberar a leitura de grupos.": "Could not allow reading groups.",
   "Pacientes, recursos da clínica e consultas particulares.": "Patients, clinic resources and private appointments.",

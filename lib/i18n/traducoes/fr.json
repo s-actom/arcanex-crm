@@ -1,4 +1,9 @@
 {
+  "Esta cópia está incompleta.": "Cette copie est incomplète.",
+  "A leitura da base falhou, mesmo depois de repetida, em: {partes}.": "La lecture de la base a échoué, même après une nouvelle tentative, pour : {partes}.",
+  "Atingiram o número máximo de registros e podem ter mais: {partes}.": "Ces parties ont atteint le nombre maximal d'enregistrements et peuvent en contenir davantage : {partes}.",
+  "O total de conversas conta só o que foi lido.": "Le total des conversations ne compte que ce qui a été lu.",
+  "Das {total} mensagens contadas na base, o arquivo data.json traz {lidas}.": "Sur les {total} messages comptés dans la base, le fichier data.json en contient {lidas}.",
   "Os arquivos são apagados {dias} dias depois de gerados.": "Les fichiers sont supprimés {dias} jours après leur génération.",
   " (ou `crm_reschedule_appointment`, para remarcação)": " (ou `crm_reschedule_appointment`, pour un report)",
   " (personalizada)": " (personnalisée)",

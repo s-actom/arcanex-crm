@@ -12966,6 +12966,13 @@ export const DICIONARIO: Traducoes = {
   "Guardar IP e navegador do clique no anúncio": { es: "Guardar IP y navegador del clic en el anuncio" },
   "Vem desligado. Ligado, o link de anúncio da Meta guarda o IP e o navegador de quem clica, para casar a venda com o anúncio. São dados pessoais: ligue só se a sua política de privacidade cobre esse uso. O pedido de apagamento do contato os remove.": { es: "Viene desactivado. Activado, el enlace de anuncio de Meta guarda la IP y el navegador de quien hace clic, para asociar la venta con el anuncio. Son datos personales: actívelo solo si su política de privacidad cubre ese uso. La solicitud de eliminación del contacto los borra." },
   "Os arquivos são apagados {dias} dias depois de gerados.": { es: "Los archivos se eliminan {dias} días después de generarse." },
+  "Esta cópia está incompleta.": { es: "Esta copia está incompleta." },
+  "A leitura da base falhou, mesmo depois de repetida, em: {partes}.": { es: "La lectura de la base falló, incluso tras repetirla, en: {partes}." },
+  "Atingiram o número máximo de registros e podem ter mais: {partes}.": { es: "Alcanzaron el número máximo de registros y pueden tener más: {partes}." },
+  "O total de conversas conta só o que foi lido.": { es: "El total de conversaciones cuenta solo lo que se leyó." },
+  "Das {total} mensagens contadas na base, o arquivo data.json traz {lidas}.": { es: "De los {total} mensajes contados en la base, el archivo data.json incluye {lidas}." },
+  "mensagens": { es: "mensajes" },
+  "conversas": { es: "conversaciones" },
   "Relatório de exportação disponível (a ligação expira em {horas} h).": {
     es: "Informe de exportación disponible (el enlace expira en {horas} h).",
   },
