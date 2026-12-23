@@ -83,7 +83,9 @@ const RULES = [
   `(?:o[Afizs]{0,3}[TUDJ]|[TD][fz]{0,1}o|U)[fzd]{0,2}${ROLE}`,
   `(?:o[Afizs]{0,3}D|Do)[fzd]{0,2}[GQ]${ANY_OURS}(?=[fzreYHdS]{0,4}(?:q?A[fz]{0,2})?(?:$|[-|?,])|[f]{0,2}q[fo]{0,2}[Ll])`,
   // Calling somebody over: "chama um atendente", "pode chamar o gerente"; "a gente chama" tells
-  `(?:(?:^|(?<=[|?,]))[fzoY]{0,4}|[WAN]${ABLE_GAP}{0,5})[KV][ofzwt]{0,3}${BEFORE_PERSON}(?:P${OURS}|(?<=r)G|G(?=r)|Q(?=r)|Q${END}|R${OURS}(?=[frj]{0,2},?z))`,
+  `(?:(?:^|(?<=[|?,]))[fzoY]{0,4}|[WAN]${ABLE_GAP}{0,5})[KV][ofzwt]{0,3}${BEFORE_PERSON}(?:P${OURS}|(?<=r)G|G(?=r)|Q(?=r)|[GQ]${END}|R${OURS}(?=[frj]{0,2},?z))`,
+  // "get somebody else"
+  `${START}D[fz]{0,2}${BEFORE_PERSON}[GQ]${OURS}${END}`,
   `(?:W${GAP}{0,5}|A${ABLE_GAP}{0,5})V[ofzwt]{0,3}${BEFORE_PERSON}[PRG]${ANY_OURS}`,
   // Wanting one: "quero um atendente", "necesito una persona real", "I need someone to talk to"
   `W[fzsdeoYrqi]{0,4}${BEFORE_PERSON}(?:[PR]P?|G)${OURS}(?:${END}|(?=[fzrj]{0,2}[tqwe](?:[fodsSiAz]{0,4}[Cc]|${WITH_ME})))`,
@@ -118,7 +120,13 @@ const RULES = [
   `B[^|?]{0,6}E[fzd]{0,2}[GQPO](?=[fzj]{0,3}\\?)`,
   `O[fz]{0,2}A[fz]{0,2}o[LlC](?=[^|,?]{0,3}\\?)`,
   `${START}QP${END}`,
-  `${START}i?Q[fj]{1,2}(?=$|[|?,])`,
+  `${START}i?Q[fj]{1,2}(?=$|[|?,]|t)`,
+  // "alguém me vai ligar?"
+  `Q[ifsAq]{0,3}(?:o[ifA]{0,2}[LVKJT]|[LVKJ][fz]{0,2}o|m)[fz]{0,1}(?=\\?)`,
+  // "têm um número em que eu fale com alguém?"
+  `E[^|?,NB-]{0,5}[qA][sfiA]{0,3}[Cc][fz]{0,2}[wt]${PERSON}`,
+  // "quero falar com o vosso gabinete de apoio": whatever it is, it is yours
+  `[WA]${GAP}{0,6}[Cc][fzou]{0,3}[wt]d?Yx`,
   // "está aí alguém que me possa responder?", "is anyone there who can answer a question?"
   `[EidA][^|?,NMB-]{0,4}Q[fzeHYdrS]{0,4}q[fo]{0,2}A[fo]{0,2}[LCJ]`,
   `[Ei]Q[fz]{1,2}A[fo]{0,2}[LCJ]`,

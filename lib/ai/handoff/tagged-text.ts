@@ -151,6 +151,9 @@ export interface TaggerOptions {
   readonly realWords: string;
 }
 
+/** "keria" is "queria", "kisiera" is "quisiera", "akalmar" is "acalmar". */
+const withoutK = (word: string) => word.replace(/k(?=[ei])/gu, "qu").replace(/k/gu, "c");
+
 export function createTagger(lexicons: readonly Lexicon[], options: TaggerOptions): Tagger {
   const entries = new Map<string, Entry>();
   const entryOf = (word: string): Entry => {
@@ -177,7 +180,7 @@ export function createTagger(lexicons: readonly Lexicon[], options: TaggerOption
   const slips = new SlipFinder(wordsOf(options.forgiven), new Set(wordsOf(options.realWords)));
 
   const lookUp = (word: string): Entry | undefined => {
-    const exact = entries.get(word);
+    const exact = entries.get(word) ?? (word.includes("k") ? entries.get(withoutK(word)) : undefined);
     if (exact !== undefined) return exact;
     const meant = slips.find(word).flatMap((known) => entries.get(known) ?? []);
     if (meant.length < 2) return meant[0];

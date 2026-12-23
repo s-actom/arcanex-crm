@@ -109,7 +109,7 @@ const ENGLISH: Lexicon = {
   O: `consumer_agency consumer_council consumer_protection_agency regulator regulators authorities ombudsman trading_standards better_business_bureau bbb consumer_protection consumer_affairs
     attorney_general ftc fca police citizens_advice consumer_rights financial_ombudsman data_protection_authority
     ico action_fraud chargeback`,
-  Q: `formal_complaint official_complaint lawsuit lawsuits charges legal_complaint police_report a_claim_against
+  Q: `complaint_against formal_complaint official_complaint lawsuit lawsuits charges legal_complaint police_report a_claim_against
     legal_claim`,
   R: `legal_action legal_proceedings legal_steps litigation legal_measures legal_route legal_channels legal_means
     legal_recourse`,

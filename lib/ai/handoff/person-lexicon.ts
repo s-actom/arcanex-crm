@@ -68,7 +68,7 @@ const PORTUGUESE: Lexicon = {
     desejava desejaria prefiro preferia preferiria exijo exigimos solicito solicitamos peco pedia pedi pedimos
     agradeco agradecia querendo insisto tento tentei tentando tenho_de tenho_que tenho_mesmo_de tenho_mesmo_que
     tenho_q era_bom seria_bom era_para era_pra temos_de temos_que vou_querer vou_precisar vou_ter_que vou_ter_de vamos_ter_que vamos_ter_de vai_ter_que faco_questao`,
-  A: `numero_para numero_pra telefone_para telefone_pra contato_para contato_pra contacto_para rola posso podia poderia podemos poderiamos consigo conseguia conseguiria conseguimos conseguindo consegue conseguem
+  A: `que_horas numero_para numero_pra telefone_para telefone_pra contato_para contato_pra contacto_para rola posso podia poderia podemos poderiamos consigo conseguia conseguiria conseguimos conseguindo consegue conseguem
     consegui pode podem poderiam podiam da_para da_pra da_p daria_para daria_pra dava_para dava_pra tem_como teria_como
     ha_como ha_forma ha_maneira tem_jeito possivel possibilidade como onde sera deixa deixe deixem deixar deixam
     impossivel dificil complicado permite permitam poder quando possa possam possamos consiga`,
@@ -97,7 +97,7 @@ const PORTUGUESE: Lexicon = {
   R: people(`jerente jerentes quem_trata quem_cuida quem_decide quem_manda quem_resolve quem_responde_por quem_e_responsavel gerente gerentes gerencia supervisor supervisora supervisao responsavel responsaveis encarregado encarregada gestor gestora
     dono dona proprietario proprietaria chefe chefia patrao patroa diretor diretora director directora coordenador
     coordenadora superior pessoa_responsavel pessoa_encarregada`),
-  H: `equipa equipe time pessoal setor sector departamento area financeiro vendas cobranca faturacao faturamento
+  H: `gabinete escritorio balcao equipa equipe time pessoal setor sector departamento area financeiro vendas cobranca faturacao faturamento
     recepcao rececao secretaria sac central suporte apoio loja empresa administracao`,
   G: "pecoa pesoa umapessoa umapesoa pessoa pessoas gente",
   Q: "alguem esta_alguem",
@@ -141,7 +141,7 @@ const ENGLISH: Lexicon = {
     would_rather would_appreciate i'd_like i'd_love i'd_prefer i'd_rather id_like id_love id_prefer id_rather like_to asking ask_for
     asked_for asking_for trying tried try request requesting looking_to hoping appreciate have_to beg
     can_i_have could_i_have may_i_have can_i_get could_i_get may_i_get can_we_get let_me_have`,
-  A: `let what's_the_best_way what_is_the_best_way best_way_to number_to way_to would_you_mind can could may might how possible possibility any_way chance able can't cant cannot couldn't couldnt unable
+  A: `when_will let what's_the_best_way what_is_the_best_way best_way_to number_to way_to would_you_mind can could may might how possible possibility any_way chance able can't cant cannot couldn't couldnt unable
     impossible where who_can who_could who_do who_should allow`,
   C: `discussing communicating conversing conversation conversations tlk phone_call a_call complain complaining contacted called handled reviewed looked_at dealt_with talk speak chat converse discuss communicate correspond deal talking speaking chatting dealing get_in_touch in_touch
     in_contact a_word a_chat a_conversation liaise get_through helped assisted served attended get_to_talk get_to_speak`,
@@ -154,7 +154,7 @@ const ENGLISH: Lexicon = {
   E: "is_there are_there there_is do_you_have have_you_got you_have you_got",
   L: `take_over answering phone ring attend answer respond reply write message text take_over step_in reach_out get_back_to join`,
   l: "look_into looking_into look_at help assist solve handle fix explain understand understands knows",
-  P: people(`human_assistance human_help human_service human_contact human_interaction member members member_of agent agents human humans human_being human_beings operator operators representative representatives rep reps
+  P: people(`assistant assistants human_assistance human_help human_service human_contact human_interaction member members member_of agent agents human humans human_being human_beings operator operators representative representatives rep reps
     advisor adviser advisors consultant salesperson salesman saleswoman employee customer_service
     customer_support customer_care attendant receptionist technician specialist associate colleague colleagues clerk csr`),
   R: people("manger whoever_is_in_charge whoever's_in_charge who_is_in_charge whoever_handles whoever_deals_with whoever_runs somebody_in_charge someone_in_charge manager managers supervisor supervisors boss owner director superior superiors team_leader team_lead person_in_charge management"),
@@ -181,7 +181,7 @@ const ENGLISH: Lexicon = {
   e: "of from in at",
   w: "wth wiht with w to too by",
   t: "through over into onto up",
-  i: "bother be am is are was been being go going do did have had keep start if would will i'll gonna it it's",
+  i: "bother be am is are was been being go going do have had keep start if would will i'll gonna it it's",
   j: "alive over_there on_the_other_end behind on_the_phone on_the_line on_the_other_side on_the_other_end available around free online",
   z: `please pls plz now asap immediately urgently urgent today thanks thank_you right_now right_away straight_away kindly
     at_once quickly`,
@@ -212,7 +212,7 @@ const SPANISH: Lexicon = {
   W: `deberia deberiamos haga_que hagan_que haz_que quiero kiero quisiera queria quisieramos queremos necesito necesitaba necesitamos necesitaria deseo desearia deseamos
     prefiero preferiria exijo exigimos solicito solicitamos pido pedi pedimos requiero me_gustaria me_urge me_encantaria
     tengo_que debo intento intentando trato insisto agradeceria agradezco nesecito necesitando queriendo ocupo`,
-  A: `numero_para telefono_para a_que_numero_llamo pueda puedan pudiera puedo podria podriamos puede pueden podrian podrias puedes podemos se_puede posible hay_forma hay_manera hay_modo como
+  A: `a_que_hora numero_para telefono_para a_que_numero_llamo pueda puedan pudiera puedo podria podriamos puede pueden podrian podrias puedes podemos se_puede posible hay_forma hay_manera hay_modo como
     dejame deja dejen dejeme dejenme permitame permitanme donde imposible dificil logro consigo poder cuando`,
   C: `apoyo busco_hablar busco_contactar quejarme quejarnos contactado contactada ayudado ayudada hablar ablar charlar platicar conversar comunicarnos chatear dialogar tratar en_contacto en_comunicacion
     atendido atendida hablarle entenderme contacto conversacion`,
@@ -278,7 +278,7 @@ const FRENCH: Lexicon = {
   W: `devrais devrions ve il_faut il_faudrait veux voudrais voulais voulons voudrions souhaite souhaiterais souhaiterions souhaitons aimerais aimerions desire
     desirerais prefere prefererais exige exigeons demande demandons besoin faut faudrait dois jveux jvoudrais jveu veu
     voudrai cherche_a essaie essaye tente apprecierais aimerai souhaiterai insiste merci_de`,
-  A: `a_quel_numero numero_pour quel_numero puije puisje puisse puissent peux puis pourrais pouvez pourriez peut pourrait possible est_ce_que est_ce_qu comment laissez laisse laisser pouvons
+  A: `a_quelle_heure a_quel_numero numero_pour quel_numero puije puisje puisse puissent peux puis pourrais pouvez pourriez peut pourrait possible est_ce_que est_ce_qu comment laissez laisse laisser pouvons
     moyen impossible difficile arrive arriver`,
   C: `faites_moi_rappeler fais_moi_rappeler plaindre contactee aidee servi parler discuter echanger dialoguer converser communiquer en_relation en_contact en_ligne en_communication
     avoir_affaire entretenir rappele rappelee recontacte recontactee conversation echange bavarder tchatter chatter traiter`,
@@ -326,7 +326,7 @@ const FRENCH: Lexicon = {
   j: "au_telephone au_bout_du_fil derriere de_l_autre_cote disponible disponibles libre joignable",
   z: `s_il_vous_plait s_il_te_plait svp stp maintenant urgent urgence d_urgence immediatement tout_de_suite aujourd'hui vite
     rapidement merci des_que_possible au_plus_vite`,
-  f: `ici juste vraiment aussi encore directement directe plutot bonjour bonsoir salut alors oui ok bien enfin absolument
+  f: `autre ici juste vraiment aussi encore directement directe plutot bonjour bonsoir salut alors oui ok bien enfin absolument
     fois seulement simplement deja donc eh ben`,
   "|": "savoir_si savoir_comment savoir_quand",
   a: "oui_nous oui_, nous_avons",

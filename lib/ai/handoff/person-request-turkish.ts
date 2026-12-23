@@ -12,7 +12,7 @@
  *          v meeting, talking or settling  g getting connected or reaching  c the same, already asked for
  *          a pass me on  k call me  + want or need  - refuse  ? question  j is there
  *          m could (needs "miyim" after it)  1 "miyim", "miyiz"  q the other question words
- *          h how, why  e "that I can talk to"  b with a machine  Z artificial  x anything else
+ *          u will call me  h how, why, when  e "that I can talk to"  b with a machine  Z artificial  x anything else
  */
 import { COMMA, QUESTION, STOP, SlipFinder, isBreak, type Word } from "@/lib/ai/handoff/tagged-text";
 
@@ -55,7 +55,7 @@ const JOINED: Readonly<Record<string, string>> = {
   "sohbet etmek": "v", "iletisim kurmak": "v", "iletisime gecmek": "v", "irtibata gecmek": "v", "temasa gecmek": "v",
   "insan kaynaklari": "x", "insan boyu": "x", "yetkili servis": "x", "yetkili bayi": "x", "yapay zeka": "Z", "sanal asistan": "Z",
   "yardim etmesi": "k", "yardim etmesini": "k", "yardim etsin": "k", "cevap vermesi": "k", "cevap vermesini": "k", "cevap versin": "k",
-  "yok mu": "jq", "gerek yok": "-", "lazim degil": "-", "ihtiyacim yok": "-", "gerek degil": "-", "mumkun degil": "h", "istegim yok": "-",
+  "yok mu": "jq", "ne zaman": "h", "gerek yok": "-", "lazim degil": "-", "ihtiyacim yok": "-", "gerek degil": "-", "mumkun degil": "h", "istegim yok": "-",
 };
 
 const withEndings = (stems: string, endings: string) =>
@@ -97,7 +97,11 @@ function classOf(word: string): string {
   if (PASS_ME_ON.test(word)) return "a";
   if (CALL_ME.test(word)) return "k";
   if (/^(?:(?:gorus|konus|ulas|baglan|yazis)(?:[ae]bil)?[ae]c[ae](?:k|gim|gimiz)|yardimci|[a-z]+[ae]bilecek)$/u.test(word)) return "e";
+  if (/^(?:ar[ai]y|ara|yaz|don|ulas)[ae]?c[ae]k(?:lar|siniz)?$/u.test(word)) return "u";
   if (SMALL.test(word)) return "f";
+  // The question may be written in one word: "bağlarmısın"
+  const question = /^([a-z]{4,})m[iu]s[iu]n(?:[iu]z)?$/u.exec(word)?.[1];
+  if (question !== undefined) return `${classOf(question)}q`;
   const [meant = word] = SLIPS.find(word);
   return meant === word ? "x" : classOf(meant);
 }
@@ -128,6 +132,10 @@ const RULES: readonly RegExp[] = [
   /(?:I|[PO]f?w)[fP]{0,3}v[f]{0,2}h/u,
   // "patronunuza söyleyin beni arasın"
   /D[fx]{1,3}k/u,
+  // "bir asistanla konuşabileceğim bir numara var mı"
+  /I[f]{0,2}e[fx]{0,3}j/u,
+  // "biri beni ne zaman arayacak"
+  /[PO][f]{0,3}h[f]{0,3}u/u,
   // "robotla konuşmak istemiyorum"
   /b[f]{0,2}v[f]{0,2}-/u,
   // "görüşebileceğim biri var mı", "temsilci var mı"

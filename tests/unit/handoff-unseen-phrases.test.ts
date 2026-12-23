@@ -7,6 +7,7 @@ import setB from "@/tests/fixtures/handoff-unseen-phrases-2.json";
 import setC from "@/tests/fixtures/handoff-unseen-phrases-3.json";
 import setD from "@/tests/fixtures/handoff-unseen-phrases-4.json";
 import setE from "@/tests/fixtures/handoff-unseen-phrases-5.json";
+import setF from "@/tests/fixtures/handoff-unseen-phrases-6.json";
 
 // Each set was committed before the rules were changed for the last time and measured once, so
 // the first result of each is what says how the rules do on new phrases. The misses were then
@@ -20,6 +21,8 @@ const LEFT_TO_THE_MODEL = new Set<string>([
   "Où sont les vrais gens dans cette boutique ?",
   "cann i talk to an agennt",
   "kiero una persona rreal",
+  "pode paxar me pa um operador",
+  "need to tak to a persn",
   "passer moi un conseillé",
   "请帮我找各真人",
 ]);
@@ -35,7 +38,7 @@ const EXPECTED: Readonly<Record<string, readonly [(text: string) => boolean, boo
   L: [checkG4Legal, false],
 };
 
-describe.each(Object.entries({ setA, setB, setC, setD, setE }))("%s", (_name, set) => {
+describe.each(Object.entries({ setA, setB, setC, setD, setE, setF }))("%s", (_name, set) => {
   it.each(Object.entries(EXPECTED))("answers every phrase of kind %s", (kind, [decides, expected]) => {
     const wrong = (set as [string, string, string][])
       .filter((row) => row[1] === kind && decides(row[2]) !== expected)
