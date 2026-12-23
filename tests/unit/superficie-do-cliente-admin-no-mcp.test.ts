@@ -156,8 +156,6 @@ const INVENTARIO: readonly Declarada[] = [
   { funcao: "proporCamposDoNegocio", origem: "lib/leads/proposta-de-campos-por-documento.ts", classe: "dual" },
   { funcao: "proporDadoDoContato", origem: "lib/contacts/proposta-de-dado.ts", classe: "admin" },
   { funcao: "reabrirConversaHandler", origem: "app/api/v1/conversations/[id]/_handler.ts", classe: "dual" },
-  { funcao: "recusaCriacaoJaFechada", origem: "app/api/v1/leads/_handler.ts", classe: "dual" },
-  { funcao: "recusaFechoSemPessoa", origem: "lib/leads/fecho-exige-pessoa.ts", classe: "dual" },
   { funcao: "registrarNomeAplicadoNaTimeline", origem: "lib/contacts/telefone-aplicado.ts", classe: "dual" },
   { funcao: "resolverAcervoDoAgente", origem: "lib/ai/knowledge/busca.ts", classe: "dual" },
   { funcao: "resolverItensDaProposta", origem: "lib/propostas/itens.ts", classe: "dual" },
