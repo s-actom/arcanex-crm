@@ -427,7 +427,7 @@ import { corposEnviadosDesdeUltimaInbound } from './memoria-envio';
 import { emitAgentActivityForContact } from '@/lib/leads/agent-activity';
 import { aplicaDestinoDaIntencao, funisDeProdutoDoRoteador } from './destino-da-intencao';
 import { soPedeParaEsperar } from './cortesia';
-import { carimbarForaPorConfiguracao, precisaDePessoa, reservarCorrecao } from './fecho-do-turno';
+import { carimbarForaPorConfiguracao, carimbarSaltadoPelaPausa, precisaDePessoa, reservarCorrecao } from './fecho-do-turno';
 import { passarConversaPorFalha } from './passagem-por-falha';
 import {
   JAILBREAK_ESCALATION_LEVEL,
@@ -9118,6 +9118,7 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
       // #5593: sem este rastro, a mensagem ficava sem resposta depois de
       // "Devolver ao automático" — nada lembrava que o turno dela foi pulado.
       await marcarPendenciaNaPausa(pool, job);
+      await carimbarSaltadoPelaPausa(pool, job);
       return;
     }
     // O teto do visitante anônimo (Spec 36, F4) atravessa este veto: a escolta

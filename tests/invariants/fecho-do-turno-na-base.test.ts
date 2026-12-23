@@ -379,6 +379,55 @@ describe("a person already has it", () => {
   });
 });
 
+describe("a turn skipped because the conversation is paused", () => {
+  /** The customer writes, and the job runs through the engine's own handler until it is closed. */
+  const escreve = async (n: number, body: string, tentativas = 0) => {
+    const { createInboundTurnHandler } = await import("@/lib/agent-engine/agent/inbound-turn");
+    const msg = await diz(n, body);
+    const job = await trabalho(n, { status: "pending", marcado: false, ha: 0, payload: { inbound_message_id: msg, crm_event_id: crypto.randomUUID() } });
+    await q("update job_queue set attempts = $2 where id = $1", [job, tentativas]);
+    const [tomado] = await queue.claimJobs(pool, { workerId: "w", maxConcurrency: 1 });
+    expect(tomado!.id).toBe(job);
+    await createInboundTurnHandler({ log, knobs: {} } as never)(tomado!, pool, { workerId: "w" });
+    await queue.completeJob(pool, job, "w");
+    return fecha(job);
+  };
+  const pausa = async (n: number) =>
+    (await q("select bot_silenced_until::text as ate, last_handoff_reason as motivo from conversations where id = $1", [conversa(n)]))[0];
+
+  it("the team answered by phone and the customer writes again: no false notice, and the pause still ends", async () => {
+    await publicado("assisted");
+    await cliente(1);
+    await mensagem(1, "outbound", "Sim, temos vaga de manhã.", 5, "external_device");
+    await q("update conversations set bot_silenced_until = now() + interval '1 hour' where id = $1", [conversa(1)]);
+    const antes = await pausa(1);
+    expect(await escreve(1, "E à tarde?")).toBe("fechada");
+    expect(await estado(1)).toEqual({ ...NADA, silenciada: true });
+    expect(await pausa(1)).toEqual(antes);
+  });
+
+  it("a contact always served by people: the notice does not come back after each time it is resolved", async () => {
+    await publicado("assisted");
+    await cliente(1);
+    await q("update contacts set ai_opt_out = true where id = $1", [contato(1)]);
+    await q(
+      `insert into agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, ref_id, status, resolved_at)
+       values ($1,'handoff','critical','t','b','conversation',$2,'resolved',now())`, [ORG, conversa(1)]);
+    for (const body of ["Têm vaga?", "E amanhã?"]) {
+      expect(await escreve(1, body)).toBe("fechada");
+      expect(await estado(1)).toEqual(NADA);
+    }
+  });
+
+  it("a second attempt that finds the flag its own crash left still gets a person", async () => {
+    await publicado("assisted");
+    await cliente(1);
+    await q("update contacts set force_human = true where id = $1", [contato(1)]);
+    expect(await escreve(1, "Têm vaga?", 1)).toBe("com_pessoa");
+    expect(await estado(1)).toMatchObject({ silenciada: true, avisos: 1, passagens: 1 });
+  });
+});
+
 describe("the channel refused for good", () => {
   it("is read from the message: one notice with the reason, and the channel is not asked again", async () => {
     await cliente(1);

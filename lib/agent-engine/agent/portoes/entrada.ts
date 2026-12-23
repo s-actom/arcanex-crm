@@ -21,6 +21,7 @@ import { janelaDeEnvioAberta, proximaAberturaDaJanela } from '../../pacing/engin
 import { loadChannelKnobs } from '../../pacing/store';
 import { carimboExigido, claimOfJob } from '../../queue/claim';
 import { rescheduleJob } from '../../queue/queue';
+import { carimbarSaltadoPelaPausa } from '../fecho-do-turno';
 import { registrarRetornoNaoEnviado } from '../human-cases';
 import { isLeadInHandoff } from '../human-handoff';
 import { JobSettledError } from '../job-settled-error';
@@ -62,6 +63,7 @@ export async function pessoaNaConversa(
     // #5593: a mensagem do cliente fica pendente; a devolução ao automático a
     // responde (lib/escalacao/retomada-ao-devolver.ts). No-op fora do inbound.
     await marcarPendenciaNaPausa(pool, job);
+    await carimbarSaltadoPelaPausa(pool, job);
     await registrarNoCaso(
       turno,
       'a conversa está com uma pessoa da equipe e a IA não escreve nela. Responda ao cliente pela conversa.',

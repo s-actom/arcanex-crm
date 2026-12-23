@@ -19,7 +19,10 @@ const CORRECOES_POR_HORA = 2;
 export interface FatosDoFecho {
   /** Blocked, anonymized, internal, or a rule of this turn that silences: nothing is ever sent. */
   proibido: boolean;
-  /** Closed, owned by somebody, or with an open handover notice. A pause is not a person. */
+  /**
+   * Closed, owned by somebody, or with an open handover notice. A pause is not a person, unless it
+   * was already there when this turn started: then it is the team's, and not what a crash left.
+   */
   comPessoa: boolean;
   /** What the customer wrote since our last complete answer. */
   pendentes: readonly MensagemDoCliente[];
@@ -46,6 +49,9 @@ export function decidirFecho(f: FatosDoFecho): Fecho {
   if (nadaPedido(f.pendentes, f.ditas)) return 'fechar';
   return f.iaPodeResponder ? 'responder' : 'pessoa';
 }
+
+/** On a job: the attempt that did not run because the conversation was paused. */
+const SALTADO_PELA_PAUSA = 'saltado_pela_pausa';
 
 /** The vetoes that mean silence. The reply limit and a person's leftover flag mean the opposite. */
 const vetosQueCalam = (): string[] =>
@@ -104,7 +110,7 @@ export async function lerFatos(
     este_respondeu: boolean;
   }>(
     `with este as (
-       select id, kind, payload, created_at,
+       select id, kind, payload, created_at, attempts,
               coalesce((payload->>'fecho_desde')::timestamptz, now()) > now() - interval '${PRAZO_DO_ADIAMENTO}' as no_prazo
          from job_queue where organization_id = $1 and id = $4
      ), ditos as (
@@ -144,6 +150,7 @@ export async function lerFatos(
             c.status in ('resolved', 'closed', 'archived')
               or c.assigned_to_user_id is not null
               or (coalesce(c.metadata ? 'passada_em_grupo', false) and coalesce(c.bot_silenced_until > now(), false))
+              or coalesce((e.payload->>'${SALTADO_PELA_PAUSA}')::int = e.attempts, false)
               or exists (select 1 from agent_inbox_items i
                           where i.organization_id = $1 and i.kind = 'handoff' and i.ref_kind = 'conversation'
                             and i.ref_id = c.id and i.status = 'open') as com_pessoa,
@@ -240,6 +247,23 @@ export async function carimbarForaPorConfiguracao(
               (select max(v.published_at) from ai_agents a
                  join ai_agent_versions v on v.organization_id = a.organization_id and v.id = a.published_version_id
                 where a.organization_id = $1 and a.archived_at is null), '-infinity'::timestamptz))
+      where organization_id = $1 and id = $2`,
+    [job.organization_id, job.id],
+  );
+}
+
+/**
+ * The turn does not run: the conversation is paused, or the contact is always served by people. The
+ * team knows, so nobody is called. Only on the first attempt: a later one may be looking at the pause
+ * its own crash left in the middle of a handover, and that one still needs a person.
+ */
+export async function carimbarSaltadoPelaPausa(
+  db: Queryable,
+  job: { id: string; organization_id: string; kind: string; attempts: number },
+): Promise<void> {
+  if (job.kind !== 'inbound_turn' || job.attempts > 1) return;
+  await db.query(
+    `update job_queue set payload = payload || jsonb_build_object('${SALTADO_PELA_PAUSA}', attempts)
       where organization_id = $1 and id = $2`,
     [job.organization_id, job.id],
   );
