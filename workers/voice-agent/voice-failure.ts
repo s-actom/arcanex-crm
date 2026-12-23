@@ -24,7 +24,8 @@ import { ulawToPcm16 } from "@/lib/voip/ulaw";
 type Admin = ReturnType<typeof createAdminClient>;
 
 export interface VoiceFailure {
-  cause: "refused" | "unconfirmed" | "connection" | "no_instructions";
+  /** `server`: something of ours failed before there was a session, in practice the database. */
+  cause: "refused" | "unconfirmed" | "connection" | "no_instructions" | "no_agent" | "server";
   /** HTTP status of a refused connection. */
   status?: number;
 }
@@ -37,6 +38,12 @@ const GAP_MS = 400;
 /** Bounds what a broken file or provider could make the customer listen to. */
 const LONGEST_NOTICE_MS = 15_000;
 const SPEECH_TIMEOUT_MS = 2_500;
+/** How long the customer waits for the phrase before the tones take its place. */
+const NOTICE_WAIT_MS = 3_000;
+const FIRST_RETRY_MS = 2_000;
+const LONGEST_RETRY_MS = 60_000;
+const ATTEMPT_DEADLINE_MS = 15_000;
+const GIVE_UP_AFTER_MS = 24 * 3_600_000;
 const DEFAULT_SPEECH_MODEL = "eleven_multilingual_v2";
 const WAV_HEADER_BYTES = 44;
 
@@ -53,6 +60,25 @@ export function failureTone(): Buffer {
   });
   const gap = Buffer.alloc(bytesFor(GAP_MS));
   return Buffer.concat([...tones, gap, ...tones, gap]);
+}
+
+/** Rejects when `work` takes longer than `ms`. What it does after that is ignored. */
+export async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer in ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** What the customer hears: the phrase, or the tones when nobody says it in time. Never rejects. */
+export async function noticeAudio(speak: () => Promise<Buffer | null>): Promise<Buffer> {
+  const phrase = await withDeadline(speak(), NOTICE_WAIT_MS).catch(() => null);
+  return phrase && phrase.length > 0 ? phrase : failureTone();
 }
 
 /** 24 kHz to 8 kHz, averaging each three samples. */
@@ -147,33 +173,59 @@ const CAUSE: Record<VoiceFailure["cause"], string> = {
   unconfirmed: "O fornecedor de voz não confirmou a configuração a tempo",
   connection: "A conexão com o fornecedor de voz falhou",
   no_instructions: "O agente de voz não tem instruções: escreva-as em IA, Agentes",
+  no_agent: "Nenhum agente publicado atende este canal. Publique uma versão do agente em IA › Agentes.",
+  server: "O servidor não respondeu como esperado.",
 };
+
+export interface FailedCall {
+  organizationId: string;
+  callId: string;
+  contactId: string | null;
+}
+
+/**
+ * Repeats `write` until the database takes it, for a day: a call that failed because the database
+ * stopped can only be handed over when it is back. Never rejects. What is waiting lives in this
+ * process, so a restart during the outage loses it; the call itself stays in the call list.
+ */
+export async function untilWritten(call: string, write: () => Promise<void>): Promise<void> {
+  const startedAt = Date.now();
+  for (let wait = FIRST_RETRY_MS; ; wait = Math.min(wait * 2, LONGEST_RETRY_MS)) {
+    try {
+      await withDeadline(write(), ATTEMPT_DEADLINE_MS);
+      return;
+    } catch (err) {
+      const over = Date.now() - startedAt >= GIVE_UP_AFTER_MS;
+      if (over || wait === FIRST_RETRY_MS) {
+        console.error(
+          `[voice-agent] call=${call} handover of the failed call not written, ${over ? "given up" : "trying again"}: ${(err as { message?: string }).message}`,
+        );
+      }
+      if (over) return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, wait));
+  }
+}
 
 /**
  * The handover item the team already works from in Central (`kind = 'handoff'`), pointing at the
  * customer. `other` does not accept a contact as its destination, so it had no link to call back.
- * Never rejects.
  */
 export async function handOverFailedCall(
   admin: Admin,
-  call: { organizationId: string; callId: string; contactId: string | null; language: Idioma },
+  call: FailedCall & { language: Idioma },
   failure: VoiceFailure,
 ): Promise<void> {
   const cause = traduzir(CAUSE[failure.cause], call.language);
-  try {
-    const { error } = await admin.from("agent_inbox_items").insert({
-      organization_id: call.organizationId,
-      kind: "handoff",
-      severity: "critical",
-      title: traduzir("A IA não conseguiu continuar uma ligação — ligue de volta ao cliente", call.language),
-      body: `${traduzir("A ligação terminou antes do fim do atendimento.", call.language)}\n${traduzir("Causa", call.language)}: ${cause}${failure.status ? ` (HTTP ${failure.status})` : ""}`,
-      ...(call.contactId ? { ref_kind: "contact", ref_id: call.contactId } : {}),
-    });
-    if (error) throw error;
-  } catch (err) {
-    // One call without its handover must not bring down the worker, and every other call with it.
-    console.error(
-      `[voice-agent] call=${call.callId} handover of the failed call not written: ${(err as { message?: string }).message}`,
-    );
-  }
+  const { error } = await admin.from("agent_inbox_items").insert({
+    // One handover per call: repeating an insert whose answer was lost is a duplicate, not a second item.
+    id: call.callId,
+    organization_id: call.organizationId,
+    kind: "handoff",
+    severity: "critical",
+    title: traduzir("A IA não conseguiu continuar uma ligação — ligue de volta ao cliente", call.language),
+    body: `${traduzir("A ligação terminou antes do fim do atendimento.", call.language)}\n${traduzir("Causa", call.language)}: ${cause}${failure.status ? ` (HTTP ${failure.status})` : ""}`,
+    ...(call.contactId ? { ref_kind: "contact", ref_id: call.contactId } : {}),
+  });
+  if (error && error.code !== "23505") throw error;
 }

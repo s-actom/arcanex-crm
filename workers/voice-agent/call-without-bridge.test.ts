@@ -1,0 +1,519 @@
+/**
+ * A call that fails before the bridge exists: the database does not answer, or there is no voice
+ * agent. The customer hears the notice and not only the cut, and the team is told when the database
+ * answers. Runs through the real wiring of `index.ts`; the database double keeps its rows, so "one
+ * handover" is counted and not supposed.
+ */
+import { basename } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+type Row = Record<string, unknown>;
+type Outage = "refuses" | "throws" | "hangs" | "never answers that query" | "loses the answer";
+
+const db = vi.hoisted(() => ({
+  /** What the database does to a query; `null` answers it. */
+  outage: (_table: string, _op: string): Outage | null => null,
+  tables: {} as Record<string, Row[]>,
+  queries: 0,
+  /** Queries stuck in a database that hangs: it runs them when it comes back. */
+  stuck: [] as Array<() => void>,
+}));
+const agents = vi.hoisted(() => ({
+  active: null as Row | null,
+  whenSearched: () => undefined as void,
+  contact: null as Row | null,
+  contactFails: false,
+}));
+/** The recordings in the repository. In memory: reading the disk does not follow the clock of the test. */
+const recordings = vi.hoisted(() => new Set<string>());
+const read = vi.hoisted(() => [] as string[]);
+const ari = vi.hoisted(() => ({ hangup: vi.fn(), variable: vi.fn(), dialplan: vi.fn() }));
+const lead = vi.hoisted(() => vi.fn(async (_admin: unknown, _lead: Record<string, unknown>) => ({ criado: true })));
+
+vi.mock("node:fs/promises", () => {
+  const readFile = async (path: string) => {
+    if (!recordings.has(basename(path))) throw new Error("ENOENT");
+    read.push(basename(path));
+    return Buffer.alloc(1_600, 0x20); // a constant sample, which the tones never are: `heard()` tells them apart
+  };
+  return { readFile, default: { readFile } };
+});
+vi.mock("ws", async () => ({ default: (await import("./fake-realtime-provider")).FakeRealtimeProvider }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => {
+    const query = (table: string) => {
+      let op = "select";
+      let values: Row = {};
+      const filters: Array<(row: Row) => boolean> = [];
+      const apply = () => {
+        const rows = (db.tables[table] ??= []);
+        if (op === "insert") {
+          if (rows.some((row) => values.id !== undefined && row.id === values.id)) {
+            return { data: null, error: { code: "23505", message: "duplicate key" } };
+          }
+          rows.push(values);
+          return { data: [values], error: null };
+        }
+        const found = rows.filter((row) => filters.every((f) => f(row)));
+        if (op === "update") for (const row of found) Object.assign(row, values);
+        return { data: found.map((row) => ({ ...row })), error: null };
+      };
+      const run = async (one: boolean, required: boolean): Promise<unknown> => {
+        db.queries += 1;
+        const outage = db.outage(table, op);
+        if (outage === "hangs") await new Promise<void>((resolve) => db.stuck.push(resolve));
+        if (outage === "never answers that query") return new Promise(() => undefined);
+        if (outage === "throws") throw new Error("socket closed");
+        const result = outage === "refuses" ? null : apply();
+        if (!result || outage === "loses the answer") return { data: null, error: { message: "down" } };
+        if (!one || result.error) return result;
+        const row = result.data?.[0] ?? null;
+        return { data: row, error: !row && required ? { code: "PGRST116", message: "no rows" } : null };
+      };
+      const self: Record<string, unknown> = {
+        insert: (row: Row) => ((op = "insert"), (values = row), self),
+        update: (row: Row) => ((op = "update"), (values = row), self),
+        eq: (column: string, value: unknown) => (filters.push((row) => row[column] === value), self),
+        in: (column: string, list: unknown[]) => (filters.push((row) => list.includes(row[column])), self),
+        single: () => run(true, true),
+        maybeSingle: () => run(true, false),
+        then: (ok: (r: unknown) => unknown, no?: (e: unknown) => unknown) => run(false, false).then(ok, no),
+      };
+      for (const same of ["select", "not", "order", "limit"]) self[same] = () => self;
+      return self;
+    };
+    return {
+      from: query,
+      rpc: (_name: string, { p_number }: { p_number: string }) => (query("phone_numbers").eq as (c: string, v: unknown) => unknown)("number", p_number),
+    };
+  },
+}));
+vi.mock("@/lib/voip/ariClient", () => ({
+  connectAriEvents: () => undefined,
+  hangupChannel: ari.hangup,
+  setChannelVariable: ari.variable,
+  continueDialplan: ari.dialplan,
+}));
+vi.mock("@/lib/voip/resolve-caller", () => ({
+  resolveOrCreateCallerContact: async () => {
+    if (agents.contactFails) throw new Error("down");
+    return agents.contact;
+  },
+}));
+vi.mock("@/lib/leads/nascimento-do-lead", () => ({ garantirLeadDaConversa: lead }));
+// Like the real one, it answers `null` both without an agent and when the reading fails.
+vi.mock("@/lib/ai/agents", () => ({
+  getActiveVoiceAgent: async () => (agents.whenSearched(), agents.active),
+  getVoiceAgentById: async () => null,
+}));
+vi.mock("@/lib/ai/knowledge/busca", () => ({ buscarConhecimento: vi.fn(), resolverAcervoDoAgente: async () => [] }));
+vi.mock("@/lib/ai/usage/registrar-chamada", () => ({ registrarChamadaDeIa: vi.fn(async () => undefined) }));
+
+import { FakeLine, FakeRealtimeProvider } from "./fake-realtime-provider";
+import { uuidDoAudioSocketDeEntrada } from "./canal-de-entrada";
+import { handleAudioSocketConnection, handleChannelDestroyed, handleStasisStart } from "./index";
+
+const SERVER = "Causa: O servidor não respondeu como esperado.";
+const NO_AGENT = "Causa: Nenhum agente publicado atende este canal. Publique uma versão do agente em IA › Agentes.";
+const HOUR = 3_600_000;
+const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+const items = () => db.tables.agent_inbox_items ?? [];
+const calls = () => db.tables.voice_calls ?? [];
+/** The whole database, or one operation of it, stops answering. */
+const stop = (outage: Outage, where = /./) => {
+  db.outage = (table, op) => (where.test(`${table}:${op}`) ? outage : null);
+};
+const recover = () => {
+  db.outage = () => null;
+  for (const run of db.stuck.splice(0)) run();
+};
+
+let line: FakeLine;
+let sessions: number;
+let calling = 0;
+
+/** The telephone line reaches the worker; `ms` is how long the test watches it. */
+async function answer(uuid: string, ms = 12_000) {
+  line = new FakeLine();
+  void handleAudioSocketConnection(line as never, uuid, Buffer.alloc(0));
+  await pass(ms);
+}
+
+function ringing(row: Row = {}): string {
+  const uuid = `uuid-${++calling}`;
+  db.tables.voice_calls = [
+    { id: "call-1", organization_id: "org-1", contact_id: "contact-1", asterisk_channel_id: uuid, status: "ringing", direction: "inbound", handled_by: null, ...row },
+  ];
+  return uuid;
+}
+
+function hearsOnlyTheNotice() {
+  expect(line.heard()).toEqual(["notice"]);
+  expect(line.hungUp).toBe(true);
+  expect(FakeRealtimeProvider.last).toBe(sessions); // the paid session was never opened
+}
+
+const oneHandover = (cause: string, more: Row = {}) =>
+  expect(items()).toEqual([
+    expect.objectContaining({
+      organization_id: "org-1",
+      kind: "handoff",
+      severity: "critical",
+      body: expect.stringContaining(cause),
+      ref_kind: "contact",
+      ref_id: "contact-1",
+      ...more,
+    }),
+  ]);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.clearAllMocks();
+  recover();
+  db.tables = {
+    organizations: [{ id: "org-1", status: "active", locale: "pt-BR", settings: {} }],
+    phone_numbers: [{ number: "351210000000", is_active: true, organization_id: "org-1", default_ai_agent_id: null }],
+  };
+  Object.assign(agents, {
+    active: { id: "agent-1", systemPrompt: "COMPANY RULES", voice: "marin", voiceSpeed: 1, apiKey: "k" },
+    contact: { id: "contact-1", is_blocked: false, is_personal: false },
+    contactFails: false,
+    whenSearched: () => undefined,
+  });
+  recordings.clear();
+  read.length = 0;
+  sessions = FakeRealtimeProvider.last as never;
+  for (const level of ["info", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => undefined);
+});
+afterEach(() => {
+  line?.emit("close");
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("the database stops when the line reaches the worker", () => {
+  it.each(["refuses", "throws", "hangs", "never answers that query"] as const)("it %s: notice, then the cut; one handover when it answers", async (how) => {
+    const uuid = ringing();
+    stop(how);
+    await answer(uuid);
+    hearsOnlyTheNotice();
+    await pass(3 * HOUR);
+    expect(items()).toEqual([]);
+
+    recover();
+    await pass(2 * 60_000);
+    oneHandover(SERVER);
+    await pass(HOUR);
+    expect(items()).toHaveLength(1);
+  });
+
+  it.each([
+    ["the state of the company", () => stop("refuses", /^organizations/)],
+    ["the search for the agent", () => Object.assign(agents, { active: null, whenSearched: () => stop("refuses") })],
+    ["the claim of the call", () => stop("refuses", /^voice_calls:update/)],
+  ])("it stops at %s: the same notice, with the true cause", async (_, breaks) => {
+    const uuid = ringing();
+    breaks();
+    await answer(uuid);
+    agents.whenSearched = () => undefined;
+    hearsOnlyTheNotice();
+    recover();
+    await pass(2 * 60_000);
+    oneHandover(SERVER);
+  });
+
+  it("a claim that was written and whose answer was lost does not leave the call as answered", async () => {
+    const uuid = ringing();
+    stop("loses the answer", /^voice_calls:update/);
+    await answer(uuid, 0);
+    recover();
+    await pass(2 * 60_000);
+    hearsOnlyTheNotice();
+    oneHandover(SERVER);
+    expect(calls()[0]).toMatchObject({ status: "ended", end_reason: "timeout", answered_at: null });
+  });
+
+  it("the bridge itself cannot start: the same notice, and the call is not left as answered", async () => {
+    vi.stubEnv("VOICE_REALTIME_BASE_URL", "http://not-accepted.example.com");
+    await answer(ringing());
+    vi.unstubAllEnvs();
+    hearsOnlyTheNotice();
+    oneHandover(SERVER);
+    expect(calls()[0]).toMatchObject({ status: "ended", end_reason: "timeout", answered_at: null });
+  });
+
+  it("a handover that was written and whose answer was lost is not written twice", async () => {
+    const uuid = ringing();
+    agents.active = null;
+    stop("loses the answer", /^agent_inbox_items/);
+    await answer(uuid);
+    recover();
+    await pass(2 * 60_000);
+    expect(items()).toHaveLength(1);
+    const { queries } = db;
+    await pass(HOUR);
+    expect(db.queries).toBe(queries);
+  });
+
+  it("declined by the team meanwhile: nothing to hand over", async () => {
+    const uuid = ringing();
+    stop("refuses");
+    await answer(uuid);
+    Object.assign(calls()[0]!, { status: "ended", end_reason: "declined" });
+    recover();
+    await pass(HOUR);
+    expect(items()).toEqual([]);
+  });
+
+  it("closed as unanswered meanwhile: the team is still told", async () => {
+    const uuid = ringing();
+    stop("refuses");
+    await answer(uuid);
+    Object.assign(calls()[0]!, { status: "ended", end_reason: "timeout" });
+    recover();
+    await pass(HOUR);
+    oneHandover(SERVER);
+  });
+
+  it("the customer hangs up during the notice: nothing more is written to the line, the team is told", async () => {
+    const uuid = ringing();
+    stop("refuses");
+    await answer(uuid, 500);
+    line.destroyed = true;
+    const write = vi.spyOn(line, "write");
+    await pass(5_000);
+    expect(write).not.toHaveBeenCalled();
+    recover();
+    await pass(2 * 60_000);
+    oneHandover(SERVER);
+  });
+
+  it("a database that never comes back is not asked for ever", async () => {
+    const uuid = ringing();
+    stop("refuses");
+    await answer(uuid);
+    await pass(25 * HOUR);
+    expect(console.error).toHaveBeenLastCalledWith(expect.stringContaining("given up"));
+    const { queries } = db;
+    await pass(HOUR);
+    expect(db.queries).toBe(queries);
+  });
+});
+
+describe("no voice agent", () => {
+  it("the customer hears the notice, and the team is told at once what is missing", async () => {
+    agents.active = null;
+    await answer(ringing());
+    hearsOnlyTheNotice();
+    oneHandover(NO_AGENT);
+  });
+
+  it("the notice comes at the speed of speech, with no silence in between", async () => {
+    agents.active = null;
+    const uuid = ringing();
+    await answer(uuid, 100);
+    const write = vi.spyOn(line, "write");
+    await pass(1_000);
+    expect(write).toHaveBeenCalledTimes(50); // the tones last 990 ms: two frames of the gap at most
+    const silent = write.mock.calls.filter(([frame]) => (frame as Buffer).subarray(3).every((byte) => byte === 0));
+    expect(silent.length).toBeLessThan(8);
+  });
+
+  it("a recorded phrase is played in the language of the company", async () => {
+    recordings.add("es.ulaw").add("en.ulaw").add("pt-BR.ulaw");
+    db.tables.organizations![0]!.locale = "es";
+    agents.active = null;
+    await answer(ringing());
+    expect(line.heard()).toEqual(["ai"]); // one constant sample: the recording, not the tones
+    expect(line.hungUp).toBe(true);
+    expect(read).toEqual(["es.ulaw"]);
+  });
+
+  it.each([
+    ["from the start", /./],
+    ["after the call was read", /^organizations/],
+  ])("with the database stopped %s nobody knows the language: tones, never a phrase in another one", async (_, where) => {
+    recordings.add("es.ulaw").add("en.ulaw").add("pt-BR.ulaw");
+    stop("refuses", where);
+    await answer(ringing());
+    hearsOnlyTheNotice();
+  });
+});
+
+describe("endings that stay as they were", () => {
+  it.each([
+    ["declined on the screen", { status: "ended", end_reason: "declined" }, "active"],
+    ["company suspended", {}, "suspended"],
+  ])("%s: the line drops at once, with no notice and no handover", async (_, row, status) => {
+    db.tables.organizations![0]!.status = status;
+    await answer(ringing(row), 100);
+    expect(line.heard()).toEqual([]);
+    expect(line.hungUp).toBe(true);
+    await pass(HOUR);
+    expect(items()).toEqual([]);
+  });
+
+  it("a line that belongs to no call hears the tones, and nobody is told", async () => {
+    await answer("uuid-of-nobody");
+    hearsOnlyTheNotice();
+    await pass(HOUR);
+    expect(items()).toEqual([]);
+  });
+});
+
+describe("the database is already stopped when the call comes in", () => {
+  const CHANNEL = "1789081888.7";
+  const uuid = uuidDoAudioSocketDeEntrada(CHANNEL);
+  const incoming = (exten = "351210000000") =>
+    handleStasisStart({
+      type: "StasisStart",
+      channel: { id: CHANNEL, dialplan: { exten }, caller: { number: "+351900000000", name: "Client" } },
+    });
+  afterEach(() => handleChannelDestroyed({ type: "ChannelDestroyed", channel: { id: CHANNEL } }));
+
+  it.each([
+    ["refuses everything", "refuses", /./],
+    ["throws on everything", "throws", /./],
+    ["hangs", "hangs", /./],
+    ["does not answer", "never answers that query", /./],
+    ["does not take the new call", "refuses", /^voice_calls:insert/],
+  ] as const)("it %s: the call is answered with the notice, and registered and handed over later", async (_, how, where) => {
+    const receivedAt = new Date().toISOString();
+    stop(how, where);
+    void incoming();
+    await pass(10_000);
+    expect(ari.hangup).not.toHaveBeenCalled();
+    expect(ari.variable).toHaveBeenCalledWith(CHANNEL, "AUDIOSOCKET_UUID", uuid);
+    expect(ari.dialplan).toHaveBeenCalledOnce();
+
+    await answer(uuid, 3_000); // no second wait for the database
+    hearsOnlyTheNotice();
+    expect(items()).toEqual([]);
+
+    recover();
+    await pass(2 * 60_000);
+    oneHandover(SERVER);
+    expect(calls()).toEqual([
+      expect.objectContaining({
+        organization_id: "org-1",
+        contact_id: "contact-1",
+        peer_phone: "+351900000000",
+        asterisk_channel_id: uuid,
+        status: "ended",
+        end_reason: "failed",
+        started_at: receivedAt,
+      }),
+    ]);
+    expect(lead.mock.calls[0]![1]).toMatchObject({ organizationId: "org-1", contactId: "contact-1" });
+    await pass(HOUR);
+    expect(items()).toHaveLength(1);
+    expect(calls()).toHaveLength(1);
+  });
+
+  it("the same on a line with a single number, which does not say which one was dialled", async () => {
+    stop("refuses");
+    await incoming("s");
+    expect(ari.hangup).not.toHaveBeenCalled();
+    recover();
+    await answer(uuid);
+    hearsOnlyTheNotice();
+    oneHandover(SERVER);
+  });
+
+  it("the call was written and the answer was lost: still one call and one handover", async () => {
+    stop("loses the answer", /^voice_calls:insert/);
+    await incoming();
+    recover();
+    await answer(uuid);
+    hearsOnlyTheNotice();
+    await pass(HOUR);
+    expect(calls()).toHaveLength(1);
+    oneHandover(SERVER);
+  });
+
+  it("the call is written late, when it was already given up: still one call and one handover", async () => {
+    stop("hangs", /^voice_calls:insert/);
+    void incoming();
+    await pass(10_000);
+    await answer(uuid);
+    hearsOnlyTheNotice();
+    recover();
+    await pass(HOUR);
+    expect(calls()).toHaveLength(1);
+    oneHandover(SERVER);
+  });
+
+  it("given up while it was being looked up, it does not start ringing when the database is back", async () => {
+    stop("hangs", /^phone_numbers/);
+    void incoming();
+    await pass(10_000);
+    recover();
+    await pass(HOUR);
+    expect(calls()).toEqual([expect.objectContaining({ status: "ended" })]);
+  });
+
+  it("only the lead takes too long: the call is registered, and the AI answers it", async () => {
+    lead.mockImplementationOnce(() => new Promise(() => undefined));
+    void incoming();
+    await pass(10_000);
+    expect(ari.dialplan).toHaveBeenCalledOnce();
+    await answer(uuid, 100);
+    expect(FakeRealtimeProvider.last).not.toBe(sessions);
+    expect(items()).toEqual([]);
+  });
+
+  it("the caller cannot be looked up later either: it waits, instead of a handover without the customer", async () => {
+    stop("refuses");
+    agents.contactFails = true;
+    await incoming();
+    recover();
+    await pass(5 * 60_000);
+    expect(items()).toEqual([]);
+    agents.contactFails = false;
+    await pass(2 * 60_000);
+    oneHandover(SERVER);
+  });
+
+  it.each([
+    ["the number belongs to nobody", () => (db.tables.phone_numbers = [])],
+    ["the company is suspended", () => (db.tables.organizations![0]!.status = "suspended")],
+    ["the caller is blocked", () => (agents.contact = { id: "contact-1", is_blocked: true })],
+  ])("found out later that %s: no handover, and it stops asking", async (_, change) => {
+    stop("refuses");
+    await incoming();
+    change();
+    recover();
+    await pass(2 * 60_000);
+    expect(items()).toEqual([]);
+    const { queries } = db;
+    await pass(HOUR);
+    expect(db.queries).toBe(queries);
+  });
+
+  it("a refused caller is not answered, even if the hang-up fails", async () => {
+    agents.contact = { id: "contact-1", is_blocked: true };
+    ari.hangup.mockRejectedValueOnce(new Error("ARI 500"));
+    await incoming().catch(() => undefined);
+    expect(ari.dialplan).not.toHaveBeenCalled();
+    await pass(HOUR);
+    expect(items()).toEqual([]);
+  });
+
+  it("with the database answering, a number that belongs to nobody is hung up as before", async () => {
+    await incoming("000");
+    expect(ari.hangup).toHaveBeenCalledOnce();
+    expect(ari.dialplan).not.toHaveBeenCalled();
+  });
+
+  it("the caller gives up before the line reaches the worker: the next call of that channel is answered", async () => {
+    stop("refuses");
+    await incoming();
+    recover();
+    await handleChannelDestroyed({ type: "ChannelDestroyed", channel: { id: CHANNEL } });
+    db.tables.voice_calls = [];
+    ringing({ asterisk_channel_id: uuid });
+    await answer(uuid, 100);
+    expect(FakeRealtimeProvider.last).not.toBe(sessions);
+  });
+});

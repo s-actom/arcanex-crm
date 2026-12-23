@@ -38,7 +38,7 @@ import { logger } from "@/lib/logger";
 import { AVISO_DO_MATERIAL, delimitarMaterial } from "@/lib/ai/knowledge/nao-confiavel";
 import { QUADRO_DE_SILENCIO } from "./linha-viva";
 import { SessionGate } from "./session-gate";
-import { failureTone, type VoiceFailure } from "./voice-failure";
+import { noticeAudio, type VoiceFailure } from "./voice-failure";
 import {
   AVISO_DESPEDIR,
   AVISO_PERGUNTAR,
@@ -78,8 +78,6 @@ const ESPERA_DA_VEZ = esperaDaVez(process.env.VOICE_VAD_EAGERNESS);
 export const CONFIRMATION_DEADLINE_MS = 8_000;
 /** A customer who hangs up after hearing nothing for this long did not give up by choice. */
 const SILENCE_WORTH_REPORTING_MS = 3_000;
-/** How long the customer waits for the spoken notice before a tone takes its place. */
-const NOTICE_WAIT_MS = 3_000;
 
 const FRAME_TYPE = { HANGUP: 0x00, UUID: 0x01, DTMF: 0x03, AUDIO: 0x10 } as const;
 
@@ -1055,15 +1053,9 @@ export class AudioSocketCallBridge {
   }
 
   private async playNotice() {
-    let timer: NodeJS.Timeout | undefined;
-    const tooLate = new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), NOTICE_WAIT_MS);
-    });
-    const spoken = Promise.resolve().then(() => this.ctx.failureAudio?.() ?? null);
-    const phrase = await Promise.race([spoken, tooLate]).catch(() => null);
-    clearTimeout(timer);
+    const notice = await noticeAudio(async () => (await this.ctx.failureAudio?.()) ?? null);
     if (this.closed) return;
-    this.outboundQueue = phrase && phrase.length > 0 ? phrase : failureTone();
+    this.outboundQueue = notice;
     this.endCallRequested = true; // the pacer plays it to the end and hangs up
   }
 

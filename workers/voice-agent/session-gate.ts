@@ -80,7 +80,6 @@ export class SessionGate {
   /** The company's instructions are not in force. Returns the responses to cancel. */
   lost(): string[] {
     this.inForce = false;
-    this.assumed = false;
     this.trusted.clear();
     const cut = [...this.running].filter((key) => !this.unwanted.has(key));
     for (const key of cut) this.unwanted.add(key);

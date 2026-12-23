@@ -259,6 +259,20 @@ describe("a service whose `session.updated` leaves the instructions out", () => 
     expect(line.heard()).toEqual(["ai"]);
   });
 
+  it("shown later after all, an error about something else no longer cuts the talk", async () => {
+    call();
+    await provider().open();
+    provider().confirmWithoutShowing();
+    provider().confirm();
+    const answer = provider().startResponse();
+    provider().refuse({ naming: false });
+    provider().sound(answer);
+    await pass(500);
+    expect(line.heard()).toEqual(["ai"]);
+    expect(provider().sent("session.update")).toHaveLength(1);
+    expect(provider().sent("response.cancel")).toHaveLength(0);
+  });
+
   it("refused twice after it: the notice, and nothing else", async () => {
     call();
     await provider().open();

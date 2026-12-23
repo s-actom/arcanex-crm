@@ -119,6 +119,7 @@ describe("a call that cannot go on", () => {
     expect(network).not.toHaveBeenCalled();
     expect(handovers()).toEqual([
       {
+        id: "call-1",
         organization_id: "org-1",
         kind: "handoff",
         severity: "critical",
@@ -162,6 +163,10 @@ describe("a call that cannot go on", () => {
     expect(line.heard()).toEqual(["notice"]);
     expect(line.hungUp).toBe(true);
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("handover of the failed call not written"));
+
+    Object.assign(db, { insertFails: false, inserted: [] });
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(handovers()).toHaveLength(1);
   });
 
   it("a call that ends normally is not marked as failed", async () => {
