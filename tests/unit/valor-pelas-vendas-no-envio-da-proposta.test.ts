@@ -30,6 +30,7 @@ function bancoComNegocio(negocio: Record<string, unknown>) {
               filtros.push([coluna, valor]);
               return escrita;
             },
+            or: () => escrita,
             select: async () => {
               const casa = filtros.every(([coluna, valor]) => linha[coluna] === valor);
               if (casa) Object.assign(linha, valores);
@@ -47,14 +48,14 @@ function bancoComNegocio(negocio: Record<string, unknown>) {
 describe("enviar uma proposta e o valor do negócio", () => {
   it("com venda registrada, mantém a soma das vendas e diz que nada mudou", async () => {
     const { db, linha } = bancoComNegocio({ value_cents: 10_000, valor_pelas_vendas: true });
-    const mudou = await gravarValorDaPropostaNoNegocio(db, { organizationId: ORG, leadId: LEAD, totalCents: 5_000 });
+    const mudou = await gravarValorDaPropostaNoNegocio(db, { organizationId: ORG, leadId: LEAD, totalCents: 5_000, currency: "BRL" });
     expect(mudou).toBe(false);
     expect(linha.value_cents).toBe(10_000);
   });
 
   it("sem venda, grava o total da proposta (o controle)", async () => {
     const { db, linha } = bancoComNegocio({ value_cents: 10_000, valor_pelas_vendas: false });
-    const mudou = await gravarValorDaPropostaNoNegocio(db, { organizationId: ORG, leadId: LEAD, totalCents: 5_000 });
+    const mudou = await gravarValorDaPropostaNoNegocio(db, { organizationId: ORG, leadId: LEAD, totalCents: 5_000, currency: "BRL" });
     expect(mudou).toBe(true);
     expect(linha.value_cents).toBe(5_000);
   });

@@ -409,6 +409,8 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
                 filtros[coluna] = valor;
                 return cadeia;
               },
+              // Currency guard (V20): the double's deal holds no monthly value, so it matches.
+              or: () => cadeia,
               select: async () => {
                 const casou = filtros.valor_pelas_vendas === (opts.leadComVenda ?? false);
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any

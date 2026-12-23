@@ -364,6 +364,7 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
     // Com venda registrada o valor é a soma das vendas, e o envio não o troca (#5254).
     const valorMudou = itens.length > 0 && await gravarValorDaPropostaNoNegocio(admin, {
       organizationId: authz.org.orgId, leadId: proposta.lead_id, totalCents: totalDoLead,
+      currency: propostaAlvo.moeda,
     });
     await emitLeadActivity(admin, {
       organizationId: authz.org.orgId, leadId: proposta.lead_id, contactId: proposta.contact_id,
@@ -376,7 +377,7 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
         organizationId: authz.org.orgId, leadId: proposta.lead_id, contactId: proposta.contact_id,
         type: "proposal_value_changed", sourceModule: "proposals", sourceId: propostaAlvo.id,
         actor: { type: "user", id: authz.user.id },
-        reason: `Valor do negócio atualizado de ${valorAntes ?? "—"} para ${totalDoLead} centavos (proposta enviada)`,
+        reason: `Valor do negócio atualizado de ${valorAntes ?? "—"} para ${totalDoLead} centavos em ${propostaAlvo.moeda} (proposta enviada)`,
       });
     }
 
