@@ -46,7 +46,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
-const titular = reconhecerTitular(["+5511987654321"], ["881234567890123"]);
+const titular = reconhecerTitular(["+5511987654321"], ["881234567890123"])!;
 const outra = "5521911112222@c.us";
 const waha = (payload: Record<string, unknown>) => ({ id: "evt", event: "message", session: "s", me: { id: "5511333344445@c.us" }, payload });
 
