@@ -17966,6 +17966,7 @@
   "A ligação terminou antes do fim do atendimento.": "L'appel s'est terminé avant la fin de la prise en charge.",
   "O fornecedor de voz recusou a configuração: confirme o modelo em IA, Agentes, aba Voz": "Le fournisseur vocal a refusé la configuration : vérifiez le modèle dans IA, Agents, onglet Voix",
   "O fornecedor de voz não confirmou a configuração a tempo": "Le fournisseur vocal n'a pas confirmé la configuration à temps",
+  "O serviço de voz não mostra as instruções que usa, e a ligação não pode seguir sem essa prova. Se confia nesse serviço, falta ligar VOICE_REALTIME_HIDES_INSTRUCTIONS=true na instalação": "Le service vocal ne montre pas les instructions qu'il utilise, et l'appel ne peut pas continuer sans cette preuve. Si vous faites confiance à ce service, il reste à activer VOICE_REALTIME_HIDES_INSTRUCTIONS=true dans l'installation",
   "A conexão com o fornecedor de voz falhou": "La connexion avec le fournisseur vocal a échoué",
   "O agente de voz não tem instruções: escreva-as em IA, Agentes": "L'agent vocal n'a pas de consignes : rédigez-les dans IA, Agents",
   "Abra a Caixa de entrada para ver quem está à espera. Quando a falha estiver resolvida, selecione essas conversas e devolva-as à IA em lote.": "Ouvrez la boîte de réception pour voir qui attend. Une fois la panne réglée, sélectionnez ces conversations et rendez-les à l'IA en lot.",

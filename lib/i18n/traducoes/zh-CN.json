@@ -6279,6 +6279,7 @@
   "A ligação terminou antes do fim do atendimento.": "通话在服务完成之前结束。",
   "O fornecedor de voz recusou a configuração: confirme o modelo em IA, Agentes, aba Voz": "语音供应商拒绝了配置：请在 AI、智能体、语音标签页中确认模型",
   "O fornecedor de voz não confirmou a configuração a tempo": "语音供应商未及时确认配置",
+  "O serviço de voz não mostra as instruções que usa, e a ligação não pode seguir sem essa prova. Se confia nesse serviço, falta ligar VOICE_REALTIME_HIDES_INSTRUCTIONS=true na instalação": "语音服务未显示其使用的指令，没有这一证明，通话无法继续。如果您信任该服务，请在安装配置中启用 VOICE_REALTIME_HIDES_INSTRUCTIONS=true",
   "A conexão com o fornecedor de voz falhou": "与语音供应商的连接失败",
   "O agente de voz não tem instruções: escreva-as em IA, Agentes": "语音智能体没有指令：请在 AI、智能体中填写",
   "Abra a Caixa de entrada para ver quem está à espera. Quando a falha estiver resolvida, selecione essas conversas e devolva-as à IA em lote.": "打开收件箱查看正在等待的客户。故障解决后，选中这些会话并批量交还给 AI。",

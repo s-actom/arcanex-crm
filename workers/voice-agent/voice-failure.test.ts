@@ -257,4 +257,24 @@ describe("the texts", () => {
     }
     expect(said.size).toBe(IDIOMAS.length);
   });
+
+  it("a service that hides the instructions: each language names the option that is missing", async () => {
+    vi.stubEnv("VOICE_REALTIME_BASE_URL", "https://voice.example.com/v1");
+    vi.stubEnv("VOICE_REALTIME_API_KEY", "key-of-the-service");
+    const said = new Set<string>();
+    for (const locale of IDIOMAS) {
+      Object.assign(db, { locale, inserted: [] });
+      line = new FakeLine();
+      await handleAudioSocketConnection(line as never, `uuid-${++calls}`, Buffer.alloc(0));
+      await FakeRealtimeProvider.last.open();
+      FakeRealtimeProvider.last.confirmWithoutShowing();
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(line.heard()).toEqual(["notice"]);
+      expect(handovers()).toHaveLength(1);
+      expect(handovers()[0]!.body).toContain("VOICE_REALTIME_HIDES_INSTRUCTIONS=true");
+      said.add((handovers()[0]!.body as string).split("\n")[1]!.replace(/^[^:：]+[:：]\s*/, ""));
+    }
+    vi.unstubAllEnvs();
+    expect(said.size).toBe(IDIOMAS.length);
+  });
 });

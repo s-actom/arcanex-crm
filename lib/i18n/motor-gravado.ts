@@ -36,6 +36,7 @@ export const TEXTOS_DO_MOTOR_GRAVADO = {
   "A ligação terminou antes do fim do atendimento.": { es: "La llamada terminó antes de completar la atención." },
   "O fornecedor de voz recusou a configuração: confirme o modelo em IA, Agentes, aba Voz": { es: "El proveedor de voz rechazó la configuración: revise el modelo en IA, Agentes, pestaña Voz" },
   "O fornecedor de voz não confirmou a configuração a tempo": { es: "El proveedor de voz no confirmó la configuración a tiempo" },
+  "O serviço de voz não mostra as instruções que usa, e a ligação não pode seguir sem essa prova. Se confia nesse serviço, falta ligar VOICE_REALTIME_HIDES_INSTRUCTIONS=true na instalação": { es: "El servicio de voz no muestra las instrucciones que usa, y la llamada no puede seguir sin esa prueba. Si confía en ese servicio, falta activar VOICE_REALTIME_HIDES_INSTRUCTIONS=true en la instalación" },
   "A conexão com o fornecedor de voz falhou": { es: "Falló la conexión con el proveedor de voz" },
   "O agente de voz não tem instruções: escreva-as em IA, Agentes": { es: "El agente de voz no tiene instrucciones: escríbalas en IA, Agentes" },
   "Abra a Caixa de entrada para ver quem está à espera. Quando a falha estiver resolvida, selecione essas conversas e devolva-as à IA em lote.": { es: "Abra la bandeja de entrada para ver quién está esperando. Cuando se resuelva la falla, seleccione esas conversaciones y devuélvalas a la IA en lote." },
