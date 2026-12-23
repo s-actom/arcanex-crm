@@ -342,6 +342,7 @@ export async function avisarLeadDaEscalacao(
           seq: SEQ_DO_AVISO,
           conversationId: ids.conversationId,
           body: finalBody,
+          marca: 'aviso_de_escalacao',
         }),
     });
     opts.aoPassarPelaCadeia?.(chain);

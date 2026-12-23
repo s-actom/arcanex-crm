@@ -696,6 +696,13 @@ Configúralo en /admin/email y ejecuta bash selfhost-kit/update.sh (se ejecuta a
   ["Supabase, banco, Auth, APIs, CRM, WhatsApp, Redis e proxy estao nesta VPS."]="Supabase, base de datos, Auth, APIs, CRM, WhatsApp, Redis y proxy están en esta VPS."
   ["A IA inicia desativada; configure um provedor depois em Agente de IA."]="La IA arranca desactivada; configura un proveedor después en Agente de IA."
   ["System language — 1) English  2) Português  3) Español  4) Français (Enter = English)"]="Idioma del sistema — 1) English  2) Português  3) Español  4) Français (Enter = English)"
+  # ── _proxies-confiaveis.sh ──
+  ["Com o Traefik, o limite de tentativas em /auth/v1 é contado pelo endereço de quem se liga a ele. Atrás de outro proxy (Cloudflare, balanceador), todos dividem o mesmo limite, mas o login do CRM não é afetado."]="Con Traefik, el límite de intentos en /auth/v1 se cuenta por la dirección de quien se conecta a él. Detrás de otro proxy (Cloudflare, balanceador), todos comparten el mismo límite, pero el inicio de sesión del CRM no se ve afectado."
+  ["Se você marcou esse outro proxy como confiável no Traefik (forwardedHeaders.trustedIPs), ele precisa escrever o endereço do visitante em X-Real-IP, por cima do que vier. Sem isso, o limite pode ser burlado."]="Si marcaste ese otro proxy como de confianza en Traefik (forwardedHeaders.trustedIPs), debe escribir la dirección del visitante en X-Real-IP, sustituyendo lo que llegue. Sin eso, el límite se puede eludir."
+  ["Com o Nginx Proxy Manager, o limite de tentativas em /auth/v1 usa o endereço que o NPM envia em X-Real-IP, o que ele faz por padrão."]="Con Nginx Proxy Manager, el límite de intentos en /auth/v1 usa la dirección que NPM envía en X-Real-IP, algo que hace por defecto."
+  ["Se você configurou o local /auth/v1 à mão, confira que ele tem esta linha: {1}"]="Si configuraste la ubicación /auth/v1 a mano, comprueba que tiene esta línea: {1}"
+  ["AUTH_TRUSTED_PROXIES no .env tem um valor que o Caddy não aceita: {1}. Use endereços ou faixas como 203.0.113.0/24, separados por espaço, ou deixe vazio. Nada mudou."]="AUTH_TRUSTED_PROXIES en el .env tiene un valor que Caddy no acepta: {1}. Usa direcciones o rangos como 203.0.113.0/24, separados por espacios, o déjalo vacío. No cambió nada."
+
   # ── reset-password.sh ──
   ["As sessões abertas não foram encerradas: use «Sair de todos os aparelhos»."]="Las sesiones abiertas no se cerraron: usa «Salir de todos los dispositivos»."
   ["Os aparelhos confiáveis não foram esquecidos: remova-os em Configurações › Segurança."]="Los dispositivos de confianza no se olvidaron: quítalos en Configuración › Seguridad."
@@ -1372,6 +1379,13 @@ Set it up in /admin/email and run bash selfhost-kit/update.sh (it runs even with
   ["Supabase, banco, Auth, APIs, CRM, WhatsApp, Redis e proxy estao nesta VPS."]="Supabase, database, Auth, APIs, CRM, WhatsApp, Redis and proxy are on this VPS."
   ["A IA inicia desativada; configure um provedor depois em Agente de IA."]="The AI starts disabled; set up a provider later in AI Agent."
   ["System language — 1) English  2) Português  3) Español  4) Français (Enter = English)"]="System language: 1) English  2) Português  3) Español  4) Français (Enter = English)"
+  # ── _proxies-confiaveis.sh ──
+  ["Com o Traefik, o limite de tentativas em /auth/v1 é contado pelo endereço de quem se liga a ele. Atrás de outro proxy (Cloudflare, balanceador), todos dividem o mesmo limite, mas o login do CRM não é afetado."]="With Traefik, the attempt limit on /auth/v1 counts the address of whoever connects to it. Behind another proxy (Cloudflare, load balancer), everyone shares one limit, but the CRM sign-in is not affected."
+  ["Se você marcou esse outro proxy como confiável no Traefik (forwardedHeaders.trustedIPs), ele precisa escrever o endereço do visitante em X-Real-IP, por cima do que vier. Sem isso, o limite pode ser burlado."]="If you marked that other proxy as trusted in Traefik (forwardedHeaders.trustedIPs), it must write the visitor address in X-Real-IP, replacing whatever arrives. Without that, the limit can be bypassed."
+  ["Com o Nginx Proxy Manager, o limite de tentativas em /auth/v1 usa o endereço que o NPM envia em X-Real-IP, o que ele faz por padrão."]="With Nginx Proxy Manager, the attempt limit on /auth/v1 uses the address NPM sends in X-Real-IP, which it does by default."
+  ["Se você configurou o local /auth/v1 à mão, confira que ele tem esta linha: {1}"]="If you configured the /auth/v1 location by hand, check that it has this line: {1}"
+  ["AUTH_TRUSTED_PROXIES no .env tem um valor que o Caddy não aceita: {1}. Use endereços ou faixas como 203.0.113.0/24, separados por espaço, ou deixe vazio. Nada mudou."]="AUTH_TRUSTED_PROXIES in .env has a value Caddy does not accept: {1}. Use addresses or ranges such as 203.0.113.0/24, separated by spaces, or leave it empty. Nothing changed."
+
   # ── reset-password.sh ──
   ["As sessões abertas não foram encerradas: use «Sair de todos os aparelhos»."]="The open sessions were not ended: use \"Sign out of all devices\"."
   ["Os aparelhos confiáveis não foram esquecidos: remova-os em Configurações › Segurança."]="The trusted devices were not forgotten: remove them in Settings › Security."

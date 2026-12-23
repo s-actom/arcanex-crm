@@ -74,6 +74,12 @@ function deps(patch: Partial<DepsDoAvisoDeTeste> = {}) {
 const entrada = { organizationId: ORG, channelSessionId: CANAL, telefone: TELEFONE };
 
 describe("o caminho feliz", () => {
+  it("o envio que uma pessoa pediu não conta no teto do dia", async () => {
+    const { deps: d } = deps();
+    await enviarAvisoDeTeste(d, entrada);
+    expect(d.pacing.registraEnvio).toHaveBeenCalledWith(ORG, CANAL, AGORA, { resposta: true });
+  });
+
   it("manda a mensagem e devolve o destino MASCARADO", async () => {
     const { deps: d, enviados } = deps();
     const r = await enviarAvisoDeTeste(d, entrada);

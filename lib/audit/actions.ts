@@ -1594,6 +1594,9 @@ export const AUDIT_ACTIONS = [
   // A LÁPIDE, gravada pelo banco dentro de `fn_excluir_organizacao`, com
   // `organization_id` nulo e `resource_id` = a organização excluída.
   "organization.deleted",
+  // A large company goes in parts (migration 9839): written by the database with the first one, with the counts of the
+  // start. Without `organization.deleted` after it, the company is half deleted.
+  "organization.deletion_started",
   // O fecho da exclusão (Storage, logins, canais externos), gravado pela
   // aplicação depois do commit — `lib/tenants/exclusao.ts`.
   "organization.deletion_completed",

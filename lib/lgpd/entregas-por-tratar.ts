@@ -20,11 +20,15 @@ export function reconhecerTitular(
   return (endereco) => typeof endereco === "string" && numeros.has(digitos(endereco.split("@")[0] ?? ""));
 }
 
-const textosDe = (o: Objeto): string[] =>
-  [o, o.text, o.image, o.video, o.document]
+const textosDe = (o: Objeto): string[] => {
+  const interativa = objeto(o.interactive);
+  const escolha = objeto(interativa?.button_reply ?? interativa?.list_reply);
+  return [o, o.text, o.image, o.video, o.document, o.button]
     .map(objeto)
-    .flatMap((x) => (x ? [x.body, x.text, x.caption, x.conversation] : []))
+    .flatMap((x) => (x ? [x.body, x.Body, x.text, x.content, x.caption, x.conversation] : []))
+    .concat(escolha?.title)
     .filter((t): t is string => typeof t === "string" && t !== "");
+};
 
 /** The texts of the person in the delivery; empty when it is only about them (a receipt); null when it is not theirs. */
 export function lerEntrega(no: unknown, ehTitular: (endereco: unknown) => boolean): string[] | null {
@@ -32,9 +36,12 @@ export function lerEntrega(no: unknown, ehTitular: (endereco: unknown) => boolea
   if (o) {
     const chave = objeto(o.key) ?? objeto(objeto(o._data)?.key);
     // In a group `from` is the group, and whoever wrote comes in one of the others.
-    const autor = o.participant ?? o.author ?? chave?.participantAlt ?? chave?.remoteJidAlt ?? o.from ?? o.wa_id;
-    const destino = o.to ?? o.recipient_id;
-    if (ehTitular(autor) || ehTitular(chave?.participantAlt) || ehTitular(destino)) return textosDe(o);
+    const autor = o.participant ?? o.author ?? chave?.participantAlt ?? chave?.remoteJidAlt ?? o.from ?? o.wa_id
+      ?? objeto(o.sender)?.phoneNumber ?? o.From;
+    if (ehTitular(autor) || ehTitular(chave?.participantAlt)) return textosDe(o);
+    if (ehTitular(o.recipient_id) || (typeof o.MessageStatus === "string" && ehTitular(o.To))) return [];
+    // Her number may be the company's own line: what arrives there is from others, only what leaves it to her is hers.
+    if (ehTitular(o.to) && (o.fromMe === true || chave?.fromMe === true)) return textosDe(o);
     // Somebody else's message: a quote or a mention of the person inside it is not hers to receive.
     if (typeof autor === "string") return null;
   }

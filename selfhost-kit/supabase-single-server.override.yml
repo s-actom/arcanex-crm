@@ -81,6 +81,19 @@ services:
       # comportamento de sempre para .env que não tem a chave.
       GOTRUE_DISABLE_SIGNUP: "${DISABLE_SIGNUP:-false}"
 
+      # Teto de tentativas no próprio GoTrue: `/auth/v1` é público, e sem a chave
+      # ele não conta nada. `X-Real-Ip` é o nome que o proxy da frente escreve por
+      # cima do que o cliente mandou: o Caddyfile.single-server, o Traefik (apaga
+      # o que vem de remetente não confiável) e o Nginx Proxy Manager
+      # (`proxy.conf`). O servidor do CRM fala por dentro e não o envia.
+      GOTRUE_RATE_LIMIT_HEADER: X-Real-Ip
+      # Travão do segundo fator POR CONTA, que não depende do endereço: o teto
+      # acima conta por um cabeçalho que um proxy confiável na frente do Traefik
+      # pode deixar passar. A função vem da migração 9846; sem ela o GoTrue
+      # recusa o código (falha fechada).
+      GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_ENABLED: "true"
+      GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_URI: "pg-functions://postgres/public/fn_mfa_verification_attempt"
+
       # #2109 — os dois modelos de e-mail de acesso. O molde padrão do GoTrue
       # devolve a sessão no FRAGMENTO da URL (`/auth/v1/verify`), e fragmento
       # não chega ao servidor: `app/auth/confirm` cai em

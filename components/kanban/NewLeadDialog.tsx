@@ -326,6 +326,7 @@ export function NewLeadDialog({
       values.valorRecorrenteReais,
       values.recorrenciaMeses,
       moedaDoValor,
+      idioma,
     );
     if (!leitura.ok) {
       form.setError(leitura.campo === "valor" ? "valorRecorrenteReais" : "recorrenciaMeses", {

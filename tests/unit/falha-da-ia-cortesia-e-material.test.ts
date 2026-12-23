@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
-import { soAgradece } from "@/lib/agent-engine/agent/passagem-por-falha";
 import { blocoDaConsultaAntesDeResponder } from "@/lib/agent-engine/agent/consulta-obrigatoria";
 import { delimitarMaterial } from "@/lib/ai/knowledge/nao-confiavel";
 
@@ -12,17 +11,6 @@ vi.mock("@/lib/ai/knowledge/busca", async (original) => ({
 }));
 
 const fechos = (texto: string) => texto.match(/<\/material_nao_confiavel>/g)?.length ?? 0;
-
-describe("what counts as only thanking", () => {
-  it.each(["Obrigado!", "muito obrigada 🙏", "obrigado pela ajuda", "Thanks a lot you", "Teşekkürler", "Çok teşekkür ederim", "sağ ol", "谢谢", "好的，谢谢你！", "非常感谢。"])(
-    "%s",
-    (corpo) => expect(soAgradece(corpo.replace(" a lot", " very much"))).toBe(true),
-  );
-  it.each(["obrigado?", "123456789, obrigado", "obrigado 🆘", "Ajuda, obrigado", "ajuda", "obrigado, e o preço", "谢谢？", "ok", null])(
-    "not: %s",
-    (corpo) => expect(soAgradece(corpo)).toBe(false),
-  );
-});
 
 describe("untrusted material", () => {
   it("a closing mark hidden inside another does not survive", () => {

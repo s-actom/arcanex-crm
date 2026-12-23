@@ -36,7 +36,7 @@
  *    "Abrir a conversa" levando a ela — e a conversa segue sem dono, sem
  *    silêncio e sem bloqueio, no mesmo estado da conversa que o Jev só observou;
  *  - com o pedido de parar de receber também em "Avisar a equipe", o pedido
- *    natural de sair ("apaguem meu telefone do cadastro", que a regra de hoje
+ *    natural de sair ("não era pra vocês terem meu número", que a regra de hoje
  *    não reconhece) abre UM aviso na Central com o que a equipe pode fazer
  *    ("…peça que ele responda PARAR…", "O Jev nunca bloqueia ninguém.") — e
  *    assumir a conversa PELA TELA não o fecha: ele pede os dois passos, e só o
@@ -101,6 +101,9 @@ const CLIENTE_EM_PAZ = `${base}3`;
 const CLIENTE_AVISADO = `${base}4`;
 const CLIENTE_DO_ATENDENTE = `${base}5`;
 const CLIENTE_QUE_SAI = `${base}6`;
+/** Uma conversa para a pergunta: a regra de hoje fica em dúvida e segura os envios. */
+const CLIENTE_EM_DUVIDA = `${base}7`;
+const FRASE_EM_DUVIDA = `Por favor, apaguem meu telefone do cadastro de vocês (${CLIENTE_EM_DUVIDA})`;
 const FRASE_NATURAL = `Essa conversa com máquina não tá dando certo pra mim (${CLIENTE_QUE_PEDE_PESSOA})`;
 const FRASE_EM_PAZ = `Me deixa em paz (${CLIENTE_EM_PAZ})`;
 const FRASE_AVISADA = `Vocês só têm máquina respondendo aqui? Assim não resolvo nada (${CLIENTE_AVISADO})`;
@@ -110,7 +113,7 @@ const FRASE_DO_ATENDENTE = `Quero falar com um atendente (${CLIENTE_DO_ATENDENTE
  * `ehOptOutProvavel` dizem não — medido com as funções reais): é onde o Jev é
  * perguntado sobre parar de receber.
  */
-const FRASE_QUE_SAI = `Por favor, apaguem meu telefone do cadastro de vocês (${CLIENTE_QUE_SAI})`;
+const FRASE_QUE_SAI = `Não era pra vocês terem meu número (${CLIENTE_QUE_SAI})`;
 /** O título do aviso na Central (`AVISOS_DOS_PEDIDOS.humano.titulo`), em pt-BR. */
 const TITULO_DO_AVISO = "Um cliente parece pedir para falar com uma pessoa";
 /** O de parar de receber (`AVISOS_DOS_PEDIDOS.opt_out.titulo`). */
@@ -602,7 +605,7 @@ test.describe("Jev — os pedidos do cliente, pela tela", () => {
         "Se o cliente quer mesmo parar de receber mensagens, assuma o atendimento para o assistente parar de responder e peça que ele responda PARAR — é assim que o contato fica bloqueado. O Jev nunca bloqueia ninguém.",
       );
       // A Central é lida pela empresa inteira: o que o cliente escreveu fica na conversa.
-      await expect(item).not.toContainText("cadastro");
+      await expect(item).not.toContainText("terem");
       await expect(item.getByRole("link", { name: "Abrir a conversa" })).toHaveAttribute("href", `/app/inbox/${id}`);
       await page.screenshot({ path: "evidence/jev/central-aviso-de-parar-de-receber.png", fullPage: true });
 
@@ -658,6 +661,48 @@ test.describe("Jev — os pedidos do cliente, pela tela", () => {
         .eq("ref_id", quemSai);
       expect(avisos).toEqual([{ kind: "jev_parar_de_receber", status: "open" }]);
       await page.screenshot({ path: "evidence/jev/central-parar-segue-depois-de-assumir.png", fullPage: true });
+    });
+
+    await test.step("o pedido que a regra deixa em dúvida vai para a Central e segura os envios automáticos", async () => {
+      await mandarMensagemDoCliente(page, FRASE_EM_DUVIDA, CLIENTE_EM_DUVIDA, 1);
+      const emDuvida = await conversaDaMensagem(FRASE_EM_DUVIDA);
+      const emPaz = await conversaDaMensagem(FRASE_AVISADA); // controle: conversa sem dúvida aberta
+      await expect(async () => {
+        await drenar(page);
+        const { data } = await admin
+          .from("agent_inbox_items")
+          .select("status")
+          .eq("organization_id", orgId)
+          .eq("ref_kind", "opt_out_review")
+          .eq("ref_id", emDuvida);
+        expect(data).toEqual([{ status: "open" }]);
+      }).toPass({ timeout: 90_000, intervals: [2_000, 3_000, 5_000] });
+      await page.goto("/app/ai/inbox");
+      await expect(page.getByTestId("inbox-item").filter({ hasText: "Possível pedido para parar de receber mensagens" })).not.toHaveCount(0);
+      await page.screenshot({ path: "evidence/jev/central-possivel-pedido-de-saida.png", fullPage: true });
+
+      // Duas mensagens agendadas e vencidas: a do controle sai da fila, a em dúvida fica.
+      const amanha = new Date(Date.now() + 86_400_000).toISOString().slice(0, 16);
+      const agendar = async (conversa: string) => {
+        const r = await page.request.post("/api/v1/mensagens-agendadas", {
+          data: { conversation_id: conversa, body: "Lembrete agendado", inicio_local: amanha, tz: "America/Sao_Paulo", se_desconectado: "esperar" },
+        });
+        expect(r.status(), await r.text()).toBeLessThan(300);
+        const { id } = ((await r.json()) as { data: { id: string } }).data;
+        await ok(admin.from("mensagens_agendadas").update({ scheduled_at: new Date(Date.now() - 1_000).toISOString() } as never).eq("id", id), "vencer o agendamento");
+        return id;
+      };
+      // Sem número conectado o agendamento espera antes de olhar a dúvida.
+      await ok(admin.from("channel_sessions").update({ status: "WORKING" } as never).eq("organization_id", orgId).eq("waha_session_name", sessao), "ligar o número");
+      const [presa, livre] = [await agendar(emDuvida), await agendar(emPaz)];
+      const estado = async (id: string) =>
+        ((await admin.from("mensagens_agendadas").select("status").eq("id", id).single()).data as { status: string }).status;
+      const cron = await page.request.post("/api/v1/cron/mensagens-agendadas", {
+        headers: { authorization: `Bearer ${process.env.INTERNAL_SECRET}` },
+      });
+      expect(cron.status()).toBe(200);
+      expect(await estado(livre), "o controle tem de sair da fila").not.toBe("agendada");
+      expect(await estado(presa), "com a dúvida aberta nada automático sai").toBe("agendada");
     });
   });
 });

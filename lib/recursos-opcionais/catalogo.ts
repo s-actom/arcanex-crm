@@ -912,6 +912,18 @@ const DA_EMPRESA: RecursoOpcional[] = [
     ler: peloSettings((s) => capacidadesLigadas(s, []).includes("capacidade_do_produto")),
   },
   {
+    id: "escritas_novas_do_atendente",
+    nome: "Ferramentas novas do atendente",
+    oQueFaz:
+      "Ligada, a IA e as integrações passam a cadastrar clientes novos, vincular outra pessoa a um negócio e guardar arquivos na conversa para enviar ao cliente. Desligada, nada disso é feito por elas.",
+    nivel: "organizacao",
+    padrao: "desligado",
+    quemDecide: "admin",
+    href: "/app/settings/modulos",
+    capacidade: "escritas_novas_do_atendente",
+    ler: peloSettings((s) => capacidadesLigadas(s, []).includes("escritas_novas_do_atendente")),
+  },
+  {
     id: "nota_da_equipe",
     nome: "Nota nas conversas da equipe",
     oQueFaz:

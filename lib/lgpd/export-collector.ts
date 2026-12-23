@@ -3207,14 +3207,15 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
   );
   for (let de = 0; ehTitular; de += 200) {
     const { data, error } = await admin.from("webhook_events_log")
-      .select("received_at, provider, event_type, status, payload_parsed")
+      .select("received_at, provider, event_type, status, payload_parsed, raw_body")
       .eq("organization_id", organizationId).not("channel_session_id", "is", null)
-      .in("status", ["received", "error", "dead"]).not("valid_signature", "is", false).not("payload_parsed", "is", null)
+      .in("status", ["received", "error", "dead"]).not("valid_signature", "is", false)
       .order("received_at").order("id").range(de, de + 199);
     juntar("deliveries_not_processed", {
       error,
-      data: (data ?? []).flatMap(({ payload_parsed, provider, ...linha }) => {
-        const textos = lerEntrega(payload_parsed, ehTitular);
+      data: (data ?? []).flatMap(({ payload_parsed, raw_body, provider, ...linha }) => {
+        // An SMS arrives as a form, which the log keeps only as text.
+        const textos = lerEntrega(payload_parsed ?? Object.fromEntries(new URLSearchParams(raw_body ?? "")), ehTitular);
         return textos ? [{ channel: provider, ...linha, texts: textos }] : [];
       }),
     });

@@ -11,6 +11,7 @@
  */
 import { asksForPersonInChinese } from "@/lib/ai/handoff/person-request-chinese";
 import { asksForPersonInTurkish } from "@/lib/ai/handoff/person-request-turkish";
+import { isAdvice, talkedAboutIn } from "@/lib/ai/handoff/said-in-passing";
 import {
   DONE_IN_PASSING,
   FORGIVEN_WORDS,
@@ -221,8 +222,20 @@ function isDoneWithStaff({ wordAt }: TaggedMessage, words: readonly Word[], requ
   );
 }
 
-function hasRequest(message: TaggedMessage, words: readonly Word[], language: number, onlyInOwnVoice: boolean): boolean {
-  const { tags } = message;
+/** "chama o gerente", "call an agent": an order with no "me" and no will may be meant for the reader. */
+const CALLS_SOMEBODY_OVER = /^[fzsoY]{0,4}[KV]/u;
+
+function hasRequest(
+  message: TaggedMessage,
+  words: readonly Word[],
+  normalized: string,
+  language: number,
+  onlyInOwnVoice: boolean,
+): boolean {
+  const { tags, wordAt } = message;
+  const isForTheReader = (request: string, start: number) =>
+    CALLS_SOMEBODY_OVER.test(request) &&
+    isAdvice(normalized, words[wordAt[start]!]!.start, words[wordAt[start + request.length]!]?.start ?? normalized.length);
   const matches = (rule: RegExp, holds: (request: string, start: number) => boolean = () => true) => {
     rule.lastIndex = 0;
     for (let match = rule.exec(tags); match !== null; match = rule.exec(tags)) {
@@ -232,6 +245,7 @@ function hasRequest(message: TaggedMessage, words: readonly Word[], language: nu
         !isAskedOfSomebodyElse(tags, start) &&
         !isRefused(tags, start, start + request.length, language) &&
         (!onlyInOwnVoice || IN_OWN_VOICE.test(request)) &&
+        !isForTheReader(request, start) &&
         holds(request, start)
       ) {
         return true;
@@ -269,7 +283,7 @@ function findRequest(normalized: string, onlyInOwnVoice: boolean): boolean {
   const words = splitWords(normalized);
   return (
     asksForPersonInTurkish(words, onlyInOwnVoice) ||
-    tagWords(words).some((message, language) => message !== null && hasRequest(message, words, language, onlyInOwnVoice))
+    tagWords(words).some((message, language) => message !== null && hasRequest(message, words, normalized, language, onlyInOwnVoice))
   );
 }
 
@@ -305,20 +319,23 @@ const NONE_THERE = /N[fdr]{0,2}$/u;
 const ONLY_REFUSES = [/(?:^|[|?,-])[fzr]{0,3}N[fdr]{0,2}$/u, new RegExp(`^${END}`, "u")] as const;
 
 /**
- * Is `word` in the message only because the customer refuses that person?
+ * Is `word` in the message without the customer asking for that person?
  *
- * It is for the words a company chose to hand over on. A word that does not name a person
- * ("cancelar") is never refused: the company wants to know about it wherever it appears.
+ * They refuse the person ("não quero falar com atendente"), or talk about one ("sou atendente de
+ * farmácia"). It is for the words a company chose to hand over on. A word that does not name a
+ * person ("cancelar") always counts: the company wants to know about it wherever it appears.
  */
-export function refusesPerson(text: string, word: string): boolean {
+export function namesWithoutAsking(text: string, word: string): boolean {
   const normalized = normalizeForMatch(text);
   const wanted = normalizeForMatch(word);
   let at = normalized.indexOf(wanted);
   if (at === -1) return false;
   const words = splitWords(normalized);
   const readings = tagWords(words);
+  const isTalkedAbout = talkedAboutIn(normalized);
   for (; at !== -1; at = normalized.indexOf(wanted, at + 1)) {
-    const refused = readings.some((message, language) => {
+    const talkedAbout = isTalkedAbout(at, at + wanted.length);
+    const doesNotAsk = readings.some((message, language) => {
       if (message === null) return false;
       const start = tagAt(message, words, at);
       const end = tagAt(message, words, at + wanted.length);
@@ -326,11 +343,10 @@ export function refusesPerson(text: string, word: string): boolean {
       const onlyRefuses = ONLY_REFUSES[0].test(before) && ONLY_REFUSES[1].test(message.tags.slice(end, end + LOOK_BACK));
       return (
         NAMES_PERSON.test(message.tags.slice(start, end)) &&
-        (onlyRefuses || !NONE_THERE.test(before)) &&
-        isRefused(message.tags, start, end, language)
+        (talkedAbout || ((onlyRefuses || !NONE_THERE.test(before)) && isRefused(message.tags, start, end, language)))
       );
     });
-    if (!refused) return false;
+    if (!doesNotAsk) return false;
   }
   return true;
 }

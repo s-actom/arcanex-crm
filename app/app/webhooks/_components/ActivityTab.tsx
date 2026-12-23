@@ -203,6 +203,10 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
    * lib/automation/actions/create-or-move-lead.ts como `error`, o mesmo canal
    * de `cross_pipeline_move_not_allowed` (canal cobrado pela guarda da #1090).
    */
+  state_conflict:
+    "A automação não moveu o negócio: o estado em que ele está não permite esta mudança. Uma venda ganha só sai por uma etapa de perda com motivo, e nunca por uma regra de prazo. Nada mudou.",
+  venda_passou_a_perdida:
+    "A venda estava ganha e passou a perdida, com o motivo escolhido na automação: saiu da receita.",
   continuacao_exige_outro_funil:
     "A continuação de um negócio ganho só nasce em OUTRO funil. Aponte esta ação para o funil de pós-venda — nada foi movido.",
   lead_already_transferred_in_event:

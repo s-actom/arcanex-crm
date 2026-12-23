@@ -169,8 +169,12 @@ function classify(words: readonly Word[]): string {
 /** Will, ability or "me": a menu label ("temsilciye bağlan") has none. */
 const OWN_VOICE = /^(?:beni|bana|ben|bizi|istiyorum|isterim|istiyoruz|lazim|miyim|miyiz)$/u;
 
+/** "acil durumda yöneticiyi arayın": advice to whoever reads it, unless they also speak of themself. */
+const ADVICE = /\b(?:acil durum(?:da|larda|lar icin)|acil hallerde|gerekirse|gerektiginde|(?:ihtiyac(?:iniz)?|sorun(?:unuz)?) (?:olursa|varsa|halinde))\b/u;
+
 export function asksForPersonInTurkish(words: readonly Word[], onlyInOwnVoice = false): boolean {
-  if (onlyInOwnVoice && !words.some((word) => OWN_VOICE.test(word.text))) return false;
+  const inOwnVoice = words.some((word) => OWN_VOICE.test(word.text));
+  if (!inOwnVoice && (onlyInOwnVoice || ADVICE.test(words.map((word) => word.text).join(" ")))) return false;
   if (!words.some(({ text }) => MAY_BE_PERSON.test(text) || WITH_MACHINE.test(text) || text === "canli" || text === "gercek" || SLIPS.find(text).length > 0)) return false;
   const message = words.filter((word) => !isBreak(word)).map((word) => word.text);
   if (!onlyInOwnVoice && message.length <= 5 && ONLY_THE_SERVICE.test(message.join(" "))) return true;

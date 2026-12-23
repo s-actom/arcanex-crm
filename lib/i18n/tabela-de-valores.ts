@@ -20,9 +20,9 @@ export const TEXTOS_TABELA_DE_VALORES = {
     en: "No starting value in US units or in reais.",
     es: "Sin valor de partida en US ni en reales.",
   },
-  "Valor não é um número válido.": {
-    en: "Value is not a valid number.",
-    es: "El valor no es un número válido.",
+  "Valor não é um número válido. Escreva assim: 1.200,00": {
+    en: "Value is not a valid number. Write it like this: 1,200.00",
+    es: "El valor no es un número válido. Escríbelo así: 1.200,00",
   },
   "Tem valor de partida sem valor limite (ou o contrário).": {
     en: "Has a starting value without a limit value (or the reverse).",

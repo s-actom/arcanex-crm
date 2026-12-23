@@ -11,7 +11,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const estado = { verificacoes: 0 };
+const estado = { verificacoes: 0, status: 422 };
 
 vi.mock("server-only", () => ({}));
 
@@ -53,7 +53,7 @@ vi.mock("@/lib/supabase/server", () => ({
         challenge: async () => ({ data: { id: "desafio-1" }, error: null }),
         verify: async () => {
           estado.verificacoes += 1;
-          return { error: { message: "Invalid TOTP code entered" } };
+          return { error: { status: estado.status, message: "Invalid TOTP code entered" } };
         },
       },
     },
@@ -66,6 +66,7 @@ describe("o limite de falhas do segundo fator", () => {
   beforeEach(() => {
     vi.resetModules();
     estado.verificacoes = 0;
+    estado.status = 422;
     usuario = crypto.randomUUID();
   });
 
@@ -94,5 +95,14 @@ describe("o limite de falhas do segundo fator", () => {
 
     expect((await updatePassword(SENHA)).error).toBe("mfa_locked");
     expect(estado.verificacoes).toBe(3);
+  });
+
+  // The account brake in the database (migration 9846) answers 429 through GoTrue.
+  it("o travão da conta vira mensagem de espera nas duas actions", async () => {
+    estado.status = 429;
+    const { verifyMfa } = await import("./verifyMfa");
+    expect(await verifyMfa("000000")).toEqual({ ok: false, error: "mfa_locked", retry_in_seconds: 300 });
+    const { updatePassword } = await import("./updatePassword");
+    expect((await updatePassword(SENHA)).error).toBe("mfa_locked");
   });
 });

@@ -23,16 +23,19 @@ import userEvent from "@testing-library/user-event";
 import { useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { Idioma } from "@/lib/i18n/idiomas";
+import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import type { Stage } from "@/lib/kanban/types";
 
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }));
 const editar = vi.hoisted(() => ({ mutateAsync: vi.fn() }));
+const empresa = vi.hoisted(() => ({ currency: "BRL" }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
 }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
-  useActiveOrg: () => ({ currency: "BRL", country: null, role: "agent", orgId: "org-1" }),
+  useActiveOrg: () => ({ currency: empresa.currency, country: null, role: "agent", orgId: "org-1" }),
   useAuth: () => ({ user: { id: "usuario-eu" }, activeOrg: null }),
 }));
 vi.mock("sonner", () => ({ toast: toastMock }));
@@ -78,7 +81,7 @@ function negocio(recorrente: { cents: number | null; meses: number | null }) {
     recurring_value_cents: recorrente.cents,
     recurring_period: recorrente.cents === null ? null : "monthly",
     recurring_months: recorrente.meses,
-    currency: "BRL",
+    currency: empresa.currency,
     expected_close_date: null,
     tags: [],
     custom_fields: {},
@@ -117,6 +120,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  empresa.currency = "BRL";
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -149,6 +153,40 @@ describe("D1 — o Novo negócio reaberto sem recarregar nasce sem a mensalidade
     expect(await screen.findByLabelText(/^Valor recorrente \(mensal\)/)).toHaveValue("");
     expect(screen.getByLabelText("Duração (meses)")).toHaveValue("");
   });
+});
+
+describe("the monthly amount that is saved is the one the form showed", () => {
+  const FORMS: Array<[string, () => ReactElement, RegExp]> = [
+    ["NewLeadDialog", () => <NewLeadDialog open onOpenChange={() => {}} pipelineId={FUNIL} stages={[STAGE]} leads={[]} />, /Criar negócio/],
+    ["EditLeadDialog", () => <EditLeadDialog open onOpenChange={() => {}} lead={negocio({ cents: null, meses: null })} pipelineId={FUNIL} />, /Salvar/],
+    ["LeadFieldsForm", () => <LeadFieldsForm lead={negocio({ cents: null, meses: null })} pipelineId={FUNIL} />, /Salvar/],
+  ];
+  // The writer's language and the company's currency group with different signs.
+  const WRITERS: Array<[string, Idioma, string, string]> = [
+    ["BRL", "en", "1,500", "R$ 1.500,00"],
+    ["EUR", "en", "1,500", "1500,00 €"],
+    ["USD", "pt-BR", "1.500", "US$1,500.00"],
+  ];
+
+  it.each(FORMS.flatMap(([name, form, save]) => WRITERS.map((w) => [name, ...w, form, save] as const)))(
+    "%s, %s written in %s: %s is %s",
+    async (name, currency, idioma, text, echo, form, save) => {
+      empresa.currency = currency;
+      const user = userEvent.setup();
+      comQuery(<IdiomaProvider locale={idioma}>{form()}</IdiomaProvider>);
+
+      if (name === "NewLeadDialog") await user.type(screen.getByLabelText("Título"), "Plano clínica");
+      await user.type(screen.getByLabelText(/^Valor recorrente \(mensal\)/), text);
+      expect(document.body.textContent?.replace(/\u00a0/g, " ")).toContain(echo);
+      await user.click(screen.getByRole("button", { name: save }));
+
+      const sent = () =>
+        name === "NewLeadDialog"
+          ? vi.mocked(fetch).mock.calls.map(([, init]) => init?.body).filter((b) => typeof b === "string").map((b) => JSON.parse(b) as Record<string, unknown>)[0]
+          : (editar.mutateAsync.mock.calls[0]?.[0] as { patch: Record<string, unknown> } | undefined)?.patch;
+      await waitFor(() => expect(sent()).toMatchObject({ recurring_value_cents: 150000, recurring_period: "monthly" }));
+    },
+  );
 });
 
 describe("D2 — apagar a mensalidade leva a duração junto", () => {

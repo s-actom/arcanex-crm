@@ -15,7 +15,7 @@
  */
 import type pg from 'pg';
 
-import { refusesPerson } from '@/lib/ai/handoff/person-request';
+import { namesWithoutAsking } from '@/lib/ai/handoff/person-request';
 import { lerFraseDoAvisoConfigurada } from '@/lib/escalacao/frase-do-aviso-configurada';
 
 import {
@@ -768,12 +768,13 @@ export function palavrasDePassagem(brutas: readonly string[] | null | undefined)
  * substring simples: a semântica do EPIC-13 (sentinel de handoff_keywords).
  *
  * A word that names a person ("atendente", from the factory list) does not count when the
- * customer is refusing that person: "não quero falar com atendente, só quero o preço".
+ * customer is refusing that person ("não quero falar com atendente, só quero o preço") or
+ * talking about one ("sou atendente de farmácia").
  */
 export function matchesHandoffKeyword(signal: string, keywords: readonly string[]): boolean {
   if (keywords.length === 0) return false;
   const lower = signal.toLowerCase();
-  return keywords.some((k) => lower.includes(k) && !refusesPerson(signal, k));
+  return keywords.some((k) => lower.includes(k) && !namesWithoutAsking(signal, k));
 }
 
 /** Exact authenticated version, including a draft: uses the production projection. */

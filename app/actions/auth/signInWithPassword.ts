@@ -11,6 +11,7 @@ import { loginSchema, type LoginInput } from "@/lib/auth/schemas";
 import { audit, hashEmail } from "@/lib/audit";
 import { reconhecerDispositivoConfiavel } from "@/lib/auth/dispositivo-confiavel";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
+import { rememberNetwork } from "@/lib/auth/known-network";
 import {
   authRateLimited,
   bloqueioProgressivoDeConta,
@@ -141,6 +142,7 @@ export async function signInWithPassword(input: LoginInput, next?: string): Prom
   if (verifiedTotp && !confiavel) {
     return { ok: false, error: "mfa_required", challengeId: verifiedTotp.id };
   }
+  await rememberNetwork(data.user.id, parsed.data.email, ip);
 
   await audit({
     action: "auth.login_success",

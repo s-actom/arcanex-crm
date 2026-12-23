@@ -46,7 +46,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
-const titular = reconhecerTitular(["+5511987654321"], ["881234567890123"]);
+const titular = reconhecerTitular(["+5511987654321"], ["881234567890123"])!;
 const outra = "5521911112222@c.us";
 const waha = (payload: Record<string, unknown>) => ({ id: "evt", event: "message", session: "s", me: { id: "5511333344445@c.us" }, payload });
 
@@ -90,6 +90,35 @@ describe("what the person wrote in a raw delivery", () => {
 
   it("a receipt about a message sent to her is hers, with no text", () => {
     expect(lerEntrega({ entry: [{ changes: [{ value: { statuses: [{ id: "x", status: "read", recipient_id: "5511987654321" }] } }] }] }, titular)).toEqual([]);
+    expect(lerEntrega({ From: "+551133334444", To: "+5511987654321", MessageStatus: "delivered", Body: "da empresa" }, titular)).toEqual([]);
+    expect(lerEntrega({ From: "+551133334444", To: "+5521911112222", MessageStatus: "delivered" }, titular)).toBeNull();
+  });
+
+  it("what others wrote to a line that is her own number is theirs; what the line wrote to her is hers", () => {
+    const para = "5511987654321@c.us";
+    expect(lerEntrega(waha({ from: outra, to: para, fromMe: false, body: "segredo de outro" }), titular)).toBeNull();
+    expect(lerEntrega(waha({ from: outra, to: para, body: "segredo de outro" }), titular)).toBeNull();
+    expect(lerEntrega({ From: "+5521911112222", To: "+5511987654321", Body: "segredo de outro" }, titular)).toBeNull();
+    const da_linha = "5511333344445@c.us";
+    expect(lerEntrega(waha({ from: da_linha, to: para, fromMe: true, body: "a sua marcacao" }), titular)).toEqual(["a sua marcacao"]);
+    expect(lerEntrega(waha({ from: da_linha, to: para, body: "pela chave", _data: { key: { fromMe: true } } }), titular)).toEqual(["pela chave"]);
+  });
+
+  it("the button or the list line she chose", () => {
+    const de = { from: "5511987654321" };
+    const interativa = (interactive: unknown) => lerEntrega({ messages: [{ ...de, type: "interactive", interactive }] }, titular);
+    expect(interativa({ type: "button_reply", button_reply: { id: "b1", title: "Quero remarcar" } })).toEqual(["Quero remarcar"]);
+    expect(interativa({ type: "list_reply", list_reply: { id: "l1", title: "Terca, 10h", description: "texto da empresa" } })).toEqual(["Terca, 10h"]);
+    expect(lerEntrega({ messages: [{ ...de, type: "button", button: { payload: "x", text: "Sim" } }] }, titular)).toEqual(["Sim"]);
+  });
+
+  it("a partner channel, that names the sender in its own field", () => {
+    const parceiro = (phoneNumber: string) => ({
+      event: "message.received", conversation: { participantId: "1" },
+      message: { direction: "incoming", text: "ola", sender: { phoneNumber, name: "Ana" } },
+    });
+    expect(lerEntrega(parceiro("+5511987654321"), titular)).toEqual(["ola"]);
+    expect(lerEntrega(parceiro("+5521911112222"), titular)).toBeNull();
   });
 
   it("somebody else's delivery is not hers because the text mentions the number", () => {
@@ -105,6 +134,17 @@ describe("what the person wrote in a raw delivery", () => {
 
 describe("the copy the person receives", () => {
   const recolher = () => collectExportData({ organizationId: "org-1", requestId: "r1", contactId: "c1", externalCustomerId: null });
+  it("carries an SMS, whose body is a form and not JSON", async () => {
+    const sms = (From: string, Body: string) => ({
+      received_at: "2026-10-02T10:00:00Z", provider: "sms", event_type: null, status: "error",
+      payload_parsed: null, raw_body: new URLSearchParams({ From, To: "+551133334444", Body }).toString(),
+    });
+    banco.entregas = [sms("+5511987654321", "cancela & liga"), sms("+5521911112222", "segredo de outro"), { ...sms("", ""), raw_body: null }];
+    const copia = copiaDoTitular(await recolher(), "BR") as { registos_ligados?: Record<string, { texts: string[] }[]> };
+    expect(copia.registos_ligados?.deliveries_not_processed?.map((l) => l.texts)).toEqual([["cancela & liga"]]);
+    expect(JSON.stringify(copia)).not.toContain("From=");
+  });
+
   const recusada = (i: number, from: string) => ({
     received_at: `2026-10-02T10:00:${String(i % 60).padStart(2, "0")}Z`, provider: "waha", event_type: "message", status: "error",
     payload_parsed: waha({ from, body: `texto ${i}` }),

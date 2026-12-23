@@ -1,8 +1,11 @@
--- manifest: **Saving the pacing settings declares no activation date.** `channel_knobs.number_activated_at` becomes optional and loses its `now()` default; without it, every sender counts the number's age from the day the channel was created. Dates already stored are kept. The new-number hold release counts age the same way. Mirrored in the appendix of `supabase/baseline.sql`.
+-- manifest: **Saving the pacing settings declares no activation date.** `channel_knobs.number_activated_at` becomes optional and loses its `now()` default; without it, every sender counts the number's age from the day the channel was created. Dates the old default wrote (equal to the row creation) become empty; declared ones are kept. The new-number hold release counts age the same way. Mirrored in the appendix of `supabase/baseline.sql`.
 
 -- 9809_number_activation_date_is_optional
 alter table public.channel_knobs alter column number_activated_at drop not null;
 alter table public.channel_knobs alter column number_activated_at drop default;
+
+-- Dates written by the old `now()` default, not declared by anyone: the same instant as the row.
+update public.channel_knobs set number_activated_at = null where number_activated_at = created_at;
 
 -- A number without a declared date is as old as its channel, here too.
 create or replace function public.fn_go_live_solta_numero_formado()

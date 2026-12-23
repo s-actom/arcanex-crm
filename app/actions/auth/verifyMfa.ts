@@ -12,6 +12,7 @@ import { logger } from "@/lib/logger";
 import { cookieSecure } from "@/lib/supabase/cookie-secure";
 import { confiarNesteDispositivo, DIAS_DE_CONFIANCA } from "@/lib/auth/dispositivo-confiavel";
 import { mfaBloqueadoPorFalhas, registrarFalhaDeMfa } from "@/lib/auth/rate-limit";
+import { rememberNetwork } from "@/lib/auth/known-network";
 
 export type VerifyMfaResult =
   | { ok: false; error: "mfa_invalid" }
@@ -20,6 +21,7 @@ export type VerifyMfaResult =
 const ATTEMPT_COOKIE = "mfa_attempts";
 const ATTEMPT_TTL_SECONDS = 60;
 const MAX_ATTEMPTS = 3;
+const ACCOUNT_WAIT_SECONDS = 300;
 
 /**
  * Verifies a TOTP code against the user's verified factor and (on success)
@@ -77,6 +79,11 @@ export async function verifyMfa(code: string, next?: string, confiar = false): P
     code,
   });
 
+  // The account brake (migration 9846): no code was judged, so nothing is counted here.
+  if (verifyErr?.status === 429) {
+    return { ok: false, error: "mfa_locked", retry_in_seconds: ACCOUNT_WAIT_SECONDS };
+  }
+
   if (verifyErr) {
     await registrarFalhaDeMfa(user.id);
     const newAttempts = attempts + 1;
@@ -104,6 +111,7 @@ export async function verifyMfa(code: string, next?: string, confiar = false): P
 
   // Reset attempt counter and audit success.
   store.delete(ATTEMPT_COOKIE);
+  if (user.email) await rememberNetwork(user.id, user.email, ip);
   await audit({
     action: "auth.mfa_success",
     actorUserId: user.id,

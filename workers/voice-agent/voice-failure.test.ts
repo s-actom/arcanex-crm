@@ -162,7 +162,7 @@ describe("a call that cannot go on", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(line.heard()).toEqual(["notice"]);
     expect(line.hungUp).toBe(true);
-    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("handover of the failed call not written"));
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("not written in the database"));
 
     Object.assign(db, { insertFails: false, inserted: [] });
     await vi.advanceTimersByTimeAsync(3_600_000);

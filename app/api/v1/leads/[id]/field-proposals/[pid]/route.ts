@@ -44,6 +44,8 @@ import { z } from "zod";
 import { updateLeadHandler } from "@/app/api/v1/leads/_handler";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
+import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import type { Escrita } from "@/lib/money";
 import { fail, ok } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { requireSupportWrite } from "@/lib/impersonate/support";
@@ -92,13 +94,14 @@ function valorConfirmado(
   def: CustomFieldDef,
   proposto: unknown,
   correcao: string | undefined,
+  escrita: Escrita | undefined,
 ): { ok: true; valor: unknown } | { ok: false; recusa: RecusaDePadrao } {
   const entrada = correcao ?? (
     typeof proposto === "number"
       ? proposto
       : Array.isArray(proposto) ? proposto.join(", ") : String(proposto ?? "")
   );
-  const veredito = confereCampoLido(def, entrada);
+  const veredito = confereCampoLido(def, entrada, undefined, escrita);
   if (veredito.ok) return veredito;
   return {
     ok: false,
@@ -298,7 +301,12 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     );
   }
 
-  const conferido = valorConfirmado(def, p.valor_proposto, correcao);
+  // A typed amount is read in the language of whoever typed it, not in the document's.
+  const escrita =
+    def.type === "currency" && correcao !== undefined
+      ? { moeda: await moedaDaOrganizacao(supabase, orgId), idioma: idioma ?? IDIOMA_PADRAO }
+      : undefined;
+  const conferido = valorConfirmado(def, p.valor_proposto, correcao, escrita);
   if (!conferido.ok) {
     const recusas: RecusaDePadrao[] = [conferido.recusa];
     const codigo =

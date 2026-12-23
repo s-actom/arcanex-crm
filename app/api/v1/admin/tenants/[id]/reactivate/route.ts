@@ -91,6 +91,10 @@ export async function POST(
   if (error?.code === "40001") {
     return fail("retry_later", MENSAGEM_DE_RETENTAR, 409, { requestId });
   }
+  // Part of a large company is already gone (migration 9839): it may only be deleted to the end.
+  if (error?.code === "PT409") {
+    return fail("state_conflict", "Esta empresa está a ser excluída e parte dos dados já foi apagada. Termine a exclusão.", 409, { requestId });
+  }
   const resultado = resultadoSchema.safeParse(data);
   if (error || !resultado.success) {
     return fail("internal_error", "Failed to reactivate tenant", 500, { requestId });

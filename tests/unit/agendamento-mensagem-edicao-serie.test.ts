@@ -55,4 +55,8 @@ describe("edição de série em andamento", () => {
     expect(rota).toContain("proximoScheduledAtDaEdicao(");
     expect(rota).not.toContain("primeiraOcorrenciaIso(");
   });
+
+  it("editing clears why the previous version was held", () => {
+    expect(readFileSync("app/api/v1/mensagens-agendadas/[id]/route.ts", "utf8")).toContain("motivo: null,");
+  });
 });

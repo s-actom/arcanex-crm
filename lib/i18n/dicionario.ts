@@ -379,6 +379,12 @@ export const DICIONARIO: Traducoes = {
   "o número estava desconectado": { es: "el número estaba desconectado" },
   "quem agendou não tem mais acesso": { es: "quien lo programó ya no tiene acceso" },
   "contato anonimizado": { es: "contacto anonimizado" },
+  "retida pelo limite diário do número: tenta de novo a partir de amanhã, no horário de envio": { es: "retenido por el límite diario del número: se vuelve a intentar a partir de mañana, en el horario de envío" },
+  "retida porque o cliente pode ter pedido para não receber: sai depois que alguém resolver o aviso na Central": { es: "retenido porque el cliente puede haber pedido no recibir: sale cuando alguien resuelva el aviso en la Central" },
+  "retida fora do horário de envio: sai quando o horário abrir": { es: "retenido fuera del horario de envío: sale cuando abra el horario" },
+  "retida porque o número está desconectado: sai quando ele for reconectado": { es: "retenido porque el número está desconectado: sale cuando se reconecte" },
+  "retida porque o número não está entregando: nova tentativa a cada minuto": { es: "retenido porque el número no está entregando: nuevo intento cada minuto" },
+  "retida porque o anexo ainda não está disponível: nova tentativa a cada minuto": { es: "retenido porque el adjunto aún no está disponible: nuevo intento cada minuto" },
   "o anexo não estava disponível no armazenamento": { es: "el adjunto no estaba disponible en el almacenamiento" },
   "cancela se o número estiver desconectado": { es: "se cancela si el número está desconectado" },
   "Título (opcional)": { es: "Título (opcional)" },
@@ -15575,6 +15581,15 @@ export const DICIONARIO: Traducoes = {
   "Serviço indisponível. Tente de novo em instantes.": {
     es: "Servicio no disponible. Inténtelo de nuevo en unos instantes.",
   },
+  "A automação não moveu o negócio: o estado em que ele está não permite esta mudança. Uma venda ganha só sai por uma etapa de perda com motivo, e nunca por uma regra de prazo. Nada mudou.": {
+    es: "La automatización no movió el negocio: su estado actual no permite este cambio. Una venta ganada solo sale por una etapa de pérdida con motivo, y nunca por una regla de plazo. No cambió nada.",
+  },
+  "A venda estava ganha e passou a perdida, com o motivo escolhido na automação: saiu da receita.": {
+    es: "La venta estaba ganada y pasó a perdida, con el motivo elegido en la automatización: salió de los ingresos.",
+  },
+  "Abrir funis": {
+    es: "Abrir embudos",
+  },
   "Avisar a equipe na Central quando um negócio entrar aqui": {
     es: "Avisar al equipo en la Central cuando un negocio entre aquí",
   },
@@ -16799,7 +16814,8 @@ export const DICIONARIO: Traducoes = {
   "O limite diário de envios do número foi atingido": { es: "Se alcanzó el límite diario de envíos del número" },
   "O envio pode ter saído: confira a conversa com o cliente antes de reenviar.": { es: "El envío puede haber salido: revisa la conversación con el cliente antes de reenviar." },
   "Ficaram mais de {minutos} minutos em envio e voltaram a rascunho, com o número mantido. O envio pode ter saído: confira a conversa com o cliente antes de reenviar — nada foi reenviado sozinho.": { es: "Estuvieron más de {minutos} minutos en envío y volvieron a borrador, con el número conservado. El envío puede haber salido: revisa la conversación con el cliente antes de reenviar — nada se reenvió solo." },
-  "Há lembretes e mensagens automáticas que não saíram agora. Se o horário importa, avise o cliente por outro meio. Se o número já é usado há mais tempo do que o CRM sabe, indique a data em Conexões › Proteção de envio, no campo “Este número é usado desde”.": { es: "Hay recordatorios y mensajes automáticos que no salieron ahora. Si la hora importa, avisa al cliente por otro medio. Si el número se usa desde hace más tiempo del que sabe el CRM, indica la fecha en Conexiones › Protección de envío, en el campo “Este número se usa desde”." },
+  "A espera pelo limite diário não pôde ser gravada.": { es: "No se pudo guardar la espera por el límite diario." },
+  "Há lembretes, mensagens automáticas e mensagens agendadas que não saíram agora. Se o horário importa, avise o cliente por outro meio. Se o número já é usado há mais tempo do que o CRM sabe, indique a data em Conexões › Proteção de envio, no campo “Este número é usado desde”.": { es: "Hay recordatorios, mensajes automáticos y mensajes programados que no han salido ahora. Si el horario importa, avise al cliente por otro medio. Si el número se usa desde antes de lo que el CRM sabe, indique la fecha en Conexiones › Protección de envío, en el campo “Este número se usa desde”." },
   "o e-mail já é de outro contato: a ficha foi criada sem ele": { es: "el correo ya es de otro contacto: la ficha se creó sin él" },
   "Possível pedido para parar de receber mensagens": { es: "Posible pedido de dejar de recibir mensajes" },
   "Os envios automáticos e de campanha para este contato estão suspensos. Leia a conversa: bloqueie o contato ou resolva este aviso para liberar os envios.": { es: "Los envíos automáticos y de campaña para este contacto están suspendidos. Lee la conversación: bloquea el contacto o resuelve este aviso para liberar los envíos." },
@@ -17798,6 +17814,9 @@ export const DICIONARIO: Traducoes = {
   },
   "Cadastrar cliente, vincular outra pessoa ao negócio e enviar arquivo para a conversa. Desligadas, nem a IA nem uma integração as usa.": {
     es: "Registrar un cliente, vincular a otra persona a un negocio y subir un archivo a la conversación. Desactivadas, ni la IA ni una integración las usa.",
+  },
+  "Ligada, a IA e as integrações passam a cadastrar clientes novos, vincular outra pessoa a um negócio e guardar arquivos na conversa para enviar ao cliente. Desligada, nada disso é feito por elas.": {
+    es: "Activada, la IA y las integraciones pueden registrar clientes nuevos, vincular a otra persona a un negocio y guardar archivos en la conversación para enviarlos al cliente. Desactivada, no hacen nada de eso.",
   },
   "Modelo de voz": { es: "Modelo de voz" },
   "Voz do modelo": { es: "Voz del modelo" },
@@ -19145,8 +19164,8 @@ export const DICIONARIO: Traducoes = {
     { es: "Aún no se configuró la dirección pública del sistema, así que el enlace del aviso no abriría nada. Pide a quien lo instaló que defina la dirección de tu dominio." },
   "O que saiu, o que não saiu e por quê. Esta lista é o registro do sistema — ela não some quando alguém resolve um alerta.":
     { es: "Lo que salió, lo que no salió y por qué. Esta lista es el registro del sistema — no desaparece cuando alguien resuelve una alerta." },
-  "O teste manda uma mensagem de verdade e conta no limite diário desse número. Salve antes de testar.":
-    { es: "La prueba envía un mensaje real y cuenta para el límite diario de ese número. Guarda antes de probar." },
+  "O teste manda uma mensagem de verdade por esse número. Salve antes de testar.":
+    { es: "La prueba envía un mensaje real desde ese número. Guarde antes de probar." },
   "Os avisos ficam esperando até 24 horas e, se a conexão não voltar, viram alerta na Central.":
     { es: "Los avisos esperan hasta 24 horas y, si la conexión no se restablece, se convierten en una alerta en la Central." },
   "Os avisos vão contar no mesmo limite diário desse número. Funciona — mas um número só para avisos é mais seguro.":

@@ -99,13 +99,27 @@ describe("ponte de voz: abertura da sessão", () => {
       s.end("HTTP/1.1 401 Unauthorized\r\nContent-Length: 6\r\nConnection: close\r\n\r\nrecusa"),
     );
     await vi.waitFor(() => expect(onCallEnded).toHaveBeenCalledTimes(1));
-    expect(ponte.usoDaSessao().erro).toEqual({ message: "handshake rejeitado: recusa", status: 401 });
+    expect(ponte.usoDaSessao().erro).toEqual({ message: "handshake rejeitado: no code", status: 401 });
     expect(socket.end).toHaveBeenCalled();
+  });
+
+  it("o que fica gravado da recusa são os códigos, nunca o texto do fornecedor", async () => {
+    const corpo = JSON.stringify({
+      error: { type: "invalid_request_error", code: "invalid_api_key", message: "REGRAS DA EMPRESA para +351900000000" },
+    });
+    const { ponte, onCallEnded } = await abrir((s) =>
+      s.end(`HTTP/1.1 401 Unauthorized\r\nContent-Length: ${corpo.length}\r\nConnection: close\r\n\r\n${corpo}`),
+    );
+    await vi.waitFor(() => expect(onCallEnded).toHaveBeenCalledTimes(1));
+    expect(ponte.usoDaSessao().erro).toEqual({
+      message: "handshake rejeitado: type=invalid_request_error code=invalid_api_key",
+      status: 401,
+    });
   });
 
   it("conexão derrubada no meio da abertura encerra a ligação com o erro", async () => {
     const { ponte, onCallEnded } = await abrir((s) => s.destroy());
     await vi.waitFor(() => expect(onCallEnded).toHaveBeenCalledTimes(1));
-    expect(ponte.usoDaSessao().erro?.message).toBeTruthy();
+    expect(ponte.usoDaSessao().erro?.message).toMatch(/^type=Error/);
   });
 });

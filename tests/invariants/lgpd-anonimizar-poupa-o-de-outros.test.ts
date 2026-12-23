@@ -1,7 +1,8 @@
 /**
  * Erasing a person must not empty what belongs to somebody else: a deal of another contact that only names them as
- * related, and the B2B person another live record uses. There is no way back from it. The other side counts as much:
- * what nobody else uses has to end up empty, attachments included.
+ * related. There is no way back from it. The other side counts as much: what nobody else uses has to end up empty,
+ * attachments included. The B2B person (`people`) of a record IS the data subject, a record being one of their phones
+ * (0449): anonymising any record empties it, and leaves the other records alone.
  */
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -90,14 +91,12 @@ describe.each([["right after the call", "eb", false], ["after the queue too", "e
       expect(negocioTem(102)).toBe("");
       expect(um(`select status from public.storage_redaction_queue where object_path like '%${id(102)}.pdf'`)).toBe("pending");
     });
-    it("keeps the B2B person another live record uses, and that record's import row", () => {
-      expect(pessoaTem(501)).toBe(PESSOA_INTEIRA);
-      expect([importada(602), importada(604)]).toEqual(["t", "t"]);
+    it("empties the B2B person and all their import rows, even with another live record", () => {
+      expect(pessoaTem(501)).toBe("");
+      expect([601, 602, 604].map(importada)).toEqual(["f", "f", "f"]);
     });
-    it("and no longer points to the person whose name stayed", () => {
-      expect(um(`select person_id is null from public.contacts where id = '${id(1)}'`)).toBe("t");
-      expect(um(`select person_id is null and raw_data = '{}' from public.import_rows where id = '${id(601)}'`)).toBe("t");
-      expect(um(`select person_id = '${id(501)}' from public.contacts where id = '${id(2)}'`)).toBe("t");
+    it("and leaves the other record as it was", () => {
+      expect(um(`select name || ' ' || is_anonymized || ' ' || (person_id = '${id(501)}') from public.contacts where id = '${id(2)}'`)).toBe("Ficha 2 false true");
     });
   });
 
@@ -120,27 +119,32 @@ describe.each([["right after the call", "eb", false], ["after the queue too", "e
     it("the last one to leave empties what was shared", () => {
       anonimizar(2);
       expect(negocioTem(101)).toBe("");
-      expect(pessoaTem(501)).toBe("");
-      expect([importada(602), importada(604)]).toEqual(["f", "f"]);
       expect(negocioTem(103)).toBe(TUDO);
       anonimizar(3);
       expect(negocioTem(103)).toBe("");
     });
   });
 
-  describe.runIf(comFila)("deleting the record follows the same rule", () => {
-    beforeAll(() => {
-      sql(`${[511].map(pessoa).join("\n")} ${contato(11, 511)} ${contato(12, 511)}
-        ${negocio(111, 12, [11])} ${negocio(112, null, [11])} ${negocio(113, null, [11, 12])}
-        select public.fn_apagar_contato_com_historico('${id(11)}','${O}');
+  describe.runIf(comFila)("deleting the record", () => {
+    const eliminar = (n: number) => {
+      sql(`select public.fn_apagar_contato_com_historico('${id(n)}','${O}');
         update public.event_log set status='done' where organization_id='${O}' and status in ('pending','processing');`);
       tratarFila();
+    };
+    beforeAll(() => {
+      sql(`${[511].map(pessoa).join("\n")} ${contato(11, 511)} ${contato(12, 511)} ${linhaImportada(611, null, 511)}
+        ${negocio(111, 12, [11])} ${negocio(112, null, [11])} ${negocio(113, null, [11, 12])}`);
+      eliminar(11);
     });
     it("spares what the other record owns or is named in", () => {
-      expect([negocioTem(111), negocioTem(113), pessoaTem(511)]).toEqual([TUDO, TUDO, PESSOA_INTEIRA]);
+      expect([negocioTem(111), negocioTem(113), pessoaTem(511), importada(611)]).toEqual([TUDO, TUDO, PESSOA_INTEIRA, "t"]);
     });
     it("empties what nobody else is named in, attachment included", () => {
       expect(negocioTem(112)).toBe("");
+    });
+    it("the last record takes the person, with the import row that only names the person", () => {
+      eliminar(12);
+      expect([pessoaTem(511), importada(611)]).toEqual(["", "f"]);
     });
   });
 });

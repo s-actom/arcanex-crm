@@ -9,7 +9,7 @@ import { basename } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Row = Record<string, unknown>;
-type Outage = "refuses" | "throws" | "hangs" | "never answers that query" | "loses the answer";
+type Outage = "refuses" | "throws" | "hangs" | "never answers that query" | "loses the answer" | "hangs and loses the answer";
 
 /** The database repeats the value it refused: nothing of this may reach the log. */
 const PRIVATE = vi.hoisted(() => "Key (phone)=(+351900000000) COMPANY RULES");
@@ -64,11 +64,11 @@ vi.mock("@/lib/supabase/admin", () => ({
       const run = async (one: boolean, required: boolean): Promise<unknown> => {
         db.queries += 1;
         const outage = db.outage(table, op);
-        if (outage === "hangs") await new Promise<void>((resolve) => db.stuck.push(resolve));
+        if (outage?.startsWith("hangs")) await new Promise<void>((resolve) => db.stuck.push(resolve));
         if (outage === "never answers that query") return new Promise(() => undefined);
         if (outage === "throws") throw new Error(PRIVATE);
         const result = outage === "refuses" ? null : apply();
-        if (!result || outage === "loses the answer") return { data: null, error: { code: "57P01", message: PRIVATE, details: PRIVATE, hint: PRIVATE } };
+        if (!result || outage?.endsWith("loses the answer")) return { data: null, error: { code: "57P01", message: PRIVATE, details: PRIVATE, hint: PRIVATE } };
         if (!one || result.error) return result;
         const row = result.data?.[0] ?? null;
         return { data: row, error: !row && required ? { code: "PGRST116", message: "no rows" } : null };
@@ -237,6 +237,52 @@ describe("the database stops when the line reaches the worker", () => {
     hearsOnlyTheNotice();
     oneHandover(SERVER);
     expect(calls()[0]).toMatchObject({ status: "ended", end_reason: "timeout", answered_at: null });
+  });
+
+  /** The nth update of the call fails as told; the others, and every other query, are answered. */
+  const updatesFail = (...how: Array<Outage | null>) => {
+    let updates = 0;
+    db.outage = (table, op) => (table === "voice_calls" && op === "update" ? (how[updates++] ?? null) : null);
+  };
+  const lostCalls = () => (db.tables.event_log ?? []).filter((e) => e.event_type === "voice_call.missed");
+
+  it("undoing that claim fails too, once: it is tried again, and the team is told once", async () => {
+    const uuid = ringing();
+    updatesFail("loses the answer", "refuses");
+    await answer(uuid);
+    await pass(2 * 60_000);
+    hearsOnlyTheNotice();
+    expect(calls()[0]).toMatchObject({ status: "ended", end_reason: "timeout", answered_at: null });
+    expect(lostCalls()).toHaveLength(1);
+    oneHandover(SERVER);
+  });
+
+  it.each(["hangs", "hangs and loses the answer"] as const)("the claim that %s lands after the deadline and undoing it fails once: the call is not left as answered", async (how) => {
+    const uuid = ringing();
+    updatesFail(how, "refuses");
+    await answer(uuid);
+    for (const run of db.stuck.splice(0)) run();
+    await pass(2 * 60_000);
+    hearsOnlyTheNotice();
+    expect(calls()[0]).toMatchObject({ status: "ended", end_reason: "timeout", answered_at: null });
+    expect(lostCalls()).toHaveLength(1);
+    oneHandover(SERVER);
+  });
+
+  it("the end of an answered call fails once: it is written later, with what was said", async () => {
+    const uuid = ringing();
+    await answer(uuid, 100);
+    await FakeRealtimeProvider.last.open();
+    FakeRealtimeProvider.last.confirm();
+    FakeRealtimeProvider.last.emitEvent({ type: "response.output_audio_transcript.done", transcript: "Bom dia" });
+    updatesFail("refuses");
+    line.emit("close");
+    await pass(2 * 60_000);
+    expect(calls()[0]).toMatchObject({
+      status: "ended",
+      end_reason: "user_ended",
+      transcript: [expect.objectContaining({ speaker: "agent", text: "Bom dia" })],
+    });
   });
 
   it("the bridge itself cannot start: the same notice, and the call is not left as answered", async () => {
@@ -414,6 +460,38 @@ describe("the database is already stopped when the call comes in", () => {
     await pass(HOUR);
     expect(items()).toHaveLength(1);
     expect(calls()).toHaveLength(1);
+  });
+
+  const callerGivesUp = () => void handleChannelDestroyed({ type: "ChannelDestroyed", channel: { id: CHANNEL } });
+  const closedAsLost = () => {
+    expect(calls()).toEqual([expect.objectContaining({ asterisk_channel_id: uuid, status: "ended" })]);
+    expect((db.tables.event_log ?? []).filter((e) => e.event_type === "voice_call.missed").length).toBeLessThan(2);
+  };
+
+  it.each([
+    ["1 s", 1_000],
+    ["11 s, after it was given up", 11_000],
+  ])("the caller gives up after %s, with the row still on its way: it does not stay ringing", async (_, ms) => {
+    stop("hangs", /^voice_calls:insert/);
+    void incoming();
+    await pass(ms);
+    callerGivesUp();
+    await pass(100);
+    recover();
+    await pass(2 * 60_000);
+    closedAsLost();
+  });
+
+  it("the database stops while it rings, and the caller gives up: it does not stay ringing", async () => {
+    await incoming();
+    expect(calls()[0]).toMatchObject({ status: "ringing" });
+    stop("refuses");
+    callerGivesUp();
+    await pass(1_000);
+    recover();
+    await pass(2 * 60_000);
+    closedAsLost();
+    expect(db.tables.event_log).toHaveLength(1);
   });
 
   it("the same on a line with a single number, which does not say which one was dialled", async () => {

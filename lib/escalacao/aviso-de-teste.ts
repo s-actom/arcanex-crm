@@ -26,10 +26,8 @@
  * sequer expõem as funções de escrita da entrega — a impossibilidade é
  * estrutural, não disciplinar.
  *
- * **Grava** no `pacing_ledger`. A mensagem saiu pelo número da organização e
- * gastou uma do dia; num número em aquecimento o teto é 20. Cinco conferências
- * não contadas somem do teto e represam o 21º aviso REAL por uma conta que o
- * produto não fez. O preço aparece na tela antes do clique.
+ * **Writes** to `pacing_ledger`, for the spacing between messages. A send a person
+ * pressed is never held by the daily cap nor counted in it (`resposta: true`).
  *
  * ## Nenhum desfecho lança
  *
@@ -207,7 +205,8 @@ export async function enviarAvisoDeTeste(
   // ── 15. Saiu: o número pagou por ela ─────────────────────────────────────
   // Falha ABERTA, como no motor: a mensagem já está no celular de alguém, e
   // derrubar a rota depois do envio faria a pessoa clicar de novo.
-  await deps.pacing.registraEnvio(orgId, channelSessionId, agora);
+  // A person pressed send: spaced like any message, never counted in the daily cap.
+  await deps.pacing.registraEnvio(orgId, channelSessionId, agora, { resposta: true });
 
   // O destino volta MASCARADO. Quem clicou é admin e conhece o número, mas a
   // resposta de uma rota entra em log de proxy e fica numa aba aberta.

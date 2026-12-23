@@ -39,6 +39,7 @@ import { prepararCandidatos } from "./preparo";
 import { provedoresQueConferemNumero } from "@/lib/channels";
 import { empresasComModuloDesligado, moduloLigado } from "@/lib/instalacao/modulos";
 import { CanalReconectandoError, ProspectingError } from "./provider";
+import { avisarTetoDiario } from "@/lib/automation/aviso-de-teto";
 import { mensagemDaRecusaDoCanal } from "./motivo-da-pausa";
 import { canalDaCampanha } from "./canal-da-campanha";
 import {
@@ -418,6 +419,8 @@ export async function sendNextCandidate(
           });
     if (vaga === null) {
       await db.query("rollback");
+      // Held: the team learns why the campaign sends nothing.
+      await avisarTetoDiario(admin, c.organization_id, canal);
       return;
     }
     if (vaga === undefined) await recordSend(db, c.organization_id, canal, now);

@@ -39,11 +39,12 @@ export const DECISAO_EXPLICITA_DA_CORRECAO =
   'Só se não houver nada pendente e o silêncio for deliberado, chame finish_without_reply com ' +
   'um dos motivos previstos. Texto fora das ferramentas não encerra esta correção com sucesso. ';
 
-export const CORRECAO_DO_TURNO_MUDO =
+const TERMINOU_SEM_MENSAGEM =
   'Este turno terminou SEM nenhuma mensagem ao cliente: texto escrito fora de send_message não chega a ele. ' +
   'Se você tem algo a dizer ao cliente (resposta, pergunta, resumo do pedido), chame send_message agora, ' +
-  'no idioma da conversa, com o texto final. ' +
-  DECISAO_EXPLICITA_DA_CORRECAO +
+  'no idioma da conversa, com o texto final. ';
+
+const RECEITA_DA_AGENDA =
   // AGENDA — a receita do caso que a correção JÁ recebeu e errou (medido no
   // teste 10 do aceite, 2026-10-26, job 5ca40cb3): o diálogo trazia o veto
   // `agenda_stall` ("você afirmou confirmado sem a ferramenta") e a correção
@@ -63,6 +64,36 @@ export const CORRECAO_DO_TURNO_MUDO =
   'compromisso e deixam o antigo no lugar. Só depois de a agenda ter mudado de fato (a resposta ' +
   'trouxe "remarcado: true"), mande a confirmação por send_message com o resultado real; se a ' +
   'agenda não mudou, avise por send_message em vez de confirmar.';
+
+/** The draft's correction: the model may still declare that nothing needs an answer. */
+export const CORRECAO_DO_TURNO_MUDO = TERMINOU_SEM_MENSAGEM + DECISAO_EXPLICITA_DA_CORRECAO + RECEITA_DA_AGENDA;
+
+/**
+ * The live turn's correction. Whether an answer is owed was already decided, from what the customer
+ * wrote (`fecho-do-turno.ts`), so silence is not offered.
+ */
+export const correcaoAoVivo = (soEspera: boolean): string =>
+  (soEspera
+    ? 'Neste turno você só pediu ao cliente que esperasse, e não há outro turno a seguir: ninguém vai voltar com a resposta. ' +
+      'Chame send_message agora, no idioma da conversa, com a resposta final. Não repita que vai verificar. '
+    : TERMINOU_SEM_MENSAGEM) +
+  'O cliente está à espera de resposta. Se você não a tem, diga com clareza o que pode e o que não pode responder, ' +
+  'ou passe a conversa para a equipe. Texto fora das ferramentas não chega a ninguém. ' +
+  RECEITA_DA_AGENDA;
+
+/**
+ * Only in the live reply turn, outside the common schema. What the model leaves out stays unknown,
+ * and the text itself is still read (`soPedeParaEsperar`).
+ */
+export const CAMPO_AINDA_FALTA_RESPONDER = {
+  ainda_falta_responder: z
+    .boolean()
+    .optional()
+    .describe(
+      'true quando esta mensagem NÃO responde ao que o cliente pediu: só avisa que você vai verificar ou pede que ele espere. ' +
+        'Depois dela você ainda tem de mandar a resposta neste mesmo turno.',
+    ),
+};
 
 /**
  * Teto de passos da correção. Folgado, não arbitrário: com 3 a correção do teste 10
@@ -87,12 +118,14 @@ export function turnoMudoPedeCorrecao(t: {
    */
   vetoIrrevogavel: boolean;
   enviadas: number;
+  /** The last message that left only asked the customer to wait. */
+  soEspera?: boolean;
   turnoDescartado: boolean;
   passouParaAEquipe: boolean;
   capDeEnvio: boolean;
 }): boolean {
   return (
-    t.enviadas === 0 &&
+    (t.enviadas === 0 || t.soEspera === true) &&
     !t.vetoIrrevogavel &&
     !t.turnoDescartado &&
     !t.passouParaAEquipe &&
@@ -106,11 +139,7 @@ export function turnoMudoPedeCorrecao(t: {
  * silêncio para esconder esse veto. A leitura também revalida o contador, pois
  * ferramentas do mesmo passo podem executar em paralelo.
  */
-export function criarEncerramentoSemResposta(
-  tentativasDeEnvio: () => number,
-  /** Whether the customer's last words really close the conversation. */
-  podeEncerrar: () => Promise<boolean> = async () => true,
-) {
+export function criarEncerramentoSemResposta(tentativasDeEnvio: () => number) {
   const motivos = z.enum(['acknowledgement_only', 'conversation_closed', 'automatic_message']);
   let motivo: z.infer<typeof motivos> | null = null;
   const declarado = () => motivo !== null && tentativasDeEnvio() === 0;
@@ -132,15 +161,6 @@ export function criarEncerramentoSemResposta(
             error: {
               code: 'reply_already_attempted',
               message: 'Houve tentativa de resposta nesta correção. Corrija o envio; silêncio não resolve o veto.',
-            },
-          };
-        }
-        if (reason === 'conversation_closed' && !(await podeEncerrar())) {
-          return {
-            ok: false as const,
-            error: {
-              code: 'reply_needed',
-              message: 'A última mensagem do cliente não é agradecimento nem despedida. Responda com send_message.',
             },
           };
         }

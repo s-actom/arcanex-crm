@@ -50,7 +50,7 @@ export const TEXTO_DO_MOTIVO: Record<MotivoDeRecusa, string> = {
   sem_codigo: "Sem o código do procedimento.",
   sem_descricao: "Sem a descrição do procedimento.",
   sem_valor: "Sem valor de partida em US nem em reais.",
-  valor_invalido: "Valor não é um número válido.",
+  valor_invalido: "Valor não é um número válido. Escreva assim: 1.200,00",
   faixa_incompleta: "Tem valor de partida sem valor limite (ou o contrário).",
   limite_menor_que_partida: "O valor limite é menor que o valor de partida.",
   repetido_na_planilha: "O código do procedimento se repete na planilha.",

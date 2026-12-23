@@ -25,6 +25,75 @@ describe("calling somebody in charge needs no please", () => {
   ])("an ordinary sentence or a refusal stays out: %s", (text) => expect(handsOver(text)).toBe(false));
 });
 
+describe("an order that comes with a condition is advice to whoever reads it", () => {
+  it.each([
+    "Estou ausente. Em caso de urgência, chame o responsável.",
+    "Em caso de urgência, chame o responsável, por favor.",
+    "Se precisar, chama o gerente",
+    "Caso precise de ajuda, chame o gerente",
+    "Obrigado pelo contato, se for urgente, chame o responsável",
+    "Chame o responsável, se for urgente",
+    "Qualquer coisa, chama o gerente",
+    "Quando chegar à loja, chame o responsável",
+    "Para cancelar, chame o gerente.",
+    "Para urgências, chame o responsável.",
+    "Precisa de ajuda? Chame o gerente!",
+    "Se precisar, chame um atendente",
+    "If urgent, call the manager.",
+    "In case of emergency, call the manager.",
+    "To cancel, call the manager",
+    "For refunds, call the manager.",
+    "Out of office. For anything urgent, call the supervisor.",
+    "Need help? Call the manager.",
+    "Call the manager, if it is urgent",
+    "If you need help, call an agent",
+    "Si es urgente, llame al encargado.",
+    "En caso de urgencia, llame al responsable",
+    "En cas d'urgence, appelez le responsable.",
+    "Pour annuler, appelez le gérant",
+    "Acil durumda yöneticiyi arayın",
+    "Gerekirse müdürü çağırın",
+    "如有紧急情况，请联系经理",
+    "如需帮助，請聯繫經理",
+  ])("does not hand over: %s", (text) => {
+    expect(handsOver(text)).toBe(false);
+    expect(checkG1(text)).toBe(false);
+  });
+
+  it.each([
+    "Para com isso, chama o dono",
+    "para de enrolar, chama o gerente",
+    "Para resolver logo isso, chama o gerente",
+    "Tô esperando há duas horas, chama o gerente",
+    "Se liga, chama o gerente",
+    "Se for pra ficar nisso, chama o gerente",
+    "Precisa disso tudo? Chama o gerente",
+    "If this is how you treat people, call the manager",
+    "Pour la dernière fois, appelez le responsable",
+    "Se faz favor, chame o responsável",
+    "Chama o gerente, se faz favor",
+    "se puder, chama o gerente",
+    "Se possível, chame o responsável",
+    "Se você não consegue resolver, chama o gerente",
+    "se é assim, chama o dono",
+    "se eu tiver que esperar mais, chama o gerente",
+    "Chama o gerente, se não vou embora",
+    "Cadê meu pedido? Chama o gerente!",
+    "Quando vão resolver? Chama o gerente",
+    "Se precisar eu espero. Chama o gerente",
+    "Em caso de urgência, chame o responsável, foi o que me disseram. Quero falar com o responsável!",
+    "If you can't help me, call the manager",
+    "If possible, call the manager",
+    "For God's sake, call the manager",
+    "To be honest, call the manager",
+    "si no puede ayudarme, llame al encargado",
+    "S'il vous plaît, appelez le responsable",
+    "Si vous ne pouvez pas m'aider, appelez le responsable",
+    "çözemiyorsanız müdürü çağırın",
+    "你们解决不了，叫你们经理来",
+  ])("the customer who asks still is asking: %s", (text) => expect(handsOver(text)).toBe(true));
+});
+
 describe("the word alone", () => {
   it.each(["Humano", "humano!", "Humana", "human", "Human?", "agent", "Agent.", "agente", "humain", "人工", "人工!", "真人"])("%s", (text) => {
     expect(handsOver(text)).toBe(true);
@@ -77,7 +146,7 @@ describe("an automatic reply that names a person", () => {
   ])("a customer who tells when they are free is not a robot: %s", (text) => expect(ehRespostaDeRobo(text)).toBe(false));
 });
 
-it.each(["you can speak to ", "voce pode falar ", "puede hablar ", "vous pouvez ", "deseja falar com um atendente? ", "chama o ", "humano "])(
+it.each(["you can speak to ", "voce pode falar ", "puede hablar ", "vous pouvez ", "deseja falar com um atendente? ", "chama o ", "se precisar, chama o gerente, ", "humano "])(
   "100k characters of %j cost little",
   (unit) => {
     const text = unit.repeat(Math.ceil(100_000 / unit.length));

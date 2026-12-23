@@ -476,6 +476,10 @@ export async function resolverDestinosDosAvisos<T extends ReferenciaDoAviso>(
         destination = p.geral
           ? permite(papel, p.geral.papel) ? { estado: "disponivel", href: p.geral.href, rotulo: p.geral.rotulo, orientacao: p.orientacao } : semPermissao(p.geral.papel)
           : { estado: "sem_destino", orientacao: p.orientacao };
+      } else if (item.ref_kind === "money_repair") {
+        destination = !permite(papel, "admin")
+          ? semPermissao("admin")
+          : { estado: "disponivel", href: "/app/pipelines", rotulo: "Abrir funis", orientacao: p.orientacao, ...(negocios.length > 0 ? { negocios } : {}) };
       } else if (!p.refs.includes(item.ref_kind as InboxRefKind) || !uuid.safeParse(item.ref_id).success) {
         destination = INDISPONIVEL;
       } else {

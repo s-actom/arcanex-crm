@@ -155,7 +155,7 @@ describe("what is written during the walk", () => {
 
   it("but one left open does not hold the erasure for ever", async () => {
     sql(`${pessoa(22, "Aberta Para Sempre")} ${anonimizar(22)}
-      update public.lgpd_apagamentos_pendentes set created_at = now() - interval '61 minutes';`);
+      update public.lgpd_apagamentos_pendentes set created_at = now() - interval '61 minutes', juntado_em = now() - interval '61 minutes';`);
     consumidos();
     const aberta = psql(`begin; ${evento(22, "eterna")} select pg_sleep(4); commit;`);
     await espera(600);

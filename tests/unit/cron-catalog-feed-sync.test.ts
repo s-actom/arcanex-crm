@@ -34,6 +34,8 @@ const estado = vi.hoisted(() => ({
   empresasDesligadas: [] as string[],
   /** A leitura da camada por empresa falhou: falha fechada, ninguém processado. */
   leituraDaEmpresaFalhou: false,
+  /** How the company writes money; null means that its row cannot be read. */
+  empresa: { moeda: "BRL", idioma: "pt-BR" } as { moeda: string; idioma: string } | null,
 }));
 
 function cadeia(tabela: string) {
@@ -77,7 +79,12 @@ vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module
 vi.mock("@/lib/auth/cron-auth", () => ({ autorizaCron: () => true }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => clienteFalso }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
-vi.mock("@/lib/catalogo/moeda-da-org", () => ({ moedaDaOrganizacao: vi.fn(async () => "BRL") }));
+vi.mock("@/lib/catalogo/moeda-da-org", () => ({
+  escritaDaOrganizacao: vi.fn(async (_db: unknown, orgId: string) => {
+    if (estado.empresa === null) throw new Error("organization_currency_unreadable");
+    return orgId === ORG_ID ? estado.empresa : { moeda: "BRL", idioma: "pt-BR" };
+  }),
+}));
 vi.mock("@/lib/catalogo/feed-remoto", () => ({ buscarFeedDaUrl: vi.fn() }));
 vi.mock("@/lib/instalacao/modulos", () => ({
   // O TERCEIRO argumento é o que este arquivo passou a cobrar (#4871): sem ele,
@@ -122,6 +129,7 @@ beforeEach(() => {
   estado.moduloLigado = true;
   estado.empresasDesligadas = [];
   estado.leituraDaEmpresaFalhou = false;
+  estado.empresa = { moeda: "BRL", idioma: "pt-BR" };
   PisoOcioso.esquecerRetrato();
 });
 
@@ -311,6 +319,46 @@ describe("GET /api/v1/cron/catalog-feed-sync — a rodada", () => {
       tipo: "update",
       valor: expect.objectContaining({ falhas_seguidas: 1, ultimo_erro: expect.any(String) }),
     });
+  });
+
+  const PRECOS = JSON.stringify([
+    { id: "A", nome: "Queijo", preco: "1,300" },
+    { id: "B", nome: "Azeite", preco: "1.300" },
+    { id: "C", nome: "Pao", preco: 45.375 },
+  ]);
+
+  it.each([
+    [{ moeda: "BRL", idioma: "pt-BR" }, { B: 130000, C: 4538 }],
+    [{ moeda: "EUR", idioma: "pt-PT" }, { B: 130000, C: 4538 }],
+    [{ moeda: "USD", idioma: "en" }, { A: 130000, C: 4538 }],
+  ])("the price is read the way the company writes it: %o (J1)", async (empresa, saved) => {
+    estado.portaoOcioso = false;
+    estado.empresa = empresa;
+    estado.fontes = [{ organization_id: ORG_ID, url: "https://loja.example/feed.json", formato: "json", mapeamento: {} }];
+    vi.mocked(buscarFeedDaUrl).mockResolvedValue({ ok: true, texto: PRECOS });
+    const { GET } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+
+    const dados = await dadosDe(await GET(pedido()));
+
+    const criados = estado.escritas.filter((e) => e.tabela === "catalog_products" && e.tipo === "insert");
+    expect(Object.fromEntries(criados.map((e) => {
+      const linha = e.valor as { id_externo: string; preco_cents: number };
+      return [linha.id_externo, linha.preco_cents];
+    }))).toEqual(saved);
+    expect(dados).toMatchObject({ fontes: [{ criados: 2, erros: 1 }] });
+  });
+
+  it("without the company's row the round fails: nothing is guessed, nothing is saved (J1)", async () => {
+    estado.portaoOcioso = false;
+    estado.empresa = null;
+    estado.fontes = [{ organization_id: ORG_ID, url: "https://loja.example/feed.json", formato: "json", mapeamento: {} }];
+    vi.mocked(buscarFeedDaUrl).mockResolvedValue({ ok: true, texto: PRECOS });
+    const { GET } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+
+    const dados = await dadosDe(await GET(pedido()));
+
+    expect(estado.escritas.filter((e) => e.tabela === "catalog_products")).toEqual([]);
+    expect(dados).toMatchObject({ fontes: [{ falhou: expect.any(String) }] });
   });
 
   it("fonte com defeito não desfaz as outras", async () => {

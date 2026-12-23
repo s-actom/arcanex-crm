@@ -74,7 +74,14 @@ function supabaseCom(
     falhaNaLeitura = false,
     fotosPorCodigo = {},
     codigosRecusados = [],
-  }: { falhaNaLeitura?: boolean; fotosPorCodigo?: Record<string, string[]>; codigosRecusados?: string[] } = {},
+    locale = "pt-BR",
+  }: {
+    falhaNaLeitura?: boolean;
+    fotosPorCodigo?: Record<string, string[]>;
+    codigosRecusados?: string[];
+    /** The company's language; null means that its row cannot be read. */
+    locale?: string | null;
+  } = {},
 ) {
   const gravar = (linhas: Array<Record<string, unknown>>) =>
     Promise.resolve({
@@ -88,7 +95,10 @@ function supabaseCom(
         return {
           select: () => ({
             eq: () => ({
-              maybeSingle: async () => ({ data: { currency: moedaDaOrg }, error: null }),
+              maybeSingle: async () =>
+                locale === null
+                  ? { data: null, error: { message: "conexão recusada" } }
+                  : { data: { currency: moedaDaOrg, locale }, error: null },
             }),
           }),
         };
@@ -172,6 +182,34 @@ beforeEach(() => {
     user: { id: USER_ID },
     org: { orgId: ORG_ID },
   } as never);
+});
+
+describe("POST /api/v1/products/import — the price is read the way the company writes it (J1)", () => {
+  const ROWS = "A,Queijo,\"1,300\"\nB,Azeite,1.300\nC,Pao,10";
+
+  it.each([
+    ["BRL", "pt-BR", { B: 130000, C: 1000 }, 2],
+    ["EUR", "pt-PT", { B: 130000, C: 1000 }, 2],
+    ["USD", "en", { A: 130000, C: 1000 }, 3],
+    ["USD", "es", { B: 130000, C: 1000 }, 2],
+  ])("%s, %s: the ambiguous row stays out with its line, the others go in", async (moeda, locale, saved, line) => {
+    vi.mocked(createClient).mockResolvedValue(supabaseCom(moeda, [], { locale }) as never);
+    const { POST } = await import("./route");
+    const res = await POST(await pedido(csv(ROWS)));
+    expect(res.status).toBe(200);
+    expect(Object.fromEntries(upserts.flat().map((row) => [row.codigo, row.preco_cents]))).toEqual(saved);
+    expect(upserts.flat().every((row) => row.moeda === moeda)).toBe(true);
+    const { data } = (await res.json()) as { data: { criados: number; erros: { linha: number; motivo: string }[] } };
+    expect(data.criados).toBe(2);
+    expect(data.erros).toEqual([{ linha: line, motivo: expect.stringContaining("escreva assim: 5.499,00") }]);
+  });
+
+  it("without the company's row nothing is guessed and nothing is saved", async () => {
+    vi.mocked(createClient).mockResolvedValue(supabaseCom("BRL", [], { locale: null }) as never);
+    const { POST } = await import("./route");
+    expect((await POST(await pedido(csv(ROWS)))).status).toBe(500);
+    expect(upserts).toEqual([]);
+  });
 });
 
 describe("POST /api/v1/products/import — reimportar não pisa a moeda de quem já existia", () => {

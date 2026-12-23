@@ -196,6 +196,19 @@ describe("montarDadosDoDocumento — o negócio (#4533)", () => {
     expect(faltantes).toEqual(["lead.bairro"]);
   });
 
+  it.each([
+    ["BRL", "1.300", "R$ 1.300,00"],
+    ["BRL", "1,300", "1,300"],
+    ["EUR", "1,300", "1,300"],
+    ["USD", "1,300", "US$1,300.00"],
+    ["USD", "1.300", "1.300"],
+  ])("an amount stored as text prints as written when it is ambiguous: %s, %s", (moeda, stored, printed) => {
+    const negocio = { ...NEGOCIO_BASE, moeda, custom_fields: { valor_do_aluguel: stored } };
+    const lead = montarDadosDoDocumento(PROPOSTA_BASE, null, dadosDoNegocio(negocio, FUNIL_DO_NEGOCIO, moeda))
+      .lead as Record<string, unknown>;
+    expect((lead.valor_do_aluguel as string).replace(/\u00a0/g, " ")).toBe(printed);
+  });
+
   it("data que não existe fica como está gravada, em vez de virar [a definir]", () => {
     const dados = montarDadosDoDocumento(
       PROPOSTA_BASE,
