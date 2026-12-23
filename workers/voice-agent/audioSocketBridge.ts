@@ -33,6 +33,8 @@ import { somarUsoDaResposta, usoVazio, type UsoDaSessao } from "./uso-da-sessao"
 import { destinoProprio, sessaoDeVoz } from "./destino-da-voz";
 import { esperaDaVez } from "./espera-da-vez";
 import { transcricaoDaChamada } from "./idioma-da-transcricao";
+import { fimAnunciado, substitutoDoModelo } from "@/lib/ai/modelos-com-fim";
+import { logger } from "@/lib/logger";
 import { QUADRO_DE_SILENCIO } from "./linha-viva";
 import {
   AVISO_DESPEDIR,
@@ -53,6 +55,14 @@ import type { AgendaDaVoz, PreparoDaVoz } from "./agenda-da-voz";
 // do modelo iria vazio para a API. Vazio (ou só espaço) conta como ausente,
 // mesma regra de `graphVersion()` em lib/graph-version.ts.
 const REALTIME_MODEL_FALLBACK = process.env.OPENAI_REALTIME_MODEL?.trim() || "gpt-realtime-2.1";
+const FIM_DO_MODELO_DO_AMBIENTE = fimAnunciado(REALTIME_MODEL_FALLBACK);
+if (FIM_DO_MODELO_DO_AMBIENTE) {
+  logger.warn("OPENAI_REALTIME_MODEL names a model the provider is switching off", {
+    model: REALTIME_MODEL_FALLBACK,
+    shutdown: FIM_DO_MODELO_DO_AMBIENTE,
+    replacement: substitutoDoModelo(REALTIME_MODEL_FALLBACK),
+  });
+}
 
 // Quanto esperar antes de responder (ver ./espera-da-vez.ts). Padrão "low".
 const ESPERA_DA_VEZ = esperaDaVez(process.env.VOICE_VAD_EAGERNESS);

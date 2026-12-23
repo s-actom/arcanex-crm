@@ -17,6 +17,7 @@
  * Pura de propósito: quem lê o banco é o worker (`index.ts`). Aqui entra
  * string (ou nada) e sai um dos códigos que o agente de voz atende hoje.
  */
+import { modeloEmVigor } from "@/lib/ai/modelos-com-fim";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 
 /** Os idiomas que o produto serve na voz — e que o Whisper recebe por extenso. */
@@ -43,12 +44,17 @@ export function idiomaDaTranscricao(locale: string | null | undefined): string {
 }
 
 /**
- * `session.audio.input.transcription`. `whisper-1` ends on 2027-02-26, so OpenAI gets
- * `gpt-transcribe` (which takes a list). A service of the installation's own keeps what it had.
+ * `session.audio.input.transcription`. OpenAI keeps `whisper-1` while it serves it: the
+ * documentation contradicts itself about `gpt-transcribe` inside a realtime session, so the
+ * replacement (which takes a list) only comes on the shutdown date. A service of the
+ * installation's own keeps what it had.
  */
-export function transcricaoDaChamada(locale: string | null | undefined, servicoProprio: boolean) {
+export function transcricaoDaChamada(
+  locale: string | null | undefined,
+  servicoProprio: boolean,
+  agora: Date = new Date(),
+) {
   const idioma = idiomaDaTranscricao(locale);
-  return servicoProprio
-    ? { model: "whisper-1", language: idioma }
-    : { model: "gpt-transcribe", languages: [idioma] };
+  const model = servicoProprio ? "whisper-1" : modeloEmVigor("whisper-1", agora);
+  return model === "whisper-1" ? { model, language: idioma } : { model, languages: [idioma] };
 }
