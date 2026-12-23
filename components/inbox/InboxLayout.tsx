@@ -34,7 +34,11 @@ import { InboxFilters, type InboxFiltersValue, type InboxTab } from "./InboxFilt
 import { ChatThread } from "./ChatThread";
 import { Composer, type ComposerHandle, type RascunhoDoComposer } from "./Composer";
 import { ConversationHeader } from "./ConversationHeader";
-import { BotaoIniciarConversa } from "./PainelIniciarConversa";
+import {
+  BotaoIniciarConversa,
+  IniciarConversaDialog,
+  NovaConversaNoCelular,
+} from "./PainelIniciarConversa";
 import { useAlturaCurta } from "@/hooks/ui/useAlturaCurta";
 import { RetentionNotice } from "./RetentionNotice";
 import { AvisoDeRitmo } from "./AvisoDeRitmo";
@@ -559,6 +563,9 @@ function InboxNoEscopo({
   // num efeito (nunca no `useState`), para o primeiro paint do servidor e do
   // navegador baterem.
   const alturaCurta = useAlturaCurta();
+  // One dialog for every door: its state must not move with the button.
+  const [iniciarAberto, setIniciarAberto] = useState(false);
+  const abrirNovaConversa = () => setIniciarAberto(true);
   const [ordemDaFila, setOrdemDaFila] = useState<"recentes" | "espera">("espera");
   useEffect(() => {
     try {
@@ -1292,9 +1299,11 @@ function InboxNoEscopo({
         <div className="@container shrink-0 [@media(max-height:600px)_and_(pointer:coarse)]:max-h-[45%] [@media(max-height:600px)_and_(pointer:coarse)]:overflow-y-auto">
         {/* A lying phone has no height for a strip of its own: the command
             moves into the search row there. */}
-        {!alturaCurta && <BotaoIniciarConversa />}
+        {!alturaCurta && <BotaoIniciarConversa aoAbrir={abrirNovaConversa} />}
         <InboxFilters
-          acaoDaBusca={alturaCurta ? <BotaoIniciarConversa naLinhaDaBusca /> : undefined}
+          acaoDaBusca={
+            alturaCurta ? <BotaoIniciarConversa naLinhaDaBusca aoAbrir={abrirNovaConversa} /> : undefined
+          }
           value={filterValue}
           onChange={setFilterValue}
           filas={filasDaOrganizacao?.data ?? []}
@@ -1328,8 +1337,7 @@ function InboxNoEscopo({
             aria-label={t("Ordem da fila")}
             data-testid="ordem-da-fila"
           >
-            {/* Narrow column: the label cost a second row, and one conversation on screen. */}
-            <span className="sr-only mr-1 text-text-muted @[20rem]:not-sr-only">{t("Ordem:")}</span>
+            <span className="mr-1 text-text-muted">{t("Ordem:")}</span>
             {(
               [
                 ["recentes", t("Mais recentes")],
@@ -1358,6 +1366,8 @@ function InboxNoEscopo({
           </div>
         )}
         </div>
+        <NovaConversaNoCelular aoAbrir={abrirNovaConversa} />
+        <IniciarConversaDialog open={iniciarAberto} onOpenChange={setIniciarAberto} />
         <div className="min-h-0 flex-1 overflow-hidden">
           <ConversationList
             listQuery={listQ}

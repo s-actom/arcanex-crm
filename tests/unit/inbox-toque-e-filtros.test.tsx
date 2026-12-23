@@ -126,15 +126,13 @@ describe("G1 — «Iniciar conversa» na linha da busca", () => {
 
   it("o layout monta «Iniciar conversa» em faixa própria, com texto à vista (ECRA-P4)", () => {
     const layout = fonte("components/inbox/InboxLayout.tsx");
-    expect(layout).toContain("<BotaoIniciarConversa />");
-    expect(layout).not.toContain("acaoDaBusca={<BotaoIniciarConversa />}");
 
     const painel = fonte("components/inbox/PainelIniciarConversa.tsx");
     expect(painel).toContain('data-testid="iniciar-conversa-no-computador"');
     expect(painel).toContain('{t("Iniciar conversa")}');
     // Ecrã baixo (R4): o comando muda-se para a linha da busca.
-    expect(layout).toContain("{!alturaCurta && <BotaoIniciarConversa />}");
-    expect(layout).toContain("acaoDaBusca={alturaCurta ? <BotaoIniciarConversa naLinhaDaBusca /> : undefined}");
+    expect(layout).toContain("{!alturaCurta && <BotaoIniciarConversa aoAbrir={abrirNovaConversa} />}");
+    expect(layout).toContain("<BotaoIniciarConversa naLinhaDaBusca aoAbrir={abrirNovaConversa} />");
   });
 });
 
@@ -144,7 +142,7 @@ describe("a linha «Ordem:» escreve as duas ordens (ECRA-P2 e ECRA-P5)", () => 
   const ordem = layout.slice(inicioDoBloco, inicioDoBloco + 3000);
 
   it("o rótulo «Ordem:» está à vista", () => {
-    expect(ordem).toContain('<span className="sr-only mr-1 text-text-muted @[20rem]:not-sr-only">{t("Ordem:")}</span>');
+    expect(ordem).toContain('<span className="mr-1 text-text-muted">{t("Ordem:")}</span>');
   });
 
   it("nenhuma das opções esconde o texto", () => {

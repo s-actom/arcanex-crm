@@ -55,7 +55,7 @@ import {
   contarFiltrosAtivos,
   type InboxFiltersValue,
 } from "@/components/inbox/InboxFilters";
-import { BotaoIniciarConversa } from "@/components/inbox/PainelIniciarConversa";
+import { BotaoIniciarConversa, NovaConversaNoCelular } from "@/components/inbox/PainelIniciarConversa";
 
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useAuth: () => ({
@@ -335,7 +335,12 @@ describe("gaveta de filtros (#5465)", () => {
 
 describe("o botão de iniciar conversa vira flutuante (#5465)", () => {
   it("a faixa larga some no celular e o comando fica no botão 'Nova conversa'", () => {
-    comQuery(<BotaoIniciarConversa />);
+    comQuery(
+      <>
+        <BotaoIniciarConversa aoAbrir={() => {}} />
+        <NovaConversaNoCelular aoAbrir={() => {}} />
+      </>,
+    );
     const faixa = screen.getByRole("button", { name: "Iniciar conversa" });
     // ECRA-P4: no computador o comando tem faixa própria, e é a faixa inteira
     // que some no celular (`max-md:hidden`).
