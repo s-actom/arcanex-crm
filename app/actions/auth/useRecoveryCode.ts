@@ -11,7 +11,8 @@ import { encerrarPushDeTodosOsAparelhos } from "@/lib/notifications/encerrar-pus
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { audit, isServiceRoleConfigured } from "@/lib/audit";
+import { audit, hashEmail, isServiceRoleConfigured } from "@/lib/audit";
+import { createClient } from "@/lib/supabase/server";
 import { hashRecoveryCode, normalizeRecoveryCode } from "@/lib/auth/recovery-codes";
 import { esquecerDispositivosConfiaveis } from "@/lib/auth/dispositivo-confiavel";
 
@@ -62,11 +63,18 @@ export async function useRecoveryCode(
   }
 
   const { email, code } = parsed.data;
-  const wait = await recoveryCodeWait(email);
+  // Whoever comes from the code challenge already proved the password: they have
+  // a budget strangers cannot spend. The identity is the server's, never the form's.
+  const {
+    data: { user },
+  } = await (await createClient()).auth.getUser();
+  const provenUserId = user?.email?.toLowerCase() === email ? user.id : null;
+  const wait = await recoveryCodeWait(email, provenUserId);
   if (wait) {
     await audit({
       action: "auth.recovery_code_rate_limited",
-      metadata: { scope: wait.scope, retry_in_seconds: wait.seconds },
+      actorUserId: provenUserId,
+      metadata: { scope: wait.scope, retry_in_seconds: wait.seconds, email_hash: hashEmail(email) },
       requestId,
       ip,
       userAgent,

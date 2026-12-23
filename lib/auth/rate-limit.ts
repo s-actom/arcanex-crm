@@ -20,6 +20,7 @@
  * o que degrada em instalação de nó único mas não deixa a porta escancarada.
  */
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 import { headers } from "next/headers";
 
 import {
@@ -139,31 +140,61 @@ export const AUTH_LIMITS = {
  * Attempt limits for the second-factor recovery code.
  *
  * A code has 8 characters out of 31 (31^8, about 8.5e11) and an account holds
- * ten of them, so one guess hits with probability 1.2e-11. The account ceiling
- * of 1000 attempts a day adds up to about 4.3e-6 a year, which is why it can be
- * loose. The tight limit is per (client address, account): 5 in 15 minutes is at
- * most 480 a day, under the account ceiling, so one address cannot keep the
- * owner out. Without a client address (no proxy) only the other two apply.
+ * ten of them, so one guess hits with probability 1.2e-11.
+ *
+ * Two budgets that never spend each other:
+ *  - anonymous: 30 per network in 5 minutes, 5 per (network, e-mail) in 15
+ *    minutes, 1000 per e-mail a day. Anyone who knows the e-mail can use up the
+ *    last one (three IPv4 addresses do it in a day), so it must not be the only door;
+ *  - signed in with that account, that is, the password was proven (the person
+ *    coming from `/login/mfa`): 5 per (network, account) in 15 minutes and 1000
+ *    per account a day. Strangers cannot touch it.
+ * Together at most 2000 guesses a day per account: about 8.6e-6 a year.
+ *
+ * A network is one IPv4 address or one IPv6 /64, which a single host owns whole.
+ * Without a client address (no proxy) only the daily ceilings apply.
  */
-const RECOVERY_LIMITS = [
-  { scope: "ip", max: 30, windowSec: 300 },
-  { scope: "pair", max: 5, windowSec: 900 },
-  { scope: "id", max: 1000, windowSec: 86400 },
-] as const;
+const IP_LIMIT = { max: 30, windowSec: 300 } as const;
+const PAIR_LIMIT = { max: 5, windowSec: 900 } as const;
+const DAILY_LIMIT = { max: 1000, windowSec: 86400 } as const;
+
+/** The first 64 bits of an IPv6 address; anything else as it came. */
+function networkOf(ip: string): string {
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip);
+  if (mapped) return mapped[1]!;
+  if (isIP(ip) !== 6) return ip;
+  const [head = "", tail] = ip.split("%")[0]!.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const zeros = tail === undefined ? [] : Array<string>(Math.max(0, 8 - left.length - right.length)).fill("0");
+  return [...left, ...zeros, ...right].slice(0, 4).map((group) => parseInt(group, 16).toString(16)).join(":");
+}
 
 /**
  * `null` = go ahead; otherwise the limit that refused and the seconds left in its
- * window. Counted by the e-mail presented, whether or not the account exists.
+ * window. `provenUserId` is the signed-in account whose e-mail was presented.
+ * Anonymous attempts are counted by that e-mail, whether or not it has an account.
  */
 export async function recoveryCodeWait(
   email: string,
-): Promise<{ scope: "ip" | "pair" | "id"; seconds: number } | null> {
+  provenUserId: string | null,
+): Promise<{ scope: "ip" | "pair" | "id" | "own_pair" | "own"; seconds: number } | null> {
   const ip = ipDoCliente(await headers());
-  const keys = { ip, pair: ip === null ? null : `${ip}\n${email}`, id: email };
-  // In this order and stopping at the first refusal: an attempt the address
-  // limits refuse never spends the account's budget.
-  for (const { scope, max, windowSec } of RECOVERY_LIMITS) {
-    const key = keys[scope];
+  const network = ip === null ? null : networkOf(ip);
+  const pair = (id: string) => (network === null ? null : `${network}\n${id}`);
+  const limits = provenUserId
+    ? ([
+        { scope: "own_pair", key: pair(provenUserId), ...PAIR_LIMIT },
+        { scope: "own", key: provenUserId, ...DAILY_LIMIT },
+      ] as const)
+    : ([
+        { scope: "ip", key: network, ...IP_LIMIT },
+        { scope: "pair", key: pair(email), ...PAIR_LIMIT },
+        { scope: "id", key: email, ...DAILY_LIMIT },
+      ] as const);
+  // In this order and stopping at the first refusal: an attempt the narrow
+  // limits refuse never spends the daily one.
+  for (const { scope, key, max, windowSec } of limits) {
     if (key === null) continue;
     const { allowed } = await checkRateLimit(`auth:recovery_code:${scope}:${opaque(key)}`, max, windowSec);
     if (!allowed) return { scope, seconds: windowSec - (Math.floor(Date.now() / 1000) % windowSec) };

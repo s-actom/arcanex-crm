@@ -45,6 +45,8 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (value: string) => value }));
 vi.mock("@/app/actions/auth/verifyMfa", () => ({ verifyMfa: vi.fn() }));
+const recover = vi.hoisted(() => vi.fn());
+vi.mock("@/app/actions/auth/useRecoveryCode", () => ({ useRecoveryCode: recover }));
 vi.mock("@/lib/supabase/browser", () => ({ resetRealtimeAuthentication: vi.fn() }));
 
 beforeEach(() => {
@@ -142,5 +144,22 @@ describe("browser", () => {
     }
     expect(verifyMfa).toHaveBeenCalled();
     expect(resetRealtimeAuthentication).toHaveBeenCalled();
+  });
+});
+
+describe("recovery form over the attempt limit", () => {
+  it.each([
+    [900, "Muitas tentativas. Tente novamente em 15 minutos."],
+    [60, "Muitas tentativas. Tente novamente em 1 minuto."],
+    [86_400, "Muitas tentativas. Tente novamente em 24 horas."],
+  ])("says how long to wait (%i s)", async (retry_in_seconds, message) => {
+    recover.mockResolvedValue({ ok: false, error: "rate_limited", retry_in_seconds });
+    const { RecoveryForm } = await import("@/components/auth/RecoveryForm");
+    const { unmount } = render(<RecoveryForm />);
+    await act(async () => {
+      fireEvent.submit(screen.getByRole("button").closest("form")!);
+    });
+    expect(screen.getByRole("alert").textContent).toBe(message);
+    unmount();
   });
 });

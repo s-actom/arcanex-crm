@@ -28,9 +28,11 @@ export function RecoveryForm({ next }: RecoveryFormProps) {
       if (!res) return; // server-side redirect on success
       if (res.error === "rate_limited") {
         const minutes = Math.ceil(res.retry_in_seconds / 60);
-        setError(
-          `${t("Muitas tentativas. Tente novamente em")} ${minutes} ${t(minutes === 1 ? "minuto" : "minutos")}.`,
-        );
+        const [amount, unit] =
+          minutes >= 120
+            ? [Math.ceil(minutes / 60), "horas"]
+            : [minutes, minutes === 1 ? "minuto" : "minutos"];
+        setError(`${t("Muitas tentativas. Tente novamente em")} ${amount} ${t(unit)}.`);
       } else if (res.error === "service_unavailable") {
         setError(t("Serviço de recuperação indisponível. Contate o administrador."));
       } else {

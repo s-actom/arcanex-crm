@@ -14,6 +14,7 @@ const h = vi.hoisted(() => {
     deleted: [] as string[],
     forgotten: [] as string[],
     ip: "203.0.113.1",
+    signedIn: null as null | { id: string; email: string },
     rowError: null as null | { message: string },
     userError: null as null | { message: string },
     burnError: null as null | { message: string },
@@ -94,7 +95,14 @@ vi.mock("next/navigation", () => ({
     throw new Error(`REDIRECT ${url}`);
   },
 }));
-vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined), isServiceRoleConfigured: () => true }));
+vi.mock("@/lib/audit", () => ({
+  audit: vi.fn(async () => undefined),
+  isServiceRoleConfigured: () => true,
+  hashEmail: (email: string) => `hash(${email.length})`,
+}));
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => ({ auth: { getUser: async () => ({ data: { user: h.signedIn }, error: null }) } }),
+}));
 vi.mock("@/lib/auth/dispositivo-confiavel", () => ({
   esquecerDispositivosConfiaveis: vi.fn(async (id: string) => void h.forgotten.push(id)),
 }));
@@ -103,6 +111,7 @@ vi.mock("@/lib/notifications/encerrar-push-de-todos-os-aparelhos", () => ({
 }));
 
 import { useRecoveryCode as redeem } from "@/app/actions/auth/useRecoveryCode";
+import { audit } from "@/lib/audit";
 import { recoveryCodeWait } from "@/lib/auth/rate-limit";
 import { hashRecoveryCode } from "@/lib/auth/recovery-codes";
 
@@ -129,7 +138,9 @@ beforeEach(() => {
     userError: null,
     burnError: null,
     endError: null,
+    signedIn: null,
   });
+  vi.mocked(audit).mockClear();
   h.ended.length = 0;
   h.events.length = 0;
   h.deleted.length = 0;
@@ -192,11 +203,12 @@ describe("recovery code", () => {
   });
 });
 
+/** A well-formed code that no account holds. */
+const miss = (n: number) =>
+  redeem({ email: `person${n}@example.test`, code: "ZZZZ9999" }).catch((e: Error) => e.message);
+
 describe("recovery code attempt limits", () => {
   const limited = expect.objectContaining({ ok: false, error: "rate_limited" });
-  const miss = (n: number) =>
-    redeem({ email: `person${n}@example.test`, code: "ZZZZ9999" }).catch((e: Error) => e.message);
-
   it("says how long to wait, without spending the code", async () => {
     seed("u9");
     for (let i = 0; i < 5; i++) await expect(miss(9)).resolves.toEqual(REFUSED);
@@ -223,7 +235,7 @@ describe("recovery code attempt limits", () => {
     for (let i = 0; i < 1000; i++) {
       h.ip = `10.${(i >> 8) & 255}.${i & 255}.1`;
       // The limiter itself: 1000 refused codes would wait 200 ms each.
-      await expect(recoveryCodeWait("person11@example.test")).resolves.toBeNull();
+      await expect(recoveryCodeWait("person11@example.test", null)).resolves.toBeNull();
     }
     h.ip = "203.0.113.99";
     await expect(attempt(11)).resolves.toEqual(limited);
@@ -234,5 +246,79 @@ describe("recovery code attempt limits", () => {
     h.ip = "";
     for (let i = 0; i < 50; i++) await miss(12);
     await expect(attempt(12)).resolves.toEqual(ACCEPTED);
+  });
+});
+
+describe("recovery code: strangers cannot keep the owner out", () => {
+  const limited = expect.objectContaining({ ok: false, error: "rate_limited" });
+  const owner = (n: number) => ({ id: `u${n}`, email: `person${n}@example.test` });
+  /** `count` anonymous guesses from the addresses `address(i)`, through the limiter alone. */
+  async function flood(n: number, count: number, address: (i: number) => string) {
+    let accepted = 0;
+    for (let i = 0; i < count; i++) {
+      h.ip = address(i);
+      if ((await recoveryCodeWait(`person${n}@example.test`, null)) === null) accepted++;
+    }
+    return accepted;
+  }
+
+  it("one IPv6 /64 is one address: it gets 5 tries in 15 minutes and closes nothing", async () => {
+    seed("u20");
+    expect(await flood(20, 1200, (i) => `2001:db8:1:2:${(i >> 8).toString(16)}:${(i & 255).toString(16)}::1`)).toBe(5);
+    h.ip = "203.0.113.50";
+    await expect(attempt(20)).resolves.toEqual(ACCEPTED);
+  });
+
+  it.each([
+    ["three IPv4 addresses", (i: number) => `198.51.100.${i % 3}`],
+    ["no proxy, so no address at all", () => ""],
+    ["a new address every time", (i: number) => `10.${(i >> 8) & 255}.${i & 255}.1`],
+  ])("after %s, the owner who proved the password still gets in", async (_name, address) => {
+    seed("u21");
+    // A whole day of guesses, one every 40 seconds.
+    const start = Date.now();
+    let accepted = 0;
+    for (let i = 0; i < 2160; i++) {
+      vi.setSystemTime(start + i * 40_000);
+      accepted += await flood(21, 1, () => address(i));
+    }
+    expect(accepted).toBeLessThanOrEqual(1000);
+    h.ip = address(0);
+    h.signedIn = owner(21);
+    await expect(attempt(21)).resolves.toEqual(ACCEPTED);
+  });
+
+  it("the session of another account does not open the separate budget", async () => {
+    seed("u22");
+    for (let i = 0; i < 5; i++) await miss(22);
+    h.signedIn = owner(23);
+    await expect(attempt(22)).resolves.toEqual(limited);
+  });
+
+  it("who proved the password is capped too", async () => {
+    h.signedIn = owner(24);
+    for (let i = 0; i < 5; i++) await expect(miss(24)).resolves.toEqual(REFUSED);
+    await expect(miss(24)).resolves.toEqual(limited);
+  });
+
+  it("one address is capped across accounts", async () => {
+    for (let n = 100; n < 130; n++) await expect(miss(n)).resolves.toEqual(REFUSED);
+    await expect(miss(130)).resolves.toEqual(limited);
+  });
+
+  it("an office behind one address does not share the five tries", async () => {
+    for (let i = 0; i < 6; i++) await miss(31);
+    seed("u32");
+    await expect(attempt(32)).resolves.toEqual(ACCEPTED);
+  });
+
+  it("the block is recorded with the hash of the account, never the e-mail", async () => {
+    for (let i = 0; i < 6; i++) await miss(33);
+    const record = vi
+      .mocked(audit)
+      .mock.calls.map(([event]) => event)
+      .find((e) => e.action === "auth.recovery_code_rate_limited");
+    expect(record?.metadata).toMatchObject({ scope: "pair", email_hash: "hash(21)" });
+    expect(JSON.stringify(record)).not.toContain("person33@example.test");
   });
 });
