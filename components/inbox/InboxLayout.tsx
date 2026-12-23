@@ -519,7 +519,8 @@ function InboxNoEscopo({
   const botaoBuscaRef = useRef<HTMLButtonElement | null>(null);
   const fecharBusca = useCallback(() => {
     setBusca(null);
-    botaoBuscaRef.current?.focus();
+    // Phone lying down: the search button is not on the bar; the menu that opened the search is.
+    (botaoBuscaRef.current ?? document.querySelector<HTMLElement>('[data-testid="menu-de-acoes"]'))?.focus();
   }, []);
   /**
    * A mensagem escolhida para responder "em cima".

@@ -852,12 +852,14 @@ export function ConversationHeader({
             )}
             {alturaCurta && onBuscar && (
               <DropdownMenuItem
+                className="gap-2"
                 data-testid="buscar-na-conversa-menu"
                 onSelect={() => {
                   irParaABusca.current = true;
                   onBuscar();
                 }}
               >
+                <MagnifyingGlass size={16} aria-hidden />
                 {t("Buscar nesta conversa")}
               </DropdownMenuItem>
             )}
