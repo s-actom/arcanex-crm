@@ -7425,6 +7425,8 @@
   " — escreva assim: 1.200,00": " — write it like this: 1,200.00",
   "telefone não reconhecido (": "unrecognized phone number (",
   " — o negócio entrou sem contato": " — the deal was created without a contact",
+  "O limite diário de envios do número foi atingido": "The number reached its daily sending limit",
+  "Há lembretes e mensagens automáticas que não saíram agora. Se o horário importa, avise o cliente por outro meio.": "Some reminders and automated messages did not go out now. If timing matters, tell the customer another way.",
   "o e-mail já é de outro contato: a ficha foi criada sem ele": "the e-mail already belongs to another contact: the record was created without it",
   "Possível pedido para parar de receber mensagens": "Possible request to stop receiving messages",
   "Os envios automáticos e de campanha para este contato estão suspensos. Leia a conversa: bloqueie o contato ou resolva este aviso para liberar os envios.": "Automated and campaign sends to this contact are on hold. Read the conversation: block the contact, or resolve this notice to release the sends.",

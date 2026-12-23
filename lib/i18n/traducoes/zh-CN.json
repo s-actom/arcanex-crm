@@ -5210,6 +5210,8 @@
   " — escreva assim: 1.200,00": " — 请这样写：1.200,00",
   "telefone não reconhecido (": "无法识别的电话（",
   " — o negócio entrou sem contato": " — 商机已导入，但没有联系人",
+  "O limite diário de envios do número foi atingido": "该号码已达到每日发送上限",
+  "Há lembretes e mensagens automáticas que não saíram agora. Se o horário importa, avise o cliente por outro meio.": "部分提醒和自动消息目前未发出。如果时间很重要，请通过其他方式通知客户。",
   "o e-mail já é de outro contato: a ficha foi criada sem ele": "该电子邮件已属于另一位联系人：新建档案时未包含它",
   "Possível pedido para parar de receber mensagens": "可能是停止接收消息的请求",
   "Os envios automáticos e de campanha para este contato estão suspensos. Leia a conversa: bloqueie o contato ou resolva este aviso para liberar os envios.": "发给此联系人的自动和群发消息已暂停。请查看对话：拉黑该联系人，或解决此提醒以恢复发送。",

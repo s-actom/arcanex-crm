@@ -23,7 +23,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { janelaDeEnvioAberta, proximaAberturaDaJanela } from "@/lib/agent-engine/pacing/engine";
-import { criarPacingDoCanal } from "@/lib/agent-engine/pacing/ledger-supabase";
+import { decidirEspacamento, lerEstadoDoPacing } from "@/lib/agent-engine/pacing/ledger-supabase";
+import { avisarTetoDiario } from "@/lib/automation/aviso-de-teto";
 import { knobsDoCanal } from "@/lib/automation/janela-do-canal";
 import { canalTemRiscoDeBanimento } from "@/lib/channels/capabilities";
 
@@ -46,22 +47,37 @@ export async function checkDailyLimit(
 ): Promise<ThrottleVerdict> {
   const { data: session } = await admin
     .from("channel_sessions")
-    .select("provider")
+    .select("provider, daily_message_limit")
     .eq("id", channelSessionId)
     .eq("organization_id", organizationId)
     .maybeSingle();
-  if (!canalTemRiscoDeBanimento((session as { provider?: string } | null)?.provider)) {
-    return { allowed: true };
-  }
+  const linha = session as { provider?: string; daily_message_limit?: number | null } | null;
+  if (!canalTemRiscoDeBanimento(linha?.provider)) return { allowed: true };
 
-  const pacing = await criarPacingDoCanal(admin);
-  const decisao = await pacing.decide(organizationId, channelSessionId, new Date());
-  if (decisao.liberado || decisao.motivo !== "teto_diario") return { allowed: true };
-  // The count resets at local midnight; retry when the sending window opens after it.
+  const agora = new Date();
   const knobs = await knobsDoCanal(admin, organizationId, channelSessionId);
-  const retryAt = janelaDeEnvioAberta(decisao.liberaEm, knobs)
-    ? decisao.liberaEm
-    : proximaAberturaDaJanela(decisao.liberaEm, knobs);
+  const estado = await lerEstadoDoPacing(admin, organizationId, channelSessionId, {
+    agora,
+    timezone: knobs.timezone,
+  });
+  const decisao = decidirEspacamento({
+    agora,
+    estado,
+    throttleMs: 0,
+    jitterMaxMs: 0,
+    timezone: knobs.timezone,
+    // Warm-up only for a number whose activation date is known; the number's own
+    // daily limit always applies.
+    warmupDailyCaps: estado.numberActivatedAt ? knobs.warmupDailyCaps : [],
+    crmDailyLimit: linha?.daily_message_limit ?? null,
+  });
+  if (decisao.liberado || decisao.motivo !== "teto_diario") return { allowed: true };
+  await avisarTetoDiario(admin, organizationId, channelSessionId);
+  // The count resets at local midnight; retry when the sending window opens after it.
+  const retryAt =
+    !Number.isFinite(estado.sentToday) || janelaDeEnvioAberta(decisao.liberaEm, knobs)
+      ? decisao.liberaEm
+      : proximaAberturaDaJanela(decisao.liberaEm, knobs);
   return { allowed: false, retry_at: retryAt.toISOString(), reason: "daily_limit" };
 }
 
