@@ -19,6 +19,10 @@ export const TEXTOS_DO_MOTOR_GRAVADO = {
   "Próxima ação: {texto}": { es: "Próxima acción: {texto}" },
 
   // lib/agent-engine/edge/crm/move-lead-stage.ts — o aviso do espelho de etapa.
+  "O assistente acha que um negócio foi ganho — confirme": { es: "El asistente cree que se ganó un negocio: confírmelo" },
+  "O assistente concluiu que este negócio deveria ir para {etapa}, que no seu funil é uma etapa de ganho. Só uma pessoa fecha um negócio. Ninguém mexeu no card: ele continua onde estava. Se a venda se confirmou, abra o card no funil e marque como ganho; se não, não há nada a fazer.": { es: "El asistente concluyó que este negocio debería ir a {etapa}, que en su embudo es una etapa de ganancia. Solo una persona cierra un negocio. Nadie tocó la tarjeta: sigue donde estaba. Si la venta se confirmó, abra la tarjeta en el embudo y márquela como ganada; si no, no hay nada que hacer." },
+  "O assistente acha que um negócio se perdeu — confirme": { es: "El asistente cree que se perdió un negocio: confírmelo" },
+  "O assistente concluiu que este negócio deveria ir para {etapa}, que no seu funil é uma etapa de perda. Só uma pessoa fecha um negócio. Ninguém mexeu no card: ele continua onde estava. Se o negócio se perdeu mesmo, abra o card no funil, marque como perdido e informe o motivo; se não, não há nada a fazer.": { es: "El asistente concluyó que este negocio debería ir a {etapa}, que en su embudo es una etapa de pérdida. Solo una persona cierra un negocio. Nadie tocó la tarjeta: sigue donde estaba. Si el negocio realmente se perdió, abra la tarjeta en el embudo, márquela como perdida e indique el motivo; si no, no hay nada que hacer." },
   "a etapa de destino do funil": { es: "la etapa de destino del embudo" },
   "nenhum funil liberado para este assistente": { es: "ningún embudo habilitado para este asistente" },
   "o negócio está num funil que este assistente não cuida": {
@@ -105,4 +109,5 @@ export const TEXTOS_DO_MOTOR_GRAVADO = {
   "Chamada de voz perdida — {motivo}": { es: "Llamada de voz perdida — {motivo}" },
   "Chamada de voz sem resposta — {motivo}": { es: "Llamada de voz sin respuesta — {motivo}" },
   "O cliente mandou um áudio. A IA parou sem responder.": { es: "El cliente envió un audio. La IA se detuvo sin responder." },
+  "A IA não conseguiu responder a {nome} — assuma a conversa": { es: "La IA no pudo responder a {nome} — tome la conversación" },
 } as const;
