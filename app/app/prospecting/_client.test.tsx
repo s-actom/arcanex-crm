@@ -1430,7 +1430,7 @@ describe("TL16: the search map starts off and says where the data goes", () => {
   ])("%s", async (_nome, sucesso) => {
     api.get.mockImplementation(async () => ({ data: { ...fixture(), aceita_area: true } }));
     api.post.mockImplementation(async () => {
-      if (!sucesso) throw new ApiError("x", "falhou", 500);
+      if (!sucesso) throw new ApiError(500, "falhou", undefined, "req-tl16");
       return { data: {} };
     });
     openPage();
