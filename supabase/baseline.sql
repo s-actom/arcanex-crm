@@ -107502,3 +107502,7 @@ begin
   revoke select on public.catalog_products from authenticated;
   execute format('grant select (%s) on public.catalog_products to authenticated', colunas);
 end $$;
+
+-- ---- junction: every table is closed, whoever created it — LAST statements of this file ----
+do $$ begin perform public.fn_proteger_modulo_provisionado(); end $$;
+notify pgrst, 'reload schema';

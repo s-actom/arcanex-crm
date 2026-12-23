@@ -23,7 +23,11 @@ preflight_supabase_da_ref() ( # <self-hosted/vX.Y.Z> <linux/platform>
   # impede que segredos locais sejam interpolados ou apareçam nos avisos.
   if ! config="$(env -i PATH="$PATH" HOME="${HOME:-/root}" \
     docker compose --env-file /dev/null -f "$arquivo" config --format json 2>/dev/null)"; then
-    printf 'Compose oficial inválido na ref %s. Nada foi instalado.\n' "$ref" >&2
+    if ! docker compose version >/dev/null 2>&1; then
+      printf 'Falta o "docker compose" (plugin do Docker) neste servidor: não dá para conferir a ref %s. Nada foi instalado.\n' "$ref" >&2
+    else
+      printf 'Compose oficial inválido na ref %s. Nada foi instalado.\n' "$ref" >&2
+    fi
     return 1
   fi
   if ! imagens="$(printf '%s' "$config" | jq -er '

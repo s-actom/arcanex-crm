@@ -971,3 +971,13 @@ describe("tela de atualização — agendamento", () => {
     expect(screen.getByTestId("agendamento-atrasado")).toBeInTheDocument();
   });
 });
+
+describe("tela de atualização — a cópia dos dados", () => {
+  it("shows the failed backup warning, and nothing when there is no alert", () => {
+    const { unmount } = renderTela({ ...CHANGELOG_LONGO, backup_alert: "failed" });
+    expect(screen.getByRole("alert")).toHaveTextContent("A última cópia agendada dos dados falhou");
+    unmount();
+    renderTela({ ...CHANGELOG_LONGO, backup_alert: null });
+    expect(screen.queryByText(/cópia agendada dos dados/)).toBeNull();
+  });
+});

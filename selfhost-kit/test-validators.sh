@@ -618,7 +618,7 @@ TMP3="$(mktemp -d)"
 (
   MARCA="$TMP3/executou"
   mkdir -p "$TMP3/bin" "$TMP3/proj"
-  cp install.sh _common.sh _manifestos.sh _i18n.sh "$TMP3/"
+  cp install.sh _common.sh _manifestos.sh _i18n.sh _backup-schedule.sh "$TMP3/"
   : > "$TMP3/proj/docker-compose.prod.yml"
   cat > "$TMP3/bin/docker" <<'STUBDOCKER'
 #!/usr/bin/env bash
@@ -963,7 +963,7 @@ else
 fi
 
 hc_dir="$(mktemp -d)"
-cp ./healthcheck.sh ./_common.sh ./_i18n.sh ./_manifestos.sh "$hc_dir/"
+cp ./healthcheck.sh ./_common.sh ./_i18n.sh ./_manifestos.sh ./_backup-schedule.sh "$hc_dir/"
 printf 'NEXT_PUBLIC_SUPABASE_URL=\n' > "$hc_dir/.env"
 : > "$hc_dir/docker-compose.prod.yml"
 mkdir -p "$hc_dir/bin"
@@ -2137,7 +2137,8 @@ montar_vps() {
   # topo, igual ao `_common.sh`. Sem eles aqui, o script morre na LINHA 21 — antes
   # de qualquer mensagem — e todo cenario reporta "o update.sh nao chegou ao
   # banco / ao fim / ao up -d", que le como defeito do produto e e cenario faltando.
-  cp install.sh update.sh backup.sh _common.sh _manifestos.sh _i18n.sh marca-emails.sh manutencao.sh "$raiz/"
+  cp install.sh update.sh backup.sh _common.sh _manifestos.sh _i18n.sh _backup-schedule.sh scheduled-backup.sh marca-emails.sh manutencao.sh "$raiz/"
+  cp _fecho-do-restauro.sql _senha-do-banco.sh _permissoes-da-copia.sql "$raiz/"
   cp -R manutencao "$raiz/"
   : > "$VPS_PROJ/docker-compose.prod.yml"
   cat > "$raiz/bin/docker"
@@ -2156,7 +2157,10 @@ if [ "${1:-}" = buildx ] && [ "${2:-}" = imagetools ] && [ "${3:-}" = inspect ];
   esac
   exit 0
 fi
-exec "$(dirname "$0")/docker-inner" "$@"
+"$(dirname "$0")/docker-inner" "$@"; rc=$?
+# backup.sh refuses a dump whose permissions would not reopen the database (V02).
+case " $* " in *" pg_dump "*|*" -f /acl.sql "*) printf '%s\n' '-- arcanex-porta: abaixo' 'GRANT USAGE ON SCHEMA public TO authenticated;' ;; esac
+exit "$rc"
 STUBOCI
   chmod +x "$raiz/bin/docker-inner"
   # Só o v_supabase_url exige resposta online (000 reprova, e quem responde tem
@@ -2496,6 +2500,42 @@ STUB
   printf '  ✓ o idioma respondido (3) chega ao .env como código (%s)\n' "$idioma_gravado"
 ) || fail=1
 rm -rf "$TMP3B"
+
+echo "integração: sem cópias agendadas, o instalador di-lo e não promete o contrário"
+TMP_SEM_AGENDA="$(mktemp -d)"
+(
+  montar_vps "$TMP_SEM_AGENDA" "crmsemagenda" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$DOCKER_LOG"
+case "$1" in
+  compose) case "$*" in *" exec "*) printf 'healthy\n{"data":{"status":"healthy"}}\n' ;; esac; exit 0 ;;
+esac
+exit 0
+STUB
+  # A crontab that refuses only the backup line: the other crons of the installer
+  # die on a refusal, before the backup is reached.
+  cat > "$TMP_SEM_AGENDA/bin/crontab" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+  -l) [ -f "$CRONTAB_SANDBOX" ] || { echo "no crontab for t" >&2; exit 1; }; cat "$CRONTAB_SANDBOX" ;;
+  -) novo="$(cat)"; case "$novo" in *crmsemagenda/selfhost-kit/scheduled-backup.sh*) exit 1 ;; esac; printf '%s\n' "$novo" > "$CRONTAB_SANDBOX" ;;
+esac
+STUB
+  chmod +x "$TMP_SEM_AGENDA/bin/crontab"
+  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  saida="$(rodar install.sh --yes)"
+  if grep -qE 'cópia agendada (todas as noites|no crontab)' <<<"$saida"; then
+    printf '  ✗ o ecrã final promete cópias que não foram agendadas\n'; exit 1
+  fi
+  if grep -q 'drop schema' <<<"$saida"; then
+    printf '  ✗ uma instalação completa sem agenda manda apagar o schema (ecrã de recuperação)\n'; exit 1
+  fi
+  if ! grep -q 'NÃO há cópias automáticas dos dados' <<<"$saida"; then
+    printf '  ✗ o instalador não disse que não há cópias automáticas: %s\n' "$(grep -v '^$' <<<"$saida" | tail -3 | tr '\n' ' ')"; exit 1
+  fi
+  printf '  ✓ sem agenda: o instalador diz que não há cópias automáticas\n'
+) || fail=1
+rm -rf "$TMP_SEM_AGENDA"
 
 echo "integração: instalação em inglês — o terceiro idioma chega ao .env E ao banco (#755)"
 # A tradução inglesa já existia no produto (`lib/i18n/registro.ts:101`, nível
@@ -2996,12 +3036,9 @@ echo "integração: consentimento de telemetria no --yes (issue #668)"
 # (chave DECLARADA com o token `comunidade`) — as duas viram texto igual em
 # qualquer grep do fonte, e só aparecem no comportamento.
 #
-# A #4936 mudou o token do aceite: vazio deixou de significar "Sentry do
-# projeto" e passou a significar DESLIGADO (lib/sentry/dsn.ts), então o que o
-# install.sh grava no "sim" é `SENTRY_DSN=comunidade`. A chave vazia que ficou
-# de quem instalou antes continua sendo PRESERVADA na reexecução (é escolha
-# registrada, não lacuna) e quem a converte é o update.sh — por isso o cenário
-# dela está aqui, esperando o vazio e não o token.
+# `SENTRY_DSN=comunidade` é o token antigo de aceite: a aplicação recusa-o e o
+# kit já não o grava nem o converte. Um valor que já está no `.env` é escolha
+# registrada e a reexecução não o troca — os cenários abaixo medem isso.
 #
 # O caso (a) COPIA do template as linhas do Sentry em vez de reescrevê-las: é
 # assim que reativar a chave lá reprova aqui. Sem isso, o cenário mediria o
@@ -3415,6 +3452,10 @@ strings_de_schema() {
 URL_DO_APP="$(printf '%s\n' "$BASE_ENV" | sed -n "s/^SUPABASE_DB_URL='\(.*\)'$/\1/p")"
 URL_DO_DONO='postgresql://supabase_admin:senhadodono@db-proprio.exemplo.com.br:5432/postgres'
 
+# What reaches the docker command line is the string WITHOUT its password, which
+# travels in the environment (tests/shell/senha-da-base-fora-dos-argumentos).
+sem_senha() { printf '%s' "$1" | sed -E 's#(://[^:/@]+):[^@]*@#\1@#'; }
+
 TMP_DDL_A="$(mktemp -d)"
 (
   montar_vps "$TMP_DDL_A" "crmddla" <<'STUB'
@@ -3436,7 +3477,7 @@ STUB
     printf '     (esperadas: extensões, sonda de schema, baseline, contagem de tabelas, promoção do dono)\n'; exit 1
   fi
   vistas="$(strings_de_banco)"
-  if [ "$vistas" != "$URL_DO_APP" ]; then
+  if [ "$vistas" != "$(sem_senha "$URL_DO_APP")" ]; then
     printf '  ✗ sem SUPABASE_DB_ADMIN_URL o kit deixou de usar a string de sempre — quem já instalou quebra:\n'
     printf '%s\n' "$vistas" | sed 's/^/       /'; exit 1
   fi
@@ -3468,7 +3509,7 @@ STUB
     printf '  ✗ o install.sh falou %s vez(es) com o Postgres — teste inconclusivo, não verde\n' "${n:-0}"; exit 1
   fi
   vistas="$(strings_de_schema)"
-  if [ "$vistas" != "$URL_DO_DONO" ]; then
+  if [ "$vistas" != "$(sem_senha "$URL_DO_DONO")" ]; then
     printf '  ✗ com SUPABASE_DB_ADMIN_URL declarada, o schema NÃO foi por ela:\n'
     printf '%s\n' "$vistas" | sed 's/^/       /'
     printf '     esperava só: %s\n' "$URL_DO_DONO"
@@ -3480,7 +3521,7 @@ STUB
   # MESMA execução, a sonda que confere a connection string do app tem de
   # continuar usando a do app. Um patch que substituísse a variável em bloco
   # deixaria a asserção de cima verde e esta vermelha.
-  if ! grep -qF -- "psql $URL_DO_APP -tAc select 1" "$VPS_LOG"; then
+  if ! grep -qF -- "psql $(sem_senha "$URL_DO_APP") -tAc select 1" "$VPS_LOG"; then
     printf '  ✗ a sonda que valida a conexão do APP deixou de usar a string do app\n'
     printf '     — ela passaria a aprovar uma credencial que o app nunca vai usar.\n'
     grep -nE 'psql .* -tAc select 1$' "$VPS_LOG" | sed 's/^/       /'; exit 1
@@ -3545,7 +3586,7 @@ NEXT_PUBLIC_APP_URL='https://crm.exemplo.com.br'")"
     printf '     última linha da saída: %s\n' "$(printf '%s' "$saida" | tail -1)"; exit 1
   fi
   vistas="$(strings_de_banco)"
-  if [ "$vistas" != "$URL_DO_DONO" ]; then
+  if [ "$vistas" != "$(sem_senha "$URL_DO_DONO")" ]; then
     printf '  ✗ a atualização não usou a conexão do dono:\n'
     printf '%s\n' "$vistas" | sed 's/^/       /'; exit 1
   fi
@@ -3602,6 +3643,56 @@ STUB
   printf '  ✓ e o veredito é o da última passada: ✓ schema re-aplicado, sem aviso\n'
 ) || fail=1
 rm -rf "$TMP_REAPLICA"
+
+echo "install.sh re-executado: banco que não entra inteiro fica fechado, e a corrida seguinte recupera"
+TMP_PORTA="$(mktemp -d)"
+(
+  montar_vps "$TMP_PORTA" "crmporta" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$DOCKER_LOG"
+case "$1" in
+  compose) case "$*" in *" exec "*) printf 'healthy\n{"data":{"status":"healthy"}}\n' ;; esac; exit 0 ;;
+esac
+case "$*" in
+  *"table_name='organizations'"*) [ -e "$(dirname "$DOCKER_LOG")/mudo" ] && exit 2; printf '1\n' ;;
+  *"/*conf-acesso*/"*) [ -e "$(dirname "$DOCKER_LOG")/reprova" ] && printf 'fn_aberta()\n' ;;
+  # The door closes: PUBLIC had usage, and after the revoke nobody does.
+  *"/*tinha-public*/"*) printf 't\n' ;;
+  *"/*fechar-porta*/"*) printf 'f\n' ;;
+  *" -f /b.sql") [ -e "$(dirname "$DOCKER_LOG")/consertado" ] || printf 'psql:/b.sql:9: ERROR:  must be owner of table x\n' ;;
+esac
+exit 0
+STUB
+  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  export BASELINE_ESPERA_S=0
+  marca="$VPS_PROJ/.arcanex-acesso-pendente"
+  : > "$(dirname "$VPS_LOG")/mudo"
+  saida="$(rodar install.sh --yes)"
+  if ! grep -q 'O banco não respondeu' <<<"$saida" || grep -q -- '-f /b.sql' "$VPS_LOG" || grep -q -- '-f /baseline.sql' "$VPS_LOG"; then
+    tail -15 <<<"$saida"; printf '  ✗ sem resposta à pergunta "há schema?", o instalador aplicou o baseline\n'; exit 1
+  fi
+  printf '  ✓ sem resposta à pergunta "há schema?", nada é aplicado\n'
+  rm "$(dirname "$VPS_LOG")/mudo"; : > "$(dirname "$VPS_LOG")/reprova"
+  rc=0; saida="$(rodar install.sh --yes)" || rc=$?
+  if ! grep -q 'não entrou inteiro' <<<"$saida" || grep -q 'drop schema' <<<"$saida" \
+     || grep -qE 'compose .* up -d' "$VPS_LOG" || [ ! -f "$marca" ]; then
+    tail -15 <<<"$saida"; printf '  ✗ base reaplicada em parte: o instalador devia parar fechado, sem mandar apagar o schema\n'; exit 1
+  fi
+  rm "$(dirname "$VPS_LOG")/reprova"
+  saida="$(rodar install.sh --yes)"
+  if [ -f "$marca" ] || ! grep -qE 'compose .* up -d' "$VPS_LOG" || ! grep -q 'must be owner' <<<"$saida"; then
+    tail -15 <<<"$saida"; printf '  ✗ erro que se repete com as regras a conferir: devia reabrir, religar e avisar\n'; exit 1
+  fi
+  printf '  ✓ erro que se repete com as regras a conferir: reabre, religa e avisa\n'
+  : > "$VPS_LOG"
+  : > "$(dirname "$VPS_LOG")/consertado"
+  saida="$(rodar install.sh --yes)"
+  if [ -f "$marca" ] || ! grep -qE 'compose .* up -d' "$VPS_LOG"; then
+    tail -15 <<<"$saida"; printf '  ✗ a corrida seguinte do install.sh não recuperou\n'; exit 1
+  fi
+  printf '  ✓ base em parte: fica fechado e desligado; a corrida seguinte recupera\n'
+) || fail=1
+rm -rf "$TMP_PORTA"
 
 echo "install.sh re-executado: aviso de banco com lista grande não derruba o instalador"
 # O ramo de aviso ("⚠ Erros no banco que NÃO são os esperados") imprimia com
@@ -4497,7 +4588,7 @@ TMP_RASCUNHO="$(mktemp -d)"
 (
   KIT_AQUI="$PWD"
   cd "$TMP_RASCUNHO" || exit 1
-  cp "$KIT_AQUI/install.sh" "$KIT_AQUI/_common.sh" "$KIT_AQUI/_manifestos.sh" "$KIT_AQUI/_i18n.sh" . || exit 1
+  cp "$KIT_AQUI/install.sh" "$KIT_AQUI/_common.sh" "$KIT_AQUI/_manifestos.sh" "$KIT_AQUI/_i18n.sh" "$KIT_AQUI/_backup-schedule.sh" . || exit 1
   INSTALL_SH_LIB=1 . ./install.sh >/dev/null 2>&1
   set +e   # o install.sh liga `set -e`; aqui as sondas precisam poder sair != 0
 

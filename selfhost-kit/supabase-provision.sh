@@ -325,7 +325,9 @@ step "Descobrindo o host do pooler (testando conexão real)"
 DB_URL=""
 for n in 0 1 2; do
   cand="postgresql://postgres.${REF}:${DB_PASS}@aws-${n}-${REGION}.pooler.supabase.com:5432/postgres"
-  if docker run --rm postgres:17-alpine psql "$cand" -c 'select 1' >/dev/null 2>&1; then
+  # The password goes by the environment, never on the command line.
+  if PGPASSWORD="$DB_PASS" docker run --rm -e PGPASSWORD postgres:17-alpine \
+    psql "${cand/:${DB_PASS}@/@}" -c 'select 1' >/dev/null 2>&1; then
     DB_URL="$cand"; c_grn "✓ pooler: aws-${n}-${REGION}"; break
   fi
 done

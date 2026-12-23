@@ -53,6 +53,11 @@ export interface SystemVersion {
    */
   smtp_configured?: boolean;
   /**
+   * The scheduled backup of the server failed, or stopped happening. Owner only;
+   * absent or `null` = nothing to say.
+   */
+  backup_alert?: "failed" | "stale" | null;
+  /**
    * A atualização terminou bem e o host ainda não confirmou (janela de até 5
    * min). Fora dela é `false` — o campo se fecha sozinho.
    */

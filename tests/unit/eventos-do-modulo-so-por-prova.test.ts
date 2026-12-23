@@ -22,6 +22,8 @@ import { describe, expect, it } from "vitest";
 
 const RAIZ = process.cwd();
 const PORTA = "lib/extensions/eventos-do-modulo.ts";
+// Generated from the schema: it names every table, module tables included since the generator provisions them. It reads none.
+const TIPOS_GERADOS = "lib/database.types.ts";
 const ROTA = "app/api/v1/extensions/events/route.ts";
 const MIGRATIONS = [
   "supabase/migrations/20261121053000_9445_modulo_conectado_eventos.sql",
@@ -98,7 +100,7 @@ describe("os eventos do módulo só têm uma porta de leitura", () => {
 
   it("nenhum arquivo de código além de eventos-do-modulo.ts cita as tabelas de eventos", () => {
     const fora = codigo
-      .filter((a) => a.rel !== PORTA)
+      .filter((a) => a.rel !== PORTA && a.rel !== TIPOS_GERADOS)
       .filter((a) => /extension_module_(events|cursors)/.test(semComentariosTs(readFileSync(a.abs, "utf8"))))
       .map((a) => a.rel);
     expect(

@@ -101,7 +101,7 @@ describe("o update.sh guarda a evidência e confere o resultado", () => {
     // `update.sh` CORRETO — e -1 é sempre "menor que a pausa", ou seja, vermelho
     // que acusa o código de uma ordem que ele respeita.
     const pausa = UPDATE.indexOf("pausar_o_que_fala_com_o_banco");
-    const aplica = UPDATE.indexOf('reaplicar_baseline "$PROJECT_DIR/supabase/baseline.sql"');
+    const aplica = UPDATE.indexOf('reaplicar_com_a_porta_fechada "$PROJECT_DIR/supabase/baseline.sql"');
     expect(pausa).toBeGreaterThan(-1);
     expect(aplica).toBeGreaterThan(pausa);
     expect(UPDATE).toMatch(/trap restaurar_servicos EXIT/);

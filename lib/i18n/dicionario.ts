@@ -10086,6 +10086,11 @@ export const DICIONARIO: Traducoes = {
   "Atualização do sistema": { es: "Actualización del sistema" },
   // #2755 (item 3) — o aviso de "sem SMTP" no topo do painel de atualização.
   "Sem SMTP configurado": { es: "Sin SMTP configurado" },
+  "A última cópia agendada dos dados falhou.": { es: "La última copia programada de los datos falló." },
+  "Não há cópia recente dos seus dados.": { es: "No hay una copia reciente de tus datos." },
+  "No servidor, rode bash selfhost-kit/backup.sh para ver o motivo.": { es: "En el servidor, ejecuta bash selfhost-kit/backup.sh para ver el motivo." },
+  "No servidor, rode bash selfhost-kit/healthcheck.sh para ver o motivo.": { es: "En el servidor, ejecuta bash selfhost-kit/healthcheck.sh para ver el motivo." },
+  "Cópia dos dados com problema": { es: "Problema con la copia de los datos" },
   "O serviço de login desta instalação não envia e-mail: \"esqueci a senha\" e a confirmação de cadastro não chegam. Configure o servidor de e-mail em /admin/email e, no servidor, rode bash selfhost-kit/update.sh — é ele que leva o SMTP ao serviço de login.": {
     es: "El servicio de inicio de sesión de esta instalación no envía correo: \"olvidé mi contraseña\" y la confirmación de registro no llegan. Configura el servidor de correo en /admin/email y, en el servidor, ejecuta bash selfhost-kit/update.sh — es él quien lleva el SMTP al servicio de inicio de sesión.",
   },

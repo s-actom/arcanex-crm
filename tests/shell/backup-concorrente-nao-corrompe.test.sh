@@ -73,7 +73,9 @@ case " \$* " in
     else
       printf '%s\n' '-- dump curto'
     fi
+    printf '%s\n' '-- arcanex-porta: abaixo' 'GRANT USAGE ON SCHEMA public TO authenticated;'
     exit 0 ;;
+  *" -f /acl.sql "*) printf '%s\n' '-- arcanex-porta: abaixo' 'GRANT USAGE ON SCHEMA public TO authenticated;' ;;
   *" tar czf - "*)
     exec "$REAL_TAR" czf - -C "$PROVA_WAHA" . ;;
 esac

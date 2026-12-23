@@ -358,13 +358,12 @@ jobs:
     #  - `a60cae2d` (main, PR #220) desligou a telemetria NO AMBIENTE DO CI:
     #    `SENTRY_DSN: "off"` no build e em todas as partes (e no `perf.yml`). Ver o
     #    comentário do passo "Build de produção" abaixo — a armadilha é que vazio NÃO
-    #    desliga, seleciona o Sentry da comunidade.
+    #    desligava, na época (hoje vazio e `off` desligam).
     #  - `77b4a486` (este PR) consertou O PRODUTO: o SDK do browser mandava duas SESSÕES
-    #    de release health por NAVEGAÇÃO para o DSN da comunidade — de toda instalação
+    #    de release health por NAVEGAÇÃO para o DSN embutido de então — de toda instalação
     #    self-host, não só do CI. `browserSessionIntegration` é default do SDK e
-    #    `integrations: [x]` SOMA aos defaults, então a política "no Sentry da comunidade,
-    #    só erro" estava declarada e não estava em vigor. Detalhe em `lib/sentry/dsn.ts`;
-    #    o gate é `tests/unit/sentry-comunidade-so-erro.test.ts`.
+    #    `integrations: [x]` SOMA aos defaults, então a política "só erro" estava declarada
+    #    e não estava em vigor. Hoje não há DSN embutido: ver `lib/sentry/dsn.ts`.
     #
     # O ingest respondia `429` com `x-sentry-rate-limits: 60::organization:suspended` —
     # lista de categorias vazia, isto é, TODAS: a organização estava suspensa por cota, e

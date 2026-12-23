@@ -32,6 +32,9 @@ cat > "$WORK/bin/docker" <<'STUB'
 set -euo pipefail
 printf '%s\n' "$*" >> "$DUBLE_LOG"
 case " $* " in
+  *sonda_restrita*|*abrir_porta*|*"/*nao-declarado*/"*) ;;
+  *"/*conf-porta*/"*) printf 'f\n'; exit 0 ;;
+  *" -f /fecho.sql "*|*"/*sobras*/"*) exit 0 ;;
   *"/*conf-tabelas*/"*) printf 'public.contacts\n'; exit 0 ;;
   *"/*conf-linhas*/"*) printf 'public.contacts|1\n'; exit 0 ;;
   *"pg_tables"*) printf '0\n'; exit 0 ;;
@@ -96,7 +99,7 @@ preparar() {
   printf 'sessão anterior\n' > "$WORK/sessoes/anterior"
   printf 'anexo anterior\n' > "$PROJ/.runtime/supabase/volumes/storage/anterior"
   printf '%s\n' 'COPY public.contacts (id) FROM stdin;' \
-    '11111111-1111-1111-1111-111111111111' '\.' | gzip > "$DUMP"
+    '11111111-1111-1111-1111-111111111111' '\.' '-- PostgreSQL database dump complete' | gzip > "$DUMP"
   cp "$WORK/valido.tgz" "$WAHA"
   cp "$WORK/valido.tgz" "$STORAGE"
   : > "$DUBLE_LOG"

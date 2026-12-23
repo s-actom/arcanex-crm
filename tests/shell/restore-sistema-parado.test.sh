@@ -39,7 +39,10 @@ case "$1" in
 esac
 case " $* " in
   *"pg_tables"*) echo 0 ;;
+  *sonda_restrita*|*abrir_porta*|*"/*nao-declarado*/"*) ;;
   *"/*id-do-banco*/"*) printf '%s\n' "${BANCO_ID-111/postgres}" ;;
+  *"/*conf-porta*/"*) echo f ;;
+  *" -f /fecho.sql "*|*"/*sobras*/"*) ;;
   *"/*conf-tabelas*/"*) echo public.contacts ;;
   *"/*conf-linhas*/"*) echo "public.contacts|${LINHAS:-1}" ;;
   *"/*conf-acesso*/"*) tr '\n' ' ' < "$NO_AR" > "$NO_AR.na-conferencia"; printf '%s' "${ACESSO:-}" ;;
@@ -66,7 +69,7 @@ preparar() {
   : > "$PROJ/docker-compose.prod.yml"; : > "$PROJ/supabase/baseline.sql"; : > "$LOG"
   printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:segr3do@supabase-db:5432/postgres"' \
     'NEXT_PUBLIC_SUPABASE_URL="https://banco.exemplo.com"' > "$PROJ/.env"
-  printf '%s\n' 'COPY public.contacts (id) FROM stdin;' 1 '\.' | gzip > "$PROJ/backups/db-1.sql.gz"
+  printf '%s\n' 'COPY public.contacts (id) FROM stdin;' 1 '\.' '-- PostgreSQL database dump complete' | gzip > "$PROJ/backups/db-1.sql.gz"
   printf '%s\n' ${1:-$TUDO} > "$NO_AR"
 }
 no_ar() { sort "$NO_AR" | tr '\n' ' '; }

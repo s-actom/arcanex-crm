@@ -58,6 +58,16 @@ printf '%s\n' "$*" >> "${DOCKER_LOG:-/dev/null}"
 exit 0
 DUBLO
 chmod +x "$WORK/bin/docker"
+# The host the test stands for: x86_64 (on ARM64 the installer first asks the
+# image registry) with Portuguese chosen (the default language is English, and
+# the subjects checked below are the Portuguese ones).
+cat > "$WORK/bin/uname" <<'DUBLO'
+#!/usr/bin/env bash
+[ "$*" = -m ] && { echo x86_64; exit 0; }
+exec /usr/bin/uname "$@"
+DUBLO
+chmod +x "$WORK/bin/uname"
+export APP_LOCALE=pt-BR
 
 # `install.sh`: o passo canônico (imagens, compose do CRM, bootstrap) é outro
 # teste. Aqui ele só prova que foi chamado — o que está sob prova é o que o
