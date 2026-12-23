@@ -16,7 +16,12 @@ vi.mock("next/navigation", () => ({
     throw new Error(`redirect:${destino}`);
   },
 }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+// `resolveActiveOrg` asks for the second factor first: a session without one.
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: vi.fn(async () => ({
+    auth: { getUser: async () => ({ data: { user: { id: "u1" } }, error: null }) },
+  })),
+}));
 // O ramo de acompanhamento lê fuso, moeda e país por service role (#1945).
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({

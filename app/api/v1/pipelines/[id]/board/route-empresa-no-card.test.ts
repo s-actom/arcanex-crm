@@ -11,6 +11,7 @@ import { NextRequest } from "next/server";
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/auth/server", () => ({
+  mfaEmDivida: async () => false,
   loadAuthUser: vi.fn(async () => ({ id: "u-1", email: "t@t.com", orgId: "00000000-0000-4000-8000-000000000001" })),
 }));
 const ligado = vi.fn(async () => true);

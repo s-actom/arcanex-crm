@@ -22,6 +22,7 @@ vi.mock("@/lib/auth/require-role", async () => ({
   requireRole: vi.fn(),
 }));
 vi.mock("@/lib/auth/server", () => ({
+  mfaEmDivida: async () => false,
   loadAuthUser: vi.fn(),
   orgAtivaSemPortao: vi.fn(),
 }));
