@@ -120,7 +120,8 @@ export async function lerEstadoDoPacing(
 
   return {
     lastSentAt: sentAt ? new Date(sentAt) : null,
-    sentToday: doDia.count ?? 0,
+    // An unreadable count counts as "cap used": nothing automated passes on a guess.
+    sentToday: doDia.error ? Number.POSITIVE_INFINITY : (doDia.count ?? 0),
     numberActivatedAt: ativado ? new Date(ativado) : null,
   };
 }
@@ -194,7 +195,9 @@ export function decidirEspacamento(entrada: {
     // O contador zera na meia-noite LOCAL do tenant — é exatamente esse o
     // instante em que este número volta a poder enviar. Um `+24h` cru daria uma
     // hora arbitrária e faria o aviso sair no meio da madrugada seguinte.
-    const amanha = dayStartInTz(new Date(agora.getTime() + 86_400_000), entrada.timezone);
+    const amanha = Number.isFinite(estado.sentToday)
+      ? dayStartInTz(new Date(agora.getTime() + 86_400_000), entrada.timezone)
+      : new Date(agora.getTime() + 300_000); // unreadable count: ask again soon
     return { liberado: false, motivo: "teto_diario", liberaEm: amanha };
   }
 
