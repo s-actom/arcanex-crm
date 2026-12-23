@@ -3648,6 +3648,7 @@
   "Contato marcado com uma destas etiquetas não vira card no funil e não recebe resposta da IA — equipe, sócio, família, fornecedor. A conversa continua normal na Inbox, inclusive para envio manual. Uma etiqueta por linha.": "Un contact marqué avec l'une de ces étiquettes ne devient pas une carte dans le pipeline et ne reçoit pas de réponse de l'IA — équipe, associé, famille, fournisseur. La conversation reste normale dans la boîte de réception, y compris pour l'envoi manuel. Une étiquette par ligne.",
   "Contato marcado como pessoal": "Contact marqué comme personnel",
   "Contato marcado como pessoal.": "Contact marqué comme personnel.",
+  "Este contato já está em outra ligação. Tente de novo quando ela terminar.": "Ce contact est déjà en communication. Réessayez quand l'appel sera terminé.",
   "Contato marcado como sempre atendimento humano.": "Contact marqué comme toujours pris en charge par un humain.",
   "Contato não encontrado após update.": "Contact introuvable après la mise à jour.",
   "Contato não encontrado nesta empresa.": "Contact introuvable dans cette entreprise.",

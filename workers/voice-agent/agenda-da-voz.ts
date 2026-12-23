@@ -298,7 +298,7 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
       if (lista.length === 0) {
         return duasFrases(
           textoDe(r.mensagem) ||
-            "Não encontrei os atendimentos cadastrados nesta empresa. Alguém da equipe confirma.",
+            "Não encontrei os atendimentos cadastrados nesta empresa.",
         );
       }
       const falados = lista
@@ -318,7 +318,7 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
       const horarios = listaDe<HorarioFalado>(payload.horarios);
       if (horarios.length === 0) {
         if (payload.publicou_horarios === false) {
-          return "O atendente ainda não publicou os horários dele. Alguém da equipe confirma.";
+          return "O atendente ainda não publicou os horários dele.";
         }
         return duasFrases(
           textoDe(payload.mensagem) ||
@@ -357,7 +357,7 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
       if (!entrada.contactId) {
         return {
           recusa:
-            "Não consigo marcar por esta ligação porque não identifiquei seu cadastro. Alguém da equipe confirma com você.",
+            "Não consigo marcar por esta ligação porque não identifiquei seu cadastro.",
         };
       }
       const hora = normalizarHora(textoDe(args.hora));
@@ -376,14 +376,14 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
         if (futuros.length > 1) {
           return {
             recusa:
-              "Você tem mais de um compromisso marcado, e por esta ligação eu só consigo remarcar quando há um. Alguém da equipe confirma com você qual mudar.",
+              "Você tem mais de um compromisso marcado, e por esta ligação eu só consigo remarcar quando há um.",
           };
         }
         const tipoDoCompromisso = atual.tipo?.slug ?? "";
         if (tipoDoCompromisso === "") {
           return {
             recusa:
-              "Não consegui identificar o tipo do seu compromisso para achar outro horário. Alguém da equipe confirma.",
+              "Não consegui identificar o tipo do seu compromisso para achar outro horário.",
           };
         }
         const payload = await horariosLivresDoPeriodo(tipoDoCompromisso, args);
@@ -438,7 +438,7 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
     async executar(operacao, args) {
       if (operacao === "marcar") {
         if (!entrada.contactId) {
-          return "Não consigo marcar por esta ligação. Alguém da equipe confirma com você.";
+          return "Não consigo marcar por esta ligação.";
         }
         // A validação é o schema da PRÓPRIA tool de texto: se um dia o contrato
         // dela mudar, quem quebra aqui é este ponto, não a agenda.
@@ -447,7 +447,7 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
           contact_id: entrada.contactId,
         });
         if (!lido.success) {
-          return "Não consegui concluir o agendamento. Alguém da equipe confirma com você.";
+          return "Não consegui concluir o agendamento.";
         }
         const r = (await escritaAuditada(crmBookAppointment, lido.data, "marcado")) as {
           marcado?: boolean;
@@ -470,7 +470,7 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
 
       const lido = z.object(crmRescheduleAppointment.inputSchema).safeParse(args);
       if (!lido.success) {
-        return "Não consegui concluir a remarcação. Alguém da equipe confirma com você.";
+        return "Não consegui concluir a remarcação.";
       }
       const r = (await escritaAuditada(crmRescheduleAppointment, lido.data, "remarcado")) as {
         remarcado?: boolean;
@@ -547,7 +547,7 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
       }
     }
     return duasFrases(
-      textoDe(r.mensagem) || "Não consegui concluir o agendamento. Alguém da equipe confirma.",
+      textoDe(r.mensagem) || "Não consegui concluir o agendamento.",
     );
   }
 }

@@ -11,6 +11,7 @@ import { z } from "zod";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
@@ -18,6 +19,7 @@ import { exigirVozLigada } from "@/lib/voice/guarda";
 import { resolverNumeroDiscavel } from "@/lib/voice/numero-discavel";
 import { getWacallsClient, wacallsFriendlyError, wacallsSemConexao } from "@/lib/wacalls/client";
 import { resolveWacallsSession } from "@/lib/wacalls/session";
+import { STUCK_CALL_AFTER_MS } from "@/app/api/v1/cron/recover-stuck-calls/route";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +33,18 @@ const bodySchema = z.object({ contactId: z.string().uuid() });
  */
 const COLUNAS_DO_PAINEL =
   "id, contact_id, direction, peer_phone, status, end_reason, started_at, answered_at, owner_user_id, created_by";
+
+/**
+ * For how long after its last write a connected call still counts. The worker renews the calls of the
+ * AI every 30 s. Nobody renews the others, so they get the ceiling of the silence of the AI during a
+ * call (`lib/wacalls/events-bridge.ts`): a call whose end was never written cannot hold the contact.
+ */
+const OTHER_CALL_CEILING_MS = 2 * 60 * 60 * 1000;
+
+function isGoingOn(call: { handled_by: string | null; updated_at: string }): boolean {
+  const limit = call.handled_by === "ai" ? STUCK_CALL_AFTER_MS : OTHER_CALL_CEILING_MS;
+  return Date.now() - Date.parse(call.updated_at) < limit;
+}
 
 export async function POST(req: Request): Promise<Response> {
   // Acompanhamento administrativo somente-leitura não liga, não atende, não
@@ -120,6 +134,30 @@ export async function POST(req: Request): Promise<Response> {
   }
   if (!contact.phone_number) {
     return fail("contact_without_phone", "Este contato não tem telefone cadastrado.", 422, { requestId });
+  }
+
+  // One telephone, one call: a second one interrupts the person who is talking to the AI or to a colleague.
+  const { data: connected, error: connectedErr } = await supabase
+    .from("voice_calls")
+    .select("handled_by, updated_at")
+    .eq("organization_id", activeOrg.orgId)
+    .eq("contact_id", contact.id)
+    .eq("status", "connected");
+  if (connectedErr) {
+    logger.error("voice: could not tell whether the contact is on a call", {
+      request_id: requestId,
+      organization_id: activeOrg.orgId,
+      message: connectedErr.message,
+    });
+    return fail("internal_error", "Erro interno. Tente de novo em instantes.", 500, { requestId });
+  }
+  if (connected.some(isGoingOn)) {
+    return fail(
+      "contact_on_call",
+      traduzir("Este contato já está em outra ligação. Tente de novo quando ela terminar.", user.idioma),
+      409,
+      { requestId },
+    );
   }
 
   try {

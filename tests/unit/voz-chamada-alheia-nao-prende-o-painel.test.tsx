@@ -164,6 +164,71 @@ describe("calls the AI is answering", () => {
   });
 });
 
+describe("the list of the server, which is a picture of a moment ago", () => {
+  const ringingInTheList = { data: [fromWhatsApp("w0")] };
+
+  it("answered by a colleague before the list of the start arrives: it does not ring again", async () => {
+    let reply!: (list: unknown) => void;
+    spy.get.mockReturnValue(new Promise((resolve) => (reply = resolve)));
+    await open();
+    await arrives(fromWhatsApp("w0", { ...ANSWERED, owner_user_id: COLLEAGUE }));
+    await act(async () => reply(ringingInTheList));
+    expect(banner()).toBeNull();
+    await theLineIsFree();
+  });
+
+  it("answered by me somewhere else in the meantime: the panel shows", async () => {
+    await open();
+    await arrives(fromWhatsApp("w0", ANSWERED), fromWhatsApp("w0", { ...ANSWERED, owner_user_id: ME }));
+    expect(panel()).toBeVisible();
+  });
+
+  it.each([
+    ["the AI answers the call that was ringing", byAi("a1"), byAi("a1", ANSWERED)],
+    ["the caller gives up", byAi("a1"), byAi("a1", { status: "ended", end_reason: "timeout" })],
+    ["my call ends", fromWhatsApp("mine", { ...ANSWERED, owner_user_id: ME }), fromWhatsApp("mine", { status: "ended" })],
+  ])("%s: the WhatsApp call that began meanwhile shows now", async (_, first, then) => {
+    await open();
+    await arrives(first, fromWhatsApp("w0"));
+    spy.get.mockResolvedValue(ringingInTheList);
+    await arrives(then);
+    expect(banner()).toBeVisible();
+    expect(screen.getByText("+5531998966398")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Atender chamada" })).toBeVisible();
+  });
+
+  it("I hang up: the WhatsApp call that began meanwhile shows now", async () => {
+    await open();
+    await arrives(fromWhatsApp("mine", { ...ANSWERED, owner_user_id: ME }), fromWhatsApp("w0"));
+    spy.get.mockResolvedValue(ringingInTheList);
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Encerrar chamada" })));
+    await settle();
+    expect(banner()).toBeVisible();
+  });
+
+  it("the call I refused does not come back with the list", async () => {
+    await open();
+    await arrives(fromWhatsApp("w0"));
+    spy.get.mockResolvedValue(ringingInTheList);
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Recusar chamada" })));
+    await settle();
+    expect(banner()).toBeNull();
+  });
+});
+
+describe("a telephone call, which this screen cannot answer", () => {
+  it.each([
+    ["by Realtime", []],
+    ["when the page opens", [byAi("a1")]],
+  ])("ringing, known %s: it can be refused, and there is no button to answer", async (_, list) => {
+    spy.get.mockResolvedValue({ data: list });
+    await open();
+    await arrives(byAi("a1"));
+    expect(screen.getByRole("button", { name: "Recusar chamada" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Atender chamada" })).toBeNull();
+  });
+});
+
 describe("calls of people", () => {
   it("a colleague answers: the banner goes, and the line is free", async () => {
     await open();

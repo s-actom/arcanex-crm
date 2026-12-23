@@ -339,6 +339,13 @@ describe("só a aba do gesto abre o áudio", () => {
 });
 
 describe("o painel percebe o fim mesmo sem o aviso do tempo real", () => {
+  const consultas = () => espiao.get.mock.calls.map((c) => String(c[0]));
+  /** One check, by the id. The place is empty after it, so the list is read once for a call that began meanwhile. */
+  const CONFERE_E_RELE = [
+    `/api/v1/voice/calls/history?id=${CHAMADA}&limit=1`,
+    "/api/v1/voice/calls/history?limit=5",
+  ];
+
   it("o 'ended' que não chegou: em até um intervalo, o servidor diz que acabou e o painel some", async () => {
     window.sessionStorage.setItem("voz:midia", CHAMADA);
     const { result } = await montar();
@@ -355,9 +362,7 @@ describe("o painel percebe o fim mesmo sem o aviso do tempo real", () => {
     await assentar();
     expect(result.current.call, "painel fantasma: o banco disse ended e a tela não soube").toBeNull();
     // Pelo id: entre "as 5 mais recentes" a ligação sai da janela num escritório movimentado.
-    const daConferencia = espiao.get.mock.calls.map((c) => String(c[0]));
-    expect(daConferencia.length).toBeGreaterThan(0);
-    expect(daConferencia.every((u) => u.includes(`id=${CHAMADA}`)), daConferencia.join(" | ")).toBe(true);
+    expect(consultas()).toEqual(CONFERE_E_RELE);
     expect(trilhas.every((t) => t.stop.mock.calls.length > 0)).toBe(true);
   });
 
@@ -370,7 +375,7 @@ describe("o painel percebe o fim mesmo sem o aviso do tempo real", () => {
       espiao.onChange?.({ tipo: "reassinado" });
     });
     await assentar();
-    expect(espiao.get).toHaveBeenCalledTimes(1);
+    expect(consultas()).toEqual(CONFERE_E_RELE);
     expect(result.current.call).toBeNull();
   });
 
@@ -386,7 +391,7 @@ describe("o painel percebe o fim mesmo sem o aviso do tempo real", () => {
       pc.onconnectionstatechange?.();
     });
     await assentar();
-    expect(espiao.get).toHaveBeenCalledTimes(1);
+    expect(consultas()).toEqual(CONFERE_E_RELE);
     expect(result.current.call).toBeNull();
   });
 

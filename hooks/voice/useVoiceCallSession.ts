@@ -85,6 +85,8 @@ export interface VoiceCallRow {
   owner_user_id?: string | null;
   /** Quem discou pelo CRM. `null` em toda ligação recebida. */
   created_by?: string | null;
+  /** `sip` for a telephone call, which this screen can refuse but not answer. */
+  provider?: string | null;
 }
 
 /**
@@ -321,6 +323,13 @@ export function useVoiceCallSession(remoteAudioRef: RefObject<HTMLAudioElement |
   const ultimaChamadaRef = useRef<string | null>(null);
   /** Chamadas que esta instância sabe encerradas: nenhuma leitura velha as ressuscita. */
   const encerradasRef = useRef(new Set<string>());
+  /**
+   * Calls that lost the right to the place, or that left it. The list of the server is a picture of
+   * a moment ago and may still show them ringing, so it does not bring them back. Realtime does.
+   */
+  const foraDoLugarRef = useRef(new Set<string>());
+  /** Goes up when the place empties: a call that began to ring meanwhile was passed over. */
+  const [lugaresLivres, setLugaresLivres] = useState(0);
   const marcaDaAba = useSyncExternalStore(assinarMarcaDaAba, lerMarcaDaAba, semMarcaNoServidor);
   // Sincronizado em efeito, não durante o render: `callRef` só serve pra
   // closures de callback (accept/reject/hangUp) lerem o valor mais recente
@@ -404,7 +413,9 @@ export function useVoiceCallSession(remoteAudioRef: RefObject<HTMLAudioElement |
           linhas = (await apiClient.get<VoiceCallsListResponse>("/api/v1/voice/calls/history?limit=5")).data;
         }
         if (cancelado) return;
-        const ativa = linhas.find((r) => ocupaOLugar(r, user.id) && !encerradasRef.current.has(r.id));
+        const ativa = linhas.find(
+          (r) => ocupaOLugar(r, user.id) && !encerradasRef.current.has(r.id) && !foraDoLugarRef.current.has(r.id),
+        );
         if (ativa) setCall((atual) => atual ?? ativa);
       })
       .catch(() => {
@@ -415,7 +426,7 @@ export function useVoiceCallSession(remoteAudioRef: RefObject<HTMLAudioElement |
     return () => {
       cancelado = true;
     };
-  }, [orgId, user.id]);
+  }, [orgId, user.id, lugaresLivres]);
 
   /**
    * Confere a ligação desta tela com o servidor.
@@ -480,6 +491,8 @@ export function useVoiceCallSession(remoteAudioRef: RefObject<HTMLAudioElement |
       }
       encerradasRef.current.add(row.id);
     } else if (encerradasRef.current.has(row.id)) return;
+    if (ocupaOLugar(row, user.id)) foraDoLugarRef.current.delete(row.id);
+    else foraDoLugarRef.current.add(row.id);
     setCall((atual) => {
       // Só substitui se for a MESMA chamada (atualização) ou se não há
       // nenhuma em andamento (nova chamada chegando) — evita uma chamada de
@@ -726,6 +739,8 @@ export function useVoiceCallSession(remoteAudioRef: RefObject<HTMLAudioElement |
       if (acabou) {
         midiaTentadaRef.current = null;
         ultimaChamadaRef.current = null;
+        foraDoLugarRef.current.add(acabou);
+        setLugaresLivres((n) => n + 1);
       }
       return;
     }
