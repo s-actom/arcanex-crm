@@ -12,6 +12,7 @@
  * - Regra dura NUNCA vive no playbook (vai pro hook) — disciplina de conteúdo,
  *   validada em revisão; aqui só forma (≤200 linhas, seções nomeadas).
  */
+import { plataformaNoIdioma, type Idioma } from './idioma-do-turno';
 import type pg from 'pg';
 
 export type PlaybookLayer = 'platform' | 'tenant' | 'campaign';
@@ -124,6 +125,8 @@ export async function loadPlaybook(
      * sempre à frente.
      */
     agentLayer?: string;
+    /** The organization's language; absent = the stored text as is. */
+    idioma?: Idioma;
   },
 ): Promise<LoadedPlaybook> {
   const { rows } = await db.query<{ layer: PlaybookLayer; version_id: string; content: string }>(
@@ -153,7 +156,12 @@ export async function loadPlaybook(
           return [{ layer, content: agentLayer }];
         }
         const row = byLayer.get(layer);
-        return row ? [{ layer, content: row.content }] : [];
+        if (!row) return [];
+        const content =
+          layer === 'platform' && opts?.idioma !== undefined
+            ? plataformaNoIdioma(row.content, opts.idioma)
+            : row.content;
+        return [{ layer, content }];
       }),
     ),
     versionIds,

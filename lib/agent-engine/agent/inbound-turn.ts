@@ -3870,7 +3870,10 @@ async function executarTurnoDoAgente(
         return loadPlaybook(
           pool,
           tenantId,
-          agentConfig !== null ? { agentLayer: agentConfig.systemPrompt + prospectingContext } : undefined,
+          {
+            idioma: idiomaDaOrg,
+            ...(agentConfig !== null ? { agentLayer: agentConfig.systemPrompt + prospectingContext } : {}),
+          },
         );
       })(),
       // Skills situacionais (F3-09): índice (name+description) SEMPRE residente — vai junto do

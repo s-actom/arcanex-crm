@@ -53,6 +53,9 @@
  *     `rolling_summary`, `declaracao`…) tem chaves que o parser lê: a prosa em
  *     volta muda de língua, as chaves não.
  */
+import { asSchema, jsonSchema } from 'ai';
+
+import { entradaDoCatalogo } from '@/lib/i18n/catalogos';
 import { traduzir } from '@/lib/i18n/dicionario';
 import { normalizarIdioma, type Idioma } from '@/lib/i18n/idiomas';
 
@@ -121,13 +124,66 @@ export function ferramentasNoIdioma<T extends object>(
   const saida: Record<string, T> = {};
   for (const [nome, tool] of Object.entries(tools)) {
     const descricao = (tool as { description?: unknown }).description;
-    if (typeof descricao !== 'string') {
-      saida[nome] = tool;
-      continue;
-    }
-    saida[nome] = { ...tool, description: falaDoMotor(descricao, idioma) } as T;
+    const traduzida =
+      typeof descricao === 'string'
+        ? ({ ...tool, description: falaDoMotor(descricao, idioma) } as T)
+        : tool;
+    saida[nome] = idioma === 'pt-PT' ? comParametrosNoIdioma(traduzida, idioma) : traduzida;
   }
   return saida;
+}
+
+/** Parameter descriptions reach the model too. Field names, enums and validation stay. */
+function comParametrosNoIdioma<T extends object>(tool: T, idioma: Idioma): T {
+  const { inputSchema } = tool as { inputSchema?: unknown };
+  if (inputSchema === undefined) return tool;
+  const esquema = asSchema(inputSchema as Parameters<typeof asSchema>[0]);
+  const traduzirDescricoes = (no: unknown): unknown => {
+    if (Array.isArray(no)) return no.map(traduzirDescricoes);
+    if (no === null || typeof no !== 'object') return no;
+    return Object.fromEntries(
+      Object.entries(no).map(([chave, valor]) => [
+        chave,
+        chave === 'description' && typeof valor === 'string'
+          ? (entradaDoCatalogo(idioma, valor) ?? valor)
+          : traduzirDescricoes(valor),
+      ]),
+    );
+  };
+  return {
+    ...tool,
+    inputSchema: jsonSchema(
+      () => Promise.resolve(esquema.jsonSchema).then(traduzirDescricoes) as never,
+      { validate: esquema.validate },
+    ),
+  };
+}
+
+/** The seeded platform playbook names pt-BR for every organization. */
+const LINGUA_DA_PLATAFORMA = /sempre em(\s+)português do Brasil/;
+const LINGUA_POR_IDIOMA: Record<Exclude<Idioma, 'pt-BR'>, string> = {
+  'pt-PT': 'português europeu',
+  en: 'inglês',
+  es: 'espanhol',
+  fr: 'francês',
+};
+
+/**
+ * The platform layer as this organization should read it. Applied when the prompt is
+ * assembled, so it reaches the version already stored in the database without rewriting
+ * it, and leaves alone a layer whose owner removed that sentence.
+ */
+export function plataformaNoIdioma(conteudo: string, idioma: Idioma): string {
+  if (idioma === 'pt-BR') return conteudo;
+  // The shipped text has a fixed translation in the catalog; an edited one only gets the
+  // language sentence adjusted.
+  const traduzido = entradaDoCatalogo(idioma, conteudo);
+  if (traduzido !== undefined) return traduzido;
+  return conteudo.replace(
+    LINGUA_DA_PLATAFORMA,
+    (_frase, espaco: string) =>
+      `por omissão em${espaco}${LINGUA_POR_IDIOMA[idioma]} (se a pessoa escrever noutra língua, siga a dela)`,
+  );
 }
 
 /**
