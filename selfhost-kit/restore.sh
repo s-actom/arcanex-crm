@@ -337,7 +337,7 @@ conf_dir="$(mktemp -d "$MEUS_TMP.conf.XXXXXX")" \
 #    que é a versão do GoTrue de cada lado e nunca bate entre versões, e a
 #    tabela de auth vazia no dump — ela pode nem existir no Supabase de destino
 #    (versão diferente), e não há linha para perder. O nome da tabela vem
-#    entre aspas quando o identificador exige, e é desaspeado aqui.
+#    entre aspas quando o identificador exige, e fica assim dos dois lados.
 #
 #    O bloco COPY de cada tabela de auth é guardado à parte (o 3º campo é o
 #    número do arquivo, não o nome: nome de tabela não vira caminho), para a
@@ -347,11 +347,14 @@ conf_dir="$(mktemp -d "$MEUS_TMP.conf.XXXXXX")" \
 #    stdin;` com nomes simples; fora disso a tabela não é recarregada, e a
 #    conferência decide.
 if ! gunzip -c "$DUMP" 2>/dev/null | awk -v dir="$conf_dir" '
+      BEGIN { q = "(\"([^\"]|\"\")*\"|[^ .\"(]+)" }
       !dentro && /^COPY / {
+        # A quoted name may hold a line break: the header ends where it says so.
+        while ($0 !~ /FROM stdin;$/ && (getline mais) > 0) $0 = $0 "\n" mais
         resto = substr($0, 6)
-        fim = index(resto, " (")
-        nome = fim ? substr(resto, 1, fim - 1) : resto
-        gsub(/"/, "", nome)
+        nome = match(resto, "^" q "\\." q) ? substr(resto, 1, RLENGTH) : resto
+        # The name stays as pg_dump quotes it; these two would break the lines below.
+        gsub(/\n/, "\001", nome); gsub(/[|]/, "\002", nome)
         dentro = 1; alvo = ""; bloco = ""; n = 0
         if (nome ~ /^public\./ || (nome ~ /^auth\./ && nome != "auth.schema_migrations")) alvo = nome
         id = "(\"[a-z_][a-z0-9_]*\"|[a-z_][a-z0-9_]*)"
@@ -370,7 +373,7 @@ if ! gunzip -c "$DUMP" 2>/dev/null | awk -v dir="$conf_dir" '
       END { if (dentro) exit 1 }
     ' > "$conf_dir/esperado"; then
   rm -rf "$conf_dir" "$psql_log"
-  die "Não consegui ler o dump ($DUMP) para conferir o resultado: arquivo cortado ou corrompido. NADA foi considerado restaurado."
+  die "Não consegui ler o dump ($DUMP) para conferir o resultado: arquivo cortado ou corrompido, ou sem espaço em ${TMPDIR:-/tmp} (df -h). NADA foi considerado restaurado."
 fi
 
 # Dump sem nenhum COPY de public/auth.users não tem como ser conferido — e um
@@ -386,7 +389,7 @@ fi
 #    psql. É esta lista que diz o que FALTOU — uma tabela do dump que não
 #    aparece aqui não voltou.
 if ! pg_container postgres:17-alpine psql "$(url_do_restore)" -tA \
-      -c "/*conf-tabelas*/ select n.nspname || '.' || c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public','auth') and c.relkind in ('r','p') order by 1" \
+      -c "/*conf-tabelas*/ select translate(quote_ident(n.nspname) || '.' || quote_ident(c.relname), E'\\n|', E'\\001\\002') from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public','auth') and c.relkind in ('r','p') order by 1" \
       </dev/null > "$conf_dir/existentes" 2>"$conf_dir/tabelas.err"; then
   cat "$conf_dir/tabelas.err" >&2 2>/dev/null || true
   rm -rf "$conf_dir" "$psql_log"
@@ -419,13 +422,13 @@ fi
 query_linhas="$(awk -F'|' -v aspa="$(printf '\047')" -v existentes_arq="$conf_dir/existentes" '
   FILENAME == existentes_arq { existe[$1] = 1; next }
   ($1 in existe) {
-    ponto = index($1, ".")
-    esquema = substr($1, 1, ponto - 1)
-    tabela = substr($1, ponto + 1)
-    gsub(/"/, "\"\"", esquema)
-    gsub(/"/, "\"\"", tabela)
-    printf "%sselect %s%s%s as t, count(*) as n from \"%s\".\"%s\"", \
-      (montado++ ? " union all " : ""), aspa, $1, aspa, esquema, tabela
+    rotulo = $1
+    gsub(aspa, aspa aspa, rotulo)
+    nome = $1
+    gsub(/\001/, "\n", nome)
+    gsub(/\002/, "|", nome)
+    printf "%sselect %s%s%s as t, count(*) as n from %s", \
+      (montado++ ? " union all " : ""), aspa, rotulo, aspa, nome
   }
 ' "$conf_dir/existentes" "$conf_dir/esperado")"
 

@@ -1865,7 +1865,7 @@ if [ -f .env ]; then
     case "$nome" in
       *[!A-Za-z0-9_]*|'') continue;;
     esac
-    if ! printf '%s\n' "$CONHECIDAS" | grep -qx "$nome"; then
+    if ! grep -qx "$nome" <<<"$CONHECIDAS"; then   # no pipe: pipefail + grep -q flakes under load
       PRESERVADAS="${PRESERVADAS}${linha}
 "
     fi
@@ -2220,8 +2220,11 @@ if [ -f supabase/baseline.sql ]; then
   # dentro da substituição e, com `set -e` + `pipefail`, derruba o instalador sem
   # imprimir nada (o 2>/dev/null já tinha engolido a causa). Preferimos seguir e
   # deixar o erro aparecer no ponto em que dá para explicá-lo.
-  has_schema="$(pg_container postgres:17-alpine psql "$(url_do_schema)" -tAc \
-    "select 1 from information_schema.tables where table_schema='public' and table_name='organizations' limit 1" 2>/dev/null | tr -d '[:space:]' || true)"
+  # Silence is not "no": a database with data taken for a new one would get the
+  # baseline with the door open.
+  has_schema="$(perguntar_ao_banco "select 1 from information_schema.tables where table_schema='public' and table_name='organizations' limit 1" 2>/dev/null)" \
+    || die "$(t "O banco não respondeu: nada mudou nele. Confira a conexão do .env e rode o install.sh de novo.")"
+  has_schema="$(printf '%s' "$has_schema" | tr -d '[:space:]')"
 
   if [ "$has_schema" = "1" ]; then
     c_ylw "$(t "• schema já existe — re-aplicando em modo update (erros 'já existe' são esperados e ficam no log)")"
@@ -2231,6 +2234,8 @@ if [ -f supabase/baseline.sql ]; then
     rc_banco=0
     reaplicar_base_existente "$PROJECT_DIR/supabase/baseline.sql" "$SCHEMA_LOG" || rc_banco=$?
     [ "$rc_banco" != 2 ] || die "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?): não mexi no banco." "$PROJECT_DIR")"
+    [ "$rc_banco" != 4 ] || die "$(t "O banco não respondeu: nada mudou nele. Confira a conexão do .env e rode o install.sh de novo.")"
+    [ "$rc_banco" != 3 ] || die "$(t "O schema não entrou inteiro. O CRM que estava a correr voltou. Resolva o que está acima e rode o install.sh de novo (log: {1})." "$SCHEMA_LOG")"
     if [ -n "$BANCO_OK" ]; then
       c_grn "$(t "✓ schema re-aplicado (apêndice de migrations incluído)")"
     else
@@ -2239,6 +2244,7 @@ if [ -f supabase/baseline.sql ]; then
       # numa lista grande, e o set -e derrubava o instalador aqui.
       listar_erros_do_banco "$BASELINE_INESPERADO" 20
     fi
+    [ "$rc_banco" = 0 ] || { dizer_o_que_bloqueia; dizer_como_voltar_a_copia; }
     [ "$rc_banco" = 0 ] || die "$(t "O schema não entrou inteiro: o sistema fica desligado e o acesso de visitantes e sessões ao banco não foi reaberto. Resolva o que está acima e rode o install.sh de novo (log: {1})." "$SCHEMA_LOG")"
     trap 'rc=$?; apaga_temporarios; [ "$rc" -ne 0 ] && show_recovery; exit $rc' EXIT
   else

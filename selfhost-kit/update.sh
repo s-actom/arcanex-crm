@@ -211,8 +211,19 @@ if [ -n "$MESMA_TAG" ] && acesso_pendente; then FORCE=1; fi
 # Depois do checkout quem manda é o kit do alvo, e só o que conhece a marca mantém
 # desligado o que ainda não foi conferido. A comparação é pela função, não pelo
 # número da versão. `git grep` que falha conta como "não conhece".
-if [ -z "$MESMA_TAG" ] && { acesso_pendente || { [ "${SINGLE_SERVER:-0}" = "1" ] && api_parada; }; } \
-   && ! git grep -q '^acesso_pendente()' "$TARGET_TAG" -- selfhost-kit/_common.sh 2>/dev/null; then
+ALVO_SEM_PORTA=""
+if [ -z "$MESMA_TAG" ] && ! git grep -q '^acesso_pendente()' "$TARGET_TAG" -- selfhost-kit/_common.sh 2>/dev/null; then
+  ALVO_SEM_PORTA=1
+fi
+# A version that does not know the door would leave it closed with the CRM on:
+# the update's own marker is undone first. A restore's still refuses.
+if [ -n "$ALVO_SEM_PORTA" ] && acesso_pendente && [ -f "$(arquivo_da_porta)" ] && marca_deste_banco "$(arquivo_do_acesso_pendente)"; then
+  abrir_a_porta "$(cat "$(arquivo_da_porta)")" \
+    || refuse "Não consegui reabrir o acesso ao banco antes de voltar para a $TARGET_TAG: não mexi em mais nada. Confira se o banco está no ar e rode este comando de novo."
+  rm -f "$(arquivo_do_acesso_pendente)" "$(arquivo_da_porta)"
+  c_ylw "⚠ Reabri o acesso ao banco: a $TARGET_TAG não sabe mantê-lo fechado."
+fi
+if [ -n "$ALVO_SEM_PORTA" ] && { acesso_pendente || { [ "${SINGLE_SERVER:-0}" = "1" ] && api_parada; }; }; then
   if acesso_pendente; then
     avisar_sistema_desligado
   else
@@ -643,7 +654,17 @@ if [ -f supabase/baseline.sql ]; then
   # TODAS as passadas, cada uma com cabeçalho — melhor que a saída da última.
   BANCO_OK=1
   rc_banco=0
-  reaplicar_com_a_porta_fechada "$PROJECT_DIR/supabase/baseline.sql" "$PROJECT_DIR/.arcanex-banco.log" || rc_banco=$?
+  if [ -n "$ALVO_SEM_PORTA" ]; then
+    # The target's own functions are loaded: apply as that version always did.
+    reaplicar_baseline "$PROJECT_DIR/supabase/baseline.sql" "$PROJECT_DIR/.arcanex-banco.log" || rc_banco=1
+  else
+    reaplicar_com_a_porta_fechada "$PROJECT_DIR/supabase/baseline.sql" "$PROJECT_DIR/.arcanex-banco.log" || rc_banco=$?
+  fi
+  if [ "$rc_banco" = 4 ]; then
+    voltar_ao_codigo_anterior
+    vigia_encerrar
+    refuse "O banco não respondeu: nada mudou nele. Volto à versão que estava a correr; rode de novo:  bash selfhost-kit/update.sh --to $TARGET_TAG"
+  fi
   [ "$rc_banco" != 2 ] || die "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): não mexi no banco."
   if [ "$rc_banco" != 0 ] || [ -n "$ACESSO_REPROVADO" ]; then BANCO_OK=""; fi
   if [ -n "$BANCO_OK" ]; then
@@ -915,17 +936,28 @@ fi
 # DEPOIS da conferência das regras de isolamento, nunca antes: ela recria as que
 # faltam e, se não conseguir, mantém o CRM parado. Sair antes dela deixaria o
 # trap subir o app sem regra — tela vazia para todo mundo.
-if acesso_pendente; then
+# Going back, the older file is expected not to fit a newer database: the version
+# asked for still comes up.
+if [ -n "$VOLTA_NO_TEMPO" ] && acesso_pendente && abrir_depois_da_falha "sigo com a volta"; then :; fi
+if [ -z "$ALVO_SEM_PORTA" ] && acesso_pendente; then
+  if abrir_depois_da_falha "volto à versão que estava a correr"; then
+    voltar_ao_codigo_anterior
+    vigia_encerrar
+    religar_o_supabase
+    die "A atualização parou no banco. A versão que estava a correr volta. Depois de resolver:  bash selfhost-kit/update.sh --to $TARGET_TAG"
+  fi
   orientar_banco_incompleto
+  dizer_o_que_bloqueia
   case "${PORTA_ESTADO:-}" in
     fechada) c_red "✗ O acesso de visitantes e sessões ao banco ficou FECHADO: as regras de acesso dele não foram confirmadas (log: .arcanex-banco.log)." ;;
     desconhecida) c_red "✗ Não consegui confirmar se o acesso ao banco está fechado: o banco não respondeu." ;;
     *) c_red "✗ Não consegui fechar nem reabrir com confirmação o acesso ao banco (log: .arcanex-banco.log)." ;;
   esac
   c_ylw "  Resolva o que está acima e acabe com:  bash selfhost-kit/update.sh --to $TARGET_TAG --force"
+  dizer_como_voltar_a_copia
   die "As regras de acesso do banco ainda não conferem. A atualização PARA aqui, com o sistema desligado."
 fi
-[ -z "$BANCO_RESTANTE" ] || die "O banco NÃO terminou limpo e os erros acima repetir não cura: a migration NÃO chegou. A atualização PARA aqui."
+[ -z "$BANCO_RESTANTE" ] || [ -n "$VOLTA_NO_TEMPO" ] || die "O banco NÃO terminou limpo e os erros acima repetir não cura: a migration NÃO chegou. A atualização PARA aqui."
 [ -n "${ARCANEX_AGENT_REPORT:-}" ] && eval "${ARCANEX_AGENT_REPORT_CMD}" banco
 
 # ── 4.5 E-mails de acesso, para quem já estava instalado ────────────────────

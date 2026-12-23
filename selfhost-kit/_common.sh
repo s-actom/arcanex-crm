@@ -1268,13 +1268,14 @@ abrir_a_porta() {  # abrir_a_porta <sql>
 }
 
 # The database step of an update, with the CRM already stopped. Returns 0 when
-# the whole baseline is in and the door is open again, 1 when the system must
-# stay off (the pending marker is kept, so any later run resumes), 2 when the
-# marker could not be written and nothing was touched.
+# the whole baseline is in and the door is open again, 1 when it did not (the
+# pending marker is kept; `abrir_depois_da_falha` decides whether the previous
+# version may come back), 2 when the marker could not be written and 4 when the
+# database did not answer: in both, nothing was touched.
 # PORTA_ESTADO: fechada | aberta | sem_poder | desconhecida.
 reaplicar_com_a_porta_fechada() {  # <baseline> <log>
-  local base="$1" log="$2" aplicar="$1" enxuto="" antes estado ok=""
-  PORTA_ESTADO=desconhecida; ACESSO_REPROVADO=""; VINHA_DO_RESTAURO=""
+  local base="$1" log="$2" aplicar="$1" enxuto="" tinha estado ok="" PORTA_GERIDA=1
+  PORTA_ESTADO=desconhecida; ACESSO_REPROVADO=""; VINHA_DO_RESTAURO=""; BASELINE_INESPERADO=""; BASELINE_CHEGOU_AO_FIM=""
   if acesso_pendente; then
     [ -f "$(arquivo_da_porta)" ] || VINHA_DO_RESTAURO=1
   else
@@ -1286,20 +1287,31 @@ reaplicar_com_a_porta_fechada() {  # <baseline> <log>
       > "$(arquivo_da_porta)" || return 2
     nova=1
   fi
-  # One connection: was PUBLIC in, close, check. Each psql is a container, and
-  # the CRM is stopped while they start.
-  antes="$(pg_container postgres:17-alpine psql "$(url_do_schema)" -qtA \
-    -c "/*tinha-public*/ select has_schema_privilege('public','public','usage')" \
-    -c "/*fechar-porta*/ revoke usage on schema public from public, anon, authenticated" \
-    -c "/*conf-porta*/ select has_schema_privilege('anon','public','usage') or has_schema_privilege('authenticated','public','usage')" \
-    </dev/null)" || return 1
-  estado="$(printf '%s\n' "$antes" | sed -n '$p')"
-  if [ -n "$nova" ] && [ "$(printf '%s\n' "$antes" | sed -n 1p)" = f ]; then
+  # Asked on its own: once the closing statement runs, the answer is lost.
+  if ! tinha="$(perguntar_ao_banco "/*tinha-public*/ select has_schema_privilege('public','public','usage')")"; then
+    [ -n "$nova" ] || return 1
+    nada_mudou_no_banco; return 4
+  fi
+  if [ -n "$nova" ] && [ "$tinha" = f ]; then
     printf '%s\n' 'GRANT USAGE ON SCHEMA public TO anon, authenticated;' > "$(arquivo_da_porta)"
   fi
+  if ! estado="$(perguntar_ao_banco "/*fechar-porta*/ revoke usage on schema public from public, anon, authenticated" \
+       "/*conf-porta*/ select has_schema_privilege('anon','public','usage') or has_schema_privilege('authenticated','public','usage')")"; then
+    # The connection may have dropped after the revoke: only a door that opens
+    # again proves that nothing stays changed.
+    if [ -n "$nova" ] && abrir_a_porta "$(cat "$(arquivo_da_porta)")" 2>/dev/null; then
+      nada_mudou_no_banco; return 4
+    fi
+    BASELINE_INESPERADO="o banco não respondeu ao fechar o acesso"
+    return 1
+  fi
+  estado="$(printf '%s\n' "$estado" | sed -n '$p')"
   if [ "$estado" = f ]; then
     PORTA_ESTADO=fechada
-    if ! enxuto="$(mktemp "${TMPDIR:-/tmp}/arcanex-baseline.XXXXXX")" || ! baseline_sem_porta "$base" "$enxuto"; then
+    # One name per installation: a run also removes what a killed one left.
+    local meu; meu="${TMPDIR:-/tmp}/arcanex-baseline.$(printf '%s' "${PROJECT_DIR:-$PWD}" | cksum | cut -d' ' -f1)"
+    rm -f "$meu".* 2>/dev/null || true
+    if ! enxuto="$(mktemp "$meu.XXXXXX")" || ! baseline_sem_porta "$base" "$enxuto"; then
       rm -f ${enxuto:+"$enxuto"}
       BASELINE_INESPERADO="não consegui preparar o baseline em ${TMPDIR:-/tmp} (disco cheio?)"
       return 1
@@ -1328,16 +1340,105 @@ reaplicar_com_a_porta_fechada() {  # <baseline> <log>
   [ "$PORTA_ESTADO" = sem_poder ] || PORTA_ESTADO=aberta
 }
 
+# Up to three tries, a network blip is not a reason to stop.
+perguntar_ao_banco() {  # <sql>...
+  local -a comandos=(); local q vez=1
+  for q in "$@"; do comandos+=(-c "$q"); done
+  until pg_container postgres:17-alpine psql "$(url_do_schema)" -qtA -v ON_ERROR_STOP=1 "${comandos[@]}" </dev/null; do
+    [ "$vez" -lt 3 ] || return 1
+    sleep "${BASELINE_ESPERA_S:-10}"; vez=$((vez + 1))
+  done
+}
+nada_mudou_no_banco() {
+  rm -f "$(arquivo_do_acesso_pendente)" "$(arquivo_da_porta)"
+  BASELINE_INESPERADO="o banco não respondeu: nada mudou nele"
+}
+
+# A database step that did not go in whole must not be a dead end. When psql read
+# the file to the end (what failed will fail again) and the access rules check
+# out, the door opens as it was and the marker goes: returns 0, and the version
+# that was running comes back. Otherwise 1, and the system stays off.
+abrir_depois_da_falha() {  # <what comes next>
+  [ -z "${VINHA_DO_RESTAURO:-}" ] && [ "${PORTA_ESTADO:-}" = fechada ] \
+    && [ -n "${BASELINE_CHEGOU_AO_FIM:-}" ] && [ -f "$(arquivo_da_porta)" ] || return 1
+  local erros="$BASELINE_INESPERADO"
+  if ! conferir_regras_de_acesso; then
+    BASELINE_INESPERADO="$(printf '%s\n' "$erros" "$BASELINE_INESPERADO")"
+    return 1
+  fi
+  BASELINE_INESPERADO="$erros"
+  abrir_a_porta "$(cat "$(arquivo_da_porta)")" || return 1
+  PORTA_ESTADO=aberta
+  rm -f "$(arquivo_do_acesso_pendente)" "$(arquivo_da_porta)"
+  c_ylw "⚠ O banco NÃO entrou inteiro. As regras de acesso conferem, por isso reabri o acesso e $1."
+  dizer_o_que_bloqueia
+}
+
+# The errors that a new pass does not cure, with the object Postgres names.
+dizer_o_que_bloqueia() {
+  [ -n "${BASELINE_BLOQUEIO:-}" ] || return 0
+  c_ylw "  O que bloqueia (mude ou apague o objeto e repita a atualização):"
+  printf '%s\n' "$BASELINE_BLOQUEIO" | awk 'NF && ++n <= 12 { print "    " $0 }'
+}
+
+# The exit when the system must stay off, with the real name of the copy.
+dizer_como_voltar_a_copia() {
+  local copia
+  copia="$(ls -1t "${BACKUP_DIR:-$PROJECT_DIR/backups}"/db-*.sql.gz 2>/dev/null | head -n 1 || true)"
+  [ -n "$copia" ] || return 0
+  c_ylw "  Ou volte à cópia feita antes. Ela NÃO entra por cima deste banco: aponte o .env para um banco"
+  c_ylw "  VAZIO (no Supabase na nuvem, um projeto novo) e rode:"
+  c_ylw "    bash selfhost-kit/restore.sh $copia"
+}
+
+# The disk goes back to the version that was running, with the images .env names.
+voltar_ao_codigo_anterior() {
+  [ -n "${CODIGO_ANTES:-}" ] || return 0
+  git -C "$PROJECT_DIR" checkout --quiet "$CODIGO_ANTES" 2>/dev/null \
+    || c_ylw "⚠ Não consegui devolver o código à versão anterior ($CODIGO_ANTES)."
+}
+
+# The first update of an installation is driven by the update.sh it already has,
+# which calls reaplicar_baseline with the door open. Same step, same rules; the
+# exit code 3 tells its agent that there is nothing to roll back.
+reaplicar_do_update_antigo() {  # <baseline> <log>
+  local rc=0
+  reaplicar_com_a_porta_fechada "$1" "${2:-/dev/null}" || rc=$?
+  case "$rc" in
+    0) encerrar_passo_do_banco 1; return 0 ;;
+    2) voltar_ao_codigo_anterior
+       refuse "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): não mexi no banco." ;;
+    4) voltar_ao_codigo_anterior
+       refuse "O banco não respondeu: nada mudou nele. Volto à versão que estava a correr; rode a atualização de novo." ;;
+  esac
+  [ "$PORTA_ESTADO" != sem_poder ] || { encerrar_passo_do_banco ""; return 1; }
+  if abrir_depois_da_falha "volto à versão que estava a correr"; then
+    voltar_ao_codigo_anterior
+    refuse "A atualização parou no banco. A versão que estava a correr volta."
+  fi
+  listar_erros_do_banco "$BASELINE_INESPERADO" 20 "    "
+  dizer_o_que_bloqueia
+  dizer_como_voltar_a_copia
+  exit "$REFUSED_RC"
+}
+
 # install.sh run again over a database that already has the schema: the same
 # step and the same rule as an update. Returns 0 to carry on (BANCO_OK=1 when
 # everything checked out), 1 to stop with the system off, 2 when the marker could
-# not be written.
+# not be written, 3 when the database did not go in whole and the running version
+# is back, 4 when the database did not answer.
 reaplicar_base_existente() {  # <baseline> <log>
   local rc=0
   BANCO_OK=""
   pausar_o_que_fala_com_o_banco
   reaplicar_com_a_porta_fechada "$1" "$2" || rc=$?
   [ "$rc" != 2 ] || return 2
+  if [ "$rc" = 4 ] || { [ "$rc" = 1 ] && abrir_depois_da_falha "volto à versão que estava a correr"; }; then
+    religar_o_supabase
+    dc up -d scheduler worker app </dev/null >/dev/null 2>&1 || true
+    [ "$rc" = 4 ] && return 4
+    return 3
+  fi
   # A door that could not be closed leaves the outcome as it always was.
   [ "$rc" = 0 ] || [ "$PORTA_ESTADO" = sem_poder ] || return 1
   if [ "$rc" = 0 ] && [ -z "$ACESSO_REPROVADO" ]; then BANCO_OK=1; fi
@@ -3275,7 +3376,42 @@ listar_erros_do_banco() {
   [ "${total:-0}" -le "$maximo" ] || printf '%s(e mais %s linhas)\n' "$recuo" "$((total - maximo))"
 }
 
+BASELINE_INESPERADO=""
 reaplicar_baseline() {
+  # Called from the top level of update.sh only by the version installed before
+  # this door existed.
+  if [ -z "${PORTA_GERIDA:-}" ] && [ "${FUNCNAME[1]:-}" = main ] && [ "${0##*/}" = update.sh ]; then
+    reaplicar_do_update_antigo "$@"; return
+  fi
+  local arquivo="$1" log="${2:-}" com_limite="" rc_dos_passos=0
+  # pg_dump's header waits for a lock for ever. With a limit, the pass fails, says
+  # who holds it and is retried.
+  if com_limite="$(mktemp "${TMPDIR:-/tmp}/arcanex-baseline.XXXXXX" 2>/dev/null)" \
+     && sed "s/^SET lock_timeout = 0;/SET lock_timeout = '${BASELINE_LOCK_TIMEOUT:-15s}';/" "$arquivo" > "$com_limite" 2>/dev/null \
+     && chmod 644 "$com_limite"; then arquivo="$com_limite"; fi
+  aplicar_o_baseline "$arquivo" "$log" || rc_dos_passos=$?
+  [ -z "$com_limite" ] || rm -f "$com_limite"
+  return "$rc_dos_passos"
+}
+
+# Who holds locks on the product's tables. No query text: it can carry data.
+dizer_quem_bloqueia() {
+  local quem
+  quem="$(pg_container postgres:17-alpine psql "$(url_do_schema)" -tA -c "/*quem-bloqueia*/
+    select 'processo ' || a.pid || ' (' || coalesce(a.usename, '?') || ', ' || coalesce(nullif(a.application_name, ''), 'sem nome')
+           || ', há ' || extract(epoch from now() - a.xact_start)::int || 's)'
+      from pg_stat_activity a
+     where a.pid <> pg_backend_pid() and a.datname = current_database()
+       and exists (select 1 from pg_locks l join pg_class c on c.oid = l.relation
+                    where l.pid = a.pid and l.granted and c.relnamespace = 'public'::regnamespace)
+     order by a.xact_start limit 5" </dev/null 2>/dev/null || true)"
+  [ -n "$quem" ] || return 0
+  c_ylw "  Quem está a bloquear tabelas agora:"
+  printf '%s\n' "$quem" | sed 's/^/    /'
+  c_ylw "  Para terminar uma dessas sessões:  select pg_terminate_backend(<processo>);"
+}
+
+aplicar_o_baseline() {
   local arquivo="$1" log="${2:-}" tentativas="${BASELINE_TENTATIVAS:-3}" espera="${BASELINE_ESPERA_S:-10}"
   local raw rc causa
   BASELINE_PASSADAS=1
@@ -3286,6 +3422,13 @@ reaplicar_baseline() {
           psql "$(url_do_schema)" -q -f /b.sql 2>&1)" || rc=$?
     [ -z "$log" ] || printf '── passada %s de %s (saída %s) ──\n%s\n' "$BASELINE_PASSADAS" "$tentativas" "$rc" "$raw" >> "$log"
     BASELINE_INESPERADO="$(printf '%s\n' "$raw" | grep -iE 'ERROR|FATAL' | grep -viE "$BASELINE_ERROS_BENIGNOS" || true)"
+    # Each error that is not expected, with the object Postgres names under it.
+    BASELINE_BLOQUEIO="$(printf '%s\n' "$raw" | awk -v benigno="$BASELINE_ERROS_BENIGNOS" '
+      /(ERROR|FATAL):/ { vale = tolower($0) !~ benigno; if (vale) print; next }
+      /^(DETAIL|HINT):/ { if (vale) print; next }
+      { vale = 0 }')"
+    BASELINE_CHEGOU_AO_FIM=""; [ "$rc" -ne 0 ] || BASELINE_CHEGOU_AO_FIM=1
+    ! grep -qiE 'lock timeout' <<<"$BASELINE_INESPERADO" || dizer_quem_bloqueia
     # Sem ON_ERROR_STOP o psql sai 0 mesmo com erro de SQL: saída diferente de
     # zero é o psql (ou o docker) que NÃO chegou ao fim do arquivo. Sem isto, uma
     # conexão que cai no meio sem imprimir a palavra ERROR terminaria em
@@ -3423,7 +3566,7 @@ conferir_regras_de_acesso() {
 # O caminho pode vir do processo que chamou (agent.sh exporta antes de rodar o
 # update.sh): o kit e o reporte são processos diferentes, e os dois precisam
 # apontar para o MESMO arquivo — é ele que carrega a história da rodada.
-RODADA_DO_BANCO_ARQUIVO="${RODADA_DO_BANCO_ARQUIVO:-${TMPDIR:-/tmp}/arcanex-rodada-do-banco.$$}"
+RODADA_DO_BANCO_ARQUIVO="${RODADA_DO_BANCO_ARQUIVO:-/dev/null}"
 
 registrar_rodada_do_banco() {
   # $1 disputa (1|0), $2 retentativas, $3 passada em que fechou.
