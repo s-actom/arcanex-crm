@@ -1,4 +1,5 @@
 {
+  "Os arquivos são apagados {dias} dias depois de gerados.": "The files are deleted {dias} days after they are generated.",
   "Não foi possível liberar a leitura de grupos.": "Could not allow reading groups.",
   "Pacientes, recursos da clínica e consultas particulares.": "Patients, clinic resources and private appointments.",
   "Agenda principal: Feegow": "Main calendar: Feegow",

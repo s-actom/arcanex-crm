@@ -1,4 +1,5 @@
 {
+  "Os arquivos são apagados {dias} dias depois de gerados.": "Les fichiers sont supprimés {dias} jours après leur génération.",
   " (ou `crm_reschedule_appointment`, para remarcação)": " (ou `crm_reschedule_appointment`, pour un report)",
   " (personalizada)": " (personnalisée)",
   " (publicada como v": " (publiée en v",
