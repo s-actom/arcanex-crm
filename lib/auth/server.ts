@@ -117,10 +117,10 @@ function escolherMembroAtivo(
  * Loads the AuthUser for the current request. Returns null if unauthenticated.
  * Use only in Server Components / Route Handlers / Server Actions.
  *
- * Uses the user-scoped server client (cookie session). RLS policies allow:
- * - user_organizations: user_id = auth.uid() (user_orgs_select)
- * - organizations: id IN fn_user_org_ids()  (orgs_select)
- * - platform_admins: only platform admins read (so non-admins get null — correct)
+ * Identity comes from `getUser()` on the cookie session. Memberships and the
+ * platform row are read with the service role, filtered by that user id
+ * (`lerPermissoes`). Loading the user grants nothing: whether this session
+ * proved its second factor is asked by the gates that use it.
  */
 /**
  * "Não havia sessão nenhuma" — o estado NORMAL, não um incidente.
@@ -215,23 +215,25 @@ interface PermissoesResolvidas {
  * o cookie `active_org` — `resolveActiveOrg` pega `organizations[0]` —, e por
  * isso a ordenação não é enfeite: ver o comentário do `order` abaixo.
  */
-async function lerPermissoes(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  userId: string,
-): Promise<PermissoesResolvidas> {
+async function lerPermissoes(userId: string): Promise<PermissoesResolvidas> {
+  // Service role, filtered by the user id that `getUser()` validated. Under the
+  // session these two reads come back empty for a password-only session of
+  // someone with a factor (migration 9801), and the empty answer would be cached
+  // by user id, hiding memberships from the session that did prove the code.
+  const admin = createAdminClient();
   // Platform admin e Org memberships consultados em paralelo no Supabase:
   // elimina round-trip sequencial a cada requisição.
   const [
     { data: paRow, error: paErro },
     { data: rawMemberships, error: membErro },
   ] = await Promise.all([
-      supabase
+      admin
         .from("platform_admins")
         .select("user_id, scope, revoked_at")
         .eq("user_id", userId)
         .is("revoked_at", null)
         .maybeSingle(),
-      supabase
+      admin
         .from("user_organizations")
         .select(
           // Dois embeds do MESMO `organizations`, como manda o PostgREST quando a
@@ -339,10 +341,7 @@ async function lerPermissoes(
  * revogado por DBA continue valendo.
  */
 const permissoesDoUsuario = cache(
-  async (
-    userId: string,
-    supabase: Awaited<ReturnType<typeof createClient>>,
-  ): Promise<PermissoesResolvidas> =>
+  async (userId: string): Promise<PermissoesResolvidas> =>
     comCacheCurto({
       chave: `permissoes:${userId}`,
       etiquetas: [etiquetaDeUsuario(userId)],
@@ -351,7 +350,7 @@ const permissoesDoUsuario = cache(
       // derruba o snapshot de cada um com um `invalidarOrg` só.
       etiquetasDoValor: (p) => p.memberships.map((m) => etiquetaDeOrg(m.organization_id)),
       guardar: (p) => p.paRow === null,
-      carregar: () => lerPermissoes(supabase, userId),
+      carregar: () => lerPermissoes(userId),
     }),
 );
 
@@ -556,7 +555,7 @@ export const loadAuthUser = cache(async (): Promise<AuthUser | null> => {
   // A precedência dos erros é a MESMA: falha de permissão estoura primeiro
   // (vem do `Promise.all`) e a do acompanhamento é relançada logo abaixo.
   const [permissoes, leituraDoSuporte, agencyOrgIds] = await Promise.all([
-    permissoesDoUsuario(user.id, supabase),
+    permissoesDoUsuario(user.id),
     suporteDaSessao(user.id, sessao, supabase).then(
       (contexto) => ({ ok: true as const, contexto }),
       (erro: unknown) => ({ ok: false as const, erro }),
@@ -693,9 +692,12 @@ export const orgAtivaSemPortao = cache(async (authUser: AuthUser): Promise<Activ
  * é `orgAtivaDaApi` (cerca `tests/unit/api-nao-redireciona-org-suspensa.test.ts`).
  */
 export const resolveActiveOrg = cache(async (authUser: AuthUser): Promise<ActiveOrg | null> => {
+  // The second factor comes first, with or without an organization: nothing is
+  // read for a password-only session of someone who has one.
+  await exigirProvaDeMfa();
   const org = await orgAtivaSemPortao(authUser);
   // #3876: com a senha provisória de pé, a única tela é a troca — antes de
-  // onboarding, cobrança ou MFA. Aqui, e não só no layout de `/app`, para
+  // onboarding ou cobrança. Aqui, e não só no layout de `/app`, para
   // valer também nas Server Actions que resolvem a org por este portão.
   if (org && senhaProvisoriaPendente(authUser)) redirect("/trocar-senha");
   if (org && !ehOperante(org.org_status)) redirect("/account-suspended");
