@@ -194,9 +194,6 @@ ENV
     git add -A
     git commit --quiet -m "v0.9.0"
     git tag v0.9.0
-    echo topo > topo.txt
-    git add -A
-    git commit --quiet -m "topo da main"
   ) >/dev/null 2>&1
 }
 

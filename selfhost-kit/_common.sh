@@ -267,7 +267,8 @@ verificar_arquitetura_do_kit() {
       # guarda roda de novo no topo: sem esta trava o dono lia o mesmo aviso
       # duas vezes na mesma atualização. A variável não é exportada, então a
       # trava vale para ESTE processo e nenhum script filho herda o silêncio.
-      [ -n "${_ARCANEX_AVISO_ARQ_DADO:-}" ] && return 0
+      # ARCANEX_ENTREGA: the run that handed over to this kit has just said it.
+      [ -n "${_ARCANEX_AVISO_ARQ_DADO:-}${ARCANEX_ENTREGA:-}" ] && return 0
       _ARCANEX_AVISO_ARQ_DADO=1
       # `printf` e não c_ylw: este ponto roda no TOPO do arquivo, e as cores só
       # são definidas algumas linhas abaixo (é a mesma razão do `printf` da
@@ -3432,6 +3433,14 @@ acabar_sessao_do_banco() {  # [xid]
   printf desconhecido
 }
 
+# Why it does not connect, in the words of psql, from a closed list: with an "@" in the
+# password the "host" that psql quotes is a piece of it.
+porque_nao_liga() {
+  pg_container postgres:17-alpine psql "$(url_do_schema)" -qtAc 'select 1' </dev/null 2>&1 \
+    | grep -oiE -m 1 'password authentication failed|could not translate host name|connection refused|timeout expired|network is unreachable|no route to host|too many (clients|connections)|no pg_hba.conf entry|database is (starting up|shutting down)' \
+    | sed -n '1s/.*/ (&)/p'
+}
+
 # Rows that point at nothing stop the update, and rightly so: the database never accepted
 # them. Says how many they are and how to find them, never what is in them. The key may
 # only exist in the file, because the transaction that was creating it is gone.
@@ -3469,7 +3478,7 @@ aplicar_banco() {  # <baseline> <log> [sql to run before the checks]
   { [ -s "$base" ] && nomes_do_produto "$base" >/dev/null; } || { BANCO_CAUSA="$(t "Falta o arquivo {1}, ou não consigo lê-lo." "$base")"; return 2; }
   BANCO_ESTADO=preso
   if [ "$(acabar_sessao_do_banco)" != nenhuma ]; then
-    BANCO_CAUSA="$(t "O banco não respondeu.")"; return 3
+    BANCO_CAUSA="$(t "O banco não respondeu.")$(porque_nao_liga)"; return 3
   fi
   while :; do
     BANCO_TENTATIVAS=$((BANCO_TENTATIVAS + 1))

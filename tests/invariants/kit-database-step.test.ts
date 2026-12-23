@@ -118,7 +118,7 @@ describe("the database step", () => {
   it("applies the baseline in one go, within the messages a distant database can afford", () => {
     const since = new Date().toISOString();
     const run = apply("$PWD/supabase/baseline.sql", { options: "-c log_statement=all" });
-    expect(run).toMatchObject({ rc: 0, state: "gravado", tries: 1, cause: "" });
+    expect(run).toMatchObject({ rc: 0, state: "gravado", tries: 1, cause: "", warnings: "" });
     const messages = spawnSync("docker", ["logs", "--since", since, container], { encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 }).stderr
       .split("\n").filter((l) => l.includes("LOG:  statement: ")).length;
     expect(messages).toBeGreaterThan(1000);
@@ -332,6 +332,30 @@ describe("the database step", () => {
     }
   }, 120_000);
 
+  // What a customer of the operator's own table loses is for the operator to decide, not for the update.
+  it("a table of the operator's that anybody signed in can read is named, and stops nothing", () => {
+    sql("create table public.step_open (id int); grant select on public.step_open to authenticated;");
+    try {
+      expect(apply(small("create table if not exists contacts (id int);"))).toMatchObject({ rc: 0, state: "gravado", warnings: "tabela sem RLS aberta à sessão: step_open" });
+    } finally {
+      sql("drop table public.step_open;");
+    }
+  }, 60_000);
+
+  // The function that installs a module is in the file whether or not the module is installed here.
+  it("asks for the rules of the tables that exist, on one line or two, inside a function or not", () => {
+    const rules = (tables: string) => `create table if not exists contacts (id int); ${tables}
+      create or replace function public.step_module() returns void language plpgsql set search_path = public as $p$ begin
+        create policy step_absent on public.step_absent for select using (true);
+        create policy step_module_rule
+          on public.step_module for select using (true);
+      end $p$; revoke all on function public.step_module() from public, anon, authenticated;`;
+    expect(apply(small(rules("")))).toMatchObject({ rc: 0, state: "gravado" });
+    const run = apply(small(rules("create table public.step_module (id int); revoke all on public.step_module from anon, authenticated;")));
+    expect(run).toMatchObject({ rc: 1, state: "desfeito", cause: "falta uma regra de isolamento: step_module_rule (step_module)" });
+    sql("drop function public.step_module();");
+  }, 60_000);
+
   it("tries five times only to get hold of the tables, and says that nothing changed", async () => {
     const before = picture();
     holder(60);
@@ -341,6 +365,62 @@ describe("the database step", () => {
     expect(run.screen).toContain("(5 de 5)");
     expect(run.screen).toContain("somebody");
     expect(picture()).toBe(before);
+  }, 120_000);
+
+  /** Four sessions of the server's own that read three tables at a time, and rest `pause` seconds in between. */
+  const readers = (pause: number) => {
+    const tables = ["organizations", "user_organizations", "contacts", "conversations", "messages", "crm_leads", "channel_sessions", "api_tokens"];
+    for (const n of [0, 1, 2, 3]) {
+      const round = tables.map((t, i) => {
+        const [b, c] = [tables[(i + n + 1) % 8], tables[(i + n + 3) % 8]];
+        return `select (select count(*) from public.${t}) + (select count(*) from public.${b}) + (select count(*) from public.${c}); select pg_sleep(${pause});`;
+      });
+      const child = spawn("docker", ["exec", "-i", container, "psql", "-U", "postgres", "-d", DB, "-qtA"], { stdio: ["pipe", "ignore", "ignore"] });
+      child.stdin!.on("error", () => {});
+      child.stdin!.write(`set application_name = 'somebody';\n${`${round.join("\n")}\n`.repeat(3_000)}`);
+      kids.push(child);
+    }
+    return until(() => sql("select count(*) from pg_stat_activity where application_name = 'somebody';") === "4", "four readers");
+  };
+  it("goes in three times in a row while others keep reading", async () => {
+    await readers(1);
+    for (let round = 1; round <= 3; round++) expect(apply("$PWD/supabase/baseline.sql"), `round ${round}`).toMatchObject({ rc: 0, state: "gravado" });
+    expect(sql("select count(*) from pg_stat_activity where application_name = 'somebody';")).toBe("4");
+  }, 300_000);
+
+  it("against readers that never rest: it goes in, or nothing changed and the next run goes in", async () => {
+    const before = picture();
+    await readers(0);
+    const run = apply("$PWD/supabase/baseline.sql");
+    release();
+    if (run.rc !== 0) {
+      expect(run).toMatchObject({ rc: 3, state: "preso", tries: 5 });
+      expect(picture()).toBe(before);
+      expect(apply("$PWD/supabase/baseline.sql")).toMatchObject({ rc: 0, state: "gravado" });
+    }
+  }, 300_000);
+
+  // One transaction is what keeps a table from being seen without its rules.
+  it("while it runs, the other connections see what was there before, and after it what it left", async () => {
+    sql("drop policy if exists papel_minimo_insert on public.messages;");
+    const seen = `select (select count(*) from pg_policy) || '|' || has_schema_privilege('authenticated', 'public', 'usage') || '|' || (select count(*) from pg_locks where mode = 'AccessExclusiveLock' and relation = 'public.messages'::regclass and granted);`;
+    const [rules] = sql(seen).split("|");
+    const watcher = spawn("docker", ["exec", "-i", container, "psql", "-U", "postgres", "-d", DB, "-qtA"], { stdio: ["pipe", "pipe", "ignore"] });
+    let samples = "";
+    watcher.stdout!.on("data", (d) => (samples += d));
+    watcher.stdin!.write(`set application_name = 'somebody';\n${`${seen} select pg_sleep(0.05);\n`.repeat(4_000)}`);
+    kids.push(watcher);
+    const run = await new Promise<Run>((done) => {
+      const child = spawn("bash", ["-c", script("$PWD/supabase/baseline.sql")]);
+      let out = "";
+      child.stdout.on("data", (d) => (out += d));
+      child.on("close", () => done(read(out)));
+    });
+    expect(run).toMatchObject({ rc: 0, state: "gravado" });
+    const during = samples.split("\n").filter((l) => l.endsWith("|1"));
+    expect(during.length).toBeGreaterThan(5);
+    expect([...new Set(during)]).toEqual([`${rules}|true|1`]);
+    expect(Number(sql(seen).split("|")[0])).toBe(Number(rules) + 1);
   }, 120_000);
 
   it("bounds the wait for all the tables together, not for each one", async () => {
@@ -370,6 +450,13 @@ describe("the database step", () => {
     expect(silent).toMatchObject({ rc: 4, state: "sem-resposta" });
   }, 120_000);
 
+  it("out of reach: says why, and never quotes what may be a piece of the password", () => {
+    const deaf = script(small("select 1;")).replace("aplicar_banco ", `pg_container() { echo 'psql: error: could not translate host name "piece@db.example.com" to address: Name or service not known' >&2; return 2; }; BANCO_PAUSA_S=0; aplicar_banco `);
+    const run = read(spawnSync("bash", ["-c", deaf], { encoding: "utf8" }).stdout);
+    expect(run).toMatchObject({ rc: 3, state: "preso", cause: "O banco não respondeu. (could not translate host name)" });
+    expect(run.screen + run.log).not.toContain("piece");
+  });
+
   it("a killed run whose psql is still alive cannot commit behind the next one", async () => {
     const slow = join(dir, "slow.sql");
     writeFileSync(slow, "create table public.step_orphan (id int); revoke all on public.step_orphan from anon, authenticated; select pg_sleep(6);\n");
@@ -385,6 +472,8 @@ describe("the database step", () => {
   }, 120_000);
 
   it("a module that fails is suspended with its reason and the update goes in", () => {
+    // The file itself puts the modules back before it judges them.
+    expect(readFileSync("supabase/baseline.sql", "utf8").match(/^do \$f\$ begin perform public\.fn_(reaplicar|conferir)_modulos_instalados\(\); end \$f\$;$/gm)?.map((l) => l.match(/fn_[a-z]+/)![0])).toEqual(["fn_reaplicar", "fn_conferir"]);
     const run = apply(small(`insert into public.modulos_instalados (modulo, estado) values ('ouvidoria', 'ativo') on conflict (modulo) do update set estado = 'ativo';
       create or replace function public.fn_ouvidoria_provisionar() returns void language plpgsql security definer set search_path = public as $p$ begin raise exception 'forced'; end $p$;
       do $f$ begin perform public.fn_reaplicar_modulos_instalados(); end $f$;
