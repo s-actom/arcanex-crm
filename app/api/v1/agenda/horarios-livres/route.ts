@@ -155,7 +155,8 @@ export async function GET(req: NextRequest): Promise<Response> {
       fuso_suposto: consulta.fusoSuposto,
       // Fechado na ação, aberto na informação: o horário fica bloqueado, e a
       // tela pode dizer desde quando a agenda conectada parou de atualizar.
-      fontes_defasadas: consulta.fontesDefasadas,
+      // Without the connection id: a colleague's calendar is named by provider and date only when the database allows.
+      fontes_defasadas: consulta.fontesDefasadas.map(({ conexaoId: _conexaoId, ...fonte }) => fonte),
       google_cobertura_parcial: consulta.googleCoberturaParcial,
       // Diferente de `fontes_defasadas`: lá a conexão já trouxe eventos e parou
       // de atualizar; aqui ela nunca trouxe nada, e a grade pode estar mentindo

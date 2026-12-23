@@ -17927,6 +17927,7 @@
   "Não consegui ler a fonte do catálogo: {erro}": "Impossible de lire la source du catalogue : {erro}",
   "Editar horário de {nome}": "Modifier l'horaire de {nome}",
   "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela seguem bloqueados por precaução.": "L'agenda connecté {nome} ne se met pas à jour depuis {desde}. Ses horaires restent bloqués par précaution.",
+  "Uma agenda conectada não está atualizando. Os horários dela seguem bloqueados por precaução.": "Un agenda connecté ne se met pas à jour. Ses créneaux restent bloqués par précaution.",
   "{n} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.": "{n} agendas connectées ne se mettent pas à jour. Leurs horaires restent bloqués par précaution.",
   "algum tempo": "un certain temps",
   "hoje às {hora}": "aujourd'hui à {hora}",

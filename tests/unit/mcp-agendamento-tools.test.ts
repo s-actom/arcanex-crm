@@ -290,7 +290,8 @@ describe("crm_find_free_slots", () => {
     const r = (await crmFindFreeSlots.handler({ event_type_slug: "c" }, ctx)) as {
       fontes_defasadas: unknown;
     };
-    expect(r.fontes_defasadas).toEqual(defasadas);
+    // 9804: the connection id of someone else's calendar no longer leaves the server.
+    expect(r.fontes_defasadas).toEqual(defasadas.map(({ conexaoId: _conexaoId, ...fonte }) => fonte));
   });
 });
 

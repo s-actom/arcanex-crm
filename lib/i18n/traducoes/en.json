@@ -16269,6 +16269,7 @@
   "Não consegui ler a fonte do catálogo: {erro}": "Could not read the catalog source: {erro}",
   "Editar horário de {nome}": "Edit hours for {nome}",
   "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela seguem bloqueados por precaução.": "The connected calendar {nome} has not updated since {desde}. Its hours remain blocked as a precaution.",
+  "Uma agenda conectada não está atualizando. Os horários dela seguem bloqueados por precaução.": "A connected calendar is not updating. Its times stay blocked as a precaution.",
   "{n} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.": "{n} connected calendars are not updating. Their hours remain blocked as a precaution.",
   "algum tempo": "some time",
   "hoje às {hora}": "today at {hora}",

@@ -11763,6 +11763,7 @@
   "Não pausar a IA antes da primeira resposta do contato (prospecção externa)": "İlk yanıt gelmeden önce yapay zekâyı duraklatma (harici olası müşteri çalışması)",
   "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": "Ekibinizin bu hesapta başlattığı her konuşma için, kişi ilk kez yanıt verene kadar geçerlidir. Bundan sonra CRM dışından gönderilen her mesaj, her zamanki gibi yapay zekâyı duraklatır.",
   "A agenda conectada {nome} não atualiza desde {desde}. Os horários dela seguem bloqueados por precaução.": "Bağlı {nome} takvimi {desde} tarihinden beri güncellenmiyor. Saatleri ihtiyaten bloke kalmaya devam ediyor.",
+  "Uma agenda conectada não está atualizando. Os horários dela seguem bloqueados por precaução.": "Bağlı bir takvim güncellenmiyor. Saatleri önlem olarak kapalı kalır.",
   "{n} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.": "{n} bağlı takvim güncellenmiyor. Saatleri ihtiyaten bloke kalmaya devam ediyor.",
   "algum tempo": "bir süredir",
   "hoje às {hora}": "bugün saat {hora}",
