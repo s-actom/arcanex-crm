@@ -116,10 +116,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("cartão compacto no celular (#5589 — fatia 1)", () => {
+describe("etiquetas no cartão do celular — as mesmas quatro do computador (E01/E02)", () => {
   const ETIQUETAS = ["vip", "obra", "boleto", "vistoria", "retorno"];
 
-  it("abaixo do md cabem DUAS etiquetas; a terceira em diante some por CSS", () => {
+  function cartao() {
     render(
       <ConversationListItem
         conversation={conversa("conv-tags", BASE.last_message_at, ETIQUETAS)}
@@ -127,78 +127,43 @@ describe("cartão compacto no celular (#5589 — fatia 1)", () => {
         onSelect={() => undefined}
       />,
     );
+  }
 
-    const chips = ETIQUETAS.slice(0, 4).map((nome) => screen.getByText(nome));
-    // As duas primeiras ficam visíveis nas duas larguras.
-    for (const chip of chips.slice(0, 2)) {
-      expect(chip.className, `a etiqueta "${chip.textContent}" sumiu também no computador`).not.toContain(
-        "max-md:hidden",
-      );
+  it("nenhuma das quatro some por CSS no celular", () => {
+    cartao();
+    for (const nome of ETIQUETAS.slice(0, 4)) {
+      expect(screen.getByText(nome).className).not.toContain("max-md:hidden");
     }
-    // Da terceira em diante, o celular esconde — é o que impede a quebra em
-    // duas linhas que o relato mediu em boa parte dos cartões.
-    for (const chip of chips.slice(2)) {
-      expect(
-        chip.className,
-        `a etiqueta "${chip.textContent}" continua visível no celular: a faixa volta a quebrar em duas linhas`,
-      ).toContain("max-md:hidden");
-    }
-    // A quinta já era o "+N" do computador (teto 4, #5212) e continua fora do
-    // DOM; no celular ela também está no "+N", agora com as outras duas.
     expect(screen.queryByText("retorno")).toBeNull();
   });
 
-  it('o "+N" do celular conta o que foi escondido, e o do computador continua contando 4', () => {
-    render(
-      <ConversationListItem
-        conversation={conversa("conv-tags", BASE.last_message_at, ETIQUETAS)}
-        isSelected={false}
-        onSelect={() => undefined}
-      />,
-    );
-
-    const noCelular = screen.getByTestId("tags-a-mais-no-celular");
-    // Cinco etiquetas, duas visíveis no celular → "+3", com o nome das três
-    // escondidas no `title` (o mesmo contrato do #3649).
-    expect(noCelular.textContent).toBe("+3");
-    expect(noCelular.className.split(/\s+/)).toContain("md:hidden");
-    expect(noCelular.getAttribute("title")).toBe("boleto, vistoria, retorno");
-
-    const noComputador = screen.getByTestId("tags-a-mais");
-    // No computador o teto continua 4 (#5212): uma escondida.
-    expect(noComputador.textContent).toBe("+1");
-    expect(noComputador.className.split(/\s+/)).toContain("max-md:hidden");
-    expect(noComputador.getAttribute("title")).toBe("retorno");
-  });
-
-  it("a faixa de etiquetas não quebra abaixo do md", () => {
-    render(
-      <ConversationListItem
-        conversation={conversa("conv-tags", BASE.last_message_at, ETIQUETAS)}
-        isSelected={false}
-        onSelect={() => undefined}
-      />,
-    );
-
-    const faixa = screen.getByTestId("faixa-de-etiquetas");
-    const classes = faixa.className.split(/\s+/);
-    expect(classes, "a faixa voltou a quebrar no celular (flex-wrap sem teto de uma linha)").toContain(
-      "max-md:flex-nowrap",
-    );
-    expect(classes).toContain("max-md:overflow-hidden");
-  });
-
-  it("com duas etiquetas não aparece +N nenhum", () => {
-    render(
-      <ConversationListItem
-        conversation={conversa("conv-tags", BASE.last_message_at, ["vip", "obra"])}
-        isSelected={false}
-        onSelect={() => undefined}
-      />,
-    );
-
+  it("há um só \"+N\", o que conta a partir da quinta, em qualquer largura", () => {
+    cartao();
+    const mais = screen.getByTestId("tags-a-mais");
+    expect(mais.textContent).toBe("+1");
+    expect(mais.className).not.toContain("hidden");
     expect(screen.queryByTestId("tags-a-mais-no-celular")).toBeNull();
-    expect(screen.queryByTestId("tags-a-mais")).toBeNull();
+  });
+
+  it("a faixa pode quebrar de linha em vez de cortar etiquetas", () => {
+    cartao();
+    const classes = screen.getByTestId("faixa-de-etiquetas").className;
+    expect(classes).toContain("flex-wrap");
+    expect(classes).not.toContain("max-md:overflow-hidden");
+  });
+
+  it("\"Aguardando há…\" não parte em duas linhas, sem descer dos 12px (ECRA-P6, #6270)", () => {
+    render(
+      <ConversationListItem
+        conversation={conversa("conv-espera")}
+        isSelected={false}
+        onSelect={() => undefined}
+        queuePosition={1}
+      />,
+    );
+    const espera = screen.getByText("1º").nextElementSibling as HTMLElement;
+    expect(espera.className).toContain("whitespace-nowrap");
+    expect(espera.className).toContain("text-xs");
   });
 });
 
