@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { errorSummary } from "./error-summary";
+import { errorSummary } from "@/lib/voip/error-summary";
 
 describe("what is written of an error", () => {
   it.each([
@@ -13,6 +13,7 @@ describe("what is written of an error", () => {
     ["connection, with the code inside", new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } }), "type=TypeError code=ENOTFOUND"],
     ["database that does not answer", { code: "", message: "TypeError: fetch failed" }, "code=fetch_failed"],
     ["opening that takes too long", new Error("Opening handshake has timed out"), "type=Error code=timed_out"],
+    ["opening that is refused", new Error("Unexpected server response: 401"), "type=Error code=401"],
     ["HTTP status", Object.assign(new Error("no credit"), { name: "SpeechError", status: 401 }), "type=SpeechError code=401"],
     ["only a text", new Error("COMPANY RULES"), "type=Error"],
     ["nothing", null, "no code"],
@@ -30,7 +31,7 @@ describe("what is written of an error", () => {
 });
 
 it("no line of the worker writes an error text, a whole error or a telephone number", () => {
-  const writes = readdirSync(__dirname)
+  const writes = [...readdirSync(__dirname), "../../lib/voip/ariClient.ts"]
     .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts") && name !== "fake-realtime-provider.ts")
     .flatMap((name) => {
       const source = readFileSync(join(__dirname, name), "utf8");

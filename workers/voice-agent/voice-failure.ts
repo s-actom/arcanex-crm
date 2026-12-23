@@ -20,7 +20,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { ulawToPcm16 } from "@/lib/voip/ulaw";
-import { errorSummary } from "./error-summary";
+import { errorSummary } from "@/lib/voip/error-summary";
 
 type Admin = ReturnType<typeof createAdminClient>;
 

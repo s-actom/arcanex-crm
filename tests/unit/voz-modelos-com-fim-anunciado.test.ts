@@ -9,19 +9,53 @@ import { apiTranscriptionProvider, modeloDeTranscricaoEmVigor } from "@/lib/mess
 import { sessaoDeVoz } from "@/workers/voice-agent/destino-da-voz";
 import { transcricaoDaChamada } from "@/workers/voice-agent/idioma-da-transcricao";
 
-async function modeloPedido(creds: { apiKey: string; model?: string; baseUrl?: string }) {
-  let pedido = "";
+async function corpoPedido(creds: { apiKey: string; model?: string; baseUrl?: string; languages?: string[] }) {
+  let pedido: Record<string, unknown> = {};
   await apiTranscriptionProvider(creds, (async (_url: string, init: RequestInit) => {
-    pedido = String((init.body as FormData).get("model"));
+    pedido = Object.fromEntries(init.body as FormData);
     return Response.json({ text: "" });
   }) as never).transcribe(Buffer.from("x"), "audio/ogg");
   return pedido;
 }
+const modeloPedido = async (creds: Parameters<typeof corpoPedido>[0]) => (await corpoPedido(creds)).model;
 
 describe("defaults", () => {
-  it("voice note on OpenAI", async () => {
-    expect(await modeloPedido({ apiKey: "k" })).toBe("gpt-transcribe");
-    expect(modeloDeTranscricaoEmVigor({ model: "", apiKey: "", baseUrl: "" })).toBe("gpt-transcribe");
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  // The replacement asks for a paid OpenAI account ("Free: Not supported", model page read 2026-12-23),
+  // so an installation that transcribes today only moves on the day `whisper-1` stops answering.
+  it.each([
+    ["2027-02-25T23:59:00Z", "whisper-1", { language: "es" }],
+    ["2027-02-26T00:00:00Z", "gpt-transcribe", { "languages[]": "es" }],
+  ])("voice note on OpenAI at %s asks for %s, and the screen names the same one", async (agora, modelo, idioma) => {
+    vi.useFakeTimers({ now: new Date(agora), toFake: ["Date"] });
+    const semNada = { model: "", apiKey: "", baseUrl: "" };
+    const naTela = modeloDeTranscricaoEmVigor(semNada);
+    expect(naTela).toBe(modelo);
+    // Nothing in .env; a leftover model of another service; the installation's own OpenAI key with no model.
+    expect(modeloDeTranscricaoEmVigor({ ...semNada, model: "whisper-large-v3", baseUrl: "https://stt.example.test/v1" })).toBe(modelo);
+    expect(modeloDeTranscricaoEmVigor({ ...semNada, apiKey: "k" })).toBe(modelo);
+    for (const model of [undefined, naTela]) {
+      const { model: pedido, file: _file, ...resto } = await corpoPedido({ apiKey: "k", model, languages: ["es"] });
+      expect({ pedido, ...resto }).toEqual({ pedido: modelo, ...idioma });
+    }
+  });
+
+  it("the end of the default is written once, not at every voice note", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-23T12:00:00Z"), toFake: ["Date"] });
+    vi.resetModules();
+    const { logger } = await import("@/lib/logger");
+    const { apiTranscriptionProvider: novo } = await import("@/lib/messaging/media/transcription");
+    const aviso = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    const nota = novo({ apiKey: "k" }, (async () => Response.json({ text: "", usage: { type: "duration", seconds: 1 } })) as never);
+    await nota.transcribe(Buffer.from("x"), "audio/ogg");
+    await nota.transcribe(Buffer.from("x"), "audio/ogg");
+    expect(aviso.mock.calls).toEqual([
+      ["transcription model has an announced shutdown date", { model: "whisper-1", shutdown: "2027-02-26" }],
+    ]);
   });
 
   it("a compatible service the operator pointed at keeps what it was getting", async () => {
