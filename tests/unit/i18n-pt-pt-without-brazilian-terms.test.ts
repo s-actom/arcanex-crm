@@ -102,6 +102,31 @@ describe("pt-PT shows no Brazilian vocabulary", () => {
     expect(textoDoAssistente(typed, "pt-PT")).toBe(typed);
   });
 
+  // One Portuguese word, two senses: the screen decides, so these stay as written.
+  it.each([
+    ["Ligar", "Ligar"], // phones a lead and switches a rule on
+    ["Ligando…", "A ligar…"],
+    ["Ligando", "A ligar"],
+    ["Ligação", "Ligação"], // a call, and the link between two automation steps
+  ])("%s reads %s", (source, european) => {
+    expect(traduzir(source, "pt-PT")).toBe(european);
+  });
+
+  it.each(["Pedidos", "pedidos", "Pedidos recentes", "PEDIDOS RECENTES", "Sem pedidos.", "reservas e pedidos"])(
+    "a commerce order is an encomenda: %s",
+    (source) => {
+      expect(traduzir(source, "pt-PT")).toMatch(/encomendas/i);
+    },
+  );
+
+  it.each(["solicitação", "solicitações", "solicitações críticas", "Ajuste os filtros para ver solicitações."])(
+    "a data request is a pedido: %s",
+    (source) => {
+      expect(traduzir(source, "pt-PT")).toMatch(/pedidos?/);
+      expect(traduzir(source, "pt-PT")).not.toMatch(/solicita/);
+    },
+  );
+
   it("the other languages are untouched", () => {
     expect(traduzir("Salve a senha do usuário", "pt-BR")).toBe("Salve a senha do usuário");
     expect(traduzir("Frase sem tradução na tela", "es")).toBe("Frase sem tradução na tela");
