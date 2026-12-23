@@ -20,6 +20,7 @@ vi.mock("@/lib/audit", () => ({
     h.auditorias.push(entrada);
   },
 }));
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: async () => h.ligado }));
 vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({
   checkRateLimit: async (balde: string) => {

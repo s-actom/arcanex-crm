@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   erro: vi.fn(),
   banco: undefined as unknown as BancoFalso,
 }));
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: async () => h.ligada }));
 vi.mock("@/lib/cobranca/configuracao", () => ({ segredoDoWebhook: async () => h.segredo }));
 vi.mock("@/lib/cobranca/provedores", () => ({
