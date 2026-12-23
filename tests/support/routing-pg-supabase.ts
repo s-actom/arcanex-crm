@@ -1,5 +1,11 @@
 import type pg from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
+/** The clock that wrote `next_attempt_at`: the container can be some milliseconds ahead of the test process,
+ * and the worker would then take a request made a moment ago for one of the future. Rounded up to what a Date holds. */
+export async function databaseNow(pool: pg.Pool): Promise<Date> {
+  const { rows } = await pool.query("select date_trunc('milliseconds', clock_timestamp()) + interval '1 millisecond' as now");
+  return rows[0].now as Date;
+}
 /** Ponte PostgREST→SQL apenas do harness efêmero. As regras, RPCs e tabelas são reais.
  * Não implementa HTTP Supabase/RLS de sessão; ACL humana é provada por SET ROLE. */
 export function routingPgSupabase(pool: pg.Pool) {

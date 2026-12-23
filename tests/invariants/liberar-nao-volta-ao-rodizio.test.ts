@@ -45,7 +45,7 @@ import { Pool } from "pg";
 import { runRoutingWorker } from "@/lib/routing/worker";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-import { routingPgSupabase } from "../support/routing-pg-supabase";
+import { databaseNow, routingPgSupabase } from "../support/routing-pg-supabase";
 import {
   GOV_AGENT_A as ana,
   GOV_MANAGER as manager,
@@ -118,7 +118,7 @@ const eventoDo = async (id: string) =>
 async function rodarWorker() {
   const adapter = routingPgSupabase(pool);
   vi.mocked(createAdminClient).mockReturnValue(adapter.client as never);
-  const resultado = await runRoutingWorker({ now: new Date() });
+  const resultado = await runRoutingWorker({ now: await databaseNow(pool) });
   expect(adapter.errors).toEqual([]);
   return resultado;
 }
