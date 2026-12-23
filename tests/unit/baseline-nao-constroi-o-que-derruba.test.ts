@@ -37,7 +37,7 @@ import { describe, expect, it } from "vitest";
  * intermediária MAIS LARGA que a final (`conversations_select` na 0030,
  * `cae_select` na 0031). Policies permissivas somam com OR: nesse intervalo um
  * `viewer` gravava, apagava e inseria em `crm_leads` (medido em pg: 0 hoje, 1 com
- * o bloco antigo), e cada passada extra de `reaplicar_baseline` reabria a janela.
+ * o bloco antigo), e cada passada extra do arquivo, no kit de então, reabria a janela.
  * A chave é nome + tabela. Redefinição intermediária idêntica à final é permitida:
  * reinstala o mesmo texto (há 6 assim, de `attendant_availability` e `voice_calls`).
  *

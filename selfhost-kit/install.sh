@@ -1200,7 +1200,7 @@ if [ "$PLATAFORMA_HOST" = linux/arm64 ]; then
   if [ -z "$RELEASE_TAG" ] || ! preflight_instalacao "$VERSAO_ALVO" "$PLATAFORMA_HOST" "$WAHA_EFETIVA"; then
     c_red "$(t "✖ Não há release numérica completa para ARM64, ou a WAHA escolhida não oferece ARM64.")"
     c_red "$(t "  Confira registry, visibilidade das quatro imagens e WAHA_IMAGE; depois repita.")"
-    # O painel genérico sugeriria down -v/drop schema antes de qualquer efeito.
+    # Nada foi feito ainda: o painel de recuperação não tem o que recuperar.
     trap - EXIT
     exit 1
   fi

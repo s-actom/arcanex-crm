@@ -154,8 +154,7 @@ reavaliar_waha_padrao_no_ambiente() {  # reavaliar_waha_padrao_no_ambiente <envf
 # aqui em cima, onde a guarda precisa dela, sem depender da ordem do arquivo.
 #
 # O volume do Postgres NÃO entra: ele só existe no modo single-server e some
-# junto com o `down -v` que o próprio kit ensina como receita de "recomeçar" —
-# quem o encontrasse seria uma instalação derrubada, não uma instalação real.
+# com um `docker compose down -v` (que o kit nunca manda correr) — quem o encontrasse seria uma instalação derrubada, não uma instalação real.
 MARCA_INSTALACAO_NOME=".arcanex-instalado"
 
 # O nome do projeto Docker DESTA instalação, na ordem que importa. O
@@ -2684,8 +2683,8 @@ veredito_rede_do_proxy() {  # veredito_rede_do_proxy <driver encontrado> <rede> 
 # Aplica o veredito acima: confere no Docker, cria a nossa quando falta, morre
 # explicando quando é de outro. Mora aqui — e não no install.sh — porque o
 # `dc up -d` do update.sh corre exatamente o mesmo risco: a bridge é um artefato
-# como qualquer outro e some num `docker network prune`, ou no `down -v` que o
-# próprio kit ensina como caminho de recomeço. Sem esta checagem a atualização
+# como qualquer outro e some num `docker network prune` ou num
+# `down -v`. Sem esta checagem a atualização
 # morre com a mesma mensagem opaca do compose, e pior: o agent.sh roda o
 # update.sh sozinho a cada 5 minutos, então ninguém está olhando a tela.
 # Define TRAEFIK_NETWORK quando ela vem vazia — de propósito, é o mesmo default

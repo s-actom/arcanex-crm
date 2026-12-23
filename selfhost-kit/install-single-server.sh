@@ -335,9 +335,6 @@ gravar_modelos_do_gotrue "$supabase_env" "$BASE_INTERNA_DO_APP" "$app_env"
 # para que um bump do SUPABASE_REF nao a desligue calado. Vigiado por
 # tests/shell/single-server-installer.test.sh.
 set_env_var "$supabase_env" ENABLE_EMAIL_AUTOCONFIRM false
-# On again only when the install.sh below has confirmed the database: with it on and its
-# function missing, the login service refuses every second factor code.
-set_env_var "$supabase_env" ARCANEX_MFA_BRAKE false
 set_env_var "$supabase_env" PROXY_DOMAIN "$domain"
 set_env_var "$supabase_env" CERTBOT_EMAIL "admin@${domain}"
 set_env_var "$supabase_env" SINGLE_SERVER_NETWORK "$SINGLE_SERVER_NETWORK"
@@ -472,6 +469,11 @@ set_env_var "$app_env" APP_LOCALE "$APP_LOCALE"
 # fim do install.sh aponta o caminho em IA > Credenciais. Chaves NAO sao
 # zeradas: re-rodar este script nao pode apagar uma chave posta depois.
 set_env_var "$app_env" SENTRY_DSN off
+
+# Run again over an installation with the limit of second factor attempts on: an old copy may
+# have lost its function, and then the login service refuses every code. The install.sh below
+# only looks at it after the database step, and it can stop before that.
+[[ "$(ler_env "$supabase_env" ARCANEX_MFA_BRAKE)" != true ]] || (load_env "$app_env"; travao_do_segundo_fator)
 
 step "$(t "Configurando o CRM sem perguntas adicionais")"
 cd "$ROOT_DIR"
