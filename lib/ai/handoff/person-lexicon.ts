@@ -63,7 +63,7 @@ const people = (words: string) =>
 
 const PORTUGUESE: Lexicon = {
   "|": "saber_se saber_como saber_quando nao_obrigado nao_obrigada nao_e_isso nao_entao nao_mas",
-  W: `faca_com_que facam_com_que quero queria quereria qro qero kero qria queremos queriamos gostaria gostava gostariamos gostavamos adoraria
+  W: `melhor_eu devo devia deveria deviamos faca_com_que facam_com_que quero queria quereria qro qero kero qria queremos queriamos gostaria gostava gostariamos gostavamos adoraria
     preciso precisava precisaria precisamos precisando necessito necessitava necessitamos pretendo pretendia desejo
     desejava desejaria prefiro preferia preferiria exijo exigimos solicito solicitamos peco pedia pedi pedimos
     agradeco agradecia querendo insisto tento tentei tentando tenho_de tenho_que tenho_mesmo_de tenho_mesmo_que
@@ -85,7 +85,7 @@ const PORTUGUESE: Lexicon = {
   K: "chama chame chamem aciona acione acionem cade kd onde_esta onde_anda",
   V: "chamar acionar chamasse chamassem chamarem",
   E: "tem teria existe existem ha haveria havera tera",
-  L: `ligame ligueme dar_um_retorno dar_retorno dar_uma_ligada dar_um_toque dar_um_alo atendendo respondendo entrasse_em_contato entrasse_em_contacto entre_em_contato entre_em_contacto entrem_em_contato entrem_em_contacto atende atendem atender atenderem atenda atendam atendesse atendessem atenderia responde respondem responder
+  L: `encarregar_se ocupar_se ligame ligueme dar_um_retorno dar_retorno dar_uma_ligada dar_um_toque dar_um_alo atendendo respondendo entrasse_em_contato entrasse_em_contacto entre_em_contato entre_em_contacto entrem_em_contato entrem_em_contacto atende atendem atender atenderem atenda atendam atendesse atendessem atenderia responde respondem responder
     responderem responda respondam respondesse respondessem ${portuguese("retorn")} assuma assumir assume entrasse entrassem`,
   l: `perceba percebe percebam trata tratam ${portuguese("ajud explic/expliqu cuid analis verific/verifiqu")} resolva resolve resolvam resolvesse esclarecer
     esclareca entenda entende entendesse trate tratem tratasse saiba sabe soubesse veja vejam olhem`,
@@ -137,7 +137,7 @@ const PORTUGUESE: Lexicon = {
 };
 
 const ENGLISH: Lexicon = {
-  W: `feel_better i_ned want need wanna wish prefer rather demand insist require wanted needed gotta must would_like would_love would_prefer
+  W: `i_should we_should feel_better i_ned want need wanna wish prefer rather demand insist require wanted needed gotta must would_like would_love would_prefer
     would_rather would_appreciate i'd_like i'd_love i'd_prefer i'd_rather id_like id_love id_prefer id_rather like_to asking ask_for
     asked_for asking_for trying tried try request requesting looking_to hoping appreciate have_to beg
     can_i_have could_i_have may_i_have can_i_get could_i_get may_i_get can_we_get let_me_have`,
@@ -152,7 +152,7 @@ const ENGLISH: Lexicon = {
   D: "getting get give",
   V: "call fetch grab",
   E: "is_there are_there there_is do_you_have have_you_got you_have you_got",
-  L: `answering phone ring attend answer respond reply write message text take_over step_in reach_out get_back_to join`,
+  L: `take_over answering phone ring attend answer respond reply write message text take_over step_in reach_out get_back_to join`,
   l: "look_into looking_into look_at help assist solve handle fix explain understand understands knows",
   P: people(`human_assistance human_help human_service human_contact human_interaction member members member_of agent agents human humans human_being human_beings operator operators representative representatives rep reps
     advisor adviser advisors consultant salesperson salesman saleswoman employee customer_service
@@ -196,6 +196,7 @@ const ENGLISH: Lexicon = {
   v: "done tired_of sick_of fed_up_with fed_up_of had_enough_of done_with",
   u: "my_case my_issue my_problem my_order my_account my_bill my_complaint my_request my_question my_questions my_situation my_ticket",
   I: "ask tell have make",
+  c: "speaks talks",
 };
 
 /** Spanish writes "me" onto the verb: "pásame", "comuníqueme", "llamarme". */
@@ -208,12 +209,12 @@ const SPANISH_ATTEND = `atiende atienda atiendan atender llama llame llamen llam
 
 const SPANISH: Lexicon = {
   u: "mi_caso mi_problema mi_pedido mi_cuenta mi_factura mi_queja mi_situacion mis_dudas mi_duda mi_consulta esto eso",
-  W: `haga_que hagan_que haz_que quiero kiero quisiera queria quisieramos queremos necesito necesitaba necesitamos necesitaria deseo desearia deseamos
+  W: `deberia deberiamos haga_que hagan_que haz_que quiero kiero quisiera queria quisieramos queremos necesito necesitaba necesitamos necesitaria deseo desearia deseamos
     prefiero preferiria exijo exigimos solicito solicitamos pido pedi pedimos requiero me_gustaria me_urge me_encantaria
     tengo_que debo intento intentando trato insisto agradeceria agradezco nesecito necesitando queriendo ocupo`,
   A: `numero_para telefono_para a_que_numero_llamo pueda puedan pudiera puedo podria podriamos puede pueden podrian podrias puedes podemos se_puede posible hay_forma hay_manera hay_modo como
     dejame deja dejen dejeme dejenme permitame permitanme donde imposible dificil logro consigo poder cuando`,
-  C: `busco_hablar busco_contactar quejarme quejarnos contactado contactada ayudado ayudada hablar ablar charlar platicar conversar comunicarnos chatear dialogar tratar en_contacto en_comunicacion
+  C: `apoyo busco_hablar busco_contactar quejarme quejarnos contactado contactada ayudado ayudada hablar ablar charlar platicar conversar comunicarnos chatear dialogar tratar en_contacto en_comunicacion
     atendido atendida hablarle entenderme contacto conversacion`,
   c: "devuelva_la_llamada hablo hable hablando comunico converso",
   J: `llamada_de ${spanish("contact")} atencion_de ayuda_de`,
@@ -225,10 +226,10 @@ const SPANISH: Lexicon = {
   D: "consigueme consigame dame deme denme",
   V: "llama llame llamen llamar llamale",
   E: "hay tienen tienes tiene habra existe existen",
-  L: `atendiendo contestando contesta contesten conteste contestar contestara atienda atiendan atender atienden atiende atendiera responda respondan responder escriba`,
+  L: `encargarse ocuparse atendiendo contestando contesta contesten conteste contestar contestara atienda atiendan atender atienden atiende atendiera responda respondan responder escriba`,
   m: withMe(SPANISH_ATTEND),
   l: "lleva_mi se_ocupa se_encarga ayude ayuden ayudar resuelva resolver explique explicarme sepa entienda",
-  P: people(`asistencia_humana ayuda_humana trato_humano contacto_humano asesoras empleados empleadas tecnicos tecnicas especialistas consultores companeros companeras comerciales ejecutivos ejecutivas miembro miembros asesor asesora asesores agente agentes humano humana humanos ser_humano operador operadora operadores representante
+  P: people(`personal_real personal_humano personal_de su_personal asistencia_humana ayuda_humana trato_humano contacto_humano asesoras empleados empleadas tecnicos tecnicas especialistas consultores companeros companeras comerciales ejecutivos ejecutivas miembro miembros asesor asesora asesores agente agentes humano humana humanos ser_humano operador operadora operadores representante
     representantes ejecutivo ejecutiva atencion_al_cliente servicio_al_cliente servicio_de_atencion atencion_humana
     asesor_humano asistente_humano agente_humano asistente vendedor vendedora vendedores empleado empleada tecnico tecnica
     especialista consultor consultora colega companero companera comercial dependiente recepcionista`),
@@ -274,7 +275,7 @@ const SPANISH: Lexicon = {
 };
 
 const FRENCH: Lexicon = {
-  W: `ve il_faut il_faudrait veux voudrais voulais voulons voudrions souhaite souhaiterais souhaiterions souhaitons aimerais aimerions desire
+  W: `devrais devrions ve il_faut il_faudrait veux voudrais voulais voulons voudrions souhaite souhaiterais souhaiterions souhaitons aimerais aimerions desire
     desirerais prefere prefererais exige exigeons demande demandons besoin faut faudrait dois jveux jvoudrais jveu veu
     voudrai cherche_a essaie essaye tente apprecierais aimerai souhaiterai insiste merci_de`,
   A: `a_quel_numero numero_pour quel_numero puije puisje puisse puissent peux puis pourrais pouvez pourriez peut pourrait possible est_ce_que est_ce_qu comment laissez laisse laisser pouvons
@@ -290,9 +291,9 @@ const FRENCH: Lexicon = {
   D: "passez passe donnez trouvez",
   V: "appelez appelle appeler",
   E: "il_y_a y_a y_a_t_il avez_vous vous_avez existe_t_il y_aurait_il auriez_vous",
-  L: "rappelle rappeler rappelez contacte recontacter repondre reponde repond prenne ecrive",
+  L: "prendre_le_relais prenne_le_relais s'occuper rappelle rappeler rappelez contacte recontacter repondre reponde repond prenne ecrive",
   l: "s_occupe gere aider aide aidez renseigner renseigne resoudre expliquer explique comprenne comprend",
-  P: people(`aide_humaine assistance_humaine contact_humain collegues vendeurs vendeuses techniciens techniciennes representants employes interlocuteurs specialistes umain membre membres conseiller conseillere conseillers conseilleres agent agente agents operateur operatrice humain humaine humains
+  P: people(`personnel aide_humaine assistance_humaine contact_humain collegues vendeurs vendeuses techniciens techniciennes representants employes interlocuteurs specialistes umain membre membres conseiller conseillere conseillers conseilleres agent agente agents operateur operatrice humain humaine humains
     etre_humain vendeur vendeuse commercial commerciale representant representante technicien technicienne employe employee
     assistant assistante teleconseiller teleconseillere interlocuteur interlocutrice service_client service_clients
     service_clientele service_commercial collegue specialiste expert standardiste`),

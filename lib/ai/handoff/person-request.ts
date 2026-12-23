@@ -38,7 +38,7 @@ const GAP = "(?:[WAJIfzosidtewqnbSYjru]|,(?=z)|(?<=z),)";
 const ABLE_GAP = "(?:[WAIfzosidtewqnbSYjruNp]|,(?=z)|(?<=z),)";
 /** Whatever else is said inside the clause, unless it denies it or names a machine. */
 const ANYTHING = "[^|?,NpB-]";
-const BEFORE_PERSON = "(?:[dYrfHh]|e(?=[dYPRGH])){0,5}";
+const BEFORE_PERSON = "(?:[dYrfHh]|e(?=[dYPRGHr])){0,5}";
 /** Not somebody at this company: mine, at home, or a machine. */
 const OURS = "(?![frj]{0,2}(?:[ed]{0,2}[MX]|e?d?B))";
 /** "someone who can help" is somebody here, "someone who bought it" is not. */
@@ -68,6 +68,12 @@ const RULES = [
   `W${GAP}{0,3}[Mdx]{1,3}[iA]{0,2}C[fz]{0,2}w${ROLE}`,
   `A${ABLE_GAP}{0,6}[Cc][fzou]{0,3}[wt]O`,
   `[WA]${GAP}{0,3}F[df]{0,2}[QG]j`,
+  // "quero falar com quem gere a loja"
+  `[WA]${GAP}{0,6}[Cc][fzou]{0,3}wq[xif]{1,2}(?:[ed]{0,2}[HR]|${END})`,
+  // "quero uma chamada de uma pessoa a sério"
+  `W[dfzo]{0,3}C[fz]{0,2}e${ROLE}${END}`,
+  // "avisa o gerente que quero falar com ele"
+  `[iI][fzwtde]{0,3}${BEFORE_PERSON}[PR]${OURS}[fzq]{0,2}s?[WA]${GAP}{0,3}x?[Cc](?![fz]{0,2}w?[ed]{0,2}M)`,
   // Passing on: "me passa para um atendente", "transfer me to an agent", "pode transferir para um humano"
   `o[Afizs]{0,3}[TUDJ][ofzCcdHtuj]{0,4}${TO}${PERSON}`,
   `[TD][fz]{0,1}(?:o|d?C)[fzCcdtu]{0,4}(?:${TO}${PERSON}|dQ${ANY_OURS})`,
@@ -101,7 +107,7 @@ const RULES = [
   `${START}w${ROLE}(?=[frj]{0,2},?z)`,
   `(?:^|(?<=[|?,]))[fs]{0,2}z[fz]{0,2},?w${ROLE}${END}`,
   // Asking whether there is one: "tem alguém com quem eu possa falar", "is an agent available"
-  `E[fzdSYro]{0,4}${BEFORE_PERSON}[PRGQH][fzrjeHYdP]{0,4}[wtq]{0,2}[fosSiwtdA]{0,5}[CcL]`,
+  `E[fzdSYro]{0,4}${BEFORE_PERSON}[PRGQH][fzrjeHYdP]{0,4}[wtq]{0,2}[fosSiwtdA]{0,5}(?:[CL]|c(?!i?x))`,
   `E[fzdSYro]{0,4}${BEFORE_PERSON}[PRGQ][fzrjeHYd]{0,4}[qt](?=[fA]{0,2}o|[fA]{0,3}lo)[foA]{0,4}l`,
   `E[fzdSYro]{0,4}${BEFORE_PERSON}(?:PP?|(?<=r)[GH]|G(?=r)|Q(?=[e]?[rP]))[fzreNP]{0,3}(?:j|(?=\\?)(?!\\?a))`,
   // "tem alguém aí?", "não há ninguém que me atenda?"
@@ -120,8 +126,11 @@ const RULES = [
   `(?:[TUDI]|[WA]${ANYTHING}{0,4})[fzd]{0,2}u[fz]{0,2}${TO}${ROLE}`,
   // "arranjem-me alguém que perceba do assunto"
   `(?:o[Afizs]{0,3}D|D[ow])[fzd]{0,2}[GQ]${OURS}(?=[f]{0,2}q[^|?,NM-])`,
-  // "someone I can talk to", "alguien con quien pueda hablar"
-  `[DEW][^|?]{0,5}Q[wqs]{0,3}A[fiso]{0,2}C`,
+  // "someone I can talk to", "alguien con quien pueda hablar", "find me somebody to talk to"
+  `[DEWFTK][^|?]{0,5}Q[wqs]{0,3}A[fiso]{0,2}C`,
+  `(?:[DEWFTK][fzdo]{0,2}Q[wqt]{1,2}|Qwq)[so]{0,2}C(?![fz]{0,2}[wt][^|?,]{0,2}[xMX])`,
+  // "me liga alguém aí"
+  `o[Afizs]{0,3}[LCJVKT][fz]{0,1}${BEFORE_PERSON}[GQP]${OURS}${END}`,
   // Being called or attended by one: "alguém pode me ligar", "que me atienda una persona"
   `[WA]${GAP}{0,3}${BEFORE_PERSON}[PRGQ][fzeHYdrS]{0,4}[Aifzdq]{0,3}o[Aifzd]{0,2}[LTCcJVKUDlx]`,
   // "quero que uma pessoa olhe o meu caso", "I'd like someone to explain my bill"
@@ -129,7 +138,7 @@ const RULES = [
   // The same with a verb nobody listed: "could somebody walk me through it", "que un técnico se ponga en contacto conmigo"
   `[WA]${GAP}{0,3}${BEFORE_PERSON}[PRGQ][fzeHYdrS]{0,4}[Aifz]{0,2}(?:xo|L[tfz]{0,2}[wt]?o|x{0,2}C[fzw]{0,2}o)`,
   `(?:${START}(?:i[wt]?|q)|t)${BEFORE_PERSON}[PRGQ][fzeHYdqt]{0,3}o[LTCcJVK]`,
-  `[WA]${GAP}{0,3}${BEFORE_PERSON}[PRGQ][fzeHYdrS]{0,4}[Aifzdwt]{0,3}(?:[LVJ][fz]{0,2}(?:o|w[od]|u|d?C)|L${END}|l[fzd]{0,2}(?:wo|u|C))`,
+  `[WA]${GAP}{0,3}${BEFORE_PERSON}[PRGQ][fzeHYdrS]{0,4}[Aifzdwt]{0,3}(?:[LVJ][fz]{0,2}(?:o|w[od]|u|d?C)|L(?:${END}|[ed]{0,2}[uCB])|l[fzd]{0,2}(?:wo|u|C))`,
   `(?:${START}|q)${BEFORE_PERSON}[PRGQ][fzeHYdrS]{0,4}o?A[fizoS]{0,3}[LTCcJVK][fz]{0,2}(?:o|(?<=o[AfizLTCcJVK]{0,5}))`,
   `(?:[WAq]${GAP}{0,3}|${START})q[ofsSd]{0,3}[LlVJTUK][ofzwt]{0,3}${BEFORE_PERSON}[PRGQ]${ANY_OURS}`,
   `Wqi?${BEFORE_PERSON}[PRGQ][fzeHYd]{0,3}[Aifz]{0,2}(?:[Ll](?:[uoM]|(?=[|?,]|$))|C[uo])`,
@@ -140,7 +149,7 @@ const RULES = [
   // "podem pedir a um técnico para me ligar", "have one of your agents email me"
   `I[fzwtde]{0,3}${BEFORE_PERSON}[PRGQ][fzeHYdrS]{0,4}[qtweAfi]{0,3}(?:o[fz]?[LlCcTJVKUDx]|[LVJCc][fzwt]{0,3}o|xo|m)`,
   `[WA]${GAP}{0,3}[DTK]?${BEFORE_PERSON}[PRGQ][fzeHYdrwt]{0,4}[Aifz]{0,2}m`,
-  `(?:${START}|q)${BEFORE_PERSON}[PRGQ][fzeHYdrS]{0,4}A[ifz]{0,2}m`,
+  `(?:${START}|q)${BEFORE_PERSON}[PRGQ][fzeHYdrS]{0,4}A[Sifz]{0,2}(?:m|L(?:${END}|[ed]{0,2}[uCB]))`,
   `(?:o[fz]?A[ofz]{0,2}|A[fz]{0,2}o[fz]{0,2})[LlVJ][fz]{0,2}${BEFORE_PERSON}[PRGQ]${ANY_OURS}`,
   // "quem é que me pode atender?"
   `${START}q[iqf]{0,3}(?:o[Af]{0,2}|A[f]{0,2}o?[f]{0,2})L(?!${ANYTHING}{0,2}[xuM])`,

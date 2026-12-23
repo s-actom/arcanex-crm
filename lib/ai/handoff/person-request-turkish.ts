@@ -9,7 +9,7 @@
  * Classes: P person (bare)  O person as object  I with a person  D to a person  M somebody of mine
  *          G the person whose act is wanted: "birinin beni araması"
  *          F asked of a person: "birinden"
- *          v meeting or talking  g getting connected or reaching  c the same, already asked for
+ *          v meeting, talking or settling  g getting connected or reaching  c the same, already asked for
  *          a pass me on  k call me  + want or need  - refuse  ? question  j is there
  *          m could (needs "miyim" after it)  1 "miyim", "miyiz"  q the other question words
  *          h how, why  e "that I can talk to"  b with a machine  Z artificial  x anything else
@@ -30,7 +30,7 @@ const WITH_MACHINE = /^(?:ro)?bot(?:lar)?(?:la|unuzla|inizla)$|^makineyle$|^zeka
 /** "müdürüm", "patronumla": the customer's own manager. */
 const MY_PERSON = new RegExp(`^(?:${PERSON_STEM})(?:im|um|m|imiz|umuz|miz)(?:l[ae]|[aeiu])?$`, "u");
 
-const TALK = "(?:gorus|konus|yazis|iletis|sohbet et|gorusme yap|irtibat kur|iletisim kur|iletisime gec|irtibata gec|temasa gec|temas kur|kur|gec)";
+const TALK = "(?:gorus|konus|yazis|iletis|sohbet et|gorusme yap|irtibat kur|iletisim kur|iletisime gec|irtibata gec|temasa gec|temas kur|kur|gec|coz|hallet|tartis)";
 const REACH = "(?:baglan|ulas|eris|aktaril|yonlendiril|bagla|aktar|yonlendir)";
 const COULD = (stem: string) => new RegExp(`^${stem}y?[ae]bil(?:ir|irm[iu]y[iu][mz])$`, "u");
 /** The verb in the dictionary form or as "that I ...", waiting for "istiyorum" or "lazım". */
@@ -45,7 +45,7 @@ const REACH_ASKING = asking(REACH);
 const TALK_COULD = COULD(TALK);
 const REACH_COULD = COULD(REACH);
 const PASS_ME_ON = /^(?:gorustur|baglan|bagla|aktar|yonlendir|gecir|cevir|devret)(?:y?[iu]n(?:iz)?|r|ir|y?[ae]bil(?:ir)?|sana|sen|s[ae]niz|verin|yiver)?$/u;
-const CALL_ME = /^(?:ara|cagir)(?:s[iu]n|y[iu]n|[iu]n|r|[iu]r|yabilir|abilir|mas[iu](?:n[iu])?|sana)?$|^(?:ilgilen|don|ulas|yaz|baglan|gorus|konus)(?:s[iu]n|m[ae]s[iu](?:n[iu])?)$/u;
+const CALL_ME = /^(?:ara|cagir)(?:s[iu]n|y[iu]n|[iu]n|r|[iu]r|yabilir|abilir|mas[iu](?:n[iu])?|sana)?$|^(?:ilgilen|don|ulas|yaz|baglan|gorus|konus)(?:s[iu]n|m[ae]s[iu](?:n[iu])?|[ae]bilir)$/u;
 const WANT = /^(?:ist(?:iyorum|erim|iyoruz|eriz|iyom|iyrum|iyorm|erdim|emekteyim)|lazim|gerek|gerekiyor|gerekli|sart|mumkun|rica|talep|ihtiyacim|tercih|arzu)$/u;
 const REFUSE = /^(?:istem(?:iyorum|em|iyoruz|iyom|edim|ez)|gerekm[ei]\w*|degil|yok|gereksiz|istemeden|olmasin)$/u;
 const SMALL = /^(?:bir|bi|gercek|canli|hemen|simdi|lutfen|acil|acilen|artik|direkt|dogrudan|hakkinda|ile|musteri|satis|teknik|yetkili|uzman|sizden|sizin|biriyle|de|da|ben|beni|bana|bizi|bize|benim|benimle|bizimle|icin|daha|cok|hala|tekrar|ayrica|acaba|merhaba|selam|tesekkurler|rica|ederim|ediyorum|su|an|orada|orda|burada|baska|herhangi|sorumlu|olan|en|yakin|zamanda|bugun|sadece|yalnizca|telefonda|telefonla|sesli|destek)$/u;
@@ -126,10 +126,12 @@ const RULES: readonly RegExp[] = [
   /F[fx]{0,3}k[fx]{0,2}[q+]/u,
   // "bir çalışanla konuşmak için hangi numarayı aramalıyım"
   /(?:I|[PO]f?w)[fP]{0,3}v[f]{0,2}h/u,
+  // "patronunuza söyleyin beni arasın"
+  /D[fx]{1,3}k/u,
   // "robotla konuşmak istemiyorum"
   /b[f]{0,2}v[f]{0,2}-/u,
   // "görüşebileceğim biri var mı", "temsilci var mı"
-  /e[f]{0,2}[PO][f]{0,2}j/u,
+  /e[f]{0,2}(?:[PO][f]{0,2}j|O[fx]{0,2}q)/u,
   /(?:^|[|?,])[f]{0,3}P[f]{0,2}jq(?=$|[|?,f])/u,
   /P[f]{0,2}q[f]{0,2}j(?=[f]{0,2}(?:$|[|?,]))/u,
 ];
