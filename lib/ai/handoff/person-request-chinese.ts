@@ -134,10 +134,14 @@ const NAMES_A_PERSON = new RegExp((WORDS.P + " " + WORDS.R + " " + WORDS.Q).spli
 /** The customer speaks of themself, which a menu label never does. */
 const OWN_VOICE = /[我俺咱]/u;
 
+/** "如有紧急情况，请联系经理": advice to whoever reads it, unless they also speak of themself. */
+const ADVICE = /(?:如果?|若是?)(?:有|遇到?|需要?|紧急)[^。！？!?\n]{0,16}(?:联系|咨询|致电|拨打)(?!你们)/u;
+
 export function asksForPersonInChinese(normalized: string, onlyInOwnVoice = false): boolean {
   if (!HAN.test(normalized)) return false;
   const text = simplify(normalized);
-  if (!NAMES_A_PERSON.test(text) || (onlyInOwnVoice && !OWN_VOICE.test(text))) return false;
+  if (!NAMES_A_PERSON.test(text)) return false;
+  if (!OWN_VOICE.test(text) && (onlyInOwnVoice || ADVICE.test(text))) return false;
   const classes = classify(text);
   return RULES.some((rule, index) => {
     if (index >= RULES.length - 2 && !ONLY_THE_SERVICE.test(text)) return false;

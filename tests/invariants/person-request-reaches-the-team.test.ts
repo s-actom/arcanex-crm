@@ -553,14 +553,20 @@ describe("the notice", () => {
     await expect(pool.query(jev, [ORG, NUMBERS.tool.conversation])).rejects.toMatchObject({ code: "23505" });
   });
 
-  it("is not opened when the team already has a case for this conversation", async () => {
+  // A case that waits for the customer tells the team to wait too, and rings no bell.
+  it.each([
+    ["awaiting_human", 0],
+    ["awaiting_lead", 1],
+  ])("with a case %s, the team gets %i notice(s) for a promise with no handover", async (status, expected) => {
     await pool.query(
-      `insert into agent_cases (organization_id, conversation_id, status, title, summary, blocker)
-       values ($1,$2,'awaiting_human','Liberar acesso','x','x')`,
-      [ORG, NUMBERS.cases.conversation],
+      `insert into agent_cases (organization_id, conversation_id, status, title, summary, blocker, opened_at)
+       values ($1,$2,$3,'Liberar acesso','x','x', now() - interval '9 days')`,
+      [ORG, NUMBERS.cases.conversation, status],
     );
     await answer(phrases.missed, waiting, "cases");
-    expect(await notices()).toEqual([]);
+    expect(sent.length).toBeGreaterThan(0);
+    expect(await notices()).toHaveLength(expected);
+    expect((await pool.query("select status from agent_cases where organization_id = $1", [ORG])).rows).toEqual([{ status }]);
   });
 
   it.each([

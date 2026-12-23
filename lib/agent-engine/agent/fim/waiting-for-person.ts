@@ -4,7 +4,6 @@ import { traduzir } from '@/lib/i18n/dicionario';
 
 import type { Logger } from '../../obs/logger';
 import type { DeclaracaoDoTurno } from '../declaracao';
-import { hasOpenCaseForContact } from '../human-cases';
 import type { Idioma } from '../idioma-do-turno';
 
 /**
@@ -21,7 +20,8 @@ import type { Idioma } from '../idioma-do-turno';
  * Whether something already happened is read from the DATABASE, not from what the turn believes:
  * a handover that failed half-way leaves the customer waiting just the same. There is nothing to
  * tell when the conversation is closed, is with somebody (unless they left the AI answering for
- * them), was handed over (the AI is silenced), or has an open case.
+ * them), was handed over (the AI is silenced), or has a case waiting for the team. A case waiting
+ * for the CUSTOMER does not count: the team was told to wait too, and nothing rings.
  *
  * It is the notice that already exists for this request (`jev_pedido_de_humano`): one per
  * conversation by a unique index, closed by a trigger when somebody takes over. None of that
@@ -47,7 +47,6 @@ export async function avisarQuemEsperaPessoa(turno: {
   const { pool, runLog, tenantId, conversationId, idiomaDaOrg, declaracao } = turno;
   if (declaracao?.espera_humano !== true) return;
   try {
-    if (await hasOpenCaseForContact(pool, tenantId, conversationId)) return;
     const { rowCount } = await pool.query(
       `insert into agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, ref_id)
        select c.organization_id, 'jev_pedido_de_humano', 'warn', $3, $4, 'conversation', c.id
@@ -56,6 +55,9 @@ export async function avisarQuemEsperaPessoa(turno: {
           and c.status in ('open','pending','claimed','ai_handling')
           and (c.assigned_to_user_id is null or c.metadata -> 'ai_com_dono' = 'true'::jsonb)
           and (c.bot_silenced_until is null or c.bot_silenced_until <= now())
+          and not exists (select 1 from agent_cases k
+                           where k.organization_id = c.organization_id and k.conversation_id = c.id
+                             and k.status = 'awaiting_human')
        on conflict (organization_id, kind, ref_id) where kind in ('jev_pedido_de_humano','jev_parar_de_receber')
        do update set status = 'open', resolved_at = null, created_at = now(),
                      title = excluded.title, body = excluded.body`,
