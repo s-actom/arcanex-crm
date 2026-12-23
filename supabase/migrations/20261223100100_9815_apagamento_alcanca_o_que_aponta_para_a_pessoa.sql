@@ -784,7 +784,7 @@ begin
   update import_rows set
     contact_id = case when v_fica then contact_id end,
     raw_data = '{}'::jsonb, normalized_data = '{}'::jsonb, error = null
-  where organization_id = p_org and contact_id = any (v_contatos) and created_at <= p_ate;
+  where organization_id = p_org and (contact_id = any (v_contatos) or person_id = any (v_so_deles)) and created_at <= p_ate;
   -- Exports already generated are the person's whole file: queued for removal.
   perform public.fn_lgpd_enfileirar_exportacoes(p_org, v_contatos);
   update lgpd_requests r set

@@ -102290,7 +102290,7 @@ begin
   update import_rows set
     contact_id = case when v_fica then contact_id end,
     raw_data = '{}'::jsonb, normalized_data = '{}'::jsonb, error = null
-  where organization_id = p_org and contact_id = any (v_contatos) and created_at <= p_ate;
+  where organization_id = p_org and (contact_id = any (v_contatos) or person_id = any (v_so_deles)) and created_at <= p_ate;
   -- Exports already generated are the person's whole file: queued for removal.
   perform public.fn_lgpd_enfileirar_exportacoes(p_org, v_contatos);
   update lgpd_requests r set
@@ -105080,7 +105080,7 @@ grant  execute on function public.contato_pessoal(public.voice_calls) to authent
 -- ---- dados: large accounts and the raw webhook log (migration 9839) ----
 -- Mirror of supabase/migrations/20261223140200_9839_large_accounts_and_the_raw_log.sql.
 -- 9839 - large accounts finish in time, and the raw webhook log keeps nobody
--- manifest: **Large accounts finish in time, and an emptied webhook delivery keeps nobody.** The number inside the message id and the error text leaves with the body of the delivery (7 days, or the pass of an erasure). Anonymising a person no longer empties another contact's deal that only names them, nor the B2B person another record uses. The inbox counts take tenths of a second on a large account, not seconds. Clearing the data of a company that keeps receiving messages finishes. A company of any size can be deleted: it goes in batches, and an interrupted deletion resumes.
+-- manifest: **Large accounts finish in time, and an emptied webhook delivery keeps nobody.** The number inside the message id and the error text leaves with the body of the delivery (7 days, or the pass of an erasure). Anonymising a person no longer empties another contact's deal that only names them. The inbox counts take tenths of a second on a large account, not seconds. Clearing the data of a company that keeps receiving messages finishes. A company of any size can be deleted: it goes in batches, and an interrupted deletion resumes.
 
 -- ==== 1. The raw webhook log: an emptied delivery holds nobody ====
 -- The 7-day retention and the pass of an erasure (9804) took the body and left the number inside the id the channel
@@ -105107,8 +105107,8 @@ update public.webhook_events_log
 
 -- ==== 2. Anonymising a person does not empty what belongs to somebody else ====
 -- A deal of another contact that only named the person as related was emptied with them (title, description, fields,
--- notes, proposals), and so was the B2B person another live record used. Both follow the rule of 9815: only what no
--- other live record owns or uses. Copy of the 9690 body; what changes is step 3z, in place of the link lookups.
+-- notes, proposals). It follows the rule of 9815: only what no other live record owns. Copy of the 9690 body; what
+-- changes is step 3z, in place of the link lookups. The B2B person stays with 0449: a record is one of their phones.
 create or replace function public.fn_lgpd_cascade_redact_contact(p_organization_id uuid, p_contact_id uuid, p_request_id uuid) returns jsonb
     language plpgsql security definer
     set search_path to 'public', 'extensions', 'pg_temp'
@@ -105704,51 +105704,6 @@ end;
 $$;
 revoke all on function public.fn_lgpd_cascade_redact_contact(uuid, uuid, uuid) from public, anon, authenticated;
 grant execute on function public.fn_lgpd_cascade_redact_contact(uuid, uuid, uuid) to service_role;
-
-create or replace function public.fn_redigir_b2b_do_contato_anonimizado()
-returns trigger
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $$
-declare
-  v_de_outro boolean := exists (select 1 from public.contacts o
-                                 where o.organization_id = new.organization_id and o.person_id = new.person_id
-                                   and o.id <> new.id and not o.is_anonymized);
-begin
-  update public.import_rows
-     set raw_data = '{}'::jsonb,
-         normalized_data = '{}'::jsonb,
-         error = null,
-         person_id = case when v_de_outro then null else person_id end
-   where organization_id = new.organization_id
-     and (contact_id = new.id
-          or (not v_de_outro and person_id = new.person_id));
-
-  if v_de_outro then
-    -- The person keeps the name another record needs; this record stops pointing to it.
-    update public.contacts set person_id = null
-     where organization_id = new.organization_id and id = new.id;
-  elsif new.person_id is not null then
-    update public.people
-       set full_name = 'Pessoa anonimizada #' || substring(new.person_id::text from 1 for 8),
-           normalized_name = null,
-           email = null,
-           notes = null
-     where organization_id = new.organization_id
-       and id = new.person_id;
-
-    update public.company_people
-       set job_title = null,
-           department = null,
-           notes = null
-     where organization_id = new.organization_id
-       and person_id = new.person_id;
-  end if;
-  return new;
-end;
-$$;
-revoke execute on function public.fn_redigir_b2b_do_contato_anonimizado() from public, anon, authenticated;
 
 -- The inbox counts. Same signature, same grants, same answer: whoever reads every contact of the company gets the personal ones in
 -- one go, and the command is worked out once per distinct combination of what it reads from the row, not once per conversation.
