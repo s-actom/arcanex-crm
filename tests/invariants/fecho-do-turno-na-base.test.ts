@@ -272,20 +272,22 @@ describe("what counts as an answer", () => {
   });
 
   it("\"I will tell you tomorrow\" is enough while the return it promised is scheduled", async () => {
-    for (const n of [1, 2, 3]) {
+    // 1 has none, 2 has it, 3 had it cancelled, 4 has one that promised nothing.
+    for (const n of [1, 2, 3, 4]) {
       await cliente(n);
       const job = await trabalho(n);
       await envia(n, job, "Vou confirmar e amanhã digo-lhe.", 5, { so_espera: true });
       if (n > 1)
         await q(
           `insert into cron_jobs (organization_id, contact_id, kind, job_kind, payload, next_run_at, cancelled_at)
-           values ($1,$2,'at','followup_turn','{"promised_at":"2099-01-01T10:00:00Z"}', '2099-01-01T10:00:00Z', case when $3 then now() end)`,
-          [ORG, contato(n), n === 3]);
+           values ($1,$2,'at','followup_turn',$4::jsonb, '2099-01-01T10:00:00Z', case when $3 then now() end)`,
+          [ORG, contato(n), n === 3, n === 4 ? {} : { promised_at: "2099-01-01T10:00:00Z" }]);
       await fecha(job);
     }
     expect(await estado(1)).toEqual(PASSADA);
     expect(await estado(2)).toEqual(NADA);
     expect(await estado(3)).toEqual(PASSADA);
+    expect(await estado(4)).toEqual(PASSADA);
   });
 
   it("a reply cut by the limit before its last part is not an answer", async () => {

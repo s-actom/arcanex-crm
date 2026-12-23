@@ -485,30 +485,9 @@ import { passarAudioParaEquipe, temAudioSemResposta } from './pausa-por-audio';
  * e `handoff_keywords` (a escolha de quem configura o agente) continuam sempre
  * ligados.
  *
- * `true` devolve, BYTE A BYTE, a descrição de antes — é a garantia de que quem
- * não mexer em nada não muda nada. O texto de um lado só existe uma vez: quem
- * editar o rodapé altera os dois.
+ * O texto de um lado só existe uma vez: quem editar o rodapé altera os dois.
  */
-export function descricaoDaFerramentaDePassagem(
-  handoffLegalEnabled: boolean,
-  casosLigados = false,
-): string {
-  // #5191 — com casos LIGADOS, o aviso que o gate anti-alucinação veta é o
-  // MESMO texto que a ferramenta pede. Quem escreve o aviso é o sistema
-  // (`aviso-de-escalacao`, que roda com `casesEnabled: false` porque ali a
-  // promessa é verdadeira por construção) e a frase é configurável em "Frase do
-  // aviso de passagem". Então a instrução inverte: NÃO escreva, CHAME.
-  //
-  // Sem casos, o texto fica byte a byte o de hoje — o `false` é o lado que
-  // `AGENT_TOOL_DEFS` publica, e é o que `aplicaAChaveDeAssuntoJuridico` troca
-  // no turno quando a coluna desliga.
-  const aviso = casosLigados
-    ? 'NÃO escreva o aviso você mesmo: não diga que vai chamar alguém nem que vai passar a conversa. ' +
-      'Chame esta ferramenta e encerre o turno — o sistema avisa o lead com a frase do aviso de ' +
-      'passagem. '
-    : 'AVISE O LEAD ANTES: mande uma mensagem dizendo que você vai chamar alguém da equipe e SÓ ENTÃO ' +
-      'chame esta ferramenta — depois dela você não consegue mais falar com ele. Se você não avisar, ' +
-      'o sistema manda um aviso padrão no seu lugar. Acionada a ferramenta, encerre o turno. ';
+export function descricaoDaFerramentaDePassagem(handoffLegalEnabled: boolean): string {
   return (
     'Passa a conversa para um ATENDENTE HUMANO imediatamente. Use quando o lead pedir para falar com ' +
     'uma pessoa, quando a situação exigir alguém humano ' +
@@ -517,7 +496,11 @@ export function descricaoDaFerramentaDePassagem(
       : '(reclamação séria, questão financeira sensível; assunto jurídico é o trabalho normal ' +
         'deste atendimento e não é, sozinho, motivo para passar a conversa) ') +
     'ou quando você atingir o limite do que pode resolver. ' +
-    aviso +
+    // One order, with cases on or off, the same as in `ainda_falta_responder` and in the platform layer:
+    // after this call nothing the model writes leaves, and the notice is the system's.
+    'NÃO escreva o aviso você mesmo: não diga que vai chamar alguém nem que vai passar a conversa. ' +
+    'Chame esta ferramenta e encerre o turno — o sistema avisa o lead com a frase do aviso de ' +
+    'passagem. ' +
     'NUNCA diga ao lead que "já chamei alguém" ou "já passei para a equipe" sem ter chamado esta ' +
     'ferramenta NO MESMO turno — a frase no passado não substitui a ação, e ninguém é avisado de ' +
     'verdade. Preencha por_que, o_que_tentei e cliente_quer — quem assumir só vê o que você escrever ' +
@@ -533,13 +516,8 @@ export function descricaoDaFerramentaDePassagem(
  * está mais no conjunto (chave irmã desligada), aqui não há o que trocar e a
  * função devolve sem tocar em nada — a ausência é da irmã, não dela.
  *
- * Duas chaves decidem o texto, e ele sai sempre da MESMA função
- * (`descricaoDaFerramentaDePassagem`, uma fonte só):
- *
- *   - `handoffLegalEnabled` (#2156) escolhe o trecho do assunto jurídico;
- *   - `casosLigados` (#5191) escolhe entre "AVISE O LEAD ANTES" e "não escreva
- *     o aviso, chame a ferramenta" — com casos ligados o aviso que o modelo
- *     escreveria é vetado pelo `casePromiseGate`, e quem avisa é o sistema.
+ * O texto sai sempre da MESMA função (`descricaoDaFerramentaDePassagem`, uma fonte
+ * só), e `handoffLegalEnabled` (#2156) escolhe o trecho do assunto jurídico.
  *
  * `undefined` (fixture antiga que ainda não lê a coluna) conta como LIGADO:
  * é o lado seguro e é o padrão da coluna.
@@ -547,14 +525,10 @@ export function descricaoDaFerramentaDePassagem(
 export function aplicaAChaveDeAssuntoJuridico(
   rawTools: Record<string, unknown>,
   handoffLegalEnabled: boolean | undefined,
-  casosLigados = false,
 ): void {
   const ferramenta = rawTools.request_human_handoff;
   if (typeof ferramenta !== 'object' || ferramenta === null) return;
-  const desejada = descricaoDaFerramentaDePassagem(
-    handoffLegalEnabled !== false,
-    casosLigados,
-  );
+  const desejada = descricaoDaFerramentaDePassagem(handoffLegalEnabled !== false);
   const atual = (ferramenta as { description?: unknown }).description;
   if (atual === desejada) return;
   rawTools.request_human_handoff = {
@@ -721,7 +695,7 @@ export const AGENT_TOOL_DEFS = {
       'Busca na BASE DE CONHECIMENTO da organização (FAQ, políticas, catálogo) os trechos mais ' +
       'relevantes para uma pergunta. Use ANTES de responder qualquer dúvida factual sobre produto, ' +
       'preço, prazo, política ou funcionamento — responda com base nos trechos retornados e não ' +
-      'invente o que não encontrar. Sem resultados = diga que vai confirmar, nunca chute.',
+      'invente o que não encontrar. Sem resultados, nunca chute: diga que não tem essa informação ou passe a conversa para a equipe.',
     inputSchema: z
       .object({
         query: z.string().min(2).describe('a pergunta ou termos a buscar, no idioma da conversa com o lead'),
@@ -1905,7 +1879,7 @@ const INTERESSE_EXTERNO_SYSTEM_BLOCK =
   'etapa que a empresa configurou para essa receita.\n' +
   'Só diga ao cliente que o interesse foi registrado DEPOIS de `crm_create_lead` responder com sucesso. ' +
   'Escrever "registrei" sem ter chamado a ferramenta é o defeito. Se ela responder que a receita não ' +
-  'tem funil configurado, passe a conversa para a equipe e diga ao cliente que a equipe dará continuidade.';
+  'tem funil configurado, passe a conversa para a equipe: o sistema avisa o cliente.';
 
 /**
  * O bloco do interesse num item do banco externo — a decisão num lugar só, testável.
@@ -4748,7 +4722,7 @@ async function executarTurnoDoAgente(
   // ACOMPANHADA DA TOOL. O `casePromiseGate` veta a promessa que sairia sozinha
   // (casos desligados, sem `request_human_handoff` no turno) e a devolve ao modelo
   // como erro de ensino. Mas a frase não é lixo: ela é o aviso que o cliente devia
-  // ler, e a ordem que o produto prescreve é avisar ANTES e só então passar. Aqui
+  // ler, na língua dele, quando o modelo escreve antes de chamar a tool. Aqui
   // ela fica guardada e sai NA HORA da passagem, pela mesma cadeia do aviso de
   // escalação (`avisarLeadDaEscalacao`, `corpo`) — antes de `performHumanHandoff`
   // armar o `force_human`. Sem isso o cliente recebia a frase genérica do piso no
@@ -6966,8 +6940,7 @@ async function executarTurnoDoAgente(
         try {
           // ═══ O PISO: se o modelo não falou, o sistema fala ═══
           //
-          // A descrição da tool manda avisar o lead ANTES de chamá-la, e a
-          // mensagem de retorno repete. Mas capacidade que depende de o modelo
+          // A descrição da tool diz que quem avisa é o sistema. Capacidade que depende de o modelo
           // LEMBRAR é capacidade que não existe metade das vezes — a mesma
           // conclusão que fez `expectativaDeAtendimento` parar de esperar que
           // ele consultasse a disponibilidade sozinho.
@@ -7043,7 +7016,11 @@ async function executarTurnoDoAgente(
             },
             raw,
           );
-          if (!res.ok) return res; // erro de ensino (payload fora da whitelist)
+          if (!res.ok) {
+            // Erro de ensino (payload fora da whitelist): nobody was called.
+            passouParaAEquipe = false;
+            return res;
+          }
           return { ok: true, status: res.status, message: res.message };
         } catch (err) {
           noteRunError(err instanceof Error ? err : new Error(String(err)));
@@ -7180,12 +7157,7 @@ async function executarTurnoDoAgente(
   // `AGENT_TOOL_DEFS` já carrega a descrição ligada. A lógica mora em
   // `aplicaAChaveDeAssuntoJuridico` para o teste do turno exercitá-la fora do
   // turno (tests/unit/chave-juridico-so-troca-a-descricao.test.ts).
-  //
-  // #5191 — o MESMO ponto troca o trecho do aviso: com casos ligados, o texto
-  // vira "não escreva o aviso, chame a ferramenta" (quem avisa é o sistema).
-  // Sem a troca, o modelo continua lendo a instrução contrária ao gate.
-  const casosLigados = agentConfig !== null && agentConfig.casesEnabled;
-  aplicaAChaveDeAssuntoJuridico(rawTools, agentConfig?.handoffLegalEnabled, casosLigados);
+  aplicaAChaveDeAssuntoJuridico(rawTools, agentConfig?.handoffLegalEnabled);
 
   // Spec 15: snapshot mínimo do contexto disponível pro humano que for atender o
   // caso — campo de CONVENIÊNCIA pra UI, não load-bearing (nada aqui é relido pelo

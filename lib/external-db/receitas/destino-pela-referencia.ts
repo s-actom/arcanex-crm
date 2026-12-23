@@ -59,7 +59,7 @@ export type DestinoCompletado =
   | { ok: false; resposta: Record<string, unknown> };
 
 const PASSE_PARA_A_EQUIPE =
-  "Não abra o negócio por conta própria: chame crm_request_human_handoff e diga ao cliente que a equipe dará continuidade.";
+  "Não abra o negócio por conta própria: chame crm_request_human_handoff, e o sistema avisa o cliente.";
 
 /** A receita da referência (`wordpress-conteudo:4821` → `wordpress-conteudo`). */
 function receitaDaReferencia(referencia: string): string {
@@ -250,7 +250,7 @@ async function conferirItemDoFunilAMao(
           "nasce sem o item conferido. Se o cliente escolheu um item que você mostrou, chame crm_create_lead " +
           "com referencia_externa no formato <receita>:<código>, usando o código que crm_consultar_receita " +
           "devolveu — não invente. Se o negócio não é sobre um item que o cliente viu, não abra por conta " +
-          "própria: chame crm_request_human_handoff e diga ao cliente que a equipe dará continuidade.",
+          "própria: chame crm_request_human_handoff, e o sistema avisa o cliente.",
       },
     };
   }

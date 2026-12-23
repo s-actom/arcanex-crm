@@ -11,6 +11,7 @@ import {
   ferramentasNoIdioma,
 } from "@/lib/agent-engine/agent/idioma-do-turno";
 import { AGENT_TOOL_DEFS, aplicaAChaveDeAssuntoJuridico } from "@/lib/agent-engine/agent/inbound-turn";
+import { CAMPO_AINDA_FALTA_RESPONDER } from "@/lib/agent-engine/agent/turno-mudo";
 import { descreverMateriais } from "@/lib/agent-engine/agent/materiais-da-empresa";
 import { FERRAMENTA_EXTERNA } from "@/lib/mcp/servidor-externo/leitura-remota";
 import { loadPlaybook } from "@/lib/agent-engine/agent/playbook";
@@ -101,16 +102,11 @@ describe("tool descriptions built at run time, in pt-PT", () => {
     ferramentasNoIdioma({ [name]: tool({ description, inputSchema: z.object({}) }) }, "pt-PT")[name]!
       .description as string;
 
-  it.each([
-    [true, false],
-    [true, true],
-    [false, false],
-    [false, true],
-  ])("handoff description, legal=%s cases=%s", (legal, cases) => {
+  it.each([true, false])("handoff description, legal=%s", (legal) => {
     const tools: Record<string, unknown> = {
       request_human_handoff: tool({ description: "x", inputSchema: z.object({}) }),
     };
-    aplicaAChaveDeAssuntoJuridico(tools, legal, cases);
+    aplicaAChaveDeAssuntoJuridico(tools, legal);
     const source = (tools.request_human_handoff as { description: string }).description;
     const got = inPtPt("request_human_handoff", source);
     expect(got).toContain("ATENDENTE HUMANO");
@@ -130,6 +126,37 @@ describe("tool descriptions built at run time, in pt-PT", () => {
       if (materials.length) expect(got).toContain("- m1 — Tabela");
     },
   );
+});
+
+describe("who tells the customer that a person will answer", () => {
+  const field = (idioma: (typeof IDIOMAS)[number]) => {
+    const send = { ...AGENT_TOOL_DEFS.send_message, inputSchema: AGENT_TOOL_DEFS.send_message.inputSchema.extend(CAMPO_AINDA_FALTA_RESPONDER) };
+    return asSchema(ferramentasNoIdioma({ send_message: tool(send) }, idioma).send_message!.inputSchema);
+  };
+
+  it.each([...IDIOMAS])("%s: the system does, in the tool, in the send field and in the platform layer", async (idioma) => {
+    const handoff = ferramentasNoIdioma({ request_human_handoff: tool(AGENT_TOOL_DEFS.request_human_handoff) }, idioma).request_human_handoff!;
+    const json = (await field(idioma).jsonSchema) as { required: string[]; properties: Record<string, { description: string }> };
+    const send = json.properties.ainda_falta_responder!.description;
+    expect(handoff.description).toContain("o sistema avisa o lead");
+    expect(handoff.description).toMatch(/NÃO escreva o aviso/);
+    expect(send).toContain("não mande mensagem: chame a ferramenta, e o sistema avisa o cliente");
+    expect(await systemFor(idioma)).toContain("não anuncie a passagem: chame\n  `request_human_handoff`");
+    expect(json.required).toContain("ainda_falta_responder");
+    if (idioma === "pt-PT") expect(send).not.toMatch(BRAZILIAN);
+  });
+
+  it("no text the model reads asks it to tell the customer itself", () => {
+    const files = [
+      "lib/agent-engine/agent/inbound-turn.ts",
+      "lib/agent-engine/agent/turno-mudo.ts",
+      "lib/external-db/receitas/destino-do-interesse.ts",
+      "lib/external-db/receitas/destino-pela-referencia.ts",
+      "lib/external-db/receitas/item-da-referencia.ts",
+    ];
+    for (const file of files)
+      expect(readFileSync(file, "utf8"), file).not.toMatch(/AVISE O LEAD ANTES|diga " \+\s*"ao cliente que a equipe|diga ao cliente que a equipe/);
+  });
 });
 
 describe("text written by third parties", () => {

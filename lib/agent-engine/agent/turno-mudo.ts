@@ -99,9 +99,10 @@ export const CAMPO_AINDA_FALTA_RESPONDER = {
       'Depois desta mensagem, o cliente ainda fica à espera de resposta? ' +
         '"nao": a mensagem responde a tudo o que ele pediu. ' +
         '"pergunto_ao_cliente": agora é ele que tem de responder, escolher ou confirmar. ' +
-        '"eu_neste_turno": você só avisa que vai verificar, ou pede que ele espere; mande a resposta neste mesmo turno. ' +
-        '"uma_pessoa": a mensagem diz que alguém da equipe vai ver, responder ou assumir; ' +
-        'chame antes a ferramenta que chama essa pessoa, senão a mensagem não sai.',
+        '"eu_neste_turno": você só avisa que vai verificar, ou pede que ele espere; mande a resposta neste mesmo turno ' +
+        'e, se não a tiver, passe a conversa para a equipe. ' +
+        '"uma_pessoa": a mensagem diz que alguém da equipe vai ver ou responder; só sai com um caso já aberto. ' +
+        'Para passar a conversa a uma pessoa não mande mensagem: chame a ferramenta, e o sistema avisa o cliente.',
     ),
 };
 export type AindaFaltaResponder = 'nao' | 'pergunto_ao_cliente' | 'eu_neste_turno' | 'uma_pessoa' | 'por_dizer';

@@ -1619,6 +1619,8 @@ describe("passagem para a equipe (casos desligados)", () => {
     });
     expect(erro?.message).toBe(FALHA);
     expect(corpos).toContain(PROMESSA);
+    // Nobody was called: the stored message does not count as an answer.
+    expect(marcas[corpos.indexOf(PROMESSA)]).toBe("so_espera");
   });
 
   it("sem fala do modelo, o sistema avisa; com fala, não repete", async () => {
@@ -2115,6 +2117,44 @@ describe("how a reply turn leaves the customer", () => {
     expect(await passagens()).toHaveLength(1);
     // Only the notice of the handover.
     expect(ordens).toEqual([0]);
+  });
+
+  // Measured with real models: the stronger one calls the person and then says so, the weaker one says
+  // so and then calls. Either way the customer is told once, and so is the team.
+  const VOU_CHAMAR = "Vou chamar alguém da equipe para falar com você.";
+  it.each([
+    ["called, then said", false, () => [PASSAR, declara(VOU_CHAMAR, "uma_pessoa"), texto("ok")]],
+    ["said, then called", false, () => [declara(VOU_CHAMAR, "eu_neste_turno"), PASSAR, texto("ok")]],
+    ["said in words nobody listed, then called", false, () => [declara(NINGUEM_LE, "eu_neste_turno"), PASSAR, texto("ok")]],
+    ["said, refused, and nothing else", false, () => [declara(VOU_CHAMAR, "uma_pessoa"), texto("ok"), texto("ok")]],
+    ["called, then said", true, () => [PASSAR, declara(VOU_CHAMAR, "uma_pessoa"), texto("ok")]],
+    ["said, then called", true, () => [declara(VOU_CHAMAR, "eu_neste_turno"), PASSAR, texto("ok")]],
+    ["said in words nobody listed, then called", true, () => [declara(NINGUEM_LE, "eu_neste_turno"), PASSAR, texto("ok")]],
+    ["said, refused, and nothing else", true, () => [declara(VOU_CHAMAR, "uma_pessoa"), texto("ok"), texto("ok")]],
+  ] as const)("%s (cases %s): the customer is told once, and the team once", async (_ordem, comCasos, passos) => {
+    const { erro } = await responder({ comCasos, passos: [...passos()] });
+    expect(erro).toBeNull();
+    expect(corpos).toHaveLength(1);
+    expect(await passou(comCasos ? CONV_COM_CASOS : CONV)).toBe(true);
+    expect(await passagens()).toHaveLength(1);
+  });
+
+  it("\"I will check\" with the case already open is what the case is for: nothing more is asked", async () => {
+    const abrir = chamar("open_human_case", { title: "Pedido", summary: "quer o plano anual", blocker: "precisa de aprovação", kind: "duvida" });
+    await responder({ comCasos: true, passos: [abrir, declara("Vou verificar e volto com uma resposta.", "eu_neste_turno"), texto("ok")] });
+    expect(corpos).toEqual(["Vou verificar e volto com uma resposta."]);
+    expect(JSON.stringify(ultimaFita)).not.toContain("só pediu ao cliente que esperasse");
+    expect((await casos()).map((c) => c.status)).toEqual(["awaiting_human"]);
+    expect(await passagens()).toHaveLength(0);
+  });
+
+  it("said after a call that was refused: nobody was called, so somebody is", async () => {
+    const recusada = chamar("request_human_handoff", { campo_que_nao_existe: "x" });
+    await responder({ passos: [recusada, declara(VOU_CHAMAR, "uma_pessoa"), texto("ok"), texto("ok")] });
+    expect(resultados()).toContain("handoff_promise_without_handoff");
+    expect(corpos).not.toContain(VOU_CHAMAR);
+    expect(await passou(CONV)).toBe(true);
+    expect(await passagens()).toHaveLength(1);
   });
 
   // No list has these. What the model says about its own message decides, and if it does not say, a
