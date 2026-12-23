@@ -7,6 +7,20 @@ import { requireRole } from "@/lib/auth/require-role";
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+// `requireSupportWrite` loads the signed-in user, whose memberships are read with the
+// service role: here that user has no platform row and no membership row.
+vi.mock("@/lib/supabase/admin", () => {
+  const query: unknown = new Proxy(() => query, {
+    get: (_target, method) => {
+      if (method === "maybeSingle") return async () => ({ data: null, error: null });
+      if (method === "then") {
+        return (resolve: (result: unknown) => void) => resolve({ data: [], error: null });
+      }
+      return () => query;
+    },
+  });
+  return { createAdminClient: () => ({ from: () => query }) };
+});
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 
 import {

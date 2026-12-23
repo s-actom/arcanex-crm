@@ -78,8 +78,9 @@ const insertAdmin = (s: Session) =>
     `insert into public.user_organizations (user_id, organization_id, role, accepted_at)
        values ('${OUTSIDER}', '${GOV_ORG}', 'admin', now());`,
   );
+// A bucket members still read: `ai-policy` is closed to sessions altogether.
 const storageObjects = (s: Session) =>
-  Number(as(s, `select count(*) from storage.objects where bucket_id = 'ai-policy';`));
+  Number(as(s, `select count(*) from storage.objects where bucket_id = 'skill-assets';`));
 const role = (s: Session) => as(s, `select coalesce(public.fn_user_role_in_org('${GOV_ORG}'), 'null');`);
 const memberRole = (s: Session) =>
   as(s, `select coalesce(public.fn_member_role_in_org('${GOV_ADMIN}', '${GOV_ORG}'), 'null');`);
@@ -129,7 +130,7 @@ beforeAll(() => {
     alter table storage.objects enable row level security;
     grant usage on schema storage to authenticated;
     grant select, insert, update, delete on storage.objects to authenticated;
-    insert into storage.objects (bucket_id, name) values ('ai-policy', '${GOV_ORG}/policy.pdf');
+    insert into storage.objects (bucket_id, name) values ('skill-assets', '${GOV_ORG}/policy.pdf');
     -- Only for the Storage stub: its row security is enabled here, after the install.
     do $$ begin
       if to_regprocedure('public.fn_apply_mfa_session_locks()') is not null then
