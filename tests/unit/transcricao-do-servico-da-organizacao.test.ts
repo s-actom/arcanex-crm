@@ -31,6 +31,9 @@ import {
   decidirTranscricao,
 } from "@/lib/messaging/media/escada-de-transcricao";
 
+// OpenAI serves `whisper-1` until 2027-02-26; from then on the replacement is asked for. The day is fixed.
+vi.setSystemTime(new Date("2026-12-23T12:00:00Z"));
+
 /**
  * A escada lê os knobs pela régua `env` (`lib/env.ts`), nunca por
  * `process.env` (#855/#964) — `vi.stubEnv` não alcança esse caminho.
@@ -215,10 +218,10 @@ describe("#4713 — controles: o que já funcionava continua no mesmo lugar", ()
 
     expect(decisao.origem).toBe("servico_da_instalacao");
     expect(decisao.recusas).toEqual([]);
-    expect(decisao.anuncio).toEqual({ provider: "openai", modelId: "gpt-transcribe" });
+    expect(decisao.anuncio).toEqual({ provider: "openai", modelId: "whisper-1" });
     await decisao.transcriber!.transcribe(Buffer.from("ogg"), "audio/ogg");
     expect(new URL(ultimaChamada().url).host).toBe("api.openai.com");
-    expect((ultimaChamada().init.body as FormData).get("languages[]")).toBe("pt");
+    expect((ultimaChamada().init.body as FormData).get("language")).toBe("pt");
   });
 
   it("(e) o ElevenLabs (Scribe) continua sendo o degrau 0 — inclusive contra o serviço novo", async () => {

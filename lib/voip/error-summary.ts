@@ -13,8 +13,9 @@ export function codeOnly(value: unknown): string | null {
   return /^[\w.[\]-]{1,80}$/.test(text) && !PHONE.test(text) ? text : null;
 }
 
-/** Two failures come with words instead of a code: the network under `fetch`, and the opening of a WebSocket. */
-const codeInWords = (message: unknown) => String(message).match(/fetch failed|timed out/)?.[0].replace(" ", "_");
+/** Some failures come with words instead of a code: the network under `fetch`, and the opening of a WebSocket. */
+const codeInWords = (message: unknown) =>
+  String(message).match(/fetch failed|timed out|(?<=^Unexpected server response: )\d{3}$/)?.[0].replace(" ", "_");
 
 export function errorSummary(error: unknown): string {
   const e = (error ?? {}) as Record<string, unknown> & { cause?: { code?: unknown } | null };

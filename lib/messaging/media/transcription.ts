@@ -96,16 +96,25 @@ export class TranscriptionTooLargeError extends Error {
 }
 
 const DEFAULT_BASE = "https://api.openai.com";
-const DEFAULT_MODEL = "gpt-transcribe";
-/** A compatible service at another address keeps receiving the name it always got. */
-const DEFAULT_MODEL_FORA_DA_OPENAI = "whisper-1";
+/**
+ * The rule of the calls (`transcricaoDaChamada`): OpenAI keeps `whisper-1` until the day it is switched
+ * off, then gets the official replacement (`modeloEmVigor`). Not before: `gpt-transcribe` uses the same
+ * key and endpoint, but OpenAI's free tier does not serve it, and an update may not stop a transcription
+ * that works. A compatible service at another address keeps receiving the name it always got.
+ * Source: https://developers.openai.com/api/docs/models/gpt-transcribe (read 2026-12-23).
+ */
+const DEFAULT_MODEL = "whisper-1";
 
 const naOpenAi = (baseUrl: string | undefined) =>
   ["", DEFAULT_BASE].includes((baseUrl ?? "").trim().replace(/\/+$/, "").replace(/\/v1$/, ""));
 
+/** Shutdown notices already written: the default has one, and a line per voice note would bury the rest. */
+const fimAvisado = new Set<string>();
+
 /**
  * O modelo que transcreve de verdade: o de `TRANSCRIPTION_MODEL` quando a
- * instalação o define, senão o padrão. Uma função só para o worker (que
+ * instalação o define, senão `whisper-1`; na OpenAI, a partir do dia em que um
+ * modelo é desligado, o substituto dele. Uma função só para o worker (que
  * transcreve) e a tela de Provedores (que ANUNCIA o modelo) — duas leituras
  * separadas fariam a tela dizer `whisper-1` com outro modelo em uso.
  *
@@ -113,7 +122,7 @@ const naOpenAi = (baseUrl: string | undefined) =>
  * modelo do `.env` foi escrito para OUTRO serviço (o exemplo do `.env.example`
  * é `whisper-large-v3`, do Groq), e a chamada vai à OpenAI com a chave da
  * organização: pedir esse modelo lá quebraria no update uma transcrição que
- * funciona. Nesse caso vale o padrão da OpenAI.
+ * funciona com `whisper-1`. Nesse caso vale `whisper-1`, como antes.
  */
 export function modeloDeTranscricaoEmVigor(doAmbiente: {
   model: string | undefined;
@@ -122,9 +131,9 @@ export function modeloDeTranscricaoEmVigor(doAmbiente: {
 }): string {
   const m = (doAmbiente.model ?? "").trim();
   const semChaveDoServico = (doAmbiente.apiKey ?? "").trim() === "";
-  if (semChaveDoServico) return m === "" || (doAmbiente.baseUrl ?? "").trim() !== "" ? DEFAULT_MODEL : m;
-  if (m !== "") return m;
-  return naOpenAi(doAmbiente.baseUrl) ? DEFAULT_MODEL : DEFAULT_MODEL_FORA_DA_OPENAI;
+  const modeloDeOutroServico = (doAmbiente.baseUrl ?? "").trim() !== "" && semChaveDoServico;
+  const modelo = m === "" || modeloDeOutroServico ? DEFAULT_MODEL : m;
+  return semChaveDoServico || naOpenAi(doAmbiente.baseUrl) ? modeloEmVigor(modelo) : modelo;
 }
 
 /**
@@ -213,7 +222,7 @@ export function apiTranscriptionProvider(
   const rawBase = (creds.baseUrl ?? DEFAULT_BASE).trim().replace(/\/+$/, "");
   const base = rawBase.replace(/\/v1$/, "");
   const oficial = naOpenAi(creds.baseUrl);
-  const configurado = creds.model ?? (oficial ? DEFAULT_MODEL : DEFAULT_MODEL_FORA_DA_OPENAI);
+  const configurado = creds.model ?? DEFAULT_MODEL;
   const transcrever = async (audio: Buffer, mime: string) => {
     if (creds.maxAudioBytes !== undefined && audio.byteLength > creds.maxAudioBytes) {
       throw new TranscriptionTooLargeError(creds.maxAudioBytes);
@@ -221,14 +230,18 @@ export function apiTranscriptionProvider(
     // Decided per call: a worker that has been up since before the date must switch too.
     const model = oficial ? modeloEmVigor(configurado) : configurado;
     const fim = oficial ? fimAnunciado(configurado) : null;
-    if (model !== configurado) {
-      logger.warn("transcription model was shut down by the provider, using its replacement", {
-        configured: configurado,
-        used: model,
-        shutdown: fim,
-      });
-    } else if (fim) {
-      logger.warn("transcription model has an announced shutdown date", { model, shutdown: fim });
+    const aviso = `${configurado} ${model}`;
+    if (fim && !fimAvisado.has(aviso)) {
+      fimAvisado.add(aviso);
+      if (model !== configurado) {
+        logger.warn("transcription model was shut down by the provider, using its replacement", {
+          configured: configurado,
+          used: model,
+          shutdown: fim,
+        });
+      } else {
+        logger.warn("transcription model has an announced shutdown date", { model, shutdown: fim });
+      }
     }
     const form = new FormData();
     form.append("model", model);

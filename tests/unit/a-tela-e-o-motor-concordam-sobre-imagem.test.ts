@@ -10,6 +10,9 @@ import {
   type DecisaoDeTranscricao,
 } from "@/lib/messaging/media/escada-de-transcricao";
 
+// OpenAI serves `whisper-1` until 2027-02-26; from then on the replacement is asked for. The day is fixed.
+vi.setSystemTime(new Date("2026-12-23T12:00:00Z"));
+
 /**
  * A TELA E O MOTOR RESPONDEM A MESMA COISA SOBRE "ESTE MODELO ENXERGA IMAGEM?".
  *
@@ -168,7 +171,7 @@ describe("a tela e o motor concordam sobre quem OUVE o áudio", () => {
     const escada = await comChaveOpenai();
     expect(escada.origem).toBe("padrao_openai_compativel");
     const d = tela(escada);
-    expect(d.modelId).toBe("gpt-transcribe");
+    expect(d.modelId).toBe("whisper-1");
     expect(d.modelId).toBe(escada.anuncio.modelId);
   });
 
@@ -243,7 +246,7 @@ describe("ponto FIXO anuncia o que ele mesmo usa", () => {
       padraoDaOrganizacao: { provider: "anthropic", defaultModel: "claude-sonnet-5" },
       transcricao: await comChaveOpenai(),
     });
-    expect(d.modelId).toBe("gpt-transcribe");
+    expect(d.modelId).toBe("whisper-1");
     expect(d.modelId, "a escolha do painel entrou no ponto fixo").not.toBe("gpt-5.6-sol");
   });
 

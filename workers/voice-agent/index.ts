@@ -74,7 +74,7 @@ import { publicarLigacaoPerdida } from "@/lib/voip/evento-de-ligacao-perdida";
 import { destinoProprio } from "./destino-da-voz";
 import { playAndHangUp, segurarLinha } from "./linha-viva";
 import { linhaDaLigacao } from "./uso-da-sessao";
-import { errorSummary } from "./error-summary";
+import { errorSummary } from "@/lib/voip/error-summary";
 import {
   failurePhrase,
   handOverFailedCall,
