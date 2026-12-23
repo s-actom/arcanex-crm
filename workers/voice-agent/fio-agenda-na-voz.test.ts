@@ -451,7 +451,8 @@ describe("(g) sem o sim da pessoa, nada é gravado", () => {
 });
 
 // The call has no tool to bring a person or to open a case: whoever hears "someone will check" waits
-// for a call that nobody was asked to make.
+// for a call that nobody was asked to make. What the diary says when the shared tools refuse is in
+// `diary-refusals.test.ts`.
 describe("(i) no promise that nobody was asked to keep", () => {
   const PROMISE = /diga que vai|aguardar um instante|algu[ée]m da equipe confirma/i;
 

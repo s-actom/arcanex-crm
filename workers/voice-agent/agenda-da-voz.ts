@@ -29,6 +29,7 @@
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { MOTIVOS_DO_SERVICO } from "@/lib/agenda/servicos/motivos";
 import { auditMcpToolCall } from "@/lib/mcp/audit";
 import type { McpContext } from "@/lib/mcp/types";
 import {
@@ -167,6 +168,54 @@ function listaDe<T>(valor: unknown): T[] {
   return Array.isArray(valor) ? (valor as T[]) : [];
 }
 
+// ─── why the diary did not answer ────────────────────────────────────────────
+
+const OUTRO_SISTEMA = "Esse atendimento é marcado em outro sistema, e por esta ligação eu não consigo ver nem marcar horário.";
+const DESATIVADO = "Esse atendimento não está sendo agendado no momento.";
+const SEM_RESPONSAVEL = "Esse atendimento ainda não tem responsável definido, então não sei dizer se há vaga.";
+const SEM_CONFIGURACAO = "A agenda desse atendimento não está configurada, então não sei dizer se há vaga.";
+const COMPROMISSOS_FORA_DO_AR = "Não consegui consultar os seus compromissos agora.";
+
+/**
+ * The `motivo` of the shared tools, in words for a call. Their `mensagem` never leaves this file: it is
+ * written for the written conversation, where the model can call the team and has other tools. A reason
+ * that is not here says only that it did not work.
+ */
+const FALA_DO_MOTIVO: ReadonlyMap<string, string> = new Map([
+  ["tipo_desconhecido", "Não encontrei esse atendimento na agenda. Qual atendimento você quer?"],
+  ["tipo_desativado", DESATIVADO],
+  ["agenda_tipo_desativado", DESATIVADO],
+  ["tipo_de_sistema_externo", OUTRO_SISTEMA],
+  ["agenda_tipo_de_sistema_externo", OUTRO_SISTEMA],
+  ["amigo_context_required", OUTRO_SISTEMA],
+  ["feegow_context_required", OUTRO_SISTEMA],
+  ["agenda_amigo_context_required", OUTRO_SISTEMA],
+  ["sem_responsavel", SEM_RESPONSAVEL],
+  ["agenda_sem_responsavel", SEM_RESPONSAVEL],
+  ["jornada_mal_configurada", SEM_CONFIGURACAO],
+  ["agenda_disponibilidade_invalida", SEM_CONFIGURACAO],
+  ["agenda_autoridade_externa", "Esse compromisso é cuidado em outro sistema, e por esta ligação eu não consigo mudar nada nele."],
+  [
+    "agenda_amigo_unconfirmed",
+    "O outro sistema não confirmou, então não sei dizer se o horário ficou marcado. Para não marcar duas vezes, não posso tentar de novo nesta ligação.",
+  ],
+]);
+
+/** Why there are no hours, when it is not for lack of room. `null`: the diary answered. */
+function porQueSemHorarios(payload: PayloadDeHorarios): string | null {
+  const motivo = textoDe(payload.motivo);
+  if (motivo === "data_no_passado") {
+    const proxima = textoDe(payload.proxima_ocorrencia);
+    return proxima === ""
+      ? "Esse dia já passou. Qual é a data certa, com o ano?"
+      : `Esse dia já passou. A próxima vez que ele chega é em ${proxima}: é essa data que você quer?`;
+  }
+  if (motivo !== "") {
+    return FALA_DO_MOTIVO.get(motivo) ?? "Não consegui consultar a agenda agora, então não sei dizer se há vaga.";
+  }
+  return payload.publicou_horarios === false ? "O atendente ainda não publicou os horários dele." : null;
+}
+
 // ─── tipos que as tools publicam ─────────────────────────────────────────────
 
 interface TipoFalado {
@@ -192,7 +241,7 @@ interface CompromissoFalado {
 interface PayloadDeHorarios {
   horarios?: HorarioFalado[];
   motivo?: string;
-  mensagem?: string;
+  proxima_ocorrencia?: string;
   publicou_horarios?: boolean;
 }
 
@@ -273,11 +322,13 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
     return ` Tenho ${juntarFalado(opcoes)}.`;
   }
 
-  async function compromissosFuturos(): Promise<CompromissoFalado[]> {
+  /** `null`: the list could not be read, which is not the same as having none. */
+  async function compromissosFuturos(): Promise<CompromissoFalado[] | null> {
     const r = (await crmListAppointments.handler(
       { limite: 20 },
       contextoDaTool(),
-    )) as { compromissos?: CompromissoFalado[]; mensagem?: string };
+    )) as { compromissos?: CompromissoFalado[]; motivo?: string };
+    if (textoDe(r.motivo) !== "") return null;
     const agora = Date.now();
     return listaDe<CompromissoFalado>(r.compromissos)
       .filter((c) => {
@@ -292,15 +343,11 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
     async listarTipos() {
       const r = (await crmListEventTypes.handler({}, contextoDaTool())) as {
         tipos?: TipoFalado[];
-        mensagem?: string;
+        motivo?: string;
       };
+      if (textoDe(r.motivo) !== "") return "Não consegui consultar os atendimentos agora.";
       const lista = listaDe<TipoFalado>(r.tipos);
-      if (lista.length === 0) {
-        return duasFrases(
-          textoDe(r.mensagem) ||
-            "Não encontrei os atendimentos cadastrados nesta empresa.",
-        );
-      }
+      if (lista.length === 0) return "Não encontrei os atendimentos cadastrados nesta empresa.";
       const falados = lista
         .slice(0, OPCOES_FALADAS)
         .map((t) =>
@@ -315,16 +362,10 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
       const tipo = textoDe(args.tipo);
       if (tipo === "") return "Preciso saber qual atendimento você quer antes de olhar a agenda.";
       const payload = await horariosLivresDoPeriodo(tipo, args);
+      const porque = porQueSemHorarios(payload);
+      if (porque !== null) return porque;
       const horarios = listaDe<HorarioFalado>(payload.horarios);
-      if (horarios.length === 0) {
-        if (payload.publicou_horarios === false) {
-          return "O atendente ainda não publicou os horários dele.";
-        }
-        return duasFrases(
-          textoDe(payload.mensagem) ||
-            "Não achei horário livre nesse período. Quer que eu olhe outro dia?",
-        );
-      }
+      if (horarios.length === 0) return "Não achei horário livre nesse período. Quer que eu olhe outro dia?";
       const falados = horarios.slice(0, OPCOES_FALADAS).map((h) => falarQuando(h.quando));
       return duasFrases(`Tenho ${juntarFalado(falados)}. Qual serve para você?`);
     },
@@ -333,15 +374,12 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
       const r = (await crmListAppointments.handler(
         { limite: 20, ...(args.dia ? { dia: args.dia } : {}) },
         contextoDaTool(),
-      )) as { compromissos?: CompromissoFalado[]; mensagem?: string };
+      )) as { compromissos?: CompromissoFalado[]; motivo?: string };
+      if (textoDe(r.motivo) !== "") return COMPROMISSOS_FORA_DO_AR;
       const lista = listaDe<CompromissoFalado>(r.compromissos).filter(
         (c) => c.situacao !== "cancelled",
       );
-      if (lista.length === 0) {
-        return duasFrases(
-          textoDe(r.mensagem) || "Não encontrei nenhum compromisso marcado no seu nome.",
-        );
-      }
+      if (lista.length === 0) return "Não encontrei nenhum compromisso marcado no seu nome.";
       const primeiro = lista[0]!;
       const nome = primeiro.titulo || primeiro.tipo?.nome || "um compromisso";
       if (lista.length === 1) {
@@ -367,6 +405,7 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
 
       if (args.remarcar === true) {
         const futuros = await compromissosFuturos();
+        if (futuros === null) return { recusa: COMPROMISSOS_FORA_DO_AR };
         const atual = futuros[0];
         if (!atual) {
           return { recusa: "Não encontrei compromisso marcado no seu nome. Quer marcar um novo?" };
@@ -387,6 +426,8 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
           };
         }
         const payload = await horariosLivresDoPeriodo(tipoDoCompromisso, args);
+        const porque = porQueSemHorarios(payload);
+        if (porque !== null) return { recusa: porque };
         const horarios = listaDe<HorarioFalado>(payload.horarios);
         const escolhido = horarios.find((h) => horaDoQuando(h.quando) === hora);
         if (!escolhido) {
@@ -415,6 +456,8 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
         return { recusa: "Preciso saber qual atendimento você quer marcar." };
       }
       const payload = await horariosLivresDoPeriodo(tipo, args);
+      const porque = porQueSemHorarios(payload);
+      if (porque !== null) return { recusa: porque };
       const horarios = listaDe<HorarioFalado>(payload.horarios);
       const escolhido = horarios.find((h) => horaDoQuando(h.quando) === hora);
       if (!escolhido) {
@@ -453,7 +496,6 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
           marcado?: boolean;
           compromisso?: { quando?: string; title?: string };
           aguarda_confirmacao?: boolean;
-          mensagem?: string;
           motivo?: string;
         };
         const quando = textoDe(r.compromisso?.quando);
@@ -475,7 +517,6 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
       const r = (await escritaAuditada(crmRescheduleAppointment, lido.data, "remarcado")) as {
         remarcado?: boolean;
         compromisso?: { quando?: string };
-        mensagem?: string;
         motivo?: string;
       };
       const quando = textoDe(r.compromisso?.quando);
@@ -522,32 +563,37 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
   }
 
   /**
-   * Recusa de ESCRITA: a mensagem do handler já é a face do cliente, mas em voz
-   * ela vem com instrução de modelo ("chame `crm_find_free_slots`"). Quando o
-   * motivo é choque de horário, a fala certa é oferecer alternativas — nunca
-   * repetir o horário que acabou de ser recusado.
+   * Recusa de ESCRITA: a mensagem do handler vem com instrução de modelo
+   * ("chame `crm_find_free_slots`") e manda chamar a equipe, por isso não é
+   * falada (ver `FALA_DO_MOTIVO`). Quando o motivo é choque de horário, a fala
+   * certa é oferecer alternativas — nunca repetir o horário que acabou de ser
+   * recusado.
    */
   async function recusaDeEscrita(
-    r: { mensagem?: string; motivo?: string },
+    r: { motivo?: string },
     args: Record<string, unknown>,
     operacao: PreparoDaVoz["operacao"],
   ): Promise<string> {
     const motivo = textoDe(r.motivo);
     const choqueDeHorario =
-      motivo === "agenda_horario_indisponivel" || motivo === "agenda_fora_da_jornada";
+      motivo === "agenda_horario_indisponivel" ||
+      motivo === "agenda_fora_da_jornada" ||
+      Object.hasOwn(MOTIVOS_DO_SERVICO, motivo);
     if (choqueDeHorario) {
       const tipo =
         operacao === "marcar"
           ? textoDe(args.event_type_slug)
-          : (await compromissosFuturos())[0]?.tipo?.slug ?? "";
+          : (await compromissosFuturos())?.[0]?.tipo?.slug ?? "";
       if (tipo !== "") {
         const payload = await horariosLivresDoPeriodo(tipo, {});
         const alternativas = alternativasFaladas(payload);
         if (alternativas !== "") return duasFrases(`Não deu para confirmar esse horário.${alternativas}`);
       }
+      return "Não deu para confirmar esse horário. Quer que eu olhe outro dia?";
     }
-    return duasFrases(
-      textoDe(r.mensagem) || "Não consegui concluir o agendamento.",
+    return (
+      FALA_DO_MOTIVO.get(motivo) ??
+      (operacao === "marcar" ? "Não consegui concluir o agendamento." : "Não consegui concluir a remarcação.")
     );
   }
 }

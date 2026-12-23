@@ -62,9 +62,8 @@ let inseridas: Array<{ tabela: string; linha: Record<string, unknown> }>;
 let selecionadas: Array<{ tabela: string; colunas: string }>;
 /** Todo `.eq()` de leitura, por tabela — o filtro é o que decide QUAL linha volta. */
 let filtrosLidos: Array<{ tabela: string; coluna: string; valor: unknown }>;
-/** The calls going on that the database holds, whoever they belong to: the filters choose. */
+/** The calls that the database holds as connected: what any question about them gets. */
 let ligadas: Array<Record<string, unknown>>;
-let ligadasFalham: boolean;
 
 function dubleSupabase() {
   return {
@@ -112,7 +111,6 @@ function dubleSupabase() {
       cadeia.maybeSingle = async () => resposta() ?? { data: null, error: null };
       cadeia.then = (ok: (r: unknown) => unknown) => {
         if (tabela === "voice_calls" && iguais.some(([c, v]) => c === "status" && v === "connected")) {
-          if (ligadasFalham) return ok({ data: null, error: { message: "down" } });
           return ok({ data: ligadas.filter((l) => iguais.every(([c, v]) => l[c] === v)), error: null });
         }
         return ok(resposta() ?? { data: [], error: null });
@@ -167,7 +165,6 @@ beforeEach(() => {
   selecionadas = [];
   filtrosLidos = [];
   ligadas = [];
-  ligadasFalham = false;
   autorizadoComo(EU);
   // ⚠️ CONSENTIMENTO DA ORGANIZAÇÃO, e ele é PRÉ-CONDIÇÃO desde que
   // `exigirVozLigada` ganhou chamadores. Sem esta linha, `POST /voice/calls`
@@ -276,18 +273,20 @@ describe("o discador respeita quem pediu para não ser incomodado", () => {
   });
 });
 
-describe("the contact is on another call", () => {
-  const MINUTE = 60_000;
-  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
-  /** Connected for `minutes`, and written for the last time `silent` minutes ago. */
-  const call = (provider: string, minutes: number, silent: number, over: Record<string, unknown> = {}) => ({
-    organization_id: ORG, contact_id: CONTATO, status: "connected", provider,
-    handled_by: provider === "sip" ? "ai" : null,
-    answered_at: ago(minutes * MINUTE), updated_at: ago(silent * MINUTE), ...over,
+describe("a call left connected when the worker stopped in the middle of it", () => {
+  const stuck = (provider: string, handledBy: string | null) => ({
+    organization_id: ORG, contact_id: CONTATO, status: "connected", provider, handled_by: handledBy,
+    answered_at: new Date().toISOString(), updated_at: new Date().toISOString(),
   });
 
-  async function dial(idioma = "pt-BR") {
-    vi.mocked(requireRole).mockResolvedValue({ ok: true, user: { id: EU, idioma }, org: { orgId: ORG, role: "agent" } } as never);
+  // Nobody can tell it from a live one, and hanging up does not close it: refusing here would leave the
+  // whole company without a way to call the contact.
+  it.each([
+    ["with the AI", stuck("sip", "ai")],
+    ["with a person, on the telephone", stuck("sip", "human")],
+    ["with a colleague, on WhatsApp", stuck("wacalls", null)],
+  ])("%s: the contact can still be called", async (_, call) => {
+    ligadas = [call];
     respostas["channel_sessions"] = { data: { id: "canal-de-voz", wacalls_session_id: "sessao-up" }, error: null };
     respostas["contacts"] = {
       data: { id: CONTATO, phone_number: "5511900000000", name: "Fulano", is_blocked: false, is_anonymized: false },
@@ -295,49 +294,10 @@ describe("the contact is on another call", () => {
     };
     respostas["voice_calls"] = { data: { id: CHAMADA }, error: null };
     const { POST } = await import("@/app/api/v1/voice/calls/route");
-    return POST(new Request("http://x/api/v1/voice/calls", { method: "POST", body: JSON.stringify({ contactId: CONTATO }) }));
-  }
-
-  it.each([
-    ["with the AI, whose worker renews it", call("sip", 90, 0.5)],
-    ["with a colleague, for a while and without news", call("wacalls", 40, 40)],
-    ["with a colleague, on the telephone", call("sip", 40, 40, { handled_by: "human" })],
-  ])("%s: refused, and nothing goes out to the telephone", async (_, going) => {
-    ligadas = [going];
-    const res = await dial();
-    expect(res.status).toBe(409);
-    expect((await corpo(res)).error).toMatchObject({
-      code: "contact_on_call",
-      message: "Este contato já está em outra ligação. Tente de novo quando ela terminar.",
-    });
-    expect(wacalls.startCall).not.toHaveBeenCalled();
-    expect(inseridas).toEqual([]);
-  });
-
-  it("the database does not say: refused before the telephone rings", async () => {
-    ligadasFalham = true;
-    expect((await dial()).status).toBe(500);
-    expect(wacalls.startCall).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["en", "This contact is already on another call. Try again when it ends."],
-    ["pt-PT", "Este contacto já está noutra chamada. Tente de novo quando ela terminar."],
-  ])("says it in the language of whoever dials: %s", async (idioma, message) => {
-    ligadas = [call("sip", 1, 0)];
-    expect((await corpo(await dial(idioma))).error).toMatchObject({ message });
-  });
-
-  it.each([
-    ["the AI's worker stopped and nobody renews it", call("sip", 90, 6)],
-    ["a WhatsApp call whose end was never written", call("wacalls", 121, 121)],
-    ["a telephone call with a person whose end was never written", call("sip", 121, 121, { handled_by: "human" })],
-    ["it is of another company", call("sip", 1, 0, { organization_id: "outra" })],
-    ["it is with another contact", call("sip", 1, 0, { contact_id: "outro" })],
-    ["it is over", call("sip", 1, 0, { status: "ended" })],
-  ])("%s: the call goes out", async (_, going) => {
-    ligadas = [going];
-    expect((await dial()).status).toBe(201);
+    const res = await POST(
+      new Request("http://x/api/v1/voice/calls", { method: "POST", body: JSON.stringify({ contactId: CONTATO }) }),
+    );
+    expect(res.status).toBe(201);
     expect(wacalls.startCall).toHaveBeenCalledTimes(1);
   });
 });
@@ -422,11 +382,7 @@ describe("a ponte de eventos grava a ligação antes da rota — e a rota comple
     // A resposta é o que a rota SELECIONA, e o dublê devolve a fixture seja qual
     // for a lista: sem medir a lista, trocá-la por "id, status" ficava verde e o
     // painel de quem discou voltava a sumir.
-    const doPainel = selecionadas
-      .filter((x) => x.tabela === "voice_calls")
-      .map((x) => x.colunas)
-      // The question "is the contact on another call?" does not go to the panel.
-      .filter((colunas) => colunas !== "handled_by, updated_at");
+    const doPainel = selecionadas.filter((x) => x.tabela === "voice_calls").map((x) => x.colunas);
     expect(doPainel.length).toBeGreaterThan(0);
     for (const colunas of doPainel) {
       for (const c of ["id", "status", "direction", "owner_user_id", "created_by", "contact_id"]) {

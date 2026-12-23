@@ -10427,7 +10427,6 @@ export const DICIONARIO: Traducoes = {
   // Mensagens que as rotas de voz devolvem traduzidas (`traduzir(..., idioma)`).
   "Chamada de voz ligada.": { es: "Llamadas de voz activadas." },
   "Chamada de voz desligada.": { es: "Llamadas de voz desactivadas." },
-  "Este contato já está em outra ligação. Tente de novo quando ela terminar.": { es: "Este contacto ya está en otra llamada. Vuelve a intentarlo cuando termine." },
   "O número de voz está sem conexão com o WhatsApp neste momento. Aguarde alguns segundos e tente de novo; se continuar, desconecte o número e pareie de novo em Configurações › Canais.":
     {
       es: "El número de voz no tiene conexión con WhatsApp en este momento. Espera unos segundos y vuelve a intentarlo. Si el problema continúa, desconecta el número y vincúlalo de nuevo en Configuración › Canales.",
