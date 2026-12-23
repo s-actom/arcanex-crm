@@ -123,7 +123,8 @@ export async function GET(req: NextRequest, ctx: RouteContext): Promise<Response
   );
   const criado = await criarClickRef(admin, "meta_ads_click_refs", organizationId, {
     utm,
-    query_raw: { ...utm, ...cookies },
+    // Off means not recorded: the Pixel cookies identify the click as much as the IP does.
+    query_raw: registaIdentidade ? { ...utm, ...cookies } : utm,
     client_ip_address: registaIdentidade ? ipDoClienteParaInet(req.headers) : null,
     client_user_agent: registaIdentidade ? navegadorDoCliente(req.headers) : null,
   });

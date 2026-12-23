@@ -95,6 +95,20 @@ describe("GET /api/v1/anuncios/meta/[org]", () => {
     expect(estado.inserts[0]).toMatchObject({ client_ip_address: null, client_user_agent: null });
   });
 
+  it.each([
+    ["off", { id: "org-a" }, false],
+    ["on", COM_REGISTO, true],
+  ])("Pixel cookies in query_raw when recording is %s", async (_caso, organizacao, grava) => {
+    estado.organizacao = organizacao;
+
+    await chamar(`${UTM_COMPLETA}&fbc=fb.1.1700000000000.AbC123&fbp=fb.1.1700000000000.1234567890`);
+
+    const bruto = estado.inserts[0]!.query_raw as Record<string, unknown>;
+    expect("fbc" in bruto).toBe(grava);
+    expect("fbp" in bruto).toBe(grava);
+    expect(bruto.utm_source).toBe("meta");
+  });
+
   it("guarda as UTMs e manda para o WhatsApp com o ref no texto", async () => {
     const resposta = await chamar(UTM_COMPLETA);
 
