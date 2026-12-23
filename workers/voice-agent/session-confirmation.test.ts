@@ -129,6 +129,148 @@ describe("start of the call", () => {
   });
 });
 
+describe("a service whose `session.updated` leaves the instructions out", () => {
+  const silent = { type: "session.updated", session: { type: "realtime" } };
+  const notes = () => vi.mocked(console.warn).mock.calls.map(([text]) => String(text)).filter((t) => t.includes("does not show"));
+
+  it("answers our request: the call goes on, and what was said before stays mute", async () => {
+    call();
+    await provider().open();
+    const early = provider().startResponse();
+    provider().confirmWithoutShowing();
+    provider().sound(early);
+    await pass(500);
+    expect(line.heard()).toEqual(["ai"]);
+    expect(provider().sent("response.cancel")).toEqual([expect.objectContaining({ response_id: early })]);
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it("is noted once per call, by the name of the service and nothing else about it", async () => {
+    vi.stubEnv("VOICE_REALTIME_BASE_URL", "https://voice.example.com/private-path/v1");
+    vi.stubEnv("VOICE_REALTIME_API_KEY", "key-of-the-service");
+    call();
+    await provider().open();
+    provider().confirmWithoutShowing();
+    provider().confirmWithoutShowing();
+    provider().confirm({ instructions: PROVIDER_DEFAULT_INSTRUCTIONS });
+    provider().confirmWithoutShowing();
+    expect(notes()).toHaveLength(1);
+    expect(notes()[0]).toContain("voice.example.com");
+    expect(notes()[0]).not.toMatch(/key-of-the-service|private-path|model=/);
+  });
+
+  it("a service that shows them is not noted", async () => {
+    call();
+    await provider().open();
+    provider().confirm();
+    provider().emitEvent(silent);
+    expect(notes()).toEqual([]);
+  });
+
+  it("before our request it proves nothing", async () => {
+    let ready: (ids: string[]) => void = () => undefined;
+    call({ knowledgeSourceIdsPromise: new Promise((resolve) => (ready = resolve)) });
+    await provider().open();
+    provider().emitEvent(silent);
+    provider().speak();
+    ready([]);
+    await pass(500);
+    expect(provider().sent("session.update")).toHaveLength(1);
+    expect(provider().sent("response.create")).toHaveLength(0);
+    provider().speak();
+    await pass(500);
+    expect(line.heard()).toEqual([]);
+  });
+
+  it("`session.created` without them proves nothing", async () => {
+    call();
+    await provider().open({ announce: false });
+    provider().emitEvent({ type: "session.created", session: { type: "realtime" } });
+    provider().speak();
+    await pass(CONFIRMATION_DEADLINE_MS);
+    expect(provider().sent("response.create")).toHaveLength(0);
+    await endsWithNotice("unconfirmed");
+  });
+
+  it.each([
+    ["other words", PROVIDER_DEFAULT_INSTRUCTIONS],
+    ["an empty text", ""],
+    ["a null", null],
+  ])("%s is not the same as leaving them out: refused, whatever comes after", async (_, instructions) => {
+    call();
+    await provider().open();
+    provider().emitEvent({ type: "session.updated", session: { instructions } });
+    provider().emitEvent(silent);
+    provider().speak();
+    await pass(CONFIRMATION_DEADLINE_MS);
+    expect(provider().sent("response.create")).toHaveLength(0);
+    await endsWithNotice("unconfirmed");
+  });
+
+  it("in the middle of the call, one more without them loses nothing", async () => {
+    call();
+    await provider().open();
+    provider().confirm();
+    const answer = provider().startResponse();
+    provider().emitEvent(silent);
+    provider().sound(answer);
+    await pass(500);
+    expect(line.heard()).toEqual(["ai"]);
+    expect(provider().sent("session.update")).toHaveLength(1);
+    expect(provider().sent("response.cancel")).toHaveLength(0);
+  });
+
+  it("lost in the middle of the call, they are asked for again and the answer counts", async () => {
+    call();
+    await provider().open();
+    provider().confirmWithoutShowing();
+    await pass(500);
+    provider().confirm({ instructions: PROVIDER_DEFAULT_INSTRUCTIONS });
+    provider().speak();
+    provider().confirmWithoutShowing();
+    line.forget();
+    provider().speak();
+    await pass(500);
+    expect(line.heard()).toEqual(["ai"]);
+    expect(provider().sent("session.update")).toHaveLength(2);
+  });
+
+  it.each([
+    ["naming our request", true],
+    ["without naming it", false],
+  ])("a refusal after it, %s, takes the confirmation back", async (_, naming) => {
+    call();
+    await provider().open();
+    provider().answers = false;
+    provider().emitEvent(silent); // the service kept its own instructions
+    const early = provider().startResponse();
+    provider().refuse({ naming });
+    provider().sound(early);
+    provider().speak();
+    await pass(500);
+    expect(line.heard()).toEqual([]);
+    const [first, second] = provider().sent("session.update").map((m) => (m.session as { audio: { input: object } }).audio.input);
+    expect(first).toHaveProperty("transcription");
+    expect(second).not.toHaveProperty("transcription");
+
+    provider().answers = true;
+    provider().confirmWithoutShowing();
+    await pass(500);
+    expect(line.heard()).toEqual(["ai"]);
+  });
+
+  it("refused twice after it: the notice, and nothing else", async () => {
+    call();
+    await provider().open();
+    provider().answers = false;
+    provider().emitEvent(silent);
+    provider().refuse();
+    provider().refuse();
+    provider().speak();
+    await endsWithNotice("refused");
+  });
+});
+
 describe("what the provider says before the confirmation", () => {
   it("is cancelled by id and never heard, nor acted upon", async () => {
     const executar = vi.fn(async () => "ok");

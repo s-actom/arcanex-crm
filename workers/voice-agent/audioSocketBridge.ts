@@ -378,6 +378,9 @@ export class AudioSocketCallBridge {
   /** An `error` without `event_id` may be the answer to a `response.cancel` of ours. */
   private cancelSent = false;
   private failure: VoiceFailure | null = null;
+  /** The host of the voice service, for the log. The address may say more than it should. */
+  private readonly service: string;
+  private silenceNoted = false;
 
   /**
    * O QUE FOI PREPARADO NESTA LIGAÇÃO (#4221), por código opaco.
@@ -490,6 +493,7 @@ export class AudioSocketCallBridge {
       apiKey: ctx.apiKey || process.env.OPENAI_API_KEY!,
     });
     this.realtimeModel = sessao.modelo;
+    this.service = new URL(sessao.url).host;
     const limite = limiteDeSilencioMs(process.env.VOICE_SILENCE_SECONDS);
     this.vigia = limite === null ? null : new VigiaDoSilencio(limite);
     this.responseOwed = ctx.falaPrimeiro === true;
@@ -906,10 +910,16 @@ export class AudioSocketCallBridge {
   }
 
   /** The provider says which configuration is in force. */
-  private configurationShown(type: string, session: unknown) {
+  private configurationShown(type: "session.created" | "session.updated", session: unknown) {
     const wasConfirmed = this.gate.confirmed;
-    this.hold(this.gate.shown(session));
+    this.hold(this.gate.shown(type, session));
     if (this.gate.confirmed) {
+      if (!this.gate.proven && !this.silenceNoted) {
+        this.silenceNoted = true;
+        console.warn(
+          `[realtime] call=${this.ctx.callId} ${this.service} does not show the instructions in session.updated: taken as the confirmation`,
+        );
+      }
       if (!wasConfirmed) {
         console.info(
           `[realtime] call=${this.ctx.callId} company instructions confirmed in ${Date.now() - this.request.sentAt} ms`,
@@ -926,11 +936,12 @@ export class AudioSocketCallBridge {
 
   /** Closes the way to the customer: cuts what is being said and starts the deadline again. */
   private hold(responses: string[]) {
+    const answering = this.responseAsked || this.respostaEmAndamento || this.outboundQueue.length > 0;
     for (const id of responses) this.cancelResponse(id === "" ? undefined : id);
     if (this.gate.open || !this.realtimeReady) return;
     this.realtimeReady = false;
     // The customer was being answered: the AI resumes when it is confirmed again.
-    if (this.responseAsked || this.respostaEmAndamento || this.outboundQueue.length > 0) this.responseOwed = true;
+    if (answering) this.responseOwed = true;
     this.outboundQueue = Buffer.alloc(0);
     this.pessoaFalando = false;
     this.startConfirmationDeadline();
@@ -985,10 +996,10 @@ export class AudioSocketCallBridge {
    * that is sent is the configuration and cancellations, so an unnamed error is about one of them.
    * Taking it for a refusal costs one more request; only the second one would end the call, and there
    * a cancellation leaves the decision to the deadline. Once ours are shown in force, a refusal of a
-   * repeated request changes nothing.
+   * repeated request changes nothing. With a service that does not show them, it still does.
    */
   private isRefusalOfTheSession(eventId: unknown): boolean {
-    if (this.request.id === "" || this.gate.confirmed) return false;
+    if (this.request.id === "" || this.gate.proven) return false;
     if (typeof eventId === "string") return eventId === this.request.id;
     return this.request.withTranscription || !this.cancelSent;
   }
@@ -998,6 +1009,7 @@ export class AudioSocketCallBridge {
    * a retired model). Refused again, the call ends with a notice and the team is told.
    */
   private sessionRefused() {
+    this.hold(this.gate.lost());
     if (this.request.withTranscription) this.requestSession(false);
     else this.fail({ cause: "refused" });
   }

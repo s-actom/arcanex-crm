@@ -6,7 +6,11 @@
  * - a session starts with the provider's own default instructions, shown in `session.created`;
  * - `session.updated` shows the full configuration in force, and does not name the request;
  * - an `error` may come without the `event_id` of what caused it, so its absence proves nothing.
- * Hence the only proof is a configuration that shows our instructions. Everything else is a "no".
+ * Hence the proof is a configuration that shows our instructions, and other instructions are a "no".
+ *
+ * `VOICE_REALTIME_BASE_URL` accepts a compatible service, and one of those may leave the instructions
+ * out of its `session.updated`. Left out is not the same as different: after our request it counts as
+ * the confirmation, until the service refuses or shows something else.
  */
 
 /** Some services rearrange white space; the words have to be the same. */
@@ -22,6 +26,10 @@ function keyOf(responseId: unknown): string {
 export class SessionGate {
   private expected: string | null = null;
   private inForce = false;
+  /** In force because a `session.updated` came, not because it showed them. */
+  private assumed = false;
+  /** This request was answered with other instructions: leaving them out later does not undo it. */
+  private contradicted = false;
   private readonly running = new Set<string>();
   private readonly trusted = new Set<string>();
   /** Born without the instructions and not over yet: never heard, whatever is confirmed later. */
@@ -30,6 +38,11 @@ export class SessionGate {
   /** The company's instructions are in force. */
   get confirmed(): boolean {
     return this.inForce;
+  }
+
+  /** The service showed them: a refusal that comes afterwards cannot be about them. */
+  get proven(): boolean {
+    return this.inForce && !this.assumed;
   }
 
   /**
@@ -43,16 +56,31 @@ export class SessionGate {
   /** The company's instructions, as they are asked of the provider. */
   expect(instructions: string): void {
     this.expected = sameText(instructions);
+    this.contradicted = false;
   }
 
   /** The provider shows the configuration in force. Returns the responses to cancel. */
-  shown(session: unknown): string[] {
+  shown(event: "session.created" | "session.updated", session: unknown): string[] {
     const instructions = (session as { instructions?: unknown } | null | undefined)?.instructions;
-    if (typeof instructions === "string" && sameText(instructions) === this.expected) {
+    const updated = event === "session.updated";
+    if (updated && instructions === undefined && this.expected !== null && !this.contradicted) {
+      this.assumed ||= !this.inForce;
       this.inForce = true;
       return [];
     }
+    if (typeof instructions === "string" && sameText(instructions) === this.expected) {
+      this.inForce = true;
+      this.assumed = false;
+      return [];
+    }
+    this.contradicted ||= updated;
+    return this.lost();
+  }
+
+  /** The company's instructions are not in force. Returns the responses to cancel. */
+  lost(): string[] {
     this.inForce = false;
+    this.assumed = false;
     this.trusted.clear();
     const cut = [...this.running].filter((key) => !this.unwanted.has(key));
     for (const key of cut) this.unwanted.add(key);

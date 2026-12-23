@@ -74,6 +74,12 @@ export class FakeRealtimeProvider extends EventEmitter {
     this.emitEvent({ type: "session.updated", session });
   }
 
+  /** The same, from a compatible service whose `session.updated` leaves the instructions out. */
+  confirmWithoutShowing() {
+    this.inForce = this.sent("session.update").at(-1)?.session as Session;
+    this.emitEvent({ type: "session.updated", session: { type: "realtime" } });
+  }
+
   refuse({ naming = true } = {}) {
     const event_id = naming ? (this.sent("session.update").at(-1)?.event_id as string) : null;
     this.emitEvent({ type: "error", error: { type: "invalid_request_error", code: "invalid_value", message: "refused", event_id } });
