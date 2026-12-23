@@ -4,33 +4,58 @@ import { instrucaoDeIdioma, textoDoAssistente } from "@/lib/assistente-gerencial
 import { DICIONARIO, traduzir } from "@/lib/i18n/dicionario";
 import en from "@/lib/i18n/traducoes/en.json";
 
-// A pt-PT organization must never read a Brazilian word, whether the phrase has its own
-// entry in the variant catalog or falls back to the pt-BR source text.
+// pt-PT is a fixed catalog (no runtime conversion). A phrase with Brazilian wording and no
+// entry, or an entry that kept it, fails here instead of reaching the screen.
 
-/** Brazilian forms that have a different European word. "salvo" also means "except". */
+/**
+ * Only forms European Portuguese does not use. Left out on purpose: "salvo" (except),
+ * "arquivo"/"arquivar" (archive), "baixar" (lower) and "excluir" (exclude), also European.
+ */
 const BRAZILIAN = new RegExp(
-  `(?<![\\p{L}_/.\`])(?:${[
+  `(?<![\\p{L}_/.\`-])(?:${[
     "contatos?",
+    "contat(?:ar|e|em|ou|ando)",
     "usu[áa]ri[oa]s?",
-    "arquivos?",
     "telas?",
     "equipes?",
-    "cadastr(?:o|os|ar|e|em|ado|ada|ados|adas|ando|ou)",
+    "cadastr\\p{L}*",
     "registr(?:o|os|ar|e|em|ado|ada|ados|adas|ando|ou|a|am)",
     "senhas?",
     "celular(?:es)?",
-    "salvar",
-    "baixar",
-    "gerenci(?:ar|e|a|am|ado|amento)",
-    "acess(?:ar|e)",
+    "salv(?:ar|e|em|a|am|as|os|ou|ando)",
+    "gerenci\\p{L}*",
+    "acess(?:ar|e|ou|ando)",
     "planilhas?",
     "aplicativos?",
-  ].join("|")})(?![\\p{L}_])`,
+    "compartilh\\p{L}*",
+    "delet\\p{L}*",
+    "abas?",
+    "você",
+    "roteador(?:es)?",
+    "roteamento",
+    "status",
+    "enxerg\\p{L}*",
+    "conv[êe]nios?",
+    "pare(?:ar|amento|ad[oa]s?|ando|ie)",
+    "escane\\p{L}*",
+    "criptograf\\p{L}*",
+    "(?:foi|foram|ser|sido|está|estão|já|convite|pedido) aceitos?",
+    "Montevidéu",
+    "sutil",
+    // Progressive with gerund: European Portuguese says "está a enviar".
+    "(?:est(?:á|ão|ou|amos|ava|avam|ar|ará|arão|eja|ejam|iver)|fic(?:a|am|ou|ar|ará)|continu(?:a|am|ar|ará|ou)) (?!quando)\\p{L}+(?:ando|endo|indo)",
+  ].join("|")})(?![\\p{L}_-])`,
   "iu",
 );
 
 const PHRASES = [...new Set([...Object.keys(DICIONARIO), ...Object.keys(en)])];
-const placeholders = (s: string) => (s.match(/\{[^{}]*\}/g) ?? []).sort();
+const known = new Set(PHRASES);
+/** Placeholders, code spans, URLs and Meta's own menu name are identifiers, not wording. */
+const wording = (s: string) => s.replace("Usuários do sistema", "").replace(/\{+[^{}]*\}+|`[^`]*`|https?:\/\/\S+/g, "");
+const placeholders = (s: string) => (s.match(/\{\{?[A-Za-z_][A-Za-z0-9_]*\}?\}/g) ?? []).sort();
+const HOW_TO_FIX =
+  "add the pt-PT wording: put {id: {br, en}} in <dir>/lotes/lote-N.json, {id: text} in " +
+  "<dir>/feitos/lote-N.json and run: pnpm tsx scripts/i18n/juntar-pt-pt.ts --entrada <dir>";
 
 describe("pt-PT shows no Brazilian vocabulary", () => {
   it("reads enough phrases for the check to mean something", () => {
@@ -39,8 +64,8 @@ describe("pt-PT shows no Brazilian vocabulary", () => {
   });
 
   it("no translatable phrase keeps a Brazilian term", () => {
-    const left = PHRASES.filter((p) => BRAZILIAN.test(traduzir(p, "pt-PT").replace(/\{+[^{}]*\}+/g, "")));
-    expect(left.slice(0, 10), `${left.length} phrases still Brazilian`).toEqual([]);
+    const left = PHRASES.filter((p) => BRAZILIAN.test(wording(traduzir(p, "pt-PT"))));
+    expect(left.map((p) => traduzir(p, "pt-PT")), `${left.length} phrases still Brazilian; ${HOW_TO_FIX}`).toEqual([]);
   });
 
   it("placeholders survive", () => {
@@ -50,29 +75,39 @@ describe("pt-PT shows no Brazilian vocabulary", () => {
     expect(broken.slice(0, 10)).toEqual([]);
   });
 
+  it("a button or menu quoted in a phrase is quoted as it appears on screen", () => {
+    const quoted = /“([^”]{2,60})”|"([^"]{2,60})"|«([^»]{2,60})»|\*\*([^*]{2,60})\*\*/g;
+    const wrong: string[] = [];
+    for (const phrase of PHRASES) {
+      for (const match of phrase.matchAll(quoted)) {
+        const name = match.slice(1).find(Boolean)!;
+        // A lone lowercase word in quotes is a key or a value, not a button.
+        if (/^[a-z_]+$/.test(name)) continue;
+        if (known.has(name) && !traduzir(phrase, "pt-PT").includes(traduzir(name, "pt-PT"))) {
+          wrong.push(`«${name}» is «${traduzir(name, "pt-PT")}», phrase says: ${traduzir(phrase, "pt-PT")}`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
   it.each([
-    ["Contatos", "Contactos"],
-    ["Salve a senha do usuário", "Guarde a palavra-passe do utilizador"],
-    ["Abra na tela de uma nova tela", "Abra no ecrã de um novo ecrã"],
-    ["Esta tela mostra a planilha", "Este ecrã mostra a folha de cálculo"],
-    ["Conecte o aplicativo no celular", "Conecte a aplicação no telemóvel"],
-    ["Os aplicativos conectados", "As aplicações ligadas"],
-    ["Cadastrado pela equipe", "Registado pela equipa"],
-    ["Acesse o painel para acessar a sala", "Aceda ao painel para aceder à sala"],
-    ["Este compromisso mudou enquanto a tela estava aberta. Atualize a página e tente de novo.", "Este compromisso mudou enquanto o ecrã estava aberto. Atualize a página e tente de novo."],
-  ])("agreement follows the European word: %s", (source, european) => {
-    expect(traduzir(source, "pt-PT")).toBe(european);
+    "Ana Tela",
+    "João Senha",
+    "Rua Salve Rainha",
+    "Perdi a senha do celular, podem salvar o arquivo? Enviem para contato@loja.com",
+    "https://loja.com/contato?tela=1",
+  ])("what a customer or the company typed arrives intact: %s", (typed) => {
+    expect(traduzir(typed, "pt-PT")).toBe(typed);
+    expect(textoDoAssistente(typed, "pt-PT")).toBe(typed);
   });
 
   it("the other languages are untouched", () => {
     expect(traduzir("Salve a senha do usuário", "pt-BR")).toBe("Salve a senha do usuário");
     expect(traduzir("Frase sem tradução na tela", "es")).toBe("Frase sem tradução na tela");
   });
-});
 
-describe("the management assistant follows the same vocabulary", () => {
-  it("falls back through the same conversion and asks the model for European Portuguese", () => {
-    expect(textoDoAssistente("Salve a senha do usuário", "pt-PT")).toBe("Guarde a palavra-passe do utilizador");
+  it("the management assistant asks the model for European Portuguese", () => {
     expect(instrucaoDeIdioma("pt-PT")).toMatch(/português europeu/);
     expect(instrucaoDeIdioma("pt-BR")).toMatch(/português brasileiro/);
   });
