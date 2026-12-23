@@ -264,7 +264,8 @@ function disambiguate({ token, before, next, ahead, behind, heard, lex }: Place)
     case "l": return word === "电话" && has([...behind, ...ahead], /E/) ? "U" : "l";
     case "?i": case "?r": return heard.governed ? code.slice(1) : "u";
     case "在": return has(ahead, /T/) ? "I" : " ";
-    case "*B": return has(ahead, /[MTm]/) ? "B" : "u";
+    // "Cancel my registration" may be ours; "... to the course" is not.
+    case "*B": return has(ahead, /[MTm]/) || ahead.every((t) => /^[ A+]$/.test(t.code)) ? "B" : "u";
     case "*a": return heard.stopped || /[NP]/.test((before?.code ?? "") + next) ? "a" : "u";
     case "*s": case "*k": case "*S": return heard.subject ? "u" : code.slice(1);
     case "x": return has([...behind, ...ahead], /V/) ? "x" : "E";
@@ -494,6 +495,7 @@ const DOUBTS: readonly RegExp[] = [
   /N[WVw]?[si][P3](?!b)/,
   /N[Vw]?[si]u?[MOKUD]/,
   /NWsu?[MOKUD]/,
+  /N[UD][si]/,
   /M[P3]?N[si]/,
   /N[WVw]?(?:[P3]k|ku{0,2}[P3])|Nwk/,
   /(?:N[WVw]?|X|2|Y)[P3]?r(?![P3]?[bl])/,
@@ -584,8 +586,10 @@ function refusesTheTopic(tokens: readonly Token[], chinese: boolean): boolean {
 }
 
 function catches({ codes, calm, strange, messages, handled }: Clause, chinese: boolean, asked: boolean): boolean {
+  // "I want to stop receiving ...", whatever it is.
+  if (/W/.test(codes) && /S/.test(codes) && /r/.test(codes)) return true;
   if (calm) return false;
-  if (/S/.test(codes) && (/[MzaKT]/.test(codes) || (/S[^N]*P/.test(codes) && !/N/.test(codes) && !asked))) return true;
+  if (/S/.test(codes) && (/[MzaKTr]/.test(codes) || (/S[^N]*P/.test(codes) && !/N/.test(codes) && !asked))) return true;
   if (/M/.test(codes) && (/[CL]/.test(codes) || (/E/.test(codes) && messages))) return true;
   if (/T/.test(codes) && (chinese ? handled : /P/.test(codes)) && !/[sir]/.test(codes) && (!/I/.test(codes) || /[NHu]/.test(codes))) return true;
   if (/H/.test(codes)) return false;

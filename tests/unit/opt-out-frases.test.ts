@@ -9,7 +9,7 @@ import { classificarSemInteresse } from "@/lib/opt-out/sem-interesse";
 /**
  * The detector against phrases written before it. Each language has 102 phrases in six
  * groups; the even ones were used to build the rules and the odd ones only to measure them.
- * `second/` to `sixth/` hold 60 to 106 more per language each. Every set was committed before the
+ * `second/` to `seventh/` hold 50 to 106 more per language each. Every set was committed before the
  * rules were measured on it; once measured, it is a regression test and the next one is new.
  */
 const FIXTURES = join(process.cwd(), "tests/fixtures/opt-out");
@@ -49,8 +49,8 @@ describe.each(LANGUAGES)("opt-out phrases in %s", (language) => {
   });
 });
 
-/** The sixth has more threats, lone verbs and "enough offers", which go to a person by design. */
-const LEAST_BLOCKED = { second: 0.8, third: 0.8, fourth: 0.8, fifth: 0.8, sixth: 0.7 } as const;
+/** The last two have more threats, lone verbs and "enough messages", which go to a person by design. */
+const LEAST_BLOCKED = { second: 0.8, third: 0.8, fourth: 0.8, fifth: 0.8, sixth: 0.7, seventh: 0.6 } as const;
 const LATER_SETS = (Object.keys(LEAST_BLOCKED) as (keyof typeof LEAST_BLOCKED)[]).flatMap((set) =>
   LANGUAGES.map((language) => [set, language] as const),
 );
