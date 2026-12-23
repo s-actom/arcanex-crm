@@ -180,6 +180,19 @@ export async function recorrenciaDoNegocio(
     return { estado: "ignorado", motivo: "modulo_financeiro_nao_instalado" };
   }
 
+  // The template is in the deal's currency: `valor` is a number in that currency,
+  // and reading it in the organization's would turn USD 500 into BRL 500 (V15).
+  const { data: deal, error: dealError } = await supabase
+    .from("crm_leads")
+    .select("currency")
+    .eq("id", entrada.leadId)
+    .eq("organization_id", entrada.organizationId)
+    .maybeSingle();
+  if (dealError) return { estado: "falhou", erro: `deal: ${dealError.message}` };
+  const currency =
+    (deal as { currency?: string | null } | null)?.currency ??
+    (await moedaDaOrganizacao(supabase, entrada.organizationId));
+
   const diaDoMes = diaDoMesDoNegocio(entrada.criadoEm);
   const fim = fimDaRecorrencia(entrada.meses, diaDoMes);
 
@@ -210,6 +223,7 @@ export async function recorrenciaDoNegocio(
         is_active: true,
         desativada_pela_perda: false,
         amount_cents: valor,
+        currency,
         ends_on: fim,
         updated_at: new Date().toISOString(),
       })
@@ -254,7 +268,7 @@ export async function recorrenciaDoNegocio(
       account_id: (conta as { id: string }).id,
       direction: DIRECAO_DA_RECORRENCIA_DO_NEGOCIO,
       amount_cents: valor,
-      currency: await moedaDaOrganizacao(supabase, entrada.organizationId),
+      currency,
       day_of_month: diaDoMes,
       ends_on: fim,
       is_active: true,
