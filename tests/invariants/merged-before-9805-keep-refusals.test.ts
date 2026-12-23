@@ -5,7 +5,7 @@ import { GOV_ORG, seedGov, sql } from "./gov-helpers";
 
 /** Records merged before 9805 are put right once, and a later manual unblock stays. */
 const migration = readFileSync(
-  "supabase/migrations/20261223090200_9807_refusals_of_already_merged_records.sql",
+  "supabase/migrations/20261223080200_9807_refusals_of_already_merged_records.sql",
   "utf8",
 );
 const stays = "55555555-9807-4000-8000-00000000000a";

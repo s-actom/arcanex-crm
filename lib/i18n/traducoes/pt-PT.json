@@ -553,5 +553,10 @@
   "Já existe um pedido aberto deste tipo para este contato.": "Já existe um pedido aberto deste tipo para este contacto.",
   "Vem desligado. Ligado, o link de anúncio da Meta guarda o IP e o navegador de quem clica, para casar a venda com o anúncio. São dados pessoais: ligue só se a sua política de privacidade cobre esse uso. O pedido de apagamento do contato os remove.": "Vem desligado. Ligado, a ligação de anúncio da Meta guarda o IP e o navegador de quem clica, para associar a venda ao anúncio. São dados pessoais: ligue apenas se a sua política de privacidade abrange este uso. O pedido de apagamento do contacto remove-os.",
   "Selecionar os {total} contatos à vista": "Selecionar os {total} contactos à vista",
-  "Selecionar o 1 contato à vista": "Selecionar o 1 contacto à vista"
+  "Selecionar o 1 contato à vista": "Selecionar o 1 contacto à vista",
+  "A conexão do WhatsApp estava parada ou por configurar e a mensagem não saiu. Religue a conexão e reenvie.": "A ligação do WhatsApp estava parada ou por configurar e a mensagem não foi enviada. Ligue-a de novo e reenvie.",
+  "Envio automático suspenso: há um pedido de saída aguardando uma pessoa.": "Envio automático suspenso: há um pedido de saída à espera de uma pessoa.",
+  "Os envios automáticos e de campanha para este contato estão suspensos. Leia a conversa: bloqueie o contato ou resolva este aviso para liberar os envios.": "Os envios automáticos e de campanha para este contacto estão suspensos. Leia a conversa: bloqueie o contacto ou resolva este aviso para retomar os envios.",
+  "o e-mail já é de outro contato: a ficha foi criada sem ele": "o e-mail já é de outro contacto: a ficha foi criada sem ele",
+  "sem telefone nem e-mail: o contato não foi criado": "sem telefone nem e-mail: o contacto não foi criado"
 }
