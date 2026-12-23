@@ -23,12 +23,16 @@
  * últimos 30 dias. Uma nota conta uma vez por hotel, mesmo que caia na janela
  * de duas estadias do mesmo hóspede.
  *
+ * With "Hide other sellers' contacts" on, a restricted `caller` gets neither the rows nor the
+ * ratings of the bookings their session cannot read.
+ *
  * Service role: TODA consulta filtra `organization_id` — o painel é da empresa
  * da sessão, e quem chama resolve a organização da sessão, nunca do pedido.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { diaLocal, fusoDaOrganizacao } from "@/lib/automation/cron-de-data";
+import { unseenBySession, type Caller } from "@/lib/contacts/session-sees";
 import type { StatusCanonico } from "@/lib/hotelaria/contrato";
 import { dataDaAncora } from "@/lib/hotelaria/gatilhos";
 
@@ -148,10 +152,16 @@ export function estadoDaConexaoNoPainel(
   return p.ultimo_recebimento_em ? "recebendo" : "nunca_recebeu";
 }
 
+async function semEscondidas(caller: Caller, reservas: Reserva[]): Promise<Reserva[]> {
+  const escondidas = await unseenBySession(caller, "hotelaria_reservas", reservas.map((r) => r.id));
+  return reservas.filter((r) => !escondidas.has(r.id));
+}
+
 export async function painelDoDia(
   admin: SupabaseClient,
   orgId: string,
   agora: Date,
+  caller: Caller = { organizationId: orgId, session: null },
 ): Promise<PainelDoDia> {
   const { data: dadosDasPropriedades, error: erroDasPropriedades } = await admin
     .from("hotelaria_propriedades")
@@ -191,7 +201,8 @@ export async function painelDoDia(
   if (erroDasHospedadas) falhou("reservas hospedadas", erroDasHospedadas);
 
   const reservas = new Map<string, Reserva>();
-  for (const r of [...((doDia ?? []) as Reserva[]), ...((hospedadas ?? []) as Reserva[])]) {
+  const lidas = [...((doDia ?? []) as Reserva[]), ...((hospedadas ?? []) as Reserva[])];
+  for (const r of await semEscondidas(caller, lidas)) {
     if (porId.has(r.propriedade_id)) reservas.set(r.id, r);
   }
 
@@ -273,6 +284,7 @@ export async function painelDoDia(
       hojeDo,
       menorHoje,
       maiorHoje,
+      caller,
     ),
     conexoes: propriedades.map((p) => ({
       propriedade_id: p.id,
@@ -291,6 +303,7 @@ async function satisfacaoPorHotel(
   hojeDo: ReadonlyMap<string, string>,
   menorHoje: string,
   maiorHoje: string,
+  caller: Caller,
 ): Promise<PainelDoDia["satisfacaoPorHotel"]> {
   // PostgREST can return fewer rows than requested. Keep the dashboard cap
   // across pages and break ties by ID when stays share a departure date.
@@ -317,7 +330,7 @@ async function satisfacaoPorHotel(
     reservas.push(...(data as Reserva[]));
   }
 
-  const finalizadas = reservas.filter((r) => {
+  const finalizadas = (await semEscondidas(caller, reservas)).filter((r) => {
     const hoje = hojeDo.get(r.propriedade_id);
     if (!hoje || r.contact_id === null) return false;
     const passados = diasEntre(r.saida, hoje);

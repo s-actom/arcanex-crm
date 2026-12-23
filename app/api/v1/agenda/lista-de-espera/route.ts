@@ -21,6 +21,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { nomeDoContato, type ContatoNomeavel } from "@/lib/contacts/rotulo-do-contato";
+import { sessionSees } from "@/lib/contacts/session-sees";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -159,6 +160,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     });
   }
   const pedido = parsed.data;
+  if (!(await sessionSees({ organizationId: org, role: authz.org.role }, "contacts", pedido.contact_id))) {
+    return fail("not_found", "Contato indisponível para a lista de espera.", 404, { requestId });
+  }
 
   const [{ data: contato }, { data: tipo }, { data: profissional }] = await Promise.all([
     admin.from("contacts").select("id").eq("organization_id", org).eq("id", pedido.contact_id)

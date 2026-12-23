@@ -20,7 +20,8 @@ export const metadata: Metadata = { title: "Hotelaria" };
  * Quem atende (a partir de `agent`) vê quem chega, quem está e quem sai em cada
  * hotel. A hotelaria desligada na instalação ou na empresa responde 404, a
  * mesma resposta da API. A organização é a da sessão; o painel lê com service
- * role e filtra `organization_id` em toda consulta (`painelDoDia`).
+ * role e filtra `organization_id` em toda consulta (`painelDoDia`), que tira as
+ * reservas que a sessão de um vendedor restrito não vê.
  */
 export default async function PainelDaHotelariaPage() {
   const user = await requireAuth();
@@ -32,7 +33,7 @@ export default async function PainelDaHotelariaPage() {
 
   let painel: PainelDoDia | null = null;
   try {
-    painel = await painelDoDia(admin, org.orgId, new Date());
+    painel = await painelDoDia(admin, org.orgId, new Date(), { organizationId: org.orgId, role: org.role });
   } catch (err) {
     logger.error("[hotelaria.painel] leitura do painel do dia falhou", {
       organization_id: org.orgId,

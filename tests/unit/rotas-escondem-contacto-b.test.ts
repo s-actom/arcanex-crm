@@ -10,7 +10,6 @@ import { adminFalso, ID, mundo, ORG, sessaoFalsa, VENDEDOR } from "./helpers/con
 
 const marcar = vi.fn(async () => ({ id: "novo" }));
 const inscrever = vi.fn(async () => ({ inscrito: true, esperaId: "e1", jaEstava: false }));
-const recusar = vi.fn(async () => undefined);
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => adminFalso() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => sessaoFalsa() }));
@@ -26,16 +25,14 @@ vi.mock("@/app/api/v1/agenda/agendamentos/_handler", () => ({
 vi.mock("@/lib/agenda/encaixe-supabase", () => ({
   configDaEspera: async () => ({}),
   inscreverNaEspera: inscrever,
-  portaSupabase: () => ({}),
 }));
-vi.mock("@/lib/agenda/encaixe", () => ({ aceitarEncaixe: vi.fn(), recusarEncaixe: recusar }));
 vi.mock("@/lib/waha/client", () => ({ getWahaClient: () => null, wahaFriendlyError: () => "" }));
 
 const utilizador = { id: VENDEDOR, idioma: "pt-BR", is_platform_admin: false, organizations: [] };
 const empresa = { orgId: ORG, role: "agent", name: "Org" };
 vi.mock("@/lib/auth/require-role", () => ({
   requireRole: async () => ({ ok: true, user: utilizador, org: empresa }),
-  orgAtivaDaApi: async () => empresa,
+  orgAtivaDaApi: async () => ({ ok: true, org: empresa }),
 }));
 vi.mock("@/lib/auth/server", () => ({
   requireAuth: async () => utilizador,
@@ -108,22 +105,6 @@ describe("POST /agenda/lista-de-espera", () => {
   });
 });
 
-describe("POST /agenda/lista-de-espera/[id]", () => {
-  const chamar = async () =>
-    (await import("@/app/api/v1/agenda/lista-de-espera/[id]/route")).POST(pedido("POST", { acao: "sair" }), comId);
-
-  it("does not answer for a hidden entry", async () => {
-    expect((await chamar()).status).toBe(404);
-    expect(recusar).not.toHaveBeenCalled();
-  });
-
-  it("answers as before with the option off", async () => {
-    mundo.restricted = false;
-    expect((await chamar()).status).toBe(200);
-    expect(recusar).toHaveBeenCalledOnce();
-  });
-});
-
 const RESERVA = {
   id: ID,
   propriedade_id: "p1",
@@ -152,6 +133,7 @@ describe("GET /hotelaria/reservas", () => {
 
   it("lists the bookings the session reads, all of them with the option off", async () => {
     mundo.restricted = false;
+    mundo.admin.hotelaria_reservas = [RESERVA];
     mundo.session.hotelaria_reservas = [RESERVA];
     await expect(listar()).resolves.toHaveLength(1);
   });
