@@ -79,18 +79,29 @@ async function sampled(run: () => Promise<{ status: number | null; out: string }
   sampler.stdout.on("data", (d) => (out += d));
   sampler.stdin.write(
     "set application_name='amostra';\n" +
-      "select has_schema_privilege('authenticated','public','usage'), exists(select 1 from pg_stat_activity where application_name='aplica') \\watch 0.02\n",
+      "select has_schema_privilege('authenticated','public','usage'), exists(select 1 from pg_stat_activity where application_name='aplica'), " +
+      "coalesce((select string_agg(p.oid::regprocedure::text, ';') from pg_proc p where p.pronamespace = 'public'::regnamespace " +
+      "and p.prosecdef and has_function_privilege('authenticated', p.oid, 'execute')), '') \\watch 0.05\n",
   );
   const result = await run();
   psql("postgres", "select pg_terminate_backend(pid) from pg_stat_activity where application_name='amostra'");
   sampler.stdin.end();
   await new Promise((r) => sampler.on("close", r));
-  const samples = out.split("\n").filter((l) => /^[tf]\|[tf]$/.test(l));
+  const samples = out
+    .split("\n")
+    .filter((l) => /^[tf]\|[tf]\|/.test(l))
+    .map((l) => ({ open: l[0] === "t", applying: l[2] === "t", functions: l.slice(4).split(";") }));
+  // Definer functions the session may execute only while the file is half applied.
+  const atRest = new Set([...(samples[0]?.functions ?? []), ...(samples.at(-1)?.functions ?? [])]);
+  const transient = (open: boolean) =>
+    new Set(samples.filter((s) => !open || s.open).flatMap((s) => s.functions.filter((f) => !atRest.has(f)))).size;
   return {
     result,
     total: samples.length,
-    openWhileApplying: samples.filter((s) => s === "t|t").length,
-    applying: samples.filter((s) => s.endsWith("|t")).length,
+    openWhileApplying: samples.filter((s) => s.open && s.applying).length,
+    applying: samples.filter((s) => s.applying).length,
+    reachable: transient(true),
+    granted: transient(false),
   };
 }
 
@@ -118,15 +129,17 @@ describe("the database step of an update keeps the door closed", () => {
       expect(run.result.out, round).toContain("RESULT rc=0 porta=aberta");
       expect(run.applying, round).toBeGreaterThan(5);
       expect(run.openWhileApplying, round).toBe(0);
+      expect(run.reachable, round).toBe(0);
       expect(usage()).toBe("t");
       expect(marker()).toBe(false);
-      console.log(round, run.total, "samples", run.result.out.match(/ms=\d+/)?.[0]);
+      console.log(round, run.total, "samples", run.applying, "applying", run.granted, "transient grants", run.reachable, "reachable", run.result.out.match(/ms=\d+/)?.[0]);
     }
     expect(psql(DB, "select count(*) from public.organizations where slug like 'porta-%'")).toBe("2");
   }, 900_000);
 
   it("control: the sampler does see a plain reapplication leaving the door open", async () => {
     const run = await sampled(() => step({ plain: true }));
+    console.log("plain", run.total, "samples", run.applying, "applying", run.granted, "transient grants", run.reachable, "reachable");
     expect(run.openWhileApplying).toBeGreaterThan(0);
   }, 600_000);
 
