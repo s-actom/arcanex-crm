@@ -6,6 +6,7 @@ import type * as Passagem from "@/lib/agent-engine/agent/passagem-por-falha";
 import type * as Providers from "@/lib/agent-engine/edge/llm/providers";
 import type * as Queue from "@/lib/agent-engine/queue/queue";
 import type * as ObsLogger from "@/lib/agent-engine/obs/logger";
+import { countAs } from "./gov-helpers";
 
 /** A11 on a real database: whatever way the AI gives up, a person gets the conversation. */
 
@@ -200,6 +201,34 @@ describe("dead turn on a real database", () => {
     );
     expect(rows).toHaveLength(1);
     expect(rows[0]!.texto).not.toContain("Marta");
+  });
+
+  it("an agent who cannot read the conversation reads the notice without the name; a manager reads both", async () => {
+    const gerente = id("8004", 1);
+    const agente = id("8004", 2);
+    await pool.query(`update organizations set settings = coalesce(settings, '{}'::jsonb) || '{"visibility_mode":"own"}' where id = $1`, [ORG]);
+    for (const [uid, papel] of [[gerente, "manager"], [agente, "agent"]] as const) {
+      await pool.query(`insert into auth.users (id, email) values ($1,$2) on conflict (id) do nothing`, [
+        uid,
+        `${papel}@9822.invariant.test`,
+      ]);
+      await pool.query(
+        `insert into user_organizations (user_id, organization_id, role) values ($1,$2,$3) on conflict do nothing`,
+        [uid, ORG, papel],
+      );
+    }
+    await cliente(1);
+    await mata(await turno(1));
+    await varre();
+    const avisos = `select count(*) from agent_inbox_items where organization_id = '${ORG}' and kind = 'handoff'`;
+    const comNome = `${avisos} and title || ' ' || coalesce(body, '') like '%Marta%'`;
+    const conversas = `select count(*) from conversations where id = '${conversa(1)}'`;
+    for (const quem of [gerente, agente]) {
+      expect(countAs(quem, avisos)).toBe(1);
+      expect(countAs(quem, comNome)).toBe(0);
+    }
+    expect(countAs(gerente, conversas)).toBe(1);
+    expect(countAs(agente, conversas)).toBe(0);
   });
 
   it("an outage gives one critical notice with the count; every conversation is queued", async () => {

@@ -1297,6 +1297,15 @@ describe("a correção que TENTOU enviar e não conseguiu é falha, não silênc
     expect(await falhas()).toHaveLength(1);
   });
 
+  it("a blocked phrase insisted on: a person gets the conversation and the notice says where to change the rule", async () => {
+    await responder({ oficial: true, passos: [texto("solto"), dizer(PROMESSA), texto("ok")] });
+    const [aviso] = await falhas();
+    expect(aviso!.body).toContain("a memória da empresa sozinha não autoriza");
+    expect(aviso!.body).toContain("IA, Agentes");
+    const { rows } = await pool.query("select force_human from contacts where id = $1", [CONTACT]);
+    expect(rows[0]).toEqual({ force_human: true });
+  });
+
   it("controle: a correção que declara o silêncio é silêncio escolhido", async () => {
     await responder({ oficial: true, passos: [texto("solto"), chamar("finish_without_reply", { reason: "acknowledgement_only" })] });
     expect(registro("warn", DE_NOVO)).toBeDefined();
