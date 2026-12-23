@@ -12971,8 +12971,6 @@ export const DICIONARIO: Traducoes = {
   "Atingiram o número máximo de registros e podem ter mais: {partes}.": { es: "Alcanzaron el número máximo de registros y pueden tener más: {partes}." },
   "O total de conversas conta só o que foi lido.": { es: "El total de conversaciones cuenta solo lo que se leyó." },
   "Das {total} mensagens contadas na base, o arquivo data.json traz {lidas}.": { es: "De los {total} mensajes contados en la base, el archivo data.json incluye {lidas}." },
-  "mensagens": { es: "mensajes" },
-  "conversas": { es: "conversaciones" },
   "Relatório de exportação disponível (a ligação expira em {horas} h).": {
     es: "Informe de exportación disponible (el enlace expira en {horas} h).",
   },
