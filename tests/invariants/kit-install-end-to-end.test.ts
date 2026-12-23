@@ -150,6 +150,20 @@ describe("the whole install.sh", () => {
     expect(kit.running()).toEqual(ALL);
   }, 600_000);
 
+  it("encrypted data that neither key opens: everything starts, no key is written, and it ends saying so", async () => {
+    withData();
+    const key = (what: string) => psql(DB, `insert into private.app_secrets (name, value) values ('cpf_key', repeat('${what}', 40)) on conflict (name) do update set value = excluded.value`);
+    key("a");
+    psql(DB, "insert into public.contacts (organization_id, display_name, cpf_encrypted, cpf_hash) select id, 'c', public.encrypt_cpf('529'), 'x' from public.organizations where slug = 'kit-a'");
+    key("b");
+    const run = await install();
+    expect(run.status, run.out).toBe(1);
+    expect(run.out.trim().split("\n").slice(-3)[0]).toContain("⚠ CPF_ENCRYPTION_KEY: ");
+    expect(psql(DB, "select value from private.app_secrets where name = 'cpf_key'")).toBe("b".repeat(40));
+    expect(kit.running()).toEqual(ALL);
+    expect(kit.record()).toBe("");
+  }, 600_000);
+
   it.each(["before", "alive", "after"])("cut in the database step (%s): the next run finishes it, and nothing it says deletes data", async (when) => {
     withData();
     const run = await install({ CUT: APPLY, CUT_WHEN: when });

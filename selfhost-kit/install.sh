@@ -2944,8 +2944,13 @@ $(telemetria_no_banner)
 
 DONE
 
+POR_RESOLVER=""
+dizer_chaves_por_resolver || POR_RESOLVER=1
 if [ -n "${BACKUP_SEM_AGENDA:-}" ]; then
+  POR_RESOLVER=1
   c_ylw "$(t "⚠ NÃO há cópias automáticas dos dados. Resolva o que o aviso acima diz e rode: bash selfhost-kit/scheduled-backup.sh --install")"
+fi
+if [ -n "$POR_RESOLVER" ]; then
   # The installation is complete and up: the recovery screen of the EXIT trap
   # (which tells how to wipe the database) must not follow this exit.
   trap - EXIT
