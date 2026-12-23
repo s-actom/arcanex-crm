@@ -12,7 +12,7 @@ import type { QuemPodeAssumir } from "@/lib/escalacao/disponibilidade";
 import { normalizeCopy } from "@/lib/agent-engine/spinning/engine";
 import { SPINNING_DEFAULTS } from "@/lib/agent-engine/spinning/defaults";
 
-const MOTIVOS: MotivoDoAviso[] = ["pediu_humano", "suspeita_de_opt_out", "orcamento_de_ia", "outro"];
+const MOTIVOS: MotivoDoAviso[] = ["pediu_humano", "pedido_de_saida", "suspeita_de_opt_out", "orcamento_de_ia", "outro"];
 const ESTADOS: Array<{ rotulo: string; quem: QuemPodeAssumir | null }> = [
   { rotulo: "leitura falhou", quem: null },
   { rotulo: "instalação fresca", quem: { disponiveis: 0, total: 0 } },
@@ -55,7 +55,7 @@ describe("o aviso sai em turco para organização em turco", () => {
 
   it("quem pediu para parar não recebe convite para esperar", () => {
     for (const { quem, rotulo } of ESTADOS) {
-      const t = textoDoAviso("suspeita_de_opt_out", quem, "lead-1", "tr");
+      const t = textoDoAviso("pedido_de_saida", quem, "lead-1", "tr");
       expect(t, rotulo).toContain("Talebinizi onaylaması için ekibimizden birine ilettim.");
       expect(t, rotulo).not.toMatch(/bekle|sıra/i);
     }

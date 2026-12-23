@@ -67,7 +67,9 @@ import type { QuemPodeAssumir } from "./disponibilidade";
 export type MotivoDoAviso =
   /** O cliente pediu uma pessoa, com todas as letras. */
   | "pediu_humano"
-  /** Suspeita de que o cliente pediu para parar de receber mensagens. */
+  /** O cliente pediu para parar de receber mensagens, com todas as letras: a mensagem bloqueia. */
+  | "pedido_de_saida"
+  /** It may be a request to stop, or only a limit: a person reads it, and nothing is promised. */
   | "suspeita_de_opt_out"
   /** O teto de gasto com IA parou o atendimento automático. */
   | "orcamento_de_ia"
@@ -147,12 +149,15 @@ export function trocaPedeAvisoAoCliente(destino: DestinoDaTroca): boolean {
  * que diz se as variantes são de verdade, não a nossa impressão ao lê-las.
  */
 
+/** The doubt has a text of its own, with no closing: `READ_BY_A_PERSON`. */
+type MotivoComAbertura = Exclude<MotivoDoAviso, "suspeita_de_opt_out">;
+
 /** Aberturas por motivo. O índice sai do hash do lead — ver o bloco acima. */
-const ABERTURAS: Record<MotivoDoAviso, readonly string[]> = {
+const ABERTURAS: Record<MotivoComAbertura, readonly string[]> = {
   // Quem pediu para parar não quer ouvir sobre atendente. Confirma o que ele
   // pediu, diz que uma pessoa vai conferir, e para. Responder ao pedido de
   // parada é padrão de mensageria (a confirmação de opt-out), não insistência.
-  suspeita_de_opt_out: [
+  pedido_de_saida: [
     "Entendi. Vou parar de te enviar mensagens automáticas por aqui.",
     "Certo, anotado: não mando mais nada automático para este número.",
     "Ok! Encerro os envios automáticos deste canal agora mesmo.",
@@ -211,8 +216,8 @@ const FECHOS = {
  * Espanhol NEUTRO (tú, sem voseo): este texto serve a toda organização em `es`.
  * "Consulta", e não "pedido": numa loja, "pedido" é a compra.
  */
-const ABERTURAS_ES: Record<MotivoDoAviso, readonly string[]> = {
-  suspeita_de_opt_out: [
+const ABERTURAS_ES: Record<MotivoComAbertura, readonly string[]> = {
+  pedido_de_saida: [
     "Entendido. Dejo de enviarte mensajes automáticos por aquí.",
     "Listo, anotado: no se envían más mensajes automáticos a este número.",
     "¡Ok! Detengo ahora mismo los envíos automáticos de este canal.",
@@ -265,8 +270,8 @@ const FECHOS_ES = {
  * Tratamento por "siz" (o formal), que é o de uma empresa com o cliente. Frases
  * curtas, sem prazo: o fecho promete o mesmo que o português, e nada além.
  */
-const ABERTURAS_TR: Record<MotivoDoAviso, readonly string[]> = {
-  suspeita_de_opt_out: [
+const ABERTURAS_TR: Record<MotivoComAbertura, readonly string[]> = {
+  pedido_de_saida: [
     "Anladım. Buradan size otomatik mesaj göndermeyi bırakıyorum.",
     "Tamam, not ettim: bu numaraya artık otomatik mesaj gönderilmeyecek.",
     "Peki! Bu kanaldaki otomatik gönderimleri hemen durduruyorum.",
@@ -316,8 +321,8 @@ const FECHOS_TR = {
  * por "vous", que é o de uma empresa com o cliente, e sem prazo: o fecho promete o
  * mesmo que o português, e nada além.
  */
-const ABERTURAS_FR: Record<MotivoDoAviso, readonly string[]> = {
-  suspeita_de_opt_out: [
+const ABERTURAS_FR: Record<MotivoComAbertura, readonly string[]> = {
+  pedido_de_saida: [
     "Compris. J'arrête de vous envoyer des messages automatiques ici.",
     "C'est noté : plus aucun message automatique ne sera envoyé à ce numéro.",
     "D'accord ! J'arrête immédiatement les envois automatiques sur ce canal.",
@@ -362,8 +367,57 @@ const FECHOS_FR = {
   ],
 } as const;
 
+/**
+ * "Do not call me in the morning, only after 6 pm" is no request to leave, so the answer to a
+ * doubt promises nothing: neither that the messages stop, nor when somebody answers.
+ */
+const READ_BY_A_PERSON = {
+  "pt-br": [
+    "Recebi sua mensagem. Uma pessoa da equipe vai ler.",
+    "Obrigado pela mensagem. Alguém da equipe vai ler o que você escreveu.",
+    "Sua mensagem chegou e vai ser lida por uma pessoa da equipe.",
+  ],
+  "pt-pt": [
+    "Recebi a sua mensagem. Uma pessoa da equipa vai lê-la.",
+    "Obrigado pela mensagem. Alguém da equipa vai ler o que escreveu.",
+    "A sua mensagem chegou e vai ser lida por uma pessoa da equipa.",
+  ],
+  en: [
+    "I got your message. Someone on the team will read it.",
+    "Thanks for your message. A person on the team will read what you wrote.",
+    "Your message has arrived, and a member of the team will read it.",
+  ],
+  es: [
+    "Recibí tu mensaje. Una persona del equipo lo va a leer.",
+    "Gracias por escribir. Alguien del equipo leerá lo que escribiste.",
+    "Tu mensaje llegó y lo leerá una persona del equipo.",
+  ],
+  fr: [
+    "J'ai bien reçu votre message. Une personne de l'équipe va le lire.",
+    "Merci pour votre message. Quelqu'un de l'équipe lira ce que vous avez écrit.",
+    "Votre message est bien arrivé et sera lu par une personne de l'équipe.",
+  ],
+  tr: [
+    "Mesajınızı aldım. Ekibimizden biri okuyacak.",
+    "Mesajınız için teşekkürler. Yazdıklarınızı ekibimizden bir kişi okuyacak.",
+    "Mesajınız ulaştı; onu ekibimizden bir çalışan okuyacak.",
+  ],
+  zh: [
+    "您的消息已经收到，我们团队会有专人来阅读。",
+    "谢谢您的留言，团队里的一位同事会阅读您写的内容。",
+    "已收到您的留言，会由我们团队的同事亲自阅读。",
+  ],
+} as const satisfies Record<string, readonly string[]>;
+
+/** `organizations.locale`, whole or by its language; without a text of its own, Brazilian Portuguese. */
+function readByAPerson(idioma: string | null | undefined): readonly string[] {
+  const codigo = (idioma ?? "").trim().toLowerCase();
+  const texts: Record<string, readonly string[] | undefined> = READ_BY_A_PERSON;
+  return texts[codigo] ?? texts[codigo.split("-")[0]!] ?? READ_BY_A_PERSON["pt-br"];
+}
+
 interface TextosDoAviso {
-  aberturas: Record<MotivoDoAviso, readonly string[]>;
+  aberturas: Record<MotivoComAbertura, readonly string[]>;
   fechos: { sem_equipe: readonly string[]; fora_de_expediente: readonly string[]; com_equipe: readonly string[] };
   fechoDoOptOut: string;
 }
@@ -432,8 +486,8 @@ function variante<T>(leadId: string, opcoes: readonly T[]): T {
  * `fraseConfigurada` (#3725) — a frase que o TENANT escreveu para o agente
  * (`ai_agents.config.aviso_de_handoff`, ver `./frase-do-aviso-configurada`).
  * Quando ela existe e passa na validação, é ELA que o cliente lê: substitui o
- * aviso inteiro, fecho incluído — exceto em `suspeita_de_opt_out`, que sai
- * sempre com a confirmação de saída. O padrão do produto é curto e humano
+ * aviso inteiro, fecho incluído — exceto em `pedido_de_saida`, que sai sempre com
+ * a confirmação de saída, e em `suspeita_de_opt_out`, que não promete nada. O padrão do produto é curto e humano
  * justamente porque a frase fixa antiga ("Prefiro não arriscar aqui: passei seu
  * pedido para um atendente humano.") soava a robô no meio de uma conversa de
  * venda — quem quiser o próprio tom, escreve na configuração do agente.
@@ -446,13 +500,14 @@ export function textoDoAviso(
   fraseConfigurada: string | null = null,
 ): string {
   const configurada = fraseConfigurada === null ? null : normalizarFraseDoAviso(fraseConfigurada);
+  if (motivo === "suspeita_de_opt_out") return variante(leadId, readByAPerson(idioma));
   // A frase do tenant fala de passagem ("já chamei o time"); quem pediu para
   // PARAR precisa ler a confirmação de saída, então o opt-out nunca a usa.
-  if (configurada !== null && motivo !== "suspeita_de_opt_out") return configurada;
+  if (configurada !== null && motivo !== "pedido_de_saida") return configurada;
   const textos = textosDoIdioma(idioma);
   const abertura = variante(leadId, textos.aberturas[motivo]);
 
-  if (motivo === "suspeita_de_opt_out") {
+  if (motivo === "pedido_de_saida") {
     // Sem fecho de expediente: quem pediu para parar não está esperando
     // atendimento, então "aguarde um instante" seria a resposta errada à
     // pergunta que ele fez.
