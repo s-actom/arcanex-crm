@@ -5,7 +5,7 @@
  * source never takes the path token of a channel.
  */
 import { execFileSync } from "node:child_process";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   GOV_AGENT_A, GOV_CONV_AGENT_B, GOV_CONV_UNASSIGNED, GOV_AGENT_B, GOV_LEAD, GOV_MANAGER, GOV_ORG, GOV_PIPELINE,
@@ -15,6 +15,8 @@ import {
 const LEAD_DO_B = "98270000-0000-4000-8000-000000000001";
 const HORARIO_DO_B = "98270000-0000-4000-8000-000000000002";
 const MENSAGEM_DO_B = "98270000-0000-4000-8000-000000000003";
+const CONTATO_DO_B = "98270000-0000-4000-8000-000000000004";
+const LEAD_DO_CONTATO = "98270000-0000-4000-8000-000000000005";
 
 beforeAll(() => {
   seedGov();
@@ -95,6 +97,53 @@ describe("evento sobre um negócio ou conversa que o agent não vê", () => {
 
   it("um caminho com outra função na pilha não é verificado de novo (gatilhos e funções da base)", () => {
     expect(como(GOV_AGENT_A, emitir("lead.stage_changed", "crm_lead", LEAD_DO_B))).toBe("ok");
+  });
+
+  it("nem uma pilha de só duas molduras que não seja a de `fn_log_event`", () => {
+    sql(`create or replace function public.sonda_9827_emite(p uuid) returns uuid language sql security definer
+           set search_path = public as
+           $f$ select public.emit_event('lead.stage_changed','crm_lead',p,'{}','{}','${GOV_ORG}') $f$;
+         grant execute on function public.sonda_9827_emite(uuid) to authenticated;`);
+    try {
+      expect(direto(GOV_AGENT_A, `select public.sonda_9827_emite('${LEAD_DO_B}')`)).toBe("ok");
+    } finally {
+      sql(`drop function public.sonda_9827_emite(uuid);`);
+    }
+  });
+});
+
+describe("com «esconder contactos de outros vendedores» ligado", () => {
+  const sobreOContato = emitir("contact.tag_added", "contact", CONTATO_DO_B);
+  const noPayload = emitir("ai.handoff_triggered", "conversation", GOV_CONV_UNASSIGNED, `{"contact_id":"${CONTATO_DO_B}"}`);
+  let antes = "";
+
+  beforeAll(() => {
+    antes = lastLine(sql(`select settings::text from public.organizations where id = '${GOV_ORG}';`));
+    sql(`set session_replication_role = replica;
+         insert into public.contacts (id, organization_id, name, phone_number)
+           values ('${CONTATO_DO_B}', '${GOV_ORG}', 'Do B', '+5511900009827');
+         insert into public.crm_leads (id, organization_id, pipeline_id, stage_id, title, owner_user_id, contact_id)
+           values ('${LEAD_DO_CONTATO}', '${GOV_ORG}', '${GOV_PIPELINE}', '${GOV_STAGE}', 'Do contacto', '${GOV_AGENT_B}', '${CONTATO_DO_B}');`);
+  });
+  const opcao = (ligada: boolean) =>
+    sql(`update public.organizations set settings = '${antes}'::jsonb || ${
+      ligada ? `'{"visibility_mode":"own","crm":{"esconder_contatos_de_outros_vendedores":true}}'::jsonb` : "'{}'::jsonb"
+    } where id = '${GOV_ORG}';`);
+  afterAll(() => opcao(false));
+
+  it.each([["como entidade", sobreOContato], ["no payload", noPayload]])("recusa o contacto alheio %s", (_n, chamada) => {
+    opcao(true);
+    expect(direto(GOV_AGENT_A, chamada)).toBe("entity_not_visible");
+  });
+
+  it.each([["o vendedor do contacto", GOV_AGENT_B], ["a gestora", GOV_MANAGER]])("aceita: %s", (_n, usuario) => {
+    opcao(true);
+    expect(direto(usuario, sobreOContato)).toBe("ok");
+  });
+
+  it.each([["como entidade", sobreOContato], ["no payload", noPayload]])("sem a opção nada muda: %s", (_n, chamada) => {
+    opcao(false);
+    expect(direto(GOV_AGENT_A, chamada)).toBe("ok");
   });
 });
 

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -250,3 +251,44 @@ describe("fn_agenda_conexoes_google_do_dono", () => {
     await expect(como({ tipo: "anon" }, CONEXOES, [GOV_ORG, GOV_AGENT_A])).rejects.toMatchObject({ code: "42501" });
   });
 });
+
+describe("nenhuma definição intermédia do baseline entrega a conexão a um colega", () => {
+  // An update runs the file from top to bottom: every definition of the function is live for a while.
+  const definicoes = [
+    ...readFileSync("supabase/baseline.sql", "utf8").matchAll(
+      /create (?:or replace )?function public\.fn_agenda_ocupacao_google_do_dono\([\s\S]*?\bas\s+(\$\w*\$)[\s\S]*?\1/gi,
+    ),
+  ]
+    .map((m) => m[0])
+    .filter((d) => d.includes("connection_id uuid"));
+
+  it("há definições com as colunas da conexão", () => {
+    expect(definicoes.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("em todas, o atendente colega recebe a ocupação sem identificador, provedor nem última leitura", async () => {
+    const client = await pool.connect();
+    try {
+      for (const definicao of definicoes) {
+        await client.query("begin");
+        await client.query("drop function public.fn_agenda_ocupacao_google_do_dono(uuid, uuid, timestamptz, timestamptz)");
+        await client.query(definicao);
+        await client.query("grant execute on function public.fn_agenda_ocupacao_google_do_dono(uuid, uuid, timestamptz, timestamptz) to authenticated");
+        await client.query("set local role authenticated");
+        await client.query("select set_config('request.jwt.claims', $1, true)", [
+          JSON.stringify({ sub: GOV_AGENT_B, role: "authenticated" }),
+        ]);
+        const { rows } = await client.query(OCUPACAO, [GOV_ORG, GOV_AGENT_A, ...JANELA]);
+        await client.query("rollback");
+        expect(rows.length).toBeGreaterThan(0);
+        for (const linha of rows) {
+          expect([linha.connection_id, linha.connection_provider, linha.connection_last_sync_at]).toEqual([null, null, null]);
+        }
+      }
+    } finally {
+      await client.query("rollback").catch(() => {});
+      client.release();
+    }
+  });
+});
+

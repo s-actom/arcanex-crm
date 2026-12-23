@@ -1,5 +1,8 @@
 /**
  * 9804 — THE RAW WEBHOOK ARCHIVE IS READ BY ADMINS ONLY, AND ERASURE REACHES IT.
+ *
+ * The record's triggers only write down the numbers and addresses (one short write per record: an import undo of 2000
+ * rows must finish); the retention cron empties the bodies afterwards, in one pass, in parts.
  */
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -38,6 +41,15 @@ beforeAll(() => {
   `);
 });
 
+// The part the `webhook-log-retention` cron runs, until nothing is left.
+const passar = () => {
+  for (let i = 0; i < 50; i++) {
+    if (!/"resta": true/.test(sql(`select public.fn_lgpd_esvaziar_arquivo_passo(3000, 2);`))) return;
+  }
+  throw new Error("a passagem não acabou");
+};
+const POR_APAGAR = `select count(*) from public.lgpd_arquivo_a_esvaziar where organization_id = '${GOV_ORG}';`;
+
 const CONTAR = `select count(*) from public.webhook_events_log where organization_id = '${GOV_ORG}';`;
 
 describe("quem lê o corpo em bruto", () => {
@@ -55,6 +67,13 @@ describe("o pedido de apagamento alcança o corpo em bruto", () => {
     // The same write the product's erasure does (`contacts_anonymized_locked` refuses the bit alone).
     sql(`update public.contacts set is_anonymized = true, anonymized_at = now(), phone_number = null, email = null
           where id = '${TITULAR}';`);
+  });
+
+  it("o gatilho só guarda o que procurar; os corpos ficam até à passagem", () => {
+    expect(sql(POR_APAGAR).trim()).toBe("1");
+    expect(linha(1)).toBe(INTACTA);
+    passar();
+    expect(sql(POR_APAGAR).trim()).toBe("0");
   });
 
   it.each([1, 2, 3, 7, 8, 9, 11])("esvazia a entrega %i do titular", (n) => {
@@ -80,17 +99,19 @@ describe("apagar o contacto, sem o anonimizar antes, também alcança o corpo em
     sql(`
       insert into public.contacts (id, organization_id, name, phone_number) values
         ('${APAGADO}', '${GOV_ORG}', 'Apagado', '+5511977776666'),
-        ('${FICA}', '${GOV_ORG}', 'Fica', '+5511955554444');
+        ('${FICA}', '${GOV_ORG}', 'Fica', '+5511988885555');
       set session_replication_role = replica;
       insert into public.contacts (id, organization_id, name, phone_number)
-        values ('${DUPLICADO}', '${GOV_ORG}', 'Duplicado', '+551155554444');
+        -- The same number without the ninth digit, as older records hold it.
+        values ('${DUPLICADO}', '${GOV_ORG}', 'Duplicado', '+551188885555');
       insert into public.webhook_events_log
         (id, organization_id, provider, http_method, raw_body, payload_parsed, headers, status, error_message) values
         ${entrega(20, "meta_cloud", '{"from":"5511977776666"}', "processed")},
-        ${entrega(21, "meta_cloud", '{"from":"5511955554444"}', "processed")};
+        ${entrega(21, "meta_cloud", '{"from":"5511988885555"}', "processed")};
       set session_replication_role = origin;
       delete from public.contacts where id in ('${APAGADO}', '${DUPLICADO}');
     `);
+    passar();
   });
 
   it("o contacto sai e a entrega dele fica vazia", () => {
@@ -101,4 +122,65 @@ describe("apagar o contacto, sem o anonimizar antes, também alcança o corpo em
   it("não esvazia se outro contacto da empresa tem o mesmo número", () => {
     expect(linha(21)).toBe(INTACTA);
   });
+});
+
+describe("número escrito sem o indicativo do país da empresa", () => {
+  const PT = "98040000-0000-4000-8000-000000000005";
+  const ORG_PT = "98040000-0000-4000-8000-00000000000f";
+  const linhaPt = (n: number) => linha(n);
+  const corpo = (n: number, texto: string) => entrega(n, "generic", texto, "processed").replace(GOV_ORG, ORG_PT);
+  beforeAll(() => {
+    sql(`
+      set session_replication_role = replica;
+      insert into public.organizations (id, slug, legal_name, display_name, country)
+        values ('${ORG_PT}', 'pt-9804', 'PT', 'PT', 'PT');
+      insert into public.contacts (id, organization_id, name, phone_number)
+        values ('${PT}', '${ORG_PT}', 'PT', '+351920000001');
+      insert into public.webhook_events_log
+        (id, organization_id, provider, http_method, raw_body, payload_parsed, headers, status, error_message) values
+        ${corpo(30, '{"telefone":"92 000 0001"}')},
+        ${corpo(31, '{"telefone":"920000001"}')},
+        ${corpo(32, '{"telefone":"+44 920000001"}')},
+        ${corpo(33, '{"telefone":"1920000001"}')};
+      set session_replication_role = origin;
+      delete from public.contacts where id = '${PT}';
+    `);
+    passar();
+  });
+
+  it.each([30, 31])("esvazia a entrega %i, sem indicativo", (n) => {
+    expect(linhaPt(n)).toBe(ESVAZIADA);
+  });
+
+  it.each([32, 33])("não toca na entrega %i: outro indicativo ou outro número", (n) => {
+    expect(linhaPt(n)).toBe(INTACTA);
+  });
+
+  it("apagar a empresa leva os corpos em bruto dela", () => {
+    sql(`delete from public.organizations where id = '${ORG_PT}';`);
+    expect(sql(`select count(*) from public.webhook_events_log where organization_id = '${ORG_PT}';`).trim()).toBe("0");
+  });
+});
+
+describe("apagar muitas fichas de uma vez não percorre os corpos", () => {
+  it("2000 fichas saem dentro do limite de um pedido (8 s), com 20 mil corpos na empresa", () => {
+    sql(`
+      set session_replication_role = replica;
+      insert into public.contacts (organization_id, name, phone_number)
+        select '${GOV_ORG}', 'Lote 9804', '+55119' || lpad(g::text, 8, '0') from generate_series(1, 2000) g;
+      insert into public.webhook_events_log (organization_id, provider, http_method, raw_body, status)
+        select '${GOV_ORG}', 'generic', 'POST', '{"from":"55119' || lpad(g::text, 8, '0') || '"}', 'processed'
+          from generate_series(1, 20000) g;
+    `);
+    sql(`set statement_timeout = '8s';
+         delete from public.contacts where organization_id = '${GOV_ORG}' and name = 'Lote 9804';`);
+    expect(sql(POR_APAGAR).trim()).toBe("2000");
+    for (let i = 0; i < 50 && /"resta": true/.test(sql(`select public.fn_lgpd_esvaziar_arquivo_passo(3000, 5000);`)); i++);
+    // The 2000 deleted numbers are gone from the archive; the other 18 000 are still there.
+    expect(sql(`select count(*) from public.webhook_events_log w join generate_series(1, 2000) g
+                    on w.raw_body = '{"from":"55119' || lpad(g::text, 8, '0') || '"}'
+                 where w.organization_id = '${GOV_ORG}';`).trim()).toBe("0");
+    expect(sql(`select count(*) from public.webhook_events_log
+                 where organization_id = '${GOV_ORG}' and raw_body ~ '"55119000[0-9]{5}"';`).trim()).toBe("18000");
+  }, 120_000);
 });
