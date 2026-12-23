@@ -6,7 +6,7 @@
  * ação síncrona além de criar o lead (motor de regras consome lead.created
  * via event_log). Aceita JSON e form-urlencoded na mesma URL.
  */
-import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
+import { codigoDoPaisDaImportacao } from "@/lib/legal/perfil-do-pais";
 import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -309,7 +309,18 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // chave de topo). Detecta a forma UMA vez aqui; `respondiMapped` alimenta
   // tanto o idempotency key quanto o mapeamento de campos mais abaixo.
   // A national number is completed with the company's country, never assumed Brazilian.
-  const { codigo: pais } = await perfilDaOrganizacao(admin, source.organization_id as string);
+  // Unreadable country: refuse so the sender tries again, never guess one.
+  let pais: string;
+  try {
+    pais = await codigoDoPaisDaImportacao(admin, source.organization_id as string);
+  } catch (err) {
+    logger.error("[webhooks.in] país da empresa ilegível — entrega recusada para ser repetida", {
+      organizationId: source.organization_id,
+      requestId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return fail("internal_error", "Could not read the company settings. Send again.", 500, { requestId });
+  }
   const respondiMapped: RespondiMapped | null = isRespondiPayload(payload)
     ? mapRespondiPayload(payload, pais)
     : null;
