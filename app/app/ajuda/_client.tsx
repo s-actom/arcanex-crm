@@ -48,19 +48,13 @@ export function AjudaConteudo() {
                   <Link
                     href={item.href}
                     data-testid={`ajuda-${item.href.replace(/\//g, "-")}`}
+                    // The version each article holds from, on demand: as a line
+                    // under every item it repeated the same words down the page.
+                    title={t("Vale a partir da versão {versao}").replace("{versao}", rotuloDaVersao(item.desde))}
                     className="flex min-h-11 flex-col gap-0.5 p-3 hover:bg-muted/50"
                   >
                     <span className="text-sm font-medium">{t(item.texto)}</span>
                     <span className="text-xs text-muted-foreground">{t(item.detalhe)}</span>
-                    {/* Só o rótulo, sem comparar com a instalação (#3863, doc
-                        517): o artigo vem na mesma imagem que o exibe, então o
-                        aviso de atraso aqui só apareceria falso. Ele é da F3. */}
-                    <span className="text-[11px] text-muted-foreground">
-                      {t("Vale a partir da versão {versao}").replace(
-                        "{versao}",
-                        rotuloDaVersao(item.desde),
-                      )}
-                    </span>
                   </Link>
                 </li>
               ))}

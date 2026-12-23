@@ -10,7 +10,8 @@ import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 /**
  * O ARTIGO DE AJUDA DIZ A PARTIR DE QUE VERSÃO VALE (#3567, F4; doc 517).
  *
- * Todo item visível da Ajuda carrega "Vale a partir da versão X". A tela NÃO
+ * Todo item visível da Ajuda carrega "Vale a partir da versão X" na dica do link,
+ * e não numa linha repetida em cada artigo (ECRA-P10). A tela NÃO
  * compara com a versão da instalação: o artigo vem na mesma imagem que o exibe,
  * então dentro do app a instalação nunca está atrás do próprio texto, e o único
  * aviso possível seria o falso, logo depois de uma atualização (doc 517). O
@@ -53,7 +54,7 @@ describe("o artigo de ajuda diz a partir de que versão vale (#3567, F4)", () =>
     ["pt-BR", "Vale a partir da versão 1.97.0"],
     ["en", "Valid from version 1.97.0"],
     ["es", "Válido a partir de la versión 1.97.0"],
-  ])("⭐ todo artigo visível mostra o rótulo, em %s", (locale, rotulo) => {
+  ])("⭐ todo artigo visível leva o rótulo na dica, sem o repetir na lista, em %s", (locale, rotulo) => {
     render(
       <IdiomaProvider locale={locale}>
         <AjudaConteudo />
@@ -62,7 +63,8 @@ describe("o artigo de ajuda diz a partir de que versão vale (#3567, F4)", () =>
 
     const lista = artigos();
     expect(lista.length).toBeGreaterThan(0);
-    for (const link of lista) expect(link).toHaveTextContent(rotulo);
+    for (const link of lista) expect(link).toHaveAttribute("title", rotulo);
+    expect(screen.queryByText(rotulo)).toBeNull();
   });
 
   it("a tela não afirma nada sobre a versão da instalação", () => {
