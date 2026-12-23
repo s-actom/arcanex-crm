@@ -18025,5 +18025,7 @@
   "A espera pelo limite diário não pôde ser gravada.": "L’attente liée à la limite quotidienne n’a pas pu être enregistrée.",
   "A automação não moveu o negócio: o estado em que ele está não permite esta mudança. Uma venda ganha só sai por uma etapa de perda com motivo, e nunca por uma regra de prazo. Nada mudou.": "L’automatisation n’a pas déplacé l’affaire : son état actuel ne permet pas ce changement. Une vente gagnée ne sort que par une étape de perte avec motif, et jamais par une règle de délai. Rien n’a changé.",
   "A venda estava ganha e passou a perdida, com o motivo escolhido na automação: saiu da receita.": "La vente était gagnée et est passée à perdue, avec le motif choisi dans l’automatisation : elle est sortie du chiffre d’affaires.",
-  "Abrir funis": "Ouvrir les entonnoirs"
+  "Abrir funis": "Ouvrir les entonnoirs",
+  "Preços do feed que não deu para ler": "Prix du flux impossibles à lire",
+  "O preço destes itens não foi reconhecido na última leitura automática: {itens}. Total: {total}. Os que já estavam no catálogo ficaram como estavam, com o preço antigo, e os novos não entraram. Confira no sistema da loja a moeda e a escrita do preço, por exemplo 5.499,00. O aviso fecha sozinho quando todos os preços entrarem.": "Le prix de ces articles n'a pas été reconnu lors de la dernière lecture automatique : {itens}. Total : {total}. Ceux qui étaient déjà au catalogue sont restés tels quels, avec l'ancien prix, et les nouveaux n'ont pas été ajoutés. Vérifiez dans le système de la boutique la devise et l'écriture du prix, par exemple 5 499,00. Cet avis se ferme tout seul quand tous les prix sont lus."
 }

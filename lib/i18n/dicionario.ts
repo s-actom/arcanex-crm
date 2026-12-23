@@ -16185,6 +16185,10 @@ export const DICIONARIO: Traducoes = {
   "sem nome do produto": { es: "sin nombre de producto" },
   "preço não reconhecido (": { es: "precio no reconocido (" },
   " — escreva assim: 5.499,00": { es: " — escríbelo así: 5.499,00" },
+  "Preços do feed que não deu para ler": { es: "Precios del feed que no se pudieron leer" },
+  "O preço destes itens não foi reconhecido na última leitura automática: {itens}. Total: {total}. Os que já estavam no catálogo ficaram como estavam, com o preço antigo, e os novos não entraram. Confira no sistema da loja a moeda e a escrita do preço, por exemplo 5.499,00. O aviso fecha sozinho quando todos os preços entrarem.": {
+    es: "El precio de estos artículos no se reconoció en la última lectura automática: {itens}. Total: {total}. Los que ya estaban en el catálogo quedaron como estaban, con el precio antiguo, y los nuevos no entraron. Revisa en el sistema de la tienda la moneda y cómo está escrito el precio, por ejemplo 5.499,00. El aviso se cierra solo cuando entren todos los precios.",
+  },
   "custo não reconhecido (": { es: "costo no reconocido (" },
   'código repetido na planilha ("{codigo}") — já está na linha {linha}': {
     es: 'código repetido en la hoja ("{codigo}") — ya está en la fila {linha}',

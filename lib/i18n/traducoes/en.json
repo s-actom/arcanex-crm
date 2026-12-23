@@ -18185,5 +18185,7 @@
   "A espera pelo limite diário não pôde ser gravada.": "The wait for the daily limit could not be saved.",
   "A automação não moveu o negócio: o estado em que ele está não permite esta mudança. Uma venda ganha só sai por uma etapa de perda com motivo, e nunca por uma regra de prazo. Nada mudou.": "The automation did not move the deal: its current state does not allow this change. A won sale only leaves through a lost stage with a reason, and never through a time rule. Nothing changed.",
   "A venda estava ganha e passou a perdida, com o motivo escolhido na automação: saiu da receita.": "The sale was won and is now lost, with the reason chosen in the automation: it left the revenue.",
-  "Abrir funis": "Open pipelines"
+  "Abrir funis": "Open pipelines",
+  "Preços do feed que não deu para ler": "Prices in the feed that could not be read",
+  "O preço destes itens não foi reconhecido na última leitura automática: {itens}. Total: {total}. Os que já estavam no catálogo ficaram como estavam, com o preço antigo, e os novos não entraram. Confira no sistema da loja a moeda e a escrita do preço, por exemplo 5.499,00. O aviso fecha sozinho quando todos os preços entrarem.": "The price of these items was not recognized in the last automatic reading: {itens}. Total: {total}. Those already in the catalog stayed as they were, with the old price, and the new ones did not go in. Check the currency and how the price is written in the store's system, for example 5,499.00. This warning closes by itself when every price goes in."
 }

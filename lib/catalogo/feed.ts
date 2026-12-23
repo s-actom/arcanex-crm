@@ -3,7 +3,8 @@ import { lerFeedXml } from "@/lib/catalogo/feed-xml";
 import { MAXIMO_DE_FOTOS } from "@/lib/catalogo/fotos";
 import { parseCsvComEstado } from "@/lib/csv/texto";
 import type { Idioma } from "@/lib/i18n/idiomas";
-import { ESCRITA_PADRAO, type Escrita } from "@/lib/money";
+import { semAMoeda } from "@/lib/leads/campo-de-moeda";
+import { ESCRITA_PADRAO, lerPrecoSolto, type Escrita } from "@/lib/money";
 import { precoParaCentavos } from "@/lib/schemas/produtos";
 
 /**
@@ -192,6 +193,8 @@ export interface PlanoDaRodada {
   desativar: ProdutoParaDesativar[];
   inalterados: number;
   errosPorItem: ErroDoItem[];
+  /** The refused prices, also listed above: the cron warns about them, because nobody watches it. */
+  precosRecusados: { referencia: string; valor: string }[];
   /**
    * A rodada INTEIRA recusada pelas travas da desativação (feed sem nenhum item
    * reconhecível, ou que desativaria mais da metade do que veio desta fonte).
@@ -507,7 +510,7 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
     porChave.set(chaveDoIdExterno(produto.id_externo), produto);
   }
 
-  const plano: PlanoDaRodada = { criar: [], atualizar: [], desativar: [], inalterados: 0, errosPorItem: [], recusa: null };
+  const plano: PlanoDaRodada = { criar: [], atualizar: [], desativar: [], inalterados: 0, errosPorItem: [], precosRecusados: [], recusa: null };
   /**
    * Todo id que o feed TROUXE, mesmo o do item recusado por preço ilegível: o
    * produto continua no feed, então desativá-lo seria mentir sobre o estoque.
@@ -571,13 +574,17 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
       return;
     }
 
-    const precoBruto = textoNormalizado(campos.get("preco"));
-    const precoPromoCents =
-      precoPromocional !== null && promocaoVigente(janelaDaPromocao, opcoes.agora ?? new Date())
-        ? precoDoFeed(precoPromocional, escrita)
-        : null;
-    const preco_cents = precoPromoCents ?? precoDoFeed(campos.get("preco"), escrita);
+    const promocao =
+      precoPromocional !== null && promocaoVigente(janelaDaPromocao, opcoes.agora ?? new Date()) ? precoPromocional : null;
+    const precoPromoCents = promocao === null ? null : precoDoFeed(promocao, escrita);
+    // A sale price that two conventions read differently is refused like the regular one: with
+    // the regular price in its place, the client would be charged the full amount in silence.
+    const promocaoAmbigua =
+      promocao !== null && precoPromoCents === null && lerPrecoSolto(semAMoeda(promocao, escrita.moeda)) !== null;
+    const precoBruto = promocaoAmbigua ? promocao : textoNormalizado(campos.get("preco"));
+    const preco_cents = promocaoAmbigua ? null : (precoPromoCents ?? precoDoFeed(campos.get("preco"), escrita));
     if (preco_cents === null) {
+      plano.precosRecusados.push({ referencia: idExterno, valor: precoBruto });
       plano.errosPorItem.push({
         referencia: idExterno,
         motivo: t('preço não reconhecido ("{valor}") — escreva assim: 5.499,00').replace("{valor}", () => precoBruto),

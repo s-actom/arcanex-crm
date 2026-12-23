@@ -57,23 +57,26 @@ export interface Escrita {
   idioma: Idioma;
 }
 
-export const ESCRITA_PADRAO: Escrita = { moeda: "BRL", idioma: "pt-BR" };
+/** For whoever calls without the company. English proves nothing, so a known currency decides. */
+export const ESCRITA_PADRAO: Escrita = { moeda: "BRL", idioma: "en" };
 
 /**
  * The reading for money that is saved with no echo on the screen (a sheet, a feed, what the
  * AI read in a document). A form accepts the sign of the currency and the sign of the
  * language because the person sees what was understood; here "1,300" needs certainty:
  *
+ *   - English is what `organizations.locale` holds when nobody chose a language, so it says
+ *     nothing and the currency decides (en + BRL: "1.300" is thirteen hundred reais);
  *   - the currency is of a country that speaks this language (es + MXN): its own habit;
  *   - the dollar outside English is also what a country without a served currency gets, so
  *     it says nothing and the language decides (es + USD, Argentina);
- *   - otherwise both have to agree: en + EUR refuses "1,300" and "1.300" alike.
+ *   - otherwise both have to agree: pt + MXN refuses "1,300" and "1.300" alike.
  */
 export function lerValorSemEco(texto: string, { moeda, idioma }: Escrita): number | null {
   const daMoeda = grupoDaMoeda(moeda);
   const doIdioma = grupoDoIdioma(idioma);
   const mesmaLingua = localeDaMoeda(moeda).slice(0, 2) === idioma.slice(0, 2);
-  if (mesmaLingua) return lerEscrita(texto, [daMoeda]);
+  if (idioma === "en" || mesmaLingua) return lerEscrita(texto, [daMoeda]);
   return lerEscrita(texto, moeda === "USD" || daMoeda === doIdioma ? [doIdioma] : []);
 }
 

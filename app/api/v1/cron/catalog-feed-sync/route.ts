@@ -70,15 +70,19 @@ import {
   FORMATOS_DO_FEED,
   lerFeed,
   type FormatoDoFeed,
+  type PlanoDaRodada,
   planejarRodada,
   resumoDoPlano,
 } from "@/lib/catalogo/feed";
 import { aplicarPlano, type BancoDoFeed, type CamposDoUpdate, type LinhaDoProduto } from "@/lib/catalogo/feed-aplicacao";
-import { REF_DO_AVISO } from "@/lib/catalogo/fonte-do-feed";
+import { precosJaAvisados, REF_DO_AVISO, REF_DO_AVISO_DE_PRECO } from "@/lib/catalogo/fonte-do-feed";
 import { buscarFeedDaUrl } from "@/lib/catalogo/feed-remoto";
 import { escritaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { lerProdutosDoFeed } from "@/lib/catalogo/produtos-do-feed";
 import { recursoOcioso } from "@/lib/cron/piso-ocioso";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { preencher } from "@/lib/i18n/idioma-do-aviso";
+import type { Idioma } from "@/lib/i18n/idiomas";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { idsDeOrgsParadas } from "@/lib/organizacao/operante";
 import { logger } from "@/lib/logger";
@@ -109,6 +113,7 @@ interface FonteDoFeed {
   url: string;
   formato: FormatoDoFeed;
   mapeamento: Record<string, string>;
+  ultimo_resumo: unknown;
 }
 
 export interface ResultadoDaFonte {
@@ -118,6 +123,8 @@ export interface ResultadoDaFonte {
   desativados: number;
   inalterados: number;
   erros: number;
+  /** Refused prices the team was told about; see `avisarPrecosRecusados`. */
+  precos_recusados?: number;
   falhou?: string;
 }
 
@@ -139,7 +146,7 @@ export async function sincronizarFontes(
 
   const { data: fontes, error } = await admin
     .from("catalog_feed_sources")
-    .select("id,organization_id,url,formato,mapeamento,falhas_seguidas")
+    .select("id,organization_id,url,formato,mapeamento,falhas_seguidas,ultimo_resumo")
     .eq("ativo", true)
     .limit(MAXIMO_DE_FONTES);
   if (error) throw new Error(`fonte_do_catalogo_leitura_falhou: ${error.message}`);
@@ -190,6 +197,7 @@ export async function sincronizarFontes(
       desativados: 0,
       inalterados: 0,
       erros: 0,
+      precos_recusados: precosJaAvisados(fonte.ultimo_resumo),
     };
 
     try {
@@ -260,6 +268,7 @@ export async function sincronizarFontes(
         desativados: aplicado.desativados.length,
         inalterados: contagem.inalterados,
         erros: contagem.erros + aplicado.falhas.length,
+        precos_recusados: await avisarPrecosRecusados(admin, fonte, plano.precosRecusados, idioma),
       });
 
       // O resumo é o que o operador olha quando o catálogo parece parado.
@@ -326,6 +335,67 @@ async function abrirAviso(
       erro: error.message,
     });
   }
+}
+
+/**
+ * A round that refuses a price still works: the other items go in and `falhas_seguidas` stays
+ * at zero. Without this the old price stays on sale and nobody knows.
+ *
+ * Returns how many refused prices the team was told about, which `ultimo_resumo` keeps: a
+ * warning closed by a person comes back only when more prices are refused, and one that could
+ * not be written counts as not told, so the next round tries again.
+ */
+async function avisarPrecosRecusados(
+  admin: ReturnType<typeof createAdminClient>,
+  fonte: FonteDoFeed,
+  recusados: PlanoDaRodada["precosRecusados"],
+  idioma: Idioma,
+): Promise<number> {
+  const jaAvisados = precosJaAvisados(fonte.ultimo_resumo);
+  const texto = {
+    title: traduzir("Preços do feed que não deu para ler", idioma),
+    body: preencher(
+      traduzir(
+        "O preço destes itens não foi reconhecido na última leitura automática: {itens}. Total: {total}. Os que já estavam no catálogo ficaram como estavam, com o preço antigo, e os novos não entraram. Confira no sistema da loja a moeda e a escrita do preço, por exemplo 5.499,00. O aviso fecha sozinho quando todos os preços entrarem.",
+        idioma,
+      ),
+      {
+        // Text that comes from the feed: a few items, and never a long value.
+        itens: recusados
+          .slice(0, 5)
+          .map(({ referencia, valor }) => `${referencia.slice(0, 60)} ("${valor.slice(0, 40)}")`)
+          .join(", "),
+        total: recusados.length,
+      },
+    ),
+  };
+  const { data: abertos, error } = await admin
+    .from("agent_inbox_items")
+    .update(recusados.length === 0 ? { status: "resolved", resolved_at: new Date().toISOString() } : texto)
+    .eq("organization_id", fonte.organization_id)
+    .eq("ref_kind", REF_DO_AVISO_DE_PRECO)
+    .eq("ref_id", fonte.id)
+    .eq("status", "open")
+    .select("id");
+  let falha = error;
+  if (!falha && !abertos?.length && recusados.length > jaAvisados) {
+    ({ error: falha } = await admin.from("agent_inbox_items").insert({
+      organization_id: fonte.organization_id,
+      kind: "other",
+      severity: "warn",
+      status: "open",
+      ref_kind: REF_DO_AVISO_DE_PRECO,
+      ref_id: fonte.id,
+      ...texto,
+    }));
+  }
+  if (!falha) return recusados.length;
+  logger.error("[catalog-feed-sync] aviso de preço recusado não foi gravado", {
+    organization_id: fonte.organization_id,
+    recusados: recusados.length,
+    erro: falha.message,
+  });
+  return jaAvisados;
 }
 
 async function resolverAviso(admin: ReturnType<typeof createAdminClient>, fonte: FonteDoFeed): Promise<void> {

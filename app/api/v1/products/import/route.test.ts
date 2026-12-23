@@ -192,6 +192,7 @@ describe("POST /api/v1/products/import — the price is read the way the company
     ["EUR", "pt-PT", { B: 130000, C: 1000 }, 2],
     ["USD", "en", { A: 130000, C: 1000 }, 3],
     ["USD", "es", { B: 130000, C: 1000 }, 2],
+    ["BRL", "en", { B: 130000, C: 1000 }, 2],
   ])("%s, %s: the ambiguous row stays out with its line, the others go in", async (moeda, locale, saved, line) => {
     vi.mocked(createClient).mockResolvedValue(supabaseCom(moeda, [], { locale }) as never);
     const { POST } = await import("./route");
