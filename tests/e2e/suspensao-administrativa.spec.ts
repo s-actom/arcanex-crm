@@ -541,7 +541,8 @@ testDoPacote.describe(
               Buffer.from(partes[1], "base64url").toString("utf8"),
             );
             expect(claims.url).toBe(`lgpd-exports/${caminho}`);
-            expect(claims.exp - claims.iat).toBe(24 * 60 * 60);
+            // OUT-02 (c9a3ee9491): the screen signs for the same time the e-mail states.
+            expect(claims.exp - claims.iat).toBe(Number(process.env.LGPD_EXPORT_EXPIRES_HOURS ?? 72) * 60 * 60);
             const assinatura = partes[2];
             uri.searchParams.set(
               "token",
