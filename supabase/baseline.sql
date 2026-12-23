@@ -105752,12 +105752,14 @@ revoke execute on function public.fn_redigir_b2b_do_contato_anonimizado() from p
 
 -- The inbox counts. Same signature, same grants, same answer: whoever reads every contact of the company gets the personal ones in
 -- one go, and the command is worked out once per distinct combination of what it reads from the row, not once per conversation.
+-- Compiling the query (JIT, on by default) takes ten times as long as running it.
 -- A column comando_da_conversa() starts reading has to join `chave` (tests/invariants/contagens-em-conta-grande.test.ts).
 CREATE OR REPLACE FUNCTION public.fn_inbox_contagens(p_org uuid, p_canal uuid DEFAULT NULL::uuid, p_setor uuid DEFAULT NULL::uuid, p_atendente uuid DEFAULT NULL::uuid, p_so_nao_lidas boolean DEFAULT false, p_usuario uuid DEFAULT NULL::uuid, p_participadas uuid[] DEFAULT '{}'::uuid[], p_comandos text[] DEFAULT '{}'::text[], p_prefiltro boolean DEFAULT true, p_encerrados text[] DEFAULT '{closed,archived,resolved}'::text[], p_terminais text[] DEFAULT '{closed,archived}'::text[], p_desativados uuid[] DEFAULT '{}'::uuid[], p_setores uuid[] DEFAULT '{}'::uuid[], p_teto integer DEFAULT 100)
  RETURNS jsonb
  LANGUAGE sql
  STABLE
  SET search_path TO 'public'
+ SET jit TO 'off'
 AS $function$
 with eu as materialized (
   -- Who reads every contact of the company finds the personal ones in one go. The others see few conversations:
