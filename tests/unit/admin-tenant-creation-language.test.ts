@@ -34,6 +34,7 @@ vi.mock("@/lib/audit", () => ({ audit: h.audit }));
 vi.mock("@/lib/auth/issue-invite", () => ({ issueInvite: h.invite }));
 
 import { POST } from "@/app/api/v1/admin/tenants/route";
+import { perfilDaEmpresaNova } from "@/lib/auth/perfil-da-empresa-nova";
 
 const ORG = "a2180000-0000-4000-8000-000000000002";
 const PLANO = "a2180000-0000-4000-8000-000000000009";
@@ -106,5 +107,29 @@ describe("POST /api/v1/admin/tenants — language of the new organization", () =
     expect(rpc().p_hash).toBe(first.p_hash);
     const { locale: _resolved, ...sent } = first.p_request as Record<string, unknown>;
     expect(first.p_hash).toBe(createHash("sha256").update(JSON.stringify(sent)).digest("hex"));
+  });
+
+  it("fills time zone, currency and country with the sign-up rule", async () => {
+    admin("pt-PT");
+    await POST(pedido({}, { "Accept-Language": "pt-PT,pt;q=0.9" }));
+    expect(pRequest()).toMatchObject({ timezone: "Europe/Lisbon", currency: "EUR" });
+    expect(pRequest()).toEqual(
+      expect.objectContaining(perfilDaEmpresaNova({ idioma: "pt-PT", acceptLanguage: "pt-PT,pt;q=0.9" })),
+    );
+  });
+
+  it("what the administration sends wins over what the server infers", async () => {
+    admin("pt-PT");
+    const sent = { timezone: "America/Sao_Paulo", currency: "BRL", country: "BR" };
+    await POST(pedido(sent, { "Accept-Language": "pt-PT" }));
+    expect(pRequest()).toMatchObject(sent);
+  });
+
+  it("refuses a time zone, currency or country the settings screen cannot show", async () => {
+    admin("pt-PT");
+    for (const bad of [{ timezone: "Mars/Base" }, { currency: "XXX" }, { country: "ZZ" }]) {
+      expect((await POST(pedido(bad))).status).toBe(400);
+    }
+    expect(h.banco.rpcs).toEqual([]);
   });
 });

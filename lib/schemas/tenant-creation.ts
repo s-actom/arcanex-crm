@@ -1,7 +1,10 @@
 import { configuracaoAgenciaSchema } from "@/lib/agencias/configuracao";
 import { z } from "zod";
 import { IDIOMAS } from "@/lib/i18n/idiomas";
+import { paisesOferecidos } from "@/lib/legal/perfil-do-pais";
+import { MOEDAS_SERVIDAS } from "@/lib/money";
 import { interfaceSettingsSchema, interfaceTemDestino } from "@/lib/navigation/interface";
+import { FUSOS_OFERECIDOS } from "@/lib/tempo/fusos";
 
 /** Mesmo vocabulário no formulário e no limite HTTP. */
 export const tenantCreationFields = {
@@ -21,6 +24,10 @@ export const tenantCreationFields = {
   owner_email: z.string().trim().email(),
   /** Language of the new organization; absent = the server resolves it like sign-up does. */
   locale: z.enum(IDIOMAS as [string, ...string[]]).optional(),
+  // Optional: the route infers them like sign-up does. Only values the settings screen can show.
+  timezone: z.enum(FUSOS_OFERECIDOS.map((f) => f.codigo) as [string, ...string[]]).optional(),
+  currency: z.enum(MOEDAS_SERVIDAS as unknown as [string, ...string[]]).optional(),
+  country: z.enum(paisesOferecidos().map((p) => p.codigo) as [string, ...string[]]).optional(),
 };
 export const createTenantSchema = z
   .object({ ...tenantCreationFields, plan: tenantCreationFields.plan.default("standard") })

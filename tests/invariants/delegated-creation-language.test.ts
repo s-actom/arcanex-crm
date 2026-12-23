@@ -50,6 +50,19 @@ describe("organization created by the platform admin", () => {
     expect(born(asAdmin + create(locale)).split("|")[0]).toBe(locale);
   });
 
+  it("stores the time zone, currency and country it is given", () => {
+    const script =
+      asAdmin +
+      create("pt-PT").replace(
+        `"locale":"pt-PT"`,
+        `"locale":"pt-PT","timezone":"Europe/Lisbon","currency":"EUR","country":"PT"`,
+      );
+    const out = sql(`${script}
+      select timezone || '|' || currency || '|' || country from public.organizations where slug = 'probe-9828';
+      rollback;`);
+    expect(lastRow(out)).toBe("Europe/Lisbon|EUR|PT");
+  });
+
   it("a request without a language keeps working", () => {
     expect(born(asAdmin + create(null))).toBe("en|Orders");
   });
