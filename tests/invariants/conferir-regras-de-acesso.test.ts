@@ -1,7 +1,7 @@
 /**
  * conferir_regras_de_acesso (selfhost-kit/_common.sh) against the real schema.
  * The shell stubs never run its SQL: only a database shows whether it still sees
- * a table without RLS and the minimum-role fence.
+ * a table without RLS. The minimum-role fence is covered in restore-kit-access.
  */
 import { execFileSync } from "node:child_process";
 import { afterAll, describe, expect, it } from "vitest";
@@ -24,7 +24,7 @@ printf '%s\\n%s' "$rc" "$BASELINE_INESPERADO"`,
 }
 
 afterAll(() => {
-  sql(`drop table if exists public.zz_tabela_do_operador; revoke select on public.contacts from anon;`);
+  sql(`drop table if exists public.zz_tabela_do_operador;`);
 });
 
 describe("conferir_regras_de_acesso", () => {
@@ -41,14 +41,5 @@ describe("conferir_regras_de_acesso", () => {
     expect(result.findings).toContain("tabela sem RLS aberta à sessão: zz_tabela_do_operador");
     expect(result.findings).toContain("alter table zz_tabela_do_operador enable row level security");
     expect(result.findings).toContain("revoke all on zz_tabela_do_operador from authenticated");
-  }, 120000);
-
-  it("still applies the minimum-role fence", () => {
-    sql(`grant select on public.contacts to anon;`);
-    const result = check();
-    sql(`revoke select on public.contacts from anon;`);
-
-    expect(result.code).toBe("1");
-    expect(result.findings).toContain("anon com privilégio: contacts");
   }, 120000);
 });
