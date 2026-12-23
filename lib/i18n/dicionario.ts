@@ -16808,6 +16808,7 @@ export const DICIONARIO: Traducoes = {
   "O limite diário de envios do número foi atingido": { es: "Se alcanzó el límite diario de envíos del número" },
   "O envio pode ter saído: confira a conversa com o cliente antes de reenviar.": { es: "El envío puede haber salido: revisa la conversación con el cliente antes de reenviar." },
   "Ficaram mais de {minutos} minutos em envio e voltaram a rascunho, com o número mantido. O envio pode ter saído: confira a conversa com o cliente antes de reenviar — nada foi reenviado sozinho.": { es: "Estuvieron más de {minutos} minutos en envío y volvieron a borrador, con el número conservado. El envío puede haber salido: revisa la conversación con el cliente antes de reenviar — nada se reenvió solo." },
+  "A espera pelo limite diário não pôde ser gravada.": { es: "No se pudo guardar la espera por el límite diario." },
   "Há lembretes e mensagens automáticas que não saíram agora. Se o horário importa, avise o cliente por outro meio. Se o número já é usado há mais tempo do que o CRM sabe, indique a data em Conexões › Proteção de envio, no campo “Este número é usado desde”.": { es: "Hay recordatorios y mensajes automáticos que no salieron ahora. Si la hora importa, avisa al cliente por otro medio. Si el número se usa desde hace más tiempo del que sabe el CRM, indica la fecha en Conexiones › Protección de envío, en el campo “Este número se usa desde”." },
   "o e-mail já é de outro contato: a ficha foi criada sem ele": { es: "el correo ya es de otro contacto: la ficha se creó sin él" },
   "Possível pedido para parar de receber mensagens": { es: "Posible pedido de dejar de recibir mensajes" },
@@ -19157,8 +19158,8 @@ export const DICIONARIO: Traducoes = {
     { es: "Aún no se configuró la dirección pública del sistema, así que el enlace del aviso no abriría nada. Pide a quien lo instaló que defina la dirección de tu dominio." },
   "O que saiu, o que não saiu e por quê. Esta lista é o registro do sistema — ela não some quando alguém resolve um alerta.":
     { es: "Lo que salió, lo que no salió y por qué. Esta lista es el registro del sistema — no desaparece cuando alguien resuelve una alerta." },
-  "O teste manda uma mensagem de verdade e conta no limite diário desse número. Salve antes de testar.":
-    { es: "La prueba envía un mensaje real y cuenta para el límite diario de ese número. Guarda antes de probar." },
+  "O teste manda uma mensagem de verdade por esse número. Salve antes de testar.":
+    { es: "La prueba envía un mensaje real desde ese número. Guarde antes de probar." },
   "Os avisos ficam esperando até 24 horas e, se a conexão não voltar, viram alerta na Central.":
     { es: "Los avisos esperan hasta 24 horas y, si la conexión no se restablece, se convierten en una alerta en la Central." },
   "Os avisos vão contar no mesmo limite diário desse número. Funciona — mas um número só para avisos é mais seguro.":

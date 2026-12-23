@@ -339,9 +339,10 @@ describe("o switch e o botão de teste", () => {
     expect(screen.getAllByRole("button", { name: /teste/i }).at(-1)).toBeEnabled();
   });
 
-  it("o preço do teste está escrito ANTES do clique", () => {
+  it("antes do clique a tela diz que sai uma mensagem de verdade, e não que conta no teto", () => {
     montar(estado());
-    expect(screen.getByText(/conta no limite diário desse número/i)).toBeInTheDocument();
+    expect(screen.getByText(/manda uma mensagem de verdade por esse número/i)).toBeInTheDocument();
+    expect(screen.queryByText(/conta no limite diário/i)).toBeNull();
   });
 });
 

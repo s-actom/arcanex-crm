@@ -21,6 +21,7 @@ import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
  * legado continua recusado: é o mesmo fato que o moveLeadHandler já emite com
  * `crm_lead`, e aceitá-lo entregaria o webhook duas vezes.
  */
+import { avisarEnvioQueFalhou } from "@/lib/automation/desfecho-do-envio";
 import { ESPERA_DO_TETO } from "@/lib/automation/espera-do-teto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
@@ -1256,6 +1257,14 @@ export async function runAutomationForEvent(
     pulosCongelados = lidos.pulos;
   }
 
+  // The wait of a held send is written before anything runs: if it cannot be, nothing has
+  // been done yet and the whole event comes back.
+  for (const r of retidas.values()) {
+    if (!(await registrarAdiamento(admin, row, r.rule, r.actionType, r.until, puladasPelaAgenda, ESPERA_DO_TETO))) {
+      return { consumer_key: AUTOMATION_CONSUMER_KEY, status: "retry", retry_at: new Date(Date.now() + 5 * 60_000).toISOString() };
+    }
+  }
+
   // Só agora, com o adiamento descartado e os pulos já lidos, o bloqueio pode
   // fechar a espera do par (ver `registrarBarradasPeloLimite`).
   await registrarBarradasPeloLimite();
@@ -1407,18 +1416,17 @@ export async function runAutomationForEvent(
         admin, row, rule, retida.actionType, retida.until, puladasPelaAgenda, ESPERA_DO_TETO,
         indicesFeitos.map((indice, n) => ({ indice, resultado: recibos[n]! })),
       );
-      if (gravada) continue;
-      // Without that line a retry would run again what already ran: the rule closes here
-      // and the held send is recorded as not sent.
-      for (const indice of [...retida.indices].sort((a, b) => a - b)) {
-        results.splice(indice, 0, {
-          type: rule.actions[indice]!.type,
-          status: "skipped",
-          // Written out so the guard of stop reasons can charge it a sentence.
-          detail: { reason: "daily_limit" },
+      if (!gravada) {
+        // What just ran could not be noted next to the wait, so a retry would run it again:
+        // the wait stays open, nothing is repeated and the team is told about the held send.
+        retidas.delete(rule.id);
+        await avisarEnvioQueFalhou(admin, {
+          organizationId: row.organization_id,
+          ruleName: rule.name,
+          motivo: "A espera pelo limite diário não pôde ser gravada.",
         });
       }
-      retidas.delete(rule.id);
+      continue;
     }
     const status = statusDoRun(results);
     // #6184 — O DESFECHO TOMA O LUGAR DA ESPERA.
