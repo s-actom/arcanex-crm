@@ -230,11 +230,11 @@ describe("recovery code attempt limits", () => {
     await expect(miss(9999)).resolves.toEqual(limited);
   });
 
-  it("caps one account over many addresses at 1000 a day", async () => {
+  it("caps one account over many addresses at 20 000 a day", async () => {
     seed("u11");
-    for (let i = 0; i < 1000; i++) {
+    for (let i = 0; i < 20_000; i++) {
       h.ip = `10.${(i >> 8) & 255}.${i & 255}.1`;
-      // The limiter itself: 1000 refused codes would wait 200 ms each.
+      // The limiter itself: 20 000 refused codes would wait 200 ms each.
       await expect(recoveryCodeWait("person11@example.test", null)).resolves.toBeNull();
     }
     h.ip = "203.0.113.99";
@@ -275,14 +275,14 @@ describe("recovery code: strangers cannot keep the owner out", () => {
     ["a new address every time", (i: number) => `10.${(i >> 8) & 255}.${i & 255}.1`],
   ])("after %s, the owner who proved the password still gets in", async (_name, address) => {
     seed("u21");
-    // A whole day of guesses, one every 40 seconds.
-    const start = Date.now();
+    // A whole day of guesses, one every 4 seconds: enough to use the public ceiling up.
+    const start = Math.ceil(Date.now() / 86_400_000) * 86_400_000;
     let accepted = 0;
-    for (let i = 0; i < 2160; i++) {
-      vi.setSystemTime(start + i * 40_000);
+    for (let i = 0; i < 21_600; i++) {
+      vi.setSystemTime(start + i * 4_000);
       accepted += await flood(21, 1, () => address(i));
     }
-    expect(accepted).toBeLessThanOrEqual(1000);
+    expect(accepted).toBeLessThanOrEqual(20_000);
     h.ip = address(0);
     h.signedIn = owner(21);
     await expect(attempt(21)).resolves.toEqual(ACCEPTED);
@@ -299,6 +299,19 @@ describe("recovery code: strangers cannot keep the owner out", () => {
     h.signedIn = owner(24);
     for (let i = 0; i < 5; i++) await expect(miss(24)).resolves.toEqual(REFUSED);
     await expect(miss(24)).resolves.toEqual(limited);
+  });
+
+  it("who proved the password has a daily ceiling across connections", async () => {
+    h.signedIn = owner(25);
+    const start = Math.ceil(Date.now() / 86_400_000) * 86_400_000;
+    let accepted = 0;
+    for (let i = 0; i < 1100; i++) {
+      vi.setSystemTime(start + i * 1_000);
+      h.ip = `10.9.${(i >> 8) & 255}.${i & 255}`;
+      if ((await recoveryCodeWait(owner(25).email, "u25")) === null) accepted++;
+    }
+    expect(accepted).toBe(1000);
+    await expect(recoveryCodeWait(owner(25).email, "u25")).resolves.toMatchObject({ scope: "own" });
   });
 
   it("one address is capped across accounts", async () => {
