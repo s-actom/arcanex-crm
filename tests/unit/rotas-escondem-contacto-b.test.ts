@@ -27,7 +27,7 @@ vi.mock("@/lib/modulos/dados/tabela", () => ({
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => adminFalso() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => sessaoFalsa() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
-vi.mock("@/lib/audit", () => ({ audit: async () => undefined }));
+vi.mock("@/lib/audit", () => ({ audit: async () => undefined, isServiceRoleConfigured: () => true }));
 vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: async () => true }));
 vi.mock("@/lib/hotelaria/modulo", () => ({ hotelariaLigada: async () => true }));
 vi.mock("@/app/api/v1/agenda/agendamentos/_handler", () => ({
