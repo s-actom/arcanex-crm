@@ -40,6 +40,8 @@ const OWN_TROUBLE = new RegExp(
   one(
     "\\b(?:nao|n|nunca|nem|ninguem|not|never|nobody|cannot|unable|nadie|ne|pas|personne|eu|me|mim|comigo|i|my|yo|mi|je|moi)\\b",
     "\\b(?:no one|[a-z]+n't|(?:j|m|n)')",
+    // "se meu pedido sumiu". "Mon to Fri" and "fin de mes" are dates, not possessives.
+    "\\b(?:meus?|minhas?|mis|m(?:a|on) (?!to\\b|through\\b|and\\b)[a-z]|mes [a-z]+[sx]\\b)",
     "\\bsi\\b.*\\bno\\b",
     "^\\W*(?:se|si) [^,]*\\b(?:assim|isso|isto|nisso|desse jeito|asi|eso|comme ca)\\b",
     "\\bif (?:this|that)(?:'s| is) (?:how|the way|the case|what|all)\\b",
@@ -60,7 +62,7 @@ const LOOK_AROUND = 200;
 export function isAdvice(normalized: string, start: number, end: number): boolean {
   const before = normalized.slice(Math.max(0, start - LOOK_AROUND), start);
   const sentence = before.trimEnd().split(/[.!;\n\u2026]|(?<=\?)(?!\?)/u).at(-1)!;
-  if (sentence.endsWith("?")) return ASKS_READER_IF_IN_NEED.test(sentence.replace(/\?+$/u, ""));
+  if (sentence.endsWith("?")) return ASKS_READER_IF_IN_NEED.test(sentence.replace(/\?+$/u, "")) && !OWN_TROUBLE.test(sentence);
   const clauses = sentence.split(/[,:()]/u);
   const [, next = ""] = normalized.slice(end, end + LOOK_AROUND).split(/[.!?;\n\u2026]/u)[0]!.split(",");
   return (
@@ -82,14 +84,14 @@ const JOB = new RegExp(
 
 /** What somebody did: "o atendente [Carla] me explicou", "the agent explained", "le conseiller m'a tout expliqué". */
 const DID_IT = new RegExp(
-  `^(?: (?!por|pf|please)[a-z]+)?(?: (?:ja|me|nos|tambem|ontem|hoje|ya|has|have|already|just|m'a|a|nous|deja|tout|bien)){0,4} ${one(
+  `^(?: (?!(?:por|pf|please|que|who|that|qui|nao|n|nunca|nem|mal|so|quase|tampoco|casi|not|never|barely|hardly|almost|ne)\\b)[a-z]+)?(?: (?:ja|me|nos|tambem|ontem|hoje|ya|has|have|already|just|m'a|a|nous|deja|tout|bien)){0,4} ${one(
     "(?:explic|ajud|resolv|orient|esclarec|tir|confirm|inform|respond|lig|envi)(?:ou|eu|iu)",
     "(?:me |nos )?atendeu (?:muito |super |tao )?bem",
     "(?:foi|fue|was|etait|a ete) ",
     "(?:explained|helped|solved|answered|confirmed|sorted)",
     "(?:explico|ayudo|resolvio|aclaro|respondio|confirmo)",
     "(?:explique|aidee?|repondu|confirme|resolu)",
-  )}`,
+  )}(?:(?: me| it)?(?: (?:com|sobre|with|about|con|avec|sur))? (?:[oa]s?|minhas?|meus?|the|my|el|la|mis?|le|ma|mon) (?!(?:errad[oa]|metade|contrario|resto|mitad|wrong|half)\\b)[a-z]+| (?:me|it))?\\b`,
   "u",
 );
 const THE = /(?:^|[^a-z])(?:[oa]s?|the|el|la|le|l'|se[ur]|sua|su|your|votre) $/u;
@@ -98,34 +100,37 @@ const PRAISES = /\b(?:gostei|adorei|amei|parabens|elogi[a-z]+)(?: [a-z]+){0,3} (
 const PLEASED = new RegExp(
   `\\b${one(
     "atendeu (?:muito |super |tao )?bem|obrigad[oa]|valeu|agradec|gostei|adorei|amei|parabens|otim[oa]|excelente|perfeit|maravilh|simpatic|atencios|educad[oa]|gentil|prestativ",
-    "thank|great|lovely|kind|helpful|gracias|amable|merci|sympa",
+    "thank|incrivel|great|lovely|kind|helpful|gracias|amable|merci|sympa",
   )}`,
   "u",
 );
-/** Any of these and the customer may still need somebody. */
-const STILL_NEEDS = new RegExp(
-  `[?]|\\b${one(
-    "nao|n|nunca|nem|nada|ninguem|sem|mas|porem|so que|ainda|de novo|novamente|outra vez|errad[oa]|mal|pior|pessim[oa]|iam?|que",
-    "falta|faltou|quero|queria|quer|preciso|precisava|gostaria|posso|pode|podem|poderia|passa|passe|chama|chame|liga|ligue|cade|desligou|sumiu",
-    "not|never|nothing|but|still|again|wrong|want|need|can|could|would",
-    "pero|todavia|otra vez|quiero|necesito|puede|puedo|sin",
-    "mais|encore|rien|pas|jamais|veux|voudrais|besoin|puis|peut|pouvez",
-  )}\\b|[a-z]n't\\b`,
-  "u",
+/**
+ * All that may stand beside the thanks: greetings, praise and how well it went. It is a list of what
+ * asks for nothing, so any other word ("deixa eu falar com ele", "caiu a ligação") keeps the request.
+ */
+const COURTESY = new RegExp(
+  `\\b${one(
+    "oi|ola|bo[am]|dia|tarde|noite|ok|tchau|abracos?|hi|hello|good|morning|afternoon|evening|bye|hola|buen[oa]s|dias|tardes|noches|bonjour|bonsoir",
+    "obrigad[oa]|valeu|agradeco|thanks?(?: you)?(?: (?:so|very) much)?|(?:much|mil )?gracias|merci(?: beaucoup)?|muchas",
+    "(?:pel[oa]|por (?:la|su)|for (?:the|your)|pour (?:l'|votre )) ?(?:ajuda|atencao|atendimento|ayuda|atencion|help|aide)",
+    "gostei|adorei|amei|parabens|otim[oa]|excelente?|perfeit[oa]|maravilhos[oa]|simpatic[oa]|atencios[oa]|educad[oa]|gentil(?:le)?|prestativ[oa]|amor|nota (?:10|dez|mil)",
+    "incrivel|great|lovely|kind|helpful|amable|sympa",
+    "muito|super|bem|bastante|tudo|certinho|direitinho|rapidinho|very|everything|all|well|muy|mucho|bien|todo|tres|tout",
+    "ontem|hoje|yesterday|today|ayer|hoy|hier",
+    "[oa]s?|uma?|d[eoa]s?|aos?|pel[oa]|e|foi|the|an|and|was|el|la|un[ae]?|y|fue|le|et",
+  )}\\b`,
+  "gu",
 );
 
 /**
  * Tells whether the person named between `start` and `end` is somebody the customer talks about,
- * and does not ask for. The whole message is read once, however many times the word appears.
+ * and does not ask for. Praise does it only when the rest of the message asks for nothing.
  */
-export function talkedAboutIn(normalized: string): (start: number, end: number) => boolean {
-  let isContent: boolean | undefined;
-  return (start, end) => {
-    const before = normalized.slice(Math.max(0, start - LOOK_AROUND), start);
-    if (JOB.test(before)) return true;
-    const didIt = THE.test(before) && DID_IT.test(normalized.slice(end, end + LOOK_AROUND));
-    if (!didIt && !PRAISES.test(before)) return false;
-    isContent ??= PLEASED.test(normalized) && !STILL_NEEDS.test(normalized);
-    return isContent;
-  };
+export function talkedAbout(normalized: string, start: number, end: number): boolean {
+  const before = normalized.slice(Math.max(0, start - LOOK_AROUND), start);
+  if (JOB.test(before)) return true;
+  const didIt = THE.test(before) ? DID_IT.exec(normalized.slice(end, end + LOOK_AROUND)) : null;
+  if ((!didIt && !PRAISES.test(before)) || !PLEASED.test(normalized)) return false;
+  const rest = `${normalized.slice(0, start)} ${normalized.slice(end + (didIt?.[0].length ?? 0))}`;
+  return !/[\p{L}\p{N}?]/u.test(rest.replace(COURTESY, ""));
 }

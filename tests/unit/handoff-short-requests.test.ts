@@ -55,6 +55,10 @@ describe("an order that comes with a condition is advice to whoever reads it", (
     "Gerekirse müdürü çağırın",
     "如有紧急情况，请联系经理",
     "如需帮助，請聯繫經理",
+    "Para cancelar seu plano, chame o gerente",
+    "Problema com seu pedido? Chame o gerente",
+    "For help Mon to Fri, call the supervisor",
+    "Si es fin de mes, llame al encargado",
   ])("does not hand over: %s", (text) => {
     expect(handsOver(text)).toBe(false);
     expect(checkG1(text)).toBe(false);
@@ -89,6 +93,16 @@ describe("an order that comes with a condition is advice to whoever reads it", (
     "si no puede ayudarme, llame al encargado",
     "S'il vous plaît, appelez le responsable",
     "Si vous ne pouvez pas m'aider, appelez le responsable",
+    "Para cancelar meu plano, chama o gerente",
+    "Se meu pedido sumiu, chama o gerente",
+    "Se minha conta foi bloqueada, chama o gerente",
+    "Chama o gerente, se meu dinheiro sumiu",
+    "Se meus dados vazaram, chama o responsável",
+    "Tem problema no meu pedido? Chama o gerente",
+    "Si mis datos se filtraron, llame al responsable",
+    "Pour annuler ma commande, appelez le responsable",
+    "Si mon colis est perdu, appelez le responsable",
+    "Si mes articles sont cassés, appelez le responsable",
     "çözemiyorsanız müdürü çağırın",
     "你们解决不了，叫你们经理来",
   ])("the customer who asks still is asking: %s", (text) => expect(handsOver(text)).toBe(true));

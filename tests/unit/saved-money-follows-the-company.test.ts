@@ -13,6 +13,7 @@ import { lerPlanilha } from "@/lib/catalogo/planilha";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMAS, type Idioma } from "@/lib/i18n/idiomas";
 import { lerPlanilhaDeLeads } from "@/lib/leads/planilha";
+import { MOEDAS_SERVIDAS, type MoedaServida } from "@/lib/money";
 import { confereCampoLido } from "@/lib/leads/proposta-de-campos-por-documento";
 import { precoParaCentavos } from "@/lib/schemas/produtos";
 import { centavosDe } from "@/lib/tabela-de-valores/planilha";
@@ -68,9 +69,9 @@ const COMPANIES: Array<[string, Company, Record<string, number | null>]> = [
   ["USD in Portuguese", { moeda: "USD", idioma: "pt-BR" }, { "1.300": 130000, "1,300": null }],
   // Mexico writes Spanish and groups with a comma: its currency says which Spanish it is.
   ["MXN in Spanish", { moeda: "MXN", idioma: "es" }, { "1,300": 130000, "1.300": null }],
-  // English on the screen, euros or reais in the books: nobody can tell.
-  ["EUR in English", { moeda: "EUR", idioma: "en" }, { "1,300": null, "1.300": null }],
-  ["BRL in English", { moeda: "BRL", idioma: "en" }, { "1,300": null, "1.300": null }],
+  // English is what a company has when nobody chose a language: the currency decides (K1).
+  ["EUR in English", { moeda: "EUR", idioma: "en" }, { "1.300": 130000, "1,300": null }],
+  ["BRL in English", { moeda: "BRL", idioma: "en" }, { "1.300": 130000, "89.900": 8990000, "1,300": null }],
 ];
 
 /** Nothing to guess: the same cents in every company. */
@@ -91,6 +92,65 @@ describe.each(Object.entries(READERS))("%s", (_name, read) => {
     expect(read("1.300,00 €", { moeda: "EUR", idioma: "pt-PT" })).toBe(130000);
     expect(read("US$ 1,300.00", { moeda: "USD", idioma: "en" })).toBe(130000);
     expect(read("1,300.00 USD", { moeda: "USD", idioma: "en" })).toBe(130000);
+  });
+});
+
+/** What the version before this rule saved for these texts, in every language and currency. */
+const BEFORE: Record<string, number> = {
+  "1.300": 130000, "1,300": 130000, "89.900": 8990000, "1.300,50": 130050, "1,300.50": 130050,
+};
+
+/**
+ * The only sign that still means thousands when it stands alone. The other one is refused, by
+ * decision: "1,300" in reais may be 1.30 with a zero too many. `null` refuses both: the
+ * language was chosen, and it says the opposite of the currency.
+ */
+const LONE_SIGN: Record<Idioma, Record<MoedaServida, "." | "," | null>> = {
+  "pt-BR": { AOA: ".", BRL: ".", EUR: ".", USD: ".", MXN: null, PEN: null },
+  "pt-PT": { AOA: ".", BRL: ".", EUR: ".", USD: ".", MXN: null, PEN: null },
+  fr: { AOA: ".", BRL: ".", EUR: ".", USD: ".", MXN: null, PEN: null },
+  es: { AOA: ".", BRL: ".", EUR: ".", USD: ".", MXN: ",", PEN: "," },
+  en: { AOA: ".", BRL: ".", EUR: ".", USD: ",", MXN: ",", PEN: "," },
+};
+
+const MARKS: Record<MoedaServida, string[]> = {
+  AOA: ["Kz"], BRL: ["R$"], EUR: ["€"], MXN: ["$"], PEN: ["S/"], USD: ["US$", "$"],
+};
+
+describe("every served language and currency against what was saved before (K1)", () => {
+  it.each(IDIOMAS.flatMap((idioma) => MOEDAS_SERVIDAS.map((moeda) => [idioma, moeda] as const)))(
+    "%s, %s: the same cents, or a refusal that was decided",
+    (idioma, moeda) => {
+      for (const [text, before] of Object.entries(BEFORE)) {
+        const lone = /^\d+([.,])\d{3}$/.exec(text)?.[1];
+        const expected = lone && lone !== LONE_SIGN[idioma][moeda] ? null : before;
+        const forms = [text, ...[...MARKS[moeda], moeda].flatMap((mark) => [`${mark} ${text}`, `${text} ${mark}`])];
+        expect(forms.map((form) => [form, precoParaCentavos(form, { moeda, idioma })])).toEqual(
+          forms.map((form) => [form, expected]),
+        );
+      }
+    },
+  );
+
+  it("without a language the currency decides, and without a currency it is reais", () => {
+    const read = (preco: string, company: Partial<Company>) =>
+      planejarRodada([{ id: "A", nome: "Queijo", preco }], { existentes: [], ...company }).criar[0]?.preco_cents ?? null;
+    expect([read("1.300", { moeda: "EUR" }), read("1,300", { moeda: "MXN" }), read("1,300", { moeda: "USD" })]).toEqual([
+      130000, 130000, 130000,
+    ]);
+    expect([read("1.300", {}), read("1.300", { idioma: "en" }), read("1,300", { idioma: "en" })]).toEqual([130000, 130000, null]);
+  });
+
+  it("a sale price that two conventions read differently refuses the item: the full price never enters in its place", () => {
+    const plan = (sale: string) =>
+      planejarRodada([{ id: "A", title: "Queijo", price: "1.500,00 BRL", sale_price: sale }], {
+        existentes: [], formato: "xml", moeda: "BRL", idioma: "pt-BR",
+      });
+    expect(plan("1.300 BRL").criar[0]?.preco_cents).toBe(130000);
+    expect(plan("1,300 BRL").criar).toEqual([]);
+    expect(plan("1,300 BRL").errosPorItem[0]?.motivo).toContain("1,300 BRL");
+    // Not a price in any convention: the regular price, as before.
+    expect(plan("consultar").criar[0]?.preco_cents).toBe(150000);
   });
 });
 

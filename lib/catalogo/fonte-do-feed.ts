@@ -14,11 +14,22 @@ import { FORMATOS_DO_FEED, type FormatoDoFeed } from "@/lib/catalogo/feed";
  */
 export const REF_DO_AVISO = "catalog_feed_source";
 
+/** The other warning: the round worked, and it refused prices that it could not read. */
+export const REF_DO_AVISO_DE_PRECO = "catalog_feed_price";
+
 export interface ResumoDaFonte {
   criados: number;
   atualizados: number;
   desativados: number;
   erros: number;
+}
+
+/**
+ * How many refused prices the team was already told about. The cron writes it in
+ * `ultimo_resumo`; a round applied on the screen does not, and the next one tells again.
+ */
+export function precosJaAvisados(ultimoResumo: unknown): number {
+  return contagem((ultimoResumo as { precos_recusados?: unknown } | null | undefined)?.precos_recusados);
 }
 
 const contagem = (valor: unknown): number =>

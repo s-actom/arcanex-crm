@@ -350,7 +350,8 @@ describe("#4381 — no modo \"Só os seus\", a opção esconde os contatos de ou
       set role authenticated;
       select set_config('request.jwt.claims', '{"sub":"${AGENTE_A}"}', false);
       explain (costs off) ${comOpcao}`);
-    expect(plano).toContain("fn_contactos_com_dono");
+    // The policy now names the function shared with what hangs from the contact (9845); it asks who owns what inside.
+    expect(plano).toContain("fn_contactos_escondidos");
     expect(plano).not.toContain("fn_contact_visivel_por_dono");
 
     // A função por linha da primeira versão não sobrevive: nada a chamar 300 vezes.
@@ -386,6 +387,9 @@ describe("9834 — the set-based rule shows exactly the contacts the per-contact
     // A deal and a conversation of one company pointing at a contact of another: nothing in the schema forbids it.
     sql(`set session_replication_role = replica;
          ${lead(ORG, PIPELINE, STAGE, CONTATO.semDonoNaOrg, AGENTE_A)};
+         -- Restricted too, so the contact the deal points at is hidden from the agent: a comparison that drops the
+         -- company of the pair would show it.
+         update public.organizations set settings = jsonb_set(settings, '{visibility_mode}', '"own"') where id = '${ORG_SEM_DONO}';
          ${conv("d4381000-4444-4000-8000-00000000000b", ORG_SEM_OPCAO, CONTATO.semDono, SESSAO_SEM_OPCAO, AGENTE_B)};
          -- The colleague's conversation is shared with the agent.
          insert into public.conversation_participants (organization_id, conversation_id, user_id)
@@ -405,6 +409,7 @@ describe("9834 — the set-based rule shows exactly the contacts the per-contact
     const vistos = ve(AGENTE_A, false);
     expect(vistos).not.toContain(CONTATO.conversaDoB);
     expect(vistos).toContain(CONTATO.semDono);
+    expect(vistos).not.toContain(CONTATO.semDonoNaOrg);
   });
 
   it("a session without the second factor sees what it saw before", () => {

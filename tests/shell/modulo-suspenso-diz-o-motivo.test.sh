@@ -160,10 +160,10 @@ check "  e a tela fica limpa" e_igual "$(tela)" ""
 echo "── 7. O motivo não carrega o separador para dentro dos campos"
 # O motivo é texto vindo do banco (sqlerrm). Se ele trouxesse um `|`, o dono da
 # tabela seria lido como se fosse o papel que aplica o schema — e a tela mentiria
-# sobre quem é o dono. O `replace` no SELECT é o que impede isso; a forma real da
+# sobre quem é o dono. O `translate` no SELECT é o que impede isso; a forma real da
 # consulta é medida contra Postgres de verdade na reprodução do PR.
 SQL="$(bash -c 'source "$1/selfhost-kit/_common.sh" >/dev/null 2>&1; printf "%s" "$MODULOS_SUSPENSOS_SQL"' _ "$RAIZ")"
-check "o SELECT troca o '|' do motivo por '/'" contem "$SQL" "replace\(replace\(coalesce\(m\.motivo_suspensao"
+check "o SELECT troca o '|' do motivo por '/'" contem "$SQL" "E'[|][^']*', '/ +'[)] as motivo"
 check "  e lê só o que está em estado suspenso" contem "$SQL" "where m\.estado = 'suspenso'"
 check "  e busca o dono da tabela no catálogo" contem "$SQL" "pg_get_userbyid\(k\.relowner\)"
 

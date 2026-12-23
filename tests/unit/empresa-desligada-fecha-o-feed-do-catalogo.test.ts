@@ -259,6 +259,8 @@ describe("POST /api/v1/products/feed — o módulo pela EMPRESA (#4871)", () => 
     [{ moeda: "BRL", idioma: "pt-BR" }, { B: 130000, C: 4538 }],
     [{ moeda: "EUR", idioma: "pt-PT" }, { B: 130000, C: 4538 }],
     [{ moeda: "USD", idioma: "en" }, { A: 130000, C: 4538 }],
+    [{ moeda: "USD", idioma: "es" }, { B: 130000, C: 4538 }],
+    [{ moeda: "BRL", idioma: "en" }, { B: 130000, C: 4538 }],
   ])("the price is read the way the company writes it: %o (J1)", async (empresa, saved) => {
     estado.empresa = empresa;
     const { POST } = await import("@/app/api/v1/products/feed/route");

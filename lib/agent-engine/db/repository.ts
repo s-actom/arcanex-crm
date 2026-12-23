@@ -297,6 +297,22 @@ export async function insertInboxItem(
   }
 }
 
+/** Adds a line, once, to the open handover notice of a conversation. False when there is none. */
+export async function acrescentarAoAvisoDaPassagem(
+  db: Queryable,
+  tenantId: string,
+  conversationId: string,
+  linha: string,
+): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `update agent_inbox_items
+        set body = case when position($3 in coalesce(body, '')) > 0 then body else coalesce(body || ' · ', '') || $3 end
+      where organization_id = $1 and kind = 'handoff' and ref_kind = 'conversation' and ref_id = $2 and status = 'open'`,
+    [tenantId, conversationId, linha],
+  );
+  return (rowCount ?? 0) > 0;
+}
+
 /**
  * `unique_violation` do Postgres. É o código, e não a mensagem: o texto muda
  * com o locale e com o nome do índice, o código não.

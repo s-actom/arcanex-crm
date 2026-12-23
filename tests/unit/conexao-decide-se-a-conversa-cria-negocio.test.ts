@@ -50,6 +50,7 @@ vi.mock("@/lib/leads/activity-emitter", () => ({
 }));
 
 import { garantirLeadDaConversa } from "@/lib/leads/nascimento-do-lead";
+import { logger } from "@/lib/logger";
 
 const ORG_A = "org-a";
 const ORG_B = "org-b";
@@ -267,6 +268,8 @@ describe("#4670 · o que NÃO podia mudar", () => {
     // número não abre negócio — ele não conseguiu perguntar.
     expect(r).toMatchObject({ criado: false, motivo: "erro" });
     expect(c.nascimentos).toBe(0);
+    // The log gets the code of the database, never its text.
+    expect(logger.warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ error: "code=08006" }));
   });
 
   it("CONTROLE: a coluna nasce LIGADA na migration e no espelho do baseline", () => {

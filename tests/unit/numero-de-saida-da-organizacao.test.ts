@@ -30,6 +30,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
+import type * as AriClient from "@/lib/voip/ariClient";
 import { originateCall } from "@/lib/voip/ariClient";
 import { numeroElegivel, type NumeroDaOrganizacao } from "@/lib/voip/numero-de-saida";
 
@@ -257,6 +258,34 @@ describe("POST /api/v1/calls — número de saída", () => {
     );
     // A lista foi lida com o escopo da organização (nunca a instalação inteira).
     expect(f.filtrosDeNumero).toContainEqual(["organization_id", ORG]);
+  });
+
+  it("the call that does not go out does not show the password written in ARI_URL", async () => {
+    const password = crypto.randomUUID();
+    vi.stubEnv("ARI_URL", `http://ari:${password}@127.0.0.1:1`);
+    // The real client: the text comes from the `fetch` of Node, which repeats the address.
+    const real = await vi.importActual<typeof AriClient>("@/lib/voip/ariClient");
+    vi.mocked(originateCall).mockImplementation(real.originateCall);
+    const f = clienteFalso({ trunk: null, numeros: [] });
+    vi.mocked(createClient).mockResolvedValue(f.cliente);
+    vi.stubEnv("VOIP_TRUNK_ENDPOINT", "PJSIP/tronco");
+    const { POST } = await import("@/app/api/v1/calls/route");
+
+    const res = await POST(pedido({ toNumber: "+15550009999" }) as never);
+
+    expect(res.status).toBe(502);
+    const body = await res.text();
+    expect(body).toContain("originate_failed");
+    expect(body).toContain("type=TypeError");
+    expect(body).not.toContain(password);
+    expect(f.atualizados).toEqual([{ status: "ended", end_reason: "failed" }]);
+
+    // What the PBX answers is its own text: the status is enough to know what to look for.
+    vi.stubGlobal("fetch", async () => new Response("no route to +15550009999", { status: 503 }));
+    const refused = await (await POST(pedido({ toNumber: "+15550009999" }) as never)).text();
+    vi.unstubAllGlobals();
+    expect(refused).toContain("type=Error code=503");
+    expect(refused).not.toContain("15550009999");
   });
 
   it("número desligado é recusado antes de criar a linha", async () => {

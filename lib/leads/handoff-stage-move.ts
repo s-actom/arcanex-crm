@@ -19,7 +19,7 @@ import {
  * decide que um atendimento precisa de humano.
  *
  * ⚠️ OPT-IN POR PIPELINE, via `slug`, não `requires_human`. `requires_human`
- * já é usado por `checkG4Stage` no sentido INVERSO (lead JÁ está numa etapa
+ * já é usado por `passarEtapaQueExigePessoa` no sentido INVERSO (lead JÁ está numa etapa
  * assim → dispara handoff) e mais de uma etapa pode carregar essa flag no
  * mesmo pipeline (ex.: "Repassado para o Fulano", que é atribuição a uma
  * PESSOA, não "precisa de humano agora"). `slug` é estável, único por

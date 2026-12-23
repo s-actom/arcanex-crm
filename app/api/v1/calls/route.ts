@@ -30,6 +30,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { errorSummary } from "@/lib/error-summary";
 import { createCallSchema, listCallsQuerySchema } from "@/lib/schemas/calls";
 import { validateRequest } from "@/lib/schemas/_validate";
 import { createClient } from "@/lib/supabase/server";
@@ -395,6 +396,6 @@ export async function POST(req: NextRequest): Promise<Response> {
     return ok({ callId: callRow.id, channelId: channel.id }, { status: 201, requestId });
   } catch (err) {
     await supabase.from("voice_calls").update({ status: "ended", end_reason: "failed" }).eq("id", callRow.id);
-    return fail("originate_failed", err instanceof Error ? err.message : "originate_failed", 502, { requestId });
+    return fail("originate_failed", errorSummary(err), 502, { requestId });
   }
 }

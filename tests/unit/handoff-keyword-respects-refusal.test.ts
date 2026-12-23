@@ -85,6 +85,7 @@ describe("a word that names a person", () => {
     "você é atendente?",
     "sou atendente de farmácia, quero falar com atendente",
     "o atendente sumiu",
+    "o atendente já me ligou",
     "o atendente disse que ia me ligar e nada",
     "o atendente disse que ia me ligar, obrigado",
     "a atendente foi grossa comigo",
@@ -97,6 +98,49 @@ describe("a word that names a person", () => {
   ])("said about somebody the customer still needs, it does: %s", (text) => {
     expect(handsOver(text)).toBe(true);
     expect(regraDeHoje([text], FACTORY).humano).toBe(true);
+  });
+
+  // Praise undoes the mention it praises. Whatever else the message says still counts, asked
+  // outright or not, with or without a comma.
+  it.each([
+    "Gostei muito do atendente de ontem, deixa eu falar com ele",
+    "adorei a atendente, coloca ela na linha",
+    "Obrigado, o atendente ligou e caiu a ligação",
+    "Gostei muito da atendente deixa eu falar com ela",
+    "A atendente foi ótima, volta com ela",
+    "A atendente foi ótima, por favor",
+    "O atendente me explicou tudo, obrigado. Fico no aguardo dele",
+    "o atendente resolveu, valeu, agora surgiu outro problema",
+    "o atendente me ajudou o pedido sumiu, obrigado",
+    "a atendente foi embora, obrigado",
+    "O atendente quase resolveu, obrigado",
+    "o atendente resolveu a metade, obrigado",
+    "o atendente que me ajudou, obrigado",
+    "o atendente me ajudou, obrigado?",
+    "o atendente foi ótimo 请叫他来",
+  ])("praised and still wanted, it does: %s", (text) => {
+    expect(handsOver(text)).toBe(true);
+    expect(regraDeHoje([text], FACTORY).humano).toBe(true);
+  });
+
+  it.each([
+    ["The agent was great, put her on", "agent"],
+    ["the agent who helped me, thanks", "agent"],
+    ["El asesor me ayudó mucho, gracias, déjame hablar con él", "asesor"],
+    ["Gracias, el asesor confirmó y se cortó la llamada", "asesor"],
+    ["Le conseiller a été très sympa, laissez-moi lui parler", "conseiller"],
+  ])("the same for a word the company chose, praised and still wanted: %s", (text, word) => {
+    expect(handsOver(text, [word])).toBe(true);
+  });
+
+  it.each([
+    "Boa tarde! A atendente foi super atenciosa, nota 10",
+    "O atendente já resolveu o problema, obrigado pelo atendimento!",
+    "A atendente me ajudou com a troca, muito obrigada",
+    "Obrigado pela ajuda, o atendente foi ótimo 😊",
+  ])("praised and nothing else, it does not: %s", (text) => {
+    expect(handsOver(text)).toBe(false);
+    expect(regraDeHoje([text], FACTORY).humano).toBe(false);
   });
 
   it.each([

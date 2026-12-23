@@ -281,6 +281,7 @@ describe("as dez tabelas da #5422 — um comando por policy, sem ALL", () => {
          where schemaname = 'public' and tablename = '${tabela}'
            and permissive = 'RESTRICTIVE'
            and policyname <> 'mfa_session_proven' -- session lock (9801), no write rule inside
+           and policyname not like 'contacto\\_escondido\\_%' -- 9845: a read rule, no write rule inside
            and not (policyname like 'papel\\_minimo\\_%' and cmd in ('INSERT','UPDATE','DELETE'));
       `);
       expect(restritivas).toBe(

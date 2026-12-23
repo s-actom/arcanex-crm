@@ -30,6 +30,47 @@ describe("a thank-you with nothing said before it", () => {
   );
 });
 
+describe("a first contact is not a goodbye", () => {
+  it.each([
+    "Bom dia 😊", "Boa tarde 🙏", "Boa noite 🙂", "Good morning 👋", "Buenas tardes 😊", "Bonjour 🙏", "Salut", "Salut 😊",
+    "Saludos", "Tchau", "Bom fim de semana", "👋", "😊", "Doutora 🙏",
+  ])("%s", (corpo) => {
+    expect(calado([], corpo)).toBe(false);
+  });
+  // The next day the customer opens the conversation again.
+  it.each([["Bom dia 😊"], ["Good morning 👋"], ["Salut"], ["Salut 😊"], ["Saludos"], ["👋"], ["Doutora 🙏"], ["Boa tarde", "🙏"], ["Good day"], ["Buena tarde"], ["Bom domingo"]])(
+    "after something we stated: %s %s",
+    (...corpos) => expect(calado([AFIRMA], ...(corpos as string[]))).toBe(false),
+  );
+});
+
+describe("choosing is asking", () => {
+  it.each([
+    // Each one picks from what we stated: a time, a length, a place, the last slot, a deadline.
+    ["Temos vaga de manhã e à tarde.", "À tarde"],
+    ["A estadia mínima é de uma noite e a máxima de sete.", "Uma noite"],
+    ["O aluguer é ao dia e à semana.", "Um dia"],
+    ["We rent the cabin by the day and by the weekend.", "A weekend"],
+    ["Le gîte se loue à la nuit et à la semaine.", "Une nuit"],
+    ["Alquilamos por día y por semana.", "Un día"],
+    ["Entregamos em casa e na loja.", "Aqui, obrigado"],
+    ["We deliver at home and at the shop.", "Here, thanks"],
+    ["Só temos vaga às três da tarde.", "Sem problema"],
+    ["The only slot left is at three.", "No problem 😊"],
+    ["The only slot left is at three.", "No problem, thanks"],
+    ["Guardamos o artigo durante uns dias.", "Até sexta"],
+    ["Guardamos el artículo unos días.", "Hasta el lunes"],
+    ["Temos rosas e girassóis.", "🌹"],
+  ])("%s then %s", (nossa, cliente) => expect(calado([nossa], cliente)).toBe(false));
+});
+
+describe("what is still a goodbye after something we stated", () => {
+  it.each([
+    "😊", "🙏❤️", "Tenha um bom dia", "Um bom fim de semana", "Une belle journée", "Have a good one", "Que tenga un buen día",
+    "Obrigado, bom dia 😊", "Obrigada, até sexta 🌹", "Merci, salut", "Gracias, saludos 👋", "Até logo",
+  ])("%s", (corpo) => expect(calado([AFIRMA], corpo)).toBe(true));
+});
+
 describe("accepting is asking", () => {
   it.each([
     // No question mark in any of these: the invitation is in the words.

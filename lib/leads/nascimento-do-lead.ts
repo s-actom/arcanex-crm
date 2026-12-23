@@ -56,6 +56,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { marcaDaOrigem, origemDeCampanhaDaConversa } from "@/lib/campanhas/origem-do-lead";
 import { entradaDoInboxDeclarada } from "@/lib/leads/entrada-do-inbox";
 
+import { errorSummary } from "@/lib/error-summary";
 import { logger } from "@/lib/logger";
 import { conversaAbreNegocio } from "@/lib/channels/negocio-da-conversa";
 import { desmarcarConversaIniciadaPeloCelular } from "@/lib/channels/conversa-iniciada-pelo-celular";
@@ -605,7 +606,7 @@ export async function garantirLeadDaConversa(
       organization_id: organizationId,
       contact_id: contactId,
       conversation_id: conversationId,
-      error: decisaoDaConexao.erro,
+      error: errorSummary({ code: decisaoDaConexao.codigo, message: decisaoDaConexao.erro }),
     });
     return { criado: false, motivo: "erro", detalhe: `conexão: ${decisaoDaConexao.erro}` };
   }
@@ -909,7 +910,7 @@ export async function garantirLeadDaConversa(
     logger.warn("nascimento-do-lead: atividade não registrada", {
       organization_id: organizationId,
       lead_id: lead.id as string,
-      error: registro.error?.slice(0, 120),
+      error: errorSummary({ code: registro.code, message: registro.error }),
     });
   }
 
@@ -935,7 +936,7 @@ export async function garantirLeadDaConversa(
       logger.warn("nascimento-do-lead: evento lead.created não emitido", {
         organization_id: organizationId,
         lead_id: lead.id as string,
-        error: erroEvento.message.slice(0, 120),
+        error: errorSummary(erroEvento),
       });
     }
   }

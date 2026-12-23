@@ -93,3 +93,21 @@ describe("coletaOQueOcupa — responsável adicional (#3067)", () => {
     expect(await coletaOQueOcupa(cliente, ORG, janela)).toEqual({ ok: false, erro: "falhou a leitura" });
   });
 });
+
+describe("coletaOQueOcupa — a contact the session does not see (9845)", () => {
+  it("its appointment still takes the hour", async () => {
+    const { cliente } = banco({});
+    const chamadas: unknown[] = [];
+    cliente.rpc = (async (fn: string, args: unknown) => {
+      if (fn !== "fn_agenda_ocupacao_escondida") return { data: [], error: null };
+      chamadas.push(args);
+      return { data: [compromisso("confirmed")], error: null };
+    }) as unknown as SupabaseClient["rpc"];
+
+    expect(await coletaOQueOcupa(cliente, ORG, janela)).toMatchObject({
+      ok: true,
+      ocupados: [{ inicio: new Date("2026-10-07T13:00:00.000Z"), fim: new Date("2026-10-07T14:00:00.000Z") }],
+    });
+    expect(chamadas).toMatchObject([{ p_org: ORG, p_dono: PESSOA }]);
+  });
+});

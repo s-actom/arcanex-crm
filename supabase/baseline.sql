@@ -59077,6 +59077,15 @@ begin
  if p_id is null and p_patch?'create_service_booking' then
   return public.fn_calendar_service_create_authenticated(p_org,p_revision,p_patch);
  end if;
+  -- 9845: not on a hidden contact. Same refusal as for a colleague's appointment.
+  if auth.uid() is not null and exists (
+       select 1 from public.calendar_appointments a
+        where a.organization_id = p_org and a.id = p_id and a.owner_user_id is distinct from auth.uid()
+          and a.id not in (select m from private.fn_compromissos_meus() m)
+          and (a.contact_id in (select e from private.fn_contactos_escondidos() e)
+               or a.conversation_id in (select c from private.fn_conversas_escondidas() c))) then
+    raise exception 'appointment_do_colega' using errcode = '42501';
+  end if;
  return public.fn_appointment_change_core(p_org,p_id,p_revision,p_patch,false,null);
 end $$;
 revoke all on function public.fn_appointment_change(uuid,uuid,bigint,jsonb) from public,anon;
@@ -80167,7 +80176,9 @@ begin
     );
   end loop;
 
-  return query select distinct a.id from unnest(v_achados) as a(id) limit v_limite;
+  -- 9845: not even the id of a contact this session does not see. No session, nothing to hide.
+  return query select distinct a.id from unnest(v_achados) as a(id)
+   where a.id not in (select e from private.fn_contactos_escondidos() e) limit v_limite;
 end;
 $$;
 
@@ -100973,8 +100984,12 @@ begin
       select organization_id into v_org from public.lgpd_arquivo_a_esvaziar order by created_at limit 1;
       exit when v_org is null;
       update public.lgpd_arquivo_a_esvaziar set em_passagem = true where organization_id = v_org;
-      -- A deleted duplicate that shares the number with a record still there keeps the other person's bodies.
-      delete from public.lgpd_arquivo_a_esvaziar f
+      -- A deleted duplicate that shares the number with a record still there keeps the other
+      -- person's bodies: the number leaves the queued row. E-mail, lid and other numbers stay.
+      update public.lgpd_arquivo_a_esvaziar f
+         set telefone = null,
+             telefones_extra = array(select t from unnest(f.telefones_extra) t
+               where t <> all (array(select '+' || v from unnest(public.fn_telefone_variantes(f.telefone)) v)))
        where f.organization_id = v_org and f.em_passagem and f.so_sem_outra_ficha
          -- Two branches so that each one has its index: one lookup per queued number, never a walk over the records.
          and (exists (select 1 from public.contacts c
@@ -101504,6 +101519,186 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function private.fn_contactos_com_dono(boolean) from public, anon;
 grant execute on function private.fn_contactos_com_dono(boolean) to authenticated, service_role;
+
+-- ---- permissoes: a hidden contact hides what points at it (migration 9845) ----
+create or replace function private.fn_contactos_escondidos()
+returns setof uuid language sql stable security definer set search_path = '' as $$
+  with ambito as materialized (
+    select s.organization_id from public.fn_contact_scope() s
+     where not s.org_wide_read and not (select public.fn_is_platform_admin())
+  )
+  select k.id from public.contacts k
+   where k.organization_id in (select a.organization_id from ambito a)
+     and k.created_by_user_id is distinct from (select auth.uid())
+     and (k.organization_id, k.id) not in (select d.organization_id, d.contact_id from private.fn_contactos_com_dono(true) d)
+     and (k.created_by_user_id is not null
+          or (k.organization_id, k.id) in (select d.organization_id, d.contact_id from private.fn_contactos_com_dono(false) d))
+$$;
+
+create or replace function private.fn_negocios_escondidos()
+returns setof uuid language sql stable security definer set search_path = '' as $$
+  select l.id from public.crm_leads l
+   where l.organization_id in (select s.organization_id from public.fn_contact_scope() s where not s.org_wide_read)
+     and l.contact_id in (select e from private.fn_contactos_escondidos() e)
+$$;
+
+create or replace function private.fn_conversas_escondidas()
+returns setof uuid language sql stable security definer set search_path = '' as $$
+  select c.id from public.conversations c
+   where c.organization_id in (select s.organization_id from public.fn_contact_scope() s where not s.org_wide_read)
+     and c.contact_id in (select e from private.fn_contactos_escondidos() e)
+$$;
+
+-- The caller's own appointments, as owner or additional responsible.
+create or replace function private.fn_compromissos_meus()
+returns setof uuid language sql stable security definer set search_path = '' as $$
+  select r.appointment_id from public.calendar_appointment_responsibles r where r.user_id = (select auth.uid())
+$$;
+
+-- The PDF of a proposal is `<organization>/<proposal>.pdf`.
+create or replace function private.fn_pdfs_escondidos()
+returns setof text language sql stable security definer set search_path = '' as $$
+  select p.organization_id::text || '/' || p.id::text || '.pdf' from public.crm_proposals p
+   where p.contact_id in (select e from private.fn_contactos_escondidos() e)
+      or p.lead_id in (select n from private.fn_negocios_escondidos() n)
+      or p.conversation_id in (select c from private.fn_conversas_escondidas() c)
+$$;
+
+revoke all on function private.fn_contactos_escondidos(), private.fn_negocios_escondidos(), private.fn_conversas_escondidas(),
+  private.fn_compromissos_meus(), private.fn_pdfs_escondidos() from public, anon;
+grant execute on function private.fn_contactos_escondidos(), private.fn_negocios_escondidos(), private.fn_conversas_escondidas(),
+  private.fn_compromissos_meus(), private.fn_pdfs_escondidos() to authenticated, service_role;
+
+-- ---- permissoes: hidden contact, the rule on every table, the PDF and the agenda (migration 9845) ----
+-- Restrictive policies on every table a session can reach that hangs from a contact. The list comes from the schema.
+-- Hanging: a column that names a contact, deal, conversation or polymorphic record, a foreign key to one of those
+-- three, or a foreign key to a table that hangs (at any depth).
+create or replace function private.fn_pendentes_do_contacto()
+returns table (tabela text, coluna text, alvo text) language sql stable set search_path = '' as $$
+  with recursive fk as materialized (
+    select k.conrelid as filho, a.attname::text as coluna, k.confrelid as pai
+      from pg_catalog.pg_constraint k
+      cross join lateral unnest(k.conkey, k.confkey) as par(no_filho, no_pai)
+      join pg_catalog.pg_attribute a on a.attrelid = k.conrelid and a.attnum = par.no_filho and a.atttypid = 'uuid'::regtype
+      join pg_catalog.pg_attribute r on r.attrelid = k.confrelid and r.attnum = par.no_pai and r.attname = 'id'
+     where k.contype = 'f' and k.conrelid <> k.confrelid and k.conrelid <> 'public.contacts'::regclass
+  ), direta as materialized (
+    select c.oid as filho, a.attname::text as coluna,
+           case a.attname when 'contact_id' then 'contacts' when 'conversation_id' then 'conversations'
+                          when 'lead_id' then 'crm_leads' when 'crm_lead_id' then 'crm_leads' else '*' end as alvo
+      from pg_catalog.pg_class c
+      join pg_catalog.pg_attribute a on a.attrelid = c.oid and not a.attisdropped and a.atttypid = 'uuid'::regtype
+     where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and c.relname <> 'contacts'
+       and a.attname in ('contact_id', 'lead_id', 'crm_lead_id', 'conversation_id', 'ref_id', 'target_id', 'entity_id')
+    union
+    select f.filho, f.coluna, p.relname::text from fk f join pg_catalog.pg_class p on p.oid = f.pai
+     where f.pai in ('public.contacts'::regclass, 'public.crm_leads'::regclass, 'public.conversations'::regclass)
+  ), pendem(oid) as (
+    select d.filho from direta d
+    union
+    select f.filho from fk f join pendem p on p.oid = f.pai
+  ), todas as (
+    select filho, coluna, alvo from direta
+    union
+    -- Only for a table with no column of its own: its rows follow the parent's.
+    select f.filho, f.coluna, p.relname::text
+      from fk f join pendem q on q.oid = f.pai join pg_catalog.pg_class p on p.oid = f.pai
+     where f.filho not in (select d.filho from direta d)
+  )
+  select c.relname::text, t.coluna, t.alvo from todas t
+    join pg_catalog.pg_class c on c.oid = t.filho and c.relnamespace = 'public'::regnamespace
+$$;
+
+-- The condition a row of this table has to meet to be read, changed or deleted. Null: the table does not hang.
+create or replace function private.fn_regra_do_contacto(p_tabela text)
+returns text language sql stable set search_path = '' as $$
+  select case p_tabela
+           -- What is the caller's own stays.
+           when 'crm_tasks' then 'assigned_to = (select auth.uid()) or (' || g.regra || ')'
+           when 'calendar_appointments' then
+             'owner_user_id = (select auth.uid()) or id in (select m from private.fn_compromissos_meus() m) or (' || g.regra || ')'
+           else g.regra end
+    from (
+      select string_agg(format('(%1$I is null or %2$s)', d.coluna,
+               (select string_agg(format('%I not in (select e from %s e)', d.coluna, s.fonte), ' and ')
+                  from unnest(case d.alvo
+                    when 'contacts' then array['private.fn_contactos_escondidos()']
+                    when 'crm_leads' then array['private.fn_negocios_escondidos()']
+                    when 'conversations' then array['private.fn_conversas_escondidas()']
+                    when '*' then array['private.fn_contactos_escondidos()', 'private.fn_negocios_escondidos()',
+                                        'private.fn_conversas_escondidas()', 'private.fn_ids_escondidos(''calendar_appointments'')']
+                    else array[format('private.fn_ids_escondidos(%L)', d.alvo)] end) as s(fonte))),
+             ' and ' order by d.coluna, d.alvo) as regra
+        from private.fn_pendentes_do_contacto() d where d.tabela = p_tabela
+    ) g where g.regra is not null
+$$;
+revoke all on function private.fn_pendentes_do_contacto(), private.fn_regra_do_contacto(text) from public, anon, authenticated;
+
+-- The rows of a parent the caller may not see, whatever the parent's own policies hide besides.
+create or replace function private.fn_ids_escondidos(p_tabela text)
+returns setof uuid language plpgsql stable security definer set search_path = '' as $$
+declare v_regra text;
+begin
+  -- Nobody restricted (option off, manager, admin, server): nothing to scan.
+  if public.fn_is_platform_admin() or not exists (select 1 from public.fn_contact_scope() s where not s.org_wide_read) then
+    return;
+  end if;
+  v_regra := private.fn_regra_do_contacto(p_tabela);
+  if v_regra is null then return; end if;
+  return query execute format(
+    'select id from public.%I where organization_id in (select s.organization_id from public.fn_contact_scope() s where not s.org_wide_read) and (%s) is not true',
+    p_tabela, v_regra);
+end $$;
+revoke all on function private.fn_ids_escondidos(text) from public, anon;
+grant execute on function private.fn_ids_escondidos(text) to authenticated, service_role;
+
+-- Read, change and delete; inserting is left to the rules of today. Runs again after a module creates a table.
+create or replace function public.fn_aplicar_contacto_escondido() returns void
+language plpgsql set search_path = public as $$
+declare t record; v_cmd text;
+begin
+  for t in
+    select d.tabela, private.fn_regra_do_contacto(d.tabela) as regra
+      from (select distinct p.tabela from private.fn_pendentes_do_contacto() p) d
+      join pg_class c on c.relname = d.tabela and c.relnamespace = 'public'::regnamespace and c.relrowsecurity
+     where has_table_privilege('authenticated', c.oid, 'select') or has_table_privilege('authenticated', c.oid, 'update')
+        or has_table_privilege('authenticated', c.oid, 'delete')
+  loop
+    foreach v_cmd in array array['select', 'update', 'delete'] loop
+      execute format('drop policy if exists contacto_escondido_%s on public.%I', v_cmd, t.tabela);
+      execute format('create policy contacto_escondido_%s on public.%I as restrictive for %s to authenticated using (%s)',
+        v_cmd, t.tabela, v_cmd, t.regra);
+    end loop;
+  end loop;
+end $$;
+revoke execute on function public.fn_aplicar_contacto_escondido() from public, anon, authenticated, service_role;
+
+do $storage$ begin
+  drop policy if exists "propostas: contacto escondido" on storage.objects;
+  create policy "propostas: contacto escondido" on storage.objects as restrictive for select to authenticated
+    using (bucket_id <> 'propostas' or name not in (select n from private.fn_pdfs_escondidos() n));
+end $storage$;
+
+-- Booking over an appointment the seller does not see is still refused: the times alone, never whose they are.
+create or replace function public.fn_agenda_ocupacao_escondida(
+  p_org uuid, p_dono uuid, p_de timestamptz, p_ate timestamptz, p_ignorar uuid default null
+) returns table (starts_at timestamptz, ends_at timestamptz, status text)
+language sql stable security definer set search_path = '' as $$
+  select a.starts_at, a.ends_at, a.status::text from public.calendar_appointments a
+   where a.organization_id = p_org
+     and p_org in (select o from public.fn_user_org_ids() o)
+     and a.id is distinct from p_ignorar
+     and a.starts_at < p_ate and a.ends_at > p_de
+     and (a.owner_user_id = p_dono or exists (select 1 from public.calendar_appointment_responsibles r
+                                               where r.appointment_id = a.id and r.user_id = p_dono))
+     and a.owner_user_id is distinct from (select auth.uid())
+     and a.id not in (select m from private.fn_compromissos_meus() m)
+     and (a.contact_id in (select e from private.fn_contactos_escondidos() e)
+          or a.conversation_id in (select c from private.fn_conversas_escondidas() c))
+$$;
+revoke all on function public.fn_agenda_ocupacao_escondida(uuid, uuid, timestamptz, timestamptz, uuid) from public, anon;
+grant execute on function public.fn_agenda_ocupacao_escondida(uuid, uuid, timestamptz, timestamptz, uuid) to authenticated, service_role;
+
 
 -- ---- [package dados] erasing reaches what points at the person (migration 9815) ----
 -- manifest: **Erasing a person (anonymise or delete) reaches every record that points at them.** Records linked to the person by a column are emptied in the erasing transaction; records that only cite one of their ids are emptied in batches by the worker. Nothing is searched by name; amounts, dates and ids stay.
@@ -106154,6 +106349,34 @@ do $$ begin
 end $$;
 -- ---- end of migration 9846 ----
 
+-- ---- ai: an answer refused after it was accepted (migration 9844) ----
+-- The turn that sent it is closed again, by the same sweep that closes what a crash left open.
+create or replace function public.fn_late_refusal_reopens_the_turn()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  -- The ledger row of a message has its id. Refused while the turn was sending it, the row is not
+  -- accepted yet and the turn itself deals with it.
+  update job_queue j
+     set payload = j.payload || jsonb_build_object(
+           'recusa_tardia', new.conversation_id,
+           -- A receipt can still confirm the delivery, and a person may resend at once.
+           'fecho_pendente', now() + interval '2 minutes')
+    from send_ledger l
+   where l.id = new.id and l.organization_id = new.organization_id and l.status in ('accepted', 'queued')
+     and j.id = l.job_id and j.organization_id = l.organization_id
+     and (j.kind in ('inbound_turn', 'case_reply_turn', 'approved_reply')
+       or (j.kind = 'followup_turn' and j.payload ? 'promised_at'));
+  return null;
+end;
+$$;
+revoke execute on function public.fn_late_refusal_reopens_the_turn() from public, anon, authenticated;
+
+drop trigger if exists trg_late_refusal_reopens_the_turn on public.messages;
+create trigger trg_late_refusal_reopens_the_turn after update of status on public.messages for each row
+  when (new.status = 'failed' and old.status is distinct from 'failed' and new.direction = 'outbound'
+    and new.sent_via = 'ai' and not coalesce(new.metadata ? 'aviso_de_escalacao', false))
+  execute function public.fn_late_refusal_reopens_the_turn();
+
 -- ---- junction: fn_proteger_modulo_provisionado (migration 9831) ----
 -- Mirror of supabase/migrations/20261223130000_9831_one_door_closes_every_table.sql.
 -- 9831 - one door closes every table, whichever package created it
@@ -106169,6 +106392,7 @@ begin
   perform public.fn_fechar_privilegios_de_tabela();   -- before the next two: both skip server-only tables
   perform public.fn_apply_mfa_session_locks();
   perform public.fn_aplicar_papel_minimo();
+  perform public.fn_aplicar_contacto_escondido();
 end $$;
 revoke execute on function public.fn_proteger_modulo_provisionado() from public, anon, authenticated, service_role;
 -- ---- end of migration 9831 ----
@@ -114482,13 +114706,10 @@ do $contacts_read$ begin
 drop policy if exists tenant_isolation_contacts_read on public.contacts;
 create policy tenant_isolation_contacts_read on public.contacts for select using (
   (select public.fn_is_platform_admin())
-  or organization_id in (select s.organization_id from public.fn_contact_scope() s where s.org_wide_read)
-  or (created_by_user_id = (select auth.uid())
-      and organization_id in (select s.organization_id from public.fn_contact_scope() s))
+  -- Two branches so that a company without the restriction never pays for working out who is hidden.
+  or (organization_id in (select s.organization_id from public.fn_contact_scope() s where s.org_wide_read))
   or (organization_id in (select s.organization_id from public.fn_contact_scope() s where not s.org_wide_read)
-      and ((organization_id, id) in (select d.organization_id, d.contact_id from private.fn_contactos_com_dono(true) d)
-           or (created_by_user_id is null
-               and (organization_id, id) not in (select d.organization_id, d.contact_id from private.fn_contactos_com_dono(false) d))))
+      and id not in (select e from private.fn_contactos_escondidos() e))
 );
 end $contacts_read$;
 
