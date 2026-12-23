@@ -91,6 +91,13 @@ printf '  quebrado:\n    image: "bad@@@"\n' >> "$TMP/compose.yml"
 reject 'referência de imagem malformada bloqueia' preflight_supabase_da_ref self-hosted/v0.8.1 linux/arm64
 reject 'ref não pinada bloqueia' preflight_supabase_da_ref main linux/arm64
 
+# Without the plugin the Compose file is not at fault: the message names what is missing.
+printf '#!/bin/sh\nexit 1\n' > "$TMP/bin/docker"; chmod +x "$TMP/bin/docker"
+reject 'sem "docker compose" bloqueia' preflight_supabase_da_ref self-hosted/v0.8.1 linux/arm64
+grep -q 'Falta o "docker compose"' "$TMP/out" && ! grep -q 'inválido' "$TMP/out" \
+  || { echo "✗ a mensagem não diz que falta o docker compose: $(<"$TMP/out")"; exit 1; }
+rm "$TMP/bin/docker"
+
 installer="$(<"$ROOT/selfhost-kit/install-single-server.sh")"
 before="${installer%%preflight_supabase_da_ref *}"
 test "$before" != "$installer" || { echo '✗ instalador não chama pré-voo Supabase'; exit 1; }
