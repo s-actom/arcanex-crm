@@ -123,18 +123,19 @@ describe("#4381 — o texto dos modos diz o que fica de fora E o que continua vi
 
   it("a opção do texto casa com a policy: a leitura de contacts passa por fn_contact_scope", () => {
     const pasta = join(__dirname, "..", "..", "..", "..", "supabase", "migrations");
-    const comAPolicy = readdirSync(pasta)
-      .filter((arquivo) => arquivo.endsWith(".sql"))
-      .sort()
-      .filter((arquivo) =>
-        readFileSync(join(pasta, arquivo), "utf8").includes(
-          "create policy tenant_isolation_contacts_read",
-        ),
-      );
-    expect(comAPolicy.length, "nenhuma migration declara a leitura de contacts").toBeGreaterThan(0);
+    // The policy and the function each have their own last migration: 9834 rewrote the
+    // policy alone, and the function in force is still the one 9696 declares.
+    const ultimaCom = (texto: string) => {
+      const arquivo = readdirSync(pasta)
+        .filter((nome) => nome.endsWith(".sql"))
+        .sort()
+        .filter((nome) => readFileSync(join(pasta, nome), "utf8").includes(texto))
+        .at(-1);
+      expect(arquivo, `nenhuma migration declara: ${texto}`).toBeDefined();
+      return { arquivo: arquivo!, corpo: readFileSync(join(pasta, arquivo!), "utf8") };
+    };
 
-    const ultima = comAPolicy[comAPolicy.length - 1]!;
-    const corpo = readFileSync(join(pasta, ultima), "utf8");
+    const { arquivo: ultima, corpo } = ultimaCom("create policy tenant_isolation_contacts_read");
     const trecho = corpo.slice(corpo.indexOf("create policy tenant_isolation_contacts_read"));
     const policy = trecho.slice(0, trecho.indexOf(";", trecho.indexOf("for select")) + 1);
 
@@ -145,9 +146,13 @@ describe("#4381 — o texto dos modos diz o que fica de fora E o que continua vi
       "fn_contact_scope",
     );
 
-    const funcao = corpo.slice(corpo.indexOf("create or replace function public.fn_contact_scope"));
-    expect(funcao, `${ultima}: a função não olha o visibility_mode`).toContain("visibility_mode");
-    expect(funcao, `${ultima}: a função não olha a opção de esconder contatos`).toContain(
+    const daFuncao = ultimaCom("create or replace function public.fn_contact_scope");
+    const aPartir = daFuncao.corpo.slice(
+      daFuncao.corpo.indexOf("create or replace function public.fn_contact_scope"),
+    );
+    const funcao = aPartir.slice(0, aPartir.search(/^\$\w*\$;/m));
+    expect(funcao, `${daFuncao.arquivo}: a função não olha o visibility_mode`).toContain("visibility_mode");
+    expect(funcao, `${daFuncao.arquivo}: a função não olha a opção de esconder contatos`).toContain(
       "esconder_contatos_de_outros_vendedores",
     );
     // A opção é opt-in: só o `true` explícito recorta.

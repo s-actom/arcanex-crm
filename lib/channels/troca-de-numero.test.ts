@@ -26,10 +26,11 @@ const NOVO = "5521977776666";
 type Linha = Record<string, unknown>;
 
 interface Escrita {
-  tipo: "update" | "insert";
+  tipo: "update" | "insert" | "upsert";
   tabela: string;
   dados: Linha;
   filtros: Array<[string, unknown]>;
+  opcoes?: { onConflict?: string };
 }
 
 /**
@@ -46,8 +47,9 @@ function banco(opts: { erroKnobs?: boolean; erroAviso?: boolean } = {}) {
 
     constructor(
       private readonly tabela: string,
-      private readonly tipo: "update" | "insert",
+      private readonly tipo: Escrita["tipo"],
       private readonly dados: Linha,
+      private readonly opcoes?: Escrita["opcoes"],
     ) {}
 
     eq(col: string, valor: unknown): this {
@@ -59,7 +61,7 @@ function banco(opts: { erroKnobs?: boolean; erroAviso?: boolean } = {}) {
       onOk?: ((v: { data: unknown; error: unknown }) => R1 | PromiseLike<R1>) | null,
       onErr?: ((r: unknown) => R2 | PromiseLike<R2>) | null,
     ): PromiseLike<R1 | R2> {
-      escritas.push({ tipo: this.tipo, tabela: this.tabela, dados: this.dados, filtros: this.filtros });
+      escritas.push({ tipo: this.tipo, tabela: this.tabela, dados: this.dados, filtros: this.filtros, opcoes: this.opcoes });
       const erro =
         this.tabela === "channel_knobs" && opts.erroKnobs
           ? { message: "update quebrou" }
@@ -74,6 +76,7 @@ function banco(opts: { erroKnobs?: boolean; erroAviso?: boolean } = {}) {
     from: (tabela: string) => ({
       update: (dados: Linha) => new Q(tabela, "update", dados),
       insert: (dados: Linha) => new Q(tabela, "insert", dados),
+      upsert: (dados: Linha, opcoes?: Escrita["opcoes"]) => new Q(tabela, "upsert", dados, opcoes),
     }),
   };
 
@@ -129,14 +132,18 @@ describe("reiniciarAquecimentoNaTroca", () => {
 
     expect(desfecho).toBe("reiniciado");
     const knobs = escritas.find((e) => e.tabela === "channel_knobs");
-    expect(knobs?.tipo).toBe("update");
-    expect(knobs?.dados).toEqual({ number_activated_at: AGORA, updated_at: AGORA });
-    // O filtro é o par (org, canal): sem a organização o update atravessaria
-    // canais de outras instalações com o mesmo id.
-    expect(knobs?.filtros).toEqual([
-      ["organization_id", ORG],
-      ["channel_session_id", CANAL],
-    ]);
+    // An upsert since the pacing fix: a channel without a settings row must get one, or
+    // the new chip inherits the age of the old channel.
+    expect(knobs?.tipo).toBe("upsert");
+    // The key is the pair (org, channel): without the organization the write would reach
+    // the row of another one.
+    expect(knobs?.dados).toEqual({
+      organization_id: ORG,
+      channel_session_id: CANAL,
+      number_activated_at: AGORA,
+      updated_at: AGORA,
+    });
+    expect(knobs?.opcoes?.onConflict).toBe("organization_id,channel_session_id");
   });
 
   it("abre na Central o aviso com a frase da issue, ligado à conexão", async () => {
