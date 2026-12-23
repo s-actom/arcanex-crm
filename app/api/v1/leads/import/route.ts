@@ -37,6 +37,7 @@ import { canonicalPhoneBR, phoneLookupVariants } from "@/lib/channels/phone-vari
 import { CSV_MAX_BYTES, CSV_MAX_DATA_ROWS, decodificarCsv } from "@/lib/contacts/csv";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { lerPlanilhaDeLeads, type ErroDaLinha } from "@/lib/leads/planilha";
+import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 import { createLeadHandler } from "@/app/api/v1/leads/_handler";
 import { logger } from "@/lib/logger";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
@@ -148,7 +149,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail("validation_failed", t(decodificado.erro), 422, { requestId });
   }
 
-  const lido = lerPlanilhaDeLeads(decodificado.texto, t);
+  const supabase = authz.supabase;
+  const { codigo: pais } = await perfilDaOrganizacao(supabase, orgId);
+  const lido = lerPlanilhaDeLeads(decodificado.texto, t, pais);
   if ("erro" in lido) {
     return fail("validation_failed", lido.erro, 422, { requestId });
   }
@@ -160,8 +163,6 @@ export async function POST(req: NextRequest): Promise<Response> {
       { requestId },
     );
   }
-
-  const supabase = authz.supabase;
 
   if (!stageId) {
     // Primeira etapa ABERTA do funil, por posição, dentro da organização ativa —
