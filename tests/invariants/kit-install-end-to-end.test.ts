@@ -150,18 +150,21 @@ describe("the whole install.sh", () => {
     expect(kit.running()).toEqual(ALL);
   }, 600_000);
 
-  it("encrypted data that neither key opens: everything starts, no key is written, and it ends saying so", async () => {
+  it("over a database with a key of its own: the data still opens, and the key .env had is kept, also by the next run", async () => {
     withData();
-    const key = (what: string) => psql(DB, `insert into private.app_secrets (name, value) values ('cpf_key', repeat('${what}', 40)) on conflict (name) do update set value = excluded.value`);
-    key("a");
-    psql(DB, "insert into public.contacts (organization_id, display_name, cpf_encrypted, cpf_hash) select id, 'c', public.encrypt_cpf('529'), 'x' from public.organizations where slug = 'kit-a'");
-    key("b");
-    const run = await install();
-    expect(run.status, run.out).toBe(1);
-    expect(run.out.trim().split("\n").slice(-3)[0]).toContain("⚠ CPF_ENCRYPTION_KEY: ");
-    expect(psql(DB, "select value from private.app_secrets where name = 'cpf_key'")).toBe("b".repeat(40));
-    expect(kit.running()).toEqual(ALL);
-    expect(kit.record()).toBe("");
+    const key = "k".repeat(40);
+    psql(DB, `insert into private.app_secrets (name, value) values ('cpf_key', '${key}') on conflict (name) do update set value = excluded.value;
+      insert into public.contacts (organization_id, display_name, cpf_encrypted, cpf_hash) select id, 'c', public.encrypt_cpf('529'), 'x' from public.organizations where slug = 'kit-a'`);
+    const mine = "m".repeat(40);
+    appendFileSync(join(kit.repo, ".env"), `CPF_ENCRYPTION_KEY='${mine}'\n`);
+    for (let i = 0; i < 2; i++) {
+      const run = await install();
+      expect(run.status, run.out).toBe(0);
+      expect(psql(DB, "select extensions.pgp_sym_decrypt(cpf_encrypted, private.fn_cpf_key()) from public.contacts where display_name = 'c'")).toBe("529");
+      expect(kit.env("CPF_ENCRYPTION_KEY")).toContain(key);
+      expect(kit.file(".env").match(/^CPF_ENCRYPTION_KEY_ANTES_\d{14}="m{40}"$/gm)).toHaveLength(1);
+      expect(kit.running()).toEqual(ALL);
+    }
   }, 600_000);
 
   it.each(["before", "alive", "after"])("cut in the database step (%s): the next run finishes it, and nothing it says deletes data", async (when) => {
@@ -190,6 +193,15 @@ describe("the whole install.sh", () => {
     expect(picture(DB)).toBe(before);
     expect(kit.running()).toEqual(running);
     expect(kit.record()).toContain("quem=repor");
+
+    // The same, under the record of an installation that was cut over another database.
+    writeFileSync(join(kit.repo, ".arcanex-em-curso-api"), "quem=repor\netapa=carga\nendereco=x/y\nservicos=app\napi=supabase-rest\n");
+    writeFileSync(join(kit.repo, ".arcanex-em-curso"), "quem=instalar\netapa=banco\nservicos=app\n");
+    const covered = await install();
+    expect(covered.status, covered.out).not.toBe(0);
+    expect(covered.out).toContain("Este banco está incompleto: não ligo o CRM nele.");
+    expect(picture(DB)).toBe(before);
+    expect(kit.running()).toEqual(running);
   }, 300_000);
 
   it("a proxy address that Caddy cannot read: nothing is touched and what runs keeps running", async () => {

@@ -1273,15 +1273,17 @@ servicos_no_ar() {
 # Turns on exactly these, with the images the .env names now. What is still off is
 # left in SERVICOS_FORA, read from Docker and not from the exit code.
 ligar_servicos() {  # <service>...
-  local s conhecidos no_ar pedir=""
+  local s conhecidos no_ar pedir="" recusados=" "
   conhecidos="$(dc config --services 2>/dev/null || true)"
   for s in "$@"; do
     if [ -z "$conhecidos" ] || grep -qxF -- "$s" <<<"$conhecidos"; then pedir="$pedir $s"; fi
   done
   # shellcheck disable=SC2086
-  [ -z "$pedir" ] || dc up -d --no-deps $pedir </dev/null >/dev/null 2>&1 || true
+  [ -z "$pedir" ] || dc up -d --no-deps $pedir </dev/null >/dev/null 2>&1 \
+    || for s in $pedir; do dc up -d --no-deps "$s" </dev/null >/dev/null 2>&1 || recusados="$recusados$s "; done
   no_ar=" $(servicos_no_ar || true)"; SERVICOS_FORA=""
-  for s in $pedir; do case "$no_ar" in *" $s "*) ;; *) SERVICOS_FORA="$SERVICOS_FORA${SERVICOS_FORA:+ }$s" ;; esac; done
+  # One that Docker refused may still be running, with the images of before.
+  for s in $pedir; do case "$recusados|$no_ar" in *" $s "*"|"*) ;; *"|"*" $s "*) continue ;; esac; SERVICOS_FORA="$SERVICOS_FORA${SERVICOS_FORA:+ }$s"; done
 }
 
 # What the newer version turned on and was not running before.
@@ -1384,6 +1386,16 @@ guardar_api_de_outro_banco() {
     cp -f "$marca" "$(arquivo_da_api_parada)"
   fi
 }
+# Silence is not "another database": a record that may be about this one has to be told apart
+# before anything is turned on over it.
+banco_por_identificar() {
+  local marca
+  for marca in "$(arquivo_em_curso)" "$(arquivo_da_api_parada)"; do
+    if [ -n "$(ler_registo identidade "$marca")" ] && [ "$(ler_registo endereco "$marca")" != "$(endereco_do_banco)" ] \
+       && [ -z "$(identidade_do_banco)" ]; then return 0; fi
+  done
+  return 1
+}
 # The .env points again at the database of a restore that stopped halfway: its record is the
 # one that counts, and only an update that finishes it opens that database. What runs now
 # comes back with it.
@@ -1393,6 +1405,13 @@ retomar_restauro_deste_banco() {
   no_ar="$(servicos_no_ar || true)"
   mv -f "$(arquivo_da_api_parada)" "$(arquivo_em_curso)" || return 1
   [ -z "$no_ar" ] || gravar_registo "servicos=$no_ar"
+}
+# The same mark, covered by the record of something else that was cut with the .env pointing
+# at another database. Finishing that here would open a database that is not whole.
+restauro_deste_banco_tapado() {
+  if ! em_curso || ! api_parada || ! marca_deste_banco "$(arquivo_da_api_parada)"; then return 1; fi
+  if acesso_pendente && marca_deste_banco "$(arquivo_em_curso)"; then return 1; fi
+  c_ylw "$(t "  - Desistir: aponte o .env para o banco que você usava e rode:  {1}" "bash selfhost-kit/update.sh")"
 }
 porta_aberta() {
   pg_container postgres:17-alpine psql "$(url_do_schema)" -tAc \
@@ -1607,6 +1626,29 @@ construir_aqui_e_subir() {  # construir_aqui_e_subir [versão alvo] → 0 se sub
     return 1
   fi
   return 0
+}
+
+# Going back, the images come before the code: what is on disk is still the newer version. So
+# the older one is built from a copy of its own files, with the CRM running meanwhile.
+imagens_em_falta() {  # <version> → the services whose image is not on the disk
+  local v="${1#v}"
+  docker image inspect "$IMG_APP:$v" >/dev/null 2>&1 || printf 'app '
+  docker image inspect "$IMG_WORKER:$v" >/dev/null 2>&1 || printf 'worker '
+  docker image inspect "$IMG_SCHEDULER:$v" >/dev/null 2>&1 || printf 'scheduler '
+  case " $(servicos_no_ar || true)" in *" voice-agent "*) docker image inspect "$IMG_VOICE_AGENT:$v" >/dev/null 2>&1 || printf 'voice-agent' ;; esac
+}
+construir_a_versao_anterior() {  # <tag> <service>...
+  local v="${1#v}" fonte rc=0; fonte="$(arquivo_em_curso)-fonte"
+  c_ylw "$(t "  Vou construir aqui as imagens da {1}, com os arquivos dela. O CRM segue no ar." "$1")"
+  c_ylw "$(t "  Leva de 15 a 25 minutos e a tela fica sem novidade nesse tempo —")"
+  c_ylw "$(t "  não é travamento, pode deixar rodando.")"
+  rm -rf "$fonte" && mkdir "$fonte" && git archive "$1" | tar -x -C "$fonte" && ln -s "$PROJECT_DIR/.env" "$fonte/.env" && (
+    cd "$fonte" || exit 1
+    export APP_VERSION="$v" APP_IMAGE="$IMG_APP:$v" WORKER_IMAGE="$IMG_WORKER:$v" SCHEDULER_IMAGE="$IMG_SCHEDULER:$v" VOICE_AGENT_IMAGE="$IMG_VOICE_AGENT:$v"
+    docker compose -f "$COMPOSE" -f "$COMPOSE_BUILD" build "${@:2}"
+  ) || rc=1
+  rm -rf "$fonte"
+  return "$rc"
 }
 
 # ── O que fazer quando o REGISTRO DE IMAGENS não responde (#1955) ───────────
@@ -3378,6 +3420,7 @@ reset all;
 SQL
   cat <<SQL
 set local application_name = '$BANCO_SESSAO';
+\echo :arcanex fecho
 commit;
 \else
 rollback;
@@ -3426,17 +3469,19 @@ MOTIVO_SEM_DADOS_SQL="case when m.motivo_suspensao ~ '^[0-9A-Z]{5}: ' and m.moti
 codigo_do_erro() { sed -nE 's/^(psql:[^ ]* )?[^:]*: +([0-9A-Z]{5}): .*/\2/p' <<<"$1" | head -n 1; }
 
 # Ends whatever is left of a database step of this kit and says how the transaction
-# ended: committed | aborted | nenhuma (no xid given) | desconhecido (no answer).
+# ended: committed | aborted | nenhuma (no xid given) | desconhecido (no answer, or a number
+# so old that the server no longer knows). A number not given out yet was lost in a crash.
 # A killed script leaves its psql running, and that psql can still commit.
 acabar_sessao_do_banco() {  # [xid]
   local xid="${1:-}" vez resposta
   for vez in 1 2 3 4 5 6 7 8 9 10 11 12; do
-    if resposta="$(pg_container postgres:17-alpine psql "$(url_do_schema)" -qtA -v ON_ERROR_STOP=1 -c "/*sessao-do-banco*/
+    # A number never given out is higher than the one this question takes, and gives back.
+    if resposta="$(pg_container postgres:17-alpine psql "$(url_do_schema)" -qtA -v ON_ERROR_STOP=1 -c "/*sessao-do-banco*/ begin;
         with minha as (select pid, pg_terminate_backend(pid) as fim from pg_stat_activity
           where application_name = '$BANCO_SESSAO' and datname = current_database() and pid <> pg_backend_pid())
-        select case when (select count(fim) from minha) > 0 then 'viva' else
-          $([ -z "$xid" ] && printf "'nenhuma'" || printf "coalesce(pg_xact_status('%s'::xid8), 'aborted')" "$xid") end" </dev/null 2>/dev/null)"; then
-      case "$resposta" in nenhuma|committed|aborted) printf '%s' "$resposta"; return 0 ;; esac
+        select case when (select count(fim) from minha) > 0 then 'viva' $([ -z "$xid" ] && printf "else 'nenhuma'" ||
+          printf "when '%s'::xid8 >= pg_current_xact_id() then 'aborted' else coalesce(pg_xact_status('%s'::xid8), 'esquecido')" "$xid" "$xid") end; rollback" </dev/null 2>/dev/null)"; then
+      case "$resposta" in nenhuma|committed|aborted) printf '%s' "$resposta"; return 0 ;; esquecido) break ;; esac
     elif [ "$vez" -ge "${BANCO_PERGUNTAS:-4}" ]; then break; fi
     sleep "${BANCO_PAUSA_S:-5}"
   done
@@ -3506,7 +3551,10 @@ aplicar_banco() {  # <baseline> <log> [sql to run before the checks]
     if [ -n "$xid" ]; then fim="$(acabar_sessao_do_banco "$xid")"
     else fim=""; BANCO_PERGUNTAS=1 acabar_sessao_do_banco >/dev/null; fi
     case "$fim" in
+      # When Postgres crashes before the number is on its disk, it gives the same number to
+      # somebody else. So "committed" is ours only if our commit was on its way.
       committed)
+        grep -qx 'ARCANEX fecho' <<<"$saida" || { BANCO_ESTADO=sem-resposta; return 4; }
         BANCO_ESTADO=gravado BANCO_CAUSA=""
         registrar_rodada_do_banco "$([ "$BANCO_TENTATIVAS" -gt 1 ] && printf 1 || printf 0)" "$((BANCO_TENTATIVAS - 1))" "$BANCO_TENTATIVAS"
         return 0 ;;
@@ -4897,118 +4945,56 @@ para_o_bind() {
 }
 
 # The two keys of the database functions (`fn_encrypt_oauth`, `encrypt_cpf`) live in
-# private.app_secrets; .env holds the same value. After a restore on another server the two
-# differ, and writing one over the other could destroy the only key that opens the data. So
-# what decides is what each one opens:
-#   the database's opens something  → it stays, and .env takes it
-#   only the one in .env does       → it goes into the database
-#   neither, or each one a part     → nothing is written, and the end of the run says so
-#   nothing is encrypted yet        → the database's, else the one in .env, else a new one
-# One statement decides and writes, and .env comes after it: cut in between, the next run
-# finds the key in the database and finishes.
-# Returns 1 when the database did not answer, 2 when nothing was written.
-CHAVES_POR_RESOLVER=""
+# private.app_secrets, and a copy of the database brings them. So the one in the database always
+# stays and .env follows it; the one in .env goes in only when the database has none. One of less
+# than 32 characters is none: the functions refuse it, so it never encrypted anything.
+# Whoever had already lost the right key writes it in .env and runs with ARCANEX_CHAVE_DO_ENV=1:
+# only then does the one in the database give way. The one replaced is always kept, under another
+# name. Cut between the two places, the next run finds the key in the database and finishes.
 acertar_chave_de_cifra() {  # <name in app_secrets> <variable> <envfile>
-  local nome="$1" var="$2" envfile="$3" atual nova resposta valor
+  local nome="$1" var="$2" envfile="$3" atual chave valor antiga b_nome b_chave
   atual="${!var:-}"
   if [ -z "$atual" ] && [ -f "$envfile" ]; then
     atual="$(grep -E "^$var=" "$envfile" | head -1 | cut -d= -f2- | tr -d "'\"" || true)"
   fi
-  nova="$(openssl rand -hex 32)" || return 1
-  resposta="$({
-    cat <<'SQL'
-begin;
-set local statement_timeout = 0;
-set local search_path = public, extensions, pg_temp;
-create or replace function pg_temp.abre(c bytea, k text) returns boolean language plpgsql as $f$
-begin
-  return pgp_sym_decrypt(c, k) is not null;
-exception when others then return false;
-end $f$;
-create or replace function pg_temp.acertar_chave(p_nome text, p_env text, p_nova text) returns text language plpgsql as $f$
-declare
-  banco text; col record; achar text; ha boolean;
-  cifrados boolean := false; abre_banco boolean := false; abre_env boolean := false;
-begin
-  p_env := nullif(p_env, '');
-  select value into banco from private.app_secrets where name = p_nome and length(value) >= 32;
-  -- A column with an _iv beside it is encrypted by the app, with AI_CRED_AES_KEY.
-  for col in
-    select c.oid::regclass as tabela, a.attname as nome
-      from pg_attribute a join pg_class c on c.oid = a.attrelid
-     where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and not a.attisdropped
-       and a.atttypid = 'bytea'::regtype and a.attname ~ '_encrypted$'
-       and (a.attname = 'cpf_encrypted') = (p_nome = 'cpf_key')
-       and not exists (select 1 from pg_attribute i where i.attrelid = a.attrelid and i.attname = regexp_replace(a.attname, '_encrypted$', '_iv'))
-  loop
-    -- The same floor as fn_decrypt_oauth: what is not a message of pgcrypto does not count.
-    achar := format('select exists (select 1 from %1$s where case when %2$I is null or octet_length(%2$I) < 66 then false
-      when get_byte(%2$I, 0) < 128 then false else $1 is null or pg_temp.abre(%2$I, $1) end)', col.tabela, col.nome);
-    execute achar into ha using null::text;
-    if not ha then continue; end if;
-    cifrados := true;
-    if banco is not null and not abre_banco then execute achar into abre_banco using banco; end if;
-    if p_env is distinct from banco and p_env is not null and not abre_env then execute achar into abre_env using p_env; end if;
-  end loop;
-  if cifrados and not abre_banco and not abre_env then return 'nenhuma'; end if;
-  if abre_banco and abre_env then return 'metade'; end if;
-  if abre_env or banco is null then
-    banco := coalesce(p_env, p_nova);
-    insert into private.app_secrets (name, value) values (p_nome, banco)
-      on conflict (name) do update set value = excluded.value, updated_at = now();
-  end if;
-  return 'vale ' || banco;
-end $f$;
-SQL
-    # shellcheck disable=SC2016  # $1 is the server's
-    printf 'select pg_temp.acertar_chave($1, $2, $3) \\bind %s %s %s \\g\ncommit;\n' \
-      "$(para_o_bind "$nome")" "$(para_o_bind "$atual")" "$(para_o_bind "$nova")"
+  chave="${atual:-$(openssl rand -hex 32)}"
+  b_nome="$(para_o_bind "$nome")"; b_chave="$(para_o_bind "$chave")"
+  # shellcheck disable=SC2016  # $1 and $2 are the server's
+  valor="$({
+    printf 'begin;\n'
+    if [ "${ARCANEX_CHAVE_DO_ENV:-}" = 1 ] && [ "${#atual}" -ge 32 ]; then
+      printf "insert into private.app_secrets (name, value) select name || '.antes-' || to_char(now(), 'YYYYMMDDHH24MISSUS'), value from private.app_secrets where name = \$1 and value <> \$2 for update \\\\bind %s %s \\\\g\n" "$b_nome" "$b_chave"
+      printf 'update private.app_secrets set value = $2, updated_at = now() where name = $1 and value <> $2 \\bind %s %s \\g\n' "$b_nome" "$b_chave"
+    fi
+    printf 'insert into private.app_secrets (name, value) values ($1, $2) on conflict (name) do update set value = excluded.value, updated_at = now() where length(app_secrets.value) < 32 \\bind %s %s \\g\n' "$b_nome" "$b_chave"
+    printf 'select value from private.app_secrets where name = $1 \\bind %s \\g\ncommit;\n' "$b_nome"
   } | psql_run -qtA 2>/dev/null)" || return 1
-  case "$resposta" in
-    "vale "?*) valor="${resposta#vale }" ;;
-    nenhuma)
-      CHAVES_POR_RESOLVER+="$(t "⚠ {1}: há dados cifrados neste banco que não abrem nem com a chave do banco nem com a do .env. Não mudei nenhuma das duas." "$var")
-$(t "  Falta a chave que os cifrou. Procure-a no .env do servidor antigo, ou na cópia restaurada (tabela private.app_secrets, linha {1}). Escreva-a no .env deste servidor e rode:  {2}" "$nome" "bash selfhost-kit/update.sh --force")
-$(t "  Se ela já não existe, escreva de novo nas telas do CRM o que estava cifrado.")
-"
-      return 2 ;;
-    metade)
-      CHAVES_POR_RESOLVER+="$(t "⚠ {1}: uma parte dos dados cifrados só abre com a chave do banco, e outra só com a do .env. Não mudei nenhuma das duas. O CRM usa a do banco; guarde também a do .env." "$var")
-"
-      return 2 ;;
-    *) return 1 ;;
-  esac
+  [ -n "$valor" ] || return 1
   export "$var=$valor"
   [ "$valor" != "$atual" ] || return 0
+  antiga="${atual:+${var}_ANTES_$(date +%Y%m%d%H%M%S)}"
   # What comes from a restored copy is not trusted: one line, and quoted as the installer does.
-  if [[ "$valor" == *[[:cntrl:]]* ]] || ! set_env_var "$envfile" "$var" "\"$(printf '%s' "$valor" | sed 's/[\\"$`]/\\&/g')\""; then
+  if [[ "$valor" == *[[:cntrl:]]* ]] \
+     || { [ -n "$antiga" ] && ! set_env_var "$envfile" "$antiga" "$(entre_aspas "$atual")"; } \
+     || ! set_env_var "$envfile" "$var" "$(entre_aspas "$valor")"; then
     c_ylw "⚠ $(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$envfile")"
-  elif [ "$valor" != "$nova" ]; then
-    c_ylw "$(t "• {1}: o .env tinha outra chave ou nenhuma. Agora tem a do banco." "$var")"
+  elif [ -n "$antiga" ]; then c_ylw "$(t "• {1}: o .env tinha outra chave. Agora tem a do banco; a outra ficou no .env com o nome {2}." "$var" "$antiga")"
+  elif [ "$valor" != "$chave" ]; then c_ylw "$(t "• {1}: o .env não tinha chave. Agora tem a do banco." "$var")"
   elif [ "$nome" = cpf_key ]; then c_grn "$(t "✓ chave de cifra do CPF gerada e gravada no .env")"
   else c_grn "$(t "✓ chave de cifra dos segredos gerada e gravada no .env")"; fi
 }
-# The last thing on the screen: 1 when there is something to solve.
-dizer_chaves_por_resolver() {
-  [ -n "$CHAVES_POR_RESOLVER" ] || return 0
-  c_ylw "${CHAVES_POR_RESOLVER%$'\n'}"; return 1
-}
+entre_aspas() { printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"$`]/\\&/g')"; }  # a value as .env takes it
 
 # Called by the installer and the update AFTER the baseline.
 ensure_encryption_key() {
-  local envfile="${1:-.env}" rc
-  CHAVES_POR_RESOLVER=""
-  rc=0; acertar_chave_de_cifra nuvemshop_oauth_key NUVEMSHOP_OAUTH_ENCRYPTION_KEY "$envfile" || rc=$?
-  case "$rc" in
-    0) c_grn "$(t "✓ chave de cifra ativa no banco (segredos de webhook são guardados cifrados)")" ;;
-    1) c_ylw "$(t "⚠ não consegui semear a chave de cifra no banco — segredos de webhook não poderão ser salvos até rodar update.sh de novo.")" ;;
-  esac
+  local envfile="${1:-.env}"
+  if acertar_chave_de_cifra nuvemshop_oauth_key NUVEMSHOP_OAUTH_ENCRYPTION_KEY "$envfile"; then
+    c_grn "$(t "✓ chave de cifra ativa no banco (segredos de webhook são guardados cifrados)")"
+  else c_ylw "$(t "⚠ não consegui semear a chave de cifra no banco — segredos de webhook não poderão ser salvos até rodar update.sh de novo.")"; fi
   # Without this one a contact is saved without its CPF, and nobody finds it by CPF (#2522).
-  rc=0; acertar_chave_de_cifra cpf_key CPF_ENCRYPTION_KEY "$envfile" || rc=$?
-  case "$rc" in
-    0) c_grn "$(t "✓ chave de cifra do CPF ativa no banco (contato com CPF é salvo cifrado)")" ;;
-    1) c_ylw "$(t "⚠ não consegui semear a chave de cifra do CPF no banco — o contato será salvo sem CPF até rodar update.sh de novo.")" ;;
-  esac
+  if acertar_chave_de_cifra cpf_key CPF_ENCRYPTION_KEY "$envfile"; then
+    c_grn "$(t "✓ chave de cifra do CPF ativa no banco (contato com CPF é salvo cifrado)")"
+  else c_ylw "$(t "⚠ não consegui semear a chave de cifra do CPF no banco — o contato será salvo sem CPF até rodar update.sh de novo.")"; fi
 }
 
 # ── A ÚLTIMA RELEASE ESTÁVEL PUBLICADA ──────────────────────────────────────

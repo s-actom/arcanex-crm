@@ -106,6 +106,16 @@ describe.skipIf(!container)("backup and restore SQL against a real database", ()
       create policy papel_minimo_update on public.org_table as restrictive for update using (true);
       create policy papel_minimo_delete on public.org_table as restrictive for delete using (true);`);
     expect(openings("org_table")).toEqual([]);
+    psql("kit_access", `drop policy papel_minimo_update on public.org_table;
+      create policy papel_minimo_update on public.org_table as restrictive for update using ('viewer' = 'viewer');`);
+    expect(openings("org_table")).toEqual(["t|viewer|org_table"]);
+  }, 120000);
+
+  it("flags the table of an extension that a session can reach", () => {
+    psql("kit_access", `drop schema public cascade; create schema public; grant usage on schema public to authenticated;
+      create table public.m_pub_mod_item(id int); alter table public.m_pub_mod_item enable row level security;
+      grant select on public.m_pub_mod_item to authenticated;`);
+    expect(openings("m_pub_mod_item")).toEqual(["t|extensao|m_pub_mod_item"]);
   }, 120000);
 
   it("after an old backup, closes what the product does not declare", () => {

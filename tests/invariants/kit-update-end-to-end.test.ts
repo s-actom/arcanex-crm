@@ -2,7 +2,7 @@
  * The whole update.sh, forward and back, from the published version and from this one, cut at every
  * step. See tests/helpers/kit-bench.ts for what is real and what is a double.
  */
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -260,6 +260,82 @@ describe("the whole update.sh", () => {
     clean(next);
     expect(psql(DB, "select count(*) from pg_policy where polrelid = 'public.ouvidoria_manifestacoes'::regclass and polname = 'mfa_session_proven'")).toBe("1");
   }, 900_000);
+
+  it("going back without the older images: says how to build them, and builds them from the files of that version with the CRM running", async () => {
+    newDatabase();
+    installed("v0.9.0");
+    const before = kit.running();
+    const no = await kit.update(GIVE_UP, { NO_REGISTRY: "1" });
+    ok(no, 3);
+    expect(no.out).toContain("ARCANEX_BUILD_LOCAL=1 bash selfhost-kit/update.sh --to v0.8.0 --force");
+    expect(kit.running()).toEqual(before);
+    expect(kit.built()).toBe("");
+
+    const back = await kit.update(GIVE_UP, { NO_REGISTRY: "1", ARCANEX_BUILD_LOCAL: "1" });
+    ok(back);
+    clean(back);
+    expect(kit.built()).toBe("0.8.0 app worker scheduler old files");
+    expect(kit.calls().split("\n").findIndex((c) => / build /.test(c))).toBeLessThan(kit.calls().split("\n").findIndex((c) => / (stop|up -d) /.test(c)));
+    expect(kit.version()).toBe("v0.8.0");
+    expect(kit.running()).toEqual(BEFORE);
+  }, 600_000);
+
+  it("going back, Docker refuses the older images: says it did not, and leaves the version that runs", async () => {
+    newDatabase();
+    installed("v0.9.0");
+    const back = await kit.update(GIVE_UP, { UP_FAILS: "0.8.0" });
+    ok(back, 1);
+    expect(back.out).not.toMatch(/✓ O CRM (voltou|segue no ar) na v0\.8\.0/);
+    expect(back.out).toContain("A volta para a v0.8.0 não terminou.");
+    expect(kit.version()).toBe("v0.9.0");
+    expect(kit.env("APP_IMAGE")).toMatch(/:0\.9\.0$/);
+    expect(kit.running()).toEqual(BEFORE.map((s) => s.replace("0.8.0", "0.9.0")));
+    const next = await kit.update(FINISH);
+    ok(next);
+    expect(kit.running()).toEqual(BEFORE);
+  }, 600_000);
+
+  it("the database goes silent once the change is in: the CRM stays off while nobody knows, and the same command finishes it", async () => {
+    oldDatabase();
+    installed("v0.8.0");
+    const run = await kit.update("--to v0.9.0", { DB_SILENT: "after-apply" });
+    ok(run, 3);
+    expect(run.out).toContain("não sei se a mudança entrou");
+    expect(run.out).not.toMatch(/✓ O CRM/);
+    expect(kit.running().filter((s) => /^(app|worker|scheduler|supabase)/.test(s))).toEqual([]);
+    expect(kit.record()).toContain("etapa=banco");
+    expect(kit.record()).toContain("servicos=app caddy waha worker");
+    const next = await kit.update(FINISH);
+    ok(next);
+    clean(next);
+    expect(kit.version()).toBe("v0.9.0");
+    expect(kit.running()).toEqual(all("0.9.0"));
+    expect(picture(DB)).toBe(newPicture);
+  }, 600_000);
+
+  it("cut while the .env points at another database than the one of a restore that is not over: nothing is turned on over that one", async () => {
+    oldDatabase();
+    installed("v0.8.0");
+    expect((await kit.update("--to v0.9.0", { CUT: "compose * up -d*" })).signal).toBe("SIGKILL");
+    const mark = join(kit.repo, ".arcanex-em-curso-api");
+    writeFileSync(mark, "quem=repor\netapa=carga\nendereco=x/y\nservicos=app\napi=supabase-rest\n");
+    const [record, running] = [kit.record(), kit.running()];
+    for (const command of [FINISH, GIVE_UP]) {
+      const next = await kit.update(command);
+      ok(next, 3);
+      expect(next.out).toContain("Este banco está incompleto: não ligo o CRM nele. Não mexi em nada.");
+      expect(next.out).toContain("aponte o .env para o banco que você usava");
+      expect([kit.record(), kit.running()]).toEqual([record, running]);
+    }
+    // Under another address, only the database itself can say which one it is.
+    writeFileSync(mark, "quem=repor\netapa=carga\nendereco=somewhere/else\nidentidade=1/other\nservicos=app\napi=supabase-rest\n");
+    const silent = await kit.update(FINISH, { DB_SILENT: "*id-do-banco*" });
+    ok(silent, 3);
+    expect(silent.out).toContain("O banco não respondeu. Não mexi nele.");
+    expect([kit.record(), kit.running()]).toEqual([record, running]);
+    ok(await kit.update(FINISH));
+    expect(kit.running().filter((s) => !s.startsWith("supabase"))).toEqual(all("0.9.0").filter((s) => !s.startsWith("supabase")));
+  }, 600_000);
 
   it("a database that does not answer stops nothing", async () => {
     newDatabase();

@@ -279,7 +279,11 @@ show_recovery() {
 # ambiente apontaria o `rm -f` para um arquivo alheio se a instalação morresse
 # antes do passo 7.
 PENDENCIA_EMAIL=
-apaga_temporarios() { [ -z "${PENDENCIA_EMAIL:-}" ] || rm -f "$PENDENCIA_EMAIL"; }
+ENV_NOVO=
+apaga_temporarios() {
+  [ -z "${PENDENCIA_EMAIL:-}" ] || rm -f "$PENDENCIA_EMAIL"
+  [ -z "${ENV_NOVO:-}" ] || rm -f "$ENV_NOVO"
+}
 trap 'rc=$?; apaga_temporarios; [ "$rc" -ne 0 ] && show_recovery; exit $rc' EXIT
 
 # ── Validadores ─────────────────────────────────────────────────────────────
@@ -1915,7 +1919,7 @@ case "$TAG_ALVO" in
 esac
 
 # The old file only gives way to a whole one: the keys in it have no other copy.
-rm -f .env.novo; ( umask 077; : > .env.novo )
+ENV_NOVO="$PWD/.env.novo"; rm -f .env.novo; ( umask 077; : > .env.novo )
 {
   printf '# Gerado por install.sh — NÃO comitar. Contém segredos.\n'
   envq APP_IMAGE "$APP_IMAGE"
@@ -2145,6 +2149,7 @@ rm -f .env.novo; ( umask 077; : > .env.novo )
   fi
 } > .env.novo
 mv -f .env.novo .env
+ENV_NOVO=
 # O par dos avisos com o app fechado (Web Push): gerado aqui uma única vez, pela
 # MESMA função que a atualização usa (`gravar_imagens`). Reexecutar o install
 # não troca nada: o `load_env` lá em cima trouxe o par, e o `envq` o regravou.
@@ -2247,7 +2252,9 @@ if [ -f supabase/baseline.sql ]; then
     else c_grn "$(t "✓ O CRM que corria voltou.")"; fi
   }
   if [ "$has_schema" = 1 ]; then
+    ! banco_por_identificar || die "$(t "O banco não respondeu. Não mexi nele.")"
     if retomar_restauro_deste_banco; then recusar_instalacao_por_acabar; fi
+    ! restauro_deste_banco_tapado || die "$(t "Este banco está incompleto: não ligo o CRM nele. Não mexi em nada.")"
     c_ylw "$(t "• este banco já tem o schema: atualizo-o, sem apagar dados")"
     if em_curso; then servicos_de_antes="$(ler_registo servicos)"
     else servicos_de_antes="$(servicos_no_ar)" || die "$(t "O Docker não respondeu. Não parei nem mudei nada.")"; fi
@@ -2262,6 +2269,7 @@ if [ -f supabase/baseline.sql ]; then
   fi
   if ! aplicar_banco "$PROJECT_DIR/supabase/baseline.sql" "$SCHEMA_LOG"; then
     dizer_porque_nao_entrou "$(versao_no_disco)"
+    [ "$BANCO_ESTADO" != sem-resposta ] || die "$(t "Quando o banco voltar, rode o install.sh de novo (log: {1})." "$SCHEMA_LOG")"
     die "$(t "O schema não entrou, e o banco ficou como estava. Resolva o que está acima e rode o install.sh de novo (log: {1})." "$SCHEMA_LOG")"
   fi
   c_grn "$(t "✓ schema aplicado e conferido (log: {1})" "$SCHEMA_LOG")"
@@ -2944,13 +2952,8 @@ $(telemetria_no_banner)
 
 DONE
 
-POR_RESOLVER=""
-dizer_chaves_por_resolver || POR_RESOLVER=1
 if [ -n "${BACKUP_SEM_AGENDA:-}" ]; then
-  POR_RESOLVER=1
   c_ylw "$(t "⚠ NÃO há cópias automáticas dos dados. Resolva o que o aviso acima diz e rode: bash selfhost-kit/scheduled-backup.sh --install")"
-fi
-if [ -n "$POR_RESOLVER" ]; then
   # The installation is complete and up: the recovery screen of the EXIT trap
   # (which tells how to wipe the database) must not follow this exit.
   trap - EXIT

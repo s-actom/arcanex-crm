@@ -65,7 +65,7 @@ real() {
       esac; done
       case "\${2:-}" in psql|pg_dump) ;; *) return 0 ;; esac
       tool="$2"; shift 3
-      [ -z "\${DB_SILENT:-}" ] || { [ "$DB_SILENT" = until-up ] && [ -f "$KIT_STATE/database-up" ]; } || { echo 'psql: error: connection to server failed' >&2; return 2; }
+      [ -z "\${DB_SILENT:-}" ] || { [ "$DB_SILENT" = until-up ] && [ -f "$KIT_STATE/database-up" ]; } || { [ "$DB_SILENT" = after-apply ] && [ ! -f "$KIT_STATE/applied" ]; } || { [[ "$DB_SILENT" = \\** ]] && [[ "$*" != $DB_SILENT ]]; } || { echo 'psql: error: connection to server failed' >&2; return 2; }
       if [ -n "\${BEFORE_APPLY:-}" ] && [ "$*" = "-qtA -f -" ]; then
         "$REAL_DOCKER" exec "$TEST_DB_CONTAINER" psql -U postgres -d "$DB_NAME" -qc "$BEFORE_APPLY" >/dev/null
       fi
@@ -76,6 +76,7 @@ real() {
         args+=("$1"); shift
       done
       if [ -n "$file" ]; then exec < "$file"; elif [ -z "$stdin" ]; then exec < /dev/null; fi
+      [ "\${args[*]-}" != "-qtA -f -" ] || trap ': > "$KIT_STATE/applied"' EXIT
       "$REAL_DOCKER" exec -i -e PGOPTIONS "$TEST_DB_CONTAINER" "$tool" -U "\${DB_USER:-postgres}" -d "$DB_NAME" \${args[@]+"\${args[@]}"} ;;
     compose)
       shift; while [ "\${1:-}" = -f ]; do shift 2; done
@@ -86,11 +87,13 @@ real() {
         images) cut -d' ' -f2 "$S/app" ;;
         stop) for s in "$@"; do [ ! -f "$S/$s" ] || set_state "exited $(cut -d' ' -f2 "$S/$s")" "$s"; done ;;
         pull) [ -z "\${NO_REGISTRY:-}" ] || return 1 ;;
+        build) grep -q . .env && echo "$APP_VERSION $* $([ -f selfhost-kit/volta-so-codigo.sql ] || echo old files)" >> "$KIT_STATE/built" ;;
         up)
           s="$*"; while [ "\${1#-}" != "\${1:-}" ]; do shift; done
+          image="\${APP_IMAGE:-$(sed -n 's/^APP_IMAGE=//p' .env)}"
+          [ "\${image##*:}" != "\${UP_FAILS:-none}" ] || return 1
           case "$s" in *--force-recreate*caddy*) cksum < Caddyfile.single-server > "$KIT_STATE/caddyfile" ;; esac
           [ $# -gt 0 ] || set -- $(ls "$S" | grep -v '^supabase-')
-          image="\${APP_IMAGE:-$(sed -n 's/^APP_IMAGE=//p' .env)}"
           case " $* " in *" app "*) [ ! -f "$KIT_STATE/notice" ] || : > "$KIT_STATE/notice-over-app" ;; esac
           case " $* " in *" app "*) locked_out "app started" ;; esac
           for s in "$@"; do set_state "running \${image##*:}" "$s"; done ;;
@@ -248,7 +251,7 @@ export class Installation {
       ].join("\n"),
       { mode: 0o600 },
     );
-    for (const f of ["services", "notice", "notice-over-app", "login", "locked-out"]) rmSync(join(this.state, f), { recursive: true, force: true });
+    for (const f of ["services", "notice", "notice-over-app", "login", "locked-out", "applied", "built"]) rmSync(join(this.state, f), { recursive: true, force: true });
     mkdirSync(join(this.state, "services"));
     const all = { app: "running", worker: "running", scheduler: "running", caddy: "running", waha: "running", "supabase-rest": "running", ...services };
     for (const [name, state] of Object.entries(all)) writeFileSync(join(this.state, "services", name), `${state} ${version}\n`);
@@ -352,6 +355,8 @@ export class Installation {
   file = (name: string) => readFileSync(join(this.repo, name), "utf8");
   record = () => (existsSync(join(this.repo, ".arcanex-em-curso")) ? readFileSync(join(this.repo, ".arcanex-em-curso"), "utf8") : "");
   calls = () => readFileSync(join(this.state, "calls"), "utf8");
+  /** What was built on this server: version, services and, of the older version, whose files. */
+  built = () => (existsSync(join(this.state, "built")) ? readFileSync(join(this.state, "built"), "utf8").trim() : "");
   wasCut = () => existsSync(join(this.state, "cut"));
   /** The services that are running, each with the version of its image: "app 0.8.0"; and the maintenance page, if it ever took requests from an app that was back. */
   running = () =>
