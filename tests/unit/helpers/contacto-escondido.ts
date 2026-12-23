@@ -22,12 +22,21 @@ export const mundo = {
   session: {} as Record<string, Row[]>,
   /** Error the session returns on a write. */
   writeError: null as null | { code: string; message: string },
+  /** Error the session returns on a read of that table. */
+  readError: {} as Record<string, { code: string; message: string }>,
+  /** What `fn_contact_scope` answers instead of the default. */
+  scope: null as null | { data: unknown; error: { code: string; message: string } | null },
+  /** Ids of each service-key update, in order. */
+  updates: [] as string[][],
   reset() {
     this.restricted = true;
     this.calls = [];
     this.admin = {};
     this.session = {};
     this.writeError = null;
+    this.readError = {};
+    this.scope = null;
+    this.updates = [];
   },
   adminCalls() {
     return this.calls.filter((c) => c.client === "admin");
@@ -37,17 +46,26 @@ export const mundo = {
 function builder(client: "admin" | "session", table: string) {
   const call: Call = { client, table, op: "select", filters: [] };
   mundo.calls.push(call);
+  let limit = Infinity;
+  let patch: Row = {};
   const rows = () => {
     let out = mundo[client][table] ?? [];
     for (const [kind, column, value] of call.filters) {
-      if (kind === "eq" && column === "id") out = out.filter((r) => r.id === value);
+      // A row without the column matches: most tests list only the id.
+      if (kind === "eq") out = out.filter((r) => !(column in r) || r[column] === value);
       if (kind === "in" && column === "id") out = out.filter((r) => (value as unknown[]).includes(r.id));
     }
-    return out;
+    return out.slice(0, limit);
   };
   const answer = (one: boolean) => {
     if (client === "session" && call.op !== "select" && mundo.writeError) return { data: null, error: mundo.writeError };
+    if (client === "session" && call.op === "select" && mundo.readError[table]) return { data: null, error: mundo.readError[table] };
     const data = rows();
+    if (client === "admin" && call.op === "update") {
+      mundo.updates.push(data.map((r) => r.id as string));
+      const ids = new Set(data.map((r) => r.id));
+      for (const row of [...(mundo.admin[table] ?? []), ...(mundo.session[table] ?? [])]) if (ids.has(row.id)) Object.assign(row, patch);
+    }
     return { data: one ? (data[0] ?? null) : data, error: null, count: data.length };
   };
   const query: Record<string, unknown> = new Proxy(
@@ -57,6 +75,8 @@ function builder(client: "admin" | "session", table: string) {
         if (prop === "then") return (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) => Promise.resolve(answer(false)).then(ok, ko);
         if (prop === "maybeSingle" || prop === "single") return async () => answer(true);
         return (...args: unknown[]) => {
+          if (prop === "update") patch = args[0] as Row;
+          if (prop === "limit") limit = args[0] as number;
           if (["insert", "update", "delete", "upsert"].includes(prop)) call.op = prop as Call["op"];
           else if (typeof args[0] === "string") call.filters.push([prop, args[0], args[1]]);
           return query;
@@ -76,7 +96,7 @@ function client(kind: "admin" | "session") {
     rpc: async (name: string) => {
       mundo.calls.push({ client: kind, table: name, op: "rpc", filters: [] });
       return name === "fn_contact_scope"
-        ? { data: [{ organization_id: ORG, org_wide_read: !mundo.restricted }], error: null }
+        ? (mundo.scope ?? { data: [{ organization_id: ORG, org_wide_read: !mundo.restricted }], error: null })
         : { data: null, error: null };
     },
     storage,
