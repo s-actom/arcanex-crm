@@ -18114,5 +18114,9 @@
   "1 recado novo. Abrir recados.": "1 new notice. Open notices.",
   "{n} recados novos. Abrir recados.": "{n} new notices. Open notices.",
   "Recados da equipe que mantém este sistema": "Notices from the team that maintains this system",
-  "Recados da equipe que mantém este sistema. Quem atende não vê.": "Notices from the team that maintains this system. Agents do not see them."
+  "Recados da equipe que mantém este sistema. Quem atende não vê.": "Notices from the team that maintains this system. Agents do not see them.",
+  "Este relatório é de quem gerencia a empresa, por um aplicativo conectado como o ChatGPT. O assistente que atende clientes não consulta os números do negócio.": "This report is for whoever manages the company, through a connected app such as ChatGPT. The assistant that serves customers does not query the business numbers.",
+  "Mostra, para um período, quantos negócios passaram de cada etapa para a seguinte, quantos dias levou até fechar e de que origem vieram os ganhos e as perdas. Para um período que já acabou, a conta é aproximada. Não lê o cadastro dos clientes; a origem de cada negócio aparece como foi digitada, com tamanho limitado, e pode trazer o que alguém escreveu ali.": "Shows, for a period, how many deals moved from each stage to the next, how many days they took to close and which sources the wins and losses came from. For a period that has already ended, the count is approximate. It does not read customer records; each deal's source appears as it was typed, with a limited length, and may carry whatever someone wrote there.",
+  "Não consegui confirmar agora qual chave o painel de Provedores escolheu para o material. Recarregue em instantes.": "I could not confirm right now which key the Providers panel chose for the material. Reload in a few moments.",
+  "Ver o relatório do funil por período": "View the funnel report for a period"
 }
