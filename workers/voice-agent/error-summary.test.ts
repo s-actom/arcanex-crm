@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { errorSummary } from "@/lib/voip/error-summary";
+import { errorSummary } from "@/lib/error-summary";
 
 describe("what is written of an error", () => {
   it.each([
@@ -31,7 +31,9 @@ describe("what is written of an error", () => {
 });
 
 it("no line of the worker writes an error text, a whole error or a telephone number", () => {
-  const writes = [...readdirSync(__dirname), "../../lib/voip/ariClient.ts"]
+  // The worker, and what it calls that writes to the log on its own.
+  const called = ["voip/ariClient.ts", "voip/evento-de-ligacao-perdida.ts", "ai/usage/registrar-chamada.ts"];
+  const writes = [...readdirSync(__dirname), ...called.map((name) => `../../lib/${name}`)]
     .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts") && name !== "fake-realtime-provider.ts")
     .flatMap((name) => {
       const source = readFileSync(join(__dirname, name), "utf8");

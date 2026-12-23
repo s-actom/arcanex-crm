@@ -26,6 +26,7 @@
  * ligação em curso. A falha vai para o log.
  */
 import { codigoDoErro, provedorDaChamada } from "@/lib/ai/log-invocation";
+import { errorSummary } from "@/lib/error-summary";
 import { logger } from "@/lib/logger";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
@@ -77,14 +78,14 @@ export async function registrarChamadaDeIa(admin: Admin, chamada: ChamadaDeIa): 
     });
     if (error) {
       logger.warn("[llm-calls] insert failed", {
-        error: error.message,
+        error: errorSummary(error),
         organization_id: chamada.organization_id,
         purpose: chamada.purpose,
       });
     }
   } catch (err) {
     logger.warn("[llm-calls] insert threw", {
-      error: err instanceof Error ? err.message : String(err),
+      error: errorSummary(err),
       organization_id: chamada.organization_id,
       purpose: chamada.purpose,
     });

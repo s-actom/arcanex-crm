@@ -271,19 +271,98 @@ describe("a service declared to leave the instructions out of `session.updated`"
     expect(line.heard()).toEqual(["ai"]);
   });
 
-  it("errors that do not name our request do not end a call that was confirmed", async () => {
+  const transcriptionAsked = () =>
+    provider().sent("session.update").map((m) => "transcription" in (m.session as { audio: { input: object } }).audio.input);
+
+  it("a refusal that does not name our request takes the confirmation back, as one that names it", async () => {
+    call();
+    await provider().open();
+    provider().answers = false;
+    provider().emitEvent(silent); // the service kept its own instructions
+    const early = provider().startResponse();
+    provider().refuse({ naming: false });
+    provider().sound(early);
+    provider().speak();
+    await pass(500);
+    expect(line.heard()).toEqual([]);
+    expect(transcriptionAsked()).toEqual([true, false]);
+
+    provider().answers = true;
+    provider().confirmWithoutShowing();
+    await pass(500);
+    expect(line.heard()).toEqual(["ai"]);
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it("refused without a name after each confirmation: the notice, and never the AI", async () => {
+    call();
+    await provider().open();
+    provider().answers = false;
+    for (let i = 0; i < 2; i++) {
+      provider().emitEvent(silent);
+      provider().refuse({ naming: false });
+      provider().speak();
+      await pass(500);
+    }
+    await endsWithNotice("refused");
+    expect(provider().sent("session.update")).toHaveLength(2);
+  });
+
+  it("refused by name, then confirmed and refused without one: one more request before the notice", async () => {
+    call();
+    await provider().open();
+    provider().answers = false;
+    provider().refuse();
+    provider().emitEvent(silent);
+    provider().refuse({ naming: false });
+    expect(transcriptionAsked()).toEqual([true, false, false]);
+    expect(failed).not.toHaveBeenCalled();
+    provider().emitEvent(silent);
+    provider().refuse({ naming: false });
+    await endsWithNotice("refused");
+  });
+
+  it.each([
+    ["by name, after the confirmation", () => (provider().emitEvent(silent), provider().refuse())],
+    ["without a name, before it", () => provider().refuse({ naming: false })],
+  ])("refused %s: the first unnamed error after the next confirmation is still asked about", async (_, refused) => {
+    call();
+    await provider().open();
+    provider().answers = false;
+    refused();
+    provider().emitEvent(silent);
+    await pass(60_000);
+    provider().refuse({ naming: false });
+    provider().speak();
+    line.forget();
+    await pass(500);
+    expect(line.heard()).toEqual([]);
+    expect(transcriptionAsked()).toEqual([true, false, false]);
+  });
+
+  it("in the middle of the call the first one is asked about, once; the others are about the conversation", async () => {
     call();
     await provider().open();
     provider().confirmWithoutShowing();
+    await pass(60_000);
+    line.forget();
     const answer = provider().startResponse();
-    provider().refuse({ naming: false });
-    provider().refuse({ naming: false });
     provider().refuse({ naming: false });
     provider().sound(answer);
     await pass(500);
+    expect(line.heard()).toEqual([]);
+    expect(transcriptionAsked()).toEqual([true, true]); // too late to be about the transcription
+    provider().confirmWithoutShowing();
+    await pass(CONFIRMATION_DEADLINE_MS);
+
+    line.forget();
+    const later = provider().startResponse();
+    provider().refuse({ naming: false });
+    provider().refuse({ naming: false });
+    provider().sound(later);
+    await pass(500);
     expect(line.heard()).toEqual(["ai"]);
-    expect(provider().sent("session.update")).toHaveLength(1);
-    expect(provider().sent("response.cancel")).toHaveLength(0);
+    expect(provider().sent("session.update")).toHaveLength(2);
     expect(failed).not.toHaveBeenCalled();
   });
 
