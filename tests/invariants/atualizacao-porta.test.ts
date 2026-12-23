@@ -29,13 +29,13 @@ const marker = () => existsSync(join(dir, ".arcanex-acesso-pendente"));
  * the step; `semPoder` makes the closing statement a no-op, as on a hosted
  * database whose account does not own the schema.
  */
-function step(opts: { corte?: string; semPoder?: boolean; plain?: boolean; install?: boolean } = {}) {
+function step(opts: { corte?: string; semPoder?: boolean; plain?: boolean; install?: boolean; baseline?: string; tries?: number } = {}) {
   // update.sh runs the step and then releases the marker; install.sh has one call for both.
-  const base = '"$PWD/supabase/baseline.sql" "$PROJECT_DIR/banco.log" || rc=$?';
+  const base = `"${opts.baseline ?? "$PWD/supabase/baseline.sql"}" "$PROJECT_DIR/banco.log" || rc=$?`;
   const script = `
     set -uo pipefail
     KIT_DIR="$PWD/selfhost-kit"; source "$KIT_DIR/_common.sh"
-    PROJECT_DIR="${dir}"; SUPABASE_DB_URL=unused; BASELINE_TENTATIVAS=1; SINGLE_SERVER=0; PARADOS=""
+    PROJECT_DIR="${dir}"; SUPABASE_DB_URL=unused; BASELINE_TENTATIVAS=${opts.tries ?? 1}; BASELINE_ESPERA_S=1; SINGLE_SERVER=0; PARADOS=""
     dc() { :; }
     now() { python3 -c 'import time; print(int(time.time()*1000))'; }
     pg_container() {
@@ -223,4 +223,97 @@ describe("the database step of an update keeps the door closed", () => {
     expect(usage()).toBe("t");
     expect(marker()).toBe(false);
   }, 900_000);
+
+  it("a forced deadlock (40P01) is retried and the update goes through", async () => {
+    psql(DB, "create table public.zz_a(id int); create table public.zz_b(id int); alter table public.zz_a enable row level security; alter table public.zz_b enable row level security;");
+    const file = join(dir, "with-deadlock.sql");
+    writeFileSync(
+      file,
+      `${readFileSync("supabase/baseline.sql", "utf8")}\ndo $dl$ begin lock table public.zz_a; perform pg_sleep(3); lock table public.zz_b; end $dl$;\n`,
+    );
+    // Holds zz_b and asks for zz_a once the baseline holds it. Its own detector
+    // waits longer, so the baseline is the one Postgres cancels.
+    const other = spawn("docker", ["exec", "-i", container, "psql", "-U", "postgres", "-d", DB, "-qAt"]);
+    other.stdin.write("set deadlock_timeout = '120s'; begin; lock table public.zz_b;\n");
+    const waiting = (async () => {
+      while (psql(DB, "select count(*) from pg_locks where relation = 'public.zz_a'::regclass and mode = 'AccessExclusiveLock' and granted") === "0") {
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      other.stdin.write("lock table public.zz_a; commit;\n");
+      other.stdin.end();
+    })();
+    const run = await step({ baseline: file, tries: 3 });
+    await waiting;
+    expect(run.out).toContain("deadlock detected");
+    expect(run.out).toContain("passada 2 de 3");
+    expect(run.out).toContain("RESULT rc=0 porta=aberta");
+    expect(usage()).toBe("t");
+    expect(marker()).toBe(false);
+    psql(DB, "drop table public.zz_a, public.zz_b;");
+  }, 900_000);
+
+  /**
+   * What the door does not hold: service_role and the owner (Storage, a hosted
+   * Data API, a report, an integration). One statement per transaction over
+   * three tables, then `pause` seconds.
+   */
+  function readers(pause: number) {
+    const tables = ["organizations", "user_organizations", "contacts", "conversations", "messages", "crm_leads", "channel_sessions", "api_tokens"];
+    const children = [0, 1, 2, 3].map((n) => {
+      const statements = tables.map((t, i) => {
+        const [b, c] = [tables[(i + n + 1) % tables.length], tables[(i + n + 3) % tables.length]];
+        return `select (select count(*) from public.${t}) + (select count(*) from public.${b}) + (select count(*) from public.${c});\nselect pg_sleep(${pause});`;
+      });
+      const child = spawn("docker", ["exec", "-i", "-e", "PGAPPNAME=leitor", container, "psql", "-U", "postgres", "-d", DB, "-qAt"]);
+      child.stdout.resume();
+      child.stderr.resume();
+      child.stdin.on("error", () => {});
+      child.stdin.write(`${statements.join("\n")}\n`.repeat(5_000));
+      return child;
+    });
+    return () => {
+      psql("postgres", "select pg_terminate_backend(pid) from pg_stat_activity where application_name='leitor'");
+      for (const child of children) child.kill();
+    };
+  }
+  const passesOf = (out: string) => 1 + (out.match(/aplicando de novo/g)?.length ?? 0) + (out.includes("tento mais uma vez") ? 1 : 0);
+
+  it("ten reapplications in a row go through with readers that keep coming", async () => {
+    const stop = readers(1);
+    const outcomes: string[] = [];
+    try {
+      for (let round = 1; round <= 10; round++) {
+        const run = await step({ tries: 3 });
+        outcomes.push(`${run.out.match(/RESULT rc=\d+/)?.[0]} passes=${passesOf(run.out)}`);
+        expect(usage(), outcomes.join("; ")).toBe("t");
+        expect(marker(), outcomes.join("; ")).toBe(false);
+      }
+      expect(psql(DB, "select count(*) from pg_stat_activity where application_name='leitor'")).toBe("4");
+    } finally {
+      console.log("readers", outcomes.join("; "));
+      stop();
+    }
+    expect(outcomes.filter((o) => !o.startsWith("RESULT rc=0"))).toEqual([]);
+  }, 3_000_000);
+
+  it("readers that never pause: the passes are limited, the error is named, and the next run goes through", async () => {
+    const stop = readers(0.01);
+    let run;
+    try {
+      run = await step({ tries: 3 });
+    } finally {
+      stop();
+    }
+    console.log("never pause", run.out.match(/RESULT rc=\d+/)?.[0], "passes", passesOf(run.out));
+    expect(passesOf(run.out)).toBeLessThanOrEqual(4);
+    if (!run.out.includes("RESULT rc=0")) {
+      expect(run.out).toContain("RESULT rc=1");
+      expect(run.out).toMatch(/deadlock detected|lock timeout/);
+      expect(marker()).toBe(true);
+    }
+    const after = await step();
+    expect(after.out).toContain("RESULT rc=0 porta=aberta");
+    expect(usage()).toBe("t");
+    expect(marker()).toBe(false);
+  }, 3_000_000);
 });
