@@ -23,17 +23,27 @@ case "${1:-}" in
     c_grn "$(t "✓ cópia agendada: {1}" "${1#--}")"
     ;;
   "")
+    # A log left by an earlier version was born readable by everyone.
+    chmod 600 "$PROJECT_DIR/.backup-cron.log" 2>/dev/null || true
+    falhou() {  # falhou <aviso> <código>
+      date +%s > "$PROJECT_DIR/$BACKUP_FAILED_FILE"
+      c_ylw "$1"
+      logger -t arcanex-backup "$1" 2>/dev/null || true
+      exit "$2"
+    }
+    # An update (and, for seconds, the agent's pass) holds .update.lock. A copy
+    # beside it slows the database pass while the CRM is stopped: wait, then let go.
+    if command -v flock >/dev/null 2>&1 \
+      && ! ( flock -w "${ARCANEX_BACKUP_ESPERA_ATUALIZACAO:-3600}" 8 ) 8>>"$PROJECT_DIR/.update.lock"; then
+      falhou "$(t "A cópia agendada não correu: há uma atualização em curso. Tenta de novo na próxima noite.")" 1
+    fi
     # Waits for a backup already running (update.sh): leaving with "another one
     # is running" would record a success nobody saw.
     if BACKUP_ESPERA_LOCK=3600 bash "$KIT_DIR/backup.sh"; then
       rm -f "$PROJECT_DIR/$BACKUP_FAILED_FILE"
     else
       rc=$?
-      date +%s > "$PROJECT_DIR/$BACKUP_FAILED_FILE"
-      aviso="$(t "A cópia agendada FALHOU. Rode para ver o motivo: bash {1}" "$KIT_DIR/backup.sh")"
-      c_ylw "$aviso"
-      logger -t arcanex-backup "$aviso" 2>/dev/null || true
-      exit "$rc"
+      falhou "$(t "A cópia agendada FALHOU. Rode para ver o motivo: bash {1}" "$KIT_DIR/backup.sh")" "$rc"
     fi
     ;;
   *) die "$(t "Uso: scheduled-backup.sh [--daily|--weekly|--off|--install]")" ;;

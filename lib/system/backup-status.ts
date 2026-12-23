@@ -36,5 +36,8 @@ export function backupAlert(stored: string | null | undefined, now: Date): Backu
   if (failed) return "failed";
   if (schedule === "missing") return "stale";
   const limit = schedule === "daily" ? DAILY_LIMIT_S : WEEKLY_LIMIT_S;
-  return now.getTime() / 1000 - Math.max(last_success_at, since) > limit ? "stale" : null;
+  // A date ahead of the clock (the host's was wrong) says nothing about the age.
+  const nowS = now.getTime() / 1000;
+  const known = (at: number) => (at > nowS + 3600 ? 0 : at);
+  return nowS - Math.max(known(last_success_at), known(since)) > limit ? "stale" : null;
 }

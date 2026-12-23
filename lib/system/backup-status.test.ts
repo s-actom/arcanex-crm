@@ -42,6 +42,11 @@ describe("backupAlert", () => {
     expect(backupAlert("{}", NOW)).toBeNull();
   });
 
+  it("does not believe a date ahead of the clock", () => {
+    expect(backupAlert(report({ last_success_at: hoursAgo(-24 * 900), since: hoursAgo(900) }), NOW)).toBe("stale");
+    expect(backupAlert(report({ last_success_at: 0, since: hoursAgo(-24 * 900) }), NOW)).toBe("stale");
+  });
+
   it("rejects free text in the report", () => {
     expect(backupReportSchema.safeParse({ schedule: "rm -rf", failed: false, last_success_at: 0, since: 0 }).success).toBe(false);
   });

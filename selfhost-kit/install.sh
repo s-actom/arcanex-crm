@@ -2132,10 +2132,6 @@ esac
   fi
 } > .env
 chmod 600 .env
-# Instalação nova já nasce com o consentimento decidido ("off", "comunidade" ou o
-# DSN próprio): a conversão do update.sh (#4936) é só para quem instalou ANTES, e
-# nunca pode religar quem instalou depois com a chave vazia (#4948).
-marcar_consentimento_de_telemetria .env.consentimento-de-telemetria
 # O par dos avisos com o app fechado (Web Push): gerado aqui uma única vez, pela
 # MESMA função que a atualização usa (`gravar_imagens`). Reexecutar o install
 # não troca nada: o `load_env` lá em cima trouxe o par, e o `envq` o regravou.
@@ -2862,6 +2858,12 @@ if [ "${SINGLE_SERVER:-0}" = 1 ]; then
   _recomecar="bash selfhost-kit/uninstall.sh"
   _recomecar_nota="$(t "(apaga tudo, incluindo esta pasta; para voltar, baixe o CRM de novo)")"
 fi
+# The last screen says what was really scheduled, never "every night" by default.
+if [ -n "$BACKUP_SEM_AGENDA" ] || [ "$(backup_schedule_mode)" = off ]; then
+  NOTA_DA_COPIA="$(t "(SEM cópias automáticas; para ligar: bash selfhost-kit/scheduled-backup.sh --daily)")"
+else
+  NOTA_DA_COPIA="$(t "(cópia agendada no crontab; mudar ou desligar: bash selfhost-kit/scheduled-backup.sh --weekly | --off)")"
+fi
 cat <<DONE
 
 $(c_grn "═══════════════════════════════════════════════════════")
@@ -2901,7 +2903,7 @@ $(telemetria_no_banner)
     $(t "reiniciar:")     docker compose $(dc_files) restart
     $(t "atualizar:")     bash selfhost-kit/update.sh
     $(t "backup:")        bash selfhost-kit/backup.sh
-                   $(t "(cópia agendada todas as noites; mudar ou desligar: bash selfhost-kit/scheduled-backup.sh --weekly | --off)")
+                   ${NOTA_DA_COPIA}
     $(t "trocar config:") bash selfhost-kit/install.sh
                    $(t "(mostra tudo o que você respondeu e deixa corrigir por número)")
     $(t "recomeçar:")     ${_recomecar}
@@ -2910,6 +2912,10 @@ $(telemetria_no_banner)
 DONE
 
 if [ -n "$BACKUP_SEM_AGENDA" ]; then
-  c_ylw "$(t "⚠ a cópia diária dos dados NÃO ficou agendada: o crontab recusou a linha. Depois de resolver, rode: bash selfhost-kit/scheduled-backup.sh --install")"
+  c_ylw "$(t "⚠ NÃO há cópias automáticas dos dados. Resolva o que o aviso acima diz e rode: bash selfhost-kit/scheduled-backup.sh --install")"
+  # The installation is complete and up: the recovery screen of the EXIT trap
+  # (which tells how to wipe the database) must not follow this exit.
+  trap - EXIT
+  apaga_temporarios
   exit 1
 fi

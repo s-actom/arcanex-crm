@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { confirmedRuntime } from "@/tests/helpers/runtime-confirmation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
@@ -32,6 +36,8 @@ vi.mock("@/lib/system/aviso-de-janela-perdida", async (original) => ({
     motivo: "",
   })),
 }));
+
+import { backupAlert } from "@/lib/system/backup-status";
 
 const RUN_ID = "33333333-3333-4333-8333-333333333333";
 
@@ -180,6 +186,22 @@ describe("POST /api/v1/system/agent", () => {
       valor: JSON.stringify(backup),
     });
   });
+
+  it("a backup that fails on the host reaches the owner's warning", async () => {
+    const { POST } = await import("./route");
+    const dir = mkdtempSync(join(tmpdir(), "backup-path-"));
+    try {
+      // Real scheduled-backup.sh and agent.sh; only backup.sh, the network and the host tools are stubs.
+      const body = execFileSync("bash", ["tests/shell/_batimento-com-copia-falhada.sh", dir], {
+        encoding: "utf8",
+      });
+      const res = await POST(req(JSON.parse(body)));
+      expect(res.status).toBe(200);
+      expect(backupAlert(lastUpdate("platform_config")?.valor as string, new Date())).toBe("failed");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 
   it("keeps accepting an agent that reports no backup, and a failed write does not fail the heartbeat", async () => {
     const { POST } = await import("./route");

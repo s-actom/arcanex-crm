@@ -478,8 +478,22 @@ aviso_rede_do_supabase() {
 # validar cadeia dentro do contêiner. Idempotente por construção — cada chamada
 # monta de novo o MESMO caminho fixo, sem acumular flag nenhuma.
 pg_container() {
-  local -a rede=() ca=()
-  local caminho=""
+  local -a rede=() ca=() args=() segredo=()
+  local caminho="" a senha="" PGPASSWORD_DA_URL=""
+  # A password inside a connection string would sit in the process list for as
+  # long as the container runs: it goes by the environment instead, and `-e NAME`
+  # hands it over without ever naming the value.
+  for a in "$@"; do
+    if [[ "$a" =~ ^(postgres(ql)?://[^:/@?]*):(.*)@([^@]*)$ ]]; then
+      a="${BASH_REMATCH[1]}@${BASH_REMATCH[4]}"
+      senha="${BASH_REMATCH[3]//\\/\\\\}"
+      # Percent-decode, leaving a lone % as it is.
+      senha="$(printf '%s' "$senha" | sed -E 's/%([0-9A-Fa-f]{2})/\\x\1/g')"
+      printf -v PGPASSWORD_DA_URL '%b' "$senha"
+      segredo=(-e PGPASSWORD)
+    fi
+    args+=("$a")
+  done
   # Sem PSQL_DOCKER_NETWORK, a rede do Supabase do mesmo host serve também ao
   # psql/pg_dump do kit (backup, baseline): quem declarou uma não declara duas.
   if [ -n "${PSQL_DOCKER_NETWORK:-}" ]; then rede=(--network "$PSQL_DOCKER_NETWORK")
@@ -490,7 +504,11 @@ pg_container() {
   if caminho="$(ca_do_supabase 2>/dev/null)"; then
     ca=(-v "$caminho:$CA_NO_CONTAINER:ro" -e "PGSSLROOTCERT=$CA_NO_CONTAINER")
   fi
-  docker run --rm ${rede[@]+"${rede[@]}"} ${ca[@]+"${ca[@]}"} "$@"
+  if [ ${#segredo[@]} -gt 0 ]; then
+    PGPASSWORD="$PGPASSWORD_DA_URL" docker run --rm ${rede[@]+"${rede[@]}"} ${ca[@]+"${ca[@]}"} "${segredo[@]}" "${args[@]}"
+  else
+    docker run --rm ${rede[@]+"${rede[@]}"} ${ca[@]+"${ca[@]}"} "$@"
+  fi
 }
 
 # ── MODO SINGLE-SERVER: o Supabase que o kit instala e opera ─────────────────
@@ -3255,7 +3273,17 @@ conferir_regras_de_acesso() {
     abertas="$(grep -vx '#sem-cerca' <<<"$abertas" || true)"
   fi
   [ -n "$abertas" ] || return 0
-  BASELINE_INESPERADO="$(printf '%s\n' "$abertas" | sed 's/^/acesso diferente do que o baseline declara: /')"
+  local linha tabela
+  BASELINE_INESPERADO=""
+  while IFS= read -r linha; do
+    case "$linha" in
+      'tabela sem RLS aberta à sessão: '*)
+        # Usually a table the operator created: name both ways out.
+        tabela="${linha#*: }"
+        linha="$linha — $(t "resolva de um de dois modos: (1) alter table {1} enable row level security; e crie as políticas; (2) revoke all on {1} from authenticated;" "$tabela")" ;;
+    esac
+    BASELINE_INESPERADO="${BASELINE_INESPERADO:+$BASELINE_INESPERADO$'\n'}acesso diferente do que o baseline declara: $linha"
+  done <<<"$abertas"
   return 1
 }
 
@@ -3724,11 +3752,6 @@ gravar_imagens() {
   # acima: é a função que o update.sh antigo chama depois de reler o kit, então
   # o par chega já na primeira atualização. E chega antes do `up -d`.
   completar_par_vapid "$envfile"
-  # A conversão do consentimento de telemetria (#4936) mora aqui pelo mesmo
-  # motivo: a chamada no corpo do update.sh só existe a partir da versão que a
-  # traz, e quem atualiza roda o corpo ANTIGO. Sem esta linha, quem aceitou
-  # perderia a telemetria na atualização que traz a mudança.
-  migrar_consentimento_de_telemetria "$envfile"
 }
 
 # ── Os segredos da chamada de voz, no .env de quem já tinha instalado ────────
@@ -3800,25 +3823,6 @@ gerar_par_vapid() {
   priv="$(printf '%s\n' "$pem" | openssl ec -outform DER 2>/dev/null | head -c 39 | tail -c 32 | _b64url)" || return 1
   [ "${#pub}" -eq 87 ] && [ "${#priv}" -eq 43 ] || return 1
   printf '%s %s\n' "$pub" "$priv"
-}
-
-# marcar_consentimento_de_telemetria <arquivo> — a marca de "a conversão do
-# consentimento já passou por aqui". Só é criada quando a decisão ficou tomada:
-# nas saídas em que não dá para escrever, ela não nasce, e a próxima atualização
-# tenta de novo. Falhar ao criá-la não derruba nada (devolve 0).
-marcar_consentimento_de_telemetria() {
-  ( umask 077; printf '%s\n' "# Gerado pelo kit (#4948): a conversão do consentimento de telemetria já rodou nesta instalação. Não apague." > "$1" ) 2>/dev/null || true
-}
-
-# migrar_consentimento_de_telemetria [envfile] — kept as a no-op for update.sh.
-#
-# It used to turn an empty `SENTRY_DSN` into `comunidade`, a token this product
-# rejects (lib/sentry/dsn.ts): empty means telemetry off and stays empty. An
-# installation that already has `comunidade` written keeps it, and the app treats
-# it as off. The name stays because the update.sh of an older version calls it
-# after re-reading this file.
-migrar_consentimento_de_telemetria() {
-  TELEMETRIA_CONVERTIDA=""
 }
 
 # completar_par_vapid [envfile] — usada pelo install.sh (depois de escrever o
@@ -4775,9 +4779,18 @@ EOF
 
 # ── Retenção de backup ──────────────────────────────────────────────────────
 
+# A file's date, or 0 when it says nothing about its age: unreadable, or ahead of
+# this clock (the server's clock was ahead when it was written).
+data_do_ficheiro() {  # data_do_ficheiro <ficheiro> → segundos
+  local m=""
+  m="$(date -r "$1" +%s 2>/dev/null || echo 0)"
+  [ "$m" -le $(( $(date +%s) + 300 )) ] || m=0
+  printf '%s' "$m"
+}
+
 podar_backups() {  # podar_backups <diretório> <manter por tipo>
-  local dir="${1:-}" manter="${2:-14}" glob total apagados=0 i f fim inteiro
-  local -a lista
+  local dir="${1:-}" manter="${2:-14}" glob total apagados=0 i f fim inteiro futuro=0
+  local -a lista todos
   [ -n "$dir" ] || return 0
   case "$manter" in
     ''|*[!0-9]*) c_ylw "⚠ BACKUP_KEEP inválido ('$manter'): uso 14."; manter=14 ;;
@@ -4787,7 +4800,13 @@ podar_backups() {  # podar_backups <diretório> <manter por tipo>
   [ "$manter" -ge 1 ] || manter=1
   for glob in 'db-*.sql.gz' 'waha-*.tgz' 'storage-*.tgz'; do
     lista=()
-    mapfile -t lista < <(ls -1t -- "$dir"/$glob 2>/dev/null || true)
+    todos=()
+    mapfile -t todos < <(ls -1t -- "$dir"/$glob 2>/dev/null || true)
+    # A copy dated in the future is neither counted nor deleted: ranked by that
+    # date it would push out the copy made just now.
+    for f in ${todos[@]+"${todos[@]}"}; do
+      if [ "$(data_do_ficheiro "$f")" = 0 ]; then futuro=1; else lista+=("$f"); fi
+    done
     # The newest database dump that reached its end is never deleted, even with
     # newer broken files around it.
     inteiro=""
@@ -4811,6 +4830,8 @@ podar_backups() {  # podar_backups <diretório> <manter por tipo>
       fi
     done
   done
+  [ "$futuro" = 0 ] \
+    || c_ylw "$(t "⚠ há cópias em {1} com data no futuro (o relógio do servidor esteve adiantado?): não as conto nem as apago. Confira a data com 'date' e apague à mão as que já não servem." "$dir")"
   if [ "$apagados" -gt 0 ]; then
     c_grn "✓ backups antigos: $apagados apagado(s); mantendo os $manter mais recentes de cada tipo"
   fi
