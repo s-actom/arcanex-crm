@@ -42,6 +42,8 @@ export async function GET(_req: Request, ctx: RouteCtx): Promise<Response> {
     .select("id, created_at:received_at, valid_signature, payload_parsed, status")
     .eq("organization_id", activeOrg.orgId)
     .eq("webhook_path_token", source.path_token)
+    // Channel and integration bodies share this table and are admin-only: a source only ever shows its own kind.
+    .eq("provider", "generic")
     .order("received_at", { ascending: false })
     .limit(20);
   if (error) return fail("internal_error", error.message, 500, { requestId });
