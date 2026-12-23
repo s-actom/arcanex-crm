@@ -94,6 +94,7 @@ export interface EtapaExportavel {
   color: string | null;
   is_won: boolean;
   is_lost: boolean;
+  keeps_won?: boolean;
 }
 
 /** Uma etapa dentro do arquivo. Sem id, sem slug, sem posição numérica. */
@@ -102,6 +103,8 @@ export interface EtapaDoBlueprintDeFunil {
   cor: string | null;
   is_won: boolean;
   is_lost: boolean;
+  /** Post-sale mark. Written only when set, so older files and readers are unaffected. */
+  keeps_won?: boolean;
 }
 
 /** Um funil dentro do arquivo: nome, descrição e as etapas NA ORDEM. */
@@ -143,6 +146,7 @@ export function blueprintDeFunis(
       cor: etapa.color ?? null,
       is_won: etapa.is_won,
       is_lost: etapa.is_lost,
+      ...(etapa.keeps_won && !etapa.is_won && !etapa.is_lost ? { keeps_won: true } : {}),
     });
     porFunil.set(etapa.pipeline_id, lista);
   }
@@ -191,6 +195,7 @@ const etapaSchema = z
     /** Ausente = a mesma leitura do default da coluna (`false`). */
     is_won: z.boolean().default(false),
     is_lost: z.boolean().default(false),
+    keeps_won: z.boolean().optional(),
   })
   // O CHECK `crm_stages_won_lost_mutex` do banco — recusar aqui é dizer o
   // motivo em português antes de o Postgres devolver um 23514 cru.
@@ -320,6 +325,7 @@ function assinaturaDasEtapas(etapas: readonly EtapaDoBlueprintDeFunil[]): string
       etapa.cor?.toLowerCase() ?? null,
       etapa.is_won,
       etapa.is_lost,
+      etapa.keeps_won === true,
     ]),
   );
 }

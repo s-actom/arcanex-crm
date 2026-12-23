@@ -17942,5 +17942,8 @@
   "Vale para toda conversa que a sua equipe começar nesta conta, até o contato responder pela primeira vez. Depois disso, cada mensagem enviada fora do CRM pausa a IA como sempre.": "S'applique à toute conversation que votre équipe commence sur ce compte, jusqu'à la première réponse du contact. Ensuite, chaque message envoyé en dehors du CRM met l'IA en pause comme d'habitude.",
   "Tokens no período": "Tokens sur la période",
   "de entrada (com o cache)": "en entrée (cache compris)",
-  "de saída": "en sortie"
+  "de saída": "en sortie",
+  "Pós-venda: o ganho continua": "Après-vente : reste gagnée",
+  "Um negócio já ganho continua ganho ao entrar aqui. Um negócio aberto continua aberto.": "Une affaire déjà gagnée le reste en arrivant ici. Une affaire ouverte reste ouverte.",
+  "Só uma etapa que não é de fechamento nem de perda pode manter o negócio ganho.": "Seule une étape qui n'est ni de clôture ni de perte peut garder une affaire gagnée."
 }

@@ -15514,6 +15514,15 @@ export const DICIONARIO: Traducoes = {
   "Abra o negócio para dar o próximo passo. Este aviso foi pedido na configuração da etapa.": {
     es: "Abre el negocio para dar el siguiente paso. Este aviso se pidió en la configuración de la etapa.",
   },
+  "Pós-venda: o ganho continua": {
+    es: "Posventa: la venta sigue ganada",
+  },
+  "Um negócio já ganho continua ganho ao entrar aqui. Um negócio aberto continua aberto.": {
+    es: "Un negocio ya ganado sigue ganado al entrar aquí. Un negocio abierto sigue abierto.",
+  },
+  "Só uma etapa que não é de fechamento nem de perda pode manter o negócio ganho.": {
+    es: "Solo una etapa que no es de cierre ni de pérdida puede mantener el negocio ganado.",
+  },
   "Avisar a equipe na Central quando um negócio entrar aqui": {
     es: "Avisar al equipo en la Central cuando un negocio entre aquí",
   },

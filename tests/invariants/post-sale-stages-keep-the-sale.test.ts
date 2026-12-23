@@ -111,4 +111,20 @@ describe("post-sale stages", () => {
     expect(read(lead)).toBe("won|true");
     expect(lastLine(sql(`select s.slug from public.crm_leads l join public.crm_stages s on s.id=l.stage_id where l.id='${lead}';`))).toBe("entregue");
   });
+
+  it("the onboarding board keeps the mark on the post-sale columns it keeps", () => {
+    createOrg(8, "en");
+    const pipeline = lastLine(sql(`select id from public.crm_pipelines where organization_id='${org(8)}' and slug='pedidos';`));
+    const columns = JSON.stringify([
+      { nome: "Paid", slug: "paid", position: 1000, is_won: true, is_lost: false },
+      { nome: "Shipped", slug: "shipped", position: 2000, is_won: false, is_lost: false },
+      { nome: "Fitting", slug: "fitting", position: 3000, is_won: false, is_lost: false, keeps_won: true },
+      { nome: "New", slug: "new", position: 4000, is_won: false, is_lost: false },
+      { nome: "Cancelled", slug: "cancelled", position: 5000, is_won: false, is_lost: true, keeps_won: true },
+    ]);
+    sql(`select public.fn_aplicar_quadro_do_onboarding('${org(8)}','${pipeline}','Orders','pedidos','${columns}'::jsonb);`);
+    expect(
+      lastLine(sql(`select string_agg(name, ',' order by position) from public.crm_stages where organization_id='${org(8)}' and keeps_won;`)),
+    ).toBe("Shipped,Fitting");
+  });
 });

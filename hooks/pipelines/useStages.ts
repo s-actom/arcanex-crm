@@ -38,6 +38,8 @@ export interface PatchDeEtapa {
   name?: string;
   is_won?: boolean;
   is_lost?: boolean;
+  /** Post-sale mark: a won deal stays won in this stage. */
+  keeps_won?: boolean;
   depois_de?: string | null;
   /**
    * Probabilidade de ganho da etapa, 0–100. `null` limpa a calibração — e a

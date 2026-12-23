@@ -18114,5 +18114,8 @@
   "1 recado novo. Abrir recados.": "1 new notice. Open notices.",
   "{n} recados novos. Abrir recados.": "{n} new notices. Open notices.",
   "Recados da equipe que mantém este sistema": "Notices from the team that maintains this system",
-  "Recados da equipe que mantém este sistema. Quem atende não vê.": "Notices from the team that maintains this system. Agents do not see them."
+  "Recados da equipe que mantém este sistema. Quem atende não vê.": "Notices from the team that maintains this system. Agents do not see them.",
+  "Pós-venda: o ganho continua": "After the sale: stays won",
+  "Um negócio já ganho continua ganho ao entrar aqui. Um negócio aberto continua aberto.": "A deal that is already won stays won when it enters here. An open deal stays open.",
+  "Só uma etapa que não é de fechamento nem de perda pode manter o negócio ganho.": "Only a stage that is neither the closing nor the lost one can keep a deal won."
 }

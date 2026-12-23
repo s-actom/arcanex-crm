@@ -6254,5 +6254,8 @@
   "Já dei / não mostrar de novo": "已点过 / 不再显示",
   "Tokens no período": "该期间 token 数",
   "de entrada (com o cache)": "输入（含缓存）",
-  "de saída": "输出"
+  "de saída": "输出",
+  "Pós-venda: o ganho continua": "售后：保持成交",
+  "Um negócio já ganho continua ganho ao entrar aqui. Um negócio aberto continua aberto.": "已成交的商机进入此处后仍为成交状态。进行中的商机仍保持进行中。",
+  "Só uma etapa que não é de fechamento nem de perda pode manter o negócio ganho.": "只有既非成交也非流失的阶段才能保持成交状态。"
 }

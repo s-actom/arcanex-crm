@@ -95,6 +95,8 @@ type EtapaComAutoria = EtapaDoMapa & {
   /** Chance de fechamento calibrada pelo gestor, 0–100; `null` = sem calibração. */
   win_probability?: number | null;
   avisar_na_central?: boolean | null;
+  /** Post-sale mark (`crm_stages.keeps_won`). */
+  keeps_won?: boolean | null;
   /** O agente de IA da etapa (A15, `crm_stages.agent_id`). */
   agent_id?: string | null;
   /**
@@ -134,7 +136,7 @@ async function lerFunil(
     // consulta só para ela seria um round-trip por render numa tela de
     // configuração — e um caminho a mais para a lista e a autoria divergirem.
     .select(
-      "id, name, color, is_won, is_lost, win_probability, agent_stage_hint, agent_id, avisar_na_central, expected_duration_hours, description, last_change_actor_kind, last_change_at",
+      "id, name, color, is_won, is_lost, win_probability, agent_stage_hint, agent_id, avisar_na_central, expected_duration_hours, keeps_won, description, last_change_actor_kind, last_change_at",
     )
     .eq("organization_id", orgId)
     .eq("pipeline_id", pipelineId)
@@ -172,6 +174,8 @@ function corpo(etapas: EtapaComAutoria[], fluxos: FluxosPorEtapa | null) {
       name: e.name,
       is_won: e.is_won,
       is_lost: e.is_lost,
+      // Sent only when set: absent means the column does not keep the sale.
+      ...(e.keeps_won === true ? { keeps_won: true } : {}),
       // #4802 (item 2): a cor viaja na MESMA leitura que a tela de etapas faz.
       // Sem ela aqui, o seletor abriria sempre em «Padrão» e a primeira gravação
       // sobrescreveria a cor que o quadro já pintava — o defeito do #2999, com

@@ -62,7 +62,7 @@ export interface DepsDeEtapa {
 
 /** As colunas que a tela e as regras usam. `position` entra: a reordenação calcula em cima dela. */
 const COLUNAS =
-  "id, name, slug, description, position, color, is_won, is_lost, is_archived, win_probability, agent_stage_hint, agent_id, avisar_na_central, expected_duration_hours, last_change_actor_kind, last_change_at";
+  "id, name, slug, description, position, color, is_won, is_lost, is_archived, win_probability, agent_stage_hint, agent_id, avisar_na_central, expected_duration_hours, keeps_won, last_change_actor_kind, last_change_at";
 
 /** A etapa como sai para quem lê — inclui a autoria da última mudança de configuração. */
 export interface EtapaVisivel {
@@ -72,6 +72,8 @@ export interface EtapaVisivel {
   position: number;
   is_won: boolean;
   is_lost: boolean;
+  /** A won deal stays won when it enters this column (post-sale). */
+  keeps_won: boolean;
   /**
    * A cor da etapa (`crm_stages.color`, `#rrggbb`) — `null` é o padrão de hoje,
    * e é o que o quadro pinta com o token neutro. O Kanban lê a MESMA coluna
@@ -172,6 +174,7 @@ export function corpo(etapas: EtapaLida[]): { etapas: EtapaVisivel[] } {
         position: e.position,
         is_won: e.is_won,
         is_lost: e.is_lost,
+        keeps_won: e.keeps_won === true,
         color: normalizarCorDaEtapa(e.color),
         win_probability: e.win_probability ?? null,
         avisar_na_central: e.avisar_na_central === true,
@@ -287,7 +290,7 @@ export interface EtapaCriada {
  */
 export async function criarEtapa(
   deps: DepsDeEtapa,
-  input: { pipelineId: string; nome: string; expected_duration_hours?: number | null },
+  input: { pipelineId: string; nome: string; expected_duration_hours?: number | null; keeps_won?: boolean },
 ): Promise<EtapaCriada> {
   const name = input.nome.trim();
   const etapas = await funilOuNadaFeito(deps, input.pipelineId);
@@ -318,6 +321,8 @@ export async function criarEtapa(
     slug: slugDeNome(name, etapas.map((e) => e.slug)),
     position: posicaoEntre(etapas[etapas.length - 1]?.position ?? null, null),
     ...autoria,
+    // A new stage is neither won nor lost, so the mark is always acceptable here.
+    ...(input.keeps_won ? { keeps_won: true } : {}),
     // Só quando veio pedido — a chave ausente não é a mesma que `null` num
     // insert que outros chamadores (MCP) compartilham.
     ...(input.expected_duration_hours !== undefined
@@ -342,7 +347,13 @@ export async function criarEtapa(
     resourceType: "crm_stage",
     resourceId: stageId,
     requestId: deps.requestId,
-    metadata: { ...autor.metadata, pipeline_id: input.pipelineId, name, slug: row.slug },
+    metadata: {
+      ...autor.metadata,
+      pipeline_id: input.pipelineId,
+      name,
+      slug: row.slug,
+      ...(input.keeps_won ? { keeps_won: true } : {}),
+    },
   });
 
   return { stageId, funil: await funilDepois(deps, input.pipelineId) };
@@ -370,6 +381,11 @@ export interface PedidoDeEdicao {
    * duas divergiriam no primeiro ajuste.
    */
   depois_de?: string | null;
+  /**
+   * The post-sale mark (`crm_stages.keeps_won`): a deal already won stays won here.
+   * Only a stage that is neither won nor lost takes it.
+   */
+  keeps_won?: boolean;
   /** Liga ou desliga o aviso na Central para quem entra nesta etapa (0440). */
   avisar_na_central?: boolean;
   /**
@@ -510,7 +526,20 @@ export async function atualizarEtapa(
     }
   }
 
+  // The mark means something only outside the two outcomes, judged on how the stage ENDS UP.
+  const closes = (pedido.is_won ?? alvo.is_won) || (pedido.is_lost ?? alvo.is_lost);
+  if (pedido.keeps_won === true && closes) {
+    throw new ApiError(
+      422,
+      "unprocessable_entity",
+      undefined,
+      deps.requestId,
+      "Só uma etapa que não é de fechamento nem de perda pode manter o negócio ganho.",
+    );
+  }
+
   const patchDoAlvo: PatchDeMarcacao & {
+    keeps_won?: boolean;
     name?: string;
     position?: number;
     win_probability?: number | null;
@@ -520,6 +549,9 @@ export async function atualizarEtapa(
     description?: string | null;
     agent_id?: string | null;
   } = {};
+  if (pedido.keeps_won !== undefined) patchDoAlvo.keeps_won = pedido.keeps_won;
+  // Becoming won or lost drops a mark that no longer says anything.
+  else if (closes && alvo.keeps_won) patchDoAlvo.keeps_won = false;
   if (pedido.name !== undefined) patchDoAlvo.name = pedido.name.trim();
   // `undefined` não viaja; `null` limpa a calibração de propósito.
   if (pedido.win_probability !== undefined) patchDoAlvo.win_probability = pedido.win_probability;
