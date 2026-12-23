@@ -1,5 +1,5 @@
 -- 9839 - large accounts finish in time, and the raw webhook log keeps nobody
--- manifest: **Large accounts finish in time, and an emptied webhook delivery keeps nobody.** The number inside the message id and the error text leaves with the body of the delivery (7 days, or the pass of an erasure). Anonymising a person no longer empties another contact's deal that only names them, nor the B2B person another record uses.
+-- manifest: **Large accounts finish in time, and an emptied webhook delivery keeps nobody.** The number inside the message id and the error text leaves with the body of the delivery (7 days, or the pass of an erasure). Anonymising a person no longer empties another contact's deal that only names them, nor the B2B person another record uses. The inbox counts take tenths of a second on a large account, not seconds.
 
 -- ==== 1. The raw webhook log: an emptied delivery holds nobody ====
 -- The 7-day retention and the pass of an erasure (9804) took the body and left the number inside the id the channel
@@ -668,5 +668,124 @@ begin
 end;
 $$;
 revoke execute on function public.fn_redigir_b2b_do_contato_anonimizado() from public, anon, authenticated;
+
+-- The inbox counts. Same signature, same grants, same answer: whoever reads every contact of the company gets the personal ones in
+-- one go, and the command is worked out once per distinct combination of what it reads from the row, not once per conversation.
+-- A column comando_da_conversa() starts reading has to join `chave` (tests/invariants/contagens-em-conta-grande.test.ts).
+CREATE OR REPLACE FUNCTION public.fn_inbox_contagens(p_org uuid, p_canal uuid DEFAULT NULL::uuid, p_setor uuid DEFAULT NULL::uuid, p_atendente uuid DEFAULT NULL::uuid, p_so_nao_lidas boolean DEFAULT false, p_usuario uuid DEFAULT NULL::uuid, p_participadas uuid[] DEFAULT '{}'::uuid[], p_comandos text[] DEFAULT '{}'::text[], p_prefiltro boolean DEFAULT true, p_encerrados text[] DEFAULT '{closed,archived,resolved}'::text[], p_terminais text[] DEFAULT '{closed,archived}'::text[], p_desativados uuid[] DEFAULT '{}'::uuid[], p_setores uuid[] DEFAULT '{}'::uuid[], p_teto integer DEFAULT 100)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public'
+AS $function$
+with eu as materialized (
+  -- Who reads every contact of the company finds the personal ones in one go. The others see few conversations:
+  -- for them, and for whoever is not a member, the computed fields keep answering row by row.
+  select current_setting('role') in ('none', 'service_role') or public.fn_is_platform_admin()
+      or (exists (select 1 from public.user_organizations u
+                   where u.user_id = auth.uid() and u.organization_id = p_org and u.revoked_at is null)
+          and exists (select 1 from public.fn_contact_scope() s where s.organization_id = p_org and s.org_wide_read)) as ve_tudo
+), pessoais as materialized (
+  select k.id, k.personal_owner_user_id from public.contacts k where k.organization_id = p_org and k.is_personal and (select e.ve_tudo from eu e)
+), canais as materialized (
+  -- Channels where the answer does not depend on the contact (no test list before go-live).
+  select s.id from public.channel_sessions s
+   where s.organization_id = p_org
+     and not (coalesce(s.metadata ->> 'ai_gate', '') = 'allowlist'
+              and coalesce(s.metadata ->> 'ai_gate_mode', '') = 'pre_go_live')
+), linhas as materialized (
+  select
+    c.id,
+    c.status,
+    c.assigned_to_user_id,
+    c.sector_id,
+    coalesce(case when eu.ve_tudo then k.personal_owner_user_id
+                  else public.contato_dono_pessoal(c) end = p_usuario, false) as pessoal_proprio,
+    case when eu.ve_tudo then k.id is not null
+         else coalesce(public.contato_pessoal(c), false) end as pessoal_excluida,
+    p.pref_ok,
+    (p_atendente is null or c.assigned_to_user_id = p_atendente) as do_atendente,
+    (p_setor is null or c.sector_id = p_setor) as do_setor,
+    -- Everything comando_da_conversa() reads from the row: conversations that agree on it share the answer.
+    case when p.pref_ok then concat_ws('|', c.status, c.assigned_to_user_id is not null,
+      coalesce(c.bot_silenced_until > now(), false), coalesce(c.contato_trava_humano, false), coalesce(c.is_group, false),
+      coalesce(c.channel_session_id::text, '-'),
+      case when c.channel_session_id in (select id from canais) then '-' else c.contact_id::text end) end as chave,
+    (p_usuario is not null and c.assigned_to_user_id = p_usuario)
+      or c.id = any(p_participadas) as minha
+  from public.conversations c
+  cross join eu
+  left join pessoais k on k.id = c.contact_id
+  cross join lateral (select (not p_prefiltro
+      or (c.assigned_to_user_id is null and not (c.status = any(p_encerrados)))) as pref_ok) p
+  where c.organization_id = p_org
+    and (p_canal is null or c.channel_session_id = p_canal)
+    and (not p_so_nao_lidas or c.unread_count_for_assignee > 0)
+    and (coalesce(array_length(p_desativados, 1), 0) = 0
+         or not (c.channel_session_id = any(p_desativados)))
+), comandos as materialized (
+  select r.chave, public.comando_da_conversa(v) as comando
+    from (select distinct on (l.chave) l.chave, l.id from linhas l where l.chave is not null order by l.chave) r
+    join public.conversations v on v.id = r.id
+), base as materialized (
+  select l.*, m.comando from linhas l left join comandos m on m.chave = l.chave
+), agregado as (
+  select
+    grouping(b.sector_id) = 1 as total,
+    b.sector_id,
+    count(*) filter (where not b.pessoal_excluida and b.do_setor and b.do_atendente and b.pref_ok
+                       and b.comando = any(p_comandos)) as n_fila,
+    -- O mapa por fila não herda o setor da URL (o `semOFiltroDaTela` de antes).
+    count(*) filter (where not b.pessoal_excluida and b.do_atendente and b.pref_ok
+                       and b.comando = any(p_comandos)) as n_fila_mapa,
+    count(*) filter (where not b.pessoal_excluida and b.do_setor and b.do_atendente and b.pref_ok
+                       and b.comando = 'automatico') as n_automatico,
+    -- "Minhas" IGNORA o atendente escolhido pelo gerente: a lista da aba pede
+    -- `assigned_to=me`, que vence a escolha (mesma regra de antes).
+    count(*) filter (where not b.pessoal_excluida and b.do_setor and b.minha
+                       and not (b.status = any(p_terminais))) as n_mine,
+    count(*) filter (where not b.pessoal_excluida and b.do_setor and b.do_atendente
+                       and b.status <> 'archived') as n_all,
+    count(*) filter (where not b.pessoal_excluida and b.do_setor and b.do_atendente
+                       and b.status = 'closed') as n_closed,
+    count(*) filter (where not b.pessoal_excluida and b.do_setor and b.do_atendente
+                       and b.status = 'archived') as n_archived,
+    count(*) filter (where b.pessoal_proprio and b.do_setor and b.do_atendente) as n_pessoal
+  from base b
+  group by grouping sets ((), (b.sector_id))
+), totais as (
+  select
+    coalesce(max(n_fila) filter (where total), 0) as n_fila,
+    coalesce(max(n_automatico) filter (where total), 0) as n_automatico,
+    coalesce(max(n_mine) filter (where total), 0) as n_mine,
+    coalesce(max(n_all) filter (where total), 0) as n_all,
+    coalesce(max(n_closed) filter (where total), 0) as n_closed,
+    coalesce(max(n_archived) filter (where total), 0) as n_archived,
+    coalesce(max(n_pessoal) filter (where total), 0) as n_pessoal,
+    -- O grupo com `sector_id is null` é o das conversas sem fila: não é uma fila.
+    coalesce(jsonb_object_agg(sector_id, n_fila_mapa)
+               filter (where not total and sector_id is not null), '{}'::jsonb) as mapa
+  from agregado
+)
+select jsonb_build_object(
+  'fila', t.n_fila,
+  'automatico', t.n_automatico,
+  'mine', t.n_mine,
+  'all', t.n_all,
+  'closed', least(t.n_closed, greatest(p_teto - 1, 0)),
+  'closed_truncada', t.n_closed >= p_teto,
+  'archived', least(t.n_archived, greatest(p_teto - 1, 0)),
+  'archived_truncada', t.n_archived >= p_teto,
+  'pessoal', t.n_pessoal,
+  -- Toda fila da organização aparece, inclusive com zero: o seletor mostra o
+  -- número ao lado do nome, e chave ausente viraria `undefined` na tela.
+  'por_fila', coalesce(pf.por_fila, '{}'::jsonb)
+)
+from totais t
+cross join lateral (
+  select jsonb_object_agg(s, coalesce((t.mapa ->> s::text)::int, 0)) as por_fila
+  from unnest(p_setores) as s
+) pf;
+$function$;
 
 notify pgrst, 'reload schema';
