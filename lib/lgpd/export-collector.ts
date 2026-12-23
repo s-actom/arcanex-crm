@@ -1404,6 +1404,28 @@ async function avisarCopiaIncompleta(
   if (error) throw new Error(`export_incomplete_notice_failed: ${error.message}`);
 }
 
+/** A complete copy makes the notice of an earlier attempt untrue. */
+export async function fecharAvisoDeCopiaIncompleta(
+  admin: ReturnType<typeof createAdminClient>,
+  organizationId: string,
+  requestId: string,
+): Promise<void> {
+  const { error } = await admin
+    .from("agent_inbox_items")
+    .update({ status: "resolved", resolved_at: new Date().toISOString() })
+    .eq("organization_id", organizationId)
+    .eq("ref_kind", "lgpd_request")
+    .eq("ref_id", requestId)
+    .eq("status", "open");
+  // A stale warning must not hold back a data subject's complete copy.
+  if (error) {
+    logger.error("[lgpd-export-worker] incomplete copy notice not closed", {
+      request_id: requestId,
+      error: error.message,
+    });
+  }
+}
+
 export async function collectExportData(args: CollectArgs): Promise<ExportPayload> {
   // A section that cannot be read must not leave as a complete copy: every failure
   // is recorded, and the request fails (and is retried) at the end.

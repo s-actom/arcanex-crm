@@ -44,7 +44,7 @@ vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), info: vi.fn(), error: 
 
 import { logger } from "@/lib/logger";
 import { copiaDoTitular, partesDoArquivoDoTitular } from "@/lib/lgpd/copia-do-titular";
-import { collectExportData, type ExportPayload } from "@/lib/lgpd/export-collector";
+import { collectExportData, fecharAvisoDeCopiaIncompleta, type ExportPayload } from "@/lib/lgpd/export-collector";
 
 const RAIZ = join(__dirname, "..", "..");
 const leFonte = (relativo: string) => readFileSync(join(RAIZ, relativo), "utf8");
@@ -533,6 +533,8 @@ let falhaNaPaginaDeMensagens = false;
 /** How many times the second page still fails before it reads. */
 let falhasRestantes = Number.POSITIVE_INFINITY;
 let avisos: Row[] = [];
+let avisoNaoGrava = false;
+let fechados: { valores: Row; filtros: [string, unknown][] }[] = [];
 
 /** Banco falso: `eq`/`in` como o Postgres, `range` como o PostgREST. */
 function consulta(tabela: string): unknown {
@@ -559,7 +561,12 @@ function consulta(tabela: string): unknown {
         if (prop === "then") return (ok: (v: unknown) => unknown, erro: (e: unknown) => unknown) => executar().then(ok, erro);
         if (prop === "insert")
           return (linha: Row) => {
-            if (tabela === "agent_inbox_items") avisos.push(linha);
+            if (tabela === "agent_inbox_items" && !avisoNaoGrava) avisos.push(linha);
+            return avisoNaoGrava ? Promise.resolve({ error: { message: "sem escrita" } }) : q;
+          };
+        if (prop === "update")
+          return (valores: Row) => {
+            if (tabela === "agent_inbox_items") fechados.push({ valores, filtros: eqs });
             return q;
           };
         if (prop === "maybeSingle" || prop === "single")
@@ -618,6 +625,8 @@ beforeEach(() => {
   falhaNaPaginaDeMensagens = false;
   falhasRestantes = Number.POSITIVE_INFINITY;
   avisos = [];
+  avisoNaoGrava = false;
+  fechados = [];
   vi.mocked(logger.warn).mockClear();
   banco = {
     organizations: [{ id: ORG, legal_name: "Empresa A", display_name: "A", dpo_email: null }],
@@ -656,6 +665,33 @@ describe("o arquivo parcial sai com ressalva", () => {
         ref_kind: "lgpd_request",
         ref_id: "pedido-2576",
       }),
+    ]);
+  }, 60_000);
+
+  it("a notice that cannot be written fails the request", async () => {
+    falhaNaPaginaDeMensagens = true;
+    avisoNaoGrava = true;
+    await expect(coleta()).rejects.toThrow("export_incomplete_notice_failed");
+  }, 60_000);
+
+  it("the file does not carry the database error", async () => {
+    falhaNaPaginaDeMensagens = true;
+    const dados = await coleta();
+    expect(JSON.stringify(dados.partes_em_falta)).not.toContain("simulação");
+  }, 60_000);
+
+  it("closing the notice of an earlier attempt touches only this request's open one", async () => {
+    await fecharAvisoDeCopiaIncompleta(mock.admin() as never, ORG, "pedido-2576");
+    expect(fechados).toEqual([
+      {
+        valores: expect.objectContaining({ status: "resolved" }),
+        filtros: expect.arrayContaining([
+          ["organization_id", ORG],
+          ["ref_kind", "lgpd_request"],
+          ["ref_id", "pedido-2576"],
+          ["status", "open"],
+        ]),
+      },
     ]);
   }, 60_000);
 

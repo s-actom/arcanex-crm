@@ -75,7 +75,10 @@ const d = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => d.admin.valor }));
-vi.mock("@/lib/lgpd/export-collector", () => ({ collectExportData: d.collectExportData }));
+vi.mock("@/lib/lgpd/export-collector", () => ({
+  collectExportData: d.collectExportData,
+  fecharAvisoDeCopiaIncompleta: async () => undefined,
+}));
 vi.mock("@/lib/lgpd/pades-signer", () => ({
   isPadesConfigured: () => false,
   signPdfPades: async (bytes: Buffer) => ({

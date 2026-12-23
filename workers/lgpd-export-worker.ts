@@ -33,7 +33,7 @@ import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { audit } from "@/lib/audit";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
-import { collectExportData } from "@/lib/lgpd/export-collector";
+import { collectExportData, fecharAvisoDeCopiaIncompleta } from "@/lib/lgpd/export-collector";
 import { findLgpdRequest } from "@/lib/lgpd/repository";
 // IMPORT TARDIO, e a razão é o laço rápido do `event_log`.
 //
@@ -293,6 +293,16 @@ export async function processLgpdExport(event: EventRow): Promise<HandlerResult>
       })(),
     );
 
+    // The paths are recorded BEFORE the files exist, so that the clean-up and the
+    // erasure of the person find them however this run ends.
+    const geradoEm = new Date().toISOString();
+    const { error: caminhosErr } = await admin
+      .from("lgpd_requests")
+      .update({ result: { pdf_path: pdfPath, json_path: jsonPath, gerado_em: geradoEm } })
+      .eq("organization_id", orgId)
+      .eq("id", requestId);
+    if (caminhosErr) throw new Error(`export_paths_update_failed: ${caminhosErr.code}`);
+
     const { error: jsonUploadErr } = await admin.storage
       .from(BUCKET)
       .upload(jsonPath, corpoDoJson, {
@@ -336,6 +346,8 @@ export async function processLgpdExport(event: EventRow): Promise<HandlerResult>
     }
     const signedUrlDados = signedDados.signedUrl;
 
+    if (!data.partes_em_falta?.length) await fecharAvisoDeCopiaIncompleta(admin, orgId, requestId);
+
     // 8. Resolve delivery email.
     const deliveryFromPayload = (req.request_payload as Record<string, unknown>)?.delivery as
       | Record<string, unknown>
@@ -358,6 +370,7 @@ export async function processLgpdExport(event: EventRow): Promise<HandlerResult>
           result: {
             pdf_path: pdfPath,
             json_path: jsonPath,
+            gerado_em: geradoEm,
             sha256: signResult.sha256,
             signed_pades: signResult.signed_pades,
             warning: signResult.warning ?? null,
@@ -420,6 +433,7 @@ export async function processLgpdExport(event: EventRow): Promise<HandlerResult>
             result: {
               pdf_path: pdfPath,
               json_path: jsonPath,
+              gerado_em: geradoEm,
               sha256: signResult.sha256,
               signed_pades: signResult.signed_pades,
               warning: signResult.warning ?? null,
@@ -476,6 +490,7 @@ export async function processLgpdExport(event: EventRow): Promise<HandlerResult>
     const result = {
       pdf_path: pdfPath,
       json_path: jsonPath,
+      gerado_em: geradoEm,
       sha256: signResult.sha256,
       signed_pades: signResult.signed_pades,
       warning: signResult.warning ?? null,

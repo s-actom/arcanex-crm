@@ -128,9 +128,12 @@ export async function GET(
   const ficheirosRetirados =
     typeof resultado.ficheiros_apagados_em === "string" ||
     contato?.is_anonymized === true ||
-    (request.completed_at !== null &&
-      request.completed_at !== undefined &&
-      Date.now() - Date.parse(request.completed_at) > DIAS_DE_VIDA_DO_EXPORT * 86_400_000);
+    // The same age the clean-up uses, whatever state the request stopped in.
+    Date.now() -
+      Date.parse(
+        typeof resultado.gerado_em === "string" ? resultado.gerado_em : (request.completed_at ?? request.created_at),
+      ) >
+      DIAS_DE_VIDA_DO_EXPORT * 86_400_000;
 
   if (
     !ficheirosRetirados &&

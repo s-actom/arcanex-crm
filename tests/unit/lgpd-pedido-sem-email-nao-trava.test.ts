@@ -29,6 +29,8 @@ const estado = vi.hoisted(() => ({
   pedido: {} as Record<string, unknown>,
   semTransporte: true,
   detalhe: null as Record<string, unknown> | null,
+  fechados: [] as string[],
+  partesEmFalta: undefined as Array<{ parte: string }> | undefined,
   assinados: [] as string[],
   validades: [] as number[],
 }));
@@ -39,7 +41,10 @@ vi.mock("@/lib/env", () => ({ env: {} }));
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/lgpd/repository", () => ({ findLgpdRequest: async () => estado.pedido }));
 vi.mock("@/lib/lgpd/export-collector", () => ({
-  collectExportData: async () => ({ contact: { email: null } }),
+  collectExportData: async () => ({ contact: { email: null }, partes_em_falta: estado.partesEmFalta }),
+  fecharAvisoDeCopiaIncompleta: async (_admin: unknown, _org: string, pedido: string) => {
+    estado.fechados.push(pedido);
+  },
 }));
 vi.mock("@/lib/lgpd/pdf-renderer", () => ({ renderLgpdPdf: async () => Buffer.from("pdf") }));
 vi.mock("@/lib/lgpd/pades-signer", () => ({
@@ -145,6 +150,8 @@ beforeEach(() => {
   estado.updates = [];
   estado.recusarPendingReview = false;
   estado.semTransporte = true;
+  estado.fechados = [];
+  estado.partesEmFalta = undefined;
   estado.pedido = {
     id: PEDIDO,
     organization_id: ORG,
@@ -185,6 +192,15 @@ describe("lgpd-export-worker: o desfecho pending_review é conferido", () => {
       result: { pdf_path: `${ORG}/${PEDIDO}/report.pdf`, json_path: `${ORG}/${PEDIDO}/data.json` },
     });
     expect(auditouExportado()).toBe(true);
+  });
+
+  it("a complete copy closes the notice of an earlier attempt; an incomplete one does not", async () => {
+    await processLgpdExport(evento);
+    expect(estado.fechados).toEqual([PEDIDO]);
+    estado.fechados = [];
+    estado.partesEmFalta = [{ parte: "messages_completas" }];
+    await processLgpdExport(evento);
+    expect(estado.fechados).toEqual([]);
   });
 
   it("3. titular sem endereço e o banco recusa: mesma falha fechada", async () => {
