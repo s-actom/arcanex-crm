@@ -19,6 +19,17 @@ export const TEXTOS_DO_MOTOR_GRAVADO = {
   "Próxima ação: {texto}": { es: "Próxima acción: {texto}" },
 
   // lib/agent-engine/edge/crm/move-lead-stage.ts — o aviso do espelho de etapa.
+  "A IA não conseguiu responder a um cliente — assuma a conversa": { es: "La IA no pudo responder a un cliente — tome la conversación" },
+  "A resposta da equipe a um caso não chegou ao cliente — responda pela conversa": { es: "La respuesta del equipo a un caso no llegó al cliente — responda desde la conversación" },
+  "A equipe respondeu a um caso, mas a IA falhou em todas as tentativas de levar a resposta ao cliente. Abra a conversa e responda diretamente.": { es: "El equipo respondió un caso, pero la IA falló en todos los intentos de llevar la respuesta al cliente. Abra la conversación y responda directamente." },
+  "A IA falhou em {n} conversas — estão na fila à espera de uma pessoa": { es: "La IA falló en {n} conversaciones — están en la cola esperando a una persona" },
+  "Causa": { es: "Causa" },
+  "Abra a Caixa de entrada para ver quem está à espera. Quando a falha estiver resolvida, selecione essas conversas e devolva-as à IA em lote.": { es: "Abra la bandeja de entrada para ver quién está esperando. Cuando se resuelva la falla, seleccione esas conversaciones y devuélvalas a la IA en lote." },
+  "A IA tentou responder, as regras de segurança barraram a mensagem, e a resposta da correção automática também foi barrada. Se a frase barrada for uma condição comercial (preço, oferta, garantia, prazo), registre-a no catálogo ou num material ligado ao agente: a memória da empresa sozinha não autoriza a IA a afirmá-la. As regras ficam em IA, Agentes.": { es: "La IA intentó responder, las reglas de seguridad bloquearon el mensaje y la respuesta de la corrección automática también fue bloqueada. Si la frase bloqueada es una condición comercial (precio, oferta, garantía, plazo), regístrela en el catálogo o en un material vinculado al agente: la memoria de la empresa por sí sola no autoriza a la IA a afirmarla. Las reglas están en IA, Agentes." },
+  "O assistente quis registrar um negócio já ganho — confirme": { es: "El asistente quiso registrar un negocio ya ganado — confírmelo" },
+  "O assistente quis registrar um negócio já perdido — confirme": { es: "El asistente quiso registrar un negocio ya perdido — confírmelo" },
+  "O assistente tentou criar um negócio direto em {etapa}, que no seu funil encerra o negócio. Só uma pessoa fecha um negócio, então nada foi criado. Abra o cliente: se o desfecho se confirmou, crie o negócio e encerre; se não, não há nada a fazer.": { es: "El asistente intentó crear un negocio directamente en {etapa}, que en su embudo cierra el negocio. Solo una persona cierra un negocio, así que no se creó nada. Abra el cliente: si el resultado se confirmó, cree el negocio y ciérrelo; si no, no hay nada que hacer." },
+  "Um fluxo de acompanhamento, num caminho escolhido pela classificação da IA, ia levar este negócio para {etapa}, que encerra o negócio. Só uma pessoa decide isso: o card foi para a última etapa aberta. Abra o card e encerre se o desfecho se confirmou.": { es: "Un flujo de seguimiento, en un camino elegido por la clasificación de la IA, iba a llevar este negocio a {etapa}, que cierra el negocio. Solo una persona lo decide: la tarjeta fue a la última etapa abierta. Abra la tarjeta y ciérrela si el resultado se confirmó." },
   "O assistente acha que um negócio foi ganho — confirme": { es: "El asistente cree que se ganó un negocio: confírmelo" },
   "O assistente concluiu que este negócio deveria ir para {etapa}, que no seu funil é uma etapa de ganho. Só uma pessoa fecha um negócio. Ninguém mexeu no card: ele continua onde estava. Se a venda se confirmou, abra o card no funil e marque como ganho; se não, não há nada a fazer.": { es: "El asistente concluyó que este negocio debería ir a {etapa}, que en su embudo es una etapa de ganancia. Solo una persona cierra un negocio. Nadie tocó la tarjeta: sigue donde estaba. Si la venta se confirmó, abra la tarjeta en el embudo y márquela como ganada; si no, no hay nada que hacer." },
   "O assistente acha que um negócio se perdeu — confirme": { es: "El asistente cree que se perdió un negocio: confírmelo" },
@@ -109,5 +120,4 @@ export const TEXTOS_DO_MOTOR_GRAVADO = {
   "Chamada de voz perdida — {motivo}": { es: "Llamada de voz perdida — {motivo}" },
   "Chamada de voz sem resposta — {motivo}": { es: "Llamada de voz sin respuesta — {motivo}" },
   "O cliente mandou um áudio. A IA parou sem responder.": { es: "El cliente envió un audio. La IA se detuvo sin responder." },
-  "A IA não conseguiu responder a {nome} — assuma a conversa": { es: "La IA no pudo responder a {nome} — tome la conversación" },
 } as const;

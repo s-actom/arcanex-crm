@@ -18742,6 +18742,8 @@ export const DICIONARIO: Traducoes = {
     { es: "El bloqueo de valores y negociación frenó la respuesta" },
   // #3371: motivo do handoff quando a assinatura do ChatGPT cai e não há reserva.
   // O cliente NÃO pediu uma pessoa — a frase diz isso para quem assume a conversa.
+  "A IA não conseguiu responder por uma falha — o cliente não pediu uma pessoa": { es: "La IA no pudo responder por una falla — el cliente no pidió una persona" },
+  "Abrir Caixa de entrada": { es: "Abrir bandeja de entrada" },
   "A assinatura do ChatGPT parou de responder e não há chave de reserva — o cliente não pediu uma pessoa":
     {
       es: "La suscripción de ChatGPT dejó de responder y no hay clave de reserva — el cliente no pidió hablar con una persona",

@@ -6262,5 +6262,17 @@
   "A OpenAI desliga este modelo de voz em {data}. A partir dessa data, na OpenAI, usa-se {substituto} no lugar.": "OpenAI 将于 {data} 停用该语音模型。自该日期起，在 OpenAI 上改用 {substituto}。",
   "Ferramentas novas do atendente": "客服新工具",
   "Cadastrar cliente, vincular outra pessoa ao negócio e enviar arquivo para a conversa. Desligadas, nem a IA nem uma integração as usa.": "登记客户、将其他人关联到商机、向会话上传文件。关闭时，AI 和集成都无法使用。",
-  "A IA não conseguiu responder a {nome} — assuma a conversa": "AI 未能回复 {nome}——请接手会话"
+  "A IA não conseguiu responder a um cliente — assuma a conversa": "AI 未能回复一位客户——请接手会话",
+  "A resposta da equipe a um caso não chegou ao cliente — responda pela conversa": "团队对某个工单的答复未送达客户——请在会话中回复",
+  "A equipe respondeu a um caso, mas a IA falhou em todas as tentativas de levar a resposta ao cliente. Abra a conversa e responda diretamente.": "团队已答复工单，但 AI 每次尝试向客户转达都失败了。请打开会话直接回复。",
+  "A IA falhou em {n} conversas — estão na fila à espera de uma pessoa": "AI 在 {n} 个会话中失败——它们正在队列中等待人工处理",
+  "Causa": "原因",
+  "Abra a Caixa de entrada para ver quem está à espera. Quando a falha estiver resolvida, selecione essas conversas e devolva-as à IA em lote.": "打开收件箱查看正在等待的客户。故障解决后，选中这些会话并批量交还给 AI。",
+  "Abrir Caixa de entrada": "打开收件箱",
+  "A IA não conseguiu responder por uma falha — o cliente não pediu uma pessoa": "AI 因故障未能回复——客户并未要求人工",
+  "A IA tentou responder, as regras de segurança barraram a mensagem, e a resposta da correção automática também foi barrada. Se a frase barrada for uma condição comercial (preço, oferta, garantia, prazo), registre-a no catálogo ou num material ligado ao agente: a memória da empresa sozinha não autoriza a IA a afirmá-la. As regras ficam em IA, Agentes.": "AI 尝试回复，但安全规则拦截了消息，自动修正也被拦截。如果被拦截的内容是商业条件（价格、优惠、保修、期限），请录入目录或关联到该智能体的资料：仅凭企业记忆不允许 AI 作出该表述。规则位于“AI、智能体”。",
+  "O assistente quis registrar um negócio já ganho — confirme": "助手想直接登记一笔已成交的商机——请确认",
+  "O assistente quis registrar um negócio já perdido — confirme": "助手想直接登记一笔已丢失的商机——请确认",
+  "O assistente tentou criar um negócio direto em {etapa}, que no seu funil encerra o negócio. Só uma pessoa fecha um negócio, então nada foi criado. Abra o cliente: se o desfecho se confirmou, crie o negócio e encerre; se não, não há nada a fazer.": "助手尝试直接在 {etapa} 阶段创建商机，而该阶段在您的漏斗中表示结束。只有人工才能结束商机，因此未创建任何内容。请打开该客户：如结果已确认，请创建商机并结束；否则无需处理。",
+  "Um fluxo de acompanhamento, num caminho escolhido pela classificação da IA, ia levar este negócio para {etapa}, que encerra o negócio. Só uma pessoa decide isso: o card foi para a última etapa aberta. Abra o card e encerre se o desfecho se confirmou.": "某个跟进流程在 AI 分类选择的分支上，本要把该商机移到结束阶段 {etapa}。只能由人工决定：卡片已移到最后一个开放阶段。如结果已确认，请打开卡片并结束。"
 }
