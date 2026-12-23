@@ -285,11 +285,13 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
           update: (dados: unknown) => {
             let alvoId: string | null = null;
             let statusFiltro: string | undefined;
+            let statusAceites: unknown[] | undefined;
             // Mimetiza o WHERE do Postgres: um `.eq("status", X)` só deixa o
             // UPDATE valer se a linha ainda estiver naquele status — 0 linhas
             // afetadas (sem erro) quando não bate, nunca sobrescreve.
             const bateFiltro = (linha: Proposta | undefined) =>
-              statusFiltro === undefined || linha?.status === statusFiltro;
+              (statusFiltro === undefined || linha?.status === statusFiltro) &&
+              (statusAceites === undefined || statusAceites.includes(linha?.status));
             const aplicar = () => {
               const linha = alvoId ? propostasNoMock[alvoId] : undefined;
               if (!bateFiltro(linha)) return false;
@@ -305,6 +307,10 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
               eq(campo: string, valor: unknown) {
                 if (campo === "id") alvoId = valor as string;
                 if (campo === "status") statusFiltro = valor as string;
+                return cadeia;
+              },
+              in(campo: string, valores: unknown[]) {
+                if (campo === "status") statusAceites = valores;
                 return cadeia;
               },
               select() {
@@ -763,6 +769,18 @@ describe("POST /api/v1/proposals/[id]/send", () => {
     expect(mundo.propostaEnviada?.status).toBe("rascunho");
     await mundo.POST();
     expect(mundo.propostaEnviada?.status).toBe("enviada");
+  });
+
+  it("the claim forgets the message of an earlier attempt and stores what the recovery needs", async () => {
+    const mundo = montarMundoDeEnvio({ papel: "manager", propostaOriginal: { message_id: "m-antiga" } });
+    mocks.sendMessageHandler.mockImplementationOnce(async () => {
+      expect(mundo.updatesCrmProposals[0]?.dados).toMatchObject({ status: "enviando", message_id: null });
+      expect(mundo.updatesCrmProposals.at(-1)?.dados).toHaveProperty("rendered_snapshot");
+      expect(mundo.updatesCrmProposals.at(-1)?.dados).toHaveProperty("destinatario_nome");
+      return { id: "m-nova", status: "sent" };
+    });
+    await mundo.POST();
+    expect(mundo.propostaEnviada).toMatchObject({ status: "enviada", message_id: "m-nova" });
   });
 
   it("fora da janela de envio: 422, nao aloca numero nem gera PDF", async () => {

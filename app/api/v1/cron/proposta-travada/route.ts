@@ -13,7 +13,11 @@
  *     `proposta_travada`, migration 0401);
  *   - não reenvia nada — mesma doutrina do `recover-stuck-messages`.
  *   - a proposal whose message exists (`metadata.proposal_id`, written before the provider
- *     call) is never returned to draft: sent becomes `enviada`, queued keeps waiting.
+ *     call) is closed like a normal send when the message left, and keeps waiting while
+ *     the message is queued with a reason (`queued_reason`).
+ *   - a message still queued with no reason after the deadline means the process died
+ *     between writing it and hearing from the channel: it is marked failed and the
+ *     proposal returns to draft. Nothing is resent.
  */
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
@@ -27,18 +31,30 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 import { recursoOcioso } from "@/lib/cron/piso-ocioso";
 import { moduloLigado } from "@/lib/instalacao/modulos";
+import { fecharEnvioDaProposta, type PropostaParaFechar } from "@/lib/propostas/fecho-do-envio";
+import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 
 export const dynamic = "force-dynamic";
 
 export const STUCK_AFTER_MS = 5 * 60 * 1000;
 const SCAN_LIMIT = 500;
 
-interface PropostaTravada {
-  id: string;
+interface PropostaTravada extends PropostaParaFechar {
   organization_id: string;
   message_id: string | null;
-  substitui_id?: string | null;
 }
+
+interface MensagemDaProposta {
+  id: string;
+  organization_id?: string;
+  status: string;
+  external_id?: string | null;
+  created_at?: string;
+  sent_by_user_id?: string | null;
+  metadata?: { proposal_id?: string; queued_reason?: string } | null;
+}
+
+const CAMPOS_DA_MENSAGEM = "id, organization_id, status, external_id, created_at, sent_by_user_id, metadata";
 
 export interface RecuperarResult {
   scanned: number;
@@ -62,7 +78,7 @@ export async function recuperarPropostasTravadas(
 
   const { data, error } = await admin
     .from("crm_proposals")
-    .select("id, organization_id, message_id, substitui_id")
+    .select("id, organization_id, message_id, substitui_id, lead_id, contact_id, numero, ano, total_cents, valid_until")
     .eq("status", "enviando")
     .lt("updated_at", cutoff)
     .limit(SCAN_LIMIT);
@@ -71,65 +87,80 @@ export async function recuperarPropostasTravadas(
   const travadas = (data ?? []) as PropostaTravada[];
   if (travadas.length === 0) return { scanned: 0, revertidas: 0, organizations: 0 };
 
-  // `queued` (canal sem credencial; o agent-engine reagenda por
-  // SEND_QUEUED_RETRY_MS) NÃO é presa de verdade — a mensagem ainda vai sair
-  // sozinha. Reverter aqui derrubaria um envio que só está demorando, e o
-  // próximo clique em "Enviar" mandaria a mesma proposta duas vezes (I1).
-  // Sem `message_id`: o processo morreu antes de sequer tentar — essa É a
-  // presa de verdade, revertida sem checar mensagem nenhuma.
-  const idsDeMensagem = travadas.map((p) => p.message_id).filter((id): id is string => id !== null);
-  const statusPorMensagem = new Map<string, string>();
-  if (idsDeMensagem.length > 0) {
-    const { data: mensagens, error: msgErr } = await admin.from("messages").select("id, status").in("id", idsDeMensagem);
-    if (msgErr) throw new Error(`query_messages_failed: ${msgErr.message}`);
-    for (const m of (mensagens ?? []) as Array<{ id: string; status: string }>) statusPorMensagem.set(m.id, m.status);
-  }
-  // No `message_id` does not mean nothing left: the process may have died between the send
-  // and the write. The message carries the proposal id.
-  const semMensagem = travadas.filter((p) => p.message_id === null).map((p) => p.id);
-  const achadas = new Map<string, { id: string; status: string; created_at: string }>();
-  if (semMensagem.length > 0) {
-    const { data: mensagens, error: msgErr } = await admin
-      .from("messages")
-      .select("id, status, created_at, organization_id, metadata")
-      .in("metadata->>proposal_id", semMensagem);
-    if (msgErr) throw new Error(`query_messages_failed: ${msgErr.message}`);
-    for (const m of (mensagens ?? []) as unknown as Array<{
-      id: string;
-      status: string;
-      created_at: string;
-      organization_id: string;
-      metadata: { proposal_id?: string } | null;
-    }>) {
-      const p = travadas.find((t) => t.id === m.metadata?.proposal_id && t.organization_id === m.organization_id);
-      // An earlier attempt that failed does not count.
-      if (p && m.status !== "failed") achadas.set(p.id, m);
-    }
-  }
+  // The message of each proposal: the recorded `message_id`, or, when the process died
+  // before recording it, the one that carries the proposal id. Ids go in chunks: 500 of
+  // them do not fit in a URL.
+  const porId = await buscaEmLotes<MensagemDaProposta>(
+    travadas.map((p) => p.message_id).filter((id): id is string => Boolean(id)),
+    (lote) => admin.from("messages").select(CAMPOS_DA_MENSAGEM).in("id", lote),
+  );
+  if (porId.error) throw new Error(`query_messages_failed: ${porId.error.message}`);
+  const porProposta = await buscaEmLotes<MensagemDaProposta>(
+    travadas.filter((p) => !p.message_id).map((p) => p.id),
+    (lote) => admin.from("messages").select(CAMPOS_DA_MENSAGEM).in("metadata->>proposal_id", lote),
+  );
+  if (porProposta.error) throw new Error(`query_messages_failed: ${porProposta.error.message}`);
+
+  const mensagemDe = (p: PropostaTravada): MensagemDaProposta | undefined =>
+    p.message_id
+      ? porId.data.find((m) => m.id === p.message_id)
+      : // An earlier attempt that failed does not count.
+        porProposta.data.find(
+          (m) => m.metadata?.proposal_id === p.id && m.organization_id === p.organization_id && m.status !== "failed",
+        );
 
   const elegiveis: PropostaTravada[] = [];
   for (const p of travadas) {
-    const achada = achadas.get(p.id);
-    const mensagemId = p.message_id ?? achada?.id ?? null;
-    const status = p.message_id ? statusPorMensagem.get(p.message_id) : achada?.status;
-    if (status === undefined || status === "failed") {
+    const mensagem = mensagemDe(p);
+    if (!mensagem || mensagem.status === "failed") {
       elegiveis.push(p);
       continue;
     }
     if (!(await permitida(p.organization_id))) continue;
-    if (status === "queued") {
-      if (!p.message_id) await gravar(p, { message_id: mensagemId });
+    if (mensagem.status === "queued" && !mensagem.external_id) {
+      if (mensagem.metadata?.queued_reason) {
+        // Somebody owns the retry: keep waiting.
+        if (!p.message_id) await gravar(p, { message_id: mensagem.id });
+        continue;
+      }
+      // Claimed by status: if the send confirmed meanwhile, nothing changes here and the
+      // next run sees it as sent.
+      const { data: falhada, error: erroDaFalha } = await admin
+        .from("messages")
+        .update({
+          status: "failed",
+          error_code: "send_timeout",
+          error_message: "Envio não confirmado — confira a conversa antes de reenviar.",
+        })
+        .eq("organization_id", p.organization_id)
+        .eq("id", mensagem.id)
+        .eq("status", "queued")
+        .select("id");
+      if (erroDaFalha) {
+        logger.error("[proposta-travada] update da mensagem falhou", { error: erroDaFalha.message, organization_id: p.organization_id, requestId });
+      } else if ((falhada ?? []).length > 0) {
+        elegiveis.push(p);
+      }
       continue;
     }
-    await gravar(p, { status: "enviada", message_id: mensagemId, sent_at: achada?.created_at ?? now.toISOString() });
-    if (p.substitui_id) {
-      await admin
-        .from("crm_proposals")
-        .update({ status: "substituida" })
-        .eq("organization_id", p.organization_id)
-        .eq("id", p.substitui_id)
-        .eq("status", "enviada");
+    const { count, error: erroDosItens } = await admin
+      .from("crm_proposal_items")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", p.organization_id)
+      .eq("proposal_id", p.id);
+    if (erroDosItens) {
+      logger.error("[proposta-travada] leitura dos itens falhou", { error: erroDosItens.message, organization_id: p.organization_id, requestId });
+      continue;
     }
+    await fecharEnvioDaProposta(admin, {
+      orgId: p.organization_id,
+      proposta: p,
+      messageId: mensagem.id,
+      sentAt: mensagem.created_at ?? now.toISOString(),
+      actorUserId: mensagem.sent_by_user_id ?? null,
+      temItens: (count ?? 0) > 0,
+      requestId,
+    });
   }
 
   async function gravar(p: PropostaTravada, patch: Record<string, unknown>) {
@@ -160,21 +191,25 @@ export async function recuperarPropostasTravadas(
     // confirmou entre o SELECT e o UPDATE, a linha já não está `enviando` e
     // não é tocada — sem isso, o cron reverteria um envio que na verdade
     // chegou ao cliente.
-    const { data: updated, error: updErr } = await admin
-      .from("crm_proposals")
-      .update({
-        status: "rascunho",
-        ultima_falha_envio: `Envio não confirmado em ${STUCK_AFTER_MS / 60000} min — devolvida a rascunho por proposta-travada.`,
-      })
-      .in("id", props.map((p) => p.id))
-      .eq("status", "enviando")
-      .select("id");
+    const { data: updated, error: updErr } = await buscaEmLotes<{ id: string }>(
+      props.map((p) => p.id),
+      (lote) =>
+        admin
+          .from("crm_proposals")
+          .update({
+            status: "rascunho",
+            ultima_falha_envio: `Envio não confirmado em ${STUCK_AFTER_MS / 60000} min — devolvida a rascunho por proposta-travada.`,
+          })
+          .in("id", lote)
+          .eq("status", "enviando")
+          .select("id"),
+    );
 
     if (updErr) {
       logger.error("[proposta-travada] update falhou", { error: updErr.message, organization_id: orgId, requestId });
       continue;
     }
-    const n = (updated ?? []).length;
+    const n = updated.length;
     if (n === 0) continue;
     revertidas += n;
     organizacoesComAviso += 1;

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RECURSOS_DO_CRON, esquecerRetrato, semearRetrato, type RecursoDoCron } from "@/lib/cron/piso-ocioso";
 
@@ -6,7 +6,17 @@ const h = vi.hoisted(() => ({
   admin: vi.fn(),
   autoriza: vi.fn(() => true),
   audit: vi.fn(),
+  emitLeadActivity: vi.fn(),
+  agendaRetornoNoCrm: vi.fn(),
+  gravarValor: vi.fn(),
 }));
+vi.mock("@/lib/leads/activity-emitter", () => ({ emitLeadActivity: h.emitLeadActivity }));
+vi.mock("@/lib/followup/retorno-crm", () => ({ agendaRetornoNoCrm: h.agendaRetornoNoCrm }));
+vi.mock("@/lib/propostas/valor-do-negocio", () => ({ gravarValorDaPropostaNoNegocio: h.gravarValor }));
+vi.mock("@/lib/propostas/padroes-da-organizacao", () => ({
+  buscarPadroesDaOrganizacao: async () => ({ followupDias: 3 }),
+}));
+vi.mock("@/lib/propostas/aviso-de-revisao", () => ({ resolverAvisoDeRevisaoSeProntaOuEncerrada: async () => {} }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: h.admin }));
 vi.mock("@/lib/auth/cron-auth", () => ({ autorizaCron: h.autoriza }));
 vi.mock("@/lib/audit", () => ({ audit: h.audit }));
@@ -47,7 +57,9 @@ function bancoFalso(linhas: LinhaFalsa[], apósSelecionar?: () => void, mensagen
         return {
           select: () => ({
             in: async (_c: string, ids: string[]) => ({
-              data: ids.filter((id) => id in mensagens).map((id) => ({ id, status: mensagens[id] })),
+              data: ids
+                .filter((id) => id in mensagens)
+                .map((id) => ({ id, status: mensagens[id], metadata: { queued_reason: "waha_not_configured" } })),
               error: null,
             }),
           }),
@@ -328,57 +340,106 @@ describe("GET /api/v1/cron/proposta-travada — a rodada por empresa (#4871)", (
   });
 });
 
-describe("a crash after the send never invites a second send", () => {
-  function banco(mensagens: Record<string, unknown>[]) {
-    const patches: Record<string, unknown>[] = [];
+describe("a crash at each step of a send: never stuck, never a second send", () => {
+  function banco(mensagens: Record<string, unknown>[], proposta: Record<string, unknown> = {}) {
+    const linhas: Record<string, Record<string, unknown>[]> = {
+      crm_proposals: [
+        {
+          id: "p1", organization_id: "org", status: "enviando", message_id: null, lead_id: "l1",
+          contact_id: "c1", numero: 7, ano: 2026, total_cents: 900, valid_until: null,
+          updated_at: "2026-01-01T00:00:00Z", ...proposta,
+        },
+      ],
+      crm_proposal_items: [{ id: "i1", organization_id: "org", proposal_id: "p1" }],
+      crm_leads: [{ id: "l1", organization_id: "org", value_cents: 100 }],
+      messages: mensagens,
+      agent_inbox_items: [],
+    };
     const admin = {
       from: (tabela: string) => {
         const filtros: ((l: Record<string, unknown>) => boolean)[] = [];
         let patch: Record<string, unknown> | null = null;
-        const linhas: Record<string, Record<string, unknown>[]> = {
-          crm_proposals: [{ id: "p1", organization_id: "org", status: "enviando", message_id: null, updated_at: "2026-01-01T00:00:00Z" }],
-          messages: mensagens,
-          agent_inbox_items: [],
+        const valor = (l: Record<string, unknown>, c: string) =>
+          c === "metadata->>proposal_id" ? (l.metadata as { proposal_id?: string })?.proposal_id : l[c];
+        const rodar = () => {
+          const achadas = (linhas[tabela] ?? []).filter((l) => filtros.every((f) => f(l)));
+          if (patch) for (const l of achadas) Object.assign(l, patch);
+          return { data: achadas.map((l) => ({ ...l })), count: achadas.length, error: null };
         };
         const q: Record<string, unknown> = {};
         for (const m of ["select", "lt", "limit", "gte", "order"]) q[m] = () => q;
         q.eq = (c: string, v: unknown) => (filtros.push((l) => !(c in l) || l[c] === v), q);
-        q.in = (c: string, v: unknown[]) =>
-          (filtros.push((l) => v.includes(c === "metadata->>proposal_id" ? (l.metadata as { proposal_id?: string }).proposal_id : l[c])), q);
+        q.in = (c: string, v: unknown[]) => (filtros.push((l) => v.includes(valor(l, c))), q);
         q.update = (p: Record<string, unknown>) => ((patch = p), q);
         q.insert = async () => ({ error: null });
-        q.then = (ok: (r: unknown) => unknown) => {
-          const achadas = (linhas[tabela] ?? []).filter((l) => filtros.every((f) => f(l)));
-          if (patch && achadas.length) patches.push(patch);
-          return ok({ data: achadas, error: null });
-        };
+        q.maybeSingle = async () => ({ data: rodar().data[0] ?? null, error: null });
+        q.then = (ok: (r: unknown) => unknown) => ok(rodar());
         return q;
       },
     };
-    return { admin: admin as never, patches };
+    return { admin: admin as never, linhas };
   }
-  const mensagem = (status: string) => ({
+  const mensagem = (status: string, extra: Record<string, unknown> = {}) => ({
     id: "m1",
     organization_id: "org",
     status,
+    external_id: null,
     created_at: "2026-01-01T00:00:01Z",
+    sent_by_user_id: "u1",
     metadata: { proposal_id: "p1" },
+    ...extra,
   });
-  const rodar = (mensagens: Record<string, unknown>[]) => {
-    const b = banco(mensagens);
-    return recuperarPropostasTravadas(b.admin, new Date(), "r", async () => true).then(() => b.patches);
+  const rodar = async (mensagens: Record<string, unknown>[], proposta?: Record<string, unknown>) => {
+    const b = banco(mensagens, proposta);
+    await recuperarPropostasTravadas(b.admin, new Date(), "r", async () => true);
+    return { proposta: b.linhas.crm_proposals![0]!, mensagem: b.linhas.messages![0] };
   };
 
-  it.each(["sent", "delivered", "read"])("marks it sent when the message is %s", async (status) => {
-    expect(await rodar([mensagem(status)])).toMatchObject([{ status: "enviada", message_id: "m1" }]);
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.gravarValor.mockResolvedValue(true);
+    h.agendaRetornoNoCrm.mockResolvedValue({ ok: true, retorno: { id: "r1" } });
   });
 
-  it("leaves it in flight while the message is queued", async () => {
-    expect(await rodar([mensagem("queued")])).toEqual([{ message_id: "m1" }]);
+  it("cut after the claim, before the message row: back to draft", async () => {
+    expect((await rodar([])).proposta.status).toBe("rascunho");
   });
 
-  it("returns it to draft when nothing left", async () => {
-    expect(await rodar([])).toMatchObject([{ status: "rascunho" }]);
-    expect(await rodar([mensagem("failed")])).toMatchObject([{ status: "rascunho" }]);
+  it("cut between writing the message and calling the channel: the message fails and the proposal is a draft again", async () => {
+    const r = await rodar([mensagem("queued")]);
+    expect(r.proposta.status).toBe("rascunho");
+    expect(r.mensagem!.status).toBe("failed");
+    expect(h.gravarValor).not.toHaveBeenCalled();
+  });
+
+  it("the same cut when `message_id` had been recorded", async () => {
+    const r = await rodar([mensagem("queued")], { message_id: "m1" });
+    expect(r.proposta.status).toBe("rascunho");
+    expect(r.mensagem!.status).toBe("failed");
+  });
+
+  it("queued with a reason has an owner for the retry: keeps waiting", async () => {
+    const r = await rodar([mensagem("queued", { metadata: { proposal_id: "p1", queued_reason: "waha_429" } })]);
+    expect(r.proposta).toMatchObject({ status: "enviando", message_id: "m1" });
+  });
+
+  it("an earlier failed attempt does not decide the current one", async () => {
+    const r = await rodar([mensagem("failed", { id: "velha" }), mensagem("sent")]);
+    expect(r.proposta).toMatchObject({ status: "enviada", message_id: "m1" });
+  });
+
+  it.each(["sent", "delivered", "read"])(
+    "cut after the message left (%s): same closing as a normal send",
+    async (status) => {
+      const r = await rodar([mensagem(status)]);
+      expect(r.proposta).toMatchObject({ status: "enviada", message_id: "m1", sent_by_user_id: "u1", retorno_id: "r1" });
+      expect(h.gravarValor).toHaveBeenCalledWith(expect.anything(), { organizationId: "org", leadId: "l1", totalCents: 900 });
+      expect(h.emitLeadActivity).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ type: "proposal_sent" }));
+      expect(h.agendaRetornoNoCrm).toHaveBeenCalled();
+    },
+  );
+
+  it("the cut recorded as queued with the provider id already known counts as sent", async () => {
+    expect((await rodar([mensagem("queued", { external_id: "w1" })])).proposta.status).toBe("enviada");
   });
 });
