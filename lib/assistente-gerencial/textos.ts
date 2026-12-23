@@ -1,5 +1,4 @@
-import { entradaDoCatalogo } from "@/lib/i18n/catalogos";
-import { DICIONARIO } from "@/lib/i18n/dicionario";
+import { traduzir } from "@/lib/i18n/dicionario";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 
 /** Interpola somente placeholders de apresentação; nunca reinterpreta o conteúdo inserido. */
@@ -14,12 +13,7 @@ export function textoDoAssistente(
   valores: Record<string, string | number> = {},
 ): string {
   const idiomaNormalizado = normalizarIdioma(idioma);
-  const traduzido =
-    idiomaNormalizado === "pt-BR"
-      ? texto
-      : (DICIONARIO[texto]?.[idiomaNormalizado] ??
-        entradaDoCatalogo(idiomaNormalizado, texto) ??
-        texto);
+  const traduzido = traduzir(texto, idiomaNormalizado);
   return interpolarTexto(traduzido, valores);
 }
 export function instrucaoDeIdioma(idioma?: string | null): string {
@@ -27,6 +21,8 @@ export function instrucaoDeIdioma(idioma?: string | null): string {
     return "Responda em inglês, inclusive nos títulos e nas explicações das edições.";
   if (normalizarIdioma(idioma) === "fr")
     return "Responda em francês, inclusive nos títulos e nas explicações das edições.";
+  if (normalizarIdioma(idioma) === "pt-PT")
+    return "Responda em português europeu, inclusive nos títulos e nas explicações das edições.";
   return normalizarIdioma(idioma) === "es"
     ? "Responda em espanhol, inclusive nos títulos e nas explicações das edições."
     : "Responda em português brasileiro, inclusive nos títulos e nas explicações das edições.";
