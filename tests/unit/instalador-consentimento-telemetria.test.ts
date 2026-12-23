@@ -160,22 +160,14 @@ describe("a marca do install.sh", () => {
   });
 });
 
-describe("as traduções mantêm o token do aceite", () => {
-  it("toda mensagem que manda escrever SENTRY_DSN=comunidade diz o mesmo token em espanhol", () => {
+describe("the translations never teach the rejected token", () => {
+  it("no message tells the operator to write SENTRY_DSN=comunidade, which lib/sentry/dsn.ts rejects", () => {
     // O token é lido por lib/sentry/dsn.ts: traduzido, ele vira um DSN inválido
     // e quem seguir a mensagem fica sem telemetria achando que aceitou.
     const entradas = [...i18n.matchAll(/^\s*\["(.*)"\]="(.*)"\s*$/gm)].filter(([, pt]) =>
       (pt ?? "").includes("SENTRY_DSN=comunidade"),
     );
-    expect(entradas.length).toBeGreaterThan(0);
-    const traduzidas = entradas.map(([, pt, es]) => ({
-      pt,
-      tokens: (es ?? "").match(/SENTRY_DSN=[\w-]+/g) ?? [],
-    }));
-    for (const { pt, tokens } of traduzidas) {
-      expect(tokens, pt).toContain("SENTRY_DSN=comunidade");
-      expect(tokens.filter((t) => t !== "SENTRY_DSN=comunidade"), pt).toEqual([]);
-    }
+    expect(entradas).toEqual([]);
   });
 });
 
