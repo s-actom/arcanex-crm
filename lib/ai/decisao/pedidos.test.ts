@@ -59,7 +59,7 @@ const idsPerguntados = (texto: string, config = LIGADO) =>
 
 describe("a cascata: o Jev só é perguntado onde a regra de hoje disse não", () => {
   it("a frase natural que a regra não pega: as duas perguntas saem", () => {
-    const frase = "quero falar com alguém de verdade aí, não com robô";
+    const frase = "essa conversa com máquina não tá dando certo pra mim";
     // Controle: a regra de hoje, de fato, não pega nenhum dos dois.
     expect(regraDeHoje(frase)).toEqual({ humano: false, opt_out: false });
     expect(idsPerguntados(frase)).toEqual(["humano", "opt_out"]);
