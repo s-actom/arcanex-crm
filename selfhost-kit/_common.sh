@@ -4221,11 +4221,11 @@ set_env_var() {
 # erra uma letra no endereço não vê aviso nenhum, só o prompt de volta. "Não
 # encontrado" era uma mensagem inalcançável. O `|| return 0` põe a decisão onde
 # ela pertence: a função devolve VAZIO, e quem chama decide o que dizer.
+# The key goes to curl by a file descriptor: an argument shows in the process list.
 owner_id_by_email() {
   local email="$1" resp esc
   resp="$(curl -fsS "${NEXT_PUBLIC_SUPABASE_URL}/auth/v1/admin/users?filter=${email}" \
-    -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" \
-    -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}" 2>/dev/null)" || return 0
+    -H @<(printf '%s\n' "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}") 2>/dev/null)" || return 0
   esc="$(printf '%s' "$email" | sed 's/[.[\*^$]/\\&/g')"
   printf '%s' "$resp" \
     | grep -o "\"id\":\"[0-9a-f-]\{36\}\",\"aud\":\"[^\"]*\",\"role\":\"[^\"]*\",\"email\":\"${esc}\"" \

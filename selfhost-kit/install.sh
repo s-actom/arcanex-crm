@@ -463,7 +463,7 @@ v_sb_key() {
   if [ "$want" = "service_role" ]; then
     # Rota de administração: a anon leva 401 aqui. É o que separa uma da outra.
     code="$(curl -s -o /dev/null -w '%{http_code}' -m 20 \
-      -H "apikey: $key" -H "Authorization: Bearer $key" \
+      -H @<(printf '%s\n' "apikey: $key" "Authorization: Bearer $key") \
       "$prova/auth/v1/admin/users?page=1&per_page=1" 2>/dev/null)" || code=000
   else
     # /auth/v1/settings é a rota que a anon PODE abrir. Não use /rest/v1/: ele
@@ -471,7 +471,7 @@ v_sb_key() {
     # até para a anon correta — validador que reprova o dado certo é pior que
     # nenhum. Provado nesta VPS: settings dá 200 para as chaves do projeto e 401
     # para lixo e para JWT de outro projeto.
-    code="$(curl -s -o /dev/null -w '%{http_code}' -m 20 -H "apikey: $key" "$prova/auth/v1/settings" 2>/dev/null)" || code=000
+    code="$(curl -s -o /dev/null -w '%{http_code}' -m 20 -H @<(printf '%s\n' "apikey: $key") "$prova/auth/v1/settings" 2>/dev/null)" || code=000
   fi
   case "$code" in
     2*) return 0;;
@@ -578,7 +578,7 @@ v_openrouter() {
   case "$1" in sk-or-*) ;; *) echo "$(t "A chave da OpenRouter começa com 'sk-or-'. Pegue em openrouter.ai/keys.")"; return 1;; esac
   local code
   code="$(curl -s -o /dev/null -w '%{http_code}' -m 20 https://openrouter.ai/api/v1/key \
-    -H "Authorization: Bearer $1" 2>/dev/null)" || code=000
+    -H @<(printf '%s\n' "Authorization: Bearer $1") 2>/dev/null)" || code=000
   case "$code" in
     2*) return 0;;
     000) c_ylw "$(t "  ⚠ não consegui checar a chave online; sigo com ela.")"; return 0;;
@@ -592,7 +592,7 @@ v_openai() {
   case "$1" in sk-*) ;; *) echo "$(t "A chave da OpenAI começa com 'sk-'. Pegue em platform.openai.com > API keys (ou deixe em branco).")"; return 1;; esac
   local code
   code="$(curl -s -o /dev/null -w '%{http_code}' -m 20 https://api.openai.com/v1/models \
-    -H "Authorization: Bearer $1" 2>/dev/null)" || code=000
+    -H @<(printf '%s\n' "Authorization: Bearer $1") 2>/dev/null)" || code=000
   case "$code" in
     2*) return 0;;
     000) c_ylw "$(t "  ⚠ não consegui checar a chave online; sigo com ela.")"; return 0;;
@@ -2471,8 +2471,7 @@ _email_sql="$(printf '%s' "$OWNER_EMAIL" | sed "s/'/''/g")"
 printf '{"email":"%s","password":"%s","email_confirm":true,"user_metadata":{"locale":"%s"}}' \
   "$_email_json" "$_senha_json" "${APP_LOCALE:-en}" |
 curl -fsS -X POST "${SUPABASE_INTERNAL_URL:-${NEXT_PUBLIC_SUPABASE_URL}}/auth/v1/admin/users" \
-  -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" \
-  -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}" \
+  -H @<(printf '%s\n' "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}") \
   -H "Content-Type: application/json" \
   --data-binary @- \
   >/dev/null 2>&1 || true
@@ -2723,7 +2722,7 @@ fi
 # `if`, onde o `set -e` não aborta o script.
 if [ "${APP_SAUDAVEL:-0}" = 1 ]; then
   step "$(t "Semeando o catálogo de modelos de IA")"
-  if catalogo_body="$(dc exec -T scheduler sh -c 'curl -fsS -m60 -H "Authorization: Bearer $INTERNAL_SECRET" http://app:3000/api/v1/cron/sync-model-catalog' 2>&1)"; then
+  if catalogo_body="$(dc exec -T scheduler sh -c 'printf "Authorization: Bearer %s\n" "$INTERNAL_SECRET" | curl -fsS -m60 -H @- http://app:3000/api/v1/cron/sync-model-catalog' 2>&1)"; then
     c_grn "$(t "✓ catálogo de modelos semeado")"
   else
     c_ylw "$(t "⚠ não consegui semear o catálogo de modelos agora; o agendador tenta de novo às 04:15 UTC.")"
