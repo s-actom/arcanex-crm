@@ -23,6 +23,12 @@ describe("fusos: uma lista só", () => {
     expect(fora).toEqual([]);
   });
 
+  it("the first step offers every zone Settings offers, Luanda included", () => {
+    const firstStep = new Set(FUSOS_DO_ONBOARDING.map((f) => f.id));
+    // Fortaleza keeps Recife's clock, whose label already names it.
+    expect([...oferecidos].filter((zone) => !firstStep.has(zone))).toEqual(["America/Fortaleza"]);
+  });
+
   it("quem escolhe Roma no onboarding continua vendo Roma depois", () => {
     expect(FUSOS_DO_ONBOARDING.map((f) => f.id)).toContain("Europe/Rome");
     expect(fusoOferecidoOuPadrao("Europe/Rome")).toBe("Europe/Rome");
