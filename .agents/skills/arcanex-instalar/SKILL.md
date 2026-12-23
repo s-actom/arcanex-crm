@@ -154,8 +154,8 @@ caminho. Se a pessoa já tiver a chave em mãos, ótimo: ela é validada na hora
    pede no primeiro acesso — era a regra antiga; o banner foi corrigido.)
 3. Onboarding: nome da empresa, o que ela faz, fuso horário; depois o WhatsApp — deixe o app do
    celular **já aberto em Aparelhos conectados** antes de clicar, o QR vale só uns minutos.
-4. Agendar backup diário (o Supabase grátis **não** faz backup sozinho):
-   `crontab -e` → `0 3 * * *  cd /caminho/arcanex-crm && bash selfhost-kit/backup.sh`.
+4. Conferir o backup diário: o instalador já o agenda no crontab (o Supabase grátis **não** faz
+   backup sozinho). `bash selfhost-kit/scheduled-backup.sh --weekly` passa a semanal e `--off` desliga.
    Os arquivos ficam **na mesma VPS**; copiar para fora é manual. No single-server isso não é
    opcional: o servidor guarda o banco e os anexos, e o backup é a única outra cópia — combine
    com a pessoa para onde ele vai (outro servidor, armazenamento da hospedagem, o computador dela).

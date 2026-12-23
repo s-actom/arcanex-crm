@@ -1217,6 +1217,25 @@ function AvisoDeSmtp() {
   );
 }
 
+/** Same reach as the SMTP warning: every state of this screen. */
+function BackupWarning({ alert }: { alert: "failed" | "stale" }) {
+  const t = useT();
+  return (
+    <div role="alert" className="rounded-md border border-warning/35 bg-warning-bg p-4 text-sm text-warning-fg">
+      <p className="font-semibold">
+        {alert === "failed"
+          ? t("A última cópia agendada dos dados falhou.")
+          : t("Não há cópia recente dos seus dados.")}
+      </p>
+      <p className="mt-1">
+        {alert === "failed"
+          ? t("No servidor, rode bash selfhost-kit/backup.sh para ver o motivo.")
+          : t("No servidor, rode bash selfhost-kit/healthcheck.sh para ver o motivo.")}
+      </p>
+    </div>
+  );
+}
+
 /**
  * `semSmtp` atravessa TODOS os estados desta tela — inclusive a espera e o
  * reinício. O aviso é da instalação, não do estado da atualização: quem abriu
@@ -1247,6 +1266,7 @@ function Layout({
       </header>
       <InstalledVersion />
       {semSmtp ? <AvisoDeSmtp /> : null}
+      {data?.backup_alert ? <BackupWarning alert={data.backup_alert} /> : null}
       {agendamento ? <AgendamentoMarcado agendamento={agendamento} /> : null}
       <Card className="p-6">{children}</Card>
     </div>

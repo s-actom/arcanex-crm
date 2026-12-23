@@ -1098,6 +1098,7 @@ else
 fi
 PROJECT_DIR="$(pwd)"
 source "$KIT_DIR/_common.sh"
+source "$KIT_DIR/_backup-schedule.sh"
 
 # ── O invariante 8 também vale para quem INSTALA ────────────────────────────
 #
@@ -2740,6 +2741,10 @@ ensure_encryption_key .env
 marcar_segredo_do_cron_como_novo
 setup_event_log_drain_cron
 setup_update_agent_cron
+# A refused crontab does not undo an app that is already up: say it on the last
+# screen and exit with an error.
+BACKUP_SEM_AGENDA=""
+backup_schedule_install || BACKUP_SEM_AGENDA=1
 
 # ── O marcador que diz que esta instalação EXISTE (#1778) ───────────────────
 # A guarda de arquitetura (#1042, contornada pelo #1266) precisa distinguir
@@ -2905,9 +2910,15 @@ $(telemetria_no_banner)
     $(t "reiniciar:")     docker compose $(dc_files) restart
     $(t "atualizar:")     bash selfhost-kit/update.sh
     $(t "backup:")        bash selfhost-kit/backup.sh
+                   $(t "(cópia agendada todas as noites; mudar ou desligar: bash selfhost-kit/scheduled-backup.sh --weekly | --off)")
     $(t "trocar config:") bash selfhost-kit/install.sh
                    $(t "(mostra tudo o que você respondeu e deixa corrigir por número)")
     $(t "recomeçar:")     ${_recomecar}
                    ${_recomecar_nota}
 
 DONE
+
+if [ -n "$BACKUP_SEM_AGENDA" ]; then
+  c_ylw "$(t "⚠ a cópia diária dos dados NÃO ficou agendada: o crontab recusou a linha. Depois de resolver, rode: bash selfhost-kit/scheduled-backup.sh --install")"
+  exit 1
+fi

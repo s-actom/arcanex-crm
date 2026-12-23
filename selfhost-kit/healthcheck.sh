@@ -7,6 +7,7 @@
 # diagnóstico. Até o #4087 ele saía 0 sempre, então nem cron nem monitor
 # conseguiam usar isto como alarme.
 source "$(dirname "$0")/_common.sh"
+source "$(dirname "$0")/_backup-schedule.sh"
 enter_project
 
 # Assume reprovado até a sonda provar o contrário (falha fechada).
@@ -123,6 +124,11 @@ step "Backups"
 # descobre no dia do restore. Recência pela MTIME (`find -mmin`, portátil), não
 # pela data no nome: nome é o que o script escreveu, mtime é quando aquilo existiu.
 pasta_backup="${BACKUP_DIR:-$PROJECT_DIR/backups}"  # o mesmo default do backup.sh, que honra BACKUP_DIR do .env
+case "$(backup_state_json)" in
+  *'"schedule":"missing"'*) c_ylw "$(t "⚠ a cópia diária não está agendada. Rode: bash selfhost-kit/scheduled-backup.sh --install")" ;;
+  *'"schedule":"off"'*) c_dim "$(t "  cópia agendada desligada por você (ligar: bash selfhost-kit/scheduled-backup.sh --daily)")" ;;
+  *'"failed":true'*) c_ylw "$(t "⚠ a última cópia agendada FALHOU. Veja o motivo: bash selfhost-kit/backup.sh")" ;;
+esac
 if [ ! -d "$pasta_backup" ]; then
   c_ylw "⚠ não há pasta de backups em $pasta_backup — nada foi salvo nesta instalação."
 elif ! ls "$pasta_backup"/db-*.sql.gz >/dev/null 2>&1; then

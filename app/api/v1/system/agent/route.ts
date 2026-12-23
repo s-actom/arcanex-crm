@@ -18,6 +18,7 @@ import { audit } from "@/lib/audit";
 import { env } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { marcaDaSaida } from "@/lib/branding/saida";
+import { BACKUP_STATUS_KEY, backupReportSchema } from "@/lib/system/backup-status";
 import { CHANGELOG_MAX_BYTES } from "@/lib/system/changelog";
 import { canTransition, type RunStatus } from "@/lib/system/update-run";
 import { logger } from "@/lib/logger";
@@ -65,6 +66,9 @@ const heartbeat = z.object({
   has_known_release: z.boolean().optional().default(true),
   changelog: z.string().max(CHANGELOG_MAX_BYTES),
   runtime_confirmation: runtimeConfirmationSchema.nullable().optional(),
+  // The scheduled backup. A report this app does not understand is dropped, never
+  // a reason to refuse the heartbeat (the host script updates on its own clock).
+  backup: backupReportSchema.nullable().optional().catch(null),
 });
 
 const runProgress = z.object({
@@ -328,6 +332,21 @@ export async function POST(req: NextRequest): Promise<Response> {
     if (error) {
       logger.error("[system/agent] heartbeat falhou", { error: error.message });
       return fail("internal_error", "Não consegui gravar o estado.", 500);
+    }
+
+    if (payload.backup) {
+      const { error: backupError } = await db.from("platform_config").upsert(
+        {
+          chave: BACKUP_STATUS_KEY,
+          valor: JSON.stringify(payload.backup),
+          eh_segredo: false,
+          updated_at: recebidoEm,
+        },
+        { onConflict: "chave" },
+      );
+      if (backupError) {
+        logger.warn("[system/agent] the backup report was not stored", { error: backupError.message });
+      }
     }
 
     // O agendamento vencido vira run AGORA, antes de o lookup abaixo perguntar "há

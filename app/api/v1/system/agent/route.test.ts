@@ -106,6 +106,11 @@ beforeEach(() => {
             order: () => ({ limit: () => ({ maybeSingle }) }),
           }),
         }),
+        upsert: async (row: Record<string, unknown>) => {
+          const error = updateErrorByTable[table] ?? null;
+          if (!error) updates.push({ table, ...row });
+          return { error };
+        },
         // A volta automática (#2757) é a única escrita da rota que não é
         // `update`: ela CRIA a linha do run, porque ninguém pediu nada.
         insert: (patch: Record<string, unknown>) => {
@@ -162,6 +167,27 @@ describe("POST /api/v1/system/agent", () => {
       latest_version: "1.1.0",
     });
     expect(lastUpdate("system_version")?.agent_last_seen_at).toBeTruthy();
+  });
+
+  it("stores what the host reports about the scheduled backup", async () => {
+    const backup = { schedule: "daily", failed: true, last_success_at: 100, since: 50 };
+    const { POST } = await import("./route");
+    const res = await POST(req({ ...HEARTBEAT, backup }));
+    expect(res.status).toBe(200);
+    expect(lastUpdate("platform_config")).toMatchObject({
+      chave: "BACKUP_STATUS",
+      eh_segredo: false,
+      valor: JSON.stringify(backup),
+    });
+  });
+
+  it("keeps accepting an agent that reports no backup, and a failed write does not fail the heartbeat", async () => {
+    const { POST } = await import("./route");
+    expect((await POST(req({ ...HEARTBEAT, backup: null }))).status).toBe(200);
+    expect(lastUpdate("platform_config")).toBeNull();
+    updateErrorByTable = { platform_config: { message: "down" } };
+    const backup = { schedule: "off", failed: false, last_success_at: 0, since: 0 };
+    expect((await POST(req({ ...HEARTBEAT, backup }))).status).toBe(200);
   });
 
   it("heartbeat responde update_requested=false quando ninguém pediu", async () => {

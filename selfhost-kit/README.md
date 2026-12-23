@@ -116,6 +116,22 @@ Backups are kept per destination by count (`BACKUP_KEEP`, default 14). The
 update script prunes old images but never removes volumes or unrelated Docker
 resources. Run `df -h` before an update on a small disk.
 
+## Scheduled backup
+
+`install.sh` puts a nightly `scheduled-backup.sh` line in the host crontab, and an
+installation that only updates gets it from the update agent. A failed or missing
+copy is shown to the installation owner in the app (sidebar footer and the update
+screen) and by `healthcheck.sh`.
+
+```bash
+bash selfhost-kit/scheduled-backup.sh            # run now, as the schedule does
+bash selfhost-kit/scheduled-backup.sh --weekly   # Sundays (lighter on a paid egress quota)
+bash selfhost-kit/scheduled-backup.sh --off      # turn the schedule off (--daily turns it back on)
+```
+
+A `backup.sh` line you added to the crontab yourself is left as it is, and no
+second one is added.
+
 ## Security notes
 
 - Backups are written with owner-only permissions but are **not encrypted** by

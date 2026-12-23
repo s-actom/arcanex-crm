@@ -652,6 +652,16 @@ Configúralo en /admin/email y ejecuta bash selfhost-kit/update.sh (se ejecuta a
   ["A remoção NÃO terminou: restam {1} fator(es) e {2} sessão(ões) de {3}."]="La eliminación NO terminó: quedan {1} factor(es) y {2} sesión(es) de {3}."
   ["✓ MFA removido e sessões encerradas. {1} entra só com a senha; cadastra um autenticador novo em Configurações › Segurança se quiser."]="✓ MFA eliminado y sesiones cerradas. {1} entra solo con la contraseña; puede registrar un autenticador nuevo en Configuración › Seguridad."
   ["Um acesso já emitido pode valer até expirar (em geral 1 hora). Se suspeitar de invasão, troque também a senha: bash selfhost-kit/reset-password.sh {1}"]="Un acceso ya emitido puede valer hasta que expire (normalmente 1 hora). Si sospechas una intrusión, cambia también la contraseña: bash selfhost-kit/reset-password.sh {1}"
+  # ── scheduled backup ──
+  ["⚠ 'crontab' não encontrado — a cópia diária dos dados NÃO ficou agendada. Instale o pacote 'cron' e rode: bash selfhost-kit/scheduled-backup.sh --install"]="⚠ No se encontró 'crontab': la copia diaria de los datos NO quedó programada. Instala el paquete 'cron' y ejecuta: bash selfhost-kit/scheduled-backup.sh --install"
+  ["⚠ a cópia diária dos dados NÃO ficou agendada: o crontab recusou a linha. Depois de resolver, rode: bash selfhost-kit/scheduled-backup.sh --install"]="⚠ la copia diaria de los datos NO quedó programada: crontab rechazó la línea. Cuando lo resuelvas, ejecuta: bash selfhost-kit/scheduled-backup.sh --install"
+  ["✓ cópia agendada: {1}"]="✓ copia programada: {1}"
+  ["A cópia agendada FALHOU. Rode para ver o motivo: bash {1}"]="La copia programada FALLÓ. Para ver el motivo ejecuta: bash {1}"
+  ["Uso: scheduled-backup.sh [--daily|--weekly|--off|--install]"]="Uso: scheduled-backup.sh [--daily|--weekly|--off|--install]"
+  ["(cópia agendada todas as noites; mudar ou desligar: bash selfhost-kit/scheduled-backup.sh --weekly | --off)"]="(copia programada todas las noches; cambiar o desactivar: bash selfhost-kit/scheduled-backup.sh --weekly | --off)"
+  ["⚠ a cópia diária não está agendada. Rode: bash selfhost-kit/scheduled-backup.sh --install"]="⚠ la copia diaria no está programada. Ejecuta: bash selfhost-kit/scheduled-backup.sh --install"
+  ["  cópia agendada desligada por você (ligar: bash selfhost-kit/scheduled-backup.sh --daily)"]="  copia programada desactivada por ti (activar: bash selfhost-kit/scheduled-backup.sh --daily)"
+  ["⚠ a última cópia agendada FALHOU. Veja o motivo: bash selfhost-kit/backup.sh"]="⚠ la última copia programada FALLÓ. Ve el motivo: bash selfhost-kit/backup.sh"
 )
 
 # Tabela pt-BR → en: as MESMAS chaves de _ES (cobrado por tests/shell/i18n-chaves.test.sh).
@@ -1232,6 +1242,16 @@ Set it up in /admin/email and run bash selfhost-kit/update.sh (it runs even with
   ["A remoção NÃO terminou: restam {1} fator(es) e {2} sessão(ões) de {3}."]="The removal did NOT finish: {1} factor(s) and {2} session(s) of {3} remain."
   ["✓ MFA removido e sessões encerradas. {1} entra só com a senha; cadastra um autenticador novo em Configurações › Segurança se quiser."]="✓ MFA removed and sessions ended. {1} signs in with the password only; a new authenticator can be enrolled in Settings › Security."
   ["Um acesso já emitido pode valer até expirar (em geral 1 hora). Se suspeitar de invasão, troque também a senha: bash selfhost-kit/reset-password.sh {1}"]="Access already issued can last until it expires (usually 1 hour). If you suspect a break-in, change the password too: bash selfhost-kit/reset-password.sh {1}"
+  # ── scheduled backup ──
+  ["⚠ 'crontab' não encontrado — a cópia diária dos dados NÃO ficou agendada. Instale o pacote 'cron' e rode: bash selfhost-kit/scheduled-backup.sh --install"]="⚠ 'crontab' not found: the daily copy of your data was NOT scheduled. Install the 'cron' package and run: bash selfhost-kit/scheduled-backup.sh --install"
+  ["⚠ a cópia diária dos dados NÃO ficou agendada: o crontab recusou a linha. Depois de resolver, rode: bash selfhost-kit/scheduled-backup.sh --install"]="⚠ the daily copy of your data was NOT scheduled: crontab refused the line. Once fixed, run: bash selfhost-kit/scheduled-backup.sh --install"
+  ["✓ cópia agendada: {1}"]="✓ scheduled backup: {1}"
+  ["A cópia agendada FALHOU. Rode para ver o motivo: bash {1}"]="The scheduled backup FAILED. To see why, run: bash {1}"
+  ["Uso: scheduled-backup.sh [--daily|--weekly|--off|--install]"]="Usage: scheduled-backup.sh [--daily|--weekly|--off|--install]"
+  ["(cópia agendada todas as noites; mudar ou desligar: bash selfhost-kit/scheduled-backup.sh --weekly | --off)"]="(backup scheduled every night; change or turn off: bash selfhost-kit/scheduled-backup.sh --weekly | --off)"
+  ["⚠ a cópia diária não está agendada. Rode: bash selfhost-kit/scheduled-backup.sh --install"]="⚠ the daily backup is not scheduled. Run: bash selfhost-kit/scheduled-backup.sh --install"
+  ["  cópia agendada desligada por você (ligar: bash selfhost-kit/scheduled-backup.sh --daily)"]="  scheduled backup turned off by you (turn on: bash selfhost-kit/scheduled-backup.sh --daily)"
+  ["⚠ a última cópia agendada FALHOU. Veja o motivo: bash selfhost-kit/backup.sh"]="⚠ the last scheduled backup FAILED. See why: bash selfhost-kit/backup.sh"
 )
 fi
 
