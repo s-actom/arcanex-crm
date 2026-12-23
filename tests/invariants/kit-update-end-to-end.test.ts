@@ -39,6 +39,41 @@ const clean = (run: Run) => {
   expect(kit.dirty()).toBe("");
 };
 
+/** Functions (name, argument names, defaults, returned columns) and columns a version of the app can ask for. */
+const surface = (db: string) => {
+  const rows = psql(
+    db,
+    "select json_build_object('name', p.proname, 'args', coalesce(array(select a.n from unnest(p.proargnames, coalesce(p.proargmodes, array_fill('i'::\"char\", array[p.pronargs]))) a(n, m) where a.m in ('i','b','v')), '{}'), " +
+      "'defaults', p.pronargdefaults, 'returns', coalesce((select array_agg(a.n) from unnest(p.proargnames, p.proargmodes) a(n, m) where a.m in ('o','t')), array[pg_get_function_result(p.oid)])) " +
+      "from pg_proc p where p.pronamespace='public'::regnamespace and p.prokind='f'",
+  );
+  const columns = psql(db, "select table_name || '.' || column_name from information_schema.columns where table_schema='public'");
+  return {
+    columns: columns.split("\n"),
+    functions: rows.split("\n").map((l) => JSON.parse(l) as { name: string; args: string[]; defaults: number; returns: string[] }),
+  };
+};
+/** What a caller of `before` can no longer ask of `after`. */
+function missing(before: ReturnType<typeof surface>, after: ReturnType<typeof surface>) {
+  const columns = new Set(after.columns);
+  const functions = before.functions.filter(
+    (f) =>
+      !after.functions.some(
+        (g) =>
+          g.name === f.name &&
+          f.args.every((a) => g.args.includes(a)) &&
+          g.args.length - f.args.length <= g.defaults &&
+          f.returns.every((r) => g.returns.includes(r)),
+      ),
+  );
+  return [...before.columns.filter((c) => !columns.has(c)), ...functions.map((f) => `${f.name}(${f.args.join(", ")})`)];
+}
+const requiredColumns = (db: string) =>
+  psql(
+    db,
+    "select table_name || '.' || column_name from information_schema.columns where table_schema='public' and is_nullable='NO' and column_default is null and is_generated='NEVER' and is_identity='NO'",
+  ).split("\n");
+
 beforeAll(async () => {
   oldSchema(DB_OLD);
   psql(DB_OLD, "insert into public.organizations (slug, legal_name, display_name) values ('kit-a', 'A', 'A'), ('kit-b', 'B', 'B')");
@@ -140,6 +175,16 @@ describe("the whole update.sh", () => {
     expect(picture(DB)).toBe(newPicture);
     expect(kit.running()).toEqual(all("0.9.0"));
   }, 900_000);
+
+  // Going back leaves the database as it is: the older code has to live with it.
+  it("the published version finds in the new database everything it asks for, and is asked for nothing new", () => {
+    const [before, after] = [surface(DB_OLD), surface(DB_NEW)];
+    expect(before.functions.length).toBeGreaterThan(100);
+    expect(missing(before, after)).toEqual([]);
+    const tables = new Set(before.columns.map((x) => x.split(".")[0]));
+    const already = new Set(requiredColumns(DB_OLD));
+    expect(requiredColumns(DB_NEW).filter((c) => !already.has(c) && tables.has(c.split(".")[0]!))).toEqual([]);
+  }, 60_000);
 
   it.each<[string, Record<string, string>]>([
     ["the older images are about to start", { CUT: "compose * up -d*" }],

@@ -22,10 +22,8 @@
 #   O resto dos erros acima repetir não cura: guarde a mensagem e peça ajuda.
 #
 # O motivo existe, o dono da tabela existe, e nenhum dos dois chegava à tela. A
-# mensagem do baseline NÃO pode carregar o motivo (um `already exists` ali casaria
-# com `BASELINE_ERROS_BENIGNOS` e a linha seria engolida — é o que
-# `tests/invariants/modulo-suspenso-o-kit-reporta.test.ts` mede). Por isso a
-# leitura vai num SELECT separado: aqui está a prova de que ela chega inteira.
+# leitura vai num SELECT separado: aqui está a prova de que ela chega inteira. Num
+# Postgres de verdade, `tests/invariants/kit-database-step.test.ts`.
 set -uo pipefail
 
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

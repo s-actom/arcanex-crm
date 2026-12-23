@@ -11,7 +11,6 @@ KIT_DIR="$(cd "$(dirname "$0")/../.." && pwd)/selfhost-kit"
 WORK="$(mktemp -d)"
 [ -n "$WORK" ] && [ -d "$WORK" ] || { echo "abortado: mktemp falhou" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
-export BASELINE_ESPERA_S=0
 
 FAILS=0
 check() { if "${@:2}"; then printf '  ✓ %s\n' "$1"; else printf '  ✗ %s\n' "$1"; FAILS=$((FAILS + 1)); fi; }

@@ -201,6 +201,7 @@ case "$*" in
 esac
 STUB
 chmod +x "$TMP/bin/docker" "$TMP/bin/crontab" "$TMP/bin/curl" "$TMP/bin/uname"
+. "$RAIZ/tests/shell/_banco-responde.sh"; banco_responde "$TMP/bin"
 export PATH="$TMP/bin:$PATH"
 unset DOCKER_LOG FAKE_STORE FAKE_CRONTAB WAHA_IMAGE WAHA_PULL_POLICY WAHA_IMAGE_PADRAO_DO_KIT 2>/dev/null || true
 
@@ -224,7 +225,7 @@ montar_fixture() {
   cp -RL "$kit_origem" "$proj/selfhost-kit"
   printf 'services:\n  app:\n    image: ${APP_IMAGE:-x}\n' > "$proj/docker-compose.prod.yml"
   # Baseline de mentira: existe para o passo 4 do update.sh RODAR (o `docker
-  # run ... psql -f /b.sql` do dublê aparece no log) — sem ele "não tocou no
+  # run ... psql ... -f -` do dublê aparece no log) — sem ele "não tocou no
   # baseline" seria verdade por vacuidade.
   printf 'select 1;\n' > "$proj/supabase/baseline.sql"
   cat > "$proj/.env" <<ENV

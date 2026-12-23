@@ -50,7 +50,6 @@
 # que recebe, e o dump é um .sql.gz de mentira com tabelas e blocos COPY.
 set -uo pipefail
 unset COMPOSE_PROJECT_NAME PSQL_DOCKER_NETWORK REVERSE_PROXY SINGLE_SERVER
-export BASELINE_ESPERA_S=0
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 KIT_DIR="$ROOT/selfhost-kit"

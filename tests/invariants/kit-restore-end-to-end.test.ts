@@ -30,6 +30,8 @@ const ready = () => {
   database(DB, EMPTY);
   kit.installed("v0.9.0", { scheduler: "exited" });
 };
+/** Names that Postgres takes and that a script which splits text would lose. */
+const ODD = ['"clientes (1)"', `"d'agua"`, '"a|b"', '"x""y"', '"linha\nnova"'];
 const organizations = () => psql(DB, "select count(*) from public.organizations where slug like 'kit-%'");
 const ok = (run: Run, status = 0) => expect(run.status, run.out).toBe(status);
 const over = (run: Run) => {
@@ -58,6 +60,7 @@ beforeAll(async () => {
     `insert into public.organizations (slug, legal_name, display_name) values ('kit-a', 'A', 'A'), ('kit-b', 'B', 'B');
      create table public.zz_shop (id int); insert into public.zz_shop values (1); alter table public.zz_shop enable row level security;
      create policy zz_shop_all on public.zz_shop using (true); revoke all on public.zz_shop from anon, authenticated; grant select on public.zz_shop to authenticated;
+     ${ODD.map((t) => `create table public.${t} (id int); insert into public.${t} values (1), (2); alter table public.${t} enable row level security; revoke all on public.${t} from anon, authenticated;`).join("\n")}
      insert into public.modulos_instalados (modulo, estado) values ('ouvidoria', 'ativo') on conflict (modulo) do update set estado = 'ativo';
      select public.fn_ouvidoria_provisionar();`,
   );
@@ -86,6 +89,7 @@ describe("the whole restore.sh", () => {
     over(run);
     expect(difference(DB, SOURCE)).toEqual([]);
     expect(run.out).toContain("banco restaurado");
+    for (const t of ODD) expect(psql(DB, `select count(*) from public.${t}`), t).toBe("2");
   }, 600_000);
 
   it("a copy of an older kit: what the product does not declare comes back closed, and is named", async () => {

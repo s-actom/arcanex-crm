@@ -1,6 +1,6 @@
 /**
  * The SQL of backup.sh and restore.sh against a real Postgres: the two halves of
- * the access check (`conferir_regras_de_acesso`) and the permissions a backup
+ * the access rules (`SQL_DAS_REGRAS_DE_ACESSO`) and the permissions a backup
  * reads from the catalog. Uses its own two databases in the test container, so
  * nothing here depends on, or changes, the schema of the other invariants.
  */
@@ -21,20 +21,11 @@ function psql(database: string, script: string): string {
   ).trim();
 }
 
-/** Runs the kit function itself; only the transport to psql is replaced. */
-function accessCheck(): { code: number; output: string } {
-  const script = `
-    source "${kit}/_common.sh"
-    pg_container() { while [ "$1" != psql ]; do shift; done; shift 2
-      docker exec -i "$TEST_DB_CONTAINER" psql -U postgres -d kit_access "$@"; }
-    SUPABASE_DB_URL=unused BASELINE_TENTATIVAS=1
-    if conferir_regras_de_acesso; then echo CLEAN; else printf '%s\\n' "$BASELINE_INESPERADO"; exit 1; fi`;
-  try {
-    return { code: 0, output: execFileSync("bash", ["-c", script], { encoding: "utf8" }) };
-  } catch (e) {
-    const failed = e as { status: number; stdout: string };
-    return { code: failed.status, output: String(failed.stdout) };
-  }
+/** The rules of the kit itself, over these objects: `product` are the ones the baseline would create. */
+function openings(product = ""): string[] {
+  const script = `source "${kit}/_common.sh"
+    printf 'create temp table arcanex_nomes as select unnest(string_to_array(%s, chr(32))) as nome;\\n%s order by 2;' "'$1'" "$SQL_DAS_REGRAS_DE_ACESSO"`;
+  return psql("kit_access", execFileSync("bash", ["-c", script, "_", product], { encoding: "utf8" })).split("\n").filter(Boolean);
 }
 
 const roles = `do $$ declare r text; begin
@@ -101,29 +92,20 @@ describe.skipIf(!container)("backup and restore SQL against a real database", ()
     psql("kit_access", `drop schema public cascade; create schema public; grant usage on schema public to authenticated, anon;
       create table public.open_table(id int); grant select on public.open_table to authenticated;
       create function public.open_fn() returns int language sql security definer as 'select 1';`);
-    const result = accessCheck();
-    expect(result.code, result.output).toBe(1);
-    expect(result.output).toContain("open_table");
-    expect(result.output).toContain("open_fn()");
-    expect(result.output).toContain("não se aplica");
+    expect(openings("open_fn")).toEqual(["t|funcao|open_fn()", "f|rls|open_table"]);
   }, 120000);
 
-  it("applies the minimum-role fence only once it exists", () => {
+  it("asks for the minimum role of every table that belongs to an organization", () => {
     psql("kit_access", `drop schema public cascade; create schema public;
       create table public.org_table(organization_id int); alter table public.org_table enable row level security;
+      grant usage on schema public to authenticated;
       grant insert on public.org_table to authenticated; grant select on public.org_table to anon;`);
-    expect(accessCheck().code).toBe(0);
-    psql("kit_access", `create function public.fn_aplicar_papel_minimo() returns void language sql as '';`);
-    const fenced = accessCheck();
-    expect(fenced.code, fenced.output).toBe(1);
-    expect(fenced.output).toContain("anon com privilégio: org_table");
-    expect(fenced.output).toContain("sem papel mínimo declarado: org_table");
+    expect(openings("org_table")).toEqual(["t|piso|org_table", "t|visitante|org_table"]);
     psql("kit_access", `revoke select on public.org_table from anon;
       create policy papel_minimo_insert on public.org_table as restrictive for insert with check (true);
       create policy papel_minimo_update on public.org_table as restrictive for update using (true);
       create policy papel_minimo_delete on public.org_table as restrictive for delete using (true);`);
-    const declared = accessCheck();
-    expect(declared.code, declared.output).toBe(0);
+    expect(openings("org_table")).toEqual([]);
   }, 120000);
 
   it("after an old backup, closes what the product does not declare", () => {
@@ -135,13 +117,7 @@ describe.skipIf(!container)("backup and restore SQL against a real database", ()
     mkdirSync(join(project, "supabase"));
     writeFileSync(join(project, "supabase/baseline.sql"), "CREATE TABLE public.contacts (id int);\n");
     try {
-      execFileSync("bash", ["-c", `
-        set -euo pipefail
-        eval "$(sed -n '/^nomes_do_produto() {/,/^# What the product does not declare/p' "${kit}/restore.sh")"
-        pg_container() { while [ "$1" != psql ]; do shift; done; shift 2
-          docker exec -i "$TEST_DB_CONTAINER" psql -U postgres -d kit_access "$@"; }
-        url_do_restore() { echo unused; }
-        PROJECT_DIR="$1"; fechar_o_que_o_produto_nao_declara`, "_", project], { stdio: "pipe" });
+      psql("kit_access", execFileSync("bash", ["-c", `source "${kit}/_common.sh"; sql_para_fechar_a_copia "$1/supabase/baseline.sql"`, "_", project], { encoding: "utf8" }));
     } finally {
       rmSync(project, { recursive: true, force: true });
     }

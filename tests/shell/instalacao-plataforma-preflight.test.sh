@@ -50,6 +50,6 @@ pre="${instalador%%preflight_instalacao \"\$VERSAO_ALVO\"*}"
 test "$pre" != "$instalador" || { echo '✗ install não chama preflight_instalacao'; exit 1; }
 case "$pre" in
   *'bash "$KIT_DIR/supabase-provision.sh"'*) echo '✗ preflight ocorre após provisionar Supabase'; exit 1 ;;
-  *'envq APP_IMAGE'*|*'reaplicar_baseline'*|*'dc up -d'*) echo '✗ preflight ocorre após alterar estado'; exit 1 ;;
+  *'envq APP_IMAGE'*|*'aplicar_banco '*|*'dc up -d'*) echo '✗ preflight ocorre após alterar estado'; exit 1 ;;
 esac
 echo '✓ instalação preflight antes de efeitos'

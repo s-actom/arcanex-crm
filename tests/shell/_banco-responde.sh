@@ -3,8 +3,8 @@
 # stdin, and believes only the database's own answer. A test that puts a double in the place
 # of `docker` calls `banco_responde <bin folder>` after writing it: the double still gets the
 # baseline, with the same input, and when it accepts it the database answers that this
-# transaction was committed. With BANCO_RECUSA it answers that error instead. A double that
-# fails stays failed.
+# transaction was committed. With BANCO_RECUSA it answers that error instead, and BANCO_DIZ
+# is a file of lines it says on the way. A double that fails stays failed.
 banco_responde() {
   mv "$1/docker" "$1/docker.duble"
   cat > "$1/docker" <<'STUB'
@@ -22,6 +22,7 @@ cat > "$sql"
 "$0.duble" "$@" < "$sql" || exit
 marca="$(sed -n "s/^.set arcanex '\(.*\)'$/\1/p;/^begin;/q" "$sql")"
 printf '%s xid 1\n%s trancas\n' "$marca" "$marca"
+[ -z "${BANCO_DIZ:-}" ] || sed "s/^/$marca /" "$BANCO_DIZ"
 STUB
   chmod +x "$1/docker"
 }
