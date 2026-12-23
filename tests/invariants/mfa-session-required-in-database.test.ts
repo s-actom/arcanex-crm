@@ -462,7 +462,7 @@ describe("9801 — access already issued ends with the factor", () => {
 
   it("the server can end every session but one", () => {
     const keeping = `set local role service_role;
-      select public.fn_end_user_sessions('${GOV_ADMIN}', '${KEPT}') \g /dev/null
+      select public.fn_end_user_sessions('${GOV_ADMIN}', '${KEPT}') \\g /dev/null
       reset role;`;
     expect(afterRemoval(GOV_ADMIN, keeping, claims(GOV_ADMIN, OLD), everything)).toBe("0:0:null:null:0");
     expect(afterRemoval(GOV_ADMIN, keeping, claims(GOV_ADMIN, KEPT), everything)).toMatch(/^[1-9]\d*:1:admin:admin:[1-9]/);
