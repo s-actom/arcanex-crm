@@ -16,11 +16,13 @@ import { drainStorageRedactionQueue } from "@/lib/lgpd/storage-redaction-queue";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 import { recursoOcioso } from "@/lib/cron/piso-ocioso";
 import { logger } from "@/lib/logger";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
+const LOTE_DE_APAGAMENTOS = 20;
 
 /**
  * O QUE RODA DEPOIS DO PORTÃO DO PISO OCIOSO (#3773), na ordem do arquivo.
@@ -60,7 +62,22 @@ export async function GET(req: NextRequest): Promise<Response> {
       : DEFAULT_LIMIT;
 
   try {
+    // What an erasure left to do (rows that only cite the person) and expired
+    // export files: both end up in the queue drained right after.
+    const { data: apagamentos, error: erroDosApagamentos } = await createAdminClient().rpc(
+      "fn_lgpd_tratar_apagamentos",
+      { p_limite: LOTE_DE_APAGAMENTOS },
+    );
+    if (erroDosApagamentos) {
+      logger.error("[storage-redaction] erasure batch failed", {
+        requestId,
+        error_message: erroDosApagamentos.message,
+      });
+    } else if ((apagamentos as { falhados?: number } | null)?.falhados) {
+      logger.error("[storage-redaction] erasure items failed", { requestId, apagamentos });
+    }
     const stats = await drainStorageRedactionQueue({ limit });
+    if (erroDosApagamentos) return fail("internal_error", "lgpd_erasure_batch_failed", 500, { requestId });
     return ok(stats, { requestId });
   } catch (error) {
     logger.error("[storage-redaction] queue drain failed", {

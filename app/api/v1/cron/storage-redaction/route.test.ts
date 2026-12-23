@@ -36,6 +36,8 @@ function world(withPending = false) {
     readError: null as typeof READ_ERROR | null,
     writeError: null as typeof READ_ERROR | null,
     storageError: null as { message: string } | null,
+    batches: 0,
+    batchError: null as typeof READ_ERROR | null,
   };
   const requests: { url: URL; method: string; body: unknown }[] = [];
   const removed: string[] = [];
@@ -45,12 +47,17 @@ function world(withPending = false) {
     );
     const method = init?.method ?? "GET";
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
-    requests.push({ url, method, body });
     const json = (data: unknown, status = 200) =>
       new Response(JSON.stringify(data), {
         status,
         headers: { "content-type": "application/json" },
       });
+    if (url.pathname === "/rest/v1/rpc/fn_lgpd_tratar_apagamentos") {
+      state.batches += 1;
+      if (state.batchError) return json(state.batchError, 500);
+      return json({ tratados: 0, adiados: 0, falhados: 0 });
+    }
+    requests.push({ url, method, body });
     if (url.pathname === "/rest/v1/storage_redaction_queue" && method === "GET") {
       if (state.readError) return json(state.readError, 500);
       return json(url.searchParams.get("status") === `eq.${row.status}` ? [row] : []);
@@ -206,5 +213,23 @@ describe("storage-redaction queue write failures", () => {
       status: status === "deleted" ? "skipped" : status,
       attempts: attempts + 1,
     });
+  });
+});
+
+describe("storage-redaction erasure batch", () => {
+  it("runs the pending erasures on the same tick that removes the files", async () => {
+    const w = world(true);
+    await GET(request());
+    expect(w.state.batches).toBe(1);
+    expect(w.removed).toEqual([MEDIA_PATH]);
+  });
+
+  it("fails visibly when the batch fails, and still removes the queued files", async () => {
+    const w = world(true);
+    w.state.batchError = READ_ERROR;
+    const response = await GET(request());
+    expect(response.status).toBe(500);
+    expect(h.error).toHaveBeenCalledWith("[storage-redaction] erasure batch failed", expect.anything());
+    expect(w.removed).toEqual([MEDIA_PATH]);
   });
 });
