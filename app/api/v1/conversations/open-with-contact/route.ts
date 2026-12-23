@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { callerOf } from "@/lib/contacts/session-sees";
 import { ApiErrorCodes } from "@/lib/api/errors";
 import { FRASES_DE_FALHA } from "@/lib/channels/frases-de-falha";
 import { ApiError } from "@/lib/api/types";
@@ -126,7 +127,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   try {
     const admin = createAdminClient();
-    const result = await openSharedContactConversation(admin, authz.organizationId, input);
+    const result = await openSharedContactConversation(admin, authz.organizationId, input, callerOf(authz));
     // #3479: a conversa que o clique abriu nasce de quem clicou. Sem isto, em
     // "Só os seus" o Atendente abre uma conversa que ele não enxerga (dona:
     // ninguém) — ver o bloco de `assumirConversaSeLivre`.
