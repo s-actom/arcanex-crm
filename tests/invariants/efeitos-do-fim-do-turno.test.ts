@@ -2016,6 +2016,21 @@ describe("how a reply turn leaves the customer", () => {
     expect((await avisos()).filter((a) => a.kind === "handoff")).toHaveLength(1);
   });
 
+  it("who asked for a person in a turn that ends mute gives the team one notice, not two", async () => {
+    const { erro } = await responder({
+      passos: [texto("ok"), texto("ok")],
+      fechamento: { declaracao: { intencoes: [], promessas: [], nada_a_declarar: true, espera_humano: true } },
+    });
+    expect(erro).toBeNull();
+    expect(await passou(CONV)).toBe(true);
+    const todos = await linhas<{ kind: string; status: string }>(
+      "select kind, status from agent_inbox_items where organization_id = $1 and ref_id = $2 and kind in ('handoff', 'jev_pedido_de_humano', 'other') order by kind",
+      [ORG, CONV],
+    );
+    // The declaration did open its notice; the handover, which says more, closed it.
+    expect(todos).toEqual([{ kind: "handoff", status: "open" }, { kind: "jev_pedido_de_humano", status: "resolved" }]);
+  });
+
   it("the reply limit hands the conversation to a person and tells the customer once", async () => {
     // The default pauses the conversation for an hour; the pause is not a person having it.
     await tetoDeRespostasAtingido(CONV, SESSION, 60);

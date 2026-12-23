@@ -187,9 +187,12 @@ describe("who may not be written to", () => {
     ["anonymized", "update contacts set is_anonymized = true, name = null, phone_number = null, email = null, anonymized_at = now() where id = $1"],
   ])("%s: no notice, no handover", async (_nome, sql) => {
     await cliente(1);
-    const job = await trabalho(1);
+    const antes = await trabalho(1);
     await q(sql, [contato(1)]);
-    expect(await fecha(job)).toBe("fechada");
+    // Anonymizing empties the finished jobs of the contact, mark included: nothing is left to close.
+    await fecha(antes);
+    expect(await fecha(await trabalho(1))).toBe("fechada");
+    await varre();
     expect(await estado(1)).toEqual(NADA);
   });
 
