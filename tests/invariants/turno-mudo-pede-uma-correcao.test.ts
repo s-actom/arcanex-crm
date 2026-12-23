@@ -85,6 +85,8 @@ type Modules = {
 let m: Modules;
 
 let enviados: string[] = [];
+let ordens: number[] = [];
+const doModelo = () => enviados.filter((_, i) => ordens[i] !== 0);
 
 const USO = {
   inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
@@ -206,6 +208,7 @@ async function turno(
         channel: "captura",
         send: async (input: { body: string }) => {
           enviados.push(input.body);
+          ordens.push(input.seq);
           return { kind: "sent" as const, idempotencyKey: `k${enviados.length}`, messageId: `m${enviados.length}` };
         },
         sessionHealth: async () => ({ healthy: true, status: "WORKING" }),
@@ -357,6 +360,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   enviados = [];
+  ordens = [];
   await pool.query("delete from send_ledger where organization_id = $1", [ORG]);
   await pool.query("delete from messages where organization_id = $1", [ORG]);
   await pool.query("delete from job_queue where organization_id = $1", [ORG]);
@@ -420,7 +424,8 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
       ]);
       await expect(turno(fake, { sessao, conversa })).resolves.toBeUndefined();
 
-      expect(enviados).toEqual([]);
+      // Nothing the model wrote left; the handover notice (seq 0) is the only thing that may.
+      expect(doModelo()).toEqual([]);
       // Turno + UMA correção + fechamento: a omissão não interrompe o handler.
       expect(prompts).toHaveLength(3);
       expect(prompts[1]).toContain(MARCA_DA_CORRECAO);
@@ -576,7 +581,8 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     const { fake } = modelo([cortado("Claro, o seu pedido fica"), naoResponder()]);
     await turno(fake);
 
-    expect(enviados).toEqual([]);
+    // Nothing the model wrote left; the handover notice (seq 0) is the only thing that may.
+    expect(doModelo()).toEqual([]);
     expect(await contarCasos(CONV), "caso abriu com casos desligados").toBe(0);
   });
 
@@ -608,7 +614,8 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     const conversa = crypto.randomUUID();
     await turno(fake, { sessao: SESSION_VETO_CASOS, conversa });
 
-    expect(enviados).toEqual([]);
+    // Nothing the model wrote left; the handover notice (seq 0) is the only thing that may.
+    expect(doModelo()).toEqual([]);
     expect(prompts[2]).toContain(MARCA_DA_CORRECAO);
     expect(
       await contarCasos(conversa),
@@ -667,7 +674,8 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     const conversa = crypto.randomUUID();
     await turno(fake, { sessao: SESSION_VETO, conversa });
 
-    expect(enviados, "a confirmação passou sem veto — o agenda_stall não estava armado").toEqual([]);
+    // Nothing the model wrote left; the handover notice (seq 0) is the only thing that may.
+    expect(doModelo(), "a confirmação passou sem veto — o agenda_stall não estava armado").toEqual([]);
     expect(prompts[2], "a correção do turno mudo não foi pedida").toContain(MARCA_DA_CORRECAO);
     expect(await contarCasos(conversa), "caso abriu com casos desligados").toBe(0);
     const avisos = await avisosDaConversa(conversa);
@@ -686,7 +694,8 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     const { fake } = modelo([cortado("Claro, o seu pedido fica"), naoResponder()]);
     await turno(fake);
 
-    expect(enviados).toEqual([]);
+    // Nothing the model wrote left; the handover notice (seq 0) is the only thing that may.
+    expect(doModelo()).toEqual([]);
     const avisos = await avisosDaConversa(CONV);
     expect(avisos).toHaveLength(1);
     expect(avisos[0]!.title).toBe("Resposta do agente truncada — nenhuma mensagem saiu");

@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 
 import type * as InboundTurn from "@/lib/agent-engine/agent/inbound-turn";
@@ -7,6 +7,12 @@ import type * as Providers from "@/lib/agent-engine/edge/llm/providers";
 import type * as Queue from "@/lib/agent-engine/queue/queue";
 import type * as ObsLogger from "@/lib/agent-engine/obs/logger";
 import { countAs } from "./gov-helpers";
+
+// The customer notice of a dead job goes through the CRM sender, which talks to Supabase.
+const avisarLead = vi.hoisted(() => vi.fn(async () => ({ avisado: true as const })));
+vi.mock("@/lib/ai/handoff/aviso-ao-lead", async (original) => ({
+  ...(await original<object>()), avisarLeadDoCrm: avisarLead,
+}));
 
 /** A11 on a real database: whatever way the AI gives up, a person gets the conversation. */
 
@@ -35,7 +41,7 @@ let m: {
   createLogger: typeof ObsLogger.createLogger;
   createFakeRegistry: typeof Providers.createFakeRegistry;
 };
-const log = { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined } as never;
+const log = { info: () => undefined, warn: () => undefined, error: (msg: string, campos?: unknown) => console.log("LOG", msg, JSON.stringify(campos)), debug: () => undefined } as never;
 
 async function cliente(n: number): Promise<void> {
   await pool.query(
@@ -52,14 +58,30 @@ async function cliente(n: number): Promise<void> {
 }
 
 /** What the send path leaves behind: the message row and, sent or not, `last_outbound_at`. */
-async function mensagem(n: number, direction: "inbound" | "outbound", status: string): Promise<void> {
-  await pool.query(
+async function mensagem(
+  n: number,
+  direction: "inbound" | "outbound",
+  status: string,
+  via = direction === "inbound" ? "external_device" : "ai",
+): Promise<string> {
+  const { rows } = await pool.query<{ id: string }>(
     `insert into messages (organization_id, conversation_id, channel_session_id, contact_id, type, direction, status, body, sent_via)
-     values ($1,$2,$3,$4,'text',$5,$6,'oi', $7)`,
-    [ORG, conversa(n), SESSION, contato(n), direction, status, direction === "inbound" ? "external_device" : "ai"],
+     values ($1,$2,$3,$4,'text',$5,$6,'oi', $7) returning id`,
+    [ORG, conversa(n), SESSION, contato(n), direction, status, via],
   );
   const coluna = direction === "inbound" ? "last_inbound_at" : "last_outbound_at";
   await pool.query(`update conversations set ${coluna} = now() where organization_id = $1 and id = $2`, [ORG, conversa(n)]);
+  return rows[0]!.id;
+}
+
+/** An AI reply as the send path records it: the message and the job that sent it. */
+async function envioDoTurno(n: number, jobId: string): Promise<void> {
+  const msg = await mensagem(n, "outbound", "sent");
+  await pool.query(
+    `insert into send_ledger (organization_id, contact_id, job_id, seq, body_hash, status, crm_message_id)
+     values ($1,$2,$3,1,'h','accepted',$4)`,
+    [ORG, contato(n), jobId, msg],
+  );
 }
 
 async function turno(n: number, kind = "inbound_turn", payload: Record<string, unknown> = {}, maxAttempts = 1) {
@@ -139,9 +161,10 @@ describe("dead turn on a real database", () => {
     expect(await estado(1)).toEqual({ silenciada: true, avisos: 1, passagens: 1 });
   });
 
-  it("an accepted message after the customer's is an answer", async () => {
+  // Only what another turn or a person sent is an answer: an AI row with no job behind it says nothing.
+  it("a person's message after the customer's is an answer", async () => {
     await cliente(1);
-    await mensagem(1, "outbound", "sent");
+    await mensagem(1, "outbound", "sent", "crm");
     await mata(await turno(1));
     await varre();
     expect(await estado(1)).toEqual({ silenciada: false, avisos: 0, passagens: 0 });
@@ -183,11 +206,12 @@ describe("dead turn on a real database", () => {
     await varre();
     await varre();
     const avisos = await pool.query(
-      `select title from agent_inbox_items where organization_id = $1 and kind = 'other'
+      `select title from agent_inbox_items where organization_id = $1 and kind = 'handoff'
         and ref_kind = 'conversation' and ref_id = $2 and status = 'open'`,
       [ORG, conversa(1)],
     );
-    expect(avisos.rowCount).toBe(1);
+    expect(avisos.rows).toEqual([{ title: expect.stringContaining("caso") }]);
+    expect(avisarLead).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ clienteSemResposta: true }));
   });
 
   it("the notice carries no customer name: members who cannot see the conversation read it", async () => {
@@ -244,6 +268,117 @@ describe("dead turn on a real database", () => {
     );
     expect(rows).toEqual([{ kind: "handoff", title: expect.stringContaining("11"), ref_id: null }]);
     for (let n = 1; n <= 11; n++) expect(await estado(n)).toMatchObject({ silenciada: true, passagens: 1 });
+  });
+});
+
+describe("answered means answered by another turn or a person", () => {
+  const passaram = async () => (await estado(1)).passagens;
+
+  it("the reply to the first message, sent after the second arrived, does not answer the second", async () => {
+    await cliente(1);
+    const primeiro = await turno(1);
+    await pool.query("update job_queue set status = 'done', created_at = now() - interval '1 minute' where id = $1", [primeiro]);
+    await mensagem(1, "inbound", "delivered");
+    await envioDoTurno(1, primeiro);
+    await mata(await turno(1));
+    await varre();
+    expect(await passaram()).toBe(1);
+  });
+
+  it("the dead turn's own \"one moment, let me check\" is not an answer", async () => {
+    await cliente(1);
+    const job = await turno(1);
+    await envioDoTurno(1, job);
+    await mata(job);
+    await varre();
+    expect(await passaram()).toBe(1);
+  });
+
+  it("a later turn's reply is an answer", async () => {
+    await cliente(1);
+    const morto = await turno(1);
+    await mata(morto);
+    await envioDoTurno(1, await turno(1));
+    await varre();
+    expect(await passaram()).toBe(0);
+  });
+
+  it("a thank-you does not call anyone", async () => {
+    await cliente(1);
+    await pool.query("update messages set body = 'Muito obrigada!' where organization_id = $1", [ORG]);
+    await mata(await turno(1));
+    await varre();
+    expect(await estado(1)).toEqual({ silenciada: false, avisos: 0, passagens: 0 });
+  });
+});
+
+describe("an outage", () => {
+  const abertos = async () =>
+    (
+      await pool.query<{ kind: string; title: string; ref_id: string | null }>(
+        "select kind, title, ref_id from agent_inbox_items where organization_id = $1 and status = 'open' order by ref_id nulls first",
+        [ORG],
+      )
+    ).rows;
+
+  async function recusas(total: number) {
+    for (let n = 1; n <= total; n++) {
+      await cliente(n);
+      const job = await turno(n);
+      await m.passagem.passarConversaPorFalha(
+        pool,
+        { organizationId: ORG, contactId: contato(n), conversationId: conversa(n) },
+        log,
+        { causa: "envio_recusado", jobId: job, casoCobre: true },
+      );
+    }
+  }
+
+  it("refused sends in live turns give one notice, not one each", async () => {
+    await recusas(14);
+    const avisos = await abertos();
+    // The ten that came before it was known to be an outage were absorbed by the one notice.
+    expect(avisos).toEqual([{ kind: "handoff", title: expect.stringContaining("14"), ref_id: null }]);
+  });
+
+  it("every conversation still reaches the owner or the rotation", async () => {
+    await pool.query(
+      `update organizations set settings = coalesce(settings, '{}'::jsonb) || '{"routing":{"mode":"round_robin"}}' where id = $1`,
+      [ORG],
+    );
+    await pool.query("delete from event_log where organization_id = $1", [ORG]);
+    await recusas(12);
+    const { rows } = await pool.query(
+      "select distinct entity_id from event_log where organization_id = $1 and event_type = 'conversation.routing_requested'",
+      [ORG],
+    );
+    expect(rows).toHaveLength(12);
+    await pool.query("update organizations set settings = settings - 'routing' where id = $1", [ORG]);
+  });
+
+  it("a notice that could not be written is written on the next sweep, and closes nothing else", async () => {
+    for (let n = 1; n <= 11; n++) {
+      await cliente(n);
+      await mata(await turno(n), `provider 503 request ${n}`);
+    }
+    await pool.query(
+      `insert into agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, ref_id)
+       values ($1,'handoff','warn','Outro aviso','x','conversation',$2)`,
+      [ORG, conversa(11)],
+    );
+    const semAviso = {
+      connect: () => pool.connect(),
+      query: (sql: string, v?: unknown[]) =>
+        sql.includes("values ($1, 'handoff', 'critical'")
+          ? Promise.reject(new Error("disk full"))
+          : pool.query(sql, v),
+    } as unknown as pg.Pool;
+    await m.passagem.passarFalhasDaIaParaPessoa(semAviso, log);
+    await varre();
+    const avisos = await abertos();
+    expect(avisos.filter((a) => a.ref_id === null)).toHaveLength(1);
+    expect(avisos.map((a) => a.title)).toContain("Outro aviso");
+    expect(avisos).toHaveLength(2);
   });
 });
 

@@ -102,6 +102,8 @@ export interface AvisoDoCrmInput {
    * da guarda 1 em `avisarLeadDoCrm`.
    */
   origem?: OrigemDaPassagem;
+  /** The AI gave up on a message of theirs: they are told even if the AI never spoke to them. */
+  clienteSemResposta?: boolean;
 }
 
 /** Status de `messages` que significam "chegou ao cliente". */
@@ -202,7 +204,7 @@ export async function avisarLeadDoCrm(
       status: string | null;
     }[];
     const iaJaFalou = linhas.some((m) => m.metadata?.aviso_de_escalacao !== true);
-    if (!iaJaFalou && input.origem !== "mcp_externo") {
+    if (!iaJaFalou && input.origem !== "mcp_externo" && !input.clienteSemResposta) {
       return { avisado: false, porque: "ia_nunca_falou_nesta_conversa" };
     }
     // Aviso `failed` não conta: ele nunca chegou (a linha nasce com o metadata
@@ -278,7 +280,7 @@ export async function avisarLeadDoCrm(
     // depois da fala do automático avisa venha de onde vier. Quem decide a hora
     // (guarda 4) continua sendo só quem está fora de turno.
     const decididaPorPessoa = input.origem === "caso_escalado";
-    const foraDeTurno = input.origem === "mcp_externo" || decididaPorPessoa;
+    const foraDeTurno = input.origem === "mcp_externo" || decididaPorPessoa || input.clienteSemResposta === true;
     // O aviso de passagem já ENTREGUE fecha a espera: ele é a despedida do
     // automático, e o cliente já a leu — repetir 24 h depois, sem mensagem nova,
     // é a repetição que a guarda 2 existe para segurar. `failed` não conta (a

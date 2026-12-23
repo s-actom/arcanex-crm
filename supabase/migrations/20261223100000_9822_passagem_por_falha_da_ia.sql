@@ -1,3 +1,4 @@
+-- manifest: **A handover caused by an AI failure has its own reason.** `passagens_de_atendimento.motivo_codigo` also accepts `falha_da_ia`. Idempotent; same value in `baseline.sql`.
 -- A handover caused by an AI failure gets its own reason: "low confidence" told the team that the
 -- assistant had judged the question, when it had not answered at all.
 alter table public.passagens_de_atendimento

@@ -11,6 +11,7 @@
  * A regra de busca NAO e reimplementada: vive em `lib/ai/knowledge/busca.ts` e
  * e a mesma para o agente e para a pessoa.
  */
+import { AVISO_DO_MATERIAL, delimitarMaterial } from "@/lib/ai/knowledge/nao-confiavel";
 import { z } from "zod";
 
 import {
@@ -79,7 +80,8 @@ export const crmSearchKnowledge: McpToolDefinition<typeof buscarInputShape> = {
     });
 
     return {
-      trechos: resultado.trechos,
+      aviso_sobre_o_conteudo: AVISO_DO_MATERIAL,
+      trechos: resultado.trechos.map((t) => ({ ...t, content: delimitarMaterial(t.content) })),
       melhor_similaridade: resultado.melhorSimilaridade,
     };
   },

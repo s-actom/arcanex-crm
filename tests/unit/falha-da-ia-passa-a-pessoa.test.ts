@@ -30,6 +30,8 @@ function banco(estado: Record<string, unknown> = {}, jobs = [job]) {
     if (sql.includes("pg_try_advisory_lock")) return { rows: [{ ok: true }] };
     if (sql.includes("where status = 'dead'")) return { rows: jobs.filter((j) => !feitos.has(j.id)) };
     if (sql.startsWith("update job_queue") && String(v[2]).includes('"handoff_por_falha"')) feitos.add(v[1] as string);
+    // "Answered" is its own query since it has to look at which job sent what.
+    if (sql.includes("as respondida")) return { rows: [{ respondida: estado.respondida === true }] };
     if (sql.includes("from conversations")) return { rows: [{ ...conversa, ...estado }] };
     return { rows: [] };
   });

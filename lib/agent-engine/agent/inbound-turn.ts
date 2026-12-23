@@ -89,6 +89,7 @@ import {
 } from '@/lib/escalacao/handoff-tecnico';
 import { TETO_DA_ESPERA_DA_DERIVACAO_MS } from '@/lib/messaging/media/derivable';
 import { citationsFromHits, searchKnowledge } from './search-knowledge';
+import { AVISO_DO_MATERIAL, delimitarMaterial } from '@/lib/ai/knowledge/nao-confiavel';
 import type { CrmEdgeConfig } from '../edge/crm/mcp-client';
 import { WahaChannelAdapter } from '../edge/channel/waha-adapter';
 import { blocoDaRespostaFalada, CAMPO_FALAR, deveFalarNesteEnvio, resolverVozDoTurno } from './voz-do-turno';
@@ -421,7 +422,7 @@ import { vetoReason } from '@/lib/leads/veto-activity';
 import { corposEnviadosDesdeUltimaInbound } from './memoria-envio';
 import { emitAgentActivityForContact } from '@/lib/leads/agent-activity';
 import { aplicaDestinoDaIntencao, funisDeProdutoDoRoteador } from './destino-da-intencao';
-import { passarConversaPorFalha } from './passagem-por-falha';
+import { nadaAResponder, passarConversaPorFalha } from './passagem-por-falha';
 import {
   JAILBREAK_ESCALATION_LEVEL,
   classifyJailbreak,
@@ -2488,6 +2489,12 @@ export interface AgentTurnInput {
   tracoDoTurno?: {
     coletor: ColetorDeFerramentas;
     desfecho: DesfechoDoTurno;
+    /** Filled once the turn owes the customer a reply; read when it ends (`passagem-por-falha.ts`). */
+    resposta?: {
+      enviadas: () => number;
+      dispensada: () => boolean;
+      canalRecusou: () => boolean;
+    };
   };
   /** monta a abertura APÓS o ritual de leitura (inbound vs. bloco temporal do follow-up). */
   buildOpening: (ritual: {
@@ -3000,6 +3007,22 @@ export async function runAgentTurn(
         executarTurnoDoAgente(deps, job, pool, ctx, input),
       ),
     );
+    // The one place where a finished turn that reached nobody gets a person (A11).
+    const resposta = input.tracoDoTurno?.resposta;
+    if (resposta && eTurnoDeResposta(job) && resposta.enviadas() === 0 && !resposta.dispensada()) {
+      await passarConversaPorFalha(
+        pool,
+        { organizationId: job.organization_id, contactId: leadIdDoJob, conversationId: input.conversationId },
+        logDaEscolta,
+        {
+          causa: resposta.canalRecusou() ? 'envio_recusado' : 'sem_resposta',
+          jobId: job.id,
+          casoCobre: job.kind === 'inbound_turn',
+          // Same sender, gates and language as every other handover of a live turn.
+          avisarNoTurno: () => escoltaDoTurno.avisarLead('outro'),
+        },
+      );
+    }
   } catch (e) {
     erro = e;
     // Job devolvido à fila (cap de envio, janela horária, handoff) não é falha
@@ -4959,6 +4982,19 @@ async function executarTurnoDoAgente(
   // Daqui em diante nada mais sai neste turno: cada nova tentativa seria outro
   // balão vermelho na conversa, com o mesmo destino.
   let falhaPermanenteNoTurno = false;
+  // The routing question is sent outside `outcomes`; a deliberate, declared silence is not a failure.
+  let roteiroEnviou = false;
+  let silencioEscolhido = false;
+  if (!preview && input.tracoDoTurno !== undefined) {
+    input.tracoDoTurno.resposta = {
+      enviadas: () =>
+        outcomes.filter((o) => o.kind === 'sent' || o.kind === 'already_sent' || o.kind === 'queued').length +
+        (roteiroEnviou ? 1 : 0),
+      dispensada: () =>
+        vetoIrrevogavel || turnoDescartado || passouParaAEquipe || capDeEnvioAtingido() || silencioEscolhido,
+      canalRecusou: () => falhaPermanenteNoTurno,
+    };
+  }
   // Citações acumuladas por buscas de conhecimento DESTE turno — anexadas à
   // próxima outbound enviada (shape de lib/ai/citations/types, que a UI já lê).
   let pendingCitations: ReturnType<typeof citationsFromHits> = [];
@@ -5462,7 +5498,14 @@ async function executarTurnoDoAgente(
         // busca com RAG — dois UUIDs por resultado, sem uso nenhum do lado dele
         // (nenhuma ferramenta os aceita como argumento). UUID cru na resposta ao
         // cliente foi MEDIDO nesta base; esta era uma fonte silenciosa dele.
-        return turnoProjeta(mcpToolIdsDoTurno) ? projetarRetornoDeTool(out) : out;
+        const paraOModelo = out.ok
+          ? {
+              ...out,
+              aviso_sobre_o_conteudo: AVISO_DO_MATERIAL,
+              results: out.results.map((r) => ({ ...r, content: delimitarMaterial(r.content) })),
+            }
+          : out;
+        return turnoProjeta(mcpToolIdsDoTurno) ? projetarRetornoDeTool(paraOModelo) : paraOModelo;
       },
     }),
     // #4133 (item 2): leitura do material INTEIRO pelo id, no modo
@@ -5489,7 +5532,9 @@ async function executarTurnoDoAgente(
         // habilitado do agente) fica no registrador, não aqui — e ele nunca
         // lança.
         evidenciasComerciais.registrarDocumento(out, source_id);
-        return out;
+        return out.ok
+          ? { ...out, aviso_sobre_o_conteudo: AVISO_DO_MATERIAL, conteudo: delimitarMaterial(out.conteudo) }
+          : out;
       },
     }),
     send_message: tool({
@@ -8253,17 +8298,6 @@ async function executarTurnoDoAgente(
           conversationId: input.conversationId,
           log: runLog,
         });
-        // The notice alone left the conversation with the AI, which cannot reach the customer.
-        await passarConversaPorFalha(
-          pool,
-          { organizationId: tenantId, contactId: leadId, conversationId: input.conversationId },
-          runLog,
-        ).catch((err: unknown) => {
-          runLog.error('refused send not handed over to a person', {
-            conversation_id: input.conversationId,
-            error: err instanceof Error ? err.message.slice(0, 200) : String(err),
-          });
-        });
       }
     };
 
@@ -8465,6 +8499,15 @@ async function executarTurnoDoAgente(
     // passar por ferramenta ou envio. Caso e aviso são efeitos do atendimento:
     // o claim/fronteira original precisa continuar válido. A recusa fica fora
     // dos catches best-effort, para o worker descartar o trabalho obsoleto.
+    // A "thank you" left unanswered calls nobody.
+    const soAgradecimento =
+      !preview &&
+      job.kind === 'inbound_turn' &&
+      tentativasDeEnvio === 0 &&
+      (await nadaAResponder(pool, { organizationId: tenantId, contactId: leadId, conversationId: input.conversationId }));
+    silencioEscolhido =
+      soAgradecimento || (silencioDeclarado && tentativasDeEnvio === 0 && !saidaTruncada && !correcaoTruncou);
+    let tituloDoAvisoMudo: string | null = null;
     const silencioSemRazaoLegitima =
       !preview &&
       // Só turno que RESPONDE ao cliente: retomada (followup) cortada não é "cliente sem resposta".
@@ -8475,6 +8518,7 @@ async function executarTurnoDoAgente(
       !turnoDescartado &&
       !passouParaAEquipe &&
       !capDeEnvioAtingido() &&
+      !soAgradecimento &&
       // A declaração de silêncio não apaga truncamento já observado.
       (!silencioDeclarado || saidaTruncada || correcaoTruncou);
     if (silencioSemRazaoLegitima && (saidaTruncada || correcaoTruncou || correcaoTentouEnviar || tetoNaCorrecao || correcaoSemDesfecho)) {
@@ -8576,6 +8620,7 @@ async function executarTurnoDoAgente(
         // leva o MESMO texto do caso, no idioma da organização, e aponta para a
         // conversa; um aberto por conversa e causa (`kind_ref_e_titulo`).
         const aviso = textosDaFalha(idiomaDaOrg);
+        tituloDoAvisoMudo = aviso.titulo;
         try {
           await insertInboxItem(
             pool,
@@ -8598,16 +8643,6 @@ async function executarTurnoDoAgente(
           });
         }
       }
-    }
-
-    // A reply turn that ends with nothing delivered, after its one correction, ends with a person:
-    // the case or notice above does not put anybody in the conversation.
-    if (silencioSemRazaoLegitima && roteiro === null) {
-      await passarConversaPorFalha(
-        pool,
-        { organizationId: tenantId, contactId: leadId, conversationId: input.conversationId },
-        runLog,
-      );
     }
 
     // ROTEIRO: a pergunta pendente é compromisso. Se o modelo não a fez, o motor
@@ -8671,9 +8706,22 @@ async function executarTurnoDoAgente(
               },
             });
             rastroDoEnvio.registrarCadeia(chain);
-            return chain.status !== 'vetoed' && (chain.outcome.kind === 'sent' || chain.outcome.kind === 'already_sent');
+            if (chain.status !== 'vetoed' && chain.outcome.kind === 'failed') falhaPermanenteNoTurno = true;
+            const saiu =
+              chain.status !== 'vetoed' && (chain.outcome.kind === 'sent' || chain.outcome.kind === 'already_sent');
+            roteiroEnviou ||= saiu;
+            return saiu;
           },
         },
+      );
+    }
+
+    // The script's question went out after all: "no message was sent" would be false.
+    if (roteiroEnviou && tituloDoAvisoMudo !== null) {
+      await pool.query(
+        `update agent_inbox_items set status = 'resolved', resolved_at = now()
+          where organization_id = $1 and kind = 'other' and ref_id = $2 and title = $3 and status = 'open'`,
+        [tenantId, input.conversationId, tituloDoAvisoMudo],
       );
     }
 
