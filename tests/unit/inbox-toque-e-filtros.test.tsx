@@ -131,7 +131,10 @@ describe("G1 — «Iniciar conversa» na linha da busca", () => {
 
     const painel = fonte("components/inbox/PainelIniciarConversa.tsx");
     expect(painel).toContain('data-testid="iniciar-conversa-no-computador"');
-    expect(painel).toContain('{t("Iniciar conversa")}\n        </Button>');
+    expect(painel).toContain('{t("Iniciar conversa")}');
+    // Ecrã baixo (R4): o comando muda-se para a linha da busca.
+    expect(layout).toContain("{!alturaCurta && <BotaoIniciarConversa />}");
+    expect(layout).toContain("acaoDaBusca={alturaCurta ? <BotaoIniciarConversa naLinhaDaBusca /> : undefined}");
   });
 });
 
@@ -141,7 +144,7 @@ describe("a linha «Ordem:» escreve as duas ordens (ECRA-P2 e ECRA-P5)", () => 
   const ordem = layout.slice(inicioDoBloco, inicioDoBloco + 3000);
 
   it("o rótulo «Ordem:» está à vista", () => {
-    expect(ordem).toContain('<span className="mr-1 text-text-muted">{t("Ordem:")}</span>');
+    expect(ordem).toContain('<span className="sr-only mr-1 text-text-muted @[20rem]:not-sr-only">{t("Ordem:")}</span>');
   });
 
   it("nenhuma das opções esconde o texto", () => {
@@ -150,7 +153,7 @@ describe("a linha «Ordem:» escreve as duas ordens (ECRA-P2 e ECRA-P5)", () => 
   });
 
   it("a linha quebra entre os botões e tem folga à volta da pastilha", () => {
-    expect(ordem).toContain("flex flex-wrap items-center gap-1 border-b border-border px-3 py-1.5");
+    expect(ordem).toContain("flex flex-wrap items-center gap-x-1 gap-y-3 border-b border-border px-3 py-1.5");
   });
 });
 

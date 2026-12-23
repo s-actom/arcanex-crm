@@ -172,7 +172,7 @@ describe("o botão Nova conversa e a folga no fim da lista (#6270, #5583)", () =
     expect(painel).toContain('data-testid="nova-conversa-no-celular"');
     // No computador o comando tem faixa própria e texto à vista (ECRA-P4,
     // decisão do dono de repor o produto), e continua só no computador.
-    expect(painel).toContain('className="flex px-3 pt-2 pb-1 max-md:hidden"');
+    expect(painel).toContain('"flex px-3 pt-2 pb-1 max-md:hidden"');
     expect(painel).toContain('className="ds-alvo-44 gap-1.5"');
   });
 });

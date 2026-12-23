@@ -35,6 +35,7 @@ import { ChatThread } from "./ChatThread";
 import { Composer, type ComposerHandle, type RascunhoDoComposer } from "./Composer";
 import { ConversationHeader } from "./ConversationHeader";
 import { BotaoIniciarConversa } from "./PainelIniciarConversa";
+import { useAlturaCurta } from "@/hooks/ui/useAlturaCurta";
 import { RetentionNotice } from "./RetentionNotice";
 import { AvisoDeRitmo } from "./AvisoDeRitmo";
 import { VagaDoAssistente } from "@/components/assistente-gerencial/VagaDoAssistente";
@@ -557,6 +558,7 @@ function InboxNoEscopo({
   // contato novo para depois da primeira página e o atendente não o via. Lida
   // num efeito (nunca no `useState`), para o primeiro paint do servidor e do
   // navegador baterem.
+  const alturaCurta = useAlturaCurta();
   const [ordemDaFila, setOrdemDaFila] = useState<"recentes" | "espera">("espera");
   useEffect(() => {
     try {
@@ -1287,9 +1289,12 @@ function InboxNoEscopo({
             e pisaria a altura antes de acertar): a régua é a mesma do
             cabeçalho da conversa, `(max-height: 600px) and (pointer: coarse)`.
             Com ponteiro fino (notebook de janela baixa) nada muda. */}
-        <div className="shrink-0 [@media(max-height:600px)_and_(pointer:coarse)]:max-h-[45%] [@media(max-height:600px)_and_(pointer:coarse)]:overflow-y-auto">
-        <BotaoIniciarConversa />
+        <div className="@container shrink-0 [@media(max-height:600px)_and_(pointer:coarse)]:max-h-[45%] [@media(max-height:600px)_and_(pointer:coarse)]:overflow-y-auto">
+        {/* A lying phone has no height for a strip of its own: the command
+            moves into the search row there. */}
+        {!alturaCurta && <BotaoIniciarConversa />}
         <InboxFilters
+          acaoDaBusca={alturaCurta ? <BotaoIniciarConversa naLinhaDaBusca /> : undefined}
           value={filterValue}
           onChange={setFilterValue}
           filas={filasDaOrganizacao?.data ?? []}
@@ -1318,12 +1323,13 @@ function InboxNoEscopo({
         )}
         {filterValue.tab === "unassigned" && (
           <div
-            className="flex flex-wrap items-center gap-1 border-b border-border px-3 py-1.5 text-xs"
+            className="flex flex-wrap items-center gap-x-1 gap-y-3 border-b border-border px-3 py-1.5 text-xs"
             role="group"
             aria-label={t("Ordem da fila")}
             data-testid="ordem-da-fila"
           >
-            <span className="mr-1 text-text-muted">{t("Ordem:")}</span>
+            {/* Narrow column: the label cost a second row, and one conversation on screen. */}
+            <span className="sr-only mr-1 text-text-muted @[20rem]:not-sr-only">{t("Ordem:")}</span>
             {(
               [
                 ["recentes", t("Mais recentes")],
@@ -1339,7 +1345,7 @@ function InboxNoEscopo({
                 className={cn(
                   // Mesma altura de toque dos chips "Não lidos"/"Grupos" (32 px);
                   // o rótulo não quebra — quem quebra é a faixa, entre os botões.
-                  "h-8 shrink-0 whitespace-nowrap rounded-full px-3 transition-colors",
+                  "ds-alvo-44 h-8 shrink-0 whitespace-nowrap rounded-full px-3 transition-colors",
                   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                   ordemDaFila === valor
                     ? "bg-accent-soft font-medium text-accent"

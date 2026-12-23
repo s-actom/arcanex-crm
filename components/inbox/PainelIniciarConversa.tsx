@@ -375,7 +375,12 @@ export function IniciarConversaDialog({
  * `agent`, que é o que a rota exige para abrir conversa em nome da organização.
  * Quem não pode atender não vê um botão que o servidor vai recusar.
  */
-export function BotaoIniciarConversa() {
+export function BotaoIniciarConversa({
+  naLinhaDaBusca = false,
+}: {
+  /** Icon plus name, inside the search row; the words show when the column is wide. */
+  naLinhaDaBusca?: boolean;
+} = {}) {
   const t = useT();
   const podeIniciar = usePermission("inbox.claim");
   const [aberto, setAberto] = useState(false);
@@ -386,17 +391,20 @@ export function BotaoIniciarConversa() {
     <>
       {/* A strip of its own, with the words written out. #5465: on a phone it
           gives way to the floating "Nova conversa" button below. */}
-      <div className="flex px-3 pt-2 pb-1 max-md:hidden">
+      <div className={naLinhaDaBusca ? "shrink-0 max-md:hidden" : "flex px-3 pt-2 pb-1 max-md:hidden"}>
         <Button
           type="button"
           variant="outline"
           size="sm"
           data-testid="iniciar-conversa-no-computador"
           className="ds-alvo-44 gap-1.5"
+          title={t("Iniciar conversa")}
           onClick={() => setAberto(true)}
         >
           <ChatCircle size={16} weight="regular" aria-hidden />
-          {t("Iniciar conversa")}
+          <span className={naLinhaDaBusca ? "sr-only @[24rem]:not-sr-only" : undefined}>
+            {t("Iniciar conversa")}
+          </span>
         </Button>
       </div>
       <Button
