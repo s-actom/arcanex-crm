@@ -12,6 +12,7 @@ import { logger } from "@/lib/logger";
 import { cookieSecure } from "@/lib/supabase/cookie-secure";
 import { confiarNesteDispositivo, DIAS_DE_CONFIANCA } from "@/lib/auth/dispositivo-confiavel";
 import { mfaBloqueadoPorFalhas, registrarFalhaDeMfa } from "@/lib/auth/rate-limit";
+import { rememberNetwork } from "@/lib/auth/known-network";
 
 export type VerifyMfaResult =
   | { ok: false; error: "mfa_invalid" }
@@ -104,6 +105,7 @@ export async function verifyMfa(code: string, next?: string, confiar = false): P
 
   // Reset attempt counter and audit success.
   store.delete(ATTEMPT_COOKIE);
+  if (user.email) await rememberNetwork(user.id, user.email, ip);
   await audit({
     action: "auth.mfa_success",
     actorUserId: user.id,

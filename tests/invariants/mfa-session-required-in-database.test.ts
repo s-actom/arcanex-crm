@@ -470,7 +470,8 @@ describe("9801 — access already issued ends with the factor", () => {
 
   // A mark only matters while a token issued before it can still be presented.
   it.each([
-    ["the server", byServer(GOV_AGENT_A)],
+    // Not the person whose 29-day mark is counted: ending their own would write it anew.
+    ["the server", byServer(GOV_ADMIN)],
     ["the owner", byOwner],
   ])("ending sessions (%s) drops marks older than any token", (_name, end) => {
     const marks = `insert into public.mfa_session_cutoffs (user_id, ended_at) values

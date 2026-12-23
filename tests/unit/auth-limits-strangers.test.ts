@@ -11,6 +11,11 @@ import {
 } from "@/lib/auth/rate-limit";
 
 vi.mock("next/headers", () => ({ headers: vi.fn() }));
+/** `email ip` pairs where the account has already signed in. */
+const known = vi.hoisted(() => new Set<string>());
+vi.mock("@/lib/auth/known-network", () => ({
+  isKnownNetwork: async (email: string, ip: string) => known.has(`${email} ${ip}`),
+}));
 
 /** The next calls come from `ip`; `null` is an install that sees no client address. */
 function from(ip: string | null) {
@@ -45,30 +50,41 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
 });
 
-describe("password login: strangers do not lock the owner out", () => {
-  it("one stranger's connection, all day, leaves the owner's connection open", async () => {
-    expect(await day("a@example.test", () => "198.51.100.1")).toBe(57);
-    from("203.0.113.9");
+describe("password login: the known network always gets in, unknown ones share one ceiling", () => {
+  const OWNER = "203.0.113.9";
+  const rotating = (m: number) => `10.0.${m >> 8}.${m & 255}`;
+
+  it("strangers, however many networks, get the old 57 a day and never shut the known one", async () => {
+    known.add(`a@example.test ${OWNER}`);
+    expect(await day("a@example.test", rotating)).toBe(57);
+    from(OWNER);
     expect(await guess("a@example.test")).toBe(true);
+    from("198.51.100.7");
+    expect(await guess("a@example.test")).toBe(false);
   });
 
-  it("any number of connections is still capped per account", async () => {
-    const reached = await day("b@example.test", (m) => `10.0.${m >> 8}.${m & 255}`);
-    expect(reached).toBeGreaterThanOrEqual(200);
-    expect(reached).toBeLessThanOrEqual(248);
-    from("203.0.113.9");
-    expect(await guess("b@example.test")).toBe(false);
+  it("an IPv6 /56 that keeps changing /64 is one crowd of strangers", async () => {
+    known.add(`b@example.test ${OWNER}`);
+    expect(await day("b@example.test", (m) => `2001:db8:1:${(m % 256).toString(16)}::1`)).toBe(57);
+    from(OWNER);
+    expect(await guess("b@example.test")).toBe(true);
   });
 
-  it("says when the account ceiling closes, for the audit trail", async () => {
+  it("the known network is counted on its own: capped at 57, spending nothing of the others", async () => {
+    known.add(`f@example.test ${OWNER}`);
+    expect(await day("f@example.test", () => OWNER)).toBe(57);
+    from("198.51.100.8");
+    expect(await guess("f@example.test")).toBe(true);
+  });
+
+  it("the thirty-minute step is reported once strangers from many networks reach it", async () => {
     vi.setSystemTime(Date.parse("2026-03-02T00:00:00Z"));
     const events = [];
-    for (let i = 0; i < 200; i++) {
+    for (let i = 0; i < 10; i++) {
       from(`10.3.0.${i}`);
-      events.push(await registrarFalhaDeLogin("f@example.test", AUTH_LIMITS.login));
+      events.push(await registrarFalhaDeLogin("g@example.test", AUTH_LIMITS.login));
     }
-    expect(events.slice(0, 199)).toEqual(Array(199).fill(null));
-    expect(events[199]).toMatchObject({ acao: "auth.login_bloqueio_30min", segundos: 1800 });
+    expect(events.at(-1)).toMatchObject({ acao: "auth.login_bloqueio_30min", segundos: 1800 });
   });
 
   it("without a client address the account keeps the old limit", async () => {
@@ -76,8 +92,8 @@ describe("password login: strangers do not lock the owner out", () => {
   });
 
   it("choosing a new password by e-mail opens the account again", async () => {
-    await day("d@example.test", (m) => `10.1.${m >> 8}.${m & 255}`);
-    from("203.0.113.9");
+    await day("d@example.test", rotating);
+    from("198.51.100.9");
     await liberarBloqueioProgressivo("d@example.test");
     expect(await guess("d@example.test")).toBe(true);
   });
@@ -89,17 +105,13 @@ describe("password reset requests", () => {
     return authRateLimited("reset", "e@example.test", AUTH_LIMITS.reset);
   };
 
-  it("a stranger spends their own three, not the owner's", async () => {
-    vi.setSystemTime(Date.parse("2026-04-01T10:00:00Z"));
-    for (let i = 0; i < 3; i++) expect(await ask("198.51.100.2")).toBe(false);
-    for (let i = 0; i < 20; i++) expect(await ask("198.51.100.2")).toBe(true);
-    expect(await ask("203.0.113.9")).toBe(false);
-  });
-
-  it("however many connections ask, one inbox gets at most nine an hour", async () => {
+  it("unknown networks share three an hour; the owner's known one keeps its own three", async () => {
+    known.add("e@example.test 203.0.113.9");
     vi.setSystemTime(Date.parse("2026-04-02T10:00:00Z"));
     let sent = 0;
     for (let i = 0; i < 100; i++) if (!(await ask(`10.2.0.${i}`))) sent++;
-    expect(sent).toBe(9);
+    expect(sent).toBe(3);
+    for (let i = 0; i < 3; i++) expect(await ask("203.0.113.9")).toBe(false);
+    expect(await ask("203.0.113.9")).toBe(true);
   });
 });
