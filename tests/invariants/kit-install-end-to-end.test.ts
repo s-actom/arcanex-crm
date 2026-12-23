@@ -1,0 +1,221 @@
+/**
+ * The whole install.sh --yes over an empty database and over one that already has data, cut in the
+ * middle of the database step. See tests/helpers/kit-bench.ts for what is real.
+ */
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { database, Installation, picture, prelude, psql, type Run } from "../helpers/kit-bench";
+
+const DB = "kit_install";
+const EMPTY = "kit_install_empty";
+/** The template with the baseline applied once more: what a database that already had it ends up as. */
+const AGAIN = "kit_install_again";
+const template = process.env.TEST_DB_TEMPLATE_UMA_APLICACAO as string;
+const ALL = ["app 0.9.0", "caddy 0.9.0", "scheduler 0.9.0", "supabase-rest", "waha 0.9.0", "worker 0.9.0"];
+const APPLY = "* -qtA -f -*";
+
+let kit: Installation;
+let applied: string;
+const ready = (from: string, services: Record<string, string>) => {
+  database(DB, from);
+  psql(DB, "insert into auth.users (id, email) values (gen_random_uuid(), 'owner@example.com')");
+  kit.installed("v0.9.0", services);
+  kit.answers({
+    DOMAIN: "crm.example.com",
+    ACME_EMAIL: "owner@example.com",
+    NEXT_PUBLIC_SUPABASE_URL: "https://db.example.com",
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: "sb_publishable_x",
+    SUPABASE_SERVICE_ROLE_KEY: "sb_secret_x",
+    ANTHROPIC_API_KEY: "sk-ant-x",
+    OWNER_EMAIL: "owner@example.com",
+    OWNER_PASSWORD: " eight or more ",
+  });
+};
+const install = (env: Record<string, string> = {}): Promise<Run> => kit.run("selfhost-kit/install.sh --yes", env);
+
+beforeAll(() => {
+  psql("postgres", `drop database if exists ${EMPTY} with (force);`);
+  psql("postgres", `create database ${EMPTY};`);
+  psql(EMPTY, prelude());
+  database(AGAIN, template);
+  psql(AGAIN, readFileSync("supabase/baseline.sql", "utf8"));
+  applied = picture(AGAIN);
+  kit = new Installation(DB);
+}, 300_000);
+afterAll(() => {
+  for (const name of [DB, EMPTY, AGAIN]) psql("postgres", `drop database if exists ${name} with (force);`);
+  psql("postgres", "drop role if exists kit_installs; drop role if exists kit_other;");
+  kit.remove();
+});
+
+describe("the whole install.sh", () => {
+  it("an empty database: the schema goes in, the first account is created and everything starts", async () => {
+    ready(EMPTY, { app: "exited", worker: "exited", scheduler: "exited", caddy: "exited", waha: "exited" });
+    const run = await install();
+    expect(run.status, run.out).toBe(0);
+    expect(kit.running()).toEqual(ALL);
+    expect(JSON.parse(kit.account())).toMatchObject({ email: "owner@example.com", password: " eight or more " });
+    expect(kit.record()).toBe("");
+  }, 600_000);
+
+  const running = { scheduler: "exited" };
+  const WAS = ["app 0.9.0", "caddy 0.9.0", "supabase-rest", "waha 0.9.0", "worker 0.9.0"];
+  const data = () => psql(DB, "select count(*) from public.organizations where slug = 'kit-a'");
+  const withData = () => {
+    ready(template, running);
+    psql(DB, "insert into public.organizations (slug, legal_name, display_name) values ('kit-a', 'A', 'A')");
+  };
+
+  it.each([["an empty database", EMPTY], ["one that already has data", template]])("with its own Supabase and %s: the limit of second factor attempts goes on", async (_, from) => {
+    ready(from, { scheduler: "exited" });
+    kit.withBundledSupabase("v0.9.0");
+    kit.answers({ SUPABASE_INTERNAL_URL: "http://127.0.0.1:8000" });
+    const run = await install();
+    expect(run.status, run.out).toBe(0);
+    expect(kit.brake()).toBe("true");
+    expect(kit.lockedOut()).toBe("");
+  }, 600_000);
+
+  it("a database that already has data: nobody writes while the schema goes in, and the data stays", async () => {
+    withData();
+    const run = await install();
+    expect(run.status, run.out).toBe(0);
+    expect(run.out).toMatch(/este banco já tem o schema|this database already has the schema/);
+    const calls = kit.calls().split("\n");
+    const stop = calls.findIndex((c) => /stop .*app/.test(c));
+    expect(stop).toBeGreaterThan(-1);
+    expect(stop).toBeLessThan(calls.findIndex((c) => c.includes("-qtA -f -")));
+    expect(data()).toBe("1");
+    expect(kit.record()).toBe("");
+    expect(kit.running()).toEqual(ALL);
+  }, 600_000);
+
+  it.each(["before", "alive", "after"])("cut in the database step (%s): the next run finishes it, and nothing it says deletes data", async (when) => {
+    withData();
+    const run = await install({ CUT: APPLY, CUT_WHEN: when });
+    expect(run.signal, run.out).toBe("SIGKILL");
+    expect(kit.record()).toContain("quem=instalar");
+    expect(kit.running()).toEqual(["caddy 0.9.0", "waha 0.9.0"]);
+    const next = await install();
+    expect(next.status, next.out).toBe(0);
+    expect(run.out + next.out).not.toMatch(/drop schema|down -v|rm -rf|volume rm/i);
+    expect(kit.record()).toBe("");
+    expect(kit.running()).toEqual(ALL);
+    expect(data()).toBe("1");
+    expect(picture(DB)).toBe(applied);
+  }, 600_000);
+
+  it("the settings point again at the database of a restore that stopped halfway: only the update opens it", async () => {
+    withData();
+    writeFileSync(join(kit.repo, ".arcanex-em-curso-api"), "quem=repor\netapa=banco\nendereco=x/y\nservicos=app\napi=supabase-rest\n");
+    const before = picture(DB);
+    const running = kit.running();
+    const run = await install();
+    expect(run.status, run.out).not.toBe(0);
+    expect(run.out).toContain("bash selfhost-kit/update.sh");
+    expect(picture(DB)).toBe(before);
+    expect(kit.running()).toEqual(running);
+    expect(kit.record()).toContain("quem=repor");
+  }, 300_000);
+
+  it("a proxy address that Caddy cannot read: nothing is touched and what runs keeps running", async () => {
+    withData();
+    appendFileSync(join(kit.repo, ".env"), "AUTH_TRUSTED_PROXIES='203.0.113.0/24, 10.0.0.300'\n");
+    const before = [picture(DB), kit.file(".env")];
+    const run = await install();
+    expect(run.status, run.out).not.toBe(0);
+    expect(run.out).toMatch(/AUTH_TRUSTED_PROXIES.*10\.0\.0\.300/);
+    expect(kit.calls()).not.toMatch(/ up -d| stop |-qtA -f -/);
+    expect([picture(DB), kit.file(".env")]).toEqual(before);
+    expect(kit.running()).toEqual(WAS);
+    expect(kit.record()).toBe("");
+  }, 300_000);
+
+  it("a table of the product that belongs to somebody else: named, untouched, and what ran comes back", async () => {
+    withData();
+    psql("postgres", "drop role if exists kit_other; create role kit_other;");
+    psql(DB, "alter table public.contacts owner to kit_other; create role kit_installs login createrole; grant postgres to kit_installs; grant authenticated to kit_installs with admin option;");
+    const before = picture(DB);
+    const run = await install({ DB_USER: "kit_installs" });
+    expect(run.status, run.out).not.toBe(0);
+    expect(run.out).toContain("contacts (kit_other)");
+    expect(run.out).not.toMatch(/drop schema|down -v|rm -rf|volume rm/i);
+    expect(picture(DB)).toBe(before);
+    expect(kit.record()).toBe("");
+    expect(kit.running()).toEqual(WAS);
+  }, 600_000);
+
+  // Typed at the question, kept in the .env and sent to the login service: the same characters.
+  // A small file stands in for the baseline: here only the account is under test.
+  const typing = async (lines: string[], env: Record<string, string> = {}): Promise<Run> => {
+    writeFileSync(join(kit.repo, "supabase/baseline.sql"), "set statement_timeout = 0;\ncreate table if not exists public.organizations (id uuid);\n");
+    return kit.run("selfhost-kit/install.sh", env, `${lines.join("\n")}\n`);
+  };
+  const asking = () => {
+    ready(template, running);
+    kit.answers({ AI_PROVIDER: "anthropic", APP_NAME: "CRM", APP_LOCALE: "pt-BR", APP_ACCENT_HEX: "#112233", SUPPORT_EMAIL: "help@example.com", RESEND_API_KEY: "re_x", RESEND_FROM_EMAIL: "crm@example.com", OPENAI_API_KEY: "sk-x" });
+    psql(DB, "delete from auth.users");
+  };
+  it.each([
+    ["spaces at both ends", "  spaces at both ends  "],
+    ["a tab", "with\ta tab\t"],
+    ["quotes", `"double" and 'single'`],
+    ["backslashes", "back\\slash\\t\\"],
+    ["a dollar and a backtick", "$HOME `id` $(id)"],
+    ["accents", "çãé àü ñ 100%"],
+    ["exactly 72 bytes", `${"ã".repeat(35)}bc`],
+  ])("the first account gets the password exactly as typed: %s", async (_what, password) => {
+    asking();
+    kit.answers({ OWNER_PASSWORD: "" });
+    const run = await typing(["", "", password, "", "", "c", "", ""]);
+    expect(run.status, run.out).toBe(0);
+    expect(JSON.parse(kit.account()).password).toBe(password);
+    expect(run.out).not.toContain(password.trim());
+    // The next run takes it from the .env.
+    const next = await kit.run("selfhost-kit/install.sh --yes", {});
+    expect(next.status, next.out).toBe(0);
+    expect(JSON.parse(kit.account()).password).toBe(password);
+  }, 300_000);
+
+  it("a password over 72 bytes is refused at the question, with the reason, and another is asked for", async () => {
+    asking();
+    kit.answers({ OWNER_PASSWORD: "" });
+    const long = `${"ã".repeat(36)}b`;
+    const run = await typing(["", "", long, "good enough", "", "", "c", "", ""]);
+    expect(run.status, run.out).toBe(0);
+    expect(run.out).toMatch(/73 bytes/);
+    expect(run.out).not.toContain(long);
+    expect(JSON.parse(kit.account()).password).toBe("good enough");
+  }, 300_000);
+
+  it("a refused password that an earlier run kept: says why, asks for another and finishes", async () => {
+    asking();
+    const long = `${"ã".repeat(36)}b`;
+    kit.answers({ OWNER_PASSWORD: long });
+    const unattended = await kit.run("selfhost-kit/install.sh --yes", {});
+    expect(unattended.status).not.toBe(0);
+    expect(unattended.out).toMatch(/73 bytes/);
+    const run = await typing(["", "", "good enough", "", "", "c", "", ""]);
+    expect(run.status, run.out).toBe(0);
+    expect(unattended.out + run.out).not.toContain(long);
+    expect(JSON.parse(kit.account()).password).toBe("good enough");
+  }, 300_000);
+
+  it("Supabase finds the password too weak: says so, asks for another, and the .env keeps the one that worked", async () => {
+    asking();
+    kit.answers({ OWNER_PASSWORD: "password1" });
+    const weak = { LOGIN_REFUSES: "password1" };
+    const unattended = await kit.run("selfhost-kit/install.sh --yes", weak);
+    expect(unattended.status).not.toBe(0);
+    expect(unattended.out).toMatch(/recusou esta senha/);
+    expect(unattended.out).not.toMatch(/service_role/);
+    const run = await typing(["", "", "", "", "c", "another one"], weak);
+    expect(run.status, run.out).toBe(0);
+    expect(unattended.out + run.out).not.toMatch(/password1|another one/);
+    expect(JSON.parse(kit.account()).password).toBe("another one");
+    expect(readFileSync(join(kit.repo, ".env"), "utf8")).toContain('OWNER_PASSWORD="another one"');
+  }, 300_000);
+});

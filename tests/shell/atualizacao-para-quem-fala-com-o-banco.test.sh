@@ -121,14 +121,14 @@ DUBLE
 chmod +x "$tmp/bin/docker"
 
 echo "caso 5 — GUARDA DE VACUIDADE: as funções do ciclo existem"
-for f in pausar_o_que_fala_com_o_banco restaurar_servicos; do
+for f in medir_o_que_para pausar_o_que_fala_com_o_banco religar_o_supabase; do
   declare -F "$f" >/dev/null 2>&1 && ok "$f está declarada" \
     || nao "$f existe" "declarada em _common.sh" "ausente — os casos abaixo medem o nada"
 done
 
 echo "caso 6 — para as três peças do Supabase pelo nome exato"
 : > "$diario"; REGRAS_FALTANDO=""
-pausar_o_que_fala_com_o_banco >/dev/null 2>&1
+medir_o_que_para; pausar_o_que_fala_com_o_banco >/dev/null 2>&1
 grep -q 'stop realtime-dev.supabase-realtime supabase-rest supabase-studio' "$diario" \
   && ok "parou as três num comando só" \
   || nao "parar as três" "stop realtime-dev... supabase-rest supabase-studio" "$(tr '\n' ';' < "$diario")"
@@ -136,29 +136,9 @@ grep -q 'stop app worker scheduler' "$diario" \
   && ok "e parou o CRM, o worker e o agendador" \
   || nao "parar o CRM" "stop app worker scheduler" "$(tr '\n' ';' < "$diario")"
 
-echo "caso 7 — com regra faltando, o CRM NÃO volta ao ar"
-# Um CRM fora do ar é um problema visível que alguém resolve. Um CRM no ar sem
-# regra de isolamento mostra tela vazia para todo mundo e ninguém sabe por quê —
-# foi exatamente o que custou um dia inteiro nesta instalação.
-: > "$diario"; REGRAS_FALTANDO="crm_leads_select|crm_leads"
-restaurar_servicos >/dev/null 2>&1
-grep -q 'start realtime-dev' "$diario" \
-  && ok "as peças do Supabase voltam (elas não são o risco)" \
-  || nao "peças do Supabase voltam" "start realtime-dev..." "$(tr '\n' ';' < "$diario")"
-grep -q 'up -d app' "$diario" \
-  && nao "o CRM fica parado" "sem 'up -d app'" "$(tr '\n' ';' < "$diario")" \
-  || ok "o CRM fica parado de propósito"
-
-echo "caso 8 — CONTROLE: sem regra faltando, o CRM volta"
-# Sem este controle, uma implementação que NUNCA subisse o CRM passaria no caso
-# 7 — e deixaria toda instalação do mundo fora do ar depois de atualizar.
-: > "$diario"; REGRAS_FALTANDO=""
-pausar_o_que_fala_com_o_banco >/dev/null 2>&1
-: > "$diario"
-restaurar_servicos >/dev/null 2>&1
-grep -q 'up -d app' "$diario" && ok "tudo certo: o CRM volta" \
-  || nao "o CRM volta" "up -d app" "$(tr '\n' ';' < "$diario")"
-
+# Quem volta depois do banco, com que imagem e sem a página de manutenção por cima, mede-se
+# com o update.sh inteiro, corte a corte: tests/invariants/kit-update-end-to-end.test.ts
+# (eram os casos 7, 8, 25 e 26, de uma função que já não existe).
 
 # ── O BOTÃO NÃO ACENDE ANTES DE A IMAGEM EXISTIR ─────────────────────────────
 #
@@ -258,7 +238,7 @@ exit 0
 DUBLE
 chmod +x "$tmp/bin/docker"
 PARADOS="peca-fantasma"; REGRAS_FALTANDO=""
-saida_volta="$(restaurar_servicos 2>&1)"
+saida_volta="$(religar_o_supabase 2>&1)"
 case "$saida_volta" in
   *peca-fantasma*) ok "grita nomeando quem nao voltou" ;;
   *) nao "grita nomeando a peca" "menciona peca-fantasma" "$saida_volta" ;;
@@ -282,7 +262,7 @@ exit 0
 DUBLE
 chmod +x "$tmp/bin/docker"
 PARADOS="peca-boa"; REGRAS_FALTANDO=""
-saida_volta="$(restaurar_servicos 2>&1)"
+saida_volta="$(religar_o_supabase 2>&1)"
 case "$saida_volta" in
   *peca-boa*) nao "silencio quando tudo volta" "(sem alarme)" "$saida_volta" ;;
   *) ok "silencio quando tudo volta" ;;
@@ -294,7 +274,7 @@ echo "caso 17 — o gatilho cobre INTERRUPCAO, nao so saida normal"
 # as pecas paradas, exatamente o desfecho medido.
 UP="$(cat "$RAIZ/selfhost-kit/update.sh")"
 case "$UP" in
-  *"trap restaurar_servicos EXIT"*"trap 'exit 130' INT"*"trap 'exit 143' TERM"*"trap 'exit 129' HUP"*) ok "cobre EXIT, INT, TERM e HUP" ;;
+  *"trap ao_sair EXIT"*"trap 'exit 130' INT"*"trap 'exit 143' TERM"*"trap 'exit 129' HUP"*) ok "cobre EXIT, INT, TERM e HUP" ;;
   *) nao "gatilho cobre sinais" "trap ... EXIT INT TERM HUP" "so EXIT" ;;
 esac
 
@@ -447,31 +427,16 @@ case "$linha_caddy" in
   *) nao "rede interna" "<projeto>_internal" "$linha_caddy" ;;
 esac
 
-echo "caso 25 — o aviso desce quando o CRM volta"
-: > "$diario"; duble_diario
-REGRAS_FALTANDO="" PARADOS="" restaurar_servicos >/dev/null 2>&1
-grep -q 'rm -f arcanex-manutencao' "$diario" && ok "o aviso desceu" \
-  || nao "aviso desce" "rm -f arcanex-manutencao" "$(tr '\n' ';' < "$diario")"
-
-echo "caso 26 — ⛔ CONTROLE: com regra faltando, o aviso FICA de pe"
-# O CRM nao volta ao ar com regra de isolamento faltando. Nesse caso a pagina e a
-# UNICA coisa que explica a quem tentar abrir por que o sistema nao responde.
-: > "$diario"; duble_diario
-REGRAS_FALTANDO="crm_leads_select|crm_leads" PARADOS="" restaurar_servicos >/dev/null 2>&1
-grep -q 'rm -f arcanex-manutencao' "$diario" \
-  && nao "o aviso fica" "sem 'rm -f arcanex-manutencao'" "$(tr '\n' ';' < "$diario")" \
-  || ok "o aviso fica de pe explicando por que o CRM nao voltou"
-
 echo "caso 27 — o aviso desce ANTES de o CRM subir, nunca depois"
 # Com o Caddy os dois disputam o apelido `app`: o Docker faz rodizio, e metade
 # das pessoas veria "estamos atualizando" com o CRM ja no ar.
-COMUM="$(cat "$RAIZ/selfhost-kit/_common.sh")"
-p_desce="$(printf '%s' "$COMUM" | grep -n "manutencao_desce" | head -1 | cut -d: -f1)"
-p_up="$(printf '%s' "$COMUM" | grep -n "dc up -d app worker scheduler" | head -1 | cut -d: -f1)"
+DESFAZER="$(sed -n '/^desfazer() {/,/^}/p' "$RAIZ/selfhost-kit/update.sh")"
+p_desce="$(printf '%s' "$DESFAZER" | grep -n "manutencao_desce" | head -1 | cut -d: -f1)"
+p_up="$(printf '%s' "$DESFAZER" | grep -n "ligar_servicos" | head -1 | cut -d: -f1)"
 if [ -n "$p_desce" ] && [ -n "$p_up" ] && [ "$p_desce" -lt "$p_up" ]; then
-  ok "desce antes do 'up -d app'"
+  ok "desce antes de ligar os serviços"
 else
-  nao "ordem da descida" "manutencao_desce antes de 'dc up -d app'" "desce=$p_desce up=$p_up"
+  nao "ordem da descida" "manutencao_desce antes de ligar_servicos" "desce=$p_desce up=$p_up"
 fi
 
 echo "caso 28 — o aviso sobe ANTES de o CRM parar"
@@ -479,7 +444,7 @@ echo "caso 28 — o aviso sobe ANTES de o CRM parar"
 # erro de navegador que esta onda existe para tirar.
 UP="$(cat "$RAIZ/selfhost-kit/update.sh")"
 q_sobe="$(printf '%s' "$UP" | grep -n "manutencao_sobe" | head -1 | cut -d: -f1)"
-q_para="$(printf '%s' "$UP" | grep -n "pausar_o_que_fala_com_o_banco" | head -1 | cut -d: -f1)"
+q_para="$(printf '%s' "$UP" | grep -n "pausar_o_que_fala_com_o_banco" | tail -1 | cut -d: -f1)"
 if [ -n "$q_sobe" ] && [ -n "$q_para" ] && [ "$q_sobe" -lt "$q_para" ]; then
   ok "sobe antes da pausa"
 else
@@ -536,36 +501,15 @@ else
   nao "error_page escopado" "error_page 503 indentado dentro de location /" "fora de escopo"
 fi
 
-echo "caso 32 — o aviso e RELIDO depois da troca de versao, como o resto do kit"
-# Este caso nao e do PR original: ele existe porque a `main` resolveu "quem roda a
-# atualizacao e a versao nova" por RELEITURA (`source _common.sh` depois do
-# `git checkout`), e nao por `exec`. Sob esse desenho, todo arquivo do kit que o
-# `update.sh` carrega no topo precisa ser relido no mesmo ponto — senao o
-# paragrafo que promete "o conserto vale JA nesta passada" e verdadeiro para o
-# `_common.sh` e falso para o aviso de manutencao, que e carregado do lado dele.
-#
-# A sonda e ESTATICA (le o texto do script), e isso esta dito de proposito: a
-# prova de ponta a ponta do mesmo mecanismo vive no caso 11 do update-guard, que
-# monta duas versoes do kit num repositorio de mentira. Aqui basta provar que o
-# aviso viaja junto do `_common.sh` nos DOIS pontos.
+echo "caso 32 — depois da troca de versao manda o update.sh do alvo, com o aviso dele"
+# Era por releitura (`source` do `_common.sh` e do `manutencao.sh` outra vez); agora o
+# processo passa ao update.sh do alvo, que carrega os dois.
 n_checkout="$(printf '%s' "$UP" | grep -n 'git checkout --quiet "\$TARGET_TAG"' | head -1 | cut -d: -f1)"
-n_antes="$(printf '%s' "$UP" | grep -n 'source "\$KIT_DIR/manutencao.sh"' | head -1 | cut -d: -f1)"
-n_depois="$(printf '%s' "$UP" | grep -n 'source "\$KIT_DIR/manutencao.sh"' | tail -1 | cut -d: -f1)"
-# CONTROLE positivo, medido no MESMO comando e contra o MESMO alvo: o
-# `_common.sh` — que a `main` ja relia antes desta onda — tem de aparecer duas
-# vezes. Se ele aparecer uma so, quem quebrou foi a sonda, nao o aviso.
-n_common="$(printf '%s' "$UP" | grep -c 'source "\$KIT_DIR/_common.sh"')"
-if [ "$n_common" -ge 2 ]; then
-  ok "CONTROLE: o _common.sh e carregado nos dois pontos (achei $n_common)"
+n_entrega="$(printf '%s' "$UP" | grep -n '^ *entregar_o_comando$' | head -1 | cut -d: -f1)"
+if [ -n "$n_checkout" ] && [ "$n_entrega" = "$((n_checkout + 1))" ] && grep -qE '^ *exec bash "\$PROJECT_DIR/selfhost-kit/update.sh"' <<<"$(sed -n '/^entregar_o_comando() {/,/^}/p' "$RAIZ/selfhost-kit/_common.sh" "$RAIZ/selfhost-kit/update.sh")"; then
+  ok "entrega logo a seguir a troca"
 else
-  nao "controle do _common.sh" "2 ocorrencias de source _common.sh" "$n_common — a sonda esta cega"
-fi
-if [ -n "$n_checkout" ] && [ -n "$n_antes" ] && [ -n "$n_depois" ] \
-   && [ "$n_antes" -lt "$n_checkout" ] && [ "$n_depois" -gt "$n_checkout" ]; then
-  ok "o aviso e carregado antes E relido depois da troca de versao"
-else
-  nao "releitura do aviso" "source manutencao.sh dos dois lados do git checkout" \
-      "antes=$n_antes checkout=$n_checkout depois=$n_depois"
+  nao "entrega" "entregar_o_comando logo depois do git checkout" "checkout=$n_checkout entrega=$n_entrega"
 fi
 
 if [ "$falhas" -eq 0 ]; then

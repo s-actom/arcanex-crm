@@ -12,8 +12,6 @@
  * (tests/db/banco-limpo-por-arquivo.ts), então o que se mede aqui é o `baseline.sql` do self-host.
  */
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 
 import { Pool, type Notification } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -29,17 +27,6 @@ const plataforma = "e3400000-0000-4000-8000-000000000001";
 const intruso = "e3400000-0000-4000-8000-000000000002";
 const MODULO = "sondainst";
 const TABELA = "sonda_inst_itens";
-
-/**
- * A regra de erro benigno do kit, lida do PRÓPRIO kit — não copiada. Se alguém alargar a lista em
- * `_common.sh`, este arquivo mede contra a lista nova, e não contra a que existia quando foi escrito.
- */
-const BENIGNOS = (() => {
-  const fonte = readFileSync(path.join(process.cwd(), "selfhost-kit/_common.sh"), "utf8");
-  const achado = fonte.match(/^BASELINE_ERROS_BENIGNOS='([^']+)'/m);
-  if (!achado?.[1]) throw new Error("BASELINE_ERROS_BENIGNOS não encontrado em selfhost-kit/_common.sh");
-  return new RegExp(achado[1], "i");
-})();
 
 /** O corpo de uma provisionadora bem-comportada. `falha` injeta o erro no lugar do schema. */
 function provisionadora(corpo?: string): string {
@@ -215,11 +202,10 @@ describe("D6 — reaplicar na atualização falha alto", () => {
     if (!existe) await instalar(randomUUID());
   });
 
-  it("falha do módulo marca suspenso SEM relançar, e a conferência seguinte é o ERROR que o kit não engole", async () => {
-    // O pior texto possível: o erro original casa com a lista de benignos do kit.
+  it("falha do módulo marca suspenso SEM relançar, e a conferência seguinte diz qual é", async () => {
     await query(provisionadora(`raise exception 'relation "${TABELA}" already exists';`));
 
-    // Comando 1 — como o kit o aplica, sozinho e confirmado: não pode falhar.
+    // Comando 1 — não pode falhar: o que vem a seguir no baseline ficaria por aplicar.
     await query("do $f$ begin perform public.fn_reaplicar_modulos_instalados(); end $f$");
     const suspenso = await estado();
     expect(suspenso?.estado).toBe("suspenso");
@@ -231,7 +217,6 @@ describe("D6 — reaplicar na atualização falha alto", () => {
       mensagem = e.message;
     });
     expect(mensagem).toContain(MODULO);
-    expect(BENIGNOS.test(mensagem)).toBe(false);
     expect((await estado())?.estado).toBe("suspenso");
   });
 

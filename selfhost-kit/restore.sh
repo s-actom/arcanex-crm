@@ -108,9 +108,18 @@ else
   [ "$pg_completo" = 1 ] \
     || die "O dump $DUMP não chegou ao fim (falta a linha final do pg_dump): nada foi restaurado nem apagado. Recupere uma cópia íntegra do backup antes de tentar de novo."
 fi
-# A marked copy taken while the door was closed: nothing in it opens the door.
+# Who else could use `public` where the copy was taken. It runs with the rules, in the
+# transaction of the owner: only these lines go in, and a role that is not here is skipped.
 porta_do_arquivo=""
-[ "$linha_da_porta" -eq 0 ] || porta_do_arquivo="$(gunzip -c "$DUMP" | awk -v de="$linha_da_porta" 'NR>de && !/^--/')"
+if [ "$linha_da_porta" -gt 0 ]; then
+  porta_do_arquivo="$(gunzip -c "$DUMP" | awk -v de="$linha_da_porta" 'NR>de && NF && !/^--/')"
+  if grep -qvE '^(GRANT [A-Z,]+ ON SCHEMA public TO ("[^"$]+"|[A-Za-z0-9_]+)( WITH GRANT OPTION)?;)?$' <<<"$porta_do_arquivo"; then
+    die "$(t "O fim do arquivo {1} traz comandos que um backup não tem: nada foi restaurado nem apagado. Não use este arquivo." "$DUMP")"
+  fi
+  porta_do_arquivo="$(sed '/^$/d; s/^/begin /; s/$/ exception when undefined_object then null; end;/' <<<"$porta_do_arquivo")"
+  porta_do_arquivo="do \$porta\$ begin $porta_do_arquivo end \$porta\$;"
+fi
+# A marked copy taken while the door was closed: nothing in it opens the door.
 COPIA_FECHADA=""
 if [ "$linha_da_porta" -gt 0 ] && gunzip -c "$DUMP" | awk -v de="$linha_da_porta" 'NR>de && /^-- arcanex-porta: fechada$/ { a=1 } END { exit !a }'; then
   COPIA_FECHADA=1
@@ -181,16 +190,16 @@ read -r -p "Digite 'RESTAURAR' para confirmar: " a
 # ── NINGUÉM FALA COM O BANCO ATÉ AS REGRAS DE ACESSO CONFERIREM ─────────────
 #
 # App, worker, scheduler e a API do banco param antes da carga e só voltam depois
-# do baseline e da conferência. O Postgres segue no ar: é nele que se escreve. A
-# marca em disco (`acesso_pendente`, _common.sh) é o que mantém tudo parado se o
-# script sair no meio, e o que diz ao update.sh --force o que religar. Ela é
-# escrita por último, encostada na carga.
+# do baseline e da conferência. O Postgres segue no ar: é nele que se escreve. O
+# registro em disco (`acesso_pendente`, _common.sh) é o que mantém tudo parado se o
+# script sair no meio, e o que diz ao update.sh o que religar. Ele é escrito por
+# último, encostado na carga.
 #
 # Um gatilho só, para toda saída: limpa os temporários e decide os serviços. Antes
 # da carga, e sem marca de outra execução, desfaz a pausa. Depois que ela começa
 # (`marca_da_carga`), só a conferência fechada NESTA execução religa (ela esvazia a
 # variável): o arquivo pode sumir, e aí ele é escrito de novo.
-conf_dir=""; psql_log=""; pausou=""; dados_ok=""; CRM_NO_AR=""; marca_da_carga=""
+conf_dir=""; psql_log=""; pausou=""; CRM_NO_AR=""; marca_da_carga=""
 
 religar_tudo() {
   manutencao_desce
@@ -210,10 +219,10 @@ ao_sair() {
   rm -rf ${conf_dir:+"$conf_dir"} ${psql_log:+"$psql_log"} "$MEUS_TMP".*
   if [ -n "$pausou" ]; then
     if [ -n "$marca_da_carga" ] && ! acesso_pendente; then
-      printf '%s\n' "$marca_da_carga" > "$(arquivo_do_acesso_pendente)"
+      ( umask 077; printf '%s\n' "$marca_da_carga" > "$(arquivo_em_curso)" )
     fi
     if [ -n "$marca_da_carga" ] || acesso_pendente; then
-      if [ -n "$dados_ok" ]; then avisar_sistema_desligado dados; else avisar_sistema_desligado meio; fi
+      avisar_sistema_desligado
       avisar_api_de_outro_banco
     else
       religar_tudo
@@ -227,9 +236,10 @@ trap 'exit 143' TERM
 trap 'exit 129' HUP
 
 CRM_NO_AR="$(crm_no_ar | tr '\n' ' ')"
-if acesso_pendente; then
-  CRM_NO_AR="$CRM_NO_AR$(sed -n 3p "$(arquivo_do_acesso_pendente)")"
+if em_curso; then
+  CRM_NO_AR="$(printf '%s\n' $CRM_NO_AR $(ler_registo servicos) | grep -xE 'app|worker|scheduler' | sort -u | tr '\n' ' ' || true)"
 fi
+medir_o_que_para
 pausou=1
 pausar_o_que_fala_com_o_banco
 # Desligado de propósito não é queda: o agente do host não pode "voltar" por isso.
@@ -258,7 +268,9 @@ psql_log="$(mktemp "$MEUS_TMP.psql.XXXXXX")" \
   || die "Não consegui criar o arquivo temporário do log em ${TMPDIR:-/tmp} (disco cheio?): nada foi restaurado."
 marcar_acesso_pendente "$CRM_NO_AR" \
   || die "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): nada foi restaurado."
-marca_da_carga="$(cat "$(arquivo_do_acesso_pendente)")"
+[ "$linha_da_porta" -gt 0 ] || gravar_registo copia=antiga \
+  || die "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): nada foi restaurado."
+marca_da_carga="$(cat "$(arquivo_em_curso)")"
 
 # ── THE DOOR CLOSES BEFORE THE FIRST ROW ────────────────────────────────────
 # Services here are stopped, but a hosted Data API is not ours to stop, and the
@@ -526,52 +538,18 @@ fi
 # ── AS REGRAS DE ACESSO VOLTAM PELO BASELINE ────────────────────────────────
 #
 # Quem declara as regras de acesso do banco é o baseline.sql: ele é reaplicado
-# depois dos dados, pela mesma rotina e pela mesma conta da atualização. O ✓ só
-# sai com a conferência delas (`conferir_regras_de_acesso`, _common.sh).
+# depois dos dados, pela mesma rotina e pela mesma conta da atualização: numa só
+# transação, conferida lá dentro (`aplicar_banco`, _common.sh). A porta fecha antes da
+# primeira linha e é o `commit` dela que a abre, já com as regras no lugar.
 #
 # Falha aqui NÃO para o script na hora: o banco já tem os dados e este script
 # não roda de novo por cima dele, então parar deixaria as sessões e os anexos
 # sem caminho de volta. O erro fica guardado e o script sai com ele no fim.
-# Older backups carry no permissions, so what the operator created by hand in
-# `public` (the names the baseline never declares) was born with the fence's
-# broad grants: take anon and the session off it and say which objects.
-nomes_do_produto() {
-  grep -oiE 'create (or replace )?(function|table|view|materialized view|sequence)( if not exists)? +("?public"?\.)?"?[a-z_][a-z0-9_]*' \
-    "$PROJECT_DIR/supabase/baseline.sql" | sed -E 's/.*[ ."]//' | tr 'A-Z' 'a-z' | LC_ALL=C sort -u | tr '\n' ' '
-}
-fechar_o_que_o_produto_nao_declara() {
-  local nomes
-  nomes="$(nomes_do_produto)" || nomes=""
-  pg_container postgres:17-alpine psql "$(url_do_restore)" -q -v ON_ERROR_STOP=1 -c "/*sobras*/
-    do \$sobras\$
-    declare o record; nomes text[] := string_to_array('$nomes', ' ');
-    begin
-      for o in select p.oid::regprocedure::text as nome from pg_proc p
-                where p.pronamespace = 'public'::regnamespace and p.prokind <> 'a' and not (p.proname = any(nomes))
-                  and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
-      loop
-        execute format('revoke all on routine %s from public, anon, authenticated', o.nome);
-        raise warning 'não é do produto, fechado a anónimos e à sessão: %', o.nome;
-      end loop;
-      for o in select c.oid::regclass::text as nome, c.relkind from pg_class c
-                where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p','v','m','f','S')
-                  and not (c.relname = any(nomes))
-                  and not exists (select 1 from pg_depend d left join pg_class dono on dono.oid = d.refobjid
-                                   where d.classid = 'pg_class'::regclass and d.objid = c.oid
-                                     and (d.deptype = 'e' or (c.relkind = 'S' and d.deptype in ('a','i') and dono.relname = any(nomes))))
-      loop
-        execute format('revoke all on %s %s from public, anon, authenticated',
-                       case when o.relkind = 'S' then 'sequence' else 'table' end, o.nome);
-        raise warning 'não é do produto, fechado a anónimos e à sessão: %', o.nome;
-      end loop;
-    end \$sobras\$" </dev/null
-}
-
 # What the product does not declare and a visitor or a session can use: printed at
 # the end, so whoever restored the file sees what came with it.
 listar_o_que_o_produto_nao_declara() {
   local nomes politicas modelos achados
-  nomes="$(nomes_do_produto)" || return 0
+  nomes="$(nomes_do_produto "$PROJECT_DIR/supabase/baseline.sql")" || return 0
   politicas="$(grep -oiE 'create policy +("[^"]+"|[a-z0-9_]+)' "$PROJECT_DIR/supabase/baseline.sql" \
     | sed -E 's/^create policy +//I; s/"//g; s/ +$//' | LC_ALL=C sort -u | tr '\n' '|')" || politicas=""
   # Policies the baseline creates in a loop, named after the table (tenant_isolation_%s_all).
@@ -599,53 +577,29 @@ listar_o_que_o_produto_nao_declara() {
   printf '%s\n' "$achados" | sed 's/^/    /'
 }
 
-# The baseline opens the door halfway through (its GRANT USAGE lines), long before
-# the last REVOKE. It is applied without them; the door opens after the checks.
-if [ "$linha_da_porta" -eq 0 ]; then
-  porta_do_arquivo="$(grep -E "$PORTA_NO_BASELINE" "$PROJECT_DIR/supabase/baseline.sql" 2>/dev/null || true)
-GRANT USAGE ON SCHEMA public TO PUBLIC;"
-fi
-
 step "Reaplicando as regras de acesso do banco (leva alguns minutos)"
-dados_ok=1
 motivo=""
-# As mesmas extensões do install.sh e do update.sh: o baseline desta versão pode
-# pedir uma que a versão do dump ainda não usava.
-pg_container postgres:17-alpine psql "$(url_do_restore)" -c \
-  "create extension if not exists vector with schema public; create extension if not exists citext with schema public; create extension if not exists pg_trgm with schema public;" \
-  </dev/null >/dev/null 2>&1 || true
-if [ ! -f "$PROJECT_DIR/supabase/baseline.sql" ]; then
-  motivo="não achei supabase/baseline.sql nesta pasta"
-elif ! baseline_sem_porta="$(mktemp "$MEUS_TMP.baseline.XXXXXX")" \
-     || ! baseline_sem_porta "$PROJECT_DIR/supabase/baseline.sql" "$baseline_sem_porta"; then
-  motivo="não consegui preparar o baseline em ${TMPDIR:-/tmp} (disco cheio?)"
-elif ! reaplicar_baseline "$baseline_sem_porta" "$PROJECT_DIR/.arcanex-banco.log" </dev/null; then
-  listar_erros_do_banco "$BASELINE_INESPERADO" 20 "    "
-  relatar_modulos_suspensos </dev/null || true
-  motivo="o baseline não foi aplicado por inteiro (log: .arcanex-banco.log)"
-elif [ "$FECHO" = "$KIT_DIR/_fecho-do-restauro-antigo.sql" ] && ! fechar_o_que_o_produto_nao_declara; then
-  motivo="não consegui fechar os objetos que não são do produto (veja acima)"
-elif ! conferir_regras_de_acesso; then
-  listar_erros_do_banco "$BASELINE_INESPERADO" 20 "    "
-  motivo="elas não conferem com o que o baseline declara, ou a conferência não rodou (veja acima)"
-fi
-# Belt: if anything opened the door before the checks ended, close it again.
-if [ "$(porta_aberta 2>/dev/null)" != f ]; then
-  pg_container -v "$FECHO:/fecho.sql:ro" postgres:17-alpine psql "$(url_do_restore)" -q -f /fecho.sql </dev/null >/dev/null 2>&1 || true
-  motivo="${motivo:-o acesso ao banco abriu antes de as regras serem conferidas}"
-fi
-if [ -z "$motivo" ]; then
-  if [ -n "$COPIA_FECHADA" ]; then
-    motivo="esta cópia foi tirada com o acesso fechado, por isso não abro nada sozinho. Para concluir: bash selfhost-kit/update.sh --force"
-  elif ! abrir_a_porta "$porta_do_arquivo"; then
-    motivo="as regras conferem, mas não consegui abrir o acesso ao banco (veja acima)"
+if ! gravar_registo etapa=banco; then
+  motivo="$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$PROJECT_DIR")"
+elif [ -n "$COPIA_FECHADA" ]; then
+  motivo="$(t "esta cópia foi tirada com o acesso fechado, por isso não abro nada sozinho")"
+else
+  marca_da_carga="$(cat "$(arquivo_em_curso)")"
+  [ "$linha_da_porta" -gt 0 ] || porta_do_arquivo="$SQL_DA_PORTA $(sql_para_fechar_a_copia "$PROJECT_DIR/supabase/baseline.sql")"
+  # O baseline desta versão pode pedir uma extensão que a do dump ainda não usava.
+  criar_extensoes || true
+  if ! aplicar_banco "$PROJECT_DIR/supabase/baseline.sql" "$PROJECT_DIR/.arcanex-banco.log" "$porta_do_arquivo"; then
+    dizer_porque_nao_entrou "$(versao_no_disco)"
+    motivo="$(t "o banco não aceitou as regras de acesso (veja acima)")"
   fi
 fi
 
 if [ -n "$motivo" ]; then
   c_red "✗ Os dados voltaram ($tabelas_conferidas tabela(s), $linhas_conferidas linha(s) conferidas), mas a etapa das regras de acesso do banco não fechou: $motivo."
 else
-  acesso_concluido
+  dizer_avisos_do_banco "$(versao_no_disco)" || true
+  travao_do_segundo_fator
+  acesso_concluido || c_ylw "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$PROJECT_DIR")"
   marca_da_carga=""
   religar_tudo
   c_grn "✓ banco restaurado — $tabelas_conferidas tabela(s) de public/auth conferidas contra os COPY do dump ($linhas_conferidas linha(s)); regras de acesso reaplicadas"

@@ -23,8 +23,7 @@ step "$(t "Redefinindo senha")"
 # A quote or a backslash typed in the password would break the JSON, or store another
 # password without a word: both are escaped. The body goes by stdin and the key by a
 # file descriptor, because an argument shows in the process list.
-pw="${pw//\\/\\\\}"; pw="${pw//\"/\\\"}"; pw="${pw//$'\t'/\\t}"
-codigo="$(printf '{"password":"%s"}' "$pw" \
+codigo="$(printf '{"password":"%s"}' "$(texto_em_json "$pw")" \
   | curl -sS -o /dev/null -w '%{http_code}' -X PUT "$(url_admin_user "$uid")" \
       -H @<(printf '%s\n' "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}") \
       -H "Content-Type: application/json" --data-binary @-)" || codigo=000

@@ -70,6 +70,7 @@ cat > "$WORK/bin/uname" <<STUB
 exec "$REAL_UNAME" "\$@"
 STUB
 chmod +x "$WORK/bin/docker" "$WORK/bin/crontab" "$WORK/bin/uname"
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 export DOCKER_LOG="$WORK/docker.log" FAKE_CRONTAB="$WORK/crontab.txt"
 export PATH="$WORK/bin:$PATH"
 
@@ -77,7 +78,7 @@ export PATH="$WORK/bin:$PATH"
 PROJ="$WORK/arcanex-crm"
 mkdir -p "$PROJ/selfhost-kit" "$PROJ/supabase"
 cp "$KIT/_common.sh" "$KIT/_manifestos.sh" "$KIT/_i18n.sh" "$KIT/update.sh" \
-   "$KIT/agent.sh" "$KIT/manutencao.sh" "$PROJ/selfhost-kit/"
+   "$KIT/agent.sh" "$KIT/manutencao.sh" "$KIT/_proxies-confiaveis.sh" "$PROJ/selfhost-kit/"
 cp -R "$KIT/manutencao" "$PROJ/selfhost-kit/"
 # backup.sh de mentira: o rastro "o script já começou a mexer". Ele FALHA de
 # propósito — é o corte do teste, depois do cadeado e antes do código/banco, e

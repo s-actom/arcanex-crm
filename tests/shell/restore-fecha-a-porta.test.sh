@@ -15,7 +15,7 @@ equals() { [ "$1" = "$2" ] || { printf '    expected [%s], got [%s]\n' "$2" "$1"
 contains() { grep -qF -- "$2" "$1" || { printf '    [%s] not in %s\n' "$2" "$1"; return 1; }; }
 lacks() { ! grep -qF -- "$2" "$1" || { printf '    [%s] showed up in %s\n' "$2" "$1"; return 1; }; }
 
-export DUBLE_LOG="$WORK/docker.log"
+export DUBLE_LOG="$WORK/docker.log" BANCO_SQL="$WORK/applied.sql"
 mkdir -p "$WORK/bin"
 cat > "$WORK/bin/docker" <<'STUB'
 #!/usr/bin/env bash
@@ -42,11 +42,12 @@ esac
 exit 0
 STUB
 chmod +x "$WORK/bin/docker"
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 export PATH="$WORK/bin:$PATH"
 
 PROJ="$WORK/project"
 mkdir -p "$PROJ/supabase" "$PROJ/backups"
-: > "$PROJ/supabase/baseline.sql"
+echo 'select 1;' > "$PROJ/supabase/baseline.sql"
 : > "$PROJ/docker-compose.prod.yml"
 printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:x@db.example.supabase.co:5432/postgres"' \
   'NEXT_PUBLIC_SUPABASE_URL="https://example.supabase.co"' > "$PROJ/.env"
@@ -94,10 +95,10 @@ for kind in new old; do
   check "$kind: fence, door check, then load" test "$(at 'f /fecho.sql')" -lt "$(at conf-porta)" -a "$(at conf-porta)" -lt "$(at '^LOAD')"
 done
 check "old: uses the fence for files without permissions" contains "$DUBLE_LOG" '_fecho-do-restauro-antigo.sql:/fecho.sql'
-check "old: revokes what the product did not declare" contains "$DUBLE_LOG" '/*sobras*/'
+check "old: revokes what the product did not declare" contains "$BANCO_SQL" '/*sobras*/'
 run_restore db-new.sql.gz >/dev/null
 check "new: uses the plain fence" contains "$DUBLE_LOG" '_fecho-do-restauro.sql:/fecho.sql'
-check "new: leaves the source's own objects alone" lacks "$DUBLE_LOG" '/*sobras*/'
+check "new: leaves the source's own objects alone" lacks "$BANCO_SQL" '/*sobras*/'
 
 echo "restore.sh: refuses before touching anything"
 check "door still open: exits non-zero" test "$(run_restore db-new.sql.gz t)" -ne 0

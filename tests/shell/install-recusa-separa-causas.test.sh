@@ -128,6 +128,7 @@ cat > "$WORK/bin/uname" <<STUB
 exec "$REAL_UNAME" "\$@"
 STUB
 chmod +x "$WORK/bin/"*
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 
 mkjwt() {
   local payload; payload="$(printf '{"iss":"supabase","ref":"%s","role":"%s"}' "$2" "$1" \
@@ -141,7 +142,7 @@ rodar() {
   local raiz="$WORK/$caso" proj="$WORK/$caso/crm"
   mkdir -p "$proj/supabase" "$raiz"
   cp -R "$REPO_ROOT/selfhost-kit" "$proj/"
-  : > "$proj/supabase/baseline.sql"
+  echo 'select 1;' > "$proj/supabase/baseline.sql"
   : > "$proj/docker-compose.prod.yml"
   cat > "$proj/.env" <<ENV
 DOMAIN='crm.exemplo.com.br'

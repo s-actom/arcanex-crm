@@ -44,7 +44,7 @@ export PATH="$WORK/bin:$PATH"
 PROJ="$WORK/project"; BK="$PROJ/backups"
 fresh() {
   rm -rf "$PROJ" "$GATE" "$LOADING"; mkdir -p "$PROJ/supabase" "$BK" "$WORK/dump"
-  : > "$PROJ/supabase/baseline.sql"; : > "$PROJ/docker-compose.prod.yml"; : > "$DUBLE_LOG"
+  echo 'select 1;' > "$PROJ/supabase/baseline.sql"; : > "$PROJ/docker-compose.prod.yml"; : > "$DUBLE_LOG"
   printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:x@db.example.supabase.co:5432/postgres"' \
     'NEXT_PUBLIC_SUPABASE_URL="https://example.supabase.co"' > "$PROJ/.env"
   printf '%s\n' 'COPY public.contacts (id) FROM stdin;' 1 '\.' '-- PostgreSQL database dump complete' | gzip > "$WORK/dump/db-old.sql.gz"
@@ -79,7 +79,7 @@ check "a dead holder does not block the next restore" restore RESTORE_ESPERA_BAC
 
 echo "a restore that did not finish: no new copy, nothing pruned"
 fresh
-printf '%s\n' 'db.example.supabase.co:5432/postgres' '1/postgres' '' > "$PROJ/.arcanex-acesso-pendente"
+printf '%s\n' 'db.example.supabase.co:5432/postgres' '1/postgres' '' > "$PROJ/.arcanex-em-curso"
 good db-20260101-000000.sql.gz; touch -d '2026-01-01' "$BK/db-20260101-000000.sql.gz"
 check "the backup exits non-zero" test "$(backup BACKUP_KEEP=1; echo $?)" -ne 0
 check "and dumps nothing" test "$(dumps)" -eq 1

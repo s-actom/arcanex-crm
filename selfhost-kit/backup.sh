@@ -86,7 +86,7 @@ fi
 # last good one out of retention: no copy and no pruning. Only update.sh, the way
 # out of that state, still takes its safety copy.
 PENDENTE=""
-if acesso_pendente && marca_deste_banco "$(arquivo_do_acesso_pendente)"; then PENDENTE=1; fi
+if acesso_pendente && marca_deste_banco "$(arquivo_em_curso)"; then PENDENTE=1; fi
 podar() {
   if [ -n "$PENDENTE" ]; then
     c_ylw "⚠ há uma restauração que não fechou: não apago nenhum backup antigo."

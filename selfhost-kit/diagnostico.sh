@@ -173,8 +173,8 @@ item "worker  : ${IMG_WORKER:-(não encontrado)}${CRIADA_WORKER:+   ${D}imagem d
 if [ -z "$IMG_WORKER" ]; then
   printf '\n%s⚠ Não achei o contêiner do worker.%s\n' "$Y" "$Z"
   printf '  Ou a stack está parada, ou esta instalação não tem o agente de IA.\n'
-  if [ -f .arcanex-acesso-pendente ]; then
-    printf '  Uma restauração espera a conferência do banco: não suba à mão, rode o update.sh --to <a versão instalada> --force.\n'
+  if [ -f .arcanex-em-curso ]; then
+    printf '  Uma atualização ou uma restauração parou no meio: não suba à mão, rode  bash selfhost-kit/update.sh\n'
   else
     printf '  Suba com: docker compose -f %s up -d   e rode este diagnóstico de novo.\n' "$COMPOSE_FILE"
   fi

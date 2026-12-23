@@ -141,6 +141,14 @@ ENV
     echo topo > topo.txt
     git add -A
     git commit --quiet -m "topo da main"
+    # The version asked for is a newer one, with its kit: going back does not touch the
+    # database, and makes no copy.
+    echo nova > nova.txt
+    [ -d selfhost-kit ] || cp -RL "$REPO_ROOT/selfhost-kit" .
+    git add nova.txt selfhost-kit
+    git commit --quiet -m "v0.9.1"
+    git tag v0.9.1
+    git checkout --quiet --detach HEAD~1
   ) >/dev/null 2>&1
 }
 
@@ -194,7 +202,7 @@ montar_kit_na_raiz() {
 rodar_de() {
   local cwd="$1" caminho="$2" saida="$3"
   RC=0
-  ( cd "$cwd" && bash "$caminho" --to v0.9.0 --force ) > "$saida" 2>&1 < /dev/null || RC=$?
+  ( cd "$cwd" && bash "$caminho" --to v0.9.1 ) > "$saida" 2>&1 < /dev/null || RC=$?
 }
 
 echo '── 1. Kit na raiz, `bash update.sh` dali: o layout e a invocação do relato'

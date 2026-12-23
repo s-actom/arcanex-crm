@@ -618,7 +618,7 @@ TMP3="$(mktemp -d)"
 (
   MARCA="$TMP3/executou"
   mkdir -p "$TMP3/bin" "$TMP3/proj"
-  cp install.sh _common.sh _manifestos.sh _i18n.sh _backup-schedule.sh "$TMP3/"
+  cp install.sh _common.sh _manifestos.sh _i18n.sh _backup-schedule.sh _proxies-confiaveis.sh "$TMP3/"
   : > "$TMP3/proj/docker-compose.prod.yml"
   cat > "$TMP3/bin/docker" <<'STUBDOCKER'
 #!/usr/bin/env bash
@@ -2124,6 +2124,7 @@ OWNER_PASSWORD='senha12345'"
 
 # montar_vps <raiz> <pasta do projeto>   < corpo do dublê de `docker`
 # Define VPS_RAIZ / VPS_PROJ / VPS_LOG para o `rodar` logo abaixo.
+. ../tests/shell/_banco-responde.sh
 montar_vps() {
   local raiz="$1" pasta="$2"
   VPS_RAIZ="$raiz"; VPS_PROJ="$raiz/$pasta"; VPS_LOG="$raiz/docker.log"
@@ -2137,9 +2138,12 @@ montar_vps() {
   # topo, igual ao `_common.sh`. Sem eles aqui, o script morre na LINHA 21 — antes
   # de qualquer mensagem — e todo cenario reporta "o update.sh nao chegou ao
   # banco / ao fim / ao up -d", que le como defeito do produto e e cenario faltando.
-  cp install.sh update.sh backup.sh _common.sh _manifestos.sh _i18n.sh _backup-schedule.sh scheduled-backup.sh marca-emails.sh manutencao.sh "$raiz/"
+  cp install.sh update.sh backup.sh _common.sh _manifestos.sh _i18n.sh _backup-schedule.sh scheduled-backup.sh marca-emails.sh manutencao.sh _proxies-confiaveis.sh "$raiz/"
   cp _fecho-do-restauro.sql _senha-do-banco.sh _permissoes-da-copia.sql "$raiz/"
   cp -R manutencao "$raiz/"
+  # The version that the update goes to brings its own kit, and it is that one that goes on.
+  mkdir "$VPS_PROJ/selfhost-kit"
+  cp -R "$raiz"/*.sh "$raiz"/*.sql "$raiz/manutencao" "$VPS_PROJ/selfhost-kit/"
   : > "$VPS_PROJ/docker-compose.prod.yml"
   cat > "$raiz/bin/docker"
   # O corpo fornecido por cada cenário continua cuidando de compose/exec.
@@ -2162,7 +2166,8 @@ fi
 case " $* " in *" pg_dump "*|*" -f /acl.sql "*) printf '%s\n' '-- arcanex-porta: abaixo' 'GRANT USAGE ON SCHEMA public TO authenticated;' ;; esac
 exit "$rc"
 STUBOCI
-  chmod +x "$raiz/bin/docker-inner"
+  chmod +x "$raiz/bin/docker" "$raiz/bin/docker-inner"
+  banco_responde "$raiz/bin"
   # Só o v_supabase_url exige resposta online (000 reprova, e quem responde tem
   # de ser o GoTrue — o ramo `*auth/v1/verify*`); os outros toleram.
   #
@@ -2522,7 +2527,7 @@ case "${1:-}" in
 esac
 STUB
   chmod +x "$TMP_SEM_AGENDA/bin/crontab"
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
   saida="$(rodar install.sh --yes)"
   if grep -qE 'cópia agendada (todas as noites|no crontab)' <<<"$saida"; then
     printf '  ✗ o ecrã final promete cópias que não foram agendadas\n'; exit 1
@@ -2914,7 +2919,7 @@ case "$1" in
 esac
 exit 0
 STUB
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
 
   # O .env da entrevista pulada: BASE_ENV sem NENHUMA chave de IA.
   printf '%s\n' "$BASE_ENV" \
@@ -3065,7 +3070,7 @@ case "$1" in
 esac
 exit 0
 STUB
-      mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+      mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
       saida="$(rodar install.sh --yes "$extra")"
       # CONTROLE POSITIVO: a régua dos cenários de provedor acima. Se o `.env`
       # saiu pela metade, a ausência da linha esperada não mede consentimento
@@ -3466,7 +3471,7 @@ case "$1" in
 esac
 exit 0
 STUB
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
   rodar install.sh --yes >/dev/null
 
   # Vacuidade: sem chamada ao Postgres não há o que medir, e a lista vazia de
@@ -3495,7 +3500,7 @@ case "$1" in
 esac
 exit 0
 STUB
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
   # Pelo AMBIENTE, e não por uma linha no `.env`: é o caminho que NÃO deixa a
   # credencial do dono no arquivo que o compose entrega aos contêineres. Se o
   # cenário a declarasse no `.env`, o laço de preservação do install.sh a
@@ -3566,7 +3571,7 @@ case "$1" in
 esac
 exit 0
 STUB
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
   # O update.sh decide o que instalar por TAG: sem versão publicada ele para
   # antes do banco, e o teste passaria vazio.
   (cd "$VPS_PROJ" && git init -q -b main . \
@@ -3595,12 +3600,10 @@ NEXT_PUBLIC_APP_URL='https://crm.exemplo.com.br'")"
 rm -rf "$TMP_DDL_C"
 
 echo "install.sh re-executado: deadlock no baseline faz o arquivo ser aplicado de novo"
-# Sobre um banco que JÁ tem o schema, o install.sh segue o contrato do update.sh
-# (sem ON_ERROR_STOP) e tinha o mesmo buraco: um `deadlock detected` com o app no
-# ar deixava um `drop policy` sem o `create` seguinte — medido numa VPS real na
-# v1.27.3, pelo update.sh. A função é uma só (`reaplicar_baseline`, _common.sh),
-# com suíte própria em tests/shell/baseline-reaplica-apos-disputa.test.sh; este
-# caso prova que o install.sh passa por ela.
+# Sobre um banco que JÁ tem o schema, um `deadlock detected` com o app no ar deixava um
+# `drop policy` sem o `create` seguinte — medido numa VPS real na v1.27.3, pelo update.sh. O
+# passo é um só (`aplicar_banco`, _common.sh), com provas próprias em
+# tests/invariants/kit-database-step.test.ts; este caso prova que o install.sh passa por ele.
 TMP_REAPLICA="$(mktemp -d)"
 (
   montar_vps "$TMP_REAPLICA" "crmreaplica" <<'STUB'
@@ -3612,93 +3615,84 @@ esac
 case "$*" in
   # A sonda "o schema já existe?" responde que sim: é o ramo sob prova.
   *"table_name='organizations'"*) printf '1\n' ;;
-  # A 1ª aplicação do baseline perde uma disputa; as seguintes saem limpas.
-  *" -f /b.sql")
+  # A 1ª aplicação do baseline perde uma disputa; a seguinte entra.
+  *" -qtA -f -")
     marca="$(dirname "$DOCKER_LOG")/baseline-passadas"
     printf x >> "$marca"
-    [ "$(wc -c < "$marca" | tr -d ' ')" = 1 ] && printf 'psql:/b.sql:16766: ERROR:  deadlock detected\n' ;;
+    [ "$(wc -c < "$marca" | tr -d ' ')" != 1 ] || { printf 'psql:<stdin>:9: ERROR:  40P01: deadlock detected\n'; exit 3; } ;;
 esac
 exit 0
 STUB
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
-  export BASELINE_ESPERA_S=0
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
+  export BANCO_PAUSA_S=0
   saida="$(rodar install.sh --yes)"
 
   # Vacuidade: sem o ramo de schema existente, não há re-aplicação para medir.
-  if ! grep -q "schema já existe" <<<"$saida"; then
+  if ! grep -q "este banco já tem o schema" <<<"$saida"; then
     printf '  ✗ o install.sh não entrou no ramo de schema existente — teste inconclusivo, não verde\n'; exit 1
   fi
-  n="$(grep -c -- '-f /b.sql' "$VPS_LOG")"
+  n="$(grep -c -- '-qtA -f -$' "$VPS_LOG")"
   if [ "$n" != 2 ]; then
     printf '  ✗ esperava o baseline aplicado 2 vezes (deadlock, depois limpo); foram %s\n' "$n"; exit 1
   fi
-  printf '  ✓ o deadlock da 1ª passada fez o install.sh aplicar o baseline de novo\n'
-  if ! grep -q "✓ schema re-aplicado" <<<"$saida"; then
-    printf '  ✗ a 2ª passada saiu limpa e a tela não disse ✓ schema re-aplicado:\n'
+  printf '  ✓ o deadlock da 1ª vez fez o install.sh aplicar o baseline de novo\n'
+  if ! grep -q "✓ schema aplicado e conferido" <<<"$saida" || grep -q "O schema não entrou" <<<"$saida"; then
+    printf '  ✗ a 2ª vez entrou e a tela não disse ✓ schema aplicado e conferido:\n'
     printf '%s\n' "$saida" | grep -iE "schema|banco|deadlock" | sed 's/^/       /'; exit 1
   fi
-  if grep -q "NÃO são os esperados" <<<"$saida"; then
-    printf '  ✗ o deadlock da 1ª passada virou aviso, embora a 2ª tenha curado\n'; exit 1
-  fi
-  printf '  ✓ e o veredito é o da última passada: ✓ schema re-aplicado, sem aviso\n'
+  printf '  ✓ e o veredito é o da última: ✓ schema aplicado e conferido\n'
 ) || fail=1
 rm -rf "$TMP_REAPLICA"
 
-echo "install.sh re-executado: banco que não entra inteiro fica fechado, e a corrida seguinte recupera"
+echo "install.sh re-executado: banco que recusa fica como estava, e a corrida seguinte recupera"
 TMP_PORTA="$(mktemp -d)"
 (
   montar_vps "$TMP_PORTA" "crmporta" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$DOCKER_LOG"
+ido="$(dirname "$DOCKER_LOG")"
 case "$1" in
-  compose) case "$*" in *" exec "*) printf 'healthy\n{"data":{"status":"healthy"}}\n' ;; esac; exit 0 ;;
+  compose)
+    case "$*" in
+      *" exec "*) printf 'healthy\n{"data":{"status":"healthy"}}\n' ;;
+      *" ps "*) printf 'app %s\n' "$(cat "$ido/app" 2>/dev/null || echo running)" ;;
+      *" stop "*) echo exited > "$ido/app" ;;
+      *" up "*) echo running > "$ido/app" ;;
+    esac; exit 0 ;;
 esac
 case "$*" in
-  *"table_name='organizations'"*) [ -e "$(dirname "$DOCKER_LOG")/mudo" ] && exit 2; printf '1\n' ;;
-  *"/*conf-acesso*/"*) [ -e "$(dirname "$DOCKER_LOG")/reprova" ] && printf 'fn_aberta()\n' ;;
-  # The door closes: PUBLIC had usage, and after the revoke nobody does.
-  *"/*tinha-public*/"*) printf 't\n' ;;
-  *"/*fechar-porta*/"*) printf 'f\n' ;;
-  *" -f /b.sql") [ -e "$(dirname "$DOCKER_LOG")/consertado" ] || printf 'psql:/b.sql:9: ERROR:  must be owner of table x\n' ;;
+  *"table_name='organizations'"*) [ -e "$ido/mudo" ] && exit 2; printf '1\n' ;;
 esac
 exit 0
 STUB
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
-  export BASELINE_ESPERA_S=0
-  marca="$VPS_PROJ/.arcanex-acesso-pendente"
-  : > "$(dirname "$VPS_LOG")/mudo"
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
+  export BANCO_PAUSA_S=0
+  registo="$VPS_PROJ/.arcanex-em-curso"
+  : > "$TMP_PORTA/mudo"
   saida="$(rodar install.sh --yes)"
-  if ! grep -q 'O banco não respondeu' <<<"$saida" || grep -q -- '-f /b.sql' "$VPS_LOG" || grep -q -- '-f /baseline.sql' "$VPS_LOG"; then
+  if ! grep -q 'O banco não respondeu' <<<"$saida" || grep -q -- '-qtA -f -$' "$VPS_LOG"; then
     tail -15 <<<"$saida"; printf '  ✗ sem resposta à pergunta "há schema?", o instalador aplicou o baseline\n'; exit 1
   fi
   printf '  ✓ sem resposta à pergunta "há schema?", nada é aplicado\n'
-  rm "$(dirname "$VPS_LOG")/mudo"; : > "$(dirname "$VPS_LOG")/reprova"
-  rc=0; saida="$(rodar install.sh --yes)" || rc=$?
-  if ! grep -q 'não entrou inteiro' <<<"$saida" || grep -q 'drop schema' <<<"$saida" \
-     || grep -qE 'compose .* up -d' "$VPS_LOG" || [ ! -f "$marca" ]; then
-    tail -15 <<<"$saida"; printf '  ✗ base reaplicada em parte: o instalador devia parar fechado, sem mandar apagar o schema\n'; exit 1
+  rm "$TMP_PORTA/mudo"; : > "$VPS_LOG"
+  saida="$(BANCO_RECUSA='must be owner of table x' rodar install.sh --yes)"
+  if grep -q 'schema aplicado e conferido' <<<"$saida" || ! grep -q 'must be owner of table x' <<<"$saida" || ! grep -q 'o banco ficou como estava' <<<"$saida" \
+     || grep -qE 'drop schema|down -v' <<<"$saida" || [ "$(cat "$TMP_PORTA/app")" != running ] || [ -f "$registo" ]; then
+    tail -15 <<<"$saida"; printf '  ✗ banco que recusa: o instalador devia dizer a causa, não mandar apagar nada e devolver o CRM que corria\n'; exit 1
   fi
-  rm "$(dirname "$VPS_LOG")/reprova"
+  printf '  ✓ banco que recusa: diz a causa, não manda apagar nada, e o CRM que corria volta\n'
   saida="$(rodar install.sh --yes)"
-  if [ -f "$marca" ] || ! grep -qE 'compose .* up -d' "$VPS_LOG" || ! grep -q 'must be owner' <<<"$saida"; then
-    tail -15 <<<"$saida"; printf '  ✗ erro que se repete com as regras a conferir: devia reabrir, religar e avisar\n'; exit 1
-  fi
-  printf '  ✓ erro que se repete com as regras a conferir: reabre, religa e avisa\n'
-  : > "$VPS_LOG"
-  : > "$(dirname "$VPS_LOG")/consertado"
-  saida="$(rodar install.sh --yes)"
-  if [ -f "$marca" ] || ! grep -qE 'compose .* up -d' "$VPS_LOG"; then
+  if ! grep -q 'schema aplicado e conferido' <<<"$saida" || [ -f "$registo" ] || [ "$(cat "$TMP_PORTA/app")" != running ]; then
     tail -15 <<<"$saida"; printf '  ✗ a corrida seguinte do install.sh não recuperou\n'; exit 1
   fi
-  printf '  ✓ base em parte: fica fechado e desligado; a corrida seguinte recupera\n'
+  printf '  ✓ a corrida seguinte acaba a instalação\n'
 ) || fail=1
 rm -rf "$TMP_PORTA"
 
 echo "install.sh re-executado: aviso de banco com lista grande não derruba o instalador"
-# O ramo de aviso ("⚠ Erros no banco que NÃO são os esperados") imprimia com
-# `| head -20`: sob pipefail, numa lista maior que o buffer do pipe (milhares de
-# "must be owner" de uma role sem dono) o head fecha cedo, o printf leva SIGPIPE e
-# o set -e mata o instalador ali. Nenhum caso chegava a este ramo.
+# Uma lista maior que o buffer do pipe, cortada com `| head -20`, mata o instalador: sob
+# pipefail o head fecha cedo, quem escreve leva SIGPIPE e o set -e sai ali. É o que
+# acontece a quem tem milhares de tabelas suas no mesmo banco.
 TMP_AVISO_GRANDE="$(mktemp -d)"
 (
   montar_vps "$TMP_AVISO_GRANDE" "crmavisogrande" <<'STUB'
@@ -3709,20 +3703,15 @@ case "$1" in
 esac
 case "$*" in
   *"table_name='organizations'"*) printf '1\n' ;;
-  *" -f /b.sql")
-    printf 'psql:/b.sql:16766: ERROR:  deadlock detected\n'
-    for i in $(seq 1 4000); do printf 'psql:/b.sql:%s: ERROR:  must be owner of table tabela_%s\n' "$i" "$i"; done ;;
 esac
 exit 0
 STUB
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
-  export BASELINE_ESPERA_S=0
-  saida="$(rodar install.sh --yes)"
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
+  export BANCO_PAUSA_S=0
+  for i in $(seq 1 4000); do printf 'aviso rls|uma_tabela_do_operador_%s\n' "$i"; done > "$TMP_AVISO_GRANDE/avisos"
+  saida="$(BANCO_DIZ="$TMP_AVISO_GRANDE/avisos" rodar install.sh --yes)"
 
-  if ! grep -q "schema já existe" <<<"$saida"; then
-    printf '  ✗ o install.sh não entrou no ramo de schema existente — teste inconclusivo, não verde\n'; exit 1
-  fi
-  if ! grep -q "Erros no banco que NÃO são os esperados" <<<"$saida"; then
+  if ! grep -q "tabela sem RLS aberta à sessão: uma_tabela_do_operador_1$" <<<"$saida" || ! grep -q '(+3980)' <<<"$saida"; then
     printf '  ✗ a lista grande não chegou ao aviso de banco\n'; exit 1
   fi
   # A linha seguinte ao bloco do schema: se ela saiu, o instalador sobreviveu ao aviso.
@@ -3731,11 +3720,6 @@ STUB
     printf '%s\n' "$saida" | grep -iE "schema|banco|erro" | tail -5 | sed 's/^/       /'; exit 1
   fi
   printf '  ✓ o instalador passa do aviso de banco com uma lista maior que o buffer do pipe\n'
-  n="$(grep -c -- '-f /b.sql' "$VPS_LOG")"
-  if [ "$n" != 3 ]; then
-    printf '  ✗ a disputa no topo da lista grande não foi reconhecida: %s passada(s), esperava 3\n' "$n"; exit 1
-  fi
-  printf '  ✓ e a disputa no topo foi reconhecida (3 passadas)\n'
 ) || fail=1
 rm -rf "$TMP_AVISO_GRANDE"
 
@@ -3763,7 +3747,7 @@ case "$1" in
 esac
 exit 0
 STUB
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
   (cd "$VPS_PROJ" && git init -q -b main . \
     && git -c user.email=t@exemplo -c user.name=teste add -A \
     && git -c user.email=t@exemplo -c user.name=teste commit -qm base \
@@ -3849,7 +3833,7 @@ case "$1" in
 esac
 exit 0
 STUB
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
   (cd "$VPS_PROJ" && git init -q -b main . \
     && git -c user.email=t@exemplo -c user.name=teste add -A \
     && git -c user.email=t@exemplo -c user.name=teste commit -qm base \
@@ -3907,7 +3891,8 @@ esac
 exit 0
 STUB
   cp supabase-single-server.override.yml "$TMP_AVISO_TOPO/"
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  cp supabase-single-server.override.yml "$VPS_PROJ/selfhost-kit/"
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
   (cd "$VPS_PROJ" && git init -q -b main . \
     && git -c user.email=t@exemplo -c user.name=teste add -A \
     && git -c user.email=t@exemplo -c user.name=teste commit -qm base \
@@ -3969,7 +3954,8 @@ esac
 exit 0
 STUB
   cp supabase-single-server.override.yml "$TMP_AVISO_ANTIGO/"
-  mkdir -p "$VPS_PROJ/supabase" "$VPS_PROJ/.runtime/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  cp supabase-single-server.override.yml "$VPS_PROJ/selfhost-kit/"
+  mkdir -p "$VPS_PROJ/supabase" "$VPS_PROJ/.runtime/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
   printf '%s\n' "SITE_URL=https://crm.exemplo.com.br" > "$VPS_PROJ/.runtime/supabase/.env"
   (cd "$VPS_PROJ" && git init -q -b main . \
     && git -c user.email=t@exemplo -c user.name=teste add -A \
@@ -4431,7 +4417,7 @@ case "$1" in
 esac
 exit 0
 STUB
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
   # O estado de TODA instalação feita pelo caminho documentado: sem o token.
   unset SUPABASE_ACCESS_TOKEN
   saida="$(rodar install.sh --yes)"
@@ -4590,7 +4576,7 @@ TMP_RASCUNHO="$(mktemp -d)"
 (
   KIT_AQUI="$PWD"
   cd "$TMP_RASCUNHO" || exit 1
-  cp "$KIT_AQUI/install.sh" "$KIT_AQUI/_common.sh" "$KIT_AQUI/_manifestos.sh" "$KIT_AQUI/_i18n.sh" "$KIT_AQUI/_backup-schedule.sh" . || exit 1
+  cp "$KIT_AQUI/install.sh" "$KIT_AQUI/_common.sh" "$KIT_AQUI/_manifestos.sh" "$KIT_AQUI/_i18n.sh" "$KIT_AQUI/_backup-schedule.sh" "$KIT_AQUI/_proxies-confiaveis.sh" . || exit 1
   INSTALL_SH_LIB=1 . ./install.sh >/dev/null 2>&1
   set +e   # o install.sh liga `set -e`; aqui as sondas precisam poder sair != 0
 

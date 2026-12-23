@@ -108,12 +108,13 @@ exit 0
 STUB
 } > "$WORK/bin/docker"
 chmod +x "$WORK/bin/docker"
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 PATH="$WORK/bin:$PATH"
 
 # ── Projeto falso com o que o restore.sh exige ───────────────────────────────
 PROJ="$WORK/projeto"
 mkdir -p "$PROJ/backups" "$PROJ/supabase"
-: > "$PROJ/supabase/baseline.sql"
+echo 'select 1;' > "$PROJ/supabase/baseline.sql"
 : > "$PROJ/docker-compose.prod.yml"
 printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:***@db.exemplo.supabase.co:5432/postgres"' \
   'NEXT_PUBLIC_SUPABASE_URL="https://exemplo.supabase.co"' > "$PROJ/.env"
@@ -153,8 +154,8 @@ check "imprime '✓ banco restaurado'" contem "$WORK/vazio.txt" "✓ banco resta
 check "o dublê emitiu o erro de schema do dump real" contem "$WORK/vazio.txt" 'schema "auth" already exists'
 check "o dublê emitiu o erro de extensão do dump real" contem "$WORK/vazio.txt" 'extension "pg_net" is not available'
 check "a CARGA não recebe ON_ERROR_STOP=1 (sem ela ela segue e sai 0)" igual "$(grep -c 'psql postgresql://[^ ]*$' "$DUBLE_LOG")" 1
-check "o psql foi chamado 15 vezes (sonda do modo restrito, porta depois do baseline, abertura e confirmação, checagem, identidade do banco, fecho, conferência da porta, restore, 2 da conferência, extensões, baseline, sobras, conferência do acesso)" \
-  igual "$(grep -c 'psql' "$DUBLE_LOG")" 15
+check "o psql foi chamado 12 vezes (checagem, sonda do modo restrito, identidade do banco, fecho, conferência da porta, carga, 2 da conferência, extensões, a etapa única do banco, módulos, abertura)" \
+  igual "$(grep -c 'psql' "$DUBLE_LOG")" 12
 check "a conferência do resultado fechou e nomeia o que foi medido" \
   contem "$WORK/vazio.txt" "1 tabela(s) de public/auth conferidas contra os COPY do dump (1 linha(s))"
 
