@@ -32,7 +32,13 @@ vi.mock("@/components/channels/SeletorDeCanalParaConversa", () => ({
 }));
 vi.mock("@/components/contacts/EditContactDialog", () => ({ EditContactDialog: () => null }));
 vi.mock("@/components/contacts/NewContactDialog", () => ({ NewContactDialog: () => null }));
-vi.mock("@/components/contacts/ImportContactsDialog", () => ({ ImportContactsDialog: () => null }));
+vi.mock("@/components/contacts/ImportContactsDialog", () => ({
+  ImportContactsDialog: ({ open }: { open: boolean }) => (open ? <div data-testid="janela-csv" /> : null),
+}));
+vi.mock("@/components/contacts/ImportWhatsAppLabelsDialog", () => ({
+  ImportWhatsAppLabelsDialog: ({ open }: { open: boolean }) =>
+    open ? <div data-testid="janela-etiquetas" /> : null,
+}));
 vi.mock("@/components/contacts/MergeDialog", () => ({ MergeDialog: () => null }));
 
 const CONTATO = {
@@ -136,15 +142,17 @@ describe("caixas de seleção da lista de contatos", () => {
     expect(caixas()).toHaveLength(3);
     for (const caixa of caixas()) expect(caixa).toHaveAttribute("aria-checked", "true");
   });
-  it("mantém a seleção ao navegar; 'selecionar todos' alcança os carregados e diz quantos", async () => {
+  it.each([
+    ["o botão do celular", "button"],
+    ["a caixa do cabeçalho", "checkbox"],
+  ])("%s seleciona só os que estão à vista, diz quantos, e a seleção soma-se entre páginas", async (_nome, papel) => {
     duasPaginas = true;
     const user = userEvent.setup();
     renderLista();
-    await user.click(screen.getByRole("button", { name: "Selecionar os 3 contatos carregados" }));
-    expect(screen.getByText("3 contatos selecionados")).toBeInTheDocument();
+    await user.click(screen.getByRole(papel, { name: "Selecionar os 2 contatos à vista" }));
+    expect(screen.getByText("2 contatos selecionados")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Próxima página" }));
-    expect(screen.queryByText("Joana Prado")).toBeNull();
-    expect(screen.getByText("Ana Silva")).toBeInTheDocument();
+    await user.click(screen.getByRole(papel, { name: "Selecionar os 1 contatos à vista" }));
     expect(screen.getByText("3 contatos selecionados")).toBeInTheDocument();
   });
 });
@@ -172,6 +180,18 @@ it("keeps both imports under one «Importar» menu, with their full names (ECRA-
   await user.keyboard("{Enter}");
   expect(screen.getByRole("menuitem", { name: "Importar CSV" })).toBeInTheDocument();
   expect(screen.getByRole("menuitem", { name: "Importar etiquetas do WhatsApp" })).toBeInTheDocument();
+});
+
+it.each([
+  ["Importar CSV", "janela-csv"],
+  ["Importar etiquetas do WhatsApp", "janela-etiquetas"],
+])("«%s» opens its own dialog and no other", async (item, janela) => {
+  const user = userEvent.setup();
+  renderLista();
+  screen.getByRole("button", { name: "Importar" }).focus();
+  await user.keyboard("{Enter}");
+  await user.click(screen.getByRole("menuitem", { name: item }));
+  expect(screen.getAllByTestId(/^janela-/).map((e) => e.dataset.testid)).toEqual([janela]);
 });
 
 it("can combine mutually exclusive contact tags and switch from AND to OR", async () => {

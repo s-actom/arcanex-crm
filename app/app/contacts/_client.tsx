@@ -167,8 +167,12 @@ export function ContactsListClient() {
         : t("{intervalo} de {total}")
             .replace("{intervalo}", intervalo)
             .replace("{total}", String(allContacts.length));
-  // "Select all" reaches every loaded contact, as before pages existed.
-  const selecionarCarregados = () => selecao.selecionarTodos(allContacts.map((c) => c.id));
+  // "Select all" takes what is on screen; the selection adds up across pages.
+  const selecionarVisiveis = () => selecao.selecionarTodos(contatosVisiveis.map((c) => c.id));
+  const rotuloDeSelecionar =
+    paginasCarregadas < 2
+      ? t("Selecionar todos os contatos visíveis")
+      : t("Selecionar os {total} contatos à vista").replace("{total}", String(contatosVisiveis.length));
   const temProxima = pagina < paginasCarregadas || Boolean(q.hasNextPage);
   const irParaProxima = async () => {
     if (pagina < paginasCarregadas) {
@@ -573,11 +577,9 @@ export function ContactsListClient() {
               size="sm"
               variant="outline"
               className="ds-alvo-44 md:hidden"
-              onClick={selecionarCarregados}
+              onClick={selecionarVisiveis}
             >
-              {paginasCarregadas < 2
-                ? t("Selecionar todos os contatos visíveis")
-                : t("Selecionar os {total} contatos carregados").replace("{total}", String(allContacts.length))}
+              {rotuloDeSelecionar}
             </Button>
           )}
           <Card className="overflow-hidden">
@@ -592,7 +594,10 @@ export function ContactsListClient() {
               selecionados={podeAgirEmLote ? selecao.selecionados : undefined}
               onAlternarSelecao={podeAgirEmLote ? selecao.alternar : undefined}
               onSelecionarTodosVisiveis={
-                podeAgirEmLote ? selecionarCarregados : undefined
+                podeAgirEmLote ? selecionarVisiveis : undefined
+              }
+              rotuloDeSelecionarTodos={
+                paginasCarregadas < 2 ? undefined : rotuloDeSelecionar
               }
             />
           </Card>
