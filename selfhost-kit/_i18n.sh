@@ -628,6 +628,9 @@ Configúralo en /admin/email y ejecuta bash selfhost-kit/update.sh (se ejecuta a
   ["A IA inicia desativada; configure um provedor depois em Agente de IA."]="La IA arranca desactivada; configura un proveedor después en Agente de IA."
   ["System language — 1) English  2) Português  3) Español  4) Français (Enter = English)"]="Idioma del sistema — 1) English  2) Português  3) Español  4) Français (Enter = English)"
   # ── reset-password.sh ──
+  ["As sessões abertas não foram encerradas: use «Sair de todos os aparelhos»."]="Las sesiones abiertas no se cerraron: usa «Salir de todos los dispositivos»."
+  ["Os aparelhos confiáveis não foram esquecidos: remova-os em Configurações › Segurança."]="Los dispositivos de confianza no se olvidaron: quítalos en Configuración › Seguridad."
+  ["A senha tem mais de 72 bytes, o máximo que o Supabase guarda: nada mudou. Escolha outra, mais curta, e rode de novo."]="La contraseña tiene más de 72 bytes, el máximo que Supabase guarda: no cambió nada. Elige otra, más corta, y ejecútalo de nuevo."
   ["Uso: reset-password.sh <email>"]="Uso: reset-password.sh <email>"
   ["Não encontrei a conta {1}. Confira o e-mail e se o Supabase responde em {2}: nada mudou."]="No encontré la cuenta {1}. Revisa el correo y si Supabase responde en {2}: no cambió nada."
   ["Nova senha para {1}: "]="Nueva contraseña para {1}: "
@@ -1237,6 +1240,9 @@ Set it up in /admin/email and run bash selfhost-kit/update.sh (it runs even with
   ["A IA inicia desativada; configure um provedor depois em Agente de IA."]="The AI starts disabled; set up a provider later in AI Agent."
   ["System language — 1) English  2) Português  3) Español  4) Français (Enter = English)"]="System language: 1) English  2) Português  3) Español  4) Français (Enter = English)"
   # ── reset-password.sh ──
+  ["As sessões abertas não foram encerradas: use «Sair de todos os aparelhos»."]="The open sessions were not ended: use \"Sign out of all devices\"."
+  ["Os aparelhos confiáveis não foram esquecidos: remova-os em Configurações › Segurança."]="The trusted devices were not forgotten: remove them in Settings › Security."
+  ["A senha tem mais de 72 bytes, o máximo que o Supabase guarda: nada mudou. Escolha outra, mais curta, e rode de novo."]="The password is longer than 72 bytes, the most Supabase stores: nothing changed. Choose a shorter one and run this again."
   ["Uso: reset-password.sh <email>"]="Usage: reset-password.sh <email>"
   ["Não encontrei a conta {1}. Confira o e-mail e se o Supabase responde em {2}: nada mudou."]="I did not find the account {1}. Check the e-mail and whether Supabase answers at {2}: nothing changed."
   ["Nova senha para {1}: "]="New password for {1}: "

@@ -31,6 +31,22 @@ describe("9801 — the role and session questions stay cheap", () => {
     ).toBe("fn_is_platform_admin:plpgsql,fn_session_mfa_proven:plpgsql,fn_user_role_in_org:plpgsql");
   });
 
+  it("gives no platform power to a revoked platform admin", () => {
+    const admin = "eeeeeeee-9801-4000-8000-0000000000d1";
+    const ask = (revoked: string) => sql(`begin;
+      insert into auth.users (id, email) values ('${admin}', 'revoked-9801@invariant.test');
+      insert into public.platform_admins (user_id, granted_by, reason, scope, revoked_at)
+        values ('${admin}', '${admin}', 'invariant', 'full', ${revoked});
+      set local role authenticated;
+      select set_config('request.jwt.claims', '{"sub":"${admin}","aal":"aal2"}', true) \\g /dev/null
+      select 'power:' || public.fn_is_platform_admin();
+      rollback;`)
+      .split("\n")
+      .find((l) => l.startsWith("power:"));
+    expect(ask("null")).toBe("power:true");
+    expect(ask("now()")).toBe("power:false");
+  });
+
   it("answers nothing for a revoked membership and for a user with no organization", () => {
     const ask = (sub: string) => `set local role authenticated;
       select set_config('request.jwt.claims', '{"sub":"${sub}","aal":"aal1"}', true) \\g /dev/null

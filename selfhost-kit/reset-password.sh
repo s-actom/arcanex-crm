@@ -33,11 +33,11 @@ case "$codigo" in
 esac
 
 # The sessions end, and with them the access already issued to whoever knew the old password.
-psql_run <<SQL || c_ylw "As sessões abertas não foram encerradas: use «Sair de todos os aparelhos»."
+psql_run >/dev/null <<SQL || c_ylw "$(t "As sessões abertas não foram encerradas: use «Sair de todos os aparelhos».")"
 select public.fn_end_user_sessions('${uid}');
 SQL
 
 # Senha nova: nenhum navegador continua dispensado do código.
 curl -fsS -X DELETE "${NEXT_PUBLIC_SUPABASE_URL}/rest/v1/mfa_trusted_devices?user_id=eq.${uid}" \
   -H @<(printf '%s\n' "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}") >/dev/null \
-  || c_ylw "Os aparelhos confiáveis não foram esquecidos: remova-os em Configurações › Segurança."
+  || c_ylw "$(t "Os aparelhos confiáveis não foram esquecidos: remova-os em Configurações › Segurança.")"
