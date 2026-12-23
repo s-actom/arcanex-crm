@@ -538,10 +538,10 @@ export async function resolverDestinosDosAvisos<T extends ReferenciaDoAviso>(
 export const PAPEL_MINIMO_DA_CENTRAL: Role = "agent";
 
 /**
- * LGPD notices are for whoever administers the company. The database says so by
- * policy; a service-role reader has to repeat it with this filter.
+ * LGPD notices and notices about money that needs checking are for whoever
+ * administers the company. The database says so by policy; a service-role reader has to repeat it with this filter.
  */
-export const SEM_AVISOS_DE_ADMINISTRACAO = "ref_kind.is.null,ref_kind.not.in.(lgpd_request,lgpd_apagamento)";
+export const SEM_AVISOS_DE_ADMINISTRACAO = "ref_kind.is.null,ref_kind.not.in.(lgpd_request,lgpd_apagamento,money_repair)";
 
 export function veAvisosDeAdministracao(papel: Role, adminDaPlataforma: boolean): boolean {
   return adminDaPlataforma || roleAtLeast(papel, "admin");

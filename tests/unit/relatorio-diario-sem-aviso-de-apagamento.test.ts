@@ -32,6 +32,6 @@ describe("daily operations report", () => {
       agora,
     });
 
-    expect(filtros).toEqual(["ref_kind.is.null,ref_kind.not.in.(lgpd_request,lgpd_apagamento)"]);
+    expect(filtros).toEqual(["ref_kind.is.null,ref_kind.not.in.(lgpd_request,lgpd_apagamento,money_repair)"]);
   });
 });

@@ -1,6 +1,6 @@
 /**
  * The inbox routes and the push use the service-role client, so the database
- * policy on LGPD notices does not act there: the code has to filter by role.
+ * policies on LGPD and money notices do not act there: the code has to filter by role.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -97,6 +97,16 @@ const fechar = (n: number) =>
   );
 
 describe("LGPD notices are for whoever administers the company", () => {
+  it.each(["lgpd_request", "lgpd_apagamento", "money_repair"])("an agent neither lists, counts nor closes a %s notice", async (tipo) => {
+    estado.linhas = [aviso(1, tipo)];
+    expect(await lista()).toEqual({ ids: [], abertos: 0 });
+    expect((await fechar(1)).status).toBe(404);
+    await resolverTodos();
+    expect(estado.linhas[0]!.status).toBe("open");
+    estado.papel = "admin";
+    expect((await lista()).abertos).toBe(1);
+  });
+
   it("an agent neither lists nor counts them", async () => {
     expect(await lista()).toEqual({ ids: [id(3), id(4)], abertos: 2 });
   });
