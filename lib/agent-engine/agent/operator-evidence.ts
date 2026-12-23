@@ -40,6 +40,12 @@ export function etapasAbertasMapeadas(stages: readonly OperatorEvidenceStage[]):
   return etapasMapeadas(stages).filter((etapa) => !etapa.is_won && !etapa.is_lost);
 }
 
+/** True while some open stage is out of the canonical state's reach (or it reaches none). */
+export function faltaLigarEtapaAberta(stages: readonly OperatorEvidenceStage[]): boolean {
+  const mapeadas = etapasAbertasMapeadas(stages);
+  return mapeadas.length === 0 || stages.some((e) => !e.is_won && !e.is_lost && !mapeadas.includes(e));
+}
+
 /** As etapas que o estado canônico alcança. Sem nenhuma, só `crm_move_lead_stage` move o cartão. */
 export function etapasMapeadas(stages: readonly OperatorEvidenceStage[]): OperatorEvidenceStage[] {
   return stages.filter(({ agent_stage_hint: hint }) =>
@@ -218,8 +224,10 @@ export function renderOperatorEvidence(evidence: OperatorEvidence): string {
     'Se budget guardou preferência/preço sem orçamento declarado, corrija budget para "" e registre a preferência comprovada em need.',
     'Use update_lead_state para fatos e avanço, um próximo passo válido POR CHAMADA. Aguarde o resultado; se as mensagens já comprovarem o critério de outra etapa em valid_next_stages, faça uma nova chamada com a evidência correspondente. Não avance só para reconciliar um cartão antigo.',
     'Ao atualizar, informe evidence com message_id e quote copiados das mensagens. Uma citação comprova sua origem, não autoriza inventar o significado.',
-    etapasAbertasMapeadas(evidence.stages).length > 0
+    !faltaLigarEtapaAberta(evidence.stages)
       ? 'Etapas sem agent_stage_hint não são um atalho para ignorar o estado canônico. Se faltar mapeamento, registre a pendência sem mover por outra ferramenta.'
+      : etapasAbertasMapeadas(evidence.stages).length > 0
+      ? 'Há etapas abertas sem ligação ao estado canônico. Para essas, e só para essas, use crm_move_lead_stage quando as mensagens comprovarem o critério da etapa.'
       : 'Nenhuma etapa aberta deste funil está ligada ao estado canônico. Para mover o cartão entre etapas abertas, use crm_move_lead_stage quando as mensagens comprovarem o critério da etapa.',
     'Ação futura só entra em next_action se for concreta e sustentada pelo atendimento. Se a pendência anterior já foi resolvida e não há nova ação combinada, use next_action: null. Não invente acompanhamento genérico, compra, pagamento, agendamento ou compromisso.',
     '',
