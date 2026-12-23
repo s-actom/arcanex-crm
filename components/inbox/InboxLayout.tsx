@@ -55,8 +55,6 @@ import { OpenConversationProvider } from "@/hooks/notifications/OpenConversation
 import {
   CaretLeft,
   ChatCircle,
-  ClockCounterClockwise,
-  Hourglass,
   IdentificationCard,
   MagnifyingGlass,
   X,
@@ -1290,8 +1288,8 @@ function InboxNoEscopo({
             cabeçalho da conversa, `(max-height: 600px) and (pointer: coarse)`.
             Com ponteiro fino (notebook de janela baixa) nada muda. */}
         <div className="shrink-0 [@media(max-height:600px)_and_(pointer:coarse)]:max-h-[45%] [@media(max-height:600px)_and_(pointer:coarse)]:overflow-y-auto">
+        <BotaoIniciarConversa />
         <InboxFilters
-          acaoDaBusca={<BotaoIniciarConversa />}
           value={filterValue}
           onChange={setFilterValue}
           filas={filasDaOrganizacao?.data ?? []}
@@ -1320,51 +1318,35 @@ function InboxNoEscopo({
         )}
         {filterValue.tab === "unassigned" && (
           <div
-            className="@container flex flex-nowrap items-center gap-1 border-b border-border px-3 py-px text-xs"
+            className="flex flex-wrap items-center gap-1 border-b border-border px-3 py-1.5 text-xs"
             role="group"
             aria-label={t("Ordem da fila")}
             data-testid="ordem-da-fila"
           >
-            {/* AUDITORIA DE DESIGN (G2): numa linha só, e o rótulo "Ordem:" sai
-                da vista — o próprio grupo já se chama "Ordem da fila" para o
-                leitor de tela, e o texto "mr-1" gastava a largura que faltava
-                na coluna de 272 px.
-
-                Os dois rótulos juntos medem ~300 px e não cabem em 272 px: a
-                opção ATIVA mostra o texto inteiro e a outra vira ícone (o nome
-                acessível e a dica continuam inteiros, via `aria-label`/`title`).
-                Em contêiner com ≥ 21rem (336 px) — hoje a coluna vai até 300 px,
-                então é a régua para quando a lista tiver mais espaço — os dois
-                textos aparecem. */}
-            <span className="sr-only">{t("Ordem:")}</span>
+            <span className="mr-1 text-text-muted">{t("Ordem:")}</span>
             {(
               [
-                ["recentes", t("Mais recentes"), ClockCounterClockwise],
-                ["espera", t("Esperando há mais tempo"), Hourglass],
+                ["recentes", t("Mais recentes")],
+                ["espera", t("Esperando há mais tempo")],
               ] as const
-            ).map(([valor, rotulo, Icone]) => (
+            ).map(([valor, rotulo]) => (
               <button
                 key={valor}
                 type="button"
                 aria-pressed={ordemDaFila === valor}
-                aria-label={rotulo}
-                title={rotulo}
                 data-testid={`ordem-da-fila-${valor}`}
                 onClick={() => escolherOrdemDaFila(valor)}
                 className={cn(
-                  // Mesma altura dos chips "Não lidos"/"Grupos" (32 px); o
-                  // rótulo nunca quebra de linha.
-                  "inline-flex h-8 min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 transition-colors",
+                  // Mesma altura de toque dos chips "Não lidos"/"Grupos" (32 px);
+                  // o rótulo não quebra — quem quebra é a faixa, entre os botões.
+                  "h-8 shrink-0 whitespace-nowrap rounded-full px-3 transition-colors",
                   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                   ordemDaFila === valor
                     ? "bg-accent-soft font-medium text-accent"
                     : "text-text-muted hover:bg-surface-elevated hover:text-text",
                 )}
               >
-                <Icone size={14} aria-hidden />
-                <span className={ordemDaFila === valor ? undefined : "hidden @[21rem]:inline"}>
-                  {rotulo}
-                </span>
+                {rotulo}
               </button>
             ))}
           </div>
