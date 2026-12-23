@@ -353,6 +353,10 @@ export async function listContactsHandler(
     if (/^(?=.*\p{L})(?=.*\p{N}.*\p{N})[^,()]+$/u.test(q.search)) {
       const idsPorDocumento = await idsDeContatosPorDocumento(ctx, q.search);
       if (idsPorDocumento.length > 0) orParts.push(`id.in.(${idsPorDocumento.join(",")})`);
+    } else if (/^[\d\s().\/-]+$/.test(q.search) && digits.length >= 2 && digits.length !== 11) {
+      // A digits-only document of any other length: the same normalisation that
+      // stores it, as one more criterion of this query (no extra round trip).
+      orParts.push(`cpf_hash.eq.${hashDoDocumento(q.search)}`);
     }
     if (digits.length === 8) {
       // ─── CEP DIGITADO: 8 dígitos também são endereço (#3494) ─────────────
