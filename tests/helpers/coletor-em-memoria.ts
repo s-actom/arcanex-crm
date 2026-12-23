@@ -66,6 +66,8 @@ function casa(linha: Linha, filtro: Filtro): boolean {
       return filtro.valores.includes(valorDe(linha, filtro.coluna) as Valor);
     case "nao_nulo":
       return valorDe(linha, filtro.coluna) !== null;
+    case "nao_falso":
+      return valorDe(linha, filtro.coluna) !== false;
     case "nulo":
       return valorDe(linha, filtro.coluna) === null;
     case "ou":

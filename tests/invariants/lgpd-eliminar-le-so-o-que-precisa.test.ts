@@ -55,11 +55,11 @@ describe("a greeting sent to everybody", () => {
     expect(lidas("outbound_copies", acao)).toBeLessThan(50);
   });
 
-  // With the text next to the md5 the plan is still good here, and only turns to the trigram
+  // With the text next to the fingerprint the plan is still good here, and only turns to the trigram
   // index, and to minutes, with a million messages. So this one reads the definition.
-  it.each(["fn_lgpd_mensagens_apagadas", "fn_lgpd_apagar_copias_enviadas"])("%s asks by md5 alone", (funcao) => {
+  it.each(["fn_lgpd_mensagens_apagadas", "fn_lgpd_apagar_copias_enviadas"])("%s asks by the fingerprint alone", (funcao) => {
     const corpo = sql(`select prosrc from pg_proc where oid = 'public.${funcao}'::regproc`);
-    expect(corpo).toMatch(/md5\(o\.body\) = md5\(t\.body\)/);
+    expect(corpo).toMatch(/fn_lgpd_resumo_da_copia\(o\.body\) = t\.resumo/);
     expect(corpo).not.toMatch(/\.body\s*(=|is not distinct from)\s*\w+\.body/i);
   });
 
