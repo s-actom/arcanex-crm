@@ -15,6 +15,7 @@ import { resolverItensDaProposta } from "@/lib/propostas/itens";
 import { propostaItemSchema } from "@/lib/schemas/propostas";
 import { resolverAvisoDeRevisaoSeProntaOuEncerrada } from "@/lib/propostas/aviso-de-revisao";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,8 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   const requestId = randomUUID();
   const authz = await resolveAuthDual(req, { requestId, resource: "crm_proposals", role: "viewer", scope: "mcp:read" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "crm_proposals", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const teto = await tetoDeEscritaDoToken(authz, "proposals_detalhe", requestId);
   if (teto) return teto;
   const desligada = await sePropostasDesligadas(authz.organizationId, requestId);
@@ -120,6 +123,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   const requestId = randomUUID();
   const authz = await resolveAuthDual(req, { requestId, resource: "crm_proposals", role: "agent", scope: "mcp:write" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "crm_proposals", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const teto = await tetoDeEscritaDoToken(authz, "proposals_editar", requestId);
   if (teto) return teto;
   const desligada = await sePropostasDesligadas(authz.organizationId, requestId);

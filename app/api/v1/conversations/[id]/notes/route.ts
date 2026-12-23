@@ -23,6 +23,7 @@ import { isMediaPathOwnedBy } from "@/lib/messaging/media/upload-validation";
 import { createNoteSchema } from "@/lib/schemas/notes";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 // As três colunas de anexo (migration 0483) entram nos DOIS caminhos: sem elas
@@ -84,6 +85,8 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
     scope: "mcp:write",
   });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "conversations", (await params).id, requestId);
+  if (unseen) return unseen;
   const teto = await tetoDeEscritaDoToken(authz, "conversation_notes", requestId);
   if (teto) return teto;
   const t = (texto: string) => traduzir(texto, authz.idioma ?? "pt-BR");

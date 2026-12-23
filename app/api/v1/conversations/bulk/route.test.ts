@@ -178,6 +178,7 @@ function clienteFalso(estado: Estado) {
 /** Mutável por teste, lido de dentro do mock (hoisted: nasce antes dos imports). */
 const auth = vi.hoisted(() => ({ negar: false }));
 
+vi.mock("@/lib/contacts/session-sees", () => import("../../../../../tests/unit/helpers/opcao-desligada"));
 vi.mock("@/lib/auth/require-role", () => ({
   requireRole: vi.fn(() =>
     auth.negar

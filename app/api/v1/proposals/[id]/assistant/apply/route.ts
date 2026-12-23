@@ -13,6 +13,7 @@ import { resolverItensDaProposta } from "@/lib/propostas/itens";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 const bodySchema = z.object({
@@ -28,6 +29,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   const requestId = randomUUID();
   const authz = await resolveAuthDual(req, { requestId, resource: "crm_proposals", role: "agent", scope: "mcp:write" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "crm_proposals", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const teto = await tetoDeEscritaDoToken(authz, "proposals_assistente_aplicar", requestId);
   if (teto) return teto;
   const desligada = await sePropostasDesligadas(authz.organizationId, requestId);

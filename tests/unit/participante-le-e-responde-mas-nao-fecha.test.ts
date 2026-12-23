@@ -9,6 +9,7 @@ const DONO = "25420000-1111-4000-8000-000000000001";
 const COLEGA = "25420000-1111-4000-8000-000000000002";
 const conversa = { id: ID, organization_id: ORG, assigned_to_user_id: DONO, service_revision: 1, contacts: { is_personal: false } };
 
+vi.mock("@/lib/contacts/session-sees", () => import("./helpers/opcao-desligada"));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
 vi.mock("@/lib/audit", () => ({ audit: estado.auditoria }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: async () => ({ ok: true, user: { id: COLEGA, idioma: "pt-BR" }, org: { orgId: ORG, role: "agent" } }) }));

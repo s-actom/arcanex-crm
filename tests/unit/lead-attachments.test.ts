@@ -113,6 +113,7 @@ const h = vi.hoisted(() => {
   };
 });
 
+vi.mock("@/lib/contacts/session-sees", () => import("./helpers/opcao-desligada"));
 vi.mock("@/lib/auth/require-role", () => ({
   requireRole: async () => ({
     ok: true,

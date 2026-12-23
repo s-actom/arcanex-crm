@@ -59,6 +59,7 @@ import {
 import { lerOpcoesDoAviso } from "@/lib/notifications/tela-bloqueada";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -72,6 +73,8 @@ export async function GET(_req: NextRequest, { params }: RouteParams): Promise<R
   // precisa poder perguntar se deve ser avisado.
   const authz = await requireRole("viewer", { requestId, resource: "conversations" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "conversations", (await params).id, requestId);
+  if (unseen) return unseen;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { org, user } = authz;
   const { id } = await params;

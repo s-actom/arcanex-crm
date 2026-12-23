@@ -9,6 +9,7 @@ import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { z } from "zod";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -83,6 +84,8 @@ async function trocar(req: NextRequest, ctx: Context, ligar: boolean): Promise<R
     scope: "mcp:write",
   });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "contacts", id, requestId);
+  if (unseen) return unseen;
   // A rota está em PUBLIC_PATHS: o teto de escrita do token é o único que conta.
   const teto = await tetoDeEscritaDoToken(authz, "contacts", requestId);
   if (teto) return teto;

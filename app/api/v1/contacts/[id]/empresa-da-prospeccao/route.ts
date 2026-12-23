@@ -14,6 +14,7 @@ import {
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createClient } from "@/lib/supabase/server";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +31,8 @@ export async function GET(req: NextRequest, { params }: Ctx): Promise<Response> 
   if (desligado) return desligado;
   const authz = await requireRole("viewer", { requestId, resource: "contacts" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "contacts", (await params).id, requestId);
+  if (unseen) return unseen;
   const { id } = await params;
 
   try {
@@ -57,6 +60,8 @@ export async function POST(req: NextRequest, { params }: Ctx): Promise<Response>
   if (supportDenied) return supportDenied;
   const authz = await requireRole("agent", { requestId, resource: "contacts" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "contacts", (await params).id, requestId);
+  if (unseen) return unseen;
   const { id } = await params;
 
   try {

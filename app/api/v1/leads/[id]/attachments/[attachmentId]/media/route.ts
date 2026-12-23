@@ -20,6 +20,7 @@ import { assinarMidiaParaONavegador } from "@/lib/messaging/media/midia-no-naveg
 import { isLeadAttachmentPathOwnedBy } from "@/lib/messaging/media/upload-validation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +42,8 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     scope: "mcp:read",
   });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "crm_leads", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const teto = await tetoDeEscritaDoToken(authz, "leads_media", requestId);
   if (teto) return teto;
   const { supabase, organizationId, idioma } = authz;

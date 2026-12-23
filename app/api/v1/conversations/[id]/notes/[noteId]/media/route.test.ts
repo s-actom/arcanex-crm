@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   info: vi.fn(),
 }));
 
+vi.mock("@/lib/contacts/session-sees", () => import("../../../../../../../../tests/unit/helpers/opcao-desligada"));
 vi.mock("@/lib/api/auth-dual", () => ({
   resolveAuthDual: async () => {
     const consulta = (linha: () => unknown) => {

@@ -11,11 +11,14 @@ import { tagDeIdioma } from "@/lib/i18n/datas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { googleRpc } from "@/lib/agenda/google/sync-store";
 import { sincronizacaoNoOutlook } from "@/lib/agenda/microsoft/cartao";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export async function GET(_req: Request, context: { params: Promise<{ id: string }> }) {
   const requestId = randomUUID();
   const auth = await requireRole("viewer", { requestId, resource: "agenda" });
   if (!auth.ok) return auth.response;
+  const unseen = await refuseUnseen(auth, "calendar_appointments", (await context.params).id, requestId);
+  if (unseen) return unseen;
   const { id } = await context.params;
   if (!z.uuid().safeParse(id).success)
     return fail("not_found", "Compromisso indisponível.", 404, { requestId });

@@ -22,6 +22,7 @@ import {
   regraDoCorpo,
 } from "@/lib/agendamento-mensagem/schema";
 import { isMediaPathOwnedBy } from "@/lib/messaging/media/upload-validation";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -62,6 +63,8 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   const requestId = randomUUID();
   const auth = await requireRole("agent", { requestId, resource: "mensagens_agendadas" });
   if (!auth.ok) return auth.response;
+  const unseen = await refuseUnseen(auth, "mensagens_agendadas", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const { id } = await ctx.params;
   if (!z.uuid().safeParse(id).success) return fail("validation_failed", "id inválido.", 422, { requestId });
 
@@ -160,6 +163,8 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
   const requestId = randomUUID();
   const auth = await requireRole("agent", { requestId, resource: "mensagens_agendadas" });
   if (!auth.ok) return auth.response;
+  const unseen = await refuseUnseen(auth, "mensagens_agendadas", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const { id } = await ctx.params;
   if (!z.uuid().safeParse(id).success) return fail("validation_failed", "id inválido.", 422, { requestId });
 

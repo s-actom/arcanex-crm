@@ -20,6 +20,7 @@ import { pedidoComTamanho } from "@/tests/helpers/pedido-com-tamanho";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { resolveAuthDual } from "@/lib/api/auth-dual";
 
+vi.mock("@/lib/contacts/session-sees", () => import("../../../../../../tests/unit/helpers/opcao-desligada"));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/api/auth-dual", () => ({

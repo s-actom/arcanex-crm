@@ -25,6 +25,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { CHAVE_PROVA_NASCIMENTO_META } from "@/lib/leads/prova-meta-lead-submitted";
 import { updateLeadHandler } from "../_handler";
 
+vi.mock("@/lib/contacts/session-sees", () => import("../../../../../tests/unit/helpers/opcao-desligada"));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({ checkRateLimit: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));

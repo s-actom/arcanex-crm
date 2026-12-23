@@ -20,6 +20,7 @@ import { encerraDemanda } from "@/lib/leads/encerramento";
 import { loseLeadSchema, validateRequest } from "@/lib/schemas";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +42,8 @@ export async function POST(
     scope: "mcp:write",
   });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "crm_leads", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const teto = await tetoDeEscritaDoToken(authz, "leads_lose", requestId);
   if (teto) return teto;
   const { supabase, organizationId, actor, idioma } = authz;

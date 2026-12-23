@@ -17,6 +17,7 @@ import { ApiError } from "@/lib/api/types";
 import { ok, fail } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { encerraDemanda } from "@/lib/leads/encerramento";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 export const dynamic = "force-dynamic";
 
 export async function POST(
@@ -37,6 +38,8 @@ export async function POST(
     scope: "mcp:write",
   });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "crm_leads", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const teto = await tetoDeEscritaDoToken(authz, "leads_win", requestId);
   if (teto) return teto;
   const { supabase, organizationId, actor, idioma } = authz;
