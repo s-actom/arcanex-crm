@@ -10,6 +10,7 @@ import { ESCOPO_MENSAGENS_INSTITUCIONAIS, tokenTemEscopo } from "@/lib/api/escop
 import { MODO_DE_ENVIO_INSTITUCIONAL } from "@/lib/messaging/modo-de-envio";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { resolveAuthDual } from "@/lib/api/auth-dual";
+import { callerOf, type Caller } from "@/lib/contacts/session-sees";
 import { ApiErrorCodes } from "@/lib/api/errors";
 import { FRASES_DE_FALHA } from "@/lib/channels/frases-de-falha";
 import { chaveDaRequisicao, comIdempotencia, type DesfechoIdempotente } from "@/lib/api/idempotency";
@@ -98,6 +99,7 @@ async function conversaDoTelefone(p: {
   telefone: string;
   /** O canal que quem chamou escolheu (#5028); ausente = a escolha de sempre. */
   canalEscolhido?: string;
+  caller: Caller;
   requestId: string;
   t: (texto: string) => string;
 }): Promise<string> {
@@ -107,7 +109,7 @@ async function conversaDoTelefone(p: {
       // Ausente continua ausente: o helper distingue "escolhida pelo chamador"
       // de "escolha de sempre" por `Boolean(input.channel_session_id)`.
       ...(p.canalEscolhido ? { channel_session_id: p.canalEscolhido } : {}),
-    });
+    }, p.caller);
     return aberta.conversation_id;
   } catch (err) {
     // As recusas são as MESMAS da rota irmã `open-with-contact`, com os mesmos
@@ -435,6 +437,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         organizationId,
         telefone: entrada.phone_number ?? "",
         canalEscolhido: entrada.channel_session_id,
+        caller: callerOf(authz),
         requestId,
         t,
       }));

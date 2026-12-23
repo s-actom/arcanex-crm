@@ -23,6 +23,7 @@ import { chaveDaRequisicao, comIdempotencia } from "@/lib/api/idempotency";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { sessionSees } from "@/lib/contacts/session-sees";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { MOEDA_PADRAO } from "@/lib/money";
@@ -130,7 +131,9 @@ export async function POST(req: NextRequest): Promise<Response> {
       .eq("id", contactId)
       .maybeSingle();
     if (error) return fail("internal_error", "Não foi possível conferir o contato.", 500, { requestId });
-    if (!contato) return fail("not_found", "Contato não encontrado.", 404, { requestId });
+    if (!contato || !(await sessionSees({ organizationId: orgId, role: authz.org.role }, "contacts", contactId))) {
+      return fail("not_found", "Contato não encontrado.", 404, { requestId });
+    }
   }
 
   /**

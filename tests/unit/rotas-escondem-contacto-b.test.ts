@@ -11,10 +11,23 @@ import { adminFalso, ID, mundo, ORG, sessaoFalsa, VENDEDOR } from "./helpers/con
 const marcar = vi.fn(async () => ({ id: "novo" }));
 const inscrever = vi.fn(async () => ({ inscrito: true, esperaId: "e1", jaEstava: false }));
 
+const ID_DA_CONVERSA = "44444444-4444-4444-8444-444444444444";
+const sessaoDoSetup = vi.fn(async () => ({ pode: true }));
+const inscreverNoFluxo = vi.fn(async () => ({ ok: true, enrollment: { id: "f1" } }));
+const garantirConversa = vi.fn(async () => ID_DA_CONVERSA);
+vi.mock("@/lib/carteira/posse", () => ({ conferirPosse: sessaoDoSetup, respostaDaPosse: () => new Response(null, { status: 403 }) }));
+vi.mock("@/lib/followup/enroll", () => ({ enrollFollowupFlow: inscreverNoFluxo }));
+vi.mock("@/lib/automation/start-conversation", () => ({
+  escolherSessaoParaEnvio: async () => ({ id: "s1" }),
+  ensureConversation: garantirConversa,
+}));
+vi.mock("@/lib/modulos/dados/tabela", () => ({
+  tabelaDoObjeto: async () => ({ tabela: "m_x", rotulo: {}, campos: [], refDoContato: "cliente_id" }),
+}));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => adminFalso() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => sessaoFalsa() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
-vi.mock("@/lib/audit", () => ({ audit: async () => undefined }));
+vi.mock("@/lib/audit", () => ({ audit: async () => undefined, isServiceRoleConfigured: () => true }));
 vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: async () => true }));
 vi.mock("@/lib/hotelaria/modulo", () => ({ hotelariaLigada: async () => true }));
 vi.mock("@/app/api/v1/agenda/agendamentos/_handler", () => ({
@@ -182,5 +195,112 @@ describe("GET /channel-sessions/[id]?impact=1", () => {
   it("counts as before with the option off", async () => {
     mundo.restricted = false;
     expect((await ler()).deletion_impact).toBeDefined();
+  });
+});
+
+describe("POST /vendas with a contact id", () => {
+  const vender = async () => {
+    mundo.admin.contacts = [{ id: ID }];
+    const { POST } = await import("@/app/api/v1/vendas/route");
+    return POST(pedido("POST", { contact_id: ID, valor_cents: 100, data: "2026-01-01" }));
+  };
+
+  it("does not record a sale on a hidden contact", async () => {
+    expect((await vender()).status).toBe(404);
+    expect(mundo.calls.filter((c) => c.table === "vendas_registradas" && c.op === "insert")).toEqual([]);
+  });
+
+  it("records as before with the option off", async () => {
+    mundo.restricted = false;
+    mundo.admin.vendas_registradas = [{ id: ID }];
+    await vender();
+    expect(mundo.calls.some((c) => c.table === "vendas_registradas" && c.op === "insert")).toBe(true);
+  });
+});
+
+describe("POST /ai/followups/enrollments", () => {
+  const inscreverContacto = async () => {
+    const { POST } = await import("@/app/api/v1/ai/followups/enrollments/route");
+    return POST(pedido("POST", { pointer_id: ID, contact_id: ID, agent_id: ID }));
+  };
+
+  it("does not enrol a hidden contact", async () => {
+    expect((await inscreverContacto()).status).toBe(404);
+    expect(inscreverNoFluxo).not.toHaveBeenCalled();
+  });
+
+  it("enrols as before with the option off", async () => {
+    mundo.restricted = false;
+    expect((await inscreverContacto()).status).toBe(201);
+    expect(inscreverNoFluxo).toHaveBeenCalledOnce();
+  });
+});
+
+describe.each([
+  ["POST /conversations/open-with-contact", "@/app/api/v1/conversations/open-with-contact/route", { contact_id: ID }],
+  ["POST /conversations/open-with-contact by phone", "@/app/api/v1/conversations/open-with-contact/route", { phone_number: "+351912345678" }],
+  ["POST /messages by phone", "@/app/api/v1/messages/route", { phone_number: "+351912345678", body: "hi" }],
+])("%s", (_nome, modulo, corpo) => {
+  const abrir = async () => {
+    mundo.admin.contacts = [{ id: ID, phone_number: "+351912345678" }];
+    mundo.admin.channel_sessions = [{ id: "s1", provider: "meta_cloud", status: "WORKING" }];
+    const { POST } = (await import(/* @vite-ignore */ modulo)) as { POST: (r: NextRequest) => Promise<Response> };
+    return POST(pedido("POST", corpo));
+  };
+  const tocouConversas = () => garantirConversa.mock.calls.length > 0;
+
+  it("does not open or reuse the conversation of a hidden contact", async () => {
+    expect((await abrir()).status).toBe(404);
+    expect(tocouConversas()).toBe(false);
+  });
+
+  it("reaches the conversation as before with the option off", async () => {
+    mundo.restricted = false;
+    await abrir().catch(() => undefined);
+    expect(tocouConversas()).toBe(true);
+  });
+});
+
+describe("GET /modulos/[modulo]/[objeto]", () => {
+  const listar = async () => {
+    mundo.admin.m_x = [{ id: "r1", cliente_id: ID }];
+    const { GET } = await import("@/app/api/v1/modulos/[modulo]/[objeto]/route");
+    const res = await GET(pedido("GET"), { params: Promise.resolve({ modulo: "mod", objeto: "obj" }) });
+    expect(res.status).toBe(200);
+    return (await res.json()).data.fichas as unknown[];
+  };
+
+  it("leaves out the records of hidden contacts", async () => {
+    await expect(listar()).resolves.toEqual([]);
+  });
+
+  it("lists them for who sees the contact and with the option off", async () => {
+    mundo.session.contacts = [{ id: ID }];
+    await expect(listar()).resolves.toHaveLength(1);
+    mundo.reset();
+    mundo.restricted = false;
+    await expect(listar()).resolves.toHaveLength(1);
+  });
+});
+
+describe("the load of each attendant", () => {
+  const carga = async () => {
+    mundo.admin.user_organizations = [{ user_id: VENDEDOR, role: "agent" }];
+    mundo.admin.conversations = [{ id: ID, assigned_to_user_id: VENDEDOR }];
+    const { GET } = await import("@/app/api/v1/attendants/availability/route");
+    const res = await GET(pedido("GET"));
+    expect(res.status).toBe(200);
+    return ((await res.json()).data as Array<{ current_load: number }>)[0]!.current_load;
+  };
+
+  it("counts only the conversations the restricted session reads", async () => {
+    await expect(carga()).resolves.toBe(0);
+    mundo.session.conversations = [{ id: ID, assigned_to_user_id: VENDEDOR }];
+    await expect(carga()).resolves.toBe(1);
+  });
+
+  it("counts as before with the option off", async () => {
+    mundo.restricted = false;
+    await expect(carga()).resolves.toBe(1);
   });
 });

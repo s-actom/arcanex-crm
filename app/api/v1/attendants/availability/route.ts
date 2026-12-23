@@ -29,6 +29,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { callerOf, isRestricted } from "@/lib/contacts/session-sees";
 import { estaPresente } from "@/lib/atendimento/presenca";
 import { isServiceRoleConfigured } from "@/lib/audit";
 import { carregarRosterDeAtendimento } from "@/lib/escalacao/atendentes";
@@ -152,11 +153,12 @@ export async function GET(req: NextRequest): Promise<Response> {
   // O roster + a carga vivem em lib/escalacao/atendentes.ts porque a capacidade
   // do agente ("quem pode assumir agora?") lê exatamente a mesma coisa. Enquanto
   // a regra morou aqui dentro, o agente escalava para uma fila cega.
+  const restrito = await isRestricted(callerOf(authz));
   let roster;
   let setores: Map<string, string[]>;
   try {
     [roster, setores] = await Promise.all([
-      carregarRosterDeAtendimento(admin, orgId, agora),
+      carregarRosterDeAtendimento(admin, orgId, agora, restrito ? authz.supabase : admin),
       setoresPorAtendente(admin, orgId),
     ]);
   } catch (err) {

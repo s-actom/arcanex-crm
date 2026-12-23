@@ -25,6 +25,7 @@ import { z } from "zod";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { conferirPosse, respostaDaPosse } from "@/lib/carteira/posse";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -149,6 +150,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   // inscreve o cliente que ele atende (a conversa está com ele) ou que já está
   // na carteira dele. Sem `conversation_id` — a fila de follow-ups, que inscreve
   // fora de uma conversa — vale qualquer conversa do contato atribuída a ele.
+  const escondido = await refuseUnseen(authz, "contacts", parsed.data.contact_id, requestId);
+  if (escondido) return escondido;
+
   const admin = createAdminClient();
   const posse = await conferirPosse({
     acao: "follow_up",
