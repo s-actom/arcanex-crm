@@ -39,7 +39,10 @@ const JOB = "77777777-7777-4777-8777-777777777777";
 type Filtro = { coluna: string; op: "eq" | "in" | "gt" | "gte" | "neq"; valor: unknown };
 
 function casa(linha: Linha, filtro: Filtro): boolean {
-  const valor = linha[filtro.coluna];
+  const valor =
+    filtro.coluna === "actions_result->0->detail->>reason"
+      ? (linha.actions_result as Array<{ detail?: { reason?: string } }> | undefined)?.[0]?.detail?.reason
+      : linha[filtro.coluna];
   if (filtro.op === "eq") return valor === filtro.valor;
   if (filtro.op === "neq") return valor !== filtro.valor;
   if (filtro.op === "in") return (filtro.valor as unknown[]).includes(valor);
@@ -322,34 +325,73 @@ describe("#6168 — turno em curso segura o arquivamento", () => {
   });
 });
 
-describe("the daily cap holds the send, not the rest of the rule", () => {
+describe("the daily cap holds the send, not the rest of the event", () => {
   const tarefa = vi.fn(async () => ({ type: "t_task", status: "success" as const }));
+  const envio = vi.fn(async () => ({ type: "t_capped_send", status: "success" as const }));
+  let noTeto = true;
   registerAction({
     type: "t_capped_send",
     postponeUntil: async (ctx) => {
+      if (!noTeto) return null;
       ctx.anotarEspera?.({ reason: "daily_limit", explicacao: "cap" });
       return "2026-12-14T11:00:00.000Z";
     },
-    execute: async () => ({ type: "t_capped_send", status: "skipped", detail: { reason: "daily_limit" } }),
+    execute: envio,
   });
   registerAction({ type: "t_task", execute: tarefa });
+  beforeEach(() => {
+    noTeto = true;
+    tarefa.mockClear();
+    envio.mockClear();
+  });
 
-  async function rodar(actions: string[]) {
-    const { cliente, tabelas } = mundo({ jobStatus: null });
-    tabelas.automation_rules![0]!.actions = actions.map((type) => ({ type, config: {} }));
-    const resultado = await runAutomationForEvent(cliente, leadPerdido());
-    return { resultado, run: (tabelas.automation_rule_runs ?? [])[0]! };
+  function cenario(regras: string[][], extra: Linha = {}) {
+    const m = mundo({ jobStatus: null });
+    const modelo = m.tabelas.automation_rules![0]!;
+    m.tabelas.automation_rules = regras.map((acoes, n) => ({
+      ...modelo,
+      ...extra,
+      id: `55555555-5555-4555-8555-55555555555${n}`,
+      actions: acoes.map((type) => ({ type, config: {} })),
+    }));
+    const eventoUnico = leadPerdido();
+    return { ...m, passar: () => runAutomationForEvent(m.cliente, eventoUnico) };
+  }
+  const estados = (t: Record<string, Linha[]>) => t.automation_rule_runs!.map((r) => r.status).sort();
+
+  async function doisPassos(regras: string[][], extra?: Linha) {
+    const c = cenario(regras, extra);
+    const primeira = await c.passar();
+    expect(primeira.status).toBe("retry");
+    expect(tarefa).toHaveBeenCalledTimes(1);
+    expect(envio).not.toHaveBeenCalled();
+    // Still capped: the wait goes on and nothing runs twice.
+    expect((await c.passar()).status).toBe("retry");
+    noTeto = false;
+    expect((await c.passar()).status).toBe("ok");
+    expect(tarefa).toHaveBeenCalledTimes(1);
+    expect(envio).toHaveBeenCalledTimes(1);
+    return c;
   }
 
-  it("a task or an owner does not wait for the send", async () => {
-    const { resultado } = await rodar(["t_capped_send", "t_task"]);
-    expect(resultado.status).toBe("ok");
-    expect(tarefa).toHaveBeenCalledTimes(1);
+  it("two rules on one event: the other rule runs now, the send goes out when the cap clears", async () => {
+    const c = await doisPassos([["t_capped_send"], ["t_task"]]);
+    expect(estados(c.tabelas)).toEqual(["success", "success"]);
+  });
+
+  it("one rule with both: the task runs now and is not repeated", async () => {
+    const c = await doisPassos([["t_capped_send", "t_task"]]);
+    expect(estados(c.tabelas)).toEqual(["success"]);
+  });
+
+  it("a once-per-contact rule still sends what was held", async () => {
+    await doisPassos([["t_capped_send", "t_task"]], { trigger_config: { uma_vez_por_contato: true } });
   });
 
   it("a send alone waits, and says the daily cap is why", async () => {
-    const { resultado, run } = await rodar(["t_capped_send"]);
-    expect(resultado.status).toBe("retry");
+    const c = cenario([["t_capped_send"]]);
+    expect((await c.passar()).status).toBe("retry");
+    const run = c.tabelas.automation_rule_runs![0]!;
     expect(((run.actions_result as Linha[])[0]!.detail as Linha).reason).toBe("daily_limit");
   });
 });
