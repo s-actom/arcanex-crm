@@ -819,7 +819,8 @@ async function prepararAtendimento(
     // encerrado: se ele pegou, a linha ficou `connected` sem ponte, e nada mais
     // a fecharia (o ChannelDestroyed só casa `ringing`; o recover-stuck-calls
     // não toca em `connected`).
-    if (atendida && atendida.length > 0) await untilWritten(callRow.id, () => desfazerAtendimentoSemPonte(callRow));
+    // An error does not say it did not: the answer may have been lost after the write.
+    if (claimErr || (atendida && atendida.length > 0)) await untilWritten(callRow.id, () => desfazerAtendimentoSemPonte(callRow));
     return null;
   }
   if (claimErr) {

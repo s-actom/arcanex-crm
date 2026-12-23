@@ -9,7 +9,7 @@ import { basename } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Row = Record<string, unknown>;
-type Outage = "refuses" | "throws" | "hangs" | "never answers that query" | "loses the answer";
+type Outage = "refuses" | "throws" | "hangs" | "never answers that query" | "loses the answer" | "hangs and loses the answer";
 
 /** The database repeats the value it refused: nothing of this may reach the log. */
 const PRIVATE = vi.hoisted(() => "Key (phone)=(+351900000000) COMPANY RULES");
@@ -64,11 +64,11 @@ vi.mock("@/lib/supabase/admin", () => ({
       const run = async (one: boolean, required: boolean): Promise<unknown> => {
         db.queries += 1;
         const outage = db.outage(table, op);
-        if (outage === "hangs") await new Promise<void>((resolve) => db.stuck.push(resolve));
+        if (outage?.startsWith("hangs")) await new Promise<void>((resolve) => db.stuck.push(resolve));
         if (outage === "never answers that query") return new Promise(() => undefined);
         if (outage === "throws") throw new Error(PRIVATE);
         const result = outage === "refuses" ? null : apply();
-        if (!result || outage === "loses the answer") return { data: null, error: { code: "57P01", message: PRIVATE, details: PRIVATE, hint: PRIVATE } };
+        if (!result || outage?.endsWith("loses the answer")) return { data: null, error: { code: "57P01", message: PRIVATE, details: PRIVATE, hint: PRIVATE } };
         if (!one || result.error) return result;
         const row = result.data?.[0] ?? null;
         return { data: row, error: !row && required ? { code: "PGRST116", message: "no rows" } : null };
@@ -257,9 +257,9 @@ describe("the database stops when the line reaches the worker", () => {
     oneHandover(SERVER);
   });
 
-  it("the claim lands after the deadline and undoing it fails once: the call is not left as answered", async () => {
+  it.each(["hangs", "hangs and loses the answer"] as const)("the claim that %s lands after the deadline and undoing it fails once: the call is not left as answered", async (how) => {
     const uuid = ringing();
-    updatesFail("hangs", "refuses");
+    updatesFail(how, "refuses");
     await answer(uuid);
     for (const run of db.stuck.splice(0)) run();
     await pass(2 * 60_000);
