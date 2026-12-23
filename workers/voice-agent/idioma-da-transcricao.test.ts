@@ -9,6 +9,7 @@
  * O que continua igual de propósito: o modelo (`whisper-1`) e a FIXAÇÃO do
  * idioma. A issue não pede detecção automática de volta — sem `language`, o
  * Whisper re-detecta a cada trecho e troca de idioma no meio da ligação.
+ * Only a company whose language is not known goes without one: forcing another is worse.
  *
  * SABOTAGEM: trocar `language: idiomaDaTranscricao(this.ctx.locale)` pelo
  * literal `"pt"` deixa o caso `es-AR` VERMELHO e os demais verdes — é o
@@ -42,35 +43,38 @@ vi.mock("ws", async () => {
 });
 
 import { AudioSocketCallBridge, type AudioSocketCallContext } from "./audioSocketBridge";
-import { idiomaDaTranscricao } from "./idioma-da-transcricao";
+import type { idiomaDaTranscricao, transcricaoDaChamada } from "./idioma-da-transcricao";
 
-describe("idiomaDaTranscricao: locale da organização → código do Whisper", () => {
-  it("nulo cai no reserva: pt", () => {
-    expect(idiomaDaTranscricao(null)).toBe("pt");
+// The product's default language is another one under test: a Portuguese company was transcribed as English
+// in every installation, and only there. Whatever is said here has to hold in both.
+describe.each(["test", "production"])("idiomaDaTranscricao, with NODE_ENV=%s", (environment) => {
+  let language: typeof idiomaDaTranscricao;
+  let transcription: typeof transcricaoDaChamada;
+  beforeEach(async () => {
+    vi.stubEnv("NODE_ENV", environment);
+    vi.resetModules();
+    ({ idiomaDaTranscricao: language, transcricaoDaChamada: transcription } = await import("./idioma-da-transcricao"));
+  });
+  afterEach(() => void vi.unstubAllEnvs());
+
+  it.each([
+    ["pt-BR", "pt"], ["pt-PT", "pt"], ["pt", "pt"], ["pt_BR", "pt"],
+    ["es", "es"], ["es-AR", "es"], ["en", "en"], ["en-US", "en"], ["fr", "fr"], ["fr-CA", "fr"],
+    ["tr", "tr"], ["zh-CN", "zh"],
+  ])("%s is transcribed as %s", (locale, code) => {
+    expect(language(locale)).toBe(code);
   });
 
-  it("pt-BR vira pt (o modelo não recebe a tag regional)", () => {
-    expect(idiomaDaTranscricao("pt-BR")).toBe("pt");
+  it.each([[null], [undefined], [""], ["de-DE"], ["-"]])("%s: no language is forced, the service detects it", (locale) => {
+    expect(language(locale)).toBeNull();
+    expect(transcription(locale, false)).toEqual({ model: "whisper-1" });
+    expect(transcription(locale, true)).toEqual({ model: "whisper-1" });
+    expect(transcription(locale, false, new Date("2027-03-01T00:00:00Z"))).toEqual({ model: "gpt-transcribe" });
   });
 
-  it("es-AR vira es", () => {
-    expect(idiomaDaTranscricao("es-AR")).toBe("es");
-  });
-
-  it("en-US vira en", () => {
-    expect(idiomaDaTranscricao("en-US")).toBe("en");
-  });
-
-  it("fr-CA vira fr", () => {
-    expect(idiomaDaTranscricao("fr-CA")).toBe("fr");
-  });
-
-  it("idioma desconhecido (de-DE) cai no reserva: pt", () => {
-    expect(idiomaDaTranscricao("de-DE")).toBe("pt");
-  });
-
-  it("string vazia cai no reserva: pt", () => {
-    expect(idiomaDaTranscricao("")).toBe("pt");
+  it("every language of the product is one that the transcription receives", async () => {
+    const { REGISTRO_DE_IDIOMAS } = await import("@/lib/i18n/registro");
+    for (const { codigo } of REGISTRO_DE_IDIOMAS) expect(language(codigo), codigo).toBe(codigo.split("-")[0]);
   });
 });
 
@@ -98,7 +102,7 @@ beforeEach(() => {
  * `session.update` — exatamente o que o Whisper recebe.
  * `locale` ausente do objeto = contexto sem o campo (os testes antigos).
  */
-async function transcriptionDaSessao(locale?: string | null) {
+async function transcriptionDaSessao(locale?: string | null, Bridge = AudioSocketCallBridge) {
   const socket = socketDeBrinquedo();
   const contexto: AudioSocketCallContext = {
     callId: "call1",
@@ -114,7 +118,7 @@ async function transcriptionDaSessao(locale?: string | null) {
     searchKnowledge: async () => ({ trechos: [] }),
     ...(locale === undefined ? {} : { locale }),
   };
-  ponte = new AudioSocketCallBridge(socket as never, contexto);
+  ponte = new Bridge(socket as never, contexto);
 
   fakes.ultimoWs!.emit("open");
   await vi.waitFor(() => expect(fakes.ultimoWs!.send.mock.calls.length).toBeGreaterThan(0));
@@ -131,13 +135,22 @@ describe("a ponte manda o idioma da organização no payload da sessão", () => 
     expect(transcription).toEqual({ model: "whisper-1", language: "es" });
   });
 
-  it("contexto SEM o campo (como os testes antigos montam): language pt", async () => {
-    const transcription = await transcriptionDaSessao();
-    expect(transcription).toEqual({ model: "whisper-1", language: "pt" });
+  it("outside the tests, a Portuguese company is transcribed in Portuguese", async () => {
+    // The same default as in an installation, without the variables that `production` requires.
+    vi.stubEnv("NODE_ENV", "development");
+    vi.resetModules();
+    const { AudioSocketCallBridge: Bridge } = await import("./audioSocketBridge");
+    vi.unstubAllEnvs();
+    expect(await transcriptionDaSessao("pt-BR", Bridge)).toEqual({ model: "whisper-1", language: "pt" });
   });
 
-  it("locale nulo no banco: language pt", async () => {
+  it("contexto SEM o campo (como os testes antigos montam): no language", async () => {
+    const transcription = await transcriptionDaSessao();
+    expect(transcription).toEqual({ model: "whisper-1" });
+  });
+
+  it("the language of the company could not be read: no language", async () => {
     const transcription = await transcriptionDaSessao(null);
-    expect(transcription).toEqual({ model: "whisper-1", language: "pt" });
+    expect(transcription).toEqual({ model: "whisper-1" });
   });
 });

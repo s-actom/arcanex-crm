@@ -218,7 +218,7 @@ describe("o fio: o idioma da organização chega à transcrição (#6030)", () =
     expect(await idiomaDaSessao()).toBe("es");
   });
 
-  it("organização sem locale: português", async () => {
-    expect(await idiomaDaSessao()).toBe("pt");
+  it("the language could not be read: none is forced", async () => {
+    expect(await idiomaDaSessao()).toBeUndefined();
   });
 });

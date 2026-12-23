@@ -266,8 +266,8 @@ export interface AudioSocketCallContext {
   /**
    * `organizations.locale` da ligação (#6030) — o idioma ATIVO da organização,
    * cru como veio do banco (`pt-BR`, `es-AR`, ...). Opcional de propósito: os
-   * testes que montam o contexto à mão continuam válidos, e ausência vale
-   * português, que é o comportamento de antes. Quem converte para o código do
+   * testes que montam o contexto à mão continuam válidos. Absent, no language
+   * is forced on the transcription. Quem converte para o código do
    * Whisper é `idiomaDaTranscricao` (./idioma-da-transcricao.ts).
    */
   locale?: string | null;
@@ -699,9 +699,8 @@ export class AudioSocketCallBridge {
                 // trecho -- e erra de vez em quando (ruído de linha, palavra
                 // ambígua), transcrevendo em outro idioma no meio da
                 // ligação. Fixar o idioma corta a detecção errada de vez — e
-                // o idioma fixado é o ATIVO da organização (#6030), com
-                // português como reserva quando o locale falta ou é
-                // desconhecido (ver ./idioma-da-transcricao.ts).
+                // o idioma fixado é o ATIVO da organização (#6030). When it is
+                // not known, none is forced (ver ./idioma-da-transcricao.ts).
                 transcription: transcricaoDaChamada(this.ctx.locale, this.ownService),
               },
               output: {
