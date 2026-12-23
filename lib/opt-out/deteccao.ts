@@ -42,6 +42,8 @@
  * a política — quem tem o poder de silenciar alguém para sempre é a pessoa.
  */
 
+import { AMBIGUOUS_PHRASES, UNEQUIVOCAL_PHRASES } from "./languages";
+
 /** minúsculas, sem acento — a forma sobre a qual todos os padrões daqui rodam. */
 export function normalizarTexto(texto: string): string {
   return texto
@@ -73,6 +75,10 @@ export const PALAVRAS_DE_OPT_OUT: ReadonlySet<string> = new Set([
   "descadastrar",
   "remover",
   "unsubscribe",
+  "optout",
+  "desabonner",
+  "desinscrire",
+  "desabonnement",
   // ── espanhol ──────────────────────────────────────────────────────────────
   //
   // `baja` não é preferência de vocabulário: é a palavra que a PLANTILLA pede.
@@ -128,7 +134,7 @@ const VERBOS_DE_COMUNICACAO =
   // `contactar` faltava — "no me contacten más" e "deja de contactarme" não
   // casavam nenhum padrão, embora sejam pedido de descadastro tão direto
   // quanto "no me escriba".
-  "contactar|contacta|contacte|contacten|contactes|" +
+  "contactar|contacta|contacte|contacten|contactes|contactem|chateie|chateiem|" +
   // IMPERATIVO português (#1607). O padrão "não me X mais" tinha lista própria,
   // escrita à mão, e passou a ler esta constante — estas são as formas de
   // comando que ele precisa e que faltavam aqui (`contate` é a grafia
@@ -357,6 +363,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   new RegExp(
     "\\bnao\\s+(?:quero|desejo|gostaria)\\s+(?:de\\s+)?(?:mais\\s+)?receber\\b" +
       "(?!\\s+(?:ligacao|ligacoes|chamada|chamadas|telefonema|telefonemas|telefone)\\b)" +
+      "(?!\\s+(?:em|no|na|pelo)\\s+(?:(?:minha|meu)\\s+)?(?:casa|loja|escritorio|trabalho|correio|balcao|morada|endereco|maos)\\b)" +
       `(?!\\s+(?:mais\\s+)?(?:(?:${DETERMINANTES_DE_OBJETO})\\s+)?(?!envios?\\b)(?:${OBJETOS_NAO_COMUNICATIVOS}|${OBJETOS_DE_COMPRA_RECEBIDOS})\\b${FREIO_DE_OBJETO_PROMOCIONAL})`,
     "u",
   ),
@@ -423,7 +430,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // querendo ser chamado, e bloqueava; "tira da lista de presentes" é compra.
   new RegExp(
     "\\bme\\s+(?:tira|tire|tirem|tirar|remove|remova|removam|remover|retira|retire|retirar|" +
-      "exclui|exclua|excluir|apaga|apague|apagar)\\s+(?:da|dessa|desta|de\\s+sua|da\\s+sua)\\s+lista\\b" +
+      "exclui|exclua|excluir|apaga|apague|apagar|retirem|removem|excluam|apaguem|eliminem)\\s+(?:da|dessa|desta|de\\s+sua|da\\s+sua|da\\s+vossa|de\\s+vossa|dessa\\s+vossa|desta\\s+vossa)\\s+lista\\b" +
       FREIO_DE_LISTA_QUALIFICADA,
     "u",
   ),
@@ -467,7 +474,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   new RegExp(
     "\\b(?:tira|tire|tirem|tirar|remove|remova|removam|remover|retira|retire|retirem|retiram|retirar|" +
       "exclui|exclua|excluam|excluir|apaga|apague|apaguem|apagar|elimina|elimine|eliminem|eliminar)" +
-      "-(?:me|nos)\\s+(?:d[ao]s?|dessa|desta|de\\s+sua|da\\s+sua)\\s+" +
+      "-(?:me|nos)\\s+(?:d[ao]s?(?:\\s+vossas?)?|dessa|desta|de\\s+sua|da\\s+sua|dessa\\s+vossa|desta\\s+vossa|de\\s+vossa)\\s+" +
       `lista\\b${FREIO_DE_LISTA_QUALIFICADA}`,
     "u",
   ),
@@ -547,6 +554,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // E o espelho da forma com objeto: "cancelar la suscripción a los mensajes"
   // bloqueia na hora; "cancelar la suscripción" sozinha só escala.
   /\bcancelar\s+(?:la\s+|mi\s+)?suscripcion\s+(?:a|de)\s+(?:los|estos|tus|sus)\s+(?:mensajes|promociones|ofertas)\b/u,
+  ...UNEQUIVOCAL_PHRASES,
 ];
 
 /**
@@ -616,6 +624,7 @@ const FRASES_AMBIGUAS_DE_OPT_OUT: readonly RegExp[] = [
   // e "quiero dar de baja la suscripcion" continuam em `FRASES_DE_OPT_OUT`.
   /\bcancelar\s+(?:la\s+|mi\s+)?suscripcion\b/u,
   /\bno\s+me\s+molest(?:e|en|es)\b/u,
+  ...AMBIGUOUS_PHRASES,
 ];
 
 /** A mensagem inteira é a palavra-chave (ignorando pontuação e emoji de borda). */
