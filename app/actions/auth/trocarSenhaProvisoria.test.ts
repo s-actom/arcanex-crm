@@ -40,9 +40,13 @@ vi.mock("@/lib/auth/cache-curto", () => ({ invalidarUsuario: h.invalidar }));
 const forget = vi.hoisted(() => vi.fn(async (_id: string) => undefined));
 vi.mock("@/lib/auth/dispositivo-confiavel", () => ({ esquecerDispositivosConfiaveis: forget }));
 vi.mock("@/lib/audit", () => ({ audit: h.audit }));
+const endAccess = vi.hoisted(() => vi.fn(async (_userId: string, _keep?: string) => undefined));
+vi.mock("@/lib/auth/end-issued-access", () => ({ endIssuedAccess: endAccess }));
 vi.mock("@/lib/logger", () => ({ logger: { error: h.log, warn: vi.fn(), info: vi.fn() } }));
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: vi.fn(async () => ({ auth: { updateUser: h.updateUser } })),
+  createClient: vi.fn(async () => ({
+    auth: { updateUser: h.updateUser, getClaims: async () => ({ data: { claims: { session_id: "s-this" } } }) },
+  })),
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -125,6 +129,11 @@ describe("trocarSenhaProvisoria — o gate do primeiro acesso", () => {
     expect(h.updateUser).not.toHaveBeenCalled();
     expect(h.invalidar).not.toHaveBeenCalled();
     expect(h.audit).not.toHaveBeenCalled();
+  });
+
+  it("a new password ends the access issued to the other sessions, not to this one", async () => {
+    await trocarSenhaProvisoria(entrada);
+    expect(endAccess).toHaveBeenCalledWith(USER_ID, "s-this");
   });
 
   it("a new password forgets the trusted devices", async () => {

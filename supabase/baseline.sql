@@ -99790,18 +99790,18 @@ revoke execute on function public.fn_proteger_modulo_provisionado() from public,
 
 -- Removing a factor (recovery code, operator reset) ends the sessions that were
 -- only as strong as the password, and the access already issued to them.
-create or replace function public.fn_end_user_sessions(p_user uuid)
+create or replace function public.fn_end_user_sessions(p_user uuid, p_keep uuid default null)
 returns integer language plpgsql security definer set search_path = public as $$
 declare n integer;
 begin
   insert into public.mfa_session_cutoffs (user_id) values (p_user)
     on conflict (user_id) do update set ended_at = now();
-  delete from auth.sessions where user_id = p_user;
+  delete from auth.sessions where user_id = p_user and id is distinct from p_keep;
   get diagnostics n = row_count;
   return n;
 end $$;
-revoke execute on function public.fn_end_user_sessions(uuid) from public, anon, authenticated;
-grant execute on function public.fn_end_user_sessions(uuid) to service_role;
+revoke execute on function public.fn_end_user_sessions(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.fn_end_user_sessions(uuid, uuid) to service_role;
 
 -- The owner turning verification off keeps the session that did it and ends the others.
 -- Only a session that proved the code may, so a stolen password ends nothing.
@@ -100934,7 +100934,6 @@ drop policy if exists "tenant_isolation_ai_invocations_write" on "public"."ai_in
 create policy "tenant_isolation_ai_invocations_write" on "public"."ai_invocations" for all using ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin_full()) with check ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin_full());
 
 drop policy if exists "tenant_isolation_contacts_all" on "public"."contacts";
-drop policy if exists "tenant_isolation_contacts_read" on "public"."contacts";
 -- `tenant_isolation_contacts_read` NÃO nasce aqui: desde a 9696 a leitura de
 -- `contacts` é por `fn_contact_scope()` ("Só os seus"), no bloco da 9696 do
 -- apêndice, no fim do arquivo. A versão por organização criada neste ponto
@@ -107913,6 +107912,8 @@ alter function public.fn_conversa_calcula_trava_do_contato()
 -- Idempotente: `create or replace` + `drop policy if exists` antes do `create`.
 -- Espelho no apêndice de `supabase/baseline.sql`.
 
+-- One statement: row security is on, and between the two every reader would get nothing.
+do $contacts_read$ begin
 drop policy if exists tenant_isolation_contacts_read on public.contacts;
 create policy tenant_isolation_contacts_read on public.contacts
   for select using (
@@ -107934,6 +107935,7 @@ create policy tenant_isolation_contacts_read on public.contacts
       and public.fn_contact_visivel_por_dono(organization_id, id, created_by_user_id)
     )
   );
+end $contacts_read$;
 
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --

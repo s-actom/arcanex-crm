@@ -50,3 +50,15 @@ describe("re-applying the baseline", () => {
     expect(exposed).toEqual([]);
   });
 });
+
+describe("re-applying the baseline keeps contacts readable", () => {
+  // Row security is on: between a `drop policy` and the `create` that follows, everyone reads nothing.
+  it("replaces the contacts read policy in one statement", () => {
+    const drops = [...sql.matchAll(/drop policy if exists "?tenant_isolation_contacts_read"?[^;]*;/gi)];
+    expect(drops.length).toBeGreaterThan(0);
+    for (const drop of drops) {
+      const before = sql.slice(0, drop.index);
+      expect(before.lastIndexOf("do $contacts_read$")).toBeGreaterThan(before.lastIndexOf("end $contacts_read$"));
+    }
+  });
+});

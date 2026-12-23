@@ -300,9 +300,9 @@ describe("9801 — the rest of the contract", () => {
 
   it("only the server can end someone's sessions", () => {
     expect(
-      sql(`select has_function_privilege('anon', 'public.fn_end_user_sessions(uuid)', 'execute'),
-                  has_function_privilege('authenticated', 'public.fn_end_user_sessions(uuid)', 'execute'),
-                  has_function_privilege('service_role', 'public.fn_end_user_sessions(uuid)', 'execute');`),
+      sql(`select has_function_privilege('anon', 'public.fn_end_user_sessions(uuid, uuid)', 'execute'),
+                  has_function_privilege('authenticated', 'public.fn_end_user_sessions(uuid, uuid)', 'execute'),
+                  has_function_privilege('service_role', 'public.fn_end_user_sessions(uuid, uuid)', 'execute');`),
     ).toBe("f|f|t");
   });
 
@@ -428,6 +428,44 @@ describe("9801 — access already issued ends with the factor", () => {
 
   it("an account that never had a factor is not looked up in the sessions", () => {
     expect(as(NO_FACTOR, `select public.fn_user_role_in_org('${GOV_ORG}');`)).toBe("agent");
+  });
+
+  const THIRD = "eeeeeeee-9801-4000-8000-0000000000c3";
+
+  // With agencies on, the signed-in admin of an agency organization has authority over it.
+  const agencies = `insert into public.platform_config (chave, valor) values ('MODULO_AGENCIAS', 'ligado')
+        on conflict (chave) do update set valor = 'ligado';
+      insert into public.agencia_configuracoes (organization_id, habilitada, limite_clientes) values ('${GOV_ORG}', true, 2)
+        on conflict (organization_id) do update set habilitada = true;
+      update public.user_organizations set accepted_at = now()
+        where user_id = '${GOV_ADMIN}' and organization_id = '${GOV_ORG}';`;
+  const authority = `reset role;
+      select public.fn_agencia_autoridade('${GOV_ADMIN}', '${GOV_ORG}') || ':' || public.fn_agencia_pode_gerir('${GOV_ORG}');`;
+
+  it("an old token loses agency authority", () => {
+    expect(afterRemoval(GOV_ADMIN, byServer(GOV_ADMIN) + agencies, claims(GOV_ADMIN, OLD), authority)).toBe("false:false");
+    expect(afterRemoval(GOV_ADMIN, byOwner + agencies, claims(GOV_ADMIN, KEPT, "aal2"), authority)).toBe("true:true");
+  });
+
+  it("an ended session cannot end the others, whatever level its token says", () => {
+    expect(() =>
+      afterRemoval(GOV_ADMIN, byServer(GOV_ADMIN), claims(GOV_ADMIN, OLD, "aal2"), "select public.fn_end_other_sessions();"),
+    ).toThrow(/mfa_required/);
+  });
+
+  it("a live session of another account does not keep a token alive", () => {
+    const someoneElses = `insert into auth.sessions (id, user_id, aal) values ('${THIRD}', '${GOV_AGENT_A}', 'aal1');`;
+    expect(afterRemoval(GOV_ADMIN, byServer(GOV_ADMIN) + someoneElses, claims(GOV_ADMIN, THIRD), everything)).toBe(
+      "0:0:null:null:0",
+    );
+  });
+
+  it("the server can end every session but one", () => {
+    const keeping = `set local role service_role;
+      select public.fn_end_user_sessions('${GOV_ADMIN}', '${KEPT}') \g /dev/null
+      reset role;`;
+    expect(afterRemoval(GOV_ADMIN, keeping, claims(GOV_ADMIN, OLD), everything)).toBe("0:0:null:null:0");
+    expect(afterRemoval(GOV_ADMIN, keeping, claims(GOV_ADMIN, KEPT), everything)).toMatch(/^[1-9]\d*:1:admin:admin:[1-9]/);
   });
 
   it("only a session that proved the code can end the others", () => {

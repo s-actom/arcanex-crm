@@ -42,6 +42,8 @@ const ana: User = {
 };
 
 vi.mock("next/navigation", () => ({ redirect: m.redirect }));
+const endAccess = vi.hoisted(() => vi.fn(async (_userId: string, _keep?: string) => undefined));
+vi.mock("@/lib/auth/end-issued-access", () => ({ endIssuedAccess: endAccess }));
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-request-id": "req-1" }),
   cookies: async () => ({ delete: m.deleteCookie }),
@@ -121,6 +123,12 @@ describe("signOut (Sair)", () => {
     expect(m.audit).toHaveBeenCalledWith(
       expect.objectContaining({ action: "auth.logout", metadata: { scope: "global" } }),
     );
+  });
+
+  it("ends the access already issued before leaving", async () => {
+    await sair();
+    expect(endAccess).toHaveBeenCalledWith("u-ana");
+    expect(endAccess.mock.invocationCallOrder[0]!).toBeLessThan(signOut.mock.invocationCallOrder[0]!);
   });
 
   it("falha ao apagar → registra e sai do mesmo jeito", async () => {

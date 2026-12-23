@@ -1,5 +1,6 @@
 "use server";
 
+import { endIssuedAccess } from "@/lib/auth/end-issued-access";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
@@ -133,6 +134,12 @@ export async function trocarSenhaProvisoria(
       message: e instanceof Error ? e.message : String(e),
     }),
   );
+
+  // The other sessions end with their issued tokens; this one goes on. Without a
+  // verified session id nothing is ended, so the person is never thrown out.
+  const { data: verified } = await supabase.auth.getClaims();
+  if (verified?.claims.session_id) await endIssuedAccess(user.id, verified.claims.session_id);
+  else logger.error("password changed, but the session could not be told apart", { user_id: user.id });
 
   // Quem escreve é o service-role: a coluna não tem caminho de escrita para o
   // usuário comum (ver o cabeçalho de `lib/auth/senha-provisoria.ts`). O filtro

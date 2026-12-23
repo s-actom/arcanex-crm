@@ -1,5 +1,6 @@
 "use server";
 
+import { endIssuedAccess } from "@/lib/auth/end-issued-access";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
@@ -172,6 +173,8 @@ export async function updatePassword(
     userAgent,
   });
 
+  // Before signing out: GoTrue alone leaves the issued tokens working until they expire.
+  await endIssuedAccess(user.id);
   await supabase.auth.signOut();
   redirect("/login?reset=success");
 }

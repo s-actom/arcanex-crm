@@ -26,6 +26,7 @@ has "fn_end_user_sessions" "reset-mfa ends the sessions and the access already i
 has "delete from public.push_subscriptions" "reset-mfa ends the push alerts"
 
 : >"$LOG"; echo 'Uma-senha-de-teste-1' | bash "$T/reset-password.sh" person@example.test >/dev/null
+has "fn_end_user_sessions('00000000-0000-4000-8000-000000000001')" "reset-password ends the sessions and the access already issued"
 has "-X DELETE .*rest/v1/mfa_trusted_devices?user_id=eq.00000000-0000-4000-8000-000000000001" "reset-password forgets the trusted devices"
 
 [ "$fail" = 0 ] && echo "ok: operator resets"

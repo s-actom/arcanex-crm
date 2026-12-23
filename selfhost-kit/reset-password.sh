@@ -24,6 +24,11 @@ curl -fsS -X PUT "${NEXT_PUBLIC_SUPABASE_URL}/auth/v1/admin/users/${uid}" \
   && c_grn "✓ senha redefinida para $EMAIL" \
   || die "Falha ao redefinir. Confira a service_role key."
 
+# The sessions end, and with them the access already issued to whoever knew the old password.
+psql_run <<SQL || c_ylw "As sessões abertas não foram encerradas: use «Sair de todos os aparelhos»."
+select public.fn_end_user_sessions('${uid}');
+SQL
+
 # Senha nova: nenhum navegador continua dispensado do código.
 curl -fsS -X DELETE "${NEXT_PUBLIC_SUPABASE_URL}/rest/v1/mfa_trusted_devices?user_id=eq.${uid}" \
   -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" \

@@ -368,18 +368,18 @@ revoke execute on function public.fn_proteger_modulo_provisionado() from public,
 
 -- Removing a factor (recovery code, operator reset) ends the sessions that were
 -- only as strong as the password, and the access already issued to them.
-create or replace function public.fn_end_user_sessions(p_user uuid)
+create or replace function public.fn_end_user_sessions(p_user uuid, p_keep uuid default null)
 returns integer language plpgsql security definer set search_path = public as $$
 declare n integer;
 begin
   insert into public.mfa_session_cutoffs (user_id) values (p_user)
     on conflict (user_id) do update set ended_at = now();
-  delete from auth.sessions where user_id = p_user;
+  delete from auth.sessions where user_id = p_user and id is distinct from p_keep;
   get diagnostics n = row_count;
   return n;
 end $$;
-revoke execute on function public.fn_end_user_sessions(uuid) from public, anon, authenticated;
-grant execute on function public.fn_end_user_sessions(uuid) to service_role;
+revoke execute on function public.fn_end_user_sessions(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.fn_end_user_sessions(uuid, uuid) to service_role;
 
 -- The owner turning verification off keeps the session that did it and ends the others.
 -- Only a session that proved the code may, so a stolen password ends nothing.

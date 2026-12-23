@@ -55,6 +55,8 @@ vi.mock("next/navigation", () => ({ redirect: m.redirect }));
 const forget = vi.hoisted(() => vi.fn(async (_id: string) => undefined));
 vi.mock("@/lib/auth/dispositivo-confiavel", () => ({ esquecerDispositivosConfiaveis: forget }));
 vi.mock("@/lib/audit", () => ({ audit: m.audit }));
+const endAccess = vi.hoisted(() => vi.fn(async (_userId: string, _keep?: string) => undefined));
+vi.mock("@/lib/auth/end-issued-access", () => ({ endIssuedAccess: endAccess }));
 vi.mock("@/lib/auth/rate-limit", () => ({
   mfaBloqueadoPorFalhas: async () => false,
   registrarFalhaDeMfa: async () => undefined,
@@ -129,6 +131,12 @@ describe("updatePassword — recuperação desliga a senha provisória (#3876)",
     await updatePassword({ password: SENHA, password_confirm: SENHA });
     expect(forget).toHaveBeenCalledWith("u-ana");
     expect(m.redirect).toHaveBeenCalledWith("/login?reset=success");
+  });
+
+  it("a new password ends every session and the access already issued, before signing out", async () => {
+    await updatePassword({ password: SENHA, password_confirm: SENHA });
+    expect(endAccess).toHaveBeenCalledWith("u-ana");
+    expect(endAccess.mock.invocationCallOrder[0]!).toBeLessThan(m.signOut.mock.invocationCallOrder[0]!);
   });
 
   it("sem marca, nada é escrito", async () => {
