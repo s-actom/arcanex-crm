@@ -48,6 +48,8 @@ describe("dead turn", () => {
     expect(mocks.handoff).toHaveBeenCalledOnce();
     expect(mocks.handoff.mock.calls[0]![1]).toEqual({ tenantId: "org-1", leadId: "contact-1", conversationId: "conv-1" });
     // Members who cannot see the conversation read the notice: no customer name in its title.
+    // The team reads why: a failure, not "the assistant had low confidence".
+    expect(mocks.handoff.mock.calls[0]![2].passagem.motivoCodigo).toBe("falha_da_ia");
     expect(mocks.handoff.mock.calls[0]![2].inboxTitle).toBe("A IA não conseguiu responder a um cliente — assuma a conversa");
   });
 
