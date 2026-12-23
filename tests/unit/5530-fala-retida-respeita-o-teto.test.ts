@@ -194,14 +194,14 @@ describe("#5530 — a fiação: a fala retida recebe o MESMO teto do send_messag
         ts.isIdentifier(no.expression) &&
         no.expression.text === "avisarLeadDaEscalacao"
       ) {
-        const opts = no.arguments[2];
-        if (opts !== undefined && ts.isObjectLiteralExpression(opts)) {
-          for (const p of opts.properties) {
-            if (ts.isPropertyAssignment(p) && p.name.getText() === "corpo" && ts.isObjectLiteralExpression(p.initializer)) {
-              achados.push(p.initializer);
-            }
+        // The body may come in a spread: the same call sends the configured phrase, which has none.
+        const procurar = (p: ts.Node): void => {
+          if (ts.isPropertyAssignment(p) && p.name.getText() === "corpo" && ts.isObjectLiteralExpression(p.initializer)) {
+            achados.push(p.initializer);
           }
-        }
+          ts.forEachChild(p, procurar);
+        };
+        if (no.arguments[2] !== undefined) procurar(no.arguments[2]);
       }
       ts.forEachChild(no, visitar);
     };

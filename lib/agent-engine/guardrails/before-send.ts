@@ -1,5 +1,5 @@
 import { comercialExigeHumano, contemAssuntoComercialNaSaida, restricaoComercialBarra, trechoComercialNaSaida } from '@/lib/escalacao/assunto-comercial';
-import { OFERECA_A_EQUIPE } from '@/lib/escalacao/oferecer-a-equipe';
+import { OFERECA_A_EQUIPE } from '@/lib/ai/prompts/oferecer-a-equipe';
 import { assertAgentOperationPg, type AgentOperationContext } from '@/lib/ai/agents/operation';
 import { assertApprovedReplyPg, type ApprovedReplyContext } from '@/lib/ai/replies/delivery';
 import { assertMeetingDeliveryPg, type MeetingDeliveryContext } from '@/lib/agenda/meet-delivery';
@@ -781,11 +781,12 @@ export const casePromiseGate: Gate = {
     if (ctx.followup !== undefined) {
       const retornoDoAssistente =
         !handoffExplicito &&
-        (detectarPromessaDeRetornoDoAssistente(ctx.body) ||
+        (detectarPromessaDeRetornoDoAssistente(ctx.body, ctx.handoffFeitoNesteTurno === true) ||
           ctx.semanticPromise?.retornoSoDoAssistente === true ||
           // #3816: "nossa equipe vai te responder" é promessa de RETOMADA feita por
-          // quem atende, e o destino dela também é o retorno agendado.
-          soRetornoDeHumano);
+          // quem atende, e o destino dela também é o retorno agendado. Com a passagem
+          // feita neste turno, quem volta é a pessoa que a recebeu: já tem destino.
+          (soRetornoDeHumano && ctx.handoffFeitoNesteTurno !== true));
       if (retornoDoAssistente) {
         if (ctx.followup.agendadoNesteTurno === true) return { pass: true };
         // Casos ligados continuam no caminho de baixo (código e fail-safe de caso

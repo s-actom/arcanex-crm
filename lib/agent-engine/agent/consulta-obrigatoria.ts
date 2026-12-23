@@ -42,7 +42,7 @@
  * material demais empurra a conversa para fora do contexto. Quando fica trecho de
  * fora, o bloco DIZ quantos — o modelo sabe que pode buscar de novo por eles.
  */
-import { OFERECA_A_EQUIPE } from '@/lib/escalacao/oferecer-a-equipe';
+import { OFERECA_A_EQUIPE } from '@/lib/ai/prompts/oferecer-a-equipe';
 import type pg from 'pg';
 
 import { AVISO_DO_MATERIAL, delimitarMaterial } from '@/lib/ai/knowledge/nao-confiavel';

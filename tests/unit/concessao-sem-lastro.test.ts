@@ -759,11 +759,16 @@ function trecho(ancora: string, fim: string): string {
   return FONTE_INBOUND.slice(i, j);
 }
 
-describe("fiação — só o send_message do inbound_turn arma", () => {
+describe("fiação — só o corpo do modelo no inbound_turn arma", () => {
   it("o send_message arma só no inbound_turn — follow-up de IA e resposta de caso não", () => {
     // Os dois passam pelo MESMO send_message, sem a correção do turno mudo atrás.
+    // A trava vem de `travasDoCorpoDoModelo`, que o aviso da passagem também usa: sem ela, o
+    // desconto barrado na mensagem saía no aviso.
     expect(trecho("send_message: tool({", "update_lead_state: tool({")).toContain(
-      "...(job?.kind === 'inbound_turn' ? { lastroComercial: await lastroComercialPara(body) } : {})",
+      "...(await travasDoCorpoDoModelo(body))",
+    );
+    expect(trecho("const travasDoCorpoDoModelo = async", "\n  });")).toContain(
+      "lastroComercial: job?.kind === 'inbound_turn' ? await lastroComercialPara(corpo) : undefined",
     );
   });
 

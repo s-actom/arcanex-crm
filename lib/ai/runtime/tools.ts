@@ -854,7 +854,7 @@ function wrapMcpTool(
             mensagem:
               `o sistema externo não confirmou a ação de "${def.name}" (conexão "` +
               `${def.remotoExterno?.conexao ?? "desconhecida"}"). NÃO diga ao cliente que ela foi ` +
-              "concluída. Avise que a equipe vai terminar esta etapa e siga a conversa com o que " +
+              "concluída. Pergunte se ele quer que alguém da equipe termine esta etapa e siga a conversa com o que " +
               "não depende dela.",
           };
         }

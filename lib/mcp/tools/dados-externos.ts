@@ -35,6 +35,7 @@ import type {
   TabelaExterna,
 } from "@/lib/external-db/types";
 import type { TipoDeIdentificador } from "@/lib/external-db/schemas";
+import { OFERECA_A_EQUIPE } from "@/lib/ai/prompts/oferecer-a-equipe";
 
 import type { McpContext, McpToolDefinition } from "../types";
 
@@ -413,7 +414,7 @@ export const crmQueryExternalData: McpToolDefinition<typeof consultarInputShape>
           erro: "cliente_sem_identificador",
           mensagem:
             `o cliente desta conversa não tem ${chave.tipo === "email" ? "e-mail" : "telefone"} no cadastro, ` +
-            "então não há como achar as linhas dele. Não invente o dado — diga que a equipe confirma.",
+            `então não há como achar as linhas dele. Não invente o dado: ${OFERECA_A_EQUIPE}.`,
         };
       }
       filtroDoCliente = { coluna: chave.coluna, operador: "in", valor: valores };
@@ -520,7 +521,7 @@ export const crmQueryExternalData: McpToolDefinition<typeof consultarInputShape>
         erro: "tabela_sem_identificador_do_cliente",
         mensagem:
           "nessa tabela não há a coluna que identifica o cliente, então ela não pode ser lida na conversa. " +
-          "Use uma tabela que tenha essa coluna, ou diga que a equipe confirma.",
+          `Use uma tabela que tenha essa coluna, ou ${OFERECA_A_EQUIPE}.`,
       };
     }
 

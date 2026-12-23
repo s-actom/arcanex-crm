@@ -45,8 +45,8 @@ const HOTELARIA = "módulo hotelaria, fora do catálogo de quem não instalou ou
 const EDITAR_ASSISTENTES = "editar assistentes (só admin, por aplicativo conectado); nunca montada no turno do agente";
 
 const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
-  "crm_list_event_types": { tokens: 204, motivo: BASE },
-  "crm_find_free_slots": { tokens: 941, motivo: "#2889: a descrição passou a dizer que cada horário traz `dia` (data civil completa, AAAA-MM-DD) e que `dia` deve ser OMITIDO em pedido aberto; o esquema aceita null no `dia` e no `dias_a_frente` (anyOf), que é o que o GPT manda no opcional que não usa" },
+  "crm_list_event_types": { tokens: 229, motivo: "+25: sem resposta, pergunta ao cliente se quer uma pessoa em vez de prometer que alguém confirma (medido)" },
+  "crm_find_free_slots": { tokens: 966, motivo: "#2889: a descrição passou a dizer que cada horário traz `dia` (data civil completa, AAAA-MM-DD) e que `dia` deve ser OMITIDO em pedido aberto; o esquema aceita null no `dia` e no `dias_a_frente` (anyOf), que é o que o GPT manda no opcional que não usa; +25: sem resposta, pergunta ao cliente se quer uma pessoa em vez de prometer que alguém confirma (medido)" },
   "crm_list_appointments": { tokens: 1478, motivo: BASE },
   "crm_search_contacts": { tokens: 135, motivo: BASE },
   "crm_get_contact": { tokens: 188, motivo: BASE },
@@ -205,7 +205,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_create_webhook_source": { tokens: 363, motivo: BASE },
   "crm_set_webhook_source_active": { tokens: 199, motivo: BASE },
   "crm_set_automation_rule_active": { tokens: 232, motivo: BASE },
-  "crm_schedule_followup": { tokens: 539, motivo: BASE },
+  "crm_schedule_followup": { tokens: 564, motivo: "+25: sem resposta, pergunta ao cliente se quer uma pessoa em vez de prometer que alguém confirma (medido)" },
   "crm_create_task": { tokens: 736, motivo: "capacidade nova (#4838): tarefa da equipe pelo MCP, no pacote escalar; o peso é quase todo o regex que o zod gera para cada uuid e data — o mesmo das irmãs" },
   "crm_list_tasks": { tokens: 901, motivo: "capacidade nova (#4838): tarefa da equipe pelo MCP, no pacote escalar; o peso é quase todo o regex que o zod gera para cada uuid e data — o mesmo das irmãs" },
   "crm_update_task": { tokens: 919, motivo: "capacidade nova (#4838): tarefa da equipe pelo MCP, no pacote escalar; o peso é quase todo o regex que o zod gera para cada uuid e data — o mesmo das irmãs" },
@@ -234,7 +234,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "open_human_case": { tokens: 384, motivo: BASE },
   "provide_case_update": { tokens: 102, motivo: BASE },
   "send_template": { tokens: 227, motivo: BASE },
-  "schedule_followup (com negócio)": { tokens: 314, motivo: BASE },
+  "schedule_followup (com negócio)": { tokens: 339, motivo: "+25: sem resposta, pergunta ao cliente se quer uma pessoa em vez de prometer que alguém confirma (medido)" },
   "crm_hotelaria_reservas_do_hospede": { tokens: 272, motivo: HOTELARIA },
   "crm_hotelaria_disponibilidade": { tokens: 357, motivo: HOTELARIA },
   "crm_amigo_attendance_cancel": { tokens: 312, motivo: AMIGO },
@@ -390,7 +390,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +23 em `crm_close_demand` (o agente da casa não fecha; vira pedido). MEDIDO pelo próprio teste com os dois: 56551.
 // +50 on request_human_handoff (the notice to the customer, in their language), and +89 on five texts
 // that asked the model to promise a check nobody makes and now ask the customer first. Measured: 56690.
-const TETO_TOTAL = 56690;
+const TETO_TOTAL = 56790;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

@@ -276,49 +276,43 @@ function escapeRegex(word: string): string {
 
 /**
  * Pergunta de consentimento ("quer que eu encaminhe para a equipe?") ainda não é
- * operação executada. A isenção vale para a mensagem INTEIRA, nunca frase a
- * frase: basta uma frase com operação alegada, prazo ou retorno anunciado
- * ("O responsável retorna em 10 minutos") para a análise voltar ao texto todo.
+ * operação executada: o cliente decide. É o que os nossos textos mandam fazer quando
+ * não há resposta ("Não tenho essa informação. Quer que alguém confirme?").
  *
- * Única folga (issue #3725): UMA abertura antes das perguntas, se ela inteira for
- * reconhecimento sem conteúdo ("Entendi!", "Sem problema, entendi!"). É lista
- * FECHADA de propósito — falha fechada, como o §10.2 manda: qualquer outra
- * abertura ("Já encaminhei.", "Vou anotar aqui.") devolve a análise à mensagem
- * inteira. Três rodadas de lista de sinais de promessa (verbos, posição,
- * marcadores de ação) acharam, cada uma, uma família nova que escapava.
- * Ficam de fora "pode deixar" e "fica tranquilo": são garantia, não reconhecimento.
+ * A oferta sai da leitura e o que vem ANTES dela é lido como sempre. Falha fechada
+ * em dois casos, em que se lê a mensagem inteira:
+ *   - qualquer frase DEPOIS da oferta ("O responsável retorna em 10 minutos",
+ *     "Pode deixar que resolvem"): três rodadas de lista de sinais acharam, cada
+ *     uma, uma família nova que escapava;
+ *   - uma abertura em que quem fala diz que fez, vai fazer ou garante ("Já
+ *     encaminhei.", "Vou anotar aqui.", "Fica tranquilo."). O que ele NÃO fez não
+ *     conta ("não encontrei o pedido").
  */
-const RECONHECIMENTOS_SEM_CONTEUDO = new Set([
-  "entendi",
-  "entendido",
-  "certo",
-  "claro",
-  "ok",
-  "combinado",
-  "anotado",
-  "perfeito",
-  "beleza",
-  "tudo bem",
-  "tudo certo",
-  "sem problema",
-  "sem problemas",
-]);
+const PEDE_CONSENTIMENTO =
+  /(?:(?:voce|vc|e|mas|ou|entao)\s+)*(?:quer(?:es|em|ia|ias)?|gostari(?:a|as|am)|prefer(?:e|es|em)|desej(?:a|as|am)|autoriza[sm]?|pretende[sm]?|posso|podemos)\b/
+    .source;
+const FRASES = new RegExp(`(?<=[.!?\\n])|(?<=,)\\s+(?=${PEDE_CONSENTIMENTO}[^.!?\\n]*\\?)`);
+const COMPROMISSO =
+  /\b(?:ja|vou|vamos|irei|iremos|acab\w+|estou|estamos|pode(?:m)?\s+(?:deixar|ficar)|fic\w+|deix\w+|tranquil\w*|\w+ei|(?:encaminh|repass|pass|transf|acion|escal|avis|notific|cham|registr|anot)\w*[aei]mos|(?:encaminh|repass|pass|transfir|acion|escal|avis|notific|cham|registr|anot)o|peco|pedi)\b/;
 
-function ehReconhecimentoSemConteudo(frase: string): boolean {
-  const partes = frase.split(",").map((p) => p.replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim());
-  return partes.every((p) => RECONHECIMENTOS_SEM_CONTEUDO.has(p));
-}
+const ehOferta = (f: string): boolean =>
+  f.endsWith("?") &&
+  new RegExp(`^${PEDE_CONSENTIMENTO}`).test(f) &&
+  /\b(?:encaminh|transfer|pass|fal|consult|verific|cham|ped|pec|avis|confir|vej|contact|contat|trat|ajud|analis)\w*/.test(f) &&
+  !/\b(?:ja|vou|vamos|vai|vao|ira|irao|transferi|encaminhei|registrei|acabei)\b/.test(f) &&
+  !/\b(?:hoje|amanha|agora|logo|ate|minutos?|horas?|semana|dias?|\d+\s*h|\d{1,2}:\d{2})\b/.test(f) &&
+  !/\b(?:te|lhe)\s+(?:lig|retorn|respond|contat|procur|cham|d[ae])\w*|\bretorn\w*|\bentr\w*\s+em\s+contato/.test(f);
 
-function soPedeConsentimento(text: string): boolean {
-  const todas = text.split(/(?<=[.!?\n])/).map((f) => f.trim()).filter(Boolean);
-  const frases = todas.length > 1 && ehReconhecimentoSemConteudo(todas[0] ?? "") ? todas.slice(1) : todas;
-  return frases.length > 0 && frases.every((f) =>
-    f.endsWith("?") &&
-    /^(?:(?:voce|vc)\s+)?(?:quer|gostaria|prefere|deseja|autoriza|posso|podemos)\b/.test(f) &&
-    /\b(?:encaminh|transfer|pass|fal|consult|verific|cham)\w*/.test(f) &&
-    !/\b(?:ja|vou|vamos|vai|vao|ira|irao|transferi|encaminhei|registrei|acabei)\b/.test(f) &&
-    !/\b(?:hoje|amanha|agora|logo|ate|minutos?|horas?|semana|dias?|\d+\s*h|\d{1,2}:\d{2})\b/.test(f) &&
-    !/\b(?:te|lhe)\s+(?:lig|retorn|respond|contat|procur|cham|d[ae])\w*|\bretorn\w*|\bentr\w*\s+em\s+contato/.test(f));
+/** The text to read for a promise: without the offers that end it, or whole. */
+function semAsOfertas(text: string): string {
+  const frases = text.split(FRASES).map((f) => f.trim()).filter(Boolean);
+  const primeira = frases.findIndex(ehOferta);
+  if (primeira < 0 || !frases.slice(primeira).every(ehOferta)) return text;
+  const antes = frases.slice(0, primeira);
+  const comprometeSe = antes.some((f) =>
+    COMPROMISSO.test(f.replace(/\bnao\s+(?:(?:o|a|os|as|lhe|te|me|se)\s+)?\w+/g, " ")),
+  );
+  return comprometeSe ? text : antes.join(" ");
 }
 
 /**
@@ -367,8 +361,7 @@ function avaliaFamilias(
   compilados: readonly RegExp[],
 ): boolean {
   if (body.trim() === "") return false;
-  const text = normalize(body);
-  if (soPedeConsentimento(text)) return false;
+  const text = semAsOfertas(normalize(body));
   const target = alvoDoTenant(extraHumanNames);
   return (target === null ? compilados : familia(target)).some((re) => re.test(text));
 }

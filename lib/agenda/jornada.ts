@@ -37,6 +37,7 @@
  * reuso, e a garantia de que o motor nunca vê jsonb cru.
  */
 import { availabilityScheduleSchema } from "@/lib/schemas/routing";
+import { OFERECA_A_EQUIPE } from "@/lib/ai/prompts/oferecer-a-equipe";
 
 import type { JornadaDaAgenda } from "./horarios-livres";
 
@@ -60,7 +61,7 @@ import type { JornadaDaAgenda } from "./horarios-livres";
  */
 export const RECUSA_PARA_O_CLIENTE =
   "Os horários de atendimento ainda não estão disponíveis. Não ofereça horários " +
-  "e não diga que está lotado — avise que alguém da equipe confirma o horário.";
+  `e não diga que está lotado: ${OFERECA_A_EQUIPE}.`;
 
 export type LeituraDaJornada =
   | {

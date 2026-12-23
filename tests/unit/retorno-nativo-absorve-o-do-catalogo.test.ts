@@ -24,7 +24,7 @@ describe("o retorno nativo de quem tinha a do catálogo", () => {
     expect(def).toBe(SCHEDULE_FOLLOWUP_COM_NEGOCIO);
     expect(def.description).toContain("NÃO é compromisso");
     expect(def.description).toContain("ferramenta de marcar compromisso");
-    expect(def.description).toContain("alguém da equipe confirma");
+    expect(def.description).toContain("quer que alguém da equipe confirme");
     expect(def.description).toContain("NÃO registre");
     const esquema = (await esquemaParaOProvedor(def.inputSchema, {
       semPadrao: false,

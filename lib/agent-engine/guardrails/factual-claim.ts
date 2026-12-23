@@ -40,7 +40,7 @@
  * `lib/ai/decisao/afirmacao-de-fato.ts` é quem conversa com o Jev e grava; o
  * que está aqui é puro (sem rede, sem banco) — é o que o gate lê.
  */
-import { OFERECA_A_EQUIPE } from "@/lib/escalacao/oferecer-a-equipe";
+import { OFERECA_A_EQUIPE } from "@/lib/ai/prompts/oferecer-a-equipe";
 import type { Resposta } from "@/lib/ai/decisao/cliente";
 
 /** `claim_i` ACIMA daqui = a frase afirma fato; `contradicts_i` ACIMA daqui = a base diz o contrário. */

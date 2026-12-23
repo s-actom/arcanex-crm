@@ -42,8 +42,13 @@ describe("fiação — casePromiseGate recebe o nome do gerente do tenant", () =
     const j = FONTE_INBOUND.indexOf("update_lead_state: tool({", i);
     expect(i).toBeGreaterThan(-1);
     expect(j).toBeGreaterThan(i);
-    const corpo = FONTE_INBOUND.slice(i, j);
-    expect(corpo).toMatch(/humanPromiseExtraTargets:\s*agentConfig\?\.handoffKeywords/);
+    // O nome vem de `travasDoCorpoDoModelo`, que o aviso da passagem também usa.
+    expect(FONTE_INBOUND.slice(i, j)).toContain("...(await travasDoCorpoDoModelo(body))");
+    const t = FONTE_INBOUND.indexOf("const travasDoCorpoDoModelo = async");
+    expect(t).toBeGreaterThan(-1);
+    expect(FONTE_INBOUND.slice(t, FONTE_INBOUND.indexOf("\n  });", t))).toMatch(
+      /humanPromiseExtraTargets:\s*agentConfig\?\.handoffKeywords/,
+    );
   });
 });
 

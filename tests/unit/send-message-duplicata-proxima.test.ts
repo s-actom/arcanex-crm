@@ -60,7 +60,8 @@ describe("send_message nunca reenvia repetição do mesmo turno", () => {
   });
 
   it("corpo vazio é checado primeiro — ordem vazio → duplicata → cota", () => {
-    const vazio = corpoDoSend.indexOf("'corpo_vazio'");
+    // `recusaDoCorpoDoModelo` mede o corpo vazio (ver `send-message-corpo-vazio.test.ts`).
+    const vazio = corpoDoSend.indexOf("recusaDoCorpoDoModelo(body)");
     const dup = corpoDoSend.indexOf("'duplicate_suppressed'");
     expect(vazio).toBeGreaterThan(-1);
     expect(dup).toBeGreaterThan(vazio);
@@ -112,7 +113,7 @@ describe("reserva em voo fecha a corrida de tool calls paralelas", () => {
     // síncrono: do fim daquele ramo até `reservar`, nenhuma operação assíncrona
     // — se houvesse, a chamada paralela seguinte rodaria durante o yield e
     // passaria pela checagem antes da reserva.
-    const fimRamSupressao = corpoDoSend.indexOf("if (claimsCurrentInboundIsEmpty", gi);
+    const fimRamSupressao = corpoDoSend.indexOf("if (seq >= maxTextosPorTurno)", gi);
     expect(fimRamSupressao).toBeGreaterThan(gi);
     expect(fimRamSupressao).toBeLessThan(ri);
     expect(corpoDoSend.slice(fimRamSupressao, ri)).not.toMatch(/\bawait\b/);
@@ -220,7 +221,7 @@ describe("supressão vira atividade na timeline do negócio (sem PII)", () => {
     // Fim do ramo: o próximo statement depois do `return` de ensino. O emit
     // precisa estar ENTRE o checar e esse fim — ou seja, dentro do ramo que
     // devolve o erro, antes de qualquer caminho que siga adiante.
-    const fimRam = corpoDoSend.indexOf("if (claimsCurrentInboundIsEmpty", gi);
+    const fimRam = corpoDoSend.indexOf("if (seq >= maxTextosPorTurno)", gi);
     expect(gi).toBeGreaterThan(-1);
     expect(emit).toBeGreaterThan(gi);
     expect(fimRam).toBeGreaterThan(emit);

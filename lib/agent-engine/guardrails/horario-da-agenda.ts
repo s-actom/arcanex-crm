@@ -204,7 +204,7 @@ export type VereditoDoHorario =
 
 const SAIDA_PELA_EQUIPE =
   'Não escreva nenhum dia nem horário nesta mensagem e não diga que está agendado. ' +
-  'Diga "Vou pedir para a equipe finalizar e já te retornam por aqui." e chame a ferramenta de passar para um humano.';
+  'Para a equipe finalizar, chame a ferramenta de passar para um humano, sem anunciar: o sistema avisa o cliente.';
 
 export function avaliarHorarios(corpo: string, agora: Date, h: HorariosDaAgenda | undefined): VereditoDoHorario {
   if (h === undefined || !h.ativo) return { pass: true };

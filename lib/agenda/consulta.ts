@@ -1,5 +1,5 @@
 import { googleRpc } from "./google/sync-store";
-import { OFERECA_A_EQUIPE } from "@/lib/escalacao/oferecer-a-equipe";
+import { OFERECA_A_EQUIPE } from "@/lib/ai/prompts/oferecer-a-equipe";
 import { consultarServico, lerServico, type DisponibilidadeDoServico } from "./servicos/consulta";
 import { lerCorposDoLembrete, lerDegrausSemLink } from "./lembretes";
 import { RECUSA_DE_TIPO_EXTERNO } from "./autoridade";
@@ -206,7 +206,7 @@ const DIA = 86_400_000;
 const MINUTO = 60_000;
 
 const NAO_OFERECA =
-  "Não ofereça horários e não diga que está sem vaga — avise que alguém da equipe confirma o horário.";
+  `Não ofereça horários e não diga que está sem vaga: ${OFERECA_A_EQUIPE}.`;
 
 export async function horariosLivresDaOrg(
   supabase: SupabaseClient,
@@ -979,7 +979,7 @@ export async function listaAgendamentos(
         ok: false,
         codigo: "erro_interno",
         motivoParaOperador: error.message,
-        motivoParaCliente: "Não consegui consultar os compromissos agora. Avise que alguém da equipe confirma.",
+        motivoParaCliente: `Não consegui consultar os compromissos agora: ${OFERECA_A_EQUIPE}.`,
       };
     }
     idsPorLead = (data ?? []).map((l) => String(l.target_id));
@@ -1159,7 +1159,7 @@ export async function listaAgendamentos(
       ok: false,
       codigo: "erro_interno",
       motivoParaOperador: error.message,
-      motivoParaCliente: "Não consegui consultar os compromissos agora. Avise que alguém da equipe confirma.",
+      motivoParaCliente: `Não consegui consultar os compromissos agora: ${OFERECA_A_EQUIPE}.`,
     };
   }
 

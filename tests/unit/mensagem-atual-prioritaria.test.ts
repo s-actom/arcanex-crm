@@ -124,10 +124,21 @@ describe("a barreira está no caminho do envio, não numa função de ninguém",
     expect(j).toBeGreaterThan(i);
     return FONTE.slice(i, j);
   })();
+  // As verificações antes da cadeia, que o `send_message` e o aviso da passagem partilham.
+  const recusaPartilhada = (() => {
+    const i = FONTE.indexOf("const recusaDoCorpoDoModelo = (body: string)");
+    const j = FONTE.indexOf("\n  };", i);
+    expect(i).toBeGreaterThan(-1);
+    expect(j).toBeGreaterThan(i);
+    return FONTE.slice(i, j);
+  })();
 
   it("o veto roda dentro de send_message.execute", () => {
-    expect(corpoDoSend).toMatch(/claimsCurrentInboundIsEmpty\(body, mensagemDoJob\)/);
-    expect(corpoDoSend).toContain("'false_empty_inbound'");
+    expect(corpoDoSend).toMatch(
+      /const recusa = recusaDoCorpoDoModelo\(body\);\s*if \(recusa !== null\) return recusa;/,
+    );
+    expect(recusaPartilhada).toMatch(/claimsCurrentInboundIsEmpty\(body, mensagemDoJob\)/);
+    expect(recusaPartilhada).toContain("'false_empty_inbound'");
   });
 
   it("o veto tem TETO — persistir solta o envio, com registro", () => {
@@ -135,9 +146,9 @@ describe("a barreira está no caminho do envio, não numa função de ninguém",
     // inteiro: o cliente ficava sem resposta por causa de uma frase NOSSA. O
     // padrão da casa é `MAX_VETOS_DE_VOCABULARIO_INTERNO` — 1ª vez ensina, a 2ª
     // decide —, e soltar sem registrar seria trocar um erro visível por um mudo.
-    expect(corpoDoSend).toMatch(/falseEmptyInboundVetoCount \+= 1/);
-    expect(corpoDoSend).toMatch(/falseEmptyInboundVetoCount < MAX_VETOS_DE_FALSO_VAZIO/);
-    expect(corpoDoSend).toMatch(
+    expect(recusaPartilhada).toMatch(/falseEmptyInboundVetoCount \+= 1/);
+    expect(recusaPartilhada).toMatch(/falseEmptyInboundVetoCount < MAX_VETOS_DE_FALSO_VAZIO/);
+    expect(recusaPartilhada).toMatch(
       /runLog\.warn\(\s*'fail-safe do gate de falso-vazio[\s\S]{0,160}?vetos: falseEmptyInboundVetoCount/,
     );
   });
@@ -157,7 +168,7 @@ describe("a barreira está no caminho do envio, não numa função de ninguém",
     // primeira versão deste caso ficou VERDE, porque `indexOf` de algo ausente é
     // −1 e −1 é menor que qualquer posição. Uma ordem se satisfazia pela
     // ausência do que devia estar ordenado. Previsto 2 vermelhos, observado 1.
-    const veto = corpoDoSend.indexOf("claimsCurrentInboundIsEmpty");
+    const veto = corpoDoSend.indexOf("recusaDoCorpoDoModelo(body)");
     const teto = corpoDoSend.indexOf("max_sends_per_turn");
     expect(veto).toBeGreaterThan(-1);
     expect(teto).toBeGreaterThan(-1);

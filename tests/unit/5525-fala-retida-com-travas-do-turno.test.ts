@@ -94,11 +94,12 @@ describe("#5525 — as travas moram num ponto só do turno", () => {
   it("send_message e a fala retida pedem as travas à MESMA função", () => {
     const fonte = readFileSync(join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"), "utf8");
     expect(fonte.match(/const travasDoCorpoDoModelo = /g) ?? []).toHaveLength(1);
-    // Os dois consumidores: o `...(await travasDoCorpoDoModelo())` do send_message e o
-    // `travas: await travasDoCorpoDoModelo()` da fala retida.
-    expect(fonte.match(/await travasDoCorpoDoModelo\(\)/g) ?? []).toHaveLength(2);
+    // Os dois consumidores: o do send_message, sobre o corpo dele, e o de quem avisa antes da
+    // passagem, sobre a fala retida ou o `aviso_ao_cliente`.
+    expect(fonte.match(/await travasDoCorpoDoModelo\((body|texto)\)/g) ?? []).toHaveLength(2);
     // #5530: as travas da fala retida somam o teto de respostas — ver
     // `5530-fala-retida-respeita-o-teto.test.ts`.
-    expect(fonte).toMatch(/texto: decisao\.corpoRetido,\s*travas: \{\s*\.\.\.\(await travasDoCorpoDoModelo\(\)\)/);
+    expect(fonte).toMatch(/corpo: \{\s*texto,\s*travas: \{\s*\.\.\.\(await travasDoCorpoDoModelo\(texto\)\)/);
+    expect(fonte).toMatch(/await avisar\(corpoRetido, await tetoDoTurnoDeResposta\(\)\)/);
   });
 });

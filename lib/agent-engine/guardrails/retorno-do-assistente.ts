@@ -79,17 +79,19 @@ const PATTERNS: readonly RegExp[] = [
   /\b(?:chamo|chamarei)\b[^.!?\n]{0,12}\b(?:voce|vc|voces)\b/,
   // (5) "a gente se fala" — futuro por construção (o passado seria "a gente se falou").
   /\ba gente se fala\b/,
-  // (6) a EQUIPE (ou o time/setor) como sujeito de um verbo de RETOMADA — #3816, o
-  //     caso novo do #3856: "Nossa equipe vai te responder em breve." Com os casos
-  //     desligados ela saía pelo `if (!ctx.casesEnabled) return { pass: true }` sem
-  //     nada agendado, porque este detector não a conhecia e é ele que abre o ramo
-  //     do retorno (`before-send.ts`). Prometer que A EQUIPE responde é prometer
-  //     RETOMADA DA CONVERSA — o destino é `schedule_followup`, não a fila humana.
-  //     Só o futuro (vai/vão/irá/irão) conta: "a equipe respondeu ontem" é fato, e
-  //     "a equipe está à disposição" é institucional (o `human-promise.ts` também
-  //     recusa as duas).
-  /\b(?:nossa|nosso|a|o)\s+(?:equipe|time|setor|pessoal)\b[^.!?\n]{0,20}\b(?:vai|vao|ira|irao)\b[^.!?\n]{0,20}\b(?:te\s+|lhe\s+)?(?:responder|retornar|dar\s+um\s+retorno|entrar\s+em\s+contato|atender)\b/,
 ];
+
+// (6) a EQUIPE (ou o time/setor) como sujeito de um verbo de RETOMADA — #3816, o
+//     caso novo do #3856: "Nossa equipe vai te responder em breve." Com os casos
+//     desligados ela saía pelo `if (!ctx.casesEnabled) return { pass: true }` sem
+//     nada agendado, porque este detector não a conhecia e é ele que abre o ramo
+//     do retorno (`before-send.ts`). Prometer que A EQUIPE responde é prometer
+//     RETOMADA DA CONVERSA — o destino é `schedule_followup`, não a fila humana.
+//     Só o futuro (vai/vão/irá/irão) conta: "a equipe respondeu ontem" é fato, e
+//     "a equipe está à disposição" é institucional (o `human-promise.ts` também
+//     recusa as duas).
+const A_EQUIPE_VOLTA =
+  /\b(?:nossa|nosso|a|o)\s+(?:equipe|time|setor|pessoal)\b[^.!?\n]{0,20}\b(?:vai|vao|ira|irao)\b[^.!?\n]{0,20}\b(?:te\s+|lhe\s+)?(?:responder|retornar|dar\s+um\s+retorno|entrar\s+em\s+contato|atender)\b/;
 
 /**
  * RETOMAR no presente ou em perífrase ("retomo", "retomamos", "vou/vamos/irei retomar") é
@@ -125,9 +127,14 @@ const RETOMADA_COM_QUANDO = new RegExp(
  *
  * NÃO julga se a promessa é legítima: quem decide o destino (follow-up agendado × caso ×
  * veto) é o `casePromiseGate` (`before-send.ts`), com o estado do turno.
+ *
+ * `equipeFoiChamada`: a passagem foi feita neste turno. "Nossa equipe vai te responder"
+ * já tem quem a cumpra; o que o próprio assistente promete continua a contar.
  */
-export function detectarPromessaDeRetornoDoAssistente(body: string): boolean {
+export function detectarPromessaDeRetornoDoAssistente(body: string, equipeFoiChamada = false): boolean {
   if (body.trim() === "") return false;
   const text = normalize(body);
-  return PATTERNS.some((re) => re.test(text)) || RETOMADA_COM_QUANDO.test(text);
+  return (
+    PATTERNS.some((re) => re.test(text)) || RETOMADA_COM_QUANDO.test(text) || (!equipeFoiChamada && A_EQUIPE_VOLTA.test(text))
+  );
 }

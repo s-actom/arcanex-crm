@@ -8,7 +8,7 @@
  *
  * Service role bypassa RLS: TODA query filtra `organization_id` manualmente.
  */
-import { OFERECA_A_EQUIPE } from "@/lib/escalacao/oferecer-a-equipe";
+import { OFERECA_A_EQUIPE } from "@/lib/ai/prompts/oferecer-a-equipe";
 import { z } from "zod";
 
 import type { McpToolDefinition } from "../types";
