@@ -62,7 +62,8 @@ import { FATOS_VAZIOS, montarFatosDoCrm, type LeituraDosFatosDoCrm } from '@/lib
 export * from '@/lib/leads/fatos-do-crm-no-prompt';
 
 /**
- * Lê os fatos do contato: etiquetas da ficha e funis/etapas dos negócios ABERTOS.
+ * Lê os fatos do contato: etiquetas da ficha e funis/etapas dos negócios ABERTOS
+ * (and won orders still in a post-sale stage).
  *
  * Uma consulta só, com `left join`: contato sem card nenhum devolve UMA linha com
  * os funis nulos (e as etiquetas), que `montarFatosDoCrm` transforma em listas
@@ -86,7 +87,10 @@ export async function carregarFatosDoCrmDoContato(
          left join crm_leads l
                 on l.organization_id = c.organization_id
                and l.contact_id = c.id
-               and l.status = 'open'
+               -- an open deal, or a won order still in a post-sale stage
+               and (l.status = 'open' or (l.status = 'won' and exists (
+                     select 1 from crm_stages k
+                      where k.id = l.stage_id and k.organization_id = l.organization_id and k.keeps_won)))
          left join crm_pipelines p
                 on p.id = l.pipeline_id
                and p.organization_id = l.organization_id

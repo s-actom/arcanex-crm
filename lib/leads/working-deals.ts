@@ -29,3 +29,13 @@ export function onlyWorkingDeals<Q>(query: Q, stageIds: readonly string[]): Q {
     ? q.eq("status", "open")
     : q.or(`status.eq.open,and(status.eq.won,stage_id.in.(${stageIds.join(",")}))`);
 }
+
+/** For routing by status: a post-sale order reads as the deal still in progress that it is. */
+export function comoTrabalho<T extends { status: string; stage_id?: string | null }>(
+  rows: readonly T[],
+  stageIds: readonly string[],
+): T[] {
+  return rows.map((row) =>
+    row.status === "won" && stageIds.includes(row.stage_id ?? "") ? { ...row, status: "open" } : row,
+  );
+}

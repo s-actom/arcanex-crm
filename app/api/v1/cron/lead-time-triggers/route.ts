@@ -179,6 +179,7 @@ async function handle(req: NextRequest): Promise<Response> {
       }
 
       const candidatos: Candidato[] = [];
+      const posVenda = await postSaleStageIds(admin, org);
 
       // ═══ O TETO É O TAMANHO DA PÁGINA, NÃO O FIM DA VARREDURA (#1540) ═══
       //
@@ -204,11 +205,10 @@ async function handle(req: NextRequest): Promise<Response> {
         let cursor: string | null = null;
 
         for (;;) {
-          let consulta = admin
-            .from("crm_leads")
-            .select("id, contact_id, created_at")
-            .eq("organization_id", org)
-            .eq("status", "open")
+          let consulta = onlyWorkingDeals(
+            admin.from("crm_leads").select("id, contact_id, created_at").eq("organization_id", org),
+            posVenda,
+          )
             .not("contact_id", "is", null)
             .order("id", { ascending: true })
             .limit(TETO_POR_ORGANIZACAO);
@@ -297,8 +297,6 @@ async function handle(req: NextRequest): Promise<Response> {
       } else if (etapa) {
         const corte = new Date(agora.getTime() - etapa.dias * 86_400_000).toISOString();
         let cursor: string | null = null;
-
-        const posVenda = await postSaleStageIds(admin, org);
 
         for (;;) {
           let consulta = onlyWorkingDeals(

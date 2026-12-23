@@ -94,9 +94,11 @@ export async function etiquetarNegocioComProdutoApresentado(
   if (etiqueta === null) return { etiquetou: false, motivo: "codigo_invalido" };
 
   const { rows } = await pool.query<NegocioDoContato>(
-    `select l.id, l.organization_id, l.pipeline_id, l.status,
+    `select l.id, l.organization_id, l.pipeline_id,
+            case when l.status = 'won' and s.keeps_won then 'open' else l.status end as status,
             l.last_activity_at, l.created_at, l.tags
        from crm_leads l
+       left join crm_stages s on s.id = l.stage_id and s.organization_id = l.organization_id
       where l.organization_id = $1 and l.contact_id = $2`,
     [input.organizationId, input.contactId],
   );
