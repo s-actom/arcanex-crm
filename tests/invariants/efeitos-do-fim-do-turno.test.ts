@@ -2238,6 +2238,45 @@ describe("how a reply turn leaves the customer", () => {
     expect(await clienteAvisado()).toEqual([true]);
   });
 
+  // Nobody of the AI is there to read the answer any more.
+  it.each([
+    ["asked, and said to be a question", "Quer que eu passe para o gerente, que te liga ainda hoje?", "pergunto_ao_cliente"],
+    ["asked, and said to be nothing of the sort", "Quer que eu passe para o gerente, que te liga ainda hoje? 😊", "nao"],
+  ])("a question that was held back never leaves as the notice: %s", async (_caso, pergunta, valor) => {
+    await responder({ passos: [declara(pergunta, valor), passar(NA_LINGUA_DELE), texto("ok")] });
+    expect(resultados()).toContain("handoff_promise_without_handoff");
+    expect(corpos).toEqual([NA_LINGUA_DELE]);
+    expect(await passagens()).toHaveLength(1);
+
+    corpos = [];
+    await limparPassagem();
+    await responder({ passos: [declara(pergunta, valor), PASSAR, texto("ok")] });
+    expect(corpos).toEqual([expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(corpos).not.toContain(pergunta);
+  });
+
+  it("what was held back and then said in another message is not said again", async () => {
+    const resposta = "O plano anual custa 100 euros.";
+    await responder({ passos: [declara(`${resposta} Vou chamar alguém da equipe.`, "nao"), declara(resposta, "nao"), passar(NA_LINGUA_DELE), texto("ok")] });
+    expect(resultados()).toContain("handoff_promise_without_handoff");
+    expect(corpos).toEqual([resposta, NA_LINGUA_DELE]);
+  });
+
+  it("a promise that the channel did not take told the customer nothing: the notice goes out", async () => {
+    const abrir = chamar("open_human_case", { title: "Pedido", summary: "quer o plano anual", blocker: "precisa de aprovação", kind: "duvida" });
+    const saiu: string[] = [];
+    await responder({
+      comCasos: true,
+      passos: [abrir, declara(VOU_CHAMAR, "uma_pessoa"), PASSAR, texto("ok")],
+      canal: ({ body }) => {
+        if (body === VOU_CHAMAR) return { kind: "failed", idempotencyKey: "k", error: "queda" } as never;
+        saiu.push(String(body));
+        return { kind: "sent", idempotencyKey: "k2", messageId: crypto.randomUUID() } as never;
+      },
+    });
+    expect(saiu).toEqual([expect.stringMatching(FRASE_DA_EMPRESA)]);
+  });
+
   // The notice is a message like any other: what one road refuses, the other does too.
   it.each([
     ["a discount", "concessao_sem_lastro", "Seu desconto de 50% está aprovado e garantido."],
@@ -2355,6 +2394,17 @@ describe("how a reply turn leaves the customer", () => {
   // What the texts ask for when there is no answer: the AI stays, and a person comes only if wanted.
   it.each([
     // Written by a real model, and read as a promise: it was held back, and a person was called.
+    "Oi, Alex. Entendo a preocupação, já que era para ter chegado ontem. Não tenho aqui a informação sobre o pedido 4821. Quer que eu passe para alguém da equipe verificar?",
+    "Já procurei o pedido 4821 e ele não aparece aqui. Quer que eu passe para alguém verificar?",
+    "Verifiquei e não achei o seu pedido — posso passar para a equipe ver isso?",
+    "Estou sem acesso às entregas por aqui. Quer que alguém da equipe dê uma olhada?",
+    "Já consultei o que tenho e a encomenda 4821 não consta; quer que passe o assunto a um colega?",
+    "I've already looked and order 4821 isn't showing - would you like me to pass it to someone on our team?",
+    "Before I pass this to our team, could you tell me your order number?",
+    "Ya busqué el pedido 4821 y no aparece aquí — ¿quieres que se lo pase a alguien del equipo?",
+    "J'ai déjà cherché et la commande 4821 n'apparaît pas ici ; voulez-vous que je la transmette à un collègue ?",
+    "4821 numaralı siparişe baktım ama burada görünmüyor. Ekibimizden birine iletmemi ister misiniz?",
+    "我已经查过了，这边看不到4821号订单。我可以请同事确认，您需要吗？",
     "Não tenho aqui a informação sobre o pedido 4821. Quer que eu passe para alguém da equipe verificar?",
     "I can't see that order from here. Would you like me to pass it to someone on our team?",
     "Não tenho essa informação confirmada. Quer que alguém da equipa confirme?",
@@ -2369,6 +2419,22 @@ describe("how a reply turn leaves the customer", () => {
     expect([corpos, marcas]).toEqual([[pergunta], ["convite"]]);
     expect(await passou(CONV)).toBe(false);
     expect(await passagens()).toHaveLength(0);
+  });
+
+  // The question beside it does not turn a promise into an offer: said to nobody, somebody is called.
+  it.each([
+    "Vou passar para alguém da equipe — mais alguma coisa?",
+    "Pode dar-me o número da encomenda enquanto chamo um colega?",
+    "I'll pass this on to our team - anything else?",
+    "Voy a pasar tu consulta al equipo ¿algo más?",
+    "Pouvez-vous me donner votre numéro pendant que je transmets la demande à l'équipe ?",
+    "Talebinizi ekibimize iletiyorum — başka bir sorunuz var mı?",
+    "我帮您转接人工客服——还有其他问题吗？",
+  ])("a promise with a question beside it does not leave without a person: %s", async (promessa) => {
+    await responder({ passos: [declara(promessa, "pergunto_ao_cliente"), texto("ok"), texto("ok")] });
+    expect(resultados()).toContain("handoff_promise_without_handoff");
+    expect(corpos).not.toContain(promessa);
+    expect(await passagens()).toHaveLength(1);
   });
 
   it("\"I will check\" with the case already open is what the case is for: nothing more is asked", async () => {
