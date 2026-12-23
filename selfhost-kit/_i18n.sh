@@ -627,6 +627,16 @@ Configúralo en /admin/email y ejecuta bash selfhost-kit/update.sh (se ejecuta a
   ["Supabase, banco, Auth, APIs, CRM, WhatsApp, Redis e proxy estao nesta VPS."]="Supabase, base de datos, Auth, APIs, CRM, WhatsApp, Redis y proxy están en esta VPS."
   ["A IA inicia desativada; configure um provedor depois em Agente de IA."]="La IA arranca desactivada; configura un proveedor después en Agente de IA."
   ["System language — 1) English  2) Português  3) Español  4) Français (Enter = English)"]="Idioma del sistema — 1) English  2) Português  3) Español  4) Français (Enter = English)"
+  # ── reset-password.sh ──
+  ["Uso: reset-password.sh <email>"]="Uso: reset-password.sh <email>"
+  ["Não encontrei a conta {1}. Confira o e-mail e se o Supabase responde em {2}: nada mudou."]="No encontré la cuenta {1}. Revisa el correo y si Supabase responde en {2}: no cambió nada."
+  ["Nova senha para {1}: "]="Nueva contraseña para {1}: "
+  ["Senha vazia: nada mudou."]="Contraseña vacía: no cambió nada."
+  ["Redefinindo senha"]="Restableciendo la contraseña"
+  ["✓ senha redefinida para {1}"]="✓ contraseña restablecida para {1}"
+  ["O Supabase recusou esta senha (curta ou fácil demais): nada mudou. Escolha outra, com 8 ou mais caracteres, e rode de novo."]="Supabase rechazó esta contraseña (corta o demasiado fácil): no cambió nada. Elige otra, con 8 o más caracteres, y ejecútalo de nuevo."
+  ["O Supabase recusou a chave: nada mudou. Confira SUPABASE_SERVICE_ROLE_KEY no .env e rode de novo."]="Supabase rechazó la clave: no cambió nada. Revisa SUPABASE_SERVICE_ROLE_KEY en el .env y ejecútalo de nuevo."
+  ["O Supabase não confirmou a troca (resposta: {1}). Tente entrar com a senha nova; se não der, rode de novo."]="Supabase no confirmó el cambio (respuesta: {1}). Intenta entrar con la contraseña nueva; si no funciona, ejecútalo de nuevo."
   # ── reset-mfa.sh ──
   ["Uso: reset-mfa.sh <email>"]="Uso: reset-mfa.sh <email>"
   ["Isto remove TODOS os fatores MFA de {1} e encerra as sessões abertas dessa conta."]="Esto elimina TODOS los factores MFA de {1} y cierra las sesiones abiertas de esa cuenta."
@@ -1226,6 +1236,16 @@ Set it up in /admin/email and run bash selfhost-kit/update.sh (it runs even with
   ["Supabase, banco, Auth, APIs, CRM, WhatsApp, Redis e proxy estao nesta VPS."]="Supabase, database, Auth, APIs, CRM, WhatsApp, Redis and proxy are on this VPS."
   ["A IA inicia desativada; configure um provedor depois em Agente de IA."]="The AI starts disabled; set up a provider later in AI Agent."
   ["System language — 1) English  2) Português  3) Español  4) Français (Enter = English)"]="System language: 1) English  2) Português  3) Español  4) Français (Enter = English)"
+  # ── reset-password.sh ──
+  ["Uso: reset-password.sh <email>"]="Usage: reset-password.sh <email>"
+  ["Não encontrei a conta {1}. Confira o e-mail e se o Supabase responde em {2}: nada mudou."]="I did not find the account {1}. Check the e-mail and whether Supabase answers at {2}: nothing changed."
+  ["Nova senha para {1}: "]="New password for {1}: "
+  ["Senha vazia: nada mudou."]="Empty password: nothing changed."
+  ["Redefinindo senha"]="Resetting the password"
+  ["✓ senha redefinida para {1}"]="✓ password reset for {1}"
+  ["O Supabase recusou esta senha (curta ou fácil demais): nada mudou. Escolha outra, com 8 ou mais caracteres, e rode de novo."]="Supabase refused this password (too short or too easy): nothing changed. Choose another, 8 characters or more, and run this again."
+  ["O Supabase recusou a chave: nada mudou. Confira SUPABASE_SERVICE_ROLE_KEY no .env e rode de novo."]="Supabase refused the key: nothing changed. Check SUPABASE_SERVICE_ROLE_KEY in .env and run this again."
+  ["O Supabase não confirmou a troca (resposta: {1}). Tente entrar com a senha nova; se não der, rode de novo."]="Supabase did not confirm the change (answer: {1}). Try to sign in with the new password; if it does not work, run this again."
   # ── reset-mfa.sh ──
   ["Uso: reset-mfa.sh <email>"]="Usage: reset-mfa.sh <email>"
   ["Isto remove TODOS os fatores MFA de {1} e encerra as sessões abertas dessa conta."]="This removes ALL MFA factors of {1} and ends the open sessions of that account."

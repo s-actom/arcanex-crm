@@ -14,9 +14,11 @@ die() { echo "die: $*" >&2; exit 1; }
 resposta_sim() { [ "$1" = s ]; }
 psql_run() { cat >>"$LOG"; echo '1|0|0'; }
 owner_id_by_email() { echo 00000000-0000-4000-8000-000000000001; }
+url_admin_user() { echo "http://stub.invalid/auth/v1/admin/users/$1"; }
 STUB
 mkdir "$T/bin"
-printf '#!/usr/bin/env bash\necho "curl $*" >>"$LOG"\n' >"$T/bin/curl"; chmod +x "$T/bin/curl"
+# The password change reads the HTTP code from stdout.
+printf '#!/usr/bin/env bash\necho "curl $*" >>"$LOG"\ncase " $* " in *" PUT "*) cat >/dev/null; printf 200 ;; esac\n' >"$T/bin/curl"; chmod +x "$T/bin/curl"
 export LOG="$T/log" PATH="$T/bin:$PATH"
 fail=0
 has() { grep -q -- "$1" "$LOG" || { echo "FAIL: $2"; fail=1; }; }
