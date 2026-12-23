@@ -1,9 +1,23 @@
 -- 9801 - the second factor holds in the database, not only on the screens
 -- manifest: A session that has not proven its second factor (aal1 with a verified TOTP factor and no trusted device) no longer reads or writes anything: a restrictive policy `mfa_session_proven` on every table the session reaches and on `storage.objects`, and the helpers behind RLS and the `security definer` functions ask `fn_session_mfa_proven()` (platform power stays strict, `aal2` only). Push recipients are still evaluated by what they may see. Proof: `tests/invariants/mfa-session-required-in-database.test.ts`.
 --
+-- Also: `fn_end_user_sessions` for the server, optional modules born locked, and an index
+-- for the recovery code lookup.
 -- Restrictive policies can only narrow. Idempotent: a second run issues no DDL
 -- on the tables. `create or replace` keeps the existing grants of the functions
 -- redefined here.
+
+-- Same answer as before (0747), in plpgsql: row-level callers reach it once per
+-- row, and a `security definer` SQL function plans itself again on every call.
+create or replace function public.fn_session_mfa_proven()
+returns boolean language plpgsql stable security definer set search_path=public as $$
+begin
+  return auth.uid() is not null and (coalesce(auth.jwt()->>'aal','aal1')='aal2' or not exists(
+  select 1 from auth.mfa_factors where user_id=auth.uid() and factor_type='totp' and status='verified')
+  or exists(select 1 from public.mfa_trusted_devices d
+   join auth.mfa_factors f on f.id=d.factor_id and f.user_id=d.user_id and f.status='verified'
+   where d.user_id=auth.uid() and d.session_id::text=auth.jwt()->>'session_id' and d.expires_at>now()));
+end $$;
 
 create or replace function public.fn_user_org_ids()
 returns setof uuid language sql stable security definer set search_path = public as $$
@@ -57,7 +71,9 @@ as $$
       or exists (select 1 from public.user_organizations u
                   where u.user_id = auth.uid() and u.organization_id = c.organization_id
                     and u.revoked_at is null
-                    and (select public.fn_session_mfa_proven()))
+                    and (auth.jwt()->>'aal' = 'aal2' or not exists (select 1 from auth.mfa_factors f
+                          where f.user_id = u.user_id and f.factor_type = 'totp' and f.status = 'verified')
+                         or public.fn_session_mfa_proven()))
       or public.fn_is_platform_admin())
     then coalesce((select k.is_personal from public.contacts k
                     where k.id = c.contact_id and k.organization_id = c.organization_id), false)
@@ -65,6 +81,7 @@ as $$
   end
 $$;
 
+-- Only a personal contact has an owner to tell, so nobody else is asked anything.
 create or replace function public.contato_dono_pessoal(c public.conversations)
   returns uuid
   language sql
@@ -80,11 +97,14 @@ as $$
       or exists (select 1 from public.user_organizations u
                   where u.user_id = auth.uid() and u.organization_id = c.organization_id
                     and u.revoked_at is null
-                    and (select public.fn_session_mfa_proven()))
+                    and (auth.jwt()->>'aal' = 'aal2' or not exists (select 1 from auth.mfa_factors f
+                          where f.user_id = u.user_id and f.factor_type = 'totp' and f.status = 'verified')
+                         or public.fn_session_mfa_proven()))
       or public.fn_is_platform_admin())
-    then (select k.personal_owner_user_id from public.contacts k
-           where k.id = c.contact_id and k.organization_id = c.organization_id and k.is_personal)
+    then k.personal_owner_user_id
   end
+  from public.contacts k
+   where k.id = c.contact_id and k.organization_id = c.organization_id and k.is_personal
 $$;
 
 create or replace function public.contato_pessoal(l public.crm_leads)
@@ -102,7 +122,9 @@ as $$
       or exists (select 1 from public.user_organizations u
                   where u.user_id = auth.uid() and u.organization_id = l.organization_id
                     and u.revoked_at is null
-                    and (select public.fn_session_mfa_proven()))
+                    and (auth.jwt()->>'aal' = 'aal2' or not exists (select 1 from auth.mfa_factors f
+                          where f.user_id = u.user_id and f.factor_type = 'totp' and f.status = 'verified')
+                         or public.fn_session_mfa_proven()))
       or public.fn_is_platform_admin())
     then coalesce((select k.is_personal from public.contacts k
                     where k.id = l.contact_id and k.organization_id = l.organization_id), false)
@@ -125,7 +147,9 @@ as $$
       or exists (select 1 from public.user_organizations u
                   where u.user_id = auth.uid() and u.organization_id = v.organization_id
                     and u.revoked_at is null
-                    and (select public.fn_session_mfa_proven()))
+                    and (auth.jwt()->>'aal' = 'aal2' or not exists (select 1 from auth.mfa_factors f
+                          where f.user_id = u.user_id and f.factor_type = 'totp' and f.status = 'verified')
+                         or public.fn_session_mfa_proven()))
       or public.fn_is_platform_admin())
     then coalesce((select k.is_personal from public.contacts k
                     where k.id = v.contact_id and k.organization_id = v.organization_id), false)
@@ -253,6 +277,36 @@ begin
   end loop;
 end $$;
 revoke execute on function public.fn_apply_mfa_session_locks() from public, anon, authenticated, service_role;
+
+-- The tables of an optional module are created later, by its provisioning.
+create or replace function public.fn_proteger_modulo_provisionado()
+returns void language plpgsql set search_path = public as $f$
+begin
+  perform public.fn_proteger_tabelas_de_organizacao();
+  perform public.fn_aplicar_travas_de_suporte();
+  perform public.fn_apply_mfa_session_locks();
+end $f$;
+revoke execute on function public.fn_proteger_modulo_provisionado() from public, anon, authenticated, service_role;
+
+-- Removing a factor (recovery code, operator reset) ends the sessions that were
+-- only as strong as the password; without the factor they would read everything.
+create or replace function public.fn_end_user_sessions(p_user uuid)
+returns integer language plpgsql security definer set search_path = public as $$
+declare n integer;
+begin
+  delete from auth.sessions where user_id = p_user;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke execute on function public.fn_end_user_sessions(uuid) from public, anon, authenticated;
+grant execute on function public.fn_end_user_sessions(uuid) to service_role;
+
+-- Asked once per statement, not once per message.
+alter policy messages_select on public.messages using (
+  (select public.fn_is_platform_admin())
+  or exists (select 1 from public.conversations c where c.id = messages.conversation_id));
+
+create index if not exists idx_recovery_code_hash on public.user_recovery_codes (code_hash) where used_at is null;
 
 do $$ begin perform public.fn_apply_mfa_session_locks(); end $$;
 

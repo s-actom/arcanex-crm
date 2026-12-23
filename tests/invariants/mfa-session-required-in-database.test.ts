@@ -94,7 +94,18 @@ const personalField = (s: Session, fn: string, conversation = GOV_CONV_UNASSIGNE
 // GOV_CONTACT_2 is not personal: `true` for it is the function refusing to tell.
 const notPersonal = (s: Session) => personalField(s, "contato_pessoal", GOV_CONV_AGENT_B, GOV_CONTACT_2);
 
+/** Tables a session reaches that have no restrictive lock, as a single line. */
+const UNLOCKED = `select coalesce(string_agg(c.oid::regclass::text, ', ' order by 1), '') from pg_class c
+  where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p')
+    and (has_any_column_privilege('authenticated', c.oid, 'select,insert,update')
+         or has_table_privilege('authenticated', c.oid, 'delete'))
+    and not exists (select 1 from pg_policy p where p.polrelid = c.oid
+          and p.polname = 'mfa_session_proven' and not p.polpermissive and p.polcmd = '*');`;
+let unlockedAsInstalled = "";
+
 beforeAll(() => {
+  // Read first: anything below that plants locks would hide what an install is missing.
+  unlockedAsInstalled = sql(UNLOCKED);
   seedGov();
   sql(`
     insert into auth.users (id, email) values
@@ -119,7 +130,7 @@ beforeAll(() => {
     grant usage on schema storage to authenticated;
     grant select, insert, update, delete on storage.objects to authenticated;
     insert into storage.objects (bucket_id, name) values ('ai-policy', '${GOV_ORG}/policy.pdf');
-    -- Guarded so that, without the migration, the cases below fail on behaviour.
+    -- Only for the Storage stub: its row security is enabled here, after the install.
     do $$ begin
       if to_regprocedure('public.fn_apply_mfa_session_locks()') is not null then
         execute 'select public.fn_apply_mfa_session_locks()';
@@ -218,15 +229,82 @@ describe("9801 — the rest of the contract", () => {
     ).toBe("1");
   });
 
-  it("every table the session reaches has the restrictive lock", () => {
+  it("every table the session reaches has the restrictive lock, as installed", () => {
+    expect(unlockedAsInstalled).toBe("");
+  });
+
+  it("the tables of every optional module are born locked", () => {
+    const out = sql(`
+      begin;
+      do $$ declare f text; begin
+        for f in select p.oid::regprocedure::text from pg_proc p where p.pronamespace = 'public'::regnamespace
+          and p.proname ~ '^fn_[a-z_]+_provisionar$' and p.pronargs = 0 order by 1
+        loop execute 'select ' || f; end loop;
+      end $$;
+      select 'modules:' || (to_regclass('public.sales') is not null);
+      ${UNLOCKED.replace("select coalesce(", "select 'unlocked:' || coalesce(")}
+      rollback;
+    `);
+    expect(out).toContain("modules:true");
+    expect(out).toMatch(/^unlocked:$/m);
+  });
+
+  it("an unproven session belongs to no organization", () => {
+    expect(as(PASSWORD_ONLY, "select count(*) from public.fn_user_org_ids();")).toBe("0");
+  });
+
+  // Counts calls instead of timing them: a list of 60 000 rows must not ask 60 000 times.
+  it.each([
+    ["no factor", NO_FACTOR],
+    ["aal2", CODE_PROVEN],
+  ])("the personal-contact fields do not ask once per row (%s)", (_name, session) => {
+    // The same query with and without the fields: row security asks its own questions in both.
+    const asked = (filter: string) => {
+      const out = sql(`
+        begin;
+        set local track_functions = 'all';
+        set local role authenticated;
+        select set_config('request.jwt.claims', '${JSON.stringify(session)}', true) \\g /dev/null
+        select 'rows:' || count(*) from public.conversations c where c.organization_id = '${GOV_ORG}' ${filter};
+        reset role;
+        select 'asked:' || coalesce(sum(calls), 0) from pg_stat_xact_user_functions where funcname = 'fn_session_mfa_proven';
+        rollback;
+      `);
+      expect(out).toMatch(/rows:[1-9]/);
+      return Number(/asked:(\d+)/.exec(out)?.[1]);
+    };
+    expect(asked("and (public.contato_pessoal(c) is not null or public.contato_dono_pessoal(c) is not null)")).toBe(asked(""));
+  });
+
+  it("only the server can end someone's sessions", () => {
     expect(
-      sql(`select coalesce(string_agg(c.oid::regclass::text, ', ' order by 1), '') from pg_class c
-            where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p')
-              and (has_any_column_privilege('authenticated', c.oid, 'select,insert,update')
-                   or has_table_privilege('authenticated', c.oid, 'delete'))
-              and not exists (select 1 from pg_policy p where p.polrelid = c.oid
-                    and p.polname = 'mfa_session_proven' and not p.polpermissive and p.polcmd = '*');`),
-    ).toBe("");
+      sql(`select has_function_privilege('anon', 'public.fn_end_user_sessions(uuid)', 'execute'),
+                  has_function_privilege('authenticated', 'public.fn_end_user_sessions(uuid)', 'execute'),
+                  has_function_privilege('service_role', 'public.fn_end_user_sessions(uuid)', 'execute');`),
+    ).toBe("f|f|t");
+  });
+
+  it("ending sessions removes only that person's", () => {
+    const out = sql(`
+      begin;
+      insert into auth.sessions (id, user_id, aal) values
+        ('eeeeeeee-9801-4000-8000-0000000000b1', '${GOV_ADMIN}', 'aal1'),
+        ('eeeeeeee-9801-4000-8000-0000000000b2', '${GOV_AGENT_A}', 'aal1');
+      set local role service_role;
+      select public.fn_end_user_sessions('${GOV_ADMIN}') > 0;
+      reset role;
+      select 'left:' || string_agg(user_id::text, ',') from auth.sessions
+        where id::text like 'eeeeeeee-9801-4000-8000-0000000000b%';
+      rollback;
+    `);
+    expect(out).toContain(`left:${GOV_AGENT_A}`);
+    expect(out).not.toContain(`,${GOV_ADMIN}`);
+  });
+
+  it("recovery codes are found by their hash through an index", () => {
+    expect(
+      sql(`select count(*) from pg_indexes where tablename = 'user_recovery_codes' and indexdef like '%(code_hash)%';`),
+    ).not.toBe("0");
   });
 
   it("server-only tables keep zero policies from this migration", () => {
