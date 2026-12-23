@@ -349,6 +349,9 @@ end$$;
 ALTER FUNCTION "public"."fn_encrypt_oauth"("plaintext" "text") OWNER TO "postgres";
 
 
+do $so_se_faltar$ begin
+  if to_regprocedure('public.fn_is_platform_admin()') is null then
+    execute $fn_antiga$
 CREATE OR REPLACE FUNCTION "public"."fn_is_platform_admin"() RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -358,9 +361,15 @@ CREATE OR REPLACE FUNCTION "public"."fn_is_platform_admin"() RETURNS boolean
     where user_id = auth.uid() and revoked_at is null
   );
 $$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 
 ALTER FUNCTION "public"."fn_is_platform_admin"() OWNER TO "postgres";
+do $so_se_faltar$ begin
+  if to_regprocedure('public.fn_is_platform_admin_full()') is null then
+    execute $fn_antiga$
 CREATE OR REPLACE FUNCTION "public"."fn_is_platform_admin_full"() RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -370,6 +379,9 @@ CREATE OR REPLACE FUNCTION "public"."fn_is_platform_admin_full"() RETURNS boolea
     where user_id = auth.uid() and revoked_at is null and scope = 'full'
   );
 $$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 ALTER FUNCTION "public"."fn_is_platform_admin_full"() OWNER TO "postgres";
 
 
@@ -870,6 +882,9 @@ end$$;
 ALTER FUNCTION "public"."fn_update_last_activity_at"() OWNER TO "postgres";
 
 
+do $so_se_faltar$ begin
+  if to_regprocedure('public.fn_user_org_ids()') is null then
+    execute $fn_antiga$
 CREATE OR REPLACE FUNCTION "public"."fn_user_org_ids"() RETURNS SETOF "uuid"
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -877,6 +892,9 @@ CREATE OR REPLACE FUNCTION "public"."fn_user_org_ids"() RETURNS SETOF "uuid"
   select organization_id from public.user_organizations
   where user_id = auth.uid() and revoked_at is null;
 $$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 
 ALTER FUNCTION "public"."fn_user_org_ids"() OWNER TO "postgres";
@@ -899,6 +917,9 @@ $$;
 ALTER FUNCTION "public"."fn_user_role_in"("p_org" "uuid") OWNER TO "postgres";
 
 
+do $so_se_faltar$ begin
+  if to_regprocedure('public.fn_user_role_in_org(uuid)') is null then
+    execute $fn_antiga$
 CREATE OR REPLACE FUNCTION "public"."fn_user_role_in_org"("p_org" "uuid") RETURNS "text"
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -907,6 +928,9 @@ CREATE OR REPLACE FUNCTION "public"."fn_user_role_in_org"("p_org" "uuid") RETURN
   where user_id = auth.uid() and organization_id = p_org and revoked_at is null
   limit 1;
 $$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 
 ALTER FUNCTION "public"."fn_user_role_in_org"("p_org" "uuid") OWNER TO "postgres";
@@ -5282,6 +5306,9 @@ alter table public.conversations
     (assignee_kind is null)
   );
 
+do $so_se_faltar$ begin
+  if to_regprocedure('public.fn_member_role_in_org(uuid,uuid)') is null then
+    execute $fn_antiga$
 create or replace function public.fn_member_role_in_org(p_user uuid, p_org uuid)
 returns text
 language sql stable security definer
@@ -5303,6 +5330,9 @@ as $$
      )
    limit 1;
 $$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 revoke all on function public.fn_member_role_in_org(uuid, uuid) from public;
 -- O revoke from public NÃO cobre o grant DIRETO que anon carrega via
@@ -19188,11 +19218,20 @@ $f$;
 revoke all on function public.fn_support_write_allowed(uuid) from public, anon;
 grant execute on function public.fn_support_write_allowed(uuid) to authenticated, service_role;
 
+do $so_se_faltar$ begin
+  if to_regprocedure('public.fn_user_org_ids()') is null then
+    execute $fn_antiga$
 create or replace function public.fn_user_org_ids()
 returns setof uuid language sql stable security definer set search_path = public as $f$
  select organization_id from public.user_organizations where user_id=auth.uid() and revoked_at is null
  union select (s->>'organization_id')::uuid from (select public.fn_support_context() s) c where s->>'status'='active';
 $f$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
+do $so_se_faltar$ begin
+  if to_regprocedure('public.fn_user_role_in_org(uuid)') is null then
+    execute $fn_antiga$
 create or replace function public.fn_user_role_in_org(p_org uuid)
 returns text language sql stable security definer set search_path = public as $f$
  select case when s->>'status'='active' and (s->>'organization_id')::uuid=p_org
@@ -19200,6 +19239,9 @@ returns text language sql stable security definer set search_path = public as $f
  else (select role from public.user_organizations where user_id=auth.uid() and organization_id=p_org and revoked_at is null limit 1) end
  from (select public.fn_support_context() s) c;
 $f$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 -- Somente backend autenticado chama o início/fim. O corpo reconfirma sessão,
 -- autoridade e MFA reais, e limita TTL mesmo que quem chama peça mais.
@@ -21120,6 +21162,9 @@ end; $$;
 revoke all on function public.fn_appointment_recover(uuid,uuid) from public,anon,authenticated;
 grant execute on function public.fn_appointment_recover(uuid,uuid) to service_role;
 
+do $so_se_faltar$ begin
+  if to_regprocedure('public.fn_agenda_settings(uuid,jsonb)') is null then
+    execute $fn_antiga$
 create or replace function public.fn_agenda_settings(p_org uuid,p_config jsonb)
 returns jsonb language plpgsql security definer set search_path=public as $$
 begin
@@ -21135,6 +21180,9 @@ begin
  if not found then raise exception 'organization_not_found' using errcode='P0002'; end if;
  return p_config;
 end; $$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 revoke all on function public.fn_agenda_settings(uuid,jsonb) from public,anon,authenticated;
 grant execute on function public.fn_agenda_settings(uuid,jsonb) to authenticated;
 
@@ -21631,6 +21679,9 @@ revoke all on function public.fn_google_projection_stamp() from public,anon,auth
 drop trigger if exists trg_google_projection_stamp on public.calendar_appointments;
 create trigger trg_google_projection_stamp before insert or update on public.calendar_appointments for each row execute function public.fn_google_projection_stamp();
 
+do $so_se_faltar$ begin
+  if to_regprocedure('public.fn_appointment_change_core(uuid,uuid,bigint,jsonb,boolean,jsonb)') is null then
+    execute $fn_antiga$
 create or replace function public.fn_appointment_change_core(p_org uuid,p_id uuid,p_revision bigint,p_patch jsonb,p_remote boolean,p_base jsonb)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare a public.calendar_appointments; contact uuid; origin jsonb; event_id uuid;
@@ -21671,6 +21722,9 @@ begin
  end if;
  return to_jsonb(a);
 end; $$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 revoke all on function public.fn_appointment_change_core(uuid,uuid,bigint,jsonb,boolean,jsonb) from public,anon,authenticated;
 create or replace function public.fn_appointment_change(p_org uuid,p_id uuid,p_revision bigint,p_patch jsonb)
 returns jsonb language sql security definer set search_path=public as $$
@@ -21895,6 +21949,9 @@ end;$$;
 revoke all on function public.fn_google_catalog(uuid,uuid,jsonb,text) from public,anon,authenticated;
 grant execute on function public.fn_google_catalog(uuid,uuid,jsonb,text) to service_role;
 
+do $so_se_faltar$ begin
+  if to_regprocedure('public.fn_google_selection(uuid,jsonb,uuid[],uuid)') is null then
+    execute $fn_antiga$
 create or replace function public.fn_google_selection(p_org uuid,p_revisions jsonb,p_sources uuid[],p_destination uuid)
 returns void language plpgsql security definer set search_path=public as $$
 declare actor uuid:=auth.uid(); expected jsonb; actual jsonb;
@@ -21913,6 +21970,9 @@ begin
  update public.calendar_connection_calendars k set is_destination=k.id=p_destination,counts_for_conflicts=k.id=any(p_sources),sync_next_attempt_at=now() from public.calendar_connections c where k.organization_id=p_org and c.organization_id=p_org and k.connection_id=c.id and c.user_id=actor;
  update public.calendar_connections set calendar_selection_revision=calendar_selection_revision+1 where organization_id=p_org and user_id=actor and provider='google_calendar';
 end;$$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 revoke all on function public.fn_google_selection(uuid,jsonb,uuid[],uuid) from public,anon;
 grant execute on function public.fn_google_selection(uuid,jsonb,uuid[],uuid) to authenticated;
 
@@ -22003,6 +22063,9 @@ update public.event_log set status='done',updated_at=now(),last_error='supersede
  where event_type='agenda.appointment.push_to_google' and status in ('pending','processing');
 notify pgrst,'reload schema';
 
+do $so_se_faltar$ begin
+  if to_regprocedure('public.fn_google_resolve(uuid,uuid,text,text,text,text)') is null then
+    execute $fn_antiga$
 create or replace function public.fn_google_resolve(p_org uuid,p_id uuid,p_revision text,p_local_revision text,p_etag text,p_choice text)
 returns void language plpgsql security definer set search_path=public as $$
 declare a public.calendar_appointments; contact uuid;
@@ -22025,6 +22088,9 @@ begin
    where organization_id=p_org and id=p_id;
  end if;
 end;$$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 revoke all on function public.fn_google_resolve(uuid,uuid,text,text,text,text) from public,anon;
 grant execute on function public.fn_google_resolve(uuid,uuid,text,text,text,text) to authenticated;
 
@@ -22536,12 +22602,18 @@ revoke all on function public.fn_meet_delivery_settle(uuid,uuid,text,timestamptz
 grant execute on function public.fn_meet_delivery_settle(uuid,uuid,text,timestamptz,text,timestamptz) to service_role;
 
 -- Prova de sessão, independente da política de CADASTRO obrigatório de MFA.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.fn_session_mfa_proven()') is null then
+    execute $fn_antiga$
 create or replace function public.fn_session_mfa_proven()
 returns boolean language sql stable security definer set search_path=public as $$
  select auth.uid() is not null and (coalesce(auth.jwt()->>'aal','aal1')='aal2' or not exists(
   select 1 from auth.mfa_factors where user_id=auth.uid() and factor_type='totp' and status='verified'));
 $$;
 revoke all on function public.fn_session_mfa_proven() from public,anon,authenticated;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 create or replace function public.fn_meet_action(p_org uuid,p_id uuid,p_revision text,p_request uuid,p_action text,p_conversation uuid default null)
 returns boolean language plpgsql security definer set search_path=public as $$
@@ -33002,6 +33074,9 @@ notify pgrst, 'reload schema';
 -- organização e contato; para os demais falha fechado
 -- (`contato_pessoal` = true, `contato_dono_pessoal` = null).
 -- Antes da varredura de anon, como toda função nova do apêndice.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.contato_pessoal(public.conversations)') is null then
+    execute $fn_antiga$
 create or replace function public.contato_pessoal(c public.conversations)
   returns boolean
   language sql
@@ -33023,6 +33098,9 @@ as $$
     else true
   end
 $$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 comment on function public.contato_pessoal(public.conversations) is
   'Campo calculado do PostgREST: o contato da conversa é pessoal? Linha sem contato vira false. Permite esconder pessoal sem lista de ids na URL (issue #6473, migration 9765).';
@@ -33030,6 +33108,9 @@ comment on function public.contato_pessoal(public.conversations) is
 revoke execute on function public.contato_pessoal(public.conversations) from public, anon;
 grant  execute on function public.contato_pessoal(public.conversations) to authenticated, service_role;
 
+do $so_se_faltar$ begin
+  if to_regprocedure('public.contato_dono_pessoal(public.conversations)') is null then
+    execute $fn_antiga$
 create or replace function public.contato_dono_pessoal(c public.conversations)
   returns uuid
   language sql
@@ -33050,6 +33131,9 @@ as $$
            where k.id = c.contact_id and k.organization_id = c.organization_id and k.is_personal)
   end
 $$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 comment on function public.contato_dono_pessoal(public.conversations) is
   'Campo calculado do PostgREST: dono do contato pessoal da conversa (NULL se não é pessoal, não tem contato ou dono nulo). A aba Pessoal filtra por igualdade ao ator; NULL nunca casa (issue #6473, migration 9765).';
@@ -33057,6 +33141,9 @@ comment on function public.contato_dono_pessoal(public.conversations) is
 revoke execute on function public.contato_dono_pessoal(public.conversations) from public, anon;
 grant  execute on function public.contato_dono_pessoal(public.conversations) to authenticated, service_role;
 
+do $so_se_faltar$ begin
+  if to_regprocedure('public.contato_pessoal(public.crm_leads)') is null then
+    execute $fn_antiga$
 create or replace function public.contato_pessoal(l public.crm_leads)
   returns boolean
   language sql
@@ -33078,6 +33165,9 @@ as $$
     else true
   end
 $$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 comment on function public.contato_pessoal(public.crm_leads) is
   'Campo calculado do PostgREST: o contato do negócio é pessoal? Negócio sem contato vira false (continua aparecendo). Mesmo corte das conversas (issue #6473, migration 9765).';
@@ -33085,6 +33175,9 @@ comment on function public.contato_pessoal(public.crm_leads) is
 revoke execute on function public.contato_pessoal(public.crm_leads) from public, anon;
 grant  execute on function public.contato_pessoal(public.crm_leads) to authenticated, service_role;
 
+do $so_se_faltar$ begin
+  if to_regprocedure('public.contato_pessoal(public.voice_calls)') is null then
+    execute $fn_antiga$
 create or replace function public.contato_pessoal(v public.voice_calls)
   returns boolean
   language sql
@@ -33106,6 +33199,9 @@ as $$
     else true
   end
 $$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 comment on function public.contato_pessoal(public.voice_calls) is
   'Campo calculado do PostgREST: o contato da chamada é pessoal? Chamada sem contato vira false (continua aparecendo). Mesmo corte das conversas (issue #6473, migration 9765).';
@@ -59737,6 +59833,9 @@ grant execute on function public.fn_conversation_scope() to authenticated, servi
 -- manifest: Avalia papel e contexto de suporte uma vez por verificação RBAC (#3087), preservando regras, grants e limites.
 -- Mesmo RBAC; o InitPlan avalia o papel uma vez por chamada, não uma vez
 -- para cada linha da tabela de níveis. Não altera timeout, grants ou triggers.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.fn_user_role_in_org(uuid)') is null then
+    execute $fn_antiga$
 CREATE OR REPLACE FUNCTION public.fn_user_role_in_org(p_org uuid)
 RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $f$
  with context AS MATERIALIZED (select public.fn_support_context() s)
@@ -59745,6 +59844,9 @@ RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $f
  else (select role from public.user_organizations where user_id=auth.uid() and organization_id=p_org and revoked_at is null limit 1) end
  from context;
 $f$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 CREATE OR REPLACE FUNCTION public.fn_role_at_least(p_org uuid, p_min text)
 RETURNS boolean
@@ -60941,6 +61043,9 @@ revoke all on table public.mfa_trusted_devices from anon, authenticated;
 -- ainda dentro do prazo. Exposta a `authenticated` (é `stable`, só fala da
 -- própria sessão) para que o app pergunte AO BANCO em vez de manter uma segunda
 -- regra que pudesse divergir desta.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.fn_session_mfa_proven()') is null then
+    execute $fn_antiga$
 create or replace function public.fn_session_mfa_proven()
 returns boolean language sql stable security definer set search_path=public as $$
  select auth.uid() is not null and (coalesce(auth.jwt()->>'aal','aal1')='aal2' or not exists(
@@ -60949,6 +61054,9 @@ returns boolean language sql stable security definer set search_path=public as $
    join auth.mfa_factors f on f.id=d.factor_id and f.user_id=d.user_id and f.status='verified'
    where d.user_id=auth.uid() and d.session_id::text=auth.jwt()->>'session_id' and d.expires_at>now()));
 $$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 revoke all on function public.fn_session_mfa_proven() from public, anon;
 grant execute on function public.fn_session_mfa_proven() to authenticated;
 
@@ -61155,6 +61263,9 @@ $$;
 -- confiável não conta aqui; na organização onde a pessoa é admin quem autoriza
 -- é o papel, não esta função. `create or replace` é idempotente e preserva os
 -- grants; o revoke/grant abaixo só reafirma o que o apêndice já concede.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.fn_is_platform_admin_full()') is null then
+    execute $fn_antiga$
 create or replace function public.fn_is_platform_admin_full()
 returns boolean language sql stable security definer set search_path=public as $$
   select exists (
@@ -61165,6 +61276,9 @@ returns boolean language sql stable security definer set search_path=public as $
         where f.user_id = pa.user_id and f.factor_type = 'totp' and f.status = 'verified'))
   );
 $$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 revoke execute on function public.fn_is_platform_admin_full() from public, anon;
 grant execute on function public.fn_is_platform_admin_full() to authenticated, service_role;
 
@@ -80547,6 +80661,9 @@ grant select, insert, update, delete on public.agencia_configuracoes, public.age
 
 -- Só vínculo humano direto e aceito da agência dá autoridade. Suporte e tokens
 -- não se tornam administradores de agência através do papel efetivo do cliente.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.fn_agencia_pode_gerir(uuid)') is null then
+    execute $fn_antiga$
 create or replace function public.fn_agencia_pode_gerir(p_agencia uuid)
 returns boolean language sql stable security definer set search_path = public, pg_temp as $$
   select exists (
@@ -80559,6 +80676,9 @@ returns boolean language sql stable security definer set search_path = public, p
       and public.fn_support_context() is null
   );
 $$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 revoke execute on function public.fn_agencia_pode_gerir(uuid) from public, anon;
 grant execute on function public.fn_agencia_pode_gerir(uuid) to authenticated, service_role;
 grant select on public.agencia_configuracoes, public.agencia_clientes to authenticated;
@@ -80630,6 +80750,9 @@ revoke all on public.agencia_sessoes from public,anon,authenticated;
 grant select,insert,update,delete on public.agencia_sessoes to service_role;
 
 -- Esta função privada NÃO usa contexto delegado; evita recursão e promoção indireta.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.fn_agencia_autoridade(uuid,uuid)') is null then
+    execute $fn_antiga$
 create or replace function public.fn_agencia_autoridade(p_actor uuid,p_agencia uuid)
 returns boolean language sql stable security definer set search_path=public,pg_temp as $$
  select exists(select 1 from agencia_configuracoes c
@@ -80638,6 +80761,9 @@ returns boolean language sql stable security definer set search_path=public,pg_t
  where c.organization_id=p_agencia and c.habilitada and o.status='active'
  and u.user_id=p_actor and u.role='admin' and u.accepted_at is not null and u.revoked_at is null);
 $$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 revoke all on function public.fn_agencia_autoridade(uuid,uuid) from public,anon,authenticated;
 grant execute on function public.fn_agencia_autoridade(uuid,uuid) to service_role;
 
@@ -81050,6 +81176,9 @@ $$;
 revoke execute on function public.fn_agencias_ligado() from public,anon,authenticated;
 grant execute on function public.fn_agencias_ligado() to service_role;
 
+do $so_se_faltar$ begin
+  if to_regprocedure('public.fn_agencia_pode_gerir(uuid)') is null then
+    execute $fn_antiga$
 create or replace function public.fn_agencia_pode_gerir(p_agencia uuid)
 returns boolean language sql stable security definer set search_path = public, pg_temp as $$
   select public.fn_agencias_ligado() and exists (
@@ -81062,9 +81191,15 @@ returns boolean language sql stable security definer set search_path = public, p
       and public.fn_support_context() is null
   );
 $$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 revoke execute on function public.fn_agencia_pode_gerir(uuid) from public, anon;
 grant execute on function public.fn_agencia_pode_gerir(uuid) to authenticated, service_role;
 
+do $so_se_faltar$ begin
+  if to_regprocedure('public.fn_agencia_autoridade(uuid,uuid)') is null then
+    execute $fn_antiga$
 create or replace function public.fn_agencia_autoridade(p_actor uuid,p_agencia uuid)
 returns boolean language sql stable security definer set search_path=public,pg_temp as $$
  select public.fn_agencias_ligado() and exists(select 1 from agencia_configuracoes c
@@ -81073,6 +81208,9 @@ returns boolean language sql stable security definer set search_path=public,pg_t
  where c.organization_id=p_agencia and c.habilitada and o.status='active'
  and u.user_id=p_actor and u.role='admin' and u.accepted_at is not null and u.revoked_at is null);
 $$;
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 revoke all on function public.fn_agencia_autoridade(uuid,uuid) from public,anon,authenticated;
 grant execute on function public.fn_agencia_autoridade(uuid,uuid) to service_role;
 
