@@ -3386,7 +3386,9 @@ reaplicar_baseline() {
   local arquivo="$1" log="${2:-}" com_limite="" rc_dos_passos=0
   # pg_dump's header waits for a lock for ever. With a limit, the pass fails, says
   # who holds it and is retried.
-  if com_limite="$(mktemp "${TMPDIR:-/tmp}/arcanex-baseline.XXXXXX" 2>/dev/null)" \
+  local meu_limite; meu_limite="${TMPDIR:-/tmp}/arcanex-limite.$(printf '%s' "${PROJECT_DIR:-$PWD}" | cksum | cut -d' ' -f1).baseline"
+  rm -f "$meu_limite".* 2>/dev/null || true
+  if com_limite="$(mktemp "$meu_limite.XXXXXX" 2>/dev/null)" \
      && sed "s/^SET lock_timeout = 0;/SET lock_timeout = '${BASELINE_LOCK_TIMEOUT:-15s}';/" "$arquivo" > "$com_limite" 2>/dev/null \
      && chmod 644 "$com_limite"; then arquivo="$com_limite"; fi
   aplicar_o_baseline "$arquivo" "$log" || rc_dos_passos=$?
