@@ -482,7 +482,8 @@ describe("a fila trata veto de negócio como veto, não como incidente", () => {
   const ROTEAMENTO =
     "if (terminal) { const reason = error instanceof Error ? error.message : String(error); " +
     'await cancelJob(pool, job.id, workerId, (reason.split("\\n", 1)[0] ?? "").slice(0, 300), claim.acquired_at); } ' +
-    "else { await failJob(pool, job.id, workerId, error, claim.acquired_at); }";
+    // A11: the result of failJob is read, so a job that died is handed to a person.
+    "else { const depois = await failJob(pool, job.id, workerId, error, claim.acquired_at);";
 
   it("erro terminal vai para cancelJob; o resto continua em failJob", () => {
     expect(fonteWorker.length, "guarda de vacuidade: arquivo do worker vazio").toBeGreaterThan(

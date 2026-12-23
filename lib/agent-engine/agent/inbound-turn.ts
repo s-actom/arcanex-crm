@@ -421,6 +421,7 @@ import { vetoReason } from '@/lib/leads/veto-activity';
 import { corposEnviadosDesdeUltimaInbound } from './memoria-envio';
 import { emitAgentActivityForContact } from '@/lib/leads/agent-activity';
 import { aplicaDestinoDaIntencao, funisDeProdutoDoRoteador } from './destino-da-intencao';
+import { passarConversaPorFalha } from './passagem-por-falha';
 import {
   JAILBREAK_ESCALATION_LEVEL,
   classifyJailbreak,
@@ -8258,6 +8259,17 @@ async function executarTurnoDoAgente(
           organizationId: tenantId,
           conversationId: input.conversationId,
           log: runLog,
+        });
+        // The notice alone left the conversation with the AI, which cannot reach the customer.
+        await passarConversaPorFalha(
+          pool,
+          { organizationId: tenantId, contactId: leadId, conversationId: input.conversationId },
+          runLog,
+        ).catch((err: unknown) => {
+          runLog.error('refused send not handed over to a person', {
+            conversation_id: input.conversationId,
+            error: err instanceof Error ? err.message.slice(0, 200) : String(err),
+          });
         });
       }
     };

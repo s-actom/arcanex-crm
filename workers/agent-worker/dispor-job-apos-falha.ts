@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import type { Logger } from "@/lib/agent-engine/obs/logger";
+import { passarFalhasDaIaParaPessoa } from "@/lib/agent-engine/agent/passagem-por-falha";
 import { claimOfJob } from "@/lib/agent-engine/queue/claim";
 import { cancelJob, failJob, type JobRow } from "@/lib/agent-engine/queue/queue";
 import { registrarRetornoNaoEnviado } from "@/lib/agent-engine/agent/human-cases";
@@ -50,7 +51,9 @@ export async function disporJobAposFalha(
       const reason = error instanceof Error ? error.message : String(error);
       await cancelJob(pool, job.id, workerId, (reason.split("\n", 1)[0] ?? "").slice(0, 300), claim.acquired_at);
     } else {
-      await failJob(pool, job.id, workerId, error, claim.acquired_at);
+      const depois = await failJob(pool, job.id, workerId, error, claim.acquired_at);
+      // Attempts exhausted: the customer must not be left with an AI that gave up.
+      if (depois?.status === "dead") await passarFalhasDaIaParaPessoa(pool, { info: log.warn, warn: log.warn, error: log.warn });
     }
   }
 }
