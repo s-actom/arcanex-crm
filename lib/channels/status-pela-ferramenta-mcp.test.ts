@@ -34,7 +34,7 @@ vi.mock("@/lib/messaging/ritmo-do-envio-por-token", async (original) => {
   const deps: Ritmo.DepsDoRitmo = {
     lerCanalDaConversa: async () => null,
     lerCanalDaSessao: async (_org, id) => ({ channelSessionId: id, provider: "waha" }),
-    pacing: { decide: h.decide, registraEnvio: h.registraEnvio },
+    pacing: { decide: h.decide, registraEnvio: h.registraEnvio, reservar: async () => ({}), devolver: async () => {} },
     sleep: async () => {},
     agora: () => new Date("2026-11-06T12:00:00Z"),
   };

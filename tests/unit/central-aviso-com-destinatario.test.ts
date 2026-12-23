@@ -57,6 +57,7 @@ function casaOr(linha: Linha, filtro: string): boolean {
     if (fora) return linha[coluna!] !== null && !fora[1]!.split(",").includes(linha[coluna!]!);
     if (op === "is" && valor === "null") return linha[coluna!] === null;
     if (op === "eq") return linha[coluna!] === valor;
+    if (op === "neq") return linha[coluna!] !== valor;
     throw new Error(`termo não suportado pelo dublê: ${termo}`);
   });
 }

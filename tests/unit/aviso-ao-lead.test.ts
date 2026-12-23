@@ -41,6 +41,7 @@ const LEAD = "11111111-1111-4111-8111-111111111111";
 
 const MOTIVOS: MotivoDoAviso[] = [
   "pediu_humano",
+  "pedido_de_saida",
   "suspeita_de_opt_out",
   "orcamento_de_ia",
   "teto_do_visitante_anonimo",
@@ -127,7 +128,7 @@ describe("teto do visitante anônimo pede contato e passa para a equipe", () => 
 describe("quem pediu para PARAR não recebe oferta de atendimento", () => {
   it("confirma a parada e não fala em atendente, fila nem espera", () => {
     for (const estado of ESTADOS) {
-      const t = textoDoAviso("suspeita_de_opt_out", estado.quem, LEAD);
+      const t = textoDoAviso("pedido_de_saida", estado.quem, LEAD);
       expect(t, estado.rotulo).toMatch(/parar|encerro|não mando/i);
       expect(t, estado.rotulo).not.toMatch(/atendente/i);
       expect(t, estado.rotulo).not.toMatch(/aguard|fila/i);
@@ -138,8 +139,48 @@ describe("quem pediu para PARAR não recebe oferta de atendimento", () => {
     // Ela responde ao pedido da pessoa, não ao expediente do time. Se um fecho
     // de disponibilidade vazasse para cá, o texto viraria "não te mando mais
     // nada… aguarde um instante", que é contraditório.
-    const textos = new Set(ESTADOS.map((e) => textoDoAviso("suspeita_de_opt_out", e.quem, LEAD)));
+    const textos = new Set(ESTADOS.map((e) => textoDoAviso("pedido_de_saida", e.quem, LEAD)));
     expect(textos.size).toBe(1);
+  });
+});
+
+/**
+ * "Do not call me in the morning, only after 6 pm" may or may not ask to leave. The customer
+ * hears that a person will read it, and no promise: not that the messages stop, not when.
+ */
+describe("when it is not clear that they asked to leave", () => {
+  const READ_BY_A_PERSON: Record<string, RegExp> = {
+    "pt-BR": /pessoa da equipe|alguém da equipe/i,
+    "pt-PT": /pessoa da equipa|alguém da equipa/i,
+    en: /someone on the team|a person on the team|member of the team/i,
+    es: /persona del equipo|alguien del equipo/i,
+    fr: /personne de l'équipe|quelqu'un de l'équipe/i,
+    tr: /ekibimizden/i,
+    "zh-CN": /团队|同事/,
+  };
+  const PROMISE =
+    /par(ar|o|ei) de|encerr|não mando|não env|automátic|confirm|aguard|already|stop|no longer|automatic|wait|dejo de|deteng|espera|arrête|plus aucun|patient|bırak|durdur|göndermey|bekle|停止|不再|自动|稍等/i;
+  const leads = Array.from({ length: 60 }, (_, i) => `lead-${i}`);
+
+  it.each(Object.entries(READ_BY_A_PERSON))("in %s it only says that a person will read it", (language, reader) => {
+    const texts = new Set(leads.flatMap((lead) => ESTADOS.map((e) => textoDoAviso("suspeita_de_opt_out", e.quem, lead, language))));
+    expect(texts.size).toBe(3);
+    for (const text of texts) {
+      expect(text).toMatch(reader);
+      expect(text).not.toMatch(PROMISE);
+      expect(text).not.toContain("—");
+    }
+  });
+
+  it("never uses the phrase of the organization, which may promise something else", () => {
+    const own = "Já chamei o time, pode ficar tranquilo!";
+    expect(textoDoAviso("suspeita_de_opt_out", null, LEAD, "pt-BR", own)).not.toBe(own);
+  });
+
+  it("writes European Portuguese apart from the Brazilian one, and falls back to the latter", () => {
+    const text = (language: string | null) => textoDoAviso("suspeita_de_opt_out", null, LEAD, language);
+    expect(text("pt-PT")).not.toBe(text("pt-BR"));
+    expect(text(null)).toBe(text("pt-BR"));
   });
 });
 
@@ -246,7 +287,7 @@ describe("o aviso sai no idioma da organização", () => {
 
   it("quem pediu para parar, em espanhol, não recebe convite para esperar", () => {
     for (const estado of ESTADOS) {
-      const t = textoDoAviso("suspeita_de_opt_out", estado.quem, LEAD, "es");
+      const t = textoDoAviso("pedido_de_saida", estado.quem, LEAD, "es");
       expect(t, estado.rotulo).toMatch(/dejo de|no se envían|detengo/i);
       expect(t, estado.rotulo).not.toMatch(/espera|cola/i);
     }

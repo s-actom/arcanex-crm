@@ -6,6 +6,7 @@
  * ação síncrona além de criar o lead (motor de regras consome lead.created
  * via event_log). Aceita JSON e form-urlencoded na mesma URL.
  */
+import { codigoDoPaisDaImportacao } from "@/lib/legal/perfil-do-pais";
 import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -307,8 +308,21 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // níveis aninhados que o mapeador genérico descarta por desenho (ele só lê
   // chave de topo). Detecta a forma UMA vez aqui; `respondiMapped` alimenta
   // tanto o idempotency key quanto o mapeamento de campos mais abaixo.
+  // A national number is completed with the company's country, never assumed Brazilian.
+  // Unreadable country: refuse so the sender tries again, never guess one.
+  let pais: string;
+  try {
+    pais = await codigoDoPaisDaImportacao(admin, source.organization_id as string);
+  } catch (err) {
+    logger.error("[webhooks.in] país da empresa ilegível — entrega recusada para ser repetida", {
+      organizationId: source.organization_id,
+      requestId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return fail("internal_error", "Could not read the company settings. Send again.", 500, { requestId });
+  }
   const respondiMapped: RespondiMapped | null = isRespondiPayload(payload)
-    ? mapRespondiPayload(payload)
+    ? mapRespondiPayload(payload, pais)
     : null;
 
   // RD Station manda `{ leads: [ {...} ] }` — mesmo problema do Respondi (o
@@ -321,7 +335,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const fieldMap = (source.field_map ?? {}) as FieldMap;
   const rdStationMapped: RdStationMapped | null =
     respondiMapped === null && isRdStationPayload(payload)
-      ? mapRdStationPayload(payload, fieldMap)
+      ? mapRdStationPayload(payload, fieldMap, pais)
       : null;
 
   // Elementor Pro manda `fields[<id>][value]` (colchetes, uma linha por
@@ -330,7 +344,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // payload é de duas origens.
   const elementorMapped: ElementorMapped | null =
     respondiMapped === null && rdStationMapped === null && isElementorPayload(payload)
-      ? mapElementorPayload(payload)
+      ? mapElementorPayload(payload, pais)
       : null;
 
   // Hotmart manda a compra em `{ event: "PURCHASE_*", data: { buyer, purchase } }`
@@ -343,7 +357,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     rdStationMapped === null &&
     elementorMapped === null &&
     isHotmartPayload(payload)
-      ? mapHotmartPayload(payload)
+      ? mapHotmartPayload(payload, pais)
       : null;
   // Só a compra paga (`PURCHASE_APPROVED`/`PURCHASE_COMPLETE`) cria ou move
   // card. Carrinho abandonado, boleto gerado, cancelamento, reembolso e
@@ -495,7 +509,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     rdStationMapped ??
     elementorMapped ??
     hotmartMapped ??
-    mapInboundPayload(externalId ? payloadForMapping : payload, fieldMap);
+    mapInboundPayload(externalId ? payloadForMapping : payload, fieldMap, pais);
   if (!mapped.phone) {
     const rawPhone = findRawPhoneIfUnnormalized(payload, fieldMap);
     if (rawPhone) mapped.source_metadata.raw_phone = rawPhone;

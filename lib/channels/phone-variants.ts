@@ -114,3 +114,25 @@ export function normalizePhoneBR(raw: unknown): string | null {
   }
   return e164 ? canonicalPhoneBR(e164) : null;
 }
+
+/**
+ * A number read from an imported spreadsheet, completed with the organization's country.
+ * Without a country (or in Brazil) this is `normalizePhoneBR`. A number that already
+ * carries its country code is never prefixed again; a national number of a country we
+ * have no format for is rejected instead of guessed.
+ */
+export function normalizePhoneForCountry(raw: unknown, country: string | null | undefined): string | null {
+  const code = (country ?? "").trim().toUpperCase();
+  if (code === "" || code === "BR") return normalizePhoneBR(raw);
+  if (typeof raw !== "string") return null;
+  const text = raw.trim();
+  if (text.startsWith("+")) return normalizePhoneBR(text);
+  const digits = text.replace(/\D/g, "");
+  if (digits.startsWith("00")) return normalizePhoneBR(`+${digits.slice(2)}`);
+  if (/^55\d{10,11}$/.test(digits)) return normalizePhoneBR(digits);
+  if (code === "PT") {
+    if (/^[239]\d{8}$/.test(digits)) return `+351${digits}`;
+    if (/^351[239]\d{8}$/.test(digits)) return `+${digits}`;
+  }
+  return null;
+}

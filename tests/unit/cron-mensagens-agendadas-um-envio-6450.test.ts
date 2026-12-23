@@ -105,6 +105,9 @@ const banco = vi.hoisted(() => ({
   soltarProvedor: null as null | (() => void),
 }));
 
+// The daily cap has its own tests (tests/unit/teto-diario-agendada-e-pesquisa.test.ts).
+vi.mock("@/lib/automation/throttle", () => ({ checkDailyLimit: async () => ({ allowed: true }) }));
+vi.mock("@/lib/agent-engine/pacing/ledger-supabase", () => ({ registrarEnvioNoLedger: async () => {} }));
 vi.mock("@/lib/auth/cron-auth", () => ({ autorizaCron: () => true }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));

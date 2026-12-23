@@ -28,6 +28,8 @@ import { assertServiceBoundarySupabase } from "@/lib/atendimento/origem";
 import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
+import { ESPERA_DO_TETO } from "@/lib/automation/espera-do-teto";
+import { fecharVaga } from "@/lib/automation/vaga-do-teto";
 import { reportarEnvio, type MensagemEnviada } from "@/lib/automation/desfecho-do-envio";
 import { dadosDoFormularioDoContexto } from "@/lib/automation/dados-do-formulario";
 import { checarGuardasDeContatoParaIANaSessao } from "@/lib/automation/guarda-do-contato";
@@ -110,7 +112,9 @@ async function postponeUntil(ctx: ActionCtx, config: Record<string, unknown>): P
   const foraDaJanela = await adiarAteAJanelaAbrir(ctx.admin, ctx.organizationId, sessionId);
   if (foraDaJanela) return foraDaJanela;
   const daily = await checkDailyLimit(ctx.admin, ctx.organizationId, sessionId);
-  return daily.allowed ? null : (daily.retry_at ?? null);
+  if (daily.allowed) return null;
+  ctx.anotarEspera?.(ESPERA_DO_TETO);
+  return daily.retry_at ?? null;
 }
 
 async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise<ActionResultDetail> {
@@ -163,6 +167,11 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
         error: mensagemDeErro(err, 160),
       },
     };
+  }
+
+  // Before the paid model call: a capped number gets no text written for it.
+  if (!(await checkDailyLimit(ctx.admin, ctx.organizationId, sessionId)).allowed) {
+    return { type: TIPO, status: "skipped", detail: { reason: "daily_limit" } };
   }
 
   // ─── O texto ───────────────────────────────────────────────────────────────
@@ -223,6 +232,7 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   }
 
   // ─── O envio ───────────────────────────────────────────────────────────────
+  let vaga: Awaited<ReturnType<typeof checkDailyLimit>> | null = null;
   try {
     const conversationId = boundary.conversation_id;
     await assertServiceBoundarySupabase(ctx.admin, boundary);
@@ -356,6 +366,8 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
     }
 
     await espacarEnvio(sessionId);
+    vaga = await checkDailyLimit(ctx.admin, ctx.organizationId, sessionId, { reservar: true });
+    if (!vaga.allowed) return { type: TIPO, status: "skipped", detail: { reason: "daily_limit" } };
     const message = await sendMessageHandler(
       ctx.admin,
       {
@@ -378,6 +390,8 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
         typeof sendMessageHandler
       >[2],
     );
+    await fecharVaga(ctx.admin, ctx.organizationId, sessionId, vaga, message.status !== "failed");
+    vaga = null;
     const desfecho = await reportarEnvio(
       ctx,
       TIPO,
@@ -394,6 +408,7 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
     };
     return desfecho;
   } catch (err) {
+    if (vaga?.reservaId) await fecharVaga(ctx.admin, ctx.organizationId, sessionId, vaga, false);
     const pulo = puloPorAgenda(err);
     if (pulo) return pulo;
     return {

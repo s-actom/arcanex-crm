@@ -42,6 +42,7 @@ import {
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { renderTemplate } from "@/lib/automation/template";
 import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
+import { ESPERA_DO_TETO } from "@/lib/automation/espera-do-teto";
 import type { ActionCtx, ActionResultDetail } from "@/lib/automation/types";
 
 const TIPO = "request_satisfaction";
@@ -127,7 +128,9 @@ async function postponeUntil(ctx: ActionCtx, config: Record<string, unknown>): P
   if (foraDaJanela) return foraDaJanela;
 
   const diario = await checkDailyLimit(ctx.admin, ctx.organizationId, conversa.channel_session_id);
-  return diario.allowed ? null : (diario.retry_at ?? null);
+  if (diario.allowed) return null;
+  ctx.anotarEspera?.(ESPERA_DO_TETO);
+  return diario.retry_at ?? null;
 }
 
 function pulou(reason: string): ActionResultDetail {
@@ -152,6 +155,8 @@ function resultadoDoDesfecho(desfecho: DesfechoDoPedido, conversationId: string)
       return pulou("contact_blocked");
     case "contato_pessoal":
       return pulou("contato_pessoal");
+    case "teto_diario":
+      return pulou("daily_limit");
     case "fora_da_janela":
       return pulou("fora_da_janela_de_envio");
     case "org_parada":
@@ -182,7 +187,12 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
 
   // O mesmo espaçamento por número das outras ações que falam com o cliente:
   // uma leva de check-outs não sai em rajada pelo mesmo número.
-  if (conversa.channel_session_id) await espacarEnvio(conversa.channel_session_id);
+  if (conversa.channel_session_id) {
+    if (!(await checkDailyLimit(ctx.admin, ctx.organizationId, conversa.channel_session_id)).allowed) {
+      return pulou("daily_limit");
+    }
+    await espacarEnvio(conversa.channel_session_id);
+  }
 
   const desfecho = await pedirSatisfacao(ctx.admin, {
     organizationId: ctx.organizationId,

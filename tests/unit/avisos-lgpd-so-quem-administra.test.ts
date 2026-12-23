@@ -15,6 +15,8 @@ function termo(l: Linha, t: string): boolean {
   if (cond.startsWith("eq.")) return l[col] === cond.slice(3);
   const fora = /^not\.in\.\((.*)\)$/.exec(cond);
   if (fora) return l[col] != null && !fora[1]!.split(",").includes(String(l[col]));
+  const outro = /^neq\.(.*)$/.exec(cond); // the opt-out filter of resolve-all
+  if (outro) return l[col] != null && String(l[col]) !== outro[1];
   throw new Error(`filtro nao suportado: ${t}`);
 }
 /** Splits on the commas that are not inside `in.(...)`. */

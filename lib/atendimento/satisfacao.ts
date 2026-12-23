@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { fecharVaga } from "@/lib/automation/vaga-do-teto";
+import { checkDailyLimit } from "@/lib/automation/throttle";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaDoTexto } from "@/lib/i18n/idiomas";
@@ -145,6 +147,7 @@ export type DesfechoDoPedido =
         | "sem_contato"
         | "contato_bloqueado"
         | "contato_pessoal"
+        | "teto_diario"
         | "fora_da_janela"
         | "org_parada"
         | "erro";
@@ -213,6 +216,7 @@ export async function pedirSatisfacao(
   },
 ): Promise<DesfechoDoPedido> {
   let pedidoId: string | undefined;
+  let reserva: Awaited<ReturnType<typeof checkDailyLimit>> | null = null;
   try {
     let settings = entrada.settings;
     let locale: string | null = null;
@@ -249,6 +253,14 @@ export async function pedirSatisfacao(
     ) {
       return { pedida: false, motivo: "fora_da_janela" };
     }
+    const vaga = entrada.channelSessionId
+      ? await checkDailyLimit(admin, entrada.organizationId, entrada.channelSessionId, { reservar: true })
+      : null;
+    if (vaga && !vaga.allowed) {
+      return { pedida: false, motivo: "teto_diario" };
+    }
+    // Every path below that does not send gives the slot back.
+    reserva = vaga;
     const expira = new Date(agora.getTime() + opcao.janela_horas * 60 * 60 * 1000);
 
     // O PEDIDO NASCE ANTES DO ENVIO. Se o envio falhar, existe um pedido que
@@ -321,6 +333,10 @@ export async function pedirSatisfacao(
       await fecharSemNota(admin, entrada.organizationId, pedidoId);
       return { pedida: false, motivo: "falha_ao_enviar" };
     }
+    if (entrada.channelSessionId) {
+      await fecharVaga(admin, entrada.organizationId, entrada.channelSessionId, reserva, true);
+      reserva = null;
+    }
     return { pedida: true, pedidoId };
   } catch (erro) {
     // Encerramento não é desfeito por pesquisa. Quem investiga acha pelo log do
@@ -342,6 +358,11 @@ export async function pedirSatisfacao(
     }
     if (erro instanceof OrgNaoOperanteError) return { pedida: false, motivo: "org_parada" };
     return { pedida: false, motivo: "erro" };
+  } finally {
+    // Cleared when the question left: whatever is still here did not send.
+    if (reserva?.reservaId && entrada.channelSessionId) {
+      await fecharVaga(admin, entrada.organizationId, entrada.channelSessionId, reserva, false);
+    }
   }
 }
 

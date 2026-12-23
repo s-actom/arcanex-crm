@@ -736,6 +736,16 @@ export function criarDubleDoHandler(
         return cadeia;
       }
 
+      if (tabela === "agent_inbox_items") {
+        // Open opt-out doubts (`lib/opt-out/revisao.ts`): none in these cases.
+        const cadeia = {
+          select: () => cadeia,
+          eq: () => cadeia,
+          neq: () => cadeia,
+          then: (resolve: (r: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve),
+        };
+        return cadeia;
+      }
       throw new Error(`duble-do-handler: tabela inesperada '${tabela}'`);
     },
     rpc: async (nome: string, args?: Record<string, unknown>) => {

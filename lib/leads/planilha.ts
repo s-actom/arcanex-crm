@@ -114,6 +114,7 @@ export const ORIGEM_DA_PLANILHA = "importacao_planilha";
 export function lerPlanilhaDeLeads(
   conteudo: string,
   t?: (text: string) => string,
+  pais?: string | null,
 ): ResultadoDaLeitura | { erro: string } {
   const _t = t || ((x) => x);
   const csv = lerCsvDeImportacao(conteudo);
@@ -176,22 +177,28 @@ export function lerPlanilhaDeLeads(
     }
 
     const telefoneTexto = valor("telefone");
-    const telefone = telefoneTexto === "" ? null : normalizaTelefone(telefoneTexto);
+    const telefone = telefoneTexto === "" ? null : normalizaTelefone(telefoneTexto, pais);
     if (telefoneTexto !== "" && telefone === null) {
-      // Telefone ilegível NÃO derruba a linha: o negócio entra sem contato, e a
-      // pessoa corrige um card em vez de reimportar a planilha inteira. Mas o
-      // aviso fica, senão o número some sem ninguém saber.
+      // Telefone ilegível NÃO derruba a linha: o negócio entra (com contato se
+      // houver e-mail), e a pessoa corrige um card em vez de reimportar a planilha
+      // inteira. Mas o aviso fica, senão o número some sem ninguém saber.
       erros.push({
         linha: numeroNaPlanilha,
         motivo:
           _t("telefone não reconhecido (") +
           `"${telefoneTexto}"` +
           ")" +
-          _t(" — o negócio entrou sem contato"),
+          (valor("email").includes("@") ? "" : _t(" — o negócio entrou sem contato")),
       });
     }
 
     const emailTexto = valor("email");
+    if (emailTexto !== "" && !emailTexto.includes("@")) {
+      erros.push({
+        linha: numeroNaPlanilha,
+        motivo: _t("e-mail não reconhecido (") + `"${emailTexto}"` + ")",
+      });
+    }
 
     leads.push({
       linha: numeroNaPlanilha,

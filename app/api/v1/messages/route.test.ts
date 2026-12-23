@@ -11,6 +11,7 @@ vi.mock("@/lib/api/auth-dual", () => ({ resolveAuthDual: vi.fn() }));
 vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({ checkRateLimit: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
 vi.mock("@/lib/messaging/ritmo-do-envio-por-token", () => ({
+  devolverEnvioPorToken: vi.fn(async () => {}),
   depsDoRitmo: vi.fn(async () => ({})),
   segurarEnvioPorToken: vi.fn(async () => null),
   registrarEnvioPorToken: vi.fn(async () => {}),
@@ -20,7 +21,7 @@ vi.mock("./_handler", () => ({ sendMessageHandler: vi.fn() }));
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { resolveAuthDual } from "@/lib/api/auth-dual";
 import { ApiError } from "@/lib/api/types";
-import { registrarEnvioPorToken, segurarEnvioPorToken } from "@/lib/messaging/ritmo-do-envio-por-token";
+import { devolverEnvioPorToken, registrarEnvioPorToken, segurarEnvioPorToken } from "@/lib/messaging/ritmo-do-envio-por-token";
 
 import { sendMessageHandler } from "./_handler";
 import { POST } from "./route";
@@ -318,6 +319,18 @@ describe("POST /api/v1/messages — ritmo por token", () => {
       mockedSend.mock.invocationCallOrder[0]!,
     );
     expect(mockedRegistrar).toHaveBeenCalledWith(expect.anything(), ORG_ID, segurado, "sent");
+  });
+
+  it("por token, o envio que rebenta devolve a vaga", async () => {
+    autenticado("token");
+    const segurado = { channelSessionId: SESSION_ID, reservaId: "slot-1" };
+    mockedSegurar.mockResolvedValue(segurado);
+    mockedSend.mockRejectedValueOnce(new Error("channel down"));
+
+    await expect(POST(pedido())).rejects.toThrow("channel down");
+
+    expect(devolverEnvioPorToken).toHaveBeenCalledWith(expect.anything(), ORG_ID, segurado);
+    expect(mockedRegistrar).not.toHaveBeenCalled();
   });
 
   it("por token, acima do teto de chamadas por token devolve 429 sem enviar", async () => {

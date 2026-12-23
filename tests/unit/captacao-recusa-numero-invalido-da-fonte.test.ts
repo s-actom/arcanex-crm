@@ -14,6 +14,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   registrar: vi.fn(async () => undefined),
   criarLead: vi.fn(),
+  paisIlegivel: false,
 }));
 
 const FONTE = {
@@ -35,7 +36,10 @@ const FONTE = {
 
 /** Cadeia do PostgREST que aceita qualquer método e resolve vazio — só a fonte é lida de verdade. */
 function cadeia(tabela: string): unknown {
-  const resultado = { data: tabela === "webhook_sources" ? FONTE : null, error: null };
+  const resultado =
+    tabela === "organizations" && h.paisIlegivel
+      ? { data: null, error: { message: "timeout" } }
+      : { data: tabela === "webhook_sources" ? FONTE : null, error: null };
   const proxy: unknown = new Proxy(() => undefined, {
     get(_alvo, prop) {
       if (prop === "then") return (ok: (v: unknown) => unknown) => ok(resultado);
@@ -103,5 +107,15 @@ describe("pergunta numérica configurada na fonte de formulário", () => {
       }),
       expect.anything(),
     );
+  });
+});
+
+describe("the company country cannot be read", () => {
+  it("answers 500 so the sender tries again, and writes no number", async () => {
+    h.paisIlegivel = true;
+    const res = await enviar({ nome: "Dora", telefone: "912345678" });
+    h.paisIlegivel = false;
+    expect((res as Response).status).toBe(500);
+    expect(h.criarLead).not.toHaveBeenCalled();
   });
 });

@@ -43,7 +43,7 @@
  *
  * O vocabulário fica num arquivo próprio para que mexer nele nunca mude o PARAR.
  */
-import { ehPedidoDeOptOut, normalizarTexto } from "@/lib/opt-out/deteccao";
+import { asPontas, ehPedidoDeOptOut, normalizarTexto } from "@/lib/opt-out/deteccao";
 
 /** As formas da recusa, sobre o texto normalizado (minúsculas, sem acento). */
 const FRASES_DE_SEM_INTERESSE: readonly RegExp[] = [
@@ -142,7 +142,7 @@ const CONTRASTE_DE_AGRADECIMENTO =
  */
 export function ehFraseDeSemInteresse(texto: string | null | undefined): boolean {
   if (!texto) return false;
-  const normalizado = normalizarTexto(texto).replace(/\s+/gu, " ").trim();
+  const normalizado = normalizarTexto(asPontas(texto)).replace(/\s+/gu, " ").trim();
   if (!normalizado) return false;
 
   // O sinal de interesse vale em qualquer ponto: "quero o anual. não tenho interesse no
@@ -212,7 +212,7 @@ export type RespostaDeSemInteresse = "recusa" | "adiamento";
  */
 export function classificarSemInteresse(texto: string | null | undefined): RespostaDeSemInteresse | null {
   if (!texto) return null;
-  const normalizado = normalizarTexto(texto).replace(/\s+/gu, " ").trim();
+  const normalizado = normalizarTexto(asPontas(texto)).replace(/\s+/gu, " ").trim();
   const podeSerAdiamento = !RECUSA_DEFINITIVA.test(normalizado) && !ehPedidoDeOptOut(texto);
   if (ehFraseDeSemInteresse(texto))
     return podeSerAdiamento && MARCADOR_DE_ADIAMENTO.test(normalizado) ? "adiamento" : "recusa";

@@ -23,6 +23,7 @@ import { JANELA_SEGUNDOS, TETO_DE_ESCRITA, TETO_POR_ORGANIZACAO } from "@/lib/mc
 import { openSharedContactConversation } from "@/lib/messaging/open-shared-contact-conversation";
 import {
   depsDoRitmo,
+  devolverEnvioPorToken,
   registrarEnvioPorToken,
   segurarEnvioPorToken,
   type EnvioSegurado,
@@ -476,7 +477,11 @@ export async function POST(req: NextRequest): Promise<Response> {
         ...(ehInstitucional ? { dispatchMode: MODO_DE_ENVIO_INSTITUCIONAL } : {}),
       },
       input,
-    );
+    ).catch(async (err: unknown) => {
+      if (ritmo) await devolverEnvioPorToken(ritmo, organizationId, segurado);
+      throw err;
+    });
+    if (ritmo) await registrarEnvioPorToken(ritmo, organizationId, segurado, message.status);
     // Uma resposta humana pelo inbox assume uma conversa livre — SÓ quando a
     // empresa ligou "a conversa fica com quem atendeu" (settings.routing,
     // desligado por padrão). A regra mora em `assumirConversaAposEnvio`, e é a
@@ -492,7 +497,6 @@ export async function POST(req: NextRequest): Promise<Response> {
         status: message.status,
       });
     }
-    if (ritmo) await registrarEnvioPorToken(ritmo, organizationId, segurado, message.status);
     return message;
   };
 

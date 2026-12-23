@@ -45,6 +45,7 @@ interface Linha {
   id: string;
   organization_id: string;
   status: "open" | "ack" | "resolved";
+  ref_kind?: string;
 }
 
 let tabela: Linha[];
@@ -57,6 +58,7 @@ function adminFalso() {
       expect(nome).toBe("agent_inbox_items");
       const filtros: Array<[keyof Linha, unknown]> = [];
       let patch: Partial<Linha> | null = null;
+      let semRefKind: string | null = null;
       const cadeia = {
         update(p: Partial<Linha>) {
           patch = p;
@@ -68,12 +70,16 @@ function adminFalso() {
         },
         // O recorte de destinatário (0689) — os avisos daqui são todos da
         // empresa; o efeito dele é medido em `central-aviso-com-destinatario`.
-        or() {
+        or(expressao: string) {
+          semRefKind = /ref_kind\.neq\.(\w+)/.exec(expressao)?.[1] ?? semRefKind;
           return cadeia;
         },
         select() {
           if (erroDoBanco) return Promise.resolve({ data: null, error: erroDoBanco });
-          const alvo = tabela.filter((linha) => filtros.every(([c, v]) => linha[c] === v));
+          const alvo = tabela.filter(
+            (linha) =>
+              filtros.every(([c, v]) => linha[c] === v) && (!semRefKind || linha.ref_kind !== semRefKind),
+          );
           if (patch) for (const linha of alvo) Object.assign(linha, patch);
           return Promise.resolve({ data: alvo.map((l) => ({ id: l.id })), error: null });
         },
@@ -178,5 +184,19 @@ describe("POST /api/v1/ai/inbox/resolve-all", () => {
     expect(requireRole).toHaveBeenCalledWith("agent", expect.any(Object));
     expect(createAdminClient).not.toHaveBeenCalled();
     expect(abertosDe(ORG)).toEqual(["a1", "a2"]);
+  });
+});
+
+describe("possible opt-outs are never released in bulk", () => {
+  it.each(["agent", "manager", "admin"] as const)("%s resolves the rest and leaves the doubt open", async (role) => {
+    tabela.push({ id: "duvida", organization_id: ORG, status: "open", ref_kind: "opt_out_review" });
+    vi.mocked(requireRole).mockResolvedValue({
+      ok: true,
+      org: { orgId: ORG, role, name: "Org" },
+      user: { id: ATOR, idioma: "en" },
+    } as Awaited<ReturnType<typeof requireRole>>);
+
+    expect((await (await POST()).json()).data).toEqual({ resolved_count: 2 });
+    expect(abertosDe(ORG)).toEqual(["duvida"]);
   });
 });

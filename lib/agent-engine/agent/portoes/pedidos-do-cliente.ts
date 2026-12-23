@@ -17,7 +17,9 @@
  * O modo assistido tem as suas (`deteccoesDeterministicasDoAssistido`), e não são
  * estas: lá o contexto pode não ter sido lido, e o resumo é montado antes do aviso.
  */
+import type { MotivoDoAviso } from '@/lib/escalacao/aviso-ao-lead';
 import { montarBriefingDaPassagem, type EntradaDoBriefing } from '@/lib/escalacao/briefing-da-passagem';
+import { ehPedidoDeOptOut } from '@/lib/opt-out/deteccao';
 
 import { matchesHandoffKeyword } from '../agent-config';
 import {
@@ -125,6 +127,14 @@ export async function passarQuemPediuPessoa(
 }
 
 /**
+ * What the customer reads: only a message that blocks hears that the messages stop. A doubt
+ * ("do not call me in the morning, only after 6 pm") hears that a person will read it.
+ */
+export function motivoDoAvisoDeParar(textos: readonly string[]): MotivoDoAviso {
+  return textos.some((texto) => ehPedidoDeOptOut(texto)) ? 'pedido_de_saida' : 'suspeita_de_opt_out';
+}
+
+/**
  * F4-07: STOP AMBÍGUO ("para de me mandar isso", "não quero mais receber", "me tira da
  * lista", ou a palavra-chave STOP/PARAR/SAIR sozinha). Detecção CONSERVADORA — na dúvida
  * é STOP: o bot silencia JÁ (sem LLM, sem envio) via o MESMO mecanismo durável do handoff
@@ -138,13 +148,14 @@ export async function passarQuemPediuParaParar(
 ): Promise<boolean> {
   if (inboundsPendentes.some((texto) => detectAmbiguousOptOut(texto))) {
     // O aviso daqui NÃO fala em atendente — quem pediu para parar não quer ouvir
-    // sobre atendimento (`textoDoAviso`, motivo `suspeita_de_opt_out`). Ele
+    // sobre atendimento (`textoDoAviso`, motivo `pedido_de_saida`). Ele
     // CONFIRMA a parada, que é o padrão de mensageria para um opt-out, e diz que
-    // uma pessoa vai conferir. Sair calado deixaria a pessoa sem saber se o
+    // uma pessoa vai conferir. Na DÚVIDA (`suspeita_de_opt_out`) não promete nada:
+    // diz só que uma pessoa vai ler. Sair calado deixaria a pessoa sem saber se o
     // pedido dela foi ouvido — e ela pediu justamente para ser ouvida.
     const aviso = await avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
       ...avisoDaEscalacao().base,
-      motivo: 'suspeita_de_opt_out',
+      motivo: motivoDoAvisoDeParar(inboundsPendentes),
     });
     const briefing = montarBriefingDaPassagem({
       checkpoint,

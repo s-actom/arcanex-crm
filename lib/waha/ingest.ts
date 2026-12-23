@@ -55,7 +55,7 @@ import { emitirFalhaDeEntrega, telefoneDoEmbed, type EmbedDoContato } from "@/li
 import type { WahaEnvelope, WahaPayload } from "@/lib/waha/envelope";
 import { bareWaMessageId, chatIdFromWaMessageId, partesDoIdDeMensagem, wahaEchoExternalIds } from "@/lib/waha/message-id";
 import { logger } from "@/lib/logger";
-import { numeroJaAquecido } from "@/lib/ai/pacing-knobs";
+import { ativacaoDoNumero, numeroJaAquecido } from "@/lib/ai/pacing-knobs";
 import { nomeDeArquivoLimpo } from "@/lib/messaging/media/nome-de-arquivo";
 import {
   ehNumeroInternoDeAviso,
@@ -2294,7 +2294,17 @@ async function aquecimentoTerminou(admin: Admin, session: Session): Promise<bool
     });
     return false;
   }
-  return numeroJaAquecido(data);
+  if (data?.number_activated_at) return numeroJaAquecido(data);
+  const { data: canal } = await admin
+    .from("channel_sessions")
+    .select("created_at")
+    .eq("organization_id", session.organization_id)
+    .eq("id", session.id)
+    .maybeSingle();
+  return numeroJaAquecido({
+    warmup_daily_caps: data?.warmup_daily_caps ?? null,
+    number_activated_at: ativacaoDoNumero(null, (canal as { created_at?: string } | null)?.created_at),
+  });
 }
 
 interface SessionStatusRow extends Session {

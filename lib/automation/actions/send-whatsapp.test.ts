@@ -31,6 +31,8 @@ vi.mock("@/lib/automation/throttle", () => ({
   checkDailyLimit: vi.fn(async () => ({ allowed: true, retry_at: null })),
 }));
 vi.mock("@/app/api/v1/messages/_handler", () => ({ sendMessageHandler }));
+const fecharVaga = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@/lib/automation/vaga-do-teto", () => ({ fecharVaga }));
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -228,5 +230,34 @@ describe("send_whatsapp_message — guarda do contato na sessão social (#6508)"
       detail: { reason: "no_phone" },
     });
     expect(sendMessageHandler).not.toHaveBeenCalled();
+  });
+});
+
+describe("postponeUntil by the daily cap", () => {
+  it("declares the cap as the reason, not the sending window", async () => {
+    const { checkDailyLimit } = await import("@/lib/automation/throttle");
+    // A social session accepts a contact without a phone, so the guards pass.
+    vi.mocked(checkDailyLimit).mockResolvedValueOnce({ allowed: false, retry_at: "2026-12-14T11:00:00.000Z" });
+    const anotarEspera = vi.fn();
+    const { admin } = bancoFalso({ provider: CHANNEL_PROVIDER_SOCIAL });
+    await getAction("send_whatsapp_message")!.postponeUntil!(
+      { admin, organizationId: ORG, event: { id: EVENTO }, context: { contact: CONTATO_SOCIAL }, anotarEspera } as never,
+      { channel_session_id: SESSAO_SOCIAL, template: "oi" },
+    );
+    expect(anotarEspera).toHaveBeenCalledWith(expect.objectContaining({ reason: "daily_limit" }));
+  });
+});
+
+describe("the taken slot of a send that did not leave", () => {
+  it("is given back when the handler throws", async () => {
+    const { checkDailyLimit } = await import("@/lib/automation/throttle");
+    vi.mocked(checkDailyLimit).mockResolvedValueOnce({ allowed: true, reservaId: "slot-1" });
+    sendMessageHandler.mockRejectedValueOnce(new Error("channel down"));
+    const { admin } = bancoFalso({ provider: CHANNEL_PROVIDER_SOCIAL });
+    const r = await executar(admin, CONTATO_SOCIAL);
+    expect(r.status).toBe("failed");
+    expect(fecharVaga).toHaveBeenCalledWith(
+      expect.anything(), ORG, SESSAO_SOCIAL, expect.objectContaining({ reservaId: "slot-1" }), false,
+    );
   });
 });

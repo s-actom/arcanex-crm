@@ -61,7 +61,7 @@ import {
   type LimitesDeConversasNovas,
 } from "@/lib/agent-engine/pacing/defaults";
 import { canalTemRiscoDeBanimento } from "@/lib/channels/capabilities";
-import { numeroJaAquecido } from "@/lib/ai/pacing-knobs";
+import { ativacaoDoNumero, numeroJaAquecido } from "@/lib/ai/pacing-knobs";
 
 /** Janela da hora: 60 min MÓVEIS. */
 export const JANELA_DA_HORA_MS = 60 * 60 * 1000;
@@ -97,6 +97,8 @@ export interface KnobsDoNumero {
 export interface CanalDaConversa {
   channelSessionId: string;
   provider: string | null;
+  /** When the channel was created: the number's age without a declared date. */
+  criadoEm?: string | null;
 }
 
 export interface DepsDoRitmoDeConversasNovas {
@@ -173,10 +175,15 @@ export async function avaliarRitmoDaConversa(
 
   const agora = deps.agora();
   const knobs = await deps.lerKnobsDaConexao(entrada.organizationId, canal.channelSessionId);
-  // Sem idade declarada a resposta é `false` (o motor é conservador): a faixa
-  // aparece mais cedo, nunca mais tarde. É a MESMA régua do teto de warm-up —
-  // ver `numeroJaAquecido`.
-  const aquecido = numeroJaAquecido(knobs, agora);
+  // Same rule as the warm-up cap: without a declared date the channel's age counts
+  // (see `numeroJaAquecido`).
+  const aquecido = numeroJaAquecido(
+    {
+      warmup_daily_caps: knobs?.warmup_daily_caps ?? null,
+      number_activated_at: ativacaoDoNumero(knobs?.number_activated_at, canal.criadoEm),
+    },
+    agora,
+  );
   const limites = limitesDeConversasNovas(aquecido, knobs);
 
   const [hora, dia] = await Promise.all([
@@ -197,18 +204,19 @@ export function depsDoRitmoDeConversasNovas(admin: SupabaseClient): DepsDoRitmoD
     async lerCanalDaConversa(organizationId, conversationId) {
       const { data } = await admin
         .from("conversations")
-        .select("channel_session_id, channel_sessions:channel_session_id(provider)")
+        .select("channel_session_id, channel_sessions:channel_session_id(provider, created_at)")
         .eq("organization_id", organizationId)
         .eq("id", conversationId)
         .maybeSingle();
       const linha = data as {
         channel_session_id: string | null;
-        channel_sessions: { provider: string | null } | null;
+        channel_sessions: { provider: string | null; created_at?: string | null } | null;
       } | null;
       if (!linha?.channel_session_id) return null;
       return {
         channelSessionId: linha.channel_session_id,
         provider: linha.channel_sessions?.provider ?? null,
+        criadoEm: linha.channel_sessions?.created_at ?? null,
       };
     },
     async lerKnobsDaConexao(organizationId, channelSessionId) {

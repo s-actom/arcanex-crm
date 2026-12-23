@@ -674,3 +674,13 @@ export async function perfilDaOrganizacao(
 
   return perfil;
 }
+
+/**
+ * The country that completes imported phone numbers. Unlike `perfilDaOrganizacao`, an
+ * unreadable company is an error: guessing Brazil would write wrong numbers.
+ */
+export async function codigoDoPaisDaImportacao(supabase: SupabaseClient, orgId: string): Promise<string> {
+  const { data, error } = await supabase.from("organizations").select("country").eq("id", orgId).maybeSingle();
+  if (error) throw new Error(`country_unreadable: ${error.message}`);
+  return perfilDoPais((data as { country?: string | null } | null)?.country ?? null).codigo;
+}

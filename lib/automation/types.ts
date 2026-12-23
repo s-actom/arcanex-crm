@@ -38,6 +38,8 @@ export interface ActionCtx {
    * evento — ver `registrarAdiamento` em engine.ts.
    */
   anotarPuloPelaAgenda?: (appointmentId: string | null) => void;
+  /** Pre-check: why this wait, when it is not the executor's usual reason. */
+  anotarEspera?: (espera: { reason: string; explicacao: string }) => void;
   /** Na execução: a decisão de pular congelada na primeira avaliação do evento. */
   puloCongeladoPelaAgenda?: { appointment_id: string | null };
 }

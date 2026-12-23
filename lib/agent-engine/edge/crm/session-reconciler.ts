@@ -629,6 +629,12 @@ export async function redriveQueued(
      where m.sent_via in ('ai', 'automation', 'system') and m.status = 'queued'
        and s.status = 'WORKING'
        and c.is_blocked = false
+       -- A possible opt-out of this contact waits for a person: nothing automated meanwhile.
+       and not exists (
+         select 1 from agent_inbox_items i
+         join conversations d on d.id = i.ref_id and d.organization_id = i.organization_id
+         where i.organization_id = m.organization_id and i.ref_kind = 'opt_out_review'
+           and i.status <> 'resolved' and d.contact_id = m.contact_id)
        -- ─── Só as sessões que ESTE resgate consegue alcançar ───────────────
        --
        -- Este worker fala um transporte só, direto, e não resolve adapter: ele

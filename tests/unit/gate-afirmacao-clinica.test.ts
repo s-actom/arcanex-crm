@@ -130,7 +130,8 @@ describe("a cadeia REAL barra a afirmação clínica — e só quando armada", (
       code: "clinical_claim",
       detail: { clinical_kinds: "diagnostico,prescricao" },
     });
-    const sql = String(inserts.mock.calls[0]?.[0] ?? "");
+    // The knobs of the number are read through the pool first: look for the insert among the calls.
+    const sql = inserts.mock.calls.map((c) => String(c[0])).join("\n");
     expect(sql).toMatch(/insert into before_send_traces/);
   });
 

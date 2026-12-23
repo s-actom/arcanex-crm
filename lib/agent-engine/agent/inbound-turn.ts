@@ -276,6 +276,7 @@ import {
   pessoaNaConversa,
 } from './portoes/entrada';
 import {
+  motivoDoAvisoDeParar,
   passarQuemPediuParaParar,
   passarQuemPediuPessoa,
   type PedidosDoCliente,
@@ -2822,12 +2823,13 @@ export async function deteccoesDeterministicasDoAssistido(
       motivo: { codigo: 'suspected_optout' },
       idioma: (await fatosDaOrganizacao(pool, tenantId, log)).idioma,
     });
+    const motivo = motivoDoAvisoDeParar(inboundsPendentes);
     const aviso = avisoDaEscalacao();
     const desfecho = contextoLido
-      ? await avisarLeadDaEscalacao(pool, aviso.ids, { ...aviso.base, motivo: 'suspeita_de_opt_out' })
+      ? await avisarLeadDaEscalacao(pool, aviso.ids, { ...aviso.base, motivo })
       : await avisarLeadLendoOContato(pool, aviso.ids, {
           ...semInsumosDoContexto(aviso.base),
-          motivo: 'suspeita_de_opt_out',
+          motivo,
         });
     await performHumanHandoff(
       pool,

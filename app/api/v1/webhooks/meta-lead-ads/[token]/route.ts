@@ -97,6 +97,7 @@
  * plataforma martelar para sempre um corpo que nunca vai melhorar, e é o mesmo
  * raciocínio escrito no cabeçalho de `webhooks/meta/[token]`.
  */
+import { codigoDoPaisDaImportacao } from "@/lib/legal/perfil-do-pais";
 import { randomUUID } from "node:crypto";
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -377,6 +378,7 @@ export async function POST(req: NextRequest, { params }: RouteCtx) {
       continue;
     }
 
+    let respostas = lead.respostas;
     let completo = lead;
     if (completo.respostas.length === 0) {
       const busca = await completarRespostas(admin, fonte, lead, tokensDecifrados);
@@ -402,8 +404,22 @@ export async function POST(req: NextRequest, { params }: RouteCtx) {
         });
         continue;
       }
-      completo = leadComRespostas(lead, busca.respostas);
+      respostas = busca.respostas;
     }
+    // The phone is completed with the country of the company that owns the page.
+    // Unreadable: answer 500 so Meta delivers again, never guess a country.
+    let pais: string;
+    try {
+      pais = await codigoDoPaisDaImportacao(admin, fonte.organizationId);
+    } catch (err) {
+      logger.error("[lead-ads] país da empresa ilegível", {
+        request_id: requestId,
+        webhook_source_id: fonte.id,
+        detalhe: err instanceof Error ? err.message : String(err),
+      });
+      return fail("internal_error", "Não foi possível ler a fonte da página.", 500, { requestId });
+    }
+    completo = leadComRespostas(lead, respostas, pais);
 
     const idade = idadeDoSinal(lead.entradaEm, agora);
     if (idade.atrasada) {

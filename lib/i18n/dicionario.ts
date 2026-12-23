@@ -8703,6 +8703,9 @@ export const DICIONARIO: Traducoes = {
     es: "El contacto pidió no recibir mensajes (opt-out).",
   },
   "O contato não tem telefone cadastrado.": { es: "El contacto no tiene teléfono registrado." },
+  "O limite diário de envios deste número já foi atingido.": {
+    es: "Este número ya alcanzó su límite diario de envíos.",
+  },
   "O contato tem horário marcado na agenda — esta automação foi configurada para não enviar quando isso acontece.": {
     es: "El contacto tiene horario reservado en la agenda — esta automatización está configurada para no enviar cuando ocurre.",
   },
@@ -8773,6 +8776,9 @@ export const DICIONARIO: Traducoes = {
   },
   "Enviar esta mensagem de novo?": {
     es: "¿Enviar este mensaje de nuevo?",
+  },
+  "A conexão do WhatsApp estava parada ou por configurar e a mensagem não saiu. Religue a conexão e reenvie.": {
+    es: "La conexión de WhatsApp estaba detenida o sin configurar y el mensaje no salió. Vuelve a conectarla y envíalo de nuevo.",
   },
   "Pode ser que esta mensagem já tenha chegado. Confira no WhatsApp do cliente antes de enviar de novo.": {
     es: "Puede que este mensaje ya haya llegado. Verifica en el WhatsApp del cliente antes de enviarlo de nuevo.",
@@ -16763,6 +16769,16 @@ export const DICIONARIO: Traducoes = {
   " — escreva assim: 1.200,00": { es: " — escríbelo así: 1.200,00" },
   "telefone não reconhecido (": { es: "teléfono no reconocido (" },
   " — o negócio entrou sem contato": { es: " — el negocio entró sin contacto" },
+  "O limite diário de envios do número foi atingido": { es: "Se alcanzó el límite diario de envíos del número" },
+  "O envio pode ter saído: confira a conversa com o cliente antes de reenviar.": { es: "El envío puede haber salido: revisa la conversación con el cliente antes de reenviar." },
+  "Ficaram mais de {minutos} minutos em envio e voltaram a rascunho, com o número mantido. O envio pode ter saído: confira a conversa com o cliente antes de reenviar — nada foi reenviado sozinho.": { es: "Estuvieron más de {minutos} minutos en envío y volvieron a borrador, con el número conservado. El envío puede haber salido: revisa la conversación con el cliente antes de reenviar — nada se reenvió solo." },
+  "Há lembretes e mensagens automáticas que não saíram agora. Se o horário importa, avise o cliente por outro meio. Se o número já é usado há mais tempo do que o CRM sabe, indique a data em Conexões › Proteção de envio, no campo “Este número é usado desde”.": { es: "Hay recordatorios y mensajes automáticos que no salieron ahora. Si la hora importa, avisa al cliente por otro medio. Si el número se usa desde hace más tiempo del que sabe el CRM, indica la fecha en Conexiones › Protección de envío, en el campo “Este número se usa desde”." },
+  "o e-mail já é de outro contato: a ficha foi criada sem ele": { es: "el correo ya es de otro contacto: la ficha se creó sin él" },
+  "Possível pedido para parar de receber mensagens": { es: "Posible pedido de dejar de recibir mensajes" },
+  "Os envios automáticos e de campanha para este contato estão suspensos. Leia a conversa: bloqueie o contato ou resolva este aviso para liberar os envios.": { es: "Los envíos automáticos y de campaña para este contacto están suspendidos. Lee la conversación: bloquea el contacto o resuelve este aviso para liberar los envíos." },
+  "Envio automático suspenso: há um pedido de saída aguardando uma pessoa.": { es: "Envío automático suspendido: hay un pedido de baja esperando a una persona." },
+  "e-mail não reconhecido (": { es: "correo no reconocido (" },
+  "sem telefone nem e-mail: o contato não foi criado": { es: "sin teléfono ni correo: el contacto no se creó" },
   "Envie o arquivo como multipart/form-data.": {
     es: "Envía el archivo como multipart/form-data.",
   },
