@@ -1,3 +1,4 @@
+import { garantirLeituraDoModulo } from "@/lib/instalacao/porta-de-modulo";
 import { Storefront } from "@/lib/ui/icons";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -36,6 +37,7 @@ export default async function YampiIntegrationPage() {
   const activeOrg = user ? await resolveActiveOrg(user) : null;
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "yampi", activeOrg?.orgId))) {
+    await garantirLeituraDoModulo(activeOrg?.orgId);
     notFound();
   }
   const idioma = normalizarIdioma(user?.locale ?? null);

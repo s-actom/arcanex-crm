@@ -18,6 +18,7 @@
  * Todas: escrita de platform admin, 404 com a chave desligada, audit;
  * `organization_id` só do PATH.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { type NextRequest, type NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -65,7 +66,7 @@ async function abrir({ params }: Rota): Promise<Aberta | { resposta: NextRespons
   }
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "cobranca")) || !z.string().uuid().safeParse(tenantId).success) {
-    return { resposta: fail("not_found", "Not found", 404, { requestId }) };
+    return { resposta: await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId })) };
   }
   return { admin, ator: adminCtx.user.id, tenantId, requestId };
 }

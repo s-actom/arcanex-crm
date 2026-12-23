@@ -1,3 +1,4 @@
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { fail } from "@/lib/api/wrappers";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -29,5 +30,5 @@ export async function seAvisosDesligado(
     ? await moduloLigado(admin, "avisos", organizacaoId)
     : await moduloLigado(admin, "avisos");
   if (ligado) return null;
-  return fail("not_found", "Not found.", 404, { requestId });
+  return await recusaDeModulo(requestId, fail("not_found", "Not found.", 404, { requestId }), organizacaoId);
 }

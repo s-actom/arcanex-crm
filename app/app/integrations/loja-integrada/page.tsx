@@ -11,8 +11,8 @@
  * existe: `notFound()` antes de qualquer consulta, e a porta do menu some pelo
  * `modulo:` do catálogo de navegação.
  */
+import { telaSemModulo } from "@/lib/instalacao/porta-de-modulo";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 
 import { ConexaoForm } from "./_components/ConexaoForm";
 import { Badge } from "@/components/ui/badge";
@@ -45,7 +45,7 @@ async function loadIntegration(orgId: string): Promise<IntegracaoRow | null> {
 
 export default async function LojaIntegradaIntegrationPage() {
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "loja_integrada"))) notFound();
+  if (!(await moduloLigado(admin, "loja_integrada"))) await telaSemModulo();
 
   const user = await loadAuthUser();
   const activeOrg = user ? await resolveActiveOrg(user) : null;

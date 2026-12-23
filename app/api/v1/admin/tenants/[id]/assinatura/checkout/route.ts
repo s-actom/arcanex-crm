@@ -6,6 +6,7 @@
  * antigo da empresa — nunca o do dono, que ficaria gravado no cliente do provedor.
  * Fatura já aberta no provedor não é recusa aqui: o dono quer o link, e é ele.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -54,7 +55,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "cobranca")) || !z.string().uuid().safeParse(tenantId).success) {
-    return fail("not_found", "Not found", 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }));
   }
   const chave = chaveDaRequisicao(req);
   if (chave !== null && !z.string().uuid().safeParse(chave).success) {

@@ -17,6 +17,7 @@
  * 6. Módulo opcional `mcp_por_agente` desligado (doc 252) recusa tudo, depois
  *    do papel: a tela some, e a action não fala com terceiro nenhum.
  */
+import { garantirLeituraDoModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import { revalidatePath } from "next/cache";
@@ -93,7 +94,10 @@ async function exigirAdminDoAgente(agentId: string, escrita: boolean) {
   // cadastrado vale aqui como vale na chave da IA e nas settings.
   if (await mfaEmDivida()) return { ok: false as const, error: "mfa_required" as const };
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "mcp_por_agente"))) return { ok: false as const, error: "modulo_desligado" as const };
+  if (!(await moduloLigado(admin, "mcp_por_agente"))) {
+    await garantirLeituraDoModulo();
+    return { ok: false as const, error: "modulo_desligado" as const };
+  }
   if (!UUID.test(agentId)) return { ok: false as const, error: "validation_failed" as const };
   const { data: agente } = await admin
     .from("ai_agents")

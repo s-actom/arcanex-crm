@@ -16,6 +16,7 @@
  * `agenda/tipos`, e a razão é igual: o passado não se reescreve porque alguém
  * parou de usar uma forma de pagamento.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
@@ -62,7 +63,7 @@ async function entidade(ctx: Ctx, requestId: string, organizacaoId: string) {
   ) {
     return {
       ok: false as const,
-      response: fail("not_found", "Catálogo desconhecido.", 404, { requestId }),
+      response: await recusaDeModulo(requestId, fail("not_found", "Catálogo desconhecido.", 404, { requestId }), organizacaoId),
     };
   }
   return { ok: true as const, tipo, tabela: ENTIDADES_DO_CATALOGO[tipo] };

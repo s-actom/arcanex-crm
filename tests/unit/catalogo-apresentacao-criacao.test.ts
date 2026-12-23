@@ -7,6 +7,8 @@ import { pedidoComTamanho } from "@/tests/helpers/pedido-com-tamanho";
 const mocks = vi.hoisted(() => ({
   cliente: vi.fn(), upload: vi.fn(), remover: vi.fn(), assinar: vi.fn(), audit: vi.fn(), ligada: vi.fn(), transcodificar: vi.fn(),
 }));
+// The doubles here have no module tables; an unreadable switch is pinned elsewhere (OUT-05).
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn(async () => ({
   ok: true, org: { orgId: "a0647000-0000-4000-8000-000000000001", role: "manager" },
   user: { id: "a0647000-1111-4000-8000-000000000001", idioma: "pt-BR" },

@@ -14,6 +14,7 @@
  * role filtra `organization_id`; `id` de hotel de outra empresa é o mesmo 404
  * de um id que não existe.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -54,7 +55,7 @@ export async function abrirPorta(papel: Role): Promise<Porta> {
   const t = (texto: string) => traduzir(texto, idioma);
   const admin = createAdminClient();
   if (!(await hotelariaLigada(admin, authz.org.orgId))) {
-    return { ok: false, response: fail("not_found", t("Hotelaria não está ligada nesta empresa."), 404, { requestId }) };
+    return { ok: false, response: await recusaDeModulo(requestId, fail("not_found", t("Hotelaria não está ligada nesta empresa."), 404, { requestId }), authz.org.orgId) };
   }
   return { ok: true, requestId, orgId: authz.org.orgId, userId: authz.user.id, idioma, t, admin };
 }

@@ -10,6 +10,7 @@
  *   Um `update({ settings: { hotelaria } })` apagaria `branding`, `crm` e o resto.
  * - Desligar esconde tudo e não apaga nada (hotéis, reservas e regras ficam).
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
@@ -44,7 +45,7 @@ export async function PATCH(req: NextRequest): Promise<Response> {
 
   const admin = createAdminClient();
   if (ativa && !(await moduloLigado(admin, "hotelaria", orgId))) {
-    return fail("not_found", t("O módulo de hotelaria não está instalado neste servidor."), 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", t("O módulo de hotelaria não está instalado neste servidor."), 404, { requestId }), orgId);
   }
 
   const { data: atual, error: erroDeLeitura } = await admin

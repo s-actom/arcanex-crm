@@ -2,6 +2,8 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ autorizado: true, ligada: true, rodada: vi.fn(), audit: vi.fn() }));
+// The doubles here have no module tables; an unreadable switch is pinned elsewhere (OUT-05).
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/auth/cron-auth", () => ({ autorizaCron: () => h.autorizado }));
 vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: async () => h.ligada }));
 vi.mock("@/lib/cobranca/rodada", () => ({ rodadaDaCobranca: h.rodada }));

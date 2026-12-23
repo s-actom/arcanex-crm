@@ -13,6 +13,7 @@
  *     `proposta_travada`, migration 0401);
  *   - não reenvia nada — mesma doutrina do `recover-stuck-messages`.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
@@ -183,7 +184,7 @@ async function handle(req: NextRequest): Promise<Response> {
   // com "nada estava preso". Fica DEPOIS do portão do piso ocioso de propósito:
   // instalação ociosa sai antes de pagar a leitura do módulo (é o passo novo
   // declarado em PASSOS_DEPOIS_DO_PORTAO).
-  if (!(await moduloLigado(admin, "propostas"))) return ok({ pulado: "modulo_desligado" }, { requestId });
+  if (!(await moduloLigado(admin, "propostas"))) return await recusaDeModulo(requestId, ok({ pulado: "modulo_desligado" }, { requestId }));
 
   let result: RecuperarResult;
   try {

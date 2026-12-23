@@ -1,4 +1,5 @@
-import { notFound, redirect } from "next/navigation";
+import { telaSemModulo } from "@/lib/instalacao/porta-de-modulo";
+import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
@@ -19,7 +20,7 @@ export default async function Page() {
   const user = await requireAuth();
   const org = await resolveActiveOrg(user);
   if (!org) redirect("/app");
-  if (!(await moduloLigado(createAdminClient(), "lista_de_espera"))) notFound();
+  if (!(await moduloLigado(createAdminClient(), "lista_de_espera"))) await telaSemModulo();
 
   const t = (texto: string) => traduzir(texto, user.idioma);
 

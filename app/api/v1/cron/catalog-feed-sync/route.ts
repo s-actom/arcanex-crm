@@ -59,6 +59,7 @@
  * horas é recuperável — 96 buscas por dia no site da revenda seriam abuso sem
  * ganho.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
@@ -357,7 +358,7 @@ async function handler(req: NextRequest): Promise<Response> {
   try {
     const admin = createAdminClient();
     const fontes = await sincronizarFontes(admin);
-    if (fontes === null) return ok({ pulado: "modulo_desligado" }, { requestId });
+    if (fontes === null) return await recusaDeModulo(requestId, ok({ pulado: "modulo_desligado" }, { requestId }));
     const total = fontes.reduce(
       (soma, fonte) => ({
         criados: soma.criados + fonte.criados,

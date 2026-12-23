@@ -18,6 +18,7 @@
  *  7. Responde 200 rápido para a Yampi não desativar o webhook.
  */
 
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { createHash } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
 import { fail, ok } from "@/lib/api/wrappers";
@@ -58,7 +59,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
 
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "yampi"))) {
-    return fail("not_found", "yampi_module_disabled", 404);
+    return await recusaDeModulo(undefined, fail("not_found", "yampi_module_disabled", 404));
   }
 
   const rawBody = await req.text();
@@ -91,7 +92,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   }
 
   if (!(await moduloLigado(admin, "yampi", integration.organization_id))) {
-    return fail("not_found", "yampi_module_disabled", 404);
+    return await recusaDeModulo(undefined, fail("not_found", "yampi_module_disabled", 404));
   }
 
   const secret = await decryptWebhookSecret(admin, integration.webhook_secret_encrypted as string);

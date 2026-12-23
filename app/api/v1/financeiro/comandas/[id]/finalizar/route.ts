@@ -14,6 +14,7 @@
  * ⚠️ Ela exige `auth.uid()` e papel `agent`. Chamar com o client admin levanta
  * `comanda_forbidden` — o client de sessão aqui não é preferência de estilo.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -77,7 +78,7 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   // #5178 — módulo da EMPRESA por cima do teto da instalação: empresa ligada
   // na instalação e desligada aqui dá 404, a MESMA resposta do módulo ausente.
   if (!(await moduloDaEmpresaLigado(admin, authz.org.orgId, "comandas"))) {
-    return fail("not_found", "Not found", 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }), authz.org.orgId);
   }
 
   const lido = finalizarSchema.safeParse(await req.json().catch(() => ({})));

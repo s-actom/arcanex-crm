@@ -9,6 +9,7 @@
  * a do sinal acontecem dentro de `fn_catalogo_servicos_salvar`, com a família
  * travada — uma edição do sinal e outra do preço de uma variação passam em fila.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
@@ -53,7 +54,7 @@ interface Contexto {
  */
 async function seModuloDesligado(requestId: string, organizacaoId: string): Promise<Response | null> {
   if (await moduloDaEmpresaLigado(createAdminClient(), organizacaoId, "servicos")) return null;
-  return fail("not_found", "Not found.", 404, { requestId });
+  return await recusaDeModulo(requestId, fail("not_found", "Not found.", 404, { requestId }), organizacaoId);
 }
 
 /** O serviço montado que contém `id` — como principal ou como variação. */

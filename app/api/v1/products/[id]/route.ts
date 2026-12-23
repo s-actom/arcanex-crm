@@ -1,3 +1,4 @@
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 /**
  * PATCH  /api/v1/products/:id — muda o que veio, não encosta no resto.
@@ -68,7 +69,7 @@ export async function PATCH(
     campos.capacidade &&
     !(await capacidadesDaOrganizacao(supabase, authz.organizationId)).includes("capacidade_do_produto")
   ) {
-    return fail("validation_failed", t("A capacidade do produto está desligada nesta empresa."), 422, { requestId });
+    return await recusaDeModulo(requestId, fail("validation_failed", t("A capacidade do produto está desligada nesta empresa."), 422, { requestId }), authz.organizationId);
   }
 
   // A porta do módulo de serviços (doc 212): este item pode ser serviço ou

@@ -1,5 +1,6 @@
 "use server";
 
+import { garantirLeituraDoModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { audit } from "@/lib/audit";
@@ -49,6 +50,7 @@ export async function saveYampiIntegration(input: {
 
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "yampi", activeOrg.orgId))) {
+    await garantirLeituraDoModulo(activeOrg.orgId);
     return { ok: false, error: "forbidden" };
   }
   const encryptedSecret = await encryptWebhookSecret(admin, secret);
@@ -147,6 +149,7 @@ export async function disconnectYampi(): Promise<DisconnectYampiResult> {
 
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "yampi", activeOrg.orgId))) {
+    await garantirLeituraDoModulo(activeOrg.orgId);
     return { ok: false, error: "forbidden" };
   }
   const { data: existing, error: lookupErr } = await admin

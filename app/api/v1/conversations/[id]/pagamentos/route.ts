@@ -24,6 +24,7 @@
  * `conversations_select` que aplica o escopo de visibilidade do atendimento, e
  * conversa que quem pede não enxerga responde 404, igual a id de outra empresa.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -79,7 +80,7 @@ export async function POST(req: NextRequest, ctx: Contexto) {
 
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "link_de_pagamento"))) {
-    return fail("not_found", "Not found", 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }));
   }
 
   const corpo = corpoSchema.safeParse(await req.json().catch(() => ({})));

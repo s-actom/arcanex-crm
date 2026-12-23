@@ -13,6 +13,8 @@ import { GET, POST } from "./route";
  * (exigência com unidades) segue como sempre, com o módulo ligado ou não.
  */
 
+// The doubles here have no module tables; an unreadable switch is pinned elsewhere (OUT-05).
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/auth/require-role", () => ({
   requireRole: vi.fn(async () => ({ ok: true, response: null, org: { orgId: "org-1" }, user: { idioma: "pt-BR" } as never })),
 }));

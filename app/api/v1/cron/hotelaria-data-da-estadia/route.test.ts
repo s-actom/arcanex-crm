@@ -10,6 +10,8 @@ const estado = vi.hoisted(() => ({
   auditou: vi.fn(),
 }));
 
+// The doubles here have no module tables; an unreadable switch is pinned elsewhere (OUT-05).
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => estado.banco.cliente }));
 vi.mock("@/lib/auth/cron-auth", () => ({ autorizaCron: () => true }));
 vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: async () => estado.instalado }));

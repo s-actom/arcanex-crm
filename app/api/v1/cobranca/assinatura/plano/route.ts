@@ -4,6 +4,7 @@
  * vale na hora; upgrade pago exige confirmação do proporcional; downgrade vale
  * na próxima renovação — e a tela diz a data.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -29,7 +30,7 @@ export async function POST(req: NextRequest) {
   const authz = await requireRole("admin", { requestId, resource: "cobranca_assinaturas", permiteOrgSuspensa: true });
   if (!authz.ok) return authz.response;
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "cobranca"))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await moduloLigado(admin, "cobranca"))) return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }));
   const corpo = corpoSchema.safeParse(await req.json().catch(() => null));
   if (!corpo.success) return fail("validation_failed", "Escolha um plano.", 400, { requestId, details: corpo.error.flatten() });
 

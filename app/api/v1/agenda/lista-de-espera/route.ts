@@ -9,6 +9,7 @@
  * a tabela não aceita escrita de sessão: a organização vem do cookie validado, e
  * contato, tipo e profissional são conferidos contra ela antes de gravar.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import { type NextRequest } from "next/server";
@@ -42,7 +43,7 @@ const inscreverSchema = z.strictObject({
 
 async function seModuloDesligado(requestId: string): Promise<Response | null> {
   if (await moduloLigado(createAdminClient(), "lista_de_espera")) return null;
-  return fail("not_found", "Not found.", 404, { requestId });
+  return await recusaDeModulo(requestId, fail("not_found", "Not found.", 404, { requestId }));
 }
 
 export async function GET(): Promise<Response> {

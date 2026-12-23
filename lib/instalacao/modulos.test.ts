@@ -121,7 +121,9 @@ describe("abrirAcesso com o módulo desligado", () => {
     // As TRÊS consultas de `modulosLigados` com organização (#3868: flag da instalação,
     // módulo de tabela e a linha da EMPRESA) — e mais nenhuma: a tabela de conexões nem
     // é tocada quando o módulo já está desligado.
-    expect(from).toHaveBeenCalledTimes(3);
+    // Five: a refusal reads the two installation sources again, to tell "off" from
+    // "could not read" (OUT-05).
+    expect(from).toHaveBeenCalledTimes(5);
     expect(from).toHaveBeenCalledWith("platform_config");
     expect(from).toHaveBeenCalledWith("modulos_instalados");
     expect(from).toHaveBeenCalledWith("organization_modules");

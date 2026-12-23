@@ -16,6 +16,7 @@
  * entrou é decisão de quem responde pelo caixa, não de quem opera o balcão — e
  * quem impõe isso é a própria função, no banco.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -68,7 +69,7 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   // #5178 — módulo da EMPRESA por cima do teto da instalação: empresa ligada
   // na instalação e desligada aqui dá 404, a MESMA resposta do módulo ausente.
   if (!(await moduloDaEmpresaLigado(admin, authz.org.orgId, "comandas"))) {
-    return fail("not_found", "Not found", 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }), authz.org.orgId);
   }
 
   const lido = estornarSchema.safeParse(await req.json().catch(() => ({})));

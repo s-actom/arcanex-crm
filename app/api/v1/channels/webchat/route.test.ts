@@ -80,6 +80,8 @@ const h = vi.hoisted(() => {
   return { estado, admin: { from: consulta } };
 });
 
+// The doubles here have no module tables; an unreadable switch is pinned elsewhere (OUT-05).
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/env", () => ({
   env: {
     get NEXT_PUBLIC_APP_URL() {

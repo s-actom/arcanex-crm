@@ -12,6 +12,7 @@ import type { NextResponse } from "next/server";
 
 import { fail, type ApiError } from "@/lib/api/wrappers";
 import { estadoDoModulo } from "@/lib/instalacao/modulos";
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -27,13 +28,8 @@ export async function seHonorariosIndisponiveis(
   const admin = createAdminClient();
   if (await moduloDaEmpresaLigado(admin, organizationId, "honorarios")) return null;
   // Only a refusal pays for these reads; they tell the three reasons apart.
-  const state = await estadoDoModulo(admin, "honorarios");
-  if (state === "desligado") {
+  if ((await estadoDoModulo(admin, "honorarios")) === "desligado") {
     return fail("module_not_installed", MODULO_NAO_INSTALADO, 409, { requestId });
   }
-  const { error } = await admin.from("organizations").select("id").eq("id", organizationId).maybeSingle();
-  if (state === "erro" || error) {
-    return fail("service_unavailable", "Serviço indisponível. Tente de novo em instantes.", 503, { requestId });
-  }
-  return fail("not_found", "Not found.", 404, { requestId });
+  return await recusaDeModulo(requestId, fail("not_found", "Not found.", 404, { requestId }), organizationId);
 }

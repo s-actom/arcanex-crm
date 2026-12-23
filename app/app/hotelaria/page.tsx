@@ -1,5 +1,6 @@
+import { telaSemModulo } from "@/lib/instalacao/porta-de-modulo";
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
@@ -27,7 +28,7 @@ export default async function PainelDaHotelariaPage() {
   if (!org) redirect("/app");
   if (ROLE_RANK[org.role] < ROLE_RANK.agent) redirect("/403");
   const admin = createAdminClient();
-  if (!(await hotelariaLigada(admin, org.orgId))) notFound();
+  if (!(await hotelariaLigada(admin, org.orgId))) await telaSemModulo(org.orgId);
 
   let painel: PainelDoDia | null = null;
   try {
