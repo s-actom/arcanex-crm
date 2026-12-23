@@ -98,7 +98,7 @@ export async function POST(req: NextRequest) {
       acceptLanguage: req.headers.get("accept-language"),
     });
   delete region.locale;
-  const { data, error } = await auth.db.rpc("fn_agencia_criar_cliente", {
+  const { data, error } = await auth.db.rpc("fn_agencia_criar_cliente_regiao", {
     p_agencia: auth.org.orgId,
     p_chave: key.data,
     p_nome: input.data.display_name,

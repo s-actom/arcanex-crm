@@ -52,6 +52,10 @@ export const FUSOS_OFERECIDOS: { codigo: string; rotulo: string }[] = [
   // Mesmo motivo, em Portugal: sem Lisboa, quem opera lá ficava entre um fuso
   // do Brasil e UTC — e UTC erra uma hora no verão europeu.
   { codigo: "Europe/Lisbon", rotulo: "Lisboa (Portugal)" },
+  { codigo: "Atlantic/Madeira", rotulo: "Madeira (Portugal)" },
+  { codigo: "Atlantic/Azores", rotulo: "Açores (Portugal)" },
+  { codigo: "Europe/Paris", rotulo: "Paris (França)" },
+  { codigo: "Europe/London", rotulo: "Londres (Reino Unido)" },
   // O onboarding já oferecia estes (`FUSOS_DO_ONBOARDING`, abaixo) e esta lista
   // não: quem escolhia Madri no primeiro acesso abria Configurações e via o
   // <select> no padrão, porque `fusoOferecidoOuPadrao` cai em São Paulo para
@@ -99,6 +103,11 @@ export const FUSOS_DO_ONBOARDING: { id: string; cidade: string }[] = [
   { id: "America/Guayaquil", cidade: "Quito e Guayaquil" },
   { id: "America/Mexico_City", cidade: "Cidade do México" },
   { id: "Europe/Lisbon", cidade: "Lisboa" },
+  { id: "Atlantic/Madeira", cidade: "Madeira" },
+  { id: "Atlantic/Azores", cidade: "Açores" },
+  { id: "Europe/Paris", cidade: "Paris" },
+  { id: "Europe/London", cidade: "Londres" },
+  { id: "Africa/Luanda", cidade: "Luanda" },
   { id: "Europe/Madrid", cidade: "Madri" },
   { id: "Europe/Rome", cidade: "Roma" },
   { id: "America/New_York", cidade: "Nova York" },
@@ -167,17 +176,23 @@ export function fusoUtilizavel(...candidatos: (string | null | undefined)[]): st
 }
 
 /**
- * O fuso INICIAL de um formulário que só oferece `FUSOS_OFERECIDOS` (um
- * <select>): o da organização, se estiver entre as opções; senão `FUSO_PADRAO`.
- *
- * `fusoUtilizavel` responde "o runtime aceita?", e isso não basta aqui: um fuso
- * válido que não está na lista (`America/Chihuahua`) não teria <option> no
- * <select>, e a tela mostraria outro fuso enquanto o estado guarda esse. Fora da
- * lista, cai no padrão — o mesmo que o formulário sempre sugeriu.
+ * As opções de um <select> de fuso: as oferecidas e, se for outro fuso válido, o
+ * atual. Sem a opção, o campo ficaria vazio ou mostraria outro lugar.
+ */
+export function fusosComAtual(atual: string | null | undefined): { codigo: string; rotulo: string }[] {
+  const tz = atual?.trim() ?? "";
+  if (tz === "" || !fusoValido(tz) || FUSOS_OFERECIDOS.some((f) => f.codigo === tz)) return FUSOS_OFERECIDOS;
+  return [...FUSOS_OFERECIDOS, { codigo: tz, rotulo: tz }];
+}
+
+/**
+ * O fuso INICIAL de um formulário de fuso (um <select> com `fusosComAtual`): o da
+ * organização, se o runtime o aceitar; senão `FUSO_PADRAO`. Uma empresa fora da
+ * lista não passa a ver São Paulo.
  */
 export function fusoOferecidoOuPadrao(tz: string | null | undefined): string {
   const candidato = tz?.trim() ?? "";
-  return FUSOS_OFERECIDOS.some((f) => f.codigo === candidato) ? candidato : FUSO_PADRAO;
+  return candidato !== "" && fusoValido(candidato) ? candidato : FUSO_PADRAO;
 }
 
 /**

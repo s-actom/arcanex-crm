@@ -145,11 +145,11 @@ describe("POST /api/v1/admin/tenants — language of the new organization", () =
     for (const key of ["timezone", "currency", "country"]) expect(pRequest()).not.toHaveProperty(key);
   });
 
-  it("a browser time zone the settings screen cannot show is ignored, not refused", async () => {
+  it("a browser time zone outside the offered list is stored, never replaced", async () => {
     admin("pt-PT");
-    const res = await POST(pedido({ browser_timezone: "Europe/Paris" }, { "Accept-Language": "pt" }));
+    const res = await POST(pedido({ browser_timezone: "Europe/Berlin" }, { "Accept-Language": "pt" }));
     expect(res.status).toBe(201);
-    expect(pRequest()).not.toHaveProperty("timezone");
+    expect(pRequest()).toMatchObject({ timezone: "Europe/Berlin", currency: "EUR" });
   });
 
   it("a time zone chosen by hand wins over the browser and drives currency and country", async () => {
@@ -160,6 +160,21 @@ describe("POST /api/v1/admin/tenants — language of the new organization", () =
     await POST(pedido({ timezone: "Europe/Lisbon" }, { "Accept-Language": "en-US" }));
     expect(pRequest()).toMatchObject({ timezone: "Europe/Lisbon", currency: "EUR", country: "PT" });
   });
+
+  it("the hint never goes ahead of the zone chosen by hand", async () => {
+    admin("pt-PT");
+    await POST(pedido({ timezone: "America/Mexico_City", browser_timezone: "Europe/Lisbon" }));
+    expect(pRequest()).toMatchObject({ timezone: "America/Mexico_City", currency: "MXN" });
+  });
+
+  it.each([null, 3, ["Europe/Lisbon"], { z: 1 }, true, "x".repeat(65)])(
+    "an invalid hint is ignored, never refused: %j",
+    async (browser_timezone) => {
+      admin("pt-PT");
+      const res = await POST(pedido({ browser_timezone }));
+      expect(res.status).toBe(201);
+    },
+  );
 
   it("refuses a time zone, currency or country the settings screen cannot show", async () => {
     admin("pt-PT");

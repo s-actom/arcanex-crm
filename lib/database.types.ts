@@ -12635,6 +12635,7 @@ export type Database = {
           onboarding_state: NonNullable<Json>;
           privacy_policy_url: string | null;
           redacted_at: string | null;
+          region_undecided: boolean;
           settings: NonNullable<Json>;
           slug: string;
           status: string;
@@ -12672,6 +12673,7 @@ export type Database = {
           onboarding_state?: NonNullable<Json>;
           privacy_policy_url?: string | null;
           redacted_at?: string | null;
+          region_undecided?: boolean;
           settings?: NonNullable<Json>;
           slug: string;
           status?: string;
@@ -12708,6 +12710,7 @@ export type Database = {
           onboarding_state?: NonNullable<Json>;
           privacy_policy_url?: string | null;
           redacted_at?: string | null;
+          region_undecided?: boolean;
           settings?: NonNullable<Json>;
           slug?: string;
           status?: string;
@@ -16194,6 +16197,10 @@ export type Database = {
         Returns: boolean;
       };
       fn_agencia_criar_cliente: {
+        Args: { p_agencia: string; p_chave: string; p_nome: string; p_slug: string };
+        Returns: Json;
+      };
+      fn_agencia_criar_cliente_regiao: {
         Args: { p_agencia: string; p_chave: string; p_nome: string; p_slug: string; p_regiao?: Json };
         Returns: Json;
       };

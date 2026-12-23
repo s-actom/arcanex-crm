@@ -20,25 +20,35 @@ import {
 import { FUSO_PADRAO, FUSOS_DO_ONBOARDING } from "@/lib/tempo/fusos";
 import { fusoDoNavegador } from "@/lib/tempo/fuso-do-navegador";
 
-export function WelcomeForm({ defaultOrgName, orgId }: { defaultOrgName: string; orgId: string }) {
+export function WelcomeForm({
+  defaultOrgName,
+  orgId,
+  timezone: companyTimezone = FUSO_PADRAO,
+  regionUndecided = true,
+}: {
+  defaultOrgName: string;
+  orgId: string;
+  /** `organizations.timezone`: what this step shows and writes back. */
+  timezone?: string;
+  /** Nobody has chosen the company's region: the browser may replace the factory value. */
+  regionUndecided?: boolean;
+}) {
   const t = useT();
   const [displayName, setDisplayName] = useState(defaultOrgName);
   const [oQueFaz, setOQueFaz] = useState("");
-  const [timezone, setTimezone] = useState(FUSO_PADRAO);
+  const [timezone, setTimezone] = useState(companyTimezone);
 
-  // O fuso do NAVEGADOR (se for um oferecido) vem marcado no lugar de São
-  // Paulo: é o mesmo com que a empresa nasceu (`lib/auth/perfil-da-empresa-nova.ts`),
-  // e este passo regrava o fuso da empresa com o que estiver marcado. Num
-  // efeito, e não no estado inicial, porque o servidor não sabe o fuso do
-  // navegador — e a hidratação divergiria.
+  // The company's zone, except while it is still the factory São Paulo that nobody chose: then
+  // the browser's. In an effect because the server does not know the browser's zone.
   useEffect(() => {
     const doNavegador = fusoDoNavegador();
-    // Uma leitura só, depois da hidratação, de um valor que só o navegador
-    // tem: não há prop nem estado anterior de onde derivar no render.
+    // Read once, after hydration, of a value only the browser has.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (doNavegador && FUSOS_DO_ONBOARDING.some((f) => f.id === doNavegador))
-      setTimezone(doNavegador);
-  }, []);
+    if (regionUndecided && companyTimezone === FUSO_PADRAO && doNavegador) setTimezone(doNavegador);
+  }, [companyTimezone, regionUndecided]);
+  const options = FUSOS_DO_ONBOARDING.some((f) => f.id === timezone)
+    ? FUSOS_DO_ONBOARDING
+    : [...FUSOS_DO_ONBOARDING, { id: timezone, cidade: timezone }];
   const [accepted, setAccepted] = useState(false);
   const [pending, startTransition] = useTransition();
 
@@ -115,7 +125,7 @@ export function WelcomeForm({ defaultOrgName, orgId }: { defaultOrgName: string;
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {FUSOS_DO_ONBOARDING.map((f) => (
+              {options.map((f) => (
                 <SelectItem key={f.id} value={f.id}>
                   {t(f.cidade)}
                 </SelectItem>

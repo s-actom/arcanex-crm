@@ -32,6 +32,7 @@ const create = async (extra: Record<string, unknown>, headers: Record<string, st
     }),
   );
   expect(res.status).toBe(201);
+  expect(h.rpc.mock.calls.at(-1)![0]).toBe("fn_agencia_criar_cliente_regiao");
   return h.rpc.mock.calls.at(-1)![1].p_regiao;
 };
 
@@ -48,6 +49,10 @@ describe("POST /api/v1/agencia/clientes — region of the client", () => {
       currency: "EUR",
       country: "PT",
     });
+  });
+
+  it.each([null, 3, ["Europe/Lisbon"], true, "x".repeat(65)])("an invalid hint is ignored: %j", async (bad) => {
+    expect(await create({ browser_timezone: bad })).toEqual({});
   });
 
   it("changes nothing for a pt-BR agency", async () => {

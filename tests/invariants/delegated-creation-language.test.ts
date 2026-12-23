@@ -118,6 +118,38 @@ describe("organization created by the platform admin", () => {
   });
 });
 
+describe("a region nobody has chosen yet", () => {
+  const insert = `begin; insert into public.organizations (slug, display_name, legal_name)
+    values ('probe-region', 'P', 'P');`;
+  const flag = "select region_undecided from public.organizations where slug = 'probe-region'; rollback;";
+
+  it("is how a new company starts", () => {
+    expect(lastRow(sql(`${insert} ${flag}`))).toBe("t");
+  });
+
+  it.each(["timezone = 'America/Sao_Paulo'", "currency = 'EUR'", "country = 'PT'"])(
+    "ends on any write of %s, even of the same value",
+    (assignment) => {
+      const write = `update public.organizations set ${assignment} where slug = 'probe-region';`;
+      expect(lastRow(sql(`${insert} ${write} ${flag}`))).toBe("f");
+    },
+  );
+
+  it("survives unrelated writes", () => {
+    const write = "update public.organizations set display_name = 'Q' where slug = 'probe-region';";
+    expect(lastRow(sql(`${insert} ${write} ${flag}`))).toBe("t");
+  });
+
+  it.each([
+    [{}, "t"],
+    [{ timezone: "America/Sao_Paulo" }, "f"],
+  ])("after admin creation with region %j", (region, expected) => {
+    const script = asAdmin + create("pt-PT").replace(`"locale":"pt-PT"`, JSON.stringify({ locale: "pt-PT", ...region }).slice(1, -1));
+    const out = sql(`${script} select region_undecided from public.organizations where slug = 'probe-9828'; rollback;`);
+    expect(lastRow(out)).toBe(expected);
+  });
+});
+
 describe("organization created by an agency", () => {
   const byAgency = (region?: Record<string, string>) => `
       begin;
@@ -129,7 +161,7 @@ describe("organization created by an agency", () => {
         on conflict (organization_id) do update set habilitada = true, limite_clientes = 10;
       insert into auth.sessions (id, user_id) values ('${SESSION}', '${GOV_ADMIN}') on conflict (id) do nothing;
       select set_config('request.jwt.claims', '{"sub":"${GOV_ADMIN}","session_id":"${SESSION}","aal":"aal2"}', true);
-      select public.fn_agencia_criar_cliente('${GOV_ORG}', '${KEY}', 'Probe', 'probe-9828'${
+      select public.fn_agencia_criar_cliente_regiao('${GOV_ORG}', '${KEY}', 'Probe', 'probe-9828'${
         region ? `, '${JSON.stringify(region)}'::jsonb` : ""
       });`;
   const REGION = "select timezone || '|' || currency || '|' || coalesce(country, '-') from public.organizations";
@@ -146,6 +178,15 @@ describe("organization created by an agency", () => {
       rollback;`).replace(/\nROLLBACK$/, "").split("\n");
     expect(out.at(-2)).toBe("Europe/Lisbon|EUR|PT");
     expect(out.at(-1)).not.toBe("Europe/Lisbon|EUR|PT");
+  });
+
+  it("keeps the four-argument call of an older app, and only that signature", () => {
+    const old = byAgency().replace("fn_agencia_criar_cliente_regiao", "fn_agencia_criar_cliente");
+    expect(born(old).split("|")[1]).toBeTruthy();
+    expect(
+      sql(`select string_agg(proname || ':' || pronargs, ',' order by proname) from pg_proc
+        where proname like 'fn\\_agencia\\_criar\\_cliente%';`),
+    ).toBe("fn_agencia_criar_cliente:4,fn_agencia_criar_cliente_regiao:5");
   });
 
   it("refuses a region the product does not serve", () => {

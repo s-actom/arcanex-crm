@@ -9,7 +9,9 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { audit } from "@/lib/audit";
+import { regiaoDoFuso } from "@/lib/auth/perfil-da-empresa-nova";
 import { welcomeSchema } from "@/lib/schemas/onboarding";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { requireOnboardingCtx, patchOnboardingState, OnboardingError } from "./_shared";
 
 export type AcceptWelcomeResult =
@@ -61,6 +63,32 @@ export async function acceptWelcome(formData: FormData): Promise<AcceptWelcomeRe
     throw err;
   }
 
+  // A company nobody has configured was born with the factory BRL: the zone the person confirms
+  // here is the first thing that says where it is. Never one that chose, existed or has deals.
+  const admin = createAdminClient();
+  const company = await admin
+    .from("organizations")
+    .select("currency, country, region_undecided")
+    .eq("id", ctx.orgId)
+    .single();
+  let untouched =
+    company.data?.region_undecided === true &&
+    company.data.currency === "BRL" &&
+    company.data.country === null;
+  if (untouched) {
+    const deals = await admin
+      .from("crm_leads")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", ctx.orgId);
+    untouched = deals.count === 0;
+  }
+  const region = untouched ? regiaoDoFuso(input.timezone) : {};
+  // Brazil is already the factory value: nothing to write.
+  if (region.currency === "BRL") {
+    delete region.currency;
+    delete region.country;
+  }
+
   try {
     await patchOnboardingState(
       ctx.orgId,
@@ -72,7 +100,7 @@ export async function acceptWelcome(formData: FormData): Promise<AcceptWelcomeRe
           ...(input.o_que_faz ? { o_que_faz: input.o_que_faz } : {}),
         },
       },
-      { display_name: input.display_name, timezone: input.timezone },
+      { display_name: input.display_name, timezone: input.timezone, ...region },
       { soNoWizard: true },
     );
   } catch (err) {

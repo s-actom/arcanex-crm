@@ -21,6 +21,13 @@ export default async function WelcomePage() {
 
   const supabase = await createClient();
   const retrato = await lerRetratoDaInstalacao({ supabase, orgId: activeOrg.orgId });
+  const { data: company, error } = await supabase
+    .from("organizations")
+    .select("timezone, region_undecided")
+    .eq("id", activeOrg.orgId)
+    .single();
+  // Guessing here would write São Paulo over the company's zone on submit.
+  if (error) throw new Error(`organizacao_ilegivel: ${error.message}`);
 
   return (
     <div className="space-y-6">
@@ -41,7 +48,10 @@ export default async function WelcomePage() {
         pessoa ter de apagá-lo antes de escrever o nome dela — e quem não
         percebia seguia com o placeholder no cabeçalho do sistema para sempre.
       */}
-      <WelcomeForm defaultOrgName={retrato.empresa.aindaSemNomeProprio ? "" : activeOrg.name} orgId={activeOrg.orgId} />
+      <WelcomeForm defaultOrgName={retrato.empresa.aindaSemNomeProprio ? "" : activeOrg.name} orgId={activeOrg.orgId}
+        timezone={company.timezone}
+        regionUndecided={company.region_undecided}
+      />
     </div>
   );
 }
