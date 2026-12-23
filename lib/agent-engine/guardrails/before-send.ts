@@ -1,4 +1,5 @@
 import { comercialExigeHumano, contemAssuntoComercialNaSaida, restricaoComercialBarra, trechoComercialNaSaida } from '@/lib/escalacao/assunto-comercial';
+import { OFERECA_A_EQUIPE } from '@/lib/escalacao/oferecer-a-equipe';
 import { assertAgentOperationPg, type AgentOperationContext } from '@/lib/ai/agents/operation';
 import { assertApprovedReplyPg, type ApprovedReplyContext } from '@/lib/ai/replies/delivery';
 import { assertMeetingDeliveryPg, type MeetingDeliveryContext } from '@/lib/agenda/meet-delivery';
@@ -1309,12 +1310,12 @@ function renderVetoDeRegistroSemEfeito(desfecho: LeituraDoEfeito, ferramentas: s
   const caminhoHonesto =
     'Diga ao cliente o que é verdade — o interesse ainda NÃO está registrado — e chame a ' +
     'ferramenta agora, respondendo com base no retorno dela. Se não conseguir registrar, ' +
-    'diga que vai passar para a equipe em vez de afirmar que está feito.';
+    'passe a conversa para a equipe em vez de afirmar que está feito.';
   if (desfecho === 'incerto') {
     return (
       `Você disse que o interesse foi registrado, mas ${ferramentas} ficou SEM DESFECHO ` +
       'confirmado neste turno: não se sabe se gravou. Não afirme sucesso nem repita a escrita ' +
-      '— peça à equipe para conferir e diga ao cliente que você vai confirmar.'
+      `— ${OFERECA_A_EQUIPE}.`
     );
   }
   if (desfecho === 'falhou') {

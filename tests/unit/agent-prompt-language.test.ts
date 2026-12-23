@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { asSchema, tool } from "ai";
 import type pg from "pg";
 import ts from "typescript";
@@ -139,7 +139,10 @@ describe("who tells the customer that a person will answer", () => {
     const json = (await field(idioma).jsonSchema) as { required: string[]; properties: Record<string, { description: string }> };
     const send = json.properties.ainda_falta_responder!.description;
     expect(handoff.description).toContain("o sistema avisa o lead");
-    expect(handoff.description).toMatch(/NÃO escreva o aviso/);
+    expect(handoff.description).toContain("NÃO mande o aviso em send_message");
+    const notice = ((await asSchema(handoff.inputSchema).jsonSchema) as typeof json).properties.aviso_ao_cliente!.description;
+    expect(notice).toContain("na língua em que o cliente escreve");
+    if (idioma === "pt-PT") expect(notice).not.toMatch(BRAZILIAN);
     expect(send).toContain("não mande mensagem: chame a ferramenta, e o sistema avisa o cliente");
     expect(await systemFor(idioma)).toContain("não anuncie a passagem: chame\n  `request_human_handoff`");
     expect(json.required).toContain("ainda_falta_responder");
@@ -156,6 +159,41 @@ describe("who tells the customer that a person will answer", () => {
     ];
     for (const file of files)
       expect(readFileSync(file, "utf8"), file).not.toMatch(/AVISE O LEAD ANTES|diga " \+\s*"ao cliente que a equipe|diga ao cliente que a equipe/);
+  });
+});
+
+// Without an answer the customer is asked first. A promise to check needs a person to keep it, and
+// calling one takes the AI out of the conversation, once for each item missing from the catalogue.
+describe("no text the model reads asks for a promise that nobody keeps", () => {
+  const PROMISE =
+    /(?<!n[ãa]o |nunca |n[ãa]o me )\b(diga|avise|informe|responda)\b[^.;"“«]{0,110}\b(vai|vou|vão)\s+(confirmar|verificar|conferir|checar|passar (para|à|o seu|a conversa)|chamar|retornar|voltar)\b|pe[çc]a (mais )?um (instante|momento)|\bsay (that )?you(['’]ll| will) (check|confirm|pass|come back)|\bdites que vous allez (v[ée]rifier|confirmer|transmettre)|\bd[ií] que (lo )?vas a (verificar|confirmar|pasar)/i;
+
+  it("catches the texts it was written for, and not their denials", () => {
+    for (const bad of [
+      "diga que vai confirmar com a equipe", "diga que o time vai confirmar", "diga apenas que alguém vai conferir",
+      "Diga que vai passar para a equipe confirmar", "diga que vai verificar", "say you will check", "di que vas a verificar",
+      "dites que vous allez vérifier",
+    ])
+      expect(bad).toMatch(PROMISE);
+    for (const good of ["NÃO diga que vai chamar alguém", "pergunte se ele quer que alguém da equipe confirme"]) expect(good).not.toMatch(PROMISE);
+  });
+
+  it("in the engine, the tools, the external data recipes and the translations", () => {
+    // The voice agent has its own turn, and its own texts.
+    const files = ["lib", "app"].flatMap((root) =>
+      readdirSync(root, { recursive: true, encoding: "utf8" }).map((file) => `${root}/${file}`),
+    ).filter((file) => /\.(ts|tsx|md|json)$/.test(file) && !/\.test\.tsx?$/.test(file));
+    expect(files.length).toBeGreaterThan(1000);
+    const found = files.flatMap((file) => {
+      const text = readFileSync(file, "utf8")
+        .replace(/^\s*(\*|\/\/|\/\*).*$/gm, "") // comments
+        .replace(/["'`]\s*\+\s*["'`]/g, ""); // a sentence is written over several lines
+      return [...text.matchAll(new RegExp(PROMISE, "gi"))]
+        // The team was called before this one is sent back to the model.
+        .filter((m) => !text.slice(Math.max(0, m.index - 40), m.index).includes("A equipe já foi acionada"))
+        .map((m) => `${file}: ${m[0]}`);
+    });
+    expect(found).toEqual([]);
   });
 });
 

@@ -10,9 +10,10 @@ import type * as Queue from "@/lib/agent-engine/queue/queue";
 import type { LogFields, Logger } from "@/lib/agent-engine/obs/logger";
 import type * as Modulos from "@/lib/instalacao/modulos";
 import type * as Fronteira from "@/lib/atendimento/fronteira-server";
-import type { ChannelSendResult } from "@/lib/agent-engine/channel-adapter";
+import type { ChannelAdapter, ChannelSendResult } from "@/lib/agent-engine/channel-adapter";
 import { soPedeParaEsperar } from "@/lib/agent-engine/agent/cortesia";
 import { detectHumanPromise } from "@/lib/agent-engine/guardrails/human-promise";
+import { pgSendLedger, sendWithLedger } from "@/lib/agent-engine/edge/crm/send-ledger";
 import { LlmBudgetExceededError } from "@/lib/agent-engine/edge/llm/erro-do-provedor";
 import { recusasDoEnvio, type EnvioDoTurno } from "../helpers/recusas-do-envio";
 
@@ -151,6 +152,8 @@ interface Fechamento {
   declaracao?: unknown;
 }
 
+type EnvioNoCanal = Parameters<ChannelAdapter["send"]>[0];
+
 interface Cenario {
   passos?: Passo[];
   fechamento?: Fechamento;
@@ -172,7 +175,7 @@ interface Cenario {
   /** Liga o classificador anti-manipulação, que responde este nível. */
   manipulacao?: "none" | "low" | "high";
   knobs?: Partial<InboundTurn.InboundTurnDeps["knobs"]>;
-  canal?: () => ChannelSendResult | Promise<ChannelSendResult>;
+  canal?: (envio: EnvioNoCanal) => ChannelSendResult | Promise<ChannelSendResult>;
   /** Escrita que falha: a primeira consulta que casar lança. */
   falhar?: RegExp[];
   /** O que a escrita que falha lança. */
@@ -320,7 +323,7 @@ function deps(c: Cenario): InboundTurn.InboundTurnDeps {
           ordens.push(envio.seq);
           marcas.push(envio.marca);
           await recusasDoEnvio(pool, envio);
-          const desfecho = await (c.canal ?? saiu)();
+          const desfecho = await (c.canal ?? saiu)(envio as never);
           if (desfecho.kind === "sent") corpos.push(envio.body);
           return desfecho;
         },
@@ -359,8 +362,15 @@ async function rodar(
   // O turno anterior pode ter deixado job derivado: o claim tem de pegar ESTE.
   await pool.query("update job_queue set status = 'done', locked_by = null, locked_at = null where organization_id = $1 and status in ('pending','running')", [ORG]);
   const { job } = await m.queue.enqueueJob(pool, ORG, { kind, leadId: CONTACT, payload, maxAttempts: 3 });
+  return executar(job.id, kind, c);
+}
+
+/** The same job, run by the worker. Again, when the run before it failed. */
+async function executar(id: string, kind: "inbound_turn" | "followup_turn", c: Cenario): Promise<Desfecho> {
+  await pool.query("update job_queue set status = 'pending', locked_by = null, locked_at = null, run_after = now() where id = $1", [id]);
   const [claimed] = await m.queue.claimJobs(pool, { workerId: WORKER, maxConcurrency: 1 });
-  expect(claimed?.id).toBe(job.id);
+  expect(claimed?.id).toBe(id);
+  const job = claimed!;
   const handler =
     kind === "inbound_turn" ? m.createInboundTurnHandler(deps(c)) : m.createFollowupTurnHandler(deps(c));
   escritas = [];
@@ -2137,6 +2147,137 @@ describe("how a reply turn leaves the customer", () => {
     expect(corpos).toHaveLength(1);
     expect(await passou(comCasos ? CONV_COM_CASOS : CONV)).toBe(true);
     expect(await passagens()).toHaveLength(1);
+  });
+
+  // Cases are off until somebody turns them on, and the configured phrase is in the company's language.
+  const NA_LINGUA_DELE = "Someone from our team will take it from here.";
+  const passar = (aviso: string) => chamar("request_human_handoff", { motivo_codigo: "requested_human", por_que: "pediu uma pessoa", aviso_ao_cliente: aviso });
+  const FRASE_DA_EMPRESA = /equipe|pessoa/i;
+
+  it("the notice goes out in the customer's language, written in the call itself", async () => {
+    await responder({ passos: [passar(NA_LINGUA_DELE), texto("ok")] });
+    expect([corpos, marcas]).toEqual([[NA_LINGUA_DELE], ["aviso_de_escalacao"]]);
+    expect(oferecidas[0]).toContain("aviso_ao_cliente");
+    expect(await passou(CONV)).toBe(true);
+    expect(await passagens()).toHaveLength(1);
+  });
+
+  it("with cases on it is not offered, and the configured phrase goes out", async () => {
+    await responder({ comCasos: true, passos: [passar(NA_LINGUA_DELE), texto("ok")] });
+    expect(oferecidas[0]).toContain("request_human_handoff");
+    expect(oferecidas[0]).not.toContain("aviso_ao_cliente");
+    expect(corpos).toEqual([expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(await passou(CONV_COM_CASOS)).toBe(true);
+  });
+
+  it.each([
+    ["no text", () => PASSAR],
+    ["a blank one", () => passar("   ")],
+    ["one that is too long", () => passar("a".repeat(2000))],
+    ["one the guards of any message refuse", () => passar("Chamei request_human_handoff para o contact_id da conversa.")],
+  ])("%s: the configured phrase goes out, and the conversation is handed over", async (_caso, chamada) => {
+    await responder({ passos: [chamada(), texto("ok")] });
+    expect(corpos).toEqual([expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(corpos[0]).not.toContain("contact_id");
+    expect(await passou(CONV)).toBe(true);
+    expect(await passagens()).toHaveLength(1);
+  });
+
+  it("the channel fails on the model's text: the configured phrase is tried", async () => {
+    let tentativas = 0;
+    await responder({
+      passos: [passar(NA_LINGUA_DELE), texto("ok")],
+      canal: () => (++tentativas === 1 ? ({ kind: "failed", idempotencyKey: "k", error: "queda" } as never) : saiu()),
+    });
+    expect(corpos).toEqual([expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(await passou(CONV)).toBe(true);
+  });
+
+  it.each([
+    ["after an answer", () => declara("The yearly plan is 100 euros.", "nao"), 2],
+    ["after a plain \"one moment\"", () => declara("Vou verificar, só um instante.", "eu_neste_turno"), 2],
+    ["after saying it in words nobody listed", () => declara(NINGUEM_LE, "eu_neste_turno"), 1],
+    ["after saying it in words that were held back", () => declara(VOU_CHAMAR, "eu_neste_turno"), 1],
+  ])("%s, the customer hears once that a person takes over", async (_caso, antes, mensagens) => {
+    await responder({ passos: [antes(), passar(NA_LINGUA_DELE), texto("ok")] });
+    expect(corpos).toHaveLength(mensagens);
+    expect(corpos.filter((c) => c === NA_LINGUA_DELE)).toHaveLength(corpos.includes(NINGUEM_LE) ? 0 : 1);
+    expect(await passagens()).toHaveLength(1);
+  });
+
+  it("called twice in the turn: one notice, and the team is told once", async () => {
+    await responder({ passos: [passar(NA_LINGUA_DELE), passar("Somebody else will write to you."), texto("ok")] });
+    expect(corpos).toEqual([NA_LINGUA_DELE]);
+    expect(await passagens()).toHaveLength(1);
+  });
+
+  it("a call that is refused tells the customer nothing; the corrected one tells them once", async () => {
+    const recusada = chamar("request_human_handoff", { aviso_ao_cliente: "First.", campo_que_nao_existe: "x" });
+    await responder({ passos: [recusada, passar(NA_LINGUA_DELE), texto("ok")] });
+    expect(resultados()).toContain("campo_que_nao_existe");
+    expect(corpos).toEqual([NA_LINGUA_DELE]);
+    expect(await passagens()).toHaveLength(1);
+  });
+
+  describe("the notice left and the handover failed", () => {
+    /** The real ledger, and the stored message, as the CRM leaves them. */
+    const canalReal = async (envio: EnvioNoCanal): Promise<ChannelSendResult> =>
+      (await sendWithLedger(pgSendLedger(pool), envio, async (_chave, mensagem) => {
+        await pool.query(
+          `insert into messages (id, organization_id, conversation_id, channel_session_id, contact_id, type, direction, status, body, sent_via, sent_at, metadata)
+           values ($1,$2,$3,$4,$5,'text','outbound','sent',$6,'ai', now(), $7)`,
+          [mensagem, ORG, CONV, SESSION, CONTACT, envio.body, envio.marca ? { [envio.marca]: true } : {}],
+        );
+        return { id: mensagem, status: "sent" } as never;
+      })) as ChannelSendResult;
+    const falhou = async () => {
+      const desfecho = await responder({ falhar: [/force_human = true/i], passos: [passar(NA_LINGUA_DELE), texto("ok")], canal: canalReal });
+      expect(desfecho.erro?.message).toBe(FALHA);
+      expect([corpos, await passou(CONV)]).toEqual([[NA_LINGUA_DELE], false]);
+      return desfecho.jobId;
+    };
+
+    it("the job runs again and says it in other words: one notice, and the conversation is handed over", async () => {
+      const job = await falhou();
+      const { erro } = await executar(job, "inbound_turn", { passos: [passar("A colleague will write to you."), texto("ok")], canal: canalReal });
+      expect(erro).toBeNull();
+      expect(corpos).toEqual([NA_LINGUA_DELE]);
+      expect(await passou(CONV)).toBe(true);
+      expect(await passagens()).toHaveLength(1);
+    });
+
+    it("the job runs again and the model does nothing: a person gets the conversation all the same", async () => {
+      const job = await falhou();
+      await executar(job, "inbound_turn", { passos: [texto("ok"), texto("ok")], canal: canalReal });
+      expect(corpos).toEqual([NA_LINGUA_DELE]);
+      expect(await passou(CONV)).toBe(true);
+      expect(await passagens()).toHaveLength(1);
+    });
+
+    it("the job never runs again: closing it hands the conversation over", async () => {
+      const { fecharTurno } = await import("@/lib/agent-engine/agent/passagem-por-falha");
+      const job = await falhou();
+      await pool.query("update job_queue set status = 'dead', locked_by = null where id = $1", [job]);
+      expect(await fecharTurno(pool, job, logGravador)).toBe("com_pessoa");
+      expect(await passou(CONV)).toBe(true);
+      expect(await passagens()).toHaveLength(1);
+    });
+  });
+
+  // What the texts ask for when there is no answer: the AI stays, and a person comes only if wanted.
+  it.each([
+    "Não tenho essa informação confirmada. Quer que alguém da equipa confirme?",
+    "Não tenho essa informação confirmada. Quer que alguém da equipe confirme para você?",
+    "I don't have that confirmed. Would you like someone from the team to confirm it?",
+    "No tengo esa información confirmada. ¿Quieres que alguien del equipo lo confirme?",
+    "Je n'ai pas cette information confirmée. Voulez-vous que quelqu'un de l'équipe la confirme ?",
+    "Bu bilgi onaylı değil. Ekipten birinin onaylamasını ister misiniz?",
+    "这个信息我还没有确认。需要请同事帮您确认吗？",
+  ])("without an answer, asking first keeps the conversation with the AI: %s", async (pergunta) => {
+    await responder({ passos: [declara(pergunta, "pergunto_ao_cliente"), texto("ok")] });
+    expect([corpos, marcas]).toEqual([[pergunta], ["convite"]]);
+    expect(await passou(CONV)).toBe(false);
+    expect(await passagens()).toHaveLength(0);
   });
 
   it("\"I will check\" with the case already open is what the case is for: nothing more is asked", async () => {
