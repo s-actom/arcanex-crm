@@ -2138,7 +2138,7 @@ montar_vps() {
   # de qualquer mensagem — e todo cenario reporta "o update.sh nao chegou ao
   # banco / ao fim / ao up -d", que le como defeito do produto e e cenario faltando.
   cp install.sh update.sh backup.sh _common.sh _manifestos.sh _i18n.sh _backup-schedule.sh scheduled-backup.sh marca-emails.sh manutencao.sh "$raiz/"
-  cp _fecho-do-restauro.sql "$raiz/"
+  cp _fecho-do-restauro.sql _senha-do-banco.sh _permissoes-da-copia.sql "$raiz/"
   cp -R manutencao "$raiz/"
   : > "$VPS_PROJ/docker-compose.prod.yml"
   cat > "$raiz/bin/docker"
@@ -3405,6 +3405,7 @@ echo "DDL: a conexão do schema é separada da que vai para os contêineres (iss
 # nenhum cenário anterior desta suíte tocava neste caminho.
 
 # As connection strings que chegaram ao psql/pg_dump no cenário, sem repetir.
+sem_senha() { sed -E 's#^(postgres(ql)?://[^:/@]+):[^@]*@#\1@#'; }
 strings_de_banco() { grep -oE '(psql|pg_dump) [^ ]+' "$VPS_LOG" | awk '{print $2}' | sort -u; }
 # Idem, tirando a sonda do validador (`psql <url> -tAc select 1`): ela existe
 # justamente para testar a conexão DO APP, então usar a string do app ali é o
@@ -3548,8 +3549,10 @@ NEXT_PUBLIC_APP_URL='https://crm.exemplo.com.br'")"
       "${n_dump:-0}" "${n_psql:-0}"
     printf '     última linha da saída: %s\n' "$(printf '%s' "$saida" | tail -1)"; exit 1
   fi
-  vistas="$(strings_de_banco)"
-  if [ "$vistas" != "$URL_DO_DONO" ]; then
+  # The backup takes the password out of the URL (it goes in PGPASSWORD), so the
+  # owner's connection is compared without it.
+  vistas="$(strings_de_banco | sem_senha | sort -u)"
+  if [ "$vistas" != "$(printf '%s\n' "$URL_DO_DONO" | sem_senha)" ]; then
     printf '  ✗ a atualização não usou a conexão do dono:\n'
     printf '%s\n' "$vistas" | sed 's/^/       /'; exit 1
   fi
