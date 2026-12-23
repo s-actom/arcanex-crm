@@ -169,7 +169,7 @@ describe("a interface responde ao pt-PT", () => {
  */
 function textosDoModelo(): Set<string> {
   const texts = [
-    ...[true, false].flatMap((legal) => [false, true].map((cases) => descricaoDaFerramentaDePassagem(legal, cases))),
+    ...[true, false].map(descricaoDaFerramentaDePassagem),
     descreverMateriais([]),
     descreverMateriais([{ id: "m", nome: "n", quandoEnviar: "", mime: "application/pdf", type: "document" }] as never),
   ];

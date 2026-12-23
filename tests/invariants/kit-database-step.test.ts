@@ -162,7 +162,7 @@ describe("the database step", () => {
       const file = small("alter table public.step_child\n  add constraint step_child_parent_fk foreign key (org, parent_id)\n  references public.step_parent (org, id) on delete cascade;");
       const run = apply(file);
       expect(run).toMatchObject({ rc: 1, state: "desfeito", tries: 1 });
-      const [counted, look, next] = run.cause.trim().split("\n").slice(-3);
+      const [counted, look = "", next] = run.cause.trim().split("\n").slice(-3);
       expect(counted).toBe("2 linha(s) de step_child apontam para um registro de step_parent que não existe, ou que é de outra empresa (regra step_child_parent_fk).");
       expect(next).toMatch(/^Corrija essa ligação .* O banco ficou como estava\.$/);
       expect(sql(look.slice(look.indexOf("select "))).split("\n").map((l) => l.split("|")[0])).toEqual(["2", "3"]);
