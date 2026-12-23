@@ -194,6 +194,17 @@ export async function proxy(request: NextRequest) {
   if (isAdminSurface && pathname.startsWith("/admin") && pathname !== "/admin/forbidden") {
     const { data: isAdmin, error } = await supabase.rpc("fn_is_platform_admin");
     if (error || !isAdmin) {
+      // The RPC also answers "no" to an admin who has not proven the factor in
+      // this session (migration 9801). That one goes to the code challenge.
+      const temFator = !!user.factors?.some((f) => f.factor_type === "totp" && f.status === "verified");
+      if (!error && temFator) {
+        const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+        if (aal?.currentLevel !== "aal2") {
+          const desafio = new URL("/login/mfa", request.url);
+          desafio.searchParams.set("next", pathname);
+          return NextResponse.redirect(desafio);
+        }
+      }
       return NextResponse.redirect(new URL("/admin/forbidden", request.url));
     }
   }
