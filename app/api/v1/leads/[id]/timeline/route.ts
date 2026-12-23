@@ -37,6 +37,7 @@ import { type NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api/wrappers";
 import { loadAuthUser } from "@/lib/auth/server";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { recusaDeMfaDaApi } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 import { extractBearer } from "@/lib/mcp/auth";
 import {
@@ -85,6 +86,8 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   if (authErr || !user) {
     return fail("unauthenticated", "Auth required.", 401, { requestId });
   }
+  const recusa = await recusaDeMfaDaApi(user, requestId);
+  if (recusa) return recusa;
   const authUser = await loadAuthUser();
   return responder(supabase, null, authUser?.idioma ?? "pt-BR", leadId, req, requestId);
 }

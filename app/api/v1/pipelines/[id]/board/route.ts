@@ -66,6 +66,7 @@ import {
 import { logger } from "@/lib/logger";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { lerPaginado, lerPaginadoEmLotes } from "@/lib/supabase/pagina";
+import { recusaDeMfaDaApi } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 import type { BoardData, Pipeline, Stage } from "@/lib/kanban/types";
 import type { Lead } from "@/lib/types/leads";
@@ -779,6 +780,8 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   if (authErr || !user) {
     return fail("unauthenticated", "Auth required.", 401, { requestId });
   }
+  const recusa = await recusaDeMfaDaApi(user, requestId);
+  if (recusa) return recusa;
   const authUser = await loadAuthUser();
   return responder(supabase, null, pipelineId, req, requestId, authUser?.idioma ?? "pt-BR");
 }

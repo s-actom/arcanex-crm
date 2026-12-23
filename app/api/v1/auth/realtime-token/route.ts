@@ -26,6 +26,7 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
+import { recusaDeMfaDaApi } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -43,6 +44,11 @@ export async function GET(_req: NextRequest): Promise<Response> {
   } = await supabase.auth.getUser();
   if (authErr || !user) {
     return fail("unauthenticated", "Auth required.", 401, { requestId, headers: NO_STORE });
+  }
+  const recusa = await recusaDeMfaDaApi(user, requestId);
+  if (recusa) {
+    recusa.headers.set("cache-control", NO_STORE["cache-control"]);
+    return recusa;
   }
 
   // getSession() aqui NÃO autentica (o getUser acima já autenticou): serve só
