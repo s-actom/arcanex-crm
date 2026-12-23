@@ -487,8 +487,8 @@ function variante<T>(leadId: string, opcoes: readonly T[]): T {
  * (`ai_agents.config.aviso_de_handoff`, ver `./frase-do-aviso-configurada`).
  * Quando ela existe e passa na validação, é ELA que o cliente lê: substitui o
  * aviso inteiro, fecho incluído — exceto em `pedido_de_saida`, que sai sempre com
- * a confirmação de saída, e em `suspeita_de_opt_out`, que não promete nada. O padrão do produto é curto e humano
- * justamente porque a frase fixa antiga ("Prefiro não arriscar aqui: passei seu
+ * a confirmação de saída, e em `suspeita_de_opt_out`, que não promete nada. O
+ * padrão do produto é curto e humano justamente porque a frase fixa antiga ("Prefiro não arriscar aqui: passei seu
  * pedido para um atendente humano.") soava a robô no meio de uma conversa de
  * venda — quem quiser o próprio tom, escreve na configuração do agente.
  */

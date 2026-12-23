@@ -69,8 +69,8 @@ export const PALAVRAS_DE_OPT_OUT: ReadonlySet<string> = new Set([
   // rótulo, que chega como texto. Nenhum rodapé promete CANCELAR como palavra
   // de saída (`PALAVRAS_DE_SAIDA_DO_RODAPE` é parar/pare/stop/baja): ninguém
   // que seguiu a instrução deixa de sair. Não foi para as ambíguas de
-  // propósito — o ambíguo manda ao cliente "vou parar de te enviar mensagens"
-  // e cala a IA, o que para quem respondeu a um menu seria promessa falsa.
+  // propósito — o ambíguo cala a IA e passa a conversa a uma pessoa, e quem
+  // respondeu a um menu ficaria à espera.
   // Quem quer sair tem `parar`, `sair`, `stop` e as frases com objeto abaixo.
   "descadastrar",
   "remover",
