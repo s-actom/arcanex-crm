@@ -12,7 +12,12 @@ import { traduzir } from '@/lib/i18n/dicionario';
 import { preencher } from '@/lib/i18n/idioma-do-aviso';
 import type { Idioma } from '@/lib/i18n/idiomas';
 import { montarBriefingDaPassagem } from '@/lib/escalacao/briefing-da-passagem';
-import { registrarPassagem, type DesfechoDoAvisoAoCliente } from '@/lib/escalacao/passagem';
+import {
+  FRASE_DO_MOTIVO,
+  registrarPassagem,
+  type DesfechoDoAvisoAoCliente,
+  type MotivoDaPassagem,
+} from '@/lib/escalacao/passagem';
 import { entregarAoDonoDoHandoff } from '@/lib/escalacao/destino-do-handoff';
 import { portaDaEntregaPg } from '@/lib/escalacao/destino-do-handoff-pg';
 import { avisarLeadDoCrm } from '@/lib/ai/handoff/aviso-ao-lead';
@@ -55,14 +60,23 @@ const RETORNO_DESLIGADO = 'Retorno automático desligado; estava marcado para {q
 const PAUSA_ENTRE_PASSAGENS_MS = 1_000;
 const esperar = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** What makes two failures the same outage. A code, never the text of an error. */
-export type CausaDaFalha = 'envio_recusado' | 'sem_resposta' | 'turno_falhou' | 'teto_de_respostas';
+/**
+ * What makes two failures the same outage. A code, never the text of an error. `etapa_exige_pessoa` is
+ * no failure: the team's own rule takes the same way to a person, with its own reason, never grouped.
+ */
+export type CausaDaFalha =
+  | 'envio_recusado'
+  | 'sem_resposta'
+  | 'turno_falhou'
+  | 'teto_de_respostas'
+  | 'etapa_exige_pessoa';
 
 const NOME_DA_CAUSA: Record<CausaDaFalha, string> = {
   envio_recusado: 'O canal recusou o envio',
   sem_resposta: 'A IA terminou sem enviar resposta',
   turno_falhou: 'O atendimento automático falhou',
   teto_de_respostas: 'A conversa passou do limite de respostas automáticas',
+  etapa_exige_pessoa: FRASE_DO_MOTIVO.critical_stage,
 };
 
 export interface OpcoesDaPassagem {
@@ -144,6 +158,8 @@ async function passarReservada(
   // Read from the message, so that the sweep after a crash says the same as the live turn.
   const recusa = await motivoDaRecusa(pool, alvo);
   const causa: CausaDaFalha = recusa ? 'envio_recusado' : opts.causa;
+  const daEtapa = causa === 'etapa_exige_pessoa';
+  const motivoCodigo: MotivoDaPassagem = daEtapa ? 'critical_stage' : 'falha_da_ia';
   const detalhes = [opts.detalhe, recusa && traduzir(recusa, idioma)];
   // Read before the handover, which disables them, and kept for the attempt after a crash.
   let desligado = typeof payload.retornos_desligados === 'string' ? payload.retornos_desligados : null;
@@ -169,7 +185,7 @@ async function passarReservada(
         and (payload->>'${FEITO}')::timestamptz > now() - interval '${JANELA_DA_FALHA_EM_MASSA}'`,
     [alvo.organizationId, causa, alvo.conversationId],
   );
-  const emMassa = (recentes[0]?.n ?? 0) >= LIMITE_DE_AVISOS_SOLTOS;
+  const emMassa = !daEtapa && (recentes[0]?.n ?? 0) >= LIMITE_DE_AVISOS_SOLTOS;
 
   if (!aMeio) {
     // The customer is told before the handover: afterwards the send gates refuse to talk to them.
@@ -183,15 +199,15 @@ async function passarReservada(
           ? await opts.avisarNoTurno()
           : await avisarSemTurno(alvo, log);
 
-    const base = montarBriefingDaPassagem({ checkpoint: null, motivo: { codigo: 'falha_da_ia' }, idioma });
+    const base = montarBriefingDaPassagem({ checkpoint: null, motivo: { codigo: motivoCodigo }, idioma });
     const linhas = [base.body, ...detalhes, desligado].filter(Boolean);
     const passagem = {
       origem: 'runtime_nativo' as const,
-      motivoCodigo: 'falha_da_ia' as const,
+      motivoCodigo,
       briefing: { ...base, body: linhas.join('\n') },
       idioma,
       // The previous attempt may have written its row and died before the notice.
-      jaRegistrada: INICIO in payload && (await passagemJaGravada(pool, alvo, payload[INICIO])),
+      jaRegistrada: INICIO in payload && (await passagemJaGravada(pool, alvo, motivoCodigo, payload[INICIO])),
     };
     if (emMassa) {
       await porNaFila(pool, alvo, passagem, aviso, log);
@@ -200,9 +216,9 @@ async function passarReservada(
         pool,
         { tenantId: alvo.organizationId, leadId: alvo.contactId, conversationId: alvo.conversationId },
         {
-          reason: 'falha_da_ia',
+          reason: motivoCodigo,
           // No customer name: the notice is read by members who cannot see this conversation.
-          inboxTitle: opts.titulo ?? traduzir(TITULO, idioma),
+          inboxTitle: opts.titulo ?? traduzir(daEtapa ? NOME_DA_CAUSA[causa] : TITULO, idioma),
           conversationSummary: passagem.briefing.body,
           passagem,
           avisoAoLead: aviso,
@@ -235,12 +251,17 @@ async function fecharJobDead(pool: pg.Pool, alvo: AlvoDoFecho): Promise<void> {
   );
 }
 
-async function passagemJaGravada(pool: pg.Pool, alvo: AlvoDoFecho, desde: unknown): Promise<boolean> {
+async function passagemJaGravada(
+  pool: pg.Pool,
+  alvo: AlvoDoFecho,
+  motivo: MotivoDaPassagem,
+  desde: unknown,
+): Promise<boolean> {
   const { rows } = await pool.query<{ ha: boolean }>(
     `select exists (select 1 from passagens_de_atendimento
-                     where organization_id = $1 and conversation_id = $2 and motivo_codigo = 'falha_da_ia'
-                       and criado_em >= $3::timestamptz - interval '1 minute') as ha`,
-    [alvo.organizationId, alvo.conversationId, String(desde)],
+                     where organization_id = $1 and conversation_id = $2 and motivo_codigo = $3
+                       and criado_em >= $4::timestamptz - interval '1 minute') as ha`,
+    [alvo.organizationId, alvo.conversationId, motivo, String(desde)],
   );
   return rows[0]?.ha === true;
 }
@@ -317,7 +338,7 @@ async function porNaFila(
   alvo: AlvoDoFecho,
   passagem: {
     origem: 'runtime_nativo';
-    motivoCodigo: 'falha_da_ia';
+    motivoCodigo: MotivoDaPassagem;
     briefing: ReturnType<typeof montarBriefingDaPassagem>;
     jaRegistrada: boolean;
   },

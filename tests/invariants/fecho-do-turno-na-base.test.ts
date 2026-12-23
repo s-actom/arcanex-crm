@@ -410,6 +410,39 @@ describe("the channel refused for good", () => {
   });
 });
 
+describe("a deal stage that requires a person", () => {
+  const passa = (n: number, job: string) =>
+    passagem.passarConversaPorFalha(
+      pool, { organizationId: ORG, contactId: contato(n), conversationId: conversa(n), jobId: job }, log, { causa: "etapa_exige_pessoa" });
+  const motivo = async (n: number) =>
+    (await q<{ m: string }>("select motivo_codigo as m from passagens_de_atendimento where conversation_id = $1", [conversa(n)])).map((r) => r.m);
+
+  it("is not an outage: every conversation keeps its own notice, however many come at once", async () => {
+    for (let n = 1; n <= 12; n++) {
+      await cliente(n);
+      expect(await passa(n, await trabalho(n, { status: "running" }))).toBe("com_pessoa");
+    }
+    for (let n = 1; n <= 12; n++) expect(await estado(n)).toEqual(PASSADA);
+    expect(await q("select 1 from agent_inbox_items where organization_id = $1 and status = 'open'", [ORG])).toHaveLength(12);
+  });
+
+  it("a crash after the row and before the notice leaves one row, with the reason of the stage", async () => {
+    await cliente(1);
+    const job = await trabalho(1, { status: "running" });
+    const cai = new Proxy(pool, {
+      get: (alvo, nome) => nome === "query"
+        ? (sql: string, v?: unknown[]) => /insert into agent_inbox_items/i.test(sql) ? Promise.reject(new Error("gone")) : alvo.query(sql, v)
+        : Reflect.get(alvo, nome).bind?.(alvo) ?? Reflect.get(alvo, nome),
+    }) as pg.Pool;
+    await passagem.passarConversaPorFalha(
+      cai, { organizationId: ORG, contactId: contato(1), conversationId: conversa(1), jobId: job }, log, { causa: "etapa_exige_pessoa" }).catch(() => undefined);
+    expect(await motivo(1)).toEqual(["critical_stage"]);
+    await passa(1, job);
+    expect(await motivo(1)).toEqual(["critical_stage"]);
+    expect((await estado(1)).avisos).toBe(1);
+  });
+});
+
 describe("the one request to answer", () => {
   it("is on record before the model is called: a retry does not ask again, and an hour allows two", async () => {
     const { reservarCorrecao } = await import("@/lib/agent-engine/agent/fecho-do-turno");

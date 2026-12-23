@@ -275,6 +275,7 @@ import {
   foraDaListaDeTeste,
   pessoaNaConversa,
 } from './portoes/entrada';
+import { passarEtapaQueExigePessoa } from './portoes/etapa-que-exige-pessoa';
 import {
   motivoDoAvisoDeParar,
   passarQuemPediuParaParar,
@@ -4255,9 +4256,9 @@ async function executarTurnoDoAgente(
     currentInboundText ?? latestInboundSignal(openingContext.context.messages);
   const inboundsPendentes = inboundsNaoRespondidos(openingContext.context.messages);
   // O agente atende esta mensagem, agora? (recorte 5 do #636, `portoes/`)
-  // A ORDEM é contrato: pediu uma pessoa → quer parar → público → palavra-chave →
-  // horário → intervalo. As duas primeiras avisam o cliente e passam a conversa para a
-  // equipe; as duas últimas devolvem o job à fila e lançam `JobSettledError`.
+  // A ORDEM é contrato: pediu uma pessoa → quer parar → público → palavra-chave → etapa
+  // que exige uma pessoa → horário → intervalo. As duas primeiras e a etapa avisam o cliente
+  // e passam a conversa para a equipe; as duas últimas devolvem o job à fila e lançam `JobSettledError`.
   if (!preview) {
     const turnoNoPortao: TurnoNoPortao = {
       pool,
@@ -4288,6 +4289,7 @@ async function executarTurnoDoAgente(
       await carimbarForaPorConfiguracao(pool, liveJob());
       return;
     }
+    if (await passarEtapaQueExigePessoa(turnoNoPortao, pedidos)) return;
     await adiarForaDoHorario(turnoNoPortao, deps);
     await adiarPeloIntervaloMinimo(turnoNoPortao);
   }

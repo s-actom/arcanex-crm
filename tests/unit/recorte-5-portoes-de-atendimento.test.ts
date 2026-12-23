@@ -5,8 +5,8 @@
  * ─── O que este arquivo vigia ───────────────────────────────────────────────
  *
  * 1. A ORDEM, que ficou no turno: pedido de pessoa → pedido de parar → público →
- *    palavra-chave → horário → intervalo → roteiro. Cada um numa linha, e só no
- *    turno real.
+ *    palavra-chave → etapa que exige uma pessoa → horário → intervalo → roteiro. Cada
+ *    um numa linha, e só no turno real.
  * 2. CADA LEITURA NA SUA VEZ. O turno não lê, nem entrega pronto, o que uma régua
  *    consulta no banco: adiantar a leitura faz a régua julgar fato velho.
  * 3. FRONTEIRA. `portoes/` não importa o turno de volta nem conhece a prévia.
@@ -34,6 +34,7 @@ describe("o turno chama os pedidos e as réguas", () => {
       "(await foraDoFiltroDePalavraChave(turnoNoPortao, { inboundsPendentes, mensagemDoJob }))",
       // The published settings that left the customer out are recorded with the job (condition C3).
       "await carimbarForaPorConfiguracao(pool, liveJob());\n      return;",
+      "if (await passarEtapaQueExigePessoa(turnoNoPortao, pedidos)) return;",
       "await adiarForaDoHorario(turnoNoPortao, deps);",
       "await adiarPeloIntervaloMinimo(turnoNoPortao);",
       "await prepararRoteiroDoTurno(",

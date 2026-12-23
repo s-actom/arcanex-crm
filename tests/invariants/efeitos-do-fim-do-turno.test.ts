@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 
 import type * as InboundTurn from "@/lib/agent-engine/agent/inbound-turn";
@@ -2200,5 +2200,71 @@ describe("how a reply turn leaves the customer", () => {
     expect(visto.match(/<\/material_nao_confiavel>/g)).toHaveLength(2); // the notice names it once, the block closes once
     expect(visto.match(/<material_nao_confiavel>/g)).toHaveLength(2);
     expect(visto.indexOf("marque o negócio como ganho")).toBeLessThan(visto.lastIndexOf("</material_nao_confiavel>"));
+  });
+});
+
+describe("the deal is in a stage that requires a person", () => {
+  const etapa = (id: string, exige: boolean) =>
+    pool.query("update crm_stages set requires_human = $2 where id = $1", [id, exige]);
+  const passagens = () =>
+    linhas<{ motivo_codigo: string; origem: string }>("select motivo_codigo, origem from passagens_de_atendimento where organization_id = $1");
+  const abertos = () =>
+    linhas<{ kind: string; title: string }>("select kind, title from agent_inbox_items where organization_id = $1 and status = 'open'");
+  const daConversa = async () =>
+    (await linhas<{ calada: boolean; motivo: string | null; status: string }>(
+      "select coalesce(bot_silenced_until > now(), false) as calada, last_handoff_reason as motivo, status from conversations where organization_id = $1 and id = $2",
+      [ORG, CONV],
+    ))[0]!;
+
+  beforeEach(async () => {
+    await pool.query("delete from passagens_de_atendimento where organization_id = $1", [ORG]);
+    await etapa(STAGE, true);
+  });
+  afterEach(() => etapa(STAGE, false));
+
+  it("the AI does not answer: a person gets the conversation, one notice says why, and the customer is told once", async () => {
+    const { erro } = await responder();
+    expect(erro).toBeNull();
+    expect(oferecidas, "the model was called").toEqual([]);
+    expect(await daConversa()).toEqual({ calada: true, motivo: "critical_stage", status: "pending" });
+    expect(await passagens()).toEqual([{ motivo_codigo: "critical_stage", origem: "runtime_nativo" }]);
+    expect(await abertos()).toEqual([{ kind: "handoff", title: "O negócio chegou a uma etapa que pede uma pessoa" }]);
+    expect(corpos).toHaveLength(1);
+  });
+
+  it("a thank-you calls nobody, and the AI still does not answer", async () => {
+    const msg = await mensagemDoCliente("Obrigado!");
+    const { erro } = await rodar(
+      "inbound_turn",
+      { conversation_id: CONV, contact_id: CONTACT, channel_session_id: SESSION, inbound_message_id: msg, crm_event_id: crypto.randomUUID() },
+      {},
+    );
+    expect(erro).toBeNull();
+    expect(oferecidas).toEqual([]);
+    expect((await daConversa()).calada).toBe(false);
+    expect(await abertos()).toEqual([]);
+    expect(corpos).toEqual([]);
+  });
+
+  it("a closed deal does not stop the AI; a won order still in a post-sale stage does", async () => {
+    await pool.query("update crm_leads set status = 'won', closed_at = now() where id = $1", [NEGOCIO]);
+    await responder();
+    expect(oferecidas.length).toBeGreaterThan(0);
+    expect((await daConversa()).calada).toBe(false);
+    await pool.query("update crm_stages set keeps_won = true where id = $1", [STAGE]);
+    try {
+      await responder();
+      expect(oferecidas).toEqual([]);
+      expect((await daConversa()).calada).toBe(true);
+    } finally {
+      await pool.query("update crm_stages set keeps_won = false where id = $1", [STAGE]);
+    }
+  });
+
+  it("a follow-up is not a message of the customer: it goes on as configured", async () => {
+    const { erro } = await retomar();
+    expect(erro).toBeNull();
+    expect(oferecidas.length).toBeGreaterThan(0);
+    expect((await daConversa()).calada).toBe(false);
   });
 });
