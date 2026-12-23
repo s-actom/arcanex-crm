@@ -3839,6 +3839,8 @@ echo "estrela: o kit pede uma vez por instalação, e nunca pelo painel"
 ) || fail=1
 TMP_ESTRELA="$(mktemp -d)"
 (
+  # Without flock update.sh takes no lock, so it cannot tell a terminal run from a panel one.
+  command -v flock >/dev/null 2>&1 || { echo "  - skipped: flock does not exist on this system"; exit 0; }
   montar_vps "$TMP_ESTRELA" "crmestrela" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$DOCKER_LOG"
