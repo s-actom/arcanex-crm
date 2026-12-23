@@ -487,6 +487,26 @@ describe("as mensagens do turno — o Conversador antes da resposta, o Operador 
     ]);
   });
 
+  // E05: the same value written another way is still the value the client typed.
+  it.each([
+    ["meu cep é 01310 100", "01310-100"],
+    ["meu cep é 01310100", "01310-100"],
+    ["zap +55-11-98765-4321", "+5511987654321"],
+    ["zap (11) 98765-4321", "+55 11 98765-4321"],
+    ["zap +55 11 98765 4321", "11987654321"],
+    ["cpf 123.456.789-09", "12345678909"],
+  ])("«%s» is kept when the value under check is %s", async (dito, valor) => {
+    expect(await pendentes([msg("inbound", dito, 0)], [valor])).toEqual([dito]);
+  });
+
+  it.each([
+    ["zap (11) 98765-4321", "+55 21 98765-4321"],
+    ["zap (11) 98765-4321", "98765-4321"],
+    ["cpf 123.456.789-09", "123.456.789-00"],
+  ])("«%s» stays masked for a different value (%s)", async (dito, valor) => {
+    expect((await pendentes([msg("inbound", dito, 0)], [valor]))[0]).toMatch(/\[(PHONE|CPF)\]/);
+  });
+
   it("conversa longa (mais que as 1000 linhas do PostgREST): lê as mais recentes, nunca as do começo", async () => {
     const longa = [
       ...Array.from({ length: 1100 }, (_, i) => msg(i % 2 === 0 ? "inbound" : "outbound", `antiga ${i}`, i % 60)),
