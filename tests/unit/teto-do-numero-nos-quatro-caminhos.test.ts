@@ -218,6 +218,18 @@ beforeEach(() => {
   ledger = Array.from({ length: CAP - 2 }, (_, n) => row(`old-${n}`, "2026-10-20T11:00:00.000Z"));
 });
 
+describe("campaign that loses the last slot to another sender", () => {
+  it("puts the recipient back in the queue, not as a failure", async () => {
+    const t = tables();
+    const pool = world.pool as unknown as { query: (sql: string, p?: unknown[]) => Promise<{ rows: unknown[] }> };
+    const answer = pool.query;
+    pool.query = async (sql, p) => (sql.includes("fn_reservar_envio") ? { rows: [{ vaga: null }] } : answer(sql, p));
+    await rodarUmaRodadaDeCampanha(fakeAdmin(t), NOW);
+    expect(world.sent).toEqual([]);
+    expect(t.campaign_recipients![0]).toMatchObject({ status: "pending", sending_at: null });
+  });
+});
+
 describe("the number's daily cap, whoever sends", () => {
   it.each(Object.keys(senders) as (keyof typeof senders)[])("%s sends when there is room", async (name) => {
     await senders[name]();
