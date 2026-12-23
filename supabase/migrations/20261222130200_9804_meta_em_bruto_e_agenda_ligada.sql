@@ -78,7 +78,7 @@ language sql stable security definer set search_path = public as $$
          case when v.ve then c.id end, case when v.ve then c.provider end, case when v.ve then c.last_sync_at end
     from public.calendar_selected_external_events e
     join public.calendar_connections c on c.organization_id = e.organization_id and c.id = e.connection_id
-    cross join (select public.fn_agenda_ve_dados_da_conexao(p_org, p_owner) as ve) v
+    cross join (select public.fn_agenda_ve_dados_da_conexao(p_org, p_owner) as ve offset 0) v  -- offset 0: once, not per row
    where (auth.uid() is null or p_org in (select public.fn_user_org_ids()) or public.fn_is_platform_admin())
      and e.organization_id = p_org and c.user_id = p_owner
      and e.starts_at < p_ate and e.ends_at > p_de;

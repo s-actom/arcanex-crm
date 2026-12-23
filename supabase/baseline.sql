@@ -66,6 +66,11 @@ COMMENT ON FUNCTION "public"."activate_kb_version"("p_agent_id" "uuid", "p_versi
 
 
 
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.emit_event(text,text,uuid,jsonb,jsonb,uuid)') is null then
+    execute $fn_antiga$
 CREATE OR REPLACE FUNCTION "public"."emit_event"("p_event_type" "text", "p_entity_kind" "text", "p_entity_id" "uuid", "p_payload" "jsonb" DEFAULT '{}'::"jsonb", "p_metadata" "jsonb" DEFAULT '{}'::"jsonb", "p_organization_id" "uuid" DEFAULT NULL::"uuid") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -96,7 +101,10 @@ begin
   returning id into v_event_id;
 
   return v_event_id;
-end $$;
+end $$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 
 ALTER FUNCTION "public"."emit_event"("p_event_type" "text", "p_entity_kind" "text", "p_entity_id" "uuid", "p_payload" "jsonb", "p_metadata" "jsonb", "p_organization_id" "uuid") OWNER TO "postgres";
@@ -12755,6 +12763,11 @@ notify pgrst, 'reload schema';
 -- o worker com `service_role` (sem JWT, auth.uid() null) funciona.
 --
 -- `fn_log_event` delega a `emit_event` e herda o guard — não ganha cópia da regra.
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.emit_event(text,text,uuid,jsonb,jsonb,uuid)') is null then
+    execute $fn_antiga$
 create or replace function public.emit_event(
   p_event_type text,
   p_entity_kind text,
@@ -12797,7 +12810,10 @@ begin
   returning id into v_event_id;
 
   return v_event_id;
-end $$;
+end $$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 -- Os nomes de parâmetro e das colunas de retorno abaixo são os que estão no
 -- banco (`p_embedding`, `p_threshold` default 0.40, coluna `knowledge_source_id`):
@@ -17774,6 +17790,11 @@ exception when dependent_objects_still_exist then
 end
 $cura$;
 
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.comando_da_conversa(public.conversations)') is null then
+    execute $fn_antiga$
 create or replace function public.comando_da_conversa(public.conversations)
 returns text
 language sql
@@ -17791,7 +17812,10 @@ as $comando$
     coalesce((select ct.is_blocked  from public.contacts ct where ct.id = $1.contact_id), false),
     now()
   );
-$comando$;
+$comando$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 comment on function public.comando_da_conversa(public.conversations)
   is 'Campo calculado exposto pelo PostgREST: ?select=comando_da_conversa e ?comando_da_conversa=in.(...). Resolve o contato e carimba now(); a regra em si é fn_comando_da_conversa.';
@@ -19185,6 +19209,11 @@ grant execute on function public.fn_start_support(uuid,uuid,uuid,uuid,text,integ
 -- planta é `public.fn_aplicar_travas_de_suporte()` (migration 0274): definida antes
 -- da varredura de anon e CHAMADA no último bloco do arquivo, depois de toda tabela.
 
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.emit_event(text,text,uuid,jsonb,jsonb,uuid)') is null then
+    execute $fn_antiga$
 CREATE OR REPLACE FUNCTION public.emit_event(p_event_type text, p_entity_kind text, p_entity_id uuid, p_payload jsonb DEFAULT '{}'::jsonb, p_metadata jsonb DEFAULT '{}'::jsonb, p_organization_id uuid DEFAULT NULL::uuid)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -19226,7 +19255,10 @@ begin
   return v_event_id;
 end $function$
 
-;
+
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 CREATE OR REPLACE FUNCTION public.fn_conversation_assign(p_organization_id uuid, p_conversation_id uuid, p_to_user_id uuid, p_reason text, p_expected_assignee uuid DEFAULT NULL::uuid, p_enforce_expected boolean DEFAULT false)
  RETURNS SETOF conversations
@@ -20587,6 +20619,11 @@ alter table public.event_service_origins enable row level security;
 revoke all on public.event_service_origins from public,anon,authenticated,service_role;
 grant select on public.event_service_origins to service_role;
 
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.emit_event(text,text,uuid,jsonb,jsonb,uuid)') is null then
+    execute $fn_antiga$
 CREATE OR REPLACE FUNCTION public.emit_event(p_event_type text, p_entity_kind text, p_entity_id uuid, p_payload jsonb DEFAULT '{}'::jsonb, p_metadata jsonb DEFAULT '{}'::jsonb, p_organization_id uuid DEFAULT NULL::uuid)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -20636,7 +20673,10 @@ begin
   returning id into v_event_id;
 
   return v_event_id;
-end $function$;
+end $function$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 -- Um único snapshot SQL: inclui a ausência de conversa em cada sessão permitida.
 create or replace function public.fn_service_observe_command(p_org uuid,p_contact uuid)
@@ -21188,6 +21228,11 @@ revoke all on function public.fn_followup_patch(uuid,uuid,bigint,jsonb) from pub
 grant execute on function public.fn_followup_patch(uuid,uuid,bigint,jsonb) to service_role;
 
 -- Estende o produtor permitido mantendo a origem imutável da 0223.
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.emit_event(text,text,uuid,jsonb,jsonb,uuid)') is null then
+    execute $fn_antiga$
 CREATE OR REPLACE FUNCTION public.emit_event(p_event_type text, p_entity_kind text, p_entity_id uuid, p_payload jsonb DEFAULT '{}'::jsonb, p_metadata jsonb DEFAULT '{}'::jsonb, p_organization_id uuid DEFAULT NULL::uuid)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -21274,7 +21319,10 @@ begin
   returning id into v_event_id;
 
   return v_event_id;
-end $function$;
+end $function$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 
 create or replace function public.fn_service_event_origin(p_org uuid,p_event uuid,p_contact uuid,p_session uuid default null)
@@ -25756,8 +25804,12 @@ end $$;
 -- que permite reaplicar este bloco num banco que já tem a versão de oito
 -- colunas; a definição que VALE é a última do arquivo (apêndice da 9786, antes
 -- da VARREDURA anon), que recria com as oito.
-drop function if exists public.fn_agenda_ocupacao_google_do_dono(uuid, uuid, timestamptz, timestamptz);
-
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if coalesce(pg_get_function_result(to_regprocedure('public.fn_agenda_ocupacao_google_do_dono(uuid,uuid,timestamptz,timestamptz)')), '') not like '%connection_id%' then
+    drop function if exists public.fn_agenda_ocupacao_google_do_dono(uuid, uuid, timestamptz, timestamptz);
+    execute $fn_antiga$
 create or replace function public.fn_agenda_ocupacao_google_do_dono(
   p_org uuid,
   p_owner uuid,
@@ -25789,8 +25841,16 @@ as $$
      -- Cruzamento ESTRITO, a régua de `colide`: encostar não é ocupar.
      and e.starts_at < p_ate
      and e.ends_at > p_de;
-$$;
+$$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.fn_agenda_conexoes_google_do_dono(uuid,uuid)') is null then
+    execute $fn_antiga$
 create or replace function public.fn_agenda_conexoes_google_do_dono(
   p_org uuid,
   p_owner uuid
@@ -25811,7 +25871,10 @@ as $$
           or public.fn_is_platform_admin())
      and c.organization_id = p_org
      and c.user_id = p_owner;
-$$;
+$$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 -- Função nova em `public` nasce EXPOSTA — as DUAS origens de EXECUTE (CLAUDE.md):
 -- (A) o `ALTER DEFAULT PRIVILEGES ... GRANT ALL ON FUNCTIONS TO anon` do
@@ -29043,6 +29106,11 @@ drop policy if exists cae_insert on public.conversation_assignment_events;
 --    A reserva SOZINHA não fecha nada: ela só barra quem tem `auth.uid()`, e
 --    quem fecha a forja da LINHA é o revoke acima. As duas na mesma migration.
 -- Estende o produtor permitido mantendo a origem imutável da 0223.
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.emit_event(text,text,uuid,jsonb,jsonb,uuid)') is null then
+    execute $fn_antiga$
 CREATE OR REPLACE FUNCTION public.emit_event(p_event_type text, p_entity_kind text, p_entity_id uuid, p_payload jsonb DEFAULT '{}'::jsonb, p_metadata jsonb DEFAULT '{}'::jsonb, p_organization_id uuid DEFAULT NULL::uuid)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -29135,7 +29203,10 @@ begin
   returning id into v_event_id;
 
   return v_event_id;
-end $function$;
+end $function$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 -- A mensagem fica com o nome herdado (`reserved_message_received`): renomeá-la é
 -- mudança de contrato observável, e NÃO MEDIMOS se alguém a trata por nome.
 
@@ -38757,6 +38828,11 @@ create trigger trg_lead_so_liga_a_propria_empresa
 -- a primeira definição deste arquivo, e um objeto do operador sobre a função
 -- (view de relatório) fazia o DROP falhar e travava a atualização. Os grants
 -- logo abaixo continuam reafirmando as duas origens de EXECUTE.
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.comando_da_conversa(public.conversations)') is null then
+    execute $fn_antiga$
 create or replace function public.comando_da_conversa(public.conversations)
 returns text
 language sql
@@ -38772,7 +38848,10 @@ as $comando$
     coalesce((select ct.is_blocked  from public.contacts ct where ct.id = $1.contact_id and ct.organization_id = $1.organization_id), false),
     now()
   );
-$comando$;
+$comando$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 comment on function public.comando_da_conversa(public.conversations)
   is 'Campo calculado exposto pelo PostgREST: ?select=comando_da_conversa e ?comando_da_conversa=in.(...). Resolve o contato e carimba now(); a regra em si é fn_comando_da_conversa. SECURITY DEFINER desde a 0404 (issue #1571: a contagem das abas reavaliava a RLS de contacts 2x por conversa); parâmetro SEM NOME de propósito — com nome a PostgREST a exporia em /rpc, e ali uma linha fabricada leria force_human/is_blocked de outro tenant.';
@@ -42951,6 +43030,11 @@ comment on function public.fn_comando_da_conversa(text, uuid, timestamptz, boole
 -- a primeira definição deste arquivo, e um objeto do operador sobre a função
 -- (view de relatório) fazia o DROP falhar e travava a atualização. Os grants
 -- logo abaixo continuam reafirmando as duas origens de EXECUTE.
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.comando_da_conversa(public.conversations)') is null then
+    execute $fn_antiga$
 create or replace function public.comando_da_conversa(public.conversations)
 returns text
 language sql
@@ -42967,7 +43051,10 @@ as $comando$
     now(),
     coalesce($1.is_group, false)
   );
-$comando$;
+$comando$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 comment on function public.comando_da_conversa(public.conversations)
   is 'Campo calculado exposto pelo PostgREST: ?select=comando_da_conversa e ?comando_da_conversa=in.(...). Resolve o contato e carimba now(); a regra em si é fn_comando_da_conversa. SECURITY DEFINER desde a 0404 (issue #1571: a contagem das abas reavaliava a RLS de contacts 2x por conversa); parâmetro SEM NOME de propósito — com nome a PostgREST a exporia em /rpc, e ali uma linha fabricada leria force_human/is_blocked de outro tenant. Passa is_group desde a 0482 (grupos de WhatsApp na inbox).';
@@ -46554,6 +46641,11 @@ end; $$;
 revoke all on function public.fn_service_event_origin(uuid,uuid,uuid,uuid) from public,anon,authenticated;
 grant execute on function public.fn_service_event_origin(uuid,uuid,uuid,uuid) to service_role;
 
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.emit_event(text,text,uuid,jsonb,jsonb,uuid)') is null then
+    execute $fn_antiga$
 CREATE OR REPLACE FUNCTION public.emit_event(p_event_type text, p_entity_kind text, p_entity_id uuid, p_payload jsonb DEFAULT '{}'::jsonb, p_metadata jsonb DEFAULT '{}'::jsonb, p_organization_id uuid DEFAULT NULL::uuid)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -46647,7 +46739,10 @@ begin
   returning id into v_event_id;
 
   return v_event_id;
-end $function$;
+end $function$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 revoke execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) from public, anon;
 grant  execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) to authenticated, service_role;
 
@@ -46856,6 +46951,11 @@ begin
   return new;
 end$$;
 
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.emit_event(text,text,uuid,jsonb,jsonb,uuid)') is null then
+    execute $fn_antiga$
 CREATE OR REPLACE FUNCTION public.emit_event(p_event_type text, p_entity_kind text, p_entity_id uuid, p_payload jsonb DEFAULT '{}'::jsonb, p_metadata jsonb DEFAULT '{}'::jsonb, p_organization_id uuid DEFAULT NULL::uuid)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -46958,7 +47058,10 @@ begin
   returning id into v_event_id;
 
   return v_event_id;
-end $function$;
+end $function$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 revoke execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) from public, anon;
 grant  execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) to authenticated, service_role;
 
@@ -47384,6 +47487,11 @@ revoke execute on function public.fn_followup_turno_descartado(uuid, uuid) from 
 grant execute on function public.fn_followup_turno_descartado(uuid, uuid) to service_role;
 
 -- Reserva a autoridade nova no emissor público; fn_log_event delega a ele.
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.emit_event(text,text,uuid,jsonb,jsonb,uuid)') is null then
+    execute $fn_antiga$
 CREATE OR REPLACE FUNCTION public.emit_event(p_event_type text, p_entity_kind text, p_entity_id uuid, p_payload jsonb DEFAULT '{}'::jsonb, p_metadata jsonb DEFAULT '{}'::jsonb, p_organization_id uuid DEFAULT NULL::uuid)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -47488,7 +47596,10 @@ begin
   returning id into v_event_id;
 
   return v_event_id;
-end $function$;
+end $function$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 revoke execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) from public, anon;
 grant  execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) to authenticated, service_role;
 
@@ -52025,6 +52136,11 @@ create index if not exists conversations_contact_id_idx
 -- a primeira definição deste arquivo, e um objeto do operador sobre a função
 -- (view de relatório) fazia o DROP falhar e travava a atualização. Os grants
 -- logo abaixo continuam reafirmando as duas origens de EXECUTE.
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.comando_da_conversa(public.conversations)') is null then
+    execute $fn_antiga$
 create or replace function public.comando_da_conversa(public.conversations)
 returns text
 language sql
@@ -52044,7 +52160,10 @@ as $comando$
     now(),
     coalesce($1.is_group, false)
   );
-$comando$;
+$comando$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 comment on function public.comando_da_conversa(public.conversations)
   is 'Campo calculado exposto pelo PostgREST: ?select=comando_da_conversa e ?comando_da_conversa=in.(...). A trava do contato vem da COLUNA contato_trava_humano (issue #2739), não de subconsulta por linha; o prazo do silêncio é avaliado NA CONSULTA com now() de verdade. SECURITY DEFINER e parâmetro SEM NOME desde a 0404 (issue #1571). A regra em si é fn_comando_da_conversa.';
@@ -53676,6 +53795,11 @@ end $$;
 revoke all on function public.fn_service_event_contact(uuid,text,text,uuid) from public,anon,authenticated;
 grant execute on function public.fn_service_event_contact(uuid,text,text,uuid) to service_role;
 
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.emit_event(text,text,uuid,jsonb,jsonb,uuid)') is null then
+    execute $fn_antiga$
 CREATE OR REPLACE FUNCTION public.emit_event(p_event_type text, p_entity_kind text, p_entity_id uuid, p_payload jsonb DEFAULT '{}'::jsonb, p_metadata jsonb DEFAULT '{}'::jsonb, p_organization_id uuid DEFAULT NULL::uuid)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -53783,7 +53907,10 @@ begin
   returning id into v_event_id;
 
   return v_event_id;
-end $function$;
+end $function$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 revoke execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) from public, anon;
 grant  execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) to authenticated, service_role;
 
@@ -59992,6 +60119,11 @@ end $$;
 revoke all on function public.fn_service_event_contact(uuid,text,text,uuid) from public,anon,authenticated;
 grant execute on function public.fn_service_event_contact(uuid,text,text,uuid) to service_role;
 
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.emit_event(text,text,uuid,jsonb,jsonb,uuid)') is null then
+    execute $fn_antiga$
 CREATE OR REPLACE FUNCTION public.emit_event(p_event_type text, p_entity_kind text, p_entity_id uuid, p_payload jsonb DEFAULT '{}'::jsonb, p_metadata jsonb DEFAULT '{}'::jsonb, p_organization_id uuid DEFAULT NULL::uuid)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -60102,7 +60234,10 @@ begin
   returning id into v_event_id;
 
   return v_event_id;
-end $function$;
+end $function$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 revoke execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) from public, anon;
 grant  execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) to authenticated, service_role;
 
@@ -60140,6 +60275,11 @@ end $$;
 revoke all on function public.fn_service_event_contact(uuid,text,text,uuid) from public,anon,authenticated;
 grant execute on function public.fn_service_event_contact(uuid,text,text,uuid) to service_role;
 
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.emit_event(text,text,uuid,jsonb,jsonb,uuid)') is null then
+    execute $fn_antiga$
 CREATE OR REPLACE FUNCTION public.emit_event(p_event_type text, p_entity_kind text, p_entity_id uuid, p_payload jsonb DEFAULT '{}'::jsonb, p_metadata jsonb DEFAULT '{}'::jsonb, p_organization_id uuid DEFAULT NULL::uuid)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -60254,7 +60394,10 @@ begin
   returning id into v_event_id;
 
   return v_event_id;
-end $function$;
+end $function$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 revoke execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) from public, anon;
 grant  execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) to authenticated, service_role;
 
@@ -71730,6 +71873,11 @@ comment on function public.fn_org_tem_automatico(uuid)
 -- assinatura e o parâmetro sem nome já são os da 0645, e o `update.sh` roda sem
 -- ON_ERROR_STOP — um `create` que falhasse depois do `drop` deixaria a Inbox
 -- sem o campo calculado. O replace também preserva a ACL (reafirmada abaixo).
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.comando_da_conversa(public.conversations)') is null then
+    execute $fn_antiga$
 create or replace function public.comando_da_conversa(public.conversations)
 returns text
 language sql
@@ -71758,7 +71906,10 @@ as $comando$
         coalesce($1.is_group, false)
       ) as comando
     ) as base;
-$comando$;
+$comando$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 comment on function public.comando_da_conversa(public.conversations)
   is 'Campo calculado exposto pelo PostgREST: ?select=comando_da_conversa e ?comando_da_conversa=in.(...). A trava do contato vem da COLUNA contato_trava_humano (issue #2739); o prazo do silêncio é avaliado NA CONSULTA com now() de verdade; e `automatico` vira `ninguem` quando a organização não tem agente no ar (issue #4012: fn_org_tem_automatico). SECURITY DEFINER e parâmetro SEM NOME desde a 0404 (issue #1571). A regra em si é fn_comando_da_conversa.';
@@ -71840,6 +71991,11 @@ create trigger trg_conversation_closed_no_log
   execute function public.fn_emit_conversation_closed();
 
 -- A reserva: encerramento de conversa não se forja pela sessão do usuário.
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.emit_event(text,text,uuid,jsonb,jsonb,uuid)') is null then
+    execute $fn_antiga$
 CREATE OR REPLACE FUNCTION public.emit_event(p_event_type text, p_entity_kind text, p_entity_id uuid, p_payload jsonb DEFAULT '{}'::jsonb, p_metadata jsonb DEFAULT '{}'::jsonb, p_organization_id uuid DEFAULT NULL::uuid)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -71959,7 +72115,10 @@ begin
   returning id into v_event_id;
 
   return v_event_id;
-end $function$;
+end $function$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 revoke execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) from public, anon;
 grant  execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) to authenticated, service_role;
 
@@ -72272,6 +72431,11 @@ grant  execute on function public.fn_automatico_da_conversa(uuid, uuid, uuid) to
 -- primeiro por ser a mais barata (um `exists`) e por dar o nome mais preciso —
 -- organização sem agente implica número sem agente, então na ordem inversa
 -- `ninguem` nunca sairia. Nos dois casos a Fila mostra e a carteira leva.
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.comando_da_conversa(public.conversations)') is null then
+    execute $fn_antiga$
 create or replace function public.comando_da_conversa(public.conversations)
 returns text
 language sql
@@ -72308,7 +72472,10 @@ as $comando$
         coalesce($1.is_group, false)
       ) as comando
   ) as base;
-$comando$;
+$comando$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 comment on function public.comando_da_conversa(public.conversations)
   is 'Campo calculado exposto pelo PostgREST: ?select=comando_da_conversa e ?comando_da_conversa=in.(...). Resolve o contato e carimba now(); a regra em si é fn_comando_da_conversa, e `automatico` é rebaixado a `ninguem` quando a organização não tem agente no ar (fn_org_tem_automatico) e a `aguardando` quando nenhum agente vai responder este número (fn_automatico_da_conversa) — issue #4012. SECURITY DEFINER desde a 0404 (issue #1571); parâmetro SEM NOME de propósito. Passa is_group desde a 0482.';
@@ -72321,6 +72488,11 @@ grant  execute on function public.comando_da_conversa(public.conversations) to a
 -- dizendo "Automático atendendo" onde o banco já respondeu `aguardando`: é a
 -- divergência de duas réguas que este PR fecha. O campo entrega o FATO (há
 -- quem atenda?) para `comandoDaConversa()` decidir junto com o resto.
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.automatico_da_conversa(public.conversations)') is null then
+    execute $fn_antiga$
 create or replace function public.automatico_da_conversa(public.conversations)
 returns boolean
 language sql
@@ -72333,7 +72505,10 @@ as $campo$
     $1.channel_session_id,
     $1.contact_id
   );
-$campo$;
+$campo$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 comment on function public.automatico_da_conversa(public.conversations)
   is 'Campo calculado exposto pelo PostgREST: há agente que vai responder ESTA conversa? Alimenta o espelho TypeScript (comandoDaConversa, lib/inbox/comando-da-conversa.ts) para a tela não recalcular a mesma pergunta com outra régua. Issue #4012.';
@@ -74537,6 +74712,11 @@ $$;
 revoke all on function public.fn_responder_caso_por_whatsapp(uuid,uuid,uuid,text[],text,text,text) from public,anon,authenticated;
 grant execute on function public.fn_responder_caso_por_whatsapp(uuid,uuid,uuid,text[],text,text,text) to service_role;
 
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.emit_event(text,text,uuid,jsonb,jsonb,uuid)') is null then
+    execute $fn_antiga$
 CREATE OR REPLACE FUNCTION public.emit_event(p_event_type text, p_entity_kind text, p_entity_id uuid, p_payload jsonb DEFAULT '{}'::jsonb, p_metadata jsonb DEFAULT '{}'::jsonb, p_organization_id uuid DEFAULT NULL::uuid)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -74660,7 +74840,10 @@ begin
   returning id into v_event_id;
 
   return v_event_id;
-end $function$;
+end $function$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 revoke execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) from public, anon;
 grant  execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) to authenticated, service_role;
 
@@ -86530,6 +86713,11 @@ notify pgrst, 'reload schema';
 -- desfecho do negócio e o de `service_origin` ficam como estão. Corpo copiado
 -- da ÚLTIMA definição da função no baseline (régua do `rfind`).
 
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.emit_event(text,text,uuid,jsonb,jsonb,uuid)') is null then
+    execute $fn_antiga$
 CREATE OR REPLACE FUNCTION public.emit_event(p_event_type text, p_entity_kind text, p_entity_id uuid, p_payload jsonb DEFAULT '{}'::jsonb, p_metadata jsonb DEFAULT '{}'::jsonb, p_organization_id uuid DEFAULT NULL::uuid)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -86657,7 +86845,10 @@ begin
   returning id into v_event_id;
 
   return v_event_id;
-end $function$;
+end $function$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 revoke execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) from public, anon;
 grant  execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) to authenticated, service_role;
 
@@ -97525,6 +97716,11 @@ end $$;
 revoke all on function public.fn_service_event_contact(uuid,text,text,uuid) from public,anon,authenticated;
 grant execute on function public.fn_service_event_contact(uuid,text,text,uuid) to service_role;
 
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if to_regprocedure('public.emit_event(text,text,uuid,jsonb,jsonb,uuid)') is null then
+    execute $fn_antiga$
 CREATE OR REPLACE FUNCTION public.emit_event(p_event_type text, p_entity_kind text, p_entity_id uuid, p_payload jsonb DEFAULT '{}'::jsonb, p_metadata jsonb DEFAULT '{}'::jsonb, p_organization_id uuid DEFAULT NULL::uuid)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -97657,7 +97853,10 @@ begin
   returning id into v_event_id;
 
   return v_event_id;
-end $function$;
+end $function$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 revoke execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) from public, anon;
 grant  execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) to authenticated, service_role;
 
@@ -98992,8 +99191,12 @@ comment on column public.lgpd_requests.execucao_iniciada_em is
 -- `calendar_connections` esconde a conexão do dono de um atendente, e sem
 -- atravessá-la só o que a pessoa logada enxerga conta como ocupação (#879).
 
-drop function if exists public.fn_agenda_ocupacao_google_do_dono(uuid, uuid, timestamptz, timestamptz);
-
+-- Superseded by a later definition: run it only when the function is missing, so a re-apply never
+-- puts a weaker body back, not even between two statements.
+do $so_se_faltar$ begin
+  if coalesce(pg_get_function_result(to_regprocedure('public.fn_agenda_ocupacao_google_do_dono(uuid,uuid,timestamptz,timestamptz)')), '') not like '%connection_id%' then
+    drop function if exists public.fn_agenda_ocupacao_google_do_dono(uuid, uuid, timestamptz, timestamptz);
+    execute $fn_antiga$
 create function public.fn_agenda_ocupacao_google_do_dono(
   p_org uuid,
   p_owner uuid,
@@ -99035,7 +99238,10 @@ as $$
      -- Cruzamento ESTRITO, a régua de `colide`: encostar não é ocupar.
      and e.starts_at < p_ate
      and e.ends_at > p_de;
-$$;
+$$
+$fn_antiga$;
+  end if;
+end $so_se_faltar$;
 
 revoke execute on function public.fn_agenda_ocupacao_google_do_dono(uuid, uuid, timestamptz, timestamptz) from public, anon;
 grant  execute on function public.fn_agenda_ocupacao_google_do_dono(uuid, uuid, timestamptz, timestamptz) to authenticated, service_role;
@@ -99505,7 +99711,7 @@ language sql stable security definer set search_path = public as $$
          case when v.ve then c.id end, case when v.ve then c.provider end, case when v.ve then c.last_sync_at end
     from public.calendar_selected_external_events e
     join public.calendar_connections c on c.organization_id = e.organization_id and c.id = e.connection_id
-    cross join (select public.fn_agenda_ve_dados_da_conexao(p_org, p_owner) as ve) v
+    cross join (select public.fn_agenda_ve_dados_da_conexao(p_org, p_owner) as ve offset 0) v  -- offset 0: once, not per row
    where (auth.uid() is null or p_org in (select public.fn_user_org_ids()) or public.fn_is_platform_admin())
      and e.organization_id = p_org and c.user_id = p_owner
      and e.starts_at < p_ate and e.ends_at > p_de;
@@ -99660,6 +99866,30 @@ grant  execute on function public.automatico_da_conversa(public.conversations) t
 notify pgrst, 'reload schema';
 
 -- ---- permissoes: emit_event asks for agent (migration 9827) ----
+-- True unless the row EXISTS in the organization and the caller cannot see it (9827, direct calls only).
+create or replace function public.fn_sessao_ve_a_entidade(p_org uuid, p_kind text, p_id uuid)
+returns boolean language plpgsql security definer set search_path = public as $ve$
+begin
+  if p_id is null then return true; end if;
+  if p_kind in ('lead', 'crm_lead') then
+    return not exists (select 1 from public.crm_leads l where l.organization_id = p_org and l.id = p_id
+                          and not public.fn_can_view_lead(l.organization_id, l.owner_user_id));
+  elsif p_kind = 'conversation' then
+    return not exists (select 1 from public.conversations c where c.organization_id = p_org and c.id = p_id
+                          and not public.fn_sessao_ve_a_conversa(c));
+  elsif p_kind = 'message' then
+    return not exists (select 1 from public.messages m join public.conversations c on c.id = m.conversation_id
+                        where m.organization_id = p_org and m.id = p_id and not public.fn_sessao_ve_a_conversa(c));
+  elsif p_kind = 'calendar_appointment' then
+    return not exists (select 1 from public.calendar_appointments a where a.organization_id = p_org and a.id = p_id
+                          and not (public.fn_can_view_appointment(a.organization_id, a.owner_user_id)
+                                   or (a.organization_id in (select public.fn_user_org_ids())
+                                       and public.fn_colegas_podem_mexer_na_agenda(a.organization_id))));
+  end if;
+  return true;
+end $ve$;
+revoke execute on function public.fn_sessao_ve_a_entidade(uuid, text, uuid) from public, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.emit_event(p_event_type text, p_entity_kind text, p_entity_id uuid, p_payload jsonb DEFAULT '{}'::jsonb, p_metadata jsonb DEFAULT '{}'::jsonb, p_organization_id uuid DEFAULT NULL::uuid)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -99671,6 +99901,8 @@ declare
   v_event_id uuid;
   v_contact uuid;
   v_origin jsonb;
+  v_stack text;
+  v_direct boolean;
 begin
   -- message.received nasce somente do INSERT inbound interno. Um chamador
   -- público não pode reapresentar uma mensagem existente como evento novo.
@@ -99749,6 +99981,31 @@ begin
      and not public.fn_role_at_least(v_org_id, 'agent') then
     raise exception 'caller_not_authorized_for_org'
       using hint = 'emit_event: caller must hold at least the agent role in the organization';
+  end if;
+
+  -- A DIRECT call from the session (RPC, alone or through fn_log_event). Triggers and database functions that emit
+  -- on behalf of an operation they already authorized keep another frame on the stack and are not checked again.
+  get diagnostics v_stack = pg_context;
+  v_direct := auth.uid() is not null and not exists (
+    select 1 from unnest(string_to_array(v_stack, E'\n')) f
+     where f ~ '^(PL/pgSQL|SQL) function ' and f !~ '^PL/pgSQL function (public\.)?(emit_event|fn_log_event)\(');
+  if v_direct then
+    -- Types that drive automations and that no route emits with the session.
+    if p_event_type in ('message.failed', 'lead.silent_for', 'voice_call.missed', 'instagram.comment',
+                        'order.created', 'order.paid', 'order.payment_refused', 'order.tracking_updated',
+                        'cart.abandoned')
+       or p_event_type like 'hotelaria.%' then
+      raise exception 'reserved_event_type' using errcode = '42501';
+    end if;
+    if not (public.fn_sessao_ve_a_entidade(v_org_id, p_entity_kind, p_entity_id)
+            and public.fn_sessao_ve_a_entidade(v_org_id, 'crm_lead',
+                  case when p_payload->>'lead_id' ~* '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'
+                       then (p_payload->>'lead_id')::uuid end)
+            and public.fn_sessao_ve_a_entidade(v_org_id, 'conversation',
+                  case when p_payload->>'conversation_id' ~* '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'
+                       then (p_payload->>'conversation_id')::uuid end)) then
+      raise exception 'entity_not_visible' using errcode = '42501';
+    end if;
   end if;
 
   -- A ORIGEM E RESERVADA AO SERVIDOR — ENTAO O SERVIDOR TEM DE ESCREVE-LA.
@@ -108036,6 +108293,22 @@ begin
   revoke select on public.catalog_products from authenticated;
   execute format('grant select (%s) on public.catalog_products to authenticated', colunas);
 end $$;
+
+-- ---- permissoes: a source never takes a channel token (migration 9826) ----
+create or replace function public.fn_webhook_source_token_reservado() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from public.channel_sessions c where c.webhook_path_token = new.path_token)
+     or exists (select 1 from public.tenant_integrations i where i.webhook_path_token = new.path_token) then
+    raise exception 'webhook_source_path_token_reserved' using errcode = '23505';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.fn_webhook_source_token_reservado() from public, anon, authenticated;
+
+drop trigger if exists trg_webhook_source_token_reservado on public.webhook_sources;
+create trigger trg_webhook_source_token_reservado before insert or update of path_token on public.webhook_sources
+  for each row execute function public.fn_webhook_source_token_reservado();
 
 -- ---- permissoes: apply the minimum role (migration 9802) — LAST statements of this file ----
 -- 6. The calls (last statements of the migration and last block of the baseline appendix).
