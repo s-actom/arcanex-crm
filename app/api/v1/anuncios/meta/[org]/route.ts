@@ -40,6 +40,7 @@
  */
 import { NextResponse, type NextRequest } from "next/server";
 
+import { registoDaIdentidadeDoCliqueLigado } from "@/lib/conversoes/identidade-do-clique";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { ipDoClienteParaInet } from "@/lib/http/ip-do-cliente";
 import { navegadorDoCliente } from "@/lib/http/navegador-do-cliente";
@@ -93,7 +94,7 @@ export async function GET(req: NextRequest, ctx: RouteContext): Promise<Response
 
   const { data: organizacao, error: erroOrg } = await admin
     .from("organizations")
-    .select("id")
+    .select("id, settings")
     .eq("slug", org)
     .maybeSingle();
 
@@ -117,11 +118,14 @@ export async function GET(req: NextRequest, ctx: RouteContext): Promise<Response
     return paginaDeSaida(whatsAppUrl(config.whatsappE164, textoSemRef(config.messageTemplate)));
   }
 
+  const registaIdentidade = registoDaIdentidadeDoCliqueLigado(
+    (organizacao as { settings?: unknown } | null)?.settings,
+  );
   const criado = await criarClickRef(admin, "meta_ads_click_refs", organizationId, {
     utm,
     query_raw: { ...utm, ...cookies },
-    client_ip_address: ipDoClienteParaInet(req.headers),
-    client_user_agent: navegadorDoCliente(req.headers),
+    client_ip_address: registaIdentidade ? ipDoClienteParaInet(req.headers) : null,
+    client_user_agent: registaIdentidade ? navegadorDoCliente(req.headers) : null,
   });
   if (!criado) {
     // Falha ao gravar: mesma régua — a pessoa não paga o preço de um erro

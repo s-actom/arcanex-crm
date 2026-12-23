@@ -12963,6 +12963,8 @@ export const DICIONARIO: Traducoes = {
   "Já existe um pedido aberto deste tipo para este contato.": { es: "Ya hay una solicitud abierta de este tipo para este contacto." },
   "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar": { es: "Documento no válido: use al menos dos cifras para que la búsqueda lo encuentre" },
   "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar: ": { es: "Documento no válido: use al menos dos cifras para que la búsqueda lo encuentre: " },
+  "Guardar IP e navegador do clique no anúncio": { es: "Guardar IP y navegador del clic en el anuncio" },
+  "Vem desligado. Ligado, o link de anúncio da Meta guarda o IP e o navegador de quem clica, para casar a venda com o anúncio. São dados pessoais: ligue só se a sua política de privacidade cobre esse uso. O pedido de apagamento do contato os remove.": { es: "Viene desactivado. Activado, el enlace de anuncio de Meta guarda la IP y el navegador de quien hace clic, para asociar la venta con el anuncio. Son datos personales: actívelo solo si su política de privacidad cubre ese uso. La solicitud de eliminación del contacto los borra." },
   "Relatório de exportação disponível (a ligação expira em {horas} h).": {
     es: "Informe de exportación disponible (el enlace expira en {horas} h).",
   },

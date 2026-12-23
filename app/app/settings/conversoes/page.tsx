@@ -80,10 +80,12 @@ import { FormularioDeConversoesGoogle } from "./_formGoogle";
 import { DestinosVendaGoogle } from "./_destinosVendaGoogle";
 import { listarDestinosVendaGoogle } from "@/lib/conversoes/destinos-venda-google";
 import { IdentidadeDaConversao } from "./_identidadeDaMeta";
+import { RegistoDoClique } from "./_registoDoClique";
 import { VendaPeloCanal } from "./_vendaPeloCanal";
 import { OrigemPorHorario } from "./_origemPorHorario";
 import { LeadSubmittedCausal } from "./_leadSubmittedCausal";
 import { ativacaoLeadMeta } from "@/lib/conversoes/ativacao-lead-meta";
+import { registoDaIdentidadeDoCliqueLigado } from "@/lib/conversoes/identidade-do-clique";
 import { vendaPeloCanalLigada } from "@/lib/conversoes/venda-pelo-canal";
 import { origemPorHorarioLigada } from "@/lib/leads/origem-por-horario";
 import { identidadeDaMeta } from "@/lib/plataformas-de-anuncio/meta/identidade";
@@ -438,6 +440,10 @@ export default async function ConversoesPage({
             ligada={vendaPeloCanal}
             idioma={idioma}
             temCanalQueEnvia={temCanalQueEnvia}
+          />
+          <RegistoDoClique
+            ligado={registoDaIdentidadeDoCliqueLigado(linhaDaOrganizacao?.settings)}
+            idioma={idioma}
           />
           {estado.conectada && (
             <IdentidadeDaConversao

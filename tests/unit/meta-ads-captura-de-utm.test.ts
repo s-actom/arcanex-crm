@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 const estado = vi.hoisted(() => ({
-  organizacao: { id: "org-a" } as { id: string } | null,
+  organizacao: { id: "org-a" } as { id: string; settings?: unknown } | null,
   config: {
     whatsapp_e164: "+5511999999999",
     message_template: "Olá! Vim pelo site. [ref:{token}]",
@@ -67,8 +67,11 @@ const chamar = (
 const UTM_COMPLETA =
   "?utm_source=meta&utm_campaign=black-friday&utm_adset=mulheres-25-34&utm_ad=video-depoimento-v3";
 
+/** The company turned on recording the click's IP and browser (TL22/TL36). */
+const COM_REGISTO = { id: "org-a", settings: { conversions: { record_click_identity: true } } };
+
 beforeEach(() => {
-  estado.organizacao = { id: "org-a" };
+  estado.organizacao = COM_REGISTO;
   estado.config = {
     whatsapp_e164: "+5511999999999",
     message_template: "Olá! Vim pelo site. [ref:{token}]",
@@ -80,6 +83,18 @@ beforeEach(() => {
 });
 
 describe("GET /api/v1/anuncios/meta/[org]", () => {
+  it.each([
+    ["absent", { id: "org-a" }],
+    ["off", { id: "org-a", settings: { conversions: { record_click_identity: false } } }],
+  ])("does not record the IP or the browser when the setting is %s", async (_caso, organizacao) => {
+    estado.organizacao = organizacao;
+
+    await chamar(UTM_COMPLETA, { "x-forwarded-for": "192.0.2.15", "user-agent": "Mozilla/5.0" });
+
+    expect(estado.inserts).toHaveLength(1);
+    expect(estado.inserts[0]).toMatchObject({ client_ip_address: null, client_user_agent: null });
+  });
+
   it("guarda as UTMs e manda para o WhatsApp com o ref no texto", async () => {
     const resposta = await chamar(UTM_COMPLETA);
 

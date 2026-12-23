@@ -17954,5 +17954,7 @@
   "Este contato já foi anonimizado.": "Ce contact a déjà été anonymisé.",
   "Já existe um pedido aberto deste tipo para este contato.": "Une demande de ce type est déjà ouverte pour ce contact.",
   "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar": "Document non valide : utilisez au moins deux chiffres pour que la recherche le trouve",
-  "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar: ": "Document non valide : utilisez au moins deux chiffres pour que la recherche le trouve: "
+  "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar: ": "Document non valide : utilisez au moins deux chiffres pour que la recherche le trouve: ",
+  "Guardar IP e navegador do clique no anúncio": "Conserver l'IP et le navigateur du clic publicitaire",
+  "Vem desligado. Ligado, o link de anúncio da Meta guarda o IP e o navegador de quem clica, para casar a venda com o anúncio. São dados pessoais: ligue só se a sua política de privacidade cobre esse uso. O pedido de apagamento do contato os remove.": "Désactivé par défaut. Activé, le lien publicitaire Meta conserve l'IP et le navigateur de la personne qui clique, pour rattacher la vente à la publicité. Ce sont des données personnelles : activez seulement si votre politique de confidentialité couvre cet usage. La demande d'effacement du contact les supprime."
 }

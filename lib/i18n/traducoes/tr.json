@@ -11785,5 +11785,7 @@
   "Este contato já foi anonimizado.": "Bu kişi zaten anonimleştirildi.",
   "Já existe um pedido aberto deste tipo para este contato.": "Bu kişi için bu türde açık bir talep zaten var.",
   "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar": "Geçersiz belge: aramanın bulabilmesi için en az iki rakam kullanın",
-  "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar: ": "Geçersiz belge: aramanın bulabilmesi için en az iki rakam kullanın: "
+  "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar: ": "Geçersiz belge: aramanın bulabilmesi için en az iki rakam kullanın: ",
+  "Guardar IP e navegador do clique no anúncio": "Reklam tıklamasının IP'sini ve tarayıcısını sakla",
+  "Vem desligado. Ligado, o link de anúncio da Meta guarda o IP e o navegador de quem clica, para casar a venda com o anúncio. São dados pessoais: ligue só se a sua política de privacidade cobre esse uso. O pedido de apagamento do contato os remove.": "Varsayılan olarak kapalıdır. Açıkken Meta reklam bağlantısı, satışı reklamla eşleştirmek için tıklayanın IP'sini ve tarayıcısını saklar. Bunlar kişisel verilerdir: yalnızca gizlilik politikanız bu kullanımı kapsıyorsa açın. Kişinin silme talebi bunları kaldırır."
 }

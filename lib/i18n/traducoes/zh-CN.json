@@ -6266,5 +6266,7 @@
   "Este contato já foi anonimizado.": "该联系人已被匿名化。",
   "Já existe um pedido aberto deste tipo para este contato.": "该联系人已有同类型的未完成请求。",
   "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar": "证件无效：请至少使用两位数字，以便搜索能找到",
-  "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar: ": "证件无效：请至少使用两位数字，以便搜索能找到："
+  "Documento inválido: use pelo menos dois algarismos, para a pesquisa o encontrar: ": "证件无效：请至少使用两位数字，以便搜索能找到：",
+  "Guardar IP e navegador do clique no anúncio": "保存广告点击的 IP 和浏览器",
+  "Vem desligado. Ligado, o link de anúncio da Meta guarda o IP e o navegador de quem clica, para casar a venda com o anúncio. São dados pessoais: ligue só se a sua política de privacidade cobre esse uso. O pedido de apagamento do contato os remove.": "默认关闭。开启后，Meta 广告链接会保存点击者的 IP 和浏览器，用于将成交与广告对应。这些属于个人数据：仅当您的隐私政策涵盖此用途时才开启。联系人的删除请求会移除这些数据。"
 }
