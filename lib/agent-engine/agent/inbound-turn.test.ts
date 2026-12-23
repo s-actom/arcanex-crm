@@ -460,7 +460,7 @@ describe("the turn hands the organization language to the prompt it sends", () =
     const marcas = new Map<string, Date>([[JOB, new Date(AGORA.getTime() - 30_000)]]);
     const banco = bancoFingido([mensagem(MENSAGEM, "Qual é o preço?", 60)], marcas);
     const base = banco.pool.query.getMockImplementation()!;
-    banco.pool.query.mockImplementation(async (sql: string, params: unknown[] = []) => {
+    const answer = async (sql: string, params: unknown[] = []) => {
       if (sql.includes("select timezone, locale from organizations")) {
         return { rows: [{ timezone: "Europe/Lisbon", locale: "pt-PT" }] };
       }
@@ -469,7 +469,8 @@ describe("the turn hands the organization language to the prompt it sends", () =
         return { rows: [{ layer: "platform", version_id: "v1", content }] };
       }
       return base(sql, params);
-    });
+    };
+    banco.pool.query.mockImplementation(answer as typeof base);
     await rodarTurno(banco, jobDoTurno(JOB, MENSAGEM, marcas.get(JOB)!));
     const pedido = modeloFake.chamadas.find((c) => c.purpose === "agent_turn")!.pedido;
     const system = JSON.stringify(pedido.system);
