@@ -102794,6 +102794,33 @@ select public.fn_lgpd_enfileirar_anonimizados_antigos();
 -- personal cut (9765) let it through with the number, even after the owner marked
 -- that contact personal. The cut now also reads the number, main and extra,
 -- with the ninth-digit variants. A number nobody marked personal stays visible.
+-- contato_pessoal(voice_calls): defined once, by migration 9832 further down, with this rule and the second factor.
+
+-- ---- junction: fn_proteger_modulo_provisionado (migration 9831) ----
+-- Mirror of supabase/migrations/20261223130000_9831_one_door_closes_every_table.sql.
+-- 9831 - one door closes every table, whichever package created it
+--
+-- 9801 and 9802 each redefined the function without the other's part: whichever ran last silently
+-- undid the other. Runs after both.
+
+create or replace function public.fn_proteger_modulo_provisionado() returns void
+language plpgsql set search_path = public as $$
+begin
+  perform public.fn_proteger_tabelas_de_organizacao();
+  perform public.fn_aplicar_travas_de_suporte();
+  perform public.fn_fechar_privilegios_de_tabela();   -- before the next two: both skip server-only tables
+  perform public.fn_apply_mfa_session_locks();
+  perform public.fn_aplicar_papel_minimo();
+end $$;
+revoke execute on function public.fn_proteger_modulo_provisionado() from public, anon, authenticated, service_role;
+-- ---- end of migration 9831 ----
+
+-- ---- junction: contato_pessoal (migration 9832) ----
+-- Mirror of supabase/migrations/20261223130100_9832_a_personal_call_keeps_both_rules.sql.
+-- 9832 - a personal call keeps both rules: the second factor and the number with no contact record
+--
+-- 9801 and 9816 each redefined the call field without the other's part. Runs after both.
+
 create or replace function public.contato_pessoal(v public.voice_calls)
   returns boolean
   language sql
@@ -102808,7 +102835,11 @@ as $$
      and (current_setting('role') in ('none', 'service_role')
       or exists (select 1 from public.user_organizations u
                   where u.user_id = auth.uid() and u.organization_id = v.organization_id
-                    and u.revoked_at is null)
+                    and u.revoked_at is null
+                    and (current_setting('arcanex.mfa_proven', true) = statement_timestamp()::text
+                          || coalesce(current_setting('request.jwt.claim.sub', true), '')
+                          || coalesce(current_setting('request.jwt.claims', true), '')
+                         or public.fn_session_mfa_remember()))
       or public.fn_is_platform_admin())
     then case
       when v.contact_id is not null then
@@ -102831,28 +102862,9 @@ as $$
     else true
   end
 $$;
-
 revoke execute on function public.contato_pessoal(public.voice_calls) from public, anon;
 grant  execute on function public.contato_pessoal(public.voice_calls) to authenticated, service_role;
-
--- ---- junction: fn_proteger_modulo_provisionado (migration 9831) ----
--- Mirror of supabase/migrations/20261223130000_9831_one_door_closes_every_table.sql.
--- 9831 - one door closes every table, whichever package created it
---
--- 9801 and 9802 each redefined the function without the other's part: whichever ran last silently
--- undid the other. Runs after both.
-
-create or replace function public.fn_proteger_modulo_provisionado() returns void
-language plpgsql set search_path = public as $$
-begin
-  perform public.fn_proteger_tabelas_de_organizacao();
-  perform public.fn_aplicar_travas_de_suporte();
-  perform public.fn_fechar_privilegios_de_tabela();   -- before the next two: both skip server-only tables
-  perform public.fn_apply_mfa_session_locks();
-  perform public.fn_aplicar_papel_minimo();
-end $$;
-revoke execute on function public.fn_proteger_modulo_provisionado() from public, anon, authenticated, service_role;
--- ---- end of migration 9831 ----
+-- ---- end of migration 9832 ----
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
