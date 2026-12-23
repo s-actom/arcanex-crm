@@ -11,6 +11,7 @@
 KIT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$KIT_DIR/_common.sh"
 enter_project
+source "$KIT_DIR/_senha-do-banco.sh"
 
 BACKUP_DIR="${BACKUP_DIR:-$PROJECT_DIR/backups}"
 # Retenção por QUANTIDADE, por tipo (#4837). Vem do .env — `load_env` já rodou
@@ -57,14 +58,22 @@ lock="$BACKUP_DIR/.backup.lock"
 espera="${BACKUP_ESPERA_LOCK:-0}"
 case "$espera" in ''|*[!0-9]*) espera=0 ;; esac
 if command -v flock >/dev/null 2>&1; then
-  if exec 9>"$lock"; then
-    if ! flock -w "$espera" 9; then
+  if exec 9>>"$lock"; then
+    if ! flock -n 9; then
       if [ "$espera" -gt 0 ]; then
-        die "outro backup em curso nesta pasta ($BACKUP_DIR), ou uma restauração, há mais de ${espera}s — não sigo sem um backup deste momento."
+        c_ylw "• há uma cópia ou uma restauração em curso nesta pasta: espero até ${espera}s."
+        flock -w "$espera" 9 \
+          || die "outro backup em curso nesta pasta ($BACKUP_DIR), ou uma restauração, há mais de ${espera}s — não sigo sem um backup deste momento."
+      elif [ "$(head -n 1 "$lock" 2>/dev/null)" = "copia" ]; then
+        c_ylw "⚠ outro backup em curso nesta pasta ($BACKUP_DIR) — saindo sem tocar em arquivo nenhum. O backup que está rodando publica o dump dele; dois ao mesmo tempo corromperiam o arquivo (#4222)."
+        exit 0
+      else
+        die "há uma restauração em curso nesta instalação: NÃO fiz o backup. Rode de novo quando ela terminar."
       fi
-      c_ylw "⚠ outro backup em curso nesta pasta ($BACKUP_DIR), ou uma restauração — saindo sem tocar em arquivo nenhum. O backup que está rodando publica o dump dele; dois ao mesmo tempo corromperiam o arquivo (#4222)."
-      exit 0
     fi
+    printf 'copia\n' > "$lock"
+    # Leftovers of a run that was killed; safe only while holding the lock.
+    rm -f "$BACKUP_DIR"/.db-*.parcial "$BACKUP_DIR"/.waha-*.parcial "$BACKUP_DIR"/.storage-*.parcial
   else
     c_ylw "⚠ não consegui criar a trava $lock: sigo sem exclusão mútua — não rode dois backups ao mesmo tempo nesta pasta."
   fi
@@ -100,6 +109,21 @@ if [ -n "$PENDENTE" ] && [ "${BACKUP_COM_ACESSO_PENDENTE:-0}" != 1 ]; then
   die "há uma restauração que não fechou neste banco: não fiz o backup (ele copiaria um banco pela metade). Conclua com: bash selfhost-kit/update.sh --force"
 fi
 
+# Is the door (USAGE on public) open in the source? Asked to the database, not
+# read from dump text. Closed means a restore that did not finish: only the
+# safety copy of update.sh is taken then, and it is marked so that restoring it
+# opens nothing by itself.
+porta="$(pg_container postgres:17-alpine psql "$(url_do_schema)" -tA -c \
+  "/*porta-origem*/ select has_schema_privilege('authenticated','public','usage')" </dev/null)" \
+  || die "não consegui falar com o banco (veja o motivo acima): NÃO fiz o backup."
+FECHADA=""
+if [ "$porta" = f ] || [ -n "$PENDENTE" ]; then
+  [ "${BACKUP_COM_ACESSO_PENDENTE:-0}" = 1 ] \
+    || die "o acesso ao banco está fechado (uma restauração que não acabou?): NÃO fiz o backup. Conclua com: bash selfhost-kit/update.sh --force"
+  FECHADA=1
+  c_ylw "⚠ o acesso ao banco está fechado: esta cópia fica assinalada assim, e restaurá-la não abre o acesso sozinha."
+fi
+
 # Timestamp vem do host (não do script) pra manter determinismo do kit.
 # Depois da trava de propósito: dois processos não podem nascer com o mesmo nome.
 ts="$(date +%Y%m%d-%H%M%S)"
@@ -124,29 +148,23 @@ parcial_db="$BACKUP_DIR/.db-$ts.sql.gz.parcial"
 # that stops halfway stays closed:
 #   1. the fence (_fecho-do-restauro.sql);
 #   2. the dump, without privileges;
-#   3. the source's own GRANT/REVOKE/default privileges for `public`, with the
-#      `ON SCHEMA public` ones last: pg_dump writes them first, and until the
-#      function REVOKEs run, every function is still open to PUBLIC.
+#   3. the source's permissions for `public`, from the catalog
+#      (_permissoes-da-copia.sql), with the schema itself last.
 # Steps are chained with && because `set -e` does not act inside `if !`.
 despejar_banco() {
-  local esquema acl
+  local acl
   cat "$KIT_DIR/_fecho-do-restauro.sql" &&
   pg_container postgres:17-alpine pg_dump "$(url_do_schema)" --no-owner --no-privileges &&
-  esquema="$(pg_container postgres:17-alpine pg_dump "$(url_do_schema)" --no-owner --schema-only -n public)" &&
-  # Only ACL sections: a line inside a function body may also start with GRANT.
-  # MAINTAIN does not exist before Postgres 17.
-  acl="$(printf '%s\n' "$esquema" | awk '
-      /^-- (Data for )?Name: .*; Type: / { acl = ($0 ~ /; Type: (DEFAULT )?ACL;/) }
-      acl && /^(GRANT|REVOKE|ALTER DEFAULT PRIVILEGES) /' | sed -E 's/,MAINTAIN//; s/MAINTAIN,//')" &&
-  # A file that closes and cannot reopen is not a backup.
-  grep -qE '^GRANT .*USAGE.* ON SCHEMA public TO .*authenticated' <<<"$acl" &&
+  acl="$(pg_container -v "$KIT_DIR/_permissoes-da-copia.sql:/acl.sql:ro" postgres:17-alpine \
+    psql "$(url_do_schema)" -qtA -v ON_ERROR_STOP=1 -f /acl.sql </dev/null)" &&
+  grep -qx -- '-- arcanex-porta: abaixo' <<<"$acl" &&
   printf -- '-- arcanex-acl: 1\n' &&
-  # pg_dump only writes what differs from a new database, where PUBLIC has USAGE:
-  # no REVOKE line means the source still had it, and the fence took it away.
-  printf '%s\n' "$acl" | awk '
-      / ON SCHEMA public / { if ($0 ~ /^REVOKE .*USAGE.* FROM PUBLIC;/) revogado = 1; porta = porta $0 "\n"; next }
-      { print }
-      END { if (!revogado) print "GRANT USAGE ON SCHEMA public TO PUBLIC;"; printf "%s", porta }' &&
+  if [ -n "$FECHADA" ]; then
+    printf '%s\n' "$acl" | sed '/^-- arcanex-porta: abaixo$/,$d' &&
+    printf -- '-- arcanex-porta: abaixo\n-- arcanex-porta: fechada\n'
+  else
+    printf '%s\n' "$acl"
+  fi &&
   printf -- '-- arcanex-acl: fim\n'
 }
 
