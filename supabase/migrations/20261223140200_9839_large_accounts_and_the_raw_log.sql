@@ -1,5 +1,5 @@
 -- 9839 - large accounts finish in time, and the raw webhook log keeps nobody
--- manifest: **Large accounts finish in time, and an emptied webhook delivery keeps nobody.** The number inside the message id and the error text leaves with the body of the delivery (7 days, or the pass of an erasure). Anonymising a person no longer empties another contact's deal that only names them, nor the B2B person another record uses. The inbox counts take tenths of a second on a large account, not seconds. Clearing the data of a company that keeps receiving messages finishes.
+-- manifest: **Large accounts finish in time, and an emptied webhook delivery keeps nobody.** The number inside the message id and the error text leaves with the body of the delivery (7 days, or the pass of an erasure). Anonymising a person no longer empties another contact's deal that only names them, nor the B2B person another record uses. The inbox counts take tenths of a second on a large account, not seconds. Clearing the data of a company that keeps receiving messages finishes. A company of any size can be deleted: it goes in batches, and an interrupted deletion resumes.
 
 -- ==== 1. The raw webhook log: an emptied delivery holds nobody ====
 -- The 7-day retention and the pass of an erasure (9804) took the body and left the number inside the id the channel
@@ -804,5 +804,256 @@ end;
 $$;
 -- Finding the end of each batch of messages (lib/settings/apagar-dados-operacionais.ts, in order of id) reads the whole table without it.
 create index if not exists messages_org_id_idx on public.messages (organization_id, id);
+
+-- Deleting a company. The function of 0614 with three things more: it asks about the live subscription before anything goes, takes a
+-- large company in batches (`concluida: false` means «call me again»), and writes in the tombstone what was there at the start.
+create or replace function public.fn_excluir_organizacao(
+  p_org uuid,
+  p_actor uuid,
+  p_confirmacao text,
+  p_motivo text,
+  p_request_id text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $f$
+declare
+  v_org record;
+  v_membros uuid[];
+  v_removiveis uuid[];
+  v_contagens jsonb;
+  v_lgpd jsonb;
+  v_suporte jsonb;
+  v_auditoria jsonb;
+  v_inventario jsonb;
+  v_tabela regclass;
+  v_sobra bigint;
+  v_comeco jsonb;
+  v_raizes constant text[] := array['messages', 'conversations', 'calendar_appointments', 'orders', 'crm_proposals', 'crm_tasks',
+    'vendas_registradas', 'pagamento_recebimentos', 'webhook_lead_captures', 'voice_calls', 'crm_leads', 'contacts',
+    'import_batches', 'people', 'companies', 'webhook_events_log'];
+  v_nome text;
+  v_grande boolean := false;
+  v_lote int;
+  v_t0 timestamptz;
+  v_ate constant timestamptz := clock_timestamp() + interval '2 seconds';
+begin
+  if auth.uid() is not null then
+    raise exception 'organizacao_exclusao_so_pelo_servidor' using errcode = '42501';
+  end if;
+  if p_motivo is null or length(btrim(p_motivo)) < 10 then
+    raise exception 'organizacao_exclusao_sem_motivo' using errcode = '22023';
+  end if;
+
+  select id, slug, display_name, legal_name, cnpj, status, suspended_kind, suspended_at, created_at
+    into v_org
+    from public.organizations
+   where id = p_org
+   for update;
+  if not found then
+    raise exception 'organizacao_inexistente' using errcode = 'PT404';
+  end if;
+  if v_org.status <> 'suspended' then
+    raise exception 'organizacao_nao_suspensa' using errcode = 'PT409';
+  end if;
+  if coalesce(v_org.suspended_kind, 'administrativa') = 'cobranca'
+     or exists (select 1 from public.event_log e
+                 where e.organization_id = p_org
+                   and e.event_type = 'tenant.suspended'
+                   and e.payload->>'kind' = 'cobranca'
+                   and e.created_at >= v_org.suspended_at) then
+    raise exception 'organizacao_com_cobranca_pendente' using errcode = 'PT409';
+  end if;
+  if p_confirmacao is distinct from v_org.slug then
+    raise exception 'organizacao_confirmacao_divergente' using errcode = '22023';
+  end if;
+
+  select coalesce(array_agg(user_id), '{}') into v_membros
+    from public.user_organizations where organization_id = p_org;
+
+  if exists (select 1 from public.cobranca_assinaturas a
+              where a.organization_id = p_org and a.provedor is not null
+                and (a.assinaturas_vivas > 1 or (a.assinaturas_vivas = 1 and not a.cancela_no_fim))) then
+    -- The trigger on organizations refuses this too, but only at the end: nothing may be gone by then.
+    raise exception 'organizacao_com_assinatura_viva' using errcode = 'PT409';
+  end if;
+
+  -- What an unfinished deletion of this same suspension had counted before it took anything.
+  select metadata into v_comeco from public.api_audit_log
+   where resource_type = 'organization' and resource_id = p_org and action = 'organization.deletion_started'
+     and created_at >= coalesce(v_org.suspended_at, v_org.created_at)
+   order by created_at desc limit 1;
+
+  if v_comeco is null then
+  select jsonb_build_object(
+    'membros', coalesce(array_length(v_membros, 1), 0),
+    'contatos', (select count(*) from public.contacts where organization_id = p_org),
+    'conversas', (select count(*) from public.conversations where organization_id = p_org),
+    'mensagens', (select count(*) from public.messages where organization_id = p_org),
+    'leads', (select count(*) from public.crm_leads where organization_id = p_org),
+    'canais', (select count(*) from public.channel_sessions where organization_id = p_org)
+  ) into v_contagens;
+  end if;
+
+  -- O que a LGPD exige guardar e o cascade apagaria: o atendimento a titular
+  -- (tipo, situação, prazos). Sem conteúdo nem contato — só a prova de que o
+  -- pedido existiu e como terminou.
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', id, 'tipo', request_type, 'escopo', scope, 'origem', source,
+           'situacao', status, 'recebido_em', received_at, 'prazo', due_at,
+           'concluido_em', completed_at) order by received_at), '[]'::jsonb)
+    into v_lgpd
+    from public.lgpd_requests where organization_id = p_org;
+
+  -- Quem da plataforma entrou nesta organização: o registro some com o cascade.
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'ator', actor_user_id, 'modo', access_mode,
+           'inicio', created_at, 'fim', ended_at) order by created_at), '[]'::jsonb)
+    into v_suporte
+    from public.platform_support_sessions where organization_id = p_org;
+
+  -- O que o app vai desligar lá fora, sem credencial: é a memória da retomada.
+  select jsonb_build_object(
+           'canais', coalesce((
+             select jsonb_agg(jsonb_build_object(
+                      'id', id, 'provider', provider,
+                      'waha_session_name', waha_session_name,
+                      'meta_phone_number_id', meta_phone_number_id,
+                      'wacalls_session_id', wacalls_session_id,
+                      'archived_at', archived_at) order by id)
+               from public.channel_sessions where organization_id = p_org), '[]'::jsonb),
+           'nuvemshop_store_id', (
+             select store_metadata->>'store_id' from public.tenant_integrations
+              where organization_id = p_org and provider = 'nuvemshop' limit 1))
+    into v_inventario;
+
+  -- A trilha que vai perder a org no SET NULL: quantas linhas e de quando.
+  select jsonb_build_object('linhas', count(*), 'primeira_em', min(created_at),
+                            'ultima_em', max(created_at))
+    into v_auditoria
+    from public.api_audit_log where organization_id = p_org;
+  v_contagens := coalesce(v_comeco -> 'contagens', v_contagens);
+  v_auditoria := coalesce(v_comeco -> 'auditoria', v_auditoria);
+
+  -- A large company does not fit in the 8 s of a call, and a call cut short took nothing: its rows go in batches, each call
+  -- keeps what it did, and the caller asks again. A company with less than 500 of everything goes whole, at the end, as before.
+  foreach v_nome in array v_raizes loop
+    if not v_grande then
+      execute format('select exists (select 1 from public.%I where organization_id = $1 offset 500)', v_nome) into v_grande using p_org;
+    end if;
+  end loop;
+  foreach v_nome in array case when v_grande then v_raizes else '{}'::text[] end || array(
+    -- Whatever else grew, modules included, as long as no delete rule and no other table stands in the way.
+    select c.relname::text from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attname = 'organization_id' and not a.attisdropped
+     where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and pg_has_role(c.relowner, 'usage') and c.relname <> all (v_raizes || '{lgpd_requests}'::text[])
+       and exists (select 1 from pg_constraint k where k.conrelid = c.oid and k.confrelid = 'public.organizations'::regclass
+                      and k.conkey = array[a.attnum] and k.confdeltype = 'c')
+       and exists (select 1 from pg_index i where i.indrelid = c.oid and i.indkey[0] = a.attnum and i.indpred is null)
+       and not exists (select 1 from pg_trigger g where g.tgrelid = c.oid and not g.tgisinternal and g.tgtype & 8 = 8)
+       and not exists (select 1 from pg_constraint k where k.confrelid = c.oid and k.contype = 'f' and k.confdeltype in ('a', 'r'))
+     order by 1) || '{api_audit_log}'::text[]
+  loop
+    if v_nome <> all (v_raizes) then
+      execute format('select exists (select 1 from public.%I where organization_id = $1 offset 500)', v_nome) into v_grande using p_org;
+      continue when not v_grande;
+    end if;
+    v_lote := 200;
+    loop
+      v_t0 := clock_timestamp();
+      -- The audit trail stays and loses the company, as it does when the company goes.
+      execute format(case v_nome when 'api_audit_log' then 'update public.%I set organization_id = null' else 'delete from public.%I' end
+        || ' where ctid = any (array(select ctid from public.%1$I where organization_id = $1 limit $2))', v_nome) using p_org, v_lote;
+      get diagnostics v_sobra = row_count;
+      exit when v_sobra = 0;
+      if clock_timestamp() > v_ate then
+        if v_comeco is null then
+          insert into public.api_audit_log (organization_id, actor_user_id, acting_as_platform_admin, action, resource_type, resource_id,
+                                            request_id, bypassed_rls, metadata)
+          values (null, p_actor, true, 'organization.deletion_started', 'organization', p_org, p_request_id, true,
+                  jsonb_build_object('slug', v_org.slug, 'motivo', btrim(p_motivo), 'contagens', v_contagens, 'auditoria', v_auditoria));
+        end if;
+        return jsonb_build_object('concluida', false);
+      end if;
+      -- As many as this server does in about half a second.
+      v_lote := least(5000, greatest(20, case when clock_timestamp() - v_t0 < interval '0.3 seconds' then v_lote * 2 else v_lote / 2 end));
+    end loop;
+  end loop;
+
+  -- A lápide: `organization_id` nulo de propósito (a linha sobrevive à
+  -- exclusão sem depender do SET NULL), `resource_id` = a organização.
+  insert into public.api_audit_log
+    (organization_id, actor_user_id, acting_as_platform_admin, action,
+     resource_type, resource_id, request_id, bypassed_rls, metadata)
+  values
+    (null, p_actor, true, 'organization.deleted', 'organization', p_org,
+     p_request_id, true,
+     jsonb_build_object(
+       'slug', v_org.slug, 'display_name', v_org.display_name,
+       'legal_name', v_org.legal_name, 'cnpj', v_org.cnpj,
+       'criada_em', v_org.created_at, 'motivo', btrim(p_motivo),
+       'suspended_kind', coalesce(v_org.suspended_kind, 'administrativa'),
+       'contagens', v_contagens, 'lgpd_requests', v_lgpd,
+       'acompanhamentos_de_suporte', v_suporte,
+       'membros', to_jsonb(v_membros), 'auditoria', v_auditoria,
+       'inventario_externo', v_inventario));
+
+  -- R1: tira o caminho agente → lead → event_log da cascata.
+  delete from public.crm_leads where organization_id = p_org;
+
+  -- Sem FK para organizations: sairia órfã com o corpo cru dos webhooks.
+  delete from public.webhook_events_log
+   where organization_id = p_org
+      or channel_session_id in (select id from public.channel_sessions where organization_id = p_org);
+
+  delete from public.organizations where id = p_org;
+
+  -- Conferência: nenhuma tabela pode guardar linha desta organização — vale
+  -- também para as tabelas que módulos criam em runtime (ADR-0002).
+  for v_tabela in
+    select a.attrelid::regclass
+      from pg_attribute a
+      join pg_class c on c.oid = a.attrelid and c.relkind = 'r'
+      join pg_namespace n on n.oid = c.relnamespace and n.nspname = 'public'
+     where a.attname = 'organization_id' and not a.attisdropped
+  loop
+    execute format('select count(*) from %s where organization_id = $1', v_tabela)
+      into v_sobra using p_org;
+    if v_sobra > 0 then
+      raise exception 'organizacao_exclusao_incompleta: % linha(s) em %', v_sobra, v_tabela
+        using errcode = 'P0001';
+    end if;
+  end loop;
+
+  -- Logins que pertenciam SÓ a esta organização (régua em fn_logins_sem_vinculo).
+  v_removiveis := public.fn_logins_sem_vinculo(v_membros);
+
+  return jsonb_build_object(
+    'organizacao', p_org,
+    'slug', v_org.slug,
+    'contagens', v_contagens,
+    'membros', to_jsonb(v_membros),
+    'usuarios_removiveis', to_jsonb(v_removiveis));
+end;
+$f$;
+
+-- What a deletion has started to take does not come back: the company may not return to work without half of its records.
+create or replace function public.fn_empresa_a_ser_excluida_nao_volta()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if exists (select 1 from public.api_audit_log where resource_type = 'organization' and resource_id = old.id
+              and action = 'organization.deletion_started' and created_at >= coalesce(old.suspended_at, old.created_at)) then
+    raise exception 'organizacao_em_exclusao' using errcode = 'PT409';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.fn_empresa_a_ser_excluida_nao_volta() from public, anon, authenticated, service_role;
+drop trigger if exists trg_empresa_a_ser_excluida_nao_volta on public.organizations;
+create trigger trg_empresa_a_ser_excluida_nao_volta
+  before update of status on public.organizations
+  for each row when (old.status = 'suspended' and new.status is distinct from old.status)
+  execute function public.fn_empresa_a_ser_excluida_nao_volta();
 
 notify pgrst, 'reload schema';

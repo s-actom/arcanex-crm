@@ -18,7 +18,8 @@
  * O 500 diz "nada foi apagado" só quando é verdade — erro antes do commit ou
  * do próprio Postgres. Interrompida depois do commit (ou com a resposta da
  * transação perdida) é outra frase: tente de novo, que a nova tentativa
- * retoma a limpeza a partir da lápide.
+ * retoma a limpeza a partir da lápide. A large company goes in parts: 409
+ * `retry_later` until the last one.
  */
 import { type NextRequest } from "next/server";
 import { randomUUID } from "node:crypto";
@@ -33,7 +34,7 @@ import {
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { excluirOrganizacao, ExclusaoInterrompida, ExclusaoRecusada } from "@/lib/tenants/exclusao";
+import { excluirOrganizacao, ExclusaoInterrompida, ExclusaoPorPartes, ExclusaoRecusada } from "@/lib/tenants/exclusao";
 
 const bodySchema = z.object({
   /** O slug da organização, digitado pelo admin — a confirmação de que sabe o que está apagando. */
@@ -98,6 +99,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   } catch (err) {
     if (err instanceof ExclusaoRecusada) {
       return fail(err.codigo, err.message, STATUS_DA_RECUSA[err.codigo], { requestId });
+    }
+    if (err instanceof ExclusaoPorPartes) {
+      // The screen asks again on its own (`hooks/useDeleteTenant.ts`); this text is for whoever calls the API.
+      return fail(
+        "retry_later",
+        "A empresa é grande e está a ser excluída por partes: uma parte já foi apagada. Repita o mesmo pedido para continuar.",
+        409,
+        { requestId },
+      );
     }
     if (err instanceof ExclusaoInterrompida) {
       logger.error("[admin.tenants.delete] exclusão interrompida depois do commit", {

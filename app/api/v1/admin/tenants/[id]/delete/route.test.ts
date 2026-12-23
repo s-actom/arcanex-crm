@@ -40,7 +40,7 @@ vi.mock("@/lib/tenants/exclusao", async (importOriginal) => ({
   excluirOrganizacao: h.excluir,
 }));
 
-import { ExclusaoInterrompida, ExclusaoRecusada } from "@/lib/tenants/exclusao";
+import { ExclusaoInterrompida, ExclusaoPorPartes, ExclusaoRecusada } from "@/lib/tenants/exclusao";
 
 import { POST } from "./route";
 
@@ -81,6 +81,15 @@ describe("POST /admin/tenants/[id]/delete", () => {
     const msg = (await res.json()).error.message as string;
     expect(msg).not.toMatch(/nada foi apagado/i);
     expect(msg).toMatch(/tente de novo/i);
+  });
+
+  it("a large company, still going: 409 retry_later, and it says that a part is gone", async () => {
+    h.excluir.mockRejectedValue(new ExclusaoPorPartes());
+    const res = await POST(pedido(), ctx);
+    expect(res.status).toBe(409);
+    const { error } = (await res.json()) as { error: { code: string; message: string } };
+    expect(error.code).toBe("retry_later");
+    expect(error.message).toMatch(/uma parte já foi apagada/i);
   });
 
   it("erro antes do commit: 500 que diz que nada foi apagado", async () => {

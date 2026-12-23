@@ -2,6 +2,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
 
 export interface DeleteTenantPayload {
   id: string;
@@ -24,11 +25,19 @@ export interface ResultadoDaExclusaoNaTela {
 export function useDeleteTenant() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, confirmacao, motivo }: DeleteTenantPayload) =>
-      apiClient.post<{ data: ResultadoDaExclusaoNaTela }>(`/api/v1/admin/tenants/${id}/delete`, {
-        confirmacao,
-        motivo,
-      }),
+    mutationFn: async ({ id, confirmacao, motivo }: DeleteTenantPayload) => {
+      for (;;) {
+        try {
+          return await apiClient.post<{ data: ResultadoDaExclusaoNaTela }>(`/api/v1/admin/tenants/${id}/delete`, {
+            confirmacao,
+            motivo,
+          });
+        } catch (err) {
+          // A large company goes in parts. The server only answers this when a part went, so this ends.
+          if (!(err instanceof ApiError && err.code === "retry_later")) throw err;
+        }
+      }
+    },
     onSuccess: (_data, variables) => {
       queryClient.removeQueries({ queryKey: ["admin", "tenant", variables.id] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "tenants"] });
