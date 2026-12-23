@@ -211,7 +211,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_update_task": { tokens: 919, motivo: "capacidade nova (#4838): tarefa da equipe pelo MCP, no pacote escalar; o peso é quase todo o regex que o zod gera para cada uuid e data — o mesmo das irmãs" },
   "crm_enroll_followup_flow": { tokens: 365, motivo: BASE },
   "crm_cancel_followup": { tokens: 254, motivo: BASE },
-  "crm_close_demand": { tokens: 244, motivo: BASE },
+  "crm_close_demand": { tokens: 267, motivo: "diz que o agente da casa não fecha: a chamada vira um pedido para uma pessoa (A10)" },
   "crm_propose_reactivation": { tokens: 204, motivo: BASE },
   "crm_add_case_note": { tokens: 216, motivo: BASE },
   "crm_close_human_case": { tokens: 246, motivo: BASE },
@@ -386,7 +386,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +94 na mesma ferramenta (período encerrado, `taxa null`, origem). MEDIDO pelo próprio teste: 56443.
 // +15 na mesma ferramenta (cada taxa é de UMA passagem; não há taxa do funil inteiro). MEDIDO pelo
 // próprio teste: 56458.
-const TETO_TOTAL = 56458;
+// +23 em `crm_close_demand` (o agente da casa não fecha; vira pedido). MEDIDO pelo próprio teste: 56481.
+const TETO_TOTAL = 56481;
 
 const VARIANTE = "schedule_followup (com negócio)";
 
