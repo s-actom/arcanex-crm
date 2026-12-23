@@ -1,4 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+
+import { updatePassword } from "@/app/actions/auth/updatePassword";
 import { describe, expect, it, vi } from "vitest";
 
 import { ResetPasswordForm } from "./ResetPasswordForm";
@@ -49,5 +51,16 @@ describe("ResetPasswordForm", () => {
     expect(meter).toHaveAttribute("aria-valuenow", "4");
     expect(meter).toHaveAttribute("aria-valuetext", "Forte");
     expect(screen.getByTestId("password-strength-label")).toHaveTextContent("Forte");
+  });
+
+  it("diz para esperar quando o segundo fator está travado, em vez do erro genérico", async () => {
+    vi.mocked(updatePassword).mockResolvedValue({ ok: false, error: "mfa_locked" });
+    render(<ResetPasswordForm />);
+    for (const rotulo of ["Nova senha", "Confirmar nova senha"]) {
+      fireEvent.change(screen.getByLabelText(rotulo), { target: { value: "Uma-senha-nova-1!" } });
+    }
+    fireEvent.submit(screen.getByLabelText("Nova senha").closest("form")!);
+
+    expect(await screen.findByText("Muitas tentativas. Aguarde alguns minutos antes de tentar novamente.")).toBeVisible();
   });
 });

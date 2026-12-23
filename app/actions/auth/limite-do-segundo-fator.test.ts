@@ -11,7 +11,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const estado = { verificacoes: 0, status: 422 };
+const estado = { verificacoes: 0, status: 422, code: "mfa_verification_failed" };
 
 vi.mock("server-only", () => ({}));
 
@@ -53,7 +53,7 @@ vi.mock("@/lib/supabase/server", () => ({
         challenge: async () => ({ data: { id: "desafio-1" }, error: null }),
         verify: async () => {
           estado.verificacoes += 1;
-          return { error: { status: estado.status, message: "Invalid TOTP code entered" } };
+          return { error: { status: estado.status, code: estado.code, message: "Invalid TOTP code entered" } };
         },
       },
     },
@@ -67,6 +67,7 @@ describe("o limite de falhas do segundo fator", () => {
     vi.resetModules();
     estado.verificacoes = 0;
     estado.status = 422;
+    estado.code = "mfa_verification_failed";
     usuario = crypto.randomUUID();
   });
 
@@ -104,5 +105,17 @@ describe("o limite de falhas do segundo fator", () => {
     expect(await verifyMfa("000000")).toEqual({ ok: false, error: "mfa_locked", retry_in_seconds: 300 });
     const { updatePassword } = await import("./updatePassword");
     expect((await updatePassword(SENHA)).error).toBe("mfa_locked");
+  });
+
+  // A failing hook or database answers 500: no code was judged, so nothing may be counted
+  // towards the lock that lasts a day.
+  it("um erro do servidor não conta como código errado", async () => {
+    estado.status = 500;
+    estado.code = "unexpected_failure";
+    const { verifyMfa } = await import("./verifyMfa");
+    for (let i = 0; i < 20; i++) expect((await verifyMfa("000000")).error).toBe("mfa_invalid");
+    expect(estado.verificacoes).toBe(20);
+    const { updatePassword } = await import("./updatePassword");
+    for (let i = 0; i < 20; i++) expect((await updatePassword(SENHA)).error).toBe("mfa_invalid");
   });
 });

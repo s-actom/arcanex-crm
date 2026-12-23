@@ -87,7 +87,8 @@ export async function updatePassword(
     });
     if (verifyErr?.status === 429) return { ok: false, error: "mfa_locked" };
     if (verifyErr) {
-      await registrarFalhaDeMfa(user.id);
+      // Only a code GoTrue judged wrong counts (see verifyMfa).
+      if (verifyErr.code === "mfa_verification_failed") await registrarFalhaDeMfa(user.id);
       return { ok: false, error: "mfa_invalid" };
     }
   }

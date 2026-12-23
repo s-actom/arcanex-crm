@@ -84,6 +84,12 @@ export async function verifyMfa(code: string, next?: string, confiar = false): P
     return { ok: false, error: "mfa_locked", retry_in_seconds: ACCOUNT_WAIT_SECONDS };
   }
 
+  // Only a code GoTrue judged wrong counts: a failing database must not lock the person out.
+  if (verifyErr && verifyErr.code !== "mfa_verification_failed") {
+    logger.error("mfa_verificacao_falhou_no_provedor", { userId: user.id, code: verifyErr.code, status: verifyErr.status });
+    return { ok: false, error: "mfa_invalid" };
+  }
+
   if (verifyErr) {
     await registrarFalhaDeMfa(user.id);
     const newAttempts = attempts + 1;

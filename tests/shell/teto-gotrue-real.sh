@@ -26,7 +26,7 @@ done
 N=exp-teto
 tmp="$(mktemp -d)"
 limpa() {
-  docker rm -fv $N-db $N-auth $N-envoy $N-caddy $N-npm $N-traefik $N-frente $N-c1 $N-c2 >/dev/null 2>&1
+  docker rm -fv $N-db $N-auth $N-envoy $N-caddy $N-npm $N-traefik $N-frente $N-c1 $N-c2 $N-app $N-nuvem >/dev/null 2>&1
   docker network rm $N >/dev/null 2>&1
   rm -rf "$tmp"
 }
@@ -58,14 +58,28 @@ HOOK=()
 while IFS= read -r linha; do HOOK+=(-e "$linha"); done < <(
   sed -n 's/^ *\(GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_[A-Z]*\): *"\{0,1\}\([^"]*\)"\{0,1\}$/\1=\2/p' "$OVERRIDE")
 MIGRACAO="$(ls "$ROOT"/supabase/migrations/*_9846_*.sql 2>/dev/null)"
-run --name $N-auth -p 127.0.0.1::9999 -e GOTRUE_DB_DRIVER=postgres \
-  -e "DATABASE_URL=postgres://supabase_auth_admin:postgres@$N-db:5432/postgres?sslmode=disable" \
-  -e GOTRUE_API_HOST=0.0.0.0 -e PORT=9999 -e API_EXTERNAL_URL=http://localhost -e GOTRUE_SITE_URL=http://localhost \
-  -e GOTRUE_JWT_SECRET=invented-jwt-secret-for-a-throwaway-container -e GOTRUE_MAILER_AUTOCONFIRM=true \
-  -e GOTRUE_MFA_TOTP_ENROLL_ENABLED=true -e GOTRUE_MFA_TOTP_VERIFY_ENABLED=true \
-  -e "GOTRUE_RATE_LIMIT_HEADER=$HEADER" ${HOOK[@]+"${HOOK[@]}"} "$GOTRUE"
+auth_sobe() {
+  local chaves=() par
+  for par in ${HOOK[@]+"${HOOK[@]}"}; do
+    local chave='${ARCANEX_MFA_BRAKE:-false}'
+    chaves+=("${par//"$chave"/${TRAVAO:-false}}")
+  done
+  docker rm -fv $N-auth >/dev/null 2>&1
+  run --name $N-auth -p 127.0.0.1::9999 -e GOTRUE_DB_DRIVER=postgres \
+    -e "DATABASE_URL=postgres://supabase_auth_admin:postgres@$N-db:5432/postgres?sslmode=disable" \
+    -e GOTRUE_API_HOST=0.0.0.0 -e PORT=9999 -e API_EXTERNAL_URL=http://localhost -e GOTRUE_SITE_URL=http://localhost \
+    -e GOTRUE_JWT_SECRET=invented-jwt-secret-for-a-throwaway-container -e GOTRUE_MAILER_AUTOCONFIRM=true \
+    -e GOTRUE_MFA_TOTP_ENROLL_ENABLED=true -e GOTRUE_MFA_TOTP_VERIFY_ENABLED=true \
+    -e "GOTRUE_RATE_LIMIT_HEADER=$HEADER" ${chaves[@]+"${chaves[@]}"} "$GOTRUE"
+  if [ -n "${DIRETO:-}" ]; then espera_auth; fi
+}
+espera_auth() {
+  DIRETO="http://127.0.0.1:$(porta auth 9999/tcp)"
+  for _ in $(seq 1 90); do curl -fsS -m 2 "$DIRETO/health" >/dev/null 2>&1 && break; sleep 1; done
+}
+auth_sobe
 # Stands for Envoy: strips the prefix and hands the request to GoTrue, headers untouched.
-printf '{\n\tadmin off\n}\n:8000 {\n\thandle_path /auth/v1/* {\n\t\treverse_proxy %s-auth:9999\n\t}\n}\n' $N >"$tmp/envoy"
+printf '{\n\tadmin off\n}\n:8000 {\n\thandle /realtime/v1/* {\n\t\trespond "{http.request.header.Connection}|{http.request.header.Upgrade}"\n\t}\n\thandle_path /auth/v1/* {\n\t\treverse_proxy %s-auth:9999\n\t}\n}\n' $N >"$tmp/envoy"
 com "$tmp/envoy" /etc/caddy/Caddyfile --name $N-envoy --network-alias supabase-envoy "$CADDY"
 com "$CADDYFILE" /etc/caddy/Caddyfile --name $N-caddy -p 127.0.0.1::80 -e ACME_EMAIL=a@example.test -e DOMAIN=:80 "$CADDY"
 cat >"$tmp/npm.conf" <<'CONF'
@@ -80,6 +94,11 @@ server {
 CONF
 com "$tmp/npm.conf" /etc/nginx/conf.d/default.conf --name $N-npm -p 127.0.0.1::80 "$NGINX"
 
+# Stands for the CRM: says which address headers reached it.
+printf '{\n\tadmin off\n}\n:3000 {\n\trespond "xff={http.request.header.X-Forwarded-For};"\n}\n' >"$tmp/app"
+com "$tmp/app" /etc/caddy/Caddyfile --name $N-app --network-alias app "$CADDY"
+com "$ROOT/Caddyfile" /etc/caddy/Caddyfile --name $N-nuvem -p 127.0.0.1::80 -e ACME_EMAIL=a@example.test -e DOMAIN=:80 "$CADDY"
+
 porta() { docker port "$N-$1" "$2" | head -1 | sed 's/.*://'; }
 DIRETO="http://127.0.0.1:$(porta auth 9999/tcp)"
 CADDY_URL="http://127.0.0.1:$(porta caddy 80/tcp)/auth/v1"
@@ -87,8 +106,25 @@ NPM_URL="http://127.0.0.1:$(porta npm 80/tcp)/auth/v1"
 for _ in $(seq 1 90); do curl -fsS -m 2 "$DIRETO/health" >/dev/null 2>&1 && break; sleep 1; done
 sleep 2
 # The account brake lives in the CRM's database; it goes in when the override turns it on.
-if [ ${#HOOK[@]} -gt 0 ]; then sql <"$MIGRACAO" || { echo "a migração do travão não aplicou"; exit 2; }; fi
-echo "travão por conta: $([ ${#HOOK[@]} -gt 0 ] && echo ligado || echo nenhum)"
+# As in a real update: GoTrue is up with the switch off before the database has the function;
+# then the kit's function asks the database and turns it on.
+TRAVAO=""
+if [ ${#HOOK[@]} -gt 0 ]; then
+  sql <"$MIGRACAO" || { echo "a migração do travão não aplicou"; exit 2; }
+  mkdir -p "$tmp/supabase"; : >"$tmp/supabase/.env"
+  TRAVAO="$(
+    # shellcheck disable=SC1091
+    source "$ROOT/selfhost-kit/_common.sh"; source "$ROOT/selfhost-kit/_travao-mfa.sh"
+    dir_do_supabase() { printf '%s' "$tmp/supabase"; }
+    psql_run() { sql "${@: -2}"; }
+    dc_supabase() { :; }
+    SINGLE_SERVER=1 ligar_travao_do_segundo_fator >&2
+    valor_do_env "$tmp/supabase/.env" ARCANEX_MFA_BRAKE
+  )"
+  [ "$TRAVAO" = true ] || { echo "o kit não ligou o travão com a função na base"; exit 1; }
+  auth_sobe
+fi
+echo "travão por conta: ${TRAVAO:-nenhum}"
 
 # The account under attack, set up the way the CRM server reaches GoTrue: inside, no header.
 json() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
@@ -103,6 +139,7 @@ passam() { # passam <base> <path> <body> [token] -> tries answered before the fi
   while [ $n -lt 60 ]; do
     codigo="$(curl -sS -m 10 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
       -H "X-Real-Ip: 198.51.100.$n" -H "X-Arcanex-Client-Ip: 198.51.100.$n" -H "X-Forwarded-For: 198.51.100.$n" \
+      -H "Connection: ${NOMEIA:-X-Real-Ip}" \
       ${4:+-H "Authorization: Bearer $4"} -d "$3" "$1$2")"
     [ "$codigo" = 429 ] && break
     case "$codigo" in 000 | 404 | 5??) echo "erro-$codigo"; return ;; esac
@@ -130,6 +167,16 @@ for borda in "Caddy do kit (ponte)|$CADDY_URL" "como o NPM|$NPM_URL"; do
     echo "  $marca ${borda%|*}, $nome: passaram $n de 60"
   done
 done
+# The same trick against the headers the CRM decides by, on both Caddyfiles, and the
+# WebSocket upgrade, which needs `Connection` and lives outside /auth/v1.
+for par in "single-server|$(porta caddy 80/tcp)" "Supabase na nuvem|$(porta nuvem 80/tcp)"; do
+  r="$(curl -sS -m 10 -H 'Connection: X-Forwarded-For, X-Real-Ip' "http://127.0.0.1:${par#*|}/login")"
+  if [[ "$r" =~ ^xff=[0-9a-f.:]+\; ]]; then marca='✓'; else marca='✗'; FALHAS=$((FALHAS + 1)); fi
+  echo "  $marca Caddyfile ${par%|*}: a app recebe o endereço mesmo com Connection a nomeá-lo ($r)"
+done
+r="$(curl -sS -m 10 -H 'Connection: Upgrade' -H 'Upgrade: websocket' "http://127.0.0.1:$(porta caddy 80/tcp)/realtime/v1/websocket")"
+if [ "$r" = 'Upgrade|websocket' ]; then marca='✓'; else marca='✗'; FALHAS=$((FALHAS + 1)); fi
+echo "  $marca WebSocket do realtime mantém Connection e Upgrade ($r)"
 # After all that, the CRM server still gets in.
 for rota in "${ROTAS[@]:0:2}"; do
   IFS='|' read -r nome caminho corpo token <<<"$rota"
@@ -141,8 +188,7 @@ done
 # GoTrue's limiter lives in memory: a restart gives every scenario empty buckets.
 zera() {
   docker restart $N-auth >/dev/null
-  DIRETO="http://127.0.0.1:$(porta auth 9999/tcp)"
-  for _ in $(seq 1 90); do curl -fsS -m 2 "$DIRETO/health" >/dev/null 2>&1 && break; sleep 1; done
+  espera_auth
 }
 # The rendered labels of api-gw, as Traefik's file provider takes them (JSON is YAML).
 etiquetas() {
@@ -177,6 +223,8 @@ for chave, valor in json.load(sys.stdin)["services"]["api-gw"]["labels"].items()
         item["compress"] = {}
     else:
         sys.exit("etiqueta que este teste não sabe ler: " + chave)
+http["routers"]["app"] = {"rule": "Host(`app.example.test`)", "service": "app", "tls": {}}
+http["services"]["app"] = {"loadBalancer": {"servers": [{"url": "http://app:3000"}]}}
 json.dump({"http": {k: v for k, v in http.items() if v}}, sys.stdout)
 '
 }
@@ -215,7 +263,7 @@ cat >"$tmp/conta.sh" <<'CONTA'
 n=0
 while [ $n -lt 60 ]; do
   forjado=""
-  [ "$3" = forjado ] && forjado="-H X-Real-Ip:198.51.100.$n -H X-Arcanex-Client-Ip:198.51.100.$n -H X-Forwarded-For:198.51.100.$n"
+  [ "$3" = forjado ] && forjado="-H X-Real-Ip:198.51.100.$n -H X-Arcanex-Client-Ip:198.51.100.$n -H X-Forwarded-For:198.51.100.$n -H Connection:X-Real-Ip"
   # shellcheck disable=SC2086
   codigo=$(curl -ksS -m 10 -o /dev/null -w '%{http_code}' --connect-to "crm.example.test:443:$TRAEFIK_HOSTNAME:443" \
     -H 'Content-Type: application/json' $forjado ${4:+-H "Authorization: Bearer $4"} -d "$2" "$1")
@@ -264,6 +312,9 @@ else
       diz "$n" teto "Traefik, cliente 1, cabeçalhos ${modo/limpo/normais}, ${rota%%|*}: passaram $n de 60"
     done
   done
+  r="$(docker exec $N-c1 curl -ksS -m 10 -H 'Connection: X-Forwarded-For, X-Real-Ip' \
+    --connect-to "app.example.test:443:$N-traefik:443" https://app.example.test/login)"
+  diz "$([[ "$r" =~ ^xff=[0-9a-f.:]+\; ]] && echo 200)" 200 "Traefik: a app recebe o endereço mesmo com Connection a nomeá-lo ($r)"
   c="$(entra c2 "$T")"; diz "$c" 200 "Traefik, com o cliente 1 esgotado, o cliente 2 entra: HTTP $c"
 
   F="http://$N-frente/auth/v1"
@@ -297,7 +348,7 @@ print("%06d"%((struct.unpack(">I",h[o:o+4])[0]&0x7fffffff)%1000000))' "$SEGREDO"
   cat >"$tmp/codigos.sh" <<'CODIGOS'
 # codigos.sh <url> <token> <challenge> <n> <code> -> prints one status per try; X-Real-Ip forged
 curl -ksS -m 10 -o /tmp/r.$4 -w '%{http_code}' --connect-to "crm.example.test:443:$TRAEFIK_HOSTNAME:443" \
-  -H "Host: crm.example.test" -H "X-Real-Ip: 198.51.100.$4" -H 'Content-Type: application/json' \
+  -H "Host: crm.example.test" -H "X-Real-Ip: 198.51.100.$4" -H "Connection: X-Real-Ip" -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $2" -d "{\"challenge_id\":\"$3\",\"code\":\"$5\"}" "$1"
 grep -q mfa_verification_failed /tmp/r.$4 && echo " avaliado" || echo " recusado"
 CODIGOS

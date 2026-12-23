@@ -26,6 +26,11 @@
 		# O GoTrue conta tentativas de senha pelo endereço deste cabeçalho
 		# (GOTRUE_RATE_LIMIT_HEADER). Aqui só o Caddy o escreve: o que vier de fora
 		# é apagado. Origem pública é contada pelo endereço dela.
+		# Em `/auth/v1` o `Connection` do cliente sai primeiro: o Caddy apaga os
+		# cabeçalhos que ele nomeia, mesmo os escritos aqui, e sem a marca o
+		# GoTrue não conta. Só ali: WebSocket (`/realtime/v1`) precisa dele.
+		@auth path /auth/v1*
+		request_header @auth -Connection
 		request_header -X-Real-Ip
 		@da_internet not client_ip private_ranges
 		request_header @da_internet X-Real-Ip {client_ip}
