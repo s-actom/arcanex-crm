@@ -16194,7 +16194,7 @@ export type Database = {
         Returns: boolean;
       };
       fn_agencia_criar_cliente: {
-        Args: { p_agencia: string; p_chave: string; p_nome: string; p_slug: string };
+        Args: { p_agencia: string; p_chave: string; p_nome: string; p_slug: string; p_regiao?: Json };
         Returns: Json;
       };
       fn_agencia_encerrar_sessao: {

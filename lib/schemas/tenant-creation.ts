@@ -28,6 +28,8 @@ export const tenantCreationFields = {
   timezone: z.enum(FUSOS_OFERECIDOS.map((f) => f.codigo) as [string, ...string[]]).optional(),
   currency: z.enum(MOEDAS_SERVIDAS as unknown as [string, ...string[]]).optional(),
   country: z.enum(paisesOferecidos().map((p) => p.codigo) as [string, ...string[]]).optional(),
+  /** What the browser reports: only a hint for the sign-up rule, so any string is accepted. */
+  browser_timezone: z.string().max(64).optional(),
 };
 export const createTenantSchema = z
   .object({ ...tenantCreationFields, plan: tenantCreationFields.plan.default("standard") })

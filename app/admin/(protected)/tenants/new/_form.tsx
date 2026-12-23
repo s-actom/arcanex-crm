@@ -1,4 +1,5 @@
 "use client";
+import { fusoDoNavegador } from "@/lib/tempo/fuso-do-navegador";
 import { CheckboxField } from "@/components/ui/checkbox";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -164,6 +165,7 @@ export function NewTenantForm({
         owner_email: values.owner_email,
         owner_interface_settings: ownerInterface,
         ...(agenciasLigado ? { agencia: values.agencia } : {}),
+        browser_timezone: fusoDoNavegador(),
       });
 
       toast.success(t("Tenant criado com sucesso!"));

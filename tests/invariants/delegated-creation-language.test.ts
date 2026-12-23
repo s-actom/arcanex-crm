@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { IDIOMAS } from "@/lib/i18n/idiomas";
+import { paisesOferecidos } from "@/lib/legal/perfil-do-pais";
+import { MOEDAS_SERVIDAS } from "@/lib/money";
 
 import { GOV_ADMIN, GOV_ORG, lastLine, seedGov, sql } from "./gov-helpers";
 
@@ -63,6 +65,40 @@ describe("organization created by the platform admin", () => {
     expect(lastRow(out)).toBe("Europe/Lisbon|EUR|PT");
   });
 
+  const withRegion = (region: Record<string, unknown>) =>
+    asAdmin + create("pt-PT").replace(`"locale":"pt-PT"`, `"locale":"pt-PT",${JSON.stringify(region).slice(1, -1)}`);
+  const REGION = "select timezone || '|' || currency || '|' || coalesce(country, '-') from public.organizations";
+  const DEFAULTS = "America/Sao_Paulo|BRL|-";
+
+  it.each([
+    ["timezone", "Mars/Base"],
+    ["currency", "XXX"],
+    ["country", "ZZ"],
+  ])("refuses a %s the route refuses", (key, value) => {
+    expect(() => sql(`${withRegion({ [key]: value })} rollback;`)).toThrow(/regiao_invalida/);
+  });
+
+  it("accepts every currency and country the route accepts", () => {
+    const values = [
+      ...MOEDAS_SERVIDAS.map((currency) => ({ currency })),
+      ...paisesOferecidos().map((p) => ({ country: p.codigo })),
+    ];
+    for (const region of values) sql(`${withRegion(region)} rollback;`);
+  });
+
+  it("an empty value is an absent value", () => {
+    const script = withRegion({ timezone: "", currency: "", country: "" });
+    expect(lastRow(sql(`${script} ${REGION} where slug = 'probe-9828'; rollback;`))).toBe(DEFAULTS);
+  });
+
+  it("touches no other organization", () => {
+    const others = `select string_agg(id || timezone || currency || coalesce(country, '-'), ',' order by id)
+      from public.organizations where slug <> 'probe-9828';`;
+    const before = lastLine(sql(others));
+    const out = sql(`${withRegion({ timezone: "Europe/Lisbon", currency: "EUR", country: "PT" })} ${others} rollback;`);
+    expect(lastRow(out)).toBe(before);
+  });
+
   it("a request without a language keeps working", () => {
     expect(born(asAdmin + create(null))).toBe("en|Orders");
   });
@@ -83,8 +119,7 @@ describe("organization created by the platform admin", () => {
 });
 
 describe("organization created by an agency", () => {
-  it("is born in the agency's language", () => {
-    const script = `
+  const byAgency = (region?: Record<string, string>) => `
       begin;
       update public.organizations set locale = 'pt-PT', status = 'active' where id = '${GOV_ORG}';
       insert into public.platform_config (chave, valor) values ('MODULO_AGENCIAS', 'ligado')
@@ -94,7 +129,26 @@ describe("organization created by an agency", () => {
         on conflict (organization_id) do update set habilitada = true, limite_clientes = 10;
       insert into auth.sessions (id, user_id) values ('${SESSION}', '${GOV_ADMIN}') on conflict (id) do nothing;
       select set_config('request.jwt.claims', '{"sub":"${GOV_ADMIN}","session_id":"${SESSION}","aal":"aal2"}', true);
-      select public.fn_agencia_criar_cliente('${GOV_ORG}', '${KEY}', 'Probe', 'probe-9828');`;
-    expect(born(script)).toBe("pt-PT|Encomendas");
+      select public.fn_agencia_criar_cliente('${GOV_ORG}', '${KEY}', 'Probe', 'probe-9828'${
+        region ? `, '${JSON.stringify(region)}'::jsonb` : ""
+      });`;
+  const REGION = "select timezone || '|' || currency || '|' || coalesce(country, '-') from public.organizations";
+
+  it("is born in the agency's language", () => {
+    expect(born(byAgency())).toBe("pt-PT|Encomendas");
+  });
+
+  it("stores the region it is given, and only on the new company", () => {
+    const region = { timezone: "Europe/Lisbon", currency: "EUR", country: "PT" };
+    const out = sql(`${byAgency(region)}
+      ${REGION} where slug = 'probe-9828';
+      ${REGION} where id = '${GOV_ORG}';
+      rollback;`).replace(/\nROLLBACK$/, "").split("\n");
+    expect(out.at(-2)).toBe("Europe/Lisbon|EUR|PT");
+    expect(out.at(-1)).not.toBe("Europe/Lisbon|EUR|PT");
+  });
+
+  it("refuses a region the product does not serve", () => {
+    expect(() => sql(`${byAgency({ timezone: "Mars/Base" })} rollback;`)).toThrow(/regiao_invalida/);
   });
 });

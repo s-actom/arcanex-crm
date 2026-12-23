@@ -4,5 +4,9 @@ import { z } from "zod";
 export { configuracaoAgenciaSchema, type ConfiguracaoAgencia } from "./configuracao";
 
 export const criarClienteAgenciaSchema = z
-  .object({ display_name: tenantCreationFields.display_name, slug: tenantCreationFields.slug })
+  .object({
+    display_name: tenantCreationFields.display_name,
+    slug: tenantCreationFields.slug,
+    browser_timezone: tenantCreationFields.browser_timezone,
+  })
   .strict();

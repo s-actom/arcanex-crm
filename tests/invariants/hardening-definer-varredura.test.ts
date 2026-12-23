@@ -430,7 +430,7 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "42501 (tests/invariants/agencias.test.ts, três organizações, #4034).",
   },
   {
-    fn: "fn_agencia_criar_cliente(uuid,uuid,text,text)",
+    fn: "fn_agencia_criar_cliente(uuid,uuid,text,text,jsonb)",
     razao:
       "POST app/api/v1/agencia/clientes/route.ts → auth.db de requireAgencia, " +
       "createClient da sessão. Precisa da sessão: o recibo idempotente e o " +

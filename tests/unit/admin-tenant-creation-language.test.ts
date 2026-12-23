@@ -125,6 +125,42 @@ describe("POST /api/v1/admin/tenants — language of the new organization", () =
     expect(pRequest()).toMatchObject(sent);
   });
 
+  const hash = () => rpc().p_hash;
+
+  it("the browser time zone is a hint with the sign-up rule, never a stored field", async () => {
+    admin("pt-PT");
+    await POST(pedido({}, { "Accept-Language": "en-US" }));
+    const without = hash();
+    h.banco.rpcs.length = 0;
+    await POST(pedido({ browser_timezone: "Europe/Lisbon" }, { "Accept-Language": "en-US" }));
+    expect(pRequest()).toMatchObject({ timezone: "Europe/Lisbon", currency: "EUR", country: "PT" });
+    expect(pRequest()).not.toHaveProperty("browser_timezone");
+    expect(hash()).toBe(without);
+  });
+
+  it("a pt-BR screen keeps the column defaults whatever the browser says", async () => {
+    admin("pt-BR");
+    const res = await POST(pedido({ browser_timezone: "Europe/Lisbon" }));
+    expect(res.status).toBe(201);
+    for (const key of ["timezone", "currency", "country"]) expect(pRequest()).not.toHaveProperty(key);
+  });
+
+  it("a browser time zone the settings screen cannot show is ignored, not refused", async () => {
+    admin("pt-PT");
+    const res = await POST(pedido({ browser_timezone: "Europe/Paris" }, { "Accept-Language": "pt" }));
+    expect(res.status).toBe(201);
+    expect(pRequest()).not.toHaveProperty("timezone");
+  });
+
+  it("a time zone chosen by hand wins over the browser and drives currency and country", async () => {
+    admin("pt-PT");
+    await POST(pedido({ timezone: "Europe/Madrid", browser_timezone: "Europe/Lisbon" }, { "Accept-Language": "en-US" }));
+    expect(pRequest()).toMatchObject({ timezone: "Europe/Madrid", currency: "EUR" });
+    h.banco.rpcs.length = 0;
+    await POST(pedido({ timezone: "Europe/Lisbon" }, { "Accept-Language": "en-US" }));
+    expect(pRequest()).toMatchObject({ timezone: "Europe/Lisbon", currency: "EUR", country: "PT" });
+  });
+
   it("refuses a time zone, currency or country the settings screen cannot show", async () => {
     admin("pt-PT");
     for (const bad of [{ timezone: "Mars/Base" }, { currency: "XXX" }, { country: "ZZ" }]) {
