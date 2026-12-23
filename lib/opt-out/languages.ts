@@ -160,6 +160,8 @@ function codeOf(word: string, lex: Lexicon): string {
     const code = other === undefined ? undefined : lex.codes.get(other);
     if (code !== undefined && FUZZY_CODES.test(code)) return code;
   }
+  // Turkish refuses with an ending, whatever the verb.
+  if (lex.headFinal && /m[ae]yin(?:iz)?$/.test(word)) return "N";
   return lex.infinitive?.test(word) ? "j" : "u";
 }
 
@@ -368,6 +370,8 @@ function skeleton(codes: readonly string[], headFinal: boolean): string {
     .replace(/D(?=[ ]?A)/g, "U")
     .replace(FILLER, "")
     .replace(/p/g, "")
+    // "The marketing list", "the list of offers".
+    .replace(/[MOT]T|T[MO](?![a-zA-OQ-Z])/g, "T")
     .replace(/WY(?=P?[rzaski])|YW/g, "NW")
     .replace(/PP+/g, "P")
     .replace(/[UD]{2,}/g, "U")
@@ -386,26 +390,31 @@ const REQUESTS: readonly RegExp[] = [
   `${NOT_WANTED}P?(?:[rz]|a(?=P?M))${OBJECTS}`,
   `${NOT_WANTED}(?:P[si]|[si]P|s[MO]|[MO]s)${OBJECTS}`,
   `${NOT_WANTED}P?Ma?${OBJECTS}`,
-  `NVP?(?:[KcMO]|[si](?=P?M)|(?<=P)[si])${OBJECTS}`,
-  `(?:${NOT_WANTED}|NP)IT`,
+  `NVP?(?:[KcMO]|U[MO]|[si](?=P?M)|(?<=P)[si])${OBJECTS}`,
+  `(?:${NOT_WANTED}P?|NP)IT|NI(?:PT|TP)`,
+  `NP?k[si][PMO]${OBJECTS}`,
+  `NMa`,
   `P?NP?(?:[zr]|a(?=P?M))${OBJECTS}`,
   `(?:P?N(?:U?P[si]|P?U?[si][PMOU])|PM?N[si]|MN[si])${OBJECTS}`,
-  `W?S(?:P?[zark]|[PU]{1,2}[si]|[si][PMOU]|M|K|[MO][si])${OBJECTS}`,
+  `W?S(?:(?:P?[zark]){1,3}(?:P?[si](?=P?M)|P[si])?|[PU]{1,2}[si]|[si][PMOU]|M|K|[MO][si])${OBJECTS}`,
+  `S[zarksiPMO]*(?:P[zarksi]|[zarksi]P|[siO]M|M[si]|z)[zarksiPMO]*`,
   `S[si](?![a-zA-Z])`,
   `W?L[TMB]`,
   `W?(?:PE[TmKM]|P?E(?:P[TmKM]?|U[Tm]?|d[Tm]|mT)|P[Tm]?E|U[Tm]?EP?[Tm]?|d[Tm]E|E[Tm][PU]|[Tm]P?E[PUd]?(?<=[PUd]E?))|WE[Tm]`,
   `[PW]*[Tm]?Q[PMTODKBU]*`,
-  `(?:[X2]r?[MO]|[MO][X2])S(?=$)`,
-  `S2r?[MO](?=$)`,
+  `W[MO]S(?=[|]|$)`,
+  `S[MO]W(?=[|]|$)`,
   `NP[zka]N[zkasi]P?`,
   `W?C(?:[sir][MO]|M[sr]?|BT)`,
 ].map((source) => new RegExp(source, "y"));
 
 /** May stand next to a request without adding anything to it. */
-const HARMLESS = /NaP|NPa(?!M)|PNa(?!M)|Na(?![a-zA-Z])|2r?[MO]?|(?:CB|BC)(?=[a-zA-Z])|N(?![a-zA-Z])|0|NW(?![rsizaMOLSECQ])|W(?=[WPNSLEQC])|X[MO]?|[PA]|M(?=X)|S(?=$)/y;
+const HARMLESS = /[|]|[MO](?=[|]|$)|(?:PE|EP)(?=[|]|$)|NaP|NPa(?!M)|PNa(?!M)|Na(?![a-zA-Z])|2r?[MO]?|(?:CB|BC)(?=[a-zA-Z])|N(?![a-zA-Z])|0|NW(?![rsizaMOLSECQ])|W(?=[WPNSLEQC])|X[MO]?|[PA]|M(?=X)|S(?=[|]|$)/y;
 
 /** "No messages" may tell that none arrived; with a "please" it asks. */
 const PLEASE = new Set("por favor,please,pls,plz,merci,svp,s il vous plait,gracias,porfa,obrigado,obrigada,thanks,thank you,lutfen,谢谢,请,不要".split(","));
+/** A clause that only gives the reason: "not interested", "too many messages", "stop it". */
+const SAYS_WHY = /^(?:P?M?NWP?|S|[PMOzsirA]*2[PMOzsirA]*)$/;
 const ONE_THING = new Set("foto,fotos,isso,isto,aquilo,eso,esto,this,that,these,those,it,ceci,cela,ca,bunu,sunu,这个,那个".split(","));
 
 /** "Do not send me this": one thing is refused, not every message. */
@@ -416,12 +425,14 @@ function pointsAtOneThing(tokens: readonly Token[]): boolean {
 function isRequest(tokens: readonly Token[], headFinal: boolean): boolean {
   const codes = tokens.map((t) => t.code);
   const raw = codes.join("");
-  const text = skeleton(codes, headFinal)
-    .replace(/N(?=[|/])/g, "")
-    // "Not interested," says why; the request is what follows.
-    .replace(/(^|[|/?])(P?NWP?(?=[|/])|(?<=[|/])P?NWP?$)/g, "$1")
-    .replace(/[|/?]/g, "");
-  if (/^(?:NM|XM|MN)$/.test(text)) return tokens.some((t) => PLEASE.has(t.word));
+  const clauses = skeleton(codes, headFinal).replace(/N(?=[|/])/g, "");
+  // Each clause stands on its own: "do not call me, write to me" is no request put together.
+  const whole = clauses.split(/[|/?]/).filter((clause) => clause !== "").join("|");
+  const text = whole.split("|").filter((clause) => !SAYS_WHY.test(clause)).join("|") || whole;
+  // "Too many messages, do not send any more": the complaint gives the reason.
+  if (text !== whole && /^N[si]$/.test(text) && raw.includes("+")) return true;
+  if (/(?:^|[|])S(?:[|]|$)/.test(whole) && /(?:2|X)[^|]*M|M[^|]*(?:2|X)/.test(whole) && text === whole) return true;
+  if (/^(?:NM|XM|MN|YM)U?$/.test(text)) return tokens.some((t) => PLEASE.has(t.word));
   let at = 0;
   let found = false;
   let onlyRefusals = true;
@@ -441,13 +452,23 @@ function isRequest(tokens: readonly Token[], headFinal: boolean): boolean {
     }
     at += size;
   }
-  if (!found) return false;
+  if (!found || asksToStay(raw)) return false;
+  // "Can these messages be cancelled?" asks how, not for it to be done.
+  if (/C/.test(text) && raw.includes("?")) return false;
   // "Do not write to me every day" may be about how often.
   if (raw.includes("R") && !/[SLEQC]/.test(raw)) return false;
   // "Not today", "you do not write?" and "do not send me this" say less than "stop" does.
   if (onlyRefusals && (raw.includes("n") || /^[^q]*[?]/.test(raw.replace(/^[ |/]*[?]/, "")) || pointsAtOneThing(tokens))) return false;
   // "Before" and "times" only make sense next to "I already asked".
   return !raw.includes("v") || /t|v[ ]?v/.test(raw);
+}
+
+/**
+ * "Do not take me off the list", "I never asked to leave": the negation governs the way out. A
+ * "no more" in between ends its own sentence ("não quero mais parem").
+ */
+function asksToStay(raw: string): boolean {
+  return /N[ APWVpqtw]*[SLEQC]/.test(raw) || /[SLEQC][ APpq]*NW/.test(raw);
 }
 
 /** Up to `n` other words between the two, but not a thing we sell, another list or a verb of its own. */
@@ -489,7 +510,7 @@ const DOUBTS: readonly RegExp[] = [
   /(?:PE|EP)[Tm](?!h)/,
   /[UDKcd][Tm]?E|[Tm][P3]?E|(?:^|[^N])0/,
   /Q/,
-  /C[P3]?[sir]?u?[MO]|C[sr](?=[|/?!]|$)|C[^/?|]{0,2}B|BC/,
+  /C[P3]?[sir]?u?[MO]|C[sr](?=[|/?!]|$)|[CS][^/?|]{0,2}B|B[CS]/,
   // threats, frequency, limits
   /J[^/?]{0,40}[MszairkUD]|[Mszairk][^/?]{0,40}J/,
   /EPM|PEM|-[^/?|]{0,3}[MO]|[siz]P?M[^/?|]?o|o[^/?|]{0,8}[siz]P?M/,
@@ -504,42 +525,71 @@ const ANY_TOPIC = /[MszarT]/;
 /** "Do not send any more", with nothing said about what. */
 const SEND_NO_MORE = /N[ PA]*(?:[+][ PA+]*[si]|[si][ PA]*[+])[ PA+]*(?=[|/?!]|$)/;
 /** A consent taken back, whatever it was for. */
-const CONSENT_WITHDRAWN = /x[ p]*V|V[ p]*x/;
+const CONSENT_WITHDRAWN = /x[^|/?bh]{0,5}V|V[^|/?bh]{0,3}x/;
 const CHINESE_SEND_NO_MORE = /^[^1n]*N[ PA+]*s[ ]*$/;
-const WHY_KEEP = /y[^/?uN]{0,8}(?:[+][^/?uN]{0,4}[sizakM]|[sizakM][^/?uN]{0,5}[+])/;
+const WHY_KEEP = /y[^/?uN]{0,8}(?:[+R][^/?uN]{0,4}[sizakM]|[sizakM][^/?uN]{0,5}[+R])/;
 /** A clause that is only the stop word, unless a label announces it or the next word denies it. */
 const ONLY_STOP = /(?:^|[^:][|/;])[ Pt]*S[ PA+]*(?=[|/!;]|$)(?![|/;][ ]*N)/;
 const NAME_THEN_STOP = /^u{1,3}[:;]+S/;
 
+/** Many messages, or advertising as such: "a mensagem" may be the one that just arrived. */
+const MESSAGES = /[^s]s$|ler|lar|^(?:publici|propagand|pub$|spam|advertising|marketing|reklam)|广告|推广|推销/;
+const YOURS = /你们的|你的|这些|这种|贵公司/;
+
+interface Clause {
+  codes: string;
+  /** Told, sold or conditional: conversation. */
+  calm: boolean;
+  /** A word nobody knows: it may be the refusal. */
+  strange: boolean;
+  messages: boolean;
+  /** 把我: something is done to me. */
+  handled: boolean;
+}
+
+const EMPTY: Clause = { codes: "", calm: false, strange: false, messages: false, handled: false };
+
 /**
- * The widest net: a refusal and a message, a list or a contact in one clause. Words nobody
- * knows do not stop it; a fact ("it did not arrive"), a sale or a condition does.
+ * The widest net, clause by clause. A refusal and its topic are enough whatever stands between
+ * them; and so is the topic alone when the verb is unknown and the speaker is part of it ("these
+ * messages annoy me", "who put me on this list?"). A fact, a sale or a condition calms it down.
  */
 function refusesTheTopic(tokens: readonly Token[], chinese: boolean): boolean {
   const redirected = has(tokens, />/);
-  let refused = false;
-  let topic = false;
-  let calm = false;
-  let person = false;
-  let last = "";
-  for (const { code, fact } of [...tokens, { code: "/", fact: false }]) {
+  const asked = has(tokens, /[?]/);
+  let clause = EMPTY;
+  let before = "";
+  for (const { word, code, fact } of [...tokens, { word: "", code: "/", fact: false }]) {
     if (/[|/?!]/.test(code)) {
-      if (refused && topic && !calm) return true;
-      refused = topic = calm = person = false;
-      last = "";
-      continue;
+      if (catches(clause, chinese, asked)) return true;
+      clause = EMPTY;
+    } else {
+      clause = {
+        codes: clause.codes + (code === " " ? "" : code),
+        calm: clause.calm || fact === true || /[bh1Fole]/.test(code) || (redirected && /[3@]/.test(code)),
+        strange: clause.strange || (!fact && /[uj]/.test(code)),
+        messages: clause.messages || (/M/.test(code) && (chinese ? YOURS.test(before) : MESSAGES.test(word))),
+        handled: clause.handled || (before === "把" && code === "P"),
+      };
     }
-    if (fact || /[bh1FHloe]/.test(code) || (redirected && /[3@]/.test(code))) calm = true;
-    if (/P/.test(code)) person = true;
-    if (/[NSX2]/.test(code)) refused = true;
-    if (/[Mza]/.test(code) || (code === "T" && person && !chinese) || (/[sik]/.test(code) && last === "P") || (/P/.test(code) && /[sik]/.test(last))) topic = true;
-    if (code !== " ") last = code;
+    before = word;
   }
   return false;
 }
 
+function catches({ codes, calm, strange, messages, handled }: Clause, chinese: boolean, asked: boolean): boolean {
+  if (calm) return false;
+  if (/S/.test(codes) && /[Mza]/.test(codes)) return true;
+  if (/T/.test(codes) && (chinese ? handled : /P/.test(codes)) && !/[sir]/.test(codes) && (!/I/.test(codes) || /[NHu]/.test(codes))) return true;
+  if (/H/.test(codes)) return false;
+  if (/[NX2]/.test(codes) && (/[Mza]|P[sik]|[sik]P/.test(codes) || (/O/.test(codes) && /[+]/.test(codes)))) return true;
+  return messages && strange && !asked && /[PW+N]/.test(codes) && !/[sizkq]/.test(codes);
+}
+
 function isDoubt(tokens: readonly Token[], headFinal: boolean, chinese: boolean): boolean {
   const codes = tokens.map((t) => t.code);
+  if (/^N[si]$/.test(skeleton(codes, headFinal)) && !/[nAR]/.test(codes.join(""))) return true;
+  if (/NW/.test(codes.join("")) && /N[si](?=[|/]|$)/.test(skeleton(codes, headFinal))) return true;
   if (/^P?W?[LS]$|^E$/.test(skeleton(codes, headFinal)) && !(codes.includes("q") && codes.includes("E"))) return true;
   const lines = tokens.map((t) => (t.word === ":" ? ":" : t.word === "\n" ? ";" : t.code)).join("");
   if (ONLY_STOP.test(lines) && !NAME_THEN_STOP.test(lines)) return true;
@@ -622,13 +672,15 @@ export function hasAnotherSense(reading: Reading, { start, end }: Span): boolean
   return (
     all.includes("?") ||
     /[Hy]/.test(clause) ||
-    /3[^|/?]{0,4}[wg]/.test(sentence) ||
+    /3[^|/?]{0,4}[wg]|[pP][ ]*u[^|/?]{0,2}[wg]/.test(sentence) ||
     /1[ P]*$/.test(clause) ||
-    (/N[ A+qPVw]*W?[ PqA]*$/.test(clause) && /^[ P]*[SLEQ]/.test(codes(inside))) ||
+    (/N[ A+qPVwt]*W?[ PqA]*$/.test(clause) && /^[ P]*[SLEQ]/.test(codes(inside))) ||
     (/^nao para/.test(inside[0]?.word ?? "") && codes(inside).includes("r")) ||
     /[3j]/.test(codes(inside)) ||
     /[ubh3njkolJ@-]/.test(tail) ||
     /[obh!3@>-]/.test(after) ||
+    // "I left by mistake, put me back".
+    /^[^N]*I/.test(after) ||
     /W[^SLEQCNPrsiza|/]/.test(wants)
   );
 }
