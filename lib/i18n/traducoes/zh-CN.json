@@ -6362,5 +6362,7 @@
   "retida porque o anexo ainda não está disponível: nova tentativa a cada minuto": "因附件尚不可用而暂缓：每分钟重试",
   "A automação não moveu o negócio: o estado em que ele está não permite esta mudança. Uma venda ganha só sai por uma etapa de perda com motivo, e nunca por uma regra de prazo. Nada mudou.": "自动化未移动该商机：其当前状态不允许此更改。已成交的销售只能通过带原因的流失阶段移出，且绝不能由时间类规则移出。未做任何更改。",
   "A venda estava ganha e passou a perdida, com o motivo escolhido na automação: saiu da receita.": "该销售原为成交，现按自动化中选择的原因记为流失：已从收入中扣除。",
-  "Abrir funis": "打开销售漏斗"
+  "Abrir funis": "打开销售漏斗",
+  "Preços do feed que não deu para ler": "数据源中有无法识别的价格",
+  "O preço destes itens não foi reconhecido na última leitura automática: {itens}. Total: {total}. Os que já estavam no catálogo ficaram como estavam, com o preço antigo, e os novos não entraram. Confira no sistema da loja a moeda e a escrita do preço, por exemplo 5.499,00. O aviso fecha sozinho quando todos os preços entrarem.": "上次自动读取时，以下商品的价格无法识别：{itens}。总数：{total}。目录中已有的商品保持原样，仍为旧价格；新商品没有加入。请在店铺系统中检查货币和价格的写法，例如 5,499.00。所有价格都能读取后，此提醒会自动关闭。"
 }

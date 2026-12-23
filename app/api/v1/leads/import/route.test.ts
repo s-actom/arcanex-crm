@@ -168,6 +168,7 @@ describe("POST /api/v1/leads/import — the amount is read the way the company w
     [{ country: "PT", currency: "EUR", locale: "pt-PT" }, [130000, 1000], 2],
     [{ country: "US", currency: "USD", locale: "en" }, [130000, 1000], 3],
     [{ country: "AR", currency: "USD", locale: "es" }, [130000, 1000], 2],
+    [{ country: "BR", currency: "BRL", locale: "en" }, [130000, 1000], 2],
   ])("%o: the ambiguous row stays out with its line, the others go in", async (empresa, saved, line) => {
     const { status, corpo } = await importar({ planilha, empresa });
     expect(status).toBe(200);

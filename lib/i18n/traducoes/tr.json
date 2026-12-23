@@ -11866,5 +11866,7 @@
   "retida porque o anexo ainda não está disponível: nova tentativa a cada minuto": "ek henüz kullanılabilir olmadığı için bekletildi: her dakika yeniden deneniyor",
   "A automação não moveu o negócio: o estado em que ele está não permite esta mudança. Uma venda ganha só sai por uma etapa de perda com motivo, e nunca por uma regra de prazo. Nada mudou.": "Otomasyon fırsatı taşımadı: mevcut durumu bu değişikliğe izin vermiyor. Kazanılmış bir satış yalnızca nedeni belirtilen bir kayıp aşamasıyla çıkar, süre kuralıyla asla. Hiçbir şey değişmedi.",
   "A venda estava ganha e passou a perdida, com o motivo escolhido na automação: saiu da receita.": "Satış kazanılmıştı ve otomasyonda seçilen nedenle kaybedildiye geçti: gelirden çıktı.",
-  "Abrir funis": "Satış hunilerini aç"
+  "Abrir funis": "Satış hunilerini aç",
+  "Preços do feed que não deu para ler": "Akıştaki okunamayan fiyatlar",
+  "O preço destes itens não foi reconhecido na última leitura automática: {itens}. Total: {total}. Os que já estavam no catálogo ficaram como estavam, com o preço antigo, e os novos não entraram. Confira no sistema da loja a moeda e a escrita do preço, por exemplo 5.499,00. O aviso fecha sozinho quando todos os preços entrarem.": "Son otomatik okumada bu ürünlerin fiyatı tanınamadı: {itens}. Toplam: {total}. Katalogda zaten bulunanlar eski fiyatla olduğu gibi kaldı, yeniler eklenmedi. Mağaza sisteminde para birimini ve fiyatın yazılışını kontrol edin, örneğin 5.499,00. Tüm fiyatlar okunduğunda bu uyarı kendiliğinden kapanır."
 }
