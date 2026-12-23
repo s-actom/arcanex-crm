@@ -1418,6 +1418,9 @@ export function ProspectingClient() {
                 if (success) {
                   setSelected(null);
                   searchAttempt.current = null;
+                  // The map is opted into per search (IP and area go to OpenStreetMap).
+                  setUsarMapa(false);
+                  setCentro(null);
                 }
               }}
             >
