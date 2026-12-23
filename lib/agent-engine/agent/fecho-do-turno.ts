@@ -184,6 +184,9 @@ export async function lerFatos(
               + case when e.payload ? 'corrigiu_em' then ${CORRECOES_POR_HORA} else 0 end as correcoes,
             e.kind as tipo,
             exists (select 1 from completas where job_id = $4 or created_at >= e.created_at)
+              -- A promised return answers what it promised, and nothing else.
+              or exists (select 1 from ditos where job_id = $4 and da_ultima = 1 and kind = 'followup_turn'
+                          and not coalesce(metadata ? 'so_espera', false))
               -- The customer came back before the promised time, and that was answered.
               or exists (select 1 from recebidas
                           where not pendente and created_at > (e.payload->>'agendado_em')::timestamptz) as este_respondeu

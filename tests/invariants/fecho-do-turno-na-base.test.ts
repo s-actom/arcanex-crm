@@ -595,6 +595,11 @@ describe("what was promised", () => {
     const outro = await trabalho(2, { kind: "followup_turn", payload: promessa });
     await mensagem(2, "outbound", "Bom dia, tal como combinado", 1, "user");
     expect(await fecha(outro)).toBe("fechada");
+    await cliente(3, null);
+    const daIa = await trabalho(3, { kind: "followup_turn", payload: promessa });
+    await envia(3, daIa, "Bom dia, tal como combinado", 1);
+    expect(await fecha(daIa)).toBe("fechada");
+    expect(await estado(3)).toEqual(NADA);
   });
 
   it("the customer who came back earlier, and was answered, is not owed the return", async () => {
