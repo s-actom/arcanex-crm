@@ -28,6 +28,9 @@
  * As três colunas pesadas são ~97% do peso; a linha sem elas custa ~200 B.
  * Esvaziando, o índice forense inteiro sobrevive por ~11 MB.
  *
+ * What stays must hold nobody: the id a channel gives a message carries the number (`false_<number>@c.us_<id>`), so the
+ * database takes the addresses out of `external_id` and `error_message` whenever a row is emptied (migration 9839).
+ *
  * ─── Por que em lotes, e por que dois passos ────────────────────────────────
  *
  * Um `update` sem teto sobre 31 mil linhas segura a tabela que TODO webhook
