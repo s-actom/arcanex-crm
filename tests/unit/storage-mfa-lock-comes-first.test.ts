@@ -13,6 +13,7 @@ const sql = readFileSync(join(process.cwd(), "supabase", "baseline.sql"), "utf8"
 describe("storage second-factor lock", () => {
   it("is in place before the first storage policy of the baseline", () => {
     const lock = sql.search(/create policy mfa_session_proven on storage\.objects\s+as restrictive/i);
+    // sonda-do-baseline: primeira-de-proposito — the rule is about which storage policy is created first
     const firstOther = sql.search(/create policy\s+"?(?!mfa_session_proven)[^;]*?on storage\.objects/i);
     expect(lock).toBeGreaterThan(-1);
     expect(firstOther).toBeGreaterThan(-1);
