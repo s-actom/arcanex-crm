@@ -13,6 +13,7 @@ import { instanteDoEnvio } from "@/lib/automation/instante-do-envio";
 import { renderTemplate } from "@/lib/automation/template";
 import { serviceForAutomation } from "@/lib/atendimento/origem-automacao";
 import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
+import { ESPERA_DO_TETO } from "@/lib/automation/espera-do-teto";
 import { registrarEnvioNoLedger } from "@/lib/agent-engine/pacing/ledger-supabase";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
@@ -57,7 +58,9 @@ async function postponeUntil(ctx: ActionCtx, config: Record<string, unknown>): P
   if (foraDaJanela) return foraDaJanela;
 
   const daily = await checkDailyLimit(ctx.admin, ctx.organizationId, sessionId);
-  return daily.allowed ? null : (daily.retry_at ?? null);
+  if (daily.allowed) return null;
+  ctx.anotarEspera?.(ESPERA_DO_TETO);
+  return daily.retry_at ?? null;
 }
 
 async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise<ActionResultDetail> {

@@ -21,6 +21,7 @@ import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
  * legado continua recusado: é o mesmo fato que o moveLeadHandler já emite com
  * `crm_lead`, e aceitá-lo entregaria o webhook duas vezes.
  */
+import { ESPERA_DO_TETO } from "@/lib/automation/espera-do-teto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { evaluateConditions, usaFatosDoChecklist, usaFatosDoContato, type Conditions } from "@/lib/automation/conditions";
@@ -1129,6 +1130,12 @@ export async function runAutomationForEvent(
     espera: { reason: string; explicacao: string };
   } | null = null;
   const puladasPelaAgenda = new Map<string, string | null>();
+  // A daily cap can hold a send for many hours: it does not hold the actions that send
+  // nothing (assign an owner, create a task). Then the event runs now and the capped send
+  // is recorded as skipped, with a notice to the team.
+  const temAcaoImediata = applicable.some((rule) =>
+    (rule.actions ?? []).some((a) => !acaoFicaParada(row, a) && getAction(a.type) && !getAction(a.type)!.postponeUntil),
+  );
   for (const rule of applicable) {
     if (adiamento && !regraPulaPelaAgenda(rule)) continue;
     let adiouAPropria = false;
@@ -1137,16 +1144,20 @@ export async function runAutomationForEvent(
       if (acaoFicaParada(row, action)) continue;
       const executor = getAction(action.type);
       if (!executor?.postponeUntil) continue;
+      let outraEspera: { reason: string; explicacao: string } | undefined;
       const until = await executor.postponeUntil(
         {
           admin, serviceBoundaries, organizationId: row.organization_id, ruleId: rule.id, ruleName: rule.name, event: row, context, requestId: row.id,
           anotarPuloPelaAgenda: (appointmentId) => puladasPelaAgenda.set(rule.id, appointmentId),
+          anotarEspera: (espera) => {
+            outraEspera = espera;
+          },
         },
         action.config ?? {},
       );
-      if (until) {
+      if (until && !(temAcaoImediata && outraEspera?.reason === ESPERA_DO_TETO.reason)) {
         adiouAPropria = true;
-        adiamento ??= { rule, actionType: action.type, until, espera: executor.espera ?? ESPERA_DA_JANELA };
+        adiamento ??= { rule, actionType: action.type, until, espera: outraEspera ?? executor.espera ?? ESPERA_DA_JANELA };
         break;
       }
     }

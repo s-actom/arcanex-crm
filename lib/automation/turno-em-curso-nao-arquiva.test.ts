@@ -242,6 +242,7 @@ function leadPerdido(): Parameters<typeof runAutomationForEvent>[1] {
 }
 
 import { runAutomationForEvent } from "@/lib/automation/engine";
+import { registerAction } from "@/lib/automation/actions";
 import "@/lib/automation/actions/register-all";
 
 beforeEach(() => {
@@ -318,5 +319,37 @@ describe("#6168 — turno em curso segura o arquivamento", () => {
       type: "archive_conversation",
       status: "success",
     });
+  });
+});
+
+describe("the daily cap holds the send, not the rest of the rule", () => {
+  const tarefa = vi.fn(async () => ({ type: "t_task", status: "success" as const }));
+  registerAction({
+    type: "t_capped_send",
+    postponeUntil: async (ctx) => {
+      ctx.anotarEspera?.({ reason: "daily_limit", explicacao: "cap" });
+      return "2026-12-14T11:00:00.000Z";
+    },
+    execute: async () => ({ type: "t_capped_send", status: "skipped", detail: { reason: "daily_limit" } }),
+  });
+  registerAction({ type: "t_task", execute: tarefa });
+
+  async function rodar(actions: string[]) {
+    const { cliente, tabelas } = mundo({ jobStatus: null });
+    tabelas.automation_rules![0]!.actions = actions.map((type) => ({ type, config: {} }));
+    const resultado = await runAutomationForEvent(cliente, leadPerdido());
+    return { resultado, run: (tabelas.automation_rule_runs ?? [])[0]! };
+  }
+
+  it("a task or an owner does not wait for the send", async () => {
+    const { resultado } = await rodar(["t_capped_send", "t_task"]);
+    expect(resultado.status).toBe("ok");
+    expect(tarefa).toHaveBeenCalledTimes(1);
+  });
+
+  it("a send alone waits, and says the daily cap is why", async () => {
+    const { resultado, run } = await rodar(["t_capped_send"]);
+    expect(resultado.status).toBe("retry");
+    expect(((run.actions_result as Linha[])[0]!.detail as Linha).reason).toBe("daily_limit");
   });
 });

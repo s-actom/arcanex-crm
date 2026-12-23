@@ -28,6 +28,7 @@ import { assertServiceBoundarySupabase } from "@/lib/atendimento/origem";
 import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
+import { ESPERA_DO_TETO } from "@/lib/automation/espera-do-teto";
 import { registrarEnvioNoLedger } from "@/lib/agent-engine/pacing/ledger-supabase";
 import { reportarEnvio, type MensagemEnviada } from "@/lib/automation/desfecho-do-envio";
 import { dadosDoFormularioDoContexto } from "@/lib/automation/dados-do-formulario";
@@ -111,7 +112,9 @@ async function postponeUntil(ctx: ActionCtx, config: Record<string, unknown>): P
   const foraDaJanela = await adiarAteAJanelaAbrir(ctx.admin, ctx.organizationId, sessionId);
   if (foraDaJanela) return foraDaJanela;
   const daily = await checkDailyLimit(ctx.admin, ctx.organizationId, sessionId);
-  return daily.allowed ? null : (daily.retry_at ?? null);
+  if (daily.allowed) return null;
+  ctx.anotarEspera?.(ESPERA_DO_TETO);
+  return daily.retry_at ?? null;
 }
 
 async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise<ActionResultDetail> {

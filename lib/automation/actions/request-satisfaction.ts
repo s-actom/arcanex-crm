@@ -42,6 +42,7 @@ import {
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { renderTemplate } from "@/lib/automation/template";
 import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
+import { ESPERA_DO_TETO } from "@/lib/automation/espera-do-teto";
 import { registrarEnvioNoLedger } from "@/lib/agent-engine/pacing/ledger-supabase";
 import type { ActionCtx, ActionResultDetail } from "@/lib/automation/types";
 
@@ -128,7 +129,9 @@ async function postponeUntil(ctx: ActionCtx, config: Record<string, unknown>): P
   if (foraDaJanela) return foraDaJanela;
 
   const diario = await checkDailyLimit(ctx.admin, ctx.organizationId, conversa.channel_session_id);
-  return diario.allowed ? null : (diario.retry_at ?? null);
+  if (diario.allowed) return null;
+  ctx.anotarEspera?.(ESPERA_DO_TETO);
+  return diario.retry_at ?? null;
 }
 
 function pulou(reason: string): ActionResultDetail {

@@ -230,3 +230,18 @@ describe("send_whatsapp_message — guarda do contato na sessão social (#6508)"
     expect(sendMessageHandler).not.toHaveBeenCalled();
   });
 });
+
+describe("postponeUntil by the daily cap", () => {
+  it("declares the cap as the reason, not the sending window", async () => {
+    const { checkDailyLimit } = await import("@/lib/automation/throttle");
+    // A social session accepts a contact without a phone, so the guards pass.
+    vi.mocked(checkDailyLimit).mockResolvedValueOnce({ allowed: false, retry_at: "2026-12-14T11:00:00.000Z" });
+    const anotarEspera = vi.fn();
+    const { admin } = bancoFalso({ provider: CHANNEL_PROVIDER_SOCIAL });
+    await getAction("send_whatsapp_message")!.postponeUntil!(
+      { admin, organizationId: ORG, event: { id: EVENTO }, context: { contact: CONTATO_SOCIAL }, anotarEspera } as never,
+      { channel_session_id: SESSAO_SOCIAL, template: "oi" },
+    );
+    expect(anotarEspera).toHaveBeenCalledWith(expect.objectContaining({ reason: "daily_limit" }));
+  });
+});
