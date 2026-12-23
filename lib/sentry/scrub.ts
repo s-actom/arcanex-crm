@@ -147,7 +147,7 @@ function mesmoValor(trecho: string, valor: string): boolean {
   const [curto, longo, comDdi] = a.length < b.length ? [a, b, valor] : [b, a, trecho];
   return (
     comDdi.startsWith("+") &&
-    /^\d{10,}$/.test(curto) &&
+    /^\d{9,}$/.test(curto) &&
     longo.length - curto.length <= 3 &&
     longo.endsWith(curto)
   );
