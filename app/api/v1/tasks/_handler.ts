@@ -598,6 +598,17 @@ export async function editarTarefaHandler(
         "O negócio, o contato ou a demanda vinculada não existe.",
       );
     }
+    // The new row would leave the seller's sight: the task points at a contact they do not see
+    // and they hand it to someone else. The database refuses it; say so instead of a 500.
+    if (error.code === "42501") {
+      throw new ApiError(
+        403,
+        "forbidden",
+        undefined,
+        ctx.requestId,
+        "Você não pode passar esta tarefa: ela é de um contato que você não vê. Peça a um gestor.",
+      );
+    }
     throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Erro ao salvar a tarefa.");
   }
 

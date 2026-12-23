@@ -6,6 +6,7 @@ import { comIdDaRequisicao, fail } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { callerOf, sessionSees } from "@/lib/contacts/session-sees";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
 import { montarPdfDaProposta, type PropostaParaPdf } from "@/lib/propostas/pdf-da-proposta";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -36,6 +37,9 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (desligada) return desligada;
   const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
   const { id } = await ctx.params;
+  if (!(await sessionSees(callerOf(authz), "crm_proposals", id))) {
+    return fail("not_found", t("Proposta não encontrada."), 404, { requestId });
+  }
   const admin = createAdminClient();
 
   // `organization_id` vem do cookie (fonte confiável), nunca do path: proposta

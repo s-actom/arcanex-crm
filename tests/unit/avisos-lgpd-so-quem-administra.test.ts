@@ -47,6 +47,7 @@ function cliente() {
   };
 }
 
+vi.mock("@/lib/contacts/session-sees", () => import("./helpers/opcao-desligada"));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => cliente() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/audit", () => ({ audit: async () => undefined }));

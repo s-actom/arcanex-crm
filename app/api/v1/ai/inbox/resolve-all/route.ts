@@ -38,6 +38,8 @@ import {
   SEM_AVISOS_DE_ADMINISTRACAO,
   veAvisosDeAdministracao,
 } from "@/lib/ai/inbox-destino";
+import { hiddenNotices, type NoticeRef } from "@/lib/ai/inbox-escondidos";
+import { isRestricted } from "@/lib/contacts/session-sees";
 import { requireRole } from "@/lib/auth/require-role";
 import { escreveComoPlatformAdmin } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -66,6 +68,17 @@ export async function POST(): Promise<Response> {
   // ativa resolvida do cookie, nunca do corpo. Sem ele o update alcançaria os
   // avisos de todos os tenants da instalação.
   const admin = createAdminClient();
+  const caller = { organizationId: org.orgId, role: org.role };
+  let escondidos: ReadonlySet<string> = new Set();
+  if (await isRestricted(caller)) {
+    const { data: abertos } = await admin
+      .from("agent_inbox_items")
+      .select("id, ref_kind, ref_id")
+      .eq("organization_id", org.orgId)
+      .eq("status", "open")
+      .limit(1000);
+    escondidos = await hiddenNotices(caller, (abertos ?? []) as NoticeRef[]);
+  }
   let alteracao = admin
     .from("agent_inbox_items")
     .update({ status: "resolved" })
@@ -80,6 +93,7 @@ export async function POST(): Promise<Response> {
   if (!veAvisosDeAdministracao(org.role, escreveComoPlatformAdmin(authUser))) {
     alteracao = alteracao.or(SEM_AVISOS_DE_ADMINISTRACAO);
   }
+  if (escondidos.size > 0) alteracao = alteracao.not("id", "in", `(${[...escondidos].join(",")})`);
   const { data, error } = await alteracao.select("id");
   if (error) {
     return fail("internal_error", t("Falha ao resolver os avisos."), 500, { requestId });

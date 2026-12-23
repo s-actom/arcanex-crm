@@ -41,6 +41,7 @@ import { loadAuthUser } from "@/lib/auth/server";
 import { orgAtivaDaApi } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 import { extractBearer } from "@/lib/mcp/auth";
+import { callerOf, sessionSees } from "@/lib/contacts/session-sees";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { ok } from "@/lib/api/wrappers";
@@ -217,6 +218,9 @@ export async function POST(
   const teto = await tetoDeEscritaDoToken(authz, "contacts", requestId);
   if (teto) return teto;
   const orgId = authz.organizationId;
+  if (!(await sessionSees(callerOf(authz), "contacts", id))) {
+    return fail("not_found", "Contato não encontrado.", 404, { requestId });
+  }
 
   const admin = createAdminClient();
   const { data: contato } = await admin
@@ -411,6 +415,9 @@ export async function DELETE(
   const teto = await tetoDeEscritaDoToken(authz, "contacts", requestId);
   if (teto) return teto;
   const orgId = authz.organizationId;
+  if (!(await sessionSees(callerOf(authz), "contacts", id))) {
+    return fail("not_found", "Contato não encontrado.", 404, { requestId });
+  }
 
   const admin = createAdminClient();
   const { data: contato } = await admin
