@@ -66,12 +66,12 @@ STUB
 cat > "$tmp/bin2/docker" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "docker $*" >> "$ARGS"
-case " $* " in *" -i "*) cat >/dev/null; echo '1|0|0|1' ;; esac
+case " $* " in *" -i "*) cat >> "$ENTRADA"; echo '1|0|0|1' ;; esac
 STUB
 chmod +x "$tmp/bin2/curl" "$tmp/bin2/docker"
 printf '%s\n' "NEXT_PUBLIC_SUPABASE_URL='https://base.example'" "SUPABASE_SERVICE_ROLE_KEY='chave.muito-secreta'" \
   "SUPABASE_DB_URL='postgresql://postgres:segredo-da-base@banco.example:5432/postgres'" > "$tmp/crm/.env"
-ARGS="$tmp/varredura"; : > "$ARGS"
+ARGS="$tmp/varredura"; export ENTRADA="$tmp/entrada"; : > "$ARGS"; : > "$ENTRADA"
 funcao() { awk "/^$2\\(\\) *\\{/,/^}/" "$ROOT/selfhost-kit/$1"; }
 (
   export PATH="$tmp/bin2:$PATH" ARGS
@@ -107,7 +107,7 @@ funcao() { awk "/^$2\\(\\) *\\{/,/^}/" "$ROOT/selfhost-kit/$1"; }
 ) > "$tmp/varre/cifras" 2>&1
 # A path that never reached its call would pass for free.
 for rasto in 'admin/users/11111111' 'postgres:17-alpine psql' 'api.supabase.com/v1/projects' 'api-keys' 'api.anthropic.com' \
-  'openrouter.ai' 'api.openai.com' 'agente.example' 'api.example/x' 'auth/v1/admin/users -' 'app_secrets'; do
+  'openrouter.ai' 'api.openai.com' 'agente.example' 'api.example/x' 'auth/v1/admin/users -'; do
   ok "a varredura passou por: $rasto" grep -q -- "$rasto" "$ARGS"
 done
 for segredo in chave.muito-secreta segredo-da-base senha-nova-inventada token-pessoal-secreto senha-do-projeto-secreta \
@@ -116,6 +116,7 @@ for segredo in chave.muito-secreta segredo-da-base senha-nova-inventada token-pe
   ok "fora dos argumentos de curl e docker: $segredo" nao grep -qF -e "$segredo" "$ARGS"
 done
 for segredo in cifra-da-loja-secreta cifra-do-cpf-secreta; do
+  ok "chega à base pela entrada do psql: $segredo" grep -q "app_secrets .*'$segredo'" "$ENTRADA"
   ok "fora dos argumentos (_common.sh, ensure_encryption_key): $segredo" nao grep -qF -e "$segredo" "$ARGS"
 done
 
