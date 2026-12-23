@@ -114103,7 +114103,7 @@ begin
 end $$;
 
 -- ---- dados: large accounts and the raw webhook log (migration 9839) ----
--- Mirror of supabase/migrations/20261223140000_9839_large_accounts_and_the_raw_log.sql.
+-- Mirror of supabase/migrations/20261223140200_9839_large_accounts_and_the_raw_log.sql.
 -- 9839 - large accounts finish in time, and the raw webhook log keeps nobody
 -- manifest: **Large accounts finish in time, and an emptied webhook delivery keeps nobody.** The number inside the message id and the error text leaves with the body of the delivery (7 days, or the pass of an erasure). Anonymising a person no longer empties another contact's deal that only names them, nor the B2B person another record uses.
 
