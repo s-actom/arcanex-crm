@@ -238,8 +238,8 @@ function disambiguate({ token, before, next, ahead, behind, heard, lex }: Place)
     case "l": return word === "电话" && has([...behind, ...ahead], /E/) ? "U" : "l";
     case "*B": return has(ahead, /[MTm]/) ? "B" : "u";
     case "*a": return heard.stopped || /[NP]/.test((before?.code ?? "") + next) ? "a" : "u";
-    case "*s": case "*k": return heard.subject ? "u" : code.slice(1);
-    case "x": return has(ahead, /V/) ? "x" : "E";
+    case "*s": case "*k": case "*S": return heard.subject ? "u" : code.slice(1);
+    case "x": return has([...behind, ...ahead], /V/) ? "x" : "E";
     case "¿": return heard.polite ? "q" : "H";
     case "~": return heard.negated ? " " : "N";
     case "^": return heard.negated ? "+" : "Y";
@@ -279,9 +279,11 @@ const ADDRESSED = /^(?:voces?|vcs?|vces|tu)$/;
 
 function hear(heard: Heard, code: string, { token, before, lex }: Place): Heard {
   if (BREAK.test(code)) return NOTHING_HEARD;
-  const governs = /[SWVXwxy]/.test(code);
+  // "Do not keep sending" orders the sending to end; "not receiving any more" tells a fact.
+  const goesOn = heard.negated && !heard.told && /^(?:sig|segu|contin|keep)/.test(token.word);
+  const governs = goesOn || /[SWVXwxy]/.test(code);
   const denies = /N/.test(code) && !governs;
-  const ordersHaveNoSubject = lex.imperativeFirst || token.word === "不";
+  const ordersHaveNoSubject = lex.imperativeFirst || /^不(?:会再)?$/.test(token.word);
   const told = denies && ordersHaveNoSubject && !heard.governed && !heard.polite && SUBJECT.test(before?.word ?? "");
   return {
     negated: heard.negated || /N/.test(code),
@@ -327,11 +329,11 @@ function skeleton(codes: readonly string[], headFinal: boolean): string {
     .replace(/D(?=[ ]?A)/g, "U")
     .replace(FILLER, "")
     .replace(/p/g, "")
-    .replace(/WY(?=P?[rzaski])/g, "NW")
+    .replace(/WY(?=P?[rzaski])|YW/g, "NW")
     .replace(/PP+/g, "P")
     .replace(/P(?=3)/g, "")
     .replace(/NN+/g, "N")
-    .replace(/xV/g, "NW")
+    .replace(/xV/g, "NV")
     .replace(/1P?S/g, "j");
 }
 
@@ -408,7 +410,7 @@ const DOUBTS: readonly RegExp[] = [
   /N[WVw][P3]?r[P3]?l(?!\|)/,
   /(?:N[WVw]|X|Y)[P3]?u?u?M/,
   /N[P3]?M(?!b)|X[MO]|Mu?X(?=[|/?!]|$)|M[|]?N(?=[|/?]|$)|NO(?=[|/?!]|$)/,
-  /NV[KcMOUD]|N[Ww]K|N[Ww][Ij]?T(?![hbu])/,
+  /Nu?V[KcMOUDzrsi]|N[Ww]K|N[Ww][Ij]?T(?![hbu])/,
   // stop
   /S[P3]?[zark](?!b)/,
   /S[P3][si](?![P3]?b)|S[si][P3](?!b)/,
@@ -416,7 +418,7 @@ const DOUBTS: readonly RegExp[] = [
   /Su?[MOK]/,
   /M[P3]?[si]?S/,
   // leave, remove, unsubscribe, cancel
-  /Lu?[TmM](?!h)/,
+  /L(?:u?[Tm]|M)(?!h)/,
   /E[P3]?[uo]{0,2}[UDKcd](?![hb])/,
   /E[P3]?u{0,2}[P3]?u{0,2}[Tm](?![hbu])/,
   /(?:PE|EP)[Tm](?!h)/,
@@ -435,6 +437,8 @@ const ASKED_TO_LEAVE = /t[^/?]{0,8}[SLQE]|[SLQE][^/?]{0,4}t/;
 const ANY_TOPIC = /[MszarT]/;
 /** "Do not send any more", with nothing said about what. */
 const SEND_NO_MORE = /N[ PA]*(?:[+][ PA+]*[si]|[si][ PA]*[+])[ PA+]*(?=[|/?!]|$)/;
+/** A consent taken back, whatever it was for. */
+const CONSENT_WITHDRAWN = /x[ p]*V|V[ p]*x/;
 const CHINESE_SEND_NO_MORE = /^[^1n]*N[ PA+]*s[ ]*$/;
 const WHY_KEEP = /y[^/?uN]{0,8}(?:[+][^/?uN]{0,4}[sizakM]|[sizakM][^/?uN]{0,5}[+])/;
 /** A clause that is only the stop word, unless a label announces it or the next word denies it. */
@@ -457,7 +461,7 @@ function isDoubt(tokens: readonly Token[], headFinal: boolean, chinese: boolean)
     if (chinese && CHINESE_DOUBT.test(bones)) return true;
     const raw = sentence.join("");
     if (ASKED_TO_LEAVE.test(raw) && ANY_TOPIC.test(bones)) return true;
-    if (SEND_NO_MORE.test(raw) || WHY_KEEP.test(raw) || (chinese && CHINESE_SEND_NO_MORE.test(raw))) return true;
+    if (CONSENT_WITHDRAWN.test(raw) || SEND_NO_MORE.test(raw) || WHY_KEEP.test(raw) || (chinese && CHINESE_SEND_NO_MORE.test(raw))) return true;
     start = i + 1;
   }
   return false;

@@ -13,8 +13,8 @@
  * Everything else: b goods, h another kind of list, H question or condition, y why, 1 "I will",
  * J report/block you, o only, e reply, ! but, j a verb of its own, u unknown, 0 "leave me
  * alone", @ another channel, > "talk to me here".
- * Decided by the neighbours: Z noun or verb, G get, % take, ~ second negation, ^ "plus", ¿ 吗, *s and
- * *k an order or a fact ("manda"), f a phone, = a name.
+ * Decided by the neighbours: Z noun or verb, G get, % take, ~ second negation, ^ "plus", ¿ 吗, *s, *k and
+ * *S an order or a fact ("manda"), f a phone, = a name.
  */
 export type Vocabulary = Record<string, string>;
 
@@ -115,7 +115,8 @@ export const SPANISH: Vocabulary = {
   "-": "menos",
   "*B": "inscripcion",
   B: "suscripcion",
-  S: `${forms("ces,desactiv", "ar,e,en,es,a")},parar,pare,paren,pares,para de,paren de,no para de,no paran de,no dejan de,no deja de,${forms("dej", "ar,e,en,es,a,ando").split(",").map((f) => `${f} de`).join(",")},dejo de,detener,detengan,detenga,suspender,suspendan,paren ya,acaben con`,
+  S: `${forms("ces,desactiv", "ar,e,en,es,a")},parar,pare,paren,pares,para de,paren de,no para de,no paran de,no dejan de,no deja de,${forms("dej", "ar,e,en,es,a,ando").split(",").map((f) => `${f} de`).join(",")},detener,detengan,detenga,suspender,suspendan,paren ya,acaben con`,
+  "*S": "dejo de",
   L: "salir,salgo,salirme,salida,baja,la baja,una baja",
   E: `bajen,baje,${forms("quit,elimin,borr,retir", "ar,a,e,en,es,ando")},sacar,saca,saque,saquen,saques,remover,remueva,remuevan,excluir,excluyan,excluya,bloqueen,bloquee`,
   EP: `bajame,${forms("ser eliminad,ser borrad,ser retirad,ser sacad,ser excluid", "o,a")}`,
@@ -273,7 +274,7 @@ export const FRENCH: Vocabulary = {
   "0": "oubliez moi,oublie moi,n insistez pas,laissez moi tranquille,laisse moi tranquille,laissez moi en paix,fichez moi la paix,foutez moi la paix",
   I: "etre sur,rester sur,figurer sur,etre dans,rester dans,figurer dans,faire partie de",
   A: "ce,cet,cette,ces,ceci,cela,ca,rien,tout,tous,toute,toutes,aucun,aucune,quoi que ce soit,chose,choses,type,genre,d autre,sorte",
-  "+": "encore,a nouveau,de nouveau,davantage,desormais,continuer a,continuez a,toujours",
+  "+": "encore,a nouveau,de nouveau,davantage,desormais,continuer,continuez,continuer a,continuez a,toujours",
   q: "pouvez,pourriez,peux tu,pourrais tu,peut,serait il possible,est ce que vous pouvez,pourrait",
   t: "ai deja demande,ai demande,ai deja dit,ai dit,demande deja",
   v: "deja,fois,plusieurs,deux,trois,avant,deuxieme,troisieme",
@@ -314,6 +315,8 @@ export const TURKISH: Vocabulary = {
   Nr: "almamak,almayayim",
   N: "hayir,degil",
   NW: "istemiyorum,istemiyoruz,istemem,istemiyom,istemiyorm,istemyorum,istemedigimi,reddediyorum,kabul etmiyorum",
+  V: "iznimi,onayimi,rizami,muvafakatimi",
+  x: "geri cekiyorum,geri aliyorum",
   NV: "izin vermiyorum,izin vermiyoruz,onaylamiyorum,onay vermiyorum",
   Nw: "istemiyor,istemiyorlar,istemedi,izin vermiyor",
   W: "istiyorum,isterim,istiyoruz,istedigimi",
@@ -369,6 +372,7 @@ export const CHINESE: Vocabulary = {
   Q: "退订,取消订阅,取消关注,取关,拒收,退群发",
   C: "取消",
   s: "发,发送,发来,推送,传,发给,发到,给我发送,群发",
+  "N+": "不会再",
   "+z": "再发,再发送,再推送",
   z: "联系,联络,找我,私信",
   a: "打扰,骚扰,烦,烦我,打搅,轰炸",

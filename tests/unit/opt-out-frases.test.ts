@@ -9,6 +9,7 @@ import { classificarSemInteresse } from "@/lib/opt-out/sem-interesse";
 /**
  * The detector against phrases written before it. Each language has 102 phrases in six
  * groups; the even ones were used to build the rules and the odd ones only to measure them.
+ * `second/` holds 106 more per language, written after that first measurement.
  */
 const FIXTURES = join(process.cwd(), "tests/fixtures/opt-out");
 const LANGUAGES = ["pt-BR", "pt-PT", "en", "es", "fr", "tr", "zh-CN"] as const;
@@ -44,6 +45,20 @@ describe.each(LANGUAGES)("opt-out phrases in %s", (language) => {
       const others = [...half("partial"), ...half("third_party"), ...half("question")];
       expect(others.filter((t) => outcome(t) === "block")).toEqual([]);
     });
+  });
+});
+
+describe.each(LANGUAGES)("second held-out phrases in %s", (language) => {
+  const phrases = load<Record<"clear" | "limits" | "ordinary" | "near", string[]>>(`second/${language}`);
+  const count = (group: keyof typeof phrases, wanted: Outcome) =>
+    phrases[group].filter((t) => outcome(t) === wanted).length / phrases[group].length;
+
+  it("keeps the same marks", () => {
+    expect(count("clear", "none")).toBeLessThanOrEqual(0.02);
+    expect(count("clear", "block")).toBeGreaterThanOrEqual(0.8);
+    expect([...phrases.ordinary, ...phrases.near, ...phrases.limits].filter((t) => outcome(t) === "block")).toEqual([]);
+    expect(count("ordinary", "doubt")).toBeLessThanOrEqual(0.1);
+    expect(count("near", "doubt")).toBeLessThanOrEqual(0.25);
   });
 });
 
