@@ -447,3 +447,35 @@ vi.mock("@/lib/impersonate/support", async (importOriginal) => ({
   requireSupportWrite: vi.fn(async () => null),
   authenticatedSessionId: vi.fn(async () => "f2200000-0000-4000-8000-000000000099"),
 }));
+
+describe("name and e-mail without a phone are not thrown away", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessao("agent");
+    vi.mocked(createLeadHandler).mockResolvedValue({} as never);
+  });
+
+  async function importar(csv: string) {
+    const banco = fazerSupabase(null);
+    const { POST } = await import("@/app/api/v1/leads/import/route");
+    const res = await POST(await pedido(csv));
+    return { banco, data: (await res.json()).data as { erros: { linha: number; motivo: string }[] } };
+  }
+
+  it("creates the contact from the e-mail, once per address", async () => {
+    const { banco, data } = await importar(
+      "titulo,contato,email\nObra 1,Eva Prado,eva@example.com\nObra 2,Eva Prado,EVA@example.com\n",
+    );
+    expect(banco.inseridos).toEqual([
+      expect.objectContaining({ display_name: "Eva Prado", email: "eva@example.com", phone_number: null }),
+    ]);
+    expect(data.erros).toEqual([]);
+  });
+
+  it("says which line lost its contact name or its e-mail", async () => {
+    const { data } = await importar("titulo,contato,email\nObra 1,Eva Prado,\nObra 2,,eva-at-example\n");
+    expect(data.erros.map((e) => e.linha).sort()).toEqual([2, 3]);
+    expect(data.erros.map((e) => e.motivo).join(" ")).toContain("Eva Prado");
+    expect(data.erros.map((e) => e.motivo).join(" ")).toContain("eva-at-example");
+  });
+});

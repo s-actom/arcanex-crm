@@ -206,10 +206,11 @@ export async function POST(req: NextRequest): Promise<Response> {
     colunas_ignoradas: lido.colunasIgnoradas,
   };
 
-  // O mesmo telefone repetido na planilha vira UM contato, não N. Sem isto, uma
-  // lista com três negócios do mesmo cliente criaria três contatos idênticos —
-  // e o produto passaria a ter duplicata que ele mesmo fabricou.
-  const contatoPorTelefone = new Map<string, string>();
+  // O mesmo telefone (ou, sem telefone, o mesmo e-mail) repetido na planilha vira
+  // UM contato, não N. Sem isto, uma lista com três negócios do mesmo cliente
+  // criaria três contatos idênticos — e o produto passaria a ter duplicata que ele
+  // mesmo fabricou.
+  const contatoPorChave = new Map<string, string>();
 
   // Só os contatos que ESTA requisição criou, na ordem em que criou — é esta
   // lista que `desfazContatosCriados` devolve ao banco quando a importação cai
@@ -220,9 +221,11 @@ export async function POST(req: NextRequest): Promise<Response> {
   for (const linha of lido.leads) {
     try {
       let contactId: string | null = null;
-      if (linha.telefone) {
-        contactId = contatoPorTelefone.get(linha.telefone) ?? null;
-        if (!contactId) {
+      const email = linha.email?.toLowerCase() ?? null;
+      const chaves = [linha.telefone, email].filter((c): c is string => c !== null);
+      if (chaves.length > 0) {
+        contactId = chaves.map((c) => contatoPorChave.get(c)).find(Boolean) ?? null;
+        if (!contactId && linha.telefone) {
           const { data: existente } = await supabase
             .from("contacts")
             .select("id")
@@ -235,44 +238,57 @@ export async function POST(req: NextRequest): Promise<Response> {
 
           // Sem principal com o número, a ficha que o tem como EXTRA é o contato:
           // o negócio entra nela, e não se tenta um insert que o banco recusaria.
-          const donaDoExtra = existente
-            ? null
+          contactId = existente
+            ? (existente as { id: string }).id
             : ((await contatosDonosDosExtras(supabase, orgId, [linha.telefone])).get(
                 canonicalPhoneBR(linha.telefone),
               ) ?? null);
-
-          if (existente) {
-            contactId = (existente as { id: string }).id;
-          } else if (donaDoExtra) {
-            contactId = donaDoExtra;
-          } else {
-            const { data: criado, error: erroContato } = await supabase
-              .from("contacts")
-              .insert({
-                organization_id: orgId,
-                display_name: linha.nome_do_contato ?? linha.title,
-                phone_number: linha.telefone,
-                email: linha.email,
-                source: linha.source,
-              })
-              .select("id")
-              .single();
-            if (erroContato) {
-              // Contato que não entra NÃO derruba o negócio: o card entra sem
-              // contato e a pessoa liga o telefone depois, corrigindo um card em
-              // vez de reimportar a planilha inteira.
-              resumo.erros.push({
-                linha: linha.linha,
-                motivo: t("o contato não pôde ser criado — o negócio entrou sem ele"),
-              });
-            } else {
-              contactId = (criado as { id: string }).id;
-              resumo.contatos_criados += 1;
-              contatosCriados.push(contactId);
-            }
-          }
-          if (contactId) contatoPorTelefone.set(linha.telefone, contactId);
         }
+        if (!contactId && email) {
+          const { data: existente, error: erroDaBusca } = await supabase
+            .from("contacts")
+            .select("id")
+            .eq("organization_id", orgId)
+            .is("is_merged_into", null)
+            .eq("email_normalized", email)
+            .limit(1)
+            .maybeSingle();
+          if (erroDaBusca) throw new Error(erroDaBusca.message);
+          contactId = (existente as { id: string } | null)?.id ?? null;
+        }
+        if (!contactId) {
+          const { data: criado, error: erroContato } = await supabase
+            .from("contacts")
+            .insert({
+              organization_id: orgId,
+              display_name: linha.nome_do_contato ?? linha.title,
+              phone_number: linha.telefone,
+              email: linha.email,
+              source: linha.source,
+            })
+            .select("id")
+            .single();
+          if (erroContato) {
+            // Contato que não entra NÃO derruba o negócio: o card entra sem
+            // contato e a pessoa liga o telefone depois, corrigindo um card em
+            // vez de reimportar a planilha inteira.
+            resumo.erros.push({
+              linha: linha.linha,
+              motivo: t("o contato não pôde ser criado — o negócio entrou sem ele"),
+            });
+          } else {
+            contactId = (criado as { id: string }).id;
+            resumo.contatos_criados += 1;
+            contatosCriados.push(contactId);
+          }
+        }
+        if (contactId) for (const c of chaves) contatoPorChave.set(c, contactId);
+      } else if (linha.nome_do_contato && linha.nome_do_contato !== linha.title) {
+        // Sem telefone nem e-mail não há ficha; o nome ficaria perdido em silêncio.
+        resumo.erros.push({
+          linha: linha.linha,
+          motivo: `${t("sem telefone nem e-mail: o contato não foi criado")} ("${linha.nome_do_contato}")`,
+        });
       }
 
       await createLeadHandler(

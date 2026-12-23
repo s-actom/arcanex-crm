@@ -7425,6 +7425,8 @@
   " — escreva assim: 1.200,00": " — write it like this: 1,200.00",
   "telefone não reconhecido (": "unrecognized phone number (",
   " — o negócio entrou sem contato": " — the deal was created without a contact",
+  "e-mail não reconhecido (": "email not recognised (",
+  "sem telefone nem e-mail: o contato não foi criado": "no phone or email: the contact was not created",
   "Envie o arquivo como multipart/form-data.": "Send the file as multipart/form-data.",
   "Envie o arquivo no campo 'file'.": "Send the file in the 'file' field.",
   "Escolha o funil e a etapa de destino.": "Choose the destination pipeline and stage.",

@@ -16732,6 +16732,8 @@ export const DICIONARIO: Traducoes = {
   " — escreva assim: 1.200,00": { es: " — escríbelo así: 1.200,00" },
   "telefone não reconhecido (": { es: "teléfono no reconocido (" },
   " — o negócio entrou sem contato": { es: " — el negocio entró sin contacto" },
+  "e-mail não reconhecido (": { es: "correo no reconocido (" },
+  "sem telefone nem e-mail: o contato não foi criado": { es: "sin teléfono ni correo: el contacto no se creó" },
   "Envie o arquivo como multipart/form-data.": {
     es: "Envía el archivo como multipart/form-data.",
   },
