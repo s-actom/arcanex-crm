@@ -42,6 +42,7 @@ describe("LGPD: erasing keeps the database rules satisfied", () => {
       set local session_replication_role = origin;
       update public.contacts set is_anonymized = true, anonymized_at = now(), name = 'Anonimo', display_name = 'Anonimo'
        where id = '${PESSOA}';
+      set constraints all immediate;  -- the linked rows are redacted at commit
       select concat_ws('|',
         (select evidence::text from public.crm_lead_activities where organization_id='${ORG}' and actor_kind='ai'),
         (select count(*) from public.crm_lead_scores where organization_id='${ORG}' and ai_probability_reason is not null),

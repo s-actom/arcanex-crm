@@ -9,6 +9,8 @@ import { sql } from "./gov-helpers";
 export const MARCA = "Zzmarca";
 export const TELEFONE = "+351912999777";
 export const EMAIL = "zzmarca@invariant.test";
+/** An address of the documentation range, only ever written by this seed. */
+export const IP = "198.51.100.77";
 
 export const ORG = "e1000000-0000-4000-8000-000000000001";
 export const CONTATO = "e1000000-0000-4000-8000-000000000002";
@@ -34,7 +36,7 @@ export const SEM_LIGACAO_DECLARADA = [
   "webhook_events_log",
 ];
 
-const TIPOS = "('text','character varying','jsonb','json','text[]','citext','character','bytea','jsonb[]')";
+const TIPOS = "('text','character varying','jsonb','json','text[]','citext','character','bytea','jsonb[]','inet','cidr')";
 
 /** Catalogue query: tables with organization_id linked to a person, directly or through another table. */
 export const TABELAS_LIGADAS = `
@@ -98,10 +100,11 @@ begin
       execute format('update public.contacts set %I = %s where id=%L and %I is null', col.attname,
         case when col.ty in ('text','citext','character varying') then quote_literal('${MARCA} contacto')
              when col.ty='jsonb' then quote_literal('{"a":"${MARCA}"}') when col.ty='text[]' then quote_literal('{${MARCA}}')
-             when col.ty='bytea' then quote_literal('${MARCA}') else 'null' end, '${CONTATO}', col.attname);
+             when col.ty='bytea' then quote_literal('${MARCA}') when col.ty='inet' then quote_literal('${IP}') else 'null' end, '${CONTATO}', col.attname);
     exception when others then raise warning 'SEMEAR contacts.%: %', col.attname, sqlerrm; end;
   end loop;
-  for tb in select * from (${TABELAS_LIGADAS}) x where x.relname <> 'contacts' loop
+  -- the worker's own queue is written by the product, never seeded
+  for tb in select * from (${TABELAS_LIGADAS}) x where x.relname not in ('contacts','lgpd_apagamentos_pendentes') loop
     -- one row per way the table can point at the person, each row with that link only
     for lig in
       select a.attname::text as col from pg_attribute a
@@ -145,6 +148,7 @@ begin
                   else quote_literal('{"body":"${MARCA}","phone_number":"${TELEFONE}","contact_id":"${CONTATO}"}') end;
         elsif col.ty='text[]' then v:=quote_literal('{${MARCA}}');
         elsif col.ty='bytea' then v:=quote_literal('${MARCA}');
+        elsif col.ty in ('inet','cidr') then v:=quote_literal('${IP}');
         elsif col.nn and not col.hd then
           if col.ty='uuid' then v:='gen_random_uuid()'; elsif col.ty like 'timestamp%' or col.ty='date' then v:='now()';
           elsif col.ty='boolean' then v:='false'; elsif col.ty like '%[]' then v:=quote_literal('{}');
@@ -172,10 +176,18 @@ export function residuo(): string[] {
          and exists(select 1 from pg_attribute o where o.attrelid=k.oid and o.attname='organization_id' and not o.attisdropped) loop
         execute format('select count(*) from public.%I where organization_id = %L and %s ~* %L', t.relname, '${ORG}',
           case when t.ty='bytea' then format('encode(%I,''escape'')', t.attname) else format('%I::text', t.attname) end,
-          '${MARCA}|912999777') into n;
+          '${MARCA}|912999777|198\\.51\\.100\\.77') into n;
         if n>0 then insert into zz_res values (t.relname||'.'||t.attname); end if;
       end loop; end $$;
     select x from zz_res order by 1;`)
     .split("\n")
     .filter((l) => l.includes("."));
+}
+
+/** The batched half of an erasure: every event processed, then the worker's batch. */
+export function tratarFila(): string {
+  sql(`update public.event_log set status='done' where organization_id='${ORG}' ;
+       update public.lgpd_apagamentos_pendentes set next_attempt_at = now() where organization_id='${ORG}';`);
+  const r = sql("select public.fn_lgpd_tratar_apagamentos(100)::text;");
+  return r;
 }

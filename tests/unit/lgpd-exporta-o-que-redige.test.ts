@@ -101,6 +101,8 @@ const COPIAS_DE_TRABALHO = [
   "incidents",
   "llm_calls",
   "merge_queue",
+  // normalised copy of texts already delivered in the messages section
+  "outbound_copies",
   "send_ledger",
 ];
 

@@ -63,8 +63,10 @@ describe("propostas: atualização sobre dados da migration original", () => {
             'Motivo outra org','dismissed','2026-10-20 10:00:00+00',now()+interval '7 days');
         -- The legacy state predates the linked-records trigger (9815); rolled back below.
         alter table public.contacts disable trigger trg_lgpd_vinculos_ao_anonimizar;
+        alter table public.contacts disable trigger trg_lgpd_vinculos_ao_confirmar;
         perform public.fn_lgpd_cascade_redact_contact(org,contato,null);
         alter table public.contacts enable trigger trg_lgpd_vinculos_ao_anonimizar;
+        alter table public.contacts enable trigger trg_lgpd_vinculos_ao_confirmar;
         insert into alvo_update_propostas select org,contato,direta,vinculada,proposta_vizinha,proposta_b,
           anonymized_at,name from public.contacts where id=contato;
         insert into prova_update_propostas values ('antes', jsonb_build_object(
