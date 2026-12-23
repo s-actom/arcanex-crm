@@ -85,11 +85,11 @@ describe("ponte de voz: uso da sessão", () => {
     const res = new EventEmitter() as EventEmitter & { statusCode?: number };
     res.statusCode = 401;
     ws.emit("unexpected-response", {}, res);
-    res.emit("data", "invalid_api_key");
+    res.emit("data", JSON.stringify({ error: { code: "invalid_api_key", message: "Incorrect API key provided: sk-abc" } }));
     res.emit("end");
 
     expect(ponte.usoDaSessao().erro).toEqual({
-      message: "handshake rejeitado: invalid_api_key",
+      message: "handshake rejeitado: code=invalid_api_key",
       status: 401,
     });
   });

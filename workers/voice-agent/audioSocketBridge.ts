@@ -38,7 +38,7 @@ import { logger } from "@/lib/logger";
 import { AVISO_DO_MATERIAL, delimitarMaterial } from "@/lib/ai/knowledge/nao-confiavel";
 import { QUADRO_DE_SILENCIO } from "./linha-viva";
 import { SessionGate } from "./session-gate";
-import { codeOnly, errorSummary } from "@/lib/voip/error-summary";
+import { codeOnly, errorSummary } from "@/lib/error-summary";
 import { noticeAudio, type VoiceFailure } from "./voice-failure";
 import {
   AVISO_DESPEDIR,
@@ -391,6 +391,8 @@ export class AudioSocketCallBridge {
   /** Not OpenAI, but the service of `VOICE_REALTIME_BASE_URL`. */
   private readonly ownService: boolean;
   private silenceNoted = false;
+  /** An unnamed error already put a confirmation without proof in doubt. */
+  private doubted = false;
 
   /**
    * O QUE FOI PREPARADO NESTA LIGAÇÃO (#4221), por código opaco.
@@ -639,6 +641,20 @@ export class AudioSocketCallBridge {
     this.close();
   }
 
+  /**
+   * All the calls live in this process, and an exception thrown by a listener ends the process. What
+   * goes wrong with a message of the provider costs that message, never the other calls.
+   */
+  private contained(handle: (raw: { toString(): string }) => void) {
+    return (raw: { toString(): string }) => {
+      try {
+        handle(raw);
+      } catch (err) {
+        console.error(`[realtime] call=${this.ctx.callId} message of the provider left out: ${errorSummary(err)}`);
+      }
+    };
+  }
+
   private setupRealtime() {
     this.realtimeWs.on("open", async () => {
       // Roda em paralelo com o handshake deste WS (index.ts dispara os dois
@@ -730,7 +746,7 @@ export class AudioSocketCallBridge {
       this.requestSession(true);
     });
 
-    this.realtimeWs.on("message", (raw) => {
+    this.realtimeWs.on("message", this.contained((raw) => {
       if (this.closed || this.failure) return;
       let event;
       try {
@@ -817,7 +833,7 @@ export class AudioSocketCallBridge {
           this.falasDoCliente += 1;
           break;
         case "conversation.item.input_audio_transcription.completed":
-          this.ctx.onTranscriptTurn({ speaker: "customer", text: event.transcript });
+          if (typeof event.transcript === "string") this.ctx.onTranscriptTurn({ speaker: "customer", text: event.transcript });
           break;
         case "response.output_item.added": {
           const item = event.item as { type?: string; call_id?: string; name?: string } | undefined;
@@ -845,9 +861,9 @@ export class AudioSocketCallBridge {
           this.gate.ended(event.response?.id);
           this.sessionReady();
           if (!heard) break;
-          const output = (event.response?.output ?? []) as Array<{ type?: string; name?: string }>;
+          const output = (event.response?.output ?? []) as Array<{ type?: string; name?: string } | null>;
           const pediuEncerrar = output.some(
-            (item) => item.type === "function_call" && item.name === ENCERRAR_CHAMADA_TOOL_NAME,
+            (item) => item?.type === "function_call" && item.name === ENCERRAR_CHAMADA_TOOL_NAME,
           );
           if (pediuEncerrar) {
             console.info(`[realtime] call=${this.ctx.callId} agente pediu pra encerrar a chamada`);
@@ -862,7 +878,7 @@ export class AudioSocketCallBridge {
         case "error":
           console.error(`[realtime] call=${this.ctx.callId} erro: ${errorSummary(event.error)}`);
           if (this.isRefusalOfTheSession(event.error?.event_id)) {
-            this.sessionRefused();
+            this.sessionRefused(event.error?.event_id);
             break;
           }
           // A API recusou a despedida (ex.: já havia uma resposta em curso, que
@@ -879,14 +895,14 @@ export class AudioSocketCallBridge {
           }
           break;
       }
-    });
+    }));
 
     this.realtimeWs.on("unexpected-response", (_req, res) => {
       let body = "";
       res.on("data", (chunk) => (body += chunk));
       res.on("end", () => {
         this.erroDeAbertura = {
-          message: `handshake rejeitado: ${body}`.slice(0, 500),
+          message: `handshake rejeitado: ${refusalSummary(body)}`,
           ...(typeof res.statusCode === "number" ? { status: res.statusCode } : {}),
         };
         console.error(`[realtime] call=${this.ctx.callId} handshake rejeitado, HTTP ${res.statusCode}: ${refusalSummary(body)}`);
@@ -902,7 +918,7 @@ export class AudioSocketCallBridge {
     this.realtimeWs.on("error", (err) => {
       if (this.closed || this.failure) return;
       console.error(`[realtime] call=${this.ctx.callId} erro no websocket: ${errorSummary(err)}`);
-      if (!this.realtimeReady) this.erroDeAbertura = { message: err.message.slice(0, 500) };
+      if (!this.realtimeReady) this.erroDeAbertura = { message: errorSummary(err) };
       this.connectionLost();
     });
 
@@ -1022,22 +1038,36 @@ export class AudioSocketCallBridge {
    * that is sent is the configuration and cancellations, so an unnamed error is about one of them.
    * Taking it for a refusal costs one more request; only the second one would end the call, and there
    * a cancellation leaves the decision to the deadline. Once ours are shown in force, a refusal of a
-   * repeated request changes nothing. Confirmed by a service that does not show them, only an error
-   * that names our request is a refusal: the others are about something else in the conversation.
+   * repeated request changes nothing. Confirmed by a service that does not show them, there is no such
+   * proof, and an unnamed error may be the refusal: the first one is taken for it, whenever it comes,
+   * and so is any that comes while the request may still be waiting for its answer. The others are
+   * about something else in the conversation.
    */
   private isRefusalOfTheSession(eventId: unknown): boolean {
     if (this.request.id === "" || this.gate.proven) return false;
     if (typeof eventId === "string") return eventId === this.request.id;
-    return !this.gate.confirmed && (this.request.withTranscription || !this.cancelSent);
+    if (this.gate.confirmed) return !this.doubted || this.recentlyAsked();
+    return this.request.withTranscription || !this.cancelSent;
+  }
+
+  /** The provider has as long to refuse a request as it has to confirm it. */
+  private recentlyAsked(): boolean {
+    return Date.now() - this.request.sentAt < CONFIRMATION_DEADLINE_MS;
   }
 
   /**
    * A refused configuration is asked for again without the transcription (the piece that changes with
-   * a retired model). Refused again, the call ends with a notice and the team is told.
+   * a retired model). Refused again, the call ends with a notice and the team is told. An unnamed error
+   * after a confirmation without proof has the benefit of the doubt once per call: one more request
+   * and, long after the last one, with the transcription, which cannot be what it is about.
    */
-  private sessionRefused() {
+  private sessionRefused(eventId: unknown) {
+    const inDoubt = this.gate.confirmed && typeof eventId !== "string";
+    const again = inDoubt && !this.doubted;
+    this.doubted ||= inDoubt;
     this.hold(this.gate.lost());
-    if (this.request.withTranscription) this.requestSession(false);
+    if (this.request.withTranscription) this.requestSession(again && !this.recentlyAsked());
+    else if (again) this.requestSession(false);
     else this.fail({ cause: "refused" });
   }
 

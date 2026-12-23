@@ -63,6 +63,7 @@ import {
   textoDoAviso,
   type MotivoDoAviso as MotivoDaFrase,
 } from "@/lib/escalacao/aviso-ao-lead";
+import { textoDaEspera } from "@/lib/escalacao/aviso-de-espera";
 import { comecaComPalavraDeSaida } from "@/lib/opt-out/deteccao";
 import { lerFraseDoAvisoConfigurada } from "@/lib/escalacao/frase-do-aviso-configurada";
 import { carregarRosterDeAtendimento, podeAssumirAgora } from "@/lib/escalacao/atendentes";
@@ -104,6 +105,8 @@ export interface AvisoDoCrmInput {
   origem?: OrigemDaPassagem;
   /** The AI gave up on a message of theirs: they are told even if the AI never spoke to them. */
   clienteSemResposta?: boolean;
+  /** The reply will come late, and the conversation stays where it is: no handover to announce. */
+  soEspera?: boolean;
 }
 
 /** Status de `messages` que significam "chegou ao cliente". */
@@ -377,7 +380,7 @@ export async function avisarLeadDoCrm(
     } catch {
       idioma = null;
     }
-    const body = textoDoAviso(
+    const body = input.soEspera ? textoDaEspera(idioma) : textoDoAviso(
       await motivoDaFrase(admin, input),
       await quemPodeAssumir(admin, input.organizationId),
       input.contactId,

@@ -31,6 +31,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { errorSummary } from "@/lib/error-summary";
 import { logger } from "@/lib/logger";
 import type { GatilhoDeAutomacao } from "@/lib/schemas/webhooks";
 
@@ -76,7 +77,7 @@ export async function publicarLigacaoPerdida(
       logger.warn("[voip.ligacao-perdida] ligação encerrada, mas o evento não foi publicado", {
         organization_id: chamada.organizationId,
         call_id: chamada.callId,
-        error: error.message,
+        error: errorSummary(error),
       });
       return false;
     }
@@ -85,7 +86,7 @@ export async function publicarLigacaoPerdida(
     logger.warn("[voip.ligacao-perdida] falha inesperada ao publicar o evento", {
       organization_id: chamada.organizationId,
       call_id: chamada.callId,
-      error: err instanceof Error ? err.message : String(err),
+      error: errorSummary(err),
     });
     return false;
   }

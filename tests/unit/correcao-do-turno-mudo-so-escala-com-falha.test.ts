@@ -290,7 +290,9 @@ describe("autoridade antes do efeito terminal", () => {
     expect(guarda).toBeGreaterThan(-1);
     expect(guarda).toBeLessThan(bloco.indexOf("runLog.error("));
     expect(guarda).toBeLessThan(bloco.indexOf("await openCase("));
-    expect(guarda).toBeLessThan(bloco.indexOf("await insertInboxItem("));
+    // One notice for the turn: the handover writes it at the end, with this turn's reason.
+    expect(bloco).not.toContain("insertInboxItem(");
+    expect(guarda).toBeLessThan(bloco.indexOf("detalheDoTurnoMudo = "));
     expect(bloco.slice(0, guarda)).not.toContain("try {");
   });
 });
