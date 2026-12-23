@@ -89,7 +89,7 @@ const LEGAL: Record<string, string[]> = {
 
 const ORDINARY = [
   // lone common words
-  "agent", "person", "human", "manager", "court", "demand", "avocat", "queixa", "personne", "persona", "insan", "人工",
+  "person", "manager", "court", "demand", "avocat", "queixa", "personne", "persona", "insan",
   // en
   "I need to talk to my husband first",
   "Our travel agent booked the flight",

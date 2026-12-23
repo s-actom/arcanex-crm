@@ -84,6 +84,8 @@ const RULES = [
   `(?:o[Afizs]{0,3}D|Do)[fzd]{0,2}[GQ]${ANY_OURS}(?=[fzreYHdS]{0,4}(?:q?A[fz]{0,2})?(?:$|[-|?,])|[f]{0,2}q[fo]{0,2}[Ll])`,
   // Calling somebody over: "chama um atendente", "pode chamar o gerente"; "a gente chama" tells
   `(?:(?:^|(?<=[|?,]))[fzoY]{0,4}|[WAN]${ABLE_GAP}{0,5})[KV][ofzwt]{0,3}${BEFORE_PERSON}(?:P${OURS}|(?<=r)G|G(?=r)|Q(?=r)|[GQ]${END}|R${OURS}(?=[frj]{0,2},?z))`,
+  // "chama o gerente", "call the manager", with nothing else said
+  `${START}[KV][ofzwt]{0,3}${BEFORE_PERSON}R${OURS}${END}`,
   // "get somebody else"
   `${START}D[fz]{0,2}${BEFORE_PERSON}[GQ]${OURS}${END}`,
   `(?:W${GAP}{0,5}|A${ABLE_GAP}{0,5})V[ofzwt]{0,3}${BEFORE_PERSON}[PRG]${ANY_OURS}`,
@@ -249,7 +251,7 @@ const isAskedOfSomebodyElse = (tags: string, start: number) => tags[start] === "
 
 /** A message that is only the name of the service, said by nobody who is talking about it. */
 const ONLY_THE_SERVICE =
-  /^\W*(?:representative|operator|(?:live|human|real) (?:agent|support|person|human|chat)|(?:agente|asesor|atendente|operador) humano|atencion humana)\W*$/u;
+  /^\W*(?:human[oa]?|humaine?|agente?|representative|operator|(?:live|human|real) (?:agent|support|person|human|chat)|(?:agente|asesor|atendente|operador) humano|atencion humana)\W*$/u;
 
 /** True when the message asks for a person in one of the served languages. */
 export function asksForPerson(text: string): boolean {

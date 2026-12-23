@@ -46,8 +46,26 @@ const OFFER = new RegExp(
   "u",
 );
 
+/** "You can speak to a person Monday to Friday": it tells the reader, who does not ask. */
+const TELLS_WHEN_OPEN = new RegExp(
+  [
+    String.raw`\byou (?:can|may) [^?]{0,80}\b(?:mon|tues|wednes|thurs|fri|satur|sun)day (?:to|through|thru|until|till|and|-) `,
+    String.raw`(?:^|,|\bvoce |\bvoces ) ?(?:pode|podem|podera|poderao) (?:falar|conversar) [^?]{0,80}\b(?:de|entre) (?:segunda|terca|quarta|quinta|sexta|sabado|domingo)(?:-feira)? (?:a|e|ate) `,
+    String.raw`(?:^|,|\busted |\bustedes ) ?(?:puedes?|pueden|podra|podras|podran) (?:hablar|conversar|chatear|comunicarse) [^?]{0,80}\b(?:de|entre) (?:lunes|martes|miercoles|jueves|viernes|sabado|domingo) (?:a|y|hasta) `,
+    String.raw`\bvous (?:pouvez|pourrez) [^?]{0,80}\b(?:du|entre) (?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche) (?:au|et) `,
+  ].join("|"),
+  "u",
+);
+/** Not the days when somebody else can be reached: "pode falar com o meu marido de segunda a sexta". */
+const tellsWhenOpen = (sentence: string) => TELLS_WHEN_OPEN.test(sentence) && asksForPerson(sentence);
+
+/** "Deseja falar com um atendente? Responda SIM ou NÃO": without the offer, a customer may write it. */
+const YES_OR_NO = new RegExp(String.raw`\b${SEND} (?:(?:with|com|con|avec|par) )?["*]?${KEYWORD}["*]? (?:ou|or|o|u) `, "u");
+const ASKS_THE_READER =
+  /^\W*(?:(?:gostaria de|deseja|quer|prefere|desea|quieres?|prefiere|le gustaria) |(?:voulez|souhaitez)-vous |(?:would you like|do you (?:want|wish|need)) to )/u;
+const offersPerson = (sentence: string) => ASKS_THE_READER.test(sentence) && asksForPerson(sentence.replace(ASKS_THE_READER, ""));
+
 const VIRTUAL = "(?:virtual|digital|automatic[oa]|automatizad[oa]|automated|automatic|virtuel(?:le)?|automatique)";
-const NAME = "(?:[^.!?\\n]{0,40}[ ,])?";
 /** Only what nobody writes about themself: quoting the bot is what somebody who is fed up does. */
 const DECLARES = new RegExp(
   [
@@ -82,7 +100,7 @@ function ownWords(normalized: string): string[] {
     if (sentence.trim() === "" || IS_OPTION.test(sentence)) continue;
     const isQuotation = quoting || QUOTED_BEFORE.test(sentence);
     quoting = /\b(?:digite|escreva|escriba|escribe|envie|type|reply|ecrivez|yaz[iu]n)\W*$/u.test(sentence);
-    if (isQuotation || OFFER.test(sentence)) continue;
+    if (isQuotation || OFFER.test(sentence) || tellsWhenOpen(sentence)) continue;
     kept.push(sentence.replace(INSTRUCTION, " | ").split(QUOTED_AFTER)[0] ?? "");
   }
   return kept;
@@ -99,9 +117,12 @@ export function isAutomaticMessage(text: string): boolean {
   INSTRUCTION.lastIndex = 0;
   const instructs = INSTRUCTION.test(normalized);
   const lists = numbersOf(normalized).size >= 2;
-  if (!instructs && !lists && !DECLARES.test(normalized)) return false;
+  const sentences = normalized.split(SENTENCE);
+  const announces =
+    DECLARES.test(normalized) || sentences.some(tellsWhenOpen) || (YES_OR_NO.test(normalized) && sentences.some(offersPerson));
+  if (!instructs && !lists && !announces) return false;
   if (ownWords(normalized).some(asksForPersonInOwnVoice)) return false;
-  if (instructs || DECLARES.test(normalized)) return true;
+  if (instructs || announces) return true;
   // Numbered lines alone: customers number their own questions, so an option must be the request,
   // and customers number their complaints too: "1. não chegou / 2. quero falar com alguém".
   const options = normalized

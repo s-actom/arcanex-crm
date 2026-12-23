@@ -69,7 +69,7 @@ describe("a cascata: o Jev só é perguntado onde a regra de hoje disse não", (
     // Inequívoca (bloqueia na entrada) e provável (cala o agente e passa a
     // conversa a uma pessoa): nas duas, perguntar pelo pedido de pessoa contaria
     // um pedido que o produto já atendeu.
-    for (const frase of ["PARAR", "me deixa em paz", "Para com isso, chama o dono"]) {
+    for (const frase of ["PARAR", "me deixa em paz", "Para com isso, o dono tem que ver isso"]) {
       expect(regraDeHoje(frase).opt_out, frase).toBe(true);
       expect(detectHumanHandoffRequest(frase), `${frase}: a regra de pessoa sozinha não pega`).toBe(false);
       expect(idsPerguntados(frase), frase).toEqual([]);
@@ -100,8 +100,8 @@ describe("a cascata: o Jev só é perguntado onde a regra de hoje disse não", (
   });
 
   it("as palavras de passagem de quem pode atender contam em qualquer mensagem da rajada", () => {
-    expect(regraDoWorker(["chama o gerente", "rápido"], [])).toEqual({ humano: false, opt_out: false });
-    expect(regraDoWorker(["chama o gerente", "rápido"], ["gerente"])).toEqual({ humano: true, opt_out: false });
+    expect(regraDoWorker(["o gerente tem que ver isso", "rápido"], [])).toEqual({ humano: false, opt_out: false });
+    expect(regraDoWorker(["o gerente tem que ver isso", "rápido"], ["gerente"])).toEqual({ humano: true, opt_out: false });
   });
 
   it("tarefa pausada não pergunta; o Jev desligado não pergunta nada", () => {

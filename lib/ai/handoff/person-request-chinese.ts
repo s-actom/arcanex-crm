@@ -127,11 +127,8 @@ const RULES: readonly RegExp[] = [
 /** Right before the request, small words aside: 不用帮我转, 没说要转. "不用了我要人工" starts over at 我. */
 const REFUSED = /N[fYWAT]{0,4}$/u;
 const LOOK_BACK = 8;
-/**
- * Nobody answers to a lone "客服" or "销售": only the words that mean a human agent do, and
- * "人工" needs a particle or a repetition ("人工!", "人工人工"), as by itself it may be "labour".
- */
-const ONLY_THE_SERVICE = /^\W*(?:人工(?!$)|真人)/u;
+/** Nobody answers to a lone "客服" or "销售": only the words that mean a human agent do. */
+const ONLY_THE_SERVICE = /^\W*(?:人工|真人)/u;
 const NAMES_A_PERSON = new RegExp((WORDS.P + " " + WORDS.R + " " + WORDS.Q).split(" ").sort((a, b) => a.length - b.length).join("|"), "u");
 
 /** The customer speaks of themself, which a menu label never does. */
