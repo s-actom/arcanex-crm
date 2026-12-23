@@ -231,10 +231,14 @@ export function AvatarDoContato({ contactId, nome, origem, versao, podeEditar, o
                 size="sm"
                 variant="ghost"
                 disabled={ocupado}
+                // Below `sm` only the icon shows: the label pushed to a second
+                // line and dragged the avatar off the first one.
+                aria-label={t("Atualizar foto do WhatsApp")}
+                title={t("Atualizar foto do WhatsApp")}
                 onClick={() => void atualizarDoWhatsapp()}
               >
                 <ArrowsClockwise size={14} weight="bold" aria-hidden />
-                <span>{t("Atualizar foto do WhatsApp")}</span>
+                <span className="max-sm:sr-only">{t("Atualizar foto do WhatsApp")}</span>
               </Button>
             )}
             {manual && (

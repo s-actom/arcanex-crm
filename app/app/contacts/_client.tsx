@@ -66,7 +66,7 @@ const SOURCE_OPTIONS = [
   { value: "google_ads", label: "Anúncio do Google" },
 ];
 
-const PAGE_SIZE_OPTIONS = [20, 50, 100] as const;
+const PAGE_SIZE_OPTIONS = [25, 50, 100] as const;
 
 export function ContactsListClient() {
   const t = useT();
@@ -86,7 +86,7 @@ export function ContactsListClient() {
   const [soPessoais, setSoPessoais] = useState(false);
   const [orderBy, setOrderBy] = useState<ContactOrderBy>("last_activity_at");
   const [orderDir, setOrderDir] = useState<"asc" | "desc">("desc");
-  const [limit, setLimit] = useState<number>(20);
+  const [limit, setLimit] = useState<number>(25);
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
@@ -320,9 +320,15 @@ export function ContactsListClient() {
               aplicativo WhatsApp Business entra pelo mesmo lugar que as outras
               portas de "trazer base de fora". O diálogo só aparece com canal
               que declara a capability — a tela não pergunta provider. */}
-          <Button variant="outline" onClick={() => setImportEtiquetasOpen(true)}>
+          {/* Short visible label: the full one pushed the actions to a second row. */}
+          <Button
+            variant="outline"
+            aria-label={t("Importar etiquetas do WhatsApp")}
+            title={t("Importar etiquetas do WhatsApp")}
+            onClick={() => setImportEtiquetasOpen(true)}
+          >
             <Tag size={16} weight="bold" aria-hidden />
-            <span>{t("Importar etiquetas do WhatsApp")}</span>
+            <span>{t("Etiquetas")}</span>
           </Button>
           {/*
             A porta de VOLTA do mesmo dado: importar sem exportar deixava o CRM
@@ -574,6 +580,10 @@ export function ContactsListClient() {
               }
             />
           </Card>
+          <p className="text-sm text-muted-foreground">
+            {allContacts.length} {allContacts.length === 1 ? t("contato") : t("contatos")}
+            {q.hasNextPage ? ` ${t("carregados — há mais resultados")}` : ""}
+          </p>
           <PaginacaoPorCursor
             pagina={pagina}
             temProxima={temProxima}

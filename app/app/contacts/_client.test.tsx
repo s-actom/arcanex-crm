@@ -154,6 +154,18 @@ describe("caixas de seleção da lista de contatos", () => {
   });
 });
 
+it("starts at 25 per page and says how many contacts are loaded (ECRA-P7)", () => {
+  renderLista();
+  expect(screen.getByRole("button", { name: "25 por página" })).toBeInTheDocument();
+  expect(screen.getByText("2 contatos")).toBeInTheDocument();
+});
+
+it("keeps the WhatsApp label import on one short button with its full name (ECRA-P8)", () => {
+  renderLista();
+  const botao = screen.getByRole("button", { name: "Importar etiquetas do WhatsApp" });
+  expect(botao).toHaveTextContent(/^Etiquetas$/);
+});
+
 it("can combine mutually exclusive contact tags and switch from AND to OR", async () => {
   const user = userEvent.setup();
   renderLista();
