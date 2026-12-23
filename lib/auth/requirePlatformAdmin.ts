@@ -96,8 +96,9 @@ export async function requirePlatformAdmin(): Promise<PlatformAdminContext> {
  * server action, como `{ ok: false, error: "mfa_required" }`.
  */
 async function desafioDeMfa(): Promise<never> {
-  const caminho = (await headers()).get("x-pathname");
-  const destino = /^\/admin(\/|$)/.test(caminho ?? "") ? safeNext(caminho, "/admin") : "/admin";
+  const pedido = await headers();
+  const caminho = `${pedido.get("x-pathname") ?? ""}${pedido.get("x-search") ?? ""}`;
+  const destino = /^\/admin(\/|\?|$)/.test(caminho) ? safeNext(caminho, "/admin") : "/admin";
   try {
     redirect(`/login/mfa?next=${encodeURIComponent(destino)}`);
   } catch (redirecionamento) {

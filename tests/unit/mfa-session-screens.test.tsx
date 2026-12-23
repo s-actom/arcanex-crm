@@ -94,7 +94,8 @@ describe("pages outside /app", () => {
 
 describe("browser", () => {
   const assign = vi.fn();
-  const at = (pathname: string) => Object.defineProperty(window, "location", { configurable: true, value: { pathname, assign } });
+  const at = (pathname: string, search = "") =>
+    Object.defineProperty(window, "location", { configurable: true, value: { pathname, search, assign } });
   const answer403 = () =>
     vi.stubGlobal(
       "fetch",
@@ -110,6 +111,13 @@ describe("browser", () => {
     await expect(apiClient.get("/api/v1/conversations")).rejects.toMatchObject({ code: "mfa_required" });
     expect(assign).toHaveBeenCalledTimes(1);
     expect(assign).toHaveBeenCalledWith("/login/mfa?next=%2Fapp%2Finbox");
+  });
+
+  it("keeps the filters of the address for the way back", async () => {
+    const { irAoDesafioDeMfa } = await import("@/lib/auth/ir-ao-desafio-de-mfa");
+    at("/app/inbox", "?filtro=minhas");
+    irAoDesafioDeMfa();
+    expect(assign).toHaveBeenCalledWith("/login/mfa?next=%2Fapp%2Finbox%3Ffiltro%3Dminhas");
   });
 
   it("does not navigate when already on the challenge", async () => {

@@ -930,6 +930,7 @@ export async function exigirProvaDeMfa(regua: () => Promise<boolean> = mfaEmDivi
   if (!(await regua())) return;
   // `x-pathname` vem do `proxy.ts`, gravado ANTES do `NextResponse.next` — só o
   // que existe ali chega aqui (tests/unit/proxy-encaminha-o-caminho.test.ts).
-  const caminho = safeNext((await headers()).get("x-pathname"), "/app");
+  const pedido = await headers();
+  const caminho = safeNext(`${pedido.get("x-pathname") ?? ""}${pedido.get("x-search") ?? ""}`, "/app");
   redirect(`/login/mfa?next=${encodeURIComponent(caminho)}`);
 }

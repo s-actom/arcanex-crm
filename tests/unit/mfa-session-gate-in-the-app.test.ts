@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
     membership: true,
     support: null as null | Record<string, unknown>,
     cookies: [] as Array<{ name: string; value: string }>,
+    search: {} as Record<string, string>,
   },
   adminReads: [] as Array<{ table: string; filters: Array<[string, unknown]> }>,
 }));
@@ -107,7 +108,7 @@ vi.mock("@/lib/audit", () => ({
   hashEmail: (e: string) => e,
 }));
 vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ "x-pathname": "/app/inbox" }),
+  headers: async () => new Headers({ "x-pathname": "/app/inbox", ...h.state.search }),
   cookies: async () => ({ get: () => undefined, getAll: () => h.state.cookies, set: () => {}, delete: () => {} }),
 }));
 vi.mock("next/navigation", () => ({
@@ -262,6 +263,13 @@ describe("resolveActiveOrg", () => {
   it("sends an unproven session to the challenge, back to the same screen", async () => {
     const user = (await loadAuthUser())!;
     await expect(resolveActiveOrg(user)).rejects.toThrow("REDIRECT /login/mfa?next=%2Fapp%2Finbox");
+  });
+
+  it("keeps the filters of the address for the way back", async () => {
+    h.state.search = { "x-search": "?filtro=minhas" };
+    const user = (await loadAuthUser())!;
+    await expect(resolveActiveOrg(user)).rejects.toThrow("REDIRECT /login/mfa?next=%2Fapp%2Finbox%3Ffiltro%3Dminhas");
+    h.state.search = {};
   });
 
   it("asks before the provisional password screen", async () => {

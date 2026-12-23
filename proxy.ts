@@ -33,6 +33,8 @@ export async function proxy(request: NextRequest) {
   // O caminho atual, para os Server Components (o `next` do desafio de MFA em
   // `exigirProvaDeMfa`). Mesma regra: antes do `next`, e sempre gravado.
   request.headers.set("x-pathname", request.nextUrl.pathname);
+  // The filters of the address, so the code challenge can bring the person back to them.
+  request.headers.set("x-search", request.nextUrl.search);
   // O id da requisição (#3971): o que veio do navegador, se for um UUID, ou um
   // novo. Mesma regra: antes do `next`, para chegar a quem lê `x-request-id`
   // (Server Actions, `requestIdOf(req)`) e daí ao audit log.
@@ -201,7 +203,7 @@ export async function proxy(request: NextRequest) {
         const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
         if (aal?.currentLevel !== "aal2") {
           const desafio = new URL("/login/mfa", request.url);
-          desafio.searchParams.set("next", pathname);
+          desafio.searchParams.set("next", pathname + request.nextUrl.search);
           return NextResponse.redirect(desafio);
         }
       }

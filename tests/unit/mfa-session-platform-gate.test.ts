@@ -93,6 +93,10 @@ describe("proxy on /admin", () => {
     expect(location.pathname).toBe("/login/mfa");
     expect(location.searchParams.get("next")).toBe("/admin/marca");
   });
+  it("keeps the filters of the address for the way back", async () => {
+    const res = await proxy(new NextRequest("http://app.test/admin/marca?aba=cores"));
+    expect(new URL(res.headers.get("location")!).searchParams.get("next")).toBe("/admin/marca?aba=cores");
+  });
   it("still forbids someone without platform power and without a factor", async () => {
     Object.assign(h, { factor: false, platform: false });
     expect(new URL((await throughProxy()).headers.get("location")!).pathname).toBe("/admin/forbidden");
