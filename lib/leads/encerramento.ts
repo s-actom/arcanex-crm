@@ -21,6 +21,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
+import { ehAgenteInterno, recusaFechoSemPessoa } from "@/lib/leads/fecho-exige-pessoa";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -72,6 +73,8 @@ export interface EncerraDemandaInput {
    * e nada é escrito — a decisão humana vence. Os caminhos humanos não usam.
    */
   travaOtimista?: boolean;
+  /** Set only by the funnel transfer (`transfereParaOFunil`). */
+  transferenciaDeFunil?: boolean;
 }
 
 export interface DemandaEncerrada {
@@ -187,6 +190,17 @@ export async function preparaEncerramentoDemanda(
         ctx.idioma ?? "pt-BR",
       ),
     );
+  }
+
+  // A funnel transfer closes the origin as an internal move, not as a commercial loss.
+  if (!input.transferenciaDeFunil && ehAgenteInterno(ctx.actor)) {
+    await recusaFechoSemPessoa(supabase, {
+      organizationId: ctx.organization_id,
+      leadId: input.leadId,
+      desfecho: input.desfecho,
+      etapa: (stage as { name: string }).name,
+      requestId: ctx.requestId,
+    });
   }
 
   const terminalStageId = (stage as { id: string }).id;

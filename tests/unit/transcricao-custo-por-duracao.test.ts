@@ -76,7 +76,8 @@ describe("whisper-1 na OpenAI: custo pela duração cobrada", () => {
       { apiKey: "sk-teste", model: "gpt-4o-transcribe" },
       { text: "olá", usage: { type: "tokens", input_tokens: 10, output_tokens: 2, total_tokens: 12 } },
     );
-    expect(r.custoCents).toBeNull();
+    // Priced by its published token rates (10 audio x US$6 + 2 out x US$10, per million), not per minute.
+    expect(r.custoCents).toBeCloseTo(0.008, 10);
   });
 
   it("o custo informado em USD (contrato OpenRouter) vence a duração", async () => {

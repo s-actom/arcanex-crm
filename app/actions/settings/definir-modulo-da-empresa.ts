@@ -134,3 +134,58 @@ export async function definirModuloDaEmpresa(
   revalidatePath("/app", "layout");
   return { ok: true };
 }
+
+/**
+ * The three newest write tools of the Atendente role (owner decision TL17). Off until an
+ * administrator turns them on here; `capacidadesLigadas` reads the same key.
+ */
+export async function definirEscritasNovasDoAtendente(
+  entrada: { ativa: boolean },
+): Promise<ResultadoDoModuloDaEmpresa> {
+  const lido = z.strictObject({ ativa: z.boolean() }).safeParse(entrada);
+  if (!lido.success) return { ok: false, error: "validation_failed" };
+
+  const user = await loadAuthUser();
+  if (!user) return { ok: false, error: "unauthenticated" };
+  if (supportWriteError(user.support)) return { ok: false, error: "forbidden_role" };
+  const org = await resolveActiveOrg(user);
+  if (!org) return { ok: false, error: "forbidden_tenant" };
+  if (ROLE_RANK[org.role] < ROLE_RANK.admin) return { ok: false, error: "forbidden_role" };
+  if (await mfaEmDivida()) return { ok: false, error: "mfa_required" };
+
+  const admin = createAdminClient();
+  const { data: atual, error: erroLeitura } = await admin
+    .from("organizations")
+    .select("settings")
+    .eq("id", org.orgId)
+    .maybeSingle();
+  if (erroLeitura) return { ok: false, error: "erro_ao_gravar" };
+
+  const settings = ((atual as { settings?: unknown } | null)?.settings ?? {}) as Record<string, unknown>;
+  const atendimento =
+    settings.atendimento && typeof settings.atendimento === "object"
+      ? (settings.atendimento as Record<string, unknown>)
+      : {};
+  const { error } = await admin
+    .from("organizations")
+    .update({ settings: { ...settings, atendimento: { ...atendimento, escritas_novas: lido.data.ativa } } })
+    .eq("id", org.orgId);
+  if (error) {
+    logger.error("[modulos-da-empresa] the write-tools switch was not saved", {
+      organization_id: org.orgId,
+      error: error.message.slice(0, 120),
+    });
+    return { ok: false, error: "erro_ao_gravar" };
+  }
+
+  await audit({
+    action: "settings.modulo_da_empresa_updated",
+    actorUserId: user.id,
+    organizationId: org.orgId,
+    resourceType: "organization",
+    resourceId: org.orgId,
+    metadata: { capacidade: "escritas_novas_do_atendente", ativa: lido.data.ativa },
+  });
+  revalidatePath("/app", "layout");
+  return { ok: true };
+}

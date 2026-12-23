@@ -106,7 +106,11 @@ export function turnoMudoPedeCorrecao(t: {
  * silêncio para esconder esse veto. A leitura também revalida o contador, pois
  * ferramentas do mesmo passo podem executar em paralelo.
  */
-export function criarEncerramentoSemResposta(tentativasDeEnvio: () => number) {
+export function criarEncerramentoSemResposta(
+  tentativasDeEnvio: () => number,
+  /** Whether the customer's last words really close the conversation. */
+  podeEncerrar: () => Promise<boolean> = async () => true,
+) {
   const motivos = z.enum(['acknowledgement_only', 'conversation_closed', 'automatic_message']);
   let motivo: z.infer<typeof motivos> | null = null;
   const declarado = () => motivo !== null && tentativasDeEnvio() === 0;
@@ -128,6 +132,15 @@ export function criarEncerramentoSemResposta(tentativasDeEnvio: () => number) {
             error: {
               code: 'reply_already_attempted',
               message: 'Houve tentativa de resposta nesta correção. Corrija o envio; silêncio não resolve o veto.',
+            },
+          };
+        }
+        if (reason === 'conversation_closed' && !(await podeEncerrar())) {
+          return {
+            ok: false as const,
+            error: {
+              code: 'reply_needed',
+              message: 'A última mensagem do cliente não é agradecimento nem despedida. Responda com send_message.',
             },
           };
         }

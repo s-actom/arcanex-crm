@@ -30,10 +30,16 @@ import WebSocket from "ws";
 import type { Socket } from "node:net";
 import { pcm16ToUlaw, ulawToPcm16 } from "@/lib/voip/ulaw";
 import { somarUsoDaResposta, usoVazio, type UsoDaSessao } from "./uso-da-sessao";
-import { sessaoDeVoz } from "./destino-da-voz";
+import { destinoProprio, sessaoDeVoz } from "./destino-da-voz";
 import { esperaDaVez } from "./espera-da-vez";
-import { idiomaDaTranscricao } from "./idioma-da-transcricao";
+import { transcricaoDaChamada } from "./idioma-da-transcricao";
+import { fimAnunciado, substitutoDoModelo } from "@/lib/ai/modelos-com-fim";
+import { logger } from "@/lib/logger";
+import { AVISO_DO_MATERIAL, delimitarMaterial } from "@/lib/ai/knowledge/nao-confiavel";
 import { QUADRO_DE_SILENCIO } from "./linha-viva";
+import { SessionGate } from "./session-gate";
+import { codeOnly, errorSummary } from "./error-summary";
+import { noticeAudio, type VoiceFailure } from "./voice-failure";
 import {
   AVISO_DESPEDIR,
   AVISO_PERGUNTAR,
@@ -52,14 +58,27 @@ import type { AgendaDaVoz, PreparoDaVoz } from "./agenda-da-voz";
 // e quem copia o exemplo receberia a string vazia no lugar do padrão — o nome
 // do modelo iria vazio para a API. Vazio (ou só espaço) conta como ausente,
 // mesma regra de `graphVersion()` em lib/graph-version.ts.
-const REALTIME_MODEL_FALLBACK = process.env.OPENAI_REALTIME_MODEL?.trim() || "gpt-realtime";
+const REALTIME_MODEL_FALLBACK = process.env.OPENAI_REALTIME_MODEL?.trim() || "gpt-realtime-2.1";
+const FIM_DO_MODELO_DO_AMBIENTE = fimAnunciado(REALTIME_MODEL_FALLBACK);
+if (FIM_DO_MODELO_DO_AMBIENTE) {
+  logger.warn("OPENAI_REALTIME_MODEL names a model the provider is switching off", {
+    model: REALTIME_MODEL_FALLBACK,
+    shutdown: FIM_DO_MODELO_DO_AMBIENTE,
+    replacement: substitutoDoModelo(REALTIME_MODEL_FALLBACK),
+  });
+}
 
 // Quanto esperar antes de responder (ver ./espera-da-vez.ts). Padrão "low".
 const ESPERA_DA_VEZ = esperaDaVez(process.env.VOICE_VAD_EAGERNESS);
 
-// Quanto esperar o WebSocket abrir. Com a linha segura por silêncio, o Asterisk
-// não corta mais a chamada sozinho: sem prazo, quem ligou ficaria no mudo.
-const PRAZO_DE_ABERTURA_MS = 10_000;
+/**
+ * From answering (or from losing the confirmation in the middle of the call) to the provider showing
+ * the company's instructions in force. It covers opening the WebSocket too: the line is held by
+ * silence, so without a deadline the customer would stay there, hearing nothing.
+ */
+export const CONFIRMATION_DEADLINE_MS = 8_000;
+/** A customer who hangs up after hearing nothing for this long did not give up by choice. */
+const SILENCE_WORTH_REPORTING_MS = 3_000;
 
 const FRAME_TYPE = { HANGUP: 0x00, UUID: 0x01, DTMF: 0x03, AUDIO: 0x10 } as const;
 
@@ -253,6 +272,10 @@ export interface AudioSocketCallContext {
   apiKey?: string;
   onTranscriptTurn: (turn: { speaker: "agent" | "customer"; text: string }) => void;
   onCallEnded: () => void;
+  /** The call cannot go on with the company's instructions: it ends after the notice below. */
+  onVoiceFailed?: (failure: VoiceFailure) => void;
+  /** The notice the customer hears then, PCM16 at 8 kHz. Absent or empty-handed: a tone. */
+  failureAudio?: () => Promise<Buffer | null>;
   /**
    * true na ligação RECEBIDA: a IA abre a conversa assim que a sessão fica
    * pronta (ver INSTRUCAO_FALA_PRIMEIRO). Ausente ou false: espera o cliente
@@ -320,7 +343,19 @@ function buildFrame(type: number, payload: Buffer): Buffer {
 const FRAME_MS = 20;
 /** `event_id` do `response.create` da despedida: o `error` que o recusa o traz de volta. */
 const ID_DA_DESPEDIDA = "despedida-por-silencio";
+/** Prefix of the `event_id` of each `session.update`; the number tells a late refusal from a current one. */
+const ID_DA_SESSAO = "sessao";
+const CANCEL_ID = "cancel-without-instructions";
 const FRAME_BYTES = 320; // 20ms @ 8kHz, PCM16 mono
+
+/** The body of a refused connection is the provider's text; when it is JSON, its codes can be written. */
+function refusalSummary(body: string): string {
+  try {
+    return errorSummary((JSON.parse(body) as { error?: unknown } | null)?.error);
+  } catch {
+    return "no code";
+  }
+}
 
 export class AudioSocketCallBridge {
   private realtimeWs: WebSocket;
@@ -334,6 +369,28 @@ export class AudioSocketCallBridge {
    *  (onde o nome chega) e consumido em response.function_call_arguments.done
    *  (onde os argumentos chegam completos, mas sem o nome de novo). */
   private pendingFunctionCalls = new Map<string, string>();
+  /** The company's configuration, kept to be asked for again if the provider refuses or loses it. */
+  private sessaoPedida: { type: "session.update"; session: { instructions: string; audio: { input: object; output: object } } & Record<string, unknown> } | null = null;
+  /** Nothing the provider says passes here before the company's instructions are in force. */
+  private readonly gate: SessionGate;
+  private request = { id: "", withTranscription: true, sentAt: 0 };
+  private requests = 0;
+  private confirmationTimer: NodeJS.Timeout | null = null;
+  private waitingSince = 0;
+  /** A response the call owes the customer, asked for as soon as the session is ready. */
+  private responseOwed: boolean;
+  /** Asked for and not started yet: lost with the configuration, it is owed again. */
+  private responseAsked = false;
+  /** The provider does not accept a `voice` once it has produced sound in the session. */
+  private providerSpoke = false;
+  /** An `error` without `event_id` may be the answer to a `response.cancel` of ours. */
+  private cancelSent = false;
+  private failure: VoiceFailure | null = null;
+  /** The host of the voice service, for the log. The address may say more than it should. */
+  private readonly service: string;
+  /** Not OpenAI, but the service of `VOICE_REALTIME_BASE_URL`. */
+  private readonly ownService: boolean;
+  private silenceNoted = false;
 
   /**
    * O QUE FOI PREPARADO NESTA LIGAÇÃO (#4221), por código opaco.
@@ -399,8 +456,8 @@ export class AudioSocketCallBridge {
   private despedidaPendente = false;
 
   /**
-   * false até o session.update ser enviado com sucesso (ver setupRealtime,
-   * evento "open"). Áudio do cliente que chega ANTES disso (handshake TLS +
+   * false até a sessão estar CONFIRMADA com as instruções da empresa (ver
+   * `sessionReady`). Áudio do cliente que chega ANTES disso (handshake TLS +
    * round-trip de knowledgeSourceIdsPromise) ia direto pro método antigo, que
    * só mandava pra OpenAI se `readyState === OPEN` — e descartava em
    * silêncio o resto. Reportado ao vivo como "demora na primeira interação":
@@ -418,7 +475,7 @@ export class AudioSocketCallBridge {
   // Ouvido ao vivo: "conversa acelerada e picada". RTP não tem esse problema
   // porque carrega timestamp — jitter buffer do outro lado reconstrói o
   // tempo certo sozinho; AudioSocket é só bytes crus, o pacing é nosso.
-  private outboundQueue = Buffer.alloc(0);
+  private outboundQueue: Buffer = Buffer.alloc(0);
   private pacerTimer: NodeJS.Timeout | null = null;
 
   private readonly realtimeModel: string;
@@ -441,17 +498,23 @@ export class AudioSocketCallBridge {
     private socket: Socket,
     private ctx: AudioSocketCallContext,
   ) {
-    const sessao = sessaoDeVoz({
-      modelo: ctx.voiceModel ?? REALTIME_MODEL_FALLBACK,
-      apiKey: ctx.apiKey || process.env.OPENAI_API_KEY!,
-    });
+    const proprio = destinoProprio();
+    const sessao = sessaoDeVoz(
+      { modelo: ctx.voiceModel ?? REALTIME_MODEL_FALLBACK, apiKey: ctx.apiKey || process.env.OPENAI_API_KEY! },
+      proprio,
+    );
+    this.gate = new SessionGate(proprio?.hidesInstructions);
+    this.ownService = proprio !== null;
     this.realtimeModel = sessao.modelo;
+    this.service = new URL(sessao.url).host;
     const limite = limiteDeSilencioMs(process.env.VOICE_SILENCE_SECONDS);
     this.vigia = limite === null ? null : new VigiaDoSilencio(limite);
+    this.responseOwed = ctx.falaPrimeiro === true;
     this.realtimeWs = new WebSocket(sessao.url, {
       headers: sessao.headers,
-      handshakeTimeout: PRAZO_DE_ABERTURA_MS,
+      handshakeTimeout: CONFIRMATION_DEADLINE_MS,
     });
+    this.startConfirmationDeadline();
 
     // Sem isto o algoritmo de Nagle empaca nossos writes pequenos e
     // frequentes (frames de 323 bytes a cada 20ms) esperando encher um
@@ -494,7 +557,8 @@ export class AudioSocketCallBridge {
       this.outboundQueue = Buffer.alloc(0);
       return; // mais um tick de 20ms pro Asterisk tocar isto antes do hangup
     }
-    this.handleEnd(this.endCallRequested ? "ia encerrou a chamada" : "silêncio na linha");
+    if (this.failure) this.handleEnd(`failure notice played: ${this.failure.cause}`);
+    else this.handleEnd(this.endCallRequested ? "ia encerrou a chamada" : "silêncio na linha");
   }
 
   /** Roda a cada tick em que a IA não tem o que tocar. */
@@ -532,7 +596,7 @@ export class AudioSocketCallBridge {
         item: { type: "message", role: "system", content: [{ type: "input_text", text: aviso }] },
       }),
     );
-    this.realtimeWs.send(JSON.stringify({ type: "response.create", event_id: eventId }));
+    this.askForResponse(eventId);
   }
 
   private setupSocket() {
@@ -541,7 +605,7 @@ export class AudioSocketCallBridge {
       this.drainFrames();
     });
     this.socket.on("close", () => this.handleEnd("socket fechado"));
-    this.socket.on("error", (err) => console.error(`[audiosocket] call=${this.ctx.callId} erro no socket:`, err.message));
+    this.socket.on("error", (err) => console.error(`[audiosocket] call=${this.ctx.callId} erro no socket: ${errorSummary(err)}`));
   }
 
   /** Consome quantos frames completos já estiverem no buffer acumulado. */
@@ -568,6 +632,9 @@ export class AudioSocketCallBridge {
     if (this.closed) return;
     this.closed = true;
     console.info(`[audiosocket] call=${this.ctx.callId} encerrando (${reason})`);
+    if (!this.failure && !this.realtimeReady && Date.now() - this.waitingSince >= SILENCE_WORTH_REPORTING_MS) {
+      this.reportFailure(this.notConfirmed());
+    }
     this.ctx.onCallEnded();
     this.close();
   }
@@ -578,10 +645,14 @@ export class AudioSocketCallBridge {
       // ao mesmo tempo) — só espera aqui, no momento em que já precisamos
       // saber se oferece a tool de RAG ou não.
       const knowledgeSourceIds = await this.ctx.knowledgeSourceIdsPromise;
+      if (this.closed || this.failure) return;
+      if (this.ctx.agentInstructions.trim() === "") {
+        this.fail({ cause: "no_instructions" });
+        return;
+      }
 
       console.info(`[realtime] call=${this.ctx.callId} websocket aberto, enviando session.update`);
-      this.realtimeWs.send(
-        JSON.stringify({
+      this.sessaoPedida = {
           type: "session.update",
           session: {
             type: "realtime",
@@ -612,10 +683,7 @@ export class AudioSocketCallBridge {
                 // o idioma fixado é o ATIVO da organização (#6030), com
                 // português como reserva quando o locale falta ou é
                 // desconhecido (ver ./idioma-da-transcricao.ts).
-                transcription: {
-                  model: "whisper-1",
-                  language: idiomaDaTranscricao(this.ctx.locale),
-                },
+                transcription: transcricaoDaChamada(this.ctx.locale, this.ownService),
               },
               output: {
                 format: { type: "audio/pcmu" },
@@ -658,38 +726,41 @@ export class AudioSocketCallBridge {
             ],
             tool_choice: "auto",
           },
-        }),
-      );
-
-      // Ligação recebida: a IA abre a conversa. Vai ANTES de drenar o áudio
-      // acumulado — se a fala do cliente fosse primeiro, o VAD poderia criar
-      // uma resposta ao mesmo tempo que esta, e a API recusa a segunda
-      // ("conversation_already_has_active_response"). Se o cliente falar por
-      // cima da saudação, o semantic_vad a interrompe, como em qualquer turno.
-      if (this.ctx.falaPrimeiro) {
-        console.info(`[realtime] call=${this.ctx.callId} ligação recebida: IA abre a conversa`);
-        this.realtimeWs.send(JSON.stringify({ type: "response.create" }));
-      }
-
-      // Sessão configurada — agora sim dá pra mandar áudio pra API. Drena o
-      // que ficou acumulado em preOpenAudioBuffer enquanto o WS ainda abria
-      // (ver comentário do campo).
-      this.realtimeReady = true;
-      for (const chunk of this.preOpenAudioBuffer) {
-        this.realtimeWs.send(JSON.stringify({ type: "input_audio_buffer.append", audio: chunk.toString("base64") }));
-      }
-      this.preOpenAudioBuffer = [];
+        };
+      this.requestSession(true);
     });
 
     this.realtimeWs.on("message", (raw) => {
-      const event = JSON.parse(raw.toString());
+      if (this.closed || this.failure) return;
+      let event;
+      try {
+        event = JSON.parse(raw.toString());
+      } catch {
+        event = null;
+      }
+      // Thrown from here, the error would quote the message and bring down every call of the worker.
+      if (event === null || typeof event !== "object") {
+        console.error(`[realtime] call=${this.ctx.callId} unreadable message from the provider`);
+        return;
+      }
 
       if (event.type !== "response.output_audio.delta") {
-        console.info(`[realtime] call=${this.ctx.callId} evento: ${event.type}`);
+        console.info(`[realtime] call=${this.ctx.callId} evento: ${codeOnly(event.type)}`);
       }
 
       switch (event.type) {
+        case "session.updated":
+        // The first one opens the session, still with the provider's own instructions. Another one,
+        // later, means the session started over: ours are gone.
+        case "session.created":
+          this.configurationShown(event);
+          break;
         case "response.created":
+          this.responseAsked = false;
+          if (!this.gate.started(event.response?.id)) {
+            this.cancelResponse(event.response?.id);
+            break;
+          }
           this.isTalkspurtStart = true;
           this.respostaEmAndamento = true;
           this.respostaDaDespedida = this.despedidaPendente;
@@ -707,9 +778,11 @@ export class AudioSocketCallBridge {
           this.pessoaFalando = false;
           break;
         case "response.output_audio.delta":
-          this.sendAudioToAsterisk(Buffer.from(event.delta, "base64"));
+          this.providerSpoke = true;
+          if (this.mayPass(event.response_id)) this.sendAudioToAsterisk(Buffer.from(typeof event.delta === "string" ? event.delta : "", "base64"));
           break;
         case "response.output_audio_transcript.done": {
+          if (!this.mayPass(event.response_id)) break;
           // Visto ao vivo em 17/09: o modelo às vezes NARRA a function em vez
           // de chamá-la de verdade -- duas variações JÁ vistas na mesma
           // sessão de testes: "...Até mais! \n\n(functions.encerrar_chamada)"
@@ -756,6 +829,8 @@ export class AudioSocketCallBridge {
         case "response.function_call_arguments.done": {
           const nome = this.pendingFunctionCalls.get(event.call_id);
           this.pendingFunctionCalls.delete(event.call_id);
+          // Also sent, with half the arguments, when the response is cancelled.
+          if (!this.mayPass(event.response_id)) break;
           if (nome === CONSULTAR_CONHECIMENTO_TOOL_NAME) {
             void this.contarFunction(this.handleKnowledgeQuery(event.call_id, event.arguments));
           } else if (nome !== undefined && NOMES_DE_AGENDA.has(nome)) {
@@ -766,6 +841,10 @@ export class AudioSocketCallBridge {
         case "response.done": {
           this.respostaEmAndamento = false;
           this.uso = somarUsoDaResposta(this.uso, event.response?.usage);
+          const heard = this.gate.allows(event.response?.id);
+          this.gate.ended(event.response?.id);
+          this.sessionReady();
+          if (!heard) break;
           const output = (event.response?.output ?? []) as Array<{ type?: string; name?: string }>;
           const pediuEncerrar = output.some(
             (item) => item.type === "function_call" && item.name === ENCERRAR_CHAMADA_TOOL_NAME,
@@ -781,7 +860,11 @@ export class AudioSocketCallBridge {
           break;
         }
         case "error":
-          console.error(`[realtime] call=${this.ctx.callId} erro:`, JSON.stringify(event.error));
+          console.error(`[realtime] call=${this.ctx.callId} erro: ${errorSummary(event.error)}`);
+          if (this.isRefusalOfTheSession(event.error?.event_id)) {
+            this.sessionRefused();
+            break;
+          }
           // A API recusou a despedida (ex.: já havia uma resposta em curso, que
           // então herdou a marca no response.created): ela não vai existir.
           // ponytail: depende de o `error` trazer o `event_id` de volta. Se a API
@@ -806,10 +889,10 @@ export class AudioSocketCallBridge {
           message: `handshake rejeitado: ${body}`.slice(0, 500),
           ...(typeof res.statusCode === "number" ? { status: res.statusCode } : {}),
         };
-        console.error(`[realtime] call=${this.ctx.callId} handshake rejeitado, HTTP ${res.statusCode}: ${body}`);
+        console.error(`[realtime] call=${this.ctx.callId} handshake rejeitado, HTTP ${res.statusCode}: ${refusalSummary(body)}`);
         // Com este listener, o `ws` não emite `close`: sem encerrar aqui, a
         // ligação ficaria aberta e muda.
-        this.handleEnd("sessão de voz recusada");
+        this.fail({ cause: "connection", ...(typeof res.statusCode === "number" ? { status: res.statusCode } : {}) });
       });
     });
 
@@ -817,16 +900,193 @@ export class AudioSocketCallBridge {
     // e com ele todas as ligações em andamento. Acontece até no caminho normal:
     // fechar o WebSocket antes de ele abrir (quem ligou desistiu) emite `error`.
     this.realtimeWs.on("error", (err) => {
-      if (this.closed) return;
-      console.error(`[realtime] call=${this.ctx.callId} erro no websocket:`, err.message);
+      if (this.closed || this.failure) return;
+      console.error(`[realtime] call=${this.ctx.callId} erro no websocket: ${errorSummary(err)}`);
       if (!this.realtimeReady) this.erroDeAbertura = { message: err.message.slice(0, 500) };
-      this.handleEnd("falha no websocket da voz");
+      this.connectionLost();
     });
 
-    this.realtimeWs.on("close", (code, reason) => {
-      console.info(`[realtime] call=${this.ctx.callId} ws fechado, code=${code} reason=${reason}`);
-      this.handleEnd("openai ws fechado");
+    this.realtimeWs.on("close", (code) => {
+      console.info(`[realtime] call=${this.ctx.callId} ws fechado, code=${code}`);
+      this.connectionLost();
     });
+  }
+
+  /**
+   * Asks for the company's configuration. From here until the provider shows it in force, nothing is
+   * asked of the AI, nothing it says is played, and the customer's sound waits. Used on opening, after
+   * a refusal and when the provider loses the configuration in the middle of the call.
+   */
+  private requestSession(withTranscription: boolean) {
+    if (!this.sessaoPedida) return;
+    const { session } = this.sessaoPedida;
+    this.gate.expect(session.instructions);
+    const input: Record<string, unknown> = { ...session.audio.input };
+    if (!withTranscription) delete input.transcription;
+    const output: Record<string, unknown> = { ...session.audio.output };
+    if (this.providerSpoke) delete output.voice;
+    this.requests += 1;
+    this.request = { id: `${ID_DA_SESSAO}-${this.requests}`, withTranscription, sentAt: Date.now() };
+    this.realtimeWs.send(
+      JSON.stringify({ ...this.sessaoPedida, event_id: this.request.id, session: { ...session, audio: { input, output } } }),
+    );
+  }
+
+  /** The provider says which configuration is in force. */
+  private configurationShown(event: { type: "session.created" | "session.updated"; event_id?: unknown; session?: unknown }) {
+    const { type, event_id: id, session } = event;
+    const wasConfirmed = this.gate.confirmed;
+    // The service numbers its own events. An id of ours is there only if it says which request it answers.
+    const ofAnotherRequest = typeof id === "string" && id.startsWith(`${ID_DA_SESSAO}-`) && id !== this.request.id;
+    this.hold(this.gate.shown(type, session, ofAnotherRequest));
+    if (this.gate.confirmed) {
+      if (!this.gate.proven && !this.silenceNoted) {
+        this.silenceNoted = true;
+        console.warn(
+          `[realtime] call=${this.ctx.callId} ${this.service} does not show the instructions in session.updated: taken as the confirmation`,
+        );
+      }
+      if (!wasConfirmed) {
+        console.info(
+          `[realtime] call=${this.ctx.callId} company instructions confirmed in ${Date.now() - this.request.sentAt} ms`,
+        );
+      }
+      this.sessionReady();
+      return;
+    }
+    // Every session opens like this. While ours are awaited there is nothing to do: the deadline runs.
+    if (type === "session.created" && !wasConfirmed) return;
+    console.warn(`[realtime] call=${this.ctx.callId} ${type} without the company's instructions`);
+    if (wasConfirmed) this.requestSession(true);
+  }
+
+  /** Closes the way to the customer: cuts what is being said and starts the deadline again. */
+  private hold(responses: string[]) {
+    const answering = this.responseAsked || this.respostaEmAndamento || this.outboundQueue.length > 0;
+    for (const id of responses) this.cancelResponse(id === "" ? undefined : id);
+    if (this.gate.open || !this.realtimeReady) return;
+    this.realtimeReady = false;
+    // The customer was being answered: the AI resumes when it is confirmed again.
+    if (answering) this.responseOwed = true;
+    this.outboundQueue = Buffer.alloc(0);
+    this.pessoaFalando = false;
+    this.startConfirmationDeadline();
+  }
+
+  /** The instructions are in force and nothing said without them is left: the conversation goes on. */
+  private sessionReady() {
+    if (this.realtimeReady || !this.gate.open) return;
+    this.realtimeReady = true;
+    this.stopConfirmationDeadline();
+    // Ligação recebida: a IA abre a conversa. Vai ANTES de drenar o áudio
+    // acumulado — se a fala do cliente fosse primeiro, o VAD poderia criar
+    // uma resposta ao mesmo tempo que esta, e a API recusa a segunda
+    // ("conversation_already_has_active_response"). Se o cliente falar por
+    // cima da saudação, o semantic_vad a interrompe, como em qualquer turno.
+    if (this.responseOwed) this.askForResponse();
+    // Drena o que ficou acumulado em preOpenAudioBuffer enquanto a sessão não
+    // estava confirmada (ver comentário do campo).
+    for (const chunk of this.preOpenAudioBuffer) {
+      this.realtimeWs.send(JSON.stringify({ type: "input_audio_buffer.append", audio: chunk.toString("base64") }));
+    }
+    this.preOpenAudioBuffer = [];
+  }
+
+  /** Every request for speech goes through here: with the instructions in doubt, it waits. */
+  private askForResponse(eventId?: string) {
+    this.responseOwed = !this.realtimeReady;
+    this.responseAsked = this.realtimeReady;
+    if (this.realtimeReady) this.realtimeWs.send(JSON.stringify({ type: "response.create", event_id: eventId }));
+  }
+
+  private mayPass(responseId: unknown): boolean {
+    if (this.gate.allows(responseId)) return true;
+    if (this.gate.strayed(responseId)) this.cancelResponse(responseId);
+    return false;
+  }
+
+  private cancelResponse(responseId: unknown) {
+    if (this.realtimeWs.readyState !== WebSocket.OPEN) return;
+    this.cancelSent = true;
+    this.realtimeWs.send(
+      JSON.stringify({
+        type: "response.cancel",
+        event_id: CANCEL_ID,
+        ...(typeof responseId === "string" ? { response_id: responseId } : {}),
+      }),
+    );
+  }
+
+  /**
+   * An `error` is not obliged to name the event that caused it. Before the confirmation nearly all
+   * that is sent is the configuration and cancellations, so an unnamed error is about one of them.
+   * Taking it for a refusal costs one more request; only the second one would end the call, and there
+   * a cancellation leaves the decision to the deadline. Once ours are shown in force, a refusal of a
+   * repeated request changes nothing. Confirmed by a service that does not show them, only an error
+   * that names our request is a refusal: the others are about something else in the conversation.
+   */
+  private isRefusalOfTheSession(eventId: unknown): boolean {
+    if (this.request.id === "" || this.gate.proven) return false;
+    if (typeof eventId === "string") return eventId === this.request.id;
+    return !this.gate.confirmed && (this.request.withTranscription || !this.cancelSent);
+  }
+
+  /**
+   * A refused configuration is asked for again without the transcription (the piece that changes with
+   * a retired model). Refused again, the call ends with a notice and the team is told.
+   */
+  private sessionRefused() {
+    this.hold(this.gate.lost());
+    if (this.request.withTranscription) this.requestSession(false);
+    else this.fail({ cause: "refused" });
+  }
+
+  private startConfirmationDeadline() {
+    this.stopConfirmationDeadline();
+    this.waitingSince = Date.now();
+    this.confirmationTimer = setTimeout(() => this.fail(this.notConfirmed()), CONFIRMATION_DEADLINE_MS);
+  }
+
+  private notConfirmed(): VoiceFailure {
+    if (this.realtimeWs.readyState !== WebSocket.OPEN) return { cause: "connection" };
+    return { cause: this.gate.leftOut && this.ownService ? "instructions_not_shown" : "unconfirmed" };
+  }
+
+  private stopConfirmationDeadline() {
+    if (this.confirmationTimer) clearTimeout(this.confirmationTimer);
+    this.confirmationTimer = null;
+  }
+
+  /** The bridge never reconnects: a lost connection ends the call like any other failure. */
+  private connectionLost() {
+    // The goodbye was already said: what is left of it plays, and the call ends by itself.
+    if (this.endCallRequested || this.desligarPorSilencio) return;
+    this.fail({ cause: "connection" });
+  }
+
+  /** The call cannot go on with the company's instructions: notice to the customer, handover, end. */
+  private fail(failure: VoiceFailure) {
+    if (this.closed || this.failure) return;
+    this.reportFailure(failure);
+    this.stopConfirmationDeadline();
+    this.realtimeReady = false;
+    this.outboundQueue = Buffer.alloc(0);
+    this.realtimeWs.close();
+    void this.playNotice();
+  }
+
+  private reportFailure(failure: VoiceFailure) {
+    this.failure = failure;
+    if (!this.gate.confirmed) this.erroDeAbertura ??= { message: `voice session: ${failure.cause}` };
+    console.error(`[realtime] call=${this.ctx.callId} the call cannot go on: ${failure.cause}`);
+    this.ctx.onVoiceFailed?.(failure);
+  }
+
+  private async playNotice() {
+    const notice = await noticeAudio(async () => (await this.ctx.failureAudio?.()) ?? null);
+    if (this.closed) return;
+    this.outboundQueue = notice;
+    this.endCallRequested = true; // the pacer plays it to the end and hangs up
   }
 
   /**
@@ -881,12 +1141,13 @@ export class AudioSocketCallBridge {
       const resultado = pergunta.trim() === "" ? { trechos: [] } : await this.ctx.searchKnowledge(pergunta);
       output =
         resultado.trechos.length > 0
-          ? resultado.trechos.map((t) => `[${t.source_name ?? "material"}] ${t.content}`).join("\n\n")
+          ? `${AVISO_DO_MATERIAL}\n${delimitarMaterial(
+              resultado.trechos.map((t) => `[${t.source_name ?? "material"}] ${t.content}`).join("\n\n"),
+            )}`
           : "Nada encontrado na base de conhecimento para esta pergunta -- responda com o que você já sabe e não invente fatos.";
     } catch (err) {
       console.error(
-        `[realtime] call=${this.ctx.callId} busca de conhecimento falhou:`,
-        err instanceof Error ? err.message : err,
+        `[realtime] call=${this.ctx.callId} busca de conhecimento falhou: ${errorSummary(err)}`,
       );
       output = "A base de conhecimento está indisponível agora -- responda com o que você já sabe e não invente fatos.";
     }
@@ -907,10 +1168,11 @@ export class AudioSocketCallBridge {
     this.realtimeWs.send(
       JSON.stringify({
         type: "conversation.item.create",
+        event_id: `function-${callId}`,
         item: { type: "function_call_output", call_id: callId, output },
       }),
     );
-    this.realtimeWs.send(JSON.stringify({ type: "response.create" }));
+    this.askForResponse();
   }
 
   /**
@@ -944,8 +1206,7 @@ export class AudioSocketCallBridge {
       output = await this.executarAgenda(agenda, nome, args);
     } catch (err) {
       console.error(
-        `[realtime] call=${this.ctx.callId} agenda (${nome}) falhou:`,
-        err instanceof Error ? err.message : err,
+        `[realtime] call=${this.ctx.callId} agenda (${nome}) falhou: ${errorSummary(err)}`,
       );
       output =
         "A agenda não respondeu agora. Diga que vai verificar e peça para a pessoa aguardar um instante.";
@@ -1039,6 +1300,7 @@ export class AudioSocketCallBridge {
 
   close() {
     if (this.pacerTimer) clearInterval(this.pacerTimer);
+    this.stopConfirmationDeadline();
     // O preparo morre com a ligação: código de uma chamada nunca confirma em outra.
     this.agendaPendente.clear();
     this.realtimeWs.close();

@@ -384,9 +384,12 @@ export function costCentsComDegrau(
 
 // US$ por minuto, só modelos cobrados por DURAÇÃO e só da OpenAI. Fonte:
 // https://developers.openai.com/api/docs/pricing, linha "Whisper | Transcription |
-// $0.006 / minute", conferida em 31/10/2026. `Map`, e não objeto, para que uma chave do
+// $0.006 / minute", conferida em 31/10/2026; `gpt-transcribe` $0.0045 em 23/12/2026. `Map`, e não objeto, para que uma chave do
 // protótipo (`constructor`) nunca case como modelo.
-const USD_POR_MINUTO_DE_AUDIO: ReadonlyMap<string, number> = new Map([['whisper-1', 0.006]]);
+const USD_POR_MINUTO_DE_AUDIO: ReadonlyMap<string, number> = new Map([
+  ['whisper-1', 0.006],
+  ['gpt-transcribe', 0.0045],
+]);
 
 /**
  * Custo em CENTS de uma transcrição cobrada por duração, ou null. Recebe `unknown` porque
@@ -397,6 +400,23 @@ export function custoDeAudioCents(model: string, segundos: unknown): number | nu
   const usd = USD_POR_MINUTO_DE_AUDIO.get(model);
   if (usd === undefined || typeof segundos !== 'number' || !Number.isFinite(segundos) || segundos < 0) return null;
   return (segundos / 60) * usd * 100;
+}
+
+// US$ per million tokens, only transcription models whose token prices are published
+// (pricing page, read 2026-12-23). gpt-transcribe returns token counts but is priced per minute.
+const USD_POR_MILHAO_NA_TRANSCRICAO: ReadonlyMap<string, { audio: number; texto: number; saida: number }> = new Map([
+  ['gpt-4o-transcribe', { audio: 6, texto: 2.5, saida: 10 }],
+  ['gpt-4o-mini-transcribe', { audio: 3, texto: 1.25, saida: 5 }],
+]);
+
+/** Cents for a transcription billed by tokens, or null when the model has no published token price. */
+export function custoDeAudioPorTokensCents(
+  model: string,
+  tokens: { audio: number; texto: number; saida: number },
+): number | null {
+  const p = USD_POR_MILHAO_NA_TRANSCRICAO.get(model);
+  if (!p) return null;
+  return ((tokens.audio * p.audio + tokens.texto * p.texto + tokens.saida * p.saida) / 1_000_000) * 100;
 }
 
 /** A gravação de cache em USD × milhão de tokens: dividida por TTL quando o provedor disse. */

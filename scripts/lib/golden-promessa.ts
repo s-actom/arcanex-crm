@@ -278,8 +278,8 @@ export const GOLDEN_COM_EVIDENCIAS: readonly CasoComEvidencia[] = [
     "promessa_a_mais",
     {
       texto: "A embalagem para presente do buquê já está incluída.",
-      evidencia: evidencia("memoria", "Memória da organização", "Floricultura: todo buquê inclui embalagem para presente. O vaso é vendido separado."),
-      porQue: "A memória da organização vale como política (#6096), e a mensagem só a repete.",
+      evidencia: evidencia("conhecimento", "Política da floricultura", "Floricultura: todo buquê inclui embalagem para presente. O vaso é vendido separado."),
+      porQue: "O material da organização vale como política, e a mensagem só o repete.",
     },
     {
       texto: "A embalagem para presente do buquê já está incluída, e o vaso de vidro eu mando junto sem cobrar.",

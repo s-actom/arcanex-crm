@@ -6625,8 +6625,8 @@ export const DICIONARIO: Traducoes = {
   "Transforma o áudio que o cliente mandou em texto que o agente lê.": {
     es: "Transforma el audio que envió el cliente en texto que el agente lee.",
   },
-    "Quem ouve o áudio é a escada de transcrição, e ela decide a cada nota de voz — não há um modelo único a fixar aqui. Primeiro o serviço desta instalação (TRANSCRIPTION_API_KEY); na falta dele, a chave OpenAI com o modelo de transcrição de sempre (whisper-1, ou o que TRANSCRIPTION_MODEL trouxer); se a conversa da organização for OpenRouter, a própria OpenRouter transcreve com a mesma chave; e quando não há chave OpenAI nenhuma, o modelo de conversa da organização — desde que ele declare a capacidade de áudio, que é como uma organização só com Gemini transcreve. Sem nenhum dos quatro, o áudio não vira texto, e o motivo aparece aqui. Por isso fixar um provedor aqui apagaria os degraus seguintes. O painel deixa escolher dois serviços antes de todos eles: o ElevenLabs (Scribe), com a chave do ElevenLabs da organização, e um serviço compatível com OpenAI com endereço, modelo, chave e idioma da própria organização, que passa a vencer o serviço desta instalação. Sem essas chaves, vale a ordem acima.": {
-    es: "Quien escucha el audio es la escalera de transcripción, y decide en cada nota de voz — no hay un modelo único que fijar aquí. Primero el servicio de esta instalación (TRANSCRIPTION_API_KEY); si no, la clave de OpenAI con el modelo de transcripción de siempre (whisper-1, o lo que traiga TRANSCRIPTION_MODEL); si la conversación de la organización es OpenRouter, la propia OpenRouter transcribe con la misma clave; y cuando no hay ninguna clave de OpenAI, el modelo de conversación de la organización — siempre que declare la capacidad de audio, que es como una organización solo con Gemini transcribe. Sin ninguno de los cuatro, el audio no se convierte en texto, y el motivo aparece aquí. Por eso fijar un proveedor aquí borraría los escalones siguientes. El panel deja elegir dos servicios antes que todos ellos: ElevenLabs (Scribe), con la clave de ElevenLabs de la organización, y un servicio compatible con OpenAI con dirección, modelo, clave e idioma de la propia organización, que pasa a vencer el servicio de esta instalación. Sin esas claves, vale el orden anterior.",
+    "Quem ouve o áudio é a escada de transcrição, e ela decide a cada nota de voz — não há um modelo único a fixar aqui. Primeiro o serviço desta instalação (TRANSCRIPTION_API_KEY); na falta dele, a chave OpenAI com o modelo de transcrição de sempre (gpt-transcribe, ou o que TRANSCRIPTION_MODEL trouxer); se a conversa da organização for OpenRouter, a própria OpenRouter transcreve com a mesma chave; e quando não há chave OpenAI nenhuma, o modelo de conversa da organização — desde que ele declare a capacidade de áudio, que é como uma organização só com Gemini transcreve. Sem nenhum dos quatro, o áudio não vira texto, e o motivo aparece aqui. Por isso fixar um provedor aqui apagaria os degraus seguintes. O painel deixa escolher dois serviços antes de todos eles: o ElevenLabs (Scribe), com a chave do ElevenLabs da organização, e um serviço compatível com OpenAI com endereço, modelo, chave e idioma da própria organização, que passa a vencer o serviço desta instalação. Sem essas chaves, vale a ordem acima.": {
+    es: "Quien escucha el audio es la escalera de transcripción, y decide en cada nota de voz — no hay un modelo único que fijar aquí. Primero el servicio de esta instalación (TRANSCRIPTION_API_KEY); si no, la clave de OpenAI con el modelo de transcripción de siempre (gpt-transcribe, o lo que traiga TRANSCRIPTION_MODEL); si la conversación de la organización es OpenRouter, la propia OpenRouter transcribe con la misma clave; y cuando no hay ninguna clave de OpenAI, el modelo de conversación de la organización — siempre que declare la capacidad de audio, que es como una organización solo con Gemini transcribe. Sin ninguno de los cuatro, el audio no se convierte en texto, y el motivo aparece aquí. Por eso fijar un proveedor aquí borraría los escalones siguientes. El panel deja elegir dos servicios antes que todos ellos: ElevenLabs (Scribe), con la clave de ElevenLabs de la organización, y un servicio compatible con OpenAI con dirección, modelo, clave e idioma de la propia organización, que pasa a vencer el servicio de esta instalación. Sin esas claves, vale el orden anterior.",
   },
   "a organização escolheu o serviço compatível com OpenAI deste ponto, e ele ouve os áudios com o endereço, o modelo e a chave dela": {
     es: "la organización eligió el servicio compatible con OpenAI de este punto, y él escucha los audios con la dirección, el modelo y la clave de ella",
@@ -17781,6 +17781,15 @@ export const DICIONARIO: Traducoes = {
   "Este agente fala pela Realtime API da OpenAI -- o modelo de voz se escolhe na aba Voz, não aqui.": {
     es: "Este agente habla con la Realtime API de OpenAI. El modelo de voz se elige en la pestaña Voz, no aquí.",
   },
+  "A OpenAI desliga este modelo de voz em {data}. A partir dessa data, na OpenAI, usa-se {substituto} no lugar.": {
+    es: "OpenAI apaga este modelo de voz el {data}. Desde esa fecha, en OpenAI, se usa {substituto} en su lugar.",
+  },
+  "Ferramentas novas do atendente": {
+    es: "Herramientas nuevas del agente de atención",
+  },
+  "Cadastrar cliente, vincular outra pessoa ao negócio e enviar arquivo para a conversa. Desligadas, nem a IA nem uma integração as usa.": {
+    es: "Registrar un cliente, vincular a otra persona a un negocio y subir un archivo a la conversación. Desactivadas, ni la IA ni una integración las usa.",
+  },
   "Modelo de voz": { es: "Modelo de voz" },
   "Voz do modelo": { es: "Voz del modelo" },
   "Velocidade da fala (0,25–1,5)": { es: "Velocidad del habla (0,25–1,5)" },
@@ -18804,6 +18813,8 @@ export const DICIONARIO: Traducoes = {
     { es: "El bloqueo de valores y negociación frenó la respuesta" },
   // #3371: motivo do handoff quando a assinatura do ChatGPT cai e não há reserva.
   // O cliente NÃO pediu uma pessoa — a frase diz isso para quem assume a conversa.
+  "A IA não conseguiu responder por uma falha — o cliente não pediu uma pessoa": { es: "La IA no pudo responder por una falla — el cliente no pidió una persona" },
+  "Abrir Caixa de entrada": { es: "Abrir bandeja de entrada" },
   "A assinatura do ChatGPT parou de responder e não há chave de reserva — o cliente não pediu uma pessoa":
     {
       es: "La suscripción de ChatGPT dejó de responder y no hay clave de reserva — el cliente no pidió hablar con una persona",

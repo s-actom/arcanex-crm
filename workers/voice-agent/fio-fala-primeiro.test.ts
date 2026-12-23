@@ -4,12 +4,12 @@
  * até o cliente falar "alô"). Ligação FEITA por nós segue esperando o "alô".
  *
  * Duas metades, porque cada uma sozinha deixa a outra quebrar em silêncio:
- * - a ponte: com `falaPrimeiro`, manda `response.create` logo depois do
- *   `session.update` e ANTES do áudio acumulado; sem ele, não manda nada;
+ * - a ponte: com `falaPrimeiro`, manda `response.create` logo depois da
+ *   confirmação do `session.update` e ANTES do áudio acumulado; sem ele, não manda nada;
  * - o fio: `handleAudioSocketConnection` (index.ts) liga `falaPrimeiro` pela
  *   direção da linha de `voice_calls`.
  *
- * SABOTAGEM: tirar o `send(response.create)` da ponte derruba o caso "abre a
+ * SABOTAGEM: tirar o `askForResponse()` do `sessionReady` da ponte derruba o caso "abre a
  * conversa"; trocar o `falaPrimeiro: callRow.direction === "inbound"` por
  * `true` derruba o caso "saída".
  */
@@ -93,6 +93,7 @@ vi.mock("@/lib/ai/usage/registrar-chamada", () => ({
 }));
 
 import { AudioSocketCallBridge } from "./audioSocketBridge";
+import { confirmSession } from "./fake-realtime-provider";
 import { handleAudioSocketConnection } from "./index";
 
 function socketDeBrinquedo() {
@@ -116,6 +117,7 @@ function enviados(): string[] {
 async function abrirSessao() {
   fakes.ultimoWs!.emit("open");
   await vi.waitFor(() => expect(enviados()).toContain("session.update"));
+  confirmSession(fakes.ultimoWs!);
   await new Promise((r) => setTimeout(r, 0));
 }
 

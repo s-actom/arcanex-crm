@@ -510,7 +510,6 @@ export const crmCreateLead: McpToolDefinition<typeof createInputShape> = {
     if (!completo.ok) return completo.resposta;
     const pipelineId = destinoArgs.pipeline_id as string;
     const stageId = destinoArgs.stage_id as string;
-
     // Spec 25 (R5a) — o MESMO cliente repetindo o interesse no MESMO item não abre
     // outro negócio: acha o que já está aberto no funil e deixa uma nota na
     // timeline. Só com contato (sem ele não há "mesmo cliente") e só entre os

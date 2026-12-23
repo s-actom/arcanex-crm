@@ -168,13 +168,13 @@ describe("controles — os degraus de antes não mudaram de lugar", () => {
     transcricaoDoEnv.languages = "";
   });
 
-  it("organização OpenRouter COM chave OpenAI continua no whisper-1 da OpenAI — ninguém troca de fornecedor numa atualização", async () => {
+  it("organização OpenRouter COM chave OpenAI continua no gpt-transcribe da OpenAI — ninguém troca de fornecedor numa atualização", async () => {
     const decisao = await decidirTranscricao({
       conversa: CONVERSA_OPENROUTER,
       chaveOpenai: async () => "chave-openai-de-controle",
     });
     expect(decisao.origem).toBe("padrao_openai_compativel");
-    expect(decisao.anuncio.modelId).toBe("whisper-1");
+    expect(decisao.anuncio.modelId).toBe("gpt-transcribe");
   });
 
   it("o serviço de transcrição da instalação continua ANTES de tudo (#2171)", async () => {

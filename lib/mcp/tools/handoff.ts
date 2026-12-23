@@ -361,6 +361,7 @@ function motivoDoAgenteExterno(texto: string | null | undefined): HandoffReason 
     codigo === "verificacao_manual" ||
     codigo === "restricao_comercial" ||
     codigo === "assinatura_indisponivel" ||
+    codigo === "falha_da_ia" ||
     codigo === "teto_do_visitante_anonimo"
     ? "low_confidence"
     : codigo;

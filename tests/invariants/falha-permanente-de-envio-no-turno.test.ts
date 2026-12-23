@@ -228,7 +228,27 @@ beforeEach(async () => {
   chamadasAoCanal = [];
   resultadosVistos = [];
   await pool.query(`delete from agent_inbox_items where organization_id = $1`, [ORG]);
+  // A refused send now hands the conversation to a person (A11): give it back to the AI.
+  await pool.query(`delete from passagens_de_atendimento where organization_id = $1`, [ORG]);
+  await pool.query(`update contacts set force_human = false where organization_id = $1 and id = $2`, [ORG, CONTACT]);
+  await pool.query(
+    `update conversations set status = 'ai_handling', bot_silenced_until = null, assigned_to_user_id = null
+      where organization_id = $1 and id = $2`,
+    [ORG, CONV],
+  );
 });
+
+/** Handovers recorded for the conversation, and whether the AI is now silent on it. */
+async function passagem(): Promise<{ n: number; silenciada: boolean }> {
+  const { rows } = await pool.query<{ n: string; silenciada: boolean }>(
+    `select (select count(*) from passagens_de_atendimento p
+              where p.organization_id = c.organization_id and p.conversation_id = c.id) as n,
+            coalesce(c.bot_silenced_until > now(), false) as silenciada
+       from conversations c where c.organization_id = $1 and c.id = $2`,
+    [ORG, CONV],
+  );
+  return { n: Number(rows[0]!.n), silenciada: rows[0]!.silenciada };
+}
 
 describe("turno completo — o canal recusa o envio", () => {
   it("⭐ recusa definitiva: sem retry, uma chamada ao canal, modelo avisado, um aviso na Central", async () => {
@@ -238,6 +258,7 @@ describe("turno completo — o canal recusa o envio", () => {
     expect(chamadasAoCanal, "as insistências do modelo chegaram ao canal que já recusou").toHaveLength(1);
     expect(JSON.stringify(resultadosVistos)).toMatch(/envio_recusado_pelo_canal/);
     expect(await avisosAbertos()).toBe(1);
+    expect(await passagem()).toEqual({ n: 1, silenciada: true });
   });
 
   it("a segunda recusa na mesma conversa cai no MESMO aviso aberto", async () => {
@@ -252,5 +273,6 @@ describe("turno completo — o canal recusa o envio", () => {
     expect(erro?.message).toMatch(/re-tentado pela fila/);
     expect(chamadasAoCanal).toHaveLength(1);
     expect(await avisosAbertos()).toBe(0);
+    expect(await passagem()).toEqual({ n: 0, silenciada: false });
   });
 });

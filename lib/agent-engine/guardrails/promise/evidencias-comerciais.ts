@@ -22,24 +22,19 @@ export interface EvidenciaComercial {
  * situação); é registro consultado, nunca instrução nem política comercial, e
  * não entra no material da organização (`materialDaOrganizacao`).
  *
- * `memoria`: a memória da organização (#6096) — o documento publicado e os
- * aprendizados que uma PESSOA escreveu ou aprovou. É texto da empresa como o
- * material de conhecimento, só que lido no começo de TODO turno, sem embedding
- * e sem consulta do modelo. Por isso prova oferta igual ao conhecimento: quem
- * escreveu a política foi a empresa, e o agente só a repete.
+ * The company memory is deliberately absent (owner decision TL07): it does not prove a price, an
+ * offer or a guarantee.
  */
-export type OrigemDaEvidencia = "catalogo" | "conhecimento" | "memoria" | "servidor_externo";
+export type OrigemDaEvidencia = "catalogo" | "conhecimento" | "servidor_externo";
 
 const ORIGENS: readonly OrigemDaEvidencia[] = [
   "conhecimento",
   "catalogo",
-  "memoria",
   "servidor_externo",
 ];
 
 import { anonymize } from "@/lib/ai/anonymize";
 import { canonizarTipoDeFonte, type TipoDeFonteId } from "@/lib/ai/rag/tipos-de-fonte";
-import { memoriaEscritaPorPessoas, type LoadedOrgMemory } from "../../agent/org-memory";
 import type { Queryable } from "../../queue/queue";
 
 /**
@@ -226,49 +221,6 @@ export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly str
     });
   }
 
-  /**
-   * A memória da organização (#6096) — o documento publicado e os aprendizados
-   * vigentes. Entra como evidência porque é texto da EMPRESA, não do cliente:
-   * é onde quem configura o produto escreve preço, condições e diferenciais, e
-   * sem ela o agente que só tinha a chave da Anthropic (sem material/embedding)
-   * via "gratuito", "incluso" e "garantia" vetados mesmo com a política escrita
-   * na própria memória.
-   *
-   * Só o que uma PESSOA escreveu ou aprovou (`memoriaEscritaPorPessoas`): a
-   * anotação que o agente gravou sozinho continua no prompt e NÃO prova oferta —
-   * a mesma régua do lastro de concessão. Entrada vencida já não chega aqui: o
-   * loader a descarta pelo `valid_until` no fuso da organização.
-   *
-   * Um item por seção, com referência própria, porque o teto de item é aplicado
-   * por evidência: um documento grande demais fica de fora INTEIRO, como nas
-   * outras origens, e não cala as entradas que caberiam.
-   */
-  function registrarMemoriaDaOrganizacao(mem: LoadedOrgMemory) {
-    const escrita = memoriaEscritaPorPessoas(mem);
-    const conteudoDoDocumento = texto(escrita.content);
-    if (conteudoDoDocumento !== null) {
-      guardar({
-        origem: "memoria",
-        referencia: "memoria:documento",
-        titulo: "Memória da organização (documento publicado)",
-        conteudo: conteudoDoDocumento,
-      });
-    }
-    for (const entrada of escrita.entries) {
-      const corpo = texto(entrada.body);
-      if (corpo === null) continue;
-      const titulo = texto(entrada.title);
-      guardar({
-        origem: "memoria",
-        referencia: `memoria:aprendizado:${entrada.id}`,
-        titulo: `Memória da organização: ${titulo ?? "aprendizado"}`,
-        // O título faz parte da condição escrita ("Política de gratuidade: ..."):
-        // sem ele na evidência, o revisor lê o corpo solto e não sabe a que se refere.
-        conteudo: titulo !== null ? `${titulo}: ${corpo}` : corpo,
-      });
-    }
-  }
-
   /** Apenas retornos bem-sucedidos da busca de produtos ativos da organização. */
   function registrarCatalogo(resultado: unknown) {
     const r = objeto(resultado);
@@ -439,7 +391,6 @@ export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly str
   return {
     registrarConhecimento,
     registrarDocumento,
-    registrarMemoriaDaOrganizacao,
     registrarCatalogo,
     registrarLeituraRemota,
     registrarConsultaDeAgenda,

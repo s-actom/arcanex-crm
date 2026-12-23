@@ -169,6 +169,8 @@ import { handleAudioSocketConnection, handleChannelDestroyed, PRAZO_DA_LEITURA_N
 
 const CANAL = "canal-1";
 const DEPOIS_DO_PRAZO = PRAZO_DA_LEITURA_NO_BANCO_MS + 1_000;
+/** The customer hears the notice before the line drops: 3 s at most waiting for the phrase, and the tones. */
+const AVISO_MS = 6_000;
 
 function socketDeBrinquedo() {
   return Object.assign(new EventEmitter(), {
@@ -183,7 +185,7 @@ function socketDeBrinquedo() {
 /** Atende, deixa o prazo vencer e espera tudo que estava a caminho do banco responder. */
 async function atenderAteDepoisDoPrazo(socket: ReturnType<typeof socketDeBrinquedo>) {
   const atendimento = handleAudioSocketConnection(socket as never, CANAL, Buffer.alloc(0));
-  await vi.advanceTimersByTimeAsync(PRAZO_DA_LEITURA_NO_BANCO_MS);
+  await vi.advanceTimersByTimeAsync(PRAZO_DA_LEITURA_NO_BANCO_MS + AVISO_MS);
   await atendimento;
   expect(socket.end).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(DEPOIS_DO_PRAZO);
@@ -285,7 +287,7 @@ describe("fio: o desfazer e o ChannelDestroyed, nas duas ordens, publicam exatam
     const atendimento = handleAudioSocketConnection(socket as never, CANAL, Buffer.alloc(0));
     await vi.advanceTimersByTimeAsync(ms);
     await handleChannelDestroyed({ type: "ChannelDestroyed", channel: { id: CANAL } } as never);
-    await vi.advanceTimersByTimeAsync(PRAZO_DA_LEITURA_NO_BANCO_MS);
+    await vi.advanceTimersByTimeAsync(PRAZO_DA_LEITURA_NO_BANCO_MS + AVISO_MS);
     await atendimento;
     await vi.advanceTimersByTimeAsync(DEPOIS_DO_PRAZO);
   }

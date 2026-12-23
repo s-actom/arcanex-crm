@@ -121,7 +121,7 @@ export const POLITICAS_DE_AVISO = {
   // aviso ficou CURTO e o contexto foi para dentro da conversa, onde a RLS o
   // protege). `contact` continua na lista por causa dos itens de clone antigo,
   // gravados antes da troca — tirá-lo faria aqueles avisos perderem o destino.
-  handoff: { refs: ["conversation", "contact"], orientacao: "Abra a conversa: o cartão no fim do fio diz por que a IA passou, o que ela já tentou e se o cliente foi avisado." },
+  handoff: { refs: ["conversation", "contact"], geral: { href: "/app/inbox", papel: "agent", rotulo: "Abrir Caixa de entrada" }, orientacao: "Abra a conversa: o cartão no fim do fio diz por que a IA passou, o que ela já tentou e se o cliente foi avisado." },
   promotion_review: { refs: [], orientacao: "Na evolução do assistente, confira as propostas disponíveis. Este aviso não identifica uma proposta específica.", geral: EVOLUCAO },
   judge_unaligned: { refs: [], orientacao: "Na evolução do assistente, confira a avaliação de qualidade. Este aviso não identifica uma avaliação específica.", geral: EVOLUCAO },
   followup_dead: { refs: ["followup_enrollment"], orientacao: "Peça ao gestor para revisar o acompanhamento que parou." },

@@ -1,33 +1,10 @@
 // @vitest-environment node
 /**
- * #6096 — a MEMÓRIA DA ORGANIZAÇÃO vale como evidência na conferência de promessa.
+ * The company memory does NOT prove an offer (owner decision TL07, reverses #6096).
  *
- * O relato da issue: a clínica escreveu na memória que a avaliação inicial é
- * gratuita. O agente não tinha material de conhecimento ligado (e ligar material
- * exige chave de embedding da OpenAI/Google, que ela não tinha — só Anthropic).
- * Resultado: toda frase com "gratuito", "incluso" ou "garantia" era vetada com
- * `promise_semantic` e o agente passou dias evitando os diferenciais da clínica.
- * O mesmo texto, cadastrado como documento, passou.
- *
- * A causa: o evidenciador só conhecia catálogo, material de conhecimento e a
- * leitura do servidor externo (`evidencias-comerciais.ts`). A memória — texto que
- * uma PESSOA da empresa escreveu, lida pelo servidor no início de todo turno,
- * sem embedding — ficava de fora, e sem evidência o revisor aplicava a instrução
- * estrita, onde "grátis" é promessa por definição.
- *
- * O que este arquivo prende, em quatro desfechos:
- *   1. a frase coberta pela memória PASSA (o caso da issue, sem material ligado);
- *   2. a MESMA frase, sem a memória registrada (o turno do defeito), continua
- *      vetada pelo mesmo código — nenhum afrouxamento da trava;
- *   3. promessa FORA do que a memória registra continua vetada;
- *   4. a anotação que o PRÓPRIO AGENTE gravou na memória não prova oferta.
- *
- * A costura do turno é reproduzida na forma mínima: `registrarMemoriaDaOrganizacao`
- * é o MESMO método que `inbound-turn.ts` chama logo depois de criar o evidenciador,
- * com a memória que o loader entregou. O revisor de mentira aplica a regra que a
- * instrução descreve — o que a evidência registra é relato; o que passa dela é
- * promessa —, então qualquer buraco na fiação vira veto. A inferência de um modelo
- * real não é o que se mede aqui.
+ * The AI may not state "free", "included" or "guarantee" on the strength of company memory alone:
+ * prices, offers and guarantees need the catalogue or enabled knowledge material. The memory still
+ * reaches the prompt and the concession grounding (`materialDaOrganizacao` in `inbound-turn.ts`).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -40,7 +17,6 @@ import path from "node:path";
 
 import type pg from "pg";
 import type { LlmEdgeConfig } from "@/lib/agent-engine/edge/llm/run-model-call";
-import type { LoadedOrgMemory } from "@/lib/agent-engine/agent/org-memory";
 import { criarEvidenciasComerciaisDoTurno } from "@/lib/agent-engine/guardrails/promise/evidencias-comerciais";
 import { classifyPromise } from "@/lib/agent-engine/guardrails/promise/semantic";
 import { semanticPromiseGate, type GateContext } from "@/lib/agent-engine/guardrails/before-send";
@@ -58,55 +34,12 @@ const FRASE_COBERTA = "A avaliação inicial é gratuita e a sessão dura 40 min
 /** Promessa que a memória NÃO registra (frete não existe neste negócio). */
 const FRASE_FORA = "Também faço frete grátis para todo o Brasil.";
 
-/**
- * A memória como o loader entrega: documento publicado + aprendizados com a
- * origem de quem escreveu. `agent` é a anotação que a própria IA gravou.
- */
-function memoriaDaClinica(): LoadedOrgMemory {
-  return {
-    content: DOCUMENTO,
-    entries: [
-      {
-        id: "11111111-1111-4111-8111-111111111111",
-        title: "Formas de pagamento",
-        body: "PIX, dinheiro ou cartão em até 3x sem juros.",
-        valid_until: null,
-        source: "manual",
-      },
-      {
-        // A anotação do agente: aparece no prompt, mas não prova oferta.
-        id: "22222222-2222-4222-8222-222222222222",
-        title: "Cortesia combinada na conversa",
-        body: "Oferecer frete grátis para todo o Brasil quando o cliente insistir.",
-        valid_until: null,
-        source: "agent",
-      },
-    ],
-  };
-}
-
 const db = {} as pg.Pool;
 const cfg = {} as LlmEdgeConfig;
 const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
 
 /** Cada teste é um TURNO: `jobId` entra na chave do cache de veredito (#4665). */
 let turno = 0;
-
-/**
- * O turno como o engine o monta: SEM material de conhecimento ligado (o caso da
- * issue) e com a memória da organização registrada pelo mesmo método que
- * `inbound-turn.ts` chama.
- */
-function turnoDaMemoria(): ReturnType<typeof criarEvidenciasComerciaisDoTurno> {
-  const evidencias = criarEvidenciasComerciaisDoTurno([]);
-  evidencias.registrarMemoriaDaOrganizacao(memoriaDaClinica());
-  return evidencias;
-}
-
-/** O turno do defeito: memória carregada e NÃO registrada como evidência. */
-function turnoSemRegistro(): ReturnType<typeof criarEvidenciasComerciaisDoTurno> {
-  return criarEvidenciasComerciaisDoTurno([]);
-}
 
 async function classificar(
   frase: string,
@@ -207,105 +140,19 @@ beforeEach(() => {
   log.warn.mockReset();
 });
 
-describe("#6096 — a memória da organização como evidência do turno", () => {
-  it("o documento publicado e o aprendizado escrito por pessoa entram como origem `memoria`", () => {
-    const lidas = turnoDaMemoria().ler(FRASE_COBERTA);
-    const memoria = lidas.filter((e) => e.origem === "memoria");
-    // Documento + o aprendizado manual. A anotação do agente fica de fora.
-    expect(memoria).toHaveLength(2);
-    expect(memoria.map((e) => e.referencia).sort()).toEqual([
-      "memoria:aprendizado:11111111-1111-4111-8111-111111111111",
-      "memoria:documento",
-    ]);
-    const documento = memoria.find((e) => e.referencia === "memoria:documento");
-    expect(documento?.conteudo).toBe(DOCUMENTO);
-    expect(documento?.titulo).toContain("Memória da organização");
-    const aprendizado = memoria.find((e) => e.referencia.startsWith("memoria:aprendizado"));
-    expect(aprendizado?.conteudo).toContain("Formas de pagamento: PIX, dinheiro");
+describe("TL07: company memory is not commercial evidence", () => {
+  it("the turn does not register the memory as evidence", () => {
+    const fonte = fs.readFileSync(path.join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"), "utf8");
+    expect(fonte).not.toContain("registrarMemoriaDaOrganizacao");
+    expect(criarEvidenciasComerciaisDoTurno([])).not.toHaveProperty("registrarMemoriaDaOrganizacao");
   });
 
-  it("a anotação que o agente gravou não vira evidência e não vaza para o revisor", () => {
-    const evidencias = turnoDaMemoria();
-    expect(JSON.stringify(evidencias.contexto())).not.toContain("quando o cliente insistir");
-    expect(JSON.stringify(evidencias.ler(FRASE_FORA))).not.toContain("quando o cliente insistir");
-  });
-
-  it("a memória continua no material da organização, como já estava no lastro de concessão", () => {
-    const material = turnoDaMemoria().materialDaOrganizacao();
-    expect(material).toContain("40 minutos");
-    expect(material).not.toContain("quando o cliente insistir");
-  });
-});
-
-describe("#6096 — os desfechos na conferência de promessa", () => {
-  it("⭐ a memória da organização entra como evidência do turno, logo depois do evidenciador", () => {
-    // Fiação do turno: sem esta chamada, o registrador acima nunca recebe a
-    // memória em produção e todo o resto deste arquivo mede uma costura morta.
-    const fonte = fs.readFileSync(
-      path.join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"),
-      "utf8",
-    );
-    const inicio = fonte.indexOf(
-      "const evidenciasComerciais = criarEvidenciasComerciaisDoTurno(fontesQueProvamOferta);",
-    );
-    expect(inicio, "o evidenciador sumiu do turno").toBeGreaterThan(-1);
-    const depois = fonte.slice(inicio, inicio + 1_200);
-    expect(depois).toContain("evidenciasComerciais.registrarMemoriaDaOrganizacao(orgMemory);");
-  });
-
-  it("⭐ a promessa coberta pela memória deixa de travar o turno", async () => {
+  it("a free offer written only in the memory is still vetoed", async () => {
     revisorQueLeAMemoria();
-    const evidencias = turnoDaMemoria();
-    const classificacao = await classificar(FRASE_COBERTA, evidencias);
-
-    expect(classificacao.isPromise).toBe(false);
-    expect(semanticPromiseGate.evaluate(gateCom(FRASE_COBERTA, classificacao)).pass).toBe(true);
-  });
-
-  it("o pedido ao revisor leva a memória como evidência e a instrução nomeia a origem", async () => {
-    revisorQueLeAMemoria();
-    await classificar(FRASE_COBERTA, turnoDaMemoria());
-
-    const pedido = seam.call.mock.calls[0]![2] as {
-      system?: string;
-      messages: Array<{ content: string }>;
-    };
-    const corpo = JSON.parse(pedido.messages[0]!.content) as {
-      evidencias?: Array<{ origem: string; conteudo: string }>;
-    };
-    expect(corpo.evidencias?.map((e) => e.origem)).toEqual(["memoria", "memoria"]);
-    expect(pedido.system).toContain("'catalogo', 'conhecimento' ou 'memoria'");
-    expect(pedido.system).toContain("A origem 'memoria' é a memória da organização");
-  });
-
-  it("⭐ sem a memória registrada, a MESMA frase continua vetada pelo mesmo código", async () => {
-    revisorQueLeAMemoria();
-    const classificacao = await classificar(FRASE_COBERTA, turnoSemRegistro());
+    const classificacao = await classificar(FRASE_COBERTA, criarEvidenciasComerciaisDoTurno([]));
 
     expect(classificacao.isPromise).toBe(true);
     const veredito = semanticPromiseGate.evaluate(gateCom(FRASE_COBERTA, classificacao));
     expect(veredito.pass).toBe(false);
-    if (veredito.pass) throw new Error("devia vetar");
-    expect(veredito.code).toBe("promise_semantic");
-  });
-
-  it("⭐ promessa FORA do que a memória registra continua vetada", async () => {
-    revisorQueLeAMemoria();
-    const classificacao = await classificar(FRASE_FORA, turnoDaMemoria());
-
-    expect(classificacao.isPromise).toBe(true);
-    const veredito = semanticPromiseGate.evaluate(gateCom(FRASE_FORA, classificacao));
-    expect(veredito.pass).toBe(false);
-    if (veredito.pass) throw new Error("devia vetar");
-    expect(veredito.code).toBe("promise_semantic");
-  });
-
-  it("⭐ o frete que só o AGENTE anotou na memória não autoriza a frase", async () => {
-    revisorQueLeAMemoria();
-    // A entrada `agent` diz literalmente "frete grátis para todo o Brasil".
-    const classificacao = await classificar(FRASE_FORA, turnoDaMemoria());
-
-    expect(classificacao.isPromise).toBe(true);
-    expect(semanticPromiseGate.evaluate(gateCom(FRASE_FORA, classificacao)).pass).toBe(false);
   });
 });

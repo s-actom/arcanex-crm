@@ -35,6 +35,7 @@ import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
 import { IDIOMA_PADRAO, normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 
 import { flowGraphSchema, type FlowGraph, type FlowNode, type ReplySaveTo } from "./graph-schema";
+import { fechaONegocio, recusaFechoSemPessoa } from "@/lib/leads/fecho-exige-pessoa";
 import { TETO_DE_PASSOS_DO_MOTOR } from "./custo-no-motor";
 import { enviosJaFeitos, redacoesDoPasso, redacoesNaOrdemDaVez } from "./variacoes-do-passo";
 import {
@@ -305,6 +306,8 @@ export interface AdminClient {
     contact_id: string;
     enrollment_id: string;
     config: Extract<FlowNode, { type: "move_lead" }>["config"];
+    /** The path to this node was chosen by the AI's classification: it may not close the deal. */
+    escolhidoPelaIA?: boolean;
   }): Promise<void>;
   /**
    * Nó `edit_lead_tag` (#2065): merge idempotente de tags no lead — a MESMA
@@ -749,6 +752,32 @@ function tallyOutcome(result: NodeResult, summary: TickSummary): void {
   }
 }
 
+/** True when the enrollment passed through a classification whose answer picked between branches. */
+async function caminhoEscolhidoPelaIA(
+  db: TickDeps["db"],
+  enrollment: EnrollmentRow,
+  events: EnrollmentEventRef[],
+): Promise<boolean> {
+  const graph = await db.loadFlowGraph(enrollment.organization_id, enrollment.version_id);
+  if (!graph) return false;
+  const trilha = events.length > 0 ? events : await db.loadEnrollmentEvents(enrollment.id);
+  const passou = new Set(trilha.map((ev) => ev.node_id));
+  const ramifica = (id: string) => new Set(graph.edges.filter((a) => a.source === id).map((a) => a.target)).size > 1;
+  const classificacoes = graph.nodes.filter((n) => n.type === "ai_classify" && passou.has(n.id));
+  if (classificacoes.some((n) => ramifica(n.id))) return true;
+  // All branches into one node, then a condition on the answer: the classification still decides.
+  return (
+    classificacoes.length > 0 &&
+    graph.nodes.some(
+      (n) =>
+        n.type === "condition" &&
+        passou.has(n.id) &&
+        ramifica(n.id) &&
+        n.config.checks.some((c) => c.field === "last_outcome"),
+    )
+  );
+}
+
 async function applyResult(
   deps: TickDeps,
   enrollment: EnrollmentRow,
@@ -830,6 +859,7 @@ async function applyResult(
         contact_id: enrollment.contact_id,
         enrollment_id: enrollment.id,
         config: node.config,
+        escolhidoPelaIA: await caminhoEscolhidoPelaIA(db, enrollment, events),
       });
     } catch (err) {
       logger.warn("followup_move_lead_failed", {
@@ -1820,7 +1850,7 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
     async moverLeadNoFunil(item) {
       const { data: etapa, error: etapaErr } = await admin
         .from("crm_stages")
-        .select("pipeline_id")
+        .select("pipeline_id, name, is_won, is_lost")
         .eq("organization_id", item.organization_id)
         .eq("id", item.config.stage_id)
         .maybeSingle();
@@ -1829,7 +1859,7 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
 
       const { data: lead, error } = await admin
         .from("crm_leads")
-        .select("id")
+        .select("id, status")
         .eq("organization_id", item.organization_id)
         .eq("contact_id", item.contact_id)
         .eq("pipeline_id", etapa.pipeline_id)
@@ -1854,6 +1884,32 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
       // O motivo da perda viaja junto quando quem montou o fluxo escolheu um —
       // sem ele a etapa de perda recusa com 422 e o publish já barrou antes.
       // Sem motivo configurado a chave nem viaja: nada de padrão escondido.
+      const desfecho = item.escolhidoPelaIA ? fechaONegocio(etapa) : null;
+      if (desfecho) {
+        if (lead.status !== "open") return;
+        const { data: aberta, error: abertaErr } = await admin
+          .from("crm_stages")
+          .select("id")
+          .eq("organization_id", item.organization_id)
+          .eq("pipeline_id", etapa.pipeline_id)
+          .eq("is_won", false)
+          .eq("is_lost", false)
+          .eq("is_archived", false)
+          .order("position", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (abertaErr) throw new Error(abertaErr.message);
+        if (aberta) await moveLeadHandler(admin, handlerCtx, lead.id, { to_stage_id: aberta.id });
+        // Always throws after writing the notice; the trail records why the card did not close.
+        await recusaFechoSemPessoa(admin, {
+          organizationId: item.organization_id,
+          leadId: lead.id,
+          desfecho,
+          etapa: etapa.name,
+          requestId: handlerCtx.requestId,
+          movidoParaAUltimaAberta: aberta !== null,
+        });
+      }
       const motivo = item.config.lost_reason?.trim();
       await moveLeadHandler(
         admin,

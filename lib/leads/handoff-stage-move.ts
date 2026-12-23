@@ -149,6 +149,11 @@ export async function moverLeadParaEtapaDeHandoff(
     is_lost?: boolean | null;
   };
 
+  // An automatic move never closes a deal: that is a person's decision.
+  if (etapaRow.is_won || etapaRow.is_lost) {
+    return { moveu: false, motivo: "sem_etapa_de_handoff" };
+  }
+
   if (leadRow.stage_id === etapaRow.id) {
     return { moveu: false, motivo: "ja_esta_la" };
   }

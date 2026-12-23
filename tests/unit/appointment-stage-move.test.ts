@@ -189,6 +189,12 @@ describe("moverLeadParaEtapaDeAgendamento", () => {
     });
   });
 
+  it("a confirmed booking moves the card even when 'agendado' is the won stage", async () => {
+    const etapa = { id: "s-ganho", name: "Agendado", is_won: true, is_lost: false };
+    const r = await mover(cenario({ etapaDestino: { data: etapa, error: null } }));
+    expect(r).toEqual({ moveu: true, motivo: "movido" });
+  });
+
   it("pending move para 'agendamento-solicitado'", async () => {
     const etapa = { id: "s-solicitado", name: "Agendamento solicitado" };
     const r = await mover(cenario({ etapaDestino: { data: etapa, error: null } }), "pending");

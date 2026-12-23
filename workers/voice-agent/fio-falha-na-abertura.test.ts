@@ -6,7 +6,7 @@
  * (`WebSocket was closed before the connection was established` sem listener)
  * nasce do comportamento da biblioteca, que um dublê não reproduz.
  * SABOTAGEM: remover o listener de `error` da ponte = exceção não tratada, e o
- * vitest reprova a rodada; remover o `handleEnd` da recusa = o caso 401 vermelho.
+ * vitest reprova a rodada; remover o `fail` da recusa = o caso 401 vermelho.
  */
 import { EventEmitter } from "node:events";
 import http from "node:http";
@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 let porta = 0;
 vi.mock("./destino-da-voz", () => ({
+  destinoProprio: () => null,
   sessaoDeVoz: () => ({ url: `ws://127.0.0.1:${porta}/realtime`, headers: {}, modelo: "m" }),
 }));
 
@@ -65,6 +66,7 @@ async function abrir(aoPedirUpgrade: (s: Duplex) => void) {
     voiceModel: "gpt-realtime",
     onTranscriptTurn: () => {},
     onCallEnded,
+    failureAudio: async () => Buffer.alloc(320, 1), // the notice, as short as it gets
     knowledgeSourceIdsPromise: Promise.resolve([]),
     searchKnowledge: async () => ({ trechos: [] }),
   });

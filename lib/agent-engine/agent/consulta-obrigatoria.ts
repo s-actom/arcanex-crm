@@ -44,6 +44,8 @@
  */
 import type pg from 'pg';
 
+import { AVISO_DO_MATERIAL, delimitarMaterial } from '@/lib/ai/knowledge/nao-confiavel';
+
 import type { Logger } from '../obs/logger';
 import type { PlanoDeConhecimentoDoTurno } from './modo-de-conhecimento';
 import { deveConsultarAntesDeResponder } from './regra-da-consulta-obrigatoria';
@@ -120,10 +122,11 @@ export function blocoDaConsultaAntesDeResponder(
   }
 
   const noBloco = resultado.results.slice(0, LIMITE_DE_TRECHOS);
-  for (const trecho of noBloco) {
+  const trechos = noBloco.map((trecho) => {
     const de = trecho.source_name?.trim() ? trecho.source_name.trim() : 'material da empresa';
-    linhas.push(`- (${de}) ${trechoDoBloco(trecho.content)}`);
-  }
+    return `- (${de}) ${trechoDoBloco(trecho.content)}`;
+  });
+  linhas.push(AVISO_DO_MATERIAL, delimitarMaterial(trechos.join('\n')));
   const fora = resultado.results.length - noBloco.length;
   if (fora > 0) {
     linhas.push(

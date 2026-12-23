@@ -465,7 +465,8 @@ export const crmCloseDemand: McpToolDefinition<typeof encerrarShape> = {
     "Encerra a demanda: move a oportunidade para o estágio terminal do funil como ganha " +
     "(outcome='won') ou perdida (outcome='lost', com reason obrigatório). É o outro lado do " +
     "acompanhamento: demanda aberta precisa de próximo passo OU de desfecho registrado. " +
-    "Idempotente — encerrar de novo devolve o estado atual sem alterar nada.",
+    "Idempotente — encerrar de novo devolve o estado atual sem alterar nada. O assistente de IA " +
+    "da casa não fecha: a chamada dele vira um pedido na Central para uma pessoa confirmar.",
   inputSchema: encerrarShape,
   category: "write",
   requiresRole: "agent",

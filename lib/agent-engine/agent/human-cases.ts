@@ -115,6 +115,32 @@ export async function hasOpenCaseForContact(
   return rows[0]?.open === true;
 }
 
+/**
+ * True when an open case covers the customer's last message: opened after it, or the message was
+ * added to the case. An older case about something else does not.
+ */
+export async function casoCobreAMensagem(
+  db: Queryable,
+  tenantId: string,
+  conversationId: string,
+): Promise<boolean> {
+  const { rows } = await db.query<{ cobre: boolean }>(
+    `select exists (
+       select 1 from agent_cases k
+        where k.organization_id = $1 and k.conversation_id = $2 and k.status = any($3::text[])
+          and greatest(k.opened_at, coalesce((
+                select max(e.created_at) from agent_case_events e
+                 where e.organization_id = k.organization_id and e.case_id = k.id
+                   and e.kind = 'lead_provided'), k.opened_at))
+              >= coalesce((select max(m.created_at) from messages m
+                            where m.organization_id = $1 and m.conversation_id = $2
+                              and m.direction = 'inbound'), '-infinity'::timestamptz)
+     ) as cobre`,
+    [tenantId, conversationId, OPEN_STATUSES],
+  );
+  return rows[0]?.cobre === true;
+}
+
 export interface CaseAwaitingLead {
   id: string;
   eventId: string;

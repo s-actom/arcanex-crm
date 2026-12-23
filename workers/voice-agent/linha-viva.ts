@@ -27,3 +27,25 @@ export function segurarLinha(socket: Pick<Socket, "write" | "destroyed" | "writa
   }, MS_DO_QUADRO);
   return () => clearInterval(timer);
 }
+
+/** Plays PCM16 at 8 kHz on a line that has no bridge, one frame every 20 ms, and hangs up. */
+export function playAndHangUp(
+  socket: Pick<Socket, "write" | "end" | "destroyed" | "writableEnded">,
+  pcm: Buffer,
+): Promise<void> {
+  return new Promise((resolve) => {
+    let at = 0;
+    const timer = setInterval(() => {
+      if (at < pcm.length && !socket.destroyed && !socket.writableEnded) {
+        const frame = Buffer.from(QUADRO_DE_SILENCIO);
+        pcm.copy(frame, 3, at, at + BYTES_DO_QUADRO);
+        socket.write(frame);
+        at += BYTES_DO_QUADRO;
+        return;
+      }
+      clearInterval(timer);
+      socket.end();
+      resolve();
+    }, MS_DO_QUADRO);
+  });
+}

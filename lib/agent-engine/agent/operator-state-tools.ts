@@ -22,7 +22,7 @@ import { isLeadInHandoff } from './human-handoff';
 import { AGENT_TOOL_DEFS } from './inbound-turn';
 import { applyLeadStateUpdateAndMirror } from './lead-state-operation';
 import { findForbiddenKey, LEAD_STAGE_TRANSITIONS, type LeadStage, type LeadStateRow } from './lead-state';
-import { etapasMapeadas, validateOperatorStateEvidence, type OperatorEvidence } from './operator-evidence';
+import { etapasMapeadas, faltaLigarEtapaAberta, validateOperatorStateEvidence, type OperatorEvidence } from './operator-evidence';
 
 export interface OperatorStateToolsInput {
   pool: pg.Pool;
@@ -216,7 +216,7 @@ export function buildOperatorStateTools(input: OperatorStateToolsInput) {
     // Só remove a movimentação de CRM quando a nativa REAL foi montada e alcança alguma etapa.
     // Fonte não conferida não diz que falta mapeamento: aí a movimentação também não volta.
     toolIds: mao.toolIds.filter((id) => id !== 'crm_move_lead_stage' || !tools.update_lead_state ||
-      (input.evidence.ok && etapasMapeadas(input.evidence.stages).length === 0)),
+      (input.evidence.ok && faltaLigarEtapaAberta(input.evidence.stages))),
   };
   return {
     tools,

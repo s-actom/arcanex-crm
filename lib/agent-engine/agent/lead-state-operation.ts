@@ -51,6 +51,13 @@ export async function applyLeadStateUpdateAndMirror(
       ...(mirror.stageName !== undefined ? { etapaDoFunil: mirror.stageName } : {}),
       idioma: options.idioma,
     });
+    // The model reads this: without it, it may tell the customer the sale is closed.
+    if (mirror.reason === 'ganho_sem_pessoa' || mirror.reason === 'perda_sem_motivo') {
+      return {
+        ...update,
+        message: `${update.message} O negócio NÃO foi fechado: só uma pessoa o fecha, e a equipe foi avisada. Não diga ao cliente que está fechado.`,
+      };
+    }
   }
   return update;
 }

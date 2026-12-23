@@ -45,7 +45,12 @@ const ETAPA = "22222222-2222-4222-8222-222222222222";
 const semConexoes = {
   from: () => ({
     select: () => ({
-      eq: () => ({ eq: async () => ({ data: [], error: null }) }),
+      // The closing-stage guard (A10) reads the stage by organization and id.
+      eq: () => ({
+        eq: () => Object.assign(Promise.resolve({ data: [], error: null }), {
+          maybeSingle: async () => ({ data: null, error: null }),
+        }),
+      }),
     }),
   }),
 };

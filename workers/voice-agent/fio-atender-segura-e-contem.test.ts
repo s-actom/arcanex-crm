@@ -27,6 +27,8 @@ import { MS_DO_QUADRO, QUADRO_DE_SILENCIO } from "./linha-viva";
 
 /** Mesmo valor de `PRAZO_DA_LEITURA_NO_BANCO_MS` em `index.ts` (#6799). */
 const PRAZO_DA_LEITURA_NO_BANCO_MS = 5_000;
+/** The customer hears the notice before the line drops: 3 s at most waiting for the phrase, and the tones. */
+const AVISO_MS = 6_000;
 
 const fakes = vi.hoisted(() => ({
   esperaDoBanco: 0,
@@ -127,7 +129,7 @@ describe("handleAudioSocketConnection segura a linha e contém a falha", () => {
       (err: unknown) => `rejeitou: ${err instanceof Error ? err.message : String(err)}`,
     );
 
-    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(100 + AVISO_MS);
     expect(await resultado).toBe("resolveu");
     expect(socket.end).toHaveBeenCalledTimes(1);
 
@@ -151,11 +153,12 @@ describe("handleAudioSocketConnection segura a linha e contém a falha", () => {
     expect(silencios(socket)).toBeGreaterThan(0); // ainda segurando a linha no prazo
 
     await vi.advanceTimersByTimeAsync(1);
-    expect(socket.end).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(
       `[audiosocket] prazo do banco ao atender uuid-1 (${PRAZO_DA_LEITURA_NO_BANCO_MS} ms) — encerrando`,
     );
     expect(fakes.updates).toBe(0); // linha não lida: não inventa update
+    await vi.advanceTimersByTimeAsync(AVISO_MS);
+    expect(socket.end).toHaveBeenCalledTimes(1);
     expect(await resultado).toBe("resolveu"); // sem exceção não tratada
 
     const aoEncerrar = silencios(socket);

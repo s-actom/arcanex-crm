@@ -101,8 +101,8 @@ export type AgentVoice = z.infer<typeof agentVoiceSchema>;
 
 // Modelos Realtime da OpenAI que falam por voz de ponta a ponta (audio in ->
 // audio out) -- não é o mesmo catálogo de AGENT_MODELS (texto, Vercel AI
-// Gateway): a ligação nunca passa por ali. Default "gpt-realtime" == o que
-// já rodava fixo via env OPENAI_REALTIME_MODEL antes deste campo existir.
+// Gateway): a ligação nunca passa por ali. Os antigos seguem
+// na lista para não trocar o que já foi gravado; a tela avisa (`modelos-com-fim.ts`).
 export const AGENT_VOICE_MODEL_OPTIONS = [
   "gpt-realtime",
   "gpt-realtime-mini",
@@ -144,7 +144,7 @@ export const agentConfigSchema = z.object({
   // Faixa aceita pela Realtime API da OpenAI é 0.25–1.5 — fora disso a
   // sessão rejeita a configuração.
   voice_speed: z.number().min(0.25).max(1.5).default(0.85),
-  voice_model: agentVoiceModelSchema.default("gpt-realtime"),
+  voice_model: agentVoiceModelSchema.default("gpt-realtime-2.1"),
   /**
    * A voz do AGENTE para a resposta falada por TTS (#4228) — `voice_id` do
    * ElevenLabs, DIFERENTE de `voice` acima, que é a da Realtime (OpenAI) do
@@ -231,7 +231,7 @@ export const AGENT_CONFIG_DEFAULTS: AgentConfig = {
   rag_similarity_threshold: 0.4,
   voice: "marin",
   voice_speed: 0.85,
-  voice_model: "gpt-realtime",
+  voice_model: "gpt-realtime-2.1",
   aceita_comandos_celular: false,
   mcp_externo_no_atendimento: false,
   agenda_na_ligacao: false,

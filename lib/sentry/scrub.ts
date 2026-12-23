@@ -120,7 +120,7 @@ const PERFIL_VEM_ANTES = new Set(["iban"]);
  *
  * Por isso a mensagem passa INTEIRA por todos os padrões, como a telemetria, e
  * só DEPOIS volta ao original a ocorrência mascarada cujo trecho original é
- * IGUAL, por inteiro, a um valor poupado — que já vai ao Jev pela pergunta de
+ * IGUAL, por inteiro (salvo pontuação e DDI), a um valor poupado — que já vai ao Jev pela pergunta de
  * qualquer jeito. Um valor que é pedaço de outro dado (o `1985` de
  * `maria.1985@gmail.com`, o `415` de `+1 (415) 555-2671`, o `5678` de um IBAN)
  * nunca volta: a máscara cobriu o dado inteiro, e o trecho dela não é igual ao
@@ -131,9 +131,31 @@ export interface OpcoesDoScrub {
   poupar?: readonly string[];
 }
 
+/** Spacing and punctuation of documents, postal codes and phones; an e-mail keeps every character. */
+function semPontuacao(v: string): string {
+  return v.includes("@") ? v.toLowerCase() : v.toLowerCase().replace(/[\s.\-()/+]/g, "");
+}
+
+/**
+ * The same value written another way ("01310 100" for "01310-100"), including a phone with and
+ * without its country code. Anything else is a different value and stays masked.
+ */
+function mesmoValor(trecho: string, valor: string): boolean {
+  const a = semPontuacao(trecho);
+  const b = semPontuacao(valor);
+  if (a === b) return true;
+  const [curto, longo, comDdi] = a.length < b.length ? [a, b, valor] : [b, a, trecho];
+  return (
+    comDdi.startsWith("+") &&
+    /^\d{9,}$/.test(curto) &&
+    longo.length - curto.length <= 3 &&
+    longo.endsWith(curto)
+  );
+}
+
 export function scrubMessage(input: string, { poupar = [] }: OpcoesDoScrub = {}): string {
-  const valores = new Set(poupar.map((v) => v.trim()).filter((v) => v !== ""));
-  if (valores.size === 0) return mascarar(input, EM_TEXTO);
+  const valores = poupar.map((v) => v.trim()).filter((v) => v !== "");
+  if (valores.length === 0) return mascarar(input, EM_TEXTO);
   const rastreado = mascarar(rastrear(input), emRastreado());
   let saida = "";
   for (let i = 0; i < rastreado.texto.length; ) {
@@ -144,7 +166,7 @@ export function scrubMessage(input: string, { poupar = [] }: OpcoesDoScrub = {})
     } else {
       while (j < rastreado.texto.length && rastreado.marca[j] === marca) j += 1;
       const original = input.slice(rastreado.de[i], rastreado.ate[i]);
-      saida += valores.has(original) ? original : rastreado.texto.slice(i, j);
+      saida += valores.some((v) => mesmoValor(original, v)) ? original : rastreado.texto.slice(i, j);
     }
     i = j;
   }

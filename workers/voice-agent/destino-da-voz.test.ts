@@ -47,11 +47,28 @@ describe("destino da voz", () => {
   });
 
   it.each([
+    [undefined, false],
+    ["", false],
+    ["false", false],
+    [" true ", true],
+    ["TRUE", true],
+  ])("serviço que não mostra as instruções só com declaração: %s", (declarado, esperado) => {
+    const env = { VOICE_REALTIME_BASE_URL: AZURE, VOICE_REALTIME_API_KEY: "x", VOICE_REALTIME_HIDES_INSTRUCTIONS: declarado };
+    expect(destinoProprio(env)!.hidesInstructions).toBe(esperado);
+  });
+
+  it("a opção desligada sem endereço próprio segue na OpenAI", () => {
+    expect(destinoProprio({ VOICE_REALTIME_HIDES_INSTRUCTIONS: "false" })).toBeNull();
+  });
+
+  it.each([
     ["sem chave", { VOICE_REALTIME_BASE_URL: AZURE }, /exige VOICE_REALTIME_API_KEY/],
     ["sem https", { VOICE_REALTIME_BASE_URL: "http://voz.local/v1", VOICE_REALTIME_API_KEY: "x" }, /https/],
     ["endereço inválido", { VOICE_REALTIME_BASE_URL: "recurso", VOICE_REALTIME_API_KEY: "x" }, /válido/],
     ["com api-version", { VOICE_REALTIME_BASE_URL: `${AZURE}?api-version=1`, VOICE_REALTIME_API_KEY: "x" }, /parâmetros/],
     ["chave sem endereço", { VOICE_REALTIME_API_KEY: "chave-azure" }, /exigem VOICE_REALTIME_BASE_URL/],
+    ["opção sem endereço", { VOICE_REALTIME_HIDES_INSTRUCTIONS: "true" }, /exigem VOICE_REALTIME_BASE_URL/],
+    ["opção que não é true nem false", { VOICE_REALTIME_BASE_URL: AZURE, VOICE_REALTIME_API_KEY: "x", VOICE_REALTIME_HIDES_INSTRUCTIONS: "sim" }, /"true" ou "false"/],
     ["modelo sem endereço", { VOICE_REALTIME_BASE_URL: " ", VOICE_REALTIME_MODEL: "voz-crm" }, /exigem VOICE_REALTIME_BASE_URL/],
   ])("recusa no boot: %s", (_caso, env, motivo) => {
     expect(() => destinoProprio(env)).toThrow(motivo);

@@ -110,6 +110,8 @@ export const MOTIVOS_DA_PASSAGEM = [
   // da própria organização: aqui o que acabou foi a janela do provedor, não o
   // dinheiro de quem opera (#3371).
   "assinatura_indisponivel",
+  // The AI failed to answer (model, exhausted attempts, refused send). Not the customer's request.
+  "falha_da_ia",
 ] as const;
 export type MotivoDaPassagem = (typeof MOTIVOS_DA_PASSAGEM)[number];
 
@@ -161,6 +163,7 @@ export const FRASE_DO_MOTIVO = {
   restricao_comercial: "A trava de valores e negociação barrou a resposta",
   assinatura_indisponivel:
     "A assinatura do ChatGPT parou de responder e não há chave de reserva — o cliente não pediu uma pessoa",
+  falha_da_ia: "A IA não conseguiu responder por uma falha — o cliente não pediu uma pessoa",
 } satisfies Record<MotivoDaPassagem, string>;
 
 /**

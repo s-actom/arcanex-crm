@@ -129,6 +129,7 @@ export const TOOLS_ATENDIMENTO = declararTools([
   },
   {
     name: "crm_create_contact",
+    capacidade: "escritas_novas_do_atendente",
     category: "write",
     // O rótulo é a promessa: cadastrar, e só isso — sem falar de conector nem
     // de token. O gate conta os 60 caracteres e reprova jargão.
@@ -255,6 +256,7 @@ export const TOOLS_ATENDIMENTO = declararTools([
   },
   {
     name: "crm_upload_conversation_media",
+    capacidade: "escritas_novas_do_atendente",
     category: "write",
     rotulo: "Guardar um arquivo na conversa",
     explicacao:

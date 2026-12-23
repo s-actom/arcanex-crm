@@ -89,6 +89,7 @@ import {
 } from '@/lib/escalacao/handoff-tecnico';
 import { TETO_DA_ESPERA_DA_DERIVACAO_MS } from '@/lib/messaging/media/derivable';
 import { citationsFromHits, searchKnowledge } from './search-knowledge';
+import { AVISO_DO_MATERIAL, delimitarMaterial } from '@/lib/ai/knowledge/nao-confiavel';
 import type { CrmEdgeConfig } from '../edge/crm/mcp-client';
 import { WahaChannelAdapter } from '../edge/channel/waha-adapter';
 import { blocoDaRespostaFalada, CAMPO_FALAR, deveFalarNesteEnvio, resolverVozDoTurno } from './voz-do-turno';
@@ -393,6 +394,7 @@ import {
 // rastro do turno moram em `./envio/`: a decisão é pura e testável sem banco, e
 // o turno só entrega o estado dele.
 import { avisarEquipePeloVeto, avisosDoVeto } from './envio/aviso-do-veto';
+import { CODIGO_DO_TETO_DE_RESPOSTAS } from './teto-de-respostas';
 // ── Recorte 3 do #636 ────────────────────────────────────────────────────────
 // O rastro encadeia turno → decisão → envio em memória (sem consulta nova);
 // quem persiste continua sendo `before_send_traces`/`agent_turn_traces`.
@@ -422,6 +424,7 @@ import { vetoReason } from '@/lib/leads/veto-activity';
 import { corposEnviadosDesdeUltimaInbound } from './memoria-envio';
 import { emitAgentActivityForContact } from '@/lib/leads/agent-activity';
 import { aplicaDestinoDaIntencao, funisDeProdutoDoRoteador } from './destino-da-intencao';
+import { nadaAResponder, TITULOS_DO_TURNO_MUDO, passarConversaPorFalha } from './passagem-por-falha';
 import {
   JAILBREAK_ESCALATION_LEVEL,
   classifyJailbreak,
@@ -1294,7 +1297,10 @@ interface ContextoDaEscoltaDaIa {
    * então não gasta um token — o que aqui não é detalhe, é o único jeito de
    * ele existir: o motivo do desvio é justamente a IA que não responde.
    */
-  avisarLead: (motivo: AvisoDeEscalacaoOpts['motivo']) => Promise<DesfechoDoAviso>;
+  avisarLead: (
+    motivo: AvisoDeEscalacaoOpts['motivo'],
+    opcoes?: { semTetoDeRespostas: boolean },
+  ) => Promise<DesfechoDoAviso>;
   log: Logger;
 }
 
@@ -2488,6 +2494,14 @@ export interface AgentTurnInput {
   tracoDoTurno?: {
     coletor: ColetorDeFerramentas;
     desfecho: DesfechoDoTurno;
+    /** Filled once the turn owes the customer a reply; read when it ends (`passagem-por-falha.ts`). */
+    resposta?: {
+      enviadas: () => number;
+      dispensada: () => boolean;
+      canalRecusou: () => boolean;
+      /** The conversation's reply limit refused the send. */
+      porLimite: () => boolean;
+    };
   };
   /** monta a abertura APÓS o ritual de leitura (inbound vs. bloco temporal do follow-up). */
   buildOpening: (ritual: {
@@ -2963,7 +2977,7 @@ export async function runAgentTurn(
       // pagar por um adapter que só o caminho de erro usa. Sem `agentActorId` de
       // propósito — quando o teto estoura antes da primeira chamada, não houve
       // agente resolvido para creditar.
-      avisarLead: (motivo) =>
+      avisarLead: (motivo, opcoes) =>
         avisarLeadLendoOContato(
           pool,
           {
@@ -2972,12 +2986,15 @@ export async function runAgentTurn(
             conversationId: input.conversationId,
             channelSessionId: input.channelSessionId,
             jobId: job.id,
+            // Without the claim the send guard refuses every notice of a live turn.
+            jobClaim: claimOfJob(job),
           },
           {
             // A FRASE muda com a causa: o teto de gasto e a assinatura caída não
             // são a mesma história, e quem está do outro lado não leu nenhuma das
             // duas. Quem escolhe é a escolta que pegou o erro.
             motivo,
+            ...opcoes,
             channel: (deps.channel ?? ((p: pg.Pool) => new WahaChannelAdapter(p, deps.crmCfg)))(
               pool,
             ),
@@ -3001,6 +3018,26 @@ export async function runAgentTurn(
         executarTurnoDoAgente(deps, job, pool, ctx, input),
       ),
     );
+    // The one place where a finished turn that reached nobody gets a person (A11).
+    const resposta = input.tracoDoTurno?.resposta;
+    if (resposta && eTurnoDeResposta(job) && resposta.enviadas() === 0 && !resposta.dispensada()) {
+      await passarConversaPorFalha(
+        pool,
+        { organizationId: job.organization_id, contactId: leadIdDoJob, conversationId: input.conversationId },
+        logDaEscolta,
+        {
+          causa: resposta.canalRecusou()
+            ? 'envio_recusado'
+            : resposta.porLimite()
+              ? 'teto_de_respostas'
+              : 'sem_resposta',
+          jobId: job.id,
+          casoCobre: job.kind === 'inbound_turn',
+          // Same sender, gates and language as every other handover of a live turn.
+          avisarNoTurno: () => escoltaDoTurno.avisarLead('outro', { semTetoDeRespostas: true }),
+        },
+      );
+    }
   } catch (e) {
     erro = e;
     // Job devolvido à fila (cap de envio, janela horária, handoff) não é falha
@@ -4664,6 +4701,9 @@ async function executarTurnoDoAgente(
   // Veto que manda PARAR (stop/LGPD): pedir a correção seria pedir ao modelo que
   // tente de novo o que a cadeia proíbe — ver `VETOS_IRREVOGAVEIS`.
   let vetoIrrevogavel = false;
+  // The reply limit stops the model, but the customer still goes to a person; other such vetoes do not.
+  let vetoPeloLimite = false;
+  let vetoQueCala = false;
   let passouParaAEquipe = false;
   // #5525 — A FALA DO MODELO QUE ANUNCIAVA A PASSAGEM E FOI VETADA POR NÃO VIR
   // ACOMPANHADA DA TOOL. O `casePromiseGate` veta a promessa que sairia sozinha
@@ -4709,13 +4749,6 @@ async function executarTurnoDoAgente(
     return [];
   });
   const evidenciasComerciais = criarEvidenciasComerciaisDoTurno(fontesQueProvamOferta);
-  // #6096 — a memória da organização entra como evidência comercial do turno: é
-  // texto que uma PESSOA da empresa escreveu, e é onde quem configura o produto
-  // põe preço, condições e diferenciais. Sem isto, agente sem material ligado (o
-  // caso de quem só tem a chave da Anthropic, sem embedding) tinha "gratuito",
-  // "incluso" e "garantia" vetados mesmo com a política escrita na memória.
-  // O filtro de autoria mora no registrador: anotação do próprio agente não prova.
-  evidenciasComerciais.registrarMemoriaDaOrganizacao(orgMemory);
   // `imagem_url` só vale para endereço que uma ferramenta de dados devolveu neste turno.
   const procedenciaDeImagens = criarProcedenciaDeImagens();
   const efeitosDoTurno = criarEfeitoDasEscrituras();
@@ -4967,6 +5000,20 @@ async function executarTurnoDoAgente(
   // Daqui em diante nada mais sai neste turno: cada nova tentativa seria outro
   // balão vermelho na conversa, com o mesmo destino.
   let falhaPermanenteNoTurno = false;
+  // The routing question is sent outside `outcomes`; a deliberate, declared silence is not a failure.
+  let roteiroEnviou = false;
+  let silencioEscolhido = false;
+  if (!preview && input.tracoDoTurno !== undefined) {
+    input.tracoDoTurno.resposta = {
+      enviadas: () =>
+        outcomes.filter((o) => o.kind === 'sent' || o.kind === 'already_sent' || o.kind === 'queued').length +
+        (roteiroEnviou ? 1 : 0),
+      dispensada: () =>
+        vetoQueCala || turnoDescartado || passouParaAEquipe || capDeEnvioAtingido() || silencioEscolhido,
+      canalRecusou: () => falhaPermanenteNoTurno,
+      porLimite: () => vetoPeloLimite,
+    };
+  }
   // Citações acumuladas por buscas de conhecimento DESTE turno — anexadas à
   // próxima outbound enviada (shape de lib/ai/citations/types, que a UI já lê).
   let pendingCitations: ReturnType<typeof citationsFromHits> = [];
@@ -5407,7 +5454,11 @@ async function executarTurnoDoAgente(
               familias: [],
             });
           }
-          if (VETOS_IRREVOGAVEIS.has(chain.code)) vetoIrrevogavel = true;
+          if (VETOS_IRREVOGAVEIS.has(chain.code)) {
+            vetoIrrevogavel = true;
+            if (chain.code === CODIGO_DO_TETO_DE_RESPOSTAS) vetoPeloLimite = true;
+            else vetoQueCala = true;
+          }
           return { ok: false, error: { code: chain.code, message: chain.message } };
         }
         const outcome = chain.outcome;
@@ -5470,7 +5521,14 @@ async function executarTurnoDoAgente(
         // busca com RAG — dois UUIDs por resultado, sem uso nenhum do lado dele
         // (nenhuma ferramenta os aceita como argumento). UUID cru na resposta ao
         // cliente foi MEDIDO nesta base; esta era uma fonte silenciosa dele.
-        return turnoProjeta(mcpToolIdsDoTurno) ? projetarRetornoDeTool(out) : out;
+        const paraOModelo = out.ok
+          ? {
+              ...out,
+              aviso_sobre_o_conteudo: AVISO_DO_MATERIAL,
+              results: out.results.map((r) => ({ ...r, content: delimitarMaterial(r.content) })),
+            }
+          : out;
+        return turnoProjeta(mcpToolIdsDoTurno) ? projetarRetornoDeTool(paraOModelo) : paraOModelo;
       },
     }),
     // #4133 (item 2): leitura do material INTEIRO pelo id, no modo
@@ -5497,7 +5555,9 @@ async function executarTurnoDoAgente(
         // habilitado do agente) fica no registrador, não aqui — e ele nunca
         // lança.
         evidenciasComerciais.registrarDocumento(out, source_id);
-        return out;
+        return out.ok
+          ? { ...out, aviso_sobre_o_conteudo: AVISO_DO_MATERIAL, conteudo: delimitarMaterial(out.conteudo) }
+          : out;
       },
     }),
     send_message: tool({
@@ -6559,7 +6619,11 @@ async function executarTurnoDoAgente(
                     : [],
               });
             }
-            if (VETOS_IRREVOGAVEIS.has(chain.code)) vetoIrrevogavel = true;
+            if (VETOS_IRREVOGAVEIS.has(chain.code)) {
+            vetoIrrevogavel = true;
+            if (chain.code === CODIGO_DO_TETO_DE_RESPOSTAS) vetoPeloLimite = true;
+            else vetoQueCala = true;
+          }
             // Erro de ENSINO pt-br (mesmo shape de get_lead_context/breaker): o
             // modelo o vê no turno seguinte. NÃO é exceção — não derruba o run.
             return { ok: false, error: { code: chain.code, message: chain.message } };
@@ -8363,6 +8427,13 @@ async function executarTurnoDoAgente(
       const tentativasAntesDaCorrecao = tentativasDeEnvio;
       const encerramentoSemResposta = criarEncerramentoSemResposta(
         () => tentativasDeEnvio - tentativasAntesDaCorrecao,
+        async () =>
+          !!preview ||
+          nadaAResponder(
+            pool,
+            { organizationId: tenantId, contactId: leadId, conversationId: input.conversationId },
+            { despedida: true },
+          ),
       );
       const ferramentasDaCorrecao = {
         ...tools,
@@ -8462,6 +8533,15 @@ async function executarTurnoDoAgente(
     // passar por ferramenta ou envio. Caso e aviso são efeitos do atendimento:
     // o claim/fronteira original precisa continuar válido. A recusa fica fora
     // dos catches best-effort, para o worker descartar o trabalho obsoleto.
+    // A "thank you" left unanswered calls nobody.
+    const soAgradecimento =
+      !preview &&
+      liveJob().kind === 'inbound_turn' &&
+      tentativasDeEnvio === 0 &&
+      (await nadaAResponder(pool, { organizationId: tenantId, contactId: leadId, conversationId: input.conversationId }));
+    silencioEscolhido =
+      soAgradecimento || (silencioDeclarado && tentativasDeEnvio === 0 && !saidaTruncada && !correcaoTruncou);
+    let tituloDoAvisoMudo: string | null = null;
     const silencioSemRazaoLegitima =
       !preview &&
       // Só turno que RESPONDE ao cliente: retomada (followup) cortada não é "cliente sem resposta".
@@ -8472,6 +8552,7 @@ async function executarTurnoDoAgente(
       !turnoDescartado &&
       !passouParaAEquipe &&
       !capDeEnvioAtingido() &&
+      !soAgradecimento &&
       // A declaração de silêncio não apaga truncamento já observado.
       (!silencioDeclarado || saidaTruncada || correcaoTruncou);
     if (silencioSemRazaoLegitima && (saidaTruncada || correcaoTruncou || correcaoTentouEnviar || tetoNaCorrecao || correcaoSemDesfecho)) {
@@ -8511,8 +8592,8 @@ async function executarTurnoDoAgente(
       // o caso sai em português, como sempre; o aviso, no idioma da organização.
       const textosDaFalha = (idioma: Idioma) => ({
         titulo: saidaTruncada
-          ? traduzir('Resposta do agente truncada — nenhuma mensagem saiu', idioma)
-          : traduzir('A correção automática da IA também falhou — nenhuma mensagem saiu', idioma),
+          ? traduzir(TITULOS_DO_TURNO_MUDO.truncada, idioma)
+          : traduzir(TITULOS_DO_TURNO_MUDO.semCorrecao, idioma),
         resumo: traduzir(
           'O cliente ficou sem resposta neste turno: a IA não entregou mensagem nenhuma e a correção automática não recuperou. Atendente precisa retomar a conversa e responder o cliente.',
           idioma,
@@ -8523,7 +8604,7 @@ async function executarTurnoDoAgente(
           correction_truncated_failed:
             traduzir('O turno terminou sem mensagem para o cliente e a correção automática da IA também veio cortada no limite de tamanho.', idioma),
           correction_send_blocked_failed:
-            traduzir('A IA tentou responder, as regras de segurança barraram a mensagem, e a resposta da correção automática também foi barrada.', idioma),
+            traduzir('A IA tentou responder, as regras de segurança barraram a mensagem, e a resposta da correção automática também foi barrada. Se a frase barrada for uma condição comercial (preço, oferta, garantia, prazo), registre-a no catálogo ou num material ligado ao agente: a memória da empresa sozinha não autoriza a IA a afirmá-la. As regras ficam em IA, Agentes.', idioma),
           correction_step_cap_failed:
             traduzir('O turno terminou sem mensagem para o cliente e a correção automática da IA gastou todas as etapas em consultas, sem chegar a responder.', idioma),
           correction_no_decision_failed:
@@ -8573,6 +8654,7 @@ async function executarTurnoDoAgente(
         // leva o MESMO texto do caso, no idioma da organização, e aponta para a
         // conversa; um aberto por conversa e causa (`kind_ref_e_titulo`).
         const aviso = textosDaFalha(idiomaDaOrg);
+        tituloDoAvisoMudo = aviso.titulo;
         try {
           await insertInboxItem(
             pool,
@@ -8658,9 +8740,22 @@ async function executarTurnoDoAgente(
               },
             });
             rastroDoEnvio.registrarCadeia(chain);
-            return chain.status !== 'vetoed' && (chain.outcome.kind === 'sent' || chain.outcome.kind === 'already_sent');
+            if (chain.status !== 'vetoed' && chain.outcome.kind === 'failed') falhaPermanenteNoTurno = true;
+            const saiu =
+              chain.status !== 'vetoed' && (chain.outcome.kind === 'sent' || chain.outcome.kind === 'already_sent');
+            roteiroEnviou ||= saiu;
+            return saiu;
           },
         },
+      );
+    }
+
+    // The script's question went out after all: "no message was sent" would be false.
+    if (roteiroEnviou && tituloDoAvisoMudo !== null) {
+      await pool.query(
+        `update agent_inbox_items set status = 'resolved', resolved_at = now()
+          where organization_id = $1 and kind = 'other' and ref_id = $2 and title = $3 and status = 'open'`,
+        [tenantId, input.conversationId, tituloDoAvisoMudo],
       );
     }
 

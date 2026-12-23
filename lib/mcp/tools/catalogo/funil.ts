@@ -125,6 +125,7 @@ export const TOOLS_FUNIL = declararTools([
   },
   {
     name: "crm_link_contact_to_lead",
+    capacidade: "escritas_novas_do_atendente",
     category: "write",
     rotulo: "Vincular outra pessoa ao negócio",
     explicacao:
