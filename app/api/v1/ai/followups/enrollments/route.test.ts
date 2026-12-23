@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   lista: vi.fn(),
 }));
 
+vi.mock("@/lib/contacts/session-sees", () => import("../../../../../../tests/unit/helpers/opcao-desligada"));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: mocks.auth }));
 vi.mock("@/lib/supabase/admin", () => ({

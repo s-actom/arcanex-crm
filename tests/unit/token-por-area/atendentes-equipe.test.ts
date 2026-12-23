@@ -38,6 +38,7 @@ import {
   rpcsForaDaOrganizacao,
 } from "@/tests/unit/helpers/cliente-admin-falso";
 
+vi.mock("@/lib/contacts/session-sees", () => import("../helpers/opcao-desligada"));
 vi.mock("@/lib/auth/require-role", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/auth/require-role")>()),
   requireRole: vi.fn(),

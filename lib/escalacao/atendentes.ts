@@ -64,7 +64,7 @@ export async function carregarRosterDeAtendimento(
   organizationId: string,
   agora: Date,
   /** Who reads the conversations for the load; a restricted seller's session counts only what it sees. */
-  conversas: SupabaseClient = admin,
+  leitorDeConversas: SupabaseClient = admin,
 ): Promise<AtendenteDoRoster[]> {
   // O teto do PostgREST também alcança o roster do roteador. Paginar só a tela
   // faria o operador acreditar que a lista é completa enquanto a IA ignora
@@ -130,7 +130,7 @@ export async function carregarRosterDeAtendimento(
           .range(de, ate),
       ),
       lerFatias<{ assigned_to_user_id: string | null }>((de, ate) =>
-        conversas
+        leitorDeConversas
           .from("conversations")
           .select("id, assigned_to_user_id")
           .eq("organization_id", organizationId)
