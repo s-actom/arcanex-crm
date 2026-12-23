@@ -6350,5 +6350,6 @@
   "{intervalo} de {total}": "第 {intervalo} 个，共 {total} 个",
   "Selecionar os {total} contatos à vista": "选择屏幕上的 {total} 位联系人",
   "Selecionar o 1 contato à vista": "选择屏幕上的 1 位联系人",
+  "A espera pelo limite diário não pôde ser gravada.": "无法保存因每日上限而产生的等待。",
   "O teste manda uma mensagem de verdade por esse número. Salve antes de testar.": "测试会用该号码发送一条真实消息。请先保存再测试。"
 }

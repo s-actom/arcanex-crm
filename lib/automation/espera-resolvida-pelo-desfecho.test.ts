@@ -651,28 +651,70 @@ describe("a held send whose wait cannot be saved", () => {
     },
   });
 
-  it("does not run the immediate actions again", async () => {
-    const world = mundo([regra({ actions: [{ type: ACAO_SEM_ESPERA, config: {} }, { type: CAPPED, config: {} }] })]);
+  const held = () => regra({ actions: [{ type: ACAO_SEM_ESPERA, config: {} }, { type: CAPPED, config: {} }] });
+  /** Fails the writes named by `fails` on the run rows, and keeps what goes to the Central. */
+  function broken(world: ReturnType<typeof mundo>, fails: (op: "insert" | "update", nth: number) => boolean) {
+    const notices: Array<Record<string, unknown>> = [];
+    const count = { insert: 0, update: 0 };
     const from = (world.cliente as unknown as { from: (t: string) => Record<string, unknown> }).from;
     const client = {
       from: (table: string) => {
         const q = from(table);
-        const insert = q.insert as (l: Record<string, unknown>) => unknown;
-        q.insert = (line: Record<string, unknown>) =>
-          table === "automation_rule_runs" && line.status === "adiado"
-            ? Promise.resolve({ data: null, error: { message: "disk full" } })
-            : insert(line);
+        for (const op of ["insert", "update"] as const) {
+          const real = q[op] as (l: Record<string, unknown>) => unknown;
+          q[op] = (line: Record<string, unknown>) => {
+            if (table === "agent_inbox_items" && op === "insert") notices.push(line);
+            if (table !== "automation_rule_runs" || !fails(op, ++count[op])) return real(line);
+            const refusal: unknown = new Proxy({}, {
+              get: (_t, k) => k === "then"
+                ? (ok: (v: unknown) => unknown) => ok({ data: null, error: { message: "disk full" } })
+                : () => refusal,
+            });
+            return refusal;
+          };
+        }
         return q;
       },
     } as unknown as SupabaseClient;
+    return { client, notices };
+  }
 
-    const first = await runAutomationForEvent(client, evento());
-    // What the dispatcher does with a "retry": the event comes back.
-    if (first.status === "retry") await runAutomationForEvent(client, evento());
+  it("every write failing: nothing runs and the event comes back", async () => {
+    const world = mundo([held()]);
+    const { client } = broken(world, () => true);
+    expect((await runAutomationForEvent(client, evento())).status).toBe("retry");
+    expect((await runAutomationForEvent(client, evento())).status).toBe("retry");
+    expect(execucoes).toBe(0);
+  });
 
+  it("the wait failing once: nothing is done first, then each action runs once", async () => {
+    const world = mundo([held()]);
+    const { client } = broken(world, (op, nth) => op === "insert" && nth === 1);
+    expect((await runAutomationForEvent(client, evento())).status).toBe("retry");
+    expect(execucoes).toBe(0);
+    await runAutomationForEvent(client, evento());
+    await runAutomationForEvent(client, evento());
     expect(execucoes).toBe(1);
-    expect(world.tabelas.automation_rule_runs).toMatchObject([
-      { status: "partial", actions_result: [{ type: ACAO_SEM_ESPERA }, { type: CAPPED, status: "skipped" }] },
-    ]);
+    expect(world.tabelas.automation_rule_runs).toMatchObject([{ status: "adiado" }]);
+  });
+
+  it("the wait exists and only its renewal fails: the rule is not closed", async () => {
+    const world = mundo([held()]);
+    let down = false;
+    const { client } = broken(world, (op) => down && op === "update");
+    await runAutomationForEvent(client, evento());
+    down = true;
+    expect((await runAutomationForEvent(client, evento())).status).toBe("retry");
+    expect(execucoes).toBe(1);
+    expect(world.tabelas.automation_rule_runs).toMatchObject([{ status: "adiado" }]);
+  });
+
+  it("what ran cannot be noted: no repeat, the wait stays and the Central says so", async () => {
+    const world = mundo([held()]);
+    const { client, notices } = broken(world, (op) => op === "update");
+    expect((await runAutomationForEvent(client, evento())).status).toBe("ok");
+    expect(execucoes).toBe(1);
+    expect(world.tabelas.automation_rule_runs).toMatchObject([{ status: "adiado" }]);
+    expect(notices).toMatchObject([{ kind: "message_send_stuck" }]);
   });
 });

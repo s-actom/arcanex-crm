@@ -11854,5 +11854,6 @@
   "Ligar o mapa envia o seu endereço IP e a zona procurada ao OpenStreetMap.": "Haritayı açmak IP adresinizi ve aradığınız bölgeyi OpenStreetMap'e gönderir.",
   "{intervalo} de {total}": "{total} içinden {intervalo}",
   "Selecionar os {total} contatos à vista": "Ekrandaki {total} kişiyi seç",
-  "Selecionar o 1 contato à vista": "Ekrandaki 1 kişiyi seç"
+  "Selecionar o 1 contato à vista": "Ekrandaki 1 kişiyi seç",
+  "A espera pelo limite diário não pôde ser gravada.": "Günlük sınır için bekleme kaydedilemedi."
 }
