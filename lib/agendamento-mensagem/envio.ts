@@ -12,7 +12,9 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
-import { registrarEnvioNoLedger } from "@/lib/agent-engine/pacing/ledger-supabase";
+import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
+import { fecharVaga } from "@/lib/automation/vaga-do-teto";
+import { temDuvidaDeSaidaAberta } from "@/lib/opt-out/revisao";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
 import { beginServiceAtOrigin } from "@/lib/atendimento/origem";
@@ -59,7 +61,14 @@ export type DesfechoDoEnvio =
   /** Org suspensa, redigida ou arquivada no meio do envio: nada é gravado; o envio espera. */
   | { desfecho: "org_parada" }
   /** The number used its daily cap: nothing sent, the message waits. */
-  | { desfecho: "teto_diario" };
+  | { desfecho: "teto_diario" }
+  /** A possible opt-out is open: the message waits for a person to decide. */
+  | { desfecho: "duvida_aberta" }
+  /** A message that was held goes out when the sending window opens, not at midnight. */
+  | { desfecho: "fora_da_janela" };
+
+/** Past this delay the message was held by something, and no longer goes at any hour. */
+const ATRASO_DE_QUEM_FICOU_RETIDA_MS = 15 * 60 * 1000;
 
 /**
  * Quem agendou ainda é da equipe, com papel de atendente ou acima? Conferido na
@@ -83,8 +92,18 @@ export async function autorAindaTemAcesso(admin: SupabaseClient, ag: Agendamento
 }
 
 export async function encaminharAgendamento(admin: SupabaseClient, ag: AgendamentoParaEnvio): Promise<DesfechoDoEnvio> {
+  let vaga: Awaited<ReturnType<typeof checkDailyLimit>> | null = null;
   try {
-    if (!(await checkDailyLimit(admin, ag.organization_id, ag.channel_session_id)).allowed) {
+    // Unreadable state counts as open: the message stays in the queue.
+    const emDuvida = await temDuvidaDeSaidaAberta(admin, ag.organization_id, ag.contact_id).catch(() => true);
+    if (emDuvida) return { desfecho: "duvida_aberta" };
+    // The hour chosen by whoever scheduled holds on time; a held message respects the window.
+    const retida = ag.scheduled_at && Date.now() - Date.parse(ag.scheduled_at) > ATRASO_DE_QUEM_FICOU_RETIDA_MS;
+    if (retida && (await adiarAteAJanelaAbrir(admin, ag.organization_id, ag.channel_session_id))) {
+      return { desfecho: "fora_da_janela" };
+    }
+    vaga = await checkDailyLimit(admin, ag.organization_id, ag.channel_session_id, { reservar: true });
+    if (!vaga.allowed) {
       return { desfecho: "teto_diario" };
     }
     const boundary = await beginServiceAtOrigin(admin, ag.organization_id, ag.contact_id, ag.channel_session_id);
@@ -130,10 +149,12 @@ export async function encaminharAgendamento(admin: SupabaseClient, ag: Agendamen
       metadata: { source: "scheduled_message", scheduled_message_id: ag.id, idempotency_key: chave },
     };
     const message = await sendMessageHandler(admin, ctx, input);
+    await fecharVaga(admin, ag.organization_id, ag.channel_session_id, vaga, message.status !== "failed");
+    vaga = null;
     if (message.status === "failed") return { desfecho: "falhou", motivo: "envio_recusado" };
-    await registrarEnvioNoLedger(admin, ag.organization_id, ag.channel_session_id);
     return { desfecho: "encaminhada", message_id: message.id };
   } catch (err) {
+    if (vaga?.reservaId) await fecharVaga(admin, ag.organization_id, ag.channel_session_id, vaga, false);
     if (err instanceof OrgNaoOperanteError) return { desfecho: "org_parada" };
     // Só o CÓDIGO: a mensagem de erro pode citar o contato, e a linha fica legível na tela.
     return { desfecho: "falhou", motivo: err instanceof ApiError ? err.code : "erro_no_envio" };

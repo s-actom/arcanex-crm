@@ -282,8 +282,9 @@ async function handle(req: NextRequest): Promise<Response> {
             await soltar(ag.id);
             continue;
           }
-          // Daily cap used: back to the queue (the team already has the notice).
-          if (desfecho.desfecho === "teto_diario") {
+          // Held (daily cap, open opt-out doubt, window closed): back to the queue. The team
+          // already has the notice of the cap or of the doubt.
+          if (desfecho.desfecho !== "encaminhada" && desfecho.desfecho !== "falhou") {
             await soltar(ag.id);
             resumo.esperando++;
             continue;
