@@ -1,6 +1,7 @@
 import { escritaComMarca, marcaDoAssistido } from "@/lib/automation/parada-no-assistido";
 import { guardServiceEffect } from "@/lib/atendimento/fronteira-server";
 import { observeServiceOrigin } from "@/lib/atendimento/origem";
+import { emitirDepoisDeAutorizado } from "@/lib/events/emitir-depois-de-autorizado";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { armarProximaRevisaoNoCard } from "@/lib/revisao-por-km/no-card";
 import { logger } from "@/lib/logger";
@@ -1546,18 +1547,16 @@ export async function updateLeadHandler(
   // `lead.updated` é gatilho de automação, e clicar Salvar sem mexer em nada
   // dispararia toda regra "quando um negócio for alterado" sem condição.
   if (fields.length > 0) {
-    await supabase
-      .rpc("emit_event", {
-        p_event_type: "lead.updated",
-        p_entity_kind: "crm_lead",
-        p_entity_id: leadId,
-        p_payload: { fields },
-        p_metadata: { request_id: ctx.requestId, ...a.metadataActor },
-        p_organization_id: existing.organization_id,
-      })
-      .then(({ error }) => {
-        if (error) console.error("[lead.update] emit_event failed", error.message);
-      });
+    await emitirDepoisDeAutorizado(supabase, {
+      p_event_type: "lead.updated",
+      p_entity_kind: "crm_lead",
+      p_entity_id: leadId,
+      p_payload: { fields },
+      p_metadata: { request_id: ctx.requestId, ...a.metadataActor },
+      p_organization_id: existing.organization_id,
+    }).then(({ error }) => {
+      if (error) console.error("[lead.update] emit_event failed", error.message);
+    });
   }
 
   if (etiquetas !== undefined) {

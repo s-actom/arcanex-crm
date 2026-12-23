@@ -51,8 +51,19 @@ vi.mock("@/lib/logger", () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
+const servidor = vi.hoisted(() => ({ emitidos: [] as Record<string, unknown>[] }));
+vi.mock("@/lib/supabase/admin", async (original) => ({
+  ...(await original<typeof import("@/lib/supabase/admin")>()),
+  createAdminClient: () => ({
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      if (fn === "emit_event") servidor.emitidos.push(args);
+      return { data: null, error: null };
+    },
+  }),
+}));
+
 const { horariosLivresDaOrg } = await import("@/lib/agenda/consulta");
-const { marcarAgendamentoHandler, alterarAgendamentoHandler } = await import(
+const { marcarAgendamentoHandler, alterarAgendamentoHandler, cancelarAgendamentoHandler } = await import(
   "@/app/api/v1/agenda/agendamentos/_handler"
 );
 
@@ -327,5 +338,23 @@ describe("o aviso de compromisso (#1612)", () => {
     // O horário continua no corpo: é o comparecimento DE um horário, não de
     // uma linha qualquer.
     expect(payload.inicio).toBe(HORARIO);
+  });
+});
+
+describe("the session no longer sees what the notice is about", () => {
+  it("a cancellation on a colleague's contact is emitted again by the server", async () => {
+    servidor.emitidos.length = 0;
+    const sessao = cliente();
+    const rpc = sessao.rpc.bind(sessao);
+    sessao.rpc = (async (fn: string, args: Linha) =>
+      fn === "emit_event"
+        ? { data: null, error: { code: "42501", message: "entity_not_visible" } }
+        : rpc(fn, args)) as unknown as SupabaseClient["rpc"];
+
+    await cancelarAgendamentoHandler(sessao, ctx, { id: AGENDAMENTO, reason: "x" });
+
+    expect(
+      servidor.emitidos.filter((l) => l.p_entity_kind === ENTIDADE_DO_AGENDAMENTO),
+    ).toMatchObject([{ p_event_type: "appointment.cancelled", p_organization_id: ORG }]);
   });
 });
