@@ -4,6 +4,9 @@ import { NextRequest } from "next/server";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { PATCH as patchNotice } from "@/app/api/v1/ai/inbox/[id]/route";
+import { POST as resolveAll } from "@/app/api/v1/ai/inbox/resolve-all/route";
+import { GET as listNotices } from "@/app/api/v1/ai/inbox/route";
 import { moveLeadHandler } from "@/app/api/v1/leads/_handler";
 import { POST as capture } from "@/app/api/v1/webhooks/in/[token]/route";
 import { carregarFatosDoCrmDoContato } from "@/lib/agent-engine/agent/fatos-do-crm-do-contato";
@@ -19,7 +22,10 @@ import { arquivarEtapa, type DepsDeEtapa } from "@/lib/leads/stage-operations";
 import { pgComoSupabase } from "../pg-como-supabase";
 import { lastLine, sql } from "./gov-helpers";
 
-const h = vi.hoisted(() => ({ db: null as unknown, audits: [] as Array<Record<string, unknown>> }));
+const h = vi.hoisted(() => ({ db: null as unknown, session: null as unknown, audits: [] as Array<Record<string, unknown>> }));
+vi.mock("@/lib/auth/require-role", () => ({ requireRole: async () => h.session }));
+vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => h.db }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.db }));
 vi.mock("@/lib/audit", () => ({
   isServiceRoleConfigured: () => false,
@@ -66,10 +72,10 @@ function order(n: number, contactId: string, slug = "enviado"): string {
 const dealsOf = (contactId: string) =>
   Number(one(`select count(*) from public.crm_leads where organization_id='${ORG}' and contact_id='${contactId}';`));
 const ruleCtx: HandlerCtx = { organization_id: ORG, actor: { type: "webhook_source", id: RULE }, requestId: `rule:${RULE}` };
-const runRule = (context: Record<string, unknown>, slug: string) =>
+const runRule = (context: Record<string, unknown>, slug: string, event = "lead.tag_added", config: object = {}) =>
   getAction("create_or_move_lead")!.execute(
-    { admin: db, organizationId: ORG, ruleId: RULE, event: { event_type: "lead.tag_added", entity_id: null }, context } as never,
-    { pipeline_id: pipeline(), stage_id: stage(slug) },
+    { admin: db, organizationId: ORG, ruleId: RULE, event: { event_type: event, entity_id: null }, context } as never,
+    { pipeline_id: pipeline(), stage_id: stage(slug), ...config },
   );
 
 beforeAll(() => {
@@ -98,6 +104,19 @@ describe("automations and a won order (T1, T10)", () => {
     const result = await runRule({ lead: row }, "carrinho_abandonado");
     expect(result.status).toBe("failed");
     expect(slugOf(lead)).toBe("enviado|won");
+  });
+
+  it("a rule records the loss of a won sale, unless only time passed (U2)", async () => {
+    const lead = order(4, contact(104));
+    const row = () => JSON.parse(one(`select row_to_json(l) from public.crm_leads l where id='${lead}';`)) as object;
+    for (const timer of ["lead.stage_stale", "lead.silent_for", "lead.date_field_due"]) {
+      const refused = await runRule({ lead: row() }, "cancelado", timer, { lost_reason: "other" });
+      expect(refused).toMatchObject({ status: "failed", error: "state_conflict" });
+    }
+    expect(slugOf(lead)).toBe("enviado|won");
+    const done = await runRule({ lead: row() }, "cancelado", "lead.tag_added", { lost_reason: "other" });
+    expect(done.detail).toEqual({ moved: lead, reason: "venda_passou_a_perdida" });
+    expect(slugOf(lead)).toBe("cancelado|lost");
   });
 
   it("a contact rule to an after-sales column advances the order, to an open one starts a new deal", async () => {
@@ -161,6 +180,14 @@ describe("a second purchase through the capture (route.ts)", () => {
     const sent = await send({ name: "Sofa", phone: "+5511988880203", external_id: "order-203", stage: "Claims" });
     expect(sent.body.data?.lead_id).toBe(lead);
     expect([slugOf(lead), dealsOf(who)]).toEqual(["enviado|won", 1]);
+  });
+
+  it("a resend asking for a later after-sales column advances the won order", async () => {
+    const { who, lead } = buyer(206, "+5511988880206");
+    sql(`update public.webhook_sources set update_existing_lead_on_capture=true where id='${SOURCE}';`);
+    const sent = await send({ name: "Desk", phone: "+5511988880206", external_id: "order-206", stage: "Delivered" });
+    expect(sent.body.data?.lead_id).toBe(lead);
+    expect([slugOf(lead), dealsOf(who)]).toEqual(["entregue|won", 1]);
   });
 
   it("a Hotmart event that only updates still finds the card", async () => {
@@ -260,12 +287,15 @@ describe("archiving a column in parts (T4, T7)", () => {
 
   it("says how many went and how many are left when a later part fails (T7)", async () => {
     const column = stage("aguardando_pagamento");
+    // What is really still in the column, not the count taken before the first part.
+    const left = Number(one(`select count(*) from public.crm_leads where stage_id='${column}';`));
+    expect(left).toBeGreaterThan(1);
     const part = { data: { moved: [{ id: id(402), contact_id: null, to: column }], done: false }, error: null };
     const failing = stubbed((call) => (call < 2 ? part : { data: null, error: { message: "boom" } }));
     h.audits.length = 0;
     await expect(
       arquivarEtapa(deps(failing), { pipelineId: pipeline(), stageId: column, destinoId: stage("em_separacao") }),
-    ).rejects.toMatchObject({ details: { movidos: 1 }, message: expect.stringMatching(/Foram movidos 1 negócios e faltam \d+/) });
+    ).rejects.toMatchObject({ details: { movidos: 1, faltam: left }, message: expect.stringContaining(`faltam ${left}.`) });
     expect(h.audits.length).toBe(1);
 
     const gone = stubbed((call) => (call < 2 ? part : { data: null, error: { message: "destination_required" } }));
@@ -315,8 +345,15 @@ describe("a restored sale whose value differs (T3, T5, T6)", () => {
     );
     expect(one(`select count(*)||'|'||min(title)||'|'||min(body)||'|'||min(ref_kind)||'|'||min(status)
                   from public.agent_inbox_items where organization_id='${org}';`)).toBe(
-      "1|Restored sales: check the value|Sofa: Won at 1400.00 (currency not recorded); Current value no value|money_repair|open",
+      "1|Restored sales: check the value|The value of these sales differs from the value they were won at. Open each one: its history shows both.|money_repair|open",
     );
+    const cited = () => one(`select negocios::text from public.agent_inbox_items where organization_id='${org}';`);
+    expect(JSON.parse(cited())).toEqual([{ id: lead }]);
+    // A notice an earlier build wrote with the title is rewritten by the next run.
+    sql(`update public.agent_inbox_items set body='Sofa: Won at 1400.00', negocios='[]' where organization_id='${org}';`);
+    sql(migration);
+    expect(one(`select body from public.agent_inbox_items where organization_id='${org}';`)).not.toContain("Sofa");
+    expect(JSON.parse(cited())).toEqual([{ id: lead }]);
   });
 
   it("only who administers the company reads that notice", () => {
@@ -329,5 +366,38 @@ describe("a restored sale whose value differs (T3, T5, T6)", () => {
                   select count(*) from public.agent_inbox_items where organization_id='${org}';`);
     };
     expect([seen("agent", 1), seen("admin", 2)]).toEqual(["0", "1"]);
+  });
+
+  // The routes read with the service key: the policy above does not protect them.
+  it("an attendant cannot see, reopen or close it through the Central; who administers can (U1)", async () => {
+    const notice = one(`select id from public.agent_inbox_items where organization_id='${org}';`);
+    const status = () => one(`select status from public.agent_inbox_items where id='${notice}';`);
+    const as = (role: "agent" | "admin") => {
+      h.session = { ok: true, org: { orgId: org, role }, // The users the policy test above created.
+        user: { id: `eeee9855-0000-4000-8000-00000000300${role === "agent" ? 1 : 2}`, idioma: "en", is_platform_admin: false } };
+    };
+    const listed = async () => {
+      const res = await listNotices(new NextRequest("http://localhost/api/v1/ai/inbox"));
+      const body = (await res.json()) as { data: { items: Array<{ id: string }>; open_count: number } };
+      expect(res.status, JSON.stringify(body)).toBe(200);
+      return body;
+    };
+    const patch = (next: string) =>
+      patchNotice(
+        new NextRequest(`http://localhost/api/v1/ai/inbox/${notice}`, { method: "PATCH", body: JSON.stringify({ status: next }) }),
+        { params: Promise.resolve({ id: notice }) },
+      );
+
+    as("agent");
+    expect((await listed()).data).toMatchObject({ items: [], open_count: 0 });
+    expect([(await patch("open")).status, (await patch("resolved")).status]).toEqual([404, 404]);
+    expect((await (await resolveAll()).json()).data).toEqual({ resolved_count: 0 });
+    expect(status()).toBe("open");
+
+    as("admin");
+    const seen = (await listed()).data;
+    expect([seen.open_count, seen.items.map((i) => i.id)]).toEqual([1, [notice]]);
+    expect((await patch("resolved")).status).toBe(200);
+    expect(status()).toBe("resolved");
   });
 });

@@ -122,6 +122,13 @@ describe("garantirNegocioDaReserva", () => {
     ]);
   });
 
+  it("a cancelled booking takes its won deal out of the sale", async () => {
+    const card = { id: "lead-1", organization_id: ORG, pipeline_id: FUNIL, stage_id: ETAPA_CONFIRMADA, status: "won" };
+    const db = bancoFalso([card], []);
+    await garantirNegocioDaReserva(db as unknown as SupabaseClient, ctx, propriedade, reserva({ lead_id: "lead-1", status: "cancelada" }));
+    expect(handlers.moveLeadHandler.mock.calls[0]![3]).toMatchObject({ to_stage_id: ETAPA_PERDA, fatoExterno: true });
+  });
+
   it("segunda chamada com a mesma etapa não move", async () => {
     const leads = [{ id: "lead-1", organization_id: ORG, stage_id: ETAPA_CONFIRMADA, pipeline_id: FUNIL }];
     const db = bancoFalso(leads, []);

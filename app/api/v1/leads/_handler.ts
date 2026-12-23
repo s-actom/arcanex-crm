@@ -1658,6 +1658,8 @@ export interface MoveLeadAdminInput {
   won_reason?: string | null;
   /** The move records a fact of the system of origin (a cancelled booking), not a rule. */
   fatoExterno?: boolean;
+  /** A rule moving to a loss column, on a trigger that is not the passing of time. */
+  anulaVendaPorRegra?: boolean;
 }
 
 export async function moveLeadHandler(
@@ -1748,6 +1750,8 @@ export async function moveLeadHandler(
   if (
     ctx.actor.type === "webhook_source" &&
     !input.fatoExterno &&
+    // A rule may record the loss (with its reason) of a won sale, unless only time passed.
+    !(input.anulaVendaPorRegra && stage.is_lost && input.lost_reason) &&
     (lead as { status?: string }).status === "won" &&
     !stage.is_won &&
     stage.keeps_won !== true

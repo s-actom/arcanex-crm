@@ -18022,5 +18022,8 @@
   "Ligar o mapa envia o seu endereço IP e a zona procurada ao OpenStreetMap.": "Activer la carte envoie votre adresse IP et la zone recherchée à OpenStreetMap.",
   "{intervalo} de {total}": "{intervalo} sur {total}",
   "Selecionar os {total} contatos à vista": "Sélectionner les {total} contacts à l’écran",
-  "Selecionar o 1 contato à vista": "Sélectionner le contact à l’écran"
+  "Selecionar o 1 contato à vista": "Sélectionner le contact à l’écran",
+  "A automação não moveu o negócio: o estado em que ele está não permite esta mudança. Uma venda ganha só sai por uma etapa de perda com motivo, e nunca por uma regra de prazo. Nada mudou.": "L’automatisation n’a pas déplacé l’affaire : son état actuel ne permet pas ce changement. Une vente gagnée ne sort que par une étape de perte avec motif, et jamais par une règle de délai. Rien n’a changé.",
+  "A venda estava ganha e passou a perdida, com o motivo escolhido na automação: saiu da receita.": "La vente était gagnée et est passée à perdue, avec le motif choisi dans l’automatisation : elle est sortie du chiffre d’affaires.",
+  "Abrir funis": "Ouvrir les entonnoirs"
 }
