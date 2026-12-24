@@ -38,6 +38,7 @@ case "$1" in
   start) shift; poe "$@"; exit 0 ;;
 esac
 case " $* " in
+  *"/*tabelas-nossas*/"*) echo 200 ;;
   *"pg_tables"*) echo 0 ;;
   *sonda_restrita*|*abrir_porta*|*"/*nao-declarado*/"*|*"/*cifrados-pela-app*/"*) ;;
   *"/*id-do-banco*/"*) printf '%s\n' "${BANCO_ID-111/postgres}" ;;
@@ -223,6 +224,7 @@ check 'tudo segue desligado até os arquivos entrarem' igual "$(no_ar)" "$SO_O_B
 check 'a marca guarda o que falta e o que religar' contem "$MARCA" 'etapa=ficheiros'
 rodar
 check 'repetir o comando conclui e religa tudo' igual "$RC $(no_ar)" "0 $TUDO"
+check 'e não carrega o banco outra vez' contem "$WORK/saida" 'O banco já está no lugar'
 check 'e tira a marca' test ! -e "$MARCA"
 check 'e não fala do painel da nuvem' nao_contem "$WORK/saida" 'Data API'
 

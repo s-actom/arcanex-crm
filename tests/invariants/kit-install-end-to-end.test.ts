@@ -2,7 +2,7 @@
  * The whole install.sh --yes over an empty database and over one that already has data, cut in the
  * middle of the database step. See tests/helpers/kit-bench.ts for what is real.
  */
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -54,8 +54,12 @@ afterAll(() => {
 describe("the whole install.sh", () => {
   it("an empty database: the schema goes in, the first account is created and everything starts", async () => {
     ready(EMPTY, { app: "exited", worker: "exited", scheduler: "exited", caddy: "exited", waha: "exited" });
+    // A restore that once stopped halfway in this database, which is empty now: over with it.
+    const mark = join(kit.repo, ".arcanex-em-curso-api");
+    writeFileSync(mark, "quem=repor\netapa=carga\nendereco=x/y\nservicos=app\napi=\n");
     const run = await install();
     expect(run.status, run.out).toBe(0);
+    expect(existsSync(mark)).toBe(false);
     expect(kit.running()).toEqual(ALL);
     expect(JSON.parse(kit.account())).toMatchObject({ email: "owner@example.com", password: " eight or more " });
     expect(kit.record()).toBe("");

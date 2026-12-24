@@ -317,6 +317,11 @@ if acesso_pendente; then
     avisar_sistema_desligado
     refuse "$(t "Este banco está incompleto: não ligo o CRM nele. Não mexi em nada.")"
   fi
+  [ -z "$DESTE_BANCO" ] || case "$(tabelas_nossas)|$REG_ETAPA" in
+    0\|*) avisar_sistema_desligado
+      refuse "$(t "Este banco está vazio: o que a cópia trouxe já não está nele. Para repor, rode:  {1}" "bash selfhost-kit/restore.sh <arquivo-db-*.sql.gz>")" ;;
+    \|ficheiros) refuse "$(t "O banco não respondeu. Não mexi nele.")" ;;
+  esac
   TARGET_TAG="$INSTALADA"; ORIGEM="$INSTALADA"; SERVICOS="$(ler_registo servicos)"; RESTAURO=1; ASSUMIU=1
   medir_o_que_para
   pausar_o_que_fala_com_o_banco

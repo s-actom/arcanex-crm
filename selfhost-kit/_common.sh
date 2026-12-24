@@ -1357,7 +1357,13 @@ transacoes_esquecidas() {
 # the API belongs to ONE database, so it comes back when that is the one that checked out.
 # If the CRM goes on with another database, `-api` keeps the API of the first one off.
 acesso_pendente() { [ "$(ler_registo quem)" = repor ]; }
-endereco_do_banco() { url_do_schema | sed -E 's#^[^:/]+://(.*@)?##; s#[?].*$##'; }
+# [<tenant>@]<server>:<port>/<database>. Behind a pooler every project of a region has the same
+# server, port and database, and only the end of the account (`postgres.<project>`) tells them apart.
+endereco_do_banco() { url_do_schema | sed -E 's#^[^:/]+://##; s#^[^.:@/]*[.]?([^:@/]*)(:.*)?@#\1@#; s#^@##; s#[?].*$##'; }
+projeto_na_nuvem() {  # <address> → the Supabase project, by the pooler or by the direct connection
+  tr '[:upper:]' '[:lower:]' <<<"$1" | sed -nE 's#^([^@]*@)?db[.]([a-z0-9]+)[.]supabase[.][a-z]+([:/].*)?$#\2#p
+    s#^([a-z0-9]+)@[^:/]*[.]pooler[.]supabase[.][a-z]+([:/].*)?$#\1#p'
+}
 # A conta, o endereço e a porta mudam (pooler, conexão direta) e o banco é o mesmo.
 identidade_do_banco() {
   pg_container -e PGCONNECT_TIMEOUT=10 postgres:17-alpine psql "$(url_do_schema)" -tA -c "/*id-do-banco*/
@@ -1367,11 +1373,24 @@ identidade_do_banco() {
 arquivo_da_api_parada() { printf '%s-api' "$(arquivo_em_curso)"; }
 api_parada() { [ -f "$(arquivo_da_api_parada)" ]; }
 api_presa() { [ -n "$(ler_registo api "$(arquivo_da_api_parada)")" ]; }   # with pieces of this server
-marca_deste_banco() {  # <record> — is it about the database the .env points at now?
-  local id
-  [ "$(ler_registo endereco "$1")" = "$(endereco_do_banco)" ] && return 0
-  id="$(ler_registo identidade "$1")"
-  [ -n "$id" ] && [ "$id" = "$(identidade_do_banco)" ]
+# Is the record about the database the .env points at now? 0 yes, 1 no, 2 only the database
+# could say, and it does not answer. In the cloud the project decides by itself: two projects
+# may have come from the same image, with the same identity of Postgres.
+marca_deste_banco() {  # <record>
+  local dela daqui projeto outro
+  dela="$(ler_registo endereco "$1")"; daqui="$(endereco_do_banco)"
+  projeto="$(projeto_na_nuvem "$dela")"; outro="$(projeto_na_nuvem "$daqui")"
+  if [ -n "$projeto" ] && [ -n "$outro" ]; then [ "$projeto" = "$outro" ]; return; fi
+  [ "$dela" != "$daqui" ] || return 0
+  dela="$(ler_registo identidade "$1")"; [ -n "$dela" ] || return 1
+  daqui="$(identidade_do_banco)"; [ -n "$daqui" ] || return 2
+  [ "$dela" = "$daqui" ]
+}
+# How many tables, as long as ours are among them. What the record says is about the data that
+# went in, and somebody may have emptied the database since. Nothing when it does not answer.
+tabelas_nossas() {
+  pg_container -e PGCONNECT_TIMEOUT=10 postgres:17-alpine psql "$(url_do_schema)" -tAc "/*tabelas-nossas*/
+    select count(*) from pg_tables where schemaname = 'public' and to_regclass('public.organizations') is not null" </dev/null 2>/dev/null || true
 }
 # As peças da API que os registros guardam, só se são do banco que o .env aponta agora.
 pecas_do_acesso_pendente() {
@@ -1393,10 +1412,10 @@ guardar_api_de_outro_banco() {
 # Silence is not "another database": a record that may be about this one has to be told apart
 # before anything is turned on over it.
 banco_por_identificar() {
-  local marca
+  local marca rc
   for marca in "$(arquivo_em_curso)" "$(arquivo_da_api_parada)"; do
-    if [ -n "$(ler_registo identidade "$marca")" ] && [ "$(ler_registo endereco "$marca")" != "$(endereco_do_banco)" ] \
-       && [ -z "$(identidade_do_banco)" ]; then return 0; fi
+    rc=0; marca_deste_banco "$marca" || rc=$?
+    [ "$rc" -ne 2 ] || return 0
   done
   return 1
 }
@@ -1453,23 +1472,42 @@ rm -rf "$novo" && mkdir "$novo" && tar xzf "/in/$1" -C "$novo" &&
 find /data -mindepth 1 -maxdepth 1 ! -name .restauro-novo -exec rm -rf {} + &&
 find "$novo" -mindepth 1 -maxdepth 1 -exec mv {} /data/ \; && rmdir "$novo"'
 repor_os_ficheiros() {  # → 1 while one of them is missing
-  local chave copia destino feito
+  local chave copia destino feito perdido rc
   for chave in waha anexos; do
     copia="$(ler_registo "$chave")"
     [ -n "$copia" ] || continue
     if [ "$chave" = waha ]; then
       step "Restaurando sessões do WhatsApp de $copia"
       feito="✓ sessões do WhatsApp restauradas"; destino="$(volume_waha_data)" || return 1
+      perdido="$(t "⚠ Sigo sem as sessões do WhatsApp: conecte cada número de novo no CRM.")"
+      # It writes in these files all the time, and would go on with the old ones open.
+      case " $(servicos_no_ar || true) " in *" waha "*)
+        gravar_registo waha_parado=1 && dc stop waha >/dev/null 2>&1 || true ;;
+      esac
     else
       step "Restaurando os arquivos anexados de $copia"
       feito="✓ anexos restaurados"; destino="$(dir_do_supabase)/volumes/storage"
+      perdido="$(t "⚠ Sigo sem os anexos: os arquivos das conversas antigas não vão abrir.")"
     fi
-    if [ ! -f "$copia" ] || ! docker run --rm -v "$destino:/data" -v "$(dirname "$copia"):/in:ro" alpine:3.20 \
-        sh -c "$TROCAR_PELO_TAR" _ "$(basename "$copia")"; then
+    rc=1
+    if [ -f "$copia" ]; then
+      rc=0; docker run --rm -v "$destino:/data" -v "$(dirname "$copia"):/in:ro" alpine:3.20 \
+        sh -c "$TROCAR_PELO_TAR" _ "$(basename "$copia")" || rc=$?
+    fi
+    if [ -n "$(ler_registo waha_parado)" ]; then
+      ligar_servicos waha; gravar_registo waha_parado= || true
+      [ -z "$SERVICOS_FORA" ] || c_red "$(t "⛔ Não voltaram: {1}. Para ligar à mão:  {2}" waha "docker compose $(dc_files) up -d waha")"
+    fi
+    if [ "$rc" = 125 ]; then   # Docker's own answer: the container never started
+      c_red "$(t "✗ O Docker não conseguiu usar a imagem alpine:3.20, que põe os arquivos da cópia no lugar. Confirme a internet do servidor e o espaço em disco.")"
+      return 1
+    elif [ "$rc" -eq 0 ]; then c_grn "$feito"
+    elif [ "${ARCANEX_SEM_ARQUIVOS:-}" = 1 ]; then c_ylw "$perdido"
+    else
       c_red "$(t "✗ Não consegui repor o arquivo {1}. Confirme que ele está nesse lugar e que há espaço em disco." "$copia")"
+      c_ylw "$(t "  Se ele se perdeu, dá para acabar sem ele:  {1}" "ARCANEX_SEM_ARQUIVOS=1 bash selfhost-kit/update.sh")"
       return 1
     fi
-    c_grn "$feito"
     gravar_registo "$chave=" || true   # at worst it is done again
   done
 }

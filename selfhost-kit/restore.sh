@@ -54,7 +54,8 @@ fi
 
 # The database is in and only files are missing: this run does that part, and turns on what
 # the one that was cut had stopped.
-if acesso_pendente && [ "$(ler_registo etapa)" = ficheiros ] && marca_deste_banco "$(arquivo_em_curso)"; then
+if acesso_pendente && [ "$(ler_registo etapa)" = ficheiros ] && marca_deste_banco "$(arquivo_em_curso)" && [ "$(tabelas_nossas)" != 0 ]; then
+  [ -n "$(tabelas_nossas)" ] || die "$(t "O banco não respondeu. Não mexi nele.")"
   c_ylw "$(t "• O banco já está no lugar. Reponho só os arquivos da cópia que faltam.")"
   medir_o_que_para
   [ "${SINGLE_SERVER:-0}" = 1 ] || [ -n "$PARADOS" ] || NUVEM=1

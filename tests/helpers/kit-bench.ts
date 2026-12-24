@@ -65,6 +65,7 @@ real() {
       esac; done
       # A script over a volume (/data) and a folder of files (/in) runs here, in their place.
       if [ "\${2:-}" = sh ]; then
+        [ -z "\${NO_ALPINE:-}" ] || { echo 'docker: Error response from daemon: Get "https://registry-1.docker.io/v2/": dial tcp: i/o timeout' >&2; return 125; }
         local data="" in="" script="$4"
         for m in \${mounts[@]+"\${mounts[@]}"}; do case "$m" in *:/data) data="\${m%:/data}" ;; *:/in:ro) in="\${m%:/in:ro}" ;; esac; done
         [ -n "$data" ] && [ -n "$in" ] || return 0

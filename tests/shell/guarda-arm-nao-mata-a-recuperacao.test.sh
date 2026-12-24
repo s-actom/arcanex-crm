@@ -172,7 +172,7 @@ WAHA_IMAGE=${waha}
 SUPABASE_DB_URL=postgresql://x/y
 NEXT_PUBLIC_APP_URL=https://crm.exemplo.com.br
 INTERNAL_SECRET=segredo
-NUVEMSHOP_OAUTH_ENCRYPTION_KEY=chave
+NUVEMSHOP_OAUTH_ENCRYPTION_KEY=chave-de-teste-com-mais-de-32-letras
 ENV
     chmod 600 "$proj/.env"
     # O marcador que o install.sh grava com a stack no ar (#1778). Esta fixture

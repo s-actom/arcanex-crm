@@ -2280,6 +2280,8 @@ if [ -f supabase/baseline.sql ]; then
     trap 'rc=$?; apaga_temporarios; [ "$rc" -ne 0 ] && show_recovery; exit $rc' EXIT
     religar_o_supabase
     apagar_registo
+  else
+    acesso_concluido || true   # a restore that once stopped halfway in this database, empty since
   fi
 
   # Verificação real, não wishful thinking: o app precisa das tabelas core.

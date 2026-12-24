@@ -377,6 +377,8 @@ describe("the whole restore.sh", () => {
       expect(cut.signal, cut.out).toBe("SIGKILL");
       expect(kit.record()).toContain("etapa=ficheiros");
       expect(kit.running().filter((s) => /^(app|worker)/.test(s))).toEqual([]);
+      // WhatsApp writes in its files all the time: it is off while they are changed.
+      expect(kit.running().includes("waha 0.9.0")).toBe(what !== "waha");
       const install = await kit.run("selfhost-kit/install.sh --yes");
       expect(install.status, install.out).not.toBe(0);
       expect(install.out).toContain("faltam arquivos da cópia");
@@ -387,7 +389,7 @@ describe("the whole restore.sh", () => {
       ok(next);
       expect(found()).toEqual([["waha.json"], ["storage.json"]]);
       expect(kit.record()).toBe("");
-      expect(kit.running()).toEqual(expect.arrayContaining(["app 0.9.0", "worker 0.9.0"]));
+      expect(kit.running()).toEqual(expect.arrayContaining(["app 0.9.0", "waha 0.9.0", "worker 0.9.0"]));
       expect(psql(DB, "select legal_name from public.organizations where slug = 'kit-a'")).toBe("not loaded again");
     }, 600_000);
 
@@ -399,6 +401,8 @@ describe("the whole restore.sh", () => {
       for (const next of [await restore(`'${withFiles}'`), await kit.update()]) {
         expect(next.status, next.out).toBe(1);
         expect(next.out).toContain(`Não consegui repor o arquivo ${waha}`);
+        expect(next.out).toContain("ARCANEX_SEM_ARQUIVOS=1 bash selfhost-kit/update.sh");
+        expect(kit.running()).toContain("waha 0.9.0");
         expect(kit.record()).toContain("etapa=ficheiros");
         expect(kit.running().filter((s) => /^(app|worker)/.test(s))).toEqual([]);
         expect(found()).toEqual([["of-before"], ["of-before"]]);
@@ -408,6 +412,59 @@ describe("the whole restore.sh", () => {
       expect(found()).toEqual([["waha.json"], ["storage.json"]]);
       expect(kit.record()).toBe("");
     }, 600_000);
+
+    it("a file lost for good: the way out that the screen gives finishes without it, and keeps what was there", async () => {
+      prepared();
+      const waha = withFiles.replace("db-", "waha-").replace(".sql.gz", ".tgz");
+      expect((await restore(`'${withFiles}'`, { CUT: "run * _ waha-*" })).signal).toBe("SIGKILL");
+      renameSync(waha, `${waha}.away`);
+      try {
+        const run = await kit.update("", { ARCANEX_SEM_ARQUIVOS: "1" });
+        ok(run);
+        expect(run.out).toContain("Sigo sem as sessões do WhatsApp: conecte cada número de novo no CRM.");
+      } finally {
+        renameSync(`${waha}.away`, waha);
+      }
+      expect(found()).toEqual([["of-before"], ["storage.json"]]);
+      expect(kit.record()).toBe("");
+      expect(kit.running()).toEqual(expect.arrayContaining(["app 0.9.0", "waha 0.9.0", "worker 0.9.0"]));
+    }, 600_000);
+
+    it("when Docker cannot start the container it does not blame the file", async () => {
+      prepared();
+      const run = await restore(`'${withFiles}'`, { NO_ALPINE: "1" });
+      expect(run.status, run.out).toBe(1);
+      expect(run.out).toContain("O Docker não conseguiu usar a imagem alpine:3.20");
+      expect(run.out).not.toContain("Não consegui repor o arquivo");
+      expect(kit.record()).toContain("etapa=ficheiros");
+      ok(await restore(`'${withFiles}'`));
+      expect(found()).toEqual([["waha.json"], ["storage.json"]]);
+    }, 600_000);
+
+    it("stopped at the files, and then restore.sh into an empty project of the same region: that one is loaded, not taken for the other", async () => {
+      prepared();
+      const at = (project: string) => kit.answers({ SUPABASE_DB_URL: `postgresql://postgres.${project}:x@aws-0-eu-west-1.pooler.supabase.com:5432/postgres` });
+      at("abcdefghijklmnopqrst");
+      expect((await restore(`'${withFiles}'`, { CUT: "run * _ waha-*" })).signal).toBe("SIGKILL");
+      expect(kit.record()).toContain("endereco=abcdefghijklmnopqrst@aws-0-eu-west-1.pooler.supabase.com:5432/postgres");
+      database(DB, EMPTY);
+      at("zyxwvutsrqponmlkjihg");
+      const other = await restore(`'${withFiles}'`);
+      ok(other);
+      expect(other.out).not.toContain("O banco já está no lugar");
+      expect(organizations()).toBe("2");
+    }, 900_000);
+
+    it("stopped at the files, and the same database emptied since: it is loaded again", async () => {
+      prepared();
+      expect((await restore(`'${withFiles}'`, { CUT: "run * _ waha-*" })).signal).toBe("SIGKILL");
+      database(DB, EMPTY);
+      const run = await restore(`'${withFiles}'`);
+      ok(run);
+      expect(run.out).not.toContain("O banco já está no lugar");
+      expect(organizations()).toBe("2");
+      expect(found()).toEqual([["waha.json"], ["storage.json"]]);
+    }, 900_000);
   });
 
   it("cut while the access rules go in, with a copy that keeps other roles out: the update opens the door only as far as the copy did", async () => {
