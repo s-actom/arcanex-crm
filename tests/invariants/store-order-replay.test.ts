@@ -124,4 +124,58 @@ describe("store order replay", () => {
     expect(await count("event_log")).toBe(1);
     expect(await count("orders")).toBe(1);
   });
+
+  it("closes the notice by entity_id, whatever the payload says", async () => {
+    const notice9 = (
+      await pool.query(
+        `insert into public.webhook_events_log
+           (organization_id, provider, http_method, headers, raw_body, payload_parsed,
+            valid_signature, event_type, external_id, status, attempts)
+         values ($1, 'yampi', 'POST', '{}', '{}', '{}', true, 'order.created', 'bad-uuid', 'received', 1)
+         returning id`,
+        [org],
+      )
+    ).rows[0].id as string;
+    const event = (
+      await pool.query(
+        `insert into public.event_log (organization_id, event_type, entity_kind, entity_id, payload)
+         values ($1, 'yampi.order_created', 'yampi_webhook', $2, '{"webhook_event_id":"x"}')
+         returning id`,
+        [org, notice9],
+      )
+    ).rows[0].id as string;
+    await pool.query("update public.event_log set status = 'done' where id = $1", [event]);
+    const { rows } = await pool.query("select status from public.webhook_events_log where id = $1", [notice9]);
+    expect(rows[0].status).toBe("processed");
+  });
+
+  it("reads the replay queue through its partial index", async () => {
+    await pool.query(
+      `insert into public.webhook_events_log
+         (organization_id, provider, http_method, headers, valid_signature, event_type, external_id,
+          status, attempts, received_at)
+       select $1, 'yampi', 'POST', '{}', true, 'order.created', 'bulk-' || g, 'processed', 1,
+              now() - (g || ' seconds')::interval
+         from generate_series(1, 20000) g`,
+      [org],
+    );
+    await pool.query("analyze public.webhook_events_log");
+    const plan = async (sql: string) =>
+      (await pool.query(`explain ${sql}`)).rows.map((r) => r["QUERY PLAN"] as string).join("\n");
+    const signal = await plan(
+      `select exists (select 1 from public.webhook_events_log
+        where status = 'received' and valid_signature and attempts >= 1 and error_message is null
+          and provider in ('yampi', 'loja_integrada', 'nuvemshop'))`,
+    );
+    const replay = await plan(
+      `select id from public.webhook_events_log
+        where provider in ('yampi', 'loja_integrada', 'nuvemshop') and status = 'received'
+          and valid_signature and attempts >= 1 and error_message is null
+          and received_at >= now() - interval '7 days' and received_at < now() - interval '2 minutes'
+        order by received_at limit 50`,
+    );
+    console.info(`${signal}\n---\n${replay}`);
+    expect(signal).toContain("idx_webhook_events_log_store_replay");
+    expect(replay).toContain("idx_webhook_events_log_store_replay");
+  });
 });

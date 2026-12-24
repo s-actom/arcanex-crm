@@ -26,7 +26,6 @@
 import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
-import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
@@ -38,7 +37,6 @@ import {
   idDoAviso,
   segredoConfere,
 } from "@/lib/loja-integrada/config";
-import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -46,7 +44,8 @@ import { claimedNotice, emitClaimedNotice } from "@/lib/webhooks/emit-once";
 import {
   MAX_STORE_BODY_BYTES,
   mayAuditRefusal,
-  STORE_REQUESTS_PER_MINUTE,
+  overStoreLimit,
+  strangerLimit,
 } from "@/lib/webhooks/store-receiver";
 
 export const dynamic = "force-dynamic";
@@ -78,8 +77,8 @@ function objeto(valor: unknown): Corpo | null {
  * the company: telling them apart would reveal which stores are connected.
  * Nothing is accepted, so a real store keeps being refused until it is fixed.
  */
-function refused() {
-  return fail("unauthenticated", "invalid_signature", 401);
+async function refused(req: NextRequest) {
+  return (await strangerLimit(req.headers)) ?? fail("unauthenticated", "invalid_signature", 401);
 }
 
 /** O corpo é o pedido no topo; `{ data }` e `{ pedido }` também são aceitos. */
@@ -88,15 +87,6 @@ function corpoDoPedido(body: Corpo): Corpo {
 }
 
 export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextResponse> {
-  // No identifiable IP, no bucket: a global one would lock every store at once.
-  const ip = ipDoCliente(req.headers);
-  if (ip) {
-    const limit = await checkRateLimit(`loja_integrada_webhook:${ip}`, STORE_REQUESTS_PER_MINUTE, 60);
-    if (!limit.allowed) {
-      return fail("rate_limited", "too_many_requests", 429, { headers: { "Retry-After": "60" } });
-    }
-  }
-
   // Módulo desligado (o padrão de fábrica) = a rota não existe. 404 igual ao de
   // evento desconhecido, e ANTES de ler corpo ou tocar `tenant_integrations`:
   // instalação que não usa a Loja Integrada não recebe corpo de terceiro.
@@ -151,9 +141,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     });
     return fail("internal_error", "Não foi possível registrar o aviso.", 500);
   }
-  if (!integracao) return refused();
+  if (!integracao) return await refused(req);
   if (!(await moduloLigado(admin, "loja_integrada", integracao.organization_id))) {
-    return await recusaDeModulo(undefined, refused(), integracao.organization_id);
+    return await recusaDeModulo(undefined, await refused(req), integracao.organization_id);
   }
 
   const segredoGuardado = integracao.webhook_secret_encrypted;
@@ -167,7 +157,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
         metadata: { evento, loja },
       });
     }
-    return refused();
+    return await refused(req);
   }
 
   const dec = await admin.rpc("fn_decrypt_oauth", { ciphertext: segredoGuardado });
@@ -180,7 +170,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
         metadata: { evento, loja },
       });
     }
-    return refused();
+    return await refused(req);
   }
 
   const tokenRecebido = req.headers.get(CABECALHO_DO_SEGREDO);
@@ -193,7 +183,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       });
     }
     // Assinatura errada/ausente: NADA é gravado (nem log de webhook, nem evento).
-    return refused();
+    return await refused(req);
   }
 
   const idDoRecurso =
@@ -209,6 +199,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     headersJson[chave] = valor;
   });
 
+  const deferred = await overStoreLimit(integracao.id);
+
   const { data: aviso, error: erroLog } = await admin.from("webhook_events_log").insert({
     organization_id: integracao.organization_id,
     provider: PROVEDOR,
@@ -223,6 +215,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     external_id: externalId,
     status: "received",
     ...claimedNotice(),
+    // Over the store's limit: stored unclaimed, for the periodic replay.
+    ...(deferred ? { processed_at: null } : {}),
   }).select("id").single();
 
   if (erroLog || !aviso) {
@@ -235,6 +229,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     });
     return fail("internal_error", "Não foi possível registrar o aviso.", 500);
   }
+
+  if (deferred) return ok({ accepted: true });
 
   const emit = () =>
     admin.rpc("emit_event", {
