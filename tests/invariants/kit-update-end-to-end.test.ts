@@ -239,6 +239,37 @@ describe("the whole update.sh", () => {
     expect(kit.running()).toEqual(all("0.9.0"));
   }, 600_000);
 
+  it.each([
+    ["empty", {}, 3, /Este banco está vazio|This database is empty/],
+    ["good", {}, 0, /Nada a atualizar/],
+    // No answer is not an empty database.
+    ["empty and silent", { DB_SILENT: "1" }, 0, /Nada a atualizar/],
+  ])("already on the newest version, the database %s: says what it found and starts nothing", async (state, env, status, said) => {
+    newDatabase();
+    if (state !== "good") database(DB, "template0");
+    installed("v0.9.0");
+    const run = await kit.update("--to v0.9.0", { UP_TO_DATE: "1", ...env });
+    ok(run, status);
+    clean(run);
+    expect(run.out).toMatch(said);
+    expect(run.out.includes("restore.sh")).toBe(state === "empty");
+    expect(kit.running()).toEqual(BEFORE.map((s) => s.replace("0.8.0", "0.9.0")));
+  }, 600_000);
+
+  it.each(["in the .env", "given only to the command"])("the voice agent, its profile %s: off while the database changes, and with the images of the version, forward and back", async (profile) => {
+    oldDatabase();
+    kit.installed("v0.8.0", { scheduler: "exited", "voice-agent": "running" });
+    if (profile === "in the .env") appendFileSync(join(kit.repo, ".env"), "COMPOSE_PROFILES=telefonia\n");
+    ok(await kit.update("--to v0.9.0"));
+    const calls = kit.calls().split("\n").map((c) => c.trim());
+    const stop = calls.findIndex((c) => /^compose .*stop voice-agent$/.test(c));
+    expect(stop).toBeGreaterThan(-1);
+    expect(stop).toBeLessThan(calls.findIndex((c) => c.endsWith("-qtA -f -")));
+    expect(kit.running()).toContain("voice-agent 0.9.0");
+    ok(await kit.update(GIVE_UP));
+    expect(kit.running()).toContain("voice-agent 0.8.0");
+  }, 600_000);
+
   it("asks the server for no more places than it reserved", async () => {
     oldDatabase();
     installed("v0.8.0");

@@ -2266,6 +2266,7 @@ if [ -f supabase/baseline.sql ]; then
     trap 'rc=$?; trap "" INT TERM HUP; set +e; apaga_temporarios; voltar_o_crm; exit $rc' EXIT
     trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
     pausar_o_que_fala_com_o_banco
+    servicos_de_antes="$(ler_registo servicos)"
   fi
   if ! aplicar_banco "$PROJECT_DIR/supabase/baseline.sql" "$SCHEMA_LOG"; then
     dizer_porque_nao_entrou "$(versao_no_disco)"
@@ -2683,6 +2684,8 @@ if ! dc up -d; then
     die "$(t "Não coloquei o CRM no ar: nem as imagens prontas desta versão nem a construção aqui funcionaram. O erro está logo acima; para reproduzir só a construção: {1}" "docker compose $(dc_files) -f ${COMPOSE_BUILD} build")"
   fi
 fi
+# shellcheck disable=SC2086
+ligar_a_voz_que_corria ${servicos_de_antes:-}
 c_grn "$(t "✓ containers no ar")"
 if [ -n "$CONSTRUIU_AQUI" ]; then
   c_ylw "$(t "  (as três imagens desta versão foram construídas aqui nesta VPS: as prontas")"
