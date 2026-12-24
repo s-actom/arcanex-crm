@@ -116,6 +116,9 @@ describe("the whole restore.sh", () => {
     expect(run.out).toContain("banco restaurado");
     // Who has no phones hears nothing of them, and gets no container of theirs.
     expect(kit.calls() + run.out).not.toMatch(/voice-agent/);
+    // With no sessions in the copy WAHA stays as it is.
+    expect(kit.calls()).not.toMatch(/stop waha/);
+    expect(kit.wahaCreated()).toEqual([]);
     // What it says the product does not declare is only what is not of the product.
     const list = run.out.split("O produto não declara o que segue")[1]!.split("\n").slice(1).filter((l) => l.startsWith("    "));
     expect(list.filter((l) => !l.includes("zz_shop")), list.join("\n")).toEqual([]);
@@ -470,6 +473,39 @@ describe("the whole restore.sh", () => {
       expect(psql(DB, "select legal_name from public.organizations where slug = 'kit-a'")).toBe("not loaded again");
       // Asked twice, an answer that comes only the second time would pass for an empty database.
       if (command === "restore.sh") expect(kit.calls().match(/tabelas-nossas/g)).toHaveLength(1);
+    }, 600_000);
+
+    it.each([
+      ["the attachments", "waha", "restore.sh"],
+      ["the attachments", "waha", "update.sh"],
+      ["the WhatsApp sessions", "storage", "restore.sh"],
+    ])("a copy with only %s (no %s): %s ends it, and what the copy does not have stays", async (_, missing, command) => {
+      prepared();
+      const there = missing === "waha" ? "storage" : "waha";
+      const file = withFiles.replace("db-", `${missing}-`).replace(".sql.gz", ".tgz");
+      renameSync(file, `${file}.away`);
+      try {
+        if (command === "restore.sh") ok(await restore(`'${withFiles}'`));
+        else {
+          expect((await restore(`'${withFiles}'`, { CUT: `run * _ ${there}-*` })).signal).toBe("SIGKILL");
+          ok(await kit.update());
+        }
+      } finally {
+        renameSync(`${file}.away`, file);
+      }
+      expect(found()).toEqual(missing === "waha" ? [["of-before"], ["storage.json"]] : [["waha.json"], ["of-before"]]);
+      expect(kit.record()).toBe("");
+      expect(kit.running()).toEqual(expect.arrayContaining(["app 0.9.0", "waha 0.9.0", "worker 0.9.0"]));
+    }, 600_000);
+
+    it("WAHA is off from before the load, so that what arrives waits in WhatsApp and not in its memory", async () => {
+      prepared();
+      ok(await restore(`'${withFiles}'`));
+      const calls = kit.calls().split("\n").map((c) => c.trim());
+      const stop = calls.findIndex((c) => /^compose .*stop waha$/.test(c));
+      expect(stop).toBeGreaterThan(-1);
+      expect(stop).toBeLessThan(calls.findIndex((c) => /psql postgresql:\/\/x\/y$/.test(c)));
+      expect(kit.running()).toContain("waha 0.9.0");
     }, 600_000);
 
     it.each(["update.sh", "restore.sh"])("cut while WhatsApp is off, and then %s with the .env on another database: WhatsApp is back too", async (command) => {

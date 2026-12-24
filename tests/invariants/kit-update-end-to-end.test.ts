@@ -3,7 +3,7 @@
  * step. See tests/helpers/kit-bench.ts for what is real and what is a double.
  */
 import { execFileSync } from "node:child_process";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -255,6 +255,87 @@ describe("the whole update.sh", () => {
     expect(run.out.includes("restore.sh")).toBe(state === "empty");
     expect(kit.running()).toEqual(BEFORE.map((s) => s.replace("0.8.0", "0.9.0")));
   }, 600_000);
+
+  it("a version to install, the database empty: refuses with everything on, and restore.sh can still use it", async () => {
+    newDatabase();
+    database(DB, "template0");
+    installed("v0.8.0");
+    const run = await kit.update("--to v0.9.0");
+    ok(run, 3);
+    expect(run.out).toMatch(/Este banco está vazio[\s\S]*restore\.sh/);
+    expect(psql(DB, "select count(*) from pg_tables where schemaname = 'public'")).toBe("0");
+    expect(kit.running()).toEqual(BEFORE);
+    expect(kit.version()).toBe("v0.8.0");
+    expect(kit.record()).toBe("");
+  }, 600_000);
+
+  // What arrives with the CRM off is in the memory of WAHA, and is lost with its container.
+  describe("WAHA is created again only with the CRM on", () => {
+    const WITH_CRM = "app on, no page";
+    const at = (what: RegExp) => kit.calls().split("\n").findIndex((c) => what.test(c.trim()));
+
+    it("by the update.sh of the published version, before the page goes up and anything stops, and once", async () => {
+      oldDatabase();
+      installed("v0.8.0");
+      const run = await kit.update("--to v0.9.0");
+      ok(run);
+      expect(kit.wahaCreated(), run.out).toEqual([WITH_CRM]);
+      expect(run.out).toMatch(/WhatsApp de volta/);
+      const waha = at(/up -d --no-deps waha$/);
+      expect(waha).toBeGreaterThan(-1);
+      expect(waha).toBeLessThan(at(/--name arcanex-manutencao/));
+      expect(waha).toBeLessThan(at(/stop app/));
+    }, 600_000);
+
+    it("the same version again: it stays as it is, and nothing is said about it", async () => {
+      newDatabase();
+      installed("v0.9.0");
+      const run = await kit.update("--to v0.9.0 --force");
+      ok(run);
+      expect(kit.wahaCreated()).toEqual([]);
+      expect(run.out).not.toMatch(/WAHA|WhatsApp de volta|WhatsApp ainda/);
+    }, 600_000);
+
+    it("the numbers do not come back in time: it says so and goes on", async () => {
+      oldDatabase();
+      installed("v0.8.0");
+      const run = await kit.update("--to v0.9.0", { NUMBERS_BACK_AFTER: "9999", WAHA_ESPERA_S: "1" });
+      ok(run);
+      expect(run.out).toMatch(/O WhatsApp ainda não voltou/);
+      expect(kit.wahaCreated()).toEqual([WITH_CRM]);
+    }, 600_000);
+
+    it("no WAHA of ours: not touched, and not on the screen", async () => {
+      oldDatabase();
+      installed("v0.8.0");
+      rmSync(join(kit.state, "services/waha"));
+      const run = await kit.update("--to v0.9.0");
+      ok(run);
+      expect(run.out).not.toMatch(/WAHA|WhatsApp de volta|WhatsApp ainda/);
+      expect(kit.calls()).not.toMatch(/compose .*(up|stop|hash).* waha/);
+    }, 600_000);
+
+    it("cut with the CRM off and WAHA still the older one: the CRM comes up first", async () => {
+      oldDatabase();
+      installed("v0.8.0");
+      const older = readFileSync(join(kit.state, "hash-waha"), "utf8");
+      expect((await kit.update("--to v0.9.0", { CUT: "compose * stop app*", CUT_WHEN: "after" })).signal).toBe("SIGKILL");
+      writeFileSync(join(kit.state, "hash-waha"), older);
+      rmSync(join(kit.state, "waha-created"));
+      const next = await kit.update(FINISH);
+      ok(next);
+      expect(kit.wahaCreated(), next.out).toEqual([WITH_CRM]);
+      expect(kit.version()).toBe("v0.9.0");
+    }, 600_000);
+
+    it("going back to the older version", async () => {
+      newDatabase();
+      installed("v0.9.0");
+      const run = await kit.update(GIVE_UP);
+      ok(run);
+      expect(kit.wahaCreated(), run.out).toEqual([WITH_CRM]);
+    }, 600_000);
+  });
 
   it.each(["in the .env", "given only to the command"])("the voice agent, its profile %s: off while the database changes, and with the images of the version, forward and back", async (profile) => {
     oldDatabase();

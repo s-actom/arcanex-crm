@@ -1283,6 +1283,8 @@ $(COMPOSE_PROFILES=telefonia dc config --services 2>/dev/null || true)" ;; esac
     if [ -z "$conhecidos" ] || grep -qxF -- "$s" <<<"$conhecidos"; then pedir="$pedir $s"; fi
   done
   # shellcheck disable=SC2086
+  crm_antes_do_waha $pedir
+  # shellcheck disable=SC2086
   [ -z "$pedir" ] || dc up -d --no-deps $pedir </dev/null >/dev/null 2>&1 \
     || for s in $pedir; do dc up -d --no-deps "$s" </dev/null >/dev/null 2>&1 || recusados="$recusados$s "; done
   no_ar=" $(servicos_no_ar || true)"; SERVICOS_FORA=""
@@ -1488,7 +1490,7 @@ rm -rf "$novo" && mkdir "$novo" && tar xzf "/in/$1" -C "$novo" &&
 find /data -mindepth 1 -maxdepth 1 ! -name .restauro-novo -exec rm -rf {} + &&
 find "$novo" -mindepth 1 -maxdepth 1 -exec mv {} /data/ \; && rmdir "$novo"'
 repor_os_ficheiros() {  # → 1 while one of them is missing
-  local chave copia destino feito perdido parados rc
+  local chave copia destino feito perdido parados="" rc
   for chave in waha anexos; do
     copia="$(ler_registo "$chave")"
     [ -n "$copia" ] || continue
@@ -1618,6 +1620,7 @@ juntar_servicos() {  # <service>...
   [ -z "$faltam" ] || gravar_registo "servicos=${tem:+$tem }$faltam"
 }
 pausar_o_que_fala_com_o_banco() {
+  trocar_o_waha
   local rodam s; rodam="$(crm_no_ar)"
   # A run cut by an older kit left the voice agent on and out of its record.
   # shellcheck disable=SC2086
@@ -2276,6 +2279,77 @@ politica_de_pull_do_waha() {  # politica_de_pull_do_waha <imagem> → missing|al
   printf always
 }
 
+# The image and the pull policy WAHA is going to have, before `gravar_imagens` writes them.
+waha_desta_versao() {  # <envfile>
+  local waha_atual; waha_atual="$(sed -n 's/^WAHA_IMAGE=//p' "$1" 2>/dev/null | tail -1 | tr -d "\"'")"
+  if waha_amd64_conhecido_em_arm "$(uname -m 2>/dev/null || true)" "$waha_atual" \
+     || waha_pin_antigo_do_kit "$waha_atual"; then
+    WAHA_IMAGE="$(imagem_waha_padrao_para_host)"; export WAHA_IMAGE
+  fi
+  reavaliar_waha_padrao_no_ambiente "$1"
+  if [ -z "${WAHA_PULL_POLICY:-}" ]; then
+    WAHA_PULL_POLICY="$(politica_de_pull_do_waha "${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}")"
+    export WAHA_PULL_POLICY
+  fi
+}
+
+# ── WAHA is created again only with the CRM on ───────────────────────────────
+# What reaches it with the CRM off waits in its memory, insisting, and is lost with its
+# container. While WAHA itself is off, WhatsApp keeps the messages. A WAHA that is not in our
+# Compose, or is not running, is never touched nor named here.
+waha_no_ar() {  # → its container
+  docker ps --filter "label=com.docker.compose.project=$(nome_do_projeto_atual)" \
+    --filter label=com.docker.compose.service=waha --format '{{.ID}}' 2>/dev/null | head -n 1 || true
+}
+# The app asks, with the key it already has.
+numeros_ligados() {  # → how many numbers are connected; nothing when WAHA does not answer
+  dc exec -T app node -e "fetch(process.env.WAHA_API_BASE_URL+'/api/sessions',{headers:{'X-Api-Key':process.env.WAHA_API_KEY||''},signal:AbortSignal.timeout(5000)}).then(r=>r.ok?r.json():Promise.reject()).then(s=>console.log(s.filter(x=>x.status==='WORKING').length)).catch(()=>process.exit(1))" </dev/null 2>/dev/null || true
+}
+# Before the CRM stops. Compose decides whether anything changed; when nothing did, it is silent.
+trocar_o_waha() {
+  local antes ligados agora fim
+  [ -z "${WAHA_JA_TROCADO:-}" ] || return 0
+  antes="$(waha_no_ar)"; [ -n "$antes" ] || return 0
+  grep -qx app <<<"$(crm_no_ar)" || return 0
+  WAHA_JA_TROCADO=1
+  ligados="$(numeros_ligados)"
+  # Failing here changes nothing: the general `up -d` tries again and says what is wrong.
+  ( waha_desta_versao .env; dc up -d --no-deps waha ) </dev/null >/dev/null 2>&1 || return 0
+  [ "$(waha_no_ar)" != "$antes" ] || return 0
+  c_ylw "$(t "• O WhatsApp (WAHA) mudou de versão ou de configuração: reiniciei-o com o CRM ainda no ar, para não perder mensagens. Espero que os números voltem.")"
+  fim=$((SECONDS + ${WAHA_ESPERA_S:-90}))
+  while :; do
+    agora="$(numeros_ligados)"
+    if [ -n "$agora" ] && [ "$agora" -ge "${ligados:-0}" ]; then
+      c_grn "$(t "✓ WhatsApp de volta. Números ligados: {1}" "$agora")"; return 0
+    fi
+    [ "$SECONDS" -lt "$fim" ] || break
+    sleep "${WAHA_PAUSA_S:-3}"
+  done
+  c_ylw "$(t "⚠ O WhatsApp ainda não voltou. Sigo: enquanto ele está fora, é o próprio WhatsApp que guarda as mensagens. Depois, confira os números em Canais.")"
+}
+# Whether the next `up` would create it again. A "don't know" costs only the wait.
+waha_vai_mudar() {
+  local id; id="$(waha_no_ar)"; [ -n "$id" ] || return 1
+  ( waha_desta_versao .env
+    [ "$(dc config --hash waha 2>/dev/null) $(docker image inspect -f '{{.Id}}' "${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}" 2>/dev/null)" \
+      != "waha $(docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}} {{.Image}}' "$id" 2>/dev/null)" ] )
+}
+# The CRM was off already (a run that was cut, a way back): it comes up first and takes what WAHA
+# is holding; who called turns WAHA on next. The maintenance page answers `Retry-After: 30`, and
+# WAHA waits that long before it insists again.
+crm_antes_do_waha() {  # <service about to be turned on>...
+  local s outros=""
+  case " $* " in *" app "*) ;; *) return 0 ;; esac
+  case " $* " in *" waha "*) ;; *) return 0 ;; esac
+  waha_vai_mudar || return 0
+  for s in "$@"; do case "$s" in waha|caddy) ;; *) outros="$outros $s" ;; esac; done
+  # shellcheck disable=SC2086
+  dc up -d --no-deps $outros </dev/null >/dev/null 2>&1 || return 0
+  wait_app_healthy 20 3 >/dev/null || return 0
+  sleep "${WAHA_ENTREGA_S:-35}"
+}
+
 baixar_imagens_da_versao() {  # baixar_imagens_da_versao <envfile> <versão alvo>
   local envfile="${1:-.env}" versao="${2:-}"
   versao="${versao#v}"
@@ -2284,16 +2358,7 @@ baixar_imagens_da_versao() {  # baixar_imagens_da_versao <envfile> <versão alvo
     export WORKER_IMAGE="${IMG_WORKER}:${versao}" WORKER_PULL_POLICY=always
     export SCHEDULER_IMAGE="${IMG_SCHEDULER}:${versao}" SCHEDULER_PULL_POLICY=always
     export VOICE_AGENT_IMAGE="${IMG_VOICE_AGENT}:${versao}" VOICE_AGENT_PULL_POLICY=always
-    waha_atual="$(sed -n 's/^WAHA_IMAGE=//p' "$envfile" 2>/dev/null | tail -1 | tr -d "\"'")"
-    if waha_amd64_conhecido_em_arm "$(uname -m 2>/dev/null || true)" "$waha_atual" \
-       || waha_pin_antigo_do_kit "$waha_atual"; then
-      WAHA_IMAGE="$(imagem_waha_padrao_para_host)"; export WAHA_IMAGE
-    fi
-    reavaliar_waha_padrao_no_ambiente "$envfile"
-    if [ -z "${WAHA_PULL_POLICY:-}" ]; then
-      WAHA_PULL_POLICY="$(politica_de_pull_do_waha "${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}")"
-      export WAHA_PULL_POLICY
-    fi
+    waha_desta_versao "$envfile"
     dc pull && exit 0
     # ── A RETENTATIVA (#5196) ───────────────────────────────────────────────
     # MEDIDO: o preflight confirmou as imagens no GHCR e o pull caiu no meio com
@@ -2441,6 +2506,8 @@ conferir_config_do_proxy() {
 # o que pediu; a guarda vale para a decisão que o script toma sozinho.
 subir_o_parque() {
   local servicos="" saida rc=0
+  # shellcheck disable=SC2046
+  crm_antes_do_waha $(dc config --services 2>/dev/null || true)
   if [ -n "${PROXY_RECUSA:-}" ]; then
     servicos="$(dc config --services | grep -vx caddy)" || return 1
   fi

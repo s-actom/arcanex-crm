@@ -116,6 +116,11 @@ recente**, é porque não havia nada novo pra baixar; está tudo certo.
   escolheu outra imagem do WAHA (WAHA Plus, ou uma versão fixada à mão), a atualização não mexe
   nela: confira com `grep '^WAHA_IMAGE=' .env` e, se for da 2026.10.1, troque pela 2026.11.1.
 
+- **WAHA próprio, fora do Compose do CRM:** ele continua com o valor de fábrica e desiste de
+  entregar uma mensagem 30 segundos depois de o CRM parar. Para ele insistir 15 minutos, como o do
+  kit, ponha no ambiente dele `WHATSAPP_HOOK_RETRIES_POLICY=constant`,
+  `WHATSAPP_HOOK_RETRIES_DELAY_SECONDS=10` e `WHATSAPP_HOOK_RETRIES_ATTEMPTS=90`.
+
 ## Atualizar com cliente no ar
 
 Com clientes usando o CRM, atualizar no dia em que a versão sai é o risco que mais vale reduzir: já
