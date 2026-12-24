@@ -3,6 +3,8 @@ import type * as Modulos from "@/lib/instalacao/modulos";
 
 const deps = vi.hoisted(() => ({ audit: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ audit: deps.audit }));
+// The receipts table is server-only (9850): the helper reaches it with the admin client.
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/instalacao/modulos", async (importOriginal) => ({
   ...(await importOriginal<typeof Modulos>()),
   modulosLigados: vi.fn(async () => []),
@@ -28,6 +30,7 @@ vi.mock("@/lib/agenda/consulta", async (importOriginal) => ({
 
 import { marcarAgendamentoHandler } from "@/app/api/v1/agenda/agendamentos/_handler";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
+import { createAdminClient } from "@/lib/supabase/admin";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
@@ -145,6 +148,7 @@ function bancoDeTeste() {
     },
   };
 
+  vi.mocked(createAdminClient).mockReturnValue(db as never);
   return { db: db as unknown as SupabaseClient, inseridos, recibos };
 }
 
