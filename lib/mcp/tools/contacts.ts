@@ -242,11 +242,7 @@ const propostaShape = {
   campo: z
     .enum(CAMPOS_PROPONIVEIS)
     .describe("Qual informação: email, name, phone_number ou birthdate (AAAA-MM-DD)."),
-  valor: z
-    .string()
-    .min(1)
-    .max(200)
-    .describe("O valor exatamente como a pessoa informou. Telefone de outro país: com + e o código do país."),
+  valor: z.string().min(1).max(200).describe("O valor exatamente como a pessoa informou. Telefone de outro país: com +."),
   trecho: z
     .string()
     .max(500)

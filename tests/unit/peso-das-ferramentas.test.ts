@@ -51,7 +51,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_search_contacts": { tokens: 135, motivo: BASE },
   "crm_get_contact": { tokens: 188, motivo: BASE },
   "crm_create_contact": { tokens: 311, motivo: "#5900: ferramenta nova de cadastro sem mensagem, card ou conversa; medida na criação (2026-12-12)" },
-  "crm_propose_contact_field": { tokens: 444, motivo: BASE },
+  "crm_propose_contact_field": { tokens: 453, motivo: "+9: says that a phone of another country goes with its +; without it the number takes the code of the company's country or is refused" },
   // #4517 — a ficha editável e os quatro comandos de conversa, medidos na
   // criação (2026-11-12) e remedidos neste head em 2026-11-18. Os quatro comandos
   // são pequenos de propósito: um input só (o id da conversa, mais a revisão
@@ -392,7 +392,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // that asked the model to promise a check nobody makes and now ask the customer first. Measured: 56690.
 // +28 on crm_find_free_slots (an hour whose calendar could not be read may be free). Measured: 56818.
 // +28 on request_human_handoff (the text of the call is the last message of the AI). Measured with both: 56842.
-const TETO_TOTAL = 56842;
+// +9 on crm_propose_contact_field (a phone of another country goes with its +). Measured: 56851.
+const TETO_TOTAL = 56851;
 
 const VARIANTE = "schedule_followup (com negócio)";
 
