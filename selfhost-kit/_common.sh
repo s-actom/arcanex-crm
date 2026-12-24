@@ -3531,7 +3531,8 @@ SQL
     || { printf '\n\\echo :arcanex falta arquivo|%s\n' "$1"; return 1; }
   printf '\nset local search_path = public, pg_temp;\n%s\n' "${2:-}"
   printf "select format('revoke all on table %%s from authenticated', s.nome) from (%s) s join arcanex_fechadas using (oid)\n\\\\gexec\n" "$TABELAS_DE_SUSPENSOS_SQL"
-  printf "create temp table arcanex_politicas on commit drop as select split_part(l, '|', 1) as nome, split_part(l, '|', 2) as tabela from unnest(string_to_array('%s', ',')) l;\n" "$politicas"
+  # The list ends in a comma. Up to Postgres 15, to_regclass('public.') is an error, not null.
+  printf "create temp table arcanex_politicas on commit drop as select split_part(l, '|', 1) as nome, split_part(l, '|', 2) as tabela from unnest(string_to_array('%s', ',')) l where l <> '';\n" "$politicas"
   printf 'insert into arcanex_faltas %s;\n' "$SQL_DAS_REGRAS_DE_ACESSO"
   cat <<'SQL'
 insert into arcanex_faltas
