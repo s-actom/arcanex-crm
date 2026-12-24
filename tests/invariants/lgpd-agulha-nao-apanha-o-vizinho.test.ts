@@ -50,6 +50,9 @@ beforeAll(() => {
     ${contato(3, { nome: "João", email: JOAO, fone: null })}
     ${contato(4, { nome: "Maria Rosa", email: "rosa@example.com", fone: null })}
     ${pedido(4, { full: "para Maria Rosa, hoje", longerName: "Maria Rosalina" })}
+    -- Somebody else with the very same full name: two people.
+    ${contato(5, { nome: "Maria Rosa", email: "outra.rosa@example.com", fone: null })}
+    ${pedido(5, { full: "para Maria Rosa, hoje", own: "Maria Rosa" })}
     ${pedido(1, {
       own: `${ANA.email} ${ANA.fone}`,
       upper: "Write to <ANA@Example.com>, please.",
@@ -104,6 +107,7 @@ describe("erasing one person leaves the look-alike alone", () => {
       banana: "Banana da Madeira",
     });
     expect(JSON.parse(payloadDe(4))).toEqual({ full: null, longerName: "Maria Rosalina" });
+    expect(JSON.parse(payloadDe(5))).toEqual({ full: "para Maria Rosa, hoje", own: "Maria Rosa" });
     expect(corpoDe(1)).toBe("");
     expect(corpoDe(3)).toBe("");
     expect(daMariana()).toBe(antes);
