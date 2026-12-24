@@ -156,3 +156,24 @@ describe("a list inside a list, and his own data that stays", () => {
     for (const meu of ["-ana@example.com", "_ana@example.com_"]) expect(amostraMencionaTitular({ n: meu }, EU), meu).toBe(true);
   });
 });
+
+describe("companions and loose fields", () => {
+  const EU = { emails: ["ana@example.com"], telefones: ["+5531998966398"] };
+  const ana = { email: "ana@example.com" };
+
+  it("a companion described by other field names, or a loose field with another address, is left out and flagged", () => {
+    for (const resto of [
+      { extra: { full_name: "Vizinha", mobile: "1" } },
+      { extra: { first_name: "Vizinha", celular: "1" } },
+      { booker: { n: "Vizinha" } },
+      { guest2_email: "vizinha@example.com" },
+      { nota: "avisar vizinha@example.com" },
+    ]) {
+      const omitido = { algum: false };
+      const texto = JSON.stringify(trechoDaAmostraDoTitular({ booking: ana, ...resto }, EU, undefined, omitido));
+      expect(texto, JSON.stringify(resto)).not.toMatch(/vizinha/i);
+      expect(texto).toContain("ana@example.com");
+      expect(omitido.algum, JSON.stringify(resto)).toBe(true);
+    }
+  });
+});

@@ -17,6 +17,8 @@ const MARIANA = { nome: "Mariana", email: "mariana@example.com", fone: "+1553198
 const JOAO = "joão@example.com";
 const MARIAJOAO = "mariajoão@example.com";
 
+/** WhatsApp identifiers with no "@": they are looked up as words inside the raw body. */
+const SEM_ARROBA = ["BR.13491208655302741918", "188887777:12", "abc123xyz"];
 const um = (consulta: string) => sql(consulta).trim();
 const contato = (n: number, p: { nome: string; email: string; fone: string | null }) => `
   insert into public.contacts (id, organization_id, name, email, phone_number)
@@ -50,6 +52,9 @@ beforeAll(() => {
     ${contato(3, { nome: "João", email: JOAO, fone: null })}
     ${contato(4, { nome: "Maria Rosa", email: "rosa@example.com", fone: null })}
     ${pedido(4, { full: "para Maria Rosa, hoje", longerName: "Maria Rosalina" })}
+    -- Somebody else with the very same full name: two people.
+    ${contato(5, { nome: "Maria Rosa", email: "outra.rosa@example.com", fone: null })}
+    ${pedido(5, { full: "para Maria Rosa, hoje", own: "Maria Rosa" })}
     ${pedido(1, {
       own: `${ANA.email} ${ANA.fone}`,
       upper: "Write to <ANA@Example.com>, please.",
@@ -58,6 +63,7 @@ beforeAll(() => {
       nested: { deep: ["ana@example.com."] },
       name: "Ana",
       banana: "Banana da Madeira",
+      glueNumber: "apto 12 (31) 98888-7777",
       // His number without the country code, punctuated, as a JSON number, and his address as a key.
       local: "(31) 98888-7777",
       plain: "31988887777",
@@ -77,6 +83,10 @@ beforeAll(() => {
     ${bruto(2, `{"from":"${MARIANA.email}","phone":"${MARIANA.fone}"}`)}
     ${bruto(3, `{"from":"${JOAO}"}`)}
     ${bruto(4, `{"from":"${MARIAJOAO}"}`)}
+    ${SEM_ARROBA.map((lid, i) => `
+      insert into public.contacts (id, organization_id, name, source_metadata) values ('${id("1111", 10 + i)}', '${ORG}', 'Sem Telefone ${i}', '{"waha_lid":"${lid}"}');
+      ${bruto(10 + i, `{"from":"${lid}"}`)}
+      ${bruto(20 + i, `{"from":"x${lid}9"}`)}`).join("")}
   `);
 });
 
@@ -85,7 +95,7 @@ describe("erasing one person leaves the look-alike alone", () => {
     const antes = daMariana();
     const outra = corpoDe(4);
     // The anonymise route: the transactional step as the administrator, then the server cascade.
-    for (const n of [1, 3, 4]) {
+    for (const n of [1, 3, 4, 10, 11, 12]) {
       sql(`set request.jwt.claims = '{"sub":"${ADMIN}","role":"authenticated"}';
            select public.fn_lgpd_anonymize_contact('${ORG}', '${id("1111", n)}');
            select public.fn_lgpd_cascade_redact_contact('${ORG}', '${id("1111", n)}', null);`);
@@ -94,7 +104,7 @@ describe("erasing one person leaves the look-alike alone", () => {
 
     const dela = JSON.parse(payloadDe(1)) as Record<string, unknown>;
     expect(dela).toMatchObject({ own: null, upper: null, link: null, digits: null, nested: { deep: [null] }, name: null });
-    expect(dela).toMatchObject({ local: null, plain: null, asNumber: null, glued: null });
+    expect(dela).toMatchObject({ local: null, plain: null, asNumber: null, glued: null, glueNumber: null });
     expect(dela.byKey).toEqual({ kept: 1 });
     expect(dela).toMatchObject({
       neighbour: MARIANA.email,
@@ -104,6 +114,11 @@ describe("erasing one person leaves the look-alike alone", () => {
       banana: "Banana da Madeira",
     });
     expect(JSON.parse(payloadDe(4))).toEqual({ full: null, longerName: "Maria Rosalina" });
+    expect(JSON.parse(payloadDe(5))).toEqual({ full: "para Maria Rosa, hoje", own: "Maria Rosa" });
+    for (const i of [0, 1, 2]) {
+      expect(corpoDe(10 + i), SEM_ARROBA[i]).toBe("");
+      expect(corpoDe(20 + i), SEM_ARROBA[i]).toContain(`x${SEM_ARROBA[i]}9`);
+    }
     expect(corpoDe(1)).toBe("");
     expect(corpoDe(3)).toBe("");
     expect(daMariana()).toBe(antes);
