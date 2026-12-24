@@ -113,9 +113,9 @@ async function giveUp(admin: Admin, row: StoredNotice, attempts: number): Promis
   return true;
 }
 
-export async function replayStoreNotices(admin: Admin, now: Date): Promise<ResultadoDoReplay> {
-  const started = Date.now();
-  const { data, error } = await admin
+/** The oldest waiting notices, leaving out the companies already served in this sweep. */
+async function waiting(admin: Admin, now: Date, served: Set<string>): Promise<StoredNotice[]> {
+  let query = admin
     .from("webhook_events_log")
     .select("id, organization_id, provider, event_type, external_id, attempts, payload_parsed")
     .in("provider", ["yampi", "loja_integrada", "nuvemshop"])
@@ -124,44 +124,72 @@ export async function replayStoreNotices(admin: Admin, now: Date): Promise<Resul
     .gte("attempts", 1)
     .is("error_message", null)
     .gte("received_at", new Date(now.getTime() - WINDOW_MS).toISOString())
-    .lt("received_at", new Date(now.getTime() - WAIT_MS).toISOString())
-    .order("received_at", { ascending: true })
-    .limit(BATCH);
+    .lt("received_at", new Date(now.getTime() - WAIT_MS).toISOString());
+  if (served.size) query = query.not("organization_id", "in", `(${[...served].join(",")})`);
+  const { data, error } = await query.order("received_at", { ascending: true }).limit(BATCH);
   if (error) throw new Error(`query_failed: ${error.message}`);
+  return (data ?? []) as unknown as StoredNotice[];
+}
 
-  const rows = (data ?? []) as unknown as StoredNotice[];
-  const result: ResultadoDoReplay = { lidas: rows.length, processadas: 0, ainda_falhando: 0, desistidas: 0 };
+/** One attempt on one notice. */
+async function replayOne(admin: Admin, row: StoredNotice, result: ResultadoDoReplay): Promise<void> {
+  if (row.attempts >= MAX_ATTEMPTS) {
+    if (await giveUp(admin, row, row.attempts)) result.desistidas += 1;
+    return;
+  }
+  const event = eventOf(row);
+  const outcome = await emitResentNotice(
+    admin,
+    {
+      organizationId: row.organization_id,
+      noticeId: row.id,
+      provider: row.provider,
+      externalId: row.external_id,
+      eventType: event.eventType,
+      refetches: row.provider === "nuvemshop",
+      closedByEvent: row.provider !== "nuvemshop",
+    },
+    () =>
+      admin.rpc("emit_event", {
+        p_event_type: event.eventType,
+        p_entity_kind: event.entityKind,
+        p_entity_id: event.entityId as string,
+        p_payload: event.payload as never,
+        p_metadata: event.metadata,
+        p_organization_id: row.organization_id,
+      }),
+  );
+  if (outcome === "emitted" || outcome === "done") result.processadas += 1;
+  else result.ainda_falhando += 1;
+}
 
-  for (const row of rows) {
-    if (Date.now() - started >= ROUND_BUDGET_MS) break;
-    if (row.attempts >= MAX_ATTEMPTS) {
-      if (await giveUp(admin, row, row.attempts)) result.desistidas += 1;
-      continue;
+/**
+ * Sweeps while the round has time. Each sweep gives every waiting company one
+ * batch, so one busy store does not hold back the others. A notice is tried once
+ * per round.
+ */
+export async function replayStoreNotices(admin: Admin, now: Date): Promise<ResultadoDoReplay> {
+  const started = Date.now();
+  const timeLeft = () => Date.now() - started < ROUND_BUDGET_MS;
+  const result: ResultadoDoReplay = { lidas: 0, processadas: 0, ainda_falhando: 0, desistidas: 0 };
+  const tried = new Set<string>();
+
+  let progressed = true;
+  while (progressed && timeLeft()) {
+    progressed = false;
+    const served = new Set<string>();
+    while (timeLeft()) {
+      const rows = await waiting(admin, now, served);
+      if (!rows.length) break;
+      for (const row of rows) {
+        served.add(row.organization_id);
+        if (tried.has(row.id) || !timeLeft()) continue;
+        tried.add(row.id);
+        progressed = true;
+        result.lidas += 1;
+        await replayOne(admin, row, result);
+      }
     }
-    const event = eventOf(row);
-    const outcome = await emitResentNotice(
-      admin,
-      {
-        organizationId: row.organization_id,
-        noticeId: row.id,
-        provider: row.provider,
-        externalId: row.external_id,
-        eventType: event.eventType,
-        refetches: row.provider === "nuvemshop",
-        closedByEvent: row.provider !== "nuvemshop",
-      },
-      () =>
-        admin.rpc("emit_event", {
-          p_event_type: event.eventType,
-          p_entity_kind: event.entityKind,
-          p_entity_id: event.entityId as string,
-          p_payload: event.payload as never,
-          p_metadata: event.metadata,
-          p_organization_id: row.organization_id,
-        }),
-    );
-    if (outcome === "emitted" || outcome === "done") result.processadas += 1;
-    else result.ainda_falhando += 1;
   }
   return result;
 }

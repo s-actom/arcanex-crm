@@ -44,12 +44,15 @@ import { claimedNotice, emitClaimedNotice } from "@/lib/webhooks/emit-once";
 import {
   MAX_STORE_BODY_BYTES,
   mayAuditRefusal,
-  overStoreLimit,
+  storeLimit,
+  tooManyRequests,
   strangerLimit,
 } from "@/lib/webhooks/store-receiver";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+
+type Admin = ReturnType<typeof createAdminClient>;
 
 interface RouteCtx {
   params: Promise<{ event: string }>;
@@ -86,45 +89,8 @@ function corpoDoPedido(body: Corpo): Corpo {
   return objeto(body.data) ?? objeto(body.pedido) ?? body;
 }
 
-export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextResponse> {
-  // Módulo desligado (o padrão de fábrica) = a rota não existe. 404 igual ao de
-  // evento desconhecido, e ANTES de ler corpo ou tocar `tenant_integrations`:
-  // instalação que não usa a Loja Integrada não recebe corpo de terceiro.
-  const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "loja_integrada"))) {
-    return await recusaDeModulo(undefined, fail("not_found", "Not found", 404));
-  }
-
-  const { event: slug } = await ctx.params;
-  const evento = eventoDoSlug(slug);
-  if (!evento) {
-    return fail("not_found", `evento desconhecido da Loja Integrada: ${slug}`, 404);
-  }
-
-  const read = await lerCorpoComTeto(req, MAX_STORE_BODY_BYTES, { requestId: randomUUID() });
-  if (!read.ok) return read.response as NextResponse;
-  const rawBody = await read.corpo.text();
-  let body: Corpo;
-  try {
-    const parseado = JSON.parse(rawBody) as unknown;
-    const comoObjeto = objeto(parseado);
-    if (!comoObjeto) return fail("invalid_request", "payload_nao_e_objeto", 400);
-    body = comoObjeto;
-  } catch {
-    return fail("invalid_request", "invalid_json", 400);
-  }
-
-  const pedido = corpoDoPedido(body);
-  const loja =
-    req.headers.get(CABECALHO_DA_LOJA)?.trim() ||
-    texto(pedido.loja_id) ||
-    texto(pedido.store_id) ||
-    texto(body.loja_id) ||
-    "";
-  if (!loja) {
-    return fail("invalid_request", "missing_store", 400);
-  }
-
+/** The store of this delivery, or the answer that refuses it. */
+async function autenticar(req: NextRequest, admin: Admin, evento: string, loja: string) {
   const { data: integracao, error: erroBusca } = await admin
     .from("tenant_integrations")
     .select("id, organization_id, webhook_secret_encrypted")
@@ -186,6 +152,62 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     return await refused(req);
   }
 
+  return { integracao };
+}
+
+export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextResponse> {
+  // Módulo desligado (o padrão de fábrica) = a rota não existe. 404 igual ao de
+  // evento desconhecido, e ANTES de ler corpo ou tocar `tenant_integrations`:
+  // instalação que não usa a Loja Integrada não recebe corpo de terceiro.
+  const admin = createAdminClient();
+  if (!(await moduloLigado(admin, "loja_integrada"))) {
+    return await recusaDeModulo(undefined, fail("not_found", "Not found", 404));
+  }
+
+  const { event: slug } = await ctx.params;
+  const evento = eventoDoSlug(slug);
+  if (!evento) {
+    return fail("not_found", `evento desconhecido da Loja Integrada: ${slug}`, 404);
+  }
+
+  // Without the secret header nothing can be authenticated: refused before any read.
+  if (!req.headers.get(CABECALHO_DO_SEGREDO)) return await refused(req);
+
+  // With the store header, the store is authenticated before the body is buffered.
+  const lojaDoCabecalho = req.headers.get(CABECALHO_DA_LOJA)?.trim();
+  let autenticado = lojaDoCabecalho
+    ? await autenticar(req, admin, evento, lojaDoCabecalho)
+    : null;
+  if (autenticado instanceof Response) return autenticado;
+
+  const read = await lerCorpoComTeto(req, MAX_STORE_BODY_BYTES, { requestId: randomUUID() });
+  if (!read.ok) return read.response as NextResponse;
+  const rawBody = await read.corpo.text();
+  let body: Corpo;
+  try {
+    const parseado = JSON.parse(rawBody) as unknown;
+    const comoObjeto = objeto(parseado);
+    if (!comoObjeto) return fail("invalid_request", "payload_nao_e_objeto", 400);
+    body = comoObjeto;
+  } catch {
+    return fail("invalid_request", "invalid_json", 400);
+  }
+
+  const pedido = corpoDoPedido(body);
+  const loja =
+    lojaDoCabecalho ||
+    texto(pedido.loja_id) ||
+    texto(pedido.store_id) ||
+    texto(body.loja_id) ||
+    "";
+  if (!loja) {
+    return fail("invalid_request", "missing_store", 400);
+  }
+
+  autenticado ??= await autenticar(req, admin, evento, loja);
+  if (autenticado instanceof Response) return autenticado;
+  const { integracao } = autenticado;
+
   const idDoRecurso =
     texto(pedido.id) ?? texto(pedido.pedido_id) ?? texto(body.id) ?? "sem-id";
   const externalId = idDoAviso(evento, loja, idDoRecurso);
@@ -199,7 +221,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     headersJson[chave] = valor;
   });
 
-  const deferred = await overStoreLimit(integracao.id);
+  const limit = await storeLimit(integracao.id);
+  if (limit === "refused") return tooManyRequests();
+  const deferred = limit === "deferred";
 
   const { data: aviso, error: erroLog } = await admin.from("webhook_events_log").insert({
     organization_id: integracao.organization_id,

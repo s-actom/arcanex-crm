@@ -71,6 +71,7 @@ function fakeAdmin() {
         gte: () => q,
         lt: () => q,
         order: () => q,
+        not: () => q,
         insert: (row: Row) => {
           const dup =
             table === "webhook_events_log" &&

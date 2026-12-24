@@ -47,6 +47,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 
 import { POST as lojaIntegrada } from "@/app/api/v1/webhooks/loja-integrada/[event]/route";
+import { storeLimit } from "@/lib/webhooks/store-receiver";
 import { POST as yampi } from "@/app/api/v1/webhooks/yampi/[token]/route";
 
 const yaFrom = (from: string) =>
@@ -66,7 +67,11 @@ const li = (body = '{"id":1}', from = `10.0.0.${++ip}`) =>
   lojaIntegrada(
     new NextRequest("https://crm.example.com/api/v1/webhooks/loja-integrada/pedido-criado", {
       method: "POST",
-      headers: { "x-loja-integrada-loja": "12345", "x-forwarded-for": from },
+      headers: {
+        "x-loja-integrada-loja": "12345",
+        "x-loja-integrada-token": "wrong-secret",
+        "x-forwarded-for": from,
+      },
       body,
     }),
     { params: Promise.resolve({ event: "pedido-criado" }) },
@@ -93,8 +98,12 @@ beforeEach(() => {
 
 describe("public store receivers", () => {
   it("refuse a body above 2 MB with 413", async () => {
-    expect((await li(BIG)).status).toBe(413);
-    expect(h.reads).toBe(0);
+    const big = new NextRequest("https://crm.example.com/api/v1/webhooks/loja-integrada/pedido-criado", {
+      method: "POST",
+      headers: { "x-loja-integrada-loja": "12345", "x-loja-integrada-token": "store-secret-0001" },
+      body: BIG,
+    });
+    expect((await lojaIntegrada(big, { params: Promise.resolve({ event: "pedido-criado" }) })).status).toBe(413);
     expect((await ya("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", BIG)).status).toBe(413);
   });
 
@@ -167,6 +176,30 @@ describe("public store receivers", () => {
     expect((await good("10.8.8.8")).status).toBe(200);
     expect(h.emits).toBe(0);
     expect(h.inserts).toEqual([expect.objectContaining({ attempts: 1, processed_at: null })]);
+  });
+
+  it("cap a valid store at 6000 a minute", async () => {
+    store("org-ceiling");
+    for (let i = 0; i < 6000; i++) await storeLimit("org-ceiling");
+    h.inserts = [];
+    expect((await goodYa("10.7.7.7")).status).toBe(429);
+    expect(h.inserts).toHaveLength(0);
+  });
+
+  it("refuse Loja Integrada without reading the body", async () => {
+    const delivery = (headers: Record<string, string>) =>
+      new NextRequest("https://crm.example.com/api/v1/webhooks/loja-integrada/pedido-criado", {
+        method: "POST",
+        headers: { "x-forwarded-for": "10.6.6.6", ...headers },
+        body: "{}",
+      });
+    const ctx = { params: Promise.resolve({ event: "pedido-criado" }) };
+    const noSecret = delivery({ "x-loja-integrada-loja": "12345" });
+    expect((await lojaIntegrada(noSecret, ctx)).status).toBe(401);
+    expect([noSecret.bodyUsed, h.reads]).toEqual([false, 0]);
+    const wrong = delivery({ "x-loja-integrada-loja": "12345", "x-loja-integrada-token": "nope" });
+    expect((await lojaIntegrada(wrong, ctx)).status).toBe(401);
+    expect(wrong.bodyUsed).toBe(false);
   });
 
   it("answer unknown store, store without secret, wrong secret and module off alike", async () => {

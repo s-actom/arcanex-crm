@@ -31,7 +31,8 @@ import { claimedNotice, emitClaimedNotice, emitResentNotice } from "@/lib/webhoo
 import {
   MAX_STORE_BODY_BYTES,
   mayAuditRefusal,
-  overStoreLimit,
+  storeLimit,
+  tooManyRequests,
   strangerLimit,
 } from "@/lib/webhooks/store-receiver";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
@@ -151,7 +152,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     headersJson[key] = value;
   });
 
-  const deferred = await overStoreLimit(integration.id);
+  const limit = await storeLimit(integration.id);
+  if (limit === "refused") return tooManyRequests();
+  const deferred = limit === "deferred";
 
   const { data: aviso, error: insertErr } = await admin
     .from("webhook_events_log")

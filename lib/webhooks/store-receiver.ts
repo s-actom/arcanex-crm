@@ -18,18 +18,26 @@ export async function strangerLimit(headers: Headers) {
   const ip = ipDoCliente(headers);
   if (!ip) return null;
   const { allowed } = await checkRateLimit(`store_webhook_refused_ip:${ip}`, STORE_REQUESTS_PER_MINUTE, 60);
-  return allowed
-    ? null
-    : fail("rate_limited", "too_many_requests", 429, { headers: { "Retry-After": "60" } });
+  return allowed ? null : tooManyRequests();
 }
 
+/** No real store sends this much: past it, nothing more is stored. */
+export const STORE_CEILING_PER_MINUTE = 6000;
+
 /**
- * The limit of one authenticated store. Past it the delivery is still stored and
- * answered 200, and the periodic replay emits it: a 429 before storing loses the order.
+ * The limits of one authenticated store. Past the first one (`deferred`) the
+ * delivery is still stored and answered 200, and the periodic replay emits it: a
+ * 429 before storing loses the order. Past the ceiling, 429.
  */
-export async function overStoreLimit(integrationId: string): Promise<boolean> {
-  return !(await checkRateLimit(`store_webhook:${integrationId}`, STORE_REQUESTS_PER_MINUTE, 60)).allowed;
+export async function storeLimit(integrationId: string): Promise<"ok" | "deferred" | "refused"> {
+  const ceiling = await checkRateLimit(`store_webhook_ceiling:${integrationId}`, STORE_CEILING_PER_MINUTE, 60);
+  if (!ceiling.allowed) return "refused";
+  const soft = await checkRateLimit(`store_webhook:${integrationId}`, STORE_REQUESTS_PER_MINUTE, 60);
+  return soft.allowed ? "ok" : "deferred";
 }
+
+export const tooManyRequests = () =>
+  fail("rate_limited", "too_many_requests", 429, { headers: { "Retry-After": "60" } });
 
 /** Refused deliveries are audited up to 10 times per company per hour. */
 export async function mayAuditRefusal(organizationId: string): Promise<boolean> {

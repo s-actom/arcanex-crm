@@ -255,6 +255,29 @@ async function emitCrmTrigger(
 }
 
 /**
+ * Whether this order already raised the trigger. Decided by `event_log`, not by
+ * the stored order status: notices can be handled out of order, and a retry after
+ * a crash between storing the order and emitting must still emit.
+ */
+async function gatilhoJaSaiu(
+  admin: SupabaseClient,
+  organizationId: string,
+  eventType: "order.created" | "order.paid",
+  orderId: string,
+): Promise<boolean> {
+  const { data, error } = await admin
+    .from("event_log")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .eq("event_type", eventType)
+    .eq("payload->>order_id", orderId)
+    .eq("payload->>provider", YAMPI_PROVIDER)
+    .limit(1);
+  if (error) throw new Error(`yampi_gatilho_conferencia: ${error.message}`);
+  return (data?.length ?? 0) > 0;
+}
+
+/**
  * O corpo do aviso, lido do arquivo do webhook da MESMA organização. `null` quando
  * a linha não existe ou a retenção já esvaziou o corpo: aí não há o que gravar.
  */
@@ -493,7 +516,8 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
     order_number: order.orderNumber,
     status: finalStatus,
     payment_method: order.paymentMethod,
-    is_pix_pending: order.isPixPending,
+    // A "created" notice handled after the payment must not ask for the PIX again.
+    is_pix_pending: order.isPixPending && finalStatus === "pending",
     pix_code: order.pixCode,
     pix_qr_code_url: order.pixQrCodeUrl,
     payment_url: order.paymentUrl,
@@ -504,22 +528,31 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
     currency: order.currency,
   };
 
+  const umaVez = async (eventType: "order.created" | "order.paid") => {
+    if (await gatilhoJaSaiu(admin, row.organization_id, eventType, order.externalId)) return;
+    await emitCrmTrigger(admin, row.organization_id, eventType, finalContactId, commonPayload);
+  };
+  // A cancelled or refunded order raises neither "created" nor "paid" late.
+  const encerrado = finalStatus === "cancelled" || finalStatus === "refunded";
+
   if (row.event_type === "yampi.order_created") {
-    await emitCrmTrigger(
-      admin,
-      row.organization_id,
-      "order.created",
-      finalContactId,
-      commonPayload,
-    );
-    if (finalStatus === "paid") {
-      await emitCrmTrigger(admin, row.organization_id, "order.paid", finalContactId, commonPayload);
+    // After "paid" went out, "created" is stale news.
+    if (
+      !encerrado &&
+      !(await gatilhoJaSaiu(admin, row.organization_id, "order.paid", order.externalId))
+    ) {
+      await umaVez("order.created");
     }
+    if (finalStatus === "paid") await umaVez("order.paid");
   } else if (row.event_type === "yampi.order_paid") {
-    await emitCrmTrigger(admin, row.organization_id, "order.paid", finalContactId, commonPayload);
+    if (!encerrado) await umaVez("order.paid");
   } else if (row.event_type === "yampi.order_status_updated") {
-    if (previous?.status === "pending" && finalStatus === "paid") {
-      await emitCrmTrigger(admin, row.organization_id, "order.paid", finalContactId, commonPayload);
+    if (
+      (previous?.status === "pending" || previous?.status === "paid") &&
+      order.status === "paid" &&
+      finalStatus === "paid"
+    ) {
+      await umaVez("order.paid");
     }
     const trackingChanged =
       Boolean(order.trackingCode) && order.trackingCode !== previous?.tracking_code;
