@@ -1,6 +1,7 @@
 # Operations
 
 - [Self-host kit](../../selfhost-kit/README.md) — install, update, backup, restore, diagnostics.
+- [Updating from the origin](upstream-update.md) — reviewed update, exit codes (maintainers).
 - [Internationalization](internationalization.md) — language, currency, time zone and regional gaps.
 - [GDPR gap analysis](../security/gdpr-gap-analysis.md) — technical controls and remaining organizational work.
 - [Deployment runbooks](../runbooks/) — deployment and recovery procedures (translation in progress).
