@@ -34,7 +34,8 @@ ok "com espaço: volta a versão de antes" test "$(grep -c '^CHAVE_' .env)$(grep
 # The installer writes the whole file again: its own lines, with no answer in them.
 encher
 guiao="$ROOT/selfhost-kit/install.sh"
-bloco="$(sed -n '/^rm -f \.env\.novo/,/^mv -f \.env\.novo \.env$/p' "$guiao")"
+bloco="$(sed -n '/^ENV_NOVO="/,/^mv -f \.env\.novo \.env$/p' "$guiao")"
+[ -n "$bloco" ] || { echo "the block that writes the .env was not found in install.sh"; exit 1; }
 eval "$(sed -n '/^envq() *{/,/^}/p' "$guiao")"
 escrever() { set -e +u; eval "$bloco"; }
 sem_espaco escrever; rc=$?
