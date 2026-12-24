@@ -79,7 +79,6 @@ function dados(over: Partial<DadosDoAtestado> = {}): DadosDoAtestado {
     },
     escopo: "contact",
     fuso: "America/Sao_Paulo",
-    idioma: "pt-BR",
     ...over,
   };
 }
