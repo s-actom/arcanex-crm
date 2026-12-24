@@ -258,7 +258,8 @@ the key, and that name.
 **Backups taken before this** carry no permissions. `restore.sh` detects them, closes the
 door with `_fecho-do-restauro-antigo.sql` and, after the baseline, removes anonymous and
 signed-in access from the tables, views, sequences and functions in `public` that the product does
-not declare. The screen names each one: grant again only what it needs. Always prefer
+not declare. The screen names each one: grant again only what it needs, and turn row level
+security on first, because without it a table opens every row to anybody signed in. Always prefer
 `restore.sh`. If you must load an old backup by hand, run these from the project folder, in this
 order, against an empty database:
 

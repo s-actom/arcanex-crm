@@ -79,6 +79,7 @@ beforeAll(async () => {
     `insert into public.organizations (slug, legal_name, display_name) values ('kit-a', 'A', 'A'), ('kit-b', 'B', 'B');
      create table public.zz_shop (id int); insert into public.zz_shop values (1); alter table public.zz_shop enable row level security;
      create policy zz_shop_all on public.zz_shop using (true); revoke all on public.zz_shop from anon, authenticated; grant select on public.zz_shop to authenticated;
+     create table public.aa_notes (id int); revoke all on public.aa_notes from anon, authenticated;
      create view public.zz_shop_open as select id from public.zz_shop; create sequence public.zz_tickets; create function public.zz_total() returns int language sql as 'select 1';
      revoke all on public.zz_shop_open, public.zz_tickets from anon, authenticated; revoke all on function public.zz_total() from public, anon, authenticated;
      ${ODD.map((t) => `create table public.${t} (id int); insert into public.${t} values (1), (2); alter table public.${t} enable row level security; revoke all on public.${t} from anon, authenticated;`).join("\n")}
@@ -138,9 +139,10 @@ describe("the whole restore.sh", () => {
     expect(after("O produto não declara o que segue")).toEqual(["política zz_shop_all em zz_shop"]);
     // What was open to the sessions of the CRM is not any more, and only the operator knows what it was.
     expect(after("Esta cópia não traz permissões").sort()).toEqual(
-      ["function zz_total()", "sequence zz_tickets", ...ODD.map((n) => `table ${n.replace("\n", " ")}`), "table zz_shop", "view zz_shop_open"].sort(),
+      ["function zz_total()", "sequence zz_tickets", ...ODD.map((n) => `table ${n.replace("\n", " ")}`), "table aa_notes", "table zz_shop", "view zz_shop_open"].sort(),
     );
-    expect(run.out).toMatch(/Por exemplo: {2}grant select on \S.* to authenticated;/);
+    const suggested = run.out.match(/Por exemplo: {2}grant select on (.+) to authenticated;/)?.[1];
+    expect(psql(DB, `select relrowsecurity from pg_class where oid = to_regclass('${suggested?.replaceAll("'", "''")}')`), suggested).toBe("t");
   }, 600_000);
 
   // The function of a module closes its tables. `honorarios` grants nothing by itself: its tables

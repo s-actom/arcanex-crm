@@ -3807,8 +3807,9 @@ dizer_avisos_do_banco() {  # <version>
   if [ -n "${BANCO_FECHADOS:-}" ]; then
     rc=1
     c_ylw "$(t "⚠ Esta cópia não traz permissões. O que foi criado à mão no schema public voltou fechado às sessões do CRM (authenticated):")"
-    printf '%s\n' "$BANCO_FECHADOS" | sed 's/^/    /'
-    c_ylw "$(t "  Dê de novo só o que cada um precisa. Por exemplo:  {1}" "grant select on $(sed -n '/^table /{s///p;q;}' <<<"$BANCO_FECHADOS" | grep . || t '<tabela>') to authenticated;")"
+    printf '%s\n' "$BANCO_FECHADOS" | sed 's/^[^|]*|/    /'
+    # Somebody will copy this grant: without RLS it would open every row to whoever signs in.
+    c_ylw "$(t "  Dê de novo só o que cada um precisa. Por exemplo:  {1}" "grant select on $(sed -n '/^rls|table /{s///p;q;}' <<<"$BANCO_FECHADOS" | grep . || t '<tabela>') to authenticated;")"
   fi
   relatar_modulos_suspensos "$1" </dev/null || rc=1
   return "$rc"
@@ -3824,6 +3825,7 @@ SQL_DA_PORTA='grant usage on schema public to public;'
 sql_para_fechar_a_copia() {  # <baseline>
   local nomes; nomes="$(nomes_do_produto "$1")" || return 1
   cat <<SQL
+create temp table if not exists arcanex_faltas (do_produto boolean, o_que text);
 /*sobras*/ do \$sobras\$
 declare o record; nomes text[] := string_to_array('$nomes', ' ');
 begin
@@ -3832,9 +3834,9 @@ begin
               and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
   loop
     execute format('revoke all on routine %s from public, anon, authenticated', o.nome);
-    insert into arcanex_faltas values (false, 'fechado|function ' || translate(o.nome, chr(10) || chr(13), '  '));
+    insert into arcanex_faltas values (false, 'fechado||function ' || translate(o.nome, chr(10) || chr(13), '  '));
   end loop;
-  for o in select c.oid::regclass::text as nome, c.relkind from pg_class c
+  for o in select c.oid::regclass::text as nome, c.relkind, c.relrowsecurity from pg_class c
             where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p','v','m','f','S')
               and not (c.relname = any(nomes))
               and not exists (select 1 from pg_depend d left join pg_class dono on dono.oid = d.refobjid
@@ -3843,7 +3845,7 @@ begin
   loop
     execute format('revoke all on %s %s from public, anon, authenticated',
                    case when o.relkind = 'S' then 'sequence' else 'table' end, o.nome);
-    insert into arcanex_faltas values (false, 'fechado|' || case o.relkind when 'S' then 'sequence ' when 'v' then 'view ' when 'm' then 'view ' else 'table ' end || translate(o.nome, chr(10) || chr(13), '  '));
+    insert into arcanex_faltas values (false, 'fechado|' || case when o.relrowsecurity then 'rls|' else '|' end || case o.relkind when 'S' then 'sequence ' when 'v' then 'view ' when 'm' then 'view ' else 'table ' end || translate(o.nome, chr(10) || chr(13), '  '));
   end loop;
   for o in $TABELAS_DE_SUSPENSOS_SQL loop
     execute format('revoke all on table %s from public, anon, authenticated', o.nome);

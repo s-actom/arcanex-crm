@@ -137,22 +137,13 @@ describe.skipIf(!container)("backup and restore SQL against a real database", ()
       || has_table_privilege('authenticated','public.contacts','select')::text`)).toBe("falsefalsetrue");
   }, 120000);
 
-  it("lists only the policies the product does not declare, however the baseline writes them", () => {
-    psql("kit_access", `drop schema public cascade; create schema public;
-      create table public.contacts(id int);
-      create policy plain_name on public.contacts using (true);
-      create policy "Quoted name" on public.contacts using (true);
-      create policy operator_policy on public.contacts using (true);
-      create policy tenant_isolation_contacts_all on public.contacts using (true);`);
+  /** What restore.sh prints at the end, over the database as it is and with this file as the baseline. */
+  function undeclared(baseline: string): string {
     const project = mkdtempSync(join(tmpdir(), "kit-list-"));
     mkdirSync(join(project, "supabase"));
-    writeFileSync(join(project, "supabase/baseline.sql"), `CREATE TABLE public.contacts (id int);
-create policy plain_name on public.contacts using (true);
-CREATE POLICY "Quoted name" ON "public"."contacts" USING (true);
-execute format('create policy tenant_isolation_%s_all on public.%I for all', r.relname, r.relname);
-`);
+    writeFileSync(join(project, "supabase/baseline.sql"), `CREATE TABLE public.contacts (id int);\n${baseline}\n`);
     try {
-      const output = execFileSync("bash", ["-c", `
+      return execFileSync("bash", ["-c", `
         set -euo pipefail
         source "${kit}/_common.sh"
         eval "$(sed -n '/^nomes_do_produto() {/,/^}/p;/^listar_o_que_o_produto_nao_declara() {/,/^}/p' "${kit}/restore.sh")"
@@ -160,12 +151,54 @@ execute format('create policy tenant_isolation_%s_all on public.%I for all', r.r
           docker exec -i "$TEST_DB_CONTAINER" psql -U postgres -d kit_access "$@"; }
         url_do_restore() { echo unused; }
         PROJECT_DIR="$1"; listar_o_que_o_produto_nao_declara`, "_", project], { encoding: "utf8" });
-      expect(output).toContain("operator_policy");
-      expect(output).not.toContain("plain_name");
-      expect(output).not.toContain("Quoted name");
-      expect(output).not.toContain("tenant_isolation_contacts_all");
     } finally {
       rmSync(project, { recursive: true, force: true });
     }
+  }
+
+  it("lists only the policies the product does not declare, however the baseline writes them", () => {
+    psql("kit_access", `drop schema public cascade; create schema public;
+      create table public.contacts(id int);
+      create policy plain_name on public.contacts using (true);
+      create policy "Quoted name" on public.contacts using (true);
+      create policy operator_policy on public.contacts using (true);
+      create policy tenant_isolation_contacts_all on public.contacts using (true);`);
+    const output = undeclared(`create policy plain_name on public.contacts using (true);
+CREATE POLICY "Quoted name" ON "public"."contacts" USING (true);
+execute format('create policy tenant_isolation_%s_all on public.%I for all', r.relname, r.relname);`);
+    expect(output).toContain("operator_policy");
+    expect(output).not.toContain("plain_name");
+    expect(output).not.toContain("Quoted name");
+    expect(output).not.toContain("tenant_isolation_contacts_all");
   }, 120000);
+
+  it("a policy that opens a table is listed even with the name the product gives to one that closes it", () => {
+    psql("kit_access", `drop schema public cascade; create schema public;
+      create table public.contacts(id int); create table public.deals(id int);
+      create policy papel_minimo_omissao_insert on public.contacts as restrictive for insert with check (true);
+      create policy papel_minimo_omissao_update on public.contacts as restrictive for update using (true);
+      create policy papel_minimo_omissao_delete on public.contacts as restrictive for delete using (true);
+      create policy contacto_escondido_select on public.contacts as restrictive for select using (true);
+      create policy papel_minimo_omissao_select on public.contacts for select using (true);
+      create policy papel_minimo_omissao_insert on public.deals for insert with check (true);
+      create policy papel_minimo_omissao_delete on public.deals using (true);
+      create policy contacto_escondido_select on public.deals for select using (true);`);
+    const output = undeclared(`v_nome := 'papel_minimo_omissao_' || v_cmd;
+perform private.fn_repor_politica(t.tabela, 'contacto_escondido_' || v_cmd, v_cmd, v_using, v_check);`);
+    expect(output.split("\n").filter((l) => l.startsWith("    ")).map((l) => l.trim())).toEqual([
+      "política contacto_escondido_select em deals",
+      "política papel_minimo_omissao_delete em deals",
+      "política papel_minimo_omissao_insert em deals",
+      "política papel_minimo_omissao_select em contacts",
+    ]);
+  }, 120000);
+
+  it("the grant on the screen is on a table with row level security, or on no table by name", () => {
+    const screen = (closed: string) =>
+      execFileSync("bash", ["-c", `source "${kit}/_common.sh"; relatar_modulos_suspensos() { :; }; BANCO_FECHADOS="$1"; dizer_avisos_do_banco v1 || true`, "_", closed], { encoding: "utf8" });
+    const both = screen("|table a_open\nrls|table b_guarded");
+    expect(both).toContain("    table a_open\n    table b_guarded\n");
+    expect(both).toContain("grant select on b_guarded to authenticated;");
+    expect(screen("|table a_open\n|view b_seen")).toContain("grant select on <tabela> to authenticated;");
+  });
 });
