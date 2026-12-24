@@ -1,5 +1,5 @@
 -- 9850 - stored responses and sent copies are read and written only by the server
--- manifest: **A member could read message text of contacts hidden from them, in three internal tables.** The stored responses of repeated requests and the copies of what the automation sent are now read and written only by the server, and with "Hide other sellers' contacts" on, a restricted seller no longer reads or searches transcripts of hidden contacts in the knowledge base. Screens do not change. While updating, a request repeated with the same key in the seconds before the new version is up can create twice.
+-- manifest: **A member could read message text of contacts hidden from them, in three internal tables.** The stored responses of repeated requests and the copies of what the automation sent are now read and written only by the server, and with "Hide other sellers' contacts" on, a restricted seller no longer reads or searches transcripts of hidden contacts in the knowledge base. Deleting a conversation also removes its transcript chunks, and the history import table is now read only by the server. Screens do not change. While updating, a request repeated with the same key in the seconds before the new version is up can create twice.
 
 -- Stored responses of creation routes (idempotency_keys) and the text of what the engine sent (outbound_copies)
 -- carry contact data, and any member of the company read and changed them. Both become server-only: no policy and
@@ -34,14 +34,34 @@ begin
 end $$;
 revoke all on public.idempotency_keys, public.outbound_copies from public, anon, authenticated;
 grant all on public.idempotency_keys, public.outbound_copies to service_role;
--- A transcript chunk follows its conversation; documents, FAQ, catalog and sites stay visible.
-do $$
+-- A transcript chunk follows its conversation; documents, FAQ, catalog and sites stay visible. A restricted
+-- seller reads a transcript only while its conversation exists and their session reads it.
+drop policy if exists ai_chunks_hidden_contact on public.ai_chunks;
+create policy ai_chunks_hidden_contact on public.ai_chunks as restrictive for select to authenticated
+  using (coalesce(metadata->>'conversation_id', '') not in (select e::text from private.fn_conversas_escondidas() e)
+         and (coalesce(metadata->>'conversation_id', '') = ''
+              or organization_id not in (select o from private.fn_orgs_restritas() o)
+              or exists (select 1 from public.conversations v
+                          where v.organization_id = ai_chunks.organization_id
+                            and v.id = case when ai_chunks.metadata->>'conversation_id' ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+                                        then (ai_chunks.metadata->>'conversation_id')::uuid end)));
+-- A deleted conversation takes its transcript with it. Per statement: clearing data deletes thousands at once.
+create index if not exists ai_chunks_conversation_idx on public.ai_chunks (organization_id, (metadata->>'conversation_id'))
+  where (metadata->>'conversation_id') is not null;
+create or replace function private.fn_apagar_trechos_das_conversas() returns trigger
+language plpgsql security definer set search_path = '' as $$
 begin
-  if not exists (select 1 from pg_policy where polrelid = 'public.ai_chunks'::regclass and polname = 'ai_chunks_hidden_contact') then
-    create policy ai_chunks_hidden_contact on public.ai_chunks as restrictive for select to authenticated
-      using (coalesce(metadata->>'conversation_id', '') not in (select e::text from private.fn_conversas_escondidas() e));
-  end if;
+  delete from public.ai_chunks c using apagadas a
+   where c.organization_id = a.organization_id and c.metadata->>'conversation_id' = a.id::text;
+  return null;
 end $$;
+revoke all on function private.fn_apagar_trechos_das_conversas() from public, anon, authenticated, service_role;
+drop trigger if exists ai_chunks_saem_com_a_conversa on public.conversations;
+create trigger ai_chunks_saem_com_a_conversa after delete on public.conversations
+  referencing old table as apagadas for each statement execute function private.fn_apagar_trechos_das_conversas();
+-- The history import cursor holds contact ids and phone numbers, and only the server reads the table.
+drop policy if exists mfa_session_proven on public.importacoes_de_historico;
+revoke select on public.importacoes_de_historico from authenticated;
 -- The two searches run as definer and would skip the policy.
 create or replace function public.retrieve_top_k_chunks(
   p_organization_id uuid,
@@ -78,6 +98,12 @@ begin
     and c.kb_version_id   = p_kb_version_id
     -- 9850: not a transcript of a hidden contact's conversation. A server caller has none hidden.
     and coalesce(c.metadata->>'conversation_id', '') not in (select e::text from private.fn_conversas_escondidas() e)
+    and (coalesce(c.metadata->>'conversation_id', '') = ''
+         or p_organization_id not in (select o from private.fn_orgs_restritas() o)
+         or exists (select 1 from public.conversations v
+                     where v.organization_id = c.organization_id
+                       and v.id = case when c.metadata->>'conversation_id' ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+                                   then (c.metadata->>'conversation_id')::uuid end))
     and (1 - (c.embedding <=> p_embedding)) >= p_threshold
   order by c.embedding <=> p_embedding asc
   limit greatest(p_k, 0);
@@ -125,6 +151,12 @@ begin
     and s.id = any(p_source_ids)
     -- 9850: not a transcript of a hidden contact's conversation. A server caller has none hidden.
     and coalesce(c.metadata->>'conversation_id', '') not in (select e::text from private.fn_conversas_escondidas() e)
+    and (coalesce(c.metadata->>'conversation_id', '') = ''
+         or p_organization_id not in (select o from private.fn_orgs_restritas() o)
+         or exists (select 1 from public.conversations v
+                     where v.organization_id = c.organization_id
+                       and v.id = case when c.metadata->>'conversation_id' ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+                                   then (c.metadata->>'conversation_id')::uuid end))
     and s.is_active
     and s.status = 'ready'
     and c.kb_version_id = s.active_kb_version_id

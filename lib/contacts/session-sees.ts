@@ -72,7 +72,8 @@ async function hiddenIds(
       .select("id")
       .eq("organization_id", caller.organizationId)
       .in("id", wanted.slice(from, from + BATCH));
-    if (error) {
+    // 22P02: a malformed id names no record, so it stays unseen ("not found") rather than a fault.
+    if (error && error.code !== "22P02") {
       failed = true;
       logger.error("contact_visibility_read_failed", { table, code: error.code, detail: error.message });
     }

@@ -61,8 +61,42 @@ describe("transcript chunks", () => {
     }
   });
 
+  const chunk = (position: number, conversation: string) =>
+    `insert into public.ai_chunks (organization_id, knowledge_source_id, kb_version_id, position, content, content_hash, token_count, embedding, metadata)
+       values ('${GOV_ORG}', '${FONTE}', '${VERSAO}', ${position}, 'x', 'h${position}', 1, ${VETOR}, '{"conversation_id":"${conversation}"}');`;
+
+  it("a transcript whose conversation does not exist is never read by a restricted seller", () => {
+    sql(chunk(10, id(999)) + chunk(11, "not-an-id"));
+    for (const leitura of [trechos, busca, buscaDasFontes]) {
+      expect(countAs(GOV_AGENT_A, leitura)).toBe(1);
+      expect(countAs(GOV_AGENT_B, leitura)).toBe(2);
+      expect(countAs(GOV_MANAGER, leitura)).toBe(4);
+    }
+    sql(`delete from public.ai_chunks where knowledge_source_id = '${FONTE}' and position >= 10;`);
+  });
+
+  it("10,000 deleted conversations take their transcripts in one statement, under the 8 s of a request", () => {
+    const many = `select ('98600000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid as cid, n from generate_series(1, 10000) n`;
+    sql(`
+      set session_replication_role = replica;
+      insert into public.conversations (id, organization_id, contact_id, channel_session_id, status)
+        select cid, '${GOV_ORG}', '${CONTATO}', gen_random_uuid(), 'resolved' from (${many}) m;
+      insert into public.ai_chunks (organization_id, knowledge_source_id, kb_version_id, position, content, content_hash, token_count, embedding, metadata)
+        select '${GOV_ORG}', '${FONTE}', '${VERSAO}', 100 + n, 'x', 'm' || n, 1, ${VETOR}, jsonb_build_object('conversation_id', cid) from (${many}) m;
+    `);
+    sql(`set statement_timeout = '8s'; delete from public.conversations where id::text like '98600000-%';`);
+    expect(Number(sql(`select count(*) from public.ai_chunks where knowledge_source_id = '${FONTE}';`).trim())).toBe(2);
+  }, 120_000);
+
   it("option off: nothing changes", () => {
     sql(`update public.organizations set settings = settings #- '{crm,esconder_contatos_de_outros_vendedores}' where id = '${GOV_ORG}';`);
     for (const leitura of [trechos, busca, buscaDasFontes]) expect(countAs(GOV_AGENT_A, leitura)).toBe(2);
+  });
+});
+
+describe("a deleted conversation", () => {
+  it("takes its transcript and leaves the document", () => {
+    sql(`delete from public.conversations where id = '${CONVERSA}';`);
+    for (const leitura of [trechos, busca, buscaDasFontes]) expect(countAs(GOV_MANAGER, leitura)).toBe(1);
   });
 });

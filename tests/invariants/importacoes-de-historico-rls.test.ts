@@ -3,9 +3,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { countAs, sql } from "./gov-helpers";
 
 /**
- * `importacoes_de_historico` (0724, #999): membro da organização lê a própria;
- * membro de OUTRA organização não lê; ninguém além do `service_role` escreve; e
- * só uma importação `rodando` por número.
+ * `importacoes_de_historico` (0724, #999; 9850): no session reads it; nobody but
+ * `service_role` writes; and only one `rodando` import per number.
  */
 const orgA = randomUUID(), orgB = randomUUID();
 const sessA = randomUUID(), sessB = randomUUID();
@@ -26,11 +25,12 @@ beforeAll(() => {
 });
 
 describe("importacoes_de_historico: RLS e unicidade", () => {
-  it("membro lê a importação da própria organização e não a da outra", () => {
-    expect(countAs(membroA, `select count(*) from importacoes_de_historico where id = '${impA}';`)).toBe(1);
-    expect(countAs(membroA, `select count(*) from importacoes_de_historico where id = '${impB}';`)).toBe(0);
-    expect(countAs(membroB, `select count(*) from importacoes_de_historico where id = '${impA}';`)).toBe(0);
-    expect(countAs(membroB, `select count(*) from importacoes_de_historico where id = '${impB}';`)).toBe(1);
+  // 9850 took the session read away: the cursor holds contact ids and phone numbers, and every screen reads
+  // this table through the server. The old assertion (a member reads their own company's row) no longer holds.
+  it("no session reads the table, not even of its own company", () => {
+    for (const member of [membroA, membroB]) {
+      expect(() => countAs(member, `select count(*) from importacoes_de_historico;`)).toThrow(/permission denied/);
+    }
   });
 
   it("escrita só pelo service_role: authenticated e anon não inserem, atualizam nem apagam", () => {
