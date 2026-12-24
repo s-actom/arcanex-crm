@@ -46,7 +46,7 @@ const EDITAR_ASSISTENTES = "editar assistentes (só admin, por aplicativo conect
 
 const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_list_event_types": { tokens: 204, motivo: BASE },
-  "crm_find_free_slots": { tokens: 941, motivo: "#2889: a descrição passou a dizer que cada horário traz `dia` (data civil completa, AAAA-MM-DD) e que `dia` deve ser OMITIDO em pedido aberto; o esquema aceita null no `dia` e no `dias_a_frente` (anyOf), que é o que o GPT manda no opcional que não usa" },
+  "crm_find_free_slots": { tokens: 969, motivo: "#2889: a descrição passou a dizer que cada horário traz `dia` (data civil completa, AAAA-MM-DD) e que `dia` deve ser OMITIDO em pedido aberto; o esquema aceita null no `dia` e no `dias_a_frente` (anyOf), que é o que o GPT manda no opcional que não usa; +28: an hour whose calendar could not be read is not in the list and may be free (measured)" },
   "crm_list_appointments": { tokens: 1478, motivo: BASE },
   "crm_search_contacts": { tokens: 135, motivo: BASE },
   "crm_get_contact": { tokens: 188, motivo: BASE },
@@ -388,7 +388,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // próprio teste: 56458.
 // +70: keeps_won on crm_create_stage (+30) and crm_update_stage (+40), measured by this test.
 // +23 em `crm_close_demand` (o agente da casa não fecha; vira pedido). MEDIDO pelo próprio teste com os dois: 56551.
-const TETO_TOTAL = 56551;
+// +28 on crm_find_free_slots (an hour whose calendar could not be read may be free). Measured: 56579.
+const TETO_TOTAL = 56579;
 
 const VARIANTE = "schedule_followup (com negócio)";
 
