@@ -178,6 +178,8 @@ describe("0150 — o segredo cifrado some da superfície do browser", () => {
  * se pode COM o par de casos acima provando papel de baixo barrado e papel de
  * cima passando.
  */
+// `idempotency_keys` and `outbound_copies` left the list with 9850: no session reaches them any more
+// (cases in copias-so-servidor-e-trechos-escondidos.test.ts).
 const DIVIDA_RBAC_CONHECIDA = new Set([
   "agent_cases", "agent_inbox_items", "ai_agent_runs",
   "ai_invocations",
@@ -187,10 +189,10 @@ const DIVIDA_RBAC_CONHECIDA = new Set([
   "disclosure_template_pointers", "disclosure_template_versions",
   "flywheel_distiller_proposals", "flywheel_judge_verdicts",
   "followup_enrollments", "followup_flow_pointers",
-  "idempotency_keys", "incidents", "job_queue", "judge_alignment_pool", "knowledge_searches",
+  "incidents", "job_queue", "judge_alignment_pool", "knowledge_searches",
   "lead_checkpoints", "lead_notes", "lead_state", "lead_state_transitions", "llm_calls",
   "meta_templates", "metrics", "nuvemshop_products", "orders", "org_memory_entries",
-  "org_memory_pointers", "org_memory_versions", "organizations", "outbound_copies",
+  "org_memory_pointers", "org_memory_versions", "organizations",
   "pacing_ledger",
   // phone_numbers (SIP module, #677): a leitura/escrita e org-scoped, mas o
   // segundo eixo (so agent+ resolve numero, so manager+ configura roteamento)
