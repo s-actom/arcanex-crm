@@ -2011,6 +2011,53 @@ describe("ExtensionsManager", () => {
     expect(enviado).toMatchObject({ accept_permissions: ["turn.send", "turn.handoff", "turn.context"] });
   });
 
+
+  it("keeps the form locked while an acceptance is being written, so no edit is lost to the reload", async () => {
+    // Accepting bumps the revision, and the reload remounts the card with what the server stored.
+    // An edit made while the write was in flight vanished without a word, and Save stayed disabled.
+    const card = (overrides: Partial<InstalledExtensionView>) =>
+      list(ORG_A, {
+        installations: [
+          installation({
+            permissions: ["turn.send"],
+            theme_palette: "sage",
+            layout_offered: "inbox-em-trilho",
+            ...overrides,
+          }),
+        ],
+      });
+    const before = card({ revision: 1, pending_permissions: ["turn.send"] });
+    const after = card({ revision: 2, accepted_permissions: ["turn.send"] });
+    let finishWrite = () => {};
+    let written = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method !== "PUT") return Promise.resolve(json({ data: written ? after : before }));
+        const id = new Headers(init.headers).get("Idempotency-Key")!;
+        return new Promise<Response>((resolve) => {
+          finishWrite = () => {
+            written = true;
+            resolve(json({ data: operation({ id, kind: "configure" }) }));
+          };
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderManager();
+
+    await user.click(await screen.findByTestId(`extension-accept-permissions-${INSTALLATION}`));
+    for (const field of ["enabled", "density", "description", "theme", "layout"]) {
+      expect(screen.getByTestId(`extension-${field}-${INSTALLATION}`), field).toBeDisabled();
+    }
+
+    await act(async () => finishWrite());
+    await waitFor(() =>
+      expect(screen.getByTestId(`extension-enabled-${INSTALLATION}`)).toBeEnabled(),
+    );
+    await user.click(screen.getByTestId(`extension-enabled-${INSTALLATION}`));
+    expect(screen.getByTestId(`extension-save-${INSTALLATION}`)).toBeEnabled();
+  });
 });
 
 describe("interruptor do módulo conectado (spec 33, D8)", () => {

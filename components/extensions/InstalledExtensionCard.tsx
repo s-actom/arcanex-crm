@@ -184,6 +184,9 @@ export function InstalledExtensionCard({
     (paletaOferecida !== null && theme !== paletaEfetiva) ||
     (layoutOferecido !== null && layout !== layoutEfetivo);
 
+  // A write bumps the revision and remounts this card, so an edit made meanwhile would be lost.
+  const fieldsLocked = busy || actionsDisabled;
+
   async function save() {
     // O merge é a regra do cartão (issue #3792): o corpo do PUT leva o que está gravado
     // e sobrepõe o que esta tela edita, para salvar a densidade não apagar o tema que a
@@ -432,7 +435,7 @@ export function InstalledExtensionCard({
               id={`enabled-${extension.id}`}
               data-testid={`extension-enabled-${extension.id}`}
               checked={enabled}
-              disabled={actionsDisabled}
+              disabled={fieldsLocked}
               onCheckedChange={setEnabled}
             />
           </div>
@@ -444,7 +447,7 @@ export function InstalledExtensionCard({
                 <Label htmlFor={`density-${extension.id}`}>{t("Densidade dos cards")}</Label>
                 <Select
                   value={density}
-                  disabled={actionsDisabled}
+                  disabled={fieldsLocked}
                   onValueChange={(value) => setDensity(value as ExtensionConfiguration["density"])}
                 >
                   <SelectTrigger
@@ -467,7 +470,7 @@ export function InstalledExtensionCard({
                   id={`description-${extension.id}`}
                   data-testid={`extension-description-${extension.id}`}
                   checked={showDescription}
-                  disabled={actionsDisabled}
+                  disabled={fieldsLocked}
                   onCheckedChange={setShowDescription}
                 />
               </div>
@@ -480,7 +483,7 @@ export function InstalledExtensionCard({
                   <Label htmlFor={`theme-${extension.id}`}>{t("Paleta da extensão")}</Label>
                   <Select
                     value={theme ?? "none"}
-                    disabled={actionsDisabled}
+                    disabled={fieldsLocked}
                     onValueChange={(value) =>
                       setTheme(value === "none" ? null : (value as PaletaDeTema))
                     }
@@ -510,7 +513,7 @@ export function InstalledExtensionCard({
                   <Label htmlFor={`layout-${extension.id}`}>{t("Disposição da extensão")}</Label>
                   <Select
                     value={layout ?? "none"}
-                    disabled={actionsDisabled}
+                    disabled={fieldsLocked}
                     onValueChange={(value) =>
                       setLayout(value === "none" ? null : (value as LayoutDeExtensao))
                     }
