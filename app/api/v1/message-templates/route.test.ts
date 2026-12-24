@@ -181,6 +181,16 @@ describe("POST /api/v1/message-templates — idempotência", () => {
     expect(db.recibos).toHaveLength(1);
   });
 
+  it("a colleague's key with the same body gets 409, never the stored response", async () => {
+    const db = banco();
+    await POST(req(CORPO, CHAVE));
+    h.guard.mockResolvedValue({ ok: true, user: { id: "someone-else", idioma: "pt" }, org: { orgId: ORG, role: "agent" } });
+    const outro = await POST(req(CORPO, CHAVE));
+    expect(outro.status).toBe(409);
+    expect((await outro.json()).data).toBeUndefined();
+    expect(db.templates).toHaveLength(1);
+  });
+
   it("(3) sem a chave: comportamento de antes — cria e não grava recibo", async () => {
     const db = banco();
 

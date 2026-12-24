@@ -54,6 +54,7 @@ const SESSAO: Linha = {
 const entrada = (over: Partial<Parameters<typeof publicarStatusDoWhatsapp>[0]> = {}) => ({
   canalId: CANAL,
   organizationId: ORG,
+  autor: "tok-1",
   imagem: { mime: "image/jpeg" as const, base64: IMG },
   contatos: ["+55 (15) 99999-9999"],
   ...over,
