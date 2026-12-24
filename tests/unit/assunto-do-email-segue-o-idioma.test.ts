@@ -277,6 +277,13 @@ describe("install-single-server.sh: o idioma da instalação não é fixo", () =
     );
   });
 
+  it("with no terminal and nothing to read, it does not stop and writes English, the product's default", () => {
+    const raiz = arvoreDoSingleServer();
+    const r = rodarInstalador(raiz, { entrada: "" });
+    expect(r.codigo, r.saida.slice(-800)).toBe(0);
+    expect(valor(path.join(raiz, ".env"), "APP_LOCALE")).toBe("en");
+  });
+
   it("a opção 4 (Français) grava fr no .env e o assunto em francês no GoTrue", () => {
     const raiz = arvoreDoSingleServer();
     const r = rodarInstalador(raiz, { entrada: "4\n" });
