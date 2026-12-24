@@ -38,6 +38,7 @@ const CONTATO_ID = "44444444-4444-4444-8444-444444444444";
 const URL_ROTA = `http://localhost/api/v1/contacts/${CONTATO_ID}/avatar`;
 const PARAMS = { params: Promise.resolve({ id: CONTATO_ID }) };
 
+vi.mock("@/lib/contacts/session-sees", () => import("../../../../../../tests/unit/helpers/opcao-desligada"));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/auth/server", () => ({ loadAuthUser: vi.fn() }));
