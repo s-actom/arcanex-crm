@@ -56,7 +56,15 @@ function fixturesDePublicacao(): { credential_id: string; channel_session_id: st
   return bloco;
 }
 
-const PUBLICAVEL = fixturesDePublicacao();
+// Seeded when the tests run, not when the file is collected: collection happens
+// before any journey of the run, and the seeded key would be in force for all of them.
+let PUBLICAVEL: ReturnType<typeof fixturesDePublicacao>;
+test.beforeAll(() => {
+  PUBLICAVEL = fixturesDePublicacao();
+});
+test.afterAll(() => {
+  execFileSync("npx", ["tsx", "scripts/e2e-elegibilidade-helpers.ts", "release-credential"], { stdio: "inherit" });
+});
 
 test.use({ locale: "pt-BR" });
 // 240s, como as vizinhas: inclui UMA re-semeadura do TOTP no login e duas publicações.

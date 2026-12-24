@@ -308,6 +308,22 @@ async function main(): Promise<void> {
         break;
       }
 
+      // ── release-credential ───────────────────────────────────────────────
+      // The seeded AI key is not decryptable. Left active in the shared
+      // organization it becomes the key every later journey resolves. Dropping
+      // the creds block makes the next J20 spec seed (and reactivate) again.
+      case "release-credential": {
+        const creds = JSON.parse(fs.readFileSync(CREDS_PATH, "utf8")) as Record<string, unknown>;
+        await pool.query(
+          `update ai_provider_credentials set is_active = false where organization_id = $1 and label = $2`,
+          [creds.org_id, "E2E Elegibilidade — credencial"],
+        );
+        delete creds.elegibilidade;
+        fs.writeFileSync(CREDS_PATH, JSON.stringify(creds, null, 2));
+        out({ ok: true });
+        break;
+      }
+
       // ── cleanup-flow <pointerId> ─────────────────────────────────────────
       // Desativa o pointer e apaga os enrollments que ticks intermediários
       // possam ter criado (a varredura de silêncio é cross-contato — pode ter

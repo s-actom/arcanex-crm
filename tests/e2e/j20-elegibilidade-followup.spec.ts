@@ -142,6 +142,10 @@ test.describe("J20.12 — o follow-up automático respeita o gate", () => {
     seedBase();
   });
 
+  test.afterAll(() => {
+    execFileSync("npx", ["tsx", "scripts/e2e-elegibilidade-helpers.ts", "release-credential"], { stdio: "inherit" });
+  });
+
   test("silencioso autorizado → enrola; silencioso NÃO autorizado → não enrola", async ({ page }) => {
     let pointerId = "";
     let agentId = "";
