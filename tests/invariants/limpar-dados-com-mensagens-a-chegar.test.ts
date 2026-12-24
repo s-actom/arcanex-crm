@@ -24,10 +24,11 @@ let rival: Client;
 let antesDeApagar: (tabela: string) => Promise<void> = async () => {};
 const codigos: string[] = [];
 
-/** The few calls the wipe makes to supabase-js, as SQL. */
+/** The few calls the wipe makes to supabase-js, as SQL. The rows its filters keep do not exist here, so they are ignored. */
+const semFiltro = <T extends object>(q: T) => Object.assign(q, { not: () => q, or: () => q });
 const cliente = {
   from: (tabela: TabelaOperacional) => ({
-    select: () => ({ eq: (_: string, org: string) => ({ order: () => ({ range: (de: number) => ({ maybeSingle: async () => {
+    select: () => ({ eq: (_: string, org: string) => semFiltro({ order: () => ({ range: (de: number) => ({ maybeSingle: async () => {
       const r = await limpeza.query(`select id from ${tabela} where organization_id = $1 order by id offset $2 limit 1`, [org, de]);
       return { data: r.rows[0] ?? null, error: null };
     } }) }) }) }),
@@ -43,7 +44,7 @@ const cliente = {
           return { count: null, error: erro };
         }
       };
-      return { lte: (_c: string, limite: string) => correr(limite), then: (ok: (v: unknown) => void, falha: (e: unknown) => void) => correr(null).then(ok, falha) };
+      return semFiltro({ lte: (_c: string, limite: string) => correr(limite), then: (ok: (v: unknown) => void, falha: (e: unknown) => void) => correr(null).then(ok, falha) });
     } }),
   }),
   storage: { from: () => ({ list: async () => ({ data: [], error: null }) }) },
