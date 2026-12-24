@@ -155,7 +155,7 @@ interface Scenario {
   kind: Kind;
   /** The model promises a transfer without calling the tool, whatever the prompt says. */
   promisesAnyway?: boolean;
-  /** It calls the tool with a payload the tool refuses, and answers the customer instead. */
+  /** It calls the tool with a field of the wrong type, and then writes to the customer. */
   callsItWrong?: boolean;
   /** What it puts in the closing instead of what the instruction asks. */
   closes?: Record<string, unknown>;
@@ -195,8 +195,7 @@ function obedientModel(s: Scenario) {
           ...(s.callsItWrong ? { o_que_tentei: "nada" } : {}),
           cliente_quer: "falar com a equipe",
         });
-        // Without the answer the turn would leave the customer with nothing, and the system hands
-        // such a turn over by itself: the scenario would no longer be a refused call.
+        // With the answer, the turn does not end with nothing said: the handover can only come from the call.
         steps = s.callsItWrong ? [request, call("send_message", { ainda_falta_responder: "nao", body: s.phrases.reply }), say("ok")] : [request, say("ok")];
       } else {
         did.push("answered");
@@ -496,11 +495,16 @@ describe("the notice", () => {
     expect(await notices()).toMatchObject([{ status: "open", ref_id: NUMBERS.tool.conversation }]);
   });
 
-  it("a call the tool refuses is not a handover: the team is told", async () => {
+  // Until bec2abdc3c the tool refused this call and the team only got a notice. Since then a field of
+  // the wrong type is left out and the person is called all the same, so there is nothing to warn
+  // about. A handover that really fails is measured in efeitos-do-fim-do-turno.test.ts, "the notice
+  // left and the handover failed".
+  it("a call with a badly written field hands over all the same, with no second notice", async () => {
     await answer(phrases.missed, { phrases, kind: "missed", callsItWrong: true });
     expect(did).toEqual(["called the tool"]);
-    expect(await handedOver()).toBe(false);
-    expect(await notices()).toMatchObject([{ status: "open", ref_id: NUMBERS.tool.conversation }]);
+    expect(await handedOver()).toBe(true);
+    expect(await notices()).toEqual([]);
+    expect(await anyNotice()).toEqual(["handoff"]);
   });
 
   it("is written in the language of the company", async () => {

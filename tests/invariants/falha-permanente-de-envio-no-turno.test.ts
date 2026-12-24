@@ -20,7 +20,8 @@ import type * as ObsLogger from "@/lib/agent-engine/obs/logger";
  *     aviso na Central: o da passagem, com o motivo da recusa. Sem passagem (o
  *     cliente só agradeceu), o aviso é o da recusa;
  *   - falha transitória (5xx/rede): o turno lança "re-tentado pela fila", como
- *     sempre, e não há aviso.
+ *     sempre, e não há aviso. On the last attempt nothing runs again: a person gets
+ *     the conversation.
  *
  * Harness igual a `limite-de-envios-por-turno.test.ts`.
  */
@@ -153,7 +154,7 @@ function montaHandler(doGenerate: unknown, permanente: boolean) {
   });
 }
 
-async function rodaTurno(handler: ReturnType<typeof montaHandler>): Promise<Error | null> {
+async function rodaTurno(handler: ReturnType<typeof montaHandler>, maxAttempts = 1): Promise<Error | null> {
   await pool.query("update job_queue set status = 'done' where status = 'pending'");
   const { job } = await m.queue.enqueueJob(pool, ORG, {
     kind: "inbound_turn",
@@ -165,7 +166,7 @@ async function rodaTurno(handler: ReturnType<typeof montaHandler>): Promise<Erro
       inbound_message_id: MSG,
       crm_event_id: "eeeeeeee-4700-4000-8000-000000000006",
     },
-    maxAttempts: 1,
+    maxAttempts,
   });
   const [claimed] = await m.queue.claimJobs(pool, { workerId: "falha-permanente", maxConcurrency: 1 });
   expect(claimed?.id).toBe(job.id);
@@ -316,11 +317,20 @@ describe("turno completo — o canal recusa o envio", () => {
   });
 
   it("falha transitória (5xx/rede): o turno lança e a fila re-tenta, como sempre — sem aviso", async () => {
-    const erro = await rodaTurno(montaHandler(modeloQueInsiste(1, "transitoria-a"), false));
+    // The job has attempts left. With a single one, as this case had until bec2abdc3c, nothing runs again.
+    const erro = await rodaTurno(montaHandler(modeloQueInsiste(1, "transitoria-a"), false), 3);
 
     expect(erro?.message).toMatch(/re-tentado pela fila/);
     expect(chamadasAoCanal).toHaveLength(1);
     expect(await avisosAbertos()).toEqual([]);
     expect(await passagem()).toEqual({ n: 0, silenciada: false });
+  });
+
+  it("the same failure on the last attempt: nothing runs again, so a person gets the conversation, with one notice", async () => {
+    const erro = await rodaTurno(montaHandler(modeloQueInsiste(1, "transitoria-b"), false));
+
+    expect(erro?.message).toMatch(/re-tentado pela fila/);
+    expect((await avisosAbertos()).map((a) => a.kind)).toEqual(["handoff"]);
+    expect(await passagem()).toEqual({ n: 1, silenciada: true });
   });
 });

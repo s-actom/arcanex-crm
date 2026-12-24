@@ -348,9 +348,12 @@ describe("knob 'on' — a TRAVA: envio que anuncia ação que falta não para o 
     );
     expect(inbox.rows).toHaveLength(1);
     expect(chamadasComFerramentas).toBe(3);
-    // Só a fala do modelo: com ela antes da passagem (seq > 0) o piso não fala.
-    expect(enviados).toHaveLength(1);
+    // Until bec2abdc3c any message of the model before the handover silenced the notice. Now only a text
+    // that says that the conversation goes to a person does (`afirmaQuePassou`): "vou chamar alguém"
+    // does not, and the notice follows it. Told twice is better than not told.
+    expect(enviados).toHaveLength(2);
     expect(enviados[0]).toContain("Vou chamar alguém da equipe");
+    expect(enviados[1]).toContain("Passei sua conversa para um atendente humano");
   });
 
   it("(ii-b) a promessa num passo ANTERIOR, sem marca, também segura: a passagem ACONTECE", async () => {

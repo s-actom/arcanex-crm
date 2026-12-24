@@ -12,6 +12,8 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { kitClient, startKitClient, stopKitClient } from "../helpers/kit-bench";
+
 const container = process.env.TEST_DB_CONTAINER as string;
 const template = process.env.TEST_DB_TEMPLATE_UMA_APLICACAO as string;
 if (!container || !template) throw new Error("run through `pnpm test:db`");
@@ -58,8 +60,8 @@ function run(before = "", role = "postgres") {
   const done = spawnSync(
     "bash",
     ["-c", `set -euo pipefail; kit="$PWD/\${KIT_UNDER_TEST:-selfhost-kit}"; KIT_DIR="$kit"; source "$kit/_common.sh"; cd "${dir}"; load_env .env
-      # Only the transport is replaced: the same flags, against the test database.
-      psql_run(){ docker exec -i ${container} psql -U postgres -d ${DB} -c 'set role ${role}' -v ON_ERROR_STOP=1 -f - "$@"; }
+      # Only the transport is replaced: the same client and flags, against the test database.
+      psql_run(){ docker exec -i ${kitClient} psql -h 127.0.0.1 -U postgres -d ${DB} -c 'set role ${role}' -v ON_ERROR_STOP=1 -f - "$@"; }
       ${before}
       ensure_encryption_key .env`],
     { encoding: "utf8" },
@@ -78,6 +80,8 @@ const writeEnv = (key: Key, value: string) =>
   writeFileSync(env, `# mine\nOTHER="a b"\n${KEYS.map((k) => `${k.variable}=${k === key ? value : "z".repeat(40)}`).join("\n")}\nLAST=1\n`, { mode: 0o600 });
 
 beforeAll(() => {
+  // The client of the server may be older: the one of 15 does not know \bind, which the kit uses.
+  startKitClient();
   sql(`drop database if exists ${DB} with (force);`, "template1");
   sql(`create database ${DB} template ${template};`, "template1");
 }, 120_000);
@@ -85,6 +89,7 @@ beforeEach(() => {
   sql("delete from public.contacts; delete from public.map_provider_credentials; delete from private.app_secrets;");
 });
 afterAll(() => {
+  stopKitClient();
   sql(`drop database if exists ${DB} with (force);`, "template1");
   rmSync(dir, { recursive: true, force: true });
 });
@@ -156,7 +161,7 @@ describe.each(KEYS)("ensure_encryption_key: $variable", (key) => {
     // The first one stops before its commit until the second is waiting for it.
     const held = (file: string, wait: string) =>
       new Promise((done) => spawn("bash", ["-c", `KIT_DIR="$PWD/selfhost-kit"; source selfhost-kit/_common.sh; set -euo pipefail
-        psql_run(){ sed "s/^commit;/${wait}commit;/" | docker exec -i ${container} psql -U postgres -d ${DB} -v ON_ERROR_STOP=1 -f - "$@"; }
+        psql_run(){ sed "s/^commit;/${wait}commit;/" | docker exec -i ${kitClient} psql -h 127.0.0.1 -U postgres -d ${DB} -v ON_ERROR_STOP=1 -f - "$@"; }
         acertar_chave_de_cifra ${key.name} ${key.variable} "${file}"`], { stdio: "ignore", env: { PATH: process.env.PATH, NODE_ENV: "test" } }).on("close", done));
     const first = held(both[0]!, "do \\$w\\$ begin for i in 1..200 loop perform pg_stat_clear_snapshot(); exit when exists (select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'); perform pg_sleep(0.05); end loop; end \\$w\\$; ");
     while (!sql("select 1 from pg_stat_activity where datname = current_database() and query like 'do $w$%' and pid <> pg_backend_pid();")) await new Promise((r) => setTimeout(r, 50));
