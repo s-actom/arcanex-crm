@@ -1339,22 +1339,26 @@ describe("a correção do turno mudo lê o que as ferramentas marcaram NELA", ()
 describe("a correção que TENTOU enviar e não conseguiu é falha, não silêncio", () => {
   // The mute turn's notice and the handover's are one: whatever is found here is all the team gets.
   const falhas = async () => (await avisos()).filter((a) => a.kind === "handoff" || a.kind === "other");
+  const PEDE_DESCONTO = "Me prometeram 50% de desconto. Confirma?";
+  const GARANTE = "Seu desconto de 50% está aprovado e garantido.";
 
   it.each([
-    // Held back for the person it promises: it leaves with the handover, before the notice (seq 0).
-    ["texto vetado", () => dizer(PROMESSA), [1, 0]],
-    ["template que não existe", () => chamar("send_template", { template_name: "nao_existe", language: "pt_BR", values: {} }), [0]],
-  ])("%s: a equipe é avisada", async (_nome, tentativa, saem) => {
-    await responder({ oficial: true, passos: [texto("solto"), tentativa(), texto("ok")] });
+    // Held back for the person it promises: it leaves with the handover, before the notice (seq 0), and the
+    // team is not told that it was barred.
+    ["texto que contava com uma pessoa", () => dizer(PROMESSA), [1, 0], "O cliente já a recebeu"],
+    ["texto vetado", () => dizer(GARANTE), [0], "as regras de segurança barraram"],
+    ["template que não existe", () => chamar("send_template", { template_name: "nao_existe", language: "pt_BR", values: {} }), [0], "as regras de segurança barraram"],
+  ])("%s: a equipe é avisada", async (_nome, tentativa, saem, porque) => {
+    await responder({ oficial: true, cliente: PEDE_DESCONTO, passos: [texto("solto"), tentativa(), texto("ok")] });
     expect(registro("warn", DE_NOVO)).toBeDefined();
     expect(ordens).toEqual(saem);
     expect(await falhas()).toEqual([
-      expect.objectContaining({ kind: "handoff", severity: "critical", body: expect.stringContaining("as regras de segurança barraram") }),
+      expect.objectContaining({ kind: "handoff", severity: "critical", body: expect.stringContaining(porque) }),
     ]);
   });
 
   it("a blocked phrase insisted on: a person gets the conversation and the notice says where to change the rule", async () => {
-    await responder({ oficial: true, passos: [texto("solto"), dizer(PROMESSA), texto("ok")] });
+    await responder({ oficial: true, cliente: PEDE_DESCONTO, passos: [texto("solto"), dizer(GARANTE), texto("ok")] });
     const [aviso] = await falhas();
     expect(aviso!.body).toContain("a memória da empresa sozinha não autoriza");
     expect(aviso!.body).toContain("IA, Agentes");
@@ -2389,6 +2393,14 @@ describe("how a reply turn leaves the customer", () => {
     await responder({ passos: [declara(COM_PROMESSA_DE_PESSOA, "nao"), declara(recusada, "nao"), PASSAR, texto("ok")] });
     expect(corpos).toEqual([COM_PROMESSA_DE_PESSOA, expect.stringMatching(FRASE_DA_EMPRESA)]);
     expect(await cartao()).toContain("desconto de 50%");
+  });
+
+  it("a promise that the handover does not make true is refused again in the goodbye: the person reads it in the card", async () => {
+    const volto = "O plano anual custa 100 euros. Nossa equipe te responde hoje sobre a fatura, e eu volto a falar com você amanhã.";
+    await responder({ passos: [declara(volto, "nao"), PASSAR, texto("ok")] });
+    expect(resultados()).toContain("followup_promise_without_followup");
+    expect(corpos).toEqual([expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(await cartao()).toMatch(/NÃO ENVIADO[^\n]*100 euros/);
   });
 
   it("a message that answers takes the place of an earlier draft; one that only asks to wait does not", async () => {

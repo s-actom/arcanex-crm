@@ -6307,6 +6307,7 @@
   "O atendimento automático falhou": "自动客服出现故障",
   "A conversa passou do limite de respostas automáticas": "该会话超过了自动回复上限",
   "Retorno automático desligado; estava marcado para {quando}.": "自动跟进已关闭；原定时间为 {quando}。",
+  "A resposta da IA ficou retida até a conversa passar para uma pessoa. O cliente já a recebeu.": "AI 的回复一直保留到对话转交给人工为止。客户现已收到该回复。",
   "A voz usa o modelo {modelo}, que o fornecedor desliga em {data}": "语音使用模型 {modelo}，供应商将于 {data} 停用该模型",
   "A partir dessa data as chamadas passam a usar {substituto}. Confirme o modelo em IA, Agentes, aba Voz, e faça uma chamada de teste.": "自该日期起，通话将使用 {substituto}。请在“AI、智能体、语音”标签页确认模型，并拨打一次测试电话。",
   "Desculpe, não foi possível continuar esta ligação. A nossa equipe já foi avisada. Até logo.": "抱歉，本次通话无法继续。我们的团队已收到通知。再见。",

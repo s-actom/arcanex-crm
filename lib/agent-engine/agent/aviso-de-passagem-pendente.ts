@@ -84,13 +84,20 @@ export function numerosDiferentes(a: string, b: string): boolean {
   return [...de].some((n) => !para.has(n)) && [...para].some((n) => !de.has(n));
 }
 
-const LE = /(?:^|_)(?:get|list|search|find|query|describe|count|read|ler|buscar|consultar|disponibilidade|reservas)(?:_|$)/;
+/** Calls that take a note or send, and bring nothing that would change a message already written. Any other,
+ * and any tool to come, counts as reading: in doubt, a person. */
+const SO_REGISTA = new Set([
+  'send_message', 'send_template', 'crm_send_material', 'finish_without_reply', 'update_lead_state', 'save_lead_note', 'schedule_followup',
+  'crm_schedule_followup', 'crm_add_case_note', 'crm_create_task', 'crm_update_task', 'crm_create_lead', 'crm_update_lead',
+  'crm_move_lead_stage', 'crm_update_contact', 'crm_link_contact_to_lead', 'crm_manage_tags', 'crm_propose_contact_field',
+  'crm_propose_lead_fields_from_document', 'crm_save_lead_diagnosis', 'crm_save_org_memory', 'crm_set_conversation_sector',
+]);
 
-/** The model read something after that message, and wrote it without that. Taking a note is not reading. */
+/** The model read something after that message, and wrote it without that. */
 export function consultouDepois(mensagens: readonly ModelMessage[], chamada: string): boolean {
   const chamadas = mensagens.map((m) =>
     m.role === 'assistant' && Array.isArray(m.content) ? m.content.filter((p) => p.type === 'tool-call') : [],
   );
   const onde = chamadas.findIndex((ps) => ps.some((p) => p.toolCallId === chamada));
-  return onde >= 0 && chamadas.slice(onde + 1).some((ps) => ps.some((p) => LE.test(p.toolName)));
+  return onde >= 0 && chamadas.slice(onde + 1).some((ps) => ps.some((p) => !SO_REGISTA.has(p.toolName)));
 }

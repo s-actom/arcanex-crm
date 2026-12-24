@@ -18135,6 +18135,7 @@
   "O atendimento automático falhou": "The automatic service failed",
   "A conversa passou do limite de respostas automáticas": "The conversation went over the limit of automatic replies",
   "Retorno automático desligado; estava marcado para {quando}.": "Automatic follow-up switched off; it was scheduled for {quando}.",
+  "A resposta da IA ficou retida até a conversa passar para uma pessoa. O cliente já a recebeu.": "The AI’s reply was held until the conversation went to a person. The customer has now received it.",
   "A voz usa o modelo {modelo}, que o fornecedor desliga em {data}": "Voice uses the model {modelo}, which the provider switches off on {data}",
   "A partir dessa data as chamadas passam a usar {substituto}. Confirme o modelo em IA, Agentes, aba Voz, e faça uma chamada de teste.": "From that date calls will use {substituto}. Check the model under AI, Agents, Voice tab, and make a test call.",
   "Desculpe, não foi possível continuar esta ligação. A nossa equipe já foi avisada. Até logo.": "Sorry, we could not continue this call. Our team has already been told. Goodbye.",

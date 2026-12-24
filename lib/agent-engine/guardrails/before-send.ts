@@ -792,16 +792,22 @@ export const casePromiseGate: Gate = {
         // Casos ligados continuam no caminho de baixo (código e fail-safe de caso
         // aberto intactos); só o caminho sem casos usa o veto próprio.
         if (!ctx.casesEnabled) {
+          // A person who "answers you today" is held back like any other promise of one (`comRascunho`).
+          const guardada =
+            soRetornoDeHumano && ctx.handoffFeitoNesteTurno === false
+              ? ' Se quem volta a falar é uma pessoa da equipe, chame a tool request_human_handoff: esta mensagem ' +
+                'ficou guardada e sai inteira nessa altura, não a repita em aviso_ao_cliente.'
+              : '';
           return {
             pass: false,
             code: 'followup_promise_without_followup',
             reason:
-              ctx.followup.disponivel === true
+              (ctx.followup.disponivel === true
                 ? 'Você prometeu voltar a falar com o cliente, mas não deixou o retorno marcado. ' +
                   'Chame a tool schedule_followup (agendando o retorno) antes de confirmar — ' +
                   'ou reformule a mensagem sem prometer retorno.'
                 : 'Você prometeu voltar a falar com o cliente, mas este agente não tem a ' +
-                  'ferramenta de retorno. Reformule a mensagem sem prometer voltar.',
+                  'ferramenta de retorno. Reformule a mensagem sem prometer voltar.') + guardada,
           };
         }
       }

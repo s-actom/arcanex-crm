@@ -92,8 +92,9 @@ export interface OpcoesDaPassagem {
   avisarNoTurno?: () => Promise<DesfechoDoAvisoAoCliente>;
   /** Title of this conversation's notice. */
   titulo?: string;
-  /** Why the turn ended without an answer, in the organization's language: a line of the notice. */
-  detalhe?: string;
+  /** Why the turn ended without an answer, in the organization's language: a line of the notice. Asked for
+   * after the goodbye, which may have sent what was held back. */
+  detalhe?: () => string | null;
   /** What the AI wrote and the customer did not read. Only the person who opens the conversation sees it. */
   naoEnviado?: () => readonly NaoEnviado[];
 }
@@ -169,7 +170,7 @@ async function passarReservada(
   const causa: CausaDaFalha = recusa ? 'envio_recusado' : opts.causa;
   const daEtapa = causa === 'etapa_exige_pessoa';
   const motivoCodigo: MotivoDaPassagem = daEtapa ? 'critical_stage' : 'falha_da_ia';
-  const detalhes = [opts.detalhe, recusa];
+  const detalhes = () => [opts.detalhe?.(), recusa];
   // Read before the handover, which disables them, and kept for the attempt after a crash.
   let desligado = typeof payload.retornos_desligados === 'string' ? payload.retornos_desligados : null;
   if (!(INICIO in payload)) {
@@ -209,7 +210,7 @@ async function passarReservada(
           : await avisarSemTurno(alvo, log);
 
     const base = montarBriefingDaPassagem({ checkpoint: null, motivo: { codigo: motivoCodigo }, naoEnviado: opts.naoEnviado?.() ?? [], idioma });
-    const linhas = [base.body, ...detalhes, desligado].filter(Boolean);
+    const linhas = [base.body, ...detalhes(), desligado].filter(Boolean);
     const passagem = {
       origem: 'runtime_nativo' as const,
       motivoCodigo,
@@ -238,7 +239,7 @@ async function passarReservada(
   } else {
     await entregarADistribuicao(pool, alvo, log);
   }
-  await umSoAviso(pool, alvo, [...detalhes, desligado]);
+  await umSoAviso(pool, alvo, [...detalhes(), desligado]);
   await marcar(pool, alvo.organizationId, alvo.jobId, {
     causa_da_falha: causa,
     conversa_passada: alvo.conversationId,

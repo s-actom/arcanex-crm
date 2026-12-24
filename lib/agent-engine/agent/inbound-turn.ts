@@ -781,10 +781,10 @@ export const AGENT_TOOL_DEFS = {
           .optional()
           .catch(undefined)
           .describe(
-            'a última mensagem antes de a pessoa chegar, na língua em que o cliente escreve: diga que alguém da equipe vai ' +
-              'continuar a conversa, sem prazo e sem dizer o que a equipe vai fazer. O sistema a envia antes de passar a ' +
-              'conversa, depois das suas mensagens que ficaram guardadas: não as repita, escreva só o que falta ou o que ' +
-              'corrige. Sem este campo, sai a frase padrão da empresa, que pode estar em outra língua.',
+            'a última mensagem antes de a pessoa chegar, na língua em que o cliente escreve: responda ao que perguntou, se ' +
+              'ainda não respondeu, e diga que alguém da equipe vai continuar a conversa, sem prazo e sem dizer o que fará. Sai ' +
+              'depois das suas mensagens guardadas: não as repita, escreva só o que falta ou corrige. Sem este campo, ' +
+              'sai a frase padrão da empresa, que pode estar em outra língua.',
           ),
         reason: z.string().optional().catch(undefined).describe('sinônimo antigo de por_que (ainda aceito)'),
       })
@@ -3052,7 +3052,6 @@ export async function runAgentTurn(
     const resposta = input.tracoDoTurno?.resposta;
     let passou = false;
     if (resposta && !resposta.dispensada() && (resposta.devePessoa() || (eTurnoDeResposta(job) && !resposta.respondeu()))) {
-      const detalhe = resposta.detalhe();
       const desfechoDaPassagem = await passarConversaPorFalha(
         pool,
         alvoDoFecho,
@@ -3063,7 +3062,7 @@ export async function runAgentTurn(
             : resposta.porLimite()
               ? 'teto_de_respostas'
               : 'sem_resposta',
-          ...(detalhe ? { detalhe } : {}),
+          detalhe: resposta.detalhe,
           naoEnviado: resposta.naoEnviado,
           // Same sender, gates and language as every other handover of a live turn.
           avisarNoTurno: () => escoltaDoTurno.avisarLead('outro', { semTetoDeRespostas: true }),
@@ -4770,6 +4769,8 @@ async function executarTurnoDoAgente(
   let vetoPeloLimite = false;
   let vetoQueCala = false;
   let passouParaAEquipe = false;
+  /** Something the model wrote left with the handover: the team is not told that it was barred. */
+  let saiuComAPassagem = false;
   // #5525 — what the model wrote, could have left, and did not (`aviso-de-passagem-pendente.ts`).
   const rascunhos = criarRascunhos();
   let passagem: Promise<unknown> | null = null;
@@ -4811,18 +4812,23 @@ async function executarTurnoDoAgente(
       const corpo = formatarParaWhatsApp(args.body);
       // A person who "calls you today" is a promise of a person too, and true once somebody has the conversation.
       const codigo =
-        resultado.error?.code === 'followup_promise_without_followup' && detectHumanPromise(corpo, agentConfig?.handoffKeywords)
+        !passouParaAEquipe && resultado.error?.code === 'followup_promise_without_followup' && detectHumanPromise(corpo, agentConfig?.handoffKeywords)
           ? CODIGO_DA_PROMESSA_RETIDA
           : (resultado.error?.code ?? '');
       if (resultado.ok) {
         lido(corpo);
-        if (passouParaAEquipe) return resultado;
+        if (passouParaAEquipe) {
+          saiuComAPassagem = true;
+          return resultado;
+        }
         substituidos(rascunhos.saiu(corpo, passo));
         // Written again after the refusal, and it promises nobody.
         const falta = (args as { ainda_falta_responder?: AindaFaltaResponder }).ainda_falta_responder ?? 'nao';
         if (devidaDesde !== null && passo > devidaDesde && (falta === 'nao' || falta === 'pergunto_ao_cliente') && !soPedeEspera(corpo))
           await devePessoa(null, null);
       } else if (
+        // After the goodbye nobody sends what is kept: a refusal goes to the card.
+        !passouParaAEquipe &&
         rascunhos.guardar(codigo, {
           corpo,
           passo,
@@ -5207,7 +5213,10 @@ async function executarTurnoDoAgente(
     input.tracoDoTurno.resposta = {
       respondeu: () => roteiroEnviou || !semResposta(),
       dispensada: () => vetoQueCala || turnoDescartado || passouParaAEquipe || capDeEnvioAtingido(),
-      detalhe: () => detalheDoTurnoMudo,
+      detalhe: () =>
+        detalheDoTurnoMudo !== null && saiuComAPassagem
+          ? traduzir('A resposta da IA ficou retida até a conversa passar para uma pessoa. O cliente já a recebeu.', idiomaDaOrg)
+          : detalheDoTurnoMudo,
       canalRecusou: () => falhaPermanenteNoTurno,
       porLimite: () => vetoPeloLimite,
       // The handover does not wait on it: without this text, the configured phrase leaves.

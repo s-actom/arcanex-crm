@@ -88,6 +88,15 @@ describe("#5525 item 3 — retenção da promessa de passagem", () => {
   const corpos = (rs: readonly { corpo: string }[]) => rs.map((r) => r.corpo);
   const RESPOSTA = "O plano anual custa 100 euros. Vou chamar o gerente.";
 
+  it.each([
+    ["Nossa equipe te responde hoje sobre a fatura.", true],
+    ["Eu volto a falar com você amanhã.", false],
+  ])("a return with nothing scheduled, %s: the refusal says that it was kept when a person returns (%s)", async (body, guardada) => {
+    const veto = await runBeforeSend(argsDoTurno({ body, followup: { disponivel: true, agendadoNesteTurno: false } }));
+    expect(veto).toMatchObject({ status: "vetoed", code: "followup_promise_without_followup" });
+    expect(JSON.stringify(veto).includes("esta mensagem ficou guardada")).toBe(guardada);
+  });
+
   it("(a) promessa vetada → mensagem retida → a tool vem → ela sai inteira, uma vez", async () => {
     const rascunhos = criarRascunhos();
     const veto = await runBeforeSend(argsDoTurno());
@@ -175,7 +184,7 @@ describe("#5525 item 3 — retenção da promessa de passagem", () => {
     // Taking a note changes nothing in what was written.
     for (const nota of ["update_lead_state", "save_lead_note", "schedule_followup", "crm_move_lead_stage", "crm_update_task", "send_message"])
       expect(consultouDepois([chamou("c1"), chamouA(nota, "c2")], "c1"), nota).toBe(false);
-    for (const leitura of ["get_lead_context", "ler_documento", "read_skill_reference", "crm_search_products", "crm_list_contact_orders", "crm_find_and_book_appointment", "crm_query_external_data", "crm_feegow_consultar_vagas"])
+    for (const leitura of ["get_lead_context", "ler_documento", "read_skill_reference", "crm_search_products", "crm_list_contact_orders", "crm_find_and_book_appointment", "crm_query_external_data", "crm_feegow_consultar_vagas", "crm_amigo_doctors_available", "crm_amigo_calendar", "a_tool_to_come"])
       expect(consultouDepois([chamou("c1"), chamouA(leitura, "c2")], "c1"), leitura).toBe(true);
   });
 

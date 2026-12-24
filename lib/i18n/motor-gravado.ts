@@ -29,6 +29,7 @@ export const TEXTOS_DO_MOTOR_GRAVADO = {
   "O atendimento automático falhou": { es: "La atención automática falló" },
   "A conversa passou do limite de respostas automáticas": { es: "La conversación superó el límite de respuestas automáticas" },
   "Retorno automático desligado; estava marcado para {quando}.": { es: "Seguimiento automático desactivado; estaba programado para {quando}." },
+  "A resposta da IA ficou retida até a conversa passar para uma pessoa. O cliente já a recebeu.": { es: "La respuesta de la IA quedó retenida hasta que la conversación pasó a una persona. El cliente ya la recibió." },
   "A voz usa o modelo {modelo}, que o fornecedor desliga em {data}": { es: "La voz usa el modelo {modelo}, que el proveedor desactiva el {data}" },
   "A partir dessa data as chamadas passam a usar {substituto}. Confirme o modelo em IA, Agentes, aba Voz, e faça uma chamada de teste.": { es: "A partir de esa fecha las llamadas usarán {substituto}. Revise el modelo en IA, Agentes, pestaña Voz, y haga una llamada de prueba." },
   "Desculpe, não foi possível continuar esta ligação. A nossa equipe já foi avisada. Até logo.": { es: "Disculpe, no fue posible continuar esta llamada. Nuestro equipo ya fue avisado. Hasta luego." },

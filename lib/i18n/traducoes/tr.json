@@ -11812,6 +11812,7 @@
   "O atendimento automático falhou": "Otomatik hizmet başarısız oldu",
   "A conversa passou do limite de respostas automáticas": "Görüşme otomatik yanıt sınırını aştı",
   "Retorno automático desligado; estava marcado para {quando}.": "Otomatik geri dönüş kapatıldı; {quando} için planlanmıştı.",
+  "A resposta da IA ficou retida até a conversa passar para uma pessoa. O cliente já a recebeu.": "Yapay zekanın yanıtı, konuşma bir kişiye geçene kadar bekletildi. Müşteri yanıtı aldı.",
   "A voz usa o modelo {modelo}, que o fornecedor desliga em {data}": "Ses, sağlayıcının {data} tarihinde kapatacağı {modelo} modelini kullanıyor",
   "A partir dessa data as chamadas passam a usar {substituto}. Confirme o modelo em IA, Agentes, aba Voz, e faça uma chamada de teste.": "Bu tarihten itibaren aramalar {substituto} kullanacak. Modeli Yapay Zekâ, Temsilciler, Ses sekmesinden kontrol edin ve bir deneme araması yapın.",
   "Desculpe, não foi possível continuar esta ligação. A nossa equipe já foi avisada. Até logo.": "Üzgünüz, bu aramaya devam edemedik. Ekibimize haber verildi. Hoşça kalın.",

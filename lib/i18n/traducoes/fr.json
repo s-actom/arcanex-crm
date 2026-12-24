@@ -17979,6 +17979,7 @@
   "O atendimento automático falhou": "Le service automatique a échoué",
   "A conversa passou do limite de respostas automáticas": "La conversation a dépassé la limite de réponses automatiques",
   "Retorno automático desligado; estava marcado para {quando}.": "Relance automatique désactivée ; elle était prévue pour {quando}.",
+  "A resposta da IA ficou retida até a conversa passar para uma pessoa. O cliente já a recebeu.": "La réponse de l'IA a été retenue jusqu'au transfert de la conversation à une personne. Le client l'a maintenant reçue.",
   "A voz usa o modelo {modelo}, que o fornecedor desliga em {data}": "La voix utilise le modèle {modelo}, que le fournisseur désactive le {data}",
   "A partir dessa data as chamadas passam a usar {substituto}. Confirme o modelo em IA, Agentes, aba Voz, e faça uma chamada de teste.": "À partir de cette date, les appels utiliseront {substituto}. Vérifiez le modèle dans IA, Agents, onglet Voix, et passez un appel d'essai.",
   "Desculpe, não foi possível continuar esta ligação. A nossa equipe já foi avisada. Até logo.": "Désolé, il n'a pas été possible de poursuivre cet appel. Notre équipe a déjà été prévenue. Au revoir.",
