@@ -11824,6 +11824,7 @@
   "A voz usa o modelo {modelo}, que o fornecedor desliga em {data}": "Ses, sağlayıcının {data} tarihinde kapatacağı {modelo} modelini kullanıyor",
   "A partir dessa data as chamadas passam a usar {substituto}. Confirme o modelo em IA, Agentes, aba Voz, e faça uma chamada de teste.": "Bu tarihten itibaren aramalar {substituto} kullanacak. Modeli Yapay Zekâ, Temsilciler, Ses sekmesinden kontrol edin ve bir deneme araması yapın.",
   "Desculpe, não foi possível continuar esta ligação. A nossa equipe já foi avisada. Até logo.": "Üzgünüz, bu aramaya devam edemedik. Ekibimize haber verildi. Hoşça kalın.",
+  "Não tem vaga nesse horário, mas não consegui confirmar o resto da agenda.": "Bu saat müsait değil, ancak takvimin geri kalanını doğrulayamadım.",
   "A IA não conseguiu continuar uma ligação — ligue de volta ao cliente": "Yapay zekâ bir aramayı sürdüremedi — müşteriyi geri arayın",
   "A ligação terminou antes do fim do atendimento.": "Arama, müşteriye verilen hizmet tamamlanmadan sona erdi.",
   "O fornecedor de voz recusou a configuração: confirme o modelo em IA, Agentes, aba Voz": "Ses sağlayıcısı yapılandırmayı reddetti: modeli Yapay Zekâ, Asistanlar, Ses sekmesinden kontrol edin",

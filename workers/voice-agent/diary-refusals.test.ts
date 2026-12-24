@@ -25,6 +25,7 @@ import {
   crmListEventTypes,
   crmRescheduleAppointment,
 } from "@/lib/mcp/tools/agendamento";
+import type { Idioma } from "@/lib/i18n/idiomas";
 import type { McpContext } from "@/lib/mcp/types";
 
 import { montarAgendaDaVoz } from "./agenda-da-voz";
@@ -58,7 +59,7 @@ const supabase = {
   rpc: async (name: string, args: Record<string, unknown>) => ({ data: functions[name]?.(args) ?? [], error: null }),
 } as never;
 
-const diary = () => montarAgendaDaVoz({ supabase, organizationId: ORG, callId: "call", agentId: "agent", contactId: CONTACT, idioma: "pt-BR" });
+const diary = (idioma: Idioma | null = "pt-BR") => montarAgendaDaVoz({ supabase, organizationId: ORG, callId: "call", agentId: "agent", contactId: CONTACT, idioma });
 const ctx = { organizationId: ORG, role: "ai_operator", actor: { type: "ai_agent", id: "agent" }, apiTokenId: "", requestId: "call", supabase, contatoDoTurno: CONTACT } as unknown as McpContext;
 const textOf = (r: unknown) => (r as { mensagem: string }).mensagem;
 
@@ -242,13 +243,23 @@ describe("a service with a calendar that could not be read", () => {
 
   it("nothing is free, and only a part could not be read: an hour that is taken, or that the service does not have, is not in doubt", async () => {
     service((hour) => (hour.endsWith("T14") ? "capacity_reached" : "availability_unverified"));
-    const taken = { recusa: "Não tem vaga nesse horário. Quer que eu olhe outro dia?" };
+    const taken = { recusa: "Não tem vaga nesse horário, mas não consegui confirmar o resto da agenda." };
     for (const when of [thatDay, {}]) {
-      expect(await both({ hora: "14:00", ...when })).toEqual(taken);
-      expect(await both({ hora: "19:00", ...when })).toEqual(taken);
+      // 14:30: between two hours of the service, and 15:00 may be free. Another day is not offered.
+      for (const hora of ["14:00", "14:30", "19:00"]) expect(await both({ hora, ...when })).toEqual(taken);
       expect(await both({ hora: "15:00", ...when })).toEqual({ recusa: `${UNKNOWN} nesse horário.` });
       expect(await diary().horariosLivres({ tipo: SLUG, ...when })).toBe(`${UNKNOWN}.`);
     }
+  });
+
+  it.each([
+    [null, "Não tem vaga nesse horário, mas não consegui confirmar o resto da agenda."],
+    ["es", "No hay disponibilidad en ese horario, pero no pude confirmar el resto de la agenda."],
+    ["en", "That time isn't available, but I couldn't confirm the rest of the calendar."],
+    ["fr", "Ce créneau n'est pas disponible, mais je n'ai pas pu confirmer le reste de l'agenda."],
+  ] as const)("the same, in the language of the call (%s)", async (idioma, recusa) => {
+    service(() => "availability_unverified");
+    expect(await diary(idioma).preparar({ tipo: SLUG, hora: "14:30", ...thatDay })).toEqual({ recusa });
   });
 
   it("a person's calendar that was never read only adds free hours: an empty list is certain", async () => {

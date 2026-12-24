@@ -31,6 +31,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { diaLocalISO } from "@/lib/agenda/fuso";
 import { MOTIVOS_DO_SERVICO } from "@/lib/agenda/servicos/motivos";
+import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { auditMcpToolCall } from "@/lib/mcp/audit";
 import type { McpContext } from "@/lib/mcp/types";
@@ -389,6 +390,11 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
     }
     const alternativas = alternativasFaladas(payload);
     if (faltaConfirmar(payload, args.dia, hora)) return { recusa: `${SEM_CONFIRMAR} nesse horário.${alternativas}` };
+    if (alternativas === "" && faltaConfirmar(payload, args.dia)) {
+      return {
+        recusa: traduzir("Não tem vaga nesse horário, mas não consegui confirmar o resto da agenda.", entrada.idioma ?? "pt-BR"),
+      };
+    }
     return {
       recusa: duasFrases(
         alternativas === ""

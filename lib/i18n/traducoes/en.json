@@ -18144,6 +18144,7 @@
   "A voz usa o modelo {modelo}, que o fornecedor desliga em {data}": "Voice uses the model {modelo}, which the provider switches off on {data}",
   "A partir dessa data as chamadas passam a usar {substituto}. Confirme o modelo em IA, Agentes, aba Voz, e faça uma chamada de teste.": "From that date calls will use {substituto}. Check the model under AI, Agents, Voice tab, and make a test call.",
   "Desculpe, não foi possível continuar esta ligação. A nossa equipe já foi avisada. Até logo.": "Sorry, we could not continue this call. Our team has already been told. Goodbye.",
+  "Não tem vaga nesse horário, mas não consegui confirmar o resto da agenda.": "That time isn't available, but I couldn't confirm the rest of the calendar.",
   "A IA não conseguiu continuar uma ligação — ligue de volta ao cliente": "The AI could not continue a call — call the customer back",
   "A ligação terminou antes do fim do atendimento.": "The call ended before the customer was fully served.",
   "O fornecedor de voz recusou a configuração: confirme o modelo em IA, Agentes, aba Voz": "The voice provider refused the configuration: check the model under AI, Agents, Voice tab",
