@@ -9,8 +9,9 @@
  *  5. Insere em `webhook_events_log` protegido pelo índice único parcial
  *     `uniq_webhook_events_log_yampi` `(organization_id, external_id)`
  *     (`WHERE provider = 'yampi' AND external_id IS NOT NULL`). Se bater `23505`,
- *     devolve 200 idempotente SEM chamar `emit_event`.
- *  6. Só quando o INSERT tem sucesso, emite em `event_log` via `emit_event` um
+ *     é um reenvio: só emite se o aviso guardado ainda
+ *     não tiver evento (`lib/webhooks/emit-once.ts`).
+ *  6. Emite em `event_log` via `emit_event` um
  *     evento com SÓ identificadores (a linha do arquivo, o id externo e o tipo).
  *     O corpo, com os dados do cliente, fica no arquivo do webhook, que a
  *     retenção esvazia; o `event_log` não tem poda nem anonimização. O worker
@@ -19,12 +20,20 @@
  */
 
 import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
+import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
+import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { claimedNotice, emitClaimedNotice, emitResentNotice } from "@/lib/webhooks/emit-once";
+import {
+  MAX_STORE_BODY_BYTES,
+  mayAuditRefusal,
+  STORE_REQUESTS_PER_MINUTE,
+} from "@/lib/webhooks/store-receiver";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 import { isSupportedYampiEvent, YAMPI_PROVIDER, yampiEventToLogType } from "@/lib/yampi/config";
 import { verifyYampiHmac } from "@/lib/yampi/hmac";
@@ -57,12 +66,19 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     return fail("not_found", "invalid yampi webhook token", 404);
   }
 
+  const limit = await checkRateLimit(`yampi_webhook:${token}`, STORE_REQUESTS_PER_MINUTE, 60);
+  if (!limit.allowed) {
+    return fail("rate_limited", "too_many_requests", 429, { headers: { "Retry-After": "60" } });
+  }
+
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "yampi"))) {
     return await recusaDeModulo(undefined, fail("not_found", "yampi_module_disabled", 404));
   }
 
-  const rawBody = await req.text();
+  const read = await lerCorpoComTeto(req, MAX_STORE_BODY_BYTES, { requestId: randomUUID() });
+  if (!read.ok) return read.response as NextResponse;
+  const rawBody = await read.corpo.text();
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawBody);
@@ -87,7 +103,11 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     .eq("webhook_path_token", token)
     .maybeSingle();
 
-  if (lookupErr || !integration || integration.status === "disconnected") {
+  if (lookupErr) {
+    console.error("[yampi.webhook] tenant_integrations lookup failed", lookupErr.message);
+    return fail("internal_error", "webhook_lookup_failed", 500);
+  }
+  if (!integration || integration.status === "disconnected") {
     return ok({ accepted: false, reason: "tenant_not_found" });
   }
 
@@ -109,11 +129,13 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     req.headers.get("x-yampi-hmac-sha256") ?? req.headers.get("X-Yampi-Hmac-SHA256");
 
   if (!verifyYampiHmac(rawBody, sigHeader, secret)) {
-    await audit({
-      action: "yampi.webhook_invalid_signature",
-      organizationId: integration.organization_id,
-      metadata: { event },
-    });
+    if (await mayAuditRefusal(integration.organization_id)) {
+      await audit({
+        action: "yampi.webhook_invalid_signature",
+        organizationId: integration.organization_id,
+        metadata: { event },
+      });
+    }
     return fail("unauthenticated", "invalid_signature", 401);
   }
 
@@ -144,38 +166,44 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       event_type: event,
       external_id: externalId,
       status: "received",
-      attempts: 0,
+      ...claimedNotice(),
     })
     .select("id")
     .single();
 
-  if (insertErr || !aviso) {
-    if (insertErr?.code === "23505") {
-      return ok({ accepted: true, idempotent: true });
-    }
+  const duplicate = insertErr?.code === "23505";
+  if (!duplicate && (insertErr || !aviso)) {
     console.error("[yampi.webhook] webhook_events_log insert failed", insertErr?.message);
     return fail("internal_error", "webhook_log_failed", 500);
   }
 
+  const organizationId = integration.organization_id;
   const eventLogType = yampiEventToLogType(event);
   const merchant = asObject(body.merchant);
+  const emit = (noticeId: string) =>
+    admin.rpc("emit_event", {
+      p_event_type: eventLogType,
+      p_entity_kind: "yampi_webhook",
+      p_entity_id: noticeId,
+      p_payload: { webhook_event_id: noticeId, external_id: externalId, yampi_event: event },
+      p_metadata: {
+        external_id: externalId,
+        yampi_event: event,
+        merchant_alias: asText(merchant?.alias),
+      },
+      p_organization_id: organizationId,
+    });
 
-  const { error: emitErr } = await admin.rpc("emit_event", {
-    p_event_type: eventLogType,
-    p_entity_kind: "yampi_webhook",
-    p_entity_id: aviso.id,
-    p_payload: { webhook_event_id: aviso.id, external_id: externalId, yampi_event: event },
-    p_metadata: {
-      external_id: externalId,
-      yampi_event: event,
-      merchant_alias: asText(merchant?.alias),
-    },
-    p_organization_id: integration.organization_id,
-  });
-
-  if (emitErr) {
-    console.error("[yampi.webhook] emit_event failed", emitErr.message);
-  }
+  const outcome = aviso
+    ? await emitClaimedNotice(admin, { organizationId, noticeId: aviso.id }, emit)
+    : await emitResentNotice(
+        admin,
+        { organizationId, provider: YAMPI_PROVIDER, externalId, eventType: eventLogType },
+        emit,
+      );
+  if (outcome === "done") return ok({ accepted: true, idempotent: true });
+  if (outcome === "busy") return fail("service_unavailable", "delivery_in_progress", 503);
+  if (outcome === "failed") return fail("internal_error", "webhook_emit_failed", 500);
 
   await audit({
     action: "yampi.webhook_received",
