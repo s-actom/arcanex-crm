@@ -44,8 +44,8 @@ import Yampi from "@/app/app/integrations/yampi/page";
 describe("integration screens for someone without a language of their own", () => {
   it.each([
     ["loja-integrada", () => LojaIntegrada(), "Endereço do webhook"],
-    ["nuvemshop", () => Nuvemshop({ searchParams: Promise.resolve({}) } as never), "Abrir a fonte no Conhecimento"],
-    ["yampi", () => (Yampi as () => ReturnType<typeof Yampi>)(), "Configuração do Webhook"],
+    ["nuvemshop", () => Nuvemshop(), "Abrir a fonte no Conhecimento"],
+    ["yampi", () => Yampi(), "Configuração do Webhook"],
   ])("%s", async (_nome, pagina, frase) => {
     expect(traduzir(frase, "es")).not.toBe(frase);
     expect(renderToStaticMarkup(await pagina())).toContain(traduzir(frase, "es"));
