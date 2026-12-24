@@ -1198,7 +1198,8 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
   const larguraUtilDoCampo = useLarguraUtilDoCampo(campoDoRotulo);
   // A new width rewraps the draft: closing the lying-down layer narrows the field.
   useEffect(() => {
-    if (larguraUtilDoCampo !== null) autoresize();
+    // Empty stays unmeasured: its one row is the CSS height, and the placeholder would count.
+    if (larguraUtilDoCampo !== null && taRef.current?.value) autoresize();
     // `autoresize` only reads the textarea ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [larguraUtilDoCampo]);

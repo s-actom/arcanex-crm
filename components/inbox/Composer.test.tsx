@@ -493,4 +493,16 @@ describe("field height when the column changes width", () => {
 
     expect(screen.getByRole("textbox").style.height).toBe("104px");
   });
+
+  // No inline height is what keeps the empty field at its natural one row, in both modes.
+  it.each(["reply", "note"])("leaves an empty %s field unmeasured", async (mode) => {
+    vi.spyOn(HTMLTextAreaElement.prototype, "clientWidth", "get").mockReturnValue(600);
+    vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockReturnValue(56);
+    renderComposer();
+    if (mode === "note") await userEvent.click(screen.getByText("Nota interna"));
+
+    expect(screen.getByRole("textbox").style.height).toBe("");
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "a draft" } });
+    expect(screen.getByRole("textbox").style.height).toBe("56px");
+  });
 });
