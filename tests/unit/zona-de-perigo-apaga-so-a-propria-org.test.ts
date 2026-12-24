@@ -89,6 +89,8 @@ function clienteFalso() {
     from(tabela: string) {
       const filtros: Record<string, unknown> = {};
       const construtor = {
+        not: () => construtor,
+        or: () => construtor,
         eq(coluna: string, valor: unknown) {
           filtros[coluna] = valor;
           return construtor;
@@ -96,6 +98,8 @@ function clienteFalso() {
         delete(_opcoes?: { count?: string }) {
           let ate = Infinity;
           const alvo = {
+            not: () => alvo,
+            or: () => alvo,
             eq(coluna: string, valor: unknown) {
               filtros[coluna] = valor;
               return alvo;
@@ -126,6 +130,8 @@ function clienteFalso() {
         select(_colunas: string, opcoes?: { count?: string; head?: boolean }) {
           if (opcoes?.head) {
             const contador = {
+              not: () => contador,
+              or: () => contador,
               eq(coluna: string, valor: unknown) {
                 filtros[coluna] = valor;
                 return contador;
@@ -242,7 +248,7 @@ describe("zona de perigo: o apagamento não sai da própria organização", () =
     }
   });
 
-  it("apaga exatamente as quinze raízes declaradas — nem tabela a mais, nem a menos", async () => {
+  it("apaga exatamente as dezenove raízes declaradas — nem tabela a mais, nem a menos", async () => {
     await apagarDadosOperacionaisDaOrganizacao({ confirmNome: NOME_DA_ORG });
     expect(delecoes.map((d) => d.tabela)).toEqual([
       "messages",
@@ -261,6 +267,11 @@ describe("zona de perigo: o apagamento não sai da própria organização", () =
       "import_batches",
       "people",
       "companies",
+      // Copies of names and phones.
+      "agent_inbox_items",
+      "idempotency_keys",
+      "outbound_copies",
+      "event_log",
     ]);
   });
 
@@ -368,6 +379,23 @@ describe("zona de perigo: a confirmação é conferida no SERVIDOR", () => {
 });
 
 describe("zona de perigo: o apagamento deixa rastro", () => {
+  it("time runs out half way: the screen is told it is partial, and clicking again finishes", async () => {
+    linhasPorTabela.messages = 7;
+    linhasPorTabela.event_log = 3;
+    let agora = 0;
+    // Every look at the clock costs 10 s, so the 45 s budget ends a few tables in.
+    const relogio = vi.spyOn(Date, "now").mockImplementation(() => (agora += 10_000));
+    const primeira = await apagarDadosOperacionaisDaOrganizacao({ confirmNome: NOME_DA_ORG });
+    relogio.mockRestore();
+
+    expect(primeira).toMatchObject({ ok: false, error: "apagamento_parcial" });
+    expect(linhasPorTabela.event_log).toBe(3);
+
+    const segunda = await apagarDadosOperacionaisDaOrganizacao({ confirmNome: NOME_DA_ORG });
+    expect(segunda.ok).toBe(true);
+    if (segunda.ok) expect(segunda.counts).toMatchObject({ messages: 0, event_log: 3 });
+  });
+
   it("audita org.dados_operacionais_apagados com as contagens", async () => {
     linhasPorTabela.messages = 12;
     linhasPorTabela.contacts = 3;

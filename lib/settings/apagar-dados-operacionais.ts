@@ -102,7 +102,31 @@ export const RAIZES_DO_APAGAMENTO: readonly Raiz[] = [
   { tabela: "import_batches", porque: "as import_rows caem em CASCADE com o lote" },
   { tabela: "people", porque: "company_people cai em CASCADE; contacts.person_id é SET NULL" },
   { tabela: "companies", porque: "company_people cai em CASCADE; contacts.company_id é SET NULL" },
+  // Copies of names and phones. Last: the deletes above write events and notices of their own.
+  { tabela: "agent_inbox_items", porque: "the notice title and body quote the customer" },
+  { tabela: "idempotency_keys", porque: "the stored response repeats the record" },
+  { tabela: "outbound_copies", porque: "the sent text, no link to the contact" },
+  { tabela: "event_log", porque: "payload.body_preview; a worker holding a deleted event updates zero rows" },
 ] as const;
+
+interface Filtros {
+  not(coluna: string, operador: string, valor: unknown): Filtros;
+  or(expressao: string): Filtros;
+}
+
+/** Rows the wipe keeps: erasure requests still being served, work that outlives it, the platform's own receipts. */
+function soOQueSai<Q>(tabela: TabelaOperacional, consulta: Q): Q {
+  const q = consulta as unknown as Filtros;
+  const filtrada =
+    tabela === "event_log"
+      ? q.not("event_type", "like", "lgpd.%").not("event_type", "eq", "knowledge_source.updated")
+      : tabela === "agent_inbox_items"
+        ? q.or("ref_kind.is.null,ref_kind.not.in.(lgpd_request,lgpd_apagamento)")
+        : tabela === "idempotency_keys"
+          ? q.not("tenant_creation_trusted", "is", true)
+          : q;
+  return filtrada as unknown as Q;
+}
 
 export type ContagensApagadas = Record<TabelaOperacional, number>;
 
@@ -148,16 +172,19 @@ async function apagarTabela(
   let passo = LINHAS_POR_PASSO;
   for (;;) {
     if (Date.now() > ate) return "time_budget_spent";
-    const { data: limite, error: erroAoLer } = await client
-      .from(tabela)
-      .select("id")
-      .eq("organization_id", organizationId)
+    const { data: limite, error: erroAoLer } = await soOQueSai(
+      tabela,
+      client.from(tabela).select("id").eq("organization_id", organizationId),
+    )
       .order("id")
       .range(passo - 1, passo - 1)
       .maybeSingle();
     if (erroAoLer) return erroAoLer.message;
 
-    const apagar = client.from(tabela).delete({ count: "exact" }).eq("organization_id", organizationId);
+    const apagar = soOQueSai(
+      tabela,
+      client.from(tabela).delete({ count: "exact" }).eq("organization_id", organizationId),
+    );
     const { count, error } = await (limite ? apagar.lte("id", limite.id) : apagar);
     if (error?.code === PRAZO_ESGOTADO && passo > 1) {
       passo = Math.ceil(passo / 4);
@@ -197,6 +224,10 @@ function contagensZeradas(): ContagensApagadas {
     import_batches: 0,
     people: 0,
     companies: 0,
+    agent_inbox_items: 0,
+    idempotency_keys: 0,
+    outbound_copies: 0,
+    event_log: 0,
   };
 }
 
@@ -220,10 +251,10 @@ export async function contarDadosParaLimparDaOrg(
 ): Promise<ResultadoDaPrevia> {
   const counts = contagensZeradas();
   for (const { tabela } of RAIZES_DO_APAGAMENTO) {
-    const { count, error } = await client
-      .from(tabela)
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", organizationId);
+    const { count, error } = await soOQueSai(
+      tabela,
+      client.from(tabela).select("id", { count: "exact", head: true }).eq("organization_id", organizationId),
+    );
     if (error) return { ok: false, falha: { tabela, mensagem: error.message } };
     counts[tabela] = count ?? 0;
   }
