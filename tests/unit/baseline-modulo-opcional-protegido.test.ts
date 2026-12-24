@@ -38,7 +38,7 @@ function calls(all: string[]): Array<{ call: string; safe: boolean }> {
 }
 /** Statements outside a function that name the table of a module, which its function creates. */
 function repairs(all: string[], tables: string[]): Array<{ statement: string; safe: boolean }> {
-  const table = new RegExp(`(?<!')\\bpublic\\.(?:${tables.join("|")})\\b`);
+  const table = new RegExp(`(?:(?<!['\\w])"?public"?\\.|\\b(?:update|from|into|join|table) (?:only |if exists )*)"?(?:${tables.join("|")})\\b`, "i");
   const guard = new RegExp(`^do .* exception ${SCHEMA}(?: or data_exception)? then perform set_config\\('arcanex\\.saltadas'[^;]+; raise warning [^;]+; end ?;? ?\\$`);
   return applied(all).filter((s) => table.test(s)).map((s) => ({ statement: s.slice(0, 200), safe: guard.test(s) }));
 }
@@ -90,6 +90,9 @@ describe("the baseline touches an optional module only behind a guard", () => {
 
   it.each([
     ["in a statement of its own", "alter table public.novo_itens add column if not exists x int;"],
+    ["with no schema", "update novo_itens set x = 1;"],
+    ["in quotes", 'delete from "public"."novo_itens";'],
+    ["in capitals", "UPDATE PUBLIC.NOVO_ITENS SET x = 1;"],
     ["in a block with no guard", "do $x$ begin update public.novo_itens set x = 1; end $x$;"],
     ["in a block that skips it in silence", `do $x$ begin update public.novo_itens set x = 1; exception ${SCHEMA} then null; end $x$;`],
   ])("a new repair of a module's table %s is caught", (_where, sql) => {

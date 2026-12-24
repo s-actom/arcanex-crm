@@ -582,21 +582,27 @@ fi
 # What the product does not declare and a visitor or a session can use: printed at
 # the end, so whoever restored the file sees what came with it.
 listar_o_que_o_produto_nao_declara() {
-  local nomes politicas modelos achados
+  local nomes politicas modelos por_comando achados
   nomes="$(nomes_do_produto "$PROJECT_DIR/supabase/baseline.sql")" || return 0
   politicas="$(grep -oiE 'create policy +("[^"]+"|[a-z0-9_]+)' "$PROJECT_DIR/supabase/baseline.sql" \
     | sed -E 's/^create policy +//I; s/"//g; s/ +$//' | LC_ALL=C sort -u | tr '\n' '|')" || politicas=""
-  # Policies the baseline creates in a loop, named after the table (tenant_isolation_%s_all)
-  # or the command ('papel_minimo_omissao_' || v_cmd), and those it hands to `fn_repor_politica`.
-  modelos="$({ grep -oE "create policy +[a-z0-9_]*%[sI][a-z0-9_]*" "$PROJECT_DIR/supabase/baseline.sql" | sed -E 's/^create policy +//; s/%[sI]/%/'
-      grep -oE "'[a-z0-9_]+_' *[|][|] *v_cmd" "$PROJECT_DIR/supabase/baseline.sql" | sed -E "s/^'([^']*)'.*/\\1%/"
-      grep -oE "fn_repor_politica\([^,()]+, *'[a-z0-9_]+'( *[|][|])?" "$PROJECT_DIR/supabase/baseline.sql" | sed -E "s/^.*'([^']*)'\$/\\1/; s/^.*'([^']*)' *[|][|]\$/\\1%/"
-    } | grep -vx '%' | LC_ALL=C sort -u | tr '\n' '|')" || modelos=""
+  # Policies the baseline creates in a loop, named after the table (tenant_isolation_%s_all).
+  modelos="$(grep -oE "create policy +[a-z0-9_]*%[sI][a-z0-9_]*" "$PROJECT_DIR/supabase/baseline.sql" | sed -E 's/^create policy +//; s/%[sI]/%/' \
+    | grep -vx '%' | LC_ALL=C sort -u | tr '\n' '|')" || modelos=""
+  # Named after the command: the minimum role of a write, and those `fn_repor_politica` gets. The product
+  # makes them all restrictive: a permissive one with such a name came with the copy, and opens the table.
+  por_comando="$({
+      grep -oE "'[a-z0-9_]+_' *[|][|] *v_cmd" "$PROJECT_DIR/supabase/baseline.sql" | sed -E "s/^'([^']*)'.*/\\1insert|\\1update|\\1delete/" || true
+      grep -oE "fn_repor_politica\([^,()]+, *'[a-z0-9_]+'( *[|][|])?" "$PROJECT_DIR/supabase/baseline.sql" | sed -E "s/^.*'([^']*)'\$/\\1/; s/^.*'([^']*)' *[|][|]\$/\\1%/" || true
+    } | LC_ALL=C sort -u | tr '\n' '|')" || por_comando=""
   achados="$(pg_container postgres:17-alpine psql "$(url_do_restore)" -tA -c "/*nao-declarado*/
     select 'política ' || p.polname || ' em ' || p.polrelid::regclass from pg_policy p join pg_class c on c.oid = p.polrelid
      where c.relnamespace in ('public'::regnamespace, to_regnamespace('storage'))
        and not (p.polname = any(string_to_array('$politicas', '|')))
-       and not exists (select 1 from unnest(string_to_array('$modelos', '|')) m, unnest(array[c.relname::text, 'select', 'insert', 'update', 'delete']) x where p.polname = replace(m, '%', x))
+       and not exists (select 1 from unnest(string_to_array('$modelos', '|')) m where p.polname = replace(m, '%', c.relname))
+       and not exists (select 1 from unnest(string_to_array('$por_comando', '|')) m,
+                              (values ('r'::\"char\", 'select'), ('a', 'insert'), ('w', 'update'), ('d', 'delete')) x(cmd, verbo)
+                        where not p.polpermissive and p.polcmd = x.cmd and p.polname = replace(m, '%', x.verbo) and p.polname like '%\\_' || x.verbo)
     union all
     select 'permissão de anónimo ou sessão em ' || c.oid::regclass from pg_class c
      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p','v','m','f')
