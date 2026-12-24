@@ -72,7 +72,7 @@ function run(before = "", role = "postgres") {
 const inEnv = (variable: string) =>
   spawnSync("bash", ["-c", `KIT_DIR="$PWD/selfhost-kit"; source selfhost-kit/_common.sh >/dev/null; load_env "${env}"; printf %s "\${${variable}:-}"`], {
     encoding: "utf8",
-    env: { PATH: process.env.PATH },
+    env: { PATH: process.env.PATH, NODE_ENV: "test" },
   }).stdout;
 const writeEnv = (key: Key, value: string) =>
   writeFileSync(env, `# mine\nOTHER="a b"\n${KEYS.map((k) => `${k.variable}=${k === key ? value : "z".repeat(40)}`).join("\n")}\nLAST=1\n`, { mode: 0o600 });
@@ -157,7 +157,7 @@ describe.each(KEYS)("ensure_encryption_key: $variable", (key) => {
     const held = (file: string, wait: string) =>
       new Promise((done) => spawn("bash", ["-c", `KIT_DIR="$PWD/selfhost-kit"; source selfhost-kit/_common.sh; set -euo pipefail
         psql_run(){ sed "s/^commit;/${wait}commit;/" | docker exec -i ${container} psql -U postgres -d ${DB} -v ON_ERROR_STOP=1 -f - "$@"; }
-        acertar_chave_de_cifra ${key.name} ${key.variable} "${file}"`], { stdio: "ignore", env: { PATH: process.env.PATH } }).on("close", done));
+        acertar_chave_de_cifra ${key.name} ${key.variable} "${file}"`], { stdio: "ignore", env: { PATH: process.env.PATH, NODE_ENV: "test" } }).on("close", done));
     const first = held(both[0]!, "do \\$w\\$ begin for i in 1..200 loop perform pg_stat_clear_snapshot(); exit when exists (select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'); perform pg_sleep(0.05); end loop; end \\$w\\$; ");
     while (!sql("select 1 from pg_stat_activity where datname = current_database() and query like 'do $w$%' and pid <> pg_backend_pid();")) await new Promise((r) => setTimeout(r, 50));
     expect(await Promise.all([first, held(both[1]!, "")])).toEqual([0, 0]);

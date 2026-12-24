@@ -236,7 +236,8 @@ what is missing.
 `INTERNAL_SECRET` exist only there. Without them, on another server, these have to be filled in again
 in the CRM: the AI keys, the external database, MCP and telephony passwords, the Resend account, the
 installation's `RESEND_API_KEY` and `SMTP_PASS`, and the recovery codes of two-step verification.
-Or copy those two keys from the old `.env`. `restore.sh` checks this at the end and says what to do.
+Or copy those two keys from the old `.env`. `restore.sh` checks this at the end and says what to do;
+the recovery codes cannot be checked, so it always mentions them.
 With a hosted Supabase project, the attachments: they stay in that project's Storage.
 
 **Encryption keys.** The keys that open the CPFs and the tokens of channels and shops travel in the

@@ -45,9 +45,10 @@ type Run = { rc: number; state: string; tries: number; cause: string; warnings: 
 /**
  * `answer` filters what psql prints before the kit reads it, `after` is SQL sent on the same
  * connection once the step has ended, `silent` makes every later question fail. With `client` the
- * kit's own pg_container runs, and the psql it starts would speak that language.
+ * kit's own pg_container runs, and the psql it starts would speak that language. `extra` is the
+ * third argument, as bash writes it.
  */
-type Options = { user?: string; answer?: string; after?: string; silent?: boolean; options?: string; client?: string };
+type Options = { extra?: string; user?: string; answer?: string; after?: string; silent?: boolean; options?: string; client?: string };
 const bench = (o: Options = {}) => `
     set -uo pipefail
     KIT_DIR="$PWD/selfhost-kit"; source "$KIT_DIR/_common.sh"; set +e
@@ -69,7 +70,7 @@ const bench = (o: Options = {}) => `
     }`;
 function script(file: string, o?: Options) {
   return `${bench(o)}
-    aplicar_banco "${file}" "${dir}/banco.log"; rc=$?
+    aplicar_banco "${file}" "${dir}/banco.log" ${o?.extra ?? ""}; rc=$?
     printf '\\n@@%s@@%s@@%s@@%s@@%s@@' "$rc" "$BANCO_ESTADO" "$BANCO_TENTATIVAS" "$BANCO_CAUSA" "$BANCO_AVISOS"`;
 }
 const read = (out: string): Run => {
@@ -514,6 +515,59 @@ describe("the database step", () => {
     expect(run.log).toContain("ARCANEX modulo ouvidoria|P0001: forced");
     expect(sql("select estado || '|' || motivo_suspensao from public.modulos_instalados where modulo = 'ouvidoria';")).toBe("suspenso|P0001: forced");
   }, 60_000);
+
+  it("over a copy with no permissions, closes the tables of a suspended module and lets no other open table through", () => {
+    const table = "ouvidoria_manifestacoes";
+    const old = (rest = "") => small(`create table if not exists contacts (id int);
+      drop table if exists public.${table}; create table public.${table} (organization_id uuid); alter table public.${table} enable row level security;
+      insert into public.modulos_instalados (modulo, estado) values ('ouvidoria', 'ativo') on conflict (modulo) do update set estado = 'ativo';
+      grant all on public.${table} to authenticated; ${rest}
+      create or replace function public.fn_ouvidoria_provisionar() returns void language plpgsql security definer set search_path = public as $p$ begin
+        create table if not exists public.${table} (organization_id uuid); raise exception 'forced'; end $p$;
+      do $f$ begin perform public.fn_reaplicar_modulos_instalados(); end $f$;`);
+    const extra = `"$(sql_para_fechar_a_copia supabase/baseline.sql)"`;
+    const open = (name: string) => sql(`select has_any_column_privilege('authenticated', 'public.${name}', 'select, insert, update') or has_table_privilege('authenticated', 'public.${name}', 'delete, truncate');`);
+    const refused = (name: string) => ({ rc: 1, state: "desfeito", cause: `sem o papel mínimo de quem escreve: ${name}` });
+    expect(apply(old())).toMatchObject(refused(table));
+    expect(apply(old("drop policy papel_minimo_update on public.contacts;"), { extra })).toMatchObject(refused("contacts"));
+    expect(apply(old(), { extra })).toMatchObject({ rc: 0, state: "gravado" });
+    expect([open(table), open("contacts")]).toEqual(["f", "t"]);
+  }, 120_000);
+
+  // The function of a module may count on what a new table is granted, so the closed ones are opened
+  // for it. Whoever is outside must never see that, not even if the run is cut right there.
+  it("the tables of a suspended module are open only inside the transaction, and a cut leaves them closed", async () => {
+    sql(`drop table if exists public.step_loose; create table public.step_loose (organization_id uuid); alter table public.step_loose enable row level security;
+      insert into public.step_loose values (null); create policy step_loose_all on public.step_loose using (true);
+      revoke all on public.step_loose from public, anon, authenticated;
+      create or replace function public.fn_step_provisionar() returns void language plpgsql set search_path = public as $p$ begin
+        create table if not exists public.step_loose (organization_id uuid); raise exception 'forced'; end $p$;
+      revoke all on function public.fn_step_provisionar() from public, anon, authenticated;
+      insert into public.modulos_instalados (modulo, estado, motivo_suspensao) values ('step', 'suspenso', 'before');`);
+    const open = () => sql("select has_table_privilege('authenticated', 'public.step_loose', 'select, insert, update, delete, truncate');");
+    const reason = () => sql("select motivo_suspensao from public.modulos_instalados where modulo = 'step';");
+    const file = (wait: string) => small(`create table if not exists contacts (id int);
+      do $f$ begin if not has_table_privilege('authenticated', 'public.step_loose', 'insert') then raise exception 'never opened'; end if; end $f$; ${wait}
+      do $f$ begin perform public.fn_reaplicar_modulos_instalados(); end $f$;`);
+    try {
+      const child = spawn("bash", ["-c", script(file("select pg_sleep(60);"))], { detached: true, stdio: "ignore" });
+      kids.push(child);
+      await until(() => sql("select count(*) from pg_stat_activity where application_name = 'arcanex-banco' and query like '%pg_sleep(60)%';") === "1", "the step is between opening and closing");
+      expect(open()).toBe("f");
+      const outside = spawnSync("docker", ["exec", container, "psql", "-U", "postgres", "-d", DB, "-At", "-c", "set lock_timeout = '300ms'", "-c", "set role authenticated", "-c", "select 'read', count(*) from public.step_loose"], { encoding: "utf8" });
+      expect(outside.stdout).not.toContain("read");
+      expect(outside.stderr).toMatch(/lock timeout|permission denied/);
+      process.kill(-child.pid!, "SIGKILL");
+      sql("select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'arcanex-banco';");
+      await until(() => sql("select count(*) from pg_stat_activity where application_name = 'arcanex-banco';") === "0", "the session of the cut run ends");
+      expect([open(), reason()]).toEqual(["f", "before"]);
+
+      expect(apply(file(""))).toMatchObject({ rc: 0, state: "gravado" });
+      expect([open(), reason()]).toEqual(["f", "P0001: forced"]);
+    } finally {
+      sql("delete from public.modulos_instalados where modulo = 'step'; drop table public.step_loose; drop function public.fn_step_provisionar();");
+    }
+  }, 120_000);
 
   it("names a table of another owner that is not the product's, and goes on", () => {
     sql("create table public.step_theirs (id int); create table public.m_theirs (id int); revoke all on public.step_theirs, public.m_theirs from anon, authenticated; alter table public.step_theirs owner to inv_step_operator; alter table public.m_theirs owner to inv_step_operator;");

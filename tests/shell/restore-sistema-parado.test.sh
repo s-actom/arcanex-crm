@@ -28,7 +28,8 @@ poe() { for x in "$@"; do grep -qxF -- "$x" "$NO_AR" || echo "$x" >> "$NO_AR"; d
 case " $* " in
   *" ps "*"com.docker.compose.service"*) grep -xE 'app|worker|scheduler' "$NO_AR"; exit 0 ;;
   *" compose "*" stop "*) [ -n "${NAO_PARA:-}" ] || tira app worker scheduler; exit 0 ;;
-  *" compose "*" up -d "*) a="$*"; poe ${a##*up -d }; exit 0 ;;
+  *" compose "*" up -d "*) a="$*"; a="${a/--no-deps /}"; poe ${a##*up -d }; exit 0 ;;
+  *" compose "*" ps "*) sed -nE 's/^(app|worker|scheduler)$/& running/p' "$NO_AR"; exit 0 ;;
   *" compose "*) exit 0 ;;
 esac
 case "$1" in
@@ -38,7 +39,7 @@ case "$1" in
 esac
 case " $* " in
   *"pg_tables"*) echo 0 ;;
-  *sonda_restrita*|*abrir_porta*|*"/*nao-declarado*/"*) ;;
+  *sonda_restrita*|*abrir_porta*|*"/*nao-declarado*/"*|*"/*cifrados-pela-app*/"*) ;;
   *"/*id-do-banco*/"*) printf '%s\n' "${BANCO_ID-111/postgres}" ;;
   *"/*conf-porta*/"*) echo f ;;
   *" -f /fecho.sql "*|*"/*sobras*/"*) ;;
@@ -218,7 +219,12 @@ check 'e diz como ligar' contem "$WORK/saida" 'Para ligar: docker compose'
 echo 'falha na volta das sessões, com o acesso conferido:'
 preparar; tar czf "$PROJ/backups/waha-1.tgz" -C "$WORK/bin" .; EXTRACAO_RC=2 rodar
 check 'sai com erro' test "$RC" -ne 0
-check 'e o sistema está no ar' igual "$(no_ar)" "$TUDO"
+check 'tudo segue desligado até os arquivos entrarem' igual "$(no_ar)" "$SO_O_BANCO"
+check 'a marca guarda o que falta e o que religar' contem "$MARCA" 'etapa=ficheiros'
+rodar
+check 'repetir o comando conclui e religa tudo' igual "$RC $(no_ar)" "0 $TUDO"
+check 'e tira a marca' test ! -e "$MARCA"
+check 'e não fala do painel da nuvem' nao_contem "$WORK/saida" 'Data API'
 
 echo 'Supabase na nuvem:'
 preparar 'app worker scheduler'; rodar nao
