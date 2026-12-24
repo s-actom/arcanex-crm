@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { ehOptOutProvavel, ehPedidoDeOptOut } from "@/lib/opt-out/deteccao";
 import { classificarSemInteresse } from "@/lib/opt-out/sem-interesse";
+import { quietMachineMs } from "@/tests/helpers/quiet-machine-ms";
 
 /**
  * The detector against phrases written before it. Each language has 102 phrases in six
@@ -145,12 +146,10 @@ describe("long and hostile messages", () => {
     ["pairs with no space", long("stop|,;.?")],
     ["requests cut by punctuation", Array.from({ length: SIZE / 320 }, (_, i) => `nao x${i} mensagem ${",(".repeat(150)}`).join("")],
   ])("reads 100 000 characters of %s in under 50 ms", (_name, text) => {
-    const times = Array.from({ length: 5 }, () => {
-      const start = performance.now();
+    const cost = quietMachineMs(50, () => {
       ehOptOutProvavel(text);
       classificarSemInteresse(text);
-      return performance.now() - start;
     });
-    expect(Math.min(...times)).toBeLessThan(50);
+    expect(cost).toBeLessThan(50);
   });
 });
