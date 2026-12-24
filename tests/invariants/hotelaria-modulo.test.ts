@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { moduleBlockInBaseline } from "../helpers/module-block-in-baseline";
 
 /**
  * MÓDULO OPCIONAL `hotelaria` (migration 9636, T1 do plano
@@ -58,7 +59,7 @@ const eventosDeA = `(select count(*) from public.event_log where organization_id
 
 describe("Hotelaria — SQL opcional e fronteira entre organizações", () => {
   it("a migration não cria tabela nenhuma sem instalar o módulo, reaplica sem erro e está no baseline", () => {
-    expect(readFileSync("supabase/baseline.sql", "utf8")).toContain(migration.split("\n").slice(1).join("\n"));
+    expect(readFileSync("supabase/baseline.sql", "utf8")).toContain(moduleBlockInBaseline(migration, "hotelaria"));
     expect(sql(`${migration}\nselect to_regclass('public.hotelaria_propriedades') is null and to_regclass('public.hotelaria_reservas') is null and to_regclass('public.hotelaria_recebimentos') is null;`, false)).toBe("t");
   });
 

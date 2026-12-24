@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { moduleBlockInBaseline } from "../helpers/module-block-in-baseline";
 
 /**
  * MÓDULO OPCIONAL `amigo` (migration 9393, #4227 etapa 2 de 2 do doc 356).
@@ -42,7 +43,7 @@ function asUser(user: string, statement: string) { return `set local role authen
 
 describe("Amigo optional SQL and tenant boundaries", () => {
   it("a migration não cria tabela nenhuma sem instalar o módulo, reaplica sem erro e está no baseline", () => {
-    expect(readFileSync("supabase/baseline.sql", "utf8")).toContain(migration.split("\n").slice(1).join("\n"));
+    expect(readFileSync("supabase/baseline.sql", "utf8")).toContain(moduleBlockInBaseline(migration, "amigo"));
     expect(sql(`${migration}\nselect to_regclass('public.amigo_connections') is null and to_regclass('public.amigo_patient_links') is null;`, false)).toBe("t");
   });
   it("a instalação pela porta oficial (fn_modulo_instalar) cria as tabelas e o módulo fica ativo", () => {
