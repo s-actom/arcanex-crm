@@ -101983,7 +101983,7 @@ returns boolean language sql immutable set search_path = public, pg_temp as $$
                   '{}'::jsonb, '{}'::text[])
              -- Without the country code and after another number ("apto 12 (31) 9…"), which joins them above.
              or coalesce(length(n) >= 8 and p_texto ~
-                  ('(^|[^0-9+])' || regexp_replace(n, '(\d)', '\1[ ().-]{0,3}', 'g') || '($|[^0-9])'), false)
+                  ('(^|[^0-9+])(?<!(^|[^0-9])(\+|00)[0-9]{1,3}[ ().-]{1,3})' || regexp_replace(n, '(\d)', '\1[ ().-]{0,3}', 'g') || '($|[^0-9])'), false)
            from (select substring(a from
              '^(?:351|244|258|238|591|593|595|598|55|34|39|44|52|57|54|56|51|58|90|86|33|49|1)(\d+)$') as n) x)
        when a ~ '@' then position(a in lower(p_texto)) > 0 and lower(p_texto) ~
@@ -102000,18 +102000,28 @@ revoke all on function public.fn_lgpd_cita(text, text[]) from public, anon, auth
 -- Drops only the strings that cite the person; the rest of the document stays.
 create or replace function public.fn_lgpd_sem_identificadores(p jsonb, p_agulhas text[])
 returns jsonb language sql immutable set search_path = public, pg_temp as $$
-  select case jsonb_typeof(p)
-    when 'object' then coalesce((
+  select case
+    -- Cheap superset of what `fn_lgpd_cita` can match (the needle as JSON writes it; the last 8 digits of a number
+    -- with all punctuation gone). A document that cannot cite the person is left as it is, at any depth.
+    when not exists (
+      select 1 from (select lower(p::text) as texto, regexp_replace(p::text, '\D', '', 'g') as digitos offset 0) d,
+             unnest(p_agulhas) a
+       where case when a ~ '^\d+$' then position(right(a, 8) in d.digitos) > 0
+                  else position(substr(to_jsonb(a)::text, 2, length(to_jsonb(a)::text) - 2) in d.texto) > 0 end) then p
+    when jsonb_typeof(p) = 'object' then coalesce((
       select jsonb_object_agg(e.key, public.fn_lgpd_sem_identificadores(e.value, p_agulhas))
         from jsonb_each(p) e
        -- An e-mail or a number used as the key goes with its entry; a name is never looked for in keys.
-       where not public.fn_lgpd_cita(e.key, array(select a from unnest(p_agulhas) a where a ~ '@' or a ~ '^\d{8,}$'))),
+       where not (e.key ~ '[@0-9]'
+              and public.fn_lgpd_cita(e.key, array(select a from unnest(p_agulhas) a where a ~ '@' or a ~ '^\d{8,}$')))),
       '{}'::jsonb)
-    when 'array' then coalesce((
+    when jsonb_typeof(p) = 'array' then coalesce((
       select jsonb_agg(public.fn_lgpd_sem_identificadores(e.value, p_agulhas))
         from jsonb_array_elements(p) e), '[]'::jsonb)
-    when 'string' then case when public.fn_lgpd_cita(p #>> '{}', p_agulhas) then 'null'::jsonb else p end
-    when 'number' then case when public.fn_lgpd_cita(p #>> '{}', p_agulhas) then 'null'::jsonb else p end
+    when jsonb_typeof(p) = 'string' then case when public.fn_lgpd_cita(p #>> '{}', p_agulhas) then 'null'::jsonb else p end
+    -- A short number (a price, a quantity) is never a phone.
+    when jsonb_typeof(p) = 'number' and length(regexp_replace(p #>> '{}', '\D', '', 'g')) >= 8
+      then case when public.fn_lgpd_cita(p #>> '{}', p_agulhas) then 'null'::jsonb else p end
     else p
   end
 $$;
