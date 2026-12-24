@@ -462,3 +462,35 @@ describe("campo e alvos pensados para o toque (F2)", () => {
     expect(enviar.className).toContain("h-11");
   });
 });
+
+describe("field height when the column changes width", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("measures the draft again, so closing the lying-down layer keeps all its lines", () => {
+    const observers: Array<() => void> = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          observers.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    let width = 600;
+    let contentHeight = 40;
+    vi.spyOn(HTMLTextAreaElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+    vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockImplementation(() => contentHeight);
+    renderComposer({ initialDraft: "one two three four" });
+
+    width = 100;
+    contentHeight = 104;
+    act(() => observers.forEach((notify) => notify()));
+
+    expect(screen.getByRole("textbox").style.height).toBe("104px");
+  });
+});

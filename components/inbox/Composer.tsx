@@ -1196,6 +1196,12 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
   // (#6181): a 320/375/390 a linha do compositor deixa 70/125/140px úteis.
   // Ver `rotulo-do-placeholder`.
   const larguraUtilDoCampo = useLarguraUtilDoCampo(campoDoRotulo);
+  // A new width rewraps the draft: closing the lying-down layer narrows the field.
+  useEffect(() => {
+    if (larguraUtilDoCampo !== null) autoresize();
+    // `autoresize` only reads the textarea ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [larguraUtilDoCampo]);
   if (blockedReason && !suspenso) {
     return (
       <div className="border-t border-border bg-muted/40 px-4 py-3 text-center text-xs text-muted-foreground">
