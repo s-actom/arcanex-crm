@@ -281,6 +281,13 @@ describe("importação do histórico: rotas (#999)", () => {
     expect(acoes()).toEqual(["channel.historico_import_cancelled", "channel.historico_import_cancelled", "channel.historico_import_cancelled"]);
   });
 
+  it("cancelar tira do cursor o telefone da conversa em curso", async () => {
+    const l = linha({ status: "rodando", cursor: { indiceConversa: 3, offsetMensagens: 50, fichaContactId: "c1", fichaChatId: "351911000111@c.us" } });
+    expect((await POST(req({ acao: "cancelar", importacaoId: l.id }), context())).status).toBe(200);
+    expect(l.cursor).toEqual({ indiceConversa: 3, offsetMensagens: 0, conferida: false });
+  });
+
+
   it("retomar leva de 'erro' a 'rodando' limpando o erro; de outro estado é 409", async () => {
     const l = linha({ status: "erro", erro: "canal_chats_500" });
     expect((await POST(req({ acao: "retomar", importacaoId: l.id }), context())).status).toBe(200);

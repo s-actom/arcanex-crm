@@ -15,10 +15,11 @@ const FONE = ["+351911000111", "+351922000222"];
 let db: Client;
 
 /** The few calls the wipe makes to supabase-js, as SQL. */
-function consulta(tabela: string, apaga: boolean) {
+function consulta(tabela: string, apaga: boolean, muda?: Record<string, unknown>, colunas = "1") {
   const onde: string[] = [];
   const valores: unknown[] = [];
   const $ = (v: unknown) => `$${valores.push(v)}`;
+  const sets = Object.entries(muda ?? {}).map(([c, v]) => `${c} = ${$(v)}`);
   const condicao = (coluna: string, op: string, v: string) => {
     if (op === "like") return `${coluna} like ${$(v)}`;
     if (op === "eq") return `${coluna} = ${$(v)}`;
@@ -37,7 +38,9 @@ function consulta(tabela: string, apaga: boolean) {
       onde.push(`(${m[1]} is null or not (${condicao(m[2]!, "in", m[3]!)}))`);
       return q;
     },
+    in: (c: string, v: unknown[]) => (onde.push(`${c} = any(${$(v)})`), q),
     order: () => q,
+    limit: () => q,
     range: (de: number) => ((salto = de), q),
     maybeSingle: async () => {
       const r = await db.query(`select id from ${tabela} where ${onde.join(" and ")} order by id offset ${salto} limit 1`, valores);
@@ -45,16 +48,22 @@ function consulta(tabela: string, apaga: boolean) {
     },
     then: (ok: (v: unknown) => unknown, falha: (e: unknown) => unknown) =>
       db
-        .query(`${apaga ? "delete" : "select 1"} from ${tabela} where ${onde.join(" and ")}`, valores)
-        .then((r) => ({ count: r.rowCount, error: null }), (e) => ({ count: null, error: e }))
+        .query(
+          muda
+            ? `update ${tabela} set ${sets.join(", ")} where ${onde.join(" and ")}`
+            : `${apaga ? "delete" : `select ${colunas}`} from ${tabela} where ${onde.join(" and ") || "true"}`,
+          valores,
+        )
+        .then((r) => ({ data: r.rows, count: r.rowCount, error: null }), (e) => ({ data: null, count: null, error: e }))
         .then(ok, falha),
   };
   return q;
 }
 const cliente = {
   from: (tabela: string) => ({
-    select: () => consulta(tabela, false),
+    select: (colunas?: string) => consulta(tabela, false, undefined, colunas),
     delete: () => consulta(tabela, true),
+    update: (muda: Record<string, unknown>) => consulta(tabela, false, muda),
   }),
   storage: { from: () => ({ list: async () => ({ data: [], error: null }) }) },
 };
@@ -83,11 +92,38 @@ async function semear(org: string, n: number) {
   await db.query(`insert into agent_inbox_items (organization_id, kind, title) values ($1, 'handoff', $2)`, [org, quem]);
   await db.query(`insert into idempotency_keys (organization_id, key, endpoint, request_hash, status_code, response_body) values ($1, 'k', 'e', '\\x00', 201, jsonb_build_object('name', $2::text))`, [org, quem]);
   await db.query(`insert into outbound_copies (organization_id, channel_session_id, normalized_text, normalized_hash) values ($1, $2, $3, 'h')`, [org, canal, quem]);
+  // A store notice still waiting to be replayed, an erasure notice still being served, a history import that
+  // stopped in the middle of this person's chat, and a reservation of the hotel module.
+  for (const [provider, tipo] of [["yampi", "order.created"], ["nuvemshop", "customer/redact"]]) {
+    await db.query(
+      `insert into webhook_events_log (organization_id, provider, http_method, event_type, external_id, status, attempts, valid_signature, raw_body, payload_parsed, headers)
+       values ($1, $2, 'POST', $3, $4, 'received', 1, true, $5::text, jsonb_build_object('name', $5::text), '{}')`,
+      [org, provider, tipo, `${provider}-${n}`, tipo === "customer/redact" ? "redact" : quem],
+    );
+  }
+  await db.query(
+    `insert into importacoes_de_historico (organization_id, channel_session_id, status, dias, cursor)
+     values ($1, $2, 'erro', 30, jsonb_build_object('indiceConversa', 3, 'offsetMensagens', 50, 'conferida', true, 'desde', 1, 'fichaContactId', gen_random_uuid(), 'fichaChatId', $3::text))`,
+    [org, canal, `${FONE[n]!.slice(1)}@c.us`],
+  );
+  await db.query(
+    `with p as (insert into hotelaria_propriedades (organization_id, nome, path_token, segredo_cifrado) values ($1, 'Casa', repeat($3::text, 32), '\\x00') returning id)
+     insert into hotelaria_reservas (organization_id, propriedade_id, external_id, status, chegada, saida, observacoes)
+     select $1, p.id, 'r1', 'confirmada', current_date, current_date + 1, $2 from p`,
+    [org, quem, String(n)],
+  );
 }
+/** Where the history import of one organization would resume, and the chat it holds. */
+const cursorDe = async (org: string) =>
+  (await db.query(`select cursor - 'fichaContactId' as c from importacoes_de_historico where organization_id = $1`, [org])).rows[0].c;
+/** Store notices: status, and whether the body is gone. */
+const avisos = async (org: string) =>
+  (await db.query(`select event_type || ':' || status || ':' || (raw_body is null and payload_parsed is null and headers is null) as a from webhook_events_log where organization_id = $1 order by 1`, [org])).rows.map((r) => r.a);
 
 beforeAll(async () => {
   db = new Client({ connectionString: `postgres://postgres:postgres@127.0.0.1:${process.env.TEST_DB_PORT ?? "54329"}/postgres` });
   await db.connect();
+  await db.query("select public.fn_hotelaria_provisionar()");
   await semear(ORG, 0);
   await semear(VIZINHA, 1);
   // What the wipe has to leave: an erasure request still being served, work the knowledge indexer has to do,
@@ -108,6 +144,11 @@ describe("clear data leaves no copy of the customer", () => {
     );
     const r = await apagarDadosOperacionaisDaOrg(cliente as never, ORG);
     expect(r).toMatchObject({ ok: true });
+    expect(await avisos(ORG)).toEqual(["customer/redact:received:false", "order.created:processed:true"]);
+    expect(await avisos(VIZINHA)).toEqual(["customer/redact:received:false", "order.created:received:false"]);
+    // Read again from the start of that conversation, so that resuming decides the record anew.
+    expect(await cursorDe(ORG)).toEqual({ indiceConversa: 3, offsetMensagens: 0, conferida: false, desde: 1 });
+    expect(await cursorDe(VIZINHA)).toMatchObject({ offsetMensagens: 50, fichaChatId: "351922000222@c.us" });
     expect(await ondeAparece(0)).toEqual([]);
     expect(await ondeAparece(1)).toEqual(antes);
     const ficam = await db.query(

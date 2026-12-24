@@ -41,6 +41,7 @@ interface Delecao {
 }
 
 const delecoes: Delecao[] = [];
+const mudancas: Delecao[] = [];
 /** A22: as contagens da prévia (`select(..., { head: true })`), com os filtros recebidos. */
 const contagens: Delecao[] = [];
 /** Quando setada, a contagem desta tabela devolve erro. */
@@ -94,6 +95,22 @@ function clienteFalso() {
         eq(coluna: string, valor: unknown) {
           filtros[coluna] = valor;
           return construtor;
+        },
+        /** The steps before the roots: store notices and history cursors. */
+        update(_muda: unknown) {
+          const passo = {
+            not: () => passo,
+            in: () => passo,
+            eq(coluna: string, valor: unknown) {
+              filtros[coluna] = valor;
+              return passo;
+            },
+            then(resolve: (r: unknown) => void) {
+              mudancas.push({ tabela, filtros: { ...filtros } });
+              resolve({ error: null });
+            },
+          };
+          return passo;
         },
         delete(_opcoes?: { count?: string }) {
           let ate = Infinity;
@@ -210,6 +227,7 @@ import { apagarDadosOperacionaisDaOrganizacao } from "@/app/actions/settings/apa
 import { contarDadosParaLimparDaOrganizacao } from "@/app/actions/settings/contarDadosParaLimparDaOrganizacao";
 
 beforeEach(() => {
+  mudancas.length = 0;
   delecoes.length = 0;
   contagens.length = 0;
   contagemQueFalha = null;
@@ -233,11 +251,13 @@ describe("zona de perigo: o apagamento não sai da própria organização", () =
 
     expect(r.ok).toBe(true);
     // Sanidade da sonda: um `expect` sobre uma lista vazia passaria calado.
-    expect(delecoes.length).toBe(RAIZES_DO_APAGAMENTO.length);
+    // The roots, plus the reservations of the hotel module, which only exists where it was switched on.
+    expect(delecoes.length).toBe(RAIZES_DO_APAGAMENTO.length + 1);
     expect(delecoes.length).toBeGreaterThan(0);
 
     const semFiltro = delecoes.filter((d) => d.filtros.organization_id !== ORG);
     expect(semFiltro.map((d) => d.tabela)).toEqual([]);
+    expect(mudancas.map((m) => [m.tabela, m.filtros.organization_id])).toEqual([["webhook_events_log", ORG]]);
   });
 
   it("nenhum DELETE usa outra organização, nem mesmo por engano de variável", async () => {
@@ -251,6 +271,7 @@ describe("zona de perigo: o apagamento não sai da própria organização", () =
   it("apaga exatamente as dezenove raízes declaradas — nem tabela a mais, nem a menos", async () => {
     await apagarDadosOperacionaisDaOrganizacao({ confirmNome: NOME_DA_ORG });
     expect(delecoes.map((d) => d.tabela)).toEqual([
+      "hotelaria_reservas",
       "messages",
       "conversations",
       "calendar_appointments",
@@ -336,7 +357,7 @@ describe("zona de perigo: quem pode puxar o gatilho", () => {
     ehPlatformAdmin = true;
     const r = await apagarDadosOperacionaisDaOrganizacao({ confirmNome: NOME_DA_ORG });
     expect(r.ok).toBe(true);
-    expect(delecoes.length).toBe(RAIZES_DO_APAGAMENTO.length);
+    expect(delecoes.length).toBe(RAIZES_DO_APAGAMENTO.length + 1);
   });
 
   it("platform admin SÓ LEITURA que é viewer na empresa não apaga nada", async () => {
