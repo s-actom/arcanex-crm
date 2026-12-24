@@ -11,6 +11,7 @@
  * devolve linha de outra org (`null` = item de plataforma).
  */
 import type pg from 'pg';
+import type { Queryable } from '../queue/queue';
 
 // Vocabulário compartilhado de referências navegáveis; linhas legadas seguem defensivas.
 export type { InboxRefKind } from '@/lib/ai/inbox-destino';
@@ -237,7 +238,7 @@ export type InboxDedupe = 'kind' | 'kind_e_ref' | 'kind_e_titulo' | 'kind_ref_e_
  * havia um aviso aberto" é desfecho normal, não erro.
  */
 export async function insertInboxItem(
-  db: Pick<pg.Pool, "query">,
+  db: Queryable,
   tenantId: string | null, // null = plataforma (ex.: infra)
   input: { kind: InboxKind; title: string; severity?: InboxItemRow['severity']; body?: string; refKind?: string; refId?: string },
   dedupe?: InboxDedupe,
@@ -294,6 +295,22 @@ export async function insertInboxItem(
     if (ehColisaoDeChaveUnica(err)) return null;
     throw err;
   }
+}
+
+/** Adds a line, once, to the open handover notice of a conversation. False when there is none. */
+export async function acrescentarAoAvisoDaPassagem(
+  db: Queryable,
+  tenantId: string,
+  conversationId: string,
+  linha: string,
+): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `update agent_inbox_items
+        set body = case when position($3 in coalesce(body, '')) > 0 then body else coalesce(body || ' · ', '') || $3 end
+      where organization_id = $1 and kind = 'handoff' and ref_kind = 'conversation' and ref_id = $2 and status = 'open'`,
+    [tenantId, conversationId, linha],
+  );
+  return (rowCount ?? 0) > 0;
 }
 
 /**

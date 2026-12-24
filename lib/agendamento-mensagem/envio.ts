@@ -12,10 +12,15 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
+import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
+import { fecharVaga } from "@/lib/automation/vaga-do-teto";
+import { temDuvidaDeSaidaAberta } from "@/lib/opt-out/revisao";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
 import { beginServiceAtOrigin } from "@/lib/atendimento/origem";
+import { checkDailyLimit } from "@/lib/automation/throttle";
 import { roleAtLeast } from "@/lib/auth/types";
+import { kindFromMime } from "@/lib/messaging/media/upload-validation";
 import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
 import type { SendMessageInput } from "@/lib/schemas";
 
@@ -26,6 +31,15 @@ export interface AgendamentoParaEnvio {
   channel_session_id: string;
   created_by_user_id: string | null;
   body: string;
+  /**
+   * O ANEXO (#5980): o caminho no bucket `whatsapp-media`, sob
+   * `{org}/{conversa}/` — o mesmo que o Inbox manda em `media_storage_path`.
+   * Nulo = agendamento de texto, como antes.
+   */
+  media_storage_path?: string | null;
+  media_filename?: string | null;
+  media_mime?: string | null;
+  media_size_bytes?: number | null;
   /** Só para série: a ocorrência é identificada pela data prevista, não só pelo agendamento. */
   recorrencia?: string | null;
   scheduled_at?: string;
@@ -45,7 +59,16 @@ export type DesfechoDoEnvio =
   | { desfecho: "encaminhada"; message_id: string }
   | { desfecho: "falhou"; motivo: string }
   /** Org suspensa, redigida ou arquivada no meio do envio: nada é gravado; o envio espera. */
-  | { desfecho: "org_parada" };
+  | { desfecho: "org_parada" }
+  /** The number used its daily cap: nothing sent, the message waits. */
+  | { desfecho: "teto_diario" }
+  /** A possible opt-out is open: the message waits for a person to decide. */
+  | { desfecho: "duvida_aberta" }
+  /** A message that was held goes out when the sending window opens, not at midnight. */
+  | { desfecho: "fora_da_janela" };
+
+/** Past this delay the message was held by something, and no longer goes at any hour. */
+const ATRASO_DE_QUEM_FICOU_RETIDA_MS = 15 * 60 * 1000;
 
 /**
  * Quem agendou ainda é da equipe, com papel de atendente ou acima? Conferido na
@@ -69,7 +92,20 @@ export async function autorAindaTemAcesso(admin: SupabaseClient, ag: Agendamento
 }
 
 export async function encaminharAgendamento(admin: SupabaseClient, ag: AgendamentoParaEnvio): Promise<DesfechoDoEnvio> {
+  let vaga: Awaited<ReturnType<typeof checkDailyLimit>> | null = null;
   try {
+    // Unreadable state counts as open: the message stays in the queue.
+    const emDuvida = await temDuvidaDeSaidaAberta(admin, ag.organization_id, ag.contact_id).catch(() => true);
+    if (emDuvida) return { desfecho: "duvida_aberta" };
+    // The hour chosen by whoever scheduled holds on time; a held message respects the window.
+    const retida = ag.scheduled_at && Date.now() - Date.parse(ag.scheduled_at) > ATRASO_DE_QUEM_FICOU_RETIDA_MS;
+    if (retida && (await adiarAteAJanelaAbrir(admin, ag.organization_id, ag.channel_session_id))) {
+      return { desfecho: "fora_da_janela" };
+    }
+    vaga = await checkDailyLimit(admin, ag.organization_id, ag.channel_session_id, { reservar: true });
+    if (!vaga.allowed) {
+      return { desfecho: "teto_diario" };
+    }
     const boundary = await beginServiceAtOrigin(admin, ag.organization_id, ag.contact_id, ag.channel_session_id);
     const serie = Boolean(ag.recorrencia) && ag.recorrencia !== "nenhuma" && Boolean(ag.scheduled_at);
     const idDaMensagem = serie ? idDaOcorrencia(ag.id, ag.scheduled_at as string) : ag.id;
@@ -82,18 +118,43 @@ export async function encaminharAgendamento(admin: SupabaseClient, ag: Agendamen
       // antes de gravar o desfecho, a próxima reencontra a MESMA linha em vez de
       // mandar de novo (o handler devolve a linha já enviada no 23505).
       internalMessageId: idDaMensagem,
+      // Uma ocorrência, um envio ao provedor (#6450): se a linha já existe —
+      // inclusive `queued`, com o primeiro envio ainda em voo ou depois de a
+      // marcação de `sent` falhar — o replay devolve a linha sem chamar o
+      // provedor. O custo: se o processo cair entre o INSERT e o envio, a linha
+      // fica `queued` — no canal por QR o vigia (`redriveQueued`) a reenvia; nos outros
+      // canais ela fica parada e vira aviso na Central. O reenvio manual não
+      // alcança mensagem de automação (lib/messaging/reenvio.ts).
+      envioAgendadoIdempotente: true,
       requestId: chave,
     };
     const input: SendMessageInput = {
       conversation_id: boundary.conversation_id,
-      type: "text",
-      body: ag.body,
+      // O TIPO sai do MIME gravado, pela MESMA função que classificou os bytes no
+      // upload: mime que o upload aceitou nunca vira tipo nenhum, e o que sobra
+      // (mime fora da allowlist) sai como documento — o fallback que sempre dá
+      // para baixar. Sem anexo, é texto, como sempre foi.
+      type: ag.media_storage_path ? (kindFromMime(ag.media_mime ?? "") ?? "document") : "text",
+      // Com anexo o texto é a LEGENDA e pode estar vazio: quem exigir texto aqui
+      // recusaria o PDF sem legenda, que o WhatsApp entrega normalmente.
+      ...(ag.body?.trim() ? { body: ag.body } : {}),
+      ...(ag.media_storage_path
+        ? {
+            media_storage_path: ag.media_storage_path,
+            ...(ag.media_filename ? { media_filename: ag.media_filename } : {}),
+            ...(ag.media_mime ? { media_mime: ag.media_mime } : {}),
+            ...(ag.media_size_bytes ? { media_size_bytes: ag.media_size_bytes } : {}),
+          }
+        : {}),
       metadata: { source: "scheduled_message", scheduled_message_id: ag.id, idempotency_key: chave },
     };
     const message = await sendMessageHandler(admin, ctx, input);
+    await fecharVaga(admin, ag.organization_id, ag.channel_session_id, vaga, message.status !== "failed");
+    vaga = null;
     if (message.status === "failed") return { desfecho: "falhou", motivo: "envio_recusado" };
     return { desfecho: "encaminhada", message_id: message.id };
   } catch (err) {
+    if (vaga?.reservaId) await fecharVaga(admin, ag.organization_id, ag.channel_session_id, vaga, false);
     if (err instanceof OrgNaoOperanteError) return { desfecho: "org_parada" };
     // Só o CÓDIGO: a mensagem de erro pode citar o contato, e a linha fica legível na tela.
     return { desfecho: "falhou", motivo: err instanceof ApiError ? err.code : "erro_no_envio" };

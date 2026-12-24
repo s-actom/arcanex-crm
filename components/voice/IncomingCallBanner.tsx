@@ -111,14 +111,17 @@ export function IncomingCallBanner() {
         >
           <PhoneX size={18} weight="bold" aria-hidden />
         </Button>
-        <Button
-          size="icon"
-          className="rounded-full bg-success text-white hover:brightness-95"
-          onClick={() => void acceptCall()}
-          aria-label={t("Atender chamada")}
-        >
-          <Phone size={18} weight="bold" aria-hidden />
-        </Button>
+        {/* A telephone call is answered by the exchange, and the route only takes WhatsApp calls. */}
+        {call.provider === "sip" ? null : (
+          <Button
+            size="icon"
+            className="rounded-full bg-success text-white hover:brightness-95"
+            onClick={() => void acceptCall()}
+            aria-label={t("Atender chamada")}
+          >
+            <Phone size={18} weight="bold" aria-hidden />
+          </Button>
+        )}
       </div>
     </div>
   );

@@ -39,6 +39,19 @@ const PROPOSTA_BASE = {
 };
 
 describe("montarDadosDoDocumento — preço, prazo e validade (nunca vêm do briefing)", () => {
+  it("não apresenta zero como preço quando a precificação está pendente", () => {
+    const dados = montarDadosDoDocumento({ ...PROPOSTA_BASE, total_cents: 0, pricing_status: "missing" }, null);
+    expect(dados.investment).toEqual({ total_formatted: null });
+    expect(substituirVariaveis("Investimento: {{investment.total_formatted}}", dados)).toMatchObject({
+      textoRenderizado: "Investimento: [a definir]",
+      faltantes: ["investment.total_formatted"],
+    });
+  });
+
+  it("preserva zero quando o preço foi definido", () => {
+    const dados = montarDadosDoDocumento({ ...PROPOSTA_BASE, total_cents: 0, pricing_status: "manual" }, null);
+    expect((dados.investment as { total_formatted: string }).total_formatted.replace(/\u00a0/g, " ")).toBe("R$ 0,00");
+  });
   it("investment.total_formatted vem de total_cents + moeda, formatado por formatCents", () => {
     const dados = montarDadosDoDocumento(PROPOSTA_BASE, null);
     // formatCents usa NBSP entre símbolo e número — normaliza antes de
@@ -181,6 +194,19 @@ describe("montarDadosDoDocumento — o negócio (#4533)", () => {
     );
     expect(textoRenderizado).toBe("Bairro: [a definir] — imóvel: Rua X, 10");
     expect(faltantes).toEqual(["lead.bairro"]);
+  });
+
+  it.each([
+    ["BRL", "1.300", "R$ 1.300,00"],
+    ["BRL", "1,300", "1,300"],
+    ["EUR", "1,300", "1,300"],
+    ["USD", "1,300", "US$1,300.00"],
+    ["USD", "1.300", "1.300"],
+  ])("an amount stored as text prints as written when it is ambiguous: %s, %s", (moeda, stored, printed) => {
+    const negocio = { ...NEGOCIO_BASE, moeda, custom_fields: { valor_do_aluguel: stored } };
+    const lead = montarDadosDoDocumento(PROPOSTA_BASE, null, dadosDoNegocio(negocio, FUNIL_DO_NEGOCIO, moeda))
+      .lead as Record<string, unknown>;
+    expect((lead.valor_do_aluguel as string).replace(/\u00a0/g, " ")).toBe(printed);
   });
 
   it("data que não existe fica como está gravada, em vez de virar [a definir]", () => {

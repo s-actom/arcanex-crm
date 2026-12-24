@@ -28,6 +28,9 @@
  * As três colunas pesadas são ~97% do peso; a linha sem elas custa ~200 B.
  * Esvaziando, o índice forense inteiro sobrevive por ~11 MB.
  *
+ * What stays must hold nobody: the id a channel gives a message carries the number (`false_<number>@c.us_<id>`), so the
+ * database takes the addresses out of `external_id` and `error_message` whenever a row is emptied (migration 9839).
+ *
  * ─── Por que em lotes, e por que dois passos ────────────────────────────────
  *
  * Um `update` sem teto sobre 31 mil linhas segura a tabela que TODO webhook
@@ -276,4 +279,20 @@ export async function podarArquivoDeWebhooks(
     // há 31 mil linhas atrasadas e a varredura leva várias rodadas.
     temMais: linhas.length >= lote,
   };
+}
+
+/**
+ * Empties the raw bodies of erased records. The `contacts` triggers only queue the numbers and addresses
+ * (migration 9804); this runs the pass in parts until nothing is queued or the time budget is spent.
+ */
+export async function esvaziarCorposDosApagados(admin: SupabaseClient, orcamentoMs = 20_000): Promise<number> {
+  const fim = Date.now() + orcamentoMs;
+  let total = 0;
+  for (;;) {
+    const { data, error } = await admin.rpc("fn_lgpd_esvaziar_arquivo_passo", { p_ms: 3_000 });
+    if (error) throw new Error(error.message);
+    const parte = data as { esvaziadas: number; resta: boolean };
+    total += parte.esvaziadas;
+    if (!parte.resta || Date.now() >= fim) return total;
+  }
 }

@@ -332,6 +332,19 @@ describe("packaging — o artefato que o cliente instala", () => {
     expect(wf, "publish-image.yml não cria o canal 'stable'").toMatch(/:stable\b/);
   });
 
+  // A build on the server (docker-compose.build.yml) takes the default. While it was 4096 and the
+  // workflows passed 6144, `next build` ran out of heap only there.
+  it("a build on the server gets the same heap as the published image", () => {
+    const ler = (arquivo: string) => fs.readFileSync(path.join(RAIZ, arquivo), "utf8");
+    const heaps = (texto: string) => [...texto.matchAll(/NODE_HEAP_MB=(\d+)/g)].map((m) => m[1]);
+    const padrao = heaps(ler("Dockerfile"));
+    expect(padrao).toHaveLength(1);
+    const publicados = heaps(ler(".github/workflows/publish-image.yml"));
+    expect(publicados.length).toBeGreaterThan(0);
+    expect(new Set([...publicados, ...heaps(ler(".github/workflows/validate-images-sbom.yml"))])).toEqual(new Set(padrao));
+    expect(ler("docker-compose.build.yml")).not.toContain("NODE_HEAP_MB");
+  });
+
   it("nenhum gatilho reconstrói uma tag já publicada", () => {
     // Medido na v1.3.0: com `release: types: [published]` ligado ao lado de
     // `push: tags`, `gh release create` disparou DOIS runs para o mesmo commit

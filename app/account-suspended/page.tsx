@@ -9,7 +9,7 @@ import { AcoesDaAssinatura } from "@/components/cobranca/AcoesDaAssinatura";
 import { PainelDaAssinatura } from "@/components/cobranca/PainelDaAssinatura";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { orgAtivaSemPortao, requireAuth } from "@/lib/auth/server";
+import { exigirProvaDeMfa, orgAtivaSemPortao, requireAuth } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { emailDeSuporte } from "@/lib/branding/saida";
 import { lerPainelDoHub, oQueOHubMostra } from "@/lib/cobranca/hub";
@@ -53,6 +53,8 @@ export default async function AccountSuspendedPage({
   const user = await requireAuth();
   const ativa = await orgAtivaSemPortao(user);
   if (!ativa) redirect("/app");
+  // Billing is read with the service role below: the second factor comes first.
+  await exigirProvaDeMfa();
 
   // Service role com ids que vieram da SESSÃO (a org ativa e os vínculos do
   // próprio usuário), nunca da URL. Uma leitura responde as duas perguntas:

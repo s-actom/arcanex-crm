@@ -13,6 +13,7 @@ import {
   previaDaAnaliseDoHistoricoSchema,
   type PreviaDaAnaliseDoHistorico,
 } from "@/lib/channels/historico/analise";
+import { semFichaNoCursor } from "@/lib/channels/historico/cursor-sem-ficha";
 import { calcularPrevia, lerSessaoDoHistorico, type SessaoDoHistorico } from "@/lib/channels/historico/previa";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
@@ -361,7 +362,7 @@ export async function POST(req: NextRequest, { params }: Context): Promise<Respo
     if (andamento.ocupado) return fail("state_conflict", "Já há uma importação em andamento neste número.", 409, { requestId });
   }
   const daImportacao = () =>
-    admin.from(TABELA).select("id, status").eq("id", pedido.importacaoId).eq("organization_id", orgId).eq("channel_session_id", id);
+    admin.from(TABELA).select("id, status, cursor").eq("id", pedido.importacaoId).eq("organization_id", orgId).eq("channel_session_id", id);
 
   const { data: atual, error: erroDeLeitura } = await daImportacao().maybeSingle();
   if (erroDeLeitura) return fail("internal_error", "Não foi possível ler a importação.", 500, { requestId });
@@ -369,6 +370,8 @@ export async function POST(req: NextRequest, { params }: Context): Promise<Respo
 
   const patch: Record<string, unknown> = { status: t.para, updated_at: new Date().toISOString() };
   if (pedido.acao === "retomar") patch.erro = null;
+  const cursor = (atual as { cursor?: Record<string, unknown> | null }).cursor;
+  if (pedido.acao === "cancelar" && cursor?.fichaChatId) patch.cursor = semFichaNoCursor(cursor);
   const { data: mudadas, error } = await admin
     .from(TABELA)
     .update(patch as never)

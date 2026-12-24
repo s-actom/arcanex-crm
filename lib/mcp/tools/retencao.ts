@@ -52,8 +52,10 @@ import { encerraDemanda } from "@/lib/leads/encerramento";
 import { carregaRadarDeRisco } from "@/lib/leads/radar-de-risco";
 import { contatoDoNegocio } from "@/lib/operacao/modelos-de-mensagem";
 import { propoeReativacao } from "@/lib/leads/reactivation";
+import { OFERECA_A_EQUIPE } from "@/lib/ai/prompts/oferecer-a-equipe";
 import { resolveStageWindow } from "@/lib/leads/risk-radar";
 import type { McpContext, McpToolDefinition } from "../types";
+import { falhaInterna } from "../falha-interna";
 
 /** Payload de auditoria a partir do ator do ctx (user humano ou agente). */
 function actorAudit(ctx: McpContext): {
@@ -121,7 +123,7 @@ export const crmScheduleFollowup: McpToolDefinition<typeof agendarShape> = {
     "ISTO NÃO É COMPROMISSO COM HORA MARCADA: é decisão interna nossa de voltar a falar. O cliente " +
     "não fica sabendo, e nada é reservado na agenda de ninguém. Se ele ESCOLHEU um horário para ser " +
     "atendido, é outra coisa — use a ferramenta de marcar compromisso, se você tiver uma; se não " +
-    "tiver, diga que alguém da equipe confirma o horário e NÃO registre isso como retorno.",
+    `tiver, ${OFERECA_A_EQUIPE}, e NÃO registre isso como retorno.`,
   inputSchema: agendarShape,
   category: "write",
   requiresRole: "ai_operator",
@@ -464,7 +466,8 @@ export const crmCloseDemand: McpToolDefinition<typeof encerrarShape> = {
     "Encerra a demanda: move a oportunidade para o estágio terminal do funil como ganha " +
     "(outcome='won') ou perdida (outcome='lost', com reason obrigatório). É o outro lado do " +
     "acompanhamento: demanda aberta precisa de próximo passo OU de desfecho registrado. " +
-    "Idempotente — encerrar de novo devolve o estado atual sem alterar nada.",
+    "Idempotente — encerrar de novo devolve o estado atual sem alterar nada. O assistente de IA " +
+    "da casa não fecha: a chamada dele vira um pedido na Central para uma pessoa confirmar.",
   inputSchema: encerrarShape,
   category: "write",
   requiresRole: "agent",
@@ -488,10 +491,15 @@ export const crmCloseDemand: McpToolDefinition<typeof encerrarShape> = {
         status: (lead as { status?: string }).status ?? null,
       };
     } catch (err) {
-      // ApiError aqui é sempre recusa de NEGÓCIO (não existe, funil sem estágio
-      // terminal, perda sem motivo). Vira ensino; o modelo corrige e segue.
+      // ApiError abaixo de 500 é recusa de NEGÓCIO (não existe, funil sem estágio
+      // terminal, perda sem motivo). Vira ensino; o modelo corrige e segue. De 500
+      // para cima não é recusa: quem chamou recebe o que fazer.
       if (err instanceof ApiError) {
-        return { encerrado: false, motivo: err.code, mensagem: err.message };
+        return {
+          encerrado: false,
+          motivo: err.code,
+          mensagem: err.status >= 500 ? falhaInterna(ctx, "crm_close_demand", err) : err.message,
+        };
       }
       throw err;
     }
@@ -524,7 +532,7 @@ export const crmProposeReactivation: McpToolDefinition<typeof reativacaoShape> =
       .eq("organization_id", ctx.organizationId)
       .eq("id", input.lead_id)
       .maybeSingle();
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(falhaInterna(ctx, "crm_propose_reactivation.negocio", error));
     if (!lead) {
       return {
         proposta_criada: false,

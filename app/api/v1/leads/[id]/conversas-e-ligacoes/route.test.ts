@@ -48,7 +48,7 @@ const estado = vi.hoisted(() => ({
   limites: [] as Array<{ tabela: string; n: number }>,
 }));
 
-vi.mock("@/lib/auth/server", () => ({ loadAuthUser: async () => ({ idioma: "pt-BR" }) }));
+vi.mock("@/lib/auth/server", () => ({ mfaEmDivida: async () => false, loadAuthUser: async () => ({ idioma: "pt-BR" }) }));
 vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
 
 vi.mock("@/lib/supabase/server", () => ({

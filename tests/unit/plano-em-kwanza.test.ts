@@ -114,7 +114,9 @@ describe("o preço do plano em kwanza sai na convenção de Angola", () => {
 
   it("as moedas antigas não mudaram de formato", () => {
     expect(semEspacoFino(formatCents(24_990, "BRL"))).toBe("R$ 249,90");
-    expect(semEspacoFino(formatCents(24_990, "USD"))).toBe("$249.90");
+    // The dollar names its country unless the reader's language is English.
+    expect(semEspacoFino(formatCents(24_990, "USD", "en"))).toBe("$249.90");
+    expect(semEspacoFino(formatCents(24_990, "USD"))).toBe("US$249.90");
     expect(semEspacoFino(formatCents(24_990, "EUR"))).toBe("249,90 €");
   });
 });

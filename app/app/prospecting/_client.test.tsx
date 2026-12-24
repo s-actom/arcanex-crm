@@ -761,6 +761,47 @@ describe("o aviso do agente (issue #4118)", () => {
 });
 
 /**
+ * O AVISO DO INÍCIO NÃO PROMETE O QUE NÃO VAI ACONTECER (#4830, saída 2).
+ *
+ * Com o número dividido, a campanha pode iniciar PAUSADA esperando a janela
+ * dela. O servidor devolve o motivo do cartão; o aviso é esse motivo, e não
+ * "a primeira abordagem será preparada após um minuto".
+ */
+describe("o aviso do início com o número dividido (#4830)", () => {
+  const PROMESSA = "Campanha iniciada. A primeira abordagem será preparada após um minuto.";
+  const MOTIVO = "Fora do horário da campanha. Ela volta sozinha na próxima abertura.";
+
+  it("campanha que entra esperando a janela: o aviso é o motivo, sem a promessa", async () => {
+    api.post.mockResolvedValueOnce({
+      data: { started: true, aguardando_janela: true, motivo: MOTIVO },
+    });
+    openPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Iniciar abordagens com IA/ }));
+    expect(await screen.findByText(MOTIVO)).toBeVisible();
+    expect(screen.queryByText(PROMESSA)).toBeNull();
+  });
+
+  it("número ocupado quando a janela abre: o aviso é esse motivo", async () => {
+    const OCUPADO =
+      "O horário da campanha abriu, mas o número está com outra campanha em andamento. Ela retoma sozinha quando o número ficar livre.";
+    api.post.mockResolvedValueOnce({
+      data: { started: true, aguardando_janela: true, motivo: OCUPADO },
+    });
+    openPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Iniciar abordagens com IA/ }));
+    expect(await screen.findByText(OCUPADO)).toBeVisible();
+    expect(screen.queryByText(PROMESSA)).toBeNull();
+  });
+
+  it("controle: sem espera, o aviso de sempre", async () => {
+    api.post.mockResolvedValueOnce({ data: { started: true } });
+    openPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Iniciar abordagens com IA/ }));
+    expect(await screen.findByText(PROMESSA)).toBeVisible();
+  });
+});
+
+/**
  * A VOZ É DA ORGANIZAÇÃO, NÃO DA CAMPANHA (issue #4360, parte 2).
  *
  * O card existia e era salvo em `organizations.settings.prospeccao`, mas morava
@@ -1348,5 +1389,59 @@ describe("R4: 'Suas campanhas' agrupa por nicho (#4956/PR9)", () => {
 
     expect(within(todos[0]!).getByText("Preparar campanha · 5 empresas")).toBeVisible();
     expect(within(todos[0]!).getByText("Preparar campanha · 12 empresas")).toBeVisible();
+  });
+});
+
+describe("A lista de empresas da campanha, paginada", () => {
+  it("mostra 20 por página, com o total da campanha no rodapé", async () => {
+    const muitas = Array.from({ length: 25 }, (_, i) =>
+      candidato(`m${i + 1}`, COMPLETA, empresa(`Empresa número ${i + 1}`, null, null)),
+    );
+    api.get.mockImplementation(async () => ({ data: estado(muitas) }));
+    openPage();
+
+    expect(await screen.findByText("Empresa número 1")).toBeInTheDocument();
+    expect(screen.queryByText("Empresa número 21")).toBeNull();
+    expect(screen.getByTestId("paginacao-resumo")).toHaveTextContent("Mostrando 1–20 de 25");
+
+    fireEvent.click(screen.getByRole("button", { name: "Próxima página" }));
+    expect(screen.getByText("Empresa número 25")).toBeInTheDocument();
+    expect(screen.queryByText("Empresa número 1")).toBeNull();
+  });
+});
+
+describe("TL16: the search map starts off and says where the data goes", () => {
+  it("is unchecked, loads no OpenStreetMap code, and warns before it is switched on", async () => {
+    api.get.mockImplementation(async () => ({ data: { ...fixture(), aceita_area: true } }));
+    openPage();
+
+    const caixa = await screen.findByRole("checkbox", { name: "Buscar num raio em volta de um ponto do mapa" });
+    expect(caixa).not.toBeChecked();
+    expect(screen.queryByTestId("prospecting-mapa")).toBeNull();
+    expect(
+      screen.getByText("Ligar o mapa envia o seu endereço IP e a zona procurada ao OpenStreetMap."),
+    ).toBeVisible();
+    expect(caixa).toHaveAccessibleDescription(/OpenStreetMap/);
+  });
+
+  it.each([
+    ["a concluded search unchecks the map again", true],
+    ["a failed search keeps the map checked, to retry", false],
+  ])("%s", async (_nome, sucesso) => {
+    api.get.mockImplementation(async () => ({ data: { ...fixture(), aceita_area: true } }));
+    api.post.mockImplementation(async () => {
+      if (!sucesso) throw new ApiError(500, "falhou", undefined, "req-tl16");
+      return { data: {} };
+    });
+    openPage();
+
+    const caixa = await screen.findByRole("checkbox", { name: "Buscar num raio em volta de um ponto do mapa" });
+    fireEvent.click(caixa);
+    fireEvent.submit(document.getElementById("prospecting-painel-maps")!);
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    await act(async () => {});
+
+    if (sucesso) await waitFor(() => expect(caixa).not.toBeChecked());
+    else expect(caixa).toBeChecked();
   });
 });

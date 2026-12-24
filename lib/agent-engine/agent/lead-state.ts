@@ -224,6 +224,20 @@ export async function getLeadState(
   return rows[0] ?? null;
 }
 
+/** A person already closed this contact's deal that way, and none is open. */
+async function negocioJaFechado(
+  db: Queryable,
+  ids: { tenantId: string; leadId: string },
+  desfecho: 'won' | 'lost',
+): Promise<boolean> {
+  const { rows } = await db.query<{ fechado: boolean | null }>(
+    `select bool_or(status = $3) and not bool_or(status = 'open') as fechado
+       from crm_leads where organization_id = $1 and contact_id = $2`,
+    [ids.tenantId, ids.leadId, desfecho],
+  );
+  return rows[0]?.fechado === true;
+}
+
 /**
  * Aplica um update marcado pelo modelo: valida whitelist + transição, faz upsert
  * do estado e (se houve avanço) grava a transição no histórico — upsert e append
@@ -269,7 +283,15 @@ export async function applyLeadStateUpdate(
     noop = true;
   }
 
-  const nextStage = transition?.to ?? currentStage;
+  // Only a person closes a deal (A10). Until their card says so, the state the metrics and the
+  // prompts read stays open; `transition` is still returned so the board asks someone to close it.
+  const pedeFecho =
+    transition !== null &&
+    (transition.to === 'won' || transition.to === 'lost') &&
+    !(await negocioJaFechado(db, ids, transition.to));
+  const gravada = pedeFecho ? null : transition;
+
+  const nextStage = gravada?.to ?? currentStage;
   const qualification = { ...(current?.qualification ?? {}), ...(input.qualification ?? {}) };
   const nextAction =
     novaProximaAcao !== undefined ? novaProximaAcao : (current?.next_action ?? null);
@@ -304,7 +326,7 @@ export async function applyLeadStateUpdate(
   ];
 
   let state: LeadStateRow;
-  if (transition !== null) {
+  if (gravada !== null) {
     const { rows } = await db.query<LeadStateRow>(
       `with up as (${upsert}),
        tr as (
@@ -312,7 +334,7 @@ export async function applyLeadStateUpdate(
          values ($1, $2, $7, $8, $3, $9)
        )
        select * from up`,
-      [...upsertParams, ids.jobId ?? null, transition.from, transition.reason ?? null],
+      [...upsertParams, ids.jobId ?? null, gravada.from, gravada.reason ?? null],
     );
     state = rows[0]!;
   } else {
@@ -320,7 +342,9 @@ export async function applyLeadStateUpdate(
     state = rows[0]!;
   }
 
-  const message = transition
+  const message = pedeFecho
+    ? `o estágio continua "${currentStage}": só uma pessoa fecha o negócio. Não diga ao cliente que está fechado.`
+    : transition
     ? `estado atualizado: o lead avançou de "${transition.from}" para "${transition.to}".`
     : noop
       ? `o lead já está em "${currentStage}" — nada a alterar no estágio.`

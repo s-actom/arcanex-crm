@@ -40,6 +40,7 @@ vi.mock("@/lib/auth/require-role", async (importOriginal) => ({
 vi.mock("@/lib/auth/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/auth/server")>()),
   loadAuthUser: vi.fn(),
+  mfaEmDivida: async () => false,
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
@@ -531,7 +532,11 @@ describe.each(CASOS)("$nome — token por área", (caso) => {
     tokenDe(ORG_A, TOKEN_A, "admin");
     const res = await chamar(caso, TOKEN_A);
     expect(res.status).toBe(caso.sucessoStatus);
-    expect(cadeiasForaDaOrganizacao(falso.cadeias, ORG_A)).toEqual([]);
+    // `platform_config` e `modulos_instalados` são tabelas da INSTALAÇÃO, sem coluna de organização: o portão
+    // do módulo Empresas e pessoas as lê uma vez por quadro. Só elas saem da cerca.
+    expect(
+      cadeiasForaDaOrganizacao(falso.cadeias, ORG_A, { tabelasSemOrganizacao: TABELAS_DA_INSTALACAO }),
+    ).toEqual([]);
     expect(rpcsForaDaOrganizacao(falso.rpcs, ORG_A)).toEqual([]);
     if (caso.escrita) {
       expect(audit).toHaveBeenCalledWith(
@@ -620,6 +625,9 @@ describe.each(CASOS)("$nome — token por área", (caso) => {
 // ===========================================================================
 // Borda do proxy: cada porta nova libera o caminho com UUID e nada além dele
 // ===========================================================================
+/** Tabelas da INSTALAÇÃO (sem `organization_id`) que o portão do módulo `crm_b2b` lê no quadro. */
+const TABELAS_DA_INSTALACAO = ["platform_config", "modulos_instalados"] as const;
+
 describe("PUBLIC_PATHS — borda das portas de pipelines", () => {
   const COM_ID = [
     "/api/v1/pipelines/[id]",
@@ -694,7 +702,11 @@ describe("GET board — token lê só a própria organização, sem escrever", (
     expect(texto).toContain("Agente Triagem A");
     const tabelas = falso.cadeias.map((c) => c.tabela);
     expect(tabelas).toEqual(expect.arrayContaining(TABELAS_DOS_AUXILIARES));
-    expect(cadeiasForaDaOrganizacao(falso.cadeias, ORG_A)).toEqual([]);
+    // `platform_config` e `modulos_instalados` são tabelas da INSTALAÇÃO, sem coluna de organização: o portão
+    // do módulo Empresas e pessoas as lê uma vez por quadro. Só elas saem da cerca.
+    expect(
+      cadeiasForaDaOrganizacao(falso.cadeias, ORG_A, { tabelasSemOrganizacao: TABELAS_DA_INSTALACAO }),
+    ).toEqual([]);
     expect(cadeiasDeEscrita(falso.cadeias).map((c) => c.tabela)).not.toContain("agent_inbox_items");
     expect(cadeiasDeEscrita(falso.cadeias)).toEqual([]);
     expect(audit).not.toHaveBeenCalled();
@@ -731,11 +743,35 @@ describe("GET board — token lê só a própria organização, sem escrever", (
       from: (tabela: string) => cliente.from(tabela).eq("organization_id", ORG_A),
       auth: { getUser: async () => ({ data: { user: { id: "usuario-a" } }, error: null }) },
     } as never);
-    vi.mocked(loadAuthUser).mockResolvedValueOnce(null);
+    // 9802: the warning is written with the service role, so the route checks membership itself.
+    vi.mocked(loadAuthUser).mockResolvedValueOnce({
+      id: "usuario-a",
+      support: null,
+      organizations: [{ organization_id: ORG_A }],
+    } as never);
     const res = await chamar(caso, undefined);
     expect(res.status).toBe(200);
     expect(cadeiasDeEscrita(falso.cadeias).map((c) => c.tabela)).toEqual(["agent_inbox_items"]);
     expect(validateBearerToken).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["quem não é membro da organização do funil", { support: null, organizations: [{ organization_id: ORG_B }] }],
+    ["suporte somente leitura", { support: { access_mode: "support_readonly" }, organizations: [{ organization_id: ORG_A }] }],
+  ])("pela sessão, %s não abre aviso", async (_quem, usuario) => {
+    const caso = quadroDe(PIPE_A);
+    preparar(caso.linhas);
+    vi.mocked(createClient).mockResolvedValueOnce({
+      from: (tabela: string) =>
+        (falso.cliente as unknown as { from: (t: string) => { eq: (c: string, v: unknown) => unknown } })
+          .from(tabela)
+          .eq("organization_id", ORG_A),
+      auth: { getUser: async () => ({ data: { user: { id: "usuario-a" } }, error: null }) },
+    } as never);
+    vi.mocked(loadAuthUser).mockResolvedValueOnce({ id: "usuario-a", ...usuario } as never);
+    const res = await chamar(caso, undefined);
+    expect(res.status).toBe(200);
+    expect(cadeiasDeEscrita(falso.cadeias)).toEqual([]);
   });
 });
 

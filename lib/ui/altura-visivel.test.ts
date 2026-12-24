@@ -33,6 +33,7 @@ beforeEach(() => {
   larguraDoLayout = 390;
   vi.spyOn(document.documentElement, "clientWidth", "get").mockImplementation(() => larguraDoLayout);
   vi.stubGlobal("visualViewport", vv);
+  vi.stubGlobal("screen", { width: 390, height: 844 });
   vi.stubGlobal(
     "matchMedia",
     (q: string) => ({ matches: q === "(pointer: coarse)" && grosso, media: q }) as MediaQueryList,
@@ -132,5 +133,121 @@ describe("useAlturaVisivel", () => {
     const { el, hook } = montar();
     expect(hook.result.current).toBe(false);
     expect(el.style.getPropertyValue("--vv-altura")).toBe("");
+  });
+
+  // Past `md` the conversation takes the whole screen only while its own field is
+  // being typed in and the grid has no room left for it.
+  describe("lying-down layer", () => {
+    let dentro: HTMLTextAreaElement;
+    let fora: HTMLInputElement;
+
+    function montarNaPagina() {
+      const el = document.createElement("div");
+      dentro = document.createElement("textarea");
+      fora = document.createElement("input");
+      el.append(dentro, document.createElement("button"));
+      document.body.append(fora, el);
+      const ref = { current: el };
+      renderHook(() => useAlturaVisivel(ref, true));
+      return { el, camada: () => el.hasAttribute("data-camada-deitada") };
+    }
+
+    /** A phone lying down: 844x390, then the keyboard leaves `visivel`. */
+    function deitar() {
+      larguraDoLayout = 844;
+      act(() => vv.mudar({ width: 844, height: 390 }));
+    }
+
+    afterEach(() => document.body.replaceChildren());
+
+    it("opens with the focus in a field of the conversation, not in the list search", () => {
+      const { camada } = montarNaPagina();
+      deitar();
+      act(() => fora.focus());
+      act(() => vv.mudar({ height: 180 }));
+      expect(camada()).toBe(false);
+      act(() => dentro.focus());
+      expect(camada()).toBe(true);
+      act(() => fora.focus());
+      expect(camada()).toBe(false);
+    });
+
+    it("a button taking the focus does not move the layer", () => {
+      const { el, camada } = montarNaPagina();
+      deitar();
+      act(() => dentro.focus());
+      act(() => vv.mudar({ height: 180 }));
+      act(() => el.querySelector("button")!.focus());
+      expect(camada()).toBe(true);
+    });
+
+    it.each([420, 400, 341])("stays closed with %ipx visible (a tablet)", (altura) => {
+      const { camada } = montarNaPagina();
+      larguraDoLayout = 1280;
+      act(() => vv.mudar({ width: 1280, height: 800 }));
+      act(() => dentro.focus());
+      act(() => vv.mudar({ height: altura }));
+      expect(camada()).toBe(false);
+    });
+
+    it("closes when the keyboard goes", () => {
+      const { camada } = montarNaPagina();
+      deitar();
+      act(() => dentro.focus());
+      act(() => vv.mudar({ height: 180 }));
+      act(() => vv.mudar({ height: 390 }));
+      expect(camada()).toBe(false);
+    });
+
+    it("rotating with the keyboard up: the height seen there is not the full one", () => {
+      const { camada } = montarNaPagina();
+      act(() => dentro.focus());
+      act(() => vv.mudar({ height: 500 }));
+      larguraDoLayout = 844;
+      act(() => vv.mudar({ width: 844, height: 180 }));
+      expect(camada()).toBe(true);
+    });
+
+    it("mounting with the keyboard already up (iOS keeps innerHeight) still detects it", () => {
+      larguraDoLayout = 844;
+      vv.height = 180;
+      vi.stubGlobal("innerHeight", 390);
+      const outro = document.createElement("input");
+      document.body.append(outro);
+      outro.focus();
+      const { camada } = montarNaPagina();
+      act(() => dentro.focus());
+      expect(camada()).toBe(true);
+    });
+
+    // iPhone in Safari: rotating to portrait with the keyboard up leaves the old
+    // width as the full height, more than 150px above what Safari ever shows.
+    it("growing by the size of a keyboard means it closed, whatever was taken as full height", () => {
+      const el = document.createElement("div");
+      dentro = document.createElement("textarea");
+      el.append(dentro);
+      document.body.append(el);
+      larguraDoLayout = 844;
+      vv.height = 342;
+      const ref = { current: el };
+      const hook = renderHook(() => useAlturaVisivel(ref, true));
+      act(() => dentro.focus());
+      act(() => vv.mudar({ height: 140 }));
+      larguraDoLayout = 390;
+      act(() => vv.mudar({ width: 390, height: 330 }));
+      expect(hook.result.current).toBe(true);
+      act(() => vv.mudar({ height: 664 }));
+      expect(hook.result.current).toBe(false);
+    });
+
+    it("never opens on a tablet, however little its keyboard leaves", () => {
+      vi.stubGlobal("screen", { width: 1138, height: 712 });
+      const { camada } = montarNaPagina();
+      larguraDoLayout = 1138;
+      act(() => vv.mudar({ width: 1138, height: 712 }));
+      act(() => dentro.focus());
+      act(() => vv.mudar({ height: 330 }));
+      expect(camada()).toBe(false);
+    });
   });
 });

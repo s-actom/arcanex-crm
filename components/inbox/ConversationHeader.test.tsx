@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ConversationHeader } from "./ConversationHeader";
 import type { ConversationWithContact } from "@/hooks/inbox/useConversationsRealtime";
@@ -15,6 +15,7 @@ import type { EnderecoDaResposta } from "@/hooks/inbox/useEnderecoDaResposta";
  */
 
 const closeMutate = vi.hoisted(() => vi.fn());
+const reopenMutate = vi.hoisted(() => vi.fn());
 const arquivarMutate = vi.hoisted(() => vi.fn());
 const startCall = vi.hoisted(() => vi.fn());
 const claimMutate = vi.hoisted(() => vi.fn());
@@ -32,7 +33,7 @@ vi.mock("@/hooks/inbox/useReleaseConversation", () => ({
 }));
 vi.mock("@/hooks/inbox/useCloseConversation", () => ({
   useCloseConversation: () => ({ mutate: closeMutate, isPending: false }),
-  useReopenConversation: () => ({ mutate: vi.fn(), isPending: false }),
+  useReopenConversation: () => ({ mutate: reopenMutate, isPending: false }),
   useArchiveConversation: () => ({ mutate: arquivarMutate, isPending: false }),
 }));
 vi.mock("@/hooks/inbox/useResumeAiAttendance", () => ({
@@ -130,6 +131,7 @@ async function abrirOMenu(): Promise<HTMLElement> {
 
 beforeEach(() => {
   closeMutate.mockReset();
+  reopenMutate.mockReset();
   arquivarMutate.mockReset();
   startCall.mockReset();
   claimMutate.mockReset();
@@ -515,5 +517,148 @@ describe("ConversationHeader — por qual número a resposta sai (Spec 31, B2)",
     render(<ConversationHeader conversation={comTelefone()} />);
 
     expect(screen.queryByTestId("resposta-sai-por")).toBeNull();
+  });
+});
+
+
+describe("celular deitado (max-height: 600px e pointer: coarse) — o que sai da barra entra no menu", () => {
+  /**
+   * `matchMedia` do jsdom não existe: o dublê avalia cada condição da
+   * pergunta (`(a) and (b)`) contra uma tela de altura `curta` e ponteiro
+   * `ponteiro`. Condição que ele não conhece responde "não".
+   */
+  function comAlturaCurta(curta: boolean, ponteiro: "coarse" | "fine" = "coarse") {
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      configurable: true,
+      value: (query: string) => ({
+        matches: query.split(" and ").every((c) =>
+          c.trim() === "(max-height: 600px)" ? curta : c.trim() === `(pointer: ${ponteiro})`,
+        ),
+        media: query,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      }),
+    });
+  }
+
+  afterEach(() => {
+    delete (window as unknown as { matchMedia?: unknown }).matchMedia;
+  });
+
+  it("em tela alta, Transferir, Fechar e a lupa seguem na barra", () => {
+    comAlturaCurta(false);
+    render(<ConversationHeader conversation={conversa("open")} onBuscar={() => {}} />);
+    expect(screen.getByTestId("acao-transferir")).toBeTruthy();
+    expect(screen.getByTestId("acao-fechar")).toBeTruthy();
+    expect(screen.getByTestId("buscar-na-conversa")).toBeTruthy();
+  });
+
+  it("em tela curta, Transferir e Fechar seguem na barra; e o ⋯ repete-as (E03, R3)", async () => {
+    comAlturaCurta(true);
+    render(<ConversationHeader conversation={conversa("open")} onBuscar={() => {}} />);
+
+    expect(screen.getByTestId("acao-transferir")).toBeTruthy();
+    expect(screen.getByTestId("acao-fechar")).toBeTruthy();
+    expect(screen.queryByTestId("buscar-na-conversa")).toBeNull();
+    const menu = await abrirOMenu();
+    // The bar scrolls on a lying phone, so these two may be out of sight there.
+    expect(within(menu).getByTestId("acao-transferir-menu")).toBeTruthy();
+    expect(within(menu).getByTestId("acao-fechar-menu")).toBeTruthy();
+    expect(within(menu).getByTestId("buscar-na-conversa-menu")).toBeTruthy();
+  });
+
+  it("em tela curta, «Mais ações» e «Ficha» ficam fora da faixa que desliza (R3)", () => {
+    comAlturaCurta(true);
+    render(<ConversationHeader conversation={conversa("open")} onAbrirFicha={() => {}} />);
+
+    const faixa = screen.getByTestId("faixa-que-desliza");
+    expect(faixa.className).toContain("overflow-x-auto");
+    expect(within(faixa).getByTestId("acao-fechar")).toBeTruthy();
+    expect(within(faixa).queryByTestId("menu-de-acoes")).toBeNull();
+    expect(within(faixa).queryByTestId("acao-abrir-ficha")).toBeNull();
+    expect(screen.getByTestId("acao-abrir-ficha").textContent).toContain("Ficha");
+    expect(faixa.parentElement).toBe(screen.getByTestId("barra-de-acoes-do-chat"));
+  });
+
+  it("«Fechar» no menu pede confirmação e fecha; a busca do menu põe o foco no campo", async () => {
+    comAlturaCurta(true);
+    const user = userEvent.setup();
+    const buscar = vi.fn();
+    render(
+      <>
+        <ConversationHeader conversation={conversa("open")} onBuscar={buscar} />
+        <input aria-label="campo" data-busca-na-conversa />
+      </>,
+    );
+
+    await abrirOMenu();
+    await user.click(screen.getByTestId("acao-fechar-menu"));
+    expect(closeMutate).not.toHaveBeenCalled();
+    const dialogo = await screen.findByRole("alertdialog");
+    await user.click(within(dialogo).getByRole("button", { name: "Fechar" }));
+    await waitFor(() => expect(closeMutate).toHaveBeenCalledTimes(1));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await abrirOMenu();
+    await user.click(screen.getByTestId("buscar-na-conversa-menu"));
+    expect(buscar).toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByTestId("menu-de-acoes-conteudo")).toBeNull());
+    expect(document.activeElement).toBe(screen.getByLabelText("campo"));
+  });
+
+  it("«Reabrir» no menu reabre a conversa", async () => {
+    comAlturaCurta(true);
+    const user = userEvent.setup();
+    render(<ConversationHeader conversation={conversa("closed")} />);
+
+    await abrirOMenu();
+    await user.click(screen.getByTestId("acao-reabrir-menu"));
+    expect(reopenMutate).toHaveBeenCalledWith(expect.objectContaining({ conversation_id: conversa("closed").id }));
+  });
+
+  it("o foco por toque não desliza a faixa (o botão fugia do dedo antes do clique)", () => {
+    comAlturaCurta(true);
+    render(<ConversationHeader conversation={conversa("open")} />);
+    const botao = within(screen.getByTestId("faixa-que-desliza")).getAllByRole("button")[0]!;
+    const rolar = vi.fn();
+    botao.scrollIntoView = rolar;
+    vi.spyOn(botao, "matches").mockReturnValue(false);
+    act(() => botao.focus());
+    expect(rolar).not.toHaveBeenCalled();
+  });
+
+  it("o foco numa ação traz-na para a vista (N7)", () => {
+    comAlturaCurta(true);
+    render(<ConversationHeader conversation={conversa("open")} />);
+    const botao = screen.getByTestId("acao-transferir");
+    const rolar = vi.fn();
+    botao.scrollIntoView = rolar;
+    act(() => botao.focus());
+    expect(rolar).toHaveBeenCalledWith({ block: "nearest", inline: "center" });
+  });
+
+  it("no celular os botões da barra não encolhem, lupa incluída (N3)", () => {
+    render(<ConversationHeader conversation={conversa("open")} onBuscar={() => {}} />);
+    expect(screen.getByTestId("barra-de-acoes-do-chat").className).toContain("max-md:[&_button]:shrink-0");
+  });
+
+  it("em tela curta, Reabrir segue na barra numa conversa encerrada (E03)", () => {
+    comAlturaCurta(true);
+    render(<ConversationHeader conversation={conversa("closed")} />);
+    expect(screen.getByTestId("acao-reabrir")).toBeTruthy();
+  });
+
+  it("no computador com janela baixa (ponteiro fino), a barra fica inteira", () => {
+    // Notebook com escala de 150 %: ~600 px úteis, mas mouse. Não é celular deitado.
+    comAlturaCurta(true, "fine");
+    render(<ConversationHeader conversation={conversa("open")} onBuscar={() => {}} />);
+    expect(screen.getByTestId("acao-transferir")).toBeTruthy();
+    expect(screen.getByTestId("acao-fechar")).toBeTruthy();
+    expect(screen.getByTestId("buscar-na-conversa")).toBeTruthy();
   });
 });

@@ -42,7 +42,10 @@
  * material demais empurra a conversa para fora do contexto. Quando fica trecho de
  * fora, o bloco DIZ quantos — o modelo sabe que pode buscar de novo por eles.
  */
+import { OFERECA_A_EQUIPE } from '@/lib/ai/prompts/oferecer-a-equipe';
 import type pg from 'pg';
+
+import { AVISO_DO_MATERIAL, delimitarMaterial } from '@/lib/ai/knowledge/nao-confiavel';
 
 import type { Logger } from '../obs/logger';
 import type { PlanoDeConhecimentoDoTurno } from './modo-de-conhecimento';
@@ -66,17 +69,17 @@ export const CABECALHO_DA_CONSULTA_ANTES_DE_RESPONDER =
 export const INSTRUCAO_DA_CONSULTA_ANTES_DE_RESPONDER =
   'A consulta à base já foi feita, com a última mensagem do cliente, e os trechos abaixo são o que ' +
   'ela devolveu. Responda com base neles. O que não estiver nos trechos nem nos materiais da empresa ' +
-  'não deve ser inventado: diga que vai confirmar.';
+  `não deve ser inventado: ${OFERECA_A_EQUIPE}.`;
 
 /** Consulta feita e sem trecho acima do limiar. */
 export const FRASE_DA_CONSULTA_SEM_TRECHOS =
-  'A consulta não encontrou trecho na base para esta mensagem. Não invente: o que não estiver escrito ' +
-  'nos materiais da empresa fica para confirmar com a equipe.';
+  'A consulta não encontrou trecho na base para esta mensagem. Não invente. Para o que não estiver escrito ' +
+  `nos materiais da empresa, ${OFERECA_A_EQUIPE}.`;
 
 /** Consulta que não pôde ser feita (base fora do ar, sem chave de embedding). */
 export const FRASE_BASE_INDISPONIVEL =
   'A consulta à base não pôde ser feita agora. Não invente: responda só com o que estiver escrito nos ' +
-  'materiais da empresa e, no que depender deles, diga que vai confirmar.';
+  `materiais da empresa. Para o resto, ${OFERECA_A_EQUIPE}.`;
 
 /** Quantos trechos entram no bloco. Acima disso o excedente é DECLARADO, não cortado em silêncio. */
 export const LIMITE_DE_TRECHOS = 5;
@@ -120,10 +123,11 @@ export function blocoDaConsultaAntesDeResponder(
   }
 
   const noBloco = resultado.results.slice(0, LIMITE_DE_TRECHOS);
-  for (const trecho of noBloco) {
+  const trechos = noBloco.map((trecho) => {
     const de = trecho.source_name?.trim() ? trecho.source_name.trim() : 'material da empresa';
-    linhas.push(`- (${de}) ${trechoDoBloco(trecho.content)}`);
-  }
+    return `- (${de}) ${trechoDoBloco(trecho.content)}`;
+  });
+  linhas.push(AVISO_DO_MATERIAL, delimitarMaterial(trechos.join('\n')));
   const fora = resultado.results.length - noBloco.length;
   if (fora > 0) {
     linhas.push(

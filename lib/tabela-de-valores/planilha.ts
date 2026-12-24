@@ -108,7 +108,8 @@ export function campoDoCabecalho(titulo: string): Campo | null {
  * decimal:
  *
  *   - tem ponto E vírgula: o ÚLTIMO dos dois é o decimal;
- *   - só vírgula: é decimal (pt-BR escreve milhar com ponto);
+ *   - só vírgula: é decimal (pt-BR escreve milhar com ponto), exceto com exatamente
+ *     3 dígitos depois dela, que é ambíguo e por isso recusado;
  *   - só ponto, e exatamente 3 dígitos depois dele: é MILHAR (`1.234` = R$ 1.234);
  *     qualquer outra quantidade de casas é decimal.
  *
@@ -122,9 +123,12 @@ export function centavosDe(bruto: string): number | null {
   // Símbolo de moeda antes ou depois do número ("R$ 10", "10 US$", "USD 10").
   t = t
     .replace(/^(us\$|u\$s|r\$|usd|brl)\s*/i, "")
-    .replace(/\s*(us\$|u\$s|r\$|usd|brl)$/i, "")
+    .replace(/(us\$|u\$s|r\$|usd|brl)$/i, "")
     .replace(/\s+/g, "");
   if (!/^[\d.,]+$/.test(t)) return null;
+
+  // "15,000" is fifteen thousand in an English sheet and fifteen in a Portuguese one.
+  if (/^\d{1,3},\d{3}$/.test(t)) return null;
 
   const temPonto = t.includes(".");
   const temVirgula = t.includes(",");

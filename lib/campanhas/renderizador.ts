@@ -46,6 +46,7 @@
  * jsonb do banco — `{{lead.__proto__}}` não atravessa protótipo.
  */
 
+import { anexarOpcoesDoRender } from "@/lib/automation/opcoes-do-render";
 import { variavelDoCatalogo, variaveisDe } from "@/lib/variaveis/catalogo";
 import {
   MARCACAO_DE_VARIAVEL,
@@ -101,14 +102,18 @@ export function renderizar(
   template: string,
   valores: ValoresDoDestinatario,
   quando?: { agora: Date; fuso: string },
+  /** The company's language and time zone, for `{{field|data}}`. Absent: the product default. */
+  empresa?: { idioma?: string | null; fuso?: string | null },
 ): TextoRenderizado {
+  const contexto = {
+    nome: valores.nome,
+    camposDoNegocio: valores.lead ?? null,
+    camposDoContato: valores.contato ?? null,
+  };
+  if (empresa) anexarOpcoesDoRender(contexto, empresa);
   const resolvido = resolverVariaveis(
     template,
-    {
-      nome: valores.nome,
-      camposDoNegocio: valores.lead ?? null,
-      camposDoContato: valores.contato ?? null,
-    },
+    contexto,
     {
       fonte: "campanha",
       quandoVazio: "pular",

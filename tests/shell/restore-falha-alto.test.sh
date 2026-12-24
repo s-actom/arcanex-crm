@@ -58,14 +58,20 @@ mkdir -p "$WORK/bin"
   cat <<'STUB'
 printf '%s\n' "$*" >> "$DUBLE_LOG"
 case " $* " in *" psql "*) ;; *) exit 0 ;; esac
+case " $* " in *sonda_restrita*|*abrir_porta*|*"/*nao-declarado*/"*) exit 0 ;; esac
 
 # A CONFERÊNCIA do resultado (#2381, reescrita de 16/10): o restore.sh
 # identifica as duas consultas dela por estes marcadores no SQL. Aqui o banco
 # falso TEM a tabela do dump com as linhas que o COPY declara — é o restore
 # que entrou mesmo, e a conferência fecha.
 case " $* " in
+  # The fence before the load, its check and the sweep of old backups (V02).
+  *"/*conf-porta*/"*) printf 'f\n'; exit 0 ;;
+  *" -f /fecho.sql "*|*"/*sobras*/"*) exit 0 ;;
   *"/*conf-tabelas*/"*) printf 'public.contacts\n'; exit 0 ;;
   *"/*conf-linhas*/"*)  printf 'public.contacts|1\n'; exit 0 ;;
+  # As regras de acesso: extensões, baseline e a conferência (nada a acusar).
+  *"create extension"*|*" -f /b.sql "*|*"/*conf-acesso*/"*) exit 0 ;;
 esac
 
 for a in "$@"; do
@@ -102,11 +108,13 @@ exit 0
 STUB
 } > "$WORK/bin/docker"
 chmod +x "$WORK/bin/docker"
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 PATH="$WORK/bin:$PATH"
 
 # ── Projeto falso com o que o restore.sh exige ───────────────────────────────
 PROJ="$WORK/projeto"
-mkdir -p "$PROJ/backups"
+mkdir -p "$PROJ/backups" "$PROJ/supabase"
+echo 'select 1;' > "$PROJ/supabase/baseline.sql"
 : > "$PROJ/docker-compose.prod.yml"
 printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:***@db.exemplo.supabase.co:5432/postgres"' \
   'NEXT_PUBLIC_SUPABASE_URL="https://exemplo.supabase.co"' > "$PROJ/.env"
@@ -116,7 +124,7 @@ printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:***@db.exemplo.supabase.co
   'CREATE TABLE public.contacts (' '  id uuid NOT NULL PRIMARY KEY' ');' \
   'COPY public.contacts (id) FROM stdin;' \
   '11111111-1111-1111-1111-111111111111' \
-  '\.'; } \
+  '\.'; printf '%s\n' '-- PostgreSQL database dump complete'; } \
   | gzip > "$PROJ/backups/db-20261002-030000.sql.gz"
 
 rodar_restore() {  # rodar_restore <arquivo-de-saída> <DUBLE_BANCO_EXISTE> → rc
@@ -145,11 +153,11 @@ check "sai com rc 0" igual "$RC_VAZIO" 0
 check "imprime '✓ banco restaurado'" contem "$WORK/vazio.txt" "✓ banco restaurado"
 check "o dublê emitiu o erro de schema do dump real" contem "$WORK/vazio.txt" 'schema "auth" already exists'
 check "o dublê emitiu o erro de extensão do dump real" contem "$WORK/vazio.txt" 'extension "pg_net" is not available'
-check "o psql não recebe ON_ERROR_STOP=1 (sem ela ele segue e sai 0)" nao_contem "$DUBLE_LOG" "ON_ERROR_STOP"
-check "o psql do restore foi chamado (4 chamadas: checagem + restore + as 2 da conferência)" \
-  igual "$(grep -c 'psql' "$DUBLE_LOG")" 4
+check "a CARGA não recebe ON_ERROR_STOP=1 (sem ela ela segue e sai 0)" igual "$(grep -c 'psql postgresql://[^ ]*$' "$DUBLE_LOG")" 1
+check "o psql foi chamado 14 vezes (checagem, sonda do modo restrito, identidade do banco, contas que já existem, fecho, conferência da porta, carga, 2 da conferência, extensões, a etapa única do banco, módulos, abertura, o que a app cifrou)" \
+  igual "$(grep -c 'psql' "$DUBLE_LOG")" 14
 check "a conferência do resultado fechou e nomeia o que foi medido" \
-  contem "$WORK/vazio.txt" "1 tabela(s) de public/auth.users conferidas contra os COPY do dump (1 linha(s))"
+  contem "$WORK/vazio.txt" "1 tabela(s) de public/auth conferidas contra os COPY do dump (1 linha(s))"
 
 echo "contagem com rc 0 mas sem número (vazia ou lixo): falha fechada, o restore não roda:"
 for resposta in "" "NOTICE:  algo no stdout"; do

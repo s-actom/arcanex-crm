@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { Card } from "@/components/ui/card";
-import { loadAuthUser } from "@/lib/auth/server";
+import { loadAuthUser, mfaEmDivida } from "@/lib/auth/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { buscarCliente } from "@/lib/mcp/oauth/clientes";
@@ -38,10 +38,11 @@ export default async function ConsentirPage({
   const params: Record<string, string> = {};
   for (const [k, v] of Object.entries(brutos)) if (typeof v === "string") params[k] = v;
 
+  const destino = encodeURIComponent(`/oauth/mcp/consentir?${new URLSearchParams(params).toString()}`);
   const user = await loadAuthUser();
-  if (!user) {
-    redirect(`/login?next=${encodeURIComponent(`/oauth/mcp/consentir?${new URLSearchParams(params).toString()}`)}`);
-  }
+  if (!user) redirect(`/login?next=${destino}`);
+  // Not `exigirProvaDeMfa`: `x-pathname` drops the authorization parameters.
+  if (await mfaEmDivida()) redirect(`/login/mfa?next=${destino}`);
   const idioma = user.idioma;
   const t = (texto: string) => traduzir(texto, idioma);
 

@@ -20,6 +20,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ModuloDeEnv from "@/lib/env";
 
+// OpenAI serves `whisper-1` until 2027-02-26; from then on the replacement is asked for. The day is fixed.
+vi.setSystemTime(new Date("2026-12-23T12:00:00Z"));
+
 /**
  * O modelo de conversa SÓ é chamado no degrau errado — é o que o teste prende.
  * A implementação padrão devolve o formato real de `generateText`: sem ela o

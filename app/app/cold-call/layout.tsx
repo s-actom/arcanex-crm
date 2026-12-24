@@ -1,5 +1,5 @@
-import { notFound } from "next/navigation";
 
+import { telaSemModulo } from "@/lib/instalacao/porta-de-modulo";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -9,6 +9,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * servidor, em `/admin/sistema`.
  */
 export default async function Layout({ children }: { children: React.ReactNode }) {
-  if (!(await moduloLigado(createAdminClient(), "cold_call"))) notFound();
+  if (!(await moduloLigado(createAdminClient(), "cold_call"))) await telaSemModulo();
   return children;
 }

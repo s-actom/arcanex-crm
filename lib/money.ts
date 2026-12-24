@@ -1,112 +1,97 @@
+import type { Idioma } from "@/lib/i18n/idiomas";
+
 /**
- * Conversão de valor digitado (na moeda da ORGANIZAÇÃO) para centavos.
+ * THE one reading of a typed amount, shared by every money field and by the sheets.
  *
- * A versão anterior vivia copiada em três formulários de lead e fazia
- * `reais.replace(/\./g, "").replace(",", ".")` — ou seja, tratava TODO ponto
- * como separador de milhar. Quem digitasse "249.90" (o jeito natural em
- * teclado numérico) tinha o valor gravado como R$ 24.990,00: cem vezes maior,
- * sem erro na tela, alimentando funil e relatórios com número errado.
+ * It started as a copy in three lead forms that treated EVERY point as a thousands
+ * sign: "249.90" was recorded as R$ 24.990,00. Later the currency came to decide the
+ * sign (#3331), and "15.000" in a dollar company was recorded as 15.00.
  *
- * A regra aqui desambigua sem adivinhação, porque grupo de milhar tem SEMPRE
- * 3 dígitos — nas duas convenções:
+ * The rule needs no guess, because a thousands group ALWAYS has three digits and money
+ * never has three decimals:
  *
- *   "249,90"      → vírgula é decimal                       → 24990
- *   "249.90"      → ponto seguido de 2 dígitos é decimal    → 24990
- *   "1.234"       → ponto seguido de 3 dígitos é milhar     → 123400
- *   "1.234,56"    → tem vírgula: pontos são milhar          → 123456
- *   "1,234.56"    → formato en: o último separador é decimal→ 123456
- *   "1.234.567"   → todos os grupos com 3 dígitos           → 123456700
+ *   "249,90" / "249.90"     one or two digits after the last sign: decimals
+ *   "1.234,56" / "1,234.56" two signs: the last one is the decimal
+ *   "1.234.567" / "1 234"   repeated sign, or a space: thousands
+ *   "15.000" / "15,000"     thousands, if `grupos` says that sign groups; else refused
+ *   "15.00.0", "1.5000"     not a number in any convention: refused
  *
- * ─── ⚠️ QUAL dos dois sinais é o decimal é fato da MOEDA (#3331) ──────────
- *
- * Medido numa instalação real, organização com `currency = USD`: quem digitava
- * `1,300` no campo de valor do funil gravava **1,30** — porque o parser não
- * sabia a moeda e tratava a vírgula como decimal, que é a regra do pt-BR. Em
- * en-US a vírgula é separador de MILHAR: eram mil e trezentos dólares, cem
- * vezes menos do que o negócio valia. O rótulo do campo já dizia `Valor ($)`:
- * a moeda chegava ao desenho e parava antes daqui.
- *
- * O segundo parâmetro é a fonte disso, e ele é OPCIONAL de propósito:
- *
- *   parseReaisToCents("1,300", "USD")  → 130000   (vírgula é milhar)
- *   parseReaisToCents("1.300", "USD")  → 130      (ponto é o decimal da moeda)
- *   parseReaisToCents("1.300", "BRL")  → 130000   (a leitura de sempre)
- *
- * Quem chama sem moeda — preço de catálogo, honorário, comanda, faturamento —
- * fica com a régua do padrão (`MOEDA_PADRAO`), que é exatamente a de antes
- * deste parâmetro existir: nenhum chamador atual muda de comportamento,
- * exceto num caso: sinal repetido (`1,234,567`) passa a ser lido como milhar
- * também na régua do real, onde antes virava 1.234,57.
- *
- * O papel de cada sinal sai do MESMO `Intl` que escreve o preço em
- * `formatCents` (ver `separadoresDaMoeda`), e não de uma tabela na mão: se o
- * formatador escreve `$1,300.00`, o parser lê `1,300` como mil e trezentos.
- * A régua dos 3 dígitos do grupo de milhar segue sendo o desempate do sinal
- * solitário — é ela que resolve `1,30` e `1.300` nas duas convenções.
- *
- * Devolve null quando não dá para ler um número — quem chama decide a mensagem.
+ * Returns null when refused; the caller tells the person (`LeituraDoValor`).
  */
-export function parseReaisToCents(input: string, moeda: string = MOEDA_PADRAO): number | null {
-  const raw = input.trim();
-  if (raw.length === 0) return null;
-  if (!/^[\d.,\s]+$/.test(raw)) return null;
+const ESCRITA = /^(\d*|[1-9]\d{0,2}(?:([., ])\d{3})(?:\2\d{3})*)(?:([.,])(\d{0,2}))?$/;
 
-  const s = raw.replace(/\s/g, "");
-  const { decimal: decimalDaMoeda, grupo: grupoDaMoeda } = separadoresDaMoeda(moeda);
-  const lastComma = s.lastIndexOf(",");
-  const lastDot = s.lastIndexOf(".");
+function lerEscrita(texto: string, grupos: readonly string[]): number | null {
+  const m = ESCRITA.exec(texto.trim().replace(/\s/g, " "));
+  if (!m || !/\d/.test(texto)) return null;
+  const [, inteiro = "", grupo, decimal, casas = ""] = m;
+  if (grupo && grupo === decimal) return null;
+  const sozinho = grupo && grupo !== " " && !decimal && inteiro.split(grupo).length === 2;
+  if (sozinho && !grupos.includes(grupo)) return null;
+  const cents = Number(inteiro.replace(/\D/g, "")) * 100 + Number(casas.padEnd(2, "0"));
+  return Number.isSafeInteger(cents) ? cents : null;
+}
 
-  /**
-   * O papel de um sinal SOLITÁRIO vem da moeda:
-   *
-   *   "decimal"  — é o separador decimal dela: decimal, sempre.
-   *   "grupo"    — é o milhar dela: milhar só quando o grupo final tem
-   *                exatamente 3 dígitos (a régua de sempre). Com 2 dígitos
-   *                depois não é grupo em convenção nenhuma — ver o caso
-   *                ambíguo declarado em `lib/money.test.ts`.
-   *   "semRegra" — sinal que a moeda nem usa («.» em EUR, cujo milhar é
-   *                espaço): fica a leitura generosa de antes, para nenhum
-   *                texto legível virar null.
-   */
-  const papelDoSinal = (sinal: "," | "."): "decimal" | "grupo" | "semRegra" =>
-    sinal === decimalDaMoeda ? "decimal" : sinal === grupoDaMoeda ? "grupo" : "semRegra";
+/** "," where the convention groups with it; "." everywhere else, including where it is a space. */
+const grupoDe = (sinal: string | undefined): string => (sinal === "," ? "," : ".");
+const grupoDaMoeda = (moeda: string): string => grupoDe(separadoresDaMoeda(moeda).grupo);
+const grupoDoIdioma = (idioma: Idioma): string =>
+  grupoDe(new Intl.NumberFormat(idioma).formatToParts(1234567).find((p) => p.type === "group")?.value);
 
-  let decimalSep = "";
-  if (lastComma >= 0 && lastDot >= 0) {
-    // Os dois presentes: o que vem por último é o decimal (pt-BR ou en).
-    decimalSep = lastComma > lastDot ? "," : ".";
-  } else if (lastComma >= 0 || lastDot >= 0) {
-    const sinal: "," | "." = lastComma >= 0 ? "," : ".";
-    const pos = lastComma >= 0 ? lastComma : lastDot;
-    const digitosDepois = s.length - pos - 1;
-    // Sinal que aparece MAIS DE UMA VEZ nunca é o decimal (só há um decimal):
-    // `1.234.567` em dólar é milhar, não 1.234,57.
-    const papel = s.indexOf(sinal) !== pos ? "grupo" : papelDoSinal(sinal);
-    if (papel === "grupo") {
-      // O grupo de milhar tem sempre 3 dígitos; fora disso a leitura que
-      // sobra é a decimal (o "1,30" em dólar, que não é grupo em lugar algum).
-      decimalSep = digitosDepois === 3 ? "" : sinal;
-    } else if (papel === "decimal") {
-      decimalSep = sinal;
-    } else {
-      decimalSep = sinal === "," ? "," : digitosDepois === 3 ? "" : ".";
-    }
-  }
+/**
+ * What a PERSON typed in a form, in cents. `idioma` is the language of whoever writes:
+ * "15.000" is fifteen thousand in Portuguese, Spanish, French and Turkish, "15,000" in
+ * English and Chinese. The currency's own sign counts too, because a Mexican writer uses
+ * Spanish, whose generic convention is Spain's, and still groups with a comma.
+ */
+export function parseReaisToCents(
+  input: string,
+  moeda: string = MOEDA_PADRAO,
+  idioma?: Idioma,
+): number | null {
+  return lerEscrita(input, idioma ? [grupoDaMoeda(moeda), grupoDoIdioma(idioma)] : [grupoDaMoeda(moeda)]);
+}
 
-  let normalized: string;
-  if (decimalSep === "") {
-    normalized = s.replace(/[.,]/g, "");
-  } else {
-    const cut = decimalSep === "," ? lastComma : lastDot;
-    const inteiro = s.slice(0, cut).replace(/[.,]/g, "");
-    const frac = s.slice(cut + 1);
-    if (!/^\d*$/.test(frac)) return null;
-    normalized = `${inteiro || "0"}.${frac}`;
-  }
+/** How a company writes money: `organizations.currency` and `organizations.locale`. */
+export interface Escrita {
+  moeda: string;
+  idioma: Idioma;
+}
 
-  const n = Number(normalized);
-  if (!Number.isFinite(n) || n < 0) return null;
-  return Math.round(n * 100);
+/** For whoever calls without the company. English proves nothing, so a known currency decides. */
+export const ESCRITA_PADRAO: Escrita = { moeda: "BRL", idioma: "en" };
+
+/**
+ * The reading for money that is saved with no echo on the screen (a sheet, a feed, what the
+ * AI read in a document). A form accepts the sign of the currency and the sign of the
+ * language because the person sees what was understood; here "1,300" needs certainty:
+ *
+ *   - English is what `organizations.locale` holds when nobody chose a language, so it says
+ *     nothing and the currency decides (en + BRL: "1.300" is thirteen hundred reais);
+ *   - the currency is of a country that speaks this language (es + MXN): its own habit;
+ *   - the dollar outside English is also what a country without a served currency gets, so
+ *     it says nothing and the language decides (es + USD, Argentina);
+ *   - otherwise both have to agree: pt + MXN refuses "1,300" and "1.300" alike.
+ */
+export function lerValorSemEco(texto: string, { moeda, idioma }: Escrita): number | null {
+  const daMoeda = grupoDaMoeda(moeda);
+  const doIdioma = grupoDoIdioma(idioma);
+  const mesmaLingua = localeDaMoeda(moeda).slice(0, 2) === idioma.slice(0, 2);
+  if (idioma === "en" || mesmaLingua) return lerEscrita(texto, [daMoeda]);
+  return lerEscrita(texto, moeda === "USD" || daMoeda === doIdioma ? [doIdioma] : []);
+}
+
+/**
+ * The same reading when nobody knows who wrote it: three digits after the only sign are
+ * thousands, whichever the sign. Only for comparing (the price guard over the AI's own
+ * message), never for a value that is saved.
+ */
+export function lerPrecoSolto(texto: string): number | null {
+  return lerEscrita(texto, [".", ","]);
+}
+
+/** An amount written the way this language writes it, to show the person who was refused. */
+export function exemploDeValor(idioma: Idioma): string {
+  return new Intl.NumberFormat(idioma, { minimumFractionDigits: 2 }).format(15000);
 }
 
 /** Centavos → "R$ 249,90". Para eco na tela do que foi entendido. */
@@ -226,9 +211,18 @@ const LOCALE_DA_MOEDA_SEM_PAIS: Readonly<Record<string, string>> = {
   // caía em `en-US` — `PYG 125,000`, com vírgula de milhar. `es-PY` escreve
   // `Gs. 125.000`, como se lê no Paraguai. Medido no ICU do Node 22.
   PYG: "es-PY",
+  // "US$15,000.00", with the dollar's own signs. A bare "$" is also Mexico's, Chile's or
+  // Argentina's, so only a reader in English gets it (see `localeDaMoeda`).
+  USD: "en-GB",
 };
 
-function localeDaMoeda(moeda: string): string {
+/**
+ * `idioma` is the READER's language, and it only decides the dollar sign: "$" in English,
+ * "US$" in every other language and wherever the reader is not known: server texts,
+ * documents the end client receives, messages. The rest is the currency's own convention.
+ */
+function localeDaMoeda(moeda: string, idioma?: Idioma): string {
+  if (moeda === "USD" && idioma === "en") return "en-US";
   let locale = LOCALE_DA_MOEDA_SEM_PAIS[moeda] ?? "en-US";
   if (!LOCALE_DA_MOEDA_SEM_PAIS[moeda]) {
     try {
@@ -242,27 +236,31 @@ function localeDaMoeda(moeda: string): string {
   return locale;
 }
 
-function formatadorDa(moeda: string): Intl.NumberFormat {
-  const cacheado = formatadores.get(moeda);
+function formatadorDa(moeda: string, idioma?: Idioma): Intl.NumberFormat {
+  const locale = localeDaMoeda(moeda, idioma);
+  const chave = `${locale} ${moeda}`;
+  const cacheado = formatadores.get(chave);
   if (cacheado) return cacheado;
 
-  const novo = new Intl.NumberFormat(localeDaMoeda(moeda), { style: "currency", currency: moeda });
-  formatadores.set(moeda, novo);
+  const novo = new Intl.NumberFormat(locale, { style: "currency", currency: moeda });
+  formatadores.set(chave, novo);
   return novo;
 }
 
 const formatadoresSemCentavos = new Map<string, Intl.NumberFormat>();
 
-function formatadorSemCentavosDa(moeda: string): Intl.NumberFormat {
-  const cacheado = formatadoresSemCentavos.get(moeda);
+function formatadorSemCentavosDa(moeda: string, idioma?: Idioma): Intl.NumberFormat {
+  const locale = localeDaMoeda(moeda, idioma);
+  const chave = `${locale} ${moeda}`;
+  const cacheado = formatadoresSemCentavos.get(chave);
   if (cacheado) return cacheado;
-  const novo = new Intl.NumberFormat(localeDaMoeda(moeda), {
+  const novo = new Intl.NumberFormat(locale, {
     style: "currency",
     currency: moeda,
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   });
-  formatadoresSemCentavos.set(moeda, novo);
+  formatadoresSemCentavos.set(chave, novo);
   return novo;
 }
 
@@ -285,14 +283,13 @@ function casasDaMoeda(moeda: string): number {
  * formatador que escreve o preço (`formatadorDa`), para ler e escrever nunca
  * discordarem.
  *
- * É o que permite `parseReaisToCents` saber que em dólar o decimal é «.» e o
- * milhar é «,» (o inverso do pt-BR) sem tabela na mão e sem lista para
- * envelhecer: a moeda que o `Intl` conhece já chega com os sinais dela.
+ * É o que permite `parseReaisToCents` saber que em dólar o milhar é «,» (o
+ * inverso do pt-BR) sem tabela na mão e sem lista para envelhecer: a moeda que o
+ * `Intl` conhece já chega com os sinais dela.
  *
  * Medido no ICU do Node 22: USD e MXN `decimal="." grupo=","`; BRL
  * `decimal="," grupo="."`; EUR (pt-PT) e AOA (pt-AO) `decimal="," grupo=" "` —
- * o milhar é ESPAÇO, que o parser descarta antes de olhar, e por isso o sinal
- * que sobra fica sem papel declarado (`semRegra`).
+ * o milhar é ESPAÇO, e quem usa espaço também lê o ponto como milhar.
  *
  * Moeda sem subunidade (JPY, PYG) não emite parte decimal em `formatToParts`;
  * aí o complemento do milhar é a resposta certa — é o ponto decimal daquela
@@ -301,7 +298,7 @@ function casasDaMoeda(moeda: string): number {
  */
 const separadoresPorMoeda = new Map<string, { decimal: string; grupo: string }>();
 
-function separadoresDaMoeda(moeda: string): { decimal: string; grupo: string } {
+export function separadoresDaMoeda(moeda: string): { decimal: string; grupo: string } {
   const cacheado = separadoresPorMoeda.get(moeda);
   if (cacheado) return cacheado;
 
@@ -332,10 +329,10 @@ function separadoresDaMoeda(moeda: string): { decimal: string; grupo: string } {
  * inteira. As cinco cópias que esta função substitui tinham `try/catch`
  * (ex.: `CRMSidePanel.tsx:201`); esta usa a mesma rede.
  */
-export function formatCents(cents: number, moeda: string): string {
+export function formatCents(cents: number, moeda: string, idioma?: Idioma): string {
   const valor = (cents ?? 0) / 100;
   try {
-    const nf = formatadorDa(moeda);
+    const nf = formatadorDa(moeda, idioma);
     // O tipo do `Intl` deixa o campo opcional; 2 é o que a esmagadora maioria
     // das moedas usa e é o que o código fazia em duro antes desta função existir.
     const casas = nf.resolvedOptions().maximumFractionDigits ?? 2;
@@ -371,13 +368,17 @@ export function formatCents(cents: number, moeda: string): string {
 export function formatValorDoNegocio(
   valueCents: number,
   moeda: string,
-  opcoes: { semCentavos?: boolean } = {},
+  opcoes: { semCentavos?: boolean; idioma?: Idioma } = {},
 ): string {
   const valor = (valueCents ?? 0) / 100;
   try {
-    if (opcoes.semCentavos) return formatadorSemCentavosDa(moeda).format(valor);
+    if (opcoes.semCentavos) return formatadorSemCentavosDa(moeda, opcoes.idioma).format(valor);
     // Da régua do negócio (×100) para a de `formatCents` (unidades menores).
-    return formatCents(Math.round((valueCents ?? 0) / 10 ** (2 - casasDaMoeda(moeda))), moeda);
+    return formatCents(
+      Math.round((valueCents ?? 0) / 10 ** (2 - casasDaMoeda(moeda))),
+      moeda,
+      opcoes.idioma,
+    );
   } catch {
     return `${moeda || "?"} ${valor.toFixed(opcoes.semCentavos ? 0 : 2)}`;
   }
@@ -428,16 +429,16 @@ export function somaPorMoeda<T>(
  * - Ordem: `primeira` (quando está na soma), depois as demais em ordem
  *   alfabética do código ISO — determinística, para o texto não mudar de lugar
  *   a cada render.
- * - Peso mexicano e dólar escrevem os dois `$` (e também CLP, COP e ARS), e
- *   `"$1,500.00 + $100.00"` não diz qual é qual. Só quando o símbolo se repete
- *   DENTRO da soma, cada parcela afetada leva o código: `"$1,500.00 MXN +
- *   $100.00 USD"`. Símbolo único fica limpo — `"5000,00 € EUR"` seria ruído.
+ * - Para quem lê em inglês, peso mexicano e dólar escrevem os dois `$` (e em toda
+ *   língua, MXN, CLP, COP e ARS), e `"$1,500.00 + $100.00"` não diz qual é qual. Só
+ *   quando o símbolo se repete DENTRO da soma, cada parcela afetada leva o código:
+ *   `"$1,500.00 MXN + $100.00 USD"`. Símbolo único fica limpo — `"5000,00 € EUR"` seria ruído.
  * - Soma vazia devolve `""`.
  */
 export function formatSomaPorMoeda(
   soma: ReadonlyMap<string, number>,
   formatar: (cents: number, moeda: string) => string,
-  opcoes: { primeira?: string } = {},
+  opcoes: { primeira?: string; idioma?: Idioma } = {},
 ): string {
   const moedas = [...soma.keys()].sort((a, b) =>
     a === opcoes.primeira ? -1 : b === opcoes.primeira ? 1 : a.localeCompare(b),
@@ -446,7 +447,7 @@ export function formatSomaPorMoeda(
   // símbolo — é o que `formatCents` escreve nesse caso.
   const simbolo = (moeda: string) => {
     try {
-      return simboloDaMoeda(moeda);
+      return simboloDaMoeda(moeda, opcoes.idioma);
     } catch {
       return moeda;
     }
@@ -480,7 +481,7 @@ export function formatSomaPorMoeda(
  * ABERTO que a doutrina de modelagem descreve. O conjunto vive só aqui, no
  * TypeScript.
  *
- * As cinco têm subunidade de 2 casas, então nenhuma esbarra na ressalva de
+ * Todas têm subunidade de 2 casas, então nenhuma esbarra na ressalva de
  * unidades menores de `formatCents`. Acrescentar JPY ou CLP funciona — o
  * formatador já os cobre —, mas exige olhar `precoParaCentavos`, que ainda
  * multiplica por 100 na leitura do que a pessoa digita.
@@ -496,8 +497,21 @@ export function formatSomaPorMoeda(
  * zona euro. É o caso que a maximização não resolve (ver
  * `LOCALE_DA_MOEDA_SEM_PAIS`): sem a exceção, `formatCents(24990, "EUR")`
  * sairia `€249.90`, e a varredura de degradação deixaria passar.
+ *
+ * `PEN` (sol, Peru) entrou por pedido de quem opera lá (#6667). A
+ * maximização resolve sem exceção: `und-PE` vira `es-PE`, e
+ * `formatCents(123450, "PEN")` → `"S/ 1,234.50"`, com 2 casas — a régua de
+ * centavos vale.
+ *
+ * ⚠️ Servir uma moeda põe o preço dela na fala do agente de IA, e a trava de
+ * promessa (`guardrails/promise/engine.ts`) só veta o preço que sabe ler.
+ * `tests/unit/trava-de-preco-em-sol.test.ts` reprova moeda servida que a trava
+ * não lê, com uma lista exata de exceções que hoje está VAZIA. `PEN`, `USD`,
+ * `MXN` e `AOA` são lidos só na organização daquela moeda, porque `S/`, `sol`,
+ * `$` e `Kz` colidem com texto comum (endereço, template `${x}`, senha, URL, o
+ * `R$` do real) e `$` sozinho é dólar numa org e peso na outra.
  */
-export const MOEDAS_SERVIDAS = ["AOA", "BRL", "EUR", "MXN", "USD"] as const;
+export const MOEDAS_SERVIDAS = ["AOA", "BRL", "EUR", "MXN", "PEN", "USD"] as const;
 export type MoedaServida = (typeof MOEDAS_SERVIDAS)[number];
 
 /** O que o `default` da coluna grava quando ninguém escolheu. */
@@ -532,7 +546,7 @@ export function moedaServidaOu(bruta: string | null | undefined): MoedaServida {
  * Código ISO + símbolo não se traduz e não envelhece: é o que o comerciante
  * reconhece, e sai da mesma fonte que formata o preço.
  */
-export function simboloDaMoeda(moeda: string): string {
-  const partes = formatadorDa(moeda).formatToParts(0);
+export function simboloDaMoeda(moeda: string, idioma?: Idioma): string {
+  const partes = formatadorDa(moeda, idioma).formatToParts(0);
   return partes.find((p) => p.type === "currency")?.value ?? moeda;
 }

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -229,4 +229,73 @@ describe("pedido de plataforma sem integração nativa: origem genérica", () =>
       sql(bloco);
     }
   });
+
+  // Voltar para a versão sem o conector da Yampi converte os pedidos dela em
+  // 'external'. Sem desfazer, o aviso seguinte da loja grava a mesma venda outra vez.
+  it.each(["baseline.sql", "migration 9836"])(
+    "ida, volta e ida (%s): o aviso da Yampi não grava a venda duas vezes",
+    (origem) => {
+      seedGov();
+      const ler = (arquivo: string) => readFileSync(join(process.cwd(), "supabase", arquivo), "utf8");
+      const migracao = (numero: string) => {
+        const nome = readdirSync(join(process.cwd(), "supabase", "migrations")).find((f) =>
+          f.includes(`_${numero}_`),
+        );
+        expect(nome, `migration ${numero} não existe`).toBeDefined();
+        return ler(`migrations/${nome}`);
+      };
+      const marcador = "-- ---- pedidos de plataforma sem conector próprio entram por origem genérica";
+      const baseline = ler("baseline.sql");
+      const inicio = baseline.indexOf(marcador);
+      const bloco = baseline.slice(inicio, baseline.indexOf("\n-- ---- ", inicio + marcador.length));
+      const semLoja = "eeeeeeee-0000-4000-8000-000000009836";
+      const prova = `external_id in ('9001', 'yampi:9001', 'yampi:777', 'yampi:888')`;
+      const retrato = () =>
+        sql(
+          `select string_agg(external_provider || '|' || external_id || '|' || total_cents, ',' order by external_id)
+             from public.orders where ${prova};`,
+        );
+
+      try {
+        sql(`
+          insert into public.organizations (id, slug, legal_name, display_name)
+            values ('${semLoja}', 'sem-loja-9836', 'Sem loja', 'Sem loja') on conflict (id) do nothing;
+          insert into public.tenant_integrations (organization_id, provider, status, oauth_access_token_encrypted, webhook_secret_encrypted)
+            values ('${GOV_ORG}', 'yampi', 'disconnected', '\\x00', '\\x00') on conflict do nothing;
+          insert into public.orders (organization_id, external_provider, external_id, status, total_cents, ordered_at, payload)
+          values
+            -- do conector
+            ('${GOV_ORG}', 'yampi', '9001', 'paid', 100, now(), '{"platform":"yampi","id":"9001","is_pix_pending":false}'),
+            -- da ponte própria do operador: sem a chave do conector
+            ('${GOV_ORG}', 'external', 'yampi:777', 'paid', 700, now(), '{"platform":"yampi"}'),
+            -- da ponte própria, numa empresa que nunca ligou o conector
+            ('${semLoja}', 'external', 'yampi:888', 'paid', 800, now(), '{"platform":"yampi","is_pix_pending":false}');
+        `);
+
+        sql(migracao("0623")); // volta: a lista antiga, sem 'yampi'
+        expect(retrato()).toContain("external|yampi:9001|100");
+
+        const subir = origem === "baseline.sql" ? bloco : migracao("9836");
+        sql(subir);
+        const depois = retrato();
+        expect(depois).toBe("yampi|9001|100,external|yampi:777|700,external|yampi:888|800");
+
+        const linhas = () => sql(`select string_agg(xmin::text, ',' order by external_id) from public.orders where ${prova};`);
+        const antes = linhas();
+        sql(subir);
+        expect(linhas(), "reaplicar mexeu em linha").toBe(antes);
+
+        // o aviso seguinte da loja
+        sql(`select public.fn_yampi_gravar_pedido('${GOV_ORG}', '9001', now(), null, null, null,
+               '{"status":"paid","total_cents":100,"currency":"BRL","ordered_at":"2026-12-01T12:00:00Z","payload":{"platform":"yampi","is_pix_pending":false}}', null);`);
+        expect(
+          sql(`select sum(total_cents) from public.orders
+                where organization_id = '${GOV_ORG}' and external_id in ('9001', 'yampi:9001');`),
+        ).toBe("100");
+      } finally {
+        sql(`delete from public.orders where ${prova};`);
+        sql(bloco);
+      }
+    },
+  );
 });

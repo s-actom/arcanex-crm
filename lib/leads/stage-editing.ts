@@ -42,6 +42,8 @@ export interface EtapaEditavel extends EtapaDoMapa {
    * validação de 1 a 8760, em `validarJanelaDeEsfriamento`.
    */
   expected_duration_hours?: number | null;
+  /** A won deal stays won when it enters (post-sale column). Never wins an open deal. */
+  keeps_won?: boolean;
   slug: string;
   position: number;
   is_archived: boolean;

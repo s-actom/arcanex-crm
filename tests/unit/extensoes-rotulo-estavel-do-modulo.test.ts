@@ -29,6 +29,8 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
 }));
 
+// The page asks the platform guard by itself; mfa-session-screens.test.tsx covers it.
+vi.mock("@/lib/auth/requirePlatformAdmin", () => ({ requirePlatformAdmin: async () => ({}) }));
 vi.mock("next/navigation", () => ({ notFound: vi.fn(() => { throw new Error("NOT_FOUND"); }) }));
 vi.mock("@/lib/auth/server", () => ({
   loadAuthUser: vi.fn(async () => ({ is_platform_admin: true, locale: "pt-BR" })),

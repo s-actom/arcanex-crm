@@ -58,6 +58,16 @@ printf '%s\n' "$*" >> "${DOCKER_LOG:-/dev/null}"
 exit 0
 DUBLO
 chmod +x "$WORK/bin/docker"
+# The host the test stands for: x86_64 (on ARM64 the installer first asks the
+# image registry) with Portuguese chosen (the default language is English, and
+# the subjects checked below are the Portuguese ones).
+cat > "$WORK/bin/uname" <<'DUBLO'
+#!/usr/bin/env bash
+[ "$*" = -m ] && { echo x86_64; exit 0; }
+exec /usr/bin/uname "$@"
+DUBLO
+chmod +x "$WORK/bin/uname"
+export APP_LOCALE=pt-BR
 
 # `install.sh`: o passo canônico (imagens, compose do CRM, bootstrap) é outro
 # teste. Aqui ele só prova que foi chamado — o que está sob prova é o que o
@@ -307,6 +317,23 @@ check "idioma: a semente em português de quem já instalou é corrigida" \
   grep -qxF "GOTRUE_MAILER_SUBJECTS_CONFIRMATION=Confirma tu correo" "$SEMENTE_PT/.env"
 check "idioma: e a linha em português não fica para trás" \
   bash -c '! grep -qxF "GOTRUE_MAILER_SUBJECTS_CONFIRMATION=Confirme seu e-mail" "$1"' _ "$SEMENTE_PT/.env"
+# (12) O mesmo para o inglês (#6284): a reescrita da semente vale para todo
+#      idioma que não é pt-BR, não só para o espanhol. Antes do #6352 a
+#      condição era `= "es"`, e uma instalação em inglês ficava com o assunto
+#      em português que o kit gravou — este é o caso que vigia essa volta.
+IDIOMA_EN="$WORK/idioma-en"
+mkdir -p "$IDIOMA_EN/app" "$IDIOMA_EN/supabase"
+printf 'APP_LOCALE=en\n' > "$IDIOMA_EN/app/.env"
+printf 'DISABLE_SIGNUP=false\nGOTRUE_MAILER_SUBJECTS_CONFIRMATION=Confirme seu e-mail\nGOTRUE_MAILER_SUBJECTS_RECOVERY=Redefinir sua senha\n' \
+  > "$IDIOMA_EN/supabase/.env"
+bash -c 'KIT_DIR="$1"; . "$KIT_DIR/_common.sh"; gravar_modelos_do_gotrue "$2" "http://app:3000" "$3"' \
+  _ "$KIT" "$IDIOMA_EN/supabase/.env" "$IDIOMA_EN/app/.env" > /dev/null 2>&1
+check "idioma: em inglês, a semente em português da confirmação é reescrita" \
+  grep -qxF "GOTRUE_MAILER_SUBJECTS_CONFIRMATION=Confirm your email" "$IDIOMA_EN/supabase/.env"
+check "idioma: em inglês, a semente em português da recuperação é reescrita" \
+  grep -qxF "GOTRUE_MAILER_SUBJECTS_RECOVERY=Reset your password" "$IDIOMA_EN/supabase/.env"
+check "idioma: em inglês, nenhuma linha de assunto em português fica para trás" \
+  bash -c '! grep -qE "^GOTRUE_MAILER_SUBJECTS_[A-Z]+=(Confirme seu e-mail|Redefinir sua senha)$" "$1"' _ "$IDIOMA_EN/supabase/.env"
 
 if [[ "$FAILS" -ne 0 ]]; then
   printf '\n%d teste(s) falharam.\n' "$FAILS"

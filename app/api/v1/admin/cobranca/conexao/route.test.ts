@@ -24,6 +24,8 @@ const h = vi.hoisted(() => ({
   audit: vi.fn(),
   banco: undefined as unknown as BancoFalso,
 }));
+// The doubles here have no module tables; an unreadable switch is pinned elsewhere (OUT-05).
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/auth/requirePlatformAdmin", async (importOriginal) => ({
   ...(await importOriginal<typeof RequirePlatformAdmin>()),
   requirePlatformAdminEscrita: h.escrita,

@@ -23,6 +23,7 @@ import { createClient } from "@/lib/supabase/server";
 import { updateLeadSchema, validateRequest } from "@/lib/schemas";
 
 import { updateLeadHandler } from "../_handler";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -102,6 +103,8 @@ export async function PATCH(
     scope: "mcp:write",
   });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "crm_leads", (await ctx.params).id, requestId, { code: "resource_not_found", message: (t) => t("Negócio não encontrado.") });
+  if (unseen) return unseen;
   const { supabase, organizationId, actor, idioma } = authz;
 
   const tetoEstourado = await tetoDeEscritaDoToken(authz, "leads_patch", requestId);

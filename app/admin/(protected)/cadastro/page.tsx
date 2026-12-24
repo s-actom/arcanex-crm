@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 
+import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { loadAuthUser } from "@/lib/auth/server";
 import { haAvisoDeTrocaDeModo } from "@/lib/auth/aviso-da-troca-de-modo";
 import { modoDeCadastro } from "@/lib/auth/politica-de-cadastro";
@@ -40,6 +41,8 @@ export const dynamic = "force-dynamic";
 export default async function Page() {
   const usuario = await loadAuthUser();
   if (!usuario?.is_platform_admin) notFound();
+  // The page asks by itself: a layout does not run again on client navigation.
+  await requirePlatformAdmin();
 
   // A fila só é lida com a chave ligada: desligada, esta tela é a de antes.
   const modo = await modoDeCadastro();

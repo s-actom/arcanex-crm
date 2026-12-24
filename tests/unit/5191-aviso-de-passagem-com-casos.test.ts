@@ -122,7 +122,23 @@ describe("#5191 ponto 1 — o gate aponta a passagem como destino (e só ela)", 
     expect(v).toMatchObject({ pass: false, code: "case_promise_without_case" });
   });
 
-  it("com casos DESLIGADOS, o aviso passa como sempre passou (controle)", () => {
+  it("com casos DESLIGADOS, o aviso de PASSAGEM exige a chamada no turno (#5525)", () => {
+    // Este controle afirmava `pass: true` — e codificava exatamente o defeito do
+    // #5525: a promessa explícita de passagem saía sem `request_human_handoff`
+    // com os casos desligados. Agora veta até a passagem acontecer no turno — e
+    // só para quem INFORMA o campo (o turno de inbound); o CR do mantenedor
+    // mostrou que o `?? false` da montagem vetava os outros cinco chamadores.
+    const v = casePromiseGate.evaluate(
+      baseCtx({ body: AVISOS_MEDIDOS[0], casesEnabled: false, handoffFeitoNesteTurno: false }),
+    );
+    expect(v).toMatchObject({
+      pass: false,
+      code: "handoff_promise_without_handoff",
+      reason: RAZAO_DE_PASSAGEM_SEM_CASO,
+    });
+  });
+
+  it("com casos DESLIGADOS e o campo AUSENTE, o aviso passa (freio opt-in, #5525)", () => {
     const v = casePromiseGate.evaluate(baseCtx({ body: AVISOS_MEDIDOS[0], casesEnabled: false }));
     expect(v).toEqual({ pass: true });
   });
@@ -133,47 +149,35 @@ describe("#5191 ponto 1 — o gate aponta a passagem como destino (e só ela)", 
   });
 });
 
-describe("#5191 ponto 2 — a descrição manda CHAMAR a ferramenta com casos ligados", () => {
-  it("casos LIGADOS: sem 'AVISE O LEAD ANTES' e com a ordem de chamar a ferramenta", () => {
-    const texto = descricaoDaFerramentaDePassagem(true, true);
+describe("#5191 ponto 2 — a descrição manda CHAMAR a ferramenta, com ou sem casos", () => {
+  it("sem 'AVISE O LEAD ANTES' e com a ordem de chamar a ferramenta", () => {
+    const texto = descricaoDaFerramentaDePassagem(true);
     expect(texto).not.toContain("AVISE O LEAD ANTES");
     expect(texto).toContain("Chame esta ferramenta");
     expect(texto).toContain("o sistema avisa o lead");
   });
 
-  it("casos DESLIGADOS: o texto continua o de hoje, byte a byte", () => {
-    const texto = descricaoDaFerramentaDePassagem(true, false);
-    expect(texto).toBe(AGENT_TOOL_DEFS.request_human_handoff.description);
-    expect(texto).toContain("AVISE O LEAD ANTES");
+  it("o texto publicado é o mesmo: uma ordem só", () => {
+    expect(descricaoDaFerramentaDePassagem(true)).toBe(AGENT_TOOL_DEFS.request_human_handoff.description);
   });
 
   it("a chave jurídica desligada muda só o trecho do jurídico, não o do aviso", () => {
-    const texto = descricaoDaFerramentaDePassagem(false, true);
+    const texto = descricaoDaFerramentaDePassagem(false);
     expect(texto).not.toContain("jurídica");
     expect(texto).toContain("questão financeira sensível");
     expect(texto).not.toContain("AVISE O LEAD ANTES");
     expect(texto).toContain("Chame esta ferramenta");
   });
 
-  it("a troca no turno usa o MESMO ponto, agora com o estado dos casos", () => {
-    const tools: Record<string, unknown> = {
-      request_human_handoff: { description: "antiga", execute: () => "passou" },
-    };
-    aplicaAChaveDeAssuntoJuridico(tools, true, true);
-    const descricao = (tools.request_human_handoff as { description: string }).description;
-    expect(descricao).not.toContain("AVISE O LEAD ANTES");
-    expect(descricao).toContain("Chame esta ferramenta");
-    expect((tools.request_human_handoff as { execute: () => string }).execute()).toBe("passou");
-  });
-
-  it("sem casos, a troca devolve o texto antigo (nada muda para quem não ligou)", () => {
+  it("a troca no turno usa o MESMO ponto", () => {
     const tools: Record<string, unknown> = {
       request_human_handoff: { description: "antiga", execute: () => "passou" },
     };
     aplicaAChaveDeAssuntoJuridico(tools, true);
-    expect(tools.request_human_handoff).toMatchObject({
-      description: AGENT_TOOL_DEFS.request_human_handoff.description,
-    });
+    const descricao = (tools.request_human_handoff as { description: string }).description;
+    expect(descricao).not.toContain("AVISE O LEAD ANTES");
+    expect(descricao).toContain("Chame esta ferramenta");
+    expect((tools.request_human_handoff as { execute: () => string }).execute()).toBe("passou");
   });
 });
 
@@ -217,11 +221,5 @@ describe("#5191 ponto 3 — o fail-safe não abre caso quando a passagem está d
   it("o turno informa ao gate se a ferramenta está no conjunto real", () => {
     const turno = fonte("lib/agent-engine/agent/inbound-turn.ts");
     expect(turno).toMatch(/handoffDisponivel:\s*rawTools\.request_human_handoff !== undefined/);
-    expect(turno).toMatch(
-      /aplicaAChaveDeAssuntoJuridico\(rawTools, agentConfig\?\.handoffLegalEnabled, casosLigados\)/,
-    );
-    expect(turno).toContain(
-      "const casosLigados = agentConfig !== null && agentConfig.casesEnabled;",
-    );
   });
 });

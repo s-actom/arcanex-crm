@@ -59,7 +59,7 @@ CRM que abre a tela de login e não deixa ninguém entrar.
 ```bash
 cd /var/www
 git clone https://github.com/s-actom/arcanex-crm.git arcanex-crm
-cd /var/www/arcanex-crm
+cd /var/www/ArcanexCRM
 cp .env.selfhost.example .env
 nano .env
 ```
@@ -88,7 +88,7 @@ TRAEFIK_NETWORK=arcanex-crm_proxy
 ```
 
 `arcanex-crm_proxy` não é um nome livre: é `<nome do projeto compose>_proxy`, e
-o nome do projeto é o da pasta em minúsculas. Clonando em `/var/www/Arcanex CRM`
+o nome do projeto é o da pasta em minúsculas. Clonando em `/var/www/ArcanexCRM`
 como acima, é `arcanex-crm` — logo, `arcanex-crm_proxy`. Clonou em outra pasta?
 Rode `basename "$PWD" | tr '[:upper:]' '[:lower:]'` e acrescente `_proxy`.
 
@@ -103,7 +103,7 @@ Rode `basename "$PWD" | tr '[:upper:]' '[:lower:]'` e acrescente `_proxy`.
 ## Passo 2 — Rodar o instalador (até o fim, sem Ctrl+C)
 
 ```bash
-cd /var/www/Arcanex CRM
+cd /var/www/ArcanexCRM
 bash selfhost-kit/install.sh --yes
 ```
 
@@ -286,7 +286,7 @@ curl -s -o /dev/null -w 'webhook global: %{http_code}\n' \
 ## Atualizações futuras
 
 ```bash
-cd /var/www/Arcanex CRM
+cd /var/www/ArcanexCRM
 bash selfhost-kit/update.sh
 ```
 

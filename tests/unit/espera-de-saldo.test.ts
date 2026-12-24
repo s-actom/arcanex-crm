@@ -138,12 +138,13 @@ describe("o que vai para o banco", () => {
   });
 
   it("só o inbound_turn pergunta se já foi respondido, e sempre com a organização", async () => {
-    const { db, consultas } = bancoFalso([[/from conversations/, [{ respondida: true }]]]);
-    const base = { organization_id: "org-1", payload: { conversation_id: "conv-1" } };
+    // No customer message is left without an answer: `lerFatos` returns none pending.
+    const { db, consultas } = bancoFalso([[/from conversations c/, [{ tipo: "inbound_turn", pendentes: null, ditas: null, pessoa_devida: null }]]]);
+    const base = { id: "job-1", contact_id: "ct-1", organization_id: "org-1", payload: { conversation_id: "conv-1" } };
     expect(await jaNaoHaOQueResponder(db, { ...base, kind: "followup_turn" })).toBe(false);
     expect(consultas).toHaveLength(0);
     expect(await jaNaoHaOQueResponder(db, { ...base, kind: "inbound_turn" })).toBe(true);
-    expect(consultas[0]?.params).toEqual(["conv-1", "org-1"]);
+    expect(consultas[0]?.params.slice(0, 4)).toEqual(["org-1", "conv-1", "ct-1", "job-1"]);
   });
 
   it("o aviso nasce no idioma da organização, aponta a credencial e não se repete", async () => {

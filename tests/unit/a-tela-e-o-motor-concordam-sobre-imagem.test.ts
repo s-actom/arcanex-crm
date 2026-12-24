@@ -10,6 +10,9 @@ import {
   type DecisaoDeTranscricao,
 } from "@/lib/messaging/media/escada-de-transcricao";
 
+// OpenAI serves `whisper-1` until 2027-02-26; from then on the replacement is asked for. The day is fixed.
+vi.setSystemTime(new Date("2026-12-23T12:00:00Z"));
+
 /**
  * A TELA E O MOTOR RESPONDEM A MESMA COISA SOBRE "ESTE MODELO ENXERGA IMAGEM?".
  *

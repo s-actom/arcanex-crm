@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # conferir-isolamento-do-kit.sh — roda a conferência de regras de isolamento do
-# `selfhost-kit/update.sh` contra um banco que acabou de receber o
-# `supabase/baseline.sql` deste checkout (issue #1909).
+# kit contra um banco que acabou de receber o `supabase/baseline.sql` deste
+# checkout (issue #1909).
 #
 #   bash scripts/conferir-isolamento-do-kit.sh <container> <banco>
 #
@@ -19,23 +19,24 @@
 #
 # ## As versões conferidas, e por que não só a deste checkout
 #
-# 1. a do `update.sh` DESTE checkout — pega conferência nova com defeito;
+# 1. a do kit DESTE checkout — pega conferência nova com defeito;
 # 2. a do `update.sh` da ÚLTIMA RELEASE PUBLICADA — pega baseline novo que o script
 #    antigo não entende. É ela que roda na VPS: o `update.sh` em execução é o do
-#    disco, lido antes do `git checkout` da versão nova;
-# 3. fixa, a da v1.63.0: a última cuja conferência cobra toda regra escrita no
-#    texto, sem perguntar se a tabela existe. Medido tag a tag: de v1.39.0 a
-#    v1.63.0 o awk que monta as regras esperadas é o mesmo (só o `LC_ALL=C` do sort
-#    muda, na v1.58.1); a v1.63.1 trouxe o filtro por tabela existente (#1906).
-#    Ela representa toda instalação que ainda roda um desses scripts — e a última
-#    release sozinha NÃO pegaria o próprio incidente: ela já tem o filtro.
+#    disco, lido antes do `git checkout` da versão nova.
+#
+# The origin also checks v1.63.0, the last one that asks for every rule in the text
+# without asking whether its table exists. Arcanex never published a kit like that.
 #
 # ## Como: o trecho REAL do script, nunca uma cópia
 #
-# A conferência não é função chamável — é código corrido dentro do passo do banco.
-# Copiá-la para cá envelheceria na primeira mudança dela. O trecho é recortado do
-# próprio `update.sh` entre dois marcadores que existem em TODA versão que tem a
-# conferência (v1.39.0 em diante, medido tag a tag): o cabeçalho
+# In this checkout, and in every release published after v1.0.2, the check is a function:
+# `aplicar_banco`, which applies the baseline and checks the rules in the same transaction.
+# See `conferir_pela_funcao`.
+#
+# Nas versões publicadas até à v1.0.2 a conferência não é função chamável — é código
+# corrido dentro do passo do banco. Copiá-la para cá envelheceria na primeira mudança
+# dela. O trecho é recortado do próprio `update.sh` entre dois marcadores que existem em
+# TODA versão até lá que tem a conferência (v1.39.0 em diante, medido tag a tag): o cabeçalho
 # `E AS REGRAS DE ISOLAMENTO SÃO CONFERIDAS` e a PRIMEIRA atribuição de `faltando`.
 #
 # O recorte para na primeira comparação de propósito: o que vem depois é a
@@ -63,8 +64,10 @@
 # com release própria continua respondendo pela sua.
 set -euo pipefail
 
-CONTAINER="${1:?uso: $0 <container> <banco>}"
-BANCO="${2:?uso: $0 <container> <banco>}"
+if [ "${1:-}" != --prepare-releases ]; then
+  CONTAINER="${1:?uso: $0 <container> <banco>}"
+  BANCO="${2:?uso: $0 <container> <banco>}"
+fi
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 KIT="$ROOT/selfhost-kit"
 
@@ -104,6 +107,14 @@ update_sh_da() {  # update_sh_da <tag> — caminho de uma cópia do update.sh da
   git -C "$ROOT" show "$1:selfhost-kit/update.sh" > "$TMP/$1"
   printf '%s' "$TMP/$1"
 }
+
+# Resolve the tag while the parent remote is known. The workers still run
+# every database check, without racing to fetch the same tag or needing gh.
+if [ "$1" = --prepare-releases ]; then
+  update_sh_da "$release" >/dev/null
+  printf 'CONFERENCIA_KIT_RELEASE=%s\n' "$release"
+  exit 0
+fi
 
 # conferir <rótulo> <update.sh> — 0 se nenhuma regra falta, 1 se falta.
 conferir() {
@@ -150,7 +161,61 @@ conferir() {
   echo "    ✓ $rotulo: $declaradas regras declaradas, todas no banco"
 }
 
+# The kit applies the baseline before it checks, and that puts back whatever the database
+# lacks. This database has just received that same file, so nothing may be missing: what
+# appears with the kit's step was missing before it, and is named. On a copy, because it writes.
+conferir_pela_funcao() {  # <rótulo> <kit>
+  local rotulo="$1" kit="$2" copia="${BANCO}_conferencia" antes depois declaradas faltam
+  no_banco() { docker exec -i "$CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 -qtA "$@"; }
+  regras() {
+    no_banco -d "$copia" -c "select policyname || '|' || tablename from pg_policies
+      union all select 'row level security|' || relname from pg_class
+       where relrowsecurity and relnamespace = 'public'::regnamespace" </dev/null | LC_ALL=C sort
+  }
+  no_banco -d template1 -c "drop database if exists $copia" -c "create database $copia template $BANCO" </dev/null || return 1
+  antes="$(regras)" || return 1
+  if ! declaradas="$(
+    cd "$ROOT"
+    KIT_DIR="$kit"
+    source "$kit/_common.sh" >/dev/null
+    PROJECT_DIR="$TMP" SUPABASE_DB_URL=test-db
+    pg_container() {  # [-i] [-e VAR=value] <image> psql <url> <args>
+      while [ "${1#-}" != "$1" ]; do [ "$1" != -e ] || shift; shift; done
+      [ "${2:-}" = psql ] || { echo "pg_container: chamada inesperada: $*" >&2; return 99; }
+      shift 3
+      docker exec -i "$CONTAINER" psql -U postgres -d "$copia" "$@"
+    }
+    if ! aplicar_banco supabase/baseline.sql "$TMP/banco.log" >&2; then
+      printf '%s\n' "$BANCO_CAUSA" | sed 's/^/      • /' >&2
+      exit 1
+    fi
+    politicas_do_baseline supabase/baseline.sql | grep -c . || true
+  )"; then
+    echo "  ✗ $rotulo: o passo do banco recusou o baseline — a atualização pararia" >&2
+    return 1
+  fi
+  depois="$(regras)" || return 1
+  no_banco -d template1 -c "drop database $copia" </dev/null
+  faltam="$(LC_ALL=C comm -13 <(printf '%s\n' "$antes") <(printf '%s\n' "$depois"))"
+  if [ -n "$faltam" ]; then
+    echo "  ✗ $rotulo: REGRAS DE ISOLAMENTO AUSENTES do banco que acabou de receber o baseline:" >&2
+    printf '%s\n' "$faltam" | sed 's/|/ na tabela /; s/^/      • /' >&2
+    return 1
+  fi
+  if [ "${declaradas:-0}" -eq 0 ]; then
+    echo "  ✗ $rotulo: a conferência não declarou regra nenhuma — o instrumento não mediu" >&2
+    return 1
+  fi
+  echo "    ✓ $rotulo: $declaradas regras declaradas, todas no banco"
+}
+
 falhas=0
-conferir "update.sh deste checkout" "$KIT/update.sh" || falhas=$((falhas + 1))
-conferir "update.sh da última release ($release)" "$(update_sh_da "$release")" || falhas=$((falhas + 1))
+conferir_pela_funcao "kit deste checkout" "$KIT" || falhas=$((falhas + 1))
+script="$(update_sh_da "$release")"
+git -C "$ROOT" archive "$release" selfhost-kit | tar -xf - -C "$TMP"
+if grep -q '^aplicar_banco()' "$TMP/selfhost-kit/_common.sh"; then
+  conferir_pela_funcao "kit da última release ($release)" "$TMP/selfhost-kit" || falhas=$((falhas + 1))
+else
+  conferir "update.sh da última release ($release)" "$script" || falhas=$((falhas + 1))
+fi
 [ "$falhas" -eq 0 ] || exit 1

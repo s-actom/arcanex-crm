@@ -3,6 +3,10 @@
 
 services:
   app:
+    environment:
+      # O servidor fala com o Supabase por dentro: os tetos de tentativas do
+      # proxy público (Caddy, Traefik, NPM) nunca trancam a entrada pelo CRM.
+      SUPABASE_SERVER_URL: ${SUPABASE_SERVER_URL:-http://supabase-envoy:8000}
     networks:
       - internal
       - supabase_private
@@ -11,6 +15,8 @@ services:
   # esse nome só existe na rede supabase_private: fora dela o boot não resolve
   # o banco e o serviço reinicia em loop (tests/shell/single-server-operacao).
   worker:
+    environment:
+      SUPABASE_SERVER_URL: ${SUPABASE_SERVER_URL:-http://supabase-envoy:8000}
     networks:
       - internal
       - supabase_private
@@ -21,6 +27,8 @@ services:
       - supabase_private
 
   caddy:
+    environment:
+      AUTH_TRUSTED_PROXIES: ${AUTH_TRUSTED_PROXIES:-192.0.2.1/32}
     volumes:
       - ./Caddyfile.single-server:/etc/caddy/Caddyfile:ro
       # Ponto de extensão (#2724), a MESMA da variante normal: arquivos .caddy

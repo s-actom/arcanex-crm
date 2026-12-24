@@ -27,6 +27,7 @@ import { fail } from "@/lib/api/wrappers";
 import { readFileSync } from "node:fs";
 import { MOTIVO_DA_PERDA_OBRIGATORIO } from "@/lib/leads/motivo-da-perda";
 
+vi.mock("@/lib/contacts/session-sees", () => import("./helpers/opcao-desligada"));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));

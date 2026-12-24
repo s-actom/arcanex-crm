@@ -29,6 +29,10 @@
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { diaLocalISO } from "@/lib/agenda/fuso";
+import { MOTIVOS_DO_SERVICO } from "@/lib/agenda/servicos/motivos";
+import { traduzir } from "@/lib/i18n/dicionario";
+import type { Idioma } from "@/lib/i18n/idiomas";
 import { auditMcpToolCall } from "@/lib/mcp/audit";
 import type { McpContext } from "@/lib/mcp/types";
 import {
@@ -38,6 +42,7 @@ import {
   crmListEventTypes,
   crmRescheduleAppointment,
 } from "@/lib/mcp/tools/agendamento";
+import { rotuloLocal } from "@/lib/tempo/agora";
 
 /** Dias que a voz olha para a frente quando a pessoa não diz o dia. */
 const DIAS_A_FRENTE_PADRAO = 7;
@@ -110,6 +115,8 @@ export interface ContextoDaAgendaNaVoz {
   agentId: string;
   /** Quem está sendo atendido. Sem contato não há para quem marcar. */
   contactId: string | null;
+  /** The language of the call. `null`: not known, and the dates stay in the language of these phrases. */
+  idioma: Idioma | null;
 }
 
 // ─── fala ────────────────────────────────────────────────────────────────────
@@ -167,6 +174,82 @@ function listaDe<T>(valor: unknown): T[] {
   return Array.isArray(valor) ? (valor as T[]) : [];
 }
 
+// ─── why the diary did not answer ────────────────────────────────────────────
+
+const OUTRO_SISTEMA = "Esse atendimento é marcado em outro sistema, e por esta ligação eu não consigo ver nem marcar horário.";
+const DESATIVADO = "Esse atendimento não está sendo agendado no momento.";
+const SEM_RESPONSAVEL = "Esse atendimento ainda não tem responsável definido, então não sei dizer se há vaga.";
+const SEM_CONFIGURACAO = "A agenda desse atendimento não está configurada, então não sei dizer se há vaga.";
+const COMPROMISSOS_FORA_DO_AR = "Não consegui consultar os seus compromissos agora.";
+
+/**
+ * The `motivo` of the shared tools, in words for a call. Their `mensagem` never leaves this file: it is
+ * written for the written conversation, where the model can call the team and has other tools. A reason
+ * that is not here says only that it did not work.
+ */
+const FALA_DO_MOTIVO: ReadonlyMap<string, string> = new Map([
+  ["tipo_desconhecido", "Não encontrei esse atendimento na agenda. Qual atendimento você quer?"],
+  ["tipo_desativado", DESATIVADO],
+  ["agenda_tipo_desativado", DESATIVADO],
+  ["tipo_de_sistema_externo", OUTRO_SISTEMA],
+  ["agenda_tipo_de_sistema_externo", OUTRO_SISTEMA],
+  ["amigo_context_required", OUTRO_SISTEMA],
+  ["feegow_context_required", OUTRO_SISTEMA],
+  ["agenda_amigo_context_required", OUTRO_SISTEMA],
+  ["sem_responsavel", SEM_RESPONSAVEL],
+  ["agenda_sem_responsavel", SEM_RESPONSAVEL],
+  ["jornada_mal_configurada", SEM_CONFIGURACAO],
+  ["agenda_disponibilidade_invalida", SEM_CONFIGURACAO],
+  ["agenda_autoridade_externa", "Esse compromisso é cuidado em outro sistema, e por esta ligação eu não consigo mudar nada nele."],
+  [
+    "agenda_amigo_unconfirmed",
+    "O outro sistema não confirmou, então não sei dizer se o horário ficou marcado. Para não marcar duas vezes, não posso tentar de novo nesta ligação.",
+  ],
+]);
+
+/** "2031-01-09" → "9 de janeiro de 2031", in the language of the call. */
+function falarData(dataCivil: string, idioma: Idioma | null): string {
+  return new Intl.DateTimeFormat(idioma ?? "pt-BR", { dateStyle: "long", timeZone: "UTC" }).format(new Date(dataCivil));
+}
+
+/** Why there are no hours, when it is not for lack of room. `null`: the diary answered. */
+function porQueSemHorarios(payload: PayloadDeHorarios, idioma: Idioma | null): string | null {
+  const motivo = textoDe(payload.motivo);
+  if (motivo === "data_no_passado") {
+    const proxima = textoDe(payload.proxima_ocorrencia);
+    return proxima === ""
+      ? "Esse dia já passou. Qual é a data certa, com o ano?"
+      : `Esse dia já passou. A próxima vez que ele chega é em ${falarData(proxima, idioma)}: é essa data que você quer?`;
+  }
+  if (motivo !== "") {
+    return FALA_DO_MOTIVO.get(motivo) ?? "Não consegui consultar a agenda agora, então não sei dizer se há vaga.";
+  }
+  return payload.publicou_horarios === false ? "O atendente ainda não publicou os horários dele." : null;
+}
+
+const SEM_CONFIRMAR = "Não consegui confirmar a agenda, então não sei dizer se há vaga";
+/** The reasons with which a service leaves out an hour because it could not read a calendar. */
+const CALENDARIO_POR_LER: ReadonlySet<string> = new Set(["availability_unverified", "publication_unavailable"]);
+
+/**
+ * Whether what was asked for may be missing only because a calendar could not be read. A service tells
+ * the reason of each hour, also for the days around the one asked for. A person's calendar that was not
+ * read only leaves more hours in the list, so there an empty one is certain.
+ */
+function faltaConfirmar(payload: PayloadDeHorarios, dia?: string, hora?: string): boolean {
+  if (payload.agenda_externa_nunca_lida !== true) return false;
+  const doServico = listaDe<{ inicio: string; motivo?: string | null }>(payload.servico?.horarios);
+  const fuso = textoDe(payload.fuso_da_regra);
+  return doServico.some((h) => {
+    const inicio = new Date(h.inicio);
+    return (
+      CALENDARIO_POR_LER.has(textoDe(h.motivo)) &&
+      (!dia || diaLocalISO(inicio, fuso) === dia) &&
+      (hora === undefined || horaDoQuando(rotuloLocal(inicio, fuso)) === hora)
+    );
+  });
+}
+
 // ─── tipos que as tools publicam ─────────────────────────────────────────────
 
 interface TipoFalado {
@@ -192,8 +275,14 @@ interface CompromissoFalado {
 interface PayloadDeHorarios {
   horarios?: HorarioFalado[];
   motivo?: string;
-  mensagem?: string;
+  proxima_ocorrencia?: string;
   publicou_horarios?: boolean;
+  /** The list was cut: an hour that is not in it may be free. */
+  ha_mais?: boolean;
+  /** Some calendar could not be read (see `faltaConfirmar`). */
+  agenda_externa_nunca_lida?: boolean;
+  fuso_da_regra?: string;
+  servico?: { horarios?: unknown };
 }
 
 // ─── a ponte ─────────────────────────────────────────────────────────────────
@@ -251,6 +340,7 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
   async function horariosLivresDoPeriodo(
     tipo: string,
     args: { dia?: string; dias_a_frente?: number },
+    limite?: number,
   ): Promise<PayloadDeHorarios> {
     return (await crmFindFreeSlots.handler(
       {
@@ -258,26 +348,69 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
         // `dia` sozinho recorta naquele dia civil; sem ele, a janela é relativa
         // (o modelo da voz NÃO sabe que dia é hoje — ver INSTRUCAO_AGENDA).
         ...(args.dia ? { dia: args.dia } : { dias_a_frente: args.dias_a_frente ?? DIAS_A_FRENTE_PADRAO }),
+        ...(limite === undefined ? {} : { limite }),
       },
       contextoDaTool(),
     )) as PayloadDeHorarios;
   }
 
-  /** Até 2 alternativas para oferecer quando o horário pedido não serve. */
-  function alternativasFaladas(payload: PayloadDeHorarios, horaPedida?: string): string {
+  /** Até 2 alternativas para oferecer quando o horário pedido não serve; `recusado` is not one of them. */
+  function alternativasFaladas(payload: PayloadDeHorarios, recusado = ""): string {
     const opcoes = listaDe<HorarioFalado>(payload.horarios)
-      .filter((h) => horaPedida === undefined || horaDoQuando(h.quando) !== horaPedida)
+      .filter((h) => Date.parse(h.inicio) !== Date.parse(recusado))
       .slice(0, 2)
       .map((h) => falarQuando(h.quando));
     if (opcoes.length === 0) return "";
     return ` Tenho ${juntarFalado(opcoes)}.`;
   }
 
-  async function compromissosFuturos(): Promise<CompromissoFalado[]> {
+  /**
+   * The free slot at `hora`, or what to say when there is none.
+   *
+   * The whole list is asked for: by default the shared tool gives the first hours of each day, and the
+   * afternoon of a free day looked taken. Its ceiling of 50 is for what a model reads, and no model reads
+   * this one. If it comes cut all the same, an hour that is missing is not said to be taken.
+   */
+  async function vagaNaHora(
+    tipo: string,
+    hora: string,
+    args: { dia?: string; dias_a_frente?: number },
+  ): Promise<HorarioFalado | RecusaDaVoz> {
+    const payload = await horariosLivresDoPeriodo(tipo, args, Number.MAX_SAFE_INTEGER);
+    const porque = porQueSemHorarios(payload, entrada.idioma);
+    if (porque !== null) return { recusa: porque };
+    const vaga = listaDe<HorarioFalado>(payload.horarios).find((h) => horaDoQuando(h.quando) === hora);
+    if (vaga) return vaga;
+    if (payload.ha_mais === true) {
+      return {
+        recusa: args.dia
+          ? "Não consegui ver a agenda toda desse dia, então não sei dizer se há vaga nesse horário."
+          : "Não consegui ver a agenda toda. Para que dia você quer esse horário?",
+      };
+    }
+    const alternativas = alternativasFaladas(payload);
+    if (faltaConfirmar(payload, args.dia, hora)) return { recusa: `${SEM_CONFIRMAR} nesse horário.${alternativas}` };
+    if (alternativas === "" && faltaConfirmar(payload, args.dia)) {
+      return {
+        recusa: traduzir("Não tem vaga nesse horário, mas não consegui confirmar o resto da agenda.", entrada.idioma ?? "pt-BR"),
+      };
+    }
+    return {
+      recusa: duasFrases(
+        alternativas === ""
+          ? "Não tem vaga nesse horário. Quer que eu olhe outro dia?"
+          : `Não tem vaga nesse horário.${alternativas}`,
+      ),
+    };
+  }
+
+  /** `null`: the list could not be read, which is not the same as having none. */
+  async function compromissosFuturos(): Promise<CompromissoFalado[] | null> {
     const r = (await crmListAppointments.handler(
       { limite: 20 },
       contextoDaTool(),
-    )) as { compromissos?: CompromissoFalado[]; mensagem?: string };
+    )) as { compromissos?: CompromissoFalado[]; motivo?: string };
+    if (textoDe(r.motivo) !== "") return null;
     const agora = Date.now();
     return listaDe<CompromissoFalado>(r.compromissos)
       .filter((c) => {
@@ -292,15 +425,11 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
     async listarTipos() {
       const r = (await crmListEventTypes.handler({}, contextoDaTool())) as {
         tipos?: TipoFalado[];
-        mensagem?: string;
+        motivo?: string;
       };
+      if (textoDe(r.motivo) !== "") return "Não consegui consultar os atendimentos agora.";
       const lista = listaDe<TipoFalado>(r.tipos);
-      if (lista.length === 0) {
-        return duasFrases(
-          textoDe(r.mensagem) ||
-            "Não encontrei os atendimentos cadastrados nesta empresa. Alguém da equipe confirma.",
-        );
-      }
+      if (lista.length === 0) return "Não encontrei os atendimentos cadastrados nesta empresa.";
       const falados = lista
         .slice(0, OPCOES_FALADAS)
         .map((t) =>
@@ -315,15 +444,13 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
       const tipo = textoDe(args.tipo);
       if (tipo === "") return "Preciso saber qual atendimento você quer antes de olhar a agenda.";
       const payload = await horariosLivresDoPeriodo(tipo, args);
+      const porque = porQueSemHorarios(payload, entrada.idioma);
+      if (porque !== null) return porque;
       const horarios = listaDe<HorarioFalado>(payload.horarios);
       if (horarios.length === 0) {
-        if (payload.publicou_horarios === false) {
-          return "O atendente ainda não publicou os horários dele. Alguém da equipe confirma.";
-        }
-        return duasFrases(
-          textoDe(payload.mensagem) ||
-            "Não achei horário livre nesse período. Quer que eu olhe outro dia?",
-        );
+        return faltaConfirmar(payload, args.dia)
+          ? `${SEM_CONFIRMAR}.`
+          : "Não achei horário livre nesse período. Quer que eu olhe outro dia?";
       }
       const falados = horarios.slice(0, OPCOES_FALADAS).map((h) => falarQuando(h.quando));
       return duasFrases(`Tenho ${juntarFalado(falados)}. Qual serve para você?`);
@@ -333,15 +460,12 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
       const r = (await crmListAppointments.handler(
         { limite: 20, ...(args.dia ? { dia: args.dia } : {}) },
         contextoDaTool(),
-      )) as { compromissos?: CompromissoFalado[]; mensagem?: string };
+      )) as { compromissos?: CompromissoFalado[]; motivo?: string };
+      if (textoDe(r.motivo) !== "") return COMPROMISSOS_FORA_DO_AR;
       const lista = listaDe<CompromissoFalado>(r.compromissos).filter(
         (c) => c.situacao !== "cancelled",
       );
-      if (lista.length === 0) {
-        return duasFrases(
-          textoDe(r.mensagem) || "Não encontrei nenhum compromisso marcado no seu nome.",
-        );
-      }
+      if (lista.length === 0) return "Não encontrei nenhum compromisso marcado no seu nome.";
       const primeiro = lista[0]!;
       const nome = primeiro.titulo || primeiro.tipo?.nome || "um compromisso";
       if (lista.length === 1) {
@@ -357,7 +481,7 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
       if (!entrada.contactId) {
         return {
           recusa:
-            "Não consigo marcar por esta ligação porque não identifiquei seu cadastro. Alguém da equipe confirma com você.",
+            "Não consigo marcar por esta ligação porque não identifiquei seu cadastro.",
         };
       }
       const hora = normalizarHora(textoDe(args.hora));
@@ -367,6 +491,7 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
 
       if (args.remarcar === true) {
         const futuros = await compromissosFuturos();
+        if (futuros === null) return { recusa: COMPROMISSOS_FORA_DO_AR };
         const atual = futuros[0];
         if (!atual) {
           return { recusa: "Não encontrei compromisso marcado no seu nome. Quer marcar um novo?" };
@@ -376,29 +501,18 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
         if (futuros.length > 1) {
           return {
             recusa:
-              "Você tem mais de um compromisso marcado, e por esta ligação eu só consigo remarcar quando há um. Alguém da equipe confirma com você qual mudar.",
+              "Você tem mais de um compromisso marcado, e por esta ligação eu só consigo remarcar quando há um.",
           };
         }
         const tipoDoCompromisso = atual.tipo?.slug ?? "";
         if (tipoDoCompromisso === "") {
           return {
             recusa:
-              "Não consegui identificar o tipo do seu compromisso para achar outro horário. Alguém da equipe confirma.",
+              "Não consegui identificar o tipo do seu compromisso para achar outro horário.",
           };
         }
-        const payload = await horariosLivresDoPeriodo(tipoDoCompromisso, args);
-        const horarios = listaDe<HorarioFalado>(payload.horarios);
-        const escolhido = horarios.find((h) => horaDoQuando(h.quando) === hora);
-        if (!escolhido) {
-          const alternativas = alternativasFaladas(payload, hora);
-          return {
-            recusa: duasFrases(
-              alternativas === ""
-                ? "Não tem vaga nesse horário. Quer que eu olhe outro dia?"
-                : `Não tem vaga nesse horário.${alternativas}`,
-            ),
-          };
-        }
+        const escolhido = await vagaNaHora(tipoDoCompromisso, hora, args);
+        if ("recusa" in escolhido) return escolhido;
         const nome = atual.tipo?.nome || (await nomeDoTipo(tipoDoCompromisso)) || "seu compromisso";
         return {
           operacao: "remarcar",
@@ -414,19 +528,8 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
       if (tipo === "") {
         return { recusa: "Preciso saber qual atendimento você quer marcar." };
       }
-      const payload = await horariosLivresDoPeriodo(tipo, args);
-      const horarios = listaDe<HorarioFalado>(payload.horarios);
-      const escolhido = horarios.find((h) => horaDoQuando(h.quando) === hora);
-      if (!escolhido) {
-        const alternativas = alternativasFaladas(payload, hora);
-        return {
-          recusa: duasFrases(
-            alternativas === ""
-              ? "Não tem vaga nesse horário. Quer que eu olhe outro dia?"
-              : `Não tem vaga nesse horário.${alternativas}`,
-          ),
-        };
-      }
+      const escolhido = await vagaNaHora(tipo, hora, args);
+      if ("recusa" in escolhido) return escolhido;
       const nome = (await nomeDoTipo(tipo)) || tipo;
       return {
         operacao: "marcar",
@@ -438,7 +541,7 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
     async executar(operacao, args) {
       if (operacao === "marcar") {
         if (!entrada.contactId) {
-          return "Não consigo marcar por esta ligação. Alguém da equipe confirma com você.";
+          return "Não consigo marcar por esta ligação.";
         }
         // A validação é o schema da PRÓPRIA tool de texto: se um dia o contrato
         // dela mudar, quem quebra aqui é este ponto, não a agenda.
@@ -447,13 +550,12 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
           contact_id: entrada.contactId,
         });
         if (!lido.success) {
-          return "Não consegui concluir o agendamento. Alguém da equipe confirma com você.";
+          return "Não consegui concluir o agendamento.";
         }
         const r = (await escritaAuditada(crmBookAppointment, lido.data, "marcado")) as {
           marcado?: boolean;
           compromisso?: { quando?: string; title?: string };
           aguarda_confirmacao?: boolean;
-          mensagem?: string;
           motivo?: string;
         };
         const quando = textoDe(r.compromisso?.quando);
@@ -470,12 +572,11 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
 
       const lido = z.object(crmRescheduleAppointment.inputSchema).safeParse(args);
       if (!lido.success) {
-        return "Não consegui concluir a remarcação. Alguém da equipe confirma com você.";
+        return "Não consegui concluir a remarcação.";
       }
       const r = (await escritaAuditada(crmRescheduleAppointment, lido.data, "remarcado")) as {
         remarcado?: boolean;
         compromisso?: { quando?: string };
-        mensagem?: string;
         motivo?: string;
       };
       const quando = textoDe(r.compromisso?.quando);
@@ -522,32 +623,38 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
   }
 
   /**
-   * Recusa de ESCRITA: a mensagem do handler já é a face do cliente, mas em voz
-   * ela vem com instrução de modelo ("chame `crm_find_free_slots`"). Quando o
-   * motivo é choque de horário, a fala certa é oferecer alternativas — nunca
-   * repetir o horário que acabou de ser recusado.
+   * Recusa de ESCRITA: a mensagem do handler vem com instrução de modelo
+   * ("chame `crm_find_free_slots`") e manda chamar a equipe, por isso não é
+   * falada (ver `FALA_DO_MOTIVO`). Quando o motivo é choque de horário, a fala
+   * certa é oferecer alternativas — nunca repetir o horário que acabou de ser
+   * recusado.
    */
   async function recusaDeEscrita(
-    r: { mensagem?: string; motivo?: string },
+    r: { motivo?: string },
     args: Record<string, unknown>,
     operacao: PreparoDaVoz["operacao"],
   ): Promise<string> {
     const motivo = textoDe(r.motivo);
     const choqueDeHorario =
-      motivo === "agenda_horario_indisponivel" || motivo === "agenda_fora_da_jornada";
+      motivo === "agenda_horario_indisponivel" ||
+      motivo === "agenda_fora_da_jornada" ||
+      Object.hasOwn(MOTIVOS_DO_SERVICO, motivo);
     if (choqueDeHorario) {
       const tipo =
         operacao === "marcar"
           ? textoDe(args.event_type_slug)
-          : (await compromissosFuturos())[0]?.tipo?.slug ?? "";
+          : (await compromissosFuturos())?.[0]?.tipo?.slug ?? "";
       if (tipo !== "") {
         const payload = await horariosLivresDoPeriodo(tipo, {});
-        const alternativas = alternativasFaladas(payload);
+        const recusado = textoDe(operacao === "marcar" ? args.starts_at : args.new_starts_at);
+        const alternativas = alternativasFaladas(payload, recusado);
         if (alternativas !== "") return duasFrases(`Não deu para confirmar esse horário.${alternativas}`);
       }
+      return "Não deu para confirmar esse horário. Quer que eu olhe outro dia?";
     }
-    return duasFrases(
-      textoDe(r.mensagem) || "Não consegui concluir o agendamento. Alguém da equipe confirma.",
+    return (
+      FALA_DO_MOTIVO.get(motivo) ??
+      (operacao === "marcar" ? "Não consegui concluir o agendamento." : "Não consegui concluir a remarcação.")
     );
   }
 }

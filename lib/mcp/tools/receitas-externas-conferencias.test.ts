@@ -20,7 +20,7 @@ const m = vi.hoisted(() => ({
   auditados: [] as Array<Record<string, unknown>>,
 }));
 
-vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: m.modulo }));
+vi.mock("@/lib/instalacao/modulos", () => ({ estadoDoModulo: async () => "desligado", moduloLigado: m.modulo }));
 vi.mock("@/lib/external-db/guardas", () => ({
   validarHostDeBanco: async () => ({ ok: true, enderecos: ["203.0.113.10"] }),
 }));

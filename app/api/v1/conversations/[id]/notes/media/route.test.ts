@@ -63,6 +63,7 @@ vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({ checkRateLimit: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
+vi.mock("@/lib/contacts/session-sees", () => import("../../../../../../../tests/unit/helpers/opcao-desligada"));
 
 const ORG_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const ORG_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -118,9 +119,9 @@ function arquivoPng(): File {
   return new File([new Uint8Array([137, 80, 78, 71])], "a.png", { type: "image/png" });
 }
 
-function chamar(conversa: string, cabecalhos: Record<string, string> = {}): Promise<Response> {
+function chamar(conversa: string, cabecalhos: Record<string, string> = {}, arquivo = arquivoPng()): Promise<Response> {
   const form = new FormData();
-  form.set("file", arquivoPng());
+  form.set("file", arquivo);
   const req = new NextRequest(`http://localhost/api/v1/conversations/${conversa}/notes/media`, {
     method: "POST",
     headers: cabecalhos,
@@ -153,6 +154,17 @@ beforeEach(() => {
 });
 
 describe("POST /api/v1/conversations/[id]/notes/media — token de integração", () => {
+  it("guarda o arquivo com o tipo canônico", async () => {
+    tokenDe(ORG_A, TOKEN_A);
+    const comParametro = new File([new Uint8Array([1])], "a.txt", { type: "text/plain;charset=utf-8" });
+    const res = await chamar(CONV_A, COMO_A, comParametro);
+    expect((await jsonDe(res)).data?.media_mime).toBe("text/plain");
+
+    const foraDoFormato = new File([new Uint8Array([1])], "a.png", { type: "image/png,image/jpeg" });
+    expect((await chamar(CONV_A, COMO_A, foraDoFormato)).status).toBe(415);
+    expect(falso.uploads).toHaveLength(1);
+  });
+
   it("token de A alcança o recurso de A: lê a conversa de A com o filtro da organização e sobe o arquivo em internal-media sob a organização de A", async () => {
     tokenDe(ORG_A, TOKEN_A);
     const res = await chamar(CONV_A, COMO_A);

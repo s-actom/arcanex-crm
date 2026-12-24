@@ -3,7 +3,7 @@ import { guardServiceEffect } from "@/lib/atendimento/fronteira-server";
  * Handoff humano como cidadão de 1ª classe (F4-06; blueprint 5.5 — escalação humana
  * clara e imediata é EXIGÊNCIA fiscalizada da Meta, não fallback). Dois gatilhos, uma
  * ação idempotente:
- *   1. DETERMINÍSTICO — regex PT-BR na última mensagem do lead ("falar com atendente",
+ *   1. DETERMINÍSTICO — regex nas línguas servidas na última mensagem do lead ("falar com atendente",
  *      "quero falar com uma pessoa"…). Roda no runtime ANTES do modelo: o turno não gasta
  *      LLM. Ele AVISA o lead (texto de código, `avisarLeadDaEscalacao`) e só então silencia
  *      — nesta ordem, porque `force_human` arma o `stopGate` e mata todo envio posterior.
@@ -39,6 +39,7 @@ import {
   montarBriefingDaPassagem,
   type BriefingDaPassagem,
   type CheckpointParaBriefing,
+  type NaoEnviado,
 } from '@/lib/escalacao/briefing-da-passagem';
 import {
   corpoCurtoDoAviso,
@@ -47,7 +48,11 @@ import {
   type DesfechoDoAvisoDaPassagem,
   type MotivoDaPassagem,
   type OrigemDaPassagem,
+  type PassagemNova,
 } from '@/lib/escalacao/passagem';
+import { declaresAutomation, isAutomaticMessage } from '@/lib/ai/handoff/automatic-message';
+import { asksForPerson, matchesUnrefused } from '@/lib/ai/handoff/person-request';
+import { normalizeForMatch as normalize } from '@/lib/ai/handoff/tagged-text';
 import { traduzir } from '@/lib/i18n/dicionario';
 import { donoHumanoVetaIA, lerModoIaComDono } from '@/lib/ai/elegibilidade/ia-com-dono';
 import { normalizarIdioma, type Idioma } from '@/lib/i18n/idiomas';
@@ -70,17 +75,9 @@ import type { DeclaracaoDoTurno } from './declaracao';
 const SILENCE_INFINITY = 'infinity';
 
 /**
- * Normaliza para a detecção determinística: minúsculas + sem acento (NFD) — os padrões
- * abaixo são escritos sem acento, então "atendente"/"consultor" casam com/sem diacrítico.
- */
-function normalize(text: string): string {
-  return text
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/gu, '');
-}
-
-/**
+ * The PT-BR patterns the product has always had, kept so that nothing they recognised is lost.
+ * The general rules, for every served language, are in `lib/ai/handoff/person-request.ts`.
+ *
  * Padrões PT-BR CONSERVADORES de pedido explícito de atendimento humano (evita falso
  * positivo: exige o verbo de contato + o alvo humano, ou expressões inequívocas). Rodam
  * sobre o texto normalizado (sem acento). Expressão que só NOMEIA o atendimento humano,
@@ -101,20 +98,19 @@ const HUMAN_HANDOFF_PATTERNS: readonly RegExp[] = [
   /\b(?:falar|conversar)\s+com\s+(?:o\s+|um\s+)?atendimento\s+humano\b/,
   //   - chamado no INÍCIO da frase: "chama o atendimento humano", "cadê o atendimento humano?".
   //     A âncora impede "a gente chama o atendimento humano de suporte" (descrição);
-  /(?:^|[.!?,]\s*)\W*(?:(?:pode|poderia|consegue)\s+)?(?:me\s+)?(?:chama|chame|chamar|aciona|acione|acionar|cade)\s+(?:o\s+|um\s+)?atendimento\s+humano\b/,
+  /(?=\w)(?<=(?:^|[.!?,])\W*)(?:(?:pode|poderia|consegue)\s+)?(?:me\s+)?(?:chama|chame|chamar|aciona|acione|acionar|cade)\s+(?:o\s+|um\s+)?atendimento\s+humano\b/,
   //   - a mensagem INTEIRA é o pedido: "Atendimento humano", "por favor atendimento humano", "atendimento humano urgente";
   /^\W*(?:(?:oi|ola|bom\s+dia|boa\s+tarde|boa\s+noite|por\s+favor)\W+)?atendimento\s+humano(?:\W+(?:por\s+favor|pf|pfv|pfvr|agora|urgente|ja))*\W*$/,
   //   - a mensagem ABRE com a pergunta: "tem atendimento humano?", "vcs tem atendimento humano? preciso…".
   //     Pergunta respondida na sequência ("Tem atendimento humano? Temos sim…") é descrição.
   /^\W*(?:(?:voces|vcs|vc)\s+)?(?:tem|teria|existe|ha)\s+(?:algum\s+|um\s+|o\s+)?atendimento\s+humano(?:\s+(?:ai|aqui))?\s*\?(?![?!\s]*(?:temos|sim|nao|claro|tem\s+(?:sim|nao))\b)/,
   /\b(?:atendente|humano|pessoa)\s+de\s+verdade\b/,
-];
+].map((pattern) => new RegExp(pattern.source, 'g'));
 
 /** True se a mensagem do lead é um pedido explícito de atendimento humano (determinístico). */
 export function detectHumanHandoffRequest(message: string): boolean {
   if (message.trim() === '') return false;
-  const normalized = normalize(message);
-  return HUMAN_HANDOFF_PATTERNS.some((re) => re.test(normalized));
+  return asksForPerson(message) || matchesUnrefused(HUMAN_HANDOFF_PATTERNS, normalize(message));
 }
 
 /**
@@ -176,22 +172,11 @@ export interface MensagemDoHistorico {
 const SEGUNDOS_DA_SAUDACAO_AUTOMATICA = 60;
 
 /**
- * Onde começa um ITEM de menu: quebra de linha, ou o separador com espaço dos
- * dois lados (" / ", " | ", " • ") do menu de uma linha só — o da issue é
- * "1-Médicos / 2-Terapias / 3-Exames / 4-Falar com um atendente". O espaço é
- * exigido para que a data "12/10" não vire dois itens.
- */
-const SEPARADOR_DE_ITEM = /\n|\s[/|•]\s/;
-
-/**
  * Rótulos de OPÇÃO numerada: "1 - …", "2)", "3.", "*4*. Só no começo de um ITEM
- * (ver `SEPARADOR_DE_ITEM`), não números soltos no meio de uma frase: quem
+ * (quebra de linha, ou " / ", " | ", " • "), não números soltos no meio de uma frase: quem
  * escreve "chegou em 2 minutos" não está montando um menu.
  */
-const OPCAO_NUMERADA = /(?:^|\n|\s[/|•]\s)\s*\*{0,2}\d{1,2}\s*[-–—.)\]]|\*\d{1,2}\*|\d\ufe0f?\u20e3/g;
-
-/** O mesmo rótulo, perguntado a UM item já separado (sem `g`: `test` sem estado). */
-const ITEM_NUMERADO = /^\s*\*{0,2}\d{1,2}\s*[-–—.)\]]|\*\d{1,2}\*|\d\ufe0f?\u20e3/;
+const OPCAO_NUMERADA = /(?:^\s*|\n[^\S\n]*|\s[/|•]\s+)\*{0,2}\d{1,2}\s*[-–—.)\]、]|\*\d{1,2}\*|\d\ufe0f?\u20e3/g;
 
 /**
  * Como um menu PEDE a escolha. "digite o número", "responda com a opção",
@@ -204,20 +189,12 @@ const INSTRUCOES_DE_MENU: readonly RegExp[] = [
   /\bopcao\s+desejada\b/,
   /\bmenu\s+(?:de\s+opcoes|abaixo|acima|principal)\b/,
   /\b(?:as|nas)\s+opcoes\s+(?:abaixo|acima|ao\s+lado)\b/,
-];
-
-/**
- * Marcas em que a própria mensagem se declara AUTOMAÇÃO. Lista CURTA e
- * deliberada: só entra o que uma pessoa não escreve sobre si ao pedir uma
- * pessoa passar a conversa — por isso só AUTODECLARAÇÃO ("sou o…", "esta é
- * uma…"), nunca a menção solta. "esse assistente virtual não resolve nada",
- * "cansei de mensagem automática de vocês" e "aqui é o bot de novo?" são gente
- * reclamando do NOSSO robô, e têm de passar — como "não sou um robô", que é
- * gente provando que é gente.
- */
-const MARCAS_DE_ROBO: readonly RegExp[] = [
-  /(?<!\bnao\s+)\bsou\s+(?:o|a|um|uma)\s+(?:assistente\s+(?:virtual|digital)|robo|bot)\b/,
-  /\best[ae]\s+(?:e\s+uma\s+(?:mensagem|resposta)\s+automatica|(?:mensagem|resposta)\s+e\s+automatica)\b/,
+  // en, es, fr, tr, zh
+  /\b(?:press|reply with a) (?:\d|number)\b|\breply with a number\b/,
+  /(?:tuslay[ıi]n|numara (?:tusla|yaz)|\d(?:'[a-zı]{1,3})? (?:tuslay|yazin))|请按|請按|请回复|請回覆|回复数字|人工(?:客服)?请按/,
+  /\b(?:press|reply\s+with|type|choose|select)\s+(?:the\s+|a\s+|an\s+)?(?:number|option)\b/,
+  /\b(?:marque|pulse|responda\s+con|escriba|elija)\s+(?:el\s+|la\s+|una?\s+)?(?:numero|opcion)\b/,
+  /\b(?:tapez|repondez\s+avec|choisissez)\s+(?:le\s+|la\s+|une?\s+)?(?:numero|option|chiffre)\b/,
 ];
 
 /**
@@ -252,31 +229,23 @@ export function ehMenuQuePedeEscolha(mensagem: string): boolean {
 /**
  * O pedido casado é UMA OPÇÃO do menu? (marca 1, a que a guarda usa)
  *
- * Ser menu não basta: uma pessoa que numera as próprias dúvidas ("1. o preço /
- * 2. o prazo / quero falar com um atendente") escreve um "menu" e pede gente
- * numa linha sem número; e quem reclama do nosso ("não sei qual a opção
- * desejada") cita a instrução sem montar opção nenhuma. Por isso, além de ser
- * menu, exige uma das duas: o pedido cai num ITEM numerado, ou há instrução de
- * menu JUNTO com pelo menos uma opção numerada.
+ * Só quando a mensagem INTEIRA é menu ou aviso automático: quem reclama do menu
+ * cita as mesmas palavras, e o pedido dela está fora das opções e das instruções.
+ * A regra, em todas as línguas, mora em `lib/ai/handoff/automatic-message.ts`.
  */
 export function pedidoEhOpcaoDoMenu(mensagem: string): boolean {
-  if (!ehMenuDeOpcoesNumeradas(mensagem)) return false;
-  const normalizada = normalize(mensagem);
-  const numerados = normalizada.split(SEPARADOR_DE_ITEM).filter((item) => ITEM_NUMERADO.test(item));
-  if (numerados.some((item) => HUMAN_HANDOFF_PATTERNS.some((re) => re.test(item)))) return true;
-  return numerados.length > 0 && INSTRUCOES_DE_MENU.some((re) => re.test(normalizada));
+  return isAutomaticMessage(mensagem);
 }
 
 /**
  * A mensagem se declara automação? (marca 2)
  *
- * `false` para vazio e para o que não casa nada — o turno pergunta isto a TODA
- * mensagem pendente, e a maioria é fala de gente.
+ * Só AUTODECLARAÇÃO ("sou o assistente virtual", "esta é uma mensagem
+ * automática"), nunca a menção solta: "cansei de mensagem automática de vocês" e
+ * "não sou um robô" são gente. O turno pergunta isto a TODA mensagem pendente.
  */
 export function ehMensagemDeRobo(mensagem: string): boolean {
-  if (mensagem.trim() === '') return false;
-  const normalizada = normalize(mensagem);
-  return MARCAS_DE_ROBO.some((re) => re.test(normalizada));
+  return declaresAutomation(mensagem);
 }
 
 /**
@@ -333,8 +302,7 @@ export function ehRespostaDeRobo(
   historico: readonly MensagemDoHistorico[] = [],
 ): boolean {
   if (mensagem.trim() === '') return false;
-  if (pedidoEhOpcaoDoMenu(mensagem)) return true;
-  if (ehMensagemDeRobo(mensagem)) return true;
+  if (isAutomaticMessage(mensagem)) return true;
   return chegouNaJanelaDaSaudacaoAutomatica(mensagem, historico);
 }
 
@@ -597,6 +565,8 @@ export async function performHumanHandoff(
       casoId?: string | null;
       /** O idioma da ORGANIZAÇÃO, quando o chamador já o tem. Default: pt-BR. */
       idioma?: Idioma;
+      /** The row was written by an attempt that died before the notice. */
+      jaRegistrada?: boolean;
     };
     /**
      * O desfecho do aviso que o chamador mandou ao lead ANTES desta passagem
@@ -700,6 +670,14 @@ export async function performHumanHandoff(
   await guardServiceEffect();
   await cancelPendingCronsForLead(db, ids.tenantId, ids.leadId);
 
+  // O vocabulário que o log FINAL registra: o motivo/origem da LINHA que este
+  // chamador gravou (ou tentou gravar). O caminho (c3) os escreve com
+  // `verificacao_manual`/`runtime_nativo` — o log que dizia `nao_declarado`
+  // enquanto a linha dizia `verificacao_manual` contava o mesmo atendimento em
+  // duas formas diferentes (nota do mantenedor no PR #3052, portada do #3063).
+  let motivoGravado: string = opts.passagem?.motivoCodigo ?? 'nao_declarado';
+  let origemGravada: string = opts.passagem?.origem ?? 'nao_declarada';
+
   // (c2) A LINHA DE FATO. Vem antes do aviso porque o aviso REMETE a ela: o
   // corpo da Central diz "abra a conversa para ver o contexto", e o contexto é
   // esta linha. Não deduplica — uma passagem é uma passagem, e duas seguidas são
@@ -707,7 +685,7 @@ export async function performHumanHandoff(
   //
   // Dentro do guard de fronteira como os quatro efeitos acima: escrita fora dele
   // pode gravar sobre um atendimento que já trocou de mãos.
-  if (opts.passagem !== undefined) {
+  if (opts.passagem !== undefined && !opts.passagem.jaRegistrada) {
     await guardServiceEffect();
     const gravou = await registrarPassagem(db, {
       organizationId: ids.tenantId,
@@ -739,13 +717,19 @@ export async function performHumanHandoff(
   // que houve, porque é a primeira frase de quem abre a conversa.
   if (opts.passagem === undefined && temCamposColetados(opts.camposColetados)) {
     await guardServiceEffect();
+    motivoGravado = 'verificacao_manual';
+    origemGravada = 'runtime_nativo';
     const briefing = montarBriefingDaPassagem({
       checkpoint: null,
       camposColetados: opts.camposColetados,
       motivo: { codigo: 'verificacao_manual' },
       idioma: await idiomaDaOrganizacao(db, ids.tenantId, opts.log),
     });
-    const gravou = await registrarPassagem(db, {
+    // `avisoAoLead` do chamador vira LINHA nesta passagem, como no (c2): gravar
+    // o desfecho não é notificar — o aviso da Central continua sendo o statement
+    // (d), uma vez só. Sem isso, a tela da passagem dizia "ninguém tentou avisar"
+    // sobre um cliente que recebeu o aviso do gancho (#3076, nota do mantenedor).
+    const nova: PassagemNova = {
       organizationId: ids.tenantId,
       contactId: ids.leadId,
       conversationId: ids.conversationId,
@@ -753,7 +737,9 @@ export async function performHumanHandoff(
       origem: 'runtime_nativo',
       motivoCodigo: 'verificacao_manual',
       briefing,
-    });
+      ...(opts.avisoAoLead !== undefined ? { aviso: desfechoDaPassagem(opts.avisoAoLead) } : {}),
+    };
+    const gravou = await registrarPassagem(db, nova);
     // Mesma disciplina do (c2): a passagem já aconteceu, o erro vira log.
     if (!gravou.gravada) {
       opts.log.warn('passagem com dados coletados não registrada — o aviso sai, os campos não', {
@@ -945,8 +931,8 @@ export async function performHumanHandoff(
   // cliente: o comentário "PII fora do log" já era falso quando foi escrito. O
   // que sai agora é o código canônico do motivo, que é vocabulário fechado.
   opts.log.info('handoff humano aplicado (force_human + silêncio + crons cancelados + inbox)', {
-    motivo_codigo: opts.passagem?.motivoCodigo ?? 'nao_declarado',
-    origem: opts.passagem?.origem ?? 'nao_declarada',
+    motivo_codigo: motivoGravado,
+    origem: origemGravada,
   });
 }
 
@@ -1026,11 +1012,15 @@ async function corpoDaCentral(
   const idioma = opts.passagem?.idioma ?? (await idiomaDaOrganizacao(db, tenantId, opts.log));
   const t = (texto: string): string => traduzir(texto, idioma);
   const aviso = opts.avisoAoLead === undefined ? null : desfechoDaPassagem(opts.avisoAoLead);
+  // O código técnico fica fora da LINHA (a coluna é traduzida pela tela), mas a
+  // Central o lê no instante: o corte de 24 h do #5793 não tem valor novo no
+  // vocabulário fechado e precisa de uma frase de gente mesmo assim.
+  const porque = opts.avisoAoLead?.avisado === false ? opts.avisoAoLead.porque : null;
   if (opts.passagem === undefined) {
-    const linha = linhaDoAvisoAoCliente(aviso, t);
+    const linha = linhaDoAvisoAoCliente(aviso, t, porque);
     return [`${t('Motivo')}: ${opts.reason}.`, ...(linha === null ? [] : [linha])].join(' · ');
   }
-  return corpoCurtoDoAviso({ motivoCodigo: opts.passagem.motivoCodigo, aviso }, t);
+  return corpoCurtoDoAviso({ motivoCodigo: opts.passagem.motivoCodigo, aviso, porque }, t);
 }
 
 /**
@@ -1060,18 +1050,48 @@ export const requestHumanHandoffInputSchema = z.strictObject({
     .max(6)
     .optional(),
   cliente_quer: z.string().min(1).max(300).optional(),
+  // What it says is judged by the turn; what is not a text never costs the handover.
+  aviso_ao_cliente: z.string().trim().optional().catch(undefined),
 });
 
 const PAYLOAD_TEACHING =
   'Campos aceitos: motivo_codigo (requested_human para pedido de uma pessoa; critical_stage para ' +
   'uma etapa do atendimento que exige finalização humana), por_que (por que você está passando, em uma frase), o_que_tentei (lista curta ' +
   'do que você já tentou, com o desfecho de cada um), cliente_quer (o que a pessoa está pedindo, ' +
-  'nas palavras dela). `reason` ainda é aceito como sinônimo de por_que. Nada além disso. Lead, ' +
+  'nas palavras dela), aviso_ao_cliente (a última mensagem que ela lê, na língua dela, sem repetir o que você já escreveu). ' +
+  '`reason` ainda é aceito como sinônimo de por_que. Nada além disso. Lead, ' +
   'organização e conversa vêm do runtime, nunca do payload da tool.';
 
 export type RequestHumanHandoffResult =
   | { ok: true; status: 'handoff_solicitado'; message: string }
   | { ok: false; error: { code: 'invalid_payload'; message: string } };
+
+/** What the model asked, or the teaching error. Read before anybody is told anything. */
+export function lerPedidoDePassagem(
+  rawInput: unknown,
+): { ok: true; data: z.infer<typeof requestHumanHandoffInputSchema> } | Extract<RequestHumanHandoffResult, { ok: false }> {
+  const forbidden = findForbiddenKey(rawInput);
+  if (forbidden !== null) {
+    return { ok: false, error: { code: 'invalid_payload', message: `campos não reconhecidos: ${forbidden}. ${PAYLOAD_TEACHING}` } };
+  }
+  const parsed = requestHumanHandoffInputSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    return { ok: false, error: { code: 'invalid_payload', message: `payload inválido em request_human_handoff (${zodIssuesSummary(parsed.error)}). ${PAYLOAD_TEACHING}` } };
+  }
+  return { ok: true, data: parsed.data };
+}
+
+/**
+ * What can be used of a call. A person is called even when the model wrote the request wrong: unknown
+ * and invalid fields are left out, and none of them ever says who the customer or the company is.
+ */
+export function pedidoDePassagemUtil(raw: unknown): Partial<z.infer<typeof requestHumanHandoffInputSchema>> {
+  const campos = Object.entries(requestHumanHandoffInputSchema.shape).flatMap(([nome, campo]) => {
+    const valor = typeof raw === 'object' && raw !== null && Object.hasOwn(raw, nome) ? campo.safeParse((raw as Record<string, unknown>)[nome]) : null;
+    return valor?.success && valor.data !== undefined ? [[nome, valor.data]] : [];
+  });
+  return Object.fromEntries(campos);
+}
 
 /**
  * Wrapper da tool request_human_handoff exposta ao modelo. Valida o payload e delega a
@@ -1096,6 +1116,7 @@ export async function applyRequestHumanHandoff(
       checkpoint?: CheckpointParaBriefing | null;
       pendentesDoCliente?: readonly string[];
       declaracaoDoTurno?: DeclaracaoDoTurno | null;
+      naoEnviado?: readonly NaoEnviado[];
     };
     /**
      * A mensagem que TRIGGOU o turno (#2210). Com ela o handoff pergunta ao
@@ -1108,20 +1129,14 @@ export async function applyRequestHumanHandoff(
   },
   rawInput: unknown,
 ): Promise<RequestHumanHandoffResult> {
-  const forbidden = findForbiddenKey(rawInput);
-  if (forbidden !== null) {
-    return { ok: false, error: { code: 'invalid_payload', message: `campos não reconhecidos: ${forbidden}. ${PAYLOAD_TEACHING}` } };
-  }
-  const parsed = requestHumanHandoffInputSchema.safeParse(rawInput);
-  if (!parsed.success) {
-    return { ok: false, error: { code: 'invalid_payload', message: `payload inválido em request_human_handoff (${zodIssuesSummary(parsed.error)}). ${PAYLOAD_TEACHING}` } };
-  }
+  const pedido = lerPedidoDePassagem(rawInput);
+  if (!pedido.ok) return pedido;
 
   // O que o MODELO declarou é dado NÃO CONFIÁVEL, e a montagem sabe disso: ela
   // rotula os blocos de leitura da IA e cita a fala do cliente entre aspas.
   // `por_que` vence `reason` porque `reason` é o sinônimo antigo — quem preenche
   // os dois está declarando o mesmo campo duas vezes.
-  const declarado = parsed.data;
+  const declarado = pedido.data;
   const porQue = declarado.por_que ?? declarado.reason ?? null;
   // ⚠️ **AUSENTE NÃO É "O CLIENTE PEDIU" (#3310).** Era `?? 'requested_human'`,
   // e o modelo que passava a conversa sem declarar o motivo — escalar por não ter
@@ -1155,6 +1170,7 @@ export async function applyRequestHumanHandoff(
       ? { declaracaoDoTurno: opts.contextoDoTurno.declaracaoDoTurno }
       : {}),
     ...(Object.keys(camposDoCard).length > 0 ? { camposColetados: camposDoCard } : {}),
+    naoEnviado: opts.contextoDoTurno?.naoEnviado ?? [],
     motivo: { codigo: motivoCodigo, texto: porQue },
     idioma: await idiomaDaOrganizacao(db, ids.tenantId, opts.log),
   });

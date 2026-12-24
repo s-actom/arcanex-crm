@@ -19,6 +19,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
+import { callerOf, isRestricted } from "@/lib/contacts/session-sees";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { publicarMemoriaDaOrg } from "@/lib/ai/memoria-da-org";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -40,6 +41,11 @@ export async function GET(req: NextRequest): Promise<Response> {
   const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
   const teto = await tetoDeEscritaDoToken(authz, "org_memory", requestId);
   if (teto) return teto;
+
+  // AI-distilled text may quote a hidden client: a restricted seller gets none of it, as the table rule says.
+  if (await isRestricted(callerOf(authz))) {
+    return ok({ document: null, versions: [], entries: [] }, { requestId });
+  }
 
   const supabase = createAdminClient();
 

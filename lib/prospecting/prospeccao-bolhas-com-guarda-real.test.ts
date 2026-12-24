@@ -100,6 +100,7 @@ vi.mock("@/lib/agent-engine/pacing/store", () => ({
   recordSend: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@/lib/agent-engine/pacing/engine", () => ({
+  tetoDoDia: () => null, // no cap here: the send is recorded as before
   janelaDeEnvioAberta: mocks.open,
   // O PORTÃO PRÓPRIO DA PROSPECÇÃO (dias + horas, 0642) chegou com a main, e o
   // worker o consulta ANTES de qualquer envio: sem estas duas chaves o dublê não

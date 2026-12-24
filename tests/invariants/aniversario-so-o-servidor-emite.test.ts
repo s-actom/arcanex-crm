@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { GOV_CONTACT_1, GOV_ORG, GOV_VIEWER, seedGov, sql } from "./gov-helpers";
+import { GOV_AGENT_A, GOV_CONTACT_1, GOV_ORG, GOV_VIEWER, seedGov, sql } from "./gov-helpers";
 import { motivoDoErro } from "./psql-transporte";
 
 /**
@@ -13,11 +13,11 @@ import { motivoDoErro } from "./psql-transporte";
  * organização com `emit_event('contact.birthday', ...)`.
  */
 
-function comoViewer(tipo: string): string {
+function comoViewer(tipo: string, quem: string = GOV_VIEWER): string {
   return `
     begin;
     set local role authenticated;
-    select set_config('request.jwt.claims', '{"sub":"${GOV_VIEWER}"}', true) is not null;
+    select set_config('request.jwt.claims', '{"sub":"${quem}"}', true) is not null;
     select 'EMITIU:' || public.emit_event('${tipo}', 'contact', '${GOV_CONTACT_1}'::uuid,
       '{}'::jsonb, '{}'::jsonb, '${GOV_ORG}'::uuid);
     rollback;`;
@@ -40,10 +40,11 @@ describe("0551 — emit_event reserva contact.birthday ao servidor", () => {
     expect(erro).toContain("reserved_message_received");
   });
 
-  it("CONTROLE: o MESMO viewer emite um tipo não reservado", () => {
+  // 9827 (S03): a viewer no longer emits anything, so the control that isolates the reservation is an agent.
+  it("CONTROLE: um agent emite um tipo não reservado", () => {
     // Sem isto, um 42501 vindo de outro lugar (membership, suporte somente
     // leitura) leria exatamente como "a reserva funcionou".
-    expect(sql(comoViewer("contact.tag_added"))).toContain("EMITIU:");
+    expect(sql(comoViewer("contact.tag_added", GOV_AGENT_A))).toContain("EMITIU:");
   });
 
   it("o cron (sem sessão) segue emitindo contact.birthday", () => {

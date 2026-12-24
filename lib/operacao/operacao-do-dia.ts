@@ -20,6 +20,7 @@
  * se apresenta inteira seria a pior mentira desta tela.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { SEM_AVISOS_DE_ADMINISTRACAO } from "@/lib/ai/inbox-destino";
 
 import { STATUS_ENCERRADOS_LISTA } from "@/lib/inbox/comando-da-conversa";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
@@ -454,6 +455,8 @@ export async function montarOperacaoDoDia(entrada: EntradaDaOperacao): Promise<O
       .eq("organization_id", orgId)
       .eq("status", "open")
       .in("kind", [...AVISOS_DE_FALHA])
+      // LGPD notices stay in the inbox, which filters them by role.
+      .or(SEM_AVISOS_DE_ADMINISTRACAO)
       .order("created_at", { ascending: false })
       .limit(TETO_POR_SECAO),
   );

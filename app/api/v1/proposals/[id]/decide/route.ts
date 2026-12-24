@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { moedaQueFicouNoNegocio } from "@/lib/propostas/valor-do-negocio";
 import { type NextRequest } from "next/server";
 import { z } from "zod";
 
@@ -12,6 +13,7 @@ import { cancelaRetornoNoCrm } from "@/lib/followup/retorno-crm";
 import { logger } from "@/lib/logger";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 const bodySchema = z.object({
@@ -27,6 +29,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   const requestId = randomUUID();
   const authz = await resolveAuthDual(req, { requestId, resource: "crm_proposals", role: "agent", scope: "mcp:write" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "crm_proposals", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const teto = await tetoDeEscritaDoToken(authz, "proposals_decidir", requestId);
   if (teto) return teto;
   const desligada = await sePropostasDesligadas(authz.organizationId, requestId);
@@ -49,7 +53,7 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     .eq("organization_id", authz.organizationId)
     .eq("id", id)
     .eq("status", "enviada")
-    .select("id, lead_id, contact_id, retorno_id")
+    .select("id, lead_id, contact_id, retorno_id, moeda")
     .maybeSingle();
   if (error) return fail("internal_error", t("Falha ao registrar a decisão."), 500, { requestId });
   if (!proposta) {
@@ -108,5 +112,10 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     requestId,
   });
 
-  return ok({ id, status: parsed.data.decisao }, { requestId });
+  const { lead_id: leadId, moeda } = proposta as { lead_id: string | null; moeda?: string | null };
+  const moedaNoNegocio = parsed.data.decisao === "aceita" && leadId && moeda
+    ? await moedaQueFicouNoNegocio(supabase, { organizationId: authz.organizationId, leadId, currency: moeda })
+    : null;
+
+  return ok({ id, status: parsed.data.decisao, ...(moedaNoNegocio ? { moeda_do_negocio: moedaNoNegocio } : {}) }, { requestId });
 }

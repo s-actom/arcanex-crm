@@ -59,6 +59,17 @@ function cadeia(resultado: () => unknown) {
   return elo;
 }
 
+function tabelaDeQuemPergunta(tabela: string) {
+  if (tabela === "user_organizations") {
+    estado.leiturasDeVinculo += 1;
+    return cadeia(() => ({ data: estado.membros, error: estado.erroDeVinculo }));
+  }
+  if (tabela === "platform_admins") {
+    return cadeia(() => ({ data: estado.platformAdmin, error: null }));
+  }
+  return cadeia(() => ({ data: null, error: null }));
+}
+
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (nome: string) => cookieStore.find((c) => c.name === nome),
@@ -77,7 +88,8 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
-    from: () => cadeia(() => ({ data: null, error: null })),
+    // Memberships and the platform row are read with the service role (9801).
+    from: (tabela: string) => tabelaDeQuemPergunta(tabela),
     rpc: async () => ({ data: null, error: null }),
   }),
 }));
@@ -96,16 +108,7 @@ vi.mock("@/lib/supabase/server", () => ({
         getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: "aal2" } }),
       },
     },
-    from: (tabela: string) => {
-      if (tabela === "user_organizations") {
-        estado.leiturasDeVinculo += 1;
-        return cadeia(() => ({ data: estado.membros, error: estado.erroDeVinculo }));
-      }
-      if (tabela === "platform_admins") {
-        return cadeia(() => ({ data: estado.platformAdmin, error: null }));
-      }
-      return cadeia(() => ({ data: null, error: null }));
-    },
+    from: (tabela: string) => tabelaDeQuemPergunta(tabela),
     rpc: async (fn: string) => {
       if (fn === "fn_user_role_in_org") return { data: estado.papel, error: null };
       // Contexto de acompanhamento e prova de MFA: nada em curso, salvo o caso

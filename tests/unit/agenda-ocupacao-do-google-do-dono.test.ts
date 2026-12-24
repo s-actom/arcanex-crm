@@ -141,6 +141,7 @@ function clienteFalso(tabelas: Record<string, Linha[]>, veConexao: boolean): Sup
       return { data: doDono.map((l) => ({ status: l.status, last_sync_at: l.last_sync_at })), error: null };
     }
     if (fn === "fn_google_coverage") return { data: false, error: null };
+    if (fn === "fn_agenda_ocupacao_escondida") return { data: [], error: null }; // 9845: nobody is hidden here
     throw new Error(`[dublê] rpc não prevista: ${fn}`);
   }
 

@@ -20,6 +20,7 @@ import { telefoneExtraCreateSchema, validateRequest } from "@/lib/schemas";
 import { createClient } from "@/lib/supabase/server";
 
 import { adicionarTelefone, ehUuid } from "./_handler";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,8 @@ export async function POST(req: NextRequest, ctx: Context): Promise<Response> {
 
   const authz = await requireRole("agent", { requestId, resource: "contacts" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "contacts", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const user = authz.user;
   const activeOrg = authz.org;
 

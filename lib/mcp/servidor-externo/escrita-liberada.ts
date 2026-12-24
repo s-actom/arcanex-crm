@@ -159,8 +159,8 @@ export function recusaDaEscritaNaoLiberada(
     motivo: RECUSA_ESCRITA_NAO_LIBERADA,
     mensagem:
       `a ferramenta "${ferramenta}" não está liberada para escrita na conexão "${conexao}" desta ` +
-      "empresa. Não repita a chamada: conclua pela conversa o que não depende dela e diga ao " +
-      "cliente que a equipe termina esta ação.",
+      "empresa. Não repita a chamada: conclua pela conversa o que não depende dela e pergunte ao " +
+      "cliente se ele quer que alguém da equipe termine esta ação.",
   };
 }
 

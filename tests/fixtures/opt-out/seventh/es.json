@@ -1,0 +1,63 @@
+{
+  "clear": [
+    "Ya no quiero recibir más publicidad de ustedes",
+    "¿Podrían por favor quitar mi número?",
+    "Paren con esto, no quiero más mensajes",
+    "Sáquenme ya de esa lista de publicidad",
+    "No me inscribí para recibir esto, quiten mi número",
+    "¡Hola! No quiero recibir más avisos por aquí",
+    "No me manden más mensajes, por favor, ya lo pedí",
+    "Quiero parar de recibir estas ofertas",
+    "Cancelen mi suscripción a los mensajes",
+    "No me escriban más a este número",
+    "estoy harta de estos mensajes paren",
+    "No quiero volver a saber de ustedes",
+    "Bórrenme de su lista",
+    "Buenas noches, por favor no me envíen más mensajes",
+    "No me envien nada",
+    "Ya basta de estos mensajes",
+    "Háganme el favor de parar",
+    "Tienen que dejar de mandarme mensajes",
+    "Saquen mi número de ahí",
+    "No quiero volver a ser contactado",
+    "Estos mensajes me molestan, paren",
+    "No tengo ningún interés en sus mensajes",
+    "Cancelar suscripción",
+    "No quiero más notificaciones de estas en mi teléfono"
+  ],
+  "limits": [
+    "Solo no me escriban los domingos",
+    "Mi hija no quiere recibir más mensajes de ustedes",
+    "¿Qué hago para dejar de recibir esto?",
+    "Soy la esposa, él pidió que paren con los mensajes",
+    "Si respondo BAJA, ¿dejan de llegar?",
+    "Avisos de entrega está bien, publicidad no quiero",
+    "Mi colega ya no trabaja aquí, no le manden nada más"
+  ],
+  "ordinary": [
+    "Buenos días, ¿queda lugar para hoy?",
+    "¿Cuánto cuesta el plan mensual?",
+    "Manda una foto del producto",
+    "Hecho, puede agendar",
+    "¿Qué garantía tiene?",
+    "¿Aceptan seguro?",
+    "Llego en diez minutos",
+    "Gracias por la ayuda"
+  ],
+  "near": [
+    "No quiero ese modelo, quiero el otro",
+    "Puede cancelar el segundo artículo",
+    "Sin hielo la bebida, por favor",
+    "No llegó ningún mensaje acá",
+    "Para mí está perfecto",
+    "No voy a querer envío, yo lo busco",
+    "Salí de la ducha recién, ya respondo",
+    "Nadie me avisó que cambió el horario",
+    "Borre el último pedido, me equivoqué",
+    "Quiero dejar de fumar, ¿tienen tratamiento?",
+    "La lista que mandó no abre",
+    "No quiero molestar, pero ¿ya hay respuesta?",
+    "Mi contacto en el hospital es Ana",
+    "Quite las cuotas, pago todo junto"
+  ]
+}

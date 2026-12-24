@@ -101,8 +101,14 @@ is the supported fresh-install artifact.
 | `agent.sh` | Host-side update/heartbeat agent used by the update screen |
 | `change-email.sh` | Change the owner's login e-mail |
 | `reset-mfa.sh` | Reset MFA for the owner account |
+| `reset-password.sh` | Set a new password and end the open sessions |
 | `start.sh` | Interactive pre-install guidance |
 | `uninstall-docker.sh` | Remove only this Compose project's containers, volumes and networks |
+
+When someone loses their authenticator, run `reset-mfa.sh`; do not delete the factor in the
+Supabase dashboard. The dashboard removes the factor only: password-only sessions stay alive,
+start reading and writing everything, and keep renewing. The script also ends the sessions and the
+access already issued.
 
 Updates require a published image for the target architecture. The update path
 backs up the database before touching it, checks that policy/isolation objects
@@ -115,6 +121,22 @@ the post-check fails.
 Backups are kept per destination by count (`BACKUP_KEEP`, default 14). The
 update script prunes old images but never removes volumes or unrelated Docker
 resources. Run `df -h` before an update on a small disk.
+
+## Scheduled backup
+
+`install.sh` puts a nightly `scheduled-backup.sh` line in the host crontab, and an
+installation that only updates gets it from the update agent. A failed or missing
+copy is shown to the installation owner in the app (sidebar footer and the update
+screen) and by `healthcheck.sh`.
+
+```bash
+bash selfhost-kit/scheduled-backup.sh            # run now, as the schedule does
+bash selfhost-kit/scheduled-backup.sh --weekly   # Sundays (lighter on a paid egress quota)
+bash selfhost-kit/scheduled-backup.sh --off      # turn the schedule off (--daily turns it back on)
+```
+
+A `backup.sh` line you added to the crontab yourself is left as it is, and no
+second one is added.
 
 ## Security notes
 
@@ -162,3 +184,106 @@ pass that file to PostgreSQL and to the Supabase clients; without it, the
 database probe fails with a certificate-verification error instead of a
 password error. Keep the CA outside the checkout and make it readable by the
 operator only.
+
+## Reverse proxy on a single server
+
+`install-single-server.sh` does not detect the host proxy. It writes
+`REVERSE_PROXY=caddy` to `.env` unless the variable is already in the environment, so
+the kit's Caddy would compete with a hosting panel's Traefik for ports 80 and 443.
+Declare it on the command line; editing `.env` is not enough, because the script rewrites it:
+
+- `REVERSE_PROXY=traefik`: the hosting panel's Traefik publishes the site;
+- `TRAEFIK_NETWORK=<proxy network>`: the Docker network where Traefik reaches the database
+  APIs (Coolify, Dokploy). Leave it out when Traefik runs with `--network host`.
+
+`REVERSE_PROXY=cloudflared` is refused here: the Supabase APIs depend on Caddy, and the
+tunnel only works with a hosted Supabase project.
+
+## Restoring a backup
+
+`restore.sh` only restores into an **empty** database. The app, the worker, the scheduler,
+the voice agent (when it was running) and the database API stay stopped while it runs. After
+loading the data it re-applies `baseline.sql`, checks the database access rules and starts the
+system only when they match.
+
+**Into another Supabase project.** Point `.env` at the new, empty project before running
+`restore.sh`. Four lines change: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
+`SUPABASE_SERVICE_ROLE_KEY` and `SUPABASE_DB_URL`. If `SUPABASE_DB_ADMIN_URL` or
+`SUPABASE_SERVER_URL` is filled in, it has to lead to the new project as well. Keep every other
+line, above all `AI_CRED_AES_KEY` and `INTERNAL_SECRET`.
+
+**Back into the same project**, when only the CRM's tables were lost. The accounts that are
+still there stay as they are now: password, second factor and ways to sign in. The ones deleted
+after the copy come back as they were in it, and the screen names them. When a new account has the
+e-mail of one in the copy, nothing is loaded until you delete the new one. Nothing else of
+the login service comes from the copy: a session that was ended since, or a link that was used,
+does not work again. Whoever you removed on
+purpose after the copy has to be removed again. `backup.sh` makes no copy of a database without the
+CRM's tables, and deletes none of the older ones.
+
+**Restore only files you trust.** A backup is SQL that runs with database-owner power.
+`restore.sh` loads it in psql's restricted mode, which refuses psql commands (`\!`, `\i`,
+`\copy`), but the SQL itself still runs. At the end it lists the policies and the anonymous or
+signed-in permissions that the product does not declare: check that each one is yours.
+
+A backup closes the door on itself: its first statements remove `USAGE` on the `public`
+schema, and the source's `GRANT`/`REVOKE` lines come back at the very end, so a load that
+stops halfway stays closed. `restore.sh` runs that fence on its own first and loads nothing
+if anonymous or signed-in users can still use the schema. A file that does not reach its
+end mark is refused (for a backup without that mark, the final line pg_dump writes is
+required instead). `baseline.sql` is re-applied in every case, without its own `GRANT USAGE`
+to anonymous and signed-in users; the schema opens only after the access checks pass.
+
+A copy that `update.sh` takes while the access is closed is marked, and restoring it does not
+open anything by itself: run `update.sh --force` to finish.
+
+Backups and restores exclude each other (same lock as between two backups): a
+scheduled copy waits for a running restore, `backup.sh` exits non-zero if it cannot copy,
+and a restore waits for a running copy
+(`RESTORE_ESPERA_BACKUP` seconds, default 600) or stops before touching anything. After a
+restore that did not finish, `backup.sh` refuses to copy and nothing old is pruned until
+`update.sh --force` completes it.
+
+The WhatsApp sessions and the attachments come back after the database and before the system is
+turned on. If the restore stops there, repeat the same command (or run `update.sh`): it does only
+what is missing. If one of those files is lost for good, `ARCANEX_SEM_ARQUIVOS=1 bash
+selfhost-kit/update.sh` finishes without it. When the copy has WhatsApp sessions, WAHA is off during
+the whole restore, together with the CRM: what arrives waits in WhatsApp. If a number asks for the
+QR code again, read it in Channels.
+
+**What a copy does not carry.** `.env`: keep it outside the server, because `AI_CRED_AES_KEY` and
+`INTERNAL_SECRET` exist only there. Without them, on another server, these have to be filled in again
+in the CRM: the AI keys, the external database, MCP and telephony passwords, the Resend account, the
+installation's `RESEND_API_KEY` and `SMTP_PASS`, and the recovery codes of two-step verification.
+Or copy those two keys from the old `.env`. `restore.sh` checks this at the end and says what to do;
+the recovery codes cannot be checked, so it always mentions them.
+With a hosted Supabase project, the attachments: they stay in that project's Storage.
+
+**Encryption keys.** The keys that open the CPFs and the tokens of channels and shops travel in the
+database copy (`private.app_secrets`). The key in the database always stays: `install.sh` and
+`update.sh` make `.env` follow it and keep the one `.env` had as `<NAME>_ANTES_<date>`. If an older
+version of the kit replaced the right key, write that key in `.env` and run
+`ARCANEX_CHAVE_DO_ENV=1 bash selfhost-kit/update.sh --force`: it goes into the database, and the
+one that was there is kept in the same table under another name. The update says whether it replaced
+the key, and that name.
+
+**Backups taken before this** carry no permissions. `restore.sh` detects them, closes the
+door with `_fecho-do-restauro-antigo.sql` and, after the baseline, removes anonymous and
+signed-in access from the tables, views, sequences and functions in `public` that the product does
+not declare. The screen names each one: grant again only what it needs, and turn row level
+security on first, because without it a table opens every row to anybody signed in. Always prefer
+`restore.sh`. If you must load an old backup by hand, run these from the project folder, in this
+order, against an empty database:
+
+```bash
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f selfhost-kit/_fecho-do-restauro-antigo.sql   # mandatory, BEFORE the data
+gunzip -c backups/db-<date>.sql.gz | psql "$DB_URL"
+# mandatory: the baseline WITHOUT the two lines that would open the schema early
+grep -vE '^GRANT USAGE ON SCHEMA "public" TO "(anon|authenticated)";' supabase/baseline.sql | psql "$DB_URL"
+# must return no rows:
+psql "$DB_URL" -tAc "select oid::regprocedure from pg_proc where pronamespace = 'public'::regnamespace and prosecdef and has_function_privilege('anon', oid, 'execute')"
+# only when the query above returned nothing, open the schema:
+psql "$DB_URL" -c 'grant usage on schema public to public, anon, authenticated'
+```
+
+By hand, objects you created yourself in `public` stay open to signed-in users: review them.

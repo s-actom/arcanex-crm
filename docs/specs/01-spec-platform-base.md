@@ -122,7 +122,7 @@ create trigger trg_organizations_touch
 
 comment on table public.organizations is 'Tenants do Arcanex CRM. Cada linha = 1 e-commerce cliente.';
 comment on column public.organizations.cnpj is 'CNPJ formatado XX.XXX.XXX/XXXX-XX. Único por tenant ativo.';
-comment on column public.organizations.status is 'active=operando | suspended=pausado por admin | redacted=LGPD store/redact aplicado | archived=cancelado.';
+comment on column public.organizations.status is 'active=operando | suspended=pausado por admin | redacted=legado: o store/redact da Nuvemshop gravava isto até o doc 564; hoje ele não muda o status | archived=cancelado.';
 ```
 
 ### 2.2 `user_organizations` (junção user × org × role)
@@ -674,7 +674,7 @@ Supabase emite JWT default; estendemos com custom claims via Auth Hook (`auth.us
   "aud": "authenticated",
   "exp": 1745846400,
   "iat": 1745842800,
-  "email": "operador@github.com/s-actom/arcanex-crm",
+  "email": "operador@example.com",
   "role": "authenticated",
   "aal": "aal2",
   "amr": [{"method":"password","timestamp":1745842800},{"method":"totp","timestamp":1745842810}],
@@ -866,7 +866,7 @@ create unique index idx_recovery_unique on public.user_recovery_codes(user_id, c
 - `org.suspended`
 - `org.reactivated`
 - `org.archived`
-- `org.redacted` *(L-01 cascade store/redact)*
+- `org.redacted` *(legado: o store/redact não redige mais a organização, doc 564)*
 - `member.invited`
 - `member.accepted`
 - `member.role_changed`

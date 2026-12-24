@@ -46,6 +46,7 @@ vi.mock("@/lib/messaging/open-shared-contact-conversation", () => ({
   openSharedContactConversation: mocks.openShared,
 }));
 vi.mock("@/lib/messaging/ritmo-do-envio-por-token", () => ({
+  devolverEnvioPorToken: vi.fn(async () => {}),
   depsDoRitmo: vi.fn(async () => ({})),
   segurarEnvioPorToken: mocks.segurarRitmo,
   registrarEnvioPorToken: mocks.registrarRitmo,
@@ -53,8 +54,10 @@ vi.mock("@/lib/messaging/ritmo-do-envio-por-token", () => ({
 vi.mock("@/lib/inbox/assumir-conversa-apos-envio", () => ({
   assumirConversaAposEnvio: mocks.assumir,
 }));
+// The receipts are server-only: the helper reaches the same fake with the service client.
+const doServico = vi.hoisted(() => ({ db: {} as unknown }));
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: vi.fn(() => ({})),
+  createAdminClient: vi.fn(() => doServico.db),
 }));
 vi.mock("./_handler", () => ({
   sendMessageHandler: mocks.sendHandler,
@@ -67,6 +70,7 @@ import { bancoFalso } from "@/tests/helpers/banco-falso-do-status";
 import { POST } from "./route";
 
 function armarToken(scopes: string[], db: unknown = {}) {
+  doServico.db = db;
   mocks.authDual.mockResolvedValue({
     ok: true,
     organizationId: ORG_TOKEN,
@@ -260,17 +264,15 @@ describe("POST /api/v1/messages — envio institucional (PR 02)", () => {
     const res = await POST(requisicao({ conversation_id: CONV, body: "Oi legado" }, KEY_2));
     expect(res.status).toBe(201);
 
+    // Omitting dispatch_mode must not change the body's digest. Since 9850 the digest also carries who asked
+    // (TOKEN_ID), so a receipt written before the update answers 409 instead of replaying to anyone.
     const hashEsperado = hashDaColuna(
-      hashDoCorpo({
-        body: "Oi legado",
-        conversation_id: CONV,
-        type: "text",
-      }),
+      hashDoCorpo({ autor: TOKEN_ID, corpo: { body: "Oi legado", conversation_id: CONV, type: "text" } }),
     );
     const hashCanonicoOrdenado =
       "\\x" +
       createHash("sha256")
-        .update(JSON.stringify({ body: "Oi legado", conversation_id: CONV, type: "text" }))
+        .update(JSON.stringify({ autor: TOKEN_ID, corpo: { body: "Oi legado", conversation_id: CONV, type: "text" } }))
         .digest("hex");
     const linha = [...idem.values()][0]!;
     expect(linha.request_hash).toBe(hashEsperado);

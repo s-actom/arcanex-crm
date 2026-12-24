@@ -98,12 +98,12 @@ describe("o valor do negócio é lido na moeda da organização (#3331)", () => 
     const usuario = userEvent.setup();
     renderForm(<LeadFieldsForm lead={negocio("USD")} pipelineId={FUNIL} />);
 
-    const campo = screen.getByLabelText(/^Valor \(/);
+    const campo = screen.getByLabelText(/^Valor previsto \(/);
     await usuario.clear(campo);
     await usuario.type(campo, "1,300");
 
-    // O eco é a metade visível: `= $1,300.00`, e não `= $1.30`.
-    expect(await screen.findByText(/= \$1,300\.00/)).toBeTruthy();
+    // O eco é a metade visível: `= US$1,300.00`, e não `= US$1.30`.
+    expect(await screen.findByText(/= US\$1,300\.00/)).toBeTruthy();
 
     await usuario.click(screen.getByRole("button", { name: /Salvar/ }));
 
@@ -120,8 +120,8 @@ describe("o valor do negócio é lido na moeda da organização (#3331)", () => 
     const usuario = userEvent.setup();
     renderForm(<LeadFieldsForm lead={negocio(null)} pipelineId={FUNIL} />);
 
-    expect(screen.getByText(/Valor \(\$\)/)).toBeTruthy();
-    const campo = screen.getByLabelText(/^Valor \(/);
+    expect(screen.getByText(/Valor previsto \(US\$\)/)).toBeTruthy();
+    const campo = screen.getByLabelText(/^Valor previsto \(/);
     await usuario.clear(campo);
     await usuario.type(campo, "1,300");
     await usuario.click(screen.getByRole("button", { name: /Salvar/ }));
@@ -130,16 +130,30 @@ describe("o valor do negócio é lido na moeda da organização (#3331)", () => 
     expect(valorGravado()).toBe(130000);
   });
 
-  it("e em real nada muda: `1,300` continua um e trinta (a vírgula é o decimal)", async () => {
+  it("em real `1,300` é recusado com mensagem e não grava: dinheiro não tem três decimais", async () => {
+    orgAtiva.atual = { currency: "BRL", country: null, orgId: "org-1" };
+    const usuario = userEvent.setup();
+    renderForm(<LeadFieldsForm lead={negocio("BRL")} pipelineId={FUNIL} />);
+
+    const campo = screen.getByLabelText(/^Valor previsto \(/);
+    await usuario.clear(campo);
+    await usuario.type(campo, "1,300");
+
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Não deu para ler este valor/);
+    await usuario.click(screen.getByRole("button", { name: /Salvar/ }));
+    expect(editar.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("e em real a vírgula continua a ser o decimal: `1,30` é um e trinta", async () => {
     // A outra metade do acordo: o conserto não pode mexer na regra do pt-BR,
     // que é a de quem já usa o produto.
     orgAtiva.atual = { currency: "BRL", country: null, orgId: "org-1" };
     const usuario = userEvent.setup();
     renderForm(<LeadFieldsForm lead={negocio("BRL")} pipelineId={FUNIL} />);
 
-    const campo = screen.getByLabelText(/^Valor \(/);
+    const campo = screen.getByLabelText(/^Valor previsto \(/);
     await usuario.clear(campo);
-    await usuario.type(campo, "1,300");
+    await usuario.type(campo, "1,30");
 
     expect(await screen.findByText(/= R\$\s?1,30/)).toBeTruthy();
 

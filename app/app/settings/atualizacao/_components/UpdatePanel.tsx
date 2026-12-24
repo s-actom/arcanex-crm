@@ -10,8 +10,11 @@ import { markdownParaTextoSimples } from "@/lib/system/changelog";
 import { ehVersaoPublicada, textoDaRodadaDoBanco } from "@/lib/system/update-run";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { PedidoDeEstrela } from "@/components/branding/PedidoDeEstrela";
 import { useT } from "@/hooks/i18n/useT";
 import { irAoDesafioDeMfa } from "@/lib/auth/ir-ao-desafio-de-mfa";
+
+import { AgendamentoMarcado, FormularioDeAgendamento } from "./AgendamentoDaAtualizacao";
 
 // Sem `cd <pasta>`: o instalador não fixa o nome da pasta do clone
 // (REPO_DIR é configurável, default "arcanex-crm" minúsculo) — quem tem
@@ -111,7 +114,11 @@ const PASSOS = [
   { chave: "app", texto: "Reiniciando o sistema" },
 ] as const;
 
-export function UpdatePanel() {
+/**
+ * `enderecoDaEstrela` só chega preenchido quando a página decidiu que o pedido
+ * de estrela pode aparecer (`enderecoDaEstrelaPara`, em `lib/branding/saida.ts`).
+ */
+export function UpdatePanel({ enderecoDaEstrela = null }: { enderecoDaEstrela?: string | null } = {}) {
   const t = useT();
   // Só faz poll rápido (5s) enquanto houver atualização em andamento (run despachado);
   // parado, usa o intervalo relaxado de 5 min do hook (#2235).
@@ -758,6 +765,12 @@ export function UpdatePanel() {
         <p className="text-sm text-muted-foreground">
           {t("É a mais recente. Não há nada a fazer.")}
         </p>
+        {/* É aqui que o painel cai depois de uma atualização concluída. */}
+        {enderecoDaEstrela ? (
+          <div className="mt-4">
+            <PedidoDeEstrela endereco={enderecoDaEstrela} />
+          </div>
+        ) : null}
       </Layout>
     );
   }
@@ -868,6 +881,17 @@ export function UpdatePanel() {
           erro={erro}
         />
       </div>
+
+      {/* Agendar é a OUTRA saída da mesma decisão: o horário que o dono escolhe,
+          com todos os usuários avisados. Só aparece com atualização disponível e
+          nada agendado — com agendamento, o cartão dele (no topo da tela, em
+          `Layout`) é quem manda trocar ou cancelar. */}
+      {data.update_available && !data.schedule ? (
+        <div className="mb-6 border-t pt-4">
+          <h2 className="mb-3 text-sm font-medium">{t("Agendar atualização")}</h2>
+          <FormularioDeAgendamento />
+        </div>
+      ) : null}
 
       {data.notes?.sections.length ? (
         <div className="mb-6">
@@ -1193,6 +1217,25 @@ function AvisoDeSmtp() {
   );
 }
 
+/** Same reach as the SMTP warning: every state of this screen. */
+function BackupWarning({ alert }: { alert: "failed" | "stale" }) {
+  const t = useT();
+  return (
+    <div role="alert" className="rounded-md border border-warning/35 bg-warning-bg p-4 text-sm text-warning-fg">
+      <p className="font-semibold">
+        {alert === "failed"
+          ? t("A última cópia agendada dos dados falhou.")
+          : t("Não há cópia recente dos seus dados.")}
+      </p>
+      <p className="mt-1">
+        {alert === "failed"
+          ? t("No servidor, rode bash selfhost-kit/backup.sh para ver o motivo.")
+          : t("No servidor, rode bash selfhost-kit/healthcheck.sh para ver o motivo.")}
+      </p>
+    </div>
+  );
+}
+
 /**
  * `semSmtp` atravessa TODOS os estados desta tela — inclusive a espera e o
  * reinício. O aviso é da instalação, não do estado da atualização: quem abriu
@@ -1209,6 +1252,11 @@ function Layout({
   semSmtp?: boolean;
 }) {
   const t = useT();
+  // O agendamento vale em QUALQUER estado da tela (falha, instalação
+  // personalizada, servidor sem resposta): o dono precisa poder ver e cancelar o
+  // que marcou mesmo quando a atualização não pode correr agora.
+  const { data } = useSystemVersion();
+  const agendamento = data?.schedule?.status === "scheduled" ? data.schedule : null;
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6 p-6">
       <header>
@@ -1218,6 +1266,8 @@ function Layout({
       </header>
       <InstalledVersion />
       {semSmtp ? <AvisoDeSmtp /> : null}
+      {data?.backup_alert ? <BackupWarning alert={data.backup_alert} /> : null}
+      {agendamento ? <AgendamentoMarcado agendamento={agendamento} /> : null}
       <Card className="p-6">{children}</Card>
     </div>
   );

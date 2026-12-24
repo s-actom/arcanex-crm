@@ -36,6 +36,7 @@ import { carregaEtapasCitadas, nomesDasEtapas } from "@/lib/followup/etapas-cita
 import { leituraDoPlano, type TimingPlan } from "@/lib/followup/plano-de-tempo";
 import { flowGraphSchema } from "@/lib/followup/graph-schema";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -133,6 +134,8 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     tokenRole: "admin",
   });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "followup_enrollments", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const teto = await tetoDeEscritaDoToken(authz, "followup_enrollments", requestId);
   if (teto) return teto;
   const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);

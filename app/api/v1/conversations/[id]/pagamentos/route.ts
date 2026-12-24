@@ -24,6 +24,7 @@
  * `conversations_select` que aplica o escopo de visibilidade do atendimento, e
  * conversa que quem pede não enxerga responde 404, igual a id de outra empresa.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -42,6 +43,7 @@ import { registrarRecebimento } from "@/lib/pagamentos/registrar";
 import { PROVEDORES_DE_RECEBIMENTO, VALOR_MAXIMO_CENTS } from "@/lib/pagamentos/vocabulario";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -69,6 +71,8 @@ export async function POST(req: NextRequest, ctx: Contexto) {
 
   const authz = await requireRole("agent", { requestId, resource: "pagamento_recebimentos" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "conversations", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
 
   // Depois da autorização: quem não pode registrar recebe a recusa do papel,
@@ -79,7 +83,7 @@ export async function POST(req: NextRequest, ctx: Contexto) {
 
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "link_de_pagamento"))) {
-    return fail("not_found", "Not found", 404, { requestId });
+    return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }));
   }
 
   const corpo = corpoSchema.safeParse(await req.json().catch(() => ({})));

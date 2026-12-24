@@ -2,6 +2,7 @@
 import { Droppable } from "@hello-pangea/dnd";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { cn } from "@/lib/utils";
 import type { Lead } from "@/lib/types/leads";
 import type { Stage } from "@/lib/kanban/types";
@@ -87,6 +88,8 @@ export function StageColumn({
   corNaColuna = false,
 }: StageColumnProps) {
   const t = useT();
+  const idioma = useIdioma();
+  const naMoeda = (cents: number, moeda: string) => formatValorDoNegocio(cents, moeda, { idioma });
   // O TOTAL É POR MOEDA (#1531). Antes ele somava todos os `value_cents` e
   // escrevia o resultado na moeda do primeiro negócio: R$ 5.000 e 5.000 € saíam
   // "R$ 10.000,00", um valor que não existe. Agora cada moeda tem o seu total,
@@ -295,11 +298,11 @@ export function StageColumn({
                 corNaColuna && stage.color ? "text-text" : "text-text-muted",
               )}
             >
-              {formatSomaPorMoeda(totais, formatValorDoNegocio, { primeira })}
+              {formatSomaPorMoeda(totais, naMoeda, { primeira, idioma })}
               {ponderados !== null && (
                 <span className="ml-2">
                   · {t("ponderado")}{" "}
-                  {formatSomaPorMoeda(ponderados, formatValorDoNegocio, { primeira })}
+                  {formatSomaPorMoeda(ponderados, naMoeda, { primeira, idioma })}
                 </span>
               )}
             </div>

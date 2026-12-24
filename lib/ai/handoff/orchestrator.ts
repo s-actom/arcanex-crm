@@ -18,7 +18,6 @@ import { assertServiceBoundarySupabase } from "@/lib/atendimento/origem";
  *        pipeline dele, se o tenant tiver criado essa etapa (opt-in — ver
  *        `lib/leads/handoff-stage-move.ts`). Pipeline sem essa etapa: no-op.
  *   3. emit_event('ai.handoff_triggered') no event_log
- *   4. Realtime broadcast no channel 'org:<org>:queue' (event 'handoff_pending')
  *   5. api_audit_log action='ai.handoff_triggered'
  *   5.5. passagens_de_atendimento INSERT — a linha de fato da passagem, montada
  *        pela MESMA função pura do outro motor (lib/escalacao/briefing-da-passagem)
@@ -423,25 +422,6 @@ export async function triggerHandoff(
       });
     }
 
-    // Step 4 — Realtime broadcast so the agent UI lights up immediately.
-    try {
-      const channel = admin.channel(`org:${input.organizationId}:queue`);
-      await channel.send({
-        type: "broadcast",
-        event: "handoff_pending",
-        payload: {
-          conversation_id: input.conversationId,
-          reason: input.reason,
-        },
-      });
-      await admin.removeChannel(channel);
-    } catch (err) {
-      logger.warn("[handoff-orchestrator] realtime broadcast failed", {
-        conversation_id: input.conversationId,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-
     // Step 5 — audit log (fire-and-forget; never blocks).
     const { error: auditErr } = await admin.from("api_audit_log").insert({
       action: "ai.handoff_triggered",
@@ -547,6 +527,10 @@ export async function triggerHandoff(
           {
             motivoCodigo: motivoDaPassagem(input.reason),
             aviso: desfechoDaPassagem(aviso),
+            // O `porque` técnico não entra na coluna (ela é traduzida pela
+            // tela), mas é o que a Central usa AGORA para explicar o corte de
+            // 24 h sem gravar um motivo que não existe no CHECK do banco.
+            porque: aviso.avisado ? null : aviso.porque,
             percebidoPeloJev,
           },
           (texto) => traduzir(texto, idiomaDaOrg),

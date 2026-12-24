@@ -76,6 +76,8 @@ describe("'Enviar teste' do aviso de agendamento manda também para o grupo (iss
     expect(r.grupo).toEqual({ enviado: true });
     expect(enviados).toEqual(["5531998966398@c.us", GRUPO]);
     expect(deps.pacing.registraEnvio).toHaveBeenCalledTimes(2);
+    // A person pressed send: neither send counts in the daily cap.
+    for (const chamada of vi.mocked(deps.pacing.registraEnvio).mock.calls) expect(chamada[3]).toEqual({ resposta: true });
     // O endereço do grupo não volta na resposta.
     expect(JSON.stringify(r)).not.toContain("120363");
   });

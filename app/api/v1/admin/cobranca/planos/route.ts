@@ -9,6 +9,7 @@
  * `lib/api/idempotency.ts` é por organização, e um clique duplo aqui gera um
  * plano a mais, que se arquiva.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { type NextRequest } from "next/server";
 import { randomUUID } from "node:crypto";
 
@@ -39,7 +40,7 @@ export async function POST(req: NextRequest) {
   }
 
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "cobranca"))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await moduloLigado(admin, "cobranca"))) return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }));
 
   const corpo = novoPlanoSchema.safeParse(await req.json().catch(() => null));
   if (!corpo.success) {

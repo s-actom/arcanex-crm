@@ -58,8 +58,7 @@ step "Trocando o e-mail de login"
 # também trazem corpo útil, e "sucesso" com HTTP != 2xx é exatamente o modo de
 # falha que este script não pode ter (o dono sairia daqui achando que trocou).
 http="$(curl -sS -o "$resposta" -w '%{http_code}' -X PUT "$(url_admin_user "$uid")" \
-  -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" \
-  -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}" \
+  -H @<(printf '%s\n' "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}") \
   -H "Content-Type: application/json" \
   --data "$corpo")" || die "Falha de rede ao falar com o Supabase. Nada foi alterado."
 

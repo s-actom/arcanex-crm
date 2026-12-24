@@ -35,7 +35,12 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("@/lib/channels/health", () => ({ listarConexoesCaidas: vi.fn(async () => []) }));
-vi.mock("@/lib/instalacao/modulos", () => ({ modulosLigados: async () => [] }));
+vi.mock("@/lib/instalacao/modulos", () => ({
+  modulosLigados: async () => [],
+  moduloLigadoComMemo: async () => false,
+  moduloLigadoComMemoPositivo: async () => false,
+  estadoDoModuloComMemoPositivo: async () => "desligado",
+}));
 vi.mock("@/lib/auth/vinculo-revogado", () => ({ acessoFoiRevogado: async () => false }));
 vi.mock("@/lib/branding/instalacao", () => ({ marcaDaInstalacao: async () => ({}) }));
 vi.mock("@/lib/branding/organizacao", () => ({
@@ -106,6 +111,12 @@ describe("a casca do /app dispara juntas as leituras independentes", () => {
     const pedidos: string[] = [];
     const { aberto, soltar } = portao();
     const rpc = vi.fn(async () => ({ data: null, error: null }));
+    // Permissions are read with the service role (9801).
+    vi.mocked(createAdminClient).mockReturnValue(
+      clienteFalso({ pedidos, seguradas: ["platform_admins", "user_organizations"], aberto }) as unknown as ReturnType<
+        typeof createAdminClient
+      >,
+    );
     vi.mocked(createClient).mockResolvedValue({
       ...clienteFalso({ pedidos, seguradas: ["platform_admins", "user_organizations"], aberto }),
       rpc,

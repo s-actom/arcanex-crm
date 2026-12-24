@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 import { detectHumanHandoffRequest } from "@/lib/agent-engine/agent/human-handoff";
+import { costCents } from "@/lib/agent-engine/edge/llm/pricing";
 import { lerConfigDoJev } from "@/lib/ai/decisao/config";
 import { TAREFA_DO_PEDIDO_PARA_PARAR } from "@/lib/ai/decisao/tarefas";
 import { POLITICAS_DE_AVISO } from "@/lib/ai/inbox-destino";
@@ -58,7 +59,7 @@ const idsPerguntados = (texto: string, config = LIGADO) =>
 
 describe("a cascata: o Jev só é perguntado onde a regra de hoje disse não", () => {
   it("a frase natural que a regra não pega: as duas perguntas saem", () => {
-    const frase = "quero falar com alguém de verdade aí, não com robô";
+    const frase = "essa conversa com máquina não tá dando certo pra mim";
     // Controle: a regra de hoje, de fato, não pega nenhum dos dois.
     expect(regraDeHoje(frase)).toEqual({ humano: false, opt_out: false });
     expect(idsPerguntados(frase)).toEqual(["humano", "opt_out"]);
@@ -68,7 +69,7 @@ describe("a cascata: o Jev só é perguntado onde a regra de hoje disse não", (
     // Inequívoca (bloqueia na entrada) e provável (cala o agente e passa a
     // conversa a uma pessoa): nas duas, perguntar pelo pedido de pessoa contaria
     // um pedido que o produto já atendeu.
-    for (const frase of ["PARAR", "me deixa em paz", "Para com isso, chama o dono"]) {
+    for (const frase of ["PARAR", "me deixa em paz", "Para com isso, o dono tem que ver isso"]) {
       expect(regraDeHoje(frase).opt_out, frase).toBe(true);
       expect(detectHumanHandoffRequest(frase), `${frase}: a regra de pessoa sozinha não pega`).toBe(false);
       expect(idsPerguntados(frase), frase).toEqual([]);
@@ -99,8 +100,8 @@ describe("a cascata: o Jev só é perguntado onde a regra de hoje disse não", (
   });
 
   it("as palavras de passagem de quem pode atender contam em qualquer mensagem da rajada", () => {
-    expect(regraDoWorker(["chama o gerente", "rápido"], [])).toEqual({ humano: false, opt_out: false });
-    expect(regraDoWorker(["chama o gerente", "rápido"], ["gerente"])).toEqual({ humano: true, opt_out: false });
+    expect(regraDoWorker(["o gerente tem que ver isso", "rápido"], [])).toEqual({ humano: false, opt_out: false });
+    expect(regraDoWorker(["o gerente tem que ver isso", "rápido"], ["gerente"])).toEqual({ humano: true, opt_out: false });
   });
 
   it("tarefa pausada não pergunta; o Jev desligado não pergunta nada", () => {
@@ -200,12 +201,15 @@ function adminFalso(recusar: Record<string, { code: string; message: string }> =
   return { admin: admin as unknown as Parameters<typeof observarPedidos>[0], inseridas, operacoes, avisos };
 }
 
-function respostaComNoul(noul: Record<string, number>): Response {
+function respostaComNoul(
+  noul: Record<string, number>,
+  over: { modelo?: string; entrada?: number; saida?: number } = {},
+): Response {
   return new Response(
     JSON.stringify({
-      model: "jev-1.13.0",
+      model: over.modelo ?? "jev-1.13.0",
       answers: Object.fromEntries(Object.entries(noul).map(([id, v]) => [id, { type: "noul", noul: v }])),
-      usage: { input_tokens: 420, output_tokens: 2 },
+      usage: { input_tokens: over.entrada ?? 420, output_tokens: over.saida ?? 2 },
     }),
     { status: 200, headers: { "content-type": "application/json" } },
   );
@@ -289,6 +293,34 @@ describe("observarPedidos", () => {
       }),
     ]);
     expect(typeof inseridas.llm_calls![0]!.cost_cents).toBe("number");
+  });
+
+  /**
+   * #5239 (letra b): o decisor pode ser outro modelo (`./modelo`), e se ele for
+   * o Haiku 5.5 a chamada acima de 100 mil tokens de entrada custa 5× — o mesmo
+   * degrau que o runtime nativo já aplicava. Antes, a linha de `llm_calls` saía
+   * 5× abaixo da fatura justamente nesta rota.
+   */
+  it("o custo gravado aplica o degrau do Haiku 5.5 — no limite, o valor de antes; acima, 5×", async () => {
+    for (const [tokens, fator] of [
+      [100_000, 1],
+      [100_001, 5],
+    ] as const) {
+      const { admin, inseridas } = adminFalso();
+      const fetchImpl = vi
+        .fn()
+        .mockResolvedValue(
+          respostaComNoul({ humano: 0.95 }, { modelo: "claude-haiku-5-5", entrada: tokens, saida: 1_000 }),
+        );
+      await observarPedidos(admin, entrada(), deps(fetchImpl));
+      const base = costCents("claude-haiku-5-5", {
+        inputTokens: tokens,
+        outputTokens: 1_000,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      })!;
+      expect(inseridas.llm_calls![0]!.cost_cents as number).toBeCloseTo(base * fator, 10);
+    }
   });
 
   it("a regra pegou uma: só a outra vai na chamada, e só ela é gravada", async () => {

@@ -51,13 +51,16 @@
  * imobiliária e um infoprodutor montam funis diferentes, e nenhum nome de funil
  * aparece neste arquivo.
  */
+import { onlyWorkingDeals, postSaleStageIds } from "@/lib/leads/working-deals";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { marcaDaOrigem, origemDeCampanhaDaConversa } from "@/lib/campanhas/origem-do-lead";
 import { entradaDoInboxDeclarada } from "@/lib/leads/entrada-do-inbox";
 
+import { errorSummary } from "@/lib/error-summary";
 import { logger } from "@/lib/logger";
 import { conversaAbreNegocio } from "@/lib/channels/negocio-da-conversa";
-import { ORIGEM_DO_WHATSAPP } from "@/lib/channels/origem-do-negocio";
+import { desmarcarConversaIniciadaPeloCelular } from "@/lib/channels/conversa-iniciada-pelo-celular";
+import { ORIGEM_DO_WHATSAPP, ORIGEM_DO_WHATSAPP_OPERADOR } from "@/lib/channels/origem-do-negocio";
 
 import { lerRegrasDeCliente } from "@/lib/contacts/regras-de-cliente";
 import { ehContatoInterno, lerTagsInternas } from "@/lib/contacts/tags-internas";
@@ -123,6 +126,10 @@ export type MotivoSemLead =
   // negócio" desligada. Não é recusa da pessoa nem falha: a conversa, o contato,
   // o Inbox e a IA seguem iguais — só o card não nasce.
   | "conexao_nao_cria_negocio"
+  // #6462: a conexão está em `quando_responder` e quem falou primeiro foi o
+  // OPERADOR pelo celular. A conversa e o contato seguem; o card nasce quando o
+  // contato responder, pelo caminho normal de entrada.
+  | "aguardando_resposta_do_contato"
   | "contato_bloqueado" // pediu para sair; criar oportunidade seria desrespeito registrado
   | "contato_pessoal" // marcado como pessoal (spec 21): não é oportunidade, nunca nasce
   | "contato_interno" // #2353: equipe/sócio/família/fornecedor — tag interna, não é negócio
@@ -484,7 +491,7 @@ export async function garantirLeadDaConversa(
   dados: DadosDoNascimento,
 ): Promise<NascimentoDoLead> {
   const { organizationId, contactId, conversationId } = dados;
-  const origem = dados.origem ?? ORIGEM_PADRAO;
+  let origem = dados.origem ?? ORIGEM_PADRAO;
 
   // 1 · quem pediu para sair não vira oportunidade. O gate de envio já respeita
   // o opt-out; abrir um card para essa pessoa seria a mesma desatenção num
@@ -551,12 +558,15 @@ export async function garantirLeadDaConversa(
   }
 
   // 2 · já existe demanda aberta?
-  const { data: existente } = await db
-    .from("crm_leads")
-    .select("id")
-    .eq("organization_id", organizationId)
-    .eq("contact_id", contactId)
-    .eq("status", "open")
+  // An order being shipped is still the conversation's deal (A18).
+  const { data: existente } = await onlyWorkingDeals(
+    db
+      .from("crm_leads")
+      .select("id")
+      .eq("organization_id", organizationId)
+      .eq("contact_id", contactId),
+    await postSaleStageIds(db, organizationId),
+  )
     .limit(1)
     .maybeSingle();
 
@@ -585,13 +595,18 @@ export async function garantirLeadDaConversa(
   // Conversa ausente NÃO é falha de leitura (ver `conversaAbreNegocio`): o
   // voice-agent passa o id da linha da CHAMADA neste campo, e recusar ali faria
   // toda ligação de número novo parar de abrir demanda.
-  const decisaoDaConexao = await conversaAbreNegocio(db, organizationId, conversationId);
+  //
+  // #6462: a MESMA leitura traz a opção da porta do celular e a marca de que a
+  // conversa começou pelo operador. Quem fala pelo aparelho chega aqui com a
+  // origem `whatsapp_operador`; os demais caminhos são a porta de entrada.
+  const porta = origem.source === ORIGEM_DO_WHATSAPP_OPERADOR.source ? "celular" : "entrada";
+  const decisaoDaConexao = await conversaAbreNegocio(db, organizationId, conversationId, { porta });
   if ("erro" in decisaoDaConexao) {
     logger.warn("[nascimento-do-lead] não foi possível ler a conexão — o card NÃO nasce nesta mensagem", {
       organization_id: organizationId,
       contact_id: contactId,
       conversation_id: conversationId,
-      error: decisaoDaConexao.erro,
+      error: errorSummary({ code: decisaoDaConexao.codigo, message: decisaoDaConexao.erro }),
     });
     return { criado: false, motivo: "erro", detalhe: `conexão: ${decisaoDaConexao.erro}` };
   }
@@ -604,6 +619,16 @@ export async function garantirLeadDaConversa(
     });
   }
   if (!decisaoDaConexao.cria) {
+    if (decisaoDaConexao.aguardandoResposta) {
+      // #6462: `quando_responder` adia a fala do operador pelo celular. O card
+      // nasce na resposta do contato, pelo caminho normal de entrada.
+      logger.info("[nascimento-do-lead] a fala do celular aguarda a resposta do contato", {
+        organization_id: organizationId,
+        contact_id: contactId,
+        conversation_id: conversationId,
+      });
+      return { criado: false, motivo: "aguardando_resposta_do_contato" };
+    }
     // Registrado como as outras recusas: o log diz qual conexão recusou, para
     // quem procura "por que este contato não está no funil" achar a resposta
     // sem abrir o banco.
@@ -613,6 +638,12 @@ export async function garantirLeadDaConversa(
       conversation_id: conversationId,
     });
     return { criado: false, motivo: "conexao_nao_cria_negocio" };
+  }
+  if (decisaoDaConexao.iniciadaPeloCelular) {
+    // A conversa começou pelo operador e o card só está nascendo agora, na
+    // resposta do contato: a origem diz isso em vez de fingir que a pessoa
+    // chegou sozinha (#6462).
+    origem = ORIGEM_DO_WHATSAPP_OPERADOR;
   }
 
   // 3 · onde entra
@@ -709,6 +740,12 @@ export async function garantirLeadDaConversa(
     stageIdDeEntrada: destino.stageId,
   });
   if (reaberto) {
+    // #6462: o card que a marca do celular esperava é este, que voltou a
+    // `aberto`. Sem tirar a marca aqui, a próxima demanda da conversa nasceria
+    // como do operador.
+    if (decisaoDaConexao.iniciadaPeloCelular) {
+      await desmarcarConversaIniciadaPeloCelular(db, organizationId, conversationId);
+    }
     logger.info("[nascimento-do-lead] negócio perdido reaberto — a conversa é a mesma demanda", {
       organization_id: organizationId,
       contact_id: contactId,
@@ -816,6 +853,12 @@ export async function garantirLeadDaConversa(
     return { criado: false, motivo: "ja_existe" };
   }
   const lead = { id: novoId as string };
+  // #6462: a marca da conversa iniciada pelo celular já serviu — este card é o
+  // que ela esperava. Sai agora, para a próxima demanda da mesma conversa nascer
+  // com a origem de quem chegar.
+  if (decisaoDaConexao.iniciadaPeloCelular) {
+    await desmarcarConversaIniciadaPeloCelular(db, organizationId, conversationId);
+  }
 
   // 5 · o registro, pelo EMISSOR CANÔNICO — não por insert cru.
   //
@@ -867,7 +910,7 @@ export async function garantirLeadDaConversa(
     logger.warn("nascimento-do-lead: atividade não registrada", {
       organization_id: organizationId,
       lead_id: lead.id as string,
-      error: registro.error?.slice(0, 120),
+      error: errorSummary({ code: registro.code, message: registro.error }),
     });
   }
 
@@ -893,7 +936,7 @@ export async function garantirLeadDaConversa(
       logger.warn("nascimento-do-lead: evento lead.created não emitido", {
         organization_id: organizationId,
         lead_id: lead.id as string,
-        error: erroEvento.message.slice(0, 120),
+        error: errorSummary(erroEvento),
       });
     }
   }

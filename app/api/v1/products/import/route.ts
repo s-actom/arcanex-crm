@@ -44,7 +44,7 @@ import { audit } from "@/lib/audit";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { comIdDaRequisicao, fail, ok } from "@/lib/api/wrappers";
 import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
-import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { escritaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { chaveDoCodigo, lerPlanilha, type ErroDaLinha } from "@/lib/catalogo/planilha";
 import { guardarFotosPorUrl } from "@/lib/catalogo/fotos-por-url";
 import { apagarDoBucket } from "@/lib/catalogo/fotos-no-bucket";
@@ -53,6 +53,7 @@ import { CSV_MAX_BYTES, CSV_MAX_DATA_ROWS, decodificarCsv } from "@/lib/contacts
 import { MODULO_SERVICOS, sinaisFixosQueTravamPreco } from "@/lib/catalogo/servicos-supabase";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
+import type { Escrita } from "@/lib/money";
 import { COLUNAS_DO_PRODUTO } from "@/lib/schemas/produtos";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -150,7 +151,20 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail("validation_failed", t(decodificado.erro), 422, { requestId });
   }
   const supabase = authz.supabase;
+  // The currency that is saved is the one that decided how the price was read.
+  let escrita: Escrita;
+  try {
+    escrita = await escritaDaOrganizacao(supabase, orgId);
+  } catch {
+    return fail(
+      "internal_error",
+      t("Não consegui conferir o que já está gravado, então nada foi alterado. Tente de novo em instantes."),
+      500,
+      { requestId },
+    );
+  }
   const lido = lerPlanilha(decodificado.texto, t, {
+    escrita,
     capacidade: (await capacidadesDaOrganizacao(supabase, orgId)).includes("capacidade_do_produto"),
   });
   // Problema do ARQUIVO (falta a coluna de preço) é 422 com a frase inteira —
@@ -315,7 +329,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   // `controla_estoque` nem `quantidade`, e o saldo cadastrado fica (#5607).
   // Ter ou não a coluna vale para a planilha inteira (`temColunaEstoque` em
   // `lerPlanilha`), por isso o grupo continua com um shape só.
-  const moeda = await moedaDaOrganizacao(supabase, orgId);
+  const { moeda } = escrita;
 
   const base = (p: (typeof lido.produtos)[number]) => ({
     linha: p.linha,
@@ -323,9 +337,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     codigo: p.codigo,
     nome: p.nome,
     preco_cents: p.preco_cents,
-    custo_cents: p.custo_cents,
-    marca: p.marca ?? null,
-    categoria: p.categoria ?? null,
+    ...(p.custo_cents !== undefined ? { custo_cents: p.custo_cents } : {}),
+    ...(p.marca !== undefined ? { marca: p.marca } : {}),
+    ...(p.categoria !== undefined ? { categoria: p.categoria } : {}),
     ...(p.capacidade !== undefined ? { capacidade: p.capacidade } : {}),
     origem: "planilha",
   });
@@ -383,7 +397,11 @@ export async function POST(req: NextRequest): Promise<Response> {
     const enviar = (linhas: Array<Record<string, unknown>>) =>
       modo === "insert"
         ? supabase.from("catalog_products").insert(linhas)
-        : supabase.from("catalog_products").upsert(linhas, { onConflict: "organization_id,codigo" });
+        : // O upsert lê `excluded.custo_cents`, e ler a coluna exige SELECT nela —
+          // que a sessão não tem (migration 9764). Grava pelo cliente de serviço:
+          // o papel (`manager`) foi conferido acima, e toda linha leva o
+          // `organization_id` da sessão, que é também a chave do conflito.
+          createAdminClient().from("catalog_products").upsert(linhas, { onConflict: "organization_id,codigo" });
 
     for (let i = 0; i < itens.length; i += LOTE) {
       const lote = itens.slice(i, i + LOTE);

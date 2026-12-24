@@ -13,10 +13,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMoedaDaOrgAtiva } from "@/hooks/auth/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
+import { LeituraDoValor } from "@/components/feedback/LeituraDoValor";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { apiClient } from "@/lib/api/client";
-import { MOEDA_PADRAO, formatCents, parseReaisToCents } from "@/lib/money";
+import { MOEDA_PADRAO, formatCents } from "@/lib/money";
 import { randomId } from "@/lib/random-id";
 
 type Parcela = {
@@ -41,6 +44,7 @@ export function Parcelas({
   podeGerenciar: boolean;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const tagDoIdioma = useTagDeIdioma();
   const qc = useQueryClient();
   const [contaId, setContaId] = useState("");
@@ -106,11 +110,11 @@ export function Parcelas({
     <section className="rounded-md border border-border p-3">
       <h2 className="mb-2 text-sm font-semibold">{t("Parcelas")}</h2>
 
-      {podeGerenciar ? (
+      {podeGerenciar && parcelas.data ? (
         <FormularioDeParcela
           proximoNumero={proximoNumero}
           criando={criar.isPending}
-          onCriar={(corpo) => criar.mutate(corpo)}
+          onCriar={(corpo, onSuccess) => criar.mutate(corpo, { onSuccess })}
         />
       ) : null}
 
@@ -133,7 +137,13 @@ export function Parcelas({
         </label>
       ) : null}
 
-      {lista.length === 0 ? (
+      {parcelas.isPending ? (
+        <p role="status">{t("Carregando…")}</p>
+      ) : !parcelas.data ? (
+        <Button type="button" onClick={() => void parcelas.refetch()} disabled={parcelas.isFetching}>
+          {t("Tentar novamente")}
+        </Button>
+      ) : lista.length === 0 ? (
         <p className="text-sm text-text-muted">{t("Nenhuma parcela ainda.")}</p>
       ) : (
         <table className="w-full text-sm">
@@ -141,9 +151,9 @@ export function Parcelas({
             {lista.map((p) => (
               <tr key={p.id} className="border-b border-border/60" data-testid={`parcela-${p.id}`}>
                 <td className="py-1 text-text-muted">#{p.numero}</td>
-                <td className="py-1">{new Date(p.vencimento).toLocaleDateString(tagDoIdioma)}</td>
+                <td className="py-1">{new Date(p.vencimento).toLocaleDateString(tagDoIdioma, { timeZone: "UTC" })}</td>
                 <td className="py-1 text-right tabular-nums">
-                  {formatCents(p.valor_cents, p.currency)}
+                  {formatCents(p.valor_cents, p.currency, idioma)}
                 </td>
                 <td className="py-1 text-right text-xs text-text-muted">
                   {p.status === "pago" ? t("pago") : t("pendente")}
@@ -177,10 +187,12 @@ function FormularioDeParcela({
 }: {
   proximoNumero: number;
   criando: boolean;
-  onCriar: (corpo: Record<string, unknown>) => void;
+  onCriar: (corpo: Record<string, unknown>, onSuccess: () => void) => void;
 }) {
   const t = useT();
-  const [numero, setNumero] = useState(String(proximoNumero));
+  const idioma = useIdioma();
+  const [numeroManual, setNumeroManual] = useState<string | null>(null);
+  const numero = numeroManual ?? String(proximoNumero);
   const [vencimento, setVencimento] = useState("");
   const [valor, setValor] = useState("");
 
@@ -190,7 +202,7 @@ function FormularioDeParcela({
   // GRAVAR a parcela (#3379) — a régua de quem digita e a unidade da linha são a
   // mesma, senão o número sai certo e o rótulo errado.
   const moeda = useMoedaDaOrgAtiva() ?? MOEDA_PADRAO;
-  const cents = parseReaisToCents(valor, moeda);
+  const cents = lerCampoDeMoeda(valor, moeda, idioma);
   const pode = !criando && Number(numero) > 0 && vencimento !== "" && cents !== null;
 
   return (
@@ -199,10 +211,11 @@ function FormularioDeParcela({
       onSubmit={(e) => {
         e.preventDefault();
         if (!pode) return;
-        onCriar({ numero: Number(numero), vencimento, valor_cents: cents });
-        setNumero(String(proximoNumero + 1));
-        setVencimento("");
-        setValor("");
+        onCriar({ numero: Number(numero), vencimento, valor_cents: cents }, () => {
+          setNumeroManual(null);
+          setVencimento("");
+          setValor("");
+        });
       }}
     >
       <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -212,7 +225,8 @@ function FormularioDeParcela({
           type="number"
           min={1}
           data-testid="parcela-numero"
-          onChange={(e) => setNumero(e.target.value)}
+          disabled={criando}
+          onChange={(e) => setNumeroManual(e.target.value)}
           className="w-16 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
         />
       </label>
@@ -223,6 +237,7 @@ function FormularioDeParcela({
           type="date"
           value={vencimento}
           data-testid="parcela-vencimento"
+          disabled={criando}
           onChange={(e) => setVencimento(e.target.value)}
           className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
         />
@@ -235,9 +250,11 @@ function FormularioDeParcela({
           inputMode="decimal"
           placeholder="0,00"
           data-testid="parcela-valor"
+          disabled={criando}
           onChange={(e) => setValor(e.target.value)}
           className="w-28 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
         />
+        <LeituraDoValor texto={valor} moeda={moeda} />
       </label>
 
       <Button type="submit" disabled={!pode} data-testid="criar-parcela">

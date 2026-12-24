@@ -1,8 +1,15 @@
 import { disporJobAposFalha } from "./dispor-job-apos-falha";
+import { tiqueDoReaper } from "./tique-do-reaper";
+import {
+  avisarClienteDaEspera,
+  fecharTurno,
+  passarFalhasDaIaParaPessoa,
+} from "@/lib/agent-engine/agent/passagem-por-falha";
+import { avisarModelosDeVozComFim } from "@/lib/ai/aviso-de-modelo-com-fim";
 import { createApprovedReplyHandler } from "@/lib/agent-engine/agent/approved-reply";
 import { turnKnobsFromEnv } from "@/lib/agent-engine/agent/turn-knobs";
 import { createMeetDeliveryHandler } from "@/lib/agent-engine/agent/meet-delivery";
-import { claimOfJob } from "@/lib/agent-engine/queue/claim";
+import { carimboExigido, claimOfJob } from "@/lib/agent-engine/queue/claim";
 import { AgendaDeferredError } from "@/lib/agenda/protecao-followup";
 import { withServiceJob } from "@/lib/atendimento/fronteira-server";
 import { StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
@@ -32,23 +39,18 @@ import { StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
 // que ele está de pé antes de qualquer código do worker executar.
 //
 // Mesma lógica de `sentry.server.config.ts`/`sentry.edge.config.ts`
-// (reaproveitada, não duplicada): DSN resolvido por `resolveSentryDsn`,
-// amostragem de trace condicionada ao Sentry da comunidade via
-// `isCommunityDsn` (issue #100), e a coleta restrita + scrub de
-// `lib/sentry/privacidade.ts`.
+// (reaproveitada, não duplicada): DSN resolvido por `resolveSentryDsn` (só o
+// do operador) e a coleta restrita + scrub de `lib/sentry/privacidade.ts`.
 // O `@sentry/nextjs` funciona fora do Next — aqui é só `Sentry.init` puro,
 // sem `instrumentation.ts` porque o worker não é um processo Next.
 import * as Sentry from "@sentry/nextjs";
 import {
   resolveSentryDsn,
-  isCommunityDsn,
-  DEFAULT_SENTRY_DSN,
   integracoesDoServidor,
 } from "@/lib/sentry/dsn";
 import { opcoesDePrivacidade } from "@/lib/sentry/privacidade";
 
 const sentryDsn = resolveSentryDsn(process.env.SENTRY_DSN);
-const sentryCommunity = isCommunityDsn(sentryDsn);
 
 // O worker é quem roda o turno do agente, inclusive o ramo da assinatura do
 // ChatGPT (`streamText` com tools, run-model-call.ts:1131). Sem DSN, nada de
@@ -58,8 +60,7 @@ if (sentryDsn) {
   Sentry.init({
     dsn: sentryDsn,
 
-    // No Sentry da comunidade, só erro (issue #100). Ver isCommunityDsn().
-    tracesSampleRate: sentryCommunity ? 0 : 1,
+    tracesSampleRate: 1,
 
     integrations: integracoesDoServidor,
 
@@ -73,12 +74,6 @@ if (sentryDsn) {
 // ativo e como desligar.
 if (!sentryDsn) {
   console.info("[telemetria] worker: Desligada (SENTRY_DSN=off) — nenhum erro é enviado.");
-} else if (sentryDsn === DEFAULT_SENTRY_DSN) {
-  console.info(
-    "[telemetria] worker: Relatórios de erro anonimizados ATIVOS (Sentry da comunidade). " +
-      "Sem rastreamento de performance nem replay de sessão. " +
-      "Desligue com SENTRY_DSN=off, ou envie pro seu com SENTRY_DSN=<seu-dsn>.",
-  );
 } else {
   console.info("[telemetria] worker: Erros sendo enviados ao Sentry configurado em SENTRY_DSN.");
 }
@@ -138,9 +133,11 @@ import {
   completeJob,
   faltaParaOProximoJob,
   reapExpiredJobs,
+  renovarLease,
   type JobKind,
   type JobRow,
 } from "@/lib/agent-engine/queue/queue";
+import { comLeaseVivo } from "@/lib/agent-engine/queue/lease-vivo";
 
 export interface JobHandlerContext {
   workerId: string;
@@ -243,9 +240,12 @@ export async function startWorker(
   const bootReap = await reapExpiredJobs(pool, {
     visibilityTimeoutMs: env.QUEUE_VISIBILITY_TIMEOUT_MS,
   });
-  if (bootReap.revived + bootReap.dead > 0) {
+  if (bootReap.revived + bootReap.dead + bootReap.concluidos > 0) {
     log.warn("órfãos soltos no boot", bootReap);
   }
+  // Not awaited: a backlog after an outage must not delay the start of the worker.
+  void passarFalhasDaIaParaPessoa(pool, log);
+  await avisarModelosDeVozComFim(pool).catch((err) => log.warn("voice model warning not written", { error: String(err) }));
 
   // O comportamento da INSTALAÇÃO entra no processo ANTES dos laços que
   // consomem turnos: a releitura abaixo só acontece no primeiro tique do reaper
@@ -274,11 +274,8 @@ export async function startWorker(
     carregarComportamentoPorPool(pool, pisoDoComportamentoDoMotor(env)).catch((err: unknown) =>
       log.error("comportamento da instalação: releitura falhou", { error: errMsg(err) }),
     );
-    reapExpiredJobs(pool, { visibilityTimeoutMs: env.QUEUE_VISIBILITY_TIMEOUT_MS })
-      .then((reaped) => {
-        if (reaped.revived + reaped.dead > 0) log.warn("reaper devolveu jobs órfãos", reaped);
-      })
-      .catch((err: unknown) => log.error("reaper falhou", { error: errMsg(err) }));
+    void tiqueDoReaper(pool, env.QUEUE_VISIBILITY_TIMEOUT_MS, log);
+    void avisarModelosDeVozComFim(pool).catch((err) => log.warn("voice model warning not written", { error: String(err) }));
     // O AVISO DE LAÇO PARADO (#2505) sai do relógio do reaper, e não do laço:
     // um laço travado não pode ser quem avisa de si mesmo. No caso saudável o
     // custo é um UPDATE que casa zero linhas, e `sincronizarAvisoDoDrain` nunca
@@ -429,7 +426,7 @@ export async function startWorker(
     cacheHitAlertMinRuns: env.CACHE_HIT_ALERT_MIN_RUNS,
   };
 
-  const runJob = async (job: JobRow): Promise<void> => {
+  const executarJob = async (job: JobRow): Promise<void> => {
     try {
       const handler = handlers.get(job.kind);
       if (!handler) {
@@ -444,15 +441,35 @@ export async function startWorker(
       // esperava, alguém do nosso lado já respondeu o cliente, não há o que
       // responder — sair agora seria repetir quem já atendeu.
       if (esperouPorSaldo(job) && (await jaNaoHaOQueResponder(pool, job))) {
-        await completeJob(pool, job.id, workerId, undefined, claimOfJob(job)?.acquired_at);
+        await completeJob(pool, job.id, workerId, undefined, carimboExigido(claimOfJob(job)));
         log.info("job encerrado: a conversa foi respondida enquanto a IA esperava saldo", {
           job_id: job.id,
           kind: job.kind,
         });
         return;
       }
-      await withServiceJob(pool, job, () => handler(job, pool, { workerId }));
-      await completeJob(pool, job.id, workerId, undefined, claimOfJob(job)?.acquired_at);
+      // #5926 — o turno de resposta pode passar do lease (600 s por default):
+      // quem prova que o worker está vivo não é o `locked_at`, é a batida. Ela
+      // vale para o turno do agente; os demais kinds têm o próprio relógio e
+      // ficam de fora para não mudar o contrato deles.
+      const executar = () => handler(job, pool, { workerId });
+      await withServiceJob(pool, job, () =>
+        job.kind === "inbound_turn"
+          ? comLeaseVivo(
+              {
+                renovar: () => renovarLease(pool, { jobId: job.id, workerId }),
+                intervaloMs: Math.max(1, Math.floor(env.QUEUE_VISIBILITY_TIMEOUT_MS / 3)),
+                // Teto: handler travado com o processo vivo não segura o contato
+                // para sempre (o claim pula contato com job `running`).
+                tetoMs: 3 * env.QUEUE_VISIBILITY_TIMEOUT_MS,
+                log,
+                jobId: job.id,
+              },
+              executar,
+            )
+          : executar(),
+      );
+      await completeJob(pool, job.id, workerId, undefined, carimboExigido(claimOfJob(job)));
       log.info("job concluído", { job_id: job.id, kind: job.kind });
       if (esperouPorSaldo(job)) {
         try {
@@ -510,8 +527,9 @@ export async function startWorker(
         } catch (avisoErr) {
           log.error("aviso de falta de saldo não entrou na Central", { job_id: job.id, error: errMsg(avisoErr) });
         }
+        if (!esperouPorSaldo(job)) await avisarClienteDaEspera(pool, job, log);
         try {
-          await adiarAteORecarregar(pool, job, workerId, err, claimOfJob(job)?.acquired_at);
+          await adiarAteORecarregar(pool, job, workerId, err, carimboExigido(claimOfJob(job)));
         } catch (adiarErr) {
           log.error("espera de saldo indisponível — lease expira via reaper", {
             job_id: job.id,
@@ -552,6 +570,13 @@ export async function startWorker(
         Sentry.captureException(failErr);
       }
     }
+  };
+
+  const runJob = async (job: JobRow): Promise<void> => {
+    await executarJob(job);
+    // Whatever the turn did, the customer has an answer or a person does. Does nothing to a job that
+    // went back to the queue, or that owes no answer.
+    await fecharTurno(pool, job.id, log);
   };
 
   const workerLoop = rodarLoopDaFila<JobRow>({

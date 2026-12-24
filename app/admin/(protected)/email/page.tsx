@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 
+import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { loadAuthUser } from "@/lib/auth/server";
 import { getSmtpConfig } from "@/lib/email/config";
 import { transporteEmVigor } from "@/lib/email/roteador";
@@ -45,6 +46,8 @@ export const dynamic = "force-dynamic";
 export default async function Page() {
   const usuario = await loadAuthUser();
   if (!usuario?.is_platform_admin) notFound();
+  // The page asks by itself: a layout does not run again on client navigation.
+  await requirePlatformAdmin();
 
   const config = await getSmtpConfig();
   const transporte = await transporteEmVigor();
@@ -90,7 +93,7 @@ export default async function Page() {
       // O mesmo idioma que a tela de Credenciais usa nos campos iguais a estes:
       // eles são o MESMO componente, e traduzir por caminhos diferentes seria
       // como as duas telas voltariam a divergir.
-      idioma={normalizarIdioma(usuario.locale)}
+      idioma={normalizarIdioma(usuario.locale ?? process.env.APP_LOCALE ?? null)}
     />
   );
 }

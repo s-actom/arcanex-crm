@@ -5,7 +5,7 @@ import * as path from "node:path";
 
 import { createClient } from "@supabase/supabase-js";
 import { strToU8, zipSync } from "fflate";
-import { test, expect, type Page, type Request as PedidoDeRede, type Response as RespostaDeRede } from "./helpers/test";
+import { test, expect, type Locator, type Page, type Request as PedidoDeRede, type Response as RespostaDeRede } from "./helpers/test";
 
 import { credenciaisSupabaseDeTeste } from "../../scripts/lib/env-de-teste";
 import { provarTranscricaoOpenRouter } from "./helpers/openrouter-stt-real";
@@ -187,6 +187,13 @@ async function esperarConversa(page: Page): Promise<void> {
   await page.waitForURL(new RegExp(`id=${conversa}`), { timeout: 30_000 });
   await expect(page.getByTestId("message-bubble").first()).toBeVisible({ timeout: 30_000 });
 }
+
+/** Whether the element is what a finger at its centre would hit. */
+const semNadaPorCima = (alvo: Locator) =>
+  alvo.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  });
 
 /** A coluna da conversa: o ancestral do fio que é a camada fixa. */
 async function medirCamada(page: Page) {
@@ -489,6 +496,46 @@ test.describe("atender pelo celular", () => {
     }
   });
 
+  test("A-9 lying down with the keyboard up: the message box and Send stay on screen", async ({ page }) => {
+    await entrar(page);
+    await page.goto(`/app/inbox?filter=all&id=${conversa}`);
+    await esperarConversa(page);
+    try {
+      // 844x390 is past `md`: the two-column layout, not the phone full-screen layer.
+      await page.setViewportSize({ width: ALTURA, height: LARGURA });
+      const campo = page.getByLabel("Mensagem", { exact: true });
+      await campo.fill("Resposta");
+      await campo.tap();
+      await page.setViewportSize({ width: ALTURA, height: 180 });
+      await expect(campo).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("button", { name: "Enviar", exact: true })).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: path.join(EVIDENCE, "a9-deitado-teclado.png") });
+
+      // The list search keeps its place: the layer only covers the list while the
+      // conversation is the one being typed in. Focus moves with the keyboard up.
+      const busca = page.getByLabel("Buscar conversas");
+      for (const altura of [220, 180]) {
+        await page.setViewportSize({ width: ALTURA, height: altura });
+        await busca.focus();
+        await expect.poll(() => semNadaPorCima(busca), `busca a ${altura}px`).toBe(true);
+        await expect(busca).toBeInViewport({ ratio: 1 });
+        await campo.focus();
+        await expect(campo).toBeInViewport({ ratio: 1 });
+        await expect(page.getByRole("button", { name: "Enviar", exact: true })).toBeInViewport({ ratio: 1 });
+        await expect.poll(() => semNadaPorCima(busca), `camada a ${altura}px`).toBe(false);
+      }
+
+      // A tablet has room for both columns with its keyboard up: nothing is covered.
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await campo.focus();
+      await page.setViewportSize({ width: 1024, height: 400 });
+      await expect(campo).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => semNadaPorCima(busca), "tablet 1024x400").toBe(true);
+    } finally {
+      await page.setViewportSize({ width: LARGURA, height: ALTURA });
+    }
+  });
+
   test("B-1 todo campo da conversa usa 16px ou mais", async ({ page }) => {
     await entrar(page);
     await page.goto(`/app/inbox?filter=all&id=${conversa}`);
@@ -769,8 +816,8 @@ test.describe("documentos recebidos: rótulo e arquivo salvo (#2613)", () => {
     };
     const xlsx = Buffer.from(zipSync(Object.fromEntries(Object.entries(partes).map(([k, v]) => [k, strToU8(v)]))));
     const arquivos = [
-      { nome: "Relatório sintético.xlsx", ext: "xlsx", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes: xlsx },
-      { nome: "Orçamento sintético.pdf", ext: "pdf", mime: "application/pdf", bytes: fs.readFileSync(path.join(process.cwd(), "tests/fixtures/sample-text.pdf")) },
+      { nome: "Relatório sintético.xlsx", ext: "xlsx", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes: xlsx, abreNaAba: false },
+      { nome: "Orçamento sintético.pdf", ext: "pdf", mime: "application/pdf", bytes: fs.readFileSync(path.join(process.cwd(), "tests/fixtures/sample-text.pdf")), abreNaAba: true },
     ];
     const mensagens: string[] = [];
     const caminhos: string[] = [];
@@ -821,10 +868,13 @@ test.describe("documentos recebidos: rótulo e arquivo salvo (#2613)", () => {
         await expect(page.getByText(arquivo.nome, { exact: true })).toHaveAttribute("title", arquivo.nome);
         const baixar = page.getByRole("link", { name: new RegExp(`^Baixar ${arquivo.nome.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) });
         await expect(baixar).toHaveAttribute("href", `/api/v1/messages/${mensagens[i]}/media?baixar=1`);
-        // Controle do preview pela rota real: não pede o Content-Disposition de download.
+        // Controle do preview pela rota real. Só o tipo que a tela mostra em
+        // linha (o PDF) abre na aba sem `download`; desde o #6560 o tipo fora
+        // da lista de exibição (o XLSX) sai como download já no preview — é a
+        // regra de lib/messaging/media/midia-no-navegador.ts, não regressão.
         const preview = await page.request.get(`/api/v1/messages/${mensagens[i]}/media`, { maxRedirects: 0 });
         expect(preview.status()).toBe(302);
-        expect(new URL(preview.headers()["location"]!).searchParams.has("download")).toBe(false);
+        expect(new URL(preview.headers()["location"]!).searchParams.has("download")).toBe(!arquivo.abreNaAba);
         const contexto = page.context();
         const medirAlvo = () => baixar.evaluate((link) => {
           const r = link.getBoundingClientRect();

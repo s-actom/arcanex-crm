@@ -1,5 +1,7 @@
 "use server";
 
+import { endIssuedAccess } from "@/lib/auth/end-issued-access";
+import { forgetKnownNetworks } from "@/lib/auth/known-network";
 import { redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
@@ -48,6 +50,9 @@ export async function signOutEverywhere(): Promise<void> {
     // Fora de escopo de requisição não há cookie para esquecer; a saída acontece
     // e o cache da pessoa cai pelo `invalidarUsuario` abaixo.
   }
+  // First, so the tokens already issued stop working too.
+  if (user) await forgetKnownNetworks(user.id);
+  if (user) await endIssuedAccess(user.id);
   await supabase.auth.signOut({ scope: "global" });
 
   // #3696: vale para todas as sessões da pessoa — por isso a invalidação é por

@@ -186,7 +186,7 @@ function CorpoDoPainel({
           ) : null}
 
           {outros.length > 0 && (
-            <div className="max-h-40 space-y-1 overflow-y-auto pt-1">
+            <div className="max-h-40 min-w-0 space-y-1 overflow-x-hidden overflow-y-auto pt-1">
               {outros.map((c) => (
                 <button
                   key={c.id}
@@ -200,7 +200,7 @@ function CorpoDoPainel({
                   <Users size={16} weight="regular" aria-hidden className="shrink-0" />
                   <span className="min-w-0 flex-1 truncate">{rotuloParaAEquipe(c, t)}</span>
                   {c.phone_number && (
-                    <span className="shrink-0 text-xs text-muted-foreground">
+                    <span className="max-w-[45%] shrink-0 truncate text-xs text-muted-foreground">
                       {phoneForDisplay(c.phone_number)}
                     </span>
                   )}
@@ -241,7 +241,7 @@ function CorpoDoPainel({
                 }}
               >
                 <SelectTrigger
-                  className="h-7 w-auto gap-1 text-xs"
+                  className="h-7 min-w-0 w-full max-w-full gap-1 text-xs sm:w-auto"
                   aria-label={t("Usar modelo de mensagem")}
                 >
                   <SelectValue placeholder={t("Usar modelo de mensagem")} />
@@ -369,60 +369,64 @@ export function IniciarConversaDialog({
 }
 
 /**
- * O botão do topo da lista do Inbox, com o painel atrás dele.
+ * As duas portas do painel «Iniciar conversa» no Inbox. A janela e o seu estado
+ * moram no `InboxLayout`: o botão muda de sítio com o tamanho do ecrã, e uma
+ * janela dentro dele fechava (e perdia o texto) quando o teclado do celular
+ * encolhia a página.
  *
  * A guarda de papel é a mesma do fluxo equivalente: `inbox.claim` é o posto
  * `agent`, que é o que a rota exige para abrir conversa em nome da organização.
  * Quem não pode atender não vê um botão que o servidor vai recusar.
  */
-export function BotaoIniciarConversa() {
+export function BotaoIniciarConversa({
+  aoAbrir,
+  naLinhaDaBusca = false,
+}: {
+  aoAbrir: () => void;
+  /** Icon plus name, inside the search row; the words show when the column is wide. */
+  naLinhaDaBusca?: boolean;
+}) {
   const t = useT();
-  const podeIniciar = usePermission("inbox.claim");
-  const [aberto, setAberto] = useState(false);
-
-  if (!podeIniciar) return null;
+  if (!usePermission("inbox.claim")) return null;
 
   return (
-    <>
-      {/*
-        COMPACTO no computador, FLUTUANTE no celular — as duas metades de
-        #5472 e #5465, que não se sobrepõem.
-
-        #5472: o botão ocupava a linha inteira acima da busca e dos filtros e
-        pesava mais que a própria lista; a ação secundária virava o elemento
-        mais visível da coluna. `flex` + `size="sm"` mantêm o alvo de toque do
-        tamanho do rótulo, sem esticar.
-
-        #5465: no celular a faixa larga custava 52px de topo para um comando
-        de uma vez por sessão — ela some (`max-md:hidden`) e o MESMO comando
-        vira o botão flutuante "Nova conversa" abaixo. Os dois não coexistem.
-        `--rodape-ocupado`/safe-area descontam a barra de baixo, pelo mesmo
-        motivo que a camada da conversa desconta.
-      */}
-      <div className="flex px-3 pt-2 pb-1 max-md:hidden">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="gap-1.5"
-          onClick={() => setAberto(true)}
-        >
-          <ChatCircle size={16} weight="regular" aria-hidden />
-          {t("Iniciar conversa")}
-        </Button>
-      </div>
+    // A strip of its own, with the words written out. #5465: on a phone it
+    // gives way to the floating "Nova conversa" button below.
+    <div className={naLinhaDaBusca ? "shrink-0 max-md:hidden" : "flex px-3 pt-2 pb-1 max-md:hidden"}>
       <Button
         type="button"
         variant="outline"
-        data-testid="nova-conversa-no-celular"
-        className="fixed right-4 z-40 gap-2 rounded-full shadow-lg md:hidden"
-        style={{ bottom: "calc(env(safe-area-inset-bottom) + var(--rodape-ocupado, 0px) + 1rem)" }}
-        onClick={() => setAberto(true)}
+        size="sm"
+        data-testid="iniciar-conversa-no-computador"
+        className="ds-alvo-44 gap-1.5"
+        title={t("Iniciar conversa")}
+        onClick={aoAbrir}
       >
         <ChatCircle size={16} weight="regular" aria-hidden />
-        {t("Nova conversa")}
+        <span className={naLinhaDaBusca ? "sr-only @[24rem]:not-sr-only" : undefined}>
+          {t("Iniciar conversa")}
+        </span>
       </Button>
-      <IniciarConversaDialog open={aberto} onOpenChange={setAberto} />
-    </>
+    </div>
+  );
+}
+
+/** Keep outside any `@container`: it would anchor this fixed button to that box. */
+export function NovaConversaNoCelular({ aoAbrir }: { aoAbrir: () => void }) {
+  const t = useT();
+  if (!usePermission("inbox.claim")) return null;
+
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      data-testid="nova-conversa-no-celular"
+      className="fixed right-4 z-40 gap-2 rounded-full shadow-lg md:hidden"
+      style={{ bottom: "calc(env(safe-area-inset-bottom) + var(--rodape-ocupado, 0px) + 1rem)" }}
+      onClick={aoAbrir}
+    >
+      <ChatCircle size={16} weight="regular" aria-hidden />
+      {t("Nova conversa")}
+    </Button>
   );
 }

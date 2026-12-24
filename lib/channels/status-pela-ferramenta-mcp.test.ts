@@ -28,13 +28,16 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/waha/client", () => ({
   getWahaClient: () => ({ sendStatusImage: h.sendStatusImage }),
 }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/supabase/admin", async () => {
+  const { bancoDoServico } = await import("@/tests/helpers/banco-falso-do-status");
+  return { createAdminClient: () => bancoDoServico() };
+});
 vi.mock("@/lib/messaging/ritmo-do-envio-por-token", async (original) => {
   const real = await original<typeof Ritmo>();
   const deps: Ritmo.DepsDoRitmo = {
     lerCanalDaConversa: async () => null,
     lerCanalDaSessao: async (_org, id) => ({ channelSessionId: id, provider: "waha" }),
-    pacing: { decide: h.decide, registraEnvio: h.registraEnvio },
+    pacing: { decide: h.decide, registraEnvio: h.registraEnvio, reservar: async () => ({}), devolver: async () => {} },
     sleep: async () => {},
     agora: () => new Date("2026-11-06T12:00:00Z"),
   };
@@ -73,7 +76,7 @@ const entrada = (over: Partial<Parameters<typeof tool.handler>[0]> = {}) => ({
 });
 
 const contexto = (db: McpContext["supabase"]): McpContext =>
-  ({ organizationId: ORG, requestId: "req-1", supabase: db }) as McpContext;
+  ({ organizationId: ORG, requestId: "req-1", supabase: db, actor: { type: "api_token", id: "tok-1" } }) as McpContext;
 
 beforeEach(() => {
   vi.clearAllMocks();

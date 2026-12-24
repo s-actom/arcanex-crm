@@ -47,6 +47,8 @@ import { ApiError } from "@/lib/api/types";
 import { SITUACOES_DO_AGENDAMENTO } from "@/lib/agenda/tipos";
 import { contatoDoNegocio } from "@/lib/operacao/modelos-de-mensagem";
 import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
+import { OFERECA_A_EQUIPE } from "@/lib/ai/prompts/oferecer-a-equipe";
+import { falhaInterna } from "@/lib/mcp/falha-interna";
 import { nomesDosAtendentesCom } from "@/lib/users/nome-do-atendente";
 
 /** Teto do horizonte pedido — espelha o da rota, e o excesso é erro de chamada. */
@@ -82,7 +84,8 @@ function espalhaPorDia(
 ): { inicio: Date; fim: Date }[] {
   const porDia = new Map<string, { inicio: Date; fim: Date }[]>();
   for (const s of slots) {
-    const dia = rotuloLocal(s.inicio, fuso).slice(0, 20);
+    // The date, not a piece of the label: "sábado 12/01 às 09:0" made a day of each half hour.
+    const dia = diaLocalISO(s.inicio, fuso);
     const lista = porDia.get(dia);
     if (lista) lista.push(s);
     else porDia.set(dia, [s]);
@@ -120,8 +123,8 @@ export const crmListEventTypes: McpToolDefinition<typeof tiposShape> = {
     "`crm_book_appointment` exigem `event_type_slug`, e ele tem de ser um `slug` que voltou daqui. " +
     "NUNCA invente um slug nem traduza o que a pessoa disse por conta própria: ela fala 'botox' e o " +
     "atendimento pode se chamar outra coisa — é você que faz a ponte, olhando esta lista. " +
-    "Lista vazia significa que ninguém cadastrou o que a organização atende: não invente atendimento, " +
-    "avise que alguém da equipe confirma. " +
+    "Lista vazia significa que ninguém cadastrou o que a organização atende: não invente atendimento: " +
+    `${OFERECA_A_EQUIPE}. ` +
     "`precisa_confirmacao: true` muda o que você diz depois de marcar — o horário fica reservado " +
     "AGUARDANDO a pessoa confirmar, não confirmado.",
   inputSchema: tiposShape,
@@ -134,7 +137,7 @@ export const crmListEventTypes: McpToolDefinition<typeof tiposShape> = {
       return { tipos: [], motivo: r.codigo, mensagem: r.motivoParaCliente };
     }
     return {
-      ...(r.provider === "amigo" ? { provider: r.provider, provider_context: r.provider_context } : {}),
+      ...(r.provider !== "local" && r.provider ? { provider: r.provider, provider_context: r.provider_context } : {}),
       tipos: r.tipos.map((t) => ({
         // O SLUG vem primeiro, e o `id` NÃO vem: o slug existe para dar à IA um
         // handle que ela não alucina, e devolver o uuid ao lado convidaria o
@@ -279,6 +282,25 @@ function avisoDeDataNoPassado(dia: string, agora: Date, fusoDaRegra: string, ult
   };
 }
 
+/** A service leaves these hours out as it does the taken ones, but nobody could see them. */
+const CALENDAR_NOT_READ: ReadonlySet<string> = new Set(["availability_unverified", "publication_unavailable"]);
+
+/** The hours of a service that are not in the list because their calendar could not be read. */
+function hoursNotRead(consulta: ConsultaOk) {
+  return (consulta.servico?.availability ?? []).flatMap((a) =>
+    a.reason !== null && CALENDAR_NOT_READ.has(a.reason) ? [{ inicio: new Date(a.starts_at), motivo: a.reason }] : [],
+  );
+}
+
+/** What to do about them. No promise: whoever takes over the conversation is announced by the system. */
+function insteadOfHoursNotRead(haLivres: boolean): string {
+  return (
+    "não diga ao cliente que está ocupado nem lotado, diga que não conseguiu confirmar, sem escrever a hora. " +
+    (haLivres ? "Ofereça ao cliente uma das opções de `horarios`; se ele quiser um dos que não puderam ser lidos, " : "Para a equipe ver a agenda, ") +
+    "chame a ferramenta de passar para um humano, sem anunciar: o sistema avisa o cliente."
+  );
+}
+
 /** "Seg 01/09 às 14:00" → "14:00": a hora local, na MESMA régua que o modelo fala. */
 function horaLocalDoRotulo(rotulo: string): string {
   const marca = rotulo.lastIndexOf(" às ");
@@ -345,7 +367,8 @@ function payloadDeHorarios(
     /** true = o fuso veio do padrão, ninguém escolheu (DECISÃO 20.2). */
     fuso_suposto: consulta.fusoSuposto,
     /** Agendas externas que não estão saudáveis: o horário pode estar defasado. */
-    fontes_defasadas: consulta.fontesDefasadas,
+    // The tool runs with the service role, so the database hides nothing here: the connection id stays behind.
+    fontes_defasadas: consulta.fontesDefasadas.map(({ conexaoId: _conexaoId, ...fonte }) => fonte),
     /**
      * NENHUMA conexão viva jamais sincronizou — a lista de ocupados pode estar
      * vazia porque ninguém perguntou, não porque a agenda está livre.
@@ -410,8 +433,9 @@ export const crmFindFreeSlots: McpToolDefinition<typeof horariosLivresShape> = {
     "NUNCA monte um intervalo UTC por conta própria. " +
     "Lista vazia NÃO é erro e NÃO significa que a agenda está cheia: leia `publicou_horarios`. " +
     "Se ele for false, o atendente ainda não publicou os horários dele — não invente horários e " +
-    "não diga que está lotado; avise que alguém da equipe confirma. " +
+    `não diga que está lotado: ${OFERECA_A_EQUIPE}. ` +
     "`motivo: data_no_passado` = o `dia` já passou: nunca diga reservado; consulte `proxima_ocorrencia`. " +
+    "Horário cujo calendário não pôde ser lido fica fora da lista e pode estar livre: `mensagem` diz o que fazer. " +
     "Se `fuso_suposto` for true, o fuso da agenda não foi escolhido por ninguém, veio do padrão: " +
     "ofereça o horário pedindo confirmação em vez de afirmar. " +
     "REMARCAR — a cliente JÁ tem compromisso e pede outro dia ou hora: localize primeiro com " +
@@ -497,13 +521,12 @@ export const crmFindFreeSlots: McpToolDefinition<typeof horariosLivresShape> = {
     // `dia` sozinho recorta naquele dia local; com `dias_a_frente`, recorta só o
     // que vem ANTES dele (a faixa larga alcança a véspera em fusos a leste).
     // YYYY-MM-DD compara como string na ordem do calendário.
-    const slotsDoPeriodo =
-      diaPedido === undefined
-        ? consulta.slots
-        : consulta.slots.filter((s) => {
-            const local = diaLocalISO(s.inicio, consulta.fusoDaRegra);
-            return comPeriodo ? local >= diaPedido : local === diaPedido;
-          });
+    const noPeriodo = (s: { inicio: Date }) => {
+      if (diaPedido === undefined) return true;
+      const local = diaLocalISO(s.inicio, consulta.fusoDaRegra);
+      return comPeriodo ? local >= diaPedido : local === diaPedido;
+    };
+    const slotsDoPeriodo = consulta.slots.filter(noPeriodo);
     // Aditivo: quem pede data válida recebe exatamente o que recebia.
     const passado =
       diaPedido === undefined
@@ -516,6 +539,13 @@ export const crmFindFreeSlots: McpToolDefinition<typeof horariosLivresShape> = {
           );
     return {
       ...payloadDeHorarios(consulta, slotsDoPeriodo, input.limite ?? HORARIOS_PADRAO),
+      ...(hoursNotRead(consulta).some(noPeriodo)
+        ? {
+            mensagem:
+              "O calendário de alguns horários deste período não pôde ser lido. Eles não estão em `horarios` e cada um pode estar livre: " +
+              insteadOfHoursNotRead(slotsDoPeriodo.length > 0),
+          }
+        : {}),
       ...(passado ?? {}),
     };
   },
@@ -738,22 +768,22 @@ const ENSINO_POR_CODIGO: Record<string, string> = {
   agenda_fora_da_jornada:
     "esse horário está fora do expediente do atendente. Chame `crm_find_free_slots` e ofereça um dos que ele devolver — não insista no horário pedido.",
   agenda_tipo_desativado:
-    "esse tipo de atendimento não está sendo agendado agora. Pergunte que outro atendimento serve, ou avise que alguém da equipe confirma.",
+    `esse tipo de atendimento não está sendo agendado agora. Pergunte que outro atendimento serve, ou ${OFERECA_A_EQUIPE}.`,
   agenda_sem_responsavel:
-    "esse atendimento ainda não tem responsável definido. Não invente horários: avise que alguém da equipe confirma.",
+    `esse atendimento ainda não tem responsável definido. Não invente horários: ${OFERECA_A_EQUIPE}.`,
   agenda_disponibilidade_invalida:
-    "não consigo ler a agenda desse atendente agora. Não ofereça horários e não diga que está sem vaga — avise que alguém da equipe confirma.",
+    `não consigo ler a agenda desse atendente agora. Não ofereça horários e não diga que está sem vaga: ${OFERECA_A_EQUIPE}.`,
   agenda_autoridade_externa:
-    "esse compromisso é gerido em outro sistema da equipe e não se muda por aqui. Não tente de novo: avise que alguém da equipe confirma.",
+    `esse compromisso é gerido em outro sistema da equipe e não se muda por aqui. Não tente de novo: ${OFERECA_A_EQUIPE}.`,
   agenda_tipo_de_sistema_externo:
-    "esse atendimento é marcado pela equipe em outro sistema. Não ofereça horários: avise que alguém da equipe confirma.",
+    `esse atendimento é marcado pela equipe em outro sistema. Não ofereça horários: ${OFERECA_A_EQUIPE}.`,
   agenda_ja_cancelado:
     "esse compromisso já estava desmarcado. Não é erro: siga sem desmarcar de novo.",
   agenda_ainda_nao_aconteceu:
     "esse compromisso ainda não começou, então não há desfecho a registrar. Se a pessoa avisou que " +
     "não vem, use `crm_cancel_appointment`; se ela quer outro dia, `crm_reschedule_appointment`.",
   not_found: "não encontrei esse compromisso nesta empresa: ele não existe ou é de outra organização. Confirme com `crm_list_appointments` antes de tentar de novo.",
-  internal_error: "não consegui completar agora. Avise que alguém da equipe confirma, e não repita a tentativa.",
+  internal_error: `não consegui completar agora. Não repita a tentativa: ${OFERECA_A_EQUIPE}.`,
   idempotency_conflict:
     "essa chave de idempotência já foi usada com outro pedido, e nada mudou. Para um pedido novo, use uma chave nova.",
   idempotency_in_progress:
@@ -783,9 +813,9 @@ async function semDerrubarOTurno<T>(
         (e.code === "agenda_amigo_context_required"
           ? AMIGO_CONTEXT_REQUIRED
           : e.code === "agenda_amigo_unconfirmed"
-            ? "A operação no Amigo precisa de conferência humana. Não confirme a marcação ao paciente nem repita: avise que a equipe confere."
+            ? "A operação no Amigo precisa de conferência humana. Não repita: diga ao paciente que a marcação ainda não está confirmada e passe a conversa para a equipe conferir."
             : ENSINO_POR_CODIGO[e.code]) ??
-        "não consegui completar agora. Avise que alguém da equipe confirma o horário.",
+        `não consegui completar agora: ${OFERECA_A_EQUIPE}.`,
     };
   }
 }
@@ -815,14 +845,14 @@ async function convidadoEhDaEquipe(ctx: McpContext, email: string): Promise<bool
     .select("user_id")
     .eq("organization_id", ctx.organizationId)
     .is("revoked_at", null);
-  if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
+  if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, falhaInterna(ctx, "crm_book_appointment.convidado", error));
   const alvo = email.trim().toLowerCase();
   // ponytail: uma leitura de auth por membro; equipe de self-host é pequena. Se
   // crescer, troque por uma função que cruze `auth.users` no banco.
   const emails = await Promise.all(
     ((data ?? []) as Array<{ user_id: string }>).map(async (m) => {
       const r = await ctx.supabase.auth.admin.getUserById(m.user_id);
-      if (r.error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, r.error.message);
+      if (r.error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, falhaInterna(ctx, "crm_book_appointment.convidado", r.error));
       return r.data.user?.email?.trim().toLowerCase();
     }),
   );
@@ -1207,6 +1237,18 @@ export const crmFindAndBookAppointment: McpToolDefinition<typeof consultarEMarca
       if (passado !== null) {
         return { ...payloadDeHorarios(consulta, slotsDoDia, HORARIOS_PADRAO), marcado: false, ...passado };
       }
+      const naoLidosDoDia = hoursNotRead(consulta).filter((h) => diaLocalISO(h.inicio, consulta.fusoDaRegra) === input.dia);
+      const naoLido = naoLidosDoDia.find((h) => horaLocalDoRotulo(rotuloLocal(h.inicio, consulta.fusoDaRegra)) === pedido);
+      if (naoLido !== undefined) {
+        return {
+          ...payloadDeHorarios(consulta, slotsDoDia, HORARIOS_PADRAO),
+          marcado: false,
+          motivo: naoLido.motivo,
+          mensagem:
+            `O calendário de ${pedido} em ${input.dia} não pôde ser lido, e NADA foi marcado. O horário pode estar livre: ` +
+            insteadOfHoursNotRead(slotsDoDia.length > 0),
+        };
+      }
       return {
         ...payloadDeHorarios(consulta, slotsDoDia, HORARIOS_PADRAO),
         marcado: false,
@@ -1214,9 +1256,11 @@ export const crmFindAndBookAppointment: McpToolDefinition<typeof consultarEMarca
         // O tom importa: o cliente não fez nada errado, e "não está livre" NÃO é
         // "não existe". A instrução é oferecer o que a agenda tem.
         mensagem:
-          `${pedido} não está livre em ${input.dia}, e NADA foi marcado. Ofereça ao cliente uma ` +
-          "das opções de `horarios` (é o que a agenda realmente tem nesse dia); se a lista " +
-          "vier vazia, ofereça consultar outro dia com `crm_find_free_slots`.",
+          `${pedido} não está livre em ${input.dia}, e NADA foi marcado. ` +
+          (slotsDoDia.length === 0 && naoLidosDoDia.length > 0
+            ? "Alguns horários desse dia não puderam ser lidos: " + insteadOfHoursNotRead(false)
+            : "Ofereça ao cliente uma das opções de `horarios` (é o que a agenda realmente tem nesse dia); se a lista " +
+              "vier vazia, ofereça consultar outro dia com `crm_find_free_slots`."),
       };
     }
 

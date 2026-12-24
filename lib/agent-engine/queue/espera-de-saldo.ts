@@ -39,9 +39,11 @@
  */
 import type pg from 'pg';
 
+import { FRASES_DE_SEM_SALDO } from './frases-de-sem-saldo';
 import { traduzir } from '@/lib/i18n/dicionario';
 import { normalizarIdioma } from '@/lib/i18n/idiomas';
 
+import { decidirFecho, lerFatos } from '../agent/fecho-do-turno';
 import { insertInboxItem } from '../db/repository';
 import { rescheduleJob, type JobRow, type Queryable } from './queue';
 
@@ -67,13 +69,7 @@ const CORPO_DO_AVISO =
  * lista e passa `padrao.source` ao `~*` do Postgres: escreva só regex que vale
  * igual nos dois (ex.: nada de `\b`, que no Postgres é backspace e não fronteira).
  */
-export const FRASES_DE_SEM_SALDO: ReadonlyArray<{ padrao: RegExp; provedor: 'anthropic' | 'openai' }> = [
-  { padrao: /credit balance is too low/i, provedor: 'anthropic' },
-  // "You have no credits remaining. Add credits to continue using the API…" —
-  // a frase que a OpenAI devolveu numa VPS em set/2026 (5–10/09 e 21/09). Sem
-  // ela a espera não acontecia: ~102 mil chamadas recusadas e 17 mil `job_dead`.
-  { padrao: /insufficient_quota|exceeded your current quota|no credits remaining/i, provedor: 'openai' },
-];
+export { FRASES_DE_SEM_SALDO } from './frases-de-sem-saldo';
 
 /** As mensagens do erro e das causas (o SDK às vezes embrulha o erro do provedor). */
 function mensagens(err: unknown): string[] {
@@ -137,26 +133,22 @@ export async function adiarAteORecarregar(
 }
 
 /**
- * Alguém do nosso lado já falou com o cliente depois da última mensagem dele?
- * Vale só para `inbound_turn`: é o único job que existe PARA responder uma
- * mensagem. Um follow-up que esperou continua fazendo sentido, e a resposta de
- * um caso leva a palavra de uma pessoa ao cliente.
+ * Someone answered the customer, took the conversation or closed it while the reply was waiting. Our
+ * own notices answer nothing: "ok, thanks" after one of them does not erase the question before it.
  */
 export async function jaNaoHaOQueResponder(
   db: Queryable,
-  job: Pick<JobRow, 'kind' | 'organization_id' | 'payload'>,
+  job: Pick<JobRow, 'id' | 'kind' | 'organization_id' | 'contact_id' | 'payload'>,
 ): Promise<boolean> {
-  if (job.kind !== 'inbound_turn') return false;
-  const conversa = job.payload.conversation_id;
-  if (typeof conversa !== 'string') return false;
-  const { rows } = await db.query<{ respondida: boolean }>(
-    `select (last_outbound_at is not null
-             and (last_inbound_at is null or last_outbound_at >= last_inbound_at)) as respondida
-       from conversations
-      where id = $1 and organization_id = $2`,
-    [conversa, job.organization_id],
-  );
-  return rows[0]?.respondida === true;
+  const conversationId = job.payload.conversation_id;
+  if (job.kind !== 'inbound_turn' || job.contact_id === null || typeof conversationId !== 'string') return false;
+  const fatos = await lerFatos(db, {
+    organizationId: job.organization_id,
+    contactId: job.contact_id,
+    conversationId,
+    jobId: job.id,
+  });
+  return fatos !== null && decidirFecho({ ...fatos, iaPodeResponder: true }) === 'fechar';
 }
 
 async function idiomaDaOrganizacao(db: Queryable, orgId: string) {

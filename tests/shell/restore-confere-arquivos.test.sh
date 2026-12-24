@@ -32,9 +32,13 @@ cat > "$WORK/bin/docker" <<'STUB'
 set -euo pipefail
 printf '%s\n' "$*" >> "$DUBLE_LOG"
 case " $* " in
+  *sonda_restrita*|*abrir_porta*|*"/*nao-declarado*/"*) ;;
+  *"/*conf-porta*/"*) printf 'f\n'; exit 0 ;;
+  *" -f /fecho.sql "*|*"/*sobras*/"*) exit 0 ;;
   *"/*conf-tabelas*/"*) printf 'public.contacts\n'; exit 0 ;;
   *"/*conf-linhas*/"*) printf 'public.contacts|1\n'; exit 0 ;;
   *"pg_tables"*) printf '0\n'; exit 0 ;;
+  *"create extension"*|*" -f /b.sql "*) exit 0 ;;
   *" psql "*) cat > /dev/null; touch "$DUBLE_ROOT/banco-escrito"; exit 0 ;;
   *" ps -a -q waha "*) printf 'waha-duble\n'; exit 0 ;;
   *" inspect "*) printf 'bind||%s/sessoes\n' "$DUBLE_ROOT"; exit 0 ;;
@@ -80,6 +84,7 @@ done
 exit 0
 STUB
 chmod +x "$WORK/bin/docker"
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 PATH="$WORK/bin:$PATH"
 
 preparar() {
@@ -87,13 +92,14 @@ preparar() {
   rm -f "$WORK/banco-escrito"
   mkdir -p "$PROJ/backups" "$PROJ/.runtime/supabase/volumes/storage" "$WORK/sessoes"
   : > "$PROJ/docker-compose.prod.yml"
+  mkdir -p "$PROJ/supabase"; echo 'select 1;' > "$PROJ/supabase/baseline.sql"
   printf '%s\n' 'SINGLE_SERVER="1"' \
     'SUPABASE_DB_URL="postgresql://postgres@db.exemplo:5432/postgres"' \
     'NEXT_PUBLIC_SUPABASE_URL="https://exemplo.supabase.co"' > "$PROJ/.env"
   printf 'sessão anterior\n' > "$WORK/sessoes/anterior"
   printf 'anexo anterior\n' > "$PROJ/.runtime/supabase/volumes/storage/anterior"
   printf '%s\n' 'COPY public.contacts (id) FROM stdin;' \
-    '11111111-1111-1111-1111-111111111111' '\.' | gzip > "$DUMP"
+    '11111111-1111-1111-1111-111111111111' '\.' '-- PostgreSQL database dump complete' | gzip > "$DUMP"
   cp "$WORK/valido.tgz" "$WAHA"
   cp "$WORK/valido.tgz" "$STORAGE"
   : > "$DUBLE_LOG"
@@ -211,9 +217,30 @@ for tipo in waha storage; do
   preparar
   rodar "$tipo"
   check "$tipo: falha de extração sai com erro" test "$RC" -ne 0
-  check "$tipo: diz que o banco JÁ foi restaurado" contem "$WORK/saida" 'O banco JÁ foi restaurado'
-  check "$tipo: não manda repetir o restore sobre o banco populado" contem "$WORK/saida" 'repetir este script não restaura por cima do banco'
-  check "$tipo: não chega à instrução final de reiniciar o app" nao_contem "$WORK/saida" 'Reinicie o app:'
+  check "$tipo: diz que o banco já está no lugar" contem "$WORK/saida" 'O banco já está no lugar; faltam arquivos da cópia'
+  check "$tipo: o mesmo comando acaba só essa parte" contem "$WORK/saida" 'Para concluir, repita o mesmo restore.sh'
+  check "$tipo: o registro guarda o que falta" grep -q '^etapa=ficheiros$' "$PROJ/.arcanex-em-curso"
+  check "$tipo: não chega à instrução final de ligar o sistema" nao_contem "$WORK/saida" 'Para ligar:'
+done
+
+echo 'regras de acesso pendentes: o que veio no backup volta mesmo assim, e a saída é erro:'
+preparar
+export BANCO_RECUSA='fn_de_exemplo(uuid)'
+rodar
+unset BANCO_RECUSA
+check 'acesso pendente: sai com erro' test "$RC" -ne 0
+check 'acesso pendente: não anuncia o banco restaurado' nao_contem "$WORK/saida" '✓ banco restaurado'
+check 'acesso pendente: a sessão volta (o script não roda de novo)' contem "$WORK/sessoes/sessao" 'sessão do backup'
+check 'acesso pendente: o anexo volta' contem "$PROJ/.runtime/supabase/volumes/storage/anexo" 'anexo do backup'
+check 'acesso pendente: não chega à instrução de ligar o sistema' nao_contem "$WORK/saida" 'Para ligar:'
+for tipo in waha storage; do
+  preparar
+  export BANCO_RECUSA='fn_de_exemplo(uuid)'
+  rodar "$tipo"
+  unset BANCO_RECUSA
+  check "acesso pendente e falha em $tipo: sai com erro" test "$RC" -ne 0
+  check "acesso pendente e falha em $tipo: ainda mostra o passo que conclui a etapa" \
+    contem "$WORK/saida" 'bash selfhost-kit/update.sh'
 done
 
 [ "$FAILS" -eq 0 ] || { echo "✖ $FAILS falha(s)" >&2; exit 1; }

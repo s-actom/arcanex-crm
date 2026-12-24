@@ -11,8 +11,11 @@ import { DiasBloqueados } from "@/components/agenda/DiasBloqueados";
 import { ConfiguracaoDoServico } from "@/components/agenda/ConfiguracaoDoServico";
 
 import { useMoedaDaOrgAtiva } from "@/hooks/auth/AuthProvider";
+import { useAvisoDeValor } from "@/components/feedback/LeituraDoValor";
 import { useT } from "@/hooks/i18n/useT";
-import { MOEDA_PADRAO, parseReaisToCents } from "@/lib/money";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
+import { MOEDA_PADRAO } from "@/lib/money";
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -531,6 +534,8 @@ export function TiposDeAgendamentoClient({
   podeMudarMeetAberto: boolean;
 }) {
   const t = useT();
+  const idioma = useIdioma();
+  const avisoDeValor = useAvisoDeValor();
   const router = useRouter();
   // A moeda da organização é a régua do preço padrão digitado aqui (#3367).
   // O leitor de sessão devolve a MESMA coluna que `moedaDaOrganizacao` lê no
@@ -557,10 +562,11 @@ export function TiposDeAgendamentoClient({
    * transformaria "Definir depois" num controle decorativo, e deixar um tipo sem
    * dono continua sendo escolha legítima de quem opera.
    */
-  const [rascunho, setRascunho] = React.useState<Rascunho>(() => ({
+  const novoRascunho = (): Rascunho => ({
     ...VAZIO,
     default_owner_user_id: usuarioAtualId,
-  }));
+  });
+  const [rascunho, setRascunho] = React.useState(novoRascunho);
   const [salvando, setSalvando] = React.useState(false);
   const [editandoId, setEditandoId] = React.useState<string | null>(null);
   const [servicoId, setServicoId] = React.useState<string | null>(null);
@@ -608,7 +614,8 @@ export function TiposDeAgendamentoClient({
                 );
                 if (feito) {
                   setCriando(false);
-                  setRascunho(VAZIO);
+                  setRascunho(novoRascunho());
+                  setServiceDraft(false);
                 }
               }}
             >
@@ -621,7 +628,7 @@ export function TiposDeAgendamentoClient({
                   value={rascunho.name}
                   onChange={(e) => setRascunho((r) => ({ ...r, name: e.target.value }))}
                   placeholder={t("Retorno")}
-                  className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text outline-hidden focus:border-border-strong"
+                  className="rounded-md border border-border-control bg-surface-elevated p-2 text-sm text-text"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
@@ -630,7 +637,7 @@ export function TiposDeAgendamentoClient({
                   data-testid="novo-tipo-categoria"
                   value={rascunho.category}
                   onChange={(e) => setRascunho((r) => ({ ...r, category: e.target.value }))}
-                  className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text outline-hidden focus:border-border-strong"
+                  className="rounded-md border border-border-control bg-surface-elevated p-2 text-sm text-text"
                 >
                   {CATEGORIAS.map((c) => (
                     <option key={c.valor} value={c.valor}>
@@ -650,7 +657,7 @@ export function TiposDeAgendamentoClient({
                   onChange={(e) =>
                     setRascunho((r) => ({ ...r, duration_minutes: Number(e.target.value) }))
                   }
-                  className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text outline-hidden focus:border-border-strong"
+                  className="rounded-md border border-border-control bg-surface-elevated p-2 text-sm text-text"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
@@ -659,7 +666,7 @@ export function TiposDeAgendamentoClient({
                   data-testid="novo-tipo-local"
                   value={rascunho.location_kind}
                   onChange={(e) => setRascunho((r) => ({ ...r, location_kind: e.target.value }))}
-                  className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text outline-hidden focus:border-border-strong"
+                  className="rounded-md border border-border-control bg-surface-elevated p-2 text-sm text-text"
                 >
                   {LOCAIS.map((l) => (
                     <option key={l.valor} value={l.valor}>
@@ -680,7 +687,7 @@ export function TiposDeAgendamentoClient({
                   onChange={(e) =>
                     setRascunho((r) => ({ ...r, default_owner_user_id: e.target.value }))
                   }
-                  className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text outline-hidden focus:border-border-strong"
+                  className="rounded-md border border-border-control bg-surface-elevated p-2 text-sm text-text"
                 >
                   <option value="">{t("Definir depois")}</option>
                   {pessoas.map((p) => (
@@ -870,6 +877,14 @@ export function TiposDeAgendamentoClient({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   const dados = new FormData(e.currentTarget);
+                  // Vazio é uma ESCOLHA (voltar a digitar na hora), e por isso vira
+                  // `null`; o que não se consegue ler é recusado, e não apaga o preço.
+                  const precoDigitado = String(dados.get("default_price_cents") ?? "").trim();
+                  const precoPadrao = lerCampoDeMoeda(precoDigitado, moeda, idioma);
+                  if (precoDigitado !== "" && precoPadrao === null) {
+                    toast.error(avisoDeValor);
+                    return;
+                  }
                   const feito = await comErro(
                     () =>
                       apiClient.patch("/api/v1/agenda/tipos", {
@@ -896,18 +911,7 @@ export function TiposDeAgendamentoClient({
                           String(dados.get("default_owner_user_id") ?? "") || null,
                         // Caixa desmarcada não aparece no `FormData` — daí a
                         // comparação, e não um `Boolean(...)` do valor ausente.
-                        // Vazio é uma ESCOLHA (voltar a digitar na hora), e
-                        // por isso vira `null` em vez de sumir do corpo: omitir
-                        // deixaria o preço antigo gravado e a tela mentindo.
-                        default_price_cents: (() => {
-                          const bruto = String(dados.get("default_price_cents") ?? "").trim();
-                          if (bruto === "") return null;
-                          // Lido pela régua da moeda da organização (#3367): em
-                          // dólar `1,300` é mil e trezentos, e o preço sugerido
-                          // que a comanda recebe nasce no mesmo centavo.
-                          const cents = parseReaisToCents(bruto, moeda);
-                          return cents === null ? null : cents;
-                        })(),
+                        default_price_cents: precoPadrao,
                         reminder_enabled: dados.get("reminder_enabled") === "on",
                         // Vazio vira `null` para o tipo VOLTAR à frase de
                         // fábrica — o mesmo contrato de `reminder_body`. Se o
@@ -1110,7 +1114,7 @@ export function TiposDeAgendamentoClient({
         podeMudar={podeMudarAgendaDosColegas}
       />
       <MeetComAcessoAberto ligadoInicial={meetAbertoLigado} podeMudar={podeMudarMeetAberto}/>
-      <DiasBloqueados podeEditar={podeEditar}/>
+      <DiasBloqueados podeEditar={podeEditar} usuarioAtualId={usuarioAtualId} pessoas={pessoas} />
       </div></details>
     </div>
   );

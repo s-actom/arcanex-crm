@@ -18,14 +18,11 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { MODULO_NAO_INSTALADO, seHonorariosIndisponiveis } from "@/lib/honorarios/porta";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
-
-const MODULO_NAO_INSTALADO =
-  "O módulo de honorários não está instalado nesta instalação. Peça ao administrador para " +
-  "instalar em Configurações da instalação › Módulos.";
 
 function moduloNaoInstalado(error: { code?: string } | null): boolean {
   return error?.code === "42P01";
@@ -49,8 +46,12 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
     scope: "mcp:read",
   });
   if (!authz.ok) return authz.response;
+  // Rate limit first: over it, neither the company nor its data is read.
   const teto = await tetoDeEscritaDoToken(authz, "honorarios_parcelas_listar", requestId);
   if (teto) return teto;
+  // #5178 — instalação sem o módulo: 409; empresa que o desligou: 404.
+  const indisponivel = await seHonorariosIndisponiveis(authz.organizationId, requestId);
+  if (indisponivel) return indisponivel;
   const { id: contratoId } = await ctx.params;
 
   const supabase = authz.supabase;
@@ -97,6 +98,9 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
 
   const authz = await requireRole("manager", { requestId, resource: "honorarios_parcelas" });
   if (!authz.ok) return authz.response;
+  // #5178 — instalação sem o módulo: 409; empresa que o desligou: 404.
+  const indisponivel = await seHonorariosIndisponiveis(authz.org.orgId, requestId);
+  if (indisponivel) return indisponivel;
   const { id: contratoId } = await ctx.params;
 
   const lido = criarSchema.safeParse(await req.json().catch(() => ({})));

@@ -47,9 +47,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { anexarCamposDoFunil, valorComRotulo } from "@/lib/automation/campos-do-render";
-import { semAMoeda, valorDoCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
+import { lerCampoDeMoeda, valorDoCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { camposDoFunil, camposPorEscopo } from "@/lib/leads/campos-do-funil";
-import { formatCents, parseReaisToCents } from "@/lib/money";
+import { formatCents } from "@/lib/money";
 import type { CustomFieldDef } from "@/lib/schemas/settings";
 import { nomesDosAtendentesCom } from "@/lib/users/nome-do-atendente";
 
@@ -104,9 +104,9 @@ function diaMesAno(valor: string): string | null {
   return existe ? `${m[3]}/${m[2]}/${m[1]}` : null;
 }
 
-/** Centavos em moeda — o caminho do valor que veio como TEXTO digitado. */
+/** Centavos em moeda — o caminho do valor que veio como TEXTO digitado. The ambiguous one prints as it was written. */
 function moedaDoTexto(valor: string, moeda: string): string | null {
-  const cents = parseReaisToCents(semAMoeda(valor, moeda), moeda);
+  const cents = lerCampoDeMoeda(valor, moeda);
   return cents === null ? null : formatCents(cents, moeda);
 }
 

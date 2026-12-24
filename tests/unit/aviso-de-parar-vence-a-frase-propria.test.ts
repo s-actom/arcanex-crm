@@ -36,6 +36,7 @@ vi.mock("@/lib/logger", () => ({
 
 import { avisarLeadDaEscalacao } from "@/lib/agent-engine/agent/aviso-de-escalacao";
 import { avisarLeadDoCrm } from "@/lib/ai/handoff/aviso-ao-lead";
+import { textoDoAviso } from "@/lib/escalacao/aviso-ao-lead";
 
 const FRASE = "Já chamei o time, pode ficar tranquilo!";
 const FECHO_DO_OPT_OUT = "Encaminhei seu pedido para uma pessoa da equipe confirmar.";
@@ -62,7 +63,7 @@ describe("emissor do turno (`avisarLeadDaEscalacao`)", () => {
     jobId: "job",
   };
 
-  async function corpo(motivo: "suspeita_de_opt_out" | "pediu_humano"): Promise<string> {
+  async function corpo(motivo: "pedido_de_saida" | "suspeita_de_opt_out" | "pediu_humano"): Promise<string> {
     await avisarLeadDaEscalacao(pool, ids, {
       motivo,
       channel: {} as never,
@@ -76,9 +77,13 @@ describe("emissor do turno (`avisarLeadDaEscalacao`)", () => {
   }
 
   it("opt-out com frase própria: sai a confirmação de saída, não a frase", async () => {
-    const body = await corpo("suspeita_de_opt_out");
+    const body = await corpo("pedido_de_saida");
     expect(body).toContain(FECHO_DO_OPT_OUT);
     expect(body).not.toContain(FRASE);
+  });
+
+  it("doubt with a phrase of their own: only says that a person will read it", async () => {
+    expect(await corpo("suspeita_de_opt_out")).toBe(textoDoAviso("suspeita_de_opt_out", null, CONTATO, "pt-BR"));
   });
 
   it("controle: outro motivo com a mesma frase — a frase vence", async () => {
@@ -93,10 +98,16 @@ describe("emissor do CRM (`avisarLeadDoCrm`)", () => {
       from(tabela: string) {
         const cadeia: Record<string, unknown> = {};
         let direcao = "";
+        /** A leitura da resposta de GENTE (guarda 3, `sent_via in (...)`) — aqui, ninguém da equipe falou. */
+        let filtroDeGente = false;
         Object.assign(cadeia, {
           select: () => cadeia,
           eq: (coluna: string, valor: unknown) => {
             if (coluna === "direction") direcao = String(valor);
+            return cadeia;
+          },
+          in: (coluna: string) => {
+            if (coluna === "sent_via") filtroDeGente = true;
             return cadeia;
           },
           order: () => cadeia,
@@ -104,16 +115,29 @@ describe("emissor do CRM (`avisarLeadDoCrm`)", () => {
             Object.assign(
               Promise.resolve({
                 data:
-                  direcao === "outbound"
+                  direcao === "outbound" && !filtroDeGente
                     ? [{ metadata: null, created_at: new Date().toISOString(), status: "sent" }]
-                    : null,
+                    : direcao === "outbound"
+                      ? []
+                      : null,
                 error: null,
               }),
               { maybeSingle: async () => ({ data: null, error: null }) },
             ),
           maybeSingle: async () => {
             if (tabela === "organizations") return { data: { locale: "pt-BR" }, error: null };
-            if (tabela === "conversations") return { data: { active_ai_agent_id: AGENTE }, error: null };
+            if (tabela === "conversations")
+              return {
+                data: {
+                  active_ai_agent_id: AGENTE,
+                  // Guarda 3 (#4797): o cliente escreveu e ninguém respondeu —
+                  // a precondição para o emissor falar.
+                  last_inbound_at: new Date().toISOString(),
+                  last_outbound_at: new Date(Date.now() - 60_000).toISOString(),
+                  channel_session_id: null,
+                },
+                error: null,
+              };
             if (tabela === "ai_agents") return { data: { config: { aviso_de_handoff: FRASE } }, error: null };
             throw new Error(`tabela inesperada: ${tabela}`);
           },
@@ -134,10 +158,9 @@ describe("emissor do CRM (`avisarLeadDoCrm`)", () => {
     return (enviar.mock.calls[0] as unknown as [unknown, unknown, { body: string }])[2].body;
   }
 
-  it("opt-out com frase própria no agente: sai a confirmação de saída, não a frase", async () => {
-    const body = await corpo("suspected_optout");
-    expect(body).toContain(FECHO_DO_OPT_OUT);
-    expect(body).not.toContain(FRASE);
+  // The message is not read here, only the reason; and a blocked contact receives nothing.
+  it("opt-out com frase própria no agente: diz que uma pessoa vai ler, não a frase", async () => {
+    expect(await corpo("suspected_optout")).toBe(textoDoAviso("suspeita_de_opt_out", null, CONTATO, "pt-BR"));
   });
 
   it("controle: quem pediu uma pessoa lê a frase do agente", async () => {

@@ -215,7 +215,7 @@ function modelo(onPrimeiraChamada?: () => Promise<void> | void) {
             type: "tool-call" as const,
             toolCallId: "c1",
             toolName: "send_message",
-            input: JSON.stringify({ body: "Tudo bem também! Como posso te ajudar?" }),
+            input: JSON.stringify({ ainda_falta_responder: "nao", body: "Tudo bem também! Como posso te ajudar?" }),
           },
         ],
         finishReason: { unified: "tool-calls" as const, raw: undefined },

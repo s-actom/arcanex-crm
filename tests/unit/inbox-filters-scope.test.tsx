@@ -233,7 +233,7 @@ describe("InboxFilters — seletor de número e o filtro órfão", () => {
     // `Select` (que era `role="combobox"`) e virou um botão de menu, mas o RÓTULO
     // ACESSÍVEL é o mesmo — e é por ele que se procura o controle, e por ele que
     // o dicionário de tradução o indexa.
-    const seletor = screen.getByLabelText("Filtrar por tag");
+    const seletor = screen.getByLabelText(/Filtrar por tag$/);
     expect(seletor).toBeInTheDocument();
     expect(seletor).toHaveTextContent("etiqueta-orfa");
   });
@@ -248,14 +248,14 @@ describe("InboxFilters — seletor de número e o filtro órfão", () => {
     setOrg("manager", "all");
     tagsDoContatoRef.current = ["vip"];
     render(<InboxFilters value={VALUE} onChange={() => {}} />);
-    expect(screen.getByLabelText("Filtrar por tag")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Filtrar por tag$/)).toBeInTheDocument();
   });
 
   it("marcador que só existe na CONVERSA faz o seletor aparecer", () => {
     setOrg("manager", "all");
     tagsRef.current = ["reclamacao"];
     render(<InboxFilters value={VALUE} onChange={() => {}} />);
-    expect(screen.getByLabelText("Filtrar por tag")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Filtrar por tag$/)).toBeInTheDocument();
   });
 
   it("CONTROLE: sem vocabulário e SEM filtro, o seletor de tag não aparece", () => {
@@ -264,7 +264,7 @@ describe("InboxFilters — seletor de número e o filtro órfão", () => {
     setOrg("manager", "all");
     tagsRef.current = [];
     render(<InboxFilters value={VALUE} onChange={() => {}} />);
-    expect(screen.queryByLabelText("Filtrar por tag")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Filtrar por tag$/)).not.toBeInTheDocument();
   });
 
   it("filtro que casa com a lista: nada de 'Número removido'", () => {
@@ -289,5 +289,29 @@ describe("InboxFilters — seletor de número e o filtro órfão", () => {
       <InboxFilters value={{ ...VALUE, channel_session_id: "canal-1" }} onChange={() => {}} />,
     );
     expect(screen.queryByText("Número removido")).not.toBeInTheDocument();
+  });
+});
+
+describe("InboxFilters — gaveta do celular", () => {
+  it("fecha quando a largura passa a ser de computador (virar o telefone)", () => {
+    let mudou: (() => void) | undefined;
+    const largo = {
+      matches: false,
+      addEventListener: (_: string, f: () => void) => void (mudou = f),
+      removeEventListener: () => {},
+    };
+    const original = window.matchMedia;
+    window.matchMedia = ((q: string) =>
+      q === "(min-width: 768px)" ? largo : original?.(q)) as typeof window.matchMedia;
+    try {
+      render(<InboxFilters value={VALUE} onChange={() => {}} />);
+      fireEvent.click(screen.getByRole("button", { name: /^Filtros/ }));
+      expect(screen.queryByTestId("gaveta-de-filtros")).not.toBeNull();
+      largo.matches = true;
+      act(() => mudou?.());
+      expect(screen.queryByTestId("gaveta-de-filtros")).toBeNull();
+    } finally {
+      window.matchMedia = original;
+    }
   });
 });

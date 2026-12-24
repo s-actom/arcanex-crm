@@ -32,13 +32,16 @@ import { comIdDaRequisicao, fail, ok } from "@/lib/api/wrappers";
 import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { audit } from "@/lib/audit";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { escritaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { contatosDonosDosExtras } from "@/lib/channels/contato-por-telefone";
 import { canonicalPhoneBR, phoneLookupVariants } from "@/lib/channels/phone-variants";
 import { CSV_MAX_BYTES, CSV_MAX_DATA_ROWS, decodificarCsv } from "@/lib/contacts/csv";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { lerPlanilhaDeLeads, type ErroDaLinha } from "@/lib/leads/planilha";
+import { codigoDoPaisDaImportacao } from "@/lib/legal/perfil-do-pais";
 import { createLeadHandler } from "@/app/api/v1/leads/_handler";
 import { logger } from "@/lib/logger";
+import type { Escrita } from "@/lib/money";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 
@@ -148,7 +151,16 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail("validation_failed", t(decodificado.erro), 422, { requestId });
   }
 
-  const lido = lerPlanilhaDeLeads(decodificado.texto, t);
+  const supabase = authz.supabase;
+  let pais: string;
+  let escrita: Escrita;
+  try {
+    pais = await codigoDoPaisDaImportacao(supabase, orgId);
+    escrita = await escritaDaOrganizacao(supabase, orgId);
+  } catch (err) {
+    return fail("internal_error", err instanceof Error ? err.message : "country_unreadable", 500, { requestId });
+  }
+  const lido = lerPlanilhaDeLeads(decodificado.texto, t, pais, escrita);
   if ("erro" in lido) {
     return fail("validation_failed", lido.erro, 422, { requestId });
   }
@@ -160,8 +172,6 @@ export async function POST(req: NextRequest): Promise<Response> {
       { requestId },
     );
   }
-
-  const supabase = authz.supabase;
 
   if (!stageId) {
     // Primeira etapa ABERTA do funil, por posição, dentro da organização ativa —
@@ -205,10 +215,28 @@ export async function POST(req: NextRequest): Promise<Response> {
     colunas_ignoradas: lido.colunasIgnoradas,
   };
 
-  // O mesmo telefone repetido na planilha vira UM contato, não N. Sem isto, uma
-  // lista com três negócios do mesmo cliente criaria três contatos idênticos —
-  // e o produto passaria a ter duplicata que ele mesmo fabricou.
+  // O TELEFONE identifica a pessoa; o e-mail só identifica a linha que não tem
+  // telefone (um `geral@` de empresa é de várias pessoas). O mesmo identificador
+  // repetido na planilha vira UM contato, não N: sem isto a importação fabricaria
+  // duplicata.
   const contatoPorTelefone = new Map<string, string>();
+  const contatoPorEmail = new Map<string, string>();
+
+  /** The live contact that already owns this address, in the sheet or in the database. */
+  async function donoDoEmail(email: string): Promise<string | null> {
+    const naFolha = contatoPorEmail.get(email);
+    if (naFolha) return naFolha;
+    const { data, error } = await supabase
+      .from("contacts")
+      .select("id")
+      .eq("organization_id", orgId)
+      .is("is_merged_into", null)
+      .eq("email_normalized", email)
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return (data as { id: string } | null)?.id ?? null;
+  }
 
   // Só os contatos que ESTA requisição criou, na ordem em que criou — é esta
   // lista que `desfazContatosCriados` devolve ao banco quando a importação cai
@@ -219,57 +247,77 @@ export async function POST(req: NextRequest): Promise<Response> {
   for (const linha of lido.leads) {
     try {
       let contactId: string | null = null;
-      if (linha.telefone) {
-        contactId = contatoPorTelefone.get(linha.telefone) ?? null;
-        if (!contactId) {
-          const { data: existente } = await supabase
-            .from("contacts")
-            .select("id")
-            .eq("organization_id", orgId)
-            .in("phone_number", phoneLookupVariants(linha.telefone))
-            .limit(1)
-            .maybeSingle();
-
-          // Sem principal com o número, a ficha que o tem como EXTRA é o contato:
-          // o negócio entra nela, e não se tenta um insert que o banco recusaria.
-          const donaDoExtra = existente
-            ? null
-            : ((await contatosDonosDosExtras(supabase, orgId, [linha.telefone])).get(
-                canonicalPhoneBR(linha.telefone),
-              ) ?? null);
-
-          if (existente) {
-            contactId = (existente as { id: string }).id;
-          } else if (donaDoExtra) {
-            contactId = donaDoExtra;
-          } else {
-            const { data: criado, error: erroContato } = await supabase
+      const email = linha.email?.toLowerCase() ?? null;
+      if (linha.telefone || email) {
+        let emailDeOutro = false;
+        if (linha.telefone) {
+          contactId = contatoPorTelefone.get(linha.telefone) ?? null;
+          if (!contactId) {
+            const { data: existente } = await supabase
               .from("contacts")
-              .insert({
-                organization_id: orgId,
-                display_name: linha.nome_do_contato ?? linha.title,
-                phone_number: linha.telefone,
-                email: linha.email,
-                source: linha.source,
-              })
               .select("id")
-              .single();
-            if (erroContato) {
-              // Contato que não entra NÃO derruba o negócio: o card entra sem
-              // contato e a pessoa liga o telefone depois, corrigindo um card em
-              // vez de reimportar a planilha inteira.
+              .eq("organization_id", orgId)
+              // A merged row retains this number. Its live owner may list it as an extra.
+              .is("is_merged_into", null)
+              .in("phone_number", phoneLookupVariants(linha.telefone))
+              .limit(1)
+              .maybeSingle();
+
+            // Sem principal com o número, a ficha que o tem como EXTRA é o contato:
+            // o negócio entra nela, e não se tenta um insert que o banco recusaria.
+            contactId = existente
+              ? (existente as { id: string }).id
+              : ((await contatosDonosDosExtras(supabase, orgId, [linha.telefone])).get(
+                  canonicalPhoneBR(linha.telefone),
+                ) ?? null);
+          }
+          if (!contactId && email) emailDeOutro = (await donoDoEmail(email)) !== null;
+        } else if (email) {
+          contactId = await donoDoEmail(email);
+        }
+
+        if (!contactId) {
+          const { data: criado, error: erroContato } = await supabase
+            .from("contacts")
+            .insert({
+              organization_id: orgId,
+              display_name: linha.nome_do_contato ?? linha.title,
+              phone_number: linha.telefone,
+              email: emailDeOutro ? null : linha.email,
+              source: linha.source,
+            })
+            .select("id")
+            .single();
+          if (erroContato) {
+            // Contato que não entra NÃO derruba o negócio: o card entra sem
+            // contato e a pessoa liga o telefone depois, corrigindo um card em
+            // vez de reimportar a planilha inteira.
+            resumo.erros.push({
+              linha: linha.linha,
+              motivo: t("o contato não pôde ser criado — o negócio entrou sem ele"),
+            });
+          } else {
+            contactId = (criado as { id: string }).id;
+            resumo.contatos_criados += 1;
+            contatosCriados.push(contactId);
+            if (emailDeOutro) {
               resumo.erros.push({
                 linha: linha.linha,
-                motivo: t("o contato não pôde ser criado — o negócio entrou sem ele"),
+                motivo: `${t("o e-mail já é de outro contato: a ficha foi criada sem ele")} ("${linha.email}")`,
               });
-            } else {
-              contactId = (criado as { id: string }).id;
-              resumo.contatos_criados += 1;
-              contatosCriados.push(contactId);
             }
           }
-          if (contactId) contatoPorTelefone.set(linha.telefone, contactId);
         }
+        if (contactId) {
+          if (linha.telefone) contatoPorTelefone.set(linha.telefone, contactId);
+          if (email && !emailDeOutro && !contatoPorEmail.has(email)) contatoPorEmail.set(email, contactId);
+        }
+      } else if (linha.nome_do_contato && linha.nome_do_contato !== linha.title) {
+        // Sem telefone nem e-mail não há ficha; o nome ficaria perdido em silêncio.
+        resumo.erros.push({
+          linha: linha.linha,
+          motivo: `${t("sem telefone nem e-mail: o contato não foi criado")} ("${linha.nome_do_contato}")`,
+        });
       }
 
       await createLeadHandler(

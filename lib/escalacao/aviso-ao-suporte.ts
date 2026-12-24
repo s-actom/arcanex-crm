@@ -321,7 +321,7 @@ export type DecisaoDePacing =
 
 export interface PacingDoAviso {
   decide(orgId: string, channelSessionId: string, agora: Date): Promise<DecisaoDePacing>;
-  registraEnvio(orgId: string, channelSessionId: string, quando: Date): Promise<void>;
+  registraEnvio(orgId: string, channelSessionId: string, quando: Date, opcoes?: { resposta?: boolean }): Promise<void>;
 }
 
 export interface AvisoDeps {

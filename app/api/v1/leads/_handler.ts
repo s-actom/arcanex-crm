@@ -1,10 +1,10 @@
 import { escritaComMarca, marcaDoAssistido } from "@/lib/automation/parada-no-assistido";
 import { guardServiceEffect } from "@/lib/atendimento/fronteira-server";
 import { observeServiceOrigin } from "@/lib/atendimento/origem";
+import { emitirDepoisDeAutorizado } from "@/lib/events/emitir-depois-de-autorizado";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { armarProximaRevisaoNoCard } from "@/lib/revisao-por-km/no-card";
 import { logger } from "@/lib/logger";
-import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
 /**
  * Core handlers para /api/v1/leads.
  *
@@ -13,6 +13,7 @@ import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { ehAgenteInterno, fechaONegocio, recusaFechoSemPessoa } from "@/lib/leads/fecho-exige-pessoa";
 import { ApiError } from "@/lib/api/types";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
@@ -432,13 +433,11 @@ export async function listLeadsHandler(
   if (q.status) query = query.eq("status", q.status);
   if (q.owner_user_id) query = query.eq("owner_user_id", q.owner_user_id);
   if (q.contact_id) query = query.eq("contact_id", q.contact_id);
-  // Negócio de pessoal não é listado (spec 21, etapa 12 — leitura exclui):
-  // a MESMA primitiva de ids da lista do inbox (`conversations/_handler.ts`),
-  // antes do limite, para cursor e `has_more` descreverem o conjunto visível.
-  const pessoais = await idsDeContatosPessoais(supabase, ctx.organization_id);
-  if (pessoais.length > 0) {
-    query = query.not("contact_id", "in", `(${pessoais.join(",")})`);
-  }
+  // Negócio de pessoal não é listado (spec 21, etapa 12 — leitura exclui). O
+  // corte é o campo calculado `contato_pessoal` (migration 9765), antes do
+  // limite, para cursor/has_more descreverem o conjunto visível; o `coalesce`
+  // preserva o negócio sem contato vinculado (`contact_id IS NULL`, #6008/#6013).
+  query = query.eq("contato_pessoal", false);
   // #1537 — perda por motivo e por categoria. A categoria NÃO é coluna: ela
   // sai do `settings.lost_reasons` do funil, então o caminho é achar os rótulos
   // da categoria e filtrar por eles. Só os PERDIDOS têm motivo que valha; um
@@ -549,8 +548,6 @@ export async function countLeadsHandler(
     );
   }
 
-  const pessoais = await idsDeContatosPessoais(supabase, ctx.organization_id);
-
   const contar = async (
     status?: "open" | "won" | "lost",
     etapa: string | undefined = q.stage_id,
@@ -558,15 +555,13 @@ export async function countLeadsHandler(
     let query = supabase
       .from("crm_leads")
       .select("id", { count: "exact", head: true })
-      .eq("organization_id", ctx.organization_id);
+      .eq("organization_id", ctx.organization_id)
+      .eq("contato_pessoal", false);
     if (q.pipeline_id) query = query.eq("pipeline_id", q.pipeline_id);
     if (etapa) query = query.eq("stage_id", etapa);
     if (status) query = query.eq("status", status);
     if (q.owner_user_id) query = query.eq("owner_user_id", q.owner_user_id);
     if (q.contact_id) query = query.eq("contact_id", q.contact_id);
-    if (pessoais.length > 0) {
-      query = query.not("contact_id", "in", `(${pessoais.join(",")})`);
-    }
     const { count, error } = await query;
     if (error) {
       throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
@@ -678,6 +673,35 @@ export type PersistirCriacaoDeLead = (linha: Record<string, unknown>) => Promise
   data: Record<string, unknown> | null;
   error: { code?: string; message: string } | null;
 }>;
+
+export async function recusaCriacaoJaFechada(
+  supabase: SB,
+  ctx: HandlerCtx,
+  stageId: string,
+  contactId: string | null = null,
+): Promise<void> {
+  const { data, error } = await supabase
+    .from("crm_stages")
+    .select("name, is_won, is_lost")
+    .eq("organization_id", ctx.organization_id)
+    .eq("id", stageId)
+    .maybeSingle();
+  if (error) {
+    throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
+  }
+  const etapa = data as { name: string; is_won: boolean; is_lost: boolean } | null;
+  const desfecho = etapa && fechaONegocio(etapa);
+  if (etapa && desfecho) {
+    await recusaFechoSemPessoa(supabase, {
+      organizationId: ctx.organization_id,
+      leadId: null,
+      contactId,
+      desfecho,
+      etapa: etapa.name,
+      requestId: ctx.requestId,
+    });
+  }
+}
 
 export async function createLeadHandler(
   supabase: SB,
@@ -976,6 +1000,9 @@ export async function createLeadHandler(
       ctx.organization_id,
       input.contact_id ?? null,
     ));
+  if (ehAgenteInterno(ctx.actor)) {
+    await recusaCriacaoJaFechada(supabase, ctx, input.stage_id, input.contact_id ?? null);
+  }
   await guardServiceEffect();
   const linha = {
     organization_id: ctx.organization_id,
@@ -1520,18 +1547,16 @@ export async function updateLeadHandler(
   // `lead.updated` é gatilho de automação, e clicar Salvar sem mexer em nada
   // dispararia toda regra "quando um negócio for alterado" sem condição.
   if (fields.length > 0) {
-    await supabase
-      .rpc("emit_event", {
-        p_event_type: "lead.updated",
-        p_entity_kind: "crm_lead",
-        p_entity_id: leadId,
-        p_payload: { fields },
-        p_metadata: { request_id: ctx.requestId, ...a.metadataActor },
-        p_organization_id: existing.organization_id,
-      })
-      .then(({ error }) => {
-        if (error) console.error("[lead.update] emit_event failed", error.message);
-      });
+    await emitirDepoisDeAutorizado(supabase, {
+      p_event_type: "lead.updated",
+      p_entity_kind: "crm_lead",
+      p_entity_id: leadId,
+      p_payload: { fields },
+      p_metadata: { request_id: ctx.requestId, ...a.metadataActor },
+      p_organization_id: existing.organization_id,
+    }).then(({ error }) => {
+      if (error) console.error("[lead.update] emit_event failed", error.message);
+    });
   }
 
   if (etiquetas !== undefined) {
@@ -1631,6 +1656,10 @@ export interface MoveLeadAdminInput {
    * (issue #1536) — espelho do `lost_reason`, mesma disciplina de escrita.
    */
   won_reason?: string | null;
+  /** The move records a fact of the system of origin (a cancelled booking), not a rule. */
+  fatoExterno?: boolean;
+  /** A rule moving to a loss column, on a trigger that is not the passing of time. */
+  anulaVendaPorRegra?: boolean;
 }
 
 export async function moveLeadHandler(
@@ -1663,7 +1692,7 @@ export async function moveLeadHandler(
 
   const { data: stage, error: stageErr } = await supabase
     .from("crm_stages")
-    .select("id, pipeline_id, organization_id, name, is_lost, is_won")
+    .select("id, pipeline_id, organization_id, name, is_lost, is_won, keeps_won")
     .eq("id", input.to_stage_id)
     .maybeSingle();
   if (stageErr) {
@@ -1716,6 +1745,26 @@ export async function moveLeadHandler(
     }
   }
 
+  // An automation (rule, follow-up flow, integration) never takes a won sale out of the
+  // sale: every one of them writes the stage here, as `webhook_source`.
+  if (
+    ctx.actor.type === "webhook_source" &&
+    !input.fatoExterno &&
+    // A rule may record the loss (with its reason) of a won sale, unless only time passed.
+    !(input.anulaVendaPorRegra && stage.is_lost && input.lost_reason) &&
+    (lead as { status?: string }).status === "won" &&
+    !stage.is_won &&
+    stage.keeps_won !== true
+  ) {
+    throw new ApiError(
+      409,
+      "state_conflict",
+      { lead_id: leadId },
+      ctx.requestId,
+      traduzir("A venda está ganha: uma automação só a move para uma etapa de ganho ou de pós-venda.", ctx.idioma ?? "pt-BR"),
+    );
+  }
+
   let position = input.position_in_stage;
   if (position === undefined) {
     // ── SEM POSIÇÃO: A ENTRADA VAI PARA O TOPO (issue #3461, item 1) ────────
@@ -1760,6 +1809,17 @@ export async function moveLeadHandler(
   // Fora da régua, e não dentro dela: `campos-exigidos.ts` segue sem saber o que
   // é "mesma etapa" — quem sabe é quem lê a etapa atual ao lado do destino.
   const mesmaEtapa = stage.id === lead.stage_id;
+
+  const desfechoDaEtapa = fechaONegocio(stage);
+  if (!mesmaEtapa && desfechoDaEtapa && ehAgenteInterno(ctx.actor)) {
+    await recusaFechoSemPessoa(supabase, {
+      organizationId: ctx.organization_id,
+      leadId,
+      desfecho: desfechoDaEtapa,
+      etapa: stage.name,
+      requestId: ctx.requestId,
+    });
+  }
 
   // ── OS CAMPOS OBRIGATÓRIOS (issue #1536) ────────────────────────────────────
   //

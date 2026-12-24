@@ -1,3 +1,4 @@
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -62,7 +63,7 @@ export async function GET(_req: NextRequest): Promise<NextResponse> {
 
   const admin = createAdminClient();
   const orgId = authz.org.orgId;
-  if (!(await chatNoSiteLigado(admin, orgId))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await chatNoSiteLigado(admin, orgId))) return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }), orgId);
 
   let conexao;
   try {
@@ -101,7 +102,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   const admin = createAdminClient();
   const orgId = authz.org.orgId;
-  if (!(await chatNoSiteLigado(admin, orgId))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await chatNoSiteLigado(admin, orgId))) return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }), orgId);
 
   const parsed = criacaoSchema(instalacaoEmLoopback()).safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return fail("invalid_request", MENSAGEM_DE_CORPO_INVALIDO, 422, { requestId });
@@ -166,7 +167,7 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
 
   const admin = createAdminClient();
   const orgId = authz.org.orgId;
-  if (!(await chatNoSiteLigado(admin, orgId))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await chatNoSiteLigado(admin, orgId))) return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }), orgId);
 
   const parsed = atualizacaoSchema(instalacaoEmLoopback()).safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return fail("invalid_request", MENSAGEM_DE_CORPO_INVALIDO, 422, { requestId });

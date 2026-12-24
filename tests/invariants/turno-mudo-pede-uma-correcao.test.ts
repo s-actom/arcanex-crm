@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { recusasDoEnvio, type EnvioDoTurno } from "../helpers/recusas-do-envio";
 import pg from "pg";
 
 import type * as InboundTurn from "@/lib/agent-engine/agent/inbound-turn";
 import type * as Providers from "@/lib/agent-engine/edge/llm/providers";
 import type * as Queue from "@/lib/agent-engine/queue/queue";
 import type * as ObsLogger from "@/lib/agent-engine/obs/logger";
+import type * as ServiceBoundaryServer from "@/lib/atendimento/fronteira-server";
+import type * as ServiceBoundary from "@/lib/atendimento/fronteira";
 
 /**
  * TURNO MUDO — o turno de resposta que terminou sem mensagem ao cliente pede
@@ -23,7 +26,9 @@ import type * as ObsLogger from "@/lib/agent-engine/obs/logger";
  *
  * #2938 — CASO HUMANO SÓ COM SINAL DE FALHA (decisão (b) do mantenedor): o
  * CORRECAO_DO_TURNO_MUDO autoriza o modelo a escolher o silêncio ("nada a
- * dizer"), então silêncio deliberado NÃO abre caso humano; abre quando a
+ * dizer") com finish_without_reply, então silêncio deliberado NÃO abre caso humano;
+ * a omissão sem tentativa anterior é falha de correção, inclusive com stop normal.
+ * Veto anterior + silêncio na correção preserva o controle da main. Abre quando a
  * SAÍDA veio truncada (length), quando a PRÓPRIA correção também truncou, ou
  * quando a correção TENTOU responder e a cadeia barrou de novo.
  * Esses três cenários rodam numa sessão com agente publicado e
@@ -66,6 +71,7 @@ const VERSION_VETO = "ee0d0601-0000-4000-8000-00000000000a";
 const SESSION_VETO_CASOS = "ee0d0601-0000-4000-8000-00000000000b";
 const AGENT_VETO_CASOS = "ee0d0601-0000-4000-8000-00000000000c";
 const VERSION_VETO_CASOS = "ee0d0601-0000-4000-8000-00000000000d";
+const OWNER = "ee0d0601-0000-4000-8000-00000000000e";
 const MARCA_DA_CORRECAO = "Este turno terminou SEM nenhuma mensagem ao cliente";
 
 type Modules = {
@@ -73,10 +79,14 @@ type Modules = {
   queue: typeof Queue;
   createLogger: typeof ObsLogger.createLogger;
   createFakeRegistry: typeof Providers.createFakeRegistry;
+  withServiceJob: typeof ServiceBoundaryServer.withServiceJob;
+  readCurrentServiceBoundary: typeof ServiceBoundaryServer.readCurrentServiceBoundary;
+  StaleServiceBoundaryError: typeof ServiceBoundary.StaleServiceBoundaryError;
 };
 let m: Modules;
 
 let enviados: string[] = [];
+let ordens: number[] = [];
 
 const USO = {
   inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
@@ -90,11 +100,15 @@ const texto = (t: string) => ({
 });
 const enviar = (body: string) => ({
   content: [
-    { type: "tool-call" as const, toolCallId: `c-${Math.random()}`, toolName: "send_message", input: JSON.stringify({ body }) },
+    { type: "tool-call" as const, toolCallId: `c-${Math.random()}`, toolName: "send_message", input: JSON.stringify({ ainda_falta_responder: "nao", body }) },
   ],
   finishReason: { unified: "tool-calls" as const, raw: undefined },
   usage: USO,
   warnings: [],
+});
+const naoResponder = () => ({
+  ...enviar(""),
+  content: [{ type: "tool-call" as const, toolCallId: "silencio", toolName: "finish_without_reply", input: JSON.stringify({ reason: "acknowledgement_only" }) }],
 });
 /** Resposta cortada no teto de tokens — o seam devolve `finishReason: 'length'`. */
 const cortado = (t: string) => ({
@@ -108,18 +122,21 @@ const FECHAMENTO = JSON.stringify({ commitments: [], objections: [], next_action
 type Resposta = ReturnType<typeof texto> | ReturnType<typeof enviar> | ReturnType<typeof cortado>;
 
 /** Roteiro por chamada; guarda o prompt de cada uma para conferir a correção. */
-function modelo(roteiro: Resposta[]) {
+function modelo(roteiro: Resposta[], aoGerar?: (chamada: number) => Promise<void>) {
   const prompts: string[] = [];
-  const fake = async (options: { prompt: unknown }) => {
+  const escolhas: unknown[] = [];
+  const fake = async (options: { prompt: unknown; toolChoice?: unknown }) => {
     prompts.push(JSON.stringify(options.prompt));
+    escolhas.push(options.toolChoice);
+    await aoGerar?.(prompts.length);
     return roteiro[prompts.length - 1] ?? texto(FECHAMENTO);
   };
-  return { fake, prompts };
+  return { fake, prompts, escolhas };
 }
 
 async function turno(
   fake: ReturnType<typeof modelo>["fake"],
-  opts: { sessao?: string; conversa?: string } = {},
+  opts: { sessao?: string; conversa?: string; fronteiraReal?: boolean; diz?: string } = {},
 ): Promise<void> {
   const sessao = opts.sessao ?? SESSION;
   const conversa = opts.conversa ?? CONV;
@@ -136,8 +153,12 @@ async function turno(
     `insert into messages (id, organization_id, conversation_id, channel_session_id, contact_id,
        type, direction, status, body, sent_via, sent_at, created_at)
      values ($1,$2,$3,$4,$5,'text','inbound','delivered',$6,'external_device',now(),now())`,
-    [msg, ORG, conversa, sessao, CONTACT, "Juan Pérez, barrio Centro, portón verde, a las 12"],
+    [msg, ORG, conversa, sessao, CONTACT, opts.diz ?? "Juan Pérez, barrio Centro, portón verde, a las 12"],
   );
+  const fronteira = opts.fronteiraReal
+    ? await m.readCurrentServiceBoundary(pool, ORG, conversa)
+    : null;
+  if (opts.fronteiraReal) expect(fronteira).not.toBeNull();
   const { job } = await m.queue.enqueueJob(pool, ORG, {
     kind: "inbound_turn",
     leadId: CONTACT,
@@ -147,6 +168,16 @@ async function turno(
       channel_session_id: sessao,
       inbound_message_id: msg,
       crm_event_id: crypto.randomUUID(),
+      ...(fronteira === null ? {} : {
+        service_boundary: {
+          organization_id: fronteira.organization_id,
+          contact_id: fronteira.contact_id,
+          conversation_id: fronteira.conversation_id,
+          service_revision: fronteira.service_revision,
+          demanda_id: fronteira.demanda_id,
+          demanda_revision: fronteira.demanda_revision,
+        },
+      }),
     },
     maxAttempts: 1,
   });
@@ -175,8 +206,10 @@ async function turno(
     channel: () =>
       ({
         channel: "captura",
-        send: async (input: { body: string }) => {
+        send: async (input: { body: string; seq: number } & EnvioDoTurno) => {
+          await recusasDoEnvio(pool, input);
           enviados.push(input.body);
+          ordens.push(input.seq);
           return { kind: "sent" as const, idempotencyKey: `k${enviados.length}`, messageId: `m${enviados.length}` };
         },
         sessionHealth: async () => ({ healthy: true, status: "WORKING" }),
@@ -186,7 +219,11 @@ async function turno(
     clock: () => new Date("2026-07-28T18:00:00Z"),
     sleep: async () => {},
   });
-  await handler(claimed!, pool, { workerId: "mudo" });
+  if (opts.fronteiraReal) {
+    await m.withServiceJob(pool, claimed!, () => handler(claimed!, pool, { workerId: "mudo" }));
+  } else {
+    await handler(claimed!, pool, { workerId: "mudo" });
+  }
   await m.queue.completeJob(pool, claimed!.id, "mudo");
 }
 
@@ -200,18 +237,19 @@ async function contarCasos(conversa: string): Promise<number> {
 }
 
 /**
- * Avisos `other` da Central que apontam para a conversa — o rastro do desfecho
- * terminal quando os casos estão desligados (#4665). Só `other`: o agente com
- * agenda destes fixtures também abre `capabilities_missing` na mesma conversa.
+ * Avisos da Central que apontam para a conversa. Com os casos desligados, o turno mudo passa a
+ * conversa a uma pessoa e o aviso é UM, o `handoff`, que traz a razão (#4665). Um tipo de cada vez:
+ * o agente com agenda destes fixtures também abre `capabilities_missing` na mesma conversa.
  */
 async function avisosDaConversa(
   conversa: string,
+  kind: "other" | "handoff" = "other",
 ): Promise<Array<{ kind: string; severity: string; title: string; body: string | null }>> {
   const { rows } = await pool.query<{ kind: string; severity: string; title: string; body: string | null }>(
     `select kind, severity, title, body from agent_inbox_items
-      where organization_id = $1 and kind = 'other' and ref_kind = 'conversation' and ref_id = $2
+      where organization_id = $1 and kind = $3 and ref_kind = 'conversation' and ref_id = $2
         and status = 'open'`,
-    [ORG, conversa],
+    [ORG, conversa, kind],
   );
   return rows;
 }
@@ -222,11 +260,22 @@ beforeAll(async () => {
     queue: await import("@/lib/agent-engine/queue/queue"),
     createLogger: (await import("@/lib/agent-engine/obs/logger")).createLogger,
     createFakeRegistry: (await import("@/lib/agent-engine/edge/llm/providers")).createFakeRegistry,
+    withServiceJob: (await import("@/lib/atendimento/fronteira-server")).withServiceJob,
+    readCurrentServiceBoundary: (await import("@/lib/atendimento/fronteira-server")).readCurrentServiceBoundary,
+    StaleServiceBoundaryError: (await import("@/lib/atendimento/fronteira")).StaleServiceBoundaryError,
   };
   await pool.query(
     `insert into organizations (id, slug, legal_name, display_name)
      values ($1,'turno-mudo','Turno Mudo','Turno Mudo') on conflict (id) do nothing`,
     [ORG],
+  );
+  await pool.query(
+    "insert into auth.users(id,email) values($1,'turno-mudo-humano@invariant.test') on conflict (id) do nothing",
+    [OWNER],
+  );
+  await pool.query(
+    "insert into user_organizations(user_id,organization_id,role,accepted_at) values($1,$2,'agent',now()) on conflict do nothing",
+    [OWNER, ORG],
   );
   await pool.query(
     `insert into channel_sessions (id, organization_id, waha_session_name, status, webhook_secret_encrypted)
@@ -313,6 +362,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   enviados = [];
+  ordens = [];
   await pool.query("delete from send_ledger where organization_id = $1", [ORG]);
   await pool.query("delete from messages where organization_id = $1", [ORG]);
   await pool.query("delete from job_queue where organization_id = $1", [ORG]);
@@ -339,7 +389,7 @@ afterAll(async () => {
 
 describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
   it("⭐ texto solto: a 2ª chamada leva a correção e a resposta SAI para o cliente", async () => {
-    const { fake, prompts } = modelo([
+    const { fake, prompts, escolhas } = modelo([
       texto("¿Me pasás tu apellido completo?"), // o caso medido: pergunta fora de send_message
       enviar("¿Me pasás tu apellido completo? 😊"), // a correção
       texto("listo"),
@@ -351,6 +401,9 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     ]);
     expect(prompts[1], "a 2ª chamada não levou o pedido de correção").toContain(MARCA_DA_CORRECAO);
     expect(prompts[0]).not.toContain(MARCA_DA_CORRECAO);
+    expect(escolhas[0]).toEqual({ type: "auto" });
+    expect(escolhas[1]).toEqual({ type: "auto" });
+    expect(escolhas[2]).toEqual({ type: "auto" });
   });
 
   it("controle: o turno que já enviou não recebe correção nem chamada a mais", async () => {
@@ -363,15 +416,79 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     expect(prompts.some((p) => p.includes(MARCA_DA_CORRECAO))).toBe(false);
   });
 
-  it("o silêncio que insiste recebe UMA correção — nunca um laço", async () => {
-    const { fake, prompts } = modelo([texto("(nada a dizer)"), texto("(continuo sem nada a dizer)")]);
-    await turno(fake);
+  it.each([false, true])(
+    "provider sem ferramenta recebe UMA correção e gera falha visível sem lançar (casos=%s)",
+    async (casosLigados) => {
+      const conversa = casosLigados ? crypto.randomUUID() : CONV;
+      const sessao = casosLigados ? SESSION_CASOS : SESSION;
+      const { fake, prompts, escolhas } = modelo([
+        texto("(nada a dizer)"), texto("(continuo sem nada a dizer)"),
+      ]);
+      await expect(turno(fake, { sessao, conversa })).resolves.toBeUndefined();
 
-    expect(enviados).toEqual([]);
-    // turno + UMA correção + fechamento.
-    expect(prompts).toHaveLength(3);
-    expect(prompts[1]).toContain(MARCA_DA_CORRECAO);
-  });
+      // Nothing the model wrote left; the handover notice (seq 0) is the only thing that may.
+      expect(ordens).toEqual([0]);
+      // Turno + UMA correção + fechamento: a omissão não interrompe o handler.
+      expect(prompts).toHaveLength(3);
+      expect(prompts[1]).toContain(MARCA_DA_CORRECAO);
+      expect(escolhas[1]).toEqual({ type: "auto" });
+      // Doc 556: nem com casos ligados o texto solto abre caso (o "obrigado 👍"
+      // do #2938 não move o lead nem chama a equipe); vira só aviso na Central.
+      expect(await contarCasos(conversa), "texto solto na correção abriu caso humano").toBe(0);
+      const avisos = await avisosDaConversa(conversa, "handoff");
+      expect(avisos).toHaveLength(1);
+      expect(avisos[0]?.body).toContain("sem declarar uma decisão válida");
+      expect(await avisosDaConversa(conversa), "um segundo aviso pelo mesmo turno").toEqual([]);
+    },
+  );
+
+  it.each([
+    { casosLigados: false, devolver: false },
+    { casosLigados: true, devolver: false },
+    { casosLigados: false, devolver: true },
+    { casosLigados: true, devolver: true },
+  ])(
+    "Assumir durante a correção invalida o turno antigo (casos=$casosLigados, devolver=$devolver)",
+    async ({ casosLigados, devolver }) => {
+      // A RPC usada pela Inbox revoga o claim original; não simulamos a tomada
+      // com UPDATE de assigned_to_user_id, que deixaria a autoridade intacta.
+      const conversa = casosLigados ? crypto.randomUUID() : CONV;
+      const sessao = casosLigados ? SESSION_CASOS : SESSION;
+      const { fake, prompts } = modelo(
+        [texto("(primeiro texto sem envio)"), texto("(correção sem ferramenta)")],
+        async (chamada) => {
+          if (chamada === 2) {
+            const tomada = await pool.query("select assigned_to_user_id from fn_conversation_assign($1,$2,$3,'claim',null,false)", [
+              ORG, conversa, OWNER,
+            ]);
+            expect(tomada.rows).toEqual([{ assigned_to_user_id: OWNER }]);
+            if (devolver) {
+              const devolucao = await pool.query(
+                "select assigned_to_user_id from fn_conversation_assign($1,$2,null,'release',$3,true)",
+                [ORG, conversa, OWNER],
+              );
+              expect(devolucao.rows).toEqual([{ assigned_to_user_id: null }]);
+            }
+          }
+        },
+      );
+
+      await expect(
+        turno(fake, { sessao, conversa, fronteiraReal: true }),
+      ).rejects.toBeInstanceOf(m.StaleServiceBoundaryError);
+
+      expect(prompts).toHaveLength(2);
+      expect(prompts[1]).toContain(MARCA_DA_CORRECAO);
+      expect(enviados).toEqual([]);
+      expect(await contarCasos(conversa)).toBe(0);
+      expect(await avisosDaConversa(conversa)).toEqual([]);
+      const { rows } = await pool.query<{ n: number }>(
+        "select count(*)::int as n from lead_state_transitions where organization_id=$1 and contact_id=$2",
+        [ORG, CONTACT],
+      );
+      expect(rows[0]?.n).toBe(0);
+    },
+  );
 
   it("⭐ veto + texto solto: tentativa vetada, nada entregue, a correção recupera", async () => {
     // Teste 10 do aceite (medido 2026-10-25, job 217c6925): o modelo chamou
@@ -428,24 +545,33 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     expect(prompts).toHaveLength(3);
   });
 
-  it("⭐ silêncio deliberado NÃO abre caso humano (#2938)", async () => {
-    // Mantenedor: o modelo escolheu não responder (autorizado pela correção) —
-    // isso é resposta, não defeito. Antes disto o caso abria à toa.
-    const { fake } = modelo([texto("(nada a dizer)"), texto("(decidi não responder)")]);
+  // The pair of #2938. What it protected, with the sentence it was about: a thank-you the model
+  // leaves unanswered is nobody's business. The customer's name, address and time are not that.
+  it.each([
+    { diz: "Obrigado 👍", ordensEsperadas: [], passagens: 0 },
+    { diz: undefined, ordensEsperadas: [0], passagens: 1 },
+  ])("⭐ silêncio do modelo perante «$diz»: sem caso nem funil, e só o pedido chega a uma pessoa (#2938)", async (c) => {
+    const { fake, prompts } = modelo([texto("(nada a dizer)"), naoResponder()]);
     const conversa = crypto.randomUUID();
-    await turno(fake, { sessao: SESSION_CASOS, conversa });
+    await turno(fake, { sessao: SESSION_CASOS, conversa, diz: c.diz });
 
-    expect(enviados).toEqual([]);
-    expect(
-      await contarCasos(conversa),
-      "silêncio autorizado pela correção virou caso humano à toa",
-    ).toBe(0);
+    expect(ordens).toEqual(c.ordensEsperadas);
+    expect(prompts.some((p) => p.includes(MARCA_DA_CORRECAO))).toBe(c.passagens === 1);
+    expect(await contarCasos(conversa), "silêncio do modelo virou caso humano à toa").toBe(0);
+    expect(await avisosDaConversa(conversa)).toEqual([]);
+    expect(await avisosDaConversa(conversa, "handoff")).toHaveLength(c.passagens);
+    const { rows } = await pool.query(
+      `select (select count(*)::int from passagens_de_atendimento where conversation_id = $2) as passagens,
+              (select count(*)::int from lead_state_transitions where organization_id = $1 and contact_id = $3) as funil`,
+      [ORG, conversa, CONTACT],
+    );
+    expect(rows[0]).toEqual({ passagens: c.passagens, funil: 0 });
   });
 
   it("⭐ saída truncada (length) sem envio abre caso para o time", async () => {
     // Mantenedor: a 1ª chamada cortou no teto de tokens, a correção tentou e
     // nada saiu → sinal de falha → UM caso humano.
-    const { fake } = modelo([cortado("Claro, o seu pedido fica"), texto("(nada)")]);
+    const { fake } = modelo([cortado("Claro, o seu pedido fica"), naoResponder()]);
     const conversa = crypto.randomUUID();
     await turno(fake, { sessao: SESSION_CASOS, conversa });
 
@@ -453,13 +579,22 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     expect(await contarCasos(conversa), "truncamento sem envio não virou caso").toBe(1);
   });
 
+  it("declaração de silêncio não apaga length já detectado no turno", async () => {
+    const { fake } = modelo([cortado("Claro, o seu pedido fica"), naoResponder()]);
+    const conversa = crypto.randomUUID();
+    await turno(fake, { sessao: SESSION_CASOS, conversa });
+    expect(enviados).toEqual([]);
+    expect(await contarCasos(conversa)).toBe(1);
+  });
+
   it("saída truncada numa sessão SEM casos ligados não abre caso (régua casesEnabled)", async () => {
     // Controle do gate: a sessão base não tem agente com `cases_enabled=true`
     // (e a conversa é a 1:1 do contato nela, a CONV).
-    const { fake } = modelo([cortado("Claro, o seu pedido fica"), texto("(nada)")]);
+    const { fake } = modelo([cortado("Claro, o seu pedido fica"), naoResponder()]);
     await turno(fake);
 
-    expect(enviados).toEqual([]);
+    // Nothing the model wrote left; the handover notice (seq 0) is the only thing that may.
+    expect(ordens).toEqual([0]);
     expect(await contarCasos(CONV), "caso abriu com casos desligados").toBe(0);
   });
 
@@ -491,7 +626,8 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     const conversa = crypto.randomUUID();
     await turno(fake, { sessao: SESSION_VETO_CASOS, conversa });
 
-    expect(enviados).toEqual([]);
+    // Nothing the model wrote left; the handover notice (seq 0) is the only thing that may.
+    expect(ordens).toEqual([0]);
     expect(prompts[2]).toContain(MARCA_DA_CORRECAO);
     expect(
       await contarCasos(conversa),
@@ -510,6 +646,34 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     expect(await contarCasos(conversa), "correção truncada não virou caso").toBe(1);
   });
 
+  it("⭐ #6470 casos LIGADOS e a abertura do caso lança: a Central é avisada", async () => {
+    // O gatilho faz o INSERT do caso falhar, que é o que o `catch` do bloco
+    // terminal recebe; o motivo real varia (fronteira obsoleta, erro de banco).
+    const conversa = crypto.randomUUID();
+    await pool.query(
+      `create or replace function public.teste_6470_recusa_caso() returns trigger language plpgsql as
+         $$ begin raise exception 'service_boundary_stale'; end $$`,
+    );
+    await pool.query(
+      `create trigger teste_6470_recusa_caso before insert on agent_cases
+         for each row execute function public.teste_6470_recusa_caso()`,
+    );
+    try {
+      const { fake } = modelo([texto("(nada a dizer)"), cortado("(tentei corrigir mas a resposta cortou")]);
+      await turno(fake, { sessao: SESSION_CASOS, conversa });
+    } finally {
+      await pool.query("drop trigger teste_6470_recusa_caso on agent_cases");
+      await pool.query("drop function public.teste_6470_recusa_caso()");
+    }
+
+    expect(await contarCasos(conversa)).toBe(0);
+    const avisos = await avisosDaConversa(conversa, "handoff");
+    expect(avisos, "o caso não abriu e nada apareceu na Central").toHaveLength(1);
+    expect(avisos[0]).toMatchObject({ severity: "critical" });
+    expect(avisos[0]!.body).toContain("a correção automática da IA também veio cortada");
+    expect(await avisosDaConversa(conversa), "um segundo aviso pelo mesmo turno").toEqual([]);
+  });
+
   it("⭐ #4665 veto que se repete na correção, casos DESLIGADOS: abre aviso na Central", async () => {
     // O mesmo turno do cenário acima, numa sessão cujo agente tem a agenda armada
     // e `cases_enabled` no padrão (false). Antes, o único rastro era o log de erro
@@ -523,30 +687,31 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     const conversa = crypto.randomUUID();
     await turno(fake, { sessao: SESSION_VETO, conversa });
 
-    expect(enviados, "a confirmação passou sem veto — o agenda_stall não estava armado").toEqual([]);
+    // Nothing the model wrote left; the handover notice (seq 0) is the only thing that may.
+    expect(ordens, "a confirmação passou sem veto — o agenda_stall não estava armado").toEqual([0]);
     expect(prompts[2], "a correção do turno mudo não foi pedida").toContain(MARCA_DA_CORRECAO);
     expect(await contarCasos(conversa), "caso abriu com casos desligados").toBe(0);
-    const avisos = await avisosDaConversa(conversa);
+    const avisos = await avisosDaConversa(conversa, "handoff");
     expect(avisos, "o cliente ficou sem resposta e nada apareceu na Central").toHaveLength(1);
     expect(avisos[0]).toMatchObject({
-      kind: "other",
       severity: "critical",
-      title: "A correção automática da IA também falhou — nenhuma mensagem saiu",
+      title: "A IA não conseguiu responder a um cliente — assuma a conversa",
     });
-    // O mesmo texto do caso: o que aconteceu com o cliente e por que a IA travou.
-    expect(avisos[0]!.body).toContain("O cliente ficou sem resposta neste turno");
+    // Por que a IA travou, no único aviso do turno.
     expect(avisos[0]!.body).toContain("as regras de segurança barraram a mensagem");
+    expect(await avisosDaConversa(conversa), "um segundo aviso pelo mesmo turno").toEqual([]);
   });
 
   it("#4665 saída truncada numa sessão SEM casos ligados também avisa a Central", async () => {
-    const { fake } = modelo([cortado("Claro, o seu pedido fica"), texto("(nada)")]);
+    const { fake } = modelo([cortado("Claro, o seu pedido fica"), naoResponder()]);
     await turno(fake);
 
-    expect(enviados).toEqual([]);
-    const avisos = await avisosDaConversa(CONV);
+    // Nothing the model wrote left; the handover notice (seq 0) is the only thing that may.
+    expect(ordens).toEqual([0]);
+    const avisos = await avisosDaConversa(CONV, "handoff");
     expect(avisos).toHaveLength(1);
-    expect(avisos[0]!.title).toBe("Resposta do agente truncada — nenhuma mensagem saiu");
     expect(avisos[0]!.body).toContain("veio cortada no limite de tamanho");
+    expect(await avisosDaConversa(CONV), "um segundo aviso pelo mesmo turno").toEqual([]);
   });
 
   it("#4665 controle: com casos ligados o caso abre e a Central não ganha aviso duplicado", async () => {
@@ -561,7 +726,7 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
 
     expect(await contarCasos(conversa)).toBe(1);
     expect(
-      await avisosDaConversa(conversa),
+      [...(await avisosDaConversa(conversa)), ...(await avisosDaConversa(conversa, "handoff"))],
       "o caso já avisa o time — um aviso a mais seria duplicado",
     ).toEqual([]);
   });
@@ -577,14 +742,17 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
 
     expect(prompts[2]).toContain(MARCA_DA_CORRECAO);
     expect(await avisosDaConversa(conversa), "silêncio escolhido virou aviso à toa").toEqual([]);
+    // What the customer wrote was not a thank-you: the handover's notice is there, and it is the only one.
+    expect(await avisosDaConversa(conversa, "handoff")).toHaveLength(1);
   });
 
   it("#4665 o mesmo turno de novo na mesma conversa não empilha um segundo aviso", async () => {
     const roteiro = () =>
-      modelo([cortado("Claro, o seu pedido fica"), texto("(nada)")]).fake;
+      modelo([cortado("Claro, o seu pedido fica"), naoResponder()]).fake;
     await turno(roteiro());
     await turno(roteiro());
 
-    expect(await avisosDaConversa(CONV)).toHaveLength(1);
+    expect(await avisosDaConversa(CONV, "handoff")).toHaveLength(1);
+    expect(await avisosDaConversa(CONV)).toEqual([]);
   });
 });

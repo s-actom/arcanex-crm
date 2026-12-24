@@ -62,7 +62,11 @@ vi.mock("@/hooks/auth/AuthProvider", () => ({
   useAuth: () => ({ user: { id: "atendente", role: "admin" }, activeOrg: { orgId } }),
   usePermission: () => true,
 }));
-vi.mock("@/hooks/inbox/useConversationsRealtime", () => ({ useConversationsRealtime: () => lista }));
+vi.mock("@/hooks/inbox/useConversationsRealtime", () => ({
+  useConversationsRealtime: () => lista,
+  // O bloco CONTATOS da busca (#6569): sem busca na tela, não há bloco.
+  useContatosDaBusca: () => ({ data: undefined, isPending: false, hasNextPage: false }),
+}));
 vi.mock("@/hooks/inbox/useMarkAsRead", () => ({ useMarkAsRead: lida }));
 vi.mock("@/components/inbox/ConversationList", () => ({
   ConversationList: ({ listQuery, onSelect, onVisibleChange }: {
@@ -102,7 +106,11 @@ vi.mock("@/components/inbox/Composer", () => ({
 }));
 vi.mock("@/components/inbox/CRMSidePanel", () => ({ CRMSidePanel: () => null }));
 vi.mock("@/components/inbox/InboxFilters", () => ({ InboxFilters: () => null }));
-vi.mock("@/components/inbox/PainelIniciarConversa", () => ({ BotaoIniciarConversa: () => null }));
+vi.mock("@/components/inbox/PainelIniciarConversa", () => ({
+  BotaoIniciarConversa: () => null,
+  NovaConversaNoCelular: () => null,
+  IniciarConversaDialog: () => null,
+}));
 vi.mock("@/components/inbox/RetentionNotice", () => ({ RetentionNotice: () => null }));
 vi.mock("@/components/inbox/JanelaFechadaAviso", () => ({ JanelaFechadaAviso: () => null }));
 vi.mock("@/components/inbox/NumeroForaDoAr", () => ({ NumeroForaDoAr: () => null }));

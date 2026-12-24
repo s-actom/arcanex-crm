@@ -31,6 +31,9 @@ const RAIZ = join(__dirname, "..", "..");
 const AREAS = ["app", "lib", "workers", "components", "hooks"];
 
 const CHAMADORES_PERMITIDOS = [
+  // PRIV-06: the manual opening by the company. The precondition above (art. 15 in
+  // full) is delivered and guarded by `art-15-entregue-no-pdf`.
+  "app/api/v1/lgpd/requests/route.ts",
   "app/api/v1/webhooks/nuvemshop/customer-data-request/route.ts",
   "app/api/v1/webhooks/nuvemshop/customer-redact/route.ts",
   "app/api/v1/webhooks/nuvemshop/store-redact/route.ts",
@@ -83,7 +86,7 @@ function chamadoresDe(nome: string, arquivosLidos: typeof fontes): string[] {
 }
 
 describe("quem cria pedido de titular (doc 88)", () => {
-  it("createLgpdRequest é chamado exatamente pelos 3 webhooks da Nuvemshop", () => {
+  it("createLgpdRequest é chamado exatamente pelos 3 webhooks da Nuvemshop e pela abertura manual", () => {
     expect(chamadoresDe("createLgpdRequest", fontes), AVISO).toEqual(CHAMADORES_PERMITIDOS);
   });
 

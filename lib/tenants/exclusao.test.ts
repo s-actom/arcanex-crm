@@ -67,7 +67,7 @@ vi.mock("@/lib/auth/cache-curto", () => ({
 import { audit } from "@/lib/audit";
 import { desligarCanaisInventariados, inventarioDaLapide } from "@/lib/channels/desligar-da-organizacao";
 
-import { excluirOrganizacao, ExclusaoInterrompida, ExclusaoRecusada } from "./exclusao";
+import { excluirOrganizacao, ExclusaoInterrompida, ExclusaoPorPartes, ExclusaoRecusada } from "./exclusao";
 
 const ORG = "7e0a0000-0000-4000-8000-0000000000ee";
 const ATOR = "7e0a1111-0000-4000-8000-0000000000ff";
@@ -76,12 +76,16 @@ interface Cenario {
   status?: string;
   suspendedKind?: string | null;
   rpcErro?: { code: string; message: string } | null;
+  /** What the first calls answer, in order: a part done, or an error code. After them, the usual answer. */
+  partes?: Array<"parte" | string>;
   arquivos?: Array<{ bucket_id: string; name: string }>;
   removiveis?: string[];
   deleteUserFalhaPara?: string[];
   /** Linhas de `api_audit_log` da org (a lápide e o registro final), para a retomada. */
   auditoria?: Array<{ action: string; metadata: Record<string, unknown> }>;
   semVinculo?: string[];
+  /** Fotos de perfil em `profile-avatars`, por pasta `perfil/<user>`. */
+  fotosDoPerfil?: Record<string, string[]>;
 }
 
 function adminFalso(c: Cenario) {
@@ -135,6 +139,9 @@ function adminFalso(c: Cenario) {
     rpc: vi.fn(async (fn: string, args?: unknown) => {
       passos.push(`rpc:${fn}`);
       if (fn === "fn_excluir_organizacao") {
+        const parte = c.partes?.shift();
+        if (parte === "parte") return { data: { concluida: false }, error: null };
+        if (parte) return { data: null, error: { code: parte, message: `erro ${parte}` } };
         if (c.rpcErro) return { data: null, error: c.rpcErro };
         return {
           data: {
@@ -166,8 +173,13 @@ function adminFalso(c: Cenario) {
     }),
     storage: {
       from: (bucket: string) => ({
+        list: vi.fn(async (pasta: string) => {
+          passos.push(`list:${bucket}:${pasta}`);
+          return { data: (c.fotosDoPerfil?.[pasta] ?? []).map((name) => ({ name })), error: null };
+        }),
         remove: vi.fn(async (nomes: string[]) => {
           passos.push(`storage:${bucket}:${nomes.length}`);
+          if (bucket === "profile-avatars") passos.push(...nomes.map((n) => `foto.remove:${n}`));
           return { error: null };
         }),
       }),
@@ -294,6 +306,37 @@ describe("a ordem", () => {
   });
 });
 
+describe("a foto do perfil (#6002) sai com o login", () => {
+  it("login apagado leva `profile-avatars/perfil/<id>/`; login MANTIDO pelo GoTrue fica com a foto", async () => {
+    const admin = adminFalso({
+      status: "suspended",
+      removiveis: ["u1", "u2"],
+      deleteUserFalhaPara: ["u2"],
+      fotosDoPerfil: { "perfil/u1": ["arq-1"], "perfil/u2": ["arq-2"] },
+    });
+    await excluirOrganizacao(admin as never, entrada);
+
+    // A foto é da PESSOA, não está sob `<org>/`: sem este passo ela sobrevive.
+    expect(passos).toContain("foto.remove:perfil/u1/arq-1");
+    expect(passos.indexOf("foto.remove:perfil/u1/arq-1")).toBeGreaterThan(passos.indexOf("auth.delete:u1"));
+    // O u2 continua existindo (outra organização ainda o referencia).
+    expect(passos).not.toContain("list:profile-avatars:perfil/u2");
+    expect(passos.some((p) => p.startsWith("foto.remove:perfil/u2"))).toBe(false);
+  });
+
+  it("na retomada (login já saiu, 404) a foto também sai", async () => {
+    const admin = adminFalso({
+      auditoria: [{ action: "organization.deleted", metadata: { slug: "acme", membros: ["u1"], inventario_externo: { canais: [] } } }],
+      semVinculo: ["u1"],
+      fotosDoPerfil: { "perfil/u1": ["arq-1"] },
+    });
+    admin.auth.admin.deleteUser.mockResolvedValueOnce({ error: { message: "not found", status: 404 } } as never);
+    const r = await excluirOrganizacao(admin as never, entrada);
+    expect(r.usuarios.removidos).toEqual(["u1"]);
+    expect(passos).toContain("foto.remove:perfil/u1/arq-1");
+  });
+});
+
 describe("Storage além de uma página", () => {
   it("1.200 arquivos: todos removidos — o corte de 1000 linhas do PostgREST não vira 'terminou'", async () => {
     const arquivos = Array.from({ length: 1200 }, (_, i) => ({
@@ -370,6 +413,41 @@ describe("o banco recusou — nada lá fora caiu", () => {
     });
     await expect(excluirOrganizacao(admin as never, entrada)).rejects.toThrow(/exclusao_banco/);
     expect(tocouTransporte()).toBe(false);
+  });
+});
+
+describe("a large company goes in parts", () => {
+  const bancoVezes = () => passos.filter((p) => p === "rpc:fn_excluir_organizacao").length;
+  /** Every look at the clock is 6 s later: three calls fit in a request. */
+  const comRelogio = async (f: () => Promise<void>) => {
+    let agora = 1_000_000;
+    const relogio = vi.spyOn(Date, "now").mockImplementation(() => (agora += 6_000));
+    try { await f(); } finally { relogio.mockRestore(); }
+  };
+
+  it("asks again until it is gone, through a deadlock too, and only then touches the outside", async () => {
+    const admin = adminFalso({ status: "suspended", partes: ["parte", "40P01", "23503", "57014", "parte"] });
+    const r = await excluirOrganizacao(admin as never, entrada);
+    expect(r.slug).toBe("acme");
+    expect(bancoVezes()).toBe(6);
+    expect(passos.findIndex((p) => p.startsWith("canais.desligar"))).toBeGreaterThan(passos.lastIndexOf("rpc:fn_excluir_organizacao"));
+  });
+
+  it("stops before the browser gives up, saying there is more: nothing outside is touched", () => comRelogio(async () => {
+    const admin = adminFalso({ status: "suspended", partes: Array(50).fill("parte") });
+    await expect(excluirOrganizacao(admin as never, entrada)).rejects.toBeInstanceOf(ExclusaoPorPartes);
+    expect(bancoVezes()).toBeLessThan(6);
+    expect(tocouTransporte()).toBe(false);
+  }));
+
+  it("a call that never fits is an error, not «ask again»: the screen would never stop", () => comRelogio(async () => {
+    const admin = adminFalso({ status: "suspended", partes: Array(50).fill("57014") });
+    await expect(excluirOrganizacao(admin as never, entrada)).rejects.toThrow(/exclusao_banco: erro 57014/);
+  }));
+
+  it("an error after the first parts are gone never says that nothing was deleted", async () => {
+    const admin = adminFalso({ status: "suspended", partes: ["P0001"], auditoria: [{ action: "organization.deletion_started", metadata: {} }] });
+    await expect(excluirOrganizacao(admin as never, entrada)).rejects.toBeInstanceOf(ExclusaoInterrompida);
   });
 });
 

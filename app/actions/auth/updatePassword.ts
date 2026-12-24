@@ -1,5 +1,6 @@
 "use server";
 
+import { endIssuedAccess } from "@/lib/auth/end-issued-access";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
@@ -8,7 +9,10 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { logger } from "@/lib/logger";
+import { esquecerDispositivosConfiaveis } from "@/lib/auth/dispositivo-confiavel";
 import { resetPasswordSchema, type ResetPasswordInput } from "@/lib/auth/schemas";
+import { validarSenhaComContexto } from "@/lib/auth/senha-contextual";
+import { parseAcceptLanguage } from "@/lib/i18n/idiomas";
 import { audit } from "@/lib/audit";
 import {
   bloqueioProgressivoDeConta,
@@ -81,10 +85,28 @@ export async function updatePassword(
       challengeId: challenge.id,
       code: parsed.data.mfa_code,
     });
+    if (verifyErr?.status === 429) return { ok: false, error: "mfa_locked" };
     if (verifyErr) {
-      await registrarFalhaDeMfa(user.id);
+      // Only a code GoTrue judged wrong counts (see verifyMfa).
+      if (verifyErr.code === "mfa_verification_failed") await registrarFalhaDeMfa(user.id);
       return { ok: false, error: "mfa_invalid" };
     }
+  }
+
+  let authUser: Awaited<ReturnType<typeof loadAuthUser>> = null;
+  try {
+    authUser = await loadAuthUser();
+  } catch {
+    // Fallback seguro: sem leitura de perfil, vale a marca da instalação e o e-mail da sessão.
+  }
+  const erroDeContexto = await validarSenhaComContexto({
+    senha: parsed.data.password,
+    email: user.email ?? authUser?.email ?? null,
+    organizationId: authUser?.organizations?.[0]?.organization_id ?? null,
+    idioma: authUser?.idioma ?? parseAcceptLanguage(hdrs.get("accept-language")),
+  });
+  if (erroDeContexto) {
+    return { ok: false, error: "validation_error", details: { password: [erroDeContexto] } };
   }
 
   const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
@@ -109,6 +131,15 @@ export async function updatePassword(
     });
     return { ok: false, error: "update_failed" };
   }
+
+  // A new password means no browser stays excused from the code. Never blocks the
+  // change, which already happened.
+  await esquecerDispositivosConfiaveis(user.id).catch((e: unknown) =>
+    logger.error("password changed, but the trusted devices were not forgotten", {
+      user_id: user.id,
+      message: e instanceof Error ? e.message : String(e),
+    }),
+  );
 
   await limparSenhaProvisoria(supabase, user.id, requestId);
 
@@ -144,6 +175,8 @@ export async function updatePassword(
     userAgent,
   });
 
+  // Before signing out: GoTrue alone leaves the issued tokens working until they expire.
+  await endIssuedAccess(user.id);
   await supabase.auth.signOut();
   redirect("/login?reset=success");
 }

@@ -18,7 +18,11 @@
  * CLARA de humano e falso-positivo, o detector prioriza pegar a promessa clara —
  * o fail-safe do gate (auto-abre caso na 2ª insistência) cobre o excesso, mas
  * NUNCA deixa a promessa passar sem caso.
+ *
+ * The other languages, and the Portuguese of Portugal, are in `promessas-do-texto.ts`.
  */
+
+import { alguemVaiResponder, passaAAlguem } from "./promessas-do-texto";
 
 /** Alvo humano/retaguarda genérico (já sem acento — o texto é normalizado antes de casar). */
 const TARGET_WORDS = [
@@ -35,6 +39,15 @@ const TARGET_WORDS = [
   "gerente",
   "supervisor",
   "departamento",
+  // #5525 — "passar seu pedido para ATENDIMENTO HUMANO" é a forma mais comum de
+  // nomear o destino da passagem e não casava em nenhuma regra: a issue mediu a
+  // frase literal ("Vou passar seu pedido para atendimento humano, que vai
+  // avaliar...") PASSANDO pelo freio novo. O composto entra inteiro, e não
+  // "atendimento" solto, porque "vou passar o horário de atendimento" (gap de 14
+  // caracteres entre o verbo e o alvo) viraria veto de uma frase legítima — a
+  // palavra sozinha nomeia o SERVIÇO, não a pessoa. Com "humano" colado, o alvo
+  // só casa quando o texto nomeia a retaguarda, que é o que o detector promete.
+  "atendimento humano",
 ] as const;
 const TARGET_WORD_SET = new Set<string>(TARGET_WORDS);
 const TARGET = `(?:${TARGET_WORDS.join("|")})`;
@@ -126,6 +139,76 @@ function buildPatternsDaAcao(target: string): RegExp[] {
         `(?:atender|atende|atendem|atendam|assumir|assume|assumem|assumam|` +
         `entrar em contato|entra em contato|entram em contato|contatar|contata|contatam)`,
     ),
+    // (2f) A DECISÃO ENTREGUE AO ALVO HUMANO — "essa decisão é da equipe", "a
+    //      aprovação fica com o responsável", "essa autorização cabe ao setor".
+    //      #6094: medido em produção — o agente respondeu "Não consigo confirmar
+    //      por aqui se a gente cobre o preço de outra clínica: essa decisão é da
+    //      equipe" e o turno terminou sem a passagem. As regras acima exigem o
+    //      verbo de ENCAMINHAR (1a/1b/1c) ou o alvo como SUJEITO de um verbo de
+    //      ação (2e); aqui o alvo é o DESTINO da decisão, e o texto não tem verbo
+    //      de passagem nenhum — mas o cliente lê, com razão, que quem decide o
+    //      pedido dele é a equipe. Só substantivos de DECISÃO entram (decisão,
+    //      critério, alçada, aprovação, autorização): "a avaliação da equipe é
+    //      importante" e "a entrega é da equipe de logística" continuam passando,
+    //      porque não prometem que alguém vai decidir este pedido. A atribuição
+    //      exige um verbo de ligação/competência no meio: "o critério do setor é
+    //      X" é afirmação de política, não promessa, e fica de fora.
+    //      #6109 — recalibração medida no parecer de 12/12: a versão anterior
+    //      tinha `gap()` livre entre substantivo, ligação, preposição e alvo,
+    //      aceitava artigo solto (`a|o|as|os`) como terceiro grupo e lia o `e`
+    //      de ligação também como conjunção. Isso casava frase institucional
+    //      que não promete passagem ("A decisão é sua, a equipe está à
+    //      disposição", "A decisão está com você, e nossa equipe pode ajudar",
+    //      "Fique à vontade na sua decisão e a equipe estará aqui", "A decisão é
+    //      sua e o pessoal aqui respeita"). Agora os termos ficam colados (só
+    //      espaço) e depois da ligação só entra PREPOSIÇÃO de verdade — sem
+    //      artigo solto. As seis promessas do invariante continuam casando
+    //      porque todas dizem "é da/do", "são da", "cabe ao" ou "fica com".
+    //      Decisão de léxico sobre "responsável": em clínica, "decisão é do
+    //      responsável legal" é o responsável legal do menor, não a retaguarda.
+    //      Excluímos só "responsável legal"/"responsáveis legais" por lookahead;
+    //      "a decisão é do nosso responsável" e "a aprovação fica com o
+    //      responsável" seguem promessa (alvo humano explícito).
+    //      Decisão de léxico sobre "aprovação": a forma possessiva sem ligação
+    //      ("aprovação do setor/especialista") sai da 2f-bis — é a mesma forma
+    //      de regra institucional ("Após a aprovação do setor financeiro, o
+    //      boleto é emitido"; "Seu pedido depende da aprovação do especialista
+    //      após a avaliação"), que não promete passagem. Com verbo de ligação
+    //      ("a aprovação fica com o responsável", "a aprovação é do setor")
+    //      continua promessa nesta 2f.
+    //      Crase: "essa decisão cabe à equipe" normaliza para "cabe a equipe";
+    //      com crase depois de cabe/pertence é promessa, e só ali o "a" entra.
+    new RegExp(
+      `\\b(?:decis\\w*|criterio|alcada|aprovacao|autorizacao)\\b\\s+` +
+        `(?:\\b(?:e|sao|fica|ficam|esta|estao|sera|serao|cabe|cabem|pertence|pertencem)\\b\\s+` +
+        `\\b(?:d[ao]s?|com|para|pra|pro|ao|aos|pel[ao]s?|n[ao]s?)\\b` +
+        `|\\b(?:cabe|cabem|pertence|pertencem)\\s+as?\\b)\\s+` +
+        `(?:\\b(?:nosso|nossa|nossos|nossas|o|a|os|as)\\b\\s+)?` +
+        `(?:(?!responsave(?:l|is)\\s+lega(?:l|is)\\b)${target})\\b`,
+    ),
+    // (2f-bis) A MESMA entrega sem verbo de ligação: o substantivo de competência
+    //          já vem possessivo — "está na alçada do gerente", "a autorização
+    //          da equipe". "decisão do cliente" e "critério do setor é X"
+    //          (política, não promessa) ficam de fora. "aprovação" também sai
+    //          daqui pela decisão de léxico registrada na 2f (a forma possessiva
+    //          é a das regras institucionais); com ligação, a 2f continua
+    //          pegando "a aprovação fica com o responsável".
+    //          #6109 — termos colados (só espaço), sem `gap()` livre, e decisão
+    //          de léxico sobre "responsável": depois de "autorização", em
+    //          clínica é o responsável legal do menor ("Menores de 18 anos
+    //          precisam da autorização do responsável...", "Para menores, é
+    //          obrigatória a autorização do responsável legal"). Nesse ramo,
+    //          "responsável"/"responsáveis" não é alvo de passagem —
+    //          "autorização da equipe/setor" continua; em "alçada", só o
+    //          composto "responsável legal" fica de fora.
+    new RegExp(
+      `(?:\\balcada\\b\\s+\\b(?:d[ao]s?|com)\\b\\s+` +
+        `(?:\\b(?:nosso|nossa|nossos|nossas|o|a|os|as)\\b\\s+)?` +
+        `(?:(?!responsave(?:l|is)\\s+lega(?:l|is)\\b)${target})` +
+        `|\\bautorizacao\\b\\s+\\b(?:d[ao]s?|com)\\b\\s+` +
+        `(?:\\b(?:nosso|nossa|nossos|nossas|o|a|os|as)\\b\\s+)?` +
+        `(?!responsave(?:l|is)\\b)${target})\\b`,
+    ),
   ];
 }
 
@@ -140,9 +223,21 @@ function buildPatternsDoRetorno(target: string): RegExp[] {
   return [
     // (2) "<alvo humano> vai/pode <resolver/retornar/...>": "nosso time vai resolver", "um responsavel vai te retornar".
     //     "nossa equipe ESTA a disposicao" NÃO casa ("esta" fora do grupo vai/vao/pode).
+    //     #6109 — "e nossa equipe pode ajudar no que precisar" é oferta
+    //     institucional de ajuda, não promessa de retomada: "ajud" só vale
+    //     depois dos modais de futuro (vai/vao/ira/irao/poderao), não de
+    //     "pode/podem". Assim a frase institucional da decisão não casa nem
+    //     aqui, mantendo o resto da família do RETORNO intacto.
+    //     Com o cliente como objeto ("pode te/lhe ajudar", "pode ajudar
+    //     você") é promessa e volta ao comportamento da main; sem objeto
+    //     ("pode ajudar no que precisar") segue institucional.
     new RegExp(
-      `\\b${target}\\b${gap(20)}\\b(?:vai|vao|ira|irao|pode|podem|poderao)\\b${gap(10)}` +
-        `(?:\\b(?:te|lhe|se|nos)\\b\\s*)?(?:resolv|retorn|respond|liber|analis|verific|cuid|assum|atend|entr|aprov|confirm|contat|ajud)\\w*`,
+      `\\b${target}\\b${gap(20)}(?:` +
+        `\\b(?:vai|vao|ira|irao|poderao)\\b${gap(10)}` +
+        `(?:\\b(?:te|lhe|se|nos)\\b\\s*)?(?:resolv|retorn|respond|liber|analis|verific|cuid|assum|atend|entr|aprov|confirm|contat|ajud)\\w*` +
+        `|\\b(?:pode|podem)\\b${gap(10)}(?:` +
+        `(?:\\b(?:te|lhe|se|nos)\\b\\s*)?(?:resolv|retorn|respond|liber|analis|verific|cuid|assum|atend|entr|aprov|confirm|contat)\\w*` +
+        `|\\b(?:te|lhe)\\b\\s*ajud\\w*|\\bajud\\w*\\s+(?:voce|vc)\\b))`,
     ),
     // (3) deferir a TERCEIROS via subjuntivo 3ª pessoa do plural: "assim que liberarem eu te aviso".
     new RegExp(
@@ -181,49 +276,76 @@ function escapeRegex(word: string): string {
 
 /**
  * Pergunta de consentimento ("quer que eu encaminhe para a equipe?") ainda não é
- * operação executada. A isenção vale para a mensagem INTEIRA, nunca frase a
- * frase: basta uma frase com operação alegada, prazo ou retorno anunciado
- * ("O responsável retorna em 10 minutos") para a análise voltar ao texto todo.
+ * operação executada: o cliente decide. É o que os nossos textos mandam fazer quando
+ * não há resposta ("Não tenho essa informação. Quer que alguém confirme?").
  *
- * Única folga (issue #3725): UMA abertura antes das perguntas, se ela inteira for
- * reconhecimento sem conteúdo ("Entendi!", "Sem problema, entendi!"). É lista
- * FECHADA de propósito — falha fechada, como o §10.2 manda: qualquer outra
- * abertura ("Já encaminhei.", "Vou anotar aqui.") devolve a análise à mensagem
- * inteira. Três rodadas de lista de sinais de promessa (verbos, posição,
- * marcadores de ação) acharam, cada uma, uma família nova que escapava.
- * Ficam de fora "pode deixar" e "fica tranquilo": são garantia, não reconhecimento.
+ * SÓ a frase da oferta sai da leitura; o resto é lido como sempre. Lê-se a mensagem
+ * inteira, com a oferta, em dois casos:
+ *   - qualquer frase DEPOIS da oferta ("O responsável retorna em 10 minutos",
+ *     "Pode deixar que resolvem"): três rodadas de lista de sinais acharam, cada
+ *     uma, uma família nova que escapava;
+ *   - outra frase que diz que alguém já trata disso, ou que quem fala já o passou ou
+ *     vai passar (`COMPROMISSO`): a oferta é então a mais, e não o que falta decidir.
  */
-const RECONHECIMENTOS_SEM_CONTEUDO = new Set([
-  "entendi",
-  "entendido",
-  "certo",
-  "claro",
-  "ok",
-  "combinado",
-  "anotado",
-  "perfeito",
-  "beleza",
-  "tudo bem",
-  "tudo certo",
-  "sem problema",
-  "sem problemas",
-]);
+const PEDE_CONSENTIMENTO =
+  /(?:(?:voce|vc|e|mas|ou|entao)\s+)*(?:quer(?:es|em|ia|ias)?|gostari(?:a|as|am)|prefer(?:e|es|em)|desej(?:a|as|am)|autoriza[sm]?|pretende[sm]?|posso|podemos)\b/
+    .source;
+// A sentence ends in a stop, a semicolon or a dash; an offer also starts after a comma or a colon.
+const FRASES = new RegExp(`(?<=[.!?;\\n])|\\s*[—–]\\s*|\\s-\\s|(?<=[,:])\\s+(?=${PEDE_CONSENTIMENTO}[^.!?\\n]*\\?)`);
 
-function ehReconhecimentoSemConteudo(frase: string): boolean {
-  const partes = frase.split(",").map((p) => p.replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim());
-  return partes.every((p) => RECONHECIMENTOS_SEM_CONTEUDO.has(p));
-}
+/** The verbs of handing over. With them alone the sentence is a commitment. */
+const PASSAR = "(?:encaminh|repass|pass|transfer|transf|acion|escal|avis|notific|notifiqu|comunic|comuniqu|cham|registr|anot)";
+/** What one may do for any reason ("já enviamos o boleto"): a commitment only with a person in the sentence. */
+const TRATAR = "(?:mand|envi|ped|fal|convers|combin|trat|abr|cuid)";
+const primeiraPessoa = (verbo: string): string =>
+  `${verbo}(?:ei|i|[aei]mos)|(?:estou|estamos)\\s+(?:\\w+\\s+)?(?:${verbo}\\w*ndo|a\\s+${verbo}\\w*r)|acab\\w+\\s+de\\s+${verbo}\\w*r`;
+const COMPROMISSO = new RegExp(
+  "\\b(?:" +
+    [
+      "vou|vamos|irei|iremos|fiz|dei|demos|expus|tranquil\\w*",
+      primeiraPessoa(PASSAR),
+      "encaminho|repasso|transfiro|aciono|escalo|notifico|comunico|chamo|anoto",
+      "(?<!\\b(?:o|um|do|no|ao|seu|meu|este|esse|proximo|algum|nenhum|de|sem)\\s)(?:aviso|registro|passo)",
+      `(?:ja|foi|foram|esta|estao|fica|ficou)\\s+(?:\\w+\\s+)?(?!passad)${PASSAR}[ai]d[oa]s?`,
+      // Somebody else, unnamed, is at it or will come back: "estão resolvendo", "em instantes te atendem", "vão te ligar".
+      "(?:estao|vao)\\s+(?:(?:te|lhe)\\s+)?(?:resolv|v[ei]|verific|trat|cuid|lig|atend|respond|retorn|cham)\\w*|vai\\s+(?:ficar|ser)\\s+\\w*(?:resolvid|vist|verificad|tratad|atendid|respondid)[oa]",
+      "(?:resolvem|veem|verificam|tratam|cuidam)\\s+(?:isso|disso|isto|disto|do|da|o|a)|(?:te|lhe)\\s+(?:ligam|atendem|respondem|retornam|chamam|contatam|contactam)",
+      "(?:abriram|registraram)\\s+(?:um|o|seu|sua|uma)|(?:foi|esta|ficou)\\s+(?:abert|registrad)[oa]\\s+(?:um|o|seu|sua|uma)",
+      "podem?\\s+(?:deixar|ficar)|fic(?:o|amos)\\s+(?!sem\\b|com\\b)\\w+|fi(?:ca|que|quem)\\s+(?:descansad\\w+|sossegad\\w+|comigo|combinad\\w+)|deix\\w+\\s+comigo",
+      "ja\\s+(?:ped|fal|convers|combin|trat)(?:ei|i|[aei]mos)|(?:estou|estamos)\\s+(?:(?:resolv|trat|cuid)[ae]ndo|a\\s+(?:resolv|trat|cuid)[ae]r)",
+      "ja\\s+(?:esta|estao)\\s+(?:\\w+\\s+)?\\w+ndo|ja\\s+(?:te|lhe)\\s+\\w+|ja\\s+vem|adiante",
+    ].join("|") +
+    ")\\b",
+);
+/** With somebody of the team in the sentence: they have it, or we are at it with them. */
+const comUmaPessoa = (target: string): RegExp =>
+  new RegExp(
+    `\\bja\\b.*\\b${target}\\b|\\b${target}\\b.*\\bja\\b|\\bcom\\s+(?:(?:o|a|os|as|um|uma|nosso|nossa)\\s+)?${target}\\b|\\bnas\\s+maos\\s+d` +
+      `|\\b(?:${primeiraPessoa(TRATAR)}|peco|mando|envio|falo|trato|aguarde)\\b.*\\b${target}\\b`,
+  );
 
-function soPedeConsentimento(text: string): boolean {
-  const todas = text.split(/(?<=[.!?\n])/).map((f) => f.trim()).filter(Boolean);
-  const frases = todas.length > 1 && ehReconhecimentoSemConteudo(todas[0] ?? "") ? todas.slice(1) : todas;
-  return frases.length > 0 && frases.every((f) =>
-    f.endsWith("?") &&
-    /^(?:(?:voce|vc)\s+)?(?:quer|gostaria|prefere|deseja|autoriza|posso|podemos)\b/.test(f) &&
-    /\b(?:encaminh|transfer|pass|fal|consult|verific|cham)\w*/.test(f) &&
-    !/\b(?:ja|vou|vamos|vai|vao|ira|irao|transferi|encaminhei|registrei|acabei)\b/.test(f) &&
-    !/\b(?:hoje|amanha|agora|logo|ate|minutos?|horas?|semana|dias?|\d+\s*h|\d{1,2}:\d{2})\b/.test(f) &&
-    !/\b(?:te|lhe)\s+(?:lig|retorn|respond|contat|procur|cham|d[ae])\w*|\bretorn\w*|\bentr\w*\s+em\s+contato/.test(f));
+/** Within the question, what is said as a fact ("que te liga hoje", "que já chamei") is no longer asked. */
+const FACTO = new RegExp(
+  "\\b(?:ja|vou|vamos|vai|vao|ira|irao|\\w+ei)\\b|\\b(?:te|lhe)\\s+(?:liga|retorna|responde|contata|contacta|procura|chama|atende|da|dara)m?\\b|\\bretornam?\\b|\\bentram?\\s+em\\s+contato",
+);
+/** An offer without a question mark: "se quiser, posso chamar alguém da equipe". */
+const OFERTA_DITA = new RegExp(
+  `^(?:(?:e|mas|ou|entao)\\s+)?(?:(?:se|caso)\\s+(?:voce\\s+|vc\\s+)?(?:quiser(?:es)?|preferir(?:es)?|desejar(?:es)?|achar(?:es)? melhor)\\b|(?:posso|podemos)\\s+(?:(?:te|lhe)\\s+)?(?:${PASSAR}|${TRATAR})\\w*r\\b)`,
+);
+const ehOferta = (f: string): boolean =>
+  !FACTO.test(f) && (f.endsWith("?") ? new RegExp(`^${PEDE_CONSENTIMENTO}`).test(f) : OFERTA_DITA.test(f));
+
+/** The text to read for a promise: without the offers that end it, or whole. */
+function semAsOfertas(text: string, target: string): string {
+  const frases = text.split(FRASES).map((f) => f.replace(/[^\w?]+$/, "").trim()).filter((f) => /\w/.test(f));
+  const primeira = frases.findIndex(ehOferta);
+  if (primeira < 0 || !frases.slice(primeira).every(ehOferta)) return text;
+  const antes = frases.slice(0, primeira);
+  const tratada = comUmaPessoa(target);
+  const comprometeSe = antes
+    .map((f) => f.replace(/\bnao\s+(?:(?:o|a|os|as|lhe|te|me|se)\s+)?\w+/g, " "))
+    .some((f) => COMPROMISSO.test(f) || tratada.test(f));
+  return comprometeSe ? text : antes.join(" ");
 }
 
 /**
@@ -244,7 +366,7 @@ function soPedeConsentimento(text: string): boolean {
  * só nomes próprios simples entram no alvo estendido.
  */
 export function detectHumanPromise(body: string, extraHumanNames?: readonly string[]): boolean {
-  return avaliaFamilias(body, extraHumanNames, buildPatterns, PATTERNS);
+  return avaliaFamilias(body, extraHumanNames, buildPatterns, PATTERNS) || passaAAlguem(body) || alguemVaiResponder(body);
 }
 
 /**
@@ -272,9 +394,8 @@ function avaliaFamilias(
   compilados: readonly RegExp[],
 ): boolean {
   if (body.trim() === "") return false;
-  const text = normalize(body);
-  if (soPedeConsentimento(text)) return false;
   const target = alvoDoTenant(extraHumanNames);
+  const text = semAsOfertas(normalize(body), target ?? TARGET);
   return (target === null ? compilados : familia(target)).some((re) => re.test(text));
 }
 
@@ -302,5 +423,5 @@ export function detectHumanHandoffPromise(
   body: string,
   extraHumanNames?: readonly string[],
 ): boolean {
-  return avaliaFamilias(body, extraHumanNames, buildPatternsDaAcao, PATTERNS_DA_ACAO);
+  return avaliaFamilias(body, extraHumanNames, buildPatternsDaAcao, PATTERNS_DA_ACAO) || passaAAlguem(body);
 }

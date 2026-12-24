@@ -132,10 +132,16 @@ export interface Transcodificacao {
  * Só os contêineres de áudio que este módulo recebe, lidos só do arquivo local:
  * o ffmpeg não adivinha o formato de entrada por conta própria. Vai ANTES do
  * `-i`, em toda chamada daqui.
+ *
+ * `mp3`, `aac`, `amr` e `wav` entraram com o áudio por URL (#3266): um `.mp3`
+ * publicado numa ação de automação é o caso comum, e o demuxer fora da lista
+ * fazia o ffmpeg recusar a entrada — a conversão "falhava" devolvendo o
+ * original, que num canal `opus-only` chega como anexo de música. A lista
+ * continua sendo de DEMUXERS locais (nada de protocolo de rede).
  */
 export const ENTRADA_ACEITA = [
   "-protocol_whitelist", "file",
-  "-format_whitelist", "ogg,matroska,webm,mov,mp4,m4a,3gp,3g2,mj2",
+  "-format_whitelist", "ogg,matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,mp3,aac,amr,wav",
 ] as const;
 
 /**
@@ -289,6 +295,43 @@ export async function paraReproducaoAac(
     const restantes = (emCursoPorOrganizacao.get(organizationId) ?? 1) - 1;
     if (restantes > 0) emCursoPorOrganizacao.set(organizationId, restantes);
     else emCursoPorOrganizacao.delete(organizationId);
+    if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/**
+ * Length of a recording in seconds, measured by decoding it (a browser webm carries no duration
+ * header). `null` when ffmpeg is missing or cannot read the file.
+ */
+export async function duracaoDoAudioEmSegundos(buffer: Buffer): Promise<number | null> {
+  let dir: string | null = null;
+  try {
+    dir = await mkdtemp(join(tmpdir(), "duracao-"));
+    const entrada = join(dir, "in.audio");
+    await writeFile(entrada, buffer);
+    const saida = await new Promise<string>((resolve, reject) => {
+      const proc = spawn(
+        "ffmpeg",
+        ["-nostdin", "-v", "error", "-progress", "pipe:1", ...ENTRADA_ACEITA, "-i", entrada, "-vn", "-f", "null", "-"],
+        { stdio: ["ignore", "pipe", "ignore"] },
+      );
+      const prazo = setTimeout(() => proc.kill("SIGKILL"), PRAZO_FFMPEG_MS);
+      let texto = "";
+      proc.stdout?.on("data", (d: Buffer) => {
+        texto = (texto + d.toString()).slice(-500);
+      });
+      proc.on("error", reject);
+      proc.on("close", (code) => {
+        clearTimeout(prazo);
+        if (code === 0) resolve(texto);
+        else reject(new Error(`ffmpeg_exit_${code}`));
+      });
+    });
+    const microssegundos = Number(saida.match(/out_time_us=(\d+)/g)?.at(-1)?.split("=")[1]);
+    return microssegundos > 0 ? microssegundos / 1_000_000 : null;
+  } catch {
+    return null;
+  } finally {
     if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }

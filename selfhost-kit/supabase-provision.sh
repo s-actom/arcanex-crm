@@ -205,11 +205,12 @@ json_str() { grep -o "\"$2\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" <<<"$1" | head 
 api() {
   local method="$1" path="$2" body="${3:-}"
   if [ -n "$body" ]; then
-    curl -sS -X "$method" "$API$path" \
-      -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
-      -H "Content-Type: application/json" -d "$body"
+    # The body goes by stdin: creating the project sends the database password in it.
+    printf '%s' "$body" | curl -sS -X "$method" "$API$path" \
+      -H @<(printf 'Authorization: Bearer %s\n' "$SUPABASE_ACCESS_TOKEN") \
+      -H "Content-Type: application/json" --data-binary @-
   else
-    curl -sS -X "$method" "$API$path" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN"
+    curl -sS -X "$method" "$API$path" -H @<(printf 'Authorization: Bearer %s\n' "$SUPABASE_ACCESS_TOKEN")
   fi
 }
 
@@ -325,7 +326,9 @@ step "Descobrindo o host do pooler (testando conexão real)"
 DB_URL=""
 for n in 0 1 2; do
   cand="postgresql://postgres.${REF}:${DB_PASS}@aws-${n}-${REGION}.pooler.supabase.com:5432/postgres"
-  if docker run --rm postgres:17-alpine psql "$cand" -c 'select 1' >/dev/null 2>&1; then
+  # The password goes by the environment, never on the command line.
+  if PGPASSWORD="$DB_PASS" docker run --rm -e PGPASSWORD postgres:17-alpine \
+    psql "${cand/:${DB_PASS}@/@}" -c 'select 1' >/dev/null 2>&1; then
     DB_URL="$cand"; c_grn "✓ pooler: aws-${n}-${REGION}"; break
   fi
 done

@@ -25,7 +25,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
-import { CANAIS_QUE_RESPONDEM_ANTES } from "@/lib/channels/capabilities";
+import { CANAIS_QUE_RESPONDEM_ANTES, CHANNEL_PROVIDER_META } from "@/lib/channels/capabilities";
 import { esquecerRetrato, recursoTemTrabalho, type RecursoDoCron } from "@/lib/cron/piso-ocioso";
 
 const pool = new pg.Pool({
@@ -88,6 +88,40 @@ describe("retrato do piso ocioso contra o baseline", () => {
       expect(await leitura("lembrete_de_agenda")).toBe(false);
     } finally {
       await pool.query("delete from agent_inbox_items where id = $1", [aviso]);
+    }
+  });
+
+  it("apagamento pendente mantém a redação de armazenamento acordada; o que já falhou não", async () => {
+    const org = randomUUID();
+    await semFk("insert into lgpd_apagamentos_pendentes (organization_id) values ($1)", [org]);
+    try {
+      expect(await leitura("redacao_de_storage")).toBe(true);
+      await pool.query("update lgpd_apagamentos_pendentes set status = 'falhado' where organization_id = $1", [org]);
+      expect(await leitura("redacao_de_storage")).toBe(false);
+    } finally {
+      await pool.query("delete from lgpd_apagamentos_pendentes where organization_id = $1", [org]);
+    }
+  });
+
+  it("a request waiting for its erasure, and a notice already owed, keep it awake too", async () => {
+    const org = randomUUID();
+    const pedido = randomUUID();
+    await semFk(
+      `insert into lgpd_requests (id, organization_id, request_type, source, status, due_at, result)
+       values ($1, $2, 'redact', 'manual', 'processing', now(), '{"aguarda_vinculos":true}')`,
+      [pedido, org],
+    );
+    await semFk("insert into lgpd_avisos_por_enviar (request_id, organization_id) values ($1, $2)", [pedido, org]);
+    try {
+      expect(await leitura("redacao_de_storage")).toBe(true);
+      await semFk("update lgpd_requests set status = 'completed', result = '{}' where id = $1", [pedido]);
+      // registered, but the request had not closed: nothing is owed yet
+      expect(await leitura("redacao_de_storage")).toBe(false);
+      await pool.query("update lgpd_avisos_por_enviar set tentar_em = now() where request_id = $1", [pedido]);
+      expect(await leitura("redacao_de_storage")).toBe(true);
+    } finally {
+      await pool.query("delete from lgpd_avisos_por_enviar where request_id = $1", [pedido]);
+      await pool.query("delete from lgpd_requests where id = $1", [pedido]);
     }
   });
 
@@ -173,6 +207,32 @@ describe("retrato do piso ocioso contra o baseline", () => {
       expect(await leitura("webhook_replay")).toBe(true);
     } finally {
       await pool.query("delete from webhook_events_log where id = any($1::uuid[])", [[aceita, captacao, velha]]);
+    }
+  });
+
+  it("entrega da Meta arquivada e não fechada acorda o webhook-replay; a recusada e a fechada não (#6301)", async () => {
+    // A rota da Meta arquiva a entrega com mensagem antes de processar, e a que
+    // ficou `received` é a que caiu no meio. Controle: sem linha aberta da Meta
+    // (instalação sem o canal, ou a recusa do contrato, que nasce `error`), o
+    // cron continua pulando a rodada como antes.
+    const aberta = randomUUID();
+    const recusada = randomUUID();
+    const inserir = (id: string, status: string) =>
+      semFk(
+        `insert into webhook_events_log (id, organization_id, provider, raw_body, valid_signature, status, received_at)
+         values ($1, $2, $3, '{}', true, $4, now() - interval '1 minute')`,
+        [id, randomUUID(), CHANNEL_PROVIDER_META, status],
+      );
+    try {
+      expect(await leitura("webhook_replay")).toBe(false);
+      await inserir(recusada, "error");
+      expect(await leitura("webhook_replay")).toBe(false);
+      await inserir(aberta, "received");
+      expect(await leitura("webhook_replay")).toBe(true);
+      await pool.query("update webhook_events_log set status = 'processed' where id = $1", [aberta]);
+      expect(await leitura("webhook_replay")).toBe(false);
+    } finally {
+      await pool.query("delete from webhook_events_log where id = any($1::uuid[])", [[aberta, recusada]]);
     }
   });
 

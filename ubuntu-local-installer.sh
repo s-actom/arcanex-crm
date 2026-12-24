@@ -38,7 +38,7 @@ fi
 if [ ! -f "package.json" ]; then
   step "Clonando o repositório Arcanex CRM..."
   git clone https://github.com/s-actom/arcanex-crm.git
-  cd Arcanex CRM
+  cd arcanex-crm
 fi
 
 if ! command -v pnpm >/dev/null 2>&1; then
@@ -108,22 +108,22 @@ WAHA_KEY_HASH=$(echo -n "$WAHA_KEY" | sha512sum | awk '{print $1}')
 # Até aqui este instalador gravava `SENTRY_DSN=` VAZIO no .env.local: a chave
 # existia, `load_env` a marcava como definida e ninguém era perguntado. Desde a
 # mudança do padrão, vazio significa DESLIGADO — então gravar vazio é o pior dos
-# dois mundos: parece consentimento e não envia nada. Quem responde "sim" leva o
-# token `comunidade`, que lib/sentry/dsn.ts resolve para o Sentry do projeto;
-# quem diz "não" — ou roda isto sem terminal, num provisionamento automático —
-# leva `off`, escrito com todas as letras.
+# dois mundos: parece consentimento e não envia nada. Quem informa o DSN do
+# próprio Sentry leva esse DSN; quem não informa — ou roda isto sem terminal, num
+# provisionamento automático — leva `off`, escrito com todas as letras.
 SENTRY_ESCOLHIDO="${SENTRY_DSN:-}"
 if [ -z "$SENTRY_ESCOLHIDO" ]; then
   if [ -t 0 ]; then
     step "Telemetria de erros (opcional)"
-    paint 36 "Podemos receber os relatórios de ERRO desta instalação (stack trace) para corrigir bugs que afetam todo mundo."
-    paint 36 "CPF, telefone e e-mail são substituídos, cabeçalhos sensíveis removidos e tokens de webhook redigidos da URL."
-    paint 36 "NÃO enviamos rastreamento de performance nem replay de sessão. Seus dados de clientes, conversas e banco NUNCA saem daqui."
+    paint 36 "A telemetria vem DESLIGADA. Se você usa o seu próprio Sentry, pode informar o DSN dele:"
+    paint 36 "vão para lá os relatórios de erro (CPF, telefone e e-mail substituídos), medições de desempenho"
+    paint 36 "e, quando há um erro, uma gravação dos instantes anteriores, com texto e mídia mascarados."
+    paint 36 "Não há gravação contínua da sessão."
     _tel=""
-    read -r -p "  Enviar relatórios de erro anonimizados? (s/N) " _tel || _tel=""
-    case "$(printf '%s' "$_tel" | tr '[:upper:]' '[:lower:]')" in
-      s|sim|y|yes) SENTRY_ESCOLHIDO="comunidade" ;;
-      *)           SENTRY_ESCOLHIDO="off" ;;
+    read -r -p "  DSN do seu Sentry (Enter deixa desligado): " _tel || _tel=""
+    case "$_tel" in
+      http://*@*|https://*@*) SENTRY_ESCOLHIDO="$_tel" ;;
+      *) SENTRY_ESCOLHIDO="off" ;;
     esac
   else
     # Sem terminal não há consentimento: desligado, e dito por extenso.

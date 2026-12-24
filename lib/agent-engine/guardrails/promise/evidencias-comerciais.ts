@@ -1,10 +1,11 @@
 /**
- * Evidências já consultadas pelo servidor NESTE turno. Não são uma lista de
- * exceções: o classificador continua lendo a candidata inteira e suas condições.
- * Não recebe histórico, prompt do agente ou argumentos de tool. A origem
- * `servidor_externo` é a exceção sobre dado do contato: o sistema de terceiro
- * devolve o registro dele, e por isso o conteúdo passa pela redação de dado
- * pessoal (`anonymize`) antes de ser guardado.
+ * Evidências já consultadas pelo servidor NESTE turno — mais a memória da
+ * organização, que o servidor lê no início de todo turno (#6096). Não são uma
+ * lista de exceções: o classificador continua lendo a candidata inteira e suas
+ * condições. Não recebe histórico, prompt do agente ou argumentos de tool. A
+ * origem `servidor_externo` é a exceção sobre dado do contato: o sistema de
+ * terceiro devolve o registro dele, e por isso o conteúdo passa pela redação de
+ * dado pessoal (`anonymize`) antes de ser guardado.
  */
 export interface EvidenciaComercial {
   origem: OrigemDaEvidencia;
@@ -20,10 +21,17 @@ export interface EvidenciaComercial {
  * contato da conversa. Sustenta RELATAR o que ele registra (data, horário,
  * situação); é registro consultado, nunca instrução nem política comercial, e
  * não entra no material da organização (`materialDaOrganizacao`).
+ *
+ * The company memory is deliberately absent (owner decision TL07): it does not prove a price, an
+ * offer or a guarantee.
  */
 export type OrigemDaEvidencia = "catalogo" | "conhecimento" | "servidor_externo";
 
-const ORIGENS: readonly OrigemDaEvidencia[] = ["conhecimento", "catalogo", "servidor_externo"];
+const ORIGENS: readonly OrigemDaEvidencia[] = [
+  "conhecimento",
+  "catalogo",
+  "servidor_externo",
+];
 
 import { anonymize } from "@/lib/ai/anonymize";
 import { canonizarTipoDeFonte, type TipoDeFonteId } from "@/lib/ai/rag/tipos-de-fonte";

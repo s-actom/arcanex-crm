@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
+  teto: vi.fn(),
   generate: vi.fn(),
   send: vi.fn(),
   audit: vi.fn(),
@@ -15,7 +16,9 @@ const mocks = vi.hoisted(() => ({
   paradas: vi.fn(),
   prepare: vi.fn(),
   preparo: vi.fn(),
+  aviso: vi.fn(),
 }));
+vi.mock("@/lib/automation/aviso-de-teto", () => ({ avisarTetoDiario: mocks.aviso }));
 vi.mock("@/app/api/v1/messages/_handler", () => ({ sendMessageHandler: mocks.send }));
 vi.mock("@/lib/audit", () => ({ audit: mocks.audit }));
 vi.mock("@/lib/agent-engine/agent/abordagem-de-formulario", () => ({
@@ -48,6 +51,8 @@ vi.mock("@/lib/agent-engine/pacing/store", () => ({
   recordSend: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@/lib/agent-engine/pacing/engine", () => ({
+  tetoDoDia: mocks.teto, // `null` by default: no cap, the send is recorded as before
+  dayStartInTz: () => new Date(0),
   janelaDeEnvioAberta: mocks.open,
   // A prospecção lê o portão próprio (dias + horas, 0642) — o genérico não é
   // mais chamado neste worker. Sem estas duas chaves o import morre e TODOS os
@@ -155,6 +160,7 @@ function database(
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.knobs.mockResolvedValue({ knobs: {} });
+  mocks.teto.mockReturnValue(null);
   mocks.open.mockReturnValue(true);
   mocks.prospeccaoAberta.mockReturnValue(true);
   mocks.pacing.mockReturnValue({ allow: true, waitMs: 0 });
@@ -1544,5 +1550,39 @@ describe("confereWhatsapp — a régua da empresa, sem banco (#4871)", () => {
   });
   it("leitura ilegível (null): não confere", () => {
     expect(confereWhatsapp(true, null, A)).toBe(false);
+  });
+});
+
+describe("the number's daily cap on the cold approach", () => {
+  /** `vaga`: what `fn_reservar_envio` answers (`null` = cap full). */
+  function banco(vaga: string | null) {
+    const db = database();
+    const original = db.query.getMockImplementation()!;
+    db.query.mockImplementation(async (sql: string, params?: unknown[]) =>
+      sql.includes("fn_reservar_envio") ? { rows: [{ vaga }] } : original(sql, params),
+    );
+    return db;
+  }
+  const comandos = (db: ReturnType<typeof banco>) => db.query.mock.calls.map(([sql]) => sql);
+
+  it("full when the slot is taken: nothing leaves and the candidate stays queued (rollback)", async () => {
+    mocks.teto.mockReturnValue(20);
+    const db = banco(null);
+    await sendNextCandidate({} as never, db as never, {} as never, campaign);
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect(comandos(db)).toContain("rollback");
+    expect(comandos(db)).not.toContain("commit");
+    // The team is told why nothing left, and the repeat of this candidate keeps one slot.
+    expect(mocks.aviso).toHaveBeenCalledWith(expect.anything(), id, id);
+    const pedido = db.query.mock.calls.find(([sql]) => String(sql).includes("fn_reservar_envio"));
+    expect(pedido?.[1]).toContain("prospeccao:candidate");
+  });
+
+  it("with room: takes the slot and sends", async () => {
+    mocks.teto.mockReturnValue(20);
+    const db = banco("slot-1");
+    await sendNextCandidate({} as never, db as never, {} as never, campaign);
+    expect(mocks.send).toHaveBeenCalledTimes(1);
+    expect(comandos(db).some((sql) => sql.includes("fn_reservar_envio"))).toBe(true);
   });
 });

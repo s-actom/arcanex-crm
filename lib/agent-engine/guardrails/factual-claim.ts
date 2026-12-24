@@ -40,6 +40,7 @@
  * `lib/ai/decisao/afirmacao-de-fato.ts` é quem conversa com o Jev e grava; o
  * que está aqui é puro (sem rede, sem banco) — é o que o gate lê.
  */
+import { OFERECA_A_EQUIPE } from "@/lib/ai/prompts/oferecer-a-equipe";
 import type { Resposta } from "@/lib/ai/decisao/cliente";
 
 /** `claim_i` ACIMA daqui = a frase afirma fato; `contradicts_i` ACIMA daqui = a base diz o contrário. */
@@ -323,7 +324,7 @@ export function renderVetoDeAfirmacao(veredito: VereditoDaAfirmacao, frase: stri
     );
   }
   return (
-    `Isto não está na base consultada: "${frase}". Consulte o material de novo ou diga que vai ` +
-    "confirmar antes de afirmar."
+    `Isto não está na base consultada: "${frase}". Consulte o material de novo. Se não estiver lá, ` +
+    `${OFERECA_A_EQUIPE}.`
   );
 }

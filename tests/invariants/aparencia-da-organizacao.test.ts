@@ -160,7 +160,8 @@ describe("fn_definir_aparencia_da_organizacao", () => {
     try {
       await expect(comoUsuario(ADMIN_A, ORG_A, { template: "lavanda" }, "aal1")).rejects.toMatchObject({
         code: "42501",
-        message: expect.stringContaining("mfa_required"),
+        // 9801: no role without the code, so the role check refuses first.
+        message: expect.stringContaining("sem_permissao"),
       });
       const r = await comoUsuario(ADMIN_A, ORG_A, { template: "lavanda" }, "aal2");
       expect(r.aparencia).toEqual({ template: "lavanda" });

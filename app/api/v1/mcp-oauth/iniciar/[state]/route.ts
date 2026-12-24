@@ -12,6 +12,7 @@
  * aceitar varredura. Módulo opcional `mcp_por_agente` desligado (doc 252) =
  * 404, a resposta de uma rota nunca instalada.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
@@ -48,7 +49,7 @@ export async function GET(req: NextRequest, contexto: { params: Promise<{ state:
     return comIdDaRequisicao(new NextResponse(null, { status: 429, headers: { "Retry-After": String(JANELA_SEGUNDOS) } }), req);
   }
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "mcp_por_agente"))) return comIdDaRequisicao(new NextResponse(null, { status: 404 }), req);
+  if (!(await moduloLigado(admin, "mcp_por_agente"))) return await recusaDeModulo(undefined, comIdDaRequisicao(new NextResponse(null, { status: 404 }), req));
   const { state } = await contexto.params;
   const desfecho = await iniciarAutorizacao(admin, state);
   if (!desfecho.ok) {

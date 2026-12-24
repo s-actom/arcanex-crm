@@ -52,6 +52,9 @@ export function ResetPasswordForm() {
       } else if (res.error === "mfa_invalid") {
         setNeedsMfa(true);
         setServerError(t("Código de verificação inválido. Tente de novo."));
+      } else if (res.error === "mfa_locked") {
+        setNeedsMfa(true);
+        setServerError(t("Muitas tentativas. Aguarde alguns minutos antes de tentar novamente."));
       } else if (res.error === "session_expired") {
         setServerError(t("Sessão de redefinição expirada. Peça um novo link em Recuperar senha."));
       } else if (res.error === "same_password") {
@@ -61,7 +64,8 @@ export function ResetPasswordForm() {
         // erro de campo, para a explicação não depender do caminho.
         setServerError(t(SENHA_LONGA_DEMAIS));
       } else if (res.error === "validation_error") {
-        setServerError(t("Dados inválidos. Confira os campos."));
+        const recusaDaSenha = (res.details?.password as string[] | undefined)?.[0];
+        setServerError(recusaDaSenha ?? t("Dados inválidos. Confira os campos."));
       } else {
         setServerError(t("Não foi possível redefinir a senha. Tente novamente."));
       }
@@ -72,11 +76,11 @@ export function ResetPasswordForm() {
     <form
       method="post"
       onSubmit={handleSubmit(onSubmit)}
-      className="space-y-4"
+      className="space-y-5"
       autoComplete="on"
       noValidate
     >
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <Label htmlFor="password">{t("Nova senha")}</Label>
         <div className="relative">
           <Input
@@ -103,7 +107,7 @@ export function ResetPasswordForm() {
         )}
         <PasswordStrength password={password} />
       </div>
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <Label htmlFor="password_confirm">{t("Confirmar nova senha")}</Label>
         <div className="relative">
           <Input
@@ -135,7 +139,7 @@ export function ResetPasswordForm() {
         )}
       </div>
       {needsMfa && (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <Label htmlFor="mfa_code">{t("Código de verificação (2 etapas)")}</Label>
           <Input
             id="mfa_code"

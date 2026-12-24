@@ -11,6 +11,8 @@ const mock = vi.hoisted(() => ({
   tabelas: [] as string[],
 }));
 
+// The doubles here have no module tables; an unreadable switch is pinned elsewhere (OUT-05).
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/auth/require-role", () => ({
   requireRole: async () => ({ ok: true, user: { id: "u1" }, org: { orgId: "org-1", role: "manager" } }),
 }));
@@ -80,5 +82,13 @@ describe("a inscrição", () => {
   it("janela inválida é recusada na escrita", async () => {
     const janelas = [{ dia: 2, de: "09:00", ate: "12:00" }];
     expect((await POST(pedido({ ...INSCRICAO, consentimento: true, janelas }))).status).toBe(422);
+  });
+
+  it("24:00 só vale como FIM da janela: como início, é recusado na escrita (#6584)", async () => {
+    const janelas = [{ dow: 2, start: "24:00", end: "24:00" }];
+    const resposta = await POST(pedido({ ...INSCRICAO, consentimento: true, janelas }));
+    expect(resposta.status).toBe(422);
+    expect((await resposta.json()).error.details).toHaveProperty("janelas");
+    expect(mock.inscreverNaEspera).not.toHaveBeenCalled();
   });
 });

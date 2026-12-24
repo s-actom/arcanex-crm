@@ -14,6 +14,8 @@ vi.mock("@/lib/api/auth-dual", () => ({
   tetoDeEscritaDoToken: vi.fn(),
 }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
+// The receipts are server-only: the helper reaches them with the service client.
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => clienteFake([]) }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn() }));
 
 /**

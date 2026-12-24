@@ -110,16 +110,24 @@ for arch in aarch64 arm64; do
 
   imagem_waha="$(cd "$TMP" && env FAKE_ARCH="$arch" PATH="$TMP/bin:$PATH" \
     bash -c '. "$1"; imagem_waha_padrao_para_host' _ "$COMMON")"
-  if [ "$imagem_waha" != 'devlikeapro/waha:noweb-arm-2026.10.1' ]; then
+  if [ "$imagem_waha" != 'devlikeapro/waha:noweb-arm-2026.11.1' ]; then
     printf '✗ ARM64 (%s) escolheu WAHA inesperado: %s\n' "$arch" "$imagem_waha"; fail=1
   else
     printf '✓ ARM64 (%s) escolhe WAHA NOWEB ARM64 pinado\n' "$arch"
+  fi
+  # Without the mark, the next kit takes this default for a choice of the operator and keeps it.
+  marca="$(cd "$TMP" && : > sem-waha.env && env -u WAHA_IMAGE FAKE_ARCH="$arch" PATH="$TMP/bin:$PATH" \
+    bash -c '. "$1"; waha_desta_versao sem-waha.env; printf %s "${WAHA_IMAGE_PADRAO_DO_KIT:-}"' _ "$COMMON")"
+  if [ "$marca" != 'devlikeapro/waha:noweb-arm-2026.11.1' ]; then
+    printf '✗ ARM64 (%s) sem WAHA_IMAGE no .env: o padrão do kit ficou sem marca (%s)\n' "$arch" "$marca"; fail=1
+  else
+    printf '✓ ARM64 (%s) sem WAHA_IMAGE no .env: o padrão do kit fica marcado\n' "$arch"
   fi
 done
 
 imagem_waha="$(cd "$TMP" && env FAKE_ARCH=x86_64 PATH="$TMP/bin:$PATH" \
   bash -c '. "$1"; imagem_waha_padrao_para_host' _ "$COMMON")"
-if [ "$imagem_waha" != 'devlikeapro/waha:latest-2026.10.1' ]; then
+if [ "$imagem_waha" != 'devlikeapro/waha:latest-2026.11.1' ]; then
   printf '✗ x86_64 escolheu WAHA inesperado: %s\n' "$imagem_waha"; fail=1
 else
   printf '✓ x86_64 mantém o WAHA NOWEB pinado atual\n'

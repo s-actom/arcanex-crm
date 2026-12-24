@@ -70,6 +70,13 @@ export const promessaSchema = z.object({
  */
 export const declaracaoDoTurnoSchema = z
   .object({
+    /**
+     * The customer is waiting for a person: they asked for somebody of the team, or were
+     * told that somebody would take over. It is what reaches a request no rule recognised, in
+     * any language (`fim/waiting-for-person.ts`). A wrong value counts as not said: one
+     * yes or no is never worth the rest of the close.
+     */
+    espera_humano: z.boolean().or(z.stringbool()).optional().catch(undefined),
     intencoes: z.array(intencaoSchema).default([]),
     promessas: z.array(promessaSchema).default([]),
     nada_a_declarar: z
@@ -97,18 +104,20 @@ export type DeclaracaoDoTurno = z.infer<typeof declaracaoDoTurnoSchema>;
 export const DECLARACAO_INSTRUCTION =
   'Inclua também o campo "declaracao", com o que você entendeu deste turno: ' +
   '{"intencoes": [{"o_que": "…", "evidencia": "…"}], "promessas": [{"o_que": "…", "prazo": "…"|null}], ' +
-  '"nada_a_declarar": false}. ' +
+  '"nada_a_declarar": false, "espera_humano": false}. ' +
   'Em "intencoes", o que a pessoa quer, em linguagem simples ("quer remarcar", "desistiu por causa do preço"), ' +
   'com o trecho da conversa que mostra isso. Em "promessas", tudo que você prometeu a ela — ' +
   'inclusive "vou verificar e te aviso" — com o prazo quando houver combinado um. ' +
   'Se o turno não teve nem intenção nem promessa, mande "nada_a_declarar": true e as duas listas vazias. ' +
+  'Em "espera_humano", true se neste turno a pessoa pediu para falar com alguém da equipe, ou se você disse que ' +
+  'alguém da equipe vai atendê-la; senão, false. Quem recusa, ou só pergunta o horário, não pediu. ' +
   'Nunca invente: sem trecho que sustente, não declare.';
 
 /**
  * A mesma instrução no idioma da organização (#4260, item 1).
  *
- * As CHAVES do JSON não mudam de língua: `intencoes`, `promessas` e
- * `nada_a_declarar` são lidas por `declaracaoDoTurnoSchema` — traduzir a chave
+ * As CHAVES do JSON não mudam de língua: `intencoes`, `promessas`,
+ * `nada_a_declarar` e `espera_humano` são lidas por `declaracaoDoTurnoSchema` — traduzir a chave
  * mudaria o contrato, não o idioma. `pt-BR` devolve a constante acima.
  */
 export function instrucaoDeDeclaracao(idioma: Idioma = 'pt-BR'): string {

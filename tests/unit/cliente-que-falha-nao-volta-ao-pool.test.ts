@@ -39,6 +39,7 @@ import { claimJobs, completeJob } from '@/lib/agent-engine/queue/queue';
 import { requireRole, type RoleCheck } from '@/lib/auth/require-role';
 import type { AuthUser } from '@/lib/auth/types';
 
+vi.mock("@/lib/contacts/session-sees", () => import("./helpers/opcao-desligada"));
 vi.mock('@/lib/auth/require-role', () => ({ requireRole: vi.fn() }));
 vi.mock('@/lib/agent-engine/db/request-pool', () => ({ getRequestPool: vi.fn() }));
 vi.mock('@/lib/audit', () => ({ audit: vi.fn(async () => undefined) }));

@@ -1,3 +1,4 @@
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 import { z } from "zod";
@@ -38,7 +39,7 @@ const patchSchema = z.object({
  */
 async function seModuloDesligado(requestId: string, organizacaoId: string): Promise<Response | null> {
   if (await moduloLigado(createAdminClient(), "propostas", organizacaoId)) return null;
-  return fail("not_found", "Not found.", 404, { requestId });
+  return await recusaDeModulo(requestId, fail("not_found", "Not found.", 404, { requestId }), organizacaoId);
 }
 
 export async function GET(req: NextRequest): Promise<Response> {
@@ -50,7 +51,10 @@ export async function GET(req: NextRequest): Promise<Response> {
   const desligado = await seModuloDesligado(requestId, authz.organizationId);
   if (desligado) return desligado;
   const supabase = authz.supabase;
-  const { data } = await supabase.from("organizations").select("settings").eq("id", authz.organizationId).single();
+  const { data, error } = await supabase.from("organizations").select("settings").eq("id", authz.organizationId).single();
+  if (error || !data) {
+    return fail("internal_error", traduzir("Não consegui ler esta configuração agora.", authz.idioma ?? IDIOMA_PADRAO), 500, { requestId });
+  }
   const propostasGravadas = (data?.settings as Record<string, unknown> | null)?.proposals as Record<string, unknown> | null;
   // N2 — o default de `followup_dias` vale também para organização que gravou
   // o objeto ANTES do knob existir (o `??` abaixo só cobriria `proposals`
@@ -83,7 +87,8 @@ export async function PATCH(req: NextRequest): Promise<Response> {
   // (issue #144, ver settings/routing/route.ts). O gate de papel acima
   // continua sendo a protecao real.
   const supabase = createAdminClient();
-  const { data: atual } = await supabase.from("organizations").select("settings").eq("id", authz.organizationId).single();
+  const { data: atual, error: readErr } = await supabase.from("organizations").select("settings").eq("id", authz.organizationId).single();
+  if (readErr || !atual) return fail("internal_error", t("Não consegui ler esta configuração agora."), 500, { requestId });
   const settingsAtual = (atual?.settings as Record<string, unknown> | null) ?? {};
   // N2 — merge raso sobre o `proposals` já gravado (não substituição cega):
   // a tela antiga manda só os 3 campos de sempre; sem isto, cada salvar dela

@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { telaSemModulo } from "@/lib/instalacao/porta-de-modulo";
 import type { ReactNode } from "react";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
@@ -25,6 +25,6 @@ export default async function Layout({ children }: { children: ReactNode }) {
   // `resolveActiveOrg` é `cache()` por requisição: o layout de `/app` já
   // resolveu a mesma organização, e esta chamada não paga outra leitura.
   const activeOrg = await resolveActiveOrg(await requireAuth());
-  if (!(await moduloLigado(createAdminClient(), "propostas", activeOrg?.orgId))) notFound();
+  if (!(await moduloLigado(createAdminClient(), "propostas", activeOrg?.orgId))) await telaSemModulo(activeOrg?.orgId);
   return <>{children}</>;
 }

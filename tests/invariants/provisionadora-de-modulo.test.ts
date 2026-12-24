@@ -242,15 +242,16 @@ describe("as rotinas de proteção da D5 existem e protegem (migration 0325)", (
              || '|' || (select count(*) from pg_policy p where p.polrelid = c.oid)::text
         from pg_class c join pg_namespace n on n.oid = c.relnamespace
        where n.nspname = 'public' and c.relname = 'sonda_protecao_0325';`);
-    expect(estado, "RLS desligada, anon lendo, zero policies — é o estado que a D5 descreve").toBe(
-      "false|true|0",
-    );
+    // Since 9802 a new table is no longer born with an `anon` grant; it is still born without RLS or policies.
+    expect(estado, "RLS desligada, zero policies — é o estado que a D5 descreve").toBe("false|false|0");
   });
 
   it("fn_proteger_modulo_provisionado() a protege, e é idempotente", () => {
     sql(`create table public.sonda_protecao_0325 (
            id uuid primary key default gen_random_uuid(),
-           organization_id uuid not null references public.organizations(id) on delete cascade);`);
+           organization_id uuid not null references public.organizations(id) on delete cascade);
+         -- A module may still grant it; the routine has to take it away.
+         grant select on public.sonda_protecao_0325 to anon;`);
     const medir = () =>
       sql(`
         select c.relrowsecurity::text || '|' || has_table_privilege('anon', c.oid, 'select')::text

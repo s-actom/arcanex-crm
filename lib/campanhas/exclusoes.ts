@@ -24,6 +24,8 @@ import { createHash } from "node:crypto";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { lerPaginado, lerPaginadoEmLotes } from "@/lib/supabase/pagina";
+
 /**
  * O hash do endereço. Normaliza antes: o que entra pela tela pode vir com
  * espaço, traço e parêntese, e `+55 (48) 99999-0000` tem de casar com
@@ -54,6 +56,31 @@ export function enderecoValido(bruto: string): boolean {
   return /^\+\d{8,15}$/.test(normalizarEndereco(bruto));
 }
 
+// 200 pages of 1000: past this the read is refused, never silently cut.
+const PAGINAS_DA_LISTA = 200;
+
+/** The whole suppression list of the organization. PostgREST cuts one answer at 1000 rows. */
+async function listaDeExclusao(
+  admin: SupabaseClient,
+  organizationId: string,
+): Promise<Array<{ contact_id: string | null; recipient_address_hash: string }>> {
+  const { linhas, erro, truncado } = await lerPaginado<{
+    contact_id: string | null;
+    recipient_address_hash: string;
+  }>(
+    (de, ate, contar) =>
+      admin
+        .from("campaign_suppressions")
+        .select("contact_id, recipient_address_hash", contar ? { count: "exact" } : undefined)
+        .eq("organization_id", organizationId)
+        .order("id")
+        .range(de, ate),
+    PAGINAS_DA_LISTA,
+  );
+  if (erro || truncado) throw new Error(`exclusões: leitura — ${erro ?? "lista incompleta"}`);
+  return linhas;
+}
+
 /**
  * Os hashes excluídos da organização.
  *
@@ -65,12 +92,61 @@ export async function hashesExcluidos(
   admin: SupabaseClient,
   organizationId: string,
 ): Promise<Set<string>> {
-  const { data, error } = await admin
-    .from("campaign_suppressions")
-    .select("recipient_address_hash")
-    .eq("organization_id", organizationId);
-  if (error) throw new Error(`exclusões: leitura — ${error.message}`);
-  return new Set(
-    (data ?? []).map((l) => (l as { recipient_address_hash: string }).recipient_address_hash),
+  const lista = await listaDeExclusao(admin, organizationId);
+  return new Set(lista.map((l) => l.recipient_address_hash));
+}
+
+/**
+ * Which of these contacts are excluded through anything that is theirs, whatever their
+ * current number: a suppression linked to the contact, or one for the number of a record
+ * merged into it, or for one of its extra numbers. The current number is the caller's check.
+ */
+export async function contatosExcluidos(
+  admin: SupabaseClient,
+  organizationId: string,
+  contactIds: readonly string[],
+): Promise<Set<string>> {
+  const excluidos = new Set<string>();
+  if (contactIds.length === 0) return excluidos;
+  const linhas = await listaDeExclusao(admin, organizationId);
+  if (linhas.length === 0) return excluidos;
+
+  const hashes = new Set(linhas.map((l) => l.recipient_address_hash));
+  const ligados = new Set(linhas.map((l) => l.contact_id));
+  for (const id of contactIds) if (ligados.has(id)) excluidos.add(id);
+
+  const conferir = (dono: string | null, telefone: string | null) => {
+    if (dono && telefone && hashes.has(hashDoEndereco(telefone))) excluidos.add(dono);
+  };
+  const absorvidos = await lerPaginadoEmLotes<{ is_merged_into: string | null; phone_number: string | null }>(
+    contactIds,
+    (lote, de, ate, contar) =>
+      admin
+        .from("contacts")
+        .select("is_merged_into, phone_number", contar ? { count: "exact" } : undefined)
+        .eq("organization_id", organizationId)
+        .in("is_merged_into", lote)
+        .order("id")
+        .range(de, ate),
   );
+  if (absorvidos.erro || absorvidos.truncado) {
+    throw new Error(`exclusões: fichas juntadas — ${absorvidos.erro ?? "lista incompleta"}`);
+  }
+  for (const c of absorvidos.linhas) conferir(c.is_merged_into, c.phone_number);
+  const extras = await lerPaginadoEmLotes<{ contact_id: string; phone_number: string | null }>(
+    contactIds,
+    (lote, de, ate, contar) =>
+      admin
+        .from("contact_phones")
+        .select("contact_id, phone_number", contar ? { count: "exact" } : undefined)
+        .eq("organization_id", organizationId)
+        .in("contact_id", lote)
+        .order("id")
+        .range(de, ate),
+  );
+  if (extras.erro || extras.truncado) {
+    throw new Error(`exclusões: telefones extras — ${extras.erro ?? "lista incompleta"}`);
+  }
+  for (const t of extras.linhas) conferir(t.contact_id, t.phone_number);
+  return excluidos;
 }

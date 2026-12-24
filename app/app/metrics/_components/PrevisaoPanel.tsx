@@ -1,6 +1,7 @@
 "use client";
 
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { usePrevisaoFunil } from "@/hooks/metrics/usePrevisaoFunil";
 import { formatValorDoNegocio } from "@/lib/money";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,9 +22,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
  *    próprias, com o mesmo par ponderado/bruto, e nenhuma célula mostra a soma
  *    das duas: elas entram em meses diferentes do caixa. Recorrência que não é
  *    mensal não vira número mensal — aparece à parte, com o valor real.
+ *
+ * Os vencidos são um RECORTE dos meses, não mais dinheiro: o rótulo diz que já
+ * estão somados, para ninguém somar de novo.
  */
 export function PrevisaoPanel() {
   const t = useT();
+  const idioma = useIdioma();
   const { data, isLoading, isError } = usePrevisaoFunil();
 
   if (isLoading) {
@@ -57,7 +62,7 @@ export function PrevisaoPanel() {
     data.sem_data.length === 0 &&
     data.sem_probabilidade.length === 0;
 
-  const dinheiro = (centavos: number, moeda: string) => formatValorDoNegocio(centavos, moeda);
+  const dinheiro = (centavos: number, moeda: string) => formatValorDoNegocio(centavos, moeda, { idioma });
 
   return (
     <Card>
@@ -144,6 +149,27 @@ export function PrevisaoPanel() {
                 "As duas parcelas nunca são somadas: o valor único entra uma vez e a recorrência entra todo mês.",
               )}
             </p>
+          </div>
+        )}
+
+        {data.vencidos.length > 0 && (
+          <div className="text-sm" data-testid="previsao-vencidos">
+            <p className="text-xs font-medium text-muted-foreground">
+              {t("Data prevista já passou — estes negócios já estão somados nos meses acima")}
+            </p>
+            {data.vencidos.map((balde) => (
+              <p key={`vencidos-${balde.moeda}`} className="tabular-nums">
+                {balde.moeda}: {dinheiro(balde.unico.ponderado_cents, balde.moeda)} ·{" "}
+                {t("bruto")} {dinheiro(balde.unico.bruto_cents, balde.moeda)} · {balde.n}{" "}
+                {t("negócios")}
+                {balde.recorrente_mensal.bruto_cents > 0
+                  ? ` · ${t("recorrência mensal")}: ${t("Ponderado")} ${dinheiro(
+                      balde.recorrente_mensal.ponderado_cents,
+                      balde.moeda,
+                    )} · ${t("Bruto")} ${dinheiro(balde.recorrente_mensal.bruto_cents, balde.moeda)}`
+                  : null}
+              </p>
+            ))}
           </div>
         )}
 

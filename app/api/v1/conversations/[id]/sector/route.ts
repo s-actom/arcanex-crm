@@ -56,6 +56,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -94,6 +95,8 @@ export async function PUT(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // Caminho de sessão: byte a byte igual.
   const authz = await requireRole("agent", { requestId, resource: "conversations" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "conversations", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const orgId = authz.org.orgId;
   const supabase = await createClient();
@@ -201,6 +204,8 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // Caminho de sessão: byte a byte igual.
   const authz = await requireRole("agent", { requestId, resource: "conversations" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "conversations", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const orgId = authz.org.orgId;
   const supabase = await createClient();
   return responderSetorGet(supabase, orgId, id, requestId);

@@ -47,6 +47,7 @@ case " $* " in
     cat > "$FLAGS/envelope"
     [ -f "$FLAGS/envelope-falha" ] && exit 1
     printf '%s' "${NODE_ABRE:-}"; exit 0 ;;
+  *" compose config --services "*) printf 'db\nauth\nrest\nrealtime\nstudio\nstorage\n'; exit 0 ;;
   *" compose "*)
     printf 'COMPOSE pwd=%s projeto=%s smtp_host=%s\n' "$PWD" \
       "${COMPOSE_PROJECT_NAME-<ausente>}" "${SMTP_HOST-<ausente>}" >> "$DUBLE_LOG"
@@ -65,6 +66,7 @@ case " $* " in
       *platform_config*) printf '%b' "${PSQL_RESEND:-}" ;;
       # a checagem do restore.sh conta as tabelas de public antes de pedir a
       # confirmação; a instalação simulada aqui está vazia, então 0
+      *"/*tabelas-nossas*/"*) printf '1\n' ;;   # backup.sh: the database it copies has the CRM
       *" pg_tables"*) printf '0\n' ;;
       # A CONFERÊNCIA do resultado (#2381, reescrita de 16/10): o restore.sh
       # identifica as duas consultas dela por estes marcadores no SQL. O banco
@@ -72,7 +74,9 @@ case " $* " in
       # restore que entrou mesmo, e a conferência fecha.
       *"/*conf-tabelas*/"*) printf 'public.contacts\n' ;;
       *"/*conf-linhas*/"*)  printf 'public.contacts|1\n' ;;
-      *" pg_dump "*) echo "-- dump" ;;
+      *" pg_dump "*|*" -f /acl.sql "*) printf '%s\n' '-- arcanex-porta: abaixo' 'GRANT USAGE ON SCHEMA public TO authenticated;' ;;
+      *sonda_restrita*|*abrir_porta*|*"/*nao-declarado*/"*) ;;
+      *"/*conf-porta*/"*) printf 'f\n' ;;
       *" tar czf - "*)
         # o snapshot sai pela saída padrão; quem grava o arquivo é o host
         [ "${STORAGE_FALHA:-0}" = "1" ] && case " $* " in *volumes/storage*) printf 'cortado'; exit 1;; esac
@@ -83,6 +87,7 @@ exit 0
 STUB
 } > "$WORK/bin/docker"
 chmod +x "$WORK/bin/docker"
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 PATH="$WORK/bin:$PATH"
 
 kit() {  # kit <código bash> — roda com o _common.sh carregado, numa subshell
@@ -97,13 +102,13 @@ dump_de_mentira() {
   { printf '%s\n' 'CREATE TABLE public.contacts (' '  id uuid NOT NULL PRIMARY KEY' ');' \
     'COPY public.contacts (id) FROM stdin;' \
     '11111111-1111-1111-1111-111111111111' \
-    '\.'; } | gzip > "$1"
+    '\.'; printf '%s\n' '-- PostgreSQL database dump complete'; } | gzip > "$1"
 }
 
 # Uma instalação single-server falsa, com o que o install-single-server.sh deixa.
 PROJ="$WORK/root/ArcanexCRM"
 SB="$PROJ/.runtime/supabase"
-mkdir -p "$SB/volumes/storage" "$PROJ/backups"
+mkdir -p "$SB/volumes/storage" "$PROJ/backups" "$PROJ/supabase"; echo 'select 1;' > "$PROJ/supabase/baseline.sql"
 touch "$PROJ/docker-compose.prod.yml" "$SB/docker-compose.yml"
 env_sb_inicial() {
   printf '%s\n' 'COMPOSE_FILE=docker-compose.yml:docker-compose.arcanex.yml' \
@@ -118,7 +123,7 @@ echo "quem já instalou (modo comum) não muda:"
 : > "$LOG"
 kit 'pg_container postgres:17-alpine psql x -c "select 1"' >/dev/null
 check "pg_container sem rede privada é o docker run --rm de antes" \
-  igual "$(head -1 "$LOG")" 'run --rm postgres:17-alpine psql x -c select 1'
+  igual "$(head -1 "$LOG")" 'run --rm --log-driver none postgres:17-alpine psql x -c select 1'
 for proxy in caddy traefik npm; do
   arqs="$(REVERSE_PROXY="$proxy" kit 'dc_files')"
   case "$proxy" in
@@ -132,8 +137,8 @@ check "pausa do banco segue achando o Supabase próprio pelos nomes de sempre" \
   igual "$(PS_NOMES='supabase-rest\nsupabase-db\nrealtime-dev.supabase-realtime\nsupabase-studio\noutro\n' \
     kit 'supabase_local_containers' | tr '\n' ' ')" 'supabase-rest realtime-dev.supabase-realtime supabase-studio '
 
-APROJ="$WORK/root/comum/Arcanex CRM"
-mkdir -p "$APROJ"; touch "$APROJ/docker-compose.prod.yml"
+APROJ="$WORK/root/comum/ArcanexCRM"
+mkdir -p "$APROJ/supabase"; touch "$APROJ/docker-compose.prod.yml"; echo 'select 1;' > "$APROJ/supabase/baseline.sql"
 printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:x@db.exemplo.supabase.co:5432/postgres"' \
   'NEXT_PUBLIC_SUPABASE_URL="https://exemplo.supabase.co"' > "$APROJ/.env"
 : > "$LOG"
@@ -297,7 +302,7 @@ tar czf "$PROJ/backups/storage-20260922-030000.tgz" -C "$SB/volumes/storage" .
 (cd "$PROJ" && printf 'RESTAURAR\n' | bash "$KIT_DIR/restore.sh" backups/db-20260922-030000.sql.gz) > "$WORK/rs.out" 2>&1; rc=$?
 check "restore.sh single-server termina bem" test "$rc" -eq 0
 check "restore.sh devolve os anexos ao Storage" contem "$LOG" "-v $SB/volumes/storage:/data "
-check "restore.sh usa o arquivo PAR do dump" contem "$LOG" 'tar xzf /in/storage-20260922-030000.tgz'
+check "restore.sh usa o arquivo PAR do dump" contem "$LOG" '_ storage-20260922-030000.tgz'
 rm -f "$PROJ/backups/storage-20260922-030000.tgz"
 (cd "$PROJ" && printf 'RESTAURAR\n' | bash "$KIT_DIR/restore.sh" backups/db-20260922-030000.sql.gz) > "$WORK/rs.out" 2>&1
 check "sem o arquivo dos anexos, o restore DIZ que eles não voltaram" grep -q "os ANEXOS não" "$WORK/rs.out"
@@ -327,7 +332,7 @@ env_sb_inicial
 SMTP_HOST=smtp.env.com SMTP_PORT=587 SMTP_USERNAME=u SMTP_PASSWORD=s SMTP_FROM_EMAIL=a@env.com PSQL_SMTP='' smtp; rc=$?
 check "sem linha no banco, cai no .env do CRM (como lib/email/config.ts)" \
   bash -c '[ "$1" -eq 0 ] && grep -qx "SMTP_HOST=\"smtp.env.com\"" "$2"' _ "$rc" "$SB/.env"
-check "sem nome de remetente, usa o nome da instalação" grep -qx 'SMTP_SENDER_NAME="Arcanex CRM"' "$SB/.env"
+check "sem nome de remetente, usa o nome da instalação" grep -qx 'SMTP_SENDER_NAME="ARCANEX CRM"' "$SB/.env"
 
 env_sb_inicial
 SMTP_HOST=smtp.env.com SMTP_FROM_EMAIL=a@env.com PSQL_SMTP='\x1f587\x1f\x1f\x1f\x1f\n' smtp; rc=$?
@@ -409,6 +414,29 @@ check "sobe o Supabase e espera ficar saudável" contem "$LOG" 'compose up -d --
 atualiza >/dev/null; rc=$?
 check "já na versão pinada: não chama o update.sh oficial" test ! -s "$UPSTREAM_LOG"
 check "mas sobe o Supabase do mesmo jeito (rc=0)" bash -c '[ "$1" -eq 0 ] && grep -qF "compose up -d --wait" "$2"' _ "$rc" "$LOG"
+
+: > "$LOG"
+PROJECT_DIR="$PROJ" SUPABASE_DB_URL=postgresql://x/y kit 'marcar_acesso_pendente ""; atualizar_supabase_single_server' >/dev/null 2>&1; rc=$?
+rm -f "$PROJ/.arcanex-em-curso"
+check "com o acesso ao banco pendente, a API dele não sobe" \
+  bash -c '[ "$1" -eq 0 ] && grep -qxF "compose up -d --no-deps --wait db auth storage" "$2"' _ "$rc" "$LOG"
+
+# O CRM segue em outro banco, conferido lá: a API do banco que não terminou
+# continua fora nas atualizações seguintes, até a conferência fechar nele.
+LOCAL=postgresql://postgres:x@supabase-db:5432/postgres OUTRO=postgresql://postgres:x@outro:5432/postgres
+PROJECT_DIR="$PROJ" SUPABASE_DB_URL="$LOCAL" kit 'PARADOS=sb-rest-1; marcar_acesso_pendente app' >/dev/null 2>&1
+PROJECT_DIR="$PROJ" SUPABASE_DB_URL="$OUTRO" kit 'acesso_concluido' >/dev/null 2>&1
+: > "$LOG"
+SUPABASE_DB_URL="$OUTRO" atualiza >/dev/null
+check "CRM em outro banco: a API que não foi conferida não sobe" \
+  bash -c 'grep -qxF "compose up -d --no-deps --wait db auth storage" "$1" && ! grep -qF "compose up -d --wait" "$1"' _ "$LOG"
+PROJECT_DIR="$PROJ" SUPABASE_DB_URL="$OUTRO" kit 'acesso_concluido' >/dev/null 2>&1; : > "$LOG"
+SUPABASE_DB_URL="$OUTRO" atualiza >/dev/null
+check "e uma segunda conferência no outro banco não muda isso" nao_contem "$LOG" 'compose up -d --wait'
+PROJECT_DIR="$PROJ" SUPABASE_DB_URL="$LOCAL" kit 'acesso_concluido' >/dev/null 2>&1; : > "$LOG"
+SUPABASE_DB_URL="$LOCAL" atualiza >/dev/null
+check "conferida no banco dela, a API volta a subir com o resto" contem "$LOG" 'compose up -d --wait'
+rm -f "$PROJ/.arcanex-em-curso-api"
 
 printf 'ref=self-hosted/v0.8.0\n' > "$SB/.supabase-version"; : > "$LOG"
 touch "$FLAGS/upstream-falha"

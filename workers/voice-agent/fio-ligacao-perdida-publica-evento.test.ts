@@ -152,7 +152,7 @@ describe("fio: a ligação recebida sem atendimento vira evento", () => {
     });
     expect(fakes.eventos[0]!.payload).toMatchObject({
       contact_id: "contato-do-fio",
-      call_id: "chamada-1",
+      call_id: fakes.chamadas[0]!.id,
       peer_phone: TELEFONE_DE_QUEM_LIGA,
     });
   });

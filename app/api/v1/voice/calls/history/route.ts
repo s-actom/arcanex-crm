@@ -16,7 +16,6 @@ import { logger } from "@/lib/logger";
 import { requireRole } from "@/lib/auth/require-role";
 import { extractBearer } from "@/lib/mcp/auth";
 import { createClient } from "@/lib/supabase/server";
-import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
 
 export const dynamic = "force-dynamic";
 
@@ -64,16 +63,14 @@ async function responderHistory(
   let consulta = db
     .from("voice_calls")
     .select(
-      "id, contact_id, direction, peer_phone, status, end_reason, started_at, answered_at, ended_at, duration_ms, owner_user_id, created_by",
+      "id, contact_id, direction, peer_phone, status, end_reason, started_at, answered_at, ended_at, duration_ms, owner_user_id, created_by, provider",
     )
     .eq("organization_id", organizationId);
   // Chamada de pessoal some do histórico e só volta ao desmarcar (spec 21,
-  // etapa 14) — a mesma primitiva de ids da lista do inbox. Bloqueado continua
-  // aparecendo (recusada); por isso o filtro é só de pessoal.
-  const pessoais = await idsDeContatosPessoais(db, organizationId);
-  if (pessoais.length > 0) {
-    consulta = consulta.not("contact_id", "in", `(${pessoais.join(",")})`);
-  }
+  // etapa 14). O corte é o campo calculado `contato_pessoal` (migration 9765):
+  // o `coalesce` preserva a chamada sem contato (contact_id NULL), caso de
+  // todo número que ainda não virou contato (#6013), sem lista de ids.
+  consulta = consulta.eq("contato_pessoal", false);
   if (id) consulta = consulta.eq("id", id);
   const { data, error } = await consulta.order("started_at", { ascending: false }).limit(limit);
 

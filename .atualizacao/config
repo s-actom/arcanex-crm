@@ -1,0 +1,18 @@
+# Configuration of scripts/upstream/update.sh (docs/operations/upstream-update.md).
+# Only what is committed counts. Key names are fixed.
+
+# Hours a new origin release has to wait before it is accepted. 0 blocks nothing.
+# A value above 0 only makes sense with automatic publishing, which is the owner's decision.
+quarentena_horas=0
+
+# Registry asked for the metadata of new dependencies (brake 14). Metadata only, nothing is downloaded.
+registo_npm=https://registry.npmjs.org
+
+# Origin addresses that must not appear anew in the result (brake 16). One expression per line.
+endereco_origem=deskcomm\.com\.br
+endereco_origem=automatiklabs\.com\.br
+endereco_origem=ghcr\.io/[^/"' ]+/deskcomm
+endereco_origem=github\.com/[^/"' ]+/deskcomm
+
+# Last origin release adopted. A clean proposal moves it forward by itself.
+base_origem=bcdc5271caabd35620b78e79c246e06e39251bf1

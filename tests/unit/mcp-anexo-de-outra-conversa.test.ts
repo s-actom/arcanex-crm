@@ -17,6 +17,7 @@ vi.mock("@/lib/mcp/audit", () => ({ auditMcpToolCall: (e: unknown) => auditSpy(e
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/mcp/rate-limit", () => ({ verificarTetoMcp: async () => {} }));
 vi.mock("@/lib/messaging/ritmo-do-envio-por-token", () => ({
+  devolverEnvioPorToken: vi.fn(async () => {}),
   depsDoRitmo: vi.fn(async () => ({})),
   segurarEnvioPorToken: vi.fn(async () => null),
   registrarEnvioPorToken: vi.fn(async () => {}),

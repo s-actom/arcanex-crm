@@ -132,4 +132,12 @@ describe("POST /admin/tenants/[id]/reactivate", () => {
     });
     expect(h.audit).not.toHaveBeenCalled();
   });
+
+  it("half deleted (PT409 organizacao_em_exclusao): 409, says why, no audit", async () => {
+    h.rpc.mockResolvedValue({ data: null, error: { code: "PT409", message: "organizacao_em_exclusao" } });
+    const res = await POST(pedido({ reason: MOTIVO }), ctx);
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toMatchObject({ code: "state_conflict", message: expect.stringMatching(/parte dos dados já foi apagada/) });
+    expect(h.audit).not.toHaveBeenCalled();
+  });
 });

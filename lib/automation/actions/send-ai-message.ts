@@ -28,9 +28,11 @@ import { assertServiceBoundarySupabase } from "@/lib/atendimento/origem";
 import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
+import { ESPERA_DO_TETO } from "@/lib/automation/espera-do-teto";
+import { fecharVaga } from "@/lib/automation/vaga-do-teto";
 import { reportarEnvio, type MensagemEnviada } from "@/lib/automation/desfecho-do-envio";
 import { dadosDoFormularioDoContexto } from "@/lib/automation/dados-do-formulario";
-import { checarGuardasDeContato } from "@/lib/automation/guarda-do-contato";
+import { checarGuardasDeContatoParaIANaSessao } from "@/lib/automation/guarda-do-contato";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { gerarAbordagemDeFormulario } from "@/lib/agent-engine/agent/abordagem-de-formulario";
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
@@ -89,7 +91,11 @@ function puloPorAgenda(err: unknown): ActionResultDetail | null {
 
 async function postponeUntil(ctx: ActionCtx, config: Record<string, unknown>): Promise<string | null> {
   const escolha = lerEscolhaNoEnvio(config);
-  const contato = checarGuardasDeContato(ctx);
+  const sessionId = typeof config.channel_session_id === "string" ? config.channel_session_id : null;
+  // A guarda lê o provider da sessão configurada: sessão social + contato com
+  // `social_identity` usa a guarda sem telefone; qualquer outra sessão segue
+  // exigindo telefone (#6508).
+  const contato = await checarGuardasDeContatoParaIANaSessao(ctx, sessionId);
   // A GUARDA VEM ANTES DA ESPERA (#4365) — a irmã `send_whatsapp_message` tem o
   // mesmo conserto e o mesmo motivo: contato que a ação recusaria não tem o que
   // esperar, e adiar esconderia o motivo real (`contact_blocked`, `no_phone`)
@@ -102,12 +108,13 @@ async function postponeUntil(ctx: ActionCtx, config: Record<string, unknown>): P
   const decisao = decidirNoEnvio(protection, escolha);
   if (decisao.acao === "adiar") return decisao.reavaliar_em;
   if (decisao.acao === "pular") ctx.anotarPuloPelaAgenda?.(decisao.appointment_id);
-  const sessionId = typeof config.channel_session_id === "string" ? config.channel_session_id : null;
   if (!sessionId) return null;
   const foraDaJanela = await adiarAteAJanelaAbrir(ctx.admin, ctx.organizationId, sessionId);
   if (foraDaJanela) return foraDaJanela;
   const daily = await checkDailyLimit(ctx.admin, ctx.organizationId, sessionId);
-  return daily.allowed ? null : (daily.retry_at ?? null);
+  if (daily.allowed) return null;
+  ctx.anotarEspera?.(ESPERA_DO_TETO);
+  return daily.retry_at ?? null;
 }
 
 async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise<ActionResultDetail> {
@@ -122,7 +129,13 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   // (esta ação nasceu sem o gate de consentimento que a irmã recebeu em
   // 2026-08-25; a promessa do cabeçalho deste arquivo já dizia "mesmas
   // guardas... importadas da irmã", e agora é verdade).
-  const guarda = checarGuardasDeContato(ctx);
+  // Mais as duas que valem só para o texto escrito pela IA: a recusa do
+  // atendimento automatizado registrada pelo titular e a marca de atendimento
+  // sempre humano. Param aqui, antes do modelo e de tornar o contato elegível.
+  // A sessão escolhe a guarda: só a sessão social aceita contato com
+  // `social_identity` e sem telefone; WhatsApp e demais providers seguem
+  // exigindo telefone (#6508).
+  const guarda = await checarGuardasDeContatoParaIANaSessao(ctx, sessionId);
   if (!guarda.ok) return { type: TIPO, status: "skipped", detail: { reason: guarda.reason } };
   const contact = guarda.contact;
 
@@ -140,6 +153,7 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
       organizationId: ctx.organizationId,
       channelSessionId: sessionId,
       contactPhoneNumber: contact.phone_number,
+      contactSocialIdentity: contact.social_identity,
     });
     if (!acesso.permite) {
       return { type: TIPO, status: "skipped", detail: { reason: acesso.motivo } };
@@ -153,6 +167,11 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
         error: mensagemDeErro(err, 160),
       },
     };
+  }
+
+  // Before the paid model call: a capped number gets no text written for it.
+  if (!(await checkDailyLimit(ctx.admin, ctx.organizationId, sessionId)).allowed) {
+    return { type: TIPO, status: "skipped", detail: { reason: "daily_limit" } };
   }
 
   // ─── O texto ───────────────────────────────────────────────────────────────
@@ -213,6 +232,7 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   }
 
   // ─── O envio ───────────────────────────────────────────────────────────────
+  let vaga: Awaited<ReturnType<typeof checkDailyLimit>> | null = null;
   try {
     const conversationId = boundary.conversation_id;
     await assertServiceBoundarySupabase(ctx.admin, boundary);
@@ -346,6 +366,8 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
     }
 
     await espacarEnvio(sessionId);
+    vaga = await checkDailyLimit(ctx.admin, ctx.organizationId, sessionId, { reservar: true });
+    if (!vaga.allowed) return { type: TIPO, status: "skipped", detail: { reason: "daily_limit" } };
     const message = await sendMessageHandler(
       ctx.admin,
       {
@@ -368,6 +390,8 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
         typeof sendMessageHandler
       >[2],
     );
+    await fecharVaga(ctx.admin, ctx.organizationId, sessionId, vaga, message.status !== "failed");
+    vaga = null;
     const desfecho = await reportarEnvio(
       ctx,
       TIPO,
@@ -384,6 +408,7 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
     };
     return desfecho;
   } catch (err) {
+    if (vaga?.reservaId) await fecharVaga(ctx.admin, ctx.organizationId, sessionId, vaga, false);
     const pulo = puloPorAgenda(err);
     if (pulo) return pulo;
     return {

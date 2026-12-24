@@ -1,14 +1,29 @@
 "use client";
 
+import { toast } from "sonner";
 import { useEffect, useRef, useState } from "react";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { CampoDeValor } from "@/components/feedback/LeituraDoValor";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import type { ApiSuccess } from "@/lib/api/wrappers";
-import { formatCents } from "@/lib/money";
+import { formatCents, separadoresDaMoeda } from "@/lib/money";
+import { calcularMargem, formatarPontosBase } from "@/lib/propostas/margem";
 import type { ProposalStatus } from "@/lib/propostas/tipos";
 import { AssistantPanel } from "./_components/AssistantPanel";
 import { DocumentoCanvas } from "./_components/DocumentoCanvas";
@@ -23,6 +38,16 @@ interface ProposalItem {
   position: number;
   /** N4 — preço ATUAL do catálogo (só quando product_id não é nulo). */
   preco_catalogo_atual_cents?: number | null;
+  /**
+   * Custo ATUAL do catálogo, para a margem. Só chega a quem vê custo (gestor+);
+   * ausente ou null = custo desconhecido, nunca zero.
+   */
+  custo_catalogo_cents?: number | null;
+  /**
+   * O produto do catálogo está em outra moeda: o custo existe, mas não entra
+   * na conta (D11). Só diz o motivo na margem; nunca traz o valor.
+   */
+  custo_catalogo_outra_moeda?: boolean;
 }
 
 interface Proposta {
@@ -51,6 +76,7 @@ interface Produto {
   categoria: string;
   preco_cents: number;
   moeda: string;
+  custo_cents?: number | null;
 }
 
 /**
@@ -131,8 +157,20 @@ function camposRecusados(details: Record<string, unknown> | undefined): string[]
   return Object.keys(mapa).map(campoRecusado);
 }
 
-export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { id: string; podeEditar: boolean; podeRevisar?: boolean }) {
+export function ProposalEditorClient({
+  id,
+  podeEditar,
+  podeRevisar = false,
+  podeVerMargem = false,
+}: {
+  id: string;
+  podeEditar: boolean;
+  podeRevisar?: boolean;
+  /** Gestor+ — o mesmo papel que vê o custo na tela de Produtos. */
+  podeVerMargem?: boolean;
+}) {
   const t = useT();
+  const idioma = useIdioma();
   const [proposta, setProposta] = useState<Proposta | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -197,11 +235,44 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
 
   if (!proposta) return <div className="p-6">{t("Carregando…")}</div>;
 
+  const temPrecoADefinir = proposta.itens.some((it) => it.preco_unitario_cents === null);
   const total = proposta.itens.reduce((acc, it) => {
     if (it.preco_unitario_cents === null) return acc;
     const subtotal = Math.round(it.quantidade * it.preco_unitario_cents);
     return acc + Math.max(0, subtotal - it.desconto_cents);
   }, 0);
+
+  // Margem bruta do rascunho na tela, para quem vê custo. É do EDITOR: não
+  // entra no documento, na prévia nem no PDF, que montam os itens sem custo.
+  const margem = podeVerMargem
+    ? calcularMargem(
+        proposta.itens.map((it) => ({
+          ...it,
+          custo_unitario_cents: it.custo_catalogo_cents ?? null,
+          custo_em_outra_moeda: it.custo_catalogo_outra_moeda === true,
+        })),
+      )
+    : null;
+  // Por que os itens de fora ficaram de fora, com a contagem de cada motivo.
+  // Só falta de custo mantém as frases de sempre; os outros motivos se nomeiam.
+  const foraSoPorCusto =
+    margem !== null && margem.foraDaConta.semPreco === 0 && margem.foraDaConta.outraMoeda === 0;
+  const motivosDeFora = margem
+    ? [
+        margem.foraDaConta.semCusto > 0
+          ? t("{n} sem custo cadastrado").replace("{n}", String(margem.foraDaConta.semCusto))
+          : null,
+        margem.foraDaConta.semPreco > 0
+          ? t("{n} com preço a definir").replace("{n}", String(margem.foraDaConta.semPreco))
+          : null,
+        margem.foraDaConta.outraMoeda > 0
+          ? t("{n} em outra moeda").replace("{n}", String(margem.foraDaConta.outraMoeda))
+          : null,
+      ]
+        .filter((motivo): motivo is string => motivo !== null)
+        .join(", ")
+    : "";
+  const decimalDaMoeda = separadoresDaMoeda(proposta.moeda).decimal;
 
   // N4 — itens de catálogo cujo preço mudou desde que entraram na proposta.
   // Item manual (sem product_id) nunca participa; produto apagado
@@ -251,6 +322,9 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
             preco_unitario_cents: produto.preco_cents,
             desconto_cents: 0,
             position: (p.itens.at(-1)?.position ?? 0) + 1000,
+            // Produto em outra moeda é recusado ao salvar (D11); aqui, custo desconhecido.
+            custo_catalogo_cents: produto.moeda === p.moeda ? (produto.custo_cents ?? null) : null,
+            custo_catalogo_outra_moeda: produto.moeda !== p.moeda,
           },
         ],
       },
@@ -290,15 +364,15 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
           itens,
         },
       );
-      // A tabela passa a refletir EXATAMENTE o que foi gravado — a linha
-      // descartada some de vez, e `sujo` (que compara com isto) volta a falso.
+      // Track the submitted snapshot. An edit during the request creates a
+      // new item array, which must stay dirty for the next save or send.
       ultimaGravacao.current = assinaturaDoRascunho({ ...proposta, itens });
       setProposta((p) =>
         p && {
           ...p,
           revision: res.data.revision,
           total_cents: res.data.total_cents,
-          itens,
+          itens: p.itens === proposta.itens ? itens : p.itens,
         },
       );
       setVersaoDoDocumento((n) => n + 1);
@@ -331,7 +405,6 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
   }
 
   async function descartar() {
-    if (!window.confirm(t("Descartar este rascunho? A proposta anterior (se houver) não é afetada."))) return;
     setSalvando(true);
     setErro(null);
     try {
@@ -353,6 +426,11 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
    * estava só na tela. O conserto é gravar antes, e abortar o envio se a
    * gravação falhar: enviar o rascunho velho é pior do que não enviar.
    */
+  function avisarMoedaDoNegocio(moeda: string | undefined) {
+    if (!moeda) return;
+    toast.warning(t("O negócio tem um valor mensal em outra moeda ({moeda}), por isso o valor dele não mudou. Se a proposta vale, atualize o negócio à mão.").replace("{moeda}", moeda), { duration: 15000 });
+  }
+
   async function enviar() {
     if (!proposta) return;
     // A mesma pergunta do render, respondida NO CLIQUE: o que está na tela é
@@ -366,10 +444,11 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
     setSalvando(true);
     setErro(null);
     try {
-      await apiClient.post<ApiSuccess<{ id: string; numero: number; ano: number; message_id: string }>>(
+      const enviada = await apiClient.post<ApiSuccess<{ id: string; numero: number; ano: number; message_id: string; moeda_do_negocio?: string }>>(
         `/api/v1/proposals/${id}/send`,
         {},
       );
+      avisarMoedaDoNegocio(enviada?.data?.moeda_do_negocio);
       const res = await apiClient.get<ApiSuccess<Proposta>>(`/api/v1/proposals/${id}`);
       ultimaGravacao.current = assinaturaDoRascunho(res.data);
       setProposta(res.data);
@@ -411,7 +490,8 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
 
   async function decidir(decisao: "aceita" | "recusada", motivo?: string) {
     try {
-      await apiClient.post(`/api/v1/proposals/${id}/decide`, { decisao, motivo });
+      const decidida = await apiClient.post<ApiSuccess<{ moeda_do_negocio?: string }>>(`/api/v1/proposals/${id}/decide`, { decisao, motivo });
+      avisarMoedaDoNegocio(decidida?.data?.moeda_do_negocio);
       const res = await apiClient.get<ApiSuccess<Proposta>>(`/api/v1/proposals/${id}`);
       ultimaGravacao.current = assinaturaDoRascunho(res.data);
       setProposta(res.data);
@@ -590,37 +670,26 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
                     />
                   </td>
                   <td className="p-3">
-                    <input
-                      type="number"
+                    <CampoDeValor
                       className="w-full border rounded-md px-2 py-1 text-sm text-right disabled:bg-muted"
-                      value={it.preco_unitario_cents === null ? "" : it.preco_unitario_cents / 100}
+                      cents={it.preco_unitario_cents}
+                      moeda={proposta.moeda}
                       placeholder={t("A definir")}
                       disabled={!editavel || it.product_id !== null}
-                      onChange={(e) => {
-                        const texto = e.target.value;
-                        atualizarItem(idx, {
-                          preco_unitario_cents: texto === "" ? null : Math.round(Number(texto) * 100) || 0,
-                        });
-                      }}
-                      min="0"
-                      step="0.01"
+                      aoMudar={(cents) => atualizarItem(idx, { preco_unitario_cents: cents })}
                     />
                   </td>
                   <td className="p-3">
-                    <input
-                      type="number"
+                    <CampoDeValor
                       className="w-full border rounded-md px-2 py-1 text-sm text-right disabled:bg-muted"
-                      value={it.desconto_cents / 100}
+                      cents={it.desconto_cents}
+                      moeda={proposta.moeda}
                       disabled={!editavel}
-                      onChange={(e) =>
-                        atualizarItem(idx, { desconto_cents: Math.round(Number(e.target.value) * 100) || 0 })
-                      }
-                      min="0"
-                      step="0.01"
+                      aoMudar={(cents) => atualizarItem(idx, { desconto_cents: cents ?? 0 })}
                     />
                   </td>
                   <td className="p-3 text-right font-medium tabular-nums">
-                    {subtotal === null ? t("A definir") : formatCents(Math.max(0, subtotal), proposta.moeda)}
+                    {subtotal === null ? t("A definir") : formatCents(Math.max(0, subtotal), proposta.moeda, idioma)}
                   </td>
                 </tr>
               );
@@ -673,7 +742,7 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
                   >
                     <div className="font-medium">{produto.nome}</div>
                     <div className="text-xs text-muted-foreground">
-                      {t("Código")}: {produto.codigo} • {formatCents(produto.preco_cents, produto.moeda)}
+                      {t("Código")}: {produto.codigo} • {formatCents(produto.preco_cents, produto.moeda, idioma)}
                     </div>
                   </button>
                 ))}
@@ -683,10 +752,61 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
         </div>
       )}
 
-      <div className="flex items-center justify-between rounded-lg border bg-muted p-4">
-        <div className="text-lg font-semibold">{t("Total")}</div>
-        <div className="text-2xl font-bold tabular-nums">{formatCents(total, proposta.moeda)}</div>
-      </div>
+      {proposta.itens.length > 0 && (
+        <div className="flex items-center justify-between rounded-lg border bg-muted p-4">
+          <div className="text-lg font-semibold">{t("Total")}</div>
+          {/* Com qualquer item sem preço, `total` soma só os outros: mostrá-lo
+              seria um total falso. Mesma regra do PDF (`[a definir]`) e do
+              painel do negócio (não mostra R$ 0,00). */}
+          <div className="text-2xl font-bold tabular-nums">
+            {temPrecoADefinir ? t("A definir") : formatCents(total, proposta.moeda, idioma)}
+          </div>
+        </div>
+      )}
+
+      {margem && proposta.itens.length > 0 && (
+        <section
+          aria-label={t("Margem bruta")}
+          data-testid="margem-da-proposta"
+          className="rounded-lg border border-dashed p-4 text-sm"
+        >
+          <div className="flex items-center justify-between gap-4">
+            <div className="font-medium">
+              {t("Margem bruta")}
+              {margem.itensSemCusto > 0 && margem.itensComCusto > 0 ? ` (${t("parcial")})` : ""}
+            </div>
+            <div className="text-lg font-semibold tabular-nums">
+              {margem.itensComCusto === 0
+                ? "—"
+                : `${formatCents(margem.margemCents, proposta.moeda, idioma)} · ${
+                    margem.margemPontosBase === null ? "—" : formatarPontosBase(margem.margemPontosBase, decimalDaMoeda)
+                  }`}
+            </div>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {margem.itensComCusto === 0
+              ? foraSoPorCusto
+                ? t("Nenhum item tem custo cadastrado no catálogo.")
+                : t("Nenhum item entra na conta: {motivos}.").replace("{motivos}", motivosDeFora)
+              : margem.itensSemCusto > 0
+                ? (foraSoPorCusto
+                    ? t("Calculada só sobre {n} de {total} itens: os outros não têm custo cadastrado.")
+                    : t("Calculada só sobre {n} de {total} itens. Fora da conta: {motivos}.").replace(
+                        "{motivos}",
+                        motivosDeFora,
+                      )
+                  )
+                    .replace("{n}", String(margem.itensComCusto))
+                    .replace("{total}", String(margem.itensComCusto + margem.itensSemCusto))
+                : margem.margemPontosBase === null
+                  ? t("Sem receita depois dos descontos: não há percentual.")
+                  : t("Receita {receita} − custo {custo}, pelo custo atual do catálogo.")
+                      .replace("{receita}", formatCents(margem.receitaComCustoCents, proposta.moeda, idioma))
+                      .replace("{custo}", formatCents(margem.custoCents, proposta.moeda, idioma))}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">{t("Só a sua equipe vê. Não vai para o cliente.")}</p>
+        </section>
+      )}
 
       {proposta.status === "rascunho" && proposta.ultima_falha_envio && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
@@ -709,9 +829,25 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
           <Button onClick={enviar} disabled={salvando || !proposta.template_slug} className="flex-1">
             {t("Enviar ao cliente")}
           </Button>
-          <Button onClick={descartar} disabled={salvando} variant="outline">
-            {t("Descartar rascunho")}
-          </Button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button disabled={salvando} variant="outline">
+                {t("Descartar rascunho")}
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{t("Descartar rascunho")}</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {t("Descartar este rascunho? A proposta anterior (se houver) não é afetada.")}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>{t("Cancelar")}</AlertDialogCancel>
+                <AlertDialogAction onClick={() => void descartar()}>{t("Descartar rascunho")}</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </div>
       )}
       {/* C2 — a prévia é leitura: serve em qualquer status, e o arquivo sai da

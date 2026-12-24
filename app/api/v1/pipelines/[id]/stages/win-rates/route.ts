@@ -158,7 +158,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // qual é a de perda que a conta decide o que é «encerrado».
   const { data: etapas, error: erroEtapas } = await supabase
     .from("crm_stages")
-    .select("id, is_won, is_lost, position")
+    .select("id, is_won, is_lost, keeps_won, position")
     .eq("organization_id", authz.organizationId)
     .eq("pipeline_id", id)
     .eq("is_archived", false)

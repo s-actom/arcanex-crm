@@ -82,6 +82,7 @@ vi.mock("@/lib/supabase/server", () => ({
   },
 }));
 vi.mock("@/lib/auth/server", () => ({
+  mfaEmDivida: vi.fn(async () => false),
   loadAuthUser: vi.fn(async () => ({
     id: USER,
     email: "dono@qa.local",
@@ -125,7 +126,12 @@ function clienteFalso() {
     };
     return b;
   };
-  return { from: abrir } as never;
+  // `fn_set_region_from_first_step`: the zone it wrote, or null once the wizard is finished.
+  const rpc = async (_nome: string, args: { p_timezone: string }) => ({
+    data: linha.onboarded_at === null ? args.p_timezone : null,
+    error: null,
+  });
+  return { from: abrir, rpc } as never;
 }
 
 /**

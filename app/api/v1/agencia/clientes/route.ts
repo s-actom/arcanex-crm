@@ -1,5 +1,6 @@
 import { criarClienteAgenciaSchema } from "@/lib/agencias/schema";
 import { seAgenciasDesligado } from "@/lib/agencias/modulo";
+import { perfilDaEmpresaNova } from "@/lib/auth/perfil-da-empresa-nova";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { audit } from "@/lib/audit";
 import { randomUUID } from "node:crypto";
@@ -82,11 +83,27 @@ export async function POST(req: NextRequest) {
   if (denied) return denied;
   const auth = await requireAgencia(requestId);
   if (!auth.ok) return auth.response;
-  const { data, error } = await auth.db.rpc("fn_agencia_criar_cliente", {
+  // The client is born in the agency's language; the region follows the sign-up rule.
+  const agency = await auth.db
+    .from("organizations")
+    .select("locale")
+    .eq("id", auth.org.orgId)
+    .single();
+  if (agency.error)
+    return fail("upstream_unavailable", "Não foi possível criar o cliente.", 503, { requestId });
+  const region: { locale?: string; timezone?: string; currency?: string; country?: string } =
+    perfilDaEmpresaNova({
+      idioma: agency.data.locale,
+      fuso: input.data.browser_timezone,
+      acceptLanguage: req.headers.get("accept-language"),
+    });
+  delete region.locale;
+  const { data, error } = await auth.db.rpc("fn_agencia_criar_cliente_regiao", {
     p_agencia: auth.org.orgId,
     p_chave: key.data,
     p_nome: input.data.display_name,
     p_slug: input.data.slug,
+    p_regiao: region,
   });
   if (error) {
     const message = error.message.includes("agencia_limite_atingido")

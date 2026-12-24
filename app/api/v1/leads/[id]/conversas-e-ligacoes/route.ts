@@ -79,6 +79,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { loadAuthUser } from "@/lib/auth/server";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { recusaDeMfaDaApi } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 
 import { ALVO_DE_CONTATO, VINCULO_DE_CONTATO } from "../contatos-relacionados/route";
@@ -302,6 +303,8 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   if (authErr || !user) {
     return fail("unauthenticated", "Auth required.", 401, { requestId });
   }
+  const recusa = await recusaDeMfaDaApi(user, requestId);
+  if (recusa) return recusa;
   const authUser = await loadAuthUser();
   const t = (texto: string) => traduzir(texto, authUser?.idioma ?? "pt-BR");
 

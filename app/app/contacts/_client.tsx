@@ -1,10 +1,19 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { useT } from "@/hooks/i18n/useT";
-import { Plus, DownloadSimple, MagnifyingGlass, UploadSimple, UsersThree, ArrowsClockwise } from "@/lib/ui/icons";
+import {
+  Plus,
+  DownloadSimple,
+  MagnifyingGlass,
+  UploadSimple,
+  UsersThree,
+  ArrowsClockwise,
+  Tag,
+} from "@/lib/ui/icons";
 import { Input } from "@/components/ui/input";
+import { PaginacaoPorCursor } from "@/components/ui/paginacao-por-cursor";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -27,6 +36,7 @@ import { BarraDeContatosEmLote } from "@/components/contacts/BarraDeContatosEmLo
 import { PontoDaEtiqueta } from "@/components/tags/PontoDaEtiqueta";
 import { NewContactDialog } from "@/components/contacts/NewContactDialog";
 import { ImportContactsDialog } from "@/components/contacts/ImportContactsDialog";
+import { ImportWhatsAppLabelsDialog } from "@/components/contacts/ImportWhatsAppLabelsDialog";
 import { SyncPhoneContactsDialog } from "@/components/contacts/SyncPhoneContactsDialog";
 import { TAG_DE_CLIENTE } from "@/lib/contacts/cliente";
 import { queryDaExportacao, type FormatoDeExport } from "@/lib/contacts/exportar";
@@ -80,6 +90,7 @@ export function ContactsListClient() {
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
+  const [importEtiquetasOpen, setImportEtiquetasOpen] = useState(false);
   const [duplicadosOpen, setDuplicadosOpen] = useState(false);
 
   useEffect(() => {
@@ -100,6 +111,17 @@ export function ContactsListClient() {
     }),
     [search, tags, tagMode, source, soPessoais, orderBy, orderDir, limit],
   );
+  const chaveDoFiltro = JSON.stringify(filters);
+  const [chaveDaPagina, setChaveDaPagina] = useState(chaveDoFiltro);
+  const [pagina, setPagina] = useState(1);
+  const chaveAtual = useRef(chaveDoFiltro);
+  useEffect(() => {
+    chaveAtual.current = chaveDoFiltro;
+  }, [chaveDoFiltro]);
+  if (chaveDaPagina !== chaveDoFiltro) {
+    setChaveDaPagina(chaveDoFiltro);
+    setPagina(1);
+  }
   const q = useContactList(filters);
 
   // LOTE (#2484, fatia F3): a seleção múltipla e a barra de ações dos contatos.
@@ -128,10 +150,43 @@ export function ContactsListClient() {
     [lote, selecao],
   );
 
-  const allContacts = useMemo(
-    () => q.data?.pages.flatMap((p) => p.data) ?? [],
-    [q.data],
-  );
+  const allContacts = useMemo(() => q.data?.pages.flatMap((p) => p.data) ?? [], [q.data]);
+
+  // Cada página é a resposta de um cursor. As páginas já visitadas ficam no
+  // cache; o número total não é conhecido e não deve ser inventado.
+  const contatosVisiveis = q.data?.pages[pagina - 1]?.data ?? [];
+  const paginasCarregadas = q.data?.pages.length ?? 0;
+  const antes = (q.data?.pages.slice(0, pagina - 1) ?? []).reduce((n, p) => n + p.data.length, 0);
+  // Once there is a second page, a bare total would contradict the rows on screen.
+  const intervalo = `${antes + 1}–${antes + contatosVisiveis.length}`;
+  const contagem =
+    paginasCarregadas < 2
+      ? `${allContacts.length} ${allContacts.length === 1 ? t("contato") : t("contatos")}${q.hasNextPage ? ` ${t("carregados — há mais resultados")}` : ""}`
+      : q.hasNextPage
+        ? `${intervalo} ${t("carregados — há mais resultados")}`
+        : t("{intervalo} de {total}")
+            .replace("{intervalo}", intervalo)
+            .replace("{total}", String(allContacts.length));
+  // "Select all" takes what is on screen; the selection adds up across pages.
+  const selecionarVisiveis = () => selecao.selecionarTodos(contatosVisiveis.map((c) => c.id));
+  const rotuloDeSelecionar =
+    paginasCarregadas < 2
+      ? t("Selecionar todos os contatos visíveis")
+      : contatosVisiveis.length === 1
+        ? t("Selecionar o 1 contato à vista")
+        : t("Selecionar os {total} contatos à vista").replace("{total}", String(contatosVisiveis.length));
+  const temProxima = pagina < paginasCarregadas || Boolean(q.hasNextPage);
+  const irParaProxima = async () => {
+    if (pagina < paginasCarregadas) {
+      setPagina(pagina + 1);
+      return;
+    }
+    const chaveAntes = chaveDoFiltro;
+    const resultado = await q.fetchNextPage();
+    if (chaveAtual.current === chaveAntes && (resultado.data?.pages.length ?? 0) > pagina) {
+      setPagina(pagina + 1);
+    }
+  };
 
   const tagsDosContatos = useMemo(() => {
     // The first tag can hide every contact carrying the second tag in an OR filter.
@@ -265,10 +320,27 @@ export function ContactsListClient() {
             <UsersThree size={16} weight="bold" aria-hidden />
             <span>{t("Duplicados")}</span>
           </Button>
-          <Button variant="outline" onClick={() => setImportOpen(true)}>
-            <UploadSimple size={16} weight="bold" aria-hidden />
-            <span>{t("Importar CSV")}</span>
-          </Button>
+          {/* One "Importar" for both file and WhatsApp labels: two buttons pushed
+              the actions under the title. */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" className="ds-alvo-44">
+                <UploadSimple size={16} weight="bold" aria-hidden />
+                <span>{t("Importar")}</span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => setImportOpen(true)}>
+                <UploadSimple size={16} aria-hidden className="mr-2" />
+                {t("Importar CSV")}
+              </DropdownMenuItem>
+              {/* #5296: the dialog itself only offers channels that declare the capability. */}
+              <DropdownMenuItem onSelect={() => setImportEtiquetasOpen(true)}>
+                <Tag size={16} aria-hidden className="mr-2" />
+                {t("Importar etiquetas do WhatsApp")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           {/*
             O lado de cá do mesmo gesto (#2736): a base que a equipe já tem
             mora na agenda do celular pareado, e ela não passa por CSV nenhum.
@@ -316,7 +388,7 @@ export function ContactsListClient() {
         <div className="relative w-full sm:w-72">
           <MagnifyingGlass
             size={16}
-            className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground"
+            className="absolute top-1/2 left-2 -translate-y-1/2 text-muted-foreground"
             aria-hidden
           />
           <Input
@@ -330,7 +402,7 @@ export function ContactsListClient() {
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" disabled={tagOptions.length === 0}>
+            <Button variant="outline" size="sm" ativo={tags.length > 0} disabled={tagOptions.length === 0}>
               {tags[0] ? <PontoDaEtiqueta tag={tags[0]} className="mr-2" /> : null}
               {/* Resumo, e não a lista inteira: o gatilho tem a largura do filtro de
                   origem ao lado. Uma etiqueta mostra o nome; duas mostram a
@@ -400,7 +472,7 @@ export function ContactsListClient() {
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm">
+            <Button variant="outline" size="sm" ativo={!!source}>
               {t(SOURCE_OPTIONS.find((s) => s.value === source)?.label ?? "Origem")}
             </Button>
           </DropdownMenuTrigger>
@@ -417,7 +489,7 @@ export function ContactsListClient() {
             desmarcar em lote mental (abre a ficha e desmarca um a um). O
             `data-testid` é contrato do e2e da spec. */}
         <Button
-          variant={soPessoais ? "default" : "outline"}
+          variant="outline"
           size="sm"
           data-testid="filtro-pessoais"
           aria-pressed={soPessoais}
@@ -490,12 +562,7 @@ export function ContactsListClient() {
       ) : q.isError ? (
         <Card className="p-6 text-center">
           <p className="text-sm text-error-fg">{t("Erro ao carregar contatos.")}</p>
-          <Button
-            size="sm"
-            variant="outline"
-            className="mt-2"
-            onClick={() => q.refetch()}
-          >
+          <Button size="sm" variant="outline" className="mt-2" onClick={() => q.refetch()}>
             {t("Tentar novamente")}
           </Button>
         </Card>
@@ -511,15 +578,15 @@ export function ContactsListClient() {
             <Button
               size="sm"
               variant="outline"
-              className="md:hidden"
-              onClick={() => selecao.selecionarTodos(allContacts.map((c) => c.id))}
+              className="ds-alvo-44 md:hidden"
+              onClick={selecionarVisiveis}
             >
-              {t("Selecionar todos os contatos visíveis")}
+              {rotuloDeSelecionar}
             </Button>
           )}
           <Card className="overflow-hidden">
             <ContactsTable
-              contacts={allContacts}
+              contacts={contatosVisiveis}
               orderBy={orderBy}
               orderDir={orderDir}
               onSort={handleSort}
@@ -529,34 +596,30 @@ export function ContactsListClient() {
               selecionados={podeAgirEmLote ? selecao.selecionados : undefined}
               onAlternarSelecao={podeAgirEmLote ? selecao.alternar : undefined}
               onSelecionarTodosVisiveis={
-                podeAgirEmLote
-                  ? () => selecao.selecionarTodos(allContacts.map((c) => c.id))
-                  : undefined
+                podeAgirEmLote ? selecionarVisiveis : undefined
+              }
+              rotuloDeSelecionarTodos={
+                paginasCarregadas < 2 ? undefined : rotuloDeSelecionar
               }
             />
           </Card>
-          <div className="flex flex-col items-center gap-2 sm:flex-row sm:justify-between">
-            <p className="text-sm text-muted-foreground">
-              {allContacts.length} {allContacts.length === 1 ? t("contato") : t("contatos")}
-              {q.hasNextPage ? ` ${t("carregados — há mais resultados")}` : ""}
-            </p>
-            {q.hasNextPage && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => q.fetchNextPage()}
-                disabled={q.isFetchingNextPage}
-              >
-                {q.isFetchingNextPage ? t("Carregando…") : t("Carregar mais")}
-              </Button>
-            )}
-          </div>
+          <p className="text-sm text-muted-foreground">
+            {contagem}
+          </p>
+          <PaginacaoPorCursor
+            pagina={pagina}
+            temProxima={temProxima}
+            carregando={q.isFetchingNextPage}
+            onPagina={setPagina}
+            onProxima={() => void irParaProxima()}
+          />
         </>
       )}
 
       <NewContactDialog open={createOpen} onOpenChange={setCreateOpen} />
       <ImportContactsDialog open={importOpen} onOpenChange={setImportOpen} />
       <SyncPhoneContactsDialog open={syncOpen} onOpenChange={setSyncOpen} />
+      <ImportWhatsAppLabelsDialog open={importEtiquetasOpen} onOpenChange={setImportEtiquetasOpen} />
       <MergeDialog open={duplicadosOpen} onOpenChange={setDuplicadosOpen} />
     </div>
   );

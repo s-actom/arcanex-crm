@@ -15,8 +15,10 @@
  *     barrado pela faixa do #2844).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { ApiError } from "@/lib/api/types";
 
 /** O que o `useT()` real devolve: uma função `texto -> string`. */
 type Tradutor = (texto: string) => string;
@@ -86,6 +88,10 @@ vi.mock("@/hooks/inbox/useRascunhoAssistido", () => ({
 
 vi.mock("@/hooks/inbox/useAssignableMembers", () => ({
   useAssignableMembers: () => ({ data: [] }),
+}));
+// O `@` da resposta em grupo (#5879) lê os participantes; estes casos não são de grupo.
+vi.mock("@/hooks/inbox/useMembrosDoGrupo", () => ({
+  useMembrosDoGrupo: () => ({ data: undefined, isLoading: false }),
 }));
 
 vi.mock("@/hooks/inbox/useMessageTemplates", () => ({
@@ -201,6 +207,57 @@ beforeEach(() => {
   sendMutate.mockReset();
   noteMutate.mockReset();
   toastWarning.mockReset();
+});
+
+describe("reply selection while a send is pending", () => {
+  const message = (id: string) => ({ id, body: id, direction: "inbound" as const, type: "text", metadata: {} });
+
+  function Editor({ quoted = true }: { quoted?: boolean }) {
+    const [reply, setReply] = useState(quoted ? message("first") : null);
+    return (
+      <>
+        <button onClick={() => setReply(message("second"))}>Choose another message</button>
+        <Composer conversationId="conv-1" respondendo={reply} onCancelarResposta={() => setReply(null)} />
+      </>
+    );
+  }
+
+  function settle(result: "success" | "citacao_apagada") {
+    const callbacks = sendMutate.mock.calls[0]![1];
+    act(() => {
+      if (result === "success") callbacks.onSuccess();
+      else callbacks.onError(new ApiError(422, result, undefined, "request-1"));
+    });
+  }
+
+  it.each(["success", "citacao_apagada"] as const)("preserves a later selection on %s", async (result) => {
+    render(<Editor />);
+    await enviarDigitando("A");
+    expect(sendMutate.mock.calls[0]![0].reply_to_message_id).toBe("first");
+    fireEvent.click(screen.getByText("Choose another message"));
+    settle(result);
+
+    expect(screen.getByText("second")).toBeInTheDocument();
+    await enviarDigitando("B");
+    expect(sendMutate.mock.calls[1]![0].reply_to_message_id).toBe("second");
+  });
+
+  it.each(["success", "citacao_apagada"] as const)("clears the original selection on %s", async (result) => {
+    render(<Editor />);
+    await enviarDigitando("A");
+    settle(result);
+    expect(screen.queryByText("first")).toBeNull();
+    expect(screen.getByRole("textbox")).toHaveValue(result === "success" ? "" : "A");
+  });
+
+  it("keeps a quote chosen during an unquoted send until explicitly canceled", async () => {
+    render(<Editor quoted={false} />);
+    await enviarDigitando("A");
+    fireEvent.click(screen.getByText("Choose another message"));
+    settle("success");
+    fireEvent.click(screen.getByLabelText("Cancelar resposta"));
+    expect(screen.queryByText("second")).toBeNull();
+  });
 });
 
 describe("curinga DIGITADO interpola no envio (#2891)", () => {
@@ -403,5 +460,49 @@ describe("campo e alvos pensados para o toque (F2)", () => {
     const enviar = screen.getByRole("button", { name: /enviar/i });
     expect(enviar.className).not.toMatch(/(^|\s)h-9(\s|$)/);
     expect(enviar.className).toContain("h-11");
+  });
+});
+
+describe("field height when the column changes width", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("measures the draft again, so closing the lying-down layer keeps all its lines", () => {
+    const observers: Array<() => void> = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          observers.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    let width = 600;
+    let contentHeight = 40;
+    vi.spyOn(HTMLTextAreaElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+    vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockImplementation(() => contentHeight);
+    renderComposer({ initialDraft: "one two three four" });
+
+    width = 100;
+    contentHeight = 104;
+    act(() => observers.forEach((notify) => notify()));
+
+    expect(screen.getByRole("textbox").style.height).toBe("104px");
+  });
+
+  // No inline height is what keeps the empty field at its natural one row, in both modes.
+  it.each(["reply", "note"])("leaves an empty %s field unmeasured", async (mode) => {
+    vi.spyOn(HTMLTextAreaElement.prototype, "clientWidth", "get").mockReturnValue(600);
+    vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockReturnValue(56);
+    renderComposer();
+    if (mode === "note") await userEvent.click(screen.getByText("Nota interna"));
+
+    expect(screen.getByRole("textbox").style.height).toBe("");
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "a draft" } });
+    expect(screen.getByRole("textbox").style.height).toBe("56px");
   });
 });

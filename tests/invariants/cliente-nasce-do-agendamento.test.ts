@@ -449,18 +449,19 @@ describe("ligada — a transição", () => {
     // ficha capturada em 15/09: `min(starts_at)` punha na ficha uma data que
     // ainda não tinha chegado. A relação começa quando se combina a hora.
     const contato = await criarContato(ORG_A, "Marcou para o futuro");
-    const { rows } = await pool.query<{ criado: Date; inicio: Date }>(
+    // One clock, the database's: the container and this process can be some milliseconds apart.
+    const { rows } = await pool.query<{ criado: Date; inicio: Date; agora: Date }>(
       `insert into calendar_appointments (organization_id, title, starts_at, ends_at, contact_id)
        values ($1, 'Futuro', now() + interval '30 days', now() + interval '30 days 1 hour', $2)
-       returning created_at as criado, starts_at as inicio`,
+       returning created_at as criado, starts_at as inicio, clock_timestamp() as agora`,
       [ORG_A, contato],
     );
-    const { criado, inicio } = rows[0]!;
-    expect(inicio.getTime(), "controle: o horário é mesmo futuro").toBeGreaterThan(Date.now());
+    const { criado, inicio, agora } = rows[0]!;
+    expect(inicio.getTime(), "controle: o horário é mesmo futuro").toBeGreaterThan(agora.getTime());
 
     const depois = await lerContato(contato);
     expect(depois.first_service_at?.toISOString()).toBe(criado.toISOString());
-    expect(depois.first_service_at!.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(depois.first_service_at!.getTime()).toBeLessThanOrEqual(agora.getTime());
     expect(depois.tags).toContain(TAG_DE_CLIENTE);
   });
 
@@ -971,7 +972,8 @@ describe("quem pode ligar", () => {
     try {
       await expect(ligar(ADMIN_E, ORG_E, true, { aal: "aal1" })).rejects.toMatchObject({
         code: "42501",
-        message: "cliente_pela_agenda_mfa_required",
+        // 9801: no role without the code, so the role check refuses first.
+        message: "cliente_pela_agenda_forbidden",
       });
       expect(await crmDe(ORG_E)).toBeNull();
       const r = await ligar(ADMIN_E, ORG_E, true, { aal: "aal2" });
@@ -1037,18 +1039,12 @@ describe("as três colunas são do sistema", () => {
     ["client_tag_by_system", "update contacts set client_tag_by_system = $2 where id = $1", "removed"],
   ] as const;
 
-  it("I36 · viewer, agent e admin da PRÓPRIA organização: 42501 nas três, e o valor não muda", async () => {
-    // A CLASSE É PRÉ-EXISTENTE (um viewer já reescreve `tags` e `name`), e esta
-    // entrega ACRESCENTA a ela a coluna que decide roteamento e o carimbo de
-    // uma-vez-só. Medido antes da guarda, no mesmo banco: `set local role
-    // authenticated` com o JWT de um viewer da PRÓPRIA organização gravava
-    // `first_service_at = '2019-01-01'` e devolvia `UPDATE 1` — "Cliente desde
-    // 2019" forjado, o lead nascendo no funil de clientes e `contact.tag_added`
-    // silenciado para sempre naquele contato.
-    //
+  it("I36 · agent e admin da PRÓPRIA organização: 42501 nas três; o viewer não alcança a linha; e o valor não muda", async () => {
     // `authenticated` tem UPDATE nestas colunas (default ACL de tabela do
-    // Supabase, reproduzido no prelude) e a policy de `contacts` é cega a papel:
-    // quem recusa é o BEFORE UPDATE, e é por isso que o admin também é recusado.
+    // Supabase, reproduzido no prelude) e a RLS decide linha, não coluna: quem
+    // recusa é o BEFORE UPDATE, e é por isso que o admin também é recusado. O
+    // viewer nem chega ao gatilho: não escreve em `contacts` (migration 9788), e o
+    // comando dele termina sem erro e sem linha.
     const contato = await criarContato(ORG_A, "Não me forje a data");
     await marcar(ORG_A, contato, "2026-07-01T10:00:00Z");
     const antes = await lerContato(contato);
@@ -1062,7 +1058,9 @@ describe("as três colunas são do sistema", () => {
         ["admin", ADMIN_A],
       ] as const) {
         const r = await tentarComoUsuario(uid, sql, [contato, forjado]);
-        expect(r, `${quem} gravou ${coluna}`).toBe("42501:colunas_de_cliente_sao_do_sistema");
+        expect(r, `${quem} gravou ${coluna}`).toBe(
+          quem === "viewer" ? "passou" : "42501:colunas_de_cliente_sao_do_sistema",
+        );
       }
     }
 
@@ -1074,9 +1072,9 @@ describe("as três colunas são do sistema", () => {
     // continua da equipe. Sem ele, um `revoke` largo demais em `contacts`
     // deixaria este caso verde quebrando a tela de Contatos inteira.
     expect(
-      await tentarComoUsuario(VIEWER_A, "update contacts set display_name = $2 where id = $1", [
+      await tentarComoUsuario(AGENT_A, "update contacts set display_name = $2 where id = $1", [
         contato,
-        "renomeado pelo viewer",
+        "renomeado pelo agent",
       ]),
     ).toBe("passou");
     expect((await lerContato(contato)).tags, "e a etiqueta segue lá").toContain(TAG_DE_CLIENTE);

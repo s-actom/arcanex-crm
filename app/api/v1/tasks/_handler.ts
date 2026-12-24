@@ -24,7 +24,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { audit } from "@/lib/audit";
-import { comIdempotencia, hashDoCorpo } from "@/lib/api/idempotency";
+import { autorDoPedido, comIdempotencia, hashDoCorpo } from "@/lib/api/idempotency";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
 import { seSetoresDesligado } from "@/lib/atendimento/setores-modulo";
@@ -493,8 +493,8 @@ export async function criarTarefaHandler(
   if (chave === null) return executar();
 
   const desfecho = await comIdempotencia({
-    db: supabase,
     organizationId: ctx.organization_id,
+    autor: autorDoPedido(ctx.actor),
     endpoint: ENDPOINT_IDEMPOTENCIA_TAREFAS,
     chave,
     corpo: input,
@@ -596,6 +596,17 @@ export async function editarTarefaHandler(
         undefined,
         ctx.requestId,
         "O negócio, o contato ou a demanda vinculada não existe.",
+      );
+    }
+    // The new row would leave the seller's sight: the task points at a contact they do not see
+    // and they hand it to someone else. The database refuses it; say so instead of a 500.
+    if (error.code === "42501") {
+      throw new ApiError(
+        403,
+        "forbidden",
+        undefined,
+        ctx.requestId,
+        "Você não pode passar esta tarefa: ela é de um contato que você não vê. Peça a um gestor.",
       );
     }
     throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Erro ao salvar a tarefa.");

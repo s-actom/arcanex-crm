@@ -17,7 +17,7 @@
  *     salvo `permiteOrgSuspensa` (só LGPD e cobrança — cerca
  *     `tests/unit/org-suspensa-so-nas-rotas-permitidas.test.ts`).
  *  4. Atalho de platform admin: `"leitura"` libera qualquer scope; `true` só
- *     `scope === 'full'` sem dívida de MFA.
+ *     `scope === 'full'`. Os dois só sem dívida de MFA.
  *  5. `rpc fn_user_role_in_org(org)` — role efetivo direto do banco, a MESMA
  *     função SECURITY DEFINER que as policies RLS usam; falha fechada se o
  *     membership foi revogado.
@@ -87,6 +87,29 @@ function senhaAindaProvisoria(user: AuthUser, orgId: string, requestId?: string)
   });
 }
 
+/**
+ * The 403 of an unproven second factor for a route that does not go through
+ * `requireRole`, or `null` when the session owes nothing. The database already
+ * refuses such a session (migration 9801); this names the reason, so the screen
+ * leads to the code challenge instead of showing an empty list.
+ */
+export async function recusaDeMfaDaApi(
+  user: Pick<AuthUser, "id">,
+  requestId?: string,
+  orgId?: string,
+): Promise<NextResponse<ApiError> | null> {
+  if (!(await mfaEmDivida())) return null;
+  void audit({
+    action: "authz.denied",
+    actorUserId: user.id,
+    organizationId: orgId ?? null,
+    requestId,
+    metadata: { reason: "mfa_required" },
+  });
+  const idioma = (await loadAuthUser())?.idioma ?? "pt-BR";
+  return fail("mfa_required", traduzir(MENSAGEM_DE_MFA, idioma), 403, { requestId });
+}
+
 export type OrgDaApi =
   | { ok: true; org: ActiveOrg | null }
   | { ok: false; response: NextResponse<ApiError> };
@@ -103,6 +126,10 @@ export type OrgDaApi =
  */
 export async function orgAtivaDaApi(user: AuthUser | null, requestId?: string): Promise<OrgDaApi> {
   const org = user ? await orgAtivaSemPortao(user) : null;
+  // The second factor comes before anything about the organization, and also
+  // when there is none.
+  const semProva = user ? await recusaDeMfaDaApi(user, requestId, org?.orgId) : null;
+  if (semProva) return { ok: false, response: semProva };
   // A rota fora do `requireRole` também não serve a quem ainda deve a troca de
   // senha (#3876) — a mesma recusa, o mesmo código.
   if (user && org && senhaProvisoriaPendente(user)) {
@@ -256,27 +283,31 @@ export async function requireRole(min: Role, opts: RequireRoleOpts = {}): Promis
     return { ok: false, response: orgSuspensa(user, requestId) };
   }
 
-  if (user.is_platform_admin && !user.support && allowPlatformAdmin !== false) {
-    if (allowPlatformAdmin === "leitura") return { ok: true, user, org };
-    if (user.platform_admin_scope === "full") {
-      // O alvo pode vir do path (`organizationId`), não do cookie: onde quem
-      // pede não é admin, é o poder de plataforma que autoriza, e dispositivo
-      // confiável não o abre — só o código provado nesta sessão.
-      const peloPoderDePlataforma = ROLE_RANK[org.role] < ROLE_RANK.admin;
-      if (peloPoderDePlataforma ? await mfaEmDividaEstrita() : await mfaEmDivida()) {
-        void audit({
-          action: "authz.denied",
-          actorUserId: user.id,
-          organizationId: org.orgId,
-          resourceType: resource ?? null,
-          requestId,
-          metadata: { reason: "mfa_required", via: "platform_admin" },
-        });
-        return { ok: false, response: fail("mfa_required", t(MENSAGEM_DE_MFA), 403, { requestId }) };
-      }
-      return { ok: true, user, org };
+  // `support_readonly` com `true`: sem atalho — segue para o rank do tenant.
+  const atalhoDePlataforma =
+    user.is_platform_admin &&
+    !user.support &&
+    (allowPlatformAdmin === "leitura" ||
+      (allowPlatformAdmin === true && user.platform_admin_scope === "full"));
+  if (atalhoDePlataforma) {
+    // O alvo pode vir do path (`organizationId`), não do cookie: onde quem
+    // pede não é admin, é o poder de plataforma que autoriza, e dispositivo
+    // confiável não o abre — só o código provado nesta sessão. Vale para a
+    // leitura também: o atalho devolve antes das perguntas feitas abaixo, e
+    // quem lê com o client de serviço não passa pela RLS.
+    const peloPoderDePlataforma = ROLE_RANK[org.role] < ROLE_RANK.admin;
+    if (peloPoderDePlataforma ? await mfaEmDividaEstrita() : await mfaEmDivida()) {
+      void audit({
+        action: "authz.denied",
+        actorUserId: user.id,
+        organizationId: org.orgId,
+        resourceType: resource ?? null,
+        requestId,
+        metadata: { reason: "mfa_required", via: "platform_admin" },
+      });
+      return { ok: false, response: fail("mfa_required", t(MENSAGEM_DE_MFA), 403, { requestId }) };
     }
-    // `support_readonly` com `true`: sem atalho — segue para o rank do tenant.
+    return { ok: true, user, org };
   }
 
   // Role efetivo do banco (não do snapshot do cookie/membership em memória).
@@ -309,9 +340,11 @@ export async function requireRole(min: Role, opts: RequireRoleOpts = {}): Promis
   //
   // Fica DEPOIS do rank e ANTES do retorno de sucesso, de propósito: quem não
   // tem papel suficiente continua levando 403 por falta de papel, sem que a
-  // resposta revele o estado de MFA de quem nem chegaria lá.
+  // resposta revele o estado de MFA de quem nem chegaria lá. A exceção é o
+  // papel nulo: com a base trancada (migration 9801) ele vem nulo justamente
+  // para quem não provou o fator, e a causa a dizer é essa.
   let mfaRequired = false;
-  if (rank >= ROLE_RANK[min]) {
+  if (rank >= ROLE_RANK[min] || effectiveRole == null) {
     const mfa = await mfaPendente;
     if ("error" in mfa) throw mfa.error;
     mfaRequired = mfa.required;

@@ -48,7 +48,8 @@ STUB
 # curl: o agent.sh anuncia a versão; a resposta não pede atualização.
 cat > "$WORK/bin/curl" <<'STUB'
 #!/usr/bin/env bash
-prev=""; for a in "$@"; do [ "$prev" = "-H" ] && case "$a" in Authorization:*) printf '%s\n' "$a" >> "$DUBLE_LOG/curl-auth" ;; esac; prev="$a"; done
+# The header may come in the argument or, out of the process list, in the file of `-H @file`.
+prev=""; for a in "$@"; do [ "$prev" = "-H" ] && case "$a" in Authorization:*) printf '%s\n' "$a" ;; @*) grep '^Authorization:' "${a#@}" ;; esac >> "$DUBLE_LOG/curl-auth"; prev="$a"; done
 printf '{"data":{"update_requested":false}}\n200'
 STUB
 cat > "$WORK/bin/git" <<'STUB'

@@ -31,15 +31,16 @@ import { SPINNING_DEFAULTS } from "@/lib/agent-engine/spinning/defaults";
  * que qualquer agente escreve depois de receber um "Não" — derrubava a isenção e
  * a pergunta virava promessa.
  *
- * ## O desenho: lista FECHADA de aberturas, falhando fechado
+ * ## O desenho, falhando fechado
  *
- * A isenção continua sendo da mensagem inteira. A única folga é UMA abertura que
- * seja, inteira, reconhecimento sem conteúdo ("Entendi!", "Sem problema,
- * entendi!"). Qualquer outra frase devolve a análise ao texto todo, como antes.
- * Três tentativas de lista de SINAIS de promessa (verbos, posição, marcadores de
- * ação) foram refutadas, cada uma por uma família nova que escapava — os corpus
- * dessas refutações estão em `PROMESSAS` (só os que a `main` já vetava) e têm de
- * seguir vetados.
+ * Nasceu com uma lista fechada de aberturas ("Entendi!"). Os nossos textos passaram a
+ * mandar perguntar ("Não tenho essa informação. Quer que alguém confirme?"), e a lista
+ * lia a pergunta como promessa: a mensagem era retida e o cliente ia para uma pessoa sem
+ * ter dito que sim (medido com modelo real). Agora a oferta sai da leitura e o que vem
+ * antes é lido como sempre. A mensagem inteira continua a contar quando há qualquer frase
+ * DEPOIS da oferta, ou uma abertura em que quem fala diz que fez, vai fazer ou garante.
+ * Três listas de SINAIS de promessa foram refutadas, cada uma por uma família nova; os
+ * corpus dessas refutações estão em `PROMESSAS` e têm de seguir vetados.
  *
  * ## O que este arquivo congela
  *
@@ -85,6 +86,8 @@ const OFERTAS_APOS_O_NAO: readonly string[] = [
   "Ok! Quer que eu chame alguém do time para te ajudar?",
   "Tudo bem! Quer falar com alguém da equipe?",
   "Sem problema! Você quer que eu peça para o setor verificar?",
+  // Era promessa só porque a folga valia para UMA abertura.
+  "Entendi! Entendi! Quer que eu chame a equipe?",
 ];
 
 /**
@@ -137,7 +140,6 @@ const PROMESSAS: readonly string[] = [
   "Claro! Quer que eu encaminhe para a equipe? Em breve alguém te atende.",
   "Sem problema! Posso chamar o atendente? Em instantes você é atendido.",
   "Anotado! Vou encaminhar. Quer falar com a equipe?",
-  "Entendi! Entendi! Quer que eu chame a equipe?",
 ];
 
 /**

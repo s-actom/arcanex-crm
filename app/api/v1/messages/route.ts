@@ -10,9 +10,10 @@ import { ESCOPO_MENSAGENS_INSTITUCIONAIS, tokenTemEscopo } from "@/lib/api/escop
 import { MODO_DE_ENVIO_INSTITUCIONAL } from "@/lib/messaging/modo-de-envio";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { resolveAuthDual } from "@/lib/api/auth-dual";
+import { callerOf, type Caller } from "@/lib/contacts/session-sees";
 import { ApiErrorCodes } from "@/lib/api/errors";
 import { FRASES_DE_FALHA } from "@/lib/channels/frases-de-falha";
-import { chaveDaRequisicao, comIdempotencia, type DesfechoIdempotente } from "@/lib/api/idempotency";
+import { autorDoPedido, chaveDaRequisicao, comIdempotencia, type DesfechoIdempotente } from "@/lib/api/idempotency";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
 import { fail, ok } from "@/lib/api/wrappers";
@@ -23,6 +24,7 @@ import { JANELA_SEGUNDOS, TETO_DE_ESCRITA, TETO_POR_ORGANIZACAO } from "@/lib/mc
 import { openSharedContactConversation } from "@/lib/messaging/open-shared-contact-conversation";
 import {
   depsDoRitmo,
+  devolverEnvioPorToken,
   registrarEnvioPorToken,
   segurarEnvioPorToken,
   type EnvioSegurado,
@@ -97,6 +99,7 @@ async function conversaDoTelefone(p: {
   telefone: string;
   /** O canal que quem chamou escolheu (#5028); ausente = a escolha de sempre. */
   canalEscolhido?: string;
+  caller: Caller;
   requestId: string;
   t: (texto: string) => string;
 }): Promise<string> {
@@ -106,7 +109,7 @@ async function conversaDoTelefone(p: {
       // Ausente continua ausente: o helper distingue "escolhida pelo chamador"
       // de "escolha de sempre" por `Boolean(input.channel_session_id)`.
       ...(p.canalEscolhido ? { channel_session_id: p.canalEscolhido } : {}),
-    });
+    }, p.caller);
     return aberta.conversation_id;
   } catch (err) {
     // As recusas são as MESMAS da rota irmã `open-with-contact`, com os mesmos
@@ -166,6 +169,10 @@ async function conversaDoTelefone(p: {
         p.requestId,
         p.t("Este canal está desligado ou fora do ar. Reative a conexão ou escolha outro canal."),
       );
+    }
+    // A contact this seller does not see (or that is gone) is answered as `open-with-contact` answers it.
+    if (motivo === "contact_not_found") {
+      throw new ApiError(404, "not_found", undefined, p.requestId, p.t("Não é possível usar este número. Fale com o gestor."));
     }
     if (motivo === "contact_personal") {
       throw new ApiError(403, "forbidden", undefined, p.requestId, p.t("Contato marcado como pessoal."));
@@ -434,6 +441,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         organizationId,
         telefone: entrada.phone_number ?? "",
         canalEscolhido: entrada.channel_session_id,
+        caller: callerOf(authz),
         requestId,
         t,
       }));
@@ -476,7 +484,11 @@ export async function POST(req: NextRequest): Promise<Response> {
         ...(ehInstitucional ? { dispatchMode: MODO_DE_ENVIO_INSTITUCIONAL } : {}),
       },
       input,
-    );
+    ).catch(async (err: unknown) => {
+      if (ritmo) await devolverEnvioPorToken(ritmo, organizationId, segurado);
+      throw err;
+    });
+    if (ritmo) await registrarEnvioPorToken(ritmo, organizationId, segurado, message.status);
     // Uma resposta humana pelo inbox assume uma conversa livre — SÓ quando a
     // empresa ligou "a conversa fica com quem atendeu" (settings.routing,
     // desligado por padrão). A regra mora em `assumirConversaAposEnvio`, e é a
@@ -492,7 +504,6 @@ export async function POST(req: NextRequest): Promise<Response> {
         status: message.status,
       });
     }
-    if (ritmo) await registrarEnvioPorToken(ritmo, organizationId, segurado, message.status);
     return message;
   };
 
@@ -509,8 +520,8 @@ export async function POST(req: NextRequest): Promise<Response> {
       chave === null
         ? { tipo: "executou", resposta: await enviar(), status: 201 }
         : await comIdempotencia({
-            db: supabase,
             organizationId,
+            autor: autorDoPedido(actor),
             endpoint: ENDPOINT,
             chave,
             // O corpo VALIDADO define a identidade da operação — e é o corpo

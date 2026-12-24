@@ -15,6 +15,7 @@
  * `organization_id` vem da sessão (`requireRole`), nunca do arquivo: o arquivo
  * não carrega organização nenhuma.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
@@ -112,14 +113,14 @@ export async function POST(req: NextRequest): Promise<Response> {
     surface === "atendimento" &&
     !(await moduloLigado(createAdminClient(), "fluxos_atendimento"))
   ) {
-    return fail(
+    return await recusaDeModulo(requestId, fail(
       "module_disabled",
       t(
         "Este arquivo é de um fluxo de atendimento, e os fluxos de atendimento estão desligados nesta instalação.",
       ),
       422,
       { requestId },
-    );
+    ));
   }
 
   const supabase = authz.supabase;

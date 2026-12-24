@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { GOV_ADMIN, GOV_ORG, GOV_VIEWER, lastLine, seedGov, sql } from "./gov-helpers";
+import { GOV_ADMIN, GOV_AGENT_A, GOV_ORG, GOV_VIEWER, lastLine, seedGov, sql } from "./gov-helpers";
 
 /**
  * O PEDIDO DE DADOS NASCE E ANDA SÓ PELO CAMINHO DO SERVIDOR (migration 0672, doc 134).
@@ -79,7 +79,8 @@ beforeAll(() => {
 describe("os eventos que acordam os workers de LGPD nascem só do servidor", () => {
   for (const tipo of TIPOS_DO_SERVIDOR) {
     for (const [papel, usuario] of [
-      ["viewer", GOV_VIEWER],
+      // 9827 (S03): the reservation is proven with the lowest role that still emits.
+      ["agent", GOV_AGENT_A],
       ["admin", GOV_ADMIN],
     ] as const) {
       it(`⭐ ${papel} não emite ${tipo} pela sessão`, () => {
@@ -90,6 +91,12 @@ describe("os eventos que acordam os workers de LGPD nascem só do servidor", () 
         expect(eventos(tipo, PEDIDO)).toBe(antes);
       });
     }
+
+    it(`viewer não emite ${tipo} pela sessão: nem chega à reserva`, () => {
+      const antes = eventos(tipo, PEDIDO);
+      expect(erroDe(comoUsuario(GOV_VIEWER, emitir(tipo, PEDIDO)))).toContain("caller_not_authorized_for_org");
+      expect(eventos(tipo, PEDIDO)).toBe(antes);
+    });
 
     it(`controle positivo: o servidor (service_role) emite ${tipo}`, () => {
       const antes = eventos(tipo, PEDIDO);

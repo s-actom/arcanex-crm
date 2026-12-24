@@ -151,6 +151,7 @@ test.describe("navegação agrupada", () => {
     await loginAdmin(page);
     await sidebar(page).getByRole("link", { name: "Funis", exact: true }).click();
     await page.waitForURL(/\/app\/kanban/);
+
     await expect(page.getByRole("heading", { name: "Funis", level: 1 })).toBeVisible();
   });
 

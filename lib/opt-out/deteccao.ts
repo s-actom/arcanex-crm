@@ -42,6 +42,8 @@
  * a política — quem tem o poder de silenciar alguém para sempre é a pessoa.
  */
 
+import { hasAnotherSense, keyword, passages, read, type Reading } from "./languages";
+
 /** minúsculas, sem acento — a forma sobre a qual todos os padrões daqui rodam. */
 export function normalizarTexto(texto: string): string {
   return texto
@@ -67,8 +69,8 @@ export const PALAVRAS_DE_OPT_OUT: ReadonlySet<string> = new Set([
   // rótulo, que chega como texto. Nenhum rodapé promete CANCELAR como palavra
   // de saída (`PALAVRAS_DE_SAIDA_DO_RODAPE` é parar/pare/stop/baja): ninguém
   // que seguiu a instrução deixa de sair. Não foi para as ambíguas de
-  // propósito — o ambíguo manda ao cliente "vou parar de te enviar mensagens"
-  // e cala a IA, o que para quem respondeu a um menu seria promessa falsa.
+  // propósito — o ambíguo cala a IA e passa a conversa a uma pessoa, e quem
+  // respondeu a um menu ficaria à espera.
   // Quem quer sair tem `parar`, `sair`, `stop` e as frases com objeto abaixo.
   "descadastrar",
   "remover",
@@ -201,6 +203,10 @@ const OBJETOS_DE_COMPRA_RECEBIDOS =
 const DETERMINANTES_DE_OBJETO =
   "o|a|os|as|el|los|la|las|meu|minha|meus|minhas|seu|sua|seus|suas|" +
   "mi|mis|tu|tus|esse|essa|esses|essas|ese|esa|esos|esas|nesse|nessa";
+// Nos padrões, o determinante opcional leva o PRÓPRIO espaço:
+// `\s+(?:(?:DET)\s+)?OBJ`. A forma `\s+(?:DET)?\s*OBJ` deixava dois `\s`
+// seguidos disputando a mesma corrida de espaços, e "para de mandar" + 100 mil
+// espaços levava segundos (backtracking quadrático, texto de fora). Medido.
 
 /**
  * Listas que são a MENSAGEM em si: contatos, transmissão, mensagens, promoções.
@@ -310,10 +316,12 @@ const NAO_ABRIM_SUJEITO =
  * "amanhã" e deixando "manha" na caixa de palavras do meio — a ordem de
  * amanhã deixava de bloquear, que era um falso negativo NOVO. Medido.
  */
+const PALAVRA_DO_SUJEITO = `(?!(?:${NAO_ABRIM_SUJEITO})\\b)[a-z]+\\s`;
+
 const SUJEITO_EXPLICITO_DE_TERCEIRA_PESSOA =
   `(?<=(?:^|[.!?,;:])\\s*(?:` +
-  `(?:${PRONOMES_DE_SUJEITO})\\b\\s*(?:(?!(?:${NAO_ABRIM_SUJEITO})\\b)[a-z]+\\s+){0,2}|` +
-  `(?:${DETERMINANTES_DE_SUJEITO})\\b\\s*(?:(?!(?:${NAO_ABRIM_SUJEITO})\\b)[a-z]+\\s+){1,2}` +
+  `(?:${PRONOMES_DE_SUJEITO})\\b\\s*(?:${PALAVRA_DO_SUJEITO})?(?:${PALAVRA_DO_SUJEITO})?|` +
+  `(?:${DETERMINANTES_DE_SUJEITO})\\b\\s*${PALAVRA_DO_SUJEITO}(?:${PALAVRA_DO_SUJEITO})?` +
   `)nao\\s+me\\s+)`;
 
 /**
@@ -337,7 +345,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // padrão de cessação espanhol, abaixo.
   new RegExp(
     `\\bpar(?:ar|a|e|em)\\s+de\\s+(?:me\\s+)?(?:${VERBOS_DE_COMUNICACAO})\\b` +
-      `(?!\\s+(?:${DETERMINANTES_DE_OBJETO})?\\s*(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`,
+      `(?!\\s+(?:(?:${DETERMINANTES_DE_OBJETO})\\s+)?(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`,
     "u",
   ),
   // "não quero (mais) receber" — mas "não quero receber ligação, só whatsapp" é
@@ -353,12 +361,12 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   new RegExp(
     "\\bnao\\s+(?:quero|desejo|gostaria)\\s+(?:de\\s+)?(?:mais\\s+)?receber\\b" +
       "(?!\\s+(?:ligacao|ligacoes|chamada|chamadas|telefonema|telefonemas|telefone)\\b)" +
-      `(?!\\s+(?:mais\\s+)?(?:${DETERMINANTES_DE_OBJETO})?\\s*(?!envios?\\b)(?:${OBJETOS_NAO_COMUNICATIVOS}|${OBJETOS_DE_COMPRA_RECEBIDOS})\\b${FREIO_DE_OBJETO_PROMOCIONAL})`,
+      `(?!\\s+(?:mais\\s+)?(?:(?:${DETERMINANTES_DE_OBJETO})\\s+)?(?!envios?\\b)(?:${OBJETOS_NAO_COMUNICATIVOS}|${OBJETOS_DE_COMPRA_RECEBIDOS})\\b${FREIO_DE_OBJETO_PROMOCIONAL})`,
     "u",
   ),
   new RegExp(
     "\\bnao\\s+quero\\s+receber\\s+mais\\b" +
-      `(?!\\s+(?:${DETERMINANTES_DE_OBJETO})?\\s*(?!envios?\\b)(?:${OBJETOS_NAO_COMUNICATIVOS}|${OBJETOS_DE_COMPRA_RECEBIDOS})\\b${FREIO_DE_OBJETO_PROMOCIONAL})`,
+      `(?!\\s+(?:(?:${DETERMINANTES_DE_OBJETO})\\s+)?(?!envios?\\b)(?:${OBJETOS_NAO_COMUNICATIVOS}|${OBJETOS_DE_COMPRA_RECEBIDOS})\\b${FREIO_DE_OBJETO_PROMOCIONAL})`,
     "u",
   ),
   /\bnao\s+quero\s+mais\s+(?:mensagem|mensagens|contato|nada\s+de\s+voces)\b/u,
@@ -392,7 +400,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
     `\\bnao\\s+me\\s+(?!(?:${FORMAS_DESCRITIVAS_DEPOIS_DE_ME})\\b)` +
       `(?!(?=${SUJEITO_EXPLICITO_DE_TERCEIRA_PESSOA})(?:manda|chama|liga|envia)\\s+mais\\b)` +
       `(?:${VERBOS_DE_COMUNICACAO})\\s+mais\\b` +
-      `(?!\\s+(?:${DETERMINANTES_DE_OBJETO})?\\s*(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`,
+      `(?!\\s+(?:(?:${DETERMINANTES_DE_OBJETO})\\s+)?(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`,
     "u",
   ),
   // "não entre (mais) em contato", "parem de entrar em contato comigo" (#1607).
@@ -480,7 +488,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // cliente que está pedindo justamente para CONTINUAR sendo atendido.
   new RegExp(
     `\\bno\\s+(?:quiero|deseo)\\s+(?:mas\\s+)?(?:${VERBOS_DE_COMUNICACAO})\\b` +
-      "(?!\\s+(?:la|el|los|las|mi|mis)?\\s*(?:factura|facturas|boleta|boletas|presupuesto|" +
+      "(?!\\s+(?:(?:la|el|los|las|mi|mis)\\s+)?(?:factura|facturas|boleta|boletas|presupuesto|" +
       "presupuestos|recibo|recibos|comprobante|comprobantes|llamada|llamadas|contrato|contratos)\\b)",
     "u",
   ),
@@ -510,7 +518,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // cobrança, não pedido de descadastro.
   new RegExp(
     `\\bno\\s+me\\s+(?:escriba|escriban|escribas|mande|manden|mandes|llame|llamen|contacte|contacten|contactes)\\s+mas\\b` +
-      `(?!\\s+(?:${DETERMINANTES_DE_OBJETO})?\\s*(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`,
+      `(?!\\s+(?:(?:${DETERMINANTES_DE_OBJETO})\\s+)?(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`,
     "u",
   ),
   // "deja de escribirme", "para de mandarme mensajes" — o pronome PRESO ao
@@ -523,7 +531,7 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   new RegExp(
     `\\b(?:dej(?:ar|a|e|en)|par(?:ar|a|e|en))\\s+de\\s+` +
       `(?:${VERBOS_DE_COMUNICACAO})(?:me|nos|le|les)?\\b` +
-      `(?!\\s+(?:${DETERMINANTES_DE_OBJETO})?\\s*(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`,
+      `(?!\\s+(?:(?:${DETERMINANTES_DE_OBJETO})\\s+)?(?:${OBJETOS_NAO_COMUNICATIVOS})\\b)`,
     "u",
   ),
   // "dar de baja" já É o pedido — a plantilla usa a palavra nesse sentido.
@@ -725,22 +733,85 @@ export function semAssinaturaDaAtendente(texto: string): string {
   return ehAssinaturaDaAtendente(texto.slice(0, quebra).trim()) ? resto : texto;
 }
 
-/**
- * A régua de UM texto: a palavra sozinha ou uma frase de `FRASES_DE_OPT_OUT`.
- * É a mesma régua de sempre — não sabe nada sobre assinatura.
- */
-function ehPedidoInequivoco(texto: string): boolean {
-  const normalizado = normalizarTexto(texto.trim());
-  if (normalizado === "") return false;
-  if (ehPalavraIsolada(normalizado)) return true;
-  return FRASES_DE_OPT_OUT.some((re) => re.test(normalizado));
+/** Characters read at each end of a long message, and in the passages picked in between. */
+const END_READ = 1_500;
+const MIDDLE_READ = 6_000;
+/** The middle starts this much before the end of the first part: a request may sit on the cut. */
+const OVERLAP = 300;
+/** Beyond this only the ends are read. WhatsApp stops at 65 536. */
+const LONGEST = 120_000;
+
+/** The two ends of a long text; a short one comes back whole. */
+export function asPontas(texto: string, cada = END_READ): string {
+  return texto.length <= 2 * cada ? texto : `${texto.slice(0, cada)}\n${texto.slice(-cada)}`;
 }
 
-/** A régua do AMBÍGUO sobre um texto — o irmão conservador de cima. */
-function ehSinalAmbiguo(texto: string): boolean {
-  const normalizado = normalizarTexto(texto.trim());
-  if (normalizado === "") return false;
-  return FRASES_AMBIGUAS_DE_OPT_OUT.some((re) => re.test(normalizado));
+/**
+ * The text every rule here reads: bounded, lowercase, without accents, and with one form for
+ * each apostrophe, blank and lengthened word ("PAREEEM", "ＳＴＯＰ", "don’t"). Of a long message,
+ * `texto` keeps the ends and the passages in between that may hold a request; `completo` keeps
+ * everything, for the known wordings, which are cheap to look for.
+ */
+export function prepararTexto(original: string): { texto: string; completo: string; inteiro: boolean } {
+  const compacto = original.replace(/[^\S\n]+/gu, " ").replace(/\n[ \n]*/gu, "\n").trim();
+  // One character can unfold into many, so the text is cut again after being unfolded.
+  const desdobrado = asPontas(compacto, LONGEST / 2).normalize("NFKC");
+  const completo = normalizarTexto(asPontas(desdobrado, LONGEST / 2))
+    .replace(/[\u200b-\u200f\u2060\ufeff\ufe0f]/gu, "")
+    .replace(/[’‘´`]/gu, "'")
+    .replace(/ı/gu, "i")
+    .replace(/œ/gu, "oe")
+    .replace(/n't\b/gu, "nt")
+    .replace(/([a-z])\1{2,}/gu, "$1");
+  const inteiro = compacto.length <= 2 * END_READ && desdobrado.length <= 2 * END_READ;
+  if (inteiro || completo.length <= 2 * END_READ) return { inteiro, completo, texto: completo };
+  const meio = passages(completo.slice(END_READ - OVERLAP, OVERLAP - END_READ), MIDDLE_READ);
+  return { inteiro, completo, texto: `${completo.slice(0, END_READ)}\n${meio}\n${completo.slice(-END_READ)}` };
+}
+
+type Resultado = "bloqueia" | "duvida" | "nada";
+
+/** Every request the known wordings find goes on blocking, unless the message gives it another sense. */
+function pelasFrases(texto: string, leitura: Reading): Resultado {
+  let resultado: Resultado = "nada";
+  for (const frase of FRASES_DE_OPT_OUT) {
+    const achado = frase.exec(texto);
+    if (!achado) continue;
+    const trecho = { start: achado.index, end: achado.index + achado[0].length };
+    if (!hasAnotherSense(leitura, trecho)) return "bloqueia";
+    resultado = "duvida";
+  }
+  return resultado;
+}
+
+/**
+ * Three outcomes for one text. `bloqueia`: the whole message is the request. `duvida`: a
+ * sentence refuses, stops or leaves something of ours, and a person decides. `nada`: neither.
+ * `./languages` explains how a message is read.
+ */
+function classificar(original: string): Resultado {
+  const { texto, completo, inteiro } = prepararTexto(original);
+  if (texto === "") return "nada";
+  if (ehPalavraIsolada(texto)) return "bloqueia";
+  const leituras = read(texto);
+  const palavras = leituras.map(keyword);
+  if (palavras.includes("exit") || (inteiro && leituras.some((l) => l.request))) return "bloqueia";
+  const frases = pelasFrases(texto, leituras[0]!);
+  if (frases !== "nada") return frases;
+  const sinal =
+    palavras.includes("doubt") ||
+    leituras.some((l) => l.doubt) ||
+    FRASES_AMBIGUAS_DE_OPT_OUT.some((re) => re.test(completo)) ||
+    (!inteiro && FRASES_DE_OPT_OUT.some((re) => re.test(completo)));
+  return sinal ? "duvida" : "nada";
+}
+
+/** The message as written and, when it differs, without the attendant's signature line. */
+function leiturasDaMensagem(texto: string): Resultado[] {
+  const inteiro = texto.trim();
+  // The signature only matters to a message that is nothing else than the request.
+  const semAssinatura = inteiro.length <= 2 * END_READ ? semAssinaturaDaAtendente(inteiro) : inteiro;
+  return [...new Set([inteiro, semAssinatura])].map(classificar);
 }
 
 /**
@@ -758,7 +829,7 @@ function ehSinalAmbiguo(texto: string): boolean {
  */
 export function ehPedidoDeOptOut(texto: string | null | undefined): boolean {
   if (!texto) return false;
-  return ehPedidoInequivoco(texto) || ehPedidoInequivoco(semAssinaturaDaAtendente(texto.trim()));
+  return leiturasDaMensagem(texto).includes("bloqueia");
 }
 
 /**
@@ -768,8 +839,7 @@ export function ehPedidoDeOptOut(texto: string | null | undefined): boolean {
  */
 export function ehOptOutProvavel(texto: string | null | undefined): boolean {
   if (!texto) return false;
-  if (ehPedidoDeOptOut(texto)) return true;
-  return ehSinalAmbiguo(texto) || ehSinalAmbiguo(semAssinaturaDaAtendente(texto.trim()));
+  return leiturasDaMensagem(texto).some((resultado) => resultado !== "nada");
 }
 
 /**

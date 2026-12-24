@@ -14,6 +14,7 @@ export function meetPgSupabase(pool: pg.Pool) {
     data: Record<string, unknown> = {};
     conditions: Array<[string, string, unknown]> = [];
     one = false;
+    conflito: string[] = [];
     limitN: number | undefined;
     cols = "*";
     constructor(readonly table: string) {}
@@ -24,6 +25,13 @@ export function meetPgSupabase(pool: pg.Pool) {
     insert(data: Record<string, unknown>) {
       this.mode = "insert";
       this.data = data;
+      return this;
+    }
+    /** `upsert(linha, { onConflict: "a,b" })` — insert com `on conflict (a,b) do update`. */
+    upsert(data: Record<string, unknown>, opcoes?: { onConflict?: string }) {
+      this.mode = "upsert";
+      this.data = data;
+      this.conflito = (opcoes?.onConflict ?? "id").split(",").map((c) => c.trim());
       return this;
     }
     update(data: Record<string, unknown>) {
@@ -55,6 +63,10 @@ export function meetPgSupabase(pool: pg.Pool) {
     not(k: string, op: string, v: unknown) {
       if (op !== "is" || v !== null) throw Error(`not(${k}, ${op}) não suportado neste harness`);
       this.conditions.push([k, "not_is", v]);
+      return this;
+    }
+    like(k: string, v: string) {
+      this.conditions.push([k, " like ", v]);
       return this;
     }
     in(k: string, v: unknown[]) {
@@ -116,6 +128,17 @@ export function meetPgSupabase(pool: pg.Pool) {
         else if (this.mode === "insert") {
           const entries = Object.entries(this.data).filter(([, v]) => v !== undefined);
           sql = `insert into ${table}(${entries.map(([k]) => identifier(k)).join(",")}) values(${entries.map(([, v]) => param(v)).join(",")}) returning *`;
+        } else if (this.mode === "upsert") {
+          const entries = Object.entries(this.data).filter(([, v]) => v !== undefined);
+          const chave = new Set(this.conflito);
+          sql =
+            `insert into ${table}(${entries.map(([k]) => identifier(k)).join(",")}) values(${entries.map(([, v]) => param(v)).join(",")})` +
+            ` on conflict (${this.conflito.map(identifier).join(",")}) do update set ` +
+            entries
+              .filter(([k]) => !chave.has(k))
+              .map(([k]) => `${identifier(k)}=excluded.${identifier(k)}`)
+              .join(",") +
+            " returning *";
         } else if (this.mode === "update")
           sql = `update ${table} set ${Object.entries(this.data)
             .filter(([, v]) => v !== undefined)

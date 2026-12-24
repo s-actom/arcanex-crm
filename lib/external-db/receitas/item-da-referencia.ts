@@ -28,7 +28,7 @@ export type ItemDaReferencia =
   | { ok: false; motivo: "item_inexistente" | "indisponivel"; mensagem: string };
 
 const PASSE_PARA_A_EQUIPE =
-  "Não abra o negócio por conta própria: chame crm_request_human_handoff e diga ao cliente que a equipe dará continuidade.";
+  "Não abra o negócio por conta própria: chame crm_request_human_handoff, e o sistema avisa o cliente.";
 
 export async function conferirItemDaReferencia(
   admin: SupabaseClient,

@@ -20,6 +20,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 import type { Conversation } from "@/lib/types/messaging";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +39,8 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
   // spec 13 §4: escrita é agent+ (viewer é read-only).
   const authz = await requireRole("agent", { requestId, resource: "conversations" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "conversations", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const user = authz.user;
 
@@ -85,5 +88,9 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
     motivo: "Liberou a conversa de volta para a fila",
   });
 
+  // Numa conversa sem mensagem direta (comentário do YouTube, #5756) a RPC NÃO
+  // religa a IA: o gatilho `trg_silencio_da_conversa_sem_mensagem_direta`
+  // (migration 9770) mantém `bot_silenced_until = 'infinity'` na mesma escrita,
+  // e a linha devolvida já vem calada.
   return ok(conv, { requestId });
 }

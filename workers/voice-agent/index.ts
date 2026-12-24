@@ -42,6 +42,7 @@
  * seguem fora do escopo deste esqueleto.
  */
 
+import { idiomaDoTexto, parseAcceptLanguage } from "@/lib/i18n/idiomas";
 import net from "node:net";
 import { randomUUID } from "node:crypto";
 import {
@@ -49,13 +50,14 @@ import {
   hangupChannel,
   setChannelVariable,
   continueDialplan,
+  type AriChannel,
   type AriEvent,
 } from "@/lib/voip/ariClient";
 import { AudioSocketCallBridge } from "./audioSocketBridge";
 import { montarAgendaDaVoz } from "./agenda-da-voz";
 import { idsDaLinhaDoCanal, uuidDoAudioSocketDeEntrada } from "./canal-de-entrada";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getActiveVoiceAgent } from "@/lib/ai/agents";
+import { getActiveVoiceAgent, getVoiceAgentById } from "@/lib/ai/agents";
 import { resolveOrCreateCallerContact, type ContatoDaChamada } from "@/lib/voip/resolve-caller";
 import {
   deveRecusarChamada,
@@ -69,13 +71,83 @@ import { ehOperante } from "@/lib/organizacao/operante";
 import { registrarChamadaDeIa } from "@/lib/ai/usage/registrar-chamada";
 import { logger } from "@/lib/logger";
 import { publicarLigacaoPerdida } from "@/lib/voip/evento-de-ligacao-perdida";
+import { destinoProprio } from "./destino-da-voz";
+import { playAndHangUp, segurarLinha } from "./linha-viva";
 import { linhaDaLigacao } from "./uso-da-sessao";
+import { errorSummary } from "@/lib/error-summary";
+import {
+  failurePhrase,
+  handOverFailedCall,
+  noticeAudio,
+  untilWritten,
+  withDeadline,
+  type FailedCall,
+  type VoiceFailure,
+} from "./voice-failure";
 
 const supabaseAdmin = createAdminClient();
 
 const AUDIOSOCKET_PORT = parseInt(process.env.AUDIOSOCKET_PORT ?? "9092", 10);
 
+// ---------- a call that fails before the bridge ----------
+
+const SERVER_FAILED: VoiceFailure = { cause: "server" };
+
+/** Tells the team about a call that never reached the bridge, as soon as the database answers. */
+function handOverWhenPossible(uuid: string, failure: VoiceFailure, find: () => Promise<FailedCall | null>) {
+  return untilWritten(uuid, async () => {
+    const call = await find();
+    if (!call) return;
+    const { data: org, error } = await supabaseAdmin
+      .from("organizations")
+      .select("status, locale")
+      .eq("id", call.organizationId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!ehOperante(org?.status)) return;
+    await handOverFailedCall(supabaseAdmin, { ...call, language: idiomaDoTexto(org?.locale) }, failure);
+  });
+}
+
+/**
+ * The call of a line, or `null` when there is nothing to tell: no such call, declined by a person, or
+ * registered already as failed (`handleStasisStart` hands that one over).
+ */
+async function callOfTheLine(uuid: string): Promise<FailedCall | null> {
+  const { data: row, error } = await supabaseAdmin
+    .from("voice_calls")
+    .select("id, organization_id, contact_id, status, end_reason")
+    .eq("asterisk_channel_id", uuid)
+    .maybeSingle();
+  if (error) throw error;
+  if (!row || (row.status === "ended" && row.end_reason !== "timeout")) return null;
+  return { organizationId: row.organization_id, callId: row.id, contactId: row.contact_id ?? null };
+}
+
 // ---------- Stasis (só ENTRADA, só de passagem) ----------
+
+/** Longest the caller hears it ringing while the database does not answer. */
+const RINGING_DEADLINE_MS = 10_000;
+
+/** Lines whose call could not be registered: they are answered with the notice, never with the AI. */
+const unregisteredLines = new Set<string>();
+
+interface IncomingCall {
+  channel: AriChannel;
+  /** `voice_calls.id`, chosen here: repeating an insert whose answer was lost is a duplicate, not a second call. */
+  id: string;
+  audioSocketUuid: string;
+  receivedAt: string;
+  /** The row exists: what is still missing (the lead) does not stop the AI from answering. */
+  written: boolean;
+  /** Given up, the caller gets the notice: an attempt still on its way must not make it ring. */
+  abandoned: boolean;
+  /** The caller hung up with the row still on its way: it is closed as soon as it is written. */
+  hungUp: boolean;
+}
+
+/** The incoming calls whose row is on its way to the database. */
+const registering = new Map<string, IncomingCall>();
 
 /**
  * Exportada para o teste do fio (`fio-recusa-bloqueado.test.ts`) provar que
@@ -86,13 +158,55 @@ export async function handleStasisStart(event: AriEvent) {
   const channel = event.channel;
   if (!channel) return;
 
+  const incoming: IncomingCall = {
+    channel,
+    id: randomUUID(),
+    audioSocketUuid: uuidDoAudioSocketDeEntrada(channel.id),
+    receivedAt: new Date().toISOString(),
+    written: false,
+    abandoned: false,
+    hungUp: false,
+  };
+  const { audioSocketUuid } = incoming;
+  registering.set(audioSocketUuid, incoming);
+  const registered = registerIncomingCall(incoming).finally(() => registering.delete(audioSocketUuid));
+  let call: FailedCall | null | undefined;
+  try {
+    call = await withDeadline(registered, RINGING_DEADLINE_MS);
+  } catch (err) {
+    console.error(`[voice-agent] registro da chamada de entrada incompleto: ${errorSummary(err)}`);
+    // Hanging up here is a cut without a word. The line goes on to the AudioSocket, which plays the
+    // notice; the call is registered, and the team told, when the database answers.
+    if (!incoming.written) {
+      incoming.abandoned = true;
+      unregisteredLines.add(audioSocketUuid);
+      void handOverWhenPossible(audioSocketUuid, SERVER_FAILED, () => registerIncomingCall(incoming, { failed: true }));
+    }
+  }
+  if (call === null) {
+    await hangupChannel(channel.id, "normal");
+    return;
+  }
+
+  // audioSocketUuid é o asterisk_channel_id gravado em `registerIncomingCall` —
+  // vai como UUID do AudioSocket (mesmo padrão da saída), pra
+  // handleAudioSocketConnection achar a linha certa assim que a conexão TCP chegar.
+  await setChannelVariable(channel.id, "AUDIOSOCKET_UUID", audioSocketUuid);
+  await continueDialplan(channel.id, "from-trunk-audiosocket", "s", 1);
+}
+
+/**
+ * Writes the incoming call. `null` = the line is to be hung up (number of nobody, refused contact).
+ * Throws when the database does not answer. `failed`: registered afterwards, already over.
+ */
+async function registerIncomingCall(incoming: IncomingCall, { failed = false } = {}): Promise<FailedCall | null> {
+  const { channel, id, audioSocketUuid, receivedAt } = incoming;
   // chamada de entrada: resolve o tenant pelo número discado (phone_numbers)
   const dialedNumber = channel.dialplan?.exten ?? "unknown";
   const routing = await resolveInboundNumber(dialedNumber);
   if (!routing) {
-    console.error(`[voice-agent] número ${dialedNumber} não mapeado em phone_numbers`);
-    await hangupChannel(channel.id, "normal");
-    return;
+    console.error(`[voice-agent] canal ${channel.id}: número discado não mapeado em phone_numbers`);
+    return null;
   }
 
   const callerNumber = channel.caller?.number ?? "unknown";
@@ -110,7 +224,9 @@ export async function handleStasisStart(event: AriEvent) {
       callerNumber,
     );
   } catch (err) {
-    console.error(`[voice-agent] falha ao resolver contato de ${callerNumber}:`, err);
+    // Later there is no hurry: a handover that opens the customer is worth another attempt.
+    if (failed) throw err;
+    console.error(`[voice-agent] canal ${channel.id}: falha ao resolver o contato de quem liga: ${errorSummary(err)}`);
   }
   const callerContactId = contatoDeQuemLiga?.id ?? null;
 
@@ -136,12 +252,11 @@ export async function handleStasisStart(event: AriEvent) {
       ended_at: agora,
     });
     if (refuseError) {
-      console.error(`[voice-agent] falha ao gravar recusa de bloqueado:`, refuseError.message);
+      console.error(`[voice-agent] falha ao gravar recusa de bloqueado: ${errorSummary(refuseError)}`);
     } else {
       console.info(`[voice-agent] chamada recusada de bloqueado`);
     }
-    await hangupChannel(channel.id, "normal");
-    return;
+    return null;
   }
 
   // PESSOAL NA LIGAÇÃO É RECUSADO COMO BLOQUEADO (spec 21, etapa 14 —
@@ -167,12 +282,11 @@ export async function handleStasisStart(event: AriEvent) {
       ended_at: agora,
     });
     if (refuseError) {
-      console.error(`[voice-agent] falha ao gravar recusa de pessoal:`, refuseError.message);
+      console.error(`[voice-agent] falha ao gravar recusa de pessoal: ${errorSummary(refuseError)}`);
     } else {
       console.info(`[voice-agent] chamada recusada de pessoal`);
     }
-    await hangupChannel(channel.id, "normal");
-    return;
+    return null;
   }
 
   // channel.id é o identificador NATIVO do canal no Asterisk (formato
@@ -187,28 +301,32 @@ export async function handleStasisStart(event: AriEvent) {
   // as chamadas ARI continuam endereçando o canal por channel.id. Ele é
   // DERIVADO do channel.id, não sorteado: é assim que o ChannelDestroyed
   // reencontra esta linha quando o AudioSocket nunca conecta (canal-de-entrada.ts).
-  const audioSocketUuid = uuidDoAudioSocketDeEntrada(channel.id);
 
+  if (incoming.abandoned && !failed) throw new Error("a chamada já foi dada como falhada");
   const { data: callRow, error } = await supabaseAdmin
     .from("voice_calls")
     .insert({
+      id,
       organization_id: routing.organization_id,
       provider: "sip",
       direction: "inbound",
-      status: "ringing",
+      ...(failed ? { status: "ended", end_reason: "failed", ended_at: receivedAt } : { status: "ringing" }),
       peer_phone: callerNumber,
       contact_id: callerContactId,
+      // #6777: o agente escolhido no número da Telefonia vale já na entrada;
+      // nulo cai no agente ativo da org em handleAudioSocketConnection.
+      ai_agent_id: routing.default_ai_agent_id,
       asterisk_channel_id: audioSocketUuid,
-      started_at: new Date().toISOString(),
+      started_at: receivedAt,
     })
     .select()
     .single();
 
-  if (error || !callRow) {
-    console.error(`[voice-agent] falha ao criar voice_calls pra chamada de entrada:`, error?.message);
-    await hangupChannel(channel.id, "normal");
-    return;
+  if ((error || !callRow) && !(failed && error?.code === "23505")) {
+    throw error ?? new Error("falha ao criar voice_calls pra chamada de entrada");
   }
+  incoming.written = true;
+  if (incoming.hungUp) void closeUnanswered(channel.id);
 
   // A ligação é uma demanda nova, igual a uma mensagem de WhatsApp: sem isto,
   // quem liga e não é atendido fica de fora do funil e do radar de risco (os
@@ -220,23 +338,19 @@ export async function handleStasisStart(event: AriEvent) {
       const nascimento = await garantirLeadDaConversa(supabaseAdmin, {
         organizationId: routing.organization_id,
         contactId: callerContactId,
-        conversationId: callRow.id,
+        conversationId: id,
         nomeDoContato: channel.caller?.name ?? null,
         origem: { rotulo: "telefone", source: "voip", motivo: "primeira ligação recebida" },
       });
       if (!nascimento.criado) {
-        console.info(`[voice-agent] lead não criado para ${callerNumber}: ${nascimento.motivo}`);
+        console.info(`[voice-agent] lead não criado para a chamada ${id}: ${nascimento.motivo}`);
       }
     } catch (err) {
-      console.error(`[voice-agent] falha ao garantir lead da chamada de ${callerNumber}:`, err);
+      console.error(`[voice-agent] falha ao garantir lead da chamada ${id}: ${errorSummary(err)}`);
     }
   }
 
-  // audioSocketUuid é o asterisk_channel_id gravado acima — vai como UUID do
-  // AudioSocket (mesmo padrão da saída), pra handleAudioSocketConnection
-  // achar a linha certa assim que a conexão TCP chegar.
-  await setChannelVariable(channel.id, "AUDIOSOCKET_UUID", audioSocketUuid);
-  await continueDialplan(channel.id, "from-trunk-audiosocket", "s", 1);
+  return { organizationId: routing.organization_id, callId: id, contactId: callerContactId };
 }
 
 type RoteamentoInbound = {
@@ -259,7 +373,8 @@ async function resolveInboundNumber(dialedNumber: string): Promise<RoteamentoInb
       .select("organization_id, routing_mode, default_ai_agent_id, fallback_user_id")
       .eq("is_active", true)
       .limit(2);
-    if (error || !data || data.length !== 1) {
+    if (error) throw error;
+    if (!data || data.length !== 1) {
       console.error(
         `[voice-agent] extensão "s" (trunk de DID único) só resolve com exatamente 1 número ativo — achei ${data?.length ?? 0}`,
       );
@@ -271,7 +386,9 @@ async function resolveInboundNumber(dialedNumber: string): Promise<RoteamentoInb
   const { data, error } = await supabaseAdmin
     .rpc("fn_resolve_inbound_number", { p_number: dialedNumber })
     .single();
-  if (error || !data) return null;
+  // PGRST116 = no rows: the database answered, and the number belongs to nobody.
+  if (error && error.code !== "PGRST116") throw error;
+  if (!data) return null;
   return data as RoteamentoInbound;
 }
 
@@ -285,6 +402,8 @@ interface ActiveAudioSocketCall {
   contactId: string | null;
   answeredAt: string;
   transcript: { speaker: string; text: string; ts: string }[];
+  /** The voice could not go on: the call list shows it as failed, not as ended by a person. */
+  failed?: boolean;
 }
 const activeAudioSocketCalls = new Map<string, ActiveAudioSocketCall>(); // key = uuid (== voice_calls.asterisk_channel_id)
 
@@ -309,16 +428,20 @@ async function finalizeAudioSocketCall(uuid: string) {
   // calcula na mão a partir do answered_at que a gente mesmo gravou.
   const durationMs = endedAt.getTime() - new Date(call.answeredAt).getTime();
 
-  await supabaseAdmin
-    .from("voice_calls")
-    .update({
-      status: "ended",
-      end_reason: "user_ended",
-      ended_at: endedAt.toISOString(),
-      duration_ms: durationMs,
-      transcript: call.transcript,
-    })
-    .eq("id", call.callRowId);
+  // Nothing else closes an answered call: `recover-stuck-calls` does not touch `connected`.
+  const closed = untilWritten(call.callRowId, async () => {
+    const { error } = await supabaseAdmin
+      .from("voice_calls")
+      .update({
+        status: "ended",
+        end_reason: call.failed ? "failed" : "user_ended",
+        ended_at: endedAt.toISOString(),
+        duration_ms: durationMs,
+        transcript: call.transcript,
+      })
+      .eq("id", call.callRowId);
+    if (error) throw error;
+  });
 
   // ─── O uso da sessão vai para `llm_calls` ───────────────────────────────
   //
@@ -351,90 +474,120 @@ async function finalizeAudioSocketCall(uuid: string) {
     saida_texto: sessao.uso.saidaTexto,
     duracao_ms: durationMs,
   });
+  await closed;
 }
 
-export async function handleAudioSocketConnection(socket: net.Socket, uuid: string, leftover: Buffer) {
-  const { data: callRow, error } = await supabaseAdmin
-    .from("voice_calls")
-    .select("*")
-    .eq("asterisk_channel_id", uuid)
-    .single();
+/**
+ * Prazo da fase de leitura no banco ao atender uma ligação de voz (#6799).
+ *
+ * A linha já recebe silêncio a cada 20 ms enquanto o banco responde (#6796),
+ * então banco lento não é mais cortado pelo `AudioSocket()` do Asterisk; mas
+ * banco travado (conexão aceita e resposta que não vem) deixaria quem liga em
+ * silêncio até o limite do fetch do Node (~300 s no undici, não medido neste
+ * caminho). 5 s dá folga sobre a leitura normal (centenas de ms; os testes
+ * cobrem até 1 s de banco lento) e encerra a ligação bem antes de quem chamou
+ * desistir ou de o fetch estourar.
+ */
+export const PRAZO_DA_LEITURA_NO_BANCO_MS = 5_000;
 
-  if (error || !callRow) {
-    console.error(`[audiosocket] uuid ${uuid} não corresponde a nenhuma voice_calls — encerrando`);
-    socket.end();
-    return;
-  }
+const PRAZO_VENCIDO = Symbol("prazo-vencido-da-leitura-no-banco");
 
-  // Recusada pela tela enquanto tocava (`lib/voip/recusar-chamada-sip.ts`): a
-  // linha já está `ended`. Fechar o socket devolve o canal ao dialplan, que
-  // desliga (`Hangup()` em [from-trunk-audiosocket]) — sem abrir a sessão de IA,
-  // que é paga por minuto, e sem regravar a linha como `connected`.
-  // SABOTAGEM: remover este bloco = o caso "recusada" de fio-recusada-pela-tela fica vermelho.
-  if (callRow.status === "ended") {
-    console.info(`[audiosocket] chamada ${callRow.id} já encerrada (${callRow.end_reason ?? "sem motivo"}) — desligando`);
-    socket.end();
-    return;
-  }
+/** Marca do prazo compartilhada entre o temporizador e a fase de leitura. */
+type FaseDeLeituraNoBanco = {
+  prazoVencido: boolean;
+  /** What is already known of the call if it fails half way: whose it is and how to speak to the customer. */
+  callRow?: Record<string, unknown>;
+  locale?: Promise<string | null>;
+  /** The claim was sent. If the call fails after that, the row may say `connected` with nobody on it. */
+  claimed?: boolean;
+};
 
-  // Organização parada (suspensa, redigida, arquivada) não atende por voz: a
-  // sessão em tempo real é o gasto mais caro por minuto do produto. Falha de
-  // leitura também encerra — sem saber o status, não se abre a sessão paga.
-  const { data: org, error: orgErr } = await supabaseAdmin
-    .from("organizations")
-    .select("status")
-    .eq("id", callRow.organization_id)
-    .maybeSingle();
-  if (orgErr || !ehOperante(org?.status)) {
-    console.warn(`[audiosocket] voz_org_suspensa org ${callRow.organization_id} — encerrando`);
-    socket.end();
-    return;
-  }
-
-  const agent = await getActiveVoiceAgent(callRow.organization_id);
-  if (!agent) {
-    console.error(`[audiosocket] nenhum agente de voz ativo pra org ${callRow.organization_id}`);
-    socket.end();
-    return;
-  }
-
-  // Mesmo acervo que o agente de texto (WhatsApp) já usa — reaproveita
-  // resolverAcervoDoAgente/buscarConhecimento em vez de reimplementar RAG
-  // pro canal de voz. NÃO aguardado aqui: dispara em paralelo com a abertura
-  // do WebSocket da OpenAI dentro do bridge (linha abaixo) -- antes disto
-  // rodava em série (aguardado ANTES de sequer abrir o WS), e a soma dos
-  // dois round-trips era exatamente a demora sentida antes da IA "notar" que
-  // o cliente já estava falando (ver AudioSocketCallContext.knowledgeSourceIdsPromise).
-  const knowledgeSourceIdsPromise = resolverAcervoDoAgente(
-    supabaseAdmin,
-    callRow.organization_id,
-    agent.id,
-  ).catch((err) => {
-    console.error(`[audiosocket] falha ao resolver acervo do agente de voz:`, err);
-    return [] as string[];
+/**
+ * Corre a fase de banco contra o temporizador do prazo. Quem lê recebe a fase
+ * para parar entre uma ida e outra quando o prazo estourar: não abre a ponte
+ * nem grava o claim depois de a ligação já ter sido encerrada. A rejeição de
+ * uma leitura que chegue atrasada é consumida pela própria corrida.
+ */
+async function comPrazoDaLeituraNoBanco<T>(
+  uuid: string,
+  fase: FaseDeLeituraNoBanco,
+  ler: (fase: FaseDeLeituraNoBanco) => Promise<T | null | undefined>,
+): Promise<T | VoiceFailure | null | undefined> {
+  let temporizador: ReturnType<typeof setTimeout> | undefined;
+  const prazo = new Promise<typeof PRAZO_VENCIDO>((resolve) => {
+    temporizador = setTimeout(() => {
+      fase.prazoVencido = true;
+      resolve(PRAZO_VENCIDO);
+    }, PRAZO_DA_LEITURA_NO_BANCO_MS);
   });
-
-  // O `connected` é um claim: só vale sobre linha que ainda toca. Sem o filtro
-  // de status, a recusa pela tela que chega entre a leitura acima e esta escrita
-  // era sobrescrita, e a IA atendia a ligação recusada. Antes do bridge, para a
-  // sessão paga nem abrir quando o claim perde.
-  const answeredAt = new Date().toISOString();
-  const { data: atendida, error: claimErr } = await supabaseAdmin
-    .from("voice_calls")
-    .update({ status: "connected", answered_at: answeredAt, handled_by: "ai" })
-    .eq("id", callRow.id)
-    .in("status", ["starting", "ringing"])
-    .select("id");
-  if (!atendida || atendida.length === 0) {
-    if (claimErr) console.error(`[audiosocket] falha ao marcar chamada ${callRow.id} como atendida:`, claimErr.message);
-    else console.info(`[audiosocket] chamada ${callRow.id} deixou de tocar antes do atendimento — desligando`);
-    socket.end();
-    return;
+  try {
+    const resultado = await Promise.race([ler(fase), prazo]);
+    if (resultado === PRAZO_VENCIDO) {
+      console.warn(
+        `[audiosocket] prazo do banco ao atender ${uuid} (${PRAZO_DA_LEITURA_NO_BANCO_MS} ms) — encerrando`,
+      );
+      return SERVER_FAILED;
+    }
+    return resultado;
+  } finally {
+    clearTimeout(temporizador);
   }
+}
 
-  // Quem está sendo atendido nesta linha. É daqui — e só daqui — que saem o
-  // contato das tools de agenda e o `contact_id` de qualquer marcação.
-  const contactIdDaChamada = (callRow.contact_id as string | null | undefined) ?? null;
+/**
+ * Atende o AudioSocket. Segura a linha com silêncio enquanto o banco responde
+ * (a ponte assume o silêncio quando nasce), aplica o prazo da leitura no banco
+ * (#6799) e contém a falha: uma exceção aqui encerra ESTA ligação, não o
+ * processo com todas as outras.
+ *
+ * A call that cannot be answered ends like one that fails in the bridge: the customer hears the
+ * notice and the team gets the handover.
+ */
+export async function handleAudioSocketConnection(socket: net.Socket, uuid: string, leftover: Buffer) {
+  const soltarLinha = segurarLinha(socket);
+  const fase: FaseDeLeituraNoBanco = { prazoVencido: false };
+  try {
+    const failure = unregisteredLines.delete(uuid)
+      ? SERVER_FAILED
+      : await atenderAudioSocket(socket, uuid, leftover, fase).catch((err: unknown) => {
+          console.error(`[audiosocket] falha ao atender ${uuid}: ${errorSummary(err)}`);
+          return SERVER_FAILED;
+        });
+    if (!failure) return;
+    void handOverWhenPossible(uuid, failure, async () => {
+      const call = await callOfTheLine(uuid);
+      // Past the deadline, whoever sent the claim undoes it (`prepararAtendimento`).
+      if (call && fase.callRow && fase.claimed && !fase.prazoVencido) await desfazerAtendimentoSemPonte(fase.callRow);
+      return call;
+    });
+
+    const notice = await noticeAudio(async () => {
+      const language = parseAcceptLanguage(await fase.locale);
+      // Without the language, the tones: a phrase in the wrong one says less than they do.
+      if (!fase.callRow || !language) return null;
+      return failurePhrase(supabaseAdmin, fase.callRow.organization_id as string, language);
+    });
+    soltarLinha();
+    await playAndHangUp(socket, notice);
+  } finally {
+    soltarLinha();
+  }
+}
+
+/** Resolves with what went wrong, when the customer is still on the line and has to be told. */
+async function atenderAudioSocket(
+  socket: net.Socket,
+  uuid: string,
+  leftover: Buffer,
+  fase: FaseDeLeituraNoBanco,
+): Promise<VoiceFailure | null> {
+  const preparo = await comPrazoDaLeituraNoBanco(uuid, fase, () => prepararAtendimento(socket, uuid, fase));
+  if (!preparo) return null;
+  if ("cause" in preparo) return preparo;
+  const { callRow, agent, locale, answeredAt, contactIdDaChamada, knowledgeSourceIdsPromise } = preparo;
+
+  // `null`: not known, or without a phrase in it. The customer then hears the tones, never the product's default.
+  const language = parseAcceptLanguage(locale);
 
   const bridge = new AudioSocketCallBridge(socket, {
     callId: callRow.id,
@@ -443,9 +596,24 @@ export async function handleAudioSocketConnection(socket: net.Socket, uuid: stri
     voice: agent.voice,
     voiceSpeed: agent.voiceSpeed,
     voiceModel: agent.voiceModel,
+    // Idioma da transcrição (#6030): lido na fase de banco, já dentro do prazo.
+    // `null` quando a leitura falhou — the service detects it.
+    locale,
     apiKey: agent.apiKey,
     onTranscriptTurn: (turn) => appendAudioSocketTranscriptTurn(uuid, turn),
     onCallEnded: () => finalizeAudioSocketCall(uuid),
+    onVoiceFailed: (failure) => {
+      const call = activeAudioSocketCalls.get(uuid);
+      if (call) call.failed = true;
+      void untilWritten(callRow.id, () =>
+        handOverFailedCall(
+          supabaseAdmin,
+          { organizationId: callRow.organization_id, callId: callRow.id, contactId: contactIdDaChamada, language: idiomaDoTexto(locale) },
+          failure,
+        ),
+      );
+    },
+    failureAudio: async () => (language ? failurePhrase(supabaseAdmin, callRow.organization_id, language) : null),
     // Recebida: quem atende fala primeiro. Feita por nós: quem atende diz "alô".
     falaPrimeiro: callRow.direction === "inbound",
     knowledgeSourceIdsPromise,
@@ -478,6 +646,7 @@ export async function handleAudioSocketConnection(socket: net.Socket, uuid: stri
             callId: callRow.id,
             agentId: agent.id,
             contactId: contactIdDaChamada,
+            idioma: language,
           }),
         }
       : {}),
@@ -497,6 +666,230 @@ export async function handleAudioSocketConnection(socket: net.Socket, uuid: stri
   // UUID (TCP é stream contínuo, não datagramas), reinjeta no socket depois
   // que o listener do bridge já está montado (constructor roda síncrono acima).
   if (leftover.length > 0) socket.emit("data", leftover);
+  return null;
+}
+
+/**
+ * A fase de LEITURA no banco do atendimento (#6799): tudo que precisa ser lido
+ * antes de abrir a ponte e a sessão. Devolve valor falso (`null`/`undefined`)
+ * quando a ligação já foi encerrada (recusa, org suspensa, claim perdido) ou
+ * quando o prazo estourou — nesse caso para entre as idas ao banco, sem abrir a
+ * ponte e sem gravar o claim depois do encerramento. Returns a `VoiceFailure`
+ * when the customer is still on the line and there is nobody to answer.
+ */
+async function prepararAtendimento(
+  socket: net.Socket,
+  uuid: string,
+  fase: FaseDeLeituraNoBanco,
+) {
+  const { data: callRow, error } = await supabaseAdmin
+    .from("voice_calls")
+    .select("*")
+    .eq("asterisk_channel_id", uuid)
+    .single();
+  if (fase.prazoVencido) return null;
+
+  if (error || !callRow) {
+    console.error(`[audiosocket] uuid ${uuid} não corresponde a nenhuma voice_calls — encerrando: ${errorSummary(error)}`);
+    return SERVER_FAILED;
+  }
+  fase.callRow = callRow;
+
+  // Recusada pela tela enquanto tocava (`lib/voip/recusar-chamada-sip.ts`): a
+  // linha já está `ended`. Fechar o socket devolve o canal ao dialplan, que
+  // desliga (`Hangup()` em [from-trunk-audiosocket]) — sem abrir a sessão de IA,
+  // que é paga por minuto, e sem regravar a linha como `connected`.
+  // SABOTAGEM: remover este bloco = o caso "recusada" de fio-recusada-pela-tela fica vermelho.
+  if (callRow.status === "ended") {
+    console.info(`[audiosocket] chamada ${callRow.id} já encerrada (${callRow.end_reason ?? "sem motivo"}) — desligando`);
+    socket.end();
+    return;
+  }
+
+  // O idioma ATIVO da organização (#6030) — o mesmo `organizations.locale` que
+  // o agente de texto e os avisos já usam. Lido AQUI, em paralelo com o status
+  // da organização, o agente e o claim do `connected` que já acontecem abaixo:
+  // é uma ida ao banco que corre junto, não uma espera antes de abrir o
+  // WebSocket da OpenAI (o bridge abre o WS no construtor e só usa o locale no
+  // `session.update`). É aguardado logo antes do claim, para que o claim seja a
+  // ÚLTIMA espera da fase de banco (#6799): depois dele não sobra espera em que
+  // o prazo possa vencer com a linha já gravada como `connected`.
+  // Falha de leitura não derruba a ligação: the transcription goes without a
+  // language and the service detects it.
+  const localeDaLigacao = (async (): Promise<string | null> => {
+    try {
+      const { data: orgDoIdioma, error: localeErr } = await supabaseAdmin
+        .from("organizations")
+        .select("locale")
+        .eq("id", callRow.organization_id)
+        .maybeSingle();
+      if (localeErr) {
+        console.warn(
+          `[audiosocket] locale da org ${callRow.organization_id} não lido — transcrição sem idioma fixo: ${errorSummary(localeErr)}`,
+        );
+        return null;
+      }
+      return (orgDoIdioma?.locale as string | null | undefined) ?? null;
+    } catch (err) {
+      console.warn(
+        `[audiosocket] locale da org ${callRow.organization_id} não lido — transcrição sem idioma fixo: ${errorSummary(err)}`,
+      );
+      return null;
+    }
+  })();
+  fase.locale = localeDaLigacao;
+
+  // Organização parada (suspensa, redigida, arquivada) não atende por voz: a
+  // sessão em tempo real é o gasto mais caro por minuto do produto. Falha de
+  // leitura também encerra — sem saber o status, não se abre a sessão paga.
+  const { data: org, error: orgErr } = await supabaseAdmin
+    .from("organizations")
+    .select("status")
+    .eq("id", callRow.organization_id)
+    .maybeSingle();
+  if (fase.prazoVencido) return null;
+  if (orgErr) {
+    console.error(`[audiosocket] status da org ${callRow.organization_id} não lido: ${errorSummary(orgErr)}`);
+    return SERVER_FAILED;
+  }
+  if (!ehOperante(org?.status)) {
+    console.warn(`[audiosocket] voz_org_suspensa org ${callRow.organization_id} — encerrando`);
+    socket.end();
+    return;
+  }
+
+  // Agente da ligação (#6029): `voice_calls.ai_agent_id` manda quando aponta
+  // para um agente de voz da mesma organização; nulo, inválido, de outra org,
+  // de outro canal ou inativo cai no ativo da organização, como antes.
+  const aiAgentId = typeof callRow.ai_agent_id === "string" ? callRow.ai_agent_id.trim() : "";
+  let agent = aiAgentId ? await getVoiceAgentById(callRow.organization_id, aiAgentId) : null;
+  if (fase.prazoVencido) return null;
+  if (aiAgentId && !agent) {
+    console.warn(
+      `[audiosocket] agente de voz ${aiAgentId} não serve pra org ${callRow.organization_id} — usando o agente ativo`,
+    );
+  }
+  if (!agent) {
+    agent = await getActiveVoiceAgent(callRow.organization_id);
+    if (fase.prazoVencido) return null;
+  }
+  if (!agent) {
+    console.error(`[audiosocket] nenhum agente de voz ativo pra org ${callRow.organization_id}`);
+    // The two searches above answer the same without an agent and without a database. The team is told
+    // to publish an agent only when the database is there to say that none exists.
+    const { error: stopped } = await supabaseAdmin
+      .from("organizations")
+      .select("id")
+      .eq("id", callRow.organization_id)
+      .maybeSingle();
+    return stopped ? SERVER_FAILED : ({ cause: "no_agent" } satisfies VoiceFailure);
+  }
+
+  // Mesmo acervo que o agente de texto (WhatsApp) já usa — reaproveita
+  // resolverAcervoDoAgente/buscarConhecimento em vez de reimplementar RAG
+  // pro canal de voz. NÃO aguardado aqui: dispara em paralelo com a abertura
+  // do WebSocket da OpenAI dentro do bridge (linha abaixo) -- antes disto
+  // rodava em série (aguardado ANTES de sequer abrir o WS), e a soma dos
+  // dois round-trips era exatamente a demora sentida antes da IA "notar" que
+  // o cliente já estava falando (ver AudioSocketCallContext.knowledgeSourceIdsPromise).
+  const knowledgeSourceIdsPromise = resolverAcervoDoAgente(
+    supabaseAdmin,
+    callRow.organization_id,
+    agent.id,
+  ).catch((err) => {
+    console.error(`[audiosocket] falha ao resolver acervo do agente de voz: ${errorSummary(err)}`);
+    return [] as string[];
+  });
+
+  // O `connected` é um claim: só vale sobre linha que ainda toca. Sem o filtro
+  // de status, a recusa pela tela que chega entre a leitura acima e esta escrita
+  // era sobrescrita, e a IA atendia a ligação recusada. Antes do bridge, para a
+  // sessão paga nem abrir quando o claim perde.
+  const locale = await localeDaLigacao;
+  if (fase.prazoVencido) return null;
+
+  const answeredAt = new Date().toISOString();
+  fase.claimed = true;
+  const { data: atendida, error: claimErr } = await supabaseAdmin
+    .from("voice_calls")
+    .update({ status: "connected", answered_at: answeredAt, handled_by: "ai" })
+    .eq("id", callRow.id)
+    .in("status", ["starting", "ringing"])
+    .select("id");
+  if (fase.prazoVencido) {
+    // O claim já tinha saído para o banco quando o prazo venceu e o socket foi
+    // encerrado: se ele pegou, a linha ficou `connected` sem ponte, e nada mais
+    // a fecharia (o ChannelDestroyed só casa `ringing`; o recover-stuck-calls
+    // não toca em `connected`).
+    // An error does not say it did not: the answer may have been lost after the write.
+    if (claimErr || (atendida && atendida.length > 0)) await untilWritten(callRow.id, () => desfazerAtendimentoSemPonte(callRow));
+    return null;
+  }
+  if (claimErr) {
+    console.error(`[audiosocket] falha ao marcar chamada ${callRow.id} como atendida: ${errorSummary(claimErr)}`);
+    return SERVER_FAILED;
+  }
+  if (!atendida || atendida.length === 0) {
+    console.info(`[audiosocket] chamada ${callRow.id} deixou de tocar antes do atendimento — desligando`);
+    socket.end();
+    return;
+  }
+
+  if (socket.destroyed) {
+    // Nobody is left on the line, and the bridge would wait for a `close` that has already gone by.
+    void untilWritten(callRow.id, () => desfazerAtendimentoSemPonte(callRow));
+    return null;
+  }
+
+  // Quem está sendo atendido nesta linha. É daqui — e só daqui — que saem o
+  // contato das tools de agenda e o `contact_id` de qualquer marcação.
+  const contactIdDaChamada = (callRow.contact_id as string | null | undefined) ?? null;
+
+  return { callRow, agent, locale, answeredAt, contactIdDaChamada, knowledgeSourceIdsPromise };
+}
+
+/**
+ * Desfaz o claim `connected` de uma ligação cuja ponte não abriu porque o prazo
+ * da fase de banco venceu (#6799): a linha volta a dizer o que aconteceu — não
+ * atendida, encerrada por `timeout` —, como o ChannelDestroyed a fecharia se o
+ * claim não tivesse entrado.
+ *
+ * O filtro `status = 'connected'` é a idempotência, como o `ringing` do
+ * ChannelDestroyed: o aviso de ligação perdida só é publicado quando ESTE
+ * update casou a linha. `publicarLigacaoPerdida` é um INSERT sem chave única;
+ * publicar sem conferir o casamento abriria o evento em dobro quando outro
+ * caminho já fechou a linha.
+ *
+ * Throws when the database refuses it: whoever calls repeats it (`untilWritten`), because nothing else
+ * would close the call.
+ */
+async function desfazerAtendimentoSemPonte(callRow: Record<string, unknown>) {
+  const { data: desfeita, error } = await supabaseAdmin
+    .from("voice_calls")
+    .update({
+      status: "ended",
+      end_reason: "timeout",
+      ended_at: new Date().toISOString(),
+      answered_at: null,
+      // O claim grava `ai`; o valor de antes é o da linha lida no início da fase
+      // (a ligação feita daqui já nasce com `handled_by` próprio).
+      handled_by: callRow.handled_by ?? null,
+    })
+    .eq("id", callRow.id as string)
+    .eq("status", "connected")
+    .select("id");
+  if (error) throw error;
+  if (!desfeita || desfeita.length === 0) return;
+  console.info(`[audiosocket] chamada ${callRow.id} marcada sem resposta (prazo do banco ao atender)`);
+
+  if (callRow.direction !== "inbound") return;
+  await publicarLigacaoPerdida(supabaseAdmin, {
+    organizationId: callRow.organization_id as string,
+    callId: callRow.id as string,
+    contactId: (callRow.contact_id as string | null) ?? null,
+    peerPhone: (callRow.peer_phone as string | null) ?? null,
+    endReason: "timeout",
+  });
 }
 
 function startAudioSocketServer() {
@@ -525,7 +918,7 @@ function startAudioSocketServer() {
     };
 
     socket.on("data", onFirstData);
-    socket.on("error", (err) => console.error("[audiosocket] erro antes do UUID:", err.message));
+    socket.on("error", (err) => console.error(`[audiosocket] erro antes do UUID: ${errorSummary(err)}`));
   });
 
   server.listen(AUDIOSOCKET_PORT, () => {
@@ -533,10 +926,81 @@ function startAudioSocketServer() {
   });
 }
 
+// ---------- calls of a worker that stopped ----------
+
+/** How often a worker renews `updated_at` in the calls it has answered. */
+const RENEWAL_MS = 30_000;
+/** An answered call that misses this many renewals in a row has no worker. */
+const RENEWALS_MISSED = 4;
+const DATABASE_DEADLINE_MS = 15_000;
+
+/** Shows that the calls of this worker are alive. Without calls it still writes, to no row: throws when the database takes no writes. */
+async function renewAnsweredCalls() {
+  const ids = [...activeAudioSocketCalls.values()].map((call) => call.callRowId);
+  const { error } = await supabaseAdmin
+    .from("voice_calls")
+    .update({ status: "connected" })
+    .in("id", ids)
+    .eq("status", "connected");
+  if (error) throw error;
+}
+
+/**
+ * Closes the calls left `connected` by a worker that stopped in the middle of them: the line fell with
+ * it, and nothing else closes them. Nothing in the row says whose it was, and another worker may have
+ * calls of its own on the same database, so the renewal decides: only what nobody renews while this
+ * looks is closed. No clock is compared. `ended_at` is the last sign of life.
+ */
+async function closeAbandonedCalls(): Promise<void> {
+  const answered = async () => {
+    const { data, error } = await supabaseAdmin
+      .from("voice_calls")
+      .select("id, organization_id, updated_at")
+      .eq("provider", "sip")
+      .eq("handled_by", "ai")
+      .eq("status", "connected");
+    if (error) throw error;
+    return data;
+  };
+  let found: Awaited<ReturnType<typeof answered>> = [];
+  await untilWritten("left by a stopped worker", async () => {
+    found = await answered();
+  });
+  if (found.length === 0) return;
+  try {
+    for (let missed = 0; missed < RENEWALS_MISSED; missed++) {
+      await new Promise((resolve) => setTimeout(resolve, RENEWAL_MS));
+      // Only to know that the database takes writes: while it does not, a missed renewal says nothing.
+      await withDeadline(renewAnsweredCalls(), DATABASE_DEADLINE_MS);
+    }
+    for (const call of found) await withDeadline(closeAbandonedCall(call), DATABASE_DEADLINE_MS);
+  } catch (err) {
+    // Every call gets the whole time again.
+    console.error(`[voice-agent] calls left by a stopped worker not closed, trying again: ${errorSummary(err)}`);
+    return closeAbandonedCalls();
+  }
+}
+
+/** Does nothing when the row moved since it was read: renewed, or ended by its own worker. */
+async function closeAbandonedCall(call: { id: string; organization_id: string; updated_at: string }) {
+  const { data, error } = await supabaseAdmin
+    .from("voice_calls")
+    .update({ status: "ended", end_reason: "failed", ended_at: call.updated_at })
+    .eq("id", call.id)
+    .eq("organization_id", call.organization_id)
+    .eq("updated_at", call.updated_at)
+    .select("id");
+  if (error) throw error;
+  if (data.length > 0) console.info(`[voice-agent] call=${call.id} closed: its worker stopped in the middle of it`);
+}
+
 // ---------- bootstrap ----------
 
 function assertEnv() {
-  const required = ["ARI_URL", "ARI_WS_URL", "ARI_USERNAME", "ARI_PASSWORD", "OPENAI_API_KEY"];
+  // Com endereço próprio para a voz, a chave é a dele (VOICE_REALTIME_API_KEY).
+  // `destinoProprio` lança aqui, no boot, se a configuração não serve.
+  const required = ["ARI_URL", "ARI_WS_URL", "ARI_USERNAME", "ARI_PASSWORD"];
+  if (!destinoProprio()) required.push("OPENAI_API_KEY");
   const missing = required.filter((k) => !process.env[k]);
   if (missing.length > 0) {
     throw new Error(`[voice-agent] env faltando: ${missing.join(", ")}`);
@@ -564,7 +1028,19 @@ function assertEnv() {
 export async function handleChannelDestroyed(event: AriEvent) {
   const channelId = event.channel?.id;
   if (!channelId) return;
+  // The caller gave up before the line got here: the mark does not wait for another call.
+  unregisteredLines.delete(uuidDoAudioSocketDeEntrada(channelId));
+  const incoming = registering.get(uuidDoAudioSocketDeEntrada(channelId));
+  if (incoming) incoming.hungUp = true;
+  await closeUnanswered(channelId, event.cause_txt);
+}
 
+/** Closes the call of a channel that is gone, if it was still ringing. Repeated until the database answers. */
+function closeUnanswered(channelId: string, cause?: string): Promise<void> {
+  return untilWritten(channelId, () => encerrarSemResposta(channelId, cause));
+}
+
+async function encerrarSemResposta(channelId: string, cause?: string) {
   // As colunas vêm no `select` do UPDATE porque é este o único ponto que sabe
   // que a recebida morreu TOCANDO: quem publica o `voice_call.missed` precisa do
   // contato, do telefone e da organização, e uma segunda leitura abriria a
@@ -577,14 +1053,11 @@ export async function handleChannelDestroyed(event: AriEvent) {
     .select("id, organization_id, direction, contact_id, peer_phone")
     .maybeSingle();
 
-  if (error) {
-    console.error(`[voice-agent] falha ao marcar timeout pro canal ${channelId}:`, error.message);
-    return;
-  }
+  if (error) throw error;
   if (!data) return;
 
   console.info(
-    `[voice-agent] chamada ${data.id} marcada sem resposta (${event.cause_txt ?? "motivo desconhecido"})`,
+    `[voice-agent] chamada ${data.id} marcada sem resposta (${cause ?? "motivo desconhecido"})`,
   );
 
   // SÓ A RECEBIDA É "PERDIDA" (#4365): quem ligou e não foi atendido é quem
@@ -613,10 +1086,13 @@ function main() {
       if (event.type === "StasisStart") await handleStasisStart(event);
       if (event.type === "ChannelDestroyed") await handleChannelDestroyed(event);
     } catch (err) {
-      console.error("[voice-agent] erro processando evento ARI:", err);
+      console.error(`[voice-agent] erro processando evento ARI: ${errorSummary(err)}`);
     }
   });
   startAudioSocketServer();
+  // A renewal that fails is made up for by the next one.
+  setInterval(() => void renewAnsweredCalls().catch(() => undefined), RENEWAL_MS);
+  void closeAbandonedCalls();
 }
 
 // O teste do fio importa `handleStasisStart` deste módulo: sem esta guarda,

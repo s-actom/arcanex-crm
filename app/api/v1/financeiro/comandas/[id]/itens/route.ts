@@ -11,6 +11,7 @@
  * deixaria o total da venda, o lançamento do financeiro e a comissão já gerada
  * discordando entre si, sem nada reclamar.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -21,7 +22,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { itemSchema, totalDoItem } from "@/lib/financeiro/comanda";
 import { percentualDoItem } from "@/lib/financeiro/comissao-do-item";
 import { requireSupportWrite } from "@/lib/impersonate/support";
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -35,12 +36,16 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   // linha ativa as cinco tabelas não existem e a rota não existe. 404,
   // mesmo molde da cobrança desligada (falha fechada, dois lados).
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "financeiro"))) return fail("not_found", "Not found", 404, { requestId });
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
   const authz = await requireRole("agent", { requestId, resource: "financeiro" });
   if (!authz.ok) return authz.response;
+  // #5178 — módulo da EMPRESA por cima do teto da instalação: empresa ligada
+  // na instalação e desligada aqui dá 404, a MESMA resposta do módulo ausente.
+  if (!(await moduloDaEmpresaLigado(admin, authz.org.orgId, "comandas"))) {
+    return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }), authz.org.orgId);
+  }
 
   const lido = itemSchema.safeParse(await req.json().catch(() => ({})));
   if (!lido.success) {
@@ -106,7 +111,13 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     .select("id, description, quantity, unit_price_cents, discount_cents, total_cents, commission_percent")
     .single();
 
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  if (error) {
+    // The check above can be stale: the database refuses a sale closed in the meantime.
+    if (error.message.includes("sale_not_open")) {
+      return fail("conflict", "A comanda não está mais aberta. Atualize a tela.", 409, { requestId });
+    }
+    return fail("internal_error", error.message, 500, { requestId });
+  }
 
   await audit({
     action: "comanda.item_incluido",

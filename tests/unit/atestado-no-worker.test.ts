@@ -6,7 +6,7 @@
  * ─── Por que asserção de FONTE E medição de COMPORTAMENTO no mesmo arquivo ───────────────────
  *
  * As asserções de fonte são a mesma técnica de `lgpd-aviso-apos-apagar.test.ts` para a ORDEM do
- * worker (ler o endereço ANTES da cascata, emitir DEPOIS): a ordem é o que a cascata destrói (o
+ * worker (ler o endereço ANTES da cascata; aviso e papel só com o pedido FECHADO): a ordem é o que a cascata destrói (o
  * passo 1 zera `email`, `display_name` e `phone_number`), e o que se quer travar é o CONTRATO que
  * uma refatoração descuidada quebra em silêncio. O invariante de banco
  * (`tests/invariants/lgpd-aviso-do-artigo-12-so-fora-do-brasil.test.ts`) mede o mesmo caminho com
@@ -62,6 +62,18 @@ const h = vi.hoisted(() => {
     uploads: [] as Array<{ bucket: string; path: string; corpo: Buffer }>,
     /** Os `update` em `lgpd_requests`, na ordem — é onde o `result.atestado` aparece. */
     atualizacoes: [] as Array<Record<string, unknown>>,
+    /** What the worker left owed (`lgpd_avisos_por_enviar`), and whether the request closed. */
+    devido: null as Record<string, unknown> | null,
+    fechado: false,
+    /** What the closing recorded on the request, merged. */
+    registado: {} as Record<string, unknown>,
+    falhaNoUpload: false,
+    execucao: {
+      origem: "aprovacao_manual",
+      executor: { user_id: "u1", nome: "Ana Lima", email: "ana@loja.test", papel: "administrador" },
+      ip: "203.0.113.7",
+      em: "2026-10-22T15:04:05.000Z",
+    },
   };
 
   /** O mínimo do cliente admin que o caminho do worker usa: `from/select/eq/update/rpc/storage`. */
@@ -94,22 +106,47 @@ const h = vi.hoisted(() => {
             if (tabela === "lgpd_requests") estado.atualizacoes.push(payload);
             return cadeia;
           },
-          insert: () => cadeia,
+          insert: (linha: Record<string, unknown>) => {
+            if (tabela === "lgpd_avisos_por_enviar") {
+              estado.eventos.push("aviso_devido");
+              estado.devido = linha;
+            }
+            return cadeia;
+          },
           maybeSingle: async () => resposta(),
           single: async () => resposta(),
           // `await admin.from(...).update(...).eq(...).eq(...)` — a cadeia é thenable.
+          // O update sob guarda de estado (`.select("id")`) devolve a linha que gravou.
           then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) =>
-            Promise.resolve({ data: null, error: null }).then(res, rej),
+            Promise.resolve({ data: [{ id: PEDIDO }], error: null }).then(res, rej),
         };
         return cadeia;
       },
-      rpc: async () => {
+      rpc: async (nome: string, args: Record<string, unknown> = {}) => {
         estado.eventos.push("rpc");
+        // The database side of the outbox, proven in tests/invariants/lgpd-aviso-do-artigo-12-*.
+        if (nome === "fn_lgpd_reclamar_aviso" && estado.fechado && estado.devido) {
+          return {
+            data: {
+              ...estado.devido,
+              received_at: "2026-09-10T12:00:00.000Z",
+              scope: "contact",
+              execucao: estado.execucao,
+              art12_notice: estado.registado.art12_notice ?? null,
+            },
+            error: null,
+          };
+        }
+        if (nome === "fn_lgpd_registar_aviso") {
+          Object.assign(estado.registado, args.p_resultado);
+          if (args.p_fim) estado.devido = null;
+        }
         return { data: null, error: null };
       },
       storage: {
         from: (bucket: string) => ({
           upload: async (path: string, corpo: Buffer) => {
+            if (estado.falhaNoUpload) return { error: { message: "bucket indisponível" } };
             estado.eventos.push("upload");
             estado.uploads.push({ bucket, path, corpo });
             return { error: null };
@@ -153,12 +190,7 @@ vi.mock("@/lib/lgpd/repository", () => ({
       email: PII.email,
       telefone: PII.telefone,
       cpf: PII.cpf,
-      execucao: {
-        origem: "aprovacao_manual",
-        executor: { user_id: "u1", nome: "Ana Lima", email: "ana@loja.test", papel: "administrador" },
-        ip: "203.0.113.7",
-        em: "2026-10-22T15:04:05.000Z",
-      },
+      execucao: h.estado.execucao,
     },
   })),
   findContactByExternalId: vi.fn(async () => null),
@@ -183,10 +215,15 @@ vi.mock("@/lib/audit", () => ({
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
 import { extractPdfText } from "@/lib/ai/rag/extractors/pdf";
+import { avisarTitularAposApagamento } from "@/lib/lgpd/aviso-apos-apagar";
+import { avisarPedidosFechados } from "@/lib/lgpd/avisos-de-pedidos-fechados";
 import { BUCKET_DO_ATESTADO } from "@/lib/lgpd/emitir-atestado";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { findLgpdRequest } from "@/lib/lgpd/repository";
 import { processLgpdRedact } from "@/workers/lgpd-redact-worker";
 
 const fonte = readFileSync(join(process.cwd(), "workers", "lgpd-redact-worker.ts"), "utf8");
+const fonteDosAvisos = readFileSync(join(process.cwd(), "lib", "lgpd", "avisos-de-pedidos-fechados.ts"), "utf8");
 const rotaAprovar = readFileSync(
   join(process.cwd(), "app", "api", "v1", "lgpd", "requests", "[id]", "approve", "route.ts"),
   "utf8",
@@ -196,9 +233,8 @@ const rotaAtestado = readFileSync(
   "utf8",
 );
 
-const leitura = fonte.indexOf('from("contacts")');
+const leitura = fonte.indexOf('.select("email")');
 const cascata = fonte.indexOf("cascadeRedactContact({");
-const emissao = fonte.indexOf("emitirAtestadoDeAnonimizacao(admin");
 
 function evento(): EventRow {
   return {
@@ -212,6 +248,12 @@ function evento(): EventRow {
     consumed_by: [],
     attempts: 0,
   } as EventRow;
+}
+
+/** The queue finishes, the database closes the request, and the cron calls the sender. */
+async function fecharPedido(): Promise<void> {
+  h.estado.fechado = true;
+  await avisarPedidosFechados(createAdminClient(), Date.now() + 60_000);
 }
 
 /** O `result` como o worker o gravou (o ÚLTIMO `update` de `lgpd_requests` com `result`). */
@@ -229,6 +271,10 @@ beforeEach(() => {
   h.estado.eventos.length = 0;
   h.estado.uploads.length = 0;
   h.estado.atualizacoes.length = 0;
+  h.estado.devido = null;
+  h.estado.fechado = false;
+  h.estado.registado = {};
+  h.estado.falhaNoUpload = false;
 });
 
 describe("a ordem no worker", () => {
@@ -242,40 +288,52 @@ describe("a ordem no worker", () => {
     expect(fonte).not.toContain('.select("email, display_name, phone_number, custom_fields, cpf_hash")');
   });
 
-  it("emite o atestado DEPOIS da cascata — nunca antes do apagamento", () => {
-    expect(emissao, "o worker não emite mais o atestado").toBeGreaterThan(-1);
-    expect(
-      emissao,
-      "o atestado passou a ser emitido antes da cascata: o papel diria que apagou sem ter apagado",
-    ).toBeGreaterThan(cascata);
+  it("neither the notice nor the certificate leaves while the request is open", async () => {
+    await processLgpdRedact(evento());
+    await avisarPedidosFechados(createAdminClient(), Date.now() + 60_000);
+
+    expect(h.estado.eventos.indexOf("aviso_devido")).toBeLessThan(h.estado.eventos.indexOf("cascade"));
+    expect(h.estado.eventos).not.toContain("aviso");
+    expect(h.estado.uploads).toEqual([]);
+    expect(resultadoGravado()).toMatchObject({ aguarda_vinculos: true });
+    expect(resultadoGravado()).not.toHaveProperty("art12_notice");
+    expect(resultadoGravado()).not.toHaveProperty("atestado");
+
+    await fecharPedido();
+    expect(h.estado.eventos.filter((e) => e === "aviso" || e === "upload")).toEqual(["aviso", "upload"]);
   });
 
-  it("o atestado entra no RESULTADO do pedido, não num log perdido", () => {
-    expect(fonte).toContain("...(atestadoDoPedido ? { atestado: atestadoDoPedido } : {}),");
+  it("a falha do papel NÃO derruba o pedido: fica em `result.atestado.erro` e no log", async () => {
+    h.estado.falhaNoUpload = true;
+    await processLgpdRedact(evento());
+    await fecharPedido();
+    expect(h.estado.registado).toEqual({
+      art12_notice: "sent",
+      atestado: { erro: "atestado_upload_failed: bucket indisponível" },
+    });
+    expect(h.estado.devido, "the address stays only while something is owed").toBeNull();
   });
 
-  it("a falha do papel NÃO derruba o pedido: fica em `result.atestado.erro` e no log", () => {
-    expect(fonte).toContain("atestadoDoPedido = { erro: motivo };");
-    expect(fonte).toContain('logger.warn("lgpd: atestado de anonimização não emitido"');
-    // A emissão tem de estar DENTRO do try: emitir fora dele devolveria a falha
-    // ao dispatcher e o pedido do titular viraria `failed` por causa do papel.
-    const tryAntes = fonte.lastIndexOf("try {", emissao);
-    expect(tryAntes, "a emissão do atestado saiu de dentro do try").toBeGreaterThan(-1);
-    const catchDepois = fonte.indexOf("catch (erroDoAtestado)", emissao);
-    expect(catchDepois, "a emissão perdeu o catch").toBeGreaterThan(emissao);
+  it("a run that died after the notice does not send it twice", async () => {
+    await processLgpdRedact(evento());
+    h.estado.registado = { art12_notice: "sent" };
+    vi.mocked(avisarTitularAposApagamento).mockClear();
+    await fecharPedido();
+    expect(avisarTitularAposApagamento).not.toHaveBeenCalled();
+    expect(h.estado.uploads).toHaveLength(1);
   });
 
   it("o aviso do art. 12.º continua com a guarda do país — o atestado não a desfez", () => {
     expect(fonte).toContain("const avisaTitular = exclusaoForaDoBrasil(req.request_type, perfil.codigo);");
   });
 
-  it("a guarda do país precede a leitura do contato E a emissão do papel (item 3 do CR)", () => {
+  it("a guarda do país precede a leitura do contato E o registo do que é devido (item 3 do CR)", () => {
     const guarda = fonte.indexOf("const avisaTitular = exclusaoForaDoBrasil(req.request_type, perfil.codigo);");
     const condicionada = fonte.indexOf("if (avisaTitular) {");
     expect(guarda).toBeGreaterThan(-1);
-    expect(condicionada, "nem a leitura nem a emissão estão atrás de `avisaTitular`").toBeGreaterThan(guarda);
+    expect(condicionada, "nem a leitura nem o registo estão atrás de `avisaTitular`").toBeGreaterThan(guarda);
     expect(condicionada).toBeLessThan(leitura);
-    expect(condicionada).toBeLessThan(emissao);
+    expect(condicionada).toBeLessThan(fonte.indexOf('from("lgpd_avisos_por_enviar")'));
   });
 });
 
@@ -283,9 +341,11 @@ describe("o atestado NÃO cita lei (item 2 do CR)", () => {
   it("a citação do direito de acesso saiu do worker", () => {
     // `citacaoDaLei(perfil)` devolve `LGPD Art. 18, II` no Brasil e `RGPD art.
     // 15.º` em Portugal — direito de ACESSO, não de eliminação.
-    expect(fonte, "o worker voltou a citar lei no atestado").not.toContain("citacaoDaLei");
-    expect(fonte).not.toContain("lei_citada");
-    expect(fonte).not.toContain("lei_rotulo");
+    for (const f of [fonte, fonteDosAvisos]) {
+      expect(f, "o atestado voltou a citar lei").not.toContain("citacaoDaLei");
+      expect(f).not.toContain("lei_citada");
+      expect(f).not.toContain("lei_rotulo");
+    }
   });
 });
 
@@ -295,6 +355,7 @@ describe("a guarda do país governa o atestado e a leitura do contato — os DOI
 
     const resultado = await processLgpdRedact(evento());
 
+    await fecharPedido();
     expect(resultado.status).toBe("ok");
     // A leitura do contato aconteceu — e ANTES da cascata.
     expect(h.estado.eventos).toContain("select:contacts:email");
@@ -307,7 +368,7 @@ describe("a guarda do país governa o atestado e a leitura do contato — os DOI
     // algoritmo NÃO é fixado aqui: sem `LGPD_SIGNING_KEY` no ambiente do teste a
     // instalação degrada para SHA-256 (o caso que existe é o papel sair), e o
     // caso do algoritmo é medido em `atestado-de-anonimizacao-emissao.test.ts`.
-    const result = resultadoGravado();
+    const result = h.estado.registado;
     expect(result.atestado).toMatchObject({
       algoritmo: expect.stringMatching(/^(hmac-)?sha256$/),
       codigo_curto: expect.stringMatching(/^[0-9A-F]{4}(-[0-9A-F]{4}){3}$/),
@@ -321,6 +382,7 @@ describe("a guarda do país governa o atestado e a leitura do contato — os DOI
 
     const resultado = await processLgpdRedact(evento());
 
+    await fecharPedido();
     expect(resultado.status).toBe("ok");
     // Nenhuma leitura da tabela de contatos: o único consumidor que restou era o
     // endereço do aviso, e no Brasil ele não existe.
@@ -341,6 +403,7 @@ describe("a cópia GRAVADA no Storage não carrega o que a anonimização apagou
     h.estado.pais = "PT";
 
     await processLgpdRedact(evento());
+    await fecharPedido();
 
     expect(h.estado.uploads).toHaveLength(1);
     const texto = await extractPdfText(h.estado.uploads[0]!.corpo);
@@ -375,6 +438,7 @@ describe("o encarregado do papel tem o mesmo piso do relatório do art. 18, II (
     h.estado.dpoDaInstalacao = " encarregado@instalacao.test ";
 
     await processLgpdRedact(evento());
+    await fecharPedido();
 
     expect(h.estado.uploads).toHaveLength(1);
     const texto = await extractPdfText(h.estado.uploads[0]!.corpo);
@@ -386,6 +450,7 @@ describe("o encarregado do papel tem o mesmo piso do relatório do art. 18, II (
     h.estado.dpoDaInstalacao = "encarregado@instalacao.test";
 
     await processLgpdRedact(evento());
+    await fecharPedido();
 
     const texto = await extractPdfText(h.estado.uploads[0]!.corpo);
     expect(texto).toContain("dpo@loja.exemplo");
@@ -402,7 +467,7 @@ describe("a evidência do ato é capturada onde ela existe: na requisição", ()
     // sentidos está em `atestado-evidencia-so-onde-ha-papel.test.ts`.
     expect(rotaAprovar).toContain("exclusaoForaDoBrasil(request.request_type, perfil.codigo)");
     expect(rotaAprovar).toContain("user_id: authUser.id,");
-    expect(rotaAprovar).toContain("execucao: evidenciaDaExecucao,");
+    expect(rotaAprovar).toContain("execucao: evidenciaDaExecucao");
     // O IP é dado de pessoa identificável: entra no pedido, e NÃO na trilha.
     expect(rotaAprovar).not.toContain("ip: ipDoCliente(req.headers)\n    },\n    metadata");
   });
@@ -411,5 +476,17 @@ describe("a evidência do ato é capturada onde ela existe: na requisição", ()
     expect(rotaAtestado).toContain('requireRole("admin"');
     expect(rotaAtestado).toContain("createSignedUrl(atestado.path, EXPIRA_EM_SEGUNDOS)");
     expect(rotaAtestado).toContain("EXPIRA_EM_SEGUNDOS = 900");
+  });
+});
+
+describe("a request that is only waiting for the queue", () => {
+  it("is not processed again: no attempt spent, no second cascade", async () => {
+    vi.mocked(findLgpdRequest).mockResolvedValueOnce({
+      id: PEDIDO, organization_id: ORG, request_type: "redact", status: "processing", attempts: 1, contact_id: CONTATO,
+      scope: "contact", received_at: "2026-09-10T12:00:00.000Z", request_payload: {}, result: { aguarda_vinculos: true },
+    } as never);
+    expect(await processLgpdRedact(evento())).toMatchObject({ status: "skipped", detail: "aguarda_vinculos" });
+    expect(h.estado.atualizacoes).toEqual([]);
+    expect(h.estado.eventos).not.toContain("cascade");
   });
 });

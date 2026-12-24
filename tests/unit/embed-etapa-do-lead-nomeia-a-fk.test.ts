@@ -12,6 +12,11 @@
  * das tabelas não pode embutir a outra sem nomear a FK
  * (`crm_stages!crm_leads_stage_id_fkey(...)`).
  *
+ * Naming the COLUMN (`crm_stages:stage_id(...)`) is refused too: the FK became
+ * composite (organization_id, pipeline_id, stage_id), and PostgREST only resolves
+ * a column name against a single-column FK. `checkG4Stage` asked that way and
+ * swallowed the refusal, so a stage marked "needs a person" never handed over.
+ *
  * ponytail: régua por ARQUIVO, não por cadeia de consulta — um arquivo que lê
  * `crm_leads` e também embute `crm_stages` a partir de `crm_pipelines` (onde não
  * há ambiguidade) reprova em falso; aí nomeie a FK também ali, custa nada.
@@ -38,10 +43,10 @@ describe("embed entre crm_leads e crm_stages nomeia a FK", () => {
     for (const f of PASTAS.flatMap((d) => arquivos(path.join(RAIZ, d)))) {
       const src = fs.readFileSync(f, "utf8");
       const rel = path.relative(RAIZ, f);
-      if (/from\(\s*["']crm_leads["']\s*\)/.test(src) && /(?<!references )\bcrm_stages\s*\(/.test(src)) {
+      if (/from\(\s*["']crm_leads["']\s*\)/.test(src) && /(?<!references )\bcrm_stages(?::\w+)?\s*\(/.test(src)) {
         culpados.push(`${rel}: crm_stages( sem !crm_leads_stage_id_fkey`);
       }
-      if (/from\(\s*["']crm_stages["']\s*\)/.test(src) && /(?<!references )\bcrm_leads\s*\(/.test(src)) {
+      if (/from\(\s*["']crm_stages["']\s*\)/.test(src) && /(?<!references )\bcrm_leads(?::\w+)?\s*\(/.test(src)) {
         culpados.push(`${rel}: crm_leads( sem !crm_leads_stage_id_fkey`);
       }
     }

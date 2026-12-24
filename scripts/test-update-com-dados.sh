@@ -382,16 +382,22 @@ preco_1998=$(docker exec "$CONTAINER" psql -U postgres -d postgres -tAc "
 }
 echo "    ✓ #1998: model_id em dois provedores virou UMA linha de preço ($preco_1998)"
 
+# Since migration 9825 the computed field is an INVOKER wrapper that asks whether the session sees the
+# conversation, and the DEFINER body lives in `fn_comando_da_conversa_da_linha`. Both without a parameter
+# name: with one, PostgREST would expose them at /rpc.
+FORMA_ESPERADA='(sem nome) definer=false, corpo (sem nome) definer=true'
 forma_do_comando() {
   docker exec "$CONTAINER" psql -U postgres -d postgres -tAc "
-    select coalesce(array_to_string(proargnames, ','), '(sem nome)') || ' definer=' || prosecdef
-      from pg_proc where oid = 'public.comando_da_conversa(public.conversations)'::regprocedure;"
+    select string_agg(coalesce(array_to_string(proargnames, ','), '(sem nome)') || ' definer=' || prosecdef, ', corpo '
+                      order by proname)
+      from pg_proc where oid in ('public.comando_da_conversa(public.conversations)'::regprocedure,
+                                 'public.fn_comando_da_conversa_da_linha(public.conversations)'::regprocedure);"
 }
-[ "$(forma_do_comando)" = "(sem nome) definer=true" ] || {
-  echo "FATAL: depois do update, comando_da_conversa ficou '$(forma_do_comando)'; o esperado é '(sem nome) definer=true'." >&2
+[ "$(forma_do_comando)" = "$FORMA_ESPERADA" ] || {
+  echo "FATAL: depois do update, comando_da_conversa ficou '$(forma_do_comando)'; o esperado é '$FORMA_ESPERADA'." >&2
   exit 1
 }
-echo "    ✓ a view do operador não travou o update, e o campo calculado segue sem nome e definer"
+echo "    ✓ a view do operador não travou o update, e o campo calculado segue sem nome, com o corpo definer"
 
 echo "==> banco preso com o parâmetro 'c' (update anterior interrompido) tem de se curar"
 psql_stop <<'SQL' >/dev/null
@@ -416,11 +422,11 @@ psql_stop <<'SQL' >/dev/null
 drop view public.relatorio_do_operador;
 SQL
 psql_stop < "$BASELINE" >/dev/null
-[ "$(forma_do_comando)" = "(sem nome) definer=true" ] || {
+[ "$(forma_do_comando)" = "$FORMA_ESPERADA" ] || {
   echo "FATAL: o banco preso com 'c' não se curou: comando_da_conversa ficou '$(forma_do_comando)'." >&2
   exit 1
 }
-echo "    ✓ curado: sem nome e definer"
+echo "    ✓ curado: sem nome, com o corpo definer"
 
 echo "==> a view de ocupação não pode ser derrubada nem recriada pelo update (issue #1086)"
 oid_depois=$(oid_da_view)

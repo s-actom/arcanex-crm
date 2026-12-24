@@ -1,33 +1,13 @@
 #!/usr/bin/env bash
-# Prova de que o `update.sh` só cobra regra de isolamento de tabela que EXISTE
-# no banco — e não de regra escrita dentro do corpo de uma função que ainda não
-# rodou (issue #1897; mesma causa na #1893 e na #1899).
+# A restore that stopped before the access rules: update.sh finishes it, and turns the CRM
+# and the API on only when the database accepted the rules, whatever the connection in the
+# .env is by then.
 #
 #   bash tests/shell/regras-isolamento-sem-modulo.test.sh
 #
-# O defeito medido: `selfhost-kit/update.sh:396` monta a lista `esperadas`
-# com TODO `create policy … on public.X` que exista no texto do
-# `supabase/baseline.sql` — inclusive os que estão DENTRO do corpo de
-# `public.fn_honorarios_provisionar()` (baseline.sql:36801, primeira policy em
-# :36896), função que só executa quando alguém chama
-# `fn_modulo_instalar('honorarios', …)`. Criar a função não cria tabela nenhuma.
-# Sem o módulo instalado, `honorarios_contratos` e `honorarios_parcelas` não
-# existem: a recriação responde `relation does not exist`, a segunda conferência
-# acusa as MESMAS 8 regras e o script sai em `update.sh:493` com o CRM parado —
-# era a atualização inteira de toda instalação SEM o módulo de honorários.
-#
-# O que está sob prova (uma instalação mentira por caso):
-#   1. instalação SEM honorários: as regras escritas dentro do `$f$` da função
-#      provisionadora NÃO entram em `esperadas` — a atualização termina em 0,
-#      com o ✓ da conferência e sem "REGRAS DE ISOLAMENTO AUSENTES".
-#   2. NÃO afrouxa: regra de tabela que EXISTE e não está no banco continua
-#      sendo cobrada — sai em 1 e nomeia a regra faltante na tela.
-#   3. módulo INSTALADO (tabelas e regras no banco): segue em verde — o conserto
-#      não pune quem tem o módulo.
-#   4. consulta de tabelas vazia (banco fora do ar): a conferência NÃO vira
-#      muda — sem a lista de tabelas não se filtra nada e o aviso continua
-#      saindo em 1. Sem esta guarda, filtrar sobre lista vazia derrubaria
-#      `esperadas` inteira e o ✓ sairia com "0 declaradas".
+# Which rules are asked for (tables that exist, rules written on two lines or inside the
+# function of a module) is measured on a real Postgres, in the transaction that applies
+# them: tests/invariants/kit-database-step.test.ts.
 #
 # Nada aqui toca a máquina de quem roda: `docker`, `crontab`, `flock`, `curl` e
 # `uname` são dublês, nenhum container sobe, nenhum crontab real é escrito, e o
@@ -68,22 +48,11 @@ nao_contem() { ! grep -q -- "$1" "$2"; }  # nao_contem <texto> <arquivo>
 
 # ── Dublês ───────────────────────────────────────────────────────────────────
 mkdir -p "$WORK/bin"
-# O `docker` não sobe nada. As consultas da conferência de regras são respondidas
-# por variáveis de ambiente do CASO: é assim que cada caso diz qual banco existe
-# (TABELAS_EXISTENTES) e quais regras já estão no lugar (POLICIAS_EXISTENTES),
-# sem precisar de um Postgres de verdade.
+# O `docker` não sobe nada.
 cat > "$WORK/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$DOCKER_LOG"
-case " $* " in
-  # Consulta das regras existentes (pg_policy) da conferência do update.sh.
-  *"select p.polname"*"pg_policy"*)
-    [ -n "${POLICIAS_EXISTENTES:-}" ] && printf '%s\n' "$POLICIAS_EXISTENTES"
-    ;;
-  # Consulta das tabelas existentes (pg_class) — a régua que decide o que cobrar.
-  *"select c.relname from pg_class"*)
-    [ -n "${TABELAS_EXISTENTES:-}" ] && printf '%s\n' "$TABELAS_EXISTENTES"
-    ;;
+case "$* " in
   # Healthcheck do update.sh: o app responde o que ele RESPONDE DE VERDADE
   # (status geral + corpo em JSON), capturado de uma instalação real.
   *" exec "*) printf 'healthy\n{"data":{"status":"healthy","version":"0.1.0","checks":{"supabase":{"status":"ok","latency_ms":268}}}}\n' ;;
@@ -92,8 +61,11 @@ case " $* " in
   *" image inspect "*) printf 'x@sha256:aaa\n' ;;
   *" imagetools inspect --raw "*) printf '%s' '{"schemaVersion":2,"manifests":[{"platform":{"os":"linux","architecture":"amd64"}}]}' ;;
   *" imagetools inspect --format "*) printf 'linux/amd64\n' ;;
-  # Aplicação do baseline: sai limpa, como sai um psql que não achou erro nenhum.
-  *" -f /b.sql "*) ;;
+  *"/*id-do-banco*/"*) printf '%s\n' "${BANCO_ID:-}" ;;
+  *" up -d "*) a="$*"; [ "$a" != "${a##*--no-deps }" ] || a='app worker scheduler'
+    printf '%s\n' ${a##*--no-deps } >> "$DOCKER_LOG.no-ar" ;;
+  *" ps "*"{{.Service}} {{.State}}"*) sed 's/$/ running/' "$DOCKER_LOG.no-ar" 2>/dev/null ;;
+  start\ *|ps\ *) [ "$1" = ps ] || echo "$2" >> "$DOCKER_LOG.api"; cat "$DOCKER_LOG.api" 2>/dev/null ;;
 esac
 exit 0
 STUB
@@ -131,60 +103,9 @@ cat > "$WORK/bin/uname" <<STUB
 exec "$REAL_UNAME" "\$@"
 STUB
 chmod +x "$WORK/bin/docker" "$WORK/bin/crontab" "$WORK/bin/flock" "$WORK/bin/curl" "$WORK/bin/uname"
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 export DOCKER_LOG="$WORK/docker.log" FAKE_CRONTAB="$WORK/crontab.txt"
 export PATH="$WORK/bin:$PATH"
-# O baseline do teste é aplicado por um dublê que não dorme entre tentativas.
-export BASELINE_ESPERA_S=0
-
-# ── O baseline sob prova ─────────────────────────────────────────────────────
-# É uma rédução do `supabase/baseline.sql` REAL com as DUAS formas de declarar
-# regra que ele usa: as de `leads` no texto solto (tabela que existe), e as de
-# `honorários` DENTRO do corpo de `public.fn_honorarios_provisionar()` — que é
-# como o baseline de verdade faz desde a migration 0480 / ADR-0002 (linha 36801).
-BASELINE_FIXTURE="$WORK/baseline-fixture.sql"
-cat > "$BASELINE_FIXTURE" <<'SQL'
--- Tabela que existe: a regra nasce aqui e é conferida.
-drop policy if exists "leads_select" on public.leads;
-create policy leads_select on public.leads
-  for select using (true);
-
-create policy leads_insert on public.leads
-  for insert with check (true);
-
--- Módulo de honorários NÃO instalado: criar a função não cria tabela nenhuma.
-create or replace function public.fn_honorarios_provisionar()
-returns void
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $f$
-begin
-  create policy honorarios_contratos_select on public.honorarios_contratos for select using (true);
-  create policy honorarios_contratos_insert on public.honorarios_contratos for insert with check (true);
-  create policy honorarios_contratos_update on public.honorarios_contratos for update using (true);
-  create policy honorarios_contratos_delete on public.honorarios_contratos for delete using (true);
-  create policy honorarios_parcelas_select on public.honorarios_parcelas for select using (true);
-  create policy honorarios_parcelas_insert on public.honorarios_parcelas for insert with check (true);
-  create policy honorarios_parcelas_update on public.honorarios_parcelas for update using (true);
-  create policy honorarios_parcelas_delete on public.honorarios_parcelas for delete using (true);
-end;
-$f$;
-SQL
-
-# As 10 regras do baseline: 2 de `leads` (tabela existente) e as 8 de honorários.
-REGRAS_LEADS='leads_select|leads
-leads_insert|leads'
-REGRAS_LEADS_SELECT='leads_select|leads'
-REGRAS_HONORARIOS='honorarios_contratos_select|honorarios_contratos
-honorarios_contratos_insert|honorarios_contratos
-honorarios_contratos_update|honorarios_contratos
-honorarios_contratos_delete|honorarios_contratos
-honorarios_parcelas_select|honorarios_parcelas
-honorarios_parcelas_insert|honorarios_parcelas
-honorarios_parcelas_update|honorarios_parcelas
-honorarios_parcelas_delete|honorarios_parcelas'
-TABELAS_HONORARIOS='honorarios_contratos
-honorarios_parcelas'
 
 # ── Instalação de mentira: kit + .env + repo git descartável ─────────────────
 # Uma raiz por caso: fixture compartilhada entre casos é como um estado vazado
@@ -205,7 +126,7 @@ touch "$raiz/marca-backup"
 STUB
   chmod +x "$proj/selfhost-kit/backup.sh"
   mkdir -p "$proj/supabase"
-  cp "$BASELINE_FIXTURE" "$proj/supabase/baseline.sql"
+  echo 'select 1;' > "$proj/supabase/baseline.sql"
   # shellcheck disable=SC2016  # o ${APP_IMAGE} é literal DENTRO do compose
   printf 'services:\n  app:\n    image: \\${APP_IMAGE:-x}\n' > "$proj/docker-compose.prod.yml"
   # O overlay de build local existe no repo de verdade e o caminho de
@@ -217,7 +138,7 @@ APP_PULL_POLICY=always
 SUPABASE_DB_URL=postgresql://x/y
 NEXT_PUBLIC_APP_URL=https://crm.exemplo.com.br
 INTERNAL_SECRET=segredo
-NUVEMSHOP_OAUTH_ENCRYPTION_KEY=chave
+NUVEMSHOP_OAUTH_ENCRYPTION_KEY=chave-de-teste-com-mais-de-32-letras
 ENV
   chmod 600 "$proj/.env"
   (
@@ -226,79 +147,103 @@ ENV
     git add -A
     git commit --quiet -m "v0.9.0"
     git tag v0.9.0
-    # Instalação que SEGUE A MAIN: HEAD à frente da última tag publicada — o
-    # estado de quem acabou de instalar e recebeu um aviso de atualização.
-    echo topo > topo.txt
-    git add -A
-    git commit --quiet -m "topo da main"
   ) >/dev/null 2>&1
 }
 
-# rodar <caso> <POLICIAS> <TABELAS> → saída em $OUTFILE, status em $RC
-# Uma raiz por caso, e as duas variáveis dizem QUAL banco o dublê do docker tem.
+# rodar <caso> → saída em $OUTFILE, status em $RC
 rodar() {
-  local raiz="$WORK/$1"
-  shift
-  POLICIAS_EXISTENTES="$1" TABELAS_EXISTENTES="$2" \
-    bash -c 'cd "$1/arcanex-crm" && exec bash selfhost-kit/update.sh --to v0.9.0 --force' \
-    _ "$raiz" > "$OUTFILE" 2>&1 < /dev/null || RC=$?
+  (cd "$WORK/$1/arcanex-crm" && exec bash selfhost-kit/update.sh --to "${ALVO:-v0.9.0}" --force) > "$OUTFILE" 2>&1 < /dev/null || RC=$?
 }
 
-# ── 1. Instalação SEM o módulo de honorários: o sintoma da issue ─────────────
-echo "── 1. Sem honorários instalado: a atualização NÃO para na conferência"
-montar_instalacao "$WORK/caso1"
-OUTFILE="$WORK/saida1.txt"; RC=0
-rodar caso1 "$REGRAS_LEADS" "leads"
-check "a atualização termina com sucesso (status 0)" test "$RC" -eq 0
-check "a conferência rodou e passou" \
-  grep -q "✓ regras de isolamento conferidas (2 declaradas, todas no lugar)" "$OUTFILE"
-check "sem o aviso vermelho que parava o CRM" \
-  nao_contem "REGRAS DE ISOLAMENTO AUSENTES" "$OUTFILE"
-check "nenhuma regra de honorários foi cobrada" nao_contem "honorarios" "$OUTFILE"
-check "e a atualização chegou ao fim" grep -q "Atualização concluída" "$OUTFILE"
+# ── 1. O update.sh conclui a restauração que ficou com o acesso pendente ─────
+echo "── 1. Restauração pendente: só religa com o acesso conferido"
+pendente() {  # pendente <caso>
+  montar_instalacao "$WORK/$1"
+  printf '%s\n' quem=repor etapa=banco endereco=x/y identidade=111/y 'servicos=app worker' api=supabase-rest > "$WORK/$1/arcanex-crm/.arcanex-em-curso"
+  : > "$DOCKER_LOG"; rm -f "$DOCKER_LOG".*; OUTFILE="$WORK/saida-$1.txt"; RC=0
+}
+pendente caso8a; BANCO_RECUSA='fn_x()' rodar caso8a
+check "reprovado: sai em 1" test "$RC" -eq 1
+check "reprovado: a API do banco não volta" nao_contem "^start " "$DOCKER_LOG"
+check "reprovado: nem o app" nao_contem " up -d" "$DOCKER_LOG"
+check "reprovado: a tela diz por quê" grep -q "DESLIGADOS de propósito" "$OUTFILE"
+check "reprovado: a marca fica" test -e "$WORK/caso8a/arcanex-crm/.arcanex-em-curso"
+check "reprovado: a volta automática não fica armada" test ! -e "$WORK/caso8a/arcanex-crm/.update-vigia"
+pendente caso8c; rodar caso8c
+check "conferido: status 0" test "$RC" -eq 0
+check "conferido: religa a peça que a restauração parou" grep -q "^start supabase-rest" "$DOCKER_LOG"
+check "conferido: sobe o app" grep -q " up -d" "$DOCKER_LOG"
+check "conferido: a marca sai" test ! -e "$WORK/caso8c/arcanex-crm/.arcanex-em-curso"
 
-# ── 2. O conserto NÃO afrouxa: tabela existe, regra ausente, continua cobrada ─
-echo "── 2. Tabela que EXISTE sem a regra continua sendo cobrada"
-montar_instalacao "$WORK/caso2"
-OUTFILE="$WORK/saida2.txt"; RC=0
-# Só `leads_select` no banco: `leads_insert` falta, e a tabela existe.
-rodar caso2 "$REGRAS_LEADS_SELECT" "leads"
-rc2="$RC"
-# O mesmo banco, agora com as duas regras de leads — controle do caso acima:
-# o vermelho de baixo é da regra faltante, não do resto do harness.
-montar_instalacao "$WORK/caso2b"
-OUTFILE="$WORK/saida2b.txt"; RC=0
-rodar caso2b "$REGRAS_LEADS
-leads_insert|leads" "leads"
-check "sem a regra faltante a mesma instalação passa (controle)" test "$RC" -eq 0
-OUTFILE="$WORK/saida2.txt"; RC="$rc2"
-check "sai em 1" test "$RC" -eq 1
-check "o aviso vermelho aparece" grep -q "REGRAS DE ISOLAMENTO AUSENTES" "$OUTFILE"
-check "e nomeia a regra que falta, na tabela que existe" \
-  grep -q "leads_insert na tabela leads" "$OUTFILE"
-check "nenhuma regra de honorários entra na lista" nao_contem "honorarios" "$OUTFILE"
+# O operador troca a conexão do .env entre a restauração e a atualização.
+echo "── 2. Restauração pendente e outra conexão no .env"
+trocar() { printf 'SUPABASE_DB_ADMIN_URL=%s\n' "$2" >> "$WORK/$1/arcanex-crm/.env"; }
+n=0
+for url in 'postgresql://dono:s@x/y' 'postgresql://dono.p:s@pooler:6543/y'; do
+  n=$((n + 1))
+  pendente caso9r$n; trocar caso9r$n "$url"
+  BANCO_ID=111/y BANCO_RECUSA='fn_x()' rodar caso9r$n
+  check "$url, reprovado: sai em 1" test "$RC" -eq 1
+  check "$url, reprovado: a API do banco não volta" nao_contem "^start " "$DOCKER_LOG"
+  check "$url, reprovado: nem o app" nao_contem " up -d" "$DOCKER_LOG"
+  check "$url, reprovado: a marca fica" test -e "$WORK/caso9r$n/arcanex-crm/.arcanex-em-curso"
+  pendente caso9c$n; trocar caso9c$n "$url"
+  BANCO_ID=111/y rodar caso9c$n
+  check "$url, conferido: status 0" test "$RC" -eq 0
+  check "$url, conferido: religa a API do banco" grep -q "^start supabase-rest" "$DOCKER_LOG"
+  check "$url, conferido: a marca sai" test ! -e "$WORK/caso9c$n/arcanex-crm/.arcanex-em-curso"
+done
+pendente caso9o; trocar caso9o 'postgresql://dono:s@outro/y'
+BANCO_ID=222/y rodar caso9o
+check "outro banco, conferido: status 0" test "$RC" -eq 0
+check "outro banco, conferido: sobe o app" grep -q " up -d" "$DOCKER_LOG"
+check "outro banco: a API do que não terminou fica desligada" nao_contem "^start " "$DOCKER_LOG"
+check "outro banco: e a tela diz qual peça" grep -q "segue desligada: supabase-rest" "$OUTFILE"
+# A API que ficou desligada só volta com a conferência fechada no banco dela.
+API="$WORK/caso9o/arcanex-crm/.arcanex-em-curso-api"
+check "outro banco: a API desligada fica guardada" grep -qx "api=supabase-rest" "$API"
+: > "$DOCKER_LOG"; RC=0; BANCO_ID=222/y rodar caso9o
+check "atualização seguinte: status 0" test "$RC" -eq 0
+check "atualização seguinte: a API segue desligada" nao_contem "^start " "$DOCKER_LOG"
+trocar caso9o 'postgresql://dono:s@x/y'
+: > "$DOCKER_LOG"; RC=0; BANCO_RECUSA='fn_x()' rodar caso9o
+check "de volta ao banco dela, reprovado: a API segue desligada" nao_contem "^start " "$DOCKER_LOG"
+check "de volta ao banco dela, reprovado: e a tela diz" grep -q "DESLIGADOS de propósito" "$OUTFILE"
+: > "$DOCKER_LOG"; RC=0; rodar caso9o
+check "de volta ao banco dela, conferido: a API volta" grep -q "^start supabase-rest" "$DOCKER_LOG"
+check "de volta ao banco dela, conferido: nada fica guardado" test ! -e "$API"
+pendente caso9p; trocar caso9p 'postgresql://dono:s@outro/y'
+BANCO_ID=222/y BANCO_RECUSA='fn_x()' rodar caso9p
+check "outro banco, reprovado: a API do banco não volta" nao_contem "^start " "$DOCKER_LOG"
+check "outro banco, reprovado: nem o app" nao_contem " up -d" "$DOCKER_LOG"
 
-# ── 3. Módulo INSTALADO: tabelas e regras no banco, segue em verde ───────────
-echo "── 3. Com o módulo instalado, as regras dele continuam conferidas"
-montar_instalacao "$WORK/caso3"
-OUTFILE="$WORK/saida3.txt"; RC=0
-rodar caso3 "$REGRAS_LEADS
-$REGRAS_HONORARIOS" "leads
-$TABELAS_HONORARIOS"
-check "a atualização termina com sucesso (status 0)" test "$RC" -eq 0
-check "todas as 10 regras entram na conferência" \
-  grep -q "✓ regras de isolamento conferidas (10 declaradas, todas no lugar)" "$OUTFILE"
-check "sem o aviso vermelho" nao_contem "REGRAS DE ISOLAMENTO AUSENTES" "$OUTFILE"
-
-# ── 4. Consulta de tabelas vazia: a conferência não pode virar muda ──────────
-echo "── 4. Banco fora do ar (nada de tabela respondida): o aviso continua saindo"
-montar_instalacao "$WORK/caso4"
-OUTFILE="$WORK/saida4.txt"; RC=0
-rodar caso4 "" ""
-check "sai em 1, como saía antes do conserto" test "$RC" -eq 1
-check "o aviso vermelho aparece" grep -q "REGRAS DE ISOLAMENTO AUSENTES" "$OUTFILE"
-check "e NÃO é um ✓ com zero regras conferidas" \
-  nao_contem "✓ regras de isolamento conferidas (0 declaradas" "$OUTFILE"
+# O kit do alvo é o que manda depois do checkout: v0.8.0 aqui não tem a função.
+echo "── 3. Restauração pendente e uma versão que não conhece a conferência"
+versao_antiga() {  # versao_antiga <caso>
+  (
+    cd "$WORK/$1/arcanex-crm" || exit 1
+    git checkout --quiet -b antiga v0.9.0
+    sed -i.bak '/^acesso_pendente() /d' selfhost-kit/_common.sh && rm selfhost-kit/_common.sh.bak
+    git commit --quiet -am "v0.8.0" && git tag v0.8.0 && git checkout --quiet v0.9.0
+  ) >/dev/null 2>&1
+}
+no_alvo() { [ "$(git -C "$WORK/$1/arcanex-crm" describe --tags --exact-match HEAD 2>/dev/null)" = "$2" ]; }
+pendente caso10; versao_antiga caso10
+ALVO=v0.8.0 rodar caso10
+check "recusa com o código de quem não começou (3)" test "$RC" -eq 3
+check "o código não troca" no_alvo caso10 v0.9.0
+check "sem backup, sem parar e sem subir nada" test ! -e "$WORK/caso10/marca-backup"
+check "nenhum contêiner é tocado" nao_contem "stop\|start\| up -d" "$DOCKER_LOG"
+check "a marca fica" test -e "$WORK/caso10/arcanex-crm/.arcanex-em-curso"
+check "diz como concluir na versão instalada" grep -q "Para concluir:" "$OUTFILE"
+rm "$WORK/caso10/arcanex-crm/.arcanex-em-curso"; RC=0
+ALVO=v0.8.0 rodar caso10
+check "sem restauração pendente, a mesma ida segue (controle)" no_alvo caso10 v0.8.0
+pendente caso10b; versao_antiga caso10b
+mv "$WORK/caso10b/arcanex-crm/.arcanex-em-curso" "$WORK/caso10b/arcanex-crm/.arcanex-em-curso-api"
+SINGLE_SERVER=1 ALVO=v0.8.0 rodar caso10b
+check "single-server, só com a API desligada: também recusa" test "$RC" -eq 3
+check "single-server, só com a API desligada: o código não troca" no_alvo caso10b v0.9.0
 
 printf '\n'
 if [ "$FAILS" -eq 0 ]; then echo "OK — todas as provas passaram."; else echo "FALHOU — $FAILS prova(s)."; fi

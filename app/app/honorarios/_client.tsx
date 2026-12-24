@@ -10,9 +10,13 @@
 import { useState } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 
+import { Paginacao } from "@/components/ui/paginacao";
 import { Button } from "@/components/ui/button";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
+import { LeituraDoValor } from "@/components/feedback/LeituraDoValor";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
@@ -51,11 +55,21 @@ export function Honorarios({ podeGerenciar }: { podeGerenciar: boolean }) {
   const qc = useQueryClient();
   const [selecionado, setSelecionado] = useState<string | null>(null);
 
+  const [pagina, setPagina] = useState(1);
+  const [tamanho, setTamanho] = useState(20);
+  // A chave começa por ["honorarios", "contratos"]: a invalidação do criar a alcança.
   const contratos = useQuery({
-    queryKey: ["honorarios", "contratos"],
-    queryFn: async () => (await apiClient.get<{ data: Contrato[] }>("/api/v1/honorarios/contratos")).data,
+    queryKey: ["honorarios", "contratos", pagina, tamanho],
+    queryFn: async () =>
+      await apiClient.get<{ data: Contrato[]; meta?: { total: number; total_pages: number } }>(
+        `/api/v1/honorarios/contratos?page=${pagina}&per_page=${tamanho}`,
+      ),
     retry: false,
+    placeholderData: (anterior) => anterior,
   });
+  const lista = contratos.data?.data ?? [];
+  const meta = contratos.data?.meta;
+  if (meta && pagina > meta.total_pages) setPagina(meta.total_pages);
 
   const criar = useMutation({
     mutationFn: (corpo: Record<string, unknown>) =>
@@ -95,12 +109,12 @@ export function Honorarios({ podeGerenciar }: { podeGerenciar: boolean }) {
 
       <section className="rounded-md border border-border p-3">
         <h2 className="mb-2 text-sm font-semibold">{t("Contratos")}</h2>
-        {(contratos.data ?? []).length === 0 ? (
+        {lista.length === 0 ? (
           <p className="text-sm text-text-muted">{t("Nenhum contrato ainda.")}</p>
         ) : (
           <table className="w-full text-sm">
             <tbody>
-              {(contratos.data ?? []).map((c) => (
+              {lista.map((c) => (
                 <tr
                   key={c.id}
                   className={`cursor-pointer border-b border-border/60 ${
@@ -119,9 +133,26 @@ export function Honorarios({ podeGerenciar }: { podeGerenciar: boolean }) {
             </tbody>
           </table>
         )}
+        {meta && meta.total > 0 ? (
+          <Paginacao
+            className="mt-3"
+            pagina={pagina}
+            totalDePaginas={meta.total_pages}
+            total={meta.total}
+            tamanho={tamanho}
+            onPagina={setPagina}
+            onTamanho={(n) => {
+              setTamanho(n);
+              setPagina(1);
+            }}
+            carregando={contratos.isFetching}
+          />
+        ) : null}
       </section>
 
-      {selecionado ? <Parcelas contratoId={selecionado} podeGerenciar={podeGerenciar} /> : null}
+      {selecionado ? (
+        <Parcelas key={selecionado} contratoId={selecionado} podeGerenciar={podeGerenciar} />
+      ) : null}
     </div>
   );
 }
@@ -134,6 +165,7 @@ function FormularioDeContrato({
   onCriar: (corpo: Record<string, unknown>) => void;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const [leadId, setLeadId] = useState("");
   const [modelo, setModelo] = useState<Modelo>("fixo");
   const [valorFixo, setValorFixo] = useState("");
@@ -142,7 +174,7 @@ function FormularioDeContrato({
 
   const precisaFixo = modelo === "fixo" || modelo === "misto";
   const precisaExito = modelo === "exito" || modelo === "misto";
-  const valorFixoCents = valorFixo ? Math.round(Number(valorFixo.replace(",", ".")) * 100) : null;
+  const valorFixoCents = lerCampoDeMoeda(valorFixo, "BRL", idioma);
   const percentualExito = percentual ? Number(percentual.replace(",", ".")) : null;
 
   const pode =
@@ -194,6 +226,7 @@ function FormularioDeContrato({
             onChange={(e) => setValorFixo(e.target.value)}
             className="w-28 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
           />
+          <LeituraDoValor texto={valorFixo} moeda="BRL" />
         </label>
       ) : null}
 

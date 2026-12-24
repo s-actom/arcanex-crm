@@ -238,7 +238,9 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
     try {
       const res = await update.mutateAsync({ id: source.id, form_fields: parsed.data });
       const fields = res.data.form_fields ?? parsed.data;
-      setFormFields(fields);
+      // The editor stays interactive during the request. Only replace the
+      // submitted draft with the normalized response if it is still current.
+      setFormFields((current) => current === formFields ? fields : current);
       setSavedFormFields(fields);
       toast.success(t("Perguntas do formulário salvas."));
     } catch {
@@ -594,7 +596,7 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
                     <Copy aria-hidden />
                   </Button>
                 </div>
-                <p className="text-xs text-error">
+                <p className="text-xs text-error-fg">
                   {t("Guarde agora. Ele não será mostrado de novo.")}
                 </p>
               </div>
@@ -693,7 +695,7 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
                       {relativeReceivedAt(ev.created_at, localeDaData)}
                     </span>
                     {ev.valid_signature === false ? (
-                      <span className="text-xs text-error">{t("assinatura inválida")}</span>
+                      <span className="text-xs text-error-fg">{t("assinatura inválida")}</span>
                     ) : null}
                   </li>
                 ))}

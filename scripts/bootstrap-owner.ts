@@ -21,6 +21,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { escolherModeloNoCatalogo } from "@/lib/ai/agents/escolher-modelo";
+import { IDIOMAS } from "@/lib/i18n/idiomas";
 
 /** Lê env do processo; completa com .env / .env.local se rodando localmente. */
 function loadEnv(): Record<string, string> {
@@ -56,10 +57,8 @@ const ORG_NAME = env.OWNER_ORG_NAME || "Minha Empresa";
  * Fecha para o padrão diante de qualquer valor desconhecido. O inglês é um
  * idioma servido e o instalador o escreve por padrão.
  */
-const IDIOMAS_SERVIDOS = ["en", "pt-BR", "es"] as const;
-const APP_LOCALE = (IDIOMAS_SERVIDOS as readonly string[]).includes(
-  (env.APP_LOCALE ?? "").trim(),
-)
+// The served languages come from the registry: a list of its own here lost `fr`.
+const APP_LOCALE = (IDIOMAS as readonly string[]).includes((env.APP_LOCALE ?? "").trim())
   ? (env.APP_LOCALE as string).trim()
   : "pt-BR";
 

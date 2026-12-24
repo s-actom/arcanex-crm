@@ -33,7 +33,7 @@ Stack majors: Next.js 16, React 19, TypeScript 6, Tailwind CSS 4, Zod 4, Vitest 
 - A schema change is a forward migration in `supabase/migrations/` **plus** an idempotent appendix in `supabase/baseline.sql`. Never edit an applied migration.
 - Use `if not exists` / `create or replace` and make the appendix self-healing. Deduplicate data before adding constraints.
 - Register the change in `lib/database.types.ts` only by regenerating it from the schema.
-- Test fresh install, re-apply and upgrade-with-data. The baseline is applied whole; it is not wrapped in a transaction.
+- Test fresh install, re-apply and upgrade-with-data. The baseline is applied whole. The self-host kit runs it in a single transaction and commits only after its checks pass, so a failure leaves the database as it was. Nothing in `supabase/baseline.sql` may need to run outside a transaction (`commit`, `vacuum`, `create index concurrently`).
 
 ### API
 

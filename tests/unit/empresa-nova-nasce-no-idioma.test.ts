@@ -56,6 +56,14 @@ describe("perfilDaEmpresaNova — a regra", () => {
     });
   });
 
+  it("espanhol + fuso de Lima → sol peruano", () => {
+    expect(perfilDaEmpresaNova({ idioma: "es", fuso: "America/Lima" })).toMatchObject({
+      locale: "es",
+      timezone: "America/Lima",
+      currency: "PEN",
+    });
+  });
+
   it("sem fuso do navegador, a região do Accept-Language decide (es-MX → México)", () => {
     expect(perfilDaEmpresaNova({ idioma: "es", acceptLanguage: "es-MX,es;q=0.9,en;q=0.8" })).toEqual({
       locale: "es",
@@ -80,17 +88,52 @@ describe("perfilDaEmpresaNova — a regra", () => {
     expect(perfil.timezone).toBe("America/Mexico_City");
   });
 
-  it("fuso válido mas fora das opções de Configurações não é gravado (o <select> mostraria outro)", () => {
-    const perfil = perfilDaEmpresaNova({ idioma: "es", fuso: "America/Caracas" });
-    expect(perfil).toEqual({ locale: "es" });
+  it.each([
+    ["Atlantic/Madeira", "EUR", "PT"],
+    ["Atlantic/Azores", "EUR", "PT"],
+    ["Europe/Paris", "EUR", undefined],
+    // GBP is not served: USD, the international reference, never the Brazilian default.
+    ["Europe/London", "USD", undefined],
+    ["Europe/Berlin", "EUR", undefined],
+    ["Asia/Tokyo", "USD", undefined],
+    ["America/Argentina/Buenos_Aires", "USD", undefined],
+  ])("a valid browser zone stays, with its own country's currency: %s", (fuso, currency, country) => {
+    const perfil = perfilDaEmpresaNova({ idioma: "pt-PT", fuso, acceptLanguage: "en-US" });
+    expect(perfil).toEqual({ locale: "pt-PT", timezone: fuso, currency, ...(country ? { country } : {}) });
   });
 
-  it("país cuja moeda o produto não serve fica com a moeda padrão (não inventa)", () => {
-    expect(perfilDaEmpresaNova({ idioma: "es", fuso: "America/Argentina/Buenos_Aires" })).toEqual({
-      locale: "es",
-      timezone: "America/Argentina/Buenos_Aires",
-    });
-    expect(perfilDaEmpresaNova({ idioma: "es", fuso: "Europe/Madrid" }).currency).toBe("EUR");
+  it.each(["America/Sao_Paulo", "America/Manaus", "America/Bahia", "America/Rio_Branco"])(
+    "whoever is in Brazil keeps BRL and the Brazilian zone: %s",
+    (fuso) => {
+      for (const idioma of ["pt-PT", "en"]) {
+        const perfil = perfilDaEmpresaNova({ idioma, fuso, acceptLanguage: "en-US" });
+        expect(perfil).toMatchObject({ timezone: fuso, currency: "BRL", country: "BR" });
+      }
+      expect(perfilDaEmpresaNova({ idioma: "pt-BR", fuso })).toEqual({ locale: "pt-BR" });
+    },
+  );
+
+  it.each([
+    ["Bulgaria, since January 2026", "Europe/Sofia"],
+    ["Åland", "Europe/Mariehamn"],
+    ...["America/Guadeloupe", "America/Cayenne", "America/Martinique", "Indian/Reunion", "Indian/Mayotte",
+      "America/Miquelon", "America/St_Barthelemy", "America/Marigot", "Indian/Kerguelen"].map((z) => ["France overseas", z]),
+  ])("the euro is not only on the mainland: %s, %s", (_place, fuso) => {
+    expect(perfilDaEmpresaNova({ idioma: "fr", fuso })).toEqual({ locale: "fr", timezone: fuso, currency: "EUR" });
+  });
+
+  it.each([
+    // The browser's language names a country, not a place: no zone, so no currency either.
+    [{ idioma: "pt-PT", acceptLanguage: "en-US" }, { locale: "pt-PT" }],
+    [{ idioma: "en", acceptLanguage: "en-GB" }, { locale: "en" }],
+    [{ idioma: "pt-PT", fuso: "UTC", acceptLanguage: "en-US" }, { locale: "pt-PT", timezone: "UTC" }],
+    [{ idioma: "es", fuso: "Etc/UTC", acceptLanguage: "es-MX" }, { locale: "es", timezone: "America/Mexico_City", currency: "MXN" }],
+  ])("zone, currency and country are born together, or not at all: %j", (clues, born) => {
+    expect(perfilDaEmpresaNova(clues)).toEqual(born);
+  });
+
+  it("an offset is not a place the database knows: it is ignored", () => {
+    expect(perfilDaEmpresaNova({ idioma: "es", fuso: "+03:00" })).toEqual({ locale: "es" });
   });
 
   it("toda moeda da tabela é servida, e todo fuso da tabela é oferecido", () => {

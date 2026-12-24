@@ -3,8 +3,9 @@
  *
  * Flow:
  *  1. Validate JWT via getUser() (NEVER getSession on backend per CLAUDE.md).
- *  2. Confirm row in platform_admins (active = no revoked_at).
- *  3. Enforce MFA AAL2 if `mfa_required` (default true for platform admins).
+ *  2. With a verified factor, require AAL2 before reading anything else.
+ *  3. Confirm row in platform_admins (active = no revoked_at).
+ *  4. Enforce MFA AAL2 if `mfa_required` (default true for platform admins).
  *
  * Redirects:
  *  - no user        → /login?next=/admin
@@ -49,6 +50,16 @@ export async function requirePlatformAdmin(): Promise<PlatformAdminContext> {
     redirect("/login?next=/admin");
   }
 
+  // Quem TEM fator prova nesta sessão, exigido ou não pela política — a mesma
+  // regra de `mfaEmDivida`. Os fatores vêm do `getUser()` acima, já validado no
+  // servidor: nenhuma leitura a mais. Vem ANTES da leitura de `platform_admins`
+  // porque a base fecha essa linha a quem não provou (migration 9801), e a
+  // resposta certa é o desafio, não "forbidden".
+  const temFator = !!user.factors?.some((f) => f.factor_type === "totp" && f.status === "verified");
+  const provou = async () =>
+    (await supabase.auth.mfa.getAuthenticatorAssuranceLevel()).data?.currentLevel === "aal2";
+  if (temFator && !(await provou())) await desafioDeMfa();
+
   // platform_admins RLS: only platform admins read; non-admins get null → forbid.
   const { data: paRow } = await supabase
     .from("platform_admins")
@@ -61,14 +72,7 @@ export async function requirePlatformAdmin(): Promise<PlatformAdminContext> {
     redirect("/admin/forbidden");
   }
 
-  // Quem TEM fator prova nesta sessão, exigido ou não pela política — a mesma
-  // regra de `mfaEmDivida`. Os fatores vêm do `getUser()` acima, já validado no
-  // servidor: nenhuma leitura a mais.
-  const temFator = !!user.factors?.some((f) => f.factor_type === "totp" && f.status === "verified");
-  if (paRow.mfa_required || temFator) {
-    const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (aalData?.currentLevel !== "aal2") await desafioDeMfa();
-  }
+  if (paRow.mfa_required && !(await provou())) await desafioDeMfa();
 
   return {
     user,
@@ -92,8 +96,9 @@ export async function requirePlatformAdmin(): Promise<PlatformAdminContext> {
  * server action, como `{ ok: false, error: "mfa_required" }`.
  */
 async function desafioDeMfa(): Promise<never> {
-  const caminho = (await headers()).get("x-pathname");
-  const destino = /^\/admin(\/|$)/.test(caminho ?? "") ? safeNext(caminho, "/admin") : "/admin";
+  const pedido = await headers();
+  const caminho = `${pedido.get("x-pathname") ?? ""}${pedido.get("x-search") ?? ""}`;
+  const destino = /^\/admin(\/|\?|$)/.test(caminho) ? safeNext(caminho, "/admin") : "/admin";
   try {
     redirect(`/login/mfa?next=${encodeURIComponent(destino)}`);
   } catch (redirecionamento) {

@@ -1,5 +1,11 @@
 import type pg from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
+/** The clock that wrote `next_attempt_at`: the container can be some milliseconds ahead of the test process,
+ * and the worker would then take a request made a moment ago for one of the future. Rounded up to what a Date holds. */
+export async function databaseNow(pool: pg.Pool): Promise<Date> {
+  const { rows } = await pool.query("select date_trunc('milliseconds', clock_timestamp()) + interval '1 millisecond' as now");
+  return rows[0].now as Date;
+}
 /** Ponte PostgREST→SQL apenas do harness efêmero. As regras, RPCs e tabelas são reais.
  * Não implementa HTTP Supabase/RLS de sessão; ACL humana é provada por SET ROLE. */
 export function routingPgSupabase(pool: pg.Pool) {
@@ -52,12 +58,38 @@ export function routingPgSupabase(pool: pg.Pool) {
       this.conditions.push([k, "in", v]);
       return this;
     }
+    like(k: string, v: unknown) {
+      this.conditions.push([k, "like", v]);
+      return this;
+    }
     limit(n: number) {
       this.limitN = n;
       return this;
     }
     lte(k: string, v: unknown) { this.conditions.push([k, "<=", v]); return this; }
+    lt(k: string, v: unknown) { this.conditions.push([k, "<", v]); return this; }
+    gte(k: string, v: unknown) { this.conditions.push([k, ">=", v]); return this; }
+    gt(k: string, v: unknown) { this.conditions.push([k, ">", v]); return this; }
+    not(k: string, op: string, v: unknown) {
+      // `not(coluna, "in", [...])` é o `coluna not in (...)` do PostgREST — o
+      // filtro de `type not in ('reaction','system')` da régua de resposta. O
+      // PostgREST aceita a lista nos dois formatos: array de JS ou o literal
+      // `(a,b)` (o mesmo que o Supabase monta para o `in`).
+      if (op === "in") {
+        const lista = Array.isArray(v)
+          ? v
+          : String(v).replace(/^\(/, "").replace(/\)$/, "").split(",").map((x) => x.trim()).filter(Boolean);
+        this.conditions.push([k, "not_in", lista]); return this;
+      }
+      if (op !== "is" || v !== null) throw new Error(`unsupported not: ${op}`);
+      this.conditions.push([k, "is_not_null", null]); return this;
+    }
     or(expression: string) {
+      // O acervo importado (`metadata->>historico_importado.is.null,….neq.true`):
+      // `(campo is null or campo <> 'true')` — NULL não casa com `<>`, e é por
+      // isso que `neq` sozinho não serve.
+      const acervo = /^([a-z_]+->>[a-z_]+)\.is\.null,\1\.neq\.(.+)$/.exec(expression);
+      if (acervo) { this.conditions.push([acervo[1]!, "null_or_neq", acervo[2]!]); return this; }
       const match = /^next_attempt_at.is.null,next_attempt_at.lte.(.+)$/.exec(expression);
       if (!match) throw new Error("unsupported routing OR");
       this.conditions.push(["next_attempt_at", "null_or_lte", match[1]]); return this;
@@ -91,6 +123,9 @@ export function routingPgSupabase(pool: pg.Pool) {
         const field = (s: string) => {
           const match = /^([a-z_]+)->>([a-z_]+)$/.exec(s);
           if (match) return `${identifier(match[1]!)}->>'${match[2]}'`;
+          // Caminho jsonb (`settings->routing->unanswered_return_minutes`), do cron rodizio-devolucao.
+          const caminho = /^([a-z_]+)((?:->[a-z_]+)+)$/.exec(s);
+          if (caminho) return `${identifier(caminho[1]!)}${caminho[2]!.split("->").slice(1).map((c) => `->'${c}'`).join("")}`;
           // Filtro no recurso embutido `conversations!inner(...)` (histórico do rodízio em
           // eligibles.ts): o inner join do PostgREST vira subconsulta pela FK conversation_id.
           const embutido = /^conversations\.([a-z_]+)$/.exec(s);
@@ -102,11 +137,19 @@ export function routingPgSupabase(pool: pg.Pool) {
           ? " where " +
             this.conditions
               .map(([k, op, v]) =>
-                op === "null_or_lte" ? `(${field(k)} is null or ${field(k)}<=${param(v)})` : op === "is"
+                op === "null_or_lte" ? `(${field(k)} is null or ${field(k)}<=${param(v)})` : op === "null_or_neq"
+                  ? `(${field(k)} is null or ${field(k)}<>${param(v)})`
+                  : op === "is_not_null"
+                  ? `${field(k)} is not null`
+                  : op === "is"
                   ? `${field(k)} is null`
                   : op === "in"
                     ? `${field(k)}=any(${param(v)})`
-                    : `${field(k)}${op}${param(v)}`,
+                    : op === "not_in"
+                      ? `${field(k)}<>all(${param(v)})`
+                      : op === "like"
+                        ? `${field(k)} like ${param(v)}`
+                        : `${field(k)}${op}${param(v)}`,
               )
               .join(" and ")
           : "";

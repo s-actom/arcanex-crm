@@ -32,7 +32,7 @@ migrar os dados.
 ## 1. Clonar e configurar
 
 ```bash
-git clone https://github.com/s-actom/arcanex-crm.git && cd Arcanex CRM
+git clone https://github.com/s-actom/arcanex-crm.git && cd arcanex-crm
 cp .env.selfhost.example .env   # o template de produção (o .env.example é o de dev)
 ```
 
@@ -171,7 +171,7 @@ docker compose -f docker-compose.prod.yml up -d
 
 > A imagem do app vem pronta do GHCR (`APP_IMAGE` no .env). Para buildar
 > localmente (fork/sem registry): adicione `-f docker-compose.build.yml` e
-> rode `... build` antes do `up` (precisa de ≥4 GB RAM; ~15-25 min).
+> rode `... build` antes do `up` (precisa de ≥8 GB de RAM e swap somados; ~15-25 min).
 
 Sobe: `caddy` (HTTPS automático via Let's Encrypt) → `app` (CRM) → `worker`
 (agente 24/7) → `waha` (WhatsApp) → `redis`/`srh` → `scheduler` (crons).
@@ -289,6 +289,12 @@ script.
 `bash selfhost-kit/marca-emails.sh --render-em <dir>` continua existindo
 para **inspecionar** o HTML antes, ou para quem prefere servir os moldes por
 conta própria — num caminho HTTP seu, nunca como caminho de arquivo.
+
+**Conta nova entrou sem empresa** (menu lateral vazio, Configurações só com o
+título)? Abra `https://SEU_DOMINIO/get-started`: ali a pessoa informa o nome da
+empresa e segue para o onboarding. A causa costuma ser o template de e-mail: a
+empresa nasce em `/auth/confirm`, e com o template padrão do Supabase o link não
+passa por lá (volte ao passo 3 acima).
 
 ## 4. Conectar o WhatsApp
 

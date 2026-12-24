@@ -1,4 +1,6 @@
-import { precoParaCentavos, type Produto } from "@/lib/schemas/produtos";
+import type { Idioma } from "@/lib/i18n/idiomas";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
+import type { Produto } from "@/lib/schemas/produtos";
 
 /**
  * EDITAR O PRODUTO PELA TELA — o texto de quem digita vira o corpo do PATCH.
@@ -17,7 +19,7 @@ import { precoParaCentavos, type Produto } from "@/lib/schemas/produtos";
  *     regravaria `updated_at` e geraria auditoria de mutação que não houve.
  *     Por isso o corpo é um DIFF contra a linha que está na tela — e a única
  *     coisa que não dá pra comparar é o preço em texto, que passa pela mesma
- *     régua fechada de sempre (`precoParaCentavos`).
+ *     régua fechada de sempre (`lerCampoDeMoeda`).
  *
  *  2. **`origem` manda.** Vocabulário de `origem` é ABERTO (sem CHECK no
  *     banco): "manual" e "planilha" são escritos por quem opera este CRM,
@@ -79,7 +81,7 @@ export function rascunhoDaEdicao(produto: Produto): RascunhoDaEdicao {
     categoria: produto.categoria ?? "",
     capacidade: produto.capacidade ?? "",
     preco: centavosParaTexto(produto.preco_cents),
-    custo: centavosParaTexto(produto.custo_cents),
+    custo: centavosParaTexto(produto.custo_cents ?? null),
     quantidade: String(produto.quantidade),
     controla_estoque: produto.controla_estoque,
   };
@@ -94,6 +96,16 @@ export interface ResultadoDaEdicao {
 
 type Tradutor = (texto: string) => string;
 
+/** Both forms write whole units to a PostgreSQL integer. Only an explicit zero clears stock. */
+export function quantidadeDoFormulario(texto: string, t: Tradutor): number | { erro: string } {
+  const valor = texto.trim();
+  const quantidade = Number(valor);
+  if (!/^\d+$/.test(valor) || quantidade > 2_147_483_647) {
+    return { erro: t('quantidade inválida ("{valor}") — use um inteiro de 0 a 2147483647').replace("{valor}", () => valor) };
+  }
+  return quantidade;
+}
+
 /**
  * O diff do formulário contra a linha. Só campos DIFERENTES entram — é o que
  * faz "sem mudança" virar `{}` (e a tela avisar) em vez de um PATCH que
@@ -103,12 +115,13 @@ export function corpoDaEdicao(
   rascunho: RascunhoDaEdicao,
   produto: Produto,
   t: Tradutor,
+  idioma?: Idioma,
 ): ResultadoDaEdicao {
   // Preço e custo falham FECHADO, como na criação: texto que não dá pra ler é
   // erro com motivo, não um número chutado.
-  const preco = precoParaCentavos(rascunho.preco);
+  const preco = lerCampoDeMoeda(rascunho.preco, produto.moeda, idioma);
   if (preco === null) return { corpo: {}, erro: t("Preço inválido. Escreva assim: 5.499,00") };
-  const custo = rascunho.custo.trim() === "" ? null : precoParaCentavos(rascunho.custo);
+  const custo = rascunho.custo.trim() === "" ? null : lerCampoDeMoeda(rascunho.custo, produto.moeda, idioma);
   if (rascunho.custo.trim() !== "" && custo === null) {
     return { corpo: {}, erro: t("Custo inválido.") };
   }
@@ -121,7 +134,10 @@ export function corpoDaEdicao(
   const marca = rascunho.marca.trim();
   const categoria = rascunho.categoria.trim();
   const capacidade = rascunho.capacidade.trim();
-  const quantidade = Math.max(0, Math.trunc(Number(rascunho.quantidade.replace(",", ".")) || 0));
+  const quantidade = rascunho.controla_estoque
+    ? quantidadeDoFormulario(rascunho.quantidade, t)
+    : produto.quantidade;
+  if (typeof quantidade !== "number") return { corpo: {}, erro: quantidade.erro };
 
   const corpo: Record<string, unknown> = {};
   if (codigo !== produto.codigo) corpo.codigo = codigo;
@@ -131,7 +147,7 @@ export function corpoDaEdicao(
   if (categoria !== (produto.categoria ?? "")) corpo.categoria = categoria;
   if (capacidade !== (produto.capacidade ?? "")) corpo.capacidade = capacidade;
   if (preco !== produto.preco_cents) corpo.preco_cents = preco;
-  if (custo !== produto.custo_cents) corpo.custo_cents = custo;
+  if (custo !== (produto.custo_cents ?? null)) corpo.custo_cents = custo;
   if (rascunho.controla_estoque !== produto.controla_estoque) {
     corpo.controla_estoque = rascunho.controla_estoque;
   }

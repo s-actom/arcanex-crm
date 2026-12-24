@@ -153,6 +153,7 @@ export async function transfereParaOFunil(
   await encerraDemanda(admin, handlerCtx, {
     leadId: origem.id,
     desfecho: "lost",
+    transferenciaDeFunil: true,
     motivo: motivoDaPerdaDaOrigem(null),
     razaoNaTimeline,
     payloadNaTimeline: { to_pipeline_id: pipelineId, to_lead_id: clone.id },

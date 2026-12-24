@@ -20,6 +20,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { sendStatusImage } = vi.hoisted(() => ({ sendStatusImage: vi.fn() }));
 
+vi.mock("@/lib/supabase/admin", async () => {
+  const { bancoDoServico } = await import("@/tests/helpers/banco-falso-do-status");
+  return { createAdminClient: () => bancoDoServico() };
+});
+
 vi.mock("@/lib/waha/client", () => ({
   getWahaClient: () => ({ sendStatusImage }),
 }));
@@ -49,6 +54,7 @@ const SESSAO: Linha = {
 const entrada = (over: Partial<Parameters<typeof publicarStatusDoWhatsapp>[0]> = {}) => ({
   canalId: CANAL,
   organizationId: ORG,
+  autor: "tok-1",
   imagem: { mime: "image/jpeg" as const, base64: IMG },
   contatos: ["+55 (15) 99999-9999"],
   ...over,

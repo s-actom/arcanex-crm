@@ -55,7 +55,8 @@ import { extrairEEstamparAtribuicaoGoogle } from "@/lib/plataformas-de-anuncio/g
 import { casarClickRef } from "@/lib/plataformas-de-anuncio/meta/captura-de-clique";
 import { casarOrigemPorHorario } from "@/lib/leads/origem-por-horario";
 import type { createAdminClient } from "@/lib/supabase/admin";
-import { ehPedidoDeOptOut } from "@/lib/opt-out/deteccao";
+import { ehOptOutProvavel, ehPedidoDeOptOut } from "@/lib/opt-out/deteccao";
+import { abrirDuvidaDeSaida } from "@/lib/opt-out/revisao";
 import { classificarSemInteresse } from "@/lib/opt-out/sem-interesse";
 import { registrarSemInteresse } from "@/lib/lgpd/registrar-sem-interesse";
 import { campanhaDeProspeccaoDaConversa } from "@/lib/lgpd/sem-interesse";
@@ -181,6 +182,7 @@ export async function aplicarEfeitosPosEntrada(
   }
 
   await aplicarOptOut(admin, entrada);
+  await aplicarDuvidaDeSaida(admin, entrada);
   // "Não tenho interesse" na conversa de PROSPECÇÃO vira recusa de marketing (D3).
   // Depois do PARAR (que, quando casa, já cobre tudo) e ANTES do lead: o passo 2
   // recusa recriar o card da prospecção que este passo acabou de encerrar.
@@ -487,7 +489,8 @@ export async function aplicarEfeitosDaRecuperacao(
     }
 
     if (!entrada.optOutJaTratado) {
-      await passoDaRecuperacao("opt-out", () => aplicarOptOut(admin, entrada), entrada);
+      await passoDaRecuperacao("opt-out-doubt", () => aplicarDuvidaDeSaida(admin, entrada), entrada);
+  await passoDaRecuperacao("opt-out", () => aplicarOptOut(admin, entrada), entrada);
     }
     await passoDaRecuperacao(
       "sem-interesse",
@@ -889,6 +892,23 @@ async function aplicarSemInteresseDaProspeccao(admin: Admin, entrada: EntradaDeM
       organization_id: entrada.organizationId,
       conversation_id: entrada.conversationId,
       detail: err instanceof Error ? err.message.slice(0, 160) : "desconhecido",
+    });
+  }
+}
+
+/**
+ * An exit signal that is not unequivocal: automated sends to the contact are held and a
+ * person decides. NEVER throws: the message is already stored.
+ */
+async function aplicarDuvidaDeSaida(admin: Admin, entrada: EntradaDeMensagem): Promise<void> {
+  if (ehPedidoDeOptOut(entrada.texto) || !ehOptOutProvavel(entrada.texto)) return;
+  try {
+    await abrirDuvidaDeSaida(admin as unknown as SupabaseClient, entrada);
+  } catch (err) {
+    logger.error("pos-entrada: possible opt-out NOT recorded — automated sends are not held", {
+      organization_id: entrada.organizationId,
+      conversation_id: entrada.conversationId,
+      detail: err instanceof Error ? err.message.slice(0, 160) : "unknown",
     });
   }
 }
@@ -1424,11 +1444,13 @@ async function guardarOrigemDaPagina(
     }
 
     // `cliqueEm` é a hora do clique gravado pelo link (só no caminho do ref):
-    // é ela, e não a hora desta mensagem, que entra no `fbc`.
+    // é ela, e não a hora desta mensagem, que entra no `fbc` quando o clique
+    // não trouxe o cookie `_fbc` do Pixel (#5391).
     const origem = {
       utm,
       capturadaEm: new Date().toISOString(),
       cliqueEm: casado?.criadoEm ?? null,
+      ...(casado?.cookiesDoPixel ? { cookiesDoPixel: casado.cookiesDoPixel } : {}),
     };
 
     const gravou = await estamparOrigemDaPagina(admin, entrada.organizationId, entrada.contactId, origem);

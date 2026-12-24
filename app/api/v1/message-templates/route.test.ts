@@ -37,6 +37,7 @@ vi.mock("@/lib/auth/require-role", () => ({ requireRole: h.guard }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: h.apoio }));
 vi.mock("@/lib/audit", () => ({ audit: h.audit }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: h.from }) }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from: h.from }) }));
 
 import { POST } from "@/app/api/v1/message-templates/route";
 
@@ -178,6 +179,16 @@ describe("POST /api/v1/message-templates — idempotência", () => {
     expect((await conflito.json()).error.code).toBe("idempotency_conflict");
     expect(db.templates).toHaveLength(1);
     expect(db.recibos).toHaveLength(1);
+  });
+
+  it("a colleague's key with the same body gets 409, never the stored response", async () => {
+    const db = banco();
+    await POST(req(CORPO, CHAVE));
+    h.guard.mockResolvedValue({ ok: true, user: { id: "someone-else", idioma: "pt" }, org: { orgId: ORG, role: "agent" } });
+    const outro = await POST(req(CORPO, CHAVE));
+    expect(outro.status).toBe(409);
+    expect((await outro.json()).data).toBeUndefined();
+    expect(db.templates).toHaveLength(1);
   });
 
   it("(3) sem a chave: comportamento de antes — cria e não grava recibo", async () => {

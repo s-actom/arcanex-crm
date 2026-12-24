@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import { esquecerRetrato, recursoTemTrabalho } from "@/lib/cron/piso-ocioso";
+import { logger } from "@/lib/logger";
 
 import { enrollFollowupFlow } from "./enroll";
 import { flowGraphSchema } from "./graph-schema";
@@ -23,7 +24,7 @@ const GRAPH = flowGraphSchema.parse({
 
 type Row = Record<string, unknown>;
 
-function fakeDb(pointer: Row) {
+function fakeDb(pointer: Row, agendaEsperada?: string) {
   const tables: Record<string, Row[]> = {
     followup_flow_pointers: [pointer],
     contacts: [{ id: CONTACT, organization_id: ORG }],
@@ -45,7 +46,10 @@ function fakeDb(pointer: Row) {
         insert(obj: Row) {
           mode = "insert";
           payload = obj;
-          expect(obj).not.toHaveProperty("next_eval_at");
+          // #5349: sem `nextEvalAt` (inscrição individual) a coluna fica de fora
+          // e o default now() do banco decide; o lote manda o instante agendado.
+          if (agendaEsperada) expect(obj.next_eval_at).toBe(agendaEsperada);
+          else expect(obj).not.toHaveProperty("next_eval_at");
           return b;
         },
         eq(col: string, val: unknown) {
@@ -200,6 +204,42 @@ describe("enrollFollowupFlow", () => {
     if (!result.ok) expect(result.message).toMatch(/conecte um número/i);
   });
 
+  it("leitura do fluxo que não responde: a mensagem diz o que fazer, e a causa fica no log com o request_id", async () => {
+    const detalhe = "detalhe-sentinela do teste 8a1c, linha 3";
+    const noLog = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const leitura = {
+      select: () => leitura,
+      eq: () => leitura,
+      maybeSingle: async () => ({ data: null, error: { message: detalhe, code: "57014" } }),
+    };
+
+    const result = await enrollFollowupFlow({ from: () => leitura } as never, {
+      organizationId: ORG,
+      pointerId: POINTER,
+      contactId: CONTACT,
+      actorUserId: null,
+      requestId: "req-inscricao",
+    });
+
+    expect(result).toMatchObject({ ok: false, code: "internal_error", status: 500 });
+    if (!result.ok) {
+      expect(result.message).toContain("Tente de novo");
+      expect(result.message).toContain("req-inscricao");
+      expect(result.message).not.toContain(detalhe);
+    }
+    expect(noLog).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        onde: "followup_flow_pointers",
+        organization_id: ORG,
+        request_id: "req-inscricao",
+        error: detalhe,
+        code: "57014",
+      }),
+    );
+    noLog.mockRestore();
+  });
+
   it("#3923 — OUTRO erro do banco continua propagando (a régua é da mensagem, não do P0002)", async () => {
     // `P0002` é o `no_data_found` genérico do Postgres: se a correção olhasse
     // só o código, qualquer "não achei a linha" viraria "conecte um número".
@@ -226,5 +266,40 @@ describe("enrollFollowupFlow", () => {
         requestId: "r-3923",
       }),
     ).rejects.toMatchObject({ message: "parcela_nao_encontrada" });
+  });
+
+  it("#5349 — individual continua imediata; só o lote manda next_eval_at agendado", async () => {
+    // A inscrição individual não pode mudar: quem está com o cliente na tela
+    // espera o fluxo começar agora. O agendamento é exclusivo do lote.
+    const imediata = fakeDb({
+      id: POINTER,
+      organization_id: ORG,
+      status: "active",
+      active_version_id: VERSION,
+    });
+    const semAgenda = await enrollFollowupFlow(imediata as never, {
+      organizationId: ORG,
+      pointerId: POINTER,
+      contactId: CONTACT,
+      actorUserId: null,
+      requestId: "r-individual",
+    });
+    expect(semAgenda.ok).toBe(true);
+
+    const inicio = new Date("2026-03-11T13:00:00.000Z");
+    const agendada = fakeDb(
+      { id: POINTER, organization_id: ORG, status: "active", active_version_id: VERSION },
+      inicio.toISOString(),
+    );
+    const comAgenda = await enrollFollowupFlow(agendada as never, {
+      organizationId: ORG,
+      pointerId: POINTER,
+      contactId: CONTACT,
+      actorUserId: null,
+      requestId: "r-lote",
+      nextEvalAt: inicio,
+    });
+    expect(comAgenda.ok).toBe(true);
+    if (comAgenda.ok) expect(comAgenda.enrollment.next_eval_at).toBe(inicio.toISOString());
   });
 });

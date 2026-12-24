@@ -21,6 +21,8 @@ import {
   transbordoDaPagina,
   type Creds,
 } from "./qa-l12-comum";
+// Static on purpose: Playwright cannot resolve this graph through a dynamic import.
+import { seedPlatformPlaybook } from "../../lib/agent-engine/agent/playbook-seed";
 
 const SUFIXO = `${Date.now()}`.slice(-7);
 const NOME_DO_FUNIL = `QA L12 ${SUFIXO}`;
@@ -659,7 +661,6 @@ test("próxima ação genérica preserva a proposta anterior e null limpa pelo t
   const { credenciaisSupabaseDeTeste } = await import("../../scripts/lib/env-de-teste");
   const { loginComoAdmin, lerCreds } = await import("./helpers/login-admin");
   const { applyLeadStateUpdate } = await import("../../lib/agent-engine/agent/lead-state");
-  const { seedPlatformPlaybook } = await import("../../lib/agent-engine/agent/playbook-seed");
   const { iniciarFilhoDoTurno } = await import("./helpers/filho-do-turno-local");
   const filhos: ReturnType<typeof iniciarFilhoDoTurno>[] = [];
   const fimDosTurnos = Date.now() + 120_000;

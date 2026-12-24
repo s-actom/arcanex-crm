@@ -20,6 +20,8 @@ export interface CreateTenantPayload {
   plano_id?: string;
   owner_email: string;
   owner_interface_settings?: InterfaceSettings;
+  /** The browser's IANA zone: a hint for the region of the new company. */
+  browser_timezone?: string;
   /** Só com o módulo `agencias` ligado (doc 321). */
   agencia?: ConfiguracaoAgencia;
 }

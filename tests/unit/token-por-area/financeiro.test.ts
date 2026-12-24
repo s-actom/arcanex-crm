@@ -25,6 +25,7 @@ import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { audit } from "@/lib/audit";
 import { isPublicPath } from "@/lib/auth/public-paths";
 import { requireRole } from "@/lib/auth/require-role";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -35,6 +36,16 @@ import {
   criarClienteAdminFalso,
   rpcsForaDaOrganizacao,
 } from "../helpers/cliente-admin-falso";
+
+
+// #5178 — a rota pergunta pela EMPRESA (instalação E empresa) antes de tocar na
+// tabela do módulo. O gate tem teste próprio, com banco de verdade:
+// `tests/unit/modulos-por-empresa-5178.test.ts`. Aqui ele responde "pode", para o
+// caso sob teste continuar sendo o que o nome do arquivo diz.
+vi.mock("@/lib/organizacao/capacidades", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/organizacao/capacidades")>()),
+  moduloDaEmpresaLigado: vi.fn(async () => true),
+}));
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => {
@@ -210,6 +221,7 @@ const CASOS: readonly Caso[] = [
       calendar_appointments: [
         {
           id: AGENDA_A,
+          service_block: false,
           organization_id: ORG_A,
           title: "Atendimento da A",
           starts_at: "2001-06-01T10:00:00.000Z",
@@ -219,6 +231,7 @@ const CASOS: readonly Caso[] = [
         },
         {
           id: AGENDA_B,
+          service_block: false,
           organization_id: ORG_B,
           title: "Atendimento da B",
           starts_at: "2001-06-01T11:00:00.000Z",
@@ -615,6 +628,8 @@ describe("financeiro e honorários aceitam token", () => {
       expect(res.headers.get("Retry-After")).toBeTruthy();
       expect(falso.cadeias.filter((ch) => !SEM_ORGANIZACAO.includes(ch.tabela))).toEqual([]);
       expect(falso.rpcs).toEqual([]);
+      // The module gate reads the organization row: over the limit, not even that is read.
+      expect(moduloDaEmpresaLigado).not.toHaveBeenCalled();
       const recurso = c.recursoDoTeto ?? c.recurso;
       expect(vi.mocked(checkRateLimit).mock.calls[0]?.[0]).toBe(`${recurso}:tok:${TOKEN_A}`);
       expect(vi.mocked(checkRateLimit).mock.calls[1]?.[0]).toBe(`${recurso}:org:${ORG_A}`);

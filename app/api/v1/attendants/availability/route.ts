@@ -29,6 +29,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { callerOf, isRestricted } from "@/lib/contacts/session-sees";
 import { estaPresente } from "@/lib/atendimento/presenca";
 import { isServiceRoleConfigured } from "@/lib/audit";
 import { carregarRosterDeAtendimento } from "@/lib/escalacao/atendentes";
@@ -58,16 +59,26 @@ async function setoresPorAtendente(
   client: Pick<SupabaseClient, "from">,
   organizationId: string,
 ): Promise<Map<string, string[]>> {
-  const { data, error } = await client
-    .from("attendant_sector_members")
-    .select("user_id, sector_id")
-    .eq("organization_id", organizationId);
-  if (error) throw new Error(error.message);
   const porUsuario = new Map<string, string[]>();
-  for (const m of (data ?? []) as Array<{ user_id: string; sector_id: string }>) {
-    const lista = porUsuario.get(m.user_id) ?? [];
-    lista.push(m.sector_id);
-    porUsuario.set(m.user_id, lista);
+  for (let inicio = 0; ; ) {
+    const { data, error } = await client
+      .from("attendant_sector_members")
+      .select("user_id, sector_id")
+      .eq("organization_id", organizationId)
+      .order("user_id", { ascending: true })
+      .order("sector_id", { ascending: true })
+      .range(inicio, inicio + 999);
+    if (error) throw new Error(error.message);
+    const fatia = (data ?? []) as Array<{ user_id: string; sector_id: string }>;
+    for (const m of fatia) {
+      const lista = porUsuario.get(m.user_id) ?? [];
+      lista.push(m.sector_id);
+      porUsuario.set(m.user_id, lista);
+    }
+    // Para na fatia VAZIA, e avança pelo que veio: com `max_rows` abaixo de mil,
+    // uma fatia curta ainda não é o fim da lista.
+    if (fatia.length === 0) break;
+    inicio += fatia.length;
   }
   return porUsuario;
 }
@@ -92,17 +103,27 @@ export async function GET(req: NextRequest): Promise<Response> {
   // própria da tabela), sem roster completo nem nomes.
   if (!isServiceRoleConfigured()) {
     const supabase = authz.supabase;
-    const { data, error } = await supabase
-      .from("attendant_availability")
-      .select(SELECT_COLS)
-      .eq("organization_id", orgId);
-    if (error) return fail("internal_error", error.message, 500, { requestId });
-    const rows = (data ?? []) as AvailabilityRow[];
+    const rows: AvailabilityRow[] = [];
+    for (let inicio = 0; ; ) {
+      const { data, error } = await supabase
+        .from("attendant_availability")
+        .select(SELECT_COLS)
+        .eq("organization_id", orgId)
+        .order("user_id", { ascending: true })
+        .range(inicio, inicio + 999);
+      if (error) return fail("internal_error", error.message, 500, { requestId });
+      const fatia = (data ?? []) as AvailabilityRow[];
+      rows.push(...fatia);
+      if (fatia.length === 0) break;
+      inicio += fatia.length;
+    }
     let setores: Map<string, string[]>;
     try {
       setores = await setoresPorAtendente(supabase, orgId);
     } catch (err) {
-      return fail("internal_error", err instanceof Error ? err.message : "setores", 500, { requestId });
+      return fail("internal_error", err instanceof Error ? err.message : "setores", 500, {
+        requestId,
+      });
     }
     return ok(
       rows.map((r) => ({
@@ -132,11 +153,13 @@ export async function GET(req: NextRequest): Promise<Response> {
   // O roster + a carga vivem em lib/escalacao/atendentes.ts porque a capacidade
   // do agente ("quem pode assumir agora?") lê exatamente a mesma coisa. Enquanto
   // a regra morou aqui dentro, o agente escalava para uma fila cega.
+  const restrito = await isRestricted(callerOf(authz));
+  const eu = authz.actor.type === "user" ? authz.actor.id : null;
   let roster;
   let setores: Map<string, string[]>;
   try {
     [roster, setores] = await Promise.all([
-      carregarRosterDeAtendimento(admin, orgId, agora),
+      carregarRosterDeAtendimento(admin, orgId, agora, restrito ? authz.supabase : admin),
       setoresPorAtendente(admin, orgId),
     ]);
   } catch (err) {
@@ -173,7 +196,8 @@ export async function GET(req: NextRequest): Promise<Response> {
     online_any_time: m.onlineAQualquerHora,
     schedule: m.agenda,
     updated_at: m.atualizadoEm,
-    current_load: m.cargaAtual,
+    // A restricted seller cannot count a colleague's conversations: unknown, not zero.
+    current_load: restrito && m.userId !== eu ? null : m.cargaAtual,
     sector_ids: setores.get(m.userId) ?? [],
     sector_id: (setores.get(m.userId) ?? [])[0] ?? null,
     // Presença: "tem sinal recente" — nunca "está de plantão". Os dois campos

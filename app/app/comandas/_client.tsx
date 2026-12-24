@@ -16,9 +16,13 @@ import { useState } from "react";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
+import { Paginacao } from "@/components/ui/paginacao";
+import { LeituraDoValor } from "@/components/feedback/LeituraDoValor";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { apiClient } from "@/lib/api/client";
-import { formatCents, parseReaisToCents } from "@/lib/money";
+import { formatCents } from "@/lib/money";
 
 import { AtendimentosSemComanda, type Pendente } from "./_pendentes";
 
@@ -68,13 +72,25 @@ export function Comandas({
   moedaDaOrg: string;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const qc = useQueryClient();
   const [abertaId, setAbertaId] = useState<string | null>(null);
 
+  const [pagina, setPagina] = useState(1);
+  const [tamanho, setTamanho] = useState(20);
+  // A chave começa por "comandas": o `recarregar` das mutações já a alcança.
   const lista = useQuery({
-    queryKey: ["comandas"],
-    queryFn: async () => (await apiClient.get<{ data: Comanda[] }>("/api/v1/financeiro/comandas")).data,
+    queryKey: ["comandas", "lista", pagina, tamanho],
+    queryFn: async () =>
+      await apiClient.get<{ data: Comanda[]; meta?: { total: number; total_pages: number } }>(
+        `/api/v1/financeiro/comandas?page=${pagina}&per_page=${tamanho}`,
+      ),
+    placeholderData: (anterior) => anterior,
   });
+  const comandasDaPagina = lista.data?.data;
+  const metaDaLista = lista.data?.meta;
+  // Apagou/finalizou a última da página final: a página some, volta à última que existe.
+  if (metaDaLista && pagina > metaDaLista.total_pages) setPagina(metaDaLista.total_pages);
 
   const detalhe = useQuery({
     queryKey: ["comandas", abertaId],
@@ -96,11 +112,8 @@ export function Comandas({
   });
 
   const recarregar = () => {
+    // The prefix includes the pending list. Invalidating it again restarts its request.
     void qc.invalidateQueries({ queryKey: ["comandas"] });
-    // A lista de pendentes encolhe a cada comanda aberta a partir de um
-    // agendamento. Sem invalidar, o atendimento recém-faturado continuaria
-    // oferecido para faturar de novo.
-    void qc.invalidateQueries({ queryKey: ["comandas", "pendentes"] });
     // A finalização dá o ponto de fidelidade. Sem invalidar, o saldo ao lado do
     // número da comanda continuaria mostrando o de antes da venda.
     void qc.invalidateQueries({ queryKey: ["fidelidade"] });
@@ -191,7 +204,7 @@ export function Comandas({
         ) : null}
 
         <ul className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" data-testid="lista-de-comandas">
-          {(lista.data ?? []).map((c) => (
+          {(comandasDaPagina ?? []).map((c) => (
             <li key={c.id}>
               <button
                 type="button"
@@ -205,30 +218,52 @@ export function Comandas({
                   <span className="font-medium">#{c.number}</span>{" "}
                   <span className="text-xs text-text-muted">{t(ROTULO_DO_STATUS[c.status])}</span>
                 </span>
-                <span className="tabular-nums">{formatCents(c.total_cents, c.currency)}</span>
+                <span className="tabular-nums">{formatCents(c.total_cents, c.currency, idioma)}</span>
               </button>
             </li>
           ))}
-          {lista.data?.length === 0 ? (
+          {comandasDaPagina?.length === 0 ? (
             <li className="p-2 text-sm text-text-muted">{t("Nenhuma comanda ainda.")}</li>
           ) : null}
         </ul>
+        {metaDaLista && metaDaLista.total > 0 ? (
+          <Paginacao
+            pagina={pagina}
+            totalDePaginas={metaDaLista.total_pages}
+            total={metaDaLista.total}
+            tamanho={tamanho}
+            onPagina={setPagina}
+            onTamanho={(n) => {
+              setTamanho(n);
+              setPagina(1);
+            }}
+            carregando={lista.isFetching}
+            compacto
+          />
+        ) : null}
 
         <AtendimentosSemComanda
           pendentes={pendentes.data ?? []}
           formas={formas.data ?? []}
           moeda={moedaDaOrg}
           podeLancar={podeLancar}
-          pendenteDeEnvio={faturarLote.isPending}
+          pendenteDeEnvio={faturarLote.isPending || pendentes.isFetching}
           onFaturar={(corpo) => faturarLote.mutate(corpo)}
         />
       </section>
 
       <section className="min-h-0 overflow-y-auto rounded-md border border-border p-3">
-        {!comanda ? (
+        {detalhe.isError ? (
+          <div className="space-y-2">
+            <p role="alert" className="text-sm">{t("Não consegui carregar os dados agora.")}</p>
+            <Button variant="outline" onClick={() => void detalhe.refetch()} disabled={detalhe.isFetching}>
+              {t("Tentar novamente")}
+            </Button>
+          </div>
+        ) : !comanda ? (
           <p className="text-sm text-text-muted">{t("Escolha uma comanda à esquerda.")}</p>
         ) : (
-          <div className="flex flex-col gap-4">
+          <div key={comanda.id} className="flex flex-col gap-4">
             <header className="flex items-baseline justify-between">
               <h2 className="text-lg font-semibold">
                 {t("Comanda")} #{comanda.number}
@@ -258,7 +293,7 @@ export function Comandas({
                       ) : null}
                     </td>
                     <td className="py-1 text-right tabular-nums">
-                      {formatCents(i.total_cents, moeda)}
+                      {formatCents(i.total_cents, moeda, idioma)}
                     </td>
                     <td className="w-8 text-right">
                       {comanda.status === "open" && podeLancar ? (
@@ -279,7 +314,7 @@ export function Comandas({
                 <tr>
                   <td className="pt-2 font-medium">{t("Total")}</td>
                   <td className="pt-2 text-right font-medium tabular-nums" data-testid="total-da-comanda">
-                    {formatCents(comanda.total_cents, moeda)}
+                    {formatCents(comanda.total_cents, moeda, idioma)}
                   </td>
                   <td />
                 </tr>
@@ -332,15 +367,16 @@ function FormularioDeItem({
   pendente: boolean;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const [descricao, setDescricao] = useState("");
-  const [preco, setPreco] = useState("");
+  const [preco, setPreco] = useState({ valor: "", manual: false });
   const [tipoId, setTipoId] = useState("");
 
-  // O preço é digitado na moeda da comanda e convertido AQUI. `parseReaisToCents`
-  // lê o separador pela régua dessa moeda (#3367) e devolve null no que não é
+  // O preço é digitado na moeda da comanda e convertido AQUI. `lerCampoDeMoeda`
+  // lê o separador pela língua de quem digita e por essa moeda (#3367) e devolve null no que não é
   // dinheiro, e o botão fica desabilitado — em vez de mandar `NaN` para uma rota
   // que lança venda.
-  const cents = parseReaisToCents(preco, moeda);
+  const cents = lerCampoDeMoeda(preco.valor, moeda, idioma);
   const podeIncluir = descricao.trim().length > 0 && cents !== null && !pendente;
 
   return (
@@ -356,7 +392,7 @@ function FormularioDeItem({
           quantity: 1,
         });
         setDescricao("");
-        setPreco("");
+        setPreco({ valor: "", manual: false });
         setTipoId("");
       }}
     >
@@ -372,11 +408,11 @@ function FormularioDeItem({
             // do serviço muda e a venda de ontem não.
             const escolhido = tipos.find((x) => x.id === e.target.value);
             if (escolhido?.name) setDescricao(escolhido.name);
-            // O preço padrão é SEMENTE, e por isso só preenche quando existe e
-            // não sobrescreve o que alguém já digitou: quem digitou um valor
-            // antes de escolher o serviço tinha um motivo.
-            if (escolhido?.default_price_cents != null && preco.trim() === "") {
-              setPreco((escolhido.default_price_cents / 100).toFixed(2));
+            // The suggested price belongs to the service. Only an amount
+            // entered by the operator should survive a change of service.
+            if (!preco.manual) {
+              const padrao = escolhido?.default_price_cents;
+              setPreco({ valor: padrao == null ? "" : (padrao / 100).toFixed(2), manual: false });
             }
           }}
           className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
@@ -403,13 +439,17 @@ function FormularioDeItem({
       <label className="flex flex-col gap-1 text-xs text-text-muted">
         {t("Valor")}
         <input
-          value={preco}
+          value={preco.valor}
           inputMode="decimal"
           placeholder="0,00"
           data-testid="item-valor"
-          onChange={(e) => setPreco(e.target.value)}
+          onChange={(e) => {
+            const valor = e.target.value;
+            setPreco({ valor, manual: valor.trim() !== "" });
+          }}
           className="w-28 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
         />
+        <LeituraDoValor texto={preco.valor} moeda={moeda} />
       </label>
 
       <Button type="submit" disabled={!podeIncluir} data-testid="incluir-item">

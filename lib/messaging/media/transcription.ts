@@ -4,7 +4,10 @@
  * modelo de chat (camada universal). Um backend mlx-whisper local implementa a
  * mesma interface para self-host em Apple Silicon (fora deste MVP).
  */
-import { custoDeAudioCents, type TokenUsage } from "@/lib/agent-engine/edge/llm/pricing";
+import { fimAnunciado, modeloEmVigor } from "@/lib/ai/modelos-com-fim";
+import { duracaoDoAudioEmSegundos } from "@/lib/messaging/media/voice-transcode";
+import { logger } from "@/lib/logger";
+import { custoDeAudioCents, custoDeAudioPorTokensCents, type TokenUsage } from "@/lib/agent-engine/edge/llm/pricing";
 
 export interface TranscriptionProvider {
   transcribe(audio: Buffer, mime: string): Promise<string>;
@@ -19,6 +22,8 @@ export interface TranscriptionProvider {
     texto: string;
     uso: TokenUsage | null;
     custoCents?: number | null;
+    /** The model actually asked for, when it differs from the configured one. */
+    modelo?: string;
   }>;
 }
 
@@ -43,6 +48,10 @@ export interface TranscriptionProvider {
  * custo informado na resposta — mesmo caso dos serviços acima.
  */
 export const ORIGENS_DA_TRANSCRICAO_POR_SERVICO = [
+  // #4713: o serviço compatível com OpenAI ESCOLHIDO pela organização. É
+  // serviço de transcrição como os outros desta lista — não é modelo de
+  // conversa —, então fica fora da conta de token do aviso de orçamento.
+  "servico_compativel_da_organizacao",
   "servico_da_instalacao",
   "padrao_openai_compativel",
   "padrao_openrouter",
@@ -87,11 +96,25 @@ export class TranscriptionTooLargeError extends Error {
 }
 
 const DEFAULT_BASE = "https://api.openai.com";
+/**
+ * The rule of the calls (`transcricaoDaChamada`): OpenAI keeps `whisper-1` until the day it is switched
+ * off, then gets the official replacement (`modeloEmVigor`). Not before: `gpt-transcribe` uses the same
+ * key and endpoint, but OpenAI's free tier does not serve it, and an update may not stop a transcription
+ * that works. A compatible service at another address keeps receiving the name it always got.
+ * Source: https://developers.openai.com/api/docs/models/gpt-transcribe (read 2026-12-23).
+ */
 const DEFAULT_MODEL = "whisper-1";
+
+const naOpenAi = (baseUrl: string | undefined) =>
+  ["", DEFAULT_BASE].includes((baseUrl ?? "").trim().replace(/\/+$/, "").replace(/\/v1$/, ""));
+
+/** Shutdown notices already written: the default has one, and a line per voice note would bury the rest. */
+const fimAvisado = new Set<string>();
 
 /**
  * O modelo que transcreve de verdade: o de `TRANSCRIPTION_MODEL` quando a
- * instalação o define, senão `whisper-1`. Uma função só para o worker (que
+ * instalação o define, senão `whisper-1`; na OpenAI, a partir do dia em que um
+ * modelo é desligado, o substituto dele. Uma função só para o worker (que
  * transcreve) e a tela de Provedores (que ANUNCIA o modelo) — duas leituras
  * separadas fariam a tela dizer `whisper-1` com outro modelo em uso.
  *
@@ -107,8 +130,10 @@ export function modeloDeTranscricaoEmVigor(doAmbiente: {
   baseUrl: string | undefined;
 }): string {
   const m = (doAmbiente.model ?? "").trim();
-  const modeloDeOutroServico = (doAmbiente.baseUrl ?? "").trim() !== "" && (doAmbiente.apiKey ?? "").trim() === "";
-  return m === "" || modeloDeOutroServico ? DEFAULT_MODEL : m;
+  const semChaveDoServico = (doAmbiente.apiKey ?? "").trim() === "";
+  const modeloDeOutroServico = (doAmbiente.baseUrl ?? "").trim() !== "" && semChaveDoServico;
+  const modelo = m === "" || modeloDeOutroServico ? DEFAULT_MODEL : m;
+  return semChaveDoServico || naOpenAi(doAmbiente.baseUrl) ? modeloEmVigor(modelo) : modelo;
 }
 
 /**
@@ -147,16 +172,76 @@ export function extFor(mime: string): string {
   return "bin";
 }
 
+interface UsoDaResposta {
+  cost?: unknown;
+  type?: unknown;
+  seconds?: unknown;
+  input_tokens?: unknown;
+  output_tokens?: unknown;
+  input_token_details?: { audio_tokens?: unknown; text_tokens?: unknown };
+}
+
+const contagem = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : null);
+
+/**
+ * Cost of a call to OpenAI itself, from either `usage` shape: billed seconds, or token counts.
+ * A token-shaped answer from a model without published token prices is priced per minute over the
+ * measured length of the audio. Whatever cannot be priced is warned about, never silently free.
+ */
+async function custoNaOpenAi(
+  model: string,
+  usage: UsoDaResposta | undefined,
+  medir: () => Promise<number | null>,
+): Promise<{ custoCents: number | null; uso: TokenUsage | null }> {
+  let custoCents = custoDeAudioCents(model, usage?.seconds);
+  let uso: TokenUsage | null = null;
+  const entrada = contagem(usage?.input_tokens);
+  const saida = contagem(usage?.output_tokens);
+  if (custoCents === null && usage?.type === "tokens" && entrada !== null && saida !== null) {
+    uso = { inputTokens: entrada, outputTokens: saida, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    // Without the split, all input is audio: the dearer rate, so the budget is not undercounted.
+    const texto = contagem(usage.input_token_details?.text_tokens) ?? 0;
+    custoCents =
+      custoDeAudioPorTokensCents(model, { audio: Math.max(0, entrada - texto), texto, saida }) ??
+      custoDeAudioCents(model, await medir());
+  }
+  if (custoCents === null) {
+    logger.warn("transcription cost unknown: not counted in the AI budget", {
+      model,
+      usage_type: typeof usage?.type === "string" ? usage.type.slice(0, 20) : null,
+    });
+  }
+  return { custoCents, uso };
+}
+
 export function apiTranscriptionProvider(
   creds: TranscriptionCreds,
   fetchImpl: typeof fetch = fetch,
+  medirDuracao: (audio: Buffer) => Promise<number | null> = duracaoDoAudioEmSegundos,
 ): TranscriptionProvider {
   const rawBase = (creds.baseUrl ?? DEFAULT_BASE).trim().replace(/\/+$/, "");
   const base = rawBase.replace(/\/v1$/, "");
-  const model = creds.model ?? DEFAULT_MODEL;
+  const oficial = naOpenAi(creds.baseUrl);
+  const configurado = creds.model ?? DEFAULT_MODEL;
   const transcrever = async (audio: Buffer, mime: string) => {
     if (creds.maxAudioBytes !== undefined && audio.byteLength > creds.maxAudioBytes) {
       throw new TranscriptionTooLargeError(creds.maxAudioBytes);
+    }
+    // Decided per call: a worker that has been up since before the date must switch too.
+    const model = oficial ? modeloEmVigor(configurado) : configurado;
+    const fim = oficial ? fimAnunciado(configurado) : null;
+    const aviso = `${configurado} ${model}`;
+    if (fim && !fimAvisado.has(aviso)) {
+      fimAvisado.add(aviso);
+      if (model !== configurado) {
+        logger.warn("transcription model was shut down by the provider, using its replacement", {
+          configured: configurado,
+          used: model,
+          shutdown: fim,
+        });
+      } else {
+        logger.warn("transcription model has an announced shutdown date", { model, shutdown: fim });
+      }
     }
     const form = new FormData();
     form.append("model", model);
@@ -172,7 +257,7 @@ export function apiTranscriptionProvider(
       body: form,
     });
     if (!res.ok) throw new Error(`transcription_${res.status}`);
-    const json = (await res.json()) as { text?: string; usage?: { cost?: unknown; seconds?: unknown } };
+    const json = (await res.json()) as { text?: string; usage?: UsoDaResposta };
     // `usage.cost` só no contrato que o declara em USD (OpenRouter): outro servidor
     // compatível poderia devolver `cost` noutra unidade.
     const custoEmUsd = creds.medirCustoEmUsd ? json.usage?.cost : undefined;
@@ -180,8 +265,15 @@ export function apiTranscriptionProvider(
       && Number.isFinite(custoEmUsd * 100) ? custoEmUsd * 100 : null;
     // O preço da OpenAI só vale para pedido que FOI à OpenAI: um servidor
     // compatível (Groq, local) que aceite o nome `whisper-1` cobra outra coisa.
-    const porDuracao = base === DEFAULT_BASE ? custoDeAudioCents(model, json.usage?.seconds) : null;
-    return { texto: json.text ?? "", uso: null, custoCents: informado ?? porDuracao };
+    const medido = base === DEFAULT_BASE && informado === null
+      ? await custoNaOpenAi(model, json.usage, () => medirDuracao(audio))
+      : { custoCents: null, uso: null };
+    return {
+      texto: json.text ?? "",
+      uso: medido.uso,
+      custoCents: informado ?? medido.custoCents,
+      ...(model !== configurado ? { modelo: model } : {}),
+    };
   };
   return {
     transcribe: async (audio, mime) => (await transcrever(audio, mime)).texto,

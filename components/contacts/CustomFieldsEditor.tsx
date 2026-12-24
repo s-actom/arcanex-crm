@@ -11,6 +11,8 @@ import { useEffect, useId, useState } from "react";
  * definições por conta própria reprova
  * `tests/unit/campo-condicional-nos-pontos-de-renderizacao.test.ts`.
  */
+import { toast } from "sonner";
+
 import { useActiveOrg } from "@/hooks/auth/AuthProvider";
 import { exemploDoCampoDeMoeda, lerCampoDeMoeda, semAMoeda, valorDoCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { MOEDA_PADRAO } from "@/lib/money";
@@ -26,7 +28,9 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
+import { useAvisoDeValor } from "@/components/feedback/LeituraDoValor";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { buscarOpcoes, valorCanonico } from "@/lib/leads/campos-pesquisaveis";
 import { cn } from "@/lib/utils";
 import { camposVisiveis, type MostrarQuando } from "@/lib/schemas/mostrar-quando";
@@ -92,6 +96,8 @@ interface Props {
 
 export function CustomFieldsEditor({ fields, value, onChange, mode, disabled, className, leadId }: Props) {
   const t = useT();
+  const idioma = useIdioma();
+  const avisoDeValor = useAvisoDeValor();
   const [rascunhosDeMoeda, setRascunhosDeMoeda] = useState<Record<string, string>>({});
   // O rascunho do `searchable_select`: enquanto a pessoa digita, o input mostra
   // o TEXTO buscado; o valor gravado no lead é o `value` canônico, resolvido no
@@ -139,9 +145,11 @@ export function CustomFieldsEditor({ fields, value, onChange, mode, disabled, cl
     const draft = rascunhosDeMoeda[key];
     if (draft === undefined) return;
     const raw = semAMoeda(draft, moedaDoCampo);
-    const centavos = raw === "" ? null : lerCampoDeMoeda(raw, moedaDoCampo);
+    const centavos = raw === "" ? null : lerCampoDeMoeda(raw, moedaDoCampo, idioma);
     if (centavos !== null) set(key, centavos / 100);
     else if (raw === "") set(key, null);
+    // The field goes back to the amount it had, and says so.
+    else toast.error(avisoDeValor);
     setRascunhosDeMoeda((current) => {
       const next = { ...current };
       delete next[key];
@@ -209,14 +217,22 @@ export function CustomFieldsEditor({ fields, value, onChange, mode, disabled, cl
                 />
               </div>
             );
-          case "number":
+          case "number": {
+            const valorNumerico =
+              typeof v === "number"
+                ? Number.isFinite(v)
+                  ? v
+                  : ""
+                : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v.trim()))
+                  ? Number(v.trim())
+                  : "";
             return (
               <div key={f.key} className="space-y-2">
                 {labelEl}
                 <Input
                   id={id}
                   type="number"
-                  value={typeof v === "number" ? v : ""}
+                  value={valorNumerico}
                   onChange={(e) =>
                     set(f.key, e.target.value === "" ? null : Number(e.target.value))
                   }
@@ -224,11 +240,12 @@ export function CustomFieldsEditor({ fields, value, onChange, mode, disabled, cl
                 />
               </div>
             );
+          }
           case "currency": {
             const valorNumerico = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : null;
             const formatado =
               valorNumerico !== null && Number.isFinite(valorNumerico)
-                ? valorDoCampoDeMoeda(valorNumerico, moedaDoCampo)
+                ? valorDoCampoDeMoeda(valorNumerico, moedaDoCampo, idioma)
                 : "";
             return (
               <div key={f.key} className="space-y-2">
@@ -246,7 +263,7 @@ export function CustomFieldsEditor({ fields, value, onChange, mode, disabled, cl
                     if (e.key === "Enter") gravarMoeda(f.key);
                   }}
                   disabled={disabled}
-                  placeholder={exemploDoCampoDeMoeda(moedaDoCampo)}
+                  placeholder={exemploDoCampoDeMoeda(moedaDoCampo, 0, idioma)}
                 />
               </div>
             );

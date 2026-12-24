@@ -573,6 +573,18 @@ describe("rodarUmaRodada", () => {
     expect(imp.mensagens_gravadas).toBe(2);
   });
 
+  it("erro a meio de uma conversa so_crm: o telefone sai do cursor e a retoma relê a conversa do início", async () => {
+    const db = bancoDeMentira();
+    const posicao = { indiceConversa: 0, desde: agora - 30 * DIA };
+    novaImportacao(db, {
+      escopo: "so_crm",
+      cursor: { ...posicao, offsetMensagens: 2, conferida: true, fichaContactId: "ct-ana", fichaChatId: TEL },
+    });
+    canal.falha = "waha_messages_500";
+    await rodarUmaRodada(db.admin as never, IMP, SEM_TETO);
+    expect(db.importacoes.get(IMP)!.cursor).toEqual({ ...posicao, offsetMensagens: 0, conferida: false });
+  });
+
   it("importação que não está rodando não roda", async () => {
     const db = bancoDeMentira();
     novaImportacao(db, { status: "cancelada" });

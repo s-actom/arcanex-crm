@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { argumentos, bancoFalso, filtros, operacao, type BancoFalso, type Cadeia, type Resposta } from "@/tests/helpers/banco-falso-da-cobranca";
+import { argumentos, bancoFalso, comoAReativacao, filtros, operacao, type BancoFalso, type Cadeia, type Resposta } from "@/tests/helpers/banco-falso-da-cobranca";
 
 const h = vi.hoisted(() => ({
   ator: "aaaaaaaa-0000-4000-8000-000000000001",
@@ -17,6 +17,7 @@ vi.mock("@/lib/auth/requirePlatformAdmin", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/auth/requirePlatformAdmin")>()),
   requirePlatformAdminEscrita: h.escrita,
 }));
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/instalacao/modulos", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/instalacao/modulos")>()),
   moduloLigado: async (_db: unknown, modulo: string) => modulo === "cobranca" && h.ligada,
@@ -66,7 +67,7 @@ beforeEach(() => {
   h.ligada = true;
   h.escrita.mockResolvedValue({ user: { id: h.ator }, platformAdmin: { user_id: h.ator, scope: "full", mfa_required: false } });
   m = { org: { id: TENANT, status: "active", suspended_kind: null }, linha: { ...LINHA }, intervalo: "mes", rpc: { data: { changed: true } } };
-  h.banco = bancoFalso(responder, () => m.rpc);
+  h.banco = bancoFalso(responder, () => comoAReativacao(m.org, m.rpc));
 });
 
 describe("POST /admin/tenants/[id]/assinatura/pagamento — Registrar pagamento manual (issue #5430)", () => {

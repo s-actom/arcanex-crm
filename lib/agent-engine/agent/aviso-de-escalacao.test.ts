@@ -133,3 +133,57 @@ describe("aviso de escalação: qual janela a cadeia avalia", () => {
     });
   });
 });
+
+// #636, recorte 3: o rastro do envio do turno só enxerga o aviso por este gancho.
+describe("aviso de escalação: o gancho `aoPassarPelaCadeia`", () => {
+  it("recebe a cadeia que saiu, uma vez, sem mudar o desfecho", async () => {
+    const vistas: unknown[] = [];
+    const desfecho = await avisarLeadDaEscalacao(
+      pool,
+      ids,
+      opts({ aoPassarPelaCadeia: (chain) => vistas.push(chain) }),
+    );
+    expect(vistas).toEqual([{ status: "sent", outcome: { kind: "sent" }, trace: [] }]);
+    expect(desfecho).toEqual({ avisado: true });
+  });
+
+  it("recebe também a cadeia que vetou — o veto do aviso é elo como os outros", async () => {
+    runBeforeSend.mockImplementation(
+      async () =>
+        ({ status: "vetoed", gate: "stop", code: "contato_bloqueado", message: "m", trace: [] }) as never,
+    );
+    const vistas: unknown[] = [];
+    const desfecho = await avisarLeadDaEscalacao(
+      pool,
+      ids,
+      opts({ aoPassarPelaCadeia: (chain) => vistas.push(chain) }),
+    );
+    expect(vistas).toHaveLength(1);
+    expect(vistas[0]).toMatchObject({ status: "vetoed", code: "contato_bloqueado" });
+    expect(desfecho.avisado).toBe(false);
+  });
+
+  it("`avisarLeadLendoOContato` repassa o gancho", async () => {
+    const vistas: unknown[] = [];
+    await avisarLeadLendoOContato(pool, ids, opts({ aoPassarPelaCadeia: (chain) => vistas.push(chain) }));
+    expect(vistas).toHaveLength(1);
+  });
+});
+
+describe("the text of the model and the company's phrase", () => {
+  const travas = {} as never;
+
+  it.each([
+    ["follows it in the message, and the guards do not read it", true, "São 100 euros.\n\nUma pessoa vai te atender."],
+    ["stays out when the text already says that a person comes", false, "São 100 euros."],
+  ])("the phrase %s", async (_caso, comFrase, esperado) => {
+    const send = vi.fn(async (_envio: { body: string }) => ({ kind: "sent" }));
+    runBeforeSend.mockImplementation(async (args) => {
+      await (args.send as (corpo: string) => Promise<unknown>)(String(args.body));
+      return { status: "sent", outcome: { kind: "sent" }, trace: [] } as never;
+    });
+    await avisarLeadDaEscalacao(pool, ids, opts({ channel: { send } as never, corpo: { texto: "São 100 euros.", travas, comFrase } }));
+    expect(ultimoEnvio().body).toBe("São 100 euros.");
+    expect(send.mock.calls.map(([e]) => e.body)).toEqual([esperado]);
+  });
+});

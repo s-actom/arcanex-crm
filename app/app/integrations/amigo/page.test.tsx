@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
     throw new Error(`redirect:${path}`);
   }),
 }));
+// The doubles here have no module tables; an unreadable switch is pinned elsewhere (OUT-05).
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: mocks.requireRole }));
 vi.mock("@/lib/amigo/store", () => ({ getAmigoConfig: mocks.getConfig }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect, notFound: mocks.notFound }));

@@ -24,6 +24,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { encaminharMensagem } from "@/lib/inbox/encaminhar-mensagem";
 import { createClient } from "@/lib/supabase/server";
 import type { Message } from "@/lib/types/messaging";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 interface Ctx {
   params: Promise<{ id: string }>;
@@ -43,6 +44,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   // enviar pode encaminhar; encaminhar é enviar).
   const authz = await requireRole("agent", { requestId, resource: "messages" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "messages", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
 
   const { id } = await ctx.params;
@@ -89,8 +92,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
       chave === null
         ? { tipo: "executou", resposta: await encaminhar(), status: 201 }
         : await comIdempotencia({
-            db: supabase,
             organizationId: authz.org.orgId,
+            autor: authz.user.id,
             endpoint: ENDPOINT,
             chave,
             // A mensagem de origem vem do path: ela faz parte da identidade.

@@ -79,7 +79,8 @@
  */
 
 import { createHash } from "node:crypto";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Actor } from "@/lib/api/handlers/types";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 /** Chave do header, nas duas grafias que o HTTP aceita. */
 export function chaveDaRequisicao(req: Request): string | null {
@@ -156,6 +157,15 @@ export function hashLido(valor: unknown): string | null {
   return null;
 }
 
+/**
+ * Who is asking, as far as a receipt is concerned: the user, or the token. It goes into the request hash, so
+ * a key sent by someone else is "same key, another request" (409) and never a replay nor a second run.
+ * An AI agent's `id` changes every run; its token or its agent row does not.
+ */
+export function autorDoPedido(actor: Actor): string {
+  return actor.type === "ai_agent" ? (actor.api_token_id ?? actor.agent_id ?? actor.id) : actor.id;
+}
+
 export type DesfechoIdempotente<T> =
   | { tipo: "executou"; resposta: T; status: number }
   /** A resposta gravada da primeira execução, devolvida sem reexecutar. */
@@ -170,9 +180,10 @@ export type DesfechoIdempotente<T> =
   | { tipo: "em_curso" };
 
 export type EntradaDaIdempotencia<T> = {
-  /** Cliente Supabase com sessão. A policy `idempotency_tenant` cobre a org. */
-  db: SupabaseClient;
+  /** From the session or the token, never from the body: the receipt is read with the service key. */
   organizationId: string;
+  /** `autorDoPedido(actor)`, or the session user id. */
+  autor: string;
   endpoint: string;
   chave: string;
   /** O corpo já validado, que define a identidade da operação. */
@@ -189,9 +200,11 @@ const COLUNAS = "id, request_hash, status_code, response_body, expires_at";
 export async function comIdempotencia<T>(
   entrada: EntradaDaIdempotencia<T>,
 ): Promise<DesfechoIdempotente<T>> {
-  const { db, organizationId, endpoint, chave, corpo, executar } = entrada;
+  const { organizationId, autor, endpoint, chave, corpo, executar } = entrada;
+  // Server-only table (9850): the stored response carries contact data no session may read.
+  const db = createAdminClient();
   const agora = entrada.agora ?? (() => new Date());
-  const hash = hashDoCorpo(corpo);
+  const hash = hashDoCorpo({ autor, corpo });
 
   /**
    * Lê a linha da chave. `somenteVivo` é o filtro da janela: com ele, reserva
@@ -261,6 +274,7 @@ export async function comIdempotencia<T>(
         response_body: null,
         expires_at: expiraEm,
       })
+      .eq("organization_id", organizationId)
       .eq("id", linha.id)
       .eq("expires_at", linha.expires_at)
       .select("id")

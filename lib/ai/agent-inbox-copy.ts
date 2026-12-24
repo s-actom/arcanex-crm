@@ -106,10 +106,12 @@ export const KIND_LABEL = {
   // devia estar recebendo mensagem e não recebe, e é isso que faz alguém abrir
   // o aviso. O passo que conserta fica no corpo.
   followup_sem_agente: "Um follow-up está publicado e não está disparando",
+  // Quem percebeu vai no corpo: pode ter sido o Jev, a regra sobre um áudio ou a
+  // própria IA que atende (`fim/waiting-for-person.ts`). Também lá, que a conversa
+  // não foi passada e o que fazer.
+  jev_pedido_de_humano: "Pedido para falar com uma pessoa",
   // Diz QUEM percebeu: o pedido não foi visto pela regra de hoje, e o aviso é
-  // uma leitura do Jev — quem abre precisa saber que a conversa não foi passada
-  // nem o contato bloqueado. O que fazer vai no corpo.
-  jev_pedido_de_humano: "Pedido para falar com uma pessoa, percebido pelo Jev",
+  // uma leitura do Jev — quem abre precisa saber que o contato não foi bloqueado.
   jev_parar_de_receber: "Pedido para parar de receber mensagens, percebido pelo Jev",
   proposta_travada: "Uma proposta ficou presa em envio e voltou a rascunho",
   proposta_pronta_para_revisao: "Uma proposta está pronta para revisão",
@@ -355,5 +357,56 @@ export function copyDoRetornoDescartado(dados: DadosDoRetornoDescartado): {
       `encerrada ou virou outro atendimento, então o retorno que estava marcado não será ` +
       `enviado.${sobre} Se ainda fizer sentido falar com essa pessoa, abra a conversa e ` +
       `retome o contato.`,
+  };
+}
+
+/**
+ * A RESPOSTA ESCRITA POR UMA PESSOA que não saiu (#5336).
+ *
+ * Mesmo desfecho da #4696 — a fronteira vetou o envio e o descarte está certo —
+ * e o mesmo defeito de SILÊNCIO: quem respondeu ao caso viu a tela aceitar o
+ * texto e a mensagem nunca chegou à conversa. O aviso tem de ser lido por quem
+ * escreveu, não por quem investiga a fila: por isso a frase diz o que mudou
+ * («depois que a resposta foi escrita»), o que aconteceu com a mensagem («não
+ * foi enviada») e termina no único lugar onde dá para conferir (a conversa).
+ *
+ * Sem «você»: a Central é vista pela equipe inteira e o aviso não registra quem
+ * escreveu — a segunda pessoa falaria com quem não escreveu nada.
+ *
+ * Traduzido no idioma da organização, como o aviso `job_dead` que este
+ * substituiu (`lib/atendimento/aviso-caso-obsoleto.ts`): a Central mostra o
+ * texto como foi gravado. Os valores entram nos `{marcadores}` DEPOIS da
+ * tradução.
+ *
+ * Não há instante combinado aqui: um follow-up tinha hora marcada, uma resposta
+ * humana não tem. Inventar hora — ou repetir «retorno combinado» — descreveria
+ * outro fato. E, como no resto do arquivo, nenhuma palavra daqui é o código do
+ * erro (`service_boundary_stale` não é informação de tela).
+ */
+export interface DadosDaRespostaDescartada {
+  /** Nome do contato, como está na ficha. */
+  contato: string;
+  /** A demanda a que a resposta pertencia, quando existe (nunca id nem etapa). */
+  negocio?: string | null;
+}
+
+export function copyDaRespostaDescartada(
+  dados: DadosDaRespostaDescartada,
+  idioma: Idioma = "pt-BR",
+): {
+  title: string;
+  body: string;
+} {
+  const sobre = dados.negocio
+    ? ` ${preencher(traduzir("Era sobre {negocio}.", idioma), { negocio: dados.negocio })}`
+    : "";
+  return {
+    title: preencher(traduzir("A resposta para {contato} não foi enviada", idioma), {
+      contato: dados.contato,
+    }),
+    body:
+      traduzir("A demanda mudou depois que a resposta foi escrita: a mensagem não foi enviada.", idioma) +
+      `${sobre} ` +
+      traduzir("Abra a conversa para reconferir o atendimento e escrever de novo, se ainda fizer sentido.", idioma),
   };
 }

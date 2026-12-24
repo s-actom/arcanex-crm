@@ -1,6 +1,10 @@
 import { mesmasFotosDoFeed } from "@/lib/catalogo/foto-do-feed";
+import { lerFeedXml } from "@/lib/catalogo/feed-xml";
 import { MAXIMO_DE_FOTOS } from "@/lib/catalogo/fotos";
-import { parseCsv } from "@/lib/contacts/csv";
+import { parseCsvComEstado } from "@/lib/csv/texto";
+import type { Idioma } from "@/lib/i18n/idiomas";
+import { semAMoeda } from "@/lib/leads/campo-de-moeda";
+import { ESCRITA_PADRAO, lerPrecoSolto, type Escrita } from "@/lib/money";
 import { precoParaCentavos } from "@/lib/schemas/produtos";
 
 /**
@@ -43,7 +47,7 @@ import { precoParaCentavos } from "@/lib/schemas/produtos";
  * ele traz.
  */
 
-export const FORMATOS_DO_FEED = ["json", "csv"] as const;
+export const FORMATOS_DO_FEED = ["json", "csv", "xml"] as const;
 export type FormatoDoFeed = (typeof FORMATOS_DO_FEED)[number];
 
 /** Os campos que o feed pode alimentar. `id_externo` é obrigatório em todo item. */
@@ -74,6 +78,8 @@ const APELIDOS: Record<CampoDoFeed, readonly string[]> = {
     "external id",
     "externalid",
     "id",
+    "g_id",
+    "g_sku",
     "codigo",
     "código",
     "sku",
@@ -82,9 +88,19 @@ const APELIDOS: Record<CampoDoFeed, readonly string[]> = {
     "referência",
     "codigo externo",
   ],
-  nome: ["nome", "name", "titulo", "título", "title", "produto", "product", "nombre", "producto"],
-  preco: ["preco", "preço", "price", "valor", "precio", "preco de venda", "preco_cents", "preco em centavos"],
-  descricao: ["descricao", "descrição", "description", "descripcion", "descripción"],
+  nome: ["nome", "name", "titulo", "título", "title", "g_title", "produto", "product", "nombre", "producto"],
+  preco: [
+    "preco",
+    "preço",
+    "price",
+    "g_price",
+    "valor",
+    "precio",
+    "preco de venda",
+    "preco_cents",
+    "preco em centavos",
+  ],
+  descricao: ["descricao", "descrição", "description", "g_description", "descripcion", "descripción"],
   fotos: [
     "fotos",
     "foto",
@@ -92,13 +108,25 @@ const APELIDOS: Record<CampoDoFeed, readonly string[]> = {
     "imagens",
     "image",
     "images",
+    "image_link",
+    "g_image_link",
     "photo",
     "photos",
     "url da foto",
     "urls das fotos",
     "url_da_foto",
   ],
-  quantidade: ["quantidade", "estoque", "stock", "qty", "quantity", "cantidad", "existencias"],
+  quantidade: [
+    "quantidade",
+    "estoque",
+    "stock",
+    "g_stock",
+    "qty",
+    "quantity",
+    "g_quantity",
+    "cantidad",
+    "existencias",
+  ],
 };
 
 /** O que já existe no catálogo da organização — o outro lado da comparação. */
@@ -165,6 +193,8 @@ export interface PlanoDaRodada {
   desativar: ProdutoParaDesativar[];
   inalterados: number;
   errosPorItem: ErroDoItem[];
+  /** The refused prices, also listed above: the cron warns about them, because nobody watches it. */
+  precosRecusados: { referencia: string; valor: string }[];
   /**
    * A rodada INTEIRA recusada pelas travas da desativação (feed sem nenhum item
    * reconhecível, ou que desativaria mais da metade do que veio desta fonte).
@@ -347,9 +377,55 @@ const ENVELOPES = ["itens", "items", "produtos", "products", "data"];
  * respondeu uma página de erro em HTML" — e a segunda, tratada como a primeira,
  * desativaria o catálogo inteiro.
  */
+/**
+ * Preço do feed em centavos: aceita o formato padrão de `precoParaCentavos` e
+ * também o padrão Google Merchant / Yampi com sigla ISO de moeda (`199.90 BRL`)
+ * — só quando a sigla é a MOEDA DA ORGANIZAÇÃO. Descartar outra sigla gravaria
+ * `29.90 USD` como R$ 29,90 numa loja em reais. Falha fechado para o resto.
+ *
+ * A JSON number has no convention to guess: 45.375 is 45.38, never forty-five thousand.
+ */
+function precoDoFeed(valor: unknown, escrita: Escrita): number | null {
+  if (typeof valor !== "number") return precoParaCentavos(textoNormalizado(valor), escrita);
+  const cents = Math.round(valor * 100);
+  return valor >= 0 && Number.isSafeInteger(cents) ? cents : null;
+}
+
+/**
+ * `g:sale_price_effective_date` ("início/fim", ISO-8601): a promoção só vale
+ * dentro da janela. Data ilegível é janela FECHADA — dizer ao cliente o preço
+ * de uma promoção que já acabou é pior que dizer o preço cheio.
+ */
+function promocaoVigente(janela: string, agora: Date): boolean {
+  if (janela === "") return true;
+  const pontas = janela.split("/").map((ponta) => Date.parse(ponta.trim().replace(/([+-]\d{2})(\d{2})$/, "$1:$2")));
+  if (pontas.length !== 2 || pontas.some((ponta) => Number.isNaN(ponta))) return false;
+  return pontas[0]! <= agora.getTime() && agora.getTime() < pontas[1]!;
+}
+
+const CHAVES_PRECO_PROMOCIONAL = new Set(["sale_price", "g_sale_price"]);
+const CHAVES_JANELA_DA_PROMOCAO = new Set(["sale_price_effective_date", "g_sale_price_effective_date"]);
+const CHAVES_FOTOS_ADICIONAIS = new Set(["additional_image_link", "g_additional_image_link"]);
+
+function urlsBrutas(valor: unknown): string[] {
+  if (Array.isArray(valor)) return valor.map((v) => textoNormalizado(v)).filter((u) => u !== "");
+  const texto = textoNormalizado(valor);
+  if (texto === "") return [];
+  return texto
+    .split("|")
+    .map((v) => v.trim())
+    .filter((u) => u !== "");
+}
+
 export function lerFeed(conteudo: string, formato: FormatoDoFeed): LeituraDoFeed {
   const texto = conteudo.replace(/^\uFEFF/, "").trim();
   if (texto === "") return { ok: false, motivo: "O feed está vazio." };
+
+  if (formato === "xml") {
+    const xml = lerFeedXml(texto);
+    if (!xml.ok) return xml;
+    return { ok: true, registros: xml.registros, formato };
+  }
 
   if (formato === "json") {
     let corpo: unknown;
@@ -374,7 +450,11 @@ export function lerFeed(conteudo: string, formato: FormatoDoFeed): LeituraDoFeed
     };
   }
 
-  const linhas = parseCsv(texto).filter((linha) => linha.some((celula) => celula.trim() !== ""));
+  const csv = parseCsvComEstado(texto);
+  if (csv.aspasAbertas) {
+    return { ok: false, motivo: "O CSV do feed terminou sem fechar as aspas de um campo." };
+  }
+  const linhas = csv.linhas.map(({ cells }) => cells).filter((linha) => linha.some((celula) => celula.trim() !== ""));
   if (linhas.length === 0) return { ok: false, motivo: "O feed está vazio." };
   if (linhas.length === 1) return { ok: false, motivo: "O CSV do feed só tem o cabeçalho." };
 
@@ -396,6 +476,18 @@ interface OpcoesDoPlano {
   existentes: readonly ProdutoDoCatalogo[];
   mapeamento?: MapeamentoDoFeed;
   t?: Tradutor;
+  /**
+   * De que formato os registros vieram. O `sale_price` é vocabulário do Google
+   * Merchant e só vale no XML: num JSON/CSV que já existia, uma coluna com esse
+   * nome trocaria o preço do produto na atualização sem ninguém ter pedido.
+   */
+  formato?: FormatoDoFeed;
+  /** A moeda da organização: preço com sigla (`149.90 BRL`) só vale nela. */
+  moeda?: string;
+  /** The company's language: with the currency, it says what "1,300" is. */
+  idioma?: Idioma;
+  /** O relógio da janela da promoção — o teste fixa; o resto usa o de agora. */
+  agora?: Date;
 }
 
 /**
@@ -407,6 +499,10 @@ interface OpcoesDoPlano {
 export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPlano): PlanoDaRodada {
   const t = opcoes.t ?? semTraducao;
   const mapeamento = opcoes.mapeamento ?? {};
+  const escrita: Escrita = {
+    moeda: opcoes.moeda ?? ESCRITA_PADRAO.moeda,
+    idioma: opcoes.idioma ?? ESCRITA_PADRAO.idioma,
+  };
 
   const porChave = new Map<string, ProdutoDoCatalogo>();
   for (const produto of opcoes.existentes) {
@@ -414,7 +510,7 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
     porChave.set(chaveDoIdExterno(produto.id_externo), produto);
   }
 
-  const plano: PlanoDaRodada = { criar: [], atualizar: [], desativar: [], inalterados: 0, errosPorItem: [], recusa: null };
+  const plano: PlanoDaRodada = { criar: [], atualizar: [], desativar: [], inalterados: 0, errosPorItem: [], precosRecusados: [], recusa: null };
   /**
    * Todo id que o feed TROUXE, mesmo o do item recusado por preço ilegível: o
    * produto continua no feed, então desativá-lo seria mentir sobre o estoque.
@@ -428,8 +524,25 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
       return;
     }
 
+    const registroObj = registro as Record<string, unknown>;
     const campos = new Map<CampoDoFeed, unknown>();
-    for (const [chave, valor] of Object.entries(registro as Record<string, unknown>)) {
+    let precoPromocional: string | null = null;
+    let janelaDaPromocao = "";
+    const fotosAdicionais: string[] = [];
+    const promocaoDoMerchant = opcoes.formato === "xml" && mapeamento.preco === undefined;
+
+    for (const [chave, valor] of Object.entries(registroObj)) {
+      const chaveNorm = normalizarChave(chave);
+      if (promocaoDoMerchant && CHAVES_PRECO_PROMOCIONAL.has(chaveNorm)) {
+        const promo = textoNormalizado(valor);
+        if (promo !== "" && precoPromocional === null) precoPromocional = promo;
+      }
+      if (promocaoDoMerchant && CHAVES_JANELA_DA_PROMOCAO.has(chaveNorm) && janelaDaPromocao === "") {
+        janelaDaPromocao = textoNormalizado(valor);
+      }
+      if (mapeamento.fotos === undefined && CHAVES_FOTOS_ADICIONAIS.has(chaveNorm)) {
+        fotosAdicionais.push(...urlsBrutas(valor));
+      }
       const campo = campoDaChave(chave, mapeamento);
       // A PRIMEIRA coluna que casa vale: duas colunas no mesmo posto é feed
       // torto, e escolher a última faria a resposta depender da ordem das chaves.
@@ -461,9 +574,17 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
       return;
     }
 
-    const precoBruto = textoNormalizado(campos.get("preco"));
-    const preco_cents = precoParaCentavos(precoBruto);
+    const promocao =
+      precoPromocional !== null && promocaoVigente(janelaDaPromocao, opcoes.agora ?? new Date()) ? precoPromocional : null;
+    const precoPromoCents = promocao === null ? null : precoDoFeed(promocao, escrita);
+    // A sale price that two conventions read differently is refused like the regular one: with
+    // the regular price in its place, the client would be charged the full amount in silence.
+    const promocaoAmbigua =
+      promocao !== null && precoPromoCents === null && lerPrecoSolto(semAMoeda(promocao, escrita.moeda)) !== null;
+    const precoBruto = promocaoAmbigua ? promocao : textoNormalizado(campos.get("preco"));
+    const preco_cents = promocaoAmbigua ? null : (precoPromoCents ?? precoDoFeed(campos.get("preco"), escrita));
     if (preco_cents === null) {
+      plano.precosRecusados.push({ referencia: idExterno, valor: precoBruto });
       plano.errosPorItem.push({
         referencia: idExterno,
         motivo: t('preço não reconhecido ("{valor}") — escreva assim: 5.499,00').replace("{valor}", () => precoBruto),
@@ -471,7 +592,17 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
       return;
     }
 
-    const fotos = fotosDoItem(campos.get("fotos"), t);
+    const fotosEntrada = (() => {
+      const principais = urlsBrutas(campos.get("fotos"));
+      if (fotosAdicionais.length === 0) return campos.get("fotos");
+      const combinadas = [...principais];
+      for (const extra of fotosAdicionais) {
+        if (combinadas.length >= MAXIMO_DE_FOTOS) break;
+        if (!combinadas.includes(extra)) combinadas.push(extra);
+      }
+      return combinadas;
+    })();
+    const fotos = fotosDoItem(fotosEntrada, t);
     if (!fotos.ok) {
       plano.errosPorItem.push({ referencia: idExterno, motivo: fotos.motivo });
       return;
@@ -611,6 +742,10 @@ export function planejarFeed(
       existentes: entrada.existentes,
       mapeamento: entrada.mapeamento,
       t: entrada.t,
+      formato: leitura.formato,
+      moeda: entrada.moeda,
+      idioma: entrada.idioma,
+      agora: entrada.agora,
     }),
   };
 }

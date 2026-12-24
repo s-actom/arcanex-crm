@@ -61,6 +61,7 @@ case " $* " in
     exit 0 ;;
 esac
 case " $* " in *" run "*) ;; *) exit 0 ;; esac
+case " $* " in *" pg_dump "*|*" -f /acl.sql "*) printf '%s\n' '-- arcanex-porta: abaixo' 'GRANT USAGE ON SCHEMA public TO authenticated;' ;; esac
 case " $* " in *" tar czf - "*) ;; *) exit 0 ;; esac   # não é o snapshot (ex.: o pg_dump do banco)
 origem=""
 anterior=""
@@ -94,7 +95,7 @@ check "bind: vale a pasta do host, onde o .Name vem vazio" \
   igual "$(WAHA_ID=abc123 WAHA_MONTAGEM='bind||/srv/waha-sessoes' volume_de /root/arcanex-crm)" /srv/waha-sessoes
 check "contêiner sem a montagem /app/.sessions cai no nome do projeto" \
   igual "$(WAHA_ID=abc123 WAHA_MONTAGEM='' volume_de "/root/Arcanex CRM")" arcanexcrm_waha-data
-check "sem contêiner, pasta /root/Arcanex CRM dá arcanexcrm_waha-data" \
+check "sem contêiner, pasta /root/ArcanexCRM dá arcanexcrm_waha-data" \
   igual "$(volume_de "/root/Arcanex CRM")" arcanexcrm_waha-data
 check "sem contêiner, pasta com hífen mantém o hífen, como o compose" \
   igual "$(volume_de /root/arcanex-crm)" arcanex-crm_waha-data
@@ -153,8 +154,11 @@ check "volume fantasma: o backup do banco segue e o passo termina bem" \
   contem "$WORK/saida-vazio.txt" "✓ banco:"
 
 echo "backup.sh e restore.sh:"
-for f in backup.sh restore.sh; do
-  check "$f monta o volume de volume_waha_data" grep -q 'vol="$(volume_waha_data)"' "$KIT_DIR/$f"
+check "backup.sh monta o volume de volume_waha_data" grep -q 'vol="$(volume_waha_data)"' "$KIT_DIR/backup.sh"
+# restore.sh and update.sh share the step that puts the files back.
+check "restore.sh repõe os arquivos pelo passo comum" grep -q 'repor_os_ficheiros' "$KIT_DIR/restore.sh"
+check "restore.sh monta o volume de volume_waha_data" grep -q 'destino="$(volume_waha_data)"' "$KIT_DIR/_common.sh"
+for f in backup.sh restore.sh _common.sh; do
   check "$f não confia mais no nome lógico" \
     bash -c '! grep -q "dc config --volumes.*waha-data" "$1"' _ "$KIT_DIR/$f"
 done

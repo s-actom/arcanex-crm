@@ -369,10 +369,10 @@ api() {  # api <método> <caminho> [corpo]
   local method="$1" path="$2" body="${3:-}"
   if [ -n "$body" ]; then
     curl -sS -X "$method" "$API$path" \
-      -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+      -H @<(printf '%s\n' "Authorization: Bearer $SUPABASE_ACCESS_TOKEN") \
       -H "Content-Type: application/json" -d "$body"
   else
-    curl -sS -X "$method" "$API$path" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN"
+    curl -sS -X "$method" "$API$path" -H @<(printf '%s\n' "Authorization: Bearer $SUPABASE_ACCESS_TOKEN")
   fi
 }
 

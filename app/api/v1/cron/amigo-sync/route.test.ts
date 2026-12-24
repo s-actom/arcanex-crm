@@ -1,6 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 const g = vi.hoisted(() => ({ db: vi.fn(), sync: vi.fn(), select: vi.fn(), ligado: vi.fn(), from: vi.fn() }));
+// The doubles here have no module tables; an unreadable switch is pinned elsewhere (OUT-05).
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/auth/cron-auth", () => ({ autorizaCron: () => true }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: g.db }));
 vi.mock("@/lib/amigo/sync", () => ({ syncAmigo: g.sync }));

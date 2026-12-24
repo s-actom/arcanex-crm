@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildOpeningMessage, inboundsNaoRespondidos } from "@/lib/agent-engine/agent/inbound-turn";
 import { detectAmbiguousOptOut, detectHumanHandoffRequest } from "@/lib/agent-engine/agent/human-handoff";
+import { ehPedidoDeOptOut } from "@/lib/opt-out/deteccao";
 import type { LeadContext } from "@/lib/agent-engine/edge/crm/get-lead-context";
 
 /**
@@ -68,11 +69,13 @@ describe("rajada coalescida: o turno responde à 1ª e OUVE a 2ª", () => {
 
   it("por MENSAGEM, nunca emendado: 'PARAR' na 2ª ainda é palavra isolada", () => {
     // `ehPalavraIsolada` (lib/opt-out/deteccao.ts) exige que a mensagem INTEIRA
-    // seja a palavra-chave. Emendar a rajada num texto só — "oi\nPARAR" — mataria
-    // a propriedade, e o opt-out deixaria de disparar. Este caso é o que impede
-    // uma "simplificação" para `pendentes.join()`.
-    const rajada = [PRIMEIRA, "PARAR"];
-    expect(detectAmbiguousOptOut(rajada.join("\n"))).toBe(false);
+    // seja a palavra-chave. Emendar a rajada num texto só mataria a propriedade, e o
+    // opt-out deixaria de bloquear. Este caso é o que impede uma "simplificação" para
+    // `pendentes.join()`. A greeting before the word is courtesy and no longer hides it,
+    // so the first message here says something of its own.
+    const rajada = ["qual o preço da consulta?", "PARAR"];
+    expect(ehPedidoDeOptOut(rajada.join("\n"))).toBe(false);
+    expect(rajada.some((t) => ehPedidoDeOptOut(t))).toBe(true);
     expect(rajada.some((t) => detectAmbiguousOptOut(t))).toBe(true);
   });
 
@@ -101,17 +104,32 @@ const FONTE = readFileSync(
   join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"),
   "utf8",
 );
+// #636, recorte 5: as duas detecções do caminho automático. As do assistido seguem no turno.
+const FONTE_DOS_PEDIDOS = readFileSync(
+  join(process.cwd(), "lib/agent-engine/agent/portoes/pedidos-do-cliente.ts"),
+  "utf8",
+);
+const FONTE_DO_TETO = readFileSync(
+  join(process.cwd(), "lib/agent-engine/agent/fim/desfecho-do-job.ts"),
+  "utf8",
+);
 
 describe("fiação — as duas perguntas leem de fontes diferentes", () => {
   it("handoff, opt-out e urgência leem os inbounds pendentes, POR MENSAGEM", () => {
     // Presença antes de qualquer coisa: uma asserção que some junto com o código
     // que ela vigia não vigia nada.
     expect(FONTE).toMatch(/const inboundsPendentes = inboundsNaoRespondidos\(/);
-    expect(FONTE).toMatch(/inboundsPendentes\.some\([\s\S]{0,200}?detectHumanHandoffRequest\(/);
-    expect(FONTE).toMatch(/inboundsPendentes\.some\(\(texto\) => detectAmbiguousOptOut\(texto\)\)/);
-    expect(FONTE).toMatch(/inboundsPendentes\.some\(\(texto\) => detectUrgencySignal\(texto\)\)/);
+    expect(FONTE).toMatch(/const pedidos: PedidosDoCliente = \{\s*inboundsPendentes,/);
+    for (const fonte of [FONTE, FONTE_DOS_PEDIDOS]) {
+      expect(fonte).toMatch(/inboundsPendentes\.some\([\s\S]{0,200}?detectHumanHandoffRequest\(/);
+      expect(fonte).toMatch(/inboundsPendentes\.some\(\(texto\) => detectAmbiguousOptOut\(texto\)\)/);
+    }
+    // #636, recorte 4: a pergunta da urgência mora no desfecho do teto do dia, e é o
+    // turno que entrega a lista inteira a ele.
+    expect(FONTE_DO_TETO).toMatch(/inboundsPendentes\.some\(\(texto\) => detectUrgencySignal\(texto\)\)/);
+    expect(FONTE).toMatch(/await devolverJobPeloTetoDoDia\(pool, \{\s*veto: pacingCapVeto,\s*inboundsPendentes,/);
     // E nenhum deles voltou a olhar só a última linha do histórico.
-    expect(FONTE).not.toMatch(/detectAmbiguousOptOut\(latestInboundSignal\(/);
+    expect(FONTE + FONTE_DOS_PEDIDOS).not.toMatch(/detectAmbiguousOptOut\(latestInboundSignal\(/);
   });
 
   it("o veto do falso-vazio segue na mensagem PINADA — é sobre o que o turno responde", () => {
@@ -119,6 +137,9 @@ describe("fiação — as duas perguntas leem de fontes diferentes", () => {
     const j = FONTE.indexOf("update_lead_state: tool({", i);
     expect(i).toBeGreaterThan(-1);
     expect(j).toBeGreaterThan(i);
-    expect(FONTE.slice(i, j)).toMatch(/claimsCurrentInboundIsEmpty\(body, mensagemDoJob\)/);
+    expect(FONTE.slice(i, j)).toContain("recusaDoCorpoDoModelo(body)");
+    const r = FONTE.indexOf("const recusaDoCorpoDoModelo = (body: string)");
+    expect(r).toBeGreaterThan(-1);
+    expect(FONTE.slice(r, FONTE.indexOf("\n  };", r))).toMatch(/claimsCurrentInboundIsEmpty\(body, mensagemDoJob\)/);
   });
 });

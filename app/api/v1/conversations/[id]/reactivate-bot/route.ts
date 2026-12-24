@@ -37,6 +37,7 @@ import { ESCOPO_CONVERSAS_ESCRITA } from "@/lib/api/escopos-do-token";
 import { ApiError } from "@/lib/api/types";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { retomarIaHandler } from "../_handler";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +60,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     tokenRole: "agent",
   });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "conversations", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   // #1999 — rota de `PUBLIC_PATHS`: o `proxy.ts` não decide sobre ela e nada a
   // montante conta as chamadas. Sem este teto, o Bearer escreve sem cota. A
   // sessão passa sem contagem (quem digita é uma pessoa).
@@ -92,9 +95,13 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
           ? t(
               "Este contato está marcado como sempre atendimento humano. Para a IA voltar a atendê-lo, remova a marca na ficha do contato.",
             )
-          : t(
-              "A conversa está com um atendente humano. O automático volta quando o atendimento for devolvido pela tela.",
-            );
+          : resultado.motivo_bloqueio === "conversa_sem_mensagem_direta"
+            ? t(
+                "Comentário público do YouTube não volta ao automático: a IA não tem como responder por mensagem direta. A conversa continua com a equipe.",
+              )
+            : t(
+                "A conversa está com um atendente humano. O automático volta quando o atendimento for devolvido pela tela.",
+              );
       return ok(
         {
           reactivated: false,

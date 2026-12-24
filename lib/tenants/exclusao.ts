@@ -41,7 +41,9 @@
  *      inventário vem em páginas (o PostgREST corta em 1000 linhas sem avisar).
  *   5. Os logins que pertenciam só a esta organização, pelo GoTrue (limpa
  *      sessões, fatores e identidades). Quem o banco ainda referencia fica, e
- *      isso é registrado — não é erro.
+ *      isso é registrado — não é erro. Com o login sai a foto do perfil
+ *      (`profile-avatars/perfil/<id>/`, #6002): ela é da PESSOA, não da
+ *      organização, então o prefixo `<org>/` do passo 4 não a alcança.
  *   6. O registro final (`organization.deletion_completed`).
  *
  * INTERROMPIDA DEPOIS DO COMMIT. Os passos 3 a 6 moram na memória da
@@ -78,6 +80,7 @@ import {
 import { sincronizar } from "@/lib/cobranca/sincronizar";
 import { logger } from "@/lib/logger";
 import { NuvemshopApiClient } from "@/lib/nuvemshop/api-client";
+import { BUCKET_DO_AVATAR_DO_PERFIL, PREFIXO_DO_AVATAR } from "@/lib/profile/avatar";
 import { desligarSessaoDeVozNoTransporte } from "@/lib/voice/desparear";
 import { getWacallsClient } from "@/lib/wacalls/client";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
@@ -123,6 +126,22 @@ export class ExclusaoInterrompida extends Error {
     this.name = "ExclusaoInterrompida";
   }
 }
+
+/**
+ * A large company goes in parts, each one committed (migration 9839), and there is more to take. The same request again
+ * goes on from there; `organization.deletion_started` holds what there was at the start.
+ */
+export class ExclusaoPorPartes extends Error {
+  constructor() {
+    super("exclusao_por_partes");
+    this.name = "ExclusaoPorPartes";
+  }
+}
+
+/** The browser gives a write 30 s, and the call in course still has up to 8. */
+const PRAZO_DAS_PARTES_MS = 15_000;
+/** Rolled back whole, and worth another try: a deadlock, a message that arrived meanwhile, a call cut at its limit. */
+const VALE_REPETIR = new Set(["40P01", "23503", "57014"]);
 
 /** O que a lápide da migration 0614 guarda e a retomada lê. */
 interface LapideDaExclusao {
@@ -297,6 +316,25 @@ async function limparArquivos(
   return { encontrados, removidos, falhas };
 }
 
+/**
+ * A foto do perfil de quem perdeu o login. Best-effort como o passo 4: uma
+ * falha fica no log e não desfaz a exclusão. Só depois do `deleteUser` — quem
+ * o GoTrue manteve continua usando a foto.
+ */
+async function apagarFotoDoPerfil(admin: SupabaseClient, userId: string): Promise<void> {
+  const pasta = `${PREFIXO_DO_AVATAR}${userId}`;
+  const bucket = admin.storage.from(BUCKET_DO_AVATAR_DO_PERFIL);
+  const { data, error } = await bucket.list(pasta);
+  const nomes = (data ?? []).map((o) => `${pasta}/${o.name}`);
+  const { error: remErr } = nomes.length ? await bucket.remove(nomes) : { error: null };
+  if (error || remErr) {
+    logger.warn("[exclusao] foto do perfil não removida", {
+      user_id: userId,
+      erro: (error ?? remErr)?.message,
+    });
+  }
+}
+
 /** Passo 5 — só quem o banco apontou como sem nenhum outro vínculo. */
 async function removerLogins(
   admin: SupabaseClient,
@@ -309,13 +347,17 @@ async function removerLogins(
     // Na retomada, o login pode já ter saído na tentativa interrompida.
     if (error && (error as { status?: number }).status === 404) {
       removidos.push(id);
+      await apagarFotoDoPerfil(admin, id);
       continue;
     }
     // O banco ainda referencia a pessoa (ex.: autora de um registro que não é
     // da organização excluída): o GoTrue recusa pela FK e o login fica. É o
     // desfecho correto — apagar forçado levaria dado alheio junto.
     if (error) mantidos.push({ id, motivo: error.message });
-    else removidos.push(id);
+    else {
+      removidos.push(id);
+      await apagarFotoDoPerfil(admin, id);
+    }
   }
   return { removidos, mantidos };
 }
@@ -375,18 +417,28 @@ export async function excluirOrganizacao(
   const inventario = await inventariarCanaisDaOrganizacao(admin, entrada.orgId);
   const loja = await inventariarNuvemshop(admin, entrada.orgId);
 
-  // 2. O banco, numa transação.
+  // 2. O banco, numa transação; a empresa grande sai em várias, e a última é a que a apaga.
   let rpc: { data: unknown; error: { code?: string; message: string } | null };
-  try {
-    rpc = await admin.rpc("fn_excluir_organizacao", {
-      p_org: entrada.orgId,
-      p_actor: entrada.atorId,
-      p_confirmacao: entrada.confirmacao,
-      p_motivo: motivo,
-      p_request_id: entrada.requestId,
-    });
-  } catch (err) {
-    throw new ExclusaoInterrompida(`exclusao_banco_sem_resposta: ${mensagemDe(err)}`);
+  const ate = Date.now() + PRAZO_DAS_PARTES_MS;
+  for (let houveParte = false; ; ) {
+    try {
+      rpc = await admin.rpc("fn_excluir_organizacao", {
+        p_org: entrada.orgId,
+        p_actor: entrada.atorId,
+        p_confirmacao: entrada.confirmacao,
+        p_motivo: motivo,
+        p_request_id: entrada.requestId,
+      });
+    } catch (err) {
+      throw new ExclusaoInterrompida(`exclusao_banco_sem_resposta: ${mensagemDe(err)}`);
+    }
+    const foiParte = !rpc.error && (rpc.data as { concluida?: boolean }).concluida === false;
+    if (!foiParte && !VALE_REPETIR.has(rpc.error?.code ?? "")) break;
+    houveParte ||= foiParte;
+    if (Date.now() < ate) continue;
+    // Only what moved is worth asking for again: a call that never fits says so below.
+    if (houveParte) throw new ExclusaoPorPartes();
+    break;
   }
   const rpcErr = rpc.error;
   if (rpcErr) {
@@ -404,6 +456,8 @@ export async function excluirOrganizacao(
     // Sem código, o erro não veio do Postgres: a resposta não chegou (rede,
     // gateway, restart) e o commit PODE ter acontecido.
     if (!rpcErr.code) throw new ExclusaoInterrompida(`exclusao_banco_sem_resposta: ${rpcErr.message}`);
+    if (await jaTinhaComecado(admin, entrada.orgId))
+      throw new ExclusaoInterrompida(`exclusao_banco_a_meio: ${rpcErr.message}`);
     throw new Error(`exclusao_banco: ${rpcErr.message}`);
   }
   const banco = rpc.data as {
@@ -420,6 +474,17 @@ export async function excluirOrganizacao(
     removiveis: banco.usuarios_removiveis ?? [],
     retomada: false,
   });
+}
+
+/** "Nothing was deleted" is false for a company whose first parts are gone. Unreadable counts as started. */
+async function jaTinhaComecado(admin: SupabaseClient, orgId: string): Promise<boolean> {
+  const { data, error } = await admin
+    .from("api_audit_log")
+    .select("action")
+    .eq("resource_type", "organization")
+    .eq("resource_id", orgId)
+    .in("action", ["organization.deletion_started"]);
+  return Boolean(error) || (data ?? []).length > 0;
 }
 
 /**

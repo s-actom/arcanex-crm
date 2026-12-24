@@ -9,6 +9,7 @@
  * a tabela não aceita escrita de sessão: a organização vem do cookie validado, e
  * contato, tipo e profissional são conferidos contra ela antes de gravar.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import { type NextRequest } from "next/server";
@@ -20,6 +21,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { nomeDoContato, type ContatoNomeavel } from "@/lib/contacts/rotulo-do-contato";
+import { sessionSees } from "@/lib/contacts/session-sees";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -42,7 +44,7 @@ const inscreverSchema = z.strictObject({
 
 async function seModuloDesligado(requestId: string): Promise<Response | null> {
   if (await moduloLigado(createAdminClient(), "lista_de_espera")) return null;
-  return fail("not_found", "Not found.", 404, { requestId });
+  return await recusaDeModulo(requestId, fail("not_found", "Not found.", 404, { requestId }));
 }
 
 export async function GET(): Promise<Response> {
@@ -158,6 +160,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     });
   }
   const pedido = parsed.data;
+  if (!(await sessionSees({ organizationId: org, role: authz.org.role }, "contacts", pedido.contact_id))) {
+    return fail("not_found", "Contato indisponível para a lista de espera.", 404, { requestId });
+  }
 
   const [{ data: contato }, { data: tipo }, { data: profissional }] = await Promise.all([
     admin.from("contacts").select("id").eq("organization_id", org).eq("id", pedido.contact_id)

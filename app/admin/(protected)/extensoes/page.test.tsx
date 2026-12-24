@@ -16,6 +16,7 @@ vi.mock("next/navigation", () => ({ notFound: vi.fn(() => { throw new Error("NOT
 vi.mock("@/lib/auth/server", () => ({
   loadAuthUser: vi.fn(async () => ({ is_platform_admin: true, locale: "pt-BR" })),
 }));
+vi.mock("@/lib/auth/requirePlatformAdmin", () => ({ requirePlatformAdmin: vi.fn(async () => ({})) }));
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() } }));
 vi.mock("@/lib/env", () => ({ env: { INTERNAL_SECRET: "segredo-interno-do-servidor-0123456789" } }));
 vi.mock("@/lib/supabase/admin", () => ({
@@ -31,7 +32,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
-import { HOST_API_VERSION } from "@/lib/extensions/manifest";
+import { HOST_API_VERSION, SUPPORTED_HOST_API_VERSIONS } from "@/lib/extensions/manifest";
 
 import Page from "./page";
 
@@ -157,7 +158,7 @@ describe("/admin/extensoes: atraso do módulo conectado", () => {
 
   it("módulo fora da faixa host_api: mostra o motivo em português simples", async () => {
     mocks.instalacoes = [
-      instalacao("i1", "servico", "connected", { min: 1, max: HOST_API_VERSION - 1 }),
+      instalacao("i1", "servico", "connected", { min: 1, max: Math.min(...SUPPORTED_HOST_API_VERSIONS) - 1 }),
     ];
     mocks.rpc.mockResolvedValue({ data: [], error: null });
     await abrir();

@@ -31,16 +31,13 @@ ARG NEXT_PUBLIC_SUPABASE_URL=https://placeholder.supabase.co
 ARG NEXT_PUBLIC_SUPABASE_ANON_KEY=placeholder-anon-key
 ARG NEXT_PUBLIC_APP_URL=https://placeholder.invalid
 ARG NEXT_PUBLIC_ADMIN_URL=https://placeholder.invalid
-# Teto de heap do build. O PADRÃO (4096) é o de quem builda na VPS pelo override
-# docker-compose.build.yml (docs/runbooks/deploy.md §4) e não muda. O CI passa
-# 6144 por build-arg (publish-image.yml): em 17/11 o type check do `next build`
-# passou de 4 GB e o imagens-ok caiu por "heap out of memory" (#4390, #4832).
-ARG NODE_HEAP_MB=4096
-# O build do Next é faminto: o heap default do Node (~2GB) estoura. NODE_OPTIONS
-# eleva pra 4GB. Isso é custo de QUEM BUILDA — o CI —, não de quem instala: o
-# caminho normal do self-hoster é `docker compose pull`, e o install.sh não
-# builda o app. Buildar na VPS é o override opcional de docker-compose.build.yml,
-# e é lá que o requisito de RAM de build se aplica (docs/runbooks/deploy.md §4).
+# Heap limit of the build, in MB. `next build` needs more than Node's default and, since
+# 17/11, more than 4096: it stops with "heap out of memory" (#4390, #4832). The default is
+# the value the workflows pass, because a build on the server (docker-compose.build.yml)
+# takes the default; packaging-artefato-do-cliente.test.ts keeps the two together.
+# Only who builds pays for it: the normal path is `docker compose pull`. The memory a
+# server needs to build is in docs/runbooks/deploy.md §4.
+ARG NODE_HEAP_MB=6144
 ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL \
     NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY \
     NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL \

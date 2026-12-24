@@ -65,6 +65,8 @@ export interface AtividadeDaEtapa {
 
 /** O que a conta precisa saber de cada etapa do funil. */
 export interface EtapaDaTaxa {
+  /** Post-sale mark (`crm_stages.keeps_won`). */
+  keeps_won?: boolean | null;
   id: string;
   is_won: boolean;
   is_lost: boolean;
@@ -125,6 +127,8 @@ export function calcularTaxas(
     if (etapa.is_won || etapa.is_lost) desfechos.set(etapa.id, etapa.is_won);
   }
 
+  const mantemGanho = new Set(etapas.filter((e) => e.keeps_won).map((e) => e.id));
+
   interface Mudanca {
     quando: number;
     de: string | null;
@@ -162,7 +166,10 @@ export function calcularTaxas(
       }
     }
     if (destino === null) continue;
-    const ganhou = desfechos.get(destino);
+    // A post-sale column holding a deal that passed through the won stage is still a sale.
+    const ganhou =
+      desfechos.get(destino) ??
+      (mantemGanho.has(destino) && passou.some((id) => desfechos.get(id) === true) ? true : undefined);
     if (ganhou === undefined) continue; // aberto — os abertos ficam de fora.
 
     for (const etapaId of new Set(passou)) {

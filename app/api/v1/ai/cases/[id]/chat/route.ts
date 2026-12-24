@@ -85,6 +85,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -187,6 +188,8 @@ async function contexto(ctx: Ctx, requestId: string): Promise<{ response: Respon
   if (!authz.ok) return { response: authz.response };
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { id: caseId } = await ctx.params;
+  const unseen = await refuseUnseen(authz, "agent_cases", caseId, requestId);
+  if (unseen) return { response: unseen };
 
   const db = await createClient();
   let visiveis: string[];

@@ -44,6 +44,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withServiceJob, guardServiceTools } from "@/lib/atendimento/fronteira-server";
 import type { JobRow, Queryable } from "@/lib/agent-engine/queue/queue";
+import type * as Modulos from "@/lib/instalacao/modulos";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -52,6 +53,10 @@ import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 vi.mock("@/lib/audit", () => ({
   audit: vi.fn(async () => undefined),
   isServiceRoleConfigured: vi.fn(() => true),
+}));
+vi.mock("@/lib/instalacao/modulos", async (importOriginal) => ({
+  ...(await importOriginal<typeof Modulos>()),
+  modulosLigados: vi.fn(async () => []),
 }));
 
 const { alterarAgendamentoHandler, marcarAgendamentoHandler, podeMarcarForaDaGrade } = await import(
@@ -192,6 +197,7 @@ function bancoEmMemoria(tabelas: Record<string, Linha[]>, olhar: Olhar = "tudo")
       // O gatilho de automação da Agenda sai por aqui (issue #877). Este arquivo
       // não é sobre ele — quem o vigia é `agenda-gatilho-leva-o-tipo-real`.
       if (fn === "emit_event") return { data: null, error: null };
+      if (fn === "fn_agenda_ocupacao_escondida") return { data: [], error: null }; // 9845: nobody is hidden here
       throw new Error(`[dublê] rpc não prevista: ${fn}`);
     },
   } as unknown as SupabaseClient;

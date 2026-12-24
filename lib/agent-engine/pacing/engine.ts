@@ -539,3 +539,18 @@ function formatInTz(instant: Date, timezone: string): string {
     timeStyle: 'medium',
   }).format(instant)} (${timezone})`;
 }
+
+/** Today's cap of the number: warm-up step by age and the number's own limit; `null` = no cap. */
+export function tetoDoDia(
+  agora: Date,
+  degraus: WarmupStep[],
+  numberActivatedAt: Date | null,
+  crmDailyLimit: number | null,
+): number | null {
+  // A future activation date (typo, clock skew) falls on the most conservative step.
+  const idadeDias = numberActivatedAt ? Math.max(0, (agora.getTime() - numberActivatedAt.getTime()) / DAY_MS) : 0;
+  const caps = [warmupCapFor(idadeDias, degraus), crmDailyLimit].filter(
+    (c): c is number => typeof c === 'number' && Number.isFinite(c),
+  );
+  return caps.length > 0 ? Math.min(...caps) : null;
+}

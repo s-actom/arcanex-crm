@@ -4,7 +4,7 @@ import Link from "next/link";
 
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
-import { blocosVisiveis } from "@/lib/ajuda/hub";
+import { blocosVisiveis, rotuloDaVersao } from "@/lib/ajuda/hub";
 import { destinosDaInterface } from "@/lib/navigation/interface";
 import { BlocoDoPapel } from "./_papel";
 
@@ -29,9 +29,7 @@ export function AjudaConteudo() {
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">{t("Ajuda")}</h1>
         <p className="text-sm text-muted-foreground">
-          {t(
-            "O caminho para cada tarefa, e onde ir quando algo não sai como esperado.",
-          )}
+          {t("O caminho para cada tarefa, e onde ir quando algo não sai como esperado.")}
         </p>
       </header>
 
@@ -41,7 +39,7 @@ export function AjudaConteudo() {
       <div className="grid gap-6 md:grid-cols-2">
         {blocos.map((bloco) => (
           <section key={bloco.titulo} className="flex flex-col gap-2">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+            <h2 className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
               {t(bloco.titulo)}
             </h2>
             <ul className="flex flex-col divide-y rounded-lg border">
@@ -50,6 +48,9 @@ export function AjudaConteudo() {
                   <Link
                     href={item.href}
                     data-testid={`ajuda-${item.href.replace(/\//g, "-")}`}
+                    // The version each article holds from, on demand: as a line
+                    // under every item it repeated the same words down the page.
+                    title={t("Vale a partir da versão {versao}").replace("{versao}", rotuloDaVersao(item.desde))}
                     className="flex min-h-11 flex-col gap-0.5 p-3 hover:bg-muted/50"
                   >
                     <span className="text-sm font-medium">{t(item.texto)}</span>

@@ -146,6 +146,54 @@ echo "e-mail"
 ok "aceita e-mail válido"     pass   v_email "voce@empresa.com.br"
 ok "rejeita sem @"            reject v_email "voce.empresa.com.br"          "inválido"
 
+echo "idioma: os códigos do menu (pt-BR, es, en, fr), e o atalho numérico do menu"
+# O `en` já era idioma do PRODUTO — `lib/i18n/registro.ts` o registra com nível
+# `telas_principais` e o catálogo vive em `lib/i18n/traducoes/en.json`. Quem não o
+# conhecia era o instalador: o menu oferecia dois e a normalização do `.env`
+# mandava para pt-BR tudo que não fosse espanhol (#755).
+#
+# A lista aqui é a do REGISTRO do produto, não uma terceira: `en` e não `en-US`
+# (com a tag pura o navegador resolve data e número pela região de quem lê), e
+# `en-US` de propósito NÃO entra — quem digitar isso no `.env` à mão cai no
+# padrão na gravação, em vez de gravar um código que o produto não tem.
+ok "aceita en (código)"        pass   v_locale "en"
+ok "aceita en (opção 1)"       pass   v_locale "1"
+ok "aceita pt-BR (código)"     pass   v_locale "pt-BR"
+ok "aceita pt-BR (opção 2)"    pass   v_locale "2"
+ok "aceita es (código)"        pass   v_locale "es"
+ok "aceita es (opção 3)"       pass   v_locale "3"
+ok "aceita fr (código)"        pass   v_locale "fr"
+ok "aceita fr (opção 4)"       pass   v_locale "4"
+ok "aceita Enter (vazio)"      pass   v_locale ""
+# A recusa só conta se a MENSAGEM ensinar a opção nova: um menu que aceita `4` e
+# uma mensagem que não o cita deixa quem digitou `5` sem saber que o francês existe
+# (#6273; até ali a opção fora do menu era `4`, e a mensagem citava o inglês).
+# O número de fora é `99`, e não o seguinte ao último: com o seguinte, todo idioma
+# novo reprovava aqui por passar a existir (foi o que o francês fez, no PR #6282).
+ok "rejeita opção fora do menu"   reject v_locale "99"    "4 (Français)"
+ok "rejeita código não registrado" reject v_locale "en-US" "4 (Français)"
+
+echo "idioma: a gravação usa a MESMA tabela da validação (o código, não o número)"
+# `codigo_do_idioma` é a tabela única das duas pontas. Duas listas divergem no
+# primeiro idioma novo, e o sintoma é mudo: o menu aceita `3`, a normalização não
+# conhece `3` e a instalação nasce em português — foi o defeito do modo `--yes`,
+# que não passa por `v_locale` nenhuma e por isso nem recusa nem avisa.
+for par in "1:en" "2:pt-BR" "3:es" "4:fr" "pt-BR:pt-BR" "es:es" "en:en" "fr:fr" ":en"; do
+  entrada="${par%%:*}"; esperado="${par##*:}"; obtido=""
+  obtido="$(codigo_do_idioma "$entrada" 2>/dev/null || true)"
+  if [ "$obtido" != "$esperado" ]; then
+    printf '  ✗ idioma [%s] devia virar [%s] e virou [%s]\n' \
+      "${entrada:-Enter}" "$esperado" "${obtido:-(vazio)}"; fail=1
+  else
+    printf '  ✓ idioma [%s] → [%s]\n' "${entrada:-Enter}" "$obtido"
+  fi
+done
+if codigo_do_idioma "en-US" >/dev/null 2>&1; then
+  printf '  ✗ en-US foi aceito pela tabela — os códigos são os de lib/i18n/registro.ts\n'; fail=1
+else
+  printf '  ✓ en-US (fora do registro) é recusado; o .env cai no padrão en\n'
+fi
+
 echo "URL do Supabase: a da nuvem E a de um Supabase próprio"
 # O gate de formato exigia `.supabase.co` e matava quem roda Supabase
 # self-hosted com a frase "Ela termina em .supabase.co" — recusa do dado CERTO, e
@@ -570,7 +618,7 @@ TMP3="$(mktemp -d)"
 (
   MARCA="$TMP3/executou"
   mkdir -p "$TMP3/bin" "$TMP3/proj"
-  cp install.sh _common.sh _manifestos.sh _i18n.sh "$TMP3/"
+  cp install.sh _common.sh _manifestos.sh _i18n.sh _backup-schedule.sh _proxies-confiaveis.sh "$TMP3/"
   : > "$TMP3/proj/docker-compose.prod.yml"
   cat > "$TMP3/bin/docker" <<'STUBDOCKER'
 #!/usr/bin/env bash
@@ -915,7 +963,7 @@ else
 fi
 
 hc_dir="$(mktemp -d)"
-cp ./healthcheck.sh ./_common.sh ./_i18n.sh ./_manifestos.sh "$hc_dir/"
+cp ./healthcheck.sh ./_common.sh ./_i18n.sh ./_manifestos.sh ./_backup-schedule.sh "$hc_dir/"
 printf 'NEXT_PUBLIC_SUPABASE_URL=\n' > "$hc_dir/.env"
 : > "$hc_dir/docker-compose.prod.yml"
 mkdir -p "$hc_dir/bin"
@@ -1181,8 +1229,8 @@ echo "cron: instalar uma instância não pode silenciar a outra"
 # a linha de QUALQUER instalação: subir uma segunda instância na mesma máquina
 # apagava as duas linhas da primeira, em silêncio.
 CRONTAB_VIZINHO='0 8 * * * /root/trend-radar/run_full_vps.sh
-* * * * * curl -fsS -H "Authorization: Bearer SEGREDO" "https://crm.github.com/s-actom/arcanex-crm/api/v1/cron/event-log-drain" >/dev/null 2>&1
-*/5 * * * * cd /root/Aula-Youtube/Arcanex CRM && bash selfhost-kit/agent.sh >/dev/null 2>&1'
+* * * * * curl -fsS -H "Authorization: Bearer SEGREDO" "https://crm.example.com/api/v1/cron/event-log-drain" >/dev/null 2>&1
+*/5 * * * * cd /root/Aula-Youtube/ArcanexCRM && bash selfhost-kit/agent.sh >/dev/null 2>&1'
 
 cron_ok() {  # cron_ok <descrição> <esperado_no_resultado> <marcador> <legado> <linha_nova>
   local desc="$1" espera="$2" marcador="$3" legado="$4" nova="$5" out
@@ -1192,9 +1240,9 @@ cron_ok() {  # cron_ok <descrição> <esperado_no_resultado> <marcador> <legado>
 }
 NOVO_TAG='# arcanex:/root/instalacao-nova'
 NOVA_URL='https://crm-novo.exemplo.com.br/api/v1/cron/event-log-drain'
-cron_ok "o drain do vizinho sobrevive"  'crm.github.com/s-actom/arcanex-crm/api/v1/cron/event-log-drain' \
+cron_ok "o drain do vizinho sobrevive"  'crm.example.com/api/v1/cron/event-log-drain' \
         "$NOVO_TAG" "$NOVA_URL" "* * * * * curl \"$NOVA_URL\" $NOVO_TAG"
-cron_ok "o agente do vizinho sobrevive" 'cd /root/Aula-Youtube/Arcanex CRM && bash selfhost-kit/agent.sh' \
+cron_ok "o agente do vizinho sobrevive" 'cd /root/Aula-Youtube/ArcanexCRM && bash selfhost-kit/agent.sh' \
         "$NOVO_TAG" "cd /root/instalacao-nova && bash selfhost-kit/agent.sh" \
         "*/5 * * * * cd /root/instalacao-nova && bash selfhost-kit/agent.sh $NOVO_TAG"
 cron_ok "a linha alheia (trend-radar) sobrevive" '/root/trend-radar/run_full_vps.sh' \
@@ -1202,9 +1250,9 @@ cron_ok "a linha alheia (trend-radar) sobrevive" '/root/trend-radar/run_full_vps
 
 # Re-executar a MESMA instalação substitui a própria linha em vez de empilhar —
 # inclusive a legada, escrita antes de o marcador existir.
-reexec="$(printf '%s\n' "$CRONTAB_VIZINHO" | cron_merge '# arcanex:/root/Aula-Youtube/Arcanex CRM' \
-          'cd /root/Aula-Youtube/Arcanex CRM && bash selfhost-kit/agent.sh' \
-          '*/5 * * * * cd /root/Aula-Youtube/Arcanex CRM && bash selfhost-kit/agent.sh # arcanex:/root/Aula-Youtube/Arcanex CRM')"
+reexec="$(printf '%s\n' "$CRONTAB_VIZINHO" | cron_merge '# arcanex:/root/Aula-Youtube/ArcanexCRM' \
+          'cd /root/Aula-Youtube/ArcanexCRM && bash selfhost-kit/agent.sh' \
+          '*/5 * * * * cd /root/Aula-Youtube/ArcanexCRM && bash selfhost-kit/agent.sh # arcanex:/root/Aula-Youtube/ArcanexCRM')"
 n_agent="$(printf '%s\n' "$reexec" | grep -cF 'selfhost-kit/agent.sh')"
 if [ "$n_agent" = 1 ]; then printf '  ✓ re-executar a mesma instalação não duplica a linha\n'
 else printf '  ✗ re-executar duplicou: %s linhas de agent.sh\n' "$n_agent"; fail=1; fi
@@ -1733,14 +1781,14 @@ dec_ok "Caddy de OUTRO Arcanex → bloqueia" bloqueia "80 e 443" "outro"     "cr
 # "crm") — e é justamente o nome do projeto que NÃO difere no caso real: o
 # projeto do compose é o basename da pasta, e toda cópia do repo se chama
 # Arcanex CRM. Medido numa VPS de produção em 2026-08-24: a instalação de uma
-# aula em /root/apagar7/Arcanex CRM viu o Caddy da produção em
+# aula em /root/apagar7/ArcanexCRM viu o Caddy da produção em
 # /root/ArcanexCRM com o MESMO projeto `arcanex-crm`, concluiu "é a
 # re-execução" e subiu por cima — trocando o banco do CRM no ar sem um aviso.
 # Quem distingue as duas é a ÁRVORE (label com.docker.compose.project.working_dir),
 # não o nome.
 dec_ok "cópia irmã: mesmo projeto, OUTRA árvore → bloqueia" \
   bloqueia "80 e 443" "arcanex-crm" "arcanex-crm" "caddy:2-alpine" "arcanex-crm-caddy-1" \
-  "/root/ArcanexCRM" "/root/apagar7/Arcanex CRM"
+  "/root/ArcanexCRM" "/root/apagar7/ArcanexCRM"
 # O outro lado da mesma moeda: re-execução DE VERDADE é mesma árvore, e tem de
 # seguir passando (é o caminho que o kit manda usar para corrigir uma resposta).
 dec_ok "re-execução real: mesmo projeto, MESMA árvore → segue" \
@@ -1752,7 +1800,7 @@ dec_ok "re-execução real: mesmo projeto, MESMA árvore → segue" \
 # sendo a rede que pega o resto.
 dec_ok "sem árvore conhecida: mantém o comportamento anterior" \
   caddy "80 e 443" "arcanex-crm" "arcanex-crm" "caddy:2-alpine" "arcanex-crm-caddy-1" \
-  "" "/root/apagar7/Arcanex CRM"
+  "" "/root/apagar7/ArcanexCRM"
 dec_ok "Traefik da hospedagem → por ele"    traefik  "80 e 443" "coolify"   "crm" "traefik:v3.3"   "coolify-proxy"
 dec_ok "ocupante não identificado → bloqueia" bloqueia "80"     ""          "crm" ""              ""
 dec_ok "projeto vazio não casa projeto vazio" bloqueia "80"     ""          ""    "nginx"         "web"
@@ -2076,6 +2124,7 @@ OWNER_PASSWORD='senha12345'"
 
 # montar_vps <raiz> <pasta do projeto>   < corpo do dublê de `docker`
 # Define VPS_RAIZ / VPS_PROJ / VPS_LOG para o `rodar` logo abaixo.
+. ../tests/shell/_banco-responde.sh
 montar_vps() {
   local raiz="$1" pasta="$2"
   VPS_RAIZ="$raiz"; VPS_PROJ="$raiz/$pasta"; VPS_LOG="$raiz/docker.log"
@@ -2089,8 +2138,12 @@ montar_vps() {
   # topo, igual ao `_common.sh`. Sem eles aqui, o script morre na LINHA 21 — antes
   # de qualquer mensagem — e todo cenario reporta "o update.sh nao chegou ao
   # banco / ao fim / ao up -d", que le como defeito do produto e e cenario faltando.
-  cp install.sh update.sh backup.sh _common.sh _manifestos.sh _i18n.sh marca-emails.sh manutencao.sh "$raiz/"
+  cp install.sh update.sh backup.sh _common.sh _manifestos.sh _i18n.sh _backup-schedule.sh scheduled-backup.sh marca-emails.sh manutencao.sh _proxies-confiaveis.sh "$raiz/"
+  cp _fecho-do-restauro.sql _senha-do-banco.sh _permissoes-da-copia.sql "$raiz/"
   cp -R manutencao "$raiz/"
+  # The version that the update goes to brings its own kit, and it is that one that goes on.
+  mkdir "$VPS_PROJ/selfhost-kit"
+  cp -R "$raiz"/*.sh "$raiz"/*.sql "$raiz/manutencao" "$VPS_PROJ/selfhost-kit/"
   : > "$VPS_PROJ/docker-compose.prod.yml"
   cat > "$raiz/bin/docker"
   # O corpo fornecido por cada cenário continua cuidando de compose/exec.
@@ -2108,9 +2161,13 @@ if [ "${1:-}" = buildx ] && [ "${2:-}" = imagetools ] && [ "${3:-}" = inspect ];
   esac
   exit 0
 fi
-exec "$(dirname "$0")/docker-inner" "$@"
+"$(dirname "$0")/docker-inner" "$@"; rc=$?
+# backup.sh refuses a dump whose permissions would not reopen the database (V02).
+case " $* " in *" pg_dump "*|*" -f /acl.sql "*) printf '%s\n' '-- arcanex-porta: abaixo' 'GRANT USAGE ON SCHEMA public TO authenticated;' ;; esac
+exit "$rc"
 STUBOCI
-  chmod +x "$raiz/bin/docker-inner"
+  chmod +x "$raiz/bin/docker" "$raiz/bin/docker-inner"
+  banco_responde "$raiz/bin"
   # Só o v_supabase_url exige resposta online (000 reprova, e quem responde tem
   # de ser o GoTrue — o ramo `*auth/v1/verify*`); os outros toleram.
   #
@@ -2449,6 +2506,168 @@ STUB
 ) || fail=1
 rm -rf "$TMP3B"
 
+echo "integração: sem cópias agendadas, o instalador di-lo e não promete o contrário"
+TMP_SEM_AGENDA="$(mktemp -d)"
+(
+  montar_vps "$TMP_SEM_AGENDA" "crmsemagenda" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$DOCKER_LOG"
+case "$1" in
+  compose) case "$*" in *" exec "*) printf 'healthy\n{"data":{"status":"healthy"}}\n' ;; esac; exit 0 ;;
+esac
+exit 0
+STUB
+  # A crontab that refuses only the backup line: the other crons of the installer
+  # die on a refusal, before the backup is reached.
+  cat > "$TMP_SEM_AGENDA/bin/crontab" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+  -l) [ -f "$CRONTAB_SANDBOX" ] || { echo "no crontab for t" >&2; exit 1; }; cat "$CRONTAB_SANDBOX" ;;
+  -) novo="$(cat)"; case "$novo" in *crmsemagenda/selfhost-kit/scheduled-backup.sh*) exit 1 ;; esac; printf '%s\n' "$novo" > "$CRONTAB_SANDBOX" ;;
+esac
+STUB
+  chmod +x "$TMP_SEM_AGENDA/bin/crontab"
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
+  saida="$(rodar install.sh --yes)"
+  if grep -qE 'cópia agendada (todas as noites|no crontab)' <<<"$saida"; then
+    printf '  ✗ o ecrã final promete cópias que não foram agendadas\n'; exit 1
+  fi
+  if grep -q 'drop schema' <<<"$saida"; then
+    printf '  ✗ uma instalação completa sem agenda manda apagar o schema (ecrã de recuperação)\n'; exit 1
+  fi
+  if ! grep -q 'NÃO há cópias automáticas dos dados' <<<"$saida"; then
+    printf '  ✗ o instalador não disse que não há cópias automáticas: %s\n' "$(grep -v '^$' <<<"$saida" | tail -3 | tr '\n' ' ')"; exit 1
+  fi
+  printf '  ✓ sem agenda: o instalador diz que não há cópias automáticas\n'
+) || fail=1
+rm -rf "$TMP_SEM_AGENDA"
+
+echo "integração: instalação em inglês — o terceiro idioma chega ao .env E ao banco (#755)"
+# A tradução inglesa já existia no produto (`lib/i18n/registro.ts:101`, nível
+# `telas_principais`, catálogo em `lib/i18n/traducoes/en.json`); o que faltava era
+# o INSTALADOR aceitar `en` — nas DUAS pontas, que recusavam por caminhos
+# diferentes e com a mesma frase de menu: a entrevista não aceitava a opção `3`
+# (`v_locale`) e o `--yes` morria em `APP_LOCALE inválido` ao validar o `.env`.
+# Medido antes do conserto: `install.sh --yes` com `APP_LOCALE=en` aborta em
+# "✖ APP_LOCALE inválido: Escolha 1 (Português) ou 2 (Español)".
+#
+# As três rodadas (pt-BR, es, en) usam o MESMO molde de sandbox e o MESMO `.env`
+# de partida; o que muda é uma linha. O diff no fim é o controle de que o idioma
+# novo não mexeu em mais nada.
+TMP_EN="$(mktemp -d)"
+(
+  # Um sandbox por idioma, e não três rodadas no mesmo: a segunda instalação no
+  # mesmo diretório toma outro caminho (o schema já existe e ela reaplica o
+  # baseline), então a terceira rodada mediria outra coisa — e o teste passaria a
+  # depender da ORDEM das rodadas, que é o oposto de medir o idioma.
+  sandbox_ingles() {  # sandbox_ingles <raiz> <pasta do projeto>
+    montar_vps "$1" "$2" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$DOCKER_LOG"
+# O SQL do bootstrap entra por STDIN (`psql … <<SQL`), e o dublê de `docker` só
+# veria o argv: sem guardar o stdin, não haveria como provar que o idioma chegou
+# ao BANCO — a asserção pararia no `.env`. Só o ramo do `psql` consome stdin, de
+# propósito: um `cat` incondicional comeria a fila de respostas das entrevistas.
+case " $* " in
+  *" psql "*) cat >> "${DOCKER_LOG}.stdin" ;;
+  *)
+    case "$1" in
+      compose) case "$*" in *" exec "*) printf 'healthy\n{"data":{"status":"healthy"}}\n' ;; esac ;;
+    esac ;;
+esac
+exit 0
+STUB
+  }
+
+  # Segredos FIXOS no `.env` semeado: o install.sh SORTEIA estes quando faltam
+  # (`: "${INTERNAL_SECRET:=$(gen_hex)}"`, install.sh:1586-1603). Num teste cujo
+  # controle é o `diff` do arquivo gerado, valor sorteado é ruído que parece
+  # defeito — as três rodadas sairiam diferentes em treze chaves e o diff nunca
+  # fecharia. Valor curto de propósito: o que se mede aqui é que eles chegam
+  # iguais nas três rodadas, não o formato (nenhum deles é validado no install).
+  # Chave sorteada NOVA no install.sh precisa entrar nesta lista — o diff do fim
+  # diz qual. O par VAPID fica de fora porque quem o gera é o `completar_par_vapid`,
+  # e as duas linhas dele são filtradas do diff.
+  SEGREDOS_FIXOS='INTERNAL_SECRET=fixo-interno
+INTERNAL_CRON_SECRET=fixo-cron
+NUVEMSHOP_OAUTH_ENCRYPTION_KEY=fixo-nuvemshop
+CPF_ENCRYPTION_KEY=fixo-cpf
+AI_CRED_AES_KEY=fixo-ia
+WAHA_BYO_ENCRYPTION_KEY=fixo-waha
+IMPERSONATE_COOKIE_SECRET=fixo-impersonate
+LGPD_SIGNING_KEY=fixo-lgpd
+WAHA_HMAC_SECRET=fixo-hmac
+SRH_TOKEN=fixo-srh
+WAHA_API_KEY=fixo-waha-api
+WACALLS_ADMIN_PASSWORD=fixo-wacalls
+WACALLS_API_TOKEN=fixo-wacalls-token'
+
+  instalar_em() {  # instalar_em <pt-BR|es|en|fr> → o install.sh --yes, com aquele idioma no .env
+    printf '%s\n%s\nAPP_LOCALE=%s\n' "$BASE_ENV" "$SEGREDOS_FIXOS" "$1" > "$VPS_PROJ/.env"
+    : > "${VPS_LOG}.stdin"
+    (cd "$VPS_PROJ" && env PATH="$VPS_RAIZ/bin:$PATH" DOCKER_LOG="$VPS_LOG" \
+      CRONTAB_SANDBOX="$CRONTAB_SANDBOX" SUPABASE_ACCESS_TOKEN= \
+      ARCANEX_RELEASES_LATEST_URL=https://api.github.com/repos/exemplo/releases/latest \
+      bash "$VPS_RAIZ/install.sh" --yes </dev/null 2>&1 || true) | sed -E 's/\x1b\[[0-9;]*m//g'
+  }
+
+  for idioma in pt-BR es en fr; do
+    # Mesmo NOME de projeto em todos: o nome entra em chave derivada do diretório,
+    # e o diff do fim tem de isolar o idioma, não o sandbox.
+    sandbox_ingles "$TMP_EN/vps-$idioma" "crm"
+    saida="$(instalar_em "$idioma")"
+    # Sem a âncora do fim, um install que morresse antes passaria: a ausência do
+    # idioma errado no .env não é prova de instalação que rodou.
+    if ! grep -q 'Instalação concluída' <<<"$saida"; then
+      printf '  ✗ a instalação em %s não chegou à tela final — cenário inconclusivo\n' "$idioma"
+      printf '     última linha: %s\n' "$(printf '%s' "$saida" | grep -v '^$' | tail -1)"
+      exit 1
+    fi
+    gravado="$(valor_no_env "$VPS_PROJ/.env" APP_LOCALE)"
+    if [ "$gravado" != "$idioma" ]; then
+      printf '  ✗ instalação em %s gravou APP_LOCALE=[%s] no .env\n' "$idioma" "${gravado:-(ausente)}"
+      printf '     a normalização precisa usar a MESMA tabela do v_locale (codigo_do_idioma):\n'
+      printf '     duas listas deixam o menu aceitar 3 e a gravação cair em pt-BR, sem erro.\n'
+      exit 1
+    fi
+    cp "$VPS_PROJ/.env" "$TMP_EN/env-$idioma"
+    cp "${VPS_LOG}.stdin" "$TMP_EN/sql-$idioma" 2>/dev/null || : > "$TMP_EN/sql-$idioma"
+    printf '  ✓ instalação em %s: .env com APP_LOCALE=%s e tela final\n' "$idioma" "$gravado"
+  done
+
+  # O BANCO, e não só o arquivo: a organização nasce com o locale escolhido (é ela
+  # que responde pelos convidados que ainda não existem), e o usuário dono também.
+  if ! grep -q "'Minha Empresa','en'" "$TMP_EN/sql-en"; then
+    printf '  ✗ o INSERT de organizations não levou o locale em inglês\n'
+    printf '     SQL capturado: %s\n' "$(grep -m1 'values (' "$TMP_EN/sql-en" || echo '(nenhum)')"
+    exit 1
+  fi
+  if ! grep -q "set locale = 'en'" "$TMP_EN/sql-en"; then
+    printf '  ✗ a re-execução não leva o inglês para a organização que ainda está no padrão\n'
+    exit 1
+  fi
+  printf '  ✓ o inglês chega ao banco: organizations.locale e o update da re-execução\n'
+
+  # CONTROLE — o idioma novo muda UMA linha do arquivo gerado. Se `en` mexesse em
+  # outra chave (imagem, tag, proxy), o diff abaixo mostra; e pt-BR × es continua
+  # byte a byte igual ao que sempre foi. Ficam de fora as duas linhas do par VAPID,
+  # que a instalação sorteia por conta própria (`completar_par_vapid`, ADR-0006) e
+  # não têm relação com o idioma. The Server Actions key is drawn per installation too.
+  for par in "pt-BR es" "pt-BR en" "pt-BR fr"; do
+    set -- $par
+    if ! diff -u <(grep -vE '^(APP_LOCALE|VAPID_PUBLIC_KEY|VAPID_PRIVATE_KEY|NEXT_SERVER_ACTIONS_ENCRYPTION_KEY)=' "$TMP_EN/env-$1") \
+                 <(grep -vE '^(APP_LOCALE|VAPID_PUBLIC_KEY|VAPID_PRIVATE_KEY|NEXT_SERVER_ACTIONS_ENCRYPTION_KEY)=' "$TMP_EN/env-$2") \
+                 > "$TMP_EN/diff-$1-$2"; then
+      printf '  ✗ o .env gerado em %s e em %s difere em algo além do idioma:\n' "$1" "$2"
+      sed 's/^/       /' "$TMP_EN/diff-$1-$2" | head -30
+      exit 1
+    fi
+    printf '  ✓ .env de %s × %s: idêntico fora a linha do APP_LOCALE (%s bytes)\n' \
+      "$1" "$2" "$(wc -c < "$TMP_EN/env-$2" | tr -d ' ')"
+  done
+) || fail=1
+rm -rf "$TMP_EN"
+
 echo "packaging: a instalação resolve a última versão publicada"
 # O outro lado da regra de ouro: com um remoto que TEM tags, o install precisa
 # escolher a maior — e não a primeira que aparecer. `git ls-remote` devolve por
@@ -2700,7 +2919,7 @@ case "$1" in
 esac
 exit 0
 STUB
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
 
   # O .env da entrevista pulada: BASE_ENV sem NENHUMA chave de IA.
   printf '%s\n' "$BASE_ENV" \
@@ -2822,12 +3041,9 @@ echo "integração: consentimento de telemetria no --yes (issue #668)"
 # (chave DECLARADA com o token `comunidade`) — as duas viram texto igual em
 # qualquer grep do fonte, e só aparecem no comportamento.
 #
-# A #4936 mudou o token do aceite: vazio deixou de significar "Sentry do
-# projeto" e passou a significar DESLIGADO (lib/sentry/dsn.ts), então o que o
-# install.sh grava no "sim" é `SENTRY_DSN=comunidade`. A chave vazia que ficou
-# de quem instalou antes continua sendo PRESERVADA na reexecução (é escolha
-# registrada, não lacuna) e quem a converte é o update.sh — por isso o cenário
-# dela está aqui, esperando o vazio e não o token.
+# `SENTRY_DSN=comunidade` é o token antigo de aceite: a aplicação recusa-o e o
+# kit já não o grava nem o converte. Um valor que já está no `.env` é escolha
+# registrada e a reexecução não o troca — os cenários abaixo medem isso.
 #
 # O caso (a) COPIA do template as linhas do Sentry em vez de reescrevê-las: é
 # assim que reativar a chave lá reprova aqui. Sem isso, o cenário mediria o
@@ -2854,7 +3070,7 @@ case "$1" in
 esac
 exit 0
 STUB
-      mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+      mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
       saida="$(rodar install.sh --yes "$extra")"
       # CONTROLE POSITIVO: a régua dos cenários de provedor acima. Se o `.env`
       # saiu pela metade, a ausência da linha esperada não mede consentimento
@@ -3030,7 +3246,7 @@ echo "integração: instalar de uma CÓPIA IRMÃ, com o CRM já no ar (2026-08-2
 # então o projeto colide e a versão anterior dizia "é a re-execução, siga".
 TMP_IRMA="$(mktemp -d)"
 (
-  montar_vps "$TMP_IRMA" "ArcanexCRM" <<'STUB'
+  montar_vps "$TMP_IRMA" "Arcanex CRM" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$DOCKER_LOG"
 case "$1" in
@@ -3241,6 +3457,10 @@ strings_de_schema() {
 URL_DO_APP="$(printf '%s\n' "$BASE_ENV" | sed -n "s/^SUPABASE_DB_URL='\(.*\)'$/\1/p")"
 URL_DO_DONO='postgresql://supabase_admin:senhadodono@db-proprio.exemplo.com.br:5432/postgres'
 
+# What reaches the docker command line is the string WITHOUT its password, which
+# travels in the environment (tests/shell/senha-da-base-fora-dos-argumentos).
+sem_senha() { printf '%s' "$1" | sed -E 's#(://[^:/@]+):[^@]*@#\1@#'; }
+
 TMP_DDL_A="$(mktemp -d)"
 (
   montar_vps "$TMP_DDL_A" "crmddla" <<'STUB'
@@ -3251,7 +3471,7 @@ case "$1" in
 esac
 exit 0
 STUB
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
   rodar install.sh --yes >/dev/null
 
   # Vacuidade: sem chamada ao Postgres não há o que medir, e a lista vazia de
@@ -3262,7 +3482,7 @@ STUB
     printf '     (esperadas: extensões, sonda de schema, baseline, contagem de tabelas, promoção do dono)\n'; exit 1
   fi
   vistas="$(strings_de_banco)"
-  if [ "$vistas" != "$URL_DO_APP" ]; then
+  if [ "$vistas" != "$(sem_senha "$URL_DO_APP")" ]; then
     printf '  ✗ sem SUPABASE_DB_ADMIN_URL o kit deixou de usar a string de sempre — quem já instalou quebra:\n'
     printf '%s\n' "$vistas" | sed 's/^/       /'; exit 1
   fi
@@ -3280,7 +3500,7 @@ case "$1" in
 esac
 exit 0
 STUB
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
   # Pelo AMBIENTE, e não por uma linha no `.env`: é o caminho que NÃO deixa a
   # credencial do dono no arquivo que o compose entrega aos contêineres. Se o
   # cenário a declarasse no `.env`, o laço de preservação do install.sh a
@@ -3294,7 +3514,7 @@ STUB
     printf '  ✗ o install.sh falou %s vez(es) com o Postgres — teste inconclusivo, não verde\n' "${n:-0}"; exit 1
   fi
   vistas="$(strings_de_schema)"
-  if [ "$vistas" != "$URL_DO_DONO" ]; then
+  if [ "$vistas" != "$(sem_senha "$URL_DO_DONO")" ]; then
     printf '  ✗ com SUPABASE_DB_ADMIN_URL declarada, o schema NÃO foi por ela:\n'
     printf '%s\n' "$vistas" | sed 's/^/       /'
     printf '     esperava só: %s\n' "$URL_DO_DONO"
@@ -3306,7 +3526,7 @@ STUB
   # MESMA execução, a sonda que confere a connection string do app tem de
   # continuar usando a do app. Um patch que substituísse a variável em bloco
   # deixaria a asserção de cima verde e esta vermelha.
-  if ! grep -qF -- "psql $URL_DO_APP -tAc select 1" "$VPS_LOG"; then
+  if ! grep -qF -- "psql $(sem_senha "$URL_DO_APP") -tAc select 1" "$VPS_LOG"; then
     printf '  ✗ a sonda que valida a conexão do APP deixou de usar a string do app\n'
     printf '     — ela passaria a aprovar uma credencial que o app nunca vai usar.\n'
     grep -nE 'psql .* -tAc select 1$' "$VPS_LOG" | sed 's/^/       /'; exit 1
@@ -3351,7 +3571,7 @@ case "$1" in
 esac
 exit 0
 STUB
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
   # O update.sh decide o que instalar por TAG: sem versão publicada ele para
   # antes do banco, e o teste passaria vazio.
   (cd "$VPS_PROJ" && git init -q -b main . \
@@ -3371,7 +3591,7 @@ NEXT_PUBLIC_APP_URL='https://crm.exemplo.com.br'")"
     printf '     última linha da saída: %s\n' "$(printf '%s' "$saida" | tail -1)"; exit 1
   fi
   vistas="$(strings_de_banco)"
-  if [ "$vistas" != "$URL_DO_DONO" ]; then
+  if [ "$vistas" != "$(sem_senha "$URL_DO_DONO")" ]; then
     printf '  ✗ a atualização não usou a conexão do dono:\n'
     printf '%s\n' "$vistas" | sed 's/^/       /'; exit 1
   fi
@@ -3380,12 +3600,10 @@ NEXT_PUBLIC_APP_URL='https://crm.exemplo.com.br'")"
 rm -rf "$TMP_DDL_C"
 
 echo "install.sh re-executado: deadlock no baseline faz o arquivo ser aplicado de novo"
-# Sobre um banco que JÁ tem o schema, o install.sh segue o contrato do update.sh
-# (sem ON_ERROR_STOP) e tinha o mesmo buraco: um `deadlock detected` com o app no
-# ar deixava um `drop policy` sem o `create` seguinte — medido numa VPS real na
-# v1.27.3, pelo update.sh. A função é uma só (`reaplicar_baseline`, _common.sh),
-# com suíte própria em tests/shell/baseline-reaplica-apos-disputa.test.sh; este
-# caso prova que o install.sh passa por ela.
+# Sobre um banco que JÁ tem o schema, um `deadlock detected` com o app no ar deixava um
+# `drop policy` sem o `create` seguinte — medido numa VPS real na v1.27.3, pelo update.sh. O
+# passo é um só (`aplicar_banco`, _common.sh), com provas próprias em
+# tests/invariants/kit-database-step.test.ts; este caso prova que o install.sh passa por ele.
 TMP_REAPLICA="$(mktemp -d)"
 (
   montar_vps "$TMP_REAPLICA" "crmreaplica" <<'STUB'
@@ -3397,43 +3615,84 @@ esac
 case "$*" in
   # A sonda "o schema já existe?" responde que sim: é o ramo sob prova.
   *"table_name='organizations'"*) printf '1\n' ;;
-  # A 1ª aplicação do baseline perde uma disputa; as seguintes saem limpas.
-  *" -f /b.sql")
+  # A 1ª aplicação do baseline perde uma disputa; a seguinte entra.
+  *" -qtA -f -")
     marca="$(dirname "$DOCKER_LOG")/baseline-passadas"
     printf x >> "$marca"
-    [ "$(wc -c < "$marca" | tr -d ' ')" = 1 ] && printf 'psql:/b.sql:16766: ERROR:  deadlock detected\n' ;;
+    [ "$(wc -c < "$marca" | tr -d ' ')" != 1 ] || { printf 'psql:<stdin>:9: ERROR:  40P01: deadlock detected\n'; exit 3; } ;;
 esac
 exit 0
 STUB
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
-  export BASELINE_ESPERA_S=0
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
+  export BANCO_PAUSA_S=0
   saida="$(rodar install.sh --yes)"
 
   # Vacuidade: sem o ramo de schema existente, não há re-aplicação para medir.
-  if ! grep -q "schema já existe" <<<"$saida"; then
+  if ! grep -q "este banco já tem o schema" <<<"$saida"; then
     printf '  ✗ o install.sh não entrou no ramo de schema existente — teste inconclusivo, não verde\n'; exit 1
   fi
-  n="$(grep -c -- '-f /b.sql' "$VPS_LOG")"
+  n="$(grep -c -- '-qtA -f -$' "$VPS_LOG")"
   if [ "$n" != 2 ]; then
     printf '  ✗ esperava o baseline aplicado 2 vezes (deadlock, depois limpo); foram %s\n' "$n"; exit 1
   fi
-  printf '  ✓ o deadlock da 1ª passada fez o install.sh aplicar o baseline de novo\n'
-  if ! grep -q "✓ schema re-aplicado" <<<"$saida"; then
-    printf '  ✗ a 2ª passada saiu limpa e a tela não disse ✓ schema re-aplicado:\n'
+  printf '  ✓ o deadlock da 1ª vez fez o install.sh aplicar o baseline de novo\n'
+  if ! grep -q "✓ schema aplicado e conferido" <<<"$saida" || grep -q "O schema não entrou" <<<"$saida"; then
+    printf '  ✗ a 2ª vez entrou e a tela não disse ✓ schema aplicado e conferido:\n'
     printf '%s\n' "$saida" | grep -iE "schema|banco|deadlock" | sed 's/^/       /'; exit 1
   fi
-  if grep -q "NÃO são os esperados" <<<"$saida"; then
-    printf '  ✗ o deadlock da 1ª passada virou aviso, embora a 2ª tenha curado\n'; exit 1
-  fi
-  printf '  ✓ e o veredito é o da última passada: ✓ schema re-aplicado, sem aviso\n'
+  printf '  ✓ e o veredito é o da última: ✓ schema aplicado e conferido\n'
 ) || fail=1
 rm -rf "$TMP_REAPLICA"
 
+echo "install.sh re-executado: banco que recusa fica como estava, e a corrida seguinte recupera"
+TMP_PORTA="$(mktemp -d)"
+(
+  montar_vps "$TMP_PORTA" "crmporta" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$DOCKER_LOG"
+ido="$(dirname "$DOCKER_LOG")"
+case "$1" in
+  compose)
+    case "$*" in
+      *" exec "*) printf 'healthy\n{"data":{"status":"healthy"}}\n' ;;
+      *" ps "*) printf 'app %s\n' "$(cat "$ido/app" 2>/dev/null || echo running)" ;;
+      *" stop "*) echo exited > "$ido/app" ;;
+      *" up "*) echo running > "$ido/app" ;;
+    esac; exit 0 ;;
+esac
+case "$*" in
+  *"table_name='organizations'"*) [ -e "$ido/mudo" ] && exit 2; printf '1\n' ;;
+esac
+exit 0
+STUB
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
+  export BANCO_PAUSA_S=0
+  registo="$VPS_PROJ/.arcanex-em-curso"
+  : > "$TMP_PORTA/mudo"
+  saida="$(rodar install.sh --yes)"
+  if ! grep -q 'O banco não respondeu' <<<"$saida" || grep -q -- '-qtA -f -$' "$VPS_LOG"; then
+    tail -15 <<<"$saida"; printf '  ✗ sem resposta à pergunta "há schema?", o instalador aplicou o baseline\n'; exit 1
+  fi
+  printf '  ✓ sem resposta à pergunta "há schema?", nada é aplicado\n'
+  rm "$TMP_PORTA/mudo"; : > "$VPS_LOG"
+  saida="$(BANCO_RECUSA='must be owner of table x' rodar install.sh --yes)"
+  if grep -q 'schema aplicado e conferido' <<<"$saida" || ! grep -q 'must be owner of table x' <<<"$saida" || ! grep -q 'o banco ficou como estava' <<<"$saida" \
+     || grep -qE 'drop schema|down -v' <<<"$saida" || [ "$(cat "$TMP_PORTA/app")" != running ] || [ -f "$registo" ]; then
+    tail -15 <<<"$saida"; printf '  ✗ banco que recusa: o instalador devia dizer a causa, não mandar apagar nada e devolver o CRM que corria\n'; exit 1
+  fi
+  printf '  ✓ banco que recusa: diz a causa, não manda apagar nada, e o CRM que corria volta\n'
+  saida="$(rodar install.sh --yes)"
+  if ! grep -q 'schema aplicado e conferido' <<<"$saida" || [ -f "$registo" ] || [ "$(cat "$TMP_PORTA/app")" != running ]; then
+    tail -15 <<<"$saida"; printf '  ✗ a corrida seguinte do install.sh não recuperou\n'; exit 1
+  fi
+  printf '  ✓ a corrida seguinte acaba a instalação\n'
+) || fail=1
+rm -rf "$TMP_PORTA"
+
 echo "install.sh re-executado: aviso de banco com lista grande não derruba o instalador"
-# O ramo de aviso ("⚠ Erros no banco que NÃO são os esperados") imprimia com
-# `| head -20`: sob pipefail, numa lista maior que o buffer do pipe (milhares de
-# "must be owner" de uma role sem dono) o head fecha cedo, o printf leva SIGPIPE e
-# o set -e mata o instalador ali. Nenhum caso chegava a este ramo.
+# Uma lista maior que o buffer do pipe, cortada com `| head -20`, mata o instalador: sob
+# pipefail o head fecha cedo, quem escreve leva SIGPIPE e o set -e sai ali. É o que
+# acontece a quem tem milhares de tabelas suas no mesmo banco.
 TMP_AVISO_GRANDE="$(mktemp -d)"
 (
   montar_vps "$TMP_AVISO_GRANDE" "crmavisogrande" <<'STUB'
@@ -3444,20 +3703,15 @@ case "$1" in
 esac
 case "$*" in
   *"table_name='organizations'"*) printf '1\n' ;;
-  *" -f /b.sql")
-    printf 'psql:/b.sql:16766: ERROR:  deadlock detected\n'
-    for i in $(seq 1 4000); do printf 'psql:/b.sql:%s: ERROR:  must be owner of table tabela_%s\n' "$i" "$i"; done ;;
 esac
 exit 0
 STUB
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
-  export BASELINE_ESPERA_S=0
-  saida="$(rodar install.sh --yes)"
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
+  export BANCO_PAUSA_S=0
+  for i in $(seq 1 4000); do printf 'aviso rls|uma_tabela_do_operador_%s\n' "$i"; done > "$TMP_AVISO_GRANDE/avisos"
+  saida="$(BANCO_DIZ="$TMP_AVISO_GRANDE/avisos" rodar install.sh --yes)"
 
-  if ! grep -q "schema já existe" <<<"$saida"; then
-    printf '  ✗ o install.sh não entrou no ramo de schema existente — teste inconclusivo, não verde\n'; exit 1
-  fi
-  if ! grep -q "Erros no banco que NÃO são os esperados" <<<"$saida"; then
+  if ! grep -q "tabela sem RLS aberta à sessão: uma_tabela_do_operador_1$" <<<"$saida" || ! grep -q '(+3980)' <<<"$saida"; then
     printf '  ✗ a lista grande não chegou ao aviso de banco\n'; exit 1
   fi
   # A linha seguinte ao bloco do schema: se ela saiu, o instalador sobreviveu ao aviso.
@@ -3466,11 +3720,6 @@ STUB
     printf '%s\n' "$saida" | grep -iE "schema|banco|erro" | tail -5 | sed 's/^/       /'; exit 1
   fi
   printf '  ✓ o instalador passa do aviso de banco com uma lista maior que o buffer do pipe\n'
-  n="$(grep -c -- '-f /b.sql' "$VPS_LOG")"
-  if [ "$n" != 3 ]; then
-    printf '  ✗ a disputa no topo da lista grande não foi reconhecida: %s passada(s), esperava 3\n' "$n"; exit 1
-  fi
-  printf '  ✓ e a disputa no topo foi reconhecida (3 passadas)\n'
 ) || fail=1
 rm -rf "$TMP_AVISO_GRANDE"
 
@@ -3498,7 +3747,7 @@ case "$1" in
 esac
 exit 0
 STUB
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
   (cd "$VPS_PROJ" && git init -q -b main . \
     && git -c user.email=t@exemplo -c user.name=teste add -A \
     && git -c user.email=t@exemplo -c user.name=teste commit -qm base \
@@ -3552,6 +3801,78 @@ VAPID_PRIVATE_KEY=\"\""
 ) || fail=1
 rm -rf "$TMP_AVISO"
 
+echo "estrela: o kit pede uma vez por instalação, e nunca pelo painel"
+# O pedido mora em pedido_de_estrela (_common.sh), chamado pelo fim do install.sh
+# e pelo fim do update.sh. Três defeitos possíveis, os três medidos aqui: o
+# pedido some; o pedido volta a cada atualização (resmungo que ensina a ignorar
+# a saída); o pedido sai pelo painel, cujo rabo de saída vai para a tela do app,
+# onde vale a marca própria.
+(
+  PROJECT_DIR="$(mktemp -d)"
+  inst="$(pedido_de_estrela instalacao)"
+  inst2="$(pedido_de_estrela instalacao)"
+  atual="$(pedido_de_estrela atualizacao)"
+  rm -rf "$PROJECT_DIR"
+  if [ "$(grep -c 'docs/obrigado.md' <<<"$inst")" != 1 ] || ! grep -q '☆ Star' <<<"$inst"; then
+    printf '  ✗ o fim da instalação não pede a estrela (com o link de docs/obrigado.md)\n'; exit 1
+  fi
+  if [ -n "$inst2$atual" ]; then
+    printf '  ✗ o pedido repetiu depois de já ter saído na instalação\n'; exit 1
+  fi
+  printf '  ✓ a instalação pede uma vez, e nem ela nem a atualização repetem\n'
+) || fail=1
+TMP_ESTRELA="$(mktemp -d)"
+(
+  # Without flock update.sh takes no lock, so it cannot tell a terminal run from a panel one.
+  command -v flock >/dev/null 2>&1 || { echo "  - skipped: flock does not exist on this system"; exit 0; }
+  montar_vps "$TMP_ESTRELA" "crmestrela" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$DOCKER_LOG"
+case "$1" in
+  compose) case "$*" in *" exec "*) printf 'healthy\n{"data":{"status":"healthy"}}\n' ;; esac; exit 0 ;;
+esac
+exit 0
+STUB
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
+  (cd "$VPS_PROJ" && git init -q -b main . \
+    && git -c user.email=t@exemplo -c user.name=teste add -A \
+    && git -c user.email=t@exemplo -c user.name=teste commit -qm base \
+    && git tag v9.9.9) >/dev/null 2>&1
+  unset SUPABASE_ACCESS_TOKEN
+  extra="INTERNAL_SECRET='segredo-de-teste'
+NEXT_PUBLIC_APP_URL='https://crm.exemplo.com.br'"
+  um="$(rodar update.sh "" "$extra")"
+  dois="$(rodar update.sh "" "$extra")"
+  rm -f "$VPS_PROJ/.arcanex-estrela-pedida"
+  # O painel: o agent.sh segura o cadeado e o update.sh o HERDA pelo fd.
+  painel="$(exec 9>"$VPS_PROJ/.update.lock"; export ARCANEX_UPDATE_LOCK_FD=9; rodar update.sh "" "$extra")"
+
+  # CONTROLE POSITIVO: sem chegar ao fim, a ausência do pedido não mede nada.
+  for par in "terminal:$um" "terminal-de-novo:$dois" "painel:$painel"; do
+    nome="${par%%:*}"; saida="${par#*:}"
+    if ! grep -q 'Atualização concluída' <<<"$saida"; then
+      printf '  ✗ %s: o update.sh não chegou ao fim — cenário inconclusivo, não verde\n' "$nome"
+      printf '     última linha: %s\n' "$(printf '%s' "$saida" | grep -v '^$' | tail -1)"
+      exit 1
+    fi
+  done
+  # CONTROLE: a rodada do painel tomou mesmo o caminho do cadeado herdado.
+  if ! grep -q 'próximo heartbeat' <<<"$um" || grep -q 'próximo heartbeat' <<<"$painel"; then
+    printf '  ✗ as rodadas não separaram terminal e painel — cenário inconclusivo, não verde\n'; exit 1
+  fi
+  if [ "$(grep -c 'docs/obrigado.md' <<<"$um")" != 1 ]; then
+    printf '  ✗ a 1ª atualização pelo terminal não pediu a estrela uma vez (pediu %s)\n' "$(grep -c 'docs/obrigado.md' <<<"$um")"; exit 1
+  fi
+  if grep -q 'docs/obrigado.md' <<<"$dois"; then
+    printf '  ✗ a 2ª atualização repetiu o pedido da estrela\n'; exit 1
+  fi
+  if grep -q 'docs/obrigado.md' <<<"$painel" || [ -e "$VPS_PROJ/.arcanex-estrela-pedida" ]; then
+    printf '  ✗ a atualização pelo painel pediu a estrela (ou gastou o marcador sem pedir)\n'; exit 1
+  fi
+  printf '  ✓ a 1ª atualização pelo terminal pede, a 2ª fica calada, e o painel nunca pede\n'
+) || fail=1
+rm -rf "$TMP_ESTRELA"
+
 echo "e-mails de acesso: o aviso da 1ª atualização respeita a topologia"
 # O aviso acima é o da NUVEM (painel do Supabase + token sbp_). Ele saía em TODA
 # topologia — o install.sh nunca cria o marcador —, e mandava quem tem o
@@ -3570,7 +3891,8 @@ esac
 exit 0
 STUB
   cp supabase-single-server.override.yml "$TMP_AVISO_TOPO/"
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  cp supabase-single-server.override.yml "$VPS_PROJ/selfhost-kit/"
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
   (cd "$VPS_PROJ" && git init -q -b main . \
     && git -c user.email=t@exemplo -c user.name=teste add -A \
     && git -c user.email=t@exemplo -c user.name=teste commit -qm base \
@@ -3632,7 +3954,8 @@ esac
 exit 0
 STUB
   cp supabase-single-server.override.yml "$TMP_AVISO_ANTIGO/"
-  mkdir -p "$VPS_PROJ/supabase" "$VPS_PROJ/.runtime/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  cp supabase-single-server.override.yml "$VPS_PROJ/selfhost-kit/"
+  mkdir -p "$VPS_PROJ/supabase" "$VPS_PROJ/.runtime/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
   printf '%s\n' "SITE_URL=https://crm.exemplo.com.br" > "$VPS_PROJ/.runtime/supabase/.env"
   (cd "$VPS_PROJ" && git init -q -b main . \
     && git -c user.email=t@exemplo -c user.name=teste add -A \
@@ -3716,8 +4039,7 @@ fi
 echo "integração: update.sh quando a rede do proxy sumiu"
 # O guard da rede nasceu só no install.sh, e o `dc up -d` do update.sh corre o
 # mesmo risco: a bridge é um artefato como outro qualquer e some num
-# `docker network prune` — ou no `down -v` que o próprio kit ensina como caminho
-# de recomeço. Sem o guard, a atualização morre no opaco "network X declared as
+# `docker network prune` ou num `down -v`. Sem o guard, a atualização morre no opaco "network X declared as
 # external, but could not be found", e pior: quem roda o update.sh é o agent.sh,
 # a cada 5 minutos, sem ninguém lendo a tela.
 #
@@ -4094,7 +4416,7 @@ case "$1" in
 esac
 exit 0
 STUB
-  mkdir -p "$VPS_PROJ/supabase"; : > "$VPS_PROJ/supabase/baseline.sql"
+  mkdir -p "$VPS_PROJ/supabase"; printf 'select 1;\n' > "$VPS_PROJ/supabase/baseline.sql"
   # O estado de TODA instalação feita pelo caminho documentado: sem o token.
   unset SUPABASE_ACCESS_TOKEN
   saida="$(rodar install.sh --yes)"
@@ -4253,7 +4575,7 @@ TMP_RASCUNHO="$(mktemp -d)"
 (
   KIT_AQUI="$PWD"
   cd "$TMP_RASCUNHO" || exit 1
-  cp "$KIT_AQUI/install.sh" "$KIT_AQUI/_common.sh" "$KIT_AQUI/_manifestos.sh" "$KIT_AQUI/_i18n.sh" . || exit 1
+  cp "$KIT_AQUI/install.sh" "$KIT_AQUI/_common.sh" "$KIT_AQUI/_manifestos.sh" "$KIT_AQUI/_i18n.sh" "$KIT_AQUI/_backup-schedule.sh" "$KIT_AQUI/_proxies-confiaveis.sh" . || exit 1
   INSTALL_SH_LIB=1 . ./install.sh >/dev/null 2>&1
   set +e   # o install.sh liga `set -e`; aqui as sondas precisam poder sair != 0
 

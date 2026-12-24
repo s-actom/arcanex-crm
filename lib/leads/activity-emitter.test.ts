@@ -22,7 +22,7 @@ function supabaseFake(erro?: string) {
     from: () => ({
       insert: (row: Record<string, unknown>) => {
         inserts.push(row);
-        return Promise.resolve({ error: erro ? { message: erro } : null });
+        return Promise.resolve({ error: erro ? { message: erro, code: "23514" } : null });
       },
     }),
   };
@@ -174,7 +174,7 @@ describe("emitLeadActivity", () => {
     const { client } = supabaseFake("boom");
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     const r = await emitLeadActivity(client, { ...base, actor: { type: "user", id: "u-1" } });
-    expect(r).toEqual({ ok: false, error: "boom" });
+    expect(r).toEqual({ ok: false, error: "boom", code: "23514" });
     spy.mockRestore();
   });
 

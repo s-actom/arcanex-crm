@@ -18,6 +18,8 @@ import {
   newerOfficialRelease,
   supportsForcedUpdate,
 } from "@/lib/system/runtime-identity";
+import { BACKUP_STATUS_KEY, backupAlert } from "@/lib/system/backup-status";
+import { agendamentoDaTela, lerAgendamentoAtivo } from "@/lib/system/agendamento";
 import { extractChangelogRange } from "@/lib/system/changelog";
 import { retratoDoHostVelho } from "@/lib/system/retrato";
 import {
@@ -201,9 +203,34 @@ export async function GET(_req: NextRequest): Promise<Response> {
   // honesta — não há o que avisar.
   const smtpConfigurado = !(await semSmtpNaInstalacao());
 
+  // O agendamento pendente (ou em curso) da atualização — só o dono o vê, com a
+  // versão travada e o motivo de um adiamento. Recurso opcional: uma leitura que
+  // falha (clone sem a migration, banco instável) vira "sem agendamento" e NÃO
+  // derruba a tela inteira da atualização.
+  let schedule: ReturnType<typeof agendamentoDaTela> = null;
+  try {
+    schedule = agendamentoDaTela(await lerAgendamentoAtivo(db, now), latest, now);
+  } catch (err) {
+    logger.warn("[system/version] leitura do agendamento falhou", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // What the host last said about its scheduled backup. An unreadable row is
+  // "unknown", which warns about nothing and never breaks the screen.
+  const { data: backupRow, error: backupError } = await db
+    .from("platform_config")
+    .select("valor")
+    .eq("chave", BACKUP_STATUS_KEY)
+    .maybeSingle();
+  if (backupError) {
+    logger.warn("[system/version] the backup report could not be read", { error: backupError.message });
+  }
+
   return ok({
     current_version: running,
     identity,
+    backup_alert: backupAlert((backupRow as { valor?: string | null } | null)?.valor, now),
     runtime_services: observation.success ? observation.data.services : null,
     official_latest_version: officialLatest,
     // #4955 — a release EXISTE (o host viu a tag publicada) e o host ainda não
@@ -219,6 +246,7 @@ export async function GET(_req: NextRequest): Promise<Response> {
       now,
     ),
     smtp_configured: smtpConfigurado,
+    schedule,
     latest_version: latest,
     update_available:
       // `!acabouDeInstalar` é o degrau histórico: na janela logo após um

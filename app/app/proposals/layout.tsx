@@ -5,7 +5,8 @@
  * aviso velho da Central caem aqui em vez de numa tela que quebra no primeiro
  * fetch.
  */
-import { notFound, redirect } from "next/navigation";
+import { telaSemModulo } from "@/lib/instalacao/porta-de-modulo";
+import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
@@ -17,6 +18,6 @@ export default async function PropostasLayout({ children }: { children: ReactNod
   const activeOrg = await resolveActiveOrg(user);
   if (!activeOrg) redirect("/app");
   const ligadas = await capacidadesDaOrganizacao(createAdminClient(), activeOrg.orgId);
-  if (!ligadas.includes("propostas")) notFound();
+  if (!ligadas.includes("propostas")) await telaSemModulo(activeOrg.orgId);
   return <>{children}</>;
 }

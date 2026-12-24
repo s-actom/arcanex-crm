@@ -9,9 +9,11 @@
  * Service role bypassa RLS: TODA query filtra `organization_id` manualmente, e a
  * fonte é sempre `ctx.organizationId` (token/cookie), NUNCA o input.
  */
+import { OFERECA_A_EQUIPE } from "@/lib/ai/prompts/oferecer-a-equipe";
 import { z } from "zod";
 
 import type { McpToolDefinition } from "../types";
+import { falhaInterna } from "../falha-interna";
 import { buscarComRelaxamento } from "@/lib/catalogo/busca";
 import { INSTRUCOES_DE_SERVICO, vitrineDeServicos } from "@/lib/catalogo/servicos-na-busca";
 import { MODULO_SERVICOS, todosOsDetalhes } from "@/lib/catalogo/servicos-supabase";
@@ -75,7 +77,7 @@ export const crmListContactOrders: McpToolDefinition<typeof pedidosInputShape> =
       .order("ordered_at", { ascending: false, nullsFirst: false })
       .limit(input.limite);
 
-    if (error) throw new Error(`listar_pedidos_falhou: ${error.message}`);
+    if (error) throw new Error(`listar_pedidos_falhou: ${falhaInterna(ctx, "listar_pedidos_falhou", error)}`);
 
     return {
       pedidos: (data ?? []).map((p) => ({
@@ -198,7 +200,8 @@ export const crmSearchProducts: McpToolDefinition<typeof produtosInputShape> = {
     "casam igualmente o que ela disse, e a diferença entre eles é de preço. Pergunte qual é. " +
     "Lista vazia só significa que a loja não tem esse item quando a busca conseguiu varrer o " +
     "catálogo INTEIRO: se a resposta disser que a varredura foi parcial, não afirme que a loja não " +
-    "tem — diga que vai confirmar com a equipe. Em qualquer caso, não invente preço e nunca " +
+    `tem: ${OFERECA_A_EQUIPE}. ` +
+    "Em qualquer caso, não invente preço e nunca " +
     "invente um valor que você lembra. " +
     "Produto com `fotos` tem foto cadastrada: ao apresentá-lo, passe o `codigo` dele em " +
     "`produto_codigo` no send_message, e a foto vai junto com o texto.",
@@ -264,7 +267,7 @@ export const crmSearchProducts: McpToolDefinition<typeof produtosInputShape> = {
         .order("codigo", { ascending: true })
         .range(de, de + TAMANHO_DA_PAGINA - 1);
 
-      if (error) throw new Error(`buscar_produtos_falhou: ${error.message}`);
+      if (error) throw new Error(`buscar_produtos_falhou: ${falhaInterna(ctx, "buscar_produtos_falhou", error)}`);
       if (count !== null) total = count;
       const recebidas = lote ?? [];
       linhas.push(...recebidas);
@@ -318,6 +321,10 @@ export const crmSearchProducts: McpToolDefinition<typeof produtosInputShape> = {
     // detalhes, a busca FALHA (lança), como já falha sem ler o catálogo: tratar
     // o erro como "não é serviço" devolveria à conversa o item que a equipe
     // tirou dela (`ia_oferece = false`).
+    //
+    // #5178: a vitrine segue a INSTALAÇÃO, nunca o
+    // interruptor da empresa. Desligar Serviços esconde menu, tela e rotas; não
+    // devolve à conversa o que a equipe tirou da IA.
     const vitrine = (await moduloLigadoComMemo(ctx.supabase, MODULO_SERVICOS))
       ? vitrineDeServicos(produtos, await todosOsDetalhes(ctx.supabase, ctx.organizationId), {
           familiaParcial: varreduraParcial,
@@ -373,9 +380,9 @@ export const crmSearchProducts: McpToolDefinition<typeof produtosInputShape> = {
               ? "o servidor não informou quantos produtos o catálogo desta loja tem ao todo: " +
                 "eu não sei. "
               : `o catálogo desta loja tem ${total}. `) +
-            "NÃO diga que a loja não tem — diga que vai confirmar com a equipe. Se a pessoa souber " +
-            "o código ou o nome exato, peça: com ele a busca acha."
-          : "não há nada com esse nome no catálogo da loja. Não invente preço — diga que vai confirmar com a equipe.",
+            "NÃO diga que a loja não tem. Se a pessoa souber o código ou o nome exato, peça: com ele a " +
+            `busca acha. Se não souber, ${OFERECA_A_EQUIPE}.`
+          : `não há nada com esse nome no catálogo da loja. Não invente preço: ${OFERECA_A_EQUIPE}.`,
       };
     }
 

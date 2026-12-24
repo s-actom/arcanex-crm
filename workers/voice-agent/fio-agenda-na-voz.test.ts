@@ -27,12 +27,14 @@
  *   derruba (h).
  */
 import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fakes = vi.hoisted(() => ({
   ultimoWs: null as (EventEmitter & { send: ReturnType<typeof vi.fn>; readyState: number }) | null,
   agendaNaLigacao: false,
+  locale: null as string | null,
 }));
 
 // Só para o fio (h): `handleAudioSocketConnection` lê a linha de voice_calls e
@@ -49,7 +51,7 @@ vi.mock("@/lib/supabase/admin", () => ({
           data: { id: "chamada-1", organization_id: "org-1", contact_id: "contato-1", direction: "inbound" },
           error: null,
         }),
-        maybeSingle: async () => ({ data: { status: "active" }, error: null }),
+        maybeSingle: async () => ({ data: { status: "active", locale: fakes.locale }, error: null }),
         then: (ok: (r: unknown) => unknown) =>
           Promise.resolve({ data: [{ id: "chamada-1" }], error: null }).then(ok),
       };
@@ -98,8 +100,11 @@ vi.mock("ws", async () => {
   return { default: FakeWs };
 });
 
+import { crmFindFreeSlots } from "@/lib/mcp/tools/agendamento";
+
 import type { AgendaDaVoz, PreparoDaVoz } from "./agenda-da-voz";
 import { AudioSocketCallBridge } from "./audioSocketBridge";
+import { confirmSession } from "./fake-realtime-provider";
 import { handleAudioSocketConnection } from "./index";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -203,6 +208,7 @@ function falaDoCliente() {
 async function abrirSessao() {
   fakes.ultimoWs!.emit("open");
   await vi.waitFor(() => expect(enviados()).toContain("session.update"));
+  confirmSession(fakes.ultimoWs!);
   await new Promise((r) => setTimeout(r, 0));
 }
 
@@ -447,6 +453,37 @@ describe("(g) sem o sim da pessoa, nada é gravado", () => {
   });
 });
 
+// The call has no tool to bring a person or to open a case: whoever hears "someone will check" waits
+// for a call that nobody was asked to make. What the diary says when the shared tools refuse is in
+// `diary-refusals.test.ts`.
+describe("(i) no promise that nobody was asked to keep", () => {
+  const PROMISE = /diga que vai|aguardar um instante|algu[ée]m da equipe confirma/i;
+
+  it("the instructions ask it to say that it does not have the information, whatever a tool asks for", async () => {
+    abrirPonte(agendaFalsa());
+    await abrirSessao();
+    const { instructions } = sessao();
+    expect(instructions).toContain("diga que não tem essa informação confirmada");
+    expect(instructions.replace(/\s+/g, " ")).toContain(
+      "não prometa nem ofereça verificar, retornar ou que alguém confirme, mesmo que o resultado de uma ferramenta peça",
+    );
+    expect(instructions).not.toMatch(PROMISE);
+  });
+
+  it("the diary fails: it says so, and does not ask the person to wait", async () => {
+    abrirPonte({ ...agendaFalsa(), listarTipos: vi.fn(async () => Promise.reject(new Error("down"))) });
+    await abrirSessao();
+    chamarTool("listar_tipos_de_atendimento", "call-i", {});
+    const output = await outputDe("call-i");
+    expect(output).toContain("não conseguiu consultar a agenda agora");
+    expect(output).not.toMatch(PROMISE);
+  });
+
+  it.each(["audioSocketBridge.ts", "agenda-da-voz.ts"])("no text of %s makes one", (file) => {
+    expect(readFileSync(new URL(file, import.meta.url), "utf8").match(new RegExp(PROMISE, "gi"))).toBeNull();
+  });
+});
+
 describe("(h) o fio: a opção da aba Voz decide", () => {
   async function toolsDaLigacao(): Promise<string[]> {
     const socket = socketDeBrinquedo();
@@ -472,4 +509,17 @@ describe("(h) o fio: a opção da aba Voz decide", () => {
       expect.arrayContaining(["achar_horario_livre", "preparar_agendamento", "confirmar_agendamento"]),
     );
   });
+
+  it.each([["es-AR", "9 de enero de 2031"], ["en", "January 9, 2031"], [null, "9 de janeiro de 2031"]])(
+    "the language of the company (%s) reaches the dates of the diary",
+    async (locale, date) => {
+      Object.assign(fakes, { agendaNaLigacao: true, locale });
+      vi.spyOn(crmFindFreeSlots, "handler").mockResolvedValueOnce({
+        horarios: [], motivo: "data_no_passado", proxima_ocorrencia: "2031-01-09",
+      });
+      await toolsDaLigacao();
+      chamarTool("achar_horario_livre", "call-h", { tipo: "consulta-inicial", dia: "2030-01-09" });
+      expect(await outputDe("call-h")).toContain(date);
+    },
+  );
 });

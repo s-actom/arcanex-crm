@@ -108,7 +108,11 @@ case "${1:-}" in
   image)
     # Caso 9c: a imagem do WAHA feita na própria VPS está no disco e nunca veio
     # de registro — o `docker image inspect` real diz zero RepoDigests.
-    case "$*" in *RepoDigests*waha-local*) printf '0\n' ;; esac
+    # E a do app só está no disco se desceu ou foi construída aqui.
+    case "$*" in
+      *RepoDigests*waha-local*) printf '0\n' ;;
+      *"inspect "*"/arcanex-crm:"*) img="${*: -1}"; grep -qx "${img##*:}" "$DUB/imagens-locais" || exit 1 ;;
+    esac
     exit 0 ;;
   info|ps|inspect|images|run|network|start|rm|volume|logs) exit 0 ;;
   buildx)
@@ -207,6 +211,7 @@ cat > "$WORK/bin/uname" <<STUB
 exec "$REAL_UNAME" "\$@"
 STUB
 chmod +x "$WORK/bin/docker" "$WORK/bin/crontab" "$WORK/bin/flock" "$WORK/bin/curl" "$WORK/bin/uname"
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 export PATH="$WORK/bin:$PATH"
 
 # ── Fixture ─────────────────────────────────────────────────────────────────
@@ -244,7 +249,7 @@ WAHA_IMAGE=devlikeapro/waha:latest-2026.7.2
 SUPABASE_DB_URL=postgresql://x/y
 NEXT_PUBLIC_APP_URL=https://crm.exemplo.com.br
 INTERNAL_SECRET=segredo
-NUVEMSHOP_OAUTH_ENCRYPTION_KEY=chave
+NUVEMSHOP_OAUTH_ENCRYPTION_KEY=chave-de-teste-com-mais-de-32-letras
 ENV
   chmod 600 "$proj/.env"
   (
@@ -252,16 +257,21 @@ ENV
     git init --quiet
     # Os casos 8* precisam de um arquivo que a versão alvo TROCA (versao.txt) e
     # de um que ela TRAZ e o topo não tem (so-na-versao.txt).
+    # The target comes after what is installed: a target that is already in the history
+    # of HEAD is a way back, which never touches the database.
+    echo topo > topo.txt
+    printf 'topo\n' > versao.txt
+    git add -A
+    git commit --quiet -m "topo da main"
+    ramo="$(git symbolic-ref --short HEAD)"
+    git checkout --quiet --detach
+    git rm --quiet topo.txt
     printf 'alvo\n' > versao.txt
     printf 'nova\n' > so-na-versao.txt
     git add -A
     git commit --quiet -m "v0.9.0"
     git tag v0.9.0
-    echo topo > topo.txt
-    printf 'topo\n' > versao.txt
-    git rm --quiet so-na-versao.txt
-    git add -A
-    git commit --quiet -m "topo da main"
+    git checkout --quiet "$ramo"
   ) >/dev/null 2>&1
 }
 
@@ -361,10 +371,10 @@ if grep -qE ' stop ' "$DOCKER_LOG"; then
 else
   ok "app, worker e scheduler NÃO foram parados (o CRM seguiu atendendo)"
 fi
-if grep -q 'ANTES de parar o CRM' "$OUT2"; then
+if grep -qF 'O CRM segue no ar na v0.8.0: não o parei' "$OUT2"; then
   ok "a saída diz que o CRM não foi parado"
 else
-  nao "mensagem da recusa" "'ANTES de parar o CRM'" "$(grep -m1 '✖' "$OUT2")"
+  nao "mensagem da recusa" "'O CRM segue no ar na v0.8.0: não o parei'" "$(grep -m1 '✖' "$OUT2")"
 fi
 # Com o disco na versão nova e a imagem na velha, a próxima execução diria "já
 # está na versão mais recente" e não sairia de lá: o código tem de voltar.
@@ -489,10 +499,10 @@ else
 fi
 
 # Controle dos casos 9b/9c: tag com número de versão não é perguntada de novo.
-if [ "$(head -1 "$DUB/waha-pull" 2>/dev/null)" = "devlikeapro/waha:latest-2026.10.1 missing" ]; then
+if [ "$(head -1 "$DUB/waha-pull" 2>/dev/null)" = "devlikeapro/waha:latest-2026.11.1 missing" ]; then
   ok "WAHA de tag fixa desce com missing (o pin que já está no disco não é baixado de novo)"
 else
-  nao "WAHA fixo com missing" "devlikeapro/waha:latest-2026.10.1 missing" "$(head -1 "$DUB/waha-pull" 2>/dev/null || echo 'nenhum pull')"
+  nao "WAHA fixo com missing" "devlikeapro/waha:latest-2026.11.1 missing" "$(head -1 "$DUB/waha-pull" 2>/dev/null || echo 'nenhum pull')"
 fi
 
 # O WAHA feito na própria VPS (`WAHA_IMAGE=waha-local:…`) é o outro defeito da

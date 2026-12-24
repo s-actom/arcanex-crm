@@ -26,6 +26,9 @@
 #     de árvore da TRIAGEM.md:926 (`uniq -d`) restrita às adições do PR;
 #   * duplicata que JÁ existe na base não é do PR (TRIAGEM.md:934: com linha de base, "se
 #     ela também devolver a duplicata, o número é antigo e não do lote");
+#   * a base migration this same PR renumbers (same timestamp, same content, another NNNN)
+#     holds its NEW number, not the old one: an upstream update takes numbers this product
+#     already used, and ours moves. Deleting it or changing its content frees nothing;
 #   * o merge da própria main não acrescenta nada: no `pull_request` o HEAD é o merge ref,
 #     que já contém a base.
 #
@@ -157,6 +160,16 @@ adicionadas_nomes="$(xargs -n1 basename <<<"$adicionadas" | sed '/^$/d')"
 
 base_arvore="$(git ls-tree -r --name-only "$BASE" -- supabase/migrations 2>/dev/null | sed 's#^supabase/migrations/##' || true)"
 head_arvore="$(git ls-tree -r --name-only HEAD -- supabase/migrations 2>/dev/null | sed 's#^supabase/migrations/##' || true)"
+
+# The base as the merge leaves it: a file this PR only renamed goes by its name in HEAD.
+# Paired by timestamp AND content, so a branch behind the base, a deletion or an edited
+# migration keeps the base name, and still collides.
+base_ocupada="$(awk -F'\t' '
+  { split($1, m, " "); nome = $2; sub(/^supabase\/migrations\//, "", nome); chave = m[3] " " substr(nome, 1, 14) }
+  FILENAME == ARGV[1] { no_head[nome] = 1; atual[chave] = nome; next }
+  { print (!(nome in no_head) && (chave in atual)) ? atual[chave] : nome }
+' <(git ls-tree -r HEAD -- supabase/migrations 2>/dev/null) \
+  <(git ls-tree -r "$BASE" -- supabase/migrations 2>/dev/null) || true)"
 
 # ── as outras refs da máquina (issue #1155) ────────────────────────────────────────────
 base_commit="$(git rev-parse "$BASE^{commit}" 2>/dev/null || true)"
@@ -378,7 +391,7 @@ while IFS= read -r nome; do
     continue
   fi
 
-  colisao_n="$(grep -E "^[0-9]{14}_${nnnn}_.+\.sql$" <<<"$base_arvore" || true)"
+  colisao_n="$(grep -E "^[0-9]{14}_${nnnn}_.+\.sql$" <<<"$base_ocupada" || true)"
   colisao_t="$(grep -E "^${ts}_[0-9]{4}_.+\.sql$" <<<"$base_arvore" || true)"
   if [ -n "$colisao_n" ]; then
     lista="$(tr '\n' ' ' <<<"$colisao_n" | sed 's/ *$//')"

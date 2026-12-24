@@ -71,6 +71,15 @@ export function escolherPacotePorTexto(texto: string): PacoteDeFunil {
   return PACOTE_PADRAO;
 }
 
+// Exhaustive by type: a language the registry promotes does not compile without its request here.
+const SISTEMA: Record<Idioma, string> = {
+  en: "You build the customer pipeline for a business that serves customers on WhatsApp. Write the way the OWNER speaks, not like a sales manual: no \"prospecting\", \"MQL\", \"nurturing\" or \"bottom of funnel\". Each column is a concrete moment in their service. Answer ONLY with JSON, no commentary and no backticks.",
+  "pt-BR": "Você monta o quadro de clientes de um negócio brasileiro que atende por WhatsApp. Escreva do jeito que o DONO fala, não como um manual de vendas: nada de \"prospecção\", \"MQL\", \"nutrição\" ou \"fundo de funil\". Cada coluna é um momento concreto do atendimento dele. Responda APENAS com o JSON, sem comentário e sem crases.",
+  "pt-PT": "Você monta o quadro de clientes de um negócio que atende por WhatsApp. Escreva do jeito que o DONO fala, não como um manual de vendas: nada de \"prospecção\", \"MQL\", \"nutrição\" ou \"fundo de funil\". Cada coluna é um momento concreto do atendimento dele. Responda APENAS com o JSON, sem comentário e sem crases.",
+  es: "Construyes el embudo de clientes de un negocio que atiende por WhatsApp. Escribe como habla el DUEÑO, no como un manual de ventas: nada de \"prospección\", \"MQL\", \"nutrición\" ni \"fondo de embudo\". Cada columna es un momento concreto de su atención. Responde SOLO con JSON, sin comentarios ni comillas invertidas.",
+  fr: "Vous construisez le tableau de clients d'une entreprise qui répond par WhatsApp. Écrivez comme parle le PROPRIÉTAIRE, pas comme un manuel de vente : pas de \"prospection\", \"MQL\", \"nurturing\" ni \"bas de tunnel\". Chaque colonne est un moment concret de son service. Répondez UNIQUEMENT avec le JSON, sans commentaire ni accents graves.",
+};
+
 /**
  * O pedido, em duas partes.
  *
@@ -95,11 +104,7 @@ export function pedidoDeSugestao(
 
   return {
     system:
-      (ctx.idioma === "en"
-        ? "You build the customer pipeline for a business that serves customers on WhatsApp. Write the way the OWNER speaks, not like a sales manual: no \"prospecting\", \"MQL\", \"nurturing\" or \"bottom of funnel\". Each column is a concrete moment in their service. Answer ONLY with JSON, no commentary and no backticks."
-        : ctx.idioma === "es"
-          ? "Construyes el embudo de clientes de un negocio que atiende por WhatsApp. Escribe como habla el DUEÑO, no como un manual de ventas: nada de \"prospección\", \"MQL\", \"nutrición\" ni \"fondo de embudo\". Cada columna es un momento concreto de su atención. Responde SOLO con JSON, sin comentarios ni comillas invertidas."
-          : "Você monta o quadro de clientes de um negócio brasileiro que atende por WhatsApp. Escreva do jeito que o DONO fala, não como um manual de vendas: nada de \"prospecção\", \"MQL\", \"nutrição\" ou \"fundo de funil\". Cada coluna é um momento concreto do atendimento dele. Responda APENAS com o JSON, sem comentário e sem crases."),
+      SISTEMA[ctx.idioma],
     prompt: [
       `Negócio: ${ctx.nome}`,
       `O que faz: ${ctx.oQueFaz}`,

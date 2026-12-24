@@ -78,6 +78,29 @@ Detalhe por área em `references/funcionalidades/` (uma linha do que há em cada
 
 Cada funcionalidade traz "desde <versão>" (a versão em que apareceu; a base 1.0.0 está incluída).
 
+## Perdeu o autenticador
+
+Use `bash selfhost-kit/reset-mfa.sh <email>`. **Não apague o fator pelo painel do Supabase**: o
+painel remove só o fator. As sessões abertas só com senha continuam vivas e, sem o fator, passam a
+ler e escrever tudo, podendo ainda se renovar. O script remove o fator, encerra as sessões, o acesso
+já emitido e os avisos push no mesmo passo.
+
+## Quando só há o MCP
+
+Quem opera pelo servidor MCP (um agente com o endereço e um token, sem tela) segue os roteiros
+de `references/pelo-mcp/`: a ordem das ferramentas, os argumentos e o que cada resposta significa.
+São os mesmos textos que o próprio servidor entrega pela ferramenta `crm_get_guide`; ao editar
+um deles, rode `pnpm skills:sync`, que regrava a cópia que vai dentro da imagem.
+- `references/pelo-mcp/inventario.md`: o que a instalação tem e em que estado está.
+- `references/pelo-mcp/fila-e-atencao.md`: o que precisa de atenção agora, atribuir e criar tarefa.
+- `references/pelo-mcp/cadastro-e-agenda.md`: cadastrar contato, abrir negócio, mover de etapa e marcar compromisso.
+- `references/pelo-mcp/retornos-e-follow-up.md`: marcar retorno para um contato e inscrever num fluxo de follow-up.
+- `references/pelo-mcp/retrato-do-funil.md`: os números do funil que dá para medir e os que não dá.
+- `references/pelo-mcp/diagnostico-do-assistente.md`: o assistente de IA não responde ou o teste falha, e o que o cala.
+- `references/pelo-mcp/ajustar-o-assistente.md`: mudar as instruções de um assistente por rascunho, teste e publicação a pedido.
+
+Para a pessoa que vai ligar uma IA ao servidor MCP (criar o token, escolher as permissões e configurar o cliente), use `references/conectar-uma-ia.md`.
+
 ## Resposta padrão para "onde fica X?"
 
 Responda nesta ordem:

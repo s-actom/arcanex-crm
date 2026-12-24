@@ -27,7 +27,7 @@ vi.mock("@/lib/clipboard", () => ({ copyToClipboard: vi.fn() }));
 import { CardDeCobranca, type AssinaturaDoCard } from "@/components/admin/tenants/CardDeCobranca";
 
 const ORG = "eeeeeeee-0000-4000-8000-000000000001";
-const PLANO = { id: "cccccccc-0000-4000-8000-000000000001", nome: "Básico", arquivado_em: null };
+const PLANO = { id: "cccccccc-0000-4000-8000-000000000001", nome: "Básico", moeda: "BRL", arquivado_em: null };
 const EM_TESTE = {
   plano_id: PLANO.id,
   estado: "trial" as const,

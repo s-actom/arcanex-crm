@@ -1,4 +1,5 @@
 import type { VariaveisDoModelo } from "@/lib/channels/meta/variaveis-do-fluxo";
+import type { EnviarComo } from "@/lib/messaging/media/enviar-como";
 import { normalizarNota, type FaixaDaNota } from "@/lib/leads/score-writer";
 import type { JobClaim } from "@/lib/agent-engine/queue/claim";
 import { assertAgendaEffectSupabase } from "@/lib/agenda/efeito";
@@ -34,6 +35,7 @@ import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
 import { IDIOMA_PADRAO, normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 
 import { flowGraphSchema, type FlowGraph, type FlowNode, type ReplySaveTo } from "./graph-schema";
+import { fechaONegocio, recusaFechoSemPessoa } from "@/lib/leads/fecho-exige-pessoa";
 import { TETO_DE_PASSOS_DO_MOTOR } from "./custo-no-motor";
 import { enviosJaFeitos, redacoesDoPasso, redacoesNaOrdemDaVez } from "./variacoes-do-passo";
 import {
@@ -50,6 +52,7 @@ import {
   repeatTakenFromEvents,
   repeatTotalFromEvents,
   resolveWaitPhase,
+  inboundEContinuacaoDaClassificacao,
   selectEdge,
   ultimoDesfechoDe,
   type EnrollmentEventRef,
@@ -139,6 +142,21 @@ export interface FollowupJobRequest {
      * campanhas (`sendMessageHandler`), nos dois caminhos que mandam o texto fixo.
      */
     fixed_media_url?: string;
+    /**
+     * #5277 (item 1) — o arquivo subido PELA TELA do passo, como caminho do
+     * bucket privado (`{org}/followups/<uuid>.<ext>`). Vai no job como
+     * REFERÊNCIA, nunca como URL assinada: a espera de um follow-up é de dias, e
+     * a assinatura morreria antes do disparo. Quem assina é o envio
+     * (`resolverMidiaDoPasso`). Ausente nos jobs já enfileirados e no passo só
+     * com `media_url` — os dois seguem como antes.
+     */
+    fixed_media_storage_path?: string;
+    /**
+     * COMO o anexo do passo aparece no WhatsApp (figurinha ou nota de vídeo). Vai
+     * só quando o passo tem anexo E a escolha; quem aplica é o envio
+     * (`aplicarEnviarComo`), que conhece o tipo do arquivo resolvido.
+     */
+    fixed_enviar_como?: EnviarComo;
     /**
      * action (mode 'template') — id em `message_templates` (texto pronto) OU em
      * `meta_templates` (modelo aprovado do canal, o único que sai com a janela de 24 h
@@ -288,6 +306,8 @@ export interface AdminClient {
     contact_id: string;
     enrollment_id: string;
     config: Extract<FlowNode, { type: "move_lead" }>["config"];
+    /** The path to this node was chosen by the AI's classification: it may not close the deal. */
+    escolhidoPelaIA?: boolean;
   }): Promise<void>;
   /**
    * Nó `edit_lead_tag` (#2065): merge idempotente de tags no lead — a MESMA
@@ -511,6 +531,13 @@ function turnPayloadExtras(
         ? { fixed_variacoes: ordem.map((redacao) => interpolarVolta(redacao, events, contexto)) }
         : {}),
       ...(node.config.media_url ? { fixed_media_url: node.config.media_url } : {}),
+      // #5277 — o arquivo subido na tela vai como CAMINHO: quem assina é o envio.
+      ...(node.config.media_storage_path
+        ? { fixed_media_storage_path: node.config.media_storage_path }
+        : {}),
+      ...(node.config.enviar_como && (node.config.media_url || node.config.media_storage_path)
+        ? { fixed_enviar_como: node.config.enviar_como }
+        : {}),
     };
   }
   if (node.type === "action" && node.config.mode === "template") {
@@ -725,6 +752,32 @@ function tallyOutcome(result: NodeResult, summary: TickSummary): void {
   }
 }
 
+/** True when the enrollment passed through a classification whose answer picked between branches. */
+async function caminhoEscolhidoPelaIA(
+  db: TickDeps["db"],
+  enrollment: EnrollmentRow,
+  events: EnrollmentEventRef[],
+): Promise<boolean> {
+  const graph = await db.loadFlowGraph(enrollment.organization_id, enrollment.version_id);
+  if (!graph) return false;
+  const trilha = events.length > 0 ? events : await db.loadEnrollmentEvents(enrollment.id);
+  const passou = new Set(trilha.map((ev) => ev.node_id));
+  const ramifica = (id: string) => new Set(graph.edges.filter((a) => a.source === id).map((a) => a.target)).size > 1;
+  const classificacoes = graph.nodes.filter((n) => n.type === "ai_classify" && passou.has(n.id));
+  if (classificacoes.some((n) => ramifica(n.id))) return true;
+  // All branches into one node, then a condition on the answer: the classification still decides.
+  return (
+    classificacoes.length > 0 &&
+    graph.nodes.some(
+      (n) =>
+        n.type === "condition" &&
+        passou.has(n.id) &&
+        ramifica(n.id) &&
+        n.config.checks.some((c) => c.field === "last_outcome"),
+    )
+  );
+}
+
 async function applyResult(
   deps: TickDeps,
   enrollment: EnrollmentRow,
@@ -806,6 +859,7 @@ async function applyResult(
         contact_id: enrollment.contact_id,
         enrollment_id: enrollment.id,
         config: node.config,
+        escolhidoPelaIA: await caminhoEscolhidoPelaIA(db, enrollment, events),
       });
     } catch (err) {
       logger.warn("followup_move_lead_failed", {
@@ -1232,6 +1286,7 @@ async function processEnrollment(
 
   let waitElapsed: boolean | undefined;
   let wokeEarly: boolean | undefined;
+  let continuacaoDaClassificacao: boolean | undefined;
   let actionEnqueued: boolean | undefined;
   let actionRecheckCount: number | undefined;
   let actionCompleted: boolean | undefined;
@@ -1283,6 +1338,15 @@ async function processEnrollment(
     if (node.type === "ai_classify" || node.type === "match_reply" || node.type === "wait") {
       const wakeKey = `${node.id}:${enrollment.steps_taken}:wake`;
       wokeEarly = events.some((e) => e.node_id === node.id && e.idempotency_key === wakeKey);
+    }
+    // #5752 × #5759 — na PRIMEIRA passada do `wait` o wake pode ser a mensagem
+    // que a classificação ainda estava aplicando (não corta) ou a resposta ao
+    // envio que veio antes da espera (corta). Quem separa é o evento do passo
+    // anterior, que já está na trilha. Vale para qualquer wake do `wait` (o
+    // tick do cron e o de `aplicarTextoNosFollowups`), inclusive o derivado do
+    // texto inline logo abaixo.
+    if (node.type === "wait") {
+      continuacaoDaClassificacao = inboundEContinuacaoDaClassificacao(events, enrollment.steps_taken);
     }
     if (node.type === "action") {
       // Turno descartado pela suspensão: a estadia RETOMA com um turno novo.
@@ -1338,6 +1402,7 @@ async function processEnrollment(
     clock,
     waitElapsed,
     wokeEarly,
+    continuacaoDaClassificacao,
     lastInboundBody,
     actionEnqueued,
     actionRecheckCount,
@@ -1785,7 +1850,7 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
     async moverLeadNoFunil(item) {
       const { data: etapa, error: etapaErr } = await admin
         .from("crm_stages")
-        .select("pipeline_id")
+        .select("pipeline_id, name, is_won, is_lost")
         .eq("organization_id", item.organization_id)
         .eq("id", item.config.stage_id)
         .maybeSingle();
@@ -1794,7 +1859,7 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
 
       const { data: lead, error } = await admin
         .from("crm_leads")
-        .select("id")
+        .select("id, status")
         .eq("organization_id", item.organization_id)
         .eq("contact_id", item.contact_id)
         .eq("pipeline_id", etapa.pipeline_id)
@@ -1819,6 +1884,32 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
       // O motivo da perda viaja junto quando quem montou o fluxo escolheu um —
       // sem ele a etapa de perda recusa com 422 e o publish já barrou antes.
       // Sem motivo configurado a chave nem viaja: nada de padrão escondido.
+      const desfecho = item.escolhidoPelaIA ? fechaONegocio(etapa) : null;
+      if (desfecho) {
+        if (lead.status !== "open") return;
+        const { data: aberta, error: abertaErr } = await admin
+          .from("crm_stages")
+          .select("id")
+          .eq("organization_id", item.organization_id)
+          .eq("pipeline_id", etapa.pipeline_id)
+          .eq("is_won", false)
+          .eq("is_lost", false)
+          .eq("is_archived", false)
+          .order("position", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (abertaErr) throw new Error(abertaErr.message);
+        if (aberta) await moveLeadHandler(admin, handlerCtx, lead.id, { to_stage_id: aberta.id });
+        // Always throws after writing the notice; the trail records why the card did not close.
+        await recusaFechoSemPessoa(admin, {
+          organizationId: item.organization_id,
+          leadId: lead.id,
+          desfecho,
+          etapa: etapa.name,
+          requestId: handlerCtx.requestId,
+          movidoParaAUltimaAberta: aberta !== null,
+        });
+      }
       const motivo = item.config.lost_reason?.trim();
       await moveLeadHandler(
         admin,

@@ -6,14 +6,19 @@ import { redirect } from "next/navigation";
 import { safeNext } from "@/lib/auth/safe-next";
 import { z } from "zod";
 
+import { recoveryCodeWait } from "@/lib/auth/rate-limit";
+import { encerrarPushDeTodosOsAparelhos } from "@/lib/notifications/encerrar-push-de-todos-os-aparelhos";
+import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { audit, isServiceRoleConfigured } from "@/lib/audit";
+import { audit, hashEmail, isServiceRoleConfigured } from "@/lib/audit";
+import { createClient } from "@/lib/supabase/server";
 import { hashRecoveryCode, normalizeRecoveryCode } from "@/lib/auth/recovery-codes";
 import { esquecerDispositivosConfiaveis } from "@/lib/auth/dispositivo-confiavel";
 
 export type UseRecoveryCodeResult =
   | { ok: false; error: "invalid_or_used" }
+  | { ok: false; error: "rate_limited"; retry_in_seconds: number }
   | { ok: false; error: "service_unavailable" };
 
 const inputSchema = z.object({
@@ -23,8 +28,9 @@ const inputSchema = z.object({
 
 /**
  * Burns a recovery code: marks it used, deletes ALL TOTP factors of the user
- * (so they can re-enroll on next login), then redirects to /login. Generic
- * errors are returned for any failure — never leak whether email exists.
+ * (so they can re-enroll on next login) and ends every session of the account,
+ * then redirects to /login. A wrong code and an unknown e-mail get the same
+ * answer; a failure of the database or the account service says so.
  *
  * Security:
  *  - 200ms artificial delay on miss (timing leak protection).
@@ -56,70 +62,98 @@ export async function useRecoveryCode(
     return { ok: false, error: "service_unavailable" };
   }
 
-  const admin = createAdminClient();
   const { email, code } = parsed.data;
-
-  // 1) Resolve user by email via admin API. Generic error if missing.
-  const { data: list, error: listErr } = await admin.auth.admin.listUsers({
-    page: 1,
-    perPage: 200,
-  });
-  if (listErr) {
-    await delay(200);
-    return { ok: false, error: "invalid_or_used" };
+  // Whoever comes from the code challenge already proved the password: they have
+  // a budget strangers cannot spend. The identity is the server's, never the form's.
+  const {
+    data: { user },
+  } = await (await createClient()).auth.getUser();
+  const provenUserId = user?.email?.toLowerCase() === email ? user.id : null;
+  const wait = await recoveryCodeWait(email, provenUserId);
+  if (wait) {
+    await audit({
+      action: "auth.recovery_code_rate_limited",
+      actorUserId: provenUserId,
+      metadata: { scope: wait.scope, retry_in_seconds: wait.seconds, email_hash: hashEmail(email) },
+      requestId,
+      ip,
+      userAgent,
+    });
+    return { ok: false, error: "rate_limited", retry_in_seconds: wait.seconds };
   }
-  const targetUser = list.users.find((u) => u.email?.toLowerCase() === email);
-  if (!targetUser) {
-    await delay(200);
-    return { ok: false, error: "invalid_or_used" };
-  }
+  const admin = createAdminClient();
 
-  // 2) Find an unused recovery code matching the sha256 hash.
-  const codeHash = hashRecoveryCode(code);
-  const { data: row, error: rowErr } = await admin
+  // 1) Find the unused codes with this hash, then confirm whose e-mail it is.
+  // Never the other way round: listing users is paged, and an account beyond the
+  // first page could not use its code.
+  const { data: rows, error: rowErr } = await admin
     .from("user_recovery_codes")
-    .select("id, used_at")
-    .eq("user_id", targetUser.id)
-    .eq("code_hash", codeHash)
+    .select("id, user_id")
+    .eq("code_hash", hashRecoveryCode(code))
     .is("used_at", null)
-    .limit(1)
-    .maybeSingle();
-
-  if (rowErr || !row) {
+    .limit(5);
+  if (rowErr) return unavailable("code lookup", rowErr);
+  let row: { id: string; user_id: string } | undefined;
+  for (const candidate of rows ?? []) {
+    const { data, error } = await admin.auth.admin.getUserById(candidate.user_id);
+    if (error) return unavailable("account lookup", error);
+    if (data?.user?.email?.toLowerCase() === email) {
+      row = candidate;
+      break;
+    }
+  }
+  if (!row) {
     await delay(200);
     return { ok: false, error: "invalid_or_used" };
   }
+  const userId = row.user_id;
 
-  // 3) Burn it.
-  const { error: updErr } = await admin
+  // 2) Burn it. Of two concurrent requests only the one that gets the row back enters.
+  const { data: burnt, error: updErr } = await admin
     .from("user_recovery_codes")
     .update({ used_at: new Date().toISOString(), used_ip: ip })
-    .eq("id", row.id);
-  if (updErr) {
+    .eq("id", row.id)
+    .is("used_at", null)
+    .select("id");
+  if (updErr) return unavailable("spending the code", updErr);
+  if (burnt?.length !== 1) {
     return { ok: false, error: "invalid_or_used" };
   }
 
-  // 4) Delete ALL TOTP factors for the user so they re-enroll on next login.
+  // 3) End every session, then delete ALL TOTP factors so they re-enroll on next
+  // login. Sessions go first: without the factor a password-only session would
+  // count as proven. If anything fails the code is given back: a spent code with
+  // the factor still in place locks the person out.
   try {
-    const { data: factors } = await admin.auth.admin.mfa.listFactors({
-      userId: targetUser.id,
-    });
+    const { error: endErr } = await admin.rpc("fn_end_user_sessions", { p_user: userId });
+    if (endErr) throw endErr;
+    // Same companion as "sign out everywhere": a signed-out device gets no alerts. Never throws.
+    await encerrarPushDeTodosOsAparelhos(userId, requestId);
+    const { data: factors, error: listErr } = await admin.auth.admin.mfa.listFactors({ userId });
+    if (listErr) throw listErr;
     for (const f of factors?.factors ?? []) {
-      await admin.auth.admin.mfa.deleteFactor({ userId: targetUser.id, id: f.id });
+      const { error } = await admin.auth.admin.mfa.deleteFactor({ userId, id: f.id });
+      if (error) throw error;
     }
-    // O banco já não aceita confiança de fator removido; apagar as linhas é
-    // para a lista de Segurança não mostrar dispositivo morto quando o fator voltar.
-    await esquecerDispositivosConfiaveis(targetUser.id);
   } catch (err) {
-    console.error("[useRecoveryCode] failed to delete factors", err);
-    // Non-fatal: user still gets a recovery_used redirect; on next login the
-    // residual factor would block them, but seeded user has no factor anyway.
+    console.error("[useRecoveryCode] failed to end sessions or delete factors", err);
+    const { error } = await admin.from("user_recovery_codes").update({ used_at: null }).eq("id", row.id);
+    if (error) console.error("[useRecoveryCode] could not give the code back", error.message);
+    return { ok: false, error: "service_unavailable" };
   }
+  // The database no longer accepts trust from a removed factor; deleting the rows
+  // keeps the Security list from showing dead devices once the factor returns.
+  try {
+    await esquecerDispositivosConfiaveis(userId);
+  } catch (err) {
+    console.error("[useRecoveryCode] failed to forget trusted devices", err);
+  }
+  await invalidarUsuario(userId);
 
-  // 5) Audit (masked).
+  // 4) Audit (masked).
   await audit({
     action: "auth.recovery_code_used",
-    actorUserId: targetUser.id,
+    actorUserId: userId,
     metadata: {
       masked_code: `${code.slice(0, 2)}****${code.slice(-2)}`,
       next: next ?? null,
@@ -129,7 +163,7 @@ export async function useRecoveryCode(
     userAgent,
   });
 
-  // 6) Redirect to /login fresh — user logs in normally and re-enrolls MFA.
+  // 5) Redirect to /login fresh — user logs in normally and re-enrolls MFA.
   const params = new URLSearchParams({ recovery_used: "1" });
   // Sanitiza aqui também: este `next` volta para /login e de lá alimenta o
   // redirect de signInWithPassword — carregar destino externo por este caminho
@@ -137,6 +171,11 @@ export async function useRecoveryCode(
   const destino = safeNext(next, "");
   if (destino) params.set("next", destino);
   redirect(`/login?${params.toString()}`);
+}
+
+function unavailable(step: string, error: { message: string }): UseRecoveryCodeResult {
+  console.error(`[useRecoveryCode] ${step} failed`, error.message);
+  return { ok: false, error: "service_unavailable" };
 }
 
 function delay(ms: number): Promise<void> {

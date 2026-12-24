@@ -96,19 +96,74 @@ const FUSO_DO_PAIS: Record<string, string> = {
 };
 
 /**
- * A moeda do país — só as que o produto serve (`MOEDAS_SERVIDAS`). País cuja
- * moeda não é servida fica no default da coluna: trocar por uma moeda que o
- * país não usa seria inventar.
+ * A moeda do país — só as que o produto serve (`MOEDAS_SERVIDAS`). País fora
+ * desta tabela nasce em `MOEDA_INTERNACIONAL`: o default da coluna é o real, e
+ * uma empresa de Londres ou de Tóquio não o usa.
  */
 const MOEDA_DO_PAIS: Record<string, MoedaServida> = {
+  BR: "BRL",
   MX: "MXN",
   EC: "USD",
   US: "USD",
   AO: "AOA",
-  PT: "EUR",
-  ES: "EUR",
-  IT: "EUR",
+  PE: "PEN",
+  ...Object.fromEntries(
+    // Bulgaria since January 2026; then Åland and the French territories that use the euro.
+    "AD AT BE BG CY DE EE ES FI FR GR HR IE IT LT LU LV MC ME MT NL PT SI SK SM VA XK AX BL GF GP MF MQ PM RE TF YT"
+      .split(" ")
+      .map((pais) => [pais, "EUR" as const]),
+  ),
 };
+const MOEDA_INTERNACIONAL: MoedaServida = "USD";
+
+let paisPorFuso: Map<string, string> | undefined;
+
+/** The country of an IANA zone, from the runtime's own region data. */
+function paisDoFuso(fuso: string): string | undefined {
+  if (PAIS_DO_FUSO[fuso]) return PAIS_DO_FUSO[fuso];
+  if (!paisPorFuso) {
+    paisPorFuso = new Map();
+    const letras = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    for (const a of letras) {
+      for (const b of letras) {
+        const regiao = new Intl.Locale(`und-${a}${b}`) as Intl.Locale & {
+          timeZones?: string[];
+          getTimeZones?: () => string[] | undefined;
+        };
+        // `region` is the canonical code: deprecated ones (DD, UK, SU) map to the current country.
+        for (const zona of regiao.getTimeZones?.() ?? regiao.timeZones ?? []) {
+          paisPorFuso.set(zona, new Intl.Locale(Intl.getCanonicalLocales(`und-${a}${b}`)[0]!).region!);
+        }
+      }
+    }
+  }
+  return paisPorFuso.get(fuso);
+}
+
+/** The browser's zone in canonical form, only if it names a place or UTC (what the database accepts). */
+function fusoDoCliente(bruto: string | null | undefined): string | null {
+  const fuso = bruto?.trim() ?? "";
+  if (fuso === "" || fuso.length > 64 || !fusoValido(fuso)) return null;
+  // An offered code stays as written: the runtime would rename it (America/Buenos_Aires).
+  const oferecido = FUSOS_OFERECIDOS.find((f) => f.codigo.toLowerCase() === fuso.toLowerCase());
+  if (oferecido) return oferecido.codigo;
+  const canonico = new Intl.DateTimeFormat("en-US", { timeZone: fuso }).resolvedOptions().timeZone;
+  return /^(UTC|[A-Za-z]+(\/[A-Za-z0-9_+-]+)+)$/.test(canonico) ? canonico : null;
+}
+
+/** Currency and country of a place. UTC and `Etc/*` name none. */
+export function regiaoDoLugar(pais: string | undefined, fuso: string | null): { currency?: MoedaServida; country?: string } {
+  const lugar = fuso !== null && fuso !== "UTC" && !fuso.startsWith("Etc/");
+  const currency = pais ? (MOEDA_DO_PAIS[pais] ?? MOEDA_INTERNACIONAL) : lugar ? MOEDA_INTERNACIONAL : undefined;
+  const country = pais && paisesOferecidos().some((p) => p.codigo === pais) ? pais : undefined;
+  return { ...(currency ? { currency } : {}), ...(country ? { country } : {}) };
+}
+
+/** The same, from the zone alone (first onboarding step). */
+export function regiaoDoFuso(bruto: string): { currency?: MoedaServida; country?: string } {
+  const fuso = fusoDoCliente(bruto);
+  return fuso ? regiaoDoLugar(paisDoFuso(fuso), fuso) : {};
+}
 
 /** `es-MX` → `MX`. Só a PRIMEIRA etiqueta com região, na ordem do navegador. */
 function regiaoDoAcceptLanguage(header: string | null | undefined): string | null {
@@ -129,30 +184,18 @@ export function perfilDaEmpresaNova(pistas: PistasDoCadastro): PerfilDaEmpresaNo
   // Em pt-BR a empresa nasce como sempre nasceu: só o idioma, que é o default.
   if (locale === "pt-BR") return { locale };
 
-  const fusoBruto = pistas.fuso?.trim() ?? "";
-  // Só um fuso que as telas de configuração conseguem MOSTRAR: fora da lista, o
-  // <select> de Configurações exibiria São Paulo enquanto a coluna guarda outro.
-  const fusoDoNavegador =
-    fusoBruto !== "" && fusoValido(fusoBruto) && FUSOS_OFERECIDOS.some((f) => f.codigo === fusoBruto)
-      ? fusoBruto
-      : null;
+  const fusoDoNavegador = fusoDoCliente(pistas.fuso);
+  const lugar = fusoDoNavegador && fusoDoNavegador !== "UTC" && !fusoDoNavegador.startsWith("Etc/");
+  // A place decides its own country. Only without one is the header's region a clue.
+  const pais = lugar
+    ? paisDoFuso(fusoDoNavegador)
+    : (regiaoDoAcceptLanguage(pistas.acceptLanguage) ?? undefined);
 
-  const pais =
-    (fusoDoNavegador ? PAIS_DO_FUSO[fusoDoNavegador] : undefined) ??
-    regiaoDoAcceptLanguage(pistas.acceptLanguage) ??
-    null;
+  // Zone, currency and country are born together: a country without a zone of its own gives none.
+  const zonaDoLugar = lugar ? fusoDoNavegador : pais ? FUSO_DO_PAIS[pais] : undefined;
+  const timezone = zonaDoLugar ?? fusoDoNavegador;
 
-  const timezone = fusoDoNavegador ?? (pais ? FUSO_DO_PAIS[pais] : undefined);
-  const moeda = pais ? MOEDA_DO_PAIS[pais] : undefined;
-  const currency = moeda && (MOEDAS_SERVIDAS as readonly string[]).includes(moeda) ? moeda : undefined;
-  const country = pais && paisesOferecidos().some((p) => p.codigo === pais) ? pais : undefined;
-
-  return {
-    locale,
-    ...(timezone ? { timezone } : {}),
-    ...(currency ? { currency } : {}),
-    ...(country ? { country } : {}),
-  };
+  return { locale, ...(timezone ? { timezone } : {}), ...(zonaDoLugar ? regiaoDoLugar(pais, zonaDoLugar) : {}) };
 }
 
 /**

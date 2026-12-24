@@ -41,6 +41,7 @@ interface Delecao {
 }
 
 const delecoes: Delecao[] = [];
+const mudancas: Delecao[] = [];
 /** A22: as contagens da prévia (`select(..., { head: true })`), com os filtros recebidos. */
 const contagens: Delecao[] = [];
 /** Quando setada, a contagem desta tabela devolve erro. */
@@ -54,7 +55,9 @@ let mfaPendente = false;
 let nomeNoBanco: string | null = NOME_DA_ORG;
 /** Quando setado, o DELETE nesta tabela devolve erro — simula a parada no meio. */
 let tabelaQueFalha: string | null = null;
-/** Quantas linhas cada DELETE afirma ter apagado. */
+/** Largest DELETE this table finishes before `statement timeout`, in rows. */
+const linhasQueCabemNoPrazo: Record<string, number> = {};
+/** Quantas linhas a tabela tem; cada DELETE apaga até ao limite que recebeu. */
 const linhasPorTabela: Record<string, number> = {};
 /** D10: arquivos "existentes" na pasta da organização no bucket `propostas`. */
 let arquivosNoBucket: Array<{ name: string }> = [];
@@ -87,14 +90,41 @@ function clienteFalso() {
     from(tabela: string) {
       const filtros: Record<string, unknown> = {};
       const construtor = {
+        not: () => construtor,
+        or: () => construtor,
         eq(coluna: string, valor: unknown) {
           filtros[coluna] = valor;
           return construtor;
         },
-        delete(_opcoes?: { count?: string }) {
-          const alvo = {
+        /** The steps before the roots: store notices and history cursors. */
+        update(_muda: unknown) {
+          const passo = {
+            not: () => passo,
+            in: () => passo,
             eq(coluna: string, valor: unknown) {
               filtros[coluna] = valor;
+              return passo;
+            },
+            then(resolve: (r: unknown) => void) {
+              mudancas.push({ tabela, filtros: { ...filtros } });
+              resolve({ error: null });
+            },
+          };
+          return passo;
+        },
+        delete(_opcoes?: { count?: string }) {
+          let ate = Infinity;
+          const alvo = {
+            not: () => alvo,
+            or: () => alvo,
+            eq(coluna: string, valor: unknown) {
+              filtros[coluna] = valor;
+              return alvo;
+            },
+            /** The bound is the position the fake handed out: rows are numbered from 1. */
+            lte(coluna: string, valor: unknown) {
+              expect(coluna).toBe("id");
+              ate = Number(valor);
               return alvo;
             },
             then(resolve: (r: unknown) => void) {
@@ -103,7 +133,13 @@ function clienteFalso() {
                 resolve({ count: null, error: { code: "23503", message: `falhou em ${tabela}` } });
                 return;
               }
-              resolve({ count: linhasPorTabela[tabela] ?? 0, error: null });
+              const apagadas = Math.min(ate, linhasPorTabela[tabela] ?? 0);
+              if (apagadas > (linhasQueCabemNoPrazo[tabela] ?? Infinity)) {
+                resolve({ count: null, error: { code: "57014", message: "canceling statement due to statement timeout" } });
+                return;
+              }
+              if (linhasPorTabela[tabela]) linhasPorTabela[tabela] -= apagadas;
+              resolve({ count: apagadas, error: null });
             },
           };
           return alvo;
@@ -111,6 +147,8 @@ function clienteFalso() {
         select(_colunas: string, opcoes?: { count?: string; head?: boolean }) {
           if (opcoes?.head) {
             const contador = {
+              not: () => contador,
+              or: () => contador,
               eq(coluna: string, valor: unknown) {
                 filtros[coluna] = valor;
                 return contador;
@@ -127,6 +165,17 @@ function clienteFalso() {
             return contador;
           }
           return construtor;
+        },
+        order(coluna: string) {
+          expect(coluna).toBe("id");
+          return construtor;
+        },
+        range(de: number, ate: number) {
+          expect(ate).toBe(de);
+          expect(filtros.organization_id).toBe(ORG);
+          return {
+            maybeSingle: async () => ({ data: de < (linhasPorTabela[tabela] ?? 0) ? { id: de + 1 } : null, error: null }),
+          };
         },
         async maybeSingle() {
           if (tabela !== "organizations") return { data: null, error: null };
@@ -178,6 +227,7 @@ import { apagarDadosOperacionaisDaOrganizacao } from "@/app/actions/settings/apa
 import { contarDadosParaLimparDaOrganizacao } from "@/app/actions/settings/contarDadosParaLimparDaOrganizacao";
 
 beforeEach(() => {
+  mudancas.length = 0;
   delecoes.length = 0;
   contagens.length = 0;
   contagemQueFalha = null;
@@ -189,6 +239,7 @@ beforeEach(() => {
   nomeNoBanco = NOME_DA_ORG;
   tabelaQueFalha = null;
   for (const k of Object.keys(linhasPorTabela)) delete linhasPorTabela[k];
+  for (const k of Object.keys(linhasQueCabemNoPrazo)) delete linhasQueCabemNoPrazo[k];
   arquivosNoBucket = [];
   removidosDoBucket.length = 0;
   listagemDoBucketFalha = false;
@@ -200,11 +251,17 @@ describe("zona de perigo: o apagamento não sai da própria organização", () =
 
     expect(r.ok).toBe(true);
     // Sanidade da sonda: um `expect` sobre uma lista vazia passaria calado.
-    expect(delecoes.length).toBe(RAIZES_DO_APAGAMENTO.length);
+    // The roots, plus the delivery receipts of the hotel module.
+    expect(delecoes.length).toBe(RAIZES_DO_APAGAMENTO.length + 1);
     expect(delecoes.length).toBeGreaterThan(0);
 
     const semFiltro = delecoes.filter((d) => d.filtros.organization_id !== ORG);
     expect(semFiltro.map((d) => d.tabela)).toEqual([]);
+    expect(mudancas.map((m) => [m.tabela, m.filtros.organization_id])).toEqual([
+      ["webhook_events_log", ORG],
+      ["hotelaria_reservas", ORG],
+      ["hotelaria_propriedades", ORG],
+    ]);
   });
 
   it("nenhum DELETE usa outra organização, nem mesmo por engano de variável", async () => {
@@ -215,7 +272,7 @@ describe("zona de perigo: o apagamento não sai da própria organização", () =
     }
   });
 
-  it("apaga exatamente as dez raízes declaradas — nem tabela a mais, nem a menos", async () => {
+  it("apaga exatamente as dezenove raízes declaradas — nem tabela a mais, nem a menos", async () => {
     await apagarDadosOperacionaisDaOrganizacao({ confirmNome: NOME_DA_ORG });
     expect(delecoes.map((d) => d.tabela)).toEqual([
       "messages",
@@ -223,12 +280,23 @@ describe("zona de perigo: o apagamento não sai da própria organização", () =
       "calendar_appointments",
       "orders",
       "crm_proposals",
+      "crm_tasks",
+      "vendas_registradas",
+      "pagamento_recebimentos",
+      "webhook_lead_captures",
+      "voice_calls",
       "crm_leads",
       "contacts",
       // A22 (#4887): o módulo Empresas e pessoas entra no reset.
       "import_batches",
       "people",
       "companies",
+      // Copies of names and phones.
+      "agent_inbox_items",
+      "idempotency_keys",
+      "outbound_copies",
+      "event_log",
+      "hotelaria_recebimentos",
     ]);
   });
 
@@ -293,7 +361,7 @@ describe("zona de perigo: quem pode puxar o gatilho", () => {
     ehPlatformAdmin = true;
     const r = await apagarDadosOperacionaisDaOrganizacao({ confirmNome: NOME_DA_ORG });
     expect(r.ok).toBe(true);
-    expect(delecoes.length).toBe(RAIZES_DO_APAGAMENTO.length);
+    expect(delecoes.length).toBe(RAIZES_DO_APAGAMENTO.length + 1);
   });
 
   it("platform admin SÓ LEITURA que é viewer na empresa não apaga nada", async () => {
@@ -336,6 +404,23 @@ describe("zona de perigo: a confirmação é conferida no SERVIDOR", () => {
 });
 
 describe("zona de perigo: o apagamento deixa rastro", () => {
+  it("time runs out half way: the screen is told it is partial, and clicking again finishes", async () => {
+    linhasPorTabela.messages = 7;
+    linhasPorTabela.event_log = 3;
+    let agora = 0;
+    // Every look at the clock costs 10 s, so the 45 s budget ends a few tables in.
+    const relogio = vi.spyOn(Date, "now").mockImplementation(() => (agora += 10_000));
+    const primeira = await apagarDadosOperacionaisDaOrganizacao({ confirmNome: NOME_DA_ORG });
+    relogio.mockRestore();
+
+    expect(primeira).toMatchObject({ ok: false, error: "apagamento_parcial" });
+    expect(linhasPorTabela.event_log).toBe(3);
+
+    const segunda = await apagarDadosOperacionaisDaOrganizacao({ confirmNome: NOME_DA_ORG });
+    expect(segunda.ok).toBe(true);
+    if (segunda.ok) expect(segunda.counts).toMatchObject({ messages: 0, event_log: 3 });
+  });
+
   it("audita org.dados_operacionais_apagados com as contagens", async () => {
     linhasPorTabela.messages = 12;
     linhasPorTabela.contacts = 3;
@@ -361,7 +446,8 @@ describe("zona de perigo: o apagamento deixa rastro", () => {
     const r = await apagarDadosOperacionaisDaOrganizacao({ confirmNome: NOME_DA_ORG });
 
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toBe("db_error");
+    // Seven messages are gone for good: "could not delete" would be false.
+    if (!r.ok) expect(r.error).toBe("apagamento_parcial");
     // `contacts` vem depois de `crm_leads`: a parada precisa ser antes dele,
     // senão o teste não estaria exercitando parada nenhuma.
     expect(delecoes.map((d) => d.tabela)).not.toContain("contacts");
@@ -369,6 +455,62 @@ describe("zona de perigo: o apagamento deixa rastro", () => {
     const meta = auditadas[0]!.metadata as { counts: Record<string, number>; falhou_em?: string };
     expect(meta.counts.messages).toBe(7);
     expect(meta.falhou_em).toBe("crm_leads");
+  });
+
+  it("a stop before anything was deleted says so, and is not called partial", async () => {
+    tabelaQueFalha = "messages";
+    const r = await apagarDadosOperacionaisDaOrganizacao({ confirmNome: NOME_DA_ORG });
+    expect(r).toMatchObject({ ok: false, error: "db_error" });
+  });
+});
+
+describe("wiping an account of any size", () => {
+  it("deletes in batches, every one with the session's organization", async () => {
+    linhasPorTabela.contacts = 10_000;
+    const r = await apagarDadosOperacionaisDaOrganizacao({ confirmNome: NOME_DA_ORG });
+
+    expect(r.ok && r.counts.contacts).toBe(10_000);
+    const deContactos = delecoes.filter((d) => d.tabela === "contacts");
+    expect(deContactos.length).toBeGreaterThan(1);
+    expect(deContactos.every((d) => d.filtros.organization_id === ORG)).toBe(true);
+  });
+
+  it("a batch the database cancels is tried again smaller, until it fits", async () => {
+    linhasPorTabela.contacts = 3_000;
+    linhasQueCabemNoPrazo.contacts = 90;
+    const r = await apagarDadosOperacionaisDaOrganizacao({ confirmNome: NOME_DA_ORG });
+    expect(r.ok && r.counts.contacts).toBe(3_000);
+  });
+
+  it("a row that never fits stops the wipe, out loud, with what already went", async () => {
+    linhasPorTabela.messages = 5;
+    linhasPorTabela.contacts = 3;
+    linhasQueCabemNoPrazo.contacts = 0;
+    const r = await apagarDadosOperacionaisDaOrganizacao({ confirmNome: NOME_DA_ORG });
+    expect(r).toMatchObject({ ok: false, error: "apagamento_parcial" });
+    expect(auditadas[0]!.metadata).toMatchObject({ falhou_em: "contacts", counts: { messages: 5, contacts: 0 } });
+  });
+
+  it("a contact something else still holds stops the wipe, instead of trying for ever", async () => {
+    tabelaQueFalha = "contacts";
+    linhasPorTabela.messages = 4;
+    const r = await apagarDadosOperacionaisDaOrganizacao({ confirmNome: NOME_DA_ORG });
+    expect(r).toMatchObject({ ok: false, error: "apagamento_parcial" });
+    expect(delecoes.filter((d) => d.tabela === "contacts")).toHaveLength(1);
+    expect(auditadas[0]!.metadata).toMatchObject({ falhou_em: "contacts", counts: { messages: 4 } });
+  });
+
+  it("stops before the proxy cuts the request, and says it is not finished", async () => {
+    linhasPorTabela.messages = 100_000;
+    let agora = 1_000_000;
+    const relogio = vi.spyOn(Date, "now").mockImplementation(() => (agora += 10_000));
+    try {
+      const r = await apagarDadosOperacionaisDaOrganizacao({ confirmNome: NOME_DA_ORG });
+      expect(r).toMatchObject({ ok: false, error: "apagamento_parcial" });
+    } finally {
+      relogio.mockRestore();
+    }
+    expect(linhasPorTabela.messages).toBeGreaterThan(0);
   });
 });
 
@@ -411,6 +553,9 @@ describe("zona de perigo: D10 — os PDFs de proposta somem junto (bucket `propo
 
     expect(r.ok).toBe(true);
     expect(removidosDoBucket).toEqual([]);
+    // The rows are gone and the PDFs are not: the screen has to say it.
+    expect(r).toMatchObject({ pdfsPorRemover: true });
+    expect(auditadas[0]!.metadata).toMatchObject({ pdfs_por_remover: true });
   });
 });
 

@@ -40,6 +40,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 vi.mock("@/lib/auth/server", () => ({
+  mfaEmDivida: async () => false,
   loadAuthUser: vi.fn(async () => {
     throw new Error("cliente de sessão usado no ramo do token");
   }),
@@ -52,6 +53,7 @@ vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({ checkRateLimit: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(), isServiceRoleConfigured: vi.fn(() => true) }));
 vi.mock("@/lib/auth/require-role", () => ({
+  recusaDeMfaDaApi: async () => null,
   requireRole: vi.fn(),
   orgAtivaDaApi: vi.fn(),
 }));

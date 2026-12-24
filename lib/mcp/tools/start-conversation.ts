@@ -38,8 +38,8 @@ import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { openSharedContactConversation } from "@/lib/messaging/open-shared-contact-conversation";
 import { encontrarContatoPorTelefone } from "@/lib/channels/contato-por-telefone";
 import { telefoneWhatsappSchema } from "@/lib/schemas/contacts";
-import { sendMessageSchema } from "@/lib/schemas/messaging";
-import { depsDoRitmo, registrarEnvioPorToken, segurarEnvioPorToken } from "@/lib/messaging/ritmo-do-envio-por-token";
+import { mediaMimeSchema, sendMessageSchema } from "@/lib/schemas/messaging";
+import { depsDoRitmo, devolverEnvioPorToken, registrarEnvioPorToken, segurarEnvioPorToken } from "@/lib/messaging/ritmo-do-envio-por-token";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { enviarComChave } from "../idempotencia-da-ferramenta";
 import type { McpToolDefinition } from "../types";
@@ -65,7 +65,7 @@ const inputShape = {
     .describe("O número tem WhatsApp? Só para cadastro novo; ausente, nao_sei."),
   body: z.string().min(1).max(4096).optional(),
   media_url: z.string().url().optional(),
-  media_mime: z.string().optional(),
+  media_mime: mediaMimeSchema.optional(),
   type: z
     .enum(["text", "image", "audio", "document", "sticker", "video", "location", "contact"])
     .optional()
@@ -176,7 +176,10 @@ export const crmStartConversationAndSend: McpToolDefinition<typeof inputShape> =
             requestId: ctx.requestId,
           },
           parsed,
-        );
+        ).catch(async (err: unknown) => {
+          await devolverEnvioPorToken(ritmo, ctx.organizationId, segurado);
+          throw err;
+        });
         await registrarEnvioPorToken(ritmo, ctx.organizationId, segurado, message.status);
 
         return {

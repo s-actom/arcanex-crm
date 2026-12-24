@@ -667,6 +667,8 @@ export async function rodarUmaRodada(
     }
   } catch (err) {
     Object.assign(cursor, cursorFirme);
+    // A failed import may never be resumed: the customer's phone does not stay in its cursor.
+    if (cursor.fichaChatId) irParaConversa(cursor.indiceConversa);
     // `gravadas` fica: o insert aconteceu, e a refeita não o conta de novo.
     Object.assign(desta, { ...firmes, gravadas: desta.gravadas });
     return await encerrar("erro", { erro: mensagemDeErro(err).slice(0, 500) });

@@ -89,7 +89,7 @@ function modelo(nivelDaIa: NivelDaIa, r: Rodada) {
             type: "tool-call" as const,
             toolCallId: "c1",
             toolName: "send_message",
-            input: JSON.stringify({ body: "Posso ajudar com o seu pedido." }),
+            input: JSON.stringify({ ainda_falta_responder: "nao", body: "Posso ajudar com o seu pedido." }),
           },
         ],
         finishReason: { unified: "tool-calls" as const, raw: undefined },

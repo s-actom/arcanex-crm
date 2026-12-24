@@ -115,7 +115,8 @@ describe("a página de um funil arquivado (#1298, item 1)", () => {
     expect(aviso.textContent).toMatch(/leitura/i);
     expect(screen.getByTestId("funil-arquivado-ir-para-funis")).toHaveAttribute(
       "href",
-      "/app/kanban",
+      // ?lista=1: an address kept by the link; the list is where archived pipelines live.
+      "/app/kanban?lista=1",
     );
   });
 

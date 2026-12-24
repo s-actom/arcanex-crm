@@ -53,8 +53,10 @@ import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/disp
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { audit } from "@/lib/audit";
 import { moduloLigado } from "@/lib/instalacao/modulos";
+import { empresaDesligouModulo } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 
+import { dealCurrency, MOEDA_PADRAO_DO_LEAD } from "./deal-currency";
 import { comandaDoGanho, ORIGEM_DA_COMANDA_DO_GANHO } from "./comanda-do-ganho";
 
 /** A chave do consumidor em `event_log.consumed_by`. */
@@ -67,14 +69,7 @@ export const COMANDA_DO_GANHO_KEY = "financeiro.comanda-do-ganho.v1";
  */
 export const CHAVE_DA_COMANDA_NO_GANHO = "comanda_no_ganho";
 
-/**
- * O `DEFAULT` da coluna `crm_leads.currency` (`supabase/baseline.sql`).
- *
- * Não é uma moeda escolhida: é o que o banco grava quando ninguém mandou nada,
- * e por isso aqui significa "não declarado". Ver o bloco de guarda de moeda no
- * handler, onde esta constante é a metade da regra.
- */
-export const MOEDA_PADRAO_DO_LEAD = "BRL";
+export { MOEDA_PADRAO_DO_LEAD };
 
 const resultado = (status: HandlerResult["status"], detail?: string): HandlerResult => ({
   consumer_key: COMANDA_DO_GANHO_KEY,
@@ -139,6 +134,19 @@ async function handle(row: EventRow): Promise<HandlerResult> {
   if (!(await moduloLigado(admin, "financeiro"))) {
     return resultado("skipped", "modulo_financeiro_nao_instalado");
   }
+  // #5178 — a EMPRESA pode desligar as Comandas (`settings.financeiro.ativa =
+  // false`). Desligada, o ganho não abre comanda. Erro ao ler é `error`, não
+  // `skipped`: o evento volta para a fila em vez de perder a comanda de quem
+  // nunca desligou.
+  const { data: empresa, error: erroEmpresa } = await admin
+    .from("organizations")
+    .select("settings")
+    .eq("id", row.organization_id)
+    .maybeSingle();
+  if (erroEmpresa) return resultado("error", `empresa: ${erroEmpresa.message}`);
+  if (empresaDesligouModulo((empresa as { settings?: unknown } | null)?.settings, "comandas")) {
+    return resultado("skipped", "comandas_desligadas_na_empresa");
+  }
 
   // A descrição do item vem do FUNIL, nunca do título do negócio (que costuma
   // ser nome/telefone do contato e fica fora da cascata de redact se copiado):
@@ -164,14 +172,13 @@ async function handle(row: EventRow): Promise<HandlerResult> {
   // negócio genuinamente em BRL (lead declarado como o default) passa direto e a
   // comanda nasce em EUR — os dois casos são indistinguíveis nesta coluna, e esta
   // é a direção que não erra para o lado que a issue aponta.
+  // Same rule as the recurring template (`dealCurrency`); the company currency is only
+  // read when the deal declares one of its own.
   const moedaDoNegocio = texto(negocio.currency);
-  const moedaDeclarada = moedaDoNegocio && moedaDoNegocio !== MOEDA_PADRAO_DO_LEAD
-    ? moedaDoNegocio
-    : null;
-  if (moedaDeclarada) {
+  if (moedaDoNegocio && moedaDoNegocio !== MOEDA_PADRAO_DO_LEAD) {
     const moedaDaOrg = await moedaDaOrganizacao(admin, row.organization_id);
-    if (moedaDeclarada !== moedaDaOrg) {
-      return resultado("skipped", `moeda_divergente:${moedaDeclarada}!=${moedaDaOrg}`);
+    if (dealCurrency(moedaDoNegocio, moedaDaOrg) !== moedaDaOrg) {
+      return resultado("skipped", `moeda_divergente:${moedaDoNegocio}!=${moedaDaOrg}`);
     }
   }
 

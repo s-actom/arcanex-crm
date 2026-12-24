@@ -50,6 +50,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaDaOrganizacao } from "@/lib/prospecting/idioma";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -87,6 +88,8 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
   const requestId = randomUUID();
   const authz = await requireRole("agent", { requestId, resource: "agent_cases" });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "agent_cases", (await params).id, requestId);
+  if (unseen) return unseen;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { org, user } = authz;
   const { id: caseId } = await params;
@@ -150,6 +153,12 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
       conversationId,
       contactId,
       reason: body,
+      // #5793 — a passagem pelo botão do caso NÃO é isenta da guarda 3: como
+      // qualquer origem, só avisa se o cliente estiver esperando resposta E a
+      // última mensagem dele tiver menos de 24 h. Esta origem continua valendo
+      // para a guarda 4 (a hora da organização); a passagem em si acontece
+      // normalmente, com aviso ou sem.
+      origem: "caso_escalado",
       serviceBoundary: boundary!,
     });
 

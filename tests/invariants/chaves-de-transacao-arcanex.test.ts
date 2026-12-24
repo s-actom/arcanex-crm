@@ -6,7 +6,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { sql } from "./psql-transporte";
 
 /**
- * Migration 9704: a database that still carries the legacy transaction-local
+ * Migration 9707: a database that still carries the legacy transaction-local
  * key namespace (built from the migration chain before the rename, or left by a
  * partial baseline re-apply) converges to `arcanex.*` in place.
  *
@@ -17,10 +17,10 @@ import { sql } from "./psql-transporte";
  */
 
 const MIGRATION = readFileSync(
-  join(process.cwd(), "supabase", "migrations", "20261208000000_9704_arcanex_transaction_keys.sql"),
+  join(process.cwd(), "supabase", "migrations", "20261208000000_9707_arcanex_transaction_keys.sql"),
   "utf8",
 );
-const PROBE = "public.fn_probe_9704_legacy_key";
+const PROBE = "public.fn_probe_9707_legacy_key";
 const LEGACY_NS = "deskcomm"; // the pre-rename namespace that v1.0.x databases carry
 
 afterAll(() => {
@@ -50,7 +50,7 @@ beforeEach(() => {
     grant execute on function ${PROBE}() to service_role;`);
 });
 
-describe("migration 9704 — transaction-local keys move to arcanex.*", () => {
+describe("migration 9707 — transaction-local keys move to arcanex.*", () => {
   it("rewrites a legacy body in place and keeps definer, search_path and grants", () => {
     expect(probeState()).toBe("true|false|true|search_path=public|true");
 

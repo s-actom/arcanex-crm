@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { apiClient } from "@/lib/api/client";
 import {
   corpoDaEdicao,
@@ -47,15 +48,19 @@ export function EdicaoDoProduto({
   aoFechar: () => void;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const router = useRouter();
-  const [rascunho, setRascunho] = React.useState<RascunhoDaEdicao>(() => rascunhoDaEdicao(produto));
+  // A catalog refresh can replace the row while this draft is open. Compare
+  // against its starting values so untouched fields never undo an import.
+  const [initialProduct] = React.useState(produto);
+  const [rascunho, setRascunho] = React.useState<RascunhoDaEdicao>(() => rascunhoDaEdicao(initialProduct));
   const [salvando, setSalvando] = React.useState(false);
 
   const somenteLeitura = sincronizadoDeOrigem(produto.origem);
   const desabilitado = somenteLeitura || salvando;
 
   async function salvar() {
-    const { corpo, erro } = corpoDaEdicao(rascunho, produto, t);
+    const { corpo, erro } = corpoDaEdicao(rascunho, initialProduct, t, idioma);
     if (erro) {
       toast.error(erro);
       return;

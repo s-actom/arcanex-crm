@@ -7,7 +7,9 @@ import { useT } from "@/hooks/i18n/useT";
 import { acceptWelcome } from "@/app/actions/onboarding/acceptWelcome";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
+import { CheckboxField } from "@/components/ui/checkbox";
+import { OnboardingActions } from "../_components/OnboardingActions";
 import {
   Select,
   SelectContent,
@@ -18,32 +20,54 @@ import {
 import { FUSO_PADRAO, FUSOS_DO_ONBOARDING } from "@/lib/tempo/fusos";
 import { fusoDoNavegador } from "@/lib/tempo/fuso-do-navegador";
 
-export function WelcomeForm({ defaultOrgName, orgId }: { defaultOrgName: string; orgId: string }) {
+export function WelcomeForm({
+  defaultOrgName,
+  orgId,
+  timezone: companyTimezone = FUSO_PADRAO,
+  regionUndecided = true,
+}: {
+  defaultOrgName: string;
+  orgId: string;
+  /** `organizations.timezone`: what this step shows and writes back. */
+  timezone?: string;
+  /** Nobody has chosen the company's region: the browser may replace the factory value. */
+  regionUndecided?: boolean;
+}) {
   const t = useT();
   const [displayName, setDisplayName] = useState(defaultOrgName);
   const [oQueFaz, setOQueFaz] = useState("");
-  const [timezone, setTimezone] = useState(FUSO_PADRAO);
+  const [timezone, setTimezone] = useState(companyTimezone);
+  /** Offered besides the list, also after picking another: the company's zone and the browser's. */
+  const [extraZones, setExtraZones] = useState([companyTimezone]);
+  const suggest = (zone: string) => {
+    setTimezone(zone);
+    setExtraZones((zones) => (zones.includes(zone) ? zones : [...zones, zone]));
+  };
 
-  // O fuso do NAVEGADOR (se for um oferecido) vem marcado no lugar de São
-  // Paulo: é o mesmo com que a empresa nasceu (`lib/auth/perfil-da-empresa-nova.ts`),
-  // e este passo regrava o fuso da empresa com o que estiver marcado. Num
-  // efeito, e não no estado inicial, porque o servidor não sabe o fuso do
-  // navegador — e a hidratação divergiria.
+  // The company's zone, except while it is still the factory São Paulo that nobody chose: then
+  // the browser's. In an effect because the server does not know the browser's zone.
   useEffect(() => {
     const doNavegador = fusoDoNavegador();
-    // Uma leitura só, depois da hidratação, de um valor que só o navegador
-    // tem: não há prop nem estado anterior de onde derivar no render.
+    // Read once, after hydration, of a value only the browser has.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (doNavegador && FUSOS_DO_ONBOARDING.some((f) => f.id === doNavegador))
-      setTimezone(doNavegador);
-  }, []);
+    if (regionUndecided && companyTimezone === FUSO_PADRAO && doNavegador) suggest(doNavegador);
+  }, [companyTimezone, regionUndecided]);
+  const options = [
+    ...FUSOS_DO_ONBOARDING,
+    ...extraZones
+      .filter((zone) => !FUSOS_DO_ONBOARDING.some((f) => f.id === zone))
+      .map((zone) => ({ id: zone, cidade: zone })),
+  ];
   const [accepted, setAccepted] = useState(false);
   const [pending, startTransition] = useTransition();
 
   return (
     <form
-      className="space-y-5 rounded-lg border bg-background p-6"
-      action={(formData) => {
+      className="space-y-6"
+      // Not `action`: React resets the form after it, and the select would go back to its first zone.
+      onSubmit={(event) => {
+        event.preventDefault();
+        const formData = new FormData(event.currentTarget);
         if (!accepted) {
           toast.error(t("Aceite os termos para continuar."));
           return;
@@ -51,6 +75,15 @@ export function WelcomeForm({ defaultOrgName, orgId }: { defaultOrgName: string;
         startTransition(async () => {
           const res = await acceptWelcome(formData);
           if (res && !res.ok) {
+            if (res.error === "region_in_use") {
+              suggest(res.timezone);
+              toast.error(
+                t(
+                  "A empresa já trabalha com preços ou com uma região escolhida, por isso o fuso ficou como estava. Mude-o em Configurações › Empresa.",
+                ),
+              );
+              return;
+            }
             toast.error(
               res.error === "organization_changed"
                 ? t("A empresa ativa mudou. Recarregue a página antes de continuar.")
@@ -60,8 +93,13 @@ export function WelcomeForm({ defaultOrgName, orgId }: { defaultOrgName: string;
         });
       }}
     >
-      <div className="space-y-2">
-        <Label htmlFor="display_name">{t("Como se chama o seu negócio?")}</Label>
+      <div className="space-y-5 rounded-lg border bg-surface p-6">
+      <Field
+        label={t("Como se chama o seu negócio?")}
+        description={t(
+            "É o nome que aparece para o seu time e nos relatórios. Pode ser clínica, loja, escritório — o que for seu.",
+          )}
+      >
         <Input
           id="display_name"
           name="display_name"
@@ -71,12 +109,7 @@ export function WelcomeForm({ defaultOrgName, orgId }: { defaultOrgName: string;
           maxLength={120}
           required
         />
-        <p className="text-xs text-muted-foreground">
-          {t(
-            "É o nome que aparece para o seu time e nos relatórios. Pode ser clínica, loja, escritório — o que for seu.",
-          )}
-        </p>
-      </div>
+      </Field>
 
       {/*
         A pergunta que faltava no produto inteiro. Sem ela, o funcionário nasce
@@ -85,8 +118,12 @@ export function WelcomeForm({ defaultOrgName, orgId }: { defaultOrgName: string;
         de e-commerce que o gatilho semeia. Os dois defeitos têm a mesma origem:
         uma instalação que nunca pergunta em que ramo entrou.
       */}
-      <div className="space-y-2">
-        <Label htmlFor="o_que_faz">{t("O que vocês fazem?")}</Label>
+      <Field
+        label={t("O que vocês fazem?")}
+        description={t(
+            "Uma linha basta. É com isso que seu funcionário aprende com quem ele está falando — e que a gente monta o quadro de clientes do seu jeito.",
+          )}
+      >
         <Input
           id="o_que_faz"
           name="o_que_faz"
@@ -95,46 +132,42 @@ export function WelcomeForm({ defaultOrgName, orgId }: { defaultOrgName: string;
           maxLength={280}
           placeholder={t("Ex.: clínica odontológica, ou venda de roupa fitness pelo WhatsApp")}
         />
-        <p className="text-xs text-muted-foreground">
-          {t(
-            "Uma linha basta. É com isso que seu funcionário aprende com quem ele está falando — e que a gente monta o quadro de clientes do seu jeito.",
-          )}
-        </p>
-      </div>
+      </Field>
 
-      <div className="space-y-2">
-        <Label htmlFor="timezone">{t("Onde você atende")}</Label>
-        <Select value={timezone} onValueChange={setTimezone}>
-          <SelectTrigger id="timezone">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {FUSOS_DO_ONBOARDING.map((f) => (
-              <SelectItem key={f.id} value={f.id}>
-                {t(f.cidade)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+      <div>
+        <Field
+          id="timezone"
+          label={t("Onde você atende")}
+          description={t("Decide o horário em que seu funcionário pode falar com clientes.")}
+        >
+          {(controle) => (
+          <Select value={timezone} onValueChange={setTimezone}>
+            <SelectTrigger {...controle}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {options.map((f) => (
+                <SelectItem key={f.id} value={f.id}>
+                  {t(f.cidade)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          )}
+        </Field>
         <input type="hidden" name="timezone" value={timezone} />
         {/* A org para a qual ESTA aba foi aberta. No submit, o server action
             resolve por ela (validada como membership), não pela org ativa do
             momento — que outra aba pode ter trocado. */}
         <input type="hidden" name="organization_id" value={orgId} />
-        <p className="text-xs text-muted-foreground">
-          {t("Decide o horário em que seu funcionário pode falar com clientes.")}
-        </p>
       </div>
 
-      <label className="flex items-start gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={accepted}
-          onChange={(e) => setAccepted(e.target.checked)}
-          className="mt-1"
-          required
-        />
-        <span>
+      <CheckboxField
+        checked={accepted}
+        onChange={(e) => setAccepted(e.target.checked)}
+        required
+        label={
+          <>
           {t("Li e aceito os")}{" "}
           <a className="underline" href="/legal/terms" target="_blank" rel="noreferrer">
             {t("Termos de Uso")}
@@ -144,14 +177,16 @@ export function WelcomeForm({ defaultOrgName, orgId }: { defaultOrgName: string;
             {t("Política de Privacidade")}
           </a>
           .
-        </span>
-      </label>
+        </>
+        }
+      />
+      </div>
 
-      <div className="flex sm:justify-end">
-        <Button type="submit" disabled={pending || !accepted} className="w-full sm:w-auto">
+      <OnboardingActions>
+        <Button type="submit" disabled={pending || !accepted}>
           {pending ? t("Salvando...") : t("Continuar")}
         </Button>
-      </div>
+      </OnboardingActions>
     </form>
   );
 }

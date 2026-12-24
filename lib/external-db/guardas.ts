@@ -64,6 +64,14 @@ const FAIXAS_PROIBIDAS: ReadonlyArray<readonly [string, number]> = [
   ["240.0.0.0", 4], // reservada (inclui 255.255.255.255)
 ];
 
+const PREFIXOS_QUE_EMBRULHAM_IPV4: ReadonlyArray<ReadonlyArray<number>> = [
+  [0x00, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0], // 64:ff9b::/96, NAT64
+  [0x00, 0x64, 0xff, 0x9b, 0x00, 0x01], // 64:ff9b:1::/48, local-use NAT64
+  [0x20, 0x02], // 2002::/16, 6to4
+  [0x20, 0x01, 0x00, 0x00], // 2001::/32, Teredo
+  [0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0, 0], // ::ffff:0:0:0/96, IPv4-translated
+];
+
 /**
  * Expande um IPv6 para 16 bytes. `null` se não for parseável. Cobre a compressão
  * `::`, grupos hex e IPv4 embutido (decimal, como em `::ffff:127.0.0.1`).
@@ -133,13 +141,9 @@ function ipv6Proibido(bytes: ReadonlyArray<number>): boolean {
   ) {
     return true;
   }
-  if (
-    byte(bytes, 0) === 0x00 &&
-    byte(bytes, 1) === 0x64 &&
-    byte(bytes, 2) === 0xff &&
-    byte(bytes, 3) === 0x9b &&
-    bytes.slice(4, 12).every((b) => b === 0) // 64:ff9b::/96 (NAT64 — alcança IPv4)
-  ) {
+  // Transition formats that wrap an IPv4 address and can reach it on a network
+  // that routes them. Refused whole: no database is registered by these forms.
+  if (PREFIXOS_QUE_EMBRULHAM_IPV4.some((prefixo) => prefixo.every((b, i) => byte(bytes, i) === b))) {
     return true;
   }
 

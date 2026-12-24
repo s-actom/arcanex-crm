@@ -91,8 +91,10 @@ describe("o send_message formata ANTES da cadeia de envio", () => {
   it("formata o corpo do modelo antes do corpo vazio e do runBeforeSend", () => {
     const formata = execute.indexOf("formatarParaWhatsApp(");
     expect(formata).toBeGreaterThan(-1);
-    expect(execute.indexOf("if (semConteudoVisivel(body)) {")).toBeGreaterThan(-1);
-    expect(formata).toBeLessThan(execute.indexOf("if (semConteudoVisivel(body)) {"));
+    // O corpo vazio é medido em `recusaDoCorpoDoModelo`, que o aviso da passagem também usa.
+    expect(fonte).toMatch(/const recusaDoCorpoDoModelo = [\s\S]{0,1600}?if \(semConteudoVisivel\(body\)\) \{/);
+    expect(execute.indexOf("recusaDoCorpoDoModelo(body)")).toBeGreaterThan(-1);
+    expect(formata).toBeLessThan(execute.indexOf("recusaDoCorpoDoModelo(body)"));
     expect(formata).toBeLessThan(execute.indexOf("runBeforeSend("));
   });
 });

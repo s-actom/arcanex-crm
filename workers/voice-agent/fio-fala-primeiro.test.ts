@@ -4,12 +4,12 @@
  * até o cliente falar "alô"). Ligação FEITA por nós segue esperando o "alô".
  *
  * Duas metades, porque cada uma sozinha deixa a outra quebrar em silêncio:
- * - a ponte: com `falaPrimeiro`, manda `response.create` logo depois do
- *   `session.update` e ANTES do áudio acumulado; sem ele, não manda nada;
+ * - a ponte: com `falaPrimeiro`, manda `response.create` logo depois da
+ *   confirmação do `session.update` e ANTES do áudio acumulado; sem ele, não manda nada;
  * - o fio: `handleAudioSocketConnection` (index.ts) liga `falaPrimeiro` pela
  *   direção da linha de `voice_calls`.
  *
- * SABOTAGEM: tirar o `send(response.create)` da ponte derruba o caso "abre a
+ * SABOTAGEM: tirar o `askForResponse()` do `sessionReady` da ponte derruba o caso "abre a
  * conversa"; trocar o `falaPrimeiro: callRow.direction === "inbound"` por
  * `true` derruba o caso "saída".
  */
@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const fakes = vi.hoisted(() => ({
   ultimoWs: null as (EventEmitter & { send: ReturnType<typeof vi.fn>; readyState: number }) | null,
   direcao: "inbound" as string,
+  locale: null as string | null,
 }));
 
 // WebSocket de brinquedo: nenhum byte sai para a OpenAI.
@@ -55,7 +56,11 @@ vi.mock("@/lib/supabase/admin", () => ({
           },
           error: null,
         }),
-        maybeSingle: async () => ({ data: { status: "active" }, error: null }),
+        // `status` para o veto de org parada, `locale` para o idioma da transcrição (#6030).
+        maybeSingle: async () => ({
+          data: { status: "active", locale: fakes.locale },
+          error: null,
+        }),
         then: (ok: (r: unknown) => unknown) =>
           Promise.resolve({ data: [{ id: "chamada-1" }], error: null }).then(ok),
       };
@@ -88,6 +93,7 @@ vi.mock("@/lib/ai/usage/registrar-chamada", () => ({
 }));
 
 import { AudioSocketCallBridge } from "./audioSocketBridge";
+import { confirmSession } from "./fake-realtime-provider";
 import { handleAudioSocketConnection } from "./index";
 
 function socketDeBrinquedo() {
@@ -111,6 +117,7 @@ function enviados(): string[] {
 async function abrirSessao() {
   fakes.ultimoWs!.emit("open");
   await vi.waitFor(() => expect(enviados()).toContain("session.update"));
+  confirmSession(fakes.ultimoWs!);
   await new Promise((r) => setTimeout(r, 0));
 }
 
@@ -187,5 +194,31 @@ describe("o fio: a direção da chamada decide", () => {
   it('saída (outbound): espera o "alô" de quem atende', async () => {
     fakes.direcao = "outbound";
     expect(await conectar()).not.toContain("response.create");
+  });
+});
+
+describe("o fio: o idioma da organização chega à transcrição (#6030)", () => {
+  afterEach(() => {
+    fakes.locale = null;
+  });
+
+  async function idiomaDaSessao() {
+    fakes.direcao = "inbound";
+    const socket = socketDeBrinquedo();
+    await handleAudioSocketConnection(socket as never, "uuid-1", Buffer.alloc(0));
+    await abrirSessao();
+    const sessao = JSON.parse(fakes.ultimoWs!.send.mock.calls[0]![0] as string) as {
+      session: { audio: { input: { transcription: { language: string } } } };
+    };
+    return sessao.session.audio.input.transcription.language;
+  }
+
+  it("organização em espanhol: o worker lê o locale e a sessão transcreve em es", async () => {
+    fakes.locale = "es";
+    expect(await idiomaDaSessao()).toBe("es");
+  });
+
+  it("the language could not be read: none is forced", async () => {
+    expect(await idiomaDaSessao()).toBeUndefined();
   });
 });

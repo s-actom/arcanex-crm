@@ -1,4 +1,6 @@
 "use client";
+import { fusoDoNavegador } from "@/lib/tempo/fuso-do-navegador";
+import { CheckboxField } from "@/components/ui/checkbox";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm, useWatch } from "react-hook-form";
@@ -83,11 +85,6 @@ export interface PlanoParaEscolher {
 /** Valor do item "Sem cobrança": o Select do Radix não aceita valor vazio. */
 const ISENTA = "isenta";
 
-/** O preço na moeda do plano (migration 9332), na convenção dela. */
-function formatarPreco(cents: number, moeda: string): string {
-  return formatCents(cents, moeda);
-}
-
 export function NewTenantForm({
   cobranca,
   moldeDeIa = null,
@@ -163,6 +160,7 @@ export function NewTenantForm({
         owner_email: values.owner_email,
         owner_interface_settings: ownerInterface,
         ...(agenciasLigado ? { agencia: values.agencia } : {}),
+        browser_timezone: fusoDoNavegador(),
       });
 
       toast.success(t("Tenant criado com sucesso!"));
@@ -271,7 +269,7 @@ export function NewTenantForm({
               </Label>
               <Input
                 id="slug"
-                placeholder="tienda-de-maria"
+                placeholder={t("loja-da-maria")}
                 {...register("slug")}
                 onChange={(e) => handleSlugChange(e.target.value)}
                 aria-invalid={!!errors.slug}
@@ -332,7 +330,7 @@ export function NewTenantForm({
                     <SelectItem value={ISENTA}>{t("Sem cobrança (isenta)")}</SelectItem>
                     {cobranca.planos.map((p) => (
                       <SelectItem key={p.id} value={p.id}>
-                        {p.nome} · {formatarPreco(p.preco_cents, p.moeda)}{" "}
+                        {p.nome} · {formatCents(p.preco_cents, p.moeda, idioma)}{" "}
                         {p.intervalo === "mes" ? t("por mês") : t("por ano")} · {p.trial_dias} {t("dias de teste")}
                       </SelectItem>
                     ))}
@@ -372,10 +370,10 @@ export function NewTenantForm({
 
             {agenciasLigado && (
             <div className="space-y-3 rounded-lg border p-4">
-              <label className="flex items-center gap-2">
-                <input type="checkbox" {...register("agencia.habilitada")} />
-                {t("Permitir que esta agência administre organizações clientes")}
-              </label>
+              <CheckboxField
+                {...register("agencia.habilitada")}
+                label={t("Permitir que esta agência administre organizações clientes")}
+              />
               <Label htmlFor="limite_clientes">{t("Limite de organizações clientes")}</Label>
               <Input
                 id="limite_clientes"
@@ -385,15 +383,13 @@ export function NewTenantForm({
                 step={1}
                 {...register("agencia.limite_clientes", { valueAsNumber: true })}
               />
-              <label className="flex items-center gap-2">
-                <input type="checkbox" {...register("agencia.clientes_inclusos")} />
-                {t("Incluir clientes no acordo comercial da agência")}
-              </label>
-              <p className="text-sm text-muted-foreground">
-                {t(
+              <CheckboxField
+                {...register("agencia.clientes_inclusos")}
+                label={t("Incluir clientes no acordo comercial da agência")}
+                description={t(
                   "Autoriza criar clientes sem assinatura individual, mesmo com cobrança ativa. Valores e porcentagens são negociados separadamente; não há cobrança automática por cliente.",
                 )}
-              </p>
+              />
             </div>
             )}
             {/* owner_email */}
@@ -404,7 +400,7 @@ export function NewTenantForm({
               <Input
                 id="owner_email"
                 type="email"
-                placeholder="responsable@empresa.com"
+                placeholder={t("responsavel@empresa.com")}
                 {...register("owner_email")}
                 aria-invalid={!!errors.owner_email}
               />

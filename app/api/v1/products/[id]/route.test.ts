@@ -10,7 +10,14 @@ vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
+// O custo volta pelo servidor (lib/catalogo/custo-do-produto.ts), coberto em tests/unit/custo-do-produto-por-papel.test.ts.
+vi.mock("@/lib/catalogo/custo-do-produto", () => ({
+  comCustoDoCatalogo: vi.fn(async (_org: string, produtos: Array<{ id: string }>) =>
+    produtos.map((p) => ({ ...p, custo_cents: null })),
+  ),
+}));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/instalacao/modulos", () => ({
   moduloLigado: vi.fn(async () => false),
   modulosLigados: vi.fn(async () => []),

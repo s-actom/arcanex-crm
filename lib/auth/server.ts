@@ -23,6 +23,7 @@ import { agindoPeloPoderDePlataforma } from "@/lib/auth/poder-de-plataforma";
 import { redirect } from "next/navigation";
 import { safeNext } from "@/lib/auth/safe-next";
 import { senhaProvisoriaPendente } from "@/lib/auth/senha-provisoria";
+import { estadoDoModuloComMemoPositivo } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -116,10 +117,10 @@ function escolherMembroAtivo(
  * Loads the AuthUser for the current request. Returns null if unauthenticated.
  * Use only in Server Components / Route Handlers / Server Actions.
  *
- * Uses the user-scoped server client (cookie session). RLS policies allow:
- * - user_organizations: user_id = auth.uid() (user_orgs_select)
- * - organizations: id IN fn_user_org_ids()  (orgs_select)
- * - platform_admins: only platform admins read (so non-admins get null — correct)
+ * Identity comes from `getUser()` on the cookie session. Memberships and the
+ * platform row are read with the service role, filtered by that user id
+ * (`lerPermissoes`). Loading the user grants nothing: whether this session
+ * proved its second factor is asked by the gates that use it.
  */
 /**
  * "Não havia sessão nenhuma" — o estado NORMAL, não um incidente.
@@ -214,23 +215,25 @@ interface PermissoesResolvidas {
  * o cookie `active_org` — `resolveActiveOrg` pega `organizations[0]` —, e por
  * isso a ordenação não é enfeite: ver o comentário do `order` abaixo.
  */
-async function lerPermissoes(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  userId: string,
-): Promise<PermissoesResolvidas> {
+async function lerPermissoes(userId: string): Promise<PermissoesResolvidas> {
+  // Service role, filtered by the user id that `getUser()` validated. Under the
+  // session these two reads come back empty for a password-only session of
+  // someone with a factor (migration 9801), and the empty answer would be cached
+  // by user id, hiding memberships from the session that did prove the code.
+  const admin = createAdminClient();
   // Platform admin e Org memberships consultados em paralelo no Supabase:
   // elimina round-trip sequencial a cada requisição.
   const [
     { data: paRow, error: paErro },
     { data: rawMemberships, error: membErro },
   ] = await Promise.all([
-      supabase
+      admin
         .from("platform_admins")
         .select("user_id, scope, revoked_at")
         .eq("user_id", userId)
         .is("revoked_at", null)
         .maybeSingle(),
-      supabase
+      admin
         .from("user_organizations")
         .select(
           // Dois embeds do MESMO `organizations`, como manda o PostgREST quando a
@@ -338,10 +341,7 @@ async function lerPermissoes(
  * revogado por DBA continue valendo.
  */
 const permissoesDoUsuario = cache(
-  async (
-    userId: string,
-    supabase: Awaited<ReturnType<typeof createClient>>,
-  ): Promise<PermissoesResolvidas> =>
+  async (userId: string): Promise<PermissoesResolvidas> =>
     comCacheCurto({
       chave: `permissoes:${userId}`,
       etiquetas: [etiquetaDeUsuario(userId)],
@@ -350,7 +350,7 @@ const permissoesDoUsuario = cache(
       // derruba o snapshot de cada um com um `invalidarOrg` só.
       etiquetasDoValor: (p) => p.memberships.map((m) => etiquetaDeOrg(m.organization_id)),
       guardar: (p) => p.paRow === null,
-      carregar: () => lerPermissoes(supabase, userId),
+      carregar: () => lerPermissoes(userId),
     }),
 );
 
@@ -394,10 +394,98 @@ const suporteDaSessao = cache(
  * consulta volta vazia, e quem decide é o banco, não esta função. Falha = lista
  * vazia, e o resto da sessão segue: o módulo opcional não derruba todas as telas
  * de quem não é agência.
+ *
+ * ─── #5794: o custo que sobrava era a REQUISIÇÃO, não a resposta ─────────────
+ *
+ * Toda requisição autenticada (documento, prefetch do RSC e cada `/api/v1`)
+ * pagava esta leitura. O #3696 pôs o resto da cadeia em `comCacheCurto` e esta
+ * ficou de fora; o relato mediu 37 idas a `agencia_configuracoes` em 3 minutos
+ * com a aba parada, num Supabase Free que respondeu 57014/504 sob carga.
+ *
+ * ─── #5802: a resposta INTEIRA (gate incluso) é o que se guarda ─────────────
+ *
+ * O gate de módulo nasceu FORA do cache, na primeira linha da função. Com o
+ * módulo desligado — o padrão de toda instalação — ele relia `platform_config`
+ * a cada requisição e a contagem de idas ao PostgREST DOBRAVA (3 → 6 em três
+ * requisições da mesma sessão), justamente a régua do #5794. Agora o gate é a
+ * PRIMEIRA coisa do `carregar`: a resposta do cache por sessão é "as agências
+ * desta pessoa, ou nenhuma porque o módulo está desligado", e as duas valem os
+ * mesmos 30 s.
+ *
+ * Consequências declaradas:
+ *
+ *  - sessão já aberta quando a chave é ligada vê a agência em até 30 s (a mesma
+ *    janela que o "nenhuma agência" já tinha); sessão NOVA — a agência que
+ *    acabou de entrar, a cena do e2e do #5802 — lê a chave na hora, porque a
+ *    chave do cache é por sessão;
+ *  - ERRO de leitura não é "desligado": `estadoDoModulo` devolve três estados e
+ *    o erro é LANÇADO dentro do `carregar`, que por contrato não guarda o que
+ *    estourou. A requisição vira lista vazia (o login não cai) e a seguinte já
+ *    pergunta de novo — nada de 30 s de "desligado" por incidente de rede;
+ *  - o gate lê com o cliente de SERVIÇO: `platform_config` e
+ *    `modulos_instalados` são revogados de `authenticated` (com a sessão,
+ *    42501 → "desligado" sempre). Mesmo padrão de `lib/agencias/modulo.ts`. A
+ *    leitura da lista abaixo segue com a sessão, porque quem decide é a RLS.
+ *
+ * E a lista NÃO VAZIA continua não sendo guardada: é poder de agência, e a
+ * revogação pode vir de fora do processo (SQL direto, outra instância). Um
+ * "nenhuma" obsoleto só pode NEGAR — a mesma régua do poder de plataforma.
+ *
+ * A chave leva a SESSÃO junto do usuário, como `suporteDaSessao`: a RLS resolve
+ * `auth.session_id` e o cookie identifica o token — sem isso o cache misturaria
+ * duas sessões da mesma pessoa.
  */
-async function agenciasQueAdministro(
+const agenciasQueAdministro = cache(
+  async (
+    userId: string,
+    sessao: SessaoDosCookies | null,
+    supabase: Awaited<ReturnType<typeof createClient>>,
+  ): Promise<string[]> => {
+    // Sem cookie de sessão reconhecível não há chave — e sem chave não se
+    // cacheia nada. Caminho direto, como antes do #3696: a pergunta do módulo
+    // também é feita direto.
+    if (!sessao) {
+      const estado = await estadoDoModuloComMemoPositivo(createAdminClient(), "agencias");
+      if (estado !== "ligado") return [];
+      return (await lerAgencias(supabase)) ?? [];
+    }
+    try {
+      return await comCacheCurto({
+        chave: `agencias:${userId}:${sessao.chave}`,
+        etiquetas: [etiquetaDeUsuario(userId), etiquetaDeSessao(sessao.chave)],
+        // Só a AUSÊNCIA: um "nenhuma" guardado só pode negar, então não existe
+        // janela em que uma agência revogada continue valendo.
+        guardar: (ids) => ids.length === 0,
+        carregar: async () => {
+          // #5802: o gate DENTRO da carga. Desligado, a resposta é `[]` e vai
+          // para o cache junto — 2 idas por sessão a cada 30 s, em vez de duas
+          // a cada requisição. O memo positivo do gate cobre o caso oposto
+          // (módulo em uso com lista não vazia, que não se guarda).
+          const estado = await estadoDoModuloComMemoPositivo(createAdminClient(), "agencias");
+          // ERRO não é "desligado": `carregar` que lança não guarda nada
+          // (contrato do `comCacheCurto`), e é assim que o incidente de leitura
+          // fica fora do cache. O `catch` abaixo devolve lista vazia e o login
+          // segue — o comportamento que o revisor elogiou no #5802.
+          if (estado === "erro") throw new Error("leitura_do_modulo_de_agencias_falhou");
+          if (estado === "desligado") return [];
+          const ids = await lerAgencias(supabase);
+          if (ids === null) throw new Error("leitura_de_agencias_falhou");
+          return ids;
+        },
+      });
+    } catch {
+      // Falha = lista vazia, como antes: o módulo opcional não derruba as telas
+      // de quem não é agência. O `logger.warn` já saiu de `lerAgencias` (e o do
+      // gate, de `lib/instalacao/modulos.ts`).
+      return [];
+    }
+  },
+);
+
+/** `null` = falha de leitura (já registrada no log aqui, uma vez só). */
+async function lerAgencias(
   supabase: Awaited<ReturnType<typeof createClient>>,
-): Promise<string[]> {
+): Promise<string[] | null> {
   const { data, error } = await supabase
     .from("agencia_configuracoes")
     .select("organization_id")
@@ -407,7 +495,7 @@ async function agenciasQueAdministro(
       code: error.code,
       message: error.message,
     });
-    return [];
+    return null;
   }
   return (data ?? []).map((a) => a.organization_id);
 }
@@ -467,12 +555,12 @@ export const loadAuthUser = cache(async (): Promise<AuthUser | null> => {
   // A precedência dos erros é a MESMA: falha de permissão estoura primeiro
   // (vem do `Promise.all`) e a do acompanhamento é relançada logo abaixo.
   const [permissoes, leituraDoSuporte, agencyOrgIds] = await Promise.all([
-    permissoesDoUsuario(user.id, supabase),
+    permissoesDoUsuario(user.id),
     suporteDaSessao(user.id, sessao, supabase).then(
       (contexto) => ({ ok: true as const, contexto }),
       (erro: unknown) => ({ ok: false as const, erro }),
     ),
-    agenciasQueAdministro(supabase),
+    agenciasQueAdministro(user.id, sessao, supabase),
   ]);
 
   const { paRow, memberships } = permissoes;
@@ -481,7 +569,7 @@ export const loadAuthUser = cache(async (): Promise<AuthUser | null> => {
   const fullName = (user.user_metadata?.full_name as string | undefined) ?? null;
   const avatarUrl = (user.user_metadata?.avatar_url as string | undefined) ?? null;
   const locale = (user.user_metadata?.locale as string | undefined) ?? null;
-  // A cadeia inteira num lugar só: pessoa → organização ativa → padrão. Quem
+  // A cadeia inteira num lugar só: pessoa → organização ativa → instalação → padrão. Quem
   // consome pede `idioma` e não precisa saber que existe uma ordem.
   //
   // O cookie só é lido quando a resposta DEPENDE dele: quem já tem preferência
@@ -489,7 +577,7 @@ export const loadAuthUser = cache(async (): Promise<AuthUser | null> => {
   // Ler assim mesmo faria toda tela do produto tocar o cookie para descartar o
   // valor em seguida.
   const idioma = normalizarIdioma(
-    locale ?? support?.locale ?? (await localeDaOrgAtiva(memberships)),
+    locale ?? support?.locale ?? (await localeDaOrgAtiva(memberships)) ?? process.env.APP_LOCALE ?? null,
   );
   const timezone = (user.user_metadata?.timezone as string | undefined) ?? null;
 
@@ -604,9 +692,12 @@ export const orgAtivaSemPortao = cache(async (authUser: AuthUser): Promise<Activ
  * é `orgAtivaDaApi` (cerca `tests/unit/api-nao-redireciona-org-suspensa.test.ts`).
  */
 export const resolveActiveOrg = cache(async (authUser: AuthUser): Promise<ActiveOrg | null> => {
+  // The second factor comes first, with or without an organization: nothing is
+  // read for a password-only session of someone who has one.
+  await exigirProvaDeMfa();
   const org = await orgAtivaSemPortao(authUser);
   // #3876: com a senha provisória de pé, a única tela é a troca — antes de
-  // onboarding, cobrança ou MFA. Aqui, e não só no layout de `/app`, para
+  // onboarding ou cobrança. Aqui, e não só no layout de `/app`, para
   // valer também nas Server Actions que resolvem a org por este portão.
   if (org && senhaProvisoriaPendente(authUser)) redirect("/trocar-senha");
   if (org && !ehOperante(org.org_status)) redirect("/account-suspended");
@@ -839,6 +930,7 @@ export async function exigirProvaDeMfa(regua: () => Promise<boolean> = mfaEmDivi
   if (!(await regua())) return;
   // `x-pathname` vem do `proxy.ts`, gravado ANTES do `NextResponse.next` — só o
   // que existe ali chega aqui (tests/unit/proxy-encaminha-o-caminho.test.ts).
-  const caminho = safeNext((await headers()).get("x-pathname"), "/app");
+  const pedido = await headers();
+  const caminho = safeNext(`${pedido.get("x-pathname") ?? ""}${pedido.get("x-search") ?? ""}`, "/app");
   redirect(`/login/mfa?next=${encodeURIComponent(caminho)}`);
 }

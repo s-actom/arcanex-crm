@@ -41,6 +41,7 @@ const h = vi.hoisted(() => {
     funil: null as unknown,
     erroProfundo: null as { message: string; code?: string } | null,
     erroNaGravacao: null as Error | null,
+    idioma: "pt-BR",
   };
   return estado;
 });
@@ -112,13 +113,14 @@ function clienteFalso() {
   return { from: (tabela: string) => consulta(tabela) };
 }
 
+vi.mock("@/lib/contacts/session-sees", () => import("./helpers/opcao-desligada"));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => clienteFalso() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
 vi.mock("@/lib/auth/require-role", () => ({
   requireRole: async () => ({
     ok: true,
     org: { orgId: ORG },
-    user: { id: "u1", idioma: "pt-BR" },
+    user: { id: "u1", idioma: h.idioma },
   }),
 }));
 vi.mock("@/lib/audit", () => ({
@@ -179,6 +181,7 @@ beforeEach(() => {
   h.funil = FUNIL;
   h.erroProfundo = null;
   h.erroNaGravacao = null;
+  h.idioma = "pt-BR";
 });
 
 describe("a confirmação conserva o número que a revisão mostrou", () => {
@@ -216,6 +219,27 @@ describe("a confirmação conserva o número que a revisão mostrou", () => {
     expect(h.gravacoesNoCard).toEqual([
       { leadId: LEAD, patch: { custom_fields: { medida: 9.876 } } },
     ]);
+  });
+
+  it.each([
+    ["BRL", "pt-BR", "1.300", 1300],
+    ["BRL", "pt-BR", "1,300", null],
+    ["EUR", "pt-PT", "1.300,50 €", 1300.5],
+    ["USD", "en", "1,300", 1300],
+    ["USD", "en", "1,300.50", 1300.5],
+    ["USD", "en", "1.300", null],
+  ])("money typed as a correction follows its writer: %s, %s, %s (J1)", async (currency, idioma, valor, esperado) => {
+    h.idioma = idioma;
+    h.db.organizations = [{ id: ORG, currency }];
+    h.funil = { fields: [{ key: "sinal", label: "Sinal", type: "currency" }] };
+    h.db.lead_field_proposals = [proposta({ campo: "sinal", valor_proposto: 7 })];
+
+    const r = await POST(requisicao({ decision: "accept", valor }), ctx());
+
+    expect(r.status).toBe(esperado === null ? 422 : 200);
+    expect(h.gravacoesNoCard).toEqual(
+      esperado === null ? [] : [{ leadId: LEAD, patch: { custom_fields: { sinal: esperado } } }],
+    );
   });
 
   it("número já tipado continua sujeito ao padrão atual do funil", async () => {

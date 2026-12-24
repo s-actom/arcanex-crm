@@ -67,6 +67,8 @@ mkdir -p "$WORK/bin"
 cat > "$WORK/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$DOCKER_LOG"
+# backup.sh refuses a dump whose permissions would not reopen the database.
+case " $* " in *" pg_dump "*|*" -f /acl.sql "*) printf '%s\n' '-- arcanex-porta: abaixo' 'GRANT USAGE ON SCHEMA public TO authenticated;' ;; esac
 case " $* " in
   *" imagetools inspect --raw "*) printf '%s' '{"schemaVersion":2,"manifests":[{"platform":{"os":"linux","architecture":"amd64"}},{"platform":{"os":"linux","architecture":"arm64"}}]}'; exit 0 ;;
   *" imagetools inspect --format "*) printf 'linux/amd64\nlinux/arm64\n'; exit 0 ;;
@@ -140,6 +142,7 @@ cat > "$WORK/bin/psql" <<'STUB'
 exit 0
 STUB
 chmod +x "$WORK/bin/docker" "$WORK/bin/crontab" "$WORK/bin/flock" "$WORK/bin/curl" "$WORK/bin/uname" "$WORK/bin/psql"
+. "$(dirname "${BASH_SOURCE[0]}")/_banco-responde.sh"; banco_responde "$WORK/bin"
 export DOCKER_LOG="$WORK/docker.log" FAKE_CRONTAB="$WORK/crontab.txt"
 export PATH="$WORK/bin:$PATH"
 
@@ -164,7 +167,7 @@ WAHA_IMAGE=${waha}
 SUPABASE_DB_URL=postgresql://x/y
 NEXT_PUBLIC_APP_URL=https://crm.exemplo.com.br
 INTERNAL_SECRET=segredo
-NUVEMSHOP_OAUTH_ENCRYPTION_KEY=chave
+NUVEMSHOP_OAUTH_ENCRYPTION_KEY=chave-de-teste-com-mais-de-32-letras
 ENV
     chmod 600 "$proj/.env"
     # O marcador que o install.sh grava com a stack no ar (#1778). Esta fixture
@@ -186,9 +189,6 @@ ENV
     git add -A
     git commit --quiet -m "v0.9.0"
     git tag v0.9.0
-    echo topo > topo.txt
-    git add -A
-    git commit --quiet -m "topo da main"
   ) >/dev/null 2>&1
 }
 

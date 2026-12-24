@@ -15,6 +15,8 @@
 import type { JanelaDeMetricas } from "@/lib/metrics/periodo-do-desempenho";
 import { ErroDoPainel } from "./ErroDoPainel";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import type { Idioma } from "@/lib/i18n/idiomas";
 import { rotuloDoMotivoDePerda } from "@/lib/schemas/leads";
 import { SEM_CATEGORIA, SEM_ETAPA, SEM_MOEDA, SEM_MOTIVO } from "@/lib/metrics/perdas";
 import { usePerdasMetrics } from "@/hooks/metrics/usePerdasMetrics";
@@ -29,9 +31,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-function formataMoeda(moeda: string, cents: number): string {
+function formataMoeda(moeda: string, cents: number, idioma: Idioma): string {
   if (!/^[A-Z]{3}$/.test(moeda)) return "—";
-  return formatValorDoNegocio(cents, moeda);
+  return formatValorDoNegocio(cents, moeda, { idioma });
 }
 
 /** Os rótulos que o SERVIDOR põe no lugar da ausência: texto do produto, traduzível. */
@@ -81,6 +83,7 @@ function Bloco({
 
 export function PerdasPanel({ janela }: { janela: JanelaDeMetricas }) {
   const t = useT();
+  const idioma = useIdioma();
   const { data, isLoading, isError, isFetching, refetch } = usePerdasMetrics(janela);
   if (janela === undefined || isLoading) return <p className="text-sm text-muted-foreground">{t("Carregando…")}</p>;
   if (isError || !data)
@@ -126,7 +129,7 @@ export function PerdasPanel({ janela }: { janela: JanelaDeMetricas }) {
                   <TableCell>{m.moeda === SEM_MOEDA ? t(SEM_MOEDA) : m.moeda}</TableCell>
                   <TableCell className="text-right tabular-nums">{m.quantidade}</TableCell>
                   <TableCell className="text-right tabular-nums">
-                    {formataMoeda(m.moeda, m.valor_cents)}
+                    {formataMoeda(m.moeda, m.valor_cents, idioma)}
                   </TableCell>
                 </TableRow>
               ))}

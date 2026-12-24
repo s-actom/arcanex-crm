@@ -43,7 +43,7 @@ item()   { printf '  %s\n' "$*"; }
 # — em profundidade limitada, para não passear pelo disco inteiro.
 achar_projeto() {
   local c
-  for c in . ./arcanex-crm /root/Arcanex CRM /root/arcanex-crm /opt/arcanex-crm /var/www/crm; do
+  for c in . ./arcanex-crm /root/ArcanexCRM /root/arcanex-crm /opt/arcanex-crm /var/www/crm; do
     [ -f "$c/$COMPOSE_FILE" ] && { (cd "$c" && pwd); return 0; }
   done
   c="$(find /root /opt /home /var/www -maxdepth 4 -name "$COMPOSE_FILE" 2>/dev/null | head -1)"
@@ -173,7 +173,11 @@ item "worker  : ${IMG_WORKER:-(não encontrado)}${CRIADA_WORKER:+   ${D}imagem d
 if [ -z "$IMG_WORKER" ]; then
   printf '\n%s⚠ Não achei o contêiner do worker.%s\n' "$Y" "$Z"
   printf '  Ou a stack está parada, ou esta instalação não tem o agente de IA.\n'
-  printf '  Suba com: docker compose -f %s up -d   e rode este diagnóstico de novo.\n' "$COMPOSE_FILE"
+  if [ -f .arcanex-em-curso ]; then
+    printf '  Uma atualização ou uma restauração parou no meio: não suba à mão, rode  bash selfhost-kit/update.sh\n'
+  else
+    printf '  Suba com: docker compose -f %s up -d   e rode este diagnóstico de novo.\n' "$COMPOSE_FILE"
+  fi
   exit 2
 fi
 

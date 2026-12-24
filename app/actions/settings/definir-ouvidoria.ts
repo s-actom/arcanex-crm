@@ -26,6 +26,7 @@
  * ele a tabela não existe e `ativa: true` seria uma promessa sem efeito.
  * DESLIGAR segue livre, para nenhuma empresa ficar presa com a chave ligada.
  */
+import { garantirLeituraDoModulo } from "@/lib/instalacao/porta-de-modulo";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -66,6 +67,7 @@ export async function definirOuvidoriaDaEmpresa(
 
   const admin = createAdminClient();
   if (lido.data.ativa && !(await moduloLigado(admin, "ouvidoria"))) {
+    await garantirLeituraDoModulo();
     return { ok: false, error: "modulo_nao_instalado" };
   }
 

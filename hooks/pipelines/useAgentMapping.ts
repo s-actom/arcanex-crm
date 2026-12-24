@@ -30,6 +30,8 @@ export interface EtapaDoFunil {
    * sem calibração. `undefined` em leituras antigas em cache.
    */
   win_probability?: number | null;
+  /** A won deal stays won when it enters (post-sale column). `undefined` in old cached reads. */
+  keeps_won?: boolean;
   /** Negócio que entra aqui abre um aviso na Central (migration 0440). */
   avisar_na_central?: boolean;
   /** O agente de IA da etapa (A15). `null` = a etapa não troca o agente. */

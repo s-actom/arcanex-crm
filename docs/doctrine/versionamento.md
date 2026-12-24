@@ -233,9 +233,9 @@ E o `package.json` **não** é a fonte: ele segue em `0.1.0`, de propósito. A f
 ## A vitrine
 
 Toda versão publicada aparece na página de changelog da LP, nos três idiomas:
-[github.com/s-actom/arcanex-crm/changelog](https://www.github.com/s-actom/arcanex-crm/changelog),
-[/en/changelog](https://www.github.com/s-actom/arcanex-crm/en/changelog) e
-[/es/changelog](https://www.github.com/s-actom/arcanex-crm/es/changelog), cada versão com página própria
+[github.com/s-actom/arcanex-crm/changelog](https://github.com/s-actom/arcanex-crm/changelog),
+[/en/changelog](https://github.com/s-actom/arcanex-crm/en/changelog) e
+[/es/changelog](https://github.com/s-actom/arcanex-crm/es/changelog), cada versão com página própria
 (`/changelog/X.Y.Z`). É lá que quem ainda não instalou — e quem decide se atualiza — lê o que
 mudou sem abrir o GitHub.
 
@@ -246,7 +246,7 @@ antes — o comando não envelhece, a frase envelheceria:
 
 ```bash
 for p in /changelog /en/changelog /es/changelog /guias; do
-  echo "$p: $(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://www.github.com/s-actom/arcanex-crm$p")"
+  echo "$p: $(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://github.com/s-actom/arcanex-crm$p")"
 done
 ```
 

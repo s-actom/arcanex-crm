@@ -12,6 +12,7 @@ import {
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ensureConversation, escolherSessaoParaEnvio } from "@/lib/automation/start-conversation";
+import { sessionSees, type Caller } from "@/lib/contacts/session-sees";
 import { encontrarContatoPorTelefone } from "@/lib/channels/contato-por-telefone";
 import { canalDesativado } from "@/lib/channels/desativado";
 import { lerEstadoDoCanal } from "@/lib/channels/estado";
@@ -110,6 +111,8 @@ export async function openSharedContactConversation(
   admin: Admin,
   organizationId: string,
   input: OpenSharedContactInput,
+  /** A signed-in caller: a contact their session does not see is answered as not found. */
+  caller?: Caller,
 ): Promise<OpenSharedContactResult> {
   /**
    * QUEM ESCOLHEU O CANAL RESPONDE POR ELE (#3483).
@@ -173,6 +176,7 @@ export async function openSharedContactConversation(
   }
 
   const contactId = await resolveContactId(admin, organizationId, input);
+  if (caller && !(await sessionSees(caller, "contacts", contactId))) throw new Error("contact_not_found");
   // Abrir conversa com pessoal é escrita para fora da operação (spec 21, etapa
   // 12): o ponto único recusa — vale para a rota `open-with-contact` e para a
   // tool MCP, que passam por aqui. O `send` recusaria depois, mas a conversa

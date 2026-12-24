@@ -15,6 +15,7 @@ import type { Contact } from "@/lib/types/contacts";
 
 let podeEditar = true;
 let clientePelaAgenda = false;
+let duasPaginas = false;
 
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useActiveOrg: () => ({ orgId: "org-1", role: "viewer", cliente_pela_agenda: clientePelaAgenda }),
@@ -23,11 +24,21 @@ vi.mock("@/hooks/auth/AuthProvider", () => ({
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/components/channels/SeletorDeCanalParaConversa", () => ({
-  useConversaNovaComEscolhaDeCanal: () => ({ iniciarConversa: vi.fn(), abrindo: false, seletor: null }),
+  useConversaNovaComEscolhaDeCanal: () => ({
+    iniciarConversa: vi.fn(),
+    abrindo: false,
+    seletor: null,
+  }),
 }));
 vi.mock("@/components/contacts/EditContactDialog", () => ({ EditContactDialog: () => null }));
 vi.mock("@/components/contacts/NewContactDialog", () => ({ NewContactDialog: () => null }));
-vi.mock("@/components/contacts/ImportContactsDialog", () => ({ ImportContactsDialog: () => null }));
+vi.mock("@/components/contacts/ImportContactsDialog", () => ({
+  ImportContactsDialog: ({ open }: { open: boolean }) => (open ? <div data-testid="janela-csv" /> : null),
+}));
+vi.mock("@/components/contacts/ImportWhatsAppLabelsDialog", () => ({
+  ImportWhatsAppLabelsDialog: ({ open }: { open: boolean }) =>
+    open ? <div data-testid="janela-etiquetas" /> : null,
+}));
 vi.mock("@/components/contacts/MergeDialog", () => ({ MergeDialog: () => null }));
 
 const CONTATO = {
@@ -74,7 +85,14 @@ vi.mock("@/hooks/contacts/useContactList", () => ({
     return {
       isLoading: false,
       isError: false,
-      data: { pages: [{ data: contacts }] },
+      data: {
+        pages: [
+          { data: contacts },
+          ...(duasPaginas
+            ? [{ data: [{ ...CONTATO, id: "c-3", name: "Ana Silva", tags: [] as string[] }] }]
+            : []),
+        ],
+      },
       hasNextPage: false,
     };
   },
@@ -94,6 +112,7 @@ const caixas = () => screen.queryAllByRole("checkbox", { name: /^Selecionar/ });
 beforeEach(() => {
   podeEditar = true;
   clientePelaAgenda = false;
+  duasPaginas = false;
 });
 
 describe("caixas de seleção da lista de contatos", () => {
@@ -109,7 +128,9 @@ describe("caixas de seleção da lista de contatos", () => {
     renderLista();
     expect(screen.getByText("Joana Prado")).toBeInTheDocument();
     expect(caixas()).toHaveLength(0);
-    expect(screen.queryByRole("button", { name: "Selecionar todos os contatos visíveis" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Selecionar todos os contatos visíveis" }),
+    ).toBeNull();
   });
 
   // Abaixo de `md` o cabeçalho da tabela some (lista em cartão), e com ele a
@@ -121,6 +142,56 @@ describe("caixas de seleção da lista de contatos", () => {
     expect(caixas()).toHaveLength(3);
     for (const caixa of caixas()) expect(caixa).toHaveAttribute("aria-checked", "true");
   });
+  it.each([
+    ["o botão do celular", "button"],
+    ["a caixa do cabeçalho", "checkbox"],
+  ])("%s seleciona só os que estão à vista, diz quantos, e a seleção soma-se entre páginas", async (_nome, papel) => {
+    duasPaginas = true;
+    const user = userEvent.setup();
+    renderLista();
+    await user.click(screen.getByRole(papel, { name: "Selecionar os 2 contatos à vista" }));
+    expect(screen.getByText("2 contatos selecionados")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Próxima página" }));
+    await user.click(screen.getByRole(papel, { name: "Selecionar o 1 contato à vista" }));
+    expect(screen.getByText("3 contatos selecionados")).toBeInTheDocument();
+  });
+});
+
+it("starts at 25 per page and says how many contacts are loaded (ECRA-P7)", () => {
+  renderLista();
+  expect(screen.getByRole("button", { name: "25 por página" })).toBeInTheDocument();
+  expect(screen.getByText("2 contatos")).toBeInTheDocument();
+});
+
+it("counts the rows on screen as a range once there is a second page (ECRA-P7)", async () => {
+  duasPaginas = true;
+  const user = userEvent.setup();
+  renderLista();
+  expect(screen.getByText("1–2 de 3")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Próxima página" }));
+  expect(screen.getByText("3–3 de 3")).toBeInTheDocument();
+});
+
+it("keeps both imports under one «Importar» menu, with their full names (ECRA-P8)", async () => {
+  const user = userEvent.setup();
+  renderLista();
+  expect(screen.queryByRole("button", { name: "Importar CSV" })).toBeNull();
+  screen.getByRole("button", { name: "Importar" }).focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("menuitem", { name: "Importar CSV" })).toBeInTheDocument();
+  expect(screen.getByRole("menuitem", { name: "Importar etiquetas do WhatsApp" })).toBeInTheDocument();
+});
+
+it.each([
+  ["Importar CSV", "janela-csv"],
+  ["Importar etiquetas do WhatsApp", "janela-etiquetas"],
+])("«%s» opens its own dialog and no other", async (item, janela) => {
+  const user = userEvent.setup();
+  renderLista();
+  screen.getByRole("button", { name: "Importar" }).focus();
+  await user.keyboard("{Enter}");
+  await user.click(screen.getByRole("menuitem", { name: item }));
+  expect(screen.getAllByTestId(/^janela-/).map((e) => e.dataset.testid)).toEqual([janela]);
 });
 
 it("can combine mutually exclusive contact tags and switch from AND to OR", async () => {

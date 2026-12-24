@@ -72,6 +72,16 @@ describe("a barra de abas do celular", () => {
     expect(barra.className).toContain("md:hidden");
   });
 
+  it("com um funil só, `/app/kanban` entrega o quadro e a aba Funis continua ativa, só ela", () => {
+    estado.role = "admin";
+    estado.caminho = "/app/pipelines/funil-1";
+    montar();
+    estado.caminho = "/app/inbox";
+    expect(screen.getAllByRole("link", { current: "page" }).map((a) => a.getAttribute("href"))).toEqual([
+      "/app/kanban",
+    ]);
+  });
+
   it("cabem quatro abas mais o `Mais`, e não mais que isso", () => {
     estado.role = "admin";
     montar();

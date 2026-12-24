@@ -35,6 +35,8 @@ import { Document, Page, StyleSheet, Text, View, renderToBuffer } from "@react-p
 import React from "react";
 
 import { env } from "@/lib/env";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { rotuloDoValorGuardado } from "@/lib/lgpd/documento";
 import { mascaraCpf } from "@/lib/lgpd/mask";
 import {
   COPIA_DO_NUMERO_3,
@@ -191,6 +193,46 @@ const noticeStatus: Record<string, string> = {
   dismissed: "Dispensado",
 };
 
+/** Parts that have a name of their own; the others are cited as in `data.json`. */
+const NOME_DA_PARTE: Record<string, string> = {
+  messages_completas: "mensagens",
+  conversations: "conversas",
+};
+
+/**
+ * What the totals do not show: parts that could not be read, or that reached
+ * their record limit. Empty for a complete copy, so its PDF does not change.
+ */
+function ressalvasDaCopia(data: ExportPayload): string[] {
+  const falhas = (data.partes_em_falta ?? []).map((p) => p.parte);
+  const tetos = (data.secoes_no_limite ?? []).filter((s) => !falhas.includes(s));
+  const afetadas = [...falhas, ...tetos];
+  if (afetadas.length === 0) return [];
+  // The payload carries no language: the role names identify the country profile.
+  const idioma =
+    Object.values(PERFIS_DO_PAIS).find(
+      (p) => p.papel.controlador === papelControlador(data) && p.papel.encarregado === papelEncarregado(data),
+    )?.idioma ?? PADRAO.idioma;
+  const t = (texto: string) => traduzir(texto, idioma === "pt-PT" ? "pt-PT" : "pt-BR");
+  const nomes = (partes: string[]) => partes.map((p) => (NOME_DA_PARTE[p] ? t(NOME_DA_PARTE[p]) : p)).join(", ");
+  const frases = [t("Esta cópia está incompleta.")];
+  if (falhas.length) {
+    frases.push(t("A leitura da base falhou, mesmo depois de repetida, em: {partes}.").replace("{partes}", nomes(falhas)));
+  }
+  if (tetos.length) {
+    frases.push(t("Atingiram o número máximo de registros e podem ter mais: {partes}.").replace("{partes}", nomes(tetos)));
+  }
+  if (afetadas.includes("conversations")) frases.push(t("O total de conversas conta só o que foi lido."));
+  if (afetadas.includes("messages_completas")) {
+    frases.push(
+      t("Das {total} mensagens contadas na base, o arquivo data.json traz {lidas}.")
+        .replace("{total}", String(data.messages_count_total))
+        .replace("{lidas}", String(data.messages_completas?.length ?? 0)),
+    );
+  }
+  return frases;
+}
+
 /**
  * O CPF que o titular informou na conversa, MASCARADO, para a linha do
  * documento no relatório (issue #2341).
@@ -229,6 +271,7 @@ export function LgpdExportPdf({ data, unsignedWarning }: Props): React.ReactElem
   const shortId = data.request_id.slice(0, 8);
   // ponytail: o nome antigo, já preso ao fuso deste documento — as ~25 chamadas abaixo não mudam.
   const fmtDate = (s: string | null | undefined) => formatarData(s, data.fuso);
+  const ressalvas = ressalvasDaCopia(data);
 
   return (
     <Document>
@@ -350,11 +393,16 @@ export function LgpdExportPdf({ data, unsignedWarning }: Props): React.ReactElem
             <View style={styles.row}>
               {/* O valor "informado na conversa" vem só da pergunta de roteiro
                   do tipo `cpf`, validada como CPF (`lib/lgpd/campos-personalizados.ts`):
-                  é sempre CPF, mesmo numa organização de fora do Brasil. */}
+                  é sempre CPF, mesmo numa organização de fora do Brasil.
+                  Já o valor GUARDADO vem da coluna `cpf_encrypted`, que não
+                  registra o tipo do documento: em Portugal, onde o país rotula
+                  o documento de "NIF", ele sai como "NIF ou CPF" (#2347). */}
               <Text style={styles.label}>
-                {data.contact.cpf_present || !data.contact.cpf_informado_na_conversa
-                  ? data.documento_rotulo
-                  : "CPF"}:
+                {data.contact.cpf_present
+                  ? rotuloDoValorGuardado(data.documento_rotulo)
+                  : data.contact.cpf_informado_na_conversa
+                    ? "CPF"
+                    : data.documento_rotulo}:
               </Text>
               <Text style={styles.value}>
                 {data.contact.cpf_present
@@ -420,6 +468,7 @@ export function LgpdExportPdf({ data, unsignedWarning }: Props): React.ReactElem
             {data.messages_count_total} · Amostra incluída neste relatório:{" "}
             {data.messages_recent.length}
           </Text>
+          {ressalvas.length > 0 ? <Text style={styles.warningBanner}>{ressalvas.join(" ")}</Text> : null}
           {data.conversations.slice(0, 10).map((c) => (
             <View key={c.id} style={styles.itemBlock}>
               <Text>

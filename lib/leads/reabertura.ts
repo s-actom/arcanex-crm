@@ -117,12 +117,14 @@ export function camposCopiadosNaRetomada(settings: unknown): CampoCopiavel[] {
 export function recusaReabertura(p: {
   modo: ModoReabertura;
   statusAtual: string | null | undefined;
-  etapaDestino: { is_won?: boolean | null; is_lost?: boolean | null };
+  etapaDestino: { is_won?: boolean | null; is_lost?: boolean | null; keeps_won?: boolean | null };
   idioma?: Parameters<typeof traduzir>[1];
 }): RecusaDeReabertura | null {
   if (p.modo !== "novo_negocio") return null;
   if ((p.statusAtual ?? "open") === "open") return null;
   if (p.etapaDestino.is_won || p.etapaDestino.is_lost) return null;
+  // Fulfilment after the sale: the sale stays won, so nothing is reopened.
+  if (p.statusAtual === "won" && p.etapaDestino.keeps_won) return null;
   return {
     codigo: CODIGO_REABERTURA_CRIA_NOVO,
     mensagem: traduzir(RECUSA_REABERTURA_CRIA_NOVO, p.idioma ?? "pt-BR"),

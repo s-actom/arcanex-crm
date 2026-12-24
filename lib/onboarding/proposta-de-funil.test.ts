@@ -16,7 +16,8 @@ import {
   validarProposta,
   type PropostaDeFunil,
 } from "@/lib/onboarding/proposta-de-funil";
-import { PACOTES, PACOTE_PADRAO } from "@/lib/onboarding/pacotes-de-funil";
+import { PACOTES, PACOTE_PADRAO, localizarProposta } from "@/lib/onboarding/pacotes-de-funil";
+import { IDIOMAS } from "@/lib/i18n/idiomas";
 import { PASSOS_QUE_PRECISAM_DE_ETAPA, coberturaDoFunil } from "@/lib/leads/agent-mapping";
 import { slugDeNome } from "@/lib/leads/stage-editing";
 
@@ -75,6 +76,27 @@ describe("os quadros prontos", () => {
   it("cada pacote tem um id único", () => {
     const ids = PACOTES.map((p) => p.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("the ready-made pipelines speak the reader's language", () => {
+  const nomes = (idioma: (typeof IDIOMAS)[number]) =>
+    PACOTES.flatMap((p) => {
+      const q = localizarProposta(p.proposta, idioma);
+      return [q.nome, ...q.etapas.map((e) => e.nome)];
+    });
+
+  it.each(IDIOMAS.filter((i) => !i.startsWith("pt")))("%s: no Portuguese name is left", (idioma) => {
+    // Spelled the same in both languages, on purpose.
+    const iguais = new Set(["Matrículas", "Clientes", "Negociando", "Matriculado"]);
+    const originais = nomes("pt-BR");
+    expect(nomes(idioma).filter((n, i) => n === originais[i] && !(idioma === "es" && iguais.has(n)))).toEqual([]);
+  });
+
+  it("Portugal reads Portuguese, not the English fallback", () => {
+    const daqui = nomes("pt-PT");
+    expect(daqui).toContain("Novo contacto");
+    expect(daqui.filter((n) => nomes("en").includes(n))).toEqual([]);
   });
 });
 

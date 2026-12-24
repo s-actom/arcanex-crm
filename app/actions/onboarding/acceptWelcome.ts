@@ -1,15 +1,17 @@
 "use server";
 
 /**
- * Server Action: completes the welcome step. Updates `display_name`/`timezone`
- * on the org and stamps `onboarding_state.welcome` with accepted_at + meta.
+ * Server Action: completes the welcome step. Updates `display_name` and the region
+ * (time zone, currency, country) on the org and stamps `onboarding_state.welcome` with accepted_at + meta.
  */
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { audit } from "@/lib/audit";
+import { regiaoDoFuso } from "@/lib/auth/perfil-da-empresa-nova";
 import { welcomeSchema } from "@/lib/schemas/onboarding";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { requireOnboardingCtx, patchOnboardingState, OnboardingError } from "./_shared";
 
 export type AcceptWelcomeResult =
@@ -24,7 +26,9 @@ export type AcceptWelcomeResult =
         | "db_error"
         | "organization_changed";
       details?: unknown;
-    };
+    }
+  /** The company keeps its region; `timezone` is the one it has. */
+  | { ok: false; error: "region_in_use"; timezone: string };
 
 export async function acceptWelcome(formData: FormData): Promise<AcceptWelcomeResult> {
   // A aba de boas-vindas foi aberta para UMA organização; é ela que este
@@ -61,6 +65,19 @@ export async function acceptWelcome(formData: FormData): Promise<AcceptWelcomeRe
     throw err;
   }
 
+  // One locked write, which alone knows whether the region is still open (migration 9835).
+  // It answers the zone the company is left with; null = the wizard was finished in another tab,
+  // which `patchOnboardingState` refuses below.
+  const region = regiaoDoFuso(input.timezone);
+  const { data: zone, error } = await createAdminClient().rpc("fn_set_region_from_first_step", {
+    p_org: ctx.orgId,
+    p_timezone: input.timezone,
+    p_currency: region.currency,
+    p_country: region.country,
+  });
+  if (error) return { ok: false, error: "db_error", details: error.message };
+  if (zone !== null && zone !== input.timezone) return { ok: false, error: "region_in_use", timezone: zone };
+
   try {
     await patchOnboardingState(
       ctx.orgId,
@@ -72,7 +89,7 @@ export async function acceptWelcome(formData: FormData): Promise<AcceptWelcomeRe
           ...(input.o_que_faz ? { o_que_faz: input.o_que_faz } : {}),
         },
       },
-      { display_name: input.display_name, timezone: input.timezone },
+      { display_name: input.display_name },
       { soNoWizard: true },
     );
   } catch (err) {

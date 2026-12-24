@@ -37,6 +37,7 @@ import {
 } from "@/lib/leads/campos-exigidos";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { recusaDeCopiaAbertaPeloBanco } from "@/lib/leads/copia-aberta-no-funil";
+import { refuseUnseen } from "@/lib/contacts/session-sees";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +59,8 @@ export async function POST(
     scope: "mcp:write",
   });
   if (!authz.ok) return authz.response;
+  const unseen = await refuseUnseen(authz, "crm_leads", (await ctx.params).id, requestId);
+  if (unseen) return unseen;
   const teto = await tetoDeEscritaDoToken(authz, "leads_move", requestId);
   if (teto) return teto;
   const supabase = authz.supabase;
@@ -98,7 +101,7 @@ export async function POST(
   // REABRIRIA um negócio encerrado (issue #1538).
   const { data: stage, error: stageErr } = await supabase
     .from("crm_stages")
-    .select("id, pipeline_id, name, is_lost, is_won")
+    .select("id, pipeline_id, name, is_lost, is_won, keeps_won")
     .eq("id", input.stage_id)
     .eq("organization_id", organizationId)
     .maybeSingle();

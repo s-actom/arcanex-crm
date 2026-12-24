@@ -1,3 +1,4 @@
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 /**
  * POST /api/v1/ai/followup-flows/:id/publish — valida o draft_graph
@@ -32,6 +33,7 @@ import {
 import { publishFollowupFlowVersion } from "@/lib/followup/publish";
 import type { FlowGraph } from "@/lib/followup/graph-schema";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { CONFLITO_DO_RASCUNHO, lerVersaoDoRascunho } from "@/lib/visual/versao-do-rascunho";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +41,7 @@ const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 type RouteCtx = { params: Promise<{ id: string }> };
 
-export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
+export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
@@ -57,12 +59,17 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
   const admin = createAdminClient();
   const { data: pointer, error: fetchErr } = await admin
     .from("followup_flow_pointers")
-    .select("id, draft_graph, trigger_config, surface")
+    .select("id, draft_graph, trigger_config, surface, updated_at")
     .eq("id", id)
     .eq("organization_id", activeOrg.orgId)
     .maybeSingle();
   if (fetchErr) return fail("internal_error", fetchErr.message, 500, { requestId });
   if (!pointer) return fail("not_found", t("Fluxo não encontrado."), 404, { requestId });
+  const versao = lerVersaoDoRascunho(req.headers);
+  if (!versao.success) return fail("invalid_request", t("Dados inválidos."), 422, { requestId });
+  if (versao.data && versao.data !== pointer.updated_at) {
+    return fail("conflict", t(CONFLITO_DO_RASCUNHO), 409, { requestId });
+  }
 
   // Roteiro de atendimento: só existe com o módulo ligado (mesma resposta de
   // quem não tem a porta), e só começa por palavra-gatilho ou roteador — nunca
@@ -72,7 +79,7 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
   const surface = (pointer.surface ?? "followup") as FollowupFlowSurface;
   if (surface === "atendimento") {
     if (!(await moduloLigado(admin, "fluxos_atendimento"))) {
-      return fail("not_found", t("Fluxo não encontrado."), 404, { requestId });
+      return await recusaDeModulo(requestId, fail("not_found", t("Fluxo não encontrado."), 404, { requestId }));
     }
     const kind = (pointer.trigger_config as { kind?: string } | null)?.kind ?? "manual";
     if (kind !== "manual") {
@@ -271,8 +278,10 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
     pointerId: id,
     graph,
     createdBy: user.id,
+    ...(versao.data ? { versaoEsperada: versao.data } : {}),
   });
   if (!result.ok) {
+    if (result.code === "draft_conflict") return fail("conflict", t(CONFLITO_DO_RASCUNHO), 409, { requestId });
     if (result.code === "pointer_not_found") {
       return fail("not_found", t("Fluxo não encontrado."), 404, { requestId });
     }

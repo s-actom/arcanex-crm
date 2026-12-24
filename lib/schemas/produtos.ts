@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 import { MAXIMO_DE_FOTOS } from "@/lib/catalogo/fotos";
+import { semAMoeda } from "@/lib/leads/campo-de-moeda";
+import { ESCRITA_PADRAO, lerValorSemEco, type Escrita } from "@/lib/money";
 
 /**
  * O CONTRATO DO CATÁLOGO — um só, lido pela tela E pela rota.
@@ -51,35 +53,12 @@ export type OrigemDoProduto = (typeof ORIGENS_DO_PRODUTO)[number];
  * função devolver `null`. Preço é o campo onde adivinhar custa caro, então ele
  * falha FECHADO: a linha vira erro com motivo, que a pessoa lê e corrige, em
  * vez de virar um número plausível que ninguém confere.
+ *
+ * `escrita` is the company's currency and language: only its own symbol and code are noise
+ * ("29.90 USD" never enters as reais), and they decide what "1,300" is (`lerValorSemEco`).
  */
-export function precoParaCentavos(entrada: string): number | null {
-  // Só moeda e espaço são ruído conhecido. O `\u00A0` é o espaço não-quebrável
-  // que o Excel gera ao formatar como moeda, e ele não casa `\s` em toda engine.
-  const semRuido = entrada.replace(/\u00A0/g, " ").replace(/R\$/gi, " ").trim();
-  // Qualquer coisa fora de dígito e separador significa que não sabemos ler
-  // esta célula — e não saber é um desfecho melhor que chutar.
-  if (!/^\d[\d.,]*$/.test(semRuido)) return null;
-  const limpo = semRuido;
-
-  const ultimoPonto = limpo.lastIndexOf(".");
-  const ultimaVirgula = limpo.lastIndexOf(",");
-  const corte = Math.max(ultimoPonto, ultimaVirgula);
-
-  let inteiros = limpo;
-  let decimais = "";
-  if (corte !== -1) {
-    const depois = limpo.slice(corte + 1);
-    // Um ou dois dígitos depois do último separador = centavos, porque grupo de
-    // milhar tem sempre TRÊS. Três dígitos, ou nenhum, é separador de milhar.
-    if (/^\d{1,2}$/.test(depois)) {
-      inteiros = limpo.slice(0, corte);
-      decimais = depois;
-    }
-  }
-
-  const so = inteiros.replace(/[.,]/g, "");
-  if (so === "" || !/^\d+$/.test(so)) return null;
-  return Number(so) * 100 + Number(decimais.padEnd(2, "0") || 0);
+export function precoParaCentavos(entrada: string, escrita: Escrita = ESCRITA_PADRAO): number | null {
+  return lerValorSemEco(semAMoeda(entrada, escrita.moeda), escrita);
 }
 
 const codigo = z
@@ -202,7 +181,8 @@ export interface Produto {
   capacidade: string | null;
   preco_cents: number;
   moeda: string;
-  custo_cents: number | null;
+  /** Só vem para gestor ou acima (`comCustoDoCatalogo`). */
+  custo_cents?: number | null;
   controla_estoque: boolean;
   quantidade: number;
   ativo: boolean;
@@ -213,7 +193,11 @@ export interface Produto {
   updated_at: string;
 }
 
-/** As colunas que a tela e a rota leem — uma lista, não duas. */
+/**
+ * As colunas que a tela e a rota leem — uma lista, não duas. SEM `custo_cents`:
+ * a coluna não tem SELECT para a sessão (migration 9764). Gestor ou acima
+ * recebe o custo por `comCustoDoCatalogo` (`lib/catalogo/custo-do-produto.ts`).
+ */
 export const COLUNAS_DO_PRODUTO =
-  "id, codigo, nome, descricao, marca, categoria, capacidade, preco_cents, moeda, custo_cents, " +
+  "id, codigo, nome, descricao, marca, categoria, capacidade, preco_cents, moeda, " +
   "controla_estoque, quantidade, ativo, origem, imagem_url, fotos, updated_at";

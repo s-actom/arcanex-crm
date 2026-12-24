@@ -285,7 +285,7 @@ describe("mensagens agendadas — 'esperar' não trava o lote (#5060)", () => {
 
     const presa = porId("presa");
     expect(presa.status).toBe("agendada");
-    expect(presa.motivo).toBeNull();
+    expect(presa.motivo).toBe("espera_numero_desconectado");
     expect(presa.body).toBe("texto original");
     expect(presa.claimed_until).toBeNull();
   });

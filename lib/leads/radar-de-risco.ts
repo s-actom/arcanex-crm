@@ -1,4 +1,5 @@
 import { protecaoAgendaSupabase, type ProtecaoAgenda } from "@/lib/agenda/protecao-followup";
+import { onlyWorkingDeals, postSaleStageIds } from "@/lib/leads/working-deals";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { STATUS_QUE_MORREM } from "@/lib/followup/saida-da-etapa";
 import type { Role } from "@/lib/auth/types";
@@ -150,7 +151,6 @@ export async function carregaRadarDeRisco(
 ): Promise<RadarDeRisco> {
   const organizationId = opts.organizationId;
   const limit = opts.limit ?? 50;
-  const minHours = opts.minHours ?? RADAR_MIN_HOURS_PADRAO;
   const now = opts.now ?? new Date();
   const nowIso = now.toISOString();
 
@@ -174,13 +174,17 @@ export async function carregaRadarDeRisco(
   if (arquivadosErr) throw new Error(`radar_pipelines_failed: ${arquivadosErr.message}`);
   const funisArquivados = (arquivados ?? []).map((p) => p.id as string);
 
-  let consultaDeLeads = admin
-    .from("crm_leads")
-    .select(
-      "id, title, contact_id, owner_user_id, owner_kind, owner_agent_id, stage_id, last_activity_at, created_at, pipeline_id",
-    )
-    .eq("organization_id", organizationId)
-    .eq("status", "open")
+  // An order in fulfilment is still followed (post-sale stages).
+  const posVenda = await postSaleStageIds(admin, organizationId);
+  let consultaDeLeads = onlyWorkingDeals(
+    admin
+      .from("crm_leads")
+      .select(
+        "id, title, contact_id, owner_user_id, owner_kind, owner_agent_id, stage_id, last_activity_at, created_at, pipeline_id",
+      )
+      .eq("organization_id", organizationId),
+    posVenda,
+  )
     // #4191 — negócio classificado como NÃO comercial sai do Radar comercial.
     // O filtro é o PREDICADO CANÔNICO (`ehNaoComercial`), não uma lista de ids
     // montada aqui: com ele, as duas listas derivadas de `rows` abaixo
@@ -323,12 +327,15 @@ export async function carregaRadarDeRisco(
     const lastActivity = l.last_activity_at ?? l.created_at;
     if (!lastActivity) continue;
     const nextFollowupAt = l.contact_id ? (followupByContact.get(l.contact_id) ?? null) : null;
+    const stageWindow = windowByStage.get(l.stage_id) ?? resolveStageWindow(null);
+    // A shorter stage can be critical before 24 hours. Only an explicit filter may hide it.
+    const minHours = opts.minHours ?? Math.min(RADAR_MIN_HOURS_PADRAO, stageWindow.coldHours);
     const { bucket, hoursSinceActivity, onRadar } = classifyRisk({
       lastActivityAt: new Date(lastActivity),
       now,
       inFlight: nextFollowupAt !== null,
       agenda: l.contact_id ? agenda.get(l.contact_id) : undefined,
-      window: windowByStage.get(l.stage_id) ?? resolveStageWindow(null),
+      window: stageWindow,
     });
     const protection = l.contact_id ? agenda.get(l.contact_id) : undefined;
     if (!onRadar || (hoursSinceActivity < minHours && (!protection || protection.motivo === "sem_compromisso"))) continue;
@@ -568,12 +575,10 @@ export async function carregaRadarDeRisco(
     ...new Set(candidatosARevisao.map((p) => p.lead_id as string).filter((id) => !leadsValidos.has(id))),
   ];
   if (leadsAConfirmar.length > 0) {
-    let consulta = admin
-      .from("crm_leads")
-      .select("id")
-      .eq("organization_id", organizationId)
-      .eq("status", "open")
-      .in("id", leadsAConfirmar);
+    let consulta = onlyWorkingDeals(
+      admin.from("crm_leads").select("id").eq("organization_id", organizationId),
+      await postSaleStageIds(admin, organizationId),
+    ).in("id", leadsAConfirmar);
     if (funisArquivados.length > 0) consulta = consulta.not("pipeline_id", "in", `(${funisArquivados.join(",")})`);
     if (opts.contactId) consulta = consulta.eq("contact_id", opts.contactId);
     const { data: abertos, error: abertosErr } = await consulta;

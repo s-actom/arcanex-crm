@@ -1,6 +1,7 @@
 /**
  * Helpers de rota para CRM B2B — Zod + ApiError → fail().
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { ZodError } from "zod";
 import { randomUUID } from "node:crypto";
 
@@ -38,7 +39,7 @@ export async function seModuloB2bDesligado(
     ? await moduloLigado(admin, "crm_b2b", organizacaoId)
     : await moduloLigado(admin, "crm_b2b");
   if (ligado) return null;
-  return fail("not_found", "Not found.", 404, { requestId });
+  return await recusaDeModulo(requestId, fail("not_found", "Not found.", 404, { requestId }), organizacaoId);
 }
 
 export function requestIdOf(req: Request): string {

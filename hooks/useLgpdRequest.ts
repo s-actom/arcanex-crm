@@ -19,6 +19,8 @@ export interface LgpdRequestDetailResponse {
     request: LgpdRequest & {
       request_payload: Record<string, unknown>;
       result: Record<string, unknown> | null;
+      /** Coluna da marca de execução (#6741): `null` quando nenhuma passada executou. */
+      execucao_iniciada_em: string | null;
       created_at: string;
       updated_at: string;
     };
@@ -30,6 +32,7 @@ export interface LgpdRequestDetailResponse {
      * `json_path` ou a assinatura falhou.
      */
     signed_json_url: string | null;
+    link_hours: number;
     /** Quem recebe o envio — mostrado na confirmação da aprovação (doc 134). */
     titular: { nome: string | null; email_destino: string | null };
   };

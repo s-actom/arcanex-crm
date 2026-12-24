@@ -201,7 +201,7 @@ de release é automático e uma seção à mão já quase publicou uma versão p
 e aí o instalador precisa perguntar por ela.
 
 O texto do fragmento vira a nota pública da versão: a LP publica o `CHANGELOG.md` em
-[github.com/s-actom/arcanex-crm/changelog](https://www.github.com/s-actom/arcanex-crm/changelog), nos três idiomas. Escreva
+[github.com/s-actom/arcanex-crm/changelog](https://github.com/s-actom/arcanex-crm/changelog), nos três idiomas. Escreva
 para quem nunca viu o código.
 
 **Mexeu num guia** (`.agents/skills/arcanex-*`: nome, o que ele faz, como chamar)? Rode

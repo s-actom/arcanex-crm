@@ -21,9 +21,11 @@
  */
 import { z } from "zod";
 
+import { autorDoPedido } from "@/lib/api/idempotency";
 import { publicarStatusDoWhatsapp } from "@/lib/channels/publicacao-de-status";
 import {
   depsDoRitmo,
+  devolverEnvioPorToken,
   registrarEnvioPorToken,
   segurarEnvioPorToken,
   type EnvioSegurado,
@@ -79,6 +81,7 @@ export const crmPublishWhatsappStatus: McpToolDefinition<typeof inputShape> = {
     const publicacao = await publicarStatusDoWhatsapp({
       db: ctx.supabase,
       organizationId: ctx.organizationId,
+      autor: autorDoPedido(ctx.actor),
       canalId: input.channel_session_id,
       imagem: { mime: input.image_mime, base64: input.image_base64 },
       legenda: input.caption,
@@ -94,6 +97,7 @@ export const crmPublishWhatsappStatus: McpToolDefinition<typeof inputShape> = {
           });
         },
         registrar: () => registrarEnvioPorToken(ritmo, ctx.organizationId, segurado, "sent"),
+        devolver: () => devolverEnvioPorToken(ritmo, ctx.organizationId, segurado),
       },
     });
 

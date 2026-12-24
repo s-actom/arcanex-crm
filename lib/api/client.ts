@@ -8,6 +8,7 @@ import {
 } from "@/lib/api/retentativa";
 import { mostrarAvisoOrgDivergente } from "@/lib/auth/aviso-org-divergente";
 import { CODIGO_ORG_DIVERGENTE, HEADER_ORG_DA_ABA, orgDaAba } from "@/lib/auth/org-da-aba";
+import { irAoDesafioDeMfa } from "@/lib/auth/ir-ao-desafio-de-mfa";
 import { CODIGO_SENHA_PROVISORIA } from "@/lib/auth/senha-provisoria";
 import { randomId } from "@/lib/random-id";
 import { registrarRetentativa } from "@/lib/api/registro-de-retentativa";
@@ -77,6 +78,17 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 const MUTATION_TIMEOUT_MS = 30_000;
 
 const MAX_ATTEMPTS = 3;
+/**
+ * Teto da espera ENTRE tentativas por status. Acima dele, o 429/503 vai direto
+ * para quem chamou com o código do servidor (`rate_limited` no 429), que a tela
+ * já sabe mostrar.
+ *
+ * ponytail: limite por hora manda `Retry-After: 3600`, e o cliente esperava a
+ * hora inteira com o botão pendente, sem toast nem erro (medido na vps-teste,
+ * PR #5772). 5s cobre o backoff (≤ ~450ms) e o `Retry-After: 3` do discador de
+ * voz (`app/api/v1/voice/calls`); é o mesmo teto de `lib/cobranca/provedores/stripe.ts`.
+ */
+const ESPERA_MAXIMA_MS = 5_000;
 /**
  * Os status que valem outra tentativa moram em `lib/api/retentativa.ts` — a
  * MESMA régua que a camada de queries consulta. Aqui fica só o degrau da
@@ -189,6 +201,12 @@ function irParaATelaDeTrocaDeSenha(): void {
   if (typeof window === "undefined") return;
   if (window.location.pathname === TELA_DE_TROCA_DE_SENHA) return;
   window.location.assign(TELA_DE_TROCA_DE_SENHA);
+}
+
+function irParaODesafioDeMfa(): void {
+  if (typeof window === "undefined") return;
+  if (window.location.pathname === "/login/mfa") return;
+  irAoDesafioDeMfa();
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -386,7 +404,10 @@ async function executarRequisicao<T>(
       const valeRepetir = MUTATING_METHODS.has(method)
         ? statusValeRepetirEscrita(res.status)
         : statusValeRepetir(res.status);
-      if (valeRepetir && attempt < MAX_ATTEMPTS) {
+      // Espera longa não se espera: devolve o erro já (ver `ESPERA_MAXIMA_MS`).
+      const retryAfter = parseRetryAfterSeconds(res.headers.get("Retry-After"));
+      const delay = retryAfter !== null ? retryAfter * 1000 : backoffMs(attempt);
+      if (valeRepetir && attempt < MAX_ATTEMPTS && delay <= ESPERA_MAXIMA_MS) {
         // O rastro da repetição (#4508, item 8): sem ele, "a API está fora" e
         // "a API está lenta" ficam indistinguíveis de fora da tela.
         registrarRetentativa({
@@ -396,8 +417,6 @@ async function executarRequisicao<T>(
           requestId,
           status: res.status,
         });
-        const retryAfter = parseRetryAfterSeconds(res.headers.get("Retry-After"));
-        const delay = retryAfter !== null ? retryAfter * 1000 : backoffMs(attempt);
         await sleep(delay, opts.signal);
         continue;
       }
@@ -418,6 +437,11 @@ async function executarRequisicao<T>(
         }
         if (res.status === 403 && e.code === CODIGO_SENHA_PROVISORIA) {
           irParaATelaDeTrocaDeSenha();
+        }
+        // A session that has not proven its second factor: the code challenge,
+        // and back to this screen. The `throw` below still happens.
+        if (res.status === 403 && e.code === "mfa_required") {
+          irParaODesafioDeMfa();
         }
         // #2335: o servidor recusou a operação porque a organização
         // que ESTA aba declarou diverge do cookie `active_org`. A tela traduz

@@ -17,8 +17,11 @@
  * `evento-de-fato-nao-fica-pendente`; aqui fica o que só este caminho sabe.
  */
 import { readFileSync } from "node:fs";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { runAutomationForEvent } from "@/lib/automation/engine";
+import type { EventRow } from "@/lib/event-log/dispatcher";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { deriveActor } from "@/lib/mcp/auth";
@@ -28,8 +31,13 @@ import { ENTIDADE_ESPERADA_POR_GATILHO } from "@/lib/schemas/webhooks";
 import { criarDubleDoHandler } from "@/tests/helpers/duble-do-handler";
 
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => {}) }));
+const doServidor = vi.hoisted(() => [] as { nome: string; args: Record<string, unknown> }[]);
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
+    rpc: async (nome: string, args: Record<string, unknown>) => {
+      doServidor.push({ nome, args });
+      return { data: null, error: null };
+    },
     storage: {
       from: () => ({
         createSignedUrl: async () => ({ data: { signedUrl: "https://signed.example/a.jpg" }, error: null }),
@@ -49,6 +57,45 @@ const ctxToken: HandlerCtx = {
   actor: deriveActor(["mcp:write"], "77777777-7777-4777-8777-777777777777"),
   requestId: "req-1614",
 };
+
+const ctxPessoa: HandlerCtx = {
+  organization_id: ORG,
+  actor: { type: "user", id: "88888888-8888-4888-8888-888888888888", role: "agent" },
+  requestId: "req-n1",
+};
+
+const REGRA = "99999999-9999-4999-8999-999999999999";
+
+/** The minimum the engine reads and writes: one active rule, and the run it records. */
+function bancoDaRegra() {
+  const execucoes: Record<string, unknown>[] = [];
+  const tabelas: Record<string, Record<string, unknown>[]> = {
+    automation_rules: [
+      { id: REGRA, organization_id: ORG, is_active: true, trigger_event: "message.failed", name: "Não entregue", conditions: [], actions: [] },
+    ],
+    automation_rule_runs: execucoes,
+  };
+  const admin = {
+    rpc: async () => ({ data: null, error: null }),
+    from(tabela: string) {
+      const filtros: ((l: Record<string, unknown>) => boolean)[] = [];
+      let inserida: Record<string, unknown> | null = null;
+      const linhas = () => (inserida ? [inserida] : (tabelas[tabela] ?? []).filter((l) => filtros.every((f) => f(l))));
+      const consulta: Record<string, unknown> = {
+        select: () => consulta, order: () => consulta, gte: () => consulta, update: () => consulta, limit: () => consulta,
+        eq: (c: string, v: unknown) => (filtros.push((l) => l[c] === undefined || l[c] === v), consulta),
+        in: (c: string, v: unknown[]) => (filtros.push((l) => l[c] === undefined || v.includes(l[c])), consulta),
+        insert: (p: Record<string, unknown>) => ((inserida = { id: `run-${execucoes.length}`, ...p }), (tabelas[tabela] ??= []).push(inserida), consulta),
+        maybeSingle: async () => ({ data: linhas()[0] ?? null, error: null }),
+        single: async () => ({ data: linhas()[0] ?? null, error: null }),
+        then: (ok: (v: unknown) => unknown, erro?: (e: unknown) => unknown) =>
+          Promise.resolve({ data: linhas(), error: null }).then(ok, erro),
+      };
+      return consulta;
+    },
+  };
+  return { admin: admin as unknown as SupabaseClient, execucoes };
+}
 
 function conversa() {
   return {
@@ -94,7 +141,9 @@ describe("falha de entrega emite message.failed", () => {
 
     expect((msg as { status: string }).status, "a linha não passou a failed").toBe("failed");
 
-    const eventos = capturas.rpcs.filter(
+    // The database refuses `message.failed` from a session (9827): a person's send emits it from the server.
+    expect(capturas.rpcs.filter((r) => r.args.p_event_type === "message.failed"), "pela sessão").toHaveLength(0);
+    const eventos = doServidor.filter(
       (r) => r.nome === "emit_event" && r.args.p_event_type === "message.failed",
     );
     expect(eventos, "uma falha, um aviso").toHaveLength(1);
@@ -112,6 +161,30 @@ describe("falha de entrega emite message.failed", () => {
       },
     });
     expect(eventos[0]!.args.p_metadata).toMatchObject({ source: "messages-send" });
+  });
+
+  it("a regra «Quando uma mensagem não for entregue» corre no envio feito por uma pessoa", async () => {
+    vi.stubEnv("META_PHONE_NUMBER_ID", "1103328999528818");
+    vi.stubEnv("META_SYSTEM_USER_TOKEN", "tok");
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("conexao recusada")));
+    doServidor.length = 0;
+
+    const { supabase } = criarDubleDoHandler({ conversation: conversa() });
+    await sendMessageHandler(supabase, ctxPessoa, { conversation_id: CONV, type: "text", body: "oi" } as SendMessageInput);
+
+    const evento = doServidor.find((r) => r.args.p_event_type === "message.failed")!.args;
+    const banco = bancoDaRegra();
+    await runAutomationForEvent(banco.admin, {
+      id: "evt-1",
+      organization_id: ORG,
+      event_type: "message.failed",
+      entity_kind: evento.p_entity_kind,
+      entity_id: evento.p_entity_id,
+      payload: evento.p_payload,
+      metadata: evento.p_metadata,
+    } as EventRow);
+
+    expect(banco.execucoes.map((e) => e.rule_id), "a regra não correu").toContain(REGRA);
   });
 
   it("o gatilho existe e aponta para a entidade que o motor espera", () => {

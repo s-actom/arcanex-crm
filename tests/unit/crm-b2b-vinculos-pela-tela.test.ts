@@ -19,6 +19,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const estado = vi.hoisted(() => ({ modulo: true }));
 
+// The doubles here have no module tables; an unreadable switch is pinned elsewhere (OUT-05).
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/instalacao/modulos", async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   moduloLigado: vi.fn(async () => estado.modulo),
@@ -245,7 +247,7 @@ describe("porta do módulo nas rotas novas", () => {
     expect(requireRole).not.toHaveBeenCalled();
   });
 
-  it("módulo ligado: o DELETE pede `manager`, o mesmo piso do POST e da RLS", async () => {
+  it("módulo ligado: o DELETE pede `manager`, o mesmo piso da RLS (migration 9713)", async () => {
     vi.mocked(requireRole).mockResolvedValue({
       ok: false,
       response: new Response(null, { status: 403 }),

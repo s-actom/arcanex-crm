@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ModuloDeTranscricao from "@/lib/messaging/media/transcription";
 
+// OpenAI serves `whisper-1` until 2027-02-26; from then on the replacement is asked for. The day is fixed.
+vi.setSystemTime(new Date("2026-12-23T12:00:00Z"));
+
 /**
  * Issue #855 — o worker de mídia ignorava a `base_url` do binding de visão.
  *
@@ -143,6 +146,9 @@ vi.mock("@/lib/agent-engine/edge/llm/providers", () => ({
   // exportá-los, senão o import do worker morre antes de qualquer caso.
   OPENROUTER_ENDPOINT: "https://openrouter.ai/api/v1",
   cabecalhosDeAtribuicaoOpenRouter: () => undefined,
+  // O degrau 0b (#4713) monta o transporte do endereço da organização; aqui o
+  // transcriber é dublado, então o transporte não chega a ser usado.
+  fetchDoEnderecoDoProvedor: () => globalThis.fetch,
 }));
 
 // Num roteador `visaoEmVigor` consultaria o catálogo no banco; aqui a pergunta
@@ -660,5 +666,64 @@ describe("worker de mídia: base_url do binding de visão (#855)", () => {
       expect(transcribeDoSvcMock).toHaveBeenCalledTimes(1);
       expect(texto).toBe("transcrição de mentira");
     });
+  });
+});
+
+/**
+ * #4713 — o serviço de transcrição que a ORGANIZAÇÃO escolheu no ponto (degrau
+ * 0b) aponta para um endereço dela, com a chave dela no cabeçalho. Passa pela
+ * mesma recusa de destino da visão, com a régua de organização: a lista de
+ * destinos internos da instalação não vale para ele.
+ */
+describe("worker de mídia: serviço de transcrição escolhido pela organização (#4713)", () => {
+  beforeEach(() => {
+    bindingDaVez = {
+      provider: "custom",
+      model_id: "whisper-large-v3",
+      credential_id: "cred-1",
+      base_url: "https://whisper.da-organizacao.exemplo/v1",
+    };
+    linhaDaMensagem = {
+      ...linhaDaMensagem,
+      type: "audio",
+      media_mime: "audio/ogg",
+      media_storage_path: "org1/conv1/msg1.ogg",
+    };
+  });
+
+  it("endereço que resolve para a rede do servidor é recusado antes de a chave sair, com aviso na Central", async () => {
+    dns.resposta = [{ address: "10.9.9.9", family: 4 }];
+
+    await deriveMessageMedia(eventRow());
+    const texto = await depsDaChamada().transcriber.transcribe(Buffer.from("ogg"), "audio/ogg");
+
+    expect(transcribeDoSvcMock, "a chave da organização saiu para a rede interna").not.toHaveBeenCalled();
+    expect(texto).not.toContain("transcrição de mentira");
+    const corpos = corposDaCentral();
+    expect(corpos.some((b) => b.includes("unsafe_url:private_ip"))).toBe(true);
+    expect(corpos.some((b) => b.includes("escolhido pela empresa para a transcrição"))).toBe(true);
+  });
+
+  it("a lista de destinos internos da INSTALAÇÃO não libera o endereço escolhido pela organização", async () => {
+    comDestinosAutorizados("10.1.0.0/16");
+    bindingDaVez = { ...bindingDaVez!, base_url: "http://10.1.2.7:8080/v1" };
+
+    await deriveMessageMedia(eventRow());
+    const texto = await depsDaChamada().transcriber.transcribe(Buffer.from("ogg"), "audio/ogg");
+
+    expect(transcribeDoSvcMock, "a lista da instalação autorizou o endereço da empresa").not.toHaveBeenCalled();
+    expect(texto).not.toContain("transcrição de mentira");
+    expect(corposDaCentral().some((b) => b.includes("unsafe_url:private_host"))).toBe(true);
+  });
+
+  it("CONTROLE: endereço público da organização transcreve", async () => {
+    await deriveMessageMedia(eventRow());
+    const texto = await depsDaChamada().transcriber.transcribe(Buffer.from("ogg"), "audio/ogg");
+
+    expect(provedorDeTranscricaoMock).toHaveBeenCalledWith(
+      expect.objectContaining({ baseUrl: "https://whisper.da-organizacao.exemplo/v1", model: "whisper-large-v3" }),
+    );
+    expect(transcribeDoSvcMock).toHaveBeenCalledTimes(1);
+    expect(texto).toBe("transcrição de mentira");
   });
 });

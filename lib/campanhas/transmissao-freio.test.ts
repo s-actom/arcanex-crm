@@ -25,10 +25,23 @@ const mundo = vi.hoisted(() => ({
   livroFalha: false,
   erroNoUpdateDaCampanha: null as { code: string; message: string } | null,
   erroNaListaDeExclusao: null as { message: string } | null,
+  /** `undefined` = no database behind this fake; `null` = the number's cap is full. */
+  vaga: undefined as string | null | undefined,
+  devolvidas: [] as Array<[number, number]>,
 }));
 
 vi.mock("@/lib/logger", () => ({ logger: { info: () => undefined, warn: () => undefined, error: () => undefined } }));
 vi.mock("@/lib/agent-engine/db/request-pool", () => ({ getRequestPool: () => ({}) }));
+// The number's slot lives in the database; these fakes have none, so nothing is taken here.
+// The cap across senders is proven in `tests/unit/teto-do-numero-nos-quatro-caminhos.test.ts`.
+vi.mock("@/lib/agent-engine/pacing/vaga", () => ({
+  reservarVaga: async () => mundo.vaga,
+  devolverVaga: async () => {},
+  devolverLote: async (_db: unknown, _org: string, _lote: string, de: number, ate: number) => {
+    mundo.devolvidas.push([de, ate]);
+  },
+  confirmarNoLote: async () => {},
+}));
 vi.mock("@/lib/agent-engine/pacing/store", () => ({
   loadChannelKnobs: async () => ({
     knobs: { ...PACING_DEFAULTS, windowStartHour: 0, windowEndHour: 24, allowSunday: true, timezone: "America/Asuncion" },
@@ -242,6 +255,8 @@ beforeEach(() => {
   mundo.livroFalha = false;
   mundo.erroNoUpdateDaCampanha = null;
   mundo.erroNaListaDeExclusao = null;
+  mundo.vaga = undefined;
+  mundo.devolvidas = [];
 });
 
 const tres = () => [
@@ -319,9 +334,51 @@ describe("o teto do número e da campanha vale para a lista inteira", () => {
   });
 });
 
+// ─── The slot of the number, taken for the whole list at once ────────────────
+
+describe("the number's cap filled up between the check and the send", () => {
+  it("nothing leaves, the campaign pauses and the list stays to be sent", async () => {
+    const t = mundoCom(10, tres());
+    const { ops, chamadas } = provedor();
+    mundo.ops = ops;
+    mundo.vaga = null;
+    const r = await rodarCampanhaEmTransmissao(fakeAdmin(t), CAMPANHA, AGORA);
+    expect(r.detalhe).toBe("pausada:transmissao_acima_do_teto");
+    expect(chamadas.adicionados).toEqual([]);
+    expect(chamadas.enviar).toBe(0);
+    expect(mundo.contados).toEqual([]);
+    expect(t.campaigns[0]).toMatchObject({ status: "paused", failure_code: "transmissao_acima_do_teto" });
+    expect(t.campaign_recipients.map((d) => d.status)).toEqual(["pending", "pending", "pending"]);
+  });
+
+  it("a send the provider refuses gives the slots of the whole list back", async () => {
+    const t = mundoCom(10, tres());
+    mundo.ops = provedor({
+      enviar: async () => {
+        throw new Error("provider down");
+      },
+    }).ops;
+    mundo.vaga = "slot-1";
+    await expect(rodarCampanhaEmTransmissao(fakeAdmin(t), CAMPANHA, AGORA)).rejects.toThrow("provider down");
+    expect(mundo.devolvidas).toEqual([[1, 3]]);
+  });
+});
+
 // ─── Da triagem: as duas portas que a lista não pode atravessar ──────────────
 
 describe("o que segura a lista antes do envio", () => {
+  it("a contact whose possible opt-out waits for a person is left out of the broadcast", async () => {
+    const t = {
+      ...mundoCom(10, tres()),
+      conversations: [{ id: "conv-r2", organization_id: ORG, contact_id: "ct-r2" }],
+      agent_inbox_items: [{ organization_id: ORG, kind: "other", ref_kind: "opt_out_review", ref_id: "conv-r2", status: "open" }],
+    };
+    const { ops, chamadas } = provedor();
+    mundo.ops = ops;
+    await rodarCampanhaEmTransmissao(fakeAdmin(t), CAMPANHA, AGORA);
+    expect(chamadas.adicionados).toEqual(["595981000001", "595981000003"].map((n) => expect.stringContaining(n)));
+  });
+
   it("sem a lista de exclusão, ninguém sai: a rodada cai e a seguinte confere de novo", async () => {
     const t = mundoCom(10, tres());
     const { ops, chamadas } = provedor();

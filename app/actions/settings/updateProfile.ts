@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 
 import { respostaParaOperador } from "@/lib/erros/para-operador";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { audit } from "@/lib/audit";
 import {
@@ -41,7 +42,7 @@ export async function updateProfile(input: ProfileInput): Promise<UpdateProfileR
       // de idioma lê a preferência primeiro e só cai na empresa se ela faltar.
       locale: parsed.data.locale === SEM_PREFERENCIA_DE_IDIOMA ? null : parsed.data.locale,
       timezone: parsed.data.timezone,
-      avatar_url: parsed.data.avatar_url ?? null,
+      ...(parsed.data.avatar_url !== undefined ? { avatar_url: parsed.data.avatar_url } : {}),
     },
   });
   // #3696: o `getUser` vai para o cache curto; outra sessão da pessoa leria o metadata velho.
@@ -73,8 +74,10 @@ export async function updateProfile(input: ProfileInput): Promise<UpdateProfileR
   });
 
   // Best-effort emit (event_log is org-scoped; skip if no org).
+  // With the service role: `emit_event` asks the session for `agent`, and a viewer edits their own profile too.
+  // The organization comes from the resolved session, never from the input.
   if (activeOrg && authUser.support?.access_mode !== "support_readonly") {
-    await supabase
+    await createAdminClient()
       .rpc("emit_event", {
         p_event_type: "user.profile_updated",
         p_entity_kind: "user",

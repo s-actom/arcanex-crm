@@ -14,7 +14,7 @@ import { invalidarUsuario } from "@/lib/auth/cache-curto";
 
 export type ConfirmMfaEnrollResult =
   | { ok: true; recovery_codes: string[] }
-  | { ok: false; error: "invalid_code" | "challenge_failed" | "verify_failed"; message?: string }
+  | { ok: false; error: "invalid_code" | "challenge_failed" | "verify_failed" | "mfa_locked"; message?: string }
   | { ok: false; error: "mfa_required" | "service_unavailable" | "recovery_codes_failed" };
 
 /**
@@ -85,6 +85,7 @@ export async function confirmMfaEnroll(
     challengeId: challenge.id,
     code,
   });
+  if (verifyErr?.status === 429) return { ok: false, error: "mfa_locked" };
   if (verifyErr) {
     // Aqui é onde o código de 6 dígitos é recusado: o motivo do provedor é a
     // única pista de que o relógio do celular, o fator ou a janela do desafio

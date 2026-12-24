@@ -27,6 +27,10 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  *
  * `silenciar_minutos: 0` = não pausa a conversa: o veto e o aviso na Central
  * continuam (a resposta não sai), o que não acontece é o `bot_silenced_until`.
+ *
+ * The pause no longer decides the outcome of a reply turn that reached nobody: that conversation
+ * is handed to a person, whatever this value is. It still applies when the turn is not handed over
+ * (part of the reply had already left, or an open case covers the message). No screen edits it.
  */
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";

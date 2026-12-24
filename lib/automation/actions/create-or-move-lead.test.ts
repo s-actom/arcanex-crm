@@ -284,6 +284,29 @@ describe("create_or_move_lead — gatilho de contato (#958)", () => {
     expect(db.tabelas.crm_leads[0]?.stage_id).toBe("triagem");
   });
 
+  it.each([PIPE, "other"])("stops before creating a duplicate when the lookup in %s fails", async (pipelineId) => {
+    const original = negocio("lead-1", "novo", { contact_id: "contato-1", pipeline_id: pipelineId, status: "open" });
+    const db = makeDb({
+      contacts: [{ id: "contato-1", organization_id: ORG_ID }],
+      pipelines: [funilRow({ id: PIPE, name: "Sales" })],
+      stages: [ETAPA_ORIGEM, ETAPA_DESTINO],
+      leads: [original],
+      readError: (table, filters) =>
+        table === "crm_leads" &&
+        filters.some(([key]) => key === "contact_id") &&
+        filters.some(([key]) => key === "pipeline_id") === (pipelineId === PIPE)
+          ? { code: "57014", message: "statement timeout" }
+          : null,
+    });
+    const ctx = ctxDoContato(db);
+    const result = await getAction("create_or_move_lead")!.execute(ctx, { pipeline_id: PIPE, stage_id: "triagem" });
+
+    expect(db.tabelas.crm_leads).toHaveLength(1);
+    expect(db.escritas).toEqual([]);
+    expect(ctx.context.lead).toBeUndefined();
+    expect(result).toMatchObject({ status: "failed", error: expect.stringContaining("statement timeout") });
+  });
+
   it("contato SEM negócio no funil de destino: cria, como antes", async () => {
     const db = makeDb({ contacts: [{ id: "contato-1", organization_id: ORG_ID }],
       pipelines: [funilRow({ id: PIPE, name: "Funil" })],
@@ -683,4 +706,22 @@ it("CRM derivado propaga referência original sem observar ou abrir atendimento"
   expect((await getAction("create_or_move_lead")!.execute(ctx, { pipeline_id: PIPE, stage_id: "triagem" })).status).toBe("success");
   expect(originRpc).toHaveBeenCalledWith("emit_event", expect.objectContaining({ p_payload: expect.objectContaining({ service_origin: {kind:"event",event_id:"evento-original",organization_id:ORG_ID,contact_id:"contato-1"} }) }));
   expect(originRpc.mock.calls.every(call => call[0] === "emit_event")).toBe(true);
+});
+
+describe("create_or_move_lead — a contact-triggered rule never moves a won sale", () => {
+  it("leaves the order in fulfilment where it is", async () => {
+    const db = makeDb({
+      contacts: [{ id: "contato-1", organization_id: ORG_ID }],
+      pipelines: [funilRow({ id: PIPE, name: "orders" })],
+      stages: [ETAPA_ORIGEM, ETAPA_DESTINO, { ...etapa({ id: "shipped", name: "Shipped", position: 3000 }), keeps_won: true } as StageRow],
+      leads: [{ ...negocio("sale-1", "shipped"), contact_id: "contato-1", status: "won" }],
+    });
+    const result = await getAction("create_or_move_lead")!.execute(
+      { ...ctxComLead({}, db.client as unknown as ActionCtx["admin"]), context: ctxComContato(undefined) },
+      { pipeline_id: PIPE, stage_id: "triagem" },
+    );
+    expect(db.tabelas.crm_leads.find((l) => l.id === "sale-1")).toMatchObject({ stage_id: "shipped", status: "won" });
+    expect(result).toMatchObject({ status: "success" });
+    expect(db.tabelas.crm_leads).toHaveLength(2);
+  });
 });

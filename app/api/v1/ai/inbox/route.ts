@@ -11,10 +11,17 @@ import { type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { ok, fail } from "@/lib/api/wrappers";
+import { isRestricted } from "@/lib/contacts/session-sees";
 import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { avisoVisivelPara, PAPEL_MINIMO_DA_CENTRAL, resolverDestinosDosAvisos } from "@/lib/ai/inbox-destino";
+import {
+  avisoVisivelPara,
+  PAPEL_MINIMO_DA_CENTRAL,
+  resolverDestinosDosAvisos,
+  SEM_AVISOS_DE_ADMINISTRACAO,
+  veAvisosDeAdministracao,
+} from "@/lib/ai/inbox-destino";
 import { resolverNegocioDosAvisos } from "@/lib/ai/inbox-negocio";
 import { anexarLinkDePagamento } from "@/lib/cobranca/central";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -37,6 +44,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   const { org } = authz;
   // Aviso com destinatário (0689) só aparece para ele — na lista E no sino.
   const visivel = avisoVisivelPara(authz.user.id);
+  const administra = veAvisosDeAdministracao(org.role, authz.user.is_platform_admin);
 
   const parsed = querySchema.safeParse(
     Object.fromEntries(new URL(req.url).searchParams.entries()),
@@ -50,16 +58,21 @@ export async function GET(req: NextRequest): Promise<Response> {
   const { status, limit } = parsed.data;
 
   const admin = createAdminClient();
+  // A restricted seller reads the notices with the session: the table carries the rule (9847), so the
+  // limit and the count apply after it.
+  const restrito = await isRestricted({ organizationId: org.orgId, role: org.role });
+  const avisos = restrito ? await createClient() : admin;
   const buscar = (severity?: (typeof GRAVIDADES)[number]) => {
-    let query = admin
+    let query = avisos
       .from("agent_inbox_items")
-      .select("id, kind, severity, title, body, ref_kind, ref_id, status, created_at")
+      .select("id, kind, severity, title, body, ref_kind, ref_id, negocios, status, created_at")
       .eq("organization_id", org.orgId)
       .or(visivel)
       .order("created_at", { ascending: false })
       .limit(limit);
     if (status !== "all") query = query.eq("status", status);
     if (severity) query = query.eq("severity", severity);
+    if (!administra) query = query.or(SEM_AVISOS_DE_ADMINISTRACAO);
     return query;
   };
   // Ordenar em memória os N mais recentes esconderia um crítico mais antigo
@@ -74,16 +87,20 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
   const data = resultados.flatMap((r) => r.data ?? []).slice(0, limit);
 
-  const { count: openCount } = await admin
+  let contagem = avisos
     .from("agent_inbox_items")
     .select("id", { count: "exact", head: true })
     .eq("organization_id", org.orgId)
     .or(visivel)
     .eq("status", "open");
+  if (!administra) contagem = contagem.or(SEM_AVISOS_DE_ADMINISTRACAO);
+  const { count: openCount } = await contagem;
 
   // Um client autenticado para as duas leituras da sessão: destino e negócio.
   const leitor = await createClient();
-  const comDestino = await resolverDestinosDosAvisos(leitor, org.orgId, org.role, data);
+  // O idioma é o de QUEM LÊ: o título do aviso de negócio parado é montado aqui,
+  // com o nome do negócio resolvido ao vivo (o aviso não guarda nome — #5238).
+  const comDestino = await resolverDestinosDosAvisos(leitor, org.orgId, org.role, data, authz.user.idioma);
   // #5351: a tarefa e a conversa do negócio são traduzidas aqui, no lote, para
   // que a tela agrupe avisos E tarefas do mesmo negócio. A lista continua 1:1
   // com `agent_inbox_items` — o sino e o som leem esta mesma resposta.

@@ -1,5 +1,5 @@
 import { perfilDoPais, type DocumentoDoTitular } from "@/lib/legal/perfil-do-pais";
-import { normalizePhoneBR } from "@/lib/webhooks/inbound";
+import { normalizePhoneForCountry } from "@/lib/channels/phone-variants";
 import { normalizarTags } from "@/lib/contacts/tag-normalizada";
 import { decodificarBytesDeTexto, parseCsvComLinhas } from "@/lib/csv/texto";
 
@@ -165,7 +165,8 @@ export interface LinhaNormalizada {
 }
 
 /**
- * Telephone → E.164 **assumindo Brasil quando não há DDI**.
+ * Telephone → E.164, completing a number without country code with the organization's
+ * country (`normalizePhoneForCountry`); without one, Brazil.
  *
  * A regra NÃO mora aqui: é `normalizePhoneBR` (`lib/webhooks/inbound.ts`), a
  * mesma que a ingestão de webhook usa desde sempre. Reusar em vez de reescrever
@@ -181,8 +182,8 @@ export interface LinhaNormalizada {
  * Decisão do dono do produto, 2026-08-24: o público é brasileiro, então assumir
  * `+55` é a leitura certa de uma planilha sem DDI — e é o que a ingestão já fazia.
  */
-export function normalizaTelefone(raw: string): string | null {
-  return normalizePhoneBR(raw);
+export function normalizaTelefone(raw: string, pais?: string | null): string | null {
+  return normalizePhoneForCountry(raw, pais);
 }
 
 /**
@@ -225,6 +226,7 @@ export function mapLinha(
   /** O exemplo de telefone do PAÍS da organização; sem ele, a mensagem de erro
    *  ensinava o DDI brasileiro a quem importa uma planilha de Lisboa. */
   telefoneExemplo?: string,
+  pais?: string | null,
 ): { contato: LinhaNormalizada; motivo: string | null } {
   const _t = t || ((x) => x);
   const doc = documento ?? perfilDoPais(null).documento;
@@ -243,7 +245,8 @@ export function mapLinha(
 
   const email = get("email");
   if (email !== "") {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    // No domínio, o ponto lido é o primeiro depois do caractere inicial.
+    if (!/^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/.test(email)) {
       return { contato: {}, motivo: _t("e-mail inválido: ") + `"${email}"` };
     }
     contato.email = email;
@@ -251,7 +254,7 @@ export function mapLinha(
 
   const phoneRaw = get("phone_number");
   if (phoneRaw !== "") {
-    const phone = normalizaTelefone(phoneRaw);
+    const phone = normalizaTelefone(phoneRaw, pais);
     if (phone === null) {
       return {
         contato: {},

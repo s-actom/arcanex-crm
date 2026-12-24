@@ -29,7 +29,7 @@
 
 source "$(dirname "$0")/_common.sh"
 
-ORIGEM_PADRAO="https://extensoes.github.com/s-actom/arcanex-crm"
+ORIGEM_PADRAO="https://extensoes.arcanex.invalid"
 ORIGEM="${EXTENSOES_ORIGEM:-$ORIGEM_PADRAO}"
 CATALOGO_URL="${ORIGEM}/catalogo.json"
 

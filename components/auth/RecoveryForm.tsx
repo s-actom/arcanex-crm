@@ -26,7 +26,14 @@ export function RecoveryForm({ next }: RecoveryFormProps) {
     // Quem normaliza (espaços, hífen, minúsculas) é o servidor, com a mesma regra da gravação.
     void enviar(() => submitRecoveryCode({ email, code }, next), (res) => {
       if (!res) return; // server-side redirect on success
-      if (res.error === "service_unavailable") {
+      if (res.error === "rate_limited") {
+        const minutes = Math.ceil(res.retry_in_seconds / 60);
+        const wait =
+          minutes >= 120
+            ? `${Math.ceil(minutes / 60)} ${t("horas")}`
+            : `${minutes} ${minutes === 1 ? t("minuto") : t("minutos")}`;
+        setError(`${t("Muitas tentativas. Tente novamente em")} ${wait}.`);
+      } else if (res.error === "service_unavailable") {
         setError(t("Serviço de recuperação indisponível. Contate o administrador."));
       } else {
         setError(t("Código inválido ou já utilizado."));
@@ -35,8 +42,8 @@ export function RecoveryForm({ next }: RecoveryFormProps) {
   };
 
   return (
-    <form method="post" onSubmit={onSubmit} className="space-y-4" noValidate>
-      <div className="space-y-1.5">
+    <form method="post" onSubmit={onSubmit} className="space-y-5" noValidate>
+      <div className="space-y-2">
         <Label htmlFor="email">{t("Email")}</Label>
         <Input
           id="email"
@@ -48,7 +55,7 @@ export function RecoveryForm({ next }: RecoveryFormProps) {
           onChange={(e) => setEmail(e.target.value)}
         />
       </div>
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <Label htmlFor="recovery-code">{t("Código de recuperação")}</Label>
         <Input
           id="recovery-code"

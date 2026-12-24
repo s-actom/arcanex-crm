@@ -150,6 +150,11 @@ describe("pacing-knobs — validação com KNOB_BOUNDS (números nunca nascem aq
     expect(invalido.prospeccaoDias).toEqual(PACING_DEFAULTS.prospeccaoDias);
   });
 
+  it("without a declared date the screen counts the age from the channel's creation", () => {
+    const agora = new Date("2026-07-17T12:00:00Z");
+    expect(knobsView(null, agora, null, "2026-07-07T12:00:00Z").warmup.age_days).toBe(10);
+  });
+
   it("knobsView expõe defaults e bounds pra tela não cravar números", () => {
     const view = knobsView(null);
     expect(view.defaults).toEqual(PACING_DEFAULTS);

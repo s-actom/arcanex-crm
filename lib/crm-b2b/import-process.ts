@@ -1,9 +1,11 @@
 /**
  * Processador de import companies/people/contacts.
- * NÃO cria crm_leads. Reusa normalizePhoneBR. Dedup por regras da Fase 1.
+ * NÃO cria crm_leads. Reusa normalizePhoneForCountry. Dedup por regras da Fase 1.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { INDICE_EMAIL } from "@/lib/contacts/conflito-unico";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { enrichCompanyFromBrasilApi } from "@/lib/crm-b2b/enrich";
 import {
   MENSAGEM_DE_CNPJ_INVALIDO,
@@ -11,7 +13,8 @@ import {
   normalizePersonName,
 } from "@/lib/crm-b2b/normalize";
 import { applyMapping, type MappingField, type SheetMatrix } from "@/lib/crm-b2b/spreadsheet";
-import { normalizePhoneBR } from "@/lib/webhooks/inbound";
+import { normalizePhoneForCountry } from "@/lib/channels/phone-variants";
+import { perfilDoPais } from "@/lib/legal/perfil-do-pais";
 import { contatosDonosDosExtras } from "@/lib/channels/contato-por-telefone";
 import { canonicalPhoneBR, phoneLookupVariants } from "@/lib/channels/phone-variants";
 import { logger } from "@/lib/logger";
@@ -73,11 +76,20 @@ export async function processCompaniesPeopleImport(
   // A31: a etiqueta de contato novo da empresa (Configurações › Tags), lida UMA vez
   // por lote. O contato que a linha CRIA já nasce com ela, como em `fn_upsert_wa_contact`
   // (9611). Desligada ou ilegível = `null`, o comportamento de antes.
-  const { data: organizacao } = await supabase
+  const { data: organizacao, error: erroDaOrganizacao } = await supabase
     .from("organizations")
-    .select("settings")
+    .select("settings, country")
     .eq("id", organizationId)
     .maybeSingle();
+  // Without the country a national number would be completed as Brazilian: stop.
+  if (erroDaOrganizacao) {
+    await supabase
+      .from("import_batches")
+      .update({ status: "failed" })
+      .eq("id", batchId)
+      .eq("organization_id", organizationId);
+    throw new Error(`country_unreadable: ${erroDaOrganizacao.message}`);
+  }
   const tagDeContatoNovo = tagDeContatoNovoDaOrg((organizacao as { settings?: unknown } | null)?.settings);
 
   const companyByKey = new Map<CompanyCacheKey, string>();
@@ -142,6 +154,7 @@ export async function processCompaniesPeopleImport(
         personByKey,
         companiesToEnrich,
         tagDeContatoNovo,
+        pais: perfilDoPais((organizacao as { country?: string | null } | null)?.country).codigo,
       });
 
       await supabase
@@ -222,6 +235,7 @@ async function processOneRow(
     companiesToEnrich: Set<string>;
     /** A31: a etiqueta que o contato CRIADO recebe no INSERT (`null` = opção desligada). */
     tagDeContatoNovo: string | null;
+    pais: string | null;
   },
 ): Promise<{
   status: "success" | "conflict" | "failed";
@@ -233,7 +247,7 @@ async function processOneRow(
   normalizedCnpj?: string | null;
 }> {
   const { organizationId, userId, mapped } = ctx;
-  const phoneE164 = mapped.phone ? normalizePhoneBR(mapped.phone) : null;
+  const phoneE164 = mapped.phone ? normalizePhoneForCountry(mapped.phone, ctx.pais) : null;
   const normalizedCnpj = mapped.cnpj ? normalizeCnpj(mapped.cnpj) : null;
   // Documento informado e inválido não é ausência: cair no cache por nome
   // juntaria empresas distintas e seus contatos sem avisar (#3497).
@@ -322,6 +336,7 @@ async function processOneRow(
 
   // --- Person ---
   let personId: string | undefined;
+  let personKeyCreatedHere: string | undefined;
   if (personName) {
     const nName = normalizePersonName(personName) ?? personName.toLowerCase();
     const pKey = `${companyId ?? "none"}|${nName}`;
@@ -348,6 +363,7 @@ async function processOneRow(
       }
       pessoa = { id: created.id as string, vinculada: false };
       ctx.personByKey.set(pKey, pessoa);
+      personKeyCreatedHere = pKey;
     }
     personId = pessoa.id;
 
@@ -464,6 +480,45 @@ async function processOneRow(
       if (error || !created) {
         // 23505 race → conflict
         if (error?.code === "23505") {
+          // A real race leaves a contact this session reads; nothing to read means it is someone's
+          // hidden contact: say so without naming it, and undo the person this row created.
+          const taken = await supabase
+            .from("contacts")
+            .select("id")
+            .eq("organization_id", organizationId)
+            .eq("phone_number", phoneE164)
+            .is("is_merged_into", null)
+            .maybeSingle();
+          if (!taken.data) {
+            if (personId && personKeyCreatedHere) {
+              // Service key: deleting a person may not be granted to the session; only the row made above.
+              const { error: undoError } = await createAdminClient()
+                .from("people")
+                .delete()
+                .eq("organization_id", organizationId)
+                .eq("id", personId);
+              if (undoError) {
+                logger.error("importacao_b2b.rollback_person_failed", {
+                  organization_id: organizationId,
+                  person_id: personId,
+                  code: undoError.code,
+                });
+              } else {
+                ctx.personByKey.delete(personKeyCreatedHere);
+                personId = undefined;
+              }
+            }
+            return {
+              status: "conflict",
+              error: error.message?.includes(INDICE_EMAIL)
+                ? "Não é possível usar este e-mail. Fale com o gestor."
+                : "Não é possível usar este número. Fale com o gestor.",
+              companyId,
+              personId,
+              phoneE164,
+              normalizedCnpj,
+            };
+          }
           return {
             status: "conflict",
             error: "Telefone já cadastrado (outro envio chegou antes).",

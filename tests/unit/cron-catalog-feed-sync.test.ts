@@ -34,7 +34,42 @@ const estado = vi.hoisted(() => ({
   empresasDesligadas: [] as string[],
   /** A leitura da camada por empresa falhou: falha fechada, ninguém processado. */
   leituraDaEmpresaFalhou: false,
+  /** How the company writes money; null means that its row cannot be read. */
+  empresa: { moeda: "BRL", idioma: "pt-BR" } as { moeda: string; idioma: string } | null,
+  /** The team's warnings: what is inserted stays, and an update reaches the rows its filters name. */
+  avisos: [] as Record<string, unknown>[],
+  avisosForaDoAr: false,
 }));
+
+function warnings() {
+  const filters: [string, unknown][] = [];
+  let change: Record<string, unknown> = {};
+  const step = {
+    insert: async (row: Record<string, unknown>) => {
+      if (estado.avisosForaDoAr) return { data: null, error: { message: "connection refused" } };
+      estado.escritas.push({ tabela: "agent_inbox_items", tipo: "insert", valor: row });
+      estado.avisos.push({ ...row });
+      return { data: null, error: null };
+    },
+    update: (row: Record<string, unknown>) => {
+      change = row;
+      return step;
+    },
+    eq: (column: string, value: unknown) => {
+      filters.push([column, value]);
+      return step;
+    },
+    select: () => step,
+    then: (resolve: (v: unknown) => unknown) => {
+      if (estado.avisosForaDoAr) return Promise.resolve({ data: null, error: { message: "connection refused" } }).then(resolve);
+      estado.escritas.push({ tabela: "agent_inbox_items", tipo: "update", valor: change });
+      const reached = estado.avisos.filter((row) => filters.every(([column, value]) => row[column] === value));
+      for (const row of reached) Object.assign(row, change);
+      return Promise.resolve({ data: reached.map(() => ({ id: "aviso" })), error: null }).then(resolve);
+    },
+  };
+  return step;
+}
 
 function cadeia(tabela: string) {
   const passo: Record<string, unknown> = {};
@@ -70,12 +105,19 @@ function cadeia(tabela: string) {
   return passo;
 }
 
-const clienteFalso = { from: (tabela: string) => cadeia(tabela) };
+const clienteFalso = { from: (tabela: string) => (tabela === "agent_inbox_items" ? warnings() : cadeia(tabela)) };
 
+// The doubles here have no module tables; an unreadable switch is pinned elsewhere (OUT-05).
+vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
 vi.mock("@/lib/auth/cron-auth", () => ({ autorizaCron: () => true }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => clienteFalso }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
-vi.mock("@/lib/catalogo/moeda-da-org", () => ({ moedaDaOrganizacao: vi.fn(async () => "BRL") }));
+vi.mock("@/lib/catalogo/moeda-da-org", () => ({
+  escritaDaOrganizacao: vi.fn(async (_db: unknown, orgId: string) => {
+    if (estado.empresa === null) throw new Error("organization_currency_unreadable");
+    return orgId === ORG_ID ? estado.empresa : { moeda: "BRL", idioma: "pt-BR" };
+  }),
+}));
 vi.mock("@/lib/catalogo/feed-remoto", () => ({ buscarFeedDaUrl: vi.fn() }));
 vi.mock("@/lib/instalacao/modulos", () => ({
   // O TERCEIRO argumento é o que este arquivo passou a cobrar (#4871): sem ele,
@@ -120,6 +162,9 @@ beforeEach(() => {
   estado.moduloLigado = true;
   estado.empresasDesligadas = [];
   estado.leituraDaEmpresaFalhou = false;
+  estado.empresa = { moeda: "BRL", idioma: "pt-BR" };
+  estado.avisos = [];
+  estado.avisosForaDoAr = false;
   PisoOcioso.esquecerRetrato();
 });
 
@@ -244,6 +289,113 @@ describe("GET /api/v1/cron/catalog-feed-sync — a rodada", () => {
     expect(dados.fontes[0]).toMatchObject({ criados: 1, atualizados: 1, desativados: 1 });
     expect(estado.escritas.filter((e) => e.tipo === "delete")).toEqual([]);
     expect(estado.escritas.some((e) => e.tipo === "update" && (e.valor as { ativo?: boolean }).ativo === false)).toBe(true);
+  });
+
+  it("fonte XML (Google Merchant) é lida como XML na rodada automática, não como JSON", async () => {
+    estado.portaoOcioso = false;
+    estado.fontes = [
+      { organization_id: ORG_ID, url: "https://revenda.example/feed.xml", formato: "xml", mapeamento: {} },
+    ];
+    vi.mocked(buscarFeedDaUrl).mockResolvedValue({
+      ok: true,
+      texto: `<?xml version="1.0"?><rss xmlns:g="http://base.google.com/ns/1.0"><channel>
+        <item><g:id>SKU-1</g:id><g:title>Fone</g:title><g:price>149.90 BRL</g:price></item>
+        <item><g:id>SKU-2</g:id><g:title>Carregador</g:title><g:price>89,90</g:price></item>
+      </channel></rss>`,
+    });
+
+    const { GET } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+    const dados = (await dadosDe(await GET(pedido()))) as { fontes: Record<string, unknown>[] };
+
+    expect(dados.fontes[0]).toMatchObject({ criados: 2, erros: 0 });
+    expect(dados.fontes[0]).not.toHaveProperty("falhou");
+  });
+
+  it.each([
+    {
+      formato: "xml",
+      texto: `<rss xmlns:g="http://base.google.com/ns/1.0"><channel>
+        <item><g:id>SKU-1</g:id><g:title>Product 1</g:title><g:price>10.00 BRL</g:price></item>
+        <item><g:id>SKU-2`,
+    },
+    {
+      formato: "csv",
+      texto: 'id;nome;preco;descricao\nSKU-1;Product 1;10.00;"Box\nSKU-2;Product 2;19.90;Cable',
+    },
+  ])("keeps both products active when the $formato feed is incomplete", async ({ formato, texto }) => {
+    estado.portaoOcioso = false;
+    estado.fontes = [{
+      id: "fonte",
+      organization_id: ORG_ID,
+      url: `https://revenda.example/feed.${formato}`,
+      formato,
+      mapeamento: {},
+      falhas_seguidas: 0,
+    }];
+    estado.produtos = [1, 2].map((i) => ({
+      id: `p-${i}`,
+      id_externo: `SKU-${i}`,
+      nome: `Product ${i}`,
+      descricao: null,
+      preco_cents: 1000,
+      fotos: null,
+      quantidade: null,
+      ativo: true,
+    }));
+    vi.mocked(buscarFeedDaUrl).mockResolvedValue({ ok: true, texto });
+    const { GET } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+
+    const dados = await dadosDe(await GET(pedido()));
+
+    expect(estado.escritas.filter((e) => e.tabela === "catalog_products")).toEqual([]);
+    expect(dados).toMatchObject({ fontes: [{ desativados: 0, falhou: expect.any(String) }] });
+    expect(estado.escritas).toContainEqual({
+      tabela: "catalog_feed_sources",
+      tipo: "update",
+      valor: expect.objectContaining({ falhas_seguidas: 1, ultimo_erro: expect.any(String) }),
+    });
+  });
+
+  const PRECOS = JSON.stringify([
+    { id: "A", nome: "Queijo", preco: "1,300" },
+    { id: "B", nome: "Azeite", preco: "1.300" },
+    { id: "C", nome: "Pao", preco: 45.375 },
+  ]);
+
+  it.each([
+    [{ moeda: "BRL", idioma: "pt-BR" }, { B: 130000, C: 4538 }],
+    [{ moeda: "EUR", idioma: "pt-PT" }, { B: 130000, C: 4538 }],
+    [{ moeda: "USD", idioma: "en" }, { A: 130000, C: 4538 }],
+    [{ moeda: "USD", idioma: "es" }, { B: 130000, C: 4538 }],
+    [{ moeda: "BRL", idioma: "en" }, { B: 130000, C: 4538 }],
+  ])("the price is read the way the company writes it: %o (J1)", async (empresa, saved) => {
+    estado.portaoOcioso = false;
+    estado.empresa = empresa;
+    estado.fontes = [{ organization_id: ORG_ID, url: "https://loja.example/feed.json", formato: "json", mapeamento: {} }];
+    vi.mocked(buscarFeedDaUrl).mockResolvedValue({ ok: true, texto: PRECOS });
+    const { GET } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+
+    const dados = await dadosDe(await GET(pedido()));
+
+    const criados = estado.escritas.filter((e) => e.tabela === "catalog_products" && e.tipo === "insert");
+    expect(Object.fromEntries(criados.map((e) => {
+      const linha = e.valor as { id_externo: string; preco_cents: number };
+      return [linha.id_externo, linha.preco_cents];
+    }))).toEqual(saved);
+    expect(dados).toMatchObject({ fontes: [{ criados: 2, erros: 1 }] });
+  });
+
+  it("without the company's row the round fails: nothing is guessed, nothing is saved (J1)", async () => {
+    estado.portaoOcioso = false;
+    estado.empresa = null;
+    estado.fontes = [{ organization_id: ORG_ID, url: "https://loja.example/feed.json", formato: "json", mapeamento: {} }];
+    vi.mocked(buscarFeedDaUrl).mockResolvedValue({ ok: true, texto: PRECOS });
+    const { GET } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+
+    const dados = await dadosDe(await GET(pedido()));
+
+    expect(estado.escritas.filter((e) => e.tabela === "catalog_products")).toEqual([]);
+    expect(dados).toMatchObject({ fontes: [{ falhou: expect.any(String) }] });
   });
 
   it("fonte com defeito não desfaz as outras", async () => {
@@ -383,6 +535,128 @@ describe("catalog-feed-sync — falha repetida não fica muda", () => {
     expect(rastro?.valor).toMatchObject({ falhas_seguidas: 0, ultimo_erro: null });
     const resolvido = estado.escritas.find((e) => e.tabela === "agent_inbox_items" && e.tipo === "update");
     expect(resolvido?.valor).toMatchObject({ status: "resolved" });
+  });
+});
+
+describe("catalog-feed-sync — a refused price reaches whoever runs the company (K1)", () => {
+  const CAR = {
+    id: "p-1", id_externo: "SKU-1", nome: "Carro", descricao: null, preco_cents: 9_500_000, fotos: null, quantidade: 0, ativo: true,
+  };
+  const source: Record<string, unknown> = {};
+
+  /** One round over the same source: what it writes on the source is what the next one reads. */
+  async function round(prices: Record<string, unknown>) {
+    vi.mocked(buscarFeedDaUrl).mockResolvedValue({
+      ok: true,
+      texto: JSON.stringify(Object.entries(prices).map(([id, preco]) => ({ id, nome: id === "SKU-1" ? "Carro" : id, preco }))),
+    });
+    estado.escritas = [];
+    const { sincronizarFontes } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+    const [result] = (await sincronizarFontes(clienteFalso as never))!;
+    const written = estado.escritas.find((e) => e.tabela === "catalog_feed_sources" && e.tipo === "update");
+    Object.assign(source, written?.valor);
+    return {
+      result: result!,
+      products: estado.escritas.filter((e) => e.tabela === "catalog_products").map((e) => (e.valor as { preco_cents?: number }).preco_cents),
+    };
+  }
+  const open = () => estado.avisos.filter((a) => a.status === "open");
+
+  beforeEach(() => {
+    for (const key of Object.keys(source)) delete source[key];
+    Object.assign(source, {
+      id: "f-1", organization_id: ORG_ID, url: "https://loja.example/feed.json", formato: "json", mapeamento: {}, falhas_seguidas: 0,
+    });
+    estado.fontes = [source];
+    estado.produtos = [CAR];
+  });
+
+  it("reais in a company left in English: the new price and the new product go in, with no warning", async () => {
+    estado.empresa = { moeda: "BRL", idioma: "en" };
+    const { products, result } = await round({ "SKU-1": "R$ 89.900", "SKU-2": "1.300" });
+    expect(products.sort()).toEqual([130_000, 8_990_000]);
+    expect(result).toMatchObject({ criados: 1, atualizados: 1, erros: 0 });
+    expect(estado.avisos).toEqual([]);
+  });
+
+  it.each([
+    [{ moeda: "BRL", idioma: "en" }, "1,300", "Prices in the feed that could not be read"],
+    [{ moeda: "EUR", idioma: "pt-PT" }, "R$ 89.900", "Preços do feed que não deu para ler"],
+    [{ moeda: "USD", idioma: "es" }, "R$ 89.900", "Precios del feed que no se pudieron leer"],
+  ])("%o, %s: the old price stays, and one warning says which item and why", async (empresa, price, title) => {
+    estado.empresa = empresa;
+    const { products } = await round({ "SKU-1": price });
+    expect(products).toEqual([]);
+    await round({ "SKU-1": price });
+    expect(estado.avisos).toHaveLength(1);
+    expect(open()[0]).toMatchObject({
+      organization_id: ORG_ID, kind: "other", severity: "warn", ref_kind: "catalog_feed_price", ref_id: "f-1", title,
+      body: expect.stringContaining(`SKU-1 ("${price}")`),
+    });
+    // The other warning, "the feed is not syncing", is about something else.
+    expect(source).toMatchObject({ falhas_seguidas: 0, ultimo_erro: null });
+
+    await round({ "SKU-1": "95000" });
+    expect(open()).toEqual([]);
+  });
+
+  it("the open warning follows the list, and names five items at most", async () => {
+    await round({ "SKU-1": "1,300" });
+    await round(Object.fromEntries(Array.from({ length: 7 }, (_, i) => [`N-${i}`, "1,300"])));
+    expect(open()).toHaveLength(1);
+    expect(open()[0]!.body).toContain("7");
+    expect(String(open()[0]!.body).match(/N-\d/g)).toHaveLength(5);
+  });
+
+  it("closed by a person, it comes back only when more prices are refused", async () => {
+    await round({ "SKU-1": "1,300" });
+    estado.avisos[0]!.status = "resolved";
+    await round({ "SKU-1": "1,300" });
+    expect(open()).toEqual([]);
+    await round({ "SKU-1": "1,300", "SKU-2": "2,400" });
+    expect(open()).toHaveLength(1);
+  });
+
+  it("a warning that could not be written or closed is tried again in the next round, and the prices went in", async () => {
+    estado.avisosForaDoAr = true;
+    const { products } = await round({ "SKU-1": "1,300", "SKU-2": "1.300" });
+    expect(products).toEqual([130_000]);
+    expect(source).toMatchObject({ falhas_seguidas: 0 });
+    estado.avisosForaDoAr = false;
+    await round({ "SKU-1": "1,300" });
+    expect(open()).toHaveLength(1);
+
+    estado.avisosForaDoAr = true;
+    await round({ "SKU-1": "95000" });
+    estado.avisosForaDoAr = false;
+    await round({ "SKU-1": "95000" });
+    expect(open()).toEqual([]);
+  });
+
+  it("touches only its own warning: not another company's, not the one about the feed being down", async () => {
+    const others = [
+      { organization_id: "33333333-3333-4333-8333-333333333333", ref_kind: "catalog_feed_price", ref_id: "f-1", status: "open", body: "x" },
+      { organization_id: ORG_ID, ref_kind: "catalog_feed_source", ref_id: "f-1", status: "open", body: "x" },
+      { organization_id: ORG_ID, ref_kind: "catalog_feed_price", ref_id: "f-2", status: "open", body: "x" },
+    ];
+    estado.avisos = others.map((row) => ({ ...row }));
+    await round({ "SKU-1": "1,300" });
+    await round({ "SKU-1": "95000" });
+    expect(estado.avisos.slice(0, 3)).toEqual(others);
+    expect(estado.avisos).toHaveLength(4);
+  });
+
+  it("a round that fails in between does not forget what the team was told", async () => {
+    await round({ "SKU-1": "1,300" });
+    estado.avisos[0]!.status = "resolved";
+    const { sincronizarFontes } = await import("@/app/api/v1/cron/catalog-feed-sync/route");
+    vi.mocked(buscarFeedDaUrl).mockResolvedValue({ ok: false, motivo: "a origem respondeu 500" });
+    estado.escritas = [];
+    await sincronizarFontes(clienteFalso as never);
+    Object.assign(source, estado.escritas.find((e) => e.tabela === "catalog_feed_sources")?.valor);
+    expect(source).toMatchObject({ falhas_seguidas: 1 });
+    await round({ "SKU-1": "1,300" });
+    expect(open()).toEqual([]);
   });
 });
 

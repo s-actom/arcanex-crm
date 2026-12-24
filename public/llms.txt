@@ -18,8 +18,7 @@ is not affiliated with or endorsed by any provider named in the documentation.
   configurable send pacing.
 - AI agents: per-organization agents, multi-provider model routing, RAG over
   pgvector, memory, versioning, previews and run traces.
-- MCP: role-scoped CRM tools for internal and external agents, token auth,
-  rate limits and audit.
+- MCP: built-in server at `/api/mcp` (Streamable HTTP; API token or OAuth 2.1) with role-scoped CRM tools, rate limits and audit; it hands agents its own guide through `crm_get_guide`.
 - Automation: WHEN/IF/THEN rules, inbound and outbound webhooks, follow-ups,
   campaigns and reminders.
 - Voice (optional): SIP/Asterisk voice-agent profile and WhatsApp voice-call

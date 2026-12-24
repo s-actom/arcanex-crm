@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { recoverOrganization } from "@/app/actions/auth/recoverOrganization";
 import { AvisoSemResposta, useEnvioComTeto } from "@/components/auth/teto-da-espera";
 import { Button } from "@/components/ui/button";
@@ -58,6 +59,7 @@ export function RecoverOrganizationForm({
   planoInicial?: string;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   const [name, setName] = useState(nomeSugerido ?? "");
   const [plano, setPlano] = useState(planoInicial ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -77,8 +79,8 @@ export function RecoverOrganizationForm({
   }
 
   return (
-    <form method="post" className="space-y-4" onSubmit={submit} noValidate>
-      <div className="space-y-1.5">
+    <form method="post" className="space-y-5" onSubmit={submit} noValidate>
+      <div className="space-y-2">
         <Label htmlFor="recovery-org-name">{t("Nome da empresa")}</Label>
         <Input
           id="recovery-org-name"
@@ -91,7 +93,7 @@ export function RecoverOrganizationForm({
         />
       </div>
       {planos.length > 0 && (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <Label htmlFor="recovery-plano">{t("Plano")}</Label>
           <select
             id="recovery-plano"
@@ -102,7 +104,7 @@ export function RecoverOrganizationForm({
           >
             {planos.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.nome} — {formatCents(p.preco_cents, p.moeda)} / {p.intervalo === "ano" ? t("ano") : t("mês")}
+                {p.nome} — {formatCents(p.preco_cents, p.moeda, idioma)} / {p.intervalo === "ano" ? t("ano") : t("mês")}
                 {p.trial_dias > 0 ? ` · ${p.trial_dias} ${t("dias de teste")}` : ` · ${t("sem período de teste")}`}
               </option>
             ))}

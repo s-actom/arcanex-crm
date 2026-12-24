@@ -39,11 +39,12 @@
  * (`webhooks/in/[token]`) cria 1 lead por request; suportar N exigiria mudança
  * estrutural na rota. Documentado no checkpoint.
  */
+import { normalizePhoneForCountry } from "@/lib/channels/phone-variants";
 import type { FieldMap, MappedLead } from "@/lib/webhooks/inbound";
 import {
   ehChaveDeAnuncio,
   mapInboundPayload,
-  normalizePhoneBR,
+  valorDaChaveDeAnuncio,
 } from "@/lib/webhooks/inbound";
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -256,12 +257,14 @@ export function camposDoFormularioDoRd(payload: unknown): Record<string, unknown
 export function mapRdStationPayload(
   payload: unknown,
   fieldMap: FieldMap = {},
+  /** The company's country, which completes a national number. */
+  pais?: string | null,
 ): RdStationMapped {
   const lead = primeiroLead(payload) ?? {};
   const first = conversaoContent(lead, "first_conversion");
   const last = conversaoContent(lead, "last_conversion");
   const camposDoFormulario = camposDoFormularioDoRd(payload);
-  const doFormulario = mapInboundPayload(camposDoFormulario, fieldMap);
+  const doFormulario = mapInboundPayload(camposDoFormulario, fieldMap, pais);
 
   const name = str(lead.name) ?? str(last.Nome) ?? str(first.Nome);
   const email =
@@ -305,7 +308,7 @@ export function mapRdStationPayload(
 
   return {
     name,
-    phone: normalizePhoneBR(phoneRaw),
+    phone: normalizePhoneForCountry(phoneRaw, pais),
     email,
     custom_fields,
     // `utm_*` das respostas, como no genérico. As chaves de anúncio seguem SÓ a
@@ -344,18 +347,19 @@ function semChavesDeAnuncio(metadata: Record<string, string>): Record<string, st
  * `last_conversion`, que sobrepõe os anteriores por ser a conversão mais
  * recente. Mesma lista de chaves do caminho genérico (`CHAVES_DE_ANUNCIO`), e
  * mesmo destino: `source_metadata`, de onde a rota estampa a atribuição do
- * contato. Só as SETE chaves conhecidas entram — o resto do envelope continua
- * saindo como sempre saiu.
+ * contato. Só as chaves de anúncio conhecidas entram — o resto do envelope
+ * continua saindo como sempre saiu.
  */
 function chavesDeAnuncio(
   ...origens: Array<Record<string, unknown>>
 ): Record<string, string> {
   const metadata: Record<string, string> = {};
   for (const origem of origens) {
-    for (const [chave, bruto] of Object.entries(origem)) {
+    for (const [chave, brutoDoCampo] of Object.entries(origem)) {
       if (!ehChaveDeAnuncio(chave)) continue;
-      const valor =
-        str(bruto) ?? (typeof bruto === "number" ? String(bruto) : null);
+      const bruto =
+        str(brutoDoCampo) ?? (typeof brutoDoCampo === "number" ? String(brutoDoCampo) : null);
+      const valor = bruto === null ? null : valorDaChaveDeAnuncio(chave, bruto);
       if (valor !== null) metadata[chave.trim().toLowerCase()] = valor;
     }
   }

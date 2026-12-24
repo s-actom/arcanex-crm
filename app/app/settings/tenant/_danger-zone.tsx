@@ -32,6 +32,7 @@ const ERRO_EM_PORTUGUES: Record<string, string> = {
   mfa_required: "Confirme o código do seu aplicativo de duas etapas e tente de novo.",
   confirmacao_nao_confere: "O nome digitado não confere com o nome da organização.",
   db_error: "Não consegui apagar os dados agora.",
+  apagamento_parcial: "Uma parte dos dados foi apagada, mas não tudo. Repita a limpeza para apagar o resto.",
 };
 
 interface Props {
@@ -47,6 +48,11 @@ export function ZonaDePerigoDaOrganizacao({ displayName }: Props) {
     ["conversations", t("conversas")],
     ["contacts", t("contatos")],
     ["crm_leads", t("negócios")],
+    ["crm_tasks", t("tarefas")],
+    ["vendas_registradas", t("vendas")],
+    ["pagamento_recebimentos", t("recebimentos")],
+    ["webhook_lead_captures", t("captações de lead")],
+    ["voice_calls", t("ligações")],
     ["crm_proposals", t("propostas")],
     ["orders", t("pedidos")],
     ["calendar_appointments", t("agendamentos")],
@@ -90,10 +96,19 @@ export function ZonaDePerigoDaOrganizacao({ displayName }: Props) {
         toast.success(
           `${t("Dados apagados")}: ${c.messages} ${t("mensagens")}, ${c.conversations} ${t("conversas")}, ${c.crm_leads} ${t("negócios")}, ${c.contacts} ${t("contatos")}, ${c.companies} ${t("empresas")}, ${c.people} ${t("pessoas")}.`,
         );
+        if (resultado.pdfsPorRemover) {
+          toast.warning(t("Sobraram PDFs de propostas por apagar. Repita a limpeza para apagar o resto."));
+        }
         setOpen(false);
         setDigitado("");
         router.refresh();
         return;
+      }
+      if (resultado.error === "apagamento_parcial") {
+        // Reopening counts again: what is on screen is no longer what is left.
+        setOpen(false);
+        setDigitado("");
+        router.refresh();
       }
       toast.error(t(ERRO_EM_PORTUGUES[resultado.error] ?? "Não consegui apagar os dados agora."));
     });
@@ -110,7 +125,7 @@ export function ZonaDePerigoDaOrganizacao({ displayName }: Props) {
         </h2>
         <p className="text-sm text-muted-foreground">
           {t(
-            "Apaga de vez as mensagens, conversas, negócios, contatos, agendamentos, pedidos, empresas, pessoas e importações desta organização. Serve para entregar o CRM configurado e limpo, depois de testar.",
+            "Apaga de vez as mensagens, conversas, negócios, contatos, agendamentos, pedidos, tarefas, vendas, recebimentos, captações de lead, ligações, empresas, pessoas e importações desta organização. Serve para entregar o CRM configurado e limpo, depois de testar.",
           )}
         </p>
         <p className="mt-2 text-sm text-muted-foreground">

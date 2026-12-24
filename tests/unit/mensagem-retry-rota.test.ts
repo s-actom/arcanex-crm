@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
   rate: vi.fn<typeof checkRateLimit>(async () => ({ allowed: true, limit: 20, count: 1, window_sec: 60 })),
 }));
 
+vi.mock("@/lib/contacts/session-sees", () => import("./helpers/opcao-desligada"));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
 // O portão de papel é o de verdade em miniatura: abaixo do mínimo pedido, 403.
 const ORDEM_DOS_PAPEIS = ["viewer", "agent", "manager", "admin"];
@@ -172,7 +173,7 @@ describe("POST /api/v1/messages/{id}/retry", () => {
     expect(res.status).toBe(200);
     expect(state.handler).toHaveBeenCalledTimes(1);
     const [, hctx, input] = state.handler.mock.calls[0]!;
-    expect(hctx).toMatchObject({ organization_id: "org-1", actor: { type: "user", id: "eu" }, internalMessageId: id });
+    expect(hctx).toMatchObject({ organization_id: "org-1", actor: { type: "user", id: "eu" }, internalMessageId: id, linhaJaTravada: true });
     expect(input).toEqual({
       conversation_id: "conversa-1", type: "text", body: "oi", media_storage_path: undefined,
       media_mime: undefined, media_size_bytes: undefined, reply_to_message_id: "22222222-2222-4222-8222-222222222222",

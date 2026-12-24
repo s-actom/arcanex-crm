@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { FUSO_PADRAO, FUSOS_OFERECIDOS, fusoOferecidoOuPadrao } from "@/lib/tempo/fusos";
+import { FUSO_PADRAO, FUSOS_OFERECIDOS, fusoOferecidoOuPadrao, fusosComAtual } from "@/lib/tempo/fusos";
 
 describe("fusoOferecidoOuPadrao", () => {
   it("usa o fuso da organização quando ele está entre os oferecidos", () => {
@@ -17,8 +17,11 @@ describe("fusoOferecidoOuPadrao", () => {
     expect(fusoOferecidoOuPadrao("  Europe/Lisbon ")).toBe("Europe/Lisbon");
   });
 
-  it("um fuso válido que não está na lista cai no padrão, para o <select> não mostrar outro", () => {
-    expect(fusoOferecidoOuPadrao("America/Chihuahua")).toBe(FUSO_PADRAO);
+  it("um fuso válido que não está na lista fica, e entra nas opções do <select>", () => {
+    expect(fusoOferecidoOuPadrao("America/Chihuahua")).toBe("America/Chihuahua");
+    expect(fusosComAtual("America/Chihuahua").map((f) => f.codigo)).toContain("America/Chihuahua");
+    expect(fusosComAtual("Europe/Lisbon")).toBe(FUSOS_OFERECIDOS);
+    expect(fusosComAtual("Marte/Olympus")).toBe(FUSOS_OFERECIDOS);
   });
 
   it("sem fuso, ou com texto que não é fuso, cai no padrão", () => {

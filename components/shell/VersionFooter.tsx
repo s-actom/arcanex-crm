@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 
-import { ArrowCircleUp } from "@/lib/ui/icons";
+import { ArrowCircleUp, Warning } from "@/lib/ui/icons";
 import { useT } from "@/hooks/i18n/useT";
 import { useSystemVersion } from "@/hooks/system/useSystemVersion";
 import { cn } from "@/lib/utils";
@@ -46,12 +46,38 @@ export function VersionFooter({
       )}
     </p>
   );
-  if (!alerta) return instalada;
+  // Seen from every screen: a backup that fails or stops is not something the
+  // owner goes looking for.
+  const backup = data.is_owner && data.backup_alert ? (
+    <Link
+      href="/app/settings/atualizacao"
+      onClick={onNavigate}
+      title={t("Cópia dos dados com problema")}
+      className={cn(
+        "flex items-center gap-2 rounded-md px-3 py-2 text-xs text-warning-fg hover:bg-accent/50",
+        collapsed && "justify-center px-2",
+      )}
+    >
+      <Warning size={16} weight="fill" aria-hidden />
+      <span className={collapsed ? "sr-only" : "truncate"}>{t("Cópia dos dados com problema")}</span>
+    </Link>
+  ) : null;
+  if (!alerta) {
+    return backup ? (
+      <div>
+        {instalada}
+        {backup}
+      </div>
+    ) : (
+      instalada
+    );
+  }
 
   const novo = data.latest_version?.replace(/^v/i, "") ?? "";
   return (
     <div>
       {instalada}
+      {backup}
       <Link
         href="/app/settings/atualizacao"
         onClick={onNavigate}

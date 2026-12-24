@@ -23,6 +23,7 @@ import { Fragment, useState } from "react";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { RankingsDeNegociosGanhos } from "@/components/relatorios/rankings-de-negocios-ganhos";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
 import { apiClient } from "@/lib/api/client";
 import { rotuloDoContato, type ContatoNomeavel } from "@/lib/contacts/rotulo-do-contato";
@@ -106,15 +107,15 @@ export function Faturamento({
   const qc = useQueryClient();
   const [de, setDe] = useState(primeiroDoMes);
   const [ate, setAte] = useState(hoje);
+  const [paginaLancamentos, setPaginaLancamentos] = useState(1);
+  const [tamanhoLancamentos, setTamanhoLancamentos] = useState(20);
+  const [ordemLancamentos, setOrdemLancamentos] = useState<"asc" | "desc">("desc");
 
   const relatorio = useQuery({
     queryKey: ["relatorio", "financeiro", de, ate],
     queryFn: async () =>
-      (
-        await apiClient.get<{ data: Relatorio }>(
-          `/api/v1/reports/financeiro?de=${de}&ate=${ate}`,
-        )
-      ).data,
+      (await apiClient.get<{ data: Relatorio }>(`/api/v1/reports/financeiro?de=${de}&ate=${ate}`))
+        .data,
   });
 
   // Os nomes de quem atendeu não vêm do relatório: ele devolve o id, e juntar
@@ -155,14 +156,29 @@ export function Faturamento({
   const nomeDoContato = (id: string) => rotuloDoContato(contatos.data?.[id], t);
 
   const lancamentos = useQuery({
-    queryKey: ["lancamentos", de, ate],
-    queryFn: async () =>
-      (
-        await apiClient.get<{ data: Lancamento[] }>(
-          `/api/v1/financeiro/lancamentos?de=${de}&ate=${ate}`,
-        )
-      ).data,
+    queryKey: ["lancamentos", de, ate, paginaLancamentos, tamanhoLancamentos, ordemLancamentos],
+    queryFn: () => {
+      const qs = new URLSearchParams({
+        de,
+        ate,
+        page: String(paginaLancamentos),
+        limit: String(tamanhoLancamentos),
+        order_dir: ordemLancamentos,
+      });
+      return apiClient.get<{ data: Lancamento[]; meta?: { total: number } }>(
+        `/api/v1/financeiro/lancamentos?${qs}`,
+      );
+    },
   });
+
+  // Sem `meta` (resposta de quem não pagina), o total é o que veio: a tela não
+  // derruba o faturamento inteiro por causa do rodapé.
+  const totalLancamentos =
+    lancamentos.data?.meta?.total ?? lancamentos.data?.data?.length ?? 0;
+  const paginasLancamentos = Math.max(1, Math.ceil(totalLancamentos / tamanhoLancamentos));
+  if (lancamentos.data && paginaLancamentos > paginasLancamentos) {
+    setPaginaLancamentos(paginasLancamentos);
+  }
 
   const contas = useQuery({
     queryKey: ["financeiro", "catalogo", "contas"],
@@ -209,7 +225,10 @@ export function Faturamento({
             type="date"
             value={de}
             data-testid="periodo-de"
-            onChange={(e) => setDe(e.target.value)}
+            onChange={(e) => {
+              setDe(e.target.value);
+              setPaginaLancamentos(1);
+            }}
             className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
           />
         </label>
@@ -219,7 +238,10 @@ export function Faturamento({
             type="date"
             value={ate}
             data-testid="periodo-ate"
-            onChange={(e) => setAte(e.target.value)}
+            onChange={(e) => {
+              setAte(e.target.value);
+              setPaginaLancamentos(1);
+            }}
             className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
           />
         </label>
@@ -268,7 +290,23 @@ export function Faturamento({
       <RankingsDeNegociosGanhos de={de} ate={ate} />
 
       <ListaDeLancamentos
-        lancamentos={lancamentos.data ?? []}
+        lancamentos={lancamentos.data?.data ?? []}
+        pagina={paginaLancamentos}
+        tamanho={tamanhoLancamentos}
+        total={totalLancamentos}
+        carregando={lancamentos.isLoading}
+        erro={lancamentos.isError}
+        tentarNovamente={() => void lancamentos.refetch()}
+        ordem={ordemLancamentos}
+        onPagina={setPaginaLancamentos}
+        onTamanho={(n) => {
+          setTamanhoLancamentos(n);
+          setPaginaLancamentos(1);
+        }}
+        onOrdenar={() => {
+          setOrdemLancamentos((v) => (v === "asc" ? "desc" : "asc"));
+          setPaginaLancamentos(1);
+        }}
         contas={contas.data ?? []}
         // A moeda da organização é a régua do valor digitado (#3367) — mesma
         // moeda que ordena os blocos acima. A `currency` gravada na linha ainda
@@ -305,13 +343,14 @@ function BlocoDaMoeda({
   nomeDoContato: (id: string) => string;
 }) {
   const t = useT();
+  const idioma = useIdioma();
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Cartao titulo={t("Entrou")} valor={formatCents(totais.entradas_cents, moeda)} destaque />
-        <Cartao titulo={t("Saiu")} valor={formatCents(totais.saidas_cents, moeda)} />
-        <Cartao titulo={t("Saldo")} valor={formatCents(totais.saldo_cents, moeda)} destaque />
-        <Cartao titulo={t("Ticket médio")} valor={formatCents(totais.ticket_medio_cents, moeda)} />
+        <Cartao titulo={t("Entrou")} valor={formatCents(totais.entradas_cents, moeda, idioma)} destaque />
+        <Cartao titulo={t("Saiu")} valor={formatCents(totais.saidas_cents, moeda, idioma)} />
+        <Cartao titulo={t("Saldo")} valor={formatCents(totais.saldo_cents, moeda, idioma)} destaque />
+        <Cartao titulo={t("Ticket médio")} valor={formatCents(totais.ticket_medio_cents, moeda, idioma)} />
       </div>
 
       <p className="text-sm text-text-muted" data-testid="resumo-de-comandas">
@@ -320,7 +359,7 @@ function BlocoDaMoeda({
           ? `, ${totais.comandas_estornadas} ${t("estornada(s)")}`
           : ""}
         {" · "}
-        {formatCents(totais.faturado_cents, moeda)} {t("faturado")}
+        {formatCents(totais.faturado_cents, moeda, idioma)} {t("faturado")}
       </p>
 
       {/*
@@ -344,7 +383,7 @@ function BlocoDaMoeda({
           <tr key={f.nome} className="border-b border-border/60">
             <td className="py-1">{f.nome}</td>
             <td className="py-1 text-right text-text-muted">{f.quantidade}</td>
-            <td className="py-1 text-right tabular-nums">{formatCents(f.total_cents, moeda)}</td>
+            <td className="py-1 text-right tabular-nums">{formatCents(f.total_cents, moeda, idioma)}</td>
             <td className="py-1 text-right text-text-muted">
               {totais.faturado_cents > 0
                 ? `${Math.round((f.total_cents / totais.faturado_cents) * 100)}%`
@@ -360,7 +399,7 @@ function BlocoDaMoeda({
             <td className="py-1">{sv.nome}</td>
             <td className="py-1 text-right text-text-muted">{sv.quantidade}</td>
             <td className="py-1 text-right tabular-nums" colSpan={2}>
-              {formatCents(sv.total_cents, moeda)}
+              {formatCents(sv.total_cents, moeda, idioma)}
             </td>
           </tr>
         ))}
@@ -372,7 +411,7 @@ function BlocoDaMoeda({
             <td className="py-1">{nomeDoContato(c.contact_id)}</td>
             <td className="py-1 text-right text-text-muted">{c.comandas}</td>
             <td className="py-1 text-right tabular-nums" colSpan={2}>
-              {formatCents(c.total_cents, moeda)}
+              {formatCents(c.total_cents, moeda, idioma)}
             </td>
           </tr>
         ))}
@@ -384,7 +423,7 @@ function BlocoDaMoeda({
             <td className="py-1">{nomeDe(p.attendant_user_id)}</td>
             <td className="py-1 text-right text-text-muted">{p.itens}</td>
             <td className="py-1 text-right tabular-nums" colSpan={2}>
-              {formatCents(p.comissao_cents, moeda)}
+              {formatCents(p.comissao_cents, moeda, idioma)}
             </td>
           </tr>
         ))}

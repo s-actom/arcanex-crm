@@ -160,7 +160,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   // As etapas VIVAS do destino, para reconhecer o funil que já foi aplicado.
   const { data: etapasDoDestino, error: erroDaLeitura } = await supabase
     .from("crm_stages")
-    .select("pipeline_id, name, color, is_won, is_lost")
+    .select("pipeline_id, name, color, is_won, is_lost, keeps_won")
     .eq("organization_id", orgId)
     .eq("is_archived", false)
     .order("position", { ascending: true });
@@ -173,9 +173,16 @@ export async function POST(req: NextRequest): Promise<Response> {
     color: string | null;
     is_won: boolean;
     is_lost: boolean;
+    keeps_won?: boolean;
   }>) {
     const lista = etapasPorFunil.get(etapa.pipeline_id) ?? [];
-    lista.push({ nome: etapa.name, cor: etapa.color, is_won: etapa.is_won, is_lost: etapa.is_lost });
+    lista.push({
+      nome: etapa.name,
+      cor: etapa.color,
+      is_won: etapa.is_won,
+      is_lost: etapa.is_lost,
+      keeps_won: etapa.keeps_won === true,
+    });
     etapasPorFunil.set(etapa.pipeline_id, lista);
   }
   const destino: FunilDoDestino[] = funis.map((funil) => ({
@@ -249,6 +256,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         color: etapa.cor,
         is_won: etapa.is_won,
         is_lost: etapa.is_lost,
+        keeps_won: etapa.keeps_won === true && !etapa.is_won && !etapa.is_lost,
         is_archived: false,
       };
     });

@@ -41,7 +41,7 @@ import {
   contatosJaEmCampanha,
   contatosQueRecusaramMarketingNaPlataforma,
 } from "./consulta-de-audiencia";
-import { hashDoEndereco, hashesExcluidos } from "./exclusoes";
+import { contatosExcluidos, hashDoEndereco, hashesExcluidos } from "./exclusoes";
 import {
   classificarAudiencia,
   contarExclusoes,
@@ -125,6 +125,27 @@ export async function preverAudiencia(
   };
 }
 
+/**
+ * The company's language and time zone for the render. A failed read returns
+ * `undefined`: the message still goes out, formatted with the product default.
+ */
+export async function idiomaEFusoDaEmpresa(
+  admin: SupabaseClient,
+  organizationId: string,
+): Promise<{ idioma?: string | null; fuso?: string | null } | undefined> {
+  try {
+    const { data } = await admin
+      .from("organizations")
+      .select("locale, timezone")
+      .eq("id", organizationId)
+      .maybeSingle();
+    const org = data as { locale?: string | null; timezone?: string | null } | null;
+    return org ? { idioma: org.locale, fuso: org.timezone } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function classificar(
   admin: SupabaseClient,
   entrada: {
@@ -164,12 +185,19 @@ async function classificar(
     entrada.campanhaId,
   );
   const suprimidos = await hashesExcluidos(admin, entrada.organizationId);
+  const contatosSuprimidos = await contatosExcluidos(
+    admin,
+    entrada.organizationId,
+    candidatos.map((c) => c.contactId),
+  );
   const valoresDoModelo = new Map<string, Record<string, string>>();
+  const empresa = modelo ? undefined : await idiomaEFusoDaEmpresa(admin, entrada.organizationId);
   return {
     linhas: classificarAudiencia(candidatos, {
       excluidosAMao: new Set(entrada.filtro.excluir_contatos),
       jaEmCampanha,
       suprimidos,
+      contatosSuprimidos,
       hashDoEndereco,
       canal: entrada.canal ?? "whatsapp",
       renderizar: modelo
@@ -185,7 +213,12 @@ async function classificar(
         : // A saudação NÃO é resolvida aqui: ela é da hora do envio. O token fica no
           // corpo congelado e o despacho o troca — ver `rodada.ts`.
           (c: CandidatoDaAudiencia) => {
-            const r = renderizar(entrada.corpo, { nome: c.nome, lead: c.lead, contato: c.contato });
+            const r = renderizar(
+              entrada.corpo,
+              { nome: c.nome, lead: c.lead, contato: c.contato },
+              undefined,
+              empresa,
+            );
             return { texto: r.texto, faltando: r.faltando };
           },
     }),

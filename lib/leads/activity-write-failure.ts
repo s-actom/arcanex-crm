@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { emitirDepoisDeAutorizado } from "@/lib/events/emitir-depois-de-autorizado";
+
 /**
  * O que fazer quando GRAVAR A ATIVIDADE falha — e o rastro não pode sumir.
  *
@@ -49,7 +51,7 @@ export async function registraFalhaDeAtividade(
   supabase: SupabaseClient,
   f: FalhaDeAtividade,
 ): Promise<void> {
-  const { error } = await supabase.rpc("emit_event", {
+  const { error } = await emitirDepoisDeAutorizado(supabase, {
     p_event_type: "crm.activity_write_failed",
     p_entity_kind: "crm_lead",
     p_entity_id: f.leadId,

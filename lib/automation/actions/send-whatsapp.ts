@@ -13,17 +13,23 @@ import { instanteDoEnvio } from "@/lib/automation/instante-do-envio";
 import { renderTemplate } from "@/lib/automation/template";
 import { serviceForAutomation } from "@/lib/atendimento/origem-automacao";
 import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
+import { ESPERA_DO_TETO } from "@/lib/automation/espera-do-teto";
+import { fecharVaga } from "@/lib/automation/vaga-do-teto";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { reportarEnvio, type MensagemEnviada } from "@/lib/automation/desfecho-do-envio";
-import { checarGuardasDeContato } from "@/lib/automation/guarda-do-contato";
+import { checarGuardasDeContatoNaSessao } from "@/lib/automation/guarda-do-contato";
 import { classificarMidiaComLegenda, type TipoDeMidiaComLegenda } from "@/lib/messaging/media/midia-com-legenda";
 import { recusaDeMidiaForaDaJanela } from "@/lib/messaging/media/recusa-de-midia-fora-da-janela";
 import { mensagemDeErro } from "@/lib/automation/actions/erro-legivel";
 
 async function postponeUntil(ctx: ActionCtx, config: Record<string, unknown>): Promise<string | null> {
   const escolha = lerEscolhaNoEnvio(config);
-  const contato = checarGuardasDeContato(ctx);
+  const sessionId = typeof config.channel_session_id === "string" ? config.channel_session_id : null;
+  // A guarda lê o provider da sessão configurada: sessão social + contato com
+  // `social_identity` usa a guarda sem telefone; qualquer outra sessão segue
+  // exigindo telefone (#6508).
+  const contato = await checarGuardasDeContatoNaSessao(ctx, sessionId);
   // ═══ A GUARDA DO CONTATO VEM ANTES DA ESPERA (#4365) ═══
   //
   // Contato que a ação recusaria de qualquer jeito (bloqueado, sem telefone,
@@ -44,7 +50,6 @@ async function postponeUntil(ctx: ActionCtx, config: Record<string, unknown>): P
   const decisao = decidirNoEnvio(protection, escolha);
   if (decisao.acao === "adiar") return decisao.reavaliar_em;
   if (decisao.acao === "pular") ctx.anotarPuloPelaAgenda?.(decisao.appointment_id);
-  const sessionId = typeof config.channel_session_id === "string" ? config.channel_session_id : null;
   if (!sessionId) return null; // config inválida falha no execute, não adia
 
   // A janela vem dos knobs DO NÚMERO (fuso do tenant, domingo configurável) —
@@ -53,7 +58,9 @@ async function postponeUntil(ctx: ActionCtx, config: Record<string, unknown>): P
   if (foraDaJanela) return foraDaJanela;
 
   const daily = await checkDailyLimit(ctx.admin, ctx.organizationId, sessionId);
-  return daily.allowed ? null : (daily.retry_at ?? null);
+  if (daily.allowed) return null;
+  ctx.anotarEspera?.(ESPERA_DO_TETO);
+  return daily.retry_at ?? null;
 }
 
 async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise<ActionResultDetail> {
@@ -80,7 +87,10 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   }
   // Guardas compartilhadas com send_ai_message — ver guarda-do-contato.ts
   // (existe/bloqueado/telefone/consentimento, este último um gate FIXO).
-  const guarda = checarGuardasDeContato(ctx);
+  // A sessão escolhe a guarda: só a sessão social aceita contato com
+  // `social_identity` e sem telefone; WhatsApp e demais providers seguem
+  // exigindo telefone (#6508).
+  const guarda = await checarGuardasDeContatoNaSessao(ctx, sessionId);
   if (!guarda.ok) return { type: "send_whatsapp_message", status: "skipped", detail: { reason: guarda.reason } };
   const contact = guarda.contact;
 
@@ -102,6 +112,7 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
       detail: { reason: MOTIVO_DO_PULO, appointment_id: ctx.puloCongeladoPelaAgenda.appointment_id },
     };
   }
+  let vaga: Awaited<ReturnType<typeof checkDailyLimit>> | null = null;
   try {
     await assertAgendaEffectSupabase(ctx.admin, contextoDeEnvio);
     const boundary = await serviceForAutomation(ctx, contact.id, sessionId);
@@ -118,6 +129,12 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
         agora: new Date(),
       });
       if (recusa) return { type: "send_whatsapp_message", status: "failed", error: recusa };
+    }
+    // `postponeUntil` is asked for the whole event before any action runs, so a
+    // second send in the same event can find the cap already used.
+    vaga = await checkDailyLimit(ctx.admin, ctx.organizationId, sessionId, { reservar: true });
+    if (!vaga.allowed) {
+      return { type: "send_whatsapp_message", status: "skipped", detail: { reason: "daily_limit" } };
     }
     await espacarEnvio(sessionId);
     // #3687 — `{{saudacao}}` com o instante do envio, no fuso da organização;
@@ -145,11 +162,14 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
           }
         : { conversation_id: conversationId, type: "text", body }) as Parameters<typeof sendMessageHandler>[2],
     );
+    await fecharVaga(ctx.admin, ctx.organizationId, sessionId, vaga, message.status !== "failed");
+    vaga = null;
     // O desfecho vem do ESTADO DA MENSAGEM, nunca da ausência de exceção:
     // `sendMessageHandler` marca `failed`/`queued` e devolve normalmente (ver
     // lib/automation/desfecho-do-envio.ts para o defeito medido).
     return await reportarEnvio(ctx, "send_whatsapp_message", message as unknown as MensagemEnviada, conversationId);
   } catch (err) {
+    if (vaga?.reservaId) await fecharVaga(ctx.admin, ctx.organizationId, sessionId, vaga, false);
     // #3813 — escolha `nao_enviar`: o pulo tem MOTIVO e vira `skipped` (o mesmo
     // canal dos outros pulos: `guarda-do-contato`, `elegibilidade`), não falha.
     // Antes desta escolha o `AgendaDeferredError` chegava aqui e o run dizia

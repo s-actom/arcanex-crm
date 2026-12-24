@@ -27,6 +27,16 @@ const USUARIO = "22222222-2222-4222-8222-222222222222";
 const h = vi.hoisted(() => ({
   erro: null as { code?: string; message: string } | null,
   metadata: [] as Record<string, unknown>[],
+  emissoesDoServidor: [] as unknown[],
+}));
+
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    rpc: async (nome: string, args: unknown) => {
+      h.emissoesDoServidor.push({ nome, args });
+      return { data: null, error: null };
+    },
+  }),
 }));
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
@@ -65,6 +75,7 @@ function semVazamento(resultado: { ok: boolean; error?: string }, erro: typeof h
 beforeEach(() => {
   h.erro = null;
   h.metadata.length = 0;
+  h.emissoesDoServidor.length = 0;
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
@@ -106,6 +117,29 @@ describe("updateProfile", () => {
 
     expect(r).toEqual({ ok: true });
     expect(h.metadata[0]).toMatchObject({ full_name: "Marcos", locale: "es" });
+    expect(h.metadata[0]).not.toHaveProperty("avatar_url");
+  });
+
+  // 9827: `emit_event` asks the session for `agent`; a viewer's profile event must still be written.
+  it("emite user.profile_updated pelo servidor, na organização da sessão", async () => {
+    const { updateProfile } = await import("@/app/actions/settings/updateProfile");
+    await updateProfile({ ...ENTRADA });
+
+    expect(h.emissoesDoServidor).toEqual([
+      {
+        nome: "emit_event",
+        args: expect.objectContaining({
+          p_event_type: "user.profile_updated",
+          p_organization_id: "33333333-3333-4333-8333-333333333333",
+        }),
+      },
+    ]);
+  });
+
+  it("distinguishes an explicit avatar removal from an omitted photo", async () => {
+    const { updateProfile } = await import("@/app/actions/settings/updateProfile");
+    await updateProfile({ ...ENTRADA, avatar_url: null });
+    expect(h.metadata[0]).toHaveProperty("avatar_url", null);
   });
 });
 

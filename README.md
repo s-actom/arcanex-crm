@@ -151,6 +151,20 @@ powershell -ExecutionPolicy Bypass -File "$env:TEMP\arcanex-crm.ps1" -Uninstall
 - [Software bills of materials](docs/sbom.md)
 - [Maintenance and upstream policy](MAINTENANCE.md)
 
+## Notices channel
+
+The application includes a channel for notices from the maintainers to whoever
+administers an installation. It ships without a public key, so it is off: it
+shows nothing and makes no network request. The key list is in
+[`lib/recados/chaves.ts`](lib/recados/chaves.ts). Setting
+`RECADOS_CHAVE_PUBLICA` turns the channel on with your own key, and
+`RECADOS_GERAL=desligado` turns it off.
+
+When the channel is on, the server downloads one signed file from a fixed
+address on GitHub, or from `RECADOS_ORIGEM` if you set it. The host of that file
+sees your server's address and the time of the request. The request carries no
+name, conversation, customer or version of your system.
+
 ## Status and limits
 
 [v1.0.2](https://github.com/s-actom/arcanex-crm/releases/tag/v1.0.2) defaults to

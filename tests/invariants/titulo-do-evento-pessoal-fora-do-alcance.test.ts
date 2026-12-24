@@ -68,6 +68,9 @@ import { motivoDoErro, sql } from "./psql-transporte";
  * entrega essa ocupação a todo membro é a função da 0260 — é isso que fica de
  * pé. Trocar a policy por "dono da conexão OU gestor" é decisão do dono (ver a
  * 0261); se vier, só o caso "o que a 0261 NÃO fecha" fica vermelho, de propósito.
+ *
+ * 9804: the owner took that decision. The read policy is now "who may read the connection", and the case
+ * below measures the closure instead of the declared gap.
  */
 
 const BASELINE = readFileSync(join(process.cwd(), "supabase", "baseline.sql"), "utf8");
@@ -90,6 +93,13 @@ function blocoDa0261(): string {
  * view com `e.*`. É a régua do instrumento — o defeito existe aqui, e cada
  * asserção do controle tem de enxergá-lo.
  */
+// The org-wide read policy of that release; 9804 narrowed it, so the reconstruction has to put it back.
+const POLITICA_DA_V1260 = `
+  drop policy if exists calendar_external_events_select on public.calendar_external_events;
+  create policy calendar_external_events_select on public.calendar_external_events for select using (
+    organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin());
+`;
+
 const DEFEITO_DA_V1260 = `
   grant select on public.calendar_external_events to authenticated;
   drop view if exists public.calendar_selected_external_events;
@@ -370,6 +380,7 @@ describe("migration 0261 — o título do evento pessoal fora do alcance do memb
     const [privilegio, direto, pelaView] = sondasDesfeitas(`
       ${FIXTURE}
       ${DEFEITO_DA_V1260}
+      ${POLITICA_DA_V1260}
       select '${MARCA}' || has_column_privilege(
         'authenticated', 'public.calendar_external_events', 'title', 'SELECT')::text;
       ${COMO_COLEGA}
@@ -622,24 +633,11 @@ describe("migration 0261 — o título do evento pessoal fora do alcance do memb
     expect(view, "`anon` ganhou leitura da view da ocupação").toBe("false");
   });
 
-  it("o que a 0261 NÃO fecha, e declara: o colega segue lendo o id do calendário — na agenda principal, o e-mail da conta que a RLS da conexão esconde dele", () => {
-    // O `title` não é o único dado pessoal do espelho. `external_calendar_id` é o
-    // `id` do CalendarList do Google (`fn_google_catalog` grava `it->>'id'`), e na
-    // agenda PRINCIPAL — a que conta por padrão — esse id é o e-mail da conta.
-    // A RLS de `calendar_connections` esconde a conta de um colega que não é
-    // gestor; esta tabela e a view a entregam a todo membro.
-    //
-    // A 0261 deixa isso aberto por decisão escrita no cabeçalho dela. Revogar a
-    // COLUNA não serve: a view é `security_invoker` e passa a coluna a
-    // `fn_google_counts_for_conflicts`, então revogá-la derruba TODA leitura da
-    // view por membro. O que fecha sem mudar leitura nenhuma é a policy de SELECT
-    // "dono da conexão OU gestor": as leituras de tela já escondem do não-gestor a
-    // conexão do colega (caso da grade, acima), e a ocupação que todo membro
-    // precisa vem da função da 0260, que a policy não alcança. Isso é do dono.
-    // Este caso existe para a prosa não mentir em nenhum dos dois sentidos: no
-    // dia em que alguém fechar, ele fica vermelho — e a 0261, o fragmento e o
-    // MANIFEST mudam junto.
-    const [conexao, tabela, view] = sondasDesfeitas(`
+  it("9804 fecha o que a 0261 declarava aberto: o colega não lê o id do calendário (o e-mail da conta); o dono lê", () => {
+    // `external_calendar_id` é, na agenda PRINCIPAL do Google, o e-mail da conta. A 0261 deixou-o ao alcance de
+    // todo membro por decisão escrita; a 9804 fechou-o com a policy de SELECT "quem pode ler a conexão". A
+    // ocupação que o colega precisa continua a vir da função da 0260 (caso próprio, abaixo).
+    const [conexao, doDono, ...sobra] = sondasDesfeitas(`
       ${FIXTURE}
       insert into public.calendar_external_events
         (organization_id, connection_id, external_calendar_id, external_event_id, starts_at, ends_at)
@@ -654,18 +652,16 @@ describe("migration 0261 — o título do evento pessoal fora do alcance do memb
         from public.calendar_external_events where external_event_id = 'ev-0261-principal';
       select '${MARCA}' || 'view=' || external_calendar_id
         from public.calendar_selected_external_events where external_event_id = 'ev-0261-principal';
+      ${COMO_DONO}
+      select '${MARCA}' || 'dono=' || external_calendar_id
+        from public.calendar_external_events where external_event_id = 'ev-0261-principal';
     `);
     expect(conexao, "a RLS da conexão passou a mostrar a conta ao colega — a premissa da declaração mudou").toBe(
       "conexao=0",
     );
-    expect(
-      tabela,
-      "o colega deixou de ler o id do calendário na tabela — a exposição declarada na 0261 foi fechada: atualize a prosa",
-    ).toBe(`tabela=${EMAIL_DO_DONO}`);
-    expect(
-      view,
-      "o colega deixou de ler o id do calendário pela view — a exposição declarada na 0261 foi fechada: atualize a prosa",
-    ).toBe(`view=${EMAIL_DO_DONO}`);
+    // The colleague's two reads return no row, so the next mark is already the owner's.
+    expect(doDono, "o colega voltou a ler o id do calendário, ou o dono deixou de o ler").toBe(`dono=${EMAIL_DO_DONO}`);
+    expect(sobra).toEqual([]);
   });
 });
 

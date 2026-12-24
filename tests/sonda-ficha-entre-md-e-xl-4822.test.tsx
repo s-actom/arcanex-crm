@@ -149,6 +149,8 @@ vi.mock("@/hooks/inbox/useConversationsRealtime", () => ({
     realtimeStatus: "ok",
     seguranca: { divergencias: 0 },
   }),
+  // O bloco CONTATOS da busca (#6569): sem busca na tela, não há bloco.
+  useContatosDaBusca: () => ({ data: undefined, isPending: false, hasNextPage: false }),
 }));
 vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: vi.fn() }));
 vi.mock("@/lib/supabase/browser", () => ({
@@ -173,7 +175,11 @@ vi.mock("@/components/inbox/InboxKeyboardShortcuts", () => ({ InboxKeyboardShort
 vi.mock("@/components/inbox/ShortcutsHelpDialog", () => ({ ShortcutsHelpDialog: () => null }));
 vi.mock("@/components/inbox/JanelaFechadaAviso", () => ({ JanelaFechadaAviso: () => null }));
 vi.mock("@/components/inbox/NumeroForaDoAr", () => ({ NumeroForaDoAr: () => null }));
-vi.mock("@/components/inbox/PainelIniciarConversa", () => ({ BotaoIniciarConversa: () => null }));
+vi.mock("@/components/inbox/PainelIniciarConversa", () => ({
+  BotaoIniciarConversa: () => null,
+  NovaConversaNoCelular: () => null,
+  IniciarConversaDialog: () => null,
+}));
 vi.mock("@/components/inbox/TarefasDaDemanda", () => ({ TarefasDaDemanda: () => null }));
 vi.mock("@/components/contacts/RoteirosDoContato", () => ({ RoteirosDoContato: () => null }));
 

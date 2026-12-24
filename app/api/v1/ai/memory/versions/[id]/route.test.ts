@@ -73,12 +73,14 @@ function mockAuthzOk() {
     user,
     org: { orgId: ORG_ID, name: "Org", role: "agent" },
   });
-  vi.mocked(createClient).mockResolvedValue(
-    makeAdminStub(
+  // The route also asks the session for its contact scope (9850): this seller reads everything (option off).
+  vi.mocked(createClient).mockResolvedValue({
+    ...makeAdminStub(
       { id: VERSION_ID, version_number: 2, content: "texto", created_at: "2026-01-01T00:00:00Z" },
       { eqCalls: [] },
-    ) as never,
-  );
+    ),
+    rpc: async () => ({ data: [{ organization_id: ORG_ID, org_wide_read: true }], error: null }),
+  } as never);
   vi.mocked(validateBearerToken).mockResolvedValue(null as never);
 }
 

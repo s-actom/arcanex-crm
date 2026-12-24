@@ -330,7 +330,7 @@ async function turno(
               type: "tool-call",
               toolCallId: randomUUID(),
               toolName: "send_message",
-              input: JSON.stringify({ body: CANDIDATA }),
+              input: JSON.stringify({ ainda_falta_responder: "nao", body: CANDIDATA }),
             },
           ];
     }

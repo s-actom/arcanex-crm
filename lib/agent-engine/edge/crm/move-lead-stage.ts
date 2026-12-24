@@ -17,6 +17,7 @@ import { traduzir } from '@/lib/i18n/dicionario';
 import { preencher } from '@/lib/i18n/idioma-do-aviso';
 import type { Idioma } from '@/lib/i18n/idiomas';
 import { sincronizaEstagioDoAgente } from '@/lib/leads/agent-stage-sync';
+import { textoDoPedidoDeFecho } from '@/lib/leads/fecho-exige-pessoa';
 import { insertInboxItem, type InboxDedupe } from '../../db/repository';
 import type { Queryable } from '../../queue/queue';
 import type { CrmEdgeConfig } from './mcp-client';
@@ -45,6 +46,8 @@ export type MirrorReason =
    * marque como perdido e informe o motivo (o banco recusa motivo que o agente invente).
    */
   | 'perda_sem_motivo'
+  /** The destination closes the deal as won; only a person does that. Always a notice. */
+  | 'ganho_sem_pessoa'
   /**
    * A etapa de destino exige CAMPOS que o negócio não tem (issue #1536).
    *
@@ -246,6 +249,10 @@ export function avisoDoEspelhoRecusado(input: {
     };
   }
 
+  if (motivo === 'ganho_sem_pessoa') {
+    return { ...textoDoPedidoDeFecho('won', etapa, idioma), dedupe: DEDUPE_DO_ESPELHO };
+  }
+
   if (motivo === 'campos_obrigatorios') {
     // ── A ETAPA DE DESTINO EXIGE CAMPOS (issue #1536) ────────────────────────
     // O assistente avançou o funil dele para uma etapa do funil do cliente que
@@ -342,6 +349,8 @@ export async function mirrorLeadStageToCrm(
     reason?: string;
     /** Funis autorizados na versão publicada; ausente só no caminho legado. */
     pipelineIds?: readonly string[];
+    /** Preserva a aprovação humana nas automações disparadas pelo movimento. */
+    operationMode?: 'automatic' | 'assisted';
   },
   deps: Deps = {},
 ): Promise<MirrorResult> {
@@ -355,6 +364,7 @@ export async function mirrorLeadStageToCrm(
       contactId: input.leadId,
       passo: input.toStage,
       ...(input.pipelineIds !== undefined ? { escopoDeFunis: input.pipelineIds } : {}),
+      ...(input.operationMode !== undefined ? { operationMode: input.operationMode } : {}),
     });
 
     if (r.moveu || r.motivo === 'ja_esta_la') return { ok: true };
@@ -379,6 +389,10 @@ export async function mirrorLeadStageToCrm(
       perda_sem_motivo: {
         reason: 'perda_sem_motivo',
         detail: 'a etapa de destino fecha o negócio como perdido, e perder exige um motivo que o assistente não pode escolher',
+      },
+      ganho_sem_pessoa: {
+        reason: 'ganho_sem_pessoa',
+        detail: 'a etapa de destino fecha o negócio como ganho, e só uma pessoa fecha um negócio',
       },
       // O `detalhe` do sync VENCE (linha abaixo) — ele já vem com os rótulos do
       // que falta, tirados da mesma função que monta os 422 das rotas.

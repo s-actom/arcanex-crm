@@ -19,6 +19,11 @@ import { metadataDoModulo } from "@/lib/audit/ator-modulo";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { roleAtLeast } from "@/lib/auth/types";
+import {
+  efeitoDaRecusaDoAtendimentoAutomatizado,
+  preservarRecusaDoAtendimentoAutomatizado,
+  recusouAtendimentoAutomatizado,
+} from "@/lib/lgpd/recusa-registrada";
 import { ehRecusaSemInteresse } from "@/lib/lgpd/sem-interesse";
 import { canonicalPhoneBR, phoneLookupVariants } from "@/lib/channels/phone-variants";
 import { encontrarContatoPorTelefone } from "@/lib/channels/contato-por-telefone";
@@ -29,7 +34,8 @@ import {
   encontrarContatoPorEmail,
   nomeDoIndiceUnico,
 } from "@/lib/contacts/conflito-unico";
-import { camposCpfParaGravar, hashCpf } from "@/lib/contacts/cpf";
+import { camposCpfParaGravar, hashDoDocumento } from "@/lib/contacts/cpf";
+import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 import type { Contact } from "@/lib/types/contacts";
 import {
   abrirConversaDoContatoNovo,
@@ -71,7 +77,7 @@ const SELECT_COLS =
  * A linha como o banco devolve. `cpf_encrypted` é interno a este módulo e só diz
  * se há CPF: `contacts_cpf_consistency` obriga as duas colunas de CPF a serem
  * nulas juntas, e a cifra só se abre em `decrypt_cpf`. Comparar por CPF é do
- * servidor (`idsDeContatosPorCpf`, `erroDeConflitoUnico`).
+ * servidor (`idsDeContatosPorDocumento`, `erroDeConflitoUnico`).
  */
 type LinhaDeContato = Omit<Contact, "cpf_available"> & { cpf_encrypted: unknown };
 
@@ -84,16 +90,17 @@ function fichaDaResposta({ cpf_encrypted, ...ficha }: LinhaDeContato): Contact {
 }
 
 /**
- * As fichas vivas desta organização com o CPF de `digits`. Sem `limit`: o índice
+ * As fichas vivas desta organização com o documento `valor`, pela mesma chave com
+ * que ele é gravado (só letras e algarismos, em maiúsculas). Sem `limit`: o índice
  * único de CPF nasce com `if not exists`, e a ficha repetida num clone sem ele
  * também tem de aparecer na busca.
  */
-async function idsDeContatosPorCpf(ctx: HandlerCtx, digits: string): Promise<string[]> {
+async function idsDeContatosPorDocumento(ctx: HandlerCtx, valor: string): Promise<string[]> {
   const { data, error } = await createAdminClient()
     .from("contacts")
     .select("id")
     .eq("organization_id", ctx.organization_id)
-    .eq("cpf_hash", hashCpf(digits))
+    .eq("cpf_hash", hashDoDocumento(valor))
     .is("is_merged_into", null);
   if (error) {
     throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
@@ -337,8 +344,19 @@ export async function listContactsHandler(
       }
     }
     if (digits.length === 11) {
-      const idsPorCpf = await idsDeContatosPorCpf(ctx, digits);
+      const idsPorCpf = await idsDeContatosPorDocumento(ctx, digits);
       if (idsPorCpf.length > 0) orParts.push(`id.in.(${idsPorCpf.join(",")})`);
+    }
+    // Documento com letras ("Outro país", texto livre): o termo inteiro é a chave.
+    // Só o que tem cara de documento (letra e dois algarismos, sem `,` nem parênteses):
+    // um nome ou uma frase não paga uma consulta a mais.
+    if (/^(?=.*\p{L})(?=.*\p{N}.*\p{N})[^,()]+$/u.test(q.search)) {
+      const idsPorDocumento = await idsDeContatosPorDocumento(ctx, q.search);
+      if (idsPorDocumento.length > 0) orParts.push(`id.in.(${idsPorDocumento.join(",")})`);
+    } else if (/^[\d\s().\/-]+$/.test(q.search) && digits.length >= 2 && digits.length !== 11) {
+      // A digits-only document of any other length: the same normalisation that
+      // stores it, as one more criterion of this query (no extra round trip).
+      orParts.push(`cpf_hash.eq.${hashDoDocumento(q.search)}`);
     }
     if (digits.length === 8) {
       // ─── CEP DIGITADO: 8 dígitos também são endereço (#3494) ─────────────
@@ -615,13 +633,28 @@ async function erroDeConflitoUnico(
     const hash = typeof campos.cpf_hash === "string" ? campos.cpf_hash : null;
     if (hash) {
       const existente = await encontrarContatoPorCpfHash(createAdminClient(), ctx.organization_id, hash);
+      // The service key found it: a caller who cannot read that row gets no id and no name. Read with
+      // the caller's client on purpose (no session-sees gate: it would hide the whole route from the fence).
+      const lido =
+        existente &&
+        (await supabase
+          .from("contacts")
+          .select("id")
+          .eq("organization_id", ctx.organization_id)
+          .eq("id", existente.id)
+          .maybeSingle());
+      if (lido && !lido.data) {
+        return new ApiError(409, "conflict", undefined, ctx.requestId, traduzir("Não é possível usar este documento. Fale com o gestor.", idioma));
+      }
       if (existente) {
+        // O aviso nomeia o documento do país da organização (#5285): "Outro país" não tem CPF.
+        const { documento } = await perfilDaOrganizacao(supabase, ctx.organization_id);
         return new ApiError(
           409,
           "contact_exists",
           { contact_id: existente.id },
           ctx.requestId,
-          traduzir("Já existe um contato com este CPF.", idioma),
+          traduzir(documento.mensagemRepetido ?? "Já existe um contato com este documento.", idioma),
         );
       }
     }
@@ -638,6 +671,10 @@ async function erroDeConflitoUnico(
           ctx.requestId,
           traduzir("Já existe um contato com este e-mail.", idioma),
         );
+      }
+      // Taken in this company by a contact this caller cannot read.
+      if (await encontrarContatoPorEmail(createAdminClient(), ctx.organization_id, email)) {
+        return new ApiError(409, "conflict", undefined, ctx.requestId, traduzir("Não é possível usar este e-mail. Fale com o gestor.", idioma));
       }
     }
   }
@@ -658,6 +695,10 @@ async function erroDeConflitoUnico(
         ctx.requestId,
         traduzir("Já existe um contato com este telefone.", idioma),
       );
+    }
+    // Taken by a contact this caller cannot read: refuse without saying whose it is.
+    if (!existente && /uniq_contacts_org_phone|telefone_de_outra_ficha/.test(erro.message ?? "")) {
+      return new ApiError(409, "conflict", undefined, ctx.requestId, traduzir("Não é possível usar este número. Fale com o gestor.", idioma));
     }
   }
 
@@ -747,7 +788,8 @@ export async function createContactHandler(
     // #2522: os DOIS campos ou NENHUM — o CHECK `contacts_cpf_consistency`
     // recusa a linha inteira se só o hash for gravado. Sem cifra disponível
     // (RPC ausente ou chave não semeada) o contato nasce SEM CPF.
-    Object.assign(insertRow, await camposCpfParaGravar(supabase, input.cpf));
+    const { documento } = await perfilDaOrganizacao(supabase, ctx.organization_id);
+    Object.assign(insertRow, await camposCpfParaGravar(supabase, input.cpf, documento));
   }
 
   const { data: created, error: insErr } = linkedLeadId
@@ -1041,14 +1083,37 @@ export async function patchContactHandler(
         ),
       );
     }
-    patch.consent = { ...anterior, ...input.consent };
+    // A recusa do atendimento automatizado permanece (`lib/lgpd/recusa-registrada.ts`). O pedido que
+    // marca concessão nessa finalidade para quem a recusou é respondido com o motivo, como a recusa
+    // "sem interesse" logo acima, e nada do pedido é gravado. Reenviar a recusa passa.
+    if (
+      "automated_service" in input.consent &&
+      recusouAtendimentoAutomatizado(anterior) &&
+      !recusouAtendimentoAutomatizado(input.consent)
+    ) {
+      throw new ApiError(
+        409,
+        "state_conflict",
+        { campo: "consent.automated_service" },
+        ctx.requestId,
+        traduzir(
+          "Este contato recusou o atendimento por IA. A edição do contato não altera essa recusa.",
+          ctx.idioma ?? "pt-BR",
+        ),
+      );
+    }
+    patch.consent = preservarRecusaDoAtendimentoAutomatizado(anterior, { ...anterior, ...input.consent });
+    // A recusa marcada pela edição do contato tem o efeito da recusa pelo formulário: liga a trava
+    // de atendimento humano e retira a autorização de IA. Sem recusa no que vai ser gravado, nada entra.
+    Object.assign(patch, efeitoDaRecusaDoAtendimentoAutomatizado(patch.consent));
   }
   if (input.cpf !== undefined) {
     // Mesma regra do create (#2522): os DOIS campos ou NENHUM. Quando a cifra
     // falha aqui, o par ANTIGO permanece intacto (hash e texto continuam do
     // mesmo CPF) — apagar só um dos dois seria a corrupção silenciosa que o
     // CHECK existe para impedir.
-    Object.assign(patch, await camposCpfParaGravar(supabase, input.cpf));
+    const { documento } = await perfilDaOrganizacao(supabase, ctx.organization_id);
+    Object.assign(patch, await camposCpfParaGravar(supabase, input.cpf, documento));
   }
 
   if (Object.keys(patch).length === 0) {
@@ -1455,10 +1520,13 @@ export async function deleteContactHandler(
   );
   let apagou = false;
   try {
-    const { data, error: rpcErr } = await supabase.rpc("fn_apagar_contato_com_historico", {
+    const chamada = supabase.rpc("fn_apagar_contato_com_historico", {
       p_contact_id: contactId,
       p_organization_id: ctx.organization_id,
     });
+    // The database writes the audit entry of a person's deletion; this ties it to the request.
+    chamada.setHeader?.("x-request-id", ctx.requestId);
+    const { data, error: rpcErr } = await chamada;
     throwOnDbError(rpcErr, ctx.requestId, ctx.idioma);
     apagou = data === true;
   } catch (err) {
@@ -1505,15 +1573,17 @@ export async function deleteContactHandler(
       if (error) console.error("[contacts.delete] emit_event failed", error.message);
     });
 
-  await audit({
-    action: "contact.deleted",
-    actorUserId: a.actorUserId,
-    organizationId: ctx.organization_id,
-    resourceType: "contact",
-    resourceId: contactId,
-    requestId: ctx.requestId,
-    metadata: a.metadataActor,
-  });
+  // A signed-in person: the entry was written inside the deletion itself.
+  if (!a.actorUserId) {
+    await audit({
+      action: "contact.deleted",
+      organizationId: ctx.organization_id,
+      resourceType: "contact",
+      resourceId: contactId,
+      requestId: ctx.requestId,
+      metadata: a.metadataActor,
+    });
+  }
 
   return { id: contactId };
 }

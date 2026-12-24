@@ -18,6 +18,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
+vi.mock("@/lib/contacts/session-sees", () => import("./helpers/opcao-desligada"));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
@@ -50,11 +51,14 @@ function semear() {
 
 /** `a.is.null,a.eq.x` → OR dos termos — o subconjunto do PostgREST que a rota usa. */
 function casaOr(linha: Linha, filtro: string): boolean {
-  return filtro.split(",").some((termo) => {
+  return filtro.split(/,(?![^(]*\))/).some((termo) => {
     const [coluna, op, ...resto] = termo.split(".");
     const valor = resto.join(".");
+    const fora = op === "not" ? /^in\.\((.*)\)$/.exec(valor) : null;
+    if (fora) return linha[coluna!] !== null && !fora[1]!.split(",").includes(linha[coluna!]!);
     if (op === "is" && valor === "null") return linha[coluna!] === null;
     if (op === "eq") return linha[coluna!] === valor;
+    if (op === "neq") return linha[coluna!] !== valor;
     throw new Error(`termo não suportado pelo dublê: ${termo}`);
   });
 }

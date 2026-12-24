@@ -178,6 +178,7 @@ function clienteFalso(estado: Estado) {
 /** Mutável por teste, lido de dentro do mock (hoisted: nasce antes dos imports). */
 const auth = vi.hoisted(() => ({ negar: false }));
 
+vi.mock("@/lib/contacts/session-sees", () => import("../../../../../tests/unit/helpers/opcao-desligada"));
 vi.mock("@/lib/auth/require-role", () => ({
   requireRole: vi.fn(() =>
     auth.negar
@@ -494,6 +495,24 @@ describe("POST /api/v1/conversations/bulk", () => {
     expect(corpo.data.feitos).toBe(1);
     expect(estado.conversas.find((c) => c.id === CONV_A)?.unread_count_for_assignee).toBe(0);
     expect(estado.conversas.find((c) => c.id === CONV_B)?.unread_count_for_assignee).toBe(2);
+  });
+
+  it("mark-unread volta a conversa lida para não lida, só na organização da sessão", async () => {
+    for (const c of estado.conversas) c.unread_count_for_assignee = 0;
+
+    const res = await POST(req({ action: "mark-unread", ids: [CONV_A, CONV_B] }));
+
+    const corpo = await corpoDe(res);
+    expect(corpo.data.feitos).toBe(1);
+    expect(estado.conversas.find((c) => c.id === CONV_A)?.unread_count_for_assignee).toBe(1);
+    expect(estado.conversas.find((c) => c.id === CONV_B)?.unread_count_for_assignee).toBe(0);
+  });
+
+  it("mark-unread não troca uma contagem real por 1", async () => {
+    const res = await POST(req({ action: "mark-unread", ids: [CONV_A] }));
+
+    expect((await corpoDe(res)).data.feitos).toBe(1);
+    expect(estado.conversas.find((c) => c.id === CONV_A)?.unread_count_for_assignee).toBe(2);
   });
 
   it("pause-ai audita conversation.ai_paused por conversa", async () => {

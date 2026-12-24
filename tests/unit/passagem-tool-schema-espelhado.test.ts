@@ -24,11 +24,12 @@
  * campo sem descrição é um campo que ele preenche por adivinhação — e o que ele
  * escrever aqui é literalmente tudo que a pessoa que assumir a conversa vai ver.
  */
+import { asSchema } from "ai";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { AGENT_TOOL_DEFS } from "@/lib/agent-engine/agent/inbound-turn";
-import { requestHumanHandoffInputSchema } from "@/lib/agent-engine/agent/human-handoff";
+import { pedidoDePassagemUtil, requestHumanHandoffInputSchema } from "@/lib/agent-engine/agent/human-handoff";
 
 /** As chaves de um `ZodObject`, seja ele `.strictObject` ou `.passthrough()`. */
 function chaves(schema: z.ZodType): string[] {
@@ -46,7 +47,7 @@ describe("os dois lados do schema da tool de passagem", () => {
 
   it("a sonda não é vazia: o conjunto tem o motivo e os campos que a pessoa vai ler", () => {
     // GUARDA DE VACUIDADE. Sem ela, dois schemas VAZIOS passariam no caso acima.
-    expect(chaves(LARGO)).toEqual(["cliente_quer", "motivo_codigo", "o_que_tentei", "por_que", "reason"]);
+    expect(chaves(LARGO)).toEqual(["aviso_ao_cliente", "cliente_quer", "motivo_codigo", "o_que_tentei", "por_que", "reason"]);
   });
 
   it("todo campo do lado que o modelo lê tem `.describe()`", () => {
@@ -67,6 +68,21 @@ describe("os dois lados do schema da tool de passagem", () => {
   it("a whitelist continua ESTRITA: campo forjado é recusado, não removido em silêncio", () => {
     const r = requestHumanHandoffInputSchema.safeParse({ por_que: "não consigo", inventado: 1 });
     expect(r.success, "strip silencioso esconde do modelo que ele escreveu errado").toBe(false);
+  });
+
+  // A call always hands over: neither side may refuse it for the shape of a field.
+  it.each([
+    ["a field of the wrong type", { por_que: "x", aviso_ao_cliente: 7 }, { por_que: "x" }],
+    ["a field nobody knows", { por_que: "x", contact_id: "y" }, { por_que: "x" }],
+    ["a reason nobody knows, and a list that is not one", { motivo_codigo: "inventado", o_que_tentei: "x", cliente_quer: "y" }, { cliente_quer: "y" }],
+    ["nothing", {}, {}],
+  ])("%s does not cost the call, and what can be read stays", async (_caso, escrito, lido) => {
+    const recebido = await asSchema(LARGO as never).validate!(escrito);
+    expect(recebido.success).toBe(true);
+    expect(pedidoDePassagemUtil((recebido as { value: unknown }).value)).toEqual(lido);
+  });
+  it.each([null, "x", 7, JSON.parse('{"__proto__":{"por_que":"x"}}')])("what is not a request reads as an empty one: %j", (escrito) => {
+    expect(pedidoDePassagemUtil(escrito)).toEqual({});
   });
 
   it("o payload que o modelo mais escreve passa inteiro", () => {

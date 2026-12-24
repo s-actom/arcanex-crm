@@ -37,7 +37,7 @@ import { describe, expect, it } from "vitest";
  * intermediária MAIS LARGA que a final (`conversations_select` na 0030,
  * `cae_select` na 0031). Policies permissivas somam com OR: nesse intervalo um
  * `viewer` gravava, apagava e inseria em `crm_leads` (medido em pg: 0 hoje, 1 com
- * o bloco antigo), e cada passada extra de `reaplicar_baseline` reabria a janela.
+ * o bloco antigo), e cada passada extra do arquivo, no kit de então, reabria a janela.
  * A chave é nome + tabela. Redefinição intermediária idêntica à final é permitida:
  * reinstala o mesmo texto (há 6 assim, de `attendant_availability` e `voice_calls`).
  *
@@ -456,38 +456,13 @@ function concessoesTransitorias(sql: string): ConcessaoTransitoria[] {
  * fica vermelha.
  */
 const CONCESSOES_ACEITAS = new Map<string, string>([
-  [
-    "ai_budgets :: anon",
-    "O snapshot concede ALL e o bloco da 0160 + a companheira revogam I/U/D/T (só o serviço escreve " +
-      "orçamento; o T saiu na #2258 — não passa pela RLS e nenhum consumidor o usa). Estreitar mais mudaria o " +
-      "ACL FINAL: a chave anon fica com SELECT/REFERENCES/TRIGGER, e o SELECT é lido pelo PostgREST; a " +
-      "revogação acompanha o grant desde a #2255.",
-  ],
-  [
-    "api_audit_log :: anon",
-    "O snapshot concede SELECT/INSERT/REFERENCES/TRIGGER/TRUNCATE e a 0258 revoga U/D/T. O bloco fica no fim " +
-      "por ser a fonte do contrato (extraído por rótulo pelo invariante); a companheira ao lado do grant tira " +
-      "o TRUNCATE desde já — o único desses que a RLS não alcança (issue #2255).",
-  ],
+  // The four `:: anon` entries left with their grants: the dump no longer hands `anon` any table privilege, because
+  // every re-apply held it open for most of the file (measured by tests/invariants/reaplicar-nao-reabre).
   [
     "api_audit_log :: service_role",
     "O snapshot concede TRUNCATE a service_role e a 0258 revoga U/D/T; a companheira cobre service_role desde " +
       "a #2258 — era a única janela de 20 mil linhas que a cerca não via. O bloco continua a fonte do " +
       "contrato.",
-  ],
-  [
-    "lgpd_requests :: anon",
-    "O snapshot concede ALL e a 0672 revoga I/U/D/T de anon e authenticated: a escrita do pedido de dados é " +
-      "do servidor (webhook, workers e aprovação, todos com a chave de serviço). A revogação mora colada no " +
-      "grant desde a mesma migration; estreitar o grant mudaria o ACL FINAL (SELECT/REFERENCES/TRIGGER ficam).",
-  ],
-  [
-    "idempotency_keys :: anon",
-    "O snapshot concede ALL e o hardening revoga TRUNCATE (que a RLS não alcança). Estreitar a concessão " +
-      "mudaria o ACL FINAL " +
-      "(REFERENCES/TRIGGER nas duas majors, MAINTAIN no pg17), e o invariante " +
-      "organizacoes-recibo-confiavel prova o contrato final com TRUNCATE negado. A revogação passou a " +
-      "acompanhar a concessão (issue #2251): a forma fica, com esta justificativa, e a janela some.",
   ],
 ]);
 
@@ -877,5 +852,60 @@ describe("baseline.sql não reconstrói o que ele mesmo derruba ou substitui", (
     const linhas = SQL.split("\n");
     const janela = linhas.slice(Math.max(0, par!.linhaDaCriacao - 8), par!.linhaDaCriacao).join("\n");
     expect(janela).toMatch(/if not exists \(\s*select 1 from pg_constraint\s+where conname = 'ai_models_unique'/);
+  });
+
+  /**
+   * A CATRACA NOMINAL DO #881 — e a guarda do outro lado da mesma moeda.
+   *
+   * Os dois índices únicos do acervo POR AGENTE (`ai_kbv_one_active_per_agent`,
+   * `ai_knowledge_sources_unique_per_agent`) nasceram no corpo do dump e eram
+   * derrubados pelo apêndice da 0181. Saíram do corpo no #997 (`f0ccfe8d0`),
+   * quando o modelo passou a contar versão POR MATERIAL: num agente com dois
+   * materiais do mesmo tipo, cada um com a sua versão 1, o `CREATE UNIQUE INDEX`
+   * do dump falha — medido em pg17 com esta fixture, `could not create unique
+   * index`.
+   *
+   * A regra de classe acima já pega a volta deles, mas ela lê uma LISTA de formas
+   * e o cabeçalho declara que `execute format(…)` montado por concatenação fica
+   * fora. Este caso não depende de forma nenhuma: pergunta pelo NOME, e por isso
+   * continua de pé mesmo que o dump seja regerado com outra grafia.
+   *
+   * O outro lado: o `drop index if exists` do apêndice NÃO é sobra. Recriados os
+   * dois índices à mão — o estado de um clone anterior à 0181 — e reaplicado o
+   * baseline inteiro em pg17, eles somem: 2 antes, 0 depois. Quem apagasse o drop
+   * como "órfão" deixaria esse clone com o índice do modelo antigo, e o segundo
+   * material do mesmo tipo colidiria. Nenhuma regra deste arquivo sente falta de
+   * um drop sem `create` anterior — esta sente.
+   */
+  it("os dois índices do #881 não voltam ao dump, e os drops que os removem seguem no apêndice", () => {
+    const NOMES_DA_0181 = ["ai_kbv_one_active_per_agent", "ai_knowledge_sources_unique_per_agent"];
+
+    const criacoes = NOMES_DA_0181.flatMap((nome) =>
+      [...SQL.matchAll(new RegExp(`create\\s+(?:unique\\s+)?index[^;]*\\b${nome}\\b`, "gi"))].map(
+        (m) => `${nome}: criado na linha ${linhaDe(SQL, m.index!)}`,
+      ),
+    );
+    expect(
+      criacoes,
+      "Índice do modelo antigo de acervo voltou ao baseline. Ele é derrubado pelo apêndice da 0181 e, " +
+        "num clone com dois materiais do mesmo tipo, o CREATE UNIQUE INDEX falha no meio do update.\n",
+    ).toEqual([]);
+
+    const drops = Object.fromEntries(
+      NOMES_DA_0181.map((nome) => [
+        nome,
+        [...SQL.matchAll(new RegExp(`drop\\s+index\\s+if\\s+exists\\s+(?:public\\.)?"?${nome}"?\\s*;`, "gi"))].map(
+          (m) => linhaDe(SQL, m.index!),
+        ),
+      ]),
+    );
+    expect(
+      drops,
+      "O `drop index if exists` do apêndice é carga útil, não sobra: é ele que limpa o índice do modelo " +
+        "antigo num clone anterior à 0181 (medido em pg17: 2 índices antes do update, 0 depois).\n",
+    ).toEqual({
+      ai_kbv_one_active_per_agent: [expect.any(Number)],
+      ai_knowledge_sources_unique_per_agent: [expect.any(Number)],
+    });
   });
 });

@@ -267,6 +267,8 @@ function dbDeTelefone(
     linhasAtualizadas?: number;
     erroNoUpdate?: { code?: string; message: string };
     settings?: unknown;
+    pais?: string;
+    erroNaEmpresa?: { message: string };
     leads?: Linha[];
   } = {},
 ) {
@@ -313,7 +315,10 @@ function dbDeTelefone(
         return {
           select: () => ({
             eq: () => ({
-              maybeSingle: async () => ({ data: { settings: opcao.settings ?? null }, error: null }),
+              maybeSingle: async () =>
+                opcao.erroNaEmpresa
+                  ? { data: null, error: opcao.erroNaEmpresa }
+                  : { data: { settings: opcao.settings ?? null, country: opcao.pais ?? null }, error: null },
             }),
           }),
         };
@@ -455,7 +460,7 @@ describe("#2593: o telefone informado pelo cliente", () => {
     expect(inseridas, "o dado ouvido segue PROPOSTO — é a regra da spec 17 §4b").toHaveLength(1);
     expect(inseridas[0]).toMatchObject({
       campo: "phone_number",
-      valor_proposto: "+11999998888",
+      valor_proposto: "+5511999998888",
       organization_id: ORG,
       contact_id: CONTATO,
     });
@@ -556,9 +561,8 @@ describe("#2593: o telefone informado pelo cliente", () => {
     expect(curto.atualizacoes, "valor inválido não pode encostar em contacts").toHaveLength(0);
     expect(curto.inseridas).toHaveLength(0);
 
-    // 8 dígitos passam na régua LARGA da proposta (`valorAceitavel`), mas sem
-    // DDI não viram E.164 — a regra da casa só dá `+55` para 10/11 dígitos.
-    // Este é o caso em que a validação de E.164 é quem segura a escrita.
+    // Eight digits pass the wide rule (`valorAceitavel`) and fit no number of the country:
+    // neither written nor proposed, because approving would write it as it is.
     const semDdi = dbDeTelefone({ ...FICHA_VAZIA }, { settings: OPCAO_LIGADA });
     const r2 = await proporDadoDoContato(semDdi.db, {
       organizationId: ORG,
@@ -566,9 +570,50 @@ describe("#2593: o telefone informado pelo cliente", () => {
       campo: "phone_number",
       valor: "12345678",
     });
-    expect(r2.criada, JSON.stringify(r2)).toBe(true);
+    expect(r2).toEqual({ criada: false, motivo: "valor_invalido" });
     expect(semDdi.atualizacoes, "sem DDI não há gravação automática").toHaveLength(0);
-    expect(semDdi.inseridas).toHaveLength(1);
+    expect(semDdi.inseridas).toHaveLength(0);
+  });
+
+  it.each([
+    ["PT", "912 345 678", "+351912345678"],
+    ["PT", "00351 912 345 678", "+351912345678"],
+    ["BR", "(11) 99999-8888", "+5511999998888"],
+    ["BR", "(11) 3333-4444", "+551133334444"],
+    ["BR", "34 612 345 678", null],
+    ["BR", "1 415 555 2671", null],
+    ["BR", "+34 612 345 678", "+34612345678"],
+    ["FR", "+33 6 12 34 56 78", "+33612345678"],
+    ["FR", "06 12 34 56 78", null],
+    ["US", "(415) 555-2671", null],
+  ])("the country of the company completes the number: %s, %s", async (pais, valor, esperado) => {
+    const pedido = { organizationId: ORG, contactId: CONTATO, campo: "phone_number" as const, valor };
+    const proposta = dbDeTelefone({ ...FICHA_VAZIA }, { pais });
+    const gravado = dbDeTelefone({ ...FICHA_VAZIA }, { pais, settings: OPCAO_LIGADA });
+
+    const r1 = await proporDadoDoContato(proposta.db, pedido);
+    const r2 = await proporDadoDoContato(gravado.db, pedido);
+
+    expect(proposta.inseridas.map((l) => l.valor_proposto)).toEqual(esperado ? [esperado] : []);
+    expect(gravado.atualizacoes.map((a) => a.patch.phone_number)).toEqual(esperado ? [esperado] : []);
+    expect(gravado.inseridas).toHaveLength(0);
+    if (!esperado) for (const r of [r1, r2]) expect(r).toEqual({ criada: false, motivo: "valor_invalido" });
+  });
+
+  it("the country cannot be read: nothing is guessed", async () => {
+    const { db, inseridas, atualizacoes } = dbDeTelefone({ ...FICHA_VAZIA }, { erroNaEmpresa: { message: "timeout" } });
+    const r = await proporDadoDoContato(db, { organizationId: ORG, contactId: CONTATO, campo: "phone_number", valor: "912 345 678" });
+    expect(r).toMatchObject({ criada: false, motivo: "erro" });
+    expect([...inseridas, ...atualizacoes]).toHaveLength(0);
+  });
+
+  it("the number the contact already has, said without the code or the ninth digit, is not a proposal", async () => {
+    const { db, inseridas } = dbDeTelefone({ ...FICHA_VAZIA, phone_number: "+5511999998888" });
+    for (const valor of ["(11) 99999-8888", "(11) 9999-8888", "+55 11 99999-8888"]) {
+      const r = await proporDadoDoContato(db, { organizationId: ORG, contactId: CONTATO, campo: "phone_number", valor });
+      expect(r, valor).toEqual({ criada: false, motivo: "valor_igual_ao_atual" });
+    }
+    expect(inseridas).toHaveLength(0);
   });
 
   it("caso 3 — ficha JÁ COM telefone: o número existente não é sobrescrito", async () => {

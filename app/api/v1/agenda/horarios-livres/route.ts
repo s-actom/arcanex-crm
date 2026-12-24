@@ -131,6 +131,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       tipo_desativado: { codigo: "validation_failed", http: 422 },
       tipo_de_sistema_externo: { codigo: "agenda_tipo_de_sistema_externo", http: 422 },
       amigo_context_required: { codigo: "agenda_amigo_context_required", http: 422 },
+      feegow_context_required: { codigo: "agenda_feegow_context_required", http: 422 },
       sem_responsavel: { codigo: "validation_failed", http: 422 },
       jornada_mal_configurada: { codigo: "validation_failed", http: 422 },
       erro_interno: { codigo: "internal_error", http: 500 },
@@ -154,7 +155,8 @@ export async function GET(req: NextRequest): Promise<Response> {
       fuso_suposto: consulta.fusoSuposto,
       // Fechado na ação, aberto na informação: o horário fica bloqueado, e a
       // tela pode dizer desde quando a agenda conectada parou de atualizar.
-      fontes_defasadas: consulta.fontesDefasadas,
+      // Without the connection id: a colleague's calendar is named by provider and date only when the database allows.
+      fontes_defasadas: consulta.fontesDefasadas.map(({ conexaoId: _conexaoId, ...fonte }) => fonte),
       google_cobertura_parcial: consulta.googleCoberturaParcial,
       // Diferente de `fontes_defasadas`: lá a conexão já trouxe eventos e parou
       // de atualizar; aqui ela nunca trouxe nada, e a grade pode estar mentindo

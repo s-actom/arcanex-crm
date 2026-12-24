@@ -186,7 +186,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       // etapa de perda não é uma perda nova.
       const { data: etapaDeDestino, error: etapaErr } = await supabase
         .from("crm_stages")
-        .select("id, name, pipeline_id, is_lost, is_won")
+        .select("id, name, pipeline_id, is_lost, is_won, keeps_won")
         .eq("id", input.params.stage_id)
         .eq("organization_id", organizationId)
         .maybeSingle();

@@ -312,15 +312,31 @@ describe("#4371 — o card só troca de dono pela transferência", () => {
             where schemaname = 'public' and tablename = 'crm_leads' order by cmd, policyname;`),
     ).toBe(
       [
+        "ALL:mfa_session_proven", // restrictive session lock (9801), grants nothing
+        "DELETE:contacto_escondido_delete", // 9847: restrictive, grants nothing
         "DELETE:crm_leads_delete",
+        // 9802: restrictive write floor, it only narrows.
+        "DELETE:papel_minimo_delete",
         "DELETE:support_write_delete",
+        "INSERT:contacto_escondido_insert", // 9847: restrictive, grants nothing
         "INSERT:crm_leads_insert",
+        // 9802: restrictive write floor, it only narrows.
+        "INSERT:papel_minimo_insert",
         "INSERT:support_write_insert",
+        "SELECT:contacto_escondido_select", // 9847: restrictive, grants nothing
         "SELECT:crm_leads_select",
+        "UPDATE:contacto_escondido_update", // 9847: restrictive, grants nothing
         "UPDATE:crm_leads_update",
+        // 9802: restrictive write floor, it only narrows.
+        "UPDATE:papel_minimo_update",
         "UPDATE:support_write_update",
       ].join("\n"),
     );
+
+    expect(
+      sql(`select distinct permissive from pg_policies
+            where schemaname = 'public' and tablename = 'crm_leads' and policyname like 'contacto\\_escondido\\_%';`),
+    ).toBe("RESTRICTIVE");
 
     // E nenhuma delas libera por `true`: a escrita continua passando por
     // organização + papel + visibilidade do negócio (ou pelo apoio somente

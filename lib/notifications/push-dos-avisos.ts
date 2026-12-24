@@ -45,6 +45,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { PAPEL_MINIMO_DA_CENTRAL, REFERENCIAS_DE_AVISO } from "@/lib/ai/inbox-destino";
 import type { VisibilityMode } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { esconderContatosDeOutrosVendedoresLigado } from "@/lib/schemas/settings";
 import { normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 
 import {
@@ -73,7 +74,7 @@ const CENTRAL = "/app/ai/inbox";
 export async function organizacaoDoPush(
   admin: SupabaseClient,
   orgId: string,
-): Promise<{ idioma: Idioma; fuso: string | null; visibilidade: VisibilityMode }> {
+): Promise<{ idioma: Idioma; fuso: string | null; visibilidade: VisibilityMode; escondeContatos: boolean }> {
   const { data } = await admin
     .from("organizations")
     .select("locale, timezone, settings")
@@ -84,6 +85,9 @@ export async function organizacaoDoPush(
     idioma: normalizarIdioma(org?.locale ?? null),
     fuso: org?.timezone ?? null,
     visibilidade: modoDeVisibilidade(org?.settings ?? null),
+    escondeContatos:
+      modoDeVisibilidade(org?.settings ?? null) === "own" &&
+      esconderContatosDeOutrosVendedoresLigado(org?.settings ?? null),
   };
 }
 
@@ -214,7 +218,7 @@ async function responsaveisDaPassagem(admin: SupabaseClient, orgId: string, item
 async function montarPush(admin: SupabaseClient, orgId: string, item: Aviso): Promise<Montagem | null> {
   const som = somDoAviso(item);
   if (som === null) return null;
-  const { idioma, fuso, visibilidade } = await organizacaoDoPush(admin, orgId);
+  const { idioma, fuso, visibilidade, escondeContatos } = await organizacaoDoPush(admin, orgId);
   const tag = `aviso:${item.id}`;
 
   // Sem saldo no provedor: o título já nasceu no idioma da organização
@@ -246,9 +250,12 @@ async function montarPush(admin: SupabaseClient, orgId: string, item: Aviso): Pr
   // que não existe.
   if (item.kind === "proposta_pronta_para_revisao") {
     const body = traduzir("A IA preparou uma proposta. Confira antes de enviar.", idioma);
+    // The push goes to the whole team. With other sellers' contacts hidden, the title (it names
+    // the customer) stays on the Central, which only shows it to whoever sees the proposal.
+    const title = escondeContatos ? traduzir("Proposta pronta para revisar", idioma) : truncar(item.title);
     return {
       payload: {
-        title: truncar(item.title),
+        title,
         body,
         corpoSemPrevia: body,
         tag,

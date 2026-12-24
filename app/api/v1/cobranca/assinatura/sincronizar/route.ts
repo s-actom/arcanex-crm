@@ -5,6 +5,7 @@
  * hora. Uma releitura a cada 30 s por empresa — o mesmo custo que o coalescer
  * dá a um sinal forjado.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
@@ -25,7 +26,7 @@ export async function POST() {
   const authz = await requireRole("admin", { requestId, resource: "cobranca_assinaturas", permiteOrgSuspensa: true });
   if (!authz.ok) return authz.response;
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "cobranca"))) return fail("not_found", "Not found", 404, { requestId });
+  if (!(await moduloLigado(admin, "cobranca"))) return await recusaDeModulo(requestId, fail("not_found", "Not found", 404, { requestId }));
   const orgId = authz.org.orgId;
 
   const taxa = await checkRateLimit(`cobranca-sincronizar:${orgId}`, 1, 30);

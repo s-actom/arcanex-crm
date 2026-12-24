@@ -39,6 +39,7 @@ import {
   lerFunil,
   corpo as corpoDoFunil,
 } from "@/lib/leads/stage-operations";
+import { anexaFluxos, carregaFluxosPorEtapa } from "@/lib/followup/fluxos-da-etapa";
 import {
   criarEntradaAutomatica,
   definirEntradaAtiva,
@@ -60,6 +61,7 @@ import {
   execucoesDasRegras,
   listarRegrasAutomaticas,
 } from "@/lib/operacao/regras-automaticas";
+import { falhaInterna } from "../falha-interna";
 import type { McpContext, McpToolDefinition } from "../types";
 
 /** O contexto MCP traduzido para o que as operações pedem. */
@@ -78,18 +80,22 @@ function deps(ctx: McpContext): DepsDaOperacao {
 
 const listStagesShape = {
   pipeline_id: z.string().uuid(),
+  // Desligado por padrão: a ferramenta também é do agente que conversa com o
+  // cliente, que não precisa das leituras a mais nem dos nomes dos fluxos.
+  incluir_fluxos: z.boolean().default(false),
 };
 
 export const crmListStages: McpToolDefinition<typeof listStagesShape> = {
   name: "crm_list_stages",
   description:
-    "Lista as etapas ativas de um pipeline, na ordem do quadro, com id, name, slug, position, " +
-    "is_won/is_lost, win_probability (probabilidade de ganho 0-100 ou null quando a etapa nao foi " +
-    "calibrada), expected_duration_hours (janela de esfriando em HORAS, ou null quando a etapa " +
-    "usa o padrao de 24 h), description (o criterio da etapa: quando um card entra nela, ou null), agent_stage_hint (a que passo do funil do agente a etapa corresponde: " +
-    "new|contacted|qualifying|qualified|negotiating|won|lost, ou null quando nao ha equivalente) e a " +
-    "autoria da última mudança de configuração (last_change_actor_kind: user|ai|system). " +
-    "Use antes de mover um lead ou de criar etapa nova, para não duplicar coluna existente.",
+    "Lista as etapas ativas de um pipeline, na ordem do quadro: id, name, slug, position, " +
+    "is_won/is_lost, win_probability (0-100 ou null se nao calibrada), " +
+    "expected_duration_hours (esfriando em HORAS, ou null para 24 h), " +
+    "description (o criterio da etapa: quando um card entra nela, ou null), " +
+    "agent_stage_hint (passo do funil do agente: new|contacted|qualifying|qualified|negotiating|won|lost, ou null), " +
+    "fluxos (só com incluir_fluxos=true; fluxos de follow-up que entrar na etapa arma: " +
+    "[{id, name, sem_agente}]; ausente se a leitura falhou) e last_change_actor_kind (user|ai|system). " +
+    "Use antes de mover um lead ou criar etapa nova, para não duplicar coluna existente.",
   inputSchema: listStagesShape,
   category: "read",
   requiresRole: "agent",
@@ -99,13 +105,26 @@ export const crmListStages: McpToolDefinition<typeof listStagesShape> = {
     if (!etapas) {
       throw new ApiError(404, "not_found", undefined, ctx.requestId, "Funil não encontrado.");
     }
-    return corpoDoFunil(etapas);
+    const corpo = corpoDoFunil(etapas);
+    if (input.incluir_fluxos !== true) return corpo;
+    // #6436 — a mesma leitura do REST (`route.ts`): se falhar, o campo fica
+    // AUSENTE em vez de lista vazia, para distinguir "nenhum fluxo" de "não
+    // carregou", sem derrubar a listagem que já foi lida.
+    let fluxos: Awaited<ReturnType<typeof carregaFluxosPorEtapa>> | null = null;
+    try {
+      fluxos = await carregaFluxosPorEtapa(ctx.supabase, ctx.organizationId);
+    } catch {
+      fluxos = null;
+    }
+    return { ...corpo, etapas: anexaFluxos(corpo.etapas, fluxos) };
   },
 };
 
 const createStageShape = {
   pipeline_id: z.string().uuid(),
   name: z.string().min(1).max(80),
+  /** Post-sale column: a deal already won stays won when it enters. */
+  keeps_won: z.boolean().optional(),
 };
 
 export const crmCreateStage: McpToolDefinition<typeof createStageShape> = {
@@ -113,7 +132,8 @@ export const crmCreateStage: McpToolDefinition<typeof createStageShape> = {
   description:
     "Cria uma etapa no FIM do pipeline informado. O slug e a position são calculados no servidor. " +
     "Recusa nome que o usuário leria como duplicado (ignora acento e caixa). Não cria etapa de ganho/perda — " +
-    "para isso use crm_update_stage depois.",
+    "para isso use crm_update_stage depois. keeps_won=true marca uma etapa de pos-venda: negocio ja ganho " +
+    "continua ganho ao entrar nela.",
   inputSchema: createStageShape,
   category: "write",
   requiresRole: "manager",
@@ -122,6 +142,7 @@ export const crmCreateStage: McpToolDefinition<typeof createStageShape> = {
     const { stageId, funil } = await criarEtapa(deps(ctx), {
       pipelineId: input.pipeline_id,
       nome: input.name,
+      ...(input.keeps_won !== undefined ? { keeps_won: input.keeps_won } : {}),
     });
     return { stage_id: stageId, ...funil };
   },
@@ -133,6 +154,8 @@ const updateStageShape = {
   name: z.string().min(1).max(80).optional(),
   is_won: z.boolean().optional(),
   is_lost: z.boolean().optional(),
+  /** Post-sale mark: a deal already won stays won here. Not allowed on the won or lost stage. */
+  keeps_won: z.boolean().optional(),
   /** Id da etapa VIZINHA DA ESQUERDA; `null` = primeira coluna. Não é posição numérica. */
   after_stage_id: z.string().uuid().nullable().optional(),
   /**
@@ -163,6 +186,7 @@ export const crmUpdateStage: McpToolDefinition<typeof updateStageShape> = {
     "previsão de probabilidade), ajusta o esfriando (expected_duration_hours, HORAS 1-8760; null " +
     "volta a 24 h), escreve o critério da etapa (description: quando o card entra nela, até 500 " +
     "caracteres; null limpa) ou muda o papel de desfecho (is_won/is_lost). " +
+    "keeps_won=true marca etapa de pos-venda (negocio ja ganho continua ganho; so em etapa que nao e de ganho nem de perda). " +
     "after_stage_id é a etapa VIZINHA DA ESQUERDA (null = primeira coluna), não a posição. " +
     "Mover ganho/perda de etapa é permitido; REMOVÊ-LA sem substituta não — o pipeline ficaria " +
     "sem onde fechar.",
@@ -175,6 +199,7 @@ export const crmUpdateStage: McpToolDefinition<typeof updateStageShape> = {
     if (input.name !== undefined) pedido.name = input.name;
     if (input.is_won !== undefined) pedido.is_won = input.is_won;
     if (input.is_lost !== undefined) pedido.is_lost = input.is_lost;
+    if (input.keeps_won !== undefined) pedido.keeps_won = input.keeps_won;
     if (input.after_stage_id !== undefined) pedido.depois_de = input.after_stage_id;
     if (input.win_probability !== undefined) pedido.win_probability = input.win_probability;
     if (input.expected_duration_hours !== undefined) {
@@ -606,7 +631,11 @@ export const crmGetChannelStatus: McpToolDefinition<typeof channelStatusShape> =
       () => base().is(ARCHIVED_AT, null).order("created_at", { ascending: true }),
       () => base().order("created_at", { ascending: true }),
     );
-    if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Não foi possível ler o estado dos canais.");
+    if (error) {
+      // A frase de quem chama é a de baixo; aqui só o registro do detalhe, com o `request_id`.
+      falhaInterna(ctx, "crm_get_channel_status", error);
+      throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Não foi possível ler o estado dos canais.");
+    }
 
     return {
       canais: (data ?? []).map((c: Record<string, unknown>) => ({

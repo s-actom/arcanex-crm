@@ -23,6 +23,9 @@ import { GET as metricsDaSatisfacao } from "@/app/api/v1/metrics/satisfacao/rout
 vi.mock("@/app/api/v1/messages/_handler", () => ({ sendMessageHandler: vi.fn() }));
 // A janela de envio do número (`channel_knobs`) é DUBLÊ: a régua real lê o
 // relógio e o fuso, e um teste que depende da hora real reprova de madrugada.
+// The daily cap has its own tests (tests/unit/teto-diario-agendada-e-pesquisa.test.ts).
+vi.mock("@/lib/automation/throttle", () => ({ checkDailyLimit: async () => ({ allowed: true }) }));
+vi.mock("@/lib/agent-engine/pacing/ledger-supabase", () => ({ registrarEnvioNoLedger: async () => {} }));
 vi.mock("@/lib/automation/janela-do-canal", () => ({ adiarAteAJanelaAbrir: vi.fn() }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
@@ -136,6 +139,25 @@ describe("#4023 — a pergunta sai UMA vez, e só com a opção ligada", () => {
 
     expect(desfecho).toEqual({ pedida: false, motivo: "ja_pedida" });
     expect(sendMessageHandler).not.toHaveBeenCalled();
+  });
+
+  it("sends a new survey after an unanswered request expires without a metrics visit", async () => {
+    const input = { organizationId: ORG, conversationId: CONVERSA, contactId: CONTATO };
+    const banco = bancoFake({ settings: LIGADA });
+    const start = new Date("2026-11-12T15:00:00.000Z");
+    const deadline = new Date("2026-11-13T15:00:00.000Z");
+    const next = new Date(deadline.getTime() + 1);
+
+    const ask = (agora: Date) => pedirSatisfacaoAoEncerrar(banco.client, { ...input, agora });
+    expect((await ask(start)).pedida).toBe(true);
+    expect(await ask(deadline)).toEqual({ pedida: false, motivo: "ja_pedida" });
+
+    const results = await Promise.all([ask(next), ask(next)]);
+    expect(results.filter((r) => r.pedida)).toHaveLength(1);
+    expect(results).toContainEqual({ pedida: false, motivo: "ja_pedida" });
+    expect(sendMessageHandler).toHaveBeenCalledTimes(2);
+    expect(banco.estado.pedidos.map((p) => p.status)).toEqual(["sem_nota", "aguardando"]);
+    expect(banco.estado.pedidos[0]?.nota ?? null).toBeNull();
   });
 
   it("canal que não entregou fecha o pedido como sem nota (não vira nota zero)", async () => {

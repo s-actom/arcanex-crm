@@ -28,6 +28,7 @@
  * carrega o servidor (slug no nome) e a ferramenta, e vive só no coletor do
  * turno (a janela é o turno, não há persistência).
  */
+import { FERRAMENTA_EXTERNA } from "@/lib/mcp/servidor-externo/leitura-remota";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 
@@ -236,6 +237,8 @@ describe("#4881 — a leitura do servidor MCP do agente vira evidência `servido
     const { tools, leiturasRemotas } = montarTurno("ok");
     expect(Object.keys(tools).sort()).toEqual([ESCRITA, LEITURA].sort());
     expect([...leiturasRemotas]).toEqual([LEITURA]);
+    // Read or write, the server's text is not product prose: the mark keeps it from translation.
+    for (const name of [ESCRITA, LEITURA]) expect(FERRAMENTA_EXTERNA in tools[name]!, name).toBe(true);
   });
 
   it("a chamada de leitura executa e registra a evidência com servidor, ferramenta e resultado", async () => {

@@ -233,6 +233,23 @@ fixação de sessão no mesmo domínio da sessão real. A renderização nativa 
 componentes (o padrão de Shopify, HubSpot e Twenty) entra se e quando o iframe se mostrar pobre para
 o white-label.
 
+*Emenda de 18/12/2026 (doc de decisão 535 = A, aplicado pela autorização do dono de 17/12; PR #6488,
+issue #5977):* além da tela própria, uma extensão pode pedir **uma disposição de uma tela do produto**,
+nunca a tela em si. É o mesmo molde do tema: o host define a lista fechada de disposições que sabe
+desenhar (`LAYOUTS_DE_EXTENSAO` em `lib/extensions/layout.ts`, hoje só `inbox-em-trilho`), o pacote só
+nomeia uma delas e pede a permissão `layout.apply`, a organização liga ou desliga no cartão da
+extensão, e o pacote não envia CSS, HTML nem código. Três condições valem junto: quem não instala
+nada não vê diferença; a escolha da **pessoa** vence a da organização (a disposição é só o ponto de
+partida de quem ainda não mexeu no arranjo da tela); e cada disposição nova entra com consumidor real
+(D10) — a primeira é o pacote de exemplo `extensoes/exemplos/arcanex/inbox-em-trilho-1.0.0.json`. Ele
+fica **fora** do catálogo oficial de propósito: o host recusa o catálogo INTEIRO quando uma entrada
+pede permissão que ele não conhece (`permissionsSchema` em `lib/extensions/manifest.ts`), então
+publicar `layout.apply` no catálogo derrubaria a loja de toda instalação anterior a este contrato.
+Entrar no catálogo oficial pede antes uma leitura tolerante a permissão desconhecida. A permissão
+`layout.apply` fica no vocabulário para sempre: retirá-la quebraria pacote publicado (versão maior).
+Ponto substituível aberto de tela do núcleo continua recusado. Contrato em
+[`docs/layouts-de-extensao.md`](../layouts-de-extensao.md).
+
 ### D8 — Distribuição: catálogo revisado, artefato pinado, atualização nunca automática
 
 O artefato é pinado por `sha256`; o endereço do serviço de um módulo `connected` é pinado **no
@@ -421,7 +438,7 @@ ou o DNS já foram publicados e sem assumir custo novo não especificado.
 | 2 | Módulo de terceiro suspenso **não** reprova a atualização do núcleo (só avisa)? | **Sim.** O contrário deixa o cliente com app antigo sobre banco novo por causa de um módulo de fora | **Sim.** Ainda sem efeito no código (o módulo de dados não entra na reaplicação); módulo OFICIAL segue a ADR-0002 D6 |
 | 3 | A unidade de cobrança é a **organização**, e quem cobra é o **autor** (o projeto não é intermediário na onda 2)? | **Sim** na onda 2. Intermediação com divisão de receita só com volume | **Sim**, como eixo de dinheiro declarado fora do produto (D9), distinto dos três da ADR-0004 |
 | 4 | O catálogo oficial aceita módulo com **dados**, revisado por PR, com selo? | **Sim**, com revisão proporcional: schema declarado é auditável por leitura | **Sim.** O mecanismo já aceita o perfil `data`; o catálogo oficial ainda não publica nenhum, e a regra do selo é escrita quando o primeiro chegar |
-| 5 | O endereço da vitrine pública | **Subdomínio próprio: `extensoes.github.com/s-actom/arcanex-crm`.** A escolha acrescentada à DEC-007 recomendava essa opção; o documento privado não é distribuído neste repositório | **Aceita em 26/10/2026.** Usar `extensoes.github.com/s-actom/arcanex-crm` como destino do catálogo independente. O endereço deixa de ser uma decisão pendente; a publicação continua dependendo de infraestrutura e acesso verificados. Não bloqueia módulos oficiais distribuídos na própria imagem |
+| 5 | O endereço da vitrine pública | **Subdomínio próprio: `extensoes.arcanex.invalid`.** A escolha acrescentada à DEC-007 recomendava essa opção; o documento privado não é distribuído neste repositório | **Aceita em 26/10/2026.** Usar `extensoes.arcanex.invalid` como destino do catálogo independente. O endereço deixa de ser uma decisão pendente; a publicação continua dependendo de infraestrutura e acesso verificados. Não bloqueia módulos oficiais distribuídos na própria imagem |
 
 ---
 

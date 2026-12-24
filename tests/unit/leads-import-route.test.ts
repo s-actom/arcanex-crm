@@ -27,6 +27,7 @@
  *    contra o `status: "open"` que o handler grava).
  */
 import { describe, expect, it, vi, beforeEach } from "vitest";
+import { criarClienteAdminFalso } from "@/tests/unit/helpers/cliente-admin-falso";
 import { pedidoComTamanho } from "@/tests/helpers/pedido-com-tamanho";
 
 import { ApiError } from "@/lib/api/types";
@@ -64,18 +65,22 @@ function sessao(papel: Role) {
   );
 }
 
+/** The import reads the sheet the way the company writes money, so its row has to exist. */
+const EMPRESA = { country: "BR", currency: "BRL", locale: "pt-BR" };
+
 /** Dublê de `contacts` que anota os INSERTs — é como se conta duplicata. */
 function fazerSupabase(existente: { id: string } | null) {
   const inseridos: Record<string, unknown>[] = [];
   const from = (tabela: string) => {
     const elo: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "in", "limit", "order"]) elo[m] = () => elo;
+    for (const m of ["select", "eq", "in", "is", "limit", "order"]) elo[m] = () => elo;
     elo.insert = (linha: Record<string, unknown>) => {
       if (tabela === "contacts") inseridos.push(linha);
       return elo;
     };
     elo.single = () => Promise.resolve({ data: { id: `novo-${inseridos.length}` }, error: null });
-    elo.maybeSingle = () => Promise.resolve({ data: existente, error: null });
+    elo.maybeSingle = () =>
+      Promise.resolve({ data: tabela === "organizations" ? EMPRESA : existente, error: null });
     return elo;
   };
   vi.mocked(createClient).mockResolvedValue({ from } as never);
@@ -131,7 +136,7 @@ function fazerSupabaseComEtapas(etapas: EtapaDoFunil[]) {
     let ordenadaPor: string | null = null;
     let teto = Number.POSITIVE_INFINITY;
     const elo: Record<string, unknown> = {};
-    for (const m of ["select", "in"]) elo[m] = () => elo;
+    for (const m of ["select", "in", "is"]) elo[m] = () => elo;
     elo.eq = (coluna: string, valor: unknown) => {
       filtros.push([coluna, valor]);
       return elo;
@@ -150,6 +155,7 @@ function fazerSupabaseComEtapas(etapas: EtapaDoFunil[]) {
     };
     elo.single = () => Promise.resolve({ data: { id: `novo-${inseridos.length}` }, error: null });
     elo.maybeSingle = () => {
+      if (tabela === "organizations") return Promise.resolve({ data: EMPRESA, error: null });
       if (tabela !== "crm_stages") return Promise.resolve({ data: null, error: null });
       const campo = (linha: EtapaDoFunil, coluna: string) =>
         (linha as unknown as Record<string, unknown>)[coluna];
@@ -282,6 +288,28 @@ describe("POST /api/v1/leads/import", () => {
     );
 
     expect(espiao.inseridos).toHaveLength(1);
+  });
+
+  it("links a merged number to the live owner of the extra phone", async () => {
+    const phone = "+5511988887777";
+    const db = criarClienteAdminFalso({
+      orgDona: ORG,
+      linhas: {
+        contacts: [
+          { id: "merged", organization_id: ORG, phone_number: phone, is_merged_into: "owner" },
+          { id: "owner", organization_id: ORG, phone_number: "+5511977776666", is_merged_into: null },
+        ],
+        contact_phones: [{ organization_id: ORG, phone_number: phone, contact_id: "owner" }],
+        organizations: [{ id: ORG, ...EMPRESA }],
+      },
+    });
+    vi.mocked(createClient).mockResolvedValue(db.cliente as never);
+    const { POST } = await import("@/app/api/v1/leads/import/route");
+
+    const res = await POST(await pedido("nome,telefone\nVenda,11988887777"));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ data: { criados: 1, contatos_criados: 0, erros: [] } });
+    expect(vi.mocked(createLeadHandler).mock.calls[0]![2]).toMatchObject({ contact_id: "owner" });
   });
 
   it("contato que já existe é REUSADO, não duplicado", async () => {
@@ -425,3 +453,105 @@ vi.mock("@/lib/impersonate/support", async (importOriginal) => ({
   requireSupportWrite: vi.fn(async () => null),
   authenticatedSessionId: vi.fn(async () => "f2200000-0000-4000-8000-000000000099"),
 }));
+
+describe("name and e-mail without a phone are not thrown away", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessao("agent");
+    vi.mocked(createLeadHandler).mockResolvedValue({} as never);
+  });
+
+  async function importar(csv: string) {
+    const banco = fazerSupabase(null);
+    const { POST } = await import("@/app/api/v1/leads/import/route");
+    const res = await POST(await pedido(csv));
+    return { banco, data: (await res.json()).data as { erros: { linha: number; motivo: string }[] } };
+  }
+
+  it("creates the contact from the e-mail, once per address", async () => {
+    const { banco, data } = await importar(
+      "titulo,contato,email\nObra 1,Eva Prado,eva@example.com\nObra 2,Eva Prado,EVA@example.com\n",
+    );
+    expect(banco.inseridos).toEqual([
+      expect.objectContaining({ display_name: "Eva Prado", email: "eva@example.com", phone_number: null }),
+    ]);
+    expect(data.erros).toEqual([]);
+  });
+
+  it("says which line lost its contact name or its e-mail", async () => {
+    const { data } = await importar("titulo,contato,email\nObra 1,Eva Prado,\nObra 2,,eva-at-example\n");
+    expect(data.erros.map((e) => e.linha).sort()).toEqual([2, 3]);
+    expect(data.erros.map((e) => e.motivo).join(" ")).toContain("Eva Prado");
+    expect(data.erros.map((e) => e.motivo).join(" ")).toContain("eva-at-example");
+  });
+});
+
+describe("the phone decides who the person is", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessao("agent");
+    vi.mocked(createLeadHandler).mockResolvedValue({} as never);
+  });
+
+  /** A contacts double that honours the phone and e-mail filters. */
+  function banco(iniciais: Record<string, unknown>[]) {
+    const contatos = [...iniciais];
+    const from = (tabela: string) => {
+      const filtros: ((l: Record<string, unknown>) => boolean)[] = [];
+      let novo: Record<string, unknown> | null = null;
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "is", "limit", "order"]) q[m] = () => q;
+      q.eq = (c: string, v: unknown) => {
+        if (c === "email_normalized") filtros.push((l) => String(l.email ?? "").toLowerCase() === v);
+        return q;
+      };
+      q.in = (c: string, v: unknown[]) => (filtros.push((l) => v.includes(l[c])), q);
+      q.insert = (l: Record<string, unknown>) => {
+        novo = { id: `c${contatos.length + 1}`, ...l };
+        contatos.push(novo);
+        return q;
+      };
+      q.single = async () => ({ data: { id: novo!.id }, error: null });
+      q.maybeSingle = async () => ({
+        data:
+          tabela === "organizations"
+            ? EMPRESA
+            : tabela === "contacts"
+              ? (contatos.find((l) => filtros.every((f) => f(l))) ?? null)
+              : null,
+        error: null,
+      });
+      q.then = (ok: (r: unknown) => unknown) => ok({ data: [], error: null });
+      return q;
+    };
+    vi.mocked(createClient).mockResolvedValue({ from } as never);
+    return contatos;
+  }
+
+  async function importar(csv: string, iniciais: Record<string, unknown>[] = []) {
+    const contatos = banco(iniciais);
+    const { POST } = await import("@/app/api/v1/leads/import/route");
+    const res = await POST(await pedido(csv));
+    const data = (await res.json()).data as { erros: { linha: number }[] };
+    const donos = vi.mocked(createLeadHandler).mock.calls.map((c) => c[2].contact_id);
+    const nomes = donos.map((id) => contatos.find((c) => c.id === id)?.display_name);
+    return { contatos, nomes, erros: data.erros.map((e) => e.linha) };
+  }
+
+  it("keeps two people who share a company address apart and says so", async () => {
+    const r = await importar(
+      "contato,telefone,email\nAna,+5511988880001,geral@empresa.pt\nRui,+5511988880002,geral@empresa.pt\n",
+    );
+    expect(r.nomes).toEqual(["Ana", "Rui"]);
+    expect(r.contatos.map((c) => c.email)).toEqual(["geral@empresa.pt", null]);
+    expect(r.erros).toEqual([3]);
+  });
+
+  const beto = { id: "beto", display_name: "Beto", phone_number: "+5511988880009", email: null };
+  it.each([
+    ["before", "contato,telefone,email\nAna,,x@empresa.pt\nBeto,+5511988880009,x@empresa.pt\n", ["Ana", "Beto"]],
+    ["after", "contato,telefone,email\nBeto,+5511988880009,x@empresa.pt\nAna,,x@empresa.pt\n", ["Beto", "Beto"]],
+  ])("a known phone wins over an address seen %s it in the sheet", async (_order, csv, nomes) => {
+    expect((await importar(csv, [beto])).nomes).toEqual(nomes);
+  });
+});

@@ -51,10 +51,13 @@ vi.mock("@/lib/tarefas/negocio-da-tarefa", () => ({
   conferirNegocioEContato: vi.fn(async () => "aceitos"),
 }));
 vi.mock("@/lib/db", () => ({ portaDaAplicacao: () => ({ fake: true }) }));
+// The receipts table is server-only (9850): the helper reaches it with the admin client.
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 
 const { criarTarefaHandler, editarTarefaHandler, excluirTarefaHandler, listarTarefasHandler } =
   await import("@/app/api/v1/tasks/_handler");
 const { audit } = await import("@/lib/audit");
+const { createAdminClient } = await import("@/lib/supabase/admin");
 const { ApiError } = await import("@/lib/api/types");
 const { conferirDemanda } = await import("@/lib/tarefas/demanda");
 const { conferirNegocioEContato } = await import("@/lib/tarefas/negocio-da-tarefa");
@@ -179,6 +182,7 @@ function banco() {
     }),
   };
 
+  vi.mocked(createAdminClient).mockReturnValue(cliente as never);
   return { cliente: cliente as unknown as SupabaseClient, tabelas, estado };
 }
 

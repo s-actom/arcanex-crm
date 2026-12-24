@@ -278,6 +278,8 @@ describe("o que a leitura NÃO devolve", () => {
     (db.tabelas as unknown as Record<string, unknown[]>).webhook_events_log = [
       {
         id: "ev1",
+        // The writer (webhooks/in/[token]) always stamps the organization; the read filters by it (9804).
+        organization_id: ORG_ID,
         webhook_path_token: "tok",
         received_at: "2026-08-04T10:00:00Z",
         valid_signature: true,

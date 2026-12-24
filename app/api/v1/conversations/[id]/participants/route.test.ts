@@ -13,6 +13,7 @@ import { createClient } from "@/lib/supabase/server";
 
 import { DELETE, GET, POST } from "./route";
 
+vi.mock("@/lib/contacts/session-sees", () => import("../../../../../../tests/unit/helpers/opcao-desligada"));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(), isServiceRoleConfigured: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn() }));
 // `requireRole` é dublado (POST/DELETE dependem do retorno), mas `orgAtivaDaApi`
@@ -22,6 +23,7 @@ vi.mock("@/lib/auth/require-role", async () => ({
   requireRole: vi.fn(),
 }));
 vi.mock("@/lib/auth/server", () => ({
+  mfaEmDivida: async () => false,
   loadAuthUser: vi.fn(),
   orgAtivaSemPortao: vi.fn(),
 }));

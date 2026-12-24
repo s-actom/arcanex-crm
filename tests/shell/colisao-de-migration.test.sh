@@ -48,6 +48,7 @@
 #      pela cabeça publicada com o número antigo).
 #  29. cópia de PR em refs/remotes/*/pr/N (fetch de triagem) não traz fantasma de volta.
 #  30. mais de 30 PRs abertos: o gate pede --limit, senão o gh corta calado em 30.
+#  34. a base migration the PR itself renumbers frees its old number and holds the new one.
 set -uo pipefail
 
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -603,6 +604,43 @@ assert_exit "$code" 0 "a falha transiente de checkout é absorvida"
 assert_exit "$(wc -l < "$n33" | tr -d ' ')" 2 "e absorvida REPETINDO o clone, não aceitando o da 1ª tentativa"
 if [ -n "$(ls "$d/supabase/migrations/" 2>/dev/null)" ]; then ok "a árvore chega inteira"
 else falha "a árvore chega inteira" "supabase/migrations vazio: seguiu com o clone pela metade"; fi
+
+echo "34. a number the PR itself vacates is free; anything short of a pure renumbering is not"
+# An upstream update takes numbers this product already used: the product's migration moves
+# to a free number (same timestamp, same content) and the upstream one keeps its own.
+antiga="20260101120000_0262_existente.sql"
+c="$TMP/c34a"; clonar "$c"; git -C "$c" switch -q -c fix/cede
+git -C "$c" mv "supabase/migrations/$antiga" supabase/migrations/20260101120000_0901_existente.sql
+migrar "$c" "20260920120000_0262_da_origem.sql"; commit "$c" "cede o número"
+saida="$(gate "$c")"; code=$?
+assert_exit "$code" 0 "o número cedido no mesmo PR está livre"
+
+c="$TMP/c34b"; clonar "$c"; git -C "$c" switch -q -c fix/cede-e-muda
+git -C "$c" mv "supabase/migrations/$antiga" supabase/migrations/20260101120000_0901_existente.sql
+printf 'select 7;\n' >> "$c/supabase/migrations/20260101120000_0901_existente.sql"
+migrar "$c" "20260920120000_0262_da_origem.sql"; commit "$c" "cede o número e muda o conteúdo"
+saida="$(gate "$c")"; code=$?
+assert_exit "$code" 1 "com o conteúdo mudado não é renumeração: reprova"
+assert_contains "$saida" "$antiga" "e nomeia quem tinha o número"
+
+c="$TMP/c34c"; clonar "$c"; git -C "$c" switch -q -c fix/so-slug
+git -C "$c" mv "supabase/migrations/$antiga" supabase/migrations/20260101120000_0262_outro_nome.sql
+migrar "$c" "20260920120000_0262_da_origem.sql"; commit "$c" "muda só o slug"
+saida="$(gate "$c")"; code=$?
+assert_exit "$code" 1 "renomear só o slug não liberta o número"
+assert_contains "$saida" "0262_outro_nome.sql" "e nomeia o arquivo que ainda o tem"
+
+c="$TMP/c34d"; clonar "$c"; git -C "$c" switch -q -c fix/toma-o-novo
+git -C "$c" mv "supabase/migrations/$antiga" supabase/migrations/20260101120000_0901_existente.sql
+migrar "$c" "20260920120000_0901_da_origem.sql"; commit "$c" "toma o número novo"
+saida="$(gate "$c")"; code=$?
+assert_exit "$code" 1 "o número novo da renumerada passa a estar ocupado"
+
+c="$TMP/c34e"; clonar "$c"; git -C "$c" switch -q -c fix/apaga
+git -C "$c" rm -q "supabase/migrations/$antiga"
+migrar "$c" "20260920120000_0262_da_origem.sql"; commit "$c" "apaga e toma o número"
+saida="$(gate "$c")"; code=$?
+assert_exit "$code" 1 "apagar a migration da base não liberta o número"
 
 echo
 if [ "$falhas" = 0 ]; then echo "colisao-de-migration: $casos casos, todos verdes"; exit 0

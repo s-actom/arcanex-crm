@@ -94,7 +94,7 @@ printf -- '-----BEGIN CERTIFICATE-----\nMIIFakeFixtureNaoEumaCAdeVerdade\n-----E
 # ── 1. Sem CA declarada: nada muda ────────────────────────────────────────────
 echo "── 1. Sem SUPABASE_SSL_ROOT_CERT o kit continua como sempre foi"
 saida="$(roda_kit SUPABASE_SSL_ROOT_CERT= -- "pg_container postgres:17-alpine psql 'postgresql://u:***@h:5432/pg' -tAc 'select 1'")"
-check "o psql efêmero sai normalmente" grep -q "run --rm postgres:17-alpine psql" "$DOCKER_LOG"
+check "o psql efêmero sai normalmente" grep -q "run --rm --log-driver none -e PGPASSWORD postgres:17-alpine psql" "$DOCKER_LOG"
 check "sem mount nenhum" bash -c "! grep -q -- ':ro' '$DOCKER_LOG'"
 check "sem PGSSLROOTCERT" bash -c "! grep -q 'PGSSLROOTCERT' '$DOCKER_LOG'"
 # A prova de verdade da mensagem: helper nova, ainda inexistente — é ela que
@@ -111,7 +111,7 @@ check "monta a CA somente-leitura no caminho fixo do contêiner" \
 check "passa PGSSLROOTCERT para o libpq" \
   grep -q -- "-e PGSSLROOTCERT=/etc/arcanex/ca/supabase-ca.crt" "$DOCKER_LOG"
 check "a ordem dos argumentos preserva o comando (psql por último)" \
-  bash -c "grep -q 'psql postgresql://u:\*\*\*@h:5432/pg -tAc select 1' '$DOCKER_LOG'"
+  bash -c "grep -q 'psql postgresql://u@h:5432/pg -tAc select 1' '$DOCKER_LOG'"
 check "a senha da connection string NÃO aparece no que foi para o docker" \
   bash -c "! grep -q 'SENHA-SUPER-SECRETA' '$DOCKER_LOG'"
 

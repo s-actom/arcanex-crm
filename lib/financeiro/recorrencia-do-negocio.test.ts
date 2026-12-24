@@ -75,6 +75,8 @@ function bancoFalso(
         return resposta({ id: MOLDE });
       }
       switch (tabela) {
+        case "crm_leads":
+          return resposta({ currency: "BRL" });
         case "platform_config":
           return resposta([]);
         case "modulos_instalados":

@@ -4,6 +4,7 @@ import * as path from "node:path";
 
 import { createClient } from "@supabase/supabase-js";
 import { test, expect, type Page } from "./helpers/test";
+import { abrirAbaDoBloco } from "./helpers/abas-do-contato";
 
 import { credenciaisSupabaseDeTeste } from "../../scripts/lib/env-de-teste";
 
@@ -231,6 +232,11 @@ test.describe("busca dentro da conversa", () => {
       .filter({ hasText: "Resultados nas mensagens carregadas" });
     await expect(contador).toHaveText(/Resultados nas mensagens carregadas:\s*2$/);
     await expect(page.locator('[data-search-match="true"]')).toHaveCount(2);
+    // Reduced motion (see playwright.config) gives every element a .01ms transition, so on the
+    // frame the class arrives the computed shadow is still the old one. Wait for the paint.
+    await expect
+      .poll(async () => (await medirBolhas(page)).filter((m) => m.anel).length)
+      .toBe(2);
 
     const medidas = await medirBolhas(page);
     console.info(`busca-na-conversa · bolhas: ${JSON.stringify(medidas)}`);
@@ -312,6 +318,9 @@ test.describe("perguntar ao acervo no painel da conversa", () => {
     await page.goto(`/app/inbox?id=${conversaA}&filter=all`);
     await expect(bolhas(page)).toHaveCount(MENSAGENS_A.length, { timeout: 30_000 });
 
+    // O painel do contato abre na aba Resumo (#5472); a busca no acervo mora na
+    // aba Acervo. O mapa do produto diz a aba — o spec não redigita isso.
+    await abrirAbaDoBloco(page, "acervo");
     const caixa = page.getByTestId("inbox-acervo");
     await caixa.scrollIntoViewIfNeeded();
     await expect(caixa).toBeVisible();

@@ -1,4 +1,6 @@
-import { normalizaTelefone, parseCsv } from "@/lib/contacts/csv";
+import { normalizaTelefone } from "@/lib/contacts/csv";
+import { lerCsvDeImportacao } from "@/lib/csv/texto";
+import type { Escrita } from "@/lib/money";
 import { precoParaCentavos } from "@/lib/schemas/produtos";
 
 /**
@@ -113,9 +115,13 @@ export const ORIGEM_DA_PLANILHA = "importacao_planilha";
 export function lerPlanilhaDeLeads(
   conteudo: string,
   t?: (text: string) => string,
+  pais?: string | null,
+  escrita?: Escrita,
 ): ResultadoDaLeitura | { erro: string } {
   const _t = t || ((x) => x);
-  const linhas = parseCsv(conteudo).filter((l) => l.some((c) => c.trim() !== ""));
+  const csv = lerCsvDeImportacao(conteudo);
+  if (csv.erro !== undefined) return { erro: _t(csv.erro) };
+  const linhas = csv.linhas.map(({ cells }) => cells).filter((l) => l.some((c) => c.trim() !== ""));
   if (linhas.length === 0) return { erro: _t("A planilha está vazia.") };
 
   const cabecalho = linhas[0]!;
@@ -161,7 +167,7 @@ export function lerPlanilhaDeLeads(
     }
 
     const valorTexto = valor("valor");
-    const value_cents = valorTexto === "" ? null : precoParaCentavos(valorTexto);
+    const value_cents = valorTexto === "" ? null : precoParaCentavos(valorTexto, escrita);
     if (valorTexto !== "" && value_cents === null) {
       // O valor cru entra na mensagem: quem vai corrigir precisa achar a célula.
       erros.push({
@@ -173,22 +179,28 @@ export function lerPlanilhaDeLeads(
     }
 
     const telefoneTexto = valor("telefone");
-    const telefone = telefoneTexto === "" ? null : normalizaTelefone(telefoneTexto);
+    const telefone = telefoneTexto === "" ? null : normalizaTelefone(telefoneTexto, pais);
     if (telefoneTexto !== "" && telefone === null) {
-      // Telefone ilegível NÃO derruba a linha: o negócio entra sem contato, e a
-      // pessoa corrige um card em vez de reimportar a planilha inteira. Mas o
-      // aviso fica, senão o número some sem ninguém saber.
+      // Telefone ilegível NÃO derruba a linha: o negócio entra (com contato se
+      // houver e-mail), e a pessoa corrige um card em vez de reimportar a planilha
+      // inteira. Mas o aviso fica, senão o número some sem ninguém saber.
       erros.push({
         linha: numeroNaPlanilha,
         motivo:
           _t("telefone não reconhecido (") +
           `"${telefoneTexto}"` +
           ")" +
-          _t(" — o negócio entrou sem contato"),
+          (valor("email").includes("@") ? "" : _t(" — o negócio entrou sem contato")),
       });
     }
 
     const emailTexto = valor("email");
+    if (emailTexto !== "" && !emailTexto.includes("@")) {
+      erros.push({
+        linha: numeroNaPlanilha,
+        motivo: _t("e-mail não reconhecido (") + `"${emailTexto}"` + ")",
+      });
+    }
 
     leads.push({
       linha: numeroNaPlanilha,

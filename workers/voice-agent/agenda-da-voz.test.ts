@@ -63,17 +63,19 @@ import {
   montarAgendaDaVoz,
   normalizarHora,
   type AgendaDaVoz,
+  type ContextoDaAgendaNaVoz,
 } from "./agenda-da-voz";
 
 const INICIO = "2030-01-07T17:00:00.000Z";
 
-function agendaDa(contactId: string | null = "contato-1"): AgendaDaVoz {
+function agendaDa(contactId: string | null = "contato-1", idioma: ContextoDaAgendaNaVoz["idioma"] = "pt-BR"): AgendaDaVoz {
   return montarAgendaDaVoz({
     supabase: { from: vi.fn() } as never,
     organizationId: "org-da-ligacao",
     callId: "chamada-1",
     agentId: "agente-1",
     contactId,
+    idioma,
   });
 }
 
@@ -169,6 +171,39 @@ describe("leitura", () => {
     expect(fala).toContain("segunda-feira, 7 de janeiro, às 14 horas");
   });
 
+  it.each([
+    [{ proxima_ocorrencia: "2031-01-09" }, "Esse dia já passou. A próxima vez que ele chega é em 9 de janeiro de 2031: é essa data que você quer?"],
+    [{}, "Esse dia já passou. Qual é a data certa, com o ano?"],
+  ])("a day that has passed is not a full day: %o", async (next, said) => {
+    chamadas.horarios.mockResolvedValue({
+      horarios: [], publicou_horarios: true, motivo: "data_no_passado", ...next,
+      mensagem: "2030-01-09 já passou. Consulte de novo com `dia`.",
+    });
+    expect(await agendaDa().horariosLivres({ tipo: "consulta-inicial", dia: "2030-01-09" })).toBe(said);
+    expect(await agendaDa().preparar({ tipo: "consulta-inicial", hora: "14:00", dia: "2030-01-09" })).toEqual({ recusa: said });
+  });
+
+  it.each([
+    ["en", "January 9, 2031"],
+    ["es", "9 de enero de 2031"],
+    ["fr", "9 janvier 2031"],
+    ["pt-PT", "9 de janeiro de 2031"],
+  ] as const)("the next date is said in the language of the call: %s", async (idioma, date) => {
+    chamadas.horarios.mockResolvedValue({
+      horarios: [], publicou_horarios: true, motivo: "data_no_passado", proxima_ocorrencia: "2031-01-09",
+    });
+    const said = await agendaDa("contato-1", idioma).horariosLivres({ tipo: "consulta-inicial", dia: "2030-01-09" });
+    expect(said).toContain(date);
+    expect(said).not.toContain("2031-01-09");
+  });
+
+  it("the hours were never published: it does not say that there is no room", async () => {
+    chamadas.horarios.mockResolvedValue({ horarios: [], publicou_horarios: false });
+    const said = "O atendente ainda não publicou os horários dele.";
+    expect(await agendaDa().horariosLivres({ tipo: "consulta-inicial" })).toBe(said);
+    expect(await agendaDa().preparar({ tipo: "consulta-inicial", hora: "14:00" })).toEqual({ recusa: said });
+  });
+
   it("lista só os compromissos do contato da ligação", async () => {
     const fala = await agendaDa().listarCompromissos({});
 
@@ -222,6 +257,16 @@ describe("(d) preparar não escreve, confirmar marca", () => {
 
     expect(fala).toContain("equipe confirma");
     expect(fala.toLowerCase()).not.toContain("está marcado");
+  });
+
+  it("the service refuses the hour: it offers the others that the diary has, in its own words", async () => {
+    chamadas.marcar.mockResolvedValue({
+      marcado: false, motivo: "outside_schedule",
+      mensagem: "Fora da programação deste serviço. Consulte os horários de novo.",
+    });
+    expect(await agendaDa().executar("marcar", { event_type_slug: "consulta-inicial", starts_at: INICIO })).toBe(
+      "Não deu para confirmar esse horário. Tenho terça-feira, 8 de janeiro, às 9 horas.",
+    );
   });
 
   it("sem contato identificado, não prepara e não escreve", async () => {

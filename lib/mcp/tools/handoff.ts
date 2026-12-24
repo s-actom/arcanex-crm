@@ -6,7 +6,6 @@ import { beginServiceAtOrigin, assertServiceBoundarySupabase } from "@/lib/atend
  *   - conversations.status='pending', bot_silenced_until='infinity'
  *   - crm_lead_activities INSERT (type='handoff_triggered') quando há lead vinculado
  *   - event_log INSERT event_type='ai.handoff_triggered'
- *   - Realtime broadcast `org:<org>:queue` event=handoff_pending
  *   - api_audit_log action='ai.handoff_triggered' (+ mcp.tool_called no server core)
  *
  * v2 (G6-01 / INB-12): a ESCOLHA do destino usa o roteamento G5 — UM algoritmo:
@@ -32,6 +31,7 @@ import { getQueuePosition } from "@/lib/routing/queue";
 import { logger } from "@/lib/logger";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import type { McpToolDefinition } from "../types";
+import { falhaInterna } from "../falha-interna";
 
 const inputShape = {
   conversation_id: z.string().uuid(),
@@ -98,7 +98,7 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
       .eq("organization_id", ctx.organizationId)
       .eq("id", input.conversation_id)
       .maybeSingle();
-    if (convErr) throw new Error(convErr.message);
+    if (convErr) throw new Error(falhaInterna(ctx, "crm_request_human_handoff.conversa", convErr));
     if (!conv || conv.organization_id !== ctx.organizationId) {
       throw new Error("conversation_not_found");
     }
@@ -253,18 +253,20 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
           .eq("id", input.conversation_id).eq("organization_id", ctx.organizationId)
           .is("assigned_to_user_id", null).in("status", ["open", "pending", "ai_handling"])
           .select("id");
-        if (kindErr) throw new Error(kindErr.message);
+        // Daqui em diante a passagem JÁ foi registrada pelo orquestrador (a conversa
+        // saiu do atendimento automático): a falha não manda repetir a chamada.
+        if (kindErr) throw new Error(falhaInterna(ctx, "crm_request_human_handoff.fila", kindErr, "pt", true));
         if (!queuedRows?.length) {
           const { data: current, error } = await ctx.supabase.from("conversations")
             .select("assigned_to_user_id").eq("id", input.conversation_id)
             .eq("organization_id", ctx.organizationId).maybeSingle();
-          if (error) throw new Error(error.message);
+          if (error) throw new Error(falhaInterna(ctx, "crm_request_human_handoff.fila", error, "pt", true));
           assignedUserId = current?.assigned_to_user_id ?? null;
         } else {
           const { error } = await ctx.supabase.rpc("fn_request_channel_routing", {
             p_org: ctx.organizationId, p_conversation: input.conversation_id,
           });
-          if (error) throw new Error(error.message);
+          if (error) throw new Error(falhaInterna(ctx, "crm_request_human_handoff.fila", error, "pt", true));
         }
         queued = Boolean(queuedRows?.length);
         position = queued ? await getQueuePosition(
@@ -297,6 +299,13 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
 };
 
 /**
+ * Motivos de `triggered: false` em que a conversa JÁ está fora do atendimento
+ * automático: a passagem foi registrada instantes atrás, ou a IA está
+ * silenciada nela.
+ */
+const JA_FORA_DO_AUTOMATICO: ReadonlySet<string> = new Set(["idempotent_5s", "nao_elegivel:conversa_silenciada"]);
+
+/**
  * O que o agente externo faz A SEGUIR — derivado do desfecho real, nunca fixo.
  *
  * O aviso ao cliente é responsabilidade do orquestrador (passo 0 de
@@ -305,6 +314,15 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
  */
 function proximoPasso(result: TriggerHandoffResult): string {
   if (!result.triggered) {
+    // Nada foi gravado AGORA porque a conversa já estava fora do atendimento
+    // automático. Dizer que ela "não saiu" seria o contrário do que aconteceu.
+    if (JA_FORA_DO_AUTOMATICO.has(result.reason)) {
+      return (
+        "A conversa já estava fora do atendimento automático antes desta chamada (passagem já registrada ou " +
+        "IA silenciada); nada novo foi gravado agora. Encerre o turno, não repita a passagem e não prometa nada " +
+        "novo ao cliente."
+      );
+    }
     return "A conversa não saiu do atendimento automático — encerre o turno e não prometa nada ao cliente.";
   }
   if (result.aviso?.avisado === true) {
@@ -319,13 +337,14 @@ function proximoPasso(result: TriggerHandoffResult): string {
 /**
  * O `reason` que o agente externo mandou, reduzido ao vocabulário DESTE motor.
  *
- * `motivoCodigoDoTexto` conhece os dez motivos do banco; `triggerHandoff` grava
- * `conversations.last_handoff_reason` e aceita os sete dele. Os três que ficam de
- * fora (`suspected_optout`, `caso_escalado` e `verificacao_manual`) nascem de
- * caminhos internos — um agente externo que os escrevesse estaria declarando um
- * fato que ele não observou (`verificacao_manual` é o motivo com que o runtime
- * grava a passagem quando um fluxo determinístico entrega o turno). O texto
- * inteiro não se perde: ele vai para `content`.
+ * `motivoCodigoDoTexto` conhece os motivos do banco; `triggerHandoff` grava
+ * `conversations.last_handoff_reason` e aceita os dele. O que fica de fora nasce
+ * de caminhos internos — um agente externo que os escrevesse estaria declarando
+ * um fato que ele não observou (`verificacao_manual` é o motivo com que o
+ * runtime grava a passagem quando um fluxo determinístico entrega o turno;
+ * `assinatura_indisponivel` é o provedor recusando a cota, que o agente externo
+ * não vê porque a chamada dele nem chega a acontecer). O texto inteiro não se
+ * perde: ele vai para `content`.
  *
  * ⚠️ **Estes três NÃO viram `requested_human` (#3310).** Viravam, e o efeito era
  * o defeito que a issue mediu: o agente externo escrevia o próprio motivo (ou
@@ -341,6 +360,8 @@ function motivoDoAgenteExterno(texto: string | null | undefined): HandoffReason 
     codigo === "caso_escalado" ||
     codigo === "verificacao_manual" ||
     codigo === "restricao_comercial" ||
+    codigo === "assinatura_indisponivel" ||
+    codigo === "falha_da_ia" ||
     codigo === "teto_do_visitante_anonimo"
     ? "low_confidence"
     : codigo;

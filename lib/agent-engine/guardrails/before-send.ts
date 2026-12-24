@@ -1,4 +1,5 @@
 import { comercialExigeHumano, contemAssuntoComercialNaSaida, restricaoComercialBarra, trechoComercialNaSaida } from '@/lib/escalacao/assunto-comercial';
+import { OFERECA_A_EQUIPE } from '@/lib/ai/prompts/oferecer-a-equipe';
 import { assertAgentOperationPg, type AgentOperationContext } from '@/lib/ai/agents/operation';
 import { assertApprovedReplyPg, type ApprovedReplyContext } from '@/lib/ai/replies/delivery';
 import { assertMeetingDeliveryPg, type MeetingDeliveryContext } from '@/lib/agenda/meet-delivery';
@@ -45,12 +46,14 @@ import { assertMeetingDeliveryPg, type MeetingDeliveryContext } from '@/lib/agen
  * gargalo, o upgrade é reservar o slot antes do POST e reconciliar no watchdog.
  */
 import type pg from 'pg';
+import { canalTemRiscoDeBanimento } from '@/lib/channels/capabilities';
 import type { ChannelSendResult } from '../channel-adapter';
 
 import type { Logger } from '../obs/logger';
 import { emitVetoActivity } from '@/lib/leads/veto-activity';
 import type { Queryable } from '../queue/queue';
-import { decidePacing } from '../pacing/engine';
+import { dayStartInTz, decidePacing, tetoDoDia } from '../pacing/engine';
+import { devolverVaga, reservarVaga } from '../pacing/vaga';
 import type { PacingState } from '../pacing/engine';
 import type { PacingKnobs } from '../pacing/defaults';
 import { loadChannelKnobs, loadPacingState, recordSend } from '../pacing/store';
@@ -265,6 +268,8 @@ export interface GateContext {
   promise: {
     table: PromiseTable | null;
     versionId?: string;
+    /** `organizations.currency`: liga a leitura das moedas cujo sinal colide com texto comum (PEN). */
+    moeda?: string;
   };
   /**
    * Resultado da camada SEMÂNTICA de promessa (F4-02), classificado ASSÍNCRONO na carga do
@@ -297,11 +302,14 @@ export interface GateContext {
   /**
    * Guardrail anti-alucinação de casos humanos (spec 15 §10.2, Wave 4) — a invariante
    * sagrada é: o lead NUNCA recebe promessa-de-humano sem um caso aberto. `casesEnabled`
-   * false = feature off para a org → `casePromiseGate` no-op (default retrocompatível para
-   * TODOS os outros callers de `runBeforeSend`, que nem sabem desta camada). `hasOpenCase`
-   * (lido no turno via `hasOpenCaseForContact`) OU `openedCaseThisTurn` (a IA já chamou
-   * `open_human_case` neste turno) tornam o gate no-op também — só veta quando a candidata
-   * promete humano E não há caso nenhum.
+   * false = feature off para a org: não há CASO para exigir; mas a promessa explícita de
+   * PASSAGEM ainda é cobrada contra o fato da passagem no turno (#5525, ver
+   * `handoffFeitoNesteTurno`) — sem isso o cliente lia o aviso e ninguém acionava
+   * atendimento. Essa cobrança é OPT-IN: só existe para o chamador que informa
+   * `handoffFeitoNesteTurno`. `hasOpenCase` (lido no turno via `hasOpenCaseForContact`) OU
+   * `openedCaseThisTurn` (a IA já chamou `open_human_case` neste turno) tornam o gate
+   * no-op também — com casos ligados, só veta quando a candidata promete humano E não há
+   * caso nenhum.
    */
   casesEnabled: boolean;
   hasOpenCase: boolean;
@@ -319,6 +327,30 @@ export interface GateContext {
    * continua exigindo caso aberto, porque não existe passagem para onde ir.
    */
   handoffDisponivel?: boolean;
+  /**
+   * #5525 — a PASSAGEM (`request_human_handoff`) foi acionada NESTE turno? Com os
+   * casos DESLIGADOS não há caso para abrir, mas a promessa explícita de passagem
+   * (`detectHumanHandoffPromise`) precisa da chamada que a cumpre: sem este sinal,
+   * `casePromiseGate` liberava a promessa e o cliente esperava um atendente que
+   * ninguém acionou. O valor vem de `passouParaAEquipe` (`inbound-turn.ts`), setado
+   * no `execute` de `request_human_handoff` — é o FATO da chamada no turno, não a
+   * prova de que ela concluiu (ver a limitação declarada no PR #5525).
+   *
+   * **A PRESENÇA do campo é o que ARMA o freio (#5525, CR do mantenedor).** Ele é
+   * opt-in, como `internalVocabularyEnforced`: só cobra de quem sabe responder
+   * "houve passagem neste turno?". Quem não informa não é vetado — e isso importa
+   * porque o freio não devolve texto ao modelo fora do laço do agente:
+   * `approved-reply.ts` transforma veto em `settle('failed')` (o texto que uma
+   * PESSOA aprovou não sairia), o aviso de troca de agente do roteador e a
+   * pergunta do roteiro são texto cadastrado pelo dono, e o follow-up é
+   * determinístico. O único chamador que informa o campo com valor real é o turno
+   * de inbound (o corpo do modelo); `aviso-de-escalacao.ts` informa `true` porque
+   * a passagem é a linha seguinte dele. Ausente = freio DE ARMAS BAIXADAS, e não
+   * "nenhuma passagem no turno".
+   */
+  handoffFeitoNesteTurno?: boolean;
+  /** The model itself says that a person will answer (`ainda_falta_responder`), in any language. */
+  declaraPessoa?: boolean;
   /**
    * Nome(s) próprio(s) que o PROMPT do tenant usa para a retaguarda humana (ex.:
    * "Fulano"), somados ao vocabulário genérico do `casePromiseGate`
@@ -623,7 +655,11 @@ export const promiseGate: Gate = {
   name: 'promise',
   evaluate: (ctx) => {
     if (ctx.promise.table === null) return { pass: true };
-    const decision = decidePromise({ candidate: ctx.body, table: ctx.promise.table });
+    const decision = decidePromise({
+      candidate: ctx.body,
+      table: ctx.promise.table,
+      ...(ctx.promise.moeda !== undefined ? { moedaDaOrg: ctx.promise.moeda } : {}),
+    });
     return decision.allow
       ? { pass: true }
       : {
@@ -686,9 +722,13 @@ export const semanticPromiseGate: Gate = {
  * discordar sobre qual é o destino certo (é o mesmo erro que o #3816 mediu).
  */
 export const RAZAO_DE_PASSAGEM_SEM_CASO =
-  'Você prometeu passar a conversa para uma pessoa, mas não chamou a tool ' +
-  'request_human_handoff. Chame a tool request_human_handoff (o sistema avisa o ' +
-  'cliente no seu lugar) OU reformule a mensagem sem prometer humano.';
+  'A mensagem ainda não saiu: ela conta com uma pessoa, e você não chamou a tool request_human_handoff. ' +
+  'Chame a tool request_human_handoff (esta mensagem ficou guardada e sai inteira nessa altura: não a repita em ' +
+  'aviso_ao_cliente) OU reformule a mensagem sem prometer humano.';
+/** The same refusal where the company switched that tool off: it is not named to who does not have it. */
+export const RAZAO_DE_PASSAGEM_SEM_FERRAMENTA =
+  'A mensagem ainda não saiu: ela conta com uma pessoa, e este agente não tem como chamar uma. ' +
+  'Reformule a mensagem sem prometer humano.';
 
 /**
  * Gate anti-alucinação de casos humanos (spec 15 §10.2, Wave 4) — a garantia DURA da
@@ -707,7 +747,8 @@ export const RAZAO_DE_PASSAGEM_SEM_CASO =
 export const casePromiseGate: Gate = {
   name: 'case_promise',
   evaluate: (ctx) => {
-    const lexicoHumano = detectHumanPromise(ctx.body, ctx.humanPromiseExtraTargets);
+    const declaraPessoa = ctx.declaraPessoa === true;
+    const lexicoHumano = declaraPessoa || detectHumanPromise(ctx.body, ctx.humanPromiseExtraTargets);
     // #3725: o léxico de humano tem DUAS famílias, e só uma pede caso humano. A de
     // AÇÃO ("já encaminhei para a equipe") envolve alguém agora; a de RETORNO ("nossa
     // equipe vai te responder outro dia") é promessa de VOLTAR A FALAR. Mandar abrir
@@ -719,9 +760,8 @@ export const casePromiseGate: Gate = {
     // ligados. Calcular aqui também impede que os dois discordem: era essa divergência
     // que fazia a razão mandar chamar `schedule_followup` e o gate vetar a mesma frase
     // depois de o modelo obedecer.
-    const handoffExplicito = lexicoHumano
-      ? detectHumanHandoffPromise(ctx.body, ctx.humanPromiseExtraTargets)
-      : false;
+    const handoffExplicito =
+      declaraPessoa || (lexicoHumano && detectHumanHandoffPromise(ctx.body, ctx.humanPromiseExtraTargets));
     const soRetornoDeHumano = lexicoHumano && !handoffExplicito;
     // ── (A) Retorno do PRÓPRIO assistente — vale com casos LIGADOS ou DESLIGADOS ──
     // (#2916, resíduo) A guarda de casos abaixo existe porque promessa de HUMANO
@@ -730,7 +770,8 @@ export const casePromiseGate: Gate = {
     // a guarda liberava tudo na primeira linha e "Combinado, retomamos daqui a duas
     // horas" saía sem nada agendado, deixando o cliente esperando. Aqui o ramo roda
     // ANTES da guarda e o `!handoffExplicito` impede que ele roube a PASSAGEM para
-    // humano (que, sem casos, segue liberada de propósito: não há caso para abrir).
+    // humano (que, sem casos, tem o freio próprio logo abaixo: não há caso para abrir,
+    // mas há passagem a exigir — #5525).
     //
     // `!handoffExplicito` e NÃO `!lexicoHumano` (#3816): o veto de passagem do léxico
     // era o que deixava "Nossa equipe vai te responder em breve." — família do
@@ -744,31 +785,71 @@ export const casePromiseGate: Gate = {
     if (ctx.followup !== undefined) {
       const retornoDoAssistente =
         !handoffExplicito &&
-        (detectarPromessaDeRetornoDoAssistente(ctx.body) ||
+        (detectarPromessaDeRetornoDoAssistente(ctx.body, ctx.handoffFeitoNesteTurno === true) ||
           ctx.semanticPromise?.retornoSoDoAssistente === true ||
           // #3816: "nossa equipe vai te responder" é promessa de RETOMADA feita por
-          // quem atende, e o destino dela também é o retorno agendado.
-          soRetornoDeHumano);
+          // quem atende, e o destino dela também é o retorno agendado. Com a passagem
+          // feita neste turno, quem volta é a pessoa que a recebeu: já tem destino.
+          (soRetornoDeHumano && ctx.handoffFeitoNesteTurno !== true));
       if (retornoDoAssistente) {
         if (ctx.followup.agendadoNesteTurno === true) return { pass: true };
         // Casos ligados continuam no caminho de baixo (código e fail-safe de caso
         // aberto intactos); só o caminho sem casos usa o veto próprio.
         if (!ctx.casesEnabled) {
+          // A person who "answers you today" is held back like any other promise of one (`comRascunho`).
+          const guardada =
+            soRetornoDeHumano && ctx.handoffFeitoNesteTurno === false && ctx.handoffDisponivel === true
+              ? ' Se quem volta a falar é uma pessoa da equipe, chame a tool request_human_handoff: esta mensagem ' +
+                'ficou guardada e sai inteira nessa altura, não a repita em aviso_ao_cliente.'
+              : '';
           return {
             pass: false,
             code: 'followup_promise_without_followup',
             reason:
-              ctx.followup.disponivel === true
+              (ctx.followup.disponivel === true
                 ? 'Você prometeu voltar a falar com o cliente, mas não deixou o retorno marcado. ' +
                   'Chame a tool schedule_followup (agendando o retorno) antes de confirmar — ' +
                   'ou reformule a mensagem sem prometer retorno.'
                 : 'Você prometeu voltar a falar com o cliente, mas este agente não tem a ' +
-                  'ferramenta de retorno. Reformule a mensagem sem prometer voltar.',
+                  'ferramenta de retorno. Reformule a mensagem sem prometer voltar.') + guardada,
           };
         }
       }
     }
-    if (!ctx.casesEnabled) return { pass: true };
+    // ── (B) PASSAGEM explícita com os casos DESLIGADOS (#5525) ──
+    // Sem casos não há CASO para abrir — mas a promessa explícita de PASSAGEM
+    // ("vou passar para o atendimento humano") precisa da chamada que a cumpre.
+    // Até aqui ela saía liberada no `return` abaixo: o cliente lia o aviso e
+    // ninguém acionava atendimento (o defeito medido na issue). O par
+    // promessa→ação da passagem com casos LIGADOS (`case_promise_without_case`,
+    // mais abaixo) só roda adiante; este é o equivalente dos casos desligados, e
+    // usa a MESMA razão (`RAZAO_DE_PASSAGEM_SEM_CASO`) para gate e fail-safe não
+    // discordarem (#5191/#3816).
+    //
+    // `soRetornoDeHumano` NÃO cai aqui: ele é `lexicoHumano && !handoffExplicito`,
+    // logo `handoffExplicito` é falso para a família do RETORNO — ela segue no
+    // ramo do `followup` acima (`followup_promise_without_followup`, #3725/#3816).
+    if (!ctx.casesEnabled) {
+      // #5525 (CR do mantenedor) — o freio é OPT-IN: só cobra de quem INFORMA o
+      // campo (o turno de inbound, que sabe ler `passouParaAEquipe`). Medido no
+      // CR: com `?? false` na montagem do contexto, o freio valia também para a
+      // resposta aprovada por uma pessoa (`approved-reply.ts` virava
+      // `settle('failed')`), para o aviso de troca de agente do roteador, para o
+      // follow-up, para a pergunta do roteiro e para o template — nenhum deles
+      // tem modelo no laço para reescrever, e nenhum foi pedido por esta issue.
+      // Chamador que não conhece o campo não muda de comportamento.
+      if (handoffExplicito && ctx.handoffFeitoNesteTurno !== undefined) {
+        // A passagem JÁ foi acionada neste turno: a promessa tem a ação que a
+        // cumpre, e o aviso pode sair.
+        if (ctx.handoffFeitoNesteTurno === true) return { pass: true };
+        return {
+          pass: false,
+          code: 'handoff_promise_without_handoff',
+          reason: ctx.handoffDisponivel === false ? RAZAO_DE_PASSAGEM_SEM_FERRAMENTA : RAZAO_DE_PASSAGEM_SEM_CASO,
+        };
+      }
+      return { pass: true };
+    }
     if (ctx.hasOpenCase || ctx.openedCaseThisTurn) return { pass: true };
     // Lê TRÊS sinais, em OU — e o OU é o ponto. Exigir todos faria o conserto
     // não consertar nada: o léxico de humano (`detectHumanPromise`) é o filtro
@@ -1084,10 +1165,10 @@ export function anunciaVerificacaoDeAgenda(body: string): boolean {
  * "`a`, `b` ou `c`". Usado pelo veto de agenda e pelo bloco residente de agenda
  * (`inbound-turn.ts`), que precisam nomear as MESMAS ferramentas do mesmo jeito.
  */
-export function nomesDasFerramentas(nomes: readonly string[]): string {
+export function nomesDasFerramentas(nomes: readonly string[], conjuncao = ' ou '): string {
   const marcados = nomes.map((n) => `\`${n}\``);
   if (marcados.length <= 1) return marcados.join('');
-  return `${marcados.slice(0, -1).join(', ')} ou ${marcados[marcados.length - 1]}`;
+  return `${marcados.slice(0, -1).join(', ')}${conjuncao}${marcados[marcados.length - 1]}`;
 }
 
 /**
@@ -1240,12 +1321,12 @@ function renderVetoDeRegistroSemEfeito(desfecho: LeituraDoEfeito, ferramentas: s
   const caminhoHonesto =
     'Diga ao cliente o que é verdade — o interesse ainda NÃO está registrado — e chame a ' +
     'ferramenta agora, respondendo com base no retorno dela. Se não conseguir registrar, ' +
-    'diga que vai passar para a equipe em vez de afirmar que está feito.';
+    'passe a conversa para a equipe em vez de afirmar que está feito.';
   if (desfecho === 'incerto') {
     return (
       `Você disse que o interesse foi registrado, mas ${ferramentas} ficou SEM DESFECHO ` +
       'confirmado neste turno: não se sabe se gravou. Não afirme sucesso nem repita a escrita ' +
-      '— peça à equipe para conferir e diga ao cliente que você vai confirmar.'
+      `— ${OFERECA_A_EQUIPE}.`
     );
   }
   if (desfecho === 'falhou') {
@@ -1619,9 +1700,11 @@ export interface RunBeforeSendArgs {
    * dentro de W minutos, com a conversa junto — o par inteiro num objeto só para
    * que não exista tentativa "armada" sem saber de que atendimento se conta.
    *
-   * AUSENTE (default) = no-op. Só o `send_message` do turno de entrada passa
-   * isto (`inbound-turn.ts`; ver `GateContext.tetoDeRespostas`). Disparo de
-   * prospecção não atravessa esta cadeia, e follow-up é retomada — não resposta.
+   * AUSENTE (default) = no-op. Armam isto os caminhos de RESPOSTA: o
+   * `send_message` do turno de entrada (`inbound-turn.ts`) e o aviso de
+   * escalação (`avisarLeadDaEscalacao`, #5938 — a fala retida e a frase genérica
+   * do produto). Ver `GateContext.tetoDeRespostas`. Disparo de prospecção não
+   * atravessa esta cadeia, e follow-up é retomada — não resposta.
    *
    * A contagem é lida SOB o lock do número (como o estado de pacing/spinning):
    * é o que faz a tentativa enxergar a resposta que o job anterior efetivou.
@@ -1681,6 +1764,16 @@ export interface RunBeforeSendArgs {
   openedCaseThisTurn?: boolean;
   /** Ver `GateContext.handoffDisponivel` (#5191). Ausente = passagem fora do turno. */
   handoffDisponivel?: boolean;
+  /**
+   * Ver `GateContext.handoffFeitoNesteTurno` (#5525). **A presença arma o freio de
+   * promessa-de-passagem nos casos DESLIGADOS**; ausente = freio desarmado (o
+   * chamador não sabe se houve passagem — resposta aprovada, follow-up, textos do
+   * roteador, template). Quem informa aqui é o turno de inbound, com
+   * `passouParaAEquipe`, e o aviso de escalação, com `true`.
+   */
+  handoffFeitoNesteTurno?: boolean;
+  /** Ver `GateContext.declaraPessoa`. */
+  declaraPessoa?: boolean;
   /** Ver `GateContext.humanPromiseExtraTargets`. Ausente = só cargos genéricos. */
   humanPromiseExtraTargets?: readonly string[];
   /**
@@ -1745,7 +1838,21 @@ export interface RunBeforeSendArgs {
    * corpo FINAL (o disclosureGate F4-05 pode emendá-lo via `amendBody`): quem monta o send DEVE
    * enviar este `body`, não o corpo original capturado antes da cadeia.
    */
-  send: (body: string) => Promise<ChannelSendResult>;
+  send: (body: string, saldo?: SaldoDoEnvio) => Promise<ChannelSendResult>;
+}
+
+/**
+ * O que ainda cabe nos limites lidos sob o lock, entregue ao `send` (#5924).
+ * Ausente = nenhum limite lido nesta tentativa (o `send` segue como antes).
+ */
+export interface SaldoDoEnvio {
+  /**
+   * Quantas mensagens físicas ainda cabem no teto de respostas da CONVERSA
+   * (`porConversa - naJanela`, sempre >= 1 quando o gate passou). O teto conta
+   * cada bolha e cada foto (`teto-de-respostas.ts`), mas o gate roda uma vez
+   * por envio: sem este número, uma resposta de 3 bolhas com 19/20 fechava em 22.
+   */
+  respostasQueCabem?: number;
 }
 
 /** Pure chain shared by real delivery and preview; no locks, writes or transport. */
@@ -1923,7 +2030,22 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
     args.conferirAfirmacoes ? args.conferirAfirmacoes(bodyDoModelo) : null,
   ]);
 
-  const client = await args.pool.connect();
+  // The number's slot: taken before the connection and the number's lock, in its own
+  // statement, so it is committed at once and no sender ever waits for one lock holding the other.
+  const { vaga, teto: tetoDaVaga, retomada } = await reservarVagaDoNumero(args);
+  let vagaGasta = false;
+  const devolverASobra = async () => {
+    // Vetoed or failed: the rollback kept the slot, and nothing left.
+    // A slot left by a dead attempt may be the only trace of a send: keep it.
+    if (!vaga || vagaGasta || retomada) return;
+    await devolverVaga(args.pool, args.tenantId, vaga).catch((err: unknown) => {
+      args.log.warn('vaga do número não devolvida', { error: err instanceof Error ? err.name : 'unknown' });
+    });
+  };
+  const client = await args.pool.connect().catch(async (err: unknown) => {
+    await devolverASobra();
+    throw err;
+  });
   // #2506: consulta que estoura o query_timeout rejeita sem destruir o socket
   // (pg 8.23). Liberar com release() sem erro devolve um cliente com a transação
   // antiga aberta, e o pool o reempresta nela — o envio seguinte rodaria dentro
@@ -1990,11 +2112,19 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
       args.channelSessionId,
       args.log,
     );
+    // Inside this transaction only: others still see the slot taken; here it must not count
+    // twice, nor look like the last message sent. Commit swaps it for the send's record.
+    if (vaga) await devolverVaga(client, args.tenantId, vaga);
     const pacingState = await loadPacingState(client, args.tenantId, args.channelSessionId, {
       now: args.now,
       timezone: pacingCfg.knobs.timezone,
       numberActivatedAt: pacingCfg.numberActivatedAt,
     });
+    // No slot left: the gate must say so even if one was given back meanwhile.
+    if (vaga === null && tetoDaVaga !== null) {
+      pacingState.sentToday = Math.max(pacingState.sentToday, tetoDaVaga);
+      pacingState.abordagensToday = Math.max(pacingState.abordagensToday ?? 0, tetoDaVaga);
+    }
     const spinningKnobs = await loadSpinningKnobs(
       client,
       args.tenantId,
@@ -2098,6 +2228,7 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
       promise: {
         table: promise?.table ?? null,
         ...(promise?.versionId !== undefined ? { versionId: promise.versionId } : {}),
+        ...(promise?.moeda !== undefined ? { moeda: promise.moeda } : {}),
       },
       semanticPromise,
       factualClaim,
@@ -2112,6 +2243,15 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
       hasOpenCase: args.hasOpenCase ?? false,
       openedCaseThisTurn: args.openedCaseThisTurn ?? false,
       handoffDisponivel: args.handoffDisponivel ?? false,
+      // #5525 — PRESENÇA, não valor: `undefined` aqui é o que deixa o freio de
+      // promessa-de-passagem desarmado para os chamadores que não informam o
+      // campo (resposta aprovada, follow-up, textos do roteador, template). Um
+      // `?? false` transformava "não sei" em "não houve passagem" e vetava os
+      // cinco. Ver `GateContext.handoffFeitoNesteTurno`.
+      ...(args.handoffFeitoNesteTurno !== undefined
+        ? { handoffFeitoNesteTurno: args.handoffFeitoNesteTurno }
+        : {}),
+      ...(args.declaraPessoa !== undefined ? { declaraPessoa: args.declaraPessoa } : {}),
       ...(args.humanPromiseExtraTargets !== undefined
         ? { humanPromiseExtraTargets: args.humanPromiseExtraTargets }
         : {}),
@@ -2208,12 +2348,22 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
     // ctx.body é o corpo FINAL (emendado pelo disclosureGate F4-05 quando aplicável).
     if (args.approvedReply && ctx.body !== args.body)
       throw new Error('reply_body_changed_reapproval_required');
-    const outcome = await args.send(ctx.body);
+    // #5924 — o gate do teto passou com `naJanela < porConversa`; o envio leva o
+    // saldo para cortar as bolhas e fotos nele (ver `SaldoDoEnvio`).
+    const respostasQueCabem =
+      respostasDaConversa?.naJanela != null
+        ? Math.max(1, respostasDaConversa.porConversa - respostasDaConversa.naJanela)
+        : undefined;
+    const outcome =
+      respostasQueCabem !== undefined
+        ? await args.send(ctx.body, { respostasQueCabem })
+        : await args.send(ctx.body);
 
     // Registra pacing + copy SÓ no envio físico fresco ('sent'). 'already_sent'/'queued'
     // já foram (ou serão) contabilizados na tentativa original — o ledger F2-06 faz as
     // repetições curto-circuitarem, então re-registrar aqui inflaria o cap.
-    if (outcome.kind === 'sent') {
+    // `already_sent` over a dead attempt's slot: that send was never recorded.
+    if (outcome.kind === 'sent' || (outcome.kind === 'already_sent' && retomada)) {
       await recordSend(client, args.tenantId, args.channelSessionId, args.now, {
         resposta: tipoDeEnvio(args.resposta) === 'resposta',
         ...(abordagem !== undefined ? { abordagem } : {}),
@@ -2234,6 +2384,7 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
     }
     await client.query('commit');
     transacaoFechada = true;
+    vagaGasta = true; // swapped for the send's record, or given back by the delete above
     // Auditoria DURÁVEL por run (F4-08 acc 3): gravada DEPOIS do commit — antes, o insert em
     // `before_send_traces` (FK `contacts`) saía pelo pool enquanto a tx aberta segurava o
     // `contacts` e podia enfileirar atrás de um DDL (#2426). Autônoma no pool; falha vira
@@ -2253,7 +2404,50 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
     throw err;
   } finally {
     client.release(erroNaTransacao);
+    await devolverASobra();
   }
+}
+
+/**
+ * `teto: null` = this send spends no cap. `vaga: null` with a cap = the cap is full.
+ *
+ * The lot is the job: repeating a job that died after reserving takes its slot back instead of
+ * a second one (`retomada`). A send that commits swaps the slot for its record, so the next
+ * send of the same job starts clean.
+ */
+export async function reservarVagaDoNumero(
+  args: RunBeforeSendArgs,
+): Promise<{ vaga?: string | null; teto: number | null; retomada?: boolean }> {
+  if (tipoDeEnvio(args.resposta) === 'resposta') return { teto: null };
+  const cfg = await loadChannelKnobs(args.pool, args.tenantId, args.channelSessionId, args.log);
+  if (!canalTemRiscoDeBanimento(await loadChannelProvider(args.pool, args.tenantId, args.channelSessionId))) {
+    return { teto: null };
+  }
+  const soAbordagem = cfg.knobs.tetoSoAbordagem === true;
+  // A follow-up of someone already approached does not spend a cap that counts approaches.
+  if (soAbordagem && (await countPriorAcceptedSends(args.pool, args.tenantId, args.leadId, args.channelSessionId)) > 0) {
+    return { teto: null };
+  }
+  const teto = tetoDoDia(args.now, cfg.knobs.warmupDailyCaps, cfg.numberActivatedAt, args.crmDailyLimit);
+  if (teto === null) return { teto };
+  const lote = args.jobId === undefined ? undefined : `envio:${args.jobId}`;
+  const retomada =
+    lote !== undefined &&
+    (
+      await args.pool.query(
+        "select 1 from pacing_ledger where organization_id = $1 and id = md5($2::text || ':1')::uuid",
+        [args.tenantId, lote],
+      )
+    ).rows.length > 0;
+  const vaga = await reservarVaga(args.pool, {
+    organizationId: args.tenantId,
+    channelSessionId: args.channelSessionId,
+    desde: dayStartInTz(args.now, cfg.knobs.timezone),
+    teto,
+    soAbordagem,
+    lote,
+  });
+  return { vaga, teto, retomada };
 }
 
 /**

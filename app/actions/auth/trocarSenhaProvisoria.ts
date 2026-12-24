@@ -1,5 +1,6 @@
 "use server";
 
+import { endIssuedAccess } from "@/lib/auth/end-issued-access";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
@@ -7,6 +8,7 @@ import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { resetPasswordSchema, type ResetPasswordInput } from "@/lib/auth/schemas";
+import { validarSenhaComContexto } from "@/lib/auth/senha-contextual";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { loadAuthUser } from "@/lib/auth/server";
 import { permanentAccessError } from "@/lib/impersonate/support";
@@ -14,6 +16,7 @@ import { organizacoesComSenhaProvisoria } from "@/lib/auth/senha-provisoria";
 import { bloqueioProgressivoDeConta } from "@/lib/auth/rate-limit";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
+import { esquecerDispositivosConfiaveis } from "@/lib/auth/dispositivo-confiavel";
 
 export type TrocaSenhaProvisoriaResult = {
   ok: false;
@@ -90,6 +93,16 @@ export async function trocarSenhaProvisoria(
     if (bloqueio.bloqueado) return { ok: false, error: "rate_limited" };
   }
 
+  const erroDeContexto = await validarSenhaComContexto({
+    senha: parsed.data.password,
+    email: emailDaConta,
+    organizationId: orgs[0] ?? null,
+    idioma: user.idioma,
+  });
+  if (erroDeContexto) {
+    return { ok: false, error: "validation_error", details: { password: [erroDeContexto] } };
+  }
+
   const hdrs = await headers();
   const requestId = hdrs.get("x-request-id");
   const ip = ipDoCliente(hdrs);
@@ -112,6 +125,21 @@ export async function trocarSenhaProvisoria(
     });
     return { ok: false, error: "update_failed" };
   }
+
+  // A new password means no browser stays excused from the code. Never blocks the
+  // change, which already happened.
+  await esquecerDispositivosConfiaveis(user.id).catch((e: unknown) =>
+    logger.error("password changed, but the trusted devices were not forgotten", {
+      user_id: user.id,
+      message: e instanceof Error ? e.message : String(e),
+    }),
+  );
+
+  // The other sessions end with their issued tokens; this one goes on. Without a
+  // verified session id nothing is ended, so the person is never thrown out.
+  const { data: verified } = await supabase.auth.getClaims();
+  if (verified?.claims.session_id) await endIssuedAccess(user.id, verified.claims.session_id);
+  else logger.error("password changed, but the session could not be told apart", { user_id: user.id });
 
   // Quem escreve é o service-role: a coluna não tem caminho de escrita para o
   // usuário comum (ver o cabeçalho de `lib/auth/senha-provisoria.ts`). O filtro

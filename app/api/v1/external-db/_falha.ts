@@ -13,6 +13,7 @@
  * problema real é configuração do servidor. O estado errado é do recurso; 500 é
  * o que diz isso.
  */
+import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import type { NextResponse } from "next/server";
 
 import { fail, type ApiError } from "@/lib/api/wrappers";
@@ -30,7 +31,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
  */
 export async function seModuloDesligado(requestId: string): Promise<NextResponse<ApiError> | null> {
   if (await moduloLigado(createAdminClient(), "banco_externo")) return null;
-  return fail("not_found", "Not found.", 404, { requestId });
+  return await recusaDeModulo(requestId, fail("not_found", "Not found.", 404, { requestId }));
 }
 
 export function respostaDeAcesso(
@@ -40,6 +41,8 @@ export function respostaDeAcesso(
   const t = (texto: string) => (idioma ? traduzir(texto, idioma) : texto);
 
   switch (motivo) {
+    case "modulo_ilegivel":
+      return fail("service_unavailable", t("Serviço indisponível. Tente de novo em instantes."), 503, { requestId });
     case "modulo_desligado":
       return fail("not_found", "Not found.", 404, { requestId });
     case "nao_encontrada":

@@ -419,6 +419,11 @@ export function idadeEmDias(
   return Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 86_400_000)) : 0;
 }
 
+/** Without a declared date the number is as old as its channel. */
+export function ativacaoDoNumero(declarada?: string | null, canalCriadoEm?: string | null): string | null {
+  return declarada ?? canalCriadoEm ?? null;
+}
+
 /**
  * O número já passou do aquecimento? A régua é a do controle de ritmo (#2432):
  * o aquecimento terminou quando ele não põe mais teto por idade — a data em
@@ -453,9 +458,11 @@ export function knobsView(
   row: ChannelKnobsRow | null,
   agora: Date = new Date(),
   fusoDaOrg?: string | null,
+  /** `channel_sessions.created_at`: the age of a number without a declared date. */
+  canalCriadoEm?: string | null,
 ) {
   const efetivo = effectiveKnobs(row, fusoDaOrg);
-  const dias = idadeEmDias(row, agora);
+  const dias = idadeEmDias({ number_activated_at: ativacaoDoNumero(row?.number_activated_at, canalCriadoEm) }, agora);
   return {
     effective: efetivo,
     overrides: row,

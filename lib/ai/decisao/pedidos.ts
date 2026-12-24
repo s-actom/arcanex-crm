@@ -5,9 +5,9 @@
  * Hoje quem percebe os dois pedidos é uma REGRA, sem IA: a detecção de pedido
  * explícito de pessoa e as palavras de passagem do agente (no turno), e
  * `lib/opt-out/deteccao.ts` (na entrada da mensagem, que bloqueia, e no turno,
- * que para de responder). Ela é precisa e estreita: medido, a de pessoa pegou 0
- * de 5 pedidos em linguagem natural ("alguém de verdade", "chama o dono"), em
- * que o Jev deu de 0,94 a 0,99.
+ * que para de responder). A de pessoa lê a estrutura do pedido em sete línguas:
+ * medido numa revisão independente, pegou 170 de 224 pedidos claros. O que ela
+ * deixa passar ("o gerente tem que ver isso") é o que se pergunta ao Jev.
  *
  * ═══ A CASCATA É ESTRUTURAL ═══
  *
@@ -61,7 +61,7 @@
  * sozinha). Nunca lança.
  */
 import type { InboxKind } from "@/lib/agent-engine/db/repository";
-import { costCents } from "@/lib/agent-engine/edge/llm/pricing";
+import { costCentsComDegrau } from "@/lib/agent-engine/edge/llm/pricing";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { logger } from "@/lib/logger";
@@ -431,7 +431,7 @@ async function gravar(
     output_tokens: r.uso.tokensDeSaida,
     // Fracionário: a centavo por chamada, o Jev custaria ~600x o preço real.
     // Versão sem preço na tabela sai `null`, nunca o preço de outra.
-    cost_cents: costCents(r.modelo, {
+    cost_cents: costCentsComDegrau(r.modelo, {
       inputTokens: r.uso.tokensDeEntrada,
       outputTokens: r.uso.tokensDeSaida,
       cacheReadTokens: 0,

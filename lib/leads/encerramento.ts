@@ -21,6 +21,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
+import { ehAgenteInterno, recusaFechoSemPessoa } from "@/lib/leads/fecho-exige-pessoa";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -28,6 +29,7 @@ import { posicaoDeEntradaNaEtapa } from "@/lib/kanban/entrada-na-etapa";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { registraFalhaDeAtividade } from "@/lib/leads/activity-write-failure";
 import { moveARecorrenciaNoFecho } from "@/lib/financeiro/recorrencia-do-fecho";
+import { encerraPropostaDeReativacao } from "@/lib/leads/reactivation";
 import {
   camposComAnexo,
   recusaDeCamposObrigatorios,
@@ -71,6 +73,8 @@ export interface EncerraDemandaInput {
    * e nada é escrito — a decisão humana vence. Os caminhos humanos não usam.
    */
   travaOtimista?: boolean;
+  /** Set only by the funnel transfer (`transfereParaOFunil`). */
+  transferenciaDeFunil?: boolean;
 }
 
 export interface DemandaEncerrada {
@@ -186,6 +190,17 @@ export async function preparaEncerramentoDemanda(
         ctx.idioma ?? "pt-BR",
       ),
     );
+  }
+
+  // A funnel transfer closes the origin as an internal move, not as a commercial loss.
+  if (!input.transferenciaDeFunil && ehAgenteInterno(ctx.actor)) {
+    await recusaFechoSemPessoa(supabase, {
+      organizationId: ctx.organization_id,
+      leadId: input.leadId,
+      desfecho: input.desfecho,
+      etapa: (stage as { name: string }).name,
+      requestId: ctx.requestId,
+    });
   }
 
   const terminalStageId = (stage as { id: string }).id;
@@ -381,6 +396,24 @@ export async function registraEncerramentoDemanda(
     userId: ctx.actor.type === "user" ? ctx.actor.id : null,
     origem: "lib/leads/encerramento.encerraDemanda",
     requestId: ctx.requestId,
+  });
+
+  // ── A PROPOSTA DE RETOMADA NÃO SOBREVIVE AO FECHO (#6517) ──────────────────
+  //
+  // Esta é a porta compartilhada dos fechos por botão (/win, /lose), clone,
+  // cold call, transferência entre funis, pós-entrada, pagamento, LGPD e MCP
+  // de retenção. NÃO passam por aqui, e fecham pelo gatilho do banco: o arrasto
+  // no quadro (`leads/[id]/move`), o lote (`leads/bulk`) e o `moveLeadHandler`
+  // (MCP `crm_move_lead_stage`, ações de automação, IA). Neles quem encerra a
+  // proposta é o gatilho `trg_crm_leads_encerra_reativacao_no_fecho` (migration
+  // 9777, #6716). Aqui ele já disparou no UPDATE acima, e esta chamada acha 0
+  // linhas: fica para o fecho não depender da ordem.
+  //
+  // Falha BAIXA dentro do próprio helper: o negócio já fechou e o fecho não
+  // pode ser desfeito porque a proposta não foi encerrada.
+  await encerraPropostaDeReativacao(supabase, {
+    organizationId: ctx.organization_id,
+    leadId: input.leadId,
   });
 
   // `fn_crm_lead_close_on_stage` atualiza o status e o trigger de eventos grava

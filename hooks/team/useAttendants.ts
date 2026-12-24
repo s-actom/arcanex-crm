@@ -22,7 +22,8 @@ export interface AttendantAvailability {
   schedule: AvailabilitySchedule;
   updated_at: string | null;
   /** Conversas abertas atribuídas (G5-04): a mesma carga que o router usa. */
-  current_load: number;
+  /** null when this viewer cannot know it (restricted seller looking at a colleague). */
+  current_load: number | null;
   /**
    * Carimbo do último sinal de presença do navegador (issue #996). `null` =
    * nunca abriu nenhuma tela logado. Vem do emissor

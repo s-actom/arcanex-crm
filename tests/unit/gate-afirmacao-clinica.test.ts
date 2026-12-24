@@ -130,7 +130,8 @@ describe("a cadeia REAL barra a afirmação clínica — e só quando armada", (
       code: "clinical_claim",
       detail: { clinical_kinds: "diagnostico,prescricao" },
     });
-    const sql = String(inserts.mock.calls[0]?.[0] ?? "");
+    // The knobs of the number are read through the pool first: look for the insert among the calls.
+    const sql = inserts.mock.calls.map((c) => String(c[0])).join("\n");
     expect(sql).toMatch(/insert into before_send_traces/);
   });
 
@@ -168,7 +169,11 @@ function corpoDoExecute(ancora: string, fim: string): string {
 
 describe("fiação do gate — a escolha da organização chega ao send_message", () => {
   it("send_message arma pela camada da organização, com padrão desligado", () => {
+    // #5525 — as travas do corpo do modelo moram num ponto só, que o send_message espalha.
     expect(corpoDoExecute("send_message: tool({", "update_lead_state: tool({")).toMatch(
+      /\.\.\.\(await travasDoCorpoDoModelo\(body\)\)/,
+    );
+    expect(corpoDoExecute("const travasDoCorpoDoModelo = ", "const outcomes")).toMatch(
       /enforceClinicalClaim:\s*camadaLigada\(camadas\.afirmacao_clinica,\s*false\)/,
     );
   });

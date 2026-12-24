@@ -37,6 +37,7 @@ vi.mock("@/lib/api/auth-dual", () => ({ resolveAuthDual: vi.fn() }));
 vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({ checkRateLimit: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/messaging/ritmo-do-envio-por-token", () => ({
+  devolverEnvioPorToken: vi.fn(async () => {}),
   depsDoRitmo: vi.fn(async () => ({})),
   segurarEnvioPorToken: vi.fn(async () => null),
   registrarEnvioPorToken: vi.fn(async () => {}),
@@ -254,7 +255,14 @@ let resolvedor = bancoDoResolvedor();
 function autenticado(opcoes: { conversaResolvida?: string; sessoes?: Linha[] } = {}) {
   idempotencia = bancoDaIdempotencia();
   resolvedor = bancoDoResolvedor({ channel_sessions: opcoes.sessoes }, opcoes.conversaResolvida);
-  mockedAdmin.mockImplementation(() => resolvedor.db as never);
+  mockedAdmin.mockImplementation(
+    () =>
+      ({
+        ...resolvedor.db,
+        from: (tabela: string) =>
+          (tabela === "idempotency_keys" ? idempotencia.supabase : resolvedor.db).from(tabela),
+      }) as never,
+  );
   mockedAuth.mockResolvedValue({
     ok: true,
     organizationId: ORG,

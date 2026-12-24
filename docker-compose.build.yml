@@ -1,5 +1,5 @@
 # Override OPCIONAL para buildar a imagem localmente em vez de puxar do registry.
-# Uso (avançado — requer VPS >=4GB RAM ou swap; build leva ~15-25min num VPS):
+# Uso (avançado — requer >= 8 GB de RAM e swap somados; build leva ~15-25min num VPS):
 #   docker compose -f docker-compose.prod.yml -f docker-compose.build.yml build
 #   docker compose -f docker-compose.prod.yml up -d
 #
