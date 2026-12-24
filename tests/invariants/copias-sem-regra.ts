@@ -12,7 +12,6 @@ export const REASONS: Record<string, string> = {
   agencia_clientes: "restricted by policy: agency managers only [policy]",
   agencia_configuracoes: "restricted by policy: agency managers only [policy]",
   ai_agent_version_channels: "ids only [columns]",
-  ai_agent_versions: "configuration only [columns and writer path; values typed by staff]",
   ai_budgets: "configuration only [columns and writer path; values typed by staff]",
   ai_models: "catalog [columns and writer path]",
   ai_pricing: "catalog [columns and writer path]",
@@ -110,6 +109,7 @@ export const REASONS: Record<string, string> = {
 
 /** NOT an exemption: each still needs the proof described. Listed so they stay in sight. */
 export const UNPROVEN: Record<string, string> = {
+  ai_agent_versions: "system_prompt receives applied AI proposals, which may quote a client, and any member reads the table; not restricted because the board and the agent assignment list read version_number with the person's session (seen: writer path, readers)",
   calendar_locations: "keeps addresses typed while booking, which may be a customer's home",
   ai_agents: "config/guardrails jsonb and prompts are free text; may hold test phone numbers or customer examples (seen: not all writers read)",
   ai_faq_items: "typed Q&A free text; may mention customers (seen: writer path)",
