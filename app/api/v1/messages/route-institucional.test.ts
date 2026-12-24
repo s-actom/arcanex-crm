@@ -264,17 +264,15 @@ describe("POST /api/v1/messages — envio institucional (PR 02)", () => {
     const res = await POST(requisicao({ conversation_id: CONV, body: "Oi legado" }, KEY_2));
     expect(res.status).toBe(201);
 
+    // Omitting dispatch_mode must not change the body's digest. Since 9850 the digest also carries who asked
+    // (TOKEN_ID), so a receipt written before the update answers 409 instead of replaying to anyone.
     const hashEsperado = hashDaColuna(
-      hashDoCorpo({
-        body: "Oi legado",
-        conversation_id: CONV,
-        type: "text",
-      }),
+      hashDoCorpo({ autor: TOKEN_ID, corpo: { body: "Oi legado", conversation_id: CONV, type: "text" } }),
     );
     const hashCanonicoOrdenado =
       "\\x" +
       createHash("sha256")
-        .update(JSON.stringify({ body: "Oi legado", conversation_id: CONV, type: "text" }))
+        .update(JSON.stringify({ autor: TOKEN_ID, corpo: { body: "Oi legado", conversation_id: CONV, type: "text" } }))
         .digest("hex");
     const linha = [...idem.values()][0]!;
     expect(linha.request_hash).toBe(hashEsperado);
