@@ -1307,7 +1307,7 @@ function InboxNoEscopo({
 
             The 3.5rem floor keeps the search row whole when the keyboard leaves
             so little that 45% is shorter than the field being typed in. */}
-        <div className="@container shrink-0 [@media(max-height:600px)_and_(pointer:coarse)]:max-h-[45%] [@media(max-height:600px)_and_(pointer:coarse)]:min-h-14 [@media(max-height:600px)_and_(pointer:coarse)]:overflow-y-auto">
+        <div className="@container shrink-0 [@media(max-height:600px)_and_(pointer:coarse)]:max-h-[45%] [@media(max-height:600px)_and_(pointer:coarse)]:overflow-y-auto [@media(max-height:600px)_and_(pointer:coarse)]:min-h-14">
         {/* A lying phone has no height for a strip of its own: the command
             moves into the search row there. */}
         {!alturaCurta && <BotaoIniciarConversa aoAbrir={abrirNovaConversa} />}
