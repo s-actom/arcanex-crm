@@ -282,6 +282,25 @@ function avisoDeDataNoPassado(dia: string, agora: Date, fusoDaRegra: string, ult
   };
 }
 
+/** A service leaves these hours out as it does the taken ones, but nobody could see them. */
+const CALENDAR_NOT_READ: ReadonlySet<string> = new Set(["availability_unverified", "publication_unavailable"]);
+
+/** The hours of a service that are not in the list because their calendar could not be read. */
+function hoursNotRead(consulta: ConsultaOk) {
+  return (consulta.servico?.availability ?? []).flatMap((a) =>
+    a.reason !== null && CALENDAR_NOT_READ.has(a.reason) ? [{ inicio: new Date(a.starts_at), motivo: a.reason }] : [],
+  );
+}
+
+/** What to do about them. No promise: whoever takes over the conversation is announced by the system. */
+function insteadOfHoursNotRead(haLivres: boolean): string {
+  return (
+    "não diga ao cliente que está ocupado nem lotado, diga que não conseguiu confirmar, sem escrever a hora. " +
+    (haLivres ? "Ofereça ao cliente uma das opções de `horarios`; se nenhuma servir, " : "Para a equipe ver a agenda, ") +
+    "chame a ferramenta de passar para um humano, sem anunciar: o sistema avisa o cliente."
+  );
+}
+
 /** "Seg 01/09 às 14:00" → "14:00": a hora local, na MESMA régua que o modelo fala. */
 function horaLocalDoRotulo(rotulo: string): string {
   const marca = rotulo.lastIndexOf(" às ");
@@ -416,6 +435,7 @@ export const crmFindFreeSlots: McpToolDefinition<typeof horariosLivresShape> = {
     "Se ele for false, o atendente ainda não publicou os horários dele — não invente horários e " +
     `não diga que está lotado: ${OFERECA_A_EQUIPE}. ` +
     "`motivo: data_no_passado` = o `dia` já passou: nunca diga reservado; consulte `proxima_ocorrencia`. " +
+    "Horário cujo calendário não pôde ser lido fica fora da lista e pode estar livre: `mensagem` diz o que fazer. " +
     "Se `fuso_suposto` for true, o fuso da agenda não foi escolhido por ninguém, veio do padrão: " +
     "ofereça o horário pedindo confirmação em vez de afirmar. " +
     "REMARCAR — a cliente JÁ tem compromisso e pede outro dia ou hora: localize primeiro com " +
@@ -501,13 +521,12 @@ export const crmFindFreeSlots: McpToolDefinition<typeof horariosLivresShape> = {
     // `dia` sozinho recorta naquele dia local; com `dias_a_frente`, recorta só o
     // que vem ANTES dele (a faixa larga alcança a véspera em fusos a leste).
     // YYYY-MM-DD compara como string na ordem do calendário.
-    const slotsDoPeriodo =
-      diaPedido === undefined
-        ? consulta.slots
-        : consulta.slots.filter((s) => {
-            const local = diaLocalISO(s.inicio, consulta.fusoDaRegra);
-            return comPeriodo ? local >= diaPedido : local === diaPedido;
-          });
+    const noPeriodo = (s: { inicio: Date }) => {
+      if (diaPedido === undefined) return true;
+      const local = diaLocalISO(s.inicio, consulta.fusoDaRegra);
+      return comPeriodo ? local >= diaPedido : local === diaPedido;
+    };
+    const slotsDoPeriodo = consulta.slots.filter(noPeriodo);
     // Aditivo: quem pede data válida recebe exatamente o que recebia.
     const passado =
       diaPedido === undefined
@@ -520,6 +539,13 @@ export const crmFindFreeSlots: McpToolDefinition<typeof horariosLivresShape> = {
           );
     return {
       ...payloadDeHorarios(consulta, slotsDoPeriodo, input.limite ?? HORARIOS_PADRAO),
+      ...(hoursNotRead(consulta).some(noPeriodo)
+        ? {
+            mensagem:
+              "O calendário de alguns horários deste período não pôde ser lido. Eles não estão em `horarios` e cada um pode estar livre: " +
+              insteadOfHoursNotRead(slotsDoPeriodo.length > 0),
+          }
+        : {}),
       ...(passado ?? {}),
     };
   },
@@ -1210,6 +1236,21 @@ export const crmFindAndBookAppointment: McpToolDefinition<typeof consultarEMarca
       const passado = avisoDeDataNoPassado(input.dia, agora, consulta.fusoDaRegra);
       if (passado !== null) {
         return { ...payloadDeHorarios(consulta, slotsDoDia, HORARIOS_PADRAO), marcado: false, ...passado };
+      }
+      const naoLido = hoursNotRead(consulta).find(
+        (h) =>
+          diaLocalISO(h.inicio, consulta.fusoDaRegra) === input.dia &&
+          horaLocalDoRotulo(rotuloLocal(h.inicio, consulta.fusoDaRegra)) === pedido,
+      );
+      if (naoLido !== undefined) {
+        return {
+          ...payloadDeHorarios(consulta, slotsDoDia, HORARIOS_PADRAO),
+          marcado: false,
+          motivo: naoLido.motivo,
+          mensagem:
+            `O calendário de ${pedido} em ${input.dia} não pôde ser lido, e NADA foi marcado. O horário pode estar livre: ` +
+            insteadOfHoursNotRead(slotsDoDia.length > 0),
+        };
       }
       return {
         ...payloadDeHorarios(consulta, slotsDoDia, HORARIOS_PADRAO),

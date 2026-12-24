@@ -46,7 +46,7 @@ const EDITAR_ASSISTENTES = "editar assistentes (só admin, por aplicativo conect
 
 const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_list_event_types": { tokens: 229, motivo: "+25: sem resposta, pergunta ao cliente se quer uma pessoa em vez de prometer que alguém confirma (medido)" },
-  "crm_find_free_slots": { tokens: 966, motivo: "#2889: a descrição passou a dizer que cada horário traz `dia` (data civil completa, AAAA-MM-DD) e que `dia` deve ser OMITIDO em pedido aberto; o esquema aceita null no `dia` e no `dias_a_frente` (anyOf), que é o que o GPT manda no opcional que não usa; +25: sem resposta, pergunta ao cliente se quer uma pessoa em vez de prometer que alguém confirma (medido)" },
+  "crm_find_free_slots": { tokens: 994, motivo: "#2889: a descrição passou a dizer que cada horário traz `dia` (data civil completa, AAAA-MM-DD) e que `dia` deve ser OMITIDO em pedido aberto; o esquema aceita null no `dia` e no `dias_a_frente` (anyOf), que é o que o GPT manda no opcional que não usa; +25: sem resposta, pergunta ao cliente se quer uma pessoa em vez de prometer que alguém confirma (medido); +28: an hour whose calendar could not be read is not in the list and may be free (measured)" },
   "crm_list_appointments": { tokens: 1478, motivo: BASE },
   "crm_search_contacts": { tokens: 135, motivo: BASE },
   "crm_get_contact": { tokens: 188, motivo: BASE },
@@ -390,7 +390,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +23 em `crm_close_demand` (o agente da casa não fecha; vira pedido). MEDIDO pelo próprio teste com os dois: 56551.
 // +50 on request_human_handoff (the notice to the customer, in their language), and +89 on five texts
 // that asked the model to promise a check nobody makes and now ask the customer first. Measured: 56690.
-const TETO_TOTAL = 56790;
+// +28 on crm_find_free_slots (an hour whose calendar could not be read may be free). Measured: 56818.
+const TETO_TOTAL = 56818;
 
 const VARIANTE = "schedule_followup (com negócio)";
 
