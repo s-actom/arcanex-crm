@@ -362,6 +362,70 @@ describe("the whole update.sh", () => {
     expect(kit.running()).toEqual(expect.arrayContaining(["app 0.9.0", "worker 0.9.0"]));
   }, 900_000);
 
+  // Every project of a region answers at the same server, port and database: only the account differs.
+  const pooler = (project: string) => `postgresql://postgres.${project}:p@ss@aws-0-eu-west-1.pooler.supabase.com:5432/postgres`;
+  const direct = (project: string) => `postgresql://postgres:p@ss@db.${project}.supabase.co:5432/postgres`;
+  const [HALF, GOOD] = ["abcdefghijklmnopqrst", "zyxwvutsrqponmlkjihg"];
+  const marked = (stage: string, project: string) =>
+    `quem=repor\nsentido=\netapa=${stage}\nalvo=v0.9.0\nservicos=app worker\nendereco=${project}@aws-0-eu-west-1.pooler.supabase.com:5432/postgres\nidentidade=${identity()}\napi=\n`;
+  const identity = () => psql(DB, "select system_identifier || '/' || current_database() from pg_control_system()");
+
+  it.each([["pooler", pooler], ["direct connection", direct]])("a restore cut halfway in one project of the cloud says nothing about another one of the same region (%s)", async (_how, to) => {
+    newDatabase();
+    installed("v0.9.0");
+    const mark = join(kit.repo, ".arcanex-em-curso");
+    // The identity is the same on purpose: both may have come from one image.
+    writeFileSync(mark, marked("carga", HALF));
+    kit.answers({ SUPABASE_DB_URL: to(HALF) });
+    const half = await kit.update();
+    ok(half, 3);
+    expect(half.out).toContain("Este banco está incompleto: não ligo o CRM nele.");
+    const refused = await kit.run(`'${process.cwd()}/selfhost-kit/backup.sh'`);
+    expect(refused.status, refused.out).not.toBe(0);
+
+    kit.answers({ SUPABASE_DB_URL: to(GOOD) });
+    const copied = await kit.run(`'${process.cwd()}/selfhost-kit/backup.sh'`);
+    ok(copied);
+    const good = await kit.update();
+    ok(good);
+    expect(kit.record()).toBe("");
+    expect(kit.running()).toEqual(expect.arrayContaining(["app 0.9.0", "worker 0.9.0"]));
+    // And the one left halfway is still refused when the .env goes back to it.
+    kit.answers({ SUPABASE_DB_URL: to(HALF) });
+    ok(await kit.update(), 3);
+  }, 900_000);
+
+  it("two accounts at a server that is not of Supabase: the identity decides", async () => {
+    newDatabase();
+    installed("v0.9.0");
+    const mark = join(kit.repo, ".arcanex-em-curso");
+    const at = (tenant: string) => kit.answers({ SUPABASE_DB_URL: `postgresql://postgres.${tenant}:x@pooler:6543/postgres` });
+    for (const [recorded, status] of [[identity(), 3], ["1/other", 0]] as const) {
+      writeFileSync(mark, `quem=repor\nsentido=\netapa=carga\nalvo=v0.9.0\nservicos=app worker\nendereco=one@pooler:6543/postgres\nidentidade=${recorded}\napi=\n`);
+      at("two");
+      ok(await kit.update(), status);
+    }
+  }, 900_000);
+
+  it("the data went in and somebody emptied the database since: nothing is turned on over it", async () => {
+    newDatabase();
+    kit.installed("v0.9.0", { app: "exited", worker: "exited" });
+    kit.answers({ SUPABASE_DB_URL: pooler(HALF) });
+    const running = kit.running();
+    const id = identity();
+    psql("postgres", `drop database ${DB} with (force);`);
+    psql("postgres", `create database ${DB};`);
+    expect(identity()).toBe(id);
+    for (const stage of ["banco", "ficheiros"]) {
+      writeFileSync(join(kit.repo, ".arcanex-em-curso"), marked(stage, HALF));
+      const run = await kit.update();
+      ok(run, 3);
+      expect(run.out).toContain("Este banco está vazio: o que a cópia trouxe já não está nele.");
+      expect(kit.running()).toEqual(running);
+      expect(kit.record()).toContain(`etapa=${stage}`);
+    }
+  }, 600_000);
+
   it("a way back cut with everything stopped still counts the image of the voice agent as missing", () => {
     newDatabase();
     installed("v0.9.0");

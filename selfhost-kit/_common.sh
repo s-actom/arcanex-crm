@@ -1357,7 +1357,13 @@ transacoes_esquecidas() {
 # the API belongs to ONE database, so it comes back when that is the one that checked out.
 # If the CRM goes on with another database, `-api` keeps the API of the first one off.
 acesso_pendente() { [ "$(ler_registo quem)" = repor ]; }
-endereco_do_banco() { url_do_schema | sed -E 's#^[^:/]+://(.*@)?##; s#[?].*$##'; }
+# [<tenant>@]<server>:<port>/<database>. Behind a pooler every project of a region has the same
+# server, port and database, and only the end of the account (`postgres.<project>`) tells them apart.
+endereco_do_banco() { url_do_schema | sed -E 's#^[^:/]+://##; s#^[^.:@/]*[.]?([^:@/]*)(:.*)?@#\1@#; s#^@##; s#[?].*$##'; }
+projeto_na_nuvem() {  # <address> → the Supabase project, by the pooler or by the direct connection
+  tr '[:upper:]' '[:lower:]' <<<"$1" | sed -nE 's#^([^@]*@)?db[.]([a-z0-9]+)[.]supabase[.][a-z]+([:/].*)?$#\2#p
+    s#^([a-z0-9]+)@[^:/]*[.]pooler[.]supabase[.][a-z]+([:/].*)?$#\1#p'
+}
 # A conta, o endereço e a porta mudam (pooler, conexão direta) e o banco é o mesmo.
 identidade_do_banco() {
   pg_container -e PGCONNECT_TIMEOUT=10 postgres:17-alpine psql "$(url_do_schema)" -tA -c "/*id-do-banco*/
@@ -1367,11 +1373,24 @@ identidade_do_banco() {
 arquivo_da_api_parada() { printf '%s-api' "$(arquivo_em_curso)"; }
 api_parada() { [ -f "$(arquivo_da_api_parada)" ]; }
 api_presa() { [ -n "$(ler_registo api "$(arquivo_da_api_parada)")" ]; }   # with pieces of this server
-marca_deste_banco() {  # <record> — is it about the database the .env points at now?
-  local id
-  [ "$(ler_registo endereco "$1")" = "$(endereco_do_banco)" ] && return 0
-  id="$(ler_registo identidade "$1")"
-  [ -n "$id" ] && [ "$id" = "$(identidade_do_banco)" ]
+# Is the record about the database the .env points at now? 0 yes, 1 no, 2 only the database
+# could say, and it does not answer. In the cloud the project decides by itself: two projects
+# may have come from the same image, with the same identity of Postgres.
+marca_deste_banco() {  # <record>
+  local dela daqui projeto outro
+  dela="$(ler_registo endereco "$1")"; daqui="$(endereco_do_banco)"
+  projeto="$(projeto_na_nuvem "$dela")"; outro="$(projeto_na_nuvem "$daqui")"
+  if [ -n "$projeto" ] && [ -n "$outro" ]; then [ "$projeto" = "$outro" ]; return; fi
+  [ "$dela" != "$daqui" ] || return 0
+  dela="$(ler_registo identidade "$1")"; [ -n "$dela" ] || return 1
+  daqui="$(identidade_do_banco)"; [ -n "$daqui" ] || return 2
+  [ "$dela" = "$daqui" ]
+}
+# How many tables, as long as ours are among them. What the record says is about the data that
+# went in, and somebody may have emptied the database since. Nothing when it does not answer.
+tabelas_nossas() {
+  pg_container -e PGCONNECT_TIMEOUT=10 postgres:17-alpine psql "$(url_do_schema)" -tAc "/*tabelas-nossas*/
+    select count(*) from pg_tables where schemaname = 'public' and to_regclass('public.organizations') is not null" </dev/null 2>/dev/null || true
 }
 # As peças da API que os registros guardam, só se são do banco que o .env aponta agora.
 pecas_do_acesso_pendente() {
@@ -1393,10 +1412,10 @@ guardar_api_de_outro_banco() {
 # Silence is not "another database": a record that may be about this one has to be told apart
 # before anything is turned on over it.
 banco_por_identificar() {
-  local marca
+  local marca rc
   for marca in "$(arquivo_em_curso)" "$(arquivo_da_api_parada)"; do
-    if [ -n "$(ler_registo identidade "$marca")" ] && [ "$(ler_registo endereco "$marca")" != "$(endereco_do_banco)" ] \
-       && [ -z "$(identidade_do_banco)" ]; then return 0; fi
+    rc=0; marca_deste_banco "$marca" || rc=$?
+    [ "$rc" -ne 2 ] || return 0
   done
   return 1
 }
@@ -1453,32 +1472,51 @@ rm -rf "$novo" && mkdir "$novo" && tar xzf "/in/$1" -C "$novo" &&
 find /data -mindepth 1 -maxdepth 1 ! -name .restauro-novo -exec rm -rf {} + &&
 find "$novo" -mindepth 1 -maxdepth 1 -exec mv {} /data/ \; && rmdir "$novo"'
 repor_os_ficheiros() {  # → 1 while one of them is missing
-  local chave copia destino feito
+  local chave copia destino feito perdido rc
   for chave in waha anexos; do
     copia="$(ler_registo "$chave")"
     [ -n "$copia" ] || continue
     if [ "$chave" = waha ]; then
       step "Restaurando sessões do WhatsApp de $copia"
       feito="✓ sessões do WhatsApp restauradas"; destino="$(volume_waha_data)" || return 1
+      perdido="$(t "⚠ Sigo sem as sessões do WhatsApp: conecte cada número de novo no CRM.")"
+      # It writes in these files all the time, and would go on with the old ones open.
+      case " $(servicos_no_ar || true) " in *" waha "*)
+        gravar_registo waha_parado=1 && dc stop waha >/dev/null 2>&1 || true ;;
+      esac
     else
       step "Restaurando os arquivos anexados de $copia"
       feito="✓ anexos restaurados"; destino="$(dir_do_supabase)/volumes/storage"
+      perdido="$(t "⚠ Sigo sem os anexos: os arquivos das conversas antigas não vão abrir.")"
     fi
-    if [ ! -f "$copia" ] || ! docker run --rm -v "$destino:/data" -v "$(dirname "$copia"):/in:ro" alpine:3.20 \
-        sh -c "$TROCAR_PELO_TAR" _ "$(basename "$copia")"; then
+    rc=1
+    if [ -f "$copia" ]; then
+      rc=0; docker run --rm -v "$destino:/data" -v "$(dirname "$copia"):/in:ro" alpine:3.20 \
+        sh -c "$TROCAR_PELO_TAR" _ "$(basename "$copia")" || rc=$?
+    fi
+    if [ -n "$(ler_registo waha_parado)" ]; then
+      ligar_servicos waha; gravar_registo waha_parado= || true
+      [ -z "$SERVICOS_FORA" ] || c_red "$(t "⛔ Não voltaram: {1}. Para ligar à mão:  {2}" waha "docker compose $(dc_files) up -d waha")"
+    fi
+    if [ "$rc" = 125 ]; then   # Docker's own answer: the container never started
+      c_red "$(t "✗ O Docker não conseguiu usar a imagem alpine:3.20, que põe os arquivos da cópia no lugar. Confirme a internet do servidor e o espaço em disco.")"
+      return 1
+    elif [ "$rc" -eq 0 ]; then c_grn "$feito"
+    elif [ "${ARCANEX_SEM_ARQUIVOS:-}" = 1 ]; then c_ylw "$perdido"
+    else
       c_red "$(t "✗ Não consegui repor o arquivo {1}. Confirme que ele está nesse lugar e que há espaço em disco." "$copia")"
+      c_ylw "$(t "  Se ele se perdeu, dá para acabar sem ele:  {1}" "ARCANEX_SEM_ARQUIVOS=1 bash selfhost-kit/update.sh")"
       return 1
     fi
-    c_grn "$feito"
     gravar_registo "$chave=" || true   # at worst it is done again
   done
 }
 
 # AI_CRED_AES_KEY and INTERNAL_SECRET are only in .env, which no copy carries. The app tries its
 # own key over what the copy brought, so the key does not leave its container. Recovery codes are
-# one-way: with nothing else to try, it cannot tell, and says so.
+# one-way: nothing can tell whether INTERNAL_SECRET is the right one, so that is always said.
 conferir_o_env_da_copia() {
-  local linhas cifrados resposta=""
+  local linhas resposta=""
   if linhas="$(psql_run -qtA -F ' ' -c "/*cifrados-pela-app*/ select encode(c, 'hex'), encode(i, 'hex'), encode(t, 'hex') from (
       (select api_key_encrypted, api_key_iv, api_key_tag from public.ai_provider_credentials limit 9) union all
       (select ciphertext, iv, tag from public.platform_config where eh_segredo limit 9) union all
@@ -1486,24 +1524,24 @@ conferir_o_env_da_copia() {
       (select password_encrypted, password_iv, password_tag from public.external_db_connections limit 9) union all
       (select password_encrypted, password_iv, password_tag from public.voip_trunk_settings limit 9) union all
       (select chave_encrypted, chave_iv, chave_tag from public.ai_agent_mcp_servers limit 9)) x(c, i, t)
-      where c is not null and i is not null and t is not null
-      union all select 'codigos', '', '' where exists (select 1 from public.user_recovery_codes where used_at is null)" </dev/null 2>/dev/null)"; then
-    [ -n "$linhas" ] || return 0
-    cifrados="$(grep -v '^codigos' <<<"$linhas" || true)"
-    [ -z "$cifrados" ] || resposta="$(printf '%s\n' "$cifrados" | dc exec -T app node -e "const k=Buffer.from(process.env.AI_CRED_AES_KEY||'','base64');
+      where c is not null and i is not null and t is not null" </dev/null 2>/dev/null)"; then
+    resposta=abre # nothing to open is nothing lost
+    [ -z "$linhas" ] || resposta="$(printf '%s\n' "$linhas" | dc exec -T app node -e "const k=Buffer.from(process.env.AI_CRED_AES_KEY||'','base64');
       const abre=(l)=>{try{const [c,i,t]=l.split(' ').map(h=>Buffer.from(h,'hex'));const d=require('crypto').createDecipheriv('aes-256-gcm',k,i);d.setAuthTag(t);d.update(c);d.final();return true}catch{return false}};
       process.stdout.write(require('fs').readFileSync(0,'utf8').trim().split('\\n').some(abre)?'abre':'nao-abre')" 2>/dev/null)" || resposta=""
   fi
-  case "$resposta" in
-    abre) return 0 ;;
-    nao-abre) c_red "$(t "⚠ As chaves AI_CRED_AES_KEY e INTERNAL_SECRET do .env deste servidor não são as do servidor de onde veio a cópia. Por isso, isto deixou de funcionar e tem de ser preenchido de novo no CRM:")" ;;
-    *) c_ylw "$(t "⚠ Não consegui saber se as chaves AI_CRED_AES_KEY e INTERNAL_SECRET do .env deste servidor são as do servidor de onde veio a cópia. Se não forem, isto deixa de funcionar e tem de ser preenchido de novo no CRM:")" ;;
-  esac
-  c_ylw "$(t "    - as chaves de IA")"
-  c_ylw "$(t "    - a conexão com o banco de dados externo, os servidores MCP e a telefonia")"
-  c_ylw "$(t "    - a conta Resend, e a RESEND_API_KEY e a SMTP_PASS da instalação")"
-  c_ylw "$(t "    - os códigos de recuperação da verificação em duas etapas (cada pessoa gera novos)")"
-  c_ylw "$(t "  Se você ainda tem o .env antigo, não precisa preencher nada: copie dele essas duas chaves para o .env daqui e rode:  {1}" "docker compose $(dc_files) up -d")"
+  if [ "$resposta" != abre ]; then
+    if [ "$resposta" = nao-abre ]; then
+      c_red "$(t "⚠ As chaves AI_CRED_AES_KEY e INTERNAL_SECRET do .env deste servidor não são as do servidor de onde veio a cópia. Por isso, isto deixou de funcionar e tem de ser preenchido de novo no CRM:")"
+    else
+      c_ylw "$(t "⚠ Não consegui saber se as chaves AI_CRED_AES_KEY e INTERNAL_SECRET do .env deste servidor são as do servidor de onde veio a cópia. Se não forem, isto deixa de funcionar e tem de ser preenchido de novo no CRM:")"
+    fi
+    c_ylw "$(t "    - as chaves de IA")"
+    c_ylw "$(t "    - a conexão com o banco de dados externo, os servidores MCP e a telefonia")"
+    c_ylw "$(t "    - a conta Resend, e a RESEND_API_KEY e a SMTP_PASS da instalação")"
+    c_ylw "$(t "  Se você ainda tem o .env antigo, não precisa preencher nada: copie dele essas duas chaves para o .env daqui e rode:  {1}" "docker compose $(dc_files) up -d")"
+  fi
+  c_ylw "$(t "⚠ Os códigos de recuperação da verificação em duas etapas só servem se o INTERNAL_SECRET do .env daqui for o do servidor de onde veio a cópia. Quem não o tiver deve pedir a cada pessoa que gere códigos novos, em Configurações → Segurança.")"
 }
 
 avisar_sistema_desligado() {
@@ -3411,6 +3449,14 @@ dizer_regra() {  # <code|object>
   esac
 }
 
+# What the function of each suspended module creates.
+TABELAS_DE_SUSPENSOS_SQL="select distinct c.oid::regclass::text as nome, c.oid
+    from public.modulos_instalados m
+    join pg_proc p on p.pronamespace = 'public'::regnamespace and p.proname = 'fn_' || m.modulo || '_provisionar'
+   cross join lateral regexp_matches(p.prosrc, 'create table (?:if not exists )?(?:public[.])?([a-z0-9_]+)', 'gi') t
+    join pg_class c on c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and c.relname = t[1]
+   where m.estado = 'suspenso'"
+
 # The whole session, for `psql -f -`. Two lines of pg_dump's header are traded: with
 # them at 0 a lock would be waited for forever, and a session whose client vanished
 # would keep every table locked. The lines that start with BANCO_MARCA are the answer.
@@ -3467,12 +3513,24 @@ select count(*) > 0 as parar from arcanex_faltas where do_produto \gset
 \if :parar
 \quit
 \endif
+create temp table arcanex_fechadas (oid oid, nome text) on commit drop;
+select to_regclass('public.modulos_instalados') is not null as modulos \gset
+\if :modulos
+-- A module that comes back finds its tables as a new one would: two of the functions grant
+-- nothing and count on it. Everything is locked, and what stays suspended is closed again below.
+SQL
+  printf "insert into arcanex_fechadas select oid, nome from (%s) s where not has_any_column_privilege('authenticated', s.oid, 'select, insert, update') and not has_table_privilege('authenticated', s.oid, 'delete, truncate');\n" "$TABELAS_DE_SUSPENSOS_SQL"
+  cat <<'SQL'
+select format('grant all on table %s to authenticated', nome) from arcanex_fechadas
+\gexec
+\endif
 SQL
   sed -e "s/^SET lock_timeout = 0;/SET lock_timeout = '5s';/" \
       -e "s/^SET idle_in_transaction_session_timeout = 0;/SET idle_in_transaction_session_timeout = '60s';/" \
       -e "s/^SET client_min_messages = warning;/SET client_min_messages = error;/" "$1" \
     || { printf '\n\\echo :arcanex falta arquivo|%s\n' "$1"; return 1; }
   printf '\nset local search_path = public, pg_temp;\n%s\n' "${2:-}"
+  printf "select format('revoke all on table %%s from authenticated', s.nome) from (%s) s join arcanex_fechadas using (oid)\n\\\\gexec\n" "$TABELAS_DE_SUSPENSOS_SQL"
   printf "create temp table arcanex_politicas on commit drop as select split_part(l, '|', 1) as nome, split_part(l, '|', 2) as tabela from unnest(string_to_array('%s', ',')) l;\n" "$politicas"
   printf 'insert into arcanex_faltas %s;\n' "$SQL_DAS_REGRAS_DE_ACESSO"
   cat <<'SQL'
@@ -3694,7 +3752,8 @@ dizer_avisos_do_banco() {  # <version>
 # the baseline gives it back to the roles of the product, and this to the rest.
 SQL_DA_PORTA='grant usage on schema public to public;'
 # For a copy taken by an older kit, which carries no permissions: what the operator created
-# by hand in `public` was born with the wide grants of the fence. Third argument of
+# by hand in `public` was born with the wide grants of the fence, and so were the tables of a
+# module whose function, the one that closes them, did not run to the end. Third argument of
 # `aplicar_banco`, so it is closed in the same transaction that opens the door.
 sql_para_fechar_a_copia() {  # <baseline>
   local nomes; nomes="$(nomes_do_produto "$1")" || return 1
@@ -3717,6 +3776,9 @@ begin
   loop
     execute format('revoke all on %s %s from public, anon, authenticated',
                    case when o.relkind = 'S' then 'sequence' else 'table' end, o.nome);
+  end loop;
+  for o in $TABELAS_DE_SUSPENSOS_SQL loop
+    execute format('revoke all on table %s from public, anon, authenticated', o.nome);
   end loop;
 end \$sobras\$;
 SQL

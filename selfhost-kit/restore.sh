@@ -54,9 +54,11 @@ fi
 
 # The database is in and only files are missing: this run does that part, and turns on what
 # the one that was cut had stopped.
-if acesso_pendente && [ "$(ler_registo etapa)" = ficheiros ] && marca_deste_banco "$(arquivo_em_curso)"; then
+if acesso_pendente && [ "$(ler_registo etapa)" = ficheiros ] && marca_deste_banco "$(arquivo_em_curso)" && [ "$(tabelas_nossas)" != 0 ]; then
+  [ -n "$(tabelas_nossas)" ] || die "$(t "O banco não respondeu. Não mexi nele.")"
   c_ylw "$(t "• O banco já está no lugar. Reponho só os arquivos da cópia que faltam.")"
   medir_o_que_para
+  [ "${SINGLE_SERVER:-0}" = 1 ] || [ -n "$PARADOS" ] || NUVEM=1
   pausar_o_que_fala_com_o_banco
   servicos="$(ler_registo servicos)"
   repor_os_ficheiros || { avisar_sistema_desligado; exit 1; }
@@ -67,9 +69,7 @@ if acesso_pendente && [ "$(ler_registo etapa)" = ficheiros ] && marca_deste_banc
   # shellcheck disable=SC2086
   ligar_servicos $servicos
   conferir_o_env_da_copia
-  if [ "${SINGLE_SERVER:-0}" != 1 ] && [ -z "$PARADOS" ]; then
-    c_ylw "$(t "⚠ Supabase na nuvem: se você desligou a Data API, ligue-a de novo no painel.")"
-  fi
+  [ -z "${NUVEM:-}" ] || c_ylw "$(t "⚠ Supabase na nuvem: se você desligou a Data API, ligue-a de novo no painel.")"
   [ -z "$SERVICOS_FORA" ] || die "$(t "⛔ Não voltaram: {1}. Para ligar à mão:  {2}" "$SERVICOS_FORA" "docker compose $(dc_files) up -d $SERVICOS_FORA")"
   exit 0
 fi

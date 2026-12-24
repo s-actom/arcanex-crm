@@ -121,6 +121,7 @@ describe.skipIf(!container)("backup and restore SQL against a real database", ()
   it("after an old backup, closes what the product does not declare", () => {
     psql("kit_access", `drop schema public cascade; create schema public;
       create table public.contacts(id int); create table public.operator_table(id int);
+      create table public.modulos_instalados(modulo text, estado text);
       create function public.operator_fn() returns int language sql security definer as 'select 1';
       grant all on public.contacts, public.operator_table to anon, authenticated;`);
     const project = mkdtempSync(join(tmpdir(), "kit-sweep-"));

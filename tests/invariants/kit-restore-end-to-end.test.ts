@@ -128,6 +128,51 @@ describe("the whole restore.sh", () => {
     expect(run.out).toContain("política zz_shop_all em zz_shop");
   }, 600_000);
 
+  // The function of a module closes its tables. `honorarios` grants nothing by itself: its tables
+  // count on what any new one is granted, so being closed must not be all that is left of them.
+  it.each(["in one go", "left half done"])("a copy of an older kit with modules that cannot be set up again, %s: the CRM is on, their tables closed, and as new once repaired", async (how) => {
+    const tables = "('ouvidoria_manifestacoes', 'honorarios_contratos', 'honorarios_parcelas')";
+    const grants = () => psql(DB, `select c.relname, a.grantee::regrole, string_agg(a.privilege_type, ',' order by a.privilege_type) from pg_class c, aclexplode(c.relacl) a where c.relnamespace = 'public'::regnamespace and c.relname in ${tables} and a.grantee <> c.relowner group by 1, 2 order by 1, 2::text`);
+    const toSessions = () => psql(DB, `select count(*) from pg_class c, unnest(array['anon', 'authenticated']) r where c.relnamespace = 'public'::regnamespace and c.relname in ${tables} and (has_any_column_privilege(r, c.oid, 'select, insert, update') or has_table_privilege(r, c.oid, 'delete, truncate'))`);
+    const states = () => psql(DB, "select string_agg(modulo || ' ' || estado, ',' order by modulo) from public.modulos_instalados where modulo in ('ouvidoria', 'honorarios')");
+    const rename = (from: string, to: string) => psql(DB, `alter table public.ouvidoria_manifestacoes rename column protocolo${from} to protocolo${to}; alter table public.honorarios_parcelas rename column status${from} to status${to};`);
+    database(DB, SOURCE);
+    psql(DB, "insert into public.modulos_instalados (modulo, estado) values ('honorarios', 'ativo'); select public.fn_honorarios_provisionar();");
+    const asNew = grants();
+    expect(toSessions()).toBe("3");
+    rename("", "_old");
+    const broken = join(kit.work, "db-broken.sql.gz");
+    execFileSync("bash", ["-c", `set -o pipefail; docker exec ${container} pg_dump -U postgres --no-owner --no-privileges ${DB} | gzip > "$1"`, "_", broken]);
+
+    ready();
+    if (how === "in one go") {
+      const run = await restore(broken);
+      ok(run);
+      expect(run.out).toContain("módulo opcional SUSPENSO: ouvidoria");
+      expect(run.out).toContain("módulo opcional SUSPENSO: honorarios");
+      over(run);
+    } else {
+      await restore(broken, { CUT: RULES, CUT_WHEN: "before" });
+      closed("banco");
+      expect(toSessions()).toBe("3");
+      const run = await kit.update();
+      ok(run);
+      over(run);
+    }
+    expect([states(), toSessions()]).toEqual(["honorarios suspenso,ouvidoria suspenso", "0"]);
+
+    const still = await kit.update("--to v0.9.0 --force");
+    ok(still);
+    expect([states(), toSessions()]).toEqual(["honorarios suspenso,ouvidoria suspenso", "0"]);
+
+    rename("_old", "");
+    const healthy = await kit.update("--to v0.9.0 --force");
+    ok(healthy);
+    expect(healthy.out).not.toContain("SUSPENSO");
+    expect(states()).toBe("honorarios ativo,ouvidoria ativo");
+    expect(grants()).toBe(asNew);
+  }, 1_200_000);
+
   it("on another server, whose .env has keys of its own: the update after it still opens what the copy brought", async () => {
     ready();
     const other = "key-of-the-new-server-0123456789abcdef0123";
@@ -168,8 +213,10 @@ describe("the whole restore.sh", () => {
   it("says whether the .env of this server opens what only the old one could, and what to do", async () => {
     const LOST = "não são as do servidor de onde veio a cópia. Por isso, isto deixou de funcionar";
     const UNKNOWN = "Não consegui saber se as chaves AI_CRED_AES_KEY e INTERNAL_SECRET";
+    // Nothing can tell whether INTERNAL_SECRET is the right one: it is said in every case.
+    const CODES = "Os códigos de recuperação da verificação em duas etapas só servem se o INTERNAL_SECRET do .env daqui for o do servidor de onde veio a cópia. Quem não o tiver deve pedir a cada pessoa que gere códigos novos";
     const told = (out: string) => {
-      for (const what of ["as chaves de IA", "a conexão com o banco de dados externo", "a conta Resend, e a RESEND_API_KEY e a SMTP_PASS", "os códigos de recuperação"]) expect(out).toContain(`    - ${what}`);
+      for (const what of ["as chaves de IA", "a conexão com o banco de dados externo", "a conta Resend, e a RESEND_API_KEY e a SMTP_PASS"]) expect(out).toContain(`    - ${what}`);
       expect(out).toMatch(/copie dele essas duas chaves para o \.env daqui e rode: {2}docker compose .* up -d/);
     };
     ready();
@@ -178,6 +225,7 @@ describe("the whole restore.sh", () => {
     ok(same);
     expect(same.out).not.toContain(LOST);
     expect(same.out).not.toContain(UNKNOWN);
+    expect(same.out).toContain(CODES);
 
     ready();
     const other = Buffer.alloc(32, 9).toString("base64");
@@ -185,6 +233,7 @@ describe("the whole restore.sh", () => {
     const different = await restore(copy);
     ok(different);
     expect(different.out).toContain(LOST);
+    expect(different.out).toContain(CODES);
     told(different.out);
     for (const secret of [AES_KEY, other]) expect(same.out + different.out).not.toContain(secret);
 
@@ -194,6 +243,7 @@ describe("the whole restore.sh", () => {
     execFileSync("bash", ["-c", `for s in app worker; do echo 'exited 0.9.0' > "$1/services/$s"; done`, "_", kit.state]);
     const off = await restore(copy);
     expect(off.out).toContain(UNKNOWN);
+    expect(off.out).toContain(CODES);
     expect(off.out).not.toContain(LOST);
     told(off.out);
   }, 900_000);
@@ -327,6 +377,8 @@ describe("the whole restore.sh", () => {
       expect(cut.signal, cut.out).toBe("SIGKILL");
       expect(kit.record()).toContain("etapa=ficheiros");
       expect(kit.running().filter((s) => /^(app|worker)/.test(s))).toEqual([]);
+      // WhatsApp writes in its files all the time: it is off while they are changed.
+      expect(kit.running().includes("waha 0.9.0")).toBe(what !== "waha");
       const install = await kit.run("selfhost-kit/install.sh --yes");
       expect(install.status, install.out).not.toBe(0);
       expect(install.out).toContain("faltam arquivos da cópia");
@@ -337,7 +389,7 @@ describe("the whole restore.sh", () => {
       ok(next);
       expect(found()).toEqual([["waha.json"], ["storage.json"]]);
       expect(kit.record()).toBe("");
-      expect(kit.running()).toEqual(expect.arrayContaining(["app 0.9.0", "worker 0.9.0"]));
+      expect(kit.running()).toEqual(expect.arrayContaining(["app 0.9.0", "waha 0.9.0", "worker 0.9.0"]));
       expect(psql(DB, "select legal_name from public.organizations where slug = 'kit-a'")).toBe("not loaded again");
     }, 600_000);
 
@@ -349,6 +401,8 @@ describe("the whole restore.sh", () => {
       for (const next of [await restore(`'${withFiles}'`), await kit.update()]) {
         expect(next.status, next.out).toBe(1);
         expect(next.out).toContain(`Não consegui repor o arquivo ${waha}`);
+        expect(next.out).toContain("ARCANEX_SEM_ARQUIVOS=1 bash selfhost-kit/update.sh");
+        expect(kit.running()).toContain("waha 0.9.0");
         expect(kit.record()).toContain("etapa=ficheiros");
         expect(kit.running().filter((s) => /^(app|worker)/.test(s))).toEqual([]);
         expect(found()).toEqual([["of-before"], ["of-before"]]);
@@ -358,6 +412,59 @@ describe("the whole restore.sh", () => {
       expect(found()).toEqual([["waha.json"], ["storage.json"]]);
       expect(kit.record()).toBe("");
     }, 600_000);
+
+    it("a file lost for good: the way out that the screen gives finishes without it, and keeps what was there", async () => {
+      prepared();
+      const waha = withFiles.replace("db-", "waha-").replace(".sql.gz", ".tgz");
+      expect((await restore(`'${withFiles}'`, { CUT: "run * _ waha-*" })).signal).toBe("SIGKILL");
+      renameSync(waha, `${waha}.away`);
+      try {
+        const run = await kit.update("", { ARCANEX_SEM_ARQUIVOS: "1" });
+        ok(run);
+        expect(run.out).toContain("Sigo sem as sessões do WhatsApp: conecte cada número de novo no CRM.");
+      } finally {
+        renameSync(`${waha}.away`, waha);
+      }
+      expect(found()).toEqual([["of-before"], ["storage.json"]]);
+      expect(kit.record()).toBe("");
+      expect(kit.running()).toEqual(expect.arrayContaining(["app 0.9.0", "waha 0.9.0", "worker 0.9.0"]));
+    }, 600_000);
+
+    it("when Docker cannot start the container it does not blame the file", async () => {
+      prepared();
+      const run = await restore(`'${withFiles}'`, { NO_ALPINE: "1" });
+      expect(run.status, run.out).toBe(1);
+      expect(run.out).toContain("O Docker não conseguiu usar a imagem alpine:3.20");
+      expect(run.out).not.toContain("Não consegui repor o arquivo");
+      expect(kit.record()).toContain("etapa=ficheiros");
+      ok(await restore(`'${withFiles}'`));
+      expect(found()).toEqual([["waha.json"], ["storage.json"]]);
+    }, 600_000);
+
+    it("stopped at the files, and then restore.sh into an empty project of the same region: that one is loaded, not taken for the other", async () => {
+      prepared();
+      const at = (project: string) => kit.answers({ SUPABASE_DB_URL: `postgresql://postgres.${project}:x@aws-0-eu-west-1.pooler.supabase.com:5432/postgres` });
+      at("abcdefghijklmnopqrst");
+      expect((await restore(`'${withFiles}'`, { CUT: "run * _ waha-*" })).signal).toBe("SIGKILL");
+      expect(kit.record()).toContain("endereco=abcdefghijklmnopqrst@aws-0-eu-west-1.pooler.supabase.com:5432/postgres");
+      database(DB, EMPTY);
+      at("zyxwvutsrqponmlkjihg");
+      const other = await restore(`'${withFiles}'`);
+      ok(other);
+      expect(other.out).not.toContain("O banco já está no lugar");
+      expect(organizations()).toBe("2");
+    }, 900_000);
+
+    it("stopped at the files, and the same database emptied since: it is loaded again", async () => {
+      prepared();
+      expect((await restore(`'${withFiles}'`, { CUT: "run * _ waha-*" })).signal).toBe("SIGKILL");
+      database(DB, EMPTY);
+      const run = await restore(`'${withFiles}'`);
+      ok(run);
+      expect(run.out).not.toContain("O banco já está no lugar");
+      expect(organizations()).toBe("2");
+      expect(found()).toEqual([["waha.json"], ["storage.json"]]);
+    }, 900_000);
   });
 
   it("cut while the access rules go in, with a copy that keeps other roles out: the update opens the door only as far as the copy did", async () => {
