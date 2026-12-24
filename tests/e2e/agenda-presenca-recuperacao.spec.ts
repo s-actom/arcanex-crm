@@ -916,7 +916,8 @@ test("receiver reconcilia inline/daemon, barra claim antigo e protege agenda al√
     ).rejects.toThrow("callback unavailable before commit");
     // Falha antes do callback deixa ledger aceito; outro executor assume o retry.
     await pool.query(
-      "update job_queue set status='pending',locked_by=null,locked_at=null,run_after=now() where id=$1",
+      // One second back: the inline sender compares it with the clock of Node, and the database's may be ahead.
+      "update job_queue set status='pending',locked_by=null,locked_at=null,run_after=now()-interval '1 second' where id=$1",
       [reverse.job],
     );
     expect(await enviarTextoFixoPendente(db, [p.contact])).toBe(1);
