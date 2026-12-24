@@ -84,7 +84,8 @@ function espalhaPorDia(
 ): { inicio: Date; fim: Date }[] {
   const porDia = new Map<string, { inicio: Date; fim: Date }[]>();
   for (const s of slots) {
-    const dia = rotuloLocal(s.inicio, fuso).slice(0, 20);
+    // The date, not a piece of the label: "sábado 12/01 às 09:0" made a day of each half hour.
+    const dia = diaLocalISO(s.inicio, fuso);
     const lista = porDia.get(dia);
     if (lista) lista.push(s);
     else porDia.set(dia, [s]);
