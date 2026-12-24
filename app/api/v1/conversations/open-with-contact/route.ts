@@ -151,8 +151,8 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
     if (msg === "contact_not_found") {
       // By phone, "not found" means the number belongs to a contact this seller does not see.
-      const frase = input.phone_number ? "Não é possível usar este número. Fale com o gestor." : "Contato não encontrado.";
-      return fail("not_found", t(frase), 404, { requestId });
+      const frase = input.phone_number ? t("Não é possível usar este número. Fale com o gestor.") : t("Contato não encontrado.");
+      return fail("not_found", frase, 404, { requestId });
     }
     if (msg === "session_not_found") {
       return fail("not_found", t("Sessão de canal não encontrada."), 404, { requestId });

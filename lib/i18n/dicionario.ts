@@ -16731,6 +16731,7 @@ export const DICIONARIO: Traducoes = {
   },
   "Erro ao salvar a tarefa.": { es: "Error al guardar la tarea." },
   "Não foi possível ler o registro agora.": { es: "No se pudo leer el registro ahora." },
+  "Proposta não encontrada.": { es: "Propuesta no encontrada." },
   "Registro não encontrado.": { es: "Registro no encontrado." },
   "Proposta pronta para revisar": { es: "Propuesta lista para revisar" },
   "Você não pode passar esta tarefa: ela é de um contato que você não vê. Peça a um gestor.": { es: "No puedes pasar esta tarea: es de un contacto que no ves. Pídelo a un gestor." },
