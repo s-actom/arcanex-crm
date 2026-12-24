@@ -120,7 +120,7 @@ export function AtestadoDeAnonimizacaoPdf({ dados, codigo, algoritmo }: PropsDoA
           <Text style={styles.sectionTitle}>Execução</Text>
           <View style={styles.row}>
             <Text style={styles.label}>Data e hora:</Text>
-            <Text style={styles.value}>{dataHoraNoFuso(e.em, dados.fuso)}</Text>
+            <Text style={styles.value}>{dataHoraNoFuso(e.em, dados.fuso, dados.idioma)}</Text>
           </View>
           <View style={styles.row}>
             <Text style={styles.label}>Executado por:</Text>

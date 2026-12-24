@@ -44,10 +44,10 @@ async function emitirAtestado(admin: SupabaseClient, aviso: AvisoDevido): Promis
   try {
     const { data } = await admin
       .from("organizations")
-      .select("legal_name, display_name, cnpj, dpo_email, timezone")
+      .select("legal_name, display_name, cnpj, dpo_email, timezone, locale")
       .eq("id", organizationId)
       .maybeSingle();
-    const org = data as Record<"legal_name" | "display_name" | "cnpj" | "dpo_email" | "timezone", string | null> | null;
+    const org = data as Record<"legal_name" | "display_name" | "cnpj" | "dpo_email" | "timezone" | "locale", string | null> | null;
     const dados: DadosDoAtestado = {
       request_id: requestId,
       organization_id: organizationId,
@@ -58,6 +58,7 @@ async function emitirAtestado(admin: SupabaseClient, aviso: AvisoDevido): Promis
       evidencia: evidenciaDoPedido(aviso.execucao, new Date().toISOString()),
       escopo: aviso.scope === "tenant" ? "tenant" : "contact",
       fuso: org?.timezone ?? "America/Sao_Paulo",
+      idioma: org?.locale ?? null,
     };
     const emitido = await emitirAtestadoDeAnonimizacao(admin, dados);
     await audit({
