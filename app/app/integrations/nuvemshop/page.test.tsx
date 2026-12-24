@@ -65,8 +65,9 @@ const INTEGRACAO = {
   last_sync_at: "2026-11-01T12:00:00.000Z",
 };
 
+// `loadAuthUser` hands the page the language already resolved (person, company, installation).
 function usuario(locale: string) {
-  return { id: "u1", locale, is_platform_admin: false, support: false };
+  return { id: "u1", locale, idioma: locale, is_platform_admin: false, support: false };
 }
 
 beforeEach(() => {
