@@ -112,7 +112,7 @@ afterEach(() => {
 describe("a call that cannot go on", () => {
   it("without any voice to speak: the customer hears the tone, the team gets a handover with the cause", async () => {
     await refusedCall();
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(10_000);
 
     expect(line.heard()).toEqual(["notice"]);
     expect(line.hungUp).toBe(true);
@@ -159,7 +159,8 @@ describe("a call that cannot go on", () => {
   it.each(["refused", "broken"] as const)("a handover that cannot be written (%s) does not leave the customer on the line", async (how) => {
     db.insertFails = how;
     await refusedCall();
-    await vi.advanceTimersByTimeAsync(5_000);
+    // 3 s at most for the phrase, then the notice. 5 s was enough only when the disk answered at once.
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(line.heard()).toEqual(["notice"]);
     expect(line.hungUp).toBe(true);
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("not written in the database"));

@@ -42,6 +42,8 @@ export const METODOS_DE_NAVEGACAO_REVELADOS: readonly string[] = [
   "reload",
   "goBack",
   "goForward",
+  // A server redirect loads one more document after `goto` came back.
+  "waitForURL",
 ];
 
 /**

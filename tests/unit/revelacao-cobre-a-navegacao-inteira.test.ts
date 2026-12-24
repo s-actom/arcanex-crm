@@ -87,6 +87,10 @@ class PaginaFalsa {
     return { url: "" };
   }
 
+  async waitForURL(url: string | RegExp): Promise<void> {
+    this.registro.push(`url:${url}`);
+  }
+
   async waitForEvent(evento: string, opcoes?: { timeout?: number }): Promise<string> {
     void opcoes;
     this.registro.push(`evento:${evento}`);
@@ -105,12 +109,13 @@ function paginaEmbrulhada(): PaginaFalsa {
 }
 
 describe("a espera da revelação cobre toda a navegação (issue #884)", () => {
-  it("a lista nomeia goto, reload, goBack e goForward — nenhum método de fora", () => {
+  it("a lista nomeia goto, reload, goBack, goForward e waitForURL — nenhum método de fora", () => {
     expect([...METODOS_DE_NAVEGACAO_REVELADOS].sort()).toEqual([
       "goBack",
       "goForward",
       "goto",
       "reload",
+      "waitForURL",
     ]);
   });
 
@@ -173,6 +178,12 @@ describe("a espera da revelação cobre toda a navegação (issue #884)", () => 
     return pagina.goBack({ waitUntil: "commit" }).then(() => {
       expect(pagina.esperas).toBe(0);
     });
+  });
+
+  it("waitForURL waits for the reveal of the document a redirect loaded", async () => {
+    const pagina = paginaEmbrulhada();
+    await pagina.waitForURL(/pagina=11/);
+    expect(pagina.registro).toEqual(["url:/pagina=11/", "espera"]);
   });
 
   // Switching the language reloads the page from a click: no wrapped method is
