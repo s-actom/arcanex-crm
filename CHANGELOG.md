@@ -15,6 +15,68 @@ The public release line starts at `1.0.0`.
 - International onboarding for currency, locale, time zone, phone country and tax identifiers.
 - Signed/pinned distribution and encrypted backup option.
 
+## [1.2.0] — 2026-12-24
+
+### ⚠️ Requer atenção
+
+- **Pedidos errados de uma IA de fora passam a ser recusados** Só precisa agir quem tem uma integração própria ligada ao CRM pelo MCP. Quem usa o CRM só pelas telas não precisa fazer nada.
+
+  1. Antes de atualizar, confirme com quem fez a integração se ela sabe tratar respostas marcadas como erro.
+  2. Se ela parar depois de atualizar, leia a mensagem: `unknown argument(s)` traz o nome do argumento a mais. Tire esse argumento da chamada.
+  3. Se não der para mudar a integração, ponha `MCP_UNKNOWN_ARGUMENTS=ignore` no arquivo `.env` e recrie o contêiner do app (reiniciar não basta). O CRM volta a ignorar argumentos a mais.
+- **A atualização e a cópia de segurança avisam o que falta guardar** Atualize fora do horário de mais movimento. No nosso ensaio, com 52 mil contatos e 502 mil mensagens, o CRM ficou cerca de um minuto sem responder. Chamadas de voz da IA em curso são cortadas.
+
+  Guarde uma cópia do `.env` fora do servidor, junto com cada cópia de segurança. Sem ele, num servidor novo, é preciso escrever de novo as chaves de IA e as outras senhas guardadas no CRM, e os códigos de recuperação do segundo fator deixam de servir.
+- **Vendas antigas são corrigidas pela atualização** Totais e datas de vendas podem mudar, inclusive em meses fechados. Se você enviou esses números a alguém, confira de novo.
+
+  Se aparecer o aviso "Vendas repostas: confira o valor", abra cada venda da lista. O histórico mostra o valor antigo e o atual.
+
+### Adicionado
+
+- **Mais canais e mais lojas** SMS na mesma caixa de entrada: recebe texto e foto, e responde só com texto. Comentários do Instagram com palavra-chave podem disparar uma automação e uma resposta privada; em conexões que já existiam, clique uma vez em "Ressincronizar webhook". Pedidos da Yampi e da Loja Integrada entram em Pedidos. SMS, Yampi e Loja Integrada são recursos opcionais e vêm desligados.
+
+- **A IA faz mais, com mais controle** A IA pode responder citando a mensagem do cliente, nos canais que permitem, e preencher os campos do negócio que você marcar. O horário do agente pode ser diferente em cada dia e passar da meia-noite. O teste do agente aceita um contato cadastrado, e cada empresa pode escolher o seu serviço de transcrição de áudio.
+
+- **Caixa de entrada mais completa** Dá para etiquetar várias conversas de uma vez, marcar como não lida, mencionar pessoas num grupo, enviar um produto do catálogo, agendar mensagem com anexo e enviar sem a assinatura do atendente. Na janela Transferir, dá para escolher uma fila. Do funil, responde-se ao cliente sem sair do quadro.
+
+- **Cada vendedor pode ver só os seus contatos** No modo "Só os seus", a empresa pode esconder também os contatos de outros vendedores. A opção vem desligada. Os módulos conectados, que rodam em outro sistema, usam uma chave própria e não seguem esta opção.
+
+- **Atualização com hora marcada** Quem administra a instalação escolhe o dia e a hora da atualização, e todos os usuários são avisados. Cada empresa pode pôr até cinco ferramentas externas no menu. No módulo Empresas e pessoas, que é opcional, o administrador pode desfazer uma importação.
+
+- **Francês e português de Portugal** São dois idiomas novos na interface. O francês cobre as telas principais, com o resto em português, e ainda não foi revisto por um falante nativo.
+
+- **Módulos para hotéis e clínicas** O módulo Hotelaria recebe as reservas do sistema do hotel e acompanha a estadia pelo WhatsApp. O módulo Feegow, ainda em piloto, marca consultas particulares. Os dois são opcionais e vêm desligados.
+
+### Alterado
+
+- **Pedidos errados de uma IA de fora passam a ser recusados** Uma IA ou integração ligada pelo MCP recebe erro quando manda um argumento que a ferramenta não tem. Parte das outras recusas do CRM também passa a vir marcada como erro, e não como sucesso.
+
+- **A atualização e a cópia de segurança avisam o que falta guardar** A cópia de segurança avisa que não leva o arquivo `.env`. Com o Supabase na nuvem, avisa também que não leva os anexos das conversas. Já era assim, mas nada na tela dizia.
+
+- **O limite diário do WhatsApp vale em mais envios** Passa a valer também para mensagens agendadas, pesquisa de satisfação e lembretes de tarefa. O que o atendente digita na conversa não é segurado. Quando o limite do dia enche, as mensagens agendadas esperam e mostram o motivo. A pesquisa e o lembrete não são enviados nesse dia.
+
+- **Quando não sabe, a IA diz que não sabe** Ela pergunta se o cliente quer falar com uma pessoa, e chama alguém se ele quiser. Antes prometia confirmar com a equipe e ninguém era avisado. Conte com mais conversas chegando à equipe.
+
+- **Valores como 1,300 são recusados em português** Em empresas que usam real, "1,300" deixa de ser aceito na tela e na importação do catálogo, porque pode querer dizer duas coisas. Escreva 1300 ou 1.300.
+
+- **Senha nova com pelo menos 12 caracteres** Senhas comuns também são recusadas. Quem já tem conta continua entrando com a senha atual.
+
+- **Restaurar uma cópia ficou mais rigoroso** O CRM fica desligado até as regras de acesso do banco conferirem. No mesmo projeto, as contas que já existem ficam como estão.
+
+- **Cada papel passa a escrever só onde o seu papel o permite** Quem só tem acesso de leitura já não consegue apagar nem alterar dados da
+  empresa por fora das telas. O arquivo bruto das mensagens recebidas de fora passa a
+  ser visível só para administradores e é apagado quando o contato é anonimizado.
+  Na agenda ligada, um colega vê apenas os horários ocupados, sem a identificação
+  da conta de calendário do outro.
+
+### Corrigido
+
+- **Vendas antigas são corrigidas pela atualização** Vendas reabertas sem ninguém pedir, ao avançar para o pós-venda no funil Pedidos de fábrica ou ao arquivar a etapa em que foram ganhas, voltam a ficar ganhas, com a data original. Datas de ganho e de perda erradas são corrigidas, e uma venda com 100% de desconto deixa de contar 1 centavo.
+
+- **Mais de 450 correções** Abrangem mensagens, agenda, funil, relatórios, permissões e instalador. Os números de meses fechados em "Leads por origem" e "Conversas e vendas" podem mudar, porque passam a usar a origem que o contato tinha na data. Números de telefone sem o código do país usam agora o país da empresa.
+
+- **Biblioteca hono atualizada** A versão 4.13.28 fecha avisos de segurança publicados pelo projeto hono. Não encontramos no CRM uso direto das partes afetadas.
+
 ## [1.1.0] — 2026-12-18
 
 ### Adicionado
