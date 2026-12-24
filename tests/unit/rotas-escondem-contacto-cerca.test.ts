@@ -115,6 +115,11 @@ describe("hidden contacts: nothing new goes around the session with the service 
     expect(missing).toEqual([]);
   });
 
+  it("the board exception covers only the notice, not what the cards are built from", () => {
+    const board = found.find((f) => f.entry === "app/api/v1/pipelines/[id]/board/route.ts GET");
+    expect(board?.tables).toEqual(["agent_inbox_items"]);
+  });
+
   it("no exception outlives its reason", () => {
     const entries = new Set(found.map((f) => f.entry));
     expect(Object.keys(EXCEPTIONS).filter((e) => !entries.has(e))).toEqual([]);

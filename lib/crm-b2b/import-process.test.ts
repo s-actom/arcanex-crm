@@ -7,6 +7,22 @@ import { parseImportFile } from "@/lib/planilha/ler-arquivo";
 import { processCompaniesPeopleImport } from "./import-process";
 
 vi.mock("@/lib/crm-b2b/enrich", () => ({ enrichCompanyFromBrasilApi: vi.fn() }));
+const apagados: Array<[string, string, unknown]> = [];
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: (tabela: string) => {
+      const q = {
+        delete: () => q,
+        eq: (coluna: string, valor: unknown) => {
+          apagados.push([tabela, coluna, valor]);
+          return q;
+        },
+        then: (resolve: (v: { error: null }) => unknown) => Promise.resolve({ error: null }).then(resolve),
+      };
+      return q;
+    },
+  }),
+}));
 
 type Escrita = { tabela: string; operacao: string; dados: Record<string, unknown> };
 type RespostaDeEscrita = { data: null; error: { code: string; message: string } | null };
@@ -24,7 +40,7 @@ type Consulta = {
 };
 
 /** Executa o processador público inteiro; só a persistência é dublada, sem rede. */
-function banco(falhasDeVinculo = 0, settingsDaOrg: Record<string, unknown> | null = null) {
+function banco(falhasDeVinculo = 0, settingsDaOrg: Record<string, unknown> | null = null, numeroRecusado = false) {
   const escritas: Escrita[] = [];
   let sequencia = 0;
   const cliente = {
@@ -63,7 +79,10 @@ function banco(falhasDeVinculo = 0, settingsDaOrg: Record<string, unknown> | nul
           data: tabela === "organizations" && settingsDaOrg ? { settings: settingsDaOrg } : null,
           error: null,
         }),
-        single: async () => ({ data: { id: `${tabela}-${++sequencia}` }, error: null }),
+        single: async () =>
+          numeroRecusado && tabela === "contacts"
+            ? ({ data: null, error: { code: "23505", message: 'violates "uniq_contacts_org_phone"' } } as never)
+            : { data: { id: `${tabela}-${++sequencia}` }, error: null },
         then(resolve: (valor: RespostaDeEscrita) => unknown) {
           return Promise.resolve({ data: null, error }).then(resolve);
         },
@@ -334,5 +353,27 @@ describe("etiqueta de contato novo na importação (A31)", () => {
       expect(insercoes(db)).toHaveLength(2);
       expect(insercoes(db).some((e) => "tags" in e.dados)).toBe(false);
     }
+  });
+});
+
+describe("a number the session cannot read but the database refuses", () => {
+  it("says the number cannot be used and undoes the person this row created", async () => {
+    apagados.length = 0;
+    const db = banco(0, null, true);
+    await processCompaniesPeopleImport(db.cliente, {
+      organizationId: "11111111-1111-4111-8111-111111111111",
+      userId: "22222222-2222-4222-8222-222222222222",
+      batchId: "33333333-3333-4333-8333-333333333333",
+      sheet: { headers: ["Pessoa", "Telefone"], rows: [["Pessoa A", "85999991111"]] },
+      mapping: { person_name: "Pessoa", phone: "Telefone" },
+      enrichCompanies: false,
+    });
+    const linha = db.escritas.find((e) => e.tabela === "import_rows" && e.operacao === "update")!.dados;
+    expect(linha).toMatchObject({
+      status: "conflict",
+      error: "Não é possível usar este número. Fale com o gestor.",
+      person_id: null,
+    });
+    expect(apagados).toContainEqual(["people", "id", expect.stringMatching(/^people-/)]);
   });
 });

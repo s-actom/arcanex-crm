@@ -4,6 +4,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { INDICE_EMAIL } from "@/lib/contacts/conflito-unico";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { enrichCompanyFromBrasilApi } from "@/lib/crm-b2b/enrich";
 import {
   MENSAGEM_DE_CNPJ_INVALIDO,
@@ -334,6 +336,7 @@ async function processOneRow(
 
   // --- Person ---
   let personId: string | undefined;
+  let personKeyCreatedHere: string | undefined;
   if (personName) {
     const nName = normalizePersonName(personName) ?? personName.toLowerCase();
     const pKey = `${companyId ?? "none"}|${nName}`;
@@ -360,6 +363,7 @@ async function processOneRow(
       }
       pessoa = { id: created.id as string, vinculada: false };
       ctx.personByKey.set(pKey, pessoa);
+      personKeyCreatedHere = pKey;
     }
     personId = pessoa.id;
 
@@ -476,6 +480,45 @@ async function processOneRow(
       if (error || !created) {
         // 23505 race → conflict
         if (error?.code === "23505") {
+          // A real race leaves a contact this session reads; nothing to read means it is someone's
+          // hidden contact: say so without naming it, and undo the person this row created.
+          const taken = await supabase
+            .from("contacts")
+            .select("id")
+            .eq("organization_id", organizationId)
+            .eq("phone_number", phoneE164)
+            .is("is_merged_into", null)
+            .maybeSingle();
+          if (!taken.data) {
+            if (personId && personKeyCreatedHere) {
+              // Service key: deleting a person may not be granted to the session; only the row made above.
+              const { error: undoError } = await createAdminClient()
+                .from("people")
+                .delete()
+                .eq("organization_id", organizationId)
+                .eq("id", personId);
+              if (undoError) {
+                logger.error("importacao_b2b.rollback_person_failed", {
+                  organization_id: organizationId,
+                  person_id: personId,
+                  code: undoError.code,
+                });
+              } else {
+                ctx.personByKey.delete(personKeyCreatedHere);
+                personId = undefined;
+              }
+            }
+            return {
+              status: "conflict",
+              error: error.message?.includes(INDICE_EMAIL)
+                ? "Não é possível usar este e-mail. Fale com o gestor."
+                : "Não é possível usar este número. Fale com o gestor.",
+              companyId,
+              personId,
+              phoneE164,
+              normalizedCnpj,
+            };
+          }
           return {
             status: "conflict",
             error: "Telefone já cadastrado (outro envio chegou antes).",

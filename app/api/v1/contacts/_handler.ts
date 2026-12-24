@@ -633,6 +633,19 @@ async function erroDeConflitoUnico(
     const hash = typeof campos.cpf_hash === "string" ? campos.cpf_hash : null;
     if (hash) {
       const existente = await encontrarContatoPorCpfHash(createAdminClient(), ctx.organization_id, hash);
+      // The service key found it: a caller who cannot read that row gets no id and no name. Read with
+      // the caller's client on purpose (no session-sees gate: it would hide the whole route from the fence).
+      const lido =
+        existente &&
+        (await supabase
+          .from("contacts")
+          .select("id")
+          .eq("organization_id", ctx.organization_id)
+          .eq("id", existente.id)
+          .maybeSingle());
+      if (lido && !lido.data) {
+        return new ApiError(409, "conflict", undefined, ctx.requestId, traduzir("Não é possível usar este documento. Fale com o gestor.", idioma));
+      }
       if (existente) {
         // O aviso nomeia o documento do país da organização (#5285): "Outro país" não tem CPF.
         const { documento } = await perfilDaOrganizacao(supabase, ctx.organization_id);
@@ -658,6 +671,10 @@ async function erroDeConflitoUnico(
           ctx.requestId,
           traduzir("Já existe um contato com este e-mail.", idioma),
         );
+      }
+      // Taken in this company by a contact this caller cannot read.
+      if (await encontrarContatoPorEmail(createAdminClient(), ctx.organization_id, email)) {
+        return new ApiError(409, "conflict", undefined, ctx.requestId, traduzir("Não é possível usar este e-mail. Fale com o gestor.", idioma));
       }
     }
   }
