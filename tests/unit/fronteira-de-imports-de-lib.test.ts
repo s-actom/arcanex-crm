@@ -127,6 +127,8 @@ const EXCECOES: readonly Excecao[] = [
   "lib/schemas/tenant-creation.ts -> agencias",
   "lib/schemas/webhooks.ts -> hotelaria",
   "lib/tenants/exclusao.ts -> cobranca",
+  // The replay of stored notices emits the same event name the Yampi receiver does.
+  "lib/webhooks/replay-store-notices.ts -> yampi",
 ];
 
 function pastasDePrimeiroNivel(base: string): string[] {

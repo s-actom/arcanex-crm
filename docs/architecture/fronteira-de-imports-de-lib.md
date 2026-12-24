@@ -41,7 +41,7 @@ repositório.
 O teste reprova quando aparece uma relação **arquivo do núcleo → pasta de módulo opcional** que
 não esteja nesta lista, e também quando uma linha da lista some de `lib/`. É catraca: só encolhe.
 A exceção é por arquivo × pasta do módulo; endurecer para arquivo × especificador é ampliação
-futura. Medido: **37 arquivos, 39 relações arquivo × pasta, 11 pastas de módulo** (57 imports de
+futura. Medido: **38 arquivos, 40 relações arquivo × pasta, 12 pastas de módulo** (58 imports de
 valor no total).
 
 ### Utilitário que mora na pasta do módulo — exceção declarada
@@ -89,6 +89,7 @@ O núcleo conhece o contrato/porta do módulo para chamá-lo quando o módulo es
 | `lib/schemas/tenant-creation.ts` | `agencias` | o schema de criação de empresa valida a configuração de agência (`agencias/configuracao`) |
 | `lib/schemas/webhooks.ts` | `hotelaria` | o schema de webhooks aceita os gatilhos de hotelaria (`hotelaria/gatilhos`) |
 | `lib/tenants/exclusao.ts` | `cobranca` | a exclusão da empresa sincroniza o estado da assinatura (`cobranca/sincronizar`) |
+| `lib/webhooks/replay-store-notices.ts` | `yampi` | the replay of stored store notices uses the same event names as the Yampi receiver (`yampi/config`); a second copy of the names could drift |
 
 ### Registro de handlers do event-log
 
@@ -117,7 +118,7 @@ módulo importa o contrato/serviço do módulo que expõe.
 
 ## O que fica declarado fora desta fatia
 
-- **Limpeza dos 37 arquivos / 39 relações**: nada em `lib/` é movido ou corrigido aqui. O baseline
+- **Limpeza dos 38 arquivos / 40 relações**: nada em `lib/` é movido ou corrigido aqui. O baseline
   congela o passivo para que a cerca só reprove o que piorar.
 - **Módulos cujo código mora em pasta com outro nome**: `banco_externo` → `lib/external-db`
   (importado pelo núcleo e fora do baseline hoje), `fluxos_atendimento`, `mcp_por_agente`,
