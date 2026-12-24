@@ -95,6 +95,18 @@ describe("uma chave criada depois da proteção", () => {
     try { expect(atrasadas()).toEqual([]); expect(sql(POLITICAS)).toContain("sonda_9847"); } finally { limpar(); }
   });
 
+  it("installing applies the rule once, and leaves the setting as it found it (9852)", () => {
+    const calls = `select 'calls ' || calls from pg_stat_xact_user_functions where funcname = 'fn_repor_politica';`;
+    const out = sql(`set track_functions = 'all'; begin;
+      select public.fn_modulo_instalar('${ADMIN}', gen_random_uuid(), 'sonda'); ${calls}
+      select 'setting [' || current_setting('arcanex.adiar_regra_do_contacto', true) || ']';
+      select public.fn_aplicar_contacto_escondido(); ${calls} rollback;`);
+    const [installed, applied] = [...out.matchAll(/calls (\d+)/g)].map((m) => Number(m[1]));
+    expect(installed).toBeGreaterThan(0);
+    expect(applied).toBe(2 * installed!);
+    expect(out).toContain("setting []");
+  });
+
   it("reaplicar na atualização", () => {
     sql(`insert into public.modulos_instalados (modulo) values ('sonda');
          select public.fn_reaplicar_modulos_instalados();`);

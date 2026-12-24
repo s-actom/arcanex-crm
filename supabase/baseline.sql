@@ -34053,6 +34053,7 @@ returns jsonb language plpgsql security definer set search_path = public, pg_tem
 declare
   v_request jsonb := jsonb_build_object('kind', 'module_install', 'actor', p_actor, 'modulo', p_modulo);
   v_op public.extension_operations;
+  v_deferred text := coalesce(current_setting('arcanex.adiar_regra_do_contacto', true), '');
 begin
   perform public.fn_extensions_assert_actor(p_actor);
   if p_operation is null or p_modulo is null or p_modulo !~ '^[a-z][a-z0-9_]{1,40}$' then
@@ -34084,7 +34085,10 @@ begin
   end if;
 
   -- O nome só chega aqui depois de passar pelo slug e pela existência da função; `%I` o cita.
+  -- 9852: the provisioner applies the hidden-contact rule too; put off, it runs once, below.
+  perform set_config('arcanex.adiar_regra_do_contacto', 'on', true);
   execute format('select public.%I()', 'fn_' || p_modulo || '_provisionar');
+  perform set_config('arcanex.adiar_regra_do_contacto', v_deferred, true);
   -- 9847: at the end, when every table and key of the module exists.
   perform public.fn_aplicar_contacto_escondido();
 
@@ -101826,7 +101830,7 @@ revoke all on function private.fn_repor_politica(text, text, text, text, text) f
 -- caller a view of the contact or a hold on it. Runs again after a module creates a table or a key.
 create or replace function public.fn_aplicar_contacto_escondido() returns void
 language plpgsql set search_path = public as $$
-declare t record; v_cmd text; v_regra text;
+declare t record; v_cmd text; v_regra text; v_read text;
 begin
   if current_setting('arcanex.adiar_regra_do_contacto', true) = 'on' then return; end if;
   for t in
@@ -101836,14 +101840,15 @@ begin
      where has_table_privilege('authenticated', c.oid, 'select') or has_table_privilege('authenticated', c.oid, 'insert')
         or has_table_privilege('authenticated', c.oid, 'update') or has_table_privilege('authenticated', c.oid, 'delete')
   loop
+    -- 9852: one rule for reading, changing and deleting; working it out is what costs.
+    v_read := private.fn_regra_do_contacto(t.tabela);
     foreach v_cmd in array array['select', 'insert', 'update', 'delete'] loop
       v_regra := null;
       if (v_cmd = 'select' or exists (
             select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = t.tabela and p.permissive = 'PERMISSIVE'
                and p.cmd in (upper(v_cmd), 'ALL') and p.roles && array['public', 'authenticated']::name[]))
          and (v_cmd <> 'insert' or t.tabela in ('crm_leads', 'conversations', 'crm_tasks', 'calendar_appointments')) then
-        v_regra := case v_cmd when 'insert' then private.fn_ligacoes_do_contacto(t.tabela)
-                              else private.fn_regra_do_contacto(t.tabela) end;
+        v_regra := case v_cmd when 'insert' then private.fn_ligacoes_do_contacto(t.tabela) else v_read end;
         -- A wanted rule that comes out empty would drop the policy without a word.
         if v_regra is null then raise exception 'contacto_escondido: empty rule for % (%)', t.tabela, v_cmd; end if;
       end if;
