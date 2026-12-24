@@ -15,11 +15,14 @@
  * `database_name` da conexão é o SERVICE NAME do Oracle; o descritor é
  * `host:port/service_name` (porta padrão 1521, ver `schemas.ts`), com `tcps://`
  * na frente sempre que o TLS não foi desligado.
+ *
+ * Every socket the driver opens goes through `guarda-de-rede.ts`.
  */
 import oracledb from "oracledb";
 
 import { logger } from "@/lib/logger";
 
+import "./guarda-de-rede";
 import { interpretarPrivilegiosOracle, AVISO_SEM_CONFERIR } from "./grants";
 import type { ResultadoDeTeste } from "../../conexao";
 import { MENSAGEM_SERVICE_NAME_ORACLE, SERVICE_NAME_ORACLE } from "../../schemas";
