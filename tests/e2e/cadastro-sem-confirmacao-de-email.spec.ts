@@ -173,6 +173,7 @@ test("⭐ quem se cadastra POR UM CONVITE vai aceitá-lo, não abrir empresa pr�
   });
 
   await page.goto(`/signup?invite=${encodeURIComponent(token)}`);
+  await page.locator("#full_name").fill("Pessoa Convidada E2E");
   await page.locator("#password").fill(SENHA);
   await page.locator("#password_confirm").fill(SENHA);
   await page.getByRole("button", { name: /criar conta/i }).click();
