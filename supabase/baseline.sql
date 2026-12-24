@@ -115575,7 +115575,7 @@ end $$;
 revoke all on public.idempotency_keys, public.outbound_copies from public, anon, authenticated;
 grant all on public.idempotency_keys, public.outbound_copies to service_role;
 -- A transcript chunk follows its conversation; documents, FAQ, catalog and sites stay visible. A restricted
--- seller reads a transcript only while its conversation exists and their session reads it.
+-- seller reads a transcript only while its conversation exists and they may see the customer's record.
 drop policy if exists ai_chunks_hidden_contact on public.ai_chunks;
 create policy ai_chunks_hidden_contact on public.ai_chunks as restrictive for select to authenticated
   using (coalesce(metadata->>'conversation_id', '') not in (select e::text from private.fn_conversas_escondidas() e)
