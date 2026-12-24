@@ -81,7 +81,7 @@ export default async function Page() {
   if (!usuario?.is_platform_admin) notFound();
   // The page asks by itself: a layout does not run again on client navigation.
   await requirePlatformAdmin();
-  const idioma = normalizarIdioma(usuario.locale);
+  const idioma = normalizarIdioma(usuario.locale ?? process.env.APP_LOCALE ?? null);
 
   // Uma ida ao banco por chave, em paralelo. Sem cache de propósito — ver o
   // cabeçalho de `lib/instalacao/config.ts`: com memo, a tela mostraria o valor

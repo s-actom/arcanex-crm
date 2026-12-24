@@ -93,7 +93,7 @@ export default async function Page() {
       // O mesmo idioma que a tela de Credenciais usa nos campos iguais a estes:
       // eles são o MESMO componente, e traduzir por caminhos diferentes seria
       // como as duas telas voltariam a divergir.
-      idioma={normalizarIdioma(usuario.locale)}
+      idioma={normalizarIdioma(usuario.locale ?? process.env.APP_LOCALE ?? null)}
     />
   );
 }

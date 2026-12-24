@@ -18,7 +18,7 @@ export default async function AdminForbiddenPage() {
     data: { user },
   } = await supabase.auth.getUser();
   const idioma = normalizarIdioma(
-    (user?.user_metadata?.locale as string | undefined) ?? null,
+    (user?.user_metadata?.locale as string | undefined) ?? process.env.APP_LOCALE ?? null,
   );
 
   // Traduzir o texto não basta: o `<html lang="pt-BR">` do layout raiz só é
