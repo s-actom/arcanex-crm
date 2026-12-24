@@ -575,8 +575,14 @@ describe("the database step", () => {
 
       expect(apply(file(""))).toMatchObject({ rc: 0, state: "gravado" });
       expect([open(), reason()]).toEqual(["f", "P0001: forced"]);
+
+      // A version that no longer has the function of the module has nothing to find its tables by.
+      const gone = small(`create table if not exists contacts (id int); drop function public.fn_step_provisionar();
+        do $f$ begin perform public.fn_reaplicar_modulos_instalados(); end $f$;`);
+      expect(apply(gone)).toMatchObject({ rc: 0, state: "gravado" });
+      expect([open(), reason()]).toEqual(["f", "P0001: a provisionadora de step não existe nesta versão"]);
     } finally {
-      sql("delete from public.modulos_instalados where modulo = 'step'; drop table public.step_loose; drop function public.fn_step_provisionar();");
+      sql("delete from public.modulos_instalados where modulo = 'step'; drop table public.step_loose; drop function if exists public.fn_step_provisionar();");
     }
   }, 120_000);
 

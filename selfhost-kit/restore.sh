@@ -54,14 +54,14 @@ fi
 
 # The database is in and only files are missing: this run does that part, and turns on what
 # the one that was cut had stopped.
-if acesso_pendente && [ "$(ler_registo etapa)" = ficheiros ] && marca_deste_banco "$(arquivo_em_curso)" && [ "$(tabelas_nossas)" != 0 ]; then
-  [ -n "$(tabelas_nossas)" ] || die "$(t "O banco não respondeu. Não mexi nele.")"
+if acesso_pendente && [ "$(ler_registo etapa)" = ficheiros ] && marca_deste_banco "$(arquivo_em_curso)" && quantas="$(tabelas_nossas || true)" && [ "$quantas" != 0 ]; then
+  [ -n "$quantas" ] || die "$(t "O banco não respondeu. Não mexi nele.")"
   c_ylw "$(t "• O banco já está no lugar. Reponho só os arquivos da cópia que faltam.")"
   medir_o_que_para
   [ "${SINGLE_SERVER:-0}" = 1 ] || [ -n "$PARADOS" ] || NUVEM=1
   pausar_o_que_fala_com_o_banco
-  servicos="$(ler_registo servicos)"
   repor_os_ficheiros || { avisar_sistema_desligado; exit 1; }
+  servicos="$(ler_registo servicos)"
   travao_do_segundo_fator
   acesso_concluido || die "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$PROJECT_DIR")"
   manutencao_desce
@@ -259,7 +259,7 @@ trap 'exit 129' HUP
 
 CRM_NO_AR="$(crm_no_ar | tr '\n' ' ')"
 if em_curso; then
-  CRM_NO_AR="$(printf '%s\n' $CRM_NO_AR $(ler_registo servicos) | grep -xE 'app|worker|scheduler' | sort -u | tr '\n' ' ' || true)"
+  CRM_NO_AR="$(printf '%s\n' $CRM_NO_AR $(ler_registo servicos) | grep -xE 'app|worker|scheduler|waha' | sort -u | tr '\n' ' ' || true)"
 fi
 medir_o_que_para
 pausou=1

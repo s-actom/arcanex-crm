@@ -1358,8 +1358,13 @@ transacoes_esquecidas() {
 # If the CRM goes on with another database, `-api` keeps the API of the first one off.
 acesso_pendente() { [ "$(ler_registo quem)" = repor ]; }
 # [<tenant>@]<server>:<port>/<database>. Behind a pooler every project of a region has the same
-# server, port and database, and only the end of the account (`postgres.<project>`) tells them apart.
-endereco_do_banco() { url_do_schema | sed -E 's#^[^:/]+://##; s#^[^.:@/]*[.]?([^:@/]*)(:.*)?@#\1@#; s#^@##; s#[?].*$##'; }
+# server, port and database, and only the end of the account (`postgres.<project>`) tells them apart,
+# or `options=reference%3D<project>`, which the pooler takes as well.
+endereco_do_banco() {
+  url_do_schema | sed -E 's#^[^:/]+://##
+    s#^[^.:@/]*(:.*)?@(.*[?&]options=[^&]*reference(=|%3[Dd])([A-Za-z0-9]+))#.\4@\2#
+    s#^[^.:@/]*[.]?([^:@/]*)(:.*)?@#\1@#; s#^@##; s#[?].*$##'
+}
 projeto_na_nuvem() {  # <address> → the Supabase project, by the pooler or by the direct connection
   tr '[:upper:]' '[:lower:]' <<<"$1" | sed -nE 's#^([^@]*@)?db[.]([a-z0-9]+)[.]supabase[.][a-z]+([:/].*)?$#\2#p
     s#^([a-z0-9]+)@[^:/]*[.]pooler[.]supabase[.][a-z]+([:/].*)?$#\1#p'
@@ -1472,7 +1477,7 @@ rm -rf "$novo" && mkdir "$novo" && tar xzf "/in/$1" -C "$novo" &&
 find /data -mindepth 1 -maxdepth 1 ! -name .restauro-novo -exec rm -rf {} + &&
 find "$novo" -mindepth 1 -maxdepth 1 -exec mv {} /data/ \; && rmdir "$novo"'
 repor_os_ficheiros() {  # → 1 while one of them is missing
-  local chave copia destino feito perdido rc
+  local chave copia destino feito perdido parados rc
   for chave in waha anexos; do
     copia="$(ler_registo "$chave")"
     [ -n "$copia" ] || continue
@@ -1480,9 +1485,12 @@ repor_os_ficheiros() {  # → 1 while one of them is missing
       step "Restaurando sessões do WhatsApp de $copia"
       feito="✓ sessões do WhatsApp restauradas"; destino="$(volume_waha_data)" || return 1
       perdido="$(t "⚠ Sigo sem as sessões do WhatsApp: conecte cada número de novo no CRM.")"
-      # It writes in these files all the time, and would go on with the old ones open.
+      # It writes in these files all the time, and would go on with the old ones open. Recorded
+      # with the rest of what is stopped, so that whatever ends this turns it on, here or not.
+      parados="$(ler_registo servicos)"
       case " $(servicos_no_ar || true) " in *" waha "*)
-        gravar_registo waha_parado=1 && dc stop waha >/dev/null 2>&1 || true ;;
+        case " $parados " in *" waha "*) ;; *) parados="$parados waha" ;; esac
+        gravar_registo "servicos=$parados" && dc stop waha >/dev/null 2>&1 || true ;;
       esac
     else
       step "Restaurando os arquivos anexados de $copia"
@@ -1494,10 +1502,10 @@ repor_os_ficheiros() {  # → 1 while one of them is missing
       rc=0; docker run --rm -v "$destino:/data" -v "$(dirname "$copia"):/in:ro" alpine:3.20 \
         sh -c "$TROCAR_PELO_TAR" _ "$(basename "$copia")" || rc=$?
     fi
-    if [ -n "$(ler_registo waha_parado)" ]; then
-      ligar_servicos waha; gravar_registo waha_parado= || true
-      [ -z "$SERVICOS_FORA" ] || c_red "$(t "⛔ Não voltaram: {1}. Para ligar à mão:  {2}" waha "docker compose $(dc_files) up -d waha")"
-    fi
+    case "$chave $parados " in "waha "*" waha "*)
+      ligar_servicos waha
+      [ -z "$SERVICOS_FORA" ] || c_red "$(t "⛔ Não voltaram: {1}. Para ligar à mão:  {2}" waha "docker compose $(dc_files) up -d waha")" ;;
+    esac
     if [ "$rc" = 125 ]; then   # Docker's own answer: the container never started
       c_red "$(t "✗ O Docker não conseguiu usar a imagem alpine:3.20, que põe os arquivos da cópia no lugar. Confirme a internet do servidor e o espaço em disco.")"
       return 1
@@ -3173,7 +3181,8 @@ load_env() {
     case "$line" in ''|'#'*) continue;; esac
     case "$line" in *=*) ;; *) continue;; esac
     key="${line%%=*}"; val="${line#*=}"
-    case "$key" in ''|*[!A-Za-z0-9_]*) continue;; esac
+    # Going on without the files of a copy is an answer for one run, never a setting.
+    case "$key" in ''|*[!A-Za-z0-9_]*|*_SEM_ARQUIVOS) continue;; esac
     case "$val" in
       \"*\")
         val="${val:1:${#val}-2}"
@@ -3450,7 +3459,7 @@ dizer_regra() {  # <code|object>
 }
 
 # What the function of each suspended module creates.
-TABELAS_DE_SUSPENSOS_SQL="select distinct c.oid::regclass::text as nome, c.oid
+TABELAS_DE_SUSPENSOS_SQL="select distinct c.oid::regclass::text as nome, c.oid, m.modulo
     from public.modulos_instalados m
     join pg_proc p on p.pronamespace = 'public'::regnamespace and p.proname = 'fn_' || m.modulo || '_provisionar'
    cross join lateral regexp_matches(p.prosrc, 'create table (?:if not exists )?(?:public[.])?([a-z0-9_]+)', 'gi') t
@@ -3530,13 +3539,13 @@ select count(*) > 0 as parar from arcanex_faltas where do_produto \gset
 \if :parar
 \quit
 \endif
-create temp table arcanex_fechadas (oid oid, nome text) on commit drop;
+create temp table arcanex_fechadas (oid oid, nome text, modulo text) on commit drop;
 select to_regclass('public.modulos_instalados') is not null as modulos \gset
 \if :modulos
 -- A module that comes back finds its tables as a new one would: two of the functions grant
 -- nothing and count on it. Everything is locked, and what stays suspended is closed again below.
 SQL
-  printf "insert into arcanex_fechadas select oid, nome from (%s) s where not has_any_column_privilege('authenticated', s.oid, 'select, insert, update') and not has_table_privilege('authenticated', s.oid, 'delete, truncate');\n" "$TABELAS_DE_SUSPENSOS_SQL"
+  printf "insert into arcanex_fechadas select oid, nome, modulo from (%s) s where not has_any_column_privilege('authenticated', s.oid, 'select, insert, update') and not has_table_privilege('authenticated', s.oid, 'delete, truncate');\n" "$TABELAS_DE_SUSPENSOS_SQL"
   cat <<'SQL'
 select format('grant all on table %s to authenticated', nome) from arcanex_fechadas
 \gexec
@@ -3547,7 +3556,13 @@ SQL
       -e "s/^SET client_min_messages = warning;/SET client_min_messages = error;/" "$1" \
     || { printf '\n\\echo :arcanex falta arquivo|%s\n' "$1"; return 1; }
   printf '\nset local search_path = public, pg_temp;\n%s\n' "${2:-}"
-  printf "select format('revoke all on table %%s from authenticated', s.nome) from (%s) s join arcanex_fechadas using (oid)\n\\\\gexec\n" "$TABELAS_DE_SUSPENSOS_SQL"
+  cat <<'SQL'
+-- By the module noted above: this version may have no function for it, and nothing to find its tables by.
+select format('revoke all on table %s from authenticated', c.oid::regclass)
+  from arcanex_fechadas f join pg_class c on c.oid = f.oid
+ where not exists (select 1 from modulos_instalados m where m.modulo = f.modulo and m.estado = 'ativo')
+\gexec
+SQL
   # The list ends in a comma. Up to Postgres 15, to_regclass('public.') is an error, not null.
   printf "create temp table arcanex_politicas on commit drop as select split_part(l, '|', 1) as nome, split_part(l, '|', 2) as tabela from unnest(string_to_array('%s', ',')) l where l <> '';\n" "$politicas"
   printf 'insert into arcanex_faltas %s;\n' "$SQL_DAS_REGRAS_DE_ACESSO"

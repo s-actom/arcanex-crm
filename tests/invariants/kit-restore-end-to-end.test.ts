@@ -391,7 +391,21 @@ describe("the whole restore.sh", () => {
       expect(kit.record()).toBe("");
       expect(kit.running()).toEqual(expect.arrayContaining(["app 0.9.0", "waha 0.9.0", "worker 0.9.0"]));
       expect(psql(DB, "select legal_name from public.organizations where slug = 'kit-a'")).toBe("not loaded again");
+      // Asked twice, an answer that comes only the second time would pass for an empty database.
+      if (command === "restore.sh") expect(kit.calls().match(/tabelas-nossas/g)).toHaveLength(1);
     }, 600_000);
+
+    it.each(["update.sh", "restore.sh"])("cut while WhatsApp is off, and then %s with the .env on another database: WhatsApp is back too", async (command) => {
+      prepared();
+      const at = (project: string) => kit.answers({ SUPABASE_DB_URL: `postgresql://postgres.${project}:x@aws-0-eu-west-1.pooler.supabase.com:5432/postgres` });
+      at("abcdefghijklmnopqrst");
+      expect((await restore(`'${withFiles}'`, { CUT: "run * _ waha-*" })).signal).toBe("SIGKILL");
+      expect(kit.running()).not.toContain("waha 0.9.0");
+      database(DB, command === "update.sh" ? SOURCE : EMPTY);
+      at("zyxwvutsrqponmlkjihg");
+      ok(command === "update.sh" ? await kit.update() : await restore(copy));
+      expect(kit.running()).toEqual(expect.arrayContaining(["app 0.9.0", "waha 0.9.0", "worker 0.9.0"]));
+    }, 900_000);
 
     it("a file that is not there any more: it is named, everything stays off, and once it is back the same command ends", async () => {
       prepared();
