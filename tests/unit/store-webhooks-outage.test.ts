@@ -35,6 +35,7 @@ function fakeAdmin() {
       await new Promise((r) => setTimeout(r, 5));
       if (h.failEmit) return { data: null, error: { message: "db down" } };
       h.db.event_log!.push({
+        payload: args.p_payload,
         organization_id: args.p_organization_id,
         event_type: args.p_event_type,
         entity_id: args.p_entity_id,
@@ -65,6 +66,11 @@ function fakeAdmin() {
         limit: () => q,
         eq: (c: string, v: unknown) => (filters.push([c, v]), q),
         update: (p: Row) => ((patch = p), q),
+        in: () => q,
+        is: (c: string, v: unknown) => (filters.push([c, v ?? undefined]), q),
+        gte: () => q,
+        lt: () => q,
+        order: () => q,
         insert: (row: Row) => {
           const dup =
             table === "webhook_events_log" &&
@@ -95,8 +101,9 @@ function fakeAdmin() {
 import { POST as lojaIntegrada } from "@/app/api/v1/webhooks/loja-integrada/[event]/route";
 import { POST as nuvemshop } from "@/app/api/v1/webhooks/nuvemshop/[event]/route";
 import { POST as yampi } from "@/app/api/v1/webhooks/yampi/[token]/route";
+import { MAX_ATTEMPTS, replayStoreNotices } from "@/lib/webhooks/replay-store-notices";
 
-const TOKEN = "tok_yampi_1234567890abcdef";
+const TOKEN = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4";
 
 const sign = (body: string, encoding: "base64" | "hex") =>
   createHmac("sha256", h.secret).update(body, "utf8").digest(encoding);
@@ -104,6 +111,9 @@ const sign = (body: string, encoding: "base64" | "hex") =>
 const stores = [
   {
     name: "yampi",
+    // Stored notice: 200 even without the event, the replay brings it in.
+    onFailure: 200,
+    together: [200, 200],
     post: () => {
       const body = JSON.stringify({ event: "order.created", resource: { id: 5001 } });
       return yampi(
@@ -118,6 +128,8 @@ const stores = [
   },
   {
     name: "nuvemshop",
+    onFailure: 500,
+    together: [200, 503],
     post: () => {
       const body = JSON.stringify({ store_id: 77, event: "order/created", id: 9 });
       return nuvemshop(
@@ -158,15 +170,15 @@ beforeEach(() => {
   };
 });
 
-describe.each(stores)("$name receiver under a database outage", ({ post }) => {
+describe.each(stores)("$name receiver under a database outage", ({ post, onFailure, together }) => {
   it("answers 500 when the integration cannot be read", async () => {
     h.failRead = "tenant_integrations";
     expect((await post()).status).toBe(500);
   });
 
-  it("answers 500 when emit_event fails, and the resend emits once", async () => {
+  it("keeps a notice whose emission failed, and the resend emits once", async () => {
     h.failEmit = true;
-    expect((await post()).status).toBe(500);
+    expect((await post()).status).toBe(onFailure);
     expect(h.db.event_log).toHaveLength(0);
 
     h.failEmit = false;
@@ -188,13 +200,13 @@ describe.each(stores)("$name receiver under a database outage", ({ post }) => {
     await post();
     h.failEmit = false;
     const answers = await Promise.all([post(), post()]);
-    expect(answers.map((r) => r.status).sort()).toEqual([200, 503]);
+    expect(answers.map((r) => r.status).sort()).toEqual(together);
     expect(h.db.event_log).toHaveLength(1);
   });
 
   it("asks a resend to wait while the first delivery is still emitting", async () => {
     const answers = await Promise.all([post(), post()]);
-    expect(answers.map((r) => r.status).sort()).toEqual([200, 503]);
+    expect(answers.map((r) => r.status).sort()).toEqual(together);
     expect(h.db.event_log).toHaveLength(1);
   });
 
@@ -214,10 +226,40 @@ describe.each(stores)("$name receiver under a database outage", ({ post }) => {
     expect(h.db.event_log).toHaveLength(1);
   });
 
-  it("answers 500 when the stored notice cannot be read back", async () => {
+  it("when the stored notice cannot be read back, asks again only where resends exist", async () => {
     await post();
     h.failRead = "webhook_events_log";
-    expect((await post()).status).toBe(500);
+    expect((await post()).status).toBe(onFailure);
+  });
+
+  it("is emitted once by the replay after a failed emission", async () => {
+    h.failEmit = true;
+    await post();
+    h.failEmit = false;
+    Object.assign(h.db.webhook_events_log![0]!, { error_message: undefined, valid_signature: true });
+    const admin = fakeAdmin() as never;
+    expect(await replayStoreNotices(admin, new Date())).toMatchObject({ processadas: 1 });
+    await replayStoreNotices(admin, new Date());
+    expect(h.db.event_log).toHaveLength(1);
+  });
+
+  it("is closed as dead with one Central notice after the last attempt", async () => {
+    h.failEmit = true;
+    await post();
+    Object.assign(h.db.webhook_events_log![0]!, { error_message: undefined, attempts: MAX_ATTEMPTS });
+    await replayStoreNotices(fakeAdmin() as never, new Date());
+    expect(h.db.webhook_events_log![0]!.status).toBe("dead");
+    expect(h.db.agent_inbox_items).toHaveLength(1);
+  });
+
+  it("does not let a delivery that lost its claim overwrite a later one", async () => {
+    h.failEmit = true;
+    const first = post();
+    await new Promise((r) => setTimeout(r, 1));
+    h.db.webhook_events_log![0]!.attempts = 9;
+    const claimedAt = h.db.webhook_events_log![0]!.processed_at;
+    await first;
+    expect(h.db.webhook_events_log![0]!.processed_at).toBe(claimedAt);
   });
 });
 
@@ -277,8 +319,10 @@ it("loja integrada answers 500 on either outage and emits on the resend", async 
   expect((await post()).status).toBe(500);
   h.failRead = null;
   h.failEmit = true;
-  expect((await post()).status).toBe(500);
-  h.failEmit = false;
   expect((await post()).status).toBe(200);
+  h.failEmit = false;
+  Object.assign(h.db.webhook_events_log![0]!, { error_message: undefined, valid_signature: true });
+  await replayStoreNotices(fakeAdmin() as never, new Date());
+  await replayStoreNotices(fakeAdmin() as never, new Date());
   expect(h.db.event_log).toHaveLength(1);
 });

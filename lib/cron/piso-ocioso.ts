@@ -266,6 +266,11 @@ select
        where status = 'received' and valid_signature
          and provider = any($1::text[])
     )
+    or exists (
+      select 1 from webhook_events_log
+       where status = 'received' and valid_signature and attempts >= 1 and error_message is null
+         and provider in ('yampi', 'loja_integrada', 'nuvemshop')
+    )
   ) as webhook_replay,
   exists (
     select 1 from followup_enrollments e

@@ -218,7 +218,11 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       emit,
     );
   } else if (notice) {
-    outcome = await emitClaimedNotice(admin, { organizationId, noticeId: notice.id }, emit);
+    outcome = await emitClaimedNotice(
+      admin,
+      { organizationId, noticeId: notice.id, attempts: 1 },
+      emit,
+    );
   } else {
     outcome = (await emit()).error ? "failed" : "emitted";
   }

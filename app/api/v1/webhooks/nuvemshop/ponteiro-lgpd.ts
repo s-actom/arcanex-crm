@@ -271,23 +271,27 @@ export async function fecharPonteiroLgpd(
 }
 
 /**
- * The request an unfinished cycle of this line created but never signalled to
- * the worker: the resumed cycle reuses it instead of opening a second one.
- * Throws when it cannot be known.
+ * The request an unfinished cycle of this line already created: the resumed
+ * cycle reuses it instead of opening a second one. `sinalizado` says the worker
+ * already has its signal. Requests older than the redelivery window belong to
+ * an earlier notice. Throws when it cannot be known.
  */
-export async function pedidoSemSinal(
+export async function pedidoDoAviso(
   admin: Admin,
   organizationId: string,
   webhookLogId: string,
-): Promise<{ id: string; due_at: string } | null> {
+): Promise<{ id: string; due_at: string; sinalizado: boolean } | null> {
   const { data: pedidos, error } = await admin
     .from("lgpd_requests")
-    .select("id, due_at")
+    .select("id, due_at, received_at")
     .eq("organization_id", organizationId)
     .eq("request_payload->>webhook_log_id", webhookLogId);
   if (error) throw new Error(`request_lookup_failed: ${error.message}`);
 
-  for (const pedido of pedidos ?? []) {
+  const desteAviso = (pedidos ?? []).filter(
+    (p) => Date.now() - Date.parse(String(p.received_at)) < JANELA_REENTREGA_MS,
+  );
+  for (const pedido of desteAviso) {
     const { data: sinais, error: erroDoSinal } = await admin
       .from("event_log")
       .select("organization_id")
@@ -296,7 +300,7 @@ export async function pedidoSemSinal(
       .eq("entity_id", pedido.id)
       .limit(1);
     if (erroDoSinal) throw new Error(`signal_lookup_failed: ${erroDoSinal.message}`);
-    if (!sinais?.length) return { id: String(pedido.id), due_at: String(pedido.due_at) };
+    return { id: String(pedido.id), due_at: String(pedido.due_at), sinalizado: !!sinais?.length };
   }
   return null;
 }
