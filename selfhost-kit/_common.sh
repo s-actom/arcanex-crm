@@ -1490,7 +1490,7 @@ rm -rf "$novo" && mkdir "$novo" && tar xzf "/in/$1" -C "$novo" &&
 find /data -mindepth 1 -maxdepth 1 ! -name .restauro-novo -exec rm -rf {} + &&
 find "$novo" -mindepth 1 -maxdepth 1 -exec mv {} /data/ \; && rmdir "$novo"'
 repor_os_ficheiros() {  # → 1 while one of them is missing
-  local chave copia destino feito perdido parados="" rc
+  local chave copia destino feito perdido rc
   for chave in waha anexos; do
     copia="$(ler_registo "$chave")"
     [ -n "$copia" ] || continue
@@ -1498,13 +1498,9 @@ repor_os_ficheiros() {  # → 1 while one of them is missing
       step "Restaurando sessões do WhatsApp de $copia"
       feito="✓ sessões do WhatsApp restauradas"; destino="$(volume_waha_data)" || return 1
       perdido="$(t "⚠ Sigo sem as sessões do WhatsApp: conecte cada número de novo no CRM.")"
-      # It writes in these files all the time, and would go on with the old ones open. Recorded
-      # with the rest of what is stopped, so that whatever ends this turns it on, here or not.
-      parados="$(ler_registo servicos)"
-      case " $(servicos_no_ar || true) " in *" waha "*)
-        case " $parados " in *" waha "*) ;; *) parados="$parados waha" ;; esac
-        gravar_registo "servicos=$parados" && dc stop waha >/dev/null 2>&1 || true ;;
-      esac
+      # It writes in these files all the time, and would go on with the old ones open. It comes
+      # back with the CRM: until then what arrives waits in WhatsApp.
+      parar_o_waha
     else
       step "Restaurando os arquivos anexados de $copia"
       feito="✓ anexos restaurados"; destino="$(dir_do_supabase)/volumes/storage"
@@ -1515,10 +1511,6 @@ repor_os_ficheiros() {  # → 1 while one of them is missing
       rc=0; docker run --rm -v "$destino:/data" -v "$(dirname "$copia"):/in:ro" alpine:3.20 \
         sh -c "$TROCAR_PELO_TAR" _ "$(basename "$copia")" || rc=$?
     fi
-    case "$chave $parados " in "waha "*" waha "*)
-      ligar_servicos waha
-      [ -z "$SERVICOS_FORA" ] || c_red "$(t "⛔ Não voltaram: {1}. Para ligar à mão:  {2}" waha "docker compose $(dc_files) up -d waha")" ;;
-    esac
     if [ "$rc" = 125 ]; then   # Docker's own answer: the container never started
       c_red "$(t "✗ O Docker não conseguiu usar a imagem alpine:3.20, que põe os arquivos da cópia no lugar. Confirme a internet do servidor e o espaço em disco.")"
       return 1
@@ -1618,6 +1610,10 @@ juntar_servicos() {  # <service>...
   local tem faltam; tem="$(ler_registo servicos)"
   faltam="$(printf '%s\n' "$@" | grep -vxF -- "$(tr ' ' '\n' <<<"$tem")" | tr '\n' ' ' || true)"
   [ -z "$faltam" ] || gravar_registo "servicos=${tem:+$tem }$faltam"
+}
+# In the record first, with the rest of what is stopped: whatever ends this turns it on.
+parar_o_waha() {
+  case " $(servicos_no_ar || true) " in *" waha "*) juntar_servicos waha && dc stop waha >/dev/null 2>&1 || true ;; esac
 }
 pausar_o_que_fala_com_o_banco() {
   trocar_o_waha
@@ -2241,9 +2237,9 @@ explicar_falha_da_subida() {  # explicar_falha_da_subida <arquivo com a saída d
 # (o Docker reaproveita as camadas que já tem), e é o que faz chegar uma imagem
 # republicada sob a mesma tag — o caso "o código já está na versão, mas o app
 # roda uma imagem antiga". Também impede que um `*_PULL_POLICY=never` herdado
-# do `.env` faça o `pull` pular o app (#5116). O WAHA segue a mesma troca que
-# `gravar_imagens` fará (ARM64, pin antigo do kit): se as duas divergirem, o
-# custo é só o `up -d` baixar a peça que faltou, com o CRM já parado.
+# do `.env` faça o `pull` pular o app (#5116). A imagem do WAHA já é a
+# desta versão em todo o processo (`waha_desta_versao`, ao carregar o `.env`): a volta de
+# uma falha no banco não o recria, porque seria com o CRM desligado.
 #
 # Imagem LOCAL de serviço de terceiros (ex.: `WAHA_IMAGE=waha-local:…`, feita
 # na própria VPS, sem registro) não derruba mais o pull: o serviço `waha` tem
@@ -2279,18 +2275,17 @@ politica_de_pull_do_waha() {  # politica_de_pull_do_waha <imagem> → missing|al
   printf always
 }
 
-# The image and the pull policy WAHA is going to have, before `gravar_imagens` writes them.
+# The image WAHA runs with in this version, in the environment that every `docker compose` of the
+# run reads: one answer, from the moment the .env is loaded, for the question and for each `up`.
+# `gravar_imagens` writes the same in the .env later on. What the operator chose is kept.
 waha_desta_versao() {  # <envfile>
   local waha_atual; waha_atual="$(sed -n 's/^WAHA_IMAGE=//p' "$1" 2>/dev/null | tail -1 | tr -d "\"'")"
+  waha_atual="${waha_atual:-${WAHA_IMAGE:-}}"
   if waha_amd64_conhecido_em_arm "$(uname -m 2>/dev/null || true)" "$waha_atual" \
      || waha_pin_antigo_do_kit "$waha_atual"; then
     WAHA_IMAGE="$(imagem_waha_padrao_para_host)"; export WAHA_IMAGE
   fi
   reavaliar_waha_padrao_no_ambiente "$1"
-  if [ -z "${WAHA_PULL_POLICY:-}" ]; then
-    WAHA_PULL_POLICY="$(politica_de_pull_do_waha "${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}")"
-    export WAHA_PULL_POLICY
-  fi
 }
 
 # ── WAHA is created again only with the CRM on ───────────────────────────────
@@ -2314,7 +2309,7 @@ trocar_o_waha() {
   WAHA_JA_TROCADO=1
   ligados="$(numeros_ligados)"
   # Failing here changes nothing: the general `up -d` tries again and says what is wrong.
-  ( waha_desta_versao .env; dc up -d --no-deps waha ) </dev/null >/dev/null 2>&1 || return 0
+  dc up -d --no-deps waha </dev/null >/dev/null 2>&1 || return 0
   [ "$(waha_no_ar)" != "$antes" ] || return 0
   c_ylw "$(t "• O WhatsApp (WAHA) mudou de versão ou de configuração: reiniciei-o com o CRM ainda no ar, para não perder mensagens. Espero que os números voltem.")"
   fim=$((SECONDS + ${WAHA_ESPERA_S:-90}))
@@ -2331,9 +2326,8 @@ trocar_o_waha() {
 # Whether the next `up` would create it again. A "don't know" costs only the wait.
 waha_vai_mudar() {
   local id; id="$(waha_no_ar)"; [ -n "$id" ] || return 1
-  ( waha_desta_versao .env
-    [ "$(dc config --hash waha 2>/dev/null) $(docker image inspect -f '{{.Id}}' "${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}" 2>/dev/null)" \
-      != "waha $(docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}} {{.Image}}' "$id" 2>/dev/null)" ] )
+  [ "$(dc config --hash waha 2>/dev/null) $(docker image inspect -f '{{.Id}}' "$WAHA_IMAGE" 2>/dev/null)" \
+    != "waha $(docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}} {{.Image}}' "$id" 2>/dev/null)" ]
 }
 # The CRM was off already (a run that was cut, a way back): it comes up first and takes what WAHA
 # is holding; who called turns WAHA on next. The maintenance page answers `Retry-After: 30`, and
@@ -2358,7 +2352,10 @@ baixar_imagens_da_versao() {  # baixar_imagens_da_versao <envfile> <versão alvo
     export WORKER_IMAGE="${IMG_WORKER}:${versao}" WORKER_PULL_POLICY=always
     export SCHEDULER_IMAGE="${IMG_SCHEDULER}:${versao}" SCHEDULER_PULL_POLICY=always
     export VOICE_AGENT_IMAGE="${IMG_VOICE_AGENT}:${versao}" VOICE_AGENT_PULL_POLICY=always
-    waha_desta_versao "$envfile"
+    if [ -z "${WAHA_PULL_POLICY:-}" ]; then
+      WAHA_PULL_POLICY="$(politica_de_pull_do_waha "$WAHA_IMAGE")"
+      export WAHA_PULL_POLICY
+    fi
     dc pull && exit 0
     # ── A RETENTATIVA (#5196) ───────────────────────────────────────────────
     # MEDIDO: o preflight confirmou as imagens no GHCR e o pull caiu no meio com
@@ -3332,13 +3329,7 @@ enter_project() {
   else die "$(t "Não achei {1}. Rode a partir da pasta do projeto." "$COMPOSE")"; fi
   [ -f .env ] || die "$(t "Falta o .env (rode install.sh primeiro).")"
   load_env .env
-  if [ -z "${WAHA_IMAGE:-}" ]; then
-    WAHA_IMAGE="$(imagem_waha_padrao_para_host)"
-    # A marca de que este valor é o padrão DESTE kit, e não uma escolha: é por
-    # ela que `reavaliar_waha_padrao_no_ambiente` o troca depois do checkout.
-    WAHA_IMAGE_PADRAO_DO_KIT="$WAHA_IMAGE"
-    export WAHA_IMAGE WAHA_IMAGE_PADRAO_DO_KIT
-  fi
+  waha_desta_versao .env
   PROJECT_DIR="$(pwd)"
 }
 

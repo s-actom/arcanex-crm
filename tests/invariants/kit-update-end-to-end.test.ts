@@ -121,11 +121,12 @@ describe("the whole update.sh", () => {
   // C8. Each line is one state of the disk, the database and the containers at the moment of the cut.
   const steps: Array<[string, Record<string, string>, { stage: string; database: "old" | "new"; stopped: boolean }]> = [
     ["the code is new, nothing stopped yet", { CUT: "compose * pull*" }, { stage: "codigo", database: "old", stopped: false }],
+    ["WAHA is already the one of this version, the CRM still on", { CUT: "compose * up -d --no-deps waha", CUT_WHEN: "after" }, { stage: "codigo", database: "old", stopped: false }],
     ["recorded, about to stop the CRM", { CUT: "compose * stop app*" }, { stage: "banco", database: "old", stopped: true }],
     ["the database step is running and outlives the script", { CUT: "* -qtA -f -*", CUT_WHEN: "alive" }, { stage: "banco", database: "old", stopped: true }],
     ["the database went in and nobody read the answer", { CUT: "* -qtA -f -*", CUT_WHEN: "after" }, { stage: "banco", database: "new", stopped: true }],
-    ["the .env names the new images, nothing started", { CUT: "compose * up -d*" }, { stage: "imagens", database: "new", stopped: true }],
-    ["the new app started, its health unknown", { CUT: "compose * exec *" }, { stage: "imagens", database: "new", stopped: true }],
+    ["the .env names the new images, nothing started", { CUT: "compose * up -d" }, { stage: "imagens", database: "new", stopped: true }],
+    ["the new app started, its health unknown", { CUT: "compose * exec *health*" }, { stage: "imagens", database: "new", stopped: true }],
   ];
   describe.each(steps)("cut when %s", (_name, cut, at) => {
     const cutThere = async () => {
@@ -253,6 +254,7 @@ describe("the whole update.sh", () => {
     clean(run);
     expect(run.out).toMatch(said);
     expect(run.out.includes("restore.sh")).toBe(state === "empty");
+    expect(/instalação nova[^\n]*install\.sh/.test(run.out)).toBe(state === "empty");
     expect(kit.running()).toEqual(BEFORE.map((s) => s.replace("0.8.0", "0.9.0")));
   }, 600_000);
 
@@ -287,6 +289,30 @@ describe("the whole update.sh", () => {
       expect(waha).toBeLessThan(at(/stop app/));
     }, 600_000);
 
+    it("the database refuses the change: WAHA is not created again with the CRM off, neither then nor in the next try", async () => {
+      oldDatabase();
+      installed("v0.8.0");
+      psql(DB, "alter table public.contacts owner to kit_operator");
+      const refused = await kit.update("--to v0.9.0", { DB_USER: "kit_applies" });
+      ok(refused, 3);
+      expect(kit.wahaCreated(), refused.out).toEqual([WITH_CRM]);
+      expect(kit.version()).toBe("v0.8.0");
+      psql(DB, "alter table public.contacts owner to postgres");
+      const next = await kit.update("--to v0.9.0");
+      ok(next);
+      expect(kit.wahaCreated(), next.out).toEqual([WITH_CRM]);
+      expect(kit.env("WAHA_IMAGE")).toBe(kit.wahaImage());
+    }, 600_000);
+
+    it("the image that the operator chose is the one it runs with", async () => {
+      oldDatabase();
+      installed("v0.8.0");
+      kit.setEnv("WAHA_IMAGE", "x/waha-plus:2026.10.1");
+      ok(await kit.update("--to v0.9.0"));
+      expect([kit.env("WAHA_IMAGE"), kit.wahaImage()]).toEqual(["x/waha-plus:2026.10.1", "x/waha-plus:2026.10.1"]);
+      expect(kit.wahaCreated()).toEqual([WITH_CRM]);
+    }, 600_000);
+
     it("the same version again: it stays as it is, and nothing is said about it", async () => {
       newDatabase();
       installed("v0.9.0");
@@ -311,7 +337,8 @@ describe("the whole update.sh", () => {
       rmSync(join(kit.state, "services/waha"));
       const run = await kit.update("--to v0.9.0");
       ok(run);
-      expect(run.out).not.toMatch(/WAHA|WhatsApp de volta|WhatsApp ainda/);
+      // The line about the pin of the .env was always said, with WAHA on or off.
+      expect(run.out.replace(/^.*\(WAHA atualizado para .*$/m, "")).not.toMatch(/WAHA|WhatsApp de volta|WhatsApp ainda/);
       expect(kit.calls()).not.toMatch(/compose .*(up|stop|hash).* waha/);
     }, 600_000);
 
@@ -500,7 +527,7 @@ describe("the whole update.sh", () => {
   it("cut while the .env points at another database than the one of a restore that is not over: nothing is turned on over that one", async () => {
     oldDatabase();
     installed("v0.8.0");
-    expect((await kit.update("--to v0.9.0", { CUT: "compose * up -d*" })).signal).toBe("SIGKILL");
+    expect((await kit.update("--to v0.9.0", { CUT: "compose * up -d" })).signal).toBe("SIGKILL");
     const mark = join(kit.repo, ".arcanex-em-curso-api");
     writeFileSync(mark, "quem=repor\netapa=carga\nendereco=x/y\nservicos=app\napi=supabase-rest\n");
     const [record, running] = [kit.record(), kit.running()];

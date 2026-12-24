@@ -133,7 +133,7 @@ real() {
           case " $* " in *" waha "*) if changed waha; then
             case " $* " in *" app "*) ! changed app || s=off ;; *) s="" ;; esac; grep -q '^running' "$S/app" || s=off
             echo "app $([ "$s" = off ] && echo off || echo on), $([ -f "$KIT_STATE/notice" ] && echo page || echo no page)" >> "$KIT_STATE/waha-created"
-            hash_of waha > "$KIT_STATE/hash-waha"; echo "\${NUMBERS_BACK_AFTER:-1}" > "$KIT_STATE/numbers"
+            hash_of waha > "$KIT_STATE/hash-waha"; waha_image > "$KIT_STATE/waha-image"; echo "\${NUMBERS_BACK_AFTER:-1}" > "$KIT_STATE/numbers"
           fi ;; esac
           case " $* " in *" app "*) hash_of app > "$KIT_STATE/hash-app" ;; esac
           for s in "$@"; do set_state "running \${image##*:}" "$s"; done ;;
@@ -293,10 +293,13 @@ export class Installation {
     this.git("checkout", "--quiet", "-f", tag);
     for (const f of readdirSync(this.repo)) if (/^\.arcanex-(em-curso|env-antes|acesso)|^\.update/.test(f)) rmSync(join(this.repo, f), { force: true });
     const version = tag.slice(1);
+    // The installer writes the image of WAHA of its version in the .env.
+    const wahaImage = this.file("selfhost-kit/_common.sh").match(/'(devlikeapro\/waha:latest-[\d.]+)'/)![1];
     writeFileSync(
       join(this.repo, ".env"),
       [
         ...["APP", "WORKER", "SCHEDULER", "VOICE_AGENT"].map((k) => `${k}_IMAGE=x/${k.toLowerCase()}:${version}`),
+        `WAHA_IMAGE=${wahaImage}`,
         "SUPABASE_DB_URL=postgresql://x/y",
         "NEXT_PUBLIC_APP_URL=https://crm.example.com",
         "INTERNAL_SECRET=test",
@@ -305,7 +308,7 @@ export class Installation {
       ].join("\n"),
       { mode: 0o600 },
     );
-    for (const f of ["services", "notice", "notice-over-app", "login", "locked-out", "applied", "built", "waha-created"]) rmSync(join(this.state, f), { recursive: true, force: true });
+    for (const f of ["services", "notice", "notice-over-app", "login", "locked-out", "applied", "built", "waha-created", "waha-image"]) rmSync(join(this.state, f), { recursive: true, force: true });
     mkdirSync(join(this.state, "services"));
     const all = { app: "running", worker: "running", scheduler: "running", caddy: "running", waha: "running", "supabase-rest": "running", ...services };
     for (const [name, state] of Object.entries(all)) writeFileSync(join(this.state, "services", name), `${state} ${version}\n`);
@@ -363,6 +366,10 @@ export class Installation {
   lockedOut = () => (existsSync(join(this.state, "locked-out")) ? readFileSync(join(this.state, "locked-out"), "utf8") : "");
   /** What each login service created since `brakeWas` had in that hook. */
   brakes = () => (existsSync(join(this.state, "brakes")) ? readFileSync(join(this.state, "brakes"), "utf8").trim().split("\n") : []);
+  /** Changes a line of the .env, as an operator does. */
+  setEnv(key: string, value: string) {
+    writeFileSync(join(this.repo, ".env"), this.file(".env").replace(new RegExp(`^${key}=.*$`, "m"), `${key}=${value}`));
+  }
   brake = () => this.loginSettings().match(/HOOK_MFA_VERIFICATION_ATTEMPT_ENABLED: "?(\w+)/)?.[1] ?? "none";
   /** The setting of the bundled Supabase, as an earlier run left it. */
   brakeWas(value: string) {
@@ -417,6 +424,8 @@ export class Installation {
   record = () => (existsSync(join(this.repo, ".arcanex-em-curso")) ? readFileSync(join(this.repo, ".arcanex-em-curso"), "utf8") : "");
   /** Each time WAHA was created again: whether the app was running, and whether the maintenance page was up. */
   wahaCreated = () => (existsSync(join(this.state, "waha-created")) ? readFileSync(join(this.state, "waha-created"), "utf8").trim().split("\n") : []);
+  /** The image WAHA was last created with. */
+  wahaImage = () => readFileSync(join(this.state, "waha-image"), "utf8").trim();
   calls = () => readFileSync(join(this.state, "calls"), "utf8");
   /** What was built on this server: version, services and, of the older version, whose files. */
   built = () => (existsSync(join(this.state, "built")) ? readFileSync(join(this.state, "built"), "utf8").trim() : "");

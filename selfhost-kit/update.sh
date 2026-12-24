@@ -325,7 +325,6 @@ if acesso_pendente; then
   TARGET_TAG="$INSTALADA"; ORIGEM="$INSTALADA"; RESTAURO=1; ASSUMIU=1
   medir_o_que_para
   pausar_o_que_fala_com_o_banco
-  SERVICOS="$(ler_registo servicos)"
   if [ -z "$DESTE_BANCO" ] || [ "$REG_ETAPA" = banco ]; then
     step "$(t "Acabando a restauração: as regras de acesso do banco")"
     EXTRA=""
@@ -340,6 +339,7 @@ if acesso_pendente; then
   fi
   # The files of the copy belong with its database, not with another one.
   [ -z "$DESTE_BANCO" ] || repor_os_ficheiros || exit 1
+  SERVICOS="$(ler_registo servicos)"
   acesso_concluido || die "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$PROJECT_DIR")"
   RESTAURO=""; ACABOU=1; UPDATE_STATUS="concluído"
   travao_do_segundo_fator
@@ -381,7 +381,8 @@ conferir_proxies_confiaveis .env || exit "$REFUSED_RC"
 # With the tables of the CRM in it, even with no data, restore.sh would not take the database
 # any more. No answer is not an empty database.
 recusar_o_banco_vazio() {
-  [ "$(tabelas_nossas)" != 0 ] || refuse "$(t "Este banco está vazio: não tem nenhuma tabela do CRM. Para repor uma cópia, rode:  {1}" "bash selfhost-kit/restore.sh <arquivo-db-*.sql.gz>")"
+  [ "$(tabelas_nossas)" != 0 ] || refuse "$(t "Este banco está vazio: não tem nenhuma tabela do CRM. Para repor uma cópia, rode:  {1}" "bash selfhost-kit/restore.sh <arquivo-db-*.sql.gz>")
+$(t "  Se é uma instalação nova que ficou pela metade, termine-a com:  {1}" "bash selfhost-kit/install.sh")"
 }
 
 # ── 1.c Tem atualização mesmo? ───────────────────────────────────────────────

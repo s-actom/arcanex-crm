@@ -841,7 +841,7 @@ elif [ $RC -ne 0 ]; then
     if APP_IMAGE="$PREV_IMAGE" APP_PULL_POLICY=missing \
        WORKER_IMAGE="${PREV_WORKER_IMAGE:-}" WORKER_PULL_POLICY=missing \
        SCHEDULER_IMAGE="${PREV_SCHEDULER_IMAGE:-}" SCHEDULER_PULL_POLICY=missing \
-         dc up -d "${ROLLBACK_ARGS[@]}" >>"$LOG" 2>&1; then
+         dc up -d --no-deps "${ROLLBACK_ARGS[@]}" >>"$LOG" 2>&1; then
       STATUS="failed_rolled_back"
       # Persiste a volta: o update.sh já gravou as imagens NOVAS (quebradas) no
       # .env antes do `up -d`. Sem reescrever aqui, o próximo `up -d` — o do
