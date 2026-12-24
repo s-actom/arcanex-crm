@@ -16,7 +16,7 @@ import { disporJobAposFalha } from "@/workers/agent-worker/dispor-job-apos-falha
 
 const pool = {} as Pool;
 const log = { warn: vi.fn() };
-const job = { id: "job", organization_id: "org", kind: "followup_turn", payload: {}, locked_by: "worker", claim_acquired_at: "2026-10-08T12:00:00.123456Z" } as JobRow;
+const job = { id: "job", organization_id: "org", kind: "followup_turn", payload: {}, locked_by: "worker", claim_acquired_at: "2026-10-08T12:00:00.123456Z" } as Queue.JobRow;
 beforeEach(() => vi.clearAllMocks());
 
 it("o ramo do catch de follow-up obsoleto usa o descarte e seu log, não fail/retry", async () => {
@@ -26,7 +26,7 @@ it("o ramo do catch de follow-up obsoleto usa o descarte e seu log, não fail/re
   expect(mocks.fail).not.toHaveBeenCalled();
 });
 it("caso obsoleto descarta pelo caminho do aviso, com o lease original", async () => {
-  const caso = { ...job, kind: "case_reply_turn", payload: { case_id: "case" } } as JobRow;
+  const caso = { ...job, kind: "case_reply_turn", payload: { case_id: "case" } } as Queue.JobRow;
   await disporJobAposFalha(pool, caso, "worker", new StaleServiceBoundaryError(), true, log);
   // #5336: o descarte do retorno humano passa pelo mesmo gravador do follow-up
   // (`registrarRetornoDescartado`), que encerra o job com o lease original e
