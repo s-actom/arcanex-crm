@@ -46,6 +46,7 @@ import { dispatchEvent, registerHandler, type EventRow } from "@/lib/event-log/d
  */
 const estado = vi.hoisted(() => ({ banco: null as unknown, financeiroInstalado: true }));
 
+vi.mock("@/lib/contacts/session-sees", () => import("../../tests/unit/helpers/opcao-desligada"));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => estado.banco) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => estado.banco) }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));

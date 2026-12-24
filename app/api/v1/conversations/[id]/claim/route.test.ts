@@ -136,6 +136,7 @@ function clienteFalso(estado: Estado) {
   };
 }
 
+vi.mock("@/lib/contacts/session-sees", () => import("../../../../../../tests/unit/helpers/opcao-desligada"));
 vi.mock("@/lib/auth/require-role", () => ({
   requireRole: vi.fn(() => ({
     ok: true,
