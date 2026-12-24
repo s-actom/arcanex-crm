@@ -68,7 +68,7 @@ describe("os outros módulos", () => {
       atraso.push(...atrasadas().map((p) => `${nome}: ${p}`));
     }
     expect(atraso).toEqual([]);
-  });
+  }, 120_000); // installs the ten modules and applies the rule again after each: 49 s on a busy machine
 });
 
 /** A module of the future that creates its key after protecting: the two runners apply the rule at their end. */

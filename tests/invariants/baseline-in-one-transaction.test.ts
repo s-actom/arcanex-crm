@@ -217,5 +217,5 @@ describe("an optional module that fails", () => {
       expect(() => run("select public.fn_reaplicar_modulos_instalados();")).toThrow(message);
       expect(run(state)).toBe("ativo|");
     }
-  });
+  }, 120_000); // applies every optional module again, three times: 39 s on a busy machine
 });
