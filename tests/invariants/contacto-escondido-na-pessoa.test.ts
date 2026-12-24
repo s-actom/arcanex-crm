@@ -106,9 +106,26 @@ describe("opção ligada", () => {
     }
   });
   it("continua a ligar quem vê, e a criar pessoa e contacto de raiz", () => {
+    expect(grava(GOV_AGENT_A, `insert into public.contacts (organization_id, name, person_id, created_by_user_id)
+      values ('${GOV_ORG}', 'outro meu', '${MISTA}', '${GOV_AGENT_A}')`)).toBe(1);
     expect(grava(GOV_AGENT_A, `update public.contacts set person_id = '${SEM_CONTACTO}' where id = '${MEU}'`)).toBe(1);
-    expect(grava(GOV_AGENT_A, `update public.contacts set person_id = '${MISTA}' where id = '${MEU}'`)).toBe(1);
     expect(grava(GOV_AGENT_A, `insert into public.people (organization_id, full_name) values ('${GOV_ORG}', 'nova 9849')`)).toBe(1);
+  });
+  // The import of a company spreadsheet runs under the seller's session.
+  it("a importação de um vendedor restrito sobre o que é dele não é travada", () => {
+    const saida = sql(`begin;
+      select set_config('request.jwt.claims','{"sub":"${GOV_AGENT_A}","role":"authenticated"}',true);
+      set local role authenticated;
+      insert into public.import_batches (id, organization_id, filename, created_by) values ('${id(20)}', '${GOV_ORG}', 'a.csv', '${GOV_AGENT_A}');
+      insert into public.import_rows (id, organization_id, batch_id, row_number) values ('${id(21)}', '${GOV_ORG}', '${id(20)}', 1);
+      insert into public.people (id, organization_id, full_name) values ('${id(22)}', '${GOV_ORG}', 'importada');
+      insert into public.company_people (organization_id, company_id, person_id) values ('${GOV_ORG}', '${EMPRESA}', '${id(22)}');
+      insert into public.contacts (id, organization_id, name, person_id, created_by_user_id)
+        values ('${id(23)}', '${GOV_ORG}', 'importado', '${id(22)}', '${GOV_AGENT_A}');
+      with w as (update public.import_rows set status = 'success', person_id = '${id(22)}', contact_id = '${id(23)}'
+                  where id = '${id(21)}' returning 1) select 'n=' || count(*) from w;
+      rollback;`);
+    expect(saida).toContain("n=1");
   });
   it("o servidor grava sem ser travado", () => {
     expect(sql(`begin; set local role service_role;
