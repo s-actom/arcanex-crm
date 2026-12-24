@@ -131,7 +131,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   // colega", e era essa a diferença que travava o atendimento (#3746).
   const authz = await requireRole("agent", { requestId, resource: "contacts" });
   if (!authz.ok) return authz.response;
-  const unseen = await refuseUnseen(authz, "contacts", (await ctx.params).id, requestId);
+  const unseen = await refuseUnseen(authz, "contacts", (await ctx.params).id, requestId, { code: "contact_not_found", message: (t) => t("Contato não encontrado nesta empresa.") });
   if (unseen) return unseen;
   const orgId = authz.org.orgId;
   const { id: contactId } = await ctx.params;
@@ -265,7 +265,7 @@ export async function GET(_req: NextRequest, ctx: Ctx): Promise<Response> {
     scope: "mcp:read",
   });
   if (!authz.ok) return authz.response;
-  const unseen = await refuseUnseen(authz, "contacts", (await ctx.params).id, requestId);
+  const unseen = await refuseUnseen(authz, "contacts", (await ctx.params).id, requestId, { code: "contact_not_found", message: (t) => t("Contato não encontrado nesta empresa.") });
   if (unseen) return unseen;
   const teto = await tetoDeEscritaDoToken(authz, "contacts", requestId);
   if (teto) return teto;

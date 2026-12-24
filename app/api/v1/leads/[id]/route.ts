@@ -103,7 +103,7 @@ export async function PATCH(
     scope: "mcp:write",
   });
   if (!authz.ok) return authz.response;
-  const unseen = await refuseUnseen(authz, "crm_leads", (await ctx.params).id, requestId);
+  const unseen = await refuseUnseen(authz, "crm_leads", (await ctx.params).id, requestId, { code: "resource_not_found", message: (t) => t("Negócio não encontrado.") });
   if (unseen) return unseen;
   const { supabase, organizationId, actor, idioma } = authz;
 

@@ -1,4 +1,5 @@
 {
+  "Não foi possível ler o registro agora.": "Não foi possível ler o registo agora.",
   "A espera pelo limite diário não pôde ser gravada.": "Não foi possível guardar a espera pelo limite diário.",
   "retida porque o número não está entregando: nova tentativa a cada minuto": "retida porque o número não está a entregar: nova tentativa a cada minuto",
   "Ligada, a IA e as integrações passam a cadastrar clientes novos, vincular outra pessoa a um negócio e guardar arquivos na conversa para enviar ao cliente. Desligada, nada disso é feito por elas.": "Ligada, a IA e as integrações passam a registar clientes novos, associar outra pessoa a um negócio e guardar ficheiros na conversa para enviar ao cliente. Desligada, não fazem nada disso.",
