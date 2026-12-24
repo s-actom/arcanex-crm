@@ -198,6 +198,8 @@ export interface HotelariaAmostraRow {
   nome: string;
   amostra_em: string | null;
   amostra: unknown;
+  /** Set when part of the sample was left out for doubt. */
+  aviso?: string;
 }
 
 export interface OrderRow {
@@ -2024,8 +2026,10 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       };
       hotelaria_amostras = (amostras ?? []).flatMap((p) => {
         const mapa = mapeamentoSchema.safeParse(p.mapeamento);
-        const trecho = trechoDaAmostraDoTitular(p.amostra, titular, mapa.success ? mapa.data.lista : undefined);
-        return trecho === null ? [] : [{ propriedade_id: p.id, nome: p.nome, amostra_em: p.amostra_em, amostra: trecho }];
+        const omitido = { algum: false };
+        const trecho = trechoDaAmostraDoTitular(p.amostra, titular, mapa.success ? mapa.data.lista : undefined, omitido);
+        const aviso = omitido.algum ? { aviso: "Há dados do hotel nesta amostra que precisam de ser vistos à mão." } : {};
+        return trecho === null ? [] : [{ propriedade_id: p.id, nome: p.nome, amostra_em: p.amostra_em, amostra: trecho, ...aviso }];
       });
     }
   }

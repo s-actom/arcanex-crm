@@ -111,3 +111,48 @@ describe("nobody else's data leaves with the sample", () => {
     expect(trechoDaAmostraDoTitular({ booking: dele, others: { "7": outro } }, EU)).toEqual({ booking: dele });
   });
 });
+
+describe("a list inside a list, and his own data that stays", () => {
+  const EU = { emails: ["ana@example.com"], telefones: ["+5531998966398"] };
+  const ana = { guest: { email: "ana@example.com" } };
+  const maria = { guest: { email: "mariana@example.com", name: "Vizinha" } };
+
+  it("the same reduction applies at every level", () => {
+    const casos: Array<[unknown, string?]> = [
+      [{ dados: [{ hotel: "A", reservas: [ana, maria] }] }],
+      [[{ reservas: [ana, maria] }]],
+      [{ dados: [{ reservas: { "1": ana, "2": maria } }] }],
+      [{ dados: [{ reservas: [ana, maria] }] }, "dados"],
+      [{ dados: [{ reservas: [ana], canceladas: [maria] }] }],
+      [{ booking: ana, resto: { a: { nome: "x", guest_name: "Vizinha" } } }],
+    ];
+    for (const [amostra, lista] of casos) {
+      const omitido = { algum: false };
+      const texto = JSON.stringify(trechoDaAmostraDoTitular(amostra, EU, lista, omitido));
+      expect(texto, JSON.stringify(amostra)).toContain("ana@example.com");
+      expect(texto, JSON.stringify(amostra)).not.toContain("Vizinha");
+    }
+  });
+
+  it("room, rate and hotel with an id and a name stay; other lists of his booking stay", () => {
+    const uma = { guest: { id: "g", name: "Ana", email: "ana@example.com" }, room: { id: "r", name: "Duplo" }, rate: { id: "t", name: "BB" }, hotel: { id: "h", name: "Pousada" } };
+    expect(trechoDaAmostraDoTitular(uma, EU)).toEqual(uma);
+    const lote = { bookings: [{ ...uma, extras: [{ code: "SPA" }] }] };
+    const omitido = { algum: false };
+    expect(trechoDaAmostraDoTitular(lote, EU, undefined, omitido)).toEqual(lote);
+    expect(omitido.algum).toBe(false);
+  });
+
+  it("what is left out for doubt is flagged", () => {
+    const omitido = { algum: false };
+    trechoDaAmostraDoTitular({ booking: ana, others: [{ ref: "R-2" }] }, EU, undefined, omitido);
+    expect(omitido.algum).toBe(true);
+  });
+
+  it("his number without the country code, per country, and his address glued to - or _", () => {
+    for (const [fone, local] of [["+351912345678", "912 345 678"], ["+393471234567", "347 123 4567"], ["+905321234567", "0532 123 45 67"], ["+447911123456", "07911 123456"], ["+525512345678", "55 1234 5678"], ["+573001234567", "300 123 4567"]] as const) {
+      expect(amostraMencionaTitular({ phone: local }, { emails: [], telefones: [fone] }), fone).toBe(true);
+    }
+    for (const meu of ["-ana@example.com", "_ana@example.com_"]) expect(amostraMencionaTitular({ n: meu }, EU), meu).toBe(true);
+  });
+});

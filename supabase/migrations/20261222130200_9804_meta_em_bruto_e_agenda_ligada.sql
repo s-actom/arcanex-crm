@@ -99,7 +99,7 @@ begin
   if p_emails <> '{}'::jsonb and exists (
        select 1 from regexp_matches(v_minusculas, '([a-z0-9._%+''-]+@[a-z0-9.-]+\.[a-z]{2,})', 'g') m where p_emails ? m[1])
   then return true; end if;
-  return exists (select 1 from unnest(p_outros) o where strpos(v_minusculas, o) > 0);
+  return public.fn_lgpd_cita(p_corpo, p_outros);  -- whole addresses only
 end $$;
 revoke execute on function public.fn_lgpd_corpo_cita(text, jsonb, jsonb, jsonb, text[]) from public, anon, authenticated;
 
