@@ -106663,6 +106663,14 @@ create trigger trg_late_refusal_reopens_the_turn after update of status on publi
   execute function public.fn_late_refusal_reopens_the_turn();
 
 -- The two searches run as definer and would skip the policy.
+-- The policy below asks which conversations exist through this function: a subquery on the table would pull the
+-- conversations rules, and their per-row role check, into every read of the knowledge base.
+create or replace function private.fn_conversas_existentes_das_restritas() returns setof text
+language sql stable security definer set search_path = '' as $$
+  select c.id::text from public.conversations c where c.organization_id in (select o from private.fn_orgs_restritas() o)
+$$;
+revoke all on function private.fn_conversas_existentes_das_restritas() from public, anon;
+grant execute on function private.fn_conversas_existentes_das_restritas() to authenticated, service_role;
 -- 9850: a deleted conversation takes its transcript with it (functions come before the anon sweep).
 create or replace function private.fn_apagar_trechos_das_conversas() returns trigger
 language plpgsql security definer set search_path = '' as $$
@@ -115573,10 +115581,7 @@ create policy ai_chunks_hidden_contact on public.ai_chunks as restrictive for se
   using (coalesce(metadata->>'conversation_id', '') not in (select e::text from private.fn_conversas_escondidas() e)
          and (coalesce(metadata->>'conversation_id', '') = ''
               or organization_id not in (select o from private.fn_orgs_restritas() o)
-              or exists (select 1 from public.conversations v
-                          where v.organization_id = ai_chunks.organization_id
-                            and v.id = case when ai_chunks.metadata->>'conversation_id' ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
-                                        then (ai_chunks.metadata->>'conversation_id')::uuid end)));
+              or metadata->>'conversation_id' in (select e from private.fn_conversas_existentes_das_restritas() e)));
 -- A deleted conversation takes its transcript with it. Per statement: clearing data deletes thousands at once.
 create index if not exists ai_chunks_conversation_idx on public.ai_chunks (organization_id, (metadata->>'conversation_id'))
   where (metadata->>'conversation_id') is not null;
