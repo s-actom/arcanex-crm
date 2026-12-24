@@ -25,3 +25,7 @@ create or replace trigger trg_close_store_notice after update of status on publi
 -- The replay queue of the store notices (`webhook-replay` cron and its idle-floor signal).
 create index if not exists idx_webhook_events_log_store_replay on public.webhook_events_log (received_at)
   where status = 'received' and attempts >= 1 and error_message is null;
+
+-- The Yampi worker asks whether an order already raised its trigger.
+create index if not exists idx_event_log_order_trigger on public.event_log (organization_id, (payload->>'order_id'))
+  where event_type in ('order.created', 'order.paid');

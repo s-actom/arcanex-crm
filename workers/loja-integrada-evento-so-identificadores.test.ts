@@ -244,7 +244,11 @@ describe("evento da Loja Integrada leva só identificadores", () => {
     h.falhaDaBusca = "relation tenant_integrations: permission denied at 10.0.0.9";
     const semToken = new NextRequest("http://localhost/api/v1/webhooks/loja-integrada/pedido-criado", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-loja-integrada-loja": "12345" },
+      headers: {
+        "content-type": "application/json",
+        "x-loja-integrada-loja": "12345",
+        "x-loja-integrada-token": "not-the-secret",
+      },
       body: JSON.stringify(PEDIDO),
     });
 

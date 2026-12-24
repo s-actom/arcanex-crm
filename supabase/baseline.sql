@@ -115271,6 +115271,10 @@ create or replace trigger trg_close_store_notice after update of status on publi
 create index if not exists idx_webhook_events_log_store_replay on public.webhook_events_log (received_at)
   where status = 'received' and attempts >= 1 and error_message is null;
 
+-- The Yampi worker asks whether an order already raised its trigger.
+create index if not exists idx_event_log_order_trigger on public.event_log (organization_id, (payload->>'order_id'))
+  where event_type in ('order.created', 'order.paid');
+
 -- ---- junction: every table is closed, whoever created it — LAST statements of this file ----
 do $$ begin perform public.fn_proteger_modulo_provisionado(); end $$;
 notify pgrst, 'reload schema';
