@@ -147,7 +147,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       "customer/data_request",
     );
   }
-  if (lookupErr || !integration) {
+  if (lookupErr) {
+    // A failure is not "not found": 500 makes Nuvemshop deliver again.
+    console.error(`[lgpd-customer-data-request] tenant lookup failed: ${lookupErr.message}`);
+    return fail("internal_error", "integration_lookup_failed", 500);
+  }
+  if (!integration) {
     console.warn(`[lgpd-customer-data-request] tenant not found for store_id=${storeId}`);
     return fail("not_found", "integration_not_found", 404);
   }

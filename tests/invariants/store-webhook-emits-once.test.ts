@@ -56,6 +56,7 @@ describe("emitResentNotice on Postgres", () => {
           provider: "nuvemshop",
           externalId,
           eventType: "nuvemshop.order_created",
+          refetches: true,
         },
         () =>
           admin.rpc("emit_event", {
@@ -86,5 +87,9 @@ describe("emitResentNotice on Postgres", () => {
       [org, "nuvemshop.order_created"],
     );
     expect(rows[0].n).toBe(1);
+
+    // Once the consumer has handled it, the same notice may be a new change.
+    await pool.query("update public.event_log set status = 'done' where organization_id = $1", [org]);
+    expect(await resend()).toBe("emitted");
   });
 });

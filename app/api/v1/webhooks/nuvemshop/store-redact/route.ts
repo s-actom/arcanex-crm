@@ -44,6 +44,7 @@ import { createLgpdRequest } from "@/lib/lgpd/repository";
 import {
   abrirCicloLgpd,
   fecharPonteiroLgpd,
+  pedidoSemSinal,
   gravarPonteiroLgpd,
   type LinhaDoPonteiro,
 } from "../ponteiro-lgpd";
@@ -132,7 +133,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       "store/redact",
     );
   }
-  if (lookupErr || !integration) {
+  if (lookupErr) {
+    // A failure is not "not found": 500 makes Nuvemshop deliver again.
+    console.error(`[lgpd-store-redact] tenant lookup failed: ${lookupErr.message}`);
+    return fail("internal_error", "integration_lookup_failed", 500);
+  }
+  if (!integration) {
     console.warn(`[lgpd-store-redact] tenant not found for store_id=${storeId}`);
     return fail("not_found", "integration_not_found", 404);
   }
@@ -241,7 +247,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   let dueAt: string;
 
   try {
-    const result = await createLgpdRequest({
+    const pendente =
+      ciclo.retomada && webhookLogId ? await pedidoSemSinal(admin, orgId, webhookLogId) : null;
+    const result = pendente ?? (await createLgpdRequest({
       organizationId: orgId,
       requestType: "store_redact",
       source: "nuvemshop",
@@ -259,7 +267,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         webhook_log_id: webhookLogId,
         x_request_id: req.headers.get("x-request-id") ?? null,
       },
-    });
+    }));
     requestId = result.id;
     dueAt = result.due_at;
   } catch (err) {
@@ -292,7 +300,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   if (emitErr) {
     console.error(`[lgpd-store-redact] emit_event failed: ${emitErr.message}`);
-    // Non-blocking — worker can be re-triggered via cron recovery
+    // Without the signal the worker never runs: 500, and the resumed cycle
+    // signals this same request.
+    if (webhookLogId) {
+      await fecharPonteiroLgpd(admin, orgId, webhookLogId, {
+        ok: false,
+        motivo: "lgpd_emit_failed",
+      });
+    }
+    return fail("internal_error", "lgpd_emit_failed", 500);
   }
 
   // 9. Audit log — no PII; store_id + counts only
