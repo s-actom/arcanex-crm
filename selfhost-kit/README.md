@@ -238,7 +238,9 @@ restore that did not finish, `backup.sh` refuses to copy and nothing old is prun
 The WhatsApp sessions and the attachments come back after the database and before the system is
 turned on. If the restore stops there, repeat the same command (or run `update.sh`): it does only
 what is missing. If one of those files is lost for good, `ARCANEX_SEM_ARQUIVOS=1 bash
-selfhost-kit/update.sh` finishes without it.
+selfhost-kit/update.sh` finishes without it. When the copy has WhatsApp sessions, WAHA is off during
+the whole restore, together with the CRM: what arrives waits in WhatsApp. If a number asks for the
+QR code again, read it in Channels.
 
 **What a copy does not carry.** `.env`: keep it outside the server, because `AI_CRED_AES_KEY` and
 `INTERNAL_SECRET` exist only there. Without them, on another server, these have to be filled in again
