@@ -69,6 +69,18 @@ export function embrulharANavegacao(pagina: Page, esperar: () => Promise<void>):
       return resposta;
     };
   }
+
+  // A click that reloads the page (switching the language, for one) calls none of
+  // the methods above: the spec waits for `load` by hand, and `load` fires before
+  // the reveal ends, with two copies of the screen on the page.
+  const waitForEvent = alvo.waitForEvent;
+  if (typeof waitForEvent !== "function") return;
+  const bound = (waitForEvent as (...args: unknown[]) => Promise<unknown>).bind(pagina);
+  alvo.waitForEvent = async (...args: unknown[]): Promise<unknown> => {
+    const result = await bound(...args);
+    if (args[0] === "load") await esperar();
+    return result;
+  };
 }
 
 /**

@@ -108,6 +108,21 @@ export async function esperarARevelacao(page: Page): Promise<void> {
   }
 }
 
+/** The sign-in form the server sent and React does not answer yet. */
+const LOGIN_NOT_READY = "form[data-formulario-de-login]:not([data-hidratado])";
+
+/**
+ * A click on "Entrar" before hydration is a native POST: the page comes back
+ * empty and the spec waits a minute for an `/app` that never loads. Pages with
+ * no sign-in form pass straight through.
+ */
+async function esperarOLogin(page: Page): Promise<void> {
+  await page.waitForFunction((selector) => document.querySelector(selector) === null, LOGIN_NOT_READY, {
+    polling: 50,
+    timeout: TETO_DA_REVELACAO_MS,
+  });
+}
+
 const comEspera = new WeakSet<Page>();
 
 /**
@@ -124,7 +139,10 @@ const comEspera = new WeakSet<Page>();
 export function esperarARevelacaoNasCargas(page: Page): void {
   if (comEspera.has(page)) return;
   comEspera.add(page);
-  embrulharANavegacao(page, () => esperarARevelacao(page));
+  embrulharANavegacao(page, async () => {
+    await esperarARevelacao(page);
+    await esperarOLogin(page);
+  });
 }
 
 export const test = base.extend({

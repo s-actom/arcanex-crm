@@ -2,7 +2,7 @@
 
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 
 import { useT } from "@/hooks/i18n/useT";
@@ -20,6 +20,12 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
   const { pendente: isPending, semResposta, enviar } = useEnvioComTeto();
   const [serverError, setServerError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  // Read by the end-to-end suite: a click before this is a native POST that signs nobody in.
+  const hidratado = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
 
   const {
     register,
@@ -60,7 +66,14 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
   };
 
   return (
-    <form method="post" onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
+    <form
+      method="post"
+      onSubmit={handleSubmit(onSubmit)}
+      className="space-y-5"
+      noValidate
+      data-formulario-de-login=""
+      data-hidratado={hidratado ? "" : undefined}
+    >
       <div className="space-y-2">
         <Label htmlFor="email">{t("Email")}</Label>
         <Input

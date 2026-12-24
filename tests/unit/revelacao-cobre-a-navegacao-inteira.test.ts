@@ -86,6 +86,12 @@ class PaginaFalsa {
     this.registro.push("goForward");
     return { url: "" };
   }
+
+  async waitForEvent(evento: string, opcoes?: { timeout?: number }): Promise<string> {
+    void opcoes;
+    this.registro.push(`evento:${evento}`);
+    return evento;
+  }
 }
 
 /** Um dublê já embrulhado pelo embrulho REAL, com a espera observável. */
@@ -168,6 +174,20 @@ describe("a espera da revelação cobre toda a navegação (issue #884)", () => 
       expect(pagina.esperas).toBe(0);
     });
   });
+
+  // Switching the language reloads the page from a click: no wrapped method is
+  // called, and the spec waits for the `load` event by hand.
+  it("waitForEvent('load') waits for the reveal too, and still returns what it got", async () => {
+    const pagina = paginaEmbrulhada();
+    await expect(pagina.waitForEvent("load", { timeout: 1 })).resolves.toBe("load");
+    expect(pagina.registro).toEqual(["evento:load", "espera"]);
+  });
+
+  it("any other event is left alone", async () => {
+    const pagina = paginaEmbrulhada();
+    await expect(pagina.waitForEvent("download")).resolves.toBe("download");
+    expect(pagina.esperas).toBe(0);
+  });
 });
 
 /**
@@ -181,6 +201,11 @@ describe("o test da suíte usa o embrulho provado (issue #884)", () => {
 
   it("test.ts chama embrulharANavegacao com a página", () => {
     expect(fonte).toMatch(/embrulharANavegacao\(\s*page\s*,/);
+  });
+
+  it("test.ts waits for the login form to be ready after every load", () => {
+    expect(fonte).toMatch(/embrulharANavegacao\(page, async \(\) => \{\s*await esperarARevelacao\(page\);\s*await esperarOLogin\(page\);/);
+    expect(fonte).toContain("form[data-formulario-de-login]:not([data-hidratado])");
   });
 
   it("test.ts não embrulha método de navegação à mão", () => {
