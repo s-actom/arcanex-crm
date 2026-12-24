@@ -795,6 +795,10 @@ jobs:
       TEST_DB_IMAGE: pgvector/pgvector:pg${{ matrix.pg }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The kit tests install the version published before this one, and read it from the history
+          # (tests/helpers/kit-bench.ts): with the default of one commit it is not there.
+          fetch-depth: 0
 
       # Os dois runners da VPS rodam como o MESMO usuário, e as duas majors
       # começam no mesmo instante: com o HOME comum, o pnpm/action-setup

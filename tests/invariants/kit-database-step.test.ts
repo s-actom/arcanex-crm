@@ -92,6 +92,7 @@ const kids: ChildProcess[] = [];
 /** A session of somebody else that holds `messages` for `seconds`. */
 function holder(seconds: number, table = "messages") {
   const child = spawn("docker", ["exec", "-i", container, "psql", "-U", "postgres", "-d", DB, "-qtA"], { stdio: ["pipe", "ignore", "ignore"] });
+  child.stdin!.on("error", () => {});
   child.stdin!.end(`set application_name = 'somebody'; begin; lock table public.${table} in access share mode; select pg_sleep(${seconds}); commit;\n`);
   kids.push(child);
 }
@@ -413,6 +414,7 @@ describe("the database step", () => {
     const watcher = spawn("docker", ["exec", "-i", container, "psql", "-U", "postgres", "-d", DB, "-qtA"], { stdio: ["pipe", "pipe", "ignore"] });
     let samples = "";
     watcher.stdout!.on("data", (d) => (samples += d));
+    watcher.stdin!.on("error", () => {});   // killed at the end with lines still to be read
     watcher.stdin!.write(`set application_name = 'somebody';\n${`${seen} select pg_sleep(0.05);\n`.repeat(4_000)}`);
     kids.push(watcher);
     const run = await new Promise<Run>((done) => {

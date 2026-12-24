@@ -42,9 +42,9 @@ beforeAll(() => {
 });
 
 // The part the `webhook-log-retention` cron runs, until nothing is left.
-const passar = () => {
+const passar = (lote = 2) => {
   for (let i = 0; i < 50; i++) {
-    if (!/"resta": true/.test(sql(`select public.fn_lgpd_esvaziar_arquivo_passo(3000, 2);`))) return;
+    if (!/"resta": true/.test(sql(`select public.fn_lgpd_esvaziar_arquivo_passo(3000, ${lote});`))) return;
   }
   throw new Error("a passagem não acabou");
 };
@@ -218,7 +218,8 @@ describe("a ficha fundida também segura o número", () => {
       set session_replication_role = origin;
       delete from public.contacts where id = '${APAGADA}';
     `);
-    passar();
+    // The test above leaves 18 000 bodies in this company: two at a time is over a minute on a slow runner.
+    passar(5000);
   });
 
   it("o corpo fica", () => {
