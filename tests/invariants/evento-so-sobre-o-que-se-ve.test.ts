@@ -63,7 +63,7 @@ function direto(usuario: string, chamada: string, lingua = ""): string {
     return "ok";
   } catch (error) {
     const saida = (error as { stderr?: string }).stderr ?? "";
-    const prefixo = lingua ? "ERRO" : "ERROR";
+    const prefixo = lingua ? "ERREUR" : "ERROR";
     return new RegExp(`${prefixo}: {1,2}(\\w+)`).exec(saida)?.[1] ?? saida;
   }
 }
@@ -191,16 +191,17 @@ describe("o mesmo id escrito de outra forma, ou noutro campo", () => {
 
 describe("com as mensagens do Postgres noutra língua", () => {
   // The image ships the translations but not the locale; without it `lc_messages` cannot change.
+  // French because the images of Postgres 15 and 17 both have it; the one of 15 has no pt_BR.
   beforeAll(() => {
     execFileSync("docker", ["exec", "-u", "root", process.env.TEST_DB_CONTAINER!,
-      "localedef", "--no-archive", "-i", "pt_BR", "-f", "UTF-8", "pt_BR.UTF-8"]);
+      "localedef", "--no-archive", "-i", "fr_FR", "-f", "UTF-8", "fr_FR.UTF-8"]);
   });
 
   it.each([
     ["emit_event", emitir("lead.stage_changed", "crm_lead", LEAD_DO_B)],
     ["fn_log_event", `select public.fn_log_event('${GOV_ORG}','lead.created','{"lead_id":"${LEAD_DO_B}"}')`],
   ])("a chamada direta continua a ser verificada: %s", (_nome, chamada) => {
-    expect(direto(GOV_AGENT_A, chamada, "pt_BR.UTF-8")).toBe("entity_not_visible");
+    expect(direto(GOV_AGENT_A, chamada, "fr_FR.UTF-8")).toBe("entity_not_visible");
   });
 });
 

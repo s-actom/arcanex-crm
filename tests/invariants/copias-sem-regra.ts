@@ -126,7 +126,5 @@ export const UNPROVEN: Record<string, string> = {
 
 /** NOT an exemption: known to expose, not fixed here. */
 export const OPEN: Record<string, string> = {
-  company_people: "no rule on this branch: migration 9849 adds it",
   importacoes_de_historico: "LEAK P3: cursor holds fichaContactId and chat id (phone) while a history import runs",
-  people: "no rule on this branch: migration 9849 adds it",
 };

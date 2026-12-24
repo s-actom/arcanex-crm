@@ -14,8 +14,6 @@ const SEM_REGRA = `select c.relname from pg_class c
     and not exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
       and p.cmd in ('SELECT','ALL') and p.qual ~ 'escondid|fn_contact_scope|fn_can_see|fn_pode_ver|fn_conversa_visivel|_meus')
   order by 1;`;
-/** Listed for this branch; the rule of 9849 takes them out of the query, and then out of OPEN. */
-const DE_OUTRA_MIGRACAO = ["people", "company_people"];
 
 const semRegra = () => sql(SEM_REGRA).split("\n");
 const escritos = Object.keys({ ...REASONS, ...UNPROVEN, ...OPEN });
@@ -27,7 +25,7 @@ describe("tables and views read without the hidden-contact rule", () => {
 
   it("no entry outlives its table", () => {
     const agora = semRegra();
-    expect(escritos.filter((t) => !agora.includes(t) && !DE_OUTRA_MIGRACAO.includes(t))).toEqual([]);
+    expect(escritos.filter((t) => !agora.includes(t))).toEqual([]);
   });
 
   it("a new copy without the rule turns it red", () => {
