@@ -185,6 +185,17 @@ describe("processarEntrega", () => {
     expect(funil.garantirNegocioDaReserva).toHaveBeenCalledTimes(2);
   });
 
+  it("depois de «Limpar dados» (sem recibos, sem ficha), a mesma reserva volta com o hóspede, sem duplicar", async () => {
+    await processar(entrega());
+    // What the wipe leaves (`apagarDadosOperacionaisDaOrg`): the reservation, with no contact, and no receipts.
+    banco.tabelas.hotelaria_recebimentos = [];
+    banco.tabelas.hotelaria_reservas![0]!.contact_id = null;
+    const r = await processar(entrega());
+    expect(r.recibos.map((x) => x.estado)).toEqual(["processado"]);
+    expect(banco.tabelas.hotelaria_reservas).toEqual([expect.objectContaining({ external_id: "R-100", contact_id: "contato-1" })]);
+    expect(contatos.encontrarOuCriarContato).toHaveBeenLastCalledWith(expect.anything(), ORG, expect.objectContaining({ telefone: "+5511987654321", email: "maria@example.com" }));
+  });
+
   it("falha depois da gravação não perde o evento nem o duplica", async () => {
     banco.falharInsercaoDoRecibo = (l) => l.estado === "processado";
     await expect(processar(entrega())).rejects.toThrow();
