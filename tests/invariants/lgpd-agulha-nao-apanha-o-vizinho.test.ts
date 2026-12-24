@@ -125,3 +125,29 @@ describe("erasing one person leaves the look-alike alone", () => {
     expect(corpoDe(4)).toBe(outra);
   });
 });
+
+/** The same national number belongs to somebody else under another country code. */
+const PT = "351912345678";
+const BR = "5531988887777";
+it.each<[string, string, boolean]>([
+  [PT, "912345678", true],
+  [PT, "912 345 678", true],
+  [PT, "tel: 912-345-678.", true],
+  [PT, "apto 12 912345678", true],
+  [PT, "+351 912 345 678", true],
+  [PT, "00351 912345678", true],
+  [BR, "(31) 98888-7777", true],
+  [BR, "apto 12 (31) 98888-7777", true],
+  [BR, "+55 31 98888-7777", true],
+  [PT, "+34 912 345 678", false],
+  [PT, "0034 912345678", false],
+  [PT, "+244 912 345 678", false],
+  [PT, "+34-912-345-678", false],
+  [PT, "tel +34 (912) 345 678", false],
+  [BR, "+1 31988887777", false],
+  [BR, "001 31988887777", false],
+  [BR, "+1 (31) 98888-7777", false],
+  // Accepted limit: digits with neither "+" nor "00" before the number read as any other number ("4471 31988887777").
+])("needle %s in «%s»: %s", (agulha, texto, apanha) => {
+  expect(um(`select public.fn_lgpd_cita('${texto}', array['${agulha}'])`)).toBe(apanha ? "t" : "f");
+});

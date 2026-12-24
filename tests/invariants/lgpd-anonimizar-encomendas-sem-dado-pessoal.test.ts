@@ -23,6 +23,8 @@ describe.each([
       .trim()
       .split("\n");
 
+  const meus = () => pedidos().filter((p) => !p.includes("|so-chaves|"));
+
   beforeAll(() => {
     const payload = JSON.stringify({
       customer: { email: "rita.moura@invariant.test" },
@@ -43,6 +45,8 @@ describe.each([
           values ('${O}','${loja}','n-${loja}','paid',4990,'BRL',now(),'${id(3)}','${payload}');`,
       ).join("\n")}
     `);
+    sql(`insert into public.orders (organization_id, external_provider, external_id, status, total_cents, currency, ordered_at, contact_id, payload)
+          values ('${O}','external','so-chaves','paid',100,'BRL',now(),'${id(3)}','{"cupao":"NATAL","customer":{"n":1},"customer_name":"x","customer_email":"x","customer_phone":"x","shipping_address":"x","billing_address":"x","contact_identification":"x"}');`);
     if (via === "botao") {
       const claims = JSON.stringify({ sub: id(2), session_id: id(4), aal: "aal1", role: "authenticated" });
       sql(`begin; set local role authenticated; select set_config('request.jwt.claims', '${claims}', true);
@@ -55,13 +59,19 @@ describe.each([
   });
 
   it("keeps every order with its amounts, unlinked", () => {
-    expect(pedidos().map((p) => p.split("|").slice(0, 5).join("|"))).toEqual(
+    expect(meus().map((p) => p.split("|").slice(0, 5).join("|"))).toEqual(
       [...LOJAS].sort().map((loja) => `${loja}|4990|BRL|n-${loja}|-`),
     );
   });
 
+  it("still removes the seven fixed keys from an order that never mentions the person", () => {
+    expect(sql(`select payload::text from public.orders where organization_id = '${O}' and external_id = 'so-chaves'`).trim()).toBe(
+      '{"cupao": "NATAL"}',
+    );
+  });
+
   it("removes the person's e-mail, phone and name from the free keys and keeps the rest", () => {
-    for (const linha of pedidos()) {
+    for (const linha of meus()) {
       expect(linha).not.toContain("rita.moura@invariant.test");
       expect(linha).not.toContain(nacional);
       expect(linha).not.toContain("Rita Moura");
