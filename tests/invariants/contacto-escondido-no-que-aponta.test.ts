@@ -230,6 +230,8 @@ describe("9847 — ligações sem contacto na linha", () => {
       insert into public.conversation_notes (id, organization_id, conversation_id, body)
         values ('${SO_CONVERSA}', '${GOV_ORG}', '${CONVERSA}', 'só conversa');
       insert into public.contacts (id, organization_id, name) values ('${OUTRO_CONTATO}', '${GOV_ORG}', 'outro');
+      insert into public.crm_leads (organization_id, pipeline_id, stage_id, title, owner_user_id, contact_id)
+        values ('${GOV_ORG}', '${GOV_PIPELINE}', '${GOV_STAGE}', 'outro', '${GOV_AGENT_B}', '${OUTRO_CONTATO}');
       insert into public.calendar_appointments (id, organization_id, owner_user_id, contact_id, title, starts_at, ends_at)
         values ('${PARTILHADO}', '${GOV_ORG}', '${GOV_AGENT_B}', '${OUTRO_CONTATO}', 'com ajuda', now() + interval '9 day', now() + interval '217 hours');
       insert into public.calendar_appointment_responsibles (organization_id, appointment_id, user_id)
@@ -299,14 +301,38 @@ describe("9847 — ligações sem contacto na linha", () => {
       const passagem = `public.fn_passagem_devolvida('${GOV_ORG}', '${CONVERSA}')`;
       const porta = `public.fn_sessao_ve_a_entidade('${GOV_ORG}', '${PROPOSTA}')`;
       expect([chama(GOV_AGENT_A, passagem), chama(GOV_MANAGER, passagem)]).toEqual(["0", "1"]);
+      // The second half of the same door: the notice in the Central.
+      const aviso = (quem: string) =>
+        sql(`begin; set session_replication_role = replica;
+             insert into public.agent_inbox_items (organization_id, kind, title, ref_kind, ref_id, status)
+               values ('${GOV_ORG}', 'handoff', 'porta', 'conversation', '${CONVERSA}', 'open');
+             set local session_replication_role = origin;
+             select set_config('request.jwt.claims','{"sub":"${quem}","role":"authenticated"}',true);
+             set local role authenticated;
+             select ${passagem};
+             reset role;
+             select 'aviso=' || status from public.agent_inbox_items where title = 'porta'; rollback;`).match(/aviso=(\w+)/)![1];
+      expect([aviso(GOV_AGENT_A), aviso(GOV_MANAGER)]).toEqual(["open", "resolved"]);
       expect([chama(GOV_AGENT_A, porta, ""), chama(GOV_MANAGER, porta, "")]).toEqual(["f", "t"]);
+    });
+    it("não assume a conversa de um contacto escondido sabendo o identificador", () => {
+      const assume = (quem: string) =>
+        sql(`begin; set session_replication_role = replica;
+             update public.conversations set assigned_to_user_id = null, status = 'open' where id = '${CONVERSA}';
+             set local session_replication_role = origin;
+             select set_config('request.jwt.claims','{"sub":"${quem}","role":"authenticated"}',true);
+             set local role authenticated;
+             select 'n=' || count(*) from public.fn_conversation_assign('${GOV_ORG}', '${CONVERSA}', '${quem}', 'claim', null, true);
+             rollback;`).match(/n=(\d+)/)![1];
+      expect([assume(GOV_AGENT_A), assume(GOV_MANAGER)]).toEqual(["0", "1"]);
     });
     it("o aviso de uma conexão continua à vista", () => expect(countAs(GOV_AGENT_A, aviso("channel_session"))).toBe(1));
     it.each(SO_UMA_LIGACAO)("uma linha ligada só por um lado fica escondida: %s", (tabela, linha) => {
       expect(countAs(GOV_AGENT_A, contar(tabela, "id", linha()))).toBe(0);
       expect(countAs(GOV_MANAGER, contar(tabela, "id", linha()))).toBe(1);
     });
-    it("o responsável adicional vê o compromisso", () => {
+    it("o responsável adicional vê o compromisso de um contacto que não vê", () => {
+      expect(countAs(GOV_AGENT_A, contar("contacts", "id", OUTRO_CONTATO))).toBe(0);
       expect(countAs(GOV_AGENT_A, contar("calendar_appointments", "id", PARTILHADO))).toBe(1);
     });
     it("não cria negócio, conversa, tarefa nem compromisso sobre um contacto escondido", () => {

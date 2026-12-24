@@ -32356,6 +32356,7 @@ begin
      and kind = 'handoff'
      and ref_kind = 'conversation'
      and ref_id = p_conversation_id
+     and ref_id not in (select e from private.fn_conversas_escondidas() e) -- 9849: not a hidden contact's
      and status = 'open';
 
   return v_fechadas;
@@ -79706,6 +79707,7 @@ begin
     from public.conversations
    where id = p_conversation_id
      and organization_id = p_organization_id
+     and id not in (select e from private.fn_conversas_escondidas() e) -- 9849: not by naming a hidden one
      and (
        auth.uid() is null
        or public.fn_can_view_conversation(organization_id, assigned_to_user_id)
@@ -101767,6 +101769,48 @@ begin
   end loop;
 end $$;
 revoke execute on function public.fn_aplicar_contacto_escondido() from public, anon, authenticated, service_role;
+
+-- 9849 — a person record copies the name and e-mail of a contact, and it is `contacts.person_id` that points at it, so
+-- the derived rule does not reach it. Hidden: linked to a hidden contact and to no contact the caller sees.
+create or replace function private.fn_pessoas_escondidas()
+returns setof uuid language sql stable security definer set search_path = '' as $$
+  with escondidos as materialized (select e as id from private.fn_contactos_escondidos() e)
+  select k.person_id
+    from public.contacts k
+    left join escondidos h on h.id = k.id
+   where k.person_id is not null and k.organization_id in (select o from private.fn_orgs_restritas() o)
+   group by k.person_id
+  -- A merged duplicate left without an owner must not reopen the person.
+  having bool_or(h.id is not null) and not bool_or(h.id is null and k.is_merged_into is null)
+$$;
+revoke all on function private.fn_pessoas_escondidas() from public, anon;
+grant execute on function private.fn_pessoas_escondidas() to authenticated, service_role;
+
+-- Restrictive, so they only narrow. Writing a link is checked too: a foreign key does not apply row security, and a
+-- link to a contact of the caller's own would open a hidden person.
+do $$
+declare t record;
+begin
+  for t in
+    select * from (values
+      ('people', 'select', 'id'), ('people', 'update', 'id'), ('people', 'delete', 'id'),
+      ('company_people', 'select', 'person_id'), ('company_people', 'insert', 'person_id'),
+      ('company_people', 'update', 'person_id'), ('company_people', 'delete', 'person_id'),
+      ('contacts', 'insert', 'person_id'), ('contacts', 'update', 'person_id'),
+      ('import_rows', 'select', 'person_id'), ('import_rows', 'delete', 'person_id')
+    ) v(tabela, verbo, coluna)
+  loop
+    execute format('drop policy if exists pessoa_escondida_%s on public.%I', t.verbo, t.tabela);
+    execute format('create policy pessoa_escondida_%s on public.%I as restrictive for %s to authenticated %s',
+      t.verbo, t.tabela, t.verbo,
+      format(case t.verbo when 'insert' then 'with check (%s)'
+                          when 'update' then case t.tabela when 'contacts' then 'using (true) with check (%s)'
+                                                           else 'using (%s)' end
+                          else 'using (%s)' end,
+             format('(select not exists (select 1 from private.fn_orgs_restritas())) or %I is null or %I not in (select e from private.fn_pessoas_escondidas() e)',
+                    t.coluna, t.coluna)));
+  end loop;
+end $$;
 
 do $storage$ begin
   drop policy if exists "propostas: contacto escondido" on storage.objects;
