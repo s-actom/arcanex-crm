@@ -49,7 +49,7 @@ export default async function LojaIntegradaIntegrationPage() {
 
   const user = await loadAuthUser();
   const activeOrg = user ? await resolveActiveOrg(user) : null;
-  const idioma = normalizarIdioma(user?.locale ?? null);
+  const idioma = user?.idioma ?? normalizarIdioma(null);
   const integracao = activeOrg ? await loadIntegration(activeOrg.orgId) : null;
 
   const isAdmin =

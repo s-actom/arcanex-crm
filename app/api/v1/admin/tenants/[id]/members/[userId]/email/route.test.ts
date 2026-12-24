@@ -68,7 +68,9 @@ vi.mock("@/lib/branding/saida", async (importOriginal) => ({
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
 import { audit } from "@/lib/audit";
+import { marcaDaSaida } from "@/lib/branding/saida";
 import { sendEmail } from "@/lib/email/roteador";
+import { buildAvisoDeTrocaDeEmail } from "@/lib/email/templates/aviso-de-troca-de-email";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { PATCH } from "./route";
@@ -84,6 +86,7 @@ interface Vinculo {
   organization_id: string;
   revoked_at: string | null;
   timezone?: string;
+  locale?: string;
 }
 
 function adminFalso(opts: {
@@ -92,6 +95,7 @@ function adminFalso(opts: {
   vinculos?: Vinculo[];
   ehAdminDaPlataforma?: boolean;
   emailAtual?: string;
+  idiomaDaPessoa?: string;
   nome?: string | null;
   erroNoUpdate?: { code?: string; message: string } | null;
   erroNaCentral?: boolean;
@@ -182,7 +186,7 @@ function adminFalso(opts: {
           Promise.resolve({
             data: vinculos
               .filter((v) => ids.includes(v.organization_id))
-              .map((v) => ({ id: v.organization_id, timezone: v.timezone ?? "America/Sao_Paulo" })),
+              .map((v) => ({ id: v.organization_id, timezone: v.timezone ?? "America/Sao_Paulo", locale: v.locale ?? null })),
             error: null,
           }).then(r);
         return b;
@@ -202,7 +206,10 @@ function adminFalso(opts: {
             user: {
               id: ALVO,
               email: opts.emailAtual ?? "errado@exemplo.com",
-              user_metadata: opts.nome === null ? {} : { full_name: opts.nome ?? "Maria Souza" },
+              user_metadata: {
+                ...(opts.nome === null ? {} : { full_name: opts.nome ?? "Maria Souza" }),
+                ...(opts.idiomaDaPessoa ? { locale: opts.idiomaDaPessoa } : {}),
+              },
             },
           },
           error: null,
@@ -442,5 +449,19 @@ describe("troca de e-mail de membro", () => {
     expect((await pedir("novo@exemplo.com")).status).toBe(200);
     const chamada = vi.mocked(audit).mock.calls[0]![0] as { metadata: Record<string, unknown> };
     expect(chamada.metadata.aviso_ao_endereco_antigo).toBe("falhou");
+  });
+
+  it.each([
+    ["the person's", "fr", "es", "pt-PT", "fr"],
+    ["else the company's", undefined, "es", "pt-PT", "es"],
+    ["else the installation's", undefined, undefined, "fr", "fr"],
+  ] as const)("(b) the notice to the old address reads %s language", async (_caso, pessoa, empresa, instalacao, esperado) => {
+    vi.stubEnv("APP_LOCALE", instalacao);
+    adminFalso({ idiomaDaPessoa: pessoa, vinculos: [{ organization_id: ORG, revoked_at: null, locale: empresa }] });
+    await pedir("novo@exemplo.com");
+    const marca = await marcaDaSaida(ORG);
+    const assunto = buildAvisoDeTrocaDeEmail({ marca, idioma: esperado, data: "" }).subject;
+    expect(vi.mocked(sendEmail).mock.calls[0]![0].subject).toBe(assunto);
+    vi.unstubAllEnvs();
   });
 });
