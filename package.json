@@ -163,7 +163,7 @@
       "body-parser@2": "^2.4.0",
       "postcss": "^8.5.35",
       "sharp": "^0.35.5",
-      "hono": "^4.13.16",
+      "hono": "^4.13.28",
       "@hono/node-server": "^2.1.6",
       "cross-spawn": "^7.1.0",
       "terser": "^5.51.3",
