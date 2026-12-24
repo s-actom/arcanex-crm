@@ -334,7 +334,7 @@ describe("a phone number that belongs to a hidden contact", () => {
     mundo.writeError = { code: "23505", message: 'duplicate key value violates unique constraint "uniq_contacts_org_phone"' };
     const { createContactHandler } = await import("@/app/api/v1/contacts/_handler");
     const ctx = { organization_id: ORG, actor: { type: "user" as const, id: VENDEDOR, role: "agent" as const }, requestId: "r1" };
-    return createContactHandler(sessaoFalsa() as never, ctx, { name: "Ana", phone_number: "+351912345678" }).then(
+    return createContactHandler(sessaoFalsa() as never, ctx, { name: "Ana", phone_number: "+351912345678" } as never).then(
       () => null,
       (e: { status: number; message: string; details?: unknown }) => e,
     );
