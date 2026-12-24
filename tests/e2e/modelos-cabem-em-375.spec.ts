@@ -196,7 +196,7 @@ test("o formulário de modelo não estoura a tela em 375px, nas duas abas", asyn
   // caso que mais empurra a largura. Sem modelo espelhado, o caso se declara
   // pulado em vez de falhar: o que ele mede é o formulário, não o seed.
   await page.goto("/app/connections?aba=parceiro&sub=templates", { waitUntil: "domcontentloaded" });
-  const primeira = page.locator("ul > li button[aria-expanded]").first();
+  const primeira = page.locator("main ul > li button[aria-expanded]").first();
   const temModelo = await primeira
     .waitFor({ state: "visible", timeout: 30_000 })
     .then(() => true)
