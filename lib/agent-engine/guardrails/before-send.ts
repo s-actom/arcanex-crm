@@ -725,6 +725,10 @@ export const RAZAO_DE_PASSAGEM_SEM_CASO =
   'A mensagem ainda não saiu: ela conta com uma pessoa, e você não chamou a tool request_human_handoff. ' +
   'Chame a tool request_human_handoff (esta mensagem ficou guardada e sai inteira nessa altura: não a repita em ' +
   'aviso_ao_cliente) OU reformule a mensagem sem prometer humano.';
+/** The same refusal where the company switched that tool off: it is not named to who does not have it. */
+export const RAZAO_DE_PASSAGEM_SEM_FERRAMENTA =
+  'A mensagem ainda não saiu: ela conta com uma pessoa, e este agente não tem como chamar uma. ' +
+  'Reformule a mensagem sem prometer humano.';
 
 /**
  * Gate anti-alucinação de casos humanos (spec 15 §10.2, Wave 4) — a garantia DURA da
@@ -794,7 +798,7 @@ export const casePromiseGate: Gate = {
         if (!ctx.casesEnabled) {
           // A person who "answers you today" is held back like any other promise of one (`comRascunho`).
           const guardada =
-            soRetornoDeHumano && ctx.handoffFeitoNesteTurno === false
+            soRetornoDeHumano && ctx.handoffFeitoNesteTurno === false && ctx.handoffDisponivel === true
               ? ' Se quem volta a falar é uma pessoa da equipe, chame a tool request_human_handoff: esta mensagem ' +
                 'ficou guardada e sai inteira nessa altura, não a repita em aviso_ao_cliente.'
               : '';
@@ -841,7 +845,7 @@ export const casePromiseGate: Gate = {
         return {
           pass: false,
           code: 'handoff_promise_without_handoff',
-          reason: RAZAO_DE_PASSAGEM_SEM_CASO,
+          reason: ctx.handoffDisponivel === false ? RAZAO_DE_PASSAGEM_SEM_FERRAMENTA : RAZAO_DE_PASSAGEM_SEM_CASO,
         };
       }
       return { pass: true };

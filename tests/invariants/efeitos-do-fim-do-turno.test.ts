@@ -2390,7 +2390,7 @@ describe("how a reply turn leaves the customer", () => {
 
     await recomecar();
     const recusada = "Seu desconto de 50% está aprovado e garantido. Vou chamar alguém da equipe para te responder.";
-    await responder({ passos: [declara(COM_PROMESSA_DE_PESSOA, "nao"), declara(recusada, "nao"), PASSAR, texto("ok")] });
+    await responder({ cliente: "Me prometeram 50% de desconto. Quanto custa o plano anual?", passos: [declara(COM_PROMESSA_DE_PESSOA, "nao"), declara(recusada, "nao"), PASSAR, texto("ok")] });
     expect(corpos).toEqual([COM_PROMESSA_DE_PESSOA, expect.stringMatching(FRASE_DA_EMPRESA)]);
     expect(await cartao()).toContain("desconto de 50%");
   });
@@ -2464,7 +2464,8 @@ describe("how a reply turn leaves the customer", () => {
     ["in a message that was held back", () => [declara("O plano fica em R$ 199,00 por mês. Vou chamar alguém da equipe.", "nao"), PASSAR]],
   ])("prices belong to the team, and there is one %s: one handover", async (_onde, passos) => {
     await pool.query("insert into org_guardrail_layers (organization_id, layer, enabled) values ($1,'restricao_comercial',true) on conflict do nothing", [ORG]);
-    await responder({ cliente: "Quanto custa o plano anual?", passos: [...passos(), texto("ok")] });
+    // A customer who asks for the price is handed over before the model runs.
+    await responder({ cliente: "Vocês têm plano anual?", passos: [...passos(), texto("ok")] });
     expect(corpos).toEqual([expect.stringMatching(FRASE_DA_EMPRESA)]);
     expect(await passagens()).toHaveLength(1);
     expect(await cartao()).toContain("199,00");
@@ -2501,9 +2502,9 @@ describe("how a reply turn leaves the customer", () => {
     expect(await passagens()).toHaveLength(1);
 
     await recomecar();
-    await pool.query("update conversations set last_inbound_at = now() - interval '3 days' where id = $1", [CONV_OFICIAL]);
     const msg = await mensagemDoCliente("Quero saber do plano anual", CONV_OFICIAL, SESSION_OFICIAL);
-    await pool.query("update conversations set last_inbound_at = now() - interval '3 days' where id = $1", [CONV_OFICIAL]);
+    // Three days on the clock of the turn, which is not the one of the database.
+    await pool.query("update conversations set last_inbound_at = $2::timestamptz - interval '3 days' where id = $1", [CONV_OFICIAL, INSTANTE]);
     await rodar(
       "inbound_turn",
       { conversation_id: CONV_OFICIAL, contact_id: CONTACT, channel_session_id: SESSION_OFICIAL, inbound_message_id: msg, crm_event_id: crypto.randomUUID() },
@@ -2583,7 +2584,7 @@ describe("how a reply turn leaves the customer", () => {
 
     it("prices belong to the team, and nobody had asked for one", async () => {
       await pool.query("insert into org_guardrail_layers (organization_id, layer, enabled) values ($1,'restricao_comercial',true) on conflict do nothing", [ORG]);
-      await responder({ cliente: "Queria falar com uma pessoa", passos: [passar("O plano anual fica em R$ 199,00 por mês."), texto("ok")] });
+      await responder({ cliente: "Vocês abrem amanhã?", passos: [passar("O plano anual fica em R$ 199,00 por mês."), texto("ok")] });
       expect(corpos).toEqual([expect.stringMatching(FRASE_DA_EMPRESA)]);
       await entregue();
       expect(await cartao()).toContain("199,00");
@@ -2667,6 +2668,7 @@ describe("how a reply turn leaves the customer", () => {
     await recomecar();
     await responder({ cliente, passos: [passar(corpo), texto("ok")] });
     expect(corpos).toEqual([expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(corpos[0]).not.toContain(corpo);
     expect(await cartao()).toContain(corpo);
   });
 

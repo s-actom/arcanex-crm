@@ -5214,7 +5214,7 @@ async function executarTurnoDoAgente(
       respondeu: () => roteiroEnviou || !semResposta(),
       dispensada: () => vetoQueCala || turnoDescartado || passouParaAEquipe || capDeEnvioAtingido(),
       detalhe: () =>
-        detalheDoTurnoMudo !== null && saiuComAPassagem
+        detalheDoTurnoMudo !== null && saiuComAPassagem && naoEnviado.length === 0
           ? traduzir('A resposta da IA ficou retida até a conversa passar para uma pessoa. O cliente já a recebeu.', idiomaDaOrg)
           : detalheDoTurnoMudo,
       canalRecusou: () => falhaPermanenteNoTurno,

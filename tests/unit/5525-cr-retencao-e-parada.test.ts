@@ -89,12 +89,19 @@ describe("#5525 item 3 — retenção da promessa de passagem", () => {
   const RESPOSTA = "O plano anual custa 100 euros. Vou chamar o gerente.";
 
   it.each([
-    ["Nossa equipe te responde hoje sobre a fatura.", true],
-    ["Eu volto a falar com você amanhã.", false],
-  ])("a return with nothing scheduled, %s: the refusal says that it was kept when a person returns (%s)", async (body, guardada) => {
-    const veto = await runBeforeSend(argsDoTurno({ body, followup: { disponivel: true, agendadoNesteTurno: false } }));
+    ["Nossa equipe te responde hoje sobre a fatura.", true, true],
+    ["Nossa equipe te responde hoje sobre a fatura.", false, false],
+    ["Eu volto a falar com você amanhã.", true, false],
+  ])("a return with nothing scheduled, %s, the tool in the turn (%s): the refusal says that it was kept (%s)", async (body, handoffDisponivel, guardada) => {
+    const veto = await runBeforeSend(argsDoTurno({ body, handoffDisponivel, followup: { disponivel: true, agendadoNesteTurno: false } }));
     expect(veto).toMatchObject({ status: "vetoed", code: "followup_promise_without_followup" });
     expect(JSON.stringify(veto).includes("esta mensagem ficou guardada")).toBe(guardada);
+  });
+
+  it.each([true, false])("a promise of a person, the tool in the turn (%s): the refusal names it only there", async (handoffDisponivel) => {
+    const veto = await runBeforeSend(argsDoTurno({ handoffDisponivel }));
+    expect(veto).toMatchObject({ status: "vetoed", code: CODIGO_DA_PROMESSA_RETIDA });
+    expect(JSON.stringify(veto).includes("request_human_handoff")).toBe(handoffDisponivel);
   });
 
   it("(a) promessa vetada → mensagem retida → a tool vem → ela sai inteira, uma vez", async () => {
