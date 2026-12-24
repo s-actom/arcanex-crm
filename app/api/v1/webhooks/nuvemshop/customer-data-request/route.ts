@@ -43,6 +43,7 @@ import { createLgpdRequest, findContactByExternalId } from "@/lib/lgpd/repositor
 import {
   abrirCicloLgpd,
   fecharPonteiroLgpd,
+  pedidoDoAviso,
   gravarPonteiroLgpd,
   type LinhaDoPonteiro,
 } from "../ponteiro-lgpd";
@@ -281,7 +282,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   let dueAt: string;
 
   try {
-    const result = await createLgpdRequest({
+    const pendente =
+      ciclo.retomada && webhookLogId ? await pedidoDoAviso(admin, orgId, webhookLogId) : null;
+    const result = pendente ?? (await createLgpdRequest({
       organizationId: orgId,
       requestType: "data_request",
       source: "nuvemshop",
@@ -299,7 +302,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         // Non-sensitive headers for traceability
         x_request_id: req.headers.get("x-request-id") ?? null,
       },
-    });
+    }));
     requestId = result.id;
     dueAt = result.due_at;
   } catch (err) {

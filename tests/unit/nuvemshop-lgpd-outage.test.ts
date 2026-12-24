@@ -17,12 +17,13 @@ vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock("@/lib/lgpd/repository", () => ({
   findContactByExternalId: vi.fn(async () => null),
-  createLgpdRequest: vi.fn(async (input: { organizationId: string; payload: Row }) => {
+  createLgpdRequest: vi.fn(async (input: { organizationId: string; receivedAt: Date; payload: Row }) => {
     const rows = (h.db.lgpd_requests ??= []);
     const row = {
       id: `req-${rows.length + 1}`,
       organization_id: input.organizationId,
       due_at: "2027-01-30",
+      received_at: input.receivedAt.toISOString(),
       request_payload: input.payload,
     };
     rows.push(row);
@@ -182,6 +183,27 @@ describe("customer/redact cycles that did not fail cleanly", () => {
     expect((await post()).status).toBe(200);
     expect(h.db.lgpd_requests).toHaveLength(1);
     expect(h.db.event_log).toHaveLength(1);
+  });
+
+  it.each([
+    ["customer/data_request", send(dataRequest), 0],
+    ["customer/redact", send(customerRedact), 1],
+    ["store/redact", send(storeRedact), 1],
+  ])("%s: a line that never closed gets no second request or signal", async (_n, deliver, signals) => {
+    expect((await deliver()).status).toBe(200);
+    Object.assign(h.db.webhook_events_log![0]!, { status: "received", received_at: age(600_000) });
+    expect((await deliver()).status).toBe(200);
+    expect(h.db.lgpd_requests).toHaveLength(1);
+    expect(h.db.event_log).toHaveLength(signals);
+    expect(h.db.webhook_events_log![0]!.status).toBe("processed");
+  });
+
+  it("does not take the request of an earlier notice for the one that failed", async () => {
+    await post();
+    h.db.lgpd_requests![0]!.received_at = age(100 * 60 * 60 * 1000);
+    Object.assign(h.db.webhook_events_log![0]!, { status: "error" });
+    expect((await post()).status).toBe(200);
+    expect(h.db.lgpd_requests).toHaveLength(2);
   });
 
   it("opens a new request for a new notice after the redelivery window", async () => {

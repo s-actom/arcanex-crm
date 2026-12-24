@@ -18,9 +18,9 @@
  * segredo combinado no header `x-loja-integrada-token` é o que autentica o
  * aviso, e sem ele a rota recusa — falha fechada.
  *
- * Falha ao emitir o evento NÃO é engolida: devolve 500 para a Loja Integrada
- * reenviar, e o reenvio emite de novo (a idempotência do pedido é a chave
- * natural de `orders`, não um "já vi esse id" na entrada).
+ * Aviso gravado é 200, mesmo que o evento não saia na hora: a tarefa periódica
+ * `webhook-replay` volta a emiti-lo, e esgotadas as tentativas abre aviso na
+ * Central. Só o aviso que não chegou a ser gravado responde 500.
  */
 
 import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
@@ -42,6 +42,7 @@ import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { claimedNotice, emitClaimedNotice } from "@/lib/webhooks/emit-once";
 import {
   MAX_STORE_BODY_BYTES,
   mayAuditRefusal,
@@ -171,12 +172,15 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
 
   const dec = await admin.rpc("fn_decrypt_oauth", { ciphertext: segredoGuardado });
   if (dec.error || !dec.data) {
-    await audit({
-      action: "loja_integrada.webhook_segredo_ilegivel",
-      organizationId: integracao.organization_id,
-      metadata: { evento, loja },
-    });
-    return fail("internal_error", "decrypt_failed", 500);
+    // Same answer as an unknown store: an unreadable secret must not reveal it either.
+    if (await mayAuditRefusal(integracao.organization_id)) {
+      await audit({
+        action: "loja_integrada.webhook_segredo_ilegivel",
+        organizationId: integracao.organization_id,
+        metadata: { evento, loja },
+      });
+    }
+    return refused();
   }
 
   const tokenRecebido = req.headers.get(CABECALHO_DO_SEGREDO);
@@ -218,7 +222,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     event_type: evento,
     external_id: externalId,
     status: "received",
-    attempts: 0,
+    ...claimedNotice(),
   }).select("id").single();
 
   if (erroLog || !aviso) {
@@ -232,10 +236,11 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     return fail("internal_error", "Não foi possível registrar o aviso.", 500);
   }
 
-  const { error: erroEmissao } = await admin.rpc("emit_event", {
+  const emit = () =>
+    admin.rpc("emit_event", {
     p_event_type: evento,
     p_entity_kind: "loja_integrada_webhook",
-    p_entity_id: null,
+    p_entity_id: aviso.id,
     // Só identificadores: o corpo fica em `webhook_events_log`, que tem
     // retenção (lib/channels/retencao-do-arquivo.ts); o `event_log` não tem.
     p_payload: { webhook_event_log_id: aviso.id, pedido_id: idDoRecurso },
@@ -243,15 +248,14 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     p_organization_id: integracao.organization_id,
   });
 
-  if (erroEmissao) {
-    // NÃO vira log silencioso: sem evento o pedido não existe, então a
-    // requisição falha e a plataforma reenvia.
-    logger.error("[loja_integrada.webhook] emit_event failed", {
-      organization_id: integracao.organization_id,
-      detalhe: erroEmissao.message,
-    });
-    return fail("internal_error", "Não foi possível registrar o aviso.", 500);
-  }
+  // The notice is stored: 200 even when the emission fails, and the periodic
+  // replay (`lib/webhooks/replay-store-notices.ts`) emits it.
+  const outcome = await emitClaimedNotice(
+    admin,
+    { organizationId: integracao.organization_id, noticeId: aviso.id, attempts: 1, closedByEvent: true },
+    emit,
+  );
+  if (outcome !== "emitted") return ok({ accepted: true });
 
   await audit({
     action: "loja_integrada.webhook_received",

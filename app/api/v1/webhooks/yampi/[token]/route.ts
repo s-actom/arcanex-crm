@@ -26,6 +26,7 @@ import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { claimedNotice, emitClaimedNotice, emitResentNotice } from "@/lib/webhooks/emit-once";
@@ -41,6 +42,8 @@ import { asObject, asText, unwrapData } from "@/lib/yampi/payload";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+
+const TOKEN_SHAPE = /^[0-9a-f]{48}$/;
 
 interface RouteCtx {
   params: Promise<{ token: string }>;
@@ -62,17 +65,42 @@ function externalIdFor(event: string, body: Record<string, unknown>, rawBody: st
 
 export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextResponse> {
   const { token } = await ctx.params;
-  if (!token || token.length < 16) {
+  // The exact shape `saveYampiConnection` generates: anything else never reaches the database.
+  if (!TOKEN_SHAPE.test(token ?? "")) {
     return fail("not_found", "invalid yampi webhook token", 404);
   }
 
-  const limit = await checkRateLimit(`yampi_webhook:${token}`, STORE_REQUESTS_PER_MINUTE, 60);
-  if (!limit.allowed) {
+  const ip = ipDoCliente(req.headers);
+  const limits = [
+    ...(ip ? [await checkRateLimit(`yampi_webhook_ip:${ip}`, STORE_REQUESTS_PER_MINUTE, 60)] : []),
+    await checkRateLimit(`yampi_webhook:${token}`, STORE_REQUESTS_PER_MINUTE, 60),
+  ];
+  if (limits.some((limit) => !limit.allowed)) {
     return fail("rate_limited", "too_many_requests", 429, { headers: { "Retry-After": "60" } });
   }
 
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "yampi"))) {
+    return await recusaDeModulo(undefined, fail("not_found", "yampi_module_disabled", 404));
+  }
+
+  // The token is looked up before the body is read: a stranger's bytes are never buffered.
+  const { data: integration, error: lookupErr } = await admin
+    .from("tenant_integrations")
+    .select("id, organization_id, status, webhook_secret_encrypted")
+    .eq("provider", YAMPI_PROVIDER)
+    .eq("webhook_path_token", token)
+    .maybeSingle();
+
+  if (lookupErr) {
+    console.error("[yampi.webhook] tenant_integrations lookup failed", lookupErr.message);
+    return fail("internal_error", "webhook_lookup_failed", 500);
+  }
+  if (!integration || integration.status === "disconnected") {
+    return ok({ accepted: false, reason: "tenant_not_found" });
+  }
+
+  if (!(await moduloLigado(admin, "yampi", integration.organization_id))) {
     return await recusaDeModulo(undefined, fail("not_found", "yampi_module_disabled", 404));
   }
 
@@ -94,25 +122,6 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   const event = asText(body.event);
   if (!event) {
     return fail("invalid_request", "missing_event", 400);
-  }
-
-  const { data: integration, error: lookupErr } = await admin
-    .from("tenant_integrations")
-    .select("id, organization_id, status, webhook_secret_encrypted")
-    .eq("provider", YAMPI_PROVIDER)
-    .eq("webhook_path_token", token)
-    .maybeSingle();
-
-  if (lookupErr) {
-    console.error("[yampi.webhook] tenant_integrations lookup failed", lookupErr.message);
-    return fail("internal_error", "webhook_lookup_failed", 500);
-  }
-  if (!integration || integration.status === "disconnected") {
-    return ok({ accepted: false, reason: "tenant_not_found" });
-  }
-
-  if (!(await moduloLigado(admin, "yampi", integration.organization_id))) {
-    return await recusaDeModulo(undefined, fail("not_found", "yampi_module_disabled", 404));
   }
 
   const secret = await decryptWebhookSecret(admin, integration.webhook_secret_encrypted as string);
@@ -195,15 +204,27 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     });
 
   const outcome = aviso
-    ? await emitClaimedNotice(admin, { organizationId, noticeId: aviso.id }, emit)
+    ? await emitClaimedNotice(
+        admin,
+        { organizationId, noticeId: aviso.id, attempts: 1, closedByEvent: true },
+        emit,
+      )
     : await emitResentNotice(
         admin,
-        { organizationId, provider: YAMPI_PROVIDER, externalId, eventType: eventLogType },
+        {
+          organizationId,
+          provider: YAMPI_PROVIDER,
+          externalId,
+          eventType: eventLogType,
+          closedByEvent: true,
+        },
         emit,
       );
   if (outcome === "done") return ok({ accepted: true, idempotent: true });
-  if (outcome === "busy") return fail("service_unavailable", "delivery_in_progress", 503);
-  if (outcome === "failed") return fail("internal_error", "webhook_emit_failed", 500);
+  // The notice is stored: 200 even when the event is still missing. Yampi does not
+  // promise a resend and disables the webhook after 30 failures, so the periodic
+  // replay (`lib/webhooks/replay-store-notices.ts`) emits it.
+  if (outcome !== "emitted") return ok({ accepted: true });
 
   await audit({
     action: "yampi.webhook_received",

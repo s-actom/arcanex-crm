@@ -268,7 +268,7 @@ describe("Conector nativo Yampi", () => {
         organization_id: "org-1",
         provider: "yampi",
         status: "healthy",
-        webhook_path_token: "tok_yampi_1234567890abcdef",
+        webhook_path_token: "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4",
         webhook_secret_encrypted: "\\xdeadbeef",
       },
     ];
@@ -296,7 +296,7 @@ describe("Conector nativo Yampi", () => {
   });
 
   it("receptor recusa assinatura inválida com 401 e aceita pedido válido com idempotência", async () => {
-    const token = "tok_yampi_1234567890abcdef";
+    const token = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4";
     const payload = JSON.stringify({
       event: "order.created",
       merchant: { id: 109111, alias: "expressiva" },
@@ -525,7 +525,7 @@ describe("Conector nativo Yampi", () => {
 
   it("módulo desligado recusa webhook com 404 e worker devolve skipped", async () => {
     vi.mocked(moduloLigado).mockResolvedValue(false);
-    const token = "tok_yampi_1234567890abcdef";
+    const token = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4";
     const payload = JSON.stringify({ event: "order.created", resource: { id: 1 } });
     const sig = signYampi(payload, "segredo_yampi_super_forte");
 
@@ -545,7 +545,7 @@ describe("Conector nativo Yampi", () => {
   });
 
   it("o evento leva só identificadores; o corpo com os dados do cliente fica no arquivo do webhook", async () => {
-    const token = "tok_yampi_1234567890abcdef";
+    const token = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4";
     const payload = JSON.stringify({
       event: "order.created",
       merchant: { id: 1, alias: "expressiva" },

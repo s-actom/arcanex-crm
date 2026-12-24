@@ -43,6 +43,7 @@ import { reprocessarTransitoriasDoParceiro } from "@/lib/channels/reprocessar-tr
 import { recursoOcioso } from "@/lib/cron/piso-ocioso";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { replayStoreNotices } from "@/lib/webhooks/replay-store-notices";
 
 export const dynamic = "force-dynamic";
 
@@ -63,8 +64,10 @@ const PASSOS_DEPOIS_DO_PORTAO = [
   "try",
   "let doParceiro",
   "try",
+  "let dasLojas",
+  "try",
   "const result",
-  "if (efeito(porQr) + efeito(aceitas) + efeito(daMeta) + efeito(doParceiro) > 0)",
+  "if (efeito(porQr) + efeito(aceitas) + efeito(daMeta) + efeito(doParceiro) + efeito(dasLojas) > 0)",
   "if (falhou)",
   "return",
 ] as const;
@@ -136,6 +139,18 @@ async function handle(req: NextRequest): Promise<Response> {
     });
   }
 
+  // A store order whose notice was stored but never became an event.
+  let dasLojas: ResultadoDoReplay = VAZIO;
+  try {
+    dasLojas = await replayStoreNotices(admin, agora);
+  } catch (err) {
+    falhou = true;
+    logger.error("[webhook-replay] avisos das lojas falharam", {
+      error: err instanceof Error ? err.message : String(err),
+      requestId,
+    });
+  }
+
   // O formato de antes continua no topo (é o do canal por QR); as outras filas
   // vão em chaves próprias, para quem lê a auditoria saber de qual fila veio.
   const result = {
@@ -143,10 +158,11 @@ async function handle(req: NextRequest): Promise<Response> {
     entradas_aceitas: aceitas,
     entregas_da_meta: daMeta,
     transitorias_do_parceiro: doParceiro,
+    avisos_das_lojas: dasLojas,
   };
 
   // Rodada que não reprocessou nem desistiu de nada não é mutação e não audita.
-  if (efeito(porQr) + efeito(aceitas) + efeito(daMeta) + efeito(doParceiro) > 0) {
+  if (efeito(porQr) + efeito(aceitas) + efeito(daMeta) + efeito(doParceiro) + efeito(dasLojas) > 0) {
     void audit({
       action: "webhook.replay_run",
       organizationId: null,

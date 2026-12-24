@@ -44,7 +44,7 @@ import { createLgpdRequest } from "@/lib/lgpd/repository";
 import {
   abrirCicloLgpd,
   fecharPonteiroLgpd,
-  pedidoSemSinal,
+  pedidoDoAviso,
   gravarPonteiroLgpd,
   type LinhaDoPonteiro,
 } from "../ponteiro-lgpd";
@@ -245,10 +245,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const now = new Date();
   let requestId: string;
   let dueAt: string;
+  let sinalizado = false;
 
   try {
     const pendente =
-      ciclo.retomada && webhookLogId ? await pedidoSemSinal(admin, orgId, webhookLogId) : null;
+      ciclo.retomada && webhookLogId ? await pedidoDoAviso(admin, orgId, webhookLogId) : null;
     const result = pendente ?? (await createLgpdRequest({
       organizationId: orgId,
       requestType: "store_redact",
@@ -269,6 +270,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       },
     }));
     requestId = result.id;
+    sinalizado = pendente?.sinalizado ?? false;
     dueAt = result.due_at;
   } catch (err) {
     console.error(`[lgpd-store-redact] createLgpdRequest failed: ${(err as Error).message}`);
@@ -283,7 +285,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
 
   // 8. Emit lgpd.redact_received for async worker (S-08.05)
-  const { error: emitErr } = await admin.rpc("emit_event", {
+  // A resumed cycle whose signal is already recorded only closes the line.
+  const { error: emitErr } = sinalizado ? { error: null } : await admin.rpc("emit_event", {
     p_event_type: "lgpd.redact_received",
     p_entity_kind: "lgpd_request",
     p_entity_id: requestId,

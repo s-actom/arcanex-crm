@@ -40,6 +40,7 @@ function consulta(linhas: () => Linha[], extra: Linha = {}) {
   const filtros: Array<[string, unknown]> = [];
   const q = {
     select: () => q,
+    update: () => q,
     eq(coluna: string, valor: unknown) {
       filtros.push([coluna, valor]);
       return q;

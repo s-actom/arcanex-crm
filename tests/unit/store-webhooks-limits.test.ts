@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   integration: null as Record<string, unknown> | null,
   orgEnabled: true,
+  decrypts: true,
   audits: 0,
   reads: 0,
 }));
@@ -32,7 +33,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       };
       return q;
     },
-    rpc: async () => ({ data: "store-secret-0001", error: null }),
+    rpc: async () => ({ data: h.decrypts ? "store-secret-0001" : null, error: null }),
   }),
 }));
 
@@ -64,20 +65,33 @@ const ya = (token: string, body = '{"event":"order.created"}') =>
 beforeEach(() => {
   h.integration = { id: "i", organization_id: "org-1", webhook_secret_encrypted: "enc" };
   h.orgEnabled = true;
+  h.decrypts = true;
   h.audits = 0;
   h.reads = 0;
 });
 
 describe("public store receivers", () => {
-  it("refuse a body above 2 MB with 413, before reading the integration", async () => {
+  it("refuse a body above 2 MB with 413", async () => {
     expect((await li(BIG)).status).toBe(413);
-    expect((await ya("tok_size_1234567890abcdef", BIG)).status).toBe(413);
     expect(h.reads).toBe(0);
+    expect((await ya("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", BIG)).status).toBe(413);
+  });
+
+  it("refuse a malformed Yampi token before the database, and an unknown one before the body", async () => {
+    expect((await ya("not-a-token-but-long-enough")).status).toBe(404);
+    expect(h.reads).toBe(0);
+    h.integration = null;
+    const unread = new NextRequest(`https://crm.example.com/api/v1/webhooks/yampi/${"d".repeat(48)}`, {
+      method: "POST",
+      body: "{}",
+    });
+    await yampi(unread, { params: Promise.resolve({ token: "d".repeat(48) }) });
+    expect(unread.bodyUsed).toBe(false);
   });
 
   it("limit requests with 429 and Retry-After", async () => {
-    let last = await ya("tok_rate_1234567890abcdef");
-    for (let i = 0; i < 600; i++) last = await ya("tok_rate_1234567890abcdef");
+    let last = await ya("cccccccccccccccccccccccccccccccccccccccccccccccc");
+    for (let i = 0; i < 600; i++) last = await ya("cccccccccccccccccccccccccccccccccccccccccccccccc");
     expect(last.status).toBe(429);
     expect(last.headers.get("Retry-After")).toBe("60");
     for (let i = 0; i <= 600; i++) last = await li("{}", "10.9.9.9");
@@ -98,6 +112,9 @@ describe("public store receivers", () => {
     h.integration = { id: "i", organization_id: "org-1", webhook_secret_encrypted: "enc" };
     h.orgEnabled = false;
     const moduleOff = await seen();
+    h.orgEnabled = true;
+    h.decrypts = false;
+    expect(await seen()).toEqual(wrongSecret);
     expect(wrongSecret).toEqual([401, "unauthenticated"]);
     expect([unknown, noSecret, moduleOff]).toEqual([wrongSecret, wrongSecret, wrongSecret]);
   });
