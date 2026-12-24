@@ -41,7 +41,7 @@ export default async function CobrancaPage({
   searchParams: Promise<{ aba?: string; pagina?: string; tamanho?: string }>;
 }) {
   const { user } = await requirePlatformAdmin();
-  const idioma = normalizarIdioma((user.user_metadata?.locale as string | undefined) ?? null);
+  const idioma = normalizarIdioma((user.user_metadata?.locale as string | undefined) ?? process.env.APP_LOCALE ?? null);
   const t = (texto: string) => traduzir(texto, idioma);
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "cobranca"))) await telaSemModulo();

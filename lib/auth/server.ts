@@ -569,7 +569,7 @@ export const loadAuthUser = cache(async (): Promise<AuthUser | null> => {
   const fullName = (user.user_metadata?.full_name as string | undefined) ?? null;
   const avatarUrl = (user.user_metadata?.avatar_url as string | undefined) ?? null;
   const locale = (user.user_metadata?.locale as string | undefined) ?? null;
-  // A cadeia inteira num lugar só: pessoa → organização ativa → padrão. Quem
+  // A cadeia inteira num lugar só: pessoa → organização ativa → instalação → padrão. Quem
   // consome pede `idioma` e não precisa saber que existe uma ordem.
   //
   // O cookie só é lido quando a resposta DEPENDE dele: quem já tem preferência
@@ -577,7 +577,7 @@ export const loadAuthUser = cache(async (): Promise<AuthUser | null> => {
   // Ler assim mesmo faria toda tela do produto tocar o cookie para descartar o
   // valor em seguida.
   const idioma = normalizarIdioma(
-    locale ?? support?.locale ?? (await localeDaOrgAtiva(memberships)),
+    locale ?? support?.locale ?? (await localeDaOrgAtiva(memberships)) ?? process.env.APP_LOCALE ?? null,
   );
   const timezone = (user.user_metadata?.timezone as string | undefined) ?? null;
 

@@ -74,7 +74,7 @@ export default async function Page() {
   if (!usuario?.is_platform_admin) notFound();
   // The page asks by itself: a layout does not run again on client navigation.
   await requirePlatformAdmin();
-  const idioma = normalizarIdioma(usuario.locale);
+  const idioma = normalizarIdioma(usuario.locale ?? process.env.APP_LOCALE ?? null);
 
   const [linha, cssPersonalizado, cssPersonalizadoEscuro, temasInstalados, temaEscolhido, atalhos] =
     await Promise.all([
