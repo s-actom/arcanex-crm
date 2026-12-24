@@ -46,6 +46,34 @@ describe("receipts and sent copies", () => {
   });
 });
 
+const LEARNED = ["flywheel_distiller_proposals", "org_memory_versions", "org_memory_entries"];
+
+describe("text the AI distils from conversations", () => {
+  const read = (table: string) => `select count(*) from public.${table} where organization_id = '${GOV_ORG}';`;
+
+  beforeAll(() => {
+    sql(`
+      insert into public.flywheel_distiller_proposals (organization_id, run_id, dataset, type, target, content, evidence)
+        values ('${GOV_ORG}', '${id(7)}', 'd', 'playbook_bullet', 't', 'quote', '{}');
+      insert into public.org_memory_versions (organization_id, version_number, content) values ('${GOV_ORG}', 1, 'quote');
+      insert into public.org_memory_entries (organization_id, title, body, source) values ('${GOV_ORG}', 't', 'quote', 'flywheel');
+    `);
+  });
+
+  it.each(LEARNED)("%s: read by the manager and the server, not by a restricted seller; option off, unchanged", (table) => {
+    const settings = sql(`select settings::text from public.organizations where id = '${GOV_ORG}';`).trim();
+    expect(countAs(GOV_AGENT_A, read(table))).toBe(0);
+    expect(countAs(GOV_MANAGER, read(table))).toBe(1);
+    expect(sql(`set role service_role; ${read(table)}`).trim().split("\n").pop()).toBe("1");
+    try {
+      sql(`update public.organizations set settings = settings #- '{crm,esconder_contatos_de_outros_vendedores}' where id = '${GOV_ORG}';`);
+      expect(countAs(GOV_AGENT_A, read(table))).toBe(1);
+    } finally {
+      sql(`update public.organizations set settings = '${settings}'::jsonb where id = '${GOV_ORG}';`);
+    }
+  });
+});
+
 describe("transcript chunks", () => {
   it("option on: the restricted seller keeps the document and loses the transcript, on all three reads", () => {
     for (const leitura of [trechos, busca, buscaDasFontes]) {

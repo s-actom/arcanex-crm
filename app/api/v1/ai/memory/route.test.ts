@@ -180,7 +180,10 @@ function mockAuthzOk(role: "agent" | "admin") {
   // `resolveAuthDual` na sessão chama `createClient()`: devolve um dublê vazio
   // (o handler escreve via `createAdminClient()`, mockado separadamente nos
   // testes de POST/PATCH).
-  vi.mocked(createClient).mockResolvedValue({} as never);
+  // The route now asks the session for its contact scope (9850): this seller reads everything (option off).
+  vi.mocked(createClient).mockResolvedValue({
+    rpc: async () => ({ data: [{ organization_id: ORG_ID, org_wide_read: true }], error: null }),
+  } as never);
   vi.mocked(validateBearerToken).mockResolvedValue(null as never);
 }
 
