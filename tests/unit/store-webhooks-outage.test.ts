@@ -37,7 +37,10 @@ function fakeAdmin() {
       h.db.event_log!.push({
         organization_id: args.p_organization_id,
         event_type: args.p_event_type,
+        entity_id: args.p_entity_id,
         metadata: args.p_metadata,
+        status: "pending",
+        consumed_by: [],
       });
       return { data: "evt", error: null };
     },
@@ -218,17 +221,39 @@ describe.each(stores)("$name receiver under a database outage", ({ post }) => {
   });
 });
 
-it("leaves a notice stored before the claim existed as already handled", async () => {
-  h.db.webhook_events_log!.push({
-    id: "old",
-    organization_id: "org-1",
-    provider: "nuvemshop",
-    external_id: "order/created:77:9",
-    status: "received",
-    attempts: 0,
+describe("nuvemshop: a repeated notice may be a new change", () => {
+  const post = () => stores[1]!.post();
+
+  it("joins two identical notices while the first event is untouched", async () => {
+    await post();
+    expect((await post()).status).toBe(200);
+    expect(h.db.event_log).toHaveLength(1);
   });
-  expect((await stores[1]!.post()).status).toBe(200);
-  expect(h.db.event_log).toHaveLength(0);
+
+  it.each([
+    ["processing", []],
+    ["done", ["nuvemshop-order.v1"]],
+    ["dead", []],
+    ["pending", ["nuvemshop-order.v1"]],
+  ])("emits again once the earlier event is %s (consumed by %j)", async (status, consumed) => {
+    await post();
+    Object.assign(h.db.event_log![0]!, { status, consumed_by: consumed });
+    expect(await (await post()).json()).toEqual({ data: { accepted: true } });
+    expect(h.db.event_log).toHaveLength(2);
+  });
+
+  it("emits for a notice stored before the claim existed", async () => {
+    h.db.webhook_events_log!.push({
+      id: "old",
+      organization_id: "org-1",
+      provider: "nuvemshop",
+      external_id: "order/created:77:9",
+      status: "received",
+      attempts: 0,
+    });
+    expect((await post()).status).toBe(200);
+    expect(h.db.event_log).toHaveLength(1);
+  });
 });
 
 it("loja integrada answers 500 on either outage and emits on the resend", async () => {

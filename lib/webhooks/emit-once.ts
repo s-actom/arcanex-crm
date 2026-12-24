@@ -11,6 +11,11 @@
  * Taking over is a compare-and-swap on `attempts`, so only one of two
  * simultaneous resends emits. A claim older than the lease belonged to a
  * process that died; `event_log` is checked before emitting again.
+ *
+ * A platform that sends only identifiers (`refetches`) repeats the same notice
+ * for every new change, and its consumer reads the current state from the
+ * store. There a repeat is joined only while an earlier event is still
+ * untouched; after that it emits again.
  */
 import { logger } from "@/lib/logger";
 import type { createAdminClient } from "@/lib/supabase/admin";
@@ -82,7 +87,13 @@ export async function emitClaimedNotice(
 /** A resend of an already stored notice: emits only if its event is missing. */
 export async function emitResentNotice(
   admin: Admin,
-  key: { organizationId: string; provider: string; externalId: string; eventType: string },
+  key: {
+    organizationId: string;
+    provider: string;
+    externalId: string;
+    eventType: string;
+    refetches?: boolean;
+  },
   emit: Emit,
 ): Promise<EmissionOutcome> {
   const { data: row, error } = await admin
@@ -95,33 +106,37 @@ export async function emitResentNotice(
   if (error || !row) return "failed";
 
   const attempts = Number(row.attempts ?? 0);
-  if (row.status !== "received" || attempts < 1) return "done";
-  if (row.processed_at && Date.now() - Date.parse(row.processed_at) < CLAIM_LEASE_MS) return "busy";
+  if (!key.refetches && (row.status !== "received" || attempts < 1)) return "done";
+  // `processed_at` is a claim only while the notice is `received`.
+  const claimedAt = row.status === "received" ? row.processed_at : null;
+  if (claimedAt && Date.now() - Date.parse(claimedAt) < CLAIM_LEASE_MS) return "busy";
 
   const notice = { organizationId: key.organizationId, noticeId: String(row.id) };
   const { data: claimed, error: claimError } = await admin
     .from("webhook_events_log")
-    .update({ attempts: attempts + 1, processed_at: new Date().toISOString() })
+    .update({ status: "received", attempts: attempts + 1, processed_at: new Date().toISOString() })
     .eq("id", notice.noticeId)
     .eq("organization_id", notice.organizationId)
-    .eq("status", "received")
+    .eq("status", row.status)
     .eq("attempts", attempts)
     .select("id");
   if (claimError) return "failed";
   if (!claimed?.length) return "busy";
 
-  const { data: events, error: eventError } = await admin
+  let query = admin
     .from("event_log")
-    .select("organization_id")
+    .select("consumed_by")
     .eq("organization_id", key.organizationId)
     .eq("event_type", key.eventType)
-    .eq("metadata->>external_id", key.externalId)
-    .limit(1);
+    .eq("metadata->>external_id", key.externalId);
+  // The drain moves a row to `processing` before any consumer runs.
+  if (key.refetches) query = query.eq("status", "pending");
+  const { data: events, error: eventError } = await query.limit(20);
   if (eventError) {
     await release(admin, notice);
     return "failed";
   }
-  if (events?.length) {
+  if (events?.some((e) => !key.refetches || !e.consumed_by?.length)) {
     await markEmitted(admin, notice);
     return "done";
   }

@@ -11,7 +11,8 @@
  *  5. Emit a row in event_log via the `emit_event` SQL function. Workers
  *     consume from there — no heavy processing inside the request lifecycle.
  *  6. Answer quickly. A database failure answers 500/503 so Nuvemshop delivers
- *     again; a resend emits only if the stored notice has no event yet.
+ *     again. The notice carries only identifiers, so a repeat is dropped only
+ *     while its earlier event is still untouched.
  */
 
 import type { NextRequest, NextResponse } from "next/server";
@@ -207,7 +208,13 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   if (duplicate) {
     outcome = await emitResentNotice(
       admin,
-      { organizationId, provider: "nuvemshop", externalId, eventType: eventLogType },
+      {
+        organizationId,
+        provider: "nuvemshop",
+        externalId,
+        eventType: eventLogType,
+        refetches: true,
+      },
       emit,
     );
   } else if (notice) {

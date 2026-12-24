@@ -86,7 +86,8 @@ export interface LinhaDoPonteiro {
 export type CicloDoPonteiro =
   | { tipo: "idempotente" }
   | { tipo: "em_andamento" }
-  | { tipo: "ciclo"; id: string | null };
+  /** `retomada`: the previous cycle of this line did not close as `processed`. */
+  | { tipo: "ciclo"; id: string | null; retomada?: boolean };
 
 /** 23505 = unique_violation — a reentrega cravada pelo índice parcial. */
 const ERRO_UNICIDADE = "23505";
@@ -232,7 +233,7 @@ export async function abrirCicloLgpd(
       status,
       ou: `received_at.is.null,received_at.lt.${corte}`,
     });
-    return venceu ? { tipo: "ciclo", id } : { tipo: "em_andamento" };
+    return venceu ? { tipo: "ciclo", id, retomada: true } : { tipo: "em_andamento" };
   }
 
   // `error` (ou qualquer outro status): a gravação anterior falhou —
@@ -240,7 +241,7 @@ export async function abrirCicloLgpd(
   const venceu = await reivindicarPonteiroLgpd(admin, linha.organization_id, id, {
     status: status ?? "error",
   });
-  return venceu ? { tipo: "ciclo", id } : { tipo: "em_andamento" };
+  return venceu ? { tipo: "ciclo", id, retomada: true } : { tipo: "em_andamento" };
 }
 
 /**
@@ -267,4 +268,35 @@ export async function fecharPonteiroLgpd(
   if (error) {
     console.error(`[lgpd-ponteiro] fechar ponteiro ${id} falhou: ${error.message}`);
   }
+}
+
+/**
+ * The request an unfinished cycle of this line created but never signalled to
+ * the worker: the resumed cycle reuses it instead of opening a second one.
+ * Throws when it cannot be known.
+ */
+export async function pedidoSemSinal(
+  admin: Admin,
+  organizationId: string,
+  webhookLogId: string,
+): Promise<{ id: string; due_at: string } | null> {
+  const { data: pedidos, error } = await admin
+    .from("lgpd_requests")
+    .select("id, due_at")
+    .eq("organization_id", organizationId)
+    .eq("request_payload->>webhook_log_id", webhookLogId);
+  if (error) throw new Error(`request_lookup_failed: ${error.message}`);
+
+  for (const pedido of pedidos ?? []) {
+    const { data: sinais, error: erroDoSinal } = await admin
+      .from("event_log")
+      .select("organization_id")
+      .eq("organization_id", organizationId)
+      .eq("event_type", "lgpd.redact_received")
+      .eq("entity_id", pedido.id)
+      .limit(1);
+    if (erroDoSinal) throw new Error(`signal_lookup_failed: ${erroDoSinal.message}`);
+    if (!sinais?.length) return { id: String(pedido.id), due_at: String(pedido.due_at) };
+  }
+  return null;
 }
