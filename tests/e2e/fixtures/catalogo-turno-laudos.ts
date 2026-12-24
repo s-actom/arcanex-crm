@@ -11,7 +11,7 @@ import { parseManifest } from "../../../lib/extensions/manifest";
 
 const executar = promisify(execFile);
 const ORIGEM = "http://127.0.0.1:56331";
-const CLI = "experiments/extensoes/catalog/catalog.py";
+const CLI = "tests/e2e/fixtures/extensoes-catalogo/catalog.py";
 const FONTE = "extensoes/pacotes/arcanex/consulta-de-laudos-1.0.0.json";
 
 /** Publica o consumidor de verdade, sem trocar identidade, texto ou permissão. */

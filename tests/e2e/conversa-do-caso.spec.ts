@@ -523,7 +523,9 @@ test.describe("conversar com a IA que abriu o caso", () => {
       // ── pela tela ───────────────────────────────────────────────────────
       await login(page, creds.users.manager!.email);
       await page.goto("/app/ai/cases");
-      const linha = page.getByTestId("case-item").filter({ hasText: `Caso anonimizado ${marca}` });
+      // Anonymising now also redacts the case title (bd3fc69a12), so the row is found by the
+      // contact name, which the direct flag update leaves in place.
+      const linha = page.getByTestId("case-item").filter({ hasText: String(marca) });
       await expect(linha).toHaveCount(1, { timeout: ESPERA });
       await linha.click();
 
