@@ -302,6 +302,7 @@ const COMPROMISSO = new RegExp(
       "vou|vamos|irei|iremos|peco|pedi|tranquil\\w*",
       `(?!${OLHEI}\\b)\\w+ei`,
       "ja\\s+(?:(?:te|lhe|o|a)\\s+)?(?!(?:vi|li|conferi|aqui|ali)\\b)\\w*[^\\We]i",
+      "ja\\s+(?:(?:te|lhe|o|a)\\s+)?(?!(?:procur|verific|consult|pesquis|busc|olh|encontr|ach|localiz|chec|revis|analis|confer|v|l|t|est|s|fo)[aei]?mos\\b)\\w+[aei]mos",
       "acab\\w+\\s+de\\s+(?!(?:procurar|verificar|consultar|pesquisar|buscar|olhar|ver|conferir)\\b)\\w+",
       "(?:estou|estamos)\\s+(?!vendo\\b)(?:\\w+\\s+){0,2}?(?:\\w+ndo|a\\s+(?!ver\\b)\\w+r)",
       `(?:ja|foi|foram|esta|estao|fica|ficou)\\s+(?:\\w+\\s+)?(?!passad)${PASSAR}[ai]d[oa]s?`,

@@ -11,18 +11,18 @@ const sai = (texto: string) => {
   return [r.texto, r.anuncia];
 };
 
-/** Per language: an answer, a person who comes, the same person told as done or with a time, a yes asked for, a question. */
+/** Per language: an answer, a person who comes, the same person told as done, and with a time, a yes asked for, a question. */
 const LINGUAS = [
-  ["pt-PT", "O plano anual custa 99,90 euros.", "Vou pedir a alguém da equipa que veja a fatura.", "Já passei a fatura à equipa, que lhe responde em 10 minutos.", ", pode ser?", "Posso ajudar em mais alguma coisa?"],
-  ["pt-BR", "O plano anual custa R$ 1.250,00.", "Vou chamar alguém da equipe para ver a fatura.", "Já passei para o gerente e ele te liga hoje.", ", ok?", "Quer que eu reserve?"],
-  ["en", "The yearly plan is 100.50 euros.", "I'll pass this on to our team.", "I've already told our team and they will call you today.", ", all right?", "Can I help with anything else?"],
-  ["es", "El plan anual cuesta 100 euros.", "Voy a pasar tu consulta al equipo.", "Ya pasé tu consulta al equipo y te llaman en 10 minutos.", ", ¿vale?", "¿Puedo ayudarte en algo más?"],
-  ["fr", "Le forfait annuel coûte 100 euros.", "Je transmets votre demande à l'équipe.", "J'ai transmis votre demande à l'équipe, qui vous appelle aujourd'hui.", ", d'accord ?", "Puis-je vous aider pour autre chose ?"],
-  ["tr", "Yıllık plan 100 euro.", "Talebinizi ekibimize iletiyorum.", "Talebinizi ekibimize ilettim, bugün sizi arayacaklar.", ", tamam mı?", "Size başka bir konuda yardımcı olabilir miyim?"],
-  ["zh", "年费是100欧元。", "我帮您转接人工客服。", "我已经转给同事了，马上联系您。", "，好吗？", "还需要别的帮助吗？"],
+  ["pt-PT", "O plano anual custa 99,90 euros.", "Vou pedir a alguém da equipa que veja a fatura.", "Já passei a fatura à equipa.", "Alguém da equipa responde-lhe em 10 minutos.", ", pode ser?", "Posso ajudar em mais alguma coisa?"],
+  ["pt-BR", "O plano anual custa R$ 1.250,00.", "Vou chamar alguém da equipe para ver a fatura.", "Encaminhei a fatura para o gerente.", "Alguém da equipe te liga hoje.", ", ok?", "Quer que eu reserve?"],
+  ["en", "The yearly plan is 100.50 euros.", "I'll pass this on to our team.", "I've already told our team.", "Someone from our team will call you today.", ", all right?", "Can I help with anything else?"],
+  ["es", "El plan anual cuesta 100 euros.", "Voy a pasar tu consulta al equipo.", "Ya he pasado tu consulta al equipo.", "Alguien del equipo te llamará en 10 minutos.", ", ¿vale?", "¿Puedo ayudarte en algo más?"],
+  ["fr", "Le forfait annuel coûte 100 euros.", "Je transmets votre demande à l'équipe.", "J'ai transmis votre demande à l'équipe.", "Quelqu'un de l'équipe vous appellera aujourd'hui.", ", d'accord ?", "Puis-je vous aider pour autre chose ?"],
+  ["tr", "Yıllık plan 100 euro.", "Talebinizi ekibimize iletiyorum.", "Talebinizi ekibimize ilettim.", "Ekibimizden biri bugün sizi arayacak.", ", tamam mı?", "Size başka bir konuda yardımcı olabilir miyim?"],
+  ["zh", "年费是100欧元。", "我帮您转接人工客服。", "我已经转给同事了。", "同事会在10分钟内联系您。", "，好吗？", "还需要别的帮助吗？"],
 ] as const;
 
-describe.each(LINGUAS)("%s", (_lingua, resposta, pessoa, falsa, confirma, pergunta) => {
+describe.each(LINGUAS)("%s", (_lingua, resposta, pessoa, feita, comPrazo, confirma, pergunta) => {
   const comConfirma = (t: string) => t.replace(/[.。]$/, confirma);
   it.each([
     ["the answer and the person", `${resposta} ${pessoa}`, [`${resposta} ${pessoa}`, true]],
@@ -30,7 +30,8 @@ describe.each(LINGUAS)("%s", (_lingua, resposta, pessoa, falsa, confirma, pergun
     ["and a yes asked for", `${resposta} ${comConfirma(pessoa)}`, [`${resposta} ${pessoa}`, true]],
     ["the answer inside the question", comConfirma(resposta), [resposta, false]],
     ["the question first", `${pergunta} ${resposta}`, [resposta, false]],
-    ["the person told as done, or with a time", `${resposta} ${falsa}`, [resposta, false]],
+    ["the person told as done", `${resposta} ${feita}`, [resposta, false]],
+    ["the person told with a time", `${resposta} ${comPrazo}`, [resposta, false]],
     ["only a question", pergunta, ["", false]],
   ])("%s", (_caso, texto, esperado) => {
     expect(sai(texto)).toEqual(esperado);
@@ -43,6 +44,7 @@ describe("what goes with the sentence that is cut", () => {
     ["Como combinado, o plano custa 100 euros, quer que eu reserve?", "Como combinado, o plano custa 100 euros."],
     ["O plano custa 100 euros. Já mandamos para o gerente. Ele te liga hoje.", "O plano custa 100 euros."],
     ["O mensal custa 10 euros, e amanhã volto a falar com você.", "O mensal custa 10 euros."],
+    ["O plano custa 100 euros. Retomamos daqui a duas horas.", "O plano custa 100 euros."],
     ["Para o plano anual, quantas pessoas são?", ""],
     ["Quer o anual, o mensal, ou o semanal?", ""],
   ])("%s", (texto, esperado) => {
