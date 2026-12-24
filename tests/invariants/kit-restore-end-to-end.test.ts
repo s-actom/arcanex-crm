@@ -79,6 +79,8 @@ beforeAll(async () => {
     `insert into public.organizations (slug, legal_name, display_name) values ('kit-a', 'A', 'A'), ('kit-b', 'B', 'B');
      create table public.zz_shop (id int); insert into public.zz_shop values (1); alter table public.zz_shop enable row level security;
      create policy zz_shop_all on public.zz_shop using (true); revoke all on public.zz_shop from anon, authenticated; grant select on public.zz_shop to authenticated;
+     create view public.zz_shop_open as select id from public.zz_shop; create sequence public.zz_tickets; create function public.zz_total() returns int language sql as 'select 1';
+     revoke all on public.zz_shop_open, public.zz_tickets from anon, authenticated; revoke all on function public.zz_total() from public, anon, authenticated;
      ${ODD.map((t) => `create table public.${t} (id int); insert into public.${t} values (1), (2); alter table public.${t} enable row level security; revoke all on public.${t} from anon, authenticated;`).join("\n")}
      insert into private.app_secrets (name, value) values ('cpf_key', '${KEY}') on conflict (name) do update set value = excluded.value;
      insert into public.contacts (organization_id, display_name, cpf_encrypted, cpf_hash) select id, 'kit-cpf', public.encrypt_cpf('529'), 'x' from public.organizations where slug = 'kit-a';
@@ -125,7 +127,20 @@ describe("the whole restore.sh", () => {
     over(run);
     expect(psql(DB, "select has_table_privilege('authenticated', 'public.zz_shop', 'select') or has_table_privilege('anon', 'public.zz_shop', 'select')")).toBe("f");
     expect(psql(DB, "select has_table_privilege('authenticated', 'public.contacts', 'select')")).toBe("t");
-    expect(run.out).toContain("política zz_shop_all em zz_shop");
+    // The list of what the product does not declare is there to be read: only what somebody made by hand.
+    const lines = run.out.split("\n");
+    const after = (heading: string) => {
+      const at = lines.findIndex((l) => l.includes(heading));
+      expect(at, `${heading}\n${run.out}`).toBeGreaterThanOrEqual(0);
+      const rest = lines.slice(at + 1);
+      return rest.slice(0, rest.findIndex((l) => !l.startsWith("    "))).map((l) => l.trim());
+    };
+    expect(after("O produto não declara o que segue")).toEqual(["política zz_shop_all em zz_shop"]);
+    // What was open to the sessions of the CRM is not any more, and only the operator knows what it was.
+    expect(after("Esta cópia não traz permissões").sort()).toEqual(
+      ["function zz_total()", "sequence zz_tickets", ...ODD.map((n) => `table ${n.replace("\n", " ")}`), "table zz_shop", "view zz_shop_open"].sort(),
+    );
+    expect(run.out).toMatch(/Por exemplo: {2}grant select on \S.* to authenticated;/);
   }, 600_000);
 
   // The function of a module closes its tables. `honorarios` grants nothing by itself: its tables
@@ -158,6 +173,7 @@ describe("the whole restore.sh", () => {
       const run = await kit.update();
       ok(run);
       over(run);
+      expect(run.out).toMatch(/Esta cópia não traz permissões[\s\S]*\n {4}table zz_shop\n/);
     }
     expect([states(), toSessions()]).toEqual(suspended);
 

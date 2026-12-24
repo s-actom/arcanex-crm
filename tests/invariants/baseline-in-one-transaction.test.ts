@@ -196,6 +196,42 @@ commit;`),
   });
 });
 
+describe("a data repair on the table of a module", () => {
+  const apply = (before: string) =>
+    run(`begin;
+      set local arcanex.transacao_unica = 'on';
+      set local client_min_messages = error;
+      ${before}
+      ${readFileSync(path.join(process.cwd(), "supabase/baseline.sql"), "utf8")}
+      select 'SKIPPED ' || coalesce(current_setting('arcanex.saltadas', true), '');
+      rollback;`);
+  const otherType = (table: string, column: string) =>
+    `alter table public.${table} drop column ${column} cascade; alter table public.${table} add column ${column} integer not null default 1;`;
+
+  // Another type fails as data (22P02), and not as a column that is missing.
+  it.each([
+    ["sales.status", "financeiro", "0352 sales (22P02)"],
+    ["honorarios_parcelas.currency", "honorarios", "0770 honorarios_parcelas (42883)"],
+  ])("%s of another type: the file goes in and says what it did not do", (what, module, said) => {
+    const [table, column] = what.split(".") as [string, string];
+    const out = apply(`select public.fn_${module}_provisionar(); ${otherType(table, column)}`);
+    expect(out.match(/SKIPPED (.*)/)?.[1]?.split(",")).toContain(said);
+  }, 300_000);
+
+  // The block that takes tables out of realtime reads no module: a table left there has to be heard of.
+  it("an error in the realtime publication is not taken for a broken module", () => {
+    expect(() =>
+      apply(
+        `do $p$ begin if not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then create publication supabase_realtime; end if; end $p$;
+         do $p$ begin alter publication supabase_realtime add table public.ai_agents; exception when duplicate_object then null; end $p$;
+         create function public.inv_refuse_publication() returns event_trigger language plpgsql as $f$
+           begin if current_query() like '%tablename = ''ai_agents''%' then raise exception 'refused' using errcode = '42501'; end if; end $f$;
+         create event trigger inv_refuse_publication on ddl_command_start when tag in ('ALTER PUBLICATION') execute function public.inv_refuse_publication();`,
+      ),
+    ).toThrow(/refused/);
+  }, 300_000);
+});
+
 describe("an optional module that fails", () => {
   const provision = (body: string) => `create or replace function public.fn_ouvidoria_provisionar() returns void
     language plpgsql security definer set search_path = public as $p$ begin ${body} end $p$;`;

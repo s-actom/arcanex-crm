@@ -178,7 +178,7 @@ if tabela="$(pg_container -i -e PGCONNECT_TIMEOUT=10 postgres:17-alpine psql "$(
     die "Não consegui conferir se o banco em $NEXT_PUBLIC_SUPABASE_URL está vazio (a contagem voltou [$tabela]): nada foi alterado." ;;
   esac
   if [ "$tabela" -gt 0 ]; then
-    die "O banco em $NEXT_PUBLIC_SUPABASE_URL já tem as tabelas do sistema ($tabela em public): nada foi alterado. Este backup só volta num banco vazio — por exemplo, um projeto Supabase novo em que o instalador ainda não rodou. Veja \"Restaurar um backup\" em selfhost-kit/README.md, ou peça ajuda."
+    die "O banco em $NEXT_PUBLIC_SUPABASE_URL já tem as tabelas do sistema ($tabela em public): nada foi alterado. Este backup só volta num banco vazio — por exemplo, um projeto Supabase novo em que o instalador ainda não rodou. Veja \"Restoring a backup\" em selfhost-kit/README.md, ou peça ajuda."
   fi
 else
   motivo_da_conta="$(grep -v '^[[:space:]]*$' "$erro_da_conta" 2>/dev/null | head -n 3 | tr '\n' ' ')"
@@ -587,8 +587,9 @@ listar_o_que_o_produto_nao_declara() {
   politicas="$(grep -oiE 'create policy +("[^"]+"|[a-z0-9_]+)' "$PROJECT_DIR/supabase/baseline.sql" \
     | sed -E 's/^create policy +//I; s/"//g; s/ +$//' | LC_ALL=C sort -u | tr '\n' '|')" || politicas=""
   # Policies the baseline creates in a loop, named after the table (tenant_isolation_%s_all)
-  # or the command, and those it hands to `fn_repor_politica` ('contacto_escondido_' || v_cmd).
+  # or the command ('papel_minimo_omissao_' || v_cmd), and those it hands to `fn_repor_politica`.
   modelos="$({ grep -oE "create policy +[a-z0-9_]*%[sI][a-z0-9_]*" "$PROJECT_DIR/supabase/baseline.sql" | sed -E 's/^create policy +//; s/%[sI]/%/'
+      grep -oE "'[a-z0-9_]+_' *[|][|] *v_cmd" "$PROJECT_DIR/supabase/baseline.sql" | sed -E "s/^'([^']*)'.*/\\1%/"
       grep -oE "fn_repor_politica\([^,()]+, *'[a-z0-9_]+'( *[|][|])?" "$PROJECT_DIR/supabase/baseline.sql" | sed -E "s/^.*'([^']*)'\$/\\1/; s/^.*'([^']*)' *[|][|]\$/\\1%/"
     } | grep -vx '%' | LC_ALL=C sort -u | tr '\n' '|')" || modelos=""
   achados="$(pg_container postgres:17-alpine psql "$(url_do_restore)" -tA -c "/*nao-declarado*/

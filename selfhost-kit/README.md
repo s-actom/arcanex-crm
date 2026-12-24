@@ -205,6 +205,12 @@ tunnel only works with a hosted Supabase project.
 and the database API stay stopped while it runs. After loading the data it re-applies
 `baseline.sql`, checks the database access rules and starts the system only when they match.
 
+**Into another Supabase project.** Point `.env` at the new, empty project before running
+`restore.sh`. Four lines change: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
+`SUPABASE_SERVICE_ROLE_KEY` and `SUPABASE_DB_URL`. If `SUPABASE_DB_ADMIN_URL` or
+`SUPABASE_SERVER_URL` is filled in, it has to lead to the new project as well. Keep every other
+line, above all `AI_CRED_AES_KEY` and `INTERNAL_SECRET`.
+
 **Restore only files you trust.** A backup is SQL that runs with database-owner power.
 `restore.sh` loads it in psql's restricted mode, which refuses psql commands (`\!`, `\i`,
 `\copy`), but the SQL itself still runs. At the end it lists the policies and the anonymous or
@@ -251,9 +257,10 @@ the key, and that name.
 
 **Backups taken before this** carry no permissions. `restore.sh` detects them, closes the
 door with `_fecho-do-restauro-antigo.sql` and, after the baseline, removes anonymous and
-signed-in access from objects in `public` that the product does not declare (it lists them;
-grant again what you need). Always prefer `restore.sh`. If you must load an old backup by
-hand, run these from the project folder, in this order, against an empty database:
+signed-in access from the tables, views, sequences and functions in `public` that the product does
+not declare. The screen names each one: grant again only what it needs. Always prefer
+`restore.sh`. If you must load an old backup by hand, run these from the project folder, in this
+order, against an empty database:
 
 ```bash
 psql "$DB_URL" -v ON_ERROR_STOP=1 -f selfhost-kit/_fecho-do-restauro-antigo.sql   # mandatory, BEFORE the data

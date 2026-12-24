@@ -112,7 +112,7 @@ voltar_ao_codigo() {  # <branch, tag or commit>
 }
 dizer_regras_abertas() {
   [ -n "$REGRAS_ABERTAS" ] || return 0
-  c_ylw "$(t "  Três regras do banco ficam como a {1} precisa: quem atende grava a mensagem com anexo, quem abre os produtos vê o custo, e a resposta de cada pedido fica ao alcance de quem o fez. A próxima atualização fecha as três." "$REGRAS_ABERTAS")"
+  c_ylw "$(t "  Três regras do banco ficam como a {1} precisa: quem atende grava a mensagem com anexo, quem abre os produtos vê o custo, e a resposta guardada de cada pedido fica ao alcance de qualquer pessoa da mesma empresa. A próxima atualização fecha as três." "$REGRAS_ABERTAS")"
 }
 como_ficou() {  # says what was measured, never what should have happened
   local versao; versao="$(versao_dos_pins "$1")"
