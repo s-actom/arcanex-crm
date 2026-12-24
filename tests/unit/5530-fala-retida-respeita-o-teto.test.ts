@@ -5,33 +5,24 @@
  *
  * O teto (#4590, `tetoDeRespostasGate`) limita a N as respostas automáticas de uma
  * conversa numa janela. Ele só vale onde é ARMADO: `RunBeforeSendArgs.tetoDeRespostas`.
- * O `send_message` do turno de resposta arma. A cadeia do aviso de escalação
- * (`avisarLeadDaEscalacao`) não armava — e o #5530 passou a mandar por ela um corpo
- * do MODELO: a promessa de passagem que o `casePromiseGate` reteve.
+ * O `send_message` do turno de resposta arma. O #5530 passou a mandar, com a passagem, a
+ * mensagem que o `casePromiseGate` reteve, e ela saía por uma cadeia que não armava: N+1.
  *
- * O cenário, medido aqui com a cadeia real: a conversa está em N-1; o modelo promete
- * a passagem sem chamar a tool (vetada e retida, a conta fica em N-1); manda outra
- * mensagem (sai — N); chama `request_human_handoff` → a fala retida sai como N+1.
- *
- * ## Por que merece catraca
- *
- * A perda é SILENCIOSA. O braço do teto na fala retida é uma propriedade a mais num
- * objeto que outro teste já fixa por texto literal; um merge que reescreva a chamada
- * de volta para `travas: await travasDoCorpoDoModelo()` compila, passa no
- * typecheck e em todo o resto da suíte — e o cliente recebe a N+1 sem ninguém ver.
+ * Now a message that was held back is sent by calling `send_message` again, so the limit is
+ * the same by construction. What is measured here: refused at N, sent below it, and that the
+ * turn has no other road for it. The text of the handover call itself takes the place of the
+ * notice, one message for one, and the notice is outside the limit (#5938).
  *
  * ## O limite desta prova (declarado)
  *
- * `runAgentTurn` não tem seam de teste (precedente: `case-guardrail.test.ts`,
- * `5525-cr-retencao-e-parada.test.ts`). O COMPORTAMENTO é medido pelas peças reais
- * que o turno encadeia (`runBeforeSend` com o gate real do teto e o `casePromiseGate`
- * real, a retenção real, `avisarLeadDaEscalacao` real); a FIAÇÃO no turno é medida
- * na árvore sintática de `inbound-turn.ts`, que é onde ela mora.
+ * O COMPORTAMENTO é medido pelas peças reais que o turno encadeia (`runBeforeSend` com o
+ * gate real do teto e o `casePromiseGate` real, a retenção real); a FIAÇÃO no turno é medida
+ * no texto de `inbound-turn.ts`. The turn itself, with a database, is in
+ * `tests/invariants/efeitos-do-fim-do-turno.test.ts` ("nothing can leave, for a reason…").
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import ts from "typescript";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as BeforeSend from "@/lib/agent-engine/guardrails/before-send";
@@ -53,15 +44,7 @@ vi.mock("@/lib/agent-engine/guardrails/before-send", async (original) => {
   };
 });
 
-import {
-  avisarLeadDaEscalacao,
-  type TravasDoCorpoDoModelo,
-} from "@/lib/agent-engine/agent/aviso-de-escalacao";
-import {
-  criarAvisoDePassagemPendente,
-  decidirAvisoAntesDaPassagem,
-  reterPromessaDePassagem,
-} from "@/lib/agent-engine/agent/aviso-de-passagem-pendente";
+import { criarRascunhos } from "@/lib/agent-engine/agent/aviso-de-passagem-pendente";
 import { runBeforeSend, type RunBeforeSendArgs } from "@/lib/agent-engine/guardrails/before-send";
 
 const N = 3;
@@ -97,8 +80,8 @@ function conversa(jaNaJanela: number) {
   return { pool, recebidas, total: () => jaNaJanela + recebidas.length, entregar };
 }
 
-/** O `send_message` do turno de resposta: teto ARMADO, casos desligados, tool ainda não chamada. */
-function sendMessage(c: ReturnType<typeof conversa>, body: string) {
+/** O `send_message` do turno de resposta: teto ARMADO, casos desligados. `passou`: a person was called. */
+function sendMessage(c: ReturnType<typeof conversa>, body: string, passou = false) {
   return runBeforeSend({
     pool: c.pool,
     log,
@@ -111,7 +94,7 @@ function sendMessage(c: ReturnType<typeof conversa>, body: string) {
     resposta: true,
     tetoDeRespostas: TETO,
     casesEnabled: false,
-    handoffFeitoNesteTurno: false,
+    handoffFeitoNesteTurno: passou,
     enforceInternalVocabulary: true,
     crmDailyLimit: null,
     now: AGORA,
@@ -119,58 +102,31 @@ function sendMessage(c: ReturnType<typeof conversa>, body: string) {
   } as RunBeforeSendArgs);
 }
 
-/** As travas que o turno entrega à fala retida — com o teto armado, como o conserto faz. */
-const TRAVAS: TravasDoCorpoDoModelo = {
-  enforceInternalVocabulary: true,
-  enforceClinicalClaim: false,
-  enforceCommercialRestriction: false,
-  tetoDeRespostas: TETO,
-};
-
-/** O `execute` de `request_human_handoff`: decide e manda o que sai antes da passagem. */
-async function passagem(c: ReturnType<typeof conversa>, pendente: ReturnType<typeof criarAvisoDePassagemPendente>, jaAnunciou: boolean) {
-  const decisao = decidirAvisoAntesDaPassagem(pendente, jaAnunciou);
-  if (decisao.corpoRetido === null) return null;
-  return avisarLeadDaEscalacao(c.pool, ids, {
-    motivo: "pediu_humano",
-    channel: { send: (input: { body: string }) => c.entregar(input.body) } as never,
-    optedOutThisTurn: false,
-    origem: "resposta",
-    now: AGORA,
-    log,
-    corpo: { texto: decisao.corpoRetido, travas: TRAVAS },
-  });
+/** Each is refused and kept; then a person is called, and they are tried again, in order. */
+async function reterEPassar(c: ReturnType<typeof conversa>, ...corpos: string[]) {
+  const rascunhos = criarRascunhos();
+  for (const [passo, corpo] of corpos.entries()) {
+    const veto = await sendMessage(c, corpo);
+    const codigo = veto.status === "vetoed" ? veto.code : veto.status;
+    expect(codigo).toBe("handoff_promise_without_handoff");
+    expect(rascunhos.guardar(codigo, { corpo, passo, chamada: `c${passo}`, enviar: () => sendMessage(c, corpo, true) })).toBe(true);
+  }
+  const desfechos: string[] = [];
+  for (const rascunho of rascunhos.tirar()) {
+    const d = (await rascunho.enviar()) as Awaited<ReturnType<typeof sendMessage>>;
+    desfechos.push(d.status === "vetoed" ? d.code : d.status);
+  }
+  return desfechos;
 }
 
 beforeEach(() => vi.clearAllMocks());
 
 describe("#5530 — a fala retida conta no teto de respostas da conversa", () => {
-  it("N-1 → promessa retida → envio neutro (N) → passagem: a fala retida NÃO sai como N+1", async () => {
+  it("cabe uma: a segunda fala retida NÃO sai como N+1", async () => {
     const c = conversa(N - 1);
-    const pendente = criarAvisoDePassagemPendente();
-
-    const promessa = await sendMessage(c, PROMESSA);
-    expect(promessa.status === "vetoed" ? promessa.code : promessa.status).toBe("handoff_promise_without_handoff");
-    expect(reterPromessaDePassagem(pendente, promessa.status === "vetoed" ? promessa.code : undefined, PROMESSA)).toBe(true);
-
-    expect((await sendMessage(c, "Anotei o seu pedido aqui.")).status).toBe("sent");
-    expect(c.total()).toBe(N);
-
-    const desfecho = await passagem(c, pendente, false);
-    expect(c.total(), `o cliente recebeu ${c.total()} respostas com teto ${N}`).toBeLessThanOrEqual(N);
-    expect(desfecho).toMatchObject({ avisado: false, porque: "teto_de_respostas" });
-  });
-
-  it("controle: com saldo, a fala retida sai (o teto não cala a promessa que cabe)", async () => {
-    const c = conversa(N - 2);
-    const pendente = criarAvisoDePassagemPendente();
-    const promessa = await sendMessage(c, PROMESSA);
-    reterPromessaDePassagem(pendente, promessa.status === "vetoed" ? promessa.code : undefined, PROMESSA);
-    expect((await sendMessage(c, "Anotei o seu pedido aqui.")).status).toBe("sent");
-
-    expect(await passagem(c, pendente, false)).toEqual({ avisado: true });
-    expect(c.recebidas).toEqual(["Anotei o seu pedido aqui.", PROMESSA]);
-    expect(c.total()).toBe(N);
+    expect(await reterEPassar(c, PROMESSA, "A entrega é à terça-feira. Vou chamar o gerente para te responder.")).toEqual(["sent", "teto_de_respostas"]);
+    expect(c.recebidas).toEqual([PROMESSA]);
+    expect(c.total(), `o cliente recebeu ${c.total()} respostas com teto ${N}`).toBe(N);
   });
 
   it("controle: o mesmo pool e o mesmo teto vetam o send_message na N+1 (a sonda conta de verdade)", async () => {
@@ -183,43 +139,16 @@ describe("#5530 — a fala retida conta no teto de respostas da conversa", () =>
 
 describe("#5530 — a fiação: a fala retida recebe o MESMO teto do send_message", () => {
   const fonte = readFileSync(join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"), "utf8");
-  const arvore = ts.createSourceFile("inbound-turn.ts", fonte, ts.ScriptTarget.Latest, true);
 
-  /** O objeto literal passado como `corpo:` na chamada de `avisarLeadDaEscalacao`. */
-  function corposDoAviso(): ts.ObjectLiteralExpression[] {
-    const achados: ts.ObjectLiteralExpression[] = [];
-    const visitar = (no: ts.Node): void => {
-      if (
-        ts.isCallExpression(no) &&
-        ts.isIdentifier(no.expression) &&
-        no.expression.text === "avisarLeadDaEscalacao"
-      ) {
-        // The body may come in a spread: the same call sends the configured phrase, which has none.
-        const procurar = (p: ts.Node): void => {
-          if (ts.isPropertyAssignment(p) && p.name.getText() === "corpo" && ts.isObjectLiteralExpression(p.initializer)) {
-            achados.push(p.initializer);
-          }
-          ts.forEachChild(p, procurar);
-        };
-        if (no.arguments[2] !== undefined) procurar(no.arguments[2]);
-      }
-      ts.forEachChild(no, visitar);
-    };
-    visitar(arvore);
-    return achados;
-  }
-
-  it("a única chamada com corpo do modelo arma `tetoDeRespostas` nas travas", () => {
-    const corpos = corposDoAviso();
-    expect(corpos).toHaveLength(1);
-    const travas = corpos[0]!.properties.find((p) => p.name?.getText() === "travas");
-    expect(travas, "a chamada perdeu as travas").toBeDefined();
-    expect(travas!.getText()).toMatch(/tetoDeRespostas\s*:/);
+  it("o que foi retido volta pelo próprio send_message: não há outra cadeia para ele", () => {
+    expect(fonte).toMatch(/enviar: \(\) => comRascunho\(enviar\)\(\{ \.\.\.args, ainda_falta_responder: 'nao' \}, chamada\)/);
+    expect(fonte.match(/execute: comRascunho\(async \(\{\s*body: corpoDoModelo,/g) ?? []).toHaveLength(1);
+    expect(fonte.match(/rascunhos\.guardar\(/g) ?? []).toHaveLength(1);
   });
 
   it("send_message, a fala retida e send_template resolvem o teto pela MESMA função", () => {
     expect(fonte.match(/const tetoDoTurnoDeResposta = /g) ?? []).toHaveLength(1);
     // #6127: o `send_template` também passa pelo teto de respostas por conversa.
-    expect(fonte.match(/await tetoDoTurnoDeResposta\(\)/g) ?? []).toHaveLength(3);
+    expect(fonte.match(/await tetoDoTurnoDeResposta\(\)/g) ?? []).toHaveLength(2);
   });
 });

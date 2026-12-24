@@ -18185,5 +18185,10 @@
   "Ver o relatório do funil por período": "View the funnel report for a period",
   "A automação não moveu o negócio: o estado em que ele está não permite esta mudança. Uma venda ganha só sai por uma etapa de perda com motivo, e nunca por uma regra de prazo. Nada mudou.": "The automation did not move the deal: its current state does not allow this change. A won sale only leaves through a lost stage with a reason, and never through a time rule. Nothing changed.",
   "A venda estava ganha e passou a perdida, com o motivo escolhido na automação: saiu da receita.": "The sale was won and is now lost, with the reason chosen in the automation: it left the revenue.",
-  "Abrir funis": "Open pipelines"
+  "Abrir funis": "Open pipelines",
+  "NÃO ENVIADO ao cliente. A IA escreveu: \"{texto}\"": "NOT SENT to the customer. The AI wrote: \"{texto}\"",
+  "uma trava de segurança a barrou": "a safety check blocked it",
+  "dava um prazo em nome da equipe": "it gave a deadline on behalf of the team",
+  "passava do tamanho que o canal aceita": "it was longer than the channel accepts",
+  "foi escrita antes de a IA consultar mais dados": "it was written before the AI looked up more data"
 }

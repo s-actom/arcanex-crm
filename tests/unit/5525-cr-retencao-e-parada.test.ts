@@ -15,9 +15,9 @@
  *   1. o ESTADO e a DECISÃO são provados de verdade, contra o gate de verdade
  *      (`runBeforeSend` com o veto real da frase da issue);
  *   2. a FIAÇÃO no turno é medida ONDE ELA MORA — na árvore de
- *      `inbound-turn.ts` —, com controle negativo: consumo único, dentro do
- *      `execute` da tool, ANTES de `applyRequestHumanHandoff` (que é quem arma o
- *      `force_human` via `stopGate`).
+ *      `inbound-turn.ts` —, com controle negativo: consumo único, na despedida que
+ *      o `execute` da tool chama ANTES de `applyRequestHumanHandoff` (que é quem arma
+ *      o `force_human` via `stopGate`).
  *
  * ## E a outra metade do caminho novo
  *
@@ -35,9 +35,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   CODIGO_DA_PROMESSA_RETIDA,
-  criarAvisoDePassagemPendente,
-  decidirAvisoAntesDaPassagem,
-  reterPromessaDePassagem,
+  consultouDepois,
+  criarRascunhos,
 } from "@/lib/agent-engine/agent/aviso-de-passagem-pendente";
 import { criarParadaAposEnvioFinal } from "@/lib/agent-engine/agent/parada-apos-envio";
 import {
@@ -84,89 +83,97 @@ function argsDoTurno(extras: Partial<RunBeforeSendArgs> = {}): RunBeforeSendArgs
 }
 
 describe("#5525 item 3 — retenção da promessa de passagem", () => {
-  it("(a) promessa vetada → corpo retido → a tool vem → o corpo retido sai ANTES da passagem", async () => {
-    const pendente = criarAvisoDePassagemPendente();
+  const rascunho = (corpo: string, passo: number) => ({ corpo, passo, chamada: `c${passo}`, enviar: async () => corpo });
+  const corpos = (rs: readonly { corpo: string }[]) => rs.map((r) => r.corpo);
+  const RESPOSTA = "O plano anual custa 100 euros. Vou chamar o gerente.";
+
+  it("(a) promessa vetada → mensagem retida → a tool vem → ela sai inteira, uma vez", async () => {
+    const rascunhos = criarRascunhos();
     const veto = await runBeforeSend(argsDoTurno());
     expect(veto.status).toBe("vetoed");
     expect(veto.status === "vetoed" ? veto.code : null).toBe(CODIGO_DA_PROMESSA_RETIDA);
 
-    // 1. o turno retém a fala barrada (é o que `inbound-turn.ts:6343` faz)
-    expect(reterPromessaDePassagem(pendente, veto.status === "vetoed" ? veto.code : undefined, FRASE_DA_ISSUE)).toBe(true);
-    expect(pendente.corpo).toBe(FRASE_DA_ISSUE);
-
-    // 2. a tool vem: a decisão devolve exatamente o corpo guardado, para a cadeia
-    //    do aviso (`avisarLeadDaEscalacao({ corpo })`) levar antes do `force_human`
-    const decisao = decidirAvisoAntesDaPassagem(pendente, false);
-    expect(decisao.corpoRetido).toBe(FRASE_DA_ISSUE);
-    // e o piso genérico NÃO compete com ele: a fala já diz que vem uma pessoa
-    expect(decisao.anuncia).toBe(true);
-    // 3. consumido uma vez: a segunda passagem do turno não repete a fala
-    expect(decidirAvisoAntesDaPassagem(pendente, true)).toEqual({ corpoRetido: null, piso: false });
+    expect(rascunhos.guardar(CODIGO_DA_PROMESSA_RETIDA, rascunho(FRASE_DA_ISSUE, 1))).toBe(true);
+    // The person was called: the same message is true now, and passes.
+    expect((await runBeforeSend(argsDoTurno({ handoffFeitoNesteTurno: true }))).status).toBe("sent");
+    expect(corpos(rascunhos.tirar())).toEqual([FRASE_DA_ISSUE]);
+    expect(rascunhos.tirar()).toEqual([]);
   });
 
   it("(b) sem a tool, nada sai — e a retenção não tem despejo próprio", async () => {
-    const pendente = criarAvisoDePassagemPendente();
-    expect(reterPromessaDePassagem(pendente, CODIGO_DA_PROMESSA_RETIDA, FRASE_DA_ISSUE)).toBe(true);
-
-    // Nada consome: o corpo segue guardado e o turno acaba com ele — não existe
+    // Nada consome: a mensagem segue guardada e o turno acaba com ela — não existe
     // `flush`, timer nem callback de envio neste módulo (a superfície é fechada).
-    const superficie = Object.keys(
-      await import("@/lib/agent-engine/agent/aviso-de-passagem-pendente"),
-    ).sort();
-    expect(superficie).toEqual(
-      [
-        "CODIGO_DA_PROMESSA_RETIDA",
-        "criarAvisoDePassagemPendente",
-        "decidirAvisoAntesDaPassagem",
-        "reterPromessaDePassagem",
-      ].sort(),
-    );
-    expect(pendente.corpo).toBe(FRASE_DA_ISSUE);
+    const superficie = Object.keys(await import("@/lib/agent-engine/agent/aviso-de-passagem-pendente")).sort();
+    expect(superficie).toEqual(["CODIGO_DA_PROMESSA_RETIDA", "consultouDepois", "criarRascunhos"].sort());
   });
 
-  // Dropping a held message for ending in a question cost the customer the answer written beside it.
-  it("what is held is kept whole, and a new text takes its place only when it already contains it", () => {
-    const resposta = "O plano anual custa 100 euros.";
-    const pendente = criarAvisoDePassagemPendente();
-    reterPromessaDePassagem(pendente, "falta_declarar", resposta);
-    expect(reterPromessaDePassagem(pendente, CODIGO_DA_PROMESSA_RETIDA, "Vou chamar o gerente. Quer mais alguma coisa?")).toBe(true);
-    expect(pendente.corpo).toContain(resposta);
-    const completo = `${resposta} Vou chamar o gerente. Quer mais alguma coisa?`;
-    expect(reterPromessaDePassagem(pendente, "case_promise_without_case", completo)).toBe(true);
-    expect(pendente.corpo).toBe(completo);
-    // The question stays behind when it leaves, and it says by itself that a person comes.
-    expect(decidirAvisoAntesDaPassagem(pendente, false)).toEqual({
-      corpoRetido: `${resposta} Vou chamar o gerente.`,
-      anuncia: true,
-      piso: true,
-    });
+  it("two of them leave in order; the same one written again counts once", () => {
+    const rascunhos = criarRascunhos();
+    for (const [i, corpo] of [RESPOSTA, "A entrega é à terça-feira. Vou chamar o gerente.", RESPOSTA].entries())
+      rascunhos.guardar("case_promise_without_case", rascunho(corpo, i));
+    expect(corpos(rascunhos.tirar())).toEqual(["A entrega é à terça-feira. Vou chamar o gerente.", RESPOSTA]);
   });
 
-  it("veto de OUTRA família não retém nem apaga o que já estava retido", async () => {
-    const pendente = criarAvisoDePassagemPendente();
-    expect(reterPromessaDePassagem(pendente, "followup_promise_without_followup", "x")).toBe(false);
-    expect(pendente.corpo).toBeNull();
+  it("the text of the call takes the place of what came before it, and not of what stands beside it", () => {
+    const rascunhos = criarRascunhos();
+    rascunhos.guardar(CODIGO_DA_PROMESSA_RETIDA, rascunho(RESPOSTA, 1));
+    rascunhos.guardar(CODIGO_DA_PROMESSA_RETIDA, rascunho(FRASE_DA_ISSUE, 2));
+    expect(corpos(rascunhos.tirar({ corpo: "São 100 euros. Alguém da equipe vai continuar.", passo: 2 }))).toEqual([FRASE_DA_ISSUE]);
+    // If that text does not leave, it takes the place of nothing.
+    expect(corpos(rascunhos.tirar())).toEqual([RESPOSTA]);
 
-    reterPromessaDePassagem(pendente, CODIGO_DA_PROMESSA_RETIDA, FRASE_DA_ISSUE);
-    expect(reterPromessaDePassagem(pendente, "spinning", "repetido")).toBe(false);
-    expect(pendente.corpo).toBe(FRASE_DA_ISSUE);
+    rascunhos.guardar(CODIGO_DA_PROMESSA_RETIDA, rascunho(FRASE_DA_ISSUE, 2));
+    expect(rascunhos.tirar({ corpo: FRASE_DA_ISSUE, passo: 2 }), "the same words, twice").toEqual([]);
   });
 
-  it("corpo vazio não vira retenção (o piso continua sendo o certo)", () => {
-    const pendente = criarAvisoDePassagemPendente();
-    expect(reterPromessaDePassagem(pendente, CODIGO_DA_PROMESSA_RETIDA, "   ")).toBe(false);
-    expect(decidirAvisoAntesDaPassagem(pendente, false)).toEqual({ corpoRetido: null, piso: true });
+  it("a message that left takes the place of the earlier ones, unless it only asks to wait", () => {
+    for (const [saiu, fica] of [
+      ["Corrigindo: são 100 euros. Vou verificar o prazo.", []],
+      ["Um momento, por favor.", [RESPOSTA]],
+    ] as const) {
+      const rascunhos = criarRascunhos();
+      rascunhos.guardar(CODIGO_DA_PROMESSA_RETIDA, rascunho(RESPOSTA, 1));
+      rascunhos.saiu(saiu, 2);
+      expect(corpos(rascunhos.tirar())).toEqual(fica);
+    }
+    const mesmoPasso = criarRascunhos();
+    mesmoPasso.guardar(CODIGO_DA_PROMESSA_RETIDA, rascunho(RESPOSTA, 1));
+    mesmoPasso.saiu("A entrega é à terça-feira.", 1);
+    expect(corpos(mesmoPasso.tirar()), "written together: neither corrects the other").toEqual([RESPOSTA]);
   });
 
-  it("sem promessa retida, o comportamento de antes do #5525 continua: piso só quando o modelo calou", () => {
-    expect(decidirAvisoAntesDaPassagem(criarAvisoDePassagemPendente(), false)).toEqual({
-      corpoRetido: null,
-      piso: true,
-    });
-    expect(decidirAvisoAntesDaPassagem(criarAvisoDePassagemPendente(), true)).toEqual({
-      corpoRetido: null,
-      piso: false,
-    });
+  it("kept only for its declaration, it gives way to the next attempt", () => {
+    const rascunhos = criarRascunhos();
+    rascunhos.guardar("falta_declarar", rascunho(RESPOSTA, 1));
+    rascunhos.tentou(1);
+    expect(rascunhos.ha()).toBe(true);
+    rascunhos.tentou(2);
+    expect(rascunhos.ha()).toBe(false);
+
+    rascunhos.guardar("falta_declarar", rascunho(RESPOSTA, 3));
+    rascunhos.guardar(CODIGO_DA_PROMESSA_RETIDA, rascunho(FRASE_DA_ISSUE, 3));
+    expect(rascunhos.tirarPorDeclarar()?.corpo).toBe(RESPOSTA);
+    expect(rascunhos.tirarPorDeclarar()).toBeNull();
+    expect(corpos(rascunhos.tirar())).toEqual([FRASE_DA_ISSUE]);
+  });
+
+  it("whether something was looked up after it is read from the calls", () => {
+    const chamou = (...ids: string[]) => ({ role: "assistant" as const, content: ids.map((toolCallId) => ({ type: "tool-call" as const, toolCallId, toolName: "x", input: {} })) });
+    const disse = { role: "assistant" as const, content: [{ type: "text" as const, text: "ok" }] };
+    expect(consultouDepois([chamou("c0"), chamou("c1", "c2"), disse], "c1")).toBe(false);
+    expect(consultouDepois([chamou("c1"), chamou("c2"), disse], "c1")).toBe(true);
+    expect(consultouDepois([chamou("c2")], "c1")).toBe(false);
+  });
+
+  it("veto de OUTRA família não retém nem apaga o que já estava retido, e corpo vazio não vira retenção", () => {
+    const rascunhos = criarRascunhos();
+    expect(rascunhos.guardar("followup_promise_without_followup", rascunho("x", 1))).toBe(false);
+    expect(rascunhos.guardar(CODIGO_DA_PROMESSA_RETIDA, rascunho("   ", 1))).toBe(false);
+    expect(rascunhos.ha()).toBe(false);
+    rascunhos.guardar(CODIGO_DA_PROMESSA_RETIDA, rascunho(FRASE_DA_ISSUE, 1));
+    for (const outra of ["concessao_sem_lastro", "teto_de_respostas", "messaging_window", "duplicate_suppressed"])
+      expect(rascunhos.guardar(outra, rascunho("Seu desconto está garantido.", 2))).toBe(false);
+    expect(corpos(rascunhos.tirar())).toEqual([FRASE_DA_ISSUE]);
   });
 });
 
@@ -189,36 +196,23 @@ function posicoes(arvore: ts.SourceFile, texto: string): number[] {
 }
 
 describe("#5525 item 3 — a fiação no turno", () => {
-  it("reads the held text in one place, used by the tool BEFORE applyRequestHumanHandoff and by the closing of the turn", () => {
+  it("one goodbye reads what was held back, whoever calls the person, and BEFORE applyRequestHumanHandoff", () => {
     const arvore = fonte(INBOUND);
     const texto = readFileSync(join(RAIZ, INBOUND), "utf8");
+    // Consumo ÚNICO: um segundo ponto de leitura seria um segundo caminho de envio para o mesmo texto.
+    expect(posicoes(arvore, "rascunhos.tirar")).toHaveLength(1);
 
-    const consumos = posicoes(arvore, "decidirAvisoAntesDaPassagem");
-    // Consumo ÚNICO: um segundo ponto de leitura seria um segundo caminho de
-    // envio para o mesmo texto — exatamente o que faria a promessa sair sozinha.
-    expect(consumos).toHaveLength(1);
-
-    const inicioDaTool = texto.indexOf("AGENT_TOOL_DEFS.request_human_handoff");
-    const handoff = texto.indexOf("applyRequestHumanHandoff(");
+    const inicioDaTool = texto.indexOf("AGENT_TOOL_DEFS.request_human_handoff,");
+    const handoff = texto.indexOf("applyRequestHumanHandoff(", inicioDaTool);
     expect(inicioDaTool).toBeGreaterThan(0);
-    expect(handoff).toBeGreaterThan(0);
-    // Controle negativo da medida: os dois marcadores existem e estão em ordem.
     expect(handoff).toBeGreaterThan(inicioDaTool);
-
-    // ANTES da passagem: `applyRequestHumanHandoff` é quem grava `force_human`,
-    // e o `stopGate` cala todo envio depois disso.
-    const usos = posicoes(arvore, "avisarComORetido");
-    expect(usos).toHaveLength(2);
+    // `applyRequestHumanHandoff` é quem grava `force_human`, e o `stopGate` cala todo envio depois disso.
+    const usos = posicoes(arvore, "despedir");
     expect(usos.filter((u) => u > inicioDaTool && u < handoff)).toHaveLength(1);
-    // The other one is the closing: whoever it calls brings the answer that was held back.
-    expect(posicoes(arvore, "resposta.avisarComORetido")).toHaveLength(1);
-  });
-
-  it("retém pelo módulo (não por `if` solto) — a regra tem um lugar só", () => {
-    const arvore = fonte(INBOUND);
-    expect(posicoes(arvore, "reterPromessaDePassagem")).toHaveLength(1);
-    // Every message that did not leave for want of a person, or of its declaration, goes through it.
-    expect(posicoes(arvore, "reterDaPassagem")).toHaveLength(2);
+    // The others: prices that belong to the team, and the door for the closing and the escorts.
+    expect(usos).toHaveLength(3);
+    expect(posicoes(arvore, "input.tracoDoTurno?.resposta?.despedir")).toHaveLength(1);
+    expect(posicoes(arvore, "resposta.despedir")).toHaveLength(1);
   });
 });
 

@@ -97,6 +97,11 @@ export const TEXTOS_DO_MOTOR_GRAVADO = {
   "Objeções: {texto}": { es: "Objeciones: {texto}" },
   "Dados coletados: {texto}": { es: "Datos recogidos: {texto}" },
   "Por que a IA passou: {texto}": { es: "Por qué la IA pasó la conversación: {texto}" },
+  'NÃO ENVIADO ao cliente. A IA escreveu: "{texto}"': { es: 'NO ENVIADO al cliente. La IA escribió: "{texto}"' },
+  "uma trava de segurança a barrou": { es: "lo bloqueó un control de seguridad" },
+  "dava um prazo em nome da equipe": { es: "daba un plazo en nombre del equipo" },
+  "passava do tamanho que o canal aceita": { es: "superaba el tamaño que acepta el canal" },
+  "foi escrita antes de a IA consultar mais dados": { es: "se escribió antes de que la IA consultara más datos" },
   'Quem passou escreveu: "{texto}"': { es: 'Quien la pasó escribió: "{texto}"' },
   "O que o cliente quer (segundo a IA — confira): {texto}": {
     es: "Lo que el cliente quiere (según la IA, compruébalo): {texto}",

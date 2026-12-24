@@ -58,11 +58,10 @@ describe("the notice of a handover and send_message have the same guards", () =>
     expect(keys(own).filter((k) => !aboutTheSend.includes(k) || k === "gates")).toEqual([]);
   });
 
-  it("the notice takes them from there too, and changes only the reply limit", () => {
-    const guardsOfTheNotice = objects(named(turn, "avisar")).flatMap((o) => o.properties)
-      .find((p) => p.name?.getText() === "travas") as ts.PropertyAssignment;
-    expect(guardsOfTheNotice.getText()).toContain("...(await travasDoCorpoDoModelo(texto))");
-    expect(keys(guardsOfTheNotice.initializer as ts.ObjectLiteralExpression)).toEqual(["tetoDeRespostas"]);
+  it("the notice takes them from there too, and changes none", () => {
+    const guardsOfTheNotice = objects(named(turn, "despedir")).flatMap((o) => o.properties)
+      .filter((p) => p.name?.getText() === "travas") as ts.PropertyAssignment[];
+    expect(guardsOfTheNotice.map((p) => p.initializer.getText())).toEqual(["await travasDoCorpoDoModelo(texto)"]);
     // Spread after what the notice says of its own text, so nothing there switches one off.
     const call = notice.getFullText();
     expect(call.indexOf("? opts.corpo.travas")).toBeGreaterThan(call.indexOf("enforceCommercialRestriction: false,"));
@@ -71,9 +70,8 @@ describe("the notice of a handover and send_message have the same guards", () =>
   it("what is checked before the chain is checked for both", () => {
     const text = turn.getFullText();
     expect(text).toContain("recusaDoCorpoDoModelo(body)");
-    expect(text).toContain("recusaDoCorpoDoModelo(escrito)");
-    // What was held back goes with it, and never went through them when it only lacked its declaration.
-    expect(text).toContain("recusaDoCorpoDoModelo(corpoRetido)");
+    // What was held back goes by `send_message` again.
+    expect(text).toContain("recusaDoCorpoDoModelo(texto)");
     for (const check of ["semConteudoVisivel(body)", "claimsCurrentInboundIsEmpty(body", "contemAssuntoComercialNaSaida(body)"])
       expect(named(turn, "recusaDoCorpoDoModelo").getText()).toContain(check);
   });

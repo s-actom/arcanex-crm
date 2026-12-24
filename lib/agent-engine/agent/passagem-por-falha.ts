@@ -12,7 +12,7 @@ import type pg from 'pg';
 import { traduzir } from '@/lib/i18n/dicionario';
 import { preencher } from '@/lib/i18n/idioma-do-aviso';
 import type { Idioma } from '@/lib/i18n/idiomas';
-import { montarBriefingDaPassagem } from '@/lib/escalacao/briefing-da-passagem';
+import { montarBriefingDaPassagem, type NaoEnviado } from '@/lib/escalacao/briefing-da-passagem';
 import {
   FRASE_DO_MOTIVO,
   registrarPassagem,
@@ -94,6 +94,8 @@ export interface OpcoesDaPassagem {
   titulo?: string;
   /** Why the turn ended without an answer, in the organization's language: a line of the notice. */
   detalhe?: string;
+  /** What the AI wrote and the customer did not read. Only the person who opens the conversation sees it. */
+  naoEnviado?: () => readonly NaoEnviado[];
 }
 
 /** `adiada`: another turn, or whoever is closing this conversation right now, has it. */
@@ -206,7 +208,7 @@ async function passarReservada(
           ? await opts.avisarNoTurno()
           : await avisarSemTurno(alvo, log);
 
-    const base = montarBriefingDaPassagem({ checkpoint: null, motivo: { codigo: motivoCodigo }, idioma });
+    const base = montarBriefingDaPassagem({ checkpoint: null, motivo: { codigo: motivoCodigo }, naoEnviado: opts.naoEnviado?.() ?? [], idioma });
     const linhas = [base.body, ...detalhes, desligado].filter(Boolean);
     const passagem = {
       origem: 'runtime_nativo' as const,
