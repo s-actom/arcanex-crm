@@ -37,4 +37,16 @@ describe("todo tipo de referência tem regra", () => {
     const com = new Set(sql("select tipo from private.fn_tipos_de_referencia();").split("\n").map((l) => l.trim()));
     expect([...escritos].filter(([tipo]) => !com.has(tipo))).toEqual([]);
   });
+
+  // Moving a kind here opens it to every restricted seller, so the list is exact.
+  it("os tipos que nunca apontam para um cliente são estes", () => {
+    expect(sql("select string_agg(tipo, ' ' order by tipo) from private.fn_tipos_de_referencia() where alvo is null;").trim()).toBe(
+      [
+        "ai_agent", "ai_budget", "ai_knowledge_source", "ai_provider_credential", "cache_hit_ratio",
+        "catalog_feed_price", "catalog_feed_source", "channel_session", "external", "followup_flow",
+        "hotelaria_propriedade", "incident", "janela_de_envio_fechada", "loja_integrada_webhook", "number_health",
+        "numero_mudo", "nuvemshop_integration", "nuvemshop_webhook", "organization", "plano", "user", "yampi_webhook",
+      ].join(" "),
+    );
+  });
 });
