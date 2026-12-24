@@ -11,28 +11,24 @@
  * (`request_human_handoff` grava `force_human`, e o `stopGate` cala todo envio). Então o corpo vetado fica AQUI e sai
  * na hora da passagem, pela cadeia do aviso de escalação, antes do `force_human`.
  *
- * ## As duas metades que este arquivo torna testáveis
+ * ## The rule: what the model wrote is never thrown away
  *
- * O `execute` de `request_human_handoff` mora dentro de `runAgentTurn` — a função
- * monolítica sem seam de teste (o mesmo motivo que `parada-apos-envio.ts` saiu de
- * lá). A retenção em si é pequena e exata, então ela mora aqui:
+ * The held text usually carries the answer too ("O plano custa 100 euros. Vou chamar alguém da equipe").
+ * So it is kept whatever its declaration and however it ends, a text only takes its place when it
+ * already contains it, and when a person is called it leaves once, without what nobody could keep
+ * once the AI is gone (`texto-retido.ts`), followed by the notice.
  *
- *   1. `reterPromessaDePassagem` — só o veto DA PASSAGEM guarda corpo; veto de
- *      outra família não toca no que já estava retido;
- *   2. `decidirAvisoAntesDaPassagem` — a decisão de o que sai antes da passagem
- *      (texto retido × piso determinístico × nada), de consumo ÚNICO.
+ *   1. `reterPromessaDePassagem`: only a veto that asks for a person, or a missing declaration, holds
+ *      a text. One held for its content (a price without a source) stays out for good;
+ *   2. `decidirAvisoAntesDaPassagem`: what leaves before the handover. Read ONCE.
  *
- * ## O que NÃO existe aqui, de propósito
- *
- * Não há `flush`, timer, callback de envio nem gancho de fim de turno. A única
- * leitura do corpo retido é a decisão acima, chamada DENTRO do `execute` da tool
- * — se o modelo nunca chamar a tool, o corpo morre com o closure do turno e o
- * cliente não ouve promessa que ninguém cumpriu. Um "despejo" automático aqui
- * seria um segundo caminho de envio para o mesmo texto, e é exatamente o que
- * faria a promessa sair sozinha outra vez.
+ * There is no flush, timer or send of its own here: it leaves when a person is called, by the model
+ * or by the closing of the turn. If the AI goes on with the conversation instead, its next message is
+ * the answer, and this dies with the turn.
  */
 
-import type { AindaFaltaResponder } from './turno-mudo';
+import { FALTA_DECLARAR } from './turno-mudo';
+import { juntar, oQueSai } from './texto-retido';
 
 /** O `code` do veto do `casePromiseGate` que produz a retenção (#5525). */
 export const CODIGO_DA_PROMESSA_RETIDA = 'handoff_promise_without_handoff';
@@ -44,54 +40,46 @@ export function criarAvisoDePassagemPendente(): AvisoDePassagemPendente {
   return { corpo: null };
 }
 
+const RETEM = new Set<string>([CODIGO_DA_PROMESSA_RETIDA, 'case_promise_without_case', FALTA_DECLARAR.code]);
+
 /**
- * Retém o corpo vetado quando o veto é o da passagem.
+ * Keeps a message that did not leave because it promises a person, or does not say what it is.
  *
- * Devolve `true` quando reteve — o chamador usa isso para registrar no log do
- * turno. Veto de outra família (`followup_promise_without_followup`, `spinning`…)
- * devolve `false` e NÃO apaga o que já estava retido: um veto posterior qualquer
- * não pode custar a fala que o modelo já tinha escrito.
- *
- * A question to the customer is not kept: after the handover the AI is no longer there to read
- * the answer. It is one when the model says so (`declarado`) or, unless it said that a person
- * comes, when the text ends in a question mark.
+ * `true` when it did: the caller logs it. A veto of another family (`followup_promise_without_followup`,
+ * `spinning`…) gives `false` and leaves what was held as it was.
  */
 export function reterPromessaDePassagem(
   pendente: AvisoDePassagemPendente,
   codigo: string | undefined,
   corpo: string,
-  declarado?: AindaFaltaResponder,
+  nomes?: readonly string[],
 ): boolean {
-  if (codigo !== CODIGO_DA_PROMESSA_RETIDA) return false;
+  if (codigo === undefined || !RETEM.has(codigo)) return false;
   if (corpo.trim() === '') return false;
-  if (declarado === 'pergunto_ao_cliente') return false;
-  if (declarado !== 'uma_pessoa' && /[?？][^\p{L}\p{N}]*$/u.test(corpo)) return false;
-  pendente.corpo = corpo;
+  pendente.corpo = pendente.corpo === null ? corpo : juntar(pendente.corpo, corpo, nomes);
   return true;
 }
 
 /** O que pode sair antes de a passagem gravar `force_human`. */
 export type AvisoAntesDaPassagem = {
-  /** A fala do modelo que o gate barrou neste turno — sai PRIMEIRO, se existir. */
+  /** What is left of the held text. It leaves FIRST. */
   corpoRetido: string | null;
-  /** O piso determinístico (frase do sistema) só entra quando o modelo não falou. */
+  /** It already says that a person comes: no other notice follows it. */
+  anuncia?: true;
+  /** The customer has not read yet that a person comes. */
   piso: boolean;
 };
 
 /**
- * Decide o aviso que antecede a passagem, consumindo o corpo retido (uma vez só:
- * uma segunda passagem no mesmo turno não repete a fala do modelo).
- *
- * A ordem é a do comportamento medido: o texto do modelo vence o piso genérico
- * mesmo quando ele já falou no turno — ele é a fala que o modelo escreveu PARA
- * esta passagem e que o gate barrou. Sem texto retido, o piso só entra quando o
- * modelo não disse nada (`jaFalouNoTurno === false`), como era antes do #5525.
+ * Decides what leaves before the handover, and consumes the held text: a second handover in the same
+ * turn does not repeat it.
  */
 export function decidirAvisoAntesDaPassagem(
   pendente: AvisoDePassagemPendente,
-  jaFalouNoTurno: boolean,
+  jaAnunciou: boolean,
+  opcoes: { lidos?: readonly string[]; nomes?: readonly string[] | undefined } = {},
 ): AvisoAntesDaPassagem {
-  const corpoRetido = pendente.corpo;
+  const { texto, anuncia } = oQueSai(pendente.corpo ?? '', { ...opcoes, jaAnunciou });
   pendente.corpo = null;
-  return { corpoRetido, piso: !jaFalouNoTurno };
+  return { corpoRetido: texto === '' ? null : texto, ...(anuncia ? { anuncia } : {}), piso: !jaAnunciou };
 }

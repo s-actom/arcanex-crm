@@ -99,7 +99,9 @@ describe("#5525 — as travas moram num ponto só do turno", () => {
     expect(fonte.match(/await travasDoCorpoDoModelo\((body|texto)\)/g) ?? []).toHaveLength(2);
     // #5530: as travas da fala retida somam o teto de respostas — ver
     // `5530-fala-retida-respeita-o-teto.test.ts`.
-    expect(fonte).toMatch(/corpo: \{\s*texto,\s*travas: \{\s*\.\.\.\(await travasDoCorpoDoModelo\(texto\)\)/);
-    expect(fonte).toMatch(/await avisar\(corpoRetido, await tetoDoTurnoDeResposta\(\)\)/);
+    expect(fonte).toMatch(/corpo: \{\s*texto,\s*comFrase,\s*travas: \{\s*\.\.\.\(await travasDoCorpoDoModelo\(texto\)\)/);
+    // The held text counts in the limit however it leaves: alone, with the model's notice or with ours.
+    expect(fonte).toMatch(/const teto = await tetoDoTurnoDeResposta\(\);/);
+    expect(fonte.match(/avisar\(motivo, (?:corpoRetido|juntar\([^)]*\)), \{ teto/g) ?? []).toHaveLength(2);
   });
 });

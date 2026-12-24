@@ -258,9 +258,14 @@ export function guardServiceTools(tools: ToolSet | undefined): ToolSet | undefin
         {
           ...definition,
           execute: (...args: Parameters<typeof execute>) => {
-            const guarda = guardaAnterior.then(() => guardServiceEffect());
-            guardaAnterior = guarda.catch(() => undefined);
-            return guarda.then(() => execute(...args));
+            const entrar = () => {
+              const guarda = guardaAnterior.then(() => guardServiceEffect());
+              guardaAnterior = guarda.catch(() => undefined);
+              return guarda.then(() => execute(...args));
+            };
+            // The handover goes last in its step: nothing leaves after it, and a message written beside
+            // it may carry the answer. The calls of a step all start in the same tick.
+            return name === "request_human_handoff" ? new Promise((r) => setImmediate(r)).then(entrar) : entrar();
           },
         },
       ];

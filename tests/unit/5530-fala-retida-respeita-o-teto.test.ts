@@ -128,8 +128,8 @@ const TRAVAS: TravasDoCorpoDoModelo = {
 };
 
 /** O `execute` de `request_human_handoff`: decide e manda o que sai antes da passagem. */
-async function passagem(c: ReturnType<typeof conversa>, pendente: ReturnType<typeof criarAvisoDePassagemPendente>, jaFalou: boolean) {
-  const decisao = decidirAvisoAntesDaPassagem(pendente, jaFalou);
+async function passagem(c: ReturnType<typeof conversa>, pendente: ReturnType<typeof criarAvisoDePassagemPendente>, jaAnunciou: boolean) {
+  const decisao = decidirAvisoAntesDaPassagem(pendente, jaAnunciou);
   if (decisao.corpoRetido === null) return null;
   return avisarLeadDaEscalacao(c.pool, ids, {
     motivo: "pediu_humano",
@@ -156,7 +156,7 @@ describe("#5530 — a fala retida conta no teto de respostas da conversa", () =>
     expect((await sendMessage(c, "Anotei o seu pedido aqui.")).status).toBe("sent");
     expect(c.total()).toBe(N);
 
-    const desfecho = await passagem(c, pendente, true);
+    const desfecho = await passagem(c, pendente, false);
     expect(c.total(), `o cliente recebeu ${c.total()} respostas com teto ${N}`).toBeLessThanOrEqual(N);
     expect(desfecho).toMatchObject({ avisado: false, porque: "teto_de_respostas" });
   });
@@ -168,7 +168,7 @@ describe("#5530 — a fala retida conta no teto de respostas da conversa", () =>
     reterPromessaDePassagem(pendente, promessa.status === "vetoed" ? promessa.code : undefined, PROMESSA);
     expect((await sendMessage(c, "Anotei o seu pedido aqui.")).status).toBe("sent");
 
-    expect(await passagem(c, pendente, true)).toEqual({ avisado: true });
+    expect(await passagem(c, pendente, false)).toEqual({ avisado: true });
     expect(c.recebidas).toEqual(["Anotei o seu pedido aqui.", PROMESSA]);
     expect(c.total()).toBe(N);
   });

@@ -321,14 +321,22 @@ const ehOferta = (f: string): boolean =>
   !/\b(?:ja|vou|vamos|vai|vao|ira|irao|\w+ei)\b/.test(f) &&
   !/\b(?:te|lhe)\s+(?:liga|retorna|responde|contata|contacta|procura|chama|atende|da|dara)m?\b|\bretornam?\b|\bentram?\s+em\s+contato/.test(f);
 
+/** Somebody already has it: "já mandamos para o gerente", "estamos com o responsável a tratar disso". */
+const jaTratada = (f: string, target: string): boolean =>
+  !f.endsWith("?") &&
+  new RegExp(`\\b${target}\\b`).test(f) &&
+  /\b(?:ja|(?:estou|estamos)\s+com|em\s+conta[c]?to\s+com|nas\s+maos\s+d\w+)\b/.test(f);
+export const pessoaDadaComoTratada = (frase: string, extraHumanNames?: readonly string[]): boolean =>
+  jaTratada(normalize(frase).trim(), alvoDoTenant(extraHumanNames) ?? TARGET);
+
 /** The text to read for a promise: without the offers that end it, or whole. */
-function semAsOfertas(text: string): string {
+function semAsOfertas(text: string, target: string): string {
   const frases = text.split(FRASES).map((f) => f.replace(/[^\w?]+$/, "").trim()).filter((f) => /\w/.test(f));
   const primeira = frases.findIndex(ehOferta);
   if (primeira < 0 || !frases.slice(primeira).every(ehOferta)) return text;
   const antes = frases.slice(0, primeira);
   const comprometeSe = antes.some((f) =>
-    COMPROMISSO.test(f.replace(/\bnao\s+(?:(?:o|a|os|as|lhe|te|me|se)\s+)?\w+/g, " ")),
+    jaTratada(f, target) || COMPROMISSO.test(f.replace(/\bnao\s+(?:(?:o|a|os|as|lhe|te|me|se)\s+)?\w+/g, " ")),
   );
   return comprometeSe ? text : antes.join(" ");
 }
@@ -379,8 +387,8 @@ function avaliaFamilias(
   compilados: readonly RegExp[],
 ): boolean {
   if (body.trim() === "") return false;
-  const text = semAsOfertas(normalize(body));
   const target = alvoDoTenant(extraHumanNames);
+  const text = semAsOfertas(normalize(body), target ?? TARGET);
   return (target === null ? compilados : familia(target)).some((re) => re.test(text));
 }
 

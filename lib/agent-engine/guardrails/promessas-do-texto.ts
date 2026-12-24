@@ -191,7 +191,7 @@ const PASSO_A_ALGUEM: readonly RegExp[] = [
   // asked is a report, and its answer comes next.
   String.raw`\b(?:ekib|ekip|arkadas|yetkili|uzman|temsilci|danisman|sorumlu|meslektas|calisan|departman|yonetici|mudur|patron|sahib|sef|muhasebe|depo|magaza|birinden|birine)\w*(?: [^\s.!?]+){0,5}? (?:(?:ilet|aktar|yonlendir|sor|danis|bildir|haber ver|bagl|gonder|konus|gorus|yardim ist|ist|rica)\w*(?:iyor|uyor|acag|eceg|ayim|eyim|elim|alim)\w*|(?:ilet|aktar|yonlendir|bildir|haber ver|gonder|bagl)\w*(?:ildi|tim|dim|dum|tum|tik|dik))\b`,
   // Chinese: we, or "already", and the people after the verb.
-  '(?:我|我们|这边|这就|马上|现在|已经|已)(?:(?!可以|能)[^。！？，,您你]){0,6}(?:帮您|为您|给您|把您[^。！？，,]{0,8}|将您[^。！？，,]{0,8})?(?:转接|转交|转达|转给|转到|转|请示|请|让|叫|找|(?:联系|咨询|询问|问)(?![过了到])|转告|通知|告知|汇报|安排|反馈给?|交给|向)[^。！？，,]{0,6}(?:同事|工作人员|人工|客服|专员|专家|团队|负责人|专人|他|她|人帮|人来|人联系|顾问|经理|店长|老板|主管|部门?|仓库|店员|技术人员)',
+  '(?:我|我们|这边|这就|马上|现在|已经|已)(?:(?!可以|(?<!尽可)能)[^。！？，,您你]){0,6}(?:帮您|为您|给您|把您[^。！？，,]{0,8}|将您[^。！？，,]{0,8})?(?:转接|转交|转达|转给|转到|转|请示|请|让|叫|找|(?:联系|咨询|询问|问)(?![过了到])|转告|通知|告知|汇报|安排|反馈给?|交给|向)[^。！？，,]{0,6}(?:同事|工作人员|人工|客服|专员|专家|团队|负责人|专人|他|她|人帮|人来|人联系|顾问|经理|店长|老板|主管|部门?|仓库|店员|技术人员)',
 ].map((p) => new RegExp(p, 'u'));
 
 /** They will act: "someone from the team will get back to you", "um colega liga-lhe". */
@@ -212,8 +212,9 @@ const PEDE_LICENCA = new RegExp(
 );
 /** What is done in the meantime is said, not asked: "could you tell me your name while I call a colleague?" */
 const ENQUANTO = /\b(?:enquanto|while|mientras|pendant qu(?:e |'))(.*)$/u;
-/** "Before I pass this on, …": that clause has not been done. */
-const ANTES_DE = /^(?:\S+,? ){0,2}?(?:before|antes (?:de|que)|avant (?:de|que|d'|qu'))\b[^,，]*[,，]? ?/u;
+/** "Before I pass this on, …": that clause has not been done. It ends at the comma, or where we commit. */
+const ANTES_DE =
+  /^(?:\S+,? ){0,2}?(?:before|antes (?:de|que)|avant (?:de|que|d'|qu'))\b(?:(?! (?:vou|vamos|irei|iremos|i'll|i will|we'll|we will|voy a|vamos a|je vais|nous allons|on va)\b)[^,，])*[,，]? ?/u;
 /** What a question says besides asking: "I'll pass it on to a colleague, anything else?" */
 const ditoNaPergunta = (f: string): string[] => {
   const antes = PEDE_LICENCA.test(f) ? f.replace(PEDE_LICENCA, '') : f.replace(/(?:^|[,，])[^,，]*$/u, '');
