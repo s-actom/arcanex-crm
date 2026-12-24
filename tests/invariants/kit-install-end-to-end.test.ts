@@ -77,6 +77,20 @@ describe("the whole install.sh", () => {
     psql(DB, "alter table public.contacts owner to kit_other");
   };
 
+  // The .env still names the image of WAHA that the published version wrote. An update that failed
+  // may have changed the container already.
+  it.each([["the older one", true], ["already the new one", false]])("run again with the CRM off and WAHA %s: never created again before the CRM is on", async (_, older) => {
+    ready(template, { app: "exited", worker: "exited", scheduler: "exited" });
+    const now = kit.env("WAHA_IMAGE");
+    kit.setEnv("WAHA_IMAGE", "devlikeapro/waha:latest-2026.10.1");
+    if (older) writeFileSync(join(kit.state, "hash-waha"), "older\n");
+    const run = await install();
+    expect(run.status, run.out).toBe(0);
+    expect(kit.wahaCreated(), run.out).toEqual(older ? ["app on, no page"] : []);
+    if (older) expect(kit.wahaImage()).toBe(now);
+    expect(kit.env("WAHA_IMAGE")).toContain(now);
+  }, 600_000);
+
   it.each([["an empty database", EMPTY], ["one that already has data", template]])("with its own Supabase and %s: the limit of second factor attempts goes on", async (_, from) => {
     ready(from, { scheduler: "exited" });
     kit.withBundledSupabase("v0.9.0");

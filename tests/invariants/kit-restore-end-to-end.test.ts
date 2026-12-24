@@ -457,8 +457,8 @@ describe("the whole restore.sh", () => {
       expect(cut.signal, cut.out).toBe("SIGKILL");
       expect(kit.record()).toContain("etapa=ficheiros");
       expect(kit.running().filter((s) => /^(app|worker)/.test(s))).toEqual([]);
-      // WhatsApp writes in its files all the time: it is off while they are changed.
-      expect(kit.running().includes("waha 0.9.0")).toBe(what !== "waha");
+      // WhatsApp writes in its files all the time: off while they are changed, and until the CRM is on.
+      expect(kit.running()).not.toContain("waha 0.9.0");
       const install = await kit.run("selfhost-kit/install.sh --yes");
       expect(install.status, install.out).not.toBe(0);
       expect(install.out).toContain("faltam arquivos da cópia");
@@ -498,14 +498,40 @@ describe("the whole restore.sh", () => {
       expect(kit.running()).toEqual(expect.arrayContaining(["app 0.9.0", "waha 0.9.0", "worker 0.9.0"]));
     }, 600_000);
 
-    it("WAHA is off from before the load, so that what arrives waits in WhatsApp and not in its memory", async () => {
+    it("WAHA goes off before the CRM and comes back with it, so that what arrives waits in WhatsApp and not in its memory", async () => {
       prepared();
       ok(await restore(`'${withFiles}'`));
       const calls = kit.calls().split("\n").map((c) => c.trim());
       const stop = calls.findIndex((c) => /^compose .*stop waha$/.test(c));
       expect(stop).toBeGreaterThan(-1);
-      expect(stop).toBeLessThan(calls.findIndex((c) => /psql postgresql:\/\/x\/y$/.test(c)));
+      expect(stop).toBeLessThan(calls.findIndex((c) => /^compose .*stop app /.test(c)));
+      expect(calls.filter((c) => /up -d .*\bwaha\b/.test(c)).every((c) => /\bapp\b/.test(c))).toBe(true);
       expect(kit.running()).toContain("waha 0.9.0");
+    }, 600_000);
+
+    // An older kit left WAHA on, and out of its record.
+    const wahaOnAndNotInTheRecord = () => {
+      const record = join(kit.repo, ".arcanex-em-curso");
+      writeFileSync(record, readFileSync(record, "utf8").replace(/^(servicos=.*?) *\bwaha\b/m, "$1"));
+      expect(kit.record()).not.toMatch(/^servicos=.*waha/m);
+      writeFileSync(join(kit.state, "services/waha"), "running 0.9.0\n");
+    };
+    it("cut as WAHA goes off, over a record without it: it comes back at the end", async () => {
+      prepared();
+      expect((await restore(`'${withFiles}'`, { CUT: "compose * stop app*" })).signal).toBe("SIGKILL");
+      wahaOnAndNotInTheRecord();
+      expect((await restore(`'${withFiles}'`, { CUT: "compose * stop waha", CUT_WHEN: "after" })).signal).toBe("SIGKILL");
+      expect(kit.running()).not.toContain("waha 0.9.0");
+      ok(await restore(`'${withFiles}'`));
+      expect(kit.running()).toEqual(expect.arrayContaining(["app 0.9.0", "waha 0.9.0", "worker 0.9.0"]));
+    }, 600_000);
+    it("only the files are missing, over a record without WAHA: the update brings it back too", async () => {
+      prepared();
+      expect((await restore(`'${withFiles}'`, { CUT: "run * _ waha-*" })).signal).toBe("SIGKILL");
+      wahaOnAndNotInTheRecord();
+      ok(await kit.update());
+      expect(found()).toEqual([["waha.json"], ["storage.json"]]);
+      expect(kit.running()).toEqual(expect.arrayContaining(["app 0.9.0", "waha 0.9.0", "worker 0.9.0"]));
     }, 600_000);
 
     it.each(["update.sh", "restore.sh"])("cut while WhatsApp is off, and then %s with the .env on another database: WhatsApp is back too", async (command) => {
@@ -529,7 +555,7 @@ describe("the whole restore.sh", () => {
         expect(next.status, next.out).toBe(1);
         expect(next.out).toContain(`Não consegui repor o arquivo ${waha}`);
         expect(next.out).toContain("ARCANEX_SEM_ARQUIVOS=1 bash selfhost-kit/update.sh");
-        expect(kit.running()).toContain("waha 0.9.0");
+        expect(kit.running()).not.toContain("waha 0.9.0");
         expect(kit.record()).toContain("etapa=ficheiros");
         expect(kit.running().filter((s) => /^(app|worker)/.test(s))).toEqual([]);
         expect(found()).toEqual([["of-before"], ["of-before"]]);

@@ -263,8 +263,7 @@ if em_curso; then
 fi
 # The sessions of the copy take the place of the ones it has: off from here on, what arrives waits
 # in WhatsApp. In the memory of WAHA it would be lost when they are changed.
-para_o_waha=""
-if [ -f "$WAHA_TAR" ]; then case " $(servicos_no_ar || true) " in *" waha "*) para_o_waha=1; CRM_NO_AR="$CRM_NO_AR waha" ;; esac; fi
+if [ -f "$WAHA_TAR" ]; then case " $(servicos_no_ar || true) " in *" waha "*) CRM_NO_AR="$CRM_NO_AR waha" ;; esac; fi
 medir_o_que_para
 pausou=1
 # Killed while they stop, the next run would find them off and take them for never on.
@@ -273,8 +272,8 @@ if ! em_curso; then
   marcar_acesso_pendente "$CRM_NO_AR" \
     || die "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): nada foi restaurado."
 fi
+[ ! -f "$WAHA_TAR" ] || parar_o_waha   # before the CRM, so that nothing reaches it alone
 pausar_o_que_fala_com_o_banco
-[ -z "$para_o_waha" ] || dc stop waha >/dev/null 2>&1 || true
 # Desligado de propósito não é queda: o agente do host não pode "voltar" por isso.
 vigia_encerrar
 no_ar="$(crm_no_ar; supabase_local_containers)"

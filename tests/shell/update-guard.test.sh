@@ -430,7 +430,8 @@ cd "$AGENTE" || exit 1
 bash selfhost-kit/agent.sh > "$WORK/agente.out" 2>&1
 check "o agente chegou a executar o update (o app de mentira pediu)" \
   grep -q '"kind":"run_progress"\|"kind":"run_result"' "$CURL_LOG"
-check "NÃO reiniciou o container" test -z "$(grep -F 'up -d app' "$DOCKER_LOG" || true)"
+# The only `up` of the app is the one of update.sh to read the new VAPID pair, with the same image.
+check "NÃO reiniciou o container" test "$(grep -cE 'up -d (--no-deps )?app' "$DOCKER_LOG")" = "$(grep -c '^pull_policy=never/never$' "$DOCKER_LOG")"
 check "NÃO reescreveu a imagem do .env" grep -q "^APP_IMAGE=${NS}/arcanex-crm:latest$" .env
 check "reportou 'failed', não 'failed_rolled_back'" \
   test -n "$(grep -F '"status":"failed"' "$CURL_LOG" || true)"
@@ -454,7 +455,7 @@ for marca in sim nao; do
     check "com a marca, não subiu o app de volta" test -z "$(grep -F 'up -d' "$DOCKER_LOG" || true)"
     check "com a marca, não reportou volta" test -z "$(grep -F 'failed_rolled_back' "$CURL_LOG" || true)"
   else
-    check "sem a marca (controlo), a volta acontece" test -n "$(grep -F 'up -d' "$DOCKER_LOG" || true)"
+    check "sem a marca (controlo), a volta acontece, e só com os nossos (o WAHA não é recriado com o app)" test -n "$(grep -F 'up -d --no-deps app' "$DOCKER_LOG" || true)"
   fi
 done
 
