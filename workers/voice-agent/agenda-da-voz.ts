@@ -232,21 +232,19 @@ const CALENDARIO_POR_LER: ReadonlySet<string> = new Set(["availability_unverifie
 
 /**
  * Whether what was asked for may be missing only because a calendar could not be read. A service tells
- * the reason of each hour, also for the days around the one asked for; a person's calendar does not,
- * and then only an empty list is in doubt.
+ * the reason of each hour, also for the days around the one asked for. A person's calendar that was not
+ * read only leaves more hours in the list, so there an empty one is certain.
  */
 function faltaConfirmar(payload: PayloadDeHorarios, dia?: string, hora?: string): boolean {
   if (payload.agenda_externa_nunca_lida !== true) return false;
-  const semHorarios = listaDe(payload.horarios).length === 0;
   const doServico = listaDe<{ inicio: string; motivo?: string | null }>(payload.servico?.horarios);
-  if (doServico.length === 0) return semHorarios;
   const fuso = textoDe(payload.fuso_da_regra);
   return doServico.some((h) => {
     const inicio = new Date(h.inicio);
     return (
       CALENDARIO_POR_LER.has(textoDe(h.motivo)) &&
       (!dia || diaLocalISO(inicio, fuso) === dia) &&
-      (semHorarios || horaDoQuando(rotuloLocal(inicio, fuso)) === hora)
+      (hora === undefined || horaDoQuando(rotuloLocal(inicio, fuso)) === hora)
     );
   });
 }

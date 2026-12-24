@@ -296,7 +296,7 @@ function hoursNotRead(consulta: ConsultaOk) {
 function insteadOfHoursNotRead(haLivres: boolean): string {
   return (
     "não diga ao cliente que está ocupado nem lotado, diga que não conseguiu confirmar, sem escrever a hora. " +
-    (haLivres ? "Ofereça ao cliente uma das opções de `horarios`; se nenhuma servir, " : "Para a equipe ver a agenda, ") +
+    (haLivres ? "Ofereça ao cliente uma das opções de `horarios`; se ele quiser um dos que não puderam ser lidos, " : "Para a equipe ver a agenda, ") +
     "chame a ferramenta de passar para um humano, sem anunciar: o sistema avisa o cliente."
   );
 }
@@ -1237,11 +1237,8 @@ export const crmFindAndBookAppointment: McpToolDefinition<typeof consultarEMarca
       if (passado !== null) {
         return { ...payloadDeHorarios(consulta, slotsDoDia, HORARIOS_PADRAO), marcado: false, ...passado };
       }
-      const naoLido = hoursNotRead(consulta).find(
-        (h) =>
-          diaLocalISO(h.inicio, consulta.fusoDaRegra) === input.dia &&
-          horaLocalDoRotulo(rotuloLocal(h.inicio, consulta.fusoDaRegra)) === pedido,
-      );
+      const naoLidosDoDia = hoursNotRead(consulta).filter((h) => diaLocalISO(h.inicio, consulta.fusoDaRegra) === input.dia);
+      const naoLido = naoLidosDoDia.find((h) => horaLocalDoRotulo(rotuloLocal(h.inicio, consulta.fusoDaRegra)) === pedido);
       if (naoLido !== undefined) {
         return {
           ...payloadDeHorarios(consulta, slotsDoDia, HORARIOS_PADRAO),
@@ -1259,9 +1256,11 @@ export const crmFindAndBookAppointment: McpToolDefinition<typeof consultarEMarca
         // O tom importa: o cliente não fez nada errado, e "não está livre" NÃO é
         // "não existe". A instrução é oferecer o que a agenda tem.
         mensagem:
-          `${pedido} não está livre em ${input.dia}, e NADA foi marcado. Ofereça ao cliente uma ` +
-          "das opções de `horarios` (é o que a agenda realmente tem nesse dia); se a lista " +
-          "vier vazia, ofereça consultar outro dia com `crm_find_free_slots`.",
+          `${pedido} não está livre em ${input.dia}, e NADA foi marcado. ` +
+          (slotsDoDia.length === 0 && naoLidosDoDia.length > 0
+            ? "Alguns horários desse dia não puderam ser lidos: " + insteadOfHoursNotRead(false)
+            : "Ofereça ao cliente uma das opções de `horarios` (é o que a agenda realmente tem nesse dia); se a lista " +
+              "vier vazia, ofereça consultar outro dia com `crm_find_free_slots`."),
       };
     }
 
