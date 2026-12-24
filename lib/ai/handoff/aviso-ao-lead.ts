@@ -556,10 +556,11 @@ async function fraseDoAgenteDaConversa(
  * Qual frase o cliente lê. Parte do motivo gravado (`last_handoff_reason`) e só
  * o troca num caso: o motivo é o GENÉRICO ("outro" — clima ruim, baixa
  * confiança…) e a última coisa que o cliente escreveu COMEÇA com a palavra de
- * saída ("Parar não é daqui"). Aí a frase é a de suspeita de opt-out — "Entendi.
- * Vou parar de te enviar mensagens automáticas por aqui." — e não "passei seu
- * pedido para um atendente humano. Fica por aqui que já te respondem.", que
- * promete atendimento a quem acabou de dizer que não quer mais mensagens.
+ * saída ("Parar não é daqui"). Aí a frase é a de suspeita de opt-out, que só diz
+ * que uma pessoa vai ler — "Recebi sua mensagem. Uma pessoa da equipe vai ler."
+ * — e não a genérica ("Esse caso é melhor resolvido por uma pessoa. Já acionei
+ * o time." e um fecho), que promete atendimento a quem pode ter acabado de dizer
+ * que não quer mais mensagens.
  *
  * Medido em produção (30/09/2026): um lead respondeu "Parar não é daqui"; o
  * detector de bloqueio não casa (exige a palavra sozinha), o sentimento

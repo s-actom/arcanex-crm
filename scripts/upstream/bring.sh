@@ -79,6 +79,7 @@ python3 "$tool/refresh.py" | while IFS= read -r file; do git add -- "$file"; don
 git commit -q -m "merge: upstream $label"
 # A new sentence arrives without English and nothing here can see it: the dictionary is TypeScript.
 echo "== list the sentences without English: pnpm tsx scripts/i18n/lotes-para-traduzir.ts --idioma en --tamanho 400 --saida <empty folder>"
+echo "== pt-PT: run tests/unit/i18n-pt-pt-without-brazilian-terms; for new sentences put {id:{br,en}} in <dir>/lotes, {id:text} in <dir>/feitos, then: pnpm tsx scripts/i18n/juntar-pt-pt.ts --entrada <dir>"
 
 if [ -s "$work/pending" ]; then
   mkdir -p "$(dirname "$pending")"
