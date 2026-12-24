@@ -42,7 +42,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     scope: "mcp:read",
   });
   if (!authz.ok) return authz.response;
-  const unseen = await refuseUnseen(authz, "crm_leads", (await ctx.params).id, requestId);
+  const unseen = await refuseUnseen(authz, "crm_leads", (await ctx.params).id, requestId, { message: (t) => t("Negócio não encontrado.") });
   if (unseen) return unseen;
   const teto = await tetoDeEscritaDoToken(authz, "leads_media", requestId);
   if (teto) return teto;

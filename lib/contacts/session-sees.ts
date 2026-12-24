@@ -12,7 +12,7 @@ import { fail } from "@/lib/api/wrappers";
 import type { RoleCheck } from "@/lib/auth/require-role";
 import type { Role } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
+import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
 import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
 
@@ -53,47 +53,96 @@ export async function isRestricted(caller: Caller): Promise<boolean> {
   return (await restrictedSession(caller)) !== null;
 }
 
-/** The ids of `table` this caller may not see. Empty for anyone the option does not restrict. */
-export async function unseenBySession(
+/** The ids of `table` this caller may not see, and whether a read failed (those ids stay hidden). */
+async function hiddenIds(
   caller: Caller,
   table: string,
   ids: ReadonlyArray<string | null | undefined>,
-): Promise<ReadonlySet<string>> {
+): Promise<{ unseen: Set<string>; failed: boolean }> {
   const wanted = [...new Set(ids.filter((id): id is string => typeof id === "string" && id !== ""))];
-  if (wanted.length === 0) return new Set();
+  const unseen = new Set<string>();
+  let failed = false;
+  if (wanted.length === 0) return { unseen, failed };
   const session = await restrictedSession(caller);
-  if (!session) return new Set();
-  const unseen = new Set(wanted);
+  if (!session) return { unseen, failed };
+  for (const id of wanted) unseen.add(id);
   for (let from = 0; from < wanted.length; from += BATCH) {
     const { data, error } = await session
       .from(table)
       .select("id")
       .eq("organization_id", caller.organizationId)
       .in("id", wanted.slice(from, from + BATCH));
-    // Still hidden (fail closed), but logged: "not found" must not pass for a deleted record.
-    if (error) logger.error("contact_visibility_read_failed", { table, code: error.code, detail: error.message });
+    if (error) {
+      failed = true;
+      logger.error("contact_visibility_read_failed", { table, code: error.code, detail: error.message });
+    }
     for (const row of (data ?? []) as Array<{ id: string }>) unseen.delete(row.id);
   }
-  return unseen;
+  return { unseen, failed };
 }
 
-/** False only for a restricted session that cannot read this row: answer "not found". */
-export async function sessionSees(caller: Caller, table: string, id: string | null | undefined): Promise<boolean> {
-  return !(await unseenBySession(caller, table, [id])).has(id ?? "");
+/** The ids of `table` this caller may not see. Empty for anyone the option does not restrict. */
+export async function unseenBySession(
+  caller: Caller,
+  table: string,
+  ids: ReadonlyArray<string | null | undefined>,
+): Promise<ReadonlySet<string>> {
+  return (await hiddenIds(caller, table, ids)).unseen;
 }
 
 /**
- * The gate of a route about one record: the 404 to answer, or null to go on. Takes the result of
- * `requireRole` or of `resolveAuthDual`.
+ * False only for a restricted session that cannot read this row: answer "not found". A failed read throws:
+ * a database fault is not a missing record.
+ */
+export async function sessionSees(caller: Caller, table: string, id: string | null | undefined): Promise<boolean> {
+  const { unseen, failed } = await hiddenIds(caller, table, [id]);
+  if (failed) throw new Error(`contact_visibility_read_failed: ${table}`);
+  return !unseen.has(id ?? "");
+}
+
+/** Each route's own "not found" sentence, so the gate does not change what the screen says. */
+function naoEncontrado(table: string, idioma: Idioma): string {
+  switch (table) {
+    case "conversations": return traduzir("Conversa não encontrada.", idioma);
+    case "contacts": return traduzir("Contato não encontrado.", idioma);
+    case "crm_leads": return traduzir("Lead não encontrado.", idioma);
+    case "messages": return traduzir("Mensagem não encontrada.", idioma);
+    case "agent_cases": return traduzir("Caso não encontrado.", idioma);
+    case "crm_proposals": return traduzir("Proposta não encontrada.", idioma);
+    case "crm_tasks": return traduzir("Tarefa não encontrada.", idioma);
+    case "calendar_appointments": return traduzir("Agendamento não encontrado.", idioma);
+    case "followup_enrollments": return traduzir("Follow-up não encontrado.", idioma);
+    case "demandas": return traduzir("Demanda não encontrada, ou já encerrada.", idioma);
+    // These two routes answer in Portuguese only.
+    case "vendas_registradas": return "Venda não encontrada.";
+    case "mensagens_agendadas": return "Agendamento não encontrado, já terminado ou saindo agora.";
+    default: return traduzir("Registro não encontrado.", idioma);
+  }
+}
+
+/**
+ * The gate of a route about one record: the 404 to answer (500 when the read failed), or null to go on.
+ * Takes the result of `requireRole` or of `resolveAuthDual`. `own`: the route's code or sentence, when it
+ * differs from the table's.
  */
 export async function refuseUnseen(
   authz: Extract<AuthDual, { ok: true }> | Extract<RoleCheck, { ok: true }>,
   table: string,
   id: string | null | undefined,
   requestId: string,
+  own: { code?: string; message?: (t: (texto: string) => string) => string } = {},
 ): Promise<Response | null> {
   const caller: Caller = "org" in authz ? { organizationId: authz.org.orgId, role: authz.org.role } : callerOf(authz);
-  if (await sessionSees(caller, table, id)) return null;
+  const { unseen, failed } = await hiddenIds(caller, table, [id]);
+  if (!unseen.has(id ?? "")) return null;
   const idioma = ("org" in authz ? authz.user.idioma : authz.idioma) ?? IDIOMA_PADRAO;
-  return fail("not_found", traduzir("Registro não encontrado.", idioma), 404, { requestId });
+  if (failed) {
+    const message =
+      table === "conversations"
+        ? traduzir("Não foi possível ler a conversa.", idioma)
+        : traduzir("Não foi possível ler o registro agora.", idioma);
+    return fail("internal_error", message, 500, { requestId });
+  }
+  const message = own.message?.((texto) => traduzir(texto, idioma)) ?? naoEncontrado(table, idioma);
+  return fail(own.code ?? "not_found", message, 404, { requestId });
 }

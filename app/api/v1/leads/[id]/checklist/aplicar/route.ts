@@ -58,7 +58,7 @@ export async function POST(
 
   const authz = await requireRole("agent", { requestId, resource: "crm_tasks" });
   if (!authz.ok) return authz.response;
-  const unseen = await refuseUnseen(authz, "crm_leads", (await ctx.params).id, requestId);
+  const unseen = await refuseUnseen(authz, "crm_leads", (await ctx.params).id, requestId, { code: "resource_not_found", message: (t) => t("Negócio não encontrado.") });
   if (unseen) return unseen;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
 

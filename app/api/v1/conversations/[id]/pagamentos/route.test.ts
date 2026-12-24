@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   sessao: undefined as unknown as BancoFalso,
 }));
 
+vi.mock("@/lib/contacts/session-sees", () => import("../../../../../../tests/unit/helpers/opcao-desligada"));
 vi.mock("@/lib/auth/require-role", () => ({
   requireRole: async () =>
     h.autorizado
