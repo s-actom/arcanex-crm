@@ -35,6 +35,7 @@ case " $* " in
   *"/*conf-porta*/"*) printf '%s\n' "${DUBLE_DOOR:-f}" ;;
   *"/*conf-tabelas*/"*) printf 'public.contacts\n' ;;
   *"/*conf-linhas*/"*) printf 'public.contacts|1\n' ;;
+  *"/*tabelas-nossas*/"*) printf '1\n' ;;   # backup.sh: the database it copies has the CRM
   *"pg_tables"*) printf '0\n' ;;
   *" -f /fecho.sql "*|*" -f /b.sql "*|*"/*conf-acesso*/"*|*"/*sobras*/"*|*"create extension"*) : ;;
   *) if grep -q '^COPY '; then printf 'LOAD\n' >> "$DUBLE_LOG"; fi ;;

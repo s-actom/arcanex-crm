@@ -11,6 +11,16 @@ import { describe, expect, it } from "vitest";
 
 const COMPOSE_FILES = ["docker-compose.yml", "docker-compose.prod.yml"];
 
+// An update turns the CRM off for minutes. WAHA gives up after 30 s unless told, and the message is lost.
+it("docker-compose.prod.yml: WAHA insists every 10 s, 90 times (15 min)", () => {
+  const lines = readFileSync(path.resolve(__dirname, "../../docker-compose.prod.yml"), "utf8").match(/^ {6}WHATSAPP_HOOK_RETRIES_\w+: .*$/gm);
+  expect(lines?.map((l) => l.trim())).toEqual([
+    "WHATSAPP_HOOK_RETRIES_POLICY: ${WHATSAPP_HOOK_RETRIES_POLICY:-constant}",
+    "WHATSAPP_HOOK_RETRIES_DELAY_SECONDS: ${WHATSAPP_HOOK_RETRIES_DELAY_SECONDS:-10}",
+    "WHATSAPP_HOOK_RETRIES_ATTEMPTS: ${WHATSAPP_HOOK_RETRIES_ATTEMPTS:-90}",
+  ]);
+});
+
 describe("WAHA engine config (self-host)", () => {
   for (const file of COMPOSE_FILES) {
     const content = readFileSync(path.resolve(__dirname, "../../", file), "utf8");

@@ -297,11 +297,13 @@ describe("the whole restore.sh", () => {
       return run.out.split("✓ backup concluído")[1];
     };
     ready();
+    database(DB, SOURCE);
     const cloud = await ending();
     expect(cloud).toMatch(/Esta cópia NÃO leva o arquivo \.env\. Guarde uma cópia dele num lugar seu.* AI_CRED_AES_KEY e INTERNAL_SECRET só existem nele/);
     expect(cloud).toContain("Os anexos (fotos, documentos) NÃO foram na cópia");
     // With its own Supabase the attachments are in the copy: only the .env is missing.
     ready();
+    database(DB, SOURCE);
     kit.withBundledSupabase("v0.9.0");
     mkdirSync(join(kit.repo, ".runtime/supabase/volumes/storage"), { recursive: true });
     const own = await ending();
@@ -618,6 +620,113 @@ describe("the whole restore.sh", () => {
       expect(organizations()).toBe("2");
       expect(found()).toEqual([["waha.json"], ["storage.json"]]);
     }, 900_000);
+  });
+
+  // `public` was emptied and the same project went on: people kept entering after the copy.
+  describe("back into the same project, whose accounts went on after the copy", () => {
+    const [ALIVE, EMPTIED] = ["kit_restore_alive", "kit_restore_emptied"];
+    /** What the login service has and the prelude leaves out, with its unique indexes. */
+    const LOGIN = `create table auth.identities (id uuid primary key default gen_random_uuid(), provider_id text not null, user_id uuid not null references auth.users(id) on delete cascade,
+        identity_data jsonb not null default '{}', provider text not null, email text generated always as (lower(identity_data ->> 'email')) stored, unique (provider_id, provider));
+      alter table auth.mfa_factors add friendly_name text; create unique index on auth.mfa_factors (friendly_name, user_id) where trim(friendly_name) <> '';
+      create table auth.refresh_tokens (id bigserial primary key, token varchar(255) unique, user_id varchar(255));
+      create schema side; create table side."Odd" (id bigserial); create sequence side.unused;`;
+    const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    const account = (n: number, name: string, factor = "") => `insert into auth.users (id, email) values ('${id(n)}', '${name}@example.com');
+      insert into auth.identities (user_id, provider_id, provider) values ('${id(n)}', '${id(n)}', 'email');
+      ${factor && `insert into auth.mfa_factors (id, user_id, status, friendly_name) values (gen_random_uuid(), '${id(n)}', 'verified', '${factor}');`}`;
+    const token = (name: string) => `insert into auth.refresh_tokens (token, user_id) values ('${name}', '${id(1)}');`;
+    const deleted = (n: number) => `delete from auth.mfa_factors where user_id = '${id(n)}'; delete from auth.users where id = '${id(n)}';`;
+    const accounts = () => psql(DB, `select split_part(email, '@', 1) || ' ' || (select count(*) from auth.identities i where i.user_id = u.id) || ' ' || coalesce((select string_agg(friendly_name, ',' order by 1) from auth.mfa_factors f where f.user_id = u.id), '-')
+      from auth.users u order by 1`).split("\n");
+    const links = (db: string) => psql(db, "select conrelid::regclass || ' ' || conname from pg_constraint where confrelid = 'auth.users'::regclass and contype = 'f' order by 1");
+    const COPIED = ["gone 1 phone of gone", "owner 1 phone", "seller 1 -"];
+    let from: Installation;
+    let theirs = "";
+    const emptied = (since: string) => {
+      database(DB, EMPTIED);
+      kit.installed("v0.9.0", { scheduler: "exited" });
+      psql(DB, since);
+    };
+    const counters = () => psql(DB, `select (select last_value from auth.refresh_tokens_id_seq), (select last_value from side."Odd_id_seq"), (select last_value::text || is_called from side.unused)`).split("|");
+    const back = (run: Run) => {
+      ok(run);
+      over(run);
+      expect(links(DB)).toBe(links(ALIVE));
+      expect(psql(DB, `select count(*) from public.user_organizations where user_id in ('${id(1)}', '${id(2)}', '${id(3)}')`)).toBe("3");
+    };
+    beforeAll(async () => {
+      database(ALIVE, SOURCE);
+      const people = `${LOGIN} ${account(1, "owner", "phone")} ${account(2, "seller")} ${account(3, "gone", "phone of gone")} ${token("a")} ${token("b")} insert into side."Odd" select from generate_series(1, 3);`;
+      database(EMPTIED, EMPTY);
+      psql(EMPTIED, people);
+      psql(ALIVE, `${people}
+        insert into public.user_organizations (user_id, organization_id, role) select u.id, o.id, 'admin' from auth.users u, public.organizations o where o.slug = 'kit-a';`);
+      from = new Installation(ALIVE);
+      from.installed("v0.9.0");
+      theirs = await from.copy();
+    }, 600_000);
+    afterAll(() => {
+      for (const name of [ALIVE, EMPTIED]) psql("postgres", `drop database if exists ${name} with (force);`);
+      from.remove();
+    });
+
+    it.each<[string, string, string[]]>([
+      ["people entered", `${token("c")} ${token("d")} delete from auth.refresh_tokens where token = 'd'; insert into side."Odd" select from generate_series(1, 5);`, COPIED],
+      ["there is a new account", account(4, "new", "phone of new"), [...COPIED.slice(0, 1), "new 1 phone of new", ...COPIED.slice(1)]],
+      ["an account was deleted", deleted(3), COPIED],
+      // As many of each as in the copy: a count sees nothing.
+      ["one was deleted and another created", deleted(2) + account(4, "new"), ["gone 1 phone of gone", "new 1 -", "owner 1 phone", "seller 1 -"]],
+      ["somebody has a second factor for the first time", `insert into auth.mfa_factors (id, user_id, status, friendly_name) values (gen_random_uuid(), '${id(2)}', 'verified', 'new phone');`, ["gone 1 phone of gone", "owner 1 phone", "seller 1 new phone"]],
+      // The phone was lost: what the copy has would ask for it again.
+      ["the owner changed the phone", `delete from auth.mfa_factors where user_id = '${id(1)}'; insert into auth.mfa_factors (id, user_id, status, friendly_name) values (gen_random_uuid(), '${id(1)}', 'verified', 'new phone');`, ["gone 1 phone of gone", "owner 1 new phone", "seller 1 -"]],
+      ["a load was cut before anybody had a way to enter", "delete from auth.mfa_factors; delete from auth.identities;", COPIED],
+    ])("%s: everybody can enter, and who is still there stays as they are now", async (_, since, now) => {
+      emptied(since);
+      const before = counters();
+      const run = await restore(theirs);
+      back(run);
+      expect(counters()).toEqual(before);
+      expect(accounts()).toEqual(now);
+      // Who left the company comes back too: it is said, by name.
+      for (const [n, name] of [[2, "seller"], [3, "gone"]] as const) {
+        expect(new RegExp(`voltaram com ela: ${name}@example\\.com\\.`).test(run.out), run.out).toBe(since.includes(deleted(n)));
+      }
+    }, 600_000);
+
+    it("the same e-mail has another account now: says whose it is and loads nothing, and with that one gone the copy comes back", async () => {
+      emptied(deleted(3) + account(4, "gone"));
+      const run = await restore(theirs);
+      expect(run.status, run.out).toBe(1);
+      expect(run.out).toContain("gone@example.com");
+      expect(psql(DB, "select count(*) from pg_class where relnamespace = 'public'::regnamespace")).toBe("0");
+      expect(kit.record()).toBe("");
+      expect(accounts()).toEqual(["gone 1 -", "owner 1 phone", "seller 1 -"]);
+      psql(DB, deleted(4));
+      back(await restore(theirs));
+      expect(accounts()).toEqual(COPIED);
+    }, 600_000);
+
+    it("the database does not say whether it has accounts: loads nothing, and the next run brings them all", async () => {
+      emptied(deleted(2) + account(4, "new"));
+      const run = await restore(theirs, { DB_SILENT: "*contas-vivas*" });
+      ok(run, 1);
+      expect(run.out).toContain("nada foi carregado");
+      expect(psql(DB, "select count(*) from pg_class where relnamespace = 'public'::regnamespace")).toBe("0");
+      expect(kit.record()).toBe("");
+      back(await restore(theirs));
+      expect(accounts()).toEqual(["gone 1 phone of gone", "new 1 -", "owner 1 phone", "seller 1 -"]);
+    }, 600_000);
+
+    it("into a new project it comes as it is in the copy", async () => {
+      ready();
+      psql(DB, LOGIN);
+      const run = await restore(theirs);
+      back(run);
+      expect(accounts()).toEqual(COPIED);
+      expect(counters()).toEqual(["2", "3", "1false"]);
+      expect(run.out).not.toContain("gone@example.com");
+    }, 600_000);
   });
 
   it("cut while the access rules go in, with a copy that keeps other roles out: the update opens the door only as far as the copy did", async () => {

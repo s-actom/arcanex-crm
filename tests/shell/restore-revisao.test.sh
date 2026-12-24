@@ -41,6 +41,7 @@ case " $* " in
   *"/*conf-porta*/"*) echo f ;;
   *"/*conf-tabelas*/"*) echo public.contacts ;;
   *"/*conf-linhas*/"*) echo 'public.contacts|1' ;;
+  *"/*tabelas-nossas*/"*) printf '1\n' ;;   # backup.sh: the database it copies has the CRM
   *"pg_tables"*) [ -z "${PG_ERROR:-}" ] || { echo "psql: error: $PG_ERROR" >&2; exit 2; }; echo 0 ;;
   *sonda_restrita*) cat >/dev/null; exit "${PROBE_RC:-0}" ;;
   *" -qtA -f - ") cat >/dev/null ;;

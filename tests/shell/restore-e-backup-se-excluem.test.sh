@@ -29,6 +29,7 @@ case " $* " in
   *"/*conf-porta*/"*) echo f ;;
   *"/*conf-tabelas*/"*) echo public.contacts ;;
   *"/*conf-linhas*/"*) echo 'public.contacts|1' ;;
+  *"/*tabelas-nossas*/"*) printf '1\n' ;;   # backup.sh: the database it copies has the CRM
   *"pg_tables"*) echo 0 ;;
   *"/*id-do-banco*/"*) echo '1/postgres' ;;
   *" -f /fecho.sql "*|*" -f /b.sql "*|*"/*conf-acesso*/"*|*"/*sobras*/"*|*"create extension"*) ;;
