@@ -40,7 +40,7 @@ export default async function YampiIntegrationPage() {
     await garantirLeituraDoModulo(activeOrg?.orgId);
     notFound();
   }
-  const idioma = normalizarIdioma(user?.locale ?? null);
+  const idioma = user?.idioma ?? normalizarIdioma(null);
   const integration = activeOrg ? await loadYampiIntegration(activeOrg.orgId) : null;
 
   const isAdmin =

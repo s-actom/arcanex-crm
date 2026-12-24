@@ -62,6 +62,7 @@ import {
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { marcaDaSaida } from "@/lib/branding/saida";
 import { sendEmail } from "@/lib/email/roteador";
+import { idiomaDoEmail } from "@/lib/email/idioma-do-email";
 import { buildAvisoDeTrocaDeEmail } from "@/lib/email/templates/aviso-de-troca-de-email";
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -268,9 +269,12 @@ export async function PATCH(
   let avisoAoAntigo: AvisoAoEnderecoAntigo = "sem_endereco_anterior";
   if (anterior) {
     try {
-      const idioma = normalizarIdioma(
-        typeof atual.user.user_metadata?.locale === "string" ? atual.user.user_metadata.locale : null,
-      );
+      // Person, then the company of this tenant, then the installation.
+      const idioma = idiomaDoEmail({
+        destinatario: atual.user.user_metadata?.locale as string | undefined,
+        organizacao: (fusos ?? []).find((o: { id: string }) => o.id === id)?.locale,
+        instalacao: process.env.APP_LOCALE,
+      });
       const marca = await marcaDaSaida(id, { semMemo: true });
       const corpo = buildAvisoDeTrocaDeEmail({ marca, idioma, data: dataNoFuso(idioma, fusoDaOrg) });
       const envio = await sendEmail({ to: anterior, fromName: marca.nome, ...corpo });

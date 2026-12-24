@@ -42,6 +42,7 @@ vi.mock("@/lib/auth/server", () => ({
     support: null,
     is_platform_admin: false,
     locale: "pt-BR",
+    idioma: "pt-BR",
   })),
   resolveActiveOrg: vi.fn(async () => ({ orgId: "org-1", role: "admin" })),
 }));
