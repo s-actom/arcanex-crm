@@ -15194,6 +15194,8 @@ export const DICIONARIO: Traducoes = {
   "Já existe um contato com este e-mail.": { es: "Ya existe un contacto con este correo electrónico." },
   "Já existe um contato com este telefone.": { es: "Ya existe un contacto con este teléfono." },
   "Não é possível usar este número. Fale com o gestor.": { es: "No es posible usar este número. Habla con tu gestor." },
+  "Não é possível usar este e-mail. Fale com o gestor.": { es: "No es posible usar este correo. Habla con tu gestor." },
+  "Não é possível usar este documento. Fale com o gestor.": { es: "No es posible usar este documento. Habla con tu gestor." },
   "Janela inválida.": { es: "Ventana inválida." },
   "Janela inválida: 'from' deve ser anterior a 'to'.": { es: "Ventana inválida: 'from' debe ser anterior a 'to'." },
   "Lead não encontrado.": { es: "Lead no encontrado." },

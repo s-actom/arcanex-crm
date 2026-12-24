@@ -17,6 +17,11 @@ const inscreverNoFluxo = vi.fn(async () => ({ ok: true, enrollment: { id: "f1" }
 const garantirConversa = vi.fn(async () => ID_DA_CONVERSA);
 const criarNegocio = vi.fn(async () => ({ id: "l1" }));
 vi.mock("@/app/api/v1/leads/_handler", () => ({ createLeadHandler: criarNegocio }));
+// The double has no pgcrypto: hand the document hash over as the database would compute it.
+vi.mock("@/lib/contacts/cpf", async (original) => ({
+  ...(await original<typeof import("@/lib/contacts/cpf")>()),
+  camposCpfParaGravar: async (_db: unknown, cpf: string) => ({ cpf_hash: `hash-${cpf}` }),
+}));
 vi.mock("@/lib/carteira/posse", () => ({ conferirPosse: sessaoDoSetup, respostaDaPosse: () => new Response(null, { status: 403 }) }));
 vi.mock("@/lib/followup/enroll", () => ({ enrollFollowupFlow: inscreverNoFluxo }));
 vi.mock("@/lib/automation/start-conversation", () => ({
@@ -384,5 +389,38 @@ describe("the load of the colleagues of a restricted seller", () => {
   it("is counted as before with the option off", async () => {
     mundo.restricted = false;
     await expect(cargas()).resolves.toEqual({ [VENDEDOR]: 1, [OUTRO]: 0 });
+  });
+});
+
+describe.each([
+  ["e-mail", { email: "a@example.com" }, "uniq_contacts_org_email", "Não é possível usar este e-mail. Fale com o gestor."],
+  ["CPF", { cpf: "52998224725" }, "uniq_contacts_org_cpf", "Não é possível usar este documento. Fale com o gestor."],
+])("a repeated %s of a hidden contact", (_nome, campo, indice, frase) => {
+  it("answers neutrally, without the id of the contact", async () => {
+    mundo.writeError = { code: "23505", message: `duplicate key value violates unique constraint "${indice}"` };
+    mundo.admin.contacts = [{ id: ID }];
+    const { createContactHandler } = await import("@/app/api/v1/contacts/_handler");
+    const ctx = { organization_id: ORG, actor: { type: "user" as const, id: VENDEDOR, role: "agent" as const }, requestId: "r1" };
+    const erro = await createContactHandler(sessaoFalsa() as never, ctx, { name: "Ana", ...campo } as never).then(
+      () => null,
+      (e: { status: number; message: string; details?: unknown }) => e,
+    );
+    expect([erro?.status, erro?.message, erro?.details]).toEqual([409, frase, undefined]);
+  });
+});
+
+describe("a repeated CPF of a contact the caller reads", () => {
+  it("still names it, as before", async () => {
+    mundo.restricted = false;
+    mundo.writeError = { code: "23505", message: 'violates unique constraint "uniq_contacts_org_cpf"' };
+    mundo.admin.contacts = [{ id: ID }];
+    mundo.session.contacts = [{ id: ID }];
+    const { createContactHandler } = await import("@/app/api/v1/contacts/_handler");
+    const ctx = { organization_id: ORG, actor: { type: "user" as const, id: VENDEDOR, role: "agent" as const }, requestId: "r1" };
+    const erro = await createContactHandler(sessaoFalsa() as never, ctx, { name: "Ana", cpf: "52998224725" } as never).then(
+      () => null,
+      (e: { details?: unknown }) => e,
+    );
+    expect(erro?.details).toEqual({ contact_id: ID });
   });
 });

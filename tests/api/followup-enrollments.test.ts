@@ -19,6 +19,8 @@ import { fail } from "@/lib/api/wrappers";
 import { ROLE_RANK, type AuthUser, type Role } from "@/lib/auth/types";
 import type { FlowGraph, FlowNode, FlowEdge } from "@/lib/followup/graph-schema";
 
+// This suite is about enrolment; hidden contacts are covered in tests/unit/rotas-escondem-contacto-b.test.ts.
+vi.mock("@/lib/contacts/session-sees", () => import("../unit/helpers/opcao-desligada"));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
