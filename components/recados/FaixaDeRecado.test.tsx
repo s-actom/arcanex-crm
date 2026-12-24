@@ -216,6 +216,23 @@ describe("o registro do que a tela mostrou não se perde calado", () => {
     expect(pedidosEm(api.post, "/estreia")).toHaveLength(2);
   });
 
+  it.each(["answers", "fails"])("closing waits for an `exibida` still in flight that %s", async (outcome) => {
+    let finish!: () => void;
+    api.post.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          finish = () => (outcome === "answers" ? resolve({ data: {} }) : reject(new Error("offline")));
+        }),
+    );
+    montar(painelDeTeste({ faixa: faixa("aviso", ["a1"], 1), recados: [aviso("a1", { titulo: "Versão 2 saiu" })] }));
+    await waitFor(() => expect(pedidosEm(api.post, "/faixa")).toEqual([{ evento: "exibida", ids: ["a1"] }]));
+    fireEvent.click(screen.getByRole("button", { name: "Fechar" }));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(pedidosEm(api.post, "/faixa")).not.toContainEqual({ evento: "encerrada", ids: ["a1"] });
+    await act(async () => finish());
+    await waitFor(() => expect(pedidosEm(api.post, "/faixa")).toContainEqual({ evento: "encerrada", ids: ["a1"] }));
+  });
+
   it("`exibida` que não chegou é tentada de novo a cada leitura do painel, até chegar", async () => {
     api.post.mockRejectedValueOnce(new ApiError(503, "internal_error", undefined, "req-1"));
     const { cliente } = montar(painelDeTeste({ faixa: faixa("aviso", ["a1"], 1), recados: [aviso("a1")] }));
