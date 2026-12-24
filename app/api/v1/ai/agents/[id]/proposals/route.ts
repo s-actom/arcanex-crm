@@ -13,6 +13,7 @@ import { z } from "zod";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
+import { callerOf, isRestricted } from "@/lib/contacts/session-sees";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -57,6 +58,9 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
     });
   }
   const { status, limit } = parsed.data;
+
+  // AI-distilled text may quote a hidden client: a restricted seller gets none of it, as the table rule says.
+  if (await isRestricted(callerOf(authz))) return ok({ items: [] }, { requestId });
 
   const admin = createAdminClient();
   // O agente existe nesta org? (as propostas são org-scoped; a tela é por agente)

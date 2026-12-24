@@ -5,6 +5,9 @@
 
 /** Looked at: holds nothing about a hidden contact, or another policy already restricts it. */
 export const REASONS: Record<string, string> = {
+  org_memory_entries: "restricted by policy: a restricted seller reads none of the AI-distilled text (9850) [policy]",
+  org_memory_versions: "restricted by policy: a restricted seller reads none of the AI-distilled text (9850) [policy]",
+  flywheel_distiller_proposals: "restricted by policy: a restricted seller reads none of the AI-distilled text (9850) [policy]",
   account_plans: "catalog [columns and writer path]",
   agencia_clientes: "restricted by policy: agency managers only [policy]",
   agencia_configuracoes: "restricted by policy: agency managers only [policy]",
@@ -113,11 +116,8 @@ export const UNPROVEN: Record<string, string> = {
   ai_knowledge_sources: "source_metadata accepts any jsonb from the API; name and file name are free text (seen: route schema read)",
   ai_knowledge_versions: "sources_snapshot and error_message; may repeat source names or provider errors (seen: columns)",
   channel_sessions: "metadata jsonb includes ai_test_phone_numbers typed by admin (may be real customers); not all writers read (seen: partial writer read)",
-  flywheel_distiller_proposals: "AI bullet distilled from a real conversation (prompt forbids lead data, nothing enforces it) (seen: seeded row read by restricted seller; writer read)",
   import_batches: "file name and column mapping chosen by uploader (handled by the import fix) (seen: columns)",
   meta_templates: "saved_values holds sample template variables typed by staff; may hold a real name or phone (seen: columns)",
-  org_memory_entries: "free text company memory entries; may mention customers (seen: writer path)",
-  org_memory_versions: "free text company memory (typed, or applied from AI proposals); may mention customers (seen: seeded row read by restricted seller; writer read)",
   playbook_pointers: "playbook text, can receive an applied AI proposal (seen: writer path)",
   playbook_versions: "playbook text, can receive an applied AI proposal (seen: writer path)",
   skill_pointers: "skill body is free text authored by staff or platform (seen: writer path)",

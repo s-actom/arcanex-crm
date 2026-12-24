@@ -62,6 +62,17 @@ create trigger ai_chunks_saem_com_a_conversa after delete on public.conversation
 -- The history import cursor holds contact ids and phone numbers, and only the server reads the table.
 drop policy if exists mfa_session_proven on public.importacoes_de_historico;
 revoke select on public.importacoes_de_historico from authenticated;
+-- Text the AI distils from conversations (improvement proposals and company memory) may quote a hidden client:
+-- with the option on, a restricted seller reads none of it. Nothing changes for anyone else.
+drop policy if exists ai_learned_text_restricted on public.flywheel_distiller_proposals;
+create policy ai_learned_text_restricted on public.flywheel_distiller_proposals as restrictive for select to authenticated
+  using (organization_id not in (select o from private.fn_orgs_restritas() o));
+drop policy if exists ai_learned_text_restricted on public.org_memory_versions;
+create policy ai_learned_text_restricted on public.org_memory_versions as restrictive for select to authenticated
+  using (organization_id not in (select o from private.fn_orgs_restritas() o));
+drop policy if exists ai_learned_text_restricted on public.org_memory_entries;
+create policy ai_learned_text_restricted on public.org_memory_entries as restrictive for select to authenticated
+  using (organization_id not in (select o from private.fn_orgs_restritas() o));
 -- The two searches run as definer and would skip the policy.
 create or replace function public.retrieve_top_k_chunks(
   p_organization_id uuid,
