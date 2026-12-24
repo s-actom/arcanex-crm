@@ -112,6 +112,10 @@ test.describe("J20.18 — resposta manual pelo celular pausa a IA (sem apagar a 
     seedBase();
   });
 
+  test.afterAll(() => {
+    execFileSync("npx", ["tsx", "scripts/e2e-elegibilidade-helpers.ts", "release-credential"], { stdio: "inherit" });
+  });
+
   test("conversa autorizada → mensagem fromMe genuína pausa a IA; autorização sobrevive; a volta é pela tela", async ({
     page,
   }) => {

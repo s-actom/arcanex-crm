@@ -122,6 +122,10 @@ test.describe("J20.6 — a submissão do Respondi autoriza a IA", () => {
     seedBase();
   });
 
+  test.afterAll(() => {
+    execFileSync("npx", ["tsx", "scripts/e2e-elegibilidade-helpers.ts", "release-credential"], { stdio: "inherit" });
+  });
+
   test("Respondi autoriza o contato; o retorno do lead gera turno; número não-autorizado NÃO gera", async ({
     page,
   }) => {

@@ -232,6 +232,11 @@ test.describe("busca dentro da conversa", () => {
       .filter({ hasText: "Resultados nas mensagens carregadas" });
     await expect(contador).toHaveText(/Resultados nas mensagens carregadas:\s*2$/);
     await expect(page.locator('[data-search-match="true"]')).toHaveCount(2);
+    // Reduced motion (see playwright.config) gives every element a .01ms transition, so on the
+    // frame the class arrives the computed shadow is still the old one. Wait for the paint.
+    await expect
+      .poll(async () => (await medirBolhas(page)).filter((m) => m.anel).length)
+      .toBe(2);
 
     const medidas = await medirBolhas(page);
     console.info(`busca-na-conversa · bolhas: ${JSON.stringify(medidas)}`);
