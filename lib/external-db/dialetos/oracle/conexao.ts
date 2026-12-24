@@ -22,7 +22,7 @@ import oracledb from "oracledb";
 
 import { logger } from "@/lib/logger";
 
-import "./guarda-de-rede";
+import { exigirGuardaNoDriver } from "./guarda-de-rede";
 import { interpretarPrivilegiosOracle, AVISO_SEM_CONFERIR } from "./grants";
 import type { ResultadoDeTeste } from "../../conexao";
 import { MENSAGEM_SERVICE_NAME_ORACLE, SERVICE_NAME_ORACLE } from "../../schemas";
@@ -146,7 +146,7 @@ export function obterPoolOracle(c: ConexaoExterna): Promise<PoolOracle> {
   }
   const entrada: Entrada = {
     chave,
-    pool: Promise.resolve()
+    pool: exigirGuardaNoDriver()
       .then(() => oracledb.createPool(configOracle(c)) as unknown as Promise<PoolOracle>)
       .catch((err: unknown) => {
         // Não deixa um pool que falhou preso no cache: o próximo teste tenta de novo.
@@ -232,6 +232,7 @@ function mensagemSegura(err: unknown): string {
 export async function testarConexaoOracle(c: ConexaoExterna): Promise<ResultadoDeTeste> {
   let cliente: ConexaoOracle | null = null;
   try {
+    await exigirGuardaNoDriver();
     cliente = (await oracledb.getConnection(credenciaisOracle(c))) as unknown as ConexaoOracle;
     cliente.callTimeout = CALL_TIMEOUT_MS;
     await cliente.execute("SELECT 1 FROM DUAL");

@@ -10,7 +10,15 @@ import { createServer, type Server, type Socket } from "node:net";
 
 // @ts-expect-error -- internal module of the pinned driver, ships no types
 import NTTCP from "oracledb/lib/thin/sqlnet/ntTcp.js";
+import oracledb from "oracledb";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+// Taken before the guard is imported: the method as the driver ships it.
+const semGuarda = vi.hoisted(() => ({ ntConnect: undefined as unknown }));
+vi.hoisted(() => {
+  const requerer = process.getBuiltinModule("node:module").createRequire(import.meta.url);
+  semGuarda.ntConnect = requerer("oracledb/lib/thin/sqlnet/ntTcp.js").prototype.ntConnect;
+});
 
 vi.mock("../../guardas", async (importarOriginal) => {
   const real = await importarOriginal<typeof import("../../guardas")>();
@@ -177,6 +185,41 @@ describe("oracle network guard", () => {
 
     expect(transporte.connected).toBe(true);
     transporte.stream.destroy();
+  });
+
+  it("contacts no server when the driver runs a copy without the guard", async () => {
+    const proibido = await alvo("127.0.0.1");
+    const servidor = await listener(endereco("127.0.0.1", proibido.porta));
+    vi.resetModules();
+    const semProva = await import("./conexao"); // fresh module: nothing proven yet
+    const guardado = NTTCP.prototype.ntConnect;
+    NTTCP.prototype.ntConnect = semGuarda.ntConnect; // what a second copy looks like to the driver
+    try {
+      const resultado = await semProva.testarConexaoOracle(conexao(servidor.porta));
+      expect(resultado).toMatchObject({ ok: false, erro: expect.stringContaining("is not active") });
+      const pool = semProva.obterPoolOracle(conexao(servidor.porta));
+      await expect(pool).rejects.toThrow("is not active");
+      expect(servidor.bytes()).toBe(0);
+      expect(proibido.bytes()).toBe(0);
+    } finally {
+      NTTCP.prototype.ntConnect = guardado;
+    }
+  });
+
+  it("keeps trying the other addresses of a list after refusing one", async () => {
+    const proibido = await alvo("127.0.0.1");
+    const permitido = await alvo("::1");
+
+    await expect(
+      oracledb.getConnection({
+        user: "scott",
+        password: "test-only",
+        connectString: `(DESCRIPTION=(ADDRESS_LIST=${endereco("127.0.0.1", proibido.porta)}${endereco("::1", permitido.porta)})(CONNECT_DATA=(SERVICE_NAME=XEPDB1)))`,
+      }),
+    ).rejects.toThrow();
+
+    expect(proibido.bytes()).toBe(0);
+    expect(permitido.bytes()).toBeGreaterThan(0);
   });
 
   it("refuses to load when the driver no longer has the hook point", async () => {

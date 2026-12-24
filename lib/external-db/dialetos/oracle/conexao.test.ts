@@ -5,6 +5,9 @@ const { criarPool, obterConexao } = vi.hoisted(() => ({
   obterConexao: vi.fn(),
 }));
 
+// The driver is mocked here; the self-check is covered in `guarda-de-rede.test.ts`.
+vi.mock("./guarda-de-rede", () => ({ exigirGuardaNoDriver: async () => undefined }));
+
 vi.mock("oracledb", () => ({
   default: { createPool: criarPool, getConnection: obterConexao, OUT_FORMAT_OBJECT: 4002 },
 }));
