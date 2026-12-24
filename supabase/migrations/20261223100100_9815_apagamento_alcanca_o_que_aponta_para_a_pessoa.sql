@@ -1409,10 +1409,17 @@ grant execute on function public.fn_lgpd_enfileirar_anonimizados_antigos() to se
 -- (request worker or the administration button), so both clean the audit entries.
 create or replace function public.fn_lgpd_ficha_anonimizada()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
-declare v_item uuid;
+declare
+  v_item uuid;
+  v_fichas jsonb := public.fn_lgpd_fichas(old.organization_id, jsonb_build_array(to_jsonb(old)));
 begin
-  v_item := public.fn_lgpd_enfileirar(old.organization_id,
-    public.fn_lgpd_fichas(old.organization_id, jsonb_build_array(to_jsonb(old))), 'anonimizar');
+  v_item := public.fn_lgpd_enfileirar(old.organization_id, v_fichas, 'anonimizar');
+  -- The cascade unlinks the orders before COMMIT, where nothing can find them any more:
+  -- their free keys are cleaned now, while still linked. The order and its values stay.
+  update orders o set payload = public.fn_lgpd_sem_identificadores(o.payload,
+      array(select jsonb_array_elements_text(v_fichas -> 0 -> 'telefones'))
+        || array_remove(array[v_fichas -> 0 ->> 'email', v_fichas -> 0 ->> 'nome'], null))
+   where o.organization_id = old.organization_id and o.contact_id = old.id and o.payload is not null;
   -- The cascade queues the photo before the flip.
   insert into lgpd_ficheiros_do_apagamento (item_id, organization_id, bucket, object_path)
   select v_item, q.organization_id, q.bucket, q.object_path from storage_redaction_queue q
