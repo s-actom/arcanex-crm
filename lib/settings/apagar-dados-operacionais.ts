@@ -352,7 +352,6 @@ export async function apagarDadosOperacionaisDaOrg(
   for (const [tabela, limpar] of [
     ["webhook_events_log", fecharAvisosDeLoja],
     ["importacoes_de_historico", tirarTelefoneDosCursores],
-    ["hotelaria_reservas", limparReservas],
   ] as const) {
     const erro = await limpar(client, organizationId);
     if (erro) {
@@ -365,6 +364,12 @@ export async function apagarDadosOperacionaisDaOrg(
     if (erro) {
       return { ok: false, falha: { tabela, mensagem: erro }, counts, pdfsRemovidos: 0, pdfsPorRemover: true };
     }
+  }
+
+  // After the roots: a reservation the hotel system sends while they are being deleted is cleaned too.
+  const erroDasReservas = await limparReservas(client, organizationId);
+  if (erroDasReservas) {
+    return { ok: false, falha: { tabela: "hotelaria_reservas", mensagem: erroDasReservas }, counts, pdfsRemovidos: 0, pdfsPorRemover: true };
   }
 
   // D10: os PDFs de proposta (bucket `propostas`, path `<org>/<id>.pdf` —

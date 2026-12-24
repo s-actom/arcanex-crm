@@ -15,6 +15,8 @@ const FONE = ["+351911000111", "+351922000222"];
 let db: Client;
 
 /** The few calls the wipe makes to supabase-js, as SQL. */
+/** Runs once, when the wipe is already deleting the roots. */
+let aMeio: (() => Promise<unknown>) | null = null;
 function consulta(tabela: string, apaga: boolean, muda?: Record<string, unknown>, colunas = "1") {
   const onde: string[] = [];
   const valores: unknown[] = [];
@@ -46,8 +48,13 @@ function consulta(tabela: string, apaga: boolean, muda?: Record<string, unknown>
       const r = await db.query(`select id from ${tabela} where ${onde.join(" and ")} order by id offset ${salto} limit 1`, valores);
       return { data: r.rows[0] ?? null, error: null };
     },
-    then: (ok: (v: unknown) => unknown, falha: (e: unknown) => unknown) =>
-      db
+    then: async (ok: (v: unknown) => unknown, falha: (e: unknown) => unknown) => {
+      if (apaga && tabela === "messages" && aMeio) {
+        const chega = aMeio;
+        aMeio = null;
+        await chega();
+      }
+      return db
         .query(
           muda
             ? `update ${tabela} set ${sets.join(", ")} where ${onde.join(" and ")}`
@@ -55,7 +62,8 @@ function consulta(tabela: string, apaga: boolean, muda?: Record<string, unknown>
           valores,
         )
         .then((r) => ({ data: r.rows, count: r.rowCount, error: null }), (e) => ({ data: null, count: null, error: e }))
-        .then(ok, falha),
+        .then(ok, falha);
+    },
   };
   return q;
 }
@@ -147,9 +155,19 @@ describe("clear data leaves no copy of the customer", () => {
     expect(await ondeAparece(0)).toEqual(
       expect.arrayContaining(["agent_inbox_items:1", "event_log:1", "idempotency_keys:1", "outbound_copies:1"]),
     );
+    // The hotel system sends a reservation in the middle of the wipe.
+    aMeio = () =>
+      db.query(
+        `with r as (insert into hotelaria_reservas (organization_id, propriedade_id, external_id, status, chegada, saida, observacoes)
+                    select organization_id, id, 'r2', 'confirmada', current_date, current_date + 2, $2 from hotelaria_propriedades where organization_id = $1 returning propriedade_id, id)
+         insert into hotelaria_recebimentos (organization_id, propriedade_id, origem, chave, estado, external_id, reserva_id)
+         select $1, propriedade_id, 'webhook', 'h2', 'processado', 'r2', id from r`,
+        [ORG, `${NOME[0]} ${FONE[0]}`],
+      );
     const r = await apagarDadosOperacionaisDaOrg(cliente as never, ORG);
     expect(r).toMatchObject({ ok: true });
-    expect(await reservas(ORG)).toEqual(["r1:confirmada:1:true"]);
+    expect(aMeio).toBeNull();
+    expect((await reservas(ORG)).sort()).toEqual(["r1:confirmada:1:true", "r2:confirmada:2:true"]);
     expect(await reservas(VIZINHA)).toEqual(["r1:confirmada:1:false"]);
     // Without its receipt, the hotel sending the same reservation again writes the guest back.
     const recibos = async (org: string) => (await db.query("select count(*)::int as n from hotelaria_recebimentos where organization_id = $1", [org])).rows[0].n;
