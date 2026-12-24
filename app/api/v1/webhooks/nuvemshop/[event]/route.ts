@@ -10,7 +10,8 @@
  *     deduplicate (provider, organization_id, external_id) for idempotency.
  *  5. Emit a row in event_log via the `emit_event` SQL function. Workers
  *     consume from there — no heavy processing inside the request lifecycle.
- *  6. Always 200 quickly (Nuvemshop disables webhooks after 5 consecutive 5xx).
+ *  6. Answer quickly. A database failure answers 500/503 so Nuvemshop delivers
+ *     again; a resend emits only if the stored notice has no event yet.
  */
 
 import type { NextRequest, NextResponse } from "next/server";
@@ -19,6 +20,7 @@ import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { slugToEvent } from "@/lib/nuvemshop/config";
 import { verifyHmac } from "@/lib/nuvemshop/oauth";
+import { claimedNotice, emitClaimedNotice, emitResentNotice } from "@/lib/webhooks/emit-once";
 import {
   lojaEmMaisDeUmaEmpresa,
   recusarLojaEmMaisDeUmaEmpresa,
@@ -84,7 +86,12 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       event,
     );
   }
-  if (lookupErr || !integration) {
+  if (lookupErr) {
+    // A failure is not "unknown store": 500 makes Nuvemshop deliver again.
+    console.error("[nuvemshop.webhook] tenant_integrations lookup failed", lookupErr.message);
+    return fail("internal_error", "webhook_lookup_failed", 500);
+  }
+  if (!integration) {
     // No tenant matches — could be a stale subscription or test ping. We
     // intentionally return 200 so Nuvemshop stops retrying, but log silently.
     return ok({ accepted: false, reason: "tenant_not_found" });
@@ -119,21 +126,6 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
 
   const externalId = externalIdFor(event, body);
 
-  // Idempotent log insert. The manual pre-check avoids relying on the insert
-  // failing; the partial unique index `uniq_webhook_events_log_nuvemshop`
-  // (migration 9763) is what guards the race between simultaneous deliveries.
-  const { data: existing } = await admin
-    .from("webhook_events_log")
-    .select("id")
-    .eq("provider", "nuvemshop")
-    .eq("organization_id", integration.organization_id)
-    .eq("external_id", externalId)
-    .maybeSingle();
-
-  if (existing) {
-    return ok({ accepted: true, idempotent: true });
-  }
-
   const headersJson: Record<string, string> = {};
   req.headers.forEach((value, key) => {
     // Strip auth-sensitive headers from the log.
@@ -141,32 +133,6 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     if (key.toLowerCase() === "cookie") return;
     headersJson[key] = value;
   });
-
-  const { error: insertErr } = await admin.from("webhook_events_log").insert({
-    organization_id: integration.organization_id,
-    provider: "nuvemshop",
-    http_method: "POST",
-    headers: headersJson,
-    raw_body: rawBody,
-    payload_parsed: body,
-    signature_header: sigHeader ?? null,
-    valid_signature: true,
-    event_type: event,
-    external_id: externalId,
-    status: "received",
-    attempts: 0,
-  });
-
-  if (insertErr) {
-    // 23505 = corrida entre duas entregas simultâneas: o índice parcial cravou
-    // a primeira e esta é a duplicata — ack, não 500 (o Nuvemshop reentregaria
-    // por mais 48h).
-    if ((insertErr as { code?: string }).code === "23505") {
-      return ok({ accepted: true, idempotent: true });
-    }
-    // Don't block on log insert failures — still emit the event.
-    console.error("[nuvemshop.webhook] webhook_events_log insert failed", insertErr.message);
-  }
 
   // ── O CATÁLOGO NUNCA CHEGAVA AO ACERVO ────────────────────────────────────
   //
@@ -193,23 +159,65 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   const eventLogType = ehProduto
     ? "nuvemshop.product_synced"
     : `nuvemshop.${event.replace("/", "_")}`;
-  const { error: emitErr } = await admin.rpc("emit_event", {
-    p_event_type: eventLogType,
-    p_entity_kind: "nuvemshop_webhook",
-    p_entity_id: null,
-    p_payload: ehProduto
-      ? ({
-          ...(body as unknown as Record<string, unknown>),
-          product_id: String((body as { id?: unknown }).id ?? ""),
-          acao: event.slice("product/".length),
-        } as Record<string, unknown>)
-      : (body as unknown as Record<string, unknown>),
-    p_metadata: { external_id: externalId, store_id: storeId },
-    p_organization_id: integration.organization_id,
-  });
-  if (emitErr) {
-    console.error("[nuvemshop.webhook] emit_event failed", emitErr.message);
+  const organizationId = integration.organization_id;
+  const emit = () =>
+    admin.rpc("emit_event", {
+      p_event_type: eventLogType,
+      p_entity_kind: "nuvemshop_webhook",
+      p_entity_id: null,
+      p_payload: ehProduto
+        ? ({
+            ...(body as unknown as Record<string, unknown>),
+            product_id: String((body as { id?: unknown }).id ?? ""),
+            acao: event.slice("product/".length),
+          } as Record<string, unknown>)
+        : (body as unknown as Record<string, unknown>),
+      p_metadata: { external_id: externalId, store_id: storeId },
+      p_organization_id: organizationId,
+    });
+
+  // Idempotent log insert: the partial unique index `uniq_webhook_events_log_nuvemshop`
+  // (migration 9763) turns a resend into 23505.
+  const { data: notice, error: insertErr } = await admin
+    .from("webhook_events_log")
+    .insert({
+      organization_id: integration.organization_id,
+      provider: "nuvemshop",
+      http_method: "POST",
+      headers: headersJson,
+      raw_body: rawBody,
+      payload_parsed: body,
+      signature_header: sigHeader ?? null,
+      valid_signature: true,
+      event_type: event,
+      external_id: externalId,
+      status: "received",
+      ...claimedNotice(),
+    })
+    .select("id")
+    .single();
+
+  const duplicate = (insertErr as { code?: string } | null)?.code === "23505";
+  // Don't block on log insert failures — still emit the event.
+  if (insertErr && !duplicate) {
+    console.error("[nuvemshop.webhook] webhook_events_log insert failed", insertErr.message);
   }
+
+  let outcome;
+  if (duplicate) {
+    outcome = await emitResentNotice(
+      admin,
+      { organizationId, provider: "nuvemshop", externalId, eventType: eventLogType },
+      emit,
+    );
+  } else if (notice) {
+    outcome = await emitClaimedNotice(admin, { organizationId, noticeId: notice.id }, emit);
+  } else {
+    outcome = (await emit()).error ? "failed" : "emitted";
+  }
+  if (outcome === "done") return ok({ accepted: true, idempotent: true });
+  if (outcome === "busy") return fail("service_unavailable", "delivery_in_progress", 503);
+  if (outcome === "failed") return fail("internal_error", "webhook_emit_failed", 500);
 
   await audit({
     action: "nuvemshop.webhook_received",

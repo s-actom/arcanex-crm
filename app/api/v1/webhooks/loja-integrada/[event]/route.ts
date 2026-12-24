@@ -24,7 +24,10 @@
  */
 
 import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
+import { randomUUID } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
+import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
+import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import {
@@ -35,9 +38,15 @@ import {
   idDoAviso,
   segredoConfere,
 } from "@/lib/loja-integrada/config";
+import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  MAX_STORE_BODY_BYTES,
+  mayAuditRefusal,
+  STORE_REQUESTS_PER_MINUTE,
+} from "@/lib/webhooks/store-receiver";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -63,12 +72,30 @@ function objeto(valor: unknown): Corpo | null {
     : null;
 }
 
+/**
+ * One answer for unknown store, missing secret, wrong secret and module off for
+ * the company: telling them apart would reveal which stores are connected.
+ * Nothing is accepted, so a real store keeps being refused until it is fixed.
+ */
+function refused() {
+  return fail("unauthenticated", "invalid_signature", 401);
+}
+
 /** O corpo é o pedido no topo; `{ data }` e `{ pedido }` também são aceitos. */
 function corpoDoPedido(body: Corpo): Corpo {
   return objeto(body.data) ?? objeto(body.pedido) ?? body;
 }
 
 export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextResponse> {
+  // No identifiable IP, no bucket: a global one would lock every store at once.
+  const ip = ipDoCliente(req.headers);
+  if (ip) {
+    const limit = await checkRateLimit(`loja_integrada_webhook:${ip}`, STORE_REQUESTS_PER_MINUTE, 60);
+    if (!limit.allowed) {
+      return fail("rate_limited", "too_many_requests", 429, { headers: { "Retry-After": "60" } });
+    }
+  }
+
   // Módulo desligado (o padrão de fábrica) = a rota não existe. 404 igual ao de
   // evento desconhecido, e ANTES de ler corpo ou tocar `tenant_integrations`:
   // instalação que não usa a Loja Integrada não recebe corpo de terceiro.
@@ -83,7 +110,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     return fail("not_found", `evento desconhecido da Loja Integrada: ${slug}`, 404);
   }
 
-  const rawBody = await req.text();
+  const read = await lerCorpoComTeto(req, MAX_STORE_BODY_BYTES, { requestId: randomUUID() });
+  if (!read.ok) return read.response as NextResponse;
+  const rawBody = await read.corpo.text();
   let body: Corpo;
   try {
     const parseado = JSON.parse(rawBody) as unknown;
@@ -121,22 +150,23 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     });
     return fail("internal_error", "Não foi possível registrar o aviso.", 500);
   }
-  if (!integracao) {
-    // Loja sem integração (aviso órfão ou teste de configuração): 200 para a
-    // plataforma parar de reenviar, sem gravar nada.
-    return ok({ accepted: false, reason: "tenant_not_found" });
+  if (!integracao) return refused();
+  if (!(await moduloLigado(admin, "loja_integrada", integracao.organization_id))) {
+    return await recusaDeModulo(undefined, refused(), integracao.organization_id);
   }
 
   const segredoGuardado = integracao.webhook_secret_encrypted;
   if (!segredoGuardado) {
-    await audit({
-      action: "loja_integrada.webhook_sem_segredo",
-      organizationId: integracao.organization_id,
-      metadata: { evento, loja },
-    });
     // Sem segredo configurado não há como autenticar: recusa (falha fechada),
     // nunca "aceita porque não tem o que conferir".
-    return fail("internal_error", "secret_not_configured", 500);
+    if (await mayAuditRefusal(integracao.organization_id)) {
+      await audit({
+        action: "loja_integrada.webhook_sem_segredo",
+        organizationId: integracao.organization_id,
+        metadata: { evento, loja },
+      });
+    }
+    return refused();
   }
 
   const dec = await admin.rpc("fn_decrypt_oauth", { ciphertext: segredoGuardado });
@@ -151,13 +181,15 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
 
   const tokenRecebido = req.headers.get(CABECALHO_DO_SEGREDO);
   if (!segredoConfere(tokenRecebido, dec.data as string)) {
-    await audit({
-      action: "loja_integrada.webhook_invalid_signature",
-      organizationId: integracao.organization_id,
-      metadata: { evento, loja, tinha_token: Boolean(tokenRecebido) },
-    });
+    if (await mayAuditRefusal(integracao.organization_id)) {
+      await audit({
+        action: "loja_integrada.webhook_invalid_signature",
+        organizationId: integracao.organization_id,
+        metadata: { evento, loja, tinha_token: Boolean(tokenRecebido) },
+      });
+    }
     // Assinatura errada/ausente: NADA é gravado (nem log de webhook, nem evento).
-    return fail("unauthenticated", "invalid_signature", 401);
+    return refused();
   }
 
   const idDoRecurso =
