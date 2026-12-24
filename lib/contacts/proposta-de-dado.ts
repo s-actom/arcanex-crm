@@ -22,7 +22,7 @@
  * O que esta exceção NÃO abre: número existente nunca é substituído (a trava é
  * `phone_number is null` DENTRO do UPDATE — a mesma leitura que a rota de
  * decisão usa no `status pending`), nenhum outro campo grava sem decisão
- * humana, e valor que não vira E.164 continua só como proposta.
+ * humana, e valor que não vira E.164 com o país da empresa não é gravado nem proposto.
  *
  * A gravação deixa DUAS trilhas, e elas são diferentes de propósito:
  * a auditoria `contact.field_auto_applied` (quem audita) e a atividade
@@ -41,16 +41,17 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { normalizePhoneForCountry, samePhone } from "@/lib/channels/phone-variants";
 import {
   lerTelefoneDeFichaVazia,
   registrarTelefoneAplicadoNaTimeline,
 } from "@/lib/contacts/telefone-aplicado";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
+import { codigoDoPaisDaImportacao } from "@/lib/legal/perfil-do-pais";
 import { logger } from "@/lib/logger";
 import { PHONE_REGEX } from "@/lib/schemas/contacts";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { normalizePhoneBR } from "@/lib/webhooks/inbound";
 
 /**
  * Os campos que a IA pode propor. Fechado, e igual ao CHECK de
@@ -145,19 +146,19 @@ export function valorAceitavel(campo: CampoProponivel, valor: string): boolean {
  * O telefone que a pessoa escreveu, em **E.164** — ou `null` quando não dá
  * para gravar com segurança (issue #2593).
  *
- * A regra é a da CASA: `normalizePhoneBR` (`lib/webhooks/inbound.ts`), a mesma
- * que a ingestão de webhook e a importação de planilha usam — 10 ou 11 dígitos
- * sem DDI são DDD + número e ganham `+55`, quem já vem com `+` é respeitado,
- * e o resto devolve `null`. Reusar em vez de reescrever é o ponto: uma segunda
- * implementação é como `+119****8888` nasceu, e um `+11` é os Estados Unidos.
+ * The rule is the one of the house: `normalizePhoneForCountry`, the same that the webhooks
+ * and the spreadsheet import use, with the country of the company. A number that comes with
+ * its `+` is respected, a national one gets the code of the country, and what does not fit is
+ * `null`: "(11) 99999-8888" written as `+11…` is a number of the United States, and whoever
+ * approves it writes to somebody else.
  *
  * O `+` entre 8 e 15 dígitos é a MESMA fronteira do CHECK
  * `contacts_phone_e164_format` (baseline.sql) e do `PHONE_REGEX` do
  * `contactPatchSchema` — divergir faria a gravação passar aqui e morrer no
  * banco, com o erro aparecendo para quem não causou.
  */
-export function telefoneE164(valor: string): string | null {
-  const e164 = normalizePhoneBR(valor);
+export function telefoneE164(valor: string, pais: string): string | null {
+  const e164 = normalizePhoneForCountry(valor, pais);
   if (!e164 || !PHONE_REGEX.test(e164)) return null;
   return e164;
 }
@@ -166,7 +167,6 @@ export function telefoneE164(valor: string): string | null {
 function normalizar(campo: CampoProponivel, valor: string): string {
   const v = valor.trim();
   if (campo === "email") return v.toLowerCase();
-  if (campo === "phone_number") return `+${v.replace(/\D/g, "")}`;
   return v;
 }
 
@@ -182,7 +182,19 @@ export async function proporDadoDoContato(
   if (!valorAceitavel(campo, dados.valor)) {
     return { criada: false, motivo: "valor_invalido" };
   }
-  const valor = normalizar(campo, dados.valor);
+  let valor = normalizar(campo, dados.valor);
+  if (campo === "phone_number") {
+    let pais: string;
+    try {
+      pais = await codigoDoPaisDaImportacao(db, organizationId);
+    } catch (err) {
+      return { criada: false, motivo: "erro", detalhe: (err instanceof Error ? err.message : "country_unreadable").slice(0, 120) };
+    }
+    const e164 = telefoneE164(dados.valor, pais);
+    // Not even as a proposal: approving writes it as it is, and the messages follow it.
+    if (e164 === null) return { criada: false, motivo: "valor_invalido" };
+    valor = e164;
+  }
 
   const { data: contato, error: erroContato } = await db
     .from("contacts")
@@ -206,7 +218,7 @@ export async function proporDadoDoContato(
   }
 
   const atual = ((contato as Record<string, unknown>)[campo] as string | null) ?? null;
-  if (atual !== null && normalizar(campo, atual) === valor) {
+  if (atual !== null && (campo === "phone_number" ? samePhone(atual, valor) : normalizar(campo, atual) === valor)) {
     // Não há decisão a tomar. Sem esta recusa, o cliente repetir o próprio
     // e-mail encheria a fila de propostas que confirmam o que já é verdade.
     return { criada: false, motivo: "valor_igual_ao_atual" };
@@ -214,7 +226,7 @@ export async function proporDadoDoContato(
 
   // ── #2593: TELEFONE DE FICHA VAZIA VIRA ESCRITA, NÃO FILA ─────────────────
   //
-  // Só TELEFONE, só ficha SEM número, só valor que vira E.164 — E só com a
+  // Só TELEFONE, só ficha SEM número — E só com a
   // opção da organização LIGADA. Quem JÁ tem número nem chega aqui (`atual` não
   // é vazio) — trocar telefone continua exigindo decisão humana, e os outros
   // campos (e-mail, nome, nascimento) continuam só como proposta.
@@ -225,12 +237,11 @@ export async function proporDadoDoContato(
   // Desligado — que é o padrão de toda instalação —, o fluxo cai direto na
   // proposta de sempre; nada mais neste arquivo muda de comportamento.
   if (campo === "phone_number" && !atual?.trim()) {
-    const e164 = telefoneE164(dados.valor);
-    if (e164 && (await lerTelefoneDeFichaVazia(db, organizationId))) {
+    if (await lerTelefoneDeFichaVazia(db, organizationId)) {
       const gravado = await gravarTelefoneDeFichaVazia(db, {
         organizationId,
         contactId,
-        telefone: e164,
+        telefone: valor,
         consentAtual: ((contato as Record<string, unknown>).consent as Record<string, unknown> | null) ?? null,
       });
       // Só o UPDATE que casou UMA linha encerra aqui. Os outros desfechos —
@@ -246,11 +257,11 @@ export async function proporDadoDoContato(
         await registrarTelefoneAplicadoNaTimeline(db, {
           organizationId,
           contactId,
-          telefone: e164,
+          telefone: valor,
           agentId: dados.agentId ?? null,
           trecho: dados.trecho ?? null,
         });
-        return { criada: false, motivo: "aplicado_automaticamente", telefone: e164 };
+        return { criada: false, motivo: "aplicado_automaticamente", telefone: valor };
       }
     }
   }

@@ -682,5 +682,7 @@ export async function perfilDaOrganizacao(
 export async function codigoDoPaisDaImportacao(supabase: SupabaseClient, orgId: string): Promise<string> {
   const { data, error } = await supabase.from("organizations").select("country").eq("id", orgId).maybeSingle();
   if (error) throw new Error(`country_unreadable: ${error.message}`);
-  return perfilDoPais((data as { country?: string | null } | null)?.country ?? null).codigo;
+  // The column itself, not the profile: a country without one falls back to Brazil there, and a
+  // number of the United States would come out with +55.
+  return (data as { country?: string | null } | null)?.country?.trim().toUpperCase() || PAIS_PADRAO;
 }
