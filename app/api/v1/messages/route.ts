@@ -172,7 +172,7 @@ async function conversaDoTelefone(p: {
     }
     // A contact this seller does not see (or that is gone) is answered as `open-with-contact` answers it.
     if (motivo === "contact_not_found") {
-      throw new ApiError(404, "not_found", undefined, p.requestId, p.t("Contato não encontrado."));
+      throw new ApiError(404, "not_found", undefined, p.requestId, p.t("Não é possível usar este número. Fale com o gestor."));
     }
     if (motivo === "contact_personal") {
       throw new ApiError(403, "forbidden", undefined, p.requestId, p.t("Contato marcado como pessoal."));

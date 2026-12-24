@@ -71,7 +71,8 @@ export function hangingTables(databaseTypes: string): Set<string> {
   }
   const pointers = ["contact_id", "lead_id", "crm_lead_id", "conversation_id", "ref_id", "target_id", "entity_id"];
   const roots = new Set(["contacts", "crm_leads", "conversations"]);
-  const hung = new Set<string>(["contacts"]);
+  // people and company_people carry a contact's name, e-mail and role (9849).
+  const hung = new Set<string>(["contacts", "people", "company_people"]);
   for (const [name, t] of tables) {
     const points = pointers.some((p) => t.columns.get(p)?.startsWith("string"));
     const refers = t.fks.some(([, to, column]) => column === "id" && to !== name && roots.has(to));

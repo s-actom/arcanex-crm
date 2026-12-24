@@ -679,6 +679,10 @@ async function erroDeConflitoUnico(
         traduzir("Já existe um contato com este telefone.", idioma),
       );
     }
+    // Taken by a contact this caller cannot read: refuse without saying whose it is.
+    if (!existente && /uniq_contacts_org_phone|telefone_de_outra_ficha/.test(erro.message ?? "")) {
+      return new ApiError(409, "conflict", undefined, ctx.requestId, traduzir("Não é possível usar este número. Fale com o gestor.", idioma));
+    }
   }
 
   return null;
