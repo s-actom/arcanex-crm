@@ -269,7 +269,8 @@ function limparSonda(): void {
   `);
 }
 
-describe("LGPD — módulo que cria tabela com dado da pessoa tem que declarar a seção (D8)", () => {
+// Every case installs all the optional modules: 27 to 67 s each on a busy machine.
+describe("LGPD — módulo que cria tabela com dado da pessoa tem que declarar a seção (D8)", { timeout: 120_000 }, () => {
   afterEach(limparSonda);
 
   it("o mecanismo está de pé: modulo_secoes_lgpd existe e as funções de apoio existem", () => {
