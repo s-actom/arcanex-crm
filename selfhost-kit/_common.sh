@@ -1296,7 +1296,7 @@ $(COMPOSE_PROFILES=telefonia dc config --services 2>/dev/null || true)" ;; esac
 ligar_a_voz_que_corria() {  # <service that was running>...
   case " $* " in *" voice-agent "*) ;; *) return 0 ;; esac
   ligar_servicos voice-agent
-  [ -z "$SERVICOS_FORA" ] || c_red "$(t "⛔ Não voltaram: {1}. Para ligar à mão:  {2}" "$SERVICOS_FORA" "docker compose $(dc_files) up -d $SERVICOS_FORA")"
+  [ -z "$SERVICOS_FORA" ] || c_red "$(t "⛔ Não voltaram: {1}. Para ligar à mão:  {2}" "$SERVICOS_FORA" "docker compose $(dc_files) up -d --no-deps $SERVICOS_FORA")"
 }
 
 # What the newer version turned on and was not running before.
@@ -1408,6 +1408,10 @@ marca_deste_banco() {  # <record>
 tabelas_nossas() {
   pg_container -e PGCONNECT_TIMEOUT=10 postgres:17-alpine psql "$(url_do_schema)" -tAc "/*tabelas-nossas*/
     select count(*) from pg_tables where schemaname = 'public' and to_regclass('public.organizations') is not null" </dev/null 2>/dev/null || true
+}
+como_sair_do_banco_vazio() {
+  t "Este banco está vazio: não tem nenhuma tabela do CRM. Para repor uma cópia, rode:  {1}" "bash selfhost-kit/restore.sh <arquivo-db-*.sql.gz>"; echo
+  t "  Se é uma instalação nova que ficou pela metade, termine-a com:  {1}" "bash selfhost-kit/install.sh"
 }
 # As peças da API que os registros guardam, só se são do banco que o .env aponta agora.
 pecas_do_acesso_pendente() {
@@ -2279,13 +2283,13 @@ politica_de_pull_do_waha() {  # politica_de_pull_do_waha <imagem> → missing|al
 # run reads: one answer, from the moment the .env is loaded, for the question and for each `up`.
 # `gravar_imagens` writes the same in the .env later on. What the operator chose is kept.
 waha_desta_versao() {  # <envfile>
+  reavaliar_waha_padrao_no_ambiente "$1"   # first: it marks the default of this kit as such
   local waha_atual; waha_atual="$(sed -n 's/^WAHA_IMAGE=//p' "$1" 2>/dev/null | tail -1 | tr -d "\"'")"
   waha_atual="${waha_atual:-${WAHA_IMAGE:-}}"
   if waha_amd64_conhecido_em_arm "$(uname -m 2>/dev/null || true)" "$waha_atual" \
      || waha_pin_antigo_do_kit "$waha_atual"; then
     WAHA_IMAGE="$(imagem_waha_padrao_para_host)"; export WAHA_IMAGE
   fi
-  reavaliar_waha_padrao_no_ambiente "$1"
 }
 
 # ── WAHA is created again only with the CRM on ───────────────────────────────
@@ -2530,12 +2534,12 @@ recriar_o_proxy() {
     c_ylw "  é um arquivo seu em caddy-sites/. O que o Caddy disse:"
     printf '%s\n' "$PROXY_RECUSA" | tail -n 6 | sed 's/^/    /'
     c_ylw "  Depois de corrigir, confira: docker compose $(dc_files) run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile"
-    c_ylw "  e só com a conferência limpa aplique: docker compose $(dc_files) up -d --force-recreate caddy"
+    c_ylw "  e só com a conferência limpa aplique: docker compose $(dc_files) up -d --force-recreate --no-deps caddy"
     return 1
   fi
   dc up -d --force-recreate --no-deps caddy >/dev/null 2>&1 \
     && c_grn "✓ proxy recarregado com a configuração desta versão" \
-    || c_ylw "⚠ não consegui recriar o proxy — rode: docker compose $(dc_files) up -d --force-recreate caddy"
+    || c_ylw "⚠ não consegui recriar o proxy — rode: docker compose $(dc_files) up -d --force-recreate --no-deps caddy"
 }
 
 # ── O rollback dos pins de versão (#1955, critério 4) ───────────────────────

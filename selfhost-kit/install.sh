@@ -2248,7 +2248,7 @@ if [ -f supabase/baseline.sql ]; then
     ligar_servicos $servicos_de_antes
     apagar_registo
     if [ -z "$servicos_de_antes" ]; then c_ylw "$(t "  Nenhum serviço do CRM corria neste servidor, e não liguei nenhum.")"
-    elif [ -n "$SERVICOS_FORA" ]; then c_red "$(t "⛔ Não voltaram: {1}. Para ligar à mão:  {2}" "$SERVICOS_FORA" "docker compose $(dc_files) up -d $SERVICOS_FORA")"
+    elif [ -n "$SERVICOS_FORA" ]; then c_red "$(t "⛔ Não voltaram: {1}. Para ligar à mão:  {2}" "$SERVICOS_FORA" "docker compose $(dc_files) up -d --no-deps $SERVICOS_FORA")"
     else c_grn "$(t "✓ O CRM que corria voltou.")"; fi
   }
   if [ "$has_schema" = 1 ]; then

@@ -95,6 +95,13 @@ podar() {
   podar_backups "$BACKUP_DIR" "$BACKUP_KEEP"
 }
 
+# An emptied database answers too. Its copy would look good and push a real one out of retention,
+# one each night. No answer is not "empty": the questions below decide, as always.
+if [ "$(tabelas_nossas)" = 0 ]; then
+  die "$(como_sair_do_banco_vazio)
+$(t "  Não fiz cópia deste banco nem apaguei nenhuma das antigas. Se falta espaço para repor, liberte-o fora da pasta das cópias.")"
+fi
+
 # `--podar` aplica SÓ a retenção e sai: é o comando que a recusa por falta de
 # espaço do update.sh ensina (`backup.sh --podar`), porque o caminho normal de
 # quem está com o disco cheio passaria primeiro por um backup novo — ocupando

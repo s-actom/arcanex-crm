@@ -17,6 +17,8 @@ const container = process.env.TEST_DB_CONTAINER ?? "";
 /** The kit brings its own client, 17, whatever the server is. One container with it serves every call of a file. */
 export const kitClient = `${container}-client-${randomBytes(4).toString("hex")}`;
 let clientIsOn = false;
+/** Installations that still use that client: the last one to go turns it off. */
+let inUse = 0;
 export const startKitClient = () => {
   if (!clientIsOn) execFileSync("docker", ["run", "-d", "--rm", "--name", kitClient, "--network", `container:${container}`, "postgres:17-alpine", "sleep", "7200"]);
   clientIsOn = true;
@@ -127,6 +129,8 @@ real() {
           [ "\${image##*:}" != "\${UP_FAILS:-none}" ] || return 1
           case "$s" in *--force-recreate*caddy*) cksum < Caddyfile.single-server > "$KIT_STATE/caddyfile" ;; esac
           [ $# -gt 0 ] || set -- $(services)
+          # Like Compose: the app brings what it depends on, unless told not to.
+          case " $s " in *" --no-deps "*) ;; *) case " $* " in *" waha "*) ;; *" app "*) [ ! -f "$S/waha" ] || set -- "$@" waha ;; esac ;; esac
           case " $* " in *" app "*) [ ! -f "$KIT_STATE/notice" ] || : > "$KIT_STATE/notice-over-app" ;; esac
           case " $* " in *" app "*) locked_out "app started" ;; esac
           # Like Compose: WAHA is created again only when it changed. Was the app on, and did it stay on?
@@ -204,6 +208,10 @@ process.stdin.on("data", (d) => (body += d)).on("end", () => {
 const CURL = `#!/usr/bin/env bash
 w=""; [[ "$*" != *http_code* ]] || w=1
 case "$*" in
+  # The panel: PANEL_ASKS is the version somebody asked for on the screen.
+  */api/v1/system/agent*)
+    printf '%s\\n' "$*" | grep -o '"status":"[a-z_]*"' >> "$KIT_STATE/told"
+    [ -z "\${PANEL_ASKS:-}" ] || printf '{"data":{"update_requested":true,"run_id":"r1","to_version":"%s"}}\\n' "$PANEL_ASKS"; printf 200 ;;
   */auth/v1/verify*) printf '{"msg":"Verify requires a verification type"}\\n400' ;;
   *"/auth/v1/admin/users?"*) printf 200 ;;
   */auth/v1/admin/users*)
@@ -238,6 +246,7 @@ export class Installation {
 
   constructor(readonly db: string) {
     startKitClient();
+    inUse += 1;
     mkdirSync(this.bin);
     mkdirSync(join(this.state, "services"), { recursive: true });
     const doubles: Record<string, string> = {
@@ -308,7 +317,7 @@ export class Installation {
       ].join("\n"),
       { mode: 0o600 },
     );
-    for (const f of ["services", "notice", "notice-over-app", "login", "locked-out", "applied", "built", "waha-created", "waha-image"]) rmSync(join(this.state, f), { recursive: true, force: true });
+    for (const f of ["services", "notice", "notice-over-app", "login", "locked-out", "applied", "built", "waha-created", "waha-image", "told"]) rmSync(join(this.state, f), { recursive: true, force: true });
     mkdirSync(join(this.state, "services"));
     const all = { app: "running", worker: "running", scheduler: "running", caddy: "running", waha: "running", "supabase-rest": "running", ...services };
     for (const [name, state] of Object.entries(all)) writeFileSync(join(this.state, "services", name), `${state} ${version}\n`);
@@ -424,6 +433,13 @@ export class Installation {
   record = () => (existsSync(join(this.repo, ".arcanex-em-curso")) ? readFileSync(join(this.repo, ".arcanex-em-curso"), "utf8") : "");
   /** Each time WAHA was created again: whether the app was running, and whether the maintenance page was up. */
   wahaCreated = () => (existsSync(join(this.state, "waha-created")) ? readFileSync(join(this.state, "waha-created"), "utf8").trim().split("\n") : []);
+  /** The agent of the host, when somebody asked for `version` on the screen. Without its look at the images, which the double does not have. */
+  panel(version: string, env: Record<string, string> = {}): Promise<Run> {
+    writeFileSync(join(this.repo, "selfhost-kit/agent-panel.sh"), this.file("selfhost-kit/agent.sh").replaceAll("_runtime.sh", "_none.sh"));
+    return this.run("selfhost-kit/agent-panel.sh", { ...env, PANEL_ASKS: version });
+  }
+  /** How each update asked for on the screen ended, as the agent told the panel. */
+  told = () => (existsSync(join(this.state, "told")) ? readFileSync(join(this.state, "told"), "utf8").trim().split("\n") : []);
   /** The image WAHA was last created with. */
   wahaImage = () => readFileSync(join(this.state, "waha-image"), "utf8").trim();
   calls = () => readFileSync(join(this.state, "calls"), "utf8");
@@ -440,7 +456,8 @@ export class Installation {
       .sort();
 
   remove() {
-    stopKitClient();
+    inUse -= 1;
+    if (inUse === 0) stopKitClient();
     rmSync(this.work, { recursive: true, force: true });
   }
 }

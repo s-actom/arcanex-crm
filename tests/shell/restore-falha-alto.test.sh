@@ -154,8 +154,8 @@ check "imprime '✓ banco restaurado'" contem "$WORK/vazio.txt" "✓ banco resta
 check "o dublê emitiu o erro de schema do dump real" contem "$WORK/vazio.txt" 'schema "auth" already exists'
 check "o dublê emitiu o erro de extensão do dump real" contem "$WORK/vazio.txt" 'extension "pg_net" is not available'
 check "a CARGA não recebe ON_ERROR_STOP=1 (sem ela ela segue e sai 0)" igual "$(grep -c 'psql postgresql://[^ ]*$' "$DUBLE_LOG")" 1
-check "o psql foi chamado 13 vezes (checagem, sonda do modo restrito, identidade do banco, fecho, conferência da porta, carga, 2 da conferência, extensões, a etapa única do banco, módulos, abertura, o que a app cifrou)" \
-  igual "$(grep -c 'psql' "$DUBLE_LOG")" 13
+check "o psql foi chamado 14 vezes (checagem, sonda do modo restrito, identidade do banco, contas que já existem, fecho, conferência da porta, carga, 2 da conferência, extensões, a etapa única do banco, módulos, abertura, o que a app cifrou)" \
+  igual "$(grep -c 'psql' "$DUBLE_LOG")" 14
 check "a conferência do resultado fechou e nomeia o que foi medido" \
   contem "$WORK/vazio.txt" "1 tabela(s) de public/auth conferidas contra os COPY do dump (1 linha(s))"
 

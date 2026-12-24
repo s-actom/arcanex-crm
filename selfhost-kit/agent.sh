@@ -795,6 +795,7 @@ run_tentado_gravar "$RUN_ID" "failed" "$CORPO_PROVISORIO"
 
 correr_update() {
   ARCANEX_AGENT_REPORT=1 \
+  ARCANEX_AGENT_MEDE=1 \
   ARCANEX_AGENT_PREV_IMAGE="$PREV_IMAGE" \
   ARCANEX_AGENT_REPORT_CMD="$(declare -f post report log_err); report" \
     bash "$(dirname "$0")/update.sh" "$@" >>"$LOG" 2>&1

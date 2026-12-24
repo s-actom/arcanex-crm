@@ -43,7 +43,7 @@ case " $* " in
   *"pg_tables"*) echo 0 ;;
   *sonda_restrita*|*abrir_porta*|*"/*nao-declarado*/"*|*"/*cifrados-pela-app*/"*) ;;
   *"/*id-do-banco*/"*) printf '%s\n' "${BANCO_ID-111/postgres}" ;;
-  *"/*conf-porta*/"*) echo f ;;
+  *"/*contas-vivas*/"*|*"/*conf-porta*/"*) echo f ;;
   *" -f /fecho.sql "*|*"/*sobras*/"*) ;;
   *"/*conf-tabelas*/"*) echo public.contacts ;;
   *"/*conf-linhas*/"*) echo "public.contacts|${LINHAS:-1}" ;;

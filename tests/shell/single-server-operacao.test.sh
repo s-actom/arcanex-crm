@@ -66,6 +66,7 @@ case " $* " in
       *platform_config*) printf '%b' "${PSQL_RESEND:-}" ;;
       # a checagem do restore.sh conta as tabelas de public antes de pedir a
       # confirmação; a instalação simulada aqui está vazia, então 0
+      *"/*tabelas-nossas*/"*) printf '1\n' ;;   # backup.sh: the database it copies has the CRM
       *" pg_tables"*) printf '0\n' ;;
       # A CONFERÊNCIA do resultado (#2381, reescrita de 16/10): o restore.sh
       # identifica as duas consultas dela por estes marcadores no SQL. O banco

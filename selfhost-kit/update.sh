@@ -118,7 +118,7 @@ como_ficou() {  # says what was measured, never what should have happened
   local versao; versao="$(versao_dos_pins "$1")"
   if [ -z "$SERVICOS" ]; then c_ylw "$(t "  Nenhum serviço do CRM corria neste servidor, e não liguei nenhum.")"
   elif [ -n "$SERVICOS_FORA" ]; then
-    c_red "$(t "⛔ Não voltaram: {1}. Para ligar à mão:  {2}" "$SERVICOS_FORA" "docker compose $(dc_files) up -d $SERVICOS_FORA")"
+    c_red "$(t "⛔ Não voltaram: {1}. Para ligar à mão:  {2}" "$SERVICOS_FORA" "docker compose $(dc_files) up -d --no-deps $SERVICOS_FORA")"
   elif [ -n "$PAROU" ]; then c_grn "$(t "✓ O CRM voltou na {1}." "$versao")"
   else c_grn "$(t "✓ O CRM segue no ar na {1}: não o parei." "$versao")"; fi
 }
@@ -192,6 +192,10 @@ ao_sair() {
   trap '' INT TERM HUP PIPE
   if [ -n "$ASSUMIU" ] && [ -z "$ACABOU" ]; then desfazer; fi
   diagnostico_de_atualizacao "$rc"
+  # The agent of an older version takes any other code for "nothing came back", and turns on by
+  # itself the app with what it depends on: WAHA with the older image, and what was off on purpose.
+  # What had to come back is decided above. This version's agent asks for the real one (MEDE).
+  if [ "$rc" != 0 ] && [ -n "${ARCANEX_AGENT_REPORT:-}" ] && [ -z "${ARCANEX_AGENT_MEDE:-}" ]; then rc="$REFUSED_RC"; fi
   exit "$rc"
 }
 trap ao_sair EXIT
@@ -381,8 +385,7 @@ conferir_proxies_confiaveis .env || exit "$REFUSED_RC"
 # With the tables of the CRM in it, even with no data, restore.sh would not take the database
 # any more. No answer is not an empty database.
 recusar_o_banco_vazio() {
-  [ "$(tabelas_nossas)" != 0 ] || refuse "$(t "Este banco está vazio: não tem nenhuma tabela do CRM. Para repor uma cópia, rode:  {1}" "bash selfhost-kit/restore.sh <arquivo-db-*.sql.gz>")
-$(t "  Se é uma instalação nova que ficou pela metade, termine-a com:  {1}" "bash selfhost-kit/install.sh")"
+  [ "$(tabelas_nossas)" != 0 ] || refuse "$(como_sair_do_banco_vazio)"
 }
 
 # ── 1.c Tem atualização mesmo? ───────────────────────────────────────────────

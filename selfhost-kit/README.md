@@ -212,6 +212,14 @@ system only when they match.
 `SUPABASE_SERVER_URL` is filled in, it has to lead to the new project as well. Keep every other
 line, above all `AI_CRED_AES_KEY` and `INTERNAL_SECRET`.
 
+**Back into the same project**, when only the CRM's tables were lost. The accounts that are
+still there stay as they are now: password, second factor and ways to sign in. The ones deleted
+after the copy come back as they were in it, and the screen names them. When a new account has the
+e-mail of one in the copy, nothing is loaded until you delete the new one. The sessions of the
+copy stay out: one that was ended since does not work again. Whoever you removed on
+purpose after the copy has to be removed again. `backup.sh` makes no copy of a database without the
+CRM's tables, and deletes none of the older ones.
+
 **Restore only files you trust.** A backup is SQL that runs with database-owner power.
 `restore.sh` loads it in psql's restricted mode, which refuses psql commands (`\!`, `\i`,
 `\copy`), but the SQL itself still runs. At the end it lists the policies and the anonymous or

@@ -3,7 +3,7 @@
  * step. See tests/helpers/kit-bench.ts for what is real and what is a double.
  */
 import { execFileSync } from "node:child_process";
-import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -271,6 +271,35 @@ describe("the whole update.sh", () => {
     expect(kit.record()).toBe("");
   }, 600_000);
 
+  // Each empty copy would push a good one out of the fourteen that stay.
+  it("a database without the CRM: the backup makes no copy, removes none and says how to put one back; one that does not answer is not taken for empty", async () => {
+    newDatabase();
+    installed("v0.9.0");
+    const dir = join(kit.repo, "backups");
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir);
+    for (let day = 10; day < 26; day++) writeFileSync(join(dir, `db-202611${day}-030000.sql.gz`), "x");
+    const files = () => readdirSync(dir).filter((f) => f !== ".backup.lock");
+    const before = files();
+    const backup = join(process.cwd(), process.env.KIT_UNDER_TEST ?? "selfhost-kit", "backup.sh");
+    database(DB, "template0");
+    const run = await kit.run(backup);
+    ok(run, 1);
+    expect(run.out).toMatch(/Este banco está vazio[\s\S]*restore\.sh/);
+    expect(files()).toEqual(before);
+    newDatabase();
+    const silent = await kit.run(backup, { DB_SILENT: "*tabelas-nossas*" });
+    ok(silent);
+    const made = () => files().filter((f) => f.startsWith("db-") && !before.includes(f));
+    expect(made(), silent.out).toHaveLength(1);
+    // A new installation where nobody created a company yet has the tables: it is not empty.
+    rmSync(join(dir, made()[0]!));
+    psql(DB, "truncate table public.organizations cascade");
+    const fresh = await kit.run(backup);
+    ok(fresh);
+    expect(made(), fresh.out).toHaveLength(1);
+  }, 600_000);
+
   // What arrives with the CRM off is in the memory of WAHA, and is lost with its container.
   describe("WAHA is created again only with the CRM on", () => {
     const WITH_CRM = "app on, no page";
@@ -312,6 +341,24 @@ describe("the whole update.sh", () => {
       expect([kit.env("WAHA_IMAGE"), kit.wahaImage()]).toEqual(["x/waha-plus:2026.10.1", "x/waha-plus:2026.10.1"]);
       expect(kit.wahaCreated()).toEqual([WITH_CRM]);
     }, 600_000);
+
+    // The published agent turns on by itself what it thinks did not come back, and what that depends on.
+    it.each([
+      ["the published agent", "v0.8.0", "0.9.0", [WITH_CRM], '"status":"failed"'],
+      ["the agent of this kit", "v0.9.0", "0.9.1", [], '"status":"failed_rolled_back"'],
+    ])("asked for on the screen, and the new version does not answer (%s): created once at most, and the scheduler stays off", async (_, from, to, created, told) => {
+      if (from === "v0.8.0") oldDatabase();
+      else newDatabase();
+      installed(from);
+      const run = await kit.panel(`v${to}`, { SICK: to });
+      ok(run);
+      const log = kit.file(".update.log");
+      expect(log).toContain(`✓ O CRM voltou na ${from}.`);
+      expect(kit.wahaCreated(), log).toEqual(created);
+      if (created.length) expect(kit.env("WAHA_IMAGE")).toBe(kit.wahaImage());
+      expect(kit.running()).toEqual(BEFORE.map((s) => s.replace("0.8.0", from.slice(1))));
+      expect(kit.told()).toEqual([told]);
+    }, 900_000);
 
     it("the same version again: it stays as it is, and nothing is said about it", async () => {
       newDatabase();

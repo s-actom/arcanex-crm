@@ -145,6 +145,7 @@ case " $* " in
   *"create extension"*) exit 0 ;;
   *" -qtA -f - ") cat > /dev/null; [ -z "${DUBLE_BASELINE:-}" ] || { printf '%s\n' "$DUBLE_BASELINE" >&2; exit 3; }; exit 0 ;;
   *modulos_instalados*) exit 0 ;;
+  *"/*contas-vivas*/"*) echo f; exit 0 ;;
 esac
 
 for a in "$@"; do
