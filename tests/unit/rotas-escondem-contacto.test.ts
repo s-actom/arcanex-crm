@@ -241,6 +241,7 @@ describe("when the scope does not say the seller sees everything, the session is
   const OUTRA = "55555555-5555-4555-8555-555555555555";
   it.each([
     ["the scope cannot be read", { data: null, error: { code: "XX000", message: "boom" } }],
+    ["the scope answers null", { data: null, error: null }],
     ["the scope is empty (seller removed, role still cached)", { data: [], error: null }],
     ["the wide read belongs to another company", { data: [{ organization_id: OUTRA, org_wide_read: true }], error: null }],
   ])("%s", async (_caso, scope) => {
