@@ -169,6 +169,31 @@ describe("the hidden-contact policies", () => {
     run(`begin;\n${baseline()}\ncommit;`);
     expect(run(shape("public.people", "pessoa_escondida_select"))).toBe(person);
   }, 300_000);
+  // Same text, other clause: the mark has to tell the two apart or the old policy stays.
+  it("are rewritten when the text moves from USING to WITH CHECK", () => {
+    const write = (using: string, check: string) =>
+      `select private.fn_repor_politica('crm_tasks', 'mark_probe', 'update', ${using}, ${check});`;
+    const after = run(`begin;
+${write("'true'", "null")}
+${write("null", "'true'")}
+${shape("public.crm_tasks", "mark_probe")}
+rollback;`);
+    expect(after).toContain("w|false|{authenticated}|-|true");
+  });
+
+  it.each([
+    ["select", "private.fn_regra_do_contacto"],
+    ["insert", "private.fn_ligacoes_do_contacto"],
+  ])("stop with the table name when the %s rule comes out empty", (_cmd, writer) => {
+    const good = run(snapshot);
+    expect(() =>
+      run(`begin;
+create or replace function ${writer}(p_tabela text) returns text language sql as 'select null::text';
+select public.fn_aplicar_contacto_escondido();
+commit;`),
+    ).toThrow(/contacto_escondido: empty rule for (crm_leads|conversations|crm_tasks|calendar_appointments|\w+)/);
+    expect(run(snapshot)).toBe(good);
+  });
 });
 
 describe("an optional module that fails", () => {

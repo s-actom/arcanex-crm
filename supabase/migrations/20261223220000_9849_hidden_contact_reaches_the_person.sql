@@ -38,8 +38,9 @@ returns void language plpgsql set search_path = '' as $$
 declare v_rel oid := pg_catalog.to_regclass(pg_catalog.format('public.%I', p_tabela)); v_antiga oid; v_marca text;
   -- What is wanted and what is stored, in one hash. The deparsed text depends on search_path, fixed above.
   v_hash constant text := $q$
-    select pg_catalog.md5(pg_catalog.concat_ws('|', $2, $3, $4, k.polpermissive, k.polcmd, k.polroles::pg_catalog.regrole[],
-             pg_catalog.pg_get_expr(k.polqual, k.polrelid), pg_catalog.pg_get_expr(k.polwithcheck, k.polrelid)))
+    select pg_catalog.md5(pg_catalog.concat_ws('|', $2, coalesce($3, '-'), coalesce($4, '-'), k.polpermissive, k.polcmd,
+             k.polroles::pg_catalog.regrole[], coalesce(pg_catalog.pg_get_expr(k.polqual, k.polrelid), '-'),
+             coalesce(pg_catalog.pg_get_expr(k.polwithcheck, k.polrelid), '-')))
       from pg_catalog.pg_policy k where k.oid = $1$q$;
 begin
   select k.oid, pg_catalog.obj_description(k.oid, 'pg_policy') into v_antiga, v_marca
@@ -86,6 +87,8 @@ begin
          and (v_cmd <> 'insert' or t.tabela in ('crm_leads', 'conversations', 'crm_tasks', 'calendar_appointments')) then
         v_regra := case v_cmd when 'insert' then private.fn_ligacoes_do_contacto(t.tabela)
                               else private.fn_regra_do_contacto(t.tabela) end;
+        -- A wanted rule that comes out empty would drop the policy without a word.
+        if v_regra is null then raise exception 'contacto_escondido: empty rule for % (%)', t.tabela, v_cmd; end if;
       end if;
       perform private.fn_repor_politica(t.tabela, 'contacto_escondido_' || v_cmd, v_cmd,
         case when v_cmd <> 'insert' then v_regra end, case when v_cmd = 'insert' then v_regra end);
