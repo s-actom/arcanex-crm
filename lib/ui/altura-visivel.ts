@@ -16,6 +16,9 @@ export const ENCOLHIMENTO_DO_TECLADO = 150;
  */
 export const ALTURA_DA_CAMADA_DEITADA = 340;
 
+/** A screen whose short side reaches this is a tablet: it never gets the layer. */
+const LADO_DE_TABLET = 600;
+
 /** Controls that bring up the virtual keyboard. */
 const CAMPO =
   "textarea, [contenteditable='true'], input:not([type='checkbox'], [type='radio'], [type='button'], [type='submit'], [type='file'])";
@@ -62,6 +65,7 @@ export function useAlturaVisivel(alvo: RefObject<HTMLElement | null>, ativo: boo
     let maior = 0;
     let largura = raiz.clientWidth;
     let digitandoAqui = false;
+    let menor = Infinity;
     const medir = (): boolean => {
       const foco = document.activeElement;
       const campo = foco?.matches(CAMPO) ?? false;
@@ -71,16 +75,24 @@ export function useAlturaVisivel(alvo: RefObject<HTMLElement | null>, ativo: boo
         // keyboard taken out. The old width is the new full height.
         maior = campo ? largura : 0;
         largura = raiz.clientWidth;
+        menor = Infinity;
       }
       const naTela = vv.height * vv.scale;
       // Same when mounting with the keyboard up: iOS keeps `innerHeight` full.
       maior = Math.max(maior, naTela, campo ? window.innerHeight : 0);
+      menor = Math.min(menor, naTela);
+      // Grown by a whole keyboard: it closed, and this is the full height, whatever
+      // the estimate above said.
+      if (naTela - menor >= ENCOLHIMENTO_DO_TECLADO) maior = menor = naTela;
       elemento.style.setProperty("--vv-altura", `${vv.height}px`);
       elemento.style.setProperty("--vv-topo", `${vv.offsetTop}px`);
       const aberto = naTela < maior - ENCOLHIMENTO_DO_TECLADO;
       elemento.toggleAttribute(
         "data-camada-deitada",
-        aberto && digitandoAqui && naTela <= ALTURA_DA_CAMADA_DEITADA,
+        aberto &&
+          digitandoAqui &&
+          naTela <= ALTURA_DA_CAMADA_DEITADA &&
+          Math.min(window.screen.width, window.screen.height) < LADO_DE_TABLET,
       );
       return aberto;
     };

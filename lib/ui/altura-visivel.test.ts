@@ -33,6 +33,7 @@ beforeEach(() => {
   larguraDoLayout = 390;
   vi.spyOn(document.documentElement, "clientWidth", "get").mockImplementation(() => larguraDoLayout);
   vi.stubGlobal("visualViewport", vv);
+  vi.stubGlobal("screen", { width: 390, height: 844 });
   vi.stubGlobal(
     "matchMedia",
     (q: string) => ({ matches: q === "(pointer: coarse)" && grosso, media: q }) as MediaQueryList,
@@ -217,6 +218,36 @@ describe("useAlturaVisivel", () => {
       const { camada } = montarNaPagina();
       act(() => dentro.focus());
       expect(camada()).toBe(true);
+    });
+
+    // iPhone in Safari: rotating to portrait with the keyboard up leaves the old
+    // width as the full height, more than 150px above what Safari ever shows.
+    it("growing by the size of a keyboard means it closed, whatever was taken as full height", () => {
+      const el = document.createElement("div");
+      dentro = document.createElement("textarea");
+      el.append(dentro);
+      document.body.append(el);
+      larguraDoLayout = 844;
+      vv.height = 342;
+      const ref = { current: el };
+      const hook = renderHook(() => useAlturaVisivel(ref, true));
+      act(() => dentro.focus());
+      act(() => vv.mudar({ height: 140 }));
+      larguraDoLayout = 390;
+      act(() => vv.mudar({ width: 390, height: 330 }));
+      expect(hook.result.current).toBe(true);
+      act(() => vv.mudar({ height: 664 }));
+      expect(hook.result.current).toBe(false);
+    });
+
+    it("never opens on a tablet, however little its keyboard leaves", () => {
+      vi.stubGlobal("screen", { width: 1138, height: 712 });
+      const { camada } = montarNaPagina();
+      larguraDoLayout = 1138;
+      act(() => vv.mudar({ width: 1138, height: 712 }));
+      act(() => dentro.focus());
+      act(() => vv.mudar({ height: 330 }));
+      expect(camada()).toBe(false);
     });
   });
 });
