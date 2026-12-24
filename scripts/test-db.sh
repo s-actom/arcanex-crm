@@ -706,10 +706,10 @@ aplicar_baseline
 echo "    ✓ update ok (zero erro na re-aplicação)"
 
 # A conferência de isolamento do KIT, contra o banco que acabou de receber o
-# baseline — a do update.sh deste checkout, a da última release publicada (é a que
+# baseline — a do kit deste checkout, a da última release publicada (é a que
 # roda do disco de quem atualiza). O histórico anterior ao corte independente
 # permanece apenas no arquivo de recuperação; não há tag upstream no checkout.
-echo "==> conferência de isolamento do update.sh (checkout e última release)"
+echo "==> conferência de isolamento do kit (checkout e última release)"
 bash "$ROOT/scripts/conferir-isolamento-do-kit.sh" "$CONTAINER" "$TEMPLATE"
 
 echo "==> banco \`postgres\` a partir do molde (o setupFile o recria a cada arquivo)"
