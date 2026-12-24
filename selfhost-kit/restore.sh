@@ -298,13 +298,15 @@ step "Restaurando $DUMP"
 # INTEIRA do psql — capturada num log que segue aparecendo na tela (tee).
 psql_log="$(mktemp "$MEUS_TMP.psql.XXXXXX")" \
   || die "Não consegui criar o arquivo temporário do log em ${TMPDIR:-/tmp} (disco cheio?): nada foi restaurado."
+# Cut while it loaded a new project: the accounts there are the ones of the copy, halfway in.
+contas_novas=""; ! marca_deste_banco "$(arquivo_em_curso)" || contas_novas="$(ler_registo contas)"
 [ -n "$marca_da_pausa" ] || marcar_acesso_pendente "$CRM_NO_AR" \
   || die "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): nada foi restaurado."
 # If this stops halfway, whoever finishes it opens the door as the copy had it, and still
 # knows which files are missing.
 anexos=""
 [ "${SINGLE_SERVER:-0}" != 1 ] || [ ! -f "$STORAGE_TAR" ] || anexos="$STORAGE_TAR"
-gravar_registo "porta=$porta_do_arquivo" "copia=$([ "$linha_da_porta" -gt 0 ] || echo antiga)" \
+gravar_registo "contas=$contas_novas" "porta=$porta_do_arquivo" "copia=$([ "$linha_da_porta" -gt 0 ] || echo antiga)" \
   "waha=$([ ! -f "$WAHA_TAR" ] || printf '%s' "$WAHA_TAR")" "anexos=$anexos" \
   || die "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): nada foi restaurado."
 
@@ -316,15 +318,22 @@ gravar_registo "porta=$porta_do_arquivo" "copia=$([ "$linha_da_porta" -gt 0 ] ||
 #   - who is still here stays as they are now: password, second factor, ways to enter;
 #   - who is missing comes back as in the copy. So does who has no way to enter, which is what a
 #     load that was cut leaves behind;
-#   - no session of the copy comes in: one that was ended since would work again.
+#   - nothing else of `auth` comes in. The project has its own, and what was ended, used or removed
+#     since the copy would open an account again: a session, the link of an e-mail, a login provider.
+#     The code of that same e-mail is in the row of the account, which comes back without it.
+# In a new project all of `auth` comes in with the load. When that load is cut, the next run finds
+# accounts too: the record says whose they are (`contas=novas`), and it finishes what is missing.
 # The rows go to psql in restricted mode, as in the load. psql also ends them at `\.` and a
 # carriage return, which pg_dump never writes: what follows would run, so the file is refused.
 # Prints `volta|`, `choca|` (the e-mail belongs to another account now: nothing is written) and
 # `sem2fa|` (had a second factor in the copy and has none here), one account per line.
 # shellcheck disable=SC2016
 juntar_as_contas() {
-  { gunzip -c "$DUMP" 2>/dev/null || true; } | awk -v chave="$chave" '
-    function de(nome) { return "insert into auth." nome " (" cols[nome] ") select " cols[nome] " from pg_temp.c_" nome }
+  { gunzip -c "$DUMP" 2>/dev/null || true; } | awk -v chave="$chave" -v novas="$contas_novas" '
+    function de(nome,  c) {
+      c = cols[nome] ","; gsub(/[a-z_]*_token(_new|_current)?,/, "$$$$,", c); sub(/,$/, "", c)
+      return "insert into auth." nome " (" cols[nome] ") select " c " from pg_temp.c_" nome
+    }
     BEGIN { print "begin;" }
     !dentro && /^COPY .* FROM stdin;$/ {
       dentro = 1; meu = 0
@@ -341,7 +350,7 @@ juntar_as_contas() {
     END {
       if (dentro || !("users" in cols)) exit 1
       print "create temp table voltam on commit drop as select c.id, coalesce(c.email, c.id::text) as quem from pg_temp.c_users c where not exists (select 1 from auth.users u where u.id = c.id);"
-      print "create temp table por_completar on commit drop as select id from pg_temp.voltam"
+      print "create temp table por_completar on commit drop as select id from pg_temp." (novas ? "c_users" : "voltam")
       if ("identities" in cols) print "union select c.user_id from pg_temp.c_identities c where not exists (select 1 from auth.identities i where i.user_id = c.user_id)"
       print "; select exists (select 1 from pg_temp.por_completar) as falta \\gset"
       print "\\if :falta"   # with nothing to add it asks for no right to write
@@ -372,8 +381,12 @@ if [ "$contas_vivas" = t ]; then
   [ -z "$(as_que choca)" ] \
     || die "$(t "Neste projeto há contas novas com o mesmo e-mail de contas da cópia: {1}. Nada foi carregado. Apague essas contas novas no painel do Supabase (Authentication, Users) e rode de novo: as da cópia voltam com a senha que tinham." "$(as_que choca)")"
   dizer_quem_voltou   # now, too: a load that is cut does not get to the end, and the next run finds them here
-  contas_vivas='users|identities|mfa_factors|sessions|refresh_tokens|mfa_amr_claims'   # what the load leaves out
-else contas_vivas=""; fi
+  contas_vivas='.*'   # the tables of `auth` that the load leaves out
+  [ -z "$contas_novas" ] || contas_vivas='users|identities|mfa_factors'
+else
+  contas_vivas=""
+  gravar_registo contas=novas || die "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): nada foi restaurado."
+fi
 marca_da_carga="$(cat "$(arquivo_em_curso)")"
 
 # ── THE DOOR CLOSES BEFORE THE FIRST ROW ────────────────────────────────────

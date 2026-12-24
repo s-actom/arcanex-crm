@@ -630,6 +630,10 @@ describe("the whole restore.sh", () => {
         identity_data jsonb not null default '{}', provider text not null, email text generated always as (lower(identity_data ->> 'email')) stored, unique (provider_id, provider));
       alter table auth.mfa_factors add friendly_name text; create unique index on auth.mfa_factors (friendly_name, user_id) where trim(friendly_name) <> '';
       create table auth.refresh_tokens (id bigserial primary key, token varchar(255) unique, user_id varchar(255));
+      create table auth.one_time_tokens (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id) on delete cascade, token_hash text not null);
+      alter table auth.users add recovery_token varchar(255) not null default '', add email_change_token_new varchar(255) not null default '';
+      create table auth.flow_state (id uuid primary key default gen_random_uuid(), auth_code text);
+      create table auth.sso_providers (id uuid primary key); create table auth.sso_domains (domain text primary key, sso_provider_id uuid not null references auth.sso_providers(id) on delete cascade);
       create schema side; create table side."Odd" (id bigserial); create sequence side.unused;`;
     const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
     const account = (n: number, name: string, factor = "") => `insert into auth.users (id, email) values ('${id(n)}', '${name}@example.com');
@@ -649,7 +653,9 @@ describe("the whole restore.sh", () => {
       psql(DB, since);
     };
     const counters = () => psql(DB, `select (select last_value from auth.refresh_tokens_id_seq), (select last_value from side."Odd_id_seq"), (select last_value::text || is_called from side.unused)`).split("|");
-    const tokens = () => psql(DB, "select string_agg(token, ',' order by token) from auth.refresh_tokens");
+    /** What opens an account besides the account itself: sessions, links of an e-mail, and the login of a company. */
+    const doors = (db = DB) => psql(db, `select string_agg(t, ' ' order by t) from (select token from auth.refresh_tokens union all select token_hash from auth.one_time_tokens
+      union all select recovery_token || email_change_token_new from auth.users where recovery_token || email_change_token_new <> '' union all select auth_code from auth.flow_state union all select domain from auth.sso_domains) as x(t)`);
     const back = (run: Run) => {
       ok(run);
       over(run);
@@ -658,7 +664,9 @@ describe("the whole restore.sh", () => {
     };
     beforeAll(async () => {
       database(ALIVE, SOURCE);
-      const people = `${LOGIN} ${account(1, "owner", "phone")} ${account(2, "seller")} ${account(3, "gone", "phone of gone")} ${token("a")} ${token("b")} insert into side."Odd" select from generate_series(1, 3);`;
+      const people = `${LOGIN} ${account(1, "owner", "phone")} ${account(2, "seller")} ${account(3, "gone", "phone of gone")} ${token("a")} ${token("b")} insert into side."Odd" select from generate_series(1, 3);
+        insert into auth.one_time_tokens (user_id, token_hash) values ('${id(1)}', 'link'); update auth.users set recovery_token = 'reset', email_change_token_new = '-change' where id = '${id(3)}'; insert into auth.flow_state (auth_code) values ('code');
+        insert into auth.sso_providers values ('${id(8)}'); insert into auth.sso_domains values ('company.example', '${id(8)}');`;
       database(EMPTIED, EMPTY);
       psql(EMPTIED, people);
       psql(ALIVE, `${people}
@@ -681,16 +689,16 @@ describe("the whole restore.sh", () => {
       ["somebody has a second factor for the first time", `insert into auth.mfa_factors (id, user_id, status, friendly_name) values (gen_random_uuid(), '${id(2)}', 'verified', 'new phone');`, ["gone 1 phone of gone", "owner 1 phone", "seller 1 new phone"]],
       // The phone was lost: what the copy has would ask for it again.
       ["the owner changed the phone", `delete from auth.mfa_factors where user_id = '${id(1)}'; insert into auth.mfa_factors (id, user_id, status, friendly_name) values (gen_random_uuid(), '${id(1)}', 'verified', 'new phone');`, ["gone 1 phone of gone", "owner 1 new phone", "seller 1 -"]],
-      // Signed out everywhere: with the table empty, the sessions of the copy would come in and work again.
-      ["everybody signed out", "delete from auth.refresh_tokens;", COPIED],
+      // With a table empty, what the copy has in it would come in and open the accounts again.
+      ["everybody signed out, the links were used and the login of the company was removed", "delete from auth.refresh_tokens; delete from auth.one_time_tokens; delete from auth.flow_state; delete from auth.sso_providers;", COPIED],
       ["a load was cut before anybody had a way to enter", "delete from auth.mfa_factors; delete from auth.identities;", COPIED],
     ])("%s: everybody can enter, and who is still there stays as they are now", async (_, since, now) => {
       emptied(since);
-      const [before, signedIn] = [counters(), tokens()];
+      const [before, open] = [counters(), doors()];
       const run = await restore(theirs);
       back(run);
       expect(counters()).toEqual(before);
-      expect(tokens()).toBe(signedIn);
+      expect(doors()).toBe(open);
       expect(accounts()).toEqual(now);
       // Who left the company comes back too: it is said, by name.
       for (const [n, name] of [[2, "seller"], [3, "gone"]] as const) {
@@ -764,6 +772,25 @@ describe("the whole restore.sh", () => {
       back(run);
       expect(accounts()).toEqual(COPIED);
       expect(counters()).toEqual(["2", "3", "1false"]);
+      expect(doors()).toBe(doors(ALIVE));
+      expect(run.out).not.toContain("gone@example.com");
+    }, 600_000);
+
+    // The accounts are in by then: without the record the next run would take them for a project that went on.
+    it.each(["mfa_factors", "sso_domains"])("into a new project, cut before auth.%s: emptied and run again, nobody loses the second factor and nothing is missing", async (table) => {
+      ready();
+      psql(DB, LOGIN);
+      expect((await restore(theirs, { CUT: `*COPY auth.${table} *` })).signal).toBe("SIGKILL");
+      expect(psql(DB, `select (select count(*) from auth.identities), (select count(*) from auth.${table})`)).toBe("3|0");
+      // Table by table: all at once needs more locks than a small database has.
+      psql(DB, `do $$ declare t text; begin
+          for t in select format('drop %s if exists %s cascade', case relkind when 'v' then 'view' when 'm' then 'materialized view' else 'table' end, oid::regclass)
+            from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p', 'v', 'm') loop execute t; commit; end loop; end $$;
+        drop schema public cascade; create schema public; grant usage on schema public to anon, authenticated, service_role;`);
+      const run = await restore(theirs);
+      back(run);
+      expect(accounts()).toEqual(COPIED);
+      expect(doors()).toBe(doors(ALIVE));
       expect(run.out).not.toContain("gone@example.com");
     }, 600_000);
   });
