@@ -150,7 +150,8 @@ export function valorAceitavel(campo: CampoProponivel, valor: string): boolean {
  * and the spreadsheet import use, with the country of the company. A number that comes with
  * its `+` is respected, a national one gets the code of the country, and what does not fit is
  * `null`: "(11) 99999-8888" written as `+11…` is a number of the United States, and whoever
- * approves it writes to somebody else.
+ * approves it writes to somebody else. Eleven digits that are not a Brazilian mobile are the
+ * number of another country said without its `+` (34 612 345 678), and get no +55.
  *
  * O `+` entre 8 e 15 dígitos é a MESMA fronteira do CHECK
  * `contacts_phone_e164_format` (baseline.sql) e do `PHONE_REGEX` do
@@ -160,6 +161,7 @@ export function valorAceitavel(campo: CampoProponivel, valor: string): boolean {
 export function telefoneE164(valor: string, pais: string): string | null {
   const e164 = normalizePhoneForCountry(valor, pais);
   if (!e164 || !PHONE_REGEX.test(e164)) return null;
+  if (/^\+55\d{2}[^9]\d{8}$/.test(e164)) return null;
   return e164;
 }
 

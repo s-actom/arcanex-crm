@@ -242,7 +242,11 @@ const propostaShape = {
   campo: z
     .enum(CAMPOS_PROPONIVEIS)
     .describe("Qual informação: email, name, phone_number ou birthdate (AAAA-MM-DD)."),
-  valor: z.string().min(1).max(200).describe("O valor exatamente como a pessoa informou."),
+  valor: z
+    .string()
+    .min(1)
+    .max(200)
+    .describe("O valor exatamente como a pessoa informou. Telefone de outro país: com + e o código do país."),
   trecho: z
     .string()
     .max(500)
@@ -389,7 +393,7 @@ export const crmProposeContactField: McpToolDefinition<typeof propostaShape> = {
           "esse contato exerceu o direito de exclusão de dados; não é possível registrar informações dele.",
         valor_invalido:
           "o valor não tem forma de email/telefone/nome/data de nascimento válidos — confirme com a pessoa; " +
-          "se for telefone, peça o número completo, com o código da área e o do país.",
+          "se for telefone, peça o número completo, com o código da área e o do país, e chame de novo com ele a começar por +.",
         valor_igual_ao_atual: "essa informação já está no cadastro; não há o que confirmar.",
         ja_existe_proposta:
           "já existe uma proposta desse mesmo campo aguardando decisão de uma pessoa — não crie outra.",
