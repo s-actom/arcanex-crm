@@ -229,6 +229,25 @@ describe('as mensagens de um passo saem na ordem em que o modelo as escreveu', (
     expect(enviadas).toEqual(['nova']);
   });
 
+  it('the handover written first still goes last: the answer beside it is not cut off', async () => {
+    const saida: string[] = [];
+    const ferramenta = (nome: string) => ({
+      inputSchema: {} as never,
+      execute: async () => {
+        saida.push(nome);
+        return { ok: true };
+      },
+    });
+    const nomes = ['request_human_handoff', 'send_message', 'open_human_case'];
+    const tools = emOrdemDeEscrita(Object.fromEntries(nomes.map((n) => [n, ferramenta(n)])) as unknown as ToolSet);
+    // The guard of the message is slower than the one of the handover.
+    await withServiceBoundary(bancoDaFronteira([0, 40, 0, 10]), fronteira, () => {
+      const guardadas = guardServiceTools(tools)!;
+      return Promise.all(nomes.map((n) => guardadas[n]!.execute!({}, {} as never)));
+    });
+    expect(saida).toEqual(['send_message', 'open_human_case', 'request_human_handoff']);
+  });
+
   it('ferramenta que não fala com o cliente fica fora da fila', () => {
     const lerContexto = { inputSchema: {} as never, execute: async () => ({}) };
     const tools = emOrdemDeEscrita({ get_lead_context: lerContexto } as unknown as ToolSet);

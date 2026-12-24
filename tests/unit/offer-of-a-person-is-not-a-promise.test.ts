@@ -29,6 +29,8 @@ const OFFERS = [
   "Fico sem essa informação daqui — quer que eu chame alguém da equipe agora?",
   "O prazo já passou; quer que eu peça para a equipe conferir o que houve?",
   "Consultei a agenda e está sem horários hoje - posso pedir para alguém da equipe te ligar?",
+  "Já verificamos e não temos esse modelo. Quer que eu chame alguém da equipe?",
+  "Já temos o seu cadastro, mas não vejo o pedido. Quer que eu passe para a equipe?",
   "Encontrei dois pedidos no seu nome. Quer que eu encaminhe para a equipe verificar qual atrasou? 😊",
   "Já vi que a morada está certa; prefere que chame um colega?",
   "I checked, and I don't have stock information here - shall I ask a colleague to confirm?",
@@ -70,6 +72,19 @@ const PROMISES = [
   // The sentence before the offer says what will be done, whatever the verb.
   "Já falei com eles. Quer que eu fale com a equipe de novo?",
   "Vou resolver isso. Quer que eu chame alguém da equipe?",
+  // Somebody is said to have it already.
+  "Já mandamos para o gerente. Quer que eu chame alguém da equipe?",
+  "O gerente já sabe do seu caso. Quer que eu chame alguém da equipe?",
+  "Já mandamos o seu caso adiante. Quer que eu chame alguém da equipe?",
+  "Estou com o responsável aqui. Quer que eu chame alguém da equipe?",
+  "Estamos em contato com o setor. Quer que eu chame alguém da equipe?",
+  "Isso está nas mãos do gerente. Quer que eu chame mais alguém da equipe?",
+  // Without a comma, what we will do before the question is still said.
+  "Antes de continuar vou chamar um colega, ok?",
+  "Before we go on I'll pass this to a colleague, ok?",
+  "Antes de seguir voy a pasar tu consulta a un compañero, ¿vale?",
+  "Avant de continuer je vais transmettre votre demande à un collègue, d'accord ?",
+  "我会尽可能快地请同事处理，好吗？",
   // Said in passing, while something else is asked.
   "Pode dar-me o número da encomenda enquanto chamo um colega?",
   "Could you share your order number while I get a colleague to look into it?",

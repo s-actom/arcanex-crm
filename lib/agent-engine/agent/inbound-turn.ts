@@ -205,6 +205,7 @@ import {
   decidirAvisoAntesDaPassagem,
   reterPromessaDePassagem,
 } from './aviso-de-passagem-pendente';
+import { juntar, oQueSai, semPerguntas } from './texto-retido';
 import {
   applyRequestHumanHandoff,
   buildHandoffSummary,
@@ -2502,6 +2503,8 @@ export interface AgentTurnInput {
       canalRecusou: () => boolean;
       /** The conversation's reply limit refused the send. */
       porLimite: () => boolean;
+      /** The notice of a handover with what was held back in the turn; `null` when nothing was. */
+      avisarComORetido: () => Promise<DesfechoDoAviso | null>;
     };
   };
   /** monta a abertura APÓS o ritual de leitura (inbound vs. bloco temporal do follow-up). */
@@ -3044,7 +3047,10 @@ export async function runAgentTurn(
               : 'sem_resposta',
           ...(detalhe ? { detalhe } : {}),
           // Same sender, gates and language as every other handover of a live turn.
-          avisarNoTurno: () => escoltaDoTurno.avisarLead('outro', { semTetoDeRespostas: true }),
+          avisarNoTurno: async () => {
+            const comORetido = await resposta.avisarComORetido();
+            return comORetido?.avisado === true ? comORetido : escoltaDoTurno.avisarLead('outro', { semTetoDeRespostas: true });
+          },
         },
       );
       passou = desfechoDaPassagem === 'com_pessoa';
@@ -4738,11 +4744,15 @@ async function executarTurnoDoAgente(
   // escalação (`avisarLeadDaEscalacao`, `corpo`) — antes de `performHumanHandoff`
   // armar o `force_human`. Sem isso o cliente recebia a frase genérica do piso no
   // lugar da que o modelo escreveu, ou (pior) nada, e o aviso da Central diria que
-  // ele não foi avisado. Nunca sai sozinha: se o modelo nunca chamar a tool, o
-  // corpo morre com o turno e o cliente não ouve promessa que ninguém cumpre.
+  // ele não foi avisado. It never leaves without a person: if the model does not call the
+  // tool, it leaves only when the closing of the turn calls somebody.
   // O estado e a decisão moram em `aviso-de-passagem-pendente.ts` (testável; o
   // `execute` desta tool não é) — aqui só se retém e se consome.
   const avisoDePassagemPendente = criarAvisoDePassagemPendente();
+  const reterDaPassagem = (codigo: string, corpo: string): void => {
+    if (!reterPromessaDePassagem(avisoDePassagemPendente, codigo, corpo, agentConfig?.handoffKeywords)) return;
+    runLog.info('mensagem retida: sai com a passagem, se ela vier', { job_id: job?.id ?? null, codigo });
+  };
   // Teto de mensagens físicas por turno (F2-15b) — `seq` JÁ é a contagem certa: ele só
   // avança quando o envio de fato sai pro canal (send_message + send_template, bolhas
   // incluídas), nunca em veto de gate. Checar `seq` antes de tentar o próximo envio
@@ -5114,8 +5124,63 @@ async function executarTurnoDoAgente(
       detalhe: () => detalheDoTurnoMudo,
       canalRecusou: () => falhaPermanenteNoTurno,
       porLimite: () => vetoPeloLimite,
+      // The handover does not wait on it: without this text, the configured phrase leaves.
+      avisarComORetido: () =>
+        avisarComORetido('outro', '').catch((err: unknown) => {
+          runLog.warn('texto retido não saiu com a passagem', { error: (err instanceof Error ? err.message : String(err)).slice(0, 120) });
+          return null;
+        }),
     };
   }
+  /** The customer is told that a person takes over: in the model's words (`texto`), or in the configured ones. */
+  const avisar = async (
+    motivo: AvisoDeEscalacaoOpts['motivo'],
+    texto: string | null,
+    { teto = null, comFrase = false }: { teto?: Awaited<ReturnType<typeof tetoDoTurnoDeResposta>>; comFrase?: boolean } = {},
+  ) =>
+    avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
+      ...avisoDaEscalacao().base,
+      motivo,
+      semTetoDeRespostas: true,
+      ...(texto !== null
+        ? {
+            corpo: {
+              texto,
+              comFrase,
+              travas: {
+                ...(await travasDoCorpoDoModelo(texto)),
+                ...(teto !== null
+                  ? {
+                      tetoDeRespostas: {
+                        conversationId: input.conversationId,
+                        porConversa: teto.porConversa,
+                        janelaMinutos: teto.janelaMinutos,
+                      },
+                    }
+                  : {}),
+              },
+            },
+          }
+        : {}),
+      aoPassarPelaCadeia: (chain) => rastroDoEnvio.registrarCadeia(chain),
+    });
+  /**
+   * What was held back leaves before a person takes over, once: alone if it says that they come or the
+   * customer already read it, else in one message with the notice. `null` when nothing of it is left.
+   */
+  const avisarComORetido = async (motivo: AvisoDeEscalacaoOpts['motivo'], doModelo: string): Promise<DesfechoDoAviso | null> => {
+    const nomes = agentConfig?.handoffKeywords;
+    const { corpoRetido, anuncia, piso } = decidirAvisoAntesDaPassagem(avisoDePassagemPendente, jaAnunciouPessoa, {
+      lidos: dupTrava.aceitos(),
+      nomes,
+    });
+    if (corpoRetido === null || recusaDoCorpoDoModelo(corpoRetido) !== null) return null;
+    const teto = await tetoDoTurnoDeResposta();
+    // The notice of the call may carry an answer of its own.
+    const resto = piso && !anuncia ? doModelo : oQueSai(doModelo, { jaAnunciou: true, nomes }).texto;
+    const junto = resto === '' ? null : await avisar(motivo, juntar(corpoRetido, resto, nomes), { teto });
+    return junto?.avisado === true ? junto : avisar(motivo, corpoRetido, { teto, comFrase: piso && !anuncia });
+  };
   // Citações acumuladas por buscas de conhecimento DESTE turno — anexadas à
   // próxima outbound enviada (shape de lib/ai/citations/types, que a UI já lê).
   let pendingCitations: ReturnType<typeof citationsFromHits> = [];
@@ -5695,6 +5760,7 @@ async function executarTurnoDoAgente(
         const aindaFalta = (soDaProducao as { ainda_falta_responder?: AindaFaltaResponder }).ainda_falta_responder;
         if (aindaFalta === 'por_dizer' && !devolvidaPorDeclarar) {
           devolvidaPorDeclarar = true;
+          reterDaPassagem(FALTA_DECLARAR.code, formatarParaWhatsApp(corpoDoModelo));
           return { ok: false, error: FALTA_DECLARAR };
         }
         // ─── A CITAÇÃO (#4880, ponto 2) ──────────────────────────────────────
@@ -6621,15 +6687,8 @@ async function executarTurnoDoAgente(
             rastroDoEnvio.registrarCadeia(chain);
           }
           if (chain.status === 'vetoed') {
-            // #5525 — a promessa de PASSAGEM barrada porque a tool não foi chamada
-            // não é descartada: ela vira o aviso que sai JUNTO da passagem, quando
-            // (e se) o modelo chamar `request_human_handoff` neste turno. Ver
-            // `avisoDePassagemPendente`.
-            if (reterPromessaDePassagem(avisoDePassagemPendente, chain.code, body, aindaFalta)) {
-              runLog.info('promessa de passagem retida — sai junto da tool, se ela vier', {
-                job_id: job?.id ?? null,
-              });
-            }
+            // #5525 — it leaves when a person is called, by the model or by the closing of the turn.
+            reterDaPassagem(chain.code, body);
             // Cap de warm-up/diário: reescrever o texto não resolve (é rate limit, não
             // conteúdo) — ensinar o modelo a "tentar de novo" só gasta passo. Guardamos
             // pra reagendar o JOB inteiro depois que o turno terminar (mesmo padrão de
@@ -6707,8 +6766,6 @@ async function executarTurnoDoAgente(
           // `aceitos` (o `finally` depois disso é no-op nesta candidata).
           if (outcome.kind === 'sent' || outcome.kind === 'already_sent' || outcome.kind === 'queued') {
             dupTrava.promover(body);
-            // What was held back is older than this: saying it later would repeat it.
-            avisoDePassagemPendente.corpo = null;
           }
           if (outcome.kind === 'sent' && pendingCitations.length > 0) {
             try {
@@ -6976,47 +7033,23 @@ async function executarTurnoDoAgente(
           // `expectativaDeAtendimento` parar de esperar que ele consultasse a
           // disponibilidade sozinho. Por ordem, até um chegar ao cliente:
           //
-          //   1. a fala do modelo que o gate reteve neste turno (#5525): pode trazer a
+          //   1. a fala do modelo que ficou retida neste turno (#5525): pode trazer a
           //      resposta junto, e só a passagem a deixa sair;
           //   2. o que ele escreveu na chamada, na língua do cliente;
           //   3. a frase configurada.
           //
+          // Whatever is left of 1 leaves always, in the same message as 2 or 3 (`avisarComORetido`).
           // 2 e 3 só não saem se ele já leu, neste turno, que uma pessoa vem: um aviso
           // repetido é melhor do que nenhum. São o último texto antes de uma pessoa, e o
           // teto de respostas não os segura. A fala retida é RESPOSTA e conta nele (#5530).
-          const { corpoRetido, piso } = decidirAvisoAntesDaPassagem(avisoDePassagemPendente, jaAnunciouPessoa);
-          const avisar = async (texto: string | null, teto: Awaited<ReturnType<typeof tetoDoTurnoDeResposta>> = null) =>
-            avisarLeadDaEscalacao(pool, avisoDaEscalacao().ids, {
-              ...avisoDaEscalacao().base,
-              motivo: 'pediu_humano',
-              semTetoDeRespostas: true,
-              ...(texto !== null
-                ? {
-                    corpo: {
-                      texto,
-                      travas: {
-                        ...(await travasDoCorpoDoModelo(texto)),
-                        ...(teto !== null
-                          ? {
-                              tetoDeRespostas: {
-                                conversationId: input.conversationId,
-                                porConversa: teto.porConversa,
-                                janelaMinutos: teto.janelaMinutos,
-                              },
-                            }
-                          : {}),
-                      },
-                    },
-                  }
-                : {}),
-              aoPassarPelaCadeia: (chain) => rastroDoEnvio.registrarCadeia(chain),
-            });
-          const doModelo =
-            agentConfig?.casesEnabled === true ? '' : formatarParaWhatsApp(pedido.data.aviso_ao_cliente ?? '');
-          let aviso = corpoRetido !== null ? await avisar(corpoRetido, await tetoDoTurnoDeResposta()) : null;
+          const escrito =
+            agentConfig?.casesEnabled === true ? '' : semPerguntas(formatarParaWhatsApp(pedido.data.aviso_ao_cliente ?? ''));
+          const doModelo = recusaDoCorpoDoModelo(escrito) === null ? escrito : '';
+          const piso = !jaAnunciouPessoa;
+          let aviso = await avisarComORetido('pediu_humano', doModelo);
           if (aviso?.avisado !== true && !piso) aviso = { avisado: true };
-          if (aviso?.avisado !== true && recusaDoCorpoDoModelo(doModelo) === null) aviso = await avisar(doModelo);
-          if (aviso?.avisado !== true) aviso = await avisar(null);
+          if (aviso?.avisado !== true && doModelo !== '') aviso = await avisar('pediu_humano', doModelo);
+          if (aviso?.avisado !== true) aviso = await avisar('pediu_humano', null);
           jaAnunciouPessoa ||= aviso.avisado;
           // O contexto do TURNO vai junto, e sai da closure: `previous` é o
           // checkpoint durável e `inboundsPendentes` é o que o cliente disse e

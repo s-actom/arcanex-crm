@@ -13,6 +13,7 @@ import type * as Queue from "@/lib/agent-engine/queue/queue";
 import type * as Fronteira from "@/lib/atendimento/fronteira-server";
 import type { LogFields, Logger } from "@/lib/agent-engine/obs/logger";
 import type { ChannelSendResult } from "@/lib/agent-engine/channel-adapter";
+import { avaliarHorarios } from "@/lib/agent-engine/guardrails/horario-da-agenda";
 
 import { pgComoSupabase } from "../pg-como-supabase";
 
@@ -769,7 +770,11 @@ describe("ferramenta e envio no mesmo passo", () => {
   });
 });
 
-const mandaPassar = (ensino: string) => ensino.includes("Vou pedir para a equipe finalizar");
+// Read from the guard itself, at the third veto, so that rewording it cannot leave this behind.
+const terceiroVeto = avaliarHorarios("Está agendado.", new Date(), {
+  ativo: true, fuso: "America/Sao_Paulo", livres: [], doContato: [], marcouNesteTurno: false, vetosAnteriores: 2,
+});
+const mandaPassar = (ensino: string) => !terceiroVeto.pass && ensino.includes(terceiroVeto.reason);
 const PROMETE_PASSAR = `Vou encaminhar o seu pedido para a nossa equipe agora. O horário é ${DIA} às 9h.`;
 
 // O segundo veto de vocabulário interno solta o texto, e o segundo de promessa sem caso abre o

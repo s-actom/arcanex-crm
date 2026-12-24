@@ -171,8 +171,11 @@ export interface AvisoDeEscalacaoOpts {
    * O texto vem SEMPRE com as travas do turno: é um corpo do modelo, e as travas
    * de conteúdo valem para ele aqui como valem no `send_message`. O tipo não deixa
    * passar um sem o outro.
+   *
+   * `comFrase`: an answer that does not say that a person comes. The phrase of the product follows it in
+   * the same message, because the notice has one number per job.
    */
-  corpo?: { texto: string; travas: TravasDoCorpoDoModelo };
+  corpo?: { texto: string; travas: TravasDoCorpoDoModelo; comFrase?: boolean };
   /**
    * #5938 — o N/W PADRÃO da INSTALAÇÃO para o teto de respostas
    * (`deps.knobs.tetoDeRespostas`), usado quando a organização não configurou
@@ -234,22 +237,27 @@ export async function avisarLeadDaEscalacao(
   } catch {
     idioma = null;
   }
+  const comOCorpo = (quem: Parameters<typeof textoDoAviso>[1]): string => {
+    if (opts.corpo !== undefined && opts.corpo.comFrase !== true) return opts.corpo.texto;
+    const frase = textoDoAviso(opts.motivo, quem, ids.leadId, idioma, opts.fraseConfigurada ?? null);
+    return opts.corpo === undefined ? frase : `${opts.corpo.texto}\n\n${frase}`;
+  };
   try {
     // #5525 — corpo entregue pelo turno (a fala do modelo que prometeu a passagem):
     // não há frase a montar, e ler a disponibilidade seria uma consulta para um texto
     // que não usa o resultado.
     const quem =
-      opts.corpo === undefined
+      opts.corpo === undefined || opts.corpo.comFrase === true
         ? (await expectativaDeAtendimento(pool, ids.tenantId, opts.now)).quem
         : null;
-    body = opts.corpo?.texto ?? textoDoAviso(opts.motivo, quem, ids.leadId, idioma, opts.fraseConfigurada ?? null);
+    body = comOCorpo(quem);
   } catch (err) {
     // `expectativaDeAtendimento` já tem rede própria; se ainda assim quebrar,
     // a frase conservadora (sem prazo) é a certa — nunca a ausência de frase.
     opts.log.warn('aviso de escalação: disponibilidade não lida, usando a frase conservadora', {
       error: err instanceof Error ? err.message.slice(0, 120) : 'erro desconhecido',
     });
-    body = textoDoAviso(opts.motivo, null, ids.leadId, idioma, opts.fraseConfigurada ?? null);
+    body = comOCorpo(null);
   }
 
   try {

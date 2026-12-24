@@ -96,10 +96,10 @@ describe("#5525 item 3 — retenção da promessa de passagem", () => {
 
     // 2. a tool vem: a decisão devolve exatamente o corpo guardado, para a cadeia
     //    do aviso (`avisarLeadDaEscalacao({ corpo })`) levar antes do `force_human`
-    const decisao = decidirAvisoAntesDaPassagem(pendente, true);
+    const decisao = decidirAvisoAntesDaPassagem(pendente, false);
     expect(decisao.corpoRetido).toBe(FRASE_DA_ISSUE);
-    // e o piso genérico NÃO compete com ele
-    expect(decisao.piso).toBe(false);
+    // e o piso genérico NÃO compete com ele: a fala já diz que vem uma pessoa
+    expect(decisao.anuncia).toBe(true);
     // 3. consumido uma vez: a segunda passagem do turno não repete a fala
     expect(decidirAvisoAntesDaPassagem(pendente, true)).toEqual({ corpoRetido: null, piso: false });
   });
@@ -124,17 +124,22 @@ describe("#5525 item 3 — retenção da promessa de passagem", () => {
     expect(pendente.corpo).toBe(FRASE_DA_ISSUE);
   });
 
-  it("a question to the customer is not kept, and what was kept before it stays", () => {
-    const pergunta = "Quer que eu passe para o gerente, que te liga ainda hoje? 😊";
+  // Dropping a held message for ending in a question cost the customer the answer written beside it.
+  it("what is held is kept whole, and a new text takes its place only when it already contains it", () => {
+    const resposta = "O plano anual custa 100 euros.";
     const pendente = criarAvisoDePassagemPendente();
-    reterPromessaDePassagem(pendente, CODIGO_DA_PROMESSA_RETIDA, FRASE_DA_ISSUE);
-    for (const declarado of ["pergunto_ao_cliente", "nao", undefined] as const) {
-      expect(reterPromessaDePassagem(pendente, CODIGO_DA_PROMESSA_RETIDA, pergunta, declarado)).toBe(false);
-    }
-    expect(reterPromessaDePassagem(pendente, CODIGO_DA_PROMESSA_RETIDA, "Vou chamar o gerente.", "pergunto_ao_cliente")).toBe(false);
-    expect(pendente.corpo).toBe(FRASE_DA_ISSUE);
-    // The model said that a person comes: the question mark is only a courtesy.
-    expect(reterPromessaDePassagem(pendente, CODIGO_DA_PROMESSA_RETIDA, "Vou chamar o gerente, ok?", "uma_pessoa")).toBe(true);
+    reterPromessaDePassagem(pendente, "falta_declarar", resposta);
+    expect(reterPromessaDePassagem(pendente, CODIGO_DA_PROMESSA_RETIDA, "Vou chamar o gerente. Quer mais alguma coisa?")).toBe(true);
+    expect(pendente.corpo).toContain(resposta);
+    const completo = `${resposta} Vou chamar o gerente. Quer mais alguma coisa?`;
+    expect(reterPromessaDePassagem(pendente, "case_promise_without_case", completo)).toBe(true);
+    expect(pendente.corpo).toBe(completo);
+    // The question stays behind when it leaves, and it says by itself that a person comes.
+    expect(decidirAvisoAntesDaPassagem(pendente, false)).toEqual({
+      corpoRetido: `${resposta} Vou chamar o gerente.`,
+      anuncia: true,
+      piso: true,
+    });
   });
 
   it("veto de OUTRA família não retém nem apaga o que já estava retido", async () => {
@@ -184,7 +189,7 @@ function posicoes(arvore: ts.SourceFile, texto: string): number[] {
 }
 
 describe("#5525 item 3 — a fiação no turno", () => {
-  it("consome a promessa retida uma única vez, dentro do execute da tool, ANTES de applyRequestHumanHandoff", () => {
+  it("reads the held text in one place, used by the tool BEFORE applyRequestHumanHandoff and by the closing of the turn", () => {
     const arvore = fonte(INBOUND);
     const texto = readFileSync(join(RAIZ, INBOUND), "utf8");
 
@@ -200,18 +205,20 @@ describe("#5525 item 3 — a fiação no turno", () => {
     // Controle negativo da medida: os dois marcadores existem e estão em ordem.
     expect(handoff).toBeGreaterThan(inicioDaTool);
 
-    const consumo = consumos[0]!;
-    expect(consumo).toBeGreaterThan(inicioDaTool);
     // ANTES da passagem: `applyRequestHumanHandoff` é quem grava `force_human`,
     // e o `stopGate` cala todo envio depois disso.
-    expect(consumo).toBeLessThan(handoff);
+    const usos = posicoes(arvore, "avisarComORetido");
+    expect(usos).toHaveLength(2);
+    expect(usos.filter((u) => u > inicioDaTool && u < handoff)).toHaveLength(1);
+    // The other one is the closing: whoever it calls brings the answer that was held back.
+    expect(posicoes(arvore, "resposta.avisarComORetido")).toHaveLength(1);
   });
 
   it("retém pelo módulo (não por `if` solto) — a regra tem um lugar só", () => {
     const arvore = fonte(INBOUND);
     expect(posicoes(arvore, "reterPromessaDePassagem")).toHaveLength(1);
-    const texto = readFileSync(join(RAIZ, INBOUND), "utf8");
-    expect(texto).toContain("if (reterPromessaDePassagem(avisoDePassagemPendente, chain.code, body, aindaFalta))");
+    // Every message that did not leave for want of a person, or of its declaration, goes through it.
+    expect(posicoes(arvore, "reterDaPassagem")).toHaveLength(2);
   });
 });
 

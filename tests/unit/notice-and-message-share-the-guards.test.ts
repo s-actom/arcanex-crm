@@ -71,7 +71,9 @@ describe("the notice of a handover and send_message have the same guards", () =>
   it("what is checked before the chain is checked for both", () => {
     const text = turn.getFullText();
     expect(text).toContain("recusaDoCorpoDoModelo(body)");
-    expect(text).toContain("recusaDoCorpoDoModelo(doModelo)");
+    expect(text).toContain("recusaDoCorpoDoModelo(escrito)");
+    // What was held back goes with it, and never went through them when it only lacked its declaration.
+    expect(text).toContain("recusaDoCorpoDoModelo(corpoRetido)");
     for (const check of ["semConteudoVisivel(body)", "claimsCurrentInboundIsEmpty(body", "contemAssuntoComercialNaSaida(body)"])
       expect(named(turn, "recusaDoCorpoDoModelo").getText()).toContain(check);
   });

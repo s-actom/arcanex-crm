@@ -621,7 +621,7 @@ beforeAll(async () => {
   );
 });
 
-beforeEach(async () => {
+async function recomecar(): Promise<void> {
   enviados = 0;
   corpos = [];
   ordens = [];
@@ -681,7 +681,8 @@ beforeEach(async () => {
      values ($1,$2,$3,$4,$5,'Negócio do fim','open')`,
     [NEGOCIO, ORG, PIPELINE, STAGE, CONTACT],
   );
-});
+}
+beforeEach(recomecar);
 
 afterAll(async () => {
   await pool.end();
@@ -2238,6 +2239,62 @@ describe("how a reply turn leaves the customer", () => {
     expect(await clienteAvisado()).toEqual([true]);
   });
 
+  // What the model wrote is never thrown away, whatever it says of it and however it ends. Every
+  // combination, so that the rule is held and not a few sentences.
+  const RESPOSTA = "O plano anual custa 100 euros";
+  const MENSAGENS = [`${RESPOSTA}.`, ""].flatMap((resposta) =>
+    ["", "Vou chamar alguém da equipe para ver a fatura.", "Já passei a fatura para a equipe, que te liga em 10 minutos."].flatMap((pessoa) => {
+      const dito = [resposta, pessoa].filter(Boolean).join(" ");
+      const oferta = `${dito} Posso ajudar em mais alguma coisa?`.trim();
+      return dito === "" ? [oferta] : [dito, dito.replace(/\.$/, ", ok?"), oferta];
+    }),
+  );
+  const juntas = (...chamadas: Array<ReturnType<typeof chamar>>) => ({ ...chamadas[0]!, content: chamadas.flatMap((c) => c.content) });
+  const PASSAGENS = {
+    "in the same step": (fala: ReturnType<typeof chamar>) => [juntas(fala, PASSAR)],
+    "in the same step, called first": (fala: ReturnType<typeof chamar>) => [juntas(passar(NA_LINGUA_DELE), fala)],
+    "in the next step": (fala: ReturnType<typeof chamar>) => [fala, passar(NA_LINGUA_DELE)],
+    never: (fala: ReturnType<typeof chamar>) => [fala],
+  };
+  it.each(
+    Object.keys(PASSAGENS).flatMap((quando) =>
+      ["nao", "pergunto_ao_cliente", "eu_neste_turno", "uma_pessoa", undefined].map((declarado) => [quando, declarado] as const),
+    ),
+  )("nothing written is lost: handed over %s, declared %s", async (quando, declarado) => {
+    const falhas: string[] = [];
+    for (const mensagem of MENSAGENS) {
+      await recomecar();
+      const { erro } = await responder({ passos: [...PASSAGENS[quando as keyof typeof PASSAGENS](declara(mensagem, declarado)), texto("ok"), texto("ok")] });
+      const comPessoa = await passou(CONV);
+      const vezes = corpos.join("\n").split(RESPOSTA).length - 1;
+      const aviso = marcas.indexOf("aviso_de_escalacao");
+      const anuncios = corpos.flatMap((c) => c.split(/(?<=[.!?])\s+/)).filter((f) => detectHumanPromise(f)).length;
+      const errado = [
+        erro !== null && "the turn failed",
+        corpos.length === 0 && "the customer read nothing",
+        vezes !== (mensagem.includes(RESPOSTA) ? 1 : 0) && `the answer left ${vezes} times`,
+        quando !== "never" && !comPessoa && "nobody was called",
+        anuncios !== (comPessoa ? 1 : 0) && `told ${anuncios} times that a person comes`,
+        (await passagens()).length !== (comPessoa ? 1 : 0) && "the team was not told once",
+        aviso >= 0 && corpos.slice(aviso).some((c) => c.includes("?")) && "a question after the AI left",
+        /Já passei|10 minutos/.test(corpos.join()) && "told as done, or with a time",
+      ].filter(Boolean);
+      if (errado.length > 0) falhas.push(`${mensagem} | ${errado.join("; ")} | ${JSON.stringify(corpos)}`);
+    }
+    expect(falhas).toEqual([]);
+  }, 120_000);
+
+  it("what goes with the notice of the call: its question does not leave, and a refused one does not cost the answer", async () => {
+    await responder({ passos: [passar(`${NA_LINGUA_DELE} Anything else?`), texto("ok")] });
+    expect(corpos).toEqual([NA_LINGUA_DELE]);
+
+    await recomecar();
+    const recusado = passar("Chamei request_human_handoff para o contact_id da conversa.");
+    await responder({ passos: [declara(`${RESPOSTA}. Já passei para o gerente.`, "nao"), recusado, texto("ok")] });
+    expect(corpos).toEqual([expect.stringMatching(new RegExp(`^${RESPOSTA}\\.\\n\\n.*equipe`))]);
+    expect(corpos[0]).not.toContain("contact_id");
+  });
+
   // Nobody of the AI is there to read the answer any more.
   it.each([
     ["asked, and said to be a question", "Quer que eu passe para o gerente, que te liga ainda hoje?", "pergunto_ao_cliente"],
@@ -2450,7 +2507,8 @@ describe("how a reply turn leaves the customer", () => {
     const recusada = chamar("request_human_handoff", { campo_que_nao_existe: "x" });
     await responder({ passos: [recusada, declara(VOU_CHAMAR, "uma_pessoa"), texto("ok"), texto("ok")] });
     expect(resultados()).toContain("handoff_promise_without_handoff");
-    expect(corpos).not.toContain(VOU_CHAMAR);
+    // It leaves with the handover that keeps it, and it is the notice.
+    expect([corpos, marcas]).toEqual([[VOU_CHAMAR], ["aviso_de_escalacao"]]);
     expect(await passou(CONV)).toBe(true);
     expect(await passagens()).toHaveLength(1);
   });
@@ -2499,9 +2557,11 @@ describe("how a reply turn leaves the customer", () => {
     expect(await passagens()).toHaveLength(1);
   });
 
-  it("the promise that the model then keeps reaches the customer once, in its own words", async () => {
+  // It could be giving the person as told, or with a time (this one does): the notice follows it.
+  it("the promise that the model then keeps reaches the customer once, and the notice with it", async () => {
     await responder({ passos: [declara(NINGUEM_LE, "uma_pessoa"), PASSAR, texto("ok")] });
-    expect(corpos).toEqual([NINGUEM_LE]);
+    expect(corpos).toEqual([expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(corpos[0]!.split(NINGUEM_LE)).toHaveLength(2);
     expect(await clienteAvisado()).toEqual([true]);
     expect(await passagens()).toHaveLength(1);
   });

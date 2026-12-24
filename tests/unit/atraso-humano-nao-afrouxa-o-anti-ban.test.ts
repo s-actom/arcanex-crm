@@ -151,12 +151,12 @@ describe("fiação — o \"digitando…\" cobre o turno inteiro até a 1ª bolha
   });
 
   it("a passagem para a equipe para de renovar ANTES do aviso de escalação sair", () => {
-    // O aviso do piso (`seq === 0`) vai ao canal por `avisarLeadDaEscalacao`, que
-    // NÃO passa pelos `send` acima. Sem parar aqui, a renovação de 10s reacendia
+    // O aviso (`seq === 0`) vai ao canal por `avisarLeadDaEscalacao` (`avisarComORetido`
+    // é o primeiro a chamá-la), que NÃO passa pelos `send` acima. Sem parar aqui, a renovação de 10s reacendia
     // o "digitando…" depois do "vou te passar para a equipe".
     const tool = FONTE_INBOUND.indexOf("    request_human_handoff: tool({");
     expect(tool).toBeGreaterThan(-1);
-    const aviso = FONTE_INBOUND.indexOf("avisarLeadDaEscalacao(", tool);
+    const aviso = FONTE_INBOUND.indexOf("await avisarComORetido(", tool);
     expect(aviso).toBeGreaterThan(tool);
     expect(FONTE_INBOUND.slice(tool, aviso)).toMatch(/^\s*pararDigitando\(\);$/m);
   });
