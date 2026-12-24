@@ -63,7 +63,9 @@ vi.mock("@/lib/supabase/admin", () => ({
         return consulta;
       }
       if (tabela === "webhook_events_log") {
+        const marca = { eq: () => marca };
         return {
+          update: () => marca,
           insert: (linha: Record<string, unknown>) => {
             h.inserts.push({ tabela, linha });
             const fim = {
@@ -248,11 +250,11 @@ describe("rota do webhook da Loja Integrada", () => {
     expect(h.linhas).toHaveLength(0);
   });
 
-  it("segredo ilegível falha fechado (500) sem gravar", async () => {
+  it("segredo ilegível falha fechado (401, igual a loja desconhecida) sem gravar", async () => {
     h.segredoIlegivel = true;
     const resposta = await POST(pedidoNaRota(PEDIDO), CTX);
 
-    expect(resposta.status).toBe(500);
+    expect(resposta.status).toBe(401);
     expect(h.inserts).toHaveLength(0);
     expect(h.emissoes).toHaveLength(0);
   });

@@ -47,6 +47,7 @@ const NOTICES: Record<string, [string, string]> = {
   p: ["order.paid", "paid"],
   u: ["order.status.updated", "paid"],
   x: ["order.status.updated", "cancelled"],
+  r: ["order.status.updated", "refunded"],
 };
 
 async function deliver(kind: string, orderId: number) {
@@ -164,7 +165,11 @@ describe("arrival order of the Yampi notices", () => {
     ["ap", ["order.created", "order.paid"]],
     ["pa", PAID_ONLY],
     ["xc", []],
-    ["xp", []],
+    // Paid after the cancellation: the customer is still told the payment arrived.
+    ["xp", PAID_ONLY],
+    // Paid before it and only replayed now: stale.
+    ["Px", []],
+    ["rp", []],
     ["Cx", []],
   ])("%s", async (sequence, expected) => {
     const orderId = 900_000 + Math.floor(Math.random() * 90_000);

@@ -202,6 +202,20 @@ describe("public store receivers", () => {
     expect(wrong.bodyUsed).toBe(false);
   });
 
+  it("stop reading bodies of a stranger that omits the store header", async () => {
+    const delivery = () =>
+      new NextRequest("https://crm.example.com/api/v1/webhooks/loja-integrada/pedido-criado", {
+        method: "POST",
+        headers: { "x-forwarded-for": "10.5.5.5", "x-loja-integrada-token": "nope" },
+        body: '{"loja_id":"12345"}',
+      });
+    const ctx = { params: Promise.resolve({ event: "pedido-criado" }) };
+    for (let i = 0; i < 600; i++) await lojaIntegrada(delivery(), ctx);
+    const next = delivery();
+    expect((await lojaIntegrada(next, ctx)).status).toBe(429);
+    expect(next.bodyUsed).toBe(false);
+  });
+
   it("answer unknown store, store without secret, wrong secret and module off alike", async () => {
     const seen = async () => {
       const r = await li();

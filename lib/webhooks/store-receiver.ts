@@ -1,5 +1,5 @@
 /** Limits shared by the public receivers of store platforms (Yampi, Loja Integrada). */
-import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
+import { checkRateLimit, peekRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { fail } from "@/lib/api/wrappers";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 
@@ -19,6 +19,12 @@ export async function strangerLimit(headers: Headers) {
   if (!ip) return null;
   const { allowed } = await checkRateLimit(`store_webhook_refused_ip:${ip}`, STORE_REQUESTS_PER_MINUTE, 60);
   return allowed ? null : tooManyRequests();
+}
+
+/** Whether this IP already filled its refusal bucket: asked before reading a body nobody vouches for. */
+export async function strangerBlocked(headers: Headers): Promise<boolean> {
+  const ip = ipDoCliente(headers);
+  return !!ip && (await peekRateLimit(`store_webhook_refused_ip:${ip}`, 60)) >= STORE_REQUESTS_PER_MINUTE;
 }
 
 /** No real store sends this much: past it, nothing more is stored. */

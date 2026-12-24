@@ -65,6 +65,10 @@ export function meetPgSupabase(pool: pg.Pool) {
       this.conditions.push([k, "not_is", v]);
       return this;
     }
+    like(k: string, v: string) {
+      this.conditions.push([k, " like ", v]);
+      return this;
+    }
     in(k: string, v: unknown[]) {
       this.conditions.push([k, "in", v]);
       return this;
