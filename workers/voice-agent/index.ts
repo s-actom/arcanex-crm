@@ -646,6 +646,7 @@ async function atenderAudioSocket(
             callId: callRow.id,
             agentId: agent.id,
             contactId: contactIdDaChamada,
+            idioma: language,
           }),
         }
       : {}),

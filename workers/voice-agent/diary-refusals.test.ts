@@ -1,5 +1,5 @@
 /**
- * What the diary says on a call when the shared tools refuse.
+ * What the diary says on a call when the shared tools refuse, or answer with only a part of the hours.
  *
  * Their texts are written for the written conversation, where the team can be called. On a call nobody
  * can, so none of them may reach the voice. The shared tools are the real ones here, and so are their
@@ -23,6 +23,7 @@ import {
   crmFindFreeSlots,
   crmListAppointments,
   crmListEventTypes,
+  crmRescheduleAppointment,
 } from "@/lib/mcp/tools/agendamento";
 import type { McpContext } from "@/lib/mcp/types";
 
@@ -47,7 +48,7 @@ const supabase = {
     const answer = () => tables[table] ?? { data: [], error: null };
     const chain: unknown = new Proxy({}, {
       get: (_, name) =>
-        name === "then" ? (done: (r: unknown) => unknown) => done(answer())
+        name === "then" ? (done: (r: unknown) => unknown) => done({ ...answer(), data: answer().data && [answer().data].flat() })
         : name === "maybeSingle" || name === "single" ? async () => answer()
         : () => chain,
     });
@@ -56,7 +57,7 @@ const supabase = {
   rpc: async () => ({ data: [], error: null }),
 } as never;
 
-const diary = () => montarAgendaDaVoz({ supabase, organizationId: ORG, callId: "call", agentId: "agent", contactId: CONTACT });
+const diary = () => montarAgendaDaVoz({ supabase, organizationId: ORG, callId: "call", agentId: "agent", contactId: CONTACT, idioma: "pt-BR" });
 const ctx = { organizationId: ORG, role: "ai_operator", actor: { type: "ai_agent", id: "agent" }, apiTokenId: "", requestId: "call", supabase, contatoDoTurno: CONTACT } as unknown as McpContext;
 const textOf = (r: unknown) => (r as { mensagem: string }).mensagem;
 
@@ -64,7 +65,10 @@ beforeEach(() => {
   fakes.authority.mockResolvedValue({ provider: "local" });
   tables = { calendar_event_types: { data: TYPE, error: null }, attendant_availability: { data: null, error: null } };
 });
-afterEach(() => void vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe("the hours cannot be known", () => {
   const with_ = (over: object) => () => void (tables.calendar_event_types = { data: { ...TYPE, ...over }, error: null });
@@ -89,9 +93,82 @@ describe("the hours cannot be known", () => {
     expect(await diary().preparar({ tipo: SLUG, hora: "09:00", remarcar: true })).toEqual({ recusa: said });
   });
 
+  it("the service does not exist: it asks which one", async () => {
+    tables.calendar_event_types = { data: null, error: null };
+    const said = "Não encontrei esse atendimento na agenda. Qual atendimento você quer?";
+    expect(await diary().horariosLivres({ tipo: "x" })).toBe(said);
+    expect(await diary().preparar({ tipo: "x", hora: "14:00" })).toEqual({ recusa: said });
+    // The booking says it too: the service may have gone since the hour was prepared.
+    expect(await diary().executar("marcar", { event_type_slug: "x", starts_at: START })).toBe(said);
+  });
+
   it.each(situations.slice(0, 5))("%s: the shared text does send the model to the team", async (_, arrange) => {
     arrange();
     expect(textOf(await crmFindFreeSlots.handler({ event_type_slug: SLUG, dias_a_frente: 7 }, ctx))).toMatch(FOR_THE_TEXT);
+  });
+});
+
+describe("a free diary, of which the shared list brings only a part", () => {
+  const MINUTES = (step: number) => ({ data: { ...TYPE, duration_minutes: step, slot_interval_minutes: step, minimum_notice_minutes: 0, buffer_before_minutes: 0, buffer_after_minutes: 0 }, error: null });
+  /** Monday, 9 in the morning in São Paulo. Open from Monday to Friday, from 9 to 18. */
+  const NOW = "2030-01-07T12:00:00.000Z";
+  const TUESDAY = "2030-01-08";
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date(NOW), toFake: ["Date"] });
+    const windows = [1, 2, 3, 4, 5].map((dow) => ({ dow, start: "09:00", end: "18:00" }));
+    tables.attendant_availability = { data: { schedule: { timezone: "America/Sao_Paulo", windows } }, error: null };
+    tables.calendar_event_types = MINUTES(30);
+    vi.spyOn(crmListAppointments, "handler").mockResolvedValue({
+      compromissos: [{ id: APPOINTMENT, inicio: "2030-01-20T17:00:00.000Z", quando: "domingo 20/01 às 14:00", situacao: "confirmed", tipo: { slug: SLUG, nome: "Consulta inicial" } }],
+    });
+  });
+
+  it("the shared list does leave the afternoon out", async () => {
+    const list = (await crmFindFreeSlots.handler({ event_type_slug: SLUG, dias_a_frente: 7 }, ctx)) as { ha_mais: boolean; horarios: Array<{ quando: string }> };
+    expect(list.ha_mais).toBe(true);
+    expect(list.horarios.map((h) => h.quando.slice(-5)).sort().at(-1)).toBe("11:00");
+  });
+
+  it.each([
+    ["11:30", 30, {}], ["14:00", 30, {}], ["16:30", 30, {}],
+    ["16:30", 30, { dias_a_frente: 2 }], ["14:00", 30, { dias_a_frente: 30 }], ["16:30", 30, { dia: TUESDAY }],
+    // 54 and 108 hours in the day: more than the 50 that the shared tool gives to a model.
+    ["17:30", 10, { dia: TUESDAY }], ["17:50", 5, { dia: TUESDAY }],
+  ])("%s, every %i minutes, %o: it is free, and it is prepared", async (hora, step, when) => {
+    tables.calendar_event_types = MINUTES(step);
+    const booking = await diary().preparar({ tipo: SLUG, hora, ...when });
+    const moving = await diary().preparar({ tipo: SLUG, hora, ...when, remarcar: true });
+    const day = "dia" in when ? TUESDAY : NOW.slice(0, 10);
+    const startsAt = new Date(`${day}T${hora}:00-03:00`).toISOString();
+    expect(booking).toMatchObject({ operacao: "marcar", args: { starts_at: startsAt } });
+    expect(moving).toMatchObject({ operacao: "remarcar", args: { new_starts_at: startsAt } });
+  });
+
+  it("an hour that the diary does not have is still refused, with hours that it has", async () => {
+    const said = { recusa: "Não tem vaga nesse horário. Tenho terça-feira, 8 de janeiro, às 9 horas e terça-feira, 8 de janeiro, às 9 e 30." };
+    expect(await diary().preparar({ tipo: SLUG, hora: "19:00", dia: TUESDAY })).toEqual(said);
+    expect(await diary().preparar({ tipo: SLUG, hora: "19:00", dia: TUESDAY, remarcar: true })).toEqual(said);
+  });
+
+  it.each([
+    [{}, "Não consegui ver a agenda toda. Para que dia você quer esse horário?"],
+    [{ dia: TUESDAY }, "Não consegui ver a agenda toda desse dia, então não sei dizer se há vaga nesse horário."],
+  ])("if the list comes cut all the same, it does not say that there is no room: %o", async (when, said) => {
+    vi.spyOn(crmFindFreeSlots, "handler").mockResolvedValue({
+      horarios: [{ inicio: `${TUESDAY}T12:00:00.000Z`, quando: "terça-feira 08/01 às 09:00" }], publicou_horarios: true, ha_mais: true,
+    });
+    expect(await diary().preparar({ tipo: SLUG, hora: "14:00", ...when })).toEqual({ recusa: said });
+    expect(await diary().preparar({ tipo: SLUG, hora: "14:00", ...when, remarcar: true })).toEqual({ recusa: said });
+  });
+
+  it.each(["agenda_horario_indisponivel", "service_forbidden", "space_required", "service_stale"])("%s: the hour just refused is not offered again", async (motivo) => {
+    const said = "Não deu para confirmar esse horário. Tenho segunda-feira, 7 de janeiro, às 9 e 30 e segunda-feira, 7 de janeiro, às 10 horas.";
+    vi.spyOn(crmBookAppointment, "handler").mockResolvedValue({ marcado: false, motivo, mensagem: "x" });
+    vi.spyOn(crmRescheduleAppointment, "handler").mockResolvedValue({ remarcado: false, motivo, mensagem: "x" });
+    expect(await diary().executar("marcar", { event_type_slug: SLUG, starts_at: NOW })).toBe(said);
+    // The same instant, written with another offset.
+    expect(await diary().executar("remarcar", { appointment_id: APPOINTMENT, new_starts_at: "2030-01-07T09:00:00-03:00" })).toBe(said);
   });
 });
 

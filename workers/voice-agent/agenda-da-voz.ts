@@ -30,6 +30,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { MOTIVOS_DO_SERVICO } from "@/lib/agenda/servicos/motivos";
+import type { Idioma } from "@/lib/i18n/idiomas";
 import { auditMcpToolCall } from "@/lib/mcp/audit";
 import type { McpContext } from "@/lib/mcp/types";
 import {
@@ -111,6 +112,8 @@ export interface ContextoDaAgendaNaVoz {
   agentId: string;
   /** Quem está sendo atendido. Sem contato não há para quem marcar. */
   contactId: string | null;
+  /** The language of the call. `null`: not known, and the dates stay in the language of these phrases. */
+  idioma: Idioma | null;
 }
 
 // ─── fala ────────────────────────────────────────────────────────────────────
@@ -201,14 +204,19 @@ const FALA_DO_MOTIVO: ReadonlyMap<string, string> = new Map([
   ],
 ]);
 
+/** "2031-01-09" → "9 de janeiro de 2031", in the language of the call. */
+function falarData(dataCivil: string, idioma: Idioma | null): string {
+  return new Intl.DateTimeFormat(idioma ?? "pt-BR", { dateStyle: "long", timeZone: "UTC" }).format(new Date(dataCivil));
+}
+
 /** Why there are no hours, when it is not for lack of room. `null`: the diary answered. */
-function porQueSemHorarios(payload: PayloadDeHorarios): string | null {
+function porQueSemHorarios(payload: PayloadDeHorarios, idioma: Idioma | null): string | null {
   const motivo = textoDe(payload.motivo);
   if (motivo === "data_no_passado") {
     const proxima = textoDe(payload.proxima_ocorrencia);
     return proxima === ""
       ? "Esse dia já passou. Qual é a data certa, com o ano?"
-      : `Esse dia já passou. A próxima vez que ele chega é em ${proxima}: é essa data que você quer?`;
+      : `Esse dia já passou. A próxima vez que ele chega é em ${falarData(proxima, idioma)}: é essa data que você quer?`;
   }
   if (motivo !== "") {
     return FALA_DO_MOTIVO.get(motivo) ?? "Não consegui consultar a agenda agora, então não sei dizer se há vaga.";
@@ -243,6 +251,8 @@ interface PayloadDeHorarios {
   motivo?: string;
   proxima_ocorrencia?: string;
   publicou_horarios?: boolean;
+  /** The list was cut: an hour that is not in it may be free. */
+  ha_mais?: boolean;
 }
 
 // ─── a ponte ─────────────────────────────────────────────────────────────────
@@ -300,6 +310,7 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
   async function horariosLivresDoPeriodo(
     tipo: string,
     args: { dia?: string; dias_a_frente?: number },
+    limite?: number,
   ): Promise<PayloadDeHorarios> {
     return (await crmFindFreeSlots.handler(
       {
@@ -307,19 +318,54 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
         // `dia` sozinho recorta naquele dia civil; sem ele, a janela é relativa
         // (o modelo da voz NÃO sabe que dia é hoje — ver INSTRUCAO_AGENDA).
         ...(args.dia ? { dia: args.dia } : { dias_a_frente: args.dias_a_frente ?? DIAS_A_FRENTE_PADRAO }),
+        ...(limite === undefined ? {} : { limite }),
       },
       contextoDaTool(),
     )) as PayloadDeHorarios;
   }
 
-  /** Até 2 alternativas para oferecer quando o horário pedido não serve. */
-  function alternativasFaladas(payload: PayloadDeHorarios, horaPedida?: string): string {
+  /** Até 2 alternativas para oferecer quando o horário pedido não serve; `recusado` is not one of them. */
+  function alternativasFaladas(payload: PayloadDeHorarios, recusado = ""): string {
     const opcoes = listaDe<HorarioFalado>(payload.horarios)
-      .filter((h) => horaPedida === undefined || horaDoQuando(h.quando) !== horaPedida)
+      .filter((h) => Date.parse(h.inicio) !== Date.parse(recusado))
       .slice(0, 2)
       .map((h) => falarQuando(h.quando));
     if (opcoes.length === 0) return "";
     return ` Tenho ${juntarFalado(opcoes)}.`;
+  }
+
+  /**
+   * The free slot at `hora`, or what to say when there is none.
+   *
+   * The whole list is asked for: by default the shared tool gives the first hours of each day, and the
+   * afternoon of a free day looked taken. Its ceiling of 50 is for what a model reads, and no model reads
+   * this one. If it comes cut all the same, an hour that is missing is not said to be taken.
+   */
+  async function vagaNaHora(
+    tipo: string,
+    hora: string,
+    args: { dia?: string; dias_a_frente?: number },
+  ): Promise<HorarioFalado | RecusaDaVoz> {
+    const payload = await horariosLivresDoPeriodo(tipo, args, Number.MAX_SAFE_INTEGER);
+    const porque = porQueSemHorarios(payload, entrada.idioma);
+    if (porque !== null) return { recusa: porque };
+    const vaga = listaDe<HorarioFalado>(payload.horarios).find((h) => horaDoQuando(h.quando) === hora);
+    if (vaga) return vaga;
+    if (payload.ha_mais === true) {
+      return {
+        recusa: args.dia
+          ? "Não consegui ver a agenda toda desse dia, então não sei dizer se há vaga nesse horário."
+          : "Não consegui ver a agenda toda. Para que dia você quer esse horário?",
+      };
+    }
+    const alternativas = alternativasFaladas(payload);
+    return {
+      recusa: duasFrases(
+        alternativas === ""
+          ? "Não tem vaga nesse horário. Quer que eu olhe outro dia?"
+          : `Não tem vaga nesse horário.${alternativas}`,
+      ),
+    };
   }
 
   /** `null`: the list could not be read, which is not the same as having none. */
@@ -362,7 +408,7 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
       const tipo = textoDe(args.tipo);
       if (tipo === "") return "Preciso saber qual atendimento você quer antes de olhar a agenda.";
       const payload = await horariosLivresDoPeriodo(tipo, args);
-      const porque = porQueSemHorarios(payload);
+      const porque = porQueSemHorarios(payload, entrada.idioma);
       if (porque !== null) return porque;
       const horarios = listaDe<HorarioFalado>(payload.horarios);
       if (horarios.length === 0) return "Não achei horário livre nesse período. Quer que eu olhe outro dia?";
@@ -425,21 +471,8 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
               "Não consegui identificar o tipo do seu compromisso para achar outro horário.",
           };
         }
-        const payload = await horariosLivresDoPeriodo(tipoDoCompromisso, args);
-        const porque = porQueSemHorarios(payload);
-        if (porque !== null) return { recusa: porque };
-        const horarios = listaDe<HorarioFalado>(payload.horarios);
-        const escolhido = horarios.find((h) => horaDoQuando(h.quando) === hora);
-        if (!escolhido) {
-          const alternativas = alternativasFaladas(payload, hora);
-          return {
-            recusa: duasFrases(
-              alternativas === ""
-                ? "Não tem vaga nesse horário. Quer que eu olhe outro dia?"
-                : `Não tem vaga nesse horário.${alternativas}`,
-            ),
-          };
-        }
+        const escolhido = await vagaNaHora(tipoDoCompromisso, hora, args);
+        if ("recusa" in escolhido) return escolhido;
         const nome = atual.tipo?.nome || (await nomeDoTipo(tipoDoCompromisso)) || "seu compromisso";
         return {
           operacao: "remarcar",
@@ -455,21 +488,8 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
       if (tipo === "") {
         return { recusa: "Preciso saber qual atendimento você quer marcar." };
       }
-      const payload = await horariosLivresDoPeriodo(tipo, args);
-      const porque = porQueSemHorarios(payload);
-      if (porque !== null) return { recusa: porque };
-      const horarios = listaDe<HorarioFalado>(payload.horarios);
-      const escolhido = horarios.find((h) => horaDoQuando(h.quando) === hora);
-      if (!escolhido) {
-        const alternativas = alternativasFaladas(payload, hora);
-        return {
-          recusa: duasFrases(
-            alternativas === ""
-              ? "Não tem vaga nesse horário. Quer que eu olhe outro dia?"
-              : `Não tem vaga nesse horário.${alternativas}`,
-          ),
-        };
-      }
+      const escolhido = await vagaNaHora(tipo, hora, args);
+      if ("recusa" in escolhido) return escolhido;
       const nome = (await nomeDoTipo(tipo)) || tipo;
       return {
         operacao: "marcar",
@@ -586,7 +606,8 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
           : (await compromissosFuturos())?.[0]?.tipo?.slug ?? "";
       if (tipo !== "") {
         const payload = await horariosLivresDoPeriodo(tipo, {});
-        const alternativas = alternativasFaladas(payload);
+        const recusado = textoDe(operacao === "marcar" ? args.starts_at : args.new_starts_at);
+        const alternativas = alternativasFaladas(payload, recusado);
         if (alternativas !== "") return duasFrases(`Não deu para confirmar esse horário.${alternativas}`);
       }
       return "Não deu para confirmar esse horário. Quer que eu olhe outro dia?";

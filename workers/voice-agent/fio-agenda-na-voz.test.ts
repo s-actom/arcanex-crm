@@ -34,6 +34,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const fakes = vi.hoisted(() => ({
   ultimoWs: null as (EventEmitter & { send: ReturnType<typeof vi.fn>; readyState: number }) | null,
   agendaNaLigacao: false,
+  locale: null as string | null,
 }));
 
 // Só para o fio (h): `handleAudioSocketConnection` lê a linha de voice_calls e
@@ -50,7 +51,7 @@ vi.mock("@/lib/supabase/admin", () => ({
           data: { id: "chamada-1", organization_id: "org-1", contact_id: "contato-1", direction: "inbound" },
           error: null,
         }),
-        maybeSingle: async () => ({ data: { status: "active" }, error: null }),
+        maybeSingle: async () => ({ data: { status: "active", locale: fakes.locale }, error: null }),
         then: (ok: (r: unknown) => unknown) =>
           Promise.resolve({ data: [{ id: "chamada-1" }], error: null }).then(ok),
       };
@@ -98,6 +99,8 @@ vi.mock("ws", async () => {
   }
   return { default: FakeWs };
 });
+
+import { crmFindFreeSlots } from "@/lib/mcp/tools/agendamento";
 
 import type { AgendaDaVoz, PreparoDaVoz } from "./agenda-da-voz";
 import { AudioSocketCallBridge } from "./audioSocketBridge";
@@ -506,4 +509,17 @@ describe("(h) o fio: a opção da aba Voz decide", () => {
       expect.arrayContaining(["achar_horario_livre", "preparar_agendamento", "confirmar_agendamento"]),
     );
   });
+
+  it.each([["es-AR", "9 de enero de 2031"], ["en", "January 9, 2031"], [null, "9 de janeiro de 2031"]])(
+    "the language of the company (%s) reaches the dates of the diary",
+    async (locale, date) => {
+      Object.assign(fakes, { agendaNaLigacao: true, locale });
+      vi.spyOn(crmFindFreeSlots, "handler").mockResolvedValueOnce({
+        horarios: [], motivo: "data_no_passado", proxima_ocorrencia: "2031-01-09",
+      });
+      await toolsDaLigacao();
+      chamarTool("achar_horario_livre", "call-h", { tipo: "consulta-inicial", dia: "2030-01-09" });
+      expect(await outputDe("call-h")).toContain(date);
+    },
+  );
 });
