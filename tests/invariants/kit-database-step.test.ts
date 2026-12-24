@@ -10,6 +10,8 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { kitClient, startKitClient, stopKitClient } from "../helpers/kit-bench";
+
 const container = process.env.TEST_DB_CONTAINER as string;
 const template = process.env.TEST_DB_TEMPLATE_UMA_APLICACAO as string;
 if (!container || !template) throw new Error("run through `pnpm test:db`");
@@ -62,10 +64,10 @@ const bench = (o: Options = {}) => `
     ${o.client ? "in_the_test" : "pg_container"}() {
       local i=""; [ "$1" != -i ] || { i=-i; shift; }; [ "$1" != -e ] || shift 2; shift 3
       if [ -n "$i" ]; then
-        { cat; printf '%s\\n' ${JSON.stringify(o.after ?? "")}; } | docker exec -i ${o.options ? `-e PGOPTIONS="${o.options}"` : ""} "$TEST_DB_CONTAINER" psql -U ${o.user ?? "postgres"} -d ${DB} "$@" 2>&1 ${o.answer ? `| ${o.answer}` : ""}
+        { cat; printf '%s\\n' ${JSON.stringify(o.after ?? "")}; } | docker exec -i ${o.options ? `-e PGOPTIONS="${o.options}"` : ""} ${kitClient} psql -h 127.0.0.1 -U ${o.user ?? "postgres"} -d ${DB} "$@" 2>&1 ${o.answer ? `| ${o.answer}` : ""}
       else
         ${o.silent ? 'case "$*" in *pg_xact_status*) return 2 ;; esac' : ""}
-        docker exec "$TEST_DB_CONTAINER" psql -U ${o.user ?? "postgres"} -d ${DB} "$@"
+        docker exec ${kitClient} psql -h 127.0.0.1 -U ${o.user ?? "postgres"} -d ${DB} "$@"
       fi
     }`;
 function script(file: string, o?: Options) {
@@ -97,6 +99,7 @@ const held = (n: number) => until(() => Number(sql("select count(*) from pg_lock
 const release = () => sql("select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'somebody';", "template1");
 
 beforeAll(() => {
+  startKitClient();
   sql(`drop database if exists ${DB} with (force);`, "template1");
   sql(`create database ${DB} template ${template};`, "template1");
   sql(`drop role if exists inv_step_applies; drop role if exists inv_step_operator;
@@ -108,6 +111,7 @@ beforeAll(() => {
 }, 120_000);
 beforeEach(() => { release(); });
 afterAll(() => {
+  stopKitClient();
   release();
   kids.forEach((k) => k.kill("SIGKILL"));
   sql(`drop database if exists ${DB} with (force);`, "template1");
@@ -220,13 +224,13 @@ describe("the database step", () => {
   }, 120_000);
 
   it("reads the code and not the words, with the server in another language", async () => {
-    execFileSync("docker", ["exec", container, "localedef", "--no-archive", "-i", "pt_BR", "-c", "-f", "UTF-8", "pt_BR.UTF-8"]);
-    sql(`alter database ${DB} set lc_messages = 'pt_BR.UTF-8';`, "template1");
+    execFileSync("docker", ["exec", container, "localedef", "--no-archive", "-i", "fr_FR", "-c", "-f", "UTF-8", "fr_FR.UTF-8"]);
+    sql(`alter database ${DB} set lc_messages = 'fr_FR.UTF-8';`, "template1");
     try {
       expect(sql("\\set VERBOSITY terse\ndo $$ begin perform 1/0; exception when others then raise notice '%', sqlerrm; end $$;", DB)).toBe("");
       const run = apply(small("insert into public.step_customers values (1, 'secret@customer.example');"));
       expect(run).toMatchObject({ rc: 1, state: "desfeito", tries: 1 });
-      expect(run.cause).toMatch(/^ERRO: +23505: /);
+      expect(run.cause).toMatch(/^ERREUR: +23505: /);
       expect(apply(small("do $$ begin raise exception 'forced' using errcode = '40P01'; end $$;"))).toMatchObject({ rc: 1, state: "desfeito", tries: 2 });
       holder(60);
       await held(1);
@@ -444,6 +448,13 @@ describe("the database step", () => {
     expect(run).toMatchObject({ rc: 1, state: "desfeito", tries });
   }, 60_000);
 
+  it.each([["42501", "SUPABASE_DB_ADMIN_URL"], ["53200", "max_locks_per_transaction"]])("tells the customer what to do about %s", (code, how) => {
+    const file = small(`do $$ begin raise exception 'forced' using errcode = '${code}'; end $$;`);
+    const said = spawnSync("bash", ["-c", `${script(file)}; dizer_porque_nao_entrou v1`], { encoding: "utf8" }).stdout;
+    expect(said).toContain("Desfiz tudo: ele ficou como estava.");
+    expect(said).toContain(how);
+  }, 60_000);
+
   it("the connection falls before the commit: undone, said so, and the next run goes in", () => {
     const table = "create table if not exists public.step_falls (id int); revoke all on public.step_falls from anon, authenticated;";
     const there = () => sql("select to_regclass('public.step_falls') is not null");
@@ -564,8 +575,14 @@ describe("the database step", () => {
 
       expect(apply(file(""))).toMatchObject({ rc: 0, state: "gravado" });
       expect([open(), reason()]).toEqual(["f", "P0001: forced"]);
+
+      // A version that no longer has the function of the module has nothing to find its tables by.
+      const gone = small(`create table if not exists contacts (id int); drop function public.fn_step_provisionar();
+        do $f$ begin perform public.fn_reaplicar_modulos_instalados(); end $f$;`);
+      expect(apply(gone)).toMatchObject({ rc: 0, state: "gravado" });
+      expect([open(), reason()]).toEqual(["f", "P0001: a provisionadora de step não existe nesta versão"]);
     } finally {
-      sql("delete from public.modulos_instalados where modulo = 'step'; drop table public.step_loose; drop function public.fn_step_provisionar();");
+      sql("delete from public.modulos_instalados where modulo = 'step'; drop table public.step_loose; drop function if exists public.fn_step_provisionar();");
     }
   }, 120_000);
 

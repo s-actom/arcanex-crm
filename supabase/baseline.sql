@@ -44320,6 +44320,7 @@ begin
             and (anterior.created_at, anterior.id) < (s.created_at, s.id)
        );
   end if;
+exception when syntax_error_or_access_rule_violation then null; -- a broken module: its table is not the one this knows
 end
 $dedupe$;
 
@@ -44550,6 +44551,9 @@ do $topo$
 begin
   perform public.fn_financeiro_declarar_secoes_lgpd();
   perform public.fn_financeiro_ligar_caixa_a_comanda();
+exception -- a broken module is suspended with its reason at the end of the file, and never stops an update
+  when deadlock_detected or serialization_failure or lock_not_available or insufficient_resources or io_error then raise;
+  when others then null;
 end
 $topo$;
 
@@ -75465,7 +75469,12 @@ for each row execute function public.fn_cadencias_redigir_titular();
 
 do $reaplicar$ begin
   if exists(select 1 from public.modulos_instalados where modulo='cadencias') then
-    perform public.fn_cadencias_provisionar();
+    begin
+      perform public.fn_cadencias_provisionar();
+    exception -- a broken module is suspended with its reason at the end of the file, and never stops an update
+      when deadlock_detected or serialization_failure or lock_not_available or insufficient_resources or io_error then raise;
+      when others then null;
+    end;
   end if;
 end $reaplicar$;
 
@@ -75896,7 +75905,12 @@ for each row execute function public.fn_cadencias_suprimir_email_do_contato();
 
 do $reaplicar$ begin
   if exists(select 1 from public.modulos_instalados where modulo='cadencias') then
-    perform public.fn_cadencias_provisionar();
+    begin
+      perform public.fn_cadencias_provisionar();
+    exception -- a broken module is suspended with its reason at the end of the file, and never stops an update
+      when deadlock_detected or serialization_failure or lock_not_available or insufficient_resources or io_error then raise;
+      when others then null;
+    end;
   end if;
 end $reaplicar$;
 
@@ -82408,7 +82422,12 @@ create trigger trg_amigo_redigir_titular after update of is_anonymized on public
 
 do $reaplicar$ begin
   if exists (select 1 from public.modulos_instalados where modulo = 'amigo') then
-    perform public.fn_amigo_provisionar();
+    begin
+      perform public.fn_amigo_provisionar();
+    exception -- a broken module is suspended with its reason at the end of the file, and never stops an update
+      when deadlock_detected or serialization_failure or lock_not_available or insufficient_resources or io_error then raise;
+      when others then null;
+    end;
   end if;
 end $reaplicar$;
 
@@ -90931,7 +90950,12 @@ create trigger trg_hotelaria_redigir_titular after update of is_anonymized on pu
 
 do $reaplicar$ begin
   if exists (select 1 from public.modulos_instalados where modulo = 'hotelaria') then
-    perform public.fn_hotelaria_provisionar();
+    begin
+      perform public.fn_hotelaria_provisionar();
+    exception -- a broken module is suspended with its reason at the end of the file, and never stops an update
+      when deadlock_detected or serialization_failure or lock_not_available or insufficient_resources or io_error then raise;
+      when others then null;
+    end;
   end if;
 end $reaplicar$;
 
@@ -91313,7 +91337,12 @@ grant execute on function public.fn_publicar_rascunho_conferido(uuid,uuid,jsonb,
 do $atualizar$
 begin
   if exists (select 1 from public.modulos_instalados where modulo = 'studio') then
-    perform public.fn_studio_provisionar();
+    begin
+      perform public.fn_studio_provisionar();
+    exception -- a broken module is suspended with its reason at the end of the file, and never stops an update
+      when deadlock_detected or serialization_failure or lock_not_available or insufficient_resources or io_error then raise;
+      when others then null;
+    end;
   end if;
 end;
 $atualizar$;
@@ -104215,6 +104244,7 @@ begin
     v_rows := v_rows + 1;
   end loop;
   if v_rows > 0 then raise warning '9810: % one-cent entries counter-booked', v_rows; end if;
+exception when syntax_error_or_access_rule_violation then null; -- a broken module: its table is not the one this knows
 end
 $repair$;
 
@@ -104265,7 +104295,13 @@ revoke execute on function public.fn_guard_closed_sale_items() from public, anon
 
 -- fn_financeiro_ligar_caixa_a_comanda(), which installs the trigger, is changed in its own
 -- block above: it holds a constraint, and a constraint lives in one block only.
-select public.fn_financeiro_ligar_caixa_a_comanda();
+do $ligar$
+begin
+  perform public.fn_financeiro_ligar_caixa_a_comanda();
+exception -- a broken module is suspended with its reason at the end of the file, and never stops an update
+  when deadlock_detected or serialization_failure or lock_not_available or insufficient_resources or io_error then raise;
+  when others then null;
+end $ligar$;
 
 -- Lines already written on the sale of another company. In a sale still open the line is removed,
 -- with the whole row kept in the audit log; a closed sale is history and is only counted.
@@ -104289,6 +104325,7 @@ begin
   if v_removed + v_kept > 0 then
     raise warning '9811: % lines of another company removed from open sales, % left in closed sales', v_removed, v_kept;
   end if;
+exception when syntax_error_or_access_rule_violation then null; -- a broken module: its table is not the one this knows
 end
 $repair$;
 
@@ -112889,6 +112926,7 @@ begin
   ) then
     execute 'alter publication supabase_realtime drop table public.crm_lead_reactivations';
   end if;
+exception when syntax_error_or_access_rule_violation then null; -- a broken module: its table is not the one this knows
 end $$;
 
 -- ---- pacing_ledger.resposta (migration 9061) ----

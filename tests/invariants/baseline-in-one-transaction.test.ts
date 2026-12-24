@@ -1,8 +1,8 @@
 /**
  * The self-host kit applies `supabase/baseline.sql` in ONE transaction, on a server it does not
- * configure: 64 locks per transaction and 60 connections is what a small Supabase has. Measured on
- * pg15 and pg17, that server runs out at about 8,500 to 10,000 entries, and every policy dropped
- * holds one until commit. The file must stay far below, with every optional module installed.
+ * configure: 64 locks per transaction and 60 connections is what a small Supabase has. That server
+ * promises 4,928 entries, 64 x (1 + 60 connections + 3 autovacuum + 8 workers + 5 senders), and
+ * every policy dropped holds one until commit. The file must stay below, with every optional module.
  *
  * And a module that fails must neither undo the whole update nor be blamed for the server's limits.
  */
@@ -17,7 +17,7 @@ const template = process.env.TEST_DB_TEMPLATE_UMA_APLICACAO as string;
 if (!container || !template) throw new Error("run through `pnpm test:db`");
 
 const DB = "inv_baseline_one_transaction";
-const LOCK_LIMIT = 6000;
+const LOCK_LIMIT = 4928;
 
 function psql(db: string, input: string): { out: string; err: string; code: number | null } {
   const r = spawnSync(

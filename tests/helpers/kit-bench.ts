@@ -1,18 +1,30 @@
 /**
  * An installation on disk for the kit scripts to work on: a clone with the published version
  * (v0.8.0, 07209adc89), this working tree (v0.9.0) and one commit above it (v0.9.1), an .env and a
- * real database. Docker is a double that keeps the state of each service and hands psql to the real
- * one inside the test container; cron, curl, flock, uname and the backup are doubles too. The
+ * real database. Docker is a double that keeps the state of each service and hands psql to the kit's
+ * own client, on the test database; cron, curl, flock, uname and the backup are doubles too. The
  * scripts, git and the database are real.
  */
-import { execFileSync, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 export const OLD = "07209adc89";
 const container = process.env.TEST_DB_CONTAINER ?? "";
+
+/** The kit brings its own client, 17, whatever the server is. One container with it serves every call of a file. */
+export const kitClient = `${container}-client-${randomBytes(4).toString("hex")}`;
+let clientIsOn = false;
+export const startKitClient = () => {
+  if (!clientIsOn) execFileSync("docker", ["run", "-d", "--rm", "--name", kitClient, "--network", `container:${container}`, "postgres:17-alpine", "sleep", "7200"]);
+  clientIsOn = true;
+};
+export const stopKitClient = () => {
+  spawnSync("docker", ["rm", "-f", kitClient]);
+  clientIsOn = false;
+};
 
 /**
  * CUT is a pattern over the arguments of docker: the first call that matches kills the script, with
@@ -87,7 +99,7 @@ real() {
       done
       if [ -n "$file" ]; then exec < "$file"; elif [ -z "$stdin" ]; then exec < /dev/null; fi
       [ "\${args[*]-}" != "-qtA -f -" ] || trap ': > "$KIT_STATE/applied"' EXIT
-      "$REAL_DOCKER" exec -i -e PGOPTIONS "$TEST_DB_CONTAINER" "$tool" -U "\${DB_USER:-postgres}" -d "$DB_NAME" \${args[@]+"\${args[@]}"} ;;
+      "$REAL_DOCKER" exec -i -e PGOPTIONS ${kitClient} "$tool" -h 127.0.0.1 -U "\${DB_USER:-postgres}" -d "$DB_NAME" \${args[@]+"\${args[@]}"} ;;
     compose)
       shift; while [ "\${1:-}" = -f ]; do shift 2; done
       local what="\${1:-}" s image; shift || true
@@ -199,6 +211,7 @@ export class Installation {
   private readonly source = process.cwd();
 
   constructor(readonly db: string) {
+    startKitClient();
     mkdirSync(this.bin);
     mkdirSync(join(this.state, "services"), { recursive: true });
     const doubles: Record<string, string> = {
@@ -383,6 +396,7 @@ export class Installation {
       .sort();
 
   remove() {
+    stopKitClient();
     rmSync(this.work, { recursive: true, force: true });
   }
 }
@@ -406,6 +420,21 @@ export function database(name: string, template: string) {
   psql("postgres", `drop database if exists ${name} with (force);`);
   psql("postgres", `create database ${name} template ${template};`);
 }
+/** The optional modules this database knows, by the function that sets each one up. */
+export const modules = (db: string) =>
+  psql(db, "select substring(proname from '^fn_(.*)_provisionar$') from pg_proc where pronamespace = 'public'::regnamespace and proname ~ '^fn_.*_provisionar$' order by 1").split("\n");
+export const installModules = (db: string) =>
+  void psql(db, modules(db).map((m) => `select public.fn_${m}_provisionar(); insert into public.modulos_instalados (modulo, estado) values ('${m}', 'ativo') on conflict (modulo) do update set estado = 'ativo';`).join("\n"));
+/** The tables of the modules, as a list for `in`. */
+export const moduleTables = (db: string) =>
+  psql(db, "select string_agg(distinct quote_literal(t[1]), ', ') from pg_proc, regexp_matches(prosrc, 'create table (?:if not exists )?(?:public[.])?([a-z0-9_]+)', 'gi') t where pronamespace = 'public'::regnamespace and proname ~ '^fn_.*_provisionar$' and to_regclass('public.' || t[1]) is not null");
+/** Gives every column of those tables, the keys aside, a name the product does not know, or puts it back over what an update made meanwhile. */
+export const renameColumns = (db: string, tables: string, broken: boolean) =>
+  void psql(db, `do $$ declare r record; begin
+    for r in select c.oid::regclass as t, a.attname as n from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+      where c.relnamespace = 'public'::regnamespace and c.relname in (${tables}) and (a.attname like 'zz\\_%') <> ${broken}
+        and not exists (select 1 from pg_index i where i.indrelid = c.oid and i.indisprimary and a.attnum = any(i.indkey))
+    loop ${broken ? "" : "execute format('alter table %s drop column if exists %I', r.t, substr(r.n, 4)); "}execute format('alter table %s rename column %I to %I', r.t, r.n, ${broken ? "'zz_' || r.n" : "substr(r.n, 4)"}); end loop; end $$;`);
 /**
  * Tables, columns, policies, functions, privileges and the door: everything the kit could change.
  * Without MAINTAIN, which backup.sh leaves out because a server older than 17 does not know it.

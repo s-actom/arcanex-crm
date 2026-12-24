@@ -10,7 +10,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { database, difference, Installation, prelude, psql, type Run } from "../helpers/kit-bench";
+import { database, difference, Installation, installModules, modules, moduleTables, prelude, psql, renameColumns, type Run } from "../helpers/kit-bench";
 
 const DB = "kit_restore";
 const SOURCE = "kit_restore_src";
@@ -131,16 +131,17 @@ describe("the whole restore.sh", () => {
   // The function of a module closes its tables. `honorarios` grants nothing by itself: its tables
   // count on what any new one is granted, so being closed must not be all that is left of them.
   it.each(["in one go", "left half done"])("a copy of an older kit with modules that cannot be set up again, %s: the CRM is on, their tables closed, and as new once repaired", async (how) => {
-    const tables = "('ouvidoria_manifestacoes', 'honorarios_contratos', 'honorarios_parcelas')";
-    const grants = () => psql(DB, `select c.relname, a.grantee::regrole, string_agg(a.privilege_type, ',' order by a.privilege_type) from pg_class c, aclexplode(c.relacl) a where c.relnamespace = 'public'::regnamespace and c.relname in ${tables} and a.grantee <> c.relowner group by 1, 2 order by 1, 2::text`);
-    const toSessions = () => psql(DB, `select count(*) from pg_class c, unnest(array['anon', 'authenticated']) r where c.relnamespace = 'public'::regnamespace and c.relname in ${tables} and (has_any_column_privilege(r, c.oid, 'select, insert, update') or has_table_privilege(r, c.oid, 'delete, truncate'))`);
-    const states = () => psql(DB, "select string_agg(modulo || ' ' || estado, ',' order by modulo) from public.modulos_instalados where modulo in ('ouvidoria', 'honorarios')");
-    const rename = (from: string, to: string) => psql(DB, `alter table public.ouvidoria_manifestacoes rename column protocolo${from} to protocolo${to}; alter table public.honorarios_parcelas rename column status${from} to status${to};`);
     database(DB, SOURCE);
-    psql(DB, "insert into public.modulos_instalados (modulo, estado) values ('honorarios', 'ativo'); select public.fn_honorarios_provisionar();");
+    installModules(DB);
+    const [all, tables] = [modules(DB), moduleTables(DB)];
+    expect(all.length).toBeGreaterThanOrEqual(10);
+    const grants = () => psql(DB, `select c.relname, a.grantee::regrole, string_agg(a.privilege_type, ',' order by a.privilege_type) from pg_class c, aclexplode(c.relacl) a where c.relnamespace = 'public'::regnamespace and c.relname in (${tables}) and a.grantee <> c.relowner group by 1, 2 order by 1, 2::text`);
+    const toSessions = () => psql(DB, `select count(*) from pg_class c, unnest(array['anon', 'authenticated']) r where c.relnamespace = 'public'::regnamespace and c.relname in (${tables}) and (has_any_column_privilege(r, c.oid, 'select, insert, update') or has_table_privilege(r, c.oid, 'delete, truncate'))`);
+    const states = () => psql(DB, "select modulo || ' ' || estado from public.modulos_instalados order by modulo").split("\n");
+    const suspended = [all.map((m) => `${m} suspenso`), "0"];
     const asNew = grants();
-    expect(toSessions()).toBe("3");
-    rename("", "_old");
+    expect(Number(toSessions())).toBeGreaterThan(10);
+    renameColumns(DB, tables, true);
     const broken = join(kit.work, "db-broken.sql.gz");
     execFileSync("bash", ["-c", `set -o pipefail; docker exec ${container} pg_dump -U postgres --no-owner --no-privileges ${DB} | gzip > "$1"`, "_", broken]);
 
@@ -148,28 +149,27 @@ describe("the whole restore.sh", () => {
     if (how === "in one go") {
       const run = await restore(broken);
       ok(run);
-      expect(run.out).toContain("módulo opcional SUSPENSO: ouvidoria");
-      expect(run.out).toContain("módulo opcional SUSPENSO: honorarios");
+      for (const m of all) expect(run.out).toContain(`módulo opcional SUSPENSO: ${m}`);
       over(run);
     } else {
       await restore(broken, { CUT: RULES, CUT_WHEN: "before" });
       closed("banco");
-      expect(toSessions()).toBe("3");
+      expect(toSessions()).toBe(String(tables.split(", ").length)); // as any new table: only the door is closed
       const run = await kit.update();
       ok(run);
       over(run);
     }
-    expect([states(), toSessions()]).toEqual(["honorarios suspenso,ouvidoria suspenso", "0"]);
+    expect([states(), toSessions()]).toEqual(suspended);
 
     const still = await kit.update("--to v0.9.0 --force");
     ok(still);
-    expect([states(), toSessions()]).toEqual(["honorarios suspenso,ouvidoria suspenso", "0"]);
+    expect([states(), toSessions()]).toEqual(suspended);
 
-    rename("_old", "");
+    renameColumns(DB, tables, false);
     const healthy = await kit.update("--to v0.9.0 --force");
     ok(healthy);
     expect(healthy.out).not.toContain("SUSPENSO");
-    expect(states()).toBe("honorarios ativo,ouvidoria ativo");
+    expect(states()).toEqual(all.map((m) => `${m} ativo`));
     expect(grants()).toBe(asNew);
   }, 1_200_000);
 
@@ -391,7 +391,21 @@ describe("the whole restore.sh", () => {
       expect(kit.record()).toBe("");
       expect(kit.running()).toEqual(expect.arrayContaining(["app 0.9.0", "waha 0.9.0", "worker 0.9.0"]));
       expect(psql(DB, "select legal_name from public.organizations where slug = 'kit-a'")).toBe("not loaded again");
+      // Asked twice, an answer that comes only the second time would pass for an empty database.
+      if (command === "restore.sh") expect(kit.calls().match(/tabelas-nossas/g)).toHaveLength(1);
     }, 600_000);
+
+    it.each(["update.sh", "restore.sh"])("cut while WhatsApp is off, and then %s with the .env on another database: WhatsApp is back too", async (command) => {
+      prepared();
+      const at = (project: string) => kit.answers({ SUPABASE_DB_URL: `postgresql://postgres.${project}:x@aws-0-eu-west-1.pooler.supabase.com:5432/postgres` });
+      at("abcdefghijklmnopqrst");
+      expect((await restore(`'${withFiles}'`, { CUT: "run * _ waha-*" })).signal).toBe("SIGKILL");
+      expect(kit.running()).not.toContain("waha 0.9.0");
+      database(DB, command === "update.sh" ? SOURCE : EMPTY);
+      at("zyxwvutsrqponmlkjihg");
+      ok(command === "update.sh" ? await kit.update() : await restore(copy));
+      expect(kit.running()).toEqual(expect.arrayContaining(["app 0.9.0", "waha 0.9.0", "worker 0.9.0"]));
+    }, 900_000);
 
     it("a file that is not there any more: it is named, everything stays off, and once it is back the same command ends", async () => {
       prepared();
