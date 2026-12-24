@@ -62,6 +62,7 @@ describe("said once", () => {
     const lidos = ["Olá! O plano anual custa 100 euros, ok?"];
     expect(oQueSai("O plano anual custa 100 euros. Vou chamar o gerente.", { lidos }).texto).toBe("Vou chamar o gerente.");
     expect(oQueSai("O plano anual custa 10 euros.", { lidos }).texto).toBe("O plano anual custa 10 euros.");
+    expect(oQueSai("O plano custa 100.", { lidos: ["O plano custa 100,50 euros."] }).texto).toBe("O plano custa 100.");
     expect(oQueSai("O plano anual custa 100 euros. Vou chamar o gerente.", { jaAnunciou: true })).toEqual({
       texto: "O plano anual custa 100 euros.",
       anuncia: false,
