@@ -12,7 +12,7 @@ import type pg from 'pg';
 import { traduzir } from '@/lib/i18n/dicionario';
 import { preencher } from '@/lib/i18n/idioma-do-aviso';
 import type { Idioma } from '@/lib/i18n/idiomas';
-import { montarBriefingDaPassagem } from '@/lib/escalacao/briefing-da-passagem';
+import { montarBriefingDaPassagem, type NaoEnviado } from '@/lib/escalacao/briefing-da-passagem';
 import {
   FRASE_DO_MOTIVO,
   registrarPassagem,
@@ -34,7 +34,7 @@ import {
   TITULO_DO_AVISO_DE_FALHA_PERMANENTE,
 } from './falha-permanente-de-envio';
 import { fatosDaOrganizacao } from './fatos-da-organizacao';
-import { decidirFecho, lerFatos, type AlvoDoFecho } from './fecho-do-turno';
+import { decidirFecho, lerFatos, PESSOA_DEVIDA, type AlvoDoFecho } from './fecho-do-turno';
 import { registrarRetornoNaoEnviado } from './human-cases';
 import { performHumanHandoff } from './human-handoff';
 import { TITULO_DO_AVISO_DO_TETO_DE_RESPOSTAS } from './teto-de-respostas';
@@ -92,8 +92,11 @@ export interface OpcoesDaPassagem {
   avisarNoTurno?: () => Promise<DesfechoDoAvisoAoCliente>;
   /** Title of this conversation's notice. */
   titulo?: string;
-  /** Why the turn ended without an answer, in the organization's language: a line of the notice. */
-  detalhe?: string;
+  /** Why the turn ended without an answer, in the organization's language: a line of the notice. Asked for
+   * after the goodbye, which may have sent what was held back. */
+  detalhe?: () => string | null;
+  /** What the AI wrote and the customer did not read. Only the person who opens the conversation sees it. */
+  naoEnviado?: () => readonly NaoEnviado[];
 }
 
 /** `adiada`: another turn, or whoever is closing this conversation right now, has it. */
@@ -167,7 +170,7 @@ async function passarReservada(
   const causa: CausaDaFalha = recusa ? 'envio_recusado' : opts.causa;
   const daEtapa = causa === 'etapa_exige_pessoa';
   const motivoCodigo: MotivoDaPassagem = daEtapa ? 'critical_stage' : 'falha_da_ia';
-  const detalhes = [opts.detalhe, recusa];
+  const detalhes = () => [opts.detalhe?.(), recusa];
   // Read before the handover, which disables them, and kept for the attempt after a crash.
   let desligado = typeof payload.retornos_desligados === 'string' ? payload.retornos_desligados : null;
   if (!(INICIO in payload)) {
@@ -206,8 +209,8 @@ async function passarReservada(
           ? await opts.avisarNoTurno()
           : await avisarSemTurno(alvo, log);
 
-    const base = montarBriefingDaPassagem({ checkpoint: null, motivo: { codigo: motivoCodigo }, idioma });
-    const linhas = [base.body, ...detalhes, desligado].filter(Boolean);
+    const base = montarBriefingDaPassagem({ checkpoint: null, motivo: { codigo: motivoCodigo }, naoEnviado: opts.naoEnviado?.() ?? [], idioma });
+    const linhas = [base.body, ...detalhes(), desligado].filter(Boolean);
     const passagem = {
       origem: 'runtime_nativo' as const,
       motivoCodigo,
@@ -236,7 +239,7 @@ async function passarReservada(
   } else {
     await entregarADistribuicao(pool, alvo, log);
   }
-  await umSoAviso(pool, alvo, [...detalhes, desligado]);
+  await umSoAviso(pool, alvo, [...detalhes(), desligado]);
   await marcar(pool, alvo.organizationId, alvo.jobId, {
     causa_da_falha: causa,
     conversa_passada: alvo.conversationId,
@@ -529,7 +532,7 @@ export async function fecharTurno(pool: pg.Pool, jobId: string, log: Logger): Pr
         ? `update job_queue set payload = payload || jsonb_build_object('${PENDENTE}', now())
             where id = $1 and payload->>'${PENDENTE}' = $2`
         : `update job_queue
-              set payload = (payload - '${PENDENTE}' - 'fecho_desde' - '${RECUSA_TARDIA}')
+              set payload = (payload - '${PENDENTE}' - 'fecho_desde' - '${RECUSA_TARDIA}' - '${PESSOA_DEVIDA}')
                 || case when status = 'dead' and not payload ? '${FEITO}'
                         then jsonb_build_object('${FEITO}', now()) else '{}'::jsonb end
             where id = $1 and payload->>'${PENDENTE}' = $2`,

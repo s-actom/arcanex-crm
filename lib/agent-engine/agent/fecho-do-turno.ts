@@ -6,7 +6,7 @@
 import { sqlContatoInterno } from '@/lib/contacts/tags-internas';
 
 import { VETOS_IRREVOGAVEIS } from '../guardrails/before-send';
-import { jobNaoRetidoSql, type Queryable } from '../queue/queue';
+import { FECHO_PENDENTE, jobNaoRetidoSql, type Queryable } from '../queue/queue';
 import { nadaPedido, type MensagemDoCliente } from './cortesia';
 import { RECUSADA_DEPOIS_SQL } from './falha-permanente-de-envio';
 import { casoCobreAMensagem } from './human-cases';
@@ -53,6 +53,32 @@ export function decidirFecho(f: FatosDoFecho): Fecho {
 
 /** On a job: the attempt that did not run because the conversation was paused. */
 const SALTADO_PELA_PAUSA = 'saltado_pela_pausa';
+
+/**
+ * On a job: a person is owed, whatever else was answered. An instant, from which an answer of another turn
+ * settles it: the promise was held back, the customer never read it, and that turn read their message.
+ * `infinity` once a goodbye starts: the customer was told, and only a person settles that.
+ */
+export const PESSOA_DEVIDA = 'pessoa_devida';
+
+/** The job is closed even if nobody was waiting for it (a follow-up that promised nothing). */
+const COM_FECHO = `'{"${FECHO_PENDENTE}": "-infinity"}'::jsonb || payload`;
+
+/** `null`: the model wrote it again, promising nobody. A goodbye that started stays. */
+export async function marcarPessoaDevida(
+  db: Queryable,
+  job: { id: string; organization_id: string },
+  porque: 'retida' | 'despedida' | null,
+): Promise<void> {
+  await db.query(
+    `update job_queue
+        set payload = case $3 when 'retida' then ${COM_FECHO} || jsonb_build_object('${PESSOA_DEVIDA}', now())
+                              when 'despedida' then ${COM_FECHO} || '{"${PESSOA_DEVIDA}": "infinity"}'::jsonb
+                              else payload - '${PESSOA_DEVIDA}' end
+      where organization_id = $1 and id = $2 and payload->>'${PESSOA_DEVIDA}' is distinct from 'infinity'`,
+    [job.organization_id, job.id, porque ?? 'nada'],
+  );
+}
 
 /** The vetoes that mean silence. The reply limit and a person's leftover flag mean the opposite. */
 const vetosQueCalam = (): string[] =>
@@ -116,6 +142,7 @@ export async function lerFatos(
     este_respondeu: boolean;
     encerrada: boolean;
     recusada: boolean;
+    pessoa_devida: string | null;
   }>(
     `with este as (
        select id, kind, payload, created_at, attempts,
@@ -207,6 +234,10 @@ export async function lerFatos(
                 and k.created_at > now() - interval '1 hour')
               + case when e.payload ? 'corrigiu_em' then ${CORRECOES_POR_HORA} else 0 end as correcoes,
             e.kind as tipo,
+            case when not exists (
+              select 1 from completas k
+               where k.job_id is distinct from $4 and k.created_at > (e.payload->>'${PESSOA_DEVIDA}')::timestamptz
+            ) then e.payload->>'${PESSOA_DEVIDA}' end as pessoa_devida,
             exists (select 1 from completas where job_id = $4 or created_at >= e.created_at)
               -- A promised return answers what it promised, and nothing else.
               or exists (select 1 from ditos where job_id = $4 and da_ultima = 1 and kind = 'followup_turn' and not so_espera)
@@ -226,14 +257,17 @@ export async function lerFatos(
   return {
     proibido: r.proibido,
     comPessoa: r.encerrada || r.com_pessoa,
-    pendentes: devida ? (r.este_respondeu ? [] : [{ type: r.tipo, body: null }]) : (r.pendentes ?? []),
+    pendentes: [
+      ...(devida ? (r.este_respondeu ? [] : [{ type: r.tipo, body: null }]) : (r.pendentes ?? [])),
+      ...(r.pessoa_devida !== null ? [{ type: PESSOA_DEVIDA, body: null }] : []),
+    ],
     ditas: r.ditas ?? [],
     outroTurno: !devida && r.outro_turno,
     casoCobre: r.tipo !== 'case_reply_turn' && (await casoCobreAMensagem(db, alvo.organizationId, alvo.conversationId)),
     rascunho: r.rascunho,
     assistido: r.assistido,
     foraPorConfiguracao: r.fora,
-    podeCorrigir: r.correcoes < CORRECOES_POR_HORA,
+    podeCorrigir: r.correcoes < CORRECOES_POR_HORA && r.pessoa_devida !== 'infinity',
     recusaPorAvisar: r.recusada && !r.com_pessoa && !r.proibido,
   };
 }

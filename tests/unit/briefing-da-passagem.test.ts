@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import { buildHandoffSummary } from "@/lib/agent-engine/agent/human-handoff";
@@ -371,5 +373,48 @@ describe("o corte de 24 h se explica na Central", () => {
     const corpo = corpoCurtoDoAviso(entrada, (t) => traduzir(t, "es"));
     expect(corpo).toContain("El cliente no escribe desde hace más de un día");
     expect(corpo).not.toContain("motivo desconocido");
+  });
+});
+
+describe("what the AI wrote and the customer did not read", () => {
+  const com = (idioma: EntradaDoBriefing["idioma"], ...naoEnviado: { texto: string; codigo: string }[]) =>
+    montarBriefingDaPassagem({ ...VAZIA, naoEnviado, idioma }).body;
+
+  it.each([
+    ["concessao_sem_lastro", "oferecia um desconto ou condição sem lastro na tabela de valores"],
+    ["internal_vocabulary_leak", "usava um termo interno que não pode chegar ao cliente"],
+    ["messaging_window_closed", "a janela de 24 horas com este contato estava fechada"],
+    ["teto_de_respostas", "A conversa passou do limite de respostas automáticas"],
+    ["texto_longo", "passava do tamanho que o canal aceita"],
+    ["substituida", "a IA escreveu outra depois dela"],
+    ["aviso_ja_enviado", "o aviso da passagem já tinha saído antes"],
+    ["falta_declarar", "foi escrita antes de a IA consultar mais dados"],
+    ["canal_falhou", "O canal recusou o envio"],
+    ["a_code_nobody_named", "uma trava de segurança a barrou"],
+  ])("is marked as not sent, with the reason in words (%s)", (codigo, motivo) => {
+    expect(com("pt-BR", { texto: "São 100 euros.", codigo })).toContain(`NÃO ENVIADO ao cliente. A IA escreveu: "São 100 euros."\nMotivo: ${motivo}`);
+  });
+
+  it("every text is there, and a long one is cut", () => {
+    const corpo = com("pt-BR", { texto: "Primeira.", codigo: "x" }, { texto: "a".repeat(9000), codigo: "texto_longo" });
+    expect(corpo.match(/NÃO ENVIADO/g)).toHaveLength(2);
+    expect(corpo).toContain("Primeira.");
+    expect(corpo).not.toContain("a".repeat(1501));
+  });
+
+  it("nothing refused, nothing said", () => {
+    expect(com("pt-BR")).not.toContain("ENVIADO");
+    expect(com("pt-BR", { texto: "  ", codigo: "x" })).not.toContain("ENVIADO");
+  });
+
+  it.each([["es", "NO ENVIADO"], ["en", "NOT SENT"], ["fr", "NON ENVOYÉ"], ["pt-PT", "controlo de segurança"]] as const)(
+    "in the language of the team: %s",
+    (idioma, marca) => expect(com(idioma, { texto: "São 100 euros.", codigo: "a_code_nobody_named" })).toContain(marca),
+  );
+
+  // These two load on demand, so they are read from their files.
+  it.each([["tr", "GÖNDERİLMEDİ"], ["zh-CN", "未发送"]])("and in %s", (idioma, marca) => {
+    const catalogo = JSON.parse(readFileSync(`lib/i18n/traducoes/${idioma}.json`, "utf8")) as Record<string, string>;
+    expect(catalogo['NÃO ENVIADO ao cliente. A IA escreveu: "{texto}"']).toContain(marca);
   });
 });

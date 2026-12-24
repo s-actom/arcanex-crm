@@ -97,11 +97,8 @@ describe("#5525 — as travas moram num ponto só do turno", () => {
     // Os dois consumidores: o do send_message, sobre o corpo dele, e o de quem avisa antes da
     // passagem, sobre a fala retida ou o `aviso_ao_cliente`.
     expect(fonte.match(/await travasDoCorpoDoModelo\((body|texto)\)/g) ?? []).toHaveLength(2);
-    // #5530: as travas da fala retida somam o teto de respostas — ver
-    // `5530-fala-retida-respeita-o-teto.test.ts`.
-    expect(fonte).toMatch(/corpo: \{\s*texto,\s*comFrase,\s*travas: \{\s*\.\.\.\(await travasDoCorpoDoModelo\(texto\)\)/);
-    // The held text counts in the limit however it leaves: alone, with the model's notice or with ours.
-    expect(fonte).toMatch(/const teto = await tetoDoTurnoDeResposta\(\);/);
-    expect(fonte.match(/avisar\(motivo, (?:corpoRetido|juntar\([^)]*\)), \{ teto/g) ?? []).toHaveLength(2);
+    // The text of the call leaves with them, and nothing beside them (#5530: what was held back leaves
+    // by `send_message`, limit included — `5530-fala-retida-respeita-o-teto.test.ts`).
+    expect(fonte).toMatch(/texto,\s*comFrase: [^\n]*,\s*travas: await travasDoCorpoDoModelo\(texto\),/);
   });
 });

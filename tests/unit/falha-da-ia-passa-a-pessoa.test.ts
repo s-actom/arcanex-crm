@@ -22,7 +22,7 @@ const job = {
 /** What the one reading of the facts returns: a question, nobody on it, nothing sent. */
 const fatos = {
   proibido: false, com_pessoa: false, pendentes: [{ type: "text", body: "Quanto custa?" }], ditas: [],
-  outro_turno: false, rascunho: false, assistido: false, fora: false, correcoes: 0, tipo: "inbound_turn", este_respondeu: false,
+  outro_turno: false, rascunho: false, assistido: false, fora: false, correcoes: 0, tipo: "inbound_turn", este_respondeu: false, pessoa_devida: null,
 };
 
 /** Queue plus one conversation; the mark of a turn still to close behaves like the real column. */

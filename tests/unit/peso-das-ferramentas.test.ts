@@ -229,7 +229,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   // documento pelo id). Entra no lugar da busca quando o agente escolhe o modo;
   // o teto é o da primeira medição, sem gordura.
   "ler_documento": { tokens: 142, motivo: "ferramenta nova do modo leitura_direta (#4133), medida na criação (2026-11-06)" },
-  "request_human_handoff": { tokens: 560, motivo: BASE },
+  "request_human_handoff": { tokens: 588, motivo: "+28: the text of the call is the last message of the AI, after the ones held back" },
   "read_skill_reference": { tokens: 154, motivo: BASE },
   "open_human_case": { tokens: 384, motivo: BASE },
   "provide_case_update": { tokens: 102, motivo: BASE },
@@ -391,7 +391,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +50 on request_human_handoff (the notice to the customer, in their language), and +89 on five texts
 // that asked the model to promise a check nobody makes and now ask the customer first. Measured: 56690.
 // +28 on crm_find_free_slots (an hour whose calendar could not be read may be free). Measured: 56818.
-const TETO_TOTAL = 56818;
+// +28 on request_human_handoff (the text of the call is the last message of the AI). Measured with both: 56842.
+const TETO_TOTAL = 56842;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

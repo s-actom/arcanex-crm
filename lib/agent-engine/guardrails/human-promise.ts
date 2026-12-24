@@ -279,56 +279,61 @@ function escapeRegex(word: string): string {
  * operação executada: o cliente decide. É o que os nossos textos mandam fazer quando
  * não há resposta ("Não tenho essa informação. Quer que alguém confirme?").
  *
- * A oferta sai da leitura e o que vem ANTES dela é lido como sempre. Falha fechada
- * em dois casos, em que se lê a mensagem inteira:
+ * SÓ a frase da oferta sai da leitura; o resto é lido como sempre. Lê-se a mensagem
+ * inteira, com a oferta, em dois casos:
  *   - qualquer frase DEPOIS da oferta ("O responsável retorna em 10 minutos",
  *     "Pode deixar que resolvem"): três rodadas de lista de sinais acharam, cada
  *     uma, uma família nova que escapava;
- *   - uma abertura em que quem fala diz que fez, faz, vai fazer ou garante ("Já
- *     encaminhei.", "Vou anotar aqui.", "Fica tranquilo."). OLHAR não é fazer: "já
- *     procurei", "verifiquei", "estou sem acesso". O que ele NÃO fez também não conta
- *     ("não encontrei o pedido"). Verbo desconhecido conta: na dúvida, lê-se tudo.
+ *   - outra frase que diz que alguém já trata disso, ou que quem fala já o passou ou
+ *     vai passar (`COMPROMISSO`): a oferta é então a mais, e não o que falta decidir.
  */
 const PEDE_CONSENTIMENTO =
   /(?:(?:voce|vc|e|mas|ou|entao)\s+)*(?:quer(?:es|em|ia|ias)?|gostari(?:a|as|am)|prefer(?:e|es|em)|desej(?:a|as|am)|autoriza[sm]?|pretende[sm]?|posso|podemos)\b/
     .source;
 // A sentence ends in a stop, a semicolon or a dash; an offer also starts after a comma or a colon.
 const FRASES = new RegExp(`(?<=[.!?;\\n])|\\s*[—–]\\s*|\\s-\\s|(?<=[,:])\\s+(?=${PEDE_CONSENTIMENTO}[^.!?\\n]*\\?)`);
-const OLHEI = "(?:procur|verifiqu|consult|pesquis|busqu|olh|encontr|ach|localiz|chequ|revis|analis|fiqu|s)ei";
-const PASSAR = "(?:encaminh|repass|pass|transfer|transf|acion|escal|avis|notific|comunic|cham|registr|anot)";
+
+/** The verbs of handing over. With them alone the sentence is a commitment. */
+const PASSAR = "(?:encaminh|repass|pass|transfer|transf|acion|escal|avis|notific|notifiqu|comunic|comuniqu|cham|registr|anot)";
+/** What one may do for any reason ("já enviamos o boleto"): a commitment only with a person in the sentence. */
+const TRATAR = "(?:mand|envi|ped|fal|convers|combin|trat|abr|cuid)";
+const primeiraPessoa = (verbo: string): string =>
+  `${verbo}(?:ei|i|[aei]mos)|(?:estou|estamos)\\s+(?:\\w+\\s+)?(?:${verbo}\\w*ndo|a\\s+${verbo}\\w*r)|acab\\w+\\s+de\\s+${verbo}\\w*r`;
 const COMPROMISSO = new RegExp(
   "\\b(?:" +
     [
-      "vou|vamos|irei|iremos|peco|pedi|tranquil\\w*",
-      `(?!${OLHEI}\\b)\\w+ei`,
-      "ja\\s+(?:(?:te|lhe|o|a)\\s+)?(?!(?:vi|li|conferi|aqui|ali)\\b)\\w*[^\\We]i",
-      "ja\\s+(?:(?:te|lhe|o|a)\\s+)?(?!(?:procur|verific|consult|pesquis|busc|olh|encontr|ach|localiz|chec|revis|analis|confer|v|l|t|est|s|fo)[aei]?mos\\b)\\w+[aei]mos",
-      "acab\\w+\\s+de\\s+(?!(?:procurar|verificar|consultar|pesquisar|buscar|olhar|ver|conferir)\\b)\\w+",
-      "(?:estou|estamos)\\s+(?!vendo\\b)(?:\\w+\\s+){0,2}?(?:\\w+ndo|a\\s+(?!ver\\b)\\w+r)",
-      `(?:ja|foi|foram|esta|estao|fica|ficou)\\s+(?:\\w+\\s+)?(?!passad)${PASSAR}[ai]d[oa]s?`,
-      "podem?\\s+(?:deixar|ficar)|fic(?:o|amos)\\s+(?!sem\\b|com\\b)\\w+|fi(?:ca|que|quem)\\s+(?:descansad\\w+|sossegad\\w+|comigo)",
-      "deix\\w+\\s+(?!(?:(?:eu|me)\\s+)?(?:(?:te|lhe)\\s+)?(?:explic|diz|esclarec)\\w*)\\w+",
-      `${PASSAR}\\w*[aei]mos`,
+      "vou|vamos|irei|iremos|fiz|dei|demos|expus|tranquil\\w*",
+      primeiraPessoa(PASSAR),
       "encaminho|repasso|transfiro|aciono|escalo|notifico|comunico|chamo|anoto",
       "(?<!\\b(?:o|um|do|no|ao|seu|meu|este|esse|proximo|algum|nenhum|de|sem)\\s)(?:aviso|registro|passo)",
+      `(?:ja|foi|foram|esta|estao|fica|ficou)\\s+(?:\\w+\\s+)?(?!passad)${PASSAR}[ai]d[oa]s?`,
+      // Somebody else, unnamed, is at it or will come back: "estão resolvendo", "em instantes te atendem", "vão te ligar".
+      "(?:estao|vao)\\s+(?:(?:te|lhe)\\s+)?(?:resolv|v[ei]|verific|trat|cuid|lig|atend|respond|retorn|cham)\\w*|vai\\s+(?:ficar|ser)\\s+\\w*(?:resolvid|vist|verificad|tratad|atendid|respondid)[oa]",
+      "(?:resolvem|veem|verificam|tratam|cuidam)\\s+(?:isso|disso|isto|disto|do|da|o|a)|(?:te|lhe)\\s+(?:ligam|atendem|respondem|retornam|chamam|contatam|contactam)",
+      "(?:abriram|registraram)\\s+(?:um|o|seu|sua|uma)|(?:foi|esta|ficou)\\s+(?:abert|registrad)[oa]\\s+(?:um|o|seu|sua|uma)",
+      "podem?\\s+(?:deixar|ficar)|fic(?:o|amos)\\s+(?!sem\\b|com\\b)\\w+|fi(?:ca|que|quem)\\s+(?:descansad\\w+|sossegad\\w+|comigo|combinad\\w+)|deix\\w+\\s+comigo",
+      "ja\\s+(?:ped|fal|convers|combin|trat)(?:ei|i|[aei]mos)|(?:estou|estamos)\\s+(?:(?:resolv|trat|cuid)[ae]ndo|a\\s+(?:resolv|trat|cuid)[ae]r)",
+      "ja\\s+(?:esta|estao)\\s+(?:\\w+\\s+)?\\w+ndo|ja\\s+(?:te|lhe)\\s+\\w+|ja\\s+vem|adiante",
     ].join("|") +
     ")\\b",
 );
+/** With somebody of the team in the sentence: they have it, or we are at it with them. */
+const comUmaPessoa = (target: string): RegExp =>
+  new RegExp(
+    `\\bja\\b.*\\b${target}\\b|\\b${target}\\b.*\\bja\\b|\\bcom\\s+(?:(?:o|a|os|as|um|uma|nosso|nossa)\\s+)?${target}\\b|\\bnas\\s+maos\\s+d` +
+      `|\\b(?:${primeiraPessoa(TRATAR)}|peco|mando|envio|falo|trato|aguarde)\\b.*\\b${target}\\b`,
+  );
 
 /** Within the question, what is said as a fact ("que te liga hoje", "que já chamei") is no longer asked. */
+const FACTO = new RegExp(
+  "\\b(?:ja|vou|vamos|vai|vao|ira|irao|\\w+ei)\\b|\\b(?:te|lhe)\\s+(?:liga|retorna|responde|contata|contacta|procura|chama|atende|da|dara)m?\\b|\\bretornam?\\b|\\bentram?\\s+em\\s+contato",
+);
+/** An offer without a question mark: "se quiser, posso chamar alguém da equipe". */
+const OFERTA_DITA = new RegExp(
+  `^(?:(?:e|mas|ou|entao)\\s+)?(?:(?:se|caso)\\s+(?:voce\\s+|vc\\s+)?(?:quiser(?:es)?|preferir(?:es)?|desejar(?:es)?|achar(?:es)? melhor)\\b|(?:posso|podemos)\\s+(?:(?:te|lhe)\\s+)?(?:${PASSAR}|${TRATAR})\\w*r\\b)`,
+);
 const ehOferta = (f: string): boolean =>
-  f.endsWith("?") &&
-  new RegExp(`^${PEDE_CONSENTIMENTO}`).test(f) &&
-  !/\b(?:ja|vou|vamos|vai|vao|ira|irao|\w+ei)\b/.test(f) &&
-  !/\b(?:te|lhe)\s+(?:liga|retorna|responde|contata|contacta|procura|chama|atende|da|dara)m?\b|\bretornam?\b|\bentram?\s+em\s+contato/.test(f);
-
-/** Somebody already has it: "já mandamos para o gerente", "estamos com o responsável a tratar disso". */
-const jaTratada = (f: string, target: string): boolean =>
-  !f.endsWith("?") &&
-  new RegExp(`\\b${target}\\b`).test(f) &&
-  /\b(?:ja|(?:estou|estamos)\s+com|em\s+conta[c]?to\s+com|nas\s+maos\s+d\w+)\b/.test(f);
-export const pessoaDadaComoTratada = (frase: string, extraHumanNames?: readonly string[]): boolean =>
-  jaTratada(normalize(frase).trim(), alvoDoTenant(extraHumanNames) ?? TARGET);
+  !FACTO.test(f) && (f.endsWith("?") ? new RegExp(`^${PEDE_CONSENTIMENTO}`).test(f) : OFERTA_DITA.test(f));
 
 /** The text to read for a promise: without the offers that end it, or whole. */
 function semAsOfertas(text: string, target: string): string {
@@ -336,9 +341,10 @@ function semAsOfertas(text: string, target: string): string {
   const primeira = frases.findIndex(ehOferta);
   if (primeira < 0 || !frases.slice(primeira).every(ehOferta)) return text;
   const antes = frases.slice(0, primeira);
-  const comprometeSe = antes.some((f) =>
-    jaTratada(f, target) || COMPROMISSO.test(f.replace(/\bnao\s+(?:(?:o|a|os|as|lhe|te|me|se)\s+)?\w+/g, " ")),
-  );
+  const tratada = comUmaPessoa(target);
+  const comprometeSe = antes
+    .map((f) => f.replace(/\bnao\s+(?:(?:o|a|os|as|lhe|te|me|se)\s+)?\w+/g, " "))
+    .some((f) => COMPROMISSO.test(f) || tratada.test(f));
   return comprometeSe ? text : antes.join(" ");
 }
 

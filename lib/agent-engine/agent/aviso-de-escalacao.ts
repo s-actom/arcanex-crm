@@ -237,10 +237,15 @@ export async function avisarLeadDaEscalacao(
   } catch {
     idioma = null;
   }
+  // The guards read the text of the model by itself: with our phrase beside it, "I talk to you again
+  // tomorrow" passed for the handover that the phrase announces.
+  let frase = '';
   const comOCorpo = (quem: Parameters<typeof textoDoAviso>[1]): string => {
     if (opts.corpo !== undefined && opts.corpo.comFrase !== true) return opts.corpo.texto;
-    const frase = textoDoAviso(opts.motivo, quem, ids.leadId, idioma, opts.fraseConfigurada ?? null);
-    return opts.corpo === undefined ? frase : `${opts.corpo.texto}\n\n${frase}`;
+    const nossa = textoDoAviso(opts.motivo, quem, ids.leadId, idioma, opts.fraseConfigurada ?? null);
+    if (opts.corpo === undefined) return nossa;
+    frase = `\n\n${nossa}`;
+    return opts.corpo.texto;
   };
   try {
     // #5525 — corpo entregue pelo turno (a fala do modelo que prometeu a passagem):
@@ -356,7 +361,7 @@ export async function avisarLeadDaEscalacao(
           jobClaim:ids.jobClaim,
           seq: SEQ_DO_AVISO,
           conversationId: ids.conversationId,
-          body: finalBody,
+          body: `${finalBody}${frase}`,
           marca: 'aviso_de_escalacao',
         }),
     });

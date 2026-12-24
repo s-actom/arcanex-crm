@@ -6316,6 +6316,7 @@
   "O atendimento automático falhou": "自动客服出现故障",
   "A conversa passou do limite de respostas automáticas": "该会话超过了自动回复上限",
   "Retorno automático desligado; estava marcado para {quando}.": "自动跟进已关闭；原定时间为 {quando}。",
+  "A resposta da IA ficou retida até a conversa passar para uma pessoa. O cliente já a recebeu.": "AI 的回复一直保留到对话转交给人工为止。客户现已收到该回复。",
   "A voz usa o modelo {modelo}, que o fornecedor desliga em {data}": "语音使用模型 {modelo}，供应商将于 {data} 停用该模型",
   "A partir dessa data as chamadas passam a usar {substituto}. Confirme o modelo em IA, Agentes, aba Voz, e faça uma chamada de teste.": "自该日期起，通话将使用 {substituto}。请在“AI、智能体、语音”标签页确认模型，并拨打一次测试电话。",
   "Desculpe, não foi possível continuar esta ligação. A nossa equipe já foi avisada. Até logo.": "抱歉，本次通话无法继续。我们的团队已收到通知。再见。",
@@ -6372,6 +6373,12 @@
   "A automação não moveu o negócio: o estado em que ele está não permite esta mudança. Uma venda ganha só sai por uma etapa de perda com motivo, e nunca por uma regra de prazo. Nada mudou.": "自动化未移动该商机：其当前状态不允许此更改。已成交的销售只能通过带原因的流失阶段移出，且绝不能由时间类规则移出。未做任何更改。",
   "A venda estava ganha e passou a perdida, com o motivo escolhido na automação: saiu da receita.": "该销售原为成交，现按自动化中选择的原因记为流失：已从收入中扣除。",
   "Abrir funis": "打开销售漏斗",
+  "NÃO ENVIADO ao cliente. A IA escreveu: \"{texto}\"": "未发送给客户。AI 写的是：“{texto}”",
+  "uma trava de segurança a barrou": "被一项安全检查拦截",
+  "a IA escreveu outra depois dela": "AI 之后又写了另一条",
+  "o aviso da passagem já tinha saído antes": "转接通知此前已发送",
+  "passava do tamanho que o canal aceita": "超过了渠道允许的长度",
+  "foi escrita antes de a IA consultar mais dados": "在 AI 查询更多数据之前写成",
   "Preços do feed que não deu para ler": "数据源中有无法识别的价格",
   "O preço destes itens não foi reconhecido na última leitura automática: {itens}. Total: {total}. Os que já estavam no catálogo ficaram como estavam, com o preço antigo, e os novos não entraram. Confira no sistema da loja a moeda e a escrita do preço, por exemplo 5.499,00. O aviso fecha sozinho quando todos os preços entrarem.": "上次自动读取时，以下商品的价格无法识别：{itens}。总数：{total}。目录中已有的商品保持原样，仍为旧价格；新商品没有加入。请在店铺系统中检查货币和价格的写法，例如 5,499.00。所有价格都能读取后，此提醒会自动关闭。"
 }

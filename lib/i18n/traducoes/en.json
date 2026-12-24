@@ -18141,6 +18141,7 @@
   "O atendimento automático falhou": "The automatic service failed",
   "A conversa passou do limite de respostas automáticas": "The conversation went over the limit of automatic replies",
   "Retorno automático desligado; estava marcado para {quando}.": "Automatic follow-up switched off; it was scheduled for {quando}.",
+  "A resposta da IA ficou retida até a conversa passar para uma pessoa. O cliente já a recebeu.": "The AI’s reply was held until the conversation went to a person. The customer has now received it.",
   "A voz usa o modelo {modelo}, que o fornecedor desliga em {data}": "Voice uses the model {modelo}, which the provider switches off on {data}",
   "A partir dessa data as chamadas passam a usar {substituto}. Confirme o modelo em IA, Agentes, aba Voz, e faça uma chamada de teste.": "From that date calls will use {substituto}. Check the model under AI, Agents, Voice tab, and make a test call.",
   "Desculpe, não foi possível continuar esta ligação. A nossa equipe já foi avisada. Até logo.": "Sorry, we could not continue this call. Our team has already been told. Goodbye.",
@@ -18200,6 +18201,12 @@
   "A automação não moveu o negócio: o estado em que ele está não permite esta mudança. Uma venda ganha só sai por uma etapa de perda com motivo, e nunca por uma regra de prazo. Nada mudou.": "The automation did not move the deal: its current state does not allow this change. A won sale only leaves through a lost stage with a reason, and never through a time rule. Nothing changed.",
   "A venda estava ganha e passou a perdida, com o motivo escolhido na automação: saiu da receita.": "The sale was won and is now lost, with the reason chosen in the automation: it left the revenue.",
   "Abrir funis": "Open pipelines",
+  "NÃO ENVIADO ao cliente. A IA escreveu: \"{texto}\"": "NOT SENT to the customer. The AI wrote: \"{texto}\"",
+  "uma trava de segurança a barrou": "a safety check blocked it",
+  "a IA escreveu outra depois dela": "the AI wrote another one after it",
+  "o aviso da passagem já tinha saído antes": "the handover notice had already been sent",
+  "passava do tamanho que o canal aceita": "it was longer than the channel accepts",
+  "foi escrita antes de a IA consultar mais dados": "it was written before the AI looked up more data",
   "Preços do feed que não deu para ler": "Prices in the feed that could not be read",
   "O preço destes itens não foi reconhecido na última leitura automática: {itens}. Total: {total}. Os que já estavam no catálogo ficaram como estavam, com o preço antigo, e os novos não entraram. Confira no sistema da loja a moeda e a escrita do preço, por exemplo 5.499,00. O aviso fecha sozinho quando todos os preços entrarem.": "The price of these items was not recognized in the last automatic reading: {itens}. Total: {total}. Those already in the catalog stayed as they were, with the old price, and the new ones did not go in. Check the currency and how the price is written in the store's system, for example 5,499.00. This warning closes by itself when every price goes in."
 }

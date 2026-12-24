@@ -39,6 +39,7 @@ import {
   montarBriefingDaPassagem,
   type BriefingDaPassagem,
   type CheckpointParaBriefing,
+  type NaoEnviado,
 } from '@/lib/escalacao/briefing-da-passagem';
 import {
   corpoCurtoDoAviso,
@@ -1049,15 +1050,15 @@ export const requestHumanHandoffInputSchema = z.strictObject({
     .max(6)
     .optional(),
   cliente_quer: z.string().min(1).max(300).optional(),
-  // A notice that cannot be used never costs the handover: the configured phrase leaves instead.
-  aviso_ao_cliente: z.string().trim().max(500).optional().catch(undefined),
+  // What it says is judged by the turn; what is not a text never costs the handover.
+  aviso_ao_cliente: z.string().trim().optional().catch(undefined),
 });
 
 const PAYLOAD_TEACHING =
   'Campos aceitos: motivo_codigo (requested_human para pedido de uma pessoa; critical_stage para ' +
   'uma etapa do atendimento que exige finalização humana), por_que (por que você está passando, em uma frase), o_que_tentei (lista curta ' +
   'do que você já tentou, com o desfecho de cada um), cliente_quer (o que a pessoa está pedindo, ' +
-  'nas palavras dela), aviso_ao_cliente (uma frase curta para ela, na língua dela). ' +
+  'nas palavras dela), aviso_ao_cliente (a última mensagem que ela lê, na língua dela, sem repetir o que você já escreveu). ' +
   '`reason` ainda é aceito como sinônimo de por_que. Nada além disso. Lead, ' +
   'organização e conversa vêm do runtime, nunca do payload da tool.';
 
@@ -1078,6 +1079,18 @@ export function lerPedidoDePassagem(
     return { ok: false, error: { code: 'invalid_payload', message: `payload inválido em request_human_handoff (${zodIssuesSummary(parsed.error)}). ${PAYLOAD_TEACHING}` } };
   }
   return { ok: true, data: parsed.data };
+}
+
+/**
+ * What can be used of a call. A person is called even when the model wrote the request wrong: unknown
+ * and invalid fields are left out, and none of them ever says who the customer or the company is.
+ */
+export function pedidoDePassagemUtil(raw: unknown): Partial<z.infer<typeof requestHumanHandoffInputSchema>> {
+  const campos = Object.entries(requestHumanHandoffInputSchema.shape).flatMap(([nome, campo]) => {
+    const valor = typeof raw === 'object' && raw !== null && Object.hasOwn(raw, nome) ? campo.safeParse((raw as Record<string, unknown>)[nome]) : null;
+    return valor?.success && valor.data !== undefined ? [[nome, valor.data]] : [];
+  });
+  return Object.fromEntries(campos);
 }
 
 /**
@@ -1103,6 +1116,7 @@ export async function applyRequestHumanHandoff(
       checkpoint?: CheckpointParaBriefing | null;
       pendentesDoCliente?: readonly string[];
       declaracaoDoTurno?: DeclaracaoDoTurno | null;
+      naoEnviado?: readonly NaoEnviado[];
     };
     /**
      * A mensagem que TRIGGOU o turno (#2210). Com ela o handoff pergunta ao
@@ -1156,6 +1170,7 @@ export async function applyRequestHumanHandoff(
       ? { declaracaoDoTurno: opts.contextoDoTurno.declaracaoDoTurno }
       : {}),
     ...(Object.keys(camposDoCard).length > 0 ? { camposColetados: camposDoCard } : {}),
+    naoEnviado: opts.contextoDoTurno?.naoEnviado ?? [],
     motivo: { codigo: motivoCodigo, texto: porQue },
     idioma: await idiomaDaOrganizacao(db, ids.tenantId, opts.log),
   });

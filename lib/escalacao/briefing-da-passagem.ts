@@ -41,6 +41,7 @@
  * decoração.
  */
 import { renderDeclaracaoParaHumano, type DeclaracaoDoTurno } from "@/lib/agent-engine/agent/declaracao";
+import { motivoDoVeto } from "@/lib/agent-engine/agent/sugestao-de-resposta";
 import { falaDoClienteSemMoldura } from "@/lib/agent-engine/edge/crm/moldura-de-midia";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
@@ -109,6 +110,12 @@ export function checkpointDoBanco(linha: unknown): CheckpointParaBriefing | null
   };
 }
 
+/** What the AI wrote in the turn and the customer did not read, with the code of what refused it. */
+export interface NaoEnviado {
+  texto: string;
+  codigo: string;
+}
+
 export interface EntradaDoBriefing {
   /**
    * O que a IA declarou na ferramenta `request_human_handoff`. Ausente nos
@@ -131,6 +138,7 @@ export interface EntradaDoBriefing {
    * em volta (`frameMediaBody`); a montagem a tira antes de citar.
    */
   pendentesDoCliente?: readonly string[];
+  naoEnviado?: readonly NaoEnviado[];
   /**
    * A declaração do turno quando já existe fresca (fechamento/compaction). Tem
    * precedência sobre a do checkpoint, que é a do turno ANTERIOR.
@@ -174,6 +182,17 @@ export interface EntradaDoBriefing {
 const MAX_CAMPOS_COLETADOS = 12;
 const MAX_ROTULO_DO_CAMPO = 80;
 const MAX_VALOR_DO_CAMPO = 400;
+const MAX_TEXTO_RECUSADO = 1500;
+/** The refusals that only a turn knows. The rest is in `motivoDoVeto`. */
+const OUTRAS_RECUSAS: Readonly<Record<string, string>> = {
+  substituida: "a IA escreveu outra depois dela",
+  aviso_ja_enviado: "o aviso da passagem já tinha saído antes",
+  falta_declarar: "foi escrita antes de a IA consultar mais dados",
+  texto_longo: "passava do tamanho que o canal aceita",
+  teto_de_respostas: "A conversa passou do limite de respostas automáticas",
+  envio_falhou: "O canal recusou o envio",
+  canal_falhou: "O canal recusou o envio",
+};
 
 export interface BriefingDaPassagem {
   /** O texto pronto para leitura humana. Nunca vazio (ver `PISO_DO_BRIEFING`). */
@@ -345,6 +364,13 @@ export function montarBriefingDaPassagem(e: EntradaDoBriefing): BriefingDaPassag
     blocos.push(
       rotulo("Últimas mensagens do cliente (palavras dele): {texto}", falas.map((f) => `"${f}"`).join("; ")),
     );
+  }
+
+  for (const { texto, codigo } of e.naoEnviado ?? []) {
+    const recusado = limpo(texto)?.slice(0, MAX_TEXTO_RECUSADO);
+    if (!recusado) continue;
+    const causa = motivoDoVeto(codigo)?.causa ?? OUTRAS_RECUSAS[codigo] ?? "uma trava de segurança a barrou";
+    blocos.push(`${rotulo('NÃO ENVIADO ao cliente. A IA escreveu: "{texto}"', recusado)}\n${tr("Motivo:")} ${tr(causa)}`);
   }
 
   // Depois da fala do cliente e ANTES do bloco legado — mesma regra dos blocos

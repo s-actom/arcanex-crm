@@ -1,85 +1,103 @@
 /**
- * A PROMESSA DE PASSAGEM RETIDA (#5525).
+ * WHAT THE MODEL WROTE AND DID NOT LEAVE, but could (#5525).
  *
- * ## O que este módulo guarda, e por quê
+ * `casePromiseGate` (`before-send.ts`) refuses a message that counts on a person nobody called, and tells
+ * the model that it is kept. Once a person is called the promise is true, so it leaves with the handover:
+ * whole, as the call it was (a photo leaves with its text), through the guards of any message, and before
+ * the text of the call, whatever that one says. Nothing is cut and nothing is joined.
  *
- * Com os casos desligados, o `casePromiseGate` (`before-send.ts`) veta a fala do
- * modelo que anuncia a passagem para humano sem `request_human_handoff` no turno
- * — e devolve o motivo ao modelo para ele chamar a tool. Mas a frase não é lixo:
- * ela é o aviso que o cliente devia ler. O modelo é mandado chamar a tool sem
- * escrever o aviso, mas há os que escrevem primeiro, e depois dela nada sai
- * (`request_human_handoff` grava `force_human`, e o `stopGate` cala todo envio). Então o corpo vetado fica AQUI e sai
- * na hora da passagem, pela cadeia do aviso de escalação, antes do `force_human`.
+ * What takes its place:
+ *   - a message that left, unless all it does is ask the customer to wait;
+ *   - the next attempt, when the only thing missing was the declaration (`falta_declarar`);
+ *   - a text of the call that is refused and gives another number, which may be its correction.
+ * Whatever loses its place is returned to the caller, for the person who takes over: nothing dies in
+ * silence.
  *
- * ## The rule: what the model wrote is never thrown away
- *
- * The held text usually carries the answer too ("O plano custa 100 euros. Vou chamar alguém da equipe").
- * So it is kept whatever its declaration and however it ends, a text only takes its place when it
- * already contains it, and when a person is called it leaves once, without what nobody could keep
- * once the AI is gone (`texto-retido.ts`), followed by the notice.
- *
- *   1. `reterPromessaDePassagem`: only a veto that asks for a person, or a missing declaration, holds
- *      a text. One held for its content (a price without a source) stays out for good;
- *   2. `decidirAvisoAntesDaPassagem`: what leaves before the handover. Read ONCE.
- *
- * There is no flush, timer or send of its own here: it leaves when a person is called, by the model
- * or by the closing of the turn. If the AI goes on with the conversation instead, its next message is
- * the answer, and this dies with the turn.
+ * There is no flush, timer or send of its own here.
  */
+import type { ModelMessage } from 'ai';
 
+import { soPedeEspera } from '../guardrails/promessas-do-texto';
+import { ehDuplicadoOuProximo } from './near-dup';
 import { FALTA_DECLARAR } from './turno-mudo';
-import { juntar, oQueSai } from './texto-retido';
 
-/** O `code` do veto do `casePromiseGate` que produz a retenção (#5525). */
+/** O `code` do veto do `casePromiseGate` com os casos desligados (#5525). */
 export const CODIGO_DA_PROMESSA_RETIDA = 'handoff_promise_without_handoff';
-
-/** Um corpo, no máximo — a promessa pendente do turno. */
-export type AvisoDePassagemPendente = { corpo: string | null };
-
-export function criarAvisoDePassagemPendente(): AvisoDePassagemPendente {
-  return { corpo: null };
-}
 
 const RETEM = new Set<string>([CODIGO_DA_PROMESSA_RETIDA, 'case_promise_without_case', FALTA_DECLARAR.code]);
 
-/**
- * Keeps a message that did not leave because it promises a person, or does not say what it is.
- *
- * `true` when it did: the caller logs it. A veto of another family (`followup_promise_without_followup`,
- * `spinning`…) gives `false` and leaves what was held as it was.
- */
-export function reterPromessaDePassagem(
-  pendente: AvisoDePassagemPendente,
-  codigo: string | undefined,
-  corpo: string,
-  nomes?: readonly string[],
-): boolean {
-  if (codigo === undefined || !RETEM.has(codigo)) return false;
-  if (corpo.trim() === '') return false;
-  pendente.corpo = pendente.corpo === null ? corpo : juntar(pendente.corpo, corpo, nomes);
-  return true;
+export interface Rascunho {
+  corpo: string;
+  /**
+   * Which step of the model wrote it. The calls of one step are written together, before the model knows
+   * what came of any of them, so none of them corrects another.
+   */
+  passo: number;
+  chamada: string;
+  /** The same call again. */
+  enviar: () => Promise<unknown>;
 }
 
-/** O que pode sair antes de a passagem gravar `force_human`. */
-export type AvisoAntesDaPassagem = {
-  /** What is left of the held text. It leaves FIRST. */
-  corpoRetido: string | null;
-  /** It already says that a person comes: no other notice follows it. */
-  anuncia?: true;
-  /** The customer has not read yet that a person comes. */
-  piso: boolean;
-};
+export interface Rascunhos {
+  /** The model tries another message. Returns what that leaves without a place. */
+  tentou(passo: number): Rascunho[];
+  /** `true` when the refusal `codigo` keeps the message. */
+  guardar(codigo: string, rascunho: Rascunho): boolean;
+  /** A message reached the customer. Returns what it took the place of. */
+  saiu(corpo: string, passo: number): Rascunho[];
+  /** Takes them out, in order: all, or the ones asked for. */
+  tirar(quais?: (r: Rascunho) => boolean): Rascunho[];
+  ha(): boolean;
+  /** Kept only because it did not say what it was. */
+  tirarPorDeclarar(): Rascunho | null;
+}
+
+export function criarRascunhos(): Rascunhos {
+  let guardados: (Rascunho & { porDeclarar: boolean })[] = [];
+  const tirar = (quais: (r: Rascunho & { porDeclarar: boolean }) => boolean): Rascunho[] => {
+    const saem = guardados.filter(quais);
+    guardados = guardados.filter((r) => !saem.includes(r));
+    return saem;
+  };
+  return {
+    tentou: (passo) => tirar((r) => r.porDeclarar && r.passo !== passo),
+    guardar: (codigo, rascunho) => {
+      if (!RETEM.has(codigo) || rascunho.corpo.trim() === '') return false;
+      // The same message written again: the later one stays.
+      tirar((r) => ehDuplicadoOuProximo(rascunho.corpo, r.corpo));
+      guardados.push({ ...rascunho, porDeclarar: codigo === FALTA_DECLARAR.code });
+      return true;
+    },
+    saiu: (corpo, passo) => (soPedeEspera(corpo) ? [] : tirar((r) => r.passo !== passo)),
+    tirar: (quais = () => true) => tirar(quais),
+    ha: () => guardados.length > 0,
+    tirarPorDeclarar: () => tirar((r) => r.porDeclarar)[0] ?? null,
+  };
+}
 
 /**
- * Decides what leaves before the handover, and consumes the held text: a second handover in the same
- * turn does not repeat it.
+ * Each says a number that the other does not: 90 euros in one, 100 in the other. The earlier one may be
+ * what the later one corrected.
  */
-export function decidirAvisoAntesDaPassagem(
-  pendente: AvisoDePassagemPendente,
-  jaAnunciou: boolean,
-  opcoes: { lidos?: readonly string[]; nomes?: readonly string[] | undefined } = {},
-): AvisoAntesDaPassagem {
-  const { texto, anuncia } = oQueSai(pendente.corpo ?? '', { ...opcoes, jaAnunciou });
-  pendente.corpo = null;
-  return { corpoRetido: texto === '' ? null : texto, ...(anuncia ? { anuncia } : {}), piso: !jaAnunciou };
+export function numerosDiferentes(a: string, b: string): boolean {
+  const [de, para] = [a, b].map((t) => new Set(t.match(/\d+/g) ?? [])) as [Set<string>, Set<string>];
+  return [...de].some((n) => !para.has(n)) && [...para].some((n) => !de.has(n));
+}
+
+/** Calls that take a note or send, and bring nothing that would change a message already written. Any other,
+ * and any tool to come, counts as reading: in doubt, a person. */
+const SO_REGISTA = new Set([
+  'send_message', 'send_template', 'crm_send_material', 'finish_without_reply', 'update_lead_state', 'save_lead_note', 'schedule_followup',
+  'crm_schedule_followup', 'crm_add_case_note', 'crm_create_task', 'crm_update_task', 'crm_create_lead', 'crm_update_lead',
+  'crm_move_lead_stage', 'crm_update_contact', 'crm_link_contact_to_lead', 'crm_manage_tags', 'crm_propose_contact_field',
+  'crm_propose_lead_fields_from_document', 'crm_save_lead_diagnosis', 'crm_save_org_memory', 'crm_set_conversation_sector',
+]);
+
+/** The model read something after that message, and wrote it without that. */
+export function consultouDepois(mensagens: readonly ModelMessage[], chamada: string): boolean {
+  const chamadas = mensagens.map((m) =>
+    m.role === 'assistant' && Array.isArray(m.content) ? m.content.filter((p) => p.type === 'tool-call') : [],
+  );
+  const onde = chamadas.findIndex((ps) => ps.some((p) => p.toolCallId === chamada));
+  return onde >= 0 && chamadas.slice(onde + 1).some((ps) => ps.some((p) => !SO_REGISTA.has(p.toolName)));
 }

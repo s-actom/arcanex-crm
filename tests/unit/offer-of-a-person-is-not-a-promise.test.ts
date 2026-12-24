@@ -97,6 +97,30 @@ describe("an offer of a person is not a promise of one", () => {
   it.each(OFFERS)("the customer decides: %s", (text) => {
     expect([detectHumanPromise(text), detectHumanHandoffPromise(text)]).toEqual([false, false]);
   });
+  // Somebody unnamed already has it, or will come back: the offer beside it leaves nothing to decide.
+  it.each([
+    "Estão resolvendo o seu caso.",
+    "Já estão resolvendo o seu caso.",
+    "Estou vendo isso com o gerente.",
+    "Vai ficar resolvido hoje.",
+    "Resolvem isso ainda hoje.",
+    "Em instantes te atendem.",
+    "Em breve te ligam.",
+    "Vão te ligar hoje.",
+    "Abriram um chamado.",
+    "Foi aberto um chamado.",
+  ])("somebody is at it: %s", (text) => {
+    expect(detectHumanPromise(`${text} Quer que eu chame alguém da equipe?`)).toBe(true);
+  });
+  it.each([
+    "Já recebemos o seu comprovante.",
+    "A loja fica aberta até às 18h.",
+    "Eles atendem de segunda a sexta.",
+    "O sistema resolve isso sozinho.",
+    "Os planos vão de 50 a 100 euros.",
+  ])("nobody is: %s", (text) => {
+    expect(detectHumanPromise(`${text} Quer que eu chame alguém da equipe?`)).toBe(false);
+  });
   it.each(PROMISES)("a promise, whatever is asked after it: %s", (text) => {
     expect(detectHumanHandoffPromise(text)).toBe(true);
   });

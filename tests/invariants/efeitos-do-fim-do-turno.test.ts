@@ -9,10 +9,13 @@ import type * as Providers from "@/lib/agent-engine/edge/llm/providers";
 import type * as Queue from "@/lib/agent-engine/queue/queue";
 import type { LogFields, Logger } from "@/lib/agent-engine/obs/logger";
 import type * as Modulos from "@/lib/instalacao/modulos";
+import type * as Fotos from "@/lib/agent-engine/agent/fotos-do-produto";
 import type * as Fronteira from "@/lib/atendimento/fronteira-server";
 import type { ChannelAdapter, ChannelSendResult } from "@/lib/agent-engine/channel-adapter";
 import { soPedeParaEsperar } from "@/lib/agent-engine/agent/cortesia";
 import { detectHumanPromise } from "@/lib/agent-engine/guardrails/human-promise";
+import { afirmaQuePassou } from "@/lib/agent-engine/guardrails/ultima-mensagem";
+import { withServiceJob } from "@/lib/atendimento/fronteira-server";
 import { pgSendLedger, sendWithLedger } from "@/lib/agent-engine/edge/crm/send-ledger";
 import { LlmBudgetExceededError } from "@/lib/agent-engine/edge/llm/erro-do-provedor";
 import { recusasDoEnvio, type EnvioDoTurno } from "../helpers/recusas-do-envio";
@@ -34,6 +37,12 @@ import { recusasDoEnvio, type EnvioDoTurno } from "../helpers/recusas-do-envio";
  * O teto do dia só alcança quem não é resposta (`pacing/engine.ts`), então os
  * casos de represamento rodam o handler do follow-up, que usa o mesmo núcleo.
  */
+
+/** The photo is copied between buckets of the Storage, which this database does not have. */
+vi.mock("@/lib/agent-engine/agent/fotos-do-produto", async (original) => ({
+  ...(await original<typeof Fotos>()),
+  copiarFotoNoStorage: () => async () => true,
+}));
 
 /** O módulo do roteiro é uma chave da instalação, lida pelo cliente do Supabase; aqui o caso a liga. */
 let roteiroLigado = false;
@@ -363,7 +372,8 @@ async function rodar(
 ): Promise<Desfecho> {
   // O turno anterior pode ter deixado job derivado: o claim tem de pegar ESTE.
   await pool.query("update job_queue set status = 'done', locked_by = null, locked_at = null where organization_id = $1 and status in ('pending','running')", [ORG]);
-  const { job } = await m.queue.enqueueJob(pool, ORG, { kind, leadId: CONTACT, payload, maxAttempts: 3 });
+  const fronteira = await m.readCurrentServiceBoundary(pool, ORG, String(payload.conversation_id ?? CONV));
+  const { job } = await m.queue.enqueueJob(pool, ORG, { kind, leadId: CONTACT, payload: { service_boundary: fronteira, ...payload }, maxAttempts: 3 });
   return executar(job.id, kind, c);
 }
 
@@ -379,7 +389,9 @@ async function executar(id: string, kind: "inbound_turn" | "followup_turn", c: C
   registros = [];
   oferecidas = [];
   try {
-    await handler(claimed!, poolGravador(c.falhar ?? [], c.falharCom), { workerId: WORKER });
+    // As the worker does: it is what puts the service guard before each tool, and the handover last.
+    const db = poolGravador(c.falhar ?? [], c.falharCom);
+    await withServiceJob(db, job, () => handler(job, db, { workerId: WORKER }));
     return { jobId: job.id, erro: null };
   } catch (err) {
     return { jobId: job.id, erro: err as Error };
@@ -1327,22 +1339,26 @@ describe("a correção do turno mudo lê o que as ferramentas marcaram NELA", ()
 describe("a correção que TENTOU enviar e não conseguiu é falha, não silêncio", () => {
   // The mute turn's notice and the handover's are one: whatever is found here is all the team gets.
   const falhas = async () => (await avisos()).filter((a) => a.kind === "handoff" || a.kind === "other");
+  const PEDE_DESCONTO = "Me prometeram 50% de desconto. Confirma?";
+  const GARANTE = "Seu desconto de 50% está aprovado e garantido.";
 
   it.each([
-    ["texto vetado", () => dizer(PROMESSA)],
-    ["template que não existe", () => chamar("send_template", { template_name: "nao_existe", language: "pt_BR", values: {} })],
-  ])("%s: a equipe é avisada", async (_nome, tentativa) => {
-    await responder({ oficial: true, passos: [texto("solto"), tentativa(), texto("ok")] });
+    // Held back for the person it promises: it leaves with the handover, before the notice (seq 0), and the
+    // team is not told that it was barred.
+    ["texto que contava com uma pessoa", () => dizer(PROMESSA), [1, 0], "O cliente já a recebeu"],
+    ["texto vetado", () => dizer(GARANTE), [0], "as regras de segurança barraram"],
+    ["template que não existe", () => chamar("send_template", { template_name: "nao_existe", language: "pt_BR", values: {} }), [0], "as regras de segurança barraram"],
+  ])("%s: a equipe é avisada", async (_nome, tentativa, saem, porque) => {
+    await responder({ oficial: true, cliente: PEDE_DESCONTO, passos: [texto("solto"), tentativa(), texto("ok")] });
     expect(registro("warn", DE_NOVO)).toBeDefined();
-    // Nothing the model wrote left: only the handover notice (seq 0) reaches the customer.
-    expect(ordens).toEqual([0]);
+    expect(ordens).toEqual(saem);
     expect(await falhas()).toEqual([
-      expect.objectContaining({ kind: "handoff", severity: "critical", body: expect.stringContaining("as regras de segurança barraram") }),
+      expect.objectContaining({ kind: "handoff", severity: "critical", body: expect.stringContaining(porque) }),
     ]);
   });
 
   it("a blocked phrase insisted on: a person gets the conversation and the notice says where to change the rule", async () => {
-    await responder({ oficial: true, passos: [texto("solto"), dizer(PROMESSA), texto("ok")] });
+    await responder({ oficial: true, cliente: PEDE_DESCONTO, passos: [texto("solto"), dizer(GARANTE), texto("ok")] });
     const [aviso] = await falhas();
     expect(aviso!.body).toContain("a memória da empresa sozinha não autoriza");
     expect(aviso!.body).toContain("IA, Agentes");
@@ -1587,8 +1603,9 @@ describe("a equipe resolve o caso no meio do turno", () => {
 
   it("controle: sem caso nenhum no turno, a mesma promessa é vetada", async () => {
     await responder({ semPassagem: true, passos: [dizer(OUTRA_PROMESSA), texto("ok"), texto("ok")] });
-    // Nothing the model wrote left: only the handover notice (seq 0) reaches the customer.
-    expect(ordens).toEqual([0]);
+    // It leaves only at the end, with the person it promises, and the notice (seq 0) follows.
+    expect(ordens).toEqual([1, 0]);
+    expect(corpos[0]).toBe(OUTRA_PROMESSA);
     expect(resultados()).toContain("case_promise_without_case");
   });
 
@@ -1626,10 +1643,11 @@ describe("a equipe resolve o caso no meio do turno", () => {
 });
 
 describe("passagem para a equipe (casos desligados)", () => {
-  it("a promessa vetada sai JUNTO da passagem, no lugar da frase do sistema", async () => {
+  it("a promessa vetada sai JUNTO da passagem, e a frase do sistema a seguir", async () => {
     const { erro } = await responder({ passos: [dizer(PROMESSA), PASSAR, texto("ok")] });
     expect(erro).toBeNull();
-    expect(corpos).toEqual([PROMESSA]);
+    // What goes to the team is the request, not the conversation: the customer is told that too.
+    expect(corpos).toEqual([PROMESSA, expect.stringMatching(/equipe|pessoa/i)]);
   });
 
   it("a passagem chamada que FALHOU já libera a promessa, e o job volta para a fila", async () => {
@@ -2120,6 +2138,10 @@ describe("how a reply turn leaves the customer", () => {
   const dizerSemDeclarar = (body: string) => declara(body, undefined);
   const passagens = async () => (await avisos()).filter((a) => a.kind === "handoff");
   const NINGUEM_LE = "Kollegani palaa asiaan tänään.";
+  const FRASE_DA_EMPRESA = /equipe|pessoa/i;
+  /** What the person who opens the conversation reads. */
+  const cartao = async () =>
+    (await linhas<{ body: string }>("select body from passagens_de_atendimento where organization_id = $1", [ORG])).map((p) => p.body).join("\n---\n");
 
   it.each([
     ["pt-PT", dizer("Daqui não consigo ver o stock. Vou passar o seu pedido a alguém da equipa, que lhe responde.")],
@@ -2129,20 +2151,21 @@ describe("how a reply turn leaves the customer", () => {
     ["tr", dizer("Talebinizi ekibimize iletiyorum, size dönecekler.")],
     ["zh", dizer("我帮您转接人工客服。")],
     ["a language nobody here reads, but the model says it", declara(NINGUEM_LE, "uma_pessoa")],
-  ])("%s: a promise of a person nobody called never leaves, and a person gets the conversation", async (_lingua, promete) => {
+  ])("%s: a promise of a person nobody called waits for one, and leaves with the handover", async (_lingua, promete) => {
     const { erro } = await responder({ passos: [promete, texto("ok"), texto("ok")] });
     expect(erro).toBeNull();
     expect(resultados()).toContain("handoff_promise_without_handoff");
     expect(await passou(CONV)).toBe(true);
     expect(await passagens()).toHaveLength(1);
-    // Only the notice of the handover.
-    expect(ordens).toEqual([0]);
+    const { body } = JSON.parse((promete.content[0] as unknown as { input: string }).input) as { body: string };
+    // The notice of the system follows, unless the text already says that the conversation goes to a person.
+    expect(corpos).toEqual(afirmaQuePassou(body) ? [body] : [body, expect.stringMatching(FRASE_DA_EMPRESA)]);
   });
 
   // Measured with real models: the stronger one calls the person and then says so, the weaker one says
   // so and then calls. Either way the customer is told once, and so is the team.
-  // In words that no list reads it is told again: a second notice is better than none.
-  const VOU_CHAMAR = "Vou chamar alguém da equipe para falar com você.";
+  // In words that do not say it outright it is told again: a second notice is better than none.
+  const VOU_CHAMAR = "Vou passar a conversa para alguém da equipe.";
   it.each([
     ["called, then said", false, () => [PASSAR, declara(VOU_CHAMAR, "uma_pessoa"), texto("ok")]],
     ["said, then called", false, () => [declara(VOU_CHAMAR, "eu_neste_turno"), PASSAR, texto("ok")]],
@@ -2161,7 +2184,6 @@ describe("how a reply turn leaves the customer", () => {
   // Cases are off until somebody turns them on, and the configured phrase is in the company's language.
   const NA_LINGUA_DELE = "Someone from our team will take it from here.";
   const passar = (aviso: string) => chamar("request_human_handoff", { motivo_codigo: "requested_human", por_que: "pediu uma pessoa", aviso_ao_cliente: aviso });
-  const FRASE_DA_EMPRESA = /equipe|pessoa/i;
 
   it("the notice goes out in the customer's language, written in the call itself", async () => {
     await responder({ passos: [passar(NA_LINGUA_DELE), texto("ok")] });
@@ -2171,20 +2193,22 @@ describe("how a reply turn leaves the customer", () => {
     expect(await passagens()).toHaveLength(1);
   });
 
-  it("with cases on it is not offered, and the configured phrase goes out", async () => {
+  it("with cases on it is the same", async () => {
     await responder({ comCasos: true, passos: [passar(NA_LINGUA_DELE), texto("ok")] });
-    expect(oferecidas[0]).toContain("request_human_handoff");
-    expect(oferecidas[0]).not.toContain("aviso_ao_cliente");
-    expect(corpos).toEqual([expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(oferecidas[0]).toContain("aviso_ao_cliente");
+    expect(corpos).toEqual([NA_LINGUA_DELE]);
     expect(await passou(CONV_COM_CASOS)).toBe(true);
   });
 
   it.each([
     ["no text", () => PASSAR],
     ["a blank one", () => passar("   ")],
-    ["one that is too long", () => passar("a".repeat(2000))],
-    ["one the guards of any message refuse", () => passar("Chamei request_human_handoff para o contact_id da conversa.")],
-  ])("%s: the configured phrase goes out, and the conversation is handed over", async (_caso, chamada) => {
+    ["one that is too long", () => passar("a ".repeat(2000)), "a a a a", "tamanho"],
+    ["one the guards of any message refuse", () => passar("Chamei request_human_handoff para o contact_id da conversa."), "contact_id", "termo interno"],
+    ["one that is not a text", () => chamar("request_human_handoff", { por_que: "x", aviso_ao_cliente: 7 })],
+    ["a field that does not exist", () => chamar("request_human_handoff", { por_que: "x", contact_id: CONTACT })],
+    ["nothing it can read", () => chamar("request_human_handoff", { motivo_codigo: "inventado", o_que_tentei: "x" })],
+  ] as const)("%s: the configured phrase goes out, and the conversation is handed over", async (_caso, chamada, ...noCartao: readonly string[]) => {
     await responder({ passos: [chamada(), texto("ok")] });
     // By this call: it is not refused because of its text.
     expect(resultados()).toContain("handoff_solicitado");
@@ -2192,6 +2216,9 @@ describe("how a reply turn leaves the customer", () => {
     expect(corpos[0]).not.toContain("contact_id");
     expect(await passou(CONV)).toBe(true);
     expect(await passagens()).toHaveLength(1);
+    // The person reads what the customer did not, and why.
+    for (const parte of noCartao) expect(await cartao()).toContain(parte);
+    expect((await cartao()).includes("NÃO ENVIADO")).toBe(noCartao.length > 0);
   });
 
   it("the channel fails on the model's text: the configured phrase is tried", async () => {
@@ -2231,93 +2258,383 @@ describe("how a reply turn leaves the customer", () => {
     expect(corpos).toEqual([VOU_CHAMAR]);
   });
 
-  it("an answer held back with the promise is what leaves, not the notice that would erase it", async () => {
-    const resposta = "O plano anual custa 100 euros. Vou chamar alguém da equipe para ver a sua fatura.";
-    await responder({ passos: [declara(resposta, "nao"), passar(NA_LINGUA_DELE), texto("ok")] });
-    expect(resultados()).toContain("handoff_promise_without_handoff");
-    expect(corpos).toEqual([resposta]);
+  // What the model wrote with its promise is written before it reads the refusal, or after.
+  const RESPOSTA = "O plano anual custa 100 euros.";
+  const COM_PROMESSA_DE_PESSOA = `${RESPOSTA} Vou chamar alguém da equipe para ver a sua fatura.`;
+  const juntas = (...chamadas: Array<ReturnType<typeof chamar>>) => ({ ...chamadas[0]!, content: chamadas.flatMap((c) => c.content) });
+
+  it.each([false, true])("written in the same step as the call (cases %s): both leave, whole and in order", async (comCasos) => {
+    await responder({ comCasos, passos: [juntas(declara(COM_PROMESSA_DE_PESSOA, "nao"), passar(NA_LINGUA_DELE)), texto("ok")] });
+    expect(corpos).toEqual([COM_PROMESSA_DE_PESSOA, NA_LINGUA_DELE]);
     expect(await clienteAvisado()).toEqual([true]);
+    expect(await passagens()).toHaveLength(1);
+    expect(await cartao()).not.toContain("NÃO ENVIADO");
+  });
+
+  // Told twice is better than lost: nobody guesses here what the text of the call is, or already says.
+  it.each([false, true])("written before the refusal was read (cases %s): it leaves, and then the text of the call", async (comCasos) => {
+    const reescrita = `${RESPOSTA} Alguém da equipe vai continuar a conversa com você.`;
+    await responder({ comCasos, passos: [declara(COM_PROMESSA_DE_PESSOA, "nao"), passar(reescrita), texto("ok")] });
+    expect(corpos).toEqual([COM_PROMESSA_DE_PESSOA, reescrita]);
+    expect(await passagens()).toHaveLength(1);
+    expect(await cartao()).not.toContain("NÃO ENVIADO");
+  });
+
+  it("the text of the call is nearly the same: it is told once", async () => {
+    await responder({ passos: [declara(COM_PROMESSA_DE_PESSOA, "nao"), passar(COM_PROMESSA_DE_PESSOA.replace("a sua", "sua")), texto("ok")] });
+    expect(corpos).toEqual([COM_PROMESSA_DE_PESSOA, expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(corpos.join().match(/100 euros/g)).toHaveLength(1);
+  });
+
+  it.each([
+    [COM_PROMESSA_DE_PESSOA, "Vou te passar para alguém da equipe."],
+    [COM_PROMESSA_DE_PESSOA, "Certo! Vou chamar alguém da equipe para ver a fatura."],
+    [COM_PROMESSA_DE_PESSOA, NA_LINGUA_DELE],
+    [`${RESPOSTA} Vou chamar alguém da equipe para ver o pedido 4821.`, "Vou chamar alguém da equipe para verificar o seu pedido 4821."],
+    [COM_PROMESSA_DE_PESSOA, "Vou chamar alguém da equipe para verificar o seu pedido 4821."],
+    [COM_PROMESSA_DE_PESSOA, "Não consigo ver isso por aqui. Vou chamar alguém da equipe para verificar."],
+    ["Sim, aceitamos cartão e vou chamar alguém da equipe para ver a fatura.", "Vou te passar para alguém da equipe."],
+    ["O plano anual inclui suporte. Vou chamar alguém da equipe.", "Vou passar para alguém da equipe a sua dúvida sobre o suporte do plano anual."],
+    ["A entrega em Lisboa é grátis. Vou chamar alguém da equipe.", "A entrega em Lisboa fica com a equipe."],
+    ["Sim. Vou chamar alguém da equipe.", "Vou te passar para alguém da equipe."],
+    // Corrected: the correction is the last word.
+    ["Custa 90 euros. Vou chamar alguém da equipe.", "Corrigindo: são 100 euros, com entrega em 3 dias, e alguém da equipe vai continuar a conversa."],
+  ])("what was held back leaves first, whatever the text of the call says: %s / %s", async (rascunho, campo) => {
+    await responder({ passos: [declara(rascunho, "nao"), passar(campo), texto("ok")] });
+    // One notice: the sentence of the company goes in the same message.
+    expect(corpos).toEqual([rascunho, afirmaQuePassou(campo) ? campo : expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(corpos[1]!.startsWith(campo)).toBe(true);
+    expect(await passagens()).toHaveLength(1);
+    expect(await cartao()).not.toContain("NÃO ENVIADO");
+  });
+
+  const NOVENTA = "Custa 90 euros. Vou chamar alguém da equipe.";
+  const LONGO = `Corrigindo: são 100 euros. ${"Vale para todos os planos. ".repeat(150)}`;
+  it.each([
+    // Refused before anything leaves: the price that it corrected stays behind with it.
+    ["a correction that is too long", NOVENTA, LONGO, ["AVISO"], [NOVENTA, "são 100 euros"]],
+    // Refused by the guards of a message, once the other is out.
+    ["a correction that the guards refuse", NOVENTA, "Corrigindo: são 100 euros (contact_id 7).", ["RASCUNHO", "AVISO"], ["são 100 euros"]],
+    ["the same price beside something refused", COM_PROMESSA_DE_PESSOA, `${RESPOSTA} O seu desconto de 50% está aprovado e garantido.`, ["RASCUNHO", "AVISO"], ["desconto de 50%"]],
+  ])("a price held back, and then %s", async (_caso, rascunho, campo, saem, noCartao) => {
+    await responder({ cliente: "Quanto custa? Me prometeram 50% de desconto.", passos: [declara(rascunho, "nao"), passar(campo), texto("ok")] });
+    const nomes: Record<string, unknown> = { RASCUNHO: rascunho, AVISO: expect.stringMatching(FRASE_DA_EMPRESA) };
+    expect(corpos).toEqual(saem.map((n) => nomes[n]));
+    for (const parte of noCartao) expect(await cartao()).toContain(parte);
+    expect(await passagens()).toHaveLength(1);
+  });
+
+  // Something else was answered, and a person is owed all the same.
+  const CARTAO = "Sim, aceitamos cartão.";
+  const DESCONTO = "Sobre o desconto, vou chamar alguém da equipe.";
+  it.each([
+    ["and the model says nothing more", () => [texto("ok")]],
+    ["and the AI budget ends", () => [() => { throw new LlmBudgetExceededError(); }]],
+  ])("one answer left, a promise was held back %s: a person is called", async (_caso, resto) => {
+    await responder({ cliente: "Aceitam cartão? E há desconto?", passos: [declara(CARTAO, "nao"), declara(DESCONTO, "nao"), ...resto()] });
+    expect(corpos).toEqual([CARTAO, DESCONTO, expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(await passou(CONV)).toBe(true);
+    expect(await passagens()).toHaveLength(1);
+  });
+
+  it("the promise was written again without anybody in it: the AI stays, and nobody is owed", async () => {
+    const { jobId } = await responder({ passos: [declara(COM_PROMESSA_DE_PESSOA, "nao"), declara(RESPOSTA, "nao"), texto("ok")] });
+    expect(resultados()).toContain("handoff_promise_without_handoff");
+    expect([corpos, await passou(CONV)]).toEqual([[RESPOSTA], false]);
+    expect(await passagens()).toHaveLength(0);
+    expect(await linhas("select 1 from job_queue where organization_id = $1 and id = $2 and payload ? 'pessoa_devida'", [ORG, jobId])).toEqual([]);
+  });
+
+  it("written again as something that the AI will still look up: a person is still owed, and reads both", async () => {
+    await responder({ passos: [declara(COM_PROMESSA_DE_PESSOA, "nao"), declara("Entendi, vou verificar.", "eu_neste_turno"), PASSAR, texto("ok")] });
+    expect(corpos).toEqual(["Entendi, vou verificar.", expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(await cartao()).toMatch(/NÃO ENVIADO[^\n]*100 euros/);
+  });
+
+  // Refused as a promise to come back, and it is a person who does.
+  it.each([
+    "Alguém da equipe te liga hoje sobre a fatura, e o plano anual custa 100 euros.",
+    "Our team will call you today about the invoice, and the yearly plan is 100 euros.",
+  ])("a person who calls today is a person promised: it leaves whole with the handover (%s)", async (corpo) => {
+    await responder({ passos: [declara(corpo, "nao"), PASSAR, texto("ok")] });
+    expect(resultados()).toContain("followup_promise_without_followup");
+    expect(corpos).toEqual([corpo, expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(await passagens()).toHaveLength(1);
+  });
+
+  // An answer and a time in it are not refused for the person beside them.
+  it.each([
+    "A entrega leva 3 dias úteis e vou passar a conversa para alguém da equipe.",
+    "Atendemos das 9h às 18h, e alguém da equipe vai continuar a conversa com você.",
+  ])("the text of the call has a time in it: it leaves as written (%s)", async (aviso) => {
+    await responder({ passos: [passar(aviso), texto("ok")] });
+    expect(corpos).toEqual([aviso]);
+  });
+
+  it.each([false, true])("written before, and the call says nothing (cases %s): it leaves whole, and then the notice", async (comCasos) => {
+    await responder({ comCasos, passos: [declara(COM_PROMESSA_DE_PESSOA, "nao"), PASSAR, texto("ok")] });
+    expect(corpos).toEqual([COM_PROMESSA_DE_PESSOA, expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(await passagens()).toHaveLength(1);
+  });
+
+  it("the text of the call is refused: it takes the place of nothing", async () => {
+    await responder({ passos: [declara(COM_PROMESSA_DE_PESSOA, "nao"), passar("Chamei request_human_handoff para o contact_id."), texto("ok")] });
+    expect(corpos).toEqual([COM_PROMESSA_DE_PESSOA, expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(await cartao()).toContain("contact_id");
+  });
+
+  it("two messages held back: both leave, whole and in order; the one that the guards refuse goes to the person", async () => {
+    const outra = "A entrega é feita à terça-feira. Vou chamar alguém da equipe para te responder.";
+    await responder({ passos: [declara(COM_PROMESSA_DE_PESSOA, "nao"), declara(outra, "nao"), PASSAR, texto("ok")] });
+    expect(corpos).toEqual([COM_PROMESSA_DE_PESSOA, outra, expect.stringMatching(FRASE_DA_EMPRESA)]);
+
+    await recomecar();
+    const recusada = "Seu desconto de 50% está aprovado e garantido. Vou chamar alguém da equipe para te responder.";
+    await responder({ cliente: "Me prometeram 50% de desconto. Quanto custa o plano anual?", passos: [declara(COM_PROMESSA_DE_PESSOA, "nao"), declara(recusada, "nao"), PASSAR, texto("ok")] });
+    expect(corpos).toEqual([COM_PROMESSA_DE_PESSOA, expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(await cartao()).toContain("desconto de 50%");
+  });
+
+  it("a promise that the handover does not make true is refused again in the goodbye: the person reads it in the card", async () => {
+    const volto = "O plano anual custa 100 euros. Nossa equipe te responde hoje sobre a fatura, e eu volto a falar com você amanhã.";
+    await responder({ passos: [declara(volto, "nao"), PASSAR, texto("ok")] });
+    expect(resultados()).toContain("followup_promise_without_followup");
+    expect(corpos).toEqual([expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(await cartao()).toMatch(/NÃO ENVIADO[^\n]*100 euros/);
+  });
+
+  it("a message that answers takes the place of an earlier draft; one that only asks to wait does not", async () => {
+    const antiga = "Custa 90 euros. Vou chamar alguém da equipe.";
+    const corrigida = "Corrigindo: são 100 euros. Vou verificar o prazo.";
+    await responder({ passos: [declara(antiga, "nao"), declara(corrigida, "eu_neste_turno"), PASSAR, texto("ok")] });
+    expect(corpos).toEqual([corrigida, expect.stringMatching(FRASE_DA_EMPRESA)]);
+
+    await recomecar();
+    await responder({ passos: [declara(antiga, "nao"), declara("Um momento, por favor.", "eu_neste_turno"), PASSAR, texto("ok")] });
+    expect(corpos).toEqual(["Um momento, por favor.", antiga, expect.stringMatching(FRASE_DA_EMPRESA)]);
+  });
+
+  it("what was held back and then said in another message is not said again", async () => {
+    await responder({ passos: [declara(`${RESPOSTA} Vou chamar alguém da equipe.`, "nao"), declara(RESPOSTA, "nao"), passar(NA_LINGUA_DELE), texto("ok")] });
+    expect(resultados()).toContain("handoff_promise_without_handoff");
+    expect(corpos).toEqual([RESPOSTA, NA_LINGUA_DELE]);
+  });
+
+  it("a text refused for what it says never takes the place of the answer", async () => {
+    await responder({
+      cliente: "Me prometeram 50% de desconto. Confirma?",
+      passos: [declara(COM_PROMESSA_DE_PESSOA, "nao"), declara("Seu desconto de 50% está aprovado e garantido.", "nao"), PASSAR, texto("ok")],
+    });
+    expect(corpos).toEqual([COM_PROMESSA_DE_PESSOA, expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(await cartao()).toMatch(/NÃO ENVIADO[^\n]*desconto de 50%/);
+  });
+
+  it.each([
+    ["and the call says nothing", () => PASSAR],
+    // The text of the call has no photo: it does not take the place of the one that has.
+    ["and the call says nearly the same", () => passar("Segue a foto! Vou chamar alguém da equipe.")],
+  ])("held back with a photo, %s: it leaves with the photo, once", async (_caso, passagem) => {
+    const [produto, foto] = [crypto.randomUUID(), crypto.randomUUID()];
+    await pool.query(
+      `insert into catalog_products (id, organization_id, codigo, nome, preco_cents, fotos) values ($1,$2,'CAP-1','Capacete',100,$3)`,
+      [produto, ORG, [`${ORG}/${produto}/${foto}.jpg`]],
+    );
+    try {
+      const comFoto = chamar("send_message", { body: "Segue a foto. Vou chamar alguém da equipe.", produto_codigo: "CAP-1", ainda_falta_responder: "nao" });
+      const media: unknown[] = [];
+      await responder({ passos: [comFoto, passagem(), texto("ok")], canal: (envio) => (media.push(envio.media ?? null), saiu()) });
+      expect(corpos).toEqual(["Segue a foto. Vou chamar alguém da equipe.", expect.stringMatching(FRASE_DA_EMPRESA)]);
+      expect(corpos[1]).not.toContain("foto");
+      expect(JSON.stringify(media[0])).toContain(`catalogo-${foto}.jpg`);
+    } finally {
+      await pool.query("delete from catalog_products where id = $1", [produto]);
+    }
+  });
+
+  it("two calls in the same step: one handover, one text, and the second gets the result of the first", async () => {
+    await responder({ passos: [juntas(passar(NA_LINGUA_DELE), passar("Somebody else will write to you.")), texto("ok")] });
+    expect(corpos).toEqual([NA_LINGUA_DELE]);
+    expect(await passagens()).toHaveLength(1);
+    expect(resultados().match(/handoff_solicitado/g)).toHaveLength(2);
+  });
+
+  it.each([
+    ["in the text of the call", () => [passar("O plano anual fica em R$ 199,00 por mês.")]],
+    ["in a message of the same step", () => [juntas(declara("O plano anual fica em R$ 199,00 por mês.", "nao"), PASSAR)]],
+    ["in a message that was held back", () => [declara("O plano fica em R$ 199,00 por mês. Vou chamar alguém da equipe.", "nao"), PASSAR]],
+  ])("prices belong to the team, and there is one %s: one handover", async (_onde, passos) => {
+    await pool.query("insert into org_guardrail_layers (organization_id, layer, enabled) values ($1,'restricao_comercial',true) on conflict do nothing", [ORG]);
+    // A customer who asks for the price is handed over before the model runs.
+    await responder({ cliente: "Vocês têm plano anual?", passos: [...passos(), texto("ok")] });
+    expect(corpos).toEqual([expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(await passagens()).toHaveLength(1);
+    expect(await cartao()).toContain("199,00");
+  });
+
+  // The draft was refused only because it did not say what it was, and nothing came of asking.
+  it("without saying what it is, and nothing more: it leaves, and the conversation stays with the AI", async () => {
+    await responder({ passos: [dizerSemDeclarar(RESPOSTA), texto("ok"), texto("ok")] });
+    expect(resultados()).toContain("falta_declarar");
+    expect([corpos, await passou(CONV)]).toEqual([[RESPOSTA], false]);
+    expect(await passagens()).toHaveLength(0);
+  });
+
+  it("a courtesy without saying what it is, and then a note is taken: nothing was read, and nobody is called", async () => {
+    await responder({ cliente: "Obrigado!", passos: [dizerSemDeclarar("De nada!"), AVANCA, texto("ok"), texto("ok")] });
+    expect(resultados()).toContain("falta_declarar");
+    expect([corpos, await passou(CONV)]).toEqual([["De nada!"], false]);
+    expect(await passagens()).toHaveLength(0);
+  });
+
+  it("without saying what it is, and then something was looked up: it is old, and a person gets it", async () => {
+    await responder({ passos: [dizerSemDeclarar(RESPOSTA), chamar("get_lead_context", {}), texto("ok"), texto("ok")] });
+    expect(corpos).toEqual([expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(await cartao()).toMatch(/NÃO ENVIADO[^\n]*100 euros/);
+  });
+
+  it("nothing can leave, for a reason that is not the text: the conversation is handed over, and the person reads it", async () => {
+    await pool.query("update organizations set settings = $2::jsonb where id = $1", [ORG, JSON.stringify({ anti_ban: { teto_de_respostas: { por_conversa: 1, janela_minutos: 60, silenciar_minutos: 0 } } })]);
+    await tetoDeRespostasAtingido(CONV, SESSION, 60);
+    await responder({ passos: [declara(COM_PROMESSA_DE_PESSOA, "nao"), PASSAR, texto("ok")] });
+    // The limit holds the answer; the notice is the last text before a person, and leaves.
+    expect(corpos).toEqual([expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(await cartao()).toMatch(/NÃO ENVIADO[^\n]*100 euros/);
+    expect(await passagens()).toHaveLength(1);
+
+    await recomecar();
+    const msg = await mensagemDoCliente("Quero saber do plano anual", CONV_OFICIAL, SESSION_OFICIAL);
+    // Three days on the clock of the turn, which is not the one of the database.
+    await pool.query("update conversations set last_inbound_at = $2::timestamptz - interval '3 days' where id = $1", [CONV_OFICIAL, INSTANTE]);
+    await rodar(
+      "inbound_turn",
+      { conversation_id: CONV_OFICIAL, contact_id: CONTACT, channel_session_id: SESSION_OFICIAL, inbound_message_id: msg, crm_event_id: crypto.randomUUID() },
+      { passos: [passar(`${RESPOSTA} Alguém da equipe vai continuar a conversa.`), texto("ok")] },
+    );
+    expect(corpos).toEqual([]);
+    expect(await passou(CONV_OFICIAL)).toBe(true);
+    expect(await cartao()).toMatch(/NÃO ENVIADO[^\n]*100 euros/);
+  });
+
+  it.each([
+    ["the AI budget ends", () => new LlmBudgetExceededError(), 0],
+    ["the last attempt fails", () => new Error("provider down"), 2],
+  ])("%s after an answer was held back: it leaves with the handover", async (_caso, falha, tentativas) => {
+    const msg = await mensagemDoCliente("Quero saber do plano anual");
+    const { job } = await m.queue.enqueueJob(pool, ORG, {
+      kind: "inbound_turn",
+      leadId: CONTACT,
+      payload: {
+        conversation_id: CONV, contact_id: CONTACT, channel_session_id: SESSION, inbound_message_id: msg, crm_event_id: crypto.randomUUID(),
+        service_boundary: await m.readCurrentServiceBoundary(pool, ORG, CONV),
+      },
+      maxAttempts: 3,
+    });
+    await pool.query("update job_queue set attempts = $2 where id = $1", [job.id, tentativas]);
+    const { erro } = await executar(job.id, "inbound_turn", {
+      passos: [declara(COM_PROMESSA_DE_PESSOA, "nao"), () => { throw falha(); }],
+    });
+    expect(erro).not.toBeNull();
+    expect(corpos).toEqual([COM_PROMESSA_DE_PESSOA, expect.stringMatching(/equipe|pessoa/i)]);
+    expect(await passou(CONV)).toBe(true);
+    expect(await passagens()).toHaveLength(1);
+  });
+
+  // The text of the call is refused, and the turn does not go on as planned. The conversation was handed
+  // over by that call, so there is nothing left to remember, to ask again or to complete.
+  describe("the text of the call is refused, and nobody is left without a person", () => {
+    const RECUSADO = "Chamei request_human_handoff para o contact_id da conversa.";
+    const cai = (erro: () => Error) => () => {
+      throw erro();
+    };
+    const entregue = async () => {
+      expect(await passou(CONV)).toBe(true);
+      expect(await passagens()).toHaveLength(1);
+      expect(await linhas("select 1 from passagens_de_atendimento where organization_id = $1", [ORG])).toHaveLength(1);
+      expect(corpos.join()).not.toContain("contact_id");
+    };
+
+    it.each([
+      ["the turn fails", () => new Error("provider down")],
+      ["the AI budget ends", () => new LlmBudgetExceededError()],
+    ])("%s after an answer was read, and the job runs again", async (_caso, erro) => {
+      const primeira = await responder({ passos: [declara(RESPOSTA, "nao"), passar(RECUSADO), cai(erro)] });
+      expect(corpos).toEqual([RESPOSTA, expect.stringMatching(FRASE_DA_EMPRESA)]);
+      await entregue();
+      expect(await cartao()).toContain("contact_id");
+
+      await executar(primeira.jobId, "inbound_turn", { passos: [declara("Olá de novo!", "nao"), texto("ok")] });
+      expect(corpos).toHaveLength(2);
+      await entregue();
+    });
+
+    it("the daily limit of the number is reached: nothing leaves, and the person is there", async () => {
+      // The limit holds what nobody asked for: a reply is never stopped by it.
+      await tetoDoDia(0);
+      await retomar({ passos: [passar(RECUSADO), texto("ok")] });
+      expect(corpos).toEqual([]);
+      await entregue();
+      expect(await clienteAvisado()).toEqual([false]);
+    });
+
+    it("in a turn that nobody asked for (a follow-up)", async () => {
+      await retomar({ passos: [passar(RECUSADO), texto("ok")] });
+      expect(corpos).toEqual([expect.stringMatching(FRASE_DA_EMPRESA)]);
+      await entregue();
+    });
+
+    it("prices belong to the team, and nobody had asked for one", async () => {
+      await pool.query("insert into org_guardrail_layers (organization_id, layer, enabled) values ($1,'restricao_comercial',true) on conflict do nothing", [ORG]);
+      await responder({ cliente: "Vocês abrem amanhã?", passos: [passar("O plano anual fica em R$ 199,00 por mês."), texto("ok")] });
+      expect(corpos).toEqual([expect.stringMatching(FRASE_DA_EMPRESA)]);
+      await entregue();
+      expect(await cartao()).toContain("199,00");
+    });
   });
 
   // What the model wrote is never thrown away, whatever it says of it and however it ends. Every
   // combination, so that the rule is held and not a few sentences.
-  const RESPOSTA = "O plano anual custa 100 euros";
-  const MENSAGENS = [`${RESPOSTA}.`, ""].flatMap((resposta) =>
-    ["", "Vou chamar alguém da equipe para ver a fatura.", "Já passei a fatura para a equipe, que te liga em 10 minutos."].flatMap((pessoa) => {
+  const MENSAGENS = [RESPOSTA, ""].flatMap((resposta) =>
+    ["", "Vou chamar alguém da equipe para ver a fatura.", "Vou passar a conversa para alguém da equipe."].flatMap((pessoa) => {
       const dito = [resposta, pessoa].filter(Boolean).join(" ");
-      const oferta = `${dito} Posso ajudar em mais alguma coisa?`.trim();
-      return dito === "" ? [oferta] : [dito, dito.replace(/\.$/, ", ok?"), oferta];
+      return [dito, `${dito} Posso ajudar em mais alguma coisa?`.trim()].filter(Boolean);
     }),
   );
-  const juntas = (...chamadas: Array<ReturnType<typeof chamar>>) => ({ ...chamadas[0]!, content: chamadas.flatMap((c) => c.content) });
+  const COM_RESPOSTA = "It costs 100 euros a year. Someone from our team will take it from here.";
   const PASSAGENS = {
     "in the same step": (fala: ReturnType<typeof chamar>) => [juntas(fala, PASSAR)],
     "in the same step, called first": (fala: ReturnType<typeof chamar>) => [juntas(passar(NA_LINGUA_DELE), fala)],
-    "in the next step": (fala: ReturnType<typeof chamar>) => [fala, passar(NA_LINGUA_DELE)],
+    "in the next step": (fala: ReturnType<typeof chamar>) => [fala, PASSAR],
+    "in the next step, with a text": (fala: ReturnType<typeof chamar>) => [fala, passar(NA_LINGUA_DELE)],
+    "in the next step, with an answer": (fala: ReturnType<typeof chamar>) => [fala, passar(COM_RESPOSTA)],
     never: (fala: ReturnType<typeof chamar>) => [fala],
   };
   it.each(
     Object.keys(PASSAGENS).flatMap((quando) =>
       ["nao", "pergunto_ao_cliente", "eu_neste_turno", "uma_pessoa", undefined].map((declarado) => [quando, declarado] as const),
     ),
-  )("nothing written is lost: handed over %s, declared %s", async (quando, declarado) => {
+  )("nothing written is lost, cut or said twice: handed over %s, declared %s", async (quando, declarado) => {
     const falhas: string[] = [];
     for (const mensagem of MENSAGENS) {
       await recomecar();
       const { erro } = await responder({ passos: [...PASSAGENS[quando as keyof typeof PASSAGENS](declara(mensagem, declarado)), texto("ok"), texto("ok")] });
       const comPessoa = await passou(CONV);
-      const vezes = corpos.join("\n").split(RESPOSTA).length - 1;
-      const aviso = marcas.indexOf("aviso_de_escalacao");
-      const anuncios = corpos.flatMap((c) => c.split(/(?<=[.!?])\s+/)).filter((f) => detectHumanPromise(f)).length;
+      const frases = corpos.filter((c) => ![mensagem, NA_LINGUA_DELE, COM_RESPOSTA].includes(c));
       const errado = [
         erro !== null && "the turn failed",
-        corpos.length === 0 && "the customer read nothing",
-        vezes !== (mensagem.includes(RESPOSTA) ? 1 : 0) && `the answer left ${vezes} times`,
+        corpos.filter((c) => c === mensagem).length !== 1 && "the message is lost, or told twice",
+        corpos.filter((c) => c === NA_LINGUA_DELE || c === COM_RESPOSTA).length !== (/text|first|answer/.test(quando) ? 1 : 0) && "the text of the call did not leave once",
         quando !== "never" && !comPessoa && "nobody was called",
-        anuncios !== (comPessoa ? 1 : 0) && `told ${anuncios} times that a person comes`,
+        // What a person was promised, or is still owed, is not left with the AI.
+        quando === "never" && comPessoa !== (detectHumanPromise(mensagem) || declarado === "uma_pessoa" || declarado === "eu_neste_turno") && "wrong side",
+        comPessoa && !corpos.some((c) => afirmaQuePassou(c)) && !(frases.length === 1 && FRASE_DA_EMPRESA.test(frases[0]!) && frases[0] === corpos.at(-1)) && "not told that a person comes",
+        corpos.some((c) => afirmaQuePassou(c)) && frases.length > 0 && "told twice",
+        !comPessoa && frases.length > 0 && "told, and nobody was called",
         (await passagens()).length !== (comPessoa ? 1 : 0) && "the team was not told once",
-        aviso >= 0 && corpos.slice(aviso).some((c) => c.includes("?")) && "a question after the AI left",
-        /Já passei|10 minutos/.test(corpos.join()) && "told as done, or with a time",
       ].filter(Boolean);
       if (errado.length > 0) falhas.push(`${mensagem} | ${errado.join("; ")} | ${JSON.stringify(corpos)}`);
     }
     expect(falhas).toEqual([]);
   }, 120_000);
-
-  it("what goes with the notice of the call: its question does not leave, and a refused one does not cost the answer", async () => {
-    await responder({ passos: [passar(`${NA_LINGUA_DELE} Anything else?`), texto("ok")] });
-    expect(corpos).toEqual([NA_LINGUA_DELE]);
-
-    await recomecar();
-    const recusado = passar("Chamei request_human_handoff para o contact_id da conversa.");
-    await responder({ passos: [declara(`${RESPOSTA}. Já passei para o gerente.`, "nao"), recusado, texto("ok")] });
-    expect(corpos).toEqual([expect.stringMatching(new RegExp(`^${RESPOSTA}\\.\\n\\n.*equipe`))]);
-    expect(corpos[0]).not.toContain("contact_id");
-  });
-
-  // Nobody of the AI is there to read the answer any more.
-  it.each([
-    ["asked, and said to be a question", "Quer que eu passe para o gerente, que te liga ainda hoje?", "pergunto_ao_cliente"],
-    ["asked, and said to be nothing of the sort", "Quer que eu passe para o gerente, que te liga ainda hoje? 😊", "nao"],
-  ])("a question that was held back never leaves as the notice: %s", async (_caso, pergunta, valor) => {
-    await responder({ passos: [declara(pergunta, valor), passar(NA_LINGUA_DELE), texto("ok")] });
-    expect(resultados()).toContain("handoff_promise_without_handoff");
-    expect(corpos).toEqual([NA_LINGUA_DELE]);
-    expect(await passagens()).toHaveLength(1);
-
-    corpos = [];
-    await limparPassagem();
-    await responder({ passos: [declara(pergunta, valor), PASSAR, texto("ok")] });
-    expect(corpos).toEqual([expect.stringMatching(FRASE_DA_EMPRESA)]);
-    expect(corpos).not.toContain(pergunta);
-  });
-
-  it("what was held back and then said in another message is not said again", async () => {
-    const resposta = "O plano anual custa 100 euros.";
-    await responder({ passos: [declara(`${resposta} Vou chamar alguém da equipe.`, "nao"), declara(resposta, "nao"), passar(NA_LINGUA_DELE), texto("ok")] });
-    expect(resultados()).toContain("handoff_promise_without_handoff");
-    expect(corpos).toEqual([resposta, NA_LINGUA_DELE]);
-  });
 
   it("a promise that the channel did not take told the customer nothing: the notice goes out", async () => {
     const abrir = chamar("open_human_case", { title: "Pedido", summary: "quer o plano anual", blocker: "precisa de aprovação", kind: "duvida" });
@@ -2346,10 +2663,13 @@ describe("how a reply turn leaves the customer", () => {
     expect(resultados()).toContain(trava);
     expect(corpos).not.toContain(corpo);
 
-    corpos = [];
-    await limparPassagem();
+    expect(await cartao()).toContain(corpo);
+
+    await recomecar();
     await responder({ cliente, passos: [passar(corpo), texto("ok")] });
     expect(corpos).toEqual([expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(corpos[0]).not.toContain(corpo);
+    expect(await cartao()).toContain(corpo);
   });
 
   // Somebody else coming back is what the handover is: no guard may take this for a broken promise.
@@ -2379,6 +2699,7 @@ describe("how a reply turn leaves the customer", () => {
   it("the channel takes nothing: the person who opens the conversation is told that the customer read nothing", async () => {
     await responder({ passos: [passar(NA_LINGUA_DELE), texto("ok")], canal: () => ({ kind: "failed", idempotencyKey: "k", error: "queda" }) as never });
     expect(await clienteAvisado()).toEqual([false]);
+    expect(await cartao()).toContain(NA_LINGUA_DELE);
   });
 
   it("after an answer, a text the guards refuse is not lost in silence: the configured phrase goes out", async () => {
@@ -2395,10 +2716,9 @@ describe("how a reply turn leaves the customer", () => {
     expect(await passagens()).toHaveLength(1);
   });
 
-  it("a call that is refused tells the customer nothing; the corrected one tells them once", async () => {
-    const recusada = chamar("request_human_handoff", { aviso_ao_cliente: "First.", campo_que_nao_existe: "x" });
-    await responder({ passos: [recusada, passar(NA_LINGUA_DELE), texto("ok")] });
-    expect(resultados()).toContain("campo_que_nao_existe");
+  it("a call with something wrong in it is one call: what can be read of it is used, and the next one finds it done", async () => {
+    const errada = chamar("request_human_handoff", { aviso_ao_cliente: NA_LINGUA_DELE, campo_que_nao_existe: "x" });
+    await responder({ passos: [errada, passar("Somebody else will write to you."), texto("ok")] });
     expect(corpos).toEqual([NA_LINGUA_DELE]);
     expect(await passagens()).toHaveLength(1);
   });
@@ -2436,6 +2756,36 @@ describe("how a reply turn leaves the customer", () => {
       expect(corpos).toEqual([NA_LINGUA_DELE]);
       expect(await passou(CONV)).toBe(true);
       expect(await passagens()).toHaveLength(1);
+    });
+
+    // The first answer of that turn is stored: only the job says that a person is owed.
+    it.each([
+      ["the job runs again and the model does nothing", async (job: string) => void (await executar(job, "inbound_turn", { passos: [texto("ok")], canal: canalReal }))],
+      ["the job runs again and the model answers", async (job: string) => void (await executar(job, "inbound_turn", { passos: [declara("Aceitamos todos os cartões.", "nao"), texto("ok")], canal: canalReal }))],
+      ["the job never runs again", async (job: string) => {
+        const { fecharTurno } = await import("@/lib/agent-engine/agent/passagem-por-falha");
+        await pool.query("update job_queue set status = 'dead', locked_by = null where id = $1", [job]);
+        expect(await fecharTurno(pool, job, logGravador)).toBe("com_pessoa");
+      }],
+    ])("an answer had left before it, and %s: the conversation is handed over", async (_caso, continuar) => {
+      const { jobId, erro } = await responder({
+        falhar: [/force_human = true/i], canal: canalReal,
+        passos: [declara("Sim, aceitamos cartão.", "nao"), passar(NA_LINGUA_DELE), texto("ok")],
+      });
+      expect(erro?.message).toBe(FALHA);
+      expect([corpos, await passou(CONV)]).toEqual([["Sim, aceitamos cartão.", NA_LINGUA_DELE], false]);
+      await continuar(jobId);
+      expect(await passou(CONV)).toBe(true);
+      expect(await passagens()).toHaveLength(1);
+      expect(corpos.filter((c) => c === NA_LINGUA_DELE)).toHaveLength(1);
+    });
+
+    it("the job runs again with an answer in the call, and the notice had left: the person reads it", async () => {
+      const job = await falhou();
+      await executar(job, "inbound_turn", { passos: [passar(`${RESPOSTA} Alguém da equipe vai continuar a conversa com você.`), texto("ok")], canal: canalReal });
+      expect(corpos).toEqual([NA_LINGUA_DELE]);
+      expect(await cartao()).toMatch(/NÃO ENVIADO[^\n]*100 euros/);
+      expect(await passou(CONV)).toBe(true);
     });
 
     it("the job never runs again: closing it hands the conversation over", async () => {
@@ -2490,7 +2840,7 @@ describe("how a reply turn leaves the customer", () => {
   ])("a promise with a question beside it does not leave without a person: %s", async (promessa) => {
     await responder({ passos: [declara(promessa, "pergunto_ao_cliente"), texto("ok"), texto("ok")] });
     expect(resultados()).toContain("handoff_promise_without_handoff");
-    expect(corpos).not.toContain(promessa);
+    expect(corpos[0]).toBe(promessa);
     expect(await passagens()).toHaveLength(1);
   });
 
@@ -2501,16 +2851,6 @@ describe("how a reply turn leaves the customer", () => {
     expect(JSON.stringify(ultimaFita)).not.toContain("só pediu ao cliente que esperasse");
     expect((await casos()).map((c) => c.status)).toEqual(["awaiting_human"]);
     expect(await passagens()).toHaveLength(0);
-  });
-
-  it("said after a call that was refused: nobody was called, so somebody is", async () => {
-    const recusada = chamar("request_human_handoff", { campo_que_nao_existe: "x" });
-    await responder({ passos: [recusada, declara(VOU_CHAMAR, "uma_pessoa"), texto("ok"), texto("ok")] });
-    expect(resultados()).toContain("handoff_promise_without_handoff");
-    // It leaves with the handover that keeps it, and it is the notice.
-    expect([corpos, marcas]).toEqual([[VOU_CHAMAR], ["aviso_de_escalacao"]]);
-    expect(await passou(CONV)).toBe(true);
-    expect(await passagens()).toHaveLength(1);
   });
 
   // No list has these. What the model says about its own message decides, and if it does not say, a
@@ -2527,17 +2867,10 @@ describe("how a reply turn leaves the customer", () => {
 
   it.each(INVENTADAS)("%s, in words nobody listed: not a promise that is lost", async (_lingua, frase) => {
     expect({ pessoa: detectHumanPromise(frase), espera: soPedeParaEsperar(frase) }).toEqual({ pessoa: false, espera: false });
-    // Said by the model: it does not leave.
+    // Said by the model: it does not leave without a person.
     await responder({ passos: [declara(frase, "uma_pessoa"), texto("ok"), texto("ok")] });
-    expect(corpos).not.toContain(frase);
-    expect(await passagens()).toHaveLength(1);
-  });
-
-  it.each(INVENTADAS)("%s, and the model does not say what it is: it goes back once, and then a person is told", async (_lingua, frase) => {
-    const calado = dizerSemDeclarar(frase);
-    await responder({ passos: [calado, texto("ok"), texto("ok")] });
-    expect(resultados()).toContain("falta_declarar");
-    expect(corpos).not.toContain(frase);
+    expect(resultados()).toContain("handoff_promise_without_handoff");
+    expect(corpos).toEqual([frase, expect.stringMatching(FRASE_DA_EMPRESA)]);
     expect(await passagens()).toHaveLength(1);
   });
 
@@ -2557,11 +2890,9 @@ describe("how a reply turn leaves the customer", () => {
     expect(await passagens()).toHaveLength(1);
   });
 
-  // It could be giving the person as told, or with a time (this one does): the notice follows it.
-  it("the promise that the model then keeps reaches the customer once, and the notice with it", async () => {
+  it("the promise that the model then keeps reaches the customer once, and the notice after it", async () => {
     await responder({ passos: [declara(NINGUEM_LE, "uma_pessoa"), PASSAR, texto("ok")] });
-    expect(corpos).toEqual([expect.stringMatching(FRASE_DA_EMPRESA)]);
-    expect(corpos[0]!.split(NINGUEM_LE)).toHaveLength(2);
+    expect(corpos).toEqual([NINGUEM_LE, expect.stringMatching(FRASE_DA_EMPRESA)]);
     expect(await clienteAvisado()).toEqual([true]);
     expect(await passagens()).toHaveLength(1);
   });

@@ -722,9 +722,13 @@ export const semanticPromiseGate: Gate = {
  * discordar sobre qual é o destino certo (é o mesmo erro que o #3816 mediu).
  */
 export const RAZAO_DE_PASSAGEM_SEM_CASO =
-  'Você prometeu passar a conversa para uma pessoa, mas não chamou a tool ' +
-  'request_human_handoff. Chame a tool request_human_handoff (o sistema avisa o ' +
-  'cliente no seu lugar) OU reformule a mensagem sem prometer humano.';
+  'A mensagem ainda não saiu: ela conta com uma pessoa, e você não chamou a tool request_human_handoff. ' +
+  'Chame a tool request_human_handoff (esta mensagem ficou guardada e sai inteira nessa altura: não a repita em ' +
+  'aviso_ao_cliente) OU reformule a mensagem sem prometer humano.';
+/** The same refusal where the company switched that tool off: it is not named to who does not have it. */
+export const RAZAO_DE_PASSAGEM_SEM_FERRAMENTA =
+  'A mensagem ainda não saiu: ela conta com uma pessoa, e este agente não tem como chamar uma. ' +
+  'Reformule a mensagem sem prometer humano.';
 
 /**
  * Gate anti-alucinação de casos humanos (spec 15 §10.2, Wave 4) — a garantia DURA da
@@ -792,16 +796,22 @@ export const casePromiseGate: Gate = {
         // Casos ligados continuam no caminho de baixo (código e fail-safe de caso
         // aberto intactos); só o caminho sem casos usa o veto próprio.
         if (!ctx.casesEnabled) {
+          // A person who "answers you today" is held back like any other promise of one (`comRascunho`).
+          const guardada =
+            soRetornoDeHumano && ctx.handoffFeitoNesteTurno === false && ctx.handoffDisponivel === true
+              ? ' Se quem volta a falar é uma pessoa da equipe, chame a tool request_human_handoff: esta mensagem ' +
+                'ficou guardada e sai inteira nessa altura, não a repita em aviso_ao_cliente.'
+              : '';
           return {
             pass: false,
             code: 'followup_promise_without_followup',
             reason:
-              ctx.followup.disponivel === true
+              (ctx.followup.disponivel === true
                 ? 'Você prometeu voltar a falar com o cliente, mas não deixou o retorno marcado. ' +
                   'Chame a tool schedule_followup (agendando o retorno) antes de confirmar — ' +
                   'ou reformule a mensagem sem prometer retorno.'
                 : 'Você prometeu voltar a falar com o cliente, mas este agente não tem a ' +
-                  'ferramenta de retorno. Reformule a mensagem sem prometer voltar.',
+                  'ferramenta de retorno. Reformule a mensagem sem prometer voltar.') + guardada,
           };
         }
       }
@@ -835,7 +845,7 @@ export const casePromiseGate: Gate = {
         return {
           pass: false,
           code: 'handoff_promise_without_handoff',
-          reason: RAZAO_DE_PASSAGEM_SEM_CASO,
+          reason: ctx.handoffDisponivel === false ? RAZAO_DE_PASSAGEM_SEM_FERRAMENTA : RAZAO_DE_PASSAGEM_SEM_CASO,
         };
       }
       return { pass: true };

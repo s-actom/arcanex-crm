@@ -17985,6 +17985,7 @@
   "O atendimento automático falhou": "Le service automatique a échoué",
   "A conversa passou do limite de respostas automáticas": "La conversation a dépassé la limite de réponses automatiques",
   "Retorno automático desligado; estava marcado para {quando}.": "Relance automatique désactivée ; elle était prévue pour {quando}.",
+  "A resposta da IA ficou retida até a conversa passar para uma pessoa. O cliente já a recebeu.": "La réponse de l'IA a été retenue jusqu'au transfert de la conversation à une personne. Le client l'a maintenant reçue.",
   "A voz usa o modelo {modelo}, que o fornecedor desliga em {data}": "La voix utilise le modèle {modelo}, que le fournisseur désactive le {data}",
   "A partir dessa data as chamadas passam a usar {substituto}. Confirme o modelo em IA, Agentes, aba Voz, e faça uma chamada de teste.": "À partir de cette date, les appels utiliseront {substituto}. Vérifiez le modèle dans IA, Agents, onglet Voix, et passez un appel d'essai.",
   "Desculpe, não foi possível continuar esta ligação. A nossa equipe já foi avisada. Até logo.": "Désolé, il n'a pas été possible de poursuivre cet appel. Notre équipe a déjà été prévenue. Au revoir.",
@@ -18040,6 +18041,12 @@
   "A automação não moveu o negócio: o estado em que ele está não permite esta mudança. Uma venda ganha só sai por uma etapa de perda com motivo, e nunca por uma regra de prazo. Nada mudou.": "L’automatisation n’a pas déplacé l’affaire : son état actuel ne permet pas ce changement. Une vente gagnée ne sort que par une étape de perte avec motif, et jamais par une règle de délai. Rien n’a changé.",
   "A venda estava ganha e passou a perdida, com o motivo escolhido na automação: saiu da receita.": "La vente était gagnée et est passée à perdue, avec le motif choisi dans l’automatisation : elle est sortie du chiffre d’affaires.",
   "Abrir funis": "Ouvrir les entonnoirs",
+  "NÃO ENVIADO ao cliente. A IA escreveu: \"{texto}\"": "NON ENVOYÉ au client. L'IA a écrit : « {texto} »",
+  "uma trava de segurança a barrou": "un contrôle de sécurité l'a bloqué",
+  "a IA escreveu outra depois dela": "l'IA en a écrit un autre ensuite",
+  "o aviso da passagem já tinha saído antes": "l'avis de transfert avait déjà été envoyé",
+  "passava do tamanho que o canal aceita": "il dépassait la taille acceptée par le canal",
+  "foi escrita antes de a IA consultar mais dados": "il a été écrit avant que l'IA ne consulte d'autres données",
   "Preços do feed que não deu para ler": "Prix du flux impossibles à lire",
   "O preço destes itens não foi reconhecido na última leitura automática: {itens}. Total: {total}. Os que já estavam no catálogo ficaram como estavam, com o preço antigo, e os novos não entraram. Confira no sistema da loja a moeda e a escrita do preço, por exemplo 5.499,00. O aviso fecha sozinho quando todos os preços entrarem.": "Le prix de ces articles n'a pas été reconnu lors de la dernière lecture automatique : {itens}. Total : {total}. Ceux qui étaient déjà au catalogue sont restés tels quels, avec l'ancien prix, et les nouveaux n'ont pas été ajoutés. Vérifiez dans le système de la boutique la devise et l'écriture du prix, par exemple 5 499,00. Cet avis se ferme tout seul quand tous les prix sont lus."
 }
