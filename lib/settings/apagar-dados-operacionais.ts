@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { semFichaNoCursor } from "@/lib/channels/historico/cursor-sem-ficha";
+
 /**
  * Reset dos dados de TESTE de uma organização (tela "Limpar dados de teste") — o motor da "Zona de
  * perigo" de Configurações › Organização.
@@ -136,7 +138,7 @@ function soOQueSai<Q>(tabela: TabelaOperacional, consulta: Q): Q {
 export type ContagensApagadas = Record<TabelaOperacional, number>;
 
 export interface FalhaAoApagar {
-  readonly tabela: TabelaOperacional;
+  readonly tabela: TabelaOperacional | "webhook_events_log" | "importacoes_de_historico" | "hotelaria_reservas";
   readonly mensagem: string;
 }
 
@@ -210,6 +212,51 @@ async function apagarTabela(
     if (!limite) return null;
     if (!count) return "rows_not_deleted";
   }
+}
+
+/**
+ * A store notice still open would be replayed after the wipe and bring the order back, name and phone included.
+ * Erasure notices of the store stay: they are requests still being served.
+ */
+async function fecharAvisosDeLoja(client: SupabaseClient, organizationId: string): Promise<string | null> {
+  const { error } = await client
+    .from("webhook_events_log")
+    .update({
+      status: "processed",
+      error_message: "closed_by_data_wipe",
+      processed_at: new Date().toISOString(),
+      raw_body: null,
+      payload_parsed: null,
+      headers: null,
+    })
+    .eq("organization_id", organizationId)
+    .in("provider", ["yampi", "loja_integrada", "nuvemshop"])
+    .eq("status", "received")
+    .not("event_type", "in", "(customer/redact,store/redact,customer/data_request)");
+  return error?.message ?? null;
+}
+
+/** The cursor of a stopped history import holds the phone of the chat it was in. */
+async function tirarTelefoneDosCursores(client: SupabaseClient, organizationId: string): Promise<string | null> {
+  const { data, error } = await client.from("importacoes_de_historico").select("id, cursor").eq("organization_id", organizationId);
+  if (error) return error.message;
+  for (const { id, cursor } of (data ?? []) as { id: string; cursor: Record<string, unknown> | null }[]) {
+    if (!cursor?.fichaChatId) continue;
+    const { error: erro } = await client
+      .from("importacoes_de_historico")
+      .update({ cursor: semFichaNoCursor(cursor) as never })
+      .eq("organization_id", organizationId)
+      .eq("id", id);
+    if (erro) return erro.message;
+  }
+  return null;
+}
+
+/** Guest notes of the hotel module, which would stay with nobody to find them by. No module, no table. */
+async function apagarReservas(client: SupabaseClient, organizationId: string): Promise<string | null> {
+  // shortcut: one DELETE; batch it like the roots if a hotel ever holds more reservations than 8 s can take.
+  const { error } = await client.from("hotelaria_reservas").delete().eq("organization_id", organizationId);
+  return error && error.code !== "PGRST205" && error.code !== "42P01" ? error.message : null;
 }
 
 function contagensZeradas(): ContagensApagadas {
@@ -288,6 +335,18 @@ export async function apagarDadosOperacionaisDaOrg(
 ): Promise<ResultadoDoApagamento> {
   const counts = contagensZeradas();
   const ate = Date.now() + PRAZO_DA_LIMPEZA_MS;
+
+  // Before anything is deleted: a replay must not recreate what is about to go.
+  for (const [tabela, limpar] of [
+    ["webhook_events_log", fecharAvisosDeLoja],
+    ["importacoes_de_historico", tirarTelefoneDosCursores],
+    ["hotelaria_reservas", apagarReservas],
+  ] as const) {
+    const erro = await limpar(client, organizationId);
+    if (erro) {
+      return { ok: false, falha: { tabela, mensagem: erro }, counts, pdfsRemovidos: 0, pdfsPorRemover: true };
+    }
+  }
 
   for (const { tabela } of RAIZES_DO_APAGAMENTO) {
     const erro = await apagarTabela(client, tabela, organizationId, ate, counts);

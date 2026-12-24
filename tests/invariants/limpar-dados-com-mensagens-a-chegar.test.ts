@@ -32,6 +32,8 @@ const cliente = {
       const r = await limpeza.query(`select id from ${tabela} where organization_id = $1 order by id offset $2 limit 1`, [org, de]);
       return { data: r.rows[0] ?? null, error: null };
     } }) }) }) }),
+    // The steps before the roots (store notices, history cursors) have nothing to do in this company.
+    update: () => semFiltro({ eq: () => semFiltro({ in: () => semFiltro({ eq: () => semFiltro({ not: () => Promise.resolve({ error: null }) }) }) }) }),
     delete: () => ({ eq: (_: string, org: string) => {
       const correr = async (limite: string | null) => {
         await antesDeApagar(tabela);
@@ -40,7 +42,7 @@ const cliente = {
           return { count: r.rowCount, error: null };
         } catch (e) {
           const erro = e as { code: string; message: string };
-          codigos.push(erro.code);
+          if (erro.code !== "42P01") codigos.push(erro.code); // a module never switched on has no table
           return { count: null, error: erro };
         }
       };
