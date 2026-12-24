@@ -50,6 +50,8 @@ import { randomUUID } from "node:crypto";
 
 import { test, expect } from "./helpers/test";
 import { createClient } from "@supabase/supabase-js";
+// Static on purpose: Playwright's loader cannot resolve this module's aliases from a dynamic import.
+import { signInviteToken } from "../../lib/auth/invite-token";
 
 const URL_SUPABASE = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const svc = createClient(URL_SUPABASE, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
@@ -162,7 +164,6 @@ test("⭐ quem se cadastra POR UM CONVITE vai aceitá-lo, não abrir empresa pr�
   const email = `convidado-sem-confirmar-${randomUUID().slice(0, 8)}@qa.local`;
   // O mesmo token que o convite real emite — assinado com o INTERNAL_SECRET do
   // `.env.e2e`, que o runner publica no ambiente deste processo.
-  const { signInviteToken } = await import("@/lib/auth/invite-token");
   const token = signInviteToken({
     invite_id: randomUUID(),
     email,
