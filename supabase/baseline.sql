@@ -100998,7 +100998,7 @@ begin
   if p_emails <> '{}'::jsonb and exists (
        select 1 from regexp_matches(v_minusculas, '([a-z0-9._%+''-]+@[a-z0-9.-]+\.[a-z]{2,})', 'g') m where p_emails ? m[1])
   then return true; end if;
-  return exists (select 1 from unnest(p_outros) o where strpos(v_minusculas, o) > 0);
+  return public.fn_lgpd_cita(p_corpo, p_outros);  -- whole addresses only
 end $$;
 revoke execute on function public.fn_lgpd_corpo_cita(text, jsonb, jsonb, jsonb, text[]) from public, anon, authenticated;
 
@@ -101957,11 +101957,33 @@ returns jsonb language sql immutable set search_path = public, pg_temp as $$
 $$;
 revoke all on function public.fn_lgpd_so_referencias(jsonb, text) from public, anon, authenticated, service_role;
 
--- Does this text cite the person? `p_agulhas` are lower-case ids, phone digits and e-mail.
+-- Does this text cite the person? `p_agulhas` are lower-case ids, phone digits, e-mail and name. Erasing one person
+-- never touches another, nor the rest of their own record:
+--   uuid: anywhere (it cannot be inside anything else);
+--   phone: digits only, however punctuated, with or without the country code, as `fn_lgpd_corpo_cita` reads numbers;
+--   e-mail: the whole address (`ana@` is not in `mariana@`, and the domain does not go on after it);
+--   name: a single word only when the whole field is it; a full name also as whole words inside a text.
+-- `position` goes first: patterns only run on text that already holds part of the needle.
 create or replace function public.fn_lgpd_cita(p_texto text, p_agulhas text[])
 returns boolean language sql immutable set search_path = public, pg_temp as $$
   select p_texto is not null and exists (
-    select 1 from unnest(p_agulhas) a where position(a in lower(p_texto)) > 0)
+    select 1 from unnest(p_agulhas) a
+     where case
+       when a ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then position(a in lower(p_texto)) > 0
+       when a ~ '^\d+$' then position(right(a, 2) in p_texto) > 0 and (
+         select public.fn_lgpd_corpo_cita(p_texto, jsonb_build_object(a, true, '00' || a, true),
+                  case when length(n) >= 8 then jsonb_build_object(n, true, '0' || n, true) else '{}'::jsonb end,
+                  '{}'::jsonb, '{}'::text[])
+           from (select substring(a from
+             '^(?:351|244|258|238|591|593|595|598|55|34|39|44|52|57|54|56|51|58|90|86|33|49|1)(\d+)$') as n) x)
+       when a ~ '@' then position(a in lower(p_texto)) > 0 and lower(p_texto) ~
+         ('(^|[^[:alnum:]._%+''-]|\\[nrt])[''_-]*' || regexp_replace(a, '([^[:alnum:]])', '\\\1', 'g')
+          || '($|[^[:alnum:]_.-]|[._-]($|[^[:alnum:]]))')
+       -- One word is also a fruit, a street or part of another word; two or more name the person.
+       when btrim(a) !~ '\s' then btrim(lower(p_texto), E' \t\r\n') = a
+       else position(a in lower(p_texto)) > 0 and lower(p_texto) ~
+         ('(^|[^[:alnum:]]|\\[nrt])' || regexp_replace(a, '([^[:alnum:]])', '\\\1', 'g') || '($|[^[:alnum:]])')
+     end)
 $$;
 revoke all on function public.fn_lgpd_cita(text, text[]) from public, anon, authenticated, service_role;
 
@@ -101971,11 +101993,15 @@ returns jsonb language sql immutable set search_path = public, pg_temp as $$
   select case jsonb_typeof(p)
     when 'object' then coalesce((
       select jsonb_object_agg(e.key, public.fn_lgpd_sem_identificadores(e.value, p_agulhas))
-        from jsonb_each(p) e), '{}'::jsonb)
+        from jsonb_each(p) e
+       -- An e-mail or a number used as the key goes with its entry; a name is never looked for in keys.
+       where not public.fn_lgpd_cita(e.key, array(select a from unnest(p_agulhas) a where a ~ '@' or a ~ '^\d{8,}$'))),
+      '{}'::jsonb)
     when 'array' then coalesce((
       select jsonb_agg(public.fn_lgpd_sem_identificadores(e.value, p_agulhas))
         from jsonb_array_elements(p) e), '[]'::jsonb)
     when 'string' then case when public.fn_lgpd_cita(p #>> '{}', p_agulhas) then 'null'::jsonb else p end
+    when 'number' then case when public.fn_lgpd_cita(p #>> '{}', p_agulhas) then 'null'::jsonb else p end
     else p
   end
 $$;

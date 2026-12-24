@@ -29,7 +29,6 @@ export const REASONS: Record<string, string> = {
   calendar_connections: "own rows by policy (or manager+) [policy]",
   calendar_event_types: "configuration only [columns and writer path; values typed by staff]",
   calendar_external_events: "own rows by policy (or manager+) [policy]",
-  calendar_locations: "configuration only [columns and writer path; values typed by staff]",
   calendar_resources: "catalog [columns and writer path]",
   calendar_selected_external_events: "view (security_invoker) over calendar_external_events, own rows by policy; no title column [policy of base table]",
   calendar_service_calendar_sources: "ids only [columns]",
@@ -108,6 +107,7 @@ export const REASONS: Record<string, string> = {
 
 /** NOT an exemption: each still needs the proof described. Listed so they stay in sight. */
 export const UNPROVEN: Record<string, string> = {
+  calendar_locations: "keeps addresses typed while booking, which may be a customer's home",
   ai_agents: "config/guardrails jsonb and prompts are free text; may hold test phone numbers or customer examples (seen: not all writers read)",
   ai_faq_items: "typed Q&A free text; may mention customers (seen: writer path)",
   ai_knowledge_sources: "source_metadata accepts any jsonb from the API; name and file name are free text (seen: route schema read)",

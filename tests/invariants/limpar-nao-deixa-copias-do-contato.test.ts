@@ -90,6 +90,11 @@ beforeAll(async () => {
   await db.connect();
   await semear(ORG, 0);
   await semear(VIZINHA, 1);
+  // What the wipe has to leave: an erasure request still being served, work the knowledge indexer has to do,
+  // and the platform's own creation receipt.
+  await db.query(`insert into event_log (organization_id, event_type, entity_kind) values ($1, 'knowledge_source.updated', 'knowledge_source'), ($1, 'nuvemshop.product_synced', 'product'), ($1, 'lgpd.redact_received', 'lgpd_request')`, [ORG]);
+  await db.query(`insert into agent_inbox_items (organization_id, kind, title, ref_kind) values ($1, 'other', 'fica', 'lgpd_request'), ($1, 'other', 'fica', 'lgpd_apagamento')`, [ORG]);
+  await db.query(`insert into idempotency_keys (organization_id, key, endpoint, request_hash, tenant_creation_trusted) values ($1, 'plataforma', 'e', '\\x00', true)`, [ORG]);
 });
 afterAll(async () => {
   await db.end();
@@ -105,5 +110,20 @@ describe("clear data leaves no copy of the customer", () => {
     expect(r).toMatchObject({ ok: true });
     expect(await ondeAparece(0)).toEqual([]);
     expect(await ondeAparece(1)).toEqual(antes);
+    const ficam = await db.query(
+      `select event_type as o_que from event_log where organization_id = $1 and event_type in ('knowledge_source.updated', 'nuvemshop.product_synced', 'lgpd.redact_received')
+       union all select ref_kind from agent_inbox_items where organization_id = $1 and ref_kind like 'lgpd%'
+       union all select key from idempotency_keys where organization_id = $1
+      `,
+      [ORG],
+    );
+    expect(ficam.rows.map((r) => r.o_que).sort()).toEqual([
+      "knowledge_source.updated",
+      "lgpd.redact_received",
+      "lgpd_apagamento",
+      "lgpd_request",
+      "nuvemshop.product_synced",
+      "plataforma",
+    ]);
   });
 });

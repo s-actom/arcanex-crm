@@ -124,7 +124,7 @@ function soOQueSai<Q>(tabela: TabelaOperacional, consulta: Q): Q {
   const q = consulta as unknown as Filtros;
   const filtrada =
     tabela === "event_log"
-      ? q.not("event_type", "like", "lgpd.%").not("event_type", "eq", "knowledge_source.updated")
+      ? q.not("event_type", "like", "lgpd.%").not("event_type", "eq", "knowledge_source.updated").not("event_type", "eq", "nuvemshop.product_synced")
       : tabela === "agent_inbox_items"
         ? q.or("ref_kind.is.null,ref_kind.not.in.(lgpd_request,lgpd_apagamento)")
         : tabela === "idempotency_keys"
