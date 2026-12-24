@@ -99,7 +99,12 @@ begin
   if p_emails <> '{}'::jsonb and exists (
        select 1 from regexp_matches(v_minusculas, '([a-z0-9._%+''-]+@[a-z0-9.-]+\.[a-z]{2,})', 'g') m where p_emails ? m[1])
   then return true; end if;
-  return public.fn_lgpd_cita(p_corpo, p_outros);  -- whole addresses only
+  -- Addresses whole, through `fn_lgpd_cita`. The other identifiers (BSUID, `number:device`, lid) are words in the body.
+  return exists (select 1 from unnest(p_outros) o where case
+    when position('@' in o) > 0 then public.fn_lgpd_cita(p_corpo, array[o])
+    else position(o in v_minusculas) > 0 and v_minusculas ~
+      ('(^|[^[:alnum:]]|\\[nrt])' || regexp_replace(o, '([^[:alnum:]])', '\\\1', 'g') || '($|[^[:alnum:]])')
+  end);
 end $$;
 revoke execute on function public.fn_lgpd_corpo_cita(text, jsonb, jsonb, jsonb, text[]) from public, anon, authenticated;
 

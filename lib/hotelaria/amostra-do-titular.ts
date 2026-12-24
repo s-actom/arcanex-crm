@@ -110,7 +110,10 @@ export function trechoDaAmostraDoTitular(
         .filter((k) => !CHAVE_GENERICA.test(k)),
     );
     for (const [chave, v] of Object.entries(valor)) {
-      if (v === null || typeof v !== "object") saida[chave] = v;
+      if (typeof v === "string" && v.includes("@") && !menciona(v)) {
+        // A loose field with somebody else's address (`guest2_email`, a note).
+        if (omitido) omitido.algum = true;
+      } else if (v === null || typeof v !== "object") saida[chave] = v;
       else if (menciona(v)) saida[chave] = podar(v, dentro || /\d/.test(chave), profundidade + 1);
       else if (
         !temPessoa({ [chave]: v }, 0) &&
@@ -132,7 +135,7 @@ export function trechoDaAmostraDoTitular(
 
 const CHAVE_GENERICA = /^(id|name|nome)$/i;
 /** A field that names or reaches a person. `name` alone does not: rooms, rates and hotels have one. */
-const CHAVE_DE_PESSOA = /guest|h[oó]spede|customer|client|pax|companion|acompanhante|mail|phone|telefone|document|cpf|passport/i;
+const CHAVE_DE_PESSOA = /guest|h[oó]spede|customer|client|pax|companion|acompanhante|mail|phone|telefone|document|cpf|passport|full_?name|first_?name|last_?name|surname|mobile|celular|whatsapp|contact|booker/i;
 
 function temPessoa(valor: unknown, profundidade: number): boolean {
   if (profundidade > 32) return true;

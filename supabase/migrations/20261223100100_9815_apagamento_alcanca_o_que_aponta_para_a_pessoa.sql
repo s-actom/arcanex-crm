@@ -51,6 +51,9 @@ returns boolean language sql immutable set search_path = public, pg_temp as $$
          select public.fn_lgpd_corpo_cita(p_texto, jsonb_build_object(a, true, '00' || a, true),
                   case when length(n) >= 8 then jsonb_build_object(n, true, '0' || n, true) else '{}'::jsonb end,
                   '{}'::jsonb, '{}'::text[])
+             -- Without the country code and after another number ("apto 12 (31) 9…"), which joins them above.
+             or coalesce(length(n) >= 8 and p_texto ~
+                  ('(^|[^0-9+])' || regexp_replace(n, '(\d)', '\1[ ().-]{0,3}', 'g') || '($|[^0-9])'), false)
            from (select substring(a from
              '^(?:351|244|258|238|591|593|595|598|55|34|39|44|52|57|54|56|51|58|90|86|33|49|1)(\d+)$') as n) x)
        when a ~ '@' then position(a in lower(p_texto)) > 0 and lower(p_texto) ~
