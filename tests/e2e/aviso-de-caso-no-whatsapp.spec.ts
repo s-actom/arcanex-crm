@@ -232,7 +232,7 @@ test.describe("aviso de caso no WhatsApp", () => {
 
     // ─── 7. o preço do teste vem ANTES do clique ──────────────────────────
     await expect(
-      page.getByText(/O teste manda uma mensagem de verdade e conta no limite diário/),
+      page.getByText(/O teste manda uma mensagem de verdade por esse número/),
     ).toBeVisible();
     // E sem nada salvo, o botão de teste nem se oferece.
     await expect(page.getByRole("button", { name: /Enviar aviso de teste/ })).toBeDisabled();
