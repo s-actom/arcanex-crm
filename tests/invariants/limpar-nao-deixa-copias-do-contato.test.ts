@@ -112,7 +112,12 @@ async function semear(org: string, n: number) {
      select $1, p.id, 'r1', 'confirmada', current_date, current_date + 1, $2 from p`,
     [org, quem, String(n)],
   );
+  await db.query(`update hotelaria_propriedades set amostra = jsonb_build_object('guest', $2::text), amostra_em = now(), capturando_amostra = true where organization_id = $1`, [org, quem]);
+  await db.query(`insert into hotelaria_recebimentos (organization_id, propriedade_id, origem, chave, estado, external_id) select $1, id, 'webhook', 'h', 'processado', 'r1' from hotelaria_propriedades where organization_id = $1`, [org]);
 }
+/** The reservations of one organization: what the hotel business keeps, and whether notes are left. */
+const reservas = async (org: string) =>
+  (await db.query(`select external_id || ':' || status || ':' || (saida - chegada) || ':' || (observacoes is null) as r from hotelaria_reservas where organization_id = $1`, [org])).rows.map((r) => r.r);
 /** Where the history import of one organization would resume, and the chat it holds. */
 const cursorDe = async (org: string) =>
   (await db.query(`select cursor - 'fichaContactId' as c from importacoes_de_historico where organization_id = $1`, [org])).rows[0].c;
@@ -144,6 +149,11 @@ describe("clear data leaves no copy of the customer", () => {
     );
     const r = await apagarDadosOperacionaisDaOrg(cliente as never, ORG);
     expect(r).toMatchObject({ ok: true });
+    expect(await reservas(ORG)).toEqual(["r1:confirmada:1:true"]);
+    expect(await reservas(VIZINHA)).toEqual(["r1:confirmada:1:false"]);
+    // Without its receipt, the hotel sending the same reservation again writes the guest back.
+    const recibos = async (org: string) => (await db.query("select count(*)::int as n from hotelaria_recebimentos where organization_id = $1", [org])).rows[0].n;
+    expect([await recibos(ORG), await recibos(VIZINHA)]).toEqual([0, 1]);
     expect(await avisos(ORG)).toEqual(["customer/redact:received:false", "order.created:processed:true"]);
     expect(await avisos(VIZINHA)).toEqual(["customer/redact:received:false", "order.created:received:false"]);
     // Read again from the start of that conversation, so that resuming decides the record anew.
@@ -166,5 +176,10 @@ describe("clear data leaves no copy of the customer", () => {
       "nuvemshop.product_synced",
       "plataforma",
     ]);
+  });
+
+  it("an installation that never switched the hotel module on is cleared all the same", async () => {
+    await db.query("drop table hotelaria_recebimentos, hotelaria_reservas, hotelaria_propriedades cascade");
+    expect(await apagarDadosOperacionaisDaOrg(cliente as never, ORG)).toMatchObject({ ok: true });
   });
 });

@@ -252,11 +252,23 @@ async function tirarTelefoneDosCursores(client: SupabaseClient, organizationId: 
   return null;
 }
 
-/** Guest notes of the hotel module, which would stay with nobody to find them by. No module, no table. */
-async function apagarReservas(client: SupabaseClient, organizationId: string): Promise<string | null> {
-  // shortcut: one DELETE; batch it like the roots if a hotel ever holds more reservations than 8 s can take.
-  const { error } = await client.from("hotelaria_reservas").delete().eq("organization_id", organizationId);
-  return error && error.code !== "PGRST205" && error.code !== "42P01" ? error.message : null;
+/**
+ * The hotel module keeps its reservations: dates, room, status and amounts are the business's. What goes is what
+ * erasing a guest empties (`fn_hotelaria_redigir_titular`): the notes, and the captured sample of the hotel system.
+ * The delivery receipts go too: with them the hotel system sending the same reservation again is answered
+ * "repeated", and the guest never comes back. No module, no table.
+ */
+async function limparReservas(client: SupabaseClient, organizationId: string): Promise<string | null> {
+  const recibos = await client.from("hotelaria_recebimentos").delete().eq("organization_id", organizationId);
+  if (recibos.error && recibos.error.code !== "PGRST205" && recibos.error.code !== "42P01") return recibos.error.message;
+  for (const [tabela, coluna, vazio] of [
+    ["hotelaria_reservas", "observacoes", { observacoes: null }],
+    ["hotelaria_propriedades", "amostra", { amostra: null, amostra_em: null, capturando_amostra: false }],
+  ] as const) {
+    const { error } = await client.from(tabela).update(vazio).eq("organization_id", organizationId).not(coluna, "is", null);
+    if (error && error.code !== "PGRST205" && error.code !== "42P01") return error.message;
+  }
+  return null;
 }
 
 function contagensZeradas(): ContagensApagadas {
@@ -340,7 +352,7 @@ export async function apagarDadosOperacionaisDaOrg(
   for (const [tabela, limpar] of [
     ["webhook_events_log", fecharAvisosDeLoja],
     ["importacoes_de_historico", tirarTelefoneDosCursores],
-    ["hotelaria_reservas", apagarReservas],
+    ["hotelaria_reservas", limparReservas],
   ] as const) {
     const erro = await limpar(client, organizationId);
     if (erro) {

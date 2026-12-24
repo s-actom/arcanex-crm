@@ -251,13 +251,17 @@ describe("zona de perigo: o apagamento não sai da própria organização", () =
 
     expect(r.ok).toBe(true);
     // Sanidade da sonda: um `expect` sobre uma lista vazia passaria calado.
-    // The roots, plus the reservations of the hotel module, which only exists where it was switched on.
+    // The roots, plus the delivery receipts of the hotel module.
     expect(delecoes.length).toBe(RAIZES_DO_APAGAMENTO.length + 1);
     expect(delecoes.length).toBeGreaterThan(0);
 
     const semFiltro = delecoes.filter((d) => d.filtros.organization_id !== ORG);
     expect(semFiltro.map((d) => d.tabela)).toEqual([]);
-    expect(mudancas.map((m) => [m.tabela, m.filtros.organization_id])).toEqual([["webhook_events_log", ORG]]);
+    expect(mudancas.map((m) => [m.tabela, m.filtros.organization_id])).toEqual([
+      ["webhook_events_log", ORG],
+      ["hotelaria_reservas", ORG],
+      ["hotelaria_propriedades", ORG],
+    ]);
   });
 
   it("nenhum DELETE usa outra organização, nem mesmo por engano de variável", async () => {
@@ -271,7 +275,7 @@ describe("zona de perigo: o apagamento não sai da própria organização", () =
   it("apaga exatamente as dezenove raízes declaradas — nem tabela a mais, nem a menos", async () => {
     await apagarDadosOperacionaisDaOrganizacao({ confirmNome: NOME_DA_ORG });
     expect(delecoes.map((d) => d.tabela)).toEqual([
-      "hotelaria_reservas",
+      "hotelaria_recebimentos",
       "messages",
       "conversations",
       "calendar_appointments",
