@@ -217,8 +217,9 @@ for tipo in waha storage; do
   preparar
   rodar "$tipo"
   check "$tipo: falha de extração sai com erro" test "$RC" -ne 0
-  check "$tipo: diz que o banco JÁ foi restaurado" contem "$WORK/saida" 'O banco JÁ foi restaurado'
-  check "$tipo: não manda repetir o restore sobre o banco populado" contem "$WORK/saida" 'repetir este script não restaura por cima do banco'
+  check "$tipo: diz que o banco já está no lugar" contem "$WORK/saida" 'O banco já está no lugar; faltam arquivos da cópia'
+  check "$tipo: o mesmo comando acaba só essa parte" contem "$WORK/saida" 'Para concluir, repita o mesmo restore.sh'
+  check "$tipo: o registro guarda o que falta" grep -q '^etapa=ficheiros$' "$PROJ/.arcanex-em-curso"
   check "$tipo: não chega à instrução final de ligar o sistema" nao_contem "$WORK/saida" 'Para ligar:'
 done
 

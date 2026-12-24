@@ -55,7 +55,7 @@ const bench = (o: Options = {}) => `
     docker() {
       local i="" e=(-e LANGUAGE=${o.client ?? ""}); [ "$1" = run ] || { command docker "$@"; return; }
       shift
-      while :; do case "$1" in --rm) shift ;; -i) i=-i; shift ;; -e) e+=(-e "$2"); shift 2 ;; -v|--network) shift 2 ;; *) break ;; esac; done
+      while :; do case "$1" in --rm) shift ;; -i) i=-i; shift ;; -e) e+=(-e "$2"); shift 2 ;; -v|--network|--log-driver) shift 2 ;; *) break ;; esac; done
       shift 3; command docker exec $i "\${e[@]}" "$TEST_DB_CONTAINER" psql -U postgres -d ${DB} "$@"
     }
     ${o.client ? "in_the_test" : "pg_container"}() {
@@ -481,8 +481,11 @@ describe("the database step", () => {
 
   it("out of reach: says why, and never quotes what may be a piece of the password", () => {
     const deaf = script(small("select 1;")).replace("aplicar_banco ", `pg_container() { echo 'psql: error: could not translate host name "piece@db.example.com" to address: Name or service not known' >&2; return 2; }; BANCO_PAUSA_S=0; aplicar_banco `);
-    const run = read(spawnSync("bash", ["-c", deaf], { encoding: "utf8" }).stdout);
+    const done = spawnSync("bash", ["-c", deaf], { encoding: "utf8" });
+    const run = read(done.stdout);
     expect(run).toMatchObject({ rc: 3, state: "preso", cause: "O banco não respondeu. (could not translate host name)" });
+    // Said once, before the first pause, with the real limit.
+    expect(done.stderr.match(/Esperando o banco responder.*/g)?.map((l) => l.replace(/\x1b\[\d*m/g, ""))).toEqual(["Esperando o banco responder, cerca de 60 segundos no máximo. Não feche esta janela."]);
     expect(run.screen + run.log).not.toContain("piece");
   });
 

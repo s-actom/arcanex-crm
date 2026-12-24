@@ -101,7 +101,7 @@ funcao() { awk "/^$2\\(\\) *\\{/,/^}/" "$ROOT/selfhost-kit/$1"; }
 (
   export PATH="$tmp/bin2:$PATH" ARGS
   cd "$tmp/crm" || exit 1
-  export NUVEMSHOP_OAUTH_ENCRYPTION_KEY=cifra-da-loja-secreta CPF_ENCRYPTION_KEY=cifra-do-cpf-secreta
+  export NUVEMSHOP_OAUTH_ENCRYPTION_KEY=cifra-da-loja-secreta-com-32-letras CPF_ENCRYPTION_KEY=cifra-do-cpf-secreta-com-32-letras
   # shellcheck disable=SC1091
   source selfhost-kit/_common.sh; enter_project; ensure_encryption_key .env
 ) > "$tmp/varre/cifras" 2>&1
@@ -115,7 +115,7 @@ for segredo in chave.muito-secreta segredo-da-base senha-nova-inventada token-pe
   segredo-do-agente senha-do-dono-secreta; do
   ok "fora dos argumentos de curl e docker: $segredo" nao grep -qF -e "$segredo" "$ARGS"
 done
-for segredo in cifra-da-loja-secreta cifra-do-cpf-secreta; do
+for segredo in cifra-da-loja-secreta-com-32-letras cifra-do-cpf-secreta-com-32-letras; do
   ok "chega à base pela entrada do psql: $segredo" grep -q "app_secrets .*bind .*'$segredo'" "$ENTRADA"
   ok "fora dos argumentos (_common.sh, ensure_encryption_key): $segredo" nao grep -qF -e "$segredo" "$ARGS"
 done

@@ -311,24 +311,31 @@ if acesso_pendente; then
     avisar_sistema_desligado
     refuse "$(t "Não dá para ir para a {1} antes de concluir a restauração. Não mexi em nada." "$TARGET_TAG")"
   fi
-  if [ "$(ler_registo etapa)" != banco ] && marca_deste_banco "$(arquivo_em_curso)"; then
+  marca_deste_banco "$(arquivo_em_curso)" && DESTE_BANCO=1 || DESTE_BANCO=""
+  REG_ETAPA="$(ler_registo etapa)"
+  if [ -n "$DESTE_BANCO" ] && [ "$REG_ETAPA" != banco ] && [ "$REG_ETAPA" != ficheiros ]; then
     avisar_sistema_desligado
     refuse "$(t "Este banco está incompleto: não ligo o CRM nele. Não mexi em nada.")"
   fi
   TARGET_TAG="$INSTALADA"; ORIGEM="$INSTALADA"; SERVICOS="$(ler_registo servicos)"; RESTAURO=1; ASSUMIU=1
-  step "$(t "Acabando a restauração: as regras de acesso do banco")"
   medir_o_que_para
   pausar_o_que_fala_com_o_banco
-  EXTRA=""
-  if marca_deste_banco "$(arquivo_em_curso)"; then
-    EXTRA="$(ler_registo porta)"; EXTRA="${EXTRA:-$SQL_DA_PORTA}"
-    [ "$(ler_registo copia)" != antiga ] || EXTRA="$EXTRA $(sql_para_fechar_a_copia supabase/baseline.sql)"
+  if [ -z "$DESTE_BANCO" ] || [ "$REG_ETAPA" = banco ]; then
+    step "$(t "Acabando a restauração: as regras de acesso do banco")"
+    EXTRA=""
+    if [ -n "$DESTE_BANCO" ]; then
+      EXTRA="$(ler_registo porta)"; EXTRA="${EXTRA:-$SQL_DA_PORTA}"
+      [ "$(ler_registo copia)" != antiga ] || EXTRA="$EXTRA $(sql_para_fechar_a_copia supabase/baseline.sql)"
+    fi
+    criar_extensoes || true
+    if ! aplicar_banco supabase/baseline.sql "$PROJECT_DIR/.arcanex-banco.log" "$EXTRA"; then dizer_porque_nao_entrou "$INSTALADA"; exit 1; fi
+    c_grn "$(t "✓ regras de acesso do banco no lugar e conferidas")"
+    [ -z "$DESTE_BANCO" ] || gravar_registo etapa=ficheiros || true
   fi
-  criar_extensoes || true
-  if ! aplicar_banco supabase/baseline.sql "$PROJECT_DIR/.arcanex-banco.log" "$EXTRA"; then dizer_porque_nao_entrou "$INSTALADA"; exit 1; fi
+  # The files of the copy belong with its database, not with another one.
+  [ -z "$DESTE_BANCO" ] || repor_os_ficheiros || exit 1
   acesso_concluido || die "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$PROJECT_DIR")"
   RESTAURO=""; ACABOU=1; UPDATE_STATUS="concluído"
-  c_grn "$(t "✓ regras de acesso do banco no lugar e conferidas")"
   travao_do_segundo_fator
   dizer_avisos_do_banco "$INSTALADA" || true
   if [ "${SINGLE_SERVER:-0}" != 1 ] && [ -z "$PARADOS" ]; then
@@ -337,6 +344,7 @@ if acesso_pendente; then
   religar_o_supabase
   # shellcheck disable=SC2086
   ligar_servicos $SERVICOS
+  [ -z "$DESTE_BANCO" ] || conferir_o_env_da_copia
   PAROU=1; como_ficou "$INSTALADA"
   [ -z "$SERVICOS_FORA" ] || exit 1
   exit 0

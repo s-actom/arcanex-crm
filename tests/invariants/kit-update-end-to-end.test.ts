@@ -2,6 +2,7 @@
  * The whole update.sh, forward and back, from the published version and from this one, cut at every
  * step. See tests/helpers/kit-bench.ts for what is real and what is a double.
  */
+import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -337,6 +338,39 @@ describe("the whole update.sh", () => {
     expect(kit.running().filter((s) => !s.startsWith("supabase"))).toEqual(all("0.9.0").filter((s) => !s.startsWith("supabase")));
   }, 600_000);
 
+  // With Supabase in the cloud there is no piece of the API here to keep off: the record is all there is.
+  it("a restore cut halfway in the cloud, then another database, then that one again: it is refused and nothing is turned on over it", async () => {
+    newDatabase();
+    installed("v0.9.0");
+    writeFileSync(join(kit.repo, ".arcanex-em-curso"), "quem=repor\nsentido=\netapa=carga\nalvo=v0.9.0\nservicos=app worker\nendereco=cloud/half\nidentidade=1/half\napi=\n");
+    const other = await kit.update();
+    ok(other);
+    expect(kit.record()).toBe("");
+
+    const url = kit.env("SUPABASE_DB_URL");
+    kit.answers({ SUPABASE_DB_URL: "postgresql://cloud/half" });
+    const running = kit.running();
+    const back = await kit.update();
+    ok(back, 3);
+    expect(back.out).toContain("Este banco está incompleto: não ligo o CRM nele.");
+    expect(back.out).toContain("Tentar de novo: aponte o .env para um banco vazio e rode o restore.sh nele.");
+    expect(kit.record()).toContain("etapa=carga");
+    expect(kit.running()).toEqual(running);
+
+    kit.answers({ SUPABASE_DB_URL: url });
+    ok(await kit.update());
+    expect(kit.running()).toEqual(expect.arrayContaining(["app 0.9.0", "worker 0.9.0"]));
+  }, 900_000);
+
+  it("a way back cut with everything stopped still counts the image of the voice agent as missing", () => {
+    newDatabase();
+    installed("v0.9.0");
+    const missing = (services: string) =>
+      execFileSync("bash", ["-c", `KIT_DIR="$PWD/selfhost-kit"; source "$KIT_DIR/_common.sh"; PROJECT_DIR="$1"; printf 'quem=atualizar\\nservicos=${services}\\n' > "$1/.arcanex-em-curso"; docker() { return 1; }; servicos_no_ar() { :; }; imagens_em_falta v0.8.0; rm -f "$1/.arcanex-em-curso"`, "_", kit.repo], { encoding: "utf8" });
+    expect(missing("app voice-agent worker")).toBe("app worker scheduler voice-agent");
+    expect(missing("app worker")).toBe("app worker scheduler ");
+  });
+
   it("a database that does not answer stops nothing", async () => {
     newDatabase();
     installed("v0.9.0");
@@ -349,6 +383,42 @@ describe("the whole update.sh", () => {
     expect(kit.running()).toEqual(BEFORE.map((s) => s.replace("0.8.0", "0.9.0")));
     expect(kit.calls()).not.toMatch(/^compose .* stop /m);
   }, 600_000);
+
+  it("a database that goes silent once the CRM is stopped: says that it waits and for how long, gives up, and all is as before", async () => {
+    newDatabase();
+    installed("v0.9.0");
+    const before = kit.running();
+    const run = await kit.update("--to v0.9.1", { DB_SILENT: "*sessao-do-banco*" });
+    ok(run, 3);
+    clean(run);
+    const said = ["Esperando o banco responder, cerca de 60 segundos no máximo.", "Nada mudou nele.", "✓ O CRM voltou na v0.9.0.", "Para tentar de novo:"];
+    expect(said.map((s) => run.out.indexOf(s)), run.out).toEqual(said.map((s) => run.out.indexOf(s)).sort((a, b) => a - b));
+    for (const s of said) expect(run.out).toContain(s);
+    expect(kit.version()).toBe("v0.9.0");
+    expect(kit.running()).toEqual(before);
+    expect(picture(DB)).toBe(newPicture);
+  }, 600_000);
+
+  it("a module that fails: the whole update goes in, and its last words name the module and the reason", async () => {
+    newDatabase();
+    const provisions = (body: string) => psql(DB, `create or replace function public.fn_zzbroken_provisionar() returns void language plpgsql security definer set search_path = public as $p$ begin ${body} end $p$; revoke execute on function public.fn_zzbroken_provisionar() from public, anon, authenticated;`);
+    const state = () => psql(DB, "select estado || '|' || coalesce(motivo_suspensao, '') from public.modulos_instalados where modulo = 'zzbroken'");
+    provisions("raise exception 'forced';");
+    psql(DB, "insert into public.modulos_instalados (modulo) values ('zzbroken')");
+    installed("v0.9.0");
+    const run = await kit.update("--to v0.9.1");
+    ok(run);
+    clean(run);
+    expect(run.out.trim().split("\n").slice(-12).join("\n")).toContain("módulo opcional SUSPENSO: zzbroken — P0001: forced");
+    expect(kit.version()).toBe("v0.9.1");
+    expect(state()).toBe("suspenso|P0001: forced");
+
+    provisions("perform 1;");
+    const healthy = await kit.update("--to v0.9.1 --force");
+    ok(healthy);
+    expect(healthy.out).not.toContain("SUSPENSO");
+    expect(state()).toBe("ativo|");
+  }, 900_000);
 
   it.each([["v0.8.0", "v0.9.0"], ["v0.9.0", "v0.9.1"]])("a proxy address that Caddy cannot read stops the update from %s, and what ran keeps running", async (from, to) => {
     if (from === "v0.8.0") oldDatabase();

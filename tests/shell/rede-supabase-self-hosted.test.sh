@@ -94,13 +94,13 @@ check "o nome vem da variável" grep -q "name: \${SUPABASE_DOCKER_NETWORK}" "$OV
 echo "── 6. pg_container: a rede do Supabase serve também ao psql do kit"
 roda_kit SUPABASE_DOCKER_NETWORK=supabase_default REDES_OK=supabase_default -- "pg_container img true" >/dev/null
 check "sem PSQL_DOCKER_NETWORK, o psql efêmero entra na rede do Supabase" \
-  grep -q -- "^run --rm --network supabase_default img true" "$DOCKER_LOG"
+  grep -q -- "^run --rm --log-driver none --network supabase_default img true" "$DOCKER_LOG"
 roda_kit SUPABASE_DOCKER_NETWORK=supabase_default REDES_OK=supabase_default PSQL_DOCKER_NETWORK=outra_rede -- "pg_container img true" >/dev/null
-check "PSQL_DOCKER_NETWORK declarada vence" grep -q -- "^run --rm --network outra_rede img true" "$DOCKER_LOG"
+check "PSQL_DOCKER_NETWORK declarada vence" grep -q -- "^run --rm --log-driver none --network outra_rede img true" "$DOCKER_LOG"
 roda_kit SUPABASE_DOCKER_NETWORK=outra REDES_OK=supabase_default -- "pg_container img true" >/dev/null
-check "rede ausente: o psql roda sem --network (como antes)" grep -q -- "^run --rm img true" "$DOCKER_LOG"
+check "rede ausente: o psql roda sem --network (como antes)" grep -q -- "^run --rm --log-driver none img true" "$DOCKER_LOG"
 roda_kit -- "pg_container img true" >/dev/null
-check "sem nenhuma chave: sem --network" grep -q -- "^run --rm img true" "$DOCKER_LOG"
+check "sem nenhuma chave: sem --network" grep -q -- "^run --rm --log-driver none img true" "$DOCKER_LOG"
 check "install.sh (gêmeo) também cai para a rede do Supabase" \
   grep -qF 'elif rede_do_supabase_ok; then rede=(--network "$SUPABASE_DOCKER_NETWORK")' "$KIT/install.sh"
 
