@@ -8,6 +8,10 @@ SET client_encoding = 'UTF8';
 SET standard_conforming_strings = on;
 SELECT pg_catalog.set_config('search_path', '', false);
 SET check_function_bodies = false;
+
+-- 9849: every module reapplied further down would run the hidden-contact applier against a half-built schema and write
+-- policies that the end of the file writes again, all holding locks in one transaction. It waits for the last call.
+select pg_catalog.set_config('arcanex.adiar_regra_do_contacto', 'on', false);
 SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
@@ -101755,13 +101759,48 @@ end $$;
 revoke all on function private.fn_ids_escondidos(text) from public, anon;
 grant execute on function private.fn_ids_escondidos(text) to authenticated, service_role;
 
+-- Writes a restrictive policy only when the one in place is not the wanted one: each policy dropped or created holds
+-- entries of the lock table until commit, and the update is one transaction. The comment keeps a hash of the wanted
+-- text together with what the database stored for it, so an older version and a hand edit both get rewritten. Both
+-- expressions null: the table must not have this policy.
+create or replace function private.fn_repor_politica(p_tabela text, p_nome text, p_verbo text, p_using text, p_check text)
+returns void language plpgsql set search_path = '' as $$
+declare v_rel oid := pg_catalog.to_regclass(pg_catalog.format('public.%I', p_tabela)); v_antiga oid; v_marca text;
+  -- What is wanted and what is stored, in one hash. The deparsed text depends on search_path, fixed above.
+  v_hash constant text := $q$
+    select pg_catalog.md5(pg_catalog.concat_ws('|', $2, $3, $4, k.polpermissive, k.polcmd, k.polroles::pg_catalog.regrole[],
+             pg_catalog.pg_get_expr(k.polqual, k.polrelid), pg_catalog.pg_get_expr(k.polwithcheck, k.polrelid)))
+      from pg_catalog.pg_policy k where k.oid = $1$q$;
+begin
+  select k.oid, pg_catalog.obj_description(k.oid, 'pg_policy') into v_antiga, v_marca
+    from pg_catalog.pg_policy k where k.polrelid = v_rel and k.polname = p_nome;
+  if v_antiga is not null then
+    if p_using is not null or p_check is not null then
+      declare v_atual text;
+      begin
+        execute v_hash into v_atual using v_antiga, p_verbo, p_using, p_check;
+        if v_atual = v_marca then return; end if;
+      end;
+    end if;
+    execute pg_catalog.format('drop policy %I on public.%I', p_nome, p_tabela);
+  end if;
+  if p_using is null and p_check is null then return; end if;
+  execute pg_catalog.format('create policy %I on public.%I as restrictive for %s to authenticated', p_nome, p_tabela, p_verbo)
+    || coalesce(' using (' || p_using || ')', '') || coalesce(' with check (' || p_check || ')', '');
+  select k.oid into v_antiga from pg_catalog.pg_policy k where k.polrelid = v_rel and k.polname = p_nome;
+  execute v_hash into v_marca using v_antiga, p_verbo, p_using, p_check;
+  execute pg_catalog.format('comment on policy %I on public.%I is %L', p_nome, p_tabela, v_marca);
+end $$;
+revoke all on function private.fn_repor_politica(text, text, text, text, text) from public, anon, authenticated, service_role;
+
 -- Read always; change, delete and create only where a session has a permissive policy to do so (a table only the
 -- server writes keeps having no write policy at all). Creating is checked on the four records that would give the
 -- caller a view of the contact or a hold on it. Runs again after a module creates a table or a key.
 create or replace function public.fn_aplicar_contacto_escondido() returns void
 language plpgsql set search_path = public as $$
-declare t record; v_cmd text;
+declare t record; v_cmd text; v_regra text;
 begin
+  if current_setting('arcanex.adiar_regra_do_contacto', true) = 'on' then return; end if;
   for t in
     select d.tabela
       from (select distinct p.tabela from private.fn_pendentes_do_contacto() p) d
@@ -101770,15 +101809,16 @@ begin
         or has_table_privilege('authenticated', c.oid, 'update') or has_table_privilege('authenticated', c.oid, 'delete')
   loop
     foreach v_cmd in array array['select', 'insert', 'update', 'delete'] loop
-      execute format('drop policy if exists contacto_escondido_%s on public.%I', v_cmd, t.tabela);
-      continue when v_cmd <> 'select' and not exists (
-        select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = t.tabela and p.permissive = 'PERMISSIVE'
-           and p.cmd in (upper(v_cmd), 'ALL') and p.roles && array['public', 'authenticated']::name[]);
-      continue when v_cmd = 'insert' and t.tabela not in ('crm_leads', 'conversations', 'crm_tasks', 'calendar_appointments');
-      execute format('create policy contacto_escondido_%s on public.%I as restrictive for %s to authenticated %s (%s)',
-        v_cmd, t.tabela, v_cmd, case v_cmd when 'insert' then 'with check' else 'using' end,
-        case v_cmd when 'insert' then private.fn_ligacoes_do_contacto(t.tabela)
-                                              else private.fn_regra_do_contacto(t.tabela) end);
+      v_regra := null;
+      if (v_cmd = 'select' or exists (
+            select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = t.tabela and p.permissive = 'PERMISSIVE'
+               and p.cmd in (upper(v_cmd), 'ALL') and p.roles && array['public', 'authenticated']::name[]))
+         and (v_cmd <> 'insert' or t.tabela in ('crm_leads', 'conversations', 'crm_tasks', 'calendar_appointments')) then
+        v_regra := case v_cmd when 'insert' then private.fn_ligacoes_do_contacto(t.tabela)
+                              else private.fn_regra_do_contacto(t.tabela) end;
+      end if;
+      perform private.fn_repor_politica(t.tabela, 'contacto_escondido_' || v_cmd, v_cmd,
+        case when v_cmd <> 'insert' then v_regra end, case when v_cmd = 'insert' then v_regra end);
     end loop;
   end loop;
 end $$;
@@ -101786,13 +101826,11 @@ revoke execute on function public.fn_aplicar_contacto_escondido() from public, a
 
 -- An import carries the client's data in its rows (the refused ones have no contact to hide them by) and in its file
 -- name: a restricted seller reads only the batches they created.
-drop policy if exists lote_alheio_select on public.import_batches;
-create policy lote_alheio_select on public.import_batches as restrictive for select to authenticated
-  using (organization_id not in (select o from private.fn_orgs_restritas() o) or created_by = (select auth.uid()));
-drop policy if exists lote_alheio_select on public.import_rows;
-create policy lote_alheio_select on public.import_rows as restrictive for select to authenticated
-  using (organization_id not in (select o from private.fn_orgs_restritas() o)
-         or batch_id in (select b.id from public.import_batches b where b.created_by = (select auth.uid())));
+select private.fn_repor_politica('import_batches', 'lote_alheio_select', 'select',
+  'organization_id not in (select o from private.fn_orgs_restritas() o) or created_by = (select auth.uid())', null);
+select private.fn_repor_politica('import_rows', 'lote_alheio_select', 'select',
+  'organization_id not in (select o from private.fn_orgs_restritas() o)
+     or batch_id in (select b.id from public.import_batches b where b.created_by = (select auth.uid()))', null);
 
 -- 9849 — a person record copies the name and e-mail of a contact, and it is `contacts.person_id` that points at it, so
 -- the derived rule does not reach it. Hidden: linked to a hidden contact and to no contact the caller sees.
@@ -101813,7 +101851,7 @@ grant execute on function private.fn_pessoas_escondidas() to authenticated, serv
 -- Restrictive, so they only narrow. Writing a link is checked too: a foreign key does not apply row security, and a
 -- link to a contact of the caller's own would open a hidden person.
 do $$
-declare t record;
+declare t record; v_regra text;
 begin
   for t in
     select * from (values
@@ -101824,15 +101862,11 @@ begin
       ('import_rows', 'select', 'person_id'), ('import_rows', 'delete', 'person_id')
     ) v(tabela, verbo, coluna)
   loop
-    execute format('drop policy if exists pessoa_escondida_%s on public.%I', t.verbo, t.tabela);
-    execute format('create policy pessoa_escondida_%s on public.%I as restrictive for %s to authenticated %s',
-      t.verbo, t.tabela, t.verbo,
-      format(case t.verbo when 'insert' then 'with check (%s)'
-                          when 'update' then case t.tabela when 'contacts' then 'using (true) with check (%s)'
-                                                           else 'using (%s)' end
-                          else 'using (%s)' end,
-             format('(select not exists (select 1 from private.fn_orgs_restritas())) or %I is null or %I not in (select e from private.fn_pessoas_escondidas() e)',
-                    t.coluna, t.coluna)));
+    v_regra := format('(select not exists (select 1 from private.fn_orgs_restritas())) or %I is null or %I not in (select e from private.fn_pessoas_escondidas() e)',
+                      t.coluna, t.coluna);
+    perform private.fn_repor_politica(t.tabela, 'pessoa_escondida_' || t.verbo, t.verbo,
+      case when t.verbo = 'insert' then null when t.verbo = 'update' and t.tabela = 'contacts' then 'true' else v_regra end,
+      case when t.verbo = 'insert' or (t.verbo = 'update' and t.tabela = 'contacts') then v_regra end);
   end loop;
 end $$;
 
@@ -115271,5 +115305,6 @@ end
 $pub$;
 
 -- ---- junction: every table is closed, whoever created it — LAST statements of this file ----
+select pg_catalog.set_config('arcanex.adiar_regra_do_contacto', '', false);
 do $$ begin perform public.fn_proteger_modulo_provisionado(); end $$;
 notify pgrst, 'reload schema';
