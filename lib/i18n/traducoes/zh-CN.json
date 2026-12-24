@@ -6356,7 +6356,8 @@
   "Abrir funis": "打开销售漏斗",
   "NÃO ENVIADO ao cliente. A IA escreveu: \"{texto}\"": "未发送给客户。AI 写的是：“{texto}”",
   "uma trava de segurança a barrou": "被一项安全检查拦截",
-  "dava um prazo em nome da equipe": "以团队名义给出了时限",
+  "a IA escreveu outra depois dela": "AI 之后又写了另一条",
+  "o aviso da passagem já tinha saído antes": "转接通知此前已发送",
   "passava do tamanho que o canal aceita": "超过了渠道允许的长度",
   "foi escrita antes de a IA consultar mais dados": "在 AI 查询更多数据之前写成"
 }

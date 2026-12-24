@@ -4,7 +4,7 @@
  * than not told.
  */
 import { detectHumanPromise } from './human-promise';
-import { normal } from './promessas-do-texto';
+import { nadaDiz, normal } from './promessas-do-texto';
 
 const FRASES = /(?<=[.!?…;])\s+|(?<=[。！？；])|\n+/u;
 const ORACOES = /[,:]\s+|[，：]|\s(?:mas|porem|but|however|pero|mais|ama|fakat)\s/u;
@@ -15,10 +15,10 @@ const NAO_FAZ =
   /\b(?:nao|nunca|sem|ninguem|not|never|nobody|no one|cannot|unable|no|sin|nadie|ne|pas|sans|degil|\w+n't|n'\w+|posso|podemos|pode[mr]?|poderi\w+|tentar|can|could|may|might|try|pued\w+|podri\w+|intentar\w*|peu[xt]|pouvons|pourr\w+|essayer\w*|\w+[ae]bil\w+|\w+[ae]m[iu]yor\w*)\b|不|没|无法|可以|能|尽量/u;
 
 const PESSOA = {
-  pt: '(?:alguem|(?:um|uma|o|a|os|as|nosso|nossa)?\\s*(?:membro|pessoa|colegas?|atendentes?|equip[ea]|time|gerente|responsavel|especialista|consultora?|suporte))(?:\\s+(?:d[aeo]|human[ao])\\b[^,]*)?',
-  en: "(?:someone|somebody|(?:an?|the|our|my)?\\s*(?:person|human|colleagues?|team|teammate|manager|agent|specialist|representative|member of (?:our|the) team|team member))(?: (?:from|on|in|of) (?:our|the) [\\w ]+)?",
-  es: '(?:alguien|(?:un|una|el|la|mi|nuestro|nuestra)?\\s*(?:persona|companer[oa]s?|agente|equipo|encargad[oa]|responsable|especialista))(?:\\s+del? [^,]*)?',
-  fr: "(?:quelqu'un|(?:un|une|le|la|l'|mon|ma|notre)?\\s*(?:membre|personne|collegue|conseill(?:er|ere)|agent|equipe|responsable|specialiste))(?:\\s+(?:de|du) [^,]*)?",
+  pt: '(?:alguem|(?:um|uma|o|a|os|as|nosso|nossa)?\\s*(?:membro|pessoa|colegas?|atendentes?|equip[ea]|time|gerente|responsavel|especialista|consultora?|suporte))(?:\\s+human[ao])?(?:\\s+d[aeo]\\s+(?:noss[ao]\\s+)?\\w+){0,2}',
+  en: "(?:someone|somebody|(?:an?|the|our|my)?\\s*(?:person|human|colleagues?|team|teammate|manager|agent|specialist|representative|member of (?:our|the) team|team member))(?: (?:from|on|in|of) (?:our|the) \\w+(?: (?:team|staff|department))?)?",
+  es: '(?:alguien|(?:un|una|el|la|mi|nuestro|nuestra)?\\s*(?:persona|companer[oa]s?|agente|equipo|encargad[oa]|responsable|especialista))(?:\\s+del?\\s+(?:nuestro\\s+)?\\w+){0,2}',
+  fr: "(?:quelqu'un|(?:un|une|le|la|l'|mon|ma|notre)?\\s*(?:membre|personne|collegue|conseill(?:er|ere)|agent|equipe|responsable|specialiste))(?:\\s+(?:de |du )(?:l'|la |notre )?\\w+){0,2}",
   tr: '(?:ekibimiz\\w*|ekip\\w*|(?:bir )?(?:arkadas\\w*|yetkili\\w*|temsilci\\w*|calisma arkadas\\w*)|ekibimizden bir\\w*)',
   zh: '(?:同事|人工(?:客服)?|客服(?:人员)?|工作人员|专员|经理|团队)',
 };
@@ -54,48 +54,23 @@ const PASSA: readonly RegExp[] = [
   new RegExp(`${PESSOA.zh}(?:会|将)(?:接手|继续|[^，]{0,4}(?:回复|答复|联系)您)`),
 ];
 
-/** Or the question goes to a person, and that person answers: "I'll ask someone from the team to check and get back to you". */
-const PERGUNTA_A_QUEM_RESPONDE: readonly RegExp[] = [
-  new RegExp(
-    `\\b(?:vou|vamos)\\s+(?:chamar|pedir a|(?:passar|encaminhar)\\s+(?:(?:o seu pedido|a sua (?:duvida|pergunta|questao|mensagem)|isto|isso)\\s+)?(?:para|pra|a|ao))\\s+${PESSOA.pt}.*?\\b(?:(?:te|lhe) respond\\w+|respond\\w+-(?:te|lhe)|fal\\w+ (?:com voce|consigo))`,
-  ),
-  new RegExp(
-    `\\b(?:i'll|i will|i'm|i am)\\s+(?:going to\\s+)?(?:ask|call|get|asking|calling|getting|(?:pass|forward|passing|forwarding)\\s+(?:this|your (?:request|question|message))\\s+(?:on\\s+)?to)\\s+${PESSOA.en}.*?\\b(?:get back|reply|respond|write|talk) to you`,
-  ),
-  new RegExp(
-    `\\b(?:voy|vamos) a (?:llamar a|pedir(?:le)? a|pasar (?:tu|su) (?:consulta|pregunta|duda|solicitud) a)\\s+${PESSOA.es}.*?\\b(?:te|le) respond\\w+`,
-  ),
-  new RegExp(
-    `\\bje (?:vais (?:donc )?)?(?:demander a|appeler|transmet(?:s|tre) (?:votre|ta) (?:demande|question) a)\\s+${PESSOA.fr}.*?\\b(?:vous|te) repond\\w+`,
-  ),
-  new RegExp(`\\b(?:talebinizi|sorunuzu)\\s+${PESSOA.tr}\\s+(?:iletiyorum|aktariyorum).*?\\bsize (?:donecek|cevap verecek|yanit verecek)\\w*`),
-  new RegExp(`(?:请|让)${PESSOA.zh}.*?(?:回复|答复|联系)您`),
-];
-
 export function afirmaQuePassou(texto: string): boolean {
   return texto
     .split(FRASES)
     .map((f) => normal(f))
     .filter((f) => !/[?？]\W*$/u.test(f) && !CONDICAO.test(f))
-    .some(
-      (f) =>
-        f.split(ORACOES).some((o) => !NAO_FAZ.test(o) && PASSA.some((p) => p.test(o))) ||
-        PERGUNTA_A_QUEM_RESPONDE.some((p) => !NAO_FAZ.test(f.match(p)?.[0] ?? 'nao')),
-    );
+    .some((f) => f.split(ORACOES).some((o) => !NAO_FAZ.test(o) && PASSA.some((p) => p.test(o))));
 }
 
-const CONTADO =
-  /(?:\d+|\b(?:um|uma|dois|duas|tres|cinco|dez|quinze|trinta|meia|an?|one|two|three|five|ten|half an|una?|dos|diez|media|une?|deux|trois|cinq|dix|bir|iki|bes|on)) ?(?:min\w*|h|hs|horas?|hours?|heures?|dias?|days?|jours?|semanas?|weeks?|semaines?|dakika\w*|saat\w*|gun\w*)\b|\b(?:hoje|amanha|today|tonight|tomorrow|hoy|manana|aujourd'hui|demain|bugun|yarin)\b|(?:\d+|[一两三五十半几])个?(?:分钟|小时|天)|今天|明天/u;
+/**
+ * Nothing but that a person comes, and courtesy: no answer in it, so it takes the place of none. A number
+ * is an answer. A mistake here repeats a text; it never loses one.
+ */
+export function soAnuncia(texto: string, nomes?: readonly string[]): boolean {
+  if (/\p{N}/u.test(texto)) return false;
+  const frases = texto.split(FRASES).filter((f) => f.trim() !== '');
+  return frases.length > 0 && frases.every((f) => detectHumanPromise(f, nomes) || nadaDiz(f));
+}
+
 /** WhatsApp refuses a text of more than 4096 characters, and the notice may follow this one. */
-const MAX_CARACTERES = 3500;
-
-/** What is wrong with the text of a handover, besides what the guards of any message look for. */
-export function recusaDaUltimaMensagem(texto: string, nomes?: readonly string[]): string | null {
-  if (texto.length > MAX_CARACTERES) return 'texto_longo';
-  // A time that nobody of the team agreed to: "somebody calls you in ten minutes".
-  const comPrazo = texto
-    .split(FRASES)
-    .map((f) => normal(f))
-    .some((f) => CONTADO.test(f) && detectHumanPromise(f, nomes));
-  return comPrazo ? 'prazo_pela_equipe' : null;
-}
+export const MAX_ULTIMA_MENSAGEM = 3500;

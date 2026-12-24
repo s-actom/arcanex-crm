@@ -11861,7 +11861,8 @@
   "Abrir funis": "Satış hunilerini aç",
   "NÃO ENVIADO ao cliente. A IA escreveu: \"{texto}\"": "Müşteriye GÖNDERİLMEDİ. Yapay zekâ şunu yazdı: \"{texto}\"",
   "uma trava de segurança a barrou": "bir güvenlik denetimi engelledi",
-  "dava um prazo em nome da equipe": "ekip adına bir süre veriyordu",
+  "a IA escreveu outra depois dela": "yapay zekâ ondan sonra başka bir mesaj yazdı",
+  "o aviso da passagem já tinha saído antes": "devir bildirimi daha önce gönderilmişti",
   "passava do tamanho que o canal aceita": "kanalın kabul ettiği uzunluğu aşıyordu",
   "foi escrita antes de a IA consultar mais dados": "yapay zekâ daha fazla veriye bakmadan önce yazılmıştı"
 }

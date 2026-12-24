@@ -185,7 +185,8 @@ const MAX_VALOR_DO_CAMPO = 400;
 const MAX_TEXTO_RECUSADO = 1500;
 /** The refusals that only a turn knows. The rest is in `motivoDoVeto`. */
 const OUTRAS_RECUSAS: Readonly<Record<string, string>> = {
-  prazo_pela_equipe: "dava um prazo em nome da equipe",
+  substituida: "a IA escreveu outra depois dela",
+  aviso_ja_enviado: "o aviso da passagem já tinha saído antes",
   falta_declarar: "foi escrita antes de a IA consultar mais dados",
   texto_longo: "passava do tamanho que o canal aceita",
   teto_de_respostas: "A conversa passou do limite de respostas automáticas",

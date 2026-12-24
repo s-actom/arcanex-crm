@@ -7,12 +7,14 @@
  * and it leaves with the handover through the guards of any message. Nothing is cut and nothing is joined.
  *
  * What takes its place:
- *   - the text of the handover, when the model wrote it after reading the refusal and it leaves;
+ *   - the text of the handover, when the model wrote it after reading the refusal, it leaves, and it says
+ *     more than that a person comes;
  *   - a message that left, unless all it does is ask the customer to wait;
  *   - the next attempt, when the only thing missing was the declaration (`falta_declarar`).
- * A message refused for its content never does: it could not leave, and goes to the person who takes over.
+ * A message refused for its content never does. And whatever loses its place is returned to the caller,
+ * for the person who takes over: nothing dies in silence.
  *
- * There is no flush, timer or send of its own here. What is not read by a handover dies with the turn.
+ * There is no flush, timer or send of its own here.
  */
 import type { ModelMessage } from 'ai';
 
@@ -38,14 +40,14 @@ export interface Rascunho {
 }
 
 export interface Rascunhos {
-  /** The model tries another message. */
-  tentou(passo: number): void;
+  /** The model tries another message. Returns what that leaves without a place. */
+  tentou(passo: number): Rascunho[];
   /** `true` when the refusal `codigo` keeps the message. */
   guardar(codigo: string, rascunho: Rascunho): boolean;
-  /** A message reached the customer. */
-  saiu(corpo: string, passo: number): void;
-  /** What leaves with a handover, in order, once. With `campo`, the text of the call: only what stands beside it. */
-  tirar(campo?: { corpo: string; passo: number }): Rascunho[];
+  /** A message reached the customer. Returns what it took the place of. */
+  saiu(corpo: string, passo: number): Rascunho[];
+  /** Takes them out, in order: all, or the ones asked for. */
+  tirar(quais?: (r: Rascunho) => boolean): Rascunho[];
   ha(): boolean;
   /** Kept only because it did not say what it was. */
   tirarPorDeclarar(): Rascunho | null;
@@ -53,34 +55,34 @@ export interface Rascunhos {
 
 export function criarRascunhos(): Rascunhos {
   let guardados: (Rascunho & { porDeclarar: boolean })[] = [];
+  const tirar = (quais: (r: Rascunho & { porDeclarar: boolean }) => boolean): Rascunho[] => {
+    const saem = guardados.filter(quais);
+    guardados = guardados.filter((r) => !saem.includes(r));
+    return saem;
+  };
   return {
-    tentou: (passo) => {
-      guardados = guardados.filter((r) => !r.porDeclarar || r.passo === passo);
-    },
+    tentou: (passo) => tirar((r) => r.porDeclarar && r.passo !== passo),
     guardar: (codigo, rascunho) => {
       if (!RETEM.has(codigo) || rascunho.corpo.trim() === '') return false;
       // The same message written again: the later one stays.
-      guardados = guardados.filter((r) => !ehDuplicadoOuProximo(rascunho.corpo, r.corpo));
+      tirar((r) => ehDuplicadoOuProximo(rascunho.corpo, r.corpo));
       guardados.push({ ...rascunho, porDeclarar: codigo === FALTA_DECLARAR.code });
       return true;
     },
-    saiu: (corpo, passo) => {
-      if (!soPedeEspera(corpo)) guardados = guardados.filter((r) => r.passo === passo);
-    },
-    tirar: (campo) => {
-      const saem = guardados.filter(
-        (r) => campo === undefined || (r.passo === campo.passo && !ehDuplicadoOuProximo(campo.corpo, r.corpo)),
-      );
-      guardados = guardados.filter((r) => !saem.includes(r));
-      return saem;
-    },
+    saiu: (corpo, passo) => (soPedeEspera(corpo) ? [] : tirar((r) => r.passo !== passo)),
+    tirar: (quais = () => true) => tirar(quais),
     ha: () => guardados.length > 0,
-    tirarPorDeclarar: () => {
-      const r = guardados.find((g) => g.porDeclarar) ?? null;
-      guardados = guardados.filter((g) => g !== r);
-      return r;
-    },
+    tirarPorDeclarar: () => tirar((r) => r.porDeclarar)[0] ?? null,
   };
+}
+
+/**
+ * Each says a number that the other does not: 90 euros in one, 100 in the other. The earlier one may be
+ * what the later one corrected.
+ */
+export function numerosDiferentes(a: string, b: string): boolean {
+  const [de, para] = [a, b].map((t) => new Set(t.match(/\d+/g) ?? [])) as [Set<string>, Set<string>];
+  return [...de].some((n) => !para.has(n)) && [...para].some((n) => !de.has(n));
 }
 
 /** The model called something else after that message, and wrote it without what it then read. */

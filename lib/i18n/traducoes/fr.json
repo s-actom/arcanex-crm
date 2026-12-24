@@ -18028,7 +18028,8 @@
   "Abrir funis": "Ouvrir les entonnoirs",
   "NÃO ENVIADO ao cliente. A IA escreveu: \"{texto}\"": "NON ENVOYÉ au client. L'IA a écrit : « {texto} »",
   "uma trava de segurança a barrou": "un contrôle de sécurité l'a bloqué",
-  "dava um prazo em nome da equipe": "il donnait un délai au nom de l'équipe",
+  "a IA escreveu outra depois dela": "l'IA en a écrit un autre ensuite",
+  "o aviso da passagem já tinha saído antes": "l'avis de transfert avait déjà été envoyé",
   "passava do tamanho que o canal aceita": "il dépassait la taille acceptée par le canal",
   "foi escrita antes de a IA consultar mais dados": "il a été écrit avant que l'IA ne consulte d'autres données"
 }

@@ -37,6 +37,7 @@ import {
   CODIGO_DA_PROMESSA_RETIDA,
   consultouDepois,
   criarRascunhos,
+  numerosDiferentes,
 } from "@/lib/agent-engine/agent/aviso-de-passagem-pendente";
 import { criarParadaAposEnvioFinal } from "@/lib/agent-engine/agent/parada-apos-envio";
 import {
@@ -104,7 +105,7 @@ describe("#5525 item 3 — retenção da promessa de passagem", () => {
     // Nada consome: a mensagem segue guardada e o turno acaba com ela — não existe
     // `flush`, timer nem callback de envio neste módulo (a superfície é fechada).
     const superficie = Object.keys(await import("@/lib/agent-engine/agent/aviso-de-passagem-pendente")).sort();
-    expect(superficie).toEqual(["CODIGO_DA_PROMESSA_RETIDA", "consultouDepois", "criarRascunhos"].sort());
+    expect(superficie).toEqual(["CODIGO_DA_PROMESSA_RETIDA", "consultouDepois", "criarRascunhos", "numerosDiferentes"].sort());
   });
 
   it("two of them leave in order; the same one written again counts once", () => {
@@ -114,40 +115,36 @@ describe("#5525 item 3 — retenção da promessa de passagem", () => {
     expect(corpos(rascunhos.tirar())).toEqual(["A entrega é à terça-feira. Vou chamar o gerente.", RESPOSTA]);
   });
 
-  it("the text of the call takes the place of what came before it, and not of what stands beside it", () => {
+  it("only the ones asked for are taken, and the others stay", () => {
     const rascunhos = criarRascunhos();
     rascunhos.guardar(CODIGO_DA_PROMESSA_RETIDA, rascunho(RESPOSTA, 1));
     rascunhos.guardar(CODIGO_DA_PROMESSA_RETIDA, rascunho(FRASE_DA_ISSUE, 2));
-    expect(corpos(rascunhos.tirar({ corpo: "São 100 euros. Alguém da equipe vai continuar.", passo: 2 }))).toEqual([FRASE_DA_ISSUE]);
-    // If that text does not leave, it takes the place of nothing.
+    expect(corpos(rascunhos.tirar((r) => r.passo === 2))).toEqual([FRASE_DA_ISSUE]);
     expect(corpos(rascunhos.tirar())).toEqual([RESPOSTA]);
-
-    rascunhos.guardar(CODIGO_DA_PROMESSA_RETIDA, rascunho(FRASE_DA_ISSUE, 2));
-    expect(rascunhos.tirar({ corpo: FRASE_DA_ISSUE, passo: 2 }), "the same words, twice").toEqual([]);
   });
 
-  it("a message that left takes the place of the earlier ones, unless it only asks to wait", () => {
-    for (const [saiu, fica] of [
-      ["Corrigindo: são 100 euros. Vou verificar o prazo.", []],
-      ["Um momento, por favor.", [RESPOSTA]],
+  it("a message that left takes the place of the earlier ones and gives them back, unless it only asks to wait", () => {
+    for (const [saiu, sobra] of [
+      ["Corrigindo: são 100 euros. Vou verificar o prazo.", [RESPOSTA]],
+      ["Um momento, por favor.", []],
     ] as const) {
       const rascunhos = criarRascunhos();
       rascunhos.guardar(CODIGO_DA_PROMESSA_RETIDA, rascunho(RESPOSTA, 1));
-      rascunhos.saiu(saiu, 2);
-      expect(corpos(rascunhos.tirar())).toEqual(fica);
+      expect(corpos(rascunhos.saiu(saiu, 2))).toEqual(sobra);
+      expect(rascunhos.ha()).toBe(sobra.length === 0);
     }
     const mesmoPasso = criarRascunhos();
     mesmoPasso.guardar(CODIGO_DA_PROMESSA_RETIDA, rascunho(RESPOSTA, 1));
-    mesmoPasso.saiu("A entrega é à terça-feira.", 1);
+    expect(mesmoPasso.saiu("A entrega é à terça-feira.", 1)).toEqual([]);
     expect(corpos(mesmoPasso.tirar()), "written together: neither corrects the other").toEqual([RESPOSTA]);
   });
 
-  it("kept only for its declaration, it gives way to the next attempt", () => {
+  it("kept only for its declaration, it gives way to the next attempt, and is given back", () => {
     const rascunhos = criarRascunhos();
     rascunhos.guardar("falta_declarar", rascunho(RESPOSTA, 1));
-    rascunhos.tentou(1);
+    expect(rascunhos.tentou(1)).toEqual([]);
     expect(rascunhos.ha()).toBe(true);
-    rascunhos.tentou(2);
+    expect(corpos(rascunhos.tentou(2))).toEqual([RESPOSTA]);
     expect(rascunhos.ha()).toBe(false);
 
     rascunhos.guardar("falta_declarar", rascunho(RESPOSTA, 3));
@@ -155,6 +152,17 @@ describe("#5525 item 3 — retenção da promessa de passagem", () => {
     expect(rascunhos.tirarPorDeclarar()?.corpo).toBe(RESPOSTA);
     expect(rascunhos.tirarPorDeclarar()).toBeNull();
     expect(corpos(rascunhos.tirar())).toEqual([FRASE_DA_ISSUE]);
+  });
+
+  it.each([
+    ["Custa 90 euros.", "Corrigindo: são 100 euros.", true],
+    ["Custa R$ 1.250.", "Custa R$ 1.350.", true],
+    ["Custa 100 euros.", "Custa 100 euros e o seu desconto de 50% está garantido.", false],
+    ["Custa 100 euros.", "Custa 100,00 euros.", false],
+    ["Custa 100 euros.", "Vou chamar alguém da equipe.", false],
+    ["Aceitamos cartão.", "São 100 euros.", false],
+  ])("a number in each that the other does not say: %s / %s", (a, b, esperado) => {
+    expect([numerosDiferentes(a, b), numerosDiferentes(b, a)]).toEqual([esperado, esperado]);
   });
 
   it("whether something was looked up after it is read from the calls", () => {
@@ -200,7 +208,11 @@ describe("#5525 item 3 — a fiação no turno", () => {
     const arvore = fonte(INBOUND);
     const texto = readFileSync(join(RAIZ, INBOUND), "utf8");
     // Consumo ÚNICO: um segundo ponto de leitura seria um segundo caminho de envio para o mesmo texto.
-    expect(posicoes(arvore, "rascunhos.tirar")).toHaveLength(1);
+    const daDespedida = texto.slice(texto.indexOf("  const despedir = async ("));
+    const corpoDaDespedida = daDespedida.slice(0, daDespedida.indexOf("\n  };\n"));
+    expect(corpoDaDespedida.match(/rascunhos\.tirar\(/g)?.length).toBeGreaterThan(0);
+    expect(posicoes(arvore, "rascunhos.tirar")).toHaveLength(corpoDaDespedida.match(/rascunhos\.tirar\(/g)!.length);
+    expect(posicoes(arvore, "rascunho.enviar")).toHaveLength(1);
 
     const inicioDaTool = texto.indexOf("AGENT_TOOL_DEFS.request_human_handoff,");
     const handoff = texto.indexOf("applyRequestHumanHandoff(", inicioDaTool);

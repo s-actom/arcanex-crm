@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { afirmaQuePassou } from "@/lib/agent-engine/guardrails/ultima-mensagem";
+import { afirmaQuePassou, soAnuncia } from "@/lib/agent-engine/guardrails/ultima-mensagem";
 import { soPedeEspera } from "@/lib/agent-engine/guardrails/promessas-do-texto";
 
 describe("said as a fact: no other notice", () => {
@@ -26,19 +26,13 @@ describe("said as a fact: no other notice", () => {
     "年费是100欧元。我帮您转接人工客服。",
     "同事会接手这个对话。",
     "Nossa equipe vai te responder em breve.",
+    "Alguém da nossa equipe de suporte vai continuar a conversa com você.",
+    "Someone from our support team will get back to you.",
     "Someone from our team will get back to you shortly.",
     "Alguien del equipo te responderá en breve.",
     "Quelqu'un de l'équipe va vous répondre bientôt.",
     "Ekibimizden biri size dönecek.",
     "我们的同事会尽快回复您。",
-    // Written by real models: the question goes to a person, who answers it.
-    "Por aqui não consigo consultar os pedidos, então vou chamar alguém da equipe para verificar o pedido 4821 e te responder.",
-    "Vou passar o seu pedido a alguém da equipa, que lhe responde.",
-    "I can't look up orders from here, so I'm going to ask someone from the team to check order 4821 and get back to you.",
-    "I'm passing this to a member of our team now, and they will look into it and reply to you.",
-    "Voy a pasar tu consulta a alguien del equipo para que lo revise y te responda.",
-    "Je n'ai pas accès au stock, je vais donc demander à une personne de l'équipe de vérifier et de vous répondre.",
-    "Talebinizi ekibimize iletiyorum, size dönecekler.",
   ])("%s", (t) => expect(afirmaQuePassou(t)).toBe(true));
 });
 
@@ -78,6 +72,20 @@ describe("anything else, and the notice follows", () => {
     "我可以帮您转接人工客服。",
     "Vou pedir a alguém da equipe para te responder assim que você mandar a foto.",
     "Vou chamar alguém da equipe para te responder, se quiser.",
+    // Written by real models: somebody is asked. Who answers, and that the conversation goes to them, is not
+    // said, or is the AI itself. The notice repeats it, which is better than silence.
+    "Por aqui não consigo consultar os pedidos, então vou chamar alguém da equipe para verificar o pedido 4821 e te responder.",
+    "Vou passar o seu pedido a alguém da equipa, que lhe responde.",
+    "I can't look up orders from here, so I'm going to ask someone from the team to check order 4821 and get back to you.",
+    "Voy a pasar tu consulta a alguien del equipo para que lo revise y te responda.",
+    "Je n'ai pas accès au stock, je vais donc demander à une personne de l'équipe de vérifier et de vous répondre.",
+    "Talebinizi ekibimize iletiyorum, size dönecekler.",
+    "Vou pedir a um colega o preço e te respondo já.",
+    "I'll ask a colleague for the price and get back to you.",
+    "Voy a pedir a un compañero el precio y te respondo.",
+    "Je vais demander à un collègue le prix et je vous réponds.",
+    "Je vais demander à quelqu'un de l'équipe le prix et je vous réponds.",
+    "I'll ask a colleague from our team for the price and will get back to you.",
     // Not about a person at all, not said who answers, or in words that no list knows.
     "O plano custa 99,90 euros.",
     "Vou chamar alguém da equipe para ver a fatura.",
@@ -107,4 +115,25 @@ describe("a message that only asks to wait does not take the place of an answer"
     "Obrigado!",
     "",
   ])("not: %s", (t) => expect(soPedeEspera(t)).toBe(false));
+});
+
+describe("the text of a handover that only says that a person comes takes the place of no answer", () => {
+  it.each([
+    "Vou te passar para alguém da equipe.",
+    "Vou chamar alguém da equipe para ver a fatura.",
+    "Certo! Vou chamar alguém da equipe. Obrigado!",
+    "Um momento, por favor. Alguém da equipe vai continuar a conversa com você.",
+    "Someone from our team will take it from here.",
+    "Alguien del equipo te responderá en breve.",
+    "Quelqu'un de l'équipe va vous répondre bientôt.",
+    "Sizi bir arkadaşıma aktarıyorum.",
+    "我帮您转接人工客服。",
+  ])("%s", (t) => expect(soAnuncia(t)).toBe(true));
+  it.each([
+    "O plano anual custa 100 euros. Alguém da equipe vai continuar a conversa com você.",
+    "Sim, aceitamos cartão. Vou chamar alguém da equipe.",
+    "Corrigindo: são 100 euros e vou passar a conversa para alguém da equipe.",
+    "We do ship abroad. Someone from our team will take it from here.",
+    "",
+  ])("not: %s", (t) => expect(soAnuncia(t)).toBe(false));
 });

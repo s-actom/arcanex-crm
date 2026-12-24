@@ -18188,7 +18188,8 @@
   "Abrir funis": "Open pipelines",
   "NÃO ENVIADO ao cliente. A IA escreveu: \"{texto}\"": "NOT SENT to the customer. The AI wrote: \"{texto}\"",
   "uma trava de segurança a barrou": "a safety check blocked it",
-  "dava um prazo em nome da equipe": "it gave a deadline on behalf of the team",
+  "a IA escreveu outra depois dela": "the AI wrote another one after it",
+  "o aviso da passagem já tinha saído antes": "the handover notice had already been sent",
   "passava do tamanho que o canal aceita": "it was longer than the channel accepts",
   "foi escrita antes de a IA consultar mais dados": "it was written before the AI looked up more data"
 }

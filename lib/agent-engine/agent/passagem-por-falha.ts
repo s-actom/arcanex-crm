@@ -34,7 +34,7 @@ import {
   TITULO_DO_AVISO_DE_FALHA_PERMANENTE,
 } from './falha-permanente-de-envio';
 import { fatosDaOrganizacao } from './fatos-da-organizacao';
-import { decidirFecho, lerFatos, type AlvoDoFecho } from './fecho-do-turno';
+import { decidirFecho, lerFatos, PESSOA_DEVIDA, type AlvoDoFecho } from './fecho-do-turno';
 import { registrarRetornoNaoEnviado } from './human-cases';
 import { performHumanHandoff } from './human-handoff';
 import { TITULO_DO_AVISO_DO_TETO_DE_RESPOSTAS } from './teto-de-respostas';
@@ -531,7 +531,7 @@ export async function fecharTurno(pool: pg.Pool, jobId: string, log: Logger): Pr
         ? `update job_queue set payload = payload || jsonb_build_object('${PENDENTE}', now())
             where id = $1 and payload->>'${PENDENTE}' = $2`
         : `update job_queue
-              set payload = (payload - '${PENDENTE}' - 'fecho_desde' - '${RECUSA_TARDIA}')
+              set payload = (payload - '${PENDENTE}' - 'fecho_desde' - '${RECUSA_TARDIA}' - '${PESSOA_DEVIDA}')
                 || case when status = 'dead' and not payload ? '${FEITO}'
                         then jsonb_build_object('${FEITO}', now()) else '{}'::jsonb end
             where id = $1 and payload->>'${PENDENTE}' = $2`,
