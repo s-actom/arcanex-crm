@@ -6624,12 +6624,8 @@ async function executarTurnoDoAgente(
             // #5525 — a promessa de PASSAGEM barrada porque a tool não foi chamada
             // não é descartada: ela vira o aviso que sai JUNTO da passagem, quando
             // (e se) o modelo chamar `request_human_handoff` neste turno. Ver
-            // `avisoDePassagemPendente`. A question is not kept: after the handover the
-            // AI is no longer there to read the answer.
-            const pergunta =
-              aindaFalta === 'pergunto_ao_cliente' ||
-              (aindaFalta !== 'uma_pessoa' && /[?？][^\p{L}\p{N}]*$/u.test(body));
-            if (!pergunta && reterPromessaDePassagem(avisoDePassagemPendente, chain.code, body)) {
+            // `avisoDePassagemPendente`.
+            if (reterPromessaDePassagem(avisoDePassagemPendente, chain.code, body, aindaFalta)) {
               runLog.info('promessa de passagem retida — sai junto da tool, se ela vier', {
                 job_id: job?.id ?? null,
               });

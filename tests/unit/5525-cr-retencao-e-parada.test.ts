@@ -124,6 +124,19 @@ describe("#5525 item 3 — retenção da promessa de passagem", () => {
     expect(pendente.corpo).toBe(FRASE_DA_ISSUE);
   });
 
+  it("a question to the customer is not kept, and what was kept before it stays", () => {
+    const pergunta = "Quer que eu passe para o gerente, que te liga ainda hoje? 😊";
+    const pendente = criarAvisoDePassagemPendente();
+    reterPromessaDePassagem(pendente, CODIGO_DA_PROMESSA_RETIDA, FRASE_DA_ISSUE);
+    for (const declarado of ["pergunto_ao_cliente", "nao", undefined] as const) {
+      expect(reterPromessaDePassagem(pendente, CODIGO_DA_PROMESSA_RETIDA, pergunta, declarado)).toBe(false);
+    }
+    expect(reterPromessaDePassagem(pendente, CODIGO_DA_PROMESSA_RETIDA, "Vou chamar o gerente.", "pergunto_ao_cliente")).toBe(false);
+    expect(pendente.corpo).toBe(FRASE_DA_ISSUE);
+    // The model said that a person comes: the question mark is only a courtesy.
+    expect(reterPromessaDePassagem(pendente, CODIGO_DA_PROMESSA_RETIDA, "Vou chamar o gerente, ok?", "uma_pessoa")).toBe(true);
+  });
+
   it("veto de OUTRA família não retém nem apaga o que já estava retido", async () => {
     const pendente = criarAvisoDePassagemPendente();
     expect(reterPromessaDePassagem(pendente, "followup_promise_without_followup", "x")).toBe(false);
@@ -198,7 +211,7 @@ describe("#5525 item 3 — a fiação no turno", () => {
     const arvore = fonte(INBOUND);
     expect(posicoes(arvore, "reterPromessaDePassagem")).toHaveLength(1);
     const texto = readFileSync(join(RAIZ, INBOUND), "utf8");
-    expect(texto).toContain("if (reterPromessaDePassagem(avisoDePassagemPendente, chain.code, body))");
+    expect(texto).toContain("if (reterPromessaDePassagem(avisoDePassagemPendente, chain.code, body, aindaFalta))");
   });
 });
 

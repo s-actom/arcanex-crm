@@ -32,6 +32,8 @@
  * faria a promessa sair sozinha outra vez.
  */
 
+import type { AindaFaltaResponder } from './turno-mudo';
+
 /** O `code` do veto do `casePromiseGate` que produz a retenção (#5525). */
 export const CODIGO_DA_PROMESSA_RETIDA = 'handoff_promise_without_handoff';
 
@@ -49,14 +51,21 @@ export function criarAvisoDePassagemPendente(): AvisoDePassagemPendente {
  * turno. Veto de outra família (`followup_promise_without_followup`, `spinning`…)
  * devolve `false` e NÃO apaga o que já estava retido: um veto posterior qualquer
  * não pode custar a fala que o modelo já tinha escrito.
+ *
+ * A question to the customer is not kept: after the handover the AI is no longer there to read
+ * the answer. It is one when the model says so (`declarado`) or, unless it said that a person
+ * comes, when the text ends in a question mark.
  */
 export function reterPromessaDePassagem(
   pendente: AvisoDePassagemPendente,
   codigo: string | undefined,
   corpo: string,
+  declarado?: AindaFaltaResponder,
 ): boolean {
   if (codigo !== CODIGO_DA_PROMESSA_RETIDA) return false;
   if (corpo.trim() === '') return false;
+  if (declarado === 'pergunto_ao_cliente') return false;
+  if (declarado !== 'uma_pessoa' && /[?？][^\p{L}\p{N}]*$/u.test(corpo)) return false;
   pendente.corpo = corpo;
   return true;
 }
