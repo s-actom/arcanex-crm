@@ -29,7 +29,7 @@ import {
   lerMidiaDaCampanha,
   prepararMidiaDaCampanha,
 } from "./midia";
-import { prepararCampanha } from "./preparacao";
+import { prepararCampanha, idiomaEFusoDaEmpresa } from "./preparacao";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { camposDoDestinatario } from "./consulta-de-audiencia";
 import { codigoDaPlataforma, fraseDaFalha } from "@/lib/channels/erro-da-plataforma";
@@ -718,6 +718,7 @@ export async function testarAcao(
       c.message_body ?? "",
       { nome: nomeDoContato(linha), ...campos },
       { agora, fuso },
+      await idiomaEFusoDaEmpresa(admin, c.organization_id),
     );
     if (render.faltando.length > 0) {
       return {

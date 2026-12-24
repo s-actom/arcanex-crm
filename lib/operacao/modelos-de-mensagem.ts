@@ -32,6 +32,7 @@
  */
 import { ApiError } from "@/lib/api/types";
 import { hidratarCamposDoFunil } from "@/lib/automation/campos-do-render";
+import { anexarOpcoesDoRender } from "@/lib/automation/opcoes-do-render";
 import { MARCACAO, marcacaoDoCrm, renderTemplate } from "@/lib/automation/template";
 import type { DepsDaOperacao } from "@/lib/operacao/entradas-automaticas";
 
@@ -280,6 +281,15 @@ async function montarContexto(
   input: { contactId?: string; leadId?: string },
 ): Promise<Record<string, unknown>> {
   const contexto: Record<string, unknown> = {};
+
+  // `{{field|data}}` follows the company's language and time zone, as in the automation engine.
+  const { data: organizacao } = await deps.supabase
+    .from("organizations")
+    .select("locale, timezone")
+    .eq("id", deps.organizationId)
+    .maybeSingle();
+  const org = organizacao as { locale?: string | null; timezone?: string | null } | null;
+  anexarOpcoesDoRender(contexto, { idioma: org?.locale, fuso: org?.timezone });
 
   let contactId = input.contactId ?? null;
 
