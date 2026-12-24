@@ -68,8 +68,6 @@ function clientDoAgente() {
   return {
     ...base,
     rpc: async (nome: string, args: Record<string, unknown>) => {
-      // SETOF too: the route asks it before it shows a row, and PostgREST delivers a list.
-      if (nome === "fn_contact_scope") return { data: (await doAgente.query("select * from public.fn_contact_scope()")).rows, error: null };
       if (nome !== "fn_conversation_assign") return base.rpc(nome as never, args as never);
       try {
         const r = await doAgente.query(

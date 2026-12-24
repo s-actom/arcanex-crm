@@ -1,5 +1,43 @@
 -- 9849 - "Hide other sellers' contacts" reaches the person record
--- manifest: **"Hide other sellers' contacts" now also hides the person record of a hidden contact.** A restricted seller no longer reads, changes or links the person (name, e-mail, job title) behind a contact they cannot see, cannot take over its unassigned conversation by identifier, and no longer resolves its handoff notice. With the option off, and for managers, owners and the server, nothing changes.
+-- manifest: **"Hide other sellers' contacts" now also hides the person record of a hidden contact.** A restricted seller no longer reads, changes or links the person (name, e-mail, job title) behind a contact they cannot see, cannot take over its unassigned conversation by identifier, and no longer resolves its handoff notice. They read only the imports they ran, and a merged duplicate stays as hidden as the record it was merged into. With the option off, and for managers, owners and the server, nothing changes.
+
+create or replace function private.fn_contactos_escondidos()
+returns setof uuid language sql stable security definer set search_path = '' as $$
+  with recursive ambito as materialized (
+    select s.organization_id from public.fn_contact_scope() s
+     where not s.org_wide_read and not (select public.fn_is_platform_admin())
+  ), com_algum_dono as materialized (
+    select d.organization_id, d.contact_id from private.fn_contactos_com_dono(false) d
+  ), diretos as materialized (
+    select k.id from public.contacts k
+     where k.organization_id in (select a.organization_id from ambito a)
+       and k.created_by_user_id is distinct from (select auth.uid())
+       and (k.organization_id, k.id) not in (select d.organization_id, d.contact_id from private.fn_contactos_com_dono(true) d)
+       and (k.created_by_user_id is not null
+            or (k.organization_id, k.id) in (select d.organization_id, d.contact_id from com_algum_dono d))
+  ), acima (id, principal) as (
+    -- A merged record left without creator and without owner follows the one it was merged into, up the chain.
+    select k.id, k.is_merged_into from public.contacts k
+     where k.organization_id in (select a.organization_id from ambito a)
+       and k.is_merged_into is not null and k.created_by_user_id is null
+       and (k.organization_id, k.id) not in (select d.organization_id, d.contact_id from com_algum_dono d)
+    union
+    select a.id, k.is_merged_into from acima a join public.contacts k on k.id = a.principal where k.is_merged_into is not null
+  )
+  select id from diretos
+  union
+  select a.id from acima a where a.principal in (select d.id from diretos d)
+$$;
+
+-- An import carries the client's data in its rows (the refused ones have no contact to hide them by) and in its file
+-- name: a restricted seller reads only the batches they created.
+drop policy if exists lote_alheio_select on public.import_batches;
+create policy lote_alheio_select on public.import_batches as restrictive for select to authenticated
+  using (organization_id not in (select o from private.fn_orgs_restritas() o) or created_by = (select auth.uid()));
+drop policy if exists lote_alheio_select on public.import_rows;
+create policy lote_alheio_select on public.import_rows as restrictive for select to authenticated
+  using (organization_id not in (select o from private.fn_orgs_restritas() o)
+         or batch_id in (select b.id from public.import_batches b where b.created_by = (select auth.uid())));
 
 -- 9849 — a person record copies the name and e-mail of a contact, and it is `contacts.person_id` that points at it, so
 -- the derived rule does not reach it. Hidden: linked to a hidden contact and to no contact the caller sees.
