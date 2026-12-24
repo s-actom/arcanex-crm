@@ -827,7 +827,8 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                 const capacity = a.availability?.capacity ?? 5;
                 // A29: quem vende com ciclo de meses ou anos não tem limite de conversas abertas.
                 const semLimite = a.availability?.capacity_unlimited === true;
-                const load = a.availability?.current_load ?? 0;
+                // null: a restricted seller cannot know a colleague's load.
+                const load = a.availability?.current_load === null ? null : (a.availability?.current_load ?? 0);
                 const windows = a.availability?.schedule?.windows ?? [];
                 return (
                   <TableRow
@@ -855,8 +856,8 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                       </div>
                     </TableCell>
                     <TableCell data-rotulo={t("Carga")} className={`max-md:p-0 ${ROTULO_NO_CELULAR}`}>
-                      <span className={!semLimite && load >= capacity ? "font-medium text-destructive" : ""}>
-                        {load}
+                      <span className={!semLimite && load !== null && load >= capacity ? "font-medium text-destructive" : ""}>
+                        {load ?? "–"}
                       </span>
                     </TableCell>
                     <TableCell

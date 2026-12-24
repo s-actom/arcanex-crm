@@ -119,6 +119,22 @@ function consultaFake() {
   return q;
 }
 
+/** The option hides this contact from the signed-in seller. */
+let ESCONDIDO = false;
+
+/** The seller's session: restricted, reading every contact except a hidden one. */
+function sessaoFake() {
+  const q = {
+    select: () => q,
+    eq: () => q,
+    in: async (_coluna: string, ids: string[]) => ({ data: ESCONDIDO ? [] : ids.map((id) => ({ id })), error: null }),
+  };
+  return {
+    rpc: async () => ({ data: [{ organization_id: ORG_ID, org_wide_read: false }], error: null }),
+    from: () => q,
+  };
+}
+
 function adminFake() {
   return {
     from: () => consultaFake(),
@@ -196,11 +212,15 @@ beforeEach(() => {
   FILTROS_DO_UPDATE.length = 0;
   durante_o_upload = null;
   CONTATO = { id: CONTATO_ID, organization_id: ORG_ID, avatar_source: "whatsapp" };
+  ESCONDIDO = false;
 
   vi.mocked(createAdminClient).mockReturnValue(adminFake());
   vi.mocked(requireSupportWrite).mockResolvedValue(null);
   vi.mocked(resolveAuthDual).mockResolvedValue({
     ok: true,
+    via: "session",
+    supabase: sessaoFake(),
+    papelDaSessao: "agent",
     organizationId: ORG_ID,
     actor: { type: "user", id: "11111111-1111-4111-8111-111111111111" },
     apiTokenId: null,
@@ -244,6 +264,26 @@ describe("POST — alvo", () => {
     expect(res.status).toBe(404);
     expect(UPLOADS).toHaveLength(0);
     expect(UPDATES).toHaveLength(0);
+  });
+
+  it("contacto escondido: 404 e nada é gravado", async () => {
+    ESCONDIDO = true;
+
+    const res = await POST(reqDeUpload(BYTES_PNG), PARAMS);
+
+    expect(res.status).toBe(404);
+    expect(UPLOADS).toHaveLength(0);
+    expect(UPDATES).toHaveLength(0);
+  });
+
+  it("contacto escondido: DELETE é 404 e não apaga nada", async () => {
+    ESCONDIDO = true;
+
+    const res = await DELETE(reqDelete(), PARAMS);
+
+    expect(res.status).toBe(404);
+    expect(UPDATES).toHaveLength(0);
+    expect(REMOCOES).toHaveLength(0);
   });
 
   it("contato anonimizado é 409 — a anonimização é irreversível", async () => {

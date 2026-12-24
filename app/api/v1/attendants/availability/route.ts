@@ -154,6 +154,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   // do agente ("quem pode assumir agora?") lê exatamente a mesma coisa. Enquanto
   // a regra morou aqui dentro, o agente escalava para uma fila cega.
   const restrito = await isRestricted(callerOf(authz));
+  const eu = authz.actor.type === "user" ? authz.actor.id : null;
   let roster;
   let setores: Map<string, string[]>;
   try {
@@ -195,7 +196,8 @@ export async function GET(req: NextRequest): Promise<Response> {
     online_any_time: m.onlineAQualquerHora,
     schedule: m.agenda,
     updated_at: m.atualizadoEm,
-    current_load: m.cargaAtual,
+    // A restricted seller cannot count a colleague's conversations: unknown, not zero.
+    current_load: restrito && m.userId !== eu ? null : m.cargaAtual,
     sector_ids: setores.get(m.userId) ?? [],
     sector_id: (setores.get(m.userId) ?? [])[0] ?? null,
     // Presença: "tem sinal recente" — nunca "está de plantão". Os dois campos
