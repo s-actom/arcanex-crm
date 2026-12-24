@@ -27,6 +27,13 @@ describe("ipDeBancoProibido", () => {
     "0000:0000:0000:0000:0000:0000:0000:0001", // loopback expandido
     "0:0:0:0:0:0:0:0", // :: expandido
     "64:ff9b::192.168.1.1", // NAT64 apontando para LAN
+    "64:ff9b:1::7f00:1", // local-use NAT64 (RFC 8215)
+    "2002:7f00:1::", // 6to4 wrapping 127.0.0.1
+    "2002:a9fe:a9fe::1", // 6to4 wrapping 169.254.169.254
+    "2001:0:4136:e378:8000:63bf:80ff:fffe", // Teredo
+    "2001::1",
+    "::ffff:0:127.0.0.1", // IPv4-translated (SIIT)
+    "::ffff:169.254.169.254",
   ])("bloqueia %s", (ip) => {
     expect(ipDeBancoProibido(ip)).toBe(true);
   });
@@ -38,6 +45,8 @@ describe("ipDeBancoProibido", () => {
     "172.16.5.5",
     "192.168.0.10",
     "2606:4700:4700::1111",
+    "2001:4860:4860::8888", // 2001::/16 outside Teredo and documentation
+    "2003::1", // next to the 6to4 block
     "::ffff:8.8.8.8", // IPv4-mapeado público não é bloqueado por tabela
   ])("permite %s", (ip) => {
     expect(ipDeBancoProibido(ip)).toBe(false);
