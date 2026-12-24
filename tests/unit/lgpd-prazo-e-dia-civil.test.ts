@@ -858,6 +858,7 @@ const REPASSA_O_VALOR: readonly string[] = [
   "app/api/v1/webhooks/nuvemshop/customer-redact/route.ts",
   "app/api/v1/webhooks/nuvemshop/store-redact/route.ts",
   "app/api/v1/webhooks/nuvemshop/customer-data-request/route.ts",
+  "app/api/v1/webhooks/nuvemshop/ponteiro-lgpd.ts",
   "hooks/useLgpdRequests.ts",
   "hooks/useAdminLGPDRequests.ts",
   "app/api/v1/admin/lgpd/requests/[id]/route.ts",

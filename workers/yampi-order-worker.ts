@@ -278,6 +278,40 @@ async function gatilhoJaSaiu(
 }
 
 /**
+ * Whether the order was cancelled only after this "paid" notice arrived, so the
+ * notice is a late replay. A payment received after the cancellation is real and
+ * still confirmed, as is one with no cancellation notice left to compare with.
+ */
+async function canceladoDepois(
+  admin: SupabaseClient,
+  organizationId: string,
+  orderId: string,
+  recebidoEm: string | null,
+): Promise<boolean> {
+  if (!recebidoEm) return false;
+  const { data, error } = await admin
+    .from("webhook_events_log")
+    .select("received_at, payload_parsed")
+    .eq("organization_id", organizationId)
+    .eq("provider", YAMPI_PROVIDER)
+    .like("external_id", `order.status.updated:${orderId}%`);
+  if (error) throw new Error(`yampi_cancelamento_conferencia: ${error.message}`);
+  const cancelamentos = ((data ?? []) as Array<{ received_at: string; payload_parsed: unknown }>).filter(
+    (linha) => {
+      const corpo = asObject(linha.payload_parsed);
+      const pedido = corpo
+        ? parseYampiOrder(projectYampiWebhookForEventLog(corpo), "yampi.order_status_updated")
+        : null;
+      return pedido?.externalId === orderId && pedido.status === "cancelled";
+    },
+  );
+  return (
+    cancelamentos.length > 0 &&
+    cancelamentos.every((c) => Date.parse(c.received_at) > Date.parse(recebidoEm))
+  );
+}
+
+/**
  * O corpo do aviso, lido do arquivo do webhook da MESMA organização. `null` quando
  * a linha não existe ou a retenção já esvaziou o corpo: aí não há o que gravar.
  */
@@ -532,7 +566,7 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
     if (await gatilhoJaSaiu(admin, row.organization_id, eventType, order.externalId)) return;
     await emitCrmTrigger(admin, row.organization_id, eventType, finalContactId, commonPayload);
   };
-  // A cancelled or refunded order raises neither "created" nor "paid" late.
+  // A cancelled or refunded order raises no late "created".
   const encerrado = finalStatus === "cancelled" || finalStatus === "refunded";
 
   if (row.event_type === "yampi.order_created") {
@@ -545,7 +579,15 @@ export async function processYampiEvent(row: EventRow): Promise<HandlerResult> {
     }
     if (finalStatus === "paid") await umaVez("order.paid");
   } else if (row.event_type === "yampi.order_paid") {
-    if (!encerrado) await umaVez("order.paid");
+    if (
+      finalStatus !== "refunded" &&
+      !(
+        finalStatus === "cancelled" &&
+        (await canceladoDepois(admin, row.organization_id, order.externalId, recebidoEm))
+      )
+    ) {
+      await umaVez("order.paid");
+    }
   } else if (row.event_type === "yampi.order_status_updated") {
     if (
       (previous?.status === "pending" || previous?.status === "paid") &&

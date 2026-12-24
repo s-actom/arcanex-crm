@@ -45,6 +45,7 @@ import {
   MAX_STORE_BODY_BYTES,
   mayAuditRefusal,
   storeLimit,
+  strangerBlocked,
   tooManyRequests,
   strangerLimit,
 } from "@/lib/webhooks/store-receiver";
@@ -179,6 +180,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     ? await autenticar(req, admin, evento, lojaDoCabecalho)
     : null;
   if (autenticado instanceof Response) return autenticado;
+  if (!lojaDoCabecalho && (await strangerBlocked(req.headers))) return tooManyRequests();
 
   const read = await lerCorpoComTeto(req, MAX_STORE_BODY_BYTES, { requestId: randomUUID() });
   if (!read.ok) return read.response as NextResponse;
