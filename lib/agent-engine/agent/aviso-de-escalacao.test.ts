@@ -169,3 +169,21 @@ describe("aviso de escalação: o gancho `aoPassarPelaCadeia`", () => {
     expect(vistas).toHaveLength(1);
   });
 });
+
+describe("the text of the model and the company's phrase", () => {
+  const travas = {} as never;
+
+  it.each([
+    ["follows it in the message, and the guards do not read it", true, "São 100 euros.\n\nUma pessoa vai te atender."],
+    ["stays out when the text already says that a person comes", false, "São 100 euros."],
+  ])("the phrase %s", async (_caso, comFrase, esperado) => {
+    const send = vi.fn(async (_envio: { body: string }) => ({ kind: "sent" }));
+    runBeforeSend.mockImplementation(async (args) => {
+      await (args.send as (corpo: string) => Promise<unknown>)(String(args.body));
+      return { status: "sent", outcome: { kind: "sent" }, trace: [] } as never;
+    });
+    await avisarLeadDaEscalacao(pool, ids, opts({ channel: { send } as never, corpo: { texto: "São 100 euros.", travas, comFrase } }));
+    expect(ultimoEnvio().body).toBe("São 100 euros.");
+    expect(send.mock.calls.map(([e]) => e.body)).toEqual([esperado]);
+  });
+});
