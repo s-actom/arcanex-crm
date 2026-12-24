@@ -32,7 +32,7 @@ beforeAll(() => {
     ${contacto(id(13), DA_IMPORTACAO, `'${GOV_AGENT_B}'`)}
     insert into public.crm_leads (organization_id, pipeline_id, stage_id, title, owner_user_id, contact_id)
       values ('${GOV_ORG}', '${GOV_PIPELINE}', '${GOV_STAGE}', 'b', '${GOV_AGENT_B}', '${DELE}');
-    insert into public.import_batches (id, organization_id, filename) values ('${LOTE}', '${GOV_ORG}', 'f.csv');
+    insert into public.import_batches (id, organization_id, filename, created_by) values ('${LOTE}', '${GOV_ORG}', 'f.csv', '${GOV_AGENT_B}');
     insert into public.import_rows (organization_id, batch_id, row_number, person_id) values ('${GOV_ORG}', '${LOTE}', 1, '${ESCONDIDA}');
   `);
 });
@@ -100,6 +100,9 @@ describe("opção ligada", () => {
       expect(writeCountAs(GOV_AGENT_A, `update public.contacts set person_id = '${ESCONDIDA}' where id = '${MEU}'`)).toBe(0);
       expect(writeCountAs(GOV_AGENT_A, `insert into public.company_people (organization_id, company_id, person_id)
         values ('${GOV_ORG}', '${OUTRA}', '${ESCONDIDA}')`)).toBe(0);
+      expect(writeCountAs(GOV_AGENT_A, `insert into public.contacts (organization_id, name, person_id, created_by_user_id)
+        values ('${GOV_ORG}', 'desvio', '${ESCONDIDA}', '${GOV_AGENT_A}')`)).toBe(0);
+      expect(writeCountAs(GOV_AGENT_A, `update public.company_people set person_id = '${ESCONDIDA}' where person_id = '${SEM_CONTACTO}'`)).toBe(0);
     } finally {
       sql(`alter table public.contacts enable trigger trg_contacts_person_same_org;
            alter table public.company_people enable trigger trg_company_people_same_org;`);
@@ -131,5 +134,54 @@ describe("opção ligada", () => {
     expect(sql(`begin; set local role service_role;
       with w as (insert into public.contacts (organization_id, name, person_id) values ('${GOV_ORG}', 's', '${ESCONDIDA}') returning 1)
       select 'n=' || count(*) from w; rollback;`)).toContain("n=1");
+  });
+});
+
+/** Refused rows point at nobody, so only the batch says whose they are. */
+describe("linhas recusadas de uma importação", () => {
+  const [DO_B, DO_A] = [id(30), id(31)];
+  const ESTADOS = ["conflict", "failed", "conflict"];
+  const linhas = (lote: string) => ve("import_rows", "batch_id", lote);
+  beforeAll(() => {
+    sql(`set session_replication_role = replica;
+      insert into public.import_batches (id, organization_id, filename, created_by) values
+        ('${DO_B}', '${GOV_ORG}', 'cliente.csv', '${GOV_AGENT_B}'), ('${DO_A}', '${GOV_ORG}', 'meu.csv', '${GOV_AGENT_A}');
+      ${[DO_B, DO_A].flatMap((lote) => ESTADOS.map((estado, n) => `
+      insert into public.import_rows (organization_id, batch_id, row_number, status, raw_data, error)
+        values ('${GOV_ORG}', '${lote}', ${n + 1}, '${estado}', '{"nome":"x","telefone":"+5511900009849"}', 'repetida');`)).join("")}`);
+  });
+  it("com a opção ligada o vendedor só lê os seus lotes e linhas", () => {
+    opcao(true);
+    expect([countAs(GOV_AGENT_A, linhas(DO_B)), countAs(GOV_AGENT_A, ve("import_batches", "id", DO_B))]).toEqual([0, 0]);
+    expect([countAs(GOV_AGENT_A, linhas(DO_A)), countAs(GOV_AGENT_A, ve("import_batches", "id", DO_A))]).toEqual([3, 1]);
+    expect([countAs(GOV_MANAGER, linhas(DO_B)), countAs(GOV_MANAGER, ve("import_batches", "id", DO_B))]).toEqual([3, 1]);
+  });
+  it("com a opção desligada lê como hoje", () => {
+    opcao(false);
+    expect([countAs(GOV_AGENT_A, linhas(DO_B)), countAs(GOV_AGENT_A, ve("import_batches", "id", DO_B))]).toEqual([3, 1]);
+  });
+});
+
+/** A merge takes leads and conversations with it, which used to leave the duplicate with no owner and in sight. */
+describe("contacto fundido segue o principal", () => {
+  const [MEIO, PONTA, DE_UM_MEU] = [id(32), id(33), id(34)];
+  beforeAll(() => {
+    sql(`set session_replication_role = replica;
+      ${contacto(MEIO, null, "null", DELE)}
+      ${contacto(PONTA, null, "null", MEIO)}
+      ${contacto(DE_UM_MEU, null, "null", MEU)}`);
+    opcao(true);
+  });
+  it.each([["direto", MEIO], ["em cadeia", PONTA]])("fica escondido: %s", (_, linha) => {
+    expect(countAs(GOV_AGENT_A, ve("contacts", "id", linha))).toBe(0);
+    expect(countAs(GOV_AGENT_B, ve("contacts", "id", linha))).toBe(1);
+    expect(countAs(GOV_MANAGER, ve("contacts", "id", linha))).toBe(1);
+  });
+  it("o fundido num contacto que vê continua à vista", () =>
+    expect(countAs(GOV_AGENT_A, ve("contacts", "id", DE_UM_MEU))).toBe(1));
+  it("desfeita a fusão, volta à vista", () => {
+    sql(`set session_replication_role = replica; update public.contacts set is_merged_into = null where id = '${MEIO}';`);
+    expect(countAs(GOV_AGENT_A, ve("contacts", "id", MEIO))).toBe(1);
+    expect(countAs(GOV_AGENT_A, ve("contacts", "id", PONTA))).toBe(1);
   });
 });

@@ -826,6 +826,20 @@ async function chamarRpc(
   });
   const nomeados = chaves.map((k, i) => `${k} => $${i + 1}`).join(", ");
   try {
+    // A set-returning function answers a list, as PostgREST does: rows, or bare values for a set of scalars.
+    const { rows: forma } = await pool.query<{ conjunto: boolean; linhas: boolean }>(
+      `select p.proretset as conjunto, t.typtype = 'c' or p.prorettype = 'record'::regtype as linhas
+         from pg_catalog.pg_proc p join pg_catalog.pg_type t on t.oid = p.prorettype
+        where p.pronamespace = 'public'::regnamespace and p.proname = $1 limit 1`,
+      [nome],
+    );
+    if (forma[0]?.conjunto) {
+      const r = await pool.query(
+        forma[0].linhas ? `select * from public."${nome}"(${nomeados})` : `select public."${nome}"(${nomeados}) as valor`,
+        valores,
+      );
+      return { data: forma[0].linhas ? r.rows : r.rows.map((l) => (l as { valor: unknown }).valor), error: null };
+    }
     const r = await pool.query(`select public."${nome}"(${nomeados}) as valor`, valores);
     return { data: (r.rows[0] as { valor: unknown } | undefined)?.valor ?? null, error: null };
   } catch (e) {
