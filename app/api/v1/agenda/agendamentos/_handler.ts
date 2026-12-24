@@ -75,7 +75,7 @@ import {
   VINCULO_DE_AGENDAMENTO,
 } from "@/lib/agenda/tipos";
 import { ApiError } from "@/lib/api/types";
-import { comIdempotencia, hashDoCorpo } from "@/lib/api/idempotency";
+import { autorDoPedido, comIdempotencia, hashDoCorpo } from "@/lib/api/idempotency";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
 import { roleAtLeast } from "@/lib/auth/types";
@@ -511,8 +511,8 @@ export async function marcarAgendamentoHandler(
   if (chave === null) return executarCriacaoDeAgendamento(supabase, ctx, input);
 
   const desfecho = await comIdempotencia({
-    db: supabase,
     organizationId: ctx.organization_id,
+    autor: autorDoPedido(ctx.actor),
     endpoint: ENDPOINT_IDEMPOTENCIA_AGENDA,
     chave,
     corpo: input,
@@ -920,8 +920,8 @@ export async function alterarAgendamentoHandler(
   const chave = ctx.idempotencyKey;
   if (chave === undefined) return executarAlteracaoDeAgendamento(supabase, ctx, input);
   const desfecho = await comIdempotencia({
-    db: supabase,
     organizationId: ctx.organization_id,
+    autor: autorDoPedido(ctx.actor),
     endpoint: ENDPOINT_IDEMPOTENCIA_ALTERACAO,
     chave,
     corpo: input,

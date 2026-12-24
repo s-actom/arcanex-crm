@@ -25,7 +25,7 @@
 
 import { randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 
 import { comIdempotencia, hashDoCorpo, JANELA_DA_RESERVA_MS } from "@/lib/api/idempotency";
@@ -45,7 +45,11 @@ const pool = new pg.Pool({
 const ORG = "c0115a00-0000-4000-8000-000000000778";
 const ENDPOINT = "/api/v1/message-templates";
 const CORPO = { title: "corrida" };
-const HASH = hashDoCorpo(CORPO);
+const AUTOR = "c0115a00-0000-4000-8000-000000000779";
+const HASH = hashDoCorpo({ autor: AUTOR, corpo: CORPO });
+
+// The receipts are server-only: the helper reaches the database with the service client.
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => pgComoSupabase(pool) }));
 
 beforeAll(async () => {
   await pool.query(
@@ -98,7 +102,6 @@ async function linhasDaChave(chave: string): Promise<Array<{ status_code: number
 describe("idempotência — a reserva fecha a corrida (banco real)", () => {
   it("1. duas requisições SIMULTÂNEAS com a mesma chave: o efeito acontece UMA vez", async () => {
     const chave = randomUUID();
-    const db = pgComoSupabase(pool);
     let efeitos = 0;
 
     // O efeito segura a reserva: é a janela em que a segunda requisição chega.
@@ -107,7 +110,7 @@ describe("idempotência — a reserva fecha a corrida (banco real)", () => {
       await new Promise((r) => setTimeout(r, 400));
       return { resposta: { id: "t-1" }, status: 201 };
     };
-    const entrada = { db, organizationId: ORG, endpoint: ENDPOINT, chave, corpo: CORPO, executar };
+    const entrada = { autor: AUTOR, organizationId: ORG, endpoint: ENDPOINT, chave, corpo: CORPO, executar };
 
     const desfechos = await Promise.all([
       comIdempotencia(entrada),
@@ -124,14 +127,13 @@ describe("idempotência — a reserva fecha a corrida (banco real)", () => {
 
   it("2. a releitura do recibo é REPLAY, e não conflito — a coluna é bytea de verdade", async () => {
     const chave = randomUUID();
-    const db = pgComoSupabase(pool);
     let efeitos = 0;
 
     const executar = async () => {
       efeitos += 1;
       return { resposta: { id: "t-2" }, status: 201 };
     };
-    const entrada = { db, organizationId: ORG, endpoint: ENDPOINT, chave, corpo: CORPO, executar };
+    const entrada = { autor: AUTOR, organizationId: ORG, endpoint: ENDPOINT, chave, corpo: CORPO, executar };
 
     expect(await comIdempotencia(entrada)).toEqual({
       tipo: "executou",
@@ -160,10 +162,9 @@ describe("idempotência — a reserva fecha a corrida (banco real)", () => {
     const chave = randomUUID();
     await gravarLinha(chave, null, null, `now() + interval '${JANELA_DA_RESERVA_MS / 1000} seconds'`);
 
-    const db = pgComoSupabase(pool);
     let efeitos = 0;
     const desfecho = await comIdempotencia({
-      db,
+      autor: AUTOR,
       organizationId: ORG,
       endpoint: ENDPOINT,
       chave,
@@ -182,10 +183,9 @@ describe("idempotência — a reserva fecha a corrida (banco real)", () => {
     const chave = randomUUID();
     await gravarLinha(chave, null, null, "now() - interval '5 minutes'");
 
-    const db = pgComoSupabase(pool);
     let efeitos = 0;
     const desfecho = await comIdempotencia({
-      db,
+      autor: AUTOR,
       organizationId: ORG,
       endpoint: ENDPOINT,
       chave,
@@ -209,9 +209,8 @@ describe("idempotência — a reserva fecha a corrida (banco real)", () => {
     const chave = randomUUID();
     await gravarLinha(chave, 201, { id: "velho" }, "now() - interval '1 hour'");
 
-    const db = pgComoSupabase(pool);
     const desfecho = await comIdempotencia({
-      db,
+      autor: AUTOR,
       organizationId: ORG,
       endpoint: ENDPOINT,
       chave,
@@ -229,10 +228,9 @@ describe("idempotência — a reserva fecha a corrida (banco real)", () => {
     const chave = randomUUID();
     await gravarLinha(chave, 201, { id: "t-6" }, "now() + interval '1 hour'");
 
-    const db = pgComoSupabase(pool);
     let efeitos = 0;
     const desfecho = await comIdempotencia({
-      db,
+      autor: AUTOR,
       organizationId: ORG,
       endpoint: ENDPOINT,
       chave,

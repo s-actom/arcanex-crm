@@ -255,7 +255,14 @@ let resolvedor = bancoDoResolvedor();
 function autenticado(opcoes: { conversaResolvida?: string; sessoes?: Linha[] } = {}) {
   idempotencia = bancoDaIdempotencia();
   resolvedor = bancoDoResolvedor({ channel_sessions: opcoes.sessoes }, opcoes.conversaResolvida);
-  mockedAdmin.mockImplementation(() => resolvedor.db as never);
+  mockedAdmin.mockImplementation(
+    () =>
+      ({
+        ...resolvedor.db,
+        from: (tabela: string) =>
+          (tabela === "idempotency_keys" ? idempotencia.supabase : resolvedor.db).from(tabela),
+      }) as never,
+  );
   mockedAuth.mockResolvedValue({
     ok: true,
     organizationId: ORG,

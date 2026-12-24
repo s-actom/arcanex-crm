@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 import { z } from "zod";
 
-import { chaveDaRequisicao, comIdempotencia, type DesfechoIdempotente } from "@/lib/api/idempotency";
+import { autorDoPedido, chaveDaRequisicao, comIdempotencia, type DesfechoIdempotente } from "@/lib/api/idempotency";
 import { ApiError } from "@/lib/api/types";
 import { ok, fail } from "@/lib/api/wrappers";
 import { refuseUnseen } from "@/lib/contacts/session-sees";
@@ -214,8 +214,8 @@ export async function POST(req: NextRequest): Promise<Response> {
       chave === null
         ? { tipo: "executou", resposta: await criar(), status: 201 }
         : await comIdempotencia({
-            db: supabase,
             organizationId,
+            autor: autorDoPedido(actor),
             endpoint: ENDPOINT,
             chave,
             // O corpo VALIDADO define a identidade da operação: mesmo pedido +

@@ -18,7 +18,7 @@ import { type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { audit } from "@/lib/audit";
-import { chaveDaRequisicao, comIdempotencia } from "@/lib/api/idempotency";
+import { autorDoPedido, chaveDaRequisicao, comIdempotencia } from "@/lib/api/idempotency";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
@@ -90,6 +90,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   let papel: Role | null;
   let idioma: Idioma;
   let supabase: SupabaseClient;
+  let autor: string;
   const viaToken = extractBearer(req.headers.get("authorization")) !== null;
   if (viaToken) {
     const authz = await resolveAuthDual(req, {
@@ -108,6 +109,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     papel = null; // o `tokenRole: "admin"` já barrou quem está abaixo
     idioma = authz.idioma ?? IDIOMA_PADRAO;
     supabase = authz.supabase;
+    autor = autorDoPedido(authz.actor);
   } else {
     const authz = await requireRole("agent", { requestId, resource: "message_templates" });
     if (!authz.ok) return authz.response;
@@ -117,6 +119,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     papel = authz.org.role;
     idioma = authz.user.idioma;
     supabase = await createClient();
+    autor = authz.user.id;
   }
   const t = (texto: string) => traduzir(texto, idioma);
 
@@ -245,8 +248,8 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   try {
     const desfecho = await comIdempotencia({
-      db: supabase,
       organizationId: orgId,
+      autor,
       endpoint: ENDPOINT,
       chave,
       corpo: parsed.data,

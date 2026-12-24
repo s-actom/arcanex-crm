@@ -15,11 +15,13 @@ vi.mock("@/lib/contacts/session-sees", () => import("../../../../../../tests/uni
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/inbox/encaminhar-mensagem", () => ({ encaminharMensagem: vi.fn() }));
 
 import { ApiError } from "@/lib/api/types";
 import { requireRole } from "@/lib/auth/require-role";
 import { encaminharMensagem } from "@/lib/inbox/encaminhar-mensagem";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 import { POST } from "./route";
@@ -88,7 +90,9 @@ beforeEach(() => {
     user: { id: "u1", idioma: "pt-BR" },
     org: { orgId: ORG_ID },
   } as never);
-  vi.mocked(createClient).mockResolvedValue(bancoFalso() as never);
+  const banco = bancoFalso();
+  vi.mocked(createClient).mockResolvedValue(banco as never);
+  vi.mocked(createAdminClient).mockReturnValue(banco as never);
   mockedEncaminhar.mockResolvedValue({ id: "m-novo", status: "sent" } as never);
 });
 

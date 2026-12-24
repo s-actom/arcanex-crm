@@ -54,8 +54,10 @@ vi.mock("@/lib/messaging/ritmo-do-envio-por-token", () => ({
 vi.mock("@/lib/inbox/assumir-conversa-apos-envio", () => ({
   assumirConversaAposEnvio: mocks.assumir,
 }));
+// The receipts are server-only: the helper reaches the same fake with the service client.
+const doServico = vi.hoisted(() => ({ db: {} as unknown }));
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: vi.fn(() => ({})),
+  createAdminClient: vi.fn(() => doServico.db),
 }));
 vi.mock("./_handler", () => ({
   sendMessageHandler: mocks.sendHandler,
@@ -68,6 +70,7 @@ import { bancoFalso } from "@/tests/helpers/banco-falso-do-status";
 import { POST } from "./route";
 
 function armarToken(scopes: string[], db: unknown = {}) {
+  doServico.db = db;
   mocks.authDual.mockResolvedValue({
     ok: true,
     organizationId: ORG_TOKEN,

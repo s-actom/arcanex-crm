@@ -182,8 +182,8 @@ export async function POST(req: NextRequest): Promise<Response> {
     if (chave === null) return ok(await gravar(), { requestId, status: 201 });
 
     const desfecho = await comIdempotencia<VendaRegistrada>({
-      db: await createClient(),
       organizationId: orgId,
+      autor: quemRegistra,
       endpoint: ENDPOINT,
       chave,
       corpo: venda,

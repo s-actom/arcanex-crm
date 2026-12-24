@@ -7,6 +7,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type Linha = Record<string, unknown>;
 type Filtro = [string, unknown];
 
+let ultimo: SupabaseClient | null = null;
+/** The service client of the last fake built: the receipts are server-only. */
+export const bancoDoServico = () => ultimo;
+
 /**
  * Banco falso: `channel_sessions` só é LIDO (e as escritas são CONTADAS, para
  * provar que a publicação não liga o acervo sozinha), e `idempotency_keys`
@@ -182,5 +186,6 @@ export function bancoFalso(
               },
   };
 
-  return { db: db as unknown as SupabaseClient, contagem, idem };
+  ultimo = db as unknown as SupabaseClient;
+  return { db: ultimo, contagem, idem };
 }

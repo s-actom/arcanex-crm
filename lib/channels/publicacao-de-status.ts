@@ -227,6 +227,8 @@ async function semQuemSaiu(
 export interface PublicacaoDeStatusInput {
   db: SupabaseClient;
   organizationId: string;
+  /** Who asks (`autorDoPedido`): another caller's key is a conflict, not a replay. */
+  autor: string;
   /** `channel_sessions.id` do número que publica. */
   canalId: string;
   imagem: { mime: "image/jpeg" | "image/png"; base64: string };
@@ -406,8 +408,8 @@ export async function publicarStatusDoWhatsapp(
     imagem: createHash("sha256").update(input.imagem.base64).digest("hex"),
   };
   const desfecho = await comIdempotencia<PublicacaoDeStatusFeita>({
-    db: input.db,
     organizationId: input.organizationId,
+    autor: input.autor,
     endpoint: ENDPOINT_DA_PUBLICACAO_DE_STATUS,
     chave: input.idempotencyKey,
     corpo,
