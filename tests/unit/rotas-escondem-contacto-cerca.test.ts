@@ -106,7 +106,7 @@ describe("hidden contacts: nothing new goes around the session with the service 
   const found = unprovenEntries(files, hung);
 
   it("reads the tables that hang from a contact from the schema", () => {
-    expect([...hung]).toEqual(expect.arrayContaining(["contacts", "messages", "crm_proposals", "agent_inbox_items"]));
+    expect([...hung]).toEqual(expect.arrayContaining(["contacts", "messages", "crm_proposals", "agent_inbox_items", "people", "company_people"]));
     expect(hung.size).toBeGreaterThanOrEqual(73);
   });
 

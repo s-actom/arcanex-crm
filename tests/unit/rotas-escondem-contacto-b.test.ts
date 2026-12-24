@@ -326,3 +326,63 @@ describe("POST /leads in the own-contacts mode", () => {
     expect(criarNegocio).toHaveBeenCalledOnce();
   });
 });
+
+const FRASE = "Não é possível usar este número. Fale com o gestor.";
+
+describe("a phone number that belongs to a hidden contact", () => {
+  const criar = async () => {
+    mundo.writeError = { code: "23505", message: 'duplicate key value violates unique constraint "uniq_contacts_org_phone"' };
+    const { createContactHandler } = await import("@/app/api/v1/contacts/_handler");
+    const ctx = { organization_id: ORG, actor: { type: "user" as const, id: VENDEDOR, role: "agent" as const }, requestId: "r1" };
+    return createContactHandler(sessaoFalsa() as never, ctx, { name: "Ana", phone_number: "+351912345678" }).then(
+      () => null,
+      (e: { status: number; message: string; details?: unknown }) => e,
+    );
+  };
+
+  it("is refused on creation without saying whose it is", async () => {
+    const erro = await criar();
+    expect([erro?.status, erro?.message, erro?.details]).toEqual([409, FRASE, undefined]);
+  });
+
+  it("still names the contact the session reads", async () => {
+    mundo.restricted = false;
+    mundo.session.contacts = [{ id: ID, phone_number: "+351912345678" }];
+    const erro = await criar();
+    expect(erro?.details).toEqual({ contact_id: ID });
+  });
+
+  it.each([
+    ["@/app/api/v1/conversations/open-with-contact/route", { phone_number: "+351912345678" }],
+    ["@/app/api/v1/messages/route", { phone_number: "+351912345678", body: "hi" }],
+  ])("says what to do in %s, with the same error code", async (modulo, corpo) => {
+    mundo.admin.contacts = [{ id: ID, phone_number: "+351912345678" }];
+    mundo.admin.channel_sessions = [{ id: "s1", provider: "meta_cloud", status: "WORKING" }];
+    const { POST } = (await import(/* @vite-ignore */ modulo)) as { POST: (r: NextRequest) => Promise<Response> };
+    const res = await POST(pedido("POST", corpo));
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { error: { code: string; message: string } }).error).toMatchObject({ code: "not_found", message: FRASE });
+  });
+});
+
+describe("the load of the colleagues of a restricted seller", () => {
+  const OUTRO = "55555555-5555-4555-8555-555555555555";
+  const cargas = async () => {
+    mundo.admin.user_organizations = [{ user_id: VENDEDOR, role: "agent" }, { user_id: OUTRO, role: "agent" }];
+    mundo.admin.conversations = [{ id: ID, assigned_to_user_id: VENDEDOR }];
+    mundo.session.conversations = [{ id: ID, assigned_to_user_id: VENDEDOR }];
+    const { GET } = await import("@/app/api/v1/attendants/availability/route");
+    const res = await GET(pedido("GET"));
+    const linhas = ((await res.json()) as { data: Array<{ user_id: string; current_load: number | null }> }).data;
+    return Object.fromEntries(linhas.map((l) => [l.user_id, l.current_load]));
+  };
+
+  it("is unknown, not zero", async () => {
+    await expect(cargas()).resolves.toEqual({ [VENDEDOR]: 1, [OUTRO]: null });
+  });
+
+  it("is counted as before with the option off", async () => {
+    mundo.restricted = false;
+    await expect(cargas()).resolves.toEqual({ [VENDEDOR]: 1, [OUTRO]: 0 });
+  });
+});
