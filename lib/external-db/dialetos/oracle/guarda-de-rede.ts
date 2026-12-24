@@ -38,7 +38,7 @@ type NtConnect = (this: { atts: { httpsProxy?: string } }, endereco: EnderecoDoD
 /** Every refusal carries this, so the self-check can tell ours from a network error. */
 const MARCA = "Oracle network guard";
 
-const INSTALADA = Symbol.for("arcanex.oracle.network-guard");
+const INSTALADA = Symbol.for("external-db.oracle.network-guard");
 
 function instalarGuardaDeRede(): void {
   const prototipo = (NTTCP as { prototype?: { ntConnect?: NtConnect & { [INSTALADA]?: true } } }).prototype;
