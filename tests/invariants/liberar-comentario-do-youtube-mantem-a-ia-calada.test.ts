@@ -68,6 +68,10 @@ function clientDoAgente() {
   return {
     ...base,
     rpc: async (nome: string, args: Record<string, unknown>) => {
+      // PostgREST answers a SETOF function with a list of rows.
+      if (nome === "fn_contact_scope") {
+        return { data: (await doAgente.query("select * from public.fn_contact_scope()")).rows, error: null };
+      }
       if (nome !== "fn_conversation_assign") return base.rpc(nome as never, args as never);
       try {
         const r = await doAgente.query(
