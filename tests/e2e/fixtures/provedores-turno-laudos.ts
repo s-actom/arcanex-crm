@@ -77,7 +77,7 @@ function respostaAnthropic(model: string, fase: Fase) {
     role: "assistant",
     model,
     content: fase === "send_message"
-      ? [{ type: "tool_use", id: `toolu_${randomUUID()}`, name: "send_message", input: { body: RESPOSTA_DA_IA } }]
+      ? [{ type: "tool_use", id: `toolu_${randomUUID()}`, name: "send_message", input: { body: RESPOSTA_DA_IA, ainda_falta_responder: "nao" } }]
       : [{ type: "text", text: CHECKPOINT }],
     stop_reason: fase === "send_message" ? "tool_use" : "end_turn",
     stop_sequence: null,
@@ -93,7 +93,7 @@ function respostaOpenAI(model: string, fase: Fase) {
     status: "completed",
     model,
     output: fase === "send_message"
-      ? [{ type: "function_call", id: `fc_${randomUUID()}`, call_id: `call_${randomUUID()}`, name: "send_message", arguments: JSON.stringify({ body: RESPOSTA_DA_IA }) }]
+      ? [{ type: "function_call", id: `fc_${randomUUID()}`, call_id: `call_${randomUUID()}`, name: "send_message", arguments: JSON.stringify({ body: RESPOSTA_DA_IA, ainda_falta_responder: "nao" }) }]
       : [{ type: "message", id: `msg_${randomUUID()}`, role: "assistant", status: "completed", content: [{ type: "output_text", text: CHECKPOINT, annotations: [] }] }],
     usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
   };
