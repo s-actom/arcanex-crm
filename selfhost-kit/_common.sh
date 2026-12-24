@@ -1321,7 +1321,7 @@ pode_trocar_o_codigo() {  # <version>
 }
 
 # Going back changes the code and the images, never the database. A version older than
-# this kit needs two rules the way it left them; the next update closes both again.
+# this kit needs three rules the way it left them; the next update closes them again.
 # REGRAS_ABERTAS: the version they are open for.
 abrir_para_a_versao_anterior() {  # <version that is going to run>
   local saida
@@ -1329,7 +1329,7 @@ abrir_para_a_versao_anterior() {  # <version that is going to run>
   if saida="$(pg_container -i postgres:17-alpine psql "$(url_do_schema)" -q -v ON_ERROR_STOP=1 -1 -f - < "$KIT_DIR/volta-so-codigo.sql" 2>&1)"; then
     REGRAS_ABERTAS="$1"; return 0
   fi
-  c_ylw "$(t "⚠ O banco não aceitou as duas regras de que a {1} precisa. Nela não vai dar para enviar foto, áudio ou documento, nem abrir a lista de produtos." "$1")"
+  c_ylw "$(t "⚠ O banco não aceitou as três regras de que a {1} precisa. Nela não vai dar para enviar foto, áudio ou documento, nem abrir a lista de produtos, e um pedido repetido pode criar o mesmo registro duas vezes." "$1")"
   printf '%s\n' "$saida" | sem_dados_de_clientes | head -n 3 | sed 's/^/    /'
 }
 
@@ -3484,6 +3484,23 @@ set local arcanex.transacao_unica = 'on';
 set constraints all immediate;
 select pg_current_xact_id() as xid \gset
 \echo :arcanex xid :xid
+-- Every table, index and policy this touches keeps a place in the server's lock table until the
+-- commit: 6500 for a new database, 4500 for an update with every module, and one for each table
+-- of the customer's. When what the server promises is less, the places are asked for here,
+-- before anything is locked, and given straight back. For that instant another program on the same
+-- server may be refused one, so it is one statement and the CRM is already stopped.
+savepoint lugares;
+select n as lugares, n > lugar * todos as pedir
+  from (select case when to_regclass('public.organizations') is null then 7500 else 4500 end
+               + (select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p')) as n,
+               current_setting('max_locks_per_transaction')::int as lugar,
+               (select 1 + sum(setting::int) from pg_settings where name in ('max_connections', 'max_prepared_transactions',
+                 'autovacuum_max_workers', 'max_worker_processes', 'max_wal_senders')) as todos) s \gset
+\echo :arcanex lugares :lugares
+\if :pedir
+select count(pg_try_advisory_xact_lock(1095910977, i)) from generate_series(1, :lugares) i;
+\endif
+rollback to savepoint lugares;
 select format('lock table %s in access exclusive mode', string_agg(c.oid::regclass::text, ', ' order by c.oid))
   from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
    and pg_has_role(c.relowner, 'usage') having count(*) > 0
@@ -3541,6 +3558,7 @@ insert into arcanex_faltas
      and not exists (select 1 from pg_policy x where x.polrelid = to_regclass('public.' || p.tabela) and x.polname = p.nome);
 \o
 select :'arcanex' || case when do_produto then ' falta ' else ' aviso ' end || o_que from arcanex_faltas order by 1;
+select :'arcanex' || ' pedidos ' || count(*) from pg_locks where pid = pg_backend_pid() and not fastpath;
 SQL
   cat <<SQL
 select :'arcanex' || ' modulo ' || m.modulo || '|' || translate($MOTIVO_SEM_DADOS_SQL, E'|\n\r', '/  ')
@@ -3723,6 +3741,21 @@ criar_extensoes() {
     </dev/null >/dev/null 2>&1
 }
 
+# The kit asks for its places in one transaction, and Postgres comes with few: 256 is four times that.
+dizer_como_dar_lugar() {
+  local daqui projeto servidor; daqui="$(endereco_do_banco)"; projeto="$(projeto_na_nuvem "$daqui")"
+  servidor="${daqui#*@}"; servidor="${servidor%%[:/]*}"
+  c_ylw "$(t "  O Postgres não tem lugares de tranca para a mudança inteira. Aumente max_locks_per_transaction para 256 e rode de novo. Isso reinicia o banco: alguns segundos sem ele.")"
+  if [ -n "$projeto" ]; then
+    c_ylw "$(t "  Com o Supabase CLI e a conta dona do projeto:  {1}" "supabase postgres-config update --remote=$projeto --experimental --config max_locks_per_transaction=256")"
+    c_ylw "$(t "  Se o seu plano não deixar, passe o projeto para um plano com mais ligações ao banco.")"
+  elif rede_do_supabase_ok && docker inspect "$servidor" >/dev/null 2>&1; then
+    c_ylw "$(t "  Neste servidor:  {1}" "docker exec $servidor psql -U supabase_admin -d postgres -c 'alter system set max_locks_per_transaction = 256' && docker restart $servidor")"
+  else
+    c_ylw "$(t "  No banco, com a conta de administrador:  {1}  e reinicie o Postgres." "alter system set max_locks_per_transaction = 256;")"
+  fi
+}
+
 # After `aplicar_banco` returned anything but 0: what happened, with the object and the cause.
 dizer_porque_nao_entrou() {  # <version>
   case "$BANCO_ESTADO" in
@@ -3732,8 +3765,10 @@ dizer_porque_nao_entrou() {  # <version>
     *)            c_red "$(t "✖ O banco recusou parte da {1}. Desfiz tudo: ele ficou como estava." "$1")" ;;
   esac
   [ -z "$BANCO_CAUSA" ] || printf '%s\n' "$BANCO_CAUSA" | awk 'NF && ++n <= 20 { print "    " $0 } END { if (n > 20) print "    (+" n - 20 ")" }'
-  case "$BANCO_CAUSA" in *": 42501: "*)
+  case "$BANCO_CAUSA" in *" 42501: "*)
     c_ylw "$(t "  A conta do .env não é a dona do banco. Num Supabase próprio, escreva SUPABASE_DB_ADMIN_URL no .env com a conta dona e rode de novo.")" ;;
+    *" 53200: out of memory"*) ;;   # the server's memory, not its places
+    *" 53200: "*) dizer_como_dar_lugar ;;
   esac
 }
 

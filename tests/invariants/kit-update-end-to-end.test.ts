@@ -26,13 +26,24 @@ const oldDatabase = () => database(DB, DB_OLD);
 const newDatabase = () => database(DB, DB_NEW);
 const installed = (tag: string) => kit.installed(tag, { scheduler: "exited" });
 const organizations = () => psql(DB, "select count(*) from public.organizations where slug like 'kit-%'");
-/** The two rules that the published version needs and this one closes. */
+/** The three rules that the published version needs and this one closes: two here, and the stored answers below. */
 const openRules = () =>
   psql(
     DB,
     `select has_column_privilege('authenticated', 'public.catalog_products', 'custo_cents', 'select') || ',' ||
        (select pg_get_expr(polwithcheck, polrelid) like '%starts_with%' from pg_policy where polrelid = 'public.messages'::regclass and polname = 'papel_minimo_insert')`,
   );
+/** Stored answers: what a session may do, and the rules that hold it to its own company. */
+const storedAnswers = () =>
+  psql(
+    DB,
+    `select (select string_agg(p, ',') from unnest(array['select', 'insert', 'update', 'delete']) p where has_table_privilege('authenticated', 'public.idempotency_keys', p))
+       || '|' || (select string_agg(polname, ',' order by polname) from pg_policy where polrelid = 'public.idempotency_keys'::regclass)`,
+  );
+/** What migration 9850 leaves, and applies again with every baseline that brings it. */
+const CLOSE_ANSWERS = `do $$ declare p record; begin for p in select policyname from pg_policies where schemaname = 'public' and tablename = 'idempotency_keys'
+  loop execute format('drop policy %I on public.idempotency_keys', p.policyname); end loop; end $$;
+  revoke all on public.idempotency_keys from public, anon, authenticated;`;
 const ok = (run: Run, status = 0) => expect(run.status, run.out).toBe(status);
 const clean = (run: Run) => {
   expect(run.out).not.toMatch(/unbound variable|command not found|syntax error|comando não encontrado/);
@@ -155,19 +166,22 @@ describe("the whole update.sh", () => {
     }, 600_000);
   });
 
-  it("back to the published version: code and images only, two rules open, and the next update closes them", async () => {
+  it("back to the published version: code and images only, its rules open, and the next update closes them", async () => {
     newDatabase();
     installed("v0.9.0");
+    psql(DB, CLOSE_ANSWERS);
     expect(openRules()).toBe("false,false");
+    expect(storedAnswers()).toBe("");
     const back = await kit.update(GIVE_UP);
     ok(back);
     clean(back);
     expect(kit.version()).toBe("v0.8.0");
     expect(kit.running()).toEqual(BEFORE);
-    expect(back.out).toContain("Duas regras do banco ficam como a v0.8.0 precisa");
+    expect(back.out).toContain("Três regras do banco ficam como a v0.8.0 precisa");
     expect(back.out).toContain("Os dados não mudaram.");
     expect(kit.calls()).not.toContain("-qtA -f -");
     expect(openRules()).toBe("true,true");
+    expect(storedAnswers()).toBe("select,insert,update|idempotency_platform_creation_server_only,idempotency_tenant,support_write_insert,support_write_update");
 
     const again = await kit.update("--to v0.9.0");
     ok(again);
@@ -176,6 +190,62 @@ describe("the whole update.sh", () => {
     expect(picture(DB)).toBe(newPicture);
     expect(kit.running()).toEqual(all("0.9.0"));
   }, 900_000);
+
+  // Every table, index and policy that is touched keeps a place in the server until the commit.
+  describe("a server without places for the whole change", () => {
+    // What Postgres answers, in the middle of the file, when it runs out.
+    const NO_PLACES = `create or replace function public.kit_no_places() returns event_trigger language plpgsql as $f$
+      begin if current_setting('application_name') = 'arcanex-banco' then raise exception 'out of shared memory' using errcode = '53200'; end if; end $f$;
+      drop event trigger if exists kit_no_places; create event trigger kit_no_places on ddl_command_start when tag in ('CREATE POLICY') execute function public.kit_no_places();`;
+    it.each([
+      ["a project of the cloud", "postgresql://postgres.abcdefghijklmnopqrst:p@ss@aws-0-eu-west-1.pooler.supabase.com:5432/postgres", "supabase postgres-config update --remote=abcdefghijklmnopqrst --experimental --config max_locks_per_transaction=256"],
+      ["a database of the customer", "postgresql://crm:p@ss@db.example.test:5432/crm", "alter system set max_locks_per_transaction = 256;"],
+    ])("%s: all undone, the CRM that ran is back, and the screen says what to change", async (_name, url, how) => {
+      oldDatabase();
+      installed("v0.8.0");
+      kit.answers({ SUPABASE_DB_URL: url });
+      const before = picture(DB);
+      const run = await kit.update("--to v0.9.0", { BEFORE_APPLY: NO_PLACES });
+      expect(run.status, run.out).not.toBe(0);
+      clean(run);
+      expect(run.out).toContain("Desfiz tudo: ele ficou como estava.");
+      expect(run.out).toContain("Aumente max_locks_per_transaction para 256");
+      expect(run.out).toContain(how);
+      expect(run.out).not.toContain("p@ss");
+      expect(kit.version()).toBe("v0.8.0");
+      expect(kit.running()).toEqual(BEFORE);
+      psql(DB, "drop event trigger kit_no_places; drop function public.kit_no_places();");
+      expect(picture(DB)).toBe(before);
+      const next = await kit.update("--to v0.9.0");
+      ok(next);
+      clean(next);
+    }, 600_000);
+  });
+
+  it("the older app never runs on the new database: it stops before the change and only the new one starts", async () => {
+    oldDatabase();
+    installed("v0.8.0");
+    const run = await kit.update("--to v0.9.0");
+    ok(run);
+    const calls = kit.calls().split("\n").map((c) => c.trim());
+    const change = calls.findIndex((c) => c.endsWith("-qtA -f -"));
+    const stop = calls.findIndex((c) => /^compose .* stop app worker scheduler$/.test(c));
+    expect(stop).toBeGreaterThan(-1);
+    expect(change).toBeGreaterThan(stop);
+    const starts = calls.map((c, i) => (/^(compose .* (up|start|restart)( |$)|start |restart )/.test(c) ? i : -1)).filter((i) => i > stop);
+    expect(starts.length).toBeGreaterThan(0);
+    expect(starts[0]).toBeGreaterThan(change);
+    expect(kit.running()).toEqual(all("0.9.0"));
+  }, 600_000);
+
+  it("asks the server for no more places than it reserved", async () => {
+    oldDatabase();
+    installed("v0.8.0");
+    ok(await kit.update("--to v0.9.0"));
+    const [reserved, asked] = [/ARCANEX lugares (\d+)/, /ARCANEX pedidos (\d+)/].map((r) => Number(kit.file(".arcanex-banco.log").match(r)?.[1]));
+    expect(asked).toBeGreaterThan(1000);
+    expect(asked).toBeLessThan(reserved!);
+  }, 600_000);
 
   // Going back leaves the database as it is: the older code has to live with it.
   it("the published version finds in the new database everything it asks for, and is asked for nothing new", () => {

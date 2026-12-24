@@ -1,18 +1,30 @@
 /**
  * An installation on disk for the kit scripts to work on: a clone with the published version
  * (v0.8.0, 07209adc89), this working tree (v0.9.0) and one commit above it (v0.9.1), an .env and a
- * real database. Docker is a double that keeps the state of each service and hands psql to the real
- * one inside the test container; cron, curl, flock, uname and the backup are doubles too. The
+ * real database. Docker is a double that keeps the state of each service and hands psql to the kit's
+ * own client, on the test database; cron, curl, flock, uname and the backup are doubles too. The
  * scripts, git and the database are real.
  */
-import { execFileSync, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 export const OLD = "07209adc89";
 const container = process.env.TEST_DB_CONTAINER ?? "";
+
+/** The kit brings its own client, 17, whatever the server is. One container with it serves every call of a file. */
+export const kitClient = `${container}-client-${randomBytes(4).toString("hex")}`;
+let clientIsOn = false;
+export const startKitClient = () => {
+  if (!clientIsOn) execFileSync("docker", ["run", "-d", "--rm", "--name", kitClient, "--network", `container:${container}`, "postgres:17-alpine", "sleep", "7200"]);
+  clientIsOn = true;
+};
+export const stopKitClient = () => {
+  spawnSync("docker", ["rm", "-f", kitClient]);
+  clientIsOn = false;
+};
 
 /**
  * CUT is a pattern over the arguments of docker: the first call that matches kills the script, with
@@ -87,7 +99,7 @@ real() {
       done
       if [ -n "$file" ]; then exec < "$file"; elif [ -z "$stdin" ]; then exec < /dev/null; fi
       [ "\${args[*]-}" != "-qtA -f -" ] || trap ': > "$KIT_STATE/applied"' EXIT
-      "$REAL_DOCKER" exec -i -e PGOPTIONS "$TEST_DB_CONTAINER" "$tool" -U "\${DB_USER:-postgres}" -d "$DB_NAME" \${args[@]+"\${args[@]}"} ;;
+      "$REAL_DOCKER" exec -i -e PGOPTIONS ${kitClient} "$tool" -h 127.0.0.1 -U "\${DB_USER:-postgres}" -d "$DB_NAME" \${args[@]+"\${args[@]}"} ;;
     compose)
       shift; while [ "\${1:-}" = -f ]; do shift 2; done
       local what="\${1:-}" s image; shift || true
@@ -199,6 +211,7 @@ export class Installation {
   private readonly source = process.cwd();
 
   constructor(readonly db: string) {
+    startKitClient();
     mkdirSync(this.bin);
     mkdirSync(join(this.state, "services"), { recursive: true });
     const doubles: Record<string, string> = {
@@ -383,6 +396,7 @@ export class Installation {
       .sort();
 
   remove() {
+    stopKitClient();
     rmSync(this.work, { recursive: true, force: true });
   }
 }
