@@ -118,6 +118,59 @@ describe("the baseline in one transaction", () => {
   });
 });
 
+describe("the hidden-contact policies", () => {
+  const snapshot = `select string_agg(oid || ':' || polrelid::regclass || ':' || polname, ',' order by polrelid, polname)
+                      from pg_policy where polname ~ '^(contacto_escondido|pessoa_escondida|lote_alheio)_';`;
+  const shape = (table: string, name: string) => `select polcmd::text || '|' || polpermissive::text || '|' || polroles::regrole[]::text
+      || '|' || coalesce(pg_get_expr(polqual, polrelid), '-') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), '-')
+      from pg_policy where polrelid = '${table}'::regclass and polname = '${name}';`;
+  const baseline = () => readFileSync(path.join(process.cwd(), "supabase/baseline.sql"), "utf8");
+
+  it("are left alone by the applier and by another application of the whole file", () => {
+    run("select public.fn_aplicar_contacto_escondido();");
+    const before = run(snapshot);
+    expect(before.split(",").length).toBeGreaterThan(100);
+    run("select public.fn_aplicar_contacto_escondido();");
+    expect(run(snapshot)).toBe(before);
+    run(`begin;\n${baseline()}\ncommit;`);
+    expect(run(snapshot)).toBe(before);
+  }, 300_000);
+
+  it.each([
+    ["missing", ""],
+    ["an open rule", "as restrictive for select to authenticated using (true)"],
+    ["permissive", "as permissive for select to authenticated using (true)"],
+    ["another role", "as restrictive for select to anon using (true)"],
+    ["another command", "as restrictive for all to authenticated using (true)"],
+  ])("are put back when %s", (_what, wrong) => {
+    const good = run(shape("public.crm_tasks", "contacto_escondido_select"));
+    run(`drop policy contacto_escondido_select on public.crm_tasks;${wrong ? `\ncreate policy contacto_escondido_select on public.crm_tasks ${wrong};` : ""}`);
+    run("select public.fn_aplicar_contacto_escondido();");
+    expect(run(shape("public.crm_tasks", "contacto_escondido_select"))).toBe(good);
+  });
+
+  // ALTER keeps the comment, and so does nothing to prove the text is still the written one.
+  it("are put back when edited by hand in place, and when left by an older version", () => {
+    const good = run(shape("public.crm_tasks", "contacto_escondido_select"));
+    run("alter policy contacto_escondido_select on public.crm_tasks using (true);");
+    run("select public.fn_aplicar_contacto_escondido();");
+    expect(run(shape("public.crm_tasks", "contacto_escondido_select"))).toBe(good);
+
+    // An older version wrote no mark, or a mark for another text.
+    for (const mark of ["null", "'older'"]) {
+      const before = run(snapshot);
+      run(`comment on policy contacto_escondido_select on public.crm_tasks is ${mark};`);
+      run("select public.fn_aplicar_contacto_escondido();");
+      expect(run(snapshot)).not.toBe(before);
+    }
+
+    const person = run(shape("public.people", "pessoa_escondida_select"));
+    run("alter policy pessoa_escondida_select on public.people using (true);");
+    run(`begin;\n${baseline()}\ncommit;`);
+    expect(run(shape("public.people", "pessoa_escondida_select"))).toBe(person);
+  }, 300_000);
+});
+
 describe("an optional module that fails", () => {
   const provision = (body: string) => `create or replace function public.fn_ouvidoria_provisionar() returns void
     language plpgsql security definer set search_path = public as $p$ begin ${body} end $p$;`;
