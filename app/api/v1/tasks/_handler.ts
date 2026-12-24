@@ -24,7 +24,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { audit } from "@/lib/audit";
-import { comIdempotencia, hashDoCorpo } from "@/lib/api/idempotency";
+import { autorDoPedido, comIdempotencia, hashDoCorpo } from "@/lib/api/idempotency";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
 import { seSetoresDesligado } from "@/lib/atendimento/setores-modulo";
@@ -493,8 +493,8 @@ export async function criarTarefaHandler(
   if (chave === null) return executar();
 
   const desfecho = await comIdempotencia({
-    db: supabase,
     organizationId: ctx.organization_id,
+    autor: autorDoPedido(ctx.actor),
     endpoint: ENDPOINT_IDEMPOTENCIA_TAREFAS,
     chave,
     corpo: input,

@@ -20,6 +20,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { sendStatusImage } = vi.hoisted(() => ({ sendStatusImage: vi.fn() }));
 
+vi.mock("@/lib/supabase/admin", async () => {
+  const { bancoDoServico } = await import("@/tests/helpers/banco-falso-do-status");
+  return { createAdminClient: () => bancoDoServico() };
+});
+
 vi.mock("@/lib/waha/client", () => ({
   getWahaClient: () => ({ sendStatusImage }),
 }));

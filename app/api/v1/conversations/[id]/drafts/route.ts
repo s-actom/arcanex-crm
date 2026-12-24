@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
-import { chaveDaRequisicao, comIdempotencia } from "@/lib/api/idempotency";
+import { autorDoPedido, chaveDaRequisicao, comIdempotencia } from "@/lib/api/idempotency";
 import { ApiError } from "@/lib/api/types";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
@@ -151,8 +151,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
       chave === null
         ? ({ tipo: "executou", resposta: await criar(), status: 201 } as const)
         : await comIdempotencia({
-            db: supabase,
             organizationId,
+            autor: autorDoPedido(actor),
             endpoint: ENDPOINT,
             chave,
             // O caminho entra no corpo: a MESMA chave em OUTRA conversa é

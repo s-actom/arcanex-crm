@@ -34,6 +34,10 @@ import {
   TTL_MS,
 } from "@/lib/api/idempotency";
 
+const admin = vi.hoisted(() => ({ atual: null as unknown }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => admin.atual }));
+
+const AUTOR = "a1b20000-0000-4000-8000-000000000003";
 const ORG = "a1b20000-0000-4000-8000-000000000001";
 const CHAVE = "a1b20000-0000-4000-8000-000000000002";
 const ENDPOINT = "/api/v1/message-templates";
@@ -204,7 +208,7 @@ const RECIBO_VALIDO = new Date(RELOGIO().getTime() + TTL_MS).toISOString();
 const RECIBO_VENCIDO = new Date(RELOGIO().getTime() - 1).toISOString();
 
 const CORPO = { title: "Boas-vindas" };
-const hashDoCorpoPadrao = hashDoCorpo(CORPO);
+const hashDoCorpoPadrao = hashDoCorpo({ autor: AUTOR, corpo: CORPO });
 const expiraReserva = new Date(RELOGIO().getTime() + JANELA_DA_RESERVA_MS).toISOString();
 const expiraRecibo = new Date(RELOGIO().getTime() + TTL_MS).toISOString();
 
@@ -229,8 +233,9 @@ function reserva(over: Partial<Linha> = {}): Linha {
 }
 
 function entrada(d: ReturnType<typeof duble>, executar: () => Promise<{ resposta: unknown; status: number }>) {
+  admin.atual = d.db;
   return {
-    db: d.db as never,
+    autor: AUTOR,
     organizationId: ORG,
     endpoint: ENDPOINT,
     chave: CHAVE,
@@ -359,6 +364,7 @@ describe("comIdempotencia", () => {
       expires_at: expiraReserva,
     });
     expect(posse.filtros).toEqual([
+      ["organization_id", ORG],
       ["id", "linha-fixture"],
       ["expires_at", RECIBO_VENCIDO],
     ]);
@@ -477,5 +483,23 @@ describe("a fronteira da coluna `bytea` (request_hash)", () => {
     // nenhum — erra para o lado do conflito, nunca do replay indevido.
     expect(hashLido({ inesperado: true })).toBeNull();
     expect(hashLido(null)).toBeNull();
+  });
+});
+
+describe("the receipt belongs to who asked", () => {
+  const executar = () => vi.fn(async () => ({ resposta: { id: "t2" }, status: 201 }));
+
+  it("another user's key with the same body neither replays nor runs", async () => {
+    const d = duble({ linhas: [recibo()] });
+    const efeito = executar();
+    expect(await comIdempotencia({ ...entrada(d, efeito), autor: "someone-else" })).toEqual({ tipo: "conflito" });
+    expect(efeito).not.toHaveBeenCalled();
+  });
+
+  it("a receipt written before the author was part of the hash does not run again", async () => {
+    const d = duble({ linhas: [recibo({ request_hash: hashDaColuna(hashDoCorpo(CORPO)) })] });
+    const efeito = executar();
+    expect(await comIdempotencia(entrada(d, efeito))).toEqual({ tipo: "conflito" });
+    expect(efeito).not.toHaveBeenCalled();
   });
 });

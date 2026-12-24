@@ -47,7 +47,7 @@
  * mesma chave recebe `idempotency_conflict` em vez do replay. É o lado seguro —
  * não reenvia — e some sozinho quando o recibo vence.
  */
-import { comIdempotencia } from "@/lib/api/idempotency";
+import { autorDoPedido, comIdempotencia } from "@/lib/api/idempotency";
 import { ApiError } from "@/lib/api/types";
 import type { McpContext } from "./types";
 
@@ -55,7 +55,7 @@ import type { McpContext } from "./types";
 const STATUS_DO_RECIBO = 200;
 
 export async function enviarComChave<T extends Record<string, unknown>>(entrada: {
-  ctx: Pick<McpContext, "supabase" | "organizationId" | "requestId">;
+  ctx: Pick<McpContext, "actor" | "organizationId" | "requestId">;
   /** A tag do recibo; a mesma de antes desta mudança, para cada ferramenta. */
   endpoint: string;
   /** Os argumentos da ferramenta como CHEGARAM, com ou sem `idempotency_key`. */
@@ -70,9 +70,9 @@ export async function enviarComChave<T extends Record<string, unknown>>(entrada:
   if (!chave) return executar();
 
   const desfecho = await comIdempotencia<T>({
-    db: ctx.supabase,
     // Do token, nunca dos argumentos: `ctx` é resolvido pelo servidor MCP.
     organizationId: ctx.organizationId,
+    autor: autorDoPedido(ctx.actor),
     endpoint,
     chave,
     corpo: pedido,

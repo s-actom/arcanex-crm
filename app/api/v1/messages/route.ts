@@ -13,7 +13,7 @@ import { resolveAuthDual } from "@/lib/api/auth-dual";
 import { callerOf, type Caller } from "@/lib/contacts/session-sees";
 import { ApiErrorCodes } from "@/lib/api/errors";
 import { FRASES_DE_FALHA } from "@/lib/channels/frases-de-falha";
-import { chaveDaRequisicao, comIdempotencia, type DesfechoIdempotente } from "@/lib/api/idempotency";
+import { autorDoPedido, chaveDaRequisicao, comIdempotencia, type DesfechoIdempotente } from "@/lib/api/idempotency";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
 import { fail, ok } from "@/lib/api/wrappers";
@@ -520,8 +520,8 @@ export async function POST(req: NextRequest): Promise<Response> {
       chave === null
         ? { tipo: "executou", resposta: await enviar(), status: 201 }
         : await comIdempotencia({
-            db: supabase,
             organizationId,
+            autor: autorDoPedido(actor),
             endpoint: ENDPOINT,
             chave,
             // O corpo VALIDADO define a identidade da operação — e é o corpo

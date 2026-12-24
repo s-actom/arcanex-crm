@@ -115019,6 +115019,23 @@ create policy agent_inbox_items_de_admin_update on public.agent_inbox_items
          or (select public.fn_is_platform_admin_full())
          or public.fn_role_at_least(organization_id, 'admin'));
 
+-- ---- permissoes: stored responses and sent copies are server-only (migration 9850) ----
+-- Stored responses of creation routes (idempotency_keys) and the text of what the engine sent (outbound_copies)
+-- carry contact data, and any member of the company read and changed them. Both become server-only: no policy and
+-- no privilege for a session or for anon. The server writes them with the service key or the direct connection.
+do $$
+declare p record;
+begin
+  for p in select policyname, tablename from pg_policies
+            where schemaname = 'public' and tablename in ('idempotency_keys', 'outbound_copies')
+  loop
+    execute format('drop policy %I on public.%I', p.policyname, p.tablename);
+  end loop;
+end $$;
+revoke all on public.idempotency_keys, public.outbound_copies from public, anon, authenticated;
+grant all on public.idempotency_keys, public.outbound_copies to service_role;
+notify pgrst, 'reload schema';
+
 -- ---- junction: every table is closed, whoever created it — LAST statements of this file ----
 do $$ begin perform public.fn_proteger_modulo_provisionado(); end $$;
 notify pgrst, 'reload schema';
