@@ -526,6 +526,8 @@ describe("no voice agent", () => {
       return [...line.heard(), ...read];
     };
     expect(await hears("es-AR")).toEqual(["ai", "es.ulaw"]);
+    // The team reads it in the same language.
+    expect(items()).toEqual([expect.objectContaining({ title: "La IA no pudo continuar una llamada — devuelva la llamada al cliente" })]);
     expect(await hears(null)).toEqual(["notice"]);
     expect(await hears("de-DE")).toEqual(["notice"]);
   });

@@ -42,7 +42,7 @@
  * seguem fora do escopo deste esqueleto.
  */
 
-import { normalizarIdioma, parseAcceptLanguage } from "@/lib/i18n/idiomas";
+import { idiomaDoTexto, parseAcceptLanguage } from "@/lib/i18n/idiomas";
 import net from "node:net";
 import { randomUUID } from "node:crypto";
 import {
@@ -105,7 +105,7 @@ function handOverWhenPossible(uuid: string, failure: VoiceFailure, find: () => P
       .maybeSingle();
     if (error) throw error;
     if (!ehOperante(org?.status)) return;
-    await handOverFailedCall(supabaseAdmin, { ...call, language: normalizarIdioma(org?.locale) }, failure);
+    await handOverFailedCall(supabaseAdmin, { ...call, language: idiomaDoTexto(org?.locale) }, failure);
   });
 }
 
@@ -608,7 +608,7 @@ async function atenderAudioSocket(
       void untilWritten(callRow.id, () =>
         handOverFailedCall(
           supabaseAdmin,
-          { organizationId: callRow.organization_id, callId: callRow.id, contactId: contactIdDaChamada, language: normalizarIdioma(locale) },
+          { organizationId: callRow.organization_id, callId: callRow.id, contactId: contactIdDaChamada, language: idiomaDoTexto(locale) },
           failure,
         ),
       );

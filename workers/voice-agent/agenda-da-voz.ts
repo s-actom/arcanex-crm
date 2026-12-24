@@ -29,6 +29,7 @@
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { diaLocalISO } from "@/lib/agenda/fuso";
 import { MOTIVOS_DO_SERVICO } from "@/lib/agenda/servicos/motivos";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { auditMcpToolCall } from "@/lib/mcp/audit";
@@ -40,6 +41,7 @@ import {
   crmListEventTypes,
   crmRescheduleAppointment,
 } from "@/lib/mcp/tools/agendamento";
+import { rotuloLocal } from "@/lib/tempo/agora";
 
 /** Dias que a voz olha para a frente quando a pessoa não diz o dia. */
 const DIAS_A_FRENTE_PADRAO = 7;
@@ -224,6 +226,31 @@ function porQueSemHorarios(payload: PayloadDeHorarios, idioma: Idioma | null): s
   return payload.publicou_horarios === false ? "O atendente ainda não publicou os horários dele." : null;
 }
 
+const SEM_CONFIRMAR = "Não consegui confirmar a agenda, então não sei dizer se há vaga";
+/** The reasons with which a service leaves out an hour because it could not read a calendar. */
+const CALENDARIO_POR_LER: ReadonlySet<string> = new Set(["availability_unverified", "publication_unavailable"]);
+
+/**
+ * Whether what was asked for may be missing only because a calendar could not be read. A service tells
+ * the reason of each hour, also for the days around the one asked for; a person's calendar does not,
+ * and then only an empty list is in doubt.
+ */
+function faltaConfirmar(payload: PayloadDeHorarios, dia?: string, hora?: string): boolean {
+  if (payload.agenda_externa_nunca_lida !== true) return false;
+  const semHorarios = listaDe(payload.horarios).length === 0;
+  const doServico = listaDe<{ inicio: string; motivo?: string | null }>(payload.servico?.horarios);
+  if (doServico.length === 0) return semHorarios;
+  const fuso = textoDe(payload.fuso_da_regra);
+  return doServico.some((h) => {
+    const inicio = new Date(h.inicio);
+    return (
+      CALENDARIO_POR_LER.has(textoDe(h.motivo)) &&
+      (!dia || diaLocalISO(inicio, fuso) === dia) &&
+      (semHorarios || horaDoQuando(rotuloLocal(inicio, fuso)) === hora)
+    );
+  });
+}
+
 // ─── tipos que as tools publicam ─────────────────────────────────────────────
 
 interface TipoFalado {
@@ -253,6 +280,10 @@ interface PayloadDeHorarios {
   publicou_horarios?: boolean;
   /** The list was cut: an hour that is not in it may be free. */
   ha_mais?: boolean;
+  /** Some calendar could not be read (see `faltaConfirmar`). */
+  agenda_externa_nunca_lida?: boolean;
+  fuso_da_regra?: string;
+  servico?: { horarios?: unknown };
 }
 
 // ─── a ponte ─────────────────────────────────────────────────────────────────
@@ -359,6 +390,7 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
       };
     }
     const alternativas = alternativasFaladas(payload);
+    if (faltaConfirmar(payload, args.dia, hora)) return { recusa: `${SEM_CONFIRMAR} nesse horário.${alternativas}` };
     return {
       recusa: duasFrases(
         alternativas === ""
@@ -411,7 +443,11 @@ export function montarAgendaDaVoz(entrada: ContextoDaAgendaNaVoz): AgendaDaVoz {
       const porque = porQueSemHorarios(payload, entrada.idioma);
       if (porque !== null) return porque;
       const horarios = listaDe<HorarioFalado>(payload.horarios);
-      if (horarios.length === 0) return "Não achei horário livre nesse período. Quer que eu olhe outro dia?";
+      if (horarios.length === 0) {
+        return faltaConfirmar(payload, args.dia)
+          ? `${SEM_CONFIRMAR}.`
+          : "Não achei horário livre nesse período. Quer que eu olhe outro dia?";
+      }
       const falados = horarios.slice(0, OPCOES_FALADAS).map((h) => falarQuando(h.quando));
       return duasFrases(`Tenho ${juntarFalado(falados)}. Qual serve para você?`);
     },

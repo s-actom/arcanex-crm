@@ -43,6 +43,7 @@ const TYPE = {
   default_owner_user_id: "owner", duration_minutes: 30, booking_window_days: 60,
 };
 let tables: Record<string, { data: unknown; error: { message: string } | null }>;
+let functions: Record<string, (args: Record<string, unknown>) => unknown>;
 const supabase = {
   from(table: string) {
     const answer = () => tables[table] ?? { data: [], error: null };
@@ -54,7 +55,7 @@ const supabase = {
     });
     return chain;
   },
-  rpc: async () => ({ data: [], error: null }),
+  rpc: async (name: string, args: Record<string, unknown>) => ({ data: functions[name]?.(args) ?? [], error: null }),
 } as never;
 
 const diary = () => montarAgendaDaVoz({ supabase, organizationId: ORG, callId: "call", agentId: "agent", contactId: CONTACT, idioma: "pt-BR" });
@@ -63,6 +64,7 @@ const textOf = (r: unknown) => (r as { mensagem: string }).mensagem;
 
 beforeEach(() => {
   fakes.authority.mockResolvedValue({ provider: "local" });
+  functions = {};
   tables = { calendar_event_types: { data: TYPE, error: null }, attendant_availability: { data: null, error: null } };
 });
 afterEach(() => {
@@ -169,6 +171,86 @@ describe("a free diary, of which the shared list brings only a part", () => {
     expect(await diary().executar("marcar", { event_type_slug: SLUG, starts_at: NOW })).toBe(said);
     // The same instant, written with another offset.
     expect(await diary().executar("remarcar", { appointment_id: APPOINTMENT, new_starts_at: "2030-01-07T09:00:00-03:00" })).toBe(said);
+  });
+});
+
+/**
+ * A service answers hour by hour. With a calendar that cannot be read, the hour comes as not available,
+ * with the reason `availability_unverified`, and leaves the list as the ones that are taken do.
+ */
+describe("a service with a calendar that could not be read", () => {
+  const TUESDAY = "2030-01-08";
+  const hourOf = (start: string) => new Date(Date.parse(start) - 3 * 3_600_000).toISOString().slice(0, 13); // São Paulo
+  /** Open from Monday to Friday, 9 to 18, one hour each. `reasonOf("2030-01-08T14")` is why it is not free. */
+  const service = (reasonOf: (hour: string) => string | null) => {
+    tables.calendar_event_types = { data: { ...TYPE, service_enabled: true }, error: null };
+    functions.fn_calendar_service_read = () => ({
+      event_type_id: APPOINTMENT, name: "Consulta inicial", slug: SLUG, is_active: true, service_enabled: true, booking_mode: "individual",
+      service_capacity: null, service_timezone: "America/Sao_Paulo", duration_minutes: 60, slot_interval_minutes: null, service_revision: 1,
+      requires_confirmation: false, destination_calendar_id: null, service_publication_mode: "none", professionals: [], resources: [], calendar_sources: [],
+      schedule: [1, 2, 3, 4, 5].map((weekday) => ({ weekday, timing_kind: "window", start_minute: 540, end_minute: 1080 })),
+    });
+    functions.fn_calendar_service_preview = ({ p_starts }) =>
+      (p_starts as string[]).map((start) => {
+        const reason = reasonOf(hourOf(start));
+        return { starts_at: start, available: reason === null, reason, ...(reason ? {} : { ends_at: new Date(Date.parse(start) + 3_600_000).toISOString() }) };
+      });
+  };
+  const thatDay = { dia: TUESDAY };
+  const both = async (args: { hora: string; dia?: string }) => {
+    const booking = await diary().preparar({ tipo: SLUG, ...args });
+    expect(await diary().preparar({ tipo: SLUG, ...args, remarcar: true })).toEqual(booking);
+    return booking;
+  };
+  const UNKNOWN = "Não consegui confirmar a agenda, então não sei dizer se há vaga";
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date("2030-01-07T11:00:00.000Z"), toFake: ["Date"] }); // Monday, 8 in the morning
+    vi.spyOn(crmListAppointments, "handler").mockResolvedValue({
+      compromissos: [{ id: APPOINTMENT, inicio: "2030-01-20T17:00:00.000Z", quando: "domingo 20/01 às 14:00", situacao: "confirmed", tipo: { slug: SLUG, nome: "Consulta inicial" } }],
+    });
+  });
+
+  it.each(["availability_unverified", "publication_unavailable"])("no hour could be confirmed (%s): it says so, and denies nothing", async (reason) => {
+    service(() => reason);
+    // What the shared tool answers: an empty list with no `motivo`, as a full diary.
+    const answer = await crmFindFreeSlots.handler({ event_type_slug: SLUG, dias_a_frente: 7 }, ctx);
+    expect(answer).toMatchObject({ horarios: [], publicou_horarios: true, agenda_externa_nunca_lida: true });
+    expect(answer).not.toHaveProperty("motivo");
+
+    expect(UNKNOWN).not.toMatch(FOR_THE_TEXT);
+    expect(await diary().horariosLivres({ tipo: SLUG })).toBe(`${UNKNOWN}.`);
+    expect(await diary().horariosLivres({ tipo: SLUG, ...thatDay })).toBe(`${UNKNOWN}.`);
+    expect(await both({ hora: "14:00" })).toEqual({ recusa: `${UNKNOWN} nesse horário.` });
+    expect(await both({ hora: "14:00", ...thatDay })).toEqual({ recusa: `${UNKNOWN} nesse horário.` });
+  });
+
+  it("only the afternoon could not be confirmed: the hour is not denied, and the ones that are free are offered", async () => {
+    service((hour) => (hour >= `${TUESDAY}T14` ? "availability_unverified" : hour.endsWith("T11") ? "capacity_reached" : null));
+    const offer = " Tenho terça-feira, 8 de janeiro, às 9 horas e terça-feira, 8 de janeiro, às 10 horas.";
+    expect(await both({ hora: "15:00", ...thatDay })).toEqual({ recusa: `${UNKNOWN} nesse horário.${offer}` });
+    expect(await both({ hora: "11:00", ...thatDay })).toEqual({ recusa: `Não tem vaga nesse horário.${offer}` });
+    expect(await both({ hora: "19:00", ...thatDay })).toEqual({ recusa: `Não tem vaga nesse horário.${offer}` });
+    expect(await diary().preparar({ tipo: SLUG, hora: "10:00", ...thatDay })).toHaveProperty("resumo");
+  });
+
+  it("the day asked for was read and is full: it is said, whatever happened with the next day", async () => {
+    service((hour) => (hour.startsWith(TUESDAY) ? "capacity_reached" : "availability_unverified"));
+    expect(await both({ hora: "14:00", ...thatDay })).toEqual({ recusa: "Não tem vaga nesse horário. Quer que eu olhe outro dia?" });
+    expect(await diary().horariosLivres({ tipo: SLUG, ...thatDay })).toBe("Não achei horário livre nesse período. Quer que eu olhe outro dia?");
+  });
+
+  it("a person's calendar that was never read comes without the reason of each hour: only an empty list is in doubt", async () => {
+    const answer = { publicou_horarios: true, agenda_externa_nunca_lida: true, fuso_da_regra: "America/Sao_Paulo" };
+    const find = vi.spyOn(crmFindFreeSlots, "handler").mockResolvedValue({ ...answer, horarios: [] });
+    expect(await diary().horariosLivres({ tipo: SLUG })).toBe(`${UNKNOWN}.`);
+    expect(await both({ hora: "14:00" })).toEqual({ recusa: `${UNKNOWN} nesse horário.` });
+    find.mockResolvedValue({ ...answer, horarios: [{ inicio: `${TUESDAY}T12:00:00.000Z`, quando: "terça-feira 08/01 às 09:00" }] });
+    expect(await both({ hora: "14:00" })).toEqual({ recusa: "Não tem vaga nesse horário. Tenho terça-feira, 8 de janeiro, às 9 horas." });
+    // Read, and full.
+    find.mockResolvedValue({ ...answer, agenda_externa_nunca_lida: false, horarios: [] });
+    expect(await diary().horariosLivres({ tipo: SLUG })).toBe("Não achei horário livre nesse período. Quer que eu olhe outro dia?");
+    expect(await both({ hora: "14:00" })).toEqual({ recusa: "Não tem vaga nesse horário. Quer que eu olhe outro dia?" });
   });
 });
 
