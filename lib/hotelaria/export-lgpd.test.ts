@@ -5,7 +5,7 @@
  * é consultada.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const estado = vi.hoisted(() => ({ instalados: [] as string[], falha: false, lidas: [] as string[], filtros: [] as [string, unknown][], filtrosAmostra: [] as [string, unknown][] }));
+const estado = vi.hoisted(() => ({ instalados: [] as string[], falha: false, lidas: [] as string[], amostras: undefined as unknown[] | undefined, filtros: [] as [string, unknown][], filtrosAmostra: [] as [string, unknown][] }));
 const AMOSTRA_DELE = { id: "propriedade-a", nome: "Pousada Sintética", amostra_em: "2026-12-04T10:00:00Z", amostra: { guest: { email: "PESSOA@sintetica.test" } } };
 const AMOSTRA_EM_LOTE = {
   id: "propriedade-c", nome: "Resort Sintético", amostra_em: "2026-12-04T12:00:00Z", mapeamento: { lista: "reservas" },
@@ -25,7 +25,7 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({
   from: (tabela: string) => {
     estado.lidas.push(tabela);
     let modulo: string | null = null;
-    const linhas = tabela === "hotelaria_reservas" ? [RESERVA] : tabela === "hotelaria_propriedades" ? [AMOSTRA_DELE, AMOSTRA_DE_OUTRO, AMOSTRA_EM_LOTE] : [];
+    const linhas = tabela === "hotelaria_reservas" ? [RESERVA] : tabela === "hotelaria_propriedades" ? (estado.amostras ?? [AMOSTRA_DELE, AMOSTRA_DE_OUTRO, AMOSTRA_EM_LOTE]) : [];
     const error = tabela === "hotelaria_reservas" && estado.falha ? { code: "42P01", message: "tabela faltou" } : null;
     const q: unknown = new Proxy({}, { get: (_, prop) => {
       if (prop === "then") return (ok: (v: unknown) => unknown, falha: (e: unknown) => unknown) => Promise.resolve({ data: error ? null : linhas, error, count: 0 }).then(ok, falha);
@@ -47,9 +47,9 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({
   }, rpc: async () => ({ data: null, error: null }),
 }) }));
 import { collectExportData } from "@/lib/lgpd/export-collector";
-import { O_QUE_FICA } from "@/lib/lgpd/copia-do-titular";
+import { O_QUE_FICA, partesDoArquivoDoTitular } from "@/lib/lgpd/copia-do-titular";
 const args = { organizationId: "org-sintetica", requestId: "pedido-sintetico", contactId: "contato-a", externalCustomerId: null };
-beforeEach(() => { estado.instalados = []; estado.falha = false; estado.lidas = []; estado.filtros = []; estado.filtrosAmostra = []; });
+beforeEach(() => { estado.instalados = []; estado.falha = false; estado.lidas = []; estado.amostras = undefined; estado.filtros = []; estado.filtrosAmostra = []; });
 describe("export LGPD do módulo hotelaria", () => {
   it("sem o módulo, o export continua idêntico: nenhuma chave nova e a tabela nem é lida", async () => {
     const sem = await collectExportData(args);
@@ -79,6 +79,20 @@ describe("export LGPD do módulo hotelaria", () => {
     ]);
     expect(JSON.stringify(data.hotelaria_amostras)).not.toContain("outra@pessoa.test");
     expect(estado.filtrosAmostra).toContainEqual(["organization_id", "org-sintetica"]);
+  });
+  it.each(["PT", "BR"])("%s: the copy file carries the data subject's booking and nobody else's", async (pais) => {
+    estado.instalados = ["hotelaria"];
+    const dele = { guest: { email: " PESSOA@sintetica.test ", name: "Pessoa" }, room: { n: "214" } };
+    estado.amostras = [
+      // An address that only contains his.
+      { id: "p1", nome: "A", amostra_em: null, amostra: { guest: { email: "maispessoa@sintetica.test", name: "Vizinha Um" } } },
+      // Bookings keyed by number instead of a list.
+      { id: "p2", nome: "B", amostra_em: null, amostra: { hotel: { id: "H-9" }, bookings: { "1001": dele, "1002": { guest: { name: "Vizinha Dois" } } } } },
+    ];
+    let copia = "";
+    for (const parte of partesDoArquivoDoTitular(await collectExportData(args), pais)) copia += parte;
+    expect(copia).toContain("214");
+    expect(copia).not.toContain("Vizinha");
   });
   it("módulo instalado com falha de leitura aborta a coleta, nunca exporta pela metade", async () => {
     estado.instalados = ["hotelaria"]; estado.falha = true;
