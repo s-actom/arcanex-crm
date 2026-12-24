@@ -40,7 +40,7 @@ type Consulta = {
 };
 
 /** Executa o processador público inteiro; só a persistência é dublada, sem rede. */
-function banco(falhasDeVinculo = 0, settingsDaOrg: Record<string, unknown> | null = null, numeroRecusado = false) {
+function banco(falhasDeVinculo = 0, settingsDaOrg: Record<string, unknown> | null = null, numeroRecusado = false, contactosAceites = 0) {
   const escritas: Escrita[] = [];
   let sequencia = 0;
   const cliente = {
@@ -80,7 +80,7 @@ function banco(falhasDeVinculo = 0, settingsDaOrg: Record<string, unknown> | nul
           error: null,
         }),
         single: async () =>
-          numeroRecusado && tabela === "contacts"
+          numeroRecusado && tabela === "contacts" && contactosAceites-- <= 0
             ? ({ data: null, error: { code: "23505", message: 'violates "uniq_contacts_org_phone"' } } as never)
             : { data: { id: `${tabela}-${++sequencia}` }, error: null },
         then(resolve: (valor: RespostaDeEscrita) => unknown) {
@@ -375,5 +375,22 @@ describe("a number the session cannot read but the database refuses", () => {
       person_id: null,
     });
     expect(apagados).toContainEqual(["people", "id", expect.stringMatching(/^people-/)]);
+  });
+
+  it("keeps a person an earlier row already created", async () => {
+    apagados.length = 0;
+    const db = banco(0, null, true, 1);
+    await processCompaniesPeopleImport(db.cliente, {
+      organizationId: "11111111-1111-4111-8111-111111111111",
+      userId: "22222222-2222-4222-8222-222222222222",
+      batchId: "33333333-3333-4333-8333-333333333333",
+      sheet: { headers: ["Pessoa", "Telefone"], rows: [["Pessoa A", "85999991111"], ["Pessoa A", "85999992222"]] },
+      mapping: { person_name: "Pessoa", phone: "Telefone" },
+      enrichCompanies: false,
+    });
+    const linhas = db.escritas.filter((e) => e.tabela === "import_rows" && e.operacao === "update").map((e) => e.dados);
+    expect(linhas[1]).toMatchObject({ status: "conflict", person_id: expect.stringMatching(/^people-/) });
+    expect(linhas[1]!.person_id).toBe(linhas[0]!.person_id);
+    expect(apagados).toEqual([]);
   });
 });
