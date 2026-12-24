@@ -221,15 +221,14 @@ read -r -p "Digite 'RESTAURAR' para confirmar: " a
 # da carga, e sem marca de outra execução, desfaz a pausa. Depois que ela começa
 # (`marca_da_carga`), só a conferência fechada NESTA execução religa (ela esvazia a
 # variável): o arquivo pode sumir, e aí ele é escrito de novo.
-conf_dir=""; psql_log=""; pausou=""; CRM_NO_AR=""; marca_da_carga=""
+conf_dir=""; psql_log=""; pausou=""; CRM_NO_AR=""; marca_da_pausa=""; marca_da_carga=""
 
 religar_tudo() {
   manutencao_desce
   religar_o_supabase
   # shellcheck disable=SC2086
-  if [ -n "$CRM_NO_AR" ] && ! dc up -d $CRM_NO_AR </dev/null >/dev/null 2>&1; then
-    c_red "⛔ O app não voltou sozinho. Para subir à mão:  docker compose $(dc_files) up -d $CRM_NO_AR"
-  fi
+  ligar_servicos $CRM_NO_AR
+  [ -z "$SERVICOS_FORA" ] || c_red "$(t "⛔ Não voltaram: {1}. Para ligar à mão:  {2}" "$SERVICOS_FORA" "docker compose $(dc_files) up -d $SERVICOS_FORA")"
   pausou=""
 }
 
@@ -240,6 +239,7 @@ ao_sair() {
   # Os blocos de auth guardados em conf_dir têm hash de senha e segredo de MFA.
   rm -rf ${conf_dir:+"$conf_dir"} ${psql_log:+"$psql_log"} "$MEUS_TMP".*
   if [ -n "$pausou" ]; then
+    if [ -n "$marca_da_pausa" ] && [ -z "$marca_da_carga" ]; then apagar_registo; fi
     if [ -n "$marca_da_carga" ] && ! acesso_pendente; then
       ( umask 077; printf '%s\n' "$marca_da_carga" > "$(arquivo_em_curso)" )
     fi
@@ -259,10 +259,16 @@ trap 'exit 129' HUP
 
 CRM_NO_AR="$(crm_no_ar | tr '\n' ' ')"
 if em_curso; then
-  CRM_NO_AR="$(printf '%s\n' $CRM_NO_AR $(ler_registo servicos) | grep -xE 'app|worker|scheduler|waha' | sort -u | tr '\n' ' ' || true)"
+  CRM_NO_AR="$(printf '%s\n' $CRM_NO_AR $(ler_registo servicos) | grep -xE "${SERVICOS_DO_BANCO// /|}|waha" | sort -u | tr '\n' ' ' || true)"
 fi
 medir_o_que_para
 pausou=1
+# Killed while they stop, the next run would find them off and take them for never on.
+if ! em_curso; then
+  marca_da_pausa=1
+  marcar_acesso_pendente "$CRM_NO_AR" \
+    || die "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): nada foi restaurado."
+fi
 pausar_o_que_fala_com_o_banco
 # Desligado de propósito não é queda: o agente do host não pode "voltar" por isso.
 vigia_encerrar
@@ -666,7 +672,8 @@ listar_o_que_o_produto_nao_declara
 if [ -n "$NUVEM" ]; then
   c_ylw "⚠ Supabase na nuvem: se você desligou a Data API, ligue de novo no painel (com o schema public exposto)."
 fi
-if [ -n "$CRM_NO_AR" ]; then
+if [ -n "$SERVICOS_FORA" ]; then :   # said above, in red
+elif [ -n "$CRM_NO_AR" ]; then
   c_ylw "O sistema foi religado. Para conferir: bash selfhost-kit/healthcheck.sh"
 else
   c_ylw "O sistema já estava desligado antes da restauração. Para ligar: docker compose $(dc_files) up -d"

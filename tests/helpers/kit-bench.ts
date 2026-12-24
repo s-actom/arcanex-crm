@@ -62,6 +62,10 @@ supabase() {
     [ "$s" != auth ] || sed -n 's/.*HOOK_MFA_VERIFICATION_ATTEMPT_ENABLED: "\\{0,1\\}\\([a-z]*\\).*/\\1/p' "$KIT_STATE/login" >> "$KIT_STATE/brakes"
   done
 }
+# The voice agent has a profile: Compose names it only when that is on, in the .env or for the call.
+services() {
+  ls "$S" | grep -v '^supabase-' | { [[ "\${COMPOSE_PROFILES-$(sed -n 's/^COMPOSE_PROFILES=//p' .env)}" == *telefonia* ]] && cat || grep -vx voice-agent; }
+}
 real() {
   case "$PWD/\${1:-}" in */.runtime/supabase/compose) shift; supabase "$@"; return ;; esac
   case "\${1:-}" in
@@ -104,7 +108,7 @@ real() {
       shift; while [ "\${1:-}" = -f ]; do shift 2; done
       local what="\${1:-}" s image; shift || true
       case "$what" in
-        config) ls "$S" | grep -v '^supabase-' ;;
+        config) services ;;
         ps) for s in $(ls "$S" | grep -v '^supabase-'); do echo "$s $(cut -d' ' -f1 "$S/$s")"; done ;;
         images) cut -d' ' -f2 "$S/app" ;;
         stop) for s in "$@"; do [ ! -f "$S/$s" ] || set_state "exited $(cut -d' ' -f2 "$S/$s")" "$s"; done ;;
@@ -115,7 +119,7 @@ real() {
           image="\${APP_IMAGE:-$(sed -n 's/^APP_IMAGE=//p' .env)}"
           [ "\${image##*:}" != "\${UP_FAILS:-none}" ] || return 1
           case "$s" in *--force-recreate*caddy*) cksum < Caddyfile.single-server > "$KIT_STATE/caddyfile" ;; esac
-          [ $# -gt 0 ] || set -- $(ls "$S" | grep -v '^supabase-')
+          [ $# -gt 0 ] || set -- $(services)
           case " $* " in *" app "*) [ ! -f "$KIT_STATE/notice" ] || : > "$KIT_STATE/notice-over-app" ;; esac
           case " $* " in *" app "*) locked_out "app started" ;; esac
           for s in "$@"; do set_state "running \${image##*:}" "$s"; done ;;
@@ -136,7 +140,7 @@ real() {
       what="$1"; shift
       for s in "$@"; do [ ! -f "$S/$s" ] || set_state "$([ "$what" = stop ] && echo exited || echo running) -" "$s"; done ;;
     rm) case "$*" in *arcanex-manutencao*) rm -f "$KIT_STATE/notice" ;; esac ;;
-    image) [ -z "\${NO_REGISTRY:-}" ] || return 1 ;;
+    image) [ -z "\${NO_REGISTRY:-}" ] || return 1; [ -z "\${UP_TO_DATE:-}" ] || echo app@sha256:0 ;;
   esac
 }
 case "$cut_now" in

@@ -1276,6 +1276,9 @@ servicos_no_ar() {
 ligar_servicos() {  # <service>...
   local s conhecidos no_ar pedir="" recusados=" "
   conhecidos="$(dc config --services 2>/dev/null || true)"
+  # It may have been turned on without the profile in the .env, and it was running.
+  case "${conhecidos:+ $* }" in *" voice-agent "*) conhecidos="$conhecidos
+$(COMPOSE_PROFILES=telefonia dc config --services 2>/dev/null || true)" ;; esac
   for s in "$@"; do
     if [ -z "$conhecidos" ] || grep -qxF -- "$s" <<<"$conhecidos"; then pedir="$pedir $s"; fi
   done
@@ -1285,6 +1288,13 @@ ligar_servicos() {  # <service>...
   no_ar=" $(servicos_no_ar || true)"; SERVICOS_FORA=""
   # One that Docker refused may still be running, with the images of before.
   for s in $pedir; do case "$recusados|$no_ar" in *" $s "*"|"*) ;; *"|"*" $s "*) continue ;; esac; SERVICOS_FORA="$SERVICOS_FORA${SERVICOS_FORA:+ }$s"; done
+}
+
+# After the general `up -d`, which leaves out one that ran without its profile in the .env.
+ligar_a_voz_que_corria() {  # <service that was running>...
+  case " $* " in *" voice-agent "*) ;; *) return 0 ;; esac
+  ligar_servicos voice-agent
+  [ -z "$SERVICOS_FORA" ] || c_red "$(t "⛔ Não voltaram: {1}. Para ligar à mão:  {2}" "$SERVICOS_FORA" "docker compose $(dc_files) up -d $SERVICOS_FORA")"
 }
 
 # What the newer version turned on and was not running before.
@@ -1432,7 +1442,8 @@ retomar_restauro_deste_banco() {
   if em_curso || ! api_parada || ! marca_deste_banco "$(arquivo_da_api_parada)"; then return 1; fi
   no_ar="$(servicos_no_ar || true)"
   mv -f "$(arquivo_da_api_parada)" "$(arquivo_em_curso)" || return 1
-  [ -z "$no_ar" ] || gravar_registo "servicos=$no_ar"
+  # shellcheck disable=SC2086
+  [ -z "$no_ar" ] || juntar_servicos $no_ar
 }
 # The same mark, covered by the record of something else that was cut with the .env pointing
 # at another database. Finishing that here would open a database that is not whole.
@@ -1576,11 +1587,14 @@ recusar_instalacao_por_acabar() {
   die "$(t "Instalação interrompida: nada foi alterado.")"
 }
 
+# The services that hold the address of the database: stopped while it changes, recorded, and
+# created again with the .env of now. A test reads the compose files and wants every one here.
+SERVICOS_DO_BANCO="app worker scheduler voice-agent"
 # Quem do CRM está no ar, pelos rótulos que o compose grava em cada contêiner.
 crm_no_ar() {
   docker ps --filter "label=com.docker.compose.project=$(nome_do_projeto_atual)" \
     --format '{{.Label "com.docker.compose.service"}}' 2>/dev/null \
-    | grep -xE 'app|worker|scheduler' | sort -u || true
+    | grep -xE "${SERVICOS_DO_BANCO// /|}" | sort -u || true
 }
 
 # What this run will stop and, from the record, what a run that was cut had stopped.
@@ -1597,9 +1611,21 @@ medir_o_que_para() {
     PARADOS="$(printf '%s\n' "$PARADOS" "$(ler_registo api | tr ' ' '\n')" | sed '/^$/d' | sort -u)"
   fi
 }
+# Adds to the record the services it does not have yet.
+juntar_servicos() {  # <service>...
+  local tem faltam; tem="$(ler_registo servicos)"
+  faltam="$(printf '%s\n' "$@" | grep -vxF -- "$(tr ' ' '\n' <<<"$tem")" | tr '\n' ' ' || true)"
+  [ -z "$faltam" ] || gravar_registo "servicos=${tem:+$tem }$faltam"
+}
 pausar_o_que_fala_com_o_banco() {
+  local rodam s; rodam="$(crm_no_ar)"
+  # A run cut by an older kit left the voice agent on and out of its record.
+  # shellcheck disable=SC2086
+  if [ -n "$rodam" ] && em_curso; then juntar_servicos $rodam || true; fi
   c_ylw "$(t "Pausando o sistema para mexer no banco com segurança.")"
   dc stop app worker scheduler >/dev/null 2>&1 || true
+  # One of a profile is named only where it runs: elsewhere Compose may not know it.
+  for s in $rodam; do case "$s" in app|worker|scheduler) ;; *) dc stop "$s" >/dev/null 2>&1 || true ;; esac; done
   if [ -n "$PARADOS" ]; then
     # shellcheck disable=SC2086
     docker stop $PARADOS >/dev/null 2>&1 || true

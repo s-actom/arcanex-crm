@@ -114,6 +114,8 @@ describe("the whole restore.sh", () => {
     over(run);
     expect(difference(DB, SOURCE)).toEqual([]);
     expect(run.out).toContain("banco restaurado");
+    // Who has no phones hears nothing of them, and gets no container of theirs.
+    expect(kit.calls() + run.out).not.toMatch(/voice-agent/);
     // What it says the product does not declare is only what is not of the product.
     const list = run.out.split("O produto não declara o que segue")[1]!.split("\n").slice(1).filter((l) => l.startsWith("    "));
     expect(list.filter((l) => !l.includes("zz_shop")), list.join("\n")).toEqual([]);
@@ -359,6 +361,63 @@ describe("the whole restore.sh", () => {
     over(next);
     expect(difference(DB, SOURCE)).toEqual([]);
   }, 900_000);
+
+  // It answers calls with the address of the database it was created with: left on, it would write them in the old one.
+  describe("with the voice agent on", () => {
+    const PHONES = [...RUNNING, "voice-agent 0.9.0"].sort();
+    const phones = () => {
+      ready();
+      kit.installed("v0.9.0", { scheduler: "exited", "voice-agent": "running" });
+    };
+    const back = (run: Run) => {
+      ok(run);
+      expect(kit.running(), run.out).toEqual(PHONES);
+      expect(kit.record()).toBe("");
+    };
+    const cut = async (env: Record<string, string>) => {
+      const run = await restore(copy, env);
+      expect(run.signal, run.out).toBe("SIGKILL");
+      expect(kit.record()).toMatch(/^servicos=.*\bvoice-agent\b/m);
+      expect(kit.running()).toEqual(["caddy 0.9.0", "waha 0.9.0"]);
+    };
+
+    it("stops before the load and is created again once the door is open", async () => {
+      phones();
+      back(await restore(copy));
+      const calls = kit.calls().split("\n").map((c) => c.trim());
+      const at = (what: RegExp) => calls.findIndex((c) => what.test(c));
+      expect(at(/^compose .*stop voice-agent$/)).toBeGreaterThan(-1);
+      expect(at(/^compose .*stop voice-agent$/)).toBeLessThan(at(/psql postgresql:\/\/x\/y$/));
+      expect(at(/^compose .* up -d .*voice-agent/)).toBeGreaterThan(at(/-qtA -f -$/));
+    }, 600_000);
+
+    it("cut while the services stop: the same command finds what was on, the voice agent too", async () => {
+      phones();
+      const run = await restore(copy, { CUT: "compose * stop app*", CUT_WHEN: "after" });
+      expect(run.signal, run.out).toBe("SIGKILL");
+      expect(kit.record()).toMatch(/^servicos=app voice-agent worker/m);
+      expect(kit.running()).not.toContain("app 0.9.0");
+      back(await restore(copy));
+    }, 600_000);
+
+    it("cut while the data goes in: the same command, once the database is empty again, brings it back", async () => {
+      phones();
+      await cut({ CUT: LOAD, CUT_WHEN: "before" });
+      database(DB, EMPTY);
+      back(await restore(copy));
+    }, 600_000);
+
+    it.each(["cut by this kit", "cut by an older kit, which left it on and out of the record"])("cut while the access rules go in, %s: the update brings it back", async (who) => {
+      phones();
+      await cut({ CUT: RULES, CUT_WHEN: "before" });
+      if (who !== "cut by this kit") {
+        const record = join(kit.repo, ".arcanex-em-curso");
+        writeFileSync(record, readFileSync(record, "utf8").replace(/ ?voice-agent/, ""));
+        writeFileSync(join(kit.state, "services/voice-agent"), "running 0.9.0\n");
+      }
+      back(await kit.update());
+    }, 600_000);
+  });
 
   describe("the files of the copy", () => {
     let withFiles = "";

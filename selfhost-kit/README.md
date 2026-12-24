@@ -201,9 +201,10 @@ tunnel only works with a hosted Supabase project.
 
 ## Restoring a backup
 
-`restore.sh` only restores into an **empty** database. The app, the worker, the scheduler
-and the database API stay stopped while it runs. After loading the data it re-applies
-`baseline.sql`, checks the database access rules and starts the system only when they match.
+`restore.sh` only restores into an **empty** database. The app, the worker, the scheduler,
+the voice agent (when it was running) and the database API stay stopped while it runs. After
+loading the data it re-applies `baseline.sql`, checks the database access rules and starts the
+system only when they match.
 
 **Into another Supabase project.** Point `.env` at the new, empty project before running
 `restore.sh`. Four lines change: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,

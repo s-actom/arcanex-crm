@@ -322,9 +322,10 @@ if acesso_pendente; then
       refuse "$(t "Este banco está vazio: o que a cópia trouxe já não está nele. Para repor, rode:  {1}" "bash selfhost-kit/restore.sh <arquivo-db-*.sql.gz>")" ;;
     \|ficheiros) refuse "$(t "O banco não respondeu. Não mexi nele.")" ;;
   esac
-  TARGET_TAG="$INSTALADA"; ORIGEM="$INSTALADA"; SERVICOS="$(ler_registo servicos)"; RESTAURO=1; ASSUMIU=1
+  TARGET_TAG="$INSTALADA"; ORIGEM="$INSTALADA"; RESTAURO=1; ASSUMIU=1
   medir_o_que_para
   pausar_o_que_fala_com_o_banco
+  SERVICOS="$(ler_registo servicos)"
   if [ -z "$DESTE_BANCO" ] || [ "$REG_ETAPA" = banco ]; then
     step "$(t "Acabando a restauração: as regras de acesso do banco")"
     EXTRA=""
@@ -449,6 +450,8 @@ if [ -n "$MESMA_TAG" ] && [ -z "$FORCE" ] && ! em_curso && ! image_desatualizada
     c_ylw "  A atualização anterior não terminou. Para concluí-la:"
     c_ylw "    bash selfhost-kit/update.sh --to $TARGET_TAG --force"
   fi
+  # No answer is not an empty database.
+  [ "$(tabelas_nossas)" != 0 ] || refuse "$(t "Este banco está vazio: não tem nenhuma tabela do CRM. Para repor uma cópia, rode:  {1}" "bash selfhost-kit/restore.sh <arquivo-db-*.sql.gz>")"
   c_grn "✓ Você já está na versão mais recente ($TARGET_TAG). Nada a atualizar."
   subir_para_ler_o_par
   exit 0
@@ -1019,6 +1022,8 @@ if ! subir_o_parque; then
     exit 1
   fi
 fi
+# shellcheck disable=SC2086
+ligar_a_voz_que_corria $SERVICOS
 
 # O Caddyfile entra no container por bind mount de UM ARQUIVO, e bind mount de
 # arquivo fica preso ao inode. O `git pull` não edita o arquivo: escreve outro e
