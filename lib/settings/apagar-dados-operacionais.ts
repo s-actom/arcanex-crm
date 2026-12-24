@@ -75,7 +75,12 @@ export type TabelaOperacional =
   // base de teste deixava empresas, pessoas e lotes de importação para trás.
   | "import_batches"
   | "people"
-  | "companies";
+  | "companies"
+  // Copies of names and phones; the screen lists no line for them, only the records they copy.
+  | "agent_inbox_items"
+  | "idempotency_keys"
+  | "outbound_copies"
+  | "event_log";
 
 /**
  * A ordem é a do apagamento e é significativa: quem tem FK RESTRICT para
