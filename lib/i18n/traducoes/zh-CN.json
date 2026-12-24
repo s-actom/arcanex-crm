@@ -6311,6 +6311,7 @@
   "A voz usa o modelo {modelo}, que o fornecedor desliga em {data}": "语音使用模型 {modelo}，供应商将于 {data} 停用该模型",
   "A partir dessa data as chamadas passam a usar {substituto}. Confirme o modelo em IA, Agentes, aba Voz, e faça uma chamada de teste.": "自该日期起，通话将使用 {substituto}。请在“AI、智能体、语音”标签页确认模型，并拨打一次测试电话。",
   "Desculpe, não foi possível continuar esta ligação. A nossa equipe já foi avisada. Até logo.": "抱歉，本次通话无法继续。我们的团队已收到通知。再见。",
+  "Não tem vaga nesse horário, mas não consegui confirmar o resto da agenda.": "这个时间没有空位，但日程的其余部分我无法确认。",
   "A IA não conseguiu continuar uma ligação — ligue de volta ao cliente": "AI 无法继续一通电话——请回拨客户",
   "A ligação terminou antes do fim do atendimento.": "通话在服务完成之前结束。",
   "O fornecedor de voz recusou a configuração: confirme o modelo em IA, Agentes, aba Voz": "语音供应商拒绝了配置：请在 AI、智能体、语音标签页中确认模型",

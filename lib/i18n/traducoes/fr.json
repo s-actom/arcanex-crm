@@ -17981,6 +17981,7 @@
   "A voz usa o modelo {modelo}, que o fornecedor desliga em {data}": "La voix utilise le modèle {modelo}, que le fournisseur désactive le {data}",
   "A partir dessa data as chamadas passam a usar {substituto}. Confirme o modelo em IA, Agentes, aba Voz, e faça uma chamada de teste.": "À partir de cette date, les appels utiliseront {substituto}. Vérifiez le modèle dans IA, Agents, onglet Voix, et passez un appel d'essai.",
   "Desculpe, não foi possível continuar esta ligação. A nossa equipe já foi avisada. Até logo.": "Désolé, il n'a pas été possible de poursuivre cet appel. Notre équipe a déjà été prévenue. Au revoir.",
+  "Não tem vaga nesse horário, mas não consegui confirmar o resto da agenda.": "Ce créneau n'est pas disponible, mais je n'ai pas pu confirmer le reste de l'agenda.",
   "A IA não conseguiu continuar uma ligação — ligue de volta ao cliente": "L'IA n'a pas pu poursuivre un appel — rappelez le client",
   "A ligação terminou antes do fim do atendimento.": "L'appel s'est terminé avant la fin de la prise en charge.",
   "O fornecedor de voz recusou a configuração: confirme o modelo em IA, Agentes, aba Voz": "Le fournisseur vocal a refusé la configuration : vérifiez le modèle dans IA, Agents, onglet Voix",

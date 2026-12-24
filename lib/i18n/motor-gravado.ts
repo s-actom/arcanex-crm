@@ -32,6 +32,7 @@ export const TEXTOS_DO_MOTOR_GRAVADO = {
   "A voz usa o modelo {modelo}, que o fornecedor desliga em {data}": { es: "La voz usa el modelo {modelo}, que el proveedor desactiva el {data}" },
   "A partir dessa data as chamadas passam a usar {substituto}. Confirme o modelo em IA, Agentes, aba Voz, e faça uma chamada de teste.": { es: "A partir de esa fecha las llamadas usarán {substituto}. Revise el modelo en IA, Agentes, pestaña Voz, y haga una llamada de prueba." },
   "Desculpe, não foi possível continuar esta ligação. A nossa equipe já foi avisada. Até logo.": { es: "Disculpe, no fue posible continuar esta llamada. Nuestro equipo ya fue avisado. Hasta luego." },
+  "Não tem vaga nesse horário, mas não consegui confirmar o resto da agenda.": { es: "No hay disponibilidad en ese horario, pero no pude confirmar el resto de la agenda." },
   "A IA não conseguiu continuar uma ligação — ligue de volta ao cliente": { es: "La IA no pudo continuar una llamada — devuelva la llamada al cliente" },
   "A ligação terminou antes do fim do atendimento.": { es: "La llamada terminó antes de completar la atención." },
   "O fornecedor de voz recusou a configuração: confirme o modelo em IA, Agentes, aba Voz": { es: "El proveedor de voz rechazó la configuración: revise el modelo en IA, Agentes, pestaña Voz" },
