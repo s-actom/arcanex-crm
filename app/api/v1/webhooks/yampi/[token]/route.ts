@@ -22,18 +22,17 @@
 import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { createHash, randomUUID } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
-import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
-import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { claimedNotice, emitClaimedNotice, emitResentNotice } from "@/lib/webhooks/emit-once";
 import {
   MAX_STORE_BODY_BYTES,
   mayAuditRefusal,
-  STORE_REQUESTS_PER_MINUTE,
+  overStoreLimit,
+  strangerLimit,
 } from "@/lib/webhooks/store-receiver";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 import { isSupportedYampiEvent, YAMPI_PROVIDER, yampiEventToLogType } from "@/lib/yampi/config";
@@ -70,15 +69,6 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     return fail("not_found", "invalid yampi webhook token", 404);
   }
 
-  const ip = ipDoCliente(req.headers);
-  const limits = [
-    ...(ip ? [await checkRateLimit(`yampi_webhook_ip:${ip}`, STORE_REQUESTS_PER_MINUTE, 60)] : []),
-    await checkRateLimit(`yampi_webhook:${token}`, STORE_REQUESTS_PER_MINUTE, 60),
-  ];
-  if (limits.some((limit) => !limit.allowed)) {
-    return fail("rate_limited", "too_many_requests", 429, { headers: { "Retry-After": "60" } });
-  }
-
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "yampi"))) {
     return await recusaDeModulo(undefined, fail("not_found", "yampi_module_disabled", 404));
@@ -97,7 +87,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     return fail("internal_error", "webhook_lookup_failed", 500);
   }
   if (!integration || integration.status === "disconnected") {
-    return ok({ accepted: false, reason: "tenant_not_found" });
+    return (await strangerLimit(req.headers)) ?? ok({ accepted: false, reason: "tenant_not_found" });
   }
 
   if (!(await moduloLigado(admin, "yampi", integration.organization_id))) {
@@ -145,7 +135,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
         metadata: { event },
       });
     }
-    return fail("unauthenticated", "invalid_signature", 401);
+    return (await strangerLimit(req.headers)) ?? fail("unauthenticated", "invalid_signature", 401);
   }
 
   if (!isSupportedYampiEvent(event)) {
@@ -160,6 +150,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     if (lower.startsWith("authorization") || lower === "cookie") return;
     headersJson[key] = value;
   });
+
+  const deferred = await overStoreLimit(integration.id);
 
   const { data: aviso, error: insertErr } = await admin
     .from("webhook_events_log")
@@ -176,6 +168,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       external_id: externalId,
       status: "received",
       ...claimedNotice(),
+      // Over the store's limit: stored unclaimed, for the periodic replay.
+      ...(deferred ? { processed_at: null } : {}),
     })
     .select("id")
     .single();
@@ -185,6 +179,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     console.error("[yampi.webhook] webhook_events_log insert failed", insertErr?.message);
     return fail("internal_error", "webhook_log_failed", 500);
   }
+
+  if (deferred) return ok({ accepted: true });
 
   const organizationId = integration.organization_id;
   const eventLogType = yampiEventToLogType(event);

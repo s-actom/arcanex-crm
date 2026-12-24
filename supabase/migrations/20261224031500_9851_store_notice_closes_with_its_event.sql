@@ -9,7 +9,8 @@ begin
   update public.webhook_events_log
      set status = case new.status when 'done' then 'processed' else 'dead' end
    where organization_id = new.organization_id
-     and id = coalesce(new.payload->>'webhook_event_id', new.payload->>'webhook_event_log_id')::uuid
+     -- the column, not the payload: a malformed payload id would abort the event's own update
+     and id = new.entity_id
      and provider in ('yampi', 'loja_integrada')
      and status = 'received';
   return null;
@@ -20,3 +21,7 @@ create or replace trigger trg_close_store_notice after update of status on publi
   for each row when (new.status in ('done', 'dead')
                      and new.entity_kind in ('yampi_webhook', 'loja_integrada_webhook'))
   execute function public.fn_close_store_notice();
+
+-- The replay queue of the store notices (`webhook-replay` cron and its idle-floor signal).
+create index if not exists idx_webhook_events_log_store_replay on public.webhook_events_log (received_at)
+  where status = 'received' and attempts >= 1 and error_message is null;

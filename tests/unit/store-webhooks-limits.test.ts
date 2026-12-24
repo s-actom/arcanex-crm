@@ -1,5 +1,6 @@
 // @vitest-environment node
 /** Body cap, request limit and uniform refusals of the public store receivers. */
+import { createHmac } from "node:crypto";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +10,8 @@ const h = vi.hoisted(() => ({
   decrypts: true,
   audits: 0,
   reads: 0,
+  inserts: [] as Array<Record<string, unknown>>,
+  emits: 0,
 }));
 
 vi.mock("@/lib/instalacao/porta-de-modulo", () => import("@/tests/helpers/module-door-readable"));
@@ -26,6 +29,9 @@ vi.mock("@/lib/supabase/admin", () => ({
       const q = {
         select: () => q,
         eq: () => q,
+        update: () => q,
+        insert: (row: Record<string, unknown>) => (h.inserts.push(row), q),
+        single: async () => ({ data: { id: `notice-${h.inserts.length}` }, error: null }),
         maybeSingle: async () => {
           h.reads += 1;
           return { data: h.integration, error: null };
@@ -33,12 +39,25 @@ vi.mock("@/lib/supabase/admin", () => ({
       };
       return q;
     },
-    rpc: async () => ({ data: h.decrypts ? "store-secret-0001" : null, error: null }),
+    rpc: async (fn: string) => {
+      if (fn === "emit_event") h.emits += 1;
+      return { data: h.decrypts ? "store-secret-0001" : null, error: null };
+    },
   }),
 }));
 
 import { POST as lojaIntegrada } from "@/app/api/v1/webhooks/loja-integrada/[event]/route";
 import { POST as yampi } from "@/app/api/v1/webhooks/yampi/[token]/route";
+
+const yaFrom = (from: string) =>
+  yampi(
+    new NextRequest(`https://crm.example.com/api/v1/webhooks/yampi/${"c".repeat(48)}`, {
+      method: "POST",
+      headers: { "x-forwarded-for": from },
+      body: "{}",
+    }),
+    { params: Promise.resolve({ token: "c".repeat(48) }) },
+  );
 
 const BIG = "x".repeat(2 * 1024 * 1024 + 1);
 let ip = 0;
@@ -68,6 +87,8 @@ beforeEach(() => {
   h.decrypts = true;
   h.audits = 0;
   h.reads = 0;
+  h.inserts = [];
+  h.emits = 0;
 });
 
 describe("public store receivers", () => {
@@ -89,14 +110,63 @@ describe("public store receivers", () => {
     expect(unread.bodyUsed).toBe(false);
   });
 
-  it("limit requests with 429 and Retry-After", async () => {
-    let last = await ya("cccccccccccccccccccccccccccccccccccccccccccccccc");
-    for (let i = 0; i < 600; i++) last = await ya("cccccccccccccccccccccccccccccccccccccccccccccccc");
+  const goodYa = (from: string) => {
+    const body = '{"event":"order.created","resource":{"id":1}}';
+    return yampi(
+      new NextRequest(`https://crm.example.com/api/v1/webhooks/yampi/${"e".repeat(48)}`, {
+        method: "POST",
+        headers: {
+          "x-forwarded-for": from,
+          "x-yampi-hmac-sha256": createHmac("sha256", "store-secret-0001").update(body).digest("base64"),
+        },
+        body,
+      }),
+      { params: Promise.resolve({ token: "e".repeat(48) }) },
+    );
+  };
+  const goodLi = (from: string) =>
+    lojaIntegrada(
+      new NextRequest("https://crm.example.com/api/v1/webhooks/loja-integrada/pedido-criado", {
+        method: "POST",
+        headers: {
+          "x-loja-integrada-loja": "12345",
+          "x-loja-integrada-token": "store-secret-0001",
+          "x-forwarded-for": from,
+        },
+        body: '{"id":1}',
+      }),
+      { params: Promise.resolve({ event: "pedido-criado" }) },
+    );
+  const store = (org: string) =>
+    (h.integration = { id: org, organization_id: org, webhook_secret_encrypted: "enc" });
+
+  it.each([
+    ["Yampi", goodYa, () => yaFrom("10.9.9.9")],
+    ["Loja Integrada", goodLi, () => li("{}", "10.9.9.9")],
+  ])("%s: the IP limit counts only strangers, never a valid store", async (name, good, stranger) => {
+    h.integration = null;
+    let last = await stranger();
+    for (let i = 0; i < 600; i++) {
+      last = await stranger();
+    }
     expect(last.status).toBe(429);
     expect(last.headers.get("Retry-After")).toBe("60");
-    for (let i = 0; i <= 600; i++) last = await li("{}", "10.9.9.9");
-    expect(last.status).toBe(429);
-    expect(last.headers.get("Retry-After")).toBe("60");
+    store(`org-shared-${name}`);
+    expect((await good("10.9.9.9")).status).toBe(200);
+    expect(h.emits).toBe(1);
+  });
+
+  it.each([
+    ["Yampi", goodYa],
+    ["Loja Integrada", goodLi],
+  ])("%s: a valid store over its own limit is stored and answered 200", async (name, good) => {
+    store(`org-peak-${name}`);
+    for (let i = 0; i < 600; i++) await good("10.8.8.8");
+    h.inserts = [];
+    h.emits = 0;
+    expect((await good("10.8.8.8")).status).toBe(200);
+    expect(h.emits).toBe(0);
+    expect(h.inserts).toEqual([expect.objectContaining({ attempts: 1, processed_at: null })]);
   });
 
   it("answer unknown store, store without secret, wrong secret and module off alike", async () => {
