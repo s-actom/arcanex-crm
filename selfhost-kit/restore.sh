@@ -587,9 +587,10 @@ listar_o_que_o_produto_nao_declara() {
   politicas="$(grep -oiE 'create policy +("[^"]+"|[a-z0-9_]+)' "$PROJECT_DIR/supabase/baseline.sql" \
     | sed -E 's/^create policy +//I; s/"//g; s/ +$//' | LC_ALL=C sort -u | tr '\n' '|')" || politicas=""
   # Policies the baseline creates in a loop, named after the table (tenant_isolation_%s_all)
-  # or the command (contacto_escondido_%s).
-  modelos="$(grep -oE "create policy +[a-z0-9_]*%[sI][a-z0-9_]*" "$PROJECT_DIR/supabase/baseline.sql" \
-    | sed -E 's/^create policy +//; s/%[sI]/%/' | grep -vx '%' | LC_ALL=C sort -u | tr '\n' '|')" || modelos=""
+  # or the command, and those it hands to `fn_repor_politica` ('contacto_escondido_' || v_cmd).
+  modelos="$({ grep -oE "create policy +[a-z0-9_]*%[sI][a-z0-9_]*" "$PROJECT_DIR/supabase/baseline.sql" | sed -E 's/^create policy +//; s/%[sI]/%/'
+      grep -oE "fn_repor_politica\([^,()]+, *'[a-z0-9_]+'( *[|][|])?" "$PROJECT_DIR/supabase/baseline.sql" | sed -E "s/^.*'([^']*)'\$/\\1/; s/^.*'([^']*)' *[|][|]\$/\\1%/"
+    } | grep -vx '%' | LC_ALL=C sort -u | tr '\n' '|')" || modelos=""
   achados="$(pg_container postgres:17-alpine psql "$(url_do_restore)" -tA -c "/*nao-declarado*/
     select 'política ' || p.polname || ' em ' || p.polrelid::regclass from pg_policy p join pg_class c on c.oid = p.polrelid
      where c.relnamespace in ('public'::regnamespace, to_regnamespace('storage'))

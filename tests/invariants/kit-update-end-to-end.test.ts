@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { database, Installation, oldSchema, picture, psql, type Run } from "../helpers/kit-bench";
+import { database, Installation, installModules, modules, moduleTables, oldSchema, picture, psql, renameColumns, type Run } from "../helpers/kit-bench";
 
 const DB = "kit_e2e";
 const DB_OLD = "kit_e2e_old";
@@ -552,6 +552,29 @@ describe("the whole update.sh", () => {
     ok(healthy);
     expect(healthy.out).not.toContain("SUSPENSO");
     expect(state()).toBe("ativo|");
+  }, 900_000);
+
+  it.each([["v0.8.0", "v0.9.0", 7], ["v0.9.0", "v0.9.1", 10]])("every module installed and broken, from %s: the update goes in and names them all", async (from, to, count) => {
+    if (from === "v0.8.0") oldDatabase();
+    else newDatabase();
+    installModules(DB);
+    const [all, tables] = [modules(DB), moduleTables(DB)];
+    expect(all.length).toBeGreaterThanOrEqual(count);
+    renameColumns(DB, tables, true);
+    const states = () => psql(DB, "select modulo || ' ' || estado from public.modulos_instalados order by modulo").split("\n");
+    installed(from);
+    const run = await kit.update(`--to ${to}`);
+    ok(run);
+    clean(run);
+    expect(kit.version()).toBe(to);
+    for (const m of all) expect(run.out).toContain(`módulo opcional SUSPENSO: ${m}`);
+    expect(states()).toEqual(all.map((m) => `${m} suspenso`));
+
+    renameColumns(DB, tables, false);
+    const healthy = await kit.update(`--to ${to} --force`);
+    ok(healthy);
+    expect(healthy.out).not.toContain("SUSPENSO");
+    expect(states()).toEqual(all.map((m) => `${m} ativo`));
   }, 900_000);
 
   it.each([["v0.8.0", "v0.9.0"], ["v0.9.0", "v0.9.1"]])("a proxy address that Caddy cannot read stops the update from %s, and what ran keeps running", async (from, to) => {
