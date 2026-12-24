@@ -7,7 +7,7 @@
  *
  * Mas a amostra é da ORGANIZAÇÃO, não do titular: entregar todas seria mandar a
  * ele o dado de outro hóspede. Então ela só entra na cópia quando o próprio
- * titular aparece nela: um valor igual ao e-mail dele, ou um número que é o
+ * titular aparece nela: o e-mail dele inteiro, ou um número que é o
  * telefone dele (com ou sem DDI, com ou sem o nono dígito).
  */
 import { phoneLookupVariants } from "@/lib/channels/phone-variants";
@@ -23,6 +23,9 @@ const MINIMO_SEM_DDI = 10;
 
 /** Um número escrito como telefone: dígitos com espaço, ponto, hífen e parênteses no meio. */
 const NUMERO_NO_TEXTO = /\d[\d\s().-]*\d/g;
+
+/** A whole address, the characters that belong to it included (`fn_lgpd_corpo_cita` reads the same way). */
+const EMAIL_NO_TEXTO = /[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}.-]+/gu;
 
 function digitos(valor: string): string {
   return valor.replace(/\D/g, "");
@@ -44,17 +47,21 @@ export function amostraMencionaTitular(amostra: unknown, titular: IdentificacaoD
     ...new Set(titular.telefones.flatMap((t) => phoneLookupVariants(t)).map(digitos)),
   ].filter((t) => t.length >= MINIMO_SEM_DDI);
   if (emails.length === 0 && telefones.length === 0) return false;
+  // Without the country code (55 or 1) a number only counts when no "+" says it is from another country.
+  const nacionais = telefones.flatMap((t) => (t.startsWith("55") ? [t.slice(2)] : t.startsWith("1") ? [t.slice(1)] : []));
 
   const valores: string[] = [];
   folhas(amostra, valores);
   return valores.some((bruto) => {
     const texto = bruto.toLowerCase();
-    if (emails.some((e) => texto.includes(e))) return true;
+    // Quotes and the sentence's full stop around an address are not part of it.
+    if ((texto.match(EMAIL_NO_TEXTO) ?? []).some((a) => emails.includes(a.replace(/^'+|[.-]+$/g, "")))) return true;
     // Cada número do texto por si: somar todos os dígitos do campo perdia o
     // telefone numa observação ("reserva 4471: ligar para (31) 9…").
-    return (bruto.match(NUMERO_NO_TEXTO) ?? []).some((trecho) => {
-      const d = digitos(trecho);
-      return d.length >= MINIMO_SEM_DDI && telefones.some((t) => t === d || t.endsWith(d));
+    return [...bruto.matchAll(NUMERO_NO_TEXTO)].some((achado) => {
+      const d = digitos(achado[0]);
+      if (d.length < MINIMO_SEM_DDI) return false;
+      return telefones.includes(d) || (bruto[achado.index - 1] !== "+" && nacionais.includes(d));
     });
   });
 }
@@ -68,7 +75,8 @@ export function amostraMencionaTitular(amostra: unknown, titular: IdentificacaoD
  *   as reservas da lista que o mencionam.
  * - Sem isso (a captura vem ANTES do tradutor pronto), toda lista no caminho
  *   até a menção fica só com os itens que o mencionam, inteiros; lista vizinha
- *   que não o menciona sai; o resto (dados da entrega, do hotel) fica.
+ *   que não o menciona sai; o mesmo vale para reservas num objeto por número
+ *   ou por nome; o resto (dados da entrega, do hotel) fica.
  *
  * `null` quando ele não aparece.
  */
@@ -90,10 +98,14 @@ export function trechoDaAmostraDoTitular(
     if (Array.isArray(valor)) return valor.filter(menciona);
     if (valor === null || typeof valor !== "object") return valor;
     const saida: Record<string, unknown> = {};
+    // Keys of the objects that mention him: a neighbour sharing one is another record of the same kind.
+    const formas = new Set(Object.values(valor).filter((v) => ehObjeto(v) && menciona(v)).flatMap((v) => Object.keys(v as object)));
     for (const [chave, v] of Object.entries(valor as Record<string, unknown>)) {
       if (Array.isArray(v) || (v !== null && typeof v === "object")) {
         if (menciona(v)) saida[chave] = podar(v, profundidade + 1);
-        else if (!Array.isArray(v) && !temLista(v, 0)) saida[chave] = v;
+        else if (ehObjeto(v) && !/\d/.test(chave) && !Object.keys(v).some((k) => formas.has(k)) && !temColecao(v, 0)) {
+          saida[chave] = v;
+        }
       } else {
         saida[chave] = v;
       }
@@ -103,9 +115,16 @@ export function trechoDaAmostraDoTitular(
   return podar(amostra, 0);
 }
 
-function temLista(valor: unknown, profundidade: number): boolean {
-  if (profundidade > 32) return false;
+const ehObjeto = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === "object" && !Array.isArray(v);
+
+/** A list, or records in an object: keys with a number, or two objects of the same shape. */
+function temColecao(valor: unknown, profundidade: number): boolean {
+  if (profundidade > 32) return true;
   if (Array.isArray(valor)) return true;
-  if (valor === null || typeof valor !== "object") return false;
-  return Object.values(valor as Record<string, unknown>).some((v) => temLista(v, profundidade + 1));
+  if (!ehObjeto(valor)) return false;
+  const objetos = Object.entries(valor).filter(([, v]) => ehObjeto(v));
+  const chaves = objetos.flatMap(([, v]) => Object.keys(v as object));
+  if (objetos.some(([k]) => /\d/.test(k)) || new Set(chaves).size < chaves.length) return true;
+  return Object.values(valor).some((v) => temColecao(v, profundidade + 1));
 }

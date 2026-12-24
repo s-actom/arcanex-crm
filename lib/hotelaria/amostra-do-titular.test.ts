@@ -80,3 +80,34 @@ describe("da amostra, só o trecho do titular entra na cópia dele", () => {
     }
   });
 });
+
+describe("nobody else's data leaves with the sample", () => {
+  const EU = { emails: ["ana@example.com"], telefones: ["+5531998966398"] };
+
+  it("an e-mail matches as a whole address only", () => {
+    for (const outro of ["mariana@example.com", "x.ana@example.com", "x+ana@example.com", "x_ana@example.com", "ana@example.com.br", "ana@example.community"]) {
+      expect(amostraMencionaTitular({ guest: { email: outro } }, EU), outro).toBe(false);
+    }
+    for (const meu of [" ANA@example.com ", "Ana <ana@example.com>", "escreva para ana@example.com.", "'ana@example.com'", "mailto:ana@example.com"]) {
+      expect(amostraMencionaTitular({ notes: meu }, EU), meu).toBe(true);
+    }
+  });
+
+  it("the tail of his number under another country code is another number", () => {
+    // 1988887777 ends +553 1 98888-7777 but is a number of area 19.
+    const eu = { emails: [], telefones: ["+5531988887777"] };
+    expect(amostraMencionaTitular({ phone: "1988887777" }, eu)).toBe(false);
+    expect(amostraMencionaTitular({ phone: "+31 98888-7777" }, eu)).toBe(false);
+    expect(amostraMencionaTitular({ phone: "31 98888-7777" }, eu)).toBe(true);
+  });
+
+  it("bookings in an object keyed by number or by name lose the other guests", () => {
+    const dele = { guest: { email: "ana@example.com" }, room: { n: "214" } };
+    const outro = { guest: { name: "Vizinha" }, room: { n: "215" } };
+    const hotel = { id: "H-9" };
+    expect(trechoDaAmostraDoTitular({ hotel, data: { "1001": dele, "1002": outro } }, EU)).toEqual({ hotel, data: { "1001": dele } });
+    expect(trechoDaAmostraDoTitular({ data: { first: dele, second: outro } }, EU)).toEqual({ data: { first: dele } });
+    // A collection nowhere near him goes whole.
+    expect(trechoDaAmostraDoTitular({ booking: dele, others: { "7": outro } }, EU)).toEqual({ booking: dele });
+  });
+});
