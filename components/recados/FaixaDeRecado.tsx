@@ -89,6 +89,9 @@ export function FaixaDeRecado() {
   const [antesDeDesligar, setAntesDeDesligar] = useState({ avisos: true, oportunidades: true });
   const [comumFechada, setComumFechada] = useState<string | null>(null);
   const avisadas = useRef(new Set<string>());
+  // The `exibida` still being written. The server stores the strip on display last,
+  // so an `encerrada` that overtakes it finds no strip and the close is lost.
+  const exibindo = useRef<Promise<void> | null>(null);
 
   const faixa = painel?.faixa ?? null;
   // Depois do primeiro clique a estreia é da tela: o servidor pode ter deixado
@@ -116,7 +119,16 @@ export function FaixaDeRecado() {
   useEffect(() => {
     if (!faixa || exibida === null || avisadas.current.has(exibida)) return;
     avisadas.current.add(exibida);
-    acoes.faixa("exibida", faixa.ids).catch(() => avisadas.current.delete(exibida));
+    const envio: Promise<void> = acoes
+      .faixa("exibida", faixa.ids)
+      .then(
+        () => undefined,
+        () => void avisadas.current.delete(exibida),
+      )
+      .finally(() => {
+        if (exibindo.current === envio) exibindo.current = null;
+      });
+    exibindo.current = envio;
   }, [exibida, faixa, acoes, lidoEm]);
 
   const focarOIcone = () => document.getElementById(ID_DO_ICONE_DE_RECADOS)?.focus();
@@ -161,7 +173,9 @@ export function FaixaDeRecado() {
       setAnuncio(t("Fechado. O recado continua em Recados, no cabeçalho."));
       focarOIcone();
     }
-    acoes.faixa("encerrada", faixa.ids).catch(avisarFalhaDeEscrita);
+    const { ids } = faixa;
+    const encerrar = () => acoes.faixa("encerrada", ids);
+    (exibindo.current ? exibindo.current.then(encerrar) : encerrar()).catch(avisarFalhaDeEscrita);
   }
 
   const tituloDe = (id: string | undefined) => painel?.recados.find((r) => r.id === id)?.titulo ?? "";
