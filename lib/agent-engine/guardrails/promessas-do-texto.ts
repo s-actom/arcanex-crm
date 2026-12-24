@@ -401,8 +401,11 @@ export function ficaPorVerificar(texto: string): boolean {
 const CORTESIA =
   /^(?:(?:ola|oi|bom dia|boa (?:tarde|noite)|certo|claro|perfeito|ok(?:ay)?|por favor|se faz favor|(?:muito )?obrigad[oa]|desculp\w+(?: a (?:espera|demora))?|hi|hello|sure|please|thank you|thanks|sorry|hola|vale|gracias|bonjour|bien sur|s'il (?:vous|te) plait|merci|merhaba|tamam|lutfen|tesekkurler)(?: \p{L}+)?|您好|你好|好的|请|谢谢)[.!。！]*$/u;
 const oracoes = (texto: string): string[] => frases(texto).flatMap((f) => f.split(/[,，]\s*/)).filter((o) => o !== '');
-/** Every clause asks to wait, or is a courtesy. In doubt it says something. */
-export const nadaDiz = (texto: string): boolean =>
-  oracoes(texto).every((o) => !/\p{N}/u.test(o) && (prometeVerificar(o) || CORTESIA.test(o)));
-/** Nothing in the message but a request to wait: what the model wrote before it is not an old draft. */
-export const soPedeEspera = (texto: string): boolean => oracoes(texto).some(prometeVerificar) && nadaDiz(texto);
+/**
+ * Nothing in the message but a request to wait, and courtesy: what the model wrote before it is not an
+ * old draft. In doubt it says something.
+ */
+export const soPedeEspera = (texto: string): boolean => {
+  const partes = oracoes(texto);
+  return partes.some(prometeVerificar) && partes.every((o) => !/\p{N}/u.test(o) && (prometeVerificar(o) || CORTESIA.test(o)));
+};

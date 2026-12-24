@@ -1058,7 +1058,7 @@ const PAYLOAD_TEACHING =
   'Campos aceitos: motivo_codigo (requested_human para pedido de uma pessoa; critical_stage para ' +
   'uma etapa do atendimento que exige finalização humana), por_que (por que você está passando, em uma frase), o_que_tentei (lista curta ' +
   'do que você já tentou, com o desfecho de cada um), cliente_quer (o que a pessoa está pedindo, ' +
-  'nas palavras dela), aviso_ao_cliente (a última mensagem que ela lê, com a resposta, na língua dela). ' +
+  'nas palavras dela), aviso_ao_cliente (a última mensagem que ela lê, na língua dela, sem repetir o que você já escreveu). ' +
   '`reason` ainda é aceito como sinônimo de por_que. Nada além disso. Lead, ' +
   'organização e conversa vêm do runtime, nunca do payload da tool.';
 

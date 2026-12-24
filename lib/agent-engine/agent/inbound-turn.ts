@@ -201,7 +201,7 @@ import {
   type TodasAsTravasDoCorpo,
   type DesfechoDoAviso,
 } from './aviso-de-escalacao';
-import { consultouDepois, criarRascunhos, numerosDiferentes, type Rascunho } from './aviso-de-passagem-pendente';
+import { CODIGO_DA_PROMESSA_RETIDA, consultouDepois, criarRascunhos, numerosDiferentes, type Rascunho } from './aviso-de-passagem-pendente';
 import {
   applyRequestHumanHandoff,
   buildHandoffSummary,
@@ -431,7 +431,7 @@ import { aplicaDestinoDaIntencao, funisDeProdutoDoRoteador } from './destino-da-
 import { soPedeParaEsperar } from './cortesia';
 import { deveEsperarSaldo } from '../queue/espera-de-saldo';
 import { soPedeEspera } from '../guardrails/promessas-do-texto';
-import { afirmaQuePassou, MAX_ULTIMA_MENSAGEM, soAnuncia } from '../guardrails/ultima-mensagem';
+import { afirmaQuePassou, MAX_ULTIMA_MENSAGEM } from '../guardrails/ultima-mensagem';
 import { detectHumanPromise } from '../guardrails/human-promise';
 import { carimbarForaPorConfiguracao, carimbarSaltadoPelaPausa, marcarPessoaDevida, precisaDePessoa, reservarCorrecao } from './fecho-do-turno';
 import { passarConversaPorFalha } from './passagem-por-falha';
@@ -781,10 +781,10 @@ export const AGENT_TOOL_DEFS = {
           .optional()
           .catch(undefined)
           .describe(
-            'a última mensagem antes de a pessoa chegar, na língua em que o cliente escreve: responda ao que ele ' +
-              'perguntou com o que você sabe e diga que alguém da equipe vai continuar a conversa, sem prazo e sem dizer o ' +
-              'que a equipe vai fazer. O sistema a envia antes de passar a conversa. Se uma mensagem sua não saiu neste ' +
-              'turno, a resposta vai aqui. Sem este campo, sai a frase padrão da empresa, que pode estar em outra língua.',
+            'a última mensagem antes de a pessoa chegar, na língua em que o cliente escreve: diga que alguém da equipe vai ' +
+              'continuar a conversa, sem prazo e sem dizer o que a equipe vai fazer. O sistema a envia antes de passar a ' +
+              'conversa, depois das suas mensagens que ficaram guardadas: não as repita, escreva só o que falta ou o que ' +
+              'corrige. Sem este campo, sai a frase padrão da empresa, que pode estar em outra língua.',
           ),
         reason: z.string().optional().catch(undefined).describe('sinônimo antigo de por_que (ainda aceito)'),
       })
@@ -4809,7 +4809,11 @@ async function executarTurnoDoAgente(
       if (!passouParaAEquipe) substituidos(rascunhos.tentou(passo));
       const resultado = await enviar(args, chamada);
       const corpo = formatarParaWhatsApp(args.body);
-      const codigo = resultado.error?.code ?? '';
+      // A person who "calls you today" is a promise of a person too, and true once somebody has the conversation.
+      const codigo =
+        resultado.error?.code === 'followup_promise_without_followup' && detectHumanPromise(corpo, agentConfig?.handoffKeywords)
+          ? CODIGO_DA_PROMESSA_RETIDA
+          : (resultado.error?.code ?? '');
       if (resultado.ok) {
         lido(corpo);
         if (passouParaAEquipe) return resultado;
@@ -5222,7 +5226,7 @@ async function executarTurnoDoAgente(
    */
   const despedir = async (
     motivo: AvisoDeEscalacaoOpts['motivo'],
-    { campo, semTetoDeRespostas = true }: { campo?: { corpo: string; passo: number }; semTetoDeRespostas?: boolean } = {},
+    { campo: texto, semTetoDeRespostas = true }: { campo?: string; semTetoDeRespostas?: boolean } = {},
   ): Promise<DesfechoDoAviso> => {
     passouParaAEquipe = true;
     // Before the customer reads that a person comes: stopped halfway, somebody still comes.
@@ -5250,15 +5254,17 @@ async function executarTurnoDoAgente(
         });
       }
     };
-    // Read already in this turn: only the notice is missing.
-    if (campo !== undefined && dupTrava.checar(campo.corpo) === null) {
-      const { corpo: texto, passo } = campo;
-      const nomes = agentConfig?.handoffKeywords;
-      const mesmo = (r: Rascunho): boolean => ehDuplicadoOuProximo(texto, r.corpo);
-      // Written beside it, or with an answer that the text of the call does not have.
-      await enviarRascunhos((r) => !mesmo(r) && (r.passo === passo || soAnuncia(texto, nomes)));
-      let codigo = recusaDoCorpoDoModelo(texto)?.error.code ?? (texto.length > MAX_ULTIMA_MENSAGEM ? 'texto_longo' : null);
-      if (codigo === null) {
+    const jaLido = (corpo: string): boolean => dupTrava.checar(corpo) !== null;
+    let recusa: string | null = null;
+    if (texto !== undefined && !jaLido(texto)) {
+      recusa = recusaDoCorpoDoModelo(texto)?.error.code ?? (texto.length > MAX_ULTIMA_MENSAGEM ? 'texto_longo' : null);
+      // Known before anything leaves: a number that the refused text does not repeat may be what it corrected.
+      if (recusa !== null) substituidos(rascunhos.tirar((r) => numerosDiferentes(r.corpo, texto)));
+    }
+    // What was held back leaves first, whatever the text of the call says: told twice is better than lost.
+    await enviarRascunhos();
+    if (texto !== undefined && !jaLido(texto)) {
+      if (recusa === null) {
         // One message, in the place of the notice: the reply limit does not hold it.
         const { aviso, veto } = await avisar({
           texto,
@@ -5266,19 +5272,11 @@ async function executarTurnoDoAgente(
           travas: await travasDoCorpoDoModelo(texto),
         });
         jaAnunciouPessoa ||= aviso.avisado;
-        codigo = veto ?? (aviso.avisado ? null : aviso.porque);
+        recusa = veto ?? (aviso.avisado ? null : aviso.porque);
       }
-      if (codigo === null) {
-        lido(texto);
-        rascunhos.tirar(mesmo);
-        substituidos(rascunhos.tirar());
-      } else {
-        // It takes the place of nothing. But a number that it does not repeat may be what it corrected.
-        substituidos(rascunhos.tirar((r) => numerosDiferentes(r.corpo, texto)));
-        recusado(texto, codigo);
-      }
+      if (recusa === null) lido(texto);
+      else recusado(texto, recusa);
     }
-    await enviarRascunhos();
     if (jaAnunciouPessoa) return { avisado: true };
     const { aviso } = await avisar();
     jaAnunciouPessoa = aviso.avisado;
@@ -7112,7 +7110,7 @@ async function executarTurnoDoAgente(
     // lead/conversation vêm da ROW do job (closure), nunca do payload do modelo.
     request_human_handoff: tool({
       ...AGENT_TOOL_DEFS.request_human_handoff,
-      execute: async (raw, chamada) => {
+      execute: async (raw) => {
         if (estadoDoTurno.vetosComerciaisSemPendencia > 0) {
           return { ok: false, error: { code: 'handoff_bloqueado_apos_veto_comercial', message: ERRO_HANDOFF_APOS_VETO_COMERCIAL } };
         }
@@ -7134,7 +7132,7 @@ async function executarTurnoDoAgente(
             // written in it (`despedir`).
             const pedido = pedidoDePassagemUtil(raw);
             const corpo = formatarParaWhatsApp(pedido.aviso_ao_cliente ?? '');
-            const aviso = await despedir('pediu_humano', semConteudoVisivel(corpo) ? {} : { campo: { corpo, passo: chamada.messages.length } });
+            const aviso = await despedir('pediu_humano', semConteudoVisivel(corpo) ? {} : { campo: corpo });
             // O contexto do TURNO vai junto, e sai da closure: `previous` é o
             // checkpoint durável e `inboundsPendentes` é o que o cliente disse e
             // ainda não foi respondido — os dois já estão em memória, então o

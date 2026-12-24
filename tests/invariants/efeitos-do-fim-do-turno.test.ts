@@ -1341,13 +1341,13 @@ describe("a correção que TENTOU enviar e não conseguiu é falha, não silênc
   const falhas = async () => (await avisos()).filter((a) => a.kind === "handoff" || a.kind === "other");
 
   it.each([
-    ["texto vetado", () => dizer(PROMESSA)],
-    ["template que não existe", () => chamar("send_template", { template_name: "nao_existe", language: "pt_BR", values: {} })],
-  ])("%s: a equipe é avisada", async (_nome, tentativa) => {
+    // Held back for the person it promises: it leaves with the handover, before the notice (seq 0).
+    ["texto vetado", () => dizer(PROMESSA), [1, 0]],
+    ["template que não existe", () => chamar("send_template", { template_name: "nao_existe", language: "pt_BR", values: {} }), [0]],
+  ])("%s: a equipe é avisada", async (_nome, tentativa, saem) => {
     await responder({ oficial: true, passos: [texto("solto"), tentativa(), texto("ok")] });
     expect(registro("warn", DE_NOVO)).toBeDefined();
-    // Nothing the model wrote left: only the handover notice (seq 0) reaches the customer.
-    expect(ordens).toEqual([0]);
+    expect(ordens).toEqual(saem);
     expect(await falhas()).toEqual([
       expect.objectContaining({ kind: "handoff", severity: "critical", body: expect.stringContaining("as regras de segurança barraram") }),
     ]);
@@ -1599,8 +1599,9 @@ describe("a equipe resolve o caso no meio do turno", () => {
 
   it("controle: sem caso nenhum no turno, a mesma promessa é vetada", async () => {
     await responder({ semPassagem: true, passos: [dizer(OUTRA_PROMESSA), texto("ok"), texto("ok")] });
-    // Nothing the model wrote left: only the handover notice (seq 0) reaches the customer.
-    expect(ordens).toEqual([0]);
+    // It leaves only at the end, with the person it promises, and the notice (seq 0) follows.
+    expect(ordens).toEqual([1, 0]);
+    expect(corpos[0]).toBe(OUTRA_PROMESSA);
     expect(resultados()).toContain("case_promise_without_case");
   });
 
@@ -2135,7 +2136,8 @@ describe("how a reply turn leaves the customer", () => {
   const NINGUEM_LE = "Kollegani palaa asiaan tänään.";
   const FRASE_DA_EMPRESA = /equipe|pessoa/i;
   /** What the person who opens the conversation reads. */
-  const cartao = async () => (await passagens()).map((a) => a.body).join("\n---\n");
+  const cartao = async () =>
+    (await linhas<{ body: string }>("select body from passagens_de_atendimento where organization_id = $1", [ORG])).map((p) => p.body).join("\n---\n");
 
   it.each([
     ["pt-PT", dizer("Daqui não consigo ver o stock. Vou passar o seu pedido a alguém da equipa, que lhe responde.")],
@@ -2265,34 +2267,54 @@ describe("how a reply turn leaves the customer", () => {
     expect(await cartao()).not.toContain("NÃO ENVIADO");
   });
 
-  it.each([false, true])("written before the refusal was read (cases %s): the text of the call takes its place", async (comCasos) => {
+  // Told twice is better than lost: nobody guesses here what the text of the call is, or already says.
+  it.each([false, true])("written before the refusal was read (cases %s): it leaves, and then the text of the call", async (comCasos) => {
     const reescrita = `${RESPOSTA} Alguém da equipe vai continuar a conversa com você.`;
     await responder({ comCasos, passos: [declara(COM_PROMESSA_DE_PESSOA, "nao"), passar(reescrita), texto("ok")] });
-    expect(corpos).toEqual([reescrita]);
+    expect(corpos).toEqual([COM_PROMESSA_DE_PESSOA, reescrita]);
     expect(await passagens()).toHaveLength(1);
-    expect(await cartao()).toContain(COM_PROMESSA_DE_PESSOA);
+    expect(await cartao()).not.toContain("NÃO ENVIADO");
+  });
+
+  it("the text of the call is nearly the same: it is told once", async () => {
+    await responder({ passos: [declara(COM_PROMESSA_DE_PESSOA, "nao"), passar(COM_PROMESSA_DE_PESSOA.replace("a sua", "sua")), texto("ok")] });
+    expect(corpos).toEqual([COM_PROMESSA_DE_PESSOA, expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(corpos.join().match(/100 euros/g)).toHaveLength(1);
   });
 
   it.each([
-    "Vou te passar para alguém da equipe.",
-    "Certo! Vou chamar alguém da equipe para ver a fatura.",
-    NA_LINGUA_DELE,
-  ])("the text of the call only says that a person comes: the answer held back leaves first (%s)", async (aviso) => {
-    await responder({ passos: [declara(COM_PROMESSA_DE_PESSOA, "nao"), passar(aviso), texto("ok")] });
-    expect(corpos.slice(0, 2)).toEqual([COM_PROMESSA_DE_PESSOA, aviso]);
-    expect(corpos.slice(2)).toEqual(afirmaQuePassou(aviso) ? [] : [expect.stringMatching(FRASE_DA_EMPRESA)]);
+    [COM_PROMESSA_DE_PESSOA, "Vou te passar para alguém da equipe."],
+    [COM_PROMESSA_DE_PESSOA, "Certo! Vou chamar alguém da equipe para ver a fatura."],
+    [COM_PROMESSA_DE_PESSOA, NA_LINGUA_DELE],
+    [`${RESPOSTA} Vou chamar alguém da equipe para ver o pedido 4821.`, "Vou chamar alguém da equipe para verificar o seu pedido 4821."],
+    [COM_PROMESSA_DE_PESSOA, "Vou chamar alguém da equipe para verificar o seu pedido 4821."],
+    [COM_PROMESSA_DE_PESSOA, "Não consigo ver isso por aqui. Vou chamar alguém da equipe para verificar."],
+    ["Sim, aceitamos cartão e vou chamar alguém da equipe para ver a fatura.", "Vou te passar para alguém da equipe."],
+    ["O plano anual inclui suporte. Vou chamar alguém da equipe.", "Vou passar para alguém da equipe a sua dúvida sobre o suporte do plano anual."],
+    ["A entrega em Lisboa é grátis. Vou chamar alguém da equipe.", "A entrega em Lisboa fica com a equipe."],
+    ["Sim. Vou chamar alguém da equipe.", "Vou te passar para alguém da equipe."],
+    // Corrected: the correction is the last word.
+    ["Custa 90 euros. Vou chamar alguém da equipe.", "Corrigindo: são 100 euros, com entrega em 3 dias, e alguém da equipe vai continuar a conversa."],
+  ])("what was held back leaves first, whatever the text of the call says: %s / %s", async (rascunho, campo) => {
+    await responder({ passos: [declara(rascunho, "nao"), passar(campo), texto("ok")] });
+    // One notice: the sentence of the company goes in the same message.
+    expect(corpos).toEqual([rascunho, afirmaQuePassou(campo) ? campo : expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(corpos[1]!.startsWith(campo)).toBe(true);
     expect(await passagens()).toHaveLength(1);
+    expect(await cartao()).not.toContain("NÃO ENVIADO");
   });
 
-  // A price that the call corrected is not sent after all; and the one it repeats is not lost.
   const NOVENTA = "Custa 90 euros. Vou chamar alguém da equipe.";
+  const LONGO = `Corrigindo: são 100 euros. ${"Vale para todos os planos. ".repeat(150)}`;
   it.each([
-    ["corrected, and it leaves", NOVENTA, "Corrigindo: são 100 euros, com entrega em 3 dias, e alguém da equipe vai continuar a conversa.", ["CAMPO"], [NOVENTA]],
-    ["corrected, and it is refused", NOVENTA, "Corrigindo: são 100 euros (contact_id 7).", ["AVISO"], [NOVENTA, "são 100 euros"]],
-    ["repeated beside something refused", COM_PROMESSA_DE_PESSOA, `${RESPOSTA} O seu desconto de 50% está aprovado e garantido.`, ["RASCUNHO", "AVISO"], ["desconto de 50%"]],
+    // Refused before anything leaves: the price that it corrected stays behind with it.
+    ["a correction that is too long", NOVENTA, LONGO, ["AVISO"], [NOVENTA, "são 100 euros"]],
+    // Refused by the guards of a message, once the other is out.
+    ["a correction that the guards refuse", NOVENTA, "Corrigindo: são 100 euros (contact_id 7).", ["RASCUNHO", "AVISO"], ["são 100 euros"]],
+    ["the same price beside something refused", COM_PROMESSA_DE_PESSOA, `${RESPOSTA} O seu desconto de 50% está aprovado e garantido.`, ["RASCUNHO", "AVISO"], ["desconto de 50%"]],
   ])("a price held back, and then %s", async (_caso, rascunho, campo, saem, noCartao) => {
     await responder({ cliente: "Quanto custa? Me prometeram 50% de desconto.", passos: [declara(rascunho, "nao"), passar(campo), texto("ok")] });
-    const nomes: Record<string, unknown> = { CAMPO: campo, RASCUNHO: rascunho, AVISO: expect.stringMatching(FRASE_DA_EMPRESA) };
+    const nomes: Record<string, unknown> = { RASCUNHO: rascunho, AVISO: expect.stringMatching(FRASE_DA_EMPRESA) };
     expect(corpos).toEqual(saem.map((n) => nomes[n]));
     for (const parte of noCartao) expect(await cartao()).toContain(parte);
     expect(await passagens()).toHaveLength(1);
@@ -2323,6 +2345,17 @@ describe("how a reply turn leaves the customer", () => {
     await responder({ passos: [declara(COM_PROMESSA_DE_PESSOA, "nao"), declara("Entendi, vou verificar.", "eu_neste_turno"), PASSAR, texto("ok")] });
     expect(corpos).toEqual(["Entendi, vou verificar.", expect.stringMatching(FRASE_DA_EMPRESA)]);
     expect(await cartao()).toMatch(/NÃO ENVIADO[^\n]*100 euros/);
+  });
+
+  // Refused as a promise to come back, and it is a person who does.
+  it.each([
+    "Alguém da equipe te liga hoje sobre a fatura, e o plano anual custa 100 euros.",
+    "Our team will call you today about the invoice, and the yearly plan is 100 euros.",
+  ])("a person who calls today is a person promised: it leaves whole with the handover (%s)", async (corpo) => {
+    await responder({ passos: [declara(corpo, "nao"), PASSAR, texto("ok")] });
+    expect(resultados()).toContain("followup_promise_without_followup");
+    expect(corpos).toEqual([corpo, expect.stringMatching(FRASE_DA_EMPRESA)]);
+    expect(await passagens()).toHaveLength(1);
   });
 
   // An answer and a time in it are not refused for the person beside them.
@@ -2384,18 +2417,23 @@ describe("how a reply turn leaves the customer", () => {
     expect(await cartao()).toMatch(/NÃO ENVIADO[^\n]*desconto de 50%/);
   });
 
-  it("held back with a photo, it leaves with the photo", async () => {
-    const produto = crypto.randomUUID();
+  it.each([
+    ["and the call says nothing", () => PASSAR],
+    // The text of the call has no photo: it does not take the place of the one that has.
+    ["and the call says nearly the same", () => passar("Segue a foto! Vou chamar alguém da equipe.")],
+  ])("held back with a photo, %s: it leaves with the photo, once", async (_caso, passagem) => {
+    const [produto, foto] = [crypto.randomUUID(), crypto.randomUUID()];
     await pool.query(
       `insert into catalog_products (id, organization_id, codigo, nome, preco_cents, fotos) values ($1,$2,'CAP-1','Capacete',100,$3)`,
-      [produto, ORG, [`${ORG}/${produto}/capa.jpg`]],
+      [produto, ORG, [`${ORG}/${produto}/${foto}.jpg`]],
     );
     try {
       const comFoto = chamar("send_message", { body: "Segue a foto. Vou chamar alguém da equipe.", produto_codigo: "CAP-1", ainda_falta_responder: "nao" });
       const media: unknown[] = [];
-      await responder({ passos: [comFoto, PASSAR, texto("ok")], canal: (envio) => (media.push(envio.media ?? null), saiu()) });
-      expect(corpos[0]).toBe("Segue a foto. Vou chamar alguém da equipe.");
-      expect(JSON.stringify(media[0])).toContain("catalogo-capa.jpg");
+      await responder({ passos: [comFoto, passagem(), texto("ok")], canal: (envio) => (media.push(envio.media ?? null), saiu()) });
+      expect(corpos).toEqual(["Segue a foto. Vou chamar alguém da equipe.", expect.stringMatching(FRASE_DA_EMPRESA)]);
+      expect(corpos[1]).not.toContain("foto");
+      expect(JSON.stringify(media[0])).toContain(`catalogo-${foto}.jpg`);
     } finally {
       await pool.query("delete from catalog_products where id = $1", [produto]);
     }
@@ -2425,6 +2463,13 @@ describe("how a reply turn leaves the customer", () => {
     await responder({ passos: [dizerSemDeclarar(RESPOSTA), texto("ok"), texto("ok")] });
     expect(resultados()).toContain("falta_declarar");
     expect([corpos, await passou(CONV)]).toEqual([[RESPOSTA], false]);
+    expect(await passagens()).toHaveLength(0);
+  });
+
+  it("a courtesy without saying what it is, and then a note is taken: nothing was read, and nobody is called", async () => {
+    await responder({ cliente: "Obrigado!", passos: [dizerSemDeclarar("De nada!"), AVANCA, texto("ok"), texto("ok")] });
+    expect(resultados()).toContain("falta_declarar");
+    expect([corpos, await passou(CONV)]).toEqual([["De nada!"], false]);
     expect(await passagens()).toHaveLength(0);
   });
 
@@ -2510,8 +2555,9 @@ describe("how a reply turn leaves the customer", () => {
     });
 
     it("the daily limit of the number is reached: nothing leaves, and the person is there", async () => {
+      // The limit holds what nobody asked for: a reply is never stopped by it.
       await tetoDoDia(0);
-      await responder({ passos: [declara(RESPOSTA, "nao"), passar(RECUSADO), texto("ok")] });
+      await retomar({ passos: [passar(RECUSADO), texto("ok")] });
       expect(corpos).toEqual([]);
       await entregue();
       expect(await clienteAvisado()).toEqual([false]);
@@ -2559,13 +2605,10 @@ describe("how a reply turn leaves the customer", () => {
       await recomecar();
       const { erro } = await responder({ passos: [...PASSAGENS[quando as keyof typeof PASSAGENS](declara(mensagem, declarado)), texto("ok"), texto("ok")] });
       const comPessoa = await passou(CONV);
-      const noCartao = await cartao();
       const frases = corpos.filter((c) => ![mensagem, NA_LINGUA_DELE, COM_RESPOSTA].includes(c));
       const errado = [
         erro !== null && "the turn failed",
-        // The customer read it once, whole, or the person who takes over reads it.
-        corpos.filter((c) => c === mensagem).length + (noCartao.includes(mensagem) ? 1 : 0) !== 1 && "the message is lost, or told twice",
-        noCartao.includes(mensagem) && !/with an answer/.test(quando) && "the message did not leave",
+        corpos.filter((c) => c === mensagem).length !== 1 && "the message is lost, or told twice",
         corpos.filter((c) => c === NA_LINGUA_DELE || c === COM_RESPOSTA).length !== (/text|first|answer/.test(quando) ? 1 : 0) && "the text of the call did not leave once",
         quando !== "never" && !comPessoa && "nobody was called",
         // What a person was promised, or is still owed, is not left with the AI.

@@ -166,11 +166,17 @@ describe("#5525 item 3 — retenção da promessa de passagem", () => {
   });
 
   it("whether something was looked up after it is read from the calls", () => {
-    const chamou = (...ids: string[]) => ({ role: "assistant" as const, content: ids.map((toolCallId) => ({ type: "tool-call" as const, toolCallId, toolName: "x", input: {} })) });
+    const chamouA = (toolName: string, ...ids: string[]) => ({ role: "assistant" as const, content: ids.map((toolCallId) => ({ type: "tool-call" as const, toolCallId, toolName, input: {} })) });
+    const chamou = (...ids: string[]) => chamouA("search_knowledge", ...ids);
     const disse = { role: "assistant" as const, content: [{ type: "text" as const, text: "ok" }] };
     expect(consultouDepois([chamou("c0"), chamou("c1", "c2"), disse], "c1")).toBe(false);
     expect(consultouDepois([chamou("c1"), chamou("c2"), disse], "c1")).toBe(true);
     expect(consultouDepois([chamou("c2")], "c1")).toBe(false);
+    // Taking a note changes nothing in what was written.
+    for (const nota of ["update_lead_state", "save_lead_note", "schedule_followup", "crm_move_lead_stage", "crm_update_task", "send_message"])
+      expect(consultouDepois([chamou("c1"), chamouA(nota, "c2")], "c1"), nota).toBe(false);
+    for (const leitura of ["get_lead_context", "ler_documento", "read_skill_reference", "crm_search_products", "crm_list_contact_orders", "crm_find_and_book_appointment", "crm_query_external_data", "crm_feegow_consultar_vagas"])
+      expect(consultouDepois([chamou("c1"), chamouA(leitura, "c2")], "c1"), leitura).toBe(true);
   });
 
   it("veto de OUTRA família não retém nem apaga o que já estava retido, e corpo vazio não vira retenção", () => {

@@ -3,8 +3,7 @@
  * goes to them? If not, the notice of the system follows it. In doubt it follows: told twice is better
  * than not told.
  */
-import { detectHumanPromise } from './human-promise';
-import { nadaDiz, normal } from './promessas-do-texto';
+import { normal } from './promessas-do-texto';
 
 const FRASES = /(?<=[.!?…;])\s+|(?<=[。！？；])|\n+/u;
 const ORACOES = /[,:]\s+|[，：]|\s(?:mas|porem|but|however|pero|mais|ama|fakat)\s/u;
@@ -60,16 +59,6 @@ export function afirmaQuePassou(texto: string): boolean {
     .map((f) => normal(f))
     .filter((f) => !/[?？]\W*$/u.test(f) && !CONDICAO.test(f))
     .some((f) => f.split(ORACOES).some((o) => !NAO_FAZ.test(o) && PASSA.some((p) => p.test(o))));
-}
-
-/**
- * Nothing but that a person comes, and courtesy: no answer in it, so it takes the place of none. A number
- * is an answer. A mistake here repeats a text; it never loses one.
- */
-export function soAnuncia(texto: string, nomes?: readonly string[]): boolean {
-  if (/\p{N}/u.test(texto)) return false;
-  const frases = texto.split(FRASES).filter((f) => f.trim() !== '');
-  return frases.length > 0 && frases.every((f) => detectHumanPromise(f, nomes) || nadaDiz(f));
 }
 
 /** WhatsApp refuses a text of more than 4096 characters, and the notice may follow this one. */

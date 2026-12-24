@@ -722,9 +722,9 @@ export const semanticPromiseGate: Gate = {
  * discordar sobre qual é o destino certo (é o mesmo erro que o #3816 mediu).
  */
 export const RAZAO_DE_PASSAGEM_SEM_CASO =
-  'A mensagem não saiu, e o cliente não leu nada dela: ela conta com uma pessoa, e você não chamou a tool ' +
-  'request_human_handoff. Chame a tool request_human_handoff com a resposta ao cliente em aviso_ao_cliente ' +
-  'OU reformule a mensagem sem prometer humano.';
+  'A mensagem ainda não saiu: ela conta com uma pessoa, e você não chamou a tool request_human_handoff. ' +
+  'Chame a tool request_human_handoff (esta mensagem ficou guardada e sai inteira nessa altura: não a repita em ' +
+  'aviso_ao_cliente) OU reformule a mensagem sem prometer humano.';
 
 /**
  * Gate anti-alucinação de casos humanos (spec 15 §10.2, Wave 4) — a garantia DURA da

@@ -870,7 +870,8 @@ describe("a fala que sai junto da passagem", () => {
   it("é julgada com a agenda do instante da passagem, não com a do envio barrado", async () => {
     agenda = [livres([as(9)])];
     await responder([[envia(PROMETE_PASSAR)], [CONSULTA], [PASSA]]);
-    expect(corpos).toEqual([PROMETE_PASSAR]);
+    // The order goes to the team; that the conversation does too is for the notice to say.
+    expect(corpos).toEqual([PROMETE_PASSAR, expect.stringMatching(/pessoa|equipe/i)]);
   });
 
   it("com horário sem fonte, o cliente recebe o aviso do sistema no lugar dela", async () => {

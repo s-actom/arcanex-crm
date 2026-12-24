@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { afirmaQuePassou, soAnuncia } from "@/lib/agent-engine/guardrails/ultima-mensagem";
+import { afirmaQuePassou } from "@/lib/agent-engine/guardrails/ultima-mensagem";
 import { soPedeEspera } from "@/lib/agent-engine/guardrails/promessas-do-texto";
 
 describe("said as a fact: no other notice", () => {
@@ -115,25 +115,4 @@ describe("a message that only asks to wait does not take the place of an answer"
     "Obrigado!",
     "",
   ])("not: %s", (t) => expect(soPedeEspera(t)).toBe(false));
-});
-
-describe("the text of a handover that only says that a person comes takes the place of no answer", () => {
-  it.each([
-    "Vou te passar para alguém da equipe.",
-    "Vou chamar alguém da equipe para ver a fatura.",
-    "Certo! Vou chamar alguém da equipe. Obrigado!",
-    "Um momento, por favor. Alguém da equipe vai continuar a conversa com você.",
-    "Someone from our team will take it from here.",
-    "Alguien del equipo te responderá en breve.",
-    "Quelqu'un de l'équipe va vous répondre bientôt.",
-    "Sizi bir arkadaşıma aktarıyorum.",
-    "我帮您转接人工客服。",
-  ])("%s", (t) => expect(soAnuncia(t)).toBe(true));
-  it.each([
-    "O plano anual custa 100 euros. Alguém da equipe vai continuar a conversa com você.",
-    "Sim, aceitamos cartão. Vou chamar alguém da equipe.",
-    "Corrigindo: são 100 euros e vou passar a conversa para alguém da equipe.",
-    "We do ship abroad. Someone from our team will take it from here.",
-    "",
-  ])("not: %s", (t) => expect(soAnuncia(t)).toBe(false));
 });

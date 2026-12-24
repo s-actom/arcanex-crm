@@ -6,7 +6,7 @@
 import { sqlContatoInterno } from '@/lib/contacts/tags-internas';
 
 import { VETOS_IRREVOGAVEIS } from '../guardrails/before-send';
-import { jobNaoRetidoSql, type Queryable } from '../queue/queue';
+import { FECHO_PENDENTE, jobNaoRetidoSql, type Queryable } from '../queue/queue';
 import { nadaPedido, type MensagemDoCliente } from './cortesia';
 import { RECUSADA_DEPOIS_SQL } from './falha-permanente-de-envio';
 import { casoCobreAMensagem } from './human-cases';
@@ -61,6 +61,9 @@ const SALTADO_PELA_PAUSA = 'saltado_pela_pausa';
  */
 export const PESSOA_DEVIDA = 'pessoa_devida';
 
+/** The job is closed even if nobody was waiting for it (a follow-up that promised nothing). */
+const COM_FECHO = `'{"${FECHO_PENDENTE}": "-infinity"}'::jsonb || payload`;
+
 /** `null`: the model wrote it again, promising nobody. A goodbye that started stays. */
 export async function marcarPessoaDevida(
   db: Queryable,
@@ -69,8 +72,8 @@ export async function marcarPessoaDevida(
 ): Promise<void> {
   await db.query(
     `update job_queue
-        set payload = case $3 when 'retida' then payload || jsonb_build_object('${PESSOA_DEVIDA}', now())
-                              when 'despedida' then payload || '{"${PESSOA_DEVIDA}": "infinity"}'::jsonb
+        set payload = case $3 when 'retida' then ${COM_FECHO} || jsonb_build_object('${PESSOA_DEVIDA}', now())
+                              when 'despedida' then ${COM_FECHO} || '{"${PESSOA_DEVIDA}": "infinity"}'::jsonb
                               else payload - '${PESSOA_DEVIDA}' end
       where organization_id = $1 and id = $2 and payload->>'${PESSOA_DEVIDA}' is distinct from 'infinity'`,
     [job.organization_id, job.id, porque ?? 'nada'],

@@ -130,6 +130,63 @@ beforeEach(async () => {
 });
 afterAll(() => pool.end());
 
+describe("a person is owed, whatever else was answered", () => {
+  const RETIDA = "now() - interval '7 minutes'";
+  const outroTurno = async (body: string, metadata: object = {}) => {
+    await diz(1, "E o prazo?", 6);
+    await envia(1, await trabalho(1, { marcado: false, ha: 6 }), body, 5, metadata);
+  };
+  it.each([
+    ["nothing more was said", RETIDA, async () => undefined, PASSADA],
+    ["another turn only asked to wait", RETIDA, () => outroTurno("Vou verificar.", { so_espera: true }), PASSADA],
+    ["another turn only gave notice", RETIDA, () => outroTurno("Alguém da equipe vai continuar.", { aviso_de_escalacao: true }), PASSADA],
+    // It read the customer's message again, and the customer never read the promise.
+    ["another turn answered", RETIDA, () => outroTurno("São 3 dias úteis."), NADA],
+    ["a person answered", RETIDA, () => mensagem(1, "outbound", "Já vi, está tratado.", 5, "user"), NADA],
+    // The customer was told: no answer settles that.
+    ["the goodbye had started, and another turn answered", "'infinity'::timestamptz", () => outroTurno("São 3 dias úteis."), PASSADA],
+  ])("%s", async (_caso, desde, depois, fim) => {
+    await cliente(1);
+    const job = await trabalho(1);
+    await envia(1, job, "Sim, aceitamos cartão.", 8);
+    await q(`update job_queue set payload = payload || jsonb_build_object('pessoa_devida', ${desde}) where id = $1`, [job]);
+    await depois();
+    await fecha(job);
+    expect(await estado(1)).toMatchObject({ ...fim, atividades: expect.any(Number) as number });
+    // Closed once, for good: a refusal that arrives later does not find it there.
+    expect(await q("select 1 from job_queue where id = $1 and payload ? 'pessoa_devida'", [job])).toEqual([]);
+  });
+
+  it("a follow-up that promised nothing dies after its notice: the sweep closes it all the same", async () => {
+    const { marcarPessoaDevida } = await import("@/lib/agent-engine/agent/fecho-do-turno");
+    await cliente(1);
+    await envia(1, await trabalho(1, { marcado: false }), "São 100 euros.", 9);
+    const job = await trabalho(1, { kind: "followup_turn", status: "dead", marcado: false, ha: 3 });
+    await varre();
+    expect(await estado(1)).toMatchObject(NADA);
+    await marcarPessoaDevida(pool, { id: job, organization_id: ORG }, "despedida");
+    expect(await marcado(job)).toBe(true);
+    await varre();
+    expect(await estado(1)).toMatchObject({ silenciada: true, passagens: 1 });
+  });
+
+  it("the mark of a goodbye stays when a promise is held back or written again; the other one does not", async () => {
+    const { marcarPessoaDevida } = await import("@/lib/agent-engine/agent/fecho-do-turno");
+    await cliente(1);
+    const job = { id: await trabalho(1), organization_id: ORG };
+    const marca = async () => (await q<{ m: string | null }>("select payload->>'pessoa_devida' as m from job_queue where id = $1", [job.id]))[0]!.m;
+    await marcarPessoaDevida(pool, job, "retida");
+    expect(Date.parse((await marca())!)).toBeGreaterThan(Date.now() - 60_000);
+    await marcarPessoaDevida(pool, job, null);
+    expect(await marca()).toBeNull();
+    await marcarPessoaDevida(pool, job, "despedida");
+    for (const porque of ["retida", null] as const) await marcarPessoaDevida(pool, job, porque);
+    expect(await marca()).toBe("infinity");
+    await marcarPessoaDevida(pool, { ...job, organization_id: crypto.randomUUID() }, null);
+    expect(await marca()).toBe("infinity");
+  });
+});
+
 describe("the mark", () => {
   it("a reply job is marked when it is claimed, and the mark leaves with the decision", async () => {
     await cliente(1);

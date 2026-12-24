@@ -2,17 +2,16 @@
  * WHAT THE MODEL WROTE AND DID NOT LEAVE, but could (#5525).
  *
  * `casePromiseGate` (`before-send.ts`) refuses a message that counts on a person nobody called, and tells
- * the model to write its answer in `aviso_ao_cliente` of `request_human_handoff`. Once a person is called
- * the promise is true, so the message is kept: whole, as the call it was (a photo leaves with its text),
- * and it leaves with the handover through the guards of any message. Nothing is cut and nothing is joined.
+ * the model that it is kept. Once a person is called the promise is true, so it leaves with the handover:
+ * whole, as the call it was (a photo leaves with its text), through the guards of any message, and before
+ * the text of the call, whatever that one says. Nothing is cut and nothing is joined.
  *
  * What takes its place:
- *   - the text of the handover, when the model wrote it after reading the refusal, it leaves, and it says
- *     more than that a person comes;
  *   - a message that left, unless all it does is ask the customer to wait;
- *   - the next attempt, when the only thing missing was the declaration (`falta_declarar`).
- * A message refused for its content never does. And whatever loses its place is returned to the caller,
- * for the person who takes over: nothing dies in silence.
+ *   - the next attempt, when the only thing missing was the declaration (`falta_declarar`);
+ *   - a text of the call that is refused and gives another number, which may be its correction.
+ * Whatever loses its place is returned to the caller, for the person who takes over: nothing dies in
+ * silence.
  *
  * There is no flush, timer or send of its own here.
  */
@@ -85,11 +84,13 @@ export function numerosDiferentes(a: string, b: string): boolean {
   return [...de].some((n) => !para.has(n)) && [...para].some((n) => !de.has(n));
 }
 
-/** The model called something else after that message, and wrote it without what it then read. */
+const LE = /(?:^|_)(?:get|list|search|find|query|describe|count|read|ler|buscar|consultar|disponibilidade|reservas)(?:_|$)/;
+
+/** The model read something after that message, and wrote it without that. Taking a note is not reading. */
 export function consultouDepois(mensagens: readonly ModelMessage[], chamada: string): boolean {
   const chamadas = mensagens.map((m) =>
-    m.role === 'assistant' && Array.isArray(m.content) ? m.content.filter((p) => p.type === 'tool-call').map((p) => p.toolCallId) : [],
+    m.role === 'assistant' && Array.isArray(m.content) ? m.content.filter((p) => p.type === 'tool-call') : [],
   );
-  const onde = chamadas.findIndex((ids) => ids.includes(chamada));
-  return onde >= 0 && chamadas.slice(onde + 1).some((ids) => ids.length > 0);
+  const onde = chamadas.findIndex((ps) => ps.some((p) => p.toolCallId === chamada));
+  return onde >= 0 && chamadas.slice(onde + 1).some((ps) => ps.some((p) => LE.test(p.toolName)));
 }
