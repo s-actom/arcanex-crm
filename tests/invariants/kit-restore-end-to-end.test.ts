@@ -649,6 +649,7 @@ describe("the whole restore.sh", () => {
       psql(DB, since);
     };
     const counters = () => psql(DB, `select (select last_value from auth.refresh_tokens_id_seq), (select last_value from side."Odd_id_seq"), (select last_value::text || is_called from side.unused)`).split("|");
+    const tokens = () => psql(DB, "select string_agg(token, ',' order by token) from auth.refresh_tokens");
     const back = (run: Run) => {
       ok(run);
       over(run);
@@ -680,13 +681,16 @@ describe("the whole restore.sh", () => {
       ["somebody has a second factor for the first time", `insert into auth.mfa_factors (id, user_id, status, friendly_name) values (gen_random_uuid(), '${id(2)}', 'verified', 'new phone');`, ["gone 1 phone of gone", "owner 1 phone", "seller 1 new phone"]],
       // The phone was lost: what the copy has would ask for it again.
       ["the owner changed the phone", `delete from auth.mfa_factors where user_id = '${id(1)}'; insert into auth.mfa_factors (id, user_id, status, friendly_name) values (gen_random_uuid(), '${id(1)}', 'verified', 'new phone');`, ["gone 1 phone of gone", "owner 1 new phone", "seller 1 -"]],
+      // Signed out everywhere: with the table empty, the sessions of the copy would come in and work again.
+      ["everybody signed out", "delete from auth.refresh_tokens;", COPIED],
       ["a load was cut before anybody had a way to enter", "delete from auth.mfa_factors; delete from auth.identities;", COPIED],
     ])("%s: everybody can enter, and who is still there stays as they are now", async (_, since, now) => {
       emptied(since);
-      const before = counters();
+      const [before, signedIn] = [counters(), tokens()];
       const run = await restore(theirs);
       back(run);
       expect(counters()).toEqual(before);
+      expect(tokens()).toBe(signedIn);
       expect(accounts()).toEqual(now);
       // Who left the company comes back too: it is said, by name.
       for (const [n, name] of [[2, "seller"], [3, "gone"]] as const) {
@@ -703,6 +707,41 @@ describe("the whole restore.sh", () => {
       expect(kit.record()).toBe("");
       expect(accounts()).toEqual(["gone 1 -", "owner 1 phone", "seller 1 -"]);
       psql(DB, deleted(4));
+      back(await restore(theirs));
+      expect(accounts()).toEqual(COPIED);
+    }, 600_000);
+
+    // psql ends the rows at `\.` and a carriage return too: what comes next in the file would run.
+    // The third takes the check of the file away: restricted mode refuses the command by itself.
+    it.each([
+      ["a command of psql", "\\! printf 'IT %s' RAN >&2", ""],
+      ["SQL", `insert into auth.users (id, email) values ('${id(9)}', 'intruder@example.com');`, ""],
+      ["a command of psql that the check of the file misses", "\\! printf 'IT %s' RAN >&2", "    dentro && /^\\\\\\.\\r$/ {"],
+    ])("a tampered copy with %s where the accounts are: refused, nothing runs and nothing is written", async (_, hidden, check) => {
+      const script = readFileSync(join(kit.repo, "selfhost-kit/restore.sh"), "utf8");
+      expect(script).toContain(check);
+      writeFileSync(join(kit.repo, "selfhost-kit/restore-tampered.sh"), check ? script.replace(check, "    0 {") : script, { mode: 0o755 });
+      const text = gunzipSync(readFileSync(theirs)).toString("utf8");
+      const tampered = text.replace(/^COPY auth\.users (\(.*\)) FROM stdin;\n([^]*?)\n\\\.\n/m, (_all, columns, rows) =>
+        `COPY auth.users ${columns} FROM stdin;\n\\.\r\n${hidden}\nCOPY pg_temp.c_users ${columns} FROM stdin;\n${rows}\n\\.\n`);
+      expect(tampered).toContain(hidden);
+      const file = join(from.work, "db-tampered.sql.gz");
+      writeFileSync(file, gzipSync(tampered));
+      emptied(deleted(3));
+      const run = await kit.run(`selfhost-kit/restore-tampered.sh ${file}`, {}, "RESTAURAR\n");
+      expect(run.out).not.toContain("IT RAN");
+      expect(accounts()).toEqual(["owner 1 phone", "seller 1 -"]);
+      ok(run, 1);
+      expect(run.out).toContain("traz comandos que um backup não tem");
+      expect(psql(DB, "select count(*) from pg_class where relnamespace = 'public'::regnamespace")).toBe("0");
+      expect(kit.record()).toBe("");
+    }, 600_000);
+
+    it("cut while the data goes in: who came back was already named, and the next run ends", async () => {
+      emptied(deleted(3));
+      const run = await restore(theirs, { CUT: LOAD });
+      expect(run.signal, run.out).toBe("SIGKILL");
+      expect(run.out).toContain("voltaram com ela: gone@example.com.");
       back(await restore(theirs));
       expect(accounts()).toEqual(COPIED);
     }, 600_000);

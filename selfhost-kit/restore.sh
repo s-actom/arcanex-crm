@@ -315,12 +315,15 @@ gravar_registo "porta=$porta_do_arquivo" "copia=$([ "$linha_da_porta" -gt 0 ] ||
 # themselves, in one transaction, and the load leaves them out:
 #   - who is still here stays as they are now: password, second factor, ways to enter;
 #   - who is missing comes back as in the copy. So does who has no way to enter, which is what a
-#     load that was cut leaves behind.
+#     load that was cut leaves behind;
+#   - no session of the copy comes in: one that was ended since would work again.
+# The rows go to psql in restricted mode, as in the load. psql also ends them at `\.` and a
+# carriage return, which pg_dump never writes: what follows would run, so the file is refused.
 # Prints `volta|`, `choca|` (the e-mail belongs to another account now: nothing is written) and
 # `sem2fa|` (had a second factor in the copy and has none here), one account per line.
 # shellcheck disable=SC2016
 juntar_as_contas() {
-  { gunzip -c "$DUMP" 2>/dev/null || true; } | awk '
+  { gunzip -c "$DUMP" 2>/dev/null || true; } | awk -v chave="$chave" '
     function de(nome) { return "insert into auth." nome " (" cols[nome] ") select " cols[nome] " from pg_temp.c_" nome }
     BEGIN { print "begin;" }
     !dentro && /^COPY .* FROM stdin;$/ {
@@ -328,12 +331,13 @@ juntar_as_contas() {
       if ($0 ~ /^COPY auth\.(users|identities|mfa_factors) \([a-z0-9_", ]+\) FROM stdin;$/) {
         nome = substr($2, 6); c = $0; sub(/^[^(]*\(/, "", c); sub(/\).*$/, "", c); cols[nome] = c; meu = 1
         print "create temp table c_" nome " on commit drop as select " c " from auth." nome " limit 0;"
-        print "COPY pg_temp.c_" nome " (" c ") FROM stdin;"
+        print "\\restrict " chave "\nCOPY pg_temp.c_" nome " (" c ") FROM stdin;"
       }
       next
     }
+    dentro && /^\\\.\r$/ { print "commands are restricted: a block of the copy does not end as pg_dump ends it" > "/dev/stderr"; exit 1 }
     dentro && meu { print }
-    dentro && /^\\\.$/ { dentro = 0; if (meu && ++n == 3) exit }
+    dentro && /^\\\.$/ { dentro = 0; if (meu) print "\\unrestrict " chave; if (meu && ++n == 3) exit }
     END {
       if (dentro || !("users" in cols)) exit 1
       print "create temp table voltam on commit drop as select c.id, coalesce(c.email, c.id::text) as quem from pg_temp.c_users c where not exists (select 1 from auth.users u where u.id = c.id);"
@@ -353,15 +357,22 @@ juntar_as_contas() {
     | pg_container -i -e PGCLIENTENCODING=UTF8 postgres:17-alpine psql "$(url_do_restore)" -q -tA -v ON_ERROR_STOP=1
 }
 contas=""
+dizer_quem_voltou() { [ -z "$(as_que volta)" ] || c_ylw "$(t "⚠ Contas apagadas depois da cópia que voltaram com ela: {1}." "$(as_que volta)")"; }
 as_que() { printf '%s\n' "$contas" | sed -n "s/^$1|//p" | paste -sd ',' - | sed 's/,/, /g'; }
 contas_vivas="$(pg_container postgres:17-alpine psql "$(url_do_restore)" \
   -tAc "/*contas-vivas*/ select exists (select 1 from auth.users)" </dev/null)" \
   || [ $? -eq 1 ] || die "$(t "Não consegui juntar as contas da cópia às que já existem neste projeto (veja acima): nada foi carregado.")"   # 1: no such table here
 if [ "$contas_vivas" = t ]; then
-  contas="$(juntar_as_contas)" \
-    || die "$(t "Não consegui juntar as contas da cópia às que já existem neste projeto (veja acima): nada foi carregado.")"
+  contas="$(juntar_as_contas 2>"$psql_log")" || {
+    cat "$psql_log" >&2
+    ! grep -q 'commands are restricted' "$psql_log" \
+      || die "$(t "O arquivo {1} traz comandos que um backup não tem: nada foi restaurado nem apagado. Não use este arquivo." "$DUMP")"
+    die "$(t "Não consegui juntar as contas da cópia às que já existem neste projeto (veja acima): nada foi carregado.")"
+  }
   [ -z "$(as_que choca)" ] \
     || die "$(t "Neste projeto há contas novas com o mesmo e-mail de contas da cópia: {1}. Nada foi carregado. Apague essas contas novas no painel do Supabase (Authentication, Users) e rode de novo: as da cópia voltam com a senha que tinham." "$(as_que choca)")"
+  dizer_quem_voltou   # now, too: a load that is cut does not get to the end, and the next run finds them here
+  contas_vivas='users|identities|mfa_factors|sessions|refresh_tokens|mfa_amr_claims'   # what the load leaves out
 else contas_vivas=""; fi
 marca_da_carga="$(cat "$(arquivo_em_curso)")"
 
@@ -392,7 +403,7 @@ corpo_do_dump() {
     BEGIN { print "\\restrict " chave }
     ate && NR >= ate { next }
     !dentro && /^\\(un)?restrict / { next }
-    !dentro && /^COPY .* FROM stdin;$/ { dentro = 1; fora = (vivas && /^COPY auth\.(users|identities|mfa_factors) /) }
+    !dentro && /^COPY .* FROM stdin;$/ { dentro = 1; fora = (vivas != "" && $0 ~ ("^COPY auth[.](" vivas ") ")) }
     dentro && /^\\\.$/ { dentro = 0; if (fora) { fora = 0; next } }
     !dentro && !fora && /^SELECT pg_catalog\.setval\(.[^,()]+., [0-9]+, (true|false)\);$/ && !/setval\(.public\./ {
       split($0, p, /[(,)] */); nome = substr(p[2], 2, length(p[2]) - 2)
@@ -503,9 +514,10 @@ if [ ! -s "$conf_dir/esperado" ]; then
   die "O dump ($DUMP) não declara nenhum COPY de public nem de auth.users: não há o que conferir, e um backup sem as tabelas do produto não é um backup. NADA foi considerado restaurado."
 fi
 
-# With accounts of its own the count of these three says nothing: the transaction above answered.
+# With accounts of its own the count of these says nothing: the transaction above answered. And
+# one that is expected and empty would be loaded again below.
 if [ -n "$contas_vivas" ]; then
-  grep -vE '^auth\.(users|identities|mfa_factors)\|' "$conf_dir/esperado" > "$conf_dir/sem-contas" || true
+  grep -vE "^auth\.($contas_vivas)\|" "$conf_dir/esperado" > "$conf_dir/sem-contas" || true
   mv "$conf_dir/sem-contas" "$conf_dir/esperado"
 fi
 
@@ -740,7 +752,7 @@ religar_tudo
 conferir_o_env_da_copia
 c_grn "✓ banco restaurado — $tabelas_conferidas tabela(s) de public/auth conferidas contra os COPY do dump ($linhas_conferidas linha(s)); regras de acesso reaplicadas"
 listar_o_que_o_produto_nao_declara
-[ -z "$(as_que volta)" ] || c_ylw "$(t "⚠ Contas apagadas depois da cópia que voltaram com ela: {1}." "$(as_que volta)")"
+dizer_quem_voltou
 c_ylw "$(t "⚠ Voltou o que estava na cópia: quem foi removido de propósito depois dela tem de ser removido outra vez.")"
 [ -z "$(as_que sem2fa)" ] || c_ylw "$(t "⚠ Contas que na cópia tinham verificação em duas etapas e agora não têm: {1}. Peça-lhes que a liguem de novo." "$(as_que sem2fa)")"
 

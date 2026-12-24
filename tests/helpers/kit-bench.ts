@@ -17,6 +17,8 @@ const container = process.env.TEST_DB_CONTAINER ?? "";
 /** The kit brings its own client, 17, whatever the server is. One container with it serves every call of a file. */
 export const kitClient = `${container}-client-${randomBytes(4).toString("hex")}`;
 let clientIsOn = false;
+/** Installations that still use that client: the last one to go turns it off. */
+let inUse = 0;
 export const startKitClient = () => {
   if (!clientIsOn) execFileSync("docker", ["run", "-d", "--rm", "--name", kitClient, "--network", `container:${container}`, "postgres:17-alpine", "sleep", "7200"]);
   clientIsOn = true;
@@ -244,6 +246,7 @@ export class Installation {
 
   constructor(readonly db: string) {
     startKitClient();
+    inUse += 1;
     mkdirSync(this.bin);
     mkdirSync(join(this.state, "services"), { recursive: true });
     const doubles: Record<string, string> = {
@@ -453,7 +456,8 @@ export class Installation {
       .sort();
 
   remove() {
-    stopKitClient();
+    inUse -= 1;
+    if (inUse === 0) stopKitClient();
     rmSync(this.work, { recursive: true, force: true });
   }
 }

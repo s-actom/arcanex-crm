@@ -2534,12 +2534,12 @@ recriar_o_proxy() {
     c_ylw "  é um arquivo seu em caddy-sites/. O que o Caddy disse:"
     printf '%s\n' "$PROXY_RECUSA" | tail -n 6 | sed 's/^/    /'
     c_ylw "  Depois de corrigir, confira: docker compose $(dc_files) run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile"
-    c_ylw "  e só com a conferência limpa aplique: docker compose $(dc_files) up -d --force-recreate caddy"
+    c_ylw "  e só com a conferência limpa aplique: docker compose $(dc_files) up -d --force-recreate --no-deps caddy"
     return 1
   fi
   dc up -d --force-recreate --no-deps caddy >/dev/null 2>&1 \
     && c_grn "✓ proxy recarregado com a configuração desta versão" \
-    || c_ylw "⚠ não consegui recriar o proxy — rode: docker compose $(dc_files) up -d --force-recreate caddy"
+    || c_ylw "⚠ não consegui recriar o proxy — rode: docker compose $(dc_files) up -d --force-recreate --no-deps caddy"
 }
 
 # ── O rollback dos pins de versão (#1955, critério 4) ───────────────────────

@@ -99,7 +99,7 @@ podar() {
 # one each night. No answer is not "empty": the questions below decide, as always.
 if [ "$(tabelas_nossas)" = 0 ]; then
   die "$(como_sair_do_banco_vazio)
-$(t "  Não fiz cópia deste banco nem apaguei nenhuma das antigas.")"
+$(t "  Não fiz cópia deste banco nem apaguei nenhuma das antigas. Se falta espaço para repor, liberte-o fora da pasta das cópias.")"
 fi
 
 # `--podar` aplica SÓ a retenção e sai: é o comando que a recusa por falta de
