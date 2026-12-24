@@ -2674,6 +2674,8 @@ fi
 # buildx", não "mexa na rede". A saída de propósito continua sendo o
 # ARCANEX_BUILD_LOCAL=1.
 CONSTRUIU_AQUI=""
+# shellcheck disable=SC2046
+crm_antes_do_waha $(dc config --services 2>/dev/null || true)
 if ! dc up -d; then
   if ! build_local_permitido "$VERSAO_ALVO"; then
     die "$(t "Não coloquei o CRM no ar: {1} A construção local segue fechada por padrão, e numa instalação não há versão anterior para onde voltar. Para construir as imagens aqui DE PROPÓSITO (mais lento, exige memória): {2}" "$(motivo_da_recusa_do_build_local "$VERSAO_ALVO")" "ARCANEX_BUILD_LOCAL=1 bash selfhost-kit/install.sh --yes")"

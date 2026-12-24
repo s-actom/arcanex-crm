@@ -261,6 +261,10 @@ CRM_NO_AR="$(crm_no_ar | tr '\n' ' ')"
 if em_curso; then
   CRM_NO_AR="$(printf '%s\n' $CRM_NO_AR $(ler_registo servicos) | grep -xE "${SERVICOS_DO_BANCO// /|}|waha" | sort -u | tr '\n' ' ' || true)"
 fi
+# The sessions of the copy take the place of the ones it has: off from here on, what arrives waits
+# in WhatsApp. In the memory of WAHA it would be lost when they are changed.
+para_o_waha=""
+if [ -f "$WAHA_TAR" ]; then case " $(servicos_no_ar || true) " in *" waha "*) para_o_waha=1; CRM_NO_AR="$CRM_NO_AR waha" ;; esac; fi
 medir_o_que_para
 pausou=1
 # Killed while they stop, the next run would find them off and take them for never on.
@@ -270,6 +274,7 @@ if ! em_curso; then
     || die "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): nada foi restaurado."
 fi
 pausar_o_que_fala_com_o_banco
+[ -z "$para_o_waha" ] || dc stop waha >/dev/null 2>&1 || true
 # Desligado de propósito não é queda: o agente do host não pode "voltar" por isso.
 vigia_encerrar
 no_ar="$(crm_no_ar; supabase_local_containers)"
@@ -294,7 +299,7 @@ step "Restaurando $DUMP"
 # INTEIRA do psql — capturada num log que segue aparecendo na tela (tee).
 psql_log="$(mktemp "$MEUS_TMP.psql.XXXXXX")" \
   || die "Não consegui criar o arquivo temporário do log em ${TMPDIR:-/tmp} (disco cheio?): nada foi restaurado."
-marcar_acesso_pendente "$CRM_NO_AR" \
+[ -n "$marca_da_pausa" ] || marcar_acesso_pendente "$CRM_NO_AR" \
   || die "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): nada foi restaurado."
 # If this stops halfway, whoever finishes it opens the door as the copy had it, and still
 # knows which files are missing.

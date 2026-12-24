@@ -140,6 +140,10 @@ services:
       WAHA_API_KEY: ${WAHA_API_KEY}                       # plaintext rotacionado
       WHATSAPP_HOOK_URL: ${WAHA_WEBHOOK_URL}              # rota COM token — ver 5.2
       WHATSAPP_HOOK_HMAC_KEY: ${WAHA_HMAC_SECRET}   # nome EXATO da doc do WAHA; sem o _KEY ele nunca assina
+      # Without these three, WAHA gives up after 30 s and loses what arrives while the CRM is updated.
+      WHATSAPP_HOOK_RETRIES_POLICY: constant
+      WHATSAPP_HOOK_RETRIES_DELAY_SECONDS: "10"
+      WHATSAPP_HOOK_RETRIES_ATTEMPTS: "90"
       WAHA_DEFAULT_ENGINE: NOWEB
       WAHA_DASHBOARD_ENABLED: "false"                     # sem dashboard em prod
 ```

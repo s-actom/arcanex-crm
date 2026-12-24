@@ -26,6 +26,7 @@ printf '%s\n' "$*" >> "$LOG"
 tira() { for x in "$@"; do grep -vxF -- "$x" "$NO_AR" > "$NO_AR.n"; mv "$NO_AR.n" "$NO_AR"; done; }
 poe() { for x in "$@"; do grep -qxF -- "$x" "$NO_AR" || echo "$x" >> "$NO_AR"; done; }
 case " $* " in
+  *" ps "*"com.docker.compose.service=waha"*) exit 0 ;;   # no WAHA of ours in this server
   *" ps "*"com.docker.compose.service"*) grep -xE 'app|worker|scheduler' "$NO_AR"; exit 0 ;;
   *" compose "*" stop "*) [ -n "${NAO_PARA:-}" ] || tira app worker scheduler; exit 0 ;;
   *" compose "*" up -d "*) a="$*"; a="${a/--no-deps /}"; poe ${a##*up -d }; exit 0 ;;

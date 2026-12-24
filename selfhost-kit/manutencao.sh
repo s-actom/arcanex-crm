@@ -69,6 +69,8 @@ set -euo pipefail
 NOME_DA_MANUTENCAO="arcanex-manutencao"
 
 manutencao_sobe() {
+  # First: the page takes the name `app` in the network, and WAHA would deliver to it.
+  trocar_o_waha
   local html="$KIT_DIR/manutencao"
   [ -d "$html" ] || return 0
   docker rm -f "$NOME_DA_MANUTENCAO" >/dev/null 2>&1 || true

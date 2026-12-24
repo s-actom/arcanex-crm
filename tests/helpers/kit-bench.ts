@@ -11,7 +11,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-export const OLD = "07209adc89";
+export const OLD = process.env.KIT_PUBLISHED ?? "07209adc89";
 const container = process.env.TEST_DB_CONTAINER ?? "";
 
 /** The kit brings its own client, 17, whatever the server is. One container with it serves every call of a file. */
@@ -66,6 +66,13 @@ supabase() {
 services() {
   ls "$S" | grep -v '^supabase-' | { [[ "\${COMPOSE_PROFILES-$(sed -n 's/^COMPOSE_PROFILES=//p' .env)}" == *telefonia* ]] && cat || grep -vx voice-agent; }
 }
+waha_image() { printf '%s' "\${WAHA_IMAGE:-$(sed -n 's/^WAHA_IMAGE=//p' .env)}" | grep . || grep -o 'devlikeapro/waha:[^}]*' docker-compose.prod.yml | tail -n 1; }
+# What makes Compose create a service again: its block of the file, and its image.
+hash_of() {
+  { if [ "$1" = waha ]; then waha_image; else echo "\${APP_IMAGE:-$(sed -n 's/^APP_IMAGE=//p' .env)}"; fi
+    awk -v s="  $1:" '$0 == s { on = 1; next } /^  [a-z]/ { on = 0 } on && !/^ *(#|image:)/' docker-compose.prod.yml; } | cksum | tr -d ' '
+}
+changed() { ! grep -qs '^running' "$S/$1" || [ "$(cat "$KIT_STATE/hash-$1")" != "$(hash_of "$1")" ]; }
 real() {
   case "$PWD/\${1:-}" in */.runtime/supabase/compose) shift; supabase "$@"; return ;; esac
   case "\${1:-}" in
@@ -108,7 +115,7 @@ real() {
       shift; while [ "\${1:-}" = -f ]; do shift 2; done
       local what="\${1:-}" s image; shift || true
       case "$what" in
-        config) services ;;
+        config) if [ "\${1:-}" = --hash ]; then echo "$2 $(hash_of "$2")"; else services; fi ;;
         ps) for s in $(ls "$S" | grep -v '^supabase-'); do echo "$s $(cut -d' ' -f1 "$S/$s")"; done ;;
         images) cut -d' ' -f2 "$S/app" ;;
         stop) for s in "$@"; do [ ! -f "$S/$s" ] || set_state "exited $(cut -d' ' -f2 "$S/$s")" "$s"; done ;;
@@ -122,9 +129,21 @@ real() {
           [ $# -gt 0 ] || set -- $(services)
           case " $* " in *" app "*) [ ! -f "$KIT_STATE/notice" ] || : > "$KIT_STATE/notice-over-app" ;; esac
           case " $* " in *" app "*) locked_out "app started" ;; esac
+          # Like Compose: WAHA is created again only when it changed. Was the app on, and did it stay on?
+          case " $* " in *" waha "*) if changed waha; then
+            case " $* " in *" app "*) ! changed app || s=off ;; *) s="" ;; esac; grep -q '^running' "$S/app" || s=off
+            echo "app $([ "$s" = off ] && echo off || echo on), $([ -f "$KIT_STATE/notice" ] && echo page || echo no page)" >> "$KIT_STATE/waha-created"
+            hash_of waha > "$KIT_STATE/hash-waha"; echo "\${NUMBERS_BACK_AFTER:-1}" > "$KIT_STATE/numbers"
+          fi ;; esac
+          case " $* " in *" app "*) hash_of app > "$KIT_STATE/hash-app" ;; esac
           for s in "$@"; do set_state "running \${image##*:}" "$s"; done ;;
         exec)
           # What the app does with its own settings, done with the Node of here.
+          case "$*" in *api/sessions*)
+            grep -q '^running' "$S/app" || return 1
+            s="$(cat "$KIT_STATE/numbers")"; [ "$s" -gt 0 ] || { echo 1; return; }
+            echo $((s - 1)) > "$KIT_STATE/numbers"; [ "$s" = 1 ] || return 1; echo 0; return ;;
+          esac
           case "$*" in *aes-256-gcm*)
             grep -q '^running' "$S/app" || return 1
             AI_CRED_AES_KEY="$(grep '^AI_CRED_AES_KEY=' .env | tail -n 1 | cut -d= -f2- | tr -d '"')" node -e "\${@: -1}"; return ;;
@@ -134,13 +153,16 @@ real() {
           [ "\${s##* }" != "\${SICK:-none}" ] || return 1
           printf 'healthy\\n{"data":{"status":"healthy","version":"%s","checks":{"supabase":{"status":"ok","latency_ms":1}}}}\\n' "\${s##* }" ;;
       esac ;;
+    inspect) case "$*" in *config-hash*) echo "$(cat "$KIT_STATE/hash-waha") image" ;; esac ;;
     ps)
+      case "$*" in *service=waha*) ! grep -qs '^running' "$S/waha" || cksum < "$KIT_STATE/hash-waha" | tr -d ' '; return ;; esac
       for s in "$S"/*; do [ "$(cut -d' ' -f1 "$s")" != running ] || basename "$s"; done ;;
     stop|start)
       what="$1"; shift
       for s in "$@"; do [ ! -f "$S/$s" ] || set_state "$([ "$what" = stop ] && echo exited || echo running) -" "$s"; done ;;
     rm) case "$*" in *arcanex-manutencao*) rm -f "$KIT_STATE/notice" ;; esac ;;
-    image) [ -z "\${NO_REGISTRY:-}" ] || return 1; [ -z "\${UP_TO_DATE:-}" ] || echo app@sha256:0 ;;
+    image) case "$*" in *'{{.Id}}'*) echo image; return ;; esac
+      [ -z "\${NO_REGISTRY:-}" ] || return 1; [ -z "\${UP_TO_DATE:-}" ] || echo app@sha256:0 ;;
   esac
 }
 case "$cut_now" in
@@ -245,13 +267,13 @@ export class Installation {
     commit("v0.8.0", "the published version");
     this.git("read-tree", "--reset", "-u", sh("git", ["rev-parse", "HEAD"], this.source));
     cpSync(join(this.source, process.env.KIT_UNDER_TEST ?? "selfhost-kit"), join(this.repo, "selfhost-kit"), { recursive: true });
-    cpSync(join(this.source, "supabase/baseline.sql"), join(this.repo, "supabase/baseline.sql"));
+    for (const f of ["supabase/baseline.sql", "docker-compose.prod.yml"]) cpSync(join(this.source, f), join(this.repo, f));
     backup();
     // What a version changes for the bundled Supabase: a setting of the login service, and the proxy.
     const settings = join(this.repo, "selfhost-kit/supabase-single-server.override.yml");
     writeFileSync(settings, readFileSync(settings, "utf8").replace("      GOTRUE_DISABLE_SIGNUP:", "      GOTRUE_BENCH: new\n      GOTRUE_DISABLE_SIGNUP:"));
     writeFileSync(join(this.repo, "Caddyfile.single-server"), `${readFileSync(join(this.source, "Caddyfile.single-server"), "utf8")}# this kit\n`);
-    this.git("add", "-A", "selfhost-kit", "supabase/baseline.sql", "Caddyfile.single-server");
+    this.git("add", "-A", "selfhost-kit", "supabase/baseline.sql", "docker-compose.prod.yml", "Caddyfile.single-server");
     commit("v0.9.0", "this kit");
     for (const f of ["selfhost-kit/_common.sh", "selfhost-kit/restore.sh", "selfhost-kit/update.sh"]) {
       const text = readFileSync(join(this.repo, f), "utf8");
@@ -283,10 +305,15 @@ export class Installation {
       ].join("\n"),
       { mode: 0o600 },
     );
-    for (const f of ["services", "notice", "notice-over-app", "login", "locked-out", "applied", "built"]) rmSync(join(this.state, f), { recursive: true, force: true });
+    for (const f of ["services", "notice", "notice-over-app", "login", "locked-out", "applied", "built", "waha-created"]) rmSync(join(this.state, f), { recursive: true, force: true });
     mkdirSync(join(this.state, "services"));
     const all = { app: "running", worker: "running", scheduler: "running", caddy: "running", waha: "running", "supabase-rest": "running", ...services };
     for (const [name, state] of Object.entries(all)) writeFileSync(join(this.state, "services", name), `${state} ${version}\n`);
+    writeFileSync(join(this.state, "numbers"), "0\n");
+    for (const name of ["app", "waha"]) {
+      const hash = execFileSync(join(this.bin, "docker"), ["compose", "config", "--hash", name], { cwd: this.repo, encoding: "utf8", env: { ...process.env, KIT_PID: "0", KIT_STATE: this.state } });
+      writeFileSync(join(this.state, `hash-${name}`), `${hash.trim().split(" ")[1]}\n`);
+    }
   }
 
   /** The same installation with its own Supabase, as install-single-server.sh leaves it. */
@@ -365,6 +392,8 @@ export class Installation {
           KIT_STATE: this.state,
           DB_NAME: this.db,
           BANCO_PAUSA_S: "0.3",
+          WAHA_PAUSA_S: "0.2",
+          WAHA_ENTREGA_S: "0",
           TMPDIR: this.work,
           ...env,
         },
@@ -386,6 +415,8 @@ export class Installation {
   env = (key: string) => readFileSync(join(this.repo, ".env"), "utf8").match(new RegExp(`^${key}=(.*)$`, "m"))?.[1] ?? "";
   file = (name: string) => readFileSync(join(this.repo, name), "utf8");
   record = () => (existsSync(join(this.repo, ".arcanex-em-curso")) ? readFileSync(join(this.repo, ".arcanex-em-curso"), "utf8") : "");
+  /** Each time WAHA was created again: whether the app was running, and whether the maintenance page was up. */
+  wahaCreated = () => (existsSync(join(this.state, "waha-created")) ? readFileSync(join(this.state, "waha-created"), "utf8").trim().split("\n") : []);
   calls = () => readFileSync(join(this.state, "calls"), "utf8");
   /** What was built on this server: version, services and, of the older version, whose files. */
   built = () => (existsSync(join(this.state, "built")) ? readFileSync(join(this.state, "built"), "utf8").trim() : "");

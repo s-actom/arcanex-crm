@@ -378,6 +378,12 @@ fi
 
 conferir_proxies_confiaveis .env || exit "$REFUSED_RC"
 
+# With the tables of the CRM in it, even with no data, restore.sh would not take the database
+# any more. No answer is not an empty database.
+recusar_o_banco_vazio() {
+  [ "$(tabelas_nossas)" != 0 ] || refuse "$(t "Este banco está vazio: não tem nenhuma tabela do CRM. Para repor uma cópia, rode:  {1}" "bash selfhost-kit/restore.sh <arquivo-db-*.sql.gz>")"
+}
+
 # ── 1.c Tem atualização mesmo? ───────────────────────────────────────────────
 if [ -z "$RETOMA$DESISTE" ]; then
   step "Procurando atualizações"
@@ -450,8 +456,7 @@ if [ -n "$MESMA_TAG" ] && [ -z "$FORCE" ] && ! em_curso && ! image_desatualizada
     c_ylw "  A atualização anterior não terminou. Para concluí-la:"
     c_ylw "    bash selfhost-kit/update.sh --to $TARGET_TAG --force"
   fi
-  # No answer is not an empty database.
-  [ "$(tabelas_nossas)" != 0 ] || refuse "$(t "Este banco está vazio: não tem nenhuma tabela do CRM. Para repor uma cópia, rode:  {1}" "bash selfhost-kit/restore.sh <arquivo-db-*.sql.gz>")"
+  recusar_o_banco_vazio
   c_grn "✓ Você já está na versão mais recente ($TARGET_TAG). Nada a atualizar."
   subir_para_ler_o_par
   exit 0
@@ -673,6 +678,8 @@ if [ -n "$VOLTA" ]; then
   exit 0
 fi
 
+recusar_o_banco_vazio
+
 # ── 2. Backup de segurança ANTES de tocar no banco ───────────────────────────
 if [ -z "$SKIP_BACKUP$JA_COMECOU" ]; then
   step "Backup de segurança (antes de mexer no banco)"
@@ -795,6 +802,7 @@ if [ -f supabase/baseline.sql ]; then
     printf '%s\n' "$ESQUECIDAS" | sed 's/^/    /'
     refuse "$(t "Feche o programa que as abriu, ou termine-as com  select pg_terminate_backend(<processo>);  e rode de novo.")"
   fi
+  trocar_o_waha   # with the CRM on: what arrives while it is off waits in WAHA
   medir_o_que_para
   # shellcheck disable=SC2086
   gravar_registo etapa=banco "api=$(echo $PARADOS)" \
