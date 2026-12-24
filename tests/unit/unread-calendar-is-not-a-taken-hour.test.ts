@@ -23,6 +23,8 @@ const HOUR = 3_600_000;
 const UNREAD = ["availability_unverified", "publication_unavailable"];
 /** Nothing announced and nothing promised: the tool that calls a person is what tells the customer. */
 const CALL_A_PERSON = "chame a ferramenta de passar para um humano, sem anunciar: o sistema avisa o cliente.";
+/** The free ones first. Whoever insists on one that nobody saw needs a person. */
+const OFFER = `Ofereça ao cliente uma das opções de \`horarios\`; se ele quiser um dos que não puderam ser lidos, ${CALL_A_PERSON}`;
 /** The guard of the message vetoes an hour that is not in the list, even to say that it was not confirmed. */
 const UNNAMED = "diga que não conseguiu confirmar, sem escrever a hora.";
 const DENIES = /não está livre|está sem vaga|indisponível/i;
@@ -72,8 +74,7 @@ describe("asking for one hour", () => {
     const answer = await book("14:00");
     expect(answer).toMatchObject({ marcado: false, motivo: reason });
     expect(answer.mensagem).toMatch(/14:00.*2030-01-08.*não pôde ser lido.*NADA foi marcado.*pode estar livre/s);
-    expect(answer.mensagem).toMatch(/Ofereça ao cliente uma das opções de `horarios`/);
-    expect(answer.mensagem).toContain(CALL_A_PERSON);
+    expect(answer.mensagem).toContain(OFFER);
     expect(answer.mensagem).not.toMatch(DENIES);
     expect(answer.mensagem).not.toMatch(PROMISES);
     expect(answer.mensagem).toContain(UNNAMED);
@@ -93,8 +94,7 @@ describe("asking for one hour", () => {
 
   it.each([
     ["taken, with others of the day unread", "14:00", (hour: string) => (hour.endsWith("T14") ? "capacity_reached" : hour.endsWith("T15") ? "availability_unverified" : null)],
-    ["taken, with the same hour of the next day unread", "14:00", (hour: string) => (hour.startsWith(TUESDAY) ? "capacity_reached" : "availability_unverified")],
-    ["out of the schedule, on a day that could not be read", "19:00", () => "availability_unverified"],
+    ["taken, on a full day, with the next one unread", "14:00", (hour: string) => (hour.startsWith(TUESDAY) ? "capacity_reached" : "availability_unverified")],
   ])("%s: answered as before", async (_, hour, reason) => {
     reasonOf = reason;
     const answer = await book(hour);
@@ -105,6 +105,19 @@ describe("asking for one hour", () => {
         `${hour} não está livre em ${TUESDAY}, e NADA foi marcado. Ofereça ao cliente uma das opções de \`horarios\` (é o que a agenda ` +
         "realmente tem nesse dia); se a lista vier vazia, ofereça consultar outro dia com `crm_find_free_slots`.",
     });
+  });
+
+  it.each([
+    ["taken", "14:00"],
+    ["out of the schedule", "19:00"],
+  ])("%s, with nothing free and hours of that day unread: not free, and the day is not said to be full", async (_, hour) => {
+    reasonOf = (h) => (h.endsWith("T14") ? "capacity_reached" : "availability_unverified");
+    const answer = await book(hour);
+    expect(answer).toMatchObject({ marcado: false, motivo: "horario_indisponivel", horarios: [] });
+    expect(answer.mensagem).toBe(
+      `${hour} não está livre em ${TUESDAY}, e NADA foi marcado. Alguns horários desse dia não puderam ser lidos: ` +
+        `não diga ao cliente que está ocupado nem lotado, ${UNNAMED} Para a equipe ver a agenda, ${CALL_A_PERSON}`,
+    );
   });
 
   it("a free hour is booked, whatever happened with the others", async () => {
@@ -131,8 +144,8 @@ describe("the list of free hours", () => {
     reasonOf = (hour) => (hour >= `${TUESDAY}T11` ? "availability_unverified" : null);
     const answer = await find({ dia: TUESDAY });
     expect(hours(answer)).toEqual(["09:00", "10:00"]);
-    expect(answer.mensagem).toMatch(/não pôde ser lido.*pode estar livre.*Ofereça ao cliente uma das opções de `horarios`/s);
-    expect(answer.mensagem).toContain(CALL_A_PERSON);
+    expect(answer.mensagem).toMatch(/não pôde ser lido.*pode estar livre/s);
+    expect(answer.mensagem).toContain(OFFER);
   });
 
   it("the second of the days asked for could not be read: it says so", async () => {

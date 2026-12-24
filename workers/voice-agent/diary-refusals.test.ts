@@ -240,11 +240,22 @@ describe("a service with a calendar that could not be read", () => {
     expect(await diary().horariosLivres({ tipo: SLUG, ...thatDay })).toBe("Não achei horário livre nesse período. Quer que eu olhe outro dia?");
   });
 
-  it("a person's calendar that was never read comes without the reason of each hour: only an empty list is in doubt", async () => {
+  it("nothing is free, and only a part could not be read: an hour that is taken, or that the service does not have, is not in doubt", async () => {
+    service((hour) => (hour.endsWith("T14") ? "capacity_reached" : "availability_unverified"));
+    const taken = { recusa: "Não tem vaga nesse horário. Quer que eu olhe outro dia?" };
+    for (const when of [thatDay, {}]) {
+      expect(await both({ hora: "14:00", ...when })).toEqual(taken);
+      expect(await both({ hora: "19:00", ...when })).toEqual(taken);
+      expect(await both({ hora: "15:00", ...when })).toEqual({ recusa: `${UNKNOWN} nesse horário.` });
+      expect(await diary().horariosLivres({ tipo: SLUG, ...when })).toBe(`${UNKNOWN}.`);
+    }
+  });
+
+  it("a person's calendar that was never read only adds free hours: an empty list is certain", async () => {
     const answer = { publicou_horarios: true, agenda_externa_nunca_lida: true, fuso_da_regra: "America/Sao_Paulo" };
     const find = vi.spyOn(crmFindFreeSlots, "handler").mockResolvedValue({ ...answer, horarios: [] });
-    expect(await diary().horariosLivres({ tipo: SLUG })).toBe(`${UNKNOWN}.`);
-    expect(await both({ hora: "14:00" })).toEqual({ recusa: `${UNKNOWN} nesse horário.` });
+    expect(await diary().horariosLivres({ tipo: SLUG })).toBe("Não achei horário livre nesse período. Quer que eu olhe outro dia?");
+    expect(await both({ hora: "14:00" })).toEqual({ recusa: "Não tem vaga nesse horário. Quer que eu olhe outro dia?" });
     find.mockResolvedValue({ ...answer, horarios: [{ inicio: `${TUESDAY}T12:00:00.000Z`, quando: "terça-feira 08/01 às 09:00" }] });
     expect(await both({ hora: "14:00" })).toEqual({ recusa: "Não tem vaga nesse horário. Tenho terça-feira, 8 de janeiro, às 9 horas." });
     // Read, and full.
