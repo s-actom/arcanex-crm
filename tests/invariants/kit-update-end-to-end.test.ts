@@ -178,6 +178,7 @@ describe("the whole update.sh", () => {
     expect(kit.version()).toBe("v0.8.0");
     expect(kit.running()).toEqual(BEFORE);
     expect(back.out).toContain("Três regras do banco ficam como a v0.8.0 precisa");
+    expect(back.out).toContain("a resposta guardada de cada pedido fica ao alcance de qualquer pessoa da mesma empresa");
     expect(back.out).toContain("Os dados não mudaram.");
     expect(kit.calls()).not.toContain("-qtA -f -");
     expect(openRules()).toBe("true,true");
@@ -569,11 +570,14 @@ describe("the whole update.sh", () => {
     expect(kit.version()).toBe(to);
     for (const m of all) expect(run.out).toContain(`módulo opcional SUSPENSO: ${m}`);
     expect(states()).toEqual(all.map((m) => `${m} suspenso`));
+    const skipped = "Estas correções de dados não correram";
+    expect(run.out.split(skipped)[1]?.split("\n").slice(1, 5)).toEqual(["0352 sales (42703)", "9810 sales (42703)", "9811 sale_items (42703)"].map((l) => `    ${l}`).concat(expect.not.stringMatching(/^ {4}/)));
 
     renameColumns(DB, tables, false);
     const healthy = await kit.update(`--to ${to} --force`);
     ok(healthy);
     expect(healthy.out).not.toContain("SUSPENSO");
+    expect(healthy.out).not.toContain(skipped);
     expect(states()).toEqual(all.map((m) => `${m} ativo`));
   }, 900_000);
 

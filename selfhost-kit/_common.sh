@@ -3366,7 +3366,8 @@ tls_do_banco() {
 #     2                the log could not be written: nothing was tried
 #     3  preso         busy, or out of reach before anything began: nothing changed
 #     4  sem-resposta  the connection died and the server does not say how it ended
-#   BANCO_ESTADO carries the word, BANCO_AVISOS what did not stop it (one per line), and
+#   BANCO_ESTADO carries the word, BANCO_AVISOS what did not stop it (one per line),
+#   BANCO_FECHADOS what an old copy left closed, BANCO_SALTADAS the data repairs left undone, and
 #   BANCO_TENTATIVAS how many tries it took. Only getting hold of the tables is tried
 #   five times; once the file has begun it runs again once, and only after a deadlock.
 BANCO_SESSAO=arcanex-banco BANCO_MARCA=""
@@ -3573,6 +3574,7 @@ insert into arcanex_faltas
      and not exists (select 1 from pg_policy x where x.polrelid = to_regclass('public.' || p.tabela) and x.polname = p.nome);
 \o
 select :'arcanex' || case when do_produto then ' falta ' else ' aviso ' end || o_que from arcanex_faltas order by 1;
+select :'arcanex' || ' aviso saltada|' || l from unnest(string_to_array(current_setting('arcanex.saltadas', true), ',')) l where l <> '';
 select :'arcanex' || ' pedidos ' || count(*) from pg_locks where pid = pg_backend_pid() and not fastpath;
 SQL
   cat <<SQL
@@ -3696,7 +3698,7 @@ SQL
 
 aplicar_banco() {  # <baseline> <log> [sql to run before the checks]
   local base="$1" log="$2" extra="${3:-}" saida xid fim codigo repetida=""
-  BANCO_ESTADO=por-comecar BANCO_CAUSA="" BANCO_AVISOS="" BANCO_TENTATIVAS=0
+  BANCO_ESTADO=por-comecar BANCO_CAUSA="" BANCO_AVISOS="" BANCO_FECHADOS="" BANCO_SALTADAS="" BANCO_TENTATIVAS=0
   BANCO_MARCA="ARCANEX-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
   [ "${#BANCO_MARCA}" = 32 ] || { BANCO_CAUSA=/dev/urandom; return 2; }
   ( umask 077; rm -f "$log"; : > "$log" ) 2>/dev/null || { BANCO_CAUSA="$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$log")"; return 2; }
@@ -3710,7 +3712,9 @@ aplicar_banco() {  # <baseline> <log> [sql to run before the checks]
     saida="$(sql_da_transacao "$base" "$extra" 2>/dev/null | pg_container -i -e LC_MESSAGES=C postgres:17-alpine psql "$(url_do_schema)" -qtA -f - 2>&1 | sem_dados_de_clientes)" || true
     printf '── tentativa %s ──\n%s\n' "$BANCO_TENTATIVAS" "$saida" >> "$log" || true
     xid="$(sed -n 's/^ARCANEX xid \([0-9][0-9]*\)$/\1/p' <<<"$saida" | head -n 1)"
-    BANCO_AVISOS="$(sed -n 's/^ARCANEX aviso //p' <<<"$saida" | while IFS= read -r l; do dizer_regra "$l"; echo; done)"
+    BANCO_FECHADOS="$(sed -n 's/^ARCANEX aviso fechado|//p' <<<"$saida")"
+    BANCO_SALTADAS="$(sed -n 's/^ARCANEX aviso saltada|//p' <<<"$saida")"
+    BANCO_AVISOS="$(grep -vE '^ARCANEX aviso (fechado|saltada)[|]' <<<"$saida" | sed -n 's/^ARCANEX aviso //p' | while IFS= read -r l; do dizer_regra "$l"; echo; done)"
     codigo="$(codigo_do_erro "$saida")"
     BANCO_CAUSA="$(sed -n 's/^ARCANEX falta //p' <<<"$saida" | while IFS= read -r l; do dizer_regra "$l"; echo; done)"
     [ -n "$BANCO_CAUSA" ] || BANCO_CAUSA="$(grep -v '^ARCANEX ' <<<"$saida" | sed -E 's/^psql:<stdin>:[0-9]+: //' || true)"
@@ -3795,6 +3799,17 @@ dizer_avisos_do_banco() {  # <version>
     c_ylw "$(t "⚠ No banco há coisas que não são do produto. Não mexi nelas; confira:")"
     printf '%s\n' "$BANCO_AVISOS" | awk 'NF && ++n <= 20 { print "    " $0 } END { if (n > 20) print "    (+" n - 20 ")" }'
   fi
+  if [ -n "${BANCO_SALTADAS:-}" ]; then
+    rc=1
+    c_ylw "$(t "⚠ Estas correções de dados não correram: a tabela não é a que esta versão conhece. O resto entrou, e a próxima atualização tenta de novo:")"
+    printf '%s\n' "$BANCO_SALTADAS" | sed 's/^/    /'
+  fi
+  if [ -n "${BANCO_FECHADOS:-}" ]; then
+    rc=1
+    c_ylw "$(t "⚠ Esta cópia não traz permissões. O que foi criado à mão no schema public voltou fechado às sessões do CRM (authenticated):")"
+    printf '%s\n' "$BANCO_FECHADOS" | sed 's/^/    /'
+    c_ylw "$(t "  Dê de novo só o que cada um precisa. Por exemplo:  {1}" "grant select on $(sed -n '/^table /{s///p;q;}' <<<"$BANCO_FECHADOS" | grep . || t '<tabela>') to authenticated;")"
+  fi
   relatar_modulos_suspensos "$1" </dev/null || rc=1
   return "$rc"
 }
@@ -3817,6 +3832,7 @@ begin
               and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
   loop
     execute format('revoke all on routine %s from public, anon, authenticated', o.nome);
+    insert into arcanex_faltas values (false, 'fechado|function ' || translate(o.nome, chr(10) || chr(13), '  '));
   end loop;
   for o in select c.oid::regclass::text as nome, c.relkind from pg_class c
             where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p','v','m','f','S')
@@ -3827,6 +3843,7 @@ begin
   loop
     execute format('revoke all on %s %s from public, anon, authenticated',
                    case when o.relkind = 'S' then 'sequence' else 'table' end, o.nome);
+    insert into arcanex_faltas values (false, 'fechado|' || case o.relkind when 'S' then 'sequence ' when 'v' then 'view ' when 'm' then 'view ' else 'table ' end || translate(o.nome, chr(10) || chr(13), '  '));
   end loop;
   for o in $TABELAS_DE_SUSPENSOS_SQL loop
     execute format('revoke all on table %s from public, anon, authenticated', o.nome);

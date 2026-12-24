@@ -44320,7 +44320,9 @@ begin
             and (anterior.created_at, anterior.id) < (s.created_at, s.id)
        );
   end if;
-exception when syntax_error_or_access_rule_violation then null; -- a broken module: its table is not the one this knows
+exception when syntax_error_or_access_rule_violation or data_exception then -- a broken module: its table is not the one this knows
+  perform set_config('arcanex.saltadas', concat_ws(',', nullif(current_setting('arcanex.saltadas', true), ''), '0352 sales (' || sqlstate || ')'), true);
+  raise warning 'data repair skipped: 0352 sales (%)', sqlstate;
 end
 $dedupe$;
 
@@ -104244,7 +104246,9 @@ begin
     v_rows := v_rows + 1;
   end loop;
   if v_rows > 0 then raise warning '9810: % one-cent entries counter-booked', v_rows; end if;
-exception when syntax_error_or_access_rule_violation then null; -- a broken module: its table is not the one this knows
+exception when syntax_error_or_access_rule_violation then -- a broken module: its table is not the one this knows
+  perform set_config('arcanex.saltadas', concat_ws(',', nullif(current_setting('arcanex.saltadas', true), ''), '9810 sales (' || sqlstate || ')'), true);
+  raise warning 'data repair skipped: 9810 sales (%)', sqlstate;
 end
 $repair$;
 
@@ -104325,7 +104329,9 @@ begin
   if v_removed + v_kept > 0 then
     raise warning '9811: % lines of another company removed from open sales, % left in closed sales', v_removed, v_kept;
   end if;
-exception when syntax_error_or_access_rule_violation then null; -- a broken module: its table is not the one this knows
+exception when syntax_error_or_access_rule_violation then -- a broken module: its table is not the one this knows
+  perform set_config('arcanex.saltadas', concat_ws(',', nullif(current_setting('arcanex.saltadas', true), ''), '9811 sale_items (' || sqlstate || ')'), true);
+  raise warning 'data repair skipped: 9811 sale_items (%)', sqlstate;
 end
 $repair$;
 
@@ -112790,6 +112796,9 @@ begin
     comment on column public.honorarios_parcelas.currency is
       'Moeda da parcela, resolvida de organizations.currency no servidor quando a parcela nasce (#3379). Linha de dinheiro carrega a própria unidade — é o que permite o histórico não mudar de rótulo quando a organização troca de moeda.'
   $c$;
+exception when syntax_error_or_access_rule_violation then -- a broken module: its table is not the one this knows
+  perform set_config('arcanex.saltadas', concat_ws(',', nullif(current_setting('arcanex.saltadas', true), ''), '0770 honorarios_parcelas (' || sqlstate || ')'), true);
+  raise warning 'data repair skipped: 0770 honorarios_parcelas (%)', sqlstate;
 end
 $$;
 
@@ -112926,7 +112935,6 @@ begin
   ) then
     execute 'alter publication supabase_realtime drop table public.crm_lead_reactivations';
   end if;
-exception when syntax_error_or_access_rule_violation then null; -- a broken module: its table is not the one this knows
 end $$;
 
 -- ---- pacing_ledger.resposta (migration 9061) ----
