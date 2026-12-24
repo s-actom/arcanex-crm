@@ -60,9 +60,18 @@ real() {
         --rm|-d) shift ;;
         -v) mounts+=("$2"); shift 2 ;;
         --name) [ "$2" != arcanex-manutencao ] || : > "$KIT_STATE/notice"; shift 2 ;;
-        -e|--network|--network-alias|--label|--entrypoint|--mount) shift 2 ;;
+        -e|--network|--network-alias|--label|--entrypoint|--mount|--log-driver) shift 2 ;;
         *) break ;;
       esac; done
+      # A script over a volume (/data) and a folder of files (/in) runs here, in their place.
+      if [ "\${2:-}" = sh ]; then
+        local data="" in="" script="$4"
+        for m in \${mounts[@]+"\${mounts[@]}"}; do case "$m" in *:/data) data="\${m%:/data}" ;; *:/in:ro) in="\${m%:/in:ro}" ;; esac; done
+        [ -n "$data" ] && [ -n "$in" ] || return 0
+        case "$data" in /*) ;; *) data="$KIT_STATE/volumes/$data" ;; esac
+        mkdir -p "$data"; script="\${script//\\/data/$data}"; script="\${script//\\/in\\//$in/}"
+        sh -c "$script" "\${@:5}"; return
+      fi
       case "\${2:-}" in psql|pg_dump) ;; *) return 0 ;; esac
       tool="$2"; shift 3
       [ -z "\${DB_SILENT:-}" ] || { [ "$DB_SILENT" = until-up ] && [ -f "$KIT_STATE/database-up" ]; } || { [ "$DB_SILENT" = after-apply ] && [ ! -f "$KIT_STATE/applied" ]; } || { [[ "$DB_SILENT" = \\** ]] && [[ "$*" != $DB_SILENT ]]; } || { echo 'psql: error: connection to server failed' >&2; return 2; }
@@ -98,6 +107,11 @@ real() {
           case " $* " in *" app "*) locked_out "app started" ;; esac
           for s in "$@"; do set_state "running \${image##*:}" "$s"; done ;;
         exec)
+          # What the app does with its own settings, done with the Node of here.
+          case "$*" in *aes-256-gcm*)
+            grep -q '^running' "$S/app" || return 1
+            AI_CRED_AES_KEY="$(grep '^AI_CRED_AES_KEY=' .env | tail -n 1 | cut -d= -f2- | tr -d '"')" node -e "\${@: -1}"; return ;;
+          esac
           s="$(cat "$S/app")"
           [ "\${s%% *}" = running ] || return 1
           [ "\${s##* }" != "\${SICK:-none}" ] || return 1
@@ -180,7 +194,7 @@ export class Installation {
   readonly work = mkdtempSync(join(tmpdir(), "kit-bench-"));
   readonly repo = join(this.work, "arcanex-crm");
   private readonly bin = join(this.work, "bin");
-  private readonly state = join(this.work, "state");
+  readonly state = join(this.work, "state");
   private readonly source = process.cwd();
 
   constructor(readonly db: string) {

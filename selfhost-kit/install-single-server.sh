@@ -156,7 +156,7 @@ done
 # Este instalador sobe o app e a API do Supabase desta VPS. Com uma restauração sem
 # as regras de acesso conferidas, ele para antes de perguntar ou mudar qualquer coisa.
 recusar_instalacao_por_acabar
-if api_parada; then
+if api_presa; then
   die "A API do Supabase desta VPS está desligada de propósito: a restauração feita nele não terminou, e este instalador a ligaria.
 Para concluir, aponte o .env para esse banco, termine a restauração e rode bash selfhost-kit/update.sh.
 Ele confere as regras de acesso e a liga. O passo a passo para recomeçar está em docs/runbooks/migrar-para-supabase-local.md.

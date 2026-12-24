@@ -228,12 +228,24 @@ and a restore waits for a running copy
 restore that did not finish, `backup.sh` refuses to copy and nothing old is pruned until
 `update.sh --force` completes it.
 
+The WhatsApp sessions and the attachments come back after the database and before the system is
+turned on. If the restore stops there, repeat the same command (or run `update.sh`): it does only
+what is missing.
+
+**What a copy does not carry.** `.env`: keep it outside the server, because `AI_CRED_AES_KEY` and
+`INTERNAL_SECRET` exist only there. Without them, on another server, these have to be filled in again
+in the CRM: the AI keys, the external database, MCP and telephony passwords, the Resend account, the
+installation's `RESEND_API_KEY` and `SMTP_PASS`, and the recovery codes of two-step verification.
+Or copy those two keys from the old `.env`. `restore.sh` checks this at the end and says what to do.
+With a hosted Supabase project, the attachments: they stay in that project's Storage.
+
 **Encryption keys.** The keys that open the CPFs and the tokens of channels and shops travel in the
 database copy (`private.app_secrets`). The key in the database always stays: `install.sh` and
 `update.sh` make `.env` follow it and keep the one `.env` had as `<NAME>_ANTES_<date>`. If an older
 version of the kit replaced the right key, write that key in `.env` and run
 `ARCANEX_CHAVE_DO_ENV=1 bash selfhost-kit/update.sh --force`: it goes into the database, and the
-one that was there is kept in the same table under another name.
+one that was there is kept in the same table under another name. The update says whether it replaced
+the key, and that name.
 
 **Backups taken before this** carry no permissions. `restore.sh` detects them, closes the
 door with `_fecho-do-restauro-antigo.sql` and, after the baseline, removes anonymous and

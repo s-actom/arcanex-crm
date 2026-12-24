@@ -52,6 +52,28 @@ if command -v flock >/dev/null 2>&1; then
   printf 'restauro\n' > "$pasta_dos_backups/.backup.lock"
 fi
 
+# The database is in and only files are missing: this run does that part, and turns on what
+# the one that was cut had stopped.
+if acesso_pendente && [ "$(ler_registo etapa)" = ficheiros ] && marca_deste_banco "$(arquivo_em_curso)"; then
+  c_ylw "$(t "• O banco já está no lugar. Reponho só os arquivos da cópia que faltam.")"
+  medir_o_que_para
+  pausar_o_que_fala_com_o_banco
+  servicos="$(ler_registo servicos)"
+  repor_os_ficheiros || { avisar_sistema_desligado; exit 1; }
+  travao_do_segundo_fator
+  acesso_concluido || die "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$PROJECT_DIR")"
+  manutencao_desce
+  religar_o_supabase
+  # shellcheck disable=SC2086
+  ligar_servicos $servicos
+  conferir_o_env_da_copia
+  if [ "${SINGLE_SERVER:-0}" != 1 ] && [ -z "$PARADOS" ]; then
+    c_ylw "$(t "⚠ Supabase na nuvem: se você desligou a Data API, ligue-a de novo no painel.")"
+  fi
+  [ -z "$SERVICOS_FORA" ] || die "$(t "⛔ Não voltaram: {1}. Para ligar à mão:  {2}" "$SERVICOS_FORA" "docker compose $(dc_files) up -d $SERVICOS_FORA")"
+  exit 0
+fi
+
 # Temporary files carry this installation's number, so a run also removes what a
 # killed one left behind (the update lock above means no other run is using them).
 MEUS_TMP="${TMPDIR:-/tmp}/restore-$(printf '%s' "$PROJECT_DIR" | cksum | cut -d' ' -f1)"
@@ -61,7 +83,7 @@ rm -rf "$MEUS_TMP".* 2>/dev/null || true
 # um .tgz cortado só no `tar xzf` já teria apagado as sessões/anexos anteriores;
 # e, com o banco restaurado, a guarda de banco vazio impediria repetir o script.
 # `gzip -t` percorre também o CRC: listar nomes no tar não basta para isso.
-pasta_do_dump="$(dirname "$DUMP")"
+pasta_do_dump="$(cd "$(dirname "$DUMP")" && pwd)"
 nome_do_dump="$(basename "$DUMP" .sql.gz)"
 # Troque o prefixo no arquivo: o caminho da pasta pode conter "db-".
 WAHA_TAR="$pasta_do_dump/${nome_do_dump/db-/waha-}.tgz"
@@ -146,7 +168,7 @@ c_ylw "   Ele também traz auth, storage e extensões — os erros de \"already 
 # #2381): a conta do dono, a mesma que a atualização usa — conferir com uma role
 # e restaurar com outra mediria um banco que não é o do restore.
 erro_da_conta="$MEUS_TMP.conta"
-if tabela="$(pg_container -i postgres:17-alpine psql "$(url_do_restore)" \
+if tabela="$(pg_container -i -e PGCONNECT_TIMEOUT=10 postgres:17-alpine psql "$(url_do_restore)" \
       -tAc "select count(*) from pg_tables where schemaname='public'" \
       </dev/null 2>"$erro_da_conta")"; then
   rm -f "$erro_da_conta"
@@ -268,8 +290,12 @@ psql_log="$(mktemp "$MEUS_TMP.psql.XXXXXX")" \
   || die "Não consegui criar o arquivo temporário do log em ${TMPDIR:-/tmp} (disco cheio?): nada foi restaurado."
 marcar_acesso_pendente "$CRM_NO_AR" \
   || die "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): nada foi restaurado."
-# If this stops halfway, the update that finishes it opens the door as the copy had it.
+# If this stops halfway, whoever finishes it opens the door as the copy had it, and still
+# knows which files are missing.
+anexos=""
+[ "${SINGLE_SERVER:-0}" != 1 ] || [ ! -f "$STORAGE_TAR" ] || anexos="$STORAGE_TAR"
 gravar_registo "porta=$porta_do_arquivo" "copia=$([ "$linha_da_porta" -gt 0 ] || echo antiga)" \
+  "waha=$([ ! -f "$WAHA_TAR" ] || printf '%s' "$WAHA_TAR")" "anexos=$anexos" \
   || die "Não consegui escrever em $PROJECT_DIR (disco cheio ou sem permissão?): nada foi restaurado."
 marca_da_carga="$(cat "$(arquivo_em_curso)")"
 
@@ -560,14 +586,15 @@ listar_o_que_o_produto_nao_declara() {
   nomes="$(nomes_do_produto "$PROJECT_DIR/supabase/baseline.sql")" || return 0
   politicas="$(grep -oiE 'create policy +("[^"]+"|[a-z0-9_]+)' "$PROJECT_DIR/supabase/baseline.sql" \
     | sed -E 's/^create policy +//I; s/"//g; s/ +$//' | LC_ALL=C sort -u | tr '\n' '|')" || politicas=""
-  # Policies the baseline creates in a loop, named after the table (tenant_isolation_%s_all).
+  # Policies the baseline creates in a loop, named after the table (tenant_isolation_%s_all)
+  # or the command (contacto_escondido_%s).
   modelos="$(grep -oE "create policy +[a-z0-9_]*%[sI][a-z0-9_]*" "$PROJECT_DIR/supabase/baseline.sql" \
     | sed -E 's/^create policy +//; s/%[sI]/%/' | grep -vx '%' | LC_ALL=C sort -u | tr '\n' '|')" || modelos=""
   achados="$(pg_container postgres:17-alpine psql "$(url_do_restore)" -tA -c "/*nao-declarado*/
     select 'política ' || p.polname || ' em ' || p.polrelid::regclass from pg_policy p join pg_class c on c.oid = p.polrelid
      where c.relnamespace in ('public'::regnamespace, to_regnamespace('storage'))
        and not (p.polname = any(string_to_array('$politicas', '|')))
-       and not exists (select 1 from unnest(string_to_array('$modelos', '|')) m where p.polname = replace(m, '%', c.relname))
+       and not exists (select 1 from unnest(string_to_array('$modelos', '|')) m, unnest(array[c.relname::text, 'select', 'insert', 'update', 'delete']) x where p.polname = replace(m, '%', x))
     union all
     select 'permissão de anónimo ou sessão em ' || c.oid::regclass from pg_class c
      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p','v','m','f')
@@ -606,49 +633,27 @@ if [ -n "$motivo" ]; then
   c_red "✗ Os dados voltaram ($tabelas_conferidas tabela(s), $linhas_conferidas linha(s) conferidas), mas a etapa das regras de acesso do banco não fechou: $motivo."
 else
   dizer_avisos_do_banco "$(versao_no_disco)" || true
-  travao_do_segundo_fator
-  acesso_concluido || c_ylw "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$PROJECT_DIR")"
-  marca_da_carga=""
-  religar_tudo
-  c_grn "✓ banco restaurado — $tabelas_conferidas tabela(s) de public/auth conferidas contra os COPY do dump ($linhas_conferidas linha(s)); regras de acesso reaplicadas"
-  listar_o_que_o_produto_nao_declara
+  gravar_registo etapa=ficheiros || true
+  marca_da_carga="$(cat "$(arquivo_em_curso)")"
 fi
 
-# Extracts beside the current files and only then removes them, so a bad archive
-# leaves what was there. The file name is an argument, never part of the script.
-# shortcut: needs room for both copies, stream and swap differently if disks are tight.
-TROCAR_PELO_TAR='novo=/data/.restauro-novo
-rm -rf "$novo" && mkdir "$novo" && tar xzf "/in/$1" -C "$novo" &&
-find /data -mindepth 1 -maxdepth 1 ! -name .restauro-novo -exec rm -rf {} + &&
-find "$novo" -mindepth 1 -maxdepth 1 -exec mv {} /data/ \; && rmdir "$novo"'
-
-# Restaura o estado das sessões do WhatsApp (WAHA) se o snapshot emparelhado existir
-if [ -f "$WAHA_TAR" ]; then
-  step "Restaurando sessões do WhatsApp de $WAHA_TAR"
-  vol="$(volume_waha_data)"
-  WAHA_DIR="$(cd "$(dirname "$WAHA_TAR")" && pwd)"
-  WAHA_FILE="$(basename "$WAHA_TAR")"
-  docker run --rm -v "${vol}:/data" -v "${WAHA_DIR}:/in:ro" alpine:3.20 \
-    sh -c "$TROCAR_PELO_TAR" _ "$WAHA_FILE" \
-    && c_grn "✓ sessões do WhatsApp restauradas" \
-    || die "Falha ao restaurar sessões do WhatsApp. O banco JÁ foi restaurado; as sessões podem estar incompletas. Confira o volume antes de reiniciar o app — repetir este script não restaura por cima do banco."
-fi
-
-# Single-server: os anexos voltam junto com o banco (ver backup.sh).
-if [ "${SINGLE_SERVER:-0}" = "1" ]; then
-  if [ -f "$STORAGE_TAR" ]; then
-    step "Restaurando os arquivos anexados de $STORAGE_TAR"
-    docker run --rm -v "$(dir_do_supabase)/volumes/storage:/data" \
-      -v "$(cd "$(dirname "$STORAGE_TAR")" && pwd):/in:ro" alpine:3.20 \
-      sh -c "$TROCAR_PELO_TAR" _ "$(basename "$STORAGE_TAR")" \
-      && c_grn "✓ anexos restaurados" \
-      || die "Falha ao restaurar os anexos. O banco JÁ foi restaurado; os anexos podem estar incompletos. Confira o Storage antes de reiniciar o app — repetir este script não restaura por cima do banco."
-  else
-    c_ylw "⚠ Não achei $(basename "$STORAGE_TAR") ao lado do dump: o banco voltou, os ANEXOS não."
-  fi
+faltam=""
+repor_os_ficheiros || faltam=1
+if [ "${SINGLE_SERVER:-0}" = 1 ] && [ ! -f "$STORAGE_TAR" ]; then
+  c_ylw "⚠ Não achei $(basename "$STORAGE_TAR") ao lado do dump: o banco voltou, os ANEXOS não."
 fi
 
 [ -z "$motivo" ] || die "Restauração INCOMPLETA: $motivo."
+[ -z "$faltam" ] || exit 1
+
+# Only now, with everything in place, does the record end and the rest come back.
+travao_do_segundo_fator
+acesso_concluido || c_ylw "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$PROJECT_DIR")"
+marca_da_carga=""
+religar_tudo
+conferir_o_env_da_copia
+c_grn "✓ banco restaurado — $tabelas_conferidas tabela(s) de public/auth conferidas contra os COPY do dump ($linhas_conferidas linha(s)); regras de acesso reaplicadas"
+listar_o_que_o_produto_nao_declara
 
 if [ -n "$NUVEM" ]; then
   c_ylw "⚠ Supabase na nuvem: se você desligou a Data API, ligue de novo no painel (com o schema public exposto)."

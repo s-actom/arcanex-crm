@@ -229,3 +229,6 @@ fi
 step "Limpando backups antigos (mantém $BACKUP_KEEP por tipo)"
 podar
 c_grn "✓ backup concluído em $BACKUP_DIR"
+c_ylw "$(t "⚠ Esta cópia NÃO leva o arquivo .env. Guarde uma cópia dele num lugar seu, fora deste servidor. As chaves AI_CRED_AES_KEY e INTERNAL_SECRET só existem nele: sem elas, noutro servidor não abrem as chaves de IA nem as senhas guardadas no CRM, e os códigos de recuperação da verificação em duas etapas deixam de valer.")"
+[ "${SINGLE_SERVER:-0}" = 1 ] \
+  || c_ylw "$(t "⚠ Os anexos (fotos, documentos) NÃO foram na cópia: estão no Storage do seu projeto Supabase. Não apague esse projeto sem os copiar de lá.")"

@@ -504,10 +504,11 @@ pg_container() {
   if caminho="$(ca_do_supabase 2>/dev/null)"; then
     ca=(-v "$caminho:$CA_NO_CONTAINER:ro" -e "PGSSLROOTCERT=$CA_NO_CONTAINER")
   fi
+  # `none`: what psql answers (keys, customers) would stay in Docker's log while it runs.
   if [ ${#segredo[@]} -gt 0 ]; then
-    PGPASSWORD="$PGPASSWORD_DA_URL" docker run --rm ${rede[@]+"${rede[@]}"} ${ca[@]+"${ca[@]}"} "${segredo[@]}" "${args[@]}"
+    PGPASSWORD="$PGPASSWORD_DA_URL" docker run --rm --log-driver none ${rede[@]+"${rede[@]}"} ${ca[@]+"${ca[@]}"} "${segredo[@]}" "${args[@]}"
   else
-    docker run --rm ${rede[@]+"${rede[@]}"} ${ca[@]+"${ca[@]}"} "$@"
+    docker run --rm --log-driver none ${rede[@]+"${rede[@]}"} ${ca[@]+"${ca[@]}"} "$@"
   fi
 }
 
@@ -946,7 +947,7 @@ ajustes_do_supabase() {  # [version]
 }
 # `up` recreates only the services whose settings changed; the others keep running.
 subir_o_supabase() {
-  if acesso_pendente || api_parada; then
+  if acesso_pendente || api_presa; then
     # A API do banco fica de fora até o acesso conferir. ponytail: as três peças
     # voltam depois com `docker start`, na imagem que já tinham; se a versão do
     # Supabase mudou aqui, é a próxima atualização que as recria.
@@ -1335,7 +1336,7 @@ abrir_para_a_versao_anterior() {  # <version that is going to run>
 # One transaction left open on a table of the product would keep the update waiting with
 # the CRM stopped. Asked before anything stops; fails when the database does not answer.
 transacoes_esquecidas() {
-  pg_container postgres:17-alpine psql "$(url_do_schema)" -tA -v ON_ERROR_STOP=1 -c "/*transacoes-esquecidas*/
+  pg_container -e PGCONNECT_TIMEOUT=10 postgres:17-alpine psql "$(url_do_schema)" -tA -v ON_ERROR_STOP=1 -c "/*transacoes-esquecidas*/
     select a.pid || ' (' || coalesce(a.usename, '?') || ', ' || coalesce(nullif(a.application_name, ''), '?')
            || ', ' || extract(epoch from now() - a.xact_start)::int || 's)'
       from pg_stat_activity a
@@ -1359,12 +1360,13 @@ acesso_pendente() { [ "$(ler_registo quem)" = repor ]; }
 endereco_do_banco() { url_do_schema | sed -E 's#^[^:/]+://(.*@)?##; s#[?].*$##'; }
 # A conta, o endereço e a porta mudam (pooler, conexão direta) e o banco é o mesmo.
 identidade_do_banco() {
-  pg_container postgres:17-alpine psql "$(url_do_schema)" -tA -c "/*id-do-banco*/
+  pg_container -e PGCONNECT_TIMEOUT=10 postgres:17-alpine psql "$(url_do_schema)" -tA -c "/*id-do-banco*/
     select system_identifier || '/' || current_database() from pg_control_system()" </dev/null 2>/dev/null || true
 }
 # ponytail: uma marca de API por servidor, que é quantas o kit sobe.
 arquivo_da_api_parada() { printf '%s-api' "$(arquivo_em_curso)"; }
 api_parada() { [ -f "$(arquivo_da_api_parada)" ]; }
+api_presa() { [ -n "$(ler_registo api "$(arquivo_da_api_parada)")" ]; }   # with pieces of this server
 marca_deste_banco() {  # <record> — is it about the database the .env points at now?
   local id
   [ "$(ler_registo endereco "$1")" = "$(endereco_do_banco)" ] && return 0
@@ -1378,11 +1380,13 @@ pecas_do_acesso_pendente() {
     if [ -n "$(ler_registo api "$marca")" ] && marca_deste_banco "$marca"; then ler_registo api "$marca" | tr ' ' '\n'; fi
   done
 }
-# O registro vai sair ou dar lugar a outro: as peças dele que são de outro banco ficam
-# na marca da API, para seguirem desligadas.
+# O registro vai sair ou dar lugar a outro: a marca do outro banco fica guardada, para ele
+# não ser aberto por acabar e as peças da API dele seguirem desligadas. Num Supabase da
+# nuvem não há peças aqui, e a marca é tudo o que diz que aquele banco está incompleto.
+# shortcut: one mark per server, a third database left halfway needs one file for each.
 guardar_api_de_outro_banco() {
   local marca; marca="$(arquivo_em_curso)"
-  if acesso_pendente && [ -n "$(ler_registo api)" ] && ! marca_deste_banco "$marca"; then
+  if acesso_pendente && ! marca_deste_banco "$marca"; then
     cp -f "$marca" "$(arquivo_da_api_parada)"
   fi
 }
@@ -1436,11 +1440,80 @@ versao_no_disco() {
     || git -C "${PROJECT_DIR:-$PWD}" rev-parse HEAD 2>/dev/null || true
 }
 
+# ── The files of a restore: WhatsApp sessions and attachments ────────────────
+# They come back after the rules and before anything is turned on, with a stage of their own in
+# the record (`ficheiros`), where each one leaves its line when it is in place. Cut here, the
+# same restore.sh or update.sh does only what is missing.
+#
+# Extracts beside the current files and only then removes them, so a bad archive
+# leaves what was there. The file name is an argument, never part of the script.
+# shortcut: needs room for both copies, stream and swap differently if disks are tight.
+TROCAR_PELO_TAR='novo=/data/.restauro-novo
+rm -rf "$novo" && mkdir "$novo" && tar xzf "/in/$1" -C "$novo" &&
+find /data -mindepth 1 -maxdepth 1 ! -name .restauro-novo -exec rm -rf {} + &&
+find "$novo" -mindepth 1 -maxdepth 1 -exec mv {} /data/ \; && rmdir "$novo"'
+repor_os_ficheiros() {  # → 1 while one of them is missing
+  local chave copia destino feito
+  for chave in waha anexos; do
+    copia="$(ler_registo "$chave")"
+    [ -n "$copia" ] || continue
+    if [ "$chave" = waha ]; then
+      step "Restaurando sessões do WhatsApp de $copia"
+      feito="✓ sessões do WhatsApp restauradas"; destino="$(volume_waha_data)" || return 1
+    else
+      step "Restaurando os arquivos anexados de $copia"
+      feito="✓ anexos restaurados"; destino="$(dir_do_supabase)/volumes/storage"
+    fi
+    if [ ! -f "$copia" ] || ! docker run --rm -v "$destino:/data" -v "$(dirname "$copia"):/in:ro" alpine:3.20 \
+        sh -c "$TROCAR_PELO_TAR" _ "$(basename "$copia")"; then
+      c_red "$(t "✗ Não consegui repor o arquivo {1}. Confirme que ele está nesse lugar e que há espaço em disco." "$copia")"
+      return 1
+    fi
+    c_grn "$feito"
+    gravar_registo "$chave=" || true   # at worst it is done again
+  done
+}
+
+# AI_CRED_AES_KEY and INTERNAL_SECRET are only in .env, which no copy carries. The app tries its
+# own key over what the copy brought, so the key does not leave its container. Recovery codes are
+# one-way: with nothing else to try, it cannot tell, and says so.
+conferir_o_env_da_copia() {
+  local linhas cifrados resposta=""
+  if linhas="$(psql_run -qtA -F ' ' -c "/*cifrados-pela-app*/ select encode(c, 'hex'), encode(i, 'hex'), encode(t, 'hex') from (
+      (select api_key_encrypted, api_key_iv, api_key_tag from public.ai_provider_credentials limit 9) union all
+      (select ciphertext, iv, tag from public.platform_config where eh_segredo limit 9) union all
+      (select api_key_ciphertext, api_key_iv, api_key_tag from public.organization_resend_accounts limit 9) union all
+      (select password_encrypted, password_iv, password_tag from public.external_db_connections limit 9) union all
+      (select password_encrypted, password_iv, password_tag from public.voip_trunk_settings limit 9) union all
+      (select chave_encrypted, chave_iv, chave_tag from public.ai_agent_mcp_servers limit 9)) x(c, i, t)
+      where c is not null and i is not null and t is not null
+      union all select 'codigos', '', '' where exists (select 1 from public.user_recovery_codes where used_at is null)" </dev/null 2>/dev/null)"; then
+    [ -n "$linhas" ] || return 0
+    cifrados="$(grep -v '^codigos' <<<"$linhas" || true)"
+    [ -z "$cifrados" ] || resposta="$(printf '%s\n' "$cifrados" | dc exec -T app node -e "const k=Buffer.from(process.env.AI_CRED_AES_KEY||'','base64');
+      const abre=(l)=>{try{const [c,i,t]=l.split(' ').map(h=>Buffer.from(h,'hex'));const d=require('crypto').createDecipheriv('aes-256-gcm',k,i);d.setAuthTag(t);d.update(c);d.final();return true}catch{return false}};
+      process.stdout.write(require('fs').readFileSync(0,'utf8').trim().split('\\n').some(abre)?'abre':'nao-abre')" 2>/dev/null)" || resposta=""
+  fi
+  case "$resposta" in
+    abre) return 0 ;;
+    nao-abre) c_red "$(t "⚠ As chaves AI_CRED_AES_KEY e INTERNAL_SECRET do .env deste servidor não são as do servidor de onde veio a cópia. Por isso, isto deixou de funcionar e tem de ser preenchido de novo no CRM:")" ;;
+    *) c_ylw "$(t "⚠ Não consegui saber se as chaves AI_CRED_AES_KEY e INTERNAL_SECRET do .env deste servidor são as do servidor de onde veio a cópia. Se não forem, isto deixa de funcionar e tem de ser preenchido de novo no CRM:")" ;;
+  esac
+  c_ylw "$(t "    - as chaves de IA")"
+  c_ylw "$(t "    - a conexão com o banco de dados externo, os servidores MCP e a telefonia")"
+  c_ylw "$(t "    - a conta Resend, e a RESEND_API_KEY e a SMTP_PASS da instalação")"
+  c_ylw "$(t "    - os códigos de recuperação da verificação em duas etapas (cada pessoa gera novos)")"
+  c_ylw "$(t "  Se você ainda tem o .env antigo, não precisa preencher nada: copie dele essas duas chaves para o .env daqui e rode:  {1}" "docker compose $(dc_files) up -d")"
+}
+
 avisar_sistema_desligado() {
   c_red "$(t "⛔ Uma restauração não terminou. O CRM e a API do banco ficam DESLIGADOS de propósito: não ligue nada à mão.")"
   [ -z "${NUVEM:-}" ] || c_red "$(t "   No painel do Supabase, mantenha a Data API desligada até eu dizer que terminou.")"
   if [ "$(ler_registo etapa)" = banco ]; then
     c_ylw "$(t "  Os dados entraram todos; faltam as regras de acesso. Não rode o restore.sh de novo. Para concluir:")"
+    c_ylw "    bash selfhost-kit/update.sh"
+  elif [ "$(ler_registo etapa)" = ficheiros ]; then
+    c_ylw "$(t "  O banco já está no lugar; faltam arquivos da cópia. Para concluir, repita o mesmo restore.sh, ou rode:")"
     c_ylw "    bash selfhost-kit/update.sh"
   else
     c_ylw "$(t "  Os dados não entraram todos, e este banco está incompleto. Escolha um:")"
@@ -1473,7 +1546,8 @@ medir_o_que_para() {
     if acesso_pendente; then
       API_DE_OUTRO_BANCO="$(ler_registo api | tr ' ' '\n' | sed '/^$/d' | grep -vxF -- "${PARADOS:--}" | tr '\n' ' ' || true)"
     fi
-  elif em_curso; then
+  fi
+  if em_curso && ! acesso_pendente; then
     PARADOS="$(printf '%s\n' "$PARADOS" "$(ler_registo api | tr ' ' '\n')" | sed '/^$/d' | sort -u)"
   fi
 }
@@ -1635,7 +1709,8 @@ imagens_em_falta() {  # <version> → the services whose image is not on the dis
   docker image inspect "$IMG_APP:$v" >/dev/null 2>&1 || printf 'app '
   docker image inspect "$IMG_WORKER:$v" >/dev/null 2>&1 || printf 'worker '
   docker image inspect "$IMG_SCHEDULER:$v" >/dev/null 2>&1 || printf 'scheduler '
-  case " $(servicos_no_ar || true)" in *" voice-agent "*) docker image inspect "$IMG_VOICE_AGENT:$v" >/dev/null 2>&1 || printf 'voice-agent' ;; esac
+  # Cut with everything stopped, what ran is only in the record.
+  case " $(servicos_no_ar || true) $(ler_registo servicos) " in *" voice-agent "*) docker image inspect "$IMG_VOICE_AGENT:$v" >/dev/null 2>&1 || printf 'voice-agent' ;; esac
 }
 construir_a_versao_anterior() {  # <tag> <service>...
   local v="${1#v}" fonte rc=0; fonte="$(arquivo_em_curso)-fonte"
@@ -3473,16 +3548,19 @@ codigo_do_erro() { sed -nE 's/^(psql:[^ ]* )?[^:]*: +([0-9A-Z]{5}): .*/\2/p' <<<
 # so old that the server no longer knows). A number not given out yet was lost in a crash.
 # A killed script leaves its psql running, and that psql can still commit.
 acabar_sessao_do_banco() {  # [xid]
-  local xid="${1:-}" vez resposta
+  local xid="${1:-}" vez resposta avisei=""
   for vez in 1 2 3 4 5 6 7 8 9 10 11 12; do
     # A number never given out is higher than the one this question takes, and gives back.
-    if resposta="$(pg_container postgres:17-alpine psql "$(url_do_schema)" -qtA -v ON_ERROR_STOP=1 -c "/*sessao-do-banco*/ begin;
+    if resposta="$(pg_container -e PGCONNECT_TIMEOUT=10 postgres:17-alpine psql "$(url_do_schema)" -qtA -v ON_ERROR_STOP=1 -c "/*sessao-do-banco*/ begin;
         with minha as (select pid, pg_terminate_backend(pid) as fim from pg_stat_activity
           where application_name = '$BANCO_SESSAO' and datname = current_database() and pid <> pg_backend_pid())
         select case when (select count(fim) from minha) > 0 then 'viva' $([ -z "$xid" ] && printf "else 'nenhuma'" ||
           printf "when '%s'::xid8 >= pg_current_xact_id() then 'aborted' else coalesce(pg_xact_status('%s'::xid8), 'esquecido')" "$xid" "$xid") end; rollback" </dev/null 2>/dev/null)"; then
       case "$resposta" in nenhuma|committed|aborted) printf '%s' "$resposta"; return 0 ;; esquecido) break ;; esac
     elif [ "$vez" -ge "${BANCO_PERGUNTAS:-4}" ]; then break; fi
+    # Whoever is looking at a silent screen closes it. Up to 10 s to connect and 5 between tries.
+    [ -n "$avisei" ] || c_ylw "$(t "• Esperando o banco responder, cerca de {1} segundos no máximo. Não feche esta janela." "$((${BANCO_PERGUNTAS:-4} * 15))")" >&2
+    avisei=1
     sleep "${BANCO_PAUSA_S:-5}"
   done
   printf desconhecido
@@ -3603,7 +3681,7 @@ dizer_porque_nao_entrou() {  # <version>
 # What did not stop the database step and still has to be seen: 1 when there is something.
 dizer_avisos_do_banco() {  # <version>
   local rc=0
-  if [ -n "$BANCO_AVISOS" ]; then
+  if [ -n "${BANCO_AVISOS:-}" ]; then
     rc=1
     c_ylw "$(t "⚠ No banco há coisas que não são do produto. Não mexi nelas; confira:")"
     printf '%s\n' "$BANCO_AVISOS" | awk 'NF && ++n <= 20 { print "    " $0 } END { if (n > 20) print "    (+" n - 20 ")" }'
@@ -4949,28 +5027,33 @@ para_o_bind() {
 # stays and .env follows it; the one in .env goes in only when the database has none. One of less
 # than 32 characters is none: the functions refuse it, so it never encrypted anything.
 # Whoever had already lost the right key writes it in .env and runs with ARCANEX_CHAVE_DO_ENV=1:
-# only then does the one in the database give way. The one replaced is always kept, under another
+# only then does the one in the database give way, and it says whether it did. The one replaced is always kept, under another
 # name. Cut between the two places, the next run finds the key in the database and finishes.
 acertar_chave_de_cifra() {  # <name in app_secrets> <variable> <envfile>
-  local nome="$1" var="$2" envfile="$3" atual chave valor antiga b_nome b_chave
+  local nome="$1" var="$2" envfile="$3" atual chave valor antiga b_nome b_chave guardada=""
   atual="${!var:-}"
   if [ -z "$atual" ] && [ -f "$envfile" ]; then
     atual="$(grep -E "^$var=" "$envfile" | head -1 | cut -d= -f2- | tr -d "'\"" || true)"
   fi
-  chave="${atual:-$(openssl rand -hex 32)}"
+  chave="$atual"; [ "${#atual}" -ge 32 ] || chave="$(openssl rand -hex 32)"
   b_nome="$(para_o_bind "$nome")"; b_chave="$(para_o_bind "$chave")"
   # shellcheck disable=SC2016  # $1 and $2 are the server's
   valor="$({
     printf 'begin;\n'
     if [ "${ARCANEX_CHAVE_DO_ENV:-}" = 1 ] && [ "${#atual}" -ge 32 ]; then
-      printf "insert into private.app_secrets (name, value) select name || '.antes-' || to_char(now(), 'YYYYMMDDHH24MISSUS'), value from private.app_secrets where name = \$1 and value <> \$2 for update \\\\bind %s %s \\\\g\n" "$b_nome" "$b_chave"
+      printf "insert into private.app_secrets (name, value) select name || '.antes-' || to_char(now(), 'YYYYMMDDHH24MISSUS'), value from private.app_secrets where name = \$1 and value <> \$2 for update returning name \\\\bind %s %s \\\\g\n" "$b_nome" "$b_chave"
       printf 'update private.app_secrets set value = $2, updated_at = now() where name = $1 and value <> $2 \\bind %s %s \\g\n' "$b_nome" "$b_chave"
     fi
     printf 'insert into private.app_secrets (name, value) values ($1, $2) on conflict (name) do update set value = excluded.value, updated_at = now() where length(app_secrets.value) < 32 \\bind %s %s \\g\n' "$b_nome" "$b_chave"
     printf 'select value from private.app_secrets where name = $1 \\bind %s \\g\ncommit;\n' "$b_nome"
   } | psql_run -qtA 2>/dev/null)" || return 1
+  if [[ "$valor" == "$nome.antes-"*$'\n'* ]]; then guardada="${valor%%$'\n'*}"; valor="${valor#*$'\n'}"; fi
   [ -n "$valor" ] || return 1
   export "$var=$valor"
+  if [ "${ARCANEX_CHAVE_DO_ENV:-}" != 1 ]; then :
+  elif [ -n "$guardada" ]; then c_ylw "$(t "• {1}: troquei a chave do banco pela do .env. A que estava no banco ficou guardada nele com o nome {2}." "$var" "$guardada")"
+  elif [ "${#atual}" -lt 32 ]; then c_ylw "$(t "• {1}: não troquei a chave do banco, porque a do .env está vazia ou tem menos de 32 caracteres." "$var")"
+  else c_ylw "$(t "• {1}: não havia o que trocar. O banco já está com a chave do .env." "$var")"; fi
   [ "$valor" != "$atual" ] || return 0
   antiga="${atual:+${var}_ANTES_$(date +%Y%m%d%H%M%S)}"
   # What comes from a restored copy is not trusted: one line, and quoted as the installer does.
@@ -4978,7 +5061,10 @@ acertar_chave_de_cifra() {  # <name in app_secrets> <variable> <envfile>
      || { [ -n "$antiga" ] && ! set_env_var "$envfile" "$antiga" "$(entre_aspas "$atual")"; } \
      || ! set_env_var "$envfile" "$var" "$(entre_aspas "$valor")"; then
     c_ylw "⚠ $(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$envfile")"
+  elif [ -n "$antiga" ] && [ "$valor" = "$chave" ]; then
+    c_ylw "$(t "• {1}: a chave do .env era curta demais (menos de 32 caracteres) e não servia para cifrar. Criei uma nova; a antiga ficou no .env com o nome {2}." "$var" "$antiga")"
   elif [ -n "$antiga" ]; then c_ylw "$(t "• {1}: o .env tinha outra chave. Agora tem a do banco; a outra ficou no .env com o nome {2}." "$var" "$antiga")"
+    [ "${#atual}" -lt 32 ] || c_ylw "$(t "  Se algum CPF, canal ou loja deixar de abrir, a chave certa é a outra: copie-a de {1} para {2}, no .env, e rode:  {3}" "$antiga" "$var" "ARCANEX_CHAVE_DO_ENV=1 bash selfhost-kit/update.sh --force")"
   elif [ "$valor" != "$chave" ]; then c_ylw "$(t "• {1}: o .env não tinha chave. Agora tem a do banco." "$var")"
   elif [ "$nome" = cpf_key ]; then c_grn "$(t "✓ chave de cifra do CPF gerada e gravada no .env")"
   else c_grn "$(t "✓ chave de cifra dos segredos gerada e gravada no .env")"; fi

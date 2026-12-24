@@ -3,7 +3,8 @@
  * the data goes in and while the access rules do. See tests/helpers/kit-bench.ts for what is real.
  */
 import { execFileSync } from "node:child_process";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { createCipheriv } from "node:crypto";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 
@@ -39,6 +40,14 @@ const opens = () => [
   psql(DB, "select extensions.pgp_sym_decrypt(cpf_encrypted, private.fn_cpf_key()) from public.contacts where display_name = 'kit-cpf'"),
   psql(DB, "select public.fn_decrypt_oauth(oauth_access_token_encrypted) from public.tenant_integrations where provider = 'nuvemshop'"),
 ];
+/** As lib/crypto/aes_gcm.ts writes a secret of the screens; the key is only in .env. */
+const AES_KEY = Buffer.alloc(32, 7).toString("base64");
+const sealed = () => {
+  const iv = Buffer.alloc(12, 1);
+  const cipher = createCipheriv("aes-256-gcm", Buffer.from(AES_KEY, "base64"), iv);
+  const text = Buffer.concat([cipher.update("a saved password", "utf8"), cipher.final()]);
+  return [text, iv, cipher.getAuthTag()].map((b) => `'\\x${b.toString("hex")}'`).join(", ");
+};
 const organizations = () => psql(DB, "select count(*) from public.organizations where slug like 'kit-%'");
 const ok = (run: Run, status = 0) => expect(run.status, run.out).toBe(status);
 const over = (run: Run) => {
@@ -76,6 +85,7 @@ beforeAll(async () => {
      insert into private.app_secrets (name, value) values ('nuvemshop_oauth_key', '${SHOP_KEY}') on conflict (name) do update set value = excluded.value;
      insert into public.tenant_integrations (organization_id, provider, oauth_access_token_encrypted, webhook_secret_encrypted)
        select id, 'nuvemshop', public.fn_encrypt_oauth('shop-token'), public.fn_encrypt_oauth('s') from public.organizations where slug = 'kit-a';
+     insert into public.platform_config (chave, eh_segredo, ciphertext, iv, tag) values ('KIT_TEST_SECRET', true, ${sealed()});
      insert into public.modulos_instalados (modulo, estado) values ('ouvidoria', 'ativo') on conflict (modulo) do update set estado = 'ativo';
      select public.fn_ouvidoria_provisionar();`,
   );
@@ -101,6 +111,10 @@ describe("the whole restore.sh", () => {
     over(run);
     expect(difference(DB, SOURCE)).toEqual([]);
     expect(run.out).toContain("banco restaurado");
+    // What it says the product does not declare is only what is not of the product.
+    const list = run.out.split("O produto não declara o que segue")[1]!.split("\n").slice(1).filter((l) => l.startsWith("    "));
+    expect(list.filter((l) => !l.includes("zz_shop")), list.join("\n")).toEqual([]);
+    expect(list.length).toBeGreaterThan(1);
     for (const t of ODD) expect(psql(DB, `select count(*) from public.${t}`), t).toBe("2");
   }, 600_000);
 
@@ -150,6 +164,77 @@ describe("the whole restore.sh", () => {
     expect(opens()).toEqual(["529", "shop-token"]);
     expect(keys()).toEqual(expect.arrayContaining([own, own, KEY, SHOP_KEY]));
   }, 900_000);
+
+  it("says whether the .env of this server opens what only the old one could, and what to do", async () => {
+    const LOST = "não são as do servidor de onde veio a cópia. Por isso, isto deixou de funcionar";
+    const UNKNOWN = "Não consegui saber se as chaves AI_CRED_AES_KEY e INTERNAL_SECRET";
+    const told = (out: string) => {
+      for (const what of ["as chaves de IA", "a conexão com o banco de dados externo", "a conta Resend, e a RESEND_API_KEY e a SMTP_PASS", "os códigos de recuperação"]) expect(out).toContain(`    - ${what}`);
+      expect(out).toMatch(/copie dele essas duas chaves para o \.env daqui e rode: {2}docker compose .* up -d/);
+    };
+    ready();
+    kit.answers({ AI_CRED_AES_KEY: AES_KEY });
+    const same = await restore(copy);
+    ok(same);
+    expect(same.out).not.toContain(LOST);
+    expect(same.out).not.toContain(UNKNOWN);
+
+    ready();
+    const other = Buffer.alloc(32, 9).toString("base64");
+    kit.answers({ AI_CRED_AES_KEY: other });
+    const different = await restore(copy);
+    ok(different);
+    expect(different.out).toContain(LOST);
+    told(different.out);
+    for (const secret of [AES_KEY, other]) expect(same.out + different.out).not.toContain(secret);
+
+    // With the app off there is nobody to ask: it does not say that all is well.
+    ready();
+    kit.answers({ AI_CRED_AES_KEY: AES_KEY });
+    execFileSync("bash", ["-c", `for s in app worker; do echo 'exited 0.9.0' > "$1/services/$s"; done`, "_", kit.state]);
+    const off = await restore(copy);
+    expect(off.out).toContain(UNKNOWN);
+    expect(off.out).not.toContain(LOST);
+    told(off.out);
+  }, 900_000);
+
+  it("a database that does not answer: before the load nothing changes, after it the screen says what it waits for and how to finish", async () => {
+    ready();
+    const before = kit.running();
+    const early = await restore(copy, { DB_SILENT: "1" });
+    expect(early.status, early.out).not.toBe(0);
+    expect(early.out).toMatch(/Não consegui conferir se o banco .* está vazio: nada foi alterado\. O banco respondeu: .*connection to server failed/);
+    expect([kit.record(), kit.running()]).toEqual(["", before]);
+
+    const late = await restore(copy, { DB_SILENT: "*sessao-do-banco*" });
+    expect(late.status, late.out).toBe(1);
+    expect(late.out).toContain("Esperando o banco responder, cerca de 60 segundos no máximo.");
+    expect(late.out).toContain("O banco esteve ocupado ou não respondeu. Nada mudou nele.");
+    expect(late.out).toContain("Os dados entraram todos; faltam as regras de acesso.");
+    closed("banco");
+    const next = await kit.update();
+    ok(next);
+    over(next);
+  }, 900_000);
+
+  it("the copy ends saying what did not go in it", async () => {
+    const ending = async () => {
+      const run = await kit.run(`'${process.cwd()}/selfhost-kit/backup.sh'`);
+      ok(run);
+      return run.out.split("✓ backup concluído")[1];
+    };
+    ready();
+    const cloud = await ending();
+    expect(cloud).toMatch(/Esta cópia NÃO leva o arquivo \.env\. Guarde uma cópia dele num lugar seu.* AI_CRED_AES_KEY e INTERNAL_SECRET só existem nele/);
+    expect(cloud).toContain("Os anexos (fotos, documentos) NÃO foram na cópia");
+    // With its own Supabase the attachments are in the copy: only the .env is missing.
+    ready();
+    kit.withBundledSupabase("v0.9.0");
+    mkdirSync(join(kit.repo, ".runtime/supabase/volumes/storage"), { recursive: true });
+    const own = await ending();
+    expect(own).toContain("Esta cópia NÃO leva o arquivo .env.");
+    expect(own).not.toContain("NÃO foram na cópia");
+  }, 600_000);
 
   it("with its own Supabase, a copy from before the limit of second factor attempts locks nobody out", async () => {
     ready();
@@ -206,6 +291,74 @@ describe("the whole restore.sh", () => {
     over(next);
     expect(difference(DB, SOURCE)).toEqual([]);
   }, 900_000);
+
+  describe("the files of the copy", () => {
+    let withFiles = "";
+    const volumes = () => [join(kit.state, "volumes/arcanex-crm_waha-data"), join(kit.repo, ".runtime/supabase/volumes/storage")];
+    const found = () => volumes().map((v) => (existsSync(v) ? readdirSync(v).sort() : []));
+    beforeAll(() => {
+      const dir = join(source.work, "with files");
+      mkdirSync(dir);
+      withFiles = join(dir, "db-20260101-000000.sql.gz");
+      copyFileSync(copy, withFiles);
+      for (const what of ["waha", "storage"]) {
+        writeFileSync(join(dir, `${what}.json`), what);
+        execFileSync("tar", ["czf", join(dir, `${what}-20260101-000000.tgz`), "-C", dir, `${what}.json`]);
+      }
+    });
+    const prepared = () => {
+      ready();
+      kit.withBundledSupabase("v0.9.0");
+      for (const v of volumes()) {
+        rmSync(v, { recursive: true, force: true });
+        mkdirSync(v, { recursive: true });
+        writeFileSync(join(v, "of-before"), "");
+      }
+    };
+
+    it.each([
+      ["the WhatsApp sessions", "waha", "before", "restore.sh"],
+      ["the WhatsApp sessions", "waha", "after", "update.sh"],
+      ["the attachments", "storage", "before", "update.sh"],
+      ["the attachments", "storage", "after", "restore.sh"],
+    ])("cut at %s (%s, %s): everything stays off, and %s does only what is missing", async (_, what, when, command) => {
+      prepared();
+      const cut = await restore(`'${withFiles}'`, { CUT: `run * _ ${what}-*`, CUT_WHEN: when });
+      expect(cut.signal, cut.out).toBe("SIGKILL");
+      expect(kit.record()).toContain("etapa=ficheiros");
+      expect(kit.running().filter((s) => /^(app|worker)/.test(s))).toEqual([]);
+      const install = await kit.run("selfhost-kit/install.sh --yes");
+      expect(install.status, install.out).not.toBe(0);
+      expect(install.out).toContain("faltam arquivos da cópia");
+      expect(kit.running().filter((s) => /^(app|worker)/.test(s))).toEqual([]);
+
+      psql(DB, "update public.organizations set legal_name = 'not loaded again' where slug = 'kit-a'");
+      const next = command === "update.sh" ? await kit.update() : await restore(`'${withFiles}'`);
+      ok(next);
+      expect(found()).toEqual([["waha.json"], ["storage.json"]]);
+      expect(kit.record()).toBe("");
+      expect(kit.running()).toEqual(expect.arrayContaining(["app 0.9.0", "worker 0.9.0"]));
+      expect(psql(DB, "select legal_name from public.organizations where slug = 'kit-a'")).toBe("not loaded again");
+    }, 600_000);
+
+    it("a file that is not there any more: it is named, everything stays off, and once it is back the same command ends", async () => {
+      prepared();
+      const waha = withFiles.replace("db-", "waha-").replace(".sql.gz", ".tgz");
+      expect((await restore(`'${withFiles}'`, { CUT: "run * _ waha-*" })).signal).toBe("SIGKILL");
+      renameSync(waha, `${waha}.away`);
+      for (const next of [await restore(`'${withFiles}'`), await kit.update()]) {
+        expect(next.status, next.out).toBe(1);
+        expect(next.out).toContain(`Não consegui repor o arquivo ${waha}`);
+        expect(kit.record()).toContain("etapa=ficheiros");
+        expect(kit.running().filter((s) => /^(app|worker)/.test(s))).toEqual([]);
+        expect(found()).toEqual([["of-before"], ["of-before"]]);
+      }
+      renameSync(`${waha}.away`, waha);
+      ok(await restore(`'${withFiles}'`));
+      expect(found()).toEqual([["waha.json"], ["storage.json"]]);
+      expect(kit.record()).toBe("");
+    }, 600_000);
+  });
 
   it("cut while the access rules go in, with a copy that keeps other roles out: the update opens the door only as far as the copy did", async () => {
     const text = gunzipSync(readFileSync(copy)).toString("utf8");

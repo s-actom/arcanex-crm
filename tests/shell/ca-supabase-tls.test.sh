@@ -94,7 +94,7 @@ printf -- '-----BEGIN CERTIFICATE-----\nMIIFakeFixtureNaoEumaCAdeVerdade\n-----E
 # ── 1. Sem CA declarada: nada muda ────────────────────────────────────────────
 echo "── 1. Sem SUPABASE_SSL_ROOT_CERT o kit continua como sempre foi"
 saida="$(roda_kit SUPABASE_SSL_ROOT_CERT= -- "pg_container postgres:17-alpine psql 'postgresql://u:***@h:5432/pg' -tAc 'select 1'")"
-check "o psql efêmero sai normalmente" grep -q "run --rm -e PGPASSWORD postgres:17-alpine psql" "$DOCKER_LOG"
+check "o psql efêmero sai normalmente" grep -q "run --rm --log-driver none -e PGPASSWORD postgres:17-alpine psql" "$DOCKER_LOG"
 check "sem mount nenhum" bash -c "! grep -q -- ':ro' '$DOCKER_LOG'"
 check "sem PGSSLROOTCERT" bash -c "! grep -q 'PGSSLROOTCERT' '$DOCKER_LOG'"
 # A prova de verdade da mensagem: helper nova, ainda inexistente — é ela que

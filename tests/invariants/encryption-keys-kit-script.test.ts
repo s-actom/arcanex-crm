@@ -107,6 +107,7 @@ describe.each(KEYS)("ensure_encryption_key: $variable", (key) => {
     expect([inEnv("OTHER"), inEnv("LAST")]).toEqual(["a b", "1"]);
     expect(statSync(env).mode & 0o777).toBe(0o600);
     expect(out).toMatch(CHANGED);
+    expect(out).toMatch(new RegExp(`copie-a de ${key.variable}_ANTES_\\d{14} para ${key.variable}, no \\.env, e rode:  ARCANEX_CHAVE_DO_ENV=1 bash selfhost-kit/update\\.sh --force`));
     expect(keptInEnv()).toEqual([B]);
     const before = readFileSync(env, "utf8");
     expect(run().out).not.toMatch(CHANGED);
@@ -170,17 +171,33 @@ describe.each(KEYS)("ensure_encryption_key: $variable", (key) => {
     key.encrypt("529");
     store(key, B); // what an older kit did
     writeEnv(key, "short");
-    run("ARCANEX_CHAVE_DO_ENV=1");
+    expect(run("ARCANEX_CHAVE_DO_ENV=1").out).toContain(`• ${key.variable}: não troquei a chave do banco, porque a do .env está vazia ou tem menos de 32 caracteres.`);
     expect(stored(key)).toBe(B);
     writeEnv(key, A);
     const before = readFileSync(env, "utf8");
-    expect(run("ARCANEX_CHAVE_DO_ENV=1").out).not.toContain("⚠");
+    const swapped = run("ARCANEX_CHAVE_DO_ENV=1").out;
+    expect(swapped).not.toContain("⚠");
+    const name = sql(`select name from private.app_secrets where name like '${key.name}.antes-%';`);
+    expect(swapped).toContain(`• ${key.variable}: troquei a chave do banco pela do .env. A que estava no banco ficou guardada nele com o nome ${name}.`);
     expect(stored(key)).toBe(A);
     expect(key.opens()).toBe("529");
     expect(keptInDatabase()).toBe(B);
     expect(readFileSync(env, "utf8")).toBe(before);
-    run("ARCANEX_CHAVE_DO_ENV=1");
+    expect(run("ARCANEX_CHAVE_DO_ENV=1").out).toContain(`• ${key.variable}: não havia o que trocar.`);
     expect([stored(key), keptInDatabase()]).toEqual([A, B]);
+  });
+
+  it.each([["no key", null], ["a key the functions refuse", "none"]])("a key in .env that the functions refuse, over a database with %s: a new one goes in, and the short one is kept", (_what, kept) => {
+    store(key, kept);
+    writeEnv(key, "short");
+    const { out } = run();
+    expect(out).toContain(`• ${key.variable}: a chave do .env era curta demais (menos de 32 caracteres)`);
+    expect(stored(key)).toMatch(/^[0-9a-f]{64}$/);
+    expect(inEnv(key.variable)).toBe(stored(key));
+    expect(out).not.toContain(stored(key));
+    expect(keptInEnv()).toEqual(["short"]);
+    key.encrypt("529");
+    expect(key.opens()).toBe("529");
   });
 
   it("a key with quotes, spaces and dollars reaches .env as it is, and one with a line break never does", () => {
