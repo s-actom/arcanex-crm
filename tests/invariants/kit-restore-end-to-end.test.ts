@@ -10,7 +10,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { database, difference, Installation, installModules, modules, moduleTables, prelude, psql, renameColumns, type Run } from "../helpers/kit-bench";
+import { database, difference, Installation, installModules, listing, modules, moduleTables, prelude, psql, renameColumns, type Run } from "../helpers/kit-bench";
 
 const DB = "kit_restore";
 const SOURCE = "kit_restore_src";
@@ -844,7 +844,9 @@ describe("the whole restore.sh", () => {
     const run = await restore(file, { DB_USER: "kit_applies" });
     ok(run);
     over(run);
-    expect(difference(DB, SOURCE).filter((l) => !/realtime|objects/.test(l))).toEqual([]);
+    // Restored by another account, which owns what it creates: that name aside, everything is as it was.
+    const [here, there] = [DB, SOURCE].map((db) => listing(db).map((l) => l.replaceAll("kit_applies", "postgres")).filter((l) => !/realtime|objects/.test(l)).sort());
+    expect(here).toEqual(there);
     expect(psql(DB, "select (select count(*) from objects.files) || ' ' || (select count(*) from objects.buckets) || ' ' || (select count(*) from _realtime.tenants)")).toBe("1 0 0");
     // Only what somebody may miss is named.
     expect(run.out).toMatch(/ficaram só na cópia: objects\.buckets\./);

@@ -116826,6 +116826,13 @@ create unique index if not exists uniq_webhook_events_log_loja_integrada
   on public.webhook_events_log (organization_id, external_id)
   where provider = 'loja_integrada' and external_id ~ '#[0-9a-f]{16}$';
 
+-- ---- the server reads the list of external connections (migration 9857) ----
+-- The view is made again by whoever applies the schema, and only an install whose account is `postgres` gives the server
+-- its reading by default (and both roles a right to write that nobody uses). In any other, the AI found no external data
+-- source, and nothing said why. Now every install has the same: reading, and nothing else.
+revoke all on public.external_db_connections_safe from authenticated, service_role;
+grant select on public.external_db_connections_safe to authenticated, service_role;
+
 -- ---- junction: every table is closed, whoever created it — LAST statements of this file ----
 do $$ begin perform public.fn_proteger_modulo_provisionado(); end $$;
 notify pgrst, 'reload schema';
