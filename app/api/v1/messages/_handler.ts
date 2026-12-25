@@ -2530,7 +2530,18 @@ export async function sendMessageHandler(
     }
   }
 
-  await supabase.from("conversations").update(conversationUpdate).eq("id", c.id);
+  // An invited colleague may answer and may not change the conversation: her session updates no row, without an error.
+  // The queue and the silence of the AI follow from an answer already sent, so the server writes them.
+  let registo = supabase;
+  const gravarNaConversa = () =>
+    registo.from("conversations").update(conversationUpdate, { count: "exact" }).eq("id", c.id).eq("organization_id", c.organization_id);
+  let gravada = await gravarNaConversa();
+  if (ctx.actor.type === "user" && !gravada.error && gravada.count === 0) {
+    registo = createAdminClient();
+    gravada = await gravarNaConversa();
+  }
+  if (gravada.error)
+    logger.warn("messages: a conversa não ficou com o registo da resposta", { conversation_id: c.id, error: gravada.error.message });
 
   // #5925 (a) — `extendBotSilence` decide sobre o valor LIDO no começo do
   // handler. Se alguém gravou um silêncio maior no meio do envio (o `'infinity'`
@@ -2541,10 +2552,11 @@ export async function sendMessageHandler(
   // (`'infinity'` nunca é menor). Os outros campos acima continuam sendo
   // gravados de qualquer jeito.
   if (silencioDeQuemNaoEDono) {
-    const { error: erroDoSilencio } = await supabase
+    const { error: erroDoSilencio } = await registo
       .from("conversations")
       .update({ bot_silenced_until: silencioDeQuemNaoEDono })
       .eq("id", c.id)
+      .eq("organization_id", c.organization_id)
       .or(`bot_silenced_until.is.null,bot_silenced_until.lt."${silencioDeQuemNaoEDono}"`);
     if (erroDoSilencio) {
       logger.warn("messages: janela de silêncio de quem não é o dono não gravada", {
@@ -2567,7 +2579,7 @@ export async function sendMessageHandler(
   //
   // Sem `await`: é carimbo de listagem, ninguém lê antes da resposta, e esperá-lo
   // somava uma ida ao banco a cada bolha do agente.
-  void supabase
+  void registo
     .from("contacts")
     .update({ last_activity_at: now })
     .eq("id", c.contact_id)

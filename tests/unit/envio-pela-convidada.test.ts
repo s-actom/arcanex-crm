@@ -18,13 +18,18 @@ const servidor = vi.hoisted(() => ({
   contacto: {} as Record<string, unknown> | null,
   erro: null as { message: string } | null,
   filtros: [] as Array<[string, string, unknown]>,
+  escritas: [] as Array<[string, Record<string, unknown>]>,
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     storage: { from: () => ({ createSignedUrl: async () => ({ data: null, error: null }) }) },
     from: (tabela: string) => {
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "order", "limit", "is", "not", "in"]) q[m] = () => q;
+      for (const m of ["select", "order", "limit", "is", "not", "in", "or"]) q[m] = () => q;
+      q.update = (dados: Record<string, unknown>) => {
+        servidor.escritas.push([tabela, dados]);
+        return q;
+      };
       q.eq = (coluna: string, valor: unknown) => {
         servidor.filtros.push([tabela, coluna, valor]);
         return q;
@@ -52,6 +57,7 @@ beforeEach(() => {
   servidor.contacto = COMUM;
   servidor.erro = null;
   servidor.filtros.length = 0;
+  servidor.escritas.length = 0;
   vi.stubEnv("WAHA_API_BASE_URL", "http://canal-fixture.test");
   vi.stubEnv("WAHA_API_KEY", "fixture");
 });
@@ -61,7 +67,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function enviar(actor: Parameters<typeof sendMessageHandler>[1]["actor"] = { type: "user", id: "55555555-5555-4555-8555-555555555555" }) {
+async function enviar(
+  actor: Parameters<typeof sendMessageHandler>[1]["actor"] = { type: "user", id: "55555555-5555-4555-8555-555555555555" },
+  linhas = 0,
+) {
   const fetcher = vi.fn(async (url: string | URL | Request, _init?: RequestInit) =>
     String(url).includes("check-exists") ? Response.json({ numberExists: true }) : Response.json({ id: "mensagem-fixture" }),
   );
@@ -78,6 +87,20 @@ async function enviar(actor: Parameters<typeof sendMessageHandler>[1]["actor"] =
       channel_sessions: { provider: PROVIDERS_DE_TELEFONE[0], waha_session_name: "fixture", status: "WORKING", archived_at: null },
     },
   });
+  // What the database answers her session: the update of the conversation reaches no row, and is no error.
+  const from = supabase.from.bind(supabase);
+  supabase.from = ((tabela: string) => {
+    const q = from(tabela as never) as unknown as { update: (dados: never) => PromiseLike<unknown> };
+    if (tabela !== "conversations") return q;
+    const update = q.update;
+    q.update = (dados) => {
+      const cadeia = update(dados);
+      const then = cadeia.then.bind(cadeia);
+      cadeia.then = ((ok: (v: unknown) => unknown) => then((r) => ok({ ...(r as object), count: linhas }))) as never;
+      return cadeia;
+    };
+    return q;
+  }) as never;
   const resultado = await sendMessageHandler(
     supabase,
     { organization_id: ORG, actor, requestId: "convidada-fixture" },
@@ -119,4 +142,23 @@ it("the server cannot read the contact: nothing is sent, and the failure surface
 it("a token does not get the record its own client left out", async () => {
   await enviar({ type: "api_token", id: "tok-1" });
   expect(servidor.filtros.filter(([tabela]) => tabela === "contacts")).toEqual([]);
+});
+
+it("her answer leaves the queue and holds the AI back: the server writes what her session may not", async () => {
+  const { resultado } = await enviar();
+
+  expect(resultado.status).toBe("sent");
+  const naConversa = servidor.escritas.filter(([tabela]) => tabela === "conversations").map(([, dados]) => dados);
+  expect(naConversa).toContainEqual(expect.objectContaining({ last_outbound_at: expect.any(String) }));
+  expect(naConversa).toContainEqual({ bot_silenced_until: expect.any(String) });
+  expect(servidor.filtros).toContainEqual(["conversations", "id", CONV]);
+  expect(servidor.filtros).toContainEqual(["conversations", "organization_id", ORG]);
+});
+
+it.each([
+  ["CONTROL: whoever may change the conversation writes it in their own session", undefined, 1],
+  ["a token never gets the server's hand", { type: "api_token" as const, id: "tok-1" }, 0],
+])("%s", async (_caso, actor, linhas) => {
+  await enviar(actor, linhas);
+  expect(servidor.escritas.filter(([tabela]) => tabela === "conversations")).toEqual([]);
 });
