@@ -424,3 +424,13 @@ describe("#4191 — negócio NÃO comercial fora da conta comercial", () => {
     expect(depois.amostra).toBe(antes.amostra);
   });
 });
+
+describe("won deal that moved on to a post-sale column (keeps_won)", () => {
+  it("counts one win and no loss", () => {
+    const linhas = calcularOrigem(
+      [lead({ id: "l1", stage_id: "C", status: "won", closed_at: "2026-09-15T12:00:00.000Z" })],
+      JANELA,
+    );
+    expect(linhas.map((l) => [l.status, l.quantidade])).toEqual([["won", 1]]);
+  });
+});

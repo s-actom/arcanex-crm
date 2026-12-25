@@ -17,7 +17,8 @@
  *    data do GANHO, no fuso da organização (o comportamento de antes).
  *  - Negócio ganho QUE TEM venda registrada (de qualquer data) não conta pelo
  *    ganho: as vendas registradas dele já contam. Sem isto o mesmo dinheiro
- *    entraria duas vezes.
+ *    entraria duas vezes. O mesmo vale para a cópia de um negócio levado para
+ *    outro funil: a venda ficou na origem (`vendas-da-transferencia.ts`).
  *
  * ─── As réguas (o contrato da rota `/api/v1/reports/painel-de-vendas`) ──────
  *

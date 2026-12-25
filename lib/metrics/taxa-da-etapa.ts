@@ -162,19 +162,25 @@ export function calcularTaxas(
     // janela. Sem destino legível não há como dizer se ele encerrou — fica de
     // fora em vez de virar um 0% fabricado.
     let destino: string | null = null;
+    // The outcome after each column, as `fn_crm_lead_close_on_stage` sets it:
+    // a post-sale column keeps a win only when the deal arrives already won.
+    let ganhou: boolean | undefined;
+    const passar = (etapaId: string) => {
+      ganhou = desfechos.get(etapaId) ?? (ganhou === true && mantemGanho.has(etapaId) ? true : undefined);
+    };
     const passou: string[] = [];
     for (const mudanca of mudancas) {
-      if (mudanca.de) passou.push(mudanca.de);
+      if (mudanca.de) {
+        passou.push(mudanca.de);
+        passar(mudanca.de);
+      }
       if (mudanca.para) {
         passou.push(mudanca.para);
+        passar(mudanca.para);
         destino = mudanca.para;
       }
     }
     if (destino === null) continue;
-    // A post-sale column holding a deal that passed through the won stage is still a sale.
-    const ganhou =
-      desfechos.get(destino) ??
-      (mantemGanho.has(destino) && passou.some((id) => desfechos.get(id) === true) ? true : undefined);
     if (ganhou === undefined) continue; // aberto — os abertos ficam de fora.
 
     for (const etapaId of new Set(passou)) {

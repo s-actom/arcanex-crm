@@ -15,8 +15,10 @@ import { NextRequest } from "next/server";
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 
 import { requireRole } from "@/lib/auth/require-role";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 import { GET } from "./route";
@@ -46,7 +48,8 @@ function makeDb(entrada: Linha[] | Record<string, Linha[]>, erro: string | null 
         }
         if (tabela === "crm_leads") {
           // Só as colunas pedidas, como o PostgREST: coluna esquecida no `select` falta aqui.
-          const pedidas = columns.split(",").map((c) => c.trim().replace(/\(.*$/, ""));
+          // "alias:column" answers under the alias, which is the key the fixtures use.
+          const pedidas = columns.split(",").map((c) => c.trim().replace(/\(.*$/, "").split(":")[0]!);
           linhas = linhas.map((l) => Object.fromEntries(Object.entries(l).filter(([c]) => pedidas.includes(c))));
         }
         return b;
@@ -94,6 +97,7 @@ function makeDb(entrada: Linha[] | Record<string, Linha[]>, erro: string | null 
   }
   const db = { from: vi.fn(from) };
   vi.mocked(createClient).mockResolvedValue(db as never);
+  vi.mocked(createAdminClient).mockReturnValue(db as never);
   return { db, ops };
 }
 
@@ -297,5 +301,75 @@ describe("GET /api/v1/reports/painel-de-vendas — vendas registradas", () => {
     expect(corpo.data).toMatchObject({ vendas: 2, vendido_centavos: 25_000 });
     expect(corpo.data.nomes_dos_funis).toEqual({ [FUNIL]: "Pedidos" });
     expect((corpo.data.contatos as Record<string, unknown>).c1).toMatchObject({ display_name: "Dãm Dãm Baby" });
+  });
+});
+
+describe("GET /api/v1/reports/painel-de-vendas — sale recorded before a pipeline transfer", () => {
+  const A = "aaaaaaaa-0000-4000-8000-00000000000a";
+  const B = "aaaaaaaa-0000-4000-8000-00000000000b";
+  const C = "aaaaaaaa-0000-4000-8000-00000000000c";
+  const ganho = { status: "won", closed_at: "2026-11-10T15:00:00Z", currency: "BRL", value_cents: 18_000 };
+  const levado = { status: "lost", lost_reason: "moved_to_another_pipeline", closed_at: "2026-11-06T15:00:00Z", currency: "BRL", value_cents: 18_000 };
+  const venda = (lead_id: string, valor_cents = 18_000, data = "2026-11-05") => ({
+    id: `v-${lead_id}`, lead_id, valor_cents, currency: "BRL", data, tags: [],
+  });
+  const ler = async (crm_leads: Linha[], vendas_registradas: Linha[]) => {
+    authOk();
+    makeDb({ crm_leads, vendas_registradas });
+    const res = await GET(pedir());
+    expect(res.status).toBe(200);
+    return (await res.json()).data as Record<string, unknown>;
+  };
+
+  it("counts the sale once when the won copy inherited the value", async () => {
+    const data = await ler(
+      [{ ...levado, id: A }, { ...ganho, id: B, clonado_de: A }],
+      [venda(A)],
+    );
+    expect(data).toMatchObject({ vendas: 1, vendido_centavos: 18_000, negocios_ganhos: 1 });
+  });
+
+  it("counts it once also for whoever sees the copy but not the origin", async () => {
+    authOk();
+    const { db: semRls, ops } = makeDb({ crm_leads: [{ ...levado, id: A }], vendas_registradas: [venda(A)] });
+    vi.mocked(createClient).mockResolvedValue(
+      makeDb({ crm_leads: [{ ...ganho, id: B, clonado_de: A }], vendas_registradas: [venda(A)] }).db as never,
+    );
+    vi.mocked(createAdminClient).mockReturnValue(semRls as never);
+    const data = (await (await GET(pedir())).json()).data;
+    expect(data).toMatchObject({ vendas: 1, vendido_centavos: 18_000 });
+    expect(ops).toContain(`eq:organization_id=${ORG}`);
+  });
+
+  it("follows a chain A to B to C, with a partial sale dated before the period", async () => {
+    const data = await ler(
+      [{ ...levado, id: A }, { ...levado, id: B, clonado_de: A }, { ...ganho, id: C, clonado_de: B }],
+      [venda(A, 5_000, "2026-10-01")],
+    );
+    expect(data).toMatchObject({ vendas: 0, vendido_centavos: 0 });
+  });
+
+  it("counts a sale recorded only on the copy once", async () => {
+    const data = await ler(
+      [{ ...levado, id: A }, { ...ganho, id: B, clonado_de: A }],
+      [venda(B)],
+    );
+    expect(data).toMatchObject({ vendas: 1, vendido_centavos: 18_000 });
+  });
+
+  it("keeps the win of a new attempt, which is another sale", async () => {
+    const data = await ler(
+      [{ ...levado, id: A, lost_reason: "preco" }, { ...ganho, id: B, clonado_de: A, retomado_de_lead_id: A }],
+      [venda(A, 7_000)],
+    );
+    expect(data).toMatchObject({ vendas: 2, vendido_centavos: 25_000 });
+  });
+
+  it("keeps the win of an after-sale card whose origin is still won", async () => {
+    const data = await ler(
+      [{ ...ganho, id: A }, { ...ganho, id: B, clonado_de: A }],
+      [venda(A)],
+    );
+    expect(data).toMatchObject({ vendas: 2, vendido_centavos: 36_000 });
   });
 });

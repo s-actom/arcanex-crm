@@ -11,6 +11,7 @@ const pool = new pg.Pool({
 let cliente: pg.PoolClient;
 vi.mock("@/lib/db", () => ({
   queryOne: async (sql: string, parametros: unknown[]) => (await cliente.query(sql, parametros)).rows[0],
+  query: async (sql: string, parametros: unknown[]) => (await cliente.query(sql, parametros)).rows,
 }));
 afterAll(() => pool.end());
 
@@ -82,6 +83,43 @@ it("contato com conversas de duas origens no período conta uma vez, e a venda d
     expect(somar(soMeta.linhas)).toEqual({
       conversas: 2, contatos: 2, em_negociacao: 2, convertidos: 2, vendas: 3, valor_centavos: 170000,
     });
+  } finally {
+    await cliente.query("rollback");
+    cliente.release();
+  }
+});
+
+// The recorded sale stays on the origin card and the copy inherits the value: one sale, not two.
+it("a deal taken to another pipeline and won there counts its money once; a new attempt counts again", async () => {
+  cliente = await pool.connect();
+  try {
+    await cliente.query("begin");
+    const [org, numero, contato, origem] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    await cliente.query(`insert into public.organizations (id, slug, display_name, legal_name, status, currency)
+      values ($1::uuid, $1::uuid::text, 'Transfer QA', 'Transfer QA', 'active', 'BRL')`, [org]);
+    await cliente.query("insert into public.contacts (id, organization_id, name) values ($1, $2, 'Eva')", [contato, org]);
+    await cliente.query(`insert into public.channel_sessions (id, organization_id, waha_session_name, webhook_secret_encrypted)
+      values ($1::uuid, $2, $1::uuid::text, 'qa')`, [numero, org]);
+    await cliente.query(`insert into public.conversations (organization_id, channel_session_id, contact_id, created_at)
+      values ($1, $2, $3, '2026-11-05T15:00:00Z')`, [org, numero, contato]);
+    const negocio = (id: string, status: "won" | "lost", metadata: object, retomado: string | null) =>
+      cliente.query(`insert into public.crm_leads (id, organization_id, contact_id, title, pipeline_id, stage_id, status, currency,
+          value_cents, created_at, closed_at, lost_reason, source_metadata, retomado_de_lead_id)
+        select $1, $2, $3, 'QA', pipeline_id, id, $4, 'BRL', 18000, '2026-11-06T15:00:00Z', '2026-11-10T15:00:00Z',
+               case when $4 = 'lost' then 'price' end, $5::jsonb, $6::uuid
+          from public.crm_stages where organization_id = $2 and case when $4 = 'won' then is_won else is_lost end limit 1`,
+        [id, org, contato, status, JSON.stringify(metadata), retomado]);
+    const contar = async () => somar((await consultarConversasEVendas(
+      org, janelaDoRelatorio("2026-11-01", "2026-11-30", "America/Sao_Paulo"), "todas", "BRL")).linhas);
+
+    await negocio(origem, "lost", {}, null);
+    await cliente.query(`insert into public.vendas_registradas (organization_id, contact_id, lead_id, valor_cents, currency, data)
+      values ($1, $2, $3, 18000, 'BRL', '2026-11-08')`, [org, contato, origem]);
+    await negocio(randomUUID(), "won", { clonado_de: { lead_id: origem } }, null);
+    expect(await contar()).toMatchObject({ vendas: 1, valor_centavos: 18000 });
+
+    await negocio(randomUUID(), "won", { clonado_de: { lead_id: origem } }, origem);
+    expect(await contar()).toMatchObject({ vendas: 2, valor_centavos: 36000 });
   } finally {
     await cliente.query("rollback");
     cliente.release();

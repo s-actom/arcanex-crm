@@ -27,8 +27,13 @@ export type SheetMatrix = {
   rows: string[][];
   /** Posição original de cada entrada de `rows`, quando lida de um arquivo. */
   rowNumbers?: number[];
+  /**
+   * Per entry of `rows`, the column indexes that were NUMERIC cells (XLSX only).
+   * A numeric cell is not ambiguous: "45.375" there is never forty-five thousand.
+   */
+  numericCells?: ReadonlySet<number>[];
 };
-type LinhaLida = { cells: string[]; rowNumber: number };
+type LinhaLida = { cells: string[]; rowNumber: number; numeric?: Set<number> };
 
 export const IMPORT_MAX_BYTES = 2 * 1024 * 1024;
 export const IMPORT_MAX_DATA_ROWS = 2_000;
@@ -107,7 +112,14 @@ function matrizParaPlanilha(matrix: LinhaLida[], maxLinhas: number): Leitura {
   });
   return {
     ok: true,
-    sheet: { headers, rows: normalized, rowNumbers: rows.map(({ rowNumber }) => rowNumber) },
+    sheet: {
+      headers,
+      rows: normalized,
+      rowNumbers: rows.map(({ rowNumber }) => rowNumber),
+      ...(rows.some((r) => r.numeric?.size)
+        ? { numericCells: rows.map((r) => r.numeric ?? new Set<number>()) }
+        : {}),
+    },
   };
 }
 
@@ -172,6 +184,12 @@ function indiceDaColuna(ref: string): number {
   let n = 0;
   for (const ch of ref.replace(/\d+$/, "").toUpperCase()) n = n * 26 + (ch.charCodeAt(0) - 64);
   return n - 1;
+}
+
+/** A `<c>` with no type (or `t="n"`) and a finite cached value. */
+function celulaNumerica(attrs: string, valor: string): boolean {
+  const tipo = /\bt="([^"]+)"/.exec(attrs)?.[1];
+  return (tipo === undefined || tipo === "n") && valor !== "" && Number.isFinite(Number(valor));
 }
 
 function valorDaCelula(attrs: string, corpo: string, compartilhados: string[]): string {
@@ -254,6 +272,7 @@ function parseXlsx(bytes: ArrayBuffer, maxLinhas: number): Leitura {
     const largura = matriz[0]?.cells.length ?? XLSX_MAX_COLUNAS;
     // Só as células com valor; a linha inteira é montada depois de se saber que ela tem texto.
     const valores = new Map<number, string>();
+    const numeric = new Set<number>();
     let temTexto = false;
     let proxima = 0;
     for (const [attrs, conteudo] of elementos(corpo, "c")) {
@@ -267,6 +286,7 @@ function parseXlsx(bytes: ArrayBuffer, maxLinhas: number): Leitura {
       if (!temTexto && valor.trim() !== "") temTexto = true;
       if (i >= largura) continue;
       valores.set(i, valor);
+      if (celulaNumerica(attrs, valor)) numeric.add(i);
     }
     if (!temTexto) continue;
     // Cabeçalho + limite + 1: já dá para recusar pela quantidade de linhas.
@@ -274,7 +294,7 @@ function parseXlsx(bytes: ArrayBuffer, maxLinhas: number): Leitura {
     if (matriz.length * largura > MAX_CELULAS) return { ok: false, error: GRANDE_DEMAIS };
     const cells = new Array<string>(matriz.length === 0 ? proxima : largura).fill("");
     for (const [i, valor] of valores) cells[i] = valor;
-    matriz.push({ cells, rowNumber });
+    matriz.push({ cells, rowNumber, numeric });
   }
   return matrizParaPlanilha(matriz, maxLinhas);
 }

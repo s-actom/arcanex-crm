@@ -96,6 +96,8 @@ const EXCEPTIONS: Record<string, string> = {
   "app/api/v1/messages/[id]/media/route.ts GET": "reads the message with the session before signing its file",
   "app/api/v1/pipelines/[id]/board/route.ts GET":
     "the service key only raises a notice for cards the session itself read",
+  "app/api/v1/reports/painel-de-vendas/route.ts GET":
+    "the rows returned are the ones the session reads; the service key only answers whether the origin of one of them has a recorded sale",
   "app/api/v1/system/agent/route.ts POST": "called with a server credential, not by a signed-in person",
   "app/api/v1/webchat/mensagens/route.ts POST": "public widget: the visitor writes their own conversation",
   "app/actions/agents/acessosMcpDoContato.ts listarAcessosMcpDoContato": "admin only (ROLE_RANK check)",

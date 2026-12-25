@@ -53,6 +53,34 @@ const existente = (over: Partial<ProdutoDoCatalogo> = {}): ProdutoDoCatalogo => 
 const feedDe = (itens: unknown[]): string => JSON.stringify(itens);
 
 describe("planejarFeed: o plano da rodada", () => {
+  it.each(["price_cents", "priceInCents", "Price in cents", "precio en céntimos", "preço em cêntimos"])(
+    "reads a mapped %s column as minor units, and refuses a decimal in it",
+    (coluna) => {
+      const plano = (valor: unknown) => {
+        const r = planejarFeed({
+          conteudo: feedDe([{ id: "SKU-9", nome: "Fone", [coluna]: valor }]),
+          formato: "json",
+          mapeamento: { preco: coluna },
+          moeda: "BRL",
+          existentes: [],
+        } as never);
+        if (!r.ok) throw new Error("unreadable feed");
+        return r.plano;
+      };
+      expect(plano(8990).criar[0]?.preco_cents).toBe(8990);
+      expect(plano("89.90").criar).toEqual([]);
+      expect(plano("89.90").errosPorItem).toHaveLength(1);
+    },
+  );
+
+  it("recognizes price_cents without a mapping", () => {
+    const r = planejarFeed({
+      conteudo: feedDe([{ id: "SKU-9", nome: "Fone", price_cents: 8990 }]),
+      formato: "json", mapeamento: {}, moeda: "BRL", existentes: [],
+    } as never);
+    expect(r.ok && r.plano.criar[0]?.preco_cents).toBe(8990);
+  });
+
   it.each(["preco_cents", "preco em centavos"])("preserves minor units supplied in %s", (chave) => {
     const conteudo = feedDe([
       { id: "SKU-1", nome: "Fone Bluetooth", [chave]: 8990 },

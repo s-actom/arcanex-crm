@@ -99,6 +99,10 @@ const APELIDOS: Record<CampoDoFeed, readonly string[]> = {
     "preco de venda",
     "preco_cents",
     "preco em centavos",
+    "preco em centimos",
+    "price_cents",
+    "price in cents",
+    "precio en centimos",
   ],
   descricao: ["descricao", "descrição", "description", "g_description", "descripcion", "descripción"],
   fotos: [
@@ -391,8 +395,9 @@ function precoDoFeed(valor: unknown, escrita: Escrita): number | null {
   return valor >= 0 && Number.isSafeInteger(cents) ? cents : null;
 }
 
-/** Explicit cent columns already use minor units. */
-const CHAVES_PRECO_EM_CENTAVOS = new Set(["preco_cents", "preco_em_centavos"]);
+/** A price column whose name ends in cents ("preco_cents", a mapped "price_in_cents") already uses minor units. */
+const precoVemEmCentavos = (chave: string) =>
+  /(^|_)(cents|centavos|centimos|centimes)$/.test(normalizarChave(chave.replace(/([a-z])([A-Z])/g, "$1_$2")));
 
 function lerPrecoEmCentavos(entrada: string): number | null {
   if (!/^\d+$/.test(entrada)) return null;
@@ -558,7 +563,7 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
       // torto, e escolher a última faria a resposta depender da ordem das chaves.
       if (campo && !campos.has(campo)) {
         campos.set(campo, valor);
-        if (campo === "preco") precoEmCentavos = CHAVES_PRECO_EM_CENTAVOS.has(chaveNorm);
+        if (campo === "preco") precoEmCentavos = precoVemEmCentavos(chave);
       }
     }
 

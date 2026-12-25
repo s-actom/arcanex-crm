@@ -77,6 +77,7 @@ import {
   type PlataformaDeConversao,
 } from "./identificadores-da-conversao";
 import { lerRegistro, registraEnvio } from "./registro-de-envio";
+import { conversaoNaMesmaLinha } from "./ja-enviada-na-origem";
 import { listarDestinosVendaGoogle, selecionarDestinoVendaGoogle } from "./destinos-venda-google";
 
 const CONSUMER_KEY = "conversoes.venda";
@@ -140,7 +141,8 @@ export async function processarConversao(
   const etapaGoogle = qualificacao !== undefined && !qualificacao.eventoMeta;
 
   // ⚠️ Filtro de organização junto do id: o client é service-role e bypassa RLS.
-  const campos = "id, status, value_cents, currency, closed_at, contact_id, source_metadata";
+  const campos =
+    "id, status, value_cents, currency, closed_at, contact_id, source_metadata, retomado_de_lead_id";
   const { data: lead, error } = await admin
     .from("crm_leads")
     .select(campos)
@@ -154,6 +156,7 @@ export async function processarConversao(
       closed_at: string | null;
       contact_id: string | null;
       source_metadata?: unknown;
+      retomado_de_lead_id?: string | null;
     }>();
 
   if (error) {
@@ -246,6 +249,20 @@ export async function processarConversao(
       ))
     : undefined;
 
+  // A pending protocol is only consulted, never posted again.
+  const naLinha = await conversaoNaMesmaLinha(admin, row.organization_id, lead, {
+    plataforma,
+    evento: EVENTO,
+    googleActionId: registro?.google_action_id ?? qualificacao?.googleActionId,
+    eventoMeta: eventoMetaEfetivo,
+    ...(qualificacao
+      ? {}
+      : { compra: { value_cents: lead.value_cents, currency: lead.currency } }),
+  });
+  if (naLinha.enviada && !registro?.remote_request_id) return ok("skipped", "ja_enviada_na_origem");
+  // The first id used stays: a later edit of the value must not turn a retry into another sale.
+  const eventoId = registro?.event_id ?? `${naLinha.cartaoDaCompra}:${EVENTO}`;
+
   /** O valor que a compra leva — `null` quando sai sem valor (0436). */
   let valorDaVenda: number | null =
     lead.value_cents !== null && lead.value_cents > 0 ? lead.value_cents : null;
@@ -282,7 +299,7 @@ export async function processarConversao(
       evento: EVENTO,
       status,
       motivo,
-      eventoId: `${lead.id}:${EVENTO}`,
+      eventoId,
       valorCentavos: qualificacao
         ? null
         : registro?.remote_request_id
@@ -664,7 +681,7 @@ export async function processarConversao(
     organizationId: row.organization_id,
     leadId: lead.id,
     evento: EVENTO,
-    eventoId: `${lead.id}:${EVENTO}`,
+    eventoId,
     // `closed_at` é escrito pelo trigger junto com o `status`, então em won ele
     // existe. O fallback é para a linha antiga de um banco que fechou por outro
     // caminho — e cair em `created_at` do evento é melhor que em `now()`, que

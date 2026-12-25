@@ -292,3 +292,15 @@ describe("montarPainelDeVendas — vendas registradas", () => {
     expect(p.opcoes.tags).toEqual(["atacado", "recompra", "varejo"]);
   });
 });
+
+describe("won deal that moved on to a post-sale column (keeps_won)", () => {
+  it("counts one win and no loss: the database keeps status and close date", () => {
+    const janela = { de: "2026-11-01", ate: "2026-11-30", tz: "UTC", from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z" };
+    const painel = montarPainelDeVendas({
+      janela,
+      moedaDaOrganizacao: "BRL",
+      negocios: [{ id: "l1", status: "won", closed_at: "2026-11-10T12:00:00Z", value_cents: 5_000, currency: "BRL" }],
+    });
+    expect(painel).toMatchObject({ vendas: 1, negocios_ganhos: 1, perdidos: 0, conversao: 1 });
+  });
+});
