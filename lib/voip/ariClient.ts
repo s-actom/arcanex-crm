@@ -201,6 +201,7 @@ export function connectAriEvents(
   const wsUrl = `${process.env.ARI_WS_URL}?app=${ARI_APP}&api_key=${ARI_USERNAME}:${ARI_PASSWORD}&subscribeAll=true`;
   let socket: WebSocket | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let recoverTimer: ReturnType<typeof setTimeout> | undefined;
   let nextDelayMs = retryTiming.initialDelayMs;
   let stopped = false;
   /** Channels already handed to the handler, so a recovery does not hand them over twice. */
@@ -224,7 +225,7 @@ export function connectAriEvents(
 
   // Calls that entered this Stasis app while the events were not arriving, or nobody was running, are still
   // waiting there: only incoming calls sit in it, and handling one moves it out.
-  async function recoverWaitingCalls() {
+  async function recoverWaitingCalls(ws: WebSocket) {
     // Those that ended while disconnected never said so. Calls announced after this point are not in the list.
     const listedBefore = [...announced];
     const ended = new Set<string>();
@@ -233,15 +234,19 @@ export function connectAriEvents(
       const channels = (await ariFetch("/ari/channels")) as Array<
         AriChannel & { dialplan?: { app_name?: string; app_data?: string } }
       >;
+      // Calls that ended after this connection dropped were not reported here: the next connection reads its own list.
+      if (stopped || socket !== ws) return;
       const alive = new Set(channels.map((channel) => channel.id));
       for (const id of listedBefore) if (!alive.has(id)) announced.delete(id);
       for (const channel of channels) {
         const waiting =
           channel.dialplan?.app_name === "Stasis" && channel.dialplan.app_data?.split(",")[0] === ARI_APP;
-        if (waiting && !stopped && !announced.has(channel.id) && !ended.has(channel.id)) deliver({ type: "StasisStart", channel });
+        if (waiting && !announced.has(channel.id) && !ended.has(channel.id)) deliver({ type: "StasisStart", channel });
       }
     } catch (err) {
       console.error(`[ari] chamadas em espera não recuperadas: ${errorSummary(err)}`);
+      if (!stopped && socket === ws)
+        recoverTimer = setTimeout(() => void recoverWaitingCalls(ws), retryTiming.maxDelayMs);
     } finally {
       endedWhileReading.delete(ended);
     }
@@ -271,7 +276,7 @@ export function connectAriEvents(
         answered = false;
         ws.ping();
       }, heartbeatMs);
-      void recoverWaitingCalls();
+      void recoverWaitingCalls(ws);
     });
     ws.on("pong", () => {
       answered = true;
@@ -290,6 +295,7 @@ export function connectAriEvents(
     // prevents a failed attempt from starting two parallel subscriptions.
     ws.on("close", () => {
       clearInterval(heartbeat);
+      clearTimeout(recoverTimer);
       socket = undefined;
       if (stopped) return;
       console.warn("[ari] websocket fechado — nova tentativa em ms:", nextDelayMs);
@@ -303,6 +309,7 @@ export function connectAriEvents(
     close() {
       stopped = true;
       clearTimeout(retryTimer);
+      clearTimeout(recoverTimer);
       socket?.close();
     },
   };

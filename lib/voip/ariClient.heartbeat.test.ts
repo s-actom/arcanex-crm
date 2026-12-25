@@ -19,7 +19,11 @@ let beforeListing: (() => Promise<void>) | undefined;
 async function start(autoPong: boolean) {
   http = createServer(async (_req, res) => {
     const listed = JSON.stringify(channels);
-    await beforeListing?.();
+    try {
+      await beforeListing?.();
+    } catch {
+      res.statusCode = 503;
+    }
     res.setHeader("content-type", "application/json");
     res.end(listed);
   });
@@ -156,5 +160,42 @@ describe("ARI event connection heartbeat", () => {
     await vi.waitFor(() => expect(onEvent).toHaveBeenCalledWith({ type: "StasisStart", channel: next }), wait);
     const starts = onEvent.mock.calls.filter(([event]) => event.type === "StasisStart");
     expect(starts.map(([event]) => event.channel.id)).toEqual(["brief-1", "next-1"]);
+  });
+
+  it("the first reading of the waiting calls fails: it is read again on the same connection", async () => {
+    await start(true);
+    const waiting = { id: "retry-1", dialplan: { app_name: "Stasis", app_data: "test-voice-agent", exten: "100" } };
+    channels = [waiting];
+    let opened = 0;
+    ws!.on("connection", () => opened++);
+    let readings = 0;
+    beforeListing = async () => {
+      if (++readings === 1) throw new Error("list unavailable");
+    };
+    const onEvent = await connect();
+
+    await vi.waitFor(() => expect(onEvent).toHaveBeenCalledWith({ type: "StasisStart", channel: waiting }), wait);
+    expect(readings).toBe(2);
+    expect(opened).toBe(1);
+  });
+
+  // It may have ended after the connection dropped, and nobody would have said so.
+  it("a list that arrives after its connection closed hands over nothing", async () => {
+    await start(true);
+    const ended = { id: "ended-1", dialplan: { app_name: "Stasis", app_data: "test-voice-agent", exten: "100" } };
+    channels = [ended];
+    let readings = 0;
+    let secondAnswered = false;
+    beforeListing = async () => {
+      if (++readings > 1) return void (secondAnswered = true);
+      channels = [];
+      for (const peer of ws!.clients) peer.terminate();
+      await vi.waitFor(() => expect(secondAnswered).toBe(true), wait);
+    };
+    const onEvent = await connect();
+
+    await vi.waitFor(() => expect(secondAnswered).toBe(true), wait);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(onEvent).not.toHaveBeenCalled();
   });
 });
