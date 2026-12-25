@@ -581,6 +581,20 @@ check "CONTROLO: storage.objects entra" contem "$DUBLE_CARGA" "recusada"
 check "CONTROLO: o esquema que a conta pode criar entra" contem "$DUBLE_CARGA" "99999999-"
 check "CONTROLO: nada fica dito como saltado" nao_contem "$WORK/aberto.txt" "ficaram só na cópia"
 
+echo "as chaves da cópia que não entraram reprovam o restore:"
+dump_com "$WORK/chaves" 'COPY private.app_secrets (name, value) FROM stdin;' 'chave-fixture	valor-fixture' '\.'
+export DUBLE_CONF_TABELAS="$(printf '%s\n' private.app_secrets public.contacts auth.users)"
+: > "$DUBLE_LOG"
+RC_SEM="$(DUBLE_CONF_LINHAS="$(printf '%s\n' 'public.contacts|2' 'auth.users|1' 'private.app_secrets|0')" \
+  rodar_restore "$WORK/sem-chaves.txt" benignos "" "$WORK/chaves")"
+check "o restore não fecha" diferente "$RC_SEM" 0
+check "e a tabela é dita pelo nome" contem "$WORK/sem-chaves.txt" "DIFERENTE private.app_secrets (esperado 1 linha(s), obtido 0)"
+check "as chaves que já cá estavam não contam" contem "$DUBLE_LOG" "from private.app_secrets where right(name, "
+RC_COM="$(DUBLE_CONF_LINHAS="$(printf '%s\n' 'public.contacts|2' 'auth.users|1' 'private.app_secrets|1')" \
+  rodar_restore "$WORK/com-chaves.txt" benignos "" "$WORK/chaves")"
+unset DUBLE_CONF_TABELAS
+check "CONTROLO: com as chaves da cópia, fecha" igual "$RC_COM" 0
+
 RC_MUDO="$(com_destino "$WORK/mudo.txt" falha)"
 check "a consulta que falha pára antes de carregar" diferente "$RC_MUDO" 0
 check "e nada foi carregado" test ! -e "$DUBLE_CARGA"

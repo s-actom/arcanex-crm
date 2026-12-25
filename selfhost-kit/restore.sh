@@ -408,10 +408,11 @@ marca_da_carga="$(cat "$(arquivo_em_curso)")"
 # CHECKED: if anon or authenticated can still use `public`, nothing is loaded.
 # Keys this database already had (an installation whose `public` was emptied) would make the
 # load refuse the ones of the copy, which are what opens its data. They get another name.
+marca_das_chaves=".antes-$(date -u +%Y%m%d%H%M%S)$$"
 # shellcheck disable=SC2016
 chaves_que_ficam='do $chaves$ begin
   if to_regclass($n$private.app_secrets$n$) is not null then
-    update private.app_secrets set name = name || $n$.antes-$n$ || to_char(now(), $n$YYYYMMDDHH24MISSUS$n$);
+    update private.app_secrets set name = name || $n$'"$marca_das_chaves"'$n$;
   end if; end $chaves$;'
 pg_container -v "$FECHO:/fecho.sql:ro" postgres:17-alpine psql "$(url_do_restore)" \
     -q -v ON_ERROR_STOP=1 -f /fecho.sql -c "$chaves_que_ficam" </dev/null \
@@ -544,7 +545,8 @@ if ! gunzip -c "$DUMP" 2>/dev/null | awk -v dir="$conf_dir" -v storage_arq="$esp
         # The name stays as pg_dump quotes it; these two would break the lines below.
         gsub(/\n/, "\001", nome); gsub(/[|]/, "\002", nome)
         dentro = 1; alvo = ""; bloco = ""; n = 0
-        if (nome ~ /^public\./ || (nome ~ /^auth\./ && nome != "auth.schema_migrations")) alvo = nome
+        # The keys that open the data: a copy that came back without them did not come back.
+        if (nome ~ /^public\./ || nome == "private.app_secrets" || (nome ~ /^auth\./ && nome != "auth.schema_migrations")) alvo = nome
         else if (storage_arq != "") {
           # pg_dump may quote these names; only the two bare ones reach the query.
           sem_aspas = nome; gsub(/"/, "", sem_aspas)
@@ -558,7 +560,7 @@ if ! gunzip -c "$DUMP" 2>/dev/null | awk -v dir="$conf_dir" -v storage_arq="$esp
       }
       dentro && /^\\\.$/ {
         if (bloco != "") { print > bloco; close(bloco) }
-        if (alvo ~ /^public\./) printf "%s|%d\n", alvo, n
+        if (alvo ~ /^(public|private)\./) printf "%s|%d\n", alvo, n
         else if (alvo ~ /^storage\./) printf "%s|%d\n", alvo, n > storage_arq
         else if (alvo != "" && n > 0) printf "%s|%d%s\n", alvo, n, (bloco != "" ? "|" k : "")
         dentro = 0; next
@@ -590,7 +592,7 @@ fi
 #    psql. É esta lista que diz o que FALTOU — uma tabela do dump que não
 #    aparece aqui não voltou.
 if ! pg_container postgres:17-alpine psql "$(url_do_restore)" -tA \
-      -c "/*conf-tabelas*/ select translate(quote_ident(n.nspname) || '.' || quote_ident(c.relname), E'\\n|', E'\\001\\002') from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public','auth') and c.relkind in ('r','p') order by 1" \
+      -c "/*conf-tabelas*/ select translate(quote_ident(n.nspname) || '.' || quote_ident(c.relname), E'\\n|', E'\\001\\002') from pg_class c join pg_namespace n on n.oid = c.relnamespace where (n.nspname in ('public','auth') or (n.nspname = 'private' and c.relname = 'app_secrets')) and c.relkind in ('r','p') order by 1" \
       </dev/null > "$conf_dir/existentes" 2>"$conf_dir/tabelas.err"; then
   cat "$conf_dir/tabelas.err" >&2 2>/dev/null || true
   rm -rf "$conf_dir" "$psql_log"
@@ -620,7 +622,7 @@ fi
 #    desliga na carga INTEIRA os gatilhos e as FKs de todos os schemas
 #    (inclusive os do Storage), e aceitaria linha órfã: esta recarga não muda
 #    nada no que já entrou.
-query_linhas="$(awk -F'|' -v aspa="$(printf '\047')" -v existentes_arq="$conf_dir/existentes" '
+query_linhas="$(awk -F'|' -v aspa="$(printf '\047')" -v antigas="$marca_das_chaves" -v existentes_arq="$conf_dir/existentes" '
   FILENAME == existentes_arq { existe[$1] = 1; next }
   ($1 in existe) {
     rotulo = $1
@@ -630,6 +632,8 @@ query_linhas="$(awk -F'|' -v aspa="$(printf '\047')" -v existentes_arq="$conf_di
     gsub(/\002/, "|", nome)
     printf "%sselect %s%s%s as t, count(*) as n from %s", \
       (montado++ ? " union all " : ""), aspa, rotulo, aspa, nome
+    # Only the keys of the copy: the ones already here got another name before the load.
+    if ($1 == "private.app_secrets") printf " where right(name, %d) <> %s%s%s", length(antigas), aspa, antigas, aspa
   }
 ' "$conf_dir/existentes" "$conf_dir/esperado")"
 
