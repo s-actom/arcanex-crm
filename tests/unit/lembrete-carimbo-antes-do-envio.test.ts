@@ -25,8 +25,14 @@ vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => {}) }));
 vi.mock("@/app/api/v1/messages/_handler", () => ({ sendMessageHandler: mocks.enviar }));
 vi.mock("@/lib/automation/start-conversation", () => ({ ensureConversation: async () => "conversa-1" }));
 vi.mock("@/lib/automation/janela-do-canal", () => ({ adiarAteAJanelaAbrir: async () => null }));
-const teto = vi.hoisted(() => ({ allowed: true }));
-vi.mock("@/lib/automation/throttle", () => ({ espacarEnvio: async () => {}, checkDailyLimit: async () => teto }));
+const teto = vi.hoisted(() => ({ allowed: true, semVagaAoReservar: null as null | (() => void) }));
+vi.mock("@/lib/automation/throttle", () => ({ espacarEnvio: async () => {}, checkDailyLimit: async (_a: unknown, _o: string, _c: string, opcoes?: { reservar?: boolean }) => {
+  if (opcoes?.reservar && teto.semVagaAoReservar) {
+    teto.semVagaAoReservar();
+    return { allowed: false };
+  }
+  return teto;
+} }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     rpc: async () => ({ data: 0, error: null }),
@@ -64,7 +70,7 @@ vi.mock("@/lib/supabase/admin", () => ({
             return Promise.resolve({ data: [], error: null }).then(r);
           }
           mocks.ultimoCarimbo = valoresDoCarimbo.reminder_sent_at as string;
-          return Promise.resolve({ data: [{ id: compromisso.id }], error: null }).then(r);
+          return Promise.resolve({ data: [{ id: compromisso.id, reminder_sent_at: mocks.ultimoCarimbo }], error: null }).then(r);
         }
         return Promise.resolve({
           data: tabela === "calendar_appointments"
@@ -96,6 +102,7 @@ beforeEach(() => {
   mocks.carimbos.length = 0;
   mocks.erroNoCarimbo = null;
   teto.allowed = true;
+  teto.semVagaAoReservar = null;
   mocks.ultimoCarimbo = null;
   mocks.enviar.mockReset();
   mocks.enviar.mockImplementation(async () => {
@@ -117,6 +124,24 @@ describe("agenda-reminder × carimbo antes do envio (#2223)", () => {
     const { data } = await (await GET(pedido())).json();
     expect(mocks.ordem).toEqual([]);
     expect(data.motivos.teto_diario).toBe(1);
+  });
+
+  it("last slot taken after the stamp: gives back its own stamp", async () => {
+    const anterior = new Date(Date.now() - 2 * 60 * 60_000).toISOString();
+    mocks.ultimoCarimbo = anterior;
+    teto.semVagaAoReservar = () => {};
+    const { data } = await (await GET(pedido())).json();
+    expect(data.motivos.teto_diario).toBe(1);
+    expect(mocks.ultimoCarimbo).toBe(anterior);
+  });
+
+  it("gives nothing back over a stamp written by another round meanwhile", async () => {
+    const deOutraRonda = "2099-01-01T00:00:00.000Z";
+    teto.semVagaAoReservar = () => {
+      mocks.ultimoCarimbo = deOutraRonda;
+    };
+    await GET(pedido());
+    expect(mocks.ultimoCarimbo).toBe(deOutraRonda);
   });
 
   it.each([null, new Date(Date.now() - 2 * 60 * 60_000).toISOString()])(

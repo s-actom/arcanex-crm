@@ -689,4 +689,29 @@ $$;
 -- An install that applies files one by one runs 9790 after 9850, which gave the session back the reading of these.
 revoke all on public.idempotency_keys, public.outbound_copies from public, anon, authenticated;
 
+-- 9796 runs after the rewrite that asks for the role once per statement and wrote this policy the old way.
+drop policy if exists papel_minimo_insert on public.messages;
+create policy papel_minimo_insert on public.messages
+  as restrictive for insert to authenticated
+  with check (
+    (organization_id in (select public.fn_orgs_com_papel('agent'))
+      or (select public.fn_is_platform_admin_full()))
+    and direction = 'outbound'
+    and sent_via in ('user', 'crm')
+    and sent_by_user_id = (select auth.uid())
+    and sent_on_behalf_of_user_id is null
+    and media_url is null
+    and media_storage_path is null
+    and exists (
+      select 1 from public.conversations c
+       where c.id = messages.conversation_id
+         and c.organization_id = messages.organization_id
+         and c.contact_id = messages.contact_id
+         and c.channel_session_id = messages.channel_session_id
+    )
+  );
+
+-- The rule of the hidden contact is written out per table: the two new kinds only count once it is applied again.
+select public.fn_aplicar_contacto_escondido();
+
 notify pgrst, 'reload schema';

@@ -42,6 +42,8 @@ export const dynamic = "force-dynamic";
 
 export const STUCK_AFTER_MS = 5 * 60 * 1000;
 const RECOVERY_LIMIT = 500;
+/** Companies read side by side in one page. */
+const ORGS_AO_MESMO_TEMPO = 5;
 
 interface PropostaTravada extends PropostaParaFechar {
   organization_id: string;
@@ -258,15 +260,29 @@ export async function recuperarPropostasTravadas(
 
     // The message of each proposal: the recorded `message_id`, or, when the process died
     // before recording it, the one that carries the proposal id. Each page bounds the IN query.
-    const porId = await buscaEmLotes<MensagemDaProposta>(
-      [...new Set(pagina.map((p) => p.message_id).filter((id): id is string => Boolean(id)))],
-      (lote) => admin.from("messages").select(CAMPOS_DA_MENSAGEM).in("id", lote),
-    );
-    const porProposta = await buscaEmLotes<MensagemDaProposta>(
-      pagina.filter((p) => !p.message_id).map((p) => p.id),
-      (lote) => admin.from("messages").select(CAMPOS_DA_MENSAGEM).in("metadata->>proposal_id", lote),
-    );
-    const erroDasMensagens = porId.error ?? porProposta.error;
+    // One read per organization: the service key skips RLS, so the filter is the only boundary.
+    const mensagensDe = new Map<string, { porId: MensagemDaProposta[]; porProposta: MensagemDaProposta[] }>();
+    let erroDasMensagens = null as { message: string } | null;
+    const orgsDaPagina = [...new Set(pagina.map((p) => p.organization_id))];
+    const lerDaOrg = async (orgId: string) => {
+      if (!permissaoPorOrg.has(orgId)) permissaoPorOrg.set(orgId, await permitida(orgId));
+      if (!permissaoPorOrg.get(orgId)) return;
+      const daOrg = pagina.filter((p) => p.organization_id === orgId);
+      const porId = await buscaEmLotes<MensagemDaProposta>(
+        [...new Set(daOrg.map((p) => p.message_id).filter((id): id is string => Boolean(id)))],
+        (lote) => admin.from("messages").select(CAMPOS_DA_MENSAGEM).eq("organization_id", orgId).in("id", lote),
+      );
+      const porProposta = await buscaEmLotes<MensagemDaProposta>(
+        daOrg.filter((p) => !p.message_id).map((p) => p.id),
+        (lote) =>
+          admin.from("messages").select(CAMPOS_DA_MENSAGEM).eq("organization_id", orgId).in("metadata->>proposal_id", lote),
+      );
+      erroDasMensagens ??= porId.error ?? porProposta.error;
+      mensagensDe.set(orgId, { porId: porId.data, porProposta: porProposta.data });
+    };
+    for (let i = 0; i < orgsDaPagina.length && !erroDasMensagens; i += ORGS_AO_MESMO_TEMPO) {
+      await Promise.all(orgsDaPagina.slice(i, i + ORGS_AO_MESMO_TEMPO).map(lerDaOrg));
+    }
     if (erroDasMensagens) {
       falhaDeLeitura(`query_messages_failed: ${erroDasMensagens.message}`);
       break;
@@ -275,11 +291,11 @@ export async function recuperarPropostasTravadas(
     for (const p of pagina) {
       scanned += 1;
       const orgId = p.organization_id;
-      if (!permissaoPorOrg.has(orgId)) permissaoPorOrg.set(orgId, await permitida(orgId));
       if (!permissaoPorOrg.get(orgId)) continue;
-      const daProposta = porProposta.data.filter((m) => m.metadata?.proposal_id === p.id && m.organization_id === orgId);
+      const { porId, porProposta } = mensagensDe.get(orgId)!;
+      const daProposta = porProposta.filter((m) => m.metadata?.proposal_id === p.id && m.organization_id === orgId);
       const mensagem = p.message_id
-        ? porId.data.find((m) => m.id === p.message_id)
+        ? porId.find((m) => m.id === p.message_id)
         : // An earlier attempt that failed counts only when there is no other.
           (daProposta.find((m) => m.status !== "failed") ?? daProposta.find((m) => m.error_code === "send_timeout"));
       const destino = await decidir(p, mensagem);
@@ -309,6 +325,7 @@ export async function recuperarPropostasTravadas(
           status: "rascunho",
           ultima_falha_envio: `Envio não confirmado em ${STUCK_AFTER_MS / 60000} min — devolvida a rascunho por proposta-travada.`,
         })
+        .eq("organization_id", orgId)
         .in("id", props.slice(i, i + IDS_POR_LOTE).map((p) => p.id))
         .eq("status", "enviando")
         .select("id");

@@ -18,6 +18,10 @@
  * segredo combinado no header `x-loja-integrada-token` é o que autentica o
  * aviso, e sem ele a rota recusa — falha fechada.
  *
+ * A repeated delivery (same body) is meant to hit a partial unique index on
+ * `(organization_id, external_id)`, as Yampi and Nuvemshop have: `23505` then
+ * emits only if the stored notice still has no event (`lib/webhooks/emit-once.ts`).
+ *
  * Aviso gravado é 200, mesmo que o evento não saia na hora: a tarefa periódica
  * `webhook-replay` volta a emiti-lo, e esgotadas as tentativas abre aviso na
  * Central. Só o aviso que não chegou a ser gravado responde 500.
@@ -40,7 +44,7 @@ import {
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { claimedNotice, emitClaimedNotice } from "@/lib/webhooks/emit-once";
+import { claimedNotice, emitClaimedNotice, emitResentNotice } from "@/lib/webhooks/emit-once";
 import {
   MAX_STORE_BODY_BYTES,
   mayAuditRefusal,
@@ -212,7 +216,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
 
   const idDoRecurso =
     texto(pedido.id) ?? texto(pedido.pedido_id) ?? texto(body.id) ?? "sem-id";
-  const externalId = idDoAviso(evento, loja, idDoRecurso);
+  const externalId = idDoAviso(evento, loja, idDoRecurso, rawBody);
 
   const headersJson: Record<string, string> = {};
   req.headers.forEach((valor, chave) => {
@@ -245,7 +249,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     ...(deferred ? { processed_at: null } : {}),
   }).select("id").single();
 
-  if (erroLog || !aviso) {
+  const duplicate = erroLog?.code === "23505";
+  if (!duplicate && (erroLog || !aviso)) {
     // A linha do aviso é a FONTE do corpo que o worker lê: sem ela o evento
     // apontaria para o nada. 500 para a Loja Integrada reenviar; o texto do
     // banco fica no log, não na resposta a terceiro.
@@ -258,25 +263,38 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
 
   if (deferred) return ok({ accepted: true });
 
-  const emit = () =>
+  const emit = (noticeId: string) =>
     admin.rpc("emit_event", {
-    p_event_type: evento,
-    p_entity_kind: "loja_integrada_webhook",
-    p_entity_id: aviso.id,
-    // Só identificadores: o corpo fica em `webhook_events_log`, que tem
-    // retenção (lib/channels/retencao-do-arquivo.ts); o `event_log` não tem.
-    p_payload: { webhook_event_log_id: aviso.id, pedido_id: idDoRecurso },
-    p_metadata: { external_id: externalId, store_id: loja },
-    p_organization_id: integracao.organization_id,
-  });
+      p_event_type: evento,
+      p_entity_kind: "loja_integrada_webhook",
+      p_entity_id: noticeId,
+      // Só identificadores: o corpo fica em `webhook_events_log`, que tem
+      // retenção (lib/channels/retencao-do-arquivo.ts); o `event_log` não tem.
+      p_payload: { webhook_event_log_id: noticeId, pedido_id: idDoRecurso },
+      p_metadata: { external_id: externalId, store_id: loja },
+      p_organization_id: integracao.organization_id,
+    });
 
-  // The notice is stored: 200 even when the emission fails, and the periodic
+  const outcome = aviso
+    ? await emitClaimedNotice(
+        admin,
+        { organizationId: integracao.organization_id, noticeId: aviso.id, attempts: 1, closedByEvent: true },
+        emit,
+      )
+    : await emitResentNotice(
+        admin,
+        {
+          organizationId: integracao.organization_id,
+          provider: PROVEDOR,
+          externalId,
+          eventType: evento,
+          closedByEvent: true,
+        },
+        emit,
+      );
+  if (outcome === "done") return ok({ accepted: true, idempotent: true });
+  // The notice is stored: 200 even when the event is still missing, and the periodic
   // replay (`lib/webhooks/replay-store-notices.ts`) emits it.
-  const outcome = await emitClaimedNotice(
-    admin,
-    { organizationId: integracao.organization_id, noticeId: aviso.id, attempts: 1, closedByEvent: true },
-    emit,
-  );
   if (outcome !== "emitted") return ok({ accepted: true });
 
   await audit({

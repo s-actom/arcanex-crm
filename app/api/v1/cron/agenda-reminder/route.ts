@@ -952,7 +952,7 @@ async function handle(req: NextRequest): Promise<Response> {
       .eq("starts_at", linha.starts_at);
     const { data: carimbados, error: erroCarimbo } = await (linha.reminder_sent_at
       ? carimbo.eq("reminder_sent_at", linha.reminder_sent_at)
-      : carimbo.is("reminder_sent_at", null)).select("id");
+      : carimbo.is("reminder_sent_at", null)).select("id, reminder_sent_at");
     if (erroCarimbo) {
       logger.error("[agenda-reminder] carimbo falhou", {
         appointmentId: linha.id,
@@ -980,7 +980,9 @@ async function handle(req: NextRequest): Promise<Response> {
             reminder_sent_offsets_minutes: linha.reminder_sent_offsets_minutes ?? [],
           })
           .eq("id", linha.id)
-          .eq("organization_id", org);
+          .eq("organization_id", org)
+          // Only over this round's stamp: a later claim stays.
+          .eq("reminder_sent_at", carimbados[0]!.reminder_sent_at!);
         pular("teto_diario");
         continue;
       }

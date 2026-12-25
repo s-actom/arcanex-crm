@@ -101,6 +101,21 @@ describe.each([["instalação", INSTALADO], ["atualização", "postgres"]])("cat
   });
 });
 
+it("no other secret column is readable by the session: a new one needs a decision here", () => {
+  const readable = sql(`select c.relname || '.' || a.attname from pg_attribute a
+      join pg_class c on c.oid = a.attrelid and c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm')
+     where a.attnum > 0 and not a.attisdropped and a.attname ~ '(secret|_encrypted|token_hash|path_token|private_key)'
+       and has_column_privilege('authenticated', a.attrelid, a.attnum, 'SELECT') order by 1;`).trim().split("\n");
+  expect(readable).toEqual([
+    "contacts.cpf_encrypted", // ciphertext, on the rows the person sees
+    "organizations.mcp_externo_chave_encrypted", // ciphertext; the key never leaves the server
+    "pagamento_recebimentos.aviso_token_hash", // digest
+    "webhook_sources.path_token", // the address itself, shown to managers, who create it
+  ]);
+  expect(sql(`select count(*) from pg_policies where tablename = 'webhook_sources' and cmd = 'SELECT'
+    and permissive = 'PERMISSIVE' and qual not like '%fn_role_at_least(organization_id, ''manager''::text)%';`).trim()).toBe("0");
+});
+
 it("a migration aplica sobre o privilégio de tabela inteira, reaplica e dá o mesmo privilégio do baseline", () => {
   const nomes = TABELAS.map(([t]) => `'public.${t}'::regclass`).join(", ");
   const acl = () =>

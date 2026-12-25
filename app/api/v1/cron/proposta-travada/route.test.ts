@@ -51,25 +51,36 @@ interface LinhaFalsa {
  * `apósSelecionar` roda DEPOIS que a sonda já capturou seu retrato (mas antes
  * do UPDATE) — é o gancho que simula o ack chegando NO MEIO da rodada do cron.
  */
-function bancoFalso(linhas: LinhaFalsa[], apósSelecionar?: () => void, mensagens: Record<string, string> = {}, falharLote?: number) {
+function bancoFalso(linhas: LinhaFalsa[], apósSelecionar?: () => void, mensagens: Record<string, string> = {}, falharLote?: number, donoDaMensagem: Record<string, string> = {}) {
   const avisos: Array<{ organization_id: string; ref_id: string }> = [];
   const tamanhosMensagens: number[] = [];
   const tamanhosAtualizacao: number[] = [];
+  /** `organization_id` asked by each message read and proposal write; `undefined` = none. */
+  const escopoDasLeituras: Array<string | undefined> = [];
+  const escopoDasEscritas: Array<string | undefined> = [];
   const admin = {
     from: (tabela: string) => {
       if (tabela === "messages") {
         return {
-          select: () => ({
-            in: async (_c: string, ids: string[]) => {
-              tamanhosMensagens.push(ids.length);
-              return {
-                data: ids
-                  .filter((id) => id in mensagens)
-                  .map((id) => ({ id, status: mensagens[id], sent_via: "ai", metadata: { queued_reason: "channel_not_configured" } })),
-                error: null,
-              };
-            },
-          }),
+          select: () => {
+            let org: string | undefined;
+            const consulta = {
+              eq: (coluna: string, valor: string) => { if (coluna === "organization_id") org = valor; return consulta; },
+              in: (_c: string, ids: string[]) => ({
+                then: (resolve: (v: unknown) => void) => {
+                  tamanhosMensagens.push(ids.length);
+                  escopoDasLeituras.push(org);
+                  resolve({
+                    data: ids
+                      .filter((id) => id in mensagens && (!org || (donoDaMensagem[id] ?? org) === org))
+                      .map((id) => ({ id, status: mensagens[id], sent_via: "ai", metadata: { queued_reason: "channel_not_configured" } })),
+                    error: null,
+                  });
+                },
+              }),
+            };
+            return consulta;
+          },
         };
       }
       if (tabela === "crm_proposals") {
@@ -93,20 +104,27 @@ function bancoFalso(linhas: LinhaFalsa[], apósSelecionar?: () => void, mensagen
             };
             return consulta;
           },
-          update: (_dados: unknown) => ({
-            in: (_c: string, ids: string[]) => ({
-              eq: (campo: string, valor: string) => ({
-                select: async () => {
-                  if (campo !== "status" || valor !== "enviando") throw new Error("UPDATE sem a trava .eq('status','enviando')");
-                  tamanhosAtualizacao.push(ids.length);
-                  if (tamanhosAtualizacao.length === falharLote) return { data: null, error: { message: "write failed" } };
-                  const alvo = linhas.filter((l) => ids.includes(l.id) && l.status === "enviando");
-                  for (const l of alvo) l.status = "rascunho";
-                  return { data: alvo.map((l) => ({ id: l.id })), error: null };
-                },
-              }),
-            }),
-          }),
+          update: (_dados: unknown) => {
+            let ids: string[] = [];
+            const filtros: Record<string, string> = {};
+            const consulta = {
+              in: (_c: string, lista: string[]) => { ids = lista; return consulta; },
+              eq: (campo: string, valor: string) => { filtros[campo] = valor; return consulta; },
+              select: async () => {
+                if (filtros.status !== "enviando") throw new Error("UPDATE sem a trava .eq('status','enviando')");
+                escopoDasEscritas.push(filtros.organization_id);
+                tamanhosAtualizacao.push(ids.length);
+                if (tamanhosAtualizacao.length === falharLote) return { data: null, error: { message: "write failed" } };
+                const alvo = linhas.filter(
+                  (l) => ids.includes(l.id) && l.status === "enviando" &&
+                    (!filtros.organization_id || l.organization_id === filtros.organization_id),
+                );
+                for (const l of alvo) l.status = "rascunho";
+                return { data: alvo.map((l) => ({ id: l.id })), error: null };
+              },
+            };
+            return consulta;
+          },
         };
       }
       if (tabela === "agent_inbox_items") {
@@ -115,7 +133,7 @@ function bancoFalso(linhas: LinhaFalsa[], apósSelecionar?: () => void, mensagen
       throw new Error(`tabela inesperada: ${tabela}`);
     },
   };
-  return { admin: admin as never, avisos, linhas, tamanhosMensagens, tamanhosAtualizacao };
+  return { admin: admin as never, avisos, linhas, tamanhosMensagens, tamanhosAtualizacao, escopoDasLeituras, escopoDasEscritas };
 }
 
 describe("recuperarPropostasTravadas", () => {
@@ -123,6 +141,24 @@ describe("recuperarPropostasTravadas", () => {
     const { admin } = bancoFalso([{ id: "prop-1", organization_id: "org-1", status: "enviando" }]);
     const result = await recuperarPropostasTravadas(admin, new Date(), "req-1", async () => true);
     expect(result).toEqual({ scanned: 1, revertidas: 1, organizations: 1 });
+  });
+
+  it("reads messages and returns proposals to draft only inside the proposal's organization", async () => {
+    const linhas: LinhaFalsa[] = [
+      // Points at a message of another organization: it must not be read as this proposal's.
+      { id: "prop-1", organization_id: "org-1", status: "enviando", message_id: "msg-alheia" },
+      { id: "prop-2", organization_id: "org-2", status: "enviando" },
+    ];
+    const { admin, escopoDasLeituras, escopoDasEscritas } = bancoFalso(
+      linhas, undefined, { "msg-alheia": "queued" }, undefined, { "msg-alheia": "org-2" },
+    );
+
+    const result = await recuperarPropostasTravadas(admin, new Date(), "req-1", async () => true);
+
+    expect(escopoDasLeituras.length).toBeGreaterThan(0);
+    expect(escopoDasLeituras).not.toContain(undefined);
+    expect(escopoDasEscritas.sort()).toEqual(["org-1", "org-2"]);
+    expect(result).toEqual({ scanned: 2, revertidas: 2, organizations: 2 });
   });
 
   it("nao mexe em nada quando nao ha proposta presa", async () => {
