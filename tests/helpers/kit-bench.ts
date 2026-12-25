@@ -29,8 +29,8 @@ export const stopKitClient = () => {
 };
 
 /**
- * CUT is a pattern over the arguments of docker: the first call that matches kills the script, with
- * nothing else warned. CUT_WHEN says if the call itself happens: `before` (no), `after` (yes) or
+ * CUT is a pattern over the arguments of docker: the first call that matches (CUT_NTH: that one) kills
+ * the script, with nothing else warned. CUT_WHEN says if the call itself happens: `before` (no), `after` (yes) or
  * `alive` (it is under way, and survives the script).
  */
 const DOCKER = `#!/usr/bin/env bash
@@ -39,7 +39,7 @@ const DOCKER = `#!/usr/bin/env bash
 S="$KIT_STATE/services"
 printf '%s\\n' "$(tr '\\n' ' ' <<<"$*" | cut -c1-400)" >> "$KIT_STATE/calls"
 cut_now=""
-if [ -n "\${CUT:-}" ] && [[ "$*" == $CUT ]] && mkdir "$KIT_STATE/cut" 2>/dev/null; then cut_now="\${CUT_WHEN:-before}"; fi
+if [ -n "\${CUT:-}" ] && [[ "$*" == $CUT ]] && echo >> "$KIT_STATE/cut-calls" && [ "$(wc -l < "$KIT_STATE/cut-calls")" -ge "\${CUT_NTH:-1}" ] && mkdir "$KIT_STATE/cut" 2>/dev/null; then cut_now="\${CUT_WHEN:-before}"; fi
 [ "$cut_now" != before ] || { kill -9 "$KIT_PID"; exit 137; }
 set_state() { printf '%s\\n' "$1" > "$S/$2"; }
 # With its hook on and no function in the database, the login service refuses everybody.
@@ -85,7 +85,8 @@ real() {
         --rm|-d) shift ;;
         -v) mounts+=("$2"); shift 2 ;;
         --name) [ "$2" != arcanex-manutencao ] || : > "$KIT_STATE/notice"; shift 2 ;;
-        -e|--network|--network-alias|--label|--entrypoint|--mount|--log-driver) shift 2 ;;
+        --mount) m="$(sed 's/.*source=//; s/,target=.*//' <<<"$2" | tr -d '\\042')"; mounts+=("$m:/data"); shift 2 ;;
+        -e|--network|--network-alias|--label|--entrypoint|--log-driver) shift 2 ;;
         *) break ;;
       esac; done
       # A script over a volume (/data) and a folder of files (/in) runs here, in their place.
@@ -97,6 +98,11 @@ real() {
         case "$data" in /*) ;; *) data="$KIT_STATE/volumes/$data" ;; esac
         mkdir -p "$data"; script="\${script//\\/data/$data}"; script="\${script//\\/in\\//$in/}"
         sh -c "$script" "\${@:5}"; return
+      fi
+      # The copy of a volume or folder (/data) is a real archive: the kit reads it back before keeping it.
+      if [ "\${2:-}" = tar ] && [ "\${#mounts[@]}" -gt 0 ]; then
+        m="\${mounts[0]%:ro}"; m="\${m%:/data}"; case "$m" in /*) ;; *) m="$KIT_STATE/volumes/$m"; mkdir -p "$m" ;; esac
+        COPYFILE_DISABLE=1 tar czf - -C "$m" .; return
       fi
       case "\${2:-}" in psql|pg_dump) ;; *) return 0 ;; esac
       tool="$2"; shift 3
@@ -395,9 +401,9 @@ export class Installation {
   /** What an operator types, with the script as the process that a cut kills. */
   run(command: string, env: Record<string, string> = {}, input = ""): Promise<Run> {
     rmSync(join(this.state, "cut"), { recursive: true, force: true });
-    for (const f of ["calls", "database-up"]) rmSync(join(this.state, f), { force: true });
+    for (const f of ["calls", "cut-calls", "database-up"]) rmSync(join(this.state, f), { force: true });
     return new Promise((resolve) => {
-      const child = spawn("bash", ["-c", `export KIT_PID=$$; declare -p KIT_PID CUT CUT_WHEN LOGIN_STAYS DB_NAME TEST_DB_CONTAINER > "$KIT_STATE/asked" 2>/dev/null; exec bash ${command}`], {
+      const child = spawn("bash", ["-c", `export KIT_PID=$$; declare -p KIT_PID CUT CUT_NTH CUT_WHEN LOGIN_STAYS DB_NAME TEST_DB_CONTAINER > "$KIT_STATE/asked" 2>/dev/null; exec bash ${command}`], {
         cwd: this.repo,
         stdio: ["pipe", "pipe", "pipe"],
         env: {

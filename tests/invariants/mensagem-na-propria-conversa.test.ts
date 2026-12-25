@@ -145,9 +145,22 @@ describe("criar mensagem: a conversa é a que a pessoa vê", () => {
     expect(rodar(pessoa(autor), nova(autor, campos))).toBe("1");
   });
 
-  it("a convidada responde mesmo quando a ficha do contato é do colega", () => {
+  // With the option on, a colleague's client is hidden everywhere it is pointed at, the shared
+  // conversation included: the invitation does not lift what the company asked to hide.
+  it("com a opção de esconder ligada, a convidada não lê nem responde na conversa do cliente do colega", () => {
     expect(rodar(pessoa(CONVIDADA), `select 'R:' || count(*) from public.contacts where id = '${CONTATO_BETO}';`, COM_OPCAO_DE_ESCONDER)).toBe("0");
-    expect(rodar(pessoa(CONVIDADA), nova(CONVIDADA, NA_DO_BETO), COM_OPCAO_DE_ESCONDER)).toBe("1");
+    expect(rodar(pessoa(CONVIDADA), `select 'R:' || count(*) from public.conversations where id = '${CONV_BETO}';`, COM_OPCAO_DE_ESCONDER)).toBe("0");
+    expect(rodar(pessoa(CONVIDADA), nova(CONVIDADA, NA_DO_BETO), COM_OPCAO_DE_ESCONDER)).toContain("row-level security");
+    expect(rodar(pessoa(BETO), nova(BETO, NA_DO_BETO), COM_OPCAO_DE_ESCONDER)).toBe("1");
+  });
+
+  // A message from the customer opens demands, routes and wakes the agent: only the server writes one.
+  it.each([
+    ["the seller", ANA, {}],
+    ["the manager", GERENTE, NA_DO_BETO],
+  ])("%s cannot forge a message from the customer, nor sign as someone else", (_caso, autor, campos) => {
+    expect(rodar(pessoa(autor), nova(autor, { ...campos, direction: "inbound", status: "received" }))).toContain("row-level security");
+    expect(rodar(pessoa(autor), nova(BETO, campos))).toContain("row-level security");
   });
 
   it("a conversa do colega não recebe mensagem de quem não a vê, e volta a recusar quem saiu dela", () => {
@@ -304,7 +317,9 @@ describe("o histórico é apagado pelo servidor", () => {
   it("quem tem segundo fator exclui com a sessão provada", () => {
     const fator = `insert into auth.mfa_factors (id, user_id, status, factor_type)
       values ('${N}-1113-4000-8000-000000000001', '${ANA}', 'verified', 'totp');`;
-    expect(rodar({ sub: ANA, aal: "aal1" }, excluir(CONTATO_ANA), fator)).toContain("contact_delete_mfa_required");
+    // Without the proof the session belongs to no organization: refused before the factor is asked for.
+    expect(rodar({ sub: ANA, aal: "aal1" }, `select public.fn_apagar_contato_com_historico('${CONTATO_ANA}', '${ORG_A}');
+      reset role; select 'R:' || count(*) from public.contacts where id = '${CONTATO_ANA}';`, fator)).toBe("1");
     expect(rodar({ sub: ANA, aal: "aal2" }, excluir(CONTATO_ANA), fator)).toBe("t|0");
   });
 });

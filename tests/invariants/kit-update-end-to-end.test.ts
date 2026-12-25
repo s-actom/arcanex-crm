@@ -846,9 +846,16 @@ describe("the whole update.sh", () => {
     oldDatabase();
     installed("v0.8.0");
     kit.withBundledSupabase("v0.8.0");
-    const cut = await kit.update("--to v0.9.0", { CUT: "*fn_limite_de_tentativas_do_auth(jsonb)*" });
+    // First asked before the login service is created again: it is still the old one, without the hook.
+    const early = await kit.update("--to v0.9.0", { CUT: "*fn_limite_de_tentativas_do_auth(jsonb)*" });
+    expect(early.signal, early.out).toBe("SIGKILL");
+    expect(kit.brake()).toBe("none");
+    expect(kit.lockedOut()).toBe("");
+    // Asked again once the database is in: the login service of the new version is up, with the hook still off.
+    const cut = await kit.update("--to v0.9.0", { CUT: "*fn_limite_de_tentativas_do_auth(jsonb)*", CUT_NTH: "2" });
     expect(cut.signal, cut.out).toBe("SIGKILL");
     expect(kit.brake()).toBe("false");
+    expect(kit.lockedOut()).toBe("");
     const run = await kit.update(FINISH);
     ok(run);
     clean(run);
