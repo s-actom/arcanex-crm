@@ -62,10 +62,16 @@ beforeAll(() => {
       ${entrega(13, "meta_cloud", '{"from":"5511987654321"}', "processed").replace(GOV_ORG, OUTRA_ORG)};`);
 });
 
-// 9794 went further than our 9804: no session reads it, the administrator's included. The server shows what each screen needs.
+// 9790 went further than our 9804: no session reads it, the administrator's included. The server shows what each screen needs.
 describe("quem lê o corpo em bruto", () => {
   it.each([["viewer", GOV_VIEWER], ["agent", GOV_AGENT_A], ["manager", GOV_MANAGER], ["admin", GOV_ADMIN]])("%s não lê pela sessão", (_p, usuario) => {
     expect(() => countAs(usuario, CONTAR)).toThrow(/permission denied/);
+  });
+
+  // A grant on one column survives the refusal of the whole table.
+  it.each(["raw_body", "payload_parsed", "headers"])("no session role has the column %s; the server has", (coluna) => {
+    expect(sql(`select string_agg(has_column_privilege(p, 'public.webhook_events_log', '${coluna}', 'select')::text, '|' order by o)
+      from unnest(array['anon', 'authenticated', 'service_role']) with ordinality as r(p, o);`).trim()).toBe("false|false|true");
   });
 
   it("o servidor lê", () => {

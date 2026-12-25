@@ -366,6 +366,10 @@ describe("dead turn on a real database", () => {
     expect(countAs(agente, avisos)).toBe(0);
     expect(countAs(gerente, conversas)).toBe(1);
     expect(countAs(agente, conversas)).toBe(0);
+    // CONTROL: the same agent, once the conversation is theirs, reads the same notice.
+    await pool.query(`update conversations set assigned_to_user_id = $2, assignee_kind = 'user' where id = $1`, [conversa(1), agente]);
+    expect(countAs(agente, conversas)).toBe(1);
+    expect(countAs(agente, avisos)).toBe(1);
   });
 
   it("an outage gives one critical notice with the count; every conversation is queued", async () => {

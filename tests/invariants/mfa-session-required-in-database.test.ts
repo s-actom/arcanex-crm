@@ -294,7 +294,10 @@ describe("9801 — the rest of the contract", () => {
 
   // Since 9795 a message follows its conversation, with no platform shortcut that would open a personal one.
   it("the platform question of the message list is the conversation's, asked once per statement", () => {
-    expect(sql(`select qual from pg_policies where policyname = 'messages_select';`)).not.toMatch(/fn_is_platform_admin/);
+    const mensagens = sql(`select qual from pg_policies
+      where schemaname = 'public' and tablename = 'messages' and policyname = 'messages_select' and cmd = 'SELECT';`);
+    expect(mensagens).toMatch(/FROM conversations c\s+WHERE \(c\.id = messages\.conversation_id\)/);
+    expect(mensagens).not.toMatch(/fn_is_platform_admin/);
     expect(sql(`select qual from pg_policies where policyname = 'conversations_select';`)).toMatch(
       /SELECT fn_is_platform_admin\(\)/,
     );
