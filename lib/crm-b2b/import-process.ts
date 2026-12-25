@@ -144,8 +144,11 @@ export async function processCompaniesPeopleImport(
       continue;
     }
 
+    // What this row wrote so far: undoing the batch finds it by these ids, even when the row ends in error.
+    const written: RowRecords = {};
     try {
       const outcome = await processOneRow(supabase, {
+        written,
         organizationId,
         batchId,
         userId,
@@ -180,11 +183,25 @@ export async function processCompaniesPeopleImport(
       else failed += 1;
     } catch (e) {
       const msg = e instanceof Error ? e.message : "erro desconhecido";
-      await supabase
+      const { error: unrecorded } = await supabase
         .from("import_rows")
-        .update({ status: "failed", error: msg })
+        .update({
+          status: "failed",
+          error: msg,
+          company_id: written.companyId ?? null,
+          person_id: written.personId ?? null,
+          contact_id: written.contactId ?? null,
+        })
         .eq("id", rowId)
         .eq("organization_id", organizationId);
+      if (unrecorded)
+        logger.error("importacao_b2b.row_unrecorded", {
+          organization_id: organizationId,
+          batch_id: batchId,
+          row_number: rowNumber,
+          ...written,
+          code: unrecorded.code,
+        });
       failed += 1;
     }
   }
@@ -203,7 +220,7 @@ export async function processCompaniesPeopleImport(
   }
 
   const processed = successful + failed + conflict;
-  await supabase
+  const { error: notCompleted } = await supabase
     .from("import_batches")
     .update({
       status: "completed",
@@ -215,6 +232,8 @@ export async function processCompaniesPeopleImport(
     })
     .eq("id", batchId)
     .eq("organization_id", organizationId);
+  // A batch that never reads as completed cannot be undone: do not answer that it went well.
+  if (notCompleted) throw new Error(`batch_not_completed: ${notCompleted.message}`);
 
   return {
     successful_rows: successful,
@@ -224,9 +243,12 @@ export async function processCompaniesPeopleImport(
   };
 }
 
+type RowRecords = { companyId?: string; personId?: string; contactId?: string };
+
 async function processOneRow(
   supabase: SB,
   ctx: {
+    written: RowRecords;
     organizationId: string;
     batchId: string;
     userId: string | null;
@@ -335,6 +357,8 @@ async function processOneRow(
     }
   }
 
+  ctx.written.companyId = companyId;
+
   // --- Person ---
   let personId: string | undefined;
   let personKeyCreatedHere: string | undefined;
@@ -367,6 +391,7 @@ async function processOneRow(
       personKeyCreatedHere = pKey;
     }
     personId = pessoa.id;
+    ctx.written.personId = personId;
 
     // A pessoa já gravada pode ser reutilizada mesmo se o vínculo falhar.
     if (companyId && !pessoa.vinculada) {
@@ -451,13 +476,27 @@ async function processOneRow(
         };
       }
       contactId = existing.id;
+      ctx.written.contactId = contactId;
       if (!existing.person_id && personId) {
-        const { error: porLigar } = await supabase
+        const { data: linked, error: porLigar } = await supabase
           .from("contacts")
           .update({ person_id: personId })
           .eq("id", contactId)
-          .eq("organization_id", organizationId);
+          .eq("organization_id", organizationId)
+          .is("person_id", null)
+          .select("id");
         if (porLigar) throw new Error(porLigar.message);
+        // Another import linked it between the read and this write: its person stays.
+        if (!linked?.length)
+          return {
+            status: "conflict",
+            error: "Telefone já vinculado a outra pessoa.",
+            companyId,
+            personId,
+            contactId,
+            phoneE164,
+            normalizedCnpj,
+          };
       }
     } else {
       if (!phoneE164) {
