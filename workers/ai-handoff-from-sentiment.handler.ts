@@ -11,6 +11,7 @@ import { serviceFromMessage } from "@/lib/atendimento/origem-mensagem";
 
 import type { EventHandler, HandlerResult } from "@/lib/event-log/dispatcher";
 import { CHAVES_DO_CLIMA } from "@/lib/ai/decisao/metadados-do-clima";
+import { handoffNeverStarted } from "@/lib/ai/handoff/never-started";
 import { triggerHandoff } from "@/lib/ai/handoff/orchestrator";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logger } from "@/lib/logger";
@@ -87,7 +88,7 @@ export const aiHandoffFromSentimentHandler: EventHandler = {
       });
       return {
         consumer_key: AI_HANDOFF_FROM_SENTIMENT_KEY,
-        status: "skipped",
+        status: handoffNeverStarted(result) ? "error" : "skipped",
         detail: result.reason,
       };
     }

@@ -994,7 +994,9 @@ async function abrirAvisoDaPassagem(
         order by created_at desc limit 1
      ), adendo as (
        update agent_inbox_items i
-          set body = coalesce(i.body, '') || chr(10) || chr(10) || $3, severity = 'critical'
+          -- A retry whose first write went through unanswered would add the same text again.
+          set body = case when right(i.body, length($3)) = $3 then i.body
+                          else coalesce(i.body, '') || chr(10) || chr(10) || $3 end, severity = 'critical'
          from alvo where i.id = alvo.id
        returning i.id
      ), criado as (

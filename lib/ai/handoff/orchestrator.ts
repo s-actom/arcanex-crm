@@ -245,7 +245,7 @@ export async function triggerHandoff(
 
     if (convErr) {
       logger.warn("[handoff-orchestrator] conversation read failed", { conversation_id: input.conversationId, error: convErr.message });
-      return { triggered: false, reason: "conversation_read_failed", incompleta: true };
+      return { triggered: false, reason: "conversation_read_failed" };
     }
     if (!convNow) {
       return { triggered: false, reason: "conversation_not_found" };

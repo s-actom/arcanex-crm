@@ -377,6 +377,7 @@ const A_PASSAGEM_NAO_CONCLUIU: ReadonlySet<string> = new Set([
   "orchestrator_error",
   "elegibilidade_indeterminada",
   "conversation_not_found",
+  "conversation_read_failed",
 ]);
 
 /**
