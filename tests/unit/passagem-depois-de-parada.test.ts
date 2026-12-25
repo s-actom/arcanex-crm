@@ -185,7 +185,7 @@ describe("triggerHandoff: the AI is already stopped", () => {
 });
 
 describe("performHumanHandoff: a later step fails after the AI is stopped", () => {
-  const run = async (failingGuard: number) => {
+  const run = async (failingGuard: number, returned: "no" | "before" | "while silencing" = "no") => {
     let calls = 0;
     m.guardEffect.mockImplementation(async () => {
       if (++calls >= failingGuard) throw new Error("service_boundary_stale");
@@ -194,6 +194,8 @@ describe("performHumanHandoff: a later step fails after the AI is stopped", () =
     const db = {
       query: vi.fn(async (q: string) => {
         sql.push(q);
+        if (q.includes("as devolvida")) return { rows: [{ devolvida: returned === "before" }] };
+        if (q.includes("aviso_episodio") && returned === "while silencing") return { rows: [] };
         return { rows: q.includes("aviso_episodio") ? [{ aviso_episodio: "episode-1" }] : [] };
       }),
     } as unknown as pg.Pool;
@@ -225,6 +227,19 @@ describe("performHumanHandoff: a later step fails after the AI is stopped", () =
     expect(silence).toBeGreaterThan(-1);
     expect(silence).toBeLessThan(sql.findIndex((q) => q.includes("insert into agent_inbox_items")));
     expect((await run(3)).sql.filter((q) => q.includes("bot_silenced_until = $3"))).toHaveLength(1);
+  });
+
+  // The guard also refuses the turn because a person gave the conversation back: that decision is the newer one.
+  it.each([
+    ["before", 0],
+    ["while silencing", 1],
+  ] as const)("given back to the AI %s: no notice and nobody is called", async (when, silences) => {
+    const { sql, outcome } = await run(2, when);
+
+    expect(sql.filter((q) => q.includes("bot_silenced_until = $3"))).toHaveLength(silences);
+    expect(sql.some((q) => q.includes("insert into agent_inbox_items"))).toBe(false);
+    expect(sql.some((q) => q.includes("fn_pedir_roteamento_da_conversa"))).toBe(false);
+    expect(outcome).toBe("service_boundary_stale");
   });
 
   it("CONTROL: the first guard fails: nothing is written", async () => {

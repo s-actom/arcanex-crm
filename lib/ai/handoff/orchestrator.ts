@@ -234,7 +234,7 @@ export async function triggerHandoff(
     // Idempotency check: se um handoff aconteceu há <5s pra esta conversa COM
     // a mesma reason, é provavelmente uma race entre G2/G3/G4 disparando em
     // paralelo. Skip silenciosamente.
-    const { data: convNow } = await admin
+    const { data: convNow, error: convErr } = await admin
       .from("conversations")
       .select(
         "id, organization_id, contact_id, status, bot_silenced_until, last_handoff_at, last_handoff_reason, last_outbound_at, assigned_to_user_id, metadata",
@@ -243,6 +243,10 @@ export async function triggerHandoff(
       .eq("organization_id", input.organizationId)
       .maybeSingle();
 
+    if (convErr) {
+      logger.warn("[handoff-orchestrator] conversation read failed", { conversation_id: input.conversationId, error: convErr.message });
+      return { triggered: false, reason: "conversation_read_failed", incompleta: true };
+    }
     if (!convNow) {
       return { triggered: false, reason: "conversation_not_found" };
     }

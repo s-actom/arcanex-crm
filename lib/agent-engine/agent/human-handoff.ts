@@ -609,7 +609,7 @@ export async function performHumanHandoff(
     log: Logger;
   },
 ): Promise<void> {
-  const estado: EstadoDaPassagem = { parada: false, avisada: false, episodio: null };
+  const estado: EstadoDaPassagem = { inicio: new Date(), parada: false, avisada: false, episodio: null };
   try {
     await executarPassagem(db, ids, opts, estado);
   } catch (erro) {
@@ -624,23 +624,38 @@ export async function performHumanHandoff(
 type OpcoesDaPassagem = Parameters<typeof performHumanHandoff>[2];
 
 interface EstadoDaPassagem {
+  /** A return to the AI marked after this is somebody's newer decision. */
+  inicio: Date;
   /** `force_human` is written: the AI no longer answers this contact. */
   parada: boolean;
   avisada: boolean;
   episodio: string | null;
 }
 
-/** Notice and distribution for a handoff that stopped halfway. Never throws. */
+/** Somebody gave the conversation back to the AI after `$n`. The mark is the first thing that return writes. */
+const devolvidaDepoisDe = (n: number): string =>
+  `(case when metadata->'ia_retomada'->>'em' ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}'
+         then (metadata->'ia_retomada'->>'em')::timestamptz >= $${n}::timestamptz else false end)`;
+
+/**
+ * Notice and distribution for a handoff that stopped halfway. Never throws.
+ * A conversation given back to the AI meanwhile is left alone: that return may be what stopped the handoff.
+ */
 async function concluirPassagemInterrompida(
   db: pg.Pool,
   ids: HandoffIds,
   opts: OpcoesDaPassagem,
   estado: EstadoDaPassagem,
 ): Promise<void> {
-  const tentar = async (passo: string, acao: () => Promise<unknown>): Promise<void> => {
+  const tentar = async (passo: string, acao: () => Promise<unknown>, repete = true): Promise<void> => {
     try {
       await acao();
     } catch (err) {
+      if (repete) {
+        // What stopped the handoff may be the same short database failure: one more try, a second later.
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        return tentar(passo, acao, false);
+      }
       opts.log.warn('handoff interrompido: passo de recurso não concluído', {
         passo,
         conversation_id: ids.conversationId,
@@ -648,11 +663,22 @@ async function concluirPassagemInterrompida(
       });
     }
   };
-  // No service-boundary guard: both are about the conversation that is already stopped.
+  // No service-boundary guard: all of it is about the conversation that is already stopped.
+  let devolvida = false;
+  await tentar('devolucao', async () => {
+    const { rows } = await db.query<{ devolvida: boolean }>(
+      `select ${devolvidaDepoisDe(3)} as devolvida from conversations where organization_id = $1 and id = $2`,
+      [ids.tenantId, ids.conversationId, estado.inicio],
+    );
+    devolvida = rows[0]?.devolvida === true;
+  });
+  if (devolvida) return;
   if (estado.episodio === null) {
     await tentar('silencio', async () => {
-      estado.episodio = await silenciarConversa(db, ids, opts);
+      estado.episodio = await silenciarConversa(db, ids, opts, estado.inicio);
+      devolvida = estado.episodio === null;
     });
+    if (devolvida) return;
   }
   if (!estado.avisada) await tentar('aviso', () => abrirAvisoDaPassagem(db, ids, opts, estado.episodio));
   await tentar('distribuicao', () =>
@@ -889,6 +915,8 @@ async function silenciarConversa(
   db: pg.Pool,
   ids: HandoffIds,
   opts: OpcoesDaPassagem,
+  /** Only when nobody gave the conversation back to the AI since then; the row is checked as it is written. */
+  semDevolucaoDesde: Date | null = null,
 ): Promise<string | null> {
   // (b) Conversa: silencia o bot para sempre e devolve à fila humana. O status SÓ
   // transiciona 'ai_handling'→'pending' — conversa já claimed/closed/pending fica como
@@ -931,8 +959,9 @@ async function silenciarConversa(
             -- o roteador decide de novo em vez de reassumir por inércia.
             active_agent_transfer_at = null
       where organization_id = $1 and id = $2
+        and ($8::timestamptz is null or not ${devolvidaDepoisDe(8)})
       returning metadata->>$7::text as aviso_episodio`,
-    [ids.tenantId, ids.conversationId, SILENCE_INFINITY, opts.reason, CHAVE_DO_HANDOFF_TECNICO, marcaDaDerivacao, MARCA_EPISODIO_HANDOFF],
+    [ids.tenantId, ids.conversationId, SILENCE_INFINITY, opts.reason, CHAVE_DO_HANDOFF_TECNICO, marcaDaDerivacao, MARCA_EPISODIO_HANDOFF, semDevolucaoDesde],
   );
   // O UPDATE trava a linha: chamadas concorrentes no mesmo silêncio reutilizam
   // o UUID. Depois de devolver ao automático (silêncio limpo), nasce outro episódio.
