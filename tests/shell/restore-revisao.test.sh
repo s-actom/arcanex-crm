@@ -45,7 +45,7 @@ case " $* " in
   *"pg_tables"*) [ -z "${PG_ERROR:-}" ] || { echo "psql: error: $PG_ERROR" >&2; exit 2; }; echo 0 ;;
   *sonda_restrita*) cat >/dev/null; exit "${PROBE_RC:-0}" ;;
   *" -qtA -f - ") cat >/dev/null ;;
-  *" -f /fecho.sql "*|*"/*nao-declarado*/"*|*"create extension"*|*"/*id-do-banco*/"*) ;;
+  *" -f /fecho.sql "*|*"/*nao-declarado*/"*|*"/*destino-da-carga*/"*|*"create extension"*|*"/*id-do-banco*/"*) ;;
   *) cat > "$LOADED"
      ! grep -q '^\\!' "$LOADED" || echo 'error: backslash commands are restricted; only \unrestrict is allowed' ;;
 esac

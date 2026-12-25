@@ -368,6 +368,17 @@ juntar_as_contas() {
 contas=""
 dizer_quem_voltou() { [ -z "$(as_que volta)" ] || c_ylw "$(t "⚠ Contas apagadas depois da cópia que voltaram com ela: {1}." "$(as_que volta)")"; }
 as_que() { printf '%s\n' "$contas" | sed -n "s/^$1|//p" | paste -sd ',' - | sed 's/,/, /g'; }
+# What this database takes, outside `public`: psql reads the rows of a COPY refused at its first line as commands,
+# and restricted mode then refuses the whole file. Realtime alone makes a table a day that no other project has.
+# shellcheck disable=SC2016
+DESTINO="$(pg_container postgres:17-alpine psql "$(url_do_restore)" -tAc "/*destino-da-carga*/
+  with n as (select oid, nspname from pg_namespace where nspname <> 'public' and nspname !~ '^(pg_|information_schema\$)')
+  select nspname || '|' || has_schema_privilege(oid, 'create') from n
+  union all
+  select n.nspname || '.' || c.relname || '|' || case when has_schema_privilege(n.oid, 'usage') and has_table_privilege(c.oid, 'insert') and not row_security_active(c.oid)
+      then (select coalesce(string_agg(a.attname, ','), '') from pg_attribute a where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped) else '' end
+    from pg_class c join n on n.oid = c.relnamespace where c.relkind in ('r', 'p')" </dev/null)" \
+  || die "$(t "O banco não respondeu. Não mexi nele.")"
 contas_vivas="$(pg_container postgres:17-alpine psql "$(url_do_restore)" \
   -tAc "/*contas-vivas*/ select exists (select 1 from auth.users)" </dev/null)" \
   || [ $? -eq 1 ] || die "$(t "Não consegui juntar as contas da cópia às que já existem neste projeto (veja acima): nada foi carregado.")"   # 1: no such table here
@@ -412,12 +423,35 @@ porta="$(porta_aberta)" \
 # A counter outside `public` never goes back: in a project that went on the numbers after the
 # copy are taken, and every sign in would fail until the counter passed them.
 corpo_do_dump() {
-  gunzip -c "$DUMP" | awk -v chave="$chave" -v ate="$linha_da_porta" -v vivas="$contas_vivas" '
-    BEGIN { print "\\restrict " chave }
+  gunzip -c "$DUMP" | DESTINO="$DESTINO" awk -v chave="$chave" -v ate="$linha_da_porta" -v vivas="$contas_vivas" -v saltadas="$MEUS_TMP.saltadas" '
+    # A schema that is not here, or where this account creates tables, gets them from the file itself.
+    function recusado(cab,   nome, esquema, i, k, cols) {
+      sub(/^COPY /, "", cab); nome = cab; sub(/ .*/, "", nome); gsub(/"/, "", nome)
+      esquema = nome; sub(/[.].*/, "", esquema)
+      if (!(esquema in tem)) return ""
+      if (!(nome in tem)) return tem[esquema] == "false" ? nome : ""
+      sub(/^[^(]*[(]/, "", cab); sub(/[)] FROM stdin;$/, "", cab); gsub(/[" ]/, "", cab)
+      k = split(cab, cols, ",")
+      for (i = 1; i <= k; i++) if (!index("," tem[nome] ",", "," cols[i] ",")) return nome
+      return ""
+    }
+    BEGIN {
+      k = split(ENVIRON["DESTINO"], l, "\n")
+      for (i = 1; i <= k; i++) { p1 = index(l[i], "|"); if (p1) tem[substr(l[i], 1, p1 - 1)] = substr(l[i], p1 + 1) }
+      print "\\restrict " chave
+    }
     ate && NR >= ate { next }
     !dentro && /^\\(un)?restrict / { next }
-    !dentro && /^COPY .* FROM stdin;$/ { dentro = 1; fora = (vivas != "" && $0 ~ ("^COPY auth[.](" vivas ") ")) }
-    dentro && /^\\\.$/ { dentro = 0; if (fora) { fora = 0; next } }
+    !dentro && /^COPY .* FROM stdin;$/ {
+      dentro = 1; linhas = 0; aqui_nao = recusado($0)
+      fora = (aqui_nao != "" || (vivas != "" && $0 ~ ("^COPY auth[.](" vivas ") "))); cabeca = NR
+    }
+    dentro && NR > cabeca && !/^\\\.$/ { linhas++ }
+    dentro && /^\\\.$/ {
+      # The live rooms and the version of each service belong to the server; `auth` is checked, and named, below.
+      if (aqui_nao != "" && linhas && aqui_nao !~ /^(_?realtime|auth)[.]|migrations$/) print aqui_nao > saltadas
+      dentro = 0; if (fora) { fora = 0; next }
+    }
     !dentro && !fora && /^SELECT pg_catalog\.setval\(.[^,()]+., [0-9]+, (true|false)\);$/ && !/setval\(.public\./ {
       split($0, p, /[(,)] */); nome = substr(p[2], 2, length(p[2]) - 2)
       print "SELECT pg_catalog.setval(" p[2] ", greatest(" p[3] ", last_value), is_called or " p[4] ") FROM " nome ";"; next
@@ -437,6 +471,9 @@ if [ "${estados[0]}" -ne 0 ] || [ "${estados[1]}" -ne 0 ]; then
 fi
 if [ "${estados[2]}" -ne 0 ]; then
   c_ylw "⚠ não consegui escrever o log da carga em ${TMPDIR:-/tmp} (disco cheio?). A carga correu; quem decide é a conferência."
+fi
+if [ -s "$MEUS_TMP.saltadas" ]; then
+  c_ylw "$(t "⚠ Este projeto não tem, ou não deixa escrever, estas tabelas internas do Supabase, e as linhas delas ficaram só na cópia: {1}." "$(paste -sd ' ' "$MEUS_TMP.saltadas")")"
 fi
 if grep -q 'backslash commands are restricted' "$psql_log" 2>/dev/null; then
   die "O arquivo $DUMP traz comandos do psql, que um backup não tem: recusei-os (nenhum correu). NADA foi considerado restaurado. Não use este arquivo."

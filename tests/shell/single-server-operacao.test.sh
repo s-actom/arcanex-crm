@@ -78,7 +78,7 @@ case " $* " in
       *"/*conf-tabelas*/"*) printf 'public.contacts\n' ;;
       *"/*conf-linhas*/"*)  printf 'public.contacts|1\n' ;;
       *" pg_dump "*|*" -f /acl.sql "*) printf '%s\n' '-- arcanex-porta: abaixo' 'GRANT USAGE ON SCHEMA public TO authenticated;' ;;
-      *sonda_restrita*|*abrir_porta*|*"/*nao-declarado*/"*) ;;
+      *sonda_restrita*|*abrir_porta*|*"/*nao-declarado*/"*|*"/*destino-da-carga*/"*) ;;
       *"/*conf-porta*/"*) printf 'f\n' ;;
       *" tar czf - "*)
         # o snapshot sai pela saída padrão; quem grava o arquivo é o host

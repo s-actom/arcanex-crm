@@ -89,7 +89,7 @@ mkdir -p "$WORK/bin"
   cat <<'STUB'
 printf '%s\n' "$*" >> "$DUBLE_LOG"
 case " $* " in *" psql "*) ;; *) exit 0 ;; esac
-case " $* " in *sonda_restrita*|*abrir_porta*|*"/*nao-declarado*/"*) exit 0 ;; esac
+case " $* " in *sonda_restrita*|*abrir_porta*|*"/*nao-declarado*/"*|*"/*destino-da-carga*/"*) exit 0 ;; esac
 
 case " $* " in
   *"/*conf-porta*/"*) printf 'f\n'; exit 0 ;;

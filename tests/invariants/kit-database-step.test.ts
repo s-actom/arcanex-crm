@@ -128,7 +128,9 @@ describe("the database step", () => {
     const messages = spawnSync("docker", ["logs", "--since", since, container], { encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 }).stderr
       .split("\n").filter((l) => l.includes("LOG:  statement: ")).length;
     expect(messages).toBeGreaterThan(1000);
-    expect(messages).toBeLessThanOrEqual(8500);
+    // One per statement of the file, and some 40 of the kit's own: 8290 statements when this began, 8520 with v1.177.0.
+    // What it catches is a way of sending that multiplies them, not one more migration.
+    expect(messages).toBeLessThanOrEqual(8700);
   }, 300_000);
 
   it("keeps the log to the owner, and leaves nothing set in a connection that a pooler shares", () => {
