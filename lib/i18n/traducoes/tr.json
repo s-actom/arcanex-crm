@@ -3496,6 +3496,7 @@
   "Erro inesperado.": "Beklenmeyen hata.",
   "Erro inesperado. Tente novamente.": "Beklenmeyen hata. Tekrar deneyin.",
   "Erro interno. Tente de novo em instantes.": "Dahili hata. Birkaç saniye sonra tekrar deneyin.",
+  "Recusado por uma regra de dados. Repetir não muda o resultado.": "Bir veri kuralı tarafından reddedildi. Tekrarlamak sonucu değiştirmez.",
   "Erro:": "Hata:",
   "Error": "Hata",
   "Escanear o QR": "QR kodunu tara",
@@ -5526,6 +5527,7 @@
   "Muitas tentativas seguidas. Aguarde um minuto e tente de novo.": "Art arda çok fazla deneme. Bir dakika bekleyip tekrar deneyin.",
   "Muitas tentativas seguidas. Tente em um minuto.": "Art arda çok fazla deneme. Bir dakika sonra deneyin.",
   "Muitas tentativas. Aguarde": "Çok fazla deneme. Bekleyin:",
+  "Muitas tentativas. Aguarde um pouco e tente novamente; o bloqueio pode durar até a meia-noite (UTC).": "Çok fazla deneme. Biraz bekleyip tekrar deneyin; engel gece yarısına (UTC) kadar sürebilir.",
   "Muitas tentativas. Aguarde alguns minutos antes de tentar novamente.": "Çok fazla deneme. Tekrar denemeden önce birkaç dakika bekleyin.",
   "Muitas tentativas. Aguarde alguns minutos.": "Çok fazla deneme. Birkaç dakika bekleyin.",
   "Muitas tentativas. Tente novamente em": "Çok fazla deneme. Şu süre sonra tekrar deneyin:",
@@ -11954,5 +11956,7 @@
   "Confira o telefone: DDD e número, por exemplo (11) 99999-9999.": "Telefonu kontrol edin: alan kodu ve numara, örneğin (11) 99999-9999.",
   "Cor de fundo": "Arka plan rengi",
   "Ligado direto à empresa": "Doğrudan şirkete bağlı",
-  "Materiais que ele consulta": "Başvurduğu materyaller"
+  "Materiais que ele consulta": "Başvurduğu materyaller",
+  "Informe um percentual de 0 a 100.": "0 ile 100 arasında bir yüzde girin.",
+  "Informe um percentual maior que 0 e até 100.": "0’dan büyük ve en fazla 100 olan bir yüzde girin."
 }

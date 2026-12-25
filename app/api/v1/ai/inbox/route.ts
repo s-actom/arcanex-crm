@@ -7,7 +7,6 @@
  * do tenant — nunca entram aqui.
  */
 import { randomUUID } from "node:crypto";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { type NextRequest } from "next/server";
 import { z } from "zod";
 
@@ -19,7 +18,7 @@ import { lerAvisosEmJanelas } from "@/lib/ai/avisos-em-janelas";
 import {
   PAPEL_MINIMO_DA_CENTRAL,
   resolverDestinosDosAvisos,
-  SEM_AVISOS_DE_ADMINISTRACAO,
+  semAvisosDeAdministracao,
   veAvisosDeAdministracao,
 } from "@/lib/ai/inbox-destino";
 import { resolverNegocioDosAvisos } from "@/lib/ai/inbox-negocio";
@@ -50,15 +49,6 @@ interface AvisoLido {
   negocios: unknown;
   status: string;
   created_at: string;
-}
-
-/** The same session, with the notices for administrators left out of every read. */
-function semAvisosDeAdministracao(cliente: SupabaseClient): SupabaseClient {
-  return {
-    from: (tabela: string) => ({
-      select: (colunas: string) => cliente.from(tabela).select(colunas).or(SEM_AVISOS_DE_ADMINISTRACAO),
-    }),
-  } as unknown as SupabaseClient;
 }
 
 export async function GET(req: NextRequest): Promise<Response> {

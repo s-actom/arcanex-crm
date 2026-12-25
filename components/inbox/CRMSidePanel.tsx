@@ -812,7 +812,11 @@ function ValorDoNegocio({
       </div>
       {/* O eco do quadro: dinheiro nunca é interpretado em silêncio. */}
       <LeituraDoValor texto={texto} moeda={moeda} />
-      {erro && <p className="text-xs text-error-fg">{erro}</p>}
+      {erro && (
+        <p role="alert" className="text-xs text-error-fg">
+          {erro}
+        </p>
+      )}
     </div>
   ) : (
     <div className="space-y-0.5">

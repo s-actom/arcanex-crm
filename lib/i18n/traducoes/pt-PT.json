@@ -2519,6 +2519,7 @@
   "Erro ao subir o áudio.": "Erro ao carregar o áudio.",
   "Erro do banco de dados:": "Erro da base de dados:",
   "Erro interno. Tente de novo em instantes.": "Erro interno. Tente novamente dentro de instantes.",
+  "Recusado por uma regra de dados. Repetir não muda o resultado.": "Recusado por uma regra de dados. Repetir não altera o resultado.",
   "Erro no último preparo": "Erro na última preparação",
   "Escanear o QR": "Ler o QR",
   "Escaneie o QR": "Leia o QR",
@@ -3653,6 +3654,7 @@
   "Muitas solicitações. Tente novamente em instantes.": "Muitos pedidos. Tente novamente dentro de instantes.",
   "Muitas tentativas seguidas. Aguarde um minuto e tente de novo.": "Demasiadas tentativas seguidas. Aguarde um minuto e tente novamente.",
   "Muitas tentativas seguidas. Tente em um minuto.": "Muitas tentativas seguidas. Tente daqui a um minuto.",
+  "Muitas tentativas. Aguarde um pouco e tente novamente; o bloqueio pode durar até a meia-noite (UTC).": "Demasiadas tentativas. Aguarde um pouco e tente novamente; o bloqueio pode durar até à meia-noite (UTC).",
   "Muitas trocas de foto seguidas. Tente em alguns minutos.": "Muitas trocas de foto seguidas. Tente daqui a alguns minutos.",
   "Muitas trocas de logo seguidas. Tente em alguns minutos.": "Muitas trocas de logo seguidas. Tente daqui a alguns minutos.",
   "Muitas trocas seguidas. Tente de novo em alguns minutos.": "Demasiadas trocas seguidas. Tente novamente dentro de alguns minutos.",
@@ -7968,5 +7970,7 @@
   "Com DDD. De outro país? Comece com + e o código do país.": "Com indicativo regional. De outro país? Comece com + e o indicativo do país.",
   "Confira o telefone: DDD e número, por exemplo (11) 99999-9999.": "Verifique o telefone: indicativo e número, por exemplo (11) 99999-9999.",
   "O rascunho mudou depois que você abriu esta caixa, e nada foi publicado. O que aparece abaixo já é o conteúdo novo: confira e publique de novo.": "O rascunho mudou depois de abrir esta caixa, e nada foi publicado. O que aparece abaixo já é o conteúdo novo: verifique e publique de novo.",
-  "Nenhum aviso para você entre os mais recentes": "Nenhum aviso para si entre os mais recentes"
+  "Nenhum aviso para você entre os mais recentes": "Nenhum aviso para si entre os mais recentes",
+  "Informe um percentual de 0 a 100.": "Indique uma percentagem de 0 a 100.",
+  "Informe um percentual maior que 0 e até 100.": "Indique uma percentagem maior que 0 e até 100."
 }

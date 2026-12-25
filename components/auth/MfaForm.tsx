@@ -50,9 +50,8 @@ export function MfaForm({ next }: MfaFormProps) {
       if (res.error === "mfa_locked") {
         setLocked(true);
         setSecondsLeft(res.retry_in_seconds ?? 60);
-        setError(
-          `${t("Muitas tentativas. Aguarde")} ${res.retry_in_seconds ?? 60}s ${t("e tente novamente.")}`,
-        );
+        // The daily lock can outlast this countdown, which only frees the fields: no time is promised.
+        setError(t("Muitas tentativas. Aguarde um pouco e tente novamente; o bloqueio pode durar até a meia-noite (UTC)."));
         setCode("");
       } else {
         setError(t("Código inválido. Tente novamente."));
@@ -102,9 +101,7 @@ export function MfaForm({ next }: MfaFormProps) {
           role="alert"
           className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-center text-sm text-destructive"
         >
-          {locked && secondsLeft > 0
-            ? `${t("Muitas tentativas. Tente novamente em")} ${secondsLeft}s.`
-            : error}
+          {error}
         </div>
       )}
       {semResposta && <AvisoSemResposta />}

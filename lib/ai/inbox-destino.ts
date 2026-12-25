@@ -550,6 +550,15 @@ export const PAPEL_MINIMO_DA_CENTRAL: Role = "agent";
  */
 export const SEM_AVISOS_DE_ADMINISTRACAO = "ref_kind.is.null,ref_kind.not.in.(lgpd_request,lgpd_apagamento,money_repair)";
 
+/** The same client, with the notices for administrators left out of every read. */
+export function semAvisosDeAdministracao(cliente: SupabaseClient): SupabaseClient {
+  return {
+    from: (tabela: string) => ({
+      select: (colunas: string) => cliente.from(tabela).select(colunas).or(SEM_AVISOS_DE_ADMINISTRACAO),
+    }),
+  } as unknown as SupabaseClient;
+}
+
 export function veAvisosDeAdministracao(papel: Role, adminDaPlataforma: boolean): boolean {
   return adminDaPlataforma || roleAtLeast(papel, "admin");
 }

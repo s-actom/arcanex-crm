@@ -13471,6 +13471,8 @@ export const DICIONARIO: Traducoes = {
   "Informe o valor.": { es: "Indica el valor." },
   "Valor atualizado.": { es: "Valor actualizado." },
   "Valor inválido": { es: "Valor inválido" },
+  "Informe um percentual de 0 a 100.": { es: "Ingresa un porcentaje del 0 al 100." },
+  "Informe um percentual maior que 0 e até 100.": { es: "Ingresa un porcentaje mayor que 0 y hasta 100." },
   "Não deu para ler este valor. Escreva assim: {exemplo}": {
     es: "No se pudo leer este importe. Escríbelo así: {exemplo}",
   },
@@ -13817,6 +13819,9 @@ export const DICIONARIO: Traducoes = {
   },
   "Digite o código de 6 dígitos": { es: "Escribe el código de 6 dígitos" },
   "Muitas tentativas. Aguarde": { es: "Demasiados intentos. Espera" },
+  "Muitas tentativas. Aguarde um pouco e tente novamente; o bloqueio pode durar até a meia-noite (UTC).": {
+    es: "Demasiados intentos. Espera un poco e inténtalo de nuevo; el bloqueo puede durar hasta la medianoche (UTC).",
+  },
   "e tente novamente.": { es: "e intenta de nuevo." },
   "Muitas tentativas. Tente novamente em": { es: "Demasiados intentos. Intenta de nuevo en" },
   "Perdi acesso ao autenticador": { es: "Perdí el acceso al autenticador" },
@@ -14801,6 +14806,9 @@ export const DICIONARIO: Traducoes = {
     es: "Esta acción no se puede deshacer: el contacto ya fue anonimizado.",
   },
   "Erro interno. Tente de novo em instantes.": { es: "Error interno. Intenta de nuevo en unos momentos." },
+  "Recusado por uma regra de dados. Repetir não muda o resultado.": {
+    es: "Rechazado por una regla de datos. Repetirlo no cambia el resultado.",
+  },
 
   // ─── Segment error boundary genérico ───
   "Algo deu errado": { es: "Algo salió mal" },

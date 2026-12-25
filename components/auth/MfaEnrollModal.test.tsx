@@ -16,6 +16,7 @@ vi.mock("@/app/actions/auth/enrollMfa", () => ({ enrollMfa: vi.fn() }));
 vi.mock("@/app/actions/auth/confirmMfaEnroll", () => ({ confirmMfaEnroll: vi.fn() }));
 
 const { enrollMfa } = await import("@/app/actions/auth/enrollMfa");
+const { confirmMfaEnroll } = await import("@/app/actions/auth/confirmMfaEnroll");
 
 describe("MfaEnrollModal — a espera tem teto", () => {
   beforeEach(() => {
@@ -45,5 +46,20 @@ describe("MfaEnrollModal — a espera tem teto", () => {
       "Não recebemos a resposta do servidor. Recarregue a página para tentar de novo.",
     );
     expect(screen.getByRole("button", { name: "Iniciar configuração" })).toBeEnabled();
+  });
+
+  it("a lock while confirming promises no deadline", async () => {
+    vi.mocked(enrollMfa).mockResolvedValue({
+      ok: true, factor_id: "f1", qr_data_url: "data:image/svg+xml,x", uri: "otpauth://x", secret: "TEST",
+    } as never);
+    vi.mocked(confirmMfaEnroll).mockResolvedValue({ ok: false, error: "mfa_locked" } as never);
+    render(<MfaEnrollModal motivo="escolha" />);
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar configuração" }));
+    await screen.findByLabelText("Dígito 1");
+    for (let i = 1; i <= 6; i++) fireEvent.change(screen.getByLabelText(`Dígito ${i}`), { target: { value: "0" } });
+
+    const alert = await screen.findByText(/^Muitas tentativas/);
+    expect(alert).toHaveTextContent("o bloqueio pode durar até a meia-noite (UTC)");
+    expect(alert.textContent).not.toMatch(/\d/);
   });
 });

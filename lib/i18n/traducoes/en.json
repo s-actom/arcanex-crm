@@ -5917,6 +5917,7 @@
   "Não consegue escanear? Digite o código manual": "Can't scan? Enter the code manually",
   "Digite o código de 6 dígitos": "Enter the 6-digit code",
   "Muitas tentativas. Aguarde": "Too many attempts. Wait",
+  "Muitas tentativas. Aguarde um pouco e tente novamente; o bloqueio pode durar até a meia-noite (UTC).": "Too many attempts. Wait a while and try again; the block can last until midnight (UTC).",
   "e tente novamente.": "and try again.",
   "Muitas tentativas. Tente novamente em": "Too many attempts. Try again in",
   "Perdi acesso ao autenticador": "I lost access to my authenticator",
@@ -6536,6 +6537,7 @@
   "Calma — muitas tentativas. Espere alguns segundos.": "Easy — too many attempts. Wait a few seconds.",
   "Esta ação não pode ser desfeita: o contato já foi anonimizado.": "This action can't be undone: the contact has already been anonymized.",
   "Erro interno. Tente de novo em instantes.": "Internal error. Try again in a moment.",
+  "Recusado por uma regra de dados. Repetir não muda o resultado.": "Refused by a data rule. Repeating will not change the result.",
   "Algo deu errado": "Something went wrong",
   "Copiado!": "Copied!",
   "Copiar ID": "Copy ID",
@@ -18275,5 +18277,7 @@
   "Vendido": "Sold",
   "Visitas": "Visits",
   "Com DDD. De outro país? Comece com + e o código do país.": "With area code. From another country? Start with + and the country code.",
-  "Confira o telefone: DDD e número, por exemplo (11) 99999-9999.": "Check the phone number: area code and number, for example (11) 99999-9999."
+  "Confira o telefone: DDD e número, por exemplo (11) 99999-9999.": "Check the phone number: area code and number, for example (11) 99999-9999.",
+  "Informe um percentual de 0 a 100.": "Enter a percentage from 0 to 100.",
+  "Informe um percentual maior que 0 e até 100.": "Enter a percentage greater than 0 and up to 100."
 }

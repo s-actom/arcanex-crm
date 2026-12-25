@@ -4119,6 +4119,7 @@
   "Não consegue escanear? Digite o código manual": "无法扫描？手动输入代码",
   "Digite o código de 6 dígitos": "输入 6 位验证码",
   "Muitas tentativas. Aguarde": "尝试次数过多。请等待",
+  "Muitas tentativas. Aguarde um pouco e tente novamente; o bloqueio pode durar até a meia-noite (UTC).": "尝试次数过多。请稍候再试；限制可能持续到午夜（UTC）。",
   "e tente novamente.": "然后重试。",
   "Muitas tentativas. Tente novamente em": "尝试次数过多。请在以下时间后重试",
   "Perdi acesso ao autenticador": "我无法访问身份验证器",
@@ -4493,6 +4494,7 @@
   "Calma — muitas tentativas. Espere alguns segundos.": "别急——尝试次数过多。请等待几秒。",
   "Esta ação não pode ser desfeita: o contato já foi anonimizado.": "此操作无法撤销：该联系人已被匿名化。",
   "Erro interno. Tente de novo em instantes.": "内部错误。请稍后重试。",
+  "Recusado por uma regra de dados. Repetir não muda o resultado.": "被数据规则拒绝。重试不会改变结果。",
   "Algo deu errado": "出错了",
   "Copiado!": "已复制！",
   "Copiar ID": "复制 ID",
@@ -6450,5 +6452,7 @@
   "Cor de fundo": "背景颜色",
   "Ligado direto à empresa": "直接关联到公司",
   "Materiais que ele consulta": "它查阅的材料",
-  "Os contatos pessoais dessa pessoa ficam sem dono: gerente e administrador poderão desmarcá-los, e as conversas voltam a aparecer para a equipe.": "该成员的个人联系人将没有归属人：经理和管理员可以取消其个人标记，相关对话会重新对团队可见。"
+  "Os contatos pessoais dessa pessoa ficam sem dono: gerente e administrador poderão desmarcá-los, e as conversas voltam a aparecer para a equipe.": "该成员的个人联系人将没有归属人：经理和管理员可以取消其个人标记，相关对话会重新对团队可见。",
+  "Informe um percentual de 0 a 100.": "请输入 0 到 100 之间的百分比。",
+  "Informe um percentual maior que 0 e até 100.": "请输入大于 0 且不超过 100 的百分比。"
 }

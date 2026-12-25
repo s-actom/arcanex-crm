@@ -20,7 +20,7 @@
  * se apresenta inteira seria a pior mentira desta tela.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { SEM_AVISOS_DE_ADMINISTRACAO } from "@/lib/ai/inbox-destino";
+import { semAvisosDeAdministracao } from "@/lib/ai/inbox-destino";
 
 import { redigirMensagemDoProvedor } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { lerAvisosEmJanelas } from "@/lib/ai/avisos-em-janelas";
@@ -205,15 +205,6 @@ function contatoDaLinha(id: string | null, c: ContatoLido | undefined): ContatoD
     telefone: c?.phone_number?.trim() || null,
     identidade: c?.social_identity?.trim() || null,
   };
-}
-
-/** The same client, with the notices for administrators left out of every read. */
-function semAvisosDeAdministracao(cliente: SupabaseClient): SupabaseClient {
-  return {
-    from: (tabela: string) => ({
-      select: (colunas: string) => cliente.from(tabela).select(colunas).or(SEM_AVISOS_DE_ADMINISTRACAO),
-    }),
-  } as unknown as SupabaseClient;
 }
 
 export async function montarOperacaoDoDia(entrada: EntradaDaOperacao): Promise<OperacaoDoDia> {

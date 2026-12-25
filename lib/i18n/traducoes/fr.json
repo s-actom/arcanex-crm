@@ -5237,6 +5237,7 @@
   "Erro inesperado.": "Erreur inattendue.",
   "Erro inesperado. Tente novamente.": "Erreur inattendue. Veuillez réessayer.",
   "Erro interno. Tente de novo em instantes.": "Erreur interne. Réessayez dans un instant.",
+  "Recusado por uma regra de dados. Repetir não muda o resultado.": "Refusé par une règle de données. Réessayer ne changera pas le résultat.",
   "Erro no último preparo": "Erreur lors de la dernière préparation",
   "Erro:": "Erreur :",
   "Error": "Erreur",
@@ -8386,6 +8387,7 @@
   "Muitas tentativas seguidas. Aguarde um minuto e tente de novo.": "Trop de tentatives d'affilée. Patientez une minute et réessayez.",
   "Muitas tentativas seguidas. Tente em um minuto.": "Trop de tentatives d'affilée. Réessayez dans une minute.",
   "Muitas tentativas. Aguarde": "Trop de tentatives. Patientez",
+  "Muitas tentativas. Aguarde um pouco e tente novamente; o bloqueio pode durar até a meia-noite (UTC).": "Trop de tentatives. Patientez un peu avant de réessayer ; le blocage peut durer jusqu'à minuit (UTC).",
   "Muitas tentativas. Aguarde alguns minutos antes de tentar novamente.": "Trop de tentatives. Patientez quelques minutes avant de réessayer.",
   "Muitas tentativas. Aguarde alguns minutos.": "Trop de tentatives. Patientez quelques minutes.",
   "Muitas tentativas. Espere alguns minutos.": "Trop de tentatives. Attendez quelques minutes.",
@@ -18115,5 +18117,7 @@
   "Visitas": "Visites",
   "O provedor escolhido não tem leitura de áudio e não há chave de transcrição utilizável: notas de voz do cliente não serão transcritas. Cadastre uma chave da OpenAI ou do ElevenLabs para o agente ouvir áudios.": "Le fournisseur choisi ne lit pas l'audio et aucune clé de transcription utilisable n'est disponible : les messages vocaux du client ne seront pas transcrits. Ajoutez une clé OpenAI ou ElevenLabs pour que l'agent écoute les messages vocaux.",
   "Reconecte o número usado na sincronização para continuar de onde parou.": "Reconnectez le numéro utilisé pour la synchronisation afin de reprendre là où elle s'est arrêtée.",
-  "preço em centavos inválido (\"{valor}\") — use um número inteiro não negativo": "prix en centimes non valide (« {valor} ») — utilisez un nombre entier non négatif"
+  "preço em centavos inválido (\"{valor}\") — use um número inteiro não negativo": "prix en centimes non valide (« {valor} ») — utilisez un nombre entier non négatif",
+  "Informe um percentual de 0 a 100.": "Saisissez un pourcentage de 0 à 100.",
+  "Informe um percentual maior que 0 e até 100.": "Saisissez un pourcentage supérieur à 0 et jusqu’à 100."
 }

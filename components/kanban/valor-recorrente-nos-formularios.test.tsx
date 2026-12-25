@@ -223,3 +223,47 @@ describe("D2 — apagar a mensalidade leva a duração junto", () => {
     expect(editar.mutateAsync).not.toHaveBeenCalled();
   });
 });
+
+describe("the refusals of the deal forms are announced", () => {
+  const FORMS: Array<[string, () => ReactElement, RegExp]> = [
+    ["NewLeadDialog", () => <NewLeadDialog open onOpenChange={() => {}} pipelineId={FUNIL} stages={[STAGE]} leads={[]} />, /Criar negócio/],
+    ["EditLeadDialog", () => <EditLeadDialog open onOpenChange={() => {}} lead={negocio({ cents: null, meses: null })} pipelineId={FUNIL} />, /Salvar/],
+    ["LeadFieldsForm", () => <LeadFieldsForm lead={negocio({ cents: null, meses: null })} pipelineId={FUNIL} />, /Salvar/],
+  ];
+
+  /** The text of every alert, without the live echo under the money fields. */
+  const refusals = () =>
+    screen
+      .queryAllByRole("alert")
+      .map((node) => node.textContent ?? "")
+      .filter((text) => !text.startsWith("Não deu para ler"));
+
+  it.each(FORMS)("%s: unreadable value", async (name, form, save) => {
+    const user = userEvent.setup();
+    comQuery(form());
+    if (name === "NewLeadDialog") await user.type(screen.getByLabelText("Título"), "Plano clínica");
+    const value = screen.getByLabelText(/^Valor (previsto )?\(R/);
+    await user.clear(value);
+    await user.type(value, "abc");
+    await user.click(screen.getByRole("button", { name: save }));
+    await waitFor(() => expect(refusals()).toContain("Valor inválido"));
+  });
+
+  it.each(FORMS)("%s: duration without a monthly amount", async (name, form, save) => {
+    const user = userEvent.setup();
+    comQuery(form());
+    if (name === "NewLeadDialog") await user.type(screen.getByLabelText("Título"), "Plano clínica");
+    await user.type(screen.getByLabelText("Duração (meses)"), "12");
+    await user.click(screen.getByRole("button", { name: save }));
+    await waitFor(() => expect(refusals()).toContain("Informe a mensalidade para usar a duração"));
+  });
+
+  it.each(FORMS)("%s: unreadable monthly amount", async (name, form, save) => {
+    const user = userEvent.setup();
+    comQuery(form());
+    if (name === "NewLeadDialog") await user.type(screen.getByLabelText("Título"), "Plano clínica");
+    await user.type(screen.getByLabelText(/^Valor recorrente \(mensal\)/), "abc");
+    await user.click(screen.getByRole("button", { name: save }));
+    await waitFor(() => expect(refusals()).toContain("Valor inválido"));
+  });
+});

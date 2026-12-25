@@ -138,7 +138,7 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
               <Input id="valueReais" inputMode="decimal" placeholder="0,00" {...form.register("valueReais")} />
               <EcoDoValor control={form.control} moeda={moedaDoValor} />
               {form.formState.errors.valueReais && (
-                <p className="text-xs text-error-fg">
+                <p role="alert" className="text-xs text-error-fg">
                   {t(form.formState.errors.valueReais.message ?? "")}
                 </p>
               )}
@@ -175,7 +175,7 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
               campo="valorRecorrenteReais"
             />
             {form.formState.errors.valorRecorrenteReais && (
-              <p className="text-xs text-error-fg">
+              <p role="alert" className="text-xs text-error-fg">
                 {form.formState.errors.valorRecorrenteReais.message}
               </p>
             )}
@@ -189,7 +189,7 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
               {...form.register("recorrenciaMeses")}
             />
             {form.formState.errors.recorrenciaMeses && (
-              <p className="text-xs text-error-fg">
+              <p role="alert" className="text-xs text-error-fg">
                 {form.formState.errors.recorrenciaMeses.message}
               </p>
             )}

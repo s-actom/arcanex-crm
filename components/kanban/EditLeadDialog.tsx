@@ -133,7 +133,7 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
                   />
                   <EcoDoValor control={form.control} moeda={moedaDoValor} />
                   {form.formState.errors.valueReais && (
-                    <p className="text-xs text-error-fg">
+                    <p role="alert" className="text-xs text-error-fg">
                       {form.formState.errors.valueReais.message}
                     </p>
                   )}
@@ -170,7 +170,7 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
                 campo="valorRecorrenteReais"
               />
               {form.formState.errors.valorRecorrenteReais && (
-                <p className="text-xs text-error-fg">
+                <p role="alert" className="text-xs text-error-fg">
                   {form.formState.errors.valorRecorrenteReais.message}
                 </p>
               )}
@@ -184,7 +184,7 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
                 {...form.register("recorrenciaMeses")}
               />
               {form.formState.errors.recorrenciaMeses && (
-                <p className="text-xs text-error-fg">
+                <p role="alert" className="text-xs text-error-fg">
                   {form.formState.errors.recorrenciaMeses.message}
                 </p>
               )}
