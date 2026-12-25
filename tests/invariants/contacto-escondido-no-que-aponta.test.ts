@@ -356,6 +356,44 @@ describe("9847 — ligações sem contacto na linha", () => {
         expect(writeCountAs(GOV_AGENT_A, comando)).toBe(0);
       }
     });
+    it("nem escreve nada que aponte para ele: chamada, telefone, nota, demanda ou proposta (9856)", () => {
+      for (const [comando, gestor] of [
+        [`insert into public.voice_calls (organization_id, contact_id, peer_phone, direction, status)
+            values ('${GOV_ORG}', '${CONTATO}', '+5511900009856', 'outbound', 'ended')`, 1],
+        [`insert into public.contact_phones (organization_id, contact_id, phone_number, tipo)
+            values ('${GOV_ORG}', '${CONTATO}', '+5511900009857', 'celular')`, 1],
+        [`insert into public.conversation_notes (organization_id, conversation_id, body, created_by_user_id)
+            values ('${GOV_ORG}', '${CONVERSA}', 'x', auth.uid())`, 1],
+        [`insert into public.demandas (organization_id, contact_id) values ('${GOV_ORG}', '${CONTATO}')`, 1],
+      ] as const) {
+        expect(writeCountAs(GOV_AGENT_A, comando), comando).toBe(0);
+        expect(writeCountAs(GOV_MANAGER, comando), comando).toBe(gestor);
+      }
+      // A proposal checks its contact first, and does not find one that is hidden.
+      const proposta = `insert into public.crm_proposals (organization_id, contact_id, titulo) values ('${GOV_ORG}', '${CONTATO}', 'x')`;
+      expect(() => writeCountAs(GOV_AGENT_A, proposta)).toThrow(/crm_proposal_contact_org_mismatch/);
+      expect(writeCountAs(GOV_MANAGER, proposta)).toBe(1);
+    });
+    it("nem aponta para ele uma tarefa ou um compromisso que já é seu (9856)", () => {
+      const [tarefa, compromisso] = ["00000000-0000-4000-8000-0000000985a1", "00000000-0000-4000-8000-0000000985a2"];
+      sql(`insert into public.crm_tasks (id, organization_id, title, assigned_to) values ('${tarefa}', '${GOV_ORG}', 'minha', '${GOV_AGENT_A}');
+        insert into public.calendar_appointments (id, organization_id, owner_user_id, title, starts_at, ends_at)
+          values ('${compromisso}', '${GOV_ORG}', '${GOV_AGENT_A}', 'meu', now() + interval '30 day', now() + interval '721 hours');`);
+      const muda = (tabela: string, id: string, o_que: string) => `update public.${tabela} set ${o_que} where id = '${id}'`;
+      for (const [tabela, id, o_que] of [
+        ["crm_tasks", tarefa, `contact_id = '${CONTATO}'`],
+        ["crm_tasks", tarefa, `lead_id = '${LEAD}'`],
+        ["calendar_appointments", compromisso, `contact_id = '${CONTATO}'`],
+        ["calendar_appointments", compromisso, `conversation_id = '${CONVERSA}'`],
+      ] as const) {
+        expect(() => writeCountAs(GOV_AGENT_A, muda(tabela, id, o_que)), o_que).toThrow(/contacto_escondido|appointment_conversation_scope/);
+      }
+      expect(writeCountAs(GOV_AGENT_A, muda("crm_tasks", tarefa, "title = 'outra'"))).toBe(1);
+      expect(writeCountAs(GOV_MANAGER, muda("crm_tasks", tarefa, `contact_id = '${CONTATO}'`))).toBe(1);
+      // The task given to them on a contact they do not see is still theirs to finish.
+      sql(`update public.crm_tasks set contact_id = '${CONTATO}' where id = '${tarefa}'`);
+      expect(writeCountAs(GOV_AGENT_A, muda("crm_tasks", tarefa, "title = 'feita'"))).toBe(1);
+    });
     it("mas cria sobre um contacto que vê, e o gestor sobre qualquer um", () => {
       expect(criaNegocio(null)).toBe(1);
       expect(criaNegocio(CONTATO, GOV_MANAGER)).toBe(1);
