@@ -14,11 +14,14 @@ let http: Server | undefined;
 let ws: WebSocketServer | undefined;
 let connection: { close(): void } | undefined;
 let channels: unknown[] = [];
+let beforeListing: (() => Promise<void>) | undefined;
 
 async function start(autoPong: boolean) {
-  http = createServer((_req, res) => {
+  http = createServer(async (_req, res) => {
+    const listed = JSON.stringify(channels);
+    await beforeListing?.();
     res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify(channels));
+    res.end(listed);
   });
   ws = new WebSocketServer({ server: http, autoPong });
   http.listen(0, "127.0.0.1");
@@ -37,6 +40,7 @@ async function connect(onEvent = vi.fn()) {
 beforeEach(() => {
   vi.resetModules();
   channels = [];
+  beforeListing = undefined;
   vi.stubEnv("ARI_USERNAME", "test-user");
   vi.stubEnv("ARI_PASSWORD", "test-password");
   vi.stubEnv("ARI_APP", "test-voice-agent");
@@ -95,6 +99,16 @@ describe("ARI event connection heartbeat", () => {
     expect(onEvent.mock.calls.map(([event]) => event.channel.id)).toEqual(["seen-1", "waiting-1"]);
   });
 
+  it("handles, once, a call that was already waiting when the worker started", async () => {
+    await start(true);
+    const waiting = { id: "early-1", dialplan: { app_name: "Stasis", app_data: "test-voice-agent", exten: "100" } };
+    channels = [waiting];
+    const onEvent = await connect();
+    await vi.waitFor(() => expect(onEvent).toHaveBeenCalledWith({ type: "StasisStart", channel: waiting }), wait);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(onEvent).toHaveBeenCalledTimes(1);
+  });
+
   it("a call listed as waiting whose own event arrives right after is handled once", async () => {
     await start(true);
     const incoming = { id: "race-1", dialplan: { app_name: "Stasis", app_data: "test-voice-agent", exten: "100" } };
@@ -102,8 +116,10 @@ describe("ARI event connection heartbeat", () => {
     let late: WebSocket | undefined;
     ws!.on("connection", (peer) => {
       if (++peers === 1) {
-        channels = [incoming];
-        setTimeout(() => peer.terminate(), 50);
+        setTimeout(() => {
+          channels = [incoming];
+          peer.terminate();
+        }, 50);
       } else late = peer;
     });
     const onEvent = await connect();
@@ -113,5 +129,32 @@ describe("ARI event connection heartbeat", () => {
     late!.send(JSON.stringify({ type: "ChannelDestroyed", channel: incoming }));
     await vi.waitFor(() => expect(onEvent).toHaveBeenCalledWith({ type: "ChannelDestroyed", channel: incoming }), wait);
     expect(onEvent.mock.calls.filter(([event]) => event.type === "StasisStart")).toHaveLength(1);
+  });
+
+  it("a call that starts and ends while the list is on its way is not handled again", async () => {
+    await start(true);
+    const brief = { id: "brief-1", dialplan: { app_name: "Stasis", app_data: "test-voice-agent", exten: "100" } };
+    const next = { ...brief, id: "next-1" };
+    let peers = 0;
+    let late: WebSocket | undefined;
+    ws!.on("connection", (peer) => {
+      if (++peers === 1) {
+        setTimeout(() => {
+          channels = [brief, next];
+          peer.terminate();
+        }, 50);
+      } else late = peer;
+    });
+    const onEvent = await connect();
+    beforeListing = async () => {
+      late!.send(JSON.stringify({ type: "StasisStart", channel: brief }));
+      late!.send(JSON.stringify({ type: "ChannelDestroyed", channel: brief }));
+      await vi.waitFor(() => expect(onEvent).toHaveBeenCalledWith({ type: "ChannelDestroyed", channel: brief }), wait);
+    };
+
+    // The other call of the same list proves the list was read to the end.
+    await vi.waitFor(() => expect(onEvent).toHaveBeenCalledWith({ type: "StasisStart", channel: next }), wait);
+    const starts = onEvent.mock.calls.filter(([event]) => event.type === "StasisStart");
+    expect(starts.map(([event]) => event.channel.id)).toEqual(["brief-1", "next-1"]);
   });
 });

@@ -203,9 +203,10 @@ export function connectAriEvents(
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let nextDelayMs = retryTiming.initialDelayMs;
   let stopped = false;
-  let connectedBefore = false;
   /** Channels already handed to the handler, so a recovery does not hand them over twice. */
   const announced = new Set<string>();
+  /** One per recovery still reading: the calls that ended meanwhile, which its older list may show as waiting. */
+  const endedWhileReading = new Set<Set<string>>();
   const heartbeatMs = retryTiming.heartbeatMs ?? 30_000;
 
   function deliver(event: AriEvent) {
@@ -214,15 +215,20 @@ export function connectAriEvents(
       if (announced.has(event.channel.id)) return;
       announced.add(event.channel.id);
     }
-    if (event.type === "ChannelDestroyed" && event.channel) announced.delete(event.channel.id);
+    if (event.type === "ChannelDestroyed" && event.channel) {
+      announced.delete(event.channel.id);
+      for (const ended of endedWhileReading) ended.add(event.channel.id);
+    }
     void onEvent(event);
   }
 
-  // Calls that entered this Stasis app while the events were not arriving are still
+  // Calls that entered this Stasis app while the events were not arriving, or nobody was running, are still
   // waiting there: only incoming calls sit in it, and handling one moves it out.
   async function recoverWaitingCalls() {
     // Those that ended while disconnected never said so. Calls announced after this point are not in the list.
     const listedBefore = [...announced];
+    const ended = new Set<string>();
+    endedWhileReading.add(ended);
     try {
       const channels = (await ariFetch("/ari/channels")) as Array<
         AriChannel & { dialplan?: { app_name?: string; app_data?: string } }
@@ -232,10 +238,12 @@ export function connectAriEvents(
       for (const channel of channels) {
         const waiting =
           channel.dialplan?.app_name === "Stasis" && channel.dialplan.app_data?.split(",")[0] === ARI_APP;
-        if (waiting && !stopped && !announced.has(channel.id)) deliver({ type: "StasisStart", channel });
+        if (waiting && !stopped && !announced.has(channel.id) && !ended.has(channel.id)) deliver({ type: "StasisStart", channel });
       }
     } catch (err) {
       console.error(`[ari] chamadas em espera não recuperadas: ${errorSummary(err)}`);
+    } finally {
+      endedWhileReading.delete(ended);
     }
   }
 
@@ -263,8 +271,7 @@ export function connectAriEvents(
         answered = false;
         ws.ping();
       }, heartbeatMs);
-      if (connectedBefore) void recoverWaitingCalls();
-      connectedBefore = true;
+      void recoverWaitingCalls();
     });
     ws.on("pong", () => {
       answered = true;
