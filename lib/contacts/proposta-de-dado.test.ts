@@ -406,6 +406,19 @@ const OPCAO_LIGADA = { crm: { cliente_pela_agenda: false, telefone_de_ficha_vazi
 const OPCAO_DESLIGADA = { crm: { telefone_de_ficha_vazia: false } };
 
 describe("#2593: o telefone informado pelo cliente", () => {
+  it("a personal contact, with the option on: a suggestion for a person, nothing written", async () => {
+    const { db, inseridas, atualizacoes } = dbDeTelefone({ ...FICHA_VAZIA, is_personal: true }, { settings: OPCAO_LIGADA });
+    const r = await proporDadoDoContato(db, {
+      organizationId: ORG,
+      contactId: CONTATO,
+      campo: "phone_number",
+      valor: "(11) 99999-8888",
+    });
+    expect(r).toMatchObject({ criada: true });
+    expect(inseridas).toHaveLength(1);
+    expect(atualizacoes).toEqual([]);
+  });
+
   it("caso 1 — ficha SEM telefone com a opção LIGADA: grava sozinho em E.164, sem nascer proposta", async () => {
     const { db, inseridas, atualizacoes, atividades } = dbDeTelefone(
       { ...FICHA_VAZIA },
