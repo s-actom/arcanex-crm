@@ -301,12 +301,15 @@ export const crmGetAiAgentTurn: McpToolDefinition<typeof turnShape> = {
   requiresScope: "mcp:read",
   escopoDeConfiguracao: "config:read",
   handler: async (input, ctx) => {
-    const { data: conversa } = await ctx.supabase
+    const { data: conversa, error: erroDaConversa } = await ctx.supabase
       .from("conversations")
       .select(`id, ${COLUNAS_DA_MARCA}`)
       .eq("organization_id", ctx.organizationId)
       .eq("id", input.conversation_id)
       .maybeSingle();
+    if (erroDaConversa) {
+      return { erro: "falha_na_leitura", mensagem: falhaInterna(ctx, "crm_get_ai_agent_turn", erroDaConversa, "en") };
+    }
     if (!conversa || !marcaPermite(ctx.actor, conversa)) return { erro: "conversa_nao_encontrada", mensagem: "No conversation with this id in this organization." };
 
     const { data: tracos, error } = await ctx.supabase

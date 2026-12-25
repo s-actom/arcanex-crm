@@ -13,7 +13,7 @@ const selection = { channelId: 'channel-A', provider: 'openai', model: 'model-A'
 type Row = Record<string, unknown> & { id: string };
 
 /** Stateful PostgREST seam: retries see the exact draft persisted by the first call. */
-function database(existing: Row[] = []) {
+function database(existing: Row[] = [], unreadable?: string) {
   const versions = structuredClone(existing);
   const legacyConfig = { rag_top_k: 9, guardrails: { enabled: true }, active_kb_version_id: 'kb-original' };
   const agent = { id: agentId, published_version_id: null as string | null, config: legacyConfig };
@@ -22,6 +22,7 @@ function database(existing: Row[] = []) {
     const filters: Record<string, unknown> = {};
     let inserted: Record<string, unknown> | undefined;
     const result = () => {
+      if (table === unreadable) return { data: null, error: { code: '57014', message: 'read failed' } };
       if (table === 'organizations') return { data: { settings: { llm: { provider: 'anthropic' } } }, error: null };
       if (table === 'ai_models') return { data: [{ model_id: 'model-A', supports_tools: true, is_default_for_provider: true }], error: null };
       if (table === 'crm_pipelines') return { data: { id: 'default-pipeline' }, error: null };
@@ -94,6 +95,13 @@ describe('primeira publicação e retomada segura da reconciliação', () => {
     expect(await publish(db)).toEqual({ published: false, reason: 'failed', message: 'existing_version_requires_review' });
     expect(mocks.publish).not.toHaveBeenCalled();
     expect(db.versions).toEqual([row]);
+    expect(db.mutations).toEqual([]);
+  });
+
+  it.each(['ai_models', 'ai_provider_credentials'])('a failed read of %s is a failure, never a missing model or key', async table => {
+    const db = database([], table);
+    const result = await publishFirstVersion(db.admin as never, org, { id: agentId, published_version_id: null }, 'PROMPT', user);
+    expect(result).toMatchObject({ published: false, reason: 'failed', message: 'read failed' });
     expect(db.mutations).toEqual([]);
   });
 

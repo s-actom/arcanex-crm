@@ -9,8 +9,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { logger } from "@/lib/logger";
 import { codigoDoEscopo, statusDoEscopo, validarEscopoDaVersao } from "@/lib/ai/agents/escopo";
 import { publishAgentVersion } from "@/lib/ai/agents/publish";
-import { crmGetAiAgentVersion } from "@/lib/mcp/tools/agentes";
+import { crmGetAiAgentTurn, crmGetAiAgentVersion } from "@/lib/mcp/tools/agentes";
 import { POST } from "@/app/api/v1/ai/agents/[id]/versions/route";
+import { POST as reconcile } from "@/app/api/v1/ai/agents/[id]/reconcile/route";
 import { PATCH } from "@/app/api/v1/ai/agents/[id]/versions/[vid]/route";
 
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
@@ -172,6 +173,39 @@ describe("crm_get_ai_agent_version", () => {
 
   it("CONTROL: no row is versao_nao_encontrada", async () => {
     expect((await read({ data: null })).erro).toBe("versao_nao_encontrada");
+  });
+});
+
+describe("crm_get_ai_agent_turn", () => {
+  const read = (conversation: Answer) =>
+    crmGetAiAgentTurn.handler(
+      { conversation_id: VERSION, limite: 1 },
+      { organizationId: ORG, requestId: "req-3", supabase: db((t) => (t === "conversations" ? conversation : undefined)) } as never,
+    ) as Promise<{ erro: string; mensagem: string }>;
+
+  it("failed read: falha_na_leitura; no row: conversa_nao_encontrada", async () => {
+    const failed = await read(failure);
+    expect(failed.erro).toBe("falha_na_leitura");
+    expect(failed.mensagem).toContain("req-3");
+    expect((await read({ data: null })).erro).toBe("conversa_nao_encontrada");
+  });
+});
+
+describe("POST reconcile", () => {
+  const post = async (agent: Answer) => {
+    vi.mocked(createAdminClient).mockReturnValue(db((t) => (t === "ai_agents" ? agent : undefined)) as never);
+    return reconcile(
+      new NextRequest(`https://crm.example.com/api/v1/ai/agents/${AGENT}/reconcile`, {
+        method: "POST",
+        body: JSON.stringify({ channel_id: VERSION, provider: "anthropic", model: "m", credential_id: null }),
+      }),
+      { params: Promise.resolve({ id: AGENT }) },
+    );
+  };
+
+  it("failed read of the agent is 500; no such agent is 404", async () => {
+    expect((await post(failure)).status).toBe(500);
+    expect((await post({ data: null })).status).toBe(404);
   });
 });
 

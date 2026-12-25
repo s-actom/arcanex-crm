@@ -2,7 +2,6 @@
   "app/api/v1/agenda/agendamentos/_handler.ts": 1,
   "app/api/v1/ai/agents/[id]/pause/route.ts": 1,
   "app/api/v1/ai/agents/[id]/proposals/route.ts": 1,
-  "app/api/v1/ai/agents/[id]/reconcile/route.ts": 1,
   "app/api/v1/ai/pacing/route.ts": 1,
   "app/api/v1/ai/providers/route.ts": 1,
   "app/api/v1/ai/skills/[name]/install/route.ts": 1,
@@ -41,6 +40,5 @@
   "lib/ai/handoff/orchestrator.ts": 1,
   "lib/campanhas/acoes.ts": 2,
   "lib/crm-b2b/people-handler.ts": 1,
-  "lib/inbox/rascunho-sugerido.ts": 2,
-  "lib/mcp/tools/agentes.ts": 1
+  "lib/inbox/rascunho-sugerido.ts": 2
 }

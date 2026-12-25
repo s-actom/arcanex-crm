@@ -163,7 +163,7 @@ export async function publishFirstVersion(
   let chaveEmVerificacao: string | undefined;
 
   if (!selection) {
-    const { data: credencialDoProvedor } = await admin
+    const { data: credencialDoProvedor, error: erroDaCredencial } = await admin
       .from("ai_provider_credentials")
       .select("id")
       .eq("organization_id", orgId)
@@ -176,6 +176,8 @@ export async function publishFirstVersion(
       .limit(1)
       .maybeSingle();
 
+    // A read that failed is not "no key": the screen would ask for a key that is already there.
+    if (erroDaCredencial) return { published: false, reason: "failed", message: erroDaCredencial.message };
     credentialId = (credencialDoProvedor?.id as string | undefined) ?? null;
 
     if (!credentialId && !chaveDePlataforma(provider)) {
@@ -186,7 +188,7 @@ export async function publishFirstVersion(
       // uma. A busca é do provedor DA ORGANIZAÇÃO porque, depois da decisão, é
       // esse o provedor da chave colada no wizard: um passo que grava
       // `settings.llm` antes de publicar.
-      const { data: pendente } = await admin
+      const { data: pendente, error: erroDaPendente } = await admin
         .from("ai_provider_credentials")
         .select("provider")
         .eq("organization_id", orgId)
@@ -196,6 +198,7 @@ export async function publishFirstVersion(
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();
+      if (erroDaPendente) return { published: false, reason: "failed", message: erroDaPendente.message };
       if (pendente?.provider) chaveEmVerificacao = pendente.provider as string;
     }
   }
@@ -210,13 +213,14 @@ export async function publishFirstVersion(
   // sincronizados e NENHUM marcado como padrão, porque o cron de catálogo não
   // escreve esse campo. A regra de escolha (com o requisito de ferramentas)
   // vive em `escolherModeloDoProvedor`.
-  const { data: modelos } = await admin
+  const { data: modelos, error: erroDosModelos } = await admin
     .from("ai_models")
     .select(
       "model_id, is_default_for_provider, supports_tools, input_price_per_million_cents, output_price_per_million_cents",
     )
     .eq("provider", provider)
     .is("deprecated_at", null);
+  if (erroDosModelos) return { published: false, reason: "failed", message: erroDosModelos.message };
 
   const escolha = escolherModeloDoProvedor(
     (modelos ?? []) as Parameters<typeof escolherModeloDoProvedor>[0],
