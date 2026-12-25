@@ -288,7 +288,10 @@ export async function triggerHandoff(
         return {
           triggered: false,
           reason: `nao_elegivel:${elegib.motivo}`,
-          ...(elegib.motivo === "conversa_silenciada" ? await retomarPassagemParada(admin, input, c) : {}),
+          // `force_human` is what the agent's own handoff leaves on the contact, and it is checked before the silence.
+          ...(elegib.motivo === "conversa_silenciada" || elegib.motivo === "force_human"
+            ? await retomarPassagemParada(admin, input, c)
+            : {}),
         };
       }
       // #3534 — CONTATO DA EQUIPE NÃO É PASSADO POR CLIMA. A régua é a mesma
@@ -659,6 +662,8 @@ async function abrirAvisoNaCentral(
 ): Promise<boolean> {
   try {
     const corpo = corpoCurtoDoAviso(input.dados, (texto) => traduzir(texto, input.idioma));
+    // A read that failed counts as "none open" on purpose: a second notice is better than a stopped
+    // conversation nobody hears about.
     const { data: aberto } = await admin
       .from("agent_inbox_items")
       .select("id, body")

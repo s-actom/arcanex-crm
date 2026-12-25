@@ -649,6 +649,11 @@ async function concluirPassagemInterrompida(
     }
   };
   // No service-boundary guard: both are about the conversation that is already stopped.
+  if (estado.episodio === null) {
+    await tentar('silencio', async () => {
+      estado.episodio = await silenciarConversa(db, ids, opts);
+    });
+  }
   if (!estado.avisada) await tentar('aviso', () => abrirAvisoDaPassagem(db, ids, opts, estado.episodio));
   await tentar('distribuicao', () =>
     db.query('select public.fn_pedir_roteamento_da_conversa($1, $2) as pediu', [
@@ -672,54 +677,8 @@ async function executarPassagem(
   ]);
   estado.parada = true;
 
-  // (b) Conversa: silencia o bot para sempre e devolve à fila humana. O status SÓ
-  // transiciona 'ai_handling'→'pending' — conversa já claimed/closed/pending fica como
-  // está (nunca rouba do humano nem reabre encerrada). Fase 3: junto, zera a aderência
-  // ao agente do router — se o bot for reativado, o router decide de novo (não reassume
-  // o mesmo agente por inércia).
-  // #2210: a marca só existe quando o handoff nasceu com a derivação ABERTA.
-  // Escrevemos e apagamos na MESMA cláusula (`- $5 || $6`): um handoff sem
-  // marca remove qualquer marca anterior — um handoff novo por outro motivo
-  // invalida o antigo, e é o `motivo_gravado` que amarra um ao outro.
-  const marcaDaDerivacao = opts.derivacaoPendente
-    ? JSON.stringify({
-        [CHAVE_DO_HANDOFF_TECNICO]: {
-          causa: "derivacao_ausente",
-          message_id: opts.derivacaoPendente.messageId,
-          motivo_gravado: opts.reason,
-        },
-      })
-    : "{}";
-
   await guardServiceEffect();
-  const conversaSilenciada = await db.query<{ aviso_episodio: string }>(
-    `update conversations
-        set status = case when status = 'ai_handling' then 'pending' else status end,
-            bot_silenced_until = $3,
-            last_handoff_at = now(),
-            last_handoff_reason = $4,
-            -- marcado_em sai do now() do BANCO, o mesmo relógio do created_at
-            -- das mensagens com que a reação compara (handoff-tecnico.ts).
-            metadata = (coalesce(metadata, '{}'::jsonb) - $5::text)
-                       || case when $6::jsonb = '{}'::jsonb then '{}'::jsonb
-                               else jsonb_set($6::jsonb, array[$5::text, 'marcado_em'], to_jsonb(now())) end
-                       || jsonb_build_object($7::text,
-                            case when bot_silenced_until > now()
-                                      and metadata->>$7::text ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
-                                 then metadata->>$7::text else gen_random_uuid()::text end),
-            active_ai_agent_id = null,
-            active_intent = null,
-            active_agent_set_at = null,
-            -- #4318: a passagem explícita pendente também cai — se o bot voltar,
-            -- o roteador decide de novo em vez de reassumir por inércia.
-            active_agent_transfer_at = null
-      where organization_id = $1 and id = $2
-      returning metadata->>$7::text as aviso_episodio`,
-    [ids.tenantId, ids.conversationId, SILENCE_INFINITY, opts.reason, CHAVE_DO_HANDOFF_TECNICO, marcaDaDerivacao, MARCA_EPISODIO_HANDOFF],
-  );
-  // O UPDATE trava a linha: chamadas concorrentes no mesmo silêncio reutilizam
-  // o UUID. Depois de devolver ao automático (silêncio limpo), nasce outro episódio.
-  estado.episodio = conversaSilenciada.rows[0]?.aviso_episodio ?? null;
+  estado.episodio = await silenciarConversa(db, ids, opts);
 
   // (c) Cancela os crons PENDENTES do lead (follow-ups agendados — F3-01/02). Idempotente,
   // via o cancel compartilhado (mesma garantia que o opt-out irrevogável usa — F4-07).
@@ -924,6 +883,60 @@ async function executarPassagem(
     motivo_codigo: motivoGravado,
     origem: origemGravada,
   });
+}
+
+async function silenciarConversa(
+  db: pg.Pool,
+  ids: HandoffIds,
+  opts: OpcoesDaPassagem,
+): Promise<string | null> {
+  // (b) Conversa: silencia o bot para sempre e devolve à fila humana. O status SÓ
+  // transiciona 'ai_handling'→'pending' — conversa já claimed/closed/pending fica como
+  // está (nunca rouba do humano nem reabre encerrada). Fase 3: junto, zera a aderência
+  // ao agente do router — se o bot for reativado, o router decide de novo (não reassume
+  // o mesmo agente por inércia).
+  // #2210: a marca só existe quando o handoff nasceu com a derivação ABERTA.
+  // Escrevemos e apagamos na MESMA cláusula (`- $5 || $6`): um handoff sem
+  // marca remove qualquer marca anterior — um handoff novo por outro motivo
+  // invalida o antigo, e é o `motivo_gravado` que amarra um ao outro.
+  const marcaDaDerivacao = opts.derivacaoPendente
+    ? JSON.stringify({
+        [CHAVE_DO_HANDOFF_TECNICO]: {
+          causa: "derivacao_ausente",
+          message_id: opts.derivacaoPendente.messageId,
+          motivo_gravado: opts.reason,
+        },
+      })
+    : "{}";
+
+  const conversaSilenciada = await db.query<{ aviso_episodio: string }>(
+    `update conversations
+        set status = case when status = 'ai_handling' then 'pending' else status end,
+            bot_silenced_until = $3,
+            last_handoff_at = now(),
+            last_handoff_reason = $4,
+            -- marcado_em sai do now() do BANCO, o mesmo relógio do created_at
+            -- das mensagens com que a reação compara (handoff-tecnico.ts).
+            metadata = (coalesce(metadata, '{}'::jsonb) - $5::text)
+                       || case when $6::jsonb = '{}'::jsonb then '{}'::jsonb
+                               else jsonb_set($6::jsonb, array[$5::text, 'marcado_em'], to_jsonb(now())) end
+                       || jsonb_build_object($7::text,
+                            case when bot_silenced_until > now()
+                                      and metadata->>$7::text ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+                                 then metadata->>$7::text else gen_random_uuid()::text end),
+            active_ai_agent_id = null,
+            active_intent = null,
+            active_agent_set_at = null,
+            -- #4318: a passagem explícita pendente também cai — se o bot voltar,
+            -- o roteador decide de novo em vez de reassumir por inércia.
+            active_agent_transfer_at = null
+      where organization_id = $1 and id = $2
+      returning metadata->>$7::text as aviso_episodio`,
+    [ids.tenantId, ids.conversationId, SILENCE_INFINITY, opts.reason, CHAVE_DO_HANDOFF_TECNICO, marcaDaDerivacao, MARCA_EPISODIO_HANDOFF],
+  );
+  // O UPDATE trava a linha: chamadas concorrentes no mesmo silêncio reutilizam
+  // o UUID. Depois de devolver ao automático (silêncio limpo), nasce outro episódio.
+  return conversaSilenciada.rows[0]?.aviso_episodio ?? null;
 }
 
 async function abrirAvisoDaPassagem(

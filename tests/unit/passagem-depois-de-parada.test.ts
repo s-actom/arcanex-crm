@@ -136,9 +136,10 @@ describe("triggerHandoff: the AI is already stopped", () => {
   it.each([
     ["conversa_silenciada", stopped()],
     ["idempotent_5s", stopped({ last_handoff_at: new Date().toISOString() })],
-  ])("repeated call (%s) with no notice creates it", async (_name, row) => {
+    ["force_human", stopped()],
+  ])("repeated call (%s) with no notice creates it", async (name, row) => {
     conversation = row;
-    m.decide.mockResolvedValue({ permite: false, motivo: "conversa_silenciada" });
+    m.decide.mockResolvedValue({ permite: false, motivo: name === "force_human" ? name : "conversa_silenciada" });
 
     const r = await triggerHandoff(input);
 
@@ -193,7 +194,7 @@ describe("performHumanHandoff: a later step fails after the AI is stopped", () =
     const db = {
       query: vi.fn(async (q: string) => {
         sql.push(q);
-        return { rows: [] };
+        return { rows: q.includes("aviso_episodio") ? [{ aviso_episodio: "episode-1" }] : [] };
       }),
     } as unknown as pg.Pool;
     const outcome = await performHumanHandoff(
@@ -214,6 +215,16 @@ describe("performHumanHandoff: a later step fails after the AI is stopped", () =
     expect(sql.some((q) => q.includes("insert into agent_inbox_items"))).toBe(true);
     expect(sql.some((q) => q.includes("fn_pedir_roteamento_da_conversa"))).toBe(true);
     expect(outcome).toBe("service_boundary_stale");
+  });
+
+  // Without the episode the WhatsApp alert is skipped, and the conversation would stay with the AI on the screen.
+  it("the conversation could not be silenced: it is tried again, once, before the notice", async () => {
+    const { sql } = await run(2);
+
+    const silence = sql.findIndex((q) => q.includes("bot_silenced_until = $3"));
+    expect(silence).toBeGreaterThan(-1);
+    expect(silence).toBeLessThan(sql.findIndex((q) => q.includes("insert into agent_inbox_items")));
+    expect((await run(3)).sql.filter((q) => q.includes("bot_silenced_until = $3"))).toHaveLength(1);
   });
 
   it("CONTROL: the first guard fails: nothing is written", async () => {
