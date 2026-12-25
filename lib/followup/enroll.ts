@@ -163,13 +163,13 @@ export async function enrollFollowupFlow(
     .maybeSingle();
   if (versionErr) return falhaDaInscricao(input, "followup_flow_versions", versionErr);
   if (!version) {
-    return { ok: false, code: "internal_error", message: "Version ativa do fluxo não encontrada.", status: 500 };
+    return { ok: false, code: "internal_error", temporaria: false, message: "Version ativa do fluxo não encontrada.", status: 500 };
   }
 
   const graph = flowGraphSchema.parse(version.graph);
   const triggerNode = graph.nodes.find((n) => n.type === "trigger");
   if (!triggerNode) {
-    return { ok: false, code: "internal_error", message: "Grafo publicado sem nó trigger.", status: 500 };
+    return { ok: false, code: "internal_error", temporaria: false, message: "Grafo publicado sem nó trigger.", status: 500 };
   }
 
   // Task 8.6: fixa qual agente arma este enrollment. Se o caller passou agentId,

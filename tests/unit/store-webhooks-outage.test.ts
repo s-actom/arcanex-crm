@@ -287,6 +287,12 @@ describe.each(stores)("$name receiver under a database outage", ({ post, onFailu
   });
 });
 
+it.each([null, "\\x"])("nuvemshop: a store without a secret (%s) is refused, not a server fault", async (secret) => {
+  Object.assign(h.db.tenant_integrations!.find((i) => i.provider === "nuvemshop")!, { webhook_secret_encrypted: secret });
+  expect((await stores[1]!.post()).status).toBe(401);
+  expect(h.db.webhook_events_log).toHaveLength(0);
+});
+
 describe("nuvemshop: a repeated notice may be a new change", () => {
   const post = () => stores[1]!.post();
 

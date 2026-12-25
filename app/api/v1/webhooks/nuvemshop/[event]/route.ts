@@ -27,6 +27,7 @@ import {
   lojaEmMaisDeUmaEmpresa,
   recusarLojaEmMaisDeUmaEmpresa,
 } from "@/lib/nuvemshop/loja-em-varias-empresas";
+import { mayAuditRefusal } from "@/lib/webhooks/store-receiver";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -99,6 +100,19 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     // No tenant matches — could be a stale subscription or test ping. We
     // intentionally return 200 so Nuvemshop stops retrying, but log silently.
     return ok({ accepted: false, reason: "tenant_not_found" });
+  }
+
+  // No secret configured: nothing can be verified. Refused like a bad signature, not a server fault.
+  const storedSecret = integration.webhook_secret_encrypted as string | null;
+  if (!storedSecret || storedSecret === "\\x") {
+    if (await mayAuditRefusal(integration.organization_id)) {
+      await audit({
+        action: "nuvemshop.webhook_invalid_signature",
+        organizationId: integration.organization_id,
+        metadata: { reason: "missing_secret", event },
+      });
+    }
+    return fail("unauthenticated", "invalid_signature", 401);
   }
 
   // Decrypt webhook secret (= app client_secret at connect time).
