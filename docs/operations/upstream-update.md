@@ -36,6 +36,13 @@ without network and without writes outside its clone; elsewhere the report says 
 After a brake, nothing is created. To accept a finding, read the code behind it, copy the line
 the report offers into `.atualizacao/aceites.tsv`, add the reason, commit it and run again.
 
+### A repeated migration (12)
+
+An installation applies `supabase/baseline.sql`, never the files one by one, so a file name is a
+label, not a key. Keep the name of whatever this product already published and rename the origin's
+file on the way in: one expression in `paths` and the same one in `rules` (the text that quotes the
+name), both in `manifest.json`. The brake reads those rules. See `migration-stamps`.
+
 ## After a proposal
 
 1. Check out `proposta/<tag>`. Resolve `.atualizacao/pendentes.tsv`, if present, and delete it.

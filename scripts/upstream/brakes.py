@@ -93,6 +93,18 @@ def licence(before, after):
             finding("licenca", p, after.get(p, "removed"), f"{p!r} changed")
 
 
+def renames(product):
+    """The path rules the step applies (manifest.json), so both see the same migration names."""
+    spec = read(product, "scripts/upstream/manifest.json")
+    rules = [(re.compile(r["find"]), r["put"]) for r in json.loads(spec)["paths"]] if spec else []
+
+    def rename(path):
+        for find, put in rules:
+            path = find.sub(put, path)
+        return path
+    return rename
+
+
 def migrations(before, after, product):
     def keys(path):
         m = re.match(r"(\d{14})_(\d+)_", path[len(MIGRATIONS):])
@@ -253,6 +265,7 @@ def main():
     product = tree(request["product"])
     if phase == "pre":
         tags()
+        rename = renames(product)
         base, target = tree(request["origin_base"]), tree(request["target"])
         licence(base, target)
         pairs = [(base, target)]
@@ -260,7 +273,7 @@ def main():
             pairs = [(tree(h + "^1"), tree(h)) for h in request["hashes"]]
         for before, after in pairs:
             licence(before, after)
-            migrations(before, after, product)
+            migrations(*({rename(p): sha for p, sha in files.items()} for files in (before, after)), product)
             routes(before, after, product)
             install_scripts(before, after, product)
     else:
