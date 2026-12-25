@@ -22,6 +22,7 @@
  */
 import { z } from "zod";
 
+import { COLUNAS_DA_MARCA, marcaPermite } from "@/lib/inbox/pessoal";
 import type { AtorDaEdicao } from "@/lib/ai/agents/edicao";
 import { linhaDoRascunhoClonado, VERSION_COLUMNS, type LinhaDaVersao } from "@/lib/ai/agents/linha-da-versao";
 import { aplicarConfiguracoes, QUANDO_VOZ } from "@/lib/ai/agents/configuracao-do-rascunho";
@@ -233,6 +234,7 @@ export const crmGetAiAgentVersion: McpToolDefinition<typeof getVersionShape> = {
   category: "read",
   requiresRole: "admin",
   requiresScope: "mcp:read",
+  escopoDeConfiguracao: "config:read",
   handler: async (input, ctx) => {
     const [agente] = await lerAgentes(ctx, [input.agent_id]);
     if (!agente) return { erro: "assistente_nao_encontrado", mensagem: "No assistant with this id in this organization." };
@@ -296,14 +298,15 @@ export const crmGetAiAgentTurn: McpToolDefinition<typeof turnShape> = {
   category: "read",
   requiresRole: "admin",
   requiresScope: "mcp:read",
+  escopoDeConfiguracao: "config:read",
   handler: async (input, ctx) => {
     const { data: conversa } = await ctx.supabase
       .from("conversations")
-      .select("id")
+      .select(`id, ${COLUNAS_DA_MARCA}`)
       .eq("organization_id", ctx.organizationId)
       .eq("id", input.conversation_id)
       .maybeSingle();
-    if (!conversa) return { erro: "conversa_nao_encontrada", mensagem: "No conversation with this id in this organization." };
+    if (!conversa || !marcaPermite(ctx.actor, conversa)) return { erro: "conversa_nao_encontrada", mensagem: "No conversation with this id in this organization." };
 
     const { data: tracos, error } = await ctx.supabase
       .from("agent_turn_traces")
@@ -445,6 +448,7 @@ export const crmSaveAiAgentDraft: McpToolDefinition<typeof saveDraftShape> = {
   category: "write",
   requiresRole: "admin",
   requiresScope: "mcp:write",
+  escopoDeConfiguracao: "config:write",
   handler: async (input, ctx) => {
     const temEdicaoDeTexto =
       input.novo_prompt !== undefined || (input.substituicoes?.length ?? 0) > 0 || input.anexar_ao_final !== undefined;
@@ -457,6 +461,7 @@ export const crmSaveAiAgentDraft: McpToolDefinition<typeof saveDraftShape> = {
 
     const resultados = [];
     const naoSalvos: Array<{ entrada: { mensagem: string }; salvo: { error: string; message?: string } }> = [];
+    const naoLidos: Array<{ entrada: { mensagem: string }; causa: unknown }> = [];
     for (const id of ids) {
       const agente = agentes.get(id);
       if (!agente) {
@@ -468,12 +473,20 @@ export const crmSaveAiAgentDraft: McpToolDefinition<typeof saveDraftShape> = {
         resultados.push({ agent_id: id, nome: agente.name, ok: false, erro: "sem_versao", mensagem: "This assistant has no version to start from." });
         continue;
       }
-      const { data: linha } = await ctx.supabase
+      const { data: linha, error: erroDaLeitura } = await ctx.supabase
         .from("ai_agent_versions")
         .select(VERSION_COLUMNS)
         .eq("organization_id", ctx.organizationId)
         .eq("id", base.id)
         .maybeSingle();
+      if (erroDaLeitura) {
+        // Leitura que não respondeu não é "versão não encontrada". A mensagem é
+        // escrita depois da volta inteira, como a do rascunho que não foi salvo.
+        const entrada = { agent_id: id, nome: agente.name, ok: false, erro: "internal_error", mensagem: "" };
+        resultados.push(entrada);
+        naoLidos.push({ entrada, causa: erroDaLeitura });
+        continue;
+      }
       if (!linha) {
         resultados.push({ agent_id: id, nome: agente.name, ok: false, erro: "versao_nao_encontrada" });
         continue;
@@ -542,6 +555,9 @@ export const crmSaveAiAgentDraft: McpToolDefinition<typeof saveDraftShape> = {
     for (const { entrada, salvo } of naoSalvos) {
       entrada.mensagem = mensagemDaEdicao(ctx, "crm_save_ai_agent_draft", salvo, "The draft could not be saved.", algumOk);
     }
+    for (const { entrada, causa } of naoLidos) {
+      entrada.mensagem = falhaInterna(ctx, "crm_save_ai_agent_draft.ler_versao", causa, "en", algumOk);
+    }
     if (!algumOk) {
       const primeiro = resultados[0] as { erro?: string; mensagem?: string } | undefined;
       return {
@@ -582,6 +598,7 @@ export const crmTestAiAgentVersion: McpToolDefinition<typeof testShape> = {
   category: "write",
   requiresRole: "admin",
   requiresScope: "mcp:write",
+  escopoDeConfiguracao: "config:write",
   handler: async (input, ctx) => {
     const [agente] = await lerAgentes(ctx, [input.agent_id]);
     if (!agente) return { erro: "assistente_nao_encontrado", mensagem: "No assistant with this id in this organization." };
@@ -650,6 +667,8 @@ export const crmPublishAiAgentVersion: McpToolDefinition<typeof publishShape> = 
   category: "write",
   requiresRole: "admin",
   requiresScope: "mcp:write",
+  escopoDeConfiguracao: "config:write",
+  foraDaConexao: true,
   handler: async (input, ctx) => {
     const [agente] = await lerAgentes(ctx, [input.agent_id]);
     if (!agente) return { erro: "assistente_nao_encontrado", mensagem: "No assistant with this id in this organization." };
@@ -694,6 +713,8 @@ export const crmRollbackAiAgent: McpToolDefinition<typeof rollbackShape> = {
   category: "write",
   requiresRole: "admin",
   requiresScope: "mcp:write",
+  escopoDeConfiguracao: "config:write",
+  foraDaConexao: true,
   handler: async (input, ctx) => {
     const [agente] = await lerAgentes(ctx, [input.agent_id]);
     if (!agente) return { erro: "assistente_nao_encontrado", mensagem: "No assistant with this id in this organization." };

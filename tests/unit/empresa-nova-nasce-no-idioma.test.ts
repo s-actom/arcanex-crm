@@ -225,6 +225,7 @@ function bancoFalso() {
           e.filtros[`in:${c}`] = v;
           return b;
         },
+        not: () => b,
         limit: () => b,
         single: async () => responder(),
         maybeSingle: async () => responder(),

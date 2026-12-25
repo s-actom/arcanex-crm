@@ -186,8 +186,13 @@ export interface AriEvent {
 
 export type AriEventHandler = (event: AriEvent) => void | Promise<void>;
 
-export function connectAriEvents(onEvent: AriEventHandler): WebSocket {
+/** Reconnect the event subscription without restarting the AudioSocket server. */
+export function connectAriEvents(
+  onEvent: AriEventHandler,
+  retryTiming = { initialDelayMs: 1_000, maxDelayMs: 30_000 },
+): { close(): void } {
   const wsUrl = `${process.env.ARI_WS_URL}?app=${ARI_APP}&api_key=${ARI_USERNAME}:${ARI_PASSWORD}&subscribeAll=true`;
+<<<<<<< HEAD
   let ws: WebSocket;
   try {
     ws = new WebSocket(wsUrl);
@@ -207,6 +212,51 @@ export function connectAriEvents(onEvent: AriEventHandler): WebSocket {
 
   ws.on("close", () => console.warn("[ari] websocket fechado — reconectar via supervisor do worker"));
   ws.on("error", (err) => console.error(`[ari] erro de websocket: ${errorSummary(err)}`));
+=======
+  let socket: WebSocket | undefined;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let nextDelayMs = retryTiming.initialDelayMs;
+  let stopped = false;
 
-  return ws;
+  function connect() {
+    if (stopped) return;
+    retryTimer = undefined;
+    const ws = new WebSocket(wsUrl);
+    socket = ws;
+
+    ws.on("open", () => {
+      nextDelayMs = retryTiming.initialDelayMs;
+      console.info("[ari] websocket conectado");
+    });
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
+
+    ws.on("message", (raw) => {
+      try {
+        const event = JSON.parse(raw.toString());
+        void onEvent(event);
+      } catch (err) {
+        console.error("[ari] evento inválido:", err);
+      }
+    });
+
+    ws.on("error", (err) => console.error("[ari] erro de websocket:", err));
+    // ws emits close after a connection error too. Scheduling only on close
+    // prevents a failed attempt from starting two parallel subscriptions.
+    ws.on("close", () => {
+      socket = undefined;
+      if (stopped) return;
+      console.warn("[ari] websocket fechado — nova tentativa em ms:", nextDelayMs);
+      retryTimer = setTimeout(connect, nextDelayMs);
+      nextDelayMs = Math.min(nextDelayMs * 2, retryTiming.maxDelayMs);
+    });
+  }
+
+  connect();
+  return {
+    close() {
+      stopped = true;
+      clearTimeout(retryTimer);
+      socket?.close();
+    },
+  };
 }

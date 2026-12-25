@@ -71,6 +71,7 @@ if (FIM_DO_MODELO_DO_AMBIENTE) {
 // Quanto esperar antes de responder (ver ./espera-da-vez.ts). Padrão "low".
 const ESPERA_DA_VEZ = esperaDaVez(process.env.VOICE_VAD_EAGERNESS);
 
+<<<<<<< HEAD
 /**
  * From answering (or from losing the confirmation in the middle of the call) to the provider showing
  * the company's instructions in force. It covers opening the WebSocket too: the line is held by
@@ -79,6 +80,12 @@ const ESPERA_DA_VEZ = esperaDaVez(process.env.VOICE_VAD_EAGERNESS);
 export const CONFIRMATION_DEADLINE_MS = 8_000;
 /** A customer who hangs up after hearing nothing for this long did not give up by choice. */
 const SILENCE_WORTH_REPORTING_MS = 3_000;
+=======
+// Bound the entire session startup, including the knowledge source lookup after
+// the WebSocket handshake. AudioSocket keepalive frames otherwise keep a silent
+// call alive indefinitely if that lookup stalls.
+const PRAZO_DE_ABERTURA_MS = 10_000;
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 
 const FRAME_TYPE = { HANGUP: 0x00, UUID: 0x01, DTMF: 0x03, AUDIO: 0x10 } as const;
 
@@ -471,6 +478,7 @@ export class AudioSocketCallBridge {
    * que a sessão fica pronta.
    */
   private realtimeReady = false;
+  private openingTimer: ReturnType<typeof setTimeout> | undefined;
   private preOpenAudioBuffer: Buffer[] = [];
 
   // Fila de PCM16 pendente pra mandar pro Asterisk + um pacer que dreia um
@@ -526,6 +534,11 @@ export class AudioSocketCallBridge {
     // buffer maior antes de mandar — ouvido ao vivo como áudio picado
     // mesmo com os frames certos chegando no Asterisk.
     this.socket.setNoDelay(true);
+
+    this.openingTimer = setTimeout(() => {
+      this.erroDeAbertura = { message: `Prazo de abertura da sessão de voz (${PRAZO_DE_ABERTURA_MS} ms)` };
+      this.handleEnd(this.erroDeAbertura.message);
+    }, PRAZO_DE_ABERTURA_MS);
 
     this.setupSocket();
     this.setupRealtime();
@@ -664,11 +677,15 @@ export class AudioSocketCallBridge {
       // ao mesmo tempo) — só espera aqui, no momento em que já precisamos
       // saber se oferece a tool de RAG ou não.
       const knowledgeSourceIds = await this.ctx.knowledgeSourceIdsPromise;
+<<<<<<< HEAD
       if (this.closed || this.failure) return;
       if (this.ctx.agentInstructions.trim() === "") {
         this.fail({ cause: "no_instructions" });
         return;
       }
+=======
+      if (this.closed || this.realtimeWs.readyState !== WebSocket.OPEN) return;
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 
       console.info(`[realtime] call=${this.ctx.callId} websocket aberto, enviando session.update`);
       this.sessaoPedida = {
@@ -744,8 +761,33 @@ export class AudioSocketCallBridge {
             ],
             tool_choice: "auto",
           },
+<<<<<<< HEAD
         };
       this.requestSession(true);
+=======
+        }),
+      );
+
+      // Ligação recebida: a IA abre a conversa. Vai ANTES de drenar o áudio
+      // acumulado — se a fala do cliente fosse primeiro, o VAD poderia criar
+      // uma resposta ao mesmo tempo que esta, e a API recusa a segunda
+      // ("conversation_already_has_active_response"). Se o cliente falar por
+      // cima da saudação, o semantic_vad a interrompe, como em qualquer turno.
+      if (this.ctx.falaPrimeiro) {
+        console.info(`[realtime] call=${this.ctx.callId} ligação recebida: IA abre a conversa`);
+        this.realtimeWs.send(JSON.stringify({ type: "response.create" }));
+      }
+
+      // Sessão configurada — agora sim dá pra mandar áudio pra API. Drena o
+      // que ficou acumulado em preOpenAudioBuffer enquanto o WS ainda abria
+      // (ver comentário do campo).
+      this.realtimeReady = true;
+      clearTimeout(this.openingTimer);
+      for (const chunk of this.preOpenAudioBuffer) {
+        this.realtimeWs.send(JSON.stringify({ type: "input_audio_buffer.append", audio: chunk.toString("base64") }));
+      }
+      this.preOpenAudioBuffer = [];
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
     });
 
     this.realtimeWs.on("message", this.contained((raw) => {
@@ -1331,6 +1373,8 @@ export class AudioSocketCallBridge {
   }
 
   close() {
+    clearTimeout(this.openingTimer);
+    this.preOpenAudioBuffer = [];
     if (this.pacerTimer) clearInterval(this.pacerTimer);
     this.stopConfirmationDeadline();
     // O preparo morre com a ligação: código de uma chamada nunca confirma em outra.

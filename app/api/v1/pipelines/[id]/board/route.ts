@@ -27,6 +27,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { fail, ok } from "@/lib/api/wrappers";
 import { loadAuthUser } from "@/lib/auth/server";
+import { supportWriteError } from "@/lib/impersonate/support";
 import { extractBearer } from "@/lib/mcp/auth";
 import { moduloSemContato, redigirContatoParaModulo } from "@/lib/modulo/redigir-contato";
 import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
@@ -67,7 +68,10 @@ import {
 import { logger } from "@/lib/logger";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { lerPaginado, lerPaginadoEmLotes } from "@/lib/supabase/pagina";
+<<<<<<< HEAD
 import { recusaDeMfaDaApi } from "@/lib/auth/require-role";
+=======
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { BoardData, Pipeline, Stage } from "@/lib/kanban/types";
@@ -183,8 +187,12 @@ async function avisaAmbiguas(
 ): Promise<void> {
   if (ambiguas.length === 0) return;
 
+<<<<<<< HEAD
   // Service role: opening the board must raise the warning for a viewer too, and since 9802 the session of a viewer
   // cannot insert. `organizationId` is the one of the pipeline the session read under RLS.
+=======
+  // A Central é escrita só pelo servidor; a organização é a do funil já lido pela RLS.
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   const admin = createAdminClient();
 
   const { data: jaAbertos } = await buscaEmLotes(
@@ -511,7 +519,12 @@ async function withNextActions(
   // o GET do token tem escopo `config:read` e não pode gravar em
   // `agent_inbox_items` como efeito colateral (nem sai em `api_audit_log`). A
   // resposta continua trazendo o `next_action` calculado; o aviso aparece quando
+<<<<<<< HEAD
   // alguém abre o quadro pela sessão.
+=======
+  // alguém abre o quadro pela sessão. O acompanhamento administrativo de somente
+  // leitura também só lê.
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   if (abreAvisos) await avisaAmbiguas(organizationId, ambiguas);
 
   if (porLead.size === 0) return { leads, error: null };
@@ -773,6 +786,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
       req,
       requestId,
       authz.idioma ?? IDIOMA_PADRAO,
+      false,
       authz,
     );
   }
@@ -788,11 +802,22 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const recusa = await recusaDeMfaDaApi(user, requestId);
   if (recusa) return recusa;
   const authUser = await loadAuthUser();
+<<<<<<< HEAD
   return responder(supabase, null, pipelineId, req, requestId, authUser?.idioma ?? "pt-BR", undefined, (orgId) =>
     // Who the warning may be opened for: a member of that organization, outside read-only support. RLS used to
     // decide this on the insert; the service role does not ask.
     authUser?.support?.access_mode !== "support_readonly" &&
     (authUser?.organizations?.some((o) => o.organization_id === orgId) ?? false),
+=======
+  return responder(
+    supabase,
+    null,
+    pipelineId,
+    req,
+    requestId,
+    authUser?.idioma ?? "pt-BR",
+    supportWriteError(authUser?.support) === null,
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   );
 }
 
@@ -824,6 +849,8 @@ async function responder(
   req: NextRequest,
   requestId: string,
   idioma: Idioma,
+  /** Aviso de ambiguidade é escrita: só a sessão que pode escrever o abre (ver `withNextActions`). */
+  abreAvisos: boolean,
   /** Só no caminho do token: módulo sem a área `contatos` não recebe dado de contato (Spec 33, F3). */
   quemChama?: { actor: { type: string }; contatoVisivel?: boolean },
   /** Session path only: whether this person's visit may open inbox warnings in the funnel's organization. */
@@ -1000,9 +1027,13 @@ async function responder(
     (pipeline as Pipeline).organization_id,
     leadsComNomeDoDono,
     (pipelinePadrao as { id: string } | null)?.id ?? null,
+<<<<<<< HEAD
     // Aviso de ambiguidade é efeito de escrita: só a sessão o abre (ver
     // `withNextActions`). Com token (`orgDoToken` preenchido) a leitura é pura.
     orgDoToken === null && podeAbrirAviso((pipeline as Pipeline).organization_id),
+=======
+    abreAvisos,
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   );
   if (leadsComAcao.error) {
     return fail("internal_error", leadsComAcao.error, 500, { requestId });

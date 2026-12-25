@@ -86,6 +86,7 @@ export async function PATCH(req: NextRequest, ctx: Contexto): Promise<Response> 
     role: "agent",
     scope: "mcp:write",
     tokenRole: "agent",
+    leituraSemPessoal: true,
   });
   if (!authz.ok) return authz.response;
   const unseen = await refuseUnseen(authz, "crm_tasks", (await ctx.params).id, requestId);

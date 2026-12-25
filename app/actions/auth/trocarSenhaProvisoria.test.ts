@@ -28,6 +28,7 @@ const h = vi.hoisted(() => ({
   limpaErro: null as null | { message: string; code?: string },
   redirect: vi.fn(),
   log: vi.fn(),
+  zerar: vi.fn(async () => undefined),
 }));
 
 vi.mock("next/headers", () => ({
@@ -37,8 +38,12 @@ vi.mock("next/navigation", () => ({ redirect: h.redirect }));
 vi.mock("@/lib/http/ip-do-cliente", () => ({ ipDoCliente: () => null }));
 vi.mock("@/lib/auth/server", () => ({ loadAuthUser: h.loadAuthUser }));
 vi.mock("@/lib/auth/cache-curto", () => ({ invalidarUsuario: h.invalidar }));
+<<<<<<< HEAD
 const forget = vi.hoisted(() => vi.fn(async (_id: string) => undefined));
 vi.mock("@/lib/auth/dispositivo-confiavel", () => ({ esquecerDispositivosConfiaveis: forget }));
+=======
+vi.mock("@/lib/auth/tentativas-no-servico", () => ({ zerarTentativasNoServico: h.zerar }));
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 vi.mock("@/lib/audit", () => ({ audit: h.audit }));
 const endAccess = vi.hoisted(() => vi.fn(async (_userId: string, _keep?: string) => undefined));
 vi.mock("@/lib/auth/end-issued-access", () => ({ endIssuedAccess: endAccess }));
@@ -120,6 +125,16 @@ describe("trocarSenhaProvisoria — o gate do primeiro acesso", () => {
     // NUNCA a senha na trilha.
     expect(JSON.stringify(evento.metadata)).not.toContain(SENHA_NOVA);
     expect(JSON.stringify(h.log.mock.calls)).not.toContain(SENHA_NOVA);
+  });
+
+  it("senha trocada zera as falhas de senha do serviço de login; troca recusada, não", async () => {
+    await trocarSenhaProvisoria(entrada);
+    expect(h.zerar).toHaveBeenCalledExactlyOnceWith(USER_ID, "senha");
+
+    h.zerar.mockClear();
+    h.updateUser.mockResolvedValue({ data: { user: null }, error: { message: "recusada" } });
+    await trocarSenhaProvisoria(entrada);
+    expect(h.zerar).not.toHaveBeenCalled();
   });
 
   it("convidado (sem a marca) não é afetado: nem troca, nem audita", async () => {

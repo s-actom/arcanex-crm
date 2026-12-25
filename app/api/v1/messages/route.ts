@@ -19,6 +19,7 @@ import { ApiError } from "@/lib/api/types";
 import { fail, ok } from "@/lib/api/wrappers";
 import { roleAtLeast } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { podeAbrirConversa } from "@/lib/inbox/conversa-ao-alcance";
 import { assumirConversaAposEnvio } from "@/lib/inbox/assumir-conversa-apos-envio";
 import { JANELA_SEGUNDOS, TETO_DE_ESCRITA, TETO_POR_ORGANIZACAO } from "@/lib/mcp/rate-limit";
 import { openSharedContactConversation } from "@/lib/messaging/open-shared-contact-conversation";
@@ -99,17 +100,36 @@ async function conversaDoTelefone(p: {
   telefone: string;
   /** O canal que quem chamou escolheu (#5028); ausente = a escolha de sempre. */
   canalEscolhido?: string;
+<<<<<<< HEAD
   caller: Caller;
+=======
+  /** Só na sessão: a conversa existente está ao alcance de quem envia? */
+  podeAbrir?: (conversationId: string) => Promise<boolean>;
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   requestId: string;
   t: (texto: string) => string;
 }): Promise<string> {
   try {
+<<<<<<< HEAD
     const aberta = await openSharedContactConversation(createAdminClient(), p.organizationId, {
       phone_number: p.telefone.trim(),
       // Ausente continua ausente: o helper distingue "escolhida pelo chamador"
       // de "escolha de sempre" por `Boolean(input.channel_session_id)`.
       ...(p.canalEscolhido ? { channel_session_id: p.canalEscolhido } : {}),
     }, p.caller);
+=======
+    const aberta = await openSharedContactConversation(
+      createAdminClient(),
+      p.organizationId,
+      {
+        phone_number: p.telefone.trim(),
+        // Ausente continua ausente: o helper distingue "escolhida pelo chamador"
+        // de "escolha de sempre" por `Boolean(input.channel_session_id)`.
+        ...(p.canalEscolhido ? { channel_session_id: p.canalEscolhido } : {}),
+      },
+      ...(p.podeAbrir ? [p.podeAbrir] : []),
+    );
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
     return aberta.conversation_id;
   } catch (err) {
     // As recusas são as MESMAS da rota irmã `open-with-contact`, com os mesmos
@@ -141,6 +161,15 @@ async function conversaDoTelefone(p: {
         undefined,
         p.requestId,
         p.t(FRASES_DE_FALHA.numero_sem_whatsapp!),
+      );
+    }
+    if (motivo === "conversation_out_of_reach") {
+      throw new ApiError(
+        409,
+        "state_conflict",
+        undefined,
+        p.requestId,
+        p.t("Este contato já tem uma conversa em atendimento na equipe. Peça a um gerente para passá-la a você."),
       );
     }
     if (motivo === "invalid_phone") {
@@ -441,7 +470,16 @@ export async function POST(req: NextRequest): Promise<Response> {
         organizationId,
         telefone: entrada.phone_number ?? "",
         canalEscolhido: entrada.channel_session_id,
+<<<<<<< HEAD
         caller: callerOf(authz),
+=======
+        ...(authz.via === "session"
+          ? {
+              podeAbrir: (id: string) =>
+                podeAbrirConversa(supabase, createAdminClient(), { organizationId, actor }, id, requestId),
+            }
+          : {}),
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
         requestId,
         t,
       }));

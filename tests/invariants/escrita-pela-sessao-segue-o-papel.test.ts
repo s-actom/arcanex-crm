@@ -44,7 +44,7 @@ const TABELAS = [
   "demanda_conversas",
   "crm_lead_scores",
   "crm_lead_risk_states",
-  "meta_templates",
+  // `meta_templates` pede `admin`: provado em config-do-agente-escrita-so-do-servidor.test.ts (9790).
   "messages",
 ] as const;
 
@@ -115,8 +115,6 @@ beforeAll(() => {
       on conflict do nothing;
     insert into public.crm_lead_risk_states (organization_id, lead_id, bucket, since, cold_hours)
       values ('${GOV_ORG}', '${GOV_LEAD}', 'em_risco', now(), 24) on conflict do nothing;
-    insert into public.meta_templates (organization_id, waba_id, name, language, status, components, contract_hash)
-      values ('${GOV_ORG}', 'waba-9788', 'aviso', 'pt_BR', 'APPROVED', '[]'::jsonb, 'h');
     insert into public.messages
       (id, organization_id, conversation_id, channel_session_id, contact_id, type, direction, status, sent_via, sent_by_user_id, body)
     values
@@ -153,7 +151,9 @@ describe.each(TABELAS)("%s — piso de papel na escrita", (tabela) => {
   );
   it.each(quemEscreve)("%s escreve", (_papel, usuario) => {
     expect(Number(como(usuario, atualizar))).toBeGreaterThan(0);
-    expect(Number(como(usuario, apagar))).toBeGreaterThan(0);
+    // Mensagem é apagada só pelo servidor (9792): mensagem-na-propria-conversa.test.ts.
+    if (tabela === "messages") expect(como(usuario, apagar)).toBe("0");
+    else expect(Number(como(usuario, apagar))).toBeGreaterThan(0);
     expect(como(usuario, criar)).not.toContain("row-level security");
   });
 });

@@ -5,22 +5,22 @@ import { useT } from "@/hooks/i18n/useT";
 import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { useEffect, useImperativeHandle, useState, type Ref } from "react";
-import { useForm } from "react-hook-form";
-import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useEditLead } from "@/hooks/kanban/useUpdateLead";
 import type { Lead } from "@/lib/types/leads";
+<<<<<<< HEAD
 import { updateLeadSchema, type UpdateLeadInput } from "@/lib/schemas/leads";
+=======
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 import { MOEDA_PADRAO, simboloDaMoeda } from "@/lib/money";
 import { useVendasDoNegocio } from "@/hooks/vendas/useVendasRegistradas";
 import { soChavesAlteradas } from "@/lib/leads/custom-fields-so-diff";
 import { CustomFieldsEditor, type CustomFieldDef } from "@/components/contacts/CustomFieldsEditor";
 import { ContactTagsEditor } from "@/components/inbox/ContactTagsEditor";
-import { lerRecorrenciaDoFormulario } from "@/lib/leads/valor-recorrente";
+import { useDealFieldsForm, type DealFormValues } from "./useDealFieldsForm";
 import { EcoDoValor } from "./EcoDoValor";
 import type { CampoConfirmadoDoDocumento } from "./RevisaoDoDocumento";
 
@@ -31,16 +31,6 @@ import type { CampoConfirmadoDoDocumento } from "./RevisaoDoDocumento";
  * carregada na abertura do dossiê e DESFARIA em silêncio a etiqueta que a
  * pessoa acabou de criar no editor.
  */
-interface FormShape {
-  title: string;
-  description: string;
-  valueReais: string;
-  /** Mensalidade e duração do contrato (fatia 1 da #3602), em texto. */
-  valorRecorrenteReais: string;
-  recorrenciaMeses: string;
-  expected_close_date: string;
-}
-
 export interface ControleDosCamposDoNegocio {
   confirmarCampo: (confirmado: CampoConfirmadoDoDocumento) => void;
 }
@@ -64,16 +54,6 @@ interface Props {
   descricaoAlta?: boolean;
 }
 
-function centsToReais(cents: number | null | undefined): string {
-  if (cents === null || cents === undefined) return "";
-  return (cents / 100).toFixed(2).replace(".", ",");
-}
-
-/** Duração em meses como texto (`null` = sem prazo, que é o campo vazio). */
-function mesesComoTexto(meses: number | null | undefined): string {
-  return meses === null || meses === undefined ? "" : String(meses);
-}
-
 /**
  * Os campos do lead — extraídos do `EditLeadDialog` para o dossiê usar os
  * MESMOS, em vez de uma cópia que diverge no mês.
@@ -90,7 +70,6 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
   // A moeda do negócio JÁ GRAVADO vence: trocar a moeda da empresa não
   // reescreve o que nasceu antes, e o cartão e o dossiê mostram a persistida.
   const moedaDoValor = lead.currency ?? org?.currency ?? MOEDA_PADRAO;
-  const edit = useEditLead(pipelineId);
   // Com venda registrada, o Valor É a soma das vendas (o banco grava em
   // `value_cents`, migration 9450) e a soma aparece no bloco Vendas do negócio.
   // Sem venda, o campo daqui é a ESTIMATIVA ("Valor previsto", doc 413 B): ela
@@ -106,42 +85,13 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
     lead.custom_fields ?? {},
   );
 
-  const form = useForm<FormShape>({
-    defaultValues: {
-      title: lead.title,
-      description: lead.description ?? "",
-      valueReais: centsToReais(lead.value_cents),
-      valorRecorrenteReais: centsToReais(lead.recurring_value_cents),
-      recorrenciaMeses: mesesComoTexto(lead.recurring_months),
-      expected_close_date: lead.expected_close_date ?? "",
-    },
-  });
+  const { form, save, isPending } = useDealFieldsForm(lead, pipelineId, moedaDoValor, valorPelasVendas);
 
   useEffect(() => {
-    form.reset({
-      title: lead.title,
-      description: lead.description ?? "",
-      valueReais: centsToReais(lead.value_cents),
-      valorRecorrenteReais: centsToReais(lead.recurring_value_cents),
-      recorrenciaMeses: mesesComoTexto(lead.recurring_months),
-      expected_close_date: lead.expected_close_date ?? "",
-    });
     setCustomFields(lead.custom_fields ?? {});
     setCamposCarregados(lead.custom_fields ?? {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lead.id]);
-
-  // O Valor relido do banco entra no campo quando a pessoa não o mexeu: apagar
-  // a última venda devolve o valor digitado (decisão 2B do doc 396), e o campo
-  // volta editável com ELE — não com a soma que estava em memória, que um
-  // Salvar gravaria por cima.
-  useEffect(() => {
-    const doBanco = centsToReais(lead.value_cents);
-    const carregado = form.formState.defaultValues?.valueReais;
-    if (carregado === doBanco || form.getValues("valueReais") !== carregado) return;
-    form.resetField("valueReais", { defaultValue: doBanco });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lead.value_cents]);
 
   useImperativeHandle(controle, () => ({
     confirmarCampo(confirmacao) {
@@ -155,6 +105,7 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
     },
   }), [lead.id]);
 
+<<<<<<< HEAD
   async function onSubmit(values: FormShape) {
     const reais = values.valueReais.trim();
     let valueCents: number | null = null;
@@ -222,11 +173,16 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
       });
       // O que acabou de gravar vira a nova régua: o segundo salvamento não
       // reenvia o primeiro, e uma limpeza alheia no intervalo não é atropelada.
+=======
+  async function onSubmit(values: DealFormValues) {
+    const result = await save(values, fieldDefs.length > 0
+      ? { custom_fields: soChavesAlteradas(camposCarregados, customFields) }
+      : {});
+    if (result) {
+      // Keep the custom field baseline at the submitted values, not newer drafts.
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
       setCamposCarregados({ ...customFields });
-      toast.success(t("Negócio atualizado"));
       onSaved?.();
-    } catch {
-      // toast already shown
     }
   }
 
@@ -345,12 +301,12 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
 
       <div className="flex justify-end gap-2">
         {onCancel && (
-          <Button type="button" variant="ghost" onClick={onCancel} disabled={edit.isPending}>
+          <Button type="button" variant="ghost" onClick={onCancel} disabled={isPending}>
             {t("Cancelar")}
           </Button>
         )}
-        <Button type="submit" disabled={edit.isPending}>
-          {edit.isPending ? t("Salvando…") : t("Salvar")}
+        <Button type="submit" disabled={isPending}>
+          {isPending ? t("Salvando…") : t("Salvar")}
         </Button>
       </div>
     </form>

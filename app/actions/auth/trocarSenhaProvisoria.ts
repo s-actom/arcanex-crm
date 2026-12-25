@@ -14,6 +14,7 @@ import { loadAuthUser } from "@/lib/auth/server";
 import { permanentAccessError } from "@/lib/impersonate/support";
 import { organizacoesComSenhaProvisoria } from "@/lib/auth/senha-provisoria";
 import { bloqueioProgressivoDeConta } from "@/lib/auth/rate-limit";
+import { zerarTentativasNoServico } from "@/lib/auth/tentativas-no-servico";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
 import { esquecerDispositivosConfiaveis } from "@/lib/auth/dispositivo-confiavel";
@@ -126,6 +127,7 @@ export async function trocarSenhaProvisoria(
     return { ok: false, error: "update_failed" };
   }
 
+<<<<<<< HEAD
   // A new password means no browser stays excused from the code. Never blocks the
   // change, which already happened.
   await esquecerDispositivosConfiaveis(user.id).catch((e: unknown) =>
@@ -140,6 +142,10 @@ export async function trocarSenhaProvisoria(
   const { data: verified } = await supabase.auth.getClaims();
   if (verified?.claims.session_id) await endIssuedAccess(user.id, verified.claims.session_id);
   else logger.error("password changed, but the session could not be told apart", { user_id: user.id });
+=======
+  // As falhas contadas com a senha antiga não seguram a nova.
+  await zerarTentativasNoServico(user.id, "senha");
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 
   // Quem escreve é o service-role: a coluna não tem caminho de escrita para o
   // usuário comum (ver o cabeçalho de `lib/auth/senha-provisoria.ts`). O filtro

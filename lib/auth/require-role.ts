@@ -283,6 +283,7 @@ export async function requireRole(min: Role, opts: RequireRoleOpts = {}): Promis
     return { ok: false, response: orgSuspensa(user, requestId) };
   }
 
+<<<<<<< HEAD
   // `support_readonly` com `true`: sem atalho — segue para o rank do tenant.
   const atalhoDePlataforma =
     user.is_platform_admin &&
@@ -306,6 +307,27 @@ export async function requireRole(min: Role, opts: RequireRoleOpts = {}): Promis
         metadata: { reason: "mfa_required", via: "platform_admin" },
       });
       return { ok: false, response: fail("mfa_required", t(MENSAGEM_DE_MFA), 403, { requestId }) };
+=======
+  if (user.is_platform_admin && !user.support && allowPlatformAdmin !== false) {
+    // Ler e escrever pelo poder de plataforma pedem o mesmo segundo fator.
+    if (allowPlatformAdmin === "leitura" || user.platform_admin_scope === "full") {
+      // O alvo pode vir do path (`organizationId`), não do cookie: onde quem
+      // pede não é admin, é o poder de plataforma que autoriza, e dispositivo
+      // confiável não o abre — só o código provado nesta sessão.
+      const peloPoderDePlataforma = ROLE_RANK[org.role] < ROLE_RANK.admin;
+      if (peloPoderDePlataforma ? await mfaEmDividaEstrita() : await mfaEmDivida()) {
+        void audit({
+          action: "authz.denied",
+          actorUserId: user.id,
+          organizationId: org.orgId,
+          resourceType: resource ?? null,
+          requestId,
+          metadata: { reason: "mfa_required", via: "platform_admin" },
+        });
+        return { ok: false, response: fail("mfa_required", t(MENSAGEM_DE_MFA), 403, { requestId }) };
+      }
+      return { ok: true, user, org };
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
     }
     return { ok: true, user, org };
   }

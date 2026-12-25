@@ -26,7 +26,11 @@
 import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { randomUUID } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
+<<<<<<< HEAD
 import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
+=======
+import { lerCorpoComTeto, TETO_DO_AVISO } from "@/lib/api/corpo-com-teto";
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import {
@@ -90,8 +94,50 @@ function corpoDoPedido(body: Corpo): Corpo {
   return objeto(body.data) ?? objeto(body.pedido) ?? body;
 }
 
+<<<<<<< HEAD
 /** The store of this delivery, or the answer that refuses it. */
 async function autenticar(req: NextRequest, admin: Admin, evento: string, loja: string) {
+=======
+export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextResponse> {
+  // Módulo desligado (o padrão de fábrica) = a rota não existe. 404 igual ao de
+  // evento desconhecido, e ANTES de ler corpo ou tocar `tenant_integrations`:
+  // instalação que não usa a Loja Integrada não recebe corpo de terceiro.
+  const admin = createAdminClient();
+  if (!(await moduloLigado(admin, "loja_integrada"))) {
+    return fail("not_found", "Not found", 404);
+  }
+
+  const { event: slug } = await ctx.params;
+  const evento = eventoDoSlug(slug);
+  if (!evento) {
+    return fail("not_found", `evento desconhecido da Loja Integrada: ${slug}`, 404);
+  }
+
+  const lido = await lerCorpoComTeto(req, TETO_DO_AVISO, {});
+  if (!lido.ok) return lido.response;
+  const rawBody = await lido.corpo.text();
+  let body: Corpo;
+  try {
+    const parseado = JSON.parse(rawBody) as unknown;
+    const comoObjeto = objeto(parseado);
+    if (!comoObjeto) return fail("invalid_request", "payload_nao_e_objeto", 400);
+    body = comoObjeto;
+  } catch {
+    return fail("invalid_request", "invalid_json", 400);
+  }
+
+  const pedido = corpoDoPedido(body);
+  const loja =
+    req.headers.get(CABECALHO_DA_LOJA)?.trim() ||
+    texto(pedido.loja_id) ||
+    texto(pedido.store_id) ||
+    texto(body.loja_id) ||
+    "";
+  if (!loja) {
+    return fail("invalid_request", "missing_store", 400);
+  }
+
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   const { data: integracao, error: erroBusca } = await admin
     .from("tenant_integrations")
     .select("id, organization_id, webhook_secret_encrypted")

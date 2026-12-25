@@ -14,6 +14,7 @@ import { montarPdfDaProposta } from "@/lib/propostas/pdf-da-proposta";
 import { montarDocumentoDaProposta } from "@/lib/propostas/documento/documento-da-proposta";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
 import { fecharEnvioDaProposta } from "@/lib/propostas/fecho-do-envio";
@@ -22,6 +23,25 @@ import { moedaQueFicouNoNegocio } from "@/lib/propostas/valor-do-negocio";
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
 
+<<<<<<< HEAD
+=======
+/**
+ * N2 — traduz o código de recusa do agendamento em frase legível para a
+ * timeline (`proposal_followup_skipped`). Códigos desconhecidos (futuros)
+ * viajam crus em vez de virarem frase inventada.
+ */
+function motivoDaRecusa(codigo: string): string {
+  if (codigo === "instante_fora_da_janela") return "a data calculada cai fora da janela de agendamento permitida";
+  if (codigo === "instante_no_passado") return "a data calculada já passou";
+  if (codigo === "instante_invalido") return "a data calculada é inválida";
+  if (codigo === "negocio_nao_encontrado") return "o negócio não foi encontrado";
+  if (codigo === "negocio_sem_contato") return "o negócio está sem contato vinculado";
+  if (codigo === "cliente_nao_encontrado") return "o contato não foi encontrado";
+  if (codigo === "contato_bloqueado") return "o contato bloqueou o atendimento";
+  return codigo;
+}
+
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
@@ -34,8 +54,10 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { id } = await ctx.params;
   const admin = createAdminClient();
+  const sessao = await createClient();
 
-  const { data: proposta } = await admin
+  // Lida com o cliente de quem pede: a proposta segue a visibilidade do negócio e da conversa.
+  const { data: proposta } = await sessao
     .from("crm_proposals")
     .select("*")
     .eq("organization_id", authz.org.orgId)

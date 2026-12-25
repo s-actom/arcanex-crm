@@ -13,14 +13,18 @@ import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { Paginacao } from "@/components/ui/paginacao";
 import { Button } from "@/components/ui/button";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
+<<<<<<< HEAD
 import { LeituraDoValor } from "@/components/feedback/LeituraDoValor";
+=======
+import { useMoedaDaOrgAtiva } from "@/hooks/auth/AuthProvider";
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 import { useT } from "@/hooks/i18n/useT";
 import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
-import { formatCents } from "@/lib/money";
+import { MOEDA_PADRAO, formatCents, parseReaisToCents } from "@/lib/money";
 
 import { Parcelas } from "./_parcelas";
 
@@ -174,7 +178,12 @@ function FormularioDeContrato({
 
   const precisaFixo = modelo === "fixo" || modelo === "misto";
   const precisaExito = modelo === "exito" || modelo === "misto";
+<<<<<<< HEAD
   const valorFixoCents = lerCampoDeMoeda(valorFixo, "BRL", idioma);
+=======
+  const moeda = useMoedaDaOrgAtiva() ?? MOEDA_PADRAO;
+  const valorFixoCents = parseReaisToCents(valorFixo, moeda);
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   const percentualExito = percentual ? Number(percentual.replace(",", ".")) : null;
 
   const pode =

@@ -32,6 +32,7 @@ import { randomUUID } from "node:crypto";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+<<<<<<< HEAD
 import {
   avisoVisivelPara,
   PAPEL_MINIMO_DA_CENTRAL,
@@ -39,14 +40,25 @@ import {
   veAvisosDeAdministracao,
 } from "@/lib/ai/inbox-destino";
 import { isRestricted } from "@/lib/contacts/session-sees";
+=======
+import { lerAvisosEmJanelas } from "@/lib/ai/avisos-em-janelas";
+import { avisoVisivelPara, PAPEL_MINIMO_DA_CENTRAL } from "@/lib/ai/inbox-destino";
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 import { requireRole } from "@/lib/auth/require-role";
 import { escreveComoPlatformAdmin } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { REF_DA_DUVIDA_DE_SAIDA } from "@/lib/opt-out/revisao";
 import { createAdminClient } from "@/lib/supabase/admin";
+<<<<<<< HEAD
+=======
+import { buscaEmLotes } from "@/lib/supabase/em-lotes";
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
+
+/** Até 5.100 avisos examinados por clique, do mais recente para o mais antigo. */
+const JANELAS_DO_LOTE = 17;
 
 export async function POST(): Promise<Response> {
   const supportDenied = await requireSupportWrite();
@@ -64,9 +76,23 @@ export async function POST(): Promise<Response> {
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { user: authUser, org } = authz;
 
+  // Só o que ESTA pessoa vê: a sessão lê os abertos (a policy segue o destinatário e o
+  // que o aviso aponta), e o servidor grava exatamente esses.
+  const sessao = await createClient();
+  const admin = createAdminClient();
+  const abertos = await lerAvisosEmJanelas<{ id: string }>(
+    { sessao, admin },
+    { orgId: org.orgId, userId: authUser.id, status: "open" },
+    { colunas: "id", janelas: JANELAS_DO_LOTE },
+  );
+  if (abertos.erro) {
+    return fail("internal_error", t("Falha ao resolver os avisos."), 500, { requestId });
+  }
+
   // Service role bypassa RLS: o filtro por organização é EXPLÍCITO e vem da org
   // ativa resolvida do cookie, nunca do corpo. Sem ele o update alcançaria os
   // avisos de todos os tenants da instalação.
+<<<<<<< HEAD
   const admin = createAdminClient();
   // Closing is a write: read-only platform support sees these notices and changes none.
   const podeFechar = veAvisosDeAdministracao(org.role, escreveComoPlatformAdmin(authUser));
@@ -117,6 +143,25 @@ export async function POST(): Promise<Response> {
     }
   }
 
+=======
+  const { data, error } = await buscaEmLotes<{ id: string }>(
+    abertos.linhas.map((l) => l.id),
+    (lote) =>
+      admin
+        .from("agent_inbox_items")
+        .update({ status: "resolved" })
+        .eq("organization_id", org.orgId)
+        .or(avisoVisivelPara(authUser.id))
+        .eq("status", "open")
+        .in("id", lote)
+        .select("id"),
+  );
+  if (error) {
+    return fail("internal_error", t("Falha ao resolver os avisos."), 500, { requestId });
+  }
+
+  const count = data.length;
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   if (count > 0) {
     await audit({
       action: "ai.inbox_item_status_changed",

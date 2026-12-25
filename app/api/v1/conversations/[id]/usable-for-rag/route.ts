@@ -29,6 +29,7 @@ import { validateRequest } from "@/lib/schemas/_validate";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { refuseUnseen } from "@/lib/contacts/session-sees";
 
@@ -63,6 +64,13 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     const supabase = authz.supabase;
     const actorId = authz.actor.type === "user" ? authz.actor.id : null;
     const actorApiTokenId = authz.apiTokenId ?? null;
+    const foraDoAlcance = await conversaForaDoAlcance(
+      supabase,
+      { organizationId, actor: authz.actor },
+      id,
+      { requestId, t },
+    );
+    if (foraDoAlcance) return foraDoAlcance;
     return responderRag(supabase, organizationId, id, req, requestId, t, actorId, actorApiTokenId);
   }
 
@@ -74,6 +82,13 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { user: authUser, org: activeOrg } = authz;
   const supabase = await createClient();
+  const foraDoAlcance = await conversaForaDoAlcance(
+    supabase,
+    { organizationId: activeOrg.orgId, actor: { type: "user", id: authUser.id } },
+    id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
   return responderRag(supabase, activeOrg.orgId, id, req, requestId, t, authUser.id, null);
 }
 

@@ -32,6 +32,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { IDS_POR_LOTE } from "@/lib/supabase/em-lotes";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 import { recursoOcioso } from "@/lib/cron/piso-ocioso";
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -41,7 +42,7 @@ import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 export const dynamic = "force-dynamic";
 
 export const STUCK_AFTER_MS = 5 * 60 * 1000;
-const SCAN_LIMIT = 500;
+const RECOVERY_LIMIT = 500;
 
 interface PropostaTravada extends PropostaParaFechar {
   organization_id: string;
@@ -86,6 +87,7 @@ export async function recuperarPropostasTravadas(
 ): Promise<RecuperarResult> {
   const cutoff = new Date(now.getTime() - STUCK_AFTER_MS).toISOString();
 
+<<<<<<< HEAD
   const { data, error } = await admin
     .from("crm_proposals")
     .select("id, organization_id, message_id, substitui_id, lead_id, contact_id, numero, ano, total_cents, moeda, valid_until")
@@ -244,13 +246,62 @@ export async function recuperarPropostasTravadas(
     if (erro) logger.error("[proposta-travada] update falhou", { error: erro.message, organization_id: p.organization_id, requestId });
   }
 
+=======
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   const porOrg = new Map<string, PropostaTravada[]>();
-  for (const p of elegiveis) porOrg.set(p.organization_id, [...(porOrg.get(p.organization_id) ?? []), p]);
+  const permissaoPorOrg = new Map<string, boolean>();
+  let cursor: string | null = null;
+  let scanned = 0;
+  let selecionadas = 0;
+
+  // Only eligible proposals consume the recovery budget. A page filled with
+  // queued messages or disabled organizations must not hide later rows.
+  while (selecionadas < RECOVERY_LIMIT) {
+    let consulta = admin
+      .from("crm_proposals")
+      .select("id, organization_id, message_id")
+      .eq("status", "enviando")
+      .lt("updated_at", cutoff)
+      .order("id", { ascending: true });
+    if (cursor !== null) consulta = consulta.gt("id", cursor);
+    const { data, error } = await consulta.limit(IDS_POR_LOTE);
+    if (error) throw new Error(`query_failed: ${error.message}`);
+    const pagina = (data ?? []) as PropostaTravada[];
+    if (pagina.length === 0) break;
+    const ultimoId = pagina[pagina.length - 1]!.id;
+    if (cursor !== null && ultimoId <= cursor) throw new Error("query_failed: proposal cursor did not advance");
+    cursor = ultimoId;
+
+    // A queued message is still waiting to send. Returning its proposal to
+    // draft would enable a duplicate manual send. A proposal with no message
+    // ID is eligible for recovery as before. Each page bounds the IN query.
+    const idsDeMensagem = [...new Set(pagina.map((p) => p.message_id).filter((id): id is string => id !== null))];
+    const statusPorMensagem = new Map<string, string>();
+    if (idsDeMensagem.length > 0) {
+      const { data: mensagens, error: msgErr } = await admin.from("messages").select("id, status").in("id", idsDeMensagem);
+      if (msgErr) throw new Error(`query_messages_failed: ${msgErr.message}`);
+      for (const m of mensagens ?? []) statusPorMensagem.set(m.id, m.status);
+    }
+
+    for (const proposta of pagina) {
+      scanned += 1;
+      if (statusPorMensagem.get(proposta.message_id ?? "") === "queued") continue;
+      const orgId = proposta.organization_id;
+      if (!permissaoPorOrg.has(orgId)) permissaoPorOrg.set(orgId, await permitida(orgId));
+      if (!permissaoPorOrg.get(orgId)) continue;
+      const grupo = porOrg.get(orgId) ?? [];
+      grupo.push(proposta);
+      porOrg.set(orgId, grupo);
+      selecionadas += 1;
+      if (selecionadas >= RECOVERY_LIMIT) break;
+    }
+  }
 
   let revertidas = 0;
   let organizacoesComAviso = 0;
 
   for (const [orgId, props] of porOrg) {
+<<<<<<< HEAD
     // A camada POR EMPRESA (#4871): a rodada é GLOBAL (uma linha por empresa no
     // mesmo `select`), então a permissão é perguntada por organização antes de
     // tocar nas linhas dela. `moduloLigado` aplica as duas réguas — a instalação
@@ -275,11 +326,29 @@ export async function recuperarPropostasTravadas(
           .eq("status", "enviando")
           .select("id"),
     );
+=======
+    // Keep the atomic status guard on every write batch: a concurrent
+    // confirmation must never be reverted. Bounded ID lists fit the REST URL.
+    const idsAtualizados: string[] = [];
+    for (let i = 0; i < props.length; i += IDS_POR_LOTE) {
+      const { data: updated, error: updErr } = await admin
+        .from("crm_proposals")
+        .update({
+          status: "rascunho",
+          ultima_falha_envio: `Envio não confirmado em ${STUCK_AFTER_MS / 60000} min — devolvida a rascunho por proposta-travada.`,
+        })
+        .in("id", props.slice(i, i + IDS_POR_LOTE).map((p) => p.id))
+        .eq("status", "enviando")
+        .select("id");
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 
-    if (updErr) {
-      logger.error("[proposta-travada] update falhou", { error: updErr.message, organization_id: orgId, requestId });
-      continue;
+      if (updErr) {
+        logger.error("[proposta-travada] update falhou", { error: updErr.message, organization_id: orgId, requestId });
+        continue;
+      }
+      idsAtualizados.push(...(updated ?? []).map((p) => p.id));
     }
+<<<<<<< HEAD
     // A more specific reason replaces the generic one, where this run reverted the row.
     for (const { id } of updated) {
       const porque = porqueDe.get(id);
@@ -294,6 +363,9 @@ export async function recuperarPropostasTravadas(
     }
 
     const n = updated.length;
+=======
+    const n = idsAtualizados.length;
+>>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
     if (n === 0) continue;
     revertidas += n;
     organizacoesComAviso += 1;
@@ -321,14 +393,14 @@ export async function recuperarPropostasTravadas(
       // — não o nome da tabela. Errar aqui faz o botão "Abrir proposta" nunca
       // aparecer (falha fechada, sem erro visível).
       ref_kind: "proposal",
-      ref_id: props[0]?.id ?? null,
+      ref_id: idsAtualizados[0] ?? null,
     });
     if (inboxErr) {
       logger.error("[proposta-travada] aviso na Central falhou", { error: inboxErr.message, organization_id: orgId, requestId });
     }
   }
 
-  return { scanned: travadas.length, revertidas, organizations: organizacoesComAviso };
+  return { scanned, revertidas, organizations: organizacoesComAviso };
 }
 
 /**
