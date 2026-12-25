@@ -222,6 +222,24 @@ describe("POST reconcile", () => {
     expect((await post(failure)).status).toBe(500);
     expect((await post({ data: null })).status).toBe(404);
   });
+
+  // 422 tells the person to change a choice that was right.
+  it("a read that fails while publishing is 500, not 422", async () => {
+    vi.mocked(createAdminClient).mockReturnValue(
+      db((t) => (t === "ai_agents" ? { data: { id: AGENT, kind: "rag_bot", published_version_id: null, archived_at: null } }
+        : t === "channel_sessions" ? { data: { id: VERSION, status: "WORKING" } }
+        : t === "ai_models" ? failure : undefined)) as never);
+    const r = await reconcile(
+      new NextRequest(`https://crm.example.com/api/v1/ai/agents/${AGENT}/reconcile`, {
+        method: "POST",
+        body: JSON.stringify({ channel_id: VERSION, provider: "anthropic", model: "m", credential_id: null }),
+      }),
+      { params: Promise.resolve({ id: AGENT }) },
+    );
+    expect(r.status).toBe(500);
+    expect((await r.json()).error.code).toBe("internal_error");
+    expect(logged()).toContain("reconcile.publicar");
+  });
 });
 
 describe("publishAgentVersion", () => {

@@ -44,7 +44,8 @@ export type PublishOutcome =
        */
       motivo: "catalogo_vazio" | "nenhum_com_ferramentas";
     }
-  | { published: false; reason: "failed"; message: string };
+  /** `unavailable`: the database did not answer; nothing in the chosen configuration is wrong. */
+  | { published: false; reason: "failed"; message: string; unavailable?: true };
 
 /**
  * O provedor de IA que a ORGANIZAÇÃO escolheu.
@@ -110,7 +111,7 @@ export async function publishFirstVersion(
   try {
     canais = await listSelectableChannels(admin, orgId);
   } catch (err) {
-    return { published: false, reason: "failed", message: mensagemDoErro(err) };
+    return { published: false, reason: "failed", message: mensagemDoErro(err), unavailable: true };
   }
   const canal = selection ? canais.find((c) => c.id === selection.channelId) : canais[0];
   if (!canal) return { published: false, reason: "no_channel" };
@@ -123,7 +124,7 @@ export async function publishFirstVersion(
     .select("settings")
     .eq("id", orgId)
     .maybeSingle();
-  if (orgErr) return { published: false, reason: "failed", message: orgErr.message };
+  if (orgErr) return { published: false, reason: "failed", message: orgErr.message, unavailable: true };
 
   // Só LEITURA daqui para baixo: depois da decisão da #1007, a escolha do
   // onboarding é gravada na EMPRESA (no passo da chave, `chaveDaIa.ts`) e a
@@ -177,7 +178,7 @@ export async function publishFirstVersion(
       .maybeSingle();
 
     // A read that failed is not "no key": the screen would ask for a key that is already there.
-    if (erroDaCredencial) return { published: false, reason: "failed", message: erroDaCredencial.message };
+    if (erroDaCredencial) return { published: false, reason: "failed", message: erroDaCredencial.message, unavailable: true };
     credentialId = (credencialDoProvedor?.id as string | undefined) ?? null;
 
     if (!credentialId && !chaveDePlataforma(provider)) {
@@ -198,7 +199,7 @@ export async function publishFirstVersion(
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();
-      if (erroDaPendente) return { published: false, reason: "failed", message: erroDaPendente.message };
+      if (erroDaPendente) return { published: false, reason: "failed", message: erroDaPendente.message, unavailable: true };
       if (pendente?.provider) chaveEmVerificacao = pendente.provider as string;
     }
   }
@@ -220,7 +221,7 @@ export async function publishFirstVersion(
     )
     .eq("provider", provider)
     .is("deprecated_at", null);
-  if (erroDosModelos) return { published: false, reason: "failed", message: erroDosModelos.message };
+  if (erroDosModelos) return { published: false, reason: "failed", message: erroDosModelos.message, unavailable: true };
 
   const escolha = escolherModeloDoProvedor(
     (modelos ?? []) as Parameters<typeof escolherModeloDoProvedor>[0],
@@ -240,15 +241,18 @@ export async function publishFirstVersion(
   // Ausência = escopo vazio, nunca um funil chutado: mexer no funil errado é
   // pior que não mexer em nenhum. A failed read is not an absence: publishing
   // on it would leave an agent that refuses every deal, with nothing to say why.
-  const { data: funil, error: erroDoFunil } = await admin
-    .from("crm_pipelines")
-    .select("id")
-    .eq("organization_id", orgId)
-    .eq("is_default", true)
-    .eq("is_archived", false)
-    .maybeSingle();
-  if (erroDoFunil) return { published: false, reason: "failed", message: erroDoFunil.message };
-  const pipelineIds = !selection && funil?.id ? [funil.id as string] : [];
+  let pipelineIds: string[] = [];
+  if (!selection) {
+    const { data: funil, error: erroDoFunil } = await admin
+      .from("crm_pipelines")
+      .select("id")
+      .eq("organization_id", orgId)
+      .eq("is_default", true)
+      .eq("is_archived", false)
+      .maybeSingle();
+    if (erroDoFunil) return { published: false, reason: "failed", message: erroDoFunil.message, unavailable: true };
+    if (funil?.id) pipelineIds = [funil.id as string];
+  }
 
   // Sem chave NENHUMA (nem da organização, nem da instalação) não se publica:
   // o agente responderia erro em toda mensagem e o dono só descobriria com o
@@ -302,7 +306,7 @@ export async function publishFirstVersion(
       .eq("organization_id", orgId)
       .eq("agent_id", agent.id)
       .order("version_number");
-    if (error) return { published: false, reason: "failed", message: error.message };
+    if (error) return { published: false, reason: "failed", message: error.message, unavailable: true };
     const own = existing?.length === 1 ? existing[0] : null;
     if (own?.provisioning_origin === (selection ? "legacy_reconciliation" : "onboarding"))
       versionId = own.id;

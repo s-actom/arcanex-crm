@@ -105,6 +105,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     );
   if (!result.published && result.reason === "failed")
     registarFalhaDoBanco("reconcile.publicar", { message: result.message }, { organizationId: orgId, requestId });
+  if (!result.published && result.reason === "failed" && result.unavailable)
+    return fail("internal_error", "Não foi possível conferir as versões.", 500, { requestId });
   const cause=legacyRecoveryCause(result);
   await recordLegacyNotice(admin,orgId,id,cause);
   void audit({
