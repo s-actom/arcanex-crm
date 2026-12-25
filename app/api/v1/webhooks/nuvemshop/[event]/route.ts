@@ -27,7 +27,7 @@ import {
   lojaEmMaisDeUmaEmpresa,
   recusarLojaEmMaisDeUmaEmpresa,
 } from "@/lib/nuvemshop/loja-em-varias-empresas";
-import { mayAuditRefusal } from "@/lib/webhooks/store-receiver";
+import { mayAuditRefusal, missingSecret } from "@/lib/webhooks/store-receiver";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -102,9 +102,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     return ok({ accepted: false, reason: "tenant_not_found" });
   }
 
-  // No secret configured: nothing can be verified. Refused like a bad signature, not a server fault.
-  const storedSecret = integration.webhook_secret_encrypted as string | null;
-  if (!storedSecret || storedSecret === "\\x") {
+  if (missingSecret(integration.webhook_secret_encrypted)) {
     if (await mayAuditRefusal(integration.organization_id)) {
       await audit({
         action: "nuvemshop.webhook_invalid_signature",
@@ -120,11 +118,13 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     ciphertext: integration.webhook_secret_encrypted,
   });
   if (dec.error || !dec.data) {
-    await audit({
-      action: "nuvemshop.webhook_invalid_signature",
-      organizationId: integration.organization_id,
-      metadata: { reason: "decrypt_failed", event },
-    });
+    if (await mayAuditRefusal(integration.organization_id)) {
+      await audit({
+        action: "nuvemshop.webhook_invalid_signature",
+        organizationId: integration.organization_id,
+        metadata: { reason: "decrypt_failed", event },
+      });
+    }
     return fail("internal_error", "decrypt_failed", 500);
   }
   const clientSecret = dec.data as string;
@@ -134,11 +134,13 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     req.headers.get("X-Linkedstore-Hmac-Sha256");
   const valid = verifyHmac(rawBody, sigHeader, clientSecret);
   if (!valid) {
-    await audit({
-      action: "nuvemshop.webhook_invalid_signature",
-      organizationId: integration.organization_id,
-      metadata: { event, store_id: storeId },
-    });
+    if (await mayAuditRefusal(integration.organization_id)) {
+      await audit({
+        action: "nuvemshop.webhook_invalid_signature",
+        organizationId: integration.organization_id,
+        metadata: { event, store_id: storeId },
+      });
+    }
     return fail("unauthenticated", "invalid_signature", 401);
   }
 

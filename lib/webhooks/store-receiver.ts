@@ -45,6 +45,9 @@ export async function storeLimit(integrationId: string): Promise<"ok" | "deferre
 export const tooManyRequests = () =>
   fail("rate_limited", "too_many_requests", 429, { headers: { "Retry-After": "60" } });
 
+/** No secret configured: nothing can be verified. Refused like a bad signature, not a server fault. */
+export const missingSecret = (stored: string | null) => !stored || stored === "\\x";
+
 /** Refused deliveries are audited up to 10 times per company per hour. */
 export async function mayAuditRefusal(organizationId: string): Promise<boolean> {
   return (await checkRateLimit(`store_webhook_refused:${organizationId}`, 10, 3600)).allowed;
