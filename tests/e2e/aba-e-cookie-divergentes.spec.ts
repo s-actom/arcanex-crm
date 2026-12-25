@@ -175,6 +175,11 @@ test("duas abas no mesmo cookie: a que ficou em A recebe o aviso no foco e a esc
   await marcarAVida(page);
   const urlAntes = page.url();
 
+  // The 30 s check and a Realtime channel that comes back ask the same question as the focus, and may ask it first on a
+  // slow machine. Until the focus nobody gets an answer, so the notice that follows is the one of the focus.
+  const CONSULTA = "**/api/v1/auth/interface";
+  await page.route(CONSULTA, (rota) => rota.abort());
+
   // ── ABA 2 — MESMO context (mesmo cookie), e é ELA que troca ───────────────
   const abaQueTroca = await context.newPage();
   await abaQueTroca.goto("/app");
@@ -202,6 +207,7 @@ test("duas abas no mesmo cookie: a que ficou em A recebe o aviso no foco e a esc
     avisoDivergente(page, d.org_b_nome),
     "o aviso apareceu SEM o foco — a metade 1 é sobre o aviso no foco, não sobre um aviso que chega sozinho",
   ).toHaveCount(0);
+  await page.unroute(CONSULTA);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
   const aviso = avisoDivergente(page, d.org_b_nome);

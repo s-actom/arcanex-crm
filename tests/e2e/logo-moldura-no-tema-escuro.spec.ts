@@ -623,7 +623,8 @@ test.describe("a moldura do logo no tema escuro", () => {
     const urlEscura = await previaEscura.getAttribute("src");
     expect(urlEscura).toBeTruthy();
     expect(urlEscura).not.toBe(urlClara);
-    expect(fundoETransparente((await medirMoldura(previaEscura)).fundo)).toBe(true);
+    // The refresh of the first upload may still arrive after the second one, and show the frame until its own does.
+    await expect.poll(async () => fundoETransparente((await medirMoldura(previaEscura)).fundo)).toBe(true);
     await page.screenshot({ path: evidencia("7-duas-artes-previa.png"), fullPage: true });
 
     await page.goto("/app/inbox");

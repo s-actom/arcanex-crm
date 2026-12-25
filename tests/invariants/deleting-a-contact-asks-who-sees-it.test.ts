@@ -27,7 +27,7 @@ beforeAll(() => {
     set session_replication_role = origin;
     insert into public.crm_leads (organization_id, pipeline_id, stage_id, title, owner_user_id, contact_id)
       select '${GOV_ORG}', s.pipeline_id, s.id, 'b', '${GOV_AGENT_B}', '${DO_B}'
-        from public.crm_stages s where s.organization_id = '${GOV_ORG}' limit 1;
+        from public.crm_stages s where s.organization_id = '${GOV_ORG}' and not s.is_won and not s.is_lost limit 1;
     update public.organizations set settings = coalesce(settings, '{}'::jsonb)
       || '{"visibility_mode":"own","crm":{"esconder_contatos_de_outros_vendedores":true}}'::jsonb where id = '${GOV_ORG}';
   `);

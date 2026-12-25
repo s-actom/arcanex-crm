@@ -519,7 +519,7 @@ testSemGravacao.describe("#3267 — uma vez por contato e o mesmo recibo nos doi
       const pessoal = "Pessoa sintética recibo3267@example.test +5511999032670";
       const recibo = resultadoParaRecibo({ type: "call_webhook", status: "failed", error: pessoal,
         detail: { error_code: "ECONNRESET", error_type: "TypeError", error: pessoal } });
-      const fixture = await admin.from("automation_rule_runs").insert({ organization_id: org, rule_id: regra!, status: "failed", actions_result: [recibo] }).select("id").single();
+      const fixture = await admin.from("automation_rule_runs").insert({ organization_id: org, rule_id: regra!, contact_id: contatos[0], status: "failed", actions_result: [recibo] }).select("id").single();
       conferir(fixture);
       const tokenA = await emitirToken(org), tokenB = await emitirToken(outroOrg, pessoaB);
       const leitura = await lerMcp(tokenA, regra);

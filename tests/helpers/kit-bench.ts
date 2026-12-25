@@ -102,7 +102,8 @@ real() {
       # The copy of a volume or folder (/data) is a real archive: the kit reads it back before keeping it.
       if [ "\${2:-}" = tar ] && [ "\${#mounts[@]}" -gt 0 ]; then
         m="\${mounts[0]%:ro}"; m="\${m%:/data}"; case "$m" in /*) ;; *) m="$KIT_STATE/volumes/$m"; mkdir -p "$m" ;; esac
-        COPYFILE_DISABLE=1 tar czf - -C "$m" .; return
+        # Compressed apart: the tar of macOS pads its own gzip with zeros, which gunzip there reports as damage.
+        COPYFILE_DISABLE=1 tar cf - -C "$m" . | gzip -c; return
       fi
       case "\${2:-}" in psql|pg_dump) ;; *) return 0 ;; esac
       tool="$2"; shift 3
