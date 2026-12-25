@@ -373,6 +373,8 @@ as_que() { printf '%s\n' "$contas" | sed -n "s/^$1|//p" | paste -sd ',' - | sed 
 # shellcheck disable=SC2016
 DESTINO="$(pg_container postgres:17-alpine psql "$(url_do_restore)" -tAc "/*destino-da-carga*/
   with n as (select oid, nspname from pg_namespace where nspname <> 'public' and nspname !~ '^(pg_|information_schema\$)')
+  select '*|' || has_database_privilege(current_database(), 'create')
+  union all
   select nspname || '|' || has_schema_privilege(oid, 'create') from n
   union all
   select n.nspname || '.' || c.relname || '|' || case when has_schema_privilege(n.oid, 'usage') and has_table_privilege(c.oid, 'insert') and not row_security_active(c.oid)
@@ -428,7 +430,9 @@ corpo_do_dump() {
     function recusado(cab,   nome, esquema, i, k, cols) {
       sub(/^COPY /, "", cab); nome = cab; sub(/ .*/, "", nome); gsub(/"/, "", nome)
       esquema = nome; sub(/[.].*/, "", esquema)
-      if (!(esquema in tem)) return ""
+      # Ours, not of the platform: without them (`private` has the keys that open the data) the copy must stop, not go on.
+      if (esquema == "public" || esquema == "private") return ""
+      if (!(esquema in tem)) return tem["*"] == "false" ? nome : ""
       if (!(nome in tem)) return tem[esquema] == "false" ? nome : ""
       sub(/^[^(]*[(]/, "", cab); sub(/[)] FROM stdin;$/, "", cab); gsub(/[" ]/, "", cab)
       k = split(cab, cols, ",")
@@ -472,9 +476,8 @@ fi
 if [ "${estados[2]}" -ne 0 ]; then
   c_ylw "⚠ não consegui escrever o log da carga em ${TMPDIR:-/tmp} (disco cheio?). A carga correu; quem decide é a conferência."
 fi
-if [ -s "$MEUS_TMP.saltadas" ]; then
-  c_ylw "$(t "⚠ Este projeto não tem, ou não deixa escrever, estas tabelas internas do Supabase, e as linhas delas ficaram só na cópia: {1}." "$(paste -sd ' ' "$MEUS_TMP.saltadas")")"
-fi
+dizer_saltadas() { [ ! -s "$MEUS_TMP.saltadas" ] || c_ylw "$(t "⚠ Este projeto não tem, ou não deixa escrever, estas tabelas internas do Supabase, e as linhas delas ficaram só na cópia: {1}." "$(paste -sd ' ' "$MEUS_TMP.saltadas")")"; }
+dizer_saltadas
 if grep -q 'backslash commands are restricted' "$psql_log" 2>/dev/null; then
   die "O arquivo $DUMP traz comandos do psql, que um backup não tem: recusei-os (nenhum correu). NADA foi considerado restaurado. Não use este arquivo."
 fi
@@ -844,6 +847,7 @@ marca_da_carga=""
 religar_tudo
 conferir_o_env_da_copia
 c_grn "✓ banco restaurado — $tabelas_conferidas tabela(s) de public/auth conferidas contra os COPY do dump ($linhas_conferidas linha(s)); regras de acesso reaplicadas"
+dizer_saltadas
 listar_o_que_o_produto_nao_declara
 dizer_quem_voltou
 c_ylw "$(t "⚠ Voltou o que estava na cópia: quem foi removido de propósito depois dela tem de ser removido outra vez.")"
