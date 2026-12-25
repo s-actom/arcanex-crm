@@ -145,13 +145,10 @@ describe("criar mensagem: a conversa é a que a pessoa vê", () => {
     expect(rodar(pessoa(autor), nova(autor, campos))).toBe("1");
   });
 
-  // With the option on, a colleague's client is hidden everywhere it is pointed at, the shared
-  // conversation included: the invitation does not lift what the company asked to hide.
-  it("com a opção de esconder ligada, a convidada não lê nem responde na conversa do cliente do colega", () => {
+  it("a convidada lê e responde mesmo quando a ficha do contato é do colega", () => {
     expect(rodar(pessoa(CONVIDADA), `select 'R:' || count(*) from public.contacts where id = '${CONTATO_BETO}';`, COM_OPCAO_DE_ESCONDER)).toBe("0");
-    expect(rodar(pessoa(CONVIDADA), `select 'R:' || count(*) from public.conversations where id = '${CONV_BETO}';`, COM_OPCAO_DE_ESCONDER)).toBe("0");
-    expect(rodar(pessoa(CONVIDADA), nova(CONVIDADA, NA_DO_BETO), COM_OPCAO_DE_ESCONDER)).toContain("row-level security");
-    expect(rodar(pessoa(BETO), nova(BETO, NA_DO_BETO), COM_OPCAO_DE_ESCONDER)).toBe("1");
+    expect(rodar(pessoa(CONVIDADA), `select 'R:' || count(*) from public.conversations where id = '${CONV_BETO}';`, COM_OPCAO_DE_ESCONDER)).toBe("1");
+    expect(rodar(pessoa(CONVIDADA), nova(CONVIDADA, NA_DO_BETO), COM_OPCAO_DE_ESCONDER)).toBe("1");
   });
 
   // A message from the customer opens demands, routes and wakes the agent: only the server writes one.

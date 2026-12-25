@@ -102162,11 +102162,20 @@ returns setof uuid language sql stable security definer set search_path = '' as 
      and l.contact_id in (select e from private.fn_contactos_escondidos() e)
 $$;
 
+-- 9856: the conversations the caller was invited to. The invitation shows the conversation, never the contact's record.
+create or replace function private.fn_conversas_acompanhadas()
+returns setof uuid language sql stable security definer set search_path = '' as $$
+  select p.conversation_id from public.conversation_participants p where p.user_id = (select auth.uid()) and p.left_at is null
+$$;
+revoke all on function private.fn_conversas_acompanhadas() from public, anon;
+grant execute on function private.fn_conversas_acompanhadas() to authenticated, service_role;
+
 create or replace function private.fn_conversas_escondidas()
 returns setof uuid language sql stable security definer set search_path = '' as $$
   select c.id from public.conversations c
    where c.organization_id in (select s.organization_id from public.fn_contact_scope() s where not s.org_wide_read)
      and c.contact_id in (select e from private.fn_contactos_escondidos() e)
+     and c.id not in (select a from private.fn_conversas_acompanhadas() a)
 $$;
 
 -- The caller's own appointments, as owner or additional responsible.
@@ -102316,6 +102325,8 @@ $$;
 create or replace function private.fn_regra_do_contacto(p_tabela text)
 returns text language sql stable set search_path = '' as $$
   select case p_tabela
+           when 'conversations' then 'id in (select a from private.fn_conversas_acompanhadas() a) or ' || r
+           when 'messages' then 'conversation_id in (select a from private.fn_conversas_acompanhadas() a) or ' || r
            when 'crm_tasks' then 'assigned_to = (select auth.uid()) or ' || r
            when 'calendar_appointments' then
              'owner_user_id = (select auth.uid()) or id in (select m from private.fn_compromissos_meus() m) or ' || r
@@ -102402,7 +102413,8 @@ begin
             select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = t.tabela and p.permissive = 'PERMISSIVE'
                and p.cmd in (upper(v_cmd), 'ALL') and p.roles && array['public', 'authenticated']::name[]))
          and (v_cmd <> 'insert' or t.tabela <> 'crm_lead_activities') then
-        v_regra := case v_cmd when 'insert' then private.fn_ligacoes_do_contacto(t.tabela) else v_read end;
+        -- Answering in a conversation one was invited to is not a new link: a message always repeats the contact of its own.
+        v_regra := case when v_cmd = 'insert' and t.tabela <> 'messages' then private.fn_ligacoes_do_contacto(t.tabela) else v_read end;
         -- A wanted rule that comes out empty would drop the policy without a word.
         if v_regra is null then raise exception 'contacto_escondido: empty rule for % (%)', t.tabela, v_cmd; end if;
       end if;
@@ -102433,16 +102445,21 @@ begin
 end $$;
 revoke all on function public.fn_ligacao_a_contacto_escondido() from public, anon, authenticated, service_role;
 
-drop trigger if exists trg_ligacao_a_contacto_escondido on public.crm_tasks;
-create trigger trg_ligacao_a_contacto_escondido before update on public.crm_tasks
+create or replace trigger trg_ligacao_a_contacto_escondido before update on public.crm_tasks
   for each row when (current_user in ('authenticated', 'anon')
     and (old.contact_id is distinct from new.contact_id or old.lead_id is distinct from new.lead_id))
   execute function public.fn_ligacao_a_contacto_escondido();
 
-drop trigger if exists trg_ligacao_a_contacto_escondido on public.calendar_appointments;
-create trigger trg_ligacao_a_contacto_escondido before update on public.calendar_appointments
+create or replace trigger trg_ligacao_a_contacto_escondido before update on public.calendar_appointments
   for each row when (current_user in ('authenticated', 'anon')
     and (old.contact_id is distinct from new.contact_id or old.conversation_id is distinct from new.conversation_id))
+  execute function public.fn_ligacao_a_contacto_escondido();
+
+-- The three ways the calendar creates an appointment for a session run as their owner, where the rule for creating
+-- does not reach. The token still says who is asking; the server's own work carries nobody.
+create or replace trigger trg_ligacao_nova_a_contacto_escondido before insert on public.calendar_appointments
+  for each row when (current_user not in ('authenticated', 'anon') and auth.uid() is not null
+    and (new.contact_id is not null or new.conversation_id is not null))
   execute function public.fn_ligacao_a_contacto_escondido();
 
 -- An import carries the client's data in its rows (the refused ones have no contact to hide them by) and in its file
@@ -102490,6 +102507,12 @@ begin
       case when t.verbo = 'insert' or (t.verbo = 'update' and t.tabela = 'contacts') then v_regra end);
   end loop;
 end $$;
+
+-- An UPDATE or DELETE that names no row reads none, so the rule for reading the contacts does not reach it. What is
+-- written is left open: handing a contact over to a colleague hides it from who hands it over.
+select private.fn_repor_politica('contacts', 'contacto_escondido_' || v.verbo, v.verbo,
+    '(select not exists (select 1 from private.fn_orgs_restritas())) or id not in (select e from private.fn_contactos_escondidos() e)', v.escrita)
+  from (values ('update', 'true'), ('delete', null)) v(verbo, escrita);
 
 do $storage$ begin
   drop policy if exists "propostas: contacto escondido" on storage.objects;
@@ -104696,7 +104719,8 @@ begin
    where id = p_sale and organization_id = p_org
    for update;
 
-  if not found then
+  -- A sale hidden from this seller answers as if it were not there (9856).
+  if not found or p_sale in (select e from private.fn_ids_escondidos('sales') e) then
     raise exception 'comanda_nao_encontrada' using errcode = 'P0002';
   end if;
   if v_sale.status = 'finalized' then

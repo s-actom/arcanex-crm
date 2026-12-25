@@ -9,7 +9,7 @@ import { GOV_AGENT_A, GOV_AGENT_B, GOV_MANAGER, GOV_ORG, countAs, seedGov, sql }
 const id = (n: number) => `98470000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const [CONTATO, CONTA, VENDA, LANCAMENTO, ADMIN] = [id(1), id(2), id(3), id(4), id(5)] as const;
 
-const POLITICAS = `select coalesce(string_agg(tablename || ' ' || policyname || ' ' || qual, chr(10) order by tablename, policyname), '')
+const POLITICAS = `select coalesce(string_agg(tablename || ' ' || policyname || ' ' || concat_ws(' / ', qual, with_check), chr(10) order by tablename, policyname), '')
   from pg_policies where policyname like 'contacto\\_escondido\\_%';`;
 /** What applying the rule again would add or change. Empty: the policies are those the schema of now asks for. */
 const atrasadas = () => {
@@ -49,6 +49,14 @@ describe("o módulo financeiro", () => {
     expect(countAs(GOV_MANAGER, le)).toBe(1);
     expect(countAs(GOV_AGENT_A, le)).toBe(0);
     expect(atrasadas()).toEqual([]);
+  });
+
+  it("e não fecha a conta de um contacto escondido; o gestor sim", () => {
+    const fecha = (quem: string) => sql(`begin; select set_config('request.jwt.claims','{"sub":"${quem}","role":"authenticated"}',true);
+      set local role authenticated; select public.fn_finalizar_comanda('${GOV_ORG}', '${VENDA}', gen_random_uuid(), 0); rollback;`);
+    expect(() => fecha(GOV_AGENT_A)).toThrow(/comanda_nao_encontrada/);
+    // The manager gets past the sale and is stopped by the payment method that does not exist.
+    expect(() => fecha(GOV_MANAGER)).toThrow(/forma_de_pagamento_invalida/);
   });
 
   it("instalado duas vezes, fica igual", () => {
