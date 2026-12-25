@@ -70,9 +70,12 @@ afterEach(() => {
 async function enviar(
   actor: Parameters<typeof sendMessageHandler>[1]["actor"] = { type: "user", id: "55555555-5555-4555-8555-555555555555" },
   linhas = 0,
+  recusado = false,
 ) {
   const fetcher = vi.fn(async (url: string | URL | Request, _init?: RequestInit) =>
-    String(url).includes("check-exists") ? Response.json({ numberExists: true }) : Response.json({ id: "mensagem-fixture" }),
+    String(url).includes("check-exists")
+      ? Response.json({ numberExists: true })
+      : Response.json({ id: "mensagem-fixture" }, { status: recusado ? 422 : 200 }),
   );
   vi.stubGlobal("fetch", fetcher);
   const { supabase } = criarDubleDoHandler({
@@ -153,6 +156,14 @@ it("her answer leaves the queue and holds the AI back: the server writes what he
   expect(naConversa).toContainEqual({ bot_silenced_until: expect.any(String) });
   expect(servidor.filtros).toContainEqual(["conversations", "id", CONV]);
   expect(servidor.filtros).toContainEqual(["conversations", "organization_id", ORG]);
+});
+
+it("an answer the channel refused did not reach the customer: the conversation stays in the queue, and the AI is free", async () => {
+  const { resultado, saiu } = await enviar(undefined, 0, true);
+
+  expect(saiu).toBeDefined();
+  expect(resultado.status).toBe("failed");
+  expect(servidor.escritas.filter(([tabela]) => tabela === "conversations")).toEqual([]);
 });
 
 it.each([

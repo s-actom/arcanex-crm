@@ -351,6 +351,7 @@ async function gravarTelefoneDeFichaVazia(
     .eq("organization_id", p.organizationId)
     .eq("id", p.contactId)
     .is("phone_number", null)
+    .eq("is_personal", false)
     .select("id");
 
   if (error) return false;

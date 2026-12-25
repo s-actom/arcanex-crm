@@ -419,6 +419,13 @@ describe("#2593: o telefone informado pelo cliente", () => {
     expect(atualizacoes).toEqual([]);
   });
 
+  it("a contact made personal after it was read: the write itself asks again, so nothing reaches it", async () => {
+    const { db, atualizacoes } = dbDeTelefone({ ...FICHA_VAZIA }, { settings: OPCAO_LIGADA });
+    await proporDadoDoContato(db, { organizationId: ORG, contactId: CONTATO, campo: "phone_number", valor: "(11) 99999-8888" });
+    expect(atualizacoes).toHaveLength(1);
+    expect(atualizacoes[0]!.filtros).toMatchObject({ organization_id: ORG, id: CONTATO, is_personal: false });
+  });
+
   it("caso 1 — ficha SEM telefone com a opção LIGADA: grava sozinho em E.164, sem nascer proposta", async () => {
     const { db, inseridas, atualizacoes, atividades } = dbDeTelefone(
       { ...FICHA_VAZIA },

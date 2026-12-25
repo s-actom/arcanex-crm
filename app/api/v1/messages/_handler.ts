@@ -2536,7 +2536,7 @@ export async function sendMessageHandler(
   const gravarNaConversa = () =>
     registo.from("conversations").update(conversationUpdate, { count: "exact" }).eq("id", c.id).eq("organization_id", c.organization_id);
   let gravada = await gravarNaConversa();
-  if (ctx.actor.type === "user" && !gravada.error && gravada.count === 0) {
+  if (ctx.actor.type === "user" && message.status !== "failed" && !gravada.error && gravada.count === 0) {
     registo = createAdminClient();
     gravada = await gravarNaConversa();
   }
