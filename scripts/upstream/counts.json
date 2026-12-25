@@ -49,6 +49,7 @@
     "lower": 1241,
     "mail-domain": 8,
     "manual-import": 3,
+    "migration-stamps": 0,
     "no-embedded-keys": 1,
     "owner-docs": 22,
     "owner-email": 6,
@@ -86,5 +87,5 @@
     "voice-lower": 0,
     "waha-runbook": 9
   },
-  "tool": "1b231b35360f667b6540badca63ce5befbee69db9663931c2240a44bf2774b77"
+  "tool": "6aded257891a8661c6c2a2e05c3b1c47f7a985dbef799e44940ffbfc1a5a209c"
 }
