@@ -3247,22 +3247,31 @@ export type Database = {
         };
         Relationships: [];
       };
-      auth_mfa_attempts: {
+      auth_tentativas: {
         Row: {
-          failures: number;
+          bloqueado_ate: string | null;
+          dia: string;
+          falhas: number;
+          passe_ate: string | null;
+          tipo: string;
           user_id: string;
-          window_started_at: string;
         };
         ComputedFields: never;
         Insert: {
-          failures?: number;
+          bloqueado_ate?: string | null;
+          dia: string;
+          falhas?: number;
+          passe_ate?: string | null;
+          tipo: string;
           user_id: string;
-          window_started_at?: string;
         };
         Update: {
-          failures?: number;
+          bloqueado_ate?: string | null;
+          dia?: string;
+          falhas?: number;
+          passe_ate?: string | null;
+          tipo?: string;
           user_id?: string;
-          window_started_at?: string;
         };
         Relationships: [];
       };
@@ -3378,31 +3387,6 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
-      };
-      auth_tentativas: {
-        Row: {
-          bloqueado_ate: string | null;
-          dia: string;
-          falhas: number;
-          tipo: string;
-          user_id: string;
-        };
-        ComputedFields: never;
-        Insert: {
-          bloqueado_ate?: string | null;
-          dia: string;
-          falhas?: number;
-          tipo: string;
-          user_id: string;
-        };
-        Update: {
-          bloqueado_ate?: string | null;
-          dia?: string;
-          falhas?: number;
-          tipo?: string;
-          user_id?: string;
-        };
-        Relationships: [];
       };
       automation_rule_runs: {
         Row: {
@@ -8569,8 +8553,9 @@ export type Database = {
           source_id: string | null;
           source_module: string;
           type: string;
+          contato_pessoal: boolean | null;
         };
-        ComputedFields: never;
+        ComputedFields: "contato_pessoal";
         Insert: {
           actor_agent_id?: string | null;
           actor_kind?: string | null;
@@ -9438,8 +9423,9 @@ export type Database = {
           valid_until: string | null;
           versao: number;
           version_reason: string | null;
+          contato_pessoal: boolean | null;
         };
-        ComputedFields: never;
+        ComputedFields: "contato_pessoal";
         Insert: {
           ano?: number | null;
           briefing_json?: Json | null;
@@ -9709,8 +9695,9 @@ export type Database = {
           status: string;
           title: string;
           updated_at: string;
+          contato_pessoal: boolean | null;
         };
-        ComputedFields: never;
+        ComputedFields: "contato_pessoal";
         Insert: {
           assigned_to?: string | null;
           contact_id?: string | null;
@@ -9828,8 +9815,9 @@ export type Database = {
           payload: NonNullable<Json>;
           tz: string;
           updated_at: string;
+          contato_pessoal: boolean | null;
         };
-        ComputedFields: never;
+        ComputedFields: "contato_pessoal";
         Insert: {
           attempts?: number;
           cancel_reason?: string | null;
@@ -9956,8 +9944,9 @@ export type Database = {
           proximo_passo_em: string | null;
           revision: number;
           updated_at: string;
+          contato_pessoal: boolean | null;
         };
-        ComputedFields: never;
+        ComputedFields: "contato_pessoal";
         Insert: {
           aberta_em?: string;
           agent_case_id?: string | null;
@@ -11789,8 +11778,9 @@ export type Database = {
           timing_plan: Json | null;
           updated_at: string;
           version_id: string;
+          contato_pessoal: boolean | null;
         };
-        ComputedFields: never;
+        ComputedFields: "contato_pessoal";
         Insert: {
           agent_id?: string | null;
           appointment_id?: string | null;
@@ -19996,7 +19986,6 @@ export type Database = {
           error: true;
         } & "the function public.comando_da_conversa with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache";
       };
-<<<<<<< HEAD
       contato_dono_pessoal: {
         Args: {
           c: Omit<
@@ -20009,6 +19998,15 @@ export type Database = {
       contato_pessoal:
         | {
             Args: {
+              a: Omit<
+                Database["public"]["Tables"]["crm_lead_activities"]["Row"],
+                Database["public"]["Tables"]["crm_lead_activities"]["ComputedFields"]
+              >;
+            };
+            Returns: boolean;
+          }
+        | {
+            Args: {
               c: Omit<
                 Database["public"]["Tables"]["conversations"]["Row"],
                 Database["public"]["Tables"]["conversations"]["ComputedFields"]
@@ -20018,9 +20016,54 @@ export type Database = {
           }
         | {
             Args: {
+              d: Omit<
+                Database["public"]["Tables"]["demandas"]["Row"],
+                Database["public"]["Tables"]["demandas"]["ComputedFields"]
+              >;
+            };
+            Returns: boolean;
+          }
+        | {
+            Args: {
+              e: Omit<
+                Database["public"]["Tables"]["followup_enrollments"]["Row"],
+                Database["public"]["Tables"]["followup_enrollments"]["ComputedFields"]
+              >;
+            };
+            Returns: boolean;
+          }
+        | {
+            Args: {
+              j: Omit<
+                Database["public"]["Tables"]["cron_jobs"]["Row"],
+                Database["public"]["Tables"]["cron_jobs"]["ComputedFields"]
+              >;
+            };
+            Returns: boolean;
+          }
+        | {
+            Args: {
               l: Omit<
                 Database["public"]["Tables"]["crm_leads"]["Row"],
                 Database["public"]["Tables"]["crm_leads"]["ComputedFields"]
+              >;
+            };
+            Returns: boolean;
+          }
+        | {
+            Args: {
+              p: Omit<
+                Database["public"]["Tables"]["crm_proposals"]["Row"],
+                Database["public"]["Tables"]["crm_proposals"]["ComputedFields"]
+              >;
+            };
+            Returns: boolean;
+          }
+        | {
+            Args: {
+              t: Omit<
+                Database["public"]["Tables"]["crm_tasks"]["Row"],
+                Database["public"]["Tables"]["crm_tasks"]["ComputedFields"]
               >;
             };
             Returns: boolean;
@@ -20037,19 +20080,6 @@ export type Database = {
       decrypt_cpf:
         | { Args: { p_contact_id: string }; Returns: string }
         | { Args: { p_contact_id: string; p_purpose: string }; Returns: string };
-=======
-      // (9423) Duas assinaturas: `decrypt_cpf(uuid)` (a da 0762, intacta) e
-      // `decrypt_cpf(uuid, text)` com o propósito da leitura. O argumento é opcional
-      // no cliente porque a chamada de um argumento continua válida — é o export.
-      decrypt_cpf: { Args: { p_contact_id: string; p_purpose?: string | null }; Returns: string };
-      contato_pessoal:
-        | { Args: { p: Database["public"]["Tables"]["crm_proposals"]["Row"] }; Returns: boolean }
-        | { Args: { t: Database["public"]["Tables"]["crm_tasks"]["Row"] }; Returns: boolean }
-        | { Args: { d: Database["public"]["Tables"]["demandas"]["Row"] }; Returns: boolean }
-        | { Args: { e: Database["public"]["Tables"]["followup_enrollments"]["Row"] }; Returns: boolean }
-        | { Args: { j: Database["public"]["Tables"]["cron_jobs"]["Row"] }; Returns: boolean }
-        | { Args: { a: Database["public"]["Tables"]["crm_lead_activities"]["Row"] }; Returns: boolean };
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
       emit_event: {
         Args: {
           p_entity_id: string;
@@ -20395,13 +20425,17 @@ export type Database = {
         };
         Returns: Json;
       };
-<<<<<<< HEAD
       fn_autonomous_turn_revoked: {
         Args: { p_job: string; p_org: string };
-=======
-      fn_autonomous_turn_revoked: { Args: { p_job: string; p_org: string }; Returns: boolean };
+        Returns: boolean;
+      };
       fn_aviso_ao_alcance: {
-        Args: { p_org: string; p_para: string; p_ref_id: string; p_ref_kind: string };
+        Args: {
+          p_org: string;
+          p_para: string;
+          p_ref_id: string;
+          p_ref_kind: string;
+        };
         Returns: boolean;
       };
       fn_aviso_aponta_para_algo_que_existe: {
@@ -20410,7 +20444,6 @@ export type Database = {
       };
       fn_aviso_de_contato_pessoal: {
         Args: { p_org: string; p_ref_id: string; p_ref_kind: string };
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
         Returns: boolean;
       };
       fn_buscar_trechos_das_fontes: {
@@ -20845,7 +20878,6 @@ export type Database = {
         Args: { p_contact: string; p_org: string };
         Returns: number;
       };
-<<<<<<< HEAD
       fn_contato_remover_etiquetas: {
         Args: { p_contato: string; p_etiquetas: string[]; p_org: string };
         Returns: Json;
@@ -20863,6 +20895,10 @@ export type Database = {
           contact_id: string;
         }[];
       };
+      fn_contatos_pessoais_de_outras_pessoas: {
+        Args: Record<PropertyKey, never>;
+        Returns: string[];
+      };
       fn_conversa_da_conexao_que_voltou: {
         Args: {
           p_channel_session_id: string;
@@ -20879,14 +20915,14 @@ export type Database = {
         };
         Returns: string;
       };
-=======
-      fn_contatos_pessoais_de_outras_pessoas: { Args: Record<PropertyKey, never>; Returns: string[] };
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
       fn_conversa_remove_trechos_do_rag: {
         Args: { p_conversation: string; p_org: string };
         Returns: number;
       };
-      fn_conversas_pessoais_de_outras_pessoas: { Args: Record<PropertyKey, never>; Returns: string[] };
+      fn_conversas_pessoais_de_outras_pessoas: {
+        Args: Record<PropertyKey, never>;
+        Returns: string[];
+      };
       fn_conversation_assign: {
         Args: {
           p_conversation_id: string;
@@ -21817,6 +21853,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      fn_let_known_network_in: {
+        Args: { p_email: string; p_hash: string };
+        Returns: undefined;
+      };
       fn_levar_negocio_para_funil: {
         Args: {
           p_destino: string;
@@ -21870,7 +21910,6 @@ export type Database = {
         };
         Returns: Json;
       };
-<<<<<<< HEAD
       fn_lgpd_chave_da_marca: { Args: { p_org: string }; Returns: number };
       fn_lgpd_cita: {
         Args: { p_agulhas: string[]; p_texto: string };
@@ -22047,6 +22086,7 @@ export type Database = {
         Args: { p_contatos: string[]; p_org: string };
         Returns: string[];
       };
+      fn_limite_de_tentativas_do_auth: { Args: { event: Json }; Returns: Json };
       fn_limite_do_plano: {
         Args: { p_org: string; p_recurso: string };
         Returns: number;
@@ -22073,12 +22113,6 @@ export type Database = {
         Returns: undefined;
       };
       fn_llm_do_molde_de_ia: { Args: Record<PropertyKey, never>; Returns: Json };
-=======
-      fn_lgpd_redigir_tool_calls: { Args: { p_tool_calls: Json }; Returns: Json };
-      fn_lgpd_rotulo_anonimizado: { Args: { p_contact_id: string }; Returns: string };
-      fn_limite_de_tentativas_do_auth: { Args: { event: Json }; Returns: Json };
-      fn_limite_do_plano: { Args: { p_org: string; p_recurso: string }; Returns: number };
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
       fn_log_event: {
         Args: {
           p_event_type: string;
@@ -22258,7 +22292,6 @@ export type Database = {
           link_id: string;
         }[];
       };
-      fn_mfa_verification_attempt: { Args: { event: Json }; Returns: Json };
       fn_microsoft_appointment_apply: {
         Args: {
           p_cancel: boolean;

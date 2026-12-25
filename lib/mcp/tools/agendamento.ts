@@ -814,9 +814,9 @@ async function semDerrubarOTurno<T>(
       (e.code === "agenda_amigo_context_required"
         ? AMIGO_CONTEXT_REQUIRED
         : e.code === "agenda_amigo_unconfirmed"
-          ? "A operação no Amigo precisa de conferência humana. Não confirme a marcação ao paciente nem repita: avise que a equipe confere."
+          ? "A operação no Amigo precisa de conferência humana. Não repita: diga ao paciente que a marcação ainda não está confirmada e passe a conversa para a equipe conferir."
           : ENSINO_POR_CODIGO[e.code]) ??
-      "não consegui completar agora. Avise que alguém da equipe confirma o horário.";
+      `não consegui completar agora: ${OFERECA_A_EQUIPE}.`;
     if (e instanceof FalhaExplicada) mensagem = e.message;
     else if (e.status >= 500) {
       falhaInterna(ctx, ferramenta, e);
@@ -834,17 +834,7 @@ async function semDerrubarOTurno<T>(
             provider: "amigo",
           }
         : {}),
-<<<<<<< HEAD
-      mensagem:
-        (e.code === "agenda_amigo_context_required"
-          ? AMIGO_CONTEXT_REQUIRED
-          : e.code === "agenda_amigo_unconfirmed"
-            ? "A operação no Amigo precisa de conferência humana. Não repita: diga ao paciente que a marcação ainda não está confirmada e passe a conversa para a equipe conferir."
-            : ENSINO_POR_CODIGO[e.code]) ??
-        `não consegui completar agora: ${OFERECA_A_EQUIPE}.`,
-=======
       mensagem,
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
     };
   }
 }

@@ -111,16 +111,13 @@ export async function openSharedContactConversation(
   admin: Admin,
   organizationId: string,
   input: OpenSharedContactInput,
-<<<<<<< HEAD
-  /** A signed-in caller: a contact their session does not see is answered as not found. */
-  caller?: Caller,
-=======
   /**
    * Quem abre pela sessão diz se alcança a conversa que já existe, ANTES de ela ser
    * tocada: `ensureConversation` reabre a fechada. `false` = nada muda.
    */
   podeAbrir?: (conversationId: string) => Promise<boolean>,
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
+  /** A signed-in caller: a contact their session does not see is answered as not found. */
+  caller?: Caller,
 ): Promise<OpenSharedContactResult> {
   /**
    * QUEM ESCOLHEU O CANAL RESPONDE POR ELE (#3483).

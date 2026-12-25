@@ -38,13 +38,12 @@ vi.mock("next/navigation", () => ({ redirect: h.redirect }));
 vi.mock("@/lib/http/ip-do-cliente", () => ({ ipDoCliente: () => null }));
 vi.mock("@/lib/auth/server", () => ({ loadAuthUser: h.loadAuthUser }));
 vi.mock("@/lib/auth/cache-curto", () => ({ invalidarUsuario: h.invalidar }));
-<<<<<<< HEAD
 const forget = vi.hoisted(() => vi.fn(async (_id: string) => undefined));
 vi.mock("@/lib/auth/dispositivo-confiavel", () => ({ esquecerDispositivosConfiaveis: forget }));
-=======
 vi.mock("@/lib/auth/tentativas-no-servico", () => ({ zerarTentativasNoServico: h.zerar }));
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 vi.mock("@/lib/audit", () => ({ audit: h.audit }));
+const remember = vi.hoisted(() => vi.fn(async (_id: string, _email: string, _ip: string | null) => undefined));
+vi.mock("@/lib/auth/known-network", () => ({ rememberNetwork: remember }));
 const endAccess = vi.hoisted(() => vi.fn(async (_userId: string, _keep?: string) => undefined));
 vi.mock("@/lib/auth/end-issued-access", () => ({ endIssuedAccess: endAccess }));
 vi.mock("@/lib/logger", () => ({ logger: { error: h.log, warn: vi.fn(), info: vi.fn() } }));
@@ -109,6 +108,15 @@ beforeEach(() => {
 });
 
 describe("trocarSenhaProvisoria — o gate do primeiro acesso", () => {
+  it("the network the password was changed from is known again; a refused change remembers nothing", async () => {
+    await trocarSenhaProvisoria(entrada);
+    expect(remember).toHaveBeenCalledWith(USER_ID, "pessoa@empresa.test", null);
+    remember.mockClear();
+    h.updateUser.mockResolvedValue({ data: { user: null }, error: { code: "x", message: "x" } });
+    await trocarSenhaProvisoria(entrada);
+    expect(remember).not.toHaveBeenCalled();
+  });
+
   it("troca a senha, apaga a marca, derruba o snapshot e leva para /app", async () => {
     const res = await trocarSenhaProvisoria(entrada);
 

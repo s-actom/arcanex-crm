@@ -112,7 +112,6 @@ if [ "${1:-}" = "--podar" ]; then
   exit 0
 fi
 
-<<<<<<< HEAD
 if [ -n "$PENDENTE" ] && [ "${BACKUP_COM_ACESSO_PENDENTE:-0}" != 1 ]; then
   die "há uma restauração que não fechou neste banco: não fiz o backup (ele copiaria um banco pela metade). Conclua com: bash selfhost-kit/update.sh --force"
 fi
@@ -132,10 +131,6 @@ if [ "$porta" = f ] || [ -n "$PENDENTE" ]; then
   c_ylw "⚠ o acesso ao banco está fechado: esta cópia fica assinalada assim, e restaurá-la não abre o acesso sozinha."
 fi
 
-# Timestamp vem do host (não do script) pra manter determinismo do kit.
-# Depois da trava de propósito: dois processos não podem nascer com o mesmo nome.
-ts="$(date +%Y%m%d-%H%M%S)"
-=======
 # The lock serializes writers, but the host clock can repeat a second. Keep
 # all files from a previous attempt together, including surviving companions
 # whose database dump has already been removed by retention.
@@ -148,7 +143,6 @@ while [ -e "$BACKUP_DIR/db-$ts.sql.gz" ] || [ -e "$BACKUP_DIR/waha-$ts.tgz" ] ||
   sequencia=$((sequencia + 1))
   ts="$base_ts-$sequencia"
 done
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 
 step "Dump do banco → $BACKUP_DIR/db-$ts.sql.gz"
 # Pela conexão de SCHEMA (url_do_schema), não pela do app: `pg_dump` só despeja

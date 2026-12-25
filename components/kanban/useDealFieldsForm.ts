@@ -7,7 +7,8 @@ import { useT } from "@/hooks/i18n/useT";
 import { useEditLead } from "@/hooks/kanban/useUpdateLead";
 import { updateLeadSchema, type UpdateLeadInput } from "@/lib/schemas/leads";
 import type { Lead } from "@/lib/types/leads";
-import { parseReaisToCents } from "@/lib/money";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { lerRecorrenciaDoFormulario } from "@/lib/leads/valor-recorrente";
 
 export interface DealFormValues {
@@ -80,6 +81,7 @@ export function useDealFieldsForm(
   open = true,
 ) {
   const t = useT();
+  const idioma = useIdioma();
   const edit = useEditLead(pipelineId);
   const initial = fromLead(lead);
   const form = useForm<DealFormValues>({ defaultValues: initial });
@@ -136,7 +138,7 @@ export function useDealFieldsForm(
     if (edited.has("contactId")) patch.contact_id = values.contactId;
     if (edited.has("valueReais")) {
       const reais = values.valueReais.trim();
-      const cents = reais ? parseReaisToCents(reais, moeda) : null;
+      const cents = reais ? lerCampoDeMoeda(reais, moeda, idioma) : null;
       if (reais && cents === null) {
         setError("valueReais", { message: t("Valor inválido") });
         return null;
@@ -146,7 +148,7 @@ export function useDealFieldsForm(
     if (edited.has("valorRecorrenteReais")) {
       // Clearing a previously populated amount clears its duration, too.
       const clearedAmount = baseline.valorRecorrenteReais !== "" && values.valorRecorrenteReais.trim() === "";
-      const leitura = lerRecorrenciaDoFormulario(values.valorRecorrenteReais, clearedAmount ? "" : values.recorrenciaMeses, moeda);
+      const leitura = lerRecorrenciaDoFormulario(values.valorRecorrenteReais, clearedAmount ? "" : values.recorrenciaMeses, moeda, idioma);
       if (!leitura.ok) {
         setError(leitura.campo === "valor" ? "valorRecorrenteReais" : "recorrenciaMeses", {
           message: leitura.motivo === "valor_invalido"

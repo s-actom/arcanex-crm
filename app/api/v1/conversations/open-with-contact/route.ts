@@ -136,9 +136,6 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   try {
     const admin = createAdminClient();
-<<<<<<< HEAD
-    const result = await openSharedContactConversation(admin, authz.organizationId, input, callerOf(authz));
-=======
     // Na sessão, o alcance é conferido antes de abrir: a conversa de um colega não é
     // reaberta por quem não a enxerga. O token alcança a organização.
     const result = await openSharedContactConversation(
@@ -148,8 +145,8 @@ export async function POST(req: NextRequest): Promise<Response> {
       authz.via === "session"
         ? (conversationId) => podeAbrirConversa(authz.supabase, admin, authz, conversationId, requestId)
         : undefined,
+      callerOf(authz),
     );
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
     // #3479: a conversa que o clique abriu nasce de quem clicou. Sem isto, em
     // "Só os seus" o Atendente abre uma conversa que ele não enxerga (dona:
     // ninguém) — ver o bloco de `assumirConversaSeLivre`.

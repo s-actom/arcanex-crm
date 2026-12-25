@@ -21,13 +21,13 @@
 import { modeloEmVigor } from "@/lib/ai/modelos-com-fim";
 
 /** Os idiomas que o produto serve na voz — e que o Whisper recebe por extenso. */
-const CODIGOS_DO_WHISPER: ReadonlySet<string> = new Set(["pt", "es", "en", "fr", "tr", "zh"]);
+const CODIGOS_DO_WHISPER: ReadonlySet<string> = new Set(["pt", "es", "en", "fr", "tr", "zh", "uk"]);
 
 /**
  * `organizations.locale` → o código que o Whisper espera (`language`).
  *
  * `pt-BR`/`pt-PT`/`pt` → `"pt"`; `es-AR`/`es-419`/`es` → `"es"`;
- * `en-US`/`en` → `"en"`; `fr-CA`/`fr` → `"fr"`; `tr` → `"tr"`; `zh-CN` → `"zh"`;
+ * `en-US`/`en` → `"en"`; `fr-CA`/`fr` → `"fr"`; `tr` → `"tr"`; `zh-CN` → `"zh"`; `uk` → `"uk"`;
  * nulo, vazio ou desconhecido (`de-DE`) → `null`: the service detects it.
  */
 export function idiomaDaTranscricao(locale: string | null | undefined): string | null {

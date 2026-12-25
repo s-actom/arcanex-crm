@@ -91,11 +91,8 @@ function adminFalso() {
       expect(nome).toBe("agent_inbox_items");
       const filtros: Array<[keyof Linha, unknown]> = [];
       let patch: Partial<Linha> | null = null;
-<<<<<<< HEAD
       let semRefKind: string | null = null;
-=======
       let ids: string[] | null = null;
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
       const cadeia = {
         in(_coluna: "id", valores: string[]) {
           ids = valores;
@@ -122,12 +119,10 @@ function adminFalso() {
           if (!patch) return cadeia;
           if (erroDoBanco) return Promise.resolve({ data: null, error: erroDoBanco });
           const alvo = tabela.filter(
-<<<<<<< HEAD
             (linha) =>
-              filtros.every(([c, v]) => linha[c] === v) && (!semRefKind || linha.ref_kind !== semRefKind),
-=======
-            (linha) => (ids === null || ids.includes(linha.id)) && filtros.every(([c, v]) => linha[c] === v),
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
+              (ids === null || ids.includes(linha.id)) &&
+              filtros.every(([c, v]) => linha[c] === v) &&
+              (!semRefKind || linha.ref_kind !== semRefKind),
           );
           if (patch) for (const linha of alvo) Object.assign(linha, patch);
           return Promise.resolve({ data: alvo.map((l) => ({ id: l.id })), error: null });

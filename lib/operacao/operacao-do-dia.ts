@@ -207,6 +207,15 @@ function contatoDaLinha(id: string | null, c: ContatoLido | undefined): ContatoD
   };
 }
 
+/** The same client, with the notices for administrators left out of every read. */
+function semAvisosDeAdministracao(cliente: SupabaseClient): SupabaseClient {
+  return {
+    from: (tabela: string) => ({
+      select: (colunas: string) => cliente.from(tabela).select(colunas).or(SEM_AVISOS_DE_ADMINISTRACAO),
+    }),
+  } as unknown as SupabaseClient;
+}
+
 export async function montarOperacaoDoDia(entrada: EntradaDaOperacao): Promise<OperacaoDoDia> {
   const { db, admin, orgId, userId, dia, fuso, config } = entrada;
   const agora = entrada.agora ?? new Date();
@@ -463,26 +472,11 @@ export async function montarOperacaoDoDia(entrada: EntradaDaOperacao): Promise<O
   );
 
   type AvisoLido = { id: string; kind: string; title: string; severity: string; created_at: string };
-<<<<<<< HEAD
-  const avisosLidos: AvisoLido[] = !estadoDoMomento ? [] : exigir<AvisoLido[]>(
-    "avisos abertos",
-    await db
-      .from("agent_inbox_items")
-      .select("id, kind, title, severity, created_at")
-      .eq("organization_id", orgId)
-      .eq("status", "open")
-      .in("kind", [...AVISOS_DE_FALHA])
-      // LGPD notices stay in the inbox, which filters them by role.
-      .or(SEM_AVISOS_DE_ADMINISTRACAO)
-      .order("created_at", { ascending: false })
-      .limit(TETO_POR_SECAO),
-  );
-  tetado("avisos", avisosLidos.length);
-=======
   let avisosLidos: AvisoLido[] = [];
   if (estadoDoMomento) {
     const lidos = await lerAvisosEmJanelas<AvisoLido>(
-      { sessao: db, admin },
+      // LGPD notices stay in the inbox, which filters them by role.
+      { sessao: semAvisosDeAdministracao(db), admin },
       { orgId, userId, status: "open", kinds: AVISOS_DE_FALHA },
       { colunas: "id, kind, title, severity, created_at", janelas: 1, parar: TETO_POR_SECAO },
     );
@@ -491,7 +485,6 @@ export async function montarOperacaoDoDia(entrada: EntradaDaOperacao): Promise<O
     // Há avisos além da janela examinada, ou a lista encheu: a tela diz que há mais.
     if (!lidos.completo || avisosLidos.length >= TETO_POR_SECAO) truncado.push("avisos");
   }
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 
   // ── 7. Hidratar: contatos, números, resumos, próximas ações, conversas dos negócios ──
   const negocios = [...ganhos, ...perdidos, ...emProposta];

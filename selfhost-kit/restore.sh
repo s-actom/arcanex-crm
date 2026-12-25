@@ -62,7 +62,7 @@ if acesso_pendente && [ "$(ler_registo etapa)" = ficheiros ] && marca_deste_banc
   pausar_o_que_fala_com_o_banco
   repor_os_ficheiros || { avisar_sistema_desligado; exit 1; }
   servicos="$(ler_registo servicos)"
-  travao_do_segundo_fator
+  travao_do_login
   acesso_concluido || die "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$PROJECT_DIR")"
   manutencao_desce
   religar_o_supabase
@@ -488,10 +488,6 @@ conf_dir="$(mktemp -d "$MEUS_TMP.conf.XXXXXX")" \
 #    auth só é guardado quando é EXATAMENTE `COPY auth.<nome> (<colunas>) FROM
 #    stdin;` com nomes simples; fora disso a tabela não é recarregada, e a
 #    conferência decide.
-<<<<<<< HEAD
-if ! gunzip -c "$DUMP" 2>/dev/null | awk -v dir="$conf_dir" '
-      BEGIN { q = "(\"([^\"]|\"\")*\"|[^ .\"(]+)" }
-=======
 # For a paired local archive, the two Storage metadata tables are checked
 # separately. Their result cannot override the public/auth verification.
 esperado_storage=""
@@ -499,7 +495,7 @@ if [ "${SINGLE_SERVER:-0}" = "1" ] && [ -f "$STORAGE_TAR" ]; then
   esperado_storage="$conf_dir/esperado-storage"
 fi
 if ! gunzip -c "$DUMP" 2>/dev/null | awk -v dir="$conf_dir" -v storage_arq="$esperado_storage" '
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
+      BEGIN { q = "(\"([^\"]|\"\")*\"|[^ .\"(]+)" }
       !dentro && /^COPY / {
         # A quoted name may hold a line break: the header ends where it says so.
         while ($0 !~ /FROM stdin;$/ && (getline mais) > 0) $0 = $0 "\n" mais
@@ -509,7 +505,11 @@ if ! gunzip -c "$DUMP" 2>/dev/null | awk -v dir="$conf_dir" -v storage_arq="$esp
         gsub(/\n/, "\001", nome); gsub(/[|]/, "\002", nome)
         dentro = 1; alvo = ""; bloco = ""; n = 0
         if (nome ~ /^public\./ || (nome ~ /^auth\./ && nome != "auth.schema_migrations")) alvo = nome
-        else if (storage_arq != "" && (nome == "storage.objects" || nome == "storage.buckets")) alvo = nome
+        else if (storage_arq != "") {
+          # pg_dump may quote these names; only the two bare ones reach the query.
+          sem_aspas = nome; gsub(/"/, "", sem_aspas)
+          if (sem_aspas == "storage.objects" || sem_aspas == "storage.buckets") alvo = sem_aspas
+        }
         id = "(\"[a-z_][a-z0-9_]*\"|[a-z_][a-z0-9_]*)"
         if (alvo ~ /^auth\./ && $0 ~ ("^COPY auth\\.[a-z_][a-z0-9_]* \\(" id "(, " id ")*\\) FROM stdin;$")) {
           bloco = dir "/copy." (++k); print > bloco
@@ -762,7 +762,6 @@ if ! gravar_registo etapa=banco; then
 elif [ -n "$COPIA_FECHADA" ]; then
   motivo="$(t "esta cópia foi tirada com o acesso fechado, por isso não abro nada sozinho")"
 else
-<<<<<<< HEAD
   marca_da_carga="$(cat "$(arquivo_em_curso)")"
   [ "$linha_da_porta" -gt 0 ] || porta_do_arquivo="$SQL_DA_PORTA $(sql_para_fechar_a_copia "$PROJECT_DIR/supabase/baseline.sql")"
   # O baseline desta versão pode pedir uma extensão que a do dump ainda não usava.
@@ -781,57 +780,28 @@ else
   marca_da_carga="$(cat "$(arquivo_em_curso)")"
 fi
 
+# repor_os_ficheiros claims success on its own: when the Storage metadata did not
+# match, that line says so instead.
+if [ -n "$storage_incompleto" ]; then
+  c_grn() {
+    if [ "$*" = "✓ anexos restaurados" ]; then
+      c_ylw "$(t "⚠ Os arquivos dos anexos foram extraídos, mas os metadados do Storage não conferem. Veja as contagens acima e confira se consegue acessar os anexos.")"
+    else
+      paint 32 "$*"
+    fi
+  }
+fi
 faltam=""
 repor_os_ficheiros || faltam=1
 if [ "${SINGLE_SERVER:-0}" = 1 ] && [ ! -f "$STORAGE_TAR" ]; then
   c_ylw "⚠ Não achei $(basename "$STORAGE_TAR") ao lado do dump: o banco voltou, os ANEXOS não."
 fi
-=======
-  acesso_concluido
-  marca_da_carga=""
-  religar_tudo
-  c_grn "✓ banco restaurado — $tabelas_conferidas tabela(s) de public/auth conferidas contra os COPY do dump ($linhas_conferidas linha(s)); regras de acesso reaplicadas"
-fi
-
-# Restaura o estado das sessões do WhatsApp (WAHA) se o snapshot emparelhado existir
-if [ -f "$WAHA_TAR" ]; then
-  step "Restaurando sessões do WhatsApp de $WAHA_TAR"
-  vol="$(volume_waha_data)"
-  WAHA_DIR="$(cd "$(dirname "$WAHA_TAR")" && pwd)"
-  WAHA_FILE="$(basename "$WAHA_TAR")"
-  docker run --rm -v "${vol}:/data" -v "${WAHA_DIR}:/in:ro" alpine:3.20 \
-    sh -c "rm -rf /data/* && tar xzf /in/${WAHA_FILE} -C /data" \
-    && c_grn "✓ sessões do WhatsApp restauradas" \
-    || die "Falha ao restaurar sessões do WhatsApp. O banco JÁ foi restaurado; as sessões podem estar incompletas. Confira o volume antes de reiniciar o app — repetir este script não restaura por cima do banco."
-fi
-
-# Single-server: os anexos voltam junto com o banco (ver backup.sh).
-if [ "${SINGLE_SERVER:-0}" = "1" ]; then
-  if [ -f "$STORAGE_TAR" ]; then
-    step "Restaurando os arquivos anexados de $STORAGE_TAR"
-    docker run --rm -v "$(dir_do_supabase)/volumes/storage:/data" \
-      -v "$(cd "$(dirname "$STORAGE_TAR")" && pwd):/in:ro" alpine:3.20 \
-      sh -c "find /data -mindepth 1 -delete && tar xzf /in/$(basename "$STORAGE_TAR") -C /data" \
-      || die "Falha ao restaurar os anexos. O banco JÁ foi restaurado; os anexos podem estar incompletos. Confira o Storage antes de reiniciar o app — repetir este script não restaura por cima do banco."
-    if [ -n "$storage_incompleto" ]; then
-      c_ylw "⚠ Os arquivos dos anexos foram extraídos, mas os metadados do Storage não conferem. Veja as contagens acima e confira se consegue acessar os anexos."
-    else
-      c_grn "✓ anexos restaurados"
-    fi
-  else
-    c_ylw "⚠ Não achei $(basename "$STORAGE_TAR") ao lado do dump: o banco voltou, os ANEXOS não."
-  fi
-fi
-
-# O dump pode ser de uma versão sem a função que o serviço de login consulta.
-sincronizar_limite_de_tentativas_do_gotrue
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 
 [ -z "$motivo" ] || die "Restauração INCOMPLETA: $motivo."
 [ -z "$faltam" ] || exit 1
 
 # Only now, with everything in place, does the record end and the rest come back.
-travao_do_segundo_fator
+travao_do_login
 acesso_concluido || c_ylw "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$PROJECT_DIR")"
 marca_da_carga=""
 religar_tudo

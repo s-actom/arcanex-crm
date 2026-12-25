@@ -470,10 +470,10 @@ set_env_var "$app_env" APP_LOCALE "$APP_LOCALE"
 # zeradas: re-rodar este script nao pode apagar uma chave posta depois.
 set_env_var "$app_env" SENTRY_DSN off
 
-# Run again over an installation with the limit of second factor attempts on: an old copy may
-# have lost its function, and then the login service refuses every code. The install.sh below
+# Run again over an installation with the limit of sign-in attempts on: an old copy may
+# have lost its function, and then the login service refuses everybody. The install.sh below
 # only looks at it after the database step, and it can stop before that.
-[[ "$(ler_env "$supabase_env" ARCANEX_MFA_BRAKE)" != true ]] || (load_env "$app_env"; travao_do_segundo_fator)
+[[ "$(ler_env "$supabase_env" LIMITE_DE_TENTATIVAS_NO_AUTH)" != true ]] || (load_env "$app_env"; travao_do_login)
 
 step "$(t "Configurando o CRM sem perguntas adicionais")"
 cd "$ROOT_DIR"

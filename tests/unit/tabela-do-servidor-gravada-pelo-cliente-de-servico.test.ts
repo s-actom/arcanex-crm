@@ -38,6 +38,8 @@ const DO_SERVIDOR = { lead_state: ["update"], cron_jobs: ["insert"], webhook_eve
 
 function banco(quem: Chamada["quem"]) {
   return {
+    // A seller the "hide other sellers' contacts" option does not restrict (session-sees).
+    rpc: async () => ({ data: [{ organization_id: ORG, org_wide_read: true }], error: null }),
     from(tabela: string) {
       const c: Chamada = { quem, tabela, op: "select", filtros: {} };
       estado.chamadas.push(c);
@@ -128,7 +130,8 @@ describe("a parte do servidor vai pelo cliente de serviço", () => {
     expect(doServidor("webhook_events_log", "select")).toEqual([
       expect.objectContaining({
         quem: "servico",
-        filtros: { organization_id: ORG, webhook_path_token: "endereco-da-fonte" },
+        // `provider`: only what this source received; a channel archive never comes out here.
+        filtros: { organization_id: ORG, provider: "generic", webhook_path_token: "endereco-da-fonte" },
       }),
     ]);
     expect(chamadas().find((c) => c.tabela === "webhook_sources")).toMatchObject({

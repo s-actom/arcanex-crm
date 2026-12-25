@@ -1,10 +1,6 @@
 import { MAXIMO_DE_FOTOS } from "@/lib/catalogo/fotos";
-<<<<<<< HEAD
-import { parseCsv } from "@/lib/contacts/csv";
-import type { Escrita } from "@/lib/money";
-=======
 import { lerCsvDeImportacao } from "@/lib/csv/texto";
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
+import type { Escrita } from "@/lib/money";
 import { precoParaCentavos } from "@/lib/schemas/produtos";
 
 /**

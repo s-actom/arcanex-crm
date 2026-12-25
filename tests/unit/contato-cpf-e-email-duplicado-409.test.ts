@@ -511,10 +511,10 @@ describe("#3084 — PATCH com e-mail repetido vira 409 contact_exists", () => {
   });
 });
 
-describe("a ficha com o dado está fora da vista de quem cadastra: 409 sem o id", () => {
+describe("a ficha com o dado está fora da vista de quem cadastra: 409 neutro, sem o id nem a existência", () => {
   it.each([
-    ["CPF", INDICE_CPF, { cpf_hash: CPF_HASH }, { cpf: CPF }, "Já existe um contato com este CPF."],
-    ["e-mail", INDICE_EMAIL, { email: EMAIL }, { email: EMAIL }, "Já existe um contato com este e-mail."],
+    ["CPF", INDICE_CPF, { cpf_hash: CPF_HASH }, { cpf: CPF }, "Não é possível usar este documento. Fale com o gestor."],
+    ["e-mail", INDICE_EMAIL, { email: EMAIL }, { email: EMAIL }, "Não é possível usar este e-mail. Fale com o gestor."],
   ])("%s", async (_dado, indice, gravado, entrada, message) => {
     const erro = await erroDe(
       criar(
@@ -530,7 +530,7 @@ describe("a ficha com o dado está fora da vista de quem cadastra: 409 sem o id"
       ),
     );
 
-    expect(erro).toMatchObject({ status: 409, code: "contact_exists", message });
+    expect(erro).toMatchObject({ status: 409, code: "conflict", message });
     expect(erro.details).toBeUndefined();
   });
 });

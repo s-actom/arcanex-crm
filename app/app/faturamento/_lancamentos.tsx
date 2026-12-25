@@ -100,13 +100,8 @@ export function ListaDeLancamentos({
   // Digitado na moeda da organização, viram centavos aqui (#3367). `lerCampoDeMoeda`
   // devolve null no que não é dinheiro, e o botão fica desabilitado — em vez de
   // mandar NaN para uma rota que escreve no extrato.
-<<<<<<< HEAD
   const cents = lerCampoDeMoeda(valor, moeda, idioma);
-  const pode = podeLancar && descricao.trim().length > 0 && cents !== null && contaId !== "";
-=======
-  const cents = parseReaisToCents(valor, moeda);
   const pode = podeLancar && !criando && descricao.trim().length > 0 && cents !== null && contaId !== "";
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 
   return (
     <section className="rounded-md border border-border p-3">

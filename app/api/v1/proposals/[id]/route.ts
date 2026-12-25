@@ -15,11 +15,8 @@ import { resolverItensDaProposta } from "@/lib/propostas/itens";
 import { propostaItemSchema } from "@/lib/schemas/propostas";
 import { resolverAvisoDeRevisaoSeProntaOuEncerrada } from "@/lib/propostas/aviso-de-revisao";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
-<<<<<<< HEAD
 import { refuseUnseen } from "@/lib/contacts/session-sees";
-=======
 import { createAdminClient } from "@/lib/supabase/admin";
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 
 export const dynamic = "force-dynamic";
 

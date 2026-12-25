@@ -62,9 +62,6 @@ import { TEXTOS_RECADOS } from "./recados";
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
-<<<<<<< HEAD
-
-=======
   // A caixa de publicar mostra o que muda (PublishConfirmDialog).
   "Chave da instalação": { es: "Clave de la instalación" },
   "alterado": { es: "modificado" },
@@ -73,7 +70,6 @@ export const DICIONARIO: Traducoes = {
   "Este rascunho é igual à versão publicada: publicar não muda o atendimento.": { es: "Este borrador es igual a la versión publicada: publicar no cambia la atención." },
   "O rascunho mudou depois que você abriu esta caixa, e nada foi publicado. O que aparece abaixo já é o conteúdo novo: confira e publique de novo.": { es: "El borrador cambió después de que abriste este cuadro, y no se publicó nada. Lo que aparece abajo ya es el contenido nuevo: revísalo y publica de nuevo." },
   "Materiais que ele consulta": { es: "Materiales que consulta" },
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   "Consultar indicadores com assistente": { es: "Consultar indicadores con el asistente", en: "Consult indicators with the assistant" },
   "Explica oportunidades e números consultados na organização, sem alterar registros.": { es: "Explica oportunidades y cifras de la organización sin modificar registros.", en: "Explains opportunities and figures from the company’s records." },
   "O assistente avisa que não conseguiu consultar os indicadores da empresa.": { es: "El asistente avisa que no pudo consultar los indicadores de la empresa.", en: "The assistant reports that it could not consult company indicators." },

@@ -52,7 +52,7 @@ const DA_EMPRESA = [
 const DA_GESTAO = ["hotelaria_reserva", "org_memory_entry"];
 const AVISO = {
   daConversa: id(91), doCaso: id(92), daProposta: id(93), daOrg: id(94),
-  daAna: id(95), doBruno: id(96), conversaApagada: id(97), pessoalDaConversa: id(98),
+  daAna: id(95), doBruno: id(96), conversaApagada: id(97), pessoalDaConversa: id(98), duvidaDeSaida: id(99),
 };
 
 const ve = (quem: string, tabela: string, linha: string, coluna = "id") =>
@@ -110,6 +110,7 @@ beforeAll(() => {
       ('${FICHAS.task[0]}', '${ORG}', 'Do Bruno', '${BRUNO}'), ('${FICHAS.task[1]}', '${ORG}', 'Da Ana', '${ANA}');
     insert into public.agent_inbox_items (id, organization_id, kind, ref_kind, ref_id, para_user_id, title) values
       ('${AVISO.daConversa}', '${ORG}', 'other', 'conversation', '${CONVERSA}', null, 'a conversa'),
+      ('${AVISO.duvidaDeSaida}', '${ORG}', 'other', 'opt_out_review', '${CONVERSA}', null, 'pediu para sair?'),
       ('${AVISO.doCaso}', '${ORG}', 'other', 'agent_case', '${CASO}', null, 'o caso'),
       ('${AVISO.daProposta}', '${ORG}', 'other', 'proposal', '${PROPOSTA.doNegocio}', null, 'a proposta'),
       ('${AVISO.daOrg}', '${ORG}', 'other', null, null, null, 'a organização'),
@@ -166,7 +167,7 @@ describe("avisos da Central", () => {
   const quem = (a: string) => [ANA, BRUNO, GESTORA].map((q) => ve(q, "agent_inbox_items", a));
 
   it("o que aponta para conversa, caso ou proposta segue o que aponta", () => {
-    for (const a of [AVISO.daConversa, AVISO.doCaso, AVISO.daProposta]) expect(quem(a), a).toEqual([0, 1, 1]);
+    for (const a of [AVISO.daConversa, AVISO.duvidaDeSaida, AVISO.doCaso, AVISO.daProposta]) expect(quem(a), a).toEqual([0, 1, 1]);
   });
 
   it("o que tem destinatário é só dele, e ainda segue a conversa", () => {
@@ -220,7 +221,7 @@ describe("avisos da Central", () => {
   });
 
   it("todo tipo com destino na Central está classificado aqui", () => {
-    const classificados = [...DA_EMPRESA, ...DA_GESTAO, ...Object.keys(FICHAS), "conversation", "agent_case", "proposal"];
+    const classificados = [...DA_EMPRESA, ...DA_GESTAO, ...Object.keys(FICHAS), "conversation", "opt_out_review", "agent_case", "proposal"];
     expect(Object.keys(REFERENCIAS_DE_AVISO).filter((t) => !classificados.includes(t))).toEqual([]);
   });
 

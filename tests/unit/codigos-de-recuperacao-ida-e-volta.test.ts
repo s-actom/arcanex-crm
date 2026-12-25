@@ -97,16 +97,13 @@ const cliente = createSupabaseJs("http://banco.teste", "chave-de-servico", {
 });
 
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
-vi.mock("next/headers", () => ({ headers: vi.fn(async () => ({ get: () => null })) }));
+const pedido = vi.hoisted(() => ({ ip: null as string | null }));
+vi.mock("next/headers", () => ({
+  headers: vi.fn(async () => ({ get: (h: string) => (h.toLowerCase() === "x-forwarded-for" ? pedido.ip : null) })),
+}));
 const auditoria = vi.hoisted(() => vi.fn(async (_e: { action: string; metadata: unknown }) => undefined));
 vi.mock("@/lib/audit", () => ({ audit: auditoria, hashEmail: (e: string) => `hash(${e})`, isServiceRoleConfigured: () => true }));
 vi.mock("@/lib/auth/server", () => ({ sessionAal: async () => "aal2" }));
-// The attempt cap has its own case (recovery-code-use.test.ts); here every case
-// reuses one e-mail and would spend it.
-vi.mock("@/lib/auth/rate-limit", async (original) => ({
-  ...(await original<typeof import("@/lib/auth/rate-limit")>()),
-  recoveryCodeWait: vi.fn(async () => null),
-}));
 vi.mock("@/lib/notifications/encerrar-push-de-todos-os-aparelhos", () => ({
   encerrarPushDeTodosOsAparelhos: vi.fn(async () => undefined),
 }));
@@ -143,7 +140,8 @@ beforeEach(() => {
   banco.linhas = [];
   vi.mocked(redirect).mockClear();
   auditoria.mockClear();
-  // O limite de tentativas é por e-mail e por janela: cada caso começa numa janela nova.
+  pedido.ip = "203.0.113.7";
+  // O limite de tentativas é por ligação e e-mail, por janela: cada caso começa numa janela nova.
   vi.useFakeTimers({ toFake: ["Date"], now: (relogio += 3_600_000) });
   vi.mocked(createClient).mockResolvedValue({
     auth: {
@@ -189,12 +187,24 @@ describe("código de recuperação: gerar e usar", () => {
     const respostas = [];
     for (let i = 0; i < 6; i++) respostas.push((await usar("AAAAAAAA", email))?.error);
     expect(respostas).toEqual([...Array(5).fill("invalid_or_used"), "rate_limited"]);
-    expect(auditoria.mock.calls.map(([e]) => [e.action, e.metadata])).toEqual(
-      respostas.map((reason) => ["auth.recovery_code_failed", { email_hash: `hash(${email})`, reason }]),
-    );
+    const recusas = auditoria.mock.calls.map(([e]) => e);
+    expect(recusas.map((e) => e.action)).toEqual([
+      ...Array(5).fill("auth.recovery_code_failed"),
+      "auth.recovery_code_rate_limited",
+    ]);
+    for (const e of recusas) expect(e.metadata).toMatchObject({ email_hash: `hash(${email})` });
+
+    // Quem gasta a vaga é a ligação: o dono, noutra, continua a entrar.
+    if (email === "eu@exemplo.com") {
+      pedido.ip = "198.51.100.9";
+      expect(await usar(codigos[1]!)).toBeUndefined();
+      expect(entrou()).toBe(true);
+      vi.mocked(redirect).mockClear();
+      pedido.ip = "203.0.113.7";
+    }
 
     // O bloqueio tem fim: na janela seguinte o código certo entra.
-    vi.setSystemTime(relogio + 300_000);
+    vi.setSystemTime(relogio + 900_000);
     if (email === "eu@exemplo.com") {
       expect(await usar(codigos[0]!)).toBeUndefined();
       expect(entrou()).toBe(true);

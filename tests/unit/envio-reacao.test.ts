@@ -13,12 +13,8 @@ let contato: Record<string, unknown> = contatoPadrao;
 let conversa: Record<string, unknown> = { id: conv, contact_id: "contact", channel_session_id: session, is_group: false, group_chat_id: null };
 const audit = vi.hoisted(() => vi.fn(async (_entry: unknown) => undefined));
 const resolveRecipient = vi.fn((_input: unknown) => "123@c.us");
-<<<<<<< HEAD
-const message = { id, organization_id: org, conversation_id: conv, channel_session_id: session, contact_id: "contact", external_id: "false_123@c.us_ABC", type: "text", revoked_at: null };
-vi.mock("@/lib/contacts/session-sees", () => import("./helpers/opcao-desligada"));
-=======
 const message = { id, organization_id: org, conversation_id: conv, channel_session_id: session, contact_id: "ficha-que-ficou", external_id: "false_123@c.us_ABC", type: "text", revoked_at: null };
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
+vi.mock("@/lib/contacts/session-sees", () => import("./helpers/opcao-desligada"));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn(async () => ({ ok: true, user: { id: "user", idioma: "pt-BR" }, org: { orgId: org } })) }));
 vi.mock("@/lib/audit", () => ({ audit }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));

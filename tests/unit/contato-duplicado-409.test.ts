@@ -253,7 +253,7 @@ describe("createContactHandler — telefone repetido (fatia S1 da #852)", () => 
     expect(auditSpy).not.toHaveBeenCalledWith(expect.objectContaining({ action: "contact.created" }));
   });
 
-  it("a ficha com o número está fora da vista de quem cadastra: 409 com a mesma frase, sem o id", async () => {
+  it("a ficha com o número está fora da vista de quem cadastra: 409 neutro, sem o id nem a existência", async () => {
     soDoServidor.push(contatoDaOrg(ORG));
     const falhaDoInsert = {
       code: "23505",
@@ -263,8 +263,8 @@ describe("createContactHandler — telefone repetido (fatia S1 da #852)", () => 
       const erro = await erroDe(criar(clienteFalso({ falhaDoInsert })));
       expect(erro).toMatchObject({
         status: 409,
-        code: "contact_exists",
-        message: "Já existe um contato com este telefone.",
+        code: "conflict",
+        message: "Não é possível usar este número. Fale com o gestor.",
       });
       expect(erro.details).toBeUndefined();
     } finally {

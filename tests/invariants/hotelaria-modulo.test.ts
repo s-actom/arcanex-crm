@@ -62,13 +62,9 @@ const eventosDeA = `(select count(*) from public.event_log where organization_id
 
 describe("Hotelaria — SQL opcional e fronteira entre organizações", () => {
   it("a migration não cria tabela nenhuma sem instalar o módulo, reaplica sem erro e está no baseline", () => {
-<<<<<<< HEAD
     expect(readFileSync("supabase/baseline.sql", "utf8")).toContain(moduleBlockInBaseline(migration, "hotelaria"));
-=======
-    expect(readFileSync("supabase/baseline.sql", "utf8")).toContain(migration.split("\n").slice(1).join("\n"));
     const m9794 = readdirSync("supabase/migrations").find((f) => /_9794_/.test(f));
     expect(provisionadora(readFileSync(`supabase/migrations/${m9794}`, "utf8"))).toBe(provisionadora(migration));
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
     expect(sql(`${migration}\nselect to_regclass('public.hotelaria_propriedades') is null and to_regclass('public.hotelaria_reservas') is null and to_regclass('public.hotelaria_recebimentos') is null;`, false)).toBe("t");
   });
 

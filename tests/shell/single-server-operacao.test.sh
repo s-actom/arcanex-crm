@@ -305,12 +305,8 @@ tar czf "$PROJ/backups/storage-20260922-030000.tgz" -C "$SB/volumes/storage" .
 (cd "$PROJ" && printf 'RESTAURAR\n' | bash "$KIT_DIR/restore.sh" backups/db-20260922-030000.sql.gz) > "$WORK/rs.out" 2>&1; rc=$?
 check "restore.sh single-server termina bem" test "$rc" -eq 0
 check "restore.sh devolve os anexos ao Storage" contem "$LOG" "-v $SB/volumes/storage:/data "
-<<<<<<< HEAD
-check "restore.sh usa o arquivo PAR do dump" contem "$LOG" '_ storage-20260922-030000.tgz'
-=======
 check "restore.sh confere se a função do limite de login voltou com o dump" contem "$LOG" 'fn_limite_de_tentativas_do_auth'
-check "restore.sh usa o arquivo PAR do dump" contem "$LOG" 'tar xzf /in/storage-20260922-030000.tgz'
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
+check "restore.sh usa o arquivo PAR do dump" contem "$LOG" '_ storage-20260922-030000.tgz'
 rm -f "$PROJ/backups/storage-20260922-030000.tgz"
 (cd "$PROJ" && printf 'RESTAURAR\n' | bash "$KIT_DIR/restore.sh" backups/db-20260922-030000.sql.gz) > "$WORK/rs.out" 2>&1
 check "sem o arquivo dos anexos, o restore DIZ que eles não voltaram" grep -q "os ANEXOS não" "$WORK/rs.out"

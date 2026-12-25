@@ -119,16 +119,19 @@ preparar() {
   : > "$DUBLE_LOG"
 }
 
+# The blocks go before pg_dump's last line: the restore refuses a dump with data after it.
 incluir_metadados_storage() {
-  printf '%s\n' 'COPY storage.buckets (id) FROM stdin;' fotos documentos '\.' \
-    'COPY "storage"."objects" (id, bucket_id, name) FROM stdin;' \
-    $'22222222-2222-2222-2222-222222222222\tfotos\tanexo' '\.' | gzip >> "$DUMP"
+  { gunzip -c "$DUMP" | grep -vx -- '-- PostgreSQL database dump complete'
+    printf '%s\n' 'COPY storage.buckets (id) FROM stdin;' fotos documentos '\.' \
+      'COPY "storage"."objects" (id, bucket_id, name) FROM stdin;' \
+      $'22222222-2222-2222-2222-222222222222\tfotos\tanexo' '\.' '-- PostgreSQL database dump complete'
+  } | gzip > "$DUMP.novo" && mv "$DUMP.novo" "$DUMP"
 }
 
 conferencia_storage_antes_do_baseline() {
   awk '
     /\/\*conf-storage\*\// { if (baseline) exit 1; contagens++ }
-    / -f \/b\.sql([[:space:]]|$)/ { baseline = 1 }
+    / -qtA -f -$/ { baseline = 1 }
     END { if (!baseline || contagens != 2) exit 1 }
   ' "$DUBLE_LOG"
 }
@@ -205,7 +208,7 @@ check 'missing metadata: reports the object count' contem "$WORK/saida" 'storage
 check 'missing metadata: reports the bucket count' contem "$WORK/saida" 'storage.buckets (esperado 2 linha(s), obtido 1)'
 check 'missing metadata: both tables are counted before the baseline' conferencia_storage_antes_do_baseline
 check 'missing metadata: the attachment archive still reaches disk' contem "$PROJ/.runtime/supabase/volumes/storage/anexo" 'anexo do backup'
-check 'missing metadata: the app is restarted' contem "$DUBLE_LOG" 'up -d app'
+check 'missing metadata: the app is restarted' contem "$DUBLE_LOG" 'up -d --no-deps app'
 check 'missing metadata: public/auth verification still reports only its tables' contem "$WORK/saida" '1 tabela(s) de public/auth conferidas contra os COPY do dump (1 linha(s))'
 check 'missing metadata: no claim that errors cost no row' nao_contem "$WORK/saida" 'nenhum deles custou uma linha'
 check 'missing metadata: no unqualified attachment success' nao_contem "$WORK/saida" '✓ anexos restaurados'

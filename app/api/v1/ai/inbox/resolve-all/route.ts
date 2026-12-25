@@ -32,27 +32,19 @@ import { randomUUID } from "node:crypto";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
-<<<<<<< HEAD
+import { lerAvisosEmJanelas } from "@/lib/ai/avisos-em-janelas";
 import {
   avisoVisivelPara,
   PAPEL_MINIMO_DA_CENTRAL,
   SEM_AVISOS_DE_ADMINISTRACAO,
   veAvisosDeAdministracao,
 } from "@/lib/ai/inbox-destino";
-import { isRestricted } from "@/lib/contacts/session-sees";
-=======
-import { lerAvisosEmJanelas } from "@/lib/ai/avisos-em-janelas";
-import { avisoVisivelPara, PAPEL_MINIMO_DA_CENTRAL } from "@/lib/ai/inbox-destino";
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 import { requireRole } from "@/lib/auth/require-role";
 import { escreveComoPlatformAdmin } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { REF_DA_DUVIDA_DE_SAIDA } from "@/lib/opt-out/revisao";
 import { createAdminClient } from "@/lib/supabase/admin";
-<<<<<<< HEAD
-=======
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -92,76 +84,32 @@ export async function POST(): Promise<Response> {
   // Service role bypassa RLS: o filtro por organização é EXPLÍCITO e vem da org
   // ativa resolvida do cookie, nunca do corpo. Sem ele o update alcançaria os
   // avisos de todos os tenants da instalação.
-<<<<<<< HEAD
-  const admin = createAdminClient();
   // Closing is a write: read-only platform support sees these notices and changes none.
   const podeFechar = veAvisosDeAdministracao(org.role, escreveComoPlatformAdmin(authUser));
-  const fechar = (ids?: string[]) => {
-    let alteracao = admin
-      .from("agent_inbox_items")
-      .update({ status: "resolved" })
-      .eq("organization_id", org.orgId)
-      // Só o que ESTA pessoa vê: o aviso pessoal do colega (0689) não é dela para resolver.
-      .or(avisoVisivelPara(authUser.id))
-      // A possible opt-out holds every automated send until someone reads that conversation:
-      // it is decided one by one, never in bulk, whatever the role.
-      .or(`ref_kind.is.null,ref_kind.neq.${REF_DA_DUVIDA_DE_SAIDA}`)
-      .eq("status", "open");
-    if (!podeFechar) alteracao = alteracao.or(SEM_AVISOS_DE_ADMINISTRACAO);
-    if (ids) alteracao = alteracao.in("id", ids);
-    return alteracao.select("id");
-  };
-
   let count = 0;
-  let falhou = false;
-  if (!(await isRestricted({ organizationId: org.orgId, role: org.role }))) {
-    const { data, error } = await fechar();
-    falhou = Boolean(error);
-    count = data?.length ?? 0;
-  } else {
-    // A restricted seller closes only what the session reads, a batch at a time (short URL, no cap).
-    // A failed read closes nothing more.
-    const sessao = await createClient();
-    for (;;) {
-      let leitura = sessao
-        .from("agent_inbox_items")
-        .select("id")
-        .eq("organization_id", org.orgId)
-        .or(avisoVisivelPara(authUser.id))
-        .or(`ref_kind.is.null,ref_kind.neq.${REF_DA_DUVIDA_DE_SAIDA}`)
-        .eq("status", "open")
-        .limit(100);
-      if (!podeFechar) leitura = leitura.or(SEM_AVISOS_DE_ADMINISTRACAO);
-      const vistos = await leitura;
-      falhou = Boolean(vistos.error);
-      if (falhou || !vistos.data?.length) break;
-      const { data, error } = await fechar(vistos.data.map((v) => v.id as string));
-      falhou = Boolean(error);
-      // Nothing changed: stop, or the same batch would come back forever.
-      if (falhou || !data?.length) break;
-      count += data.length;
-    }
-  }
-
-=======
-  const { data, error } = await buscaEmLotes<{ id: string }>(
+  // The ids were read through the session, so a restricted seller closes only what it saw.
+  const { error } = await buscaEmLotes<{ id: string }>(
     abertos.linhas.map((l) => l.id),
-    (lote) =>
-      admin
+    async (lote) => {
+      let alteracao = admin
         .from("agent_inbox_items")
         .update({ status: "resolved" })
         .eq("organization_id", org.orgId)
+        // Só o que ESTA pessoa vê: o aviso pessoal do colega (0689) não é dela para resolver.
         .or(avisoVisivelPara(authUser.id))
+        // A possible opt-out holds every automated send until someone reads that conversation:
+        // it is decided one by one, never in bulk, whatever the role.
+        .or(`ref_kind.is.null,ref_kind.neq.${REF_DA_DUVIDA_DE_SAIDA}`)
         .eq("status", "open")
-        .in("id", lote)
-        .select("id"),
+        .in("id", lote);
+      if (!podeFechar) alteracao = alteracao.or(SEM_AVISOS_DE_ADMINISTRACAO);
+      const fechados = await alteracao.select("id");
+      // Counted batch by batch: what was closed stays on the record when another batch fails.
+      count += fechados.data?.length ?? 0;
+      return fechados;
+    },
   );
-  if (error) {
-    return fail("internal_error", t("Falha ao resolver os avisos."), 500, { requestId });
-  }
 
-  const count = data.length;
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   if (count > 0) {
     await audit({
       action: "ai.inbox_item_status_changed",
@@ -175,7 +123,7 @@ export async function POST(): Promise<Response> {
   }
 
   // After the audit: batches already closed stay on the record.
-  if (falhou) return fail("internal_error", t("Falha ao resolver os avisos."), 500, { requestId });
+  if (error) return fail("internal_error", t("Falha ao resolver os avisos."), 500, { requestId });
 
   return ok({ resolved_count: count }, { requestId });
 }

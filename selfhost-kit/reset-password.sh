@@ -19,7 +19,6 @@ IFS= read -r -s -p "$(t "Nova senha para {1}: " "$EMAIL")" pw; echo
 [ "$(printf '%s' "$pw" | wc -c)" -le 72 ] \
   || die "$(t "A senha tem mais de 72 bytes, o máximo que o Supabase guarda: nada mudou. Escolha outra, mais curta, e rode de novo.")"
 
-<<<<<<< HEAD
 step "$(t "Redefinindo senha")"
 # A quote or a backslash typed in the password would break the JSON, or store another
 # password without a word: both are escaped. The body goes by stdin and the key by a
@@ -44,15 +43,8 @@ SQL
 curl -fsS -X DELETE "${NEXT_PUBLIC_SUPABASE_URL}/rest/v1/mfa_trusted_devices?user_id=eq.${uid}" \
   -H @<(printf '%s\n' "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}") >/dev/null \
   || c_ylw "$(t "Os aparelhos confiáveis não foram esquecidos: remova-os em Configurações › Segurança.")"
-=======
-step "Redefinindo senha"
-curl -fsS -X PUT "${NEXT_PUBLIC_SUPABASE_URL}/auth/v1/admin/users/${uid}" \
-  -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" \
-  -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}" \
-  -H "Content-Type: application/json" \
-  -d "{\"password\":\"${pw}\"}" >/dev/null \
-  && c_grn "✓ senha redefinida para $EMAIL" \
-  || die "Falha ao redefinir. Confira a service_role key."
-# As falhas contadas com a senha antiga não seguram a nova.
-psql_run -c "delete from public.auth_tentativas where user_id = '${uid}' and tipo = 'senha'" >/dev/null 2>&1 || true
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
+
+# Failures counted against the old password must not hold back the new one.
+psql_run >/dev/null 2>&1 <<SQL || true
+delete from public.auth_tentativas where user_id = '${uid}' and tipo = 'senha';
+SQL

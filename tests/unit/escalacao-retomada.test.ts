@@ -25,14 +25,11 @@ const limparSetor = vi.fn();
 vi.mock("@/lib/atendimento/setor-da-conversa", () => ({
   limparSetorDaIaNaDevolucao: (...a: unknown[]) => limparSetor(...a),
 }));
-<<<<<<< HEAD
-const rpcDoServico = vi.fn().mockResolvedValue({ data: null, error: null });
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ cliente: "servico", rpc: rpcDoServico }) }));
-=======
+const rpcDoServico = vi.hoisted(() => vi.fn().mockResolvedValue({ data: null, error: null }));
 // O cliente de serviço enxerga o MESMO cenário do dublê da sessão (`fazerSupabase` liga os dois).
-const servico = vi.hoisted(() => ({ cliente: "servico", from: (_tabela: string): unknown => undefined }));
+const servico = vi.hoisted(() => ({ cliente: "servico", from: (_tabela: string): unknown => undefined, rpc: undefined as unknown }));
+servico.rpc = rpcDoServico;
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => servico }));
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const CONV = "44444444-4444-4444-8444-444444444444";

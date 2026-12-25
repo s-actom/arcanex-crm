@@ -386,7 +386,6 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +94 na mesma ferramenta (período encerrado, `taxa null`, origem). MEDIDO pelo próprio teste: 56443.
 // +15 na mesma ferramenta (cada taxa é de UMA passagem; não há taxa do funil inteiro). MEDIDO pelo
 // próprio teste: 56458.
-<<<<<<< HEAD
 // +70: keeps_won on crm_create_stage (+30) and crm_update_stage (+40), measured by this test.
 // +23 em `crm_close_demand` (o agente da casa não fecha; vira pedido). MEDIDO pelo próprio teste com os dois: 56551.
 // +50 on request_human_handoff (the notice to the customer, in their language), and +89 on five texts
@@ -394,13 +393,9 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +28 on crm_find_free_slots (an hour whose calendar could not be read may be free). Measured: 56818.
 // +28 on request_human_handoff (the text of the call is the last message of the AI). Measured with both: 56842.
 // +9 on crm_propose_contact_field (a phone of another country goes with its +). Measured: 56851.
-const TETO_TOTAL = 56851;
-=======
-// +0 na mesma ferramenta (a taxa do funil inteiro passou a existir; a descrição foi reescrita no
-// mesmo peso). MEDIDO pelo próprio teste: 56458.
-// +11 da descrição de `crm_save_org_memory` (a anotação nasce pendente). MEDIDO: 56469 (2026-12-23).
-const TETO_TOTAL = 56469;
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
+// +11 da descrição de `crm_save_org_memory` (a anotação nasce pendente), na v1.177.0 da origem.
+// MEDIDO pelo próprio teste com as duas descrições: 56862.
+const TETO_TOTAL = 56862;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

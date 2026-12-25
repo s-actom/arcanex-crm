@@ -587,7 +587,6 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
       return;
     }
 
-<<<<<<< HEAD
     const promocao =
       precoPromocional !== null && promocaoVigente(janelaDaPromocao, opcoes.agora ?? new Date()) ? precoPromocional : null;
     const precoPromoCents = promocao === null ? null : precoDoFeed(promocao, escrita);
@@ -596,21 +595,16 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
     const promocaoAmbigua =
       promocao !== null && precoPromoCents === null && lerPrecoSolto(semAMoeda(promocao, escrita.moeda)) !== null;
     const precoBruto = promocaoAmbigua ? promocao : textoNormalizado(campos.get("preco"));
-    const preco_cents = promocaoAmbigua ? null : (precoPromoCents ?? precoDoFeed(campos.get("preco"), escrita));
+    const preco_cents = promocaoAmbigua
+      ? null
+      : (precoPromoCents ??
+        (precoEmCentavos ? lerPrecoEmCentavos(precoBruto) : precoDoFeed(campos.get("preco"), escrita)));
     if (preco_cents === null) {
       plano.precosRecusados.push({ referencia: idExterno, valor: precoBruto });
-=======
-    const precoBruto = textoNormalizado(campos.get("preco"));
-    const precoPromoCents =
-      precoPromocional !== null && promocaoVigente(janelaDaPromocao, opcoes.agora ?? new Date())
-        ? precoDoFeed(precoPromocional, opcoes.moeda)
-        : null;
-    const preco_cents = precoPromoCents ?? (precoEmCentavos ? lerPrecoEmCentavos(precoBruto) : precoDoFeed(precoBruto, opcoes.moeda));
-    if (preco_cents === null) {
-      const motivo = precoEmCentavos
+      // An ambiguous sale price is a units value, even when the regular one comes in cents.
+      const motivo = precoEmCentavos && !promocaoAmbigua
         ? t('preço em centavos inválido ("{valor}") — use um número inteiro não negativo')
         : t('preço não reconhecido ("{valor}") — escreva assim: 5.499,00');
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
       plano.errosPorItem.push({
         referencia: idExterno,
         motivo: motivo.replace("{valor}", () => precoBruto),

@@ -22,11 +22,7 @@
 import { recusaDeModulo } from "@/lib/instalacao/porta-de-modulo";
 import { createHash, randomUUID } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
-<<<<<<< HEAD
 import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
-=======
-import { lerCorpoComTeto, TETO_DO_AVISO } from "@/lib/api/corpo-com-teto";
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -79,7 +75,6 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     return await recusaDeModulo(undefined, fail("not_found", "yampi_module_disabled", 404));
   }
 
-<<<<<<< HEAD
   // The token is looked up before the body is read: a stranger's bytes are never buffered.
   const { data: integration, error: lookupErr } = await admin
     .from("tenant_integrations")
@@ -103,11 +98,6 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   const read = await lerCorpoComTeto(req, MAX_STORE_BODY_BYTES, { requestId: randomUUID() });
   if (!read.ok) return read.response as NextResponse;
   const rawBody = await read.corpo.text();
-=======
-  const lido = await lerCorpoComTeto(req, TETO_DO_AVISO, {});
-  if (!lido.ok) return lido.response;
-  const rawBody = await lido.corpo.text();
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawBody);

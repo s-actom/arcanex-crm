@@ -690,32 +690,10 @@ sincronizar_signup_mode_do_gotrue() {
 }
 
 # ── O GoTrue conta as tentativas de senha e de segundo fator ────────────────
-#
-# Liga os dois ganchos do `supabase-single-server.override.yml` quando a função
-# (migration 9791) está no banco e o papel do GoTrue pode executá-la, e desliga
-# quando não está: gancho sem função é 500 em todo login. Por isso a chamada vem
-# sempre DEPOIS do baseline ou do restore. Banco que não respondeu não muda nada.
-# Só reinicia o auth quando o valor mudou; se o reinício falhar, o valor volta e
-# a próxima chamada tenta de novo.
-SONDA_DO_LIMITE_DE_TENTATIVAS="select to_regclass('public.auth_tentativas') is not null
-  and has_schema_privilege('supabase_auth_admin', 'public', 'usage')
-  and coalesce(has_function_privilege('supabase_auth_admin',
-    to_regprocedure('public.fn_limite_de_tentativas_do_auth(jsonb)')::oid, 'execute'), false)"
+# Para quem chama no meio de outra coisa: diz o que não conseguiu e segue. Ver _travao-mfa.sh.
 sincronizar_limite_de_tentativas_do_gotrue() {
-  local env_sb alvo atual
-  [ "${SINGLE_SERVER:-0}" = "1" ] || return 0
-  env_sb="$(dir_do_supabase)/.env"
-  [ -f "$env_sb" ] || return 0
-  alvo="$(psql_run -tA -c "$SONDA_DO_LIMITE_DE_TENTATIVAS" 2>/dev/null)" || return 0
-  case "$alvo" in t) alvo=true ;; f) alvo=false ;; *) return 0 ;; esac
-  atual="$(valor_do_env "$env_sb" LIMITE_DE_TENTATIVAS_NO_AUTH)"
-  [ "${atual:-false}" = "$alvo" ] && return 0
-  set_env_var "$env_sb" LIMITE_DE_TENTATIVAS_NO_AUTH "$alvo"
-  if ! dc_supabase up -d --no-deps auth >/dev/null 2>&1; then
-    set_env_var "$env_sb" LIMITE_DE_TENTATIVAS_NO_AUTH "${atual:-false}"
-    c_ylw "$(t "⚠ Não consegui reiniciar o auth do Supabase com o limite de tentativas de login.")"
-  fi
-  return 0
+  # shellcheck source=_travao-mfa.sh
+  { source "$KIT_DIR/_travao-mfa.sh" && ligar_limite_de_tentativas; } </dev/null || true
 }
 
 # ── E-mails de acesso: o GoTrue busca o MOLDE no app (#2109) ────────────────
@@ -994,13 +972,13 @@ supabase_como_na() {  # <version>
   ajustes_do_supabase "$1" && subir_o_supabase >/dev/null 2>&1 </dev/null \
     || c_ylw "$(t "⚠ Não consegui devolver o Supabase deste servidor à configuração da {1}. Confira o serviço de login." "$1")"
 }
-# The limit of second factor attempts, right after the database was confirmed. The login service
+# The limit of sign-in attempts, right after the database was confirmed. The login service
 # is asked to start once more because a cut can leave the setting written and it with the old one.
-travao_do_segundo_fator() {
+travao_do_login() {
   [ "${SINGLE_SERVER:-0}" = 1 ] || return 0
   # shellcheck source=_travao-mfa.sh
-  { source "$KIT_DIR/_travao-mfa.sh" && ligar_travao_do_segundo_fator && dc_supabase up -d --no-deps auth >/dev/null 2>&1; } </dev/null \
-    || c_ylw "$(t "⚠ Não acabei de conferir o limite de tentativas do segundo fator. Para tentar de novo: {1}" "bash selfhost-kit/update.sh --force")"
+  { source "$KIT_DIR/_travao-mfa.sh" && ligar_limite_de_tentativas && dc_supabase up -d --no-deps auth >/dev/null 2>&1; } </dev/null \
+    || c_ylw "$(t "⚠ Não acabei de conferir o limite de tentativas de login. Para tentar de novo: {1}" "bash selfhost-kit/update.sh --force")"
 }
 atualizar_supabase_single_server() {
   local dir atual
@@ -1013,7 +991,7 @@ atualizar_supabase_single_server() {
   [ -f "$dir/.env" ] || { c_red "⛔ $(t "Modo single-server sem {1}/.env — rode install-single-server.sh." "$dir")"; return 1; }
   # An older version may have put back a copy from before the limit existed, and the settings
   # below would start the login service asking for a function that is gone: nobody would get in.
-  [ "$(valor_do_env "$dir/.env" ARCANEX_MFA_BRAKE)" != true ] || travao_do_segundo_fator
+  [ "$(valor_do_env "$dir/.env" LIMITE_DE_TENTATIVAS_NO_AUTH)" != true ] || travao_do_login
   ajustes_do_supabase || return 1
   set_env_var "$dir/.env" COMPOSE_PROJECT_NAME "$(projeto_do_supabase)"
   atual="$(sed -n 's/^ref=//p' "$dir/.supabase-version" 2>/dev/null | tail -1)"

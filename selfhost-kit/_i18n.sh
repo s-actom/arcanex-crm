@@ -227,11 +227,7 @@ y vuelve a ejecutar. En Public Hostnames, apunta tu dominio a http://app:3000."
   ["⛔ PEÇAS DO BANCO NÃO VOLTARAM depois da atualização:"]="⛔ PARTES DE LA BASE DE DATOS NO VOLVIERON después de la actualización:"
   ["   Enquanto elas estiverem paradas, o CRM não consegue ler nem gravar."]="   Mientras estén detenidas, el CRM no puede leer ni escribir."
   ["   Para subir à mão:  docker start {1}"]="   Para levantarlas a mano:  docker start {1}"
-<<<<<<< HEAD
-=======
-  ["⚠ Não consegui reiniciar o auth do Supabase com o limite de tentativas de login."]="⚠ No pude reiniciar el auth de Supabase con el límite de intentos de inicio de sesión."
-  ["   O CRM segue PARADO de propósito. Resolva as regras antes de subir."]="   El CRM sigue DETENIDO a propósito. Resuelve las reglas antes de levantarlo."
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
+  ["⚠ Os arquivos dos anexos foram extraídos, mas os metadados do Storage não conferem. Veja as contagens acima e confira se consegue acessar os anexos."]="⚠ Los archivos adjuntos se extrajeron, pero los metadatos del Storage no coinciden. Revisa los recuentos de arriba y comprueba que puedes abrir los adjuntos."
   ["Modo single-server sem {1}/.env — rode install-single-server.sh."]="Modo single-server sin {1}/.env — ejecuta install-single-server.sh."
   ["Atualizando o Supabase desta VPS ({1} → {2})"]="Actualizando el Supabase de esta VPS ({1} → {2})"
   ["⚠ O Supabase não foi atualizado; segue na versão {1}. A próxima atualização tenta de novo."]="⚠ Supabase no se actualizó; sigue en la versión {1}. La próxima actualización lo vuelve a intentar."
@@ -751,11 +747,11 @@ Configúralo en /admin/email y ejecuta bash selfhost-kit/update.sh (se ejecuta a
   ["A IA inicia desativada; configure um provedor depois em Agente de IA."]="La IA arranca desactivada; configura un proveedor después en Agente de IA."
   ["System language — 1) English  2) Português  3) Español  4) Français (Enter = English)"]="Idioma del sistema — 1) English  2) Português  3) Español  4) Français (Enter = English)"
   # ── _travao-mfa.sh ──
-  ["O limite de tentativas do segundo fator ficou como estava: não achei o .env do Supabase."]="El límite de intentos del segundo factor quedó como estaba: no encontré el .env de Supabase."
-  ["O limite de tentativas do segundo fator ficou como estava: não consegui ler o banco."]="El límite de intentos del segundo factor quedó como estaba: no pude leer la base de datos."
-  ["O banco não tem o limite de tentativas do segundo fator: ele fica desligado. Os códigos certos continuam entrando."]="La base de datos no tiene el límite de intentos del segundo factor: queda desactivado. Los códigos correctos siguen entrando."
-  ["O limite de tentativas do segundo fator ficou como estava: não consegui reiniciar o login do Supabase."]="El límite de intentos del segundo factor quedó como estaba: no pude reiniciar el inicio de sesión de Supabase."
-  ["⚠ Não acabei de conferir o limite de tentativas do segundo fator. Para tentar de novo: {1}"]="⚠ No terminé de comprobar el límite de intentos del segundo factor. Para intentarlo de nuevo: {1}"
+  ["O limite de tentativas de login ficou como estava: não achei o .env do Supabase."]="El límite de intentos de inicio de sesión quedó como estaba: no encontré el .env de Supabase."
+  ["O limite de tentativas de login ficou como estava: não consegui ler o banco."]="El límite de intentos de inicio de sesión quedó como estaba: no pude leer la base de datos."
+  ["O banco não tem o limite de tentativas de login: ele fica desligado. Quem acerta a senha e o código continua entrando."]="La base de datos no tiene el límite de intentos de inicio de sesión: queda desactivado. Quien acierta la contraseña y el código sigue entrando."
+  ["O limite de tentativas de login ficou como estava: não consegui reiniciar o login do Supabase."]="El límite de intentos de inicio de sesión quedó como estaba: no pude reiniciar el inicio de sesión de Supabase."
+  ["⚠ Não acabei de conferir o limite de tentativas de login. Para tentar de novo: {1}"]="⚠ No terminé de comprobar el límite de intentos de inicio de sesión. Para intentarlo de nuevo: {1}"
   # ── _proxies-confiaveis.sh ──
   ["Com o Traefik, o limite de tentativas em /auth/v1 é contado pelo endereço de quem se liga a ele. Atrás de outro proxy (Cloudflare, balanceador), todos dividem o mesmo limite, mas o login do CRM não é afetado."]="Con Traefik, el límite de intentos en /auth/v1 se cuenta por la dirección de quien se conecta a él. Detrás de otro proxy (Cloudflare, balanceador), todos comparten el mismo límite, pero el inicio de sesión del CRM no se ve afectado."
   ["Se você marcou esse outro proxy como confiável no Traefik (forwardedHeaders.trustedIPs), ele precisa escrever o endereço do visitante em X-Real-IP, por cima do que vier. Sem isso, o limite pode ser burlado."]="Si marcaste ese otro proxy como de confianza en Traefik (forwardedHeaders.trustedIPs), debe escribir la dirección del visitante en X-Real-IP, sustituyendo lo que llegue. Sin eso, el límite se puede eludir."
@@ -821,6 +817,7 @@ Configúralo en /admin/email y ejecuta bash selfhost-kit/update.sh (se ejecuta a
 # Inglês claro, sem travessões; comandos, variáveis, placeholders {N} e quebras de linha
 # idênticos à chave. "voltar" fica em português porque é a palavra que o código lê.
 declare -A _EN=(
+  ["⚠ Os arquivos dos anexos foram extraídos, mas os metadados do Storage não conferem. Veja as contagens acima e confira se consegue acessar os anexos."]="⚠ The attachment files were extracted, but the Storage metadata does not match. See the counts above and check that you can open the attachments."
   ["⚠ O banco não aceitou as três regras de que a {1} precisa. Nela não vai dar para enviar foto, áudio ou documento, nem abrir a lista de produtos, e um pedido repetido pode criar o mesmo registro duas vezes."]="⚠ The database did not accept the three rules that {1} needs. On it you will not be able to send photos, audio or documents, or open the product list, and a repeated request may create the same record twice."
   ["⛔ Uma restauração não terminou. O CRM e a API do banco ficam DESLIGADOS de propósito: não ligue nada à mão."]="⛔ A restore did not finish. The CRM and the database API stay OFF on purpose: do not start anything by hand."
   ["   No painel do Supabase, mantenha a Data API desligada até eu dizer que terminou."]="   In the Supabase dashboard, keep the Data API off until I say it is done."
@@ -1489,11 +1486,11 @@ Set it up in /admin/email and run bash selfhost-kit/update.sh (it runs even with
   ["A IA inicia desativada; configure um provedor depois em Agente de IA."]="The AI starts disabled; set up a provider later in AI Agent."
   ["System language — 1) English  2) Português  3) Español  4) Français (Enter = English)"]="System language: 1) English  2) Português  3) Español  4) Français (Enter = English)"
   # ── _travao-mfa.sh ──
-  ["O limite de tentativas do segundo fator ficou como estava: não achei o .env do Supabase."]="The second factor attempt limit was left as it was: the Supabase .env was not found."
-  ["O limite de tentativas do segundo fator ficou como estava: não consegui ler o banco."]="The second factor attempt limit was left as it was: the database could not be read."
-  ["O banco não tem o limite de tentativas do segundo fator: ele fica desligado. Os códigos certos continuam entrando."]="The database does not have the second factor attempt limit: it stays off. Correct codes keep working."
-  ["O limite de tentativas do segundo fator ficou como estava: não consegui reiniciar o login do Supabase."]="The second factor attempt limit was left as it was: the Supabase sign-in service could not be restarted."
-  ["⚠ Não acabei de conferir o limite de tentativas do segundo fator. Para tentar de novo: {1}"]="⚠ The second factor attempt limit was not fully checked. To try again: {1}"
+  ["O limite de tentativas de login ficou como estava: não achei o .env do Supabase."]="The sign-in attempt limit was left as it was: the Supabase .env was not found."
+  ["O limite de tentativas de login ficou como estava: não consegui ler o banco."]="The sign-in attempt limit was left as it was: the database could not be read."
+  ["O banco não tem o limite de tentativas de login: ele fica desligado. Quem acerta a senha e o código continua entrando."]="The database does not have the sign-in attempt limit: it stays off. The right password and code still get in."
+  ["O limite de tentativas de login ficou como estava: não consegui reiniciar o login do Supabase."]="The sign-in attempt limit was left as it was: the Supabase sign-in service could not be restarted."
+  ["⚠ Não acabei de conferir o limite de tentativas de login. Para tentar de novo: {1}"]="⚠ The sign-in attempt limit was not fully checked. To try again: {1}"
   # ── _proxies-confiaveis.sh ──
   ["Com o Traefik, o limite de tentativas em /auth/v1 é contado pelo endereço de quem se liga a ele. Atrás de outro proxy (Cloudflare, balanceador), todos dividem o mesmo limite, mas o login do CRM não é afetado."]="With Traefik, the attempt limit on /auth/v1 counts the address of whoever connects to it. Behind another proxy (Cloudflare, load balancer), everyone shares one limit, but the CRM sign-in is not affected."
   ["Se você marcou esse outro proxy como confiável no Traefik (forwardedHeaders.trustedIPs), ele precisa escrever o endereço do visitante em X-Real-IP, por cima do que vier. Sem isso, o limite pode ser burlado."]="If you marked that other proxy as trusted in Traefik (forwardedHeaders.trustedIPs), it must write the visitor address in X-Real-IP, replacing whatever arrives. Without that, the limit can be bypassed."

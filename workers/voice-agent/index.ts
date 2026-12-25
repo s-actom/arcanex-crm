@@ -586,17 +586,8 @@ async function atenderAudioSocket(
   if ("cause" in preparo) return preparo;
   const { callRow, agent, locale, answeredAt, contactIdDaChamada, knowledgeSourceIdsPromise } = preparo;
 
-<<<<<<< HEAD
   // `null`: not known, or without a phrase in it. The customer then hears the tones, never the product's default.
   const language = parseAcceptLanguage(locale);
-=======
-  // The caller may hang up while the database processes the claim. The bridge
-  // would miss the socket's close event and open a paid voice session anyway.
-  if (socket.destroyed || socket.readableEnded || socket.writableEnded) {
-    await desfazerAtendimentoSemPonte(callRow);
-    return;
-  }
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 
   const bridge = new AudioSocketCallBridge(socket, {
     callId: callRow.id,
@@ -815,7 +806,12 @@ async function prepararAtendimento(
   // era sobrescrita, e a IA atendia a ligação recusada. Antes do bridge, para a
   // sessão paga nem abrir quando o claim perde.
   const locale = await localeDaLigacao;
-  if (fase.prazoVencido || socket.destroyed || socket.readableEnded || socket.writableEnded) return null;
+  if (fase.prazoVencido) return null;
+  if (socket.destroyed || socket.readableEnded || socket.writableEnded) {
+    // Nobody to answer. The ringing call is closed here too, in case the channel's own event never comes.
+    void closeUnanswered(uuid, "caller hung up before the answer");
+    return null;
+  }
 
   const answeredAt = new Date().toISOString();
   fase.claimed = true;
@@ -844,7 +840,8 @@ async function prepararAtendimento(
     return;
   }
 
-  if (socket.destroyed) {
+  // The caller may hang up while the database processes the claim.
+  if (socket.destroyed || socket.readableEnded || socket.writableEnded) {
     // Nobody is left on the line, and the bridge would wait for a `close` that has already gone by.
     void untilWritten(callRow.id, () => desfazerAtendimentoSemPonte(callRow));
     return null;
@@ -862,20 +859,12 @@ async function prepararAtendimento(
  * the caller disconnects before the voice bridge opens. Record the call as
  * unanswered (`timeout`), matching ChannelDestroyed if the claim had not won.
  *
-<<<<<<< HEAD
- * O filtro `status = 'connected'` é a idempotência, como o `ringing` do
- * ChannelDestroyed: o aviso de ligação perdida só é publicado quando ESTE
- * update casou a linha. `publicarLigacaoPerdida` é um INSERT sem chave única;
- * publicar sem conferir o casamento abriria o evento em dobro quando outro
- * caminho já fechou a linha.
- *
- * Throws when the database refuses it: whoever calls repeats it (`untilWritten`), because nothing else
- * would close the call.
-=======
  * The `status = 'connected'` filter makes this idempotent. Publish the missed
  * call event only if this update matches the row, because the event insert
  * has no unique key.
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
+ *
+ * Throws when the database refuses it: whoever calls repeats it (`untilWritten`), because nothing else
+ * would close the call.
  */
 async function desfazerAtendimentoSemPonte(callRow: Record<string, unknown>) {
   const { data: desfeita, error } = await supabaseAdmin
@@ -892,14 +881,7 @@ async function desfazerAtendimentoSemPonte(callRow: Record<string, unknown>) {
     .eq("id", callRow.id as string)
     .eq("status", "connected")
     .select("id");
-<<<<<<< HEAD
   if (error) throw error;
-=======
-  if (error) {
-    console.error(`[audiosocket] falha ao desfazer o atendimento da chamada ${callRow.id} antes de abrir a ponte:`, error.message);
-    return;
-  }
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   if (!desfeita || desfeita.length === 0) return;
   console.info(`[audiosocket] chamada ${callRow.id} marcada sem resposta (ponte de voz não abriu)`);
 
@@ -1068,7 +1050,7 @@ async function encerrarSemResposta(channelId: string, cause?: string) {
   // janela para a linha mudar entre o fechamento e o evento.
   const { data, error } = await supabaseAdmin
     .from("voice_calls")
-    .update({ status: "ended", end_reason: "timeout", ended_at: new Date().toISOString() })
+    .update({ status: "ended", end_reason: "timeout", ended_at: new Date().toISOString(), answered_at: null })
     .in("asterisk_channel_id", idsDaLinhaDoCanal(channelId))
     .eq("status", "ringing")
     .select("id, organization_id, direction, contact_id, peer_phone")

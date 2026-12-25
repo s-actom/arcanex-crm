@@ -1,33 +1,36 @@
 # shellcheck shell=bash
-# The second factor brake (migration 9846) is a GoTrue hook that calls a database function.
-# With the hook on and the function missing GoTrue refuses every code, the right one included,
-# so the hook is turned on only after the database itself says the function is there.
+# The limit of password and second factor attempts, per account (migrations 9791 and 9854): two
+# GoTrue hooks that call one database function. With a hook on and the function missing GoTrue
+# refuses every sign-in, the right password and code included, so the hooks go on only after the
+# database itself says the function is there, and off when a restore took it away.
 # Source after _common.sh.
 
-# ligar_travao_do_segundo_fator: call it once the database is in place. No-op outside
+# ligar_limite_de_tentativas: call it once the database is in place. No-op outside
 # single-server. Returns non-zero, with the reason on stderr, when it could not decide or
-# apply; the setting then stays as it was.
-ligar_travao_do_segundo_fator() {
+# apply; the setting then stays as it was. Restarts the login service only when it changed.
+ligar_limite_de_tentativas() {
   [ "${SINGLE_SERVER:-0}" = "1" ] || return 0
   local env_sb pronto alvo atual
   env_sb="$(dir_do_supabase)/.env"
-  [ -f "$env_sb" ] || { c_ylw "$(t "O limite de tentativas do segundo fator ficou como estava: não achei o .env do Supabase.")" >&2; return 1; }
+  [ -f "$env_sb" ] || { c_ylw "$(t "O limite de tentativas de login ficou como estava: não achei o .env do Supabase.")" >&2; return 1; }
   # There, and runnable by the role GoTrue connects with.
-  pronto="$(psql_run -tA -c "select case when to_regprocedure('public.fn_mfa_verification_attempt(jsonb)') is null then 'f' when to_regclass('public.auth_mfa_attempts') is null then 'f' when has_function_privilege('supabase_auth_admin', 'public.fn_mfa_verification_attempt(jsonb)', 'execute') then 't' else 'f' end" 2>/dev/null)" || pronto=""
+  pronto="$(psql_run -tA -c "select to_regclass('public.auth_tentativas') is not null
+    and has_schema_privilege('supabase_auth_admin', 'public', 'usage')
+    and coalesce(has_function_privilege('supabase_auth_admin', to_regprocedure('public.fn_limite_de_tentativas_do_auth(jsonb)')::oid, 'execute'), false)" 2>/dev/null)" || pronto=""
   case "$(printf '%s' "$pronto" | tr -d '[:space:]')" in
     t) alvo=true ;;
     f) alvo=false ;;
-    *) c_ylw "$(t "O limite de tentativas do segundo fator ficou como estava: não consegui ler o banco.")" >&2; return 1 ;;
+    *) c_ylw "$(t "O limite de tentativas de login ficou como estava: não consegui ler o banco.")" >&2; return 1 ;;
   esac
-  atual="$(valor_do_env "$env_sb" ARCANEX_MFA_BRAKE)"
-  [ "$alvo" = false ] &&
-    c_ylw "$(t "O banco não tem o limite de tentativas do segundo fator: ele fica desligado. Os códigos certos continuam entrando.")"
+  atual="$(valor_do_env "$env_sb" LIMITE_DE_TENTATIVAS_NO_AUTH)"
   [ "${atual:-false}" = "$alvo" ] && return 0
-  set_env_var "$env_sb" ARCANEX_MFA_BRAKE "$alvo" || return 1
+  [ "$alvo" = true ] ||
+    c_ylw "$(t "O banco não tem o limite de tentativas de login: ele fica desligado. Quem acerta a senha e o código continua entrando.")"
+  set_env_var "$env_sb" LIMITE_DE_TENTATIVAS_NO_AUTH "$alvo" || return 1
   if ! dc_supabase up -d --no-deps auth >/dev/null 2>&1; then
     # So the next run tries again.
-    set_env_var "$env_sb" ARCANEX_MFA_BRAKE "${atual:-false}"
-    c_ylw "$(t "O limite de tentativas do segundo fator ficou como estava: não consegui reiniciar o login do Supabase.")" >&2
+    set_env_var "$env_sb" LIMITE_DE_TENTATIVAS_NO_AUTH "${atual:-false}"
+    c_ylw "$(t "O limite de tentativas de login ficou como estava: não consegui reiniciar o login do Supabase.")" >&2
     return 1
   fi
 }

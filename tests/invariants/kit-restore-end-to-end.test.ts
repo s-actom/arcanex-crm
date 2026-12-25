@@ -311,7 +311,7 @@ describe("the whole restore.sh", () => {
     expect(own).not.toContain("NÃO foram na cópia");
   }, 600_000);
 
-  it("with its own Supabase, a copy from before the limit of second factor attempts locks nobody out", async () => {
+  it("with its own Supabase, a copy from before the limit of sign-in attempts locks nobody out", async () => {
     ready();
     kit.withBundledSupabase("v0.9.0");
     kit.brakeWas("true");
@@ -323,9 +323,9 @@ describe("the whole restore.sh", () => {
   }, 600_000);
 
   it.each([
-    ["before it is known if the database has it", "*fn_mfa_verification_attempt(jsonb)*"],
+    ["before it is known if the database has it", "*fn_limite_de_tentativas_do_auth(jsonb)*"],
     ["written down, before the login service starts with it", "compose up -d --no-deps auth"],
-  ])("the limit of second factor attempts, cut %s: the next run finishes that too", async (_, CUT) => {
+  ])("the limit of sign-in attempts, cut %s: the next run finishes that too", async (_, CUT) => {
     ready();
     kit.withBundledSupabase("v0.9.0");
     const cut = await restore(olderCopy, { CUT });

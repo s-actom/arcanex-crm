@@ -10,34 +10,23 @@ import { createClient } from "@/lib/supabase/server";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
 import { confiarNesteDispositivo, DIAS_DE_CONFIANCA } from "@/lib/auth/dispositivo-confiavel";
-<<<<<<< HEAD
-import { mfaBloqueadoPorFalhas, registrarFalhaDeMfa } from "@/lib/auth/rate-limit";
-import { rememberNetwork } from "@/lib/auth/known-network";
-=======
 import {
   AUTH_LIMITS,
   devolverTentativaDeMfa,
   mfaBloqueadoPorFalhas,
   reservarTentativaDeMfa,
 } from "@/lib/auth/rate-limit";
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
+import { rememberNetwork } from "@/lib/auth/known-network";
 
 export type VerifyMfaResult =
   | { ok: false; error: "mfa_invalid" }
   | { ok: false; error: "mfa_locked"; retry_in_seconds: number };
 
-<<<<<<< HEAD
-const ATTEMPT_COOKIE = "mfa_attempts";
-const ATTEMPT_TTL_SECONDS = 60;
-const MAX_ATTEMPTS = 3;
-const ACCOUNT_WAIT_SECONDS = 300;
-=======
 const TRAVADO = {
   ok: false,
   error: "mfa_locked",
   retry_in_seconds: AUTH_LIMITS.mfa.windowSec,
 } as const;
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 
 /**
  * Verifies a TOTP code against the user's verified factor and (on success)
@@ -85,19 +74,15 @@ export async function verifyMfa(code: string, next?: string, confiar = false): P
     code,
   });
 
-  // The account brake (migration 9846): no code was judged, so nothing is counted here.
-  if (verifyErr?.status === 429) {
-    return { ok: false, error: "mfa_locked", retry_in_seconds: ACCOUNT_WAIT_SECONDS };
-  }
-
-  // Only a code GoTrue judged wrong counts: a failing database must not lock the person out.
-  if (verifyErr && verifyErr.code !== "mfa_verification_failed") {
+  // Only a code GoTrue judged wrong counts: a failing database must not lock the
+  // person out, and 429 is the sign-in service's own limit, answered before judging.
+  if (verifyErr && verifyErr.code !== "mfa_verification_failed") await devolverTentativaDeMfa(user.id);
+  if (verifyErr && verifyErr.status !== 429 && verifyErr.code !== "mfa_verification_failed") {
     logger.error("mfa_verificacao_falhou_no_provedor", { userId: user.id, code: verifyErr.code, status: verifyErr.status });
     return { ok: false, error: "mfa_invalid" };
   }
 
   if (verifyErr) {
-    // 429: o serviço de login tem o próprio limite e recusou antes de responder pelo código.
     const locked = verifyErr.status === 429 || (await mfaBloqueadoPorFalhas(user.id));
     await audit({
       action: "auth.mfa_failed",
@@ -110,13 +95,8 @@ export async function verifyMfa(code: string, next?: string, confiar = false): P
     return locked ? TRAVADO : { ok: false, error: "mfa_invalid" };
   }
 
-<<<<<<< HEAD
-  // Reset attempt counter and audit success.
-  store.delete(ATTEMPT_COOKIE);
-  if (user.email) await rememberNetwork(user.id, user.email, ip);
-=======
   await devolverTentativaDeMfa(user.id);
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
+  if (user.email) await rememberNetwork(user.id, user.email, ip);
   await audit({
     action: "auth.mfa_success",
     actorUserId: user.id,

@@ -95,11 +95,8 @@ beforeEach(() => {
   mocks.ordem.length = 0;
   mocks.carimbos.length = 0;
   mocks.erroNoCarimbo = null;
-<<<<<<< HEAD
   teto.allowed = true;
-=======
   mocks.ultimoCarimbo = null;
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   mocks.enviar.mockReset();
   mocks.enviar.mockImplementation(async () => {
     mocks.ordem.push("enviar");
@@ -115,14 +112,13 @@ describe("agenda-reminder × carimbo antes do envio (#2223)", () => {
     expect(data.enviados).toBe(1);
   });
 
-<<<<<<< HEAD
   it("number over its daily cap: no stamp and no send, so it is tried again", async () => {
     teto.allowed = false;
     const { data } = await (await GET(pedido())).json();
     expect(mocks.ordem).toEqual([]);
     expect(data.motivos.teto_diario).toBe(1);
   });
-=======
+
   it.each([null, new Date(Date.now() - 2 * 60 * 60_000).toISOString()])(
     "only one overlapping cron round sends the pending reminder (previous stamp %s)",
     async (carimbo) => {
@@ -134,7 +130,6 @@ describe("agenda-reminder × carimbo antes do envio (#2223)", () => {
       expect(corpos.some((corpo) => corpo.data.motivos.carimbo_desatualizado === 1)).toBe(true);
     },
   );
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 
   it("carimbo recusado pelo banco: não envia, e a rodada conta carimbo_falhou", async () => {
     mocks.erroNoCarimbo = { message: "permission denied" };

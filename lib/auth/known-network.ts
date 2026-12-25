@@ -37,7 +37,22 @@ export async function isKnownNetwork(email: string, ip: string): Promise<boolean
   return known === true;
 }
 
-/** Only after a COMPLETE sign-in, second factor included. */
+/**
+ * Before the password goes to the sign-in service: it holds an account after too many wrong
+ * passwords, whoever typed them (9791). The database lets the owner's known network past for ten
+ * seconds (9854); any other network changes nothing.
+ */
+export async function letKnownNetworkIn(email: string, ip: string | null): Promise<void> {
+  if (ip === null) return;
+  await attempt("known network was not let in", () =>
+    createAdminClient().rpc("fn_let_known_network_in", { p_email: email.trim(), p_hash: hashOf(email, ip) }),
+  );
+}
+
+/**
+ * Only after a COMPLETE sign-in, second factor included, or a password the owner just changed: the
+ * change forgets every network (9843), and with none known strangers could hold the account again.
+ */
 export async function rememberNetwork(userId: string, email: string, ip: string | null): Promise<void> {
   if (ip === null) return;
   await attempt("known network was not saved", () =>

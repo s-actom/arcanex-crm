@@ -60,19 +60,15 @@ function bancoFalso(linhas: LinhaFalsa[], apósSelecionar?: () => void, mensagen
       if (tabela === "messages") {
         return {
           select: () => ({
-<<<<<<< HEAD
-            in: async (_c: string, ids: string[]) => ({
-              data: ids
-                .filter((id) => id in mensagens)
-                .map((id) => ({ id, status: mensagens[id], sent_via: "ai", metadata: { queued_reason: "channel_not_configured" } })),
-              error: null,
-            }),
-=======
             in: async (_c: string, ids: string[]) => {
               tamanhosMensagens.push(ids.length);
-              return { data: ids.filter((id) => id in mensagens).map((id) => ({ id, status: mensagens[id] })), error: null };
+              return {
+                data: ids
+                  .filter((id) => id in mensagens)
+                  .map((id) => ({ id, status: mensagens[id], sent_via: "ai", metadata: { queued_reason: "channel_not_configured" } })),
+                error: null,
+              };
             },
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
           }),
         };
       }
@@ -230,6 +226,33 @@ describe("recuperarPropostasTravadas", () => {
     expect(linhas.slice(0, 100).every((l) => l.status === "enviando")).toBe(true);
     expect(avisos[0]).toMatchObject({ ref_id: "a-100" });
     expect(linhas[100]!.status).toBe("rascunho");
+  });
+
+  it("a later page that cannot be read ends the sweep: what was selected is still returned and notified", async () => {
+    const linhas: LinhaFalsa[] = Array.from({ length: 101 }, (_, i) => ({
+      id: `a-${String(i).padStart(3, "0")}`, organization_id: "org-1", status: "enviando",
+    }));
+    const { admin, avisos } = bancoFalso(linhas);
+    const original = (admin as unknown as { from: (t: string) => { select: () => { limit: (n: number) => Promise<unknown> } } }).from;
+    let paginas = 0;
+    (admin as unknown as { from: unknown }).from = (tabela: string) => {
+      const q = original(tabela);
+      if (tabela !== "crm_proposals") return q;
+      return {
+        ...q,
+        select: () => {
+          const consulta = q.select();
+          const limit = consulta.limit;
+          consulta.limit = async (n: number) => (++paginas === 2 ? { data: null, error: { message: "read failed" } } : limit(n));
+          return consulta;
+        },
+      };
+    };
+
+    const result = await recuperarPropostasTravadas(admin, new Date(), "req-1", async () => true);
+    expect(result).toEqual({ scanned: 100, revertidas: 100, organizations: 1 });
+    expect(linhas[100]!.status).toBe("enviando");
+    expect(avisos).toHaveLength(1);
   });
 
   it("sem message_id (processo morreu antes de enviar): reverte normalmente", async () => {
@@ -523,6 +546,15 @@ describe("a crash at each step of a send: never stuck, never a second send", () 
     expect(r.proposta.ultima_falha_envio).toContain("pode ter saído");
     expect(r.mensagem).toMatchObject({ error_message: expect.stringContaining("pode ter saído") });
   });
+
+  it.each([["with", { message_id: "m1" }], ["without", {}]])(
+    "a run that died after failing the message, %s the id recorded: the doubt is still told",
+    async (_nome, proposta) => {
+      const r = await rodar([mensagem("failed", { error_code: "send_timeout" })], proposta);
+      expect(r.proposta.status).toBe("rascunho");
+      expect(r.proposta.ultima_falha_envio).toContain("pode ter saído");
+    },
+  );
 
   it("the send confirms between the read and the write: the message is not marked failed", async () => {
     const b = banco([mensagem("queued")]);

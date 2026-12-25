@@ -30,11 +30,8 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
-<<<<<<< HEAD
 import { errorSummary } from "@/lib/error-summary";
-=======
 import { contatoEhPessoal } from "@/lib/inbox/contato-e-pessoal";
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 import { createCallSchema, listCallsQuerySchema } from "@/lib/schemas/calls";
 import { validateRequest } from "@/lib/schemas/_validate";
 import { createClient } from "@/lib/supabase/server";

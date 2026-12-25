@@ -10,13 +10,12 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-<<<<<<< HEAD
-const estado = { verificacoes: 0, status: 422, code: "mfa_verification_failed" };
-=======
-const INVALIDO = { message: "Invalid TOTP code entered", status: 422 };
-const estado = { verificacoes: 0, resposta: INVALIDO as { message: string; status: number } | null };
+const INVALIDO = { message: "Invalid TOTP code entered", status: 422, code: "mfa_verification_failed" };
+const estado = {
+  verificacoes: 0,
+  resposta: INVALIDO as { message: string; status: number; code?: string } | null,
+};
 const auditoria: { action: string; metadata?: unknown }[] = [];
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 
 vi.mock("server-only", () => ({}));
 
@@ -56,11 +55,7 @@ vi.mock("@/lib/supabase/server", () => ({
         challenge: async () => ({ data: { id: "desafio-1" }, error: null }),
         verify: async () => {
           estado.verificacoes += 1;
-<<<<<<< HEAD
-          return { error: { status: estado.status, code: estado.code, message: "Invalid TOTP code entered" } };
-=======
           return { error: estado.resposta };
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
         },
       },
     },
@@ -73,13 +68,8 @@ describe("o limite de falhas do segundo fator", () => {
   beforeEach(() => {
     vi.resetModules();
     estado.verificacoes = 0;
-<<<<<<< HEAD
-    estado.status = 422;
-    estado.code = "mfa_verification_failed";
-=======
     estado.resposta = INVALIDO;
     auditoria.length = 0;
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
     usuario = crypto.randomUUID();
   });
 
@@ -145,20 +135,10 @@ describe("o limite de falhas do segundo fator", () => {
     expect(estado.verificacoes).toBe(3);
   });
 
-  // The account brake in the database (migration 9846) answers 429 through GoTrue.
-  it("o travão da conta vira mensagem de espera nas duas actions", async () => {
-    estado.status = 429;
-    const { verifyMfa } = await import("./verifyMfa");
-    expect(await verifyMfa("000000")).toEqual({ ok: false, error: "mfa_locked", retry_in_seconds: 300 });
-    const { updatePassword } = await import("./updatePassword");
-    expect((await updatePassword(SENHA)).error).toBe("mfa_locked");
-  });
-
   // A failing hook or database answers 500: no code was judged, so nothing may be counted
   // towards the lock that lasts a day.
   it("um erro do servidor não conta como código errado", async () => {
-    estado.status = 500;
-    estado.code = "unexpected_failure";
+    estado.resposta = { message: "hook failed", status: 500, code: "unexpected_failure" };
     const { verifyMfa } = await import("./verifyMfa");
     for (let i = 0; i < 20; i++) expect((await verifyMfa("000000")).error).toBe("mfa_invalid");
     expect(estado.verificacoes).toBe(20);

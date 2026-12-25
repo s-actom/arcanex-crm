@@ -91,7 +91,7 @@ describe("the whole install.sh", () => {
     expect(kit.env("WAHA_IMAGE")).toContain(now);
   }, 600_000);
 
-  it.each([["an empty database", EMPTY], ["one that already has data", template]])("with its own Supabase and %s: the limit of second factor attempts goes on", async (_, from) => {
+  it.each([["an empty database", EMPTY], ["one that already has data", template]])("with its own Supabase and %s: the limit of sign-in attempts goes on", async (_, from) => {
     ready(from, { scheduler: "exited" });
     kit.withBundledSupabase("v0.9.0");
     kit.answers({ SUPABASE_INTERNAL_URL: "http://127.0.0.1:8000" });
@@ -110,19 +110,19 @@ describe("the whole install.sh", () => {
     withData();
     otherOwner();
     // The template may be older than the role of the login service: then it lacks the baseline's grants.
-    psql(DB, withFunction ? "grant usage on schema public to supabase_auth_admin; grant execute on function public.fn_mfa_verification_attempt(jsonb) to supabase_auth_admin" : "drop function public.fn_mfa_verification_attempt(jsonb)");
+    psql(DB, withFunction ? "grant usage on schema public to supabase_auth_admin; grant execute on function public.fn_limite_de_tentativas_do_auth(jsonb) to supabase_auth_admin" : "drop function public.fn_limite_de_tentativas_do_auth(jsonb)");
     kit.withBundledSupabase("v0.9.0");
     kit.brakeWas(brake);
     writeFileSync(join(kit.repo, ".runtime/admin-credentials"), "OWNER_EMAIL=owner@example.com\nOWNER_PASSWORD=eight-or-more\n");
   };
-  const has = () => psql(DB, "select to_regprocedure('public.fn_mfa_verification_attempt(jsonb)') is not null");
+  const has = () => psql(DB, "select to_regprocedure('public.fn_limite_de_tentativas_do_auth(jsonb)') is not null");
   const finishes = async () => {
     psql(DB, "alter table public.contacts owner to postgres");
     const run = await again();
     expect(run.status, run.out).toBe(0);
     expect([kit.brake(), has()]).toEqual(["true", "t"]);
   };
-  it("run again with the limit of second factor attempts off: on at the end, and only then", async () => {
+  it("run again with the limit of sign-in attempts off: on at the end, and only then", async () => {
     installed("false", true);
     const stopped = await again(FAILS);
     expect(stopped.status, stopped.out).not.toBe(0);

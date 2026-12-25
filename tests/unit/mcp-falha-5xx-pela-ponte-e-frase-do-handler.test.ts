@@ -66,14 +66,19 @@ const banco = vi.hoisted(() => ({
 /** Cadeia do cliente do banco: qualquer método devolve a cadeia, e o `await` entrega a resposta da tabela. */
 function cadeia(tabela: string): unknown {
   let chave = tabela;
+  // `.in(...)` asks for a list; a single record answers as a list of one.
+  let lista = false;
   const alvo = {
     then: (ok: (v: unknown) => unknown, falha?: (e: unknown) => unknown) =>
-      Promise.resolve(banco.respostas[chave] ?? { data: null, error: null }).then(ok, falha),
+      Promise.resolve(banco.respostas[chave] ?? { data: null, error: null })
+        .then((r) => (lista && r.data && !Array.isArray(r.data) ? { ...r, data: [r.data] } : r))
+        .then(ok, falha),
   };
   const p: unknown = new Proxy(alvo, {
     get: (t, prop) => {
       if (prop === "then") return t.then;
       return () => {
+        if (prop === "in") lista = true;
         if (prop === "update" && `${tabela}:update` in banco.respostas) chave = `${tabela}:update`;
         return p;
       };
@@ -232,7 +237,8 @@ describe("crm_archive_stage — a mudança dos negócios da etapa falha", () => 
       crm_pipelines: { data: { id: FUNIL }, error: null },
       crm_stages: { data: [etapa(ETAPA, "Proposta", 1), etapa(DESTINO, "Fechamento", 2)], error: null },
       crm_leads: { data: [{ id: "00000000-0000-4000-8000-000000000013", contact_id: null }], count: 1, error: null },
-      "crm_leads:update": { data: null, error: { message: DETALHE, code: "57014" } },
+      // Moving and archiving are one database function.
+      fn_arquivar_etapa: { data: null, error: { message: DETALHE, code: "57014" } },
     };
   });
 

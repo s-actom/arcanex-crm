@@ -41,11 +41,8 @@ import { loadAuthUser } from "@/lib/auth/server";
 import { orgAtivaDaApi } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 import { extractBearer } from "@/lib/mcp/auth";
-<<<<<<< HEAD
 import { callerOf, sessionSees } from "@/lib/contacts/session-sees";
-=======
 import { isMediaPathInOrganization } from "@/lib/messaging/media/upload-validation";
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { ok } from "@/lib/api/wrappers";

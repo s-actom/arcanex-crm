@@ -614,7 +614,8 @@ export async function getContactHandler(
  * não se sabe qual é.
  *
  * O `contact_id` devolvido vem SEMPRE da releitura, nunca do corpo — e só vai quando a
- * sessão de quem pede lê a ficha. Fora da vista dela, o 409 sai com a mesma frase, sem o id.
+ * sessão de quem pede lê a ficha. Fora da vista dela, o 409 é neutro: sem o id e sem dizer
+ * que há uma ficha.
  */
 async function erroDeConflitoUnico(
   supabase: SB,
@@ -625,14 +626,9 @@ async function erroDeConflitoUnico(
 ): Promise<ApiError | null> {
   if (erro.code !== "23505") return null;
   const idioma = ctx.idioma ?? "pt-BR";
-  const conflito = (idNaVista: string | undefined, mensagem: string) =>
-    new ApiError(
-      409,
-      "contact_exists",
-      idNaVista ? { contact_id: idNaVista } : undefined,
-      ctx.requestId,
-      mensagem,
-    );
+  const naVistaDela = (id: string, mensagem: string) =>
+    new ApiError(409, "contact_exists", { contact_id: id }, ctx.requestId, mensagem);
+  const foraDaVista = (mensagem: string) => new ApiError(409, "conflict", undefined, ctx.requestId, mensagem);
 
   // 1) CPF e e-mail — só quando o erro NOMEIA o índice (#3084). Vem ANTES do
   //    telefone: o PATCH da tela reenvia o telefone do PRÓPRIO contato, e a
@@ -653,20 +649,13 @@ async function erroDeConflitoUnico(
           .eq("id", existente.id)
           .maybeSingle());
       if (lido && !lido.data) {
-        return new ApiError(409, "conflict", undefined, ctx.requestId, traduzir("Não é possível usar este documento. Fale com o gestor.", idioma));
+        return foraDaVista(traduzir("Não é possível usar este documento. Fale com o gestor.", idioma));
       }
       if (existente) {
         // O aviso nomeia o documento do país da organização (#5285): "Outro país" não tem CPF.
         const { documento } = await perfilDaOrganizacao(supabase, ctx.organization_id);
-        // O hash só o servidor lê; se a ficha está na vista, quem responde é a sessão, pelo id.
-        const { data: naVista } = await supabase
-          .from("contacts")
-          .select("id")
-          .eq("organization_id", ctx.organization_id)
-          .eq("id", existente.id)
-          .maybeSingle();
-        return conflito(
-          naVista ? existente.id : undefined,
+        return naVistaDela(
+          existente.id,
           traduzir(documento.mensagemRepetido ?? "Já existe um contato com este documento.", idioma),
         );
       }
@@ -676,12 +665,10 @@ async function erroDeConflitoUnico(
     const email = typeof campos.email === "string" ? campos.email : null;
     if (email) {
       const naVista = await encontrarContatoPorEmail(supabase, ctx.organization_id, email);
-      if (naVista ?? (await encontrarContatoPorEmail(createAdminClient(), ctx.organization_id, email))) {
-        return conflito(naVista?.id, traduzir("Já existe um contato com este e-mail.", idioma));
-      }
+      if (naVista) return naVistaDela(naVista.id, traduzir("Já existe um contato com este e-mail.", idioma));
       // Taken in this company by a contact this caller cannot read.
       if (await encontrarContatoPorEmail(createAdminClient(), ctx.organization_id, email)) {
-        return new ApiError(409, "conflict", undefined, ctx.requestId, traduzir("Não é possível usar este e-mail. Fale com o gestor.", idioma));
+        return foraDaVista(traduzir("Não é possível usar este e-mail. Fale com o gestor.", idioma));
       }
     }
   }
@@ -693,17 +680,19 @@ async function erroDeConflitoUnico(
   if (indice === INDICE_CPF || indice === INDICE_EMAIL) return null;
   const telefone = typeof campos.phone_number === "string" ? campos.phone_number : null;
   if (telefone) {
-    // A ficha que guarda o número pode estar fora da vista de quem cadastra (pessoal de outra
-    // pessoa): o servidor a encontra, e a resposta continua sendo o 409.
     const naVista = await encontrarContatoPorTelefone(supabase, ctx.organization_id, telefone);
-    const existente =
-      naVista ?? (await encontrarContatoPorTelefone(createAdminClient(), ctx.organization_id, telefone));
-    if (existente && existente.id !== excluirId) {
-      return conflito(naVista?.id, traduzir("Já existe um contato com este telefone.", idioma));
+    if (naVista) {
+      return naVista.id === excluirId
+        ? null
+        : naVistaDela(naVista.id, traduzir("Já existe um contato com este telefone.", idioma));
     }
-    // Taken by a contact this caller cannot read: refuse without saying whose it is.
-    if (!existente && /uniq_contacts_org_phone|telefone_de_outra_ficha/.test(erro.message ?? "")) {
-      return new ApiError(409, "conflict", undefined, ctx.requestId, traduzir("Não é possível usar este número. Fale com o gestor.", idioma));
+    // A ficha que guarda o número pode estar fora da vista de quem cadastra (de outro vendedor, ou
+    // pessoal de outra pessoa): o servidor a encontra, ou o erro nomeia o telefone.
+    const escondido = await encontrarContatoPorTelefone(createAdminClient(), ctx.organization_id, telefone);
+    if (
+      escondido ? escondido.id !== excluirId : /uniq_contacts_org_phone|telefone_de_outra_ficha/.test(erro.message ?? "")
+    ) {
+      return foraDaVista(traduzir("Não é possível usar este número. Fale com o gestor.", idioma));
     }
   }
 

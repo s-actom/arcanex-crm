@@ -23,25 +23,6 @@ import { moedaQueFicouNoNegocio } from "@/lib/propostas/valor-do-negocio";
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
 
-<<<<<<< HEAD
-=======
-/**
- * N2 — traduz o código de recusa do agendamento em frase legível para a
- * timeline (`proposal_followup_skipped`). Códigos desconhecidos (futuros)
- * viajam crus em vez de virarem frase inventada.
- */
-function motivoDaRecusa(codigo: string): string {
-  if (codigo === "instante_fora_da_janela") return "a data calculada cai fora da janela de agendamento permitida";
-  if (codigo === "instante_no_passado") return "a data calculada já passou";
-  if (codigo === "instante_invalido") return "a data calculada é inválida";
-  if (codigo === "negocio_nao_encontrado") return "o negócio não foi encontrado";
-  if (codigo === "negocio_sem_contato") return "o negócio está sem contato vinculado";
-  if (codigo === "cliente_nao_encontrado") return "o contato não foi encontrado";
-  if (codigo === "contato_bloqueado") return "o contato bloqueou o atendimento";
-  return codigo;
-}
-
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;

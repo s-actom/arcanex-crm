@@ -11,7 +11,7 @@ import { loginSchema, type LoginInput } from "@/lib/auth/schemas";
 import { audit, hashEmail } from "@/lib/audit";
 import { reconhecerDispositivoConfiavel } from "@/lib/auth/dispositivo-confiavel";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
-import { rememberNetwork } from "@/lib/auth/known-network";
+import { letKnownNetworkIn, rememberNetwork } from "@/lib/auth/known-network";
 import {
   authRateLimited,
   bloqueioProgressivoDeConta,
@@ -91,6 +91,7 @@ export async function signInWithPassword(input: LoginInput, next?: string): Prom
     return { ok: false, error: "rate_limited" };
   }
 
+  await letKnownNetworkIn(parsed.data.email, ip);
   const { data, error } = await supabase.auth.signInWithPassword({
     email: parsed.data.email,
     password: parsed.data.password,

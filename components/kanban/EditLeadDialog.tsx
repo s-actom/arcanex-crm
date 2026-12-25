@@ -4,7 +4,6 @@ import { useWatch } from "react-hook-form";
 import { useActiveOrg } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { useIdioma } from "@/lib/i18n/IdiomaProvider";
-import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import {
   Dialog,
   DialogContent,
@@ -18,10 +17,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { Lead } from "@/lib/types/leads";
-<<<<<<< HEAD
-import { updateLeadSchema, type UpdateLeadInput } from "@/lib/schemas/leads";
-=======
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 import { MOEDA_PADRAO, formatCents, simboloDaMoeda } from "@/lib/money";
 import { useVendasDoNegocio } from "@/hooks/vendas/useVendasRegistradas";
 import { ContactTagsEditor } from "@/components/inbox/ContactTagsEditor";
@@ -75,100 +70,9 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
   const { form, save, isPending } = useDealFieldsForm(lead, pipelineId, moedaDoValor, valorPelasVendas, open);
   const contactId = useWatch({ control: form.control, name: "contactId" });
 
-<<<<<<< HEAD
-  useEffect(() => {
-    if (open) {
-      form.reset({
-        title: lead.title,
-        description: lead.description ?? "",
-        valueReais: centsToReais(lead.value_cents),
-        valorRecorrenteReais: centsToReais(lead.recurring_value_cents),
-        recorrenciaMeses: mesesComoTexto(lead.recurring_months),
-        expected_close_date: lead.expected_close_date ?? "",
-      });
-      // A escolha também volta ao que está GRAVADO: abrir outro negócio no
-      // mesmo diálogo não pode herdar o contato do anterior.
-      setContactId(lead.contact_id ?? null);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, lead.id]);
-
-  async function onSubmit(values: FormShape) {
-    let valueCents: number | null = null;
-    if (!valorPelasVendas) {
-      const reais = values.valueReais.trim();
-      if (reais.length > 0) {
-        // A MESMA moeda que o rótulo do campo mostra ao lado («Valor ($)»): é ela
-        // que decide se a vírgula é decimal ou separador de milhar (#3331).
-        valueCents = lerCampoDeMoeda(reais, moedaDoValor, idioma);
-        if (valueCents === null) {
-          form.setError("valueReais", { message: t("Valor inválido") });
-          return;
-        }
-      }
-    }
-
-    // O RECORRENTE vai SEMPRE neste formulário, como o valor único: o diálogo
-    // manda o formulário inteiro, e é isso que faz apagar o campo LIMPAR a
-    // mensalidade (o `null` explícito é o "não tem mais"). A leitura é a régua
-    // compartilhada com a criação e com o dossiê.
-    // Apagar a mensalidade de um negócio que a TINHA leva a duração junto: é a
-    // regra 1 do trio, a mesma do servidor (`recorrenciaParaGravar`). Duração
-    // digitada num negócio que nunca teve mensalidade segue sendo recusa.
-    const apagouAMensalidade =
-      lead.recurring_value_cents != null && values.valorRecorrenteReais.trim() === "";
-    const leitura = lerRecorrenciaDoFormulario(
-      values.valorRecorrenteReais,
-      apagouAMensalidade ? "" : values.recorrenciaMeses,
-      moedaDoValor,
-      idioma,
-    );
-    if (!leitura.ok) {
-      form.setError(leitura.campo === "valor" ? "valorRecorrenteReais" : "recorrenciaMeses", {
-        message:
-          leitura.motivo === "valor_invalido"
-            ? t("Valor inválido")
-            : leitura.motivo === "duracao_invalida"
-              ? t("Duração inválida")
-              : t("Informe a mensalidade para usar a duração"),
-      });
-      return;
-    }
-
-    const patch: Record<string, unknown> = {
-      title: values.title.trim(),
-      description: values.description.trim() ? values.description.trim() : null,
-      // Com venda registrada, o valor é do banco (a soma): o diálogo não o reescreve.
-      ...(valorPelasVendas ? {} : { value_cents: valueCents }),
-      ...leitura.trio,
-      expected_close_date: values.expected_close_date || null,
-    };
-    // Só quando MUDOU: reenviar o contato de sempre faria o PATCH parecer uma
-    // troca a cada salvamento.
-    if (contactId !== (lead.contact_id ?? null)) patch.contact_id = contactId;
-
-    const parsed = updateLeadSchema.safeParse(patch);
-    if (!parsed.success) {
-      const first = parsed.error.issues[0];
-      toast.error(first?.message ?? t("Dados inválidos"));
-      return;
-    }
-
-    try {
-      await edit.mutateAsync({
-        leadId: lead.id,
-        patch: parsed.data as UpdateLeadInput,
-      });
-      toast.success(t("Negócio atualizado"));
-      onOpenChange(false);
-    } catch {
-      // toast already shown
-    }
-=======
   async function onSubmit(values: DealFormValues) {
     const result = await save(values);
     if (result && !result.hasDraft) onOpenChange(false);
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   }
 
   return (

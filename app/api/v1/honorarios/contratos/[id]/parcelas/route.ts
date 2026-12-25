@@ -20,12 +20,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { MODULO_NAO_INSTALADO, seHonorariosIndisponiveis } from "@/lib/honorarios/porta";
 import { requireSupportWrite } from "@/lib/impersonate/support";
-<<<<<<< HEAD
-=======
 import { pessoaisEntre } from "@/lib/inbox/contato-e-pessoal";
-import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
-import { createAdminClient } from "@/lib/supabase/admin";
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";

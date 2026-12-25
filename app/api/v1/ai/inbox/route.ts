@@ -7,26 +7,21 @@
  * do tenant — nunca entram aqui.
  */
 import { randomUUID } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { ok, fail } from "@/lib/api/wrappers";
-import { isRestricted } from "@/lib/contacts/session-sees";
 import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-<<<<<<< HEAD
+import { lerAvisosEmJanelas } from "@/lib/ai/avisos-em-janelas";
 import {
-  avisoVisivelPara,
   PAPEL_MINIMO_DA_CENTRAL,
   resolverDestinosDosAvisos,
   SEM_AVISOS_DE_ADMINISTRACAO,
   veAvisosDeAdministracao,
 } from "@/lib/ai/inbox-destino";
-=======
-import { lerAvisosEmJanelas } from "@/lib/ai/avisos-em-janelas";
-import { PAPEL_MINIMO_DA_CENTRAL, resolverDestinosDosAvisos } from "@/lib/ai/inbox-destino";
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 import { resolverNegocioDosAvisos } from "@/lib/ai/inbox-negocio";
 import { anexarLinkDePagamento } from "@/lib/cobranca/central";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -57,18 +52,22 @@ interface AvisoLido {
   created_at: string;
 }
 
+/** The same session, with the notices for administrators left out of every read. */
+function semAvisosDeAdministracao(cliente: SupabaseClient): SupabaseClient {
+  return {
+    from: (tabela: string) => ({
+      select: (colunas: string) => cliente.from(tabela).select(colunas).or(SEM_AVISOS_DE_ADMINISTRACAO),
+    }),
+  } as unknown as SupabaseClient;
+}
+
 export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
   const authz = await requireRole(PAPEL_MINIMO_DA_CENTRAL, { requestId, resource: "agent_inbox_items" });
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { org } = authz;
-<<<<<<< HEAD
-  // Aviso com destinatário (0689) só aparece para ele — na lista E no sino.
-  const visivel = avisoVisivelPara(authz.user.id);
   const administra = veAvisosDeAdministracao(org.role, authz.user.is_platform_admin);
-=======
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 
   const parsed = querySchema.safeParse(
     Object.fromEntries(new URL(req.url).searchParams.entries()),
@@ -84,40 +83,16 @@ export async function GET(req: NextRequest): Promise<Response> {
   // A sessão lê: o aviso de um cliente segue a visibilidade do que aponta (`fn_aviso_ao_alcance`).
   const leitor = await createClient();
   const admin = createAdminClient();
-<<<<<<< HEAD
-  // A restricted seller reads the notices with the session: the table carries the rule (9847), so the
-  // limit and the count apply after it.
-  const restrito = await isRestricted({ organizationId: org.orgId, role: org.role });
-  const avisos = restrito ? await createClient() : admin;
-  const buscar = (severity?: (typeof GRAVIDADES)[number]) => {
-    let query = avisos
-      .from("agent_inbox_items")
-      .select("id, kind, severity, title, body, ref_kind, ref_id, negocios, status, created_at")
-      .eq("organization_id", org.orgId)
-      .or(visivel)
-      .order("created_at", { ascending: false })
-      .limit(limit);
-    if (status !== "all") query = query.eq("status", status);
-    if (severity) query = query.eq("severity", severity);
-    if (!administra) query = query.or(SEM_AVISOS_DE_ADMINISTRACAO);
-    return query;
-  };
-  // Ordenar em memória os N mais recentes esconderia um crítico mais antigo
-  // que não coube nos N: a fila aberta é buscada POR CAMADA de gravidade.
-  // ponytail: até 3×limit linhas lidas para devolver `limit`; consulta
-  // sequencial que para quando enche, se um dia pesar.
-  const resultados = await Promise.all(
-    status === "open" ? GRAVIDADES.map((g) => buscar(g)) : [buscar()],
-  );
-  if (resultados.some((r) => r.error)) {
-=======
+  // LGPD and money notices are for whoever administers the company. The database says so by policy
+  // (9841); the read repeats it, so neither fence stands alone.
+  const sessao = administra ? leitor : semAvisosDeAdministracao(leitor);
   const ler = <T,>(
     estado: string | null,
     severity: string | undefined,
     opcoes: { colunas: string; janelas: number; parar?: number },
   ) =>
     lerAvisosEmJanelas<T>(
-      { sessao: leitor, admin },
+      { sessao, admin },
       { orgId: org.orgId, userId: authz.user.id, status: estado, severity },
       opcoes,
     );
@@ -147,7 +122,6 @@ export async function GET(req: NextRequest): Promise<Response> {
   const daLista = historico ? [historico] : abertos;
   // Leitura que falhou não é zero aviso.
   if ([...abertos, ...daLista].some((l) => l.erro)) {
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
     return fail("internal_error", t("Falha ao carregar os avisos."), 500, { requestId });
   }
   const data = daLista.flatMap((l) => l.linhas).slice(0, limit);
@@ -159,20 +133,6 @@ export async function GET(req: NextRequest): Promise<Response> {
     mais_antigos: data.length < limit && daLista.some((l) => !l.completo),
   };
 
-<<<<<<< HEAD
-  let contagem = avisos
-    .from("agent_inbox_items")
-    .select("id", { count: "exact", head: true })
-    .eq("organization_id", org.orgId)
-    .or(visivel)
-    .eq("status", "open");
-  if (!administra) contagem = contagem.or(SEM_AVISOS_DE_ADMINISTRACAO);
-  const { count: openCount } = await contagem;
-
-  // Um client autenticado para as duas leituras da sessão: destino e negócio.
-  const leitor = await createClient();
-=======
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   // O idioma é o de QUEM LÊ: o título do aviso de negócio parado é montado aqui,
   // com o nome do negócio resolvido ao vivo (o aviso não guarda nome — #5238).
   const comDestino = await resolverDestinosDosAvisos(leitor, org.orgId, org.role, data, authz.user.idioma);

@@ -524,7 +524,6 @@ async function despachar<T>(
     return fail("forbidden_role", RECUSA_DO_COMPARECIMENTO, 403, { requestId });
   }
 
-<<<<<<< HEAD
   // Booking through a service or an external agenda writes past the database rule: ask first.
   const alvo = parsed.data as { contact_id?: string; conversation_id?: string };
   if (!(await sessionSees(callerOf(authz), "contacts", alvo.contact_id))) {
@@ -532,7 +531,7 @@ async function despachar<T>(
   }
   if (!(await sessionSees(callerOf(authz), "conversations", alvo.conversation_id))) {
     return fail("not_found", t("Conversa não encontrada."), 404, { requestId });
-=======
+  }
   // Contato pessoal responde ao token como contato que não existe. Fica aqui, e não no handler, para
   // valer nos três caminhos de marcar: serviço, Amigo e agenda local.
   const contatoDoCorpo = (parsed.data as { contact_id?: unknown }).contact_id;
@@ -543,7 +542,6 @@ async function despachar<T>(
   if (authz.via === "token" && conversaDoCorpo) {
     const fora = await conversaForaDoAlcance(supabase, authz, conversaDoCorpo, { requestId, t });
     if (fora) return fora;
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   }
 
   try {

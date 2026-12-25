@@ -65,11 +65,8 @@ export const AUDIT_ACTIONS = [
   "auth.mfa_device_trusted",
   "auth.mfa_trusted_devices_forgotten",
   "auth.recovery_code_used",
-<<<<<<< HEAD
   "auth.recovery_code_rate_limited",
-=======
   "auth.recovery_code_failed",
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   "nuvemshop.connected",
   "nuvemshop.disconnected",
   "nuvemshop.oauth_failed",

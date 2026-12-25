@@ -87,14 +87,6 @@ services:
       # o que vem de remetente não confiável) e o Nginx Proxy Manager
       # (`proxy.conf`). O servidor do CRM fala por dentro e não o envia.
       GOTRUE_RATE_LIMIT_HEADER: X-Real-Ip
-      # Travão do segundo fator POR CONTA, que não depende do endereço (o teto
-      # acima conta por um cabeçalho que um proxy confiável na frente do Traefik
-      # pode deixar passar). Com o gancho ligado e sem a função da migração 9846
-      # o GoTrue recusa até o código certo: por isso nasce desligado, e só
-      # `ligar_travao_do_segundo_fator` (_travao-mfa.sh) o liga, depois de o
-      # banco confirmar que a função existe.
-      GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_ENABLED: "${ARCANEX_MFA_BRAKE:-false}"
-      GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_URI: "pg-functions://postgres/public/fn_mfa_verification_attempt"
 
       # #2109 — os dois modelos de e-mail de acesso. O molde padrão do GoTrue
       # devolve a sessão no FRAGMENTO da URL (`/auth/v1/verify`), e fragmento
@@ -131,8 +123,9 @@ services:
       # `fn_limite_de_tentativas_do_auth` do banco do CRM (migration 9791). Nasce
       # desligado: o banco é criado DEPOIS deste contêiner, e com o gancho
       # apontando para função que não existe o GoTrue responde 500 a todo login.
-      # Quem liga é `sincronizar_limite_de_tentativas_do_gotrue` (_common.sh),
-      # depois de conferir que a função está lá.
+      # Quem liga é `ligar_limite_de_tentativas` (_travao-mfa.sh), depois de
+      # conferir que a função está lá. Conta por CONTA, não pelo endereço: vale
+      # mesmo com um proxy que deixe passar o cabeçalho que o teto acima lê.
       GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_ENABLED: "${LIMITE_DE_TENTATIVAS_NO_AUTH:-false}"
       GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_URI: "pg-functions://postgres/public/fn_limite_de_tentativas_do_auth"
       GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_ENABLED: "${LIMITE_DE_TENTATIVAS_NO_AUTH:-false}"

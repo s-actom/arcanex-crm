@@ -104,6 +104,7 @@ const {
 const { crmCreateContact, crmUpdateContact } = await import("@/lib/mcp/tools/contacts");
 const { crmDeleteTask } = await import("@/lib/mcp/tools/tarefas-escrita");
 const { ApiError, FalhaExplicada } = await import("@/lib/api/types");
+const { OFERECA_A_EQUIPE } = await import("@/lib/ai/prompts/oferecer-a-equipe");
 const { montarAgendaDaVoz } = await import("@/workers/voice-agent/agenda-da-voz");
 
 const ctx: McpContext = {
@@ -122,7 +123,7 @@ const SE_REPETIR =
   `(o detalhe fica no log do servidor).`;
 
 /** O ensino da agenda para `internal_error`: duas frases. */
-const ENSINO_DA_AGENDA = "não consegui completar agora. Avise que alguém da equipe confirma, e não repita a tentativa.";
+const ENSINO_DA_AGENDA = `não consegui completar agora. Não repita a tentativa: ${OFERECA_A_EQUIPE}.`;
 const DA_AGENDA =
   `${ENSINO_DA_AGENDA} Daqui não dá para saber se algo foi gravado. Para investigar, informe o request_id ` +
   `${REQUEST_ID} a quem administra a instalação (o detalhe fica no log do servidor).`;
@@ -291,7 +292,7 @@ describe("`ApiError` de status abaixo de 500: a resposta é a de sempre, e nada 
     expect(await chamar()).toEqual({
       [chave]: false,
       motivo: "forbidden",
-      mensagem: "não consegui completar agora. Avise que alguém da equipe confirma o horário.",
+      mensagem: `não consegui completar agora: ${OFERECA_A_EQUIPE}.`,
     });
 
     troca.estado.erro = new ApiError(409, "agenda_amigo_unconfirmed", { operation_id: "op-1" }, REQUEST_ID, "frase do handler da rota");
@@ -302,7 +303,7 @@ describe("`ApiError` de status abaixo de 500: a resposta é a de sempre, e nada 
       operation_id: "op-1",
       provider: "amigo",
       mensagem:
-        "A operação no Amigo precisa de conferência humana. Não confirme a marcação ao paciente nem repita: avise que a equipe confere.",
+        "A operação no Amigo precisa de conferência humana. Não repita: diga ao paciente que a marcação ainda não está confirmada e passe a conversa para a equipe conferir.",
     });
     expect(linhasDaFalha()).toEqual([]);
   });
@@ -369,8 +370,9 @@ describe("o agente de voz chama os mesmos handlers e repassa as duas primeiras f
       callId: REQUEST_ID,
       agentId: UUID,
       contactId: UUID,
+      idioma: "pt-BR",
     });
 
-    expect(await agenda.executar("remarcar", { appointment_id: UUID, new_starts_at: INICIO })).toBe(ENSINO_DA_AGENDA);
+    expect(await agenda.executar("remarcar", { appointment_id: UUID, new_starts_at: INICIO })).toBe("Não consegui concluir a remarcação.");
   });
 });

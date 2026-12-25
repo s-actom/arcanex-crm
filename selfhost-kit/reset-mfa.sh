@@ -26,6 +26,7 @@ step "$(t "Removendo fatores MFA")"
 # writes down: that moment is what the check looks for.
 corte="$(psql_run -q -At -v email="$EMAIL" <<'SQL' | tail -n 1
 select to_regproc('public.fn_end_user_sessions') is not null as cuts \gset
+select to_regclass('public.auth_tentativas') is not null as counts \gset
 begin;
 \if :cuts
 select public.fn_end_user_sessions(id) from auth.users where lower(email) = lower(:'email');
@@ -35,9 +36,12 @@ delete from public.push_subscriptions where user_id in (select id from auth.user
 delete from public.mfa_trusted_devices where user_id in (select id from auth.users where lower(email) = lower(:'email'));
 delete from auth.mfa_factors where user_id in (select id from auth.users where lower(email) = lower(:'email'));
 delete from auth.sessions where user_id in (select id from auth.users where lower(email) = lower(:'email'));
+\if :counts
+-- Failures counted against the removed factor must not hold back the next one.
+delete from public.auth_tentativas where tipo = 'mfa' and user_id in (select id from auth.users where lower(email) = lower(:'email'));
+\endif
 commit;
 SQL
-<<<<<<< HEAD
 )" || c_ylw "$(t "O banco devolveu um erro na remoção; confiro o que ficou.")"
 resultado="$(psql_run -q -At -v email="$EMAIL" -v corte="$corte" <<'SQL'
 \set cut 0
@@ -67,8 +71,3 @@ if [ "${corta:-}" = 1 ]; then
 else
   c_ylw "$(t "Um acesso já emitido pode valer até expirar (em geral 1 hora). Se suspeitar de invasão, troque também a senha: bash selfhost-kit/reset-password.sh {1}" "$EMAIL")"
 fi
-=======
-# As falhas contadas com o fator removido não seguram o próximo.
-psql_run -c "delete from public.auth_tentativas where tipo = 'mfa' and user_id = (select id from auth.users where email = '${EMAIL}')" >/dev/null 2>&1 || true
-c_grn "✓ MFA removido. $EMAIL entra só com a senha; cadastra um autenticador novo em Configurações › Segurança se quiser."
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079

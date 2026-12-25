@@ -135,7 +135,9 @@ function bancoDaIdempotencia() {
     return b;
   };
 
-  return { tabelas, supabase: { from } };
+  // "Hide other sellers' contacts" off: the session reads the whole company.
+  const rpc = async () => ({ data: [{ organization_id: ORG, org_wide_read: true }], error: null });
+  return { tabelas, supabase: { from, rpc } };
 }
 
 // ─── Banco do RESOLVEDOR (o admin, que a rota usa só na porta por telefone) ──

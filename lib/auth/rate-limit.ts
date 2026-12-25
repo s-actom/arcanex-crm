@@ -162,10 +162,6 @@ export const AUTH_LIMITS = {
   // folga para quem errou o nome duas vezes.
   org_recovery: { ip: 5, id: 3, windowSec: 3600 },
   mfa: { ip: 30, id: 3, windowSec: 60 },
-  // Código de recuperação: a janela é a curta do login, e não uma do dia. O
-  // balde é do e-mail apresentado, e quem perdeu o autenticador não tem outra
-  // porta: uma janela longa deixaria um terceiro fechar esta por horas.
-  recovery_code: { ip: 30, id: 5, windowSec: 300 },
 } satisfies Record<string, AuthRateLimits>;
 
 /**

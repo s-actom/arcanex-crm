@@ -74,13 +74,8 @@ import {
   NOME_GENERICO_DO_TIPO,
   VINCULO_DE_AGENDAMENTO,
 } from "@/lib/agenda/tipos";
-<<<<<<< HEAD
-import { ApiError } from "@/lib/api/types";
-import { autorDoPedido, comIdempotencia, hashDoCorpo } from "@/lib/api/idempotency";
-=======
 import { ApiError, FalhaExplicada } from "@/lib/api/types";
-import { comIdempotencia, hashDoCorpo } from "@/lib/api/idempotency";
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
+import { autorDoPedido, comIdempotencia, hashDoCorpo } from "@/lib/api/idempotency";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
 import { roleAtLeast } from "@/lib/auth/types";

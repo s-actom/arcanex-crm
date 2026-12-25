@@ -42,10 +42,10 @@ cut_now=""
 if [ -n "\${CUT:-}" ] && [[ "$*" == $CUT ]] && mkdir "$KIT_STATE/cut" 2>/dev/null; then cut_now="\${CUT_WHEN:-before}"; fi
 [ "$cut_now" != before ] || { kill -9 "$KIT_PID"; exit 137; }
 set_state() { printf '%s\\n' "$1" > "$S/$2"; }
-# With its hook on and no function in the database, the login service refuses every code.
+# With its hook on and no function in the database, the login service refuses everybody.
 locked_out() {
   grep -q 'HOOK_MFA_VERIFICATION_ATTEMPT_ENABLED: "true"' "$KIT_STATE/login" 2>/dev/null || return 0
-  [ "$("$REAL_DOCKER" exec "$TEST_DB_CONTAINER" psql -U postgres -d "$DB_NAME" -tAc "select to_regprocedure('public.fn_mfa_verification_attempt(jsonb)') is null")" != t ] || echo "$1" >> "$KIT_STATE/locked-out"
+  [ "$("$REAL_DOCKER" exec "$TEST_DB_CONTAINER" psql -U postgres -d "$DB_NAME" -tAc "select to_regprocedure('public.fn_limite_de_tentativas_do_auth(jsonb)') is null")" != t ] || echo "$1" >> "$KIT_STATE/locked-out"
 }
 # Compose itself says what the settings of each service are; like the real \`up\`, only a service
 # whose settings changed is created again.
@@ -383,7 +383,7 @@ export class Installation {
   /** The setting of the bundled Supabase, as an earlier run left it. */
   brakeWas(value: string) {
     const env = join(this.repo, ".runtime/supabase/.env");
-    writeFileSync(env, `${readFileSync(env, "utf8")}ARCANEX_MFA_BRAKE=${value}\n`);
+    writeFileSync(env, `${readFileSync(env, "utf8")}LIMITE_DE_TENTATIVAS_NO_AUTH=${value}\n`);
     sh(join(this.bin, "docker"), ["compose", "up", "-d"], join(this.repo, ".runtime/supabase"));
     this.recreated();
     for (const f of ["locked-out", "brakes"]) rmSync(join(this.state, f), { force: true });

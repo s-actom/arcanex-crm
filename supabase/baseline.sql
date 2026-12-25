@@ -4689,10 +4689,6 @@ revoke update, delete, truncate on table public.api_audit_log from public, anon,
 
 
 
-<<<<<<< HEAD
-GRANT ALL ON TABLE "public"."api_tokens" TO "authenticated";
-=======
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 GRANT ALL ON TABLE "public"."api_tokens" TO "service_role";
 
 
@@ -4702,11 +4698,7 @@ GRANT ALL ON TABLE "public"."channel_session_warmup" TO "service_role";
 
 
 
-<<<<<<< HEAD
-GRANT ALL ON TABLE "public"."channel_sessions" TO "authenticated";
-=======
 GRANT INSERT,UPDATE,DELETE ON TABLE "public"."channel_sessions" TO "authenticated";
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 GRANT ALL ON TABLE "public"."channel_sessions" TO "service_role";
 
 
@@ -4814,11 +4806,7 @@ GRANT ALL ON TABLE "public"."storage_redaction_queue" TO "service_role";
 
 
 
-<<<<<<< HEAD
-GRANT ALL ON TABLE "public"."tenant_integrations" TO "authenticated";
-=======
 GRANT INSERT,UPDATE,DELETE ON TABLE "public"."tenant_integrations" TO "authenticated";
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 GRANT ALL ON TABLE "public"."tenant_integrations" TO "service_role";
 
 
@@ -4832,10 +4820,6 @@ GRANT ALL ON TABLE "public"."user_recovery_codes" TO "service_role";
 
 
 
-<<<<<<< HEAD
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."webhook_events_log" TO "authenticated";
-=======
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 GRANT ALL ON TABLE "public"."webhook_events_log" TO "service_role";
 
 
@@ -79947,7 +79931,7 @@ security definer
 set search_path = public
 as $$
   select case
-    when p_ref_kind = 'conversation' and exists (
+    when p_ref_kind in ('conversation', 'opt_out_review') and exists (
       select 1 from public.conversations c where c.id = p_ref_id and c.organization_id = p_org) then true
     when p_ref_kind = 'agent_case' and exists (
       select 1 from public.agent_cases k where k.id = p_ref_id and k.organization_id = p_org) then true
@@ -80016,11 +80000,12 @@ begin
   if public.fn_aviso_de_contato_pessoal(p_org, p_ref_kind, p_ref_id) then
     return false;
   end if;
-  if p_para = auth.uid() and p_ref_kind not in ('conversation', 'agent_case', 'proposal') then
+  if p_para = auth.uid() and p_ref_kind not in ('conversation', 'opt_out_review', 'agent_case', 'proposal') then
     return true;
   end if;
 
-  if p_ref_kind = 'conversation' then
+  -- `opt_out_review` guarda o id da CONVERSA: quem a atende resolve a dúvida de saída.
+  if p_ref_kind in ('conversation', 'opt_out_review') then
     if exists (select 1 from public.conversations c where c.id = p_ref_id and c.organization_id = p_org) then
       return true;
     end if;
@@ -100860,103 +100845,8 @@ create trigger trg_messages_sessao_so_altera_o_que_e_seu
   when (current_user in ('authenticated', 'anon'))
   execute function public.fn_messages_sessao_so_altera_o_que_e_seu();
 
--- ---- limite de tentativas no serviço de login (migration 9791) ----
--- Espelho EXATO de `supabase/migrations/20261222233000_9791_limite_de_tentativas_no_servico_de_login.sql`.
--- Antes da VARREDURA anon (cria função); idempotente.
--- manifest: O serviço de login conta as tentativas de senha e de segundo fator por conta, com a mesma régua de `lib/auth/rate-limit.ts`: tabela `auth_tentativas` (só o servidor lê e apaga) e `fn_limite_de_tentativas_do_auth(jsonb)`, a função dos ganchos de tentativa de senha e de MFA do GoTrue, executável só por `supabase_auth_admin`. Sozinha, a migration não muda o login: quem liga os ganchos é o kit (servidor único), depois de conferir que a função está no banco.
---
--- A RÉGUA (a de `lib/auth/rate-limit.ts`; mudou lá, muda aqui):
---   senha: 5 falhas no dia UTC = 5 min; da 10ª em diante = 30 min a cada falha.
---   segundo fator: 1 min a cada 3 falhas; 15 no dia = até a meia-noite UTC.
---
--- O EQUILÍBRIO: o bloqueio de senha tem sempre fim curto, a tentativa feita
--- durante ele não conta nem o renova, quem já está conectado continua conectado
--- e a troca de senha pelo e-mail apaga a contagem na hora. O do segundo fator só
--- é alcançado por quem já passou da senha, e o código de recuperação o apaga.
-
-create table if not exists public.auth_tentativas (
-  user_id uuid not null references auth.users(id) on delete cascade,
-  tipo text not null check (tipo in ('senha', 'mfa')),
-  dia date not null,
-  falhas integer not null default 0,
-  bloqueado_ate timestamptz,
-  primary key (user_id, tipo)
-);
-
-comment on table public.auth_tentativas is
-  'Falhas de senha e de segundo fator por conta no dia UTC, contadas pelo serviço de login. Da pessoa, não do tenant: RLS ligada sem policy; escrita só por fn_limite_de_tentativas_do_auth, apagada pelo servidor quando a senha é trocada ou o fator é removido.';
-
-alter table public.auth_tentativas enable row level security;
-revoke all on table public.auth_tentativas from public, anon, authenticated;
-grant select, insert, update, delete on table public.auth_tentativas to service_role;
-
--- Contrato dos ganchos (GoTrue v2.196.0): entra {user_id, valid, factor_id?} —
--- `factor_id` só vem no de MFA —, sai {decision}. A função roda numa transação
--- própria do GoTrue, que é confirmada também na recusa.
-create or replace function public.fn_limite_de_tentativas_do_auth(event jsonb)
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_mfa boolean := event ? 'factor_id';
-  v_hoje date := (now() at time zone 'utc')::date;
-  v_linha public.auth_tentativas;
-  v_falhas integer;
-begin
-  -- O upsert trava a linha da conta: tentativas simultâneas entram em fila e
-  -- cada uma lê o que a anterior gravou.
-  insert into public.auth_tentativas as t (user_id, tipo, dia)
-  values ((event->>'user_id')::uuid, case when v_mfa then 'mfa' else 'senha' end, v_hoje)
-  on conflict (user_id, tipo) do update
-    set falhas = case when t.dia >= excluded.dia then t.falhas else 0 end,
-        dia = greatest(t.dia, excluded.dia)
-  returning * into v_linha;
-
-  if v_linha.bloqueado_ate > now() then
-    if v_mfa then
-      -- `error`, e não `decision: reject`: a recusa por decisão encerra todas as
-      -- sessões da pessoa, em todos os aparelhos.
-      return jsonb_build_object('error', jsonb_build_object(
-        'http_code', 429, 'message', 'Muitas tentativas. Aguarde e tente de novo.'));
-    end if;
-    -- A mesma resposta de senha errada: o bloqueio não diz se a conta existe.
-    return jsonb_build_object('decision', 'reject', 'message', 'Invalid login credentials');
-  end if;
-
-  if not coalesce((event->>'valid')::boolean, false) then
-    v_falhas := v_linha.falhas + 1;
-    update public.auth_tentativas
-       set falhas = v_falhas,
-           bloqueado_ate = case
-             when v_mfa and v_falhas >= 15 then (v_linha.dia + 1)::timestamp at time zone 'utc'
-             when v_mfa and v_falhas % 3 = 0 then now() + interval '1 minute'
-             when not v_mfa and v_falhas >= 10 then now() + interval '30 minutes'
-             when not v_mfa and v_falhas >= 5 then now() + interval '5 minutes'
-           end
-     where user_id = v_linha.user_id and tipo = v_linha.tipo;
-  end if;
-
-  return jsonb_build_object('decision', 'continue');
-end;
-$$;
-
-revoke execute on function public.fn_limite_de_tentativas_do_auth(jsonb)
-  from public, anon, authenticated, service_role;
-
--- O papel do GoTrue só existe onde há Supabase Auth.
-do $$
-begin
-  if to_regrole('supabase_auth_admin') is not null then
-    grant usage on schema public to supabase_auth_admin;
-    grant execute on function public.fn_limite_de_tentativas_do_auth(jsonb) to supabase_auth_admin;
-  end if;
-end $$;
-
 notify pgrst, 'reload schema';
 
-<<<<<<< HEAD
 -- ---- package contas: second factor in the database, definitions (migration 9801) ----
 -- A token stays signed until it expires. Removing a factor ends the sessions, and for
 -- those accounts, and only those, the database checks that the token's session still exists.
@@ -101371,10 +101261,8 @@ end $$;
 revoke execute on function public.fn_end_other_sessions() from public, anon;
 grant execute on function public.fn_end_other_sessions() to authenticated;
 
--- Asked once per statement, not once per message.
-alter policy messages_select on public.messages using (
-  (select public.fn_is_platform_admin())
-  or exists (select 1 from public.conversations c where c.id = messages.conversation_id));
+-- 9801 rewrote `messages_select` here with its own platform shortcut. 9795 took that shortcut out, so a
+-- platform administrator does not read a personal conversation: the policy above is the one that stands.
 
 create index if not exists idx_recovery_code_hash on public.user_recovery_codes (code_hash) where used_at is null;
 
@@ -102356,7 +102244,7 @@ create or replace function private.fn_tipos_de_referencia()
 returns table (tipo text, alvo text) language sql immutable set search_path = '' as $$
   values
     ('contact', 'contacts'), ('lead', 'crm_leads'), ('crm_lead', 'crm_leads'),
-    ('conversation', 'conversations'), ('conversation_note', '*'), ('opt_out_review', 'conversations'),
+    ('conversation', 'conversations'), ('conversation_note', '*'), ('org_memory_entry', '*'), ('ficha_do_contato', 'contacts'), ('opt_out_review', 'conversations'),
     ('appointment', 'calendar_appointments'), ('calendar_appointment', 'calendar_appointments'),
     ('agenda_reminder_sender', 'calendar_appointments'),
     ('proposal', 'crm_proposals'), ('agent_case', 'agent_cases'), ('task', 'crm_tasks'), ('crm_task', 'crm_tasks'),
@@ -104333,6 +104221,7 @@ create constraint trigger trg_lgpd_exigir_exclusao
 
 -- A cancelled appointment is detached from the record before the delete (9405), so
 -- the trigger above can no longer find it: it is redacted as it is detached.
+-- Final body of migration 9853: the checks on the caller of 9792 around the erasure of 9815.
 create or replace function public.fn_apagar_contato_com_historico(
   p_contact_id uuid,
   p_organization_id uuid
@@ -104340,13 +104229,52 @@ create or replace function public.fn_apagar_contato_com_historico(
 returns boolean
 language plpgsql
 volatile
-security invoker
+security definer
 set search_path to 'public', 'pg_temp'
 as $$
+declare
+  v_pessoa boolean := auth.uid() is not null;
 begin
+  if v_pessoa then
+    -- The route's role, in the organization asked for, and support allowed to write.
+    if not (public.fn_role_at_least(p_organization_id, 'agent')
+            or public.fn_is_platform_admin_full())
+       or not public.fn_support_write_allowed(p_organization_id) then
+      return false;
+    end if;
+    if not public.fn_session_mfa_proven() then
+      raise exception 'contact_delete_mfa_required' using errcode = '42501';
+    end if;
+    -- A record hidden from this seller, merged duplicates included, answers as if it were not there (9845).
+    if p_contact_id in (select e from private.fn_contactos_escondidos() e) then
+      return false;
+    end if;
+    -- The caller sees the record: `tenant_isolation_contacts_read`, and a personal contact is
+    -- only for whoever marked it, or a manager once nobody owns it (9795). A definer function has to ask what RLS no longer does.
+    if not exists (
+      select 1 from public.contacts c
+       where c.id = p_contact_id
+         and c.organization_id = p_organization_id
+         and (not c.is_personal
+              or c.personal_owner_user_id = auth.uid()
+              or (c.personal_owner_user_id is null
+                  and public.fn_user_role_in_org(c.organization_id) in ('manager', 'admin')))
+         and case
+               when public.fn_is_platform_admin() then true
+               when p_organization_id in (
+                 select s.organization_id from public.fn_contact_scope() s where s.org_wide_read) then true
+               when c.created_by_user_id = auth.uid() then true
+               else public.fn_contact_visivel_por_dono(c.organization_id, c.id, c.created_by_user_id)
+             end
+    ) then
+      return false;
+    end if;
+  end if;
+
   perform public.fn_lgpd_antes_de_apagar(p_contact_id, p_organization_id);
 
-  update public.calendar_appointments
+  -- For a person, only what they may change in the calendar (`calendar_appointments_write`).
+  update public.calendar_appointments a
      set contact_id = null,
          conversation_id = null,
          title = 'Compromisso anonimizado',
@@ -104358,19 +104286,33 @@ begin
          participant_name = null,
          participant_key = null,
          guest_email = null
-   where contact_id = p_contact_id
-     and organization_id = p_organization_id
-     and status = 'cancelled'
-     and service_occurrence_id is null;
+   where a.contact_id = p_contact_id
+     and a.organization_id = p_organization_id
+     and a.status = 'cancelled'
+     and a.service_occurrence_id is null
+     and (not v_pessoa
+          or public.fn_is_platform_admin_full()
+          or public.fn_role_at_least(a.organization_id, 'manager')
+          or public.fn_can_view_appointment(a.organization_id, a.owner_user_id)
+          or public.fn_colegas_podem_mexer_na_agenda(a.organization_id));
 
-  -- RESTRICT (#752): history goes before the record, in the same transaction.
-  delete from public.messages
-   where contact_id = p_contact_id
-     and organization_id = p_organization_id;
+  -- RESTRICT (#752): history goes before the record, in the same transaction. For a person,
+  -- only the conversations they see; if there is another, the foreign key refuses the
+  -- record (23503) and nothing leaves.
+  delete from public.messages m
+   where m.contact_id = p_contact_id
+     and m.organization_id = p_organization_id
+     and (not v_pessoa or exists (
+       select 1 from public.conversations c
+        where c.id = m.conversation_id
+          and c.organization_id = m.organization_id
+          and public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id)));
 
-  delete from public.conversations
-   where contact_id = p_contact_id
-     and organization_id = p_organization_id;
+  delete from public.conversations c
+   where c.contact_id = p_contact_id
+     and c.organization_id = p_organization_id
+     and (not v_pessoa
+          or public.fn_can_view_conversation(c.organization_id, c.assigned_to_user_id));
 
   delete from public.contacts
    where id = p_contact_id
@@ -107251,58 +107193,11 @@ create trigger trg_forget_known_networks_revoked after update of revoked_at on p
   when (old.revoked_at is null and new.revoked_at is not null)
   execute function public.fn_forget_known_networks();
 
--- ---- accounts: second factor attempt brake (migration 9846) ----
-create table if not exists public.auth_mfa_attempts (
-  user_id uuid primary key references auth.users (id) on delete cascade,
-  failures int not null default 0,
-  window_started_at timestamptz not null default now()
-);
-alter table public.auth_mfa_attempts enable row level security;
-revoke all on public.auth_mfa_attempts from public, anon, authenticated;
-grant select, insert, update, delete on public.auth_mfa_attempts to service_role;
-
--- GoTrue calls this before answering a TOTP or phone code. An `error` object fails the attempt
--- with that status. Never answer `{"decision":"reject"}` here: GoTrue then signs the account out
--- everywhere, which hands whoever knows the password a way to keep throwing the owner out.
--- Five wrong codes in five minutes; tries made while locked do not extend the window.
-create or replace function public.fn_mfa_verification_attempt(event jsonb)
-returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
-declare
-  v_user uuid := (event ->> 'user_id')::uuid;
-  v_failures int;
-  v_started timestamptz;
-begin
-  insert into public.auth_mfa_attempts (user_id) values (v_user) on conflict (user_id) do nothing;
-  -- The row lock serialises parallel guesses against one account.
-  select failures, window_started_at into v_failures, v_started
-    from public.auth_mfa_attempts where user_id = v_user for update;
-  if v_started <= now() - interval '5 minutes' then
-    v_failures := 0;
-  end if;
-  if v_failures >= 5 then
-    return jsonb_build_object('error', jsonb_build_object(
-      'http_code', 429, 'message', 'Too many wrong codes. Wait 5 minutes and try again.'));
-  end if;
-  if (event ->> 'valid')::boolean then
-    update public.auth_mfa_attempts set failures = 0 where user_id = v_user;
-  else
-    update public.auth_mfa_attempts
-       set failures = v_failures + 1,
-           window_started_at = case when v_failures = 0 then now() else v_started end
-     where user_id = v_user;
-  end if;
-  return jsonb_build_object('decision', 'continue');
-end;
-$$;
-
-revoke execute on function public.fn_mfa_verification_attempt(jsonb) from public, anon, authenticated;
-do $$ begin
-  if exists (select 1 from pg_roles where rolname = 'supabase_auth_admin') then
-    grant usage on schema public to supabase_auth_admin;
-    grant execute on function public.fn_mfa_verification_attempt(jsonb) to supabase_auth_admin;
-  end if;
-end $$;
--- ---- end of migration 9846 ----
+-- ---- accounts: second factor attempt brake (migration 9846, replaced by 9854) ----
+-- One counter, not two: 9791 covers the password and the second factor, so the earlier brake of the
+-- second factor alone (9846) goes. It never came out in a release.
+drop function if exists public.fn_mfa_verification_attempt(jsonb);
+drop table if exists public.auth_mfa_attempts;
 
 -- ---- ai: an answer refused after it was accepted (migration 9844) ----
 -- The turn that sent it is closed again, by the same sweep that closes what a crash left open.
@@ -107547,7 +107442,122 @@ $$;
 revoke execute on function public.contato_pessoal(public.voice_calls) from public, anon;
 grant  execute on function public.contato_pessoal(public.voice_calls) to authenticated, service_role;
 -- ---- end of migration 9832 ----
-=======
+
+-- ---- limite de tentativas no serviço de login (migration 9791) ----
+-- Espelho EXATO de `supabase/migrations/20261222233000_9791_limite_de_tentativas_no_servico_de_login.sql`.
+-- Antes da VARREDURA anon (cria função); idempotente.
+-- manifest: O serviço de login conta as tentativas de senha e de segundo fator por conta, com a mesma régua de `lib/auth/rate-limit.ts`: tabela `auth_tentativas` (só o servidor lê e apaga) e `fn_limite_de_tentativas_do_auth(jsonb)`, a função dos ganchos de tentativa de senha e de MFA do GoTrue, executável só por `supabase_auth_admin`. Sozinha, a migration não muda o login: quem liga os ganchos é o kit (servidor único), depois de conferir que a função está no banco.
+--
+-- A RÉGUA (a de `lib/auth/rate-limit.ts`; mudou lá, muda aqui):
+--   senha: 5 falhas no dia UTC = 5 min; da 10ª em diante = 30 min a cada falha.
+--   segundo fator: 1 min a cada 3 falhas; 15 no dia = até a meia-noite UTC.
+--
+-- O EQUILÍBRIO: o bloqueio de senha tem sempre fim curto, a tentativa feita
+-- durante ele não conta nem o renova, quem já está conectado continua conectado
+-- e a troca de senha pelo e-mail apaga a contagem na hora. O do segundo fator só
+-- é alcançado por quem já passou da senha, e o código de recuperação o apaga.
+
+create table if not exists public.auth_tentativas (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  tipo text not null check (tipo in ('senha', 'mfa')),
+  dia date not null,
+  falhas integer not null default 0,
+  bloqueado_ate timestamptz,
+  primary key (user_id, tipo)
+);
+
+comment on table public.auth_tentativas is
+  'Falhas de senha e de segundo fator por conta no dia UTC, contadas pelo serviço de login. Da pessoa, não do tenant: RLS ligada sem policy; escrita só por fn_limite_de_tentativas_do_auth, apagada pelo servidor quando a senha é trocada ou o fator é removido.';
+
+alter table public.auth_tentativas enable row level security;
+revoke all on table public.auth_tentativas from public, anon, authenticated;
+grant select, insert, update, delete on table public.auth_tentativas to service_role;
+-- 9854
+alter table public.auth_tentativas add column if not exists passe_ate timestamptz;
+
+-- Contrato dos ganchos (GoTrue v2.196.0): entra {user_id, valid, factor_id?} —
+-- `factor_id` só vem no de MFA —, sai {decision}. A função roda numa transação
+-- própria do GoTrue, que é confirmada também na recusa.
+create or replace function public.fn_limite_de_tentativas_do_auth(event jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_mfa boolean := event ? 'factor_id';
+  v_hoje date := (now() at time zone 'utc')::date;
+  v_linha public.auth_tentativas;
+  v_falhas integer;
+begin
+  -- O upsert trava a linha da conta: tentativas simultâneas entram em fila e
+  -- cada uma lê o que a anterior gravou.
+  insert into public.auth_tentativas as t (user_id, tipo, dia)
+  values ((event->>'user_id')::uuid, case when v_mfa then 'mfa' else 'senha' end, v_hoje)
+  on conflict (user_id, tipo) do update
+    set falhas = case when t.dia >= excluded.dia then t.falhas else 0 end,
+        dia = greatest(t.dia, excluded.dia)
+  returning * into v_linha;
+
+  -- 9854: the owner, let in from a network the account already used, is not held by the wrong
+  -- passwords of strangers. Wrong ones still count.
+  if v_linha.bloqueado_ate > now() and (v_mfa or v_linha.passe_ate is null or v_linha.passe_ate <= now()) then
+    if v_mfa then
+      -- `error`, e não `decision: reject`: a recusa por decisão encerra todas as
+      -- sessões da pessoa, em todos os aparelhos.
+      return jsonb_build_object('error', jsonb_build_object(
+        'http_code', 429, 'message', 'Muitas tentativas. Aguarde e tente de novo.'));
+    end if;
+    -- A mesma resposta de senha errada: o bloqueio não diz se a conta existe.
+    return jsonb_build_object('decision', 'reject', 'message', 'Invalid login credentials');
+  end if;
+
+  if not coalesce((event->>'valid')::boolean, false) then
+    v_falhas := v_linha.falhas + 1;
+    update public.auth_tentativas
+       set falhas = v_falhas,
+           bloqueado_ate = case
+             when v_mfa and v_falhas >= 15 then (v_linha.dia + 1)::timestamp at time zone 'utc'
+             when v_mfa and v_falhas % 3 = 0 then now() + interval '1 minute'
+             when not v_mfa and v_falhas >= 10 then now() + interval '30 minutes'
+             when not v_mfa and v_falhas >= 5 then now() + interval '5 minutes'
+           end
+     where user_id = v_linha.user_id and tipo = v_linha.tipo;
+  end if;
+
+  return jsonb_build_object('decision', 'continue');
+end;
+$$;
+
+revoke execute on function public.fn_limite_de_tentativas_do_auth(jsonb)
+  from public, anon, authenticated, service_role;
+
+-- O papel do GoTrue só existe onde há Supabase Auth.
+do $$
+begin
+  if to_regrole('supabase_auth_admin') is not null then
+    grant usage on schema public to supabase_auth_admin;
+    grant execute on function public.fn_limite_de_tentativas_do_auth(jsonb) to supabase_auth_admin;
+  end if;
+end $$;
+
+-- ---- accounts: a known network is not held by strangers (migration 9854) ----
+-- Ten seconds, enough for the owner's own request, in which the sign-in service does not hold this account by the wrong passwords
+-- of strangers. Only for a network the account already completed a sign-in from (9843), only while
+-- it is held, only by the server.
+create or replace function public.fn_let_known_network_in(p_email text, p_hash text)
+returns void language sql security definer set search_path = '' as $$
+  update public.auth_tentativas t
+     set passe_ate = now() + interval '10 seconds'
+    from auth.users u
+   where lower(u.email) = lower(p_email) and t.user_id = u.id and t.tipo = 'senha' and t.bloqueado_ate > now()
+     and public.fn_network_is_known(p_email, p_hash);
+$$;
+revoke execute on function public.fn_let_known_network_in(text, text) from public, anon, authenticated;
+grant execute on function public.fn_let_known_network_in(text, text) to service_role;
+
+notify pgrst, 'reload schema';
+
 -- ---- exclusão de histórico e foto do contato pelo servidor (migration 9792) ----
 -- Espelho de supabase/migrations/20261223100001_9792_mensagem_na_propria_conversa_e_exclusao_pelo_servidor.sql.
 -- A policy de inserção de `messages` e `fn_apagar_contato_com_historico` são definidas
@@ -107804,7 +107814,6 @@ begin
   raise exception 'organizacao_da_linha_so_pelo_servidor' using errcode = '42501';
 end $$;
 revoke execute on function public.fn_organizacao_da_linha_so_pelo_servidor() from public, anon, authenticated, service_role;
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
@@ -116205,7 +116214,198 @@ begin
   execute format('grant select (%s) on public.catalog_products to authenticated', colunas);
 end $$;
 
-<<<<<<< HEAD
+-- ---- configuração do agente escrita só pelo servidor (migration 9790) ----
+-- Espelho de supabase/migrations/20261222100200_9790_configuracao_do_agente_escrita_so_do_servidor.sql.
+-- A função `fn_proteger_tabelas_de_organizacao()` e a policy `webhook_sources_select` são
+-- definidas uma vez, no lugar delas acima. No FIM do arquivo de propósito: a lista de
+-- colunas sai do catálogo, e colunas de `channel_sessions` nascem em blocos acima.
+-- A sessão lê; quem escreve é o servidor. A lista é a das tabelas que
+-- `fn_proteger_tabelas_de_organizacao()` protege, mais `ai_agent_runs` e
+-- `knowledge_searches`, da mesma classe: configuração do agente, memória, estado do
+-- negócio para o motor, filas, medição e avisos. As rotas conferem o papel e gravam
+-- pelo cliente de serviço. A policy `_all` fica e decide a leitura.
+do $so_o_servidor_escreve$
+declare
+  v_tabela text;
+begin
+  foreach v_tabela in array array[
+    'agent_inbox_items', 'ai_agent_runs', 'before_send_traces', 'channel_knobs',
+    'channel_session_health', 'cron_jobs', 'disclosure_template_pointers',
+    'disclosure_template_versions', 'flywheel_distiller_proposals',
+    'flywheel_judge_verdicts', 'judge_alignment_pool', 'knowledge_searches',
+    'lead_checkpoints', 'lead_notes', 'lead_state', 'lead_state_transitions', 'llm_calls',
+    'metrics', 'org_memory_entries', 'org_memory_pointers', 'org_memory_versions',
+    'outbound_copies', 'pacing_ledger', 'playbook_pointers', 'playbook_versions',
+    'promise_table_pointers', 'promise_table_versions', 'reentry_knob_pointers',
+    'reentry_knob_versions', 'reentry_template_pointers', 'reentry_template_versions',
+    'send_ledger', 'skill_activations', 'skill_pointers', 'skill_versions'
+  ] loop
+    execute format('revoke all on table public.%I from public, anon, authenticated', v_tabela);
+    execute format('grant select on table public.%I to authenticated', v_tabela);
+    execute format('grant select, insert, update, delete on table public.%I to service_role', v_tabela);
+  end loop;
+end
+$so_o_servidor_escreve$;
+
+-- Escrita pela sessão com o papel que a rota já pede: modelos de mensagem, `admin`;
+-- números de telefone, `manager`. Restritivas por comando, ao lado das `support_write_*`.
+do $papel_da_rota$
+declare
+  v_tabela text;
+  v_papel text;
+  v_regra text;
+begin
+  for v_tabela, v_papel in values ('meta_templates', 'admin'), ('phone_numbers', 'manager') loop
+    v_regra := format('(public.fn_role_at_least(organization_id, %L) or (select public.fn_is_platform_admin_full()))', v_papel);
+    execute format('drop policy if exists papel_da_rota_insert on public.%I', v_tabela);
+    execute format('create policy papel_da_rota_insert on public.%I as restrictive for insert to authenticated with check %s', v_tabela, v_regra);
+    execute format('drop policy if exists papel_da_rota_update on public.%I', v_tabela);
+    execute format('create policy papel_da_rota_update on public.%I as restrictive for update to authenticated using %s with check %s', v_tabela, v_regra, v_regra);
+    execute format('drop policy if exists papel_da_rota_delete on public.%I', v_tabela);
+    execute format('create policy papel_da_rota_delete on public.%I as restrictive for delete to authenticated using %s', v_tabela, v_regra);
+  end loop;
+end
+$papel_da_rota$;
+
+-- O arquivo de recebimentos guarda endereço, cabeçalhos e corpo de cada entrega: lê e
+-- escreve só o servidor. A tela dos recebimentos lê pela rota, que pede `manager`.
+revoke all on table public.webhook_events_log from public, anon, authenticated;
+
+-- Conexões e integrações: a sessão lê coluna a coluna, menos o endereço de recebimento e
+-- os segredos. Revogar só a coluna não basta enquanto houver SELECT na tabela, e o
+-- REVOKE da tabela leva junto os SELECT por coluna — por isso revoga e concede.
+--
+-- ⚠️ REGRA PARA QUEM VEM DEPOIS: coluna nova nestas tabelas leva, na mesma migration e no
+-- mesmo bloco do baseline, `grant select (<coluna>) on public.<tabela> to authenticated`.
+-- Segredo fica SEM o grant: termina em `_encrypted` ou entra na lista abaixo, porque
+-- este bloco roda a cada atualização e concede todo o resto.
+do $sem_endereco_nem_segredo$
+declare
+  v_tabela text;
+  v_colunas text;
+begin
+  foreach v_tabela in array array['channel_sessions', 'tenant_integrations'] loop
+    select string_agg(quote_ident(a.attname), ', ' order by a.attnum)
+      into v_colunas
+      from pg_attribute a
+     where a.attrelid = format('public.%I', v_tabela)::regclass
+       and a.attnum > 0
+       and not a.attisdropped
+       and a.attname !~ '_encrypted$'
+       and a.attname <> all (array['webhook_path_token', 'meta_webhook_override_uri']);
+    execute format('revoke all on table public.%I from public, anon', v_tabela);
+    execute format('revoke select, truncate, references, trigger on table public.%I from authenticated', v_tabela);
+    execute format('grant select (%s) on public.%I to authenticated', v_colunas, v_tabela);
+  end loop;
+end
+$sem_endereco_nem_segredo$;
+
+-- As travas do suporte acompanham o privilégio: tabela sem escrita da sessão não as leva.
+do $travas$ begin perform public.fn_aplicar_travas_de_suporte(); end $travas$;
+
+notify pgrst, 'reload schema';
+
+-- ---- segredo de token e de conexão fica no servidor (migration 9794) ----
+-- Espelho de supabase/migrations/20261223110000_9794_segredo_de_token_e_conexao_fica_no_servidor.sql.
+-- `fn_hotelaria_provisionar()` é definida uma vez, no lugar dela acima. No FIM do arquivo de
+-- propósito: a lista de colunas sai do catálogo, e colunas destas tabelas nascem em blocos acima.
+-- O token de API é criado e revogado pelas rotas, que conferem o papel de administrador
+-- e gravam pelo cliente de serviço. A sessão lê coluna a coluna, menos o que é segredo.
+-- As policies ficam: a de leitura decide a linha.
+--
+-- ⚠️ REGRA PARA QUEM VEM DEPOIS: coluna nova nestas tabelas leva, na mesma migration e no
+-- mesmo bloco do baseline, `grant select (<coluna>) on public.<tabela> to authenticated`.
+-- Segredo fica SEM o grant: o nome termina em `_encrypted`, `_iv`, `_tag` ou `_hash`,
+-- porque este bloco roda a cada atualização e concede todo o resto.
+do $segredo_no_servidor$
+declare
+  v_tabela text;
+  v_sessao_escreve boolean;
+  v_colunas text;
+begin
+  for v_tabela, v_sessao_escreve in values
+    ('api_tokens', false), ('calendar_connections', false),
+    ('external_db_connections', true), ('voip_trunk_settings', true), ('webhook_sources', true)
+  loop
+    select string_agg(quote_ident(a.attname), ', ' order by a.attnum)
+      into v_colunas
+      from pg_attribute a
+     where a.attrelid = format('public.%I', v_tabela)::regclass
+       and a.attnum > 0
+       and not a.attisdropped
+       and a.attname !~ '_(encrypted|iv|tag|hash)$';
+    execute format('revoke all on table public.%I from public, anon, authenticated', v_tabela);
+    execute format('grant select (%s) on public.%I to authenticated', v_colunas, v_tabela);
+    if v_sessao_escreve then
+      execute format('grant insert, update, delete on table public.%I to authenticated', v_tabela);
+    end if;
+  end loop;
+
+  revoke all on table public.api_tokens, public.calendar_connections, public.external_db_connections,
+    public.voip_trunk_settings, public.webhook_sources from service_role;
+  grant select, insert, update, delete on table public.api_tokens, public.calendar_connections,
+    public.external_db_connections, public.voip_trunk_settings, public.webhook_sources to service_role;
+end
+$segredo_no_servidor$;
+
+-- As travas do suporte acompanham o privilégio: tabela sem escrita da sessão não as leva.
+do $travas$ begin perform public.fn_aplicar_travas_de_suporte(); end $travas$;
+
+-- ---- os vínculos são da organização da linha: gatilhos (migration 9796) ----
+-- Espelho de supabase/migrations/20261223140001_9796_vinculos_da_organizacao_da_linha.sql.
+-- As funções estão antes da VARREDURA anon.
+-- `after`: a RLS decide a linha primeiro. O nome começa por `0` porque os gatilhos de
+-- mesma hora rodam em ordem alfabética, e este vem antes do da chave estrangeira
+-- (`RI_ConstraintTrigger_…`): é o que deixa a recusa igual nos dois casos.
+-- Em `crm_tasks` vale para todo escritor; nas demais, para o que a sessão grava (a
+-- `when` é avaliada com o papel de quem grava, e o caminho do servidor segue sem custo).
+do $gatilhos$
+declare
+  v_tabela text;
+begin
+  foreach v_tabela in array array[
+    'crm_tasks', 'ai_invocations', 'calendar_appointments', 'contact_field_proposals',
+    'contact_identities', 'contact_phones', 'crm_lead_activities', 'crm_lead_links',
+    'crm_lead_reactivations', 'crm_lead_risk_states', 'crm_lead_scores', 'demanda_conversas',
+    'demandas', 'followup_enrollments', 'import_rows', 'lead_field_proposals', 'orders',
+    'recurring_entries', 'voice_calls'
+  ] loop
+    execute format('drop trigger if exists "0_vinculos_da_organizacao_da_linha" on public.%I', v_tabela);
+    execute format(
+      'create trigger "0_vinculos_da_organizacao_da_linha" after insert or update on public.%I for each row %s execute function public.fn_vinculos_da_organizacao_da_linha()',
+      v_tabela,
+      case when v_tabela <> 'crm_tasks' then 'when (current_user in (''authenticated'', ''anon''))' end);
+  end loop;
+
+  foreach v_tabela in array array['contacts', 'conversations', 'crm_leads', 'demandas'] loop
+    execute format('drop trigger if exists trg_organizacao_da_linha_so_pelo_servidor on public.%I', v_tabela);
+    execute format(
+      'create trigger trg_organizacao_da_linha_so_pelo_servidor before update on public.%I for each row when (current_user in (''authenticated'', ''anon'') and old.organization_id is distinct from new.organization_id) execute function public.fn_organizacao_da_linha_so_pelo_servidor()',
+      v_tabela);
+  end loop;
+end
+$gatilhos$;
+
+-- Tarefa com vínculo que não é da organização dela fica sem o vínculo, como no
+-- `on delete set null`; a tarefa continua na lista. Depois do gatilho, para nenhuma
+-- gravação entrar no meio.
+do $vinculos$
+declare
+  v_coluna text;
+  v_tabela text;
+begin
+  for v_coluna, v_tabela in values
+    ('lead_id', 'crm_leads'), ('contact_id', 'contacts'), ('demanda_id', 'demandas'),
+    ('recurrence_source_id', 'crm_tasks')
+  loop
+    execute format(
+      'update public.crm_tasks t set %1$I = null where t.%1$I is not null and not exists (select 1 from public.%2$I r where r.id = t.%1$I and r.organization_id = t.organization_id)',
+      v_coluna, v_tabela);
+  end loop;
+end
+$vinculos$;
+
+
 -- ---- package contas: plant the second factor locks on every table, last (migration 9801) ----
 do $$ begin perform public.fn_apply_mfa_session_locks(); end $$;
 notify pgrst, 'reload schema';
@@ -116548,197 +116748,4 @@ create index if not exists idx_event_log_order_trigger on public.event_log (orga
 
 -- ---- junction: every table is closed, whoever created it — LAST statements of this file ----
 do $$ begin perform public.fn_proteger_modulo_provisionado(); end $$;
-=======
--- ---- configuração do agente escrita só pelo servidor (migration 9790) ----
--- Espelho de supabase/migrations/20261222100200_9790_configuracao_do_agente_escrita_so_do_servidor.sql.
--- A função `fn_proteger_tabelas_de_organizacao()` e a policy `webhook_sources_select` são
--- definidas uma vez, no lugar delas acima. No FIM do arquivo de propósito: a lista de
--- colunas sai do catálogo, e colunas de `channel_sessions` nascem em blocos acima.
--- A sessão lê; quem escreve é o servidor. A lista é a das tabelas que
--- `fn_proteger_tabelas_de_organizacao()` protege, mais `ai_agent_runs` e
--- `knowledge_searches`, da mesma classe: configuração do agente, memória, estado do
--- negócio para o motor, filas, medição e avisos. As rotas conferem o papel e gravam
--- pelo cliente de serviço. A policy `_all` fica e decide a leitura.
-do $so_o_servidor_escreve$
-declare
-  v_tabela text;
-begin
-  foreach v_tabela in array array[
-    'agent_inbox_items', 'ai_agent_runs', 'before_send_traces', 'channel_knobs',
-    'channel_session_health', 'cron_jobs', 'disclosure_template_pointers',
-    'disclosure_template_versions', 'flywheel_distiller_proposals',
-    'flywheel_judge_verdicts', 'judge_alignment_pool', 'knowledge_searches',
-    'lead_checkpoints', 'lead_notes', 'lead_state', 'lead_state_transitions', 'llm_calls',
-    'metrics', 'org_memory_entries', 'org_memory_pointers', 'org_memory_versions',
-    'outbound_copies', 'pacing_ledger', 'playbook_pointers', 'playbook_versions',
-    'promise_table_pointers', 'promise_table_versions', 'reentry_knob_pointers',
-    'reentry_knob_versions', 'reentry_template_pointers', 'reentry_template_versions',
-    'send_ledger', 'skill_activations', 'skill_pointers', 'skill_versions'
-  ] loop
-    execute format('revoke all on table public.%I from public, anon, authenticated', v_tabela);
-    execute format('grant select on table public.%I to authenticated', v_tabela);
-    execute format('grant select, insert, update, delete on table public.%I to service_role', v_tabela);
-  end loop;
-end
-$so_o_servidor_escreve$;
-
--- Escrita pela sessão com o papel que a rota já pede: modelos de mensagem, `admin`;
--- números de telefone, `manager`. Restritivas por comando, ao lado das `support_write_*`.
-do $papel_da_rota$
-declare
-  v_tabela text;
-  v_papel text;
-  v_regra text;
-begin
-  for v_tabela, v_papel in values ('meta_templates', 'admin'), ('phone_numbers', 'manager') loop
-    v_regra := format('(public.fn_role_at_least(organization_id, %L) or (select public.fn_is_platform_admin_full()))', v_papel);
-    execute format('drop policy if exists papel_da_rota_insert on public.%I', v_tabela);
-    execute format('create policy papel_da_rota_insert on public.%I as restrictive for insert to authenticated with check %s', v_tabela, v_regra);
-    execute format('drop policy if exists papel_da_rota_update on public.%I', v_tabela);
-    execute format('create policy papel_da_rota_update on public.%I as restrictive for update to authenticated using %s with check %s', v_tabela, v_regra, v_regra);
-    execute format('drop policy if exists papel_da_rota_delete on public.%I', v_tabela);
-    execute format('create policy papel_da_rota_delete on public.%I as restrictive for delete to authenticated using %s', v_tabela, v_regra);
-  end loop;
-end
-$papel_da_rota$;
-
--- O arquivo de recebimentos guarda endereço, cabeçalhos e corpo de cada entrega: lê e
--- escreve só o servidor. A tela dos recebimentos lê pela rota, que pede `manager`.
-revoke all on table public.webhook_events_log from public, anon, authenticated;
-
--- Conexões e integrações: a sessão lê coluna a coluna, menos o endereço de recebimento e
--- os segredos. Revogar só a coluna não basta enquanto houver SELECT na tabela, e o
--- REVOKE da tabela leva junto os SELECT por coluna — por isso revoga e concede.
---
--- ⚠️ REGRA PARA QUEM VEM DEPOIS: coluna nova nestas tabelas leva, na mesma migration e no
--- mesmo bloco do baseline, `grant select (<coluna>) on public.<tabela> to authenticated`.
--- Segredo fica SEM o grant: termina em `_encrypted` ou entra na lista abaixo, porque
--- este bloco roda a cada atualização e concede todo o resto.
-do $sem_endereco_nem_segredo$
-declare
-  v_tabela text;
-  v_colunas text;
-begin
-  foreach v_tabela in array array['channel_sessions', 'tenant_integrations'] loop
-    select string_agg(quote_ident(a.attname), ', ' order by a.attnum)
-      into v_colunas
-      from pg_attribute a
-     where a.attrelid = format('public.%I', v_tabela)::regclass
-       and a.attnum > 0
-       and not a.attisdropped
-       and a.attname !~ '_encrypted$'
-       and a.attname <> all (array['webhook_path_token', 'meta_webhook_override_uri']);
-    execute format('revoke all on table public.%I from public, anon', v_tabela);
-    execute format('revoke select, truncate, references, trigger on table public.%I from authenticated', v_tabela);
-    execute format('grant select (%s) on public.%I to authenticated', v_colunas, v_tabela);
-  end loop;
-end
-$sem_endereco_nem_segredo$;
-
--- As travas do suporte acompanham o privilégio: tabela sem escrita da sessão não as leva.
-do $travas$ begin perform public.fn_aplicar_travas_de_suporte(); end $travas$;
-
-notify pgrst, 'reload schema';
-
--- ---- segredo de token e de conexão fica no servidor (migration 9794) ----
--- Espelho de supabase/migrations/20261223110000_9794_segredo_de_token_e_conexao_fica_no_servidor.sql.
--- `fn_hotelaria_provisionar()` é definida uma vez, no lugar dela acima. No FIM do arquivo de
--- propósito: a lista de colunas sai do catálogo, e colunas destas tabelas nascem em blocos acima.
--- O token de API é criado e revogado pelas rotas, que conferem o papel de administrador
--- e gravam pelo cliente de serviço. A sessão lê coluna a coluna, menos o que é segredo.
--- As policies ficam: a de leitura decide a linha.
---
--- ⚠️ REGRA PARA QUEM VEM DEPOIS: coluna nova nestas tabelas leva, na mesma migration e no
--- mesmo bloco do baseline, `grant select (<coluna>) on public.<tabela> to authenticated`.
--- Segredo fica SEM o grant: o nome termina em `_encrypted`, `_iv`, `_tag` ou `_hash`,
--- porque este bloco roda a cada atualização e concede todo o resto.
-do $segredo_no_servidor$
-declare
-  v_tabela text;
-  v_sessao_escreve boolean;
-  v_colunas text;
-begin
-  for v_tabela, v_sessao_escreve in values
-    ('api_tokens', false), ('calendar_connections', false),
-    ('external_db_connections', true), ('voip_trunk_settings', true), ('webhook_sources', true)
-  loop
-    select string_agg(quote_ident(a.attname), ', ' order by a.attnum)
-      into v_colunas
-      from pg_attribute a
-     where a.attrelid = format('public.%I', v_tabela)::regclass
-       and a.attnum > 0
-       and not a.attisdropped
-       and a.attname !~ '_(encrypted|iv|tag|hash)$';
-    execute format('revoke all on table public.%I from public, anon, authenticated', v_tabela);
-    execute format('grant select (%s) on public.%I to authenticated', v_colunas, v_tabela);
-    if v_sessao_escreve then
-      execute format('grant insert, update, delete on table public.%I to authenticated', v_tabela);
-    end if;
-  end loop;
-
-  revoke all on table public.api_tokens, public.calendar_connections, public.external_db_connections,
-    public.voip_trunk_settings, public.webhook_sources from service_role;
-  grant select, insert, update, delete on table public.api_tokens, public.calendar_connections,
-    public.external_db_connections, public.voip_trunk_settings, public.webhook_sources to service_role;
-end
-$segredo_no_servidor$;
-
--- As travas do suporte acompanham o privilégio: tabela sem escrita da sessão não as leva.
-do $travas$ begin perform public.fn_aplicar_travas_de_suporte(); end $travas$;
-
--- ---- os vínculos são da organização da linha: gatilhos (migration 9796) ----
--- Espelho de supabase/migrations/20261223140001_9796_vinculos_da_organizacao_da_linha.sql.
--- As funções estão antes da VARREDURA anon.
--- `after`: a RLS decide a linha primeiro. O nome começa por `0` porque os gatilhos de
--- mesma hora rodam em ordem alfabética, e este vem antes do da chave estrangeira
--- (`RI_ConstraintTrigger_…`): é o que deixa a recusa igual nos dois casos.
--- Em `crm_tasks` vale para todo escritor; nas demais, para o que a sessão grava (a
--- `when` é avaliada com o papel de quem grava, e o caminho do servidor segue sem custo).
-do $gatilhos$
-declare
-  v_tabela text;
-begin
-  foreach v_tabela in array array[
-    'crm_tasks', 'ai_invocations', 'calendar_appointments', 'contact_field_proposals',
-    'contact_identities', 'contact_phones', 'crm_lead_activities', 'crm_lead_links',
-    'crm_lead_reactivations', 'crm_lead_risk_states', 'crm_lead_scores', 'demanda_conversas',
-    'demandas', 'followup_enrollments', 'import_rows', 'lead_field_proposals', 'orders',
-    'recurring_entries', 'voice_calls'
-  ] loop
-    execute format('drop trigger if exists "0_vinculos_da_organizacao_da_linha" on public.%I', v_tabela);
-    execute format(
-      'create trigger "0_vinculos_da_organizacao_da_linha" after insert or update on public.%I for each row %s execute function public.fn_vinculos_da_organizacao_da_linha()',
-      v_tabela,
-      case when v_tabela <> 'crm_tasks' then 'when (current_user in (''authenticated'', ''anon''))' end);
-  end loop;
-
-  foreach v_tabela in array array['contacts', 'conversations', 'crm_leads', 'demandas'] loop
-    execute format('drop trigger if exists trg_organizacao_da_linha_so_pelo_servidor on public.%I', v_tabela);
-    execute format(
-      'create trigger trg_organizacao_da_linha_so_pelo_servidor before update on public.%I for each row when (current_user in (''authenticated'', ''anon'') and old.organization_id is distinct from new.organization_id) execute function public.fn_organizacao_da_linha_so_pelo_servidor()',
-      v_tabela);
-  end loop;
-end
-$gatilhos$;
-
--- Tarefa com vínculo que não é da organização dela fica sem o vínculo, como no
--- `on delete set null`; a tarefa continua na lista. Depois do gatilho, para nenhuma
--- gravação entrar no meio.
-do $vinculos$
-declare
-  v_coluna text;
-  v_tabela text;
-begin
-  for v_coluna, v_tabela in values
-    ('lead_id', 'crm_leads'), ('contact_id', 'contacts'), ('demanda_id', 'demandas'),
-    ('recurrence_source_id', 'crm_tasks')
-  loop
-    execute format(
-      'update public.crm_tasks t set %1$I = null where t.%1$I is not null and not exists (select 1 from public.%2$I r where r.id = t.%1$I and r.organization_id = t.organization_id)',
-      v_coluna, v_tabela);
-  end loop;
-end
-$vinculos$;
-
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 notify pgrst, 'reload schema';

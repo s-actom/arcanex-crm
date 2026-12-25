@@ -35,12 +35,8 @@ export async function GET(_req: Request, ctx: RouteCtx): Promise<Response> {
   if (sourceErr) return fail("internal_error", sourceErr.message, 500, { requestId });
   if (!source) return fail("not_found", t("Fonte não encontrada."), 404, { requestId });
 
-<<<<<<< HEAD
   // The raw archive is admin-only at the database (9804). This route already requires `manager` and proved the
   // source belongs to the organization; the filter below repeats it because the service role skips RLS.
-=======
-  // O arquivo de recebimentos é lido só pelo servidor, depois do papel e da fonte conferidos.
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   const { data, error } = await createAdminClient()
     .from("webhook_events_log")
     .select("id, created_at:received_at, valid_signature, payload_parsed, status")

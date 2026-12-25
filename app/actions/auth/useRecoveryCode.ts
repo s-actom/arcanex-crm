@@ -6,28 +6,20 @@ import { redirect } from "next/navigation";
 import { safeNext } from "@/lib/auth/safe-next";
 import { z } from "zod";
 
-import { recoveryCodeWait } from "@/lib/auth/rate-limit";
+import { liberarBloqueioDeMfa, recoveryCodeWait } from "@/lib/auth/rate-limit";
 import { encerrarPushDeTodosOsAparelhos } from "@/lib/notifications/encerrar-push-de-todos-os-aparelhos";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { audit, hashEmail, isServiceRoleConfigured } from "@/lib/audit";
-<<<<<<< HEAD
 import { createClient } from "@/lib/supabase/server";
-=======
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
 import { hashRecoveryCode, normalizeRecoveryCode } from "@/lib/auth/recovery-codes";
 import { esquecerDispositivosConfiaveis } from "@/lib/auth/dispositivo-confiavel";
-import { AUTH_LIMITS, authRateLimited, liberarBloqueioDeMfa } from "@/lib/auth/rate-limit";
 import { zerarTentativasNoServico } from "@/lib/auth/tentativas-no-servico";
 
 export type UseRecoveryCodeResult =
   | { ok: false; error: "invalid_or_used" }
-<<<<<<< HEAD
   | { ok: false; error: "rate_limited"; retry_in_seconds: number }
-=======
-  | { ok: false; error: "rate_limited" }
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   | { ok: false; error: "service_unavailable" };
 
 const inputSchema = z.object({
@@ -74,7 +66,6 @@ export async function useRecoveryCode(
   }
 
   const { email, code } = parsed.data;
-<<<<<<< HEAD
   // Whoever comes from the code challenge already proved the password: they have
   // a budget strangers cannot spend. The identity is the server's, never the form's.
   const {
@@ -87,41 +78,11 @@ export async function useRecoveryCode(
       action: "auth.recovery_code_rate_limited",
       actorUserId: provenUserId,
       metadata: { scope: wait.scope, retry_in_seconds: wait.seconds, email_hash: hashEmail(email) },
-=======
-
-  const auditarFalha = (motivo: "invalid_or_used" | "rate_limited") =>
-    audit({
-      action: "auth.recovery_code_failed",
-      metadata: { email_hash: hashEmail(email), reason: motivo },
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
       requestId,
       ip,
       userAgent,
     });
-<<<<<<< HEAD
     return { ok: false, error: "rate_limited", retry_in_seconds: wait.seconds };
-=======
-
-  if (await authRateLimited("recovery_code", email, AUTH_LIMITS.recovery_code)) {
-    await auditarFalha("rate_limited");
-    return { ok: false, error: "rate_limited" };
-  }
-
-  // 1) Resolve user by email via admin API. Generic error if missing.
-  const { data: list, error: listErr } = await admin.auth.admin.listUsers({
-    page: 1,
-    perPage: 200,
-  });
-  if (listErr) {
-    await delay(200);
-    return { ok: false, error: "invalid_or_used" };
-  }
-  const targetUser = list.users.find((u) => u.email?.toLowerCase() === email);
-  if (!targetUser) {
-    await auditarFalha("invalid_or_used");
-    await delay(200);
-    return { ok: false, error: "invalid_or_used" };
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   }
   const admin = createAdminClient();
 
@@ -133,7 +94,6 @@ export async function useRecoveryCode(
     .select("id, user_id")
     .eq("code_hash", hashRecoveryCode(code))
     .is("used_at", null)
-<<<<<<< HEAD
     .limit(5);
   if (rowErr) return unavailable("code lookup", rowErr);
   let row: { id: string; user_id: string } | undefined;
@@ -146,13 +106,14 @@ export async function useRecoveryCode(
     }
   }
   if (!row) {
-=======
-    .limit(1)
-    .maybeSingle();
-
-  if (rowErr || !row) {
-    await auditarFalha("invalid_or_used");
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
+    await audit({
+      action: "auth.recovery_code_failed",
+      actorUserId: provenUserId,
+      metadata: { reason: "invalid_or_used", email_hash: hashEmail(email) },
+      requestId,
+      ip,
+      userAgent,
+    });
     await delay(200);
     return { ok: false, error: "invalid_or_used" };
   }
@@ -185,14 +146,6 @@ export async function useRecoveryCode(
       const { error } = await admin.auth.admin.mfa.deleteFactor({ userId, id: f.id });
       if (error) throw error;
     }
-<<<<<<< HEAD
-=======
-    // O banco já não aceita confiança de fator removido; apagar as linhas é
-    // para a lista de Segurança não mostrar dispositivo morto quando o fator voltar.
-    await esquecerDispositivosConfiaveis(targetUser.id);
-    await liberarBloqueioDeMfa(targetUser.id);
-    await zerarTentativasNoServico(targetUser.id, "mfa");
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
   } catch (err) {
     console.error("[useRecoveryCode] failed to end sessions or delete factors", err);
     const { error } = await admin.from("user_recovery_codes").update({ used_at: null }).eq("id", row.id);
@@ -206,6 +159,11 @@ export async function useRecoveryCode(
   } catch (err) {
     console.error("[useRecoveryCode] failed to forget trusted devices", err);
   }
+  // Wrong codes of the removed factor must not hold back the next one.
+  await liberarBloqueioDeMfa(userId).catch((err: unknown) =>
+    console.error("[useRecoveryCode] failed to clear the second factor lock", err),
+  );
+  await zerarTentativasNoServico(userId, "mfa");
   await invalidarUsuario(userId);
 
   // 4) Audit (masked).

@@ -56,11 +56,15 @@ vi.mock("next/navigation", () => ({ redirect: m.redirect }));
 const forget = vi.hoisted(() => vi.fn(async (_id: string) => undefined));
 vi.mock("@/lib/auth/dispositivo-confiavel", () => ({ esquecerDispositivosConfiaveis: forget }));
 vi.mock("@/lib/audit", () => ({ audit: m.audit }));
+const remember = vi.hoisted(() => vi.fn(async (_id: string, _email: string, _ip: string | null) => undefined));
+vi.mock("@/lib/auth/known-network", () => ({ rememberNetwork: remember }));
 const endAccess = vi.hoisted(() => vi.fn(async (_userId: string, _keep?: string) => undefined));
 vi.mock("@/lib/auth/end-issued-access", () => ({ endIssuedAccess: endAccess }));
 vi.mock("@/lib/auth/rate-limit", () => ({
   reservarTentativaDeMfa: async () => 1,
   devolverTentativaDeMfa: async () => undefined,
+  bloqueioProgressivoDeConta: async () => ({ bloqueado: false }),
+  liberarBloqueioProgressivo: async () => undefined,
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => {
@@ -128,7 +132,6 @@ describe("updatePassword — recuperação desliga a senha provisória (#3876)",
     expect(m.redirect).toHaveBeenCalledWith("/login?reset=success");
   });
 
-<<<<<<< HEAD
   it("a new password forgets the trusted devices, and a failure there does not undo it", async () => {
     forget.mockRejectedValueOnce(new Error("db"));
     await updatePassword({ password: SENHA, password_confirm: SENHA });
@@ -140,11 +143,18 @@ describe("updatePassword — recuperação desliga a senha provisória (#3876)",
     await updatePassword({ password: SENHA, password_confirm: SENHA });
     expect(endAccess).toHaveBeenCalledWith("u-ana");
     expect(endAccess.mock.invocationCallOrder[0]!).toBeLessThan(m.signOut.mock.invocationCallOrder[0]!);
-=======
+  });
+
   it("senha trocada zera as falhas de senha que o serviço de login contou", async () => {
     await updatePassword({ password: SENHA, password_confirm: SENHA });
     expect(m.zerar).toHaveBeenCalledWith("u-ana", "senha");
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
+  });
+
+  it("the network the password was changed from is known again, once the change is written", async () => {
+    m.getUser.mockResolvedValue({ data: { user: { id: "u-ana", email: "ana@empresa.test" } }, error: null });
+    await updatePassword({ password: SENHA, password_confirm: SENHA });
+    expect(remember).toHaveBeenCalledWith("u-ana", "ana@empresa.test", null);
+    expect(remember.mock.invocationCallOrder[0]!).toBeGreaterThan(m.updateUser.mock.invocationCallOrder[0]!);
   });
 
   it("sem marca, nada é escrito", async () => {

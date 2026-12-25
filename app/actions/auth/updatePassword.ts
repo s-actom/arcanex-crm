@@ -11,6 +11,7 @@ import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { logger } from "@/lib/logger";
 import { esquecerDispositivosConfiaveis } from "@/lib/auth/dispositivo-confiavel";
 import { resetPasswordSchema, type ResetPasswordInput } from "@/lib/auth/schemas";
+import { rememberNetwork } from "@/lib/auth/known-network";
 import { validarSenhaComContexto } from "@/lib/auth/senha-contextual";
 import { parseAcceptLanguage } from "@/lib/i18n/idiomas";
 import { audit } from "@/lib/audit";
@@ -89,15 +90,10 @@ export async function updatePassword(
       challengeId: challenge.id,
       code: parsed.data.mfa_code,
     });
-    if (verifyErr?.status === 429) return { ok: false, error: "mfa_locked" };
     if (verifyErr) {
-<<<<<<< HEAD
       // Only a code GoTrue judged wrong counts (see verifyMfa).
-      if (verifyErr.code === "mfa_verification_failed") await registrarFalhaDeMfa(user.id);
-      return { ok: false, error: "mfa_invalid" };
-=======
+      if (verifyErr.code !== "mfa_verification_failed") await devolverTentativaDeMfa(user.id);
       return { ok: false, error: verifyErr.status === 429 ? "mfa_locked" : "mfa_invalid" };
->>>>>>> fa64b61faaed1d0b6f39e4a0d5f63aa843ff6079
     }
     await devolverTentativaDeMfa(user.id);
   }
@@ -160,6 +156,9 @@ export async function updatePassword(
   await zerarTentativasNoServico(user.id, "senha");
   const emailDaConta = user.email ?? null;
   if (emailDaConta) {
+    // The change forgot every network (9843): keep this one, or strangers could hold the account
+    // again before the owner gets in with the new password.
+    await rememberNetwork(user.id, emailDaConta, ip);
     const antes = await bloqueioProgressivoDeConta(emailDaConta);
     await liberarBloqueioProgressivo(emailDaConta);
     if (antes.bloqueado) {
