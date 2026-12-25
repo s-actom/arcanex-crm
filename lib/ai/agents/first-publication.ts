@@ -237,15 +237,17 @@ export async function publishFirstVersion(
   // isto, `pipeline_ids` fica vazio — e vazio significa NENHUM, então toda
   // escrita de lead é recusada e o card nunca sai do lugar.
   //
-  // Falha ou ausência = escopo vazio, nunca um funil chutado: mexer no funil
-  // errado é pior que não mexer em nenhum.
-  const { data: funil } = await admin
+  // Ausência = escopo vazio, nunca um funil chutado: mexer no funil errado é
+  // pior que não mexer em nenhum. A failed read is not an absence: publishing
+  // on it would leave an agent that refuses every deal, with nothing to say why.
+  const { data: funil, error: erroDoFunil } = await admin
     .from("crm_pipelines")
     .select("id")
     .eq("organization_id", orgId)
     .eq("is_default", true)
     .eq("is_archived", false)
     .maybeSingle();
+  if (erroDoFunil) return { published: false, reason: "failed", message: erroDoFunil.message };
   const pipelineIds = !selection && funil?.id ? [funil.id as string] : [];
 
   // Sem chave NENHUMA (nem da organização, nem da instalação) não se publica:

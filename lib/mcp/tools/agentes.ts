@@ -346,21 +346,25 @@ export const crmGetAiAgentTurn: McpToolDefinition<typeof turnShape> = {
     const versaoIds = [...new Set(linhas.map((l) => l.agent_version_id).filter((x): x is string => !!x))];
     const numeros = new Map<string, number>();
     if (versaoIds.length) {
-      const { data } = await ctx.supabase
+      const { data, error } = await ctx.supabase
         .from("ai_agent_versions")
         .select("id, version_number")
         .eq("organization_id", ctx.organizationId)
         .in("id", versaoIds);
+      if (error) return { erro: "falha_na_leitura", mensagem: falhaInterna(ctx, "crm_get_ai_agent_turn", error, "en") };
       for (const v of (data ?? []) as Array<{ id: string; version_number: number }>) numeros.set(v.id, v.version_number);
     }
 
-    const { data: mensagens } = await ctx.supabase
+    const { data: mensagens, error: erroDasMensagens } = await ctx.supabase
       .from("messages")
       .select("id, created_at, direction, sent_via, body, type")
       .eq("organization_id", ctx.organizationId)
       .eq("conversation_id", input.conversation_id)
       .order("created_at", { ascending: false })
       .limit(Math.min(40, input.limite * 8));
+    if (erroDasMensagens) {
+      return { erro: "falha_na_leitura", mensagem: falhaInterna(ctx, "crm_get_ai_agent_turn", erroDasMensagens, "en") };
+    }
 
     return {
       turnos: linhas.map((l) => ({

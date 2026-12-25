@@ -213,6 +213,37 @@ describe("importação distingue CNPJ inválido de ausente (#3497)", () => {
   });
 });
 
+describe("a row that could not be written down", () => {
+  it.each(["import_rows", "contacts"])("an update of %s that fails is not counted as success", async (failing) => {
+    const db = banco();
+    const from = db.cliente.from.bind(db.cliente);
+    let updates = 0;
+    db.cliente.from = ((table: string) => {
+      const query = from(table) as unknown as Consulta;
+      const update = query.update.bind(query);
+      if (table === "contacts") query.maybeSingle = async () => ({ data: { id: "known", person_id: null }, error: null });
+      query.update = (dados) => {
+        update(dados);
+        // Only the first one: writing the failure down has to be possible.
+        if (table === failing && ++updates === 1)
+          query.then = (resolve) => Promise.resolve({ data: null, error: { code: "57014", message: "timeout" } }).then(resolve as never);
+        return query;
+      };
+      return query;
+    }) as never;
+    const resultado = await processCompaniesPeopleImport(db.cliente, {
+      organizationId: "11111111-1111-4111-8111-111111111111",
+      userId: "22222222-2222-4222-8222-222222222222",
+      batchId: "33333333-3333-4333-8333-333333333333",
+      sheet: { headers: ["Empresa", "CNPJ", "Pessoa", "Telefone"], rows: [["Acme", "", "Ana", "+5511988887777"]] },
+      mapping: { company_name: "Empresa", cnpj: "CNPJ", person_name: "Pessoa", phone: "Telefone" },
+      enrichCompanies: false,
+    });
+    expect(updates).toBeGreaterThan(0);
+    expect(resultado).toMatchObject({ successful_rows: 0, failed_rows: 1 });
+  });
+});
+
 describe("vínculo entre empresa e pessoa na importação", () => {
   const linha = ["Empresa", "11222333000181", "Pessoa A", ""];
 

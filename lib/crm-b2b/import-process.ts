@@ -157,7 +157,7 @@ export async function processCompaniesPeopleImport(
         pais: perfilDoPais((organizacao as { country?: string | null } | null)?.country).codigo,
       });
 
-      await supabase
+      const { error: porGravar } = await supabase
         .from("import_rows")
         .update({
           status: outcome.status,
@@ -173,6 +173,7 @@ export async function processCompaniesPeopleImport(
         })
         .eq("id", rowId)
         .eq("organization_id", organizationId);
+      if (porGravar) throw new Error(porGravar.message);
 
       if (outcome.status === "success") successful += 1;
       else if (outcome.status === "conflict") conflict += 1;
@@ -451,11 +452,12 @@ async function processOneRow(
       }
       contactId = existing.id;
       if (!existing.person_id && personId) {
-        await supabase
+        const { error: porLigar } = await supabase
           .from("contacts")
           .update({ person_id: personId })
           .eq("id", contactId)
           .eq("organization_id", organizationId);
+        if (porLigar) throw new Error(porLigar.message);
       }
     } else {
       if (!phoneE164) {

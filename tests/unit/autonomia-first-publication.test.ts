@@ -71,6 +71,15 @@ beforeEach(() => {
 });
 
 describe('primeira publicação e retomada segura da reconciliação', () => {
+  // Without the pipeline the agent would be published and refuse every deal.
+  it('a leitura do funil falhou: não publica, e diz que falhou', async () => {
+    const db = database([], 'crm_pipelines');
+    mocks.platformKey.mockReturnValue('key');
+    expect(await publish(db, 'P', null as never)).toMatchObject({ published: false, reason: 'failed', message: 'read failed' });
+    expect(db.versions).toHaveLength(0);
+    expect(mocks.publish).not.toHaveBeenCalled();
+  });
+
   it('retoma a própria versão após falha de publicação sem duplicar nem ampliar grants', async () => {
     const db = database();
     const originalConfig = structuredClone(db.agent.config);

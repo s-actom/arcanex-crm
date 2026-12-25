@@ -189,6 +189,21 @@ describe("crm_get_ai_agent_turn", () => {
     expect(failed.mensagem).toContain("req-3");
     expect((await read({ data: null })).erro).toBe("conversa_nao_encontrada");
   });
+
+  it.each(["ai_agent_versions", "messages"])("failed read of %s is not an empty answer", async (failing) => {
+    const run = { id: AGENT, agent_id: AGENT, agent_version_id: VERSION, created_at: "2026-12-25T10:00:00Z" };
+    const r = (await crmGetAiAgentTurn.handler(
+      { conversation_id: VERSION, limite: 1 },
+      {
+        organizationId: ORG,
+        requestId: "req-3",
+        actor: { type: "user", id: AGENT, role: "admin" },
+        supabase: db((t) => (t === failing ? failure : { data: t === "conversations" ? { id: VERSION } : [run] })),
+      } as never,
+    )) as { erro: string; mensagem: string };
+    expect(r.erro).toBe("falha_na_leitura");
+    expect(r.mensagem).toContain("req-3");
+  });
 });
 
 describe("POST reconcile", () => {

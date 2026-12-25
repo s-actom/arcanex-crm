@@ -103,6 +103,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         credentialId: p.credential_id,
       },
     );
+  if (!result.published && result.reason === "failed")
+    registarFalhaDoBanco("reconcile.publicar", { message: result.message }, { organizationId: orgId, requestId });
   const cause=legacyRecoveryCause(result);
   await recordLegacyNotice(admin,orgId,id,cause);
   void audit({
