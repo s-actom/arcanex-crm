@@ -692,8 +692,10 @@ sincronizar_signup_mode_do_gotrue() {
 # ── O GoTrue conta as tentativas de senha e de segundo fator ────────────────
 # Para quem chama no meio de outra coisa: diz o que não conseguiu e segue. Ver _travao-mfa.sh.
 sincronizar_limite_de_tentativas_do_gotrue() {
+  # Beside this file, not in KIT_DIR: the variable belongs to the caller, and under `set -u` one
+  # that never set it would die here, right after the database came back.
   # shellcheck source=_travao-mfa.sh
-  { source "$KIT_DIR/_travao-mfa.sh" && ligar_limite_de_tentativas; } </dev/null || true
+  { source "$(dirname "${BASH_SOURCE[0]}")/_travao-mfa.sh" && ligar_limite_de_tentativas; } </dev/null || true
 }
 
 # ── E-mails de acesso: o GoTrue busca o MOLDE no app (#2109) ────────────────

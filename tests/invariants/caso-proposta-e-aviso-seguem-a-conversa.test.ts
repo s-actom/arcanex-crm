@@ -96,7 +96,8 @@ beforeAll(() => {
     alter table storage.objects enable row level security;
     grant select on storage.objects to anon, authenticated, service_role;
     insert into storage.objects (bucket_id, name) values
-      ('propostas', '${ORG}/${PROPOSTA.doNegocio}.pdf'), ('ai-policy', '${ORG}/politica.pdf');
+      ('propostas', '${ORG}/${PROPOSTA.doNegocio}.pdf'), ('ai-policy', '${ORG}/politica.pdf'),
+      ('skill-assets', '${ORG}/roteiro.md');
     insert into public.followup_flow_pointers (id, organization_id, name) values ('${FLUXO}', '${ORG}', 'Fluxo 9793');
     insert into public.followup_flow_versions (id, organization_id, graph)
       values ('${VERSAO_DO_FLUXO}', '${ORG}', '{}'::jsonb);
@@ -258,8 +259,10 @@ describe("o PDF da proposta", () => {
   it("a sessão não o lê direto no Storage, em nenhum papel; a service role, que assina a URL, lê", () => {
     for (const quem of [ANA, BRUNO, GESTORA]) {
       expect(countAs(quem, objetos("propostas"))).toBe(0);
+      // The knowledge files are closed to the session too (9803).
+      expect(countAs(quem, objetos("ai-policy"))).toBe(0);
       // Controle: a mesma pessoa, na mesma tabela, lê o bucket aberto à organização.
-      expect(countAs(quem, objetos("ai-policy"))).toBe(1);
+      expect(countAs(quem, objetos("skill-assets"))).toBe(1);
     }
     expect(lastLine(sql(`set role service_role; ${objetos("propostas")}`))).toBe("1");
   });

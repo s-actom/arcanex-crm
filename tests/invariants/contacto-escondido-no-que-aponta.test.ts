@@ -4,7 +4,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
 import {
-  GOV_AGENT_A, GOV_AGENT_B, GOV_MANAGER, GOV_ORG, GOV_PIPELINE, GOV_SESSION, GOV_STAGE, countAs, seedGov, sql,
+  GOV_AGENT_A, GOV_AGENT_B, GOV_MANAGER, GOV_ORG, GOV_PIPELINE, GOV_SESSION, GOV_STAGE, countAs, lastLine, seedGov, sql,
   writeCountAs,
 } from "./gov-helpers";
 
@@ -87,7 +87,11 @@ describe("opção desligada: como hoje", () => {
   it.each(FILHAS.filter(([t]) => !t.startsWith("crm_lead")))("o vendedor lê %s", (tabela, coluna, valor) => {
     expect(countAs(GOV_AGENT_A, contar(tabela, coluna, valor))).toBeGreaterThan(0);
   });
-  it("e o PDF", () => expect(countAs(GOV_AGENT_A, PDFS)).toBe(1));
+  // Since 9793 no session reads the file, whatever the option: the server signs the link.
+  it("o PDF não sai pela sessão, em nenhum papel", () => {
+    expect([GOV_AGENT_A, GOV_AGENT_B, GOV_MANAGER].map((quem) => countAs(quem, PDFS))).toEqual([0, 0, 0]);
+    expect(lastLine(sql(PDFS))).toBe("1");
+  });
 });
 
 describe("opção ligada", () => {
@@ -102,10 +106,7 @@ describe("opção ligada", () => {
   it.each(FILHAS)("o dono do contacto lê %s", (tabela, coluna, valor) => {
     expect(countAs(GOV_AGENT_B, contar(tabela, coluna, valor))).toBeGreaterThan(0);
   });
-  it("nem o PDF", () => {
-    expect(countAs(GOV_AGENT_A, PDFS)).toBe(0);
-    expect(countAs(GOV_MANAGER, PDFS)).toBe(1);
-  });
+  it("nem o PDF", () => expect(countAs(GOV_AGENT_A, PDFS)).toBe(0));
   it.each(ALTERAVEIS)("nem altera nem apaga %s", (tabela) => {
     const onde = `where contact_id = '${CONTATO}' and organization_id = '${GOV_ORG}'${tabela === "crm_tasks" ? ` and id = '${TAREFA}'` : ""}`;
     expect(writeCountAs(GOV_AGENT_A, `update public.${tabela} set organization_id = organization_id ${onde}`)).toBe(0);
@@ -267,8 +268,15 @@ describe("9847 — ligações sem contacto na linha", () => {
 
   describe("opção desligada", () => {
     beforeAll(() => opcao(false));
-    it.each(TIPOS)("o vendedor lê o aviso de tipo %s", (tipo) => {
+    // Since 9793 a notice follows what it points to. The colleague's deal is out of this seller's
+    // sight with or without the option, and a kind nobody classified is for who manages.
+    const SO_GESTAO = ["lead", "order", "demanda", "voice_call", "message", "tipo_que_ninguem_conhece"];
+    it.each(TIPOS.filter(([tipo]) => !SO_GESTAO.includes(tipo)))("o vendedor lê o aviso de tipo %s", (tipo) => {
       expect(countAs(GOV_AGENT_A, aviso(tipo))).toBeGreaterThan(0);
+    });
+    it.each(SO_GESTAO)("o aviso de tipo %s é só da gestão", (tipo) => {
+      expect(countAs(GOV_AGENT_A, aviso(tipo))).toBe(0);
+      expect(countAs(GOV_MANAGER, aviso(tipo))).toBeGreaterThan(0);
     });
     it("e cria um negócio sobre qualquer contacto", () => expect(criaNegocio(CONTATO)).toBe(1));
   });

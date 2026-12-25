@@ -309,6 +309,7 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
   private filtros: Array<[string, string, unknown]> = [];
   private ordem: { coluna: string; asc: boolean } | null = null;
   private teto: number | null = null;
+  private salto = 0;
   /** Uma cláusula por `.or()` — o PostgREST conjunta chamadas seguidas com AND. */
   private ous: Ou[] = [];
   private fkReversa: ReadonlyMap<string, string> = new Map();
@@ -419,6 +420,13 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     return this;
   }
 
+  /** Both ends included, as in PostgREST. Past the end: no rows and no error. */
+  range(de: number, ate: number): this {
+    this.salto = de;
+    this.teto = ate - de + 1;
+    return this;
+  }
+
   /**
    * `in` — QUINTA vez que o `naoImplementado` se paga, e desta vez o estouro
    * veio de um PR de contribuidor: a cascata de LGPD passou a cancelar a régua
@@ -483,6 +491,7 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     if (this.ordem && !contagem) texto += ` order by "${this.ordem.coluna}" ${this.ordem.asc ? "asc" : "desc"}`;
     const teto = Math.min(this.teto ?? Infinity, this.limites.maxLinhas ?? Infinity);
     if (Number.isFinite(teto) && !contagem) texto += ` limit ${teto}`;
+    if (this.salto > 0 && !contagem) texto += ` offset ${this.salto}`;
     return { texto, valores };
   }
 
