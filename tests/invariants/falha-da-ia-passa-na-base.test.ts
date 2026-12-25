@@ -341,7 +341,7 @@ describe("dead turn on a real database", () => {
     expect(rows[0]!.texto).not.toContain("Marta");
   });
 
-  it("an agent who cannot read the conversation reads the notice without the name; a manager reads both", async () => {
+  it("the notice carries no name, and follows the conversation: a manager reads both, an agent who cannot read it reads neither", async () => {
     const gerente = id("8004", 1);
     const agente = id("8004", 2);
     await pool.query(`update organizations set settings = coalesce(settings, '{}'::jsonb) || '{"visibility_mode":"own"}' where id = $1`, [ORG]);
@@ -361,10 +361,9 @@ describe("dead turn on a real database", () => {
     const avisos = `select count(*) from agent_inbox_items where organization_id = '${ORG}' and kind = 'handoff'`;
     const comNome = `${avisos} and title || ' ' || coalesce(body, '') like '%Marta%'`;
     const conversas = `select count(*) from conversations where id = '${conversa(1)}'`;
-    for (const quem of [gerente, agente]) {
-      expect(countAs(quem, avisos)).toBe(1);
-      expect(countAs(quem, comNome)).toBe(0);
-    }
+    expect(countAs(gerente, avisos)).toBe(1);
+    expect(countAs(gerente, comNome)).toBe(0);
+    expect(countAs(agente, avisos)).toBe(0);
     expect(countAs(gerente, conversas)).toBe(1);
     expect(countAs(agente, conversas)).toBe(0);
   });

@@ -93,7 +93,7 @@ describe.each([["instalação", INSTALADO], ["atualização", "postgres"]])("cat
             and p.qual !~ 'role_at_least'
             and has_table_privilege('authenticated', format('public.%I', p.tablename), 'insert, update, delete')
             and not exists (select 1 from p r where r.tablename = p.tablename
-                              and r.permissive = 'RESTRICTIVE' and r.cmd = 'INSERT' and r.with_check ~ 'role_at_least')
+                              and r.permissive = 'RESTRICTIVE' and r.cmd = 'INSERT' and r.with_check ~ 'role_at_least|orgs_com_papel')
           order by 1;`,
       ),
     );
@@ -111,7 +111,8 @@ describe.each([["instalação", INSTALADO], ["atualização", "postgres"]])("cat
                              and has_table_privilege('service_role', 'public.' || t, 'delete'))
            from unnest(array[${DO_SERVIDOR.map((t) => `'${t}'`).join(",")}]) t;`,
       ),
-    ).filter((l) => !l.endsWith(":true:false:false:true"));
+    // `outbound_copies` holds the text that was sent: here no session reads it (9850).
+    ).filter((l) => l !== `${l.split(":")[0]}:${l.split(":")[0] !== "outbound_copies"}:false:false:true`);
     expect(fora).toEqual([]);
   });
 
@@ -172,7 +173,8 @@ describe("comportamento por papel", () => {
       expect(tentar("authenticated", usuario, criar)).toContain("row-level security");
     }
     for (const usuario of aceitos) {
-      for (const c of comandos) expect(tentar("authenticated", usuario, c)).toBe("1");
+      // The route has no way to delete a number, and neither has the session (9802).
+      for (const c of comandos) expect(tentar("authenticated", usuario, c)).toBe(tabela === "phone_numbers" && c.startsWith("delete") ? "0" : "1");
       // O WITH CHECK vem antes do NOT NULL: quem tem o papel esbarra na coluna que falta.
       expect(tentar("authenticated", usuario, criar)).toContain("not-null");
     }

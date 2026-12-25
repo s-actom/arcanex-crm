@@ -209,9 +209,10 @@ describe("uma fonte de captação não toma o token de um canal", () => {
   const criar = (token: string) => `insert into public.webhook_sources
     (organization_id, name, path_token, default_pipeline_id, default_stage_id)
     values ('${GOV_ORG}', 'M1', ${token}, '${GOV_PIPELINE}', '${GOV_STAGE}')`;
-  const tokenDoCanal = `(select webhook_path_token from public.channel_sessions where id = '${GOV_SESSION}')`;
 
   it("recusa na criação e na troca", () => {
+    // Since 9790 no session reads the token of a channel: whoever got hold of it otherwise is still refused.
+    const tokenDoCanal = `'${sql(`select webhook_path_token from public.channel_sessions where id = '${GOV_SESSION}';`).trim()}'`;
     expect(como(GOV_MANAGER, criar(tokenDoCanal))).toBe("webhook_source_path_token_reserved");
     expect(como(GOV_MANAGER, `do $$ begin ${criar("repeat('m',40)")};
       update public.webhook_sources set path_token = ${tokenDoCanal} where path_token = repeat('m',40); end $$`)).toBe(

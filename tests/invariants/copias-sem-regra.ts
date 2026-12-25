@@ -103,7 +103,6 @@ export const REASONS: Record<string, string> = {
   voip_trunk_settings: "configuration only [columns and writer path; values typed by staff]",
   voip_trunk_settings_safe: "view (security_invoker) over org configuration, no contact data [view definition]",
   watchdog_cursors: "no permissive read policy: returns no rows [policy]",
-  webhook_events_log: "restricted by policy: admin+ only [policy]",
   webhook_sources: "configuration only [columns and writer path; values typed by staff]",
 };
 
