@@ -214,14 +214,18 @@ describe("importação distingue CNPJ inválido de ausente (#3497)", () => {
 });
 
 describe("a row that could not be written down", () => {
-  it.each(["import_rows", "contacts"])("an update of %s that fails is not counted as success", async (failing) => {
+  it.each([
+    ["import_rows", "known"],
+    ["contacts", "known"],
+    ["import_rows", "new"],
+  ])("an update of %s that fails is not counted as success (%s contact)", async (failing, contact) => {
     const db = banco();
     const from = db.cliente.from.bind(db.cliente);
     let updates = 0;
     db.cliente.from = ((table: string) => {
       const query = from(table) as unknown as Consulta;
       const update = query.update.bind(query);
-      if (table === "contacts") query.maybeSingle = async () => ({ data: { id: "known", person_id: null }, error: null });
+      if (table === "contacts" && contact === "known") query.maybeSingle = async () => ({ data: { id: "known", person_id: null }, error: null });
       query.update = (dados) => {
         update(dados);
         // Only the first one: writing the failure down has to be possible.
@@ -246,7 +250,7 @@ describe("a row that could not be written down", () => {
       status: "failed",
       company_id: "companies-2",
       person_id: "people-3",
-      contact_id: "known",
+      contact_id: contact === "known" ? "known" : expect.stringMatching(/^contacts-/),
     });
   });
 

@@ -579,6 +579,7 @@ async function processOneRow(
         };
       }
       contactId = created.id as string;
+      ctx.written.contactId = contactId;
     }
   }
 
