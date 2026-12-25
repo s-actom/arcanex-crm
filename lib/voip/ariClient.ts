@@ -209,7 +209,11 @@ export function connectAriEvents(
   const heartbeatMs = retryTiming.heartbeatMs ?? 30_000;
 
   function deliver(event: AriEvent) {
-    if (event.type === "StasisStart" && event.channel) announced.add(event.channel.id);
+    if (event.type === "StasisStart" && event.channel) {
+      // A call that arrives while the waiting ones are being read shows up in both places.
+      if (announced.has(event.channel.id)) return;
+      announced.add(event.channel.id);
+    }
     if (event.type === "ChannelDestroyed" && event.channel) announced.delete(event.channel.id);
     void onEvent(event);
   }
@@ -217,10 +221,14 @@ export function connectAriEvents(
   // Calls that entered this Stasis app while the events were not arriving are still
   // waiting there: only incoming calls sit in it, and handling one moves it out.
   async function recoverWaitingCalls() {
+    // Those that ended while disconnected never said so. Calls announced after this point are not in the list.
+    const listedBefore = [...announced];
     try {
       const channels = (await ariFetch("/ari/channels")) as Array<
         AriChannel & { dialplan?: { app_name?: string; app_data?: string } }
       >;
+      const alive = new Set(channels.map((channel) => channel.id));
+      for (const id of listedBefore) if (!alive.has(id)) announced.delete(id);
       for (const channel of channels) {
         const waiting =
           channel.dialplan?.app_name === "Stasis" && channel.dialplan.app_data?.split(",")[0] === ARI_APP;

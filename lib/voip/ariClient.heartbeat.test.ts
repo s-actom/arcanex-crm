@@ -94,4 +94,24 @@ describe("ARI event connection heartbeat", () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(onEvent.mock.calls.map(([event]) => event.channel.id)).toEqual(["seen-1", "waiting-1"]);
   });
+
+  it("a call listed as waiting whose own event arrives right after is handled once", async () => {
+    await start(true);
+    const incoming = { id: "race-1", dialplan: { app_name: "Stasis", app_data: "test-voice-agent", exten: "100" } };
+    let peers = 0;
+    let late: WebSocket | undefined;
+    ws!.on("connection", (peer) => {
+      if (++peers === 1) {
+        channels = [incoming];
+        setTimeout(() => peer.terminate(), 50);
+      } else late = peer;
+    });
+    const onEvent = await connect();
+
+    await vi.waitFor(() => expect(onEvent).toHaveBeenCalledTimes(1), wait);
+    late!.send(JSON.stringify({ type: "StasisStart", channel: incoming }));
+    late!.send(JSON.stringify({ type: "ChannelDestroyed", channel: incoming }));
+    await vi.waitFor(() => expect(onEvent).toHaveBeenCalledWith({ type: "ChannelDestroyed", channel: incoming }), wait);
+    expect(onEvent.mock.calls.filter(([event]) => event.type === "StasisStart")).toHaveLength(1);
+  });
 });
