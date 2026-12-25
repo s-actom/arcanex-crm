@@ -151,6 +151,40 @@ describe("criar mensagem: a conversa é a que a pessoa vê", () => {
     expect(rodar(pessoa(CONVIDADA), nova(CONVIDADA, NA_DO_BETO), COM_OPCAO_DE_ESCONDER)).toBe("1");
   });
 
+  // The invitation is to answer. Taking the conversation over would open the contact's record to her.
+  describe("the invitation, with the colleague's contacts hidden, opens the conversation and its messages only", () => {
+    const depois = (quem: string, comando: string, ver: string) =>
+      rodar(pessoa(quem), `do $$ begin ${comando} exception when others then null; end $$; reset role; ${ver}`, COM_OPCAO_DE_ESCONDER);
+    const assumir = (quem: string) => `perform public.fn_conversation_assign('${ORG_A}', '${CONV_BETO}', '${quem}', 'transfer');`;
+    const DONO = `select 'R:' || assigned_to_user_id from public.conversations where id = '${CONV_BETO}';`;
+    const proposta = `insert into public.crm_proposals (organization_id, conversation_id, titulo) values ('${ORG_A}', '${CONV_BETO}', 'p');`;
+    const PROPOSTAS = `select 'R:' || count(*) from public.crm_proposals where conversation_id = '${CONV_BETO}';`;
+
+    it("she cannot take it over; the manager can", () => {
+      expect(depois(CONVIDADA, assumir(CONVIDADA), DONO)).toBe(BETO);
+      expect(depois(GERENTE, assumir(GERENTE), DONO)).toBe(GERENTE);
+    });
+
+    it("she cannot change it", () => {
+      const mudar = linhas(`update public.conversations set status = 'closed' where id = '${CONV_BETO}'`);
+      expect(rodar(pessoa(CONVIDADA), mudar, COM_OPCAO_DE_ESCONDER)).toBe("0");
+      expect(rodar(pessoa(GERENTE), mudar, COM_OPCAO_DE_ESCONDER)).toBe("1");
+    });
+
+    it("she cannot hang a proposal on it; the manager can", () => {
+      expect(depois(CONVIDADA, proposta, PROPOSTAS)).toBe("0");
+      expect(depois(GERENTE, proposta, PROPOSTAS)).toBe("1");
+    });
+
+    it("she sees that she is in it, and the invitation ends when she leaves", () => {
+      const minha = `select 'R:' || count(*) from public.conversation_participants where conversation_id = '${CONV_BETO}' and user_id = '${CONVIDADA}';`;
+      const conversa = `select 'R:' || count(*) from public.conversations where id = '${CONV_BETO}';`;
+      expect(rodar(pessoa(CONVIDADA), minha, COM_OPCAO_DE_ESCONDER)).toBe("1");
+      expect(rodar(pessoa(CONVIDADA), conversa, `${COM_OPCAO_DE_ESCONDER}
+        update public.conversation_participants set left_at = now() where conversation_id = '${CONV_BETO}';`)).toBe("0");
+    });
+  });
+
   // A message from the customer opens demands, routes and wakes the agent: only the server writes one.
   it.each([
     ["the seller", ANA, {}],

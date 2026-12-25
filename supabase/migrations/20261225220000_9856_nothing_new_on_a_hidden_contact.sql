@@ -2,6 +2,7 @@
 -- 9856 - nothing new on a hidden contact
 -- Creating is refused on every record that points at a hidden contact, not only on the four that give a hold on it.
 -- The history of the deal stays out: it records what the person has just done, a deal they handed over included.
+
 -- 9856: the conversations the caller was invited to. The invitation shows the conversation, never the contact's record.
 create or replace function private.fn_conversas_acompanhadas()
 returns setof uuid language sql stable security definer set search_path = '' as $$
@@ -10,18 +11,12 @@ $$;
 revoke all on function private.fn_conversas_acompanhadas() from public, anon;
 grant execute on function private.fn_conversas_acompanhadas() to authenticated, service_role;
 
-create or replace function private.fn_conversas_escondidas()
-returns setof uuid language sql stable security definer set search_path = '' as $$
-  select c.id from public.conversations c
-   where c.organization_id in (select s.organization_id from public.fn_contact_scope() s where not s.org_wide_read)
-     and c.contact_id in (select e from private.fn_contactos_escondidos() e)
-     and c.id not in (select a from private.fn_conversas_acompanhadas() a)
-$$;
-
 create or replace function private.fn_regra_do_contacto(p_tabela text)
 returns text language sql stable set search_path = '' as $$
   select case p_tabela
+           -- An invitation opens the conversation and its messages, nothing else that points at it.
            when 'conversations' then 'id in (select a from private.fn_conversas_acompanhadas() a) or ' || r
+           when 'conversation_participants' then 'user_id = (select auth.uid()) or ' || r
            when 'messages' then 'conversation_id in (select a from private.fn_conversas_acompanhadas() a) or ' || r
            when 'crm_tasks' then 'assigned_to = (select auth.uid()) or ' || r
            when 'calendar_appointments' then
@@ -50,8 +45,11 @@ begin
             select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = t.tabela and p.permissive = 'PERMISSIVE'
                and p.cmd in (upper(v_cmd), 'ALL') and p.roles && array['public', 'authenticated']::name[]))
          and (v_cmd <> 'insert' or t.tabela <> 'crm_lead_activities') then
-        -- Answering in a conversation one was invited to is not a new link: a message always repeats the contact of its own.
-        v_regra := case when v_cmd = 'insert' and t.tabela <> 'messages' then private.fn_ligacoes_do_contacto(t.tabela) else v_read end;
+        -- Answering where one was invited is not a new link: a message always repeats the contact of its conversation.
+        -- Changing the conversation itself (taking it over shows the contact) is not part of the invitation.
+        v_regra := case when v_cmd = 'insert' and t.tabela <> 'messages'
+                          or v_cmd in ('update', 'delete') and t.tabela = 'conversations'
+                        then private.fn_ligacoes_do_contacto(t.tabela) else v_read end;
         -- A wanted rule that comes out empty would drop the policy without a word.
         if v_regra is null then raise exception 'contacto_escondido: empty rule for % (%)', t.tabela, v_cmd; end if;
       end if;

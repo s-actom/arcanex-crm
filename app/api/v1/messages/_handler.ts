@@ -833,6 +833,18 @@ export async function sendMessageHandler(
     channel_sessions: (ChannelSessionRef & { status: string; metadata?: Record<string, unknown> | null; archived_at?: string | null }) | null;
   };
   const c = conv as unknown as Joined;
+  // A colleague invited to the conversation answers without seeing the contact's record: the address, and whether
+  // the contact may be written to, come from the server. The session has just proved it reads this conversation.
+  if (!c.contacts && c.contact_id && ctx.actor.type === "user") {
+    const { data, error } = await createAdminClient()
+      .from("contacts")
+      .select("phone_number, wa_identity, wa_lid, social_identity, is_blocked, is_personal, personal_owner_user_id")
+      .eq("id", c.contact_id)
+      .eq("organization_id", ctx.organization_id)
+      .maybeSingle();
+    if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
+    c.contacts = data as Joined["contacts"];
+  }
 
   // FIGURINHA E NOTA DE VÍDEO: quem decide é o CANAL desta conversa, antes de a
   // linha existir — a linha grava o que de fato sai. Sem a capacidade, a
@@ -1737,7 +1749,8 @@ export async function sendMessageHandler(
   // Ficha com telefone extra: a resposta volta pelo número que a pessoa escreveu.
   // A porta de canal decide quem tem isso. A organização vem de `ctx` (fonte
   // confiável), não do corpo.
-  const ultimoRecebidoChatId = await enderecoDaUltimaRecebida(supabase, {
+  // The extra phones are part of the contact's record, which an invited colleague does not see: read by the server.
+  const ultimoRecebidoChatId = await enderecoDaUltimaRecebida(ctx.actor.type === "user" ? createAdminClient() : supabase, {
     provider: c.channel_sessions?.provider,
     isGroup: c.is_group,
     organizationId: ctx.organization_id,

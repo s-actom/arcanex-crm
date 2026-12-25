@@ -1,0 +1,122 @@
+// @vitest-environment node
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
+import { PROVIDERS_DE_TELEFONE } from "@/lib/channels/capabilities";
+import { limparMemoCheckExists } from "@/lib/waha/resolve-contact-whatsapp-id";
+import { criarDubleDoHandler } from "@/tests/helpers/duble-do-handler";
+
+/**
+ * The colleague invited to a conversation answers it without seeing the contact's record. The session brings the
+ * contact as null: the address, the block and the personal mark come from the server, in the same organization.
+ */
+const ORG = "11111111-1111-4111-8111-111111111111";
+const CONV = "22222222-2222-4222-8222-222222222222";
+const CONTACT = "33333333-3333-4333-8333-333333333333";
+
+const servidor = vi.hoisted(() => ({
+  contacto: {} as Record<string, unknown> | null,
+  erro: null as { message: string } | null,
+  filtros: [] as Array<[string, string, unknown]>,
+}));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    storage: { from: () => ({ createSignedUrl: async () => ({ data: null, error: null }) }) },
+    from: (tabela: string) => {
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "order", "limit", "is", "not", "in"]) q[m] = () => q;
+      q.eq = (coluna: string, valor: unknown) => {
+        servidor.filtros.push([tabela, coluna, valor]);
+        return q;
+      };
+      const r = () => (tabela === "contacts" ? { data: servidor.contacto, error: servidor.erro } : { data: null, error: null });
+      q.maybeSingle = async () => r();
+      q.then = (ok: (v: unknown) => unknown) => Promise.resolve(r()).then(ok);
+      return q;
+    },
+  }),
+}));
+vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => {}) }));
+
+const COMUM = {
+  phone_number: "+12025550123",
+  wa_identity: null,
+  wa_lid: null,
+  social_identity: null,
+  is_blocked: false,
+  is_personal: false,
+  personal_owner_user_id: null,
+};
+
+beforeEach(() => {
+  servidor.contacto = COMUM;
+  servidor.erro = null;
+  servidor.filtros.length = 0;
+  vi.stubEnv("WAHA_API_BASE_URL", "http://canal-fixture.test");
+  vi.stubEnv("WAHA_API_KEY", "fixture");
+});
+afterEach(() => {
+  limparMemoCheckExists();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+async function enviar(actor: Parameters<typeof sendMessageHandler>[1]["actor"] = { type: "user", id: "55555555-5555-4555-8555-555555555555" }) {
+  const fetcher = vi.fn(async (url: string | URL | Request, _init?: RequestInit) =>
+    String(url).includes("check-exists") ? Response.json({ numberExists: true }) : Response.json({ id: "mensagem-fixture" }),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  const { supabase } = criarDubleDoHandler({
+    conversation: {
+      id: CONV,
+      organization_id: ORG,
+      contact_id: CONTACT,
+      channel_session_id: "44444444-4444-4444-8444-444444444444",
+      is_group: false,
+      group_chat_id: null,
+      contacts: null,
+      channel_sessions: { provider: PROVIDERS_DE_TELEFONE[0], waha_session_name: "fixture", status: "WORKING", archived_at: null },
+    },
+  });
+  const resultado = await sendMessageHandler(
+    supabase,
+    { organization_id: ORG, actor, requestId: "convidada-fixture" },
+    { conversation_id: CONV, type: "text", body: "Teste isolado" },
+  ).catch((e: unknown) => e as { status?: unknown; error_code?: unknown });
+  const saiu = fetcher.mock.calls.find(([url]) => String(url).includes("/api/sendText"));
+  return { resultado, saiu };
+}
+
+it("the answer goes to the contact's number, read in the conversation's organization", async () => {
+  const { resultado, saiu } = await enviar();
+
+  expect(resultado.status).toBe("sent");
+  expect(String(saiu?.[1]?.body)).toContain("12025550123");
+  expect(servidor.filtros).toContainEqual(["contacts", "id", CONTACT]);
+  expect(servidor.filtros).toContainEqual(["contacts", "organization_id", ORG]);
+});
+
+it.each([
+  ["blocked", { ...COMUM, is_blocked: true }],
+  ["someone's personal contact", { ...COMUM, is_personal: true, personal_owner_user_id: "66666666-6666-4666-8666-666666666666" }],
+])("%s: nothing is sent", async (_caso, contacto) => {
+  servidor.contacto = contacto;
+  const { resultado, saiu } = await enviar();
+
+  expect(saiu).toBeUndefined();
+  expect(resultado.status).not.toBe("sent");
+});
+
+it("the server cannot read the contact: nothing is sent, and the failure surfaces", async () => {
+  servidor.contacto = null;
+  servidor.erro = { message: "timeout" };
+  const { resultado, saiu } = await enviar();
+
+  expect(saiu).toBeUndefined();
+  expect(resultado.status).toBe(500);
+});
+
+it("a token does not get the record its own client left out", async () => {
+  await enviar({ type: "api_token", id: "tok-1" });
+  expect(servidor.filtros.filter(([tabela]) => tabela === "contacts")).toEqual([]);
+});
