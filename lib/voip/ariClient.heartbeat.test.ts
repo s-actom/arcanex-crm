@@ -1,0 +1,97 @@
+// @vitest-environment node
+// A connection that stays open but stops answering must be dropped and reopened, and the incoming
+// calls that entered the Stasis app meanwhile must still be handled.
+import { once } from "node:events";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WebSocketServer } from "ws";
+
+const timing = { initialDelayMs: 20, maxDelayMs: 20, heartbeatMs: 40 };
+const wait = { interval: 20, timeout: 3_000 };
+
+let http: Server | undefined;
+let ws: WebSocketServer | undefined;
+let connection: { close(): void } | undefined;
+let channels: unknown[] = [];
+
+async function start(autoPong: boolean) {
+  http = createServer((_req, res) => {
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(channels));
+  });
+  ws = new WebSocketServer({ server: http, autoPong });
+  http.listen(0, "127.0.0.1");
+  await once(http, "listening");
+  const { port } = http.address() as AddressInfo;
+  vi.stubEnv("ARI_URL", `http://127.0.0.1:${port}`);
+  vi.stubEnv("ARI_WS_URL", `ws://127.0.0.1:${port}/ari/events`);
+}
+
+async function connect(onEvent = vi.fn()) {
+  const { connectAriEvents } = await import("./ariClient");
+  connection = connectAriEvents(onEvent, timing);
+  return onEvent;
+}
+
+beforeEach(() => {
+  vi.resetModules();
+  channels = [];
+  vi.stubEnv("ARI_USERNAME", "test-user");
+  vi.stubEnv("ARI_PASSWORD", "test-password");
+  vi.stubEnv("ARI_APP", "test-voice-agent");
+  for (const level of ["info", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => {});
+});
+
+afterEach(async () => {
+  connection?.close();
+  connection = undefined;
+  for (const peer of ws?.clients ?? []) peer.terminate();
+  ws?.close();
+  await new Promise<void>((resolve) => (http ? http.close(() => resolve()) : resolve()));
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("ARI event connection heartbeat", () => {
+  it("drops a silent connection and opens a new one", async () => {
+    await start(false);
+    let opened = 0;
+    ws!.on("connection", () => opened++);
+    await connect();
+    await vi.waitFor(() => expect(opened).toBeGreaterThanOrEqual(2), wait);
+  });
+
+  it("CONTROL: a connection that answers is kept", async () => {
+    await start(true);
+    let opened = 0;
+    ws!.on("connection", () => opened++);
+    await connect();
+    await new Promise((resolve) => setTimeout(resolve, timing.heartbeatMs * 8));
+    expect(opened).toBe(1);
+  });
+
+  it("after reconnecting, handles the calls waiting in this app, once each", async () => {
+    await start(true);
+    const incoming = {
+      id: "waiting-1",
+      dialplan: { app_name: "Stasis", app_data: "test-voice-agent", exten: "100" },
+    };
+    const seen = {
+      id: "seen-1",
+      dialplan: { app_name: "Stasis", app_data: "test-voice-agent", exten: "100" },
+    };
+    ws!.once("connection", (peer) => {
+      peer.send(JSON.stringify({ type: "StasisStart", channel: seen }));
+      setTimeout(() => {
+        channels = [seen, incoming, { id: "out-1", dialplan: { app_name: "AudioSocket", app_data: "x" } }];
+        peer.terminate();
+      }, 50);
+    });
+    const onEvent = await connect();
+
+    await vi.waitFor(() => expect(onEvent).toHaveBeenCalledWith({ type: "StasisStart", channel: incoming }), wait);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(onEvent.mock.calls.map(([event]) => event.channel.id)).toEqual(["seen-1", "waiting-1"]);
+  });
+});

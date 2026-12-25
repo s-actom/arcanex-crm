@@ -6,7 +6,12 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { publishFirstVersion } from "@/lib/ai/agents/first-publication";
-import { codigoDoEscopo, mensagemDoEscopo, validarEscopoDaVersao } from "@/lib/ai/agents/escopo";
+import {
+  codigoDoEscopo,
+  mensagemDoEscopo,
+  statusDoEscopo,
+  validarEscopoDaVersao,
+} from "@/lib/ai/agents/escopo";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { ehProvedorSuportado } from "@/lib/ai/pontos/provedores";
@@ -78,8 +83,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     );
   const p = parsed.data;
   // O canal já é conferido contra a organização em `publishFirstVersion`.
-  const escopo = await validarEscopoDaVersao(admin, orgId, { credential_id: p.credential_id, provider: p.provider });
-  if (!escopo.ok) return fail(codigoDoEscopo(escopo), mensagemDoEscopo(escopo), 422, { requestId });
+  const escopo = await validarEscopoDaVersao(admin, orgId, { credential_id: p.credential_id, provider: p.provider }, requestId);
+  if (!escopo.ok) return fail(codigoDoEscopo(escopo), mensagemDoEscopo(escopo), statusDoEscopo(escopo), { requestId });
   const result = await publishFirstVersion(
       admin,
       orgId,

@@ -211,7 +211,12 @@ export async function POST(req: NextRequest): Promise<Response> {
         nextEvalAt,
       });
       if (!resultado.ok) {
-        return { ok: false, code: resultado.code, message: resultado.message };
+        return {
+          ok: false,
+          code: resultado.code,
+          message: resultado.message,
+          temporaria: resultado.temporaria,
+        };
       }
       inscritos += 1;
       const id = resultado.enrollment.id;

@@ -17,6 +17,7 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+import { timingSafeStringEqual } from "@/lib/auth/cron-auth";
 import { parseMetaInboundContact } from "@/lib/channels/meta/contact-card";
 import type { SharedContact } from "@/lib/messaging/contact-card";
 import type { MetaWebhookEnvelope } from "./envelope";
@@ -76,7 +77,7 @@ export function verificationChallenge(
 ): string | null {
   if (params.get("hub.mode") !== "subscribe") return null;
   if (!expectedVerifyToken) return null;
-  if (params.get("hub.verify_token") !== expectedVerifyToken) return null;
+  if (!timingSafeStringEqual(params.get("hub.verify_token") ?? "", expectedVerifyToken)) return null;
   return params.get("hub.challenge");
 }
 

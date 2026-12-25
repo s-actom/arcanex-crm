@@ -73,6 +73,8 @@ interface BulkActionBarProps {
    */
   tagsExistentes: string[];
   onClear: () => void;
+  /** Narrows the selection, so that what a batch left out can be retried. */
+  onSelecionar?: (ids: string[]) => void;
   /** O título do card — o resultado de "levar para outro funil" nomeia quem ficou. */
   tituloDe?: (leadId: string) => string | undefined;
 }
@@ -84,6 +86,7 @@ export function BulkActionBar({
   vocabulary,
   tagsExistentes,
   onClear,
+  onSelecionar,
   tituloDe,
 }: BulkActionBarProps) {
   const [outroFunilOpen, setOutroFunilOpen] = useState(false);
@@ -155,7 +158,8 @@ export function BulkActionBar({
     // resultado — quem foi recusado e por quê — sumiria sem ser lido.
     if (selectedIds.length === 0 || outroFunilOpen) return;
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClear();
+      // An Escape that closed a dialog or a menu is already spent.
+      if (e.key === "Escape" && !e.defaultPrevented) onClear();
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
@@ -341,7 +345,10 @@ export function BulkActionBar({
             {podeAtribuir && (
               <InscreverEmFollowupEmLote
                 selectedIds={selectedIds}
-                onConcluir={onClear}
+                onConcluir={(naoInscritos) => {
+                  if (naoInscritos.length > 0 && onSelecionar) onSelecionar(naoInscritos);
+                  else onClear();
+                }}
                 tituloDe={tituloDe}
               />
             )}

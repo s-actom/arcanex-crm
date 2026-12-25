@@ -208,6 +208,8 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
     let assignedUserId: string | null = null;
     let queued = false;
     let position: number | null = null;
+    /** Set when the conversation was queued because who can take it could not be read. */
+    let notaDaFila: string | null = null;
 
     // A posição é lida com a conversa JÁ na fila. A leitura que não conclui vai
     // ao log, com o `request_id`, e a resposta segue a de fila, com `position: null`.
@@ -218,6 +220,31 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
           return null;
         },
       );
+
+    // Puts an unowned conversation in the queue and asks for distribution. Safe to repeat.
+    const entrarNaFila = async (agora: Date): Promise<void> => {
+      // CAS: não apaga o kind de um dono que venceu entre seleção e claim.
+      const { data: queuedRows, error: kindErr } = await ctx.supabase
+        .from("conversations").update({ assignee_kind: null })
+        .eq("id", input.conversation_id).eq("organization_id", ctx.organizationId)
+        .is("assigned_to_user_id", null).in("status", ["open", "pending", "ai_handling"])
+        .select("id");
+      if (kindErr) throw new Error(falhaInterna(ctx, "crm_request_human_handoff.fila", kindErr, "pt", true));
+      if (!queuedRows?.length) {
+        const { data: current, error } = await ctx.supabase.from("conversations")
+          .select("assigned_to_user_id").eq("id", input.conversation_id)
+          .eq("organization_id", ctx.organizationId).maybeSingle();
+        if (error) throw new Error(falhaInterna(ctx, "crm_request_human_handoff.fila", error, "pt", true));
+        assignedUserId = current?.assigned_to_user_id ?? null;
+      } else {
+        const { error } = await ctx.supabase.rpc("fn_request_channel_routing", {
+          p_org: ctx.organizationId, p_conversation: input.conversation_id,
+        });
+        if (error) throw new Error(falhaInterna(ctx, "crm_request_human_handoff.fila", error, "pt", true));
+      }
+      queued = Boolean(queuedRows?.length);
+      position = queued ? await posicaoNaFila(agora) : null;
+    };
 
     /**
      * #3804, item 3 — o motor já entregou a conversa a quem a configuração da
@@ -249,6 +276,8 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
       // receber agora.
       const eligibles = await elegiveis().catch((error: unknown) => {
         falhaInterna(ctx, "crm_request_human_handoff.elegiveis", error);
+        notaDaFila =
+          `A conversa ficou na fila porque a leitura de quem pode receber falhou (request_id ${ctx.requestId}).`;
         return [];
       });
       const picked =
@@ -260,8 +289,11 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
         // G3-02: reassignment auditado — UPDATE (kind ai→'user') + evento
         // reason='handoff' na MESMA transação (fn_conversation_assign, 0031/0032).
         if (boundary) {
-          await assertServiceBoundarySupabase(ctx.supabase, boundary).catch((error: unknown) => {
-            throw new Error(depoisDaPassagem(falhaInterna(ctx, "crm_request_human_handoff.atendimento", error, "pt", true)));
+          await assertServiceBoundarySupabase(ctx.supabase, boundary).catch(async (error: unknown) => {
+            const texto = depoisDaPassagem(falhaInterna(ctx, "crm_request_human_handoff.atendimento", error, "pt", true));
+            // The AI is already stopped: nobody is picked, but the conversation still gets queued.
+            await entrarNaFila(now);
+            throw new Error(texto);
           });
         }
         const { data: claimed, error: assignErr } = await ctx.supabase.rpc("fn_channel_routing_claim", {
@@ -279,33 +311,24 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
         }
       }
 
-      if (!assignedUserId) {
-        // CAS: não apaga o kind de um dono que venceu entre seleção e claim.
-        const { data: queuedRows, error: kindErr } = await ctx.supabase
-          .from("conversations").update({ assignee_kind: null })
-          .eq("id", input.conversation_id).eq("organization_id", ctx.organizationId)
-          .is("assigned_to_user_id", null).in("status", ["open", "pending", "ai_handling"])
-          .select("id");
-        if (kindErr) throw new Error(falhaInterna(ctx, "crm_request_human_handoff.fila", kindErr, "pt", true));
-        if (!queuedRows?.length) {
-          const { data: current, error } = await ctx.supabase.from("conversations")
-            .select("assigned_to_user_id").eq("id", input.conversation_id)
-            .eq("organization_id", ctx.organizationId).maybeSingle();
-          if (error) throw new Error(falhaInterna(ctx, "crm_request_human_handoff.fila", error, "pt", true));
-          assignedUserId = current?.assigned_to_user_id ?? null;
-        } else {
-          const { error } = await ctx.supabase.rpc("fn_request_channel_routing", {
-            p_org: ctx.organizationId, p_conversation: input.conversation_id,
-          });
-          if (error) throw new Error(falhaInterna(ctx, "crm_request_human_handoff.fila", error, "pt", true));
-        }
-        queued = Boolean(queuedRows?.length);
-        position = queued ? await posicaoNaFila(now) : null;
-      }
+      if (!assignedUserId) await entrarNaFila(now);
+    } else if (result.retomada) {
+      // An earlier call stopped the AI and nobody took the conversation.
+      await entrarNaFila(new Date());
     }
 
+    // What the caller must know when the handoff did not conclude.
+    const falha =
+      naoConcluiu !== null
+        ? `A passagem não concluiu: ${naoConcluiu} Enquanto ela não concluir, não prometa nada ao cliente.`
+        : result.incompleta
+          ? `A IA já está parada nesta conversa${queued ? " e a conversa está na fila" : ""}, mas o aviso à equipe ` +
+            `na Central não foi criado. Repita esta chamada em instantes para o criar; se repetir, informe o ` +
+            `request_id ${ctx.requestId} a quem administra a instalação.`
+          : null;
+
     return {
-      handoff_recorded: result.triggered,
+      handoff_recorded: result.triggered || result.retomada !== undefined,
       conversation_id: input.conversation_id,
       // Retorno estruturado v2: um destes dois lados é populado.
       assigned_to: assignedUserId,
@@ -320,9 +343,16 @@ export const crmRequestHumanHandoff: McpToolDefinition<typeof inputShape> = {
       // resposta declara o desfecho REAL do aviso — e quando ele não saiu, quem
       // precisa saber disso é o time, que já foi alertado, não o agente.
       next_action:
-        naoConcluiu === null
-          ? proximoPasso(result)
-          : `A passagem não concluiu: ${naoConcluiu} Enquanto ela não concluir, não prometa nada ao cliente.`,
+        falha ??
+        (result.retomada?.avisoCriado
+          ? `A passagem já tinha parado a IA nesta conversa, mas faltava o aviso: o aviso à equipe foi criado agora` +
+            `${queued ? " e a conversa está na fila" : ""} (request_id ${ctx.requestId}). ` +
+            "Encerre o turno e não repita a passagem."
+          : proximoPasso(result)),
+      ...(notaDaFila !== null ? { queue_note: notaDaFila } : {}),
+      // Same catalogue shape as any refusal (`recusaDaChamada`): audit, MCP `isError`
+      // and the runtime count it as a failure, and the model still reads the text.
+      ...(falha !== null ? { erro: "passagem_nao_concluida", mensagem: falha } : {}),
     };
   },
 };

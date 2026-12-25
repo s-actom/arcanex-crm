@@ -57,6 +57,8 @@ export type EnrollFollowupErr = {
   code: string;
   message: string;
   status: number;
+  /** Internal failures only: whether repeating the same request may succeed. */
+  temporaria?: boolean;
 };
 export type EnrollFollowupResult = EnrollFollowupOk | EnrollFollowupErr;
 
@@ -88,12 +90,14 @@ function falhaDaInscricao(
     error: (causa?.message ?? "sem detalhe").slice(0, 500),
     ...(causa?.code ? { code: causa.code } : {}),
   });
+  const porRegra = RECUSA_POR_REGRA_DO_BANCO.test(causa?.code ?? "");
   const investigar = `informe o request_id ${input.requestId} a quem administra a instalação (o detalhe fica no log do servidor).`;
   return {
     ok: false,
     code: "internal_error",
     status: 500,
-    message: RECUSA_POR_REGRA_DO_BANCO.test(causa?.code ?? "")
+    temporaria: !porRegra,
+    message: porRegra
       ? "A inscrição foi recusada por uma regra de dados do banco, e repetir o mesmo pedido não muda o resultado. " +
         `Confira se o fluxo e o contato continuam existindo e ativos; se estiver tudo certo, ${investigar}`
       : "Não foi possível concluir a inscrição agora, e o motivo não está no seu pedido. Tente de novo em instantes; " +
@@ -219,6 +223,15 @@ export async function enrollFollowupFlow(
         code: ERRO_SEM_CANAL,
         message: MENSAGEM_SEM_NUMERO_CONECTADO,
         status: 409,
+      };
+    }
+    // Anonymised or merged contact: a refusal of this contact, not of the whole batch.
+    if (mensagemDoErro(erro) === "service_contact_not_found") {
+      return {
+        ok: false,
+        code: "not_found",
+        message: "Contato anonimizado ou unificado com outro: não há quem inscrever.",
+        status: 404,
       };
     }
     if (NOME_DE_RECUSA.test(mensagemDoErro(erro))) throw erro;

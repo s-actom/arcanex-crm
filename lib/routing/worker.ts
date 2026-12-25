@@ -36,6 +36,8 @@ export const ROUTING_WORKER_KEY = "worker.routing.v1";
 export const ROUTING_EVENT_TYPE = "conversation.routing_requested";
 
 const DEFAULT_BATCH_SIZE = 100;
+/** Failed processings of one request before the Central is told (about five minutes). */
+const FAILURES_BEFORE_NOTICE = 5;
 /**
  * Depois disto a rodada não reclama mais pedido novo; o que está em curso
  * termina. Fica abaixo dos 25 s que o agendador espera pela resposta
@@ -244,6 +246,7 @@ export async function runRoutingWorker(opts: RoutingWorkerOptions = {}): Promise
         organization_id: event.organization_id,
         error: detail,
       });
+      await registarFalha(event);
       await requeueEvent(event, now, event.attempts + 1, { error: detail.slice(0, 200) });
     }
   }
@@ -636,6 +639,28 @@ async function processEvent(event: EventRow, now: Date): Promise<RoutingOutcome>
       );
       return "waiting_ia_qualificando";
     }
+  }
+}
+
+/**
+ * Counts the failures of a request in its `metadata` (saved by the requeue that
+ * follows) and, from the fifth on, tells the Central once. The request keeps
+ * retrying: the conversation stays in the queue. Never throws.
+ */
+async function registarFalha(event: EventRow): Promise<void> {
+  const failures = Number(event.metadata?.failures ?? 0) + 1;
+  event.metadata = { ...(event.metadata ?? {}), failures };
+  const conversationId = strOrNull(event.payload.conversation_id);
+  if (failures < FAILURES_BEFORE_NOTICE || event.metadata.failure_notified || !conversationId) return;
+  try {
+    await notice(event.organization_id, conversationId, "routing_failed");
+    event.metadata.failure_notified = true;
+  } catch (error) {
+    logger.warn("[routing-worker] failure notice not written", {
+      organization_id: event.organization_id,
+      conversation_id: conversationId,
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 }
 

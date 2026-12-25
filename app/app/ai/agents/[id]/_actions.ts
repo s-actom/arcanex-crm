@@ -330,7 +330,7 @@ export async function createMcpAgentAction(
   const admin = createAdminClient();
 
   // Antes da primeira escrita: recusado aqui, não sobra agente órfão.
-  const escopo = await validarEscopoDaVersao(admin, activeOrg.orgId, parsed.data.version);
+  const escopo = await validarEscopoDaVersao(admin, activeOrg.orgId, parsed.data.version, requestId);
   if (!escopo.ok) {
     return { ok: false, error: codigoDoEscopo(escopo), message: mensagemDoEscopo(escopo) };
   }

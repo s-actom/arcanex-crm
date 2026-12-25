@@ -576,3 +576,28 @@ describe("enrollFollowupFlow", () => {
     expect(db.chamadas.inserts).toBe(1);
   });
 });
+
+describe("enrollFollowupFlow · one contact's refusal does not stop a batch", () => {
+  const input = { organizationId: ORG, pointerId: POINTER, contactId: CONTACT, actorUserId: null, requestId: "r4" };
+  const active = { id: POINTER, organization_id: ORG, status: "active", active_version_id: VERSION };
+  const withRpcError = (error: { message: string; code?: string }) =>
+    Object.assign(fakeDb(active), { rpc: async () => ({ data: null, error }) });
+
+  it("anonymised or merged contact is refused with a reason instead of throwing", async () => {
+    const result = await enrollFollowupFlow(
+      withRpcError({ message: "service_contact_not_found", code: "P0002" }) as never,
+      input,
+    );
+    expect(result).toMatchObject({ ok: false, code: "not_found", status: 404 });
+    if (!result.ok) expect(result.message).toMatch(/anonimizado|unificado/);
+  });
+
+  it.each([
+    ["57014", true],
+    ["23514", false],
+  ])("internal failure with SQLSTATE %s: temporaria = %s", async (code, temporaria) => {
+    vi.spyOn(logger, "error").mockImplementation(() => undefined as never);
+    const result = await enrollFollowupFlow(withRpcError({ message: "boom in the database", code }) as never, input);
+    expect(result).toMatchObject({ ok: false, code: "internal_error", temporaria });
+  });
+});

@@ -95,6 +95,9 @@ function attachmentFields(env: OutboundEnvelope): Record<string, unknown> {
   }
 }
 
+/** Deadline of one send. A timeout is a transient failure, like any network error. */
+const PRAZO_DO_ENVIO_MS = 30_000;
+
 export const zernioAdapter: ChannelAdapter = {
   provider: "zernio",
 
@@ -228,6 +231,7 @@ export const zernioAdapter: ChannelAdapter = {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(PRAZO_DO_ENVIO_MS),
     });
 
     const json = (await res.json().catch(() => null)) as {
@@ -337,6 +341,8 @@ export const zernioAdapter: ChannelAdapter = {
         Authorization: `Bearer ${creds.apiKey}`,
         "Content-Type": "application/json",
       },
+      // Without it a provider that hangs holds the send until the runtime gives up (minutes).
+      signal: AbortSignal.timeout(PRAZO_DO_ENVIO_MS),
       body: JSON.stringify({
         accountId: creds.accountId,
         participantId: input.to,

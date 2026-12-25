@@ -153,8 +153,10 @@ export async function salvarRascunhoDaVersao(
     skill_names: v.skill_names,
     credential_id: v.credential_id,
     channel_session_id: v.channel_session_id,
-  });
+  }, ator.requestId);
   if (!escopo.ok) {
+    // The cause is already in the log; an internal failure carries no message.
+    if (escopo.campo === "leitura") return { ok: false, error: "internal_error" };
     return { ok: false, error: codigoDoEscopo(escopo), message: mensagemDoEscopo(escopo) };
   }
 
@@ -467,8 +469,9 @@ export async function reverterParaVersao(
     return { ok: false, error: "tool_id_invalid", details: { invalid: invalidas } };
   }
 
-  const escopo = await validarEscopoDaVersao(admin, orgId, { provider: src.provider });
+  const escopo = await validarEscopoDaVersao(admin, orgId, { provider: src.provider }, ator.requestId);
   if (!escopo.ok) {
+    if (escopo.campo === "leitura") return { ok: false, error: "internal_error" };
     return { ok: false, error: codigoDoEscopo(escopo), message: mensagemDoEscopo(escopo) };
   }
 

@@ -279,3 +279,24 @@ describe("inscrição em lote com ritmo por número (#5349)", () => {
     ).toBe(10);
   });
 });
+
+describe("inscreverEmLote · temporary failure and rule refusal", () => {
+  it("keeps the code and says whether repeating may work", async () => {
+    const answers = [true, false];
+    let i = 0;
+    const r = await inscreverEmLote(
+      {
+        db: {
+          numeroDoContato: async () => null,
+          inscreve: async () => ({ ok: false, code: "internal_error", message: "x", temporaria: answers[i++] }),
+        },
+        clock: () => new Date("2026-01-05T12:00:00Z"),
+      },
+      { contactIds: ["a", "b"], ritmo: { por_dia: 20, hora_inicio: 10, hora_fim: 18, fuso: "UTC" } },
+    );
+    expect(r.itens.map((item) => [item.motivo, item.tentar_de_novo])).toEqual([
+      ["internal_error", true],
+      ["internal_error", false],
+    ]);
+  });
+});

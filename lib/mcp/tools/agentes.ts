@@ -251,7 +251,8 @@ export const crmGetAiAgentVersion: McpToolDefinition<typeof getVersionShape> = {
       .eq("organization_id", ctx.organizationId)
       .eq("id", alvo.id)
       .maybeSingle();
-    if (error || !data) return { erro: "versao_nao_encontrada", mensagem: "Version could not be read." };
+    if (error) return { erro: "falha_na_leitura", mensagem: falhaInterna(ctx, "crm_get_ai_agent_version", error, "en") };
+    if (!data) return { erro: "versao_nao_encontrada", mensagem: "Version could not be read." };
     const v = data as unknown as LinhaDaVersao & { version_number: number; status: string; published_at: string | null };
     const nomeDoCanal = v.channel_session_id ? (await canais(ctx, [v.channel_session_id])).get(v.channel_session_id) : null;
     return {

@@ -18,6 +18,7 @@ import { StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
 import type * as Origem from "@/lib/atendimento/origem";
 import { assertServiceBoundarySupabase, beginServiceAtOrigin } from "@/lib/atendimento/origem";
 import { logger } from "@/lib/logger";
+import { recusaDaChamada } from "@/lib/mcp/desfecho-da-chamada";
 import { crmRequestHumanHandoff } from "@/lib/mcp/tools/handoff";
 import type { McpContext } from "@/lib/mcp/types";
 import { getQueuePosition } from "@/lib/routing/queue";
@@ -314,8 +315,8 @@ describe("crm_request_human_handoff · um passo não concluiu depois de a passag
 
     expect(vi.mocked(triggerHandoff)).toHaveBeenCalledTimes(1);
     esperaParteJaGravada(erro, "crm_request_human_handoff.atendimento");
-    // Parou antes de atribuir.
-    expect(state.rpcCalls).toEqual([]);
+    // Nobody was assigned; with the AI already stopped, the conversation is still queued.
+    expect(state.rpcCalls.map((c) => c.fn)).toEqual(["fn_request_channel_routing"]);
   });
 
   /** O passo parou numa recusa com nome: a mensagem traz o nome e o que esta chamada já gravou. */
@@ -345,8 +346,8 @@ describe("crm_request_human_handoff · um passo não concluiu depois de a passag
 
     expect(vi.mocked(triggerHandoff)).toHaveBeenCalledTimes(1);
     esperaNomeComAPassagemRegistrada(erro, "service_boundary_stale", "crm_request_human_handoff.atendimento");
-    // Parou antes de atribuir.
-    expect(state.rpcCalls).toEqual([]);
+    // Nobody was assigned; with the AI already stopped, the conversation is still queued.
+    expect(state.rpcCalls.map((c) => c.fn)).toEqual(["fn_request_channel_routing"]);
   });
 });
 
@@ -778,5 +779,75 @@ describe("getQueuePosition · a leitura da posição", () => {
 
   it.each([1, 4])("CONTROLE: leitura que responde %i devolve esse número", async (posicao) => {
     await expect(ler({ queuePositionCount: posicao })).resolves.toBe(posicao);
+  });
+});
+
+describe("crm_request_human_handoff · outcome as seen by audit, MCP bridge and runtime", () => {
+  it.each(["orchestrator_error", "elegibilidade_indeterminada", "conversation_not_found"])(
+    "%s counts as a failure and keeps the text the model reads",
+    async (reason) => {
+      vi.mocked(triggerHandoff).mockResolvedValueOnce({ triggered: false, reason });
+
+      const r = (await crmRequestHumanHandoff.handler(baseInput, makeCtx(stubState()))) as Record<string, unknown>;
+
+      expect(recusaDaChamada(r)).toMatchObject({ codigo: "passagem_nao_concluida" });
+      expect(r.next_action).toContain("A passagem não concluiu");
+      expect(recusaDaChamada(r)?.mensagem).toBe(r.next_action);
+    },
+  );
+
+  it("notice missing: queued, counts as a failure, says what was done and asks to repeat", async () => {
+    vi.mocked(triggerHandoff).mockResolvedValueOnce({ triggered: true, reason: "requested_human", incompleta: true });
+    const state = stubState({ attendants: [] });
+
+    const r = (await crmRequestHumanHandoff.handler(baseInput, makeCtx(state))) as Record<string, unknown>;
+
+    expect(r).toMatchObject({ handoff_recorded: true, queued: true });
+    expect(recusaDaChamada(r)).not.toBeNull();
+    expect(r.next_action).toContain("A IA já está parada");
+    expect(r.next_action).toContain("request_id req");
+    expect(r.next_action).toContain("Repita");
+  });
+
+  it("repeated call that had to create the notice: queues and says so, with the reference", async () => {
+    vi.mocked(triggerHandoff).mockResolvedValueOnce({
+      triggered: false,
+      reason: "nao_elegivel:conversa_silenciada",
+      retomada: { avisoCriado: true },
+    });
+    const state = stubState();
+
+    const r = (await crmRequestHumanHandoff.handler(baseInput, makeCtx(state))) as Record<string, unknown>;
+
+    expect(r).toMatchObject({ handoff_recorded: true, queued: true, position: 4 });
+    expect(state.rpcCalls.map((c) => c.fn)).toEqual(["fn_request_channel_routing"]);
+    expect(r.next_action).toContain("o aviso à equipe foi criado agora");
+    expect(r.next_action).toContain("request_id req");
+    expect(recusaDaChamada(r)).toBeNull();
+  });
+
+  it("repeated call with the notice already there: asks for the queue again, keeps the usual text", async () => {
+    vi.mocked(triggerHandoff).mockResolvedValueOnce({
+      triggered: false,
+      reason: "idempotent_5s",
+      retomada: { avisoCriado: false },
+    });
+    const state = stubState();
+
+    const r = (await crmRequestHumanHandoff.handler(baseInput, makeCtx(state))) as Record<string, unknown>;
+
+    expect(state.rpcCalls.map((c) => c.fn)).toEqual(["fn_request_channel_routing"]);
+    expect(r.next_action).toContain("já estava fora do atendimento automático");
+  });
+
+  it("eligibility read fails: the answer says it is queued because of that, with the reference", async () => {
+    const state = stubState({ erroDosElegiveis: { message: "boom detail" } });
+
+    const r = (await crmRequestHumanHandoff.handler(baseInput, makeCtx(state))) as Record<string, unknown>;
+
+    expect(r.queued).toBe(true);
+    expect(r.queue_note).toContain("leitura");
+    expect(r.queue_note).toContain("request_id req");
+    expect(JSON.stringify(r)).not.toContain("boom detail");
   });
 });

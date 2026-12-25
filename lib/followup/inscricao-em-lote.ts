@@ -43,7 +43,7 @@ export interface DbDaInscricaoEmLote {
     nextEvalAt: Date,
   ): Promise<
     | { ok: true; enrollment_id: string | null }
-    | { ok: false; code: string; message: string }
+    | { ok: false; code: string; message: string; temporaria?: boolean }
   >;
 }
 
@@ -62,6 +62,8 @@ export interface ItemDoLote {
   next_eval_at?: string;
   /** Motivo da recusa, no mesmo código que a inscrição individual devolve. */
   motivo?: string;
+  /** With `motivo: "internal_error"`: whether repeating may work (`false` = refused by a rule). */
+  tentar_de_novo?: boolean;
 }
 
 export interface PreviaDoNumero {
@@ -175,7 +177,13 @@ export async function inscreverEmLote(
 
     const resultado = await deps.db.inscreve(contactId, vaga.next_eval_at);
     if (!resultado.ok) {
-      itens.push({ ...identificacao, contact_id: contactId, ok: false, motivo: resultado.code });
+      itens.push({
+        ...identificacao,
+        contact_id: contactId,
+        ok: false,
+        motivo: resultado.code,
+        ...(resultado.temporaria === undefined ? {} : { tentar_de_novo: resultado.temporaria }),
+      });
       continue;
     }
     aceitosPorNumero.set(numero, indice + 1);

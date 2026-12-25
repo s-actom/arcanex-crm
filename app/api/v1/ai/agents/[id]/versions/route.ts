@@ -19,9 +19,15 @@ import { type NextRequest } from "next/server";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { registarFalhaDoBanco } from "@/lib/ai/agents/falha-de-leitura";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { avisaRascunhoPorAplicativo } from "@/lib/ai/agents/aviso-de-rascunho-por-aplicativo";
-import { codigoDoEscopo, mensagemDoEscopo, validarEscopoDaVersao } from "@/lib/ai/agents/escopo";
+import {
+  codigoDoEscopo,
+  mensagemDoEscopo,
+  statusDoEscopo,
+  validarEscopoDaVersao,
+} from "@/lib/ai/agents/escopo";
 import { versionCreateSchema } from "@/lib/ai/agents/validation";
 import { escolherVersoesDaTela } from "@/lib/ai/agents/versoes-da-tela";
 import { lerAmbiente } from "@/lib/instalacao/ambiente";
@@ -39,15 +45,19 @@ type Ctx = { params: Promise<{ id: string }> };
 async function assertAgentInOrg(
   agentId: string,
   orgId: string,
-): Promise<{ ok: true; kind: string; publishedVersionId: string | null } | { ok: false }> {
+): Promise<
+  | { ok: true; kind: string; publishedVersionId: string | null }
+  | { ok: false; erro: { message?: string; code?: string } | null }
+> {
   const admin = createAdminClient();
-  const { data } = await admin
+  const { data, error } = await admin
     .from("ai_agents")
     .select("id, kind, archived_at, published_version_id")
     .eq("id", agentId)
     .eq("organization_id", orgId)
     .maybeSingle();
-  if (!data || data.archived_at) return { ok: false };
+  if (error) return { ok: false, erro: error };
+  if (!data || data.archived_at) return { ok: false, erro: null };
   const agent = data as { kind: string; published_version_id?: string | null };
   return { ok: true, kind: agent.kind, publishedVersionId: agent.published_version_id ?? null };
 }
@@ -74,7 +84,10 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
     .eq("agent_id", id)
     .order("version_number", { ascending: false });
 
-  if (error) return fail("internal_error", "Erro ao listar versions.", 500, { requestId });
+  if (error) {
+    registarFalhaDoBanco("versoes.listar", error, { organizationId, requestId });
+    return fail("internal_error", "Erro ao listar versions.", 500, { requestId });
+  }
   return ok(data ?? [], { requestId });
 }
 
@@ -119,7 +132,12 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   const v = parsed.data;
 
   const agentCheck = await assertAgentInOrg(id, organizationId);
+  const naoConcluiu = (onde: string, causa: { message?: string; code?: string } | null) => {
+    registarFalhaDoBanco(onde, causa, { organizationId, requestId });
+    return fail("internal_error", "Erro ao criar version.", 500, { requestId });
+  };
   if (!agentCheck.ok) {
+    if (agentCheck.erro) return naoConcluiu("versoes.ler_agente", agentCheck.erro);
     return fail("not_found", t("Agent não encontrado."), 404, { requestId });
   }
 
@@ -135,7 +153,7 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     .eq("organization_id", organizationId)
     .eq("agent_id", id)
     .order("version_number", { ascending: false });
-  if (erroDasVersoes) return fail("internal_error", "Erro ao criar version.", 500, { requestId });
+  if (erroDasVersoes) return naoConcluiu("versoes.ler_versoes", erroDasVersoes);
   const { published, base } = escolherVersoesDaTela(versoes ?? [], agentCheck.publishedVersionId);
   const origemDaReserva = published ?? base;
   if (origemDaReserva) {
@@ -146,13 +164,13 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
       .eq("organization_id", organizationId)
       .eq("agent_id", id)
       .maybeSingle();
-    if (error || !data) return fail("internal_error", "Erro ao criar version.", 500, { requestId });
+    if (error || !data) return naoConcluiu("versoes.ler_reserva", error);
     reserva = data;
   }
 
   // Ordering: insert with retry on 23505 (race com unique(agent_id,version_number)).
   for (let attempt = 0; attempt < 3; attempt++) {
-    const { data: maxRow } = await admin
+    const { data: maxRow, error: erroDoNumero } = await admin
       .from("ai_agent_versions")
       .select("version_number")
       .eq("agent_id", id)
@@ -160,6 +178,7 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
       .order("version_number", { ascending: false })
       .limit(1)
       .maybeSingle();
+    if (erroDoNumero) return naoConcluiu("versoes.ler_numero", erroDoNumero);
 
     // ⚠️ FALHA FECHADA: `credential_id: null` significa "usa a chave da
     // instalação". Se ela não existir para este provedor, a versão seria
@@ -186,9 +205,9 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
       skill_names: v.skill_names,
       credential_id: v.credential_id,
       channel_session_id: v.channel_session_id,
-    });
+    }, requestId);
     if (!escopo.ok) {
-      return fail(codigoDoEscopo(escopo), mensagemDoEscopo(escopo), 422, { requestId });
+      return fail(codigoDoEscopo(escopo), mensagemDoEscopo(escopo), statusDoEscopo(escopo), { requestId });
     }
 
     const nextNumber = (maxRow?.version_number ?? 0) + 1;
@@ -256,9 +275,7 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
       void avisaRascunhoPorAplicativo(admin, { organizationId, agentId: id, userId: authUserId });
       return ok(data, { status: 201, requestId });
     }
-    if (error?.code !== "23505") {
-      return fail("internal_error", "Erro ao criar version.", 500, { requestId });
-    }
+    if (error?.code !== "23505") return naoConcluiu("versoes.criar", error);
   }
 
   return fail("internal_error", "Conflito de versionamento — tente novamente.", 500, { requestId });

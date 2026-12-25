@@ -88,6 +88,14 @@ export async function publishAgentVersion(
     if (PUBLISH_ERROR_CODES.has(raw)) {
       return { ok: false, code: raw as PublishErrorCode, message: raw };
     }
+    logger.error("[ai_agents/publish] a publicação não concluiu", {
+      organization_id: params.orgId,
+      agent_id: params.agentId,
+      version_id: params.versionId,
+      request_id: params.quemPublicou?.requestId ?? null,
+      error: (raw || "sem detalhe").slice(0, 500),
+      ...(error.code ? { code: error.code } : {}),
+    });
     return { ok: false, code: "internal_error", message: raw || "publish_failed" };
   }
 
@@ -95,6 +103,12 @@ export async function publishAgentVersion(
     ? (data[0] as PublishRow | undefined)
     : (data as PublishRow | null);
   if (!row) {
+    logger.error("[ai_agents/publish] a publicação não devolveu linha", {
+      organization_id: params.orgId,
+      agent_id: params.agentId,
+      version_id: params.versionId,
+      request_id: params.quemPublicou?.requestId ?? null,
+    });
     return { ok: false, code: "internal_error", message: "no_row_returned" };
   }
 

@@ -42,7 +42,12 @@ import {
   NOME_DE_AGENTE_EM_USO,
   ehNomeDeAgenteRepetido,
 } from "@/lib/ai/agents/nome-repetido";
-import { codigoDoEscopo, mensagemDoEscopo, validarEscopoDaVersao } from "@/lib/ai/agents/escopo";
+import {
+  codigoDoEscopo,
+  mensagemDoEscopo,
+  statusDoEscopo,
+  validarEscopoDaVersao,
+} from "@/lib/ai/agents/escopo";
 import { agentCreateSchema, agenteDeVozCreateSchema } from "@/lib/ai/guardrails-schema";
 import { corpoLegadoComoCorpoDeCriacao } from "@/lib/ai/agents/legado-para-versao";
 import { escolherModeloNoCatalogo } from "@/lib/ai/agents/escolher-modelo";
@@ -336,8 +341,8 @@ export async function POST(req: NextRequest): Promise<Response> {
   const input = parsed.data;
 
   // Validate scope before the first write; a rejected form leaves no orphan.
-  const escopo = await validarEscopoDaVersao(admin, organizationId, input.version);
-  if (!escopo.ok) return fail(codigoDoEscopo(escopo), mensagemDoEscopo(escopo), 422, { requestId });
+  const escopo = await validarEscopoDaVersao(admin, organizationId, input.version, requestId);
+  if (!escopo.ok) return fail(codigoDoEscopo(escopo), mensagemDoEscopo(escopo), statusDoEscopo(escopo), { requestId });
   const records = mcpAgentDraftRecords({ orgId: organizationId, userId: authUserId ?? "" }, input);
   const { data: agentRow, error: agentError } = await admin
     .from("ai_agents")

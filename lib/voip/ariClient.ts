@@ -26,6 +26,9 @@ const ARI_USERNAME = process.env.ARI_USERNAME!;
 const ARI_PASSWORD = process.env.ARI_PASSWORD!;
 const ARI_APP = process.env.ARI_APP ?? "voice-agent";
 
+/** Deadline of one REST call: a hung PBX must not hold the call being handled. */
+const PRAZO_REST_MS = 10_000;
+
 function authHeader() {
   const token = Buffer.from(`${ARI_USERNAME}:${ARI_PASSWORD}`).toString("base64");
   return { Authorization: `Basic ${token}` };
@@ -33,6 +36,7 @@ function authHeader() {
 
 async function ariFetch(path: string, init: RequestInit = {}) {
   const res = await fetch(`${ARI_URL}${path}`, {
+    signal: AbortSignal.timeout(PRAZO_REST_MS),
     ...init,
     headers: { ...authHeader(), "Content-Type": "application/json", ...(init.headers ?? {}) },
   });
@@ -189,35 +193,78 @@ export type AriEventHandler = (event: AriEvent) => void | Promise<void>;
 /** Reconnect the event subscription without restarting the AudioSocket server. */
 export function connectAriEvents(
   onEvent: AriEventHandler,
-  retryTiming = { initialDelayMs: 1_000, maxDelayMs: 30_000 },
+  retryTiming: { initialDelayMs: number; maxDelayMs: number; heartbeatMs?: number } = {
+    initialDelayMs: 1_000,
+    maxDelayMs: 30_000,
+  },
 ): { close(): void } {
   const wsUrl = `${process.env.ARI_WS_URL}?app=${ARI_APP}&api_key=${ARI_USERNAME}:${ARI_PASSWORD}&subscribeAll=true`;
   let socket: WebSocket | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let nextDelayMs = retryTiming.initialDelayMs;
   let stopped = false;
+  let connectedBefore = false;
+  /** Channels already handed to the handler, so a recovery does not hand them over twice. */
+  const announced = new Set<string>();
+  const heartbeatMs = retryTiming.heartbeatMs ?? 30_000;
+
+  function deliver(event: AriEvent) {
+    if (event.type === "StasisStart" && event.channel) announced.add(event.channel.id);
+    if (event.type === "ChannelDestroyed" && event.channel) announced.delete(event.channel.id);
+    void onEvent(event);
+  }
+
+  // Calls that entered this Stasis app while the events were not arriving are still
+  // waiting there: only incoming calls sit in it, and handling one moves it out.
+  async function recoverWaitingCalls() {
+    try {
+      const channels = (await ariFetch("/ari/channels")) as Array<
+        AriChannel & { dialplan?: { app_name?: string; app_data?: string } }
+      >;
+      for (const channel of channels) {
+        const waiting =
+          channel.dialplan?.app_name === "Stasis" && channel.dialplan.app_data?.split(",")[0] === ARI_APP;
+        if (waiting && !stopped && !announced.has(channel.id)) deliver({ type: "StasisStart", channel });
+      }
+    } catch (err) {
+      console.error(`[ari] chamadas em espera não recuperadas: ${errorSummary(err)}`);
+    }
+  }
 
   function connect() {
     if (stopped) return;
     retryTimer = undefined;
     let ws: WebSocket;
     try {
-      ws = new WebSocket(wsUrl);
+      ws = new WebSocket(wsUrl, { handshakeTimeout: PRAZO_REST_MS });
     } catch (err) {
       // The original quotes the whole address, password included, and nobody catches this one: it is printed.
       throw new Error(`ARI_WS_URL does not open: ${errorSummary(err)}`);
     }
     socket = ws;
+    // An open socket that stopped answering emits nothing: ping it, and drop it
+    // when the previous ping got no answer, so that `close` reconnects.
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    let answered = true;
 
     ws.on("open", () => {
       nextDelayMs = retryTiming.initialDelayMs;
       console.info("[ari] websocket conectado");
+      heartbeat = setInterval(() => {
+        if (!answered) return ws.terminate();
+        answered = false;
+        ws.ping();
+      }, heartbeatMs);
+      if (connectedBefore) void recoverWaitingCalls();
+      connectedBefore = true;
+    });
+    ws.on("pong", () => {
+      answered = true;
     });
 
     ws.on("message", (raw) => {
       try {
-        const event = JSON.parse(raw.toString());
-        void onEvent(event);
+        deliver(JSON.parse(raw.toString()));
       } catch (err) {
         console.error(`[ari] evento inválido: ${errorSummary(err)}`);
       }
@@ -227,6 +274,7 @@ export function connectAriEvents(
     // ws emits close after a connection error too. Scheduling only on close
     // prevents a failed attempt from starting two parallel subscriptions.
     ws.on("close", () => {
+      clearInterval(heartbeat);
       socket = undefined;
       if (stopped) return;
       console.warn("[ari] websocket fechado — nova tentativa em ms:", nextDelayMs);

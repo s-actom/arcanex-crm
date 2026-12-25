@@ -161,6 +161,10 @@ describe("InscreverEmFollowupEmLote (#5411)", () => {
     const recusas = screen.getByTestId("followup-lote-recusas");
     expect(recusas).toHaveTextContent("Cliente sem ficha: Negócio sem contato vinculado.");
     expect(recusas).toHaveTextContent("lead-repetido: Contato já está em um follow-up ativo.");
+
+    // Closing hands back only the deals that stayed out, so they can be retried.
+    await user.click(screen.getByTestId("followup-fechar"));
+    expect(onConcluir).toHaveBeenCalledWith(["lead-sem-contato", "lead-repetido"]);
   });
 
   it("não deixa confirmar antes de ver a prévia", async () => {
@@ -185,5 +189,55 @@ describe("InscreverEmFollowupEmLote (#5411)", () => {
       expect(screen.getByTestId("followup-lote-erro")).toHaveTextContent("Fuso horário inexistente."),
     );
     expect(screen.getByTestId("followup-confirmar")).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Fuso horário inexistente.");
+  });
+
+  it("explains an internal refusal in words, not with its code", async () => {
+    post.mockImplementation(async (_url: string, corpo: { simular: boolean }) =>
+      corpo.simular
+        ? previaFalsa()
+        : {
+            data: {
+              aceitos: 0,
+              recusados: 1,
+              previa: [],
+              itens: [{ lead_id: "lead-a", contact_id: "contato-a", ok: false, motivo: "internal_error" }],
+            },
+          },
+    );
+    const user = userEvent.setup();
+    render(<InscreverEmFollowupEmLote selectedIds={["lead-a"]} />);
+    await user.click(screen.getByTestId("lote-inscrever-followup"));
+    await waitFor(() => expect(screen.getByTestId("followup-fluxo")).toHaveValue("fluxo-1"));
+    await user.click(screen.getByTestId("followup-previa-botao"));
+    await waitFor(() => expect(screen.getByTestId("followup-confirmar")).toBeEnabled());
+    await user.click(screen.getByTestId("followup-confirmar"));
+    expect(await screen.findByTestId("followup-lote-recusas")).toHaveTextContent(
+      "lead-a: Erro interno. Tente de novo em instantes.",
+    );
+  });
+  it("a rule refusal does not tell the operator to try again", async () => {
+    post.mockImplementation(async (_url: string, corpo: { simular: boolean }) =>
+      corpo.simular
+        ? previaFalsa()
+        : {
+            data: {
+              aceitos: 0,
+              recusados: 1,
+              previa: [],
+              itens: [{ lead_id: "lead-a", contact_id: "contato-a", ok: false, motivo: "internal_error", tentar_de_novo: false }],
+            },
+          },
+    );
+    const user = userEvent.setup();
+    render(<InscreverEmFollowupEmLote selectedIds={["lead-a"]} />);
+    await user.click(screen.getByTestId("lote-inscrever-followup"));
+    await waitFor(() => expect(screen.getByTestId("followup-fluxo")).toHaveValue("fluxo-1"));
+    await user.click(screen.getByTestId("followup-previa-botao"));
+    await waitFor(() => expect(screen.getByTestId("followup-confirmar")).toBeEnabled());
+    await user.click(screen.getByTestId("followup-confirmar"));
+    expect(await screen.findByTestId("followup-lote-recusas")).toHaveTextContent(
+      "lead-a: Recusado por uma regra de dados. Repetir não muda o resultado.",
+    );
   });
 });
