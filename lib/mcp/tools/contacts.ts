@@ -286,6 +286,7 @@ export const crmProposeContactField: McpToolDefinition<typeof propostaShape> = {
     "anonimizado pode impedir o registro.",
   inputSchema: propostaShape,
   category: "write",
+  alcancaPessoal: true,
   requiresRole: "agent",
   requiresScope: "mcp:write",
   handler: async (input, ctx) => {

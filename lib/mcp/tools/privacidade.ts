@@ -37,6 +37,7 @@ export const crmListPrivacyRequests: McpToolDefinition<typeof inputShape> = {
     " Em conversa de atendimento, devolve apenas os pedidos do contato desta conversa.",
   inputSchema: inputShape,
   category: "read",
+  alcancaPessoal: true,
   requiresRole: "agent",
   requiresScope: "mcp:read",
   camposDeFiltro: ["contact_id"],

@@ -72,6 +72,11 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({ from: (tabela: string) => cadeia(tabela), rpc: (nome: string) => cadeia(nome) }),
 }));
 
+// Whose contact it is has its own test (mcp-contato-pessoal.test.ts): here nobody's is personal.
+vi.mock("@/lib/inbox/contato-e-pessoal", async (original) => ({
+  ...(await original<object>()),
+  alvosPelaMarca: async () => new Set(),
+}));
 vi.mock("@/lib/mcp/tools", async () => {
   const { crmGetQueueStatus } = await vi.importActual<typeof Governanca>("@/lib/mcp/tools/governance");
   const { crmListConversations, crmGetConversation } =

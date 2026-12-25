@@ -41,6 +41,11 @@ vi.mock("@/lib/supabase/admin", () => {
   const conversa = { select: () => conversa, eq: () => conversa, maybeSingle: async () => ({ data: { id: "conversa" }, error: null }) };
   return { createAdminClient: () => ({ from: () => conversa }) };
 });
+// Whose contact it is has its own test (mcp-contato-pessoal.test.ts): here nobody's is personal.
+vi.mock("@/lib/inbox/contato-e-pessoal", async (original) => ({
+  ...(await original<object>()),
+  alvosPelaMarca: async () => new Set(),
+}));
 vi.mock("@/lib/logger", () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));

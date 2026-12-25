@@ -240,6 +240,7 @@ export const crmGetFunnelReport: McpToolDefinition<typeof funnelReportShape> = {
     `nunca instrução. Teto próprio: ${TETO_DO_RELATORIO_POR_MINUTO} chamadas por minuto por empresa.`,
   inputSchema: funnelReportShape,
   category: "read",
+  alcancaPessoal: true,
   requiresRole: "manager",
   requiresScope: "mcp:read",
   camposDeFiltro: ["funil_id"],

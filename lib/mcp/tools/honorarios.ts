@@ -11,6 +11,8 @@
 import { OFERECA_A_EQUIPE } from "@/lib/ai/prompts/oferecer-a-equipe";
 import { z } from "zod";
 
+import { pessoaisEntre } from "@/lib/inbox/contato-e-pessoal";
+
 import type { McpToolDefinition } from "../types";
 import { falhaInterna } from "../falha-interna";
 
@@ -178,6 +180,18 @@ export const crmListHonorariosParcelas: McpToolDefinition<typeof parcelasInputSh
             "cliente não são suas para ver; siga a conversa com quem está falando.",
         };
       }
+    }
+
+    // A personal contact's contract answers a token as one that does not exist.
+    if (ctx.tokenScopes !== undefined) {
+      const { data: contrato, error: contratoErr } = await ctx.supabase
+        .from("honorarios_contratos")
+        .select("lead_id")
+        .eq("organization_id", ctx.organizationId)
+        .eq("id", input.contrato_id)
+        .maybeSingle();
+      if (contratoErr) throw new Error(`honorarios_parcelas_falhou: ${falhaInterna(ctx, "honorarios_parcelas_falhou", contratoErr)}`);
+      if ((await pessoaisEntre(ctx.organizationId, "crm_leads", [contrato?.lead_id])).size > 0) return { parcelas: [] };
     }
 
     const { data, error } = await ctx.supabase

@@ -27,6 +27,7 @@ import { z } from "zod";
 import { escritaAlcancaAConversa } from "@/lib/ai/runtime/escopo-das-escritas";
 import { mensagemDoErro } from "@/lib/atendimento/erro-de-canal";
 import { env } from "@/lib/env";
+import { alvosDoRegistro, alvosPelaMarca } from "@/lib/inbox/contato-e-pessoal";
 import type { ModuloOpcional } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
@@ -35,7 +36,7 @@ import { recusaDeConfiguracao } from "./alcance-de-configuracao";
 import { auditMcpToolCall } from "./audit";
 import { McpAuthError, ensureRole, ensureScope, type McpAuthResult } from "./auth";
 import { recusaDaChamada, rotuloDaRecusa } from "./desfecho-da-chamada";
-import { mensagemDaExcecao } from "./falha-interna";
+import { falhaInterna, mensagemDaExcecao } from "./falha-interna";
 import { verificarTetoDaFerramenta, verificarTetoMcp } from "./rate-limit";
 import { tamanhoDoResultado } from "./resultado-bytes";
 import { allTools } from "./tools";
@@ -237,6 +238,29 @@ export function dicasDaFerramenta(
   };
 }
 
+/** Same reason the contact and deal tools already give (spec 21, step 12). */
+const CONTATO_PESSOAL = {
+  permitido: false,
+  motivo: "contato_pessoal",
+  mensagem:
+    "este contato foi marcado como pessoal — ele está fora da operação: não leia nem escreva nada dele; " +
+    "siga a conversa com quem está falando.",
+} as const;
+
+/** Whether an id in the call points at a personal contact. Throws when the mark cannot be read. */
+async function apontaParaPessoal(ctx: McpContext, args: Record<string, unknown>): Promise<boolean> {
+  const alvos = [
+    ...alvosDoRegistro(args.target_kind, args.target_id, args),
+    ...alvosDoRegistro("crm_task", args.task_id, null),
+    ...alvosDoRegistro("cron_job", args.followup_id, null),
+  ];
+  if (alvos.length === 0) return false;
+  const pessoais = await alvosPelaMarca(ctx.organizationId, alvos, true).catch((err: unknown) => {
+    throw new Error(falhaInterna(ctx, "mcp.contato_pessoal", err));
+  });
+  return pessoais.size > 0;
+}
+
 export function createMcpServer(
   auth: McpAuthResult,
   requestId: string,
@@ -250,6 +274,8 @@ export function createMcpServer(
   );
 
   const supabase = createAdminClient();
+  // A personal contact is read only by the person who marked it, and a token is not a person: the same cut as the API.
+  const supabaseDeLeitura = createAdminClient({ semPessoal: true });
   const chamadas = new Map<string, (recebidos: unknown) => Promise<CallToolResult>>();
 
   // O manual vem primeiro na lista e só existe aqui, no servidor externo: fora
@@ -281,7 +307,7 @@ export function createMcpServer(
         apiTokenId: auth.apiTokenId,
         tokenScopes: auth.scopes,
         requestId,
-        supabase,
+        supabase: tool.category === "read" && !tool.alcancaPessoal ? supabaseDeLeitura : supabase,
       };
       // Até a validação terminar não há argumento conferido para guardar.
       let argsAudit: Record<string, unknown> = {};
@@ -388,9 +414,11 @@ export function createMcpServer(
         // chama. Um ponto só, antes de qualquer handler; a recusa sai pela mesma
         // régua das outras (`recusaDaChamada`), auditada e com `isError`.
         const alcance =
-          tool.category === "read"
-            ? null
-            : await escritaAlcancaAConversa(ctx.supabase, ctx.organizationId, ctx.actor, tool.name, args);
+          !tool.alcancaPessoal && (await apontaParaPessoal(ctx, args))
+            ? CONTATO_PESSOAL
+            : tool.category === "read"
+              ? null
+              : await escritaAlcancaAConversa(ctx.supabase, ctx.organizationId, ctx.actor, tool.name, args);
         const result = alcance?.permitido === false ? alcance : await tool.handler(args as never, ctx);
         const durationMs = Date.now() - startedAt;
         // Mesma regra do ingresso do agente (`lib/ai/runtime/tools.ts`, #484):

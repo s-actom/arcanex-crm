@@ -45,6 +45,7 @@ import {
 } from "@/lib/agenda/comparecimento";
 import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { SITUACOES_DO_AGENDAMENTO } from "@/lib/agenda/tipos";
+import { semLinhasPessoais } from "@/lib/inbox/contato-e-pessoal";
 import { contatoDoNegocio } from "@/lib/operacao/modelos-de-mensagem";
 import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
 import { OFERECA_A_EQUIPE } from "@/lib/ai/prompts/oferecer-a-equipe";
@@ -700,6 +701,12 @@ export const crmListAppointments: McpToolDefinition<typeof listarShape> = {
       return { compromissos: [], motivo: r.codigo, mensagem: r.motivoParaCliente };
     }
 
+    // Appointments stay out of the personal cut of the client (the free slots need every one): a token drops them here.
+    const agendamentos =
+      ctx.tokenScopes === undefined
+        ? r.agendamentos
+        : await semLinhasPessoais(ctx.organizationId, r.agendamentos, { contatoId: "contacts" });
+
     // O NOME DO RESPONSÁVEL segue a mesma regra de exposição de #1528: sai pelo
     // helper (`lib/users/nome-do-atendente.ts`), que devolve SÓ o `full_name` — nunca
     // e-mail, telefone ou o `user_metadata` inteiro — e é não-crítico: falha de
@@ -708,11 +715,11 @@ export const crmListAppointments: McpToolDefinition<typeof listarShape> = {
     const nomes = await nomesDosAtendentesCom(
       ctx.supabase,
       ctx.organizationId,
-      r.agendamentos.map((a) => a.donoId),
+      agendamentos.map((a) => a.donoId),
     );
 
     return {
-      compromissos: r.agendamentos.map((a) => ({
+      compromissos: agendamentos.map((a) => ({
         id: a.id,
         titulo: a.titulo,
         inicio: a.iniciaEm,

@@ -110,6 +110,11 @@ export interface McpToolDefinition<TInput extends z.ZodRawShape = z.ZodRawShape>
    */
   permiteOrgSuspensa?: true;
   /**
+   * Reaches a personal contact through the MCP server, which otherwise hides it on reading and refuses it on
+   * writing: privacy requests, the suggestion a person reviews (spec 21, D9) and the company totals.
+   */
+  alcancaPessoal?: true;
+  /**
    * Limpa os args ANTES da auditoria (os dois ingressos: runtime e `/api/mcp`).
    *
    * Existe porque `auditMcpToolCall` grava os args em `api_audit_log.metadata` e

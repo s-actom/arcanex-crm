@@ -60,6 +60,11 @@ vi.mock("@/lib/agenda/consulta", async (original) => ({
   idDoTipoPorSlug: async () => "tipo-1",
 }));
 
+// Whose contact it is has its own test (mcp-contato-pessoal.test.ts): here nobody's is personal.
+vi.mock("@/lib/inbox/contato-e-pessoal", async (original) => ({
+  ...(await original<object>()),
+  alvosPelaMarca: async () => new Set(),
+}));
 vi.mock("@/lib/mcp/tools", async () => {
   const { crmListContactOrders } = await vi.importActual<typeof Comercio>("@/lib/mcp/tools/comercio");
   const { crmGetAiAgentTurn } = await vi.importActual<typeof Agentes>("@/lib/mcp/tools/agentes");

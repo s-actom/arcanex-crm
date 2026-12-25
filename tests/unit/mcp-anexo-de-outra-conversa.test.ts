@@ -19,6 +19,11 @@ vi.mock("@/lib/supabase/admin", () => {
   const consulta = { select: () => consulta, eq: () => consulta, maybeSingle: async () => ({ data: conversa.linha, error: null }) };
   return { createAdminClient: () => ({ from: () => consulta }) };
 });
+// Whose contact it is has its own test (mcp-contato-pessoal.test.ts): here nobody's is personal.
+vi.mock("@/lib/inbox/contato-e-pessoal", async (original) => ({
+  ...(await original<object>()),
+  alvosPelaMarca: async () => new Set(),
+}));
 vi.mock("@/lib/mcp/rate-limit", () => ({ verificarTetoMcp: async () => {} }));
 vi.mock("@/lib/messaging/ritmo-do-envio-por-token", () => ({
   devolverEnvioPorToken: vi.fn(async () => {}),
