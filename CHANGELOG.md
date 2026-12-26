@@ -15,6 +15,36 @@ The public release line starts at `1.0.0`.
 - International onboarding for currency, locale, time zone, phone country and tax identifiers.
 - Signed/pinned distribution and encrypted backup option.
 
+## [1.3.0] — 2026-12-26
+
+### ⚠️ Requer atenção
+
+- **Tokens de API seguem o acesso de quem os criou, e configurar a IA pede permissão própria** Só precisa agir quem tem uma integração ou um aplicativo ligado ao CRM por token. Quem usa o CRM só pelas telas não precisa fazer nada.
+
+  1. Se a integração responder 401 depois de atualizar, quem criou o token já não faz parte da empresa. Crie outro com uma pessoa ativa e troque-o na integração.
+  2. Se ela responder `Token missing required scope` ao configurar o agente de IA, crie um token com `mcp:read`, `mcp:write`, `role:admin`, `config:read` e `config:write`, e revogue o antigo.
+  3. Um módulo conectado com a área de agentes deixa de listar as versões de um assistente pela API. Não há token que mude isso.
+
+### Adicionado
+
+- **Chat do site com cor de fundo e CSS, e menu de atendimento que volta** A janela do chat do site aceita cor de fundo e CSS próprio. O menu de atendimento sem IA pode voltar depois do atendimento fechado e levar o cliente à fila de um setor.
+
+- **Desempenho em modo TV, e a conversão do funil inteiro para a IA** O Desempenho abre em tela cheia para uma TV (`/app/metrics?modo=tv`), com a meta do mês por loja, o ranking e o dia de hoje. O relatório do funil que a IA lê passa a dar a taxa de conversão do funil inteiro.
+
+### Alterado
+
+- **Publicar um agente mostra o que muda, e a memória espera aprovação** A caixa de publicar mostra as diferenças para a versão no ar e avisa quando um aplicativo deixou um rascunho. Uma regra que o agente anota na memória da empresa só vale depois de aprovada. A prévia de uma campanha avisa quando a etiqueta não existe.
+
+- **Tokens de API seguem o acesso de quem os criou, e configurar a IA pede permissão própria** O token de API vale enquanto a pessoa que o criou fizer parte da empresa, e com o papel que ela tem. Ler ou alterar a configuração do agente de IA por token pede papel de administrador e as permissões de configuração. Um token não lê nem altera contato marcado como pessoal.
+
+### Corrigido
+
+- **Cópia de segurança e restauração conferem mais** A cópia confere o arquivo compactado inteiro antes de o guardar. A restauração confere se as chaves que protegem os segredos voltaram, e ignora as tabelas próprias do Supabase que o destino não aceita, dizendo quais. As fontes de dados externas ficam visíveis para a IA em qualquer instalação.
+
+- **Passagem para humano que falha a meio avisa a equipe, e contato escondido continua escondido** Se um passo da passagem para humano falhar, a conversa entra na fila, a IA para de responder e a equipe é avisada. Quem não vê um contato deixa de conseguir ligar dados novos a ele. Um colega convidado para uma conversa a lê e responde sem ver a ficha do contato.
+
+- **Vendas transferidas e avisos de loja contam uma vez só** Um negócio levado para outro funil deixa de contar duas vezes nos relatórios e nas conversões. Um aviso repetido da Loja Integrada é guardado uma vez, e um aviso antigo não substitui dados mais novos. Uma linha de importação que falha a meio mantém ligação ao que já criou, para que desfazer o lote o encontre.
+
 ## [1.2.0] — 2026-12-24
 
 ### ⚠️ Requer atenção

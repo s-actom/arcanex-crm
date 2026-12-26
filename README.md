@@ -167,8 +167,9 @@ name, conversation, customer or version of your system.
 
 ## Status and limits
 
-[v1.0.2](https://github.com/s-actom/arcanex-crm/releases/tag/v1.0.2) defaults to
-English. Portuguese and Spanish are also available. The project keeps release
+[v1.3.0](https://github.com/s-actom/arcanex-crm/releases/tag/v1.3.0) defaults to
+English. Brazilian and European Portuguese and Spanish are also available, and
+French covers the main screens. The project keeps release
 validation and known limits in its [release report](docs/reports/2026-12-07-final-completion.md).
 
 The agent runtime uses prompts, retrieval and tools. Model training and live

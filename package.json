@@ -1,6 +1,6 @@
 {
   "name": "arcanex-crm",
-  "version": "1.0.2",
+  "version": "1.3.0",
   "private": true,
   "description": "ARCANEX CRM is an open-source, self-hosted sales operating system with native AI agents and WhatsApp.",
   "license": "MIT",
