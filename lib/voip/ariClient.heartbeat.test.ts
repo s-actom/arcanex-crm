@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { WebSocketServer } from "ws";
+import { type WebSocket, WebSocketServer } from "ws";
 
 const timing = { initialDelayMs: 20, maxDelayMs: 20, heartbeatMs: 40 };
 const wait = { interval: 20, timeout: 3_000 };
