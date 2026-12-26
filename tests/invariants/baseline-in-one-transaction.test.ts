@@ -244,7 +244,7 @@ describe("an optional module that fails", () => {
     expect(r.code).toBe(0);
     expect(r.err).toContain("modulo suspenso na atualizacao: ouvidoria");
     expect(run(state)).toBe('suspenso|P0001: relation "x" already exists');
-  });
+  }, 120_000); // applies every optional module: 11 to 27 s on a usual runner, 43 s on a busy one
 
   it("is not suspended when the server ran out of memory or disk", () => {
     run(`update public.modulos_instalados set estado = 'ativo', motivo_suspensao = null where modulo = 'ouvidoria';`);

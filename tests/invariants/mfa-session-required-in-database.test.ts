@@ -248,7 +248,7 @@ describe("9801 — the rest of the contract", () => {
     `);
     expect(out).toContain("modules:true");
     expect(out).toMatch(/^unlocked:$/m);
-  });
+  }, 120_000); // installs every optional module: 11 to 27 s on a usual runner, 41 s on a busy one
 
   it("an unproven session belongs to no organization", () => {
     expect(as(PASSWORD_ONLY, "select count(*) from public.fn_user_org_ids();")).toBe("0");

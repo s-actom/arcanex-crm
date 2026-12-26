@@ -89,7 +89,7 @@ describe("Amigo optional SQL and tenant boundaries", () => {
     const ops = `insert into public.amigo_operations(organization_id,connection_id,key,request_hash,operation,target_id) values ('${a}','${ca}','ka','h','places','t-a'),('${b}','${cb}','kb','h','places','t-b');`;
     expect(sql(`${ops} ${asUser(manager, "select count(*) from public.amigo_operations;")}`)).toBe("1");
     expect(sql(`${ops} ${asUser(manager, `select count(*) from public.amigo_operations where organization_id='${b}';`)}`)).toBe("0");
-  });
+  }, 120_000); // installs the module seven times: 11 to 18 s on a usual runner, 27 s on a busy one
   it("authenticated admin cannot write through PostgREST tables or privileged RPC", () => {
     expect(sql(asUser(admin, denied(`update public.amigo_connections set active=false where organization_id='${a}'`)))).toBe("ok");
     expect(sql(asUser(admin, denied(`perform public.fn_amigo_disconnect('${a}')`)))).toBe("ok");
