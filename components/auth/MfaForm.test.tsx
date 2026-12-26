@@ -105,4 +105,21 @@ describe("a guarda do redirecionamento do servidor", () => {
     // `digest` que não é string não pode passar por acidente.
     expect(ehRedirecionamentoDoServidor({ digest: 123 })).toBe(false);
   });
+
+  // The daily lock outlasts the countdown, which only frees the fields.
+  it("a lock promises no deadline, and the countdown only frees the fields", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.mocked(verifyMfa).mockResolvedValue({ ok: false, error: "mfa_locked", retry_in_seconds: 60 });
+    render(<MfaForm />);
+    digitarCodigo();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("o bloqueio pode durar até a meia-noite (UTC)");
+    expect(alert.textContent).not.toMatch(/\d/);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(61_000);
+    });
+    expect(screen.getByLabelText("Dígito 1")).toBeEnabled();
+    vi.useRealTimers();
+  });
 });

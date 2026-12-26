@@ -32,16 +32,18 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { buscaEmLotes, IDS_POR_LOTE } from "@/lib/supabase/em-lotes";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 import { recursoOcioso } from "@/lib/cron/piso-ocioso";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { fecharEnvioDaProposta, type PropostaParaFechar } from "@/lib/propostas/fecho-do-envio";
-import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 
 export const dynamic = "force-dynamic";
 
 export const STUCK_AFTER_MS = 5 * 60 * 1000;
-const SCAN_LIMIT = 500;
+const RECOVERY_LIMIT = 500;
+/** Companies read side by side in one page. */
+const ORGS_AO_MESMO_TEMPO = 5;
 
 interface PropostaTravada extends PropostaParaFechar {
   organization_id: string;
@@ -57,13 +59,14 @@ interface MensagemDaProposta {
   sent_by_user_id?: string | null;
   sent_via?: string | null;
   updated_at?: string | null;
+  error_code?: string | null;
   metadata?: { proposal_id?: string; queued_reason?: string; media_filename?: string } | null;
   conversation_id?: string;
   type?: string | null;
   body?: string | null;
 }
 
-const CAMPOS_DA_MENSAGEM = "id, organization_id, conversation_id, type, body, status, external_id, created_at, sent_by_user_id, sent_via, updated_at, metadata";
+const CAMPOS_DA_MENSAGEM = "id, organization_id, conversation_id, type, body, status, external_id, created_at, sent_by_user_id, sent_via, updated_at, metadata, error_code";
 const MAY_HAVE_GONE_OUT = "O envio pode ter saído: confira a conversa com o cliente antes de reenviar.";
 
 export interface RecuperarResult {
@@ -86,38 +89,13 @@ export async function recuperarPropostasTravadas(
 ): Promise<RecuperarResult> {
   const cutoff = new Date(now.getTime() - STUCK_AFTER_MS).toISOString();
 
-  const { data, error } = await admin
-    .from("crm_proposals")
-    .select("id, organization_id, message_id, substitui_id, lead_id, contact_id, numero, ano, total_cents, moeda, valid_until")
-    .eq("status", "enviando")
-    .lt("updated_at", cutoff)
-    .limit(SCAN_LIMIT);
-  if (error) throw new Error(`query_failed: ${error.message}`);
-
-  const travadas = (data ?? []) as PropostaTravada[];
-  if (travadas.length === 0) return { scanned: 0, revertidas: 0, organizations: 0 };
-
-  // The message of each proposal: the recorded `message_id`, or, when the process died
-  // before recording it, the one that carries the proposal id. Ids go in chunks: 500 of
-  // them do not fit in a URL.
-  const porId = await buscaEmLotes<MensagemDaProposta>(
-    travadas.map((p) => p.message_id).filter((id): id is string => Boolean(id)),
-    (lote) => admin.from("messages").select(CAMPOS_DA_MENSAGEM).in("id", lote),
-  );
-  if (porId.error) throw new Error(`query_messages_failed: ${porId.error.message}`);
-  const porProposta = await buscaEmLotes<MensagemDaProposta>(
-    travadas.filter((p) => !p.message_id).map((p) => p.id),
-    (lote) => admin.from("messages").select(CAMPOS_DA_MENSAGEM).in("metadata->>proposal_id", lote),
-  );
-  if (porProposta.error) throw new Error(`query_messages_failed: ${porProposta.error.message}`);
-
-  const mensagemDe = (p: PropostaTravada): MensagemDaProposta | undefined =>
-    p.message_id
-      ? porId.data.find((m) => m.id === p.message_id)
-      : // An earlier attempt that failed does not count.
-        porProposta.data.find(
-          (m) => m.metadata?.proposal_id === p.id && m.organization_id === p.organization_id && m.status !== "failed",
-        );
+  const porOrg = new Map<string, PropostaTravada[]>();
+  const permissaoPorOrg = new Map<string, boolean>();
+  const emDuvida = new Set<string>();
+  const porqueDe = new Map<string, string>();
+  let cursor: string | null = null;
+  let scanned = 0;
+  let selecionadas = 0;
 
   /** The channel's own copy of this message, ingested as a send of ours; `null` = unreadable. */
   async function saiuNaConversa(orgId: string, m: MensagemDaProposta): Promise<boolean | null> {
@@ -146,16 +124,23 @@ export async function recuperarPropostasTravadas(
     );
   }
 
-  const elegiveis: PropostaTravada[] = [];
-  const emDuvida = new Set<string>();
-  const porqueDe = new Map<string, string>();
-  for (const p of travadas) {
-    const mensagem = mensagemDe(p);
-    if (!mensagem || mensagem.status === "failed") {
-      elegiveis.push(p);
-      continue;
+  /**
+   * What to do with one stuck proposal: return it to draft, leave it waiting, or (already done
+   * here) close it as sent.
+   */
+  async function decidir(
+    p: PropostaTravada,
+    mensagem: MensagemDaProposta | undefined,
+  ): Promise<"revert" | "wait" | "closed"> {
+    if (!mensagem) return "revert";
+    if (mensagem.status === "failed") {
+      // A run that died between failing the message and returning the proposal: the doubt it wrote stands.
+      if (mensagem.error_code === "send_timeout") {
+        emDuvida.add(p.id);
+        porqueDe.set(p.id, traduzir(MAY_HAVE_GONE_OUT, await idiomaDoAviso(admin, p.organization_id)));
+      }
+      return "revert";
     }
-    if (!(await permitida(p.organization_id))) continue;
     if (mensagem.status === "queued" && !mensagem.external_id) {
       const motivo = mensagem.metadata?.queued_reason;
       // Only these two have no retry of their own, and only for a person's message: the
@@ -167,11 +152,11 @@ export async function recuperarPropostasTravadas(
       // Touched a moment ago: a retry may be in flight.
       if ((motivo && !semDono) || (mensagem.updated_at ?? "") >= cutoff) {
         if (!p.message_id) await gravar(p, { message_id: mensagem.id });
-        continue;
+        return "wait";
       }
       // A stopped or unconfigured channel certainly sent nothing; any other cut may have.
       const eco = semDono ? false : await saiuNaConversa(p.organization_id, mensagem);
-      if (eco === null) continue;
+      if (eco === null) return "wait";
       if (eco) {
         await admin
           .from("messages")
@@ -180,7 +165,7 @@ export async function recuperarPropostasTravadas(
           .eq("id", mensagem.id)
           .eq("status", "queued");
         await fechar(p, mensagem);
-        continue;
+        return "closed";
       }
       const porque = traduzir(
         semDono
@@ -206,11 +191,12 @@ export async function recuperarPropostasTravadas(
       } else if ((falhada ?? []).length > 0) {
         porqueDe.set(p.id, porque);
         if (!semDono) emDuvida.add(p.id);
-        elegiveis.push(p);
+        return "revert";
       }
-      continue;
+      return "wait";
     }
     await fechar(p, mensagem);
+    return "closed";
   }
 
   async function fechar(p: PropostaTravada, mensagem: MensagemDaProposta) {
@@ -244,44 +230,114 @@ export async function recuperarPropostasTravadas(
     if (erro) logger.error("[proposta-travada] update falhou", { error: erro.message, organization_id: p.organization_id, requestId });
   }
 
-  const porOrg = new Map<string, PropostaTravada[]>();
-  for (const p of elegiveis) porOrg.set(p.organization_id, [...(porOrg.get(p.organization_id) ?? []), p]);
+  // A later page that cannot be read ends the sweep instead of failing it: messages already marked
+  // as failed still need their proposal returned to draft and their notice.
+  function falhaDeLeitura(mensagem: string) {
+    if (selecionadas === 0) throw new Error(mensagem);
+    logger.error("[proposta-travada] leitura falhou a meio da rodada", { error: mensagem, requestId });
+  }
+
+  // Only proposals this run acts on consume the recovery budget. A page filled with
+  // queued messages or disabled organizations must not hide later rows.
+  while (selecionadas < RECOVERY_LIMIT) {
+    let consulta = admin
+      .from("crm_proposals")
+      .select("id, organization_id, message_id, substitui_id, lead_id, contact_id, numero, ano, total_cents, moeda, valid_until")
+      .eq("status", "enviando")
+      .lt("updated_at", cutoff)
+      .order("id", { ascending: true });
+    if (cursor !== null) consulta = consulta.gt("id", cursor);
+    const { data, error } = await consulta.limit(IDS_POR_LOTE);
+    if (error) {
+      falhaDeLeitura(`query_failed: ${error.message}`);
+      break;
+    }
+    const pagina = (data ?? []) as PropostaTravada[];
+    if (pagina.length === 0) break;
+    const ultimoId = pagina[pagina.length - 1]!.id;
+    if (cursor !== null && ultimoId <= cursor) throw new Error("query_failed: proposal cursor did not advance");
+    cursor = ultimoId;
+
+    // The message of each proposal: the recorded `message_id`, or, when the process died
+    // before recording it, the one that carries the proposal id. Each page bounds the IN query.
+    // One read per organization: the service key skips RLS, so the filter is the only boundary.
+    const mensagensDe = new Map<string, { porId: MensagemDaProposta[]; porProposta: MensagemDaProposta[] }>();
+    let erroDasMensagens = null as { message: string } | null;
+    const orgsDaPagina = [...new Set(pagina.map((p) => p.organization_id))];
+    const lerDaOrg = async (orgId: string) => {
+      if (!permissaoPorOrg.has(orgId)) permissaoPorOrg.set(orgId, await permitida(orgId));
+      if (!permissaoPorOrg.get(orgId)) return;
+      const daOrg = pagina.filter((p) => p.organization_id === orgId);
+      const porId = await buscaEmLotes<MensagemDaProposta>(
+        [...new Set(daOrg.map((p) => p.message_id).filter((id): id is string => Boolean(id)))],
+        (lote) => admin.from("messages").select(CAMPOS_DA_MENSAGEM).eq("organization_id", orgId).in("id", lote),
+      );
+      const porProposta = await buscaEmLotes<MensagemDaProposta>(
+        daOrg.filter((p) => !p.message_id).map((p) => p.id),
+        (lote) =>
+          admin.from("messages").select(CAMPOS_DA_MENSAGEM).eq("organization_id", orgId).in("metadata->>proposal_id", lote),
+      );
+      erroDasMensagens ??= porId.error ?? porProposta.error;
+      mensagensDe.set(orgId, { porId: porId.data, porProposta: porProposta.data });
+    };
+    for (let i = 0; i < orgsDaPagina.length && !erroDasMensagens; i += ORGS_AO_MESMO_TEMPO) {
+      await Promise.all(orgsDaPagina.slice(i, i + ORGS_AO_MESMO_TEMPO).map(lerDaOrg));
+    }
+    if (erroDasMensagens) {
+      falhaDeLeitura(`query_messages_failed: ${erroDasMensagens.message}`);
+      break;
+    }
+
+    for (const p of pagina) {
+      scanned += 1;
+      const orgId = p.organization_id;
+      if (!permissaoPorOrg.get(orgId)) continue;
+      const { porId, porProposta } = mensagensDe.get(orgId)!;
+      const daProposta = porProposta.filter((m) => m.metadata?.proposal_id === p.id && m.organization_id === orgId);
+      const mensagem = p.message_id
+        ? porId.find((m) => m.id === p.message_id)
+        : // An earlier attempt that failed counts only when there is no other.
+          (daProposta.find((m) => m.status !== "failed") ?? daProposta.find((m) => m.error_code === "send_timeout"));
+      const destino = await decidir(p, mensagem);
+      if (destino === "wait") continue;
+      if (destino === "revert") {
+        const grupo = porOrg.get(orgId) ?? [];
+        grupo.push(p);
+        porOrg.set(orgId, grupo);
+      }
+      selecionadas += 1;
+      if (selecionadas >= RECOVERY_LIMIT) break;
+    }
+    if (pagina.length < IDS_POR_LOTE) break;
+  }
 
   let revertidas = 0;
   let organizacoesComAviso = 0;
 
   for (const [orgId, props] of porOrg) {
-    // A camada POR EMPRESA (#4871): a rodada é GLOBAL (uma linha por empresa no
-    // mesmo `select`), então a permissão é perguntada por organização antes de
-    // tocar nas linhas dela. `moduloLigado` aplica as duas réguas — a instalação
-    // como teto e a linha `desligado` da empresa — e leitura que falha devolve
-    // `false`: a proposta daquela empresa fica presa mais uma rodada, que é
-    // reversível, em vez de ser mexida por quem desligou o módulo.
-    if (!(await permitida(orgId))) continue;
-    // `.eq("status", "enviando")` no UPDATE é o claim atômico: se a mensagem
-    // confirmou entre o SELECT e o UPDATE, a linha já não está `enviando` e
-    // não é tocada — sem isso, o cron reverteria um envio que na verdade
-    // chegou ao cliente.
-    const { data: updated, error: updErr } = await buscaEmLotes<{ id: string }>(
-      props.map((p) => p.id),
-      (lote) =>
-        admin
-          .from("crm_proposals")
-          .update({
-            status: "rascunho",
-            ultima_falha_envio: `Envio não confirmado em ${STUCK_AFTER_MS / 60000} min — devolvida a rascunho por proposta-travada.`,
-          })
-          .in("id", lote)
-          .eq("status", "enviando")
-          .select("id"),
-    );
+    // Keep the atomic status guard on every write batch: a concurrent
+    // confirmation must never be reverted. Bounded ID lists fit the REST URL.
+    const idsAtualizados: string[] = [];
+    for (let i = 0; i < props.length; i += IDS_POR_LOTE) {
+      const { data: updated, error: updErr } = await admin
+        .from("crm_proposals")
+        .update({
+          status: "rascunho",
+          ultima_falha_envio: `Envio não confirmado em ${STUCK_AFTER_MS / 60000} min — devolvida a rascunho por proposta-travada.`,
+        })
+        .eq("organization_id", orgId)
+        .in("id", props.slice(i, i + IDS_POR_LOTE).map((p) => p.id))
+        .eq("status", "enviando")
+        .select("id");
 
-    if (updErr) {
-      logger.error("[proposta-travada] update falhou", { error: updErr.message, organization_id: orgId, requestId });
-      continue;
+      if (updErr) {
+        logger.error("[proposta-travada] update falhou", { error: updErr.message, organization_id: orgId, requestId });
+        continue;
+      }
+      idsAtualizados.push(...(updated ?? []).map((p) => p.id));
     }
     // A more specific reason replaces the generic one, where this run reverted the row.
-    for (const { id } of updated) {
+    for (const id of idsAtualizados) {
       const porque = porqueDe.get(id);
       if (!porque) continue;
       const { error: erro } = await admin
@@ -293,7 +349,7 @@ export async function recuperarPropostasTravadas(
       if (erro) logger.error("[proposta-travada] motivo não gravado", { error: erro.message, organization_id: orgId, requestId });
     }
 
-    const n = updated.length;
+    const n = idsAtualizados.length;
     if (n === 0) continue;
     revertidas += n;
     organizacoesComAviso += 1;
@@ -310,7 +366,7 @@ export async function recuperarPropostasTravadas(
           : preencher(traduzir("{n} propostas não confirmaram o envio", idioma), { n }),
       body: preencher(
         traduzir(
-          updated.some(({ id }) => emDuvida.has(id))
+          idsAtualizados.some((id) => emDuvida.has(id))
             ? "Ficaram mais de {minutos} minutos em envio e voltaram a rascunho, com o número mantido. O envio pode ter saído: confira a conversa com o cliente antes de reenviar — nada foi reenviado sozinho."
             : "Ficaram mais de {minutos} minutos em envio e voltaram a rascunho, com o número mantido. Verifique a conexão do WhatsApp e reenvie manualmente — nada foi reenviado sozinho.",
           idioma,
@@ -321,14 +377,14 @@ export async function recuperarPropostasTravadas(
       // — não o nome da tabela. Errar aqui faz o botão "Abrir proposta" nunca
       // aparecer (falha fechada, sem erro visível).
       ref_kind: "proposal",
-      ref_id: props[0]?.id ?? null,
+      ref_id: idsAtualizados[0] ?? null,
     });
     if (inboxErr) {
       logger.error("[proposta-travada] aviso na Central falhou", { error: inboxErr.message, organization_id: orgId, requestId });
     }
   }
 
-  return { scanned: travadas.length, revertidas, organizations: organizacoesComAviso };
+  return { scanned, revertidas, organizations: organizacoesComAviso };
 }
 
 /**

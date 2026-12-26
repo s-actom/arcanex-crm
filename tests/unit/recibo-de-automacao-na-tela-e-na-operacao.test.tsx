@@ -21,6 +21,11 @@ vi.mock("@/hooks/i18n/useLocaleDeData", () => ({
   useTagDeIdioma: () => "pt-BR",
 }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
+// The run cites a common contact: the operation shows its detail (`operacao-do-agente.test.ts` has the others).
+vi.mock("@/lib/inbox/contato-e-pessoal", async (original) => ({
+  ...(await original<typeof import("@/lib/inbox/contato-e-pessoal")>()),
+  alvosPelaMarca: async (_org: string, targets: string[], personal: boolean) => new Set(personal ? [] : targets),
+}));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const PESSOAL = "Pessoa Sintética pessoa.sintetica@example.test +5511999990000";
@@ -29,10 +34,11 @@ const PESSOAL = "Pessoa Sintética pessoa.sintetica@example.test +5511999990000"
  * A prova de RLS/duas organizações continua sendo a de Postgres, não este dublê.
  */
 async function lerNosDoisLados(acao: AutomationRuleRunRow["actions_result"][number]) {
-  const run: AutomationRuleRunRow = {
+  const run: AutomationRuleRunRow & { contact_id: string } = {
     id: "recibo-sintetico",
     organization_id: "empresa-sintetica",
     rule_id: "regra-sintetica",
+    contact_id: "c0000000-0000-4000-8000-000000000001",
     event_id: null,
     status: "failed",
     actions_result: [acao],

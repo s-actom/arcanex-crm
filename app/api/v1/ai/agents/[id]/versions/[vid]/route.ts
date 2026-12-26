@@ -11,15 +11,22 @@ import { type NextRequest } from "next/server";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { registarFalhaDoBanco } from "@/lib/ai/agents/falha-de-leitura";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { versionPatchSchema } from "@/lib/ai/agents/validation";
-import { codigoDoEscopo, mensagemDoEscopo, validarEscopoDaVersao } from "@/lib/ai/agents/escopo";
+import { avisaRascunhoPorAplicativo } from "@/lib/ai/agents/aviso-de-rascunho-por-aplicativo";
+import {
+  codigoDoEscopo,
+  mensagemDoEscopo,
+  statusDoEscopo,
+  validarEscopoDaVersao,
+} from "@/lib/ai/agents/escopo";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
 
 const VERSION_COLUMNS =
-  "id, organization_id, agent_id, version_number, system_prompt, provider, model, credential_id, tool_ids, trigger_config, channel_session_id, max_steps, token_budget, cost_budget_cents, history_message_window, history_token_window, handoff_keywords, handoff_tool_enabled, handoff_legal_enabled, proposal_ai_draft_enabled, cases_enabled, split_messages, split_max_chars, followup, voz_enabled, voz_quando, operator_enabled, operator_model, operator_tool_ids, status, published_at, superseded_at, created_at, created_by,pipeline_ids,knowledge_source_ids,skill_names,image_vision_enabled,provisioning_origin,inbound_debounce_ms,reply_min_interval_ms";
+  "id, organization_id, agent_id, version_number, system_prompt, provider, model, credential_id, tool_ids, trigger_config, channel_session_id, max_steps, token_budget, cost_budget_cents, history_message_window, history_token_window, handoff_keywords, handoff_tool_enabled, handoff_legal_enabled, proposal_ai_draft_enabled, cases_enabled, split_messages, split_max_chars, followup, voz_enabled, voz_quando, operator_enabled, operator_model, operator_tool_ids, status, published_at, superseded_at, created_at, created_by,pipeline_ids,knowledge_source_ids,skill_names,image_vision_enabled,provisioning_origin,inbound_debounce_ms,reply_min_interval_ms,reserve_provider,reserve_model";
 
 const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -51,7 +58,10 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
     .eq("id", vid)
     .maybeSingle();
 
-  if (error) return fail("internal_error", "Erro ao buscar version.", 500, { requestId });
+  if (error) {
+    registarFalhaDoBanco("versao.ler", error, { organizationId, requestId });
+    return fail("internal_error", "Erro ao buscar version.", 500, { requestId });
+  }
   if (!data) return fail("not_found", t("Version não encontrada."), 404, { requestId });
   return ok(data, { requestId });
 }
@@ -100,7 +110,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   }
 
   const admin = createAdminClient();
-  const { data: existing } = await admin
+  const { data: existing, error: erroDaLeitura } = await admin
     .from("ai_agent_versions")
     .select("id, status, agent_id, organization_id, followup")
     .eq("id", vid)
@@ -108,6 +118,10 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     .eq("agent_id", id)
     .maybeSingle();
 
+  if (erroDaLeitura) {
+    registarFalhaDoBanco("versao.ler_antes_de_editar", erroDaLeitura, { organizationId, requestId });
+    return fail("internal_error", "Erro ao atualizar version.", 500, { requestId });
+  }
   if (!existing) return fail("not_found", t("Version não encontrada."), 404, { requestId });
   if (existing.status !== "draft") {
     return fail("version_immutable", t("Apenas versões 'draft' podem ser editadas."), 409, {
@@ -123,9 +137,9 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     pipeline_ids: patch.pipeline_ids,
     knowledge_source_ids: patch.knowledge_source_ids,
     skill_names: patch.skill_names,
-  });
+  }, requestId);
   if (!escopo.ok) {
-    return fail(codigoDoEscopo(escopo), mensagemDoEscopo(escopo), 422, { requestId });
+    return fail(codigoDoEscopo(escopo), mensagemDoEscopo(escopo), statusDoEscopo(escopo), { requestId });
   }
 
   const update: Record<string, unknown> = {};
@@ -188,6 +202,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     .single();
 
   if (error || !data) {
+    registarFalhaDoBanco("versao.editar", error, { organizationId, requestId });
     return fail("internal_error", "Erro ao atualizar version.", 500, { requestId });
   }
 
@@ -201,6 +216,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     requestId,
     metadata: { agent_id: id, fields: Object.keys(update) },
   });
+  // Rascunho regravado por token avisa na Central; por sessão, não (a régua é dele).
+  void avisaRascunhoPorAplicativo(admin, { organizationId, agentId: id, userId: authUserId });
 
   return ok(data, { requestId });
 }

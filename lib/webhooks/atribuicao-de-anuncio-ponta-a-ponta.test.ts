@@ -125,7 +125,7 @@ const LEAD_GANHO = {
 };
 
 /** Uma resposta por tabela, no formato do PostgREST. */
-function resposta(tabela: string): { data: unknown; error: unknown } {
+function resposta(tabela: string, umaLinha: boolean): { data: unknown; error: unknown } {
   const inseriu = (t: string) => h.inseridos.some((i) => i.tabela === t);
   if (tabela === "webhook_sources") return { data: FONTE, error: null };
   if (tabela === "contacts") {
@@ -134,7 +134,8 @@ function resposta(tabela: string): { data: unknown; error: unknown } {
     // INSERT, o id que o banco devolveu.
     return inseriu("contacts") ? { data: { id: CONTATO }, error: null } : { data: null, error: null };
   }
-  if (tabela === "crm_leads") return { data: LEAD_GANHO, error: null };
+  // Awaited without `maybeSingle`, the deals of the contact come as a list.
+  if (tabela === "crm_leads") return { data: umaLinha ? LEAD_GANHO : [LEAD_GANHO], error: null };
   if (tabela === "ad_platform_connections") return { data: CONEXAO_ATIVA, error: null };
   return { data: null, error: null };
 }
@@ -145,9 +146,10 @@ function resposta(tabela: string): { data: unknown; error: unknown } {
  * teste sabe que o contato nasceu antes de a RPC carimbar).
  */
 function cadeia(tabela: string): unknown {
+  let umaLinha = false;
   const proxy: unknown = new Proxy(() => undefined, {
     get(_alvo, prop) {
-      if (prop === "then") return (ok: (v: unknown) => unknown) => ok(resposta(tabela));
+      if (prop === "then") return (ok: (v: unknown) => unknown) => ok(resposta(tabela, umaLinha));
       if (prop === "insert") {
         return (valores: Record<string, unknown>) => {
           h.inseridos.push({ tabela, valores });
@@ -160,6 +162,7 @@ function cadeia(tabela: string): unknown {
           return proxy;
         };
       }
+      if (prop === "single" || prop === "maybeSingle") umaLinha = true;
       return () => proxy;
     },
   });

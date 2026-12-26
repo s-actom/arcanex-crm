@@ -9,6 +9,9 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  *
  * Auth: sessão de navegador OU Bearer `dsk_...` (api_tokens), resolvidos por
  * `lib/api/auth-dual.ts` — a org sai do JWT (sessão) ou da linha do token.
+ * Do token a rota pede `config:read` (GET, que devolve o `system_prompt` de
+ * cada versão) ou `config:write` (POST) e papel admin, como a rota de uma
+ * versão (`[vid]/route.ts`). A sessão segue com o papel de cada método.
  */
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
@@ -16,16 +19,24 @@ import { type NextRequest } from "next/server";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { registarFalhaDoBanco } from "@/lib/ai/agents/falha-de-leitura";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { codigoDoEscopo, mensagemDoEscopo, validarEscopoDaVersao } from "@/lib/ai/agents/escopo";
+import { avisaRascunhoPorAplicativo } from "@/lib/ai/agents/aviso-de-rascunho-por-aplicativo";
+import {
+  codigoDoEscopo,
+  mensagemDoEscopo,
+  statusDoEscopo,
+  validarEscopoDaVersao,
+} from "@/lib/ai/agents/escopo";
 import { versionCreateSchema } from "@/lib/ai/agents/validation";
+import { escolherVersoesDaTela } from "@/lib/ai/agents/versoes-da-tela";
 import { lerAmbiente } from "@/lib/instalacao/ambiente";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
 
 const VERSION_COLUMNS =
-  "id, organization_id, agent_id, version_number, system_prompt, provider, model, credential_id, tool_ids, trigger_config, channel_session_id, max_steps, token_budget, cost_budget_cents, history_message_window, history_token_window, handoff_keywords, handoff_tool_enabled, handoff_legal_enabled, proposal_ai_draft_enabled, cases_enabled, split_messages, split_max_chars, followup, voz_enabled, voz_quando, operator_enabled, operator_model, operator_tool_ids, status, published_at, superseded_at, created_at, created_by,pipeline_ids,knowledge_source_ids,skill_names,image_vision_enabled,provisioning_origin,inbound_debounce_ms,reply_min_interval_ms";
+  "id, organization_id, agent_id, version_number, system_prompt, provider, model, credential_id, tool_ids, trigger_config, channel_session_id, max_steps, token_budget, cost_budget_cents, history_message_window, history_token_window, handoff_keywords, handoff_tool_enabled, handoff_legal_enabled, proposal_ai_draft_enabled, cases_enabled, split_messages, split_max_chars, followup, voz_enabled, voz_quando, operator_enabled, operator_model, operator_tool_ids, status, published_at, superseded_at, created_at, created_by,pipeline_ids,knowledge_source_ids,skill_names,image_vision_enabled,provisioning_origin,inbound_debounce_ms,reply_min_interval_ms,reserve_provider,reserve_model";
 
 const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -34,16 +45,21 @@ type Ctx = { params: Promise<{ id: string }> };
 async function assertAgentInOrg(
   agentId: string,
   orgId: string,
-): Promise<{ ok: true; kind: string } | { ok: false }> {
+): Promise<
+  | { ok: true; kind: string; publishedVersionId: string | null }
+  | { ok: false; erro: { message?: string; code?: string } | null }
+> {
   const admin = createAdminClient();
-  const { data } = await admin
+  const { data, error } = await admin
     .from("ai_agents")
-    .select("id, kind, archived_at")
+    .select("id, kind, archived_at, published_version_id")
     .eq("id", agentId)
     .eq("organization_id", orgId)
     .maybeSingle();
-  if (!data || data.archived_at) return { ok: false };
-  return { ok: true, kind: (data as { kind: string }).kind };
+  if (error) return { ok: false, erro: error };
+  if (!data || data.archived_at) return { ok: false, erro: null };
+  const agent = data as { kind: string; published_version_id?: string | null };
+  return { ok: true, kind: agent.kind, publishedVersionId: agent.published_version_id ?? null };
 }
 
 export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
@@ -55,7 +71,8 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
     requestId,
     resource: "ai_agents",
     role: "manager",
-    scope: "mcp:read",
+    scope: "config:read",
+    tokenRole: "admin",
   });
   if (!authz.ok) return authz.response;
   const { organizationId, supabase } = authz;
@@ -67,7 +84,10 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
     .eq("agent_id", id)
     .order("version_number", { ascending: false });
 
-  if (error) return fail("internal_error", "Erro ao listar versions.", 500, { requestId });
+  if (error) {
+    registarFalhaDoBanco("versoes.listar", error, { organizationId, requestId });
+    return fail("internal_error", "Erro ao listar versions.", 500, { requestId });
+  }
   return ok(data ?? [], { requestId });
 }
 
@@ -83,7 +103,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     requestId,
     resource: "ai_agents",
     role: "admin",
-    scope: "mcp:write",
+    scope: "config:write",
+    tokenRole: "admin",
   });
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.idioma ?? "pt-BR");
@@ -111,15 +132,45 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   const v = parsed.data;
 
   const agentCheck = await assertAgentInOrg(id, organizationId);
+  const naoConcluiu = (onde: string, causa: { message?: string; code?: string } | null) => {
+    registarFalhaDoBanco(onde, causa, { organizationId, requestId });
+    return fail("internal_error", "Erro ao criar version.", 500, { requestId });
+  };
   if (!agentCheck.ok) {
+    if (agentCheck.erro) return naoConcluiu("versoes.ler_agente", agentCheck.erro);
     return fail("not_found", t("Agent não encontrado."), 404, { requestId });
   }
 
   const admin = createAdminClient();
 
+  let reserva: { reserve_provider: string | null; reserve_model: string | null } = {
+    reserve_provider: null,
+    reserve_model: null,
+  };
+  const { data: versoes, error: erroDasVersoes } = await admin
+    .from("ai_agent_versions")
+    .select("id, version_number, status")
+    .eq("organization_id", organizationId)
+    .eq("agent_id", id)
+    .order("version_number", { ascending: false });
+  if (erroDasVersoes) return naoConcluiu("versoes.ler_versoes", erroDasVersoes);
+  const { published, base } = escolherVersoesDaTela(versoes ?? [], agentCheck.publishedVersionId);
+  const origemDaReserva = published ?? base;
+  if (origemDaReserva) {
+    const { data, error } = await admin
+      .from("ai_agent_versions")
+      .select("reserve_provider, reserve_model")
+      .eq("id", origemDaReserva.id)
+      .eq("organization_id", organizationId)
+      .eq("agent_id", id)
+      .maybeSingle();
+    if (error || !data) return naoConcluiu("versoes.ler_reserva", error);
+    reserva = data;
+  }
+
   // Ordering: insert with retry on 23505 (race com unique(agent_id,version_number)).
   for (let attempt = 0; attempt < 3; attempt++) {
-    const { data: maxRow } = await admin
+    const { data: maxRow, error: erroDoNumero } = await admin
       .from("ai_agent_versions")
       .select("version_number")
       .eq("agent_id", id)
@@ -127,6 +178,7 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
       .order("version_number", { ascending: false })
       .limit(1)
       .maybeSingle();
+    if (erroDoNumero) return naoConcluiu("versoes.ler_numero", erroDoNumero);
 
     // ⚠️ FALHA FECHADA: `credential_id: null` significa "usa a chave da
     // instalação". Se ela não existir para este provedor, a versão seria
@@ -153,9 +205,9 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
       skill_names: v.skill_names,
       credential_id: v.credential_id,
       channel_session_id: v.channel_session_id,
-    });
+    }, requestId);
     if (!escopo.ok) {
-      return fail(codigoDoEscopo(escopo), mensagemDoEscopo(escopo), 422, { requestId });
+      return fail(codigoDoEscopo(escopo), mensagemDoEscopo(escopo), statusDoEscopo(escopo), { requestId });
     }
 
     const nextNumber = (maxRow?.version_number ?? 0) + 1;
@@ -200,6 +252,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
         pipeline_ids: v.pipeline_ids,
         knowledge_source_ids: v.knowledge_source_ids,
         skill_names: v.skill_names,
+        reserve_provider: reserva.reserve_provider,
+        reserve_model: reserva.reserve_model,
         status: "draft",
         created_by: authUserId,
       })
@@ -217,11 +271,11 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
         requestId,
         metadata: { agent_id: id, version_number: nextNumber },
       });
+      // Rascunho criado por token avisa na Central; por sessão, não (a régua é dele).
+      void avisaRascunhoPorAplicativo(admin, { organizationId, agentId: id, userId: authUserId });
       return ok(data, { status: 201, requestId });
     }
-    if (error?.code !== "23505") {
-      return fail("internal_error", "Erro ao criar version.", 500, { requestId });
-    }
+    if (error?.code !== "23505") return naoConcluiu("versoes.criar", error);
   }
 
   return fail("internal_error", "Conflito de versionamento — tente novamente.", 500, { requestId });

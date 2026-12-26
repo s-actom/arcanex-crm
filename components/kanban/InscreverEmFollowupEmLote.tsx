@@ -53,6 +53,7 @@ type ItemDoLote = {
   contact_id: string | null;
   ok: boolean;
   motivo?: string;
+  tentar_de_novo?: boolean;
 };
 
 type RespostaSimulacao = {
@@ -76,7 +77,8 @@ type RespostaConfirmacao = {
 type ResumoDoLote = { aceitos: number; recusados: number; itens: ItemDoLote[] };
 
 /** Traduz o código de recusa que a rota devolve para a frase que o operador lê. */
-function textoDoMotivo(motivo: string | undefined, t: (texto: string) => string): string {
+function textoDoMotivo(item: ItemDoLote, t: (texto: string) => string): string {
+  const { motivo } = item;
   switch (motivo) {
     case "sem_contato":
       return t("Negócio sem contato vinculado.");
@@ -84,12 +86,18 @@ function textoDoMotivo(motivo: string | undefined, t: (texto: string) => string)
       return t("Contato já está em um follow-up ativo.");
     case "not_found":
       return t("Contato não encontrado.");
+    case "contact_blocked":
+      return t("Contato bloqueou o atendimento.");
     case "flow_not_active":
       return t("Fluxo de follow-up inativo.");
     case "flow_not_enrollable":
       return t("Este fluxo não aceita inscrição em lote.");
     case "service_channel_not_found":
       return t("Conecte um número de WhatsApp antes de iniciar o follow-up.");
+    case "internal_error":
+      return item.tentar_de_novo === false
+        ? t("Recusado por uma regra de dados. Repetir não muda o resultado.")
+        : t("Erro interno. Tente de novo em instantes.");
     default:
       return motivo ?? t("Motivo não informado.");
   }
@@ -116,7 +124,8 @@ export function InscreverEmFollowupEmLote({
   tituloDe,
 }: {
   selectedIds: string[];
-  onConcluir?: () => void;
+  /** Called when the summary is closed, with the deals that stayed out. */
+  onConcluir?: (naoInscritos: string[]) => void;
   /** Nome do negócio na seleção — o resumo nomeia quem ficou de fora. */
   tituloDe?: (leadId: string) => string | undefined;
 }) {
@@ -201,14 +210,18 @@ export function InscreverEmFollowupEmLote({
   }
 
   function fechar(abertoAgora: boolean) {
-    const tinhaResumo = resumo !== null;
+    const resumoFechado = resumo;
     setAberto(abertoAgora);
     if (!abertoAgora) {
       setPrevia(null);
       setResumo(null);
       setErro(null);
     }
-    if (!abertoAgora && tinhaResumo) onConcluir?.();
+    if (!abertoAgora && resumoFechado) {
+      onConcluir?.(
+        resumoFechado.itens.flatMap((item) => (!item.ok && item.lead_id ? [item.lead_id] : [])),
+      );
+    }
   }
 
   return (
@@ -260,7 +273,7 @@ export function InscreverEmFollowupEmLote({
                         >
                           {t("{item}: {motivo}")
                             .replace("{item}", rotulo)
-                            .replace("{motivo}", textoDoMotivo(item.motivo, t))}
+                            .replace("{motivo}", textoDoMotivo(item, t))}
                         </li>
                       );
                     })}
@@ -349,7 +362,7 @@ export function InscreverEmFollowupEmLote({
               )}
 
               {erro && (
-                <p className="text-sm text-destructive" data-testid="followup-lote-erro">
+                <p role="alert" className="text-sm text-destructive" data-testid="followup-lote-erro">
                   {erro}
                 </p>
               )}

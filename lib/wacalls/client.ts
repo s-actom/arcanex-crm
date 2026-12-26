@@ -52,6 +52,9 @@ export interface WacallsCallRecord {
   endReason?: string;
 }
 
+/** Deadline of one REST call: a hung voice service must not hang the request behind it. */
+const PRAZO_MS = 15_000;
+
 export class WacallsClient {
   constructor(
     private readonly baseUrl: string,
@@ -69,6 +72,7 @@ export class WacallsClient {
         ...init?.headers,
       },
       cache: "no-store",
+      signal: init?.signal ?? AbortSignal.timeout(PRAZO_MS),
     });
     if (!res.ok) {
       const body = await res.text().catch(() => "");

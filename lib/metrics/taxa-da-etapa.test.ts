@@ -191,3 +191,25 @@ describe("calcularTaxas — a conta que o gestor lê ao lado do campo", () => {
     expect(nao(taxas, "e2").total).toBe(0);
   });
 });
+
+describe("post-sale columns follow the database rule for keeps_won", () => {
+  const stages: EtapaDaTaxa[] = [...ETAPAS, { id: "ps", is_won: false, is_lost: false, keeps_won: true }];
+  const rate = (...path: string[]) =>
+    calcularTaxas(
+      path.slice(1).map((to, i) => atividade("lead", path[i]!, to, AGORA - (path.length - i) * DIA)),
+      stages,
+      JANELA,
+    ).find((t) => t.etapa_id === "e1")!;
+
+  it("a won deal that advances is still one win", () => {
+    expect(rate("e1", "e3", "ps", "ps")).toMatchObject({ total: 1, ganhos: 1 });
+  });
+
+  it.each([
+    ["reopened and dragged into post-sale", ["e1", "e3", "e2", "ps"]],
+    ["lost and then dragged into post-sale", ["e1", "e3", "e4", "ps"]],
+    ["never won", ["e1", "e2", "ps"]],
+  ])("%s is open, out of the count", (_case, path) => {
+    expect(rate(...path)).toMatchObject({ total: 0, ganhos: 0 });
+  });
+});

@@ -210,3 +210,12 @@ export function casaTodasAsPalavras(
   const limpos = textos.filter((texto): texto is string => !!texto).map(termoSemAcento);
   return palavras.every((palavra) => limpos.some((texto) => texto.includes(palavra)));
 }
+
+/**
+ * A short decimal ("1.5", "12,50") is an amount, never part of a phone number:
+ * stripped to "15" it would match phones at random.
+ */
+export function ehDecimalCurto(termo: string): boolean {
+  const partes = /^(\d+)[.,](\d+)$/.exec(termo.trim());
+  return partes !== null && partes[1]!.length + partes[2]!.length < 4;
+}

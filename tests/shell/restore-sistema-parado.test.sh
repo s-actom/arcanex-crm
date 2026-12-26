@@ -41,7 +41,7 @@ esac
 case " $* " in
   *"/*tabelas-nossas*/"*) echo 200 ;;
   *"pg_tables"*) echo 0 ;;
-  *sonda_restrita*|*abrir_porta*|*"/*nao-declarado*/"*|*"/*cifrados-pela-app*/"*) ;;
+  *sonda_restrita*|*abrir_porta*|*"/*nao-declarado*/"*|*"/*destino-da-carga*/"*|*"/*cifrados-pela-app*/"*) ;;
   *"/*id-do-banco*/"*) printf '%s\n' "${BANCO_ID-111/postgres}" ;;
   *"/*contas-vivas*/"*|*"/*conf-porta*/"*) echo f ;;
   *" -f /fecho.sql "*|*"/*sobras*/"*) ;;

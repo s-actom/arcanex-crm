@@ -3,7 +3,7 @@ import type { CustomFieldDef } from "@/lib/schemas/settings";
 import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
 import { escopoDoCampo } from "@/lib/leads/campos-do-funil";
 import { SEM_CATEGORIA } from "@/lib/leads/motivos-de-perda-do-funil";
-import { termoSemAcento } from "@/lib/inbox/termo-de-busca";
+import { ehDecimalCurto, termoSemAcento } from "@/lib/inbox/termo-de-busca";
 import { cardTemMarcador, cardTemTodasNaMesmaCaixa } from "@/lib/kanban/marcadores-do-card";
 import {
   type ModoDeEtiqueta,
@@ -241,7 +241,8 @@ export function applyFilters(
   // "(11) 99999-8888" tem de achar o "+5511999998888" gravado: busca feita só de
   // dígitos e pontuação de telefone compara por dígitos. Texto com letra não
   // entra aqui, senão "Pedido 2" casaria todo telefone com um 2.
-  const buscaDeTelefone = /^[\d\s()+.-]+$/.test(search) ? search.replace(/\D/g, "") : "";
+  const buscaDeTelefone =
+    /^[\d\s()+.-]+$/.test(search) && !ehDecimalCurto(search) ? search.replace(/\D/g, "") : "";
   // Fora do `filter`: a escolha de E/OU é do filtro, não do card, e calculá-la a
   // cada linha pagaria uma normalização por card — a lista do funil é pequena
   // hoje e não precisa de um laço que cresce com ela.

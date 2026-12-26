@@ -14,17 +14,26 @@ import { Paginacao } from "@/components/ui/paginacao";
 import { Button } from "@/components/ui/button";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { LeituraDoValor } from "@/components/feedback/LeituraDoValor";
+import { useMoedaDaOrgAtiva } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { useIdioma } from "@/lib/i18n/IdiomaProvider";
+import type { Idioma } from "@/lib/i18n/idiomas";
 import { lerCampoDeMoeda } from "@/lib/leads/campo-de-moeda";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
-import { formatCents } from "@/lib/money";
+import { MOEDA_PADRAO, formatCents } from "@/lib/money";
 
 import { Parcelas } from "./_parcelas";
 
 type Modelo = "fixo" | "exito" | "misto";
+
+/** A typed percentage up to 100; `null` when it cannot be read or is out of range. */
+function lerPercentual(texto: string): number | null {
+  if (!/^\d+([.,]\d+)?$/.test(texto.trim())) return null;
+  const valor = Number(texto.trim().replace(",", "."));
+  return valor <= 100 ? valor : null;
+}
 
 export type Contrato = {
   id: string;
@@ -42,9 +51,9 @@ function rotuloDoModelo(modelo: Modelo, t: (s: string) => string): string {
   return t("Misto");
 }
 
-function resumoDoValor(c: Contrato, t: (s: string) => string): string {
+function resumoDoValor(c: Contrato, t: (s: string) => string, moeda: string, idioma: Idioma): string {
   const partes: string[] = [];
-  if (c.valor_fixo_cents != null) partes.push(formatCents(c.valor_fixo_cents, "BRL"));
+  if (c.valor_fixo_cents != null) partes.push(formatCents(c.valor_fixo_cents, moeda, idioma));
   if (c.percentual_exito != null) partes.push(`${c.percentual_exito}% ${t("de êxito")}`);
   return partes.join(" + ") || "—";
 }
@@ -52,6 +61,8 @@ function resumoDoValor(c: Contrato, t: (s: string) => string): string {
 export function Honorarios({ podeGerenciar }: { podeGerenciar: boolean }) {
   const t = useT();
   const tagDoIdioma = useTagDeIdioma();
+  const idioma = useIdioma();
+  const moeda = useMoedaDaOrgAtiva() ?? MOEDA_PADRAO;
   const qc = useQueryClient();
   const [selecionado, setSelecionado] = useState<string | null>(null);
 
@@ -94,7 +105,9 @@ export function Honorarios({ podeGerenciar }: { podeGerenciar: boolean }) {
 
   if (contratos.isError) {
     return (
-      <p className="text-sm text-destructive">{t("Não foi possível carregar os contratos.")}</p>
+      <p role="alert" className="text-sm text-destructive">
+        {t("Não foi possível carregar os contratos.")}
+      </p>
     );
   }
 
@@ -103,7 +116,7 @@ export function Honorarios({ podeGerenciar }: { podeGerenciar: boolean }) {
       {podeGerenciar ? (
         <FormularioDeContrato
           criando={criar.isPending}
-          onCriar={(corpo) => criar.mutate(corpo)}
+          onCriar={(corpo, onSuccess) => criar.mutate(corpo, { onSuccess })}
         />
       ) : null}
 
@@ -123,8 +136,22 @@ export function Honorarios({ podeGerenciar }: { podeGerenciar: boolean }) {
                   onClick={() => setSelecionado(c.id)}
                   data-testid={`contrato-${c.id}`}
                 >
-                  <td className="py-2">{rotuloDoModelo(c.modelo, t)}</td>
-                  <td className="py-2 tabular-nums">{resumoDoValor(c, t)}</td>
+                  <td className="py-2">
+                    {/* The keyboard way in: Enter and Space click it, and the click reaches the row. */}
+                    <button
+                      type="button"
+                      aria-pressed={selecionado === c.id}
+                      aria-label={[
+                        rotuloDoModelo(c.modelo, t),
+                        resumoDoValor(c, t, moeda, idioma),
+                        new Date(c.created_at).toLocaleDateString(tagDoIdioma),
+                      ].join(", ")}
+                      className="rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-500"
+                    >
+                      {rotuloDoModelo(c.modelo, t)}
+                    </button>
+                  </td>
+                  <td className="py-2 tabular-nums">{resumoDoValor(c, t, moeda, idioma)}</td>
                   <td className="py-2 text-right text-xs text-text-muted">
                     {new Date(c.created_at).toLocaleDateString(tagDoIdioma)}
                   </td>
@@ -162,7 +189,7 @@ function FormularioDeContrato({
   onCriar,
 }: {
   criando: boolean;
-  onCriar: (corpo: Record<string, unknown>) => void;
+  onCriar: (corpo: Record<string, unknown>, onSuccess: () => void) => void;
 }) {
   const t = useT();
   const idioma = useIdioma();
@@ -174,13 +201,18 @@ function FormularioDeContrato({
 
   const precisaFixo = modelo === "fixo" || modelo === "misto";
   const precisaExito = modelo === "exito" || modelo === "misto";
-  const valorFixoCents = lerCampoDeMoeda(valorFixo, "BRL", idioma);
-  const percentualExito = percentual ? Number(percentual.replace(",", ".")) : null;
+  const moeda = useMoedaDaOrgAtiva() ?? MOEDA_PADRAO;
+  const valorFixoCents = lerCampoDeMoeda(valorFixo, moeda, idioma);
+  const percentualExito = lerPercentual(percentual);
+  const exitoValido = percentualExito !== null && percentualExito >= 0.01;
+  const repassePct = repasse === "" ? null : lerPercentual(repasse);
+  const repasseInvalido = repasse !== "" && repassePct === null;
 
   const pode =
     !criando &&
     (!precisaFixo || (valorFixoCents !== null && valorFixoCents > 0)) &&
-    (!precisaExito || (percentualExito !== null && percentualExito > 0));
+    (!precisaExito || exitoValido) &&
+    !repasseInvalido;
 
   return (
     <form
@@ -188,17 +220,22 @@ function FormularioDeContrato({
       onSubmit={(e) => {
         e.preventDefault();
         if (!pode) return;
-        onCriar({
-          lead_id: leadId.trim() || null,
-          modelo,
-          valor_fixo_cents: precisaFixo ? valorFixoCents : null,
-          percentual_exito: precisaExito ? percentualExito : null,
-          repasse_advogado_pct: repasse ? Number(repasse.replace(",", ".")) : null,
-        });
-        setLeadId("");
-        setValorFixo("");
-        setPercentual("");
-        setRepasse("");
+        onCriar(
+          {
+            lead_id: leadId.trim() || null,
+            modelo,
+            valor_fixo_cents: precisaFixo ? valorFixoCents : null,
+            percentual_exito: precisaExito ? percentualExito : null,
+            repasse_advogado_pct: repassePct,
+          },
+          // Only a saved contract clears the form: a refusal keeps what was typed.
+          () => {
+            setLeadId("");
+            setValorFixo("");
+            setPercentual("");
+            setRepasse("");
+          },
+        );
       }}
     >
       <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -223,10 +260,11 @@ function FormularioDeContrato({
             inputMode="decimal"
             placeholder="0,00"
             data-testid="contrato-valor-fixo"
+            disabled={criando}
             onChange={(e) => setValorFixo(e.target.value)}
             className="w-28 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
           />
-          <LeituraDoValor texto={valorFixo} moeda="BRL" />
+          <LeituraDoValor texto={valorFixo} moeda={moeda} />
         </label>
       ) : null}
 
@@ -238,9 +276,16 @@ function FormularioDeContrato({
             inputMode="decimal"
             placeholder="10"
             data-testid="contrato-percentual-exito"
+            aria-invalid={percentual !== "" && !exitoValido ? true : undefined}
+            disabled={criando}
             onChange={(e) => setPercentual(e.target.value)}
             className="w-20 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
           />
+          {percentual !== "" && !exitoValido ? (
+            <span role="alert" className="block text-xs text-error-fg">
+              {t("Informe um percentual maior que 0 e até 100.")}
+            </span>
+          ) : null}
         </label>
       ) : null}
 
@@ -251,9 +296,16 @@ function FormularioDeContrato({
           inputMode="decimal"
           placeholder={t("opcional")}
           data-testid="contrato-repasse"
+          aria-invalid={repasseInvalido ? true : undefined}
+          disabled={criando}
           onChange={(e) => setRepasse(e.target.value)}
           className="w-24 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
         />
+        {repasseInvalido ? (
+          <span role="alert" className="block text-xs text-error-fg">
+            {t("Informe um percentual de 0 a 100.")}
+          </span>
+        ) : null}
       </label>
 
       <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -262,6 +314,7 @@ function FormularioDeContrato({
           value={leadId}
           placeholder={t("cole o ID do lead")}
           data-testid="contrato-lead-id"
+          disabled={criando}
           onChange={(e) => setLeadId(e.target.value)}
           className="w-48 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
         />

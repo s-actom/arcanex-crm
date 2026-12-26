@@ -22,6 +22,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
+// What the database says of the contact each run cites: marked as someone's personal contact, or not.
+const PERSONAL = "c0000000-0000-4000-8000-000000000002";
+vi.mock("@/lib/inbox/contato-e-pessoal", async (original) => ({
+  ...(await original<typeof import("@/lib/inbox/contato-e-pessoal")>()),
+  alvosPelaMarca: async (_org: string, targets: string[], personal: boolean) =>
+    new Set(targets.filter((target) => target.endsWith(PERSONAL) === personal)),
+}));
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -317,7 +324,11 @@ describe("o que a leitura NÃO devolve", () => {
     expect(JSON.stringify(pessoa)).not.toContain("atendente@empresa.exemplo");
   });
 
-  it("execução devolve só as ações que falharam", async () => {
+  it.each([
+    ["a common contact: only the actions that failed", "c0000000-0000-4000-8000-000000000001", [{ acao: "call_webhook", erro: "connect ECONNREFUSED" }]],
+    ["no contact known: the run, without its detail", null, []],
+    ["someone's personal contact: not even the run", PERSONAL, undefined],
+  ])("execução, %s", async (_case, contact_id, falhas) => {
     const db = makeDb({
       automationRules: [
         { id: "r1", organization_id: ORG_ID, name: "Avisar o ERP", is_active: true, actions: [], conditions: [] },
@@ -328,6 +339,7 @@ describe("o que a leitura NÃO devolve", () => {
         id: "run1",
         organization_id: ORG_ID,
         rule_id: "r1",
+        contact_id,
         status: "partial",
         created_at: "2026-08-04T10:00:00Z",
         error: null,
@@ -341,11 +353,9 @@ describe("o que a leitura NÃO devolve", () => {
 
     const [execucao] = await execucoesDasRegras(deps(db), { limite: 20 });
 
-    expect(execucao?.status).toBe("partial");
-    expect(execucao?.regra).toBe("Avisar o ERP");
-    expect(execucao?.falhas).toEqual([
-      { acao: "call_webhook", erro: "connect ECONNREFUSED" },
-    ]);
+    expect(execucao?.status).toBe(falhas && "partial");
+    expect(execucao?.regra).toBe(falhas && "Avisar o ERP");
+    expect(execucao?.falhas).toEqual(falhas);
   });
 });
 

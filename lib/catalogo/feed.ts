@@ -99,6 +99,10 @@ const APELIDOS: Record<CampoDoFeed, readonly string[]> = {
     "preco de venda",
     "preco_cents",
     "preco em centavos",
+    "preco em centimos",
+    "price_cents",
+    "price in cents",
+    "precio en centimos",
   ],
   descricao: ["descricao", "descrição", "description", "g_description", "descripcion", "descripción"],
   fotos: [
@@ -391,6 +395,16 @@ function precoDoFeed(valor: unknown, escrita: Escrita): number | null {
   return valor >= 0 && Number.isSafeInteger(cents) ? cents : null;
 }
 
+/** A price column whose name ends in cents ("preco_cents", a mapped "price_in_cents") already uses minor units. */
+const precoVemEmCentavos = (chave: string) =>
+  /(^|_)(cents|centavos|centimos|centimes)$/.test(normalizarChave(chave.replace(/([a-z])([A-Z])/g, "$1_$2")));
+
+function lerPrecoEmCentavos(entrada: string): number | null {
+  if (!/^\d+$/.test(entrada)) return null;
+  const centavos = Number(entrada);
+  return Number.isSafeInteger(centavos) ? centavos : null;
+}
+
 /**
  * `g:sale_price_effective_date` ("início/fim", ISO-8601): a promoção só vale
  * dentro da janela. Data ilegível é janela FECHADA — dizer ao cliente o preço
@@ -526,6 +540,7 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
 
     const registroObj = registro as Record<string, unknown>;
     const campos = new Map<CampoDoFeed, unknown>();
+    let precoEmCentavos = false;
     let precoPromocional: string | null = null;
     let janelaDaPromocao = "";
     const fotosAdicionais: string[] = [];
@@ -546,7 +561,10 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
       const campo = campoDaChave(chave, mapeamento);
       // A PRIMEIRA coluna que casa vale: duas colunas no mesmo posto é feed
       // torto, e escolher a última faria a resposta depender da ordem das chaves.
-      if (campo && !campos.has(campo)) campos.set(campo, valor);
+      if (campo && !campos.has(campo)) {
+        campos.set(campo, valor);
+        if (campo === "preco") precoEmCentavos = precoVemEmCentavos(chave);
+      }
     }
 
     const idExterno = textoNormalizado(campos.get("id_externo"));
@@ -582,12 +600,19 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
     const promocaoAmbigua =
       promocao !== null && precoPromoCents === null && lerPrecoSolto(semAMoeda(promocao, escrita.moeda)) !== null;
     const precoBruto = promocaoAmbigua ? promocao : textoNormalizado(campos.get("preco"));
-    const preco_cents = promocaoAmbigua ? null : (precoPromoCents ?? precoDoFeed(campos.get("preco"), escrita));
+    const preco_cents = promocaoAmbigua
+      ? null
+      : (precoPromoCents ??
+        (precoEmCentavos ? lerPrecoEmCentavos(precoBruto) : precoDoFeed(campos.get("preco"), escrita)));
     if (preco_cents === null) {
       plano.precosRecusados.push({ referencia: idExterno, valor: precoBruto });
+      // An ambiguous sale price is a units value, even when the regular one comes in cents.
+      const motivo = precoEmCentavos && !promocaoAmbigua
+        ? t('preço em centavos inválido ("{valor}") — use um número inteiro não negativo')
+        : t('preço não reconhecido ("{valor}") — escreva assim: 5.499,00');
       plano.errosPorItem.push({
         referencia: idExterno,
-        motivo: t('preço não reconhecido ("{valor}") — escreva assim: 5.499,00').replace("{valor}", () => precoBruto),
+        motivo: motivo.replace("{valor}", () => precoBruto),
       });
       return;
     }

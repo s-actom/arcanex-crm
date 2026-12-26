@@ -409,10 +409,10 @@ function normaliza(linha: string): string {
 function ehDoModuloProvisionado(linha: string): boolean {
   const tabela = tabelaDaLinha(linha);
   if (tabela !== null && tabela in TABELAS_PROVISIONADAS) return true;
-  // 9845/9847: the hidden-contact rule is written from the foreign keys that exist. `financial_entries.sale_id` only
-  // has its key with the finance module installed (the chain, never the install state), so these three policies
+  // 9845/9847/9856: the hidden-contact rule is written from the foreign keys that exist. `financial_entries.sale_id` only
+  // has its key with the finance module installed (the chain, never the install state), so these four policies
   // differ by that clause. tests/invariants/contacto-escondido-no-modulo-instalado.test.ts covers the installed side.
-  if (/^pol\|public\.financial_entries\|contacto_escondido_(select|update|delete)\|/.test(linha)) return true;
+  if (/^pol\|public\.financial_entries\|contacto_escondido_(select|insert|update|delete)\|/.test(linha)) return true;
   if (!linha.startsWith("con|")) return false;
   const definicao = linha.split("|")[4] ?? "";
   return Object.keys(TABELAS_PROVISIONADAS).some((nome) =>

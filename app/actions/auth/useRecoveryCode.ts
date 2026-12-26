@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { safeNext } from "@/lib/auth/safe-next";
 import { z } from "zod";
 
-import { recoveryCodeWait } from "@/lib/auth/rate-limit";
+import { liberarBloqueioDeMfa, recoveryCodeWait } from "@/lib/auth/rate-limit";
 import { encerrarPushDeTodosOsAparelhos } from "@/lib/notifications/encerrar-push-de-todos-os-aparelhos";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
@@ -15,6 +15,7 @@ import { audit, hashEmail, isServiceRoleConfigured } from "@/lib/audit";
 import { createClient } from "@/lib/supabase/server";
 import { hashRecoveryCode, normalizeRecoveryCode } from "@/lib/auth/recovery-codes";
 import { esquecerDispositivosConfiaveis } from "@/lib/auth/dispositivo-confiavel";
+import { zerarTentativasNoServico } from "@/lib/auth/tentativas-no-servico";
 
 export type UseRecoveryCodeResult =
   | { ok: false; error: "invalid_or_used" }
@@ -33,6 +34,8 @@ const inputSchema = z.object({
  * answer; a failure of the database or the account service says so.
  *
  * Security:
+ *  - Attempts limited per IP and per submitted email, whether or not the
+ *    account exists; every refusal is audited with the email hashed.
  *  - 200ms artificial delay on miss (timing leak protection).
  *  - hashRecoveryCode: the same bytea literal the actions write (see the helper).
  *  - Audit emits with masked code (`AB****YZ`).
@@ -103,6 +106,14 @@ export async function useRecoveryCode(
     }
   }
   if (!row) {
+    await audit({
+      action: "auth.recovery_code_failed",
+      actorUserId: provenUserId,
+      metadata: { reason: "invalid_or_used", email_hash: hashEmail(email) },
+      requestId,
+      ip,
+      userAgent,
+    });
     await delay(200);
     return { ok: false, error: "invalid_or_used" };
   }
@@ -148,6 +159,11 @@ export async function useRecoveryCode(
   } catch (err) {
     console.error("[useRecoveryCode] failed to forget trusted devices", err);
   }
+  // Wrong codes of the removed factor must not hold back the next one.
+  await liberarBloqueioDeMfa(userId).catch((err: unknown) =>
+    console.error("[useRecoveryCode] failed to clear the second factor lock", err),
+  );
+  await zerarTentativasNoServico(userId, "mfa");
   await invalidarUsuario(userId);
 
   // 4) Audit (masked).

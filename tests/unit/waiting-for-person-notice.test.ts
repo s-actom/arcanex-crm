@@ -39,6 +39,9 @@ function database(rows: Record<string, unknown[]>) {
         order: () => chain,
         limit: () => chain,
         in: () => chain,
+        range: () => chain,
+        gte: () => chain,
+        lt: () => chain,
         or: () => chain,
         is: () => chain,
         eq: (k: string, v: unknown) => {
@@ -80,7 +83,7 @@ async function central(item: ReturnType<typeof notice>, idioma: Idioma = "pt-BR"
     database({ agent_inbox_items: [item] }) as unknown as ReturnType<typeof createAdminClient>,
   );
   vi.mocked(createClient).mockResolvedValue(
-    database({ conversations: [{ id: CONVERSATION }] }) as unknown as Awaited<ReturnType<typeof createClient>>,
+    database({ conversations: [{ id: CONVERSATION }], agent_inbox_items: [item] }) as unknown as Awaited<ReturnType<typeof createClient>>,
   );
   const response = await GET(new NextRequest("http://localhost/api/v1/ai/inbox"));
   expect(response.status).toBe(200);

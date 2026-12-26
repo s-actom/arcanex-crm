@@ -8,12 +8,14 @@ import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { resetPasswordSchema, type ResetPasswordInput } from "@/lib/auth/schemas";
+import { rememberNetwork } from "@/lib/auth/known-network";
 import { validarSenhaComContexto } from "@/lib/auth/senha-contextual";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { loadAuthUser } from "@/lib/auth/server";
 import { permanentAccessError } from "@/lib/impersonate/support";
 import { organizacoesComSenhaProvisoria } from "@/lib/auth/senha-provisoria";
 import { bloqueioProgressivoDeConta } from "@/lib/auth/rate-limit";
+import { zerarTentativasNoServico } from "@/lib/auth/tentativas-no-servico";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
 import { esquecerDispositivosConfiaveis } from "@/lib/auth/dispositivo-confiavel";
@@ -125,6 +127,12 @@ export async function trocarSenhaProvisoria(
     });
     return { ok: false, error: "update_failed" };
   }
+
+  // As falhas contadas com a senha antiga não seguram a nova.
+  await zerarTentativasNoServico(user.id, "senha");
+  // The change forgot every network (9843): keep this one, or strangers could hold the account
+  // again before the owner gets in with the new password.
+  if (user.email) await rememberNetwork(user.id, user.email, ip);
 
   // A new password means no browser stays excused from the code. Never blocks the
   // change, which already happened.

@@ -24,20 +24,24 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
+import { escritaAlcancaAConversa } from "@/lib/ai/runtime/escopo-das-escritas";
 import { mensagemDoErro } from "@/lib/atendimento/erro-de-canal";
 import { env } from "@/lib/env";
+import { alvosDoRegistro, alvosPelaMarca } from "@/lib/inbox/contato-e-pessoal";
 import type { ModuloOpcional } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { recusaDeConfiguracao } from "./alcance-de-configuracao";
 import { auditMcpToolCall } from "./audit";
 import { McpAuthError, ensureRole, ensureScope, type McpAuthResult } from "./auth";
 import { recusaDaChamada, rotuloDaRecusa } from "./desfecho-da-chamada";
+import { falhaInterna, mensagemDaExcecao } from "./falha-interna";
 import { verificarTetoDaFerramenta, verificarTetoMcp } from "./rate-limit";
 import { tamanhoDoResultado } from "./resultado-bytes";
 import { allTools } from "./tools";
 import { catalogEntry, deCapacidadeDesligada, deModuloDesligado } from "./tools/catalog";
-import { higienizarUuidsDeAterro } from "./uuid-de-aterro";
+import { FILTRO_SEM_REGISTRO, higienizarUuidsDeAterro, recusaDeFiltroDeAterro } from "./uuid-de-aterro";
 import { higienizarEmailsDeAterro } from "./email-de-aterro";
 import { INSTRUCOES, crmGetGuide, versaoEmExecucao } from "./guia";
 import type { McpContext, McpToolDefinition } from "./types";
@@ -234,6 +238,29 @@ export function dicasDaFerramenta(
   };
 }
 
+/** Same reason the contact and deal tools already give (spec 21, step 12). */
+const CONTATO_PESSOAL = {
+  permitido: false,
+  motivo: "contato_pessoal",
+  mensagem:
+    "este contato foi marcado como pessoal — ele está fora da operação: não leia nem escreva nada dele; " +
+    "siga a conversa com quem está falando.",
+} as const;
+
+/** Whether an id in the call points at a personal contact. Throws when the mark cannot be read. */
+async function apontaParaPessoal(ctx: McpContext, args: Record<string, unknown>): Promise<boolean> {
+  const alvos = [
+    ...alvosDoRegistro(args.target_kind, args.target_id, args),
+    ...alvosDoRegistro("crm_task", args.task_id, null),
+    ...alvosDoRegistro("cron_job", args.followup_id, null),
+  ];
+  if (alvos.length === 0) return false;
+  const pessoais = await alvosPelaMarca(ctx.organizationId, alvos, true).catch((err: unknown) => {
+    throw new Error(falhaInterna(ctx, "mcp.contato_pessoal", err));
+  });
+  return pessoais.size > 0;
+}
+
 export function createMcpServer(
   auth: McpAuthResult,
   requestId: string,
@@ -247,6 +274,8 @@ export function createMcpServer(
   );
 
   const supabase = createAdminClient();
+  // A personal contact is read only by the person who marked it, and a token is not a person: the same cut as the API.
+  const supabaseDeLeitura = createAdminClient({ semPessoal: true });
   const chamadas = new Map<string, (recebidos: unknown) => Promise<CallToolResult>>();
 
   // O manual vem primeiro na lista e só existe aqui, no servidor externo: fora
@@ -278,7 +307,7 @@ export function createMcpServer(
         apiTokenId: auth.apiTokenId,
         tokenScopes: auth.scopes,
         requestId,
-        supabase,
+        supabase: tool.category === "read" && !tool.alcancaPessoal ? supabaseDeLeitura : supabase,
       };
       // Até a validação terminar não há argumento conferido para guardar.
       let argsAudit: Record<string, unknown> = {};
@@ -342,6 +371,20 @@ export function createMcpServer(
           });
           return { isError: true, content: [{ type: "text", text: recusaDosArgumentos.mensagem }] };
         }
+        const recusaDoFiltro = recusaDeFiltroDeAterro(tool.camposDeFiltro, higiene.descartados);
+        if (recusaDoFiltro !== null) {
+          await auditMcpToolCall({
+            ctx,
+            toolName: tool.name,
+            args: argsAudit,
+            durationMs: Date.now() - startedAt,
+            success: false,
+            errorMessage: FILTRO_SEM_REGISTRO,
+            desfecho: "recusa",
+            motivo: FILTRO_SEM_REGISTRO,
+          });
+          return { isError: true, content: [{ type: "text", text: recusaDoFiltro }] };
+        }
         // Empresa suspensa: só a privacidade responde (LGPD nunca é
         // bloqueada). Depois do teto — a integração em laço não escreve
         // auditoria sem freio — e antes de tudo que custa.
@@ -354,6 +397,12 @@ export function createMcpServer(
           );
         }
         ensureScope(auth.scopes, tool.requiresScope);
+        // Ferramenta de configuração do assistente: quem decide é a regra de
+        // `./alcance-de-configuracao`, a mesma que `crm_get_guide` anuncia em
+        // `seu_token.configura`. Vem antes do papel da ferramenta para a
+        // primeira recusa do token comum ser a da API (`lib/api/auth-dual.ts`).
+        const semAlcance = recusaDeConfiguracao(tool, auth.scopes, auth.role);
+        if (semAlcance !== null) throw new McpAuthError(-32002, 403, semAlcance);
         ensureRole(auth.role, tool.requiresRole);
         // O teto próprio vem DEPOIS do papel: a chamada recusada não lê nada,
         // e não pode gastar a cota de quem tem o papel.
@@ -361,7 +410,16 @@ export function createMcpServer(
           await verificarTetoDaFerramenta(auth, tool.name, tool.tetoPorMinuto);
         }
 
-        const result = await tool.handler(args as never, ctx);
+        // A conversa que a escrita recebe por id tem de estar ao alcance de quem
+        // chama. Um ponto só, antes de qualquer handler; a recusa sai pela mesma
+        // régua das outras (`recusaDaChamada`), auditada e com `isError`.
+        const alcance =
+          !tool.alcancaPessoal && (await apontaParaPessoal(ctx, args))
+            ? CONTATO_PESSOAL
+            : tool.category === "read"
+              ? null
+              : await escritaAlcancaAConversa(ctx.supabase, ctx.organizationId, ctx.actor, tool.name, args);
+        const result = alcance?.permitido === false ? alcance : await tool.handler(args as never, ctx);
         const durationMs = Date.now() - startedAt;
         // Mesma regra do ingresso do agente (`lib/ai/runtime/tools.ts`, #484):
         // o vazio que a tool declara não é sucesso. Sem isto, a mesma busca
@@ -418,7 +476,9 @@ export function createMcpServer(
       } catch (err) {
         let message: string;
         if (err instanceof Error) {
-          message = err.message;
+          // `ApiError` de status 500 ou maior passa por `falhaInterna`, salvo
+          // `FalhaExplicada`; todo outro `Error` sai com a própria mensagem.
+          message = mensagemDaExcecao(ctx, tool, err);
         } else {
           // O ERRO DO BANCO NÃO É `Error`: `if (error) throw error` com o
           // retorno do supabase-js lança `{ code, message, details, hint }`.

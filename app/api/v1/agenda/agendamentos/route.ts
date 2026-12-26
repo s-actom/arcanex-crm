@@ -35,6 +35,8 @@ import { requireRole } from "@/lib/auth/require-role";
 import { callerOf, sessionSees } from "@/lib/contacts/session-sees";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
+import { pessoaisEntre } from "@/lib/inbox/contato-e-pessoal";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
 import { amigoBookingContextSchema } from "@/lib/amigo/agenda";
@@ -529,6 +531,17 @@ async function despachar<T>(
   }
   if (!(await sessionSees(callerOf(authz), "conversations", alvo.conversation_id))) {
     return fail("not_found", t("Conversa não encontrada."), 404, { requestId });
+  }
+  // Contato pessoal responde ao token como contato que não existe. Fica aqui, e não no handler, para
+  // valer nos três caminhos de marcar: serviço, Amigo e agenda local.
+  const contatoDoCorpo = (parsed.data as { contact_id?: unknown }).contact_id;
+  if (authz.via === "token" && (await pessoaisEntre(organizationId, "contacts", [contatoDoCorpo])).size > 0) {
+    return fail("not_found", t("Contato não encontrado."), 404, { requestId });
+  }
+  const conversaDoCorpo = (parsed.data as { conversation_id?: string | null }).conversation_id;
+  if (authz.via === "token" && conversaDoCorpo) {
+    const fora = await conversaForaDoAlcance(supabase, authz, conversaDoCorpo, { requestId, t });
+    if (fora) return fora;
   }
 
   try {

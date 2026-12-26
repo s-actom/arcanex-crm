@@ -60,6 +60,11 @@ vi.mock("@/lib/agenda/consulta", async (original) => ({
   idDoTipoPorSlug: async () => "tipo-1",
 }));
 
+// Whose contact it is has its own test (mcp-contato-pessoal.test.ts): here nobody's is personal.
+vi.mock("@/lib/inbox/contato-e-pessoal", async (original) => ({
+  ...(await original<object>()),
+  alvosPelaMarca: async () => new Set(),
+}));
 vi.mock("@/lib/mcp/tools", async () => {
   const { crmListContactOrders } = await vi.importActual<typeof Comercio>("@/lib/mcp/tools/comercio");
   const { crmGetAiAgentTurn } = await vi.importActual<typeof Agentes>("@/lib/mcp/tools/agentes");
@@ -77,7 +82,8 @@ async function chamar(name: string, args: Record<string, unknown>) {
       role: "admin",
       actor: { type: "user", id: "00000000-0000-4000-8000-000000000002" },
       apiTokenId: "tok",
-      scopes: ["mcp:read", "mcp:write"],
+      // `config:read`: crm_get_ai_agent_turn lê a configuração do assistente.
+      scopes: ["mcp:read", "mcp:write", "config:read"],
     },
     REQUEST_ID,
   );

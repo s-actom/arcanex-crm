@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The second factor hook goes on only after the database says its function is there.
+# The hooks that count sign-in attempts go on only after the database says its function is there.
 # The database itself is exercised by teto-gotrue-real.sh.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -16,9 +16,9 @@ dc_supabase() { echo "$*" >>"$tmp/dc"; [ "$DC" = ok ]; }
 
 chama() { # chama <database answer: t|f|ilegivel> <current value or empty> [docker: ok|falha]
   BASE="$1" DC="${3:-ok}" SINGLE_SERVER=1
-  : >"$tmp/dc"; : >"$tmp/.env"; [ -z "$2" ] || echo "ARCANEX_MFA_BRAKE=$2" >"$tmp/.env"
-  saida="$(ligar_travao_do_segundo_fator 2>&1)"; rc=$?
-  valor="$(valor_do_env "$tmp/.env" ARCANEX_MFA_BRAKE)"
+  : >"$tmp/dc"; : >"$tmp/.env"; [ -z "$2" ] || echo "LIMITE_DE_TENTATIVAS_NO_AUTH=$2" >"$tmp/.env"
+  saida="$(ligar_limite_de_tentativas 2>&1)"; rc=$?
+  valor="$(valor_do_env "$tmp/.env" LIMITE_DE_TENTATIVAS_NO_AUTH)"
   subidas="$(grep -c 'up -d --no-deps auth' "$tmp/dc")"
 }
 chama t "";      ok "função na base: liga e recria o auth" test "$rc $valor $subidas" = "0 true 1"
@@ -28,6 +28,6 @@ ok "função sumiu: avisa" test -n "$saida"
 chama f "";      ok "nunca ligado e sem função: não recria" test "$rc $subidas" = "0 0"
 chama ilegivel true; ok "base ilegível: fica como estava e diz por quê" test "$rc $valor $subidas" = "1 true 0" -a -n "$saida"
 chama t false falha; ok "o auth não subiu: volta ao valor anterior para tentar de novo" test "$rc $valor" = "1 false"
-SINGLE_SERVER=0; : >"$tmp/dc"; ligar_travao_do_segundo_fator
+SINGLE_SERVER=0; : >"$tmp/dc"; ligar_limite_de_tentativas
 ok "fora do single-server: não toca em nada" test "$? $(wc -l <"$tmp/dc" | tr -d ' ')" = "0 0"
 [ "$FALHAS" = 0 ] && echo ok || { echo "$FALHAS falha(s)"; exit 1; }

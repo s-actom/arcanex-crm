@@ -25,6 +25,7 @@
 import type { NextRequest, NextResponse } from "next/server";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+import { lerCorpoComTeto, TETO_DO_AVISO } from "@/lib/api/corpo-com-teto";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
@@ -42,6 +43,7 @@ import {
   type LinhaDoPonteiro,
 } from "../ponteiro-lgpd";
 import { abrirPedidosDerivados, registrarFalhaDoDerivado } from "../pedido-derivado";
+import { mayAuditRefusal, missingSecret } from "@/lib/webhooks/store-receiver";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -98,7 +100,9 @@ function verifyHmacSha256(
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   // 1. Read raw body for HMAC
-  const rawBody = await req.text();
+  const lido = await lerCorpoComTeto(req, TETO_DO_AVISO, {});
+  if (!lido.ok) return lido.response;
+  const rawBody = await lido.corpo.text();
 
   // 2. Parse JSON
   let body: NuvemshopCustomerRedactPayload;
@@ -147,17 +151,29 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const orgId: string = integration.organization_id;
 
   // 4. Decrypt webhook secret and verify HMAC
+  if (missingSecret(integration.webhook_secret_encrypted)) {
+    if (await mayAuditRefusal(orgId)) {
+      await audit({
+        action: "webhook.hmac_invalid",
+        organizationId: orgId,
+        metadata: { reason: "missing_secret", event: "customer/redact", store_id: storeId },
+      });
+    }
+    return fail("unauthenticated", "invalid_signature", 401);
+  }
   const dec = await admin.rpc("fn_decrypt_oauth", {
     ciphertext: integration.webhook_secret_encrypted,
   });
 
   if (dec.error || !dec.data) {
     console.error(`[lgpd-customer-redact] decrypt failed for org=${orgId}: ${dec.error?.message}`);
-    await audit({
-      action: "webhook.hmac_invalid",
-      organizationId: orgId,
-      metadata: { reason: "decrypt_failed", event: "customer/redact", store_id: storeId },
-    });
+    if (await mayAuditRefusal(orgId)) {
+      await audit({
+        action: "webhook.hmac_invalid",
+        organizationId: orgId,
+        metadata: { reason: "decrypt_failed", event: "customer/redact", store_id: storeId },
+      });
+    }
     return fail("internal_error", "decrypt_failed", 500);
   }
 
@@ -167,11 +183,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     req.headers.get("X-Linkedstore-Hmac-Sha256");
 
   if (!verifyHmacSha256(rawBody, sigHeader, clientSecret)) {
-    await audit({
-      action: "webhook.hmac_invalid",
-      organizationId: orgId,
-      metadata: { event: "customer/redact", store_id: storeId },
-    });
+    if (await mayAuditRefusal(orgId)) {
+      await audit({
+        action: "webhook.hmac_invalid",
+        organizationId: orgId,
+        metadata: { event: "customer/redact", store_id: storeId },
+      });
+    }
     console.warn(`[lgpd-customer-redact] HMAC invalid for org=${orgId} store_id=${storeId}`);
     return fail("unauthenticated", "invalid_signature", 401);
   }

@@ -92,7 +92,7 @@ vi.mock("@/lib/ai/usage/registrar-chamada", () => ({
   registrarChamadaDeIa: async () => undefined,
 }));
 
-import { AudioSocketCallBridge } from "./audioSocketBridge";
+import { AudioSocketCallBridge, CONFIRMATION_DEADLINE_MS } from "./audioSocketBridge";
 import { confirmSession } from "./fake-realtime-provider";
 import { handleAudioSocketConnection } from "./index";
 
@@ -131,7 +131,12 @@ beforeEach(() => {
   fakes.direcao = "inbound";
 });
 
-function abrirPonte(falaPrimeiro: boolean | undefined) {
+function abrirPonte(
+  falaPrimeiro: boolean | undefined,
+  knowledgeSourceIdsPromise = Promise.resolve<string[]>([]),
+  onCallEnded = () => {},
+  onVoiceFailed = () => {},
+) {
   const socket = socketDeBrinquedo();
   ponte = new AudioSocketCallBridge(socket as never, {
     callId: "call1",
@@ -141,8 +146,9 @@ function abrirPonte(falaPrimeiro: boolean | undefined) {
     voiceSpeed: 1,
     voiceModel: "gpt-realtime",
     onTranscriptTurn: () => {},
-    onCallEnded: () => {},
-    knowledgeSourceIdsPromise: Promise.resolve([]),
+    onCallEnded,
+    onVoiceFailed,
+    knowledgeSourceIdsPromise,
     searchKnowledge: async () => ({ trechos: [] }),
     ...(falaPrimeiro === undefined ? {} : { falaPrimeiro }),
   });
@@ -220,5 +226,57 @@ describe("o fio: o idioma da organização chega à transcrição (#6030)", () =
 
   it("the language could not be read: none is forced", async () => {
     expect(await idiomaDaSessao()).toBeUndefined();
+  });
+});
+
+
+describe("voice session startup deadline", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  // Guarantees: one deadline covers the knowledge lookup too. Past it the team is told, nothing is
+  // asked of the provider, the call ends after the notice, and a late lookup revives nothing.
+  it("ends a silent call when the WebSocket is open but the knowledge lookup is stuck", async () => {
+    let resolveSources!: (sources: string[]) => void;
+    const sources = new Promise<string[]>((resolve) => { resolveSources = resolve; });
+    const ended = vi.fn();
+    const failed = vi.fn();
+    const socket = abrirPonte(true, sources, ended, failed);
+    fakes.ultimoWs!.emit("open");
+
+    await vi.advanceTimersByTimeAsync(CONFIRMATION_DEADLINE_MS - 1);
+    expect(failed).not.toHaveBeenCalled();
+    expect(ended).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(failed.mock.calls).toEqual([[{ cause: "unconfirmed" }]]);
+    expect(ponte!.usoDaSessao().erro?.message).toBe("voice session: unconfirmed");
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(ended).toHaveBeenCalledTimes(1);
+    expect(socket.end).toHaveBeenCalledTimes(1);
+
+    resolveSources(["source-1"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(enviados()).toEqual([]);
+    expect(ended).toHaveBeenCalledTimes(1);
+    expect(failed).toHaveBeenCalledTimes(1);
+  });
+
+  // Guarantees: the AI is asked to speak only after the provider shows the company's instructions,
+  // and a confirmed call outlives the deadline with its knowledge tool.
+  it("keeps a ready call open beyond startup deadline and retains the knowledge tool", async () => {
+    const ended = vi.fn();
+    const failed = vi.fn();
+    abrirPonte(true, Promise.resolve(["source-1"]), ended, failed);
+    fakes.ultimoWs!.emit("open");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(enviados()).toEqual(["session.update"]);
+    confirmSession(fakes.ultimoWs!);
+    await vi.advanceTimersByTimeAsync(CONFIRMATION_DEADLINE_MS + 100);
+    expect(failed).not.toHaveBeenCalled();
+    expect(ended).not.toHaveBeenCalled();
+    expect(enviados()).toEqual(["session.update", "response.create"]);
+    const session = JSON.parse(fakes.ultimoWs!.send.mock.calls[0]![0] as string);
+    expect(session.session.tools).toEqual(expect.arrayContaining([expect.objectContaining({ name: "consultar_conhecimento" })]));
   });
 });

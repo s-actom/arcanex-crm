@@ -62,7 +62,7 @@ if acesso_pendente && [ "$(ler_registo etapa)" = ficheiros ] && marca_deste_banc
   pausar_o_que_fala_com_o_banco
   repor_os_ficheiros || { avisar_sistema_desligado; exit 1; }
   servicos="$(ler_registo servicos)"
-  travao_do_segundo_fator
+  travao_do_login
   acesso_concluido || die "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$PROJECT_DIR")"
   manutencao_desce
   religar_o_supabase
@@ -368,6 +368,19 @@ juntar_as_contas() {
 contas=""
 dizer_quem_voltou() { [ -z "$(as_que volta)" ] || c_ylw "$(t "⚠ Contas apagadas depois da cópia que voltaram com ela: {1}." "$(as_que volta)")"; }
 as_que() { printf '%s\n' "$contas" | sed -n "s/^$1|//p" | paste -sd ',' - | sed 's/,/, /g'; }
+# What this database takes, outside `public`: psql reads the rows of a COPY refused at its first line as commands,
+# and restricted mode then refuses the whole file. Realtime alone makes a table a day that no other project has.
+# shellcheck disable=SC2016
+DESTINO="$(pg_container postgres:17-alpine psql "$(url_do_restore)" -tAc "/*destino-da-carga*/
+  with n as (select oid, nspname from pg_namespace where nspname <> 'public' and nspname !~ '^(pg_|information_schema\$)')
+  select '*|' || has_database_privilege(current_database(), 'create')
+  union all
+  select nspname || '|' || has_schema_privilege(oid, 'create') from n
+  union all
+  select n.nspname || '.' || c.relname || '|' || case when has_schema_privilege(n.oid, 'usage') and has_table_privilege(c.oid, 'insert') and not row_security_active(c.oid)
+      then (select coalesce(string_agg(a.attname, ','), '') from pg_attribute a where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped) else '' end
+    from pg_class c join n on n.oid = c.relnamespace where c.relkind in ('r', 'p')" </dev/null)" \
+  || die "$(t "O banco não respondeu. Não mexi nele.")"
 contas_vivas="$(pg_container postgres:17-alpine psql "$(url_do_restore)" \
   -tAc "/*contas-vivas*/ select exists (select 1 from auth.users)" </dev/null)" \
   || [ $? -eq 1 ] || die "$(t "Não consegui juntar as contas da cópia às que já existem neste projeto (veja acima): nada foi carregado.")"   # 1: no such table here
@@ -395,10 +408,11 @@ marca_da_carga="$(cat "$(arquivo_em_curso)")"
 # CHECKED: if anon or authenticated can still use `public`, nothing is loaded.
 # Keys this database already had (an installation whose `public` was emptied) would make the
 # load refuse the ones of the copy, which are what opens its data. They get another name.
+marca_das_chaves=".antes-$(date -u +%Y%m%d%H%M%S)$$"
 # shellcheck disable=SC2016
 chaves_que_ficam='do $chaves$ begin
   if to_regclass($n$private.app_secrets$n$) is not null then
-    update private.app_secrets set name = name || $n$.antes-$n$ || to_char(now(), $n$YYYYMMDDHH24MISSUS$n$);
+    update private.app_secrets set name = name || $n$'"$marca_das_chaves"'$n$;
   end if; end $chaves$;'
 pg_container -v "$FECHO:/fecho.sql:ro" postgres:17-alpine psql "$(url_do_restore)" \
     -q -v ON_ERROR_STOP=1 -f /fecho.sql -c "$chaves_que_ficam" </dev/null \
@@ -412,12 +426,37 @@ porta="$(porta_aberta)" \
 # A counter outside `public` never goes back: in a project that went on the numbers after the
 # copy are taken, and every sign in would fail until the counter passed them.
 corpo_do_dump() {
-  gunzip -c "$DUMP" | awk -v chave="$chave" -v ate="$linha_da_porta" -v vivas="$contas_vivas" '
-    BEGIN { print "\\restrict " chave }
+  gunzip -c "$DUMP" | DESTINO="$DESTINO" awk -v chave="$chave" -v ate="$linha_da_porta" -v vivas="$contas_vivas" -v saltadas="$MEUS_TMP.saltadas" '
+    # A schema that is not here, or where this account creates tables, gets them from the file itself.
+    function recusado(cab,   nome, esquema, i, k, cols) {
+      sub(/^COPY /, "", cab); nome = cab; sub(/ .*/, "", nome); gsub(/"/, "", nome)
+      esquema = nome; sub(/[.].*/, "", esquema)
+      # Ours, not of the platform: without them (`private` has the keys that open the data) the copy must stop, not go on.
+      if (esquema == "public" || esquema == "private") return ""
+      if (!(esquema in tem)) return tem["*"] == "false" ? nome : ""
+      if (!(nome in tem)) return tem[esquema] == "false" ? nome : ""
+      sub(/^[^(]*[(]/, "", cab); sub(/[)] FROM stdin;$/, "", cab); gsub(/[" ]/, "", cab)
+      k = split(cab, cols, ",")
+      for (i = 1; i <= k; i++) if (!index("," tem[nome] ",", "," cols[i] ",")) return nome
+      return ""
+    }
+    BEGIN {
+      k = split(ENVIRON["DESTINO"], l, "\n")
+      for (i = 1; i <= k; i++) { p1 = index(l[i], "|"); if (p1) tem[substr(l[i], 1, p1 - 1)] = substr(l[i], p1 + 1) }
+      print "\\restrict " chave
+    }
     ate && NR >= ate { next }
     !dentro && /^\\(un)?restrict / { next }
-    !dentro && /^COPY .* FROM stdin;$/ { dentro = 1; fora = (vivas != "" && $0 ~ ("^COPY auth[.](" vivas ") ")) }
-    dentro && /^\\\.$/ { dentro = 0; if (fora) { fora = 0; next } }
+    !dentro && /^COPY .* FROM stdin;$/ {
+      dentro = 1; linhas = 0; aqui_nao = recusado($0)
+      fora = (aqui_nao != "" || (vivas != "" && $0 ~ ("^COPY auth[.](" vivas ") "))); cabeca = NR
+    }
+    dentro && NR > cabeca && !/^\\\.$/ { linhas++ }
+    dentro && /^\\\.$/ {
+      # The live rooms and the version of each service belong to the server; `auth` is checked, and named, below.
+      if (aqui_nao != "" && linhas && aqui_nao !~ /^(_?realtime|auth)[.]|migrations$/) print aqui_nao > saltadas
+      dentro = 0; if (fora) { fora = 0; next }
+    }
     !dentro && !fora && /^SELECT pg_catalog\.setval\(.[^,()]+., [0-9]+, (true|false)\);$/ && !/setval\(.public\./ {
       split($0, p, /[(,)] */); nome = substr(p[2], 2, length(p[2]) - 2)
       print "SELECT pg_catalog.setval(" p[2] ", greatest(" p[3] ", last_value), is_called or " p[4] ") FROM " nome ";"; next
@@ -438,6 +477,8 @@ fi
 if [ "${estados[2]}" -ne 0 ]; then
   c_ylw "⚠ não consegui escrever o log da carga em ${TMPDIR:-/tmp} (disco cheio?). A carga correu; quem decide é a conferência."
 fi
+dizer_saltadas() { [ ! -s "$MEUS_TMP.saltadas" ] || c_ylw "$(t "⚠ Este projeto não tem, ou não deixa escrever, estas tabelas internas do Supabase, e as linhas delas ficaram só na cópia: {1}." "$(paste -sd ' ' "$MEUS_TMP.saltadas")")"; }
+dizer_saltadas
 if grep -q 'backslash commands are restricted' "$psql_log" 2>/dev/null; then
   die "O arquivo $DUMP traz comandos do psql, que um backup não tem: recusei-os (nenhum correu). NADA foi considerado restaurado. Não use este arquivo."
 fi
@@ -488,7 +529,13 @@ conf_dir="$(mktemp -d "$MEUS_TMP.conf.XXXXXX")" \
 #    auth só é guardado quando é EXATAMENTE `COPY auth.<nome> (<colunas>) FROM
 #    stdin;` com nomes simples; fora disso a tabela não é recarregada, e a
 #    conferência decide.
-if ! gunzip -c "$DUMP" 2>/dev/null | awk -v dir="$conf_dir" '
+# For a paired local archive, the two Storage metadata tables are checked
+# separately. Their result cannot override the public/auth verification.
+esperado_storage=""
+if [ "${SINGLE_SERVER:-0}" = "1" ] && [ -f "$STORAGE_TAR" ]; then
+  esperado_storage="$conf_dir/esperado-storage"
+fi
+if ! gunzip -c "$DUMP" 2>/dev/null | awk -v dir="$conf_dir" -v storage_arq="$esperado_storage" '
       BEGIN { q = "(\"([^\"]|\"\")*\"|[^ .\"(]+)" }
       !dentro && /^COPY / {
         # A quoted name may hold a line break: the header ends where it says so.
@@ -498,7 +545,13 @@ if ! gunzip -c "$DUMP" 2>/dev/null | awk -v dir="$conf_dir" '
         # The name stays as pg_dump quotes it; these two would break the lines below.
         gsub(/\n/, "\001", nome); gsub(/[|]/, "\002", nome)
         dentro = 1; alvo = ""; bloco = ""; n = 0
-        if (nome ~ /^public\./ || (nome ~ /^auth\./ && nome != "auth.schema_migrations")) alvo = nome
+        # The keys that open the data: a copy that came back without them did not come back.
+        if (nome ~ /^public\./ || nome == "private.app_secrets" || (nome ~ /^auth\./ && nome != "auth.schema_migrations")) alvo = nome
+        else if (storage_arq != "") {
+          # pg_dump may quote these names; only the two bare ones reach the query.
+          sem_aspas = nome; gsub(/"/, "", sem_aspas)
+          if (sem_aspas == "storage.objects" || sem_aspas == "storage.buckets") alvo = sem_aspas
+        }
         id = "(\"[a-z_][a-z0-9_]*\"|[a-z_][a-z0-9_]*)"
         if (alvo ~ /^auth\./ && $0 ~ ("^COPY auth\\.[a-z_][a-z0-9_]* \\(" id "(, " id ")*\\) FROM stdin;$")) {
           bloco = dir "/copy." (++k); print > bloco
@@ -507,7 +560,8 @@ if ! gunzip -c "$DUMP" 2>/dev/null | awk -v dir="$conf_dir" '
       }
       dentro && /^\\\.$/ {
         if (bloco != "") { print > bloco; close(bloco) }
-        if (alvo ~ /^public\./) printf "%s|%d\n", alvo, n
+        if (alvo ~ /^(public|private)\./) printf "%s|%d\n", alvo, n
+        else if (alvo ~ /^storage\./) printf "%s|%d\n", alvo, n > storage_arq
         else if (alvo != "" && n > 0) printf "%s|%d%s\n", alvo, n, (bloco != "" ? "|" k : "")
         dentro = 0; next
       }
@@ -538,7 +592,7 @@ fi
 #    psql. É esta lista que diz o que FALTOU — uma tabela do dump que não
 #    aparece aqui não voltou.
 if ! pg_container postgres:17-alpine psql "$(url_do_restore)" -tA \
-      -c "/*conf-tabelas*/ select translate(quote_ident(n.nspname) || '.' || quote_ident(c.relname), E'\\n|', E'\\001\\002') from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public','auth') and c.relkind in ('r','p') order by 1" \
+      -c "/*conf-tabelas*/ select translate(quote_ident(n.nspname) || '.' || quote_ident(c.relname), E'\\n|', E'\\001\\002') from pg_class c join pg_namespace n on n.oid = c.relnamespace where (n.nspname in ('public','auth') or (n.nspname = 'private' and c.relname = 'app_secrets')) and c.relkind in ('r','p') order by 1" \
       </dev/null > "$conf_dir/existentes" 2>"$conf_dir/tabelas.err"; then
   cat "$conf_dir/tabelas.err" >&2 2>/dev/null || true
   rm -rf "$conf_dir" "$psql_log"
@@ -568,7 +622,7 @@ fi
 #    desliga na carga INTEIRA os gatilhos e as FKs de todos os schemas
 #    (inclusive os do Storage), e aceitaria linha órfã: esta recarga não muda
 #    nada no que já entrou.
-query_linhas="$(awk -F'|' -v aspa="$(printf '\047')" -v existentes_arq="$conf_dir/existentes" '
+query_linhas="$(awk -F'|' -v aspa="$(printf '\047')" -v antigas="$marca_das_chaves" -v existentes_arq="$conf_dir/existentes" '
   FILENAME == existentes_arq { existe[$1] = 1; next }
   ($1 in existe) {
     rotulo = $1
@@ -578,6 +632,8 @@ query_linhas="$(awk -F'|' -v aspa="$(printf '\047')" -v existentes_arq="$conf_di
     gsub(/\002/, "|", nome)
     printf "%sselect %s%s%s as t, count(*) as n from %s", \
       (montado++ ? " union all " : ""), aspa, rotulo, aspa, nome
+    # Only the keys of the copy: the ones already here got another name before the load.
+    if ($1 == "private.app_secrets") printf " where right(name, %d) <> %s%s%s", length(antigas), aspa, antigas, aspa
   }
 ' "$conf_dir/existentes" "$conf_dir/esperado")"
 
@@ -660,16 +716,36 @@ if [ -n "$relatorio" ]; then
   die "O dump NÃO restaurou: a conferência do resultado acusou $qtd_fora tabela(s) fora do que os COPY do dump declaram (acima). NADA foi considerado restaurado: o banco está incompleto, e repetir não conserta sozinho. Não ligue o sistema neste banco."
 fi
 
-# Passou: o psql pode ter IMPRESSO o que quiser (o dump sem --clean grita em
-# banco novo, e o supabase_admin grita "multiple primary keys"), mas o que o
-# dump declara está no banco, linha a linha. O número de erros vira aviso, não
-# veredito.
+# Check the metadata before the baseline can seed buckets. Query these two
+# allowlisted tables separately so a missing table or failed count only warns.
+storage_incompleto=""
+if [ -s "$esperado_storage" ]; then
+  while IFS='|' read -r tabela_storage linhas_storage; do
+    if ! obtido_storage="$(pg_container postgres:17-alpine psql "$(url_do_restore)" -tAc \
+        "/*conf-storage*/ select count(*) from $tabela_storage" </dev/null 2>/dev/null)" \
+        || [[ ! "$obtido_storage" =~ ^[0-9]+$ ]]; then
+      c_ylw "    ⚠ $tabela_storage (esperado $linhas_storage linha(s), obtido: contagem indisponível)."
+    elif [ "$obtido_storage" != "$linhas_storage" ]; then
+      c_ylw "    ⚠ $tabela_storage (esperado $linhas_storage linha(s), obtido $obtido_storage)."
+    else
+      continue
+    fi
+    storage_incompleto=1
+  done < "$esperado_storage"
+fi
+
+# The public/auth verification passed. Keep the psql error summary consistent
+# with any separate Storage metadata warning.
 erros_impressos="$(grep -cE '^(ERROR|FATAL|PANIC):' "$psql_log" 2>/dev/null || true)"
 tabelas_conferidas="$(grep -c . "$conf_dir/esperado" || true)"
 linhas_conferidas="$(awk -F'|' '{ t += $2 } END { printf "%d", t + 0 }' "$conf_dir/esperado")"
 rm -rf "$conf_dir"; rm -f "$psql_log"
 if [ "${erros_impressos:-0}" -gt 0 ]; then
-  c_dim "  (o psql imprimiu $erros_impressos erro(s) acima — nenhum deles custou uma linha: quem decide o veredito é a conferência do resultado)"
+  if [ -n "$storage_incompleto" ]; then
+    c_dim "  (o psql imprimiu $erros_impressos erro(s) acima — confira o aviso sobre os metadados dos anexos)"
+  else
+    c_dim "  (o psql imprimiu $erros_impressos erro(s) acima — nenhum deles custou uma linha: quem decide o veredito é a conferência do resultado)"
+  fi
 fi
 
 # ── AS REGRAS DE ACESSO VOLTAM PELO BASELINE ────────────────────────────────
@@ -748,6 +824,17 @@ else
   marca_da_carga="$(cat "$(arquivo_em_curso)")"
 fi
 
+# repor_os_ficheiros claims success on its own: when the Storage metadata did not
+# match, that line says so instead.
+if [ -n "$storage_incompleto" ]; then
+  c_grn() {
+    if [ "$*" = "✓ anexos restaurados" ]; then
+      c_ylw "$(t "⚠ Os arquivos dos anexos foram extraídos, mas os metadados do Storage não conferem. Veja as contagens acima e confira se consegue acessar os anexos.")"
+    else
+      paint 32 "$*"
+    fi
+  }
+fi
 faltam=""
 repor_os_ficheiros || faltam=1
 if [ "${SINGLE_SERVER:-0}" = 1 ] && [ ! -f "$STORAGE_TAR" ]; then
@@ -758,12 +845,13 @@ fi
 [ -z "$faltam" ] || exit 1
 
 # Only now, with everything in place, does the record end and the rest come back.
-travao_do_segundo_fator
+travao_do_login
 acesso_concluido || c_ylw "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$PROJECT_DIR")"
 marca_da_carga=""
 religar_tudo
 conferir_o_env_da_copia
 c_grn "✓ banco restaurado — $tabelas_conferidas tabela(s) de public/auth conferidas contra os COPY do dump ($linhas_conferidas linha(s)); regras de acesso reaplicadas"
+dizer_saltadas
 listar_o_que_o_produto_nao_declara
 dizer_quem_voltou
 c_ylw "$(t "⚠ Voltou o que estava na cópia: quem foi removido de propósito depois dela tem de ser removido outra vez.")"

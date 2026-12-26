@@ -355,6 +355,27 @@ describe("a ORDEM do veto — o teto de gasto não cala a triagem determinístic
     expect(itensDeOrcamento(operacoes)).toEqual([]);
   });
 
+  // `skipped` closes the event: the customer asked for a person, and nobody would ever know.
+  it("a passagem não chegou a começar: o evento falha, para ser tentado de novo", async () => {
+    montar({}, { avisosNoMes: 1, itensAbertos: 0 }, INBOUND_PEDINDO_HUMANO);
+    const admin = createAdminClient() as unknown as { from: (t: string) => { select: (c: string) => unknown } };
+    const from = admin.from;
+    admin.from = (tabela) => {
+      const q = from(tabela);
+      const select = q.select;
+      if (tabela === "conversations")
+        q.select = (colunas) => {
+          if (!colunas?.includes("last_outbound_at")) return select(colunas);
+          const falha: Record<string, unknown> = { maybeSingle: async () => ({ data: null, error: { message: "timeout" } }) };
+          falha.eq = () => falha;
+          return falha;
+        };
+      return q;
+    };
+
+    await expect(processMessageReceived(eventRow)).rejects.toThrow("handoff_not_started:conversation_read_failed");
+  });
+
   it("saudação sem publicação não finge handoff por orçamento",async()=>{
     const {operacoes}=montar({}, {avisosNoMes:1,itensAbertos:0});
     const result=await processMessageReceived(eventRow);

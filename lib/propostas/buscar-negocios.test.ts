@@ -121,3 +121,22 @@ describe("buscarNegociosParaProposta", () => {
     await expect(buscarNegociosParaProposta(db, "org-a", "maria")).rejects.toEqual({ message: "boom" });
   });
 });
+
+describe("a short decimal is not a phone number", () => {
+  const phoneFilter = async (term: string) => {
+    const { db, consultas } = banco([]);
+    await buscarNegociosParaProposta(db, "org-a", term);
+    return consultas.some((q) => q.some((p) => p[0] === "or" && String(p[1]).includes("phone_number")));
+  };
+
+  it.each(["1.5", "12.5", "1.50"])("%s stays out of the phone filter and still searches the title", async (term) => {
+    expect(await phoneFilter(term)).toBe(false);
+    const { db, consultas } = banco([]);
+    await buscarNegociosParaProposta(db, "org-a", term);
+    expect(consultas.some((q) => q.some((p) => p[0] === "filter" && p[1] === "title"))).toBe(true);
+  });
+
+  it.each(["9", "99", "999", "+35", "+55", "351", "(11) 9", "912.345"])("%s still searches phones", async (term) => {
+    expect(await phoneFilter(term)).toBe(true);
+  });
+});

@@ -21,6 +21,7 @@ import {
   MENSAGEM_PROVEDOR_DESLIGADO,
   provedorDesligadoNaInstalacao,
 } from "@/lib/ai/pontos/provedores-oferecidos";
+import { registarFalhaDoBanco } from "./falha-de-leitura";
 
 export interface EscopoDaVersao {
   pipeline_ids?: string[];
@@ -45,6 +46,8 @@ export interface EscopoDaVersao {
 export type ResultadoDoEscopo =
   | { ok: true }
   | { ok: false; campo: "provider"; ausentes: string[] }
+  /** A read did not answer: nothing is known about the ids. A 500, never "does not exist". */
+  | { ok: false; campo: "leitura"; ausentes: string[] }
   | {
       ok: false;
       campo:
@@ -67,7 +70,12 @@ export async function validarEscopoDaVersao(
   supabase: SupabaseClient,
   organizationId: string,
   escopo: EscopoDaVersao,
+  requestId?: string,
 ): Promise<ResultadoDoEscopo> {
+  const naoLida = (tabela: string, error: { message?: string; code?: string }): ResultadoDoEscopo => {
+    registarFalhaDoBanco(`escopo.${tabela}`, error, { organizationId, requestId });
+    return { ok: false, campo: "leitura", ausentes: [] };
+  };
   // O `supabase` aqui é o cliente de serviço em todo chamador; com o de sessão,
   // a leitura do módulo falha e a assinatura é recusada (falha fechada).
   if (await provedorDesligadoNaInstalacao(supabase, escopo.provider)) {
@@ -76,11 +84,12 @@ export async function validarEscopoDaVersao(
 
   const funis = escopo.pipeline_ids ?? [];
   if (funis.length > 0) {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("crm_pipelines")
       .select("id")
       .eq("organization_id", organizationId)
       .in("id", funis);
+    if (error) return naoLida("crm_pipelines", error);
     const achados = new Set(((data ?? []) as Array<{ id: string }>).map((r) => r.id));
     const ausentes = funis.filter((id) => !achados.has(id));
     if (ausentes.length > 0) return { ok: false, campo: "pipeline_ids", ausentes };
@@ -91,12 +100,13 @@ export async function validarEscopoDaVersao(
     // `is_active` entra na conferência: marcar material ARQUIVADO é a mesma
     // configuração muda de marcar um que não existe — o agente não acha nada
     // nele, porque a busca filtra fonte inativa.
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("ai_knowledge_sources")
       .select("id")
       .eq("organization_id", organizationId)
       .eq("is_active", true)
       .in("id", materiais);
+    if (error) return naoLida("ai_knowledge_sources", error);
     const achados = new Set(((data ?? []) as Array<{ id: string }>).map((r) => r.id));
     const ausentes = materiais.filter((id) => !achados.has(id));
     if (ausentes.length > 0) return { ok: false, campo: "knowledge_source_ids", ausentes };
@@ -106,11 +116,12 @@ export async function validarEscopoDaVersao(
   if (skills.length > 0) {
     // Uma skill da organização ou de plataforma (`organization_id is null`): a de
     // plataforma vale sem instalar, e marcá-la é escolha legítima.
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("skill_pointers")
       .select("name")
       .or(`organization_id.eq.${organizationId},organization_id.is.null`)
       .in("name", skills);
+    if (error) return naoLida("skill_pointers", error);
     const achados = new Set(((data ?? []) as Array<{ name: string }>).map((r) => r.name));
     const ausentes = skills.filter((nome) => !achados.has(nome));
     if (ausentes.length > 0) return { ok: false, campo: "skill_names", ausentes };
@@ -125,12 +136,13 @@ export async function validarEscopoDaVersao(
   ] as const;
   for (const [campo, tabela, id] of referencias) {
     if (!id) continue;
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from(tabela)
       .select("id")
       .eq("organization_id", organizationId)
       .eq("id", id)
       .maybeSingle();
+    if (error) return naoLida(tabela, error);
     if (!data) return { ok: false, campo, ausentes: [id] };
   }
 
@@ -152,10 +164,17 @@ export function mensagemDoEscopo(r: Extract<ResultadoDoEscopo, { ok: false }>): 
       return "A conexão escolhida não existe nesta organização. Recarregue a página e escolha de novo.";
     case "provider":
       return MENSAGEM_PROVEDOR_DESLIGADO;
+    case "leitura":
+      return "Não foi possível conferir as versões.";
   }
 }
 
 /** O código do erro: o provedor desligado tem o seu, como no PUT de `/ai/providers`. */
 export function codigoDoEscopo(r: Extract<ResultadoDoEscopo, { ok: false }>): string {
+  if (r.campo === "leitura") return "internal_error";
   return r.campo === "provider" ? "provedor_desligado" : "validation_failed";
+}
+
+export function statusDoEscopo(r: Extract<ResultadoDoEscopo, { ok: false }>): number {
+  return r.campo === "leitura" ? 500 : 422;
 }

@@ -14,7 +14,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 const auditSpy = vi.fn();
 vi.mock("@/lib/mcp/audit", () => ({ auditMcpToolCall: (e: unknown) => auditSpy(e) }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+const conversa = vi.hoisted(() => ({ linha: {} as Record<string, unknown> | null }));
+vi.mock("@/lib/supabase/admin", () => {
+  const consulta = { select: () => consulta, eq: () => consulta, maybeSingle: async () => ({ data: conversa.linha, error: null }) };
+  return { createAdminClient: () => ({ from: () => consulta }) };
+});
+// Whose contact it is has its own test (mcp-contato-pessoal.test.ts): here nobody's is personal.
+vi.mock("@/lib/inbox/contato-e-pessoal", async (original) => ({
+  ...(await original<object>()),
+  alvosPelaMarca: async () => new Set(),
+}));
 vi.mock("@/lib/mcp/rate-limit", () => ({ verificarTetoMcp: async () => {} }));
 vi.mock("@/lib/messaging/ritmo-do-envio-por-token", () => ({
   devolverEnvioPorToken: vi.fn(async () => {}),
@@ -67,6 +76,7 @@ async function chamar(path: string) {
 beforeEach(() => {
   auditSpy.mockClear();
   enviado.mockClear();
+  conversa.linha = { id: CONV, contato_pessoal: false, contato_dono_pessoal: null };
   vi.mocked(registrarEnvioPorToken).mockClear();
 });
 
@@ -81,6 +91,16 @@ describe("crm_send_whatsapp_message com arquivo do CRM, pela rota MCP (#5034)", 
     const auditoria = JSON.stringify(auditSpy.mock.calls);
     expect(auditoria).not.toContain("outra-conversa");
     expect(auditoria).not.toContain("Maria");
+  });
+
+  it("conversa que quem chama não alcança: erro, e a ferramenta não roda", async () => {
+    conversa.linha = { id: CONV, contato_pessoal: true, contato_dono_pessoal: "outra-pessoa" };
+    const resultado = await chamar(`${ORG}/${CONV}/out-1.pdf`);
+
+    expect(resultado.isError).toBe(true);
+    expect(JSON.stringify(resultado.content)).toContain("conversa_nao_encontrada");
+    expect(enviado).not.toHaveBeenCalled();
+    expect(auditSpy).toHaveBeenCalledWith(expect.objectContaining({ success: false, desfecho: "recusa" }));
   });
 
   it("CONTROLE: arquivo desta conversa sai, com o caminho e o nome originais", async () => {

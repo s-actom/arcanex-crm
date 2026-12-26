@@ -613,7 +613,9 @@ export async function getContactHandler(
  * trocado, o 23505 continua no 500: não se inventa 409 sobre um conflito que
  * não se sabe qual é.
  *
- * O `contact_id` devolvido vem SEMPRE da releitura, nunca do corpo.
+ * O `contact_id` devolvido vem SEMPRE da releitura, nunca do corpo — e só vai quando a
+ * sessão de quem pede lê a ficha. Fora da vista dela, o 409 é neutro: sem o id e sem dizer
+ * que há uma ficha.
  */
 async function erroDeConflitoUnico(
   supabase: SB,
@@ -624,6 +626,9 @@ async function erroDeConflitoUnico(
 ): Promise<ApiError | null> {
   if (erro.code !== "23505") return null;
   const idioma = ctx.idioma ?? "pt-BR";
+  const naVistaDela = (id: string, mensagem: string) =>
+    new ApiError(409, "contact_exists", { contact_id: id }, ctx.requestId, mensagem);
+  const foraDaVista = (mensagem: string) => new ApiError(409, "conflict", undefined, ctx.requestId, mensagem);
 
   // 1) CPF e e-mail — só quando o erro NOMEIA o índice (#3084). Vem ANTES do
   //    telefone: o PATCH da tela reenvia o telefone do PRÓPRIO contato, e a
@@ -644,16 +649,13 @@ async function erroDeConflitoUnico(
           .eq("id", existente.id)
           .maybeSingle());
       if (lido && !lido.data) {
-        return new ApiError(409, "conflict", undefined, ctx.requestId, traduzir("Não é possível usar este documento. Fale com o gestor.", idioma));
+        return foraDaVista(traduzir("Não é possível usar este documento. Fale com o gestor.", idioma));
       }
       if (existente) {
         // O aviso nomeia o documento do país da organização (#5285): "Outro país" não tem CPF.
         const { documento } = await perfilDaOrganizacao(supabase, ctx.organization_id);
-        return new ApiError(
-          409,
-          "contact_exists",
-          { contact_id: existente.id },
-          ctx.requestId,
+        return naVistaDela(
+          existente.id,
           traduzir(documento.mensagemRepetido ?? "Já existe um contato com este documento.", idioma),
         );
       }
@@ -662,19 +664,11 @@ async function erroDeConflitoUnico(
   if (indice === INDICE_EMAIL) {
     const email = typeof campos.email === "string" ? campos.email : null;
     if (email) {
-      const existente = await encontrarContatoPorEmail(supabase, ctx.organization_id, email);
-      if (existente) {
-        return new ApiError(
-          409,
-          "contact_exists",
-          { contact_id: existente.id },
-          ctx.requestId,
-          traduzir("Já existe um contato com este e-mail.", idioma),
-        );
-      }
+      const naVista = await encontrarContatoPorEmail(supabase, ctx.organization_id, email);
+      if (naVista) return naVistaDela(naVista.id, traduzir("Já existe um contato com este e-mail.", idioma));
       // Taken in this company by a contact this caller cannot read.
       if (await encontrarContatoPorEmail(createAdminClient(), ctx.organization_id, email)) {
-        return new ApiError(409, "conflict", undefined, ctx.requestId, traduzir("Não é possível usar este e-mail. Fale com o gestor.", idioma));
+        return foraDaVista(traduzir("Não é possível usar este e-mail. Fale com o gestor.", idioma));
       }
     }
   }
@@ -686,19 +680,19 @@ async function erroDeConflitoUnico(
   if (indice === INDICE_CPF || indice === INDICE_EMAIL) return null;
   const telefone = typeof campos.phone_number === "string" ? campos.phone_number : null;
   if (telefone) {
-    const existente = await encontrarContatoPorTelefone(supabase, ctx.organization_id, telefone);
-    if (existente && existente.id !== excluirId) {
-      return new ApiError(
-        409,
-        "contact_exists",
-        { contact_id: existente.id },
-        ctx.requestId,
-        traduzir("Já existe um contato com este telefone.", idioma),
-      );
+    const naVista = await encontrarContatoPorTelefone(supabase, ctx.organization_id, telefone);
+    if (naVista) {
+      return naVista.id === excluirId
+        ? null
+        : naVistaDela(naVista.id, traduzir("Já existe um contato com este telefone.", idioma));
     }
-    // Taken by a contact this caller cannot read: refuse without saying whose it is.
-    if (!existente && /uniq_contacts_org_phone|telefone_de_outra_ficha/.test(erro.message ?? "")) {
-      return new ApiError(409, "conflict", undefined, ctx.requestId, traduzir("Não é possível usar este número. Fale com o gestor.", idioma));
+    // A ficha que guarda o número pode estar fora da vista de quem cadastra (de outro vendedor, ou
+    // pessoal de outra pessoa): o servidor a encontra, ou o erro nomeia o telefone.
+    const escondido = await encontrarContatoPorTelefone(createAdminClient(), ctx.organization_id, telefone);
+    if (
+      escondido ? escondido.id !== excluirId : /uniq_contacts_org_phone|telefone_de_outra_ficha/.test(erro.message ?? "")
+    ) {
+      return foraDaVista(traduzir("Não é possível usar este número. Fale com o gestor.", idioma));
     }
   }
 
@@ -1501,9 +1495,10 @@ export async function deleteContactHandler(
   //
   // Agora a rota chama `fn_apagar_contato_com_historico` (migration 0488), que
   // apaga as três na ordem certa do RESTRICT dentro de uma transação só: ou sai
-  // tudo, ou não sai nada. É `security invoker` — a RLS de quem chama continua
-  // valendo, e o filtro de `organization_id` é do banco (argumento + where), não
-  // do chamador. Nenhum service role entra aqui.
+  // tudo, ou não sai nada. É `security definer` (9792) e confere de quem
+  // chama o que a exclusão pede: papel, suporte com escrita, segundo fator e as
+  // conversas que a pessoa vê. O filtro de `organization_id` é do banco (argumento +
+  // where). Nenhum service role entra aqui.
   //
   // A exceção, antes da transação: os acessos OAuth do contato a servidores
   // MCP externos (9095). A cascata apaga o token, e sem ele não há revogação no

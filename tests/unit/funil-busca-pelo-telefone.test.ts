@@ -32,3 +32,16 @@ describe("applyFilters — busca pelo telefone", () => {
     expect(buscar("Pedido 9")).toEqual([]);
   });
 });
+
+describe("applyFilters — a short decimal is not a phone number", () => {
+  const cards = [card("phone", { contact_phone: "+351915000000" }), card("title", { title: "Plano 1.5" })];
+  const search = (term: string) => applyFilters(cards, { search: term }).map((l) => l.id);
+
+  it("does not match 1.5 against the digits 15 of a phone", () => {
+    expect(search("1.5")).toEqual(["title"]);
+  });
+
+  it.each(["915", "351", "+35", "915.000"])("%s still finds the phone", (term) => {
+    expect(search(term)).toContain("phone");
+  });
+});

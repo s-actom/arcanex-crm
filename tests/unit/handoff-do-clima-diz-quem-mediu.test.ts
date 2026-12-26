@@ -31,6 +31,23 @@ import type { EventRow } from "@/lib/event-log/dispatcher";
 import { aiHandoffFromSentimentHandler } from "@/workers/ai-handoff-from-sentiment.handler";
 
 describe("handler do alerta de clima", () => {
+  const alerta = {
+    organization_id: "org-1",
+    entity_id: "msg-1",
+    payload: { message_id: "msg-1", conversation_id: "conv-1", sentiment_score: 0 },
+  } as unknown as EventRow;
+
+  // `skipped` closes the event: the customer would stay with the AI and nobody would be told.
+  it.each([
+    ["conversation_read_failed", "error"],
+    ["elegibilidade_indeterminada", "error"],
+    ["idempotent_5s", "skipped"],
+    ["nao_elegivel:conversa_silenciada", "skipped"],
+  ])("a passagem que não começou por %s sai como %s", async (reason, status) => {
+    vi.mocked(triggerHandoff).mockResolvedValueOnce({ triggered: false, reason });
+    expect(await aiHandoffFromSentimentHandler.handle(alerta)).toMatchObject({ status, detail: reason });
+  });
+
   it("repassa à passagem qual motor mediu", async () => {
     await aiHandoffFromSentimentHandler.handle({
       organization_id: "org-1",
@@ -38,7 +55,7 @@ describe("handler do alerta de clima", () => {
       payload: { message_id: "msg-1", conversation_id: "conv-1", sentiment_score: 0, sentiment_engine: "jev" },
     } as unknown as EventRow);
 
-    expect(vi.mocked(triggerHandoff).mock.calls[0]![0].metadata).toMatchObject({
+    expect(vi.mocked(triggerHandoff).mock.lastCall![0].metadata).toMatchObject({
       sentiment_score: 0,
       sentiment_engine: "jev",
     });

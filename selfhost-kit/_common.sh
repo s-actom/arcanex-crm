@@ -689,6 +689,15 @@ sincronizar_signup_mode_do_gotrue() {
   return 0
 }
 
+# ── O GoTrue conta as tentativas de senha e de segundo fator ────────────────
+# Para quem chama no meio de outra coisa: diz o que não conseguiu e segue. Ver _travao-mfa.sh.
+sincronizar_limite_de_tentativas_do_gotrue() {
+  # Beside this file, not in KIT_DIR: the variable belongs to the caller, and under `set -u` one
+  # that never set it would die here, right after the database came back.
+  # shellcheck source=_travao-mfa.sh
+  { source "$(dirname "${BASH_SOURCE[0]}")/_travao-mfa.sh" && ligar_limite_de_tentativas; } </dev/null || true
+}
+
 # ── E-mails de acesso: o GoTrue busca o MOLDE no app (#2109) ────────────────
 #
 # O molde padrão do GoTrue linka para `/auth/v1/verify`, e o clique em "esqueci
@@ -965,13 +974,13 @@ supabase_como_na() {  # <version>
   ajustes_do_supabase "$1" && subir_o_supabase >/dev/null 2>&1 </dev/null \
     || c_ylw "$(t "⚠ Não consegui devolver o Supabase deste servidor à configuração da {1}. Confira o serviço de login." "$1")"
 }
-# The limit of second factor attempts, right after the database was confirmed. The login service
+# The limit of sign-in attempts, right after the database was confirmed. The login service
 # is asked to start once more because a cut can leave the setting written and it with the old one.
-travao_do_segundo_fator() {
+travao_do_login() {
   [ "${SINGLE_SERVER:-0}" = 1 ] || return 0
   # shellcheck source=_travao-mfa.sh
-  { source "$KIT_DIR/_travao-mfa.sh" && ligar_travao_do_segundo_fator && dc_supabase up -d --no-deps auth >/dev/null 2>&1; } </dev/null \
-    || c_ylw "$(t "⚠ Não acabei de conferir o limite de tentativas do segundo fator. Para tentar de novo: {1}" "bash selfhost-kit/update.sh --force")"
+  { source "$KIT_DIR/_travao-mfa.sh" && ligar_limite_de_tentativas && dc_supabase up -d --no-deps auth >/dev/null 2>&1; } </dev/null \
+    || c_ylw "$(t "⚠ Não acabei de conferir o limite de tentativas de login. Para tentar de novo: {1}" "bash selfhost-kit/update.sh --force")"
 }
 atualizar_supabase_single_server() {
   local dir atual
@@ -984,7 +993,7 @@ atualizar_supabase_single_server() {
   [ -f "$dir/.env" ] || { c_red "⛔ $(t "Modo single-server sem {1}/.env — rode install-single-server.sh." "$dir")"; return 1; }
   # An older version may have put back a copy from before the limit existed, and the settings
   # below would start the login service asking for a function that is gone: nobody would get in.
-  [ "$(valor_do_env "$dir/.env" ARCANEX_MFA_BRAKE)" != true ] || travao_do_segundo_fator
+  [ "$(valor_do_env "$dir/.env" LIMITE_DE_TENTATIVAS_NO_AUTH)" != true ] || travao_do_login
   ajustes_do_supabase || return 1
   set_env_var "$dir/.env" COMPOSE_PROJECT_NAME "$(projeto_do_supabase)"
   atual="$(sed -n 's/^ref=//p' "$dir/.supabase-version" 2>/dev/null | tail -1)"
@@ -1056,14 +1065,24 @@ volume_waha_data() {
   printf '%s' "$(nome_do_projeto_atual)_waha-data"
 }
 
-# O `.tgz` de um volume VAZIO tem ~87 bytes, uma entrada só (`.`) e o `tar` SAI
-# COM ZERO. Quem decide se o snapshot presta é o CONTEÚDO, não o código de saída
-# dele: contar as entradas além da raiz é o que separa um backup de verdade do
-# volume errado — a diferença que só aparecia no dia do restore.
-tar_tem_sessao() {  # tar_tem_sessao <arquivo.tgz>
+# Read and validate the entire gzip stream and its tar structure in one pass.
+# As in the restore preflight, drain padding after tar reaches its end marker
+# so gunzip checks the CRC without reporting a SIGPIPE on a valid archive.
+listar_snapshot() {  # listar_snapshot <arquivo.tgz>
+  gunzip -c "$1" 2>/dev/null | (
+    rc_tar=0
+    tar tf - 2>/dev/null || rc_tar=$?
+    cat >/dev/null || exit 1
+    exit "$rc_tar"
+  )
+}
+
+# A valid empty volume contains only the root directory. Distinguish it from
+# a corrupt archive whose listing still includes one or more session names.
+tar_tem_sessao() {  # tar_tem_sessao <arquivo.tgz> → 0 nonempty, 1 empty, 2 invalid
   local itens
-  itens="$(tar tzf "$1" 2>/dev/null | grep -cvxE '\./?$' || true)"
-  [ "${itens:-0}" -gt 0 ]
+  itens="$(listar_snapshot "$1" | awk '$0 !~ /^\.\/?$/ { n++ } END { print n+0 }')" || return 2
+  [ "$itens" -gt 0 ]
 }
 
 # ── QUEM FALA COM O BANCO E PODE SER PARADO ──────────────────────────────────
@@ -1706,6 +1725,10 @@ religar_o_supabase() {
       c_ylw "$(t "   Para subir à mão:  docker start {1}" "$ainda_fora")"
     fi
     PARADOS=""
+    # Aqui, e não numa linha do update.sh, pelo motivo do #1653: a atualização
+    # que traz isto é executada pelo update.sh anterior, que relê este arquivo e
+    # chama esta função logo depois do baseline.
+    sincronizar_limite_de_tentativas_do_gotrue
   fi
 }
 

@@ -43,3 +43,8 @@ SQL
 curl -fsS -X DELETE "${NEXT_PUBLIC_SUPABASE_URL}/rest/v1/mfa_trusted_devices?user_id=eq.${uid}" \
   -H @<(printf '%s\n' "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}") >/dev/null \
   || c_ylw "$(t "Os aparelhos confiáveis não foram esquecidos: remova-os em Configurações › Segurança.")"
+
+# Failures counted against the old password must not hold back the new one.
+psql_run >/dev/null 2>&1 <<SQL || true
+delete from public.auth_tentativas where user_id = '${uid}' and tipo = 'senha';
+SQL

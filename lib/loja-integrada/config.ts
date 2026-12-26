@@ -64,9 +64,13 @@ export function segredoConfere(
   return timingSafeEqual(esquerda, direita);
 }
 
-/** Id do aviso, para a idempotência do `webhook_events_log`. */
-export function idDoAviso(evento: string, loja: string, idDoRecurso: string): string {
-  return `${evento}:${loja}:${idDoRecurso}`;
+/**
+ * Notice id, the idempotency key of `webhook_events_log`. The body hash is part of it: an order
+ * repeats event, store and id on every change, and only an identical body is a repeated delivery.
+ */
+export function idDoAviso(evento: string, loja: string, idDoRecurso: string, corpoCru: string): string {
+  const hash = createHash("sha256").update(corpoCru, "utf8").digest("hex").slice(0, 16);
+  return `${evento}:${loja}:${idDoRecurso}#${hash}`;
 }
 
 /**

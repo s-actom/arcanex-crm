@@ -30,6 +30,7 @@ import { createClient } from "@/lib/supabase/server";
 import {
   arquivosForaDaOrganizacao,
   cadeiasDeEscrita,
+  cadeiasDepoisDaGuarda,
   cadeiasForaDaOrganizacao,
   criarClienteAdminFalso,
   rpcsForaDaOrganizacao,
@@ -118,6 +119,8 @@ const CONTATOS: Linha[] = [
     cpf_hash: null,
     birthdate: null,
     is_blocked: false,
+    is_personal: false,
+    personal_owner_user_id: null,
     blocked_reason: null,
     is_anonymized: false,
     anonymized_at: null,
@@ -142,6 +145,8 @@ const CONTATOS: Linha[] = [
     cpf_hash: null,
     birthdate: null,
     is_blocked: false,
+    is_personal: false,
+    personal_owner_user_id: null,
     blocked_reason: null,
     is_anonymized: false,
     anonymized_at: null,
@@ -380,7 +385,6 @@ const COMPRAS_GET: Caso = {
   audita: false,
   // Sessão sem portão de papel: a rota confere só o usuário (a RLS filtra).
   sessao: "usuario",
-  listaVaziaParaB: true,
 };
 
 const CRM_SUMMARY_GET: Caso = {
@@ -484,7 +488,6 @@ const PROPOSTA_GET: Caso = {
   recurso: "contacts.proposals",
   status: 200,
   audita: false,
-  listaVaziaParaB: true,
 };
 
 const PROPOSTA_DECIDIR: Caso = {
@@ -976,7 +979,7 @@ describe("contatos e contact-tags aceitam token", () => {
       expect(res.status, texto).toBe(429);
       expect(res.headers.get("Retry-After")).toBeTruthy();
       // Leitura da flag de módulo (SEM_ORGANIZACAO) acontece antes da autenticação; não é dado.
-      expect(falso.cadeias.filter((ch) => !SEM_ORGANIZACAO.includes(ch.tabela))).toEqual([]);
+      expect(cadeiasDepoisDaGuarda(falso.cadeias.filter((ch) => !SEM_ORGANIZACAO.includes(ch.tabela)))).toEqual([]);
       expect(falso.rpcs).toEqual([]);
       expect(vi.mocked(checkRateLimit).mock.calls[0]?.[0]).toBe(`${c.recursoDoTeto ?? c.recurso}:tok:${TOKEN_A}`);
     });

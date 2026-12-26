@@ -35,7 +35,11 @@ vi.mock("@/lib/supabase/admin", () => ({
     },
   }),
 }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+// The session reads the same proposal: what it may see is the policy's business, measured in the invariants.
+vi.mock("@/lib/supabase/server", async () => {
+  const { createAdminClient } = await import("@/lib/supabase/admin");
+  return { createClient: async () => createAdminClient() };
+});
 vi.mock("@/lib/propostas/porta", () => ({ sePropostasDesligadas: async () => null }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: async () => ({ ok: true, user: { id: "u1", idioma: "pt-BR" }, org: { orgId: ORG } }) }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));

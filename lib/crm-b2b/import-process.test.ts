@@ -213,6 +213,99 @@ describe("importação distingue CNPJ inválido de ausente (#3497)", () => {
   });
 });
 
+describe("a row that could not be written down", () => {
+  it.each([
+    ["import_rows", "known"],
+    ["contacts", "known"],
+    ["import_rows", "new"],
+  ])("an update of %s that fails is not counted as success (%s contact)", async (failing, contact) => {
+    const db = banco();
+    const from = db.cliente.from.bind(db.cliente);
+    let updates = 0;
+    db.cliente.from = ((table: string) => {
+      const query = from(table) as unknown as Consulta;
+      const update = query.update.bind(query);
+      if (table === "contacts" && contact === "known") query.maybeSingle = async () => ({ data: { id: "known", person_id: null }, error: null });
+      query.update = (dados) => {
+        update(dados);
+        // Only the first one: writing the failure down has to be possible.
+        if (table === failing && ++updates === 1)
+          query.then = (resolve) => Promise.resolve({ data: null, error: { code: "57014", message: "timeout" } }).then(resolve as never);
+        return query;
+      };
+      return query;
+    }) as never;
+    const resultado = await processCompaniesPeopleImport(db.cliente, {
+      organizationId: "11111111-1111-4111-8111-111111111111",
+      userId: "22222222-2222-4222-8222-222222222222",
+      batchId: "33333333-3333-4333-8333-333333333333",
+      sheet: { headers: ["Empresa", "CNPJ", "Pessoa", "Telefone"], rows: [["Acme", "", "Ana", "+5511988887777"]] },
+      mapping: { company_name: "Empresa", cnpj: "CNPJ", person_name: "Pessoa", phone: "Telefone" },
+      enrichCompanies: false,
+    });
+    expect(updates).toBeGreaterThan(0);
+    expect(resultado).toMatchObject({ successful_rows: 0, failed_rows: 1 });
+    // Undoing the batch finds what the row created by the ids written on it.
+    expect(db.escritas.filter((e) => e.tabela === "import_rows" && e.operacao === "update").at(-1)!.dados).toMatchObject({
+      status: "failed",
+      company_id: "companies-2",
+      person_id: "people-3",
+      contact_id: contact === "known" ? "known" : expect.stringMatching(/^contacts-/),
+    });
+  });
+
+  const run = (from: (table: string, query: Consulta) => void) => {
+    const db = banco();
+    const original = db.cliente.from.bind(db.cliente);
+    db.cliente.from = ((table: string) => {
+      const query = original(table) as unknown as Consulta;
+      from(table, query);
+      return query;
+    }) as never;
+    return processCompaniesPeopleImport(db.cliente, {
+      organizationId: "11111111-1111-4111-8111-111111111111",
+      userId: "22222222-2222-4222-8222-222222222222",
+      batchId: "33333333-3333-4333-8333-333333333333",
+      sheet: { headers: ["Pessoa", "Telefone"], rows: [["Ana", "+5511988887777"]] },
+      mapping: { person_name: "Pessoa", phone: "Telefone" },
+      enrichCompanies: false,
+    });
+  };
+
+  it.each([
+    ["linked by another import meanwhile: conflict", [], { conflict_rows: 1, successful_rows: 0 }],
+    ["CONTROL: still free: linked", [{ id: "known" }], { conflict_rows: 0, successful_rows: 1 }],
+  ])("a contact with no person, %s", async (_case, linked, expected) => {
+    const onlyFree: unknown[][] = [];
+    const resultado = await run((table, query) => {
+      if (table !== "contacts") return;
+      query.maybeSingle = async () => ({ data: { id: "known", person_id: null }, error: null });
+      query.is = ((...args: unknown[]) => {
+        onlyFree.push(args);
+        return query;
+      }) as never;
+      query.then = (resolve) => Promise.resolve({ data: linked, error: null }).then(resolve as never);
+    });
+    expect(resultado).toMatchObject(expected);
+    expect(onlyFree).toContainEqual(["person_id", null]);
+  });
+
+  it("the batch cannot be closed: it does not answer that it went well", async () => {
+    await expect(
+      run((table, query) => {
+        if (table !== "import_batches") return;
+        const update = query.update.bind(query);
+        query.update = (dados) => {
+          update(dados);
+          if (dados.status === "completed")
+            query.then = (resolve) => Promise.resolve({ data: null, error: { code: "57014", message: "timeout" } }).then(resolve as never);
+          return query;
+        };
+      }),
+    ).rejects.toThrow("batch_not_completed");
+  });
+});
+
 describe("vínculo entre empresa e pessoa na importação", () => {
   const linha = ["Empresa", "11222333000181", "Pessoa A", ""];
 

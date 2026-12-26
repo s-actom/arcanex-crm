@@ -664,7 +664,7 @@ export class AudioSocketCallBridge {
       // ao mesmo tempo) — só espera aqui, no momento em que já precisamos
       // saber se oferece a tool de RAG ou não.
       const knowledgeSourceIds = await this.ctx.knowledgeSourceIdsPromise;
-      if (this.closed || this.failure) return;
+      if (this.closed || this.failure || this.realtimeWs.readyState !== WebSocket.OPEN) return;
       if (this.ctx.agentInstructions.trim() === "") {
         this.fail({ cause: "no_instructions" });
         return;
@@ -1331,6 +1331,7 @@ export class AudioSocketCallBridge {
   }
 
   close() {
+    this.preOpenAudioBuffer = [];
     if (this.pacerTimer) clearInterval(this.pacerTimer);
     this.stopConfirmationDeadline();
     // O preparo morre com a ligação: código de uma chamada nunca confirma em outra.

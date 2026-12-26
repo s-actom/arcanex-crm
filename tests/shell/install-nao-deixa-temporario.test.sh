@@ -82,6 +82,9 @@ case "$*" in
   *)               printf 200 ;;
 esac
 STUB
+# sleep: the installer counts attempts, not seconds, while it waits for the app. Same
+# number of attempts here, without the three minutes of waiting.
+printf '#!/bin/sh\nexit 0\n' > "$WORK/bin/sleep"
 # crontab: nunca o da máquina de quem roda. Só consome stdin onde o real consome.
 cat > "$WORK/bin/crontab" <<'STUB'
 #!/usr/bin/env bash

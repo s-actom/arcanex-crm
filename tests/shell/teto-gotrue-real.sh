@@ -57,11 +57,11 @@ SQL
 HOOK=()
 while IFS= read -r linha; do HOOK+=(-e "$linha"); done < <(
   sed -n 's/^ *\(GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_[A-Z]*\): *"\{0,1\}\([^"]*\)"\{0,1\}$/\1=\2/p' "$OVERRIDE")
-MIGRACAO="$(ls "$ROOT"/supabase/migrations/*_9846_*.sql 2>/dev/null)"
+MIGRACAO="$(ls "$ROOT"/supabase/migrations/*_9791_*.sql 2>/dev/null)"
 auth_sobe() {
   local chaves=() par
   for par in ${HOOK[@]+"${HOOK[@]}"}; do
-    local chave='${ARCANEX_MFA_BRAKE:-false}'
+    local chave='${LIMITE_DE_TENTATIVAS_NO_AUTH:-false}'
     chaves+=("${par//"$chave"/${TRAVAO:-false}}")
   done
   docker rm -fv $N-auth >/dev/null 2>&1
@@ -118,8 +118,8 @@ if [ ${#HOOK[@]} -gt 0 ]; then
     dir_do_supabase() { printf '%s' "$tmp/supabase"; }
     psql_run() { sql "${@: -2}"; }
     dc_supabase() { :; }
-    SINGLE_SERVER=1 ligar_travao_do_segundo_fator >&2
-    valor_do_env "$tmp/supabase/.env" ARCANEX_MFA_BRAKE
+    SINGLE_SERVER=1 ligar_limite_de_tentativas >&2
+    valor_do_env "$tmp/supabase/.env" LIMITE_DE_TENTATIVAS_NO_AUTH
   )"
   [ "$TRAVAO" = true ] || { echo "o kit não ligou o travão com a função na base"; exit 1; }
   auth_sobe
@@ -344,7 +344,7 @@ print("%06d"%((struct.unpack(">I",h[o:o+4])[0]&0x7fffffff)%1000000))' "$SEGREDO"
   DESAFIO="$(post "/factors/$FATOR/challenge" '{}' "$TOKEN" | json id)"
   DONO="$(post "/factors/$FATOR/verify" "{\"challenge_id\":\"$DESAFIO\",\"code\":\"$(totp)\"}" "$TOKEN" | json access_token)"
   [ -n "$DONO" ] || { echo "  ✗ o dono não entrou com o segundo fator"; exit 1; }
-  limpa_travao() { if [ ${#HOOK[@]} -gt 0 ]; then sql -c 'delete from public.auth_mfa_attempts'; fi; }
+  limpa_travao() { if [ ${#HOOK[@]} -gt 0 ]; then sql -c 'delete from public.auth_tentativas'; fi; }
   cat >"$tmp/codigos.sh" <<'CODIGOS'
 # codigos.sh <url> <token> <challenge> <n> <code> -> prints one status per try; X-Real-Ip forged
 curl -ksS -m 10 -o /tmp/r.$4 -w '%{http_code}' --connect-to "crm.example.test:443:$TRAEFIK_HOSTNAME:443" \
@@ -367,7 +367,7 @@ CODIGOS
   for par in 1 10; do
     limpa_travao; zera
     n="$(rajada $par)"
-    marca='✗'; if [ "$n" -ge 1 ] && [ "$n" -le 5 ]; then marca='✓'; else FALHAS=$((FALHAS + 1)); fi
+    marca='✗'; if [ "$n" -ge 1 ] && [ "$n" -le 3 ]; then marca='✓'; else FALHAS=$((FALHAS + 1)); fi
     echo "  $marca segundo fator, X-Real-Ip novo a cada pedido, $par de cada vez: $n códigos avaliados em 60"
   done
   certo() { docker exec -e TRAEFIK_HOSTNAME=$N-traefik $N-c1 sh /tmp/codigos.sh \
@@ -375,14 +375,14 @@ CODIGOS
   c="$(certo)"; diz "$([ "$c" = 429 ] && echo 200)" 200 "travado, nem o código certo passa: HTTP $c"
   c="$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $DONO" "$DIRETO/user")"
   diz "$c" 200 "a sessão que o dono já tinha continua viva: HTTP $c"
-  antes="$(sql -c 'select coalesce(sum(failures),0) from public.auth_mfa_attempts' 2>/dev/null)"
+  antes="$(sql -c 'select coalesce(sum(falhas),0) from public.auth_tentativas' 2>/dev/null)"
   c="$(pede "/factors/$FATOR/verify" "{\"challenge_id\":\"$DESAFIO\",\"code\":\"000000\"}" | grep -o '"code":[0-9]*' | cut -d: -f2)"
-  depois="$(sql -c 'select coalesce(sum(failures),0) from public.auth_mfa_attempts' 2>/dev/null)"
+  depois="$(sql -c 'select coalesce(sum(falhas),0) from public.auth_tentativas' 2>/dev/null)"
   diz "$([ "$c" = 401 ] && [ "$antes" = "$depois" ] && echo 200)" 200 "sem a senha (sem sessão): HTTP $c e o contador não mexe"
-  sql -c "update public.auth_mfa_attempts set window_started_at = now() - interval '5 minutes'" 2>/dev/null
+  sql -c "update public.auth_tentativas set bloqueado_ate = now()" 2>/dev/null
   zera
-  c="$(certo)"; diz "$c" 200 "passados os 5 minutos, o código certo entra: HTTP $c"
-  sql -c 'drop function if exists public.fn_mfa_verification_attempt(jsonb)' 2>/dev/null
+  c="$(certo)"; diz "$c" 200 "passado o minuto, o código certo entra: HTTP $c"
+  sql -c 'drop function if exists public.fn_limite_de_tentativas_do_auth(jsonb)' 2>/dev/null
   zera
   # The sign-in above dropped every aal1 session: a new one, and a new challenge.
   ATACANTE="$(post '/token?grant_type=password' '{"email":"mfa@example.test","password":"Invented-pass-123"}' | json access_token)"

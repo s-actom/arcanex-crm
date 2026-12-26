@@ -17,9 +17,9 @@ import {
   veAvisosDeAdministracao,
 } from "@/lib/ai/inbox-destino";
 import { requireRole } from "@/lib/auth/require-role";
-import { sessionSees } from "@/lib/contacts/session-sees";
 import { escreveComoPlatformAdmin } from "@/lib/auth/types";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
@@ -58,10 +58,19 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     });
   }
 
-  // The service key below skips the notice's own rule (9847), so the session is asked first.
-  if (!(await sessionSees({ organizationId: org.orgId, role: org.role }, "agent_inbox_items", id))) {
+  // Quem grava é o servidor; quem diz se a pessoa vê o aviso é a sessão dela.
+  const sessao = await createClient();
+  const { data: visivel, error: erroDaLeitura } = await sessao
+    .from("agent_inbox_items")
+    .select("id")
+    .eq("id", id)
+    .eq("organization_id", org.orgId)
+    .maybeSingle();
+  if (erroDaLeitura) return fail("internal_error", t("Falha ao atualizar o aviso."), 500, { requestId });
+  if (!visivel) {
     return fail("not_found", t("Aviso não encontrado nesta organização."), 404, { requestId });
   }
+
   const admin = createAdminClient();
   let alteracao = admin
     .from("agent_inbox_items")

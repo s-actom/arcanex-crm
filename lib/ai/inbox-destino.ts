@@ -87,6 +87,9 @@ export const REFERENCIAS_DE_AVISO = {
   // o run mostra o que rodou e o que ficou parado. `manager`: a mesma régua da
   // tela de Webhooks e da rota que dispara.
   automation_rule_run: { tabela: "automation_rule_runs", papel: "manager", rotulo: "Ver na atividade das automações", href: () => "/app/webhooks?aba=atividade" },
+  // A anotação do agente que espera aprovação (`lib/ai/aviso-de-anotacao-pendente.ts`).
+  // `manager`: a régua da tela Memória da IA e do PATCH que aprova.
+  org_memory_entry: { tabela: "org_memory_entries", papel: "manager", rotulo: "Revisar anotações", href: () => "/app/ai/memory" },
 } satisfies Record<string, Alvo>;
 
 export type InboxRefKind = keyof typeof REFERENCIAS_DE_AVISO | "organization" | "ai_budget" | "plano" | "job_queue" | "cron_jobs";
@@ -267,7 +270,7 @@ export const POLITICAS_DE_AVISO = {
   // `message_send_stuck` cala o aviso de automação aberto na mesma janela. A porta
   // passa pela MESMA conferência dos outros kinds: RLS de `conversations` no
   // client da request, papel `agent` da entrada `conversation`.
-  other: { refs: ["agenda_reminder_sender", "lead", "conversation", "channel_session", "number_health", "appointment", "ai_agent", "ai_provider_credential", "agent_case", "automation_rule_run"], orientacao: "Confira a situação descrita neste aviso com a pessoa responsável." },
+  other: { refs: ["agenda_reminder_sender", "lead", "conversation", "opt_out_review", "channel_session", "number_health", "appointment", "ai_agent", "ai_provider_credential", "agent_case", "automation_rule_run", "org_memory_entry"], orientacao: "Confira a situação descrita neste aviso com a pessoa responsável." },
 } satisfies Record<InboxKind, Politica>;
 
 /**
@@ -547,6 +550,15 @@ export const PAPEL_MINIMO_DA_CENTRAL: Role = "agent";
  */
 export const SEM_AVISOS_DE_ADMINISTRACAO = "ref_kind.is.null,ref_kind.not.in.(lgpd_request,lgpd_apagamento,money_repair)";
 
+/** The same client, with the notices for administrators left out of every read. */
+export function semAvisosDeAdministracao(cliente: SupabaseClient): SupabaseClient {
+  return {
+    from: (tabela: string) => ({
+      select: (colunas: string) => cliente.from(tabela).select(colunas).or(SEM_AVISOS_DE_ADMINISTRACAO),
+    }),
+  } as unknown as SupabaseClient;
+}
+
 export function veAvisosDeAdministracao(papel: Role, adminDaPlataforma: boolean): boolean {
   return adminDaPlataforma || roleAtLeast(papel, "admin");
 }
@@ -557,8 +569,9 @@ export function veAvisosDeAdministracao(papel: Role, adminDaPlataforma: boolean)
  * `.or()` do PostgREST que a lista, o contador do sino, o "Marcar todos
  * resolvidos" e o resolver de um aviso aplicam — os quatro com o mesmo texto,
  * para que o que a pessoa vê seja exatamente o que ela resolve. `userId` vem do
- * JWT validado (`requireRole` → `getUser`), nunca do corpo.
+ * JWT validado (`requireRole` → `getUser`), nunca do corpo. `null` é a leitura sem
+ * pessoa (relatório da organização, token): só os da empresa inteira.
  */
-export function avisoVisivelPara(userId: string): string {
-  return `para_user_id.is.null,para_user_id.eq.${userId}`;
+export function avisoVisivelPara(userId: string | null): string {
+  return userId === null ? "para_user_id.is.null" : `para_user_id.is.null,para_user_id.eq.${userId}`;
 }

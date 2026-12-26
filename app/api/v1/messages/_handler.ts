@@ -30,14 +30,14 @@ import { logger } from "@/lib/logger";
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { ApiError } from "@/lib/api/types";
+import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { decidirPreGoLiveDoCanalViaSupabase } from "@/lib/ai/elegibilidade/consulta-pre-go-live";
 import { lerModoIaComDono } from "@/lib/ai/elegibilidade/ia-com-dono";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { audit, isServiceRoleConfigured } from "@/lib/audit";
 import { metadataDoModulo } from "@/lib/audit/ator-modulo";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { podeVerPessoal } from "@/lib/inbox/pessoal";
+import { COLUNAS_DA_MARCA, marcaPermite } from "@/lib/inbox/pessoal";
 import { assertOrgOperante } from "@/lib/organizacao/operante";
 import {
   CHANNEL_SESSION_REF_COLUMNS,
@@ -174,7 +174,7 @@ type SB = SupabaseClient;
  * do próprio CRM.
  */
 async function removerEcoDoProprioEnvio(
-  supabase: SB,
+  cliente: () => SB,
   organizationId: string,
   conversationId: string,
   minhaLinhaId: string,
@@ -189,6 +189,7 @@ async function removerEcoDoProprioEnvio(
   // trocar uma duplicata visível por um status mentiroso. O pior caso aceitável
   // é não conseguir remover, que é exatamente o mundo de antes desta função.
   try {
+    const supabase = cliente();
     const { error } = await supabase
       .from("messages")
       .delete()
@@ -426,7 +427,7 @@ function conversaNaoEncontrada(ctx: HandlerCtx): ApiError {
 
 async function conferirConversaDoHistorico(
   supabase: SB, ctx: HandlerCtx, conversationId: string, confirmarConversa: boolean,
-) {
+): Promise<boolean> {
   // Pessoal não é alcançável pelo histórico de QUEM NÃO É DONO (spec 21, etapa
   // 7): a conversa sumiu da lista e o link direto dá 404, então o histórico
   // recusa junto — defesa em profundidade, com o mesmo 404 mudo para não
@@ -436,42 +437,27 @@ async function conferirConversaDoHistorico(
   // metade — a conversa abriria no cabeçalho e a thread viria vazia, que é pior
   // que o 404, porque parece que as mensagens sumiram.
   //
-  // Duas consultas planas (sem embed, sem `maybeSingle`): o dublê do invariante
-  // de paginação traduz a cadeia em SQL literal e só modela esses métodos.
-  const { data: donas, error: erroDaConversa } = await supabase
+  // A marca vem na própria linha da conversa (campos calculados, `COLUNAS_DA_MARCA`):
+  // responde também a quem alcança a conversa sem enxergar a ficha do contato. Sem a
+  // linha não há histórico a ler. Falha de leitura é 500: sem saber a marca não há resposta.
+  //
+  // Consulta plana (sem embed, sem `maybeSingle`): o dublê do invariante de paginação
+  // traduz a cadeia em SQL literal e só modela esses métodos.
+  const { data: conversas, error } = await supabase
     .from("conversations")
-    .select("contact_id")
+    .select(COLUNAS_DA_MARCA)
     .eq("id", conversationId)
     .eq("organization_id", ctx.organization_id)
     .limit(1);
-  if (confirmarConversa && erroDaConversa) {
-    throw new ApiError(500, "internal_error", undefined, ctx.requestId, erroDaConversa.message);
+  if (error) {
+    throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
   }
-  if (confirmarConversa && !donas?.length) {
-    throw conversaNaoEncontrada(ctx);
+  if (!conversas?.length) {
+    if (confirmarConversa) throw conversaNaoEncontrada(ctx);
+    return false;
   }
-  const contatoId = ((donas ?? []) as Array<{ contact_id?: string | null }>)[0]?.contact_id ?? null;
-  let contatoDaConversa: { is_personal?: boolean; personal_owner_user_id?: string | null } | null =
-    null;
-  if (contatoId) {
-    const { data: contato, error: erroDoContato } = await supabase
-      .from("contacts")
-      .select("is_personal, personal_owner_user_id")
-      .eq("id", contatoId)
-      .eq("organization_id", ctx.organization_id)
-      .limit(1);
-    if (confirmarConversa && erroDoContato) {
-      throw new ApiError(500, "internal_error", undefined, ctx.requestId, erroDoContato.message);
-    }
-    contatoDaConversa =
-      ((contato ?? []) as Array<{
-        is_personal?: boolean;
-        personal_owner_user_id?: string | null;
-      }>)[0] ?? null;
-  }
-  if (!podeVerPessoal(ctx.actor, contatoDaConversa)) {
-    throw conversaNaoEncontrada(ctx);
-  }
+  if (!marcaPermite(ctx.actor, conversas[0])) throw conversaNaoEncontrada(ctx);
+  return true;
 }
 
 export async function listMessagesHandler(
@@ -481,7 +467,9 @@ export async function listMessagesHandler(
   q: ListMessagesQuery,
   { confirmarConversa = false }: { confirmarConversa?: boolean } = {},
 ): Promise<ListMessagesResult> {
-  await conferirConversaDoHistorico(supabase, ctx, conversationId, confirmarConversa);
+  if (!(await conferirConversaDoHistorico(supabase, ctx, conversationId, confirmarConversa))) {
+    return { messages: [], cursor: null, has_more: false };
+  }
 
   // A CONSULTA VAI DO MAIS NOVO PARA O MAIS VELHO — de propósito.
   //
@@ -845,6 +833,18 @@ export async function sendMessageHandler(
     channel_sessions: (ChannelSessionRef & { status: string; metadata?: Record<string, unknown> | null; archived_at?: string | null }) | null;
   };
   const c = conv as unknown as Joined;
+  // A colleague invited to the conversation answers without seeing the contact's record: the address, and whether
+  // the contact may be written to, come from the server. The session has just proved it reads this conversation.
+  if (!c.contacts && c.contact_id && ctx.actor.type === "user") {
+    const { data, error } = await createAdminClient()
+      .from("contacts")
+      .select("phone_number, wa_identity, wa_lid, social_identity, is_blocked, is_personal, personal_owner_user_id")
+      .eq("id", c.contact_id)
+      .eq("organization_id", ctx.organization_id)
+      .maybeSingle();
+    if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
+    c.contacts = data as Joined["contacts"];
+  }
 
   // FIGURINHA E NOTA DE VÍDEO: quem decide é o CANAL desta conversa, antes de a
   // linha existir — a linha grava o que de fato sai. Sem a capacidade, a
@@ -957,7 +957,7 @@ export async function sendMessageHandler(
     if (numero.leitura === "indisponivel") {
       // Falha FECHADA: um erro transitório não pode reabrir o vazamento em
       // silêncio, e nada foi enviado.
-      throw new ApiError(
+      throw new FalhaExplicada(
         503,
         "numero_do_atendente_indisponivel",
         undefined,
@@ -1704,6 +1704,8 @@ export async function sendMessageHandler(
     );
   }
   let message = created as unknown as Message;
+  /** Did not reach the customer, even when writing `failed` on the message fails too. */
+  let recusada = false;
 
   // O áudio que a equipe gravou vira texto como o do lead (ver
   // `pedeTranscricaoDoAudioEnviado`). Pedido ANTES do envio ao canal, porque a
@@ -1749,7 +1751,8 @@ export async function sendMessageHandler(
   // Ficha com telefone extra: a resposta volta pelo número que a pessoa escreveu.
   // A porta de canal decide quem tem isso. A organização vem de `ctx` (fonte
   // confiável), não do corpo.
-  const ultimoRecebidoChatId = await enderecoDaUltimaRecebida(supabase, {
+  // The extra phones are part of the contact's record, which an invited colleague does not see: read by the server.
+  const ultimoRecebidoChatId = await enderecoDaUltimaRecebida(ctx.actor.type === "user" ? createAdminClient() : supabase, {
     provider: c.channel_sessions?.provider,
     isGroup: c.is_group,
     organizationId: ctx.organization_id,
@@ -2141,8 +2144,13 @@ export async function sendMessageHandler(
       const candidatosDoEco = externalId
         ? (adapter.echoExternalIds?.({ externalId, recipient: chatId }) ?? [externalId])
         : [];
+      // Mensagem é apagada só pelo servidor (migration 9792). O escopo é o da função: a
+      // organização da autenticação e a conversa que a leitura acima já autorizou.
       const limparEco = () =>
-        removerEcoDoProprioEnvio(supabase, ctx.organization_id, c.id, message.id, externalId, candidatosDoEco);
+        removerEcoDoProprioEnvio(
+          () => (ctx.actor.type === "user" ? createAdminClient() : supabase),
+          ctx.organization_id, c.id, message.id, externalId, candidatosDoEco,
+        );
       // A FORMA GRAVADA É A CANÔNICA DO CANAL (`adapter.canonicalExternalId`),
       // não o id cru que o adapter devolveu: é a string que o eco do webhook
       // grava (a cauda na conversa individual, desde o #1855; o id intacto em
@@ -2402,6 +2410,7 @@ export async function sendMessageHandler(
         return message;
       }
 
+      recusada = true;
       // A NATUREZA da recusa vai junto (`lib/channels/falha-de-envio.ts`): o
       // motor do agente lê daqui se re-tentar o turno repetiria a mesma recusa
       // (4xx do provedor) ou se a próxima tentativa pode sair (5xx, rede).
@@ -2524,7 +2533,18 @@ export async function sendMessageHandler(
     }
   }
 
-  await supabase.from("conversations").update(conversationUpdate).eq("id", c.id);
+  // An invited colleague may answer and may not change the conversation: her session updates no row, without an error.
+  // The queue and the silence of the AI follow from an answer already sent, so the server writes them.
+  let registo = supabase;
+  const gravarNaConversa = () =>
+    registo.from("conversations").update(conversationUpdate, { count: "exact" }).eq("id", c.id).eq("organization_id", c.organization_id);
+  let gravada = await gravarNaConversa();
+  if (ctx.actor.type === "user" && !recusada && message.status !== "failed" && !gravada.error && gravada.count === 0) {
+    registo = createAdminClient();
+    gravada = await gravarNaConversa();
+  }
+  if (gravada.error)
+    logger.warn("messages: a conversa não ficou com o registo da resposta", { conversation_id: c.id, error: gravada.error.message });
 
   // #5925 (a) — `extendBotSilence` decide sobre o valor LIDO no começo do
   // handler. Se alguém gravou um silêncio maior no meio do envio (o `'infinity'`
@@ -2535,10 +2555,11 @@ export async function sendMessageHandler(
   // (`'infinity'` nunca é menor). Os outros campos acima continuam sendo
   // gravados de qualquer jeito.
   if (silencioDeQuemNaoEDono) {
-    const { error: erroDoSilencio } = await supabase
+    const { error: erroDoSilencio } = await registo
       .from("conversations")
       .update({ bot_silenced_until: silencioDeQuemNaoEDono })
       .eq("id", c.id)
+      .eq("organization_id", c.organization_id)
       .or(`bot_silenced_until.is.null,bot_silenced_until.lt."${silencioDeQuemNaoEDono}"`);
     if (erroDoSilencio) {
       logger.warn("messages: janela de silêncio de quem não é o dono não gravada", {
@@ -2561,7 +2582,7 @@ export async function sendMessageHandler(
   //
   // Sem `await`: é carimbo de listagem, ninguém lê antes da resposta, e esperá-lo
   // somava uma ida ao banco a cada bolha do agente.
-  void supabase
+  void registo
     .from("contacts")
     .update({ last_activity_at: now })
     .eq("id", c.contact_id)

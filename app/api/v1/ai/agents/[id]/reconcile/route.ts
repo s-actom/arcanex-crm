@@ -6,7 +6,13 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { publishFirstVersion } from "@/lib/ai/agents/first-publication";
-import { codigoDoEscopo, mensagemDoEscopo, validarEscopoDaVersao } from "@/lib/ai/agents/escopo";
+import {
+  codigoDoEscopo,
+  mensagemDoEscopo,
+  statusDoEscopo,
+  validarEscopoDaVersao,
+} from "@/lib/ai/agents/escopo";
+import { registarFalhaDoBanco } from "@/lib/ai/agents/falha-de-leitura";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { ehProvedorSuportado } from "@/lib/ai/pontos/provedores";
@@ -46,12 +52,16 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!z.uuid().safeParse(id).success || !parsed.success)
     return fail("validation_failed", "Escolha canal, modelo e credencial.", 422, { requestId });
   const admin = createAdminClient();
-  const { data: agent } = await admin
+  const { data: agent, error: agentError } = await admin
     .from("ai_agents")
     .select("id,kind,system_prompt,published_version_id,archived_at")
     .eq("organization_id", orgId)
     .eq("id", id)
     .maybeSingle();
+  if (agentError) {
+    registarFalhaDoBanco("reconcile.ler_agente", agentError, { organizationId: orgId, requestId });
+    return fail("internal_error", "Não foi possível conferir as versões.", 500, { requestId });
+  }
   if (!agent || agent.kind === "mcp_agent" || agent.archived_at)
     return fail("not_found", "Agente legado indisponível.", 404, { requestId });
   if (agent.published_version_id) {
@@ -78,8 +88,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     );
   const p = parsed.data;
   // O canal já é conferido contra a organização em `publishFirstVersion`.
-  const escopo = await validarEscopoDaVersao(admin, orgId, { credential_id: p.credential_id, provider: p.provider });
-  if (!escopo.ok) return fail(codigoDoEscopo(escopo), mensagemDoEscopo(escopo), 422, { requestId });
+  const escopo = await validarEscopoDaVersao(admin, orgId, { credential_id: p.credential_id, provider: p.provider }, requestId);
+  if (!escopo.ok) return fail(codigoDoEscopo(escopo), mensagemDoEscopo(escopo), statusDoEscopo(escopo), { requestId });
   const result = await publishFirstVersion(
       admin,
       orgId,
@@ -93,6 +103,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         credentialId: p.credential_id,
       },
     );
+  if (!result.published && result.reason === "failed")
+    registarFalhaDoBanco("reconcile.publicar", { message: result.message }, { organizationId: orgId, requestId });
+  if (!result.published && result.reason === "failed" && result.unavailable)
+    return fail("internal_error", "Não foi possível conferir as versões.", 500, { requestId });
   const cause=legacyRecoveryCause(result);
   await recordLegacyNotice(admin,orgId,id,cause);
   void audit({

@@ -103,6 +103,8 @@ function comparar(quem: string, definicoes: string, papel = "authenticated"): { 
   const claims = JSON.stringify({ sub: quem, aal: "aal1", ...(quem === U.support ? { session_id: LOGIN } : {}) });
   const linhas = sql(`
     update organizations set settings = '${definicoes}' where id = '${ORG}';
+    -- The former body has no "set jit = off" of its own; compiling it is most of the time and none of the answer.
+    set jit = off;
     set role ${papel};
     select set_config('request.jwt.claims', '${papel === "authenticated" ? claims : ""}', false);
     ${FILTROS.map((f, i) => `select 'r|${i}|' || (velho = novo) || '|' || (novo ->> 'all') || '|' || velho || '|' || novo

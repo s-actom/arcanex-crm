@@ -63,9 +63,12 @@ function definicoes(sql: string): Definicao[] {
     const fim = sql.indexOf(marca, m.index + abre.index + marca.length);
     if (fim === -1) continue;
     const bruto = sql.slice(m.index, fim + marca.length);
+    // `contato_pessoal(conversations)` and `contato_pessoal(crm_tasks)` are two functions, not two
+    // versions of one: a computed field is named by its table (9795 added six next to the first three).
+    const tabela = /^\s*\w+\s+(?:public\.)([a-z_]\w*)\s*\)/i.exec(sql.slice(re.lastIndex))?.[1];
     const cont = (rx: RegExp) => (bruto.match(rx) ?? []).length;
     achadas.push({
-      nome: m[1]!.toLowerCase(),
+      nome: m[1]!.toLowerCase() + (tabela ? `(${tabela})` : ""),
       pos: m.index,
       linha: linhaDe(sql, m.index),
       guardas: {
@@ -159,10 +162,10 @@ const SEM_GUARDA_DECLARADAS = new Map<string, string>([
   ["fn_user_role_in_org #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (migration 9801)"],
   ["fn_user_role_in_org #2", "sem `fn_session_mfa_proven`; a guarda nasceu depois (migration 9801)"],
   ["fn_member_role_in_org #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (migration 9801)"],
-  ["contato_pessoal #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (migration 9801)"],
-  ["contato_pessoal #2", "sem `fn_session_mfa_proven`; a guarda nasceu depois (migration 9801)"],
-  ["contato_pessoal #3", "sem `fn_session_mfa_proven`; a guarda nasceu depois (migration 9801)"],
-  ["contato_dono_pessoal #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (migration 9801)"],
+  ["contato_pessoal(conversations) #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (migration 9801)"],
+  ["contato_pessoal(crm_leads) #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (migration 9801)"],
+  ["contato_pessoal(voice_calls) #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (migration 9801)"],
+  ["contato_dono_pessoal(conversations) #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (migration 9801)"],
 ]);
 
 const SINTETICO = `

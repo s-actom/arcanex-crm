@@ -95,6 +95,19 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     return await recusaDeModulo(undefined, fail("not_found", "yampi_module_disabled", 404));
   }
 
+  // No secret configured: nothing can be verified. Refused like a bad signature, not a server fault.
+  const storedSecret = integration.webhook_secret_encrypted as string | null;
+  if (!storedSecret || storedSecret === "\\x") {
+    if (await mayAuditRefusal(integration.organization_id)) {
+      await audit({
+        action: "yampi.webhook_invalid_signature",
+        organizationId: integration.organization_id,
+        metadata: { reason: "missing_secret" },
+      });
+    }
+    return (await strangerLimit(req.headers)) ?? fail("unauthenticated", "invalid_signature", 401);
+  }
+
   const read = await lerCorpoComTeto(req, MAX_STORE_BODY_BYTES, { requestId: randomUUID() });
   if (!read.ok) return read.response as NextResponse;
   const rawBody = await read.corpo.text();
@@ -115,7 +128,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     return fail("invalid_request", "missing_event", 400);
   }
 
-  const secret = await decryptWebhookSecret(admin, integration.webhook_secret_encrypted as string);
+  const secret = await decryptWebhookSecret(admin, storedSecret);
   if (!secret) {
     await audit({
       action: "yampi.webhook_invalid_signature",

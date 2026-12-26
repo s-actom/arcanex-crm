@@ -20,6 +20,7 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { MODULO_NAO_INSTALADO, seHonorariosIndisponiveis } from "@/lib/honorarios/porta";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { pessoaisEntre, semLinhasPessoais } from "@/lib/inbox/contato-e-pessoal";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -93,6 +94,17 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (leadId) q = q.eq("lead_id", leadId);
 
   const { data, error, count } = await q;
+  const porToken = authz.via === "token";
+  // Por token, o negócio de contato pessoal responde como o que não existe: lista vazia e total zero.
+  if (
+    porToken &&
+    leadId &&
+    (!error || error.code === "PGRST103") &&
+    (await pessoaisEntre(authz.organizationId, "crm_leads", [leadId])).size > 0
+  ) {
+    const meta = { total: 0, page: paginaPedida, per_page: porPagina, total_pages: 1 };
+    return ok([], { requestId, ...(modoPagina ? { meta } : {}) });
+  }
   if (modoPagina && error?.code === "PGRST103") {
     let contagem = supabase
       .from("honorarios_contratos")
@@ -121,9 +133,13 @@ export async function GET(req: NextRequest): Promise<Response> {
     return fail("internal_error", error.message, 500, { requestId });
   }
 
+  // O total é o da empresa: é por ele que a paginação anda, mesmo com página de menos linhas.
+  const linhas = porToken
+    ? await semLinhasPessoais(authz.organizationId, data ?? [], { lead_id: "crm_leads" })
+    : (data ?? []);
   if (modoPagina) {
     const total = count ?? 0;
-    return ok(data ?? [], {
+    return ok(linhas, {
       requestId,
       meta: {
         total,
@@ -133,7 +149,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       },
     });
   }
-  return ok(data ?? [], { requestId });
+  return ok(linhas, { requestId });
 }
 
 export async function POST(req: NextRequest): Promise<Response> {

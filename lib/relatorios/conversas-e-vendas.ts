@@ -1,6 +1,7 @@
 import { query, queryOne } from "@/lib/db";
 import type { JanelaDoRelatorio } from "@/lib/relatorios/janela";
 import { montarPainelDeVendas, type NegocioDoPainel, type VendaRegistradaDoPainel } from "./painel-de-vendas";
+import { ganhosComVendaNaOrigem, type NegocioDaCadeia, type OrigemDaCadeia } from "./vendas-da-transferencia";
 
 export const origens = ["meta", "google", "outras", "sem_origem"] as const;
 export type Origem = (typeof origens)[number];
@@ -59,7 +60,7 @@ type LinhaDeConversas = {
 
 export type LinhaDoPainel = LinhaDeConversas & { vendas: number; valor_centavos: number };
 
-type Negocio = NegocioDoPainel & { id: string; origem: Origem; tem_venda_registrada: boolean };
+type Negocio = NegocioDoPainel & NegocioDaCadeia & { origem: Origem; tem_venda_registrada: boolean };
 type VendaRegistrada = VendaRegistradaDoPainel & { origem: Origem };
 
 const conversasDoPeriodoSql = `
@@ -129,8 +130,10 @@ export async function consultarConversasEVendas(
     `with conversas as (
       select * from (${conversasDoPeriodoSql}) c where $7 = 'todas' or c.origem = $7
     ), contatos as (
-      select contact_id, min(created_at) as primeira_conversa, origem
-      from conversas group by contact_id, origem
+      -- Uma linha por contato, na origem da primeira conversa dele no recorte: cada conversa pode
+      -- ter a sua origem, e agrupar por ela somaria a mesma venda uma vez em cada uma.
+      select distinct on (contact_id) contact_id, created_at as primeira_conversa, origem
+      from conversas order by contact_id, created_at
     ), funil as (
       select c.contact_id, true as negociou,
         bool_or(n.status = 'won' and n.closed_at >= $2 and n.closed_at < $3) as converteu
@@ -152,7 +155,8 @@ export async function consultarConversasEVendas(
       group by 1, 2
     ), negocios as (
       select n.id, n.status, n.closed_at, n.value_cents::float8 as value_cents,
-        n.currency, c.origem, exists (
+        n.currency, c.origem, n.retomado_de_lead_id,
+        n.source_metadata->'clonado_de'->>'lead_id' as clonado_de, exists (
           select 1 from public.vendas_registradas v where v.organization_id = $1 and v.lead_id = n.id
         ) as tem_venda_registrada
       from contatos c
@@ -173,6 +177,18 @@ export async function consultarConversasEVendas(
   );
   if (!dados) throw new Error("A consulta do painel não retornou os agregados");
 
+  // A transferred deal leaves its recorded sales on the origin card.
+  const naOrigem = await ganhosComVendaNaOrigem(
+    dados.negocios.filter((n) => !n.tem_venda_registrada),
+    (ids) => query<OrigemDaCadeia>(
+      `select n.id, n.status, n.retomado_de_lead_id,
+        n.source_metadata->'clonado_de'->>'lead_id' as clonado_de, exists (
+          select 1 from public.vendas_registradas v where v.organization_id = $1 and v.lead_id = n.id
+        ) as tem_venda_registrada
+      from public.crm_leads n where n.organization_id = $1 and n.id = any($2::uuid[])`,
+      [orgId, ids],
+    ),
+  );
   const linhas = new Map<string, LinhaDoPainel>(dados.linhas.map((linha) => [
     `${linha.dia}:${linha.origem}`, { ...linha, vendas: 0, valor_centavos: 0 },
   ]));
@@ -186,7 +202,7 @@ export async function consultarConversasEVendas(
       granularidadeDaSerie: "dia",
       negocios,
       vendasRegistradas: dados.registradas.filter((v) => v.origem === chave),
-      negociosComVendaRegistrada: new Set(negocios.filter((n) => n.tem_venda_registrada).map((n) => n.id)),
+      negociosComVendaRegistrada: new Set(negocios.filter((n) => n.tem_venda_registrada || naOrigem.has(n.id)).map((n) => n.id)),
     });
     semValor += vendas.vendas_sem_valor;
     outraMoeda += vendas.excluidos.outra_moeda;

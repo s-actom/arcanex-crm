@@ -170,6 +170,16 @@ run v1.8.0 ok; check "an uncommitted acceptance does not count" test "$rc" = 11
 save "$R" accept; run v1.8.0 ok; check "a committed acceptance does" test "$rc" = 0
 
 stops "12, repeated migration" v1.2.0 ok 12 'migration number 0001 repeated'
+copy
+python3 - "$R/scripts/upstream/manifest.json" <<'PY'
+import json, sys
+m = json.load(open(sys.argv[1]))
+m["paths"].append({"find": "(?<=^supabase/migrations/20260202)000000_0001(?=_)", "put": "000001_0002"})
+json.dump(m, open(sys.argv[1], "w"))
+PY
+save "$R" rename; run v1.2.0
+check "12: a path rule of the manifest settles it" test "$rc" = 0
+check "12: the proposal carries the new name" git -C "$R" cat-file -e proposta/v1.2.0:supabase/migrations/20260202000001_0002_other.sql
 stops "13, new public route" v1.3.0 ok 13 'new public route'
 stops "13, new line in the public list" v1.3.1 ok 13 'new line in'
 stops "14, install script" v1.4.0 ok 14 'native@2.0.0'

@@ -40,6 +40,9 @@ describe("papel mínimo por tabela", () => {
   it("controlo negativo: uma tabela nova sem papel reprova, e declarar o papel resolve", () => {
     sql(`create table public.nova_sem_papel (id uuid primary key default gen_random_uuid(), organization_id uuid not null);
          select public.fn_proteger_modulo_provisionado();`);
+    // Born closed to the session: no role to declare until somebody lets it write.
+    expect(defeitos()).toEqual([]);
+    sql(`grant insert on public.nova_sem_papel to authenticated;`);
     expect(defeitos()).toContain("sem papel minimo declarado: nova_sem_papel");
     sql(`select public.fn_definir_papel_minimo('nova_sem_papel', 'agent', 'agent', 'agent');`);
     expect(defeitos()).toEqual([]);

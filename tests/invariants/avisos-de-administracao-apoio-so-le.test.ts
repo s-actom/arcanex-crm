@@ -35,15 +35,19 @@ beforeAll(() => {
   `);
 });
 
+// No session writes a notice: closing goes through the server, which asks for the role and refuses read-only
+// support (`requireSupportWrite` in `app/api/v1/ai/inbox/[id]/route.ts`, watched by `avisos-lgpd-so-quem-administra`).
 describe.each(KINDS)("aviso %s", (ref) => {
-  it("o apoio só de leitura vê, mas não fecha, não cria e não apaga", () => {
-    expect(countAs(APOIO, contar(ref))).toBeGreaterThan(0);
-    expect(writeCountAs(APOIO, fechar(ref))).toBe(0);
-    expect(writeCountAs(APOIO, aviso(ref))).toBe(0);
-    expect(writeCountAs(APOIO, `delete from public.agent_inbox_items where organization_id = '${ORG}' and ref_kind = '${ref}'`)).toBe(0);
-  });
+  const apagar = `delete from public.agent_inbox_items where organization_id = '${ORG}' and ref_kind = '${ref}'`;
 
-  it.each([["o admin da empresa", ADMIN], ["o administrador pleno da plataforma", PLENO]])("%s fecha", (_q, quem) => {
-    expect(writeCountAs(quem, fechar(ref))).toBeGreaterThan(0);
+  it.each([
+    ["o apoio só de leitura", APOIO],
+    ["o admin da empresa", ADMIN],
+    ["o administrador pleno da plataforma", PLENO],
+  ])("%s vê, mas pela sessão não fecha, não cria e não apaga", (_q, quem) => {
+    expect(countAs(quem, contar(ref))).toBeGreaterThan(0);
+    for (const escrita of [fechar(ref), aviso(ref), apagar]) {
+      expect(() => writeCountAs(quem, escrita)).toThrow(/permission denied for table agent_inbox_items/);
+    }
   });
 });

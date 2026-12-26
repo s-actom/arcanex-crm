@@ -204,7 +204,7 @@ export async function proporDadoDoContato(
     // mesmo ato, com o MESMO merge por finalidade que a rota de confirmação
     // faz — ler sem ele forçaria substituir o mapa inteiro e apagar
     // `marketing`/`profiling` de quem já tinha dado.
-    .select("id,is_anonymized,email,name,phone_number,birthdate,consent")
+    .select("id,is_anonymized,is_personal,email,name,phone_number,birthdate,consent")
     .eq("organization_id", organizationId)
     .eq("id", contactId)
     .maybeSingle();
@@ -238,7 +238,8 @@ export async function proporDadoDoContato(
   // `organizations` em toda proposta de e-mail do produto) e ANTES do UPDATE.
   // Desligado — que é o padrão de toda instalação —, o fluxo cai direto na
   // proposta de sempre; nada mais neste arquivo muda de comportamento.
-  if (campo === "phone_number" && !atual?.trim()) {
+  // A personal contact only ever gets the suggestion a person reviews.
+  if (campo === "phone_number" && !atual?.trim() && (contato as { is_personal?: boolean }).is_personal !== true) {
     if (await lerTelefoneDeFichaVazia(db, organizationId)) {
       const gravado = await gravarTelefoneDeFichaVazia(db, {
         organizationId,
@@ -350,6 +351,8 @@ async function gravarTelefoneDeFichaVazia(
     .eq("organization_id", p.organizationId)
     .eq("id", p.contactId)
     .is("phone_number", null)
+    .eq("is_personal", false)
+    .eq("is_anonymized", false)
     .select("id");
 
   if (error) return false;

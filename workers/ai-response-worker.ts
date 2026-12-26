@@ -43,6 +43,7 @@ import { silencioVigente } from "@/lib/inbox/comando-da-conversa";
 import { logInvocation } from "@/lib/ai/log-invocation";
 import { elegivelParaWorkerLegado, precisaRecuperarLegado } from "@/lib/ai/agents/no-ar";
 import { renderSystemPrompt } from "@/lib/ai/render-system-prompt";
+import { handoffNeverStarted } from "@/lib/ai/handoff/never-started";
 import { triggerHandoff } from "@/lib/ai/handoff/orchestrator";
 import { decidirElegibilidadeDaConversaViaSupabase } from "@/lib/ai/elegibilidade/consulta-supabase";
 import { ttlDaAutorizacaoMs } from "@/lib/ai/elegibilidade/gate";
@@ -90,6 +91,12 @@ export interface ProcessResult {
   reason?: string;
   detail?: string;
   outbound_message_id?: string;
+}
+
+/** Throws when the handoff never started, so that the event is tried again. Not for after the reply was sent. */
+async function handOffOrRetry(input: Parameters<typeof triggerHandoff>[0]): Promise<void> {
+  const result = await triggerHandoff(input);
+  if (handoffNeverStarted(result)) throw new Error(`handoff_not_started:${result.reason}`);
 }
 
 export async function processMessageReceived(row: EventRow): Promise<ProcessResult> {
@@ -143,7 +150,7 @@ export async function processMessageReceived(row: EventRow): Promise<ProcessResu
   const leadId = await resolveLeadId(ctx.organization_id, ctx.contact_id);
 
   if (checkG1(ctx.inbound_body)) {
-    await triggerHandoff({
+    await handOffOrRetry({
       conversationId: ctx.conversation_id,
       serviceBoundary: ctx.serviceBoundary,
       organizationId: ctx.organization_id,
@@ -156,7 +163,7 @@ export async function processMessageReceived(row: EventRow): Promise<ProcessResu
   }
 
   if (checkG4Legal(ctx.inbound_body)) {
-    await triggerHandoff({
+    await handOffOrRetry({
       conversationId: ctx.conversation_id,
       serviceBoundary: ctx.serviceBoundary,
       organizationId: ctx.organization_id,
@@ -170,7 +177,7 @@ export async function processMessageReceived(row: EventRow): Promise<ProcessResu
 
   const stageRequiresHuman = await checkG4Stage(leadId, ctx.organization_id);
   if (stageRequiresHuman) {
-    await triggerHandoff({
+    await handOffOrRetry({
       conversationId: ctx.conversation_id,
       serviceBoundary: ctx.serviceBoundary,
       organizationId: ctx.organization_id,
@@ -549,8 +556,8 @@ async function vetoPorTetoDeGasto(alvo: {
   // timeline, evento e auditoria. A razão é a MESMA
   // constante que o engine grava.
   //
-  // Nunca lança (contrato do orquestrador), então uma falha aqui não impede a
-  // recusa — mas ela é logada lá dentro.
+  // Se a passagem nem chegou a começar (leitura falhou), `handOffOrRetry` lança: a
+  // mensagem volta a ser tentada, em vez de ficar recusada sem ninguém avisado.
   return devolverAoHumanoPorTeto(alvo, {
     source: "teto_de_gasto",
     gastoCents: status.current_month_consumed_cents,
@@ -614,13 +621,13 @@ async function vetoPorTetoDoPlano(
  * engine. Sem isto, os dois caminhos dariam respostas OPOSTAS ao mesmo
  * veredito — e o alerta aberto, que promete fila humana, mentiria.
  * `triggerHandoff` é o irmão local de `performHumanHandoff` (este worker não
- * pode importar o engine) e nunca lança.
+ * pode importar o engine).
  */
 async function devolverAoHumanoPorTeto(
   alvo: { serviceBoundary?: ServiceBoundary; orgId: string; conversationId: string; leadId: string | null },
   teto: { source: "teto_de_gasto" | "teto_do_plano"; gastoCents: number; tetoCents: number },
 ): Promise<SkipDecision> {
-  await triggerHandoff({
+  await handOffOrRetry({
     conversationId: alvo.conversationId,
     serviceBoundary: alvo.serviceBoundary,
     organizationId: alvo.orgId,

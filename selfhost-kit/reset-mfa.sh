@@ -26,6 +26,7 @@ step "$(t "Removendo fatores MFA")"
 # writes down: that moment is what the check looks for.
 corte="$(psql_run -q -At -v email="$EMAIL" <<'SQL' | tail -n 1
 select to_regproc('public.fn_end_user_sessions') is not null as cuts \gset
+select to_regclass('public.auth_tentativas') is not null as counts \gset
 begin;
 \if :cuts
 select public.fn_end_user_sessions(id) from auth.users where lower(email) = lower(:'email');
@@ -35,6 +36,10 @@ delete from public.push_subscriptions where user_id in (select id from auth.user
 delete from public.mfa_trusted_devices where user_id in (select id from auth.users where lower(email) = lower(:'email'));
 delete from auth.mfa_factors where user_id in (select id from auth.users where lower(email) = lower(:'email'));
 delete from auth.sessions where user_id in (select id from auth.users where lower(email) = lower(:'email'));
+\if :counts
+-- Failures counted against the removed factor must not hold back the next one.
+delete from public.auth_tentativas where tipo = 'mfa' and user_id in (select id from auth.users where lower(email) = lower(:'email'));
+\endif
 commit;
 SQL
 )" || c_ylw "$(t "O banco devolveu um erro na remoção; confiro o que ficou.")"

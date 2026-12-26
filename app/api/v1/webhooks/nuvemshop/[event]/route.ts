@@ -16,6 +16,7 @@
  */
 
 import type { NextRequest, NextResponse } from "next/server";
+import { lerCorpoComTeto, TETO_DO_AVISO } from "@/lib/api/corpo-com-teto";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -26,6 +27,7 @@ import {
   lojaEmMaisDeUmaEmpresa,
   recusarLojaEmMaisDeUmaEmpresa,
 } from "@/lib/nuvemshop/loja-em-varias-empresas";
+import { mayAuditRefusal, missingSecret } from "@/lib/webhooks/store-receiver";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -56,7 +58,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     return fail("not_found", `unknown nuvemshop event slug: ${slug}`, 404);
   }
 
-  const rawBody = await req.text();
+  const lido = await lerCorpoComTeto(req, TETO_DO_AVISO, {});
+  if (!lido.ok) return lido.response;
+  const rawBody = await lido.corpo.text();
   let body: NuvemshopPayload;
   try {
     body = JSON.parse(rawBody) as NuvemshopPayload;
@@ -98,16 +102,29 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     return ok({ accepted: false, reason: "tenant_not_found" });
   }
 
+  if (missingSecret(integration.webhook_secret_encrypted)) {
+    if (await mayAuditRefusal(integration.organization_id)) {
+      await audit({
+        action: "nuvemshop.webhook_invalid_signature",
+        organizationId: integration.organization_id,
+        metadata: { reason: "missing_secret", event },
+      });
+    }
+    return fail("unauthenticated", "invalid_signature", 401);
+  }
+
   // Decrypt webhook secret (= app client_secret at connect time).
   const dec = await admin.rpc("fn_decrypt_oauth", {
     ciphertext: integration.webhook_secret_encrypted,
   });
   if (dec.error || !dec.data) {
-    await audit({
-      action: "nuvemshop.webhook_invalid_signature",
-      organizationId: integration.organization_id,
-      metadata: { reason: "decrypt_failed", event },
-    });
+    if (await mayAuditRefusal(integration.organization_id)) {
+      await audit({
+        action: "nuvemshop.webhook_invalid_signature",
+        organizationId: integration.organization_id,
+        metadata: { reason: "decrypt_failed", event },
+      });
+    }
     return fail("internal_error", "decrypt_failed", 500);
   }
   const clientSecret = dec.data as string;
@@ -117,11 +134,13 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     req.headers.get("X-Linkedstore-Hmac-Sha256");
   const valid = verifyHmac(rawBody, sigHeader, clientSecret);
   if (!valid) {
-    await audit({
-      action: "nuvemshop.webhook_invalid_signature",
-      organizationId: integration.organization_id,
-      metadata: { event, store_id: storeId },
-    });
+    if (await mayAuditRefusal(integration.organization_id)) {
+      await audit({
+        action: "nuvemshop.webhook_invalid_signature",
+        organizationId: integration.organization_id,
+        metadata: { event, store_id: storeId },
+      });
+    }
     return fail("unauthenticated", "invalid_signature", 401);
   }
 

@@ -91,6 +91,11 @@ permissions:
 # esta política não converte cancelamento em prova nem dispensa os cinco gates.
 
 jobs:
+  # HOJE (25/12/2026): DOZE partes. 1 a 9 rodam unit; a 10 roda as cercas e a
+  # primeira metade do kit bash; a 11, o arquivo mais pesado do kit e o typecheck;
+  # a 12, a segunda metade do kit e o lint. A conta está em "O KIT EM TRÊS", no fim
+  # deste bloco; o que vem antes é a história, com a numeração de cada época.
+  #
   # A suíte de unit em OITO partes paralelas (duas até 22/09/2026, três até
   # 23/10/2026, seis até 16/11/2026, sete até 01/12/2026), mais duas partes sem
   # unit: a NONA com cercas e o kit bash menos o seu arquivo mais pesado, a
@@ -258,6 +263,14 @@ jobs:
   # typecheck, máx 7,5 hoje): somado job a job dá mediana 8,9, máx 10,1 min na
   # 10. O #6018 confirmou o novo estouro (13 min, com 6.016 unit tests verdes);
   # lint movido em 11/12/2026. Custo: nenhum job novo.
+  #
+  # O KIT EM TRÊS E A NONA PARTE DE UNIT (25/12/2026). Medido nos jobs da release:
+  # a parte 9 levou 833 s, com cercas 222 s e `menos` do kit 576 s (eram 215 a 274 s
+  # na 1.1.0), e nenhum teste falhou; as partes de unit chegaram a 749 s, contra 720 s
+  # de orçamento. O kit cresceu porque ganhou testes, então a cobertura fica e o que
+  # muda é onde cada metade roda: `menos` sai em duas fatias alternadas. O lint vai
+  # com a segunda, que é a parte com folga. PREVISÃO, não medição: 10 em ~9,2 min
+  # (preâmbulo 40 s + cercas 222 + ~290), 11 em ~7, 12 em ~8,5, unit até ~11.
   verify-parte:
     # Guarda de travamento. O DETECTOR de crescimento é o passo `Orçamento de
     # tempo` no fim de cada parte; a medição que justifica o número está em
@@ -273,7 +286,7 @@ jobs:
       # Sem fail-fast: um vermelho numa parte não esconde o da outra.
       fail-fast: false
       matrix:
-        parte: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        parte: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@v7
 
@@ -355,14 +368,14 @@ jobs:
       # em segundos; dentro da suíte longa, o mesmo vermelho chegava aos 7–12
       # minutos. Rodam UMA vez: o passo de unit abaixo pula o projeto `cercas`.
       # Seleção e medições: o bloco `projects` de vitest.config.ts.
-      # Na parte 9, junto do kit bash: o porquê e a conta estão no cabeçalho do job.
+      # Junto da primeira metade do kit bash: o porquê e a conta estão no cabeçalho do job.
       - name: Cercas estruturais
-        if: matrix.parte == 9
+        if: matrix.parte == 10
         run: pnpm cercas
 
       - name: Typecheck
-        if: matrix.parte == 10
-        # NA DÉCIMA (a do kit pesado; era a NONA de 16/11 a 01/12/2026), NÃO NA 1 (16/11/2026). O typecheck é custo FIXO de ~190 s e a
+        if: matrix.parte == 11
+        # NA DO KIT PESADO (a NONA de 16/11 a 01/12/2026, a DÉCIMA até 25/12), NÃO NA 1 (16/11/2026). O typecheck é custo FIXO de ~190 s e a
         # parte 1 é a que carrega o shard mais pesado de unit: medido na `main`
         # `e490c6baa5` (run 43953228646), parte 1 = 13,7 min (unit 591 s +
         # typecheck 191 s) e a parte da 8, que só tinha o kit pesado, 3,7 min.
@@ -389,13 +402,13 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=12288
         run: pnpm typecheck --extendedDiagnostics
 
-      # Na parte 10: a parte 2 voltou a passar do orçamento (13 min no #6018,
+      # Com a segunda metade do kit desde 25/12/2026 (cabeçalho do job); antes, na 10:
+      # a parte 2 voltou a passar do orçamento (13 min no #6018,
       # sem teste falhando). A previsão do cabeçalho põe a parte 10 em no máximo
       # 10,1 min com o lint; a parte 2 perde o passo de arquivo inteiro.
-      # `!cancelled()`: o lint roda mesmo com o typecheck vermelho logo acima,
-      # para um vermelho de tipo não esconder o de lint na mesma rodada.
+      # `!cancelled()`: um passo vermelho antes dele não esconde o lint na mesma rodada.
       - name: Lint
-        if: ${{ !cancelled() && matrix.parte == 10 }}
+        if: ${{ !cancelled() && matrix.parte == 12 }}
         run: pnpm lint
 
       # Invariante 1 de docs/doctrine/restricao-de-canal.md: nenhuma feature
@@ -482,9 +495,9 @@ jobs:
       # são a suíte inteira, uma vez só. As partes 9 e 10 não rodam unit: são
       # cercas e kit bash (cabeçalho do job). Localmente o comando continua sendo
       # `pnpm test:unit`, sem recorte.
-      - name: Unit tests (parte ${{ matrix.parte }}/8)
-        if: matrix.parte != 9 && matrix.parte != 10
-        run: pnpm test:unit --project produto --shard=${{ matrix.parte }}/8
+      - name: Unit tests (parte ${{ matrix.parte }}/9)
+        if: matrix.parte != 10 && matrix.parte != 11 && matrix.parte != 12
+        run: pnpm test:unit --project produto --shard=${{ matrix.parte }}/9
 
       # O MAPA DA SKILL COBRE O MENU? — aviso, nunca reprova.
       #
@@ -532,10 +545,11 @@ jobs:
         run: pnpm release:acervo-cabe
 
 
-      # The parallel database harness runs in part 9. Resolve the published
-      # release once, including the parent fallback for forks without releases.
+      # The parallel database harness is one of the files dealt out between the two
+      # halves of the kit, so both resolve the published release, once each,
+      # including the parent fallback for forks without releases.
       - name: Prepare release tags for the parallel database test
-        if: matrix.parte == 9
+        if: matrix.parte == 10 || matrix.parte == 12
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/conferir-isolamento-do-kit.sh --prepare-releases >> "$GITHUB_ENV"
@@ -550,16 +564,16 @@ jobs:
       # escolher OpenRouter travava o instalador num laço, escolher OpenAI
       # deixava o .env pela metade — passaram por todos os checks verdes. 15s.
       #
-      # Em DOIS pedaços desde 03/11/2026: a parte 10 roda só o arquivo mais pesado
-      # do kit, a 9 roda as cercas e todo o resto. O porquê e a medida estão no
-      # cabeçalho do job. O corte é feito sobre o próprio `pnpm test:shell`
-      # (scripts/test-shell-parte.sh), então o package.json continua sendo a
-      # única lista e teste novo cai na parte 9 sem editar o CI.
+      # Em TRÊS pedaços desde 25/12/2026 (dois desde 03/11): a parte 11 roda só o
+      # arquivo mais pesado do kit; a 10 e a 12 dividem o resto, um arquivo para cada
+      # uma. O porquê e a medida estão no cabeçalho do job. O corte é feito sobre o
+      # próprio `pnpm test:shell` (scripts/test-shell-parte.sh), então o package.json
+      # continua sendo a única lista e teste novo cai numa das duas sem editar o CI.
       - name: Kit self-host (bash)
-        if: matrix.parte == 9 || matrix.parte == 10
+        if: matrix.parte == 10 || matrix.parte == 11 || matrix.parte == 12
         env:
           KIT_PESADO: tests/shell/install-nao-deixa-temporario.test.sh
-        run: bash scripts/test-shell-parte.sh ${{ matrix.parte == 10 && 'so' || 'menos' }} "$KIT_PESADO"
+        run: bash scripts/test-shell-parte.sh ${{ matrix.parte == 11 && 'so' || 'menos' }} "$KIT_PESADO" ${{ matrix.parte == 10 && '1/2' || matrix.parte == 12 && '2/2' || '' }}
 
       - name: Orçamento de tempo do verify-parte
         if: always()
@@ -777,7 +791,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [invariants-alcance]
     concurrency:
-      group: ${{ github.workflow }}-invariants-majors-pg${{ matrix.pg }}-${{ github.event.pull_request.number || github.ref }}${{ github.event_name == 'pull_request' && github.run_attempt != '1' && format('-reentrada-{0}', github.event.pull_request.head.sha) || '' }}${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt != '1' && format('-reentrada-{0}', github.sha) || '' }}
+      group: ${{ github.workflow }}-invariants-majors-pg${{ matrix.pg }}-parte${{ matrix.parte }}-${{ github.event.pull_request.number || github.ref }}${{ github.event_name == 'pull_request' && github.run_attempt != '1' && format('-reentrada-{0}', github.event.pull_request.head.sha) || '' }}${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt != '1' && format('-reentrada-{0}', github.sha) || '' }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     strategy:
       # `false` e não o padrão (`true`): com `fail-fast`, a primeira major que
@@ -789,6 +803,10 @@ jobs:
         # A lista vem do `invariants-alcance`: ["15","17"] sempre que o PR
         # alcança o piso, e fora de pull_request; ["17"] no PR que não alcança.
         pg: ${{ fromJSON(needs.invariants-alcance.outputs.majors) }}
+        # The suite in two halves per major, side by side: every file runs, in one half or the other. Whole, a green
+        # leg took 35 to 52 min on 2026-12-24 and a slow runner cut it at 60 on 2026-12-26 (pg17, 956 of 957 files done).
+        # The number of halves is also in `--shard` below; tests/unit/baseline-no-piso-do-postgres.test.ts holds them equal.
+        parte: [1, 2]
     env:
       # Uma variável, os dois scripts: `scripts/test-db.sh` e
       # `scripts/test-update-com-dados.sh` leem esta para escolher a imagem.
@@ -833,7 +851,7 @@ jobs:
             echo "::warning title=espelho indisponível::mirror.gcr.io não entregou $TEST_DB_IMAGE; o test:db vai puxar do Docker Hub"
           fi
 
-      - name: RLS isolation + governance invariants (pg${{ matrix.pg }})
+      - name: RLS isolation + governance invariants (pg${{ matrix.pg }}, ${{ matrix.parte }} of 2)
         # O token é só para `gh release view`: o test:db confere o update.sh da
         # última release publicada (issue #1909), e a API anônima tem teto de 60
         # consultas/hora por IP — o executor próprio é um IP só.
@@ -850,7 +868,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TEST_DB_WORKERS: ${{ runner.environment == 'self-hosted' && '2' || '4' }}
-        run: pnpm test:db
+        run: pnpm test:db --shard=${{ matrix.parte }}/2
 
       # O `update.sh` do cliente roda sobre um banco COM DADOS, e nenhum gate
       # exercitava isso: `test:db` aplica o baseline num banco VAZIO, então
@@ -858,7 +876,9 @@ jobs:
       # que o cabeçalho de scripts/test-update-com-dados.sh mede). O script
       # existia desde 2026-08-27 e NENHUM workflow o chamava (issue #454): aqui
       # ele passa a ser gate, nas duas majors, pela mesma variável de imagem.
+      # Once per major: it is one pass, not a list of files that the halves share.
       - name: update.sh sobre banco COM DADOS (pg${{ matrix.pg }})
+        if: matrix.parte == 1
         run: pnpm test:db:update
 
       # No runner próprio o que sobra fica no disco e na RAM para o próximo job.
@@ -875,7 +895,7 @@ jobs:
   # (a lista dos cinco — `verify, build-and-size, invariants, e2e, imagens-ok` —
   # está na triagem do CI; token de fork não lê branch protection pela API, e por
   # isso ela é citada, não remedida aqui). Job de matrix se
-  # chama `invariants-majors (15)` e `invariants-majors (17)`: se a matriz
+  # chama `invariants-majors (15, 1)`, `invariants-majors (17, 2)`…: se a matriz
   # tivesse ficado com o nome `invariants`, a proteção passaria a esperar para
   # sempre um check que nenhum run produz, e NENHUM PR mergearia.
   invariants:

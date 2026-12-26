@@ -90,6 +90,8 @@ mkdir -p "$WORK/bin"
 printf '%s\n' "$*" >> "$DUBLE_LOG"
 case " $* " in *" psql "*) ;; *) exit 0 ;; esac
 case " $* " in *sonda_restrita*|*abrir_porta*|*"/*nao-declarado*/"*) exit 0 ;; esac
+# DUBLE_DESTINO: what the project takes outside `public`, in the words of the query; `falha` is a query that dies.
+case " $* " in *"/*destino-da-carga*/"*) [ "${DUBLE_DESTINO:-}" != falha ] || exit 2; printf '%s\n' "${DUBLE_DESTINO:-}"; exit 0 ;; esac
 
 case " $* " in
   *"/*conf-porta*/"*) printf 'f\n'; exit 0 ;;
@@ -159,6 +161,7 @@ done
 # pipe não morrer com SIGPIPE. A RECARGA de auth (#6835) é o psql com o COPY
 # em -c: ela vai registrada, uma linha por chamada, com o que recebeu no stdin.
 entrada="$(cat)"
+[ -z "${DUBLE_CARGA:-}" ] || case "$entrada" in *"COPY public.contacts"*) printf '%s\n' "$entrada" > "$DUBLE_CARGA" ;; esac
 case " $* " in
   *" -c COPY auth."*)
     printf '%s\n' "$entrada" >> "$DUBLE_LOG.recarga"
@@ -550,6 +553,52 @@ unset DUBLE_AUTH_VAZIA
 check "nenhum psql recebeu o cabeçalho fora do formato" nao_contem "$DUBLE_LOG" "public.pwned2"
 check "a tabela não foi recarregada" igual "$(grep -c . "$DUBLE_LOG.recargas" 2>/dev/null || echo 0)" 0
 check "e a conferência a nomeia" contem "$WORK/cabecalho.txt" "DIFERENTE auth.sessions (esperado 1 linha(s), obtido 0)"
+
+echo "o que o projeto não deixa escrever fora de public fica na cópia, dito pelo nome, e o resto entra:"
+dump_com "$WORK/destino" 'COPY storage.objects (id, name) FROM stdin;' '77777777-7777-7777-7777-777777777777	recusada' '\.' \
+  'COPY private.chaves (id) FROM stdin;' '88888888-8888-8888-8888-888888888888' '\.' \
+  'COPY novo.coisas (id) FROM stdin;' '99999999-9999-9999-9999-999999999999' '\.'
+export DUBLE_CARGA="$WORK/carga.sql"
+com_destino() {  # com_destino <saída> <linhas da consulta>
+  rm -f "$DUBLE_CARGA"; : > "$DUBLE_LOG"
+  DUBLE_DESTINO="$2" rodar_restore "$1" benignos "" "$WORK/destino"
+}
+FECHADO="$(printf '*|false\nauth|false\nauth.users|id\nstorage|false\nstorage.objects|\nprivate|false')"
+RC_DEST="$(com_destino "$WORK/destino.txt" "$FECHADO")"
+check "o restore fecha" igual "$RC_DEST" 0
+check "public entra" contem "$DUBLE_CARGA" "COPY public.contacts"
+check "auth.users entra" contem "$DUBLE_CARGA" "COPY auth.users"
+check "storage.objects, recusada, não vai ao banco" nao_contem "$DUBLE_CARGA" "recusada"
+check "o esquema que não existe e não pode ser criado também não" nao_contem "$DUBLE_CARGA" "99999999-"
+check "private vai sempre: sem as chaves, a cópia não se abre" contem "$DUBLE_CARGA" "COPY private.chaves"
+check "as duas tabelas são ditas pelo nome, e private não" contem "$WORK/destino.txt" "ficaram só na cópia: storage.objects novo.coisas."
+check "e outra vez depois do sucesso, onde se lê" igual \
+  "$(sed -n '/✓ banco restaurado/,$p' "$WORK/destino.txt" | grep -c 'ficaram só na cópia')" 1
+
+RC_ABERTO="$(com_destino "$WORK/aberto.txt" "$(printf '*|true\nauth|true\nauth.users|id\nstorage|true\nstorage.objects|id,name\nprivate|true')")"
+check "CONTROLO: o projeto que deixa escrever recebe tudo" igual "$RC_ABERTO" 0
+check "CONTROLO: storage.objects entra" contem "$DUBLE_CARGA" "recusada"
+check "CONTROLO: o esquema que a conta pode criar entra" contem "$DUBLE_CARGA" "99999999-"
+check "CONTROLO: nada fica dito como saltado" nao_contem "$WORK/aberto.txt" "ficaram só na cópia"
+
+echo "as chaves da cópia que não entraram reprovam o restore:"
+dump_com "$WORK/chaves" 'COPY private.app_secrets (name, value) FROM stdin;' 'chave-fixture	valor-fixture' '\.'
+export DUBLE_CONF_TABELAS="$(printf '%s\n' private.app_secrets public.contacts auth.users)"
+: > "$DUBLE_LOG"
+RC_SEM="$(DUBLE_CONF_LINHAS="$(printf '%s\n' 'public.contacts|2' 'auth.users|1' 'private.app_secrets|0')" \
+  rodar_restore "$WORK/sem-chaves.txt" benignos "" "$WORK/chaves")"
+check "o restore não fecha" diferente "$RC_SEM" 0
+check "e a tabela é dita pelo nome" contem "$WORK/sem-chaves.txt" "DIFERENTE private.app_secrets (esperado 1 linha(s), obtido 0)"
+check "as chaves que já cá estavam não contam" contem "$DUBLE_LOG" "from private.app_secrets where right(name, "
+RC_COM="$(DUBLE_CONF_LINHAS="$(printf '%s\n' 'public.contacts|2' 'auth.users|1' 'private.app_secrets|1')" \
+  rodar_restore "$WORK/com-chaves.txt" benignos "" "$WORK/chaves")"
+unset DUBLE_CONF_TABELAS
+check "CONTROLO: com as chaves da cópia, fecha" igual "$RC_COM" 0
+
+RC_MUDO="$(com_destino "$WORK/mudo.txt" falha)"
+check "a consulta que falha pára antes de carregar" diferente "$RC_MUDO" 0
+check "e nada foi carregado" test ! -e "$DUBLE_CARGA"
+unset DUBLE_CARGA
 
 echo "#6835: restore interrompido (TERM) no meio da conferência não deixa os blocos de auth em disco:"
 TMP_TERM="$WORK/tmp-term"; mkdir -p "$TMP_TERM"; rm -f "$DUBLE_LOG.dormindo"

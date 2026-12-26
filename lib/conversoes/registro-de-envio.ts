@@ -61,7 +61,7 @@ export async function lerRegistro(
   const { data, error } = await admin
     .from("ad_conversion_dispatches")
     .select(
-      "status, platform, value_cents, currency, remote_request_id, remote_requested_at, event_occurred_at, google_action_id, google_customer_id, google_login_customer_id, google_api, google_destination_explicit, meta_event_name",
+      "status, platform, event_id, value_cents, currency, remote_request_id, remote_requested_at, event_occurred_at, google_action_id, google_customer_id, google_login_customer_id, google_api, google_destination_explicit, meta_event_name",
     )
     .eq("organization_id", organizationId)
     .eq("lead_id", leadId)
@@ -71,6 +71,7 @@ export async function lerRegistro(
   return data as {
     status: string;
     platform: string;
+    event_id?: string | null;
     value_cents: number | null;
     currency: string | null;
     remote_request_id?: string | null;

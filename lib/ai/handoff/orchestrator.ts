@@ -118,6 +118,13 @@ export interface TriggerHandoffInput {
    * primeiro, e o alvo era ignorado em silêncio.
    */
   pularEntregaAoDono?: boolean;
+  /**
+   * O silêncio que a passagem do atendimento ANTERIOR deixou e que o menu de
+   * atendimento conduz por cima (`lib/atendimento/menu`). A checagem de
+   * elegibilidade o ignora só se a coluna ainda tiver esse valor, e o Step 1
+   * o regrava `infinity`: a linha nunca fica sem silêncio no caminho.
+   */
+  silencioHerdadoDoMenu?: string;
 }
 
 export interface TriggerHandoffResult {
@@ -142,6 +149,13 @@ export interface TriggerHandoffResult {
    * certo. Quem sabe o dono é quem o resolveu.
    */
   entrega?: DesfechoDaEntrega | null;
+  /** The AI is stopped, but the Central notice could not be written: repeat the request. */
+  incompleta?: true;
+  /**
+   * A repeated request found the AI already stopped by an earlier handoff with the
+   * same reason and nobody assigned. The caller puts it back in the distribution.
+   */
+  retomada?: { avisoCriado: boolean };
 }
 
 /**
@@ -220,15 +234,19 @@ export async function triggerHandoff(
     // Idempotency check: se um handoff aconteceu há <5s pra esta conversa COM
     // a mesma reason, é provavelmente uma race entre G2/G3/G4 disparando em
     // paralelo. Skip silenciosamente.
-    const { data: convNow } = await admin
+    const { data: convNow, error: convErr } = await admin
       .from("conversations")
       .select(
-        "id, organization_id, contact_id, last_handoff_at, last_handoff_reason, last_outbound_at, assigned_to_user_id, metadata",
+        "id, organization_id, contact_id, status, bot_silenced_until, last_handoff_at, last_handoff_reason, last_outbound_at, assigned_to_user_id, metadata",
       )
       .eq("id", input.conversationId)
       .eq("organization_id", input.organizationId)
       .maybeSingle();
 
+    if (convErr) {
+      logger.warn("[handoff-orchestrator] conversation read failed", { conversation_id: input.conversationId, error: convErr.message });
+      return { triggered: false, reason: "conversation_read_failed" };
+    }
     if (!convNow) {
       return { triggered: false, reason: "conversation_not_found" };
     }
@@ -236,6 +254,8 @@ export async function triggerHandoff(
     type ConvNowRow = {
       id: string;
       organization_id: string;
+      status: string;
+      bot_silenced_until: string | null;
       last_handoff_at: string | null;
       last_handoff_reason: string | null;
       assigned_to_user_id: string | null;
@@ -246,7 +266,7 @@ export async function triggerHandoff(
     if (c.last_handoff_at) {
       const since = Date.now() - new Date(c.last_handoff_at).getTime();
       if (since < IDEMPOTENCY_WINDOW_MS && c.last_handoff_reason === input.reason) {
-        return { triggered: false, reason: "idempotent_5s" };
+        return { triggered: false, reason: "idempotent_5s", ...(await retomarPassagemParada(admin, input, c)) };
       }
     }
 
@@ -264,9 +284,19 @@ export async function triggerHandoff(
         conversationId: input.conversationId,
         agora: new Date(),
         ttlMs: ttlDaAutorizacaoMs(process.env),
+        ...(input.silencioHerdadoDoMenu !== undefined
+          ? { silencioIgnorado: input.silencioHerdadoDoMenu }
+          : {}),
       });
       if (elegib !== null && !elegib.permite) {
-        return { triggered: false, reason: `nao_elegivel:${elegib.motivo}` };
+        return {
+          triggered: false,
+          reason: `nao_elegivel:${elegib.motivo}`,
+          // `force_human` is what the agent's own handoff leaves on the contact, and it is checked before the silence.
+          ...(elegib.motivo === "conversa_silenciada" || elegib.motivo === "force_human"
+            ? await retomarPassagemParada(admin, input, c)
+            : {}),
+        };
       }
       // #3534 — CONTATO DA EQUIPE NÃO É PASSADO POR CLIMA. A régua é a mesma
       // que o turno já usa (`settings.crm.team_contact_tags`), que aqui chega
@@ -358,9 +388,27 @@ export async function triggerHandoff(
       return { triggered: false, reason: "orchestrator_error" };
     }
 
+    // From here on the AI is stopped, so nothing below may abort the handoff. A
+    // failed boundary check only skips the writes bound to that attendance; the
+    // Central notice is an alert about the stopped conversation and always goes out.
+    const dentroDaFronteira = async (fase: string): Promise<boolean> => {
+      try {
+        await guard();
+        return true;
+      } catch (err) {
+        logger.warn("[handoff-orchestrator] step skipped after the AI was stopped", {
+          conversation_id: input.conversationId,
+          organization_id: input.organizationId,
+          fase,
+          error: err instanceof Error ? err.message.slice(0, 200) : String(err),
+        });
+        return false;
+      }
+    };
+    let semAviso = false;
+
     // Step 2 — timeline activity (best-effort; missing leadId is OK).
-    if (input.leadId) {
-      await guard();
+    if (input.leadId && (await dentroDaFronteira("atividade"))) {
       const { error: actErr } = await admin.from("crm_lead_activities").insert({
         organization_id: input.organizationId,
         lead_id: input.leadId,
@@ -386,7 +434,8 @@ export async function triggerHandoff(
       // Step 2.5 — best-effort: move o card para a etapa "chamar humano" do
       // pipeline dele, quando o tenant configurou uma (ver docstring do
       // arquivo). Nunca bloqueia nem derruba o handoff em si.
-      await guard();
+    }
+    if (input.leadId && (await dentroDaFronteira("etapa_do_negocio"))) {
       await moverLeadParaEtapaDeHandoff(admin, {
         organizationId: input.organizationId,
         leadId: input.leadId,
@@ -464,50 +513,51 @@ export async function triggerHandoff(
       // linha de `passagens_de_atendimento`, montada pela MESMA função do outro
       // motor — e é o que impede as duas telas de divergirem de novo.
       //
-      // Dentro do `guard()` que já existe, como os efeitos acima.
-      await guard();
-      // #4303 — OS CAMPOS DO CARD NO RESUMO. Quem assume a conversa precisa do
-      // dado que decide a próxima frase (consumo, valor da conta) sem abrir o
-      // negócio. O card é o que a passagem DECLAROU (`leadId`); sem ele este
-      // motor não inventa um "mais recente" do contato — não há turno aqui
-      // para dizer qual card a conversa está tocando, e ler o errado mostraria
-      // dado de outra venda. `camposDoCardDoLead` nunca lança: leitura que
-      // falha devolve `{}` e o resumo sai como o de hoje.
-      const camposDoCard = await camposDoCardDoLead(admin, input.organizationId, input.leadId);
-      const briefing = montarBriefingDaPassagem({
-        checkpoint: await checkpointDuravel(admin, input.organizationId, contactId),
-        pendentesDoCliente: await falasPendentes(
-          admin,
-          input.organizationId,
-          input.conversationId,
-          (convNow as unknown as { last_outbound_at?: string | null }).last_outbound_at ?? null,
-        ),
-        ...(input.declarado !== undefined ? { declaradoPeloModelo: input.declarado } : {}),
-        ...(Object.keys(camposDoCard).length > 0 ? { camposColetados: camposDoCard } : {}),
-        motivo: {
-          codigo: motivoDaPassagem(input.reason),
-          // Texto fixo do produto (ex.: a restrição comercial da automação) tem
-          // chave no dicionário; texto livre não tem e volta como veio.
-          texto: input.motivoTexto != null ? traduzir(input.motivoTexto, idiomaDaOrg) : null,
-          percebidoPeloJev,
-        },
-        idioma: idiomaDaOrg,
-      });
-      const gravou = await registrarPassagem(admin, {
-        organizationId: input.organizationId,
-        contactId,
-        conversationId: input.conversationId,
-        motor: "crm",
-        origem: input.origem,
-        motivoCodigo: motivoDaPassagem(input.reason),
-        briefing,
-        aviso: desfechoDaPassagem(aviso),
-      });
-      if (!gravou.gravada) {
-        logger.warn("[handoff-orchestrator] passagem não registrada", {
-          conversation_id: input.conversationId,
-          error: gravou.erro,
+      // Bound to the attendance, like the effects above.
+      if (await dentroDaFronteira("linha_da_passagem")) {
+        // #4303 — OS CAMPOS DO CARD NO RESUMO. Quem assume a conversa precisa do
+        // dado que decide a próxima frase (consumo, valor da conta) sem abrir o
+        // negócio. O card é o que a passagem DECLAROU (`leadId`); sem ele este
+        // motor não inventa um "mais recente" do contato — não há turno aqui
+        // para dizer qual card a conversa está tocando, e ler o errado mostraria
+        // dado de outra venda. `camposDoCardDoLead` nunca lança: leitura que
+        // falha devolve `{}` e o resumo sai como o de hoje.
+        const camposDoCard = await camposDoCardDoLead(admin, input.organizationId, input.leadId);
+        const briefing = montarBriefingDaPassagem({
+          checkpoint: await checkpointDuravel(admin, input.organizationId, contactId),
+          pendentesDoCliente: await falasPendentes(
+            admin,
+            input.organizationId,
+            input.conversationId,
+            (convNow as unknown as { last_outbound_at?: string | null }).last_outbound_at ?? null,
+          ),
+          ...(input.declarado !== undefined ? { declaradoPeloModelo: input.declarado } : {}),
+          ...(Object.keys(camposDoCard).length > 0 ? { camposColetados: camposDoCard } : {}),
+          motivo: {
+            codigo: motivoDaPassagem(input.reason),
+            // Texto fixo do produto (ex.: a restrição comercial da automação) tem
+            // chave no dicionário; texto livre não tem e volta como veio.
+            texto: input.motivoTexto != null ? traduzir(input.motivoTexto, idiomaDaOrg) : null,
+            percebidoPeloJev,
+          },
+          idioma: idiomaDaOrg,
         });
+        const gravou = await registrarPassagem(admin, {
+          organizationId: input.organizationId,
+          contactId,
+          conversationId: input.conversationId,
+          motor: "crm",
+          origem: input.origem,
+          motivoCodigo: motivoDaPassagem(input.reason),
+          briefing,
+          aviso: desfechoDaPassagem(aviso),
+        });
+        if (!gravou.gravada) {
+          logger.warn("[handoff-orchestrator] passagem não registrada", {
+            conversation_id: input.conversationId,
+            error: gravou.erro,
+          });
+        }
       }
 
       // Step 6 — o aviso na CENTRAL, para uma pessoa de verdade puxar a conversa.
@@ -522,61 +572,20 @@ export async function triggerHandoff(
       // Continua sendo select-then-update/insert, com a corrida que o repo já
       // declara: um índice único teria de incluir `status`, que é mutável, e
       // isso quebraria reabrir item resolvido.
-      try {
-        const corpo = corpoCurtoDoAviso(
-          {
-            motivoCodigo: motivoDaPassagem(input.reason),
-            aviso: desfechoDaPassagem(aviso),
-            // O `porque` técnico não entra na coluna (ela é traduzida pela
-            // tela), mas é o que a Central usa AGORA para explicar o corte de
-            // 24 h sem gravar um motivo que não existe no CHECK do banco.
-            porque: aviso.avisado ? null : aviso.porque,
-            percebidoPeloJev,
-          },
-          (texto) => traduzir(texto, idiomaDaOrg),
-        );
-        const { data: aberto } = await admin
-          .from("agent_inbox_items")
-          .select("id, body")
-          .eq("organization_id", input.organizationId)
-          .eq("kind", "handoff")
-          .eq("ref_kind", "conversation")
-          .eq("ref_id", input.conversationId)
-          .eq("status", "open")
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        const alvo = aberto as { id: string; body: string | null } | null;
-        const { error: inboxErr } = alvo
-          ? await admin
-              .from("agent_inbox_items")
-              .update({ body: `${alvo.body ?? ""}\n\n${corpo}`, severity: "critical" })
-              .eq("organization_id", input.organizationId)
-              .eq("id", alvo.id)
-          : await admin.from("agent_inbox_items").insert({
-              organization_id: input.organizationId,
-              kind: "handoff",
-              severity: "critical",
-              // No idioma da ORGANIZAÇÃO, como o corpo: o título da Central sai
-              // como foi gravado (nunca passa por t() na tela).
-              title: traduzir("Atendimento automático parou — assumir a conversa", idiomaDaOrg),
-              body: corpo,
-              ref_kind: "conversation",
-              ref_id: input.conversationId,
-            });
-        if (inboxErr) {
-          logger.warn("[handoff-orchestrator] inbox item insert failed", {
-            conversation_id: input.conversationId,
-            error: inboxErr.message,
-          });
-        }
-      } catch (err) {
-        // Fire-and-forget como os passos 2..5: o aviso é o alerta, não a ação.
-        logger.warn("[handoff-orchestrator] inbox item skipped", {
-          conversation_id: input.conversationId,
-          error: err instanceof Error ? err.message.slice(0, 200) : String(err),
-        });
-      }
+      semAviso = !(await abrirAvisoNaCentral(admin, {
+        organizationId: input.organizationId,
+        conversationId: input.conversationId,
+        idioma: idiomaDaOrg,
+        dados: {
+          motivoCodigo: motivoDaPassagem(input.reason),
+          aviso: desfechoDaPassagem(aviso),
+          // O `porque` técnico não entra na coluna (ela é traduzida pela
+          // tela), mas é o que a Central usa AGORA para explicar o corte de
+          // 24 h sem gravar um motivo que não existe no CHECK do banco.
+          porque: aviso.avisado ? null : aviso.porque,
+          percebidoPeloJev,
+        },
+      }));
     }
 
     // (f) A ENTREGA AO DONO — item 3 da #3804.
@@ -626,7 +635,13 @@ export async function triggerHandoff(
       }
     }
 
-    return { triggered: true, reason: input.reason, aviso, entrega };
+    return {
+      triggered: true,
+      reason: input.reason,
+      aviso,
+      entrega,
+      ...(semAviso ? { incompleta: true as const } : {}),
+    };
   } catch (err) {
     logger.warn("[handoff-orchestrator] unexpected error", {
       conversation_id: input.conversationId,
@@ -634,6 +649,130 @@ export async function triggerHandoff(
     });
     return { triggered: false, reason: "orchestrator_error" };
   }
+}
+
+/**
+ * Opens the handoff item in the Central, or appends to the open one. Returns
+ * whether it was written; never throws.
+ */
+async function abrirAvisoNaCentral(
+  admin: ReturnType<typeof createAdminClient>,
+  input: {
+    organizationId: string;
+    conversationId: string;
+    idioma: Idioma;
+    dados: Parameters<typeof corpoCurtoDoAviso>[0];
+  },
+): Promise<boolean> {
+  try {
+    const corpo = corpoCurtoDoAviso(input.dados, (texto) => traduzir(texto, input.idioma));
+    // A read that failed counts as "none open" on purpose: a second notice is better than a stopped
+    // conversation nobody hears about.
+    const { data: aberto } = await admin
+      .from("agent_inbox_items")
+      .select("id, body")
+      .eq("organization_id", input.organizationId)
+      .eq("kind", "handoff")
+      .eq("ref_kind", "conversation")
+      .eq("ref_id", input.conversationId)
+      .eq("status", "open")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const alvo = aberto as { id: string; body: string | null } | null;
+    const { error } = alvo
+      ? await admin
+          .from("agent_inbox_items")
+          .update({ body: `${alvo.body ?? ""}\n\n${corpo}`, severity: "critical" })
+          .eq("organization_id", input.organizationId)
+          .eq("id", alvo.id)
+      : await admin.from("agent_inbox_items").insert({
+          organization_id: input.organizationId,
+          kind: "handoff",
+          severity: "critical",
+          // No idioma da ORGANIZAÇÃO, como o corpo: o título da Central sai
+          // como foi gravado (nunca passa por t() na tela).
+          title: traduzir("Atendimento automático parou — assumir a conversa", input.idioma),
+          body: corpo,
+          ref_kind: "conversation",
+          ref_id: input.conversationId,
+        });
+    if (error) {
+      logger.warn("[handoff-orchestrator] inbox item insert failed", {
+        conversation_id: input.conversationId,
+        error: error.message,
+      });
+    }
+    return !error;
+  } catch (err) {
+    logger.warn("[handoff-orchestrator] inbox item skipped", {
+      conversation_id: input.conversationId,
+      error: err instanceof Error ? err.message.slice(0, 200) : String(err),
+    });
+    return false;
+  }
+}
+
+/**
+ * A repeated request on a conversation that an earlier handoff stopped and nobody
+ * took: make sure the Central notice exists. A notice already resolved by the team
+ * after that handoff counts as existing.
+ */
+async function retomarPassagemParada(
+  admin: ReturnType<typeof createAdminClient>,
+  input: TriggerHandoffInput,
+  c: {
+    status: string;
+    bot_silenced_until: string | null;
+    last_handoff_at: string | null;
+    last_handoff_reason: string | null;
+    assigned_to_user_id: string | null;
+  },
+): Promise<Pick<TriggerHandoffResult, "retomada" | "incompleta">> {
+  const paradaPelaPassagem =
+    c.bot_silenced_until === SILENCE_INFINITY &&
+    c.last_handoff_at !== null &&
+    c.last_handoff_reason === input.reason &&
+    (c.assigned_to_user_id ?? null) === null &&
+    ["open", "pending", "ai_handling"].includes(c.status);
+  if (!paradaPelaPassagem) return {};
+
+  const { data, error } = await admin
+    .from("agent_inbox_items")
+    .select("status, created_at")
+    .eq("organization_id", input.organizationId)
+    .eq("kind", "handoff")
+    .eq("ref_kind", "conversation")
+    .eq("ref_id", input.conversationId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    logger.warn("[handoff-orchestrator] inbox item read failed", {
+      conversation_id: input.conversationId,
+      error: error.message,
+    });
+    return { retomada: { avisoCriado: false }, incompleta: true };
+  }
+  const item = data as { status: string; created_at: string } | null;
+  // One minute of slack: `last_handoff_at` is the application clock, `created_at` the database's.
+  const existe =
+    item !== null &&
+    (item.status === "open" || Date.parse(item.created_at) >= Date.parse(c.last_handoff_at!) - 60_000);
+  if (existe) return { retomada: { avisoCriado: false } };
+
+  const criado = await abrirAvisoNaCentral(admin, {
+    organizationId: input.organizationId,
+    conversationId: input.conversationId,
+    idioma: await idiomaDaOrganizacao(admin, input.organizationId),
+    dados: {
+      motivoCodigo: motivoDaPassagem(input.reason),
+      aviso: null,
+      porque: null,
+      percebidoPeloJev: false,
+    },
+  });
+  return { retomada: { avisoCriado: criado }, ...(criado ? {} : { incompleta: true as const }) };
 }
 
 /**

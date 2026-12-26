@@ -5,6 +5,7 @@ import type { NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { callerOf, unseenBySession } from "@/lib/contacts/session-sees";
+import { semLinhasPessoais } from "@/lib/inbox/contato-e-pessoal";
 import { tabelaDoObjeto } from "@/lib/modulos/dados/tabela";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -114,11 +115,15 @@ export async function GET(
     return fail("upstream_unavailable", "Não foi possível ler agora.", 503);
   }
 
-  // Module tables are server-only, so the records of contacts the session does not see leave here.
-  // The route has a limit and no cursor or total: a restricted seller may get fewer than the limit.
+  // Module tables are server-only, so the records of contacts the caller must not see leave here:
+  // personal contacts for a token, contacts hidden from a restricted seller for a session.
+  // The route has a limit and no cursor or total: either caller may get fewer than the limit.
   let fichas = (data ?? []) as Array<Record<string, unknown>>;
   if (alvo.refDoContato) {
     const coluna = alvo.refDoContato;
+    if (authz.via === "token") {
+      fichas = await semLinhasPessoais(authz.organizationId, fichas, { [coluna]: "contacts" });
+    }
     const escondidos = await unseenBySession(callerOf(authz), "contacts", fichas.map((f) => f[coluna] as string | null));
     fichas = fichas.filter((f) => !escondidos.has(f[coluna] as string));
   }

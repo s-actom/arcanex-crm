@@ -27,6 +27,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { fail, ok } from "@/lib/api/wrappers";
 import { loadAuthUser } from "@/lib/auth/server";
+import { supportWriteError } from "@/lib/impersonate/support";
 import { extractBearer } from "@/lib/mcp/auth";
 import { moduloSemContato, redigirContatoParaModulo } from "@/lib/modulo/redigir-contato";
 import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
@@ -183,8 +184,8 @@ async function avisaAmbiguas(
 ): Promise<void> {
   if (ambiguas.length === 0) return;
 
-  // Service role: opening the board must raise the warning for a viewer too, and since 9802 the session of a viewer
-  // cannot insert. `organizationId` is the one of the pipeline the session read under RLS.
+  // Service role: the Central is written by the server only, and opening the board must raise the warning
+  // for a viewer too. `organizationId` is the one of the pipeline the session read under RLS.
   const admin = createAdminClient();
 
   const { data: jaAbertos } = await buscaEmLotes(
@@ -511,7 +512,8 @@ async function withNextActions(
   // o GET do token tem escopo `config:read` e não pode gravar em
   // `agent_inbox_items` como efeito colateral (nem sai em `api_audit_log`). A
   // resposta continua trazendo o `next_action` calculado; o aviso aparece quando
-  // alguém abre o quadro pela sessão.
+  // alguém abre o quadro pela sessão. O acompanhamento administrativo de somente
+  // leitura também só lê.
   if (abreAvisos) await avisaAmbiguas(organizationId, ambiguas);
 
   if (porLead.size === 0) return { leads, error: null };
@@ -773,6 +775,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
       req,
       requestId,
       authz.idioma ?? IDIOMA_PADRAO,
+      () => false,
       authz,
     );
   }
@@ -788,11 +791,12 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const recusa = await recusaDeMfaDaApi(user, requestId);
   if (recusa) return recusa;
   const authUser = await loadAuthUser();
-  return responder(supabase, null, pipelineId, req, requestId, authUser?.idioma ?? "pt-BR", undefined, (orgId) =>
-    // Who the warning may be opened for: a member of that organization, outside read-only support. RLS used to
-    // decide this on the insert; the service role does not ask.
-    authUser?.support?.access_mode !== "support_readonly" &&
-    (authUser?.organizations?.some((o) => o.organization_id === orgId) ?? false),
+  return responder(supabase, null, pipelineId, req, requestId, authUser?.idioma ?? "pt-BR", (orgId) =>
+    // Who the warning may be opened for: a member of that organization, with no read-only or ended
+    // support session. RLS used to decide this on the insert; the service role does not ask.
+    supportWriteError(authUser?.support) === null &&
+    (authUser?.support?.organization_id === orgId ||
+        (authUser?.organizations?.some((o) => o.organization_id === orgId) ?? false)),
   );
 }
 
@@ -824,10 +828,10 @@ async function responder(
   req: NextRequest,
   requestId: string,
   idioma: Idioma,
+  /** Session path only: whether this person's visit may open inbox warnings in the funnel's organization. */
+  podeAbrirAviso: (orgId: string) => boolean,
   /** Só no caminho do token: módulo sem a área `contatos` não recebe dado de contato (Spec 33, F3). */
   quemChama?: { actor: { type: string }; contatoVisivel?: boolean },
-  /** Session path only: whether this person's visit may open inbox warnings in the funnel's organization. */
-  podeAbrirAviso: (orgId: string) => boolean = () => false,
 ): Promise<Response> {
   const t = (texto: string) => traduzir(texto, idioma);
 
@@ -1000,7 +1004,7 @@ async function responder(
     (pipeline as Pipeline).organization_id,
     leadsComNomeDoDono,
     (pipelinePadrao as { id: string } | null)?.id ?? null,
-    // Aviso de ambiguidade é efeito de escrita: só a sessão o abre (ver
+    // Aviso de ambiguidade é efeito de escrita: só a sessão que pode escrever o abre (ver
     // `withNextActions`). Com token (`orgDoToken` preenchido) a leitura é pura.
     orgDoToken === null && podeAbrirAviso((pipeline as Pipeline).organization_id),
   );

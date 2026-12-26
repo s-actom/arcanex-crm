@@ -157,7 +157,9 @@ function como(usuario: string | null, consulta: string): string {
   const papel = usuario
     ? `set role authenticated;\nselect set_config('request.jwt.claims', '{"sub":"${usuario}"}', false);`
     : "";
-  return lastLine(sql(`${papel}\n${consulta}`));
+  // The function counts with JIT off (migration 9839). The former queries, kept here only to compare, compile for
+  // seconds as soon as autovacuum has analysed the tables: 4.8 s of JIT for 30 ms of query.
+  return lastLine(sql(`set jit = off;\n${papel}\n${consulta}`));
 }
 
 interface Filtros {

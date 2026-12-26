@@ -11,6 +11,23 @@ import { describe, expect, it } from "vitest";
 import { hangingTables, unprovenEntries } from "./helpers/cerca-de-contactos";
 
 const EXCEPTIONS: Record<string, string> = {
+  "app/api/v1/ai/inbox/route.ts GET":
+    "the session reads every notice returned; the service key only says at which date a page of the read ends",
+  "app/api/v1/ai/inbox/[id]/route.ts PATCH": "reads the notice with the session first; 404 otherwise",
+  "app/api/v1/ai/inbox/resolve-all/route.ts POST": "closes only the notices the session itself read",
+  "app/api/v1/operacao/dia/route.ts GET":
+    "the session reads the day; the service key only says at which date a page of the notices ends",
+  "app/app/operacao/page.tsx page":
+    "the session reads the day; the service key only says at which date a page of the notices ends",
+  "app/api/v1/imports/route.ts GET":
+    "a person reads with the session; the service key only works out what to hide from an API token",
+  "app/api/v1/imports/[id]/route.ts GET":
+    "a person reads with the session; the service key only works out what to hide from an API token",
+  "app/api/v1/leads/[id]/next-action/route.ts POST":
+    "reads the deal and the contact's state with the session first; 404 otherwise",
+  "app/api/v1/mensagens-agendadas/modo-de-teste/route.ts GET":
+    "reads the conversation with the session first; answers only yes or no",
+  "app/app/ai/agents/[id]/_actions.ts saveAgentDraftAction": "company admin only; closes a notice about the agent itself",
   "app/api/v1/cadencias/[id]/inscricoes/[inscricaoId]/route.ts DELETE":
     "asks negocioVisivel (the session) about the enrollment's deal before changing it",
   "app/actions/ouvidoria/mudar-status-manifestacao.ts mudarStatusDaManifestacao":
@@ -79,6 +96,8 @@ const EXCEPTIONS: Record<string, string> = {
   "app/api/v1/messages/[id]/media/route.ts GET": "reads the message with the session before signing its file",
   "app/api/v1/pipelines/[id]/board/route.ts GET":
     "the service key only raises a notice for cards the session itself read",
+  "app/api/v1/reports/painel-de-vendas/route.ts GET":
+    "the rows returned are the ones the session reads; the service key only answers whether the origin of one of them has a recorded sale",
   "app/api/v1/system/agent/route.ts POST": "called with a server credential, not by a signed-in person",
   "app/api/v1/webchat/mensagens/route.ts POST": "public widget: the visitor writes their own conversation",
   "app/actions/agents/acessosMcpDoContato.ts listarAcessosMcpDoContato": "admin only (ROLE_RANK check)",

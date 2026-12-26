@@ -3247,22 +3247,31 @@ export type Database = {
         };
         Relationships: [];
       };
-      auth_mfa_attempts: {
+      auth_tentativas: {
         Row: {
-          failures: number;
+          bloqueado_ate: string | null;
+          dia: string;
+          falhas: number;
+          passe_ate: string | null;
+          tipo: string;
           user_id: string;
-          window_started_at: string;
         };
         ComputedFields: never;
         Insert: {
-          failures?: number;
+          bloqueado_ate?: string | null;
+          dia: string;
+          falhas?: number;
+          passe_ate?: string | null;
+          tipo: string;
           user_id: string;
-          window_started_at?: string;
         };
         Update: {
-          failures?: number;
+          bloqueado_ate?: string | null;
+          dia?: string;
+          falhas?: number;
+          passe_ate?: string | null;
+          tipo?: string;
           user_id?: string;
-          window_started_at?: string;
         };
         Relationships: [];
       };
@@ -8544,8 +8553,9 @@ export type Database = {
           source_id: string | null;
           source_module: string;
           type: string;
+          contato_pessoal: boolean | null;
         };
-        ComputedFields: never;
+        ComputedFields: "contato_pessoal";
         Insert: {
           actor_agent_id?: string | null;
           actor_kind?: string | null;
@@ -9413,8 +9423,9 @@ export type Database = {
           valid_until: string | null;
           versao: number;
           version_reason: string | null;
+          contato_pessoal: boolean | null;
         };
-        ComputedFields: never;
+        ComputedFields: "contato_pessoal";
         Insert: {
           ano?: number | null;
           briefing_json?: Json | null;
@@ -9684,8 +9695,9 @@ export type Database = {
           status: string;
           title: string;
           updated_at: string;
+          contato_pessoal: boolean | null;
         };
-        ComputedFields: never;
+        ComputedFields: "contato_pessoal";
         Insert: {
           assigned_to?: string | null;
           contact_id?: string | null;
@@ -9803,8 +9815,9 @@ export type Database = {
           payload: NonNullable<Json>;
           tz: string;
           updated_at: string;
+          contato_pessoal: boolean | null;
         };
-        ComputedFields: never;
+        ComputedFields: "contato_pessoal";
         Insert: {
           attempts?: number;
           cancel_reason?: string | null;
@@ -9931,8 +9944,9 @@ export type Database = {
           proximo_passo_em: string | null;
           revision: number;
           updated_at: string;
+          contato_pessoal: boolean | null;
         };
-        ComputedFields: never;
+        ComputedFields: "contato_pessoal";
         Insert: {
           aberta_em?: string;
           agent_case_id?: string | null;
@@ -11764,8 +11778,9 @@ export type Database = {
           timing_plan: Json | null;
           updated_at: string;
           version_id: string;
+          contato_pessoal: boolean | null;
         };
-        ComputedFields: never;
+        ComputedFields: "contato_pessoal";
         Insert: {
           agent_id?: string | null;
           appointment_id?: string | null;
@@ -19983,6 +19998,15 @@ export type Database = {
       contato_pessoal:
         | {
             Args: {
+              a: Omit<
+                Database["public"]["Tables"]["crm_lead_activities"]["Row"],
+                Database["public"]["Tables"]["crm_lead_activities"]["ComputedFields"]
+              >;
+            };
+            Returns: boolean;
+          }
+        | {
+            Args: {
               c: Omit<
                 Database["public"]["Tables"]["conversations"]["Row"],
                 Database["public"]["Tables"]["conversations"]["ComputedFields"]
@@ -19992,9 +20016,54 @@ export type Database = {
           }
         | {
             Args: {
+              d: Omit<
+                Database["public"]["Tables"]["demandas"]["Row"],
+                Database["public"]["Tables"]["demandas"]["ComputedFields"]
+              >;
+            };
+            Returns: boolean;
+          }
+        | {
+            Args: {
+              e: Omit<
+                Database["public"]["Tables"]["followup_enrollments"]["Row"],
+                Database["public"]["Tables"]["followup_enrollments"]["ComputedFields"]
+              >;
+            };
+            Returns: boolean;
+          }
+        | {
+            Args: {
+              j: Omit<
+                Database["public"]["Tables"]["cron_jobs"]["Row"],
+                Database["public"]["Tables"]["cron_jobs"]["ComputedFields"]
+              >;
+            };
+            Returns: boolean;
+          }
+        | {
+            Args: {
               l: Omit<
                 Database["public"]["Tables"]["crm_leads"]["Row"],
                 Database["public"]["Tables"]["crm_leads"]["ComputedFields"]
+              >;
+            };
+            Returns: boolean;
+          }
+        | {
+            Args: {
+              p: Omit<
+                Database["public"]["Tables"]["crm_proposals"]["Row"],
+                Database["public"]["Tables"]["crm_proposals"]["ComputedFields"]
+              >;
+            };
+            Returns: boolean;
+          }
+        | {
+            Args: {
+              t: Omit<
+                Database["public"]["Tables"]["crm_tasks"]["Row"],
+                Database["public"]["Tables"]["crm_tasks"]["ComputedFields"]
               >;
             };
             Returns: boolean;
@@ -20358,6 +20427,23 @@ export type Database = {
       };
       fn_autonomous_turn_revoked: {
         Args: { p_job: string; p_org: string };
+        Returns: boolean;
+      };
+      fn_aviso_ao_alcance: {
+        Args: {
+          p_org: string;
+          p_para: string;
+          p_ref_id: string;
+          p_ref_kind: string;
+        };
+        Returns: boolean;
+      };
+      fn_aviso_aponta_para_algo_que_existe: {
+        Args: { p_org: string; p_ref_id: string; p_ref_kind: string };
+        Returns: boolean;
+      };
+      fn_aviso_de_contato_pessoal: {
+        Args: { p_org: string; p_ref_id: string; p_ref_kind: string };
         Returns: boolean;
       };
       fn_buscar_trechos_das_fontes: {
@@ -20809,6 +20895,10 @@ export type Database = {
           contact_id: string;
         }[];
       };
+      fn_contatos_pessoais_de_outras_pessoas: {
+        Args: Record<PropertyKey, never>;
+        Returns: string[];
+      };
       fn_conversa_da_conexao_que_voltou: {
         Args: {
           p_channel_session_id: string;
@@ -20828,6 +20918,10 @@ export type Database = {
       fn_conversa_remove_trechos_do_rag: {
         Args: { p_conversation: string; p_org: string };
         Returns: number;
+      };
+      fn_conversas_pessoais_de_outras_pessoas: {
+        Args: Record<PropertyKey, never>;
+        Returns: string[];
       };
       fn_conversation_assign: {
         Args: {
@@ -21759,6 +21853,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      fn_let_known_network_in: {
+        Args: { p_email: string; p_hash: string };
+        Returns: undefined;
+      };
       fn_levar_negocio_para_funil: {
         Args: {
           p_destino: string;
@@ -21988,6 +22086,7 @@ export type Database = {
         Args: { p_contatos: string[]; p_org: string };
         Returns: string[];
       };
+      fn_limite_de_tentativas_do_auth: { Args: { event: Json }; Returns: Json };
       fn_limite_do_plano: {
         Args: { p_org: string; p_recurso: string };
         Returns: number;
@@ -22193,7 +22292,6 @@ export type Database = {
           link_id: string;
         }[];
       };
-      fn_mfa_verification_attempt: { Args: { event: Json }; Returns: Json };
       fn_microsoft_appointment_apply: {
         Args: {
           p_cancel: boolean;

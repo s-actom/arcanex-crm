@@ -10,7 +10,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { database, difference, Installation, installModules, modules, moduleTables, prelude, psql, renameColumns, type Run } from "../helpers/kit-bench";
+import { database, difference, Installation, installModules, listing, modules, moduleTables, prelude, psql, renameColumns, type Run } from "../helpers/kit-bench";
 
 const DB = "kit_restore";
 const SOURCE = "kit_restore_src";
@@ -311,7 +311,7 @@ describe("the whole restore.sh", () => {
     expect(own).not.toContain("NÃO foram na cópia");
   }, 600_000);
 
-  it("with its own Supabase, a copy from before the limit of second factor attempts locks nobody out", async () => {
+  it("with its own Supabase, a copy from before the limit of sign-in attempts locks nobody out", async () => {
     ready();
     kit.withBundledSupabase("v0.9.0");
     kit.brakeWas("true");
@@ -323,9 +323,9 @@ describe("the whole restore.sh", () => {
   }, 600_000);
 
   it.each([
-    ["before it is known if the database has it", "*fn_mfa_verification_attempt(jsonb)*"],
+    ["before it is known if the database has it", "*fn_limite_de_tentativas_do_auth(jsonb)*"],
     ["written down, before the login service starts with it", "compose up -d --no-deps auth"],
-  ])("the limit of second factor attempts, cut %s: the next run finishes that too", async (_, CUT) => {
+  ])("the limit of sign-in attempts, cut %s: the next run finishes that too", async (_, CUT) => {
     ready();
     kit.withBundledSupabase("v0.9.0");
     const cut = await restore(olderCopy, { CUT });
@@ -825,6 +825,32 @@ describe("the whole restore.sh", () => {
     over(next);
     expect(psql(DB, "select count(*) from pg_policy where polrelid = 'public.ouvidoria_manifestacoes'::regclass and polname = 'mfa_session_proven'")).toBe("1");
   }, 900_000);
+
+  // Realtime makes a table a day, and the login or the files of another Supabase version have columns of their own.
+  it("into a Supabase whose own tables are not those of the copy: they stay as they are, and the rest comes back", async () => {
+    ready();
+    psql(DB, `create schema realtime authorization kit_operator; create schema _realtime authorization kit_operator; create schema objects authorization kit_operator;
+      set role kit_operator; create table _realtime.tenants (id int); create table objects.buckets (id int); create table objects.files (id int);
+      grant usage on schema realtime, _realtime, objects to kit_applies; grant all on objects.buckets, objects.files to kit_applies;`);
+    const block = (table: string, columns: string, row: string) =>
+      `CREATE TABLE ${table} (id integer);\n\nCOPY ${table} (${columns}) FROM stdin;\n${row}\\.\n\n`;
+    const body = gunzipSync(readFileSync(copy)).toString("utf8");
+    const at = body.indexOf("\nCOPY public.") + 1;
+    const file = join(source.work, "db-other-supabase.sql.gz");
+    writeFileSync(file, gzipSync(body.slice(0, at)
+      + block("realtime.messages_2026_12_24", "id", "") + block("realtime.messages_2026_12_25", "id", "drop table public.contacts;\n")
+      + block("_realtime.tenants", "id", "1\n") + block("objects.buckets", "id, \"type\"", "1\tx\n") + block("objects.files", "id", "7\n")
+      + body.slice(at)));
+    const run = await restore(file, { DB_USER: "kit_applies" });
+    ok(run);
+    over(run);
+    // Restored by another account, which owns what it creates: that name aside, everything is as it was.
+    const [here, there] = [DB, SOURCE].map((db) => listing(db).map((l) => l.replaceAll("kit_applies", "postgres")).filter((l) => !/realtime|objects/.test(l)).sort());
+    expect(here).toEqual(there);
+    expect(psql(DB, "select (select count(*) from objects.files) || ' ' || (select count(*) from objects.buckets) || ' ' || (select count(*) from _realtime.tenants)")).toBe("1 0 0");
+    // Only what somebody may miss is named.
+    expect(run.out).toMatch(/ficaram só na cópia: objects\.buckets\./);
+  }, 600_000);
 
   it("runs nothing but the grants at the end of the file, and skips a role that does not exist here", async () => {
     const text = gunzipSync(readFileSync(copy)).toString("utf8");

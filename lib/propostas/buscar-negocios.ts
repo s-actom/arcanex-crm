@@ -13,6 +13,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
   buscaValeConsulta,
+  ehDecimalCurto,
   normalizarTermoDeBusca,
   palavrasDaBusca,
   termoSeguroParaOr,
@@ -111,7 +112,7 @@ export async function buscarNegociosParaProposta(
 
   const nome = termoSemAcento(termoSeguroParaOr(normalizarTermoDeBusca(busca)));
   const doContato = [`busca_sem_acento.like.*${nome}*`];
-  if (pareceTelefone) doContato.push(`phone_number.ilike.*${digitos}*`);
+  if (pareceTelefone && !ehDecimalCurto(busca)) doContato.push(`phone_number.ilike.*${digitos}*`);
 
   const [porTitulo, porContato] = await Promise.all([
     negociosDaOrg(db, organizationId, CAMPOS)

@@ -160,6 +160,18 @@ export function centavosDe(bruto: string): number | null {
   return cents > MAX_CENTS ? null : cents;
 }
 
+/**
+ * The same conversion for a NUMERIC spreadsheet cell, where the dot is always
+ * the decimal mark. 15 significant digits (what Excel shows) drop the binary
+ * noise of values such as 1299.9000000000003; half a cent rounds up.
+ */
+function centavosDoNumero(bruto: string): number | null {
+  const valor = Number(Number(bruto).toPrecision(15));
+  if (!Number.isFinite(valor) || valor < 0) return null;
+  const cents = Math.round(Number((valor * 100).toPrecision(15)));
+  return cents > MAX_CENTS ? null : cents;
+}
+
 type LeituraOk = LeituraDaTabelaDeValores;
 type LeituraComErro = { erro: string };
 
@@ -241,7 +253,8 @@ export function lerPlanilhaDaTabelaDeValores(sheet: SheetMatrix): LeituraOk | Le
         lidos[campo] = null;
         continue;
       }
-      const cents = centavosDe(cru);
+      const numerica = sheet.numericCells?.[i]?.has(colunas.get(campo)!);
+      const cents = numerica ? centavosDoNumero(cru) : centavosDe(cru);
       if (cents === null) {
         return recusar("valor_invalido", `${campo.startsWith("us") ? "US" : "R$"}: "${cru}"`);
       }

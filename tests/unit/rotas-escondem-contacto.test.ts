@@ -196,7 +196,9 @@ describe("the Central", () => {
 
   it("lists everything with the option off", async () => {
     mundo.restricted = false;
+    // The session reads in every case since 1.177: with the option off the database hides nothing from it.
     mundo.admin.agent_inbox_items = [aviso("proposal")];
+    mundo.session.agent_inbox_items = [aviso("proposal")];
     expect((await listar()).items).toHaveLength(1);
   });
 

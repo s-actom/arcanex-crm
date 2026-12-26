@@ -36,6 +36,8 @@ function cliente() {
         select: () => q,
         order: () => q,
         limit: () => q,
+        range: () => q,
+        in: (c: string, v: unknown[]) => (filtros.push((l) => v.includes(l[c])), q),
         update: (p: Linha) => ((patch = p), q),
         eq: (c: string, v: unknown) => (filtros.push((l) => l[c] === v), q),
         or: (e: string) => (filtros.push((l) => termos(e).some((t) => termo(l, t))), q),
@@ -49,7 +51,7 @@ function cliente() {
 
 vi.mock("@/lib/contacts/session-sees", () => import("./helpers/opcao-desligada"));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => cliente() }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => cliente() }));
 vi.mock("@/lib/audit", () => ({ audit: async () => undefined }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
 vi.mock("@/lib/auth/require-role", () => ({

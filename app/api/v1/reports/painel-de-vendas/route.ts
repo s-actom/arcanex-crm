@@ -47,8 +47,14 @@ import {
   type NegocioDoPainel,
   type VendaRegistradaDoPainel,
 } from "@/lib/relatorios/painel-de-vendas";
+import {
+  ganhosComVendaNaOrigem,
+  type NegocioDaCadeia,
+  type OrigemDaCadeia,
+} from "@/lib/relatorios/vendas-da-transferencia";
 import { lerPaginado } from "@/lib/supabase/pagina";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -109,12 +115,13 @@ export async function GET(req: NextRequest): Promise<Response> {
   // ─── 1. Negócios ganhos e perdidos fechados na janela ─────────────────────
   // A win only counts without a recorded sale on ANY date. Fetch one match
   // per deal so the PostgREST row cap cannot hide another deal's sales.
-  type NegocioDaConsulta = NegocioDoPainel & { vendas_registradas: { id: string }[] };
+  type NegocioDaConsulta = NegocioDoPainel &
+    Pick<NegocioDaCadeia, "retomado_de_lead_id" | "clonado_de"> & { vendas_registradas: { id: string }[] };
   const leitura = await lerPaginado<NegocioDaConsulta>(async (inicio, fim, contar) => {
     const { data, error, count } = await supabase
       .from("crm_leads")
       .select(
-        "id, status, closed_at, value_cents, currency, pipeline_id, tags, contact_id, title, owner_user_id, vendas_registradas(id)",
+        "id, status, closed_at, value_cents, currency, pipeline_id, tags, contact_id, title, owner_user_id, lost_reason, retomado_de_lead_id, clonado_de:source_metadata->clonado_de->>lead_id, vendas_registradas(id)",
         contar ? { count: "exact" } : undefined,
       )
       .eq("organization_id", org.orgId)
@@ -168,6 +175,38 @@ export async function GET(req: NextRequest): Promise<Response> {
       comVendaRegistrada.add(negocio.id);
     }
   }
+
+  // A transferred deal leaves its recorded sales on the origin card. Whoever sees the copy may not
+  // see the origin (another seller's), so only "is there a sale" is read past RLS, never returned.
+  const admin = createAdminClient();
+  let erroDaCadeia: string | null = null;
+  const naOrigem = await ganhosComVendaNaOrigem(
+    leitura.linhas.flatMap((n) =>
+      n.status === "won" && n.id && !comVendaRegistrada.has(n.id) ? [{ ...n, id: n.id }] : [],
+    ),
+    async (ids) => {
+      const origens: OrigemDaCadeia[] = [];
+      for (let i = 0; i < ids.length; i += LOTE) {
+        const { data, error } = await admin
+          .from("crm_leads")
+          .select("id, status, retomado_de_lead_id, clonado_de:source_metadata->clonado_de->>lead_id, vendas_registradas(id)")
+          .eq("organization_id", org.orgId)
+          .eq("vendas_registradas.organization_id", org.orgId)
+          .limit(1, { referencedTable: "vendas_registradas" })
+          .in("id", ids.slice(i, i + LOTE));
+        if (error) {
+          erroDaCadeia = error.message;
+          return [];
+        }
+        for (const o of (data ?? []) as unknown as Array<OrigemDaCadeia & { vendas_registradas: unknown[] }>) {
+          origens.push({ ...o, tem_venda_registrada: o.vendas_registradas.length > 0 });
+        }
+      }
+      return origens;
+    },
+  );
+  if (erroDaCadeia) return fail("internal_error", erroDaCadeia, 500, { requestId });
+  for (const id of naOrigem) comVendaRegistrada.add(id);
 
   const painel = montarPainelDeVendas({
     negocios: leitura.linhas,

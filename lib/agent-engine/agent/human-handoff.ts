@@ -609,61 +609,102 @@ export async function performHumanHandoff(
     log: Logger;
   },
 ): Promise<void> {
+  const estado: EstadoDaPassagem = { inicio: new Date(), parada: false, avisada: false, episodio: null };
+  try {
+    await executarPassagem(db, ids, opts, estado);
+  } catch (erro) {
+    // Once the AI is stopped nobody retries this run (the next turn sees the handoff
+    // and does nothing), so the notice and the distribution must not depend on the
+    // steps that failed. The failure still surfaces.
+    if (estado.parada) await concluirPassagemInterrompida(db, ids, opts, estado);
+    throw erro;
+  }
+}
+
+type OpcoesDaPassagem = Parameters<typeof performHumanHandoff>[2];
+
+interface EstadoDaPassagem {
+  /** A return to the AI marked after this is somebody's newer decision. */
+  inicio: Date;
+  /** `force_human` is written: the AI no longer answers this contact. */
+  parada: boolean;
+  avisada: boolean;
+  episodio: string | null;
+}
+
+/** Somebody gave the conversation back to the AI after `$n`. The mark is the first thing that return writes. */
+const devolvidaDepoisDe = (n: number): string =>
+  `(case when metadata->'ia_retomada'->>'em' ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}'
+         then (metadata->'ia_retomada'->>'em')::timestamptz >= $${n}::timestamptz else false end)`;
+
+/**
+ * Notice and distribution for a handoff that stopped halfway. Never throws.
+ * A conversation given back to the AI meanwhile is left alone: that return may be what stopped the handoff.
+ */
+async function concluirPassagemInterrompida(
+  db: pg.Pool,
+  ids: HandoffIds,
+  opts: OpcoesDaPassagem,
+  estado: EstadoDaPassagem,
+): Promise<void> {
+  const tentar = async (passo: string, acao: () => Promise<unknown>, repete = true): Promise<void> => {
+    try {
+      await acao();
+    } catch (err) {
+      if (repete) {
+        // What stopped the handoff may be the same short database failure: one more try, a second later.
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        return tentar(passo, acao, false);
+      }
+      opts.log.warn('handoff interrompido: passo de recurso não concluído', {
+        passo,
+        conversation_id: ids.conversationId,
+        error: err instanceof Error ? err.message.slice(0, 200) : 'erro desconhecido',
+      });
+    }
+  };
+  // No service-boundary guard: all of it is about the conversation that is already stopped.
+  let devolvida = false;
+  await tentar('devolucao', async () => {
+    const { rows } = await db.query<{ devolvida: boolean }>(
+      `select ${devolvidaDepoisDe(3)} as devolvida from conversations where organization_id = $1 and id = $2`,
+      [ids.tenantId, ids.conversationId, estado.inicio],
+    );
+    devolvida = rows[0]?.devolvida === true;
+  });
+  if (devolvida) return;
+  if (estado.episodio === null) {
+    await tentar('silencio', async () => {
+      estado.episodio = await silenciarConversa(db, ids, opts, estado.inicio);
+      devolvida = estado.episodio === null;
+    });
+    if (devolvida) return;
+  }
+  if (!estado.avisada) await tentar('aviso', () => abrirAvisoDaPassagem(db, ids, opts, estado.episodio));
+  await tentar('distribuicao', () =>
+    db.query('select public.fn_pedir_roteamento_da_conversa($1, $2) as pediu', [
+      ids.tenantId,
+      ids.conversationId,
+    ]),
+  );
+}
+
+async function executarPassagem(
+  db: pg.Pool,
+  ids: HandoffIds,
+  opts: OpcoesDaPassagem,
+  estado: EstadoDaPassagem,
+): Promise<void> {
   // (a) FONTE DA VERDADE: force_human no contato — irrevogável pelo agente (regra dura 2).
   await guardServiceEffect();
   await db.query(`update contacts set force_human = true where organization_id = $1 and id = $2`, [
     ids.tenantId,
     ids.leadId,
   ]);
-
-  // (b) Conversa: silencia o bot para sempre e devolve à fila humana. O status SÓ
-  // transiciona 'ai_handling'→'pending' — conversa já claimed/closed/pending fica como
-  // está (nunca rouba do humano nem reabre encerrada). Fase 3: junto, zera a aderência
-  // ao agente do router — se o bot for reativado, o router decide de novo (não reassume
-  // o mesmo agente por inércia).
-  // #2210: a marca só existe quando o handoff nasceu com a derivação ABERTA.
-  // Escrevemos e apagamos na MESMA cláusula (`- $5 || $6`): um handoff sem
-  // marca remove qualquer marca anterior — um handoff novo por outro motivo
-  // invalida o antigo, e é o `motivo_gravado` que amarra um ao outro.
-  const marcaDaDerivacao = opts.derivacaoPendente
-    ? JSON.stringify({
-        [CHAVE_DO_HANDOFF_TECNICO]: {
-          causa: "derivacao_ausente",
-          message_id: opts.derivacaoPendente.messageId,
-          motivo_gravado: opts.reason,
-        },
-      })
-    : "{}";
+  estado.parada = true;
 
   await guardServiceEffect();
-  const conversaSilenciada = await db.query<{ aviso_episodio: string }>(
-    `update conversations
-        set status = case when status = 'ai_handling' then 'pending' else status end,
-            bot_silenced_until = $3,
-            last_handoff_at = now(),
-            last_handoff_reason = $4,
-            -- marcado_em sai do now() do BANCO, o mesmo relógio do created_at
-            -- das mensagens com que a reação compara (handoff-tecnico.ts).
-            metadata = (coalesce(metadata, '{}'::jsonb) - $5::text)
-                       || case when $6::jsonb = '{}'::jsonb then '{}'::jsonb
-                               else jsonb_set($6::jsonb, array[$5::text, 'marcado_em'], to_jsonb(now())) end
-                       || jsonb_build_object($7::text,
-                            case when bot_silenced_until > now()
-                                      and metadata->>$7::text ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
-                                 then metadata->>$7::text else gen_random_uuid()::text end),
-            active_ai_agent_id = null,
-            active_intent = null,
-            active_agent_set_at = null,
-            -- #4318: a passagem explícita pendente também cai — se o bot voltar,
-            -- o roteador decide de novo em vez de reassumir por inércia.
-            active_agent_transfer_at = null
-      where organization_id = $1 and id = $2
-      returning metadata->>$7::text as aviso_episodio`,
-    [ids.tenantId, ids.conversationId, SILENCE_INFINITY, opts.reason, CHAVE_DO_HANDOFF_TECNICO, marcaDaDerivacao, MARCA_EPISODIO_HANDOFF],
-  );
-  // O UPDATE trava a linha: chamadas concorrentes no mesmo silêncio reutilizam
-  // o UUID. Depois de devolver ao automático (silêncio limpo), nasce outro episódio.
-  const episodioDoAviso = conversaSilenciada.rows[0]?.aviso_episodio ?? null;
+  estado.episodio = await silenciarConversa(db, ids, opts);
 
   // (c) Cancela os crons PENDENTES do lead (follow-ups agendados — F3-01/02). Idempotente,
   // via o cancel compartilhado (mesma garantia que o opt-out irrevogável usa — F4-07).
@@ -748,75 +789,9 @@ export async function performHumanHandoff(
     }
   }
 
-  // (d) O AVISO na Central. Dois consertos no mesmo statement:
-  //
-  //  1. **`ref_kind` é `conversation`, não `contact`.** O dedup por CONTATO
-  //     fazia um cliente com duas conversas abertas render um aviso só — a
-  //     segunda ficava invisível. O destino da Central também passa a ser a
-  //     conversa, que é onde a pessoa responde.
-  //  2. **Segunda passagem ENRIQUECE, não é descartada.** O `where not exists`
-  //     puro descartava em silêncio: o sentimento chegava primeiro (sem
-  //     contexto), o pedido explícito chegava depois (com contexto) e o segundo
-  //     sumia. Agora ele vira ADENDO datado no item aberto.
-  //
-  // O corpo é CURTO e não carrega conversa — ver `corpoCurtoDoAviso`.
   await guardServiceEffect();
-  await db.query(
-    `with alvo as (
-       select id, body from agent_inbox_items
-        where organization_id = $1 and kind = 'handoff' and ref_kind = 'conversation'
-          and ref_id = $4 and status = 'open'
-        order by created_at desc limit 1
-     ), adendo as (
-       update agent_inbox_items i
-          set body = coalesce(i.body, '') || chr(10) || chr(10) || $3, severity = 'critical'
-         from alvo where i.id = alvo.id
-       returning i.id
-     ), criado as (
-       insert into agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, ref_id)
-       select $1, 'handoff', 'critical', $2, $3, 'conversation', $4
-        where not exists (select 1 from alvo)
-       returning id
-     ), evento as (
-       -- Central e solicitação saem no MESMO commit. Sem opt-in, só a Central.
-       insert into event_log (id, organization_id, event_type, entity_kind, entity_id, payload, metadata)
-       select $5::uuid, $1, $6, 'conversation', $4,
-              jsonb_build_object('central_id', central.id), '{"source":"human_handoff"}'::jsonb
-         from (select id from adendo union all select id from criado) central
-        where $5::uuid is not null
-          and exists (select 1 from config_aviso_de_caso where organization_id = $1 and ligado)
-          -- Opção própria das transferências (ligada por padrão): a mesma régua de
-          -- avisoDeTransferenciaLigado — só o booleano false desliga.
-          and exists (select 1 from organizations where id = $1
-                        and (settings->'crm'->'avisar_transferencia_no_whatsapp') is distinct from 'false'::jsonb)
-          and exists (select 1 from conversations where organization_id = $1 and id = $4
-                        and metadata->>$8::text = $5::text
-                        and metadata->>$7::text is distinct from $5::text)
-       on conflict (id) do nothing returning id
-     )
-     -- A poda normal de event_log não pode permitir outro aviso no mesmo episódio.
-     update conversations set metadata = coalesce(metadata, '{}'::jsonb)
-       || jsonb_build_object($7::text, $5::text)
-      where organization_id = $1 and id = $4
-        and metadata->>$8::text = $5::text
-        and exists (select 1 from evento)`,
-    [
-      ids.tenantId,
-      // No idioma da ORGANIZAÇÃO, como o corpo: o título da Central sai como foi
-      // gravado (nunca passa por t() na tela).
-      opts.inboxTitle ??
-        traduzir(
-          'Handoff humano solicitado — assumir a conversa',
-          opts.passagem?.idioma ?? (await idiomaDaOrganizacao(db, ids.tenantId, opts.log)),
-        ),
-      await corpoDaCentral(db, ids.tenantId, opts),
-      ids.conversationId,
-      episodioDoAviso,
-      EVENTO_AVISO_HANDOFF,
-      MARCA_SOLICITACAO_HANDOFF,
-      MARCA_EPISODIO_HANDOFF,
-    ],
-  );
+  await abrirAvisoDaPassagem(db, ids, opts, estado.episodio);
+  estado.avisada = true;
 
   // (e) A IDA na linha do tempo do NEGÓCIO. `triggerHandoff` (o caminho do CRM)
   // já gravava `handoff_triggered`; este caminho — o do harness e o do "Assumir
@@ -934,6 +909,141 @@ export async function performHumanHandoff(
     motivo_codigo: motivoGravado,
     origem: origemGravada,
   });
+}
+
+async function silenciarConversa(
+  db: pg.Pool,
+  ids: HandoffIds,
+  opts: OpcoesDaPassagem,
+  /** Only when nobody gave the conversation back to the AI since then; the row is checked as it is written. */
+  semDevolucaoDesde: Date | null = null,
+): Promise<string | null> {
+  // (b) Conversa: silencia o bot para sempre e devolve à fila humana. O status SÓ
+  // transiciona 'ai_handling'→'pending' — conversa já claimed/closed/pending fica como
+  // está (nunca rouba do humano nem reabre encerrada). Fase 3: junto, zera a aderência
+  // ao agente do router — se o bot for reativado, o router decide de novo (não reassume
+  // o mesmo agente por inércia).
+  // #2210: a marca só existe quando o handoff nasceu com a derivação ABERTA.
+  // Escrevemos e apagamos na MESMA cláusula (`- $5 || $6`): um handoff sem
+  // marca remove qualquer marca anterior — um handoff novo por outro motivo
+  // invalida o antigo, e é o `motivo_gravado` que amarra um ao outro.
+  const marcaDaDerivacao = opts.derivacaoPendente
+    ? JSON.stringify({
+        [CHAVE_DO_HANDOFF_TECNICO]: {
+          causa: "derivacao_ausente",
+          message_id: opts.derivacaoPendente.messageId,
+          motivo_gravado: opts.reason,
+        },
+      })
+    : "{}";
+
+  const conversaSilenciada = await db.query<{ aviso_episodio: string }>(
+    `update conversations
+        set status = case when status = 'ai_handling' then 'pending' else status end,
+            bot_silenced_until = $3,
+            last_handoff_at = now(),
+            last_handoff_reason = $4,
+            -- marcado_em sai do now() do BANCO, o mesmo relógio do created_at
+            -- das mensagens com que a reação compara (handoff-tecnico.ts).
+            metadata = (coalesce(metadata, '{}'::jsonb) - $5::text)
+                       || case when $6::jsonb = '{}'::jsonb then '{}'::jsonb
+                               else jsonb_set($6::jsonb, array[$5::text, 'marcado_em'], to_jsonb(now())) end
+                       || jsonb_build_object($7::text,
+                            case when bot_silenced_until > now()
+                                      and metadata->>$7::text ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+                                 then metadata->>$7::text else gen_random_uuid()::text end),
+            active_ai_agent_id = null,
+            active_intent = null,
+            active_agent_set_at = null,
+            -- #4318: a passagem explícita pendente também cai — se o bot voltar,
+            -- o roteador decide de novo em vez de reassumir por inércia.
+            active_agent_transfer_at = null
+      where organization_id = $1 and id = $2
+        and ($8::timestamptz is null or not ${devolvidaDepoisDe(8)})
+      returning metadata->>$7::text as aviso_episodio`,
+    [ids.tenantId, ids.conversationId, SILENCE_INFINITY, opts.reason, CHAVE_DO_HANDOFF_TECNICO, marcaDaDerivacao, MARCA_EPISODIO_HANDOFF, semDevolucaoDesde],
+  );
+  // O UPDATE trava a linha: chamadas concorrentes no mesmo silêncio reutilizam
+  // o UUID. Depois de devolver ao automático (silêncio limpo), nasce outro episódio.
+  return conversaSilenciada.rows[0]?.aviso_episodio ?? null;
+}
+
+async function abrirAvisoDaPassagem(
+  db: pg.Pool,
+  ids: HandoffIds,
+  opts: OpcoesDaPassagem,
+  episodio: string | null,
+): Promise<void> {
+  // (d) O AVISO na Central. Dois consertos no mesmo statement:
+  //
+  //  1. **`ref_kind` é `conversation`, não `contact`.** O dedup por CONTATO
+  //     fazia um cliente com duas conversas abertas render um aviso só — a
+  //     segunda ficava invisível. O destino da Central também passa a ser a
+  //     conversa, que é onde a pessoa responde.
+  //  2. **Segunda passagem ENRIQUECE, não é descartada.** O `where not exists`
+  //     puro descartava em silêncio: o sentimento chegava primeiro (sem
+  //     contexto), o pedido explícito chegava depois (com contexto) e o segundo
+  //     sumia. Agora ele vira ADENDO datado no item aberto.
+  //
+  // O corpo é CURTO e não carrega conversa — ver `corpoCurtoDoAviso`.
+  await db.query(
+    `with alvo as (
+       select id, body from agent_inbox_items
+        where organization_id = $1 and kind = 'handoff' and ref_kind = 'conversation'
+          and ref_id = $4 and status = 'open'
+        order by created_at desc limit 1
+     ), adendo as (
+       update agent_inbox_items i
+          -- A retry whose first write went through unanswered would add the same text again.
+          set body = case when right(i.body, length($3)) = $3 then i.body
+                          else coalesce(i.body, '') || chr(10) || chr(10) || $3 end, severity = 'critical'
+         from alvo where i.id = alvo.id
+       returning i.id
+     ), criado as (
+       insert into agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, ref_id)
+       select $1, 'handoff', 'critical', $2, $3, 'conversation', $4
+        where not exists (select 1 from alvo)
+       returning id
+     ), evento as (
+       -- Central e solicitação saem no MESMO commit. Sem opt-in, só a Central.
+       insert into event_log (id, organization_id, event_type, entity_kind, entity_id, payload, metadata)
+       select $5::uuid, $1, $6, 'conversation', $4,
+              jsonb_build_object('central_id', central.id), '{"source":"human_handoff"}'::jsonb
+         from (select id from adendo union all select id from criado) central
+        where $5::uuid is not null
+          and exists (select 1 from config_aviso_de_caso where organization_id = $1 and ligado)
+          -- Opção própria das transferências (ligada por padrão): a mesma régua de
+          -- avisoDeTransferenciaLigado — só o booleano false desliga.
+          and exists (select 1 from organizations where id = $1
+                        and (settings->'crm'->'avisar_transferencia_no_whatsapp') is distinct from 'false'::jsonb)
+          and exists (select 1 from conversations where organization_id = $1 and id = $4
+                        and metadata->>$8::text = $5::text
+                        and metadata->>$7::text is distinct from $5::text)
+       on conflict (id) do nothing returning id
+     )
+     -- A poda normal de event_log não pode permitir outro aviso no mesmo episódio.
+     update conversations set metadata = coalesce(metadata, '{}'::jsonb)
+       || jsonb_build_object($7::text, $5::text)
+      where organization_id = $1 and id = $4
+        and metadata->>$8::text = $5::text
+        and exists (select 1 from evento)`,
+    [
+      ids.tenantId,
+      // No idioma da ORGANIZAÇÃO, como o corpo: o título da Central sai como foi
+      // gravado (nunca passa por t() na tela).
+      opts.inboxTitle ??
+        traduzir(
+          'Handoff humano solicitado — assumir a conversa',
+          opts.passagem?.idioma ?? (await idiomaDaOrganizacao(db, ids.tenantId, opts.log)),
+        ),
+      await corpoDaCentral(db, ids.tenantId, opts),
+      ids.conversationId,
+      episodio,
+      EVENTO_AVISO_HANDOFF,
+      MARCA_SOLICITACAO_HANDOFF,
+      MARCA_EPISODIO_HANDOFF,
+    ],
+  );
 }
 
 /**

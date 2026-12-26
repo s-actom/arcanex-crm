@@ -840,15 +840,22 @@ describe("the whole update.sh", () => {
     expect(kit.loginSettings()).not.toContain("GOTRUE_BENCH: new");
   }, 1_200_000);
 
-  // The login service asks the database for the limit of second factor attempts. Asked for a
-  // function that is not there, it refuses every code: the bench writes that down.
-  it("the limit of second factor attempts goes on once the database has it, and never locks anybody out", async () => {
+  // The login service asks the database for the limit of sign-in attempts. Asked for a
+  // function that is not there, it refuses everybody: the bench writes that down.
+  it("the limit of sign-in attempts goes on once the database has it, and never locks anybody out", async () => {
     oldDatabase();
     installed("v0.8.0");
     kit.withBundledSupabase("v0.8.0");
-    const cut = await kit.update("--to v0.9.0", { CUT: "*fn_mfa_verification_attempt(jsonb)*" });
+    // First asked before the login service is created again: it is still the old one, without the hook.
+    const early = await kit.update("--to v0.9.0", { CUT: "*fn_limite_de_tentativas_do_auth(jsonb)*" });
+    expect(early.signal, early.out).toBe("SIGKILL");
+    expect(kit.brake()).toBe("none");
+    expect(kit.lockedOut()).toBe("");
+    // Asked again once the database is in: the login service of the new version is up, with the hook still off.
+    const cut = await kit.update("--to v0.9.0", { CUT: "*fn_limite_de_tentativas_do_auth(jsonb)*", CUT_NTH: "2" });
     expect(cut.signal, cut.out).toBe("SIGKILL");
     expect(kit.brake()).toBe("false");
+    expect(kit.lockedOut()).toBe("");
     const run = await kit.update(FINISH);
     ok(run);
     clean(run);

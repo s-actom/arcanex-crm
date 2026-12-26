@@ -245,6 +245,7 @@ if [ "${SINGLE_SERVER:-0}" = "1" ]; then
   if sincronizar_signup_mode_do_gotrue; then
     dc_supabase up -d --no-deps auth >/dev/null 2>&1 || c_ylw "⚠ Não consegui reiniciar o auth do Supabase com o modo de cadastro (#1653)."
   fi
+  sincronizar_limite_de_tentativas_do_gotrue
   if sincronizar_smtp_do_gotrue; then
     dc_supabase up -d --no-deps auth >/dev/null 2>&1 || c_ylw "⚠ Não consegui reiniciar o auth do Supabase com o SMTP do CRM."
   else
@@ -346,7 +347,7 @@ if acesso_pendente; then
   SERVICOS="$(ler_registo servicos)"
   acesso_concluido || die "$(t "Não consegui escrever em {1} (disco cheio ou sem permissão?)." "$PROJECT_DIR")"
   RESTAURO=""; ACABOU=1; UPDATE_STATUS="concluído"
-  travao_do_segundo_fator
+  travao_do_login
   dizer_avisos_do_banco "$INSTALADA" || true
   if [ "${SINGLE_SERVER:-0}" != 1 ] && [ -z "$PARADOS" ]; then
     c_ylw "$(t "⚠ Supabase na nuvem: se você desligou a Data API, ligue-a de novo no painel.")"
@@ -829,7 +830,7 @@ if [ -f supabase/baseline.sql ]; then
     exit 1
   fi
   c_grn "$(t "✓ banco na {1}: entrou inteiro e as regras de acesso conferem" "$TARGET_TAG")"
-  travao_do_segundo_fator
+  travao_do_login
   # O Supabase religa AQUI, e não no fim: baixar imagem e esperar a saúde do app não
   # precisa dele parado (medido em 2026-09-13: quase três minutos à toa).
   religar_o_supabase

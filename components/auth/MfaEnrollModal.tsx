@@ -72,7 +72,7 @@ export function MfaEnrollModal({ motivo = "obrigatorio" }: { motivo?: "obrigator
       (res) => {
         if (!res.ok) {
           if (res.error === "mfa_locked") {
-            setError(`${t("Muitas tentativas. Aguarde")} 300s ${t("e tente novamente.")}`);
+            setError(t("Muitas tentativas. Aguarde um pouco e tente novamente; o bloqueio pode durar até a meia-noite (UTC)."));
           } else if (res.error === "verify_failed" || res.error === "invalid_code") {
             setError(t("Código inválido. Tente novamente."));
           } else {

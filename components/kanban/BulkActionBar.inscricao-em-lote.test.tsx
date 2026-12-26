@@ -52,6 +52,8 @@ const previa = [
   },
 ];
 
+const chosen = vi.fn();
+
 function Quadro() {
   const [sel, setSel] = useState<string[]>(LEADS);
   return (
@@ -61,6 +63,10 @@ function Quadro() {
       pipelineId="p-1"
       tagsExistentes={[]}
       onClear={() => setSel([])}
+      onSelecionar={(ids) => {
+        chosen(ids);
+        setSel(ids);
+      }}
     />
   );
 }
@@ -112,4 +118,49 @@ describe("tri-5411 — o diálogo dentro da barra", () => {
     await user.click(screen.getByTestId("followup-fechar"));
     await waitFor(() => expect(screen.queryByTestId("lote-inscrever-followup")).not.toBeInTheDocument());
   });
+
+  it.each(["button", "Escape"])(
+    "keeps only the refused deals selected after the summary is closed with %s",
+    async (how) => {
+      get.mockResolvedValue({
+        data: [{ id: "fluxo-1", name: "Boas-vindas", status: "active", active_version_id: "v1" }],
+      });
+      post.mockReset().mockImplementation(async (_u: string, c: { simular: boolean }) =>
+        c.simular
+          ? { data: { simulado: true, total: 2, previa, recusas: [] } }
+          : {
+              data: {
+                aceitos: 1,
+                recusados: 1,
+                previa,
+                itens: [
+                  { lead_id: "lead-1", contact_id: "c1", ok: true },
+                  { lead_id: "lead-2", contact_id: "c2", ok: false, motivo: "conflict" },
+                ],
+              },
+            },
+      );
+      const user = userEvent.setup();
+      render(<Quadro />);
+
+      await user.click(screen.getByTestId("lote-inscrever-followup"));
+      await waitFor(() => expect(screen.getByTestId("followup-fluxo")).toHaveValue("fluxo-1"));
+      await user.click(screen.getByTestId("followup-previa-botao"));
+      await waitFor(() => expect(screen.getByTestId("followup-confirmar")).toBeEnabled());
+      await user.click(screen.getByTestId("followup-confirmar"));
+      await screen.findByTestId("followup-lote-resultado");
+
+      if (how === "button") await user.click(screen.getByTestId("followup-fechar"));
+      else await user.keyboard("{Escape}");
+
+      await waitFor(() => expect(screen.queryByTestId("followup-lote-dialogo")).not.toBeInTheDocument());
+      expect(chosen).toHaveBeenLastCalledWith(["lead-2"]);
+
+      // Retrying sends only what stayed out.
+      await user.click(screen.getByTestId("lote-inscrever-followup"));
+      await user.click(screen.getByTestId("followup-previa-botao"));
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(3));
+      expect(post.mock.calls[2]![1]).toMatchObject({ lead_ids: ["lead-2"] });
+    },
+  );
 });

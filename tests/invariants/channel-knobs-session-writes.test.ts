@@ -35,12 +35,16 @@ describe("channel_knobs", () => {
       await c.query("set local role authenticated");
       const visible = await c.query("select 1 from channel_knobs where organization_id = $1", [org]);
       expect(visible.rowCount).toBe(1);
-      const changed = await c.query("update channel_knobs set number_activated_at = null where organization_id = $1", [org]);
-      expect(changed.rowCount).toBe(0);
-      expect((await c.query("delete from channel_knobs where organization_id = $1", [org])).rowCount).toBe(0);
-      await expect(
-        c.query(`insert into channel_knobs(organization_id,channel_session_id) values($1,$2)`, [org, session]),
-      ).rejects.toThrow("row-level security");
+      // Since 9790 the session has no right to write here at all; before, the policies let it touch no row.
+      for (const [write, values] of [
+        ["update channel_knobs set number_activated_at = null where organization_id = $1", [org]],
+        ["delete from channel_knobs where organization_id = $1", [org]],
+        ["insert into channel_knobs(organization_id,channel_session_id) values($1,$2)", [org, session]],
+      ] as const) {
+        await c.query("savepoint attempt");
+        await expect(c.query(write, [...values])).rejects.toThrow("permission denied");
+        await c.query("rollback to savepoint attempt");
+      }
     } finally {
       await c.query("rollback");
       c.release();

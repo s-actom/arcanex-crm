@@ -23,7 +23,7 @@ describe("test:shell", () => {
     const kitStep = ci.indexOf("- name: Kit self-host (bash)");
     expect(kitStep).toBeGreaterThan(0);
     expect(ci.slice(0, kitStep)).toMatch(
-      /if: matrix\.parte == 9\s+env:\s+GH_TOKEN: \$\{\{ github\.token \}\}\s+run: bash scripts\/conferir-isolamento-do-kit\.sh --prepare-releases >> "\$GITHUB_ENV"/,
+      /if: matrix\.parte == 10 \|\| matrix\.parte == 12\s+env:\s+GH_TOKEN: \$\{\{ github\.token \}\}\s+run: bash scripts\/conferir-isolamento-do-kit\.sh --prepare-releases >> "\$GITHUB_ENV"/,
     );
 
     // Simulate a shallow checkout without the tag and no network access.
@@ -87,14 +87,14 @@ describe("test:shell", () => {
     expect(foraDoScript).toEqual([]);
   });
 
-  // Desde 03/11/2026 o CI não roda `pnpm test:shell` de uma vez: a DÉCIMA parte do
-  // `verify-parte` roda SÓ o arquivo mais pesado e a NONA roda todo o resto
-  // (scripts/test-shell-parte.sh). Os erros verdes que isto pega: o passo preso
-  // a uma parte só (metade do kit sem rodar), o arquivo pesado renomeado, e um
-  // corte que pula ou repete elo. Os pedaços são listados pelo PRÓPRIO script.
+  // Desde 03/11/2026 o CI não roda `pnpm test:shell` de uma vez: uma parte do
+  // `verify-parte` (hoje a 11) roda SÓ o arquivo mais pesado, e desde 25/12/2026 duas (a
+  // 10 e a 12) dividem o resto (scripts/test-shell-parte.sh). Os erros verdes que isto
+  // pega: o passo preso a uma parte só (metade do kit sem rodar), o arquivo pesado
+  // renomeado, e um corte que pula ou repete elo. Os pedaços são listados pelo PRÓPRIO script.
   // A 7 e a 8 até 16/11/2026, a 8 e a 9 até 01/12/2026; a numeração anda a cada
   // parte de unit que entra (o `--shard` exige que as partes de unit sejam 1..N).
-  it("os dois pedaços que o CI roda somam o test:shell inteiro, sem repetir", () => {
+  it("os três pedaços que o CI roda somam o test:shell inteiro, sem repetir", () => {
     const pkg = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8")) as {
       scripts: Record<string, string>;
     };
@@ -108,21 +108,28 @@ describe("test:shell", () => {
     );
     expect(passo, "o passo `Kit self-host (bash)` do ci.yml não foi encontrado — esta guarda cegou").not.toBeNull();
     const [, condicao, pesado, run] = passo!;
-    expect(condicao, "o kit tem de rodar nas partes 9 e 10").toBe("matrix.parte == 9 || matrix.parte == 10");
+    expect(condicao, "o kit tem de rodar nas partes 10, 11 e 12").toBe(
+      "matrix.parte == 10 || matrix.parte == 11 || matrix.parte == 12",
+    );
     expect(run).toBe(
-      `bash scripts/test-shell-parte.sh \${{ matrix.parte == 10 && 'so' || 'menos' }} "$KIT_PESADO"`,
+      `bash scripts/test-shell-parte.sh \${{ matrix.parte == 11 && 'so' || 'menos' }} "$KIT_PESADO" \${{ matrix.parte == 10 && '1/2' || matrix.parte == 12 && '2/2' || '' }}`,
     );
 
-    const pedaco = (modo: string) =>
-      execFileSync("bash", ["scripts/test-shell-parte.sh", modo, pesado!], {
+    const pedaco = (modo: string, ...fatia: string[]) =>
+      execFileSync("bash", ["scripts/test-shell-parte.sh", modo, pesado!, ...fatia], {
         env: { ...process.env, LISTAR: "1" },
         encoding: "utf8",
       })
         .trim()
         .split(" && ");
     expect(pedaco("so")).toEqual([`bash ${pesado}`]);
-    const juntos = [...pedaco("so"), ...pedaco("menos")];
+    const juntos = [...pedaco("so"), ...pedaco("menos", "1/2"), ...pedaco("menos", "2/2")];
     expect(new Set(juntos).size, "um pedaço repete elo do outro").toBe(juntos.length);
     expect([...juntos].sort()).toEqual([...todos].sort());
+    // A slice that does not exist must stop the job, not run nothing in silence.
+    for (const errada of ["0/2", "3/2", "1", "a/2"]) {
+      expect(() => pedaco("menos", errada), errada).toThrow();
+    }
+    expect(() => pedaco("so", "1/2")).toThrow();
   });
 });

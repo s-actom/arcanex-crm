@@ -64,7 +64,8 @@ function eventOf(row: StoredNotice) {
       eventType: row.event_type,
       entityKind: "loja_integrada_webhook",
       entityId: row.id,
-      payload: { webhook_event_log_id: row.id, pedido_id: resource.join(":") },
+      // The body hash that closes a Loja Integrada notice id is not part of the order id.
+      payload: { webhook_event_log_id: row.id, pedido_id: resource.join(":").replace(/#[0-9a-f]{16}$/, "") },
       metadata: { external_id: row.external_id, store_id: store },
     };
   }

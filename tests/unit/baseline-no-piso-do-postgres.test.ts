@@ -247,9 +247,16 @@ describe("o baseline fica no piso de Postgres que dizemos suportar", () => {
     //    um job — ele existia desde 2026-08-27 e nenhum workflow o chamava.
     expect(ci).toMatch(/run:\s*pnpm test:db:update\b/);
 
+    // 3b. The halves add up to the whole suite: the matrix lists every one of them, and the update over a database
+    //     with data runs in a half that exists. A half missing from the list would be a green that ran half the files.
+    const matriz = ci.slice(ci.indexOf("\n  invariants-majors:\n")).match(/^\s*parte:\s*\[([\d, ]+)\]\n[\s\S]*?run: pnpm test:db --shard=\$\{\{ matrix\.parte \}\}\/(\d+)$/m);
+    const partes = matriz?.[1]?.split(",").map(Number);
+    expect(partes).toEqual(Array.from({ length: Number(matriz?.[2]) }, (_, i) => i + 1));
+    expect(partes).toContain(Number(ci.match(/if: matrix\.parte == (\d+)\n\s+run: pnpm test:db:update\b/)?.[1]));
+
     // 4. O check obrigatório `invariants` sobrevive à matriz. A branch
     //    protection da `main` exige esse nome exato, e job de matrix se chama
-    //    `invariants-majors (15)`: sem a fachada, nenhum PR mergearia.
+    //    `invariants-majors (15, 1)`: sem a fachada, nenhum PR mergearia.
     expect(ci).toMatch(
       /^\s{2}invariants:\n\s+if: always\(\)\n\s+needs: \[invariants-alcance, invariants-majors\]/m,
     );

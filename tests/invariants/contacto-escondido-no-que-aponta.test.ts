@@ -4,7 +4,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
 import {
-  GOV_AGENT_A, GOV_AGENT_B, GOV_MANAGER, GOV_ORG, GOV_PIPELINE, GOV_SESSION, GOV_STAGE, countAs, seedGov, sql,
+  GOV_AGENT_A, GOV_AGENT_B, GOV_MANAGER, GOV_ORG, GOV_PIPELINE, GOV_SESSION, GOV_STAGE, countAs, lastLine, seedGov, sql,
   writeCountAs,
 } from "./gov-helpers";
 
@@ -87,7 +87,11 @@ describe("opção desligada: como hoje", () => {
   it.each(FILHAS.filter(([t]) => !t.startsWith("crm_lead")))("o vendedor lê %s", (tabela, coluna, valor) => {
     expect(countAs(GOV_AGENT_A, contar(tabela, coluna, valor))).toBeGreaterThan(0);
   });
-  it("e o PDF", () => expect(countAs(GOV_AGENT_A, PDFS)).toBe(1));
+  // Since 9793 no session reads the file, whatever the option: the server signs the link.
+  it("o PDF não sai pela sessão, em nenhum papel", () => {
+    expect([GOV_AGENT_A, GOV_AGENT_B, GOV_MANAGER].map((quem) => countAs(quem, PDFS))).toEqual([0, 0, 0]);
+    expect(lastLine(sql(PDFS))).toBe("1");
+  });
 });
 
 describe("opção ligada", () => {
@@ -102,10 +106,7 @@ describe("opção ligada", () => {
   it.each(FILHAS)("o dono do contacto lê %s", (tabela, coluna, valor) => {
     expect(countAs(GOV_AGENT_B, contar(tabela, coluna, valor))).toBeGreaterThan(0);
   });
-  it("nem o PDF", () => {
-    expect(countAs(GOV_AGENT_A, PDFS)).toBe(0);
-    expect(countAs(GOV_MANAGER, PDFS)).toBe(1);
-  });
+  it("nem o PDF", () => expect(countAs(GOV_AGENT_A, PDFS)).toBe(0));
   it.each(ALTERAVEIS)("nem altera nem apaga %s", (tabela) => {
     const onde = `where contact_id = '${CONTATO}' and organization_id = '${GOV_ORG}'${tabela === "crm_tasks" ? ` and id = '${TAREFA}'` : ""}`;
     expect(writeCountAs(GOV_AGENT_A, `update public.${tabela} set organization_id = organization_id ${onde}`)).toBe(0);
@@ -159,10 +160,11 @@ const SEM_REGRA = `
      and c.relname not in (${Object.keys(EXCECOES).map((t) => `'${t}'`).join(",")})
      and (has_table_privilege('authenticated', c.oid, 'select') or has_table_privilege('authenticated', c.oid, 'update')
           or has_table_privilege('authenticated', c.oid, 'delete'))
-     -- 9847: read always; change and delete exactly where a permissive policy lets a session do it.
+     -- 9847: read always; create, change and delete exactly where a permissive policy lets a session do it.
      and exists (
-       select 1 from (values ('select'), ('update'), ('delete')) v(cmd)
-        where (v.cmd = 'select' or exists (select 1 from pg_policies p where p.schemaname = 'public'
+       select 1 from (values ('select'), ('insert'), ('update'), ('delete')) v(cmd)
+        -- 9856: the history of the deal records what the person has just done, a deal handed over included.
+        where (v.cmd, c.relname) <> ('insert', 'crm_lead_activities') and (v.cmd = 'select' or exists (select 1 from pg_policies p where p.schemaname = 'public'
                  and p.tablename = c.relname and p.permissive = 'PERMISSIVE' and p.cmd in (upper(v.cmd), 'ALL')))
           is distinct from exists (select 1 from pg_policies q where q.schemaname = 'public'
                  and q.tablename = c.relname and q.policyname = 'contacto_escondido_' || v.cmd));`;
@@ -267,8 +269,15 @@ describe("9847 — ligações sem contacto na linha", () => {
 
   describe("opção desligada", () => {
     beforeAll(() => opcao(false));
-    it.each(TIPOS)("o vendedor lê o aviso de tipo %s", (tipo) => {
+    // Since 9793 a notice follows what it points to. The colleague's deal is out of this seller's
+    // sight with or without the option, and a kind nobody classified is for who manages.
+    const SO_GESTAO = ["lead", "order", "demanda", "voice_call", "message", "tipo_que_ninguem_conhece"];
+    it.each(TIPOS.filter(([tipo]) => !SO_GESTAO.includes(tipo)))("o vendedor lê o aviso de tipo %s", (tipo) => {
       expect(countAs(GOV_AGENT_A, aviso(tipo))).toBeGreaterThan(0);
+    });
+    it.each(SO_GESTAO)("o aviso de tipo %s é só da gestão", (tipo) => {
+      expect(countAs(GOV_AGENT_A, aviso(tipo))).toBe(0);
+      expect(countAs(GOV_MANAGER, aviso(tipo))).toBeGreaterThan(0);
     });
     it("e cria um negócio sobre qualquer contacto", () => expect(criaNegocio(CONTATO)).toBe(1));
   });
@@ -326,6 +335,64 @@ describe("9847 — ligações sem contacto na linha", () => {
              rollback;`).match(/n=(\d+)/)![1];
       expect([assume(GOV_AGENT_A), assume(GOV_MANAGER)]).toEqual(["0", "1"]);
     });
+    it.each([
+      ["com responsáveis", (contato: string) => `public.fn_appointment_insert_with_responsibles('${GOV_ORG}', jsonb_build_object(
+          'id', gen_random_uuid(), 'event_type_id', '${id(96)}', 'title', 't', 'starts_at', now() + interval '20 day',
+          'ends_at', now() + interval '481 hours', 'time_zone', 'UTC', 'owner_user_id', '${GOV_AGENT_A}',
+          'location_kind', 'in_person', 'contact_id', '${contato}'), '{}')`],
+      ["serviço", (contato: string) => `public.fn_appointment_change('${GOV_ORG}', null, null, jsonb_build_object('create_service_booking',
+          jsonb_build_object('operation_key', 'porta-${contato}', 'event_type_id', '${id(95)}', 'contact_id', '${contato}',
+          'starts_at', (date_trunc('day', now() at time zone 'UTC') + interval '20 day 12 hours') at time zone 'UTC')))`],
+    ])("a agenda (%s) não marca com um contacto escondido, e marca com um próprio", (_porta, chamada) => {
+      const marca = (contato: string) =>
+        sql(`begin; set session_replication_role = replica;
+             insert into public.contacts (id, organization_id, name, created_by_user_id)
+               values ('${id(94)}', '${GOV_ORG}', 'próprio', '${GOV_AGENT_A}');
+             insert into public.calendar_event_types (id, organization_id, name, slug, duration_minutes)
+               values ('${id(96)}', '${GOV_ORG}', 'Consulta', '${id(96)}', 60);
+             insert into public.calendar_event_types (id, organization_id, name, slug, duration_minutes, minimum_notice_minutes, booking_window_days, service_enabled, booking_mode, service_timezone)
+               values ('${id(95)}', '${GOV_ORG}', 'Serviço', '${id(95)}', 60, 0, 60, true, 'individual', 'UTC');
+             insert into public.calendar_service_schedule (organization_id, event_type_id, on_date, timing_kind, start_minute)
+               values ('${GOV_ORG}', '${id(95)}', (now() at time zone 'UTC')::date + 20, 'fixed', 720);
+             insert into public.calendar_service_professionals (organization_id, event_type_id, user_id) values ('${GOV_ORG}', '${id(95)}', '${GOV_AGENT_A}');
+             insert into public.attendant_availability (organization_id, user_id, is_available, schedule)
+               select '${GOV_ORG}', '${GOV_AGENT_A}', true, jsonb_build_object('timezone', 'Etc/UTC', 'windows', jsonb_agg(jsonb_build_object('dow', d, 'start', '00:00', 'end', '23:59')))
+                 from generate_series(0, 6) d on conflict (organization_id, user_id) do update set is_available = true, schedule = excluded.schedule;
+             set local session_replication_role = origin;
+             select set_config('request.jwt.claims','{"sub":"${GOV_AGENT_A}","role":"authenticated"}',true);
+             set local role authenticated;
+             select 'marcado=' || (${chamada(contato)} ->> 'contact_id'); rollback;`);
+      expect(() => marca(CONTATO)).toThrow(/contacto_escondido/);
+      expect(marca(id(94))).toContain(`marcado=${id(94)}`);
+    });
+    // An UPDATE or DELETE without a WHERE reads no row, so the rule for reading does not reach it.
+    it.each([["alterar", "update public.contacts set tags = '{}'"], ["apagar", "delete from public.contacts"]])(
+      "%s os contactos todos de uma vez não toca nos escondidos", (_ato, comando) => {
+        const restam = (quem: string) => sql(`begin; set local session_replication_role = replica;
+          update public.contacts set tags = '{fica}' where organization_id = '${GOV_ORG}';
+          insert into public.contacts (id, organization_id, name, created_by_user_id, tags) values ('${id(93)}', '${GOV_ORG}', 'próprio', '${GOV_AGENT_A}', '{fica}');
+          select set_config('request.jwt.claims','{"sub":"${quem}","role":"authenticated"}',true);
+          set local role authenticated; ${comando}; reset role;
+          select 'fica=' || string_agg(id::text, ',') from public.contacts where id in ('${CONTATO}', '${id(93)}') and tags = '{fica}'; rollback;`);
+        expect(restam(GOV_AGENT_A)).toMatch(new RegExp(`fica=${CONTATO}$`, "m"));
+        expect(restam(GOV_MANAGER)).not.toContain("fica=");
+      });
+    it("quem é convidado lê e responde na conversa, sem ver a ficha; depois de sair, já não", () => {
+      const ve = (saiu: string) => sql(`begin; set local session_replication_role = replica;
+        insert into public.conversation_participants (organization_id, conversation_id, user_id, left_at) values ('${GOV_ORG}', '${CONVERSA}', '${GOV_AGENT_A}', ${saiu});
+        insert into public.messages (organization_id, conversation_id, contact_id, channel_session_id, direction, type, body, status)
+          values ('${GOV_ORG}', '${CONVERSA}', '${CONTATO}', '${GOV_SESSION}', 'inbound', 'text', 'olá', 'received');
+        select set_config('request.jwt.claims','{"sub":"${GOV_AGENT_A}","role":"authenticated"}',true);
+        set local role authenticated;
+        select 've=' || concat_ws('|', (select count(*) from public.conversations where id = '${CONVERSA}'),
+          (select count(*) > 0 from public.messages where conversation_id = '${CONVERSA}'), (select count(*) from public.contacts where id = '${CONTATO}'),
+          (select count(*) from public.voice_calls where contact_id = '${CONTATO}'));
+        ${saiu === "null" ? `insert into public.messages (organization_id, conversation_id, contact_id, channel_session_id, direction, type, body, sent_via, sent_by_user_id)
+          values ('${GOV_ORG}', '${CONVERSA}', '${CONTATO}', '${GOV_SESSION}', 'outbound', 'text', 'resposta', 'user', '${GOV_AGENT_A}');` : ""}
+        rollback;`);
+      expect(ve("null")).toContain("ve=1|t|0|0");
+      expect(ve("now()")).toContain("ve=0|f|0|0");
+    });
     it("o aviso de uma conexão continua à vista", () => expect(countAs(GOV_AGENT_A, aviso("channel_session"))).toBe(1));
     it.each(SO_UMA_LIGACAO)("uma linha ligada só por um lado fica escondida: %s", (tabela, linha) => {
       expect(countAs(GOV_AGENT_A, contar(tabela, "id", linha()))).toBe(0);
@@ -347,6 +414,44 @@ describe("9847 — ligações sem contacto na linha", () => {
       ]) {
         expect(writeCountAs(GOV_AGENT_A, comando)).toBe(0);
       }
+    });
+    it("nem escreve nada que aponte para ele: chamada, telefone, nota, demanda ou proposta (9856)", () => {
+      for (const [comando, gestor] of [
+        [`insert into public.voice_calls (organization_id, contact_id, peer_phone, direction, status)
+            values ('${GOV_ORG}', '${CONTATO}', '+5511900009856', 'outbound', 'ended')`, 1],
+        [`insert into public.contact_phones (organization_id, contact_id, phone_number, tipo)
+            values ('${GOV_ORG}', '${CONTATO}', '+5511900009857', 'celular')`, 1],
+        [`insert into public.conversation_notes (organization_id, conversation_id, body, created_by_user_id)
+            values ('${GOV_ORG}', '${CONVERSA}', 'x', auth.uid())`, 1],
+        [`insert into public.demandas (organization_id, contact_id) values ('${GOV_ORG}', '${CONTATO}')`, 1],
+      ] as const) {
+        expect(writeCountAs(GOV_AGENT_A, comando), comando).toBe(0);
+        expect(writeCountAs(GOV_MANAGER, comando), comando).toBe(gestor);
+      }
+      // A proposal checks its contact first, and does not find one that is hidden.
+      const proposta = `insert into public.crm_proposals (organization_id, contact_id, titulo) values ('${GOV_ORG}', '${CONTATO}', 'x')`;
+      expect(() => writeCountAs(GOV_AGENT_A, proposta)).toThrow(/crm_proposal_contact_org_mismatch/);
+      expect(writeCountAs(GOV_MANAGER, proposta)).toBe(1);
+    });
+    it("nem aponta para ele uma tarefa ou um compromisso que já é seu (9856)", () => {
+      const [tarefa, compromisso] = ["00000000-0000-4000-8000-0000000985a1", "00000000-0000-4000-8000-0000000985a2"];
+      sql(`insert into public.crm_tasks (id, organization_id, title, assigned_to) values ('${tarefa}', '${GOV_ORG}', 'minha', '${GOV_AGENT_A}');
+        insert into public.calendar_appointments (id, organization_id, owner_user_id, title, starts_at, ends_at)
+          values ('${compromisso}', '${GOV_ORG}', '${GOV_AGENT_A}', 'meu', now() + interval '30 day', now() + interval '721 hours');`);
+      const muda = (tabela: string, id: string, o_que: string) => `update public.${tabela} set ${o_que} where id = '${id}'`;
+      for (const [tabela, id, o_que] of [
+        ["crm_tasks", tarefa, `contact_id = '${CONTATO}'`],
+        ["crm_tasks", tarefa, `lead_id = '${LEAD}'`],
+        ["calendar_appointments", compromisso, `contact_id = '${CONTATO}'`],
+        ["calendar_appointments", compromisso, `conversation_id = '${CONVERSA}'`],
+      ] as const) {
+        expect(() => writeCountAs(GOV_AGENT_A, muda(tabela, id, o_que)), o_que).toThrow(/contacto_escondido|appointment_conversation_scope/);
+      }
+      expect(writeCountAs(GOV_AGENT_A, muda("crm_tasks", tarefa, "title = 'outra'"))).toBe(1);
+      expect(writeCountAs(GOV_MANAGER, muda("crm_tasks", tarefa, `contact_id = '${CONTATO}'`))).toBe(1);
+      // The task given to them on a contact they do not see is still theirs to finish.
+      sql(`update public.crm_tasks set contact_id = '${CONTATO}' where id = '${tarefa}'`);
+      expect(writeCountAs(GOV_AGENT_A, muda("crm_tasks", tarefa, "title = 'feita'"))).toBe(1);
     });
     it("mas cria sobre um contacto que vê, e o gestor sobre qualquer um", () => {
       expect(criaNegocio(null)).toBe(1);

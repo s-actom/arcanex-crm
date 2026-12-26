@@ -248,7 +248,7 @@ describe("9801 — the rest of the contract", () => {
     `);
     expect(out).toContain("modules:true");
     expect(out).toMatch(/^unlocked:$/m);
-  });
+  }, 120_000); // installs every optional module: 11 to 27 s on a usual runner, 41 s on a busy one
 
   it("an unproven session belongs to no organization", () => {
     expect(as(PASSWORD_ONLY, "select count(*) from public.fn_user_org_ids();")).toBe("0");
@@ -292,8 +292,13 @@ describe("9801 — the rest of the contract", () => {
     expect(out).toBe("null");
   });
 
-  it("the platform question in the message list is asked once per statement", () => {
-    expect(sql(`select qual from pg_policies where policyname = 'messages_select';`)).toMatch(
+  // Since 9795 a message follows its conversation, with no platform shortcut that would open a personal one.
+  it("the platform question of the message list is the conversation's, asked once per statement", () => {
+    const mensagens = sql(`select qual from pg_policies
+      where schemaname = 'public' and tablename = 'messages' and policyname = 'messages_select' and cmd = 'SELECT';`);
+    expect(mensagens).toMatch(/FROM conversations c\s+WHERE \(c\.id = messages\.conversation_id\)/);
+    expect(mensagens).not.toMatch(/fn_is_platform_admin/);
+    expect(sql(`select qual from pg_policies where policyname = 'conversations_select';`)).toMatch(
       /SELECT fn_is_platform_admin\(\)/,
     );
   });

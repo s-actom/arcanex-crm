@@ -26,9 +26,12 @@
  *    negócio cuja última passagem aterrissa numa etapa comum está ABERTO e fica
  *    de fora — inclusive o que foi ganho e reabriu. É a leitura de «os abertos
  *    ficam de fora» sem depender de nenhuma coluna nova: tudo sai de
- *    `crm_lead_activities.type = 'stage_changed'`, que todos os caminhos de
- *    movimento já emitem (arrasto, lote, handler, IA, handoff, agendamento,
- *    arquivamento de etapa).
+ *    `crm_lead_activities`, dos tipos de `TIPOS_DE_PASSAGEM`: `stage_changed`
+ *    (arrasto, lote, handler, IA, handoff, agendamento, arquivamento de etapa),
+ *    `demand_closed` (botões Ganhar e Perder, agente de IA, pagamento),
+ *    e `lead_reopened` (o perdido que voltou pela mensagem do contato). O
+ *    negócio levado para outro funil não encerrou aqui: segue de fora, como os
+ *    abertos.
  *
  * ─── Duas grafias de payload, e por que as duas entram ──────────────────────
  *
@@ -49,6 +52,7 @@
  * Declarado no PR, em «O que NÃO medi», em vez de escondido num número.
  */
 import type { Json } from "@/lib/database.types";
+import { ehIdaParaOutroFunil } from "@/lib/metrics/passagem-de-etapa";
 
 /**
  * Abaixo disso não há sugestão, só a contagem. Issue #1753: «sem sugestão
@@ -56,7 +60,7 @@ import type { Json } from "@/lib/database.types";
  */
 export const MINIMO_DE_CASOS = 10;
 
-/** Uma linha de `crm_lead_activities` com `type = 'stage_changed'`. */
+/** Uma linha de `crm_lead_activities` de um dos `TIPOS_DE_PASSAGEM`. */
 export interface AtividadeDaEtapa {
   lead_id: string;
   performed_at: string;
@@ -139,11 +143,12 @@ export function calcularTaxas(
   for (const atividade of atividades) {
     const quando = Date.parse(atividade.performed_at);
     if (!Number.isFinite(quando) || quando < inicio || quando > fim) continue;
+    if (ehIdaParaOutroFunil(atividade.payload)) continue;
     const mudancas = porNegocio.get(atividade.lead_id) ?? [];
     mudancas.push({
       quando,
       de: idDaEtapa(atividade.payload, "from_stage_id", "de"),
-      para: idDaEtapa(atividade.payload, "to_stage_id", "para"),
+      para: idDaEtapa(atividade.payload, "to_stage_id", "para", "etapa_de_volta"),
     });
     porNegocio.set(atividade.lead_id, mudancas);
   }
@@ -157,19 +162,25 @@ export function calcularTaxas(
     // janela. Sem destino legível não há como dizer se ele encerrou — fica de
     // fora em vez de virar um 0% fabricado.
     let destino: string | null = null;
+    // The outcome after each column, as `fn_crm_lead_close_on_stage` sets it:
+    // a post-sale column keeps a win only when the deal arrives already won.
+    let ganhou: boolean | undefined;
+    const passar = (etapaId: string) => {
+      ganhou = desfechos.get(etapaId) ?? (ganhou === true && mantemGanho.has(etapaId) ? true : undefined);
+    };
     const passou: string[] = [];
     for (const mudanca of mudancas) {
-      if (mudanca.de) passou.push(mudanca.de);
+      if (mudanca.de) {
+        passou.push(mudanca.de);
+        passar(mudanca.de);
+      }
       if (mudanca.para) {
         passou.push(mudanca.para);
+        passar(mudanca.para);
         destino = mudanca.para;
       }
     }
     if (destino === null) continue;
-    // A post-sale column holding a deal that passed through the won stage is still a sale.
-    const ganhou =
-      desfechos.get(destino) ??
-      (mantemGanho.has(destino) && passou.some((id) => desfechos.get(id) === true) ? true : undefined);
     if (ganhou === undefined) continue; // aberto — os abertos ficam de fora.
 
     for (const etapaId of new Set(passou)) {

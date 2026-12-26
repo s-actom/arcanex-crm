@@ -27,6 +27,7 @@ import {
   MENSAGEM_CAMPO_DE_DATA_DO_CONTATO,
   campoDoGatilhoDeDataEhDoContato,
 } from "@/lib/automation/campo-do-gatilho-de-data";
+import { semExecucoesDePessoal } from "@/lib/automation/execucoes-sem-pessoal";
 import { autoriaDaMudanca } from "@/lib/operacao/autoria";
 import type { DepsDaOperacao } from "@/lib/operacao/entradas-automaticas";
 
@@ -199,7 +200,7 @@ export async function execucoesDasRegras(
 
   let q = deps.supabase
     .from("automation_rule_runs")
-    .select("id, status, created_at, actions_result, error, rule_id, automation_rules(name)")
+    .select("id, status, created_at, actions_result, error, rule_id, automation_rules(name), contact_id, event_id")
     .eq("organization_id", deps.organizationId)
     .order("created_at", { ascending: false })
     .limit(input.limite);
@@ -209,7 +210,8 @@ export async function execucoesDasRegras(
   const { data, error } = await q;
   if (error) throw new ApiError(500, "internal_error", undefined, deps.requestId, error.message);
 
-  return ((data ?? []) as unknown as Array<Record<string, unknown>>).map((r) => {
+  const execucoes = await semExecucoesDePessoal(deps.organizationId, (data ?? []) as unknown as Array<Record<string, unknown>>);
+  return execucoes.map((r) => {
     const resultados = Array.isArray(r.actions_result)
       ? (r.actions_result as Array<{ type?: unknown; status?: unknown; error?: unknown }>)
       : [];

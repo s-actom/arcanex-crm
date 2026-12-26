@@ -236,6 +236,14 @@ describe("public store receivers", () => {
     expect([unknown, noSecret, moduleOff]).toEqual([wrongSecret, wrongSecret, wrongSecret]);
   });
 
+  it.each([null, "\\x"])("refuse a Yampi delivery with 401 when no secret is configured (%j)", async (stored) => {
+    h.integration = { id: "i", organization_id: "org-nosecret", webhook_secret_encrypted: stored };
+    h.decrypts = false;
+    expect((await ya("f".repeat(48))).status).toBe(401);
+    expect(h.inserts).toHaveLength(0);
+    expect(h.audits).toBe(1);
+  });
+
   it("stop auditing refusals after a bounded number", async () => {
     h.integration = { id: "i", organization_id: "org-audit", webhook_secret_encrypted: "enc" };
     for (let i = 0; i < 30; i++) await li();

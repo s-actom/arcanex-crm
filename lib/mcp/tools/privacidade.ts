@@ -37,8 +37,10 @@ export const crmListPrivacyRequests: McpToolDefinition<typeof inputShape> = {
     " Em conversa de atendimento, devolve apenas os pedidos do contato desta conversa.",
   inputSchema: inputShape,
   category: "read",
+  alcancaPessoal: true,
   requiresRole: "agent",
   requiresScope: "mcp:read",
+  camposDeFiltro: ["contact_id"],
   // LGPD nunca é bloqueada: o prazo do titular corre com a empresa suspensa.
   permiteOrgSuspensa: true,
   handler: async (input, ctx) => {

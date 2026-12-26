@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   failRead: null as string | null,
   failEmit: false,
   secret: "store-secret-0001",
+  signWith: "store-secret-0001",
 }));
 
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
@@ -95,6 +96,7 @@ function fakeAdmin() {
   };
 }
 
+import { audit } from "@/lib/audit";
 import { POST as dataRequest } from "@/app/api/v1/webhooks/nuvemshop/customer-data-request/route";
 import { POST as customerRedact } from "@/app/api/v1/webhooks/nuvemshop/customer-redact/route";
 import { POST as storeRedact } from "@/app/api/v1/webhooks/nuvemshop/store-redact/route";
@@ -105,7 +107,7 @@ const send = (route: (req: NextRequest) => Promise<Response>) => () => {
     new NextRequest("https://crm.example.com/api/v1/webhooks/nuvemshop/lgpd", {
       method: "POST",
       headers: {
-        "x-linkedstore-hmac-sha256": createHmac("sha256", h.secret).update(body).digest("hex"),
+        "x-linkedstore-hmac-sha256": createHmac("sha256", h.signWith).update(body).digest("hex"),
       },
       body,
     }),
@@ -119,7 +121,7 @@ beforeEach(() => {
     tenant_integrations: [
       {
         id: "int-n",
-        organization_id: "org-1",
+        organization_id: crypto.randomUUID(),
         provider: "nuvemshop",
         store_metadata: { store_id: "77" },
         webhook_secret_encrypted: "enc",
@@ -140,6 +142,33 @@ describe.each([
   it("answers 500", async () => {
     h.failRead = "tenant_integrations";
     expect((await post()).status).toBe(500);
+  });
+});
+
+describe.each([
+  ["customer/data_request", send(dataRequest)],
+  ["customer/redact", send(customerRedact)],
+  ["store/redact", send(storeRedact)],
+])("%s that cannot be verified", (_name, post) => {
+  it.each([null, "\\x"])("without a secret (%s) is refused, not a server fault, and audited up to a limit", async (secret) => {
+    h.db.tenant_integrations![0]!.webhook_secret_encrypted = secret;
+    vi.mocked(audit).mockClear();
+    for (let i = 0; i < 15; i++) expect((await post()).status).toBe(401);
+    expect(vi.mocked(audit).mock.calls.length).toBeGreaterThan(0);
+    expect(vi.mocked(audit).mock.calls.length).toBeLessThan(15);
+    expect(h.db.lgpd_requests).toHaveLength(0);
+  });
+
+  it("with a wrong signature is audited up to a limit", async () => {
+    const right = h.secret;
+    vi.mocked(audit).mockClear();
+    for (let i = 0; i < 15; i++) {
+      h.signWith = "another";
+      expect((await post()).status).toBe(401);
+    }
+    h.signWith = right;
+    expect(vi.mocked(audit).mock.calls.length).toBeGreaterThan(0);
+    expect(vi.mocked(audit).mock.calls.length).toBeLessThan(15);
   });
 });
 

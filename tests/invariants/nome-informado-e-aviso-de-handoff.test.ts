@@ -141,6 +141,20 @@ describe("aviso de handoff contra Postgres", () => {
     expect(await centrais(V_H2)).toBe(1);
     expect(await eventos(V_H2)).toHaveLength(0);
   });
+  // The answer to the first write may be lost: the retry must not write the same text again.
+  it("a repetição com o mesmo texto não o duplica; um texto novo entra", async () => {
+    const corpo = async () => (await pool.query<{ body: string }>(`select body from agent_inbox_items where kind='handoff' and ref_id=$1`, [V_H2])).rows[0]!.body;
+    const passaPor = (reason: "requested_human" | "low_sentiment") => performHumanHandoff(pool,
+      { tenantId: GOV_ORG, leadId: C_H2, conversationId: V_H2 },
+      { reason, conversationSummary: "resumo", log: logMudo });
+    await passaPor("requested_human");
+    const primeiro = await corpo();
+    await passaPor("requested_human");
+    expect(await corpo()).toBe(primeiro);
+    await passaPor("low_sentiment");
+    expect((await corpo()).startsWith(primeiro)).toBe(true);
+    expect((await corpo()).length).toBeGreaterThan(primeiro.length);
+  });
   it("com aviso ligado: 1 evento por episódio, mesmo com 2 handoffs; novo episódio após retomar", async () => {
     flag(true, "avisar_transferencia_no_whatsapp");
     sql(AVISO_LIGADO);

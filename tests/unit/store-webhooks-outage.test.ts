@@ -73,9 +73,9 @@ function fakeAdmin() {
         order: () => q,
         not: () => q,
         insert: (row: Row) => {
+          // One partial unique index per platform, on the notice's external id.
           const dup =
             table === "webhook_events_log" &&
-            row.provider !== "loja_integrada" &&
             rows.some(
               (r) =>
                 r.provider === row.provider &&
@@ -108,6 +108,16 @@ const TOKEN = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4";
 
 const sign = (body: string, encoding: "base64" | "hex") =>
   createHmac("sha256", h.secret).update(body, "utf8").digest(encoding);
+
+const lojaPost = (body: string) =>
+  lojaIntegrada(
+    new NextRequest("https://crm.example.com/api/v1/webhooks/loja-integrada/pedido-atualizado", {
+      method: "POST",
+      headers: { "x-loja-integrada-loja": "12345", "x-loja-integrada-token": h.secret },
+      body,
+    }),
+    { params: Promise.resolve({ event: "pedido-atualizado" }) },
+  );
 
 const stores = [
   {
@@ -143,6 +153,12 @@ const stores = [
       );
     },
   },
+  {
+    name: "loja integrada",
+    onFailure: 200,
+    together: [200, 200],
+    post: () => lojaPost('{"id":9001,"situacao":{"codigo":"aguardando_pagamento"}}'),
+  },
 ];
 
 beforeEach(() => {
@@ -163,6 +179,13 @@ beforeEach(() => {
         organization_id: "org-1",
         provider: "nuvemshop",
         store_metadata: { store_id: "77" },
+        webhook_secret_encrypted: "enc",
+      },
+      {
+        id: "int-l",
+        organization_id: "org-1",
+        provider: "loja_integrada",
+        store_metadata: { store_id: "12345" },
         webhook_secret_encrypted: "enc",
       },
     ],
@@ -264,6 +287,12 @@ describe.each(stores)("$name receiver under a database outage", ({ post, onFailu
   });
 });
 
+it.each([null, "\\x"])("nuvemshop: a store without a secret (%s) is refused, not a server fault", async (secret) => {
+  Object.assign(h.db.tenant_integrations!.find((i) => i.provider === "nuvemshop")!, { webhook_secret_encrypted: secret });
+  expect((await stores[1]!.post()).status).toBe(401);
+  expect(h.db.webhook_events_log).toHaveLength(0);
+});
+
 describe("nuvemshop: a repeated notice may be a new change", () => {
   const post = () => stores[1]!.post();
 
@@ -299,14 +328,19 @@ describe("nuvemshop: a repeated notice may be a new change", () => {
   });
 });
 
+it("loja integrada: a changed order is a new notice, and the replay keeps the order id clean", async () => {
+  await lojaPost('{"id":9001,"situacao":{"codigo":"aguardando_pagamento"}}');
+  h.failEmit = true;
+  await lojaPost('{"id":9001,"situacao":{"codigo":"pedido_pago"}}');
+  h.failEmit = false;
+  Object.assign(h.db.webhook_events_log![1]!, { error_message: undefined, valid_signature: true });
+  await replayStoreNotices(fakeAdmin() as never, new Date());
+
+  expect(h.db.webhook_events_log).toHaveLength(2);
+  expect(h.db.event_log!.map((e) => (e.payload as Row).pedido_id)).toEqual(["9001", "9001"]);
+});
+
 it("loja integrada answers 500 on either outage and emits on the resend", async () => {
-  h.db.tenant_integrations!.push({
-    id: "int-l",
-    organization_id: "org-1",
-    provider: "loja_integrada",
-    store_metadata: { store_id: "12345" },
-    webhook_secret_encrypted: "enc",
-  });
   const post = () =>
     lojaIntegrada(
       new NextRequest("https://crm.example.com/api/v1/webhooks/loja-integrada/pedido-criado", {

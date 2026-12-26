@@ -80,6 +80,10 @@
     {
       "find": "desk[c]omm",
       "put": "arcanex"
+    },
+    {
+      "find": "(?<=^supabase/migrations/20261223)(\\d\\d)0000(?=_(?:9792|9795|9796|9798)_)",
+      "put": "\\g<1>0001"
     }
   ],
   "verbatim": [
@@ -589,6 +593,12 @@
       "find": "(CHAVES_EMBUTIDAS: readonly ChaveDeRecados\\[\\] = )\\[[\\s\\S]*?\\];",
       "put": "\\1[];",
       "only": "^lib/recados/chaves\\.ts$"
+    },
+    {
+      "id": "migration-stamps",
+      "needs": ["20261223"],
+      "find": "(?<=20261223)(\\d\\d)0000(?=_(?:9792|9795|9796|9798)_)",
+      "put": "\\g<1>0001"
     },
     {
       "id": "product-shell-tests",

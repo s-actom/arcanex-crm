@@ -51,6 +51,8 @@ describe("parseImportFile — XLSX", () => {
           ["Só a empresa", "", "", ""],
         ],
         rowNumbers: [2, 4],
+        // B2 is a number in the file: whoever reads an amount must not take its dot for a thousands separator.
+        numericCells: [new Set([1]), new Set()],
       },
     });
   });

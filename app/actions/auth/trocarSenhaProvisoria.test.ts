@@ -28,6 +28,7 @@ const h = vi.hoisted(() => ({
   limpaErro: null as null | { message: string; code?: string },
   redirect: vi.fn(),
   log: vi.fn(),
+  zerar: vi.fn(async () => undefined),
 }));
 
 vi.mock("next/headers", () => ({
@@ -39,7 +40,10 @@ vi.mock("@/lib/auth/server", () => ({ loadAuthUser: h.loadAuthUser }));
 vi.mock("@/lib/auth/cache-curto", () => ({ invalidarUsuario: h.invalidar }));
 const forget = vi.hoisted(() => vi.fn(async (_id: string) => undefined));
 vi.mock("@/lib/auth/dispositivo-confiavel", () => ({ esquecerDispositivosConfiaveis: forget }));
+vi.mock("@/lib/auth/tentativas-no-servico", () => ({ zerarTentativasNoServico: h.zerar }));
 vi.mock("@/lib/audit", () => ({ audit: h.audit }));
+const remember = vi.hoisted(() => vi.fn(async (_id: string, _email: string, _ip: string | null) => undefined));
+vi.mock("@/lib/auth/known-network", () => ({ rememberNetwork: remember }));
 const endAccess = vi.hoisted(() => vi.fn(async (_userId: string, _keep?: string) => undefined));
 vi.mock("@/lib/auth/end-issued-access", () => ({ endIssuedAccess: endAccess }));
 vi.mock("@/lib/logger", () => ({ logger: { error: h.log, warn: vi.fn(), info: vi.fn() } }));
@@ -104,6 +108,15 @@ beforeEach(() => {
 });
 
 describe("trocarSenhaProvisoria — o gate do primeiro acesso", () => {
+  it("the network the password was changed from is known again; a refused change remembers nothing", async () => {
+    await trocarSenhaProvisoria(entrada);
+    expect(remember).toHaveBeenCalledWith(USER_ID, "pessoa@empresa.test", null);
+    remember.mockClear();
+    h.updateUser.mockResolvedValue({ data: { user: null }, error: { code: "x", message: "x" } });
+    await trocarSenhaProvisoria(entrada);
+    expect(remember).not.toHaveBeenCalled();
+  });
+
   it("troca a senha, apaga a marca, derruba o snapshot e leva para /app", async () => {
     const res = await trocarSenhaProvisoria(entrada);
 
@@ -120,6 +133,16 @@ describe("trocarSenhaProvisoria — o gate do primeiro acesso", () => {
     // NUNCA a senha na trilha.
     expect(JSON.stringify(evento.metadata)).not.toContain(SENHA_NOVA);
     expect(JSON.stringify(h.log.mock.calls)).not.toContain(SENHA_NOVA);
+  });
+
+  it("senha trocada zera as falhas de senha do serviço de login; troca recusada, não", async () => {
+    await trocarSenhaProvisoria(entrada);
+    expect(h.zerar).toHaveBeenCalledExactlyOnceWith(USER_ID, "senha");
+
+    h.zerar.mockClear();
+    h.updateUser.mockResolvedValue({ data: { user: null }, error: { message: "recusada" } });
+    await trocarSenhaProvisoria(entrada);
+    expect(h.zerar).not.toHaveBeenCalled();
   });
 
   it("convidado (sem a marca) não é afetado: nem troca, nem audita", async () => {

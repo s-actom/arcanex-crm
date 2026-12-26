@@ -279,6 +279,19 @@ describe("painel do inbox — valor do negócio editável", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(patch).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["", "Informe o valor."],
+    ["abc", "Valor inválido"],
+  ])("announces the refusal of %j", async (text, message) => {
+    renderPainel();
+    const user = userEvent.setup();
+    const field = await screen.findByTestId("inbox-valor-input");
+    await user.clear(field);
+    if (text) await user.type(field, text);
+    await user.click(screen.getByTestId("inbox-valor-salvar"));
+    expect(screen.getAllByRole("alert").map((node) => node.textContent)).toContain(message);
+  });
 });
 
 describe("painel do inbox — Valor previsto só enquanto não há venda (#5124, doc 413 B)", () => {
