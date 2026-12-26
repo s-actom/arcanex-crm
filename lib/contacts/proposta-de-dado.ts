@@ -352,6 +352,7 @@ async function gravarTelefoneDeFichaVazia(
     .eq("id", p.contactId)
     .is("phone_number", null)
     .eq("is_personal", false)
+    .eq("is_anonymized", false)
     .select("id");
 
   if (error) return false;

@@ -1704,6 +1704,8 @@ export async function sendMessageHandler(
     );
   }
   let message = created as unknown as Message;
+  /** Did not reach the customer, even when writing `failed` on the message fails too. */
+  let recusada = false;
 
   // O áudio que a equipe gravou vira texto como o do lead (ver
   // `pedeTranscricaoDoAudioEnviado`). Pedido ANTES do envio ao canal, porque a
@@ -2408,6 +2410,7 @@ export async function sendMessageHandler(
         return message;
       }
 
+      recusada = true;
       // A NATUREZA da recusa vai junto (`lib/channels/falha-de-envio.ts`): o
       // motor do agente lê daqui se re-tentar o turno repetiria a mesma recusa
       // (4xx do provedor) ou se a próxima tentativa pode sair (5xx, rede).
@@ -2536,7 +2539,7 @@ export async function sendMessageHandler(
   const gravarNaConversa = () =>
     registo.from("conversations").update(conversationUpdate, { count: "exact" }).eq("id", c.id).eq("organization_id", c.organization_id);
   let gravada = await gravarNaConversa();
-  if (ctx.actor.type === "user" && message.status !== "failed" && !gravada.error && gravada.count === 0) {
+  if (ctx.actor.type === "user" && !recusada && message.status !== "failed" && !gravada.error && gravada.count === 0) {
     registo = createAdminClient();
     gravada = await gravarNaConversa();
   }

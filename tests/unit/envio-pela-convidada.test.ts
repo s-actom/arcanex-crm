@@ -71,6 +71,7 @@ async function enviar(
   actor: Parameters<typeof sendMessageHandler>[1]["actor"] = { type: "user", id: "55555555-5555-4555-8555-555555555555" },
   linhas = 0,
   recusado = false,
+  semRegisto = false,
 ) {
   const fetcher = vi.fn(async (url: string | URL | Request, _init?: RequestInit) =>
     String(url).includes("check-exists")
@@ -94,8 +95,13 @@ async function enviar(
   const from = supabase.from.bind(supabase);
   supabase.from = ((tabela: string) => {
     const q = from(tabela as never) as unknown as { update: (dados: never) => PromiseLike<unknown> };
-    if (tabela !== "conversations") return q;
     const update = q.update;
+    if (tabela === "messages" && semRegisto) {
+      const falha: Record<string, unknown> = { maybeSingle: async () => ({ data: null, error: { message: "timeout" } }) };
+      falha.eq = falha.select = () => falha;
+      q.update = (dados) => ((dados as { status?: string }).status === "failed" ? falha : update.call(q, dados)) as never;
+    }
+    if (tabela !== "conversations") return q;
     q.update = (dados) => {
       const cadeia = update(dados);
       const then = cadeia.then.bind(cadeia);
@@ -163,6 +169,12 @@ it("an answer the channel refused did not reach the customer: the conversation s
 
   expect(saiu).toBeDefined();
   expect(resultado.status).toBe("failed");
+  expect(servidor.escritas.filter(([tabela]) => tabela === "conversations")).toEqual([]);
+});
+
+it("the refusal could not be recorded either: the answer still did not reach the customer", async () => {
+  await enviar(undefined, 0, true, true);
+
   expect(servidor.escritas.filter(([tabela]) => tabela === "conversations")).toEqual([]);
 });
 
