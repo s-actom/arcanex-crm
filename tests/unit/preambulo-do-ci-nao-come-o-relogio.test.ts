@@ -81,7 +81,9 @@ const TETOS: Record<string, { minutos: number; razao: string }> = {
       "45 com ok do dono (doc de decisão 302). Em 26/11/2026 voltou a cortar: de 25/11 em diante, 60 " +
       "rodadas, verde de 28 a 44 min e 10 cortes aos 45 (8 no runner da GitHub, 2 na VPS). 60 com ok " +
       "do dono (doc 421, issue #1149). Se o 60 também apertar, a saída é dividir a perna " +
-      "(`test:db` e `test:db:update` em jobs separados), não subir de novo",
+      "(`test:db` e `test:db:update` em jobs separados), não subir de novo. Em 26/12/2026 apertou (pg17 " +
+      "cortado aos 60 num runner lento): `test:db:update` leva 40 s, por isso o que se dividiu foi o " +
+      "`test:db`, em duas metades por major (`--shard`), e o teto ficou onde estava",
   },
 };
 
