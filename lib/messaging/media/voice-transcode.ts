@@ -309,26 +309,26 @@ export async function duracaoDoAudioEmSegundos(buffer: Buffer): Promise<number |
     dir = await mkdtemp(join(tmpdir(), "duracao-"));
     const entrada = join(dir, "in.audio");
     await writeFile(entrada, buffer);
-    const saida = await new Promise<string>((resolve, reject) => {
+    // Counts the decoded samples: the clock ffmpeg reports (`out_time`) leaves out the last block on 6.1.
+    const bytes = await new Promise<number>((resolve, reject) => {
       const proc = spawn(
         "ffmpeg",
-        ["-nostdin", "-v", "error", "-progress", "pipe:1", ...ENTRADA_ACEITA, "-i", entrada, "-vn", "-f", "null", "-"],
+        ["-nostdin", "-v", "error", ...ENTRADA_ACEITA, "-i", entrada, "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "pipe:1"],
         { stdio: ["ignore", "pipe", "ignore"] },
       );
       const prazo = setTimeout(() => proc.kill("SIGKILL"), PRAZO_FFMPEG_MS);
-      let texto = "";
+      let recebidos = 0;
       proc.stdout?.on("data", (d: Buffer) => {
-        texto = (texto + d.toString()).slice(-500);
+        recebidos += d.length;
       });
       proc.on("error", reject);
       proc.on("close", (code) => {
         clearTimeout(prazo);
-        if (code === 0) resolve(texto);
+        if (code === 0) resolve(recebidos);
         else reject(new Error(`ffmpeg_exit_${code}`));
       });
     });
-    const microssegundos = Number(saida.match(/out_time_us=(\d+)/g)?.at(-1)?.split("=")[1]);
-    return microssegundos > 0 ? microssegundos / 1_000_000 : null;
+    return bytes > 0 ? bytes / 16_000 : null; // 8000 samples a second, 2 bytes each
   } catch {
     return null;
   } finally {
