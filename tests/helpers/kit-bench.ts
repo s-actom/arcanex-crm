@@ -280,8 +280,10 @@ export class Installation {
     };
     this.git("checkout", "--quiet", "--detach", OLD);
     if (process.env.KIT_PUBLISHED === undefined) {
-      // Test-only delta from v1.3.3 to the pre-rollback kit and schema (07209adc89).
-      // The six paths keep the current repository and GHCR names. Inspect with gzip -dc.
+      // Test-only delta from v1.3.3 to 07209adc89, the version before the rollback: the whole
+      // selfhost-kit, its production Compose files, Caddyfile and .gitignore, and the schema. Whole,
+      // because a file left at v1.3.3 is one that going back does not change. Only the repository and
+      // image names are the current ones. Inspect with gzip -dc.
       execFileSync("git", ["apply", "--index", "-"], {
         cwd: this.repo,
         input: gunzipSync(readFileSync(join(this.source, "tests/fixtures/kit-legacy.patch.gz"))),
