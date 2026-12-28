@@ -34,6 +34,7 @@ _I18N_TABELA=0
 if [ $((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1])) -ge "${I18N_BASH_MINIMO:-404}" ]; then
 _I18N_TABELA=1
 declare -A _ES=(
+  ["Baixando as imagens da versão nova (o CRM segue no ar)"]="Descargando las imágenes de la nueva versión. El CRM sigue en línea."
   ["Procurando atualizações"]="Buscando actualizaciones"
   ["Conferindo o espaço em disco"]="Comprobando el espacio en disco"
   ["Conferindo se dá para atualizar (preflight)"]="Comprobando los requisitos de actualización"
@@ -831,6 +832,7 @@ Configúralo en /admin/email y ejecuta bash selfhost-kit/update.sh (se ejecuta a
 # Inglês claro, sem travessões; comandos, variáveis, placeholders {N} e quebras de linha
 # idênticos à chave. "voltar" fica em português porque é a palavra que o código lê.
 declare -A _EN=(
+  ["Baixando as imagens da versão nova (o CRM segue no ar)"]="Downloading the new images. The CRM stays online."
   ["Procurando atualizações"]="Checking for updates"
   ["Conferindo o espaço em disco"]="Checking disk space"
   ["Conferindo se dá para atualizar (preflight)"]="Checking update requirements"
@@ -1579,6 +1581,7 @@ Set it up in /admin/email and run bash selfhost-kit/update.sh (it runs even with
   ["  Para desligar, ponha SENTRY_DSN='off' no .env e rode: {1}"]="  To turn it off, put SENTRY_DSN='off' in the .env and run: {1}"
 )
 declare -A _NL=(
+  ["Baixando as imagens da versão nova (o CRM segue no ar)"]="Nieuwe images downloaden. Het CRM blijft online."
   ["Procurando atualizações"]="Controleren op updates"
   ["Conferindo o espaço em disco"]="Schijfruimte controleren"
   ["Conferindo se dá para atualizar (preflight)"]="Vereisten voor de update controleren"

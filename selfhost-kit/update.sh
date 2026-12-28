@@ -37,8 +37,9 @@ source "$KIT_DIR/_common.sh"
 source "$KIT_DIR/manutencao.sh"
 # shellcheck source=_proxies-confiaveis.sh
 source "$KIT_DIR/_proxies-confiaveis.sh"
-NONINTERACTIVE=1 perguntar_idioma_cli
+cli_override="${ARCANEX_IDIOMA_CLI:-}"
 enter_project
+ARCANEX_IDIOMA_CLI="${cli_override:-${ARCANEX_IDIOMA_CLI:-}}" NONINTERACTIVE=1 perguntar_idioma_cli
 
 # ── Cadeado: uma atualização por vez, inclusive contra o painel (#5052) ─────
 # O `.update.lock` existia, mas só o `agent.sh` (o botão "Atualizar agora") o
@@ -765,7 +766,7 @@ fi
 # A DECISÃO de quando a imagem do app não vem também mora aqui, antes de parar
 # qualquer coisa: com o registro respondendo, segue (o `up -d` falha e o portão
 # constrói aqui, como sempre); sem resposta, recusa com o CRM no ar.
-if [ -n "$PAROU" ]; then step "$(t "Baixando as imagens da {1}" "$TARGET_TAG")"; else step "Baixando as imagens da versão nova (o CRM segue no ar)"; fi
+if [ -n "$PAROU" ]; then step "$(t "Baixando as imagens da {1}" "$TARGET_TAG")"; else step "$(t "Baixando as imagens da versão nova (o CRM segue no ar)")"; fi
 VERSAO_ALVO="${TARGET_TAG#v}"
 DOWNLOAD_ANTECIPADO=0
 baixar_imagens_da_versao .env "$VERSAO_ALVO" || DOWNLOAD_ANTECIPADO=$?
