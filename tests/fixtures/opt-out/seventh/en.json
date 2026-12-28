@@ -1,0 +1,62 @@
+{
+  "clear": [
+    "I no longer wish to receive your ads",
+    "Could you please remove my number?",
+    "Stop this, I don't want any more messages",
+    "Take me off this marketing list now",
+    "I didn't sign up for this, remove my number",
+    "Hi! I don't want notifications here anymore",
+    "Do not send me any more messages please, I already asked",
+    "I want to stop receiving these offers",
+    "Cancel my subscription to your messages",
+    "Don't write to this number again",
+    "im fed up with these texts stop",
+    "I never want to hear from you again",
+    "Delete me from your list",
+    "Good evening, please don't send me any more messages",
+    "Dont send me anything",
+    "Enough of these messages",
+    "Do me a favor and stop",
+    "You need to stop messaging me",
+    "Take my number out of there",
+    "I don't want to be contacted anymore",
+    "These messages are bothering me, stop",
+    "I have zero interest in your messages",
+    "Suspend messages to my number",
+    "I don't want these notifications on my phone anymore"
+  ],
+  "limits": [
+    "Just don't message me on Sundays",
+    "My daughter doesn't want your messages anymore",
+    "What do I do to stop getting these?",
+    "This is his wife, he asked you to stop messaging",
+    "If I reply STOP will they stop coming?",
+    "Delivery notices are fine, ads I don't want",
+    "My coworker left the company, don't send him anything else"
+  ],
+  "ordinary": [
+    "Good morning, any slots left today?",
+    "How much is the monthly plan?",
+    "Send a picture of the product",
+    "Deal, go ahead and book it",
+    "What's the warranty?",
+    "Do you take insurance?",
+    "I'll be there in ten minutes"
+  ],
+  "near": [
+    "I don't want that model, I want the other one",
+    "You can cancel the second item",
+    "No ice in the drink please",
+    "No message has arrived here",
+    "That works for me",
+    "I won't need delivery, I'll pick it up",
+    "Just got out of the shower, replying soon",
+    "Nobody told me the time changed",
+    "Delete the last order, I made a mistake",
+    "I want to stop smoking, do you have a program?",
+    "The list you sent won't open",
+    "I don't want to bother you, but is there an answer yet?",
+    "My contact at the hospital is Ana",
+    "Remove the instalments, I'll pay it all"
+  ]
+}

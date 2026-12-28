@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-labelledby="title description">
+<title id="title">ARCANEX CRM</title><desc id="description">Open-source sales CRM with a shared WhatsApp inbox, AI agents and sales pipelines</desc>
+<defs><linearGradient id="background" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#151116"/><stop offset="1" stop-color="#261820"/></linearGradient>
+<pattern id="grid" width="34" height="34" patternUnits="userSpaceOnUse"><path d="M34 0H0V34" fill="none" stroke="#49333d" stroke-opacity=".35"/></pattern></defs>
+<rect width="1280" height="640" fill="url(#background)"/>
+<rect x="707" width="573" height="640" fill="url(#grid)"/>
+<path d="M710 0V640" stroke="#49333d" stroke-dasharray="2 7"/>
+<path d="M735 175h469M735 215h469M735 470h469" fill="none" stroke="#49333d" stroke-opacity=".9"/>
+<g>
+<rect x="747" y="145" width="140" height="350" rx="18" fill="#21141b" fill-opacity=".55" stroke="#49333d"/>
+<rect x="927" y="145" width="140" height="350" rx="18" fill="#21141b" fill-opacity=".55" stroke="#49333d"/>
+<rect x="1107" y="145" width="140" height="350" rx="18" fill="#21141b" fill-opacity=".55" stroke="#49333d"/>
+</g>
+<g fill="#d9c4c0" font-family="DejaVu Sans Mono, monospace" font-size="14" text-anchor="middle">
+<text x="817" y="195">INBOX</text><text x="997" y="195">AGENT</text><text x="1177" y="195">PIPELINE</text>
+</g>
+<g>
+<rect x="761" y="228" width="112" height="60" rx="10" fill="#2f1c25" stroke="#5a3a48"/><circle cx="777" cy="246" r="5" fill="#91394f" opacity=".9"/><rect x="789" y="243" width="60" height="5" rx="2.5" fill="#5a3a48"/><rect x="777" y="262" width="80" height="4" rx="2" fill="#4a2e39"/><rect x="777" y="272" width="58" height="4" rx="2" fill="#4a2e39"/>
+<rect x="941" y="228" width="112" height="60" rx="10" fill="#2f1c25" stroke="#5a3a48"/><circle cx="957" cy="246" r="5" fill="#ddb779" opacity=".9"/><rect x="969" y="243" width="60" height="5" rx="2.5" fill="#5a3a48"/><rect x="957" y="262" width="80" height="4" rx="2" fill="#4a2e39"/><rect x="957" y="272" width="58" height="4" rx="2" fill="#4a2e39"/>
+<rect x="1121" y="228" width="112" height="60" rx="10" fill="#2f1c25" stroke="#5a3a48"/><circle cx="1137" cy="246" r="5" fill="#91394f" opacity=".9"/><rect x="1149" y="243" width="60" height="5" rx="2.5" fill="#5a3a48"/><rect x="1137" y="262" width="80" height="4" rx="2" fill="#4a2e39"/><rect x="1137" y="272" width="58" height="4" rx="2" fill="#4a2e39"/>
+<rect x="761" y="328" width="112" height="60" rx="10" fill="#2f1c25" stroke="#5a3a48"/><circle cx="777" cy="346" r="5" fill="#ddb779" opacity=".9"/><rect x="789" y="343" width="60" height="5" rx="2.5" fill="#5a3a48"/><rect x="777" y="362" width="80" height="4" rx="2" fill="#4a2e39"/><rect x="777" y="372" width="58" height="4" rx="2" fill="#4a2e39"/>
+<rect x="941" y="328" width="112" height="60" rx="10" fill="#2f1c25" stroke="#5a3a48"/><circle cx="957" cy="346" r="5" fill="#91394f" opacity=".9"/><rect x="969" y="343" width="60" height="5" rx="2.5" fill="#5a3a48"/><rect x="957" y="362" width="80" height="4" rx="2" fill="#4a2e39"/><rect x="957" y="372" width="58" height="4" rx="2" fill="#4a2e39"/>
+<rect x="1121" y="328" width="112" height="60" rx="10" fill="#2f1c25" stroke="#5a3a48"/><circle cx="1137" cy="346" r="5" fill="#ddb779" opacity=".9"/><rect x="1149" y="343" width="60" height="5" rx="2.5" fill="#5a3a48"/><rect x="1137" y="362" width="80" height="4" rx="2" fill="#4a2e39"/><rect x="1137" y="372" width="58" height="4" rx="2" fill="#4a2e39"/>
+</g>
+<g font-family="DejaVu Sans, sans-serif">
+<text x="73" y="302" font-size="79" font-weight="700" fill="#fcf4ef">ARCANEX</text>
+<text x="73" y="400" font-size="100" font-weight="700" fill="#fcf4ef">CRM</text>
+<text x="77" y="465" font-size="22" fill="#d9c4c0">Open-source sales CRM</text>
+<text x="77" y="502" font-size="22" fill="#d9c4c0">Shared inbox, AI agents and sales pipelines</text>
+</g>
+<path d="M76 551h95" stroke="#91394f" stroke-width="3"/>
+</svg>

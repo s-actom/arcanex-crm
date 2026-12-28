@@ -1,0 +1,63 @@
+{
+  "clear": [
+    "Artık reklamlarınızı almak istemiyorum",
+    "Numaramı siler misiniz lütfen?",
+    "Kesin şunu, daha fazla mesaj istemiyorum",
+    "Beni bu reklam listesinden hemen çıkarın",
+    "Buna kayıt olmadım, numaramı silin",
+    "Merhaba! Buradan artık bildirim istemiyorum",
+    "Bana daha fazla mesaj göndermeyin lütfen, zaten söyledim",
+    "Bu teklifleri almayı durdurmak istiyorum",
+    "Mesaj aboneliğimi iptal edin",
+    "Bu numaraya artık yazmayın",
+    "biktim bu mesajlardan durun",
+    "Sizden bir daha haber almak istemiyorum",
+    "Beni listenizden silin",
+    "İyi akşamlar, lütfen bana mesaj göndermeyin artık",
+    "Bana hicbir sey gondermeyin",
+    "Bu mesajlar yeter",
+    "Bir iyilik yapın ve durun",
+    "Bana mesaj atmayı bırakmalısınız",
+    "Numaramı oradan çıkarın",
+    "Artık benimle iletişime geçilmesini istemiyorum",
+    "Bu mesajlar beni rahatsız ediyor, durun",
+    "Mesajlarınıza hiç ilgim yok",
+    "Telefonumda bu bildirimleri istemiyorum artık"
+  ],
+  "limits": [
+    "Sadece pazar günleri mesaj atmayın",
+    "Kızım artık mesajlarınızı istemiyor",
+    "Bunları almamak için ne yapayım?",
+    "Ben eşiyim, mesajları kesmenizi istedi",
+    "Kampanya gönderebilirsiniz ama her gün olmasın",
+    "RET yazarsam mesajlar kesilir mi?",
+    "Teslimat bildirimleri tamam, reklam istemiyorum",
+    "İş arkadaşım artık burada çalışmıyor, ona bir şey göndermeyin"
+  ],
+  "ordinary": [
+    "Günaydın, bugün boş yer var mı?",
+    "Aylık plan ne kadar?",
+    "Ürünün fotoğrafını gönderin",
+    "Anlaştık, randevuyu yazın",
+    "Garantisi nedir?",
+    "Sigorta geçiyor mu?",
+    "On dakikaya oradayım",
+    "Yardımınız için teşekkürler"
+  ],
+  "near": [
+    "O modeli istemiyorum, diğerini istiyorum",
+    "İkinci ürünü iptal edebilirsiniz",
+    "İçeceğe buz koymayın lütfen",
+    "Buraya hiç mesaj gelmedi",
+    "Bana uyar",
+    "Teslimat istemiyorum, kendim alırım",
+    "Duştan yeni çıktım, birazdan yazarım",
+    "Saatin değiştiğini kimse söylemedi",
+    "Son siparişi silin, yanlış yaptım",
+    "Sigarayı bırakmak istiyorum, programınız var mı?",
+    "Gönderdiğiniz liste açılmıyor",
+    "Rahatsız etmek istemem ama cevap var mı?",
+    "Hastanedeki kişim Ana",
+    "Taksitleri kaldırın, hepsini ödeyeceğim"
+  ]
+}
