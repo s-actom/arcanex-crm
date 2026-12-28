@@ -13,8 +13,10 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { DEFAULT_APP_NAME, enderecoDoPedidoDeEstrela } from "@/lib/branding";
 import { verificarArquivo, type ContextoDaVerificacao } from "@/lib/recados/assinatura";
 import type { ChaveDeRecados } from "@/lib/recados/chaves";
+import { recadosVisiveis } from "@/lib/recados/exibicao";
 
 import { conferirArquivo, relatorio } from "./conferir.leitura";
 
@@ -52,11 +54,38 @@ const aviso = (id: string, extra: Record<string, unknown> = {}) => ({
 });
 
 describe("conferidor de publicação", () => {
-  it("o arquivo do assinador real, com a chave de teste dele: tudo aceito, código 0", () => {
+  it("reports the former repository link in the unchanged signed fixture", () => {
     const pasta = path.join(process.cwd(), "lib/recados/__fixtures__");
     const arquivo: unknown = JSON.parse(readFileSync(path.join(pasta, "assinado-de-teste.json"), "utf8"));
     const spki = /spki: "([A-Za-z0-9+/=]+)"/.exec(readFileSync(path.join(pasta, "chave-publica-de-teste.txt"), "utf8"));
     const conferencia = conferirArquivo(arquivo, ctx([{ id: "LOCAL", papel: "uso", spki: spki?.[1] ?? "" }]));
+    expect(conferencia).toEqual({
+      recusa: null,
+      aceitos: 1,
+      descartados: [{
+        posicao: 1,
+        id: "exemplo-versao-corrige-audio",
+        motivo: expect.stringContaining("fora da lista de destinos aceitos"),
+      }],
+    });
+    expect(relatorio(conferencia).codigo).toBe(1);
+  });
+
+  it("accepts and displays both items when the notice points to the current repository", () => {
+    const brand = { name: DEFAULT_APP_NAME, logoUrl: null };
+    const repository = enderecoDoPedidoDeEstrela({
+      adminDaPlataforma: true,
+      marcaDaInstalacao: brand,
+      marcaDaOrganizacao: brand,
+    });
+    const arquivo = assinado([
+      aviso("release", { acao: { rotulo: "Release", url: `${repository}/releases/tag/v1.170.0` } }),
+      aviso("opportunity", { tipo: "oportunidade", gravidade: undefined }),
+    ]);
+    const real = verificarArquivo(arquivo, ctx([CHAVE]));
+    if (real.situacao !== "aceito") throw new Error(real.situacao);
+    expect(recadosVisiveis(real.arquivo.recados, { agora: AGORA, aviso: true, oportunidade: true, marcas: {} })).toHaveLength(2);
+    const conferencia = conferirArquivo(arquivo, ctx([CHAVE]));
     expect(conferencia).toEqual({ recusa: null, aceitos: 2, descartados: [] });
     expect(relatorio(conferencia)).toEqual({
       linhas: ["2 recado(s) aceito(s), 0 descartado(s).", "Tudo certo: as instalações mostram o arquivo inteiro."],
