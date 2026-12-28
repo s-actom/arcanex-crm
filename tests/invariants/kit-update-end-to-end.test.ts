@@ -87,7 +87,8 @@ const requiredColumns = (db: string) =>
   ).split("\n");
 
 beforeAll(async () => {
-  oldSchema(DB_OLD);
+  kit = new Installation(DB);
+  oldSchema(DB_OLD, kit);
   psql(DB_OLD, "insert into public.organizations (slug, legal_name, display_name) values ('kit-a', 'A', 'A'), ('kit-b', 'B', 'B')");
   psql("postgres", `drop role if exists kit_applies; drop role if exists kit_operator; create role kit_applies login createrole;
     grant postgres to kit_applies; grant authenticated to kit_applies with admin option; create role kit_operator;`);
@@ -95,7 +96,6 @@ beforeAll(async () => {
   psql(DB_NEW, readFileSync("supabase/baseline.sql", "utf8"));
   [oldPicture, newPicture] = [picture(DB_OLD), picture(DB_NEW)];
   expect(newPicture).not.toBe(oldPicture);
-  kit = new Installation(DB);
 }, 600_000);
 afterAll(() => {
   for (const name of [DB, DB_OLD, DB_NEW]) psql("postgres", `drop database if exists ${name} with (force);`);
