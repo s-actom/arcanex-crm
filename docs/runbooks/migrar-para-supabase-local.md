@@ -43,7 +43,7 @@ kit já tem. Cada passo diz o que conferir antes de seguir.
 >
 > Por isso, **não apague o projeto da nuvem** até o passo 7 conferir tudo e a equipe trabalhar uns
 > dias no Supabase local: enquanto ele existir, o passo 8 volta sem perder nada. Se você rodou este
-> roteiro, conte na issue [#5433](https://github.com/s-actom/arcanex-crm/issues/5433) o que
+> roteiro, conte em [Issues](https://github.com/s-actom/arcanexcrm/issues) o que
 > funcionou e o que não.
 
 **Neste runbook:** [0. Antes de começar](#0-antes-de-começar) ·
@@ -362,8 +362,8 @@ o `restore.sh` não roda de novo por cima. Siga a mensagem que ele imprimir e
 `column ... does not exist` numa delas, recomeçar **não** conserta: o mesmo dump falha do mesmo jeito.
 A causa provável é o login (o schema `auth`) do projeto da nuvem estar numa versão mais nova que a
 do Supabase local que o kit fixa. Nesse caso, pare aqui e [volte à nuvem pelo passo 8](#8-voltar-atrás):
-a nuvem não foi tocada e não perde nada. Conte o erro na issue
-[#5433](https://github.com/s-actom/arcanex-crm/issues/5433).
+a nuvem não foi tocada e não perde nada. Conte o erro em
+[Issues](https://github.com/s-actom/arcanexcrm/issues).
 
 O que foi medido em 22/12/2026, com um dump do GoTrue v2.200.0 e do Storage v1.112.8 restaurado no
 v2.196.0 e no v1.74.0 do kit: `auth.users` e `storage.objects` entraram completos. Ficaram de
@@ -406,8 +406,8 @@ done
 Siga só quando as três linhas tiverem `dump` igual a `banco`. Se o bloco for rodado duas vezes, a
 segunda imprime `duplicate key value violates unique constraint` e não grava nada em dobro.
 Se alguma linha não fechar (por exemplo `column ... does not exist` em `auth.mfa_factors`), não
-abra para a equipe: [volte à nuvem pelo passo 8](#8-voltar-atrás) e conte na issue
-[#5433](https://github.com/s-actom/arcanex-crm/issues/5433).
+abra para a equipe: [volte à nuvem pelo passo 8](#8-voltar-atrás) e conte em
+[Issues](https://github.com/s-actom/arcanexcrm/issues).
 Na prova, o login por senha funcionou mesmo **sem** `auth.identities` (o dono entrou com 0
 linhas). O que quebra sem elas, como o login social, não foi medido. O bloco devolve as
 identidades de qualquer jeito.
@@ -484,7 +484,7 @@ done
 
 - Nenhuma linha `NÃO ABRE:` quer dizer que todo arquivo está lá. Se o passo 6 repete `FALHOU:` para
   os mesmos arquivos, não reabra para a equipe: [volte à nuvem pelo passo 8](#8-voltar-atrás) e
-  conte na issue [#5433](https://github.com/s-actom/arcanex-crm/issues/5433). Na prova, o
+  conte em [Issues](https://github.com/s-actom/arcanexcrm/issues). Na prova, o
   Storage v1.74.0 do kit aceitou todos os arquivos baixados do v1.112.8, inclusive os com espaço
   no nome. As duas versões medidas, ambas instaladas por nós, recusam igualmente nome com acento
   (`InvalidKey`). Se a nuvem também recusa, um arquivo assim não existe lá para ser copiado; isso

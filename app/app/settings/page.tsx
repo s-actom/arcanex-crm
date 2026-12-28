@@ -1,6 +1,6 @@
 import Link from "next/link";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { NAV_CATALOG } from "@/lib/navigation/catalogo";
-import type { Metadata } from "next";
 import { CartaoDeRecados } from "@/components/recados/CartaoDeRecados";
 import { NavHub } from "@/components/shell/NavHub";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
@@ -11,7 +11,7 @@ import { podeVerRecados } from "@/lib/recados/quem-ve";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Configurações" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Configurações"));
 
 /**
  * Hub de Organização.

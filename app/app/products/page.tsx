@@ -1,7 +1,7 @@
-import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import {
@@ -29,7 +29,7 @@ import { ProdutosClient } from "./_client";
 import { FonteDoFeed } from "./_fonte-do-feed";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Produtos" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Produtos"));
 
 /**
  * O CATÁLOGO DA LOJA — onde o preço que a IA responde é cadastrado.

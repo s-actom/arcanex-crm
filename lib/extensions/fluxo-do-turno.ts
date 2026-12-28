@@ -387,6 +387,7 @@ const PALAVRAS_DO_IDIOMA: Record<IdiomaDoTurno, readonly string[]> = {
   // English message goes to the AI, which is what the corpora in
   // `tests/unit/extensoes-idioma-sem-falso-amigo.test.ts` measure.
   en: [],
+  nl: ["afspraak", "alstublieft", "alsjeblieft", "bedankt", "jullie", "mijn", "niet", "nodig", "onderzoek", "uitslag", "vandaag", "waar", "wanneer"],
   "pt-BR": [
     "nao", "sim", "voce", "obrigado", "obrigada", "meu", "minha", "laudo", "exame",
     "quero", "preciso", "favor", "qual", "onde", "quando", "estou", "meus", "minhas",
@@ -475,7 +476,12 @@ const ENCERRAMENTOS = new Set([
   "shukriya", "theek", "acha", "accha", "good", "fine",
 ]);
 
-export function mensagemForaDoFluxo(texto: string): boolean {
+const ENCERRAMENTOS_NL = new Set([
+  "bedankt", "dank u", "dank u wel", "dank je", "dank je wel", "dankjewel",
+  "tot ziens", "dag", "doei", "hallo", "goedemorgen", "goedemiddag", "goedenavond",
+]);
+
+export function mensagemForaDoFluxo(texto: string, idioma?: IdiomaDoTurno): boolean {
   const cru = texto.trim();
   if (cru === "") return true;
   if (cru.includes("?")) return true;
@@ -483,6 +489,7 @@ export function mensagemForaDoFluxo(texto: string): boolean {
   if (palavras.length === 0) return true;
   if (palavras.length > LIMITES_DO_FLUXO.respostaDoCampo) return true;
   if (palavras.every((palavra) => ENCERRAMENTOS.has(palavra))) return true;
+  if (idioma === "nl" && ENCERRAMENTOS_NL.has(palavras.join(" "))) return true;
   return [...cru].length > LIMITES_DO_FLUXO.respostaCharacters;
 }
 
@@ -647,7 +654,7 @@ export function decidirDoFluxo(
 
   // Mensagem fora do fluxo DEVOLVE para a IA e encerra o estado: "obrigado",
   // "quanto custa?", "abrem sábado?" não são respostas de campo.
-  if (mensagemForaDoFluxo(texto)) {
+  if (mensagemForaDoFluxo(texto, estado.idioma)) {
     return { acao: "devolver", porque: "fora_do_fluxo" };
   }
 

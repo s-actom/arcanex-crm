@@ -1,6 +1,6 @@
 /**
  * An installation on disk for the kit scripts to work on: a clone with the published version
- * (v0.8.0, 07209adc89), this working tree (v0.9.0) and one commit above it (v0.9.1), an .env and a
+ * (v0.8.0, reconstructed in the disposable clone), this working tree (v0.9.0) and one commit above it (v0.9.1), an .env and a
  * real database. Docker is a double that keeps the state of each service and hands psql to the kit's
  * own client, on the test database; cron, curl, flock, uname and the backup are doubles too. The
  * scripts, git and the database are real.
@@ -10,8 +10,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 
-export const OLD = process.env.KIT_PUBLISHED ?? "07209adc89";
+const OLD = process.env.KIT_PUBLISHED ?? "7779c570fdc75530e01351449d4bca913abc450c";
 const container = process.env.TEST_DB_CONTAINER ?? "";
 
 /** The kit brings its own client, 17, whatever the server is. One container with it serves every call of a file. */
@@ -278,6 +279,16 @@ export class Installation {
       this.git("tag", "-f", tag);
     };
     this.git("checkout", "--quiet", "--detach", OLD);
+    if (process.env.KIT_PUBLISHED === undefined) {
+      // Test-only delta from v1.3.3 to 07209adc89, the version before the rollback: the whole
+      // selfhost-kit, its production Compose files, Caddyfile and .gitignore, and the schema. Whole,
+      // because a file left at v1.3.3 is one that going back does not change. Only the repository and
+      // image names are the current ones. Inspect with gzip -dc.
+      execFileSync("git", ["apply", "--index", "-"], {
+        cwd: this.repo,
+        input: gunzipSync(readFileSync(join(this.source, "tests/fixtures/kit-legacy.patch.gz"))),
+      });
+    }
     backup();
     this.git("add", "selfhost-kit/backup.sh");
     commit("v0.8.0", "the published version");
@@ -479,11 +490,11 @@ export const prelude = () =>
   // The role of the login service, which every Supabase has.
   "\ndo $$ begin create role supabase_auth_admin nologin; exception when duplicate_object or unique_violation then null; end $$;\n";
 /** A template with the schema of the published version, once per run of the suite. */
-export function oldSchema(name: string) {
+export function oldSchema(name: string, kit: Installation) {
   psql("postgres", `drop database if exists ${name} with (force);`);
   psql("postgres", `create database ${name};`);
   psql(name, prelude());
-  psql(name, sh("git", ["show", `${OLD}:supabase/baseline.sql`], process.cwd()));
+  psql(name, kit.git("show", "v0.8.0:supabase/baseline.sql"));
 }
 export function database(name: string, template: string) {
   psql("postgres", `drop database if exists ${name} with (force);`);

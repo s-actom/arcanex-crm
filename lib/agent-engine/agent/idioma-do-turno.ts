@@ -104,6 +104,7 @@ export const falaDoMotor = (texto: string, idioma: Idioma): string => traduzir(t
  * byte a byte; o espanhol recebe o `" o "` que fecha a frase.
  */
 export function conjuncaoDeFerramentas(idioma: Idioma): string {
+  if (idioma === 'nl') return ' of ';
   return idioma === 'es' ? ' o ' : ' ou ';
 }
 
@@ -134,8 +135,9 @@ export function ferramentasNoIdioma<T extends object>(
       typeof descricao === 'string'
         ? ({ ...tool, description: falaDoMotor(descricao, idioma) } as T)
         : tool;
-    saida[nome] =
-      idioma === 'pt-PT' ? comParametrosNoIdioma(traduzida, idioma, nome === 'send_message') : traduzida;
+    saida[nome] = idioma === 'pt-PT' || idioma === 'nl'
+      ? comParametrosNoIdioma(traduzida, idioma, nome === 'send_message')
+      : traduzida;
   }
   return saida;
 }
@@ -195,6 +197,7 @@ const LINGUA_POR_IDIOMA: Record<Exclude<Idioma, 'pt-BR'>, string> = {
   en: 'inglês',
   es: 'espanhol',
   fr: 'francês',
+  nl: 'neerlandês',
 };
 
 /**

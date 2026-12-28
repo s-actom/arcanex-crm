@@ -1,5 +1,6 @@
 import { LinksRastreaveis } from "./_linksRastreaveis";
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { listarLinks, metricasLinks } from "@/lib/plataformas-de-anuncio/rastreio/links";
 /**
  * Configurações → Conversões. Onde o dono do tráfego conecta a conta de anúncios
@@ -94,7 +95,7 @@ import { listarRegrasGoogle } from "@/lib/conversoes/regras-google";
 import { RegrasDeConversaoMeta } from "./_regrasMeta";
 import { listarRegrasMeta } from "@/lib/conversoes/regras-meta";
 
-export const metadata = { title: "Conversões" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Conversões"));
 export const dynamic = "force-dynamic";
 
 /** O que a volta do OAuth do Google Ads diz, traduzido — ver o callback. */

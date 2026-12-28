@@ -517,6 +517,52 @@ const FECHOS_ZH = {
  * "Do not call me in the morning, only after 6 pm" is no request to leave, so the answer to a
  * doubt promises nothing: neither that the messages stop, nor when somebody answers.
  */
+const ABERTURAS_NL: Record<MotivoComAbertura, readonly string[]> = {
+  pedido_de_saida: [
+    "Begrepen. Ik stuur u hier geen automatische berichten meer.",
+    "Genoteerd. Vanaf nu ontvangt u op dit nummer geen automatische berichten meer.",
+    "In orde. Ik stop meteen met automatische berichten via dit kanaal.",
+  ],
+  pediu_humano: [
+    "Natuurlijk. Ik haal er een collega bij om u te helpen.",
+    "Geen probleem. Ik heb een collega gevraagd het gesprek over te nemen.",
+    "Ik heb uw gesprek doorgestuurd naar een collega.",
+  ],
+  orcamento_de_ia: [
+    "Ik draag uw gesprek over aan een collega.",
+    "Een collega neemt het gesprek nu over.",
+    "Ik stuur dit gesprek door naar ons team.",
+  ],
+  teto_do_visitante_anonimo: [
+    "Laat uw telefoonnummer of e-mailadres achter. Een collega helpt u dan verder.",
+    "Kunt u uw telefoonnummer of e-mailadres doorgeven? Dan kan een collega contact met u opnemen.",
+    "Ons team neemt het over. Laat uw telefoonnummer of e-mailadres achter, zodat we u kunnen bereiken.",
+  ],
+  outro: [
+    "Een collega kan u beter helpen. Ik heb die al ingelicht.",
+    "Ik heb uw vraag doorgegeven aan een collega, die u verder helpt.",
+    "Ik vraag een collega om u hiermee te helpen.",
+  ],
+};
+
+const FECHOS_NL = {
+  sem_equipe: [
+    "Uw vraag is genoteerd. Ons team reageert zodra dat kan.",
+    "Alles staat genoteerd. We nemen contact met u op zodra dat kan.",
+    "Uw bericht is opgeslagen. U krijgt antwoord zodra iemand u kan helpen.",
+  ],
+  fora_de_expediente: [
+    "Er is op dit moment niemand beschikbaar. Uw vraag is wel genoteerd.",
+    "Er is nu geen collega beschikbaar. Uw vraag staat genoteerd voor het team.",
+    "Op dit moment is niemand beschikbaar. Uw gesprek staat in de wachtrij.",
+  ],
+  com_equipe: [
+    "Blijft u nog even in dit gesprek.",
+    "Blijft u hier. U krijgt zo een reactie.",
+    "Wilt u even wachten in dit gesprek?",
+  ],
+} as const;
+
 const READ_BY_A_PERSON = {
   pt: [
     "Recebi sua mensagem. Uma pessoa da equipe vai ler.",
@@ -542,6 +588,11 @@ const READ_BY_A_PERSON = {
     "J'ai bien reçu votre message. Une personne de l'équipe va le lire.",
     "Merci pour votre message. Quelqu'un de l'équipe lira ce que vous avez écrit.",
     "Votre message est bien arrivé et sera lu par une personne de l'équipe.",
+  ],
+  nl: [
+    "Ik heb uw bericht ontvangen. Een collega leest het.",
+    "Bedankt voor uw bericht. Iemand van ons team leest wat u hebt geschreven.",
+    "Uw bericht is goed aangekomen. Een collega leest het.",
   ],
   tr: [
     "Mesajınızı aldım. Ekibimizden biri okuyacak.",
@@ -581,6 +632,11 @@ const TEXTOS = {
     aberturas: ABERTURAS_FR,
     fechos: FECHOS_FR,
     fechoDoOptOut: "J'ai transmis votre demande à une personne de l'équipe pour qu'elle la confirme.",
+  },
+  nl: {
+    aberturas: ABERTURAS_NL,
+    fechos: FECHOS_NL,
+    fechoDoOptOut: "Ik heb uw verzoek doorgestuurd naar een collega om het te bevestigen.",
   },
   "pt-pt": {
     aberturas: ABERTURAS_PT_PT,

@@ -63,6 +63,22 @@ describe("no navegador", () => {
     expect(leitor.catalogoPronto("pt-PT")).toBe(false);
   });
 
+  it("loads Dutch on demand and keeps other browser catalogs unloaded", async () => {
+    const leitor = await leitorDoNavegador();
+    expect(leitor.catalogoPronto("nl")).toBe(false);
+    expect(leitor.entradaDoCatalogo("nl", "Roteiro principal")).toBeUndefined();
+
+    await leitor.carregarCatalogo("nl");
+
+    expect(leitor.catalogoPronto("nl")).toBe(true);
+    expect(leitor.entradaDoCatalogo("nl", "Roteiro principal")).toBe(
+      CATALOGOS_EMBUTIDOS.nl?.["Roteiro principal"],
+    );
+    expect(leitor.entradaDoCatalogo("nl", "Roteiro principal")).toBeTruthy();
+    expect(leitor.catalogoPronto("en")).toBe(false);
+    expect(leitor.catalogoPronto("fr")).toBe(false);
+  });
+
   it("catálogo que não chega não derruba a tela, e o pedido não se repete em laço", async () => {
     const erro = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.doMock("@/lib/i18n/traducoes/en.json", () => {

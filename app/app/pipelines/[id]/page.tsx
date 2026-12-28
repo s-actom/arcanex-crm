@@ -1,10 +1,12 @@
 import { notFound, redirect } from "next/navigation";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import type { Pipeline, Stage } from "@/lib/kanban/types";
 import { createClient } from "@/lib/supabase/server";
 import { PipelinePageClient } from "./_client";
 
 export const dynamic = "force-dynamic";
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Funis"));
 
 export default async function PipelinePage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireAuth();

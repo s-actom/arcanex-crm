@@ -11,6 +11,7 @@ const LANGUAGES = [
   { locale: "pt-PT", name: "Encomendas", lead: "Contacto", first: "Carrinho abandonado", last: "Cancelado" },
   { locale: "es", name: "Pedidos", lead: "Cliente", first: "Carrito abandonado", last: "Cancelado" },
   { locale: "fr", name: "Commandes", lead: "Client", first: "Panier abandonné", last: "Annulé" },
+  { locale: "nl", name: "Bestellingen", lead: "Klant", first: "Verlaten winkelwagen", last: "Geannuleerd" },
   { locale: "tr", name: "Siparişler", lead: "Müşteri", first: "Terk edilen sepet", last: "İptal edildi" },
   { locale: "zh-CN", name: "订单", lead: "客户", first: "购物车未结算", last: "已取消" },
   { locale: "zh", name: "订单", lead: "客户", first: "购物车未结算", last: "已取消" },

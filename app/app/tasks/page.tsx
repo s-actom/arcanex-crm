@@ -1,6 +1,6 @@
-import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { metadadosDaSessao, requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -12,7 +12,7 @@ import { filtroInicialDaTela } from "@/lib/tarefas/preferencia-do-filtro";
 import { TarefasClient } from "./_components/TarefasClient";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Tarefas" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Tarefas"));
 
 /**
  * TAREFAS — "ligar de volta na terça", num lugar que não é a memória de ninguém.

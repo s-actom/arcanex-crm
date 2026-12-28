@@ -1,3 +1,4 @@
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { requireAuth } from "@/lib/auth/server";
 import { AjudaConteudo } from "./_client";
 
@@ -25,6 +26,8 @@ import { AjudaConteudo } from "./_client";
  * a troca instantânea pelo seletor; o servidor continua guardando esta porta.
  */
 export const dynamic = "force-dynamic";
+
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Ajuda"));
 
 export default async function AjudaPage() {
   await requireAuth();

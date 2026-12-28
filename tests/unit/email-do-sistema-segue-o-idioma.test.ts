@@ -120,7 +120,7 @@ describe("a frase do assunto é a do dicionário, no idioma pedido", () => {
   it("não drifa do dicionário da interface: a mesma frase do corpo, em cada idioma", () => {
     for (const modelo of ["confirmation", "recovery"] as const) {
       const titulo = modelo === "confirmation" ? "Confirme seu e-mail" : "Redefinir sua senha";
-      for (const idioma of ["pt-BR", "es", "fr"] as const) {
+      for (const idioma of ["pt-BR", "es", "fr", "nl"] as const) {
         expect(assunto(modelo, idioma), `${modelo} em ${idioma}`).toBe(traduzir(titulo, idioma));
       }
     }

@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Lista as chaves t("...") do kit sem tradução em _ES ou _EN, e confere que as
-duas tabelas têm as mesmas chaves e os mesmos placeholders {N}.
+"""Lists untranslated t("...") calls and checks all three locale tables.
 
 Uso: python3 -I tests/shell/i18n-chaves.py [pasta-do-kit]   (padrão: selfhost-kit)
 Saída: uma linha `arquivo:linha [es|en] "chave"` por falta; resumo no fim.
@@ -87,10 +86,17 @@ def prompts_de_fields(src):
 
 def main():
     i18n = open(os.path.join(KIT, "_i18n.sh"), encoding="utf-8").read()
-    es, en = tabela(i18n, "_ES"), tabela(i18n, "_EN")
+    es, en, nl = tabela(i18n, "_ES"), tabela(i18n, "_EN"), tabela(i18n, "_NL")
     faltas, dinamicas, problemas = 0, [], []
     for k in es.keys() ^ en.keys():
         problemas.append(f"chave só numa das tabelas ({'_ES' if k in es else '_EN'}): {k[:70]!r}")
+    for k in en.keys() ^ nl.keys():
+        problemas.append(f"key missing from {'_NL' if k in en else '_EN'}: {k[:70]!r}")
+    for k in en.keys() & nl.keys():
+        if sorted(re.findall(r"\{\d+\}", k)) != sorted(re.findall(r"\{\d+\}", nl[k])):
+            problemas.append(f"mismatched placeholders in _NL: {k[:70]!r}")
+        if not nl[k].strip() or k.count("\n") != nl[k].count("\n"):
+            problemas.append(f"invalid whitespace or missing translation in _NL: {k[:70]!r}")
     for k in es.keys() & en.keys():
         if sorted(re.findall(r"\{\d+\}", k)) != sorted(re.findall(r"\{\d+\}", en[k])):
             problemas.append(f"placeholders diferentes em _EN: {k[:70]!r}")
@@ -112,7 +118,7 @@ def main():
             if dinamica:
                 dinamicas.append(f"{arq}:{linha} dinamica {chave[:60]!r}")
             else:
-                for nome, tab in (("es", es), ("en", en)):
+                for nome, tab in (("es", es), ("en", en), ("nl", nl)):
                     if chave not in tab:
                         print(f"{arq}:{linha} [{nome}] {chave[:100]!r}")
                         faltas += 1
@@ -120,7 +126,7 @@ def main():
         print(d)
     for p in problemas:
         print("TABELAS:", p)
-    print(f"resumo: _ES={len(es)} _EN={len(en)} faltas={faltas} dinamicas={len(dinamicas)} problemas_de_tabela={len(problemas)}")
+    print(f"resumo: _ES={len(es)} _EN={len(en)} _NL={len(nl)} faltas={faltas} dinamicas={len(dinamicas)} problemas_de_tabela={len(problemas)}")
     return 0 if faltas == 0 and not problemas else 1
 
 

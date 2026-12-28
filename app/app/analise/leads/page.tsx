@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
@@ -11,7 +12,7 @@ import { periodoDoAtalho } from "@/lib/relatorios/atalhos-de-periodo";
 import { origens as chaves, sqlDeLeadsPorOrigem, type Origem } from "@/lib/relatorios/conversas-e-vendas";
 import { fusoDoRelatorio, inicioDoDia, periodoPassaDoTeto, proximoDia } from "@/lib/relatorios/janela";
 
-export const metadata = { title: "Leads por origem" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Leads por origem"));
 export const dynamic = "force-dynamic";
 
 const origens = {

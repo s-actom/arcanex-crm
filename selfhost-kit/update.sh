@@ -37,7 +37,9 @@ source "$KIT_DIR/_common.sh"
 source "$KIT_DIR/manutencao.sh"
 # shellcheck source=_proxies-confiaveis.sh
 source "$KIT_DIR/_proxies-confiaveis.sh"
+cli_override="${ARCANEX_IDIOMA_CLI:-}"
 enter_project
+ARCANEX_IDIOMA_CLI="${cli_override:-${ARCANEX_IDIOMA_CLI:-}}" NONINTERACTIVE=1 perguntar_idioma_cli
 
 # ── Cadeado: uma atualização por vez, inclusive contra o painel (#5052) ─────
 # O `.update.lock` existia, mas só o `agent.sh` (o botão "Atualizar agora") o
@@ -391,7 +393,7 @@ recusar_o_banco_vazio() {
 
 # ── 1.c Tem atualização mesmo? ───────────────────────────────────────────────
 if [ -z "$RETOMA$DESISTE" ]; then
-  step "Procurando atualizações"
+  step "$(t "Procurando atualizações")"
   git fetch --tags --quiet origin 2>/dev/null || c_ylw "⚠ não consegui falar com o GitHub — sigo com o código que já está aqui."
 fi
 # A AUTORIDADE é a release publicada, NUNCA a maior tag — ver
@@ -462,7 +464,7 @@ if [ -n "$MESMA_TAG" ] && [ -z "$FORCE" ] && ! em_curso && ! image_desatualizada
     c_ylw "    bash selfhost-kit/update.sh --to $TARGET_TAG --force"
   fi
   recusar_o_banco_vazio
-  c_grn "✓ Você já está na versão mais recente ($TARGET_TAG). Nada a atualizar."
+  c_grn "$(t "✓ Você já está na versão mais recente ({1}). Nada a atualizar." "$TARGET_TAG")"
   subir_para_ler_o_par
   exit 0
 fi
@@ -584,7 +586,7 @@ if [ -z "$JA_COMECOU" ]; then
   # A conta é conservadora de propósito (imagens em uso + último backup + 20%):
   # quem tem espaço de sobra nem percebe; quem está no limite recebe o número, o
   # motivo e o que fazer, em vez de um `no space left on device` no meio do pull.
-  step "Conferindo o espaço em disco"
+  step "$(t "Conferindo o espaço em disco")"
   if ! checar_espaco_para_atualizacao; then
     refuse "$(mensagem_de_espaco_curto)"
   fi
@@ -599,7 +601,7 @@ if [ -z "$JA_COMECOU" ]; then
   # ANTES do backup, do checkout e de QUALQUER `docker stop`, de propósito: quando
   # o preflight falha, `refuse` devolve RC 3 (o agent.sh lê como "esta atualização
   # nunca começou" e não tenta desfazer nada) e a versão ATUAL segue no ar.
-  step "Conferindo se dá para atualizar (preflight)"
+  step "$(t "Conferindo se dá para atualizar (preflight)")"
   if ! MOTIVO_PREFLIGHT="$(preflight_atualizacao "$TARGET_TAG")"; then
     refuse "Atualização NÃO começou — nada foi parado, nada foi baixado, e a versão atual segue no ar.
   Motivo: $MOTIVO_PREFLIGHT
@@ -687,7 +689,7 @@ recusar_o_banco_vazio
 
 # ── 2. Backup de segurança ANTES de tocar no banco ───────────────────────────
 if [ -z "$SKIP_BACKUP$JA_COMECOU" ]; then
-  step "Backup de segurança (antes de mexer no banco)"
+  step "$(t "Backup de segurança (antes de mexer no banco)")"
   # BACKUP_ESPERA_LOCK: dois caminhos chamam o backup.sh (este e o cron diário),
   # e no mesmo segundo eles disputam a mesma pasta (#4222). Aqui não vale "o
   # outro está fazendo": este backup é a rede de segurança DESTA atualização, e
@@ -716,7 +718,7 @@ fi
 # seguem com ele. Todo conserto de um passo vale já na atualização que o traz, sem
 # duas passadas. As funções e os passos que estavam na memória não tocam em mais nada.
 if [ -z "$JA_COMECOU" ]; then
-  step "Baixando o código novo"
+  step "$(t "Baixando o código novo")"
   if ! pode_trocar_o_codigo "$TARGET_TAG"; then
     refuse "Não consegui trocar para a versão $TARGET_TAG (parece haver mudanças locais que divergem).
      Rode 'git status' pra ver, ou peça ajuda. NÃO mexi no banco nem nos serviços."
@@ -764,7 +766,7 @@ fi
 # A DECISÃO de quando a imagem do app não vem também mora aqui, antes de parar
 # qualquer coisa: com o registro respondendo, segue (o `up -d` falha e o portão
 # constrói aqui, como sempre); sem resposta, recusa com o CRM no ar.
-if [ -n "$PAROU" ]; then step "$(t "Baixando as imagens da {1}" "$TARGET_TAG")"; else step "Baixando as imagens da versão nova (o CRM segue no ar)"; fi
+if [ -n "$PAROU" ]; then step "$(t "Baixando as imagens da {1}" "$TARGET_TAG")"; else step "$(t "Baixando as imagens da versão nova (o CRM segue no ar)")"; fi
 VERSAO_ALVO="${TARGET_TAG#v}"
 DOWNLOAD_ANTECIPADO=0
 baixar_imagens_da_versao .env "$VERSAO_ALVO" || DOWNLOAD_ANTECIPADO=$?
@@ -796,7 +798,7 @@ esac
 # começar. Medido com o mesmo arquivo, quando ele ainda entrava comando a comando: 113
 # travamentos com tudo de pé, 60 com o CRM parado, 0 com CRM, rest, realtime e studio
 # parados. Custa ~16s (parar 10,3s, subir 6,0s) numa atualização cuja mediana é 308s.
-step "Atualizando o banco de dados"
+step "$(t "Atualizando o banco de dados")"
 if [ -f supabase/baseline.sql ]; then
   # Before anything stops: a transaction somebody left open would hold the update for minutes.
   if ! ESQUECIDAS="$(transacoes_esquecidas)"; then
@@ -872,7 +874,7 @@ elif [ ! -e "$MARCA_AVISO_SITE_URL" ]; then
 fi
 
 # ── 5. App novo ──────────────────────────────────────────────────────────────
-step "Reiniciando o app na versão nova"
+step "$(t "Reiniciando o app na versão nova")"
 # Imagem da TAG publicada (não "latest" solto): garante que o código (checkout
 # acima) e a imagem do container sejam sempre da mesma versão. Gravada no .env,
 # não só exportada: o compose lê a imagem de lá, e um `up -d` rodado à mão
@@ -1064,7 +1066,7 @@ traefik|npm|cloudflared)
 esac
 
 # ── 6. O app voltou no ar? ───────────────────────────────────────────────────
-step "Conferindo se o app voltou no ar"
+step "$(t "Conferindo se o app voltou no ar")"
 ok=""
 wait_app_healthy 20 3 >/dev/null && ok=1
 if [ -n "$ok" ]; then
@@ -1088,7 +1090,7 @@ if [ -n "$ok" ]; then
   # Falhar em gravar não desfaz nada: a guarda segue caindo no sinal do
   # contêiner para arquiteturas que ainda não têm imagens publicadas.
   marcar_instalacao_feita "$TARGET_TAG" || true
-  c_grn "✓ Atualização concluída — app no ar e saudável."
+  c_grn "$(t "✓ Atualização concluída — app no ar e saudável.")"
   # Dito AQUI, no fim, porque é o que sobra na tela do site: o agent.sh manda o
   # rabo da saída, e o build local encheu as linhas de cima com a própria
   # construção. Sem esta frase o dono lê "concluída" e não faz ideia de que a
@@ -1134,7 +1136,7 @@ else
 fi
 
 # ── 7. Automações (cron do drain de eventos; o da tela já subiu no bloco 0) ──
-step "Conferindo as automações"
+step "$(t "Conferindo as automações")"
 ensure_encryption_key .env
 setup_event_log_drain_cron
 
@@ -1144,7 +1146,7 @@ setup_event_log_drain_cron
 # para onde ele vai. Podar antes da prova trocaria "atualização falhou" por
 # "atualização falhou e não há como voltar". Falha da poda é aviso, nunca
 # aborto: a atualização já está concluída, e espaço é o que menos importa agora.
-step "Liberando espaço das imagens antigas"
+step "$(t "Liberando espaço das imagens antigas")"
 podar_imagens_nao_usadas || true
 
 # ── Fim: o que o banco avisou é a ÚLTIMA coisa na tela ──────────────────────

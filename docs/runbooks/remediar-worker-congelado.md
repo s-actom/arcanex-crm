@@ -111,6 +111,8 @@ bash selfhost-kit/update.sh
 
 ### Rota B — Cirúrgica: só o worker passa a puxar imagem publicada
 
+For v1.3.3 and later, use `arcanexcrm-worker`. Earlier releases used `arcanex-crm-worker`.
+
 Blast radius mínimo — não toca no banco, não muda o app, não re-aplica o baseline.
 
 ```bash
@@ -118,8 +120,8 @@ cd /caminho/do/projeto
 # 1. anote o estado atual, para poder voltar
 docker compose -f docker-compose.prod.yml ps --format '{{.Service}}|{{.Image}}' > /root/estado-antes.txt
 # 2. aponte SÓ o worker para a imagem publicada da versão que o app já roda
-grep '^APP_IMAGE=' .env            # → confirme a versão, ex.: …arcanex-crm:1.2.1
-printf 'WORKER_IMAGE=ghcr.io/s-actom/arcanex-crm-worker:<a-mesma-versão>\n' >> .env
+grep '^APP_IMAGE=' .env            # → confirme a versão, ex.: …arcanexcrm:1.3.3
+printf 'WORKER_IMAGE=ghcr.io/s-actom/arcanexcrm-worker:<a-mesma-versão>\n' >> .env
 printf 'WORKER_PULL_POLICY=missing\n' >> .env
 # 3. recrie apenas o worker
 docker compose -f docker-compose.prod.yml up -d --no-deps worker

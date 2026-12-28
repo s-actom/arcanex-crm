@@ -564,7 +564,9 @@ export function ConversationListItem({
               aria-label={`${t("Posição")} ${queuePosition} ${t("na fila")}`}
             >
               {queuePosition}
-              {localeDaData?.code === "fr" ? (queuePosition === 1 ? "er" : "e") : "º"}
+              {localeDaData?.code === "fr" && queuePosition === 1
+                ? "er"
+                : localeDaData?.code === "fr" || localeDaData?.code === "nl" ? "e" : "º"}
             </span>
             <span className="min-w-0 text-xs text-text-muted">
               {waitingLabel(conversation, t, localeDaData, agora)}

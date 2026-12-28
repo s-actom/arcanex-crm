@@ -40,6 +40,7 @@ const EXPECTED: Record<string, [RegExp, RegExp]> = {
   en: [/por omissão em\ninglês/, /English/],
   es: [/por omissão em\nespanhol/, /español/],
   fr: [/por omissão em\nfrancês/, /français/],
+  nl: [/por omissão em\nneerlandês/, /Deze organisatie biedt klantenservice in het Nederlands/],
 };
 
 describe.each([...IDIOMAS])("system prompt for %s", (idioma) => {

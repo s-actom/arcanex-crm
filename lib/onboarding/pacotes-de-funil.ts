@@ -267,12 +267,52 @@ const NOMES_PT_PT: Record<string, string> = {
   "Negociando": "A negociar",
 };
 
+const NOMES_NL: Record<string, string> = {
+  "Agendamentos": "Afspraken",
+  "Interessados": "Geïnteresseerden",
+  "Orçamentos": "Offertes",
+  "Matrículas": "Inschrijvingen",
+  "Vendas": "Verkoop",
+  "Clientes": "Klanten",
+  "Novo contato": "Nieuw contact",
+  "Novo interessado": "Nieuwe geïnteresseerde",
+  "Pedido novo": "Nieuwe bestelling",
+  "Já respondi": "Beantwoord",
+  "Entendendo o caso": "Situatie verkennen",
+  "Entendendo o que procura": "Wensen verkennen",
+  "Entendendo o projeto": "Project verkennen",
+  "Entendendo a necessidade": "Behoefte verkennen",
+  "Tirando dúvidas": "Vragen beantwoorden",
+  "Quer agendar": "Wil een afspraak maken",
+  "Sei o que oferecer": "Aanbod bepaald",
+  "Quer entrar": "Wil zich inschrijven",
+  "Escolhendo o produto": "Product kiezen",
+  "Escolhendo horário": "Tijdstip kiezen",
+  "Visitando imóveis": "Bezichtigingen",
+  "Orçamento enviado": "Offerte verstuurd",
+  "Proposta enviada": "Voorstel verstuurd",
+  "Vai levar": "Wil kopen",
+  "Fechando condições": "Voorwaarden afspreken",
+  "Aguardando pagamento": "Wacht op betaling",
+  "Negociando": "In onderhandeling",
+  "Consulta marcada": "Consult ingepland",
+  "Fechou negócio": "Verkoop afgerond",
+  "Fechou": "Afgerond",
+  "Pedido pago": "Bestelling betaald",
+  "Matriculado": "Ingeschreven",
+  "Não vai marcar": "Maakt geen afspraak",
+  "Desistiu": "Afgehaakt",
+  "Não fechou": "Niet doorgegaan",
+  "Não comprou": "Niet gekocht",
+};
+
 // Exhaustive by type: a language the registry promotes does not compile without its names here.
 const NOMES: Record<Exclude<Idioma, "pt-BR">, Record<string, string>> = {
   en: NOMES_EN,
   "pt-PT": NOMES_PT_PT,
   es: NOMES_ES,
   fr: NOMES_FR,
+  nl: NOMES_NL,
 };
 
 /** Preserves the pipeline's structure while presenting names in the reader's language. */

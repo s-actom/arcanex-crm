@@ -17,6 +17,7 @@
 import { redirect } from "next/navigation";
 
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK, escreveComoPlatformAdmin } from "@/lib/auth/types";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
@@ -26,7 +27,7 @@ import { createClient } from "@/lib/supabase/server";
 
 import { FormularioDaMeta } from "./_form";
 
-export const metadata = { title: "Meta de vendas" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Meta de vendas"));
 export const dynamic = "force-dynamic";
 
 export default async function MetaDeVendasPage() {

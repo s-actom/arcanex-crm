@@ -335,6 +335,17 @@ check "idioma: em inglês, a semente em português da recuperação é reescrita
 check "idioma: em inglês, nenhuma linha de assunto em português fica para trás" \
   bash -c '! grep -qE "^GOTRUE_MAILER_SUBJECTS_[A-Z]+=(Confirme seu e-mail|Redefinir sua senha)$" "$1"' _ "$IDIOMA_EN/supabase/.env"
 
+IDIOMA_NL="$WORK/idioma-nl"
+mkdir -p "$IDIOMA_NL/app" "$IDIOMA_NL/supabase"
+printf 'APP_LOCALE=nl\n' > "$IDIOMA_NL/app/.env"
+printf 'DISABLE_SIGNUP=false\nGOTRUE_MAILER_SUBJECTS_RECOVERY=Redefinir sua senha\n' > "$IDIOMA_NL/supabase/.env"
+bash -c 'KIT_DIR="$1"; . "$KIT_DIR/_common.sh"; gravar_modelos_do_gotrue "$2" "http://app:3000" "$3"' \
+  _ "$KIT" "$IDIOMA_NL/supabase/.env" "$IDIOMA_NL/app/.env" > /dev/null 2>&1
+check "Dutch confirmation gets a Dutch subject" \
+  grep -qxF "GOTRUE_MAILER_SUBJECTS_CONFIRMATION=Bevestig uw e-mailadres" "$IDIOMA_NL/supabase/.env"
+check "Dutch recovery replaces the old Portuguese seed" \
+  grep -qxF "GOTRUE_MAILER_SUBJECTS_RECOVERY=Stel uw wachtwoord opnieuw in" "$IDIOMA_NL/supabase/.env"
+
 if [[ "$FAILS" -ne 0 ]]; then
   printf '\n%d teste(s) falharam.\n' "$FAILS"
   printf -- '--- saída do instalador (últimas 20 linhas) ---\n'

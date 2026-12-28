@@ -34,6 +34,21 @@ Docker Hub limits anonymous downloads to 100 per hour for each internet
 connection. If the installer reports that limit, wait an hour or run
 `docker login` with a free account, then run the same command again.
 
+### Dutch installation and updates
+
+Version 1.4.0 supports Nederlands for Belgium and the Netherlands. Use Bash 4.4
+or later for Dutch terminal messages. To install locally with Dutch as the
+initial CRM language and the language of the installer, run the following.
+
+```bash
+ARCANEX_IDIOMA_CLI=nl APP_LOCALE=nl bash selfhost-kit/install.sh --local
+```
+
+On an existing v1.3.3 installation, run `bash selfhost-kit/update.sh` from the
+installation directory. The updater applies the database changes. Select
+Nederlands in your profile or organization settings. The update preserves
+existing pipelines, currency, country and time zone.
+
 ### Non-interactive install
 
 ```bash

@@ -747,6 +747,7 @@ idioma_da_instalacao() {  # idioma_da_instalacao [.env do app]
     3)       printf 'en' ;;
     fr|fr-*) printf 'fr' ;;
     4)       printf 'fr' ;;
+    nl|5)    printf 'nl' ;;
     *)       printf 'pt-BR' ;;
   esac
 }
@@ -762,10 +763,12 @@ assunto_do_email_de_acesso() {  # assunto_do_email_de_acesso <confirmation|recov
     confirmation:es) frase="Confirma tu correo" ;;
     confirmation:en) frase="Confirm your email" ;;
     confirmation:fr) frase="Confirmez votre e-mail" ;;
+    confirmation:nl) frase="Bevestig uw e-mailadres" ;;
     confirmation:*)  frase="Confirme seu e-mail" ;;
     recovery:es)     frase="Restablecer tu contraseña" ;;
     recovery:en)     frase="Reset your password" ;;
     recovery:fr)     frase="Réinitialiser votre mot de passe" ;;
+    recovery:nl)     frase="Stel uw wachtwoord opnieuw in" ;;
     recovery:*)      frase="Redefinir sua senha" ;;
     *) return 1 ;;
   esac

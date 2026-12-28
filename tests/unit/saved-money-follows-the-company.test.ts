@@ -109,6 +109,7 @@ const LONE_SIGN: Record<Idioma, Record<MoedaServida, "." | "," | null>> = {
   "pt-BR": { AOA: ".", BRL: ".", EUR: ".", USD: ".", MXN: null, PEN: null },
   "pt-PT": { AOA: ".", BRL: ".", EUR: ".", USD: ".", MXN: null, PEN: null },
   fr: { AOA: ".", BRL: ".", EUR: ".", USD: ".", MXN: null, PEN: null },
+  nl: { AOA: ".", BRL: ".", EUR: ".", USD: ".", MXN: null, PEN: null },
   es: { AOA: ".", BRL: ".", EUR: ".", USD: ".", MXN: ",", PEN: "," },
   en: { AOA: ".", BRL: ".", EUR: ".", USD: ",", MXN: ",", PEN: "," },
 };

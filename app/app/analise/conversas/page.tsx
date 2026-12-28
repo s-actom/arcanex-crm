@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { z } from "zod";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
@@ -11,7 +12,7 @@ import { fusoDoRelatorio, janelaDoRelatorio, periodoPassaDoTeto, proximoDia } fr
 import { logger } from "@/lib/logger";
 import { formatCents, MOEDA_PADRAO } from "@/lib/money";
 
-export const metadata = { title: "Conversas e vendas" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Conversas e vendas"));
 export const dynamic = "force-dynamic";
 
 const fontes = {
@@ -203,7 +204,7 @@ export default async function ConversasEVendasPage({ searchParams }: {
             <dl className="my-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
               <div><dt className="text-xs text-muted-foreground">{t("Total de vendas")}</dt><dd className="text-xl font-semibold">{numero.format(vendas)}</dd></div>
               <div><dt className="text-xs text-muted-foreground">{t("Conversão de contatos")}</dt><dd className="text-xl font-semibold">{taxa(convertidos, contatos)}</dd></div>
-              <div><dt className="text-xs text-muted-foreground">{t("Valor vendido")} ({moeda})</dt><dd className="text-xl font-semibold">{formatCents(somar(dados, "valor_centavos"), moeda)}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">{t("Valor vendido")} ({moeda})</dt><dd className="text-xl font-semibold">{formatCents(somar(dados, "valor_centavos"), moeda, user.idioma)}</dd></div>
             </dl>
             {resposta.semValor > 0 && <p className="mb-3 text-xs text-muted-foreground">{numero.format(resposta.semValor)} {t("venda(s) sem valor preenchido: contam em Vendas, mas não no valor.")}</p>}
             {resposta.outraMoeda > 0 && <p className="mb-3 text-xs text-muted-foreground">{numero.format(resposta.outraMoeda)} {t("venda(s) em outra moeda: contam em Vendas, mas não no valor.")}</p>}

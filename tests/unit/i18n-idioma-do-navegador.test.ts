@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { IDIOMA_PADRAO, idiomaDelNavegador } from "@/lib/i18n/idiomas";
+import { IDIOMA_PADRAO, idiomaDelNavegador, normalizarIdioma } from "@/lib/i18n/idiomas";
 
 describe("idiomaDelNavegador", () => {
   it("variantes regionais do espanhol viram es", () => {
@@ -11,6 +11,13 @@ describe("idiomaDelNavegador", () => {
   it("francês de qualquer região vira fr", () => {
     expect(idiomaDelNavegador(["fr-CA", "en"])).toBe("fr");
     expect(idiomaDelNavegador(["de", "fr-FR"])).toBe("fr");
+  });
+
+  it("uses one Dutch locale for Belgium and the Netherlands", () => {
+    expect(idiomaDelNavegador(["nl-BE", "fr-BE"])).toBe("nl");
+    expect(idiomaDelNavegador(["nl-NL", "en"])).toBe("nl");
+    expect(normalizarIdioma("nl")).toBe("nl");
+    expect(normalizarIdioma("nl-BE")).toBe(IDIOMA_PADRAO);
   });
 
   it("mantém português do Brasil", () => {

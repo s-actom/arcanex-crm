@@ -55,20 +55,19 @@ describe("o arquivo do assinador real", () => {
     expect(ASSINADO.assinaturas.map((a) => a.chave)).toEqual(["LOCAL"]);
   });
 
-  it("com a chave de teste → aceito, com os dois recados e nenhum descartado", () => {
+  it("accepts the real signature but filters the notice linking to the former repository", () => {
     const r = verificarArquivo(ASSINADO, ctx([CHAVE]));
     if (r.situacao !== "aceito") throw new Error(`esperava aceito, veio ${r.situacao}`);
     expect(r.arquivo.recados.map((x) => [x.id, x.tipo])).toEqual([
-      ["exemplo-versao-corrige-audio", "aviso"],
       ["exemplo-oportunidade-sem-botao", "oportunidade"],
     ]);
-    expect(r.arquivo.descartados).toBe(0);
+    expect(r.arquivo.descartados).toBe(1);
     expect(r.conteudoNovo).toBe(true);
     expect(r.pisos.get("LOCAL")).toBe(Date.parse(r.arquivo.emitidoEm));
     // E o que foi aceito está dentro da validade em `AGORA`: é o que a tela mostraria.
     expect(
       recadosVisiveis(r.arquivo.recados, { agora: AGORA, aviso: true, oportunidade: true, marcas: {} }),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
   });
 
   it("1 byte trocado no conteúdo → recusado", () => {

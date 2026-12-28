@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { soPedeParaEsperar } from "@/lib/agent-engine/agent/cortesia";
-import { detectHumanPromise } from "@/lib/agent-engine/guardrails/human-promise";
+import { detectHumanHandoffPromise, detectHumanPromise } from "@/lib/agent-engine/guardrails/human-promise";
 
 /**
  * What our own message leaves pending, read from its text when the model does not say it: "I will
@@ -131,6 +131,20 @@ const PESSOA: Record<string, string[]> = {
 };
 /** The AI itself says that it will. */
 const ESPERA: Record<string, string[]> = {
+  nl: [
+    "Ik zal dit even voor u nakijken.",
+    "Ik zoek uw bestelling even op.",
+    "Ik kijk even of uw bestelling al verzonden is.",
+    "Ik kijk even.",
+    "Ik zal u zo snel mogelijk terugbellen.",
+    "Ik ga het voor u na.",
+    "Laat me even kijken.",
+    "Ik controleer de voorraad. Bedankt voor uw geduld.",
+    "Ik kom hier zo op terug.",
+    "Zodra ik meer weet, laat ik het u weten.",
+    "Kunt u even wachten?",
+    "Een ogenblik geduld, alstublieft.",
+  ],
   pt: [
     "Vou pedir essa informação ao armazém.",
     "Assim que tiver a informação, aviso você.",
@@ -198,6 +212,28 @@ const ESPERA: Record<string, string[]> = {
 };
 /** Good answers that look like one or the other. */
 const RESPOSTAS: Record<string, string[]> = {
+  nl: [
+    "Ik heb het nagekeken en uw bestelling is verzonden.",
+    "Ik zie dat uw betaling binnen is.",
+    "Ik kijk even… Ja, de blauwe fiets is op voorraad.",
+    "Ik kijk uit naar uw bezoek.",
+    "Ik ga morgen op vakantie.",
+    "Ik kijk het na en zie dat het bedrag al is betaald.",
+    "Ik weet niet of een collega het gesprek zal overnemen.",
+    "Als u dat wilt, zal ik dit even nakijken.",
+    "Ik zal dit nakijken als u wilt.",
+    "Ik controleer de bestelling en zie dat die is verzonden.",
+    "U kunt contact opnemen met een collega.",
+    "Mijn collega heeft u gisteren gebeld.",
+    "Onze klantenservice is op werkdagen bereikbaar.",
+    "De monteur komt morgen langs.",
+    "Het duurt maar een moment.",
+    "Wilt u dat ik een collega inschakel?",
+    "Als u wilt, kan ik u doorverbinden met een medewerker.",
+    "Ik verbind u niet door met een collega.",
+    "Ik zal dit niet navragen.",
+    "Ik stuur u het telefoonnummer van mijn collega.",
+  ],
   pt: [
     "Claro, estou a ver que a encomenda já saiu do armazém.",
     "Verifico que o pagamento já entrou. Está tudo certo.",
@@ -266,6 +302,33 @@ const RESPOSTAS: Record<string, string[]> = {
 const linhas = (m: Record<string, string[]>) => Object.entries(m).flatMap(([lingua, frases]) => frases.map((f) => [lingua, f] as const));
 
 describe("somebody will answer", () => {
+  it.each([
+    ["Ik verbind u nu door met een medewerker.", true],
+    ["Ik draag dit gesprek over aan een collega.", true],
+    ["Ik zal uw vraag doorgeven aan ons team.", true],
+    ["Ik stuur uw verzoek door naar de klantenservice.", true],
+    ["Ik vraag het even na bij mijn collega.", true],
+    ["Ik geef dit door aan een collega.", true],
+    ["Ik schakel een medewerker in.", true],
+    ["Ik heb uw verzoek doorgestuurd naar de klantenservice.", true],
+    ["Ik heb dit aan een collega doorgegeven.", true],
+    ["Ik zal het gesprek overdragen aan mijn collega.", true],
+    ["Ik zal uw vraag aan een collega doorgeven.", true],
+    ["Ik ga het even navragen bij een collega.", true],
+    ["Ik verbind je met een collega.", true],
+    ["Ik neem contact op met een collega.", true],
+    ["Een medewerker neemt het gesprek over.", true],
+    ["Een van onze collega's belt u vanmiddag terug.", false],
+    ["Ons team neemt zo snel mogelijk contact met u op.", false],
+    ["Mijn collega neemt zo contact op met u.", false],
+    ["Mijn collega zal u morgen terugbellen.", false],
+    ["Een medewerker zal contact met je opnemen.", false],
+    ["Iemand van ons team zal u zo snel mogelijk antwoorden.", false],
+  ] as const)("Dutch handoff or later reply: %s", (text, handoff) => {
+    expect(detectHumanPromise(text)).toBe(true);
+    expect(detectHumanHandoffPromise(text)).toBe(handoff);
+  });
+
   it.each([...linhas(PROMESSAS_REAIS), ...linhas(PESSOA)])("%s: %s", (_l, frase) => {
     expect(detectHumanPromise(frase)).toBe(true);
   });

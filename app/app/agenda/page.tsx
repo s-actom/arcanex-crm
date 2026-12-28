@@ -1,3 +1,4 @@
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { tituloDaAgenda } from "@/lib/agenda/apresentacao";
 import { redirect } from "next/navigation";
 import { agendaAuthority } from "@/lib/amigo/agenda";
@@ -29,6 +30,8 @@ import type { Agendamento as AgendamentoDaTela } from "@/components/agenda/tipos
 import { AgendaClient } from "./_client";
 
 export const dynamic = "force-dynamic";
+
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Agenda"));
 
 /**
  * A Agenda.

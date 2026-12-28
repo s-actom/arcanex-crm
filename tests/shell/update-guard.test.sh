@@ -297,7 +297,10 @@ set_env_missing
 git checkout --quiet main 2>/dev/null || git checkout --quiet master
 echo nova > nova.txt; git add -A; git commit --quiet -m "v1.1.0"; git tag v1.1.0
 git checkout --quiet v0.9.0
-run_update --to v1.1.0
+ARCANEX_IDIOMA_CLI=nl run_update --to v1.1.0
+if (( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404 )); then
+  check "the Dutch update explains that the CRM stays online during the download" grep -Fq 'Het CRM blijft online' "$OUTFILE"
+fi
 check "a atualização termina com sucesso" test "$RC" -eq 0
 check ".env aponta para a imagem da versão instalada" grep -q "^APP_IMAGE=${NS}/arcanexcrm:1.1.0$" .env
 check "a chave APP_IMAGE não duplicou" test "$(grep -c '^APP_IMAGE=' .env)" -eq 1
@@ -848,6 +851,17 @@ IMAGEM_EM_DIA=1 run_update --to v1.1.0
 check "sem aviso de pé: não mexe em contêiner nenhum" \
   bash -c "! grep -q 'rm -f arcanex-manutencao' '$DOCKER_LOG'"
 check "  e não fala de aviso preso" bash -c "! grep -q 'aviso de manutenção preso' '$OUTFILE'"
+
+printf 'ARCANEX_IDIOMA_CLI=nl\n' >> .env
+IMAGEM_EM_DIA=1 run_update --to v1.1.0
+if (( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404 )); then
+  check "the updater reads the saved Dutch preference without prompting" grep -Fq 'U gebruikt al de nieuwste versie (v1.1.0)' "$OUTFILE"
+else
+  check "older Bash falls back to Portuguese" grep -Fq 'Nada a atualizar' "$OUTFILE"
+fi
+check "a Dutch no-op succeeds without a backup" test "$RC" -eq 0
+check "a Dutch no-op leaves the backup untouched" test ! -f "$BACKUP_MARK"
+grep -v '^ARCANEX_IDIOMA_CLI=' .env > .env.tmp && mv .env.tmp .env
 
 echo "── 14. O par VAPID nasce também quando não há versão nova (ADR-0006, D6)"
 # A tela de Notificações manda rodar a atualização SEM --force. Quem já está na

@@ -26,6 +26,7 @@
 import { redirect } from "next/navigation";
 
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -35,7 +36,7 @@ import { createClient } from "@/lib/supabase/server";
 
 import { MateriaisDaEmpresa, type AgenteDoMaterial, type MaterialDaEmpresa } from "./_client";
 
-export const metadata = { title: "Materiais da empresa" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Materiais da empresa"));
 export const dynamic = "force-dynamic";
 
 interface LinhaDoMaterial {

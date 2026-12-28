@@ -45,6 +45,12 @@ describe("(b) precedência: destinatário vence organização, organização ven
   });
 });
 
+it("selects Dutch for a Dutch-speaking recipient or organization", () => {
+  expect(idiomaDoEmail({ destinatario: "nl-BE", organizacao: "fr" })).toBe("nl");
+  expect(idiomaDoEmail({ destinatario: "fr", organizacao: "nl" })).toBe("fr");
+  expect(idiomaDoEmail({ organizacao: "nl", instalacao: "en" })).toBe("nl");
+});
+
 describe("(c) locale desconhecido ou lixo não quebra — e sai pt-BR", () => {
   it("um locale que o produto não serve cai no padrão, sem lançar", () => {
     for (const lixo of ["xx-YY", "klingon", "de-DE", "es_ES", "??", "  "]) {

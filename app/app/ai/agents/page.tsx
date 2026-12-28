@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -9,6 +10,8 @@ import { AgentsList } from "./_components/AgentsList";
 import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
+
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Agentes de IA"));
 
 /**
  * `versao_publicada` vem por join porque `ai_agents.model` é o valor do CADASTRO:

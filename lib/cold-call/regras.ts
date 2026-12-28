@@ -96,7 +96,7 @@ export function configDoFunil(settings: unknown): { roteiro: string } | null {
  * nicho, então não vende produto nenhum. As lacunas entre colchetes são preenchidas na ligação
  * (`linhasDoRoteiro`); `[o que você oferece]` fica para quem edita o roteiro.
  */
-const ROTEIROS_PADRAO: Record<"pt" | "es" | "en" | "fr", string> = {
+const ROTEIROS_PADRAO: Record<"pt" | "es" | "en" | "fr" | "nl", string> = {
   pt: `# Abertura
 - Olá, falo com alguém da [nome do lead]?
 - Meu nome é [seu nome], da [sua empresa]. Sei que a ligação não estava marcada. Posso usar 30 segundos para contar o motivo, e aí você decide se seguimos?
@@ -153,6 +153,20 @@ const ROTEIROS_PADRAO: Record<"pt" | "es" | "en" | "fr", string> = {
 - [Déjà équipé] Je comprends. Qu'est-ce qui vous ferait regarder une autre option ?
 - [Envoyez-moi un message] Bien sûr, je vous l'envoie. Ce numéro est-il le meilleur pour cela ?
 - [Pas la bonne personne] Qui s'en occupe chez vous ? Pouvez-vous me donner son nom et le meilleur moment pour l'appeler ?`,
+  nl: `# Opening
+- Goedendag, spreek ik met iemand van [naam van de lead]?
+- Mijn naam is [uw naam] van [uw bedrijf]. Ik bel u onverwacht. Mag ik in 30 seconden uitleggen waarom ik bel? Daarna beslist u of we verder praten.
+
+# Als de klant wil luisteren
+- [Positieve reactie] Ik bel omdat we werken met [wat u aanbiedt]. Hoe pakken jullie dat nu aan?
+- [Interesse] Zullen we een kort gesprek plannen om dit rustig te bespreken? Welke dag past voor u?
+- [Afspraak gemaakt] Bevestig de naam, het e-mailadres en het tijdstip om de uitnodiging te versturen.
+
+# Als de klant aarzelt
+- [Geen tijd] Geen probleem. Wanneer kan ik u het beste terugbellen?
+- [Heeft al een oplossing] Begrijpelijk. Wat zou voor u een reden zijn om een andere oplossing te overwegen?
+- [Wil een bericht ontvangen] Natuurlijk, ik stuur het u toe. Is dit het beste nummer daarvoor?
+- [Niet de juiste persoon] Wie gaat hierover bij jullie? Kunt u de naam doorgeven en zeggen wanneer ik diegene het beste kan bereiken?`,
 };
 
 /**
@@ -160,7 +174,9 @@ const ROTEIROS_PADRAO: Record<"pt" | "es" | "en" | "fr", string> = {
  * português. `string` é intencional: esta função também aceita etiquetas de instalações antigas.
  */
 export function roteiroPadrao(idioma: string): string {
-  return idioma === "es" || idioma === "en" || idioma === "fr" ? ROTEIROS_PADRAO[idioma] : ROTEIROS_PADRAO.pt;
+  return idioma === "es" || idioma === "en" || idioma === "fr" || idioma === "nl"
+    ? ROTEIROS_PADRAO[idioma]
+    : ROTEIROS_PADRAO.pt;
 }
 
 export type LinhaDoRoteiro =
@@ -170,13 +186,14 @@ export type LinhaDoRoteiro =
 /** O texto vira linhas para a tela, com o nome do lead no lugar da lacuna. Nunca vira HTML. */
 export function linhasDoRoteiro(roteiro: string, dados: { negocio: string; quemLiga: string; suaEmpresa?: string }): LinhaDoRoteiro[] {
   const preenchido = roteiro
-    .replace(/\[(?:sua empresa|tu empresa|your company|votre entreprise)\]/gi, () => dados.suaEmpresa ?? "")
+    .replace(/\[(?:sua empresa|tu empresa|your company|votre entreprise|uw bedrijf)\]/gi, () => dados.suaEmpresa ?? "")
     // `$` no nome do lead é texto: a função impede o `replace` de ler como padrão.
     .replace(/\[(?:nome d[ao] )?(?:neg[oó]cio|empresa|lead|cliente)\]/gi, () => dados.negocio)
     .replace(/\[(?:nombre del? )?(?:negocio|empresa|lead|cliente)\]/gi, () => dados.negocio)
     .replace(/\[(?:lead|client|business|company)(?: name)?\]/gi, () => dados.negocio)
     .replace(/\[(?:nom d(?:u |e la |e l['’]))?(?:lead|client|affaire|entreprise)\]/gi, () => dados.negocio)
-    .replace(/\[(?:seu nome|meu nome|nome de quem liga|tu nombre|mi nombre|your name|my name|votre nom|mon nom)\]/gi, () => dados.quemLiga)
+    .replace(/\[naam van de lead\]/gi, () => dados.negocio)
+    .replace(/\[(?:seu nome|meu nome|nome de quem liga|tu nombre|mi nombre|your name|my name|votre nom|mon nom|uw naam)\]/gi, () => dados.quemLiga)
     // O negrito colado de outro lugar: a tela mostra texto puro, e os asteriscos sobravam.
     .replace(/\*\*(.+?)\*\*/g, "$1");
   const linhas: LinhaDoRoteiro[] = [];

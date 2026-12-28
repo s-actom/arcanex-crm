@@ -311,6 +311,13 @@ describe("o aviso sai no idioma da organização", () => {
     }
   });
 
+  it("uses Dutch handoff text for both Dutch-speaking regions", () => {
+    const texto = textoDoAviso("pediu_humano", null, LEAD, "nl");
+    expect(texto).toMatch(/collega/);
+    expect(textoDoAviso("pediu_humano", null, LEAD, "nl-BE")).toBe(texto);
+    expect(textoDoAviso("pediu_humano", null, LEAD, "nl-NL")).toBe(texto);
+  });
+
   it("locale espanhol com região vale; sem locale ou idioma sem frases segue em português", () => {
     const es = textoDoAviso("pediu_humano", null, LEAD, "es");
     expect(textoDoAviso("pediu_humano", null, LEAD, "es-MX")).toBe(es);

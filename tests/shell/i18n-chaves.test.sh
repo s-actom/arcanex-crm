@@ -38,6 +38,7 @@ check "nenhuma chave de t() sem tradução em es/en, e as duas tabelas em parida
 check "pt-BR devolve a chave" igual "$(em pt-BR 't "Gerando segredos"')" "Gerando segredos"
 check "es traduz" igual "$(em es 't "Gerando segredos"')" "Generando secretos"
 check "en traduz" igual "$(em en 't "Gerando segredos"')" "Generating secrets"
+check "nl localizes installer messages" igual "$(em nl 't "Gerando segredos"')" "Bezig met het genereren van geheime sleutels"
 check "en troca os {N}" igual "$(em en 't "✓ {1} → {2} (aponta pra este VPS)" a.com 1.2.3.4')" "✓ a.com → 1.2.3.4 (points to this VPS)"
 check "en sem tradução volta a chave em português" igual "$(em en 't "frase que nenhuma tabela conhece"')" "frase que nenhuma tabela conhece"
 check "en com chave vazia não aborta" igual "$(em en 't ""; printf fim')" "fim"
@@ -53,6 +54,8 @@ check "o .env com ARCANEX_IDIOMA_CLI=en é lido" \
   igual "$(em pt-BR 'printf "ARCANEX_IDIOMA_CLI=en\n" > .env; NONINTERACTIVE=1 perguntar_idioma_cli; printf %s "$IDIOMA_CLI"')" en
 check "ARCANEX_IDIOMA_CLI=en no ambiente vence, mesmo com --yes" \
   igual "$(em pt-BR 'ARCANEX_IDIOMA_CLI=en NONINTERACTIVE=1 perguntar_idioma_cli; printf %s "$IDIOMA_CLI"')" en
+check "Dutch CLI locale survives an unattended rerun" \
+  igual "$(em pt-BR 'printf "ARCANEX_IDIOMA_CLI=nl\n" > .env; NONINTERACTIVE=1 perguntar_idioma_cli; printf %s "$IDIOMA_CLI"')" nl
 check "valor inválido no .env é ignorado (pt-BR)" \
   igual "$(em pt-BR 'printf "ARCANEX_IDIOMA_CLI=fr\n" > .env; NONINTERACTIVE=1 perguntar_idioma_cli; printf %s "$IDIOMA_CLI"')" pt-BR
 check "--yes sem idioma guardado continua em pt-BR" \
@@ -81,13 +84,13 @@ while True:
 print(saida.decode(errors="replace").replace("\r", ""))
 PY
 }
-for caso in ":en" "1:en" "2:pt-BR" "3:es" "xyz:en"; do
+for caso in ":en" "1:en" "2:pt-BR" "3:es" "4:nl" "Nederlands:nl" "xyz:en"; do
   r="${caso%%:*}"; esperado="${caso##*:}"
   saida="$(pergunta "$r")"
   check "pergunta com resposta '${r:-Enter}' escolhe $esperado" bash -c 'printf "%s" "$1" | grep -q "IDIOMA=$2\$"' _ "$saida" "$esperado"
 done
-check "a pergunta oferece English, Português e Español" \
-  bash -c 'o="$(cat)"; for t in "1) English" "2) Português" "3) Español" "Enter = 1"; do printf "%s" "$o" | grep -q -- "$t" || exit 1; done' <<<"$(pergunta "")"
+check "the language prompt includes English, Portuguese, Spanish and Dutch" \
+  bash -c 'o="$(cat)"; for t in "1) English" "2) Português" "3) Español" "4) Nederlands" "Enter = 1"; do printf "%s" "$o" | grep -q -- "$t" || exit 1; done' <<<"$(pergunta "")"
 
 # O instalador de uma pergunta fala inglês (recusa antes de qualquer efeito colateral)
 ss() { SUBSTITUIR_SUPABASE_NUVEM=1 ARCANEX_IDIOMA_CLI="$1" bash "$KIT/install-single-server.sh" "${@:2}" 2>&1 || true; }

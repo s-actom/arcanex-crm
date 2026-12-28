@@ -3,7 +3,7 @@
  * goes to them? If not, the notice of the system follows it. In doubt it follows: told twice is better
  * than not told.
  */
-import { normal } from './promessas-do-texto';
+import { ANUNCIA_PESSOA_NL, normal } from './promessas-do-texto';
 
 const FRASES = /(?<=[.!?…;])\s+|(?<=[。！？；])|\n+/u;
 const ORACOES = /[,:]\s+|[，：]|\s(?:mas|porem|but|however|pero|mais|ama|fakat)\s/u;
@@ -58,7 +58,7 @@ export function afirmaQuePassou(texto: string): boolean {
     .split(FRASES)
     .map((f) => normal(f))
     .filter((f) => !/[?？]\W*$/u.test(f) && !CONDICAO.test(f))
-    .some((f) => f.split(ORACOES).some((o) => !NAO_FAZ.test(o) && PASSA.some((p) => p.test(o))));
+    .some((f) => ANUNCIA_PESSOA_NL.test(f) || f.split(ORACOES).some((o) => !NAO_FAZ.test(o) && PASSA.some((p) => p.test(o))));
 }
 
 /** WhatsApp refuses a text of more than 4096 characters, and the notice may follow this one. */

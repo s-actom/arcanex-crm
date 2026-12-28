@@ -30,7 +30,7 @@
       "sha256": "488df1e9c70864b1dc6c936aaf00ba47d3281789fcec4a04cfc473fd78a84990",
       "byte_length": 3927,
       "publisher_label": "Arcanex",
-      "repository": "https://github.com/s-actom/arcanexcrm",
+      "repository": "https://github.com/s-actom/arcanex-crm",
       "tags": [
         "ecommerce",
         "vendas",
@@ -66,7 +66,7 @@
       "sha256": "7c2466ab16e6193bf357cf0f65c1508df95208dba7269360ecde29cfebe4c26a",
       "byte_length": 3322,
       "publisher_label": "Arcanex",
-      "repository": "https://github.com/s-actom/arcanexcrm",
+      "repository": "https://github.com/s-actom/arcanex-crm",
       "tags": [
         "equipe",
         "treinamento"
@@ -101,7 +101,7 @@
       "sha256": "7ff94609c2cfb956200db11bb0ef321845fbb9ee82caba35647dbe98bfd4ec36",
       "byte_length": 3522,
       "publisher_label": "Arcanex",
-      "repository": "https://github.com/s-actom/arcanexcrm",
+      "repository": "https://github.com/s-actom/arcanex-crm",
       "tags": [
         "clinica",
         "retorno",

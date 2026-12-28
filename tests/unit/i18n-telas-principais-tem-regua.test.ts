@@ -226,6 +226,6 @@ describe("os idiomas de verdade", () => {
     // de tela em `tests/unit/i18n-espanhol-cobre-a-tela.test.ts`. Um idioma
     // `completo` que estivesse abaixo de 2/3 aqui não é problema DESTA régua.
     const completos = REGISTRO_DE_IDIOMAS.filter((idioma) => idioma.nivel === "completo");
-    expect(completos.map((idioma) => idioma.codigo)).toEqual(["en", "pt-BR", "es"]);
+    expect(completos.map((idioma) => idioma.codigo)).toEqual(["en", "pt-BR", "es", "nl"]);
   });
 });

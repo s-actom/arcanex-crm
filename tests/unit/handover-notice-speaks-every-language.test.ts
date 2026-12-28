@@ -35,6 +35,7 @@ const OWN: Record<string, [RegExp, RegExp]> = {
   en: [/\b(you|your|team|staff)\b/i, /\b(você|seu|equipe|equipa|uma?|tu|votre)\b/i],
   es: [/\b(tu|te|contigo|equipo|automátic[oa]s)\b/i, /\b(você|seu|equipe|equipa|vous)\b/i],
   fr: [/\b(vous|votre|automatiques?|conversation|une personne)\b/i, /\b(você|seu|equipe|equipa|you)\b/i],
+  nl: [/\b(u|uw|collega|gesprek|verzoek|bericht|berichten)\b/i, /\b(você|seu|equipe|equipa|you|your|vous|votre)\b/i],
   tr: [/ekib|ekip|siz|otomatik/i, /\b(você|seu|equipe|equipa|you)\b/i],
   "zh-CN": [/[您团队]/, /[a-zà-ü]/i],
 };

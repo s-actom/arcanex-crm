@@ -14,7 +14,7 @@
 
 ```bash
 SHA=$(git rev-parse HEAD)
-gh api "repos/s-actom/arcanex-crm/actions/runs?head_sha=$SHA" \
+gh api "repos/s-actom/arcanexcrm/actions/runs?head_sha=$SHA" \
   --jq '.workflow_runs[] | "\(.name): \(.status) / \(.conclusion // "-")"'
 gh pr checks <número>          # o resumo por check
 ```

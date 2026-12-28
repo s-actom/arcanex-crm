@@ -60,7 +60,7 @@ describe.each(["test", "production"])("idiomaDaTranscricao, with NODE_ENV=%s", (
   it.each([
     ["pt-BR", "pt"], ["pt-PT", "pt"], ["pt", "pt"], ["pt_BR", "pt"],
     ["es", "es"], ["es-AR", "es"], ["en", "en"], ["en-US", "en"], ["fr", "fr"], ["fr-CA", "fr"],
-    ["tr", "tr"], ["zh-CN", "zh"],
+    ["tr", "tr"], ["zh-CN", "zh"], ["nl", "nl"], ["nl-BE", "nl"], ["nl-NL", "nl"],
   ])("%s is transcribed as %s", (locale, code) => {
     expect(language(locale)).toBe(code);
   });

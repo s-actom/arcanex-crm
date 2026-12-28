@@ -173,8 +173,36 @@ const LUGAR = String.raw`(?:o |a |ao |as |os |the |our |el |la |al |le |l'|au |n
 /** Whoever visits the customer. "The technician comes on Friday" answers; that they will call promises. */
 const TECNICO = String.raw`(?:um|uma|o|a|do|no|ao|dos|nossos|nosso|an|the|our|of|un|el|al|del|de|nuestros|nuestro|le|les|nos|notre) (?:tecnic[oa]s?|technicians?|engineers?|techniciens?|techniciennes?)`;
 
+// Dutch separates the verb from its particle: "ik verbind u door", "ik zal u doorverbinden".
+const PESSOA_NL = "(?:iemand(?: van (?:ons|het) team)?|(?:een van (?:onze|mijn)|een|de|het|mijn|onze|ons) (?:collega(?:'s)?|medewerkers?|team|klantenservice|adviseur|specialist|manager|teamlid))";
+const AGORA_NL = '(?:(?:nu|meteen|direct|zo|straks|zo snel mogelijk|binnenkort|vandaag|vanmiddag|morgen) )?';
+const GESPREK_NL = '(?:(?:het|dit|uw|je) gesprek|(?:de|deze|uw|je) (?:chat|zaak))';
+const VERZOEK_NL = ou(GESPREK_NL, 'dit', 'dat', 'het', '(?:uw|je) (?:vraag|verzoek|bericht|dossier)');
+const STELLING_NL = String.raw`^(?!.*\b(?:als|indien|zodra|wanneer|nadat|voordat|tenzij|misschien|mogelijk dat)\b).*\b`;
+const PASSA_NL = ou(
+  `ik verbind (?:u|je) ${AGORA_NL}(?:(?:door )?met|door naar) ${PESSOA_NL}`,
+  `ik (?:zal|ga) (?:u|je) ${AGORA_NL}(?:doorverbinden met ${PESSOA_NL}|met ${PESSOA_NL} doorverbinden)`,
+  `ik (?:draag ${GESPREK_NL} ${AGORA_NL}over aan|zet (?:u|je|${GESPREK_NL}) ${AGORA_NL}door naar) ${PESSOA_NL}`,
+  `ik (?:zal|ga) ${GESPREK_NL} ${AGORA_NL}overdragen aan ${PESSOA_NL}`,
+  `${PESSOA_NL} (?:neemt ${GESPREK_NL} ${AGORA_NL}over|zal ${GESPREK_NL} ${AGORA_NL}overnemen|helpt (?:u|je) ${AGORA_NL}verder)`,
+);
+const RESPONDE_NL = `${PESSOA_NL} ${ou(
+  `belt (?:u|je) ${AGORA_NL}terug`,
+  `neemt ${AGORA_NL}contact (?:met (?:u|je) op|op met (?:u|je))`,
+  `zal (?:u|je) ${AGORA_NL}(?:antwoorden|terugbellen|helpen|contacteren)`,
+  `zal ${AGORA_NL}contact met (?:u|je) opnemen`,
+)}`;
+// Asking a colleague promises human involvement but does not announce a takeover.
+export const ANUNCIA_PESSOA_NL = new RegExp(String.raw`${STELLING_NL}${ou(PASSA_NL, RESPONDE_NL)}\b`);
+
 /** The AI hands it over, or asks: "I'll pass this on to a colleague", "I need to check with the team". */
 const PASSO_A_ALGUEM: readonly RegExp[] = [
+  String.raw`${STELLING_NL}${PASSA_NL}\b`,
+  String.raw`${STELLING_NL}ik (?:vraag (?:het |dit |dat )?(?:even )?(?:na bij |aan )?${PESSOA_NL}|schakel ${PESSOA_NL} in)\b`,
+  String.raw`${STELLING_NL}ik (?:geef|stuur) ${VERZOEK_NL} door (?:aan|naar) ${PESSOA_NL}\b`,
+  String.raw`${STELLING_NL}ik (?:zal|ga) ${VERZOEK_NL} (?:even )?(?:(?:doorgeven aan|doorsturen naar|navragen bij) ${PESSOA_NL}|(?:aan|naar|bij) ${PESSOA_NL} (?:doorgeven|doorsturen|navragen))\b`,
+  String.raw`${STELLING_NL}ik neem ${AGORA_NL}contact (?:op met ${PESSOA_NL}|met ${PESSOA_NL} op)\b`,
+  String.raw`\bik heb ${VERZOEK_NL} (?:al )?(?:(?:doorgegeven aan|doorgestuurd naar|overgedragen aan) ${PESSOA_NL}|(?:aan|naar) ${PESSOA_NL} (?:doorgegeven|doorgestuurd|overgedragen))\b`,
   ...PASSAGENS.map((l) => String.raw`\b${l.entrego} ${ate(9)}(?:a |con |para |com |to |with |avec )?${l.alguem}\b`),
   // "I'll flag it for somebody to look at", "para que la vea una persona".
   ...PASSAGENS.map(
@@ -196,6 +224,7 @@ const PASSO_A_ALGUEM: readonly RegExp[] = [
 
 /** They will act: "someone from the team will get back to you", "um colega liga-lhe". */
 const ALGUEM_VAI: readonly RegExp[] = [
+  String.raw`${STELLING_NL}${RESPONDE_NL}\b`,
   ...PASSAGENS.map((l) => String.raw`^(?=.*\b${l.alguem}\b).*(?<![\p{L}])${l.vem}\b(?! se\b)`),
   // A technician.
   String.raw`\b${TECNICO}\b,? ${ate(3)}(?:vai (?:contactar|ligar|responder)|ira (?:contacta|ligar|responder)\S*|(?:contactar|ligar|responder|telefonar)a|(?:lhe|te) (?:liga|responde|contacta)|(?:liga|responde|contacta) (?:lhe|te)|will (?:call|contact|reply|get back|be in touch|reach out|message|email)|(?:te|le) (?:llamara|contactara|respondera|escribira)|(?:va a|se pondra en) (?:contact|llam|respond)\w*|vous (?:contactera|rappellera|repondra)|va vous (?:contacter|rappeler|repondre))\b`,
@@ -285,7 +314,12 @@ const LHE = String.raw`(?:(?:lhe|te|o|a|os|as|vos|isso|voce|le|lo|la|se|les|los|
 /** "I see THAT it left" reports. "I'll see IF it left" does not. */
 const NAO_RELATA = String.raw`(?! (?:(?:lhe|te|o|a|voce|vos|le|vous|aqui|ici|here) )?(?:que|qu'\S+)\b)`;
 
+const TUSSEN_NL = String.raw`(?:(?!(?:niet|nooit|geen)\b)[\w']+ ){0,6}`;
 const VOU_VERIFICAR: readonly RegExp[] = [
+  String.raw`\b(?:ik (?:zal|ga|moet)|laat (?:me|mij)) ${TUSSEN_NL}(?:kijken|nakijken|nagaan|navragen|uitzoeken|opzoeken|controleren|bekijken|terugbellen)\b`,
+  String.raw`\bik (?:controleer|check|bekijk) (?!niet\b|geen\b)|\bik kijk (?:(?:even )?of\b|even[.!…]*$)`,
+  String.raw`\bik (?:(?:kijk|ga) ${TUSSEN_NL}na|zoek ${TUSSEN_NL}(?:op|uit))\b`,
+  String.raw`\bik kom (?:hier|daar|er) ${AGORA_NL}op terug\b|\b(?:ik laat|laat ik) (?:het |dit |dat )?(?:u|je) ${AGORA_NL}weten\b(?! dat )`,
   // I will / I need to + check, ask, come back.
   String.raw`\b${COMPROMISSO.pt} ${ate(3)}${VERIFICAR.pt}\b`,
   String.raw`\b${COMPROMISSO.en} ${ate(3)}${VERIFICAR.en}\b`,
@@ -356,6 +390,7 @@ const CHINES_JA_FEITO = /(?:已经|已|查|确认|核实|核对|问|检查)(?:�
 /** "One moment", "hold on": said alone or before the reason, never "it takes a minute" or "a good moment to". */
 const UM_MOMENTO = new RegExp(
   [
+    String.raw`^(?:even geduld|(?:(?:even )?een moment|(?:een )?(?:momentje|ogenblik(?:je)?))(?: geduld)?|wacht (?:u )?even)(?=$|[.,!…]| (?:alstublieft|alsjeblieft))`,
     String.raw`^(?:(?!(?:prend|leva|demora|tarda|dura|takes?|lasts?|em|in|within|dentro|cada|every|each|chaque|todos?|por|per|par)\b)[^\s,.!…]+,? ){0,3}?(?:(?:so|solo|just|juste|only|apenas|dame|deme|me da|da me|de me|give me|donnez moi) )?(?:um|uns|un|unos|une|one|a|bir|birkac|quelques|dois|two|dos|deux|five|cinco) (?:(?:petit|pequeno|pequeno|quick|couple of|momento|short) )?(?:momento|momentinho|momentito|instante|instantinho|instants?|minutos?|minutinhos?|minutito|segundos?|segundinhos?|segundito|segs?|bocadinho|bocado|pouquinho|moments?|minutes?|mins?|seconds?|secs?|secondes?|dakika|saniye|dk|sn|an)(?=$| ?[.,!…]| (?:por favor|please|por fa|s'il|svp|lutfen|bekle|que (?:eu |ja |vou |te |le |lo |ya |voy |je )|enquanto|while|mientras|pendant|le temps|para eu|and (?:i|let)|e (?:ja|eu|vou)|y (?:te|le|lo|ya)|et je|vou|ja|i'll|let me|i'm|voy|je|isterim|rica))`,
     // "Give me a second to…", with whatever comes after it.
     String.raw`\b(?:give me|dame|deme|da me|de me|me da|me de|donnez moi|donne moi|laissez moi|allow me|permita me|permit[ae]me|bana|(?:i|we)(?:'ll)? (?:just )?need|preciso (?:so )?de|precisamos de|necesit(?:o|amos)|besoin de|il me faut)(?: (?:so|solo|just|juste|only|apenas))?(?: (?:um|uns|un|unos|une|a|one|bir|birkac|quelques|another|two|dois|dos|deux|five|cinco))?(?: (?:couple of|few|petite?|quick|pequeno))? (?:moment\w*|instant\w*|minut\w*|segund\w*|seconds?|secs?|mins?|secondes?|bocad\w+|dakika|saniye|tiempo|tempo|temps|time)\b`,
@@ -381,10 +416,10 @@ const NAO_CONSIGO =
   /\b(?:nao (?:consigo|tenho|posso|sei)|(?:can't|cannot|can not|don't have|don't know|do not have)|no (?:puedo|tengo|se)|(?:ne|n')\S* ?(?:peux|ai|sais|pouvons|avons) pas|(?:goremiyorum|bilmiyorum|erisemiyorum))\b|(?:看不到|无法|不知道|查不到)/;
 
 const prometeVerificar = (f: string): boolean => {
-  if (ehPergunta(f)) return PEDE_UM_MOMENTO.test(f);
-  if (OFERTA.test(f)) return false;
+  if (ehPergunta(f)) return PEDE_UM_MOMENTO.test(f) || /\b(?:kunt u|kun je|wilt u) even wachten\b/.test(f);
+  if (OFERTA.test(f) || /\bals (?:u|je) (?:dat )?wilt?\b/.test(f)) return false;
   if (UM_MOMENTO.test(f)) return true;
-  if (DADO_DO_CLIENTE.test(f) || JA_DIZ_O_RESULTADO.test(f) || CHINES_JA_FEITO.test(f)) return false;
+  if (DADO_DO_CLIENTE.test(f) || JA_DIZ_O_RESULTADO.test(f) || CHINES_JA_FEITO.test(f) || /\ben (?:ik )?zie dat\b/.test(f)) return false;
   return VOU_VERIFICAR.some((p) => p.test(f));
 };
 
@@ -395,9 +430,10 @@ const prometeVerificar = (f: string): boolean => {
 export function ficaPorVerificar(texto: string): boolean {
   const fs = frases(texto);
   const ultima = fs.findLastIndex(prometeVerificar);
-  return ultima >= 0 && fs.slice(ultima + 1).every((f) => NAO_RESPONDE.test(f) || NAO_CONSIGO.test(f));
+  return ultima >= 0 && fs.slice(ultima + 1).every((f) => NAO_RESPONDE.test(f) || NAO_CONSIGO.test(f) || CORTESIA_NL.test(f));
 }
 
+const CORTESIA_NL = /^(?:alstublieft|alsjeblieft|(?:bedankt|dank u) voor uw geduld)[.!]*$/;
 const CORTESIA =
   /^(?:(?:ola|oi|bom dia|boa (?:tarde|noite)|certo|claro|perfeito|ok(?:ay)?|por favor|se faz favor|(?:muito )?obrigad[oa]|desculp\w+(?: a (?:espera|demora))?|hi|hello|sure|please|thank you|thanks|sorry|hola|vale|gracias|bonjour|bien sur|s'il (?:vous|te) plait|merci|merhaba|tamam|lutfen|tesekkurler)(?: \p{L}+)?|您好|你好|好的|请|谢谢)[.!。！]*$/u;
 const oracoes = (texto: string): string[] => frases(texto).flatMap((f) => f.split(/[,，]\s*/)).filter((o) => o !== '');
@@ -407,5 +443,5 @@ const oracoes = (texto: string): string[] => frases(texto).flatMap((f) => f.spli
  */
 export const soPedeEspera = (texto: string): boolean => {
   const partes = oracoes(texto);
-  return partes.some(prometeVerificar) && partes.every((o) => !/\p{N}/u.test(o) && (prometeVerificar(o) || CORTESIA.test(o)));
+  return partes.some(prometeVerificar) && partes.every((o) => !/\p{N}/u.test(o) && (prometeVerificar(o) || CORTESIA.test(o) || CORTESIA_NL.test(o)));
 };

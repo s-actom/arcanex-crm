@@ -212,7 +212,7 @@ export function FormularioDaDefinicao({
           >
             {IDIOMAS_DA_DEFINICAO.map((i) => (
               <option key={i.codigo} value={i.codigo}>
-                {t(i.rotulo)} ({i.codigo})
+                {"nomeNativo" in i ? i.nomeNativo : t(i.rotulo)} ({i.codigo})
               </option>
             ))}
           </select>

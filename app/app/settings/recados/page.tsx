@@ -12,7 +12,7 @@ import { BotaoAbrirRecados, RecadosClient } from "./_client";
 /** Só quem vê a tela recebe o título: na página de não encontrada, "Recados" na aba confirmaria que ela existe. */
 export async function generateMetadata() {
   const user = await loadAuthUser();
-  return user && podeVerRecados(user) ? { title: "Recados" } : {};
+  return user && podeVerRecados(user) ? { title: traduzir("Recados", user.idioma) } : {};
 }
 export const dynamic = "force-dynamic";
 

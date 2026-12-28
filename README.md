@@ -167,10 +167,14 @@ name, conversation, customer or version of your system.
 
 ## Status and limits
 
-v1.3.2 defaults to
-English. Brazilian and European Portuguese and Spanish are also available, and
-French covers the main screens. The project keeps release
-validation and known limits in its [release report](docs/reports/2026-12-07-final-completion.md).
+Version 1.4.0 defaults to English. English, Brazilian Portuguese, Spanish and
+Dutch (Nederlands) have full interface coverage. European Portuguese and French
+cover the main screens and fall back to Brazilian Portuguese where needed.
+
+Belgium and the Netherlands share one Dutch option (`nl`). Changing the
+interface language leaves the company's country, currency and time zone
+unchanged. See [language and regional settings](docs/operations/internationalization.md)
+and the [release notes](CHANGELOG.md).
 
 The agent runtime uses prompts, retrieval and tools. Model training and live
 traffic splitting are outside its scope. Human oversight uses handoff and

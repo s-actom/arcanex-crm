@@ -11,6 +11,7 @@ const TEXTOS: Record<string, string> = {
   es: "Recibimos tu mensaje y quedó registrado. Nuestra respuesta va a tardar un poco más de lo normal.",
   en: "We got your message and it's on record. Our reply will take a little longer than usual.",
   fr: "Nous avons bien reçu votre message. Notre réponse prendra un peu plus de temps que d'habitude.",
+  nl: "We hebben uw bericht ontvangen. Onze reactie duurt iets langer dan gebruikelijk.",
   tr: "Mesajınızı aldık ve kaydettik. Yanıtımız her zamankinden biraz daha uzun sürecek.",
   zh: "您的消息我们已经收到并登记，这次回复会比平时稍慢一些。",
 };

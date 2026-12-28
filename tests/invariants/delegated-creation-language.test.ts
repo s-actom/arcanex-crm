@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { IDIOMAS } from "@/lib/i18n/idiomas";
@@ -70,6 +71,31 @@ describe("organization created by the platform admin", () => {
   const REGION = "select timezone || '|' || currency || '|' || coalesce(country, '-') from public.organizations";
   const DEFAULTS = "America/Sao_Paulo|BRL|-";
 
+  it("creates a Dutch pipeline without choosing a region", () => {
+    const out = sql(`${asAdmin} ${create("nl")} ${BORN}
+      ${REGION} where slug = 'probe-9828' and region_undecided;
+      rollback;`);
+    expect(out.split("\n")).toContain("nl|Bestellingen");
+    expect(lastRow(out)).toBe(DEFAULTS);
+  });
+
+  it("adds Dutch on upgrade without renaming an existing pipeline", () => {
+    const migration = (name: string) => readFileSync(`supabase/migrations/${name}.sql`, "utf8");
+    const dutch = migration("20261227220000_9859_dutch_organization_language");
+    const out = sql(`${asAdmin}
+      ${migration("20261223120200_9828_delegated_creation_language")}
+      ${migration("20261223120300_9830_admin_creation_region")}
+      insert into public.organizations (slug, legal_name, display_name, locale)
+        values ('prior-9859', 'Prior', 'Prior', 'nl');
+      ${dutch}
+      ${dutch}
+      ${create("nl")}
+      ${BORN}
+      ${BORN.replace("probe-9828", "prior-9859")}
+      rollback;`);
+    expect(out.split("\n").slice(-3)).toEqual(["nl|Bestellingen", "nl|Orders", "ROLLBACK"]);
+  });
+
   it.each([
     ["timezone", "Mars/Base"],
     ["currency", "XXX"],
@@ -103,8 +129,8 @@ describe("organization created by the platform admin", () => {
     expect(born(asAdmin + create(null))).toBe("en|Orders");
   });
 
-  it("refuses a language the product does not serve", () => {
-    expect(() => sql(`${asAdmin} ${create("xx")} rollback;`)).toThrow(/idioma_invalido/);
+  it.each(["xx", "nl-BE", "nl-NL"])("refuses the unsupported locale %s", (locale) => {
+    expect(() => sql(`${asAdmin} ${create(locale)} rollback;`)).toThrow(/idioma_invalido/);
   });
 
   it("replaying the same key returns the same organization", () => {
@@ -171,6 +197,7 @@ describe("organization created by an agency", () => {
 
   it("is born in the agency's language", () => {
     expect(born(byAgency())).toBe("pt-PT|Encomendas");
+    expect(born(byAgency().replace("'pt-PT'", "'nl'"))).toBe("nl|Bestellingen");
   });
 
   it("stores the region it is given, and only on the new company", () => {

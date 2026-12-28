@@ -45,6 +45,7 @@ const LIGACAO: Record<Idioma, string> = {
   "pt-PT": "que é",
   es: "que es",
   fr: "qui est",
+  nl: "activiteiten",
 };
 
 const NOME_PADRAO: Record<Idioma, string> = {
@@ -53,6 +54,7 @@ const NOME_PADRAO: Record<Idioma, string> = {
   "pt-PT": "Assistente de IA",
   es: "Asistente de IA",
   fr: "Assistant IA",
+  nl: "AI-assistent",
 };
 
 const PROMPT_BODIES: Record<Idioma, Record<PromptTemplate, (onde: string) => string>> = {
@@ -95,6 +97,14 @@ const PROMPT_BODIES: Record<Idioma, Record<PromptTemplate, (onde: string) => str
       `Vous répondez aux clients de ${n}. Parlez de façon objective, cordiale et professionnelle. Allez droit au but sans paraître froid et terminez toujours en indiquant la prochaine étape.`,
     support_minimal: (n) =>
       `Vous répondez aux clients de ${n}. Répondez par des phrases courtes, demandez seulement le nécessaire et appelez une personne de l'équipe dès que la question dépasse votre portée.`,
+  },
+  nl: {
+    ecommerce_friendly: (n) =>
+      `Je helpt de klanten van ${n}. Spreek vriendelijk en persoonlijk. Begroet de klant, achterhaal wat die nodig heeft en bied duidelijke opties. Bevestig de details voordat je actie onderneemt.`,
+    ecommerce_professional: (n) =>
+      `Je helpt de klanten van ${n}. Communiceer duidelijk, vriendelijk en professioneel. Kom snel ter zake en sluit altijd af met de volgende stap.`,
+    support_minimal: (n) =>
+      `Je helpt de klanten van ${n}. Antwoord in korte zinnen, vraag alleen wat je nodig hebt en schakel een collega in zodra je de vraag zelf niet kunt beantwoorden.`,
   },
 };
 

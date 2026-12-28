@@ -1,7 +1,7 @@
-import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
 import { listarManifestacoesDaOuvidoria } from "@/app/actions/ouvidoria/listar-manifestacoes";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { acessoDaOuvidoria } from "@/lib/ouvidoria/acesso";
 import { statusPedido } from "@/lib/ouvidoria/tela";
@@ -36,7 +36,7 @@ import { TabelaDeManifestacoes } from "./_tabela";
  * cai em 1, e o tamanho da página não é parâmetro.
  */
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Ouvidoria" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Ouvidoria"));
 
 export default async function OuvidoriaPage({
   searchParams,

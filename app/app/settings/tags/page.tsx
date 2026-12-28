@@ -31,6 +31,7 @@ import { janelaDeTags } from "./_janela";
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { tagsPageQuerySchema, tagsPageResultSchema } from "@/lib/schemas/tags";
 import { redirect } from "next/navigation";
 
@@ -45,7 +46,7 @@ import { PainelDeTags } from "./_painel";
 import { TagDeContatoNovoForm } from "./_tag-de-contato-novo-form";
 import { TagsInternasForm } from "./_tags-internas-form";
 
-export const metadata = { title: "Tags" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Tags"));
 export const dynamic = "force-dynamic";
 
 const queryDaTela = tagsPageQuerySchema.extend({

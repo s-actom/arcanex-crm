@@ -14,10 +14,12 @@ import type { Idioma } from "./idiomas";
 
 import en from "./traducoes/en.json";
 import fr from "./traducoes/fr.json";
+import nl from "./traducoes/nl.json";
 import ptPT from "./traducoes/pt-PT.json";
 
-export const CATALOGOS_EMBUTIDOS: Partial<Record<Idioma, Readonly<Record<string, string>>>> = {
+export const CATALOGOS_EMBUTIDOS: Record<Exclude<Idioma, "pt-BR" | "es">, Readonly<Record<string, string>>> = {
   en,
   fr,
+  nl,
   "pt-PT": ptPT,
 };
