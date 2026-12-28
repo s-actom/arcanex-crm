@@ -30,6 +30,7 @@
 import { redirect } from "next/navigation";
 
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { marcaDaInstalacao } from "@/lib/branding/instalacao";
@@ -45,7 +46,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { FormularioDaMarcaDaOrganizacao } from "./_form";
 import { DominioDeEnvio } from "./_dominio-de-envio";
 
-export const metadata = { title: "Marca" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Marca"));
 export const dynamic = "force-dynamic";
 
 export default async function MarcaDaOrganizacaoPage() {

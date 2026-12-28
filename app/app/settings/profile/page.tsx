@@ -1,11 +1,13 @@
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
 import { requireAuth } from "@/lib/auth/server";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { SEM_PREFERENCIA_DE_IDIOMA } from "@/lib/schemas/settings";
 import { ProfileForm } from "./_form";
 
 export const dynamic = "force-dynamic";
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Perfil"));
 
 export default async function ProfilePage() {
   const user = await requireAuth();

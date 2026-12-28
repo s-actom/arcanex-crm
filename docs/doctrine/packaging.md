@@ -73,7 +73,7 @@ worker:
 
 # CERTO — imagem publicada; o build fica ao lado, como escape
 worker:
-  image: ${WORKER_IMAGE:-ghcr.io/s-actom/arcanex-crm-worker:stable}
+  image: ${WORKER_IMAGE:-ghcr.io/s-actom/arcanexcrm-worker:stable}
   build: { context: ., dockerfile: Dockerfile.worker }
 ```
 
@@ -428,7 +428,7 @@ do banco. É o passo que mais trava na estreia de uma imagem nova.
 [ ] 2. Nenhuma variável nova é obrigatória sem default (grep no diff de .env.example)
 [ ] 3. O número da versão NUNCA foi publicado antes:
        git tag --list 'vX.Y.Z'                     → vazio
-       ghcr_status arcanex-crm X.Y.Z               → 404
+       ghcr_status arcanexcrm X.Y.Z               → 404
 [ ] 4. Os pins upstream foram revisitados: `waha`, `srh`, `redis`, `caddy`, `postgres`.
        Bumpar ou confirmar que ficam — congelar sem revisar é como o `srh` ficou
        três versões atrás sem ninguém decidir isso
@@ -437,17 +437,17 @@ do banco. É o passo que mais trava na estreia de uma imagem nova.
 [ ] 6. O run de publicação ficou verde:
        gh run list --workflow=publish-image.yml --limit 3
 [ ] 7. As QUATRO imagens existem E são públicas nesta versão, com AMD64 e ARM64:
-       for i in arcanex-crm arcanex-crm-worker arcanex-crm-scheduler arcanex-crm-voice-agent; do
+       for i in arcanexcrm arcanexcrm-worker arcanexcrm-scheduler arcanexcrm-voice-agent; do
          echo "$i: $(ghcr_status $i X.Y.Z)"; done      → 200 nas quatro
        Para cada uma, `docker buildx imagetools inspect` deve listar as duas plataformas.
        403 em alguma? Torne o pacote público ANTES de seguir
 [ ] 8. A imagem reporta a versão certa:
-       docker run --rm ghcr.io/s-actom/arcanex-crm:X.Y.Z \
+       docker run --rm ghcr.io/s-actom/arcanexcrm:X.Y.Z \
          node -e 'console.log(process.env.APP_VERSION)'   → X.Y.Z
 [ ] 9. O workflow de release gerou a GitHub Release e o CHANGELOG da versão;
        não crie uma segunda release manualmente
 [ ] 10. SÓ AGORA: `stable` e X.Y.Z são o MESMO digest, nas quatro imagens:
-        for i in arcanex-crm arcanex-crm-worker arcanex-crm-scheduler arcanex-crm-voice-agent; do
+        for i in arcanexcrm arcanexcrm-worker arcanexcrm-scheduler arcanexcrm-voice-agent; do
           for t in X.Y.Z stable; do
             echo -n "$i:$t "; docker buildx imagetools inspect \
               ghcr.io/s-actom/$i:$t --format '{{.Manifest.Digest}}'; done; done

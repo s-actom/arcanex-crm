@@ -1,10 +1,11 @@
 import { redirect } from "next/navigation";
 
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ModelosDeProposta } from "./_client";
 
-export const metadata = { title: "Modelos de proposta" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Modelos de proposta"));
 
 export default async function ModelosDePropostaPage() {
   const user = await requireAuth();

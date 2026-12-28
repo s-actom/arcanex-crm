@@ -1,5 +1,5 @@
-import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { cadenciasLigadas } from "@/lib/cadencias/modulo";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -8,7 +8,7 @@ import { ROLE_RANK } from "@/lib/auth/types";
 import { ListaDeCadencias } from "./_components/ListaDeCadencias";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Cadências" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Cadências"));
 
 export default async function CadenciasPage() {
   const user = await requireAuth();

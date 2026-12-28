@@ -184,6 +184,15 @@ export const REGISTRO_DE_IDIOMAS = [
     nivel: "telas_principais",
     mantenedor: null,
   },
+  {
+    codigo: "nl",
+    nomeNativo: "Nederlands",
+    rotuloCurto: "NL",
+    tagBcp47: "nl",
+    subtagsDoNavegador: ["nl"],
+    nivel: "completo",
+    mantenedor: null,
+  },
 ] as const satisfies readonly IdiomaRegistrado[];
 
 export type IdiomaDoRegistro = (typeof REGISTRO_DE_IDIOMAS)[number];

@@ -126,6 +126,8 @@ describe("perfilDaEmpresaNova — a regra", () => {
     // The browser's language names a country, not a place: no zone, so no currency either.
     [{ idioma: "pt-PT", acceptLanguage: "en-US" }, { locale: "pt-PT" }],
     [{ idioma: "en", acceptLanguage: "en-GB" }, { locale: "en" }],
+    [{ idioma: "nl", acceptLanguage: "nl-BE" }, { locale: "nl" }],
+    [{ idioma: "nl", fuso: "America/Mexico_City", acceptLanguage: "nl-NL" }, { locale: "nl", timezone: "America/Mexico_City", currency: "MXN" }],
     [{ idioma: "pt-PT", fuso: "UTC", acceptLanguage: "en-US" }, { locale: "pt-PT", timezone: "UTC" }],
     [{ idioma: "es", fuso: "Etc/UTC", acceptLanguage: "es-MX" }, { locale: "es", timezone: "America/Mexico_City", currency: "MXN" }],
   ])("zone, currency and country are born together, or not at all: %j", (clues, born) => {

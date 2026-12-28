@@ -102,7 +102,7 @@ describe("linhasDoRoteiro", () => {
   it("o roteiro padrão é neutro em todo idioma com roteiro: não vende produto, e as lacunas se preenchem", () => {
     // Ele vai para TODA instalação, de qualquer nicho. Vender "atendente de IA no WhatsApp"
     // aqui era o pitch de quem escreveu o PR, não o do cliente que instala.
-    for (const idioma of ["pt-BR", "es", "en", "fr"]) {
+    for (const idioma of ["pt-BR", "es", "en", "fr", "nl"]) {
       const roteiro = roteiroPadrao(idioma);
       expect(roteiro).not.toMatch(/\bIA\b|\bAI\b|WhatsApp|Google Meet|atendente/i);
       const texto = linhasDoRoteiro(roteiro, { negocio: "Pet Exemplo", quemLiga: "Caio", suaEmpresa: "Clínica Sol" })
@@ -111,11 +111,12 @@ describe("linhasDoRoteiro", () => {
       expect(texto).toContain("Pet Exemplo");
       expect(texto).toContain("Caio");
       expect(texto).toContain("Clínica Sol");
-      expect(texto).not.toMatch(/\[(?:nome do lead|nombre del lead|lead name|seu nome|tu nombre|your name|sua empresa|tu empresa|your company|nom du lead|votre nom|votre entreprise)\]/i);
+      expect(texto).not.toMatch(/\[(?:nome do lead|nombre del lead|lead name|seu nome|tu nombre|your name|sua empresa|tu empresa|your company|nom du lead|votre nom|votre entreprise|naam van de lead|uw naam|uw bedrijf)\]/i);
     }
     expect(roteiroPadrao("es")).toContain("Apertura");
     expect(roteiroPadrao("en")).toContain("Opening");
     expect(roteiroPadrao("fr")).toContain("Ouverture");
+    expect(roteiroPadrao("nl")).toContain("Goedendag");
     expect(roteiroPadrao("tr")).toBe(roteiroPadrao("pt-BR"));
   });
 });

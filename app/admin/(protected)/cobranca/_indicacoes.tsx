@@ -63,7 +63,7 @@ export function IndicacoesDaCobranca({
                   <td className="pr-4">{linha.indicada.dono.email ?? "—"}</td>
                   <td className="pr-4">{data.format(new Date(linha.em))}</td>
                   <td className="pr-4">{comissao ? (comissao.paga ? t("Sim") : t("Não")) : "—"}</td>
-                  <td className="pr-4">{comissao ? formatCents(comissao.comissaoCents, comissao.moeda) : "—"}</td>
+                  <td className="pr-4">{comissao ? formatCents(comissao.comissaoCents, comissao.moeda, idioma) : "—"}</td>
                   <td className="py-1">{link ? <CopiarLinkDeIndicacao link={link} /> : "—"}</td>
                 </tr>
               );

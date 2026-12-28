@@ -5,17 +5,25 @@ fully supported.
 
 ## Present
 
-- **UI languages:** English (default), Portuguese (Brazil), Spanish. Turkish
-  and Simplified Chinese catalogs exist but are still in construction and are
-  not selectable.
+- **Full interface coverage in 1.4.0** includes English (default), Brazilian
+  Portuguese, Spanish and Dutch (Nederlands). European Portuguese and French
+  cover the main screens and use Brazilian Portuguese as a fallback. Turkish,
+  Simplified Chinese and Ukrainian are in progress and cannot be selected.
+- **Dutch** uses one language code, `nl`, for Belgium and the Netherlands.
+  Browsers requesting `nl-BE` or `nl-NL` select the same language.
+  Changing language does not change country, currency or time zone. New
+  organizations created in Dutch start with Dutch sales stages. Existing
+  pipeline names and stages stay as configured.
+
 - **Organization locale:** `organizations.locale`, resolved through the person →
   organization → product-default chain.
 - **Currency:** `organizations.currency` (ISO-4217), used for deal values,
   forecasts and money fields. New installations historically default to `BRL`.
 - **Time zone:** `organizations.timezone`; date and time presentation follows
   the organization configuration.
-- **Date presentation:** date-fns locale mapping for English, Portuguese and
-  Spanish; `Intl` BCP-47 tags come from the language registry.
+- **Dates and numbers** follow the interface locale. The language registry
+  supplies formatting tags for `Intl` and the date-fns locale mapping.
+
 - **Country and legal identity:** organization `country`, `legal_name`, tax
   identifier fields and DPO contact are stored per organization.
 - **Language of conversation:** campaign/agent prompts can specify the language

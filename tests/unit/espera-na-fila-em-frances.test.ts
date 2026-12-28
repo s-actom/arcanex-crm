@@ -1,4 +1,4 @@
-import { es, fr, ptBR } from "date-fns/locale";
+import { es, fr, nl, ptBR } from "date-fns/locale";
 import { describe, expect, it } from "vitest";
 
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -8,6 +8,12 @@ const AGORA = new Date("2026-12-16T12:00:00Z");
 const DESDE = "2026-12-16T11:55:00Z";
 
 describe("a espera na fila, por idioma", () => {
+  it("uses Dutch ordering for the waiting duration", () => {
+    expect(rotuloDaEspera(DESDE, AGORA, (texto) => traduzir(texto, "nl"), nl)).toBe(
+      "Wacht al 5 minuten",
+    );
+  });
+
   it("em francês diz « depuis », nunca « il y a »", () => {
     expect(rotuloDaEspera(DESDE, AGORA, (texto) => traduzir(texto, "fr"), fr)).toBe(
       "En attente depuis 5 minutes",

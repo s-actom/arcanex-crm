@@ -45,7 +45,7 @@ describe("o update.sh e o passo do banco", () => {
   });
 
   it("para quem fala com o banco antes de o aplicar", () => {
-    const passo = UPDATE.slice(UPDATE.indexOf('step "Atualizando o banco de dados"'));
+    const passo = UPDATE.slice(UPDATE.indexOf('step "$(t "Atualizando o banco de dados")"'));
     const pausa = passo.indexOf("pausar_o_que_fala_com_o_banco");
     expect(pausa).toBeGreaterThan(-1);
     expect(passo.indexOf('aplicar_banco "$PROJECT_DIR/supabase/baseline.sql"')).toBeGreaterThan(pausa);

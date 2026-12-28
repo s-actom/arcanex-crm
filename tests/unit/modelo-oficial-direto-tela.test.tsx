@@ -308,6 +308,8 @@ describe("idioma inicial do modelo", () => {
     expect(idiomaInicialDaDefinicao("es")).toBe("es");
     expect(idiomaInicialDaDefinicao("es-PY")).toBe("es");
     expect(idiomaInicialDaDefinicao("en")).toBe("en");
+    expect(idiomaInicialDaDefinicao("nl")).toBe("nl");
+    expect(idiomaInicialDaDefinicao("nl-BE")).toBe("nl");
     expect(idiomaInicialDaDefinicao("zh-CN")).toBe("pt_BR");
     expect(idiomaInicialDaDefinicao(null)).toBe("pt_BR");
   });

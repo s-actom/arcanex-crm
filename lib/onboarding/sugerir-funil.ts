@@ -78,6 +78,7 @@ const SISTEMA: Record<Idioma, string> = {
   "pt-PT": "Você monta o quadro de clientes de um negócio que atende por WhatsApp. Escreva do jeito que o DONO fala, não como um manual de vendas: nada de \"prospecção\", \"MQL\", \"nutrição\" ou \"fundo de funil\". Cada coluna é um momento concreto do atendimento dele. Responda APENAS com o JSON, sem comentário e sem crases.",
   es: "Construyes el embudo de clientes de un negocio que atiende por WhatsApp. Escribe como habla el DUEÑO, no como un manual de ventas: nada de \"prospección\", \"MQL\", \"nutrición\" ni \"fondo de embudo\". Cada columna es un momento concreto de su atención. Responde SOLO con JSON, sin comentarios ni comillas invertidas.",
   fr: "Vous construisez le tableau de clients d'une entreprise qui répond par WhatsApp. Écrivez comme parle le PROPRIÉTAIRE, pas comme un manuel de vente : pas de \"prospection\", \"MQL\", \"nurturing\" ni \"bas de tunnel\". Chaque colonne est un moment concret de son service. Répondez UNIQUEMENT avec le JSON, sans commentaire ni accents graves.",
+  nl: "Je maakt een klantenpijplijn voor een bedrijf dat klanten via WhatsApp helpt. Schrijf zoals de EIGENAAR spreekt, zonder verkoopjargon zoals \"prospectie\", \"MQL\", \"lead nurturing\" of \"onderaan de funnel\". Elke kolom stelt een concreet moment in het klantcontact voor. Antwoord ALLEEN met JSON, zonder toelichting of backticks.",
 };
 
 /**

@@ -17,6 +17,8 @@
  * Foi exatamente o que o formulário fazia: deixava digitar `{{1}}` e não
  * coletava o exemplo. Rejeição garantida, por omissão da nossa tela.
  */
+import { idiomaVisivelPorCodigo } from "@/lib/i18n/registro";
+
 import { LIMITES_DO_MODELO, numerosDoCorpo } from "./limites-do-modelo";
 
 /**
@@ -32,7 +34,9 @@ import { LIMITES_DO_MODELO, numerosDoCorpo } from "./limites-do-modelo";
  * pedido de uma linha; oferecer sessenta faz o operador procurar o dele numa
  * lista que não termina.
  */
-export const IDIOMAS_DA_DEFINICAO: { codigo: string; rotulo: string }[] = [
+type IdiomaDaDefinicao = { codigo: string } & ({ rotulo: string } | { nomeNativo: string });
+
+export const IDIOMAS_DA_DEFINICAO: IdiomaDaDefinicao[] = [
   { codigo: "es", rotulo: "Espanhol" },
   { codigo: "es_AR", rotulo: "Espanhol (Argentina)" },
   { codigo: "es_MX", rotulo: "Espanhol (México)" },
@@ -42,6 +46,7 @@ export const IDIOMAS_DA_DEFINICAO: { codigo: string; rotulo: string }[] = [
   { codigo: "en", rotulo: "Inglês" },
   { codigo: "en_US", rotulo: "Inglês (EUA)" },
   { codigo: "en_GB", rotulo: "Inglês (Reino Unido)" },
+  idiomaVisivelPorCodigo("nl"),
 ];
 
 /**

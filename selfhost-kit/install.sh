@@ -11,7 +11,7 @@
 #   bash install.sh --local    # tudo neste computador: sem domínio nem conta Supabase
 #
 # Idioma da instalação: o menu pergunta, e o `--yes` lê do `.env` —
-# `APP_LOCALE=en` (padrão), `pt-BR`, `pt-PT`, `es` ou `fr`.
+# `APP_LOCALE=en` (padrão), `pt-BR`, `pt-PT`, `es`, `fr` ou `nl`.
 #
 set -euo pipefail
 
@@ -356,24 +356,25 @@ v_hex() {
 # herdam (#755).
 v_locale() {
   codigo_do_idioma "$1" >/dev/null && return 0
-  echo "$(t "Escolha 1 (English), 2 (Português), 3 (Español) ou 4 (Français) — ou Enter para English")"
+  echo "$(t "Escolha 1 (English), 2 (Português), 3 (Español), 4 (Français) ou 5 (Nederlands) — ou Enter para English")"
   return 1
 }
 
 # A escolha do idioma → o código que o produto reconhece. Os códigos são os
-# de `lib/i18n/registro.ts` (`pt-BR`, `es`, `en`, `fr`), a mesma lista que a tela de
+# de `lib/i18n/registro.ts` (`pt-BR`, `pt-PT`, `es`, `en`, `fr`, `nl`), a mesma lista que a tela de
 # idiomas oferece; `en` e não `en-US` pela razão de lá: com a tag pura o navegador
 # resolve data e número pela região de quem lê em vez de impor os EUA.
 #
 # Serve às duas pontas de propósito — a validação da resposta (`v_locale`) e a
 # normalização do que vai para o `.env`/banco. Quem acrescentar idioma acrescenta
 # aqui, e nas duas pontas de uma vez.
-codigo_do_idioma() {  # codigo_do_idioma <''|1|2|3|4|en|pt-BR|pt-PT|es|fr> → en|pt-BR|pt-PT|es|fr
+codigo_do_idioma() {
   case "$1" in
     ''|1|en)    printf 'en' ;;
     2|pt-BR)    printf 'pt-BR' ;;
     3|es)       printf 'es' ;;
     4|fr)       printf 'fr' ;;
+    5|nl)       printf 'nl' ;;
     pt-PT)      printf 'pt-PT' ;;
     *) return 1 ;;
   esac
@@ -1612,7 +1613,7 @@ FIELDS=(
   # Idioma da instalação. Fica JUNTO do nome do produto de propósito: as duas
   # perguntas são "como o sistema se apresenta", e separá-las faria a segunda
   # parecer configuração técnica.
-  "APP_LOCALE|System language — 1) English  2) Português  3) Español  4) Français (Enter = English)|1|v_locale||"
+  "APP_LOCALE|System language — 1) English  2) Português  3) Español  4) Français  5) Nederlands (Enter = English)|1|v_locale||"
   # Sem default, e `opcional`: em `--yes` o `ask_one` devolve 0 sem associar a
   # variável (campo sem default e sem `opcional` morre em `die`), e o `envq` lá
   # embaixo usa `${APP_ACCENT_HEX:-}`. Enter = a cor do produto, que é o
@@ -2006,9 +2007,7 @@ ENV_NOVO="$PWD/.env.novo"; rm -f .env.novo; ( umask 077; : > .env.novo )
   # aplicação web para os CLIENTES da empresa. Esta é a escolha que
   # perguntar_idioma_cli() fez no início deste script. Grava para persistir:
   # na próxima execução, perguntar_idioma_cli() lê esta linha deste .env e não
-  # pergunta de novo (nem com --yes). Só install.sh a ativa; update.sh, backup.sh
-  # e os demais não chamam perguntar_idioma_cli, então seguem em pt-BR mesmo com
-  # esta linha no .env.
+  # pergunta de novo (nem com --yes).
   envq ARCANEX_IDIOMA_CLI "$IDIOMA_CLI"
   envq APP_LOGO_URL "${APP_LOGO_URL:-}"
   # Perguntar sem gravar seria PIOR que não perguntar: este bloco fecha com

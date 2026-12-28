@@ -1,5 +1,5 @@
-import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { ROLE_RANK } from "@/lib/auth/types";
@@ -16,7 +16,7 @@ import { MetricsClient } from "./_components/MetricsClient";
 import { ModoTvDoDesempenho } from "./_components/ModoTvDoDesempenho";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Desempenho" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Desempenho"));
 
 /**
  * DESEMPENHO — e, em `?modo=tv`, o MODO TV da mesma tela (#6429, decisão A').

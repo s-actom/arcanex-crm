@@ -21,7 +21,7 @@
 import { modeloEmVigor } from "@/lib/ai/modelos-com-fim";
 
 /** Os idiomas que o produto serve na voz — e que o Whisper recebe por extenso. */
-const CODIGOS_DO_WHISPER: ReadonlySet<string> = new Set(["pt", "es", "en", "fr", "tr", "zh", "uk"]);
+const CODIGOS_DO_WHISPER: ReadonlySet<string> = new Set(["pt", "es", "en", "fr", "tr", "zh", "uk", "nl"]);
 
 /**
  * `organizations.locale` → o código que o Whisper espera (`language`).

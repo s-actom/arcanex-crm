@@ -1,5 +1,5 @@
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { telaSemModulo } from "@/lib/instalacao/porta-de-modulo";
-import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
@@ -12,7 +12,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { PainelDoDiaNaTela } from "./_components/PainelDoDiaNaTela";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Hotelaria" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Hotelaria"));
 
 /**
  * /app/hotelaria — o painel do dia (T7 do módulo opcional Hotelaria).

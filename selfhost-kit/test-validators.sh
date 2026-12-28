@@ -2602,7 +2602,7 @@ WAHA_API_KEY=fixo-waha-api
 WACALLS_ADMIN_PASSWORD=fixo-wacalls
 WACALLS_API_TOKEN=fixo-wacalls-token'
 
-  instalar_em() {  # instalar_em <pt-BR|es|en|fr> → o install.sh --yes, com aquele idioma no .env
+  instalar_em() {  # instalar_em <pt-BR|es|en|fr|nl> → o install.sh --yes, com aquele idioma no .env
     printf '%s\n%s\nAPP_LOCALE=%s\n' "$BASE_ENV" "$SEGREDOS_FIXOS" "$1" > "$VPS_PROJ/.env"
     : > "${VPS_LOG}.stdin"
     (cd "$VPS_PROJ" && env PATH="$VPS_RAIZ/bin:$PATH" DOCKER_LOG="$VPS_LOG" \
@@ -2611,7 +2611,7 @@ WACALLS_API_TOKEN=fixo-wacalls-token'
       bash "$VPS_RAIZ/install.sh" --yes </dev/null 2>&1 || true) | sed -E 's/\x1b\[[0-9;]*m//g'
   }
 
-  for idioma in pt-BR es en fr; do
+  for idioma in pt-BR es en fr nl; do
     # Mesmo NOME de projeto em todos: o nome entra em chave derivada do diretório,
     # e o diff do fim tem de isolar o idioma, não o sandbox.
     sandbox_ingles "$TMP_EN/vps-$idioma" "crm"
@@ -2648,12 +2648,17 @@ WACALLS_API_TOKEN=fixo-wacalls-token'
   fi
   printf '  ✓ o inglês chega ao banco: organizations.locale e o update da re-execução\n'
 
+  if ! grep -q "'Minha Empresa','nl'" "$TMP_EN/sql-nl" || ! grep -q "set locale = 'nl'" "$TMP_EN/sql-nl"; then
+    printf '  ✗ Dutch did not reach both the initial organization and the update path\n'
+    exit 1
+  fi
+
   # CONTROLE — o idioma novo muda UMA linha do arquivo gerado. Se `en` mexesse em
   # outra chave (imagem, tag, proxy), o diff abaixo mostra; e pt-BR × es continua
   # byte a byte igual ao que sempre foi. Ficam de fora as duas linhas do par VAPID,
   # que a instalação sorteia por conta própria (`completar_par_vapid`, ADR-0006) e
   # não têm relação com o idioma. The Server Actions key is drawn per installation too.
-  for par in "pt-BR es" "pt-BR en" "pt-BR fr"; do
+  for par in "pt-BR es" "pt-BR en" "pt-BR fr" "pt-BR nl"; do
     set -- $par
     if ! diff -u <(grep -vE '^(APP_LOCALE|VAPID_PUBLIC_KEY|VAPID_PRIVATE_KEY|NEXT_SERVER_ACTIONS_ENCRYPTION_KEY)=' "$TMP_EN/env-$1") \
                  <(grep -vE '^(APP_LOCALE|VAPID_PUBLIC_KEY|VAPID_PRIVATE_KEY|NEXT_SERVER_ACTIONS_ENCRYPTION_KEY)=' "$TMP_EN/env-$2") \
@@ -3887,8 +3892,14 @@ TMP_AVISO_TOPO="$(mktemp -d)"
 printf '%s\n' "$*" >> "$DOCKER_LOG"
 case "$1" in
   compose) case "$*" in *" exec "*) printf 'healthy\n{"data":{"status":"healthy"}}\n' ;; esac; exit 0 ;;
-  # The successful backup fixture models an empty but valid Storage archive.
-  run) case " $* " in *" tar czf - "*) exec tar czf - -T /dev/null ;; esac ;;
+  # BSD tar can pad its compressed stdout after the gzip stream.
+  run)
+    case " $* " in
+      *" tar czf - "*)
+        set -o pipefail
+        tar cf - -T /dev/null | gzip -c
+        exit "$?" ;;
+    esac ;;
 esac
 exit 0
 STUB
@@ -3952,8 +3963,14 @@ TMP_AVISO_ANTIGO="$(mktemp -d)"
 printf '%s\n' "$*" >> "$DOCKER_LOG"
 case "$1" in
   compose) case "$*" in *" exec "*) printf 'healthy\n{"data":{"status":"healthy"}}\n' ;; esac; exit 0 ;;
-  # The successful backup fixture models an empty but valid Storage archive.
-  run) case " $* " in *" tar czf - "*) exec tar czf - -T /dev/null ;; esac ;;
+  # BSD tar can pad its compressed stdout after the gzip stream.
+  run)
+    case " $* " in
+      *" tar czf - "*)
+        set -o pipefail
+        tar cf - -T /dev/null | gzip -c
+        exit "$?" ;;
+    esac ;;
 esac
 exit 0
 STUB

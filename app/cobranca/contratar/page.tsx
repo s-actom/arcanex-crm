@@ -77,7 +77,7 @@ export default async function ContratarPage({ searchParams }: {
   }
   const params = await searchParams;
   const provedor = (a.provedor as ProvedorDeCobranca | null) ?? await provedorDaInstalacao();
-  const preco = formatCents(Number(plano.preco_cents), String(plano.moeda));
+  const preco = formatCents(Number(plano.preco_cents), String(plano.moeda), user.idioma);
   // Quem já tem fatura ou cliente no provedor não é mandado de novo ao checkout
   // a cada visita: continua pelo botão ou pelo "Já paguei".
   const semCheckoutAnterior = a.checkout_url === null && a.provedor_cliente_id === null;

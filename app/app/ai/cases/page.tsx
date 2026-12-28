@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { avisoDeVazioDeCasos, lerLiberacaoDeCasos } from "@/lib/ai/cases/liberacao-de-casos";
@@ -26,7 +27,9 @@ export async function generateMetadata({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }): Promise<Metadata> {
   const { caso } = await searchParams;
-  return metadadosDoCaso(typeof caso === "string" ? caso : null);
+  const metadados = metadadosDoCaso(typeof caso === "string" ? caso : null);
+  if (caso !== undefined) return metadados;
+  return { ...metadados, ...(await tituloDaTelaAutenticada((t) => t("Casos"))) };
 }
 
 export default async function CasesPage() {

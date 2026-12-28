@@ -23,6 +23,16 @@ check() {
 
 echo "instalador single-server"
 check "sintaxe Bash valida" bash -n "$INSTALLER"
+
+check "both installers accept the Dutch code and option number" bash -c '
+  for installer; do
+    source <(sed -n "/^codigo_do_idioma() {/,/^}/p" "$installer")
+    [[ "$(codigo_do_idioma nl)" == nl && "$(codigo_do_idioma 5)" == nl ]] || exit 1
+    [[ "$(codigo_do_idioma 4)" == fr && "$(codigo_do_idioma "")" == en ]] || exit 1
+    if codigo_do_idioma nl-BE >/dev/null; then exit 1; fi
+  done
+' _ "$INSTALLER" "$CANONICAL"
+
 check "Supabase self-hosted esta pinado num lugar so (_common.sh)" grep -qx 'SUPABASE_REF="self-hosted/v0.8.1"' "$COMMON"
 check "instalador nao repete a versao do Supabase" bash -c '! grep -q "self-hosted/v[0-9]" "$1"' _ "$INSTALLER"
 check "download oficial tem SHA-256 fixo" grep -q 'SUPABASE_SETUP_SHA256=' "$INSTALLER"
@@ -154,7 +164,7 @@ trava() {  # trava <conteúdo do .env | __sem_env__> [args...] ; imprime TRAVOU|
   printf '%s' "$saida" | grep -q 'daemon Docker' && printf '+docker'
   [ -e "$raiz/.runtime" ] && printf '+runtime'
   if [ -f "$raiz/.env.antes" ] && ! cmp -s "$raiz/.env" "$raiz/.env.antes"; then printf '+env-mudou'; fi
-  printf '%s' "$saida" | grep -q 'issues/5433' && printf '+runbook'
+  printf '%s' "$saida" | grep -Fq 'https://github.com/s-actom/arcanexcrm/blob/main/docs/runbooks/migrar-para-supabase-local.md' && printf '+runbook'
   return 0
 }
 INST=(bash selfhost-kit/install-single-server.sh --domain crm.exemplo.com.br)

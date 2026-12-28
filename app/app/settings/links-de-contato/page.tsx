@@ -17,6 +17,7 @@
 import { redirect } from "next/navigation";
 
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -25,7 +26,7 @@ import { createClient } from "@/lib/supabase/server";
 
 import { PainelDosTiposDeLink } from "./_painel";
 
-export const metadata = { title: "Tipos de link do contato" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Tipos de link do contato"));
 export const dynamic = "force-dynamic";
 
 export default async function TiposDeLinkPage() {

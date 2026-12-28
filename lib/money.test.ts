@@ -209,9 +209,15 @@ describe("the dollar sign follows the reader", () => {
     }
   });
 
-  it("no other currency changes with the reader", () => {
-    for (const moeda of MOEDAS_SERVIDAS.filter((m) => m !== "USD"))
-      for (const idioma of IDIOMAS) expect(plain(formatCents(1500050, moeda, idioma))).toBe(plain(formatCents(1500050, moeda)));
+  it("other readers keep the formatting of the currency, with a Dutch euro format", () => {
+    for (const moeda of MOEDAS_SERVIDAS.filter((m) => m !== "USD")) {
+      for (const idioma of IDIOMAS) {
+        const esperado = moeda === "EUR" && idioma === "nl"
+          ? "€ 15.000,50"
+          : plain(formatCents(1500050, moeda));
+        expect(plain(formatCents(1500050, moeda, idioma))).toBe(esperado);
+      }
+    }
   });
 });
 

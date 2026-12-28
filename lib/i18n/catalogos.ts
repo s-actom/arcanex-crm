@@ -22,10 +22,13 @@ import type { Idioma } from "./idiomas";
 export type Catalogo = Readonly<Record<string, string>>;
 
 /** Um `import()` por idioma: cada um vira um arquivo separado no navegador. */
-const CARREGADORES: Partial<Record<Idioma, () => Promise<{ default: Catalogo }>>> = {
+const CARREGADORES: Record<Idioma, (() => Promise<{ default: Catalogo }>) | undefined> = {
   en: () => import("./traducoes/en.json"),
   fr: () => import("./traducoes/fr.json"),
   "pt-PT": () => import("./traducoes/pt-PT.json"),
+  nl: () => import("./traducoes/nl.json"),
+  "pt-BR": undefined,
+  es: undefined,
 };
 
 const carregados: Partial<Record<Idioma, Catalogo>> = { ...CATALOGOS_EMBUTIDOS };
@@ -34,7 +37,7 @@ const pedidos = new Map<Idioma, Promise<void>>();
 const NADA_A_ESPERAR: Promise<void> = Promise.resolve();
 
 /** Os idiomas cujo texto vem de um catálogo, e não de coluna do dicionário. */
-export const IDIOMAS_COM_CATALOGO = Object.keys(CARREGADORES) as Idioma[];
+export const IDIOMAS_COM_CATALOGO = (Object.keys(CARREGADORES) as Idioma[]).filter((idioma) => CARREGADORES[idioma]);
 
 /** `true` quando `traduzir` já pode responder neste idioma, sem esperar nada. */
 export function catalogoPronto(idioma: Idioma): boolean {

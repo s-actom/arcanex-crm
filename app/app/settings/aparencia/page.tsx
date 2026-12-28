@@ -25,6 +25,7 @@
 import { redirect } from "next/navigation";
 
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { aparenciaDeSettings } from "@/lib/aparencia/ajustes";
 import { TEMPLATES } from "@/lib/aparencia/catalogo";
 import { cssDoTemplate, escopoDaAmostra, escopoDoTemplate } from "@/lib/aparencia/css";
@@ -38,7 +39,7 @@ import { createClient } from "@/lib/supabase/server";
 
 import { GaleriaDeAparencia } from "./_galeria";
 
-export const metadata = { title: "Aparência" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Aparência"));
 export const dynamic = "force-dynamic";
 
 export default async function AparenciaDaOrganizacaoPage() {

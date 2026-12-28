@@ -1,9 +1,9 @@
-import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { roleAtLeast } from "@/lib/auth/types";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { buscarNegociosParaProposta, negocioParaPropostaPorId } from "@/lib/propostas/buscar-negocios";
 import { fusoDaOrganizacao, somarDiasNoFuso } from "@/lib/propostas/data-no-fuso";
 import { buscarPadroesDaOrganizacao } from "@/lib/propostas/padroes-da-organizacao";
@@ -12,7 +12,7 @@ import { createClient } from "@/lib/supabase/server";
 import { NewProposalClient } from "./_client";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Nova Proposta" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Nova Proposta"));
 
 export default async function NewProposalPage({
   searchParams,

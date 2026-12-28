@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { gatilhoQueCasou, idiomaDaMensagem, parseFluxoDoTurno } from "@/lib/extensions/fluxo-do-turno";
+import { decidirDoFluxo, gatilhoQueCasou, idiomaDaMensagem, parseFluxoDoTurno } from "@/lib/extensions/fluxo-do-turno";
 
 /**
  * O DETECTOR DE IDIOMA DO HOST NÃO TOMA UMA FRASE BRASILEIRA POR OUTRO IDIOMA.
@@ -91,6 +91,41 @@ describe("o detector de idioma não toma frase brasileira por outro idioma", () 
     const idioma = idiomaDaMensagem(frase);
     if (idioma === null || idioma === "pt-BR") return;
     expect(gatilhoQueCasou(fluxo, frase, idioma), `engajou em ${idioma}`).toBeNull();
+  });
+});
+
+describe("Dutch turn language", () => {
+  it.each(["Wanneer krijg ik mijn uitslag?", "Ik wil een afspraak maken", "Bedankt voor jullie hulp"])(
+    "detects %s",
+    (frase) => expect(idiomaDaMensagem(frase)).toBe("nl"),
+  );
+  it.each(PT_BR)("does not misread Portuguese as Dutch: %s", (frase) => {
+    expect(idiomaDaMensagem(frase)).not.toBe("nl");
+  });
+
+  it("keeps Dutch greetings and farewells out of a pending name field", () => {
+    const fluxoNl = parseFluxoDoTurno({
+      id: "afspraak",
+      idiomas: ["pt-BR", "nl"],
+      gatilhos: [{ idioma: "nl", texto: "afspraak" }],
+      perguntas: [{ campo: "nome", texto: { "pt-BR": "Qual é seu nome?", nl: "Wat is uw naam?" } }],
+      desfecho: { tipo: "passar_para_humano", aviso: { "pt-BR": "A equipe vai ajudar.", nl: "Een medewerker helpt u verder." } },
+      teto_de_turnos_sem_progresso: 2,
+    });
+    const extensao = "acme/afspraak";
+    const agora = "2026-12-27T12:00:00Z";
+    const abertura = decidirDoFluxo(fluxoNl, extensao, null, { texto: "Ik wil een afspraak", agora });
+    expect(abertura.acao).toBe("perguntar");
+    if (abertura.acao !== "perguntar") return;
+
+    for (const texto of ["Bedankt!", "Dank u wel", "Tot ziens", "Hallo"]) {
+      expect(decidirDoFluxo(fluxoNl, extensao, abertura.estado, { texto, agora })).toEqual({
+        acao: "devolver",
+        porque: "fora_do_fluxo",
+      });
+    }
+    expect(decidirDoFluxo(fluxoNl, extensao, abertura.estado, { texto: "Jan de Vries", agora }))
+      .toMatchObject({ acao: "passar", campos: { nome: "Jan de Vries" } });
   });
 });
 

@@ -14,12 +14,13 @@ import { redirect } from "next/navigation";
 
 import { ListaDeConexoes } from "./_components/ListaDeConexoes";
 import type { ConexaoExternaRow } from "@/hooks/external-db/useConexoesExternas";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { createClient } from "@/lib/supabase/server";
 
-export const metadata = { title: "Dados externos" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Dados externos"));
 export const dynamic = "force-dynamic";
 
 const COLUNAS_SEGURAS =

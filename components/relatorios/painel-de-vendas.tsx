@@ -420,6 +420,7 @@ function Ranking({
   aoClicar?: (chave: string) => void;
   tituloDoClique?: string;
 }) {
+  const idioma = useIdioma();
   return (
     <Card data-testid={testId}>
       <CardHeader>
@@ -445,7 +446,7 @@ function Ranking({
                   <span className="min-w-0 truncate">{rotulo(l.chave)}</span>
                 )}
                 <span className="shrink-0 tabular-nums text-text-muted">
-                  {formatCents(l.centavos, moeda)} · {l.vendas}
+                  {formatCents(l.centavos, moeda, idioma)} · {l.vendas}
                 </span>
               </li>
             ))}

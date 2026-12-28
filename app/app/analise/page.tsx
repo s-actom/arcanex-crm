@@ -1,5 +1,5 @@
-import type { Metadata } from "next";
 import { NavHub } from "@/components/shell/NavHub";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { modulosLigados } from "@/lib/instalacao/modulos";
@@ -7,7 +7,7 @@ import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Análise" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Análise"));
 
 /**
  * Hub da Análise.

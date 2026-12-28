@@ -69,7 +69,7 @@ export function CartaoDeIndicacao({
                   <tr key={indicada.id} className="border-t">
                     <td className="py-2 pr-4">{indicada.nome}</td>
                     <td className="pr-4">{linha ? (linha.paga ? t("Sim") : t("Não")) : "—"}</td>
-                    <td>{linha ? formatCents(linha.comissaoCents, linha.moeda) : "—"}</td>
+                    <td>{linha ? formatCents(linha.comissaoCents, linha.moeda, idioma) : "—"}</td>
                   </tr>
                 );
               })}
@@ -95,7 +95,7 @@ export function CartaoDeIndicacao({
                   <tr key={resumo.moeda} className="border-t">
                     <td className="py-2 pr-4">{resumo.moeda}</td>
                     <td className="pr-4">{resumo.assinaturasPagas}</td>
-                    <td>{formatCents(resumo.comissaoCents, resumo.moeda)}</td>
+                    <td>{formatCents(resumo.comissaoCents, resumo.moeda, idioma)}</td>
                   </tr>
                 ))}
               </tbody>

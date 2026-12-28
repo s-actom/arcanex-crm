@@ -4,9 +4,10 @@ import { textoDaEspera } from "./aviso-de-espera";
 
 describe("late reply notice", () => {
   it("speaks the customer's language, by region and then by language", () => {
-    const vistos = ["pt-BR", "pt-PT", "es-AR", "en", "fr", "tr", "zh-CN"].map(textoDaEspera);
-    expect(new Set(vistos).size).toBe(7);
+    const vistos = ["pt-BR", "pt-PT", "es-AR", "en", "fr", "tr", "zh-CN", "nl"].map(textoDaEspera);
+    expect(new Set(vistos).size).toBe(8);
     expect(textoDaEspera("PT-pt")).toBe(vistos[1]);
+    expect(textoDaEspera("nl-BE")).toBe(textoDaEspera("nl"));
   });
 
   it("falls back to the default language of the installation, never to nothing", () => {

@@ -1,11 +1,12 @@
 import { notFound } from "next/navigation";
 
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { exigirProvaDeMfa, loadAuthUser, mfaEmDividaEstrita, resolveActiveOrg } from "@/lib/auth/server";
 import { enderecoDaEstrelaPara } from "@/lib/branding/saida";
 import { UpdatePanel } from "./_components/UpdatePanel";
 
-export const metadata = { title: "Atualização do sistema" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Atualização do sistema"));
 export const dynamic = "force-dynamic";
 
 /**

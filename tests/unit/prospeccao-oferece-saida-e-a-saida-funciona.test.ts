@@ -57,7 +57,7 @@ describe("a abordagem fria oferece uma saída", () => {
 
 describe("e a saída oferecida realmente funciona (a volta)", () => {
   it("responder a palavra do rodapé é reconhecido como pedido de saída", () => {
-    for (const locale of ["pt-BR", "es-AR", "en-US"]) {
+    for (const locale of ["pt-BR", "es-AR", "en-US", "nl-BE"]) {
       const palavra = palavraDeSaida(locale);
       expect(
         ehPedidoDeOptOut(palavra),

@@ -1,5 +1,5 @@
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { telaSemModulo } from "@/lib/instalacao/porta-de-modulo";
-import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
@@ -13,7 +13,7 @@ import { createClient } from "@/lib/supabase/server";
 import { ServicosClient } from "./_client";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Serviços" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Serviços"));
 
 /**
  * O CATÁLOGO DE SERVIÇOS — módulo opcional `catalogo_servicos` (doc 212, #3480).

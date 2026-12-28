@@ -1,7 +1,7 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -13,7 +13,7 @@ import { createClient } from "@/lib/supabase/server";
 import { ConfiguracaoDaOperacao } from "./_components/ConfiguracaoDaOperacao";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Relatórios do dia" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Relatórios do dia"));
 
 /**
  * Os relatórios diários salvos (manager+, a mesma régua da RLS da tabela: o

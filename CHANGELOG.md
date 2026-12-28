@@ -10,10 +10,19 @@ The public release line starts at `1.0.0`.
 ### Planned
 
 - Complete English operator/developer documentation.
-- Independent multi-arch images for the app, worker, scheduler, voice agent and WaCalls.
 - GDPR gap analysis, consent gate, retention configuration and DSAR regression tests.
 - International onboarding for currency, locale, time zone, phone country and tax identifiers.
 - Signed/pinned distribution and encrypted backup option.
+
+## [1.4.0] — 2026-12-28
+
+### Added
+
+- **Nederlands (`nl`)** is available for the CRM, its public screens, system messages, and the installer. Browsers set to Dutch in Belgium or the Netherlands use the same catalog.
+- Dutch dates, time and number formats follow the interface language. The company keeps its configured currency, country and time zone. Customer-facing messages follow the recipient's language settings when available.
+- New Dutch organizations start with Dutch sales stages. Existing organizations can choose Nederlands in their settings, while each team member can set their own interface language.
+
+Existing installations apply the locale schema migration before serving Dutch. The self-host update applies it through the current baseline.
 
 ## [1.3.3] — 2026-12-28
 

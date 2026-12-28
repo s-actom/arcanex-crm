@@ -44,12 +44,14 @@ const PALAVRA_POR_IDIOMA: Record<string, string> = {
   // aprovadas pedem é BAJA, e ela está no conjunto por causa disso.
   es: "BAJA",
   en: "STOP",
+  nl: "STOP",
 };
 
 const TEXTO_POR_IDIOMA: Record<string, (palavra: string) => string> = {
   pt: (p) => `Se não quiser mais receber mensagens, responda ${p}.`,
   es: (p) => `Si no quieres recibir más mensajes, responde ${p}.`,
   en: (p) => `If you'd rather not receive these messages, reply ${p}.`,
+  nl: (p) => `Wilt u geen berichten meer ontvangen? Antwoord met ${p}.`,
 };
 
 function raiz(locale: string | null | undefined): string {

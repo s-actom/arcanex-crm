@@ -54,13 +54,13 @@ sem certificado e sem porta aberta para a rede (CRM_LOCAL_PORT troca a porta).
 
 Sem --domain, pergunta o dominio. O idioma da instalacao sai de APP_LOCALE no
 ambiente ou no .env; se nao houver, pergunta 1) English 2) Portugues
-3) Espanol 4) Francais (Enter = English). Administrador, senha e todos os
+3) Espanol 4) Francais 5) Nederlands (Enter = English). Administrador, senha e todos os
 segredos sao gerados automaticamente. A IA nasce desativada e pode ser
 configurada depois pela interface.
 
 Se o .env desta pasta ja aponta para um Supabase da nuvem (*.supabase.co), o
 instalador para: seguir ligaria o CRM a um banco novo e vazio nesta VPS. Para
-levar os dados, siga a migracao da issue #5433. Para descartar de proposito o
+levar os dados, consulte docs/runbooks/migrar-para-supabase-local.md. Para descartar de proposito o
 Supabase da nuvem e comecar do zero, use --substituir-supabase-da-nuvem (ou
 SUBSTITUIR_SUPABASE_NUVEM=1).
 EOF
@@ -73,13 +73,14 @@ validar_dominio() {
 
 # A escolha do idioma → o código que o produto reconhece. A tabela é a MESMA do
 # `install.sh` (`codigo_do_idioma` de lá): os códigos são os do registro
-# (`pt-BR`, `pt-PT`, `es`, `en`, `fr`), e quem acrescentar idioma acrescenta nas duas pontas.
-codigo_do_idioma() {  # codigo_do_idioma <''|1|2|3|4|en|pt-BR|pt-PT|es|fr> → en|pt-BR|pt-PT|es|fr
+# (`pt-BR`, `pt-PT`, `es`, `en`, `fr`, `nl`), e quem acrescentar idioma acrescenta nas duas pontas.
+codigo_do_idioma() {
   case "$1" in
     ''|1|en)    printf 'en' ;;
     2|pt-BR)    printf 'pt-BR' ;;
     3|es)       printf 'es' ;;
     4|fr)       printf 'fr' ;;
+    5|nl)       printf 'nl' ;;
     pt-PT)      printf 'pt-PT' ;;
     *) return 1 ;;
   esac
@@ -170,7 +171,7 @@ fi
 if [[ "$substituir_nuvem" != "1" ]] && supabase_da_nuvem_no_env "$ROOT_DIR/.env"; then
   die "$(t "Esta instalação usa o Supabase da nuvem ({1}): os seus dados estão lá.
 Seguir com o instalador single-server ligaria o CRM a um banco NOVO e VAZIO nesta VPS.
-Para trazer os dados para esta VPS, siga a migração: https://github.com/s-actom/arcanex-crm/issues/5433
+Para trazer os dados para esta VPS, siga a migração: https://github.com/s-actom/arcanexcrm/blob/main/docs/runbooks/migrar-para-supabase-local.md
 Para descartar o Supabase da nuvem e começar do zero, rode de novo com --substituir-supabase-da-nuvem (ou SUBSTITUIR_SUPABASE_NUVEM=1).
 Nada foi alterado." "$(ler_env "$ROOT_DIR/.env" NEXT_PUBLIC_SUPABASE_URL)")"
 fi
@@ -211,7 +212,7 @@ if [[ -z "$idioma_do_ambiente" && -f "$ROOT_DIR/.env" ]]; then
 fi
 idioma_do_ambiente="${idioma_do_ambiente:-${ARCANEX_IDIOMA_CLI:-}}"
 if [[ -z "$idioma_do_ambiente" ]]; then
-  printf 'System language — 1) English  2) Português  3) Español  4) Français (Enter = English): ' >&2
+  printf 'System language — 1) English  2) Português  3) Español  4) Français  5) Nederlands (Enter = English): ' >&2
   read -r idioma_do_ambiente || true
 fi
 APP_LOCALE="$(codigo_do_idioma "${idioma_do_ambiente:-}")" || APP_LOCALE="en"

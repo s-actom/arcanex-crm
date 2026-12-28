@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { ROLE_RANK } from "@/lib/auth/types";
@@ -10,6 +11,8 @@ import { FlowsList } from "./_components/FlowsList";
 import { QueueTab } from "./_components/QueueTab";
 
 export const dynamic = "force-dynamic";
+
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Follow-ups"));
 
 // As MESMAS colunas de `GET /api/v1/ai/followup-flows`: a lista nasce daqui e é
 // relida de lá, e o gatilho (#4593) precisa estar nas duas para a busca não mudar
@@ -44,7 +47,7 @@ export default async function FollowupFlowsPage() {
     <div className="flex h-full flex-col gap-6 p-6">
       <header className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Follow-ups</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{t("Follow-ups")}</h1>
           <p className="text-sm text-text-muted">
             {t("Fluxos automáticos de reengajamento — silêncio, etapa, webhook ou resposta do contato, sem intervenção em cada mensagem.")}
           </p>

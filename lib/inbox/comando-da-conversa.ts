@@ -605,7 +605,7 @@ export function rotuloDaEspera(
   if (!desde) return t("Aguardando");
   // Em francês o sufixo de data é "il y a", que não se junta a "En attente":
   // a espera se diz "depuis" + a duração sem sufixo.
-  if (locale?.code === "fr") {
+  if (locale?.code === "fr" || locale?.code === "nl") {
     return `${t("Esperando há")} ${formatDistanceStrict(new Date(desde), agora, { locale })}`;
   }
   return `${t("Aguardando")} ${formatDistanceStrict(new Date(desde), agora, {

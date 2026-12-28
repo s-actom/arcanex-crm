@@ -1,6 +1,6 @@
-import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -9,7 +9,7 @@ import { lerOperacaoDaSessao } from "@/lib/operacao/ler-para-a-sessao";
 import { OperacaoDoDiaClient } from "./_components/OperacaoDoDiaClient";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Operação do dia" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Operação do dia"));
 
 /**
  * OPERAÇÃO DO DIA — quem chegou, quem espera uma pessoa, o que foi pedido e o

@@ -8,12 +8,13 @@
 import { redirect } from "next/navigation";
 
 import { PainelDeVendas } from "@/components/relatorios/painel-de-vendas";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { periodoDoAtalho } from "@/lib/relatorios/atalhos-de-periodo";
 import { fusoDoRelatorio } from "@/lib/relatorios/janela";
 
-export const metadata = { title: "Vendas" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Vendas"));
 export const dynamic = "force-dynamic";
 
 export default async function Page() {

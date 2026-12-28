@@ -1,14 +1,14 @@
-import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { cadenciasLigadas } from "@/lib/cadencias/modulo";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
+import { tituloDaTelaAutenticada } from "@/lib/i18n/titulo-da-tela-autenticada";
 import { Construtor } from "./_components/Construtor";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Cadência" };
+export const generateMetadata = () => tituloDaTelaAutenticada((t) => t("Cadência"));
 
 export default async function CadenciaPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

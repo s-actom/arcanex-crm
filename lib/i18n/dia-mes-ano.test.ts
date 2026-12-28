@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { diaMesAno } from "./datas";
+import { diaMesAno, tagDeIdioma } from "./datas";
 
 /**
  * `crm_leads.expected_close_date` é coluna `date` (`"2026-12-08"`), e o
@@ -31,6 +31,10 @@ describe("diaMesAno · a data civil do negócio, sem deslize de fuso", () => {
 
   it("em espanhol a ORDEM é a mesma (dia/mês/ano)", () => {
     expect(diaMesAno("2026-12-08", "es")).toBe("08/12/2026");
+  });
+
+  it("formats a Dutch civil date with the language's separators", () => {
+    expect(diaMesAno("2026-12-08", tagDeIdioma("nl"))).toBe("08-12-2026");
   });
 
   it("vazio, lixo e data impossível devolvem null — a tela não inventa dia", () => {

@@ -200,9 +200,7 @@ const formatadores = new Map<string, Intl.NumberFormat>();
  * e é o que `pt-PT` devolve (medido no ICU do Node 22, junto com `de-DE`,
  * `fr-FR`, `es-ES` e `it-IT`).
  *
- * ponytail: um formato só para a zona euro. Holanda (`€ 249,90`) e Irlanda
- * (`€249.90`) leem a convenção vizinha; quando `organizations.country` puder
- * escolher o locale, é ele que decide, e esta tabela some.
+ * This is the default when the reader's language has no euro format override.
  */
 const LOCALE_DA_MOEDA_SEM_PAIS: Readonly<Record<string, string>> = {
   EUR: "pt-PT",
@@ -217,12 +215,12 @@ const LOCALE_DA_MOEDA_SEM_PAIS: Readonly<Record<string, string>> = {
 };
 
 /**
- * `idioma` is the READER's language, and it only decides the dollar sign: "$" in English,
- * "US$" in every other language and wherever the reader is not known: server texts,
- * documents the end client receives, messages. The rest is the currency's own convention.
+ * The reader's language determines the dollar sign and the Dutch euro format.
+ * Other formatting follows the currency's own convention.
  */
 function localeDaMoeda(moeda: string, idioma?: Idioma): string {
   if (moeda === "USD" && idioma === "en") return "en-US";
+  if (moeda === "EUR" && idioma === "nl") return "nl";
   let locale = LOCALE_DA_MOEDA_SEM_PAIS[moeda] ?? "en-US";
   if (!LOCALE_DA_MOEDA_SEM_PAIS[moeda]) {
     try {

@@ -26657,6 +26657,11 @@ export const DICIONARIO: Traducoes = {
   "há {n} min": { es: "hace {n} min" },
   "há {n} h": { es: "hace {n} h" },
   "há {n} d": { es: "hace {n} d" },
+  "Cadência": { es: "Cadencia" },
+  "Guia da extensão": { es: "Guía de la extensión" },
+  "Editor de Proposta": { es: "Editor de propuestas" },
+  "Nova Proposta": { es: "Nueva propuesta" },
+  "Modelo de proposta": { es: "Plantilla de propuesta" },
 };
 
 /**
