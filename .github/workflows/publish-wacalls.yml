@@ -32,7 +32,7 @@ jobs:
           context: docker/wacalls
           platforms: linux/${{ matrix.arch }}
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/arcanex-wacalls:${{ github.ref_name }}-${{ matrix.arch }}
+          tags: ghcr.io/${{ github.repository_owner }}/arcanexcrm-wacalls:${{ github.ref_name }}-${{ matrix.arch }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.licenses=MIT
@@ -40,7 +40,7 @@ jobs:
             org.opencontainers.image.description=Optional WhatsApp voice-call bridge built from public MIT source
       - name: Verify WaCalls licence notices for this architecture
         env:
-          IMAGE: ghcr.io/${{ github.repository_owner }}/arcanex-wacalls:${{ github.ref_name }}-${{ matrix.arch }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/arcanexcrm-wacalls:${{ github.ref_name }}-${{ matrix.arch }}
         run: |
           set -euo pipefail
           docker pull "$IMAGE"
@@ -62,7 +62,7 @@ jobs:
       - name: Merge amd64 and arm64 manifests
         run: |
           set -euo pipefail
-          base="ghcr.io/${{ github.repository_owner }}/arcanex-wacalls"
+          base="ghcr.io/${{ github.repository_owner }}/arcanexcrm-wacalls"
           ver="${{ github.ref_name }}"
           docker buildx imagetools create \
             -t "${base}:${ver}" \
@@ -76,7 +76,7 @@ jobs:
       - name: Smoke-test the published image
         run: |
           set -euo pipefail
-          image="ghcr.io/${{ github.repository_owner }}/arcanex-wacalls:${{ github.ref_name }}-amd64"
+          image="ghcr.io/${{ github.repository_owner }}/arcanexcrm-wacalls:${{ github.ref_name }}-amd64"
           docker pull "$image"
           docker run -d --name wacalls-smoke             -e WACALLS_ADMIN_USER=admin             -e WACALLS_ADMIN_PASSWORD=smoke-password             -p 18080:8080 "$image"
           for i in $(seq 1 30); do

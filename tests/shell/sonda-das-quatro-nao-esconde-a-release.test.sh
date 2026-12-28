@@ -46,7 +46,7 @@ chmod +x "$WORK/bin/docker"
 # catraca de `tests/unit/namespace-das-imagens.test.ts` vermelha — e, pior, um
 # namespace errado ficaria verde nos dois lugares.
 NS="$(bash -c 'source "$0/_common.sh" >/dev/null 2>&1; printf "%s" "$IMG_NS"' "$KIT_DIR")"
-APP="$NS/arcanex-crm"; WORKER="$NS/arcanex-crm-worker"; SCHED="$NS/arcanex-crm-scheduler"; VOZ="$NS/arcanex-crm-voice-agent"
+APP="$NS/arcanexcrm"; WORKER="$NS/arcanexcrm-worker"; SCHED="$NS/arcanexcrm-scheduler"; VOZ="$NS/arcanexcrm-voice-agent"
 
 veredito() {  # veredito <referências que existem> <alvo> [instalada]
   PATH="$WORK/bin:$PATH" EXISTEM="$1" bash -c '
@@ -64,19 +64,19 @@ check 'nada é listado como sem resposta' test -z "${R#*|}"
 echo '── 2. Uma imagem realmente ausente (a instalada responde): esconde e diz qual'
 R="$(veredito "$APP:1.109.0 $SCHED:1.109.0 $VOZ:1.109.0 $WORKER:1.108.0" 1.109.0 1.108.0)"
 check 'veredito é "incompleta"' test "${R%%|*}" = "incompleta"
-check 'o log sabe qual imagem faltou' grep -qF 'arcanex-crm-worker:ausente' <<<"$R"
+check 'o log sabe qual imagem faltou' grep -qF 'arcanexcrm-worker:ausente' <<<"$R"
 
 echo '── 3. Registro fora (nem a instalada responde): NÃO esconde a release'
 R="$(veredito "" 1.109.0 1.108.0)"
 check 'veredito é "indisponivel" (anuncia), não "incompleta"' test "${R%%|*}" = "indisponivel"
 check 'nada é chamado de ausente sem prova' bash -c '! grep -qF ":ausente" <<<"$1"' _ "$R"
-check 'e o motivo registrado é "indeterminado"' grep -qF 'arcanex-crm:indeterminado' <<<"$R"
+check 'e o motivo registrado é "indeterminado"' grep -qF 'arcanexcrm:indeterminado' <<<"$R"
 
 echo '── 4. Uma provada ausente e outra sem resposta: esconde, e diz as duas'
 R="$(veredito "$APP:1.109.0 $SCHED:1.109.0 $WORKER:1.108.0" 1.109.0 1.108.0)"
 check 'veredito é "incompleta"' test "${R%%|*}" = "incompleta"
-check 'lista a ausente' grep -qF 'arcanex-crm-worker:ausente' <<<"$R"
-check 'lista a indeterminada' grep -qF 'arcanex-crm-voice-agent:indeterminado' <<<"$R"
+check 'lista a ausente' grep -qF 'arcanexcrm-worker:ausente' <<<"$R"
+check 'lista a indeterminada' grep -qF 'arcanexcrm-voice-agent:indeterminado' <<<"$R"
 
 echo '── 5. Sem versão instalada não há controle: anuncia (comportamento de sempre)'
 R="$(veredito "$APP:1.109.0" 1.109.0)"
@@ -94,7 +94,7 @@ L="$(PATH="$WORK/bin:$PATH" EXISTEM="$APP:1.109.0 $SCHED:1.109.0 $VOZ:1.109.0 $W
     printf "%s|%s" "$VEREDITO_IMAGENS" "$SEM_RESPOSTA"
   ' "$KIT_DIR")"
 check 'veredito é "incompleta"' test "${L%%|*}" = "incompleta"
-check 'a linha de log leva a imagem ausente' grep -qF 'arcanex-crm-worker:ausente' <<<"${L#*|}"
+check 'a linha de log leva a imagem ausente' grep -qF 'arcanexcrm-worker:ausente' <<<"${L#*|}"
 
 echo
 if [ "$FAILS" -gt 0 ]; then

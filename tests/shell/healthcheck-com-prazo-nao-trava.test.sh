@@ -166,7 +166,7 @@ check "o prazo vale: rc=124 em ≤ 5s para um prazo de 1s" bash -c '[ "$1" = 124
 echo "── 4. o healthcheck chega ao veredito com um app que responde"
 mkdir -p "$WORK/bin" "$WORK/projeto"
 printf 'services:\n  app:\n    image: x\n' > "$WORK/projeto/docker-compose.prod.yml"
-printf 'APP_IMAGE=exemplo/arcanex-crm:1.0.0\nNEXT_PUBLIC_APP_URL=https://crm.exemplo.com.br\n' \
+printf 'APP_IMAGE=exemplo/arcanexcrm:1.0.0\nNEXT_PUBLIC_APP_URL=https://crm.exemplo.com.br\n' \
   > "$WORK/projeto/.env"
 cat > "$WORK/bin/docker" <<'SH'
 #!/usr/bin/env bash

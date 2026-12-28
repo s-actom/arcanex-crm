@@ -6,7 +6,7 @@ MIT-licensed WaCalls source at a pinned commit.
 - Upstream: https://github.com/JotaDev66/WaCalls
 - Maintained public source: https://github.com/DeskLabs-OpenSource/WaCalls
 - Pinned commit: `a6f66b912b6eb3e6970dae8b6460d54370426714`
-- Image: `ghcr.io/s-actom/arcanex-wacalls:<version>`
+- Image: `ghcr.io/s-actom/arcanexcrm-wacalls:<version>`
 - License: MIT; the upstream license is copied into the image.
 - Dependency notices: the image also carries the MLow codec licence, the MPL-2.0 text for `whatsmeow`, `THIRD_PARTY_NOTICES.md`, and a generated Go module licence inventory under `/licenses/`.
 - Go module inventory: `/licenses/go/MODULES.txt` records every non-main module with the number of licence files copied and whether they came from the module source (`module`), the committed fallback manifest (`fallback`), or neither (`none`). The copied texts are under `/licenses/go/modules/`, and `/licenses/go/FALLBACKS.txt` records the provenance of any fallback files used.

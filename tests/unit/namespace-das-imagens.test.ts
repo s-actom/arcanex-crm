@@ -237,7 +237,7 @@ describe("o kit aponta para o que o CI realmente publica", () => {
     // SÓ aquele literal faria a âncora se calar contra o upstream. Derivando, o
     // mesmo commit fica vermelho AQUI, contra seis arquivos que ele não tocou.
     // Medido nos dois sentidos, com a URL fixa e com ela derivada (ver cabeçalho).
-    const repo = `https://github.com/${DONO_DESTE_REPO}/arcanex-crm`;
+    const repo = `https://github.com/${DONO_DESTE_REPO}/arcanexcrm`;
     for (const script of ["install.sh", "start.sh"]) {
       const texto = fs.readFileSync(path.join(RAIZ, "selfhost-kit", script), "utf8");
       expect(texto).toContain(`REPO_URL="\${REPO_URL:-${repo}.git}"`);
@@ -275,7 +275,7 @@ describe("o kit aponta para o que o CI realmente publica", () => {
         log=$(mktemp)
         trap 'rm -f "$log"' EXIT
         # O dublê registra em arquivo porque a função captura stdout do curl.
-        ghcr_status arcanex-crm 1.2.3
+        ghcr_status arcanexcrm 1.2.3
         printf '\\n'
         cat "$log"
       `,
@@ -286,8 +286,8 @@ describe("o kit aponta para o que o CI realmente publica", () => {
       );
       expect(saida.trim().split("\n")).toEqual([
         "200",
-        `https://${registry}/token?scope=repository:${owner}/arcanex-crm:pull&service=${registry}`,
-        `https://${registry}/v2/${owner}/arcanex-crm/manifests/1.2.3`,
+        `https://${registry}/token?scope=repository:${owner}/arcanexcrm:pull&service=${registry}`,
+        `https://${registry}/v2/${owner}/arcanexcrm/manifests/1.2.3`,
       ]);
     },
   );
@@ -308,7 +308,7 @@ describe("o kit aponta para o que o CI realmente publica", () => {
 
   it("as imagens do kit são exatamente as que o workflow constrói", () => {
     // Eram três até a telefonia por SIP entrar como módulo opcional (#677) e
-    // trazer a quarta (`arcanex-crm-voice-agent`). O número não é o invariante — a
+    // trazer a quarta (`arcanexcrm-voice-agent`). O número não é o invariante — a
     // IGUALDADE entre as duas listas é; prendê-lo em 3 fez este caso reprovar a
     // imagem nova em vez de reprovar a divergência. Fica um piso, que é o que o
     // caso precisa para não passar sobre lista vazia.
@@ -337,7 +337,7 @@ describe("catraca: ninguém mais repete o namespace", () => {
     ".env.selfhost.example",
     // FIXTURE de comentário REAL de PR, capturada para os instrumentos de triagem.
     // O literal aparece dentro do texto que um humano escreveu num PR
-    // (`ghcr.io/s-actom/arcanex-crm:1.29.0`, citado ao diagnosticar o pdf.js).
+    // (`ghcr.io/s-actom/arcanexcrm:1.29.0`, citado ao diagnosticar o pdf.js).
     //
     // Entra aqui e não em `excluiDir` de propósito: `PERMITIDO` casa o caminho
     // relativo EXATO, então o perdão vale para ESTE arquivo e só para ele —

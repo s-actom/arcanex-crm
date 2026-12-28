@@ -191,13 +191,13 @@ STUB
   cp "$RAIZ/docker-compose.build.yml" "$proj/"
   printf '.env\n' > "$proj/.gitignore"
   cat > "$proj/.env" <<ENV
-APP_IMAGE=${NS}/arcanex-crm:0.8.0
+APP_IMAGE=${NS}/arcanexcrm:0.8.0
 APP_PULL_POLICY=missing
-WORKER_IMAGE=${NS}/arcanex-crm-worker:0.8.0
+WORKER_IMAGE=${NS}/arcanexcrm-worker:0.8.0
 WORKER_PULL_POLICY=missing
-SCHEDULER_IMAGE=${NS}/arcanex-crm-scheduler:0.8.0
+SCHEDULER_IMAGE=${NS}/arcanexcrm-scheduler:0.8.0
 SCHEDULER_PULL_POLICY=missing
-VOICE_AGENT_IMAGE=${NS}/arcanex-crm-voice-agent:0.8.0
+VOICE_AGENT_IMAGE=${NS}/arcanexcrm-voice-agent:0.8.0
 VOICE_AGENT_PULL_POLICY=missing
 WAHA_IMAGE=devlikeapro/waha:latest-2026.7.2
 SUPABASE_DB_URL=postgresql://x/y
@@ -283,9 +283,9 @@ mkdir -p "$AG"
 cp -RL "$RAIZ/selfhost-kit" "$AG/"
 printf 'services:\n  app:\n    image: ${APP_IMAGE:-x}\n' > "$AG/docker-compose.prod.yml"
 cat > "$AG/.env" <<ENV
-APP_IMAGE=${NS}/arcanex-crm:0.9.0
-WORKER_IMAGE=${NS}/arcanex-crm-worker:0.9.0
-SCHEDULER_IMAGE=${NS}/arcanex-crm-scheduler:0.9.0
+APP_IMAGE=${NS}/arcanexcrm:0.9.0
+WORKER_IMAGE=${NS}/arcanexcrm-worker:0.9.0
+SCHEDULER_IMAGE=${NS}/arcanexcrm-scheduler:0.9.0
 WAHA_IMAGE=devlikeapro/waha:latest-2026.7.2
 SUPABASE_DB_URL=postgresql://x/y
 NEXT_PUBLIC_APP_URL=https://crm.exemplo.com.br

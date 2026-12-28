@@ -76,8 +76,8 @@ export MOCK_STATUS=403
 expect_fail 'private GHCR package' 403 preflight_imagens_crm 1.66.1 linux/arm64
 export MOCK_STATUS=000
 expect_fail 'GHCR offline' 000 preflight_imagens_crm 1.66.1 linux/arm64
-export MOCK_STATUS=200 MOCK_MISSING_IMAGE=arcanex-crm-voice-agent
-expect_fail 'one of four missing' arcanex-crm-voice-agent preflight_imagens_crm 1.66.1 linux/arm64
+export MOCK_STATUS=200 MOCK_MISSING_IMAGE=arcanexcrm-voice-agent
+expect_fail 'one of four missing' arcanexcrm-voice-agent preflight_imagens_crm 1.66.1 linux/arm64
 unset MOCK_MISSING_IMAGE
 expect_ok 'all four match' preflight_imagens_crm 1.66.1 linux/arm64
 expect_ok 'legacy name checks platform' trio_publicado 1.66.1

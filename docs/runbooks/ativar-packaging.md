@@ -52,13 +52,13 @@ $ ghcr_status arcanex-crm-worker latest   → 403   (o pacote ainda não existe)
 ## 1. Merge do PR na `main`
 
 O push na `main` dispara `publish-image.yml`, que **cria** os dois pacotes novos
-(`arcanex-crm-worker`, `arcanex-crm-scheduler`) publicando `main` e `latest` neles.
+(`arcanexcrm-worker`, `arcanexcrm-scheduler`) publicando `main` e `latest` neles.
 
 **Verificação:**
 
 ```bash
 gh run list --workflow=publish-image.yml --limit 3    # o run da main ficou verde?
-ghcr_status arcanex-crm-worker latest                    # esperado agora: 403 (existe, privado)
+ghcr_status arcanexcrm-worker latest                    # esperado agora: 403 (existe, privado)
 ```
 
 `403` aqui é **progresso**, não erro: significa que o pacote passou a existir. `404` significa
@@ -71,7 +71,7 @@ no GHCR nasce privado, e repositório público não muda isso. Enquanto for priv
 `docker compose pull` de **toda VPS** é negado — e como `pull` de um serviço com `image:` falha
 a operação inteira, a atualização de um cliente morre depois do `git checkout` e do banco.
 
-Para cada um de `arcanex-crm-worker` e `arcanex-crm-scheduler`:
+Para cada um de `arcanexcrm-worker` e `arcanexcrm-scheduler`:
 
 > github.com/users/s-actom/packages/container/`<pacote>`/settings → Danger Zone →
 > Change visibility → **Public**
@@ -82,7 +82,7 @@ permissão do repositório em vez de uma lista própria.
 **Verificação:**
 
 ```bash
-for i in arcanex-crm arcanex-crm-worker arcanex-crm-scheduler; do
+for i in arcanexcrm arcanexcrm-worker arcanexcrm-scheduler; do
   echo "$i: $(ghcr_status $i latest)"
 done
 # esperado: 200 nos três
@@ -104,7 +104,7 @@ gh api -X PATCH repos/s-actom/arcanexcrm/branches/main/protection/required_statu
 ```
 
 > Use **`imagens-ok`**, não `build-and-push`. O job de build virou matriz de três imagens, e o
-> nome do check passou a ser `build-and-push (arcanex-crm, …)` — exigir cada um pelo nome faria
+> nome do check passou a ser `build-and-push (arcanexcrm, …)` — exigir cada um pelo nome faria
 > uma quarta imagem, um dia, escapar do gate em silêncio. `imagens-ok` é o job de fachada que
 > existe exatamente para dar um nome estável.
 
@@ -131,12 +131,12 @@ não sobe. Siga o §Checklist de release da doutrina.
 **Verificação:**
 
 ```bash
-for i in arcanex-crm arcanex-crm-worker arcanex-crm-scheduler; do
+for i in arcanexcrm arcanexcrm-worker arcanexcrm-scheduler; do
   echo "$i X.Y.Z: $(ghcr_status $i X.Y.Z)  stable: $(ghcr_status $i stable)"
 done
 # esperado: 200 em todos
 
-docker run --rm ghcr.io/s-actom/arcanex-crm:X.Y.Z \
+docker run --rm ghcr.io/s-actom/arcanexcrm:X.Y.Z \
   node -e 'console.log(process.env.APP_VERSION)'
 # esperado: X.Y.Z   (antes desta release, `undefined` — nenhuma imagem publicada a carrega)
 ```

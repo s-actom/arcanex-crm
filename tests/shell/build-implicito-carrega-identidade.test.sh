@@ -170,7 +170,7 @@ cat > "$WORK/bin/docker" <<'DUBLE'
 rotulo() { if [ -n "$1" ]; then printf '%s\n' "$1"; else printf '<no value>\n'; fi; }
 case "$1" in
   info) exit 0 ;;
-  compose) printf 'worker|ghcr.io/x/arcanex-crm-worker:1.0.0\napp|ghcr.io/x/arcanex-crm:1.0.0\n' ;;
+  compose) printf 'worker|ghcr.io/x/arcanexcrm-worker:1.0.0\napp|ghcr.io/x/arcanexcrm:1.0.0\n' ;;
   image)
     fmt="${!#}"
     case "$fmt" in
@@ -184,7 +184,7 @@ esac
 DUBLE
 chmod +x "$WORK/bin/docker"
 : > "$WORK/proj/docker-compose.prod.yml"
-printf 'WORKER_IMAGE=ghcr.io/x/arcanex-crm-worker:1.0.0\n' > "$WORK/proj/.env"
+printf 'WORKER_IMAGE=ghcr.io/x/arcanexcrm-worker:1.0.0\n' > "$WORK/proj/.env"
 SHA_FALSO="$(printf '%040d' 0 | tr 0 a)"
 diag() {  # diag <source> <revision> <version> → exit do diagnóstico
   ( cd "$WORK/proj" && L_SOURCE="$1" L_REVISION="$2" L_VERSION="$3" PATH="$WORK/bin:$PATH" \

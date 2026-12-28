@@ -1,7 +1,7 @@
 /**
  * TODA IMAGEM QUE O PRODUTO PUBLICA TEM DE SER CONSTRUÍDA EM PR.
  *
- * Em 20/09/2026 a quarta imagem do produto (`arcanex-crm-voice-agent`, do #677)
+ * Em 20/09/2026 a quarta imagem do produto (`arcanexcrm-voice-agent`, do #677)
  * entrou na `main` sem NUNCA ter sido construída — e o `imagens-ok`, que é
  * check obrigatório, ficou VERDE. Só no primeiro build de verdade, já na
  * `main`, apareceu o defeito: a receita dela não copiava `patches/`, e o
@@ -142,7 +142,7 @@ describe("toda imagem publicada é construída em PR", () => {
     const fundo = recorteDoJob(yml, "imagens-de-fundo-sobem").job;
     expect(fundo).toContain("arch: amd64");
     expect(fundo).toContain("arch: arm64");
-    expect(fundo).toContain("bash scripts/sonda-voice-agent-na-imagem.sh arcanex-crm-voice-agent:pr");
+    expect(fundo).toContain("bash scripts/sonda-voice-agent-na-imagem.sh arcanexcrm-voice-agent:pr");
   });
 
   it("cada índice montado é verificado antes de promover stable", () => {

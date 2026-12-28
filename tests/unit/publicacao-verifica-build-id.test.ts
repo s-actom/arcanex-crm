@@ -70,7 +70,7 @@ describe("o BUILD_ID do servidor é conferido contra o de .next/static (#4967)",
     // push e a leitura, e aí a sonda mediria outra imagem.
     expect(job).toMatch(/steps\.build\.outputs\.digest/);
     // Só o app tem `next build`.
-    expect(job).toMatch(/matrix\.name == 'arcanex-crm'/);
+    expect(job).toMatch(/matrix\.name == 'arcanexcrm'/);
   });
 
   it("os dois passos preservam o teto de heap do repo", () => {

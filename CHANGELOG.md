@@ -15,6 +15,14 @@ The public release line starts at `1.0.0`.
 - International onboarding for currency, locale, time zone, phone country and tax identifiers.
 - Signed/pinned distribution and encrypted backup option.
 
+## [1.3.3] — 2026-12-28
+
+### Changed
+
+- New installations now use the s-actom/arcanexcrm repository and a separate set of container images for the app, worker, scheduler, voice agent and WaCalls.
+- Installations on the previous release channel stay on that channel. Do not change their Git remote in isolation. Their updater verifies the installed revision against the release tags on that remote.
+- The database schema is unchanged from 1.3.2.
+
 ## [1.3.2] — 2026-12-27
 
 Correção. Se um ponto de IA da sua empresa usa a OpenAI com endereço próprio, confira esse endereço na tela de Provedores: a partir desta versão as chamadas desse ponto vão mesmo para ele.

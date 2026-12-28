@@ -10,11 +10,11 @@ Every distributed image is covered for both published architectures (`linux/amd6
 
 | Image | Architecture-specific SBOM asset |
 |---|---|
-| `arcanex-crm` | `sbom-arcanex-crm-<version>-linux-<arch>.cdx.json` |
-| `arcanex-crm-worker` | `sbom-arcanex-crm-worker-<version>-linux-<arch>.cdx.json` |
-| `arcanex-crm-scheduler` | `sbom-arcanex-crm-scheduler-<version>-linux-<arch>.cdx.json` |
-| `arcanex-crm-voice-agent` | `sbom-arcanex-crm-voice-agent-<version>-linux-<arch>.cdx.json` |
-| `arcanex-wacalls` | `sbom-arcanex-wacalls-<version>-linux-<arch>.cdx.json` |
+| `arcanexcrm` | `sbom-arcanexcrm-<version>-linux-<arch>.cdx.json` |
+| `arcanexcrm-worker` | `sbom-arcanexcrm-worker-<version>-linux-<arch>.cdx.json` |
+| `arcanexcrm-scheduler` | `sbom-arcanexcrm-scheduler-<version>-linux-<arch>.cdx.json` |
+| `arcanexcrm-voice-agent` | `sbom-arcanexcrm-voice-agent-<version>-linux-<arch>.cdx.json` |
+| `arcanexcrm-wacalls` | `sbom-arcanexcrm-wacalls-<version>-linux-<arch>.cdx.json` |
 
 That is ten complete SBOM files per release (five images times two architectures). The SBOMs list
 OS packages and the language packages that Trivy discovers in each image: Node.js/npm packages in
@@ -68,11 +68,11 @@ Node.js built-ins, so the same check runs in CI and locally:
 
 ```bash
 node scripts/licenses/validate-sbom.mjs --require-purl pkg:npm/ --require-os \
-  sbom-arcanex-crm-1.0.2-linux-amd64.cdx.json
+  sbom-arcanexcrm-1.0.2-linux-amd64.cdx.json
 ```
 
-Use `--require-purl pkg:golang/ --require-os` for `arcanex-wacalls`, and `--require-os` alone for
-`arcanex-crm-scheduler`.
+Use `--require-purl pkg:golang/ --require-os` for `arcanexcrm-wacalls`, and `--require-os` alone for
+`arcanexcrm-scheduler`.
 
 ## Limits
 

@@ -133,7 +133,7 @@ STUB
   # recuperação do update.sh o referencia por nome.
   printf 'services:\n  app:\n    pull_policy: never\n    build:\n      context: .\n' > "$proj/docker-compose.build.yml"
   cat > "$proj/.env" <<ENV
-APP_IMAGE=${NS}/arcanex-crm:latest
+APP_IMAGE=${NS}/arcanexcrm:latest
 APP_PULL_POLICY=always
 SUPABASE_DB_URL=postgresql://x/y
 NEXT_PUBLIC_APP_URL=https://crm.exemplo.com.br

@@ -2398,7 +2398,7 @@ STUB
   # sobrevive aos dois caminhos, com rede e sem.
   img_app="$(valor_no_env "$VPS_PROJ/.env" APP_IMAGE)"
   tag_app="${img_app##*:}"
-  for par in "WORKER_IMAGE:arcanex-crm-worker" "SCHEDULER_IMAGE:arcanex-crm-scheduler"; do
+  for par in "WORKER_IMAGE:arcanexcrm-worker" "SCHEDULER_IMAGE:arcanexcrm-scheduler"; do
     chave="${par%%:*}"; repo="${par##*:}"
     if [ "$(valor_no_env "$VPS_PROJ/.env" "$chave")" != "${IMG_NS}/${repo}:${tag_app}" ]; then
       printf '  ✗ %s não acompanha a versão do app (%s): %s\n' "$chave" "$tag_app" \
@@ -2743,7 +2743,7 @@ STUB
   rodar install.sh --yes >/dev/null
   unset REPO_URL DUBLE_RELEASE_TAG
 
-  for par in "APP_IMAGE:arcanex-crm" "WORKER_IMAGE:arcanex-crm-worker" "SCHEDULER_IMAGE:arcanex-crm-scheduler"; do
+  for par in "APP_IMAGE:arcanexcrm" "WORKER_IMAGE:arcanexcrm-worker" "SCHEDULER_IMAGE:arcanexcrm-scheduler"; do
     chave="${par%%:*}"; repo="${par##*:}"
     if [ "$(valor_no_env "$VPS_PROJ/.env" "$chave")" != "${IMG_NS}/${repo}:1.10.0" ]; then
       printf '  ✗ %s não foi pinado na versão resolvida (1.10.0): %s\n' "$chave" \
@@ -2761,7 +2761,7 @@ rm -rf "$TMP_PIN"
 
 echo "packaging: a tag do git não basta — as imagens têm de existir"
 # A tag nasce minutos antes das imagens, e as do worker/scheduler só passaram a
-# existir depois das releases que já estão publicadas: `arcanex-crm-worker:1.2.1`
+# existir depois das releases que já estão publicadas: `arcanexcrm-worker:1.2.1`
 # nunca vai existir, porque a v1.2.1 é passado. Sem sondar o registry, o .env do
 # cliente receberia referências impossíveis e o kit as construiria aqui EM
 # SILÊNCIO, do topo da main — app de uma release, worker de outro código.

@@ -318,7 +318,7 @@
         "desk"
       ],
       "find": "desk[c]omm-(worker|scheduler|voice-agent)\\b",
-      "put": "arcanex-crm-\\1"
+      "put": "arcanexcrm-\\1"
     },
     {
       "id": "extension-host",

@@ -25,7 +25,7 @@ jobs:
         run: |
           set -euo pipefail
           source selfhost-kit/_common.sh
-          for image in arcanex-crm arcanex-crm-worker arcanex-crm-scheduler arcanex-crm-voice-agent; do
+          for image in arcanexcrm arcanexcrm-worker arcanexcrm-scheduler arcanexcrm-voice-agent; do
             for tag in "$TAG" stable; do
               ref="${IMG_NS}/${image}:${tag}"
               json="$(docker manifest inspect "$ref")"
@@ -35,7 +35,7 @@ jobs:
             done
           done
           for tag in "v${TAG}" stable; do
-            ref="${IMG_NS}/arcanex-wacalls:${tag}"
+            ref="${IMG_NS}/arcanexcrm-wacalls:${tag}"
             json="$(docker manifest inspect "$ref")"
             jq -e '.manifests | map(.platform.architecture) | (index("amd64") != null and index("arm64") != null)' >/dev/null <<<"$json" \
               || { echo "::error::${ref} is missing amd64 or arm64"; exit 1; }
@@ -58,7 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           source selfhost-kit/_common.sh
-          docker pull "${IMG_NS}/arcanex-wacalls:v${TAG}-${ARCH}"
+          docker pull "${IMG_NS}/arcanexcrm-wacalls:v${TAG}-${ARCH}"
       - name: Boot and hit /healthz
         env:
           TAG: ${{ inputs.tag }}
@@ -66,7 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           source selfhost-kit/_common.sh
-          image="${IMG_NS}/arcanex-wacalls:v${TAG}-${ARCH}"
+          image="${IMG_NS}/arcanexcrm-wacalls:v${TAG}-${ARCH}"
           docker run -d --name wacalls-verify \
             -e WACALLS_ADMIN_USER=admin \
             -e WACALLS_ADMIN_PASSWORD=verify-only \
@@ -95,7 +95,7 @@ jobs:
         run: |
           set -euo pipefail
           source selfhost-kit/_common.sh
-          docker pull "${IMG_NS}/arcanex-crm:${TAG}-amd64"
+          docker pull "${IMG_NS}/arcanexcrm:${TAG}-amd64"
       - name: Prove getActionEncryptionKey uses the runtime key, not the image key
         env:
           TAG: ${{ inputs.tag }}
@@ -104,4 +104,4 @@ jobs:
           source selfhost-kit/_common.sh
           docker run --rm \
             -v "$PWD/scripts/security/verifica-chave-runtime-next.mjs:/app/security-probe.mjs:ro" \
-            "${IMG_NS}/arcanex-crm:${TAG}-amd64" node /app/security-probe.mjs
+            "${IMG_NS}/arcanexcrm:${TAG}-amd64" node /app/security-probe.mjs

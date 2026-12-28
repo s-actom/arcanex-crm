@@ -105,8 +105,8 @@ copied into the application image at `/usr/share/licenses/arcanex-crm/OFL.txt`.
 ## Generated SBOM and dependency notices
 
 Future releases attach complete CycloneDX image SBOMs for every distributed image, one per image
-and architecture: `sbom-<image>-<version>-linux-<arch>.cdx.json` for `arcanex-crm`,
-`arcanex-crm-worker`, `arcanex-crm-scheduler`, `arcanex-crm-voice-agent` and `arcanex-wacalls`.
+and architecture: `sbom-<image>-<version>-linux-<arch>.cdx.json` for `arcanexcrm`,
+`arcanexcrm-worker`, `arcanexcrm-scheduler`, `arcanexcrm-voice-agent` and `arcanexcrm-wacalls`.
 The release workflow generates them with Trivy from the published images and validates each file
 before the release is created. The same release also carries the Node.js source inventory as
 `sbom-node-source-<version>.cdx.json` and the human-readable Node.js notice bundle

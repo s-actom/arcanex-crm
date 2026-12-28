@@ -161,7 +161,7 @@ montar_instalacao() {  # montar_instalacao <raiz> <0|1 sem .env> [WAHA_IMAGE]
   printf 'services:\n  app:\n    image: \${APP_IMAGE:-x}\n' > "$proj/docker-compose.prod.yml"
   if [ "$sem_env" = 0 ]; then
     cat > "$proj/.env" <<ENV
-APP_IMAGE=${NS}/arcanex-crm:0.9.0
+APP_IMAGE=${NS}/arcanexcrm:0.9.0
 APP_PULL_POLICY=missing
 WAHA_IMAGE=${waha}
 SUPABASE_DB_URL=postgresql://x/y

@@ -92,16 +92,16 @@ PROJ="$WORK/proj"
 mkdir -p "$PROJ/backups"
 : > "$PROJ/docker-compose.prod.yml"
 cat > "$PROJ/.env" <<ENV
-APP_IMAGE="$NS/arcanex-crm:1.115.0"
-WORKER_IMAGE="$NS/arcanex-crm-worker:1.115.0"
-SCHEDULER_IMAGE="$NS/arcanex-crm-scheduler:1.115.0"
-VOICE_AGENT_IMAGE="$NS/arcanex-crm-voice-agent:1.115.0"
+APP_IMAGE="$NS/arcanexcrm:1.115.0"
+WORKER_IMAGE="$NS/arcanexcrm-worker:1.115.0"
+SCHEDULER_IMAGE="$NS/arcanexcrm-scheduler:1.115.0"
+VOICE_AGENT_IMAGE="$NS/arcanexcrm-voice-agent:1.115.0"
 ENV
 
 # A "volta": a versão que o update anterior deixou no snapshot. É ela que a
 # poda tem de preservar junto com a atual.
 cat > "$PROJ/.arcanex-env-antes-do-update" <<ENV
-APP_IMAGE="$NS/arcanex-crm:1.114.0"
+APP_IMAGE="$NS/arcanexcrm:1.114.0"
 ENV
 
 runner() {  # runner <arquivo> : fonte das funções, com o projeto como cwd
@@ -225,15 +225,15 @@ printf '\n▶ 4. Poda conservadora de imagens\n'
 : > "$DOCKER_LOG"
 export FAKE_IMAGE_LIST="$WORK/imagens.txt"
 cat > "$FAKE_IMAGE_LIST" <<LIST
-$NS/arcanex-crm:1.108.0
-$NS/arcanex-crm:1.110.0
-$NS/arcanex-crm:1.114.0
-$NS/arcanex-crm:1.115.0
-$NS/arcanex-crm:stable
-$NS/arcanex-crm-worker:1.108.0
-$NS/arcanex-crm-worker:1.115.0
+$NS/arcanexcrm:1.108.0
+$NS/arcanexcrm:1.110.0
+$NS/arcanexcrm:1.114.0
+$NS/arcanexcrm:1.115.0
+$NS/arcanexcrm:stable
+$NS/arcanexcrm-worker:1.108.0
+$NS/arcanexcrm-worker:1.115.0
 LIST
-export FAKE_IMAGE_USED="$NS/arcanex-crm-worker:1.108.0"
+export FAKE_IMAGE_USED="$NS/arcanexcrm-worker:1.108.0"
 
 poda="$WORK/poda.sh"
 runner "$poda"
@@ -251,12 +251,12 @@ check "NUNCA com --all" nao_tem "$DOCKER_LOG" "--all"
 check "nunca docker system prune" nao_tem "$DOCKER_LOG" "system prune"
 check "uma chamada só de prune (sem laço)" [ "$(grep -c 'image prune' "$DOCKER_LOG")" -eq 1 ]
 
-check "removeu a versão antiga do app" tem "$DOCKER_LOG" "image rm $NS/arcanex-crm:1.108.0"
-check "removeu a outra versão antiga" tem "$DOCKER_LOG" "image rm $NS/arcanex-crm:1.110.0"
-check "preservou a versão ATUAL" nao_tem "$DOCKER_LOG" "rm $NS/arcanex-crm:1.115.0"
-check "preservou a versão da VOLTA" nao_tem "$DOCKER_LOG" "rm $NS/arcanex-crm:1.114.0"
-check "preservou o canal móvel stable" nao_tem "$DOCKER_LOG" "rm $NS/arcanex-crm:stable"
-check "preservou imagem usada por contêiner parado" nao_tem "$DOCKER_LOG" "rm $NS/arcanex-crm-worker:1.108.0"
+check "removeu a versão antiga do app" tem "$DOCKER_LOG" "image rm $NS/arcanexcrm:1.108.0"
+check "removeu a outra versão antiga" tem "$DOCKER_LOG" "image rm $NS/arcanexcrm:1.110.0"
+check "preservou a versão ATUAL" nao_tem "$DOCKER_LOG" "rm $NS/arcanexcrm:1.115.0"
+check "preservou a versão da VOLTA" nao_tem "$DOCKER_LOG" "rm $NS/arcanexcrm:1.114.0"
+check "preservou o canal móvel stable" nao_tem "$DOCKER_LOG" "rm $NS/arcanexcrm:stable"
+check "preservou imagem usada por contêiner parado" nao_tem "$DOCKER_LOG" "rm $NS/arcanexcrm-worker:1.108.0"
 check "não tocou em imagem de terceiros" nao_tem "$DOCKER_LOG" "image rm devlikeapro"
 check "a saída diz o que foi removido" tem <(printf '%s' "$saida") "imagem antiga removida"
 
@@ -265,7 +265,7 @@ printf '\n▶ 4b. Falha da poda não aborta\n'
 saida="$(FAKE_PRUNE_FAIL=1 bash "$poda" 2>&1)"; rc=$?
 check "RC 0 mesmo com a poda falhando" [ "$rc" -eq 0 ]
 check "o aviso aparece para o operador" tem <(printf '%s' "$saida") "poda de camadas soltas não rodou"
-check "e a poda das nossas imagens segue" tem "$DOCKER_LOG" "image rm $NS/arcanex-crm:1.108.0"
+check "e a poda das nossas imagens segue" tem "$DOCKER_LOG" "image rm $NS/arcanexcrm:1.108.0"
 
 printf '\n▶ 4c. Poda desligável pelo .env\n'
 : > "$DOCKER_LOG"

@@ -41,8 +41,8 @@ describe("complete SBOM coverage for every release image and architecture", () =
   it("derives every distributed image from the matrices, including WaCalls", () => {
     expect(matrixImages().length).toBeGreaterThanOrEqual(4);
     expect(matrixArches()).toEqual(["amd64", "arm64"]);
-    expect(wacalls).toContain("arcanex-wacalls:${{ github.ref_name }}-${{ matrix.arch }}");
-    expect(read("docs/sbom.md")).toContain("sbom-arcanex-crm-<version>-linux-<arch>.cdx.json");
+    expect(wacalls).toContain("arcanexcrm-wacalls:${{ github.ref_name }}-${{ matrix.arch }}");
+    expect(read("docs/sbom.md")).toContain("sbom-arcanexcrm-<version>-linux-<arch>.cdx.json");
   });
 
   it("pins Trivy and generates one CycloneDX SBOM per image and architecture", () => {
@@ -60,7 +60,7 @@ describe("complete SBOM coverage for every release image and architecture", () =
     expect(install).toContain("sha256sum --check --strict");
 
     const scan = release.slice(scanAt, publishAt);
-    const expectedImages = [...matrixImages(), "arcanex-wacalls"].sort();
+    const expectedImages = [...matrixImages(), "arcanexcrm-wacalls"].sort();
     const imagesLine = /images=\(([^)]*)\)/.exec(scan)?.[1] ?? "";
     expect(imagesLine.trim().split(/\s+/).sort()).toEqual(expectedImages);
     const archesLine = /for arch in ([^;]+); do/.exec(scan)?.[1] ?? "";
@@ -76,7 +76,7 @@ describe("complete SBOM coverage for every release image and architecture", () =
     expect(scan).toContain("--require-purl pkg:golang/");
     expect(scan).toContain("--require-os");
     expect(scan).toContain("scripts/licenses/validate-sbom.mjs");
-    expect(release).toContain('ghcr_digest arcanex-wacalls "v${VERSAO}"');
+    expect(release).toContain('ghcr_digest arcanexcrm-wacalls "v${VERSAO}"');
   });
 
   it("requires every SBOM before creating the release and attaches deterministic asset names", () => {

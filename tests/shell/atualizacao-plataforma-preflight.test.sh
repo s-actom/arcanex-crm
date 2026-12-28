@@ -20,8 +20,8 @@ reject() { local name="$1"; shift; if "$@" >"$TMP/out" 2>&1; then echo "✗ $nam
 
 WAHA_IMAGE=devlikeapro/waha:latest-2026.7.2
 ok 'release completa em AMD64' preflight_plataforma_atualizacao v1.66.1 linux/amd64
-grep -q 'arcanex-crm-voice-agent:1.66.1 linux/amd64' "$TMP/probes"
-TEST_MISSING=arcanex-crm-voice-agent
+grep -q 'arcanexcrm-voice-agent:1.66.1 linux/amd64' "$TMP/probes"
+TEST_MISSING=arcanexcrm-voice-agent
 reject 'a quarta imagem ausente recusa update' preflight_plataforma_atualizacao v1.66.2 linux/arm64
 unset TEST_MISSING
 TEST_OFFLINE=1

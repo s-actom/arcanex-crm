@@ -12,7 +12,7 @@ name: Publicar imagem Docker (GHCR)
 # IA congelava no código do dia da instalação. Doutrina: docs/doctrine/packaging.md,
 # invariante 1.
 #
-# `arcanex-crm-voice-agent` (módulo de voz SIP, #677) entrou pelo MESMO motivo,
+# `arcanexcrm-voice-agent` (módulo de voz SIP, #677) entrou pelo MESMO motivo,
 # antes mesmo de existir produção: o compose de voz nasceu com o mesmo
 # `build:` sozinho que o worker teve (hoje ele é o serviço `voice-agent`, profile
 # `telefonia`, em docker-compose.prod.yml) — publicar a imagem aqui evita repetir o
@@ -192,19 +192,19 @@ jobs:
       # tests/unit/toda-imagem-publicada-constroi-em-pr.test.ts.
       matrix:
         include:
-          - name: arcanex-crm
+          - name: arcanexcrm
             dockerfile: Dockerfile
             title: Arcanex CRM
-          - name: arcanex-crm-worker
+          - name: arcanexcrm-worker
             dockerfile: Dockerfile.worker
             title: Arcanex CRM worker
-          - name: arcanex-crm-scheduler
+          - name: arcanexcrm-scheduler
             dockerfile: Dockerfile.scheduler
             title: Arcanex CRM scheduler
-          - name: arcanex-crm-voice-agent
+          - name: arcanexcrm-voice-agent
             dockerfile: Dockerfile.voice-agent
             title: Arcanex CRM voice agent
-        name: [arcanex-crm, arcanex-crm-worker, arcanex-crm-scheduler, arcanex-crm-voice-agent]
+        name: [arcanexcrm, arcanexcrm-worker, arcanexcrm-scheduler, arcanexcrm-voice-agent]
         arch: [amd64, arm64]
 
     steps:
@@ -255,10 +255,10 @@ jobs:
             # Buildx`, antes de compilar coisa alguma, enquanto worker e
             # scheduler seguiram e moveram o ponteiro:
             #
-            #   arcanex-crm          1.12.0   404
-            #   arcanex-crm          stable   sha256:0235d02b…  ← 1.11.0
-            #   arcanex-crm-worker      stable   sha256:66c7bde4…  ← 1.12.0
-            #   arcanex-crm-scheduler   stable   sha256:ac6b87cc…  ← 1.12.0
+            #   arcanexcrm          1.12.0   404
+            #   arcanexcrm          stable   sha256:0235d02b…  ← 1.11.0
+            #   arcanexcrm-worker      stable   sha256:66c7bde4…  ← 1.12.0
+            #   arcanexcrm-scheduler   stable   sha256:ac6b87cc…  ← 1.12.0
             #
             # Quem instalasse por `stable` naquela janela recebia app 1.11.0 com
             # worker e scheduler 1.12.0. `fail-fast: true` não resolveria: quando
@@ -320,7 +320,7 @@ jobs:
       - name: O BUILD_ID do servidor bate com o de .next/static?
         # Só o app tem `next build`; worker, scheduler e voice-agent não têm `.next`
         # e a sonda sairia 2 ("não deu para medir") — reprovaria a imagem certa.
-        if: github.event_name != 'pull_request' && matrix.name == 'arcanex-crm'
+        if: github.event_name != 'pull_request' && matrix.name == 'arcanexcrm'
         env:
           # Regra do repo para workflow que constrói imagem. Este passo é shell e
           # não compila, mas o teto acompanha o do `ci.yml` — nunca abaixo dele.
@@ -360,10 +360,10 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: |
-            ${{ env.REGISTRY }}/${{ github.repository_owner }}/arcanex-crm
-            ${{ env.REGISTRY }}/${{ github.repository_owner }}/arcanex-crm-worker
-            ${{ env.REGISTRY }}/${{ github.repository_owner }}/arcanex-crm-scheduler
-            ${{ env.REGISTRY }}/${{ github.repository_owner }}/arcanex-crm-voice-agent
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/arcanexcrm
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/arcanexcrm-worker
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/arcanexcrm-scheduler
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/arcanexcrm-voice-agent
           flavor: latest=false
           tags: |
             type=ref,event=branch
@@ -445,12 +445,12 @@ jobs:
           # Mesmo escopo de cache do build-and-push: as camadas são idênticas,
           # então na prática este job reaproveita aquele build em vez de repeti-lo.
           cache-from: |
-            type=gha,scope=arcanex-crm-${{ matrix.arch }}
-            type=gha,scope=arcanex-crm
+            type=gha,scope=arcanexcrm-${{ matrix.arch }}
+            type=gha,scope=arcanexcrm
           # Em PR o build-and-push não roda, então quem grava o cache do PR é
           # este job — sem isto o segundo push do mesmo PR reconstruiria do
           # zero. Fora de PR continua só lendo: quem grava é o build-and-push.
-          cache-to: ${{ github.event_name == 'pull_request' && format('type=gha,mode=max,scope=arcanex-crm-{0}', matrix.arch) || '' }}
+          cache-to: ${{ github.event_name == 'pull_request' && format('type=gha,mode=max,scope=arcanexcrm-{0}', matrix.arch) || '' }}
 
       # A MESMA verificação do `build-and-push`, aqui porque este é o único lugar
       # em que a imagem é materializada SEM publicar nada — e o único em que um PR
@@ -550,10 +550,10 @@ jobs:
   # #488), com sonda de DIGEST — a ingênua ("a tag `stable` existe?") devolve 200
   # nas três e não prova nada, porque `stable` existe desde a 1.11.0:
   #
-  #   arcanex-crm          1.12.0   404
-  #   arcanex-crm          stable   sha256:0235d02b…   <- 1.11.0
-  #   arcanex-crm-worker      stable   sha256:66c7bde4…   <- 1.12.0
-  #   arcanex-crm-scheduler   stable   sha256:ac6b87cc…   <- 1.12.0
+  #   arcanexcrm          1.12.0   404
+  #   arcanexcrm          stable   sha256:0235d02b…   <- 1.11.0
+  #   arcanexcrm-worker      stable   sha256:66c7bde4…   <- 1.12.0
+  #   arcanexcrm-scheduler   stable   sha256:ac6b87cc…   <- 1.12.0
   #
   # Quem instalasse por `stable` naquela janela recebia app 1.11.0 com worker e
   # scheduler 1.12.0. Os três saem do mesmo repositório e compartilham código;
@@ -613,11 +613,11 @@ jobs:
           # Confere o conjunto INTEIRO antes de mover QUALQUER ponteiro. Conferir
           # dentro do laço de mover deixava uma falha na 3ª imagem com app e
           # worker já em `stable` — o canal dividido da #488.
-          for img in arcanex-crm arcanex-crm-worker arcanex-crm-scheduler arcanex-crm-voice-agent; do
+          for img in arcanexcrm arcanexcrm-worker arcanexcrm-scheduler arcanexcrm-voice-agent; do
             manifesto_tem_plataforma "${REGISTRY}/${dono}/${img}:${numero}" linux/amd64
             manifesto_tem_plataforma "${REGISTRY}/${dono}/${img}:${numero}" linux/arm64
           done
-          for img in arcanex-crm arcanex-crm-worker arcanex-crm-scheduler arcanex-crm-voice-agent; do
+          for img in arcanexcrm arcanexcrm-worker arcanexcrm-scheduler arcanexcrm-voice-agent; do
             echo "::group::${img}"
             docker buildx imagetools create \
               --tag "${REGISTRY}/${dono}/${img}:stable" \
@@ -628,8 +628,8 @@ jobs:
 
   # As imagens de FUNDO sobem — e o laço do event_log CARREGA? (issue #604)
   #
-  # `imagem-do-app-sobe` prova a imagem do app. As imagens `arcanex-crm-worker`
-  # (Dockerfile.worker) e `arcanex-crm-scheduler` (Dockerfile.scheduler) eram
+  # `imagem-do-app-sobe` prova a imagem do app. As imagens `arcanexcrm-worker`
+  # (Dockerfile.worker) e `arcanexcrm-scheduler` (Dockerfile.scheduler) eram
   # construídas em `build-and-push` e publicadas sem que NINGUÉM as executasse
   # antes: o defeito da #648 — um `import` que estoura só sob `tsx`, o
   # `event_log` parado dez dias e o `/healthz` verde — atravessava build, push,
@@ -699,17 +699,17 @@ jobs:
           platforms: ${{ matrix.platform }}
           push: false
           load: true
-          tags: arcanex-crm-worker:pr
+          tags: arcanexcrm-worker:pr
           # Mesmo escopo de cache do build-and-push, por imagem. Os dois jobs
           # correm em PARALELO, então o cache costuma estar frio no primeiro run
           # de um push e quente nos seguintes — "reaproveita aquele build" só
           # vale a partir do segundo. Medido em 16/09/2026 no primeiro run deste
           # gate: manifesto importado, camadas reconstruídas.
           cache-from: |
-            type=gha,scope=arcanex-crm-worker-${{ matrix.arch }}
-            type=gha,scope=arcanex-crm-worker
+            type=gha,scope=arcanexcrm-worker-${{ matrix.arch }}
+            type=gha,scope=arcanexcrm-worker
           # Mesma razão do job do app: em PR, quem grava o cache é este job.
-          cache-to: ${{ github.event_name == 'pull_request' && format('type=gha,mode=max,scope=arcanex-crm-worker-{0}', matrix.arch) || '' }}
+          cache-to: ${{ github.event_name == 'pull_request' && format('type=gha,mode=max,scope=arcanexcrm-worker-{0}', matrix.arch) || '' }}
 
       - name: Build local da imagem do scheduler (sem push)
         uses: docker/build-push-action@v7
@@ -719,11 +719,11 @@ jobs:
           platforms: ${{ matrix.platform }}
           push: false
           load: true
-          tags: arcanex-crm-scheduler:pr
+          tags: arcanexcrm-scheduler:pr
           cache-from: |
-            type=gha,scope=arcanex-crm-scheduler-${{ matrix.arch }}
-            type=gha,scope=arcanex-crm-scheduler
-          cache-to: ${{ github.event_name == 'pull_request' && format('type=gha,mode=max,scope=arcanex-crm-scheduler-{0}', matrix.arch) || '' }}
+            type=gha,scope=arcanexcrm-scheduler-${{ matrix.arch }}
+            type=gha,scope=arcanexcrm-scheduler
+          cache-to: ${{ github.event_name == 'pull_request' && format('type=gha,mode=max,scope=arcanexcrm-scheduler-{0}', matrix.arch) || '' }}
 
       # A QUARTA imagem (módulo opcional de telefonia, #677). Ela entrou na
       # `main` sem nunca ter sido construída: `build-and-push` tem a matriz com
@@ -741,20 +741,20 @@ jobs:
           platforms: ${{ matrix.platform }}
           push: false
           load: true
-          tags: arcanex-crm-voice-agent:pr
+          tags: arcanexcrm-voice-agent:pr
           cache-from: |
-            type=gha,scope=arcanex-crm-voice-agent-${{ matrix.arch }}
-            type=gha,scope=arcanex-crm-voice-agent
-          cache-to: ${{ github.event_name == 'pull_request' && format('type=gha,mode=max,scope=arcanex-crm-voice-agent-{0}', matrix.arch) || '' }}
+            type=gha,scope=arcanexcrm-voice-agent-${{ matrix.arch }}
+            type=gha,scope=arcanexcrm-voice-agent
+          cache-to: ${{ github.event_name == 'pull_request' && format('type=gha,mode=max,scope=arcanexcrm-voice-agent-{0}', matrix.arch) || '' }}
 
       - name: Licence notices and dependency inventories are present in the background images
         run: |
-          bash scripts/licenses/check-image-notices.sh arcanex-crm-worker:pr worker
-          bash scripts/licenses/check-image-notices.sh arcanex-crm-scheduler:pr scheduler
-          bash scripts/licenses/check-image-notices.sh arcanex-crm-voice-agent:pr voice-agent
+          bash scripts/licenses/check-image-notices.sh arcanexcrm-worker:pr worker
+          bash scripts/licenses/check-image-notices.sh arcanexcrm-scheduler:pr scheduler
+          bash scripts/licenses/check-image-notices.sh arcanexcrm-voice-agent:pr voice-agent
 
       - name: O agente de voz abre AudioSocket no runner nativo?
-        run: bash scripts/sonda-voice-agent-na-imagem.sh arcanex-crm-voice-agent:pr
+        run: bash scripts/sonda-voice-agent-na-imagem.sh arcanexcrm-voice-agent:pr
 
       - name: O laço do event_log CARREGA dentro da imagem do worker?
         run: |
@@ -771,7 +771,7 @@ jobs:
             -e NEXT_PUBLIC_SUPABASE_ANON_KEY=chave-de-mentira \
             -e SUPABASE_SERVICE_ROLE_KEY=chave-de-mentira \
             -e SENTRY_DSN=off \
-            arcanex-crm-worker:pr \
+            arcanexcrm-worker:pr \
             exec tsx scripts/sonda-do-laco-de-event-log.ts)
 
           echo "$saida"
@@ -813,7 +813,7 @@ jobs:
             -e SUPABASE_SERVICE_ROLE_KEY=chave-de-mentira \
             -e SUPABASE_DB_URL=postgres://127.0.0.1:5432/postgres \
             -e SENTRY_DSN=off \
-            arcanex-crm-worker:pr
+            arcanexcrm-worker:pr
 
           # ESPERA UM SINAL, e não o `docker ps`: o contêiner fica `running` 0,2s
           # depois do `run -d` — antes de o `tsx` importar a primeira linha. O loop
@@ -917,7 +917,7 @@ jobs:
             -e INTERNAL_SECRET=chave-de-mentira \
             -e APP_URL=http://127.0.0.1:3000 \
             -e TZ=UTC \
-            arcanex-crm-scheduler:pr
+            arcanexcrm-scheduler:pr
 
           cron=nao
           for _ in $(seq 1 20); do
@@ -966,7 +966,7 @@ jobs:
   # passar sem que ninguém tivesse decidido isso.
   #
   # A previsão deste comentário foi MEDIDA: a quarta imagem
-  # (`arcanex-crm-voice-agent`, #677) chegou em 20/09/2026 e o gate não se mexeu.
+  # (`arcanexcrm-voice-agent`, #677) chegou em 20/09/2026 e o gate não se mexeu.
   imagens-ok:
     if: always()
     runs-on: ubuntu-latest

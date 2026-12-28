@@ -314,10 +314,10 @@ describe("packaging — o artefato que o cliente instala", () => {
   it("o workflow publica as quatro imagens e injeta APP_VERSION", () => {
     const wf = fs.readFileSync(path.join(RAIZ, ".github/workflows/publish-image.yml"), "utf8");
     for (const imagem of [
-      "arcanex-crm",
-      "arcanex-crm-worker",
-      "arcanex-crm-scheduler",
-      "arcanex-crm-voice-agent",
+      "arcanexcrm",
+      "arcanexcrm-worker",
+      "arcanexcrm-scheduler",
+      "arcanexcrm-voice-agent",
     ]) {
       expect(wf, `publish-image.yml não publica '${imagem}'`).toContain(`name: ${imagem}`);
     }

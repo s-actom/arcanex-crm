@@ -111,7 +111,7 @@ case "${1:-}" in
     # E a do app só está no disco se desceu ou foi construída aqui.
     case "$*" in
       *RepoDigests*waha-local*) printf '0\n' ;;
-      *"inspect "*"/arcanex-crm:"*) img="${*: -1}"; grep -qx "${img##*:}" "$DUB/imagens-locais" || exit 1 ;;
+      *"inspect "*"/arcanexcrm:"*) img="${*: -1}"; grep -qx "${img##*:}" "$DUB/imagens-locais" || exit 1 ;;
     esac
     exit 0 ;;
   info|ps|inspect|images|run|network|start|rm|volume|logs) exit 0 ;;
@@ -130,7 +130,7 @@ case "${1:-}" in
     # em apagão de rede e o caso 4 mediria outra coisa.
     [ -f "$DUB/registro" ] || exit 1
     case "$*" in
-      *arcanex-crm-voice-agent*)
+      *arcanexcrm-voice-agent*)
         case "$*" in *:0.9.0*) [ -f "$DUB/voz-pronta" ] || exit 1 ;; esac
         ;;
     esac
@@ -237,13 +237,13 @@ STUB
   # de qualquer construção e o caso 3 (controle) mediria outra coisa.
   cp "$RAIZ/docker-compose.build.yml" "$proj/"
   cat > "$proj/.env" <<ENV
-APP_IMAGE=${NS}/arcanex-crm:0.8.0
+APP_IMAGE=${NS}/arcanexcrm:0.8.0
 APP_PULL_POLICY=missing
-WORKER_IMAGE=${NS}/arcanex-crm-worker:0.8.0
+WORKER_IMAGE=${NS}/arcanexcrm-worker:0.8.0
 WORKER_PULL_POLICY=missing
-SCHEDULER_IMAGE=${NS}/arcanex-crm-scheduler:0.8.0
+SCHEDULER_IMAGE=${NS}/arcanexcrm-scheduler:0.8.0
 SCHEDULER_PULL_POLICY=missing
-VOICE_AGENT_IMAGE=${NS}/arcanex-crm-voice-agent:0.8.0
+VOICE_AGENT_IMAGE=${NS}/arcanexcrm-voice-agent:0.8.0
 VOICE_AGENT_PULL_POLICY=missing
 WAHA_IMAGE=devlikeapro/waha:latest-2026.7.2
 SUPABASE_DB_URL=postgresql://x/y
@@ -328,7 +328,7 @@ if grep -qE ' stop | up -d| rm -f' "$DOCKER_LOG"; then
 else
   ok "nenhum serviço foi parado, recriado ou removido"
 fi
-if grep -q "^APP_IMAGE=$NS/arcanex-crm:0.8.0$" "$R1/arcanex-crm/.env"; then
+if grep -q "^APP_IMAGE=$NS/arcanexcrm:0.8.0$" "$R1/arcanex-crm/.env"; then
   ok "o .env segue apontando para a versão de antes (0.8.0)"
 else
   nao ".env intocado" "APP_IMAGE=:0.8.0" "$(grep '^APP_IMAGE=' "$R1/arcanex-crm/.env")"
@@ -445,7 +445,7 @@ if grep -qE ' (created|exited)$' "$DUB/estado.txt"; then
 else
   ok "app, worker, scheduler e proxy saíram SAUDÁVEIS"
 fi
-if grep -q "^APP_IMAGE=$NS/arcanex-crm:0.9.0$" "$R3/arcanex-crm/.env"; then
+if grep -q "^APP_IMAGE=$NS/arcanexcrm:0.9.0$" "$R3/arcanex-crm/.env"; then
   ok "sem rollback: o .env ficou na versão nova (0.9.0)"
 else
   nao ".env na versão nova" "APP_IMAGE=:0.9.0" "$(grep '^APP_IMAGE=' "$R3/arcanex-crm/.env")"
@@ -492,7 +492,7 @@ if grep -q 'docker-compose.build.yml' "$DOCKER_LOG"; then
 else
   ok "nada foi construído aqui: o up -d subiu o que já estava no disco"
 fi
-if grep -q "^APP_IMAGE=$NS/arcanex-crm:0.9.0$" "$R9/arcanex-crm/.env"; then
+if grep -q "^APP_IMAGE=$NS/arcanexcrm:0.9.0$" "$R9/arcanex-crm/.env"; then
   ok "o .env ficou na versão nova (0.9.0)"
 else
   nao ".env na versão nova" "APP_IMAGE=:0.9.0" "$(grep '^APP_IMAGE=' "$R9/arcanex-crm/.env")"
@@ -574,8 +574,8 @@ for jeito in exited some; do
   else
     nao "worker $jeito acusado" "RC≠0 e 'NÃO subiram: worker'" "RC $RC5; $(tail -2 "$OUT5" | tr '\n' ' ')"
   fi
-  if grep -q "^APP_IMAGE=$NS/arcanex-crm:0.8.0$" "$R5/arcanex-crm/.env" \
-     && grep -q "^WORKER_IMAGE=$NS/arcanex-crm-worker:0.8.0$" "$R5/arcanex-crm/.env"; then
+  if grep -q "^APP_IMAGE=$NS/arcanexcrm:0.8.0$" "$R5/arcanex-crm/.env" \
+     && grep -q "^WORKER_IMAGE=$NS/arcanexcrm-worker:0.8.0$" "$R5/arcanex-crm/.env"; then
     ok "worker $jeito: os pins voltaram para a versão anterior (0.8.0)"
   else
     nao "worker $jeito: pins de volta" "…:0.8.0" "$(grep -E '^(APP|WORKER)_IMAGE=' "$R5/arcanex-crm/.env" | tr '\n' ' ')"

@@ -12,10 +12,10 @@ import { describe, expect, it } from "vitest";
  * de DIGEST — a ingênua ("a tag `stable` existe?") devolve `200` nas três e não
  * prova nada, porque `stable` existe desde a 1.11.0:
  *
- *     arcanex-crm          1.12.0   404
- *     arcanex-crm          stable   sha256:0235d02b…   ← 1.11.0
- *     arcanex-crm-worker      stable   sha256:66c7bde4…   ← 1.12.0
- *     arcanex-crm-scheduler   stable   sha256:ac6b87cc…   ← 1.12.0
+ *     arcanexcrm          1.12.0   404
+ *     arcanexcrm          stable   sha256:0235d02b…   ← 1.11.0
+ *     arcanexcrm-worker      stable   sha256:66c7bde4…   ← 1.12.0
+ *     arcanexcrm-scheduler   stable   sha256:ac6b87cc…   ← 1.12.0
  *
  * Quem instalasse por `stable` naquela janela recebia **app 1.11.0 com worker e
  * scheduler 1.12.0**. Os três serviços saem do mesmo repositório e compartilham
@@ -133,8 +133,8 @@ describe("o canal `stable` move em bloco", () => {
     expect(needs?.split(",").map((s) => s.trim()).sort()).toEqual([
       "build-and-push",
       "imagem-do-app-sobe",
-      // As imagens de fundo entram na #604: `arcanex-crm-worker` e
-      // `arcanex-crm-scheduler` construíam e publicavam sem que nenhum job as
+      // As imagens de fundo entram na #604: `arcanexcrm-worker` e
+      // `arcanexcrm-scheduler` construíam e publicavam sem que nenhum job as
       // executasse — e o canal `stable` andava sobre um laço morto.
       "imagens-de-fundo-sobem",
       // #1938: `stable` copia o índice multi-arquitetura, que só existe depois

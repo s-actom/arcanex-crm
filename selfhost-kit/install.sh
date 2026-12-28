@@ -1550,8 +1550,8 @@ fi
 [ "$PLATAFORMA_HOST" = linux/arm64 ] || VERSAO_ALVO="$(ultima_versao_publicada "$REPO_URL")"
 
 # A tag do git é condição NECESSÁRIA, não suficiente: ela nasce minutos antes
-# das imagens, e `arcanex-crm-worker`/`arcanex-crm-scheduler` só passaram a existir
-# depois das releases que já estão publicadas — `arcanex-crm-worker:1.2.1` nunca
+# das imagens, e `arcanexcrm-worker`/`arcanexcrm-scheduler` só passaram a existir
+# depois das releases que já estão publicadas — `arcanexcrm-worker:1.2.1` nunca
 # vai existir, porque a v1.2.1 é passado. Sem esta conferência, o .env do
 # cliente receberia duas referências impossíveis e o kit as construiria aqui em
 # silêncio, do topo da main: app de uma release + worker de outro código.
@@ -1900,7 +1900,7 @@ _ref_final="${APP_IMAGE##*/}"
 case "$_ref_final" in
   *@sha256:*)
     # O operador pinou o app por DIGEST. Derivar a tag daí produziria
-    # `arcanex-crm-worker:<hash-do-app>` — uma referência que não existe em lugar
+    # `arcanexcrm-worker:<hash-do-app>` — uma referência que não existe em lugar
     # nenhum, e o `pull` falharia com "manifest unknown" sem ninguém entender
     # por quê. Worker e scheduler vão para o canal estável, e o aviso sai porque
     # quem pinou por digest tinha um motivo e precisa saber que ele não se
@@ -2116,7 +2116,7 @@ ENV_NOVO="$PWD/.env.novo"; rm -f .env.novo; ( umask 077; : > .env.novo )
   printf '# Configurações › Segurança. Vazio = o serviço nem é criado.\n'
   envq COMPOSE_PROFILES "${COMPOSE_PROFILES:-}"
   envq WACALLS_API_BASE_URL "${WACALLS_API_BASE_URL:-}"
-  envq WACALLS_IMAGE "${WACALLS_IMAGE:-${IMG_NS}/arcanex-wacalls:stable}"
+  envq WACALLS_IMAGE "${WACALLS_IMAGE:-${IMG_NS}/arcanexcrm-wacalls:stable}"
   envq WACALLS_PULL_POLICY "${WACALLS_PULL_POLICY:-missing}"
   envq WACALLS_ADMIN_USER "$WACALLS_ADMIN_USER"
   envq WACALLS_ADMIN_PASSWORD "$WACALLS_ADMIN_PASSWORD"

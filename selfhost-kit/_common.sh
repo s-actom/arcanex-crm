@@ -4109,12 +4109,12 @@ relatar_modulos_suspensos() {
 # que trocar junto — e, desde 18/09/2026, o CI do SEU fork não cobra este valor:
 # a asserção só vale quando o dono do runner é o dono deste repositório.
 IMG_NS="ghcr.io/s-actom"
-IMG_APP="${IMG_NS}/arcanex-crm"
-IMG_WORKER="${IMG_NS}/arcanex-crm-worker"
-IMG_SCHEDULER="${IMG_NS}/arcanex-crm-scheduler"
+IMG_APP="${IMG_NS}/arcanexcrm"
+IMG_WORKER="${IMG_NS}/arcanexcrm-worker"
+IMG_SCHEDULER="${IMG_NS}/arcanexcrm-scheduler"
 # Telefonia por SIP (#677): só roda com `telefonia` em COMPOSE_PROFILES, mas é
 # imagem NOSSA e segue a mesma versão das outras três (gravar_imagens).
-IMG_VOICE_AGENT="${IMG_NS}/arcanex-crm-voice-agent"
+IMG_VOICE_AGENT="${IMG_NS}/arcanexcrm-voice-agent"
 
 # A última versão publicada (ex.: "1.2.1"), ou vazio se não deu para saber.
 #
@@ -4174,9 +4174,9 @@ ghcr_status() {
 
 # As TRÊS imagens existem e são públicas nesta referência?
 #
-# Perguntar pelas três juntas, e não só pela do app, é o ponto: `arcanex-crm-worker`
-# e `arcanex-crm-scheduler` nasceram depois das releases que já existem, então
-# `arcanex-crm-worker:1.2.1` nunca vai existir — a v1.2.1 é passado. Pinar as três
+# Perguntar pelas três juntas, e não só pela do app, é o ponto: `arcanexcrm-worker`
+# e `arcanexcrm-scheduler` nasceram depois das releases que já existem, então
+# `arcanexcrm-worker:1.2.1` nunca vai existir — a v1.2.1 é passado. Pinar as três
 # numa versão sem conferir gravaria no .env do cliente duas referências
 # impossíveis, e o kit as construiria na VPS **em silêncio**, do topo da main:
 # app de uma release + worker/scheduler de outro código. Exatamente a mistura de
@@ -4187,7 +4187,7 @@ ghcr_status() {
 # quebraria o leitor daquele teste sem ganhar nada: o que importa é a lista.
 trio_publicado() {
   local tag="$1" i
-  for i in arcanex-crm arcanex-crm-worker arcanex-crm-scheduler arcanex-crm-voice-agent; do
+  for i in arcanexcrm arcanexcrm-worker arcanexcrm-scheduler arcanexcrm-voice-agent; do
     [ "$(ghcr_status "$i" "$tag")" = "200" ] || return 1
   done
   return 0
@@ -4319,7 +4319,7 @@ completar_pin_ausente() {  # completar_pin_ausente [envfile]
   # e o `.env` original chega intacto do outro lado, com as customizações.
   [ -w "$envfile" ] || return 0
 
-  for par in "WORKER_IMAGE:worker:arcanex-crm-worker" "SCHEDULER_IMAGE:scheduler:arcanex-crm-scheduler"; do
+  for par in "WORKER_IMAGE:worker:arcanexcrm-worker" "SCHEDULER_IMAGE:scheduler:arcanexcrm-scheduler"; do
     chave="${par%%:*}"; svc="$(printf '%s' "$par" | cut -d: -f2)"; repo="${par##*:}"
 
     # LACUNA apenas. Valor explícito (mesmo em canal móvel) é intocável.

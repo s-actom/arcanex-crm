@@ -166,7 +166,7 @@ montar_instalacao() {  # montar_instalacao <raiz> <0|1 sem .env> [WAHA_IMAGE]
   printf 'services:\n  app:\n    image: \${APP_IMAGE:-x}\n' > "$proj/docker-compose.prod.yml"
   if [ "$sem_env" = 0 ]; then
     cat > "$proj/.env" <<ENV
-APP_IMAGE=${NS}/arcanex-crm:0.9.0
+APP_IMAGE=${NS}/arcanexcrm:0.9.0
 APP_PULL_POLICY=missing
 WAHA_IMAGE=${waha}
 SUPABASE_DB_URL=postgresql://x/y
@@ -302,13 +302,13 @@ check "em ARM64 o update usa as imagens publicadas por pull" \
 check "em ARM64 não tenta compilar as imagens localmente" \
   nao_contem '-f docker-compose.build.yml build' "$DOCKER_LOG"
 check "o app recebe a versão da atualização" \
-  grep -q "^APP_IMAGE=${NS}/arcanex-crm:0.9.0$" "$ENV3B"
+  grep -q "^APP_IMAGE=${NS}/arcanexcrm:0.9.0$" "$ENV3B"
 check "o worker recebe a mesma versão do app" \
-  grep -q "^WORKER_IMAGE=${NS}/arcanex-crm-worker:0.9.0$" "$ENV3B"
+  grep -q "^WORKER_IMAGE=${NS}/arcanexcrm-worker:0.9.0$" "$ENV3B"
 check "o scheduler recebe a mesma versão do app" \
-  grep -q "^SCHEDULER_IMAGE=${NS}/arcanex-crm-scheduler:0.9.0$" "$ENV3B"
+  grep -q "^SCHEDULER_IMAGE=${NS}/arcanexcrm-scheduler:0.9.0$" "$ENV3B"
 check "a voz recebe a mesma versão do app" \
-  grep -q "^VOICE_AGENT_IMAGE=${NS}/arcanex-crm-voice-agent:0.9.0$" "$ENV3B"
+  grep -q "^VOICE_AGENT_IMAGE=${NS}/arcanexcrm-voice-agent:0.9.0$" "$ENV3B"
 check "a atualização preserva o WAHA ARM64 escolhido na instalação" \
   grep -q '^WAHA_IMAGE=devlikeapro/waha:noweb-arm-2026.11.1$' "$ENV3B"
 

@@ -229,13 +229,13 @@ montar_fixture() {
   # baseline" seria verdade por vacuidade.
   printf 'select 1;\n' > "$proj/supabase/baseline.sql"
   cat > "$proj/.env" <<ENV
-APP_IMAGE=$ns/arcanex-crm:$atual
+APP_IMAGE=$ns/arcanexcrm:$atual
 APP_PULL_POLICY=$policy
-WORKER_IMAGE=$ns/arcanex-crm-worker:$atual
+WORKER_IMAGE=$ns/arcanexcrm-worker:$atual
 WORKER_PULL_POLICY=$policy
-SCHEDULER_IMAGE=$ns/arcanex-crm-scheduler:$atual
+SCHEDULER_IMAGE=$ns/arcanexcrm-scheduler:$atual
 SCHEDULER_PULL_POLICY=$policy
-VOICE_AGENT_IMAGE=$ns/arcanex-crm-voice-agent:$atual
+VOICE_AGENT_IMAGE=$ns/arcanexcrm-voice-agent:$atual
 VOICE_AGENT_PULL_POLICY=$policy
 SUPABASE_DB_URL=postgresql://x/y
 NEXT_PUBLIC_APP_URL=https://crm.exemplo.com.br
@@ -294,11 +294,11 @@ caso_a1() {  # caso_a1 <kit> <raiz> → as provas são contadas nos contadores g
   # A política do pull é a do download antecipado (#5580), e não a do `.env`:
   # o que se mede é que ela NÃO é o `never` herdado.
   afirmar "A1 · o app foi BAIXADO na versão alvo (policy diferente de never)" \
-    grep -qE 'pull  app +[^ ]*arcanex-crm:1\.122\.0 +policy=(missing|always) +→ BAIXADA' "$log"
+    grep -qE 'pull  app +[^ ]*arcanexcrm:1\.122\.0 +policy=(missing|always) +→ BAIXADA' "$log"
   negar "A1 · o app NÃO foi pulado (Skipped)" \
     grep -qE 'pull  app .*→ SKIPPED' "$log"
   afirmar "A1 · o .env ficou coerente com o que foi puxado (APP_IMAGE=1.122.0)" \
-    grep -qxE "APP_IMAGE=[^=]*arcanex-crm:1\.122\.0" "$proj/.env"
+    grep -qxE "APP_IMAGE=[^=]*arcanexcrm:1\.122\.0" "$proj/.env"
   afirmar "A1 · o .env ficou coerente com o pull (APP_PULL_POLICY=missing)" \
     grep -qx "APP_PULL_POLICY=missing" "$proj/.env"
   afirmar "A1 · worker e scheduler também vieram (o sandbox mede o todo)" \
@@ -335,7 +335,7 @@ caso_a2() {
   afirmar "A2 · o never do operador continua no .env" \
     grep -qx "APP_PULL_POLICY=never" "$proj/.env"
   afirmar "A2 · e a imagem do operador não foi trocada" \
-    grep -qxE "APP_IMAGE=[^=]*arcanex-crm:1\.122\.0" "$proj/.env"
+    grep -qxE "APP_IMAGE=[^=]*arcanexcrm:1\.122\.0" "$proj/.env"
 
   [ "$PROVAS" -gt "$inicio" ] && [ "$FALHAS" -eq "$inicio_falhas" ]
 }

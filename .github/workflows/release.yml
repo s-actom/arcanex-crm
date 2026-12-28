@@ -441,12 +441,12 @@ jobs:
           echo "esperando a publicação de v${VERSAO}…"
           for _ in $(seq 1 60); do
             faltando=""
-            for img in arcanex-crm arcanex-crm-worker arcanex-crm-scheduler arcanex-crm-voice-agent; do
+            for img in arcanexcrm arcanexcrm-worker arcanexcrm-scheduler arcanexcrm-voice-agent; do
               [ -n "$(ghcr_digest "$img" "${VERSAO}")" ] || faltando="${faltando} ${img}"
             done
             # WaCalls is published by publish-wacalls.yml on the same tag, with
             # the leading `v` in its tag. Its SBOM is part of the release.
-            [ -n "$(ghcr_digest arcanex-wacalls "v${VERSAO}")" ] || faltando="${faltando} arcanex-wacalls"
+            [ -n "$(ghcr_digest arcanexcrm-wacalls "v${VERSAO}")" ] || faltando="${faltando} arcanexcrm-wacalls"
             if [ -z "$faltando" ]; then
               echo "as imagens da release respondem em ${VERSAO}"
               break
@@ -485,13 +485,13 @@ jobs:
         run: |
           set -euo pipefail
           owner="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
-          images=(arcanex-crm arcanex-crm-worker arcanex-crm-scheduler arcanex-crm-voice-agent arcanex-wacalls)
+          images=(arcanexcrm arcanexcrm-worker arcanexcrm-scheduler arcanexcrm-voice-agent arcanexcrm-wacalls)
           rm -rf /tmp/sboms
           mkdir -p /tmp/sboms
           for arch in amd64 arm64; do
             for image in "${images[@]}"; do
               case "${image}" in
-                arcanex-wacalls) ref="ghcr.io/${owner}/${image}:v${VERSAO}-${arch}" ;;
+                arcanexcrm-wacalls) ref="ghcr.io/${owner}/${image}:v${VERSAO}-${arch}" ;;
                 *) ref="ghcr.io/${owner}/${image}:${VERSAO}-${arch}" ;;
               esac
               out="/tmp/sboms/sbom-${image}-${VERSAO}-linux-${arch}.cdx.json"
@@ -499,11 +499,11 @@ jobs:
                 --platform "linux/${arch}" \
                 --format cyclonedx --output "${out}" "${ref}"
               case "${image}" in
-                arcanex-crm|arcanex-crm-worker|arcanex-crm-voice-agent)
+                arcanexcrm|arcanexcrm-worker|arcanexcrm-voice-agent)
                   node scripts/licenses/validate-sbom.mjs --require-purl pkg:npm/ --require-os "${out}" ;;
-                arcanex-crm-scheduler)
+                arcanexcrm-scheduler)
                   node scripts/licenses/validate-sbom.mjs --require-os "${out}" ;;
-                arcanex-wacalls)
+                arcanexcrm-wacalls)
                   node scripts/licenses/validate-sbom.mjs --require-purl pkg:golang/ --require-os "${out}" ;;
               esac
             done
@@ -562,7 +562,7 @@ jobs:
           divergentes=""
           for _ in $(seq 1 20); do
             divergentes=""
-            for img in arcanex-crm arcanex-crm-worker arcanex-crm-scheduler arcanex-crm-voice-agent; do
+            for img in arcanexcrm arcanexcrm-worker arcanexcrm-scheduler arcanexcrm-voice-agent; do
               d_versao=$(ghcr_digest "$img" "${VERSAO}")
               d_stable=$(ghcr_digest "$img" stable)
               echo "  ${img}: ${VERSAO}=${d_versao:-ausente} stable=${d_stable:-ausente}"

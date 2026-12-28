@@ -365,7 +365,7 @@ const MARCA_CONGELADA: Record<string, EntradaDeMarca> = {
     categoria: "PADRAO",
     motivo:
       "é a DEFINIÇÃO da identidade padrão do produto, em um lugar só: o NOME (DEFAULT_APP_NAME, o valor que aparece quando o operador não configurou marca nenhuma) e o ENDEREÇO do repositório (ENDERECO_DO_PROJETO, que não é exportado e só sai por `enderecoDoPedidoDeEstrela`, atrás de `marcaEhADoProduto`). Se uma das duas linhas sumir, some o padrão — e qualquer outro arquivo com o endereço reprova no caso `PRODUTO` da catraca de host",
-    marcas: ["arcanex", "arcanex-crm"],
+    marcas: ["arcanex", "arcanexcrm"],
   },
   // `lib/video/jitsi.ts` ficou DE FORA por decisão do review do #2441: ele
   // prefixa a sala do Jitsi com `sala-`, neutro. O link é repassado no chat e
@@ -1701,7 +1701,7 @@ describe("catraca de host de terceiro no código que embarca", () => {
       .map((arquivo) => ({
         arquivo,
         vezes: linhasQueContam(fs.readFileSync(path.join(RAIZ, arquivo), "utf8")).filter((l) =>
-          /github\.com\/s-actom\/arcanex-crm/i.test(l),
+          /github\.com\/s-actom\/arcanexcrm/i.test(l),
         ).length,
       }))
       .filter((x) => x.vezes > 0);

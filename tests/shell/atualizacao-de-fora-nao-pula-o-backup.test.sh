@@ -125,7 +125,7 @@ montar_projeto() {
   printf 'select 1;\n' > "$proj/supabase/baseline.sql"
   printf 'services:\n  app:\n    image: \${APP_IMAGE:-x}\n' > "$proj/docker-compose.prod.yml"
   cat > "$proj/.env" <<ENV
-APP_IMAGE=${NS}/arcanex-crm:latest
+APP_IMAGE=${NS}/arcanexcrm:latest
 APP_PULL_POLICY=always
 SUPABASE_DB_URL=postgresql://x/y
 NEXT_PUBLIC_APP_URL=https://crm.exemplo.com.br

@@ -35,33 +35,33 @@ jobs:
       matrix:
         arch: [amd64, arm64]
         image:
-          - arcanex-crm
-          - arcanex-crm-worker
-          - arcanex-crm-scheduler
-          - arcanex-crm-voice-agent
-          - arcanex-wacalls
+          - arcanexcrm
+          - arcanexcrm-worker
+          - arcanexcrm-scheduler
+          - arcanexcrm-voice-agent
+          - arcanexcrm-wacalls
         include:
-          - image: arcanex-crm
+          - image: arcanexcrm
             variant: app
             file: Dockerfile
             context: .
             purl: pkg:npm/
-          - image: arcanex-crm-worker
+          - image: arcanexcrm-worker
             variant: worker
             file: Dockerfile.worker
             context: .
             purl: pkg:npm/
-          - image: arcanex-crm-scheduler
+          - image: arcanexcrm-scheduler
             variant: scheduler
             file: Dockerfile.scheduler
             context: .
             purl: ""
-          - image: arcanex-crm-voice-agent
+          - image: arcanexcrm-voice-agent
             variant: voice-agent
             file: Dockerfile.voice-agent
             context: .
             purl: pkg:npm/
-          - image: arcanex-wacalls
+          - image: arcanexcrm-wacalls
             variant: wacalls
             file: docker/wacalls/Dockerfile
             context: docker/wacalls

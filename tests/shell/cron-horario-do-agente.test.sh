@@ -399,9 +399,9 @@ chmod +x "$AG/selfhost-kit/update.sh"
 # O `.env` é de onde a variável chega em produção (`load_env` a exporta).
 escrever_env() {  # escrever_env [janela]
   {
-    printf 'APP_IMAGE=%s/arcanex-crm:0.8.0\n' "$NS"
-    printf 'WORKER_IMAGE=%s/arcanex-crm-worker:0.8.0\n' "$NS"
-    printf 'SCHEDULER_IMAGE=%s/arcanex-crm-scheduler:0.8.0\n' "$NS"
+    printf 'APP_IMAGE=%s/arcanexcrm:0.8.0\n' "$NS"
+    printf 'WORKER_IMAGE=%s/arcanexcrm-worker:0.8.0\n' "$NS"
+    printf 'SCHEDULER_IMAGE=%s/arcanexcrm-scheduler:0.8.0\n' "$NS"
     printf 'WAHA_IMAGE=devlikeapro/waha:latest-2026.7.2\n'
     printf 'SUPABASE_DB_URL=postgresql://x/y\n'
     printf 'NEXT_PUBLIC_APP_URL=https://crm.exemplo.com.br\n'

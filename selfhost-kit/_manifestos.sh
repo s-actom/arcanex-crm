@@ -51,7 +51,7 @@ manifesto_tem_plataforma() { # <ref> <linux/platform>; 1 = não oferece, 2 = o r
 preflight_imagens_crm() { # <tag> <linux/platform>; IMG_NS e ghcr_status vêm de _common.sh
   local tag="${1:-}" plataforma="${2:-}" img status ref
   [ -n "$tag" ] || { printf 'Versão de imagem vazia\n' >&2; return 1; }
-  for img in arcanex-crm arcanex-crm-worker arcanex-crm-scheduler arcanex-crm-voice-agent; do
+  for img in arcanexcrm arcanexcrm-worker arcanexcrm-scheduler arcanexcrm-voice-agent; do
     ref="${IMG_NS}/${img}:${tag}"
     status="$(ghcr_status "$img" "$tag")"
     case "$status" in
