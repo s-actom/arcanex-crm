@@ -2,7 +2,7 @@
 /** Body cap, request limit and uniform refusals of the public store receivers. */
 import { createHmac } from "node:crypto";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   integration: null as Record<string, unknown> | null,
@@ -86,7 +86,9 @@ const ya = (token: string, body = '{"event":"order.created"}') =>
     { params: Promise.resolve({ token }) },
   );
 
+// The limiter counts per clock minute: a minute turning mid-test would restart the count.
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
   h.integration = { id: "i", organization_id: "org-1", webhook_secret_encrypted: "enc" };
   h.orgEnabled = true;
   h.decrypts = true;
@@ -94,6 +96,10 @@ beforeEach(() => {
   h.reads = 0;
   h.inserts = [];
   h.emits = 0;
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("public store receivers", () => {
