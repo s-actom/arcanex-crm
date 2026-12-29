@@ -190,6 +190,7 @@ new_registry; publish 1.9.0 $FIVE; publish 1.10.0 $FIVE; stable_at 1.10.0 $FIVE
 GIT_TAGS="v1.9.0 v1.10.0"
 run promote v1.9.0
 check "promote: 1.10.0 is newer than 1.9.0, no write" test "$CODE $(writes)" = "1 0"
+check "promote: the older one promoted after it leaves stable on the newer" all_stable_at 1.10.0
 stable_at 1.9.0 $FOUR
 run promote v1.9.0
 check "promote: a single newer stable refuses, no write" test "$CODE $(writes)" = "1 0"
@@ -224,6 +225,14 @@ check "promote: a read error half-way still lists what moved" says "arcanexcrm-v
 check "promote: a read error half-way says it stopped" says "stopped before finishing"
 check "promote: a read error half-way says how to repeat" says "Re-run failed jobs"
 
+# The newest release, and one stable that cannot be read from the start: nothing moves.
+for image in arcanexcrm arcanexcrm-scheduler arcanexcrm-wacalls; do
+  new_registry; publish 1.3.0 $FIVE; publish 1.4.0 $FIVE; stable_at 1.3.0 $FIVE; GIT_TAGS="v1.3.0 v1.4.0"
+  BROKEN_REF="$IMG_NS/$image:stable" run promote v1.4.0
+  check "promote: unreadable $image:stable, no write" test "$CODE $(writes)" = "2 0"
+  check "promote: unreadable $image:stable says nothing moved" says "Nothing was moved."
+done
+
 new_registry; publish 1.4.0 $FIVE; GIT_TAGS=""
 run promote v1.4.0
 check "promote: an empty tag list is an error, no write" test "$CODE $(writes)" = "2 0"
@@ -248,6 +257,23 @@ new_registry; publish 1.4.0 $FIVE
 run check-stable; check "check-stable: five missing stable tags fail" code 1
 for image in $FIVE; do put "$IMG_NS/$image:stable" "$(digest_for "nobody $image")"; done
 run check-stable; check "check-stable: five unknown stable tags fail" code 1
+
+# --- CHECK_STABLE_ATTEMPTS ---
+new_registry; publish 1.4.0 $FIVE; stable_at 1.4.0 $FIVE
+for bad in 0 00 "" -1 many 1.5 99999999999999999999; do
+  CHECK_STABLE_ATTEMPTS="$bad" run check-stable v1.4.0
+  check "attempts '$bad' is refused" test "$CODE" != 0
+  check "attempts '$bad' says which setting is wrong" says "::error::CHECK_STABLE_ATTEMPTS"
+  check "attempts '$bad' never reads or passes" test "$(grep -Ec '^attempt |one release|unbound|syntax error|value too great' <<<"$OUT")" = 0
+done
+stable_at 0.0.1 arcanexcrm; GIT_TAGS="v1.4.0"
+CHECK_STABLE_ATTEMPTS=08 run check-stable v1.4.0
+check "attempts 08 is eight" test "$CODE $(grep -c '^attempt ' <<<"$OUT")" = "1 8"
+for bad in 0 many; do
+  new_registry; publish 1.3.0 $FIVE; publish 1.4.0 $FIVE; stable_at 1.3.0 $FIVE; GIT_TAGS="v1.3.0 v1.4.0"
+  CHECK_STABLE_ATTEMPTS="$bad" run promote v1.4.0
+  check "promote with attempts '$bad' writes nothing" test "$CODE $(writes)" = "1 0"
+done
 
 # --- name-wacalls ---
 W="$IMG_NS/arcanexcrm-wacalls"

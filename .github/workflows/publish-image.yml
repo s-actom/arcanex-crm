@@ -69,9 +69,9 @@ env:
 # Tag fica FORA do alcance por duas travas independentes: (1) o grupo de uma tag
 # é `…-refs/tags/vX.Y.Z`, único por versão, nunca o da main; (2) a condição exige
 # `push` em `refs/heads/main` — push de tag tem `github.ref` `refs/tags/…` e dá
-# `false`. `wacalls-por-digest` e `promover-stable` (só tag) e `imagens-ok`
-# (agregador) não têm grupo. Vigiado por
-# tests/unit/publicacao-cancela-so-o-que-se-supera.test.ts.
+# `false`. `wacalls-por-digest` (só tag) e `imagens-ok` (agregador) não têm
+# grupo. `promover-stable` has one group shared by all tags (reason on the job).
+# Vigiado por tests/unit/publicacao-cancela-so-o-que-se-supera.test.ts.
 
 jobs:
   # Nenhuma tag publica sem estar CONTIDA na `main`.
@@ -676,6 +676,13 @@ jobs:
     if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # One queue for every tag: two promotions at once could leave `stable` on the older one.
+    # The second waits, sees the newer `stable` and refuses to go back. Limit: by default GitHub
+    # keeps only one pending run per group and cancels the one before it, so push one tag at a
+    # time. Outside a tag the job is skipped and gets a name of its own, to replace nothing.
+    concurrency:
+      group: ${{ github.ref_type == 'tag' && 'publish-image-promover-stable' || format('publish-image-promover-stable-{0}', github.run_id) }}
+      cancel-in-progress: false
     permissions:
       # O menor escopo que faz o trabalho: reapontar tag no GHCR. Sem o bloco, o
       # GITHUB_TOKEN herdaria o default do REPOSITÓRIO — configuração que vive

@@ -111,7 +111,9 @@ OCI — no mínimo `source`, `revision`, `version`, `licenses` — e é constru�
   That one step moves `stable` on the five (`scripts/release-images.sh promote`); it refuses
   to move it backwards. The registry has no transaction across five repositories: a failed
   write leaves a mix, which the script reports, and *Re-run failed jobs* converges it.
-  Two promotions running at once are not serialised. If the release workflow's wait for the
+  Promotions of all tags share one concurrency group,
+  so a second one waits and then refuses to move `stable` backwards. By default GitHub keeps only
+  one pending run per group and cancels the one before it: push one tag at a time. If the release workflow's wait for the
   images runs out, re-running `release.yml` does not create the GitHub release (the tag already
   exists): create the release and its SBOMs by hand. A ref fixada do Supabase single-server é conferida quando
   ela muda (`preflight_supabase_da_ref`), não na promoção: uma falha de rede ou do upstream

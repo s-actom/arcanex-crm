@@ -1,4 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -293,5 +295,34 @@ describe("WaCalls: a versão só ganha nome depois de arrancar nas duas arquitet
     expect(juntar.indexOf("release-images.sh published")).toBeLessThan(juntar.indexOf("imagetools create"));
     // X.Y sorts before X.Y.Z, so a half-done run is redone instead of skipped.
     expect(juntar).toContain("LC_ALL=C sort");
+  });
+});
+
+describe("verify-published-images: both checks read the same registry", () => {
+  it("the stable check gets the namespace of selfhost-kit/_common.sh, whoever owns the repository", () => {
+    const verify = readFileSync(join(RAIZ, ".github/workflows/verify-published-images.yml"), "utf8");
+    const run = /- name: The five stable tags are one release\n {8}run: (.+)$/m.exec(verify)?.[1];
+    expect(run, "the step is gone or no longer a one-line `run`").toBeDefined();
+    const kit = readFileSync(join(RAIZ, "selfhost-kit/_common.sh"), "utf8");
+    const namespace = /^IMG_NS="([^"$]+)"$/m.exec(kit)?.[1];
+    expect(namespace).toBeDefined();
+
+    // The step itself runs, with the real _common.sh and a stand-in for the script
+    // that fails: the step must fail with it.
+    const dir = mkdtempSync(join(tmpdir(), "verify-ns-"));
+    try {
+      mkdirSync(join(dir, "scripts"));
+      cpSync(join(RAIZ, "selfhost-kit"), join(dir, "selfhost-kit"), { recursive: true });
+      writeFileSync(join(dir, "scripts/release-images.sh"), 'echo "read=${IMG_NS:-unset} $*"\nexit 3\n');
+      const out = spawnSync("bash", ["-e", "-c", run!], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { PATH: process.env.PATH, HOME: dir, GITHUB_REPOSITORY_OWNER: "another-owner" } as unknown as NodeJS.ProcessEnv,
+      });
+      expect(out.stdout, out.stderr).toContain(`read=${namespace} check-stable`);
+      expect(out.status).toBe(3);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

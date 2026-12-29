@@ -166,8 +166,16 @@ report_stable() { # [vX.Y.Z]
   return "$mixed"
 }
 
+# Read and validated in one place: 0 attempts or a text would otherwise reach bash arithmetic.
+stable_attempts() {
+  local value="${CHECK_STABLE_ATTEMPTS-1}"
+  [[ "$value" =~ ^0*[1-9][0-9]{0,3}$ ]] || fail "CHECK_STABLE_ATTEMPTS must be a whole number from 1 to 9999, not '$value'"
+  echo "$((10#$value))"
+}
+
 cmd_check_stable() {
-  local version="${1:-}" attempts="${CHECK_STABLE_ATTEMPTS:-1}" attempt status
+  local version="${1:-}" attempts attempt status
+  attempts="$(stable_attempts)" || return 1
   [ -z "$version" ] || exact_version "$version"
   for ((attempt = 1; attempt <= attempts; attempt++)); do
     echo "attempt $attempt of $attempts: stable${version:+ against $version}"
@@ -189,6 +197,8 @@ cmd_check_stable() {
 cmd_promote() {
   local version="$1" image ref want stable tags tag newer="" found wanted="" failed=0 status=0
   exact_version "$version"
+  # A bad setting must stop here, not after `stable` has moved.
+  stable_attempts >/dev/null
 
   # Everything is checked before the first write.
   for image in $ALL_IMAGES; do
@@ -211,18 +221,17 @@ cmd_promote() {
     [ "$(printf '%s\n' "${tag#v}" "${version#v}" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" != "${tag#v}" ] \
       || newer="$newer $tag"
   done
-  if [ -n "$newer" ]; then
-    for ref in $wanted; do
-      image="${ref%@*}"
-      stable="$(digest_or_empty "$IMG_NS/$image:stable")" || exit 2
-      if [ -z "$stable" ] || [ "$stable" = "${ref#*@}" ]; then continue; fi
-      found="$(version_of "$image" "$stable" "$tags")" || exit 2
-      [ -n "$found" ] || fail "$image:stable is no known release and newer tags exist:$newer. Nothing was moved."
-      case " $newer " in
-        *" $found "*) fail "$image:stable is $found, newer than $version. Nothing was moved." ;;
-      esac
-    done
-  fi
+  # All five `stable` are read before the first write: an unreadable one stops with nothing moved.
+  for ref in $wanted; do
+    image="${ref%@*}"
+    stable="$(digest_or_empty "$IMG_NS/$image:stable")" || fail "could not read $image:stable. Nothing was moved." 2
+    if [ -z "$newer" ] || [ -z "$stable" ] || [ "$stable" = "${ref#*@}" ]; then continue; fi
+    found="$(version_of "$image" "$stable" "$tags")" || fail "could not identify $image:stable. Nothing was moved." 2
+    [ -n "$found" ] || fail "$image:stable is no known release and newer tags exist:$newer. Nothing was moved."
+    case " $newer " in
+      *" $found "*) fail "$image:stable is $found, newer than $version. Nothing was moved." ;;
+    esac
+  done
 
   for ref in $wanted; do
     image="${ref%@*}"

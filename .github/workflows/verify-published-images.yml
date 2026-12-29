@@ -44,7 +44,7 @@ jobs:
 
       # Without a version: an older tag can be verified while `stable` is newer.
       - name: The five stable tags are one release
-        run: bash scripts/release-images.sh check-stable
+        run: source selfhost-kit/_common.sh && IMG_NS="$IMG_NS" bash scripts/release-images.sh check-stable
 
   wacalls-smoke:
     name: WaCalls smoke (${{ matrix.arch }})
