@@ -620,6 +620,7 @@ TMP3="$(mktemp -d)"
   mkdir -p "$TMP3/bin" "$TMP3/proj"
   cp install.sh _common.sh _manifestos.sh _i18n.sh _backup-schedule.sh _proxies-confiaveis.sh "$TMP3/"
   : > "$TMP3/proj/docker-compose.prod.yml"
+  . ../tests/shell/_publicado.sh; arvore_publicada "$TMP3/proj"
   cat > "$TMP3/bin/docker" <<'STUBDOCKER'
 #!/usr/bin/env bash
 if [ "${1:-}" = buildx ] && [ "${2:-}" = imagetools ] && [ "${3:-}" = inspect ]; then
@@ -2125,6 +2126,7 @@ OWNER_PASSWORD='senha12345'"
 # montar_vps <raiz> <pasta do projeto>   < corpo do dublê de `docker`
 # Define VPS_RAIZ / VPS_PROJ / VPS_LOG para o `rodar` logo abaixo.
 . ../tests/shell/_banco-responde.sh
+. ../tests/shell/_publicado.sh
 montar_vps() {
   local raiz="$1" pasta="$2"
   VPS_RAIZ="$raiz"; VPS_PROJ="$raiz/$pasta"; VPS_LOG="$raiz/docker.log"
@@ -2245,6 +2247,11 @@ rodar() {
   local script="$1" flags="$2"
   local -a release_env=()
   [ "$script" = install.sh ] && release_env=(ARCANEX_RELEASES_LATEST_URL=https://api.github.com/repos/exemplo/releases/latest)
+  # A new installation only runs a published version: the tree stands for a release checkout.
+  if [ "$script" = install.sh ] && [ ! -e "$VPS_PROJ/.git" ]; then arvore_publicada "$VPS_PROJ"; fi
+  # The .env below is a fresh one, with no version: the marker of an earlier run of the same
+  # fixture would make it an existing installation that lost its APP_IMAGE, which is a stop.
+  [ "$script" != install.sh ] || rm -f "$VPS_PROJ/.arcanex-instalado"
   printf '%s\n%s\n' "$BASE_ENV" "${3-}" > "$VPS_PROJ/.env"
   : > "$VPS_LOG"
   if [ $# -ge 4 ]; then
@@ -2391,13 +2398,13 @@ STUB
   # voltar a gravar `:latest` fixo e a suíte inteira passou verde. A regra mais
   # importante da doutrina não tinha gate nenhum.
   #
-  # Nota: nesta fixture o remoto é um dublê sem tags, então `ultima_versao_publicada`
-  # devolve vazio e o install cai — de propósito — no canal móvel. Por isso a
-  # asserção não é "a tag é 1.2.3": é que as TRÊS imagens saem na MESMA
-  # referência e com o pull_policy que combina com ela. É o invariante que
-  # sobrevive aos dois caminhos, com rede e sem.
+  # The fixture tree stands for the checkout of v1.0.0: the number is exact, never a
+  # mutable channel, and the three images carry it with the matching pull_policy.
   img_app="$(valor_no_env "$VPS_PROJ/.env" APP_IMAGE)"
   tag_app="${img_app##*:}"
+  if [ "$img_app" != "${IMG_NS}/arcanexcrm:1.0.0" ]; then
+    printf '  ✗ a árvore é a da v1.0.0 e o app não ficou nesse número: %s\n' "$img_app"; exit 1
+  fi
   for par in "WORKER_IMAGE:arcanexcrm-worker" "SCHEDULER_IMAGE:arcanexcrm-scheduler"; do
     chave="${par%%:*}"; repo="${par##*:}"
     if [ "$(valor_no_env "$VPS_PROJ/.env" "$chave")" != "${IMG_NS}/${repo}:${tag_app}" ]; then
@@ -2605,6 +2612,8 @@ WACALLS_API_TOKEN=fixo-wacalls-token'
   instalar_em() {  # instalar_em <pt-BR|es|en|fr|nl> → o install.sh --yes, com aquele idioma no .env
     printf '%s\n%s\nAPP_LOCALE=%s\n' "$BASE_ENV" "$SEGREDOS_FIXOS" "$1" > "$VPS_PROJ/.env"
     : > "${VPS_LOG}.stdin"
+    [ -e "$VPS_PROJ/.git" ] || arvore_publicada "$VPS_PROJ"
+    rm -f "$VPS_PROJ/.arcanex-instalado"
     (cd "$VPS_PROJ" && env PATH="$VPS_RAIZ/bin:$PATH" DOCKER_LOG="$VPS_LOG" \
       CRONTAB_SANDBOX="$CRONTAB_SANDBOX" SUPABASE_ACCESS_TOKEN= \
       ARCANEX_RELEASES_LATEST_URL=https://api.github.com/repos/exemplo/releases/latest \
@@ -2743,10 +2752,16 @@ case "$1" in
 esac
 exit 0
 STUB
-  export REPO_URL="$origem"
+  # The tree is the main branch of that remote, without its tags: the installer has to
+  # read the latest one from origin.
+  ( cd "$VPS_PROJ" && git init --quiet && git remote add origin "$origem" \
+      && git fetch --quiet --no-tags origin && git checkout --quiet -B main "origin/$(git -C "$TMP_PIN/w" symbolic-ref --short HEAD)" \
+      && git branch --quiet --set-upstream-to="origin/$(git -C "$TMP_PIN/w" symbolic-ref --short HEAD)" \
+      && git remote set-head origin "$(git -C "$TMP_PIN/w" symbolic-ref --short HEAD)" \
+      && git branch --quiet -m "$(git -C "$TMP_PIN/w" symbolic-ref --short HEAD)" ) || exit 1
   export DUBLE_RELEASE_TAG=v1.10.0
   rodar install.sh --yes >/dev/null
-  unset REPO_URL DUBLE_RELEASE_TAG
+  unset DUBLE_RELEASE_TAG
 
   for par in "APP_IMAGE:arcanexcrm" "WORKER_IMAGE:arcanexcrm-worker" "SCHEDULER_IMAGE:arcanexcrm-scheduler"; do
     chave="${par%%:*}"; repo="${par##*:}"
@@ -2800,23 +2815,29 @@ case "$1" in
 esac
 exit 0
 STUB
-  export REPO_URL="$origem"
   export DUBLE_GHCR=403          # pacote existe mas está PRIVADO
   saida="$(rodar install.sh --yes)"
-  unset DUBLE_GHCR REPO_URL
 
-  if ! grep -q "construídas neste servidor" <<<"$saida"; then
-    printf '  ✗ com as imagens inalcançáveis, o instalador não avisou que ia construir aqui\n'
-    printf '     silêncio aqui é o defeito: o dono não descobre que duas peças saíram do fonte local.\n'
-    exit 1
+  if ! grep -q "não está publicada por completo" <<<"$saida" || ! grep -q "Nada foi" <<<"$saida"; then
+    printf '  ✗ com as imagens inalcançáveis, o instalador não parou a dizer porquê\n'
+    printf '     %s\n' "$(tail -5 <<<"$saida" | tr '\n' ' ')"; exit 1
   fi
-  printf '  ✓ imagens inalcançáveis (403): avisa que vai construir no servidor, em vez de calar\n'
+  if grep -qE '^APP_IMAGE=' "$VPS_PROJ/.env" || grep -qE '(^| )(up|pull|run|network)( |$)' "$VPS_LOG"; then
+    printf '  ✗ parou, mas já tinha gravado imagens ou mexido no Docker\n'; exit 1
+  fi
+  printf '  ✓ imagens inalcançáveis (403): para antes de criar qualquer coisa e diz porquê\n'
 
-  # E ainda assim a instalação COMPLETA — construir é lento, não é impedimento.
-  if ! grep -qE "^APP_IMAGE=" "$VPS_PROJ/.env"; then
-    printf '  ✗ a instalação não chegou a escrever o .env\n'; exit 1
+  # Building here stays possible, on explicit request, also on a release checkout.
+  export ARCANEX_BUILD_LOCAL=1
+  saida="$(rodar install.sh --yes)"
+  unset ARCANEX_BUILD_LOCAL DUBLE_GHCR
+  if ! grep -q "construir aqui as imagens" <<<"$saida"; then
+    printf '  ✗ com ARCANEX_BUILD_LOCAL=1 o instalador não avisou que vai construir aqui\n'; exit 1
   fi
-  printf '  ✓ e mesmo assim conclui a instalação (constrói é lento, não é impedimento)\n'
+  if ! grep -qE '^APP_IMAGE=.*arcanexcrm:local-' "$VPS_PROJ/.env"; then
+    printf '  ✗ a instalação com build local não chegou a escrever o .env\n'; exit 1
+  fi
+  printf '  ✓ e com ARCANEX_BUILD_LOCAL=1 conclui, com imagens local-<commit>\n'
 ) || fail=1
 rm -rf "$TMP_PRIV"
 
@@ -2857,6 +2878,7 @@ STUB
     env_ia="$(printf '%s\n' "$BASE_ENV" | grep -v '^ANTHROPIC_API_KEY=')"
     printf '%s\n%s=%s\n' "$env_ia" "$var" "'$val'" > "$raiz/crmia/.env"
     : > "$raiz/docker.log"
+    arvore_publicada "$raiz/crmia"
     saida="$(cd "$raiz/crmia" && env PATH="$raiz/bin:$PATH" DOCKER_LOG="$raiz/docker.log" \
       CRONTAB_SANDBOX="$CRONTAB_SANDBOX" bash "$raiz/install.sh" --yes 2>&1 || true \
       | sed -E 's/\x1b\[[0-9;]*m//g')"
@@ -2932,6 +2954,8 @@ STUB
 
   rodar_sem_ia() {
     : > "$VPS_LOG"
+    [ -e "$VPS_PROJ/.git" ] || arvore_publicada "$VPS_PROJ"
+    rm -f "$VPS_PROJ/.arcanex-instalado"
     (cd "$VPS_PROJ" && env PATH="$VPS_RAIZ/bin:$PATH" DOCKER_LOG="$VPS_LOG" \
       CRONTAB_SANDBOX="$CRONTAB_SANDBOX" SUPABASE_ACCESS_TOKEN= \
       ANTHROPIC_API_KEY= OPENAI_API_KEY= OPENROUTER_API_KEY= AI_GATEWAY_API_KEY= \

@@ -67,6 +67,12 @@ cat > "$WORK/bin/uname" <<'DUBLO'
 exec /usr/bin/uname "$@"
 DUBLO
 chmod +x "$WORK/bin/uname"
+# curl: the five published images of the fixture's version answer 200.
+cat > "$WORK/bin/curl" <<'DUBLO'
+#!/usr/bin/env bash
+case "$*" in *ghcr.io/token*) printf '{"token":"duble"}' ;; *) printf 200 ;; esac
+DUBLO
+chmod +x "$WORK/bin/curl"
 export APP_LOCALE=pt-BR
 
 # `install.sh`: o passo canônico (imagens, compose do CRM, bootstrap) é outro
@@ -87,6 +93,7 @@ DUBLO
 montar_arvore() {  # montar_arvore <árvore> [<chave>=<valor> ...] (extras no .env do Supabase)
   local raiz="$1"; shift
   mkdir -p "$raiz/selfhost-kit" "$raiz/.runtime/supabase"
+  . "$ROOT_DIR/tests/shell/_publicado.sh"; arvore_publicada "$raiz"
   cp "$KIT"/*.sh "$raiz/selfhost-kit/"
   cp "$OVERRIDE" "$raiz/selfhost-kit/"
   instalador_canonico_dublo "$raiz"

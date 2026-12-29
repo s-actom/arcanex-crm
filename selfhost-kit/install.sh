@@ -619,8 +619,8 @@ ask_one() {
   if [ -n "$cur" ]; then
     # A password that an earlier run kept is looked at again: the login service would refuse
     # it at the end, every time, with nobody asking for another.
-    { [ "$validator" = v_password ] && [ "$NONINTERACTIVE" != 1 ]; } || return 0
-    ! cur="$(v_password "$cur")" || return 0
+    { [[ "$validator" = v_password || "$validator" = v_app_image ]] && [ "$NONINTERACTIVE" != 1 ]; } || return 0
+    ! cur="$("$validator" "$cur")" || return 0
     c_red "  ✖ $cur"
   fi
   if [ "$NONINTERACTIVE" = 1 ]; then
@@ -997,6 +997,16 @@ sb_carrega_credenciais() {
   done <<<"$1"
 }
 
+# Our numbered image cannot contradict the checked-out release; the installed one always passes.
+v_app_image() {
+  [[ "$1" =~ ^[A-Za-z0-9._/:@-]+$ ]] || { t "APP_IMAGE não é uma referência de imagem válida."; echo; return 1; }
+  [ "$1" != "${PORTA_INSTALADA:-}" ] || return 0
+  local v aqui
+  v="$(porta_versao_da_nossa "$1")"; aqui="$(porta_etiqueta_aqui "${PROJECT_DIR:-$PWD}")"
+  [ -z "$v" ] || [ -z "$aqui" ] || [ "$aqui" = "v$v" ] \
+    || { t "APP_IMAGE pede a versão {1}, mas o código desta pasta é o da {2}. Acerte um dos dois." "v$v" "$aqui"; echo; return 1; }
+}
+
 # Carrega só as funções acima, sem instalar nada — é assim que
 # `test-validators.sh` exercita os validadores:  INSTALL_SH_LIB=1 . install.sh
 if [ "${INSTALL_SH_LIB:-}" = "1" ]; then trap - EXIT; return 0; fi
@@ -1016,6 +1026,16 @@ fi
 # Primeiro passo interativo de todos — antes do banner, para o resto da
 # instalação já nascer no idioma escolhido.
 perguntar_idioma_cli
+
+# ── The published version ───────────────────────────────────────────────────
+# Before Docker and before any effect: the code, the baseline and the images of a new
+# installation are those of one release. Out of the repository, or on other code, the
+# script of that release goes on from here (_common.sh).
+source "$KIT_DIR/_common.sh"
+pasta_do_crm=""
+if [ -f "$COMPOSE" ]; then pasta_do_crm="$PWD"
+elif [ -f "$REPO_DIR/$COMPOSE" ]; then pasta_do_crm="$(cd "$REPO_DIR" && pwd)"; fi
+porta_da_versao_publicada install.sh "$pasta_do_crm" ${ARGS_ORIGINAIS[@]+"${ARGS_ORIGINAIS[@]}"}
 
 banner
 
@@ -1101,12 +1121,8 @@ fi
 step "$(t "Localizando o projeto")"
 if [ -f "$COMPOSE" ]; then
   c_grn "$(t "✓ rodando dentro do repositório")"
-elif [ -f "$REPO_DIR/$COMPOSE" ]; then
-  cd "$REPO_DIR"; c_grn "$(t "✓ repositório em ./{1}" "$REPO_DIR")"
 else
-  c_ylw "$(t "Clonando {1} ..." "$REPO_URL")"
-  git clone --depth 1 "$REPO_URL" "$REPO_DIR"
-  cd "$REPO_DIR"
+  cd "$REPO_DIR"; c_grn "$(t "✓ repositório em ./{1}" "$REPO_DIR")"
 fi
 PROJECT_DIR="$(pwd)"
 source "$KIT_DIR/_common.sh"
@@ -1192,23 +1208,26 @@ if [ -f "$PARTIAL_FILE" ]; then
   c_dim "$(t "  (o token do Supabase é de conta e nunca entra no rascunho: ele é perguntado de novo. Enter pula)")"
 fi
 
-# ARM64: resolver uma release publicada e conferir as quatro imagens e a WAHA
-# efetiva no índice OCI ANTES de criar projeto Supabase, rede, .env ou schema.
-# Uma tag Git pode existir antes do CI. Em AMD64 a versão segue a cascata de
-# sempre (mais abaixo): a sonda exige `docker buildx`, e toda imagem publicada
-# já tem amd64.
+# A wrong APP_IMAGE from .env is settled before a cloud project is created.
+if [ -n "${APP_IMAGE:-}" ] && ! _msg="$(v_app_image "$APP_IMAGE")"; then
+  [ "$NONINTERACTIVE" = 0 ] || porta_parar "$_msg"
+  c_red "✖ $_msg"; unset APP_IMAGE
+fi
+
+# ARM64: the images of the version decided above, and the effective WAHA, must offer this
+# platform BEFORE a Supabase project, network, .env or schema are created. AMD64 does not
+# need it: the probe requires `docker buildx`, and every published image has amd64.
 PLATAFORMA_HOST="$(plataforma_oci_do_host "$(uname -m 2>/dev/null || true)" 2>/dev/null || true)"
 if [ "$PLATAFORMA_HOST" = linux/arm64 ]; then
-  RELEASE_TAG="$(ultima_release_estavel)"
-  VERSAO_ALVO="${RELEASE_TAG#v}"
   WAHA_EFETIVA="${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}"
-  if [ -z "$RELEASE_TAG" ] || ! preflight_instalacao "$VERSAO_ALVO" "$PLATAFORMA_HOST" "$WAHA_EFETIVA"; then
-    c_red "$(t "✖ Não há release numérica completa para ARM64, ou a WAHA escolhida não oferece ARM64.")"
-    c_red "$(t "  Confira registry, visibilidade das quatro imagens e WAHA_IMAGE; depois repita.")"
-    # Nada foi feito ainda: o painel de recuperação não tem o que recuperar.
-    trap - EXIT
-    exit 1
+  if [[ "$VERSAO_ALVO" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    preflight_instalacao "$VERSAO_ALVO" "$PLATAFORMA_HOST" "$WAHA_EFETIVA" && arm_ok=1 || arm_ok=0
+  else
+    # Another image or a local build: only WAHA is ours to check.
+    manifesto_tem_plataforma "$WAHA_EFETIVA" "$PLATAFORMA_HOST" && arm_ok=1 || arm_ok=0
   fi
+  [ "$arm_ok" = 1 ] \
+    || porta_parar "$(t "Não há release numérica completa para ARM64, ou a WAHA escolhida não oferece ARM64. Confira registry, visibilidade das quatro imagens e WAHA_IMAGE.")"
 fi
 
 # ── Proxy reverso: quem está com as portas 80 e 443? ────────────────────────
@@ -1537,60 +1556,15 @@ else
   CAMPO_OPENAI_EXTRA="OPENAI_API_KEY|Chave da OpenAI — para ouvir áudios; a base de conhecimento aceita OpenRouter (Enter pula: dá para cadastrar depois pela tela, em IA › Credenciais)||v_openai|secret|opcional"
 fi
 
-# ── A versão que esta instalação vai rodar ───────────────────────────────────
-# Uma instalação nova nascia em `:latest`, e aqui `latest` NÃO quer dizer "a
-# última release": ele segue a branch default, então ela
-# segue o topo da `main` — código ainda não lançado. Quem instalava no dia 6
-# e quem instalava no dia 20 rodavam software diferente, ambos dizendo "estou
-# no latest", e o suporte não tinha como saber o quê. A issue #184 chegou
-# descrevendo o ambiente como "latest do dia 06/08/2026", que é a admissão de
-# que a versão não era nomeável.
-#
-# Resolvido no REMOTO porque o clone é `--depth 1` e não traz tag nenhuma.
-# Em ARM64 a versão já foi resolvida e conferida pelo pré-voo, lá em cima.
-[ "$PLATAFORMA_HOST" = linux/arm64 ] || VERSAO_ALVO="$(ultima_versao_publicada "$REPO_URL")"
-
-# A tag do git é condição NECESSÁRIA, não suficiente: ela nasce minutos antes
-# das imagens, e `arcanexcrm-worker`/`arcanexcrm-scheduler` só passaram a existir
-# depois das releases que já estão publicadas — `arcanexcrm-worker:1.2.1` nunca
-# vai existir, porque a v1.2.1 é passado. Sem esta conferência, o .env do
-# cliente receberia duas referências impossíveis e o kit as construiria aqui em
-# silêncio, do topo da main: app de uma release + worker de outro código.
-#
-# Cascata, do mais específico ao mais disponível. Cada nível pergunta pelas TRÊS
-# imagens juntas, porque instalar com elas desalinhadas é o defeito, não a
-# solução.
-if [ "$PLATAFORMA_HOST" = linux/arm64 ]; then
-  : # pré-voo OCI já passou
-elif [ -n "$VERSAO_ALVO" ] && trio_publicado "$VERSAO_ALVO"; then
-  : # o caminho normal: as três publicadas na última versão
-elif trio_publicado "stable"; then
-  c_ylw "$(t "⚠ A versão {1} ainda não tem as três imagens publicadas." "${VERSAO_ALVO:-$(t "mais recente")}")"
-  c_ylw "$(t "  Instalando pelo canal 'stable' (a última versão completa).")"
-  VERSAO_ALVO="stable"
-elif [ -n "$VERSAO_ALVO" ]; then
-  # Nem a versão nem o `stable` têm o trio. Segue assim mesmo — o compose tem
-  # `build:` ao lado do `image:` do worker e do scheduler, então eles são
-  # construídos aqui. É lento, mas instala. O que NÃO pode é isso acontecer
-  # calado: o dono precisa saber que duas peças dele saíram do fonte local.
-  c_ylw "$(t "⚠ As imagens do worker e do agendador ainda não estão publicadas.")"
-  c_ylw "$(t "  Elas serão construídas neste servidor — leva alguns minutos a mais.")"
-  c_ylw "$(t "  Rode 'bash selfhost-kit/update.sh' quando a próxima versão sair.")"
-else
-  # Falha ABERTA: sem rede ou sem tag no remoto, segue como antes. Travar a
-  # instalação por não resolver um número seria trocar previsibilidade por
-  # disponibilidade — mas o aviso sai, porque o dono precisa saber que ficou
-  # num canal móvel em vez de numa versão.
-  VERSAO_ALVO="latest"
-  c_ylw "$(t "⚠ Não consegui descobrir a última versão publicada (rede?).")"
-  c_ylw "$(t "  Instalando pelo canal 'latest'. Depois rode: bash selfhost-kit/update.sh")"
-fi
+# ── The version this installation runs ──────────────────────────────────────
+# Decided by porta_da_versao_publicada, before anything was created: never a mutable
+# channel picked on our own.
 IMAGEM_APP_DEFAULT="${IMG_APP}:${VERSAO_ALVO}"
 
 FIELDS=(
   "DOMAIN|Domínio do CRM (ex: crm.suaempresa.com.br)||v_domain||"
   "ACME_EMAIL|Seu e-mail (avisos de SSL)||v_email||"
-  "APP_IMAGE|Imagem Docker do app|${IMAGEM_APP_DEFAULT}|||"
+  "APP_IMAGE|Imagem Docker do app|${IMAGEM_APP_DEFAULT}|v_app_image||"
   "NEXT_PUBLIC_SUPABASE_URL|Supabase Project URL (Settings > API)||v_supabase_url||"
   "NEXT_PUBLIC_SUPABASE_ANON_KEY|Supabase anon key (Settings > API)||v_anon||"
   "SUPABASE_SERVICE_ROLE_KEY|Supabase service_role key (Settings > API)||v_service|secret|"

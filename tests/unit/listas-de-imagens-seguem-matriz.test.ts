@@ -43,9 +43,13 @@ function stringsDoArray(texto: string): string[] {
 }
 
 function imagensDoKit(): string[] {
-  const corpo = /trio_publicado\(\)\s*\{([\s\S]*?)\n\}/.exec(common)?.[1] ?? "";
-  const lista = /for\s+i\s+in\s+([^;]+);\s*do/.exec(corpo)?.[1] ?? "";
-  return palavrasDaLista(lista);
+  return palavrasDaLista(/^IMAGENS_DO_CRM="([^"]+)"$/m.exec(common)?.[1] ?? "");
+}
+
+// The `for` line of each function that walks the list.
+function laco(funcao: string): string {
+  const corpo = new RegExp(`^${funcao}\\(\\)[^\\n]*\\{[^\\n]*\\n([\\s\\S]*?)\\n\\}`, "m").exec(common)?.[1] ?? "";
+  return /for\s+i\s+in\s+([^;]+);\s*do/.exec(corpo)?.[1] ?? "";
 }
 
 // O pré-voo ARM64 tem a sua própria lista (sonda o índice OCI, não só o HTTP 200).
@@ -77,8 +81,15 @@ describe("listas de imagens Docker seguem a matriz de publicação", () => {
   it("o kit confere exatamente todas as imagens publicadas", () => {
     expect(
       imagensDoKit(),
-      "trio_publicado() divergiu da matriz: uma imagem pode ficar invisível para install/update",
+      "IMAGENS_DO_CRM divergiu da matriz: uma imagem pode ficar invisível para install/update",
     ).toEqual(IMAGENS);
+    expect(laco("trio_publicado")).toBe("$IMAGENS_DO_CRM");
+    // The list that decides what a new installation requires: the matrix plus WaCalls,
+    // which publish-wacalls.yml builds.
+    expect(laco("porta_conferir_imagens")).toBe("$IMAGENS_DO_CRM arcanexcrm-wacalls");
+    expect(readFileSync(join(RAIZ, ".github/workflows/publish-wacalls.yml"), "utf8")).toContain(
+      "/arcanexcrm-wacalls:",
+    );
     expect(
       imagensDoPreflightArm(),
       "preflight_imagens_crm() divergiu da matriz: o pré-voo ARM64 deixaria uma imagem sem sonda",

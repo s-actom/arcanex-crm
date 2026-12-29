@@ -72,6 +72,13 @@ exec "$UNAME_REAL" "\$@"
 DUBLO
 chmod +x "$WORK/bin/uname"
 
+# curl: the five published images of the fixture's version answer 200.
+cat > "$WORK/bin/curl" <<'DUBLO'
+#!/usr/bin/env bash
+case "$*" in *ghcr.io/token*) printf '{"token":"duble"}' ;; *) printf 200 ;; esac
+DUBLO
+chmod +x "$WORK/bin/curl"
+
 # `install.sh`: o passo canônico é outro teste. Aqui ele só prova que foi
 # chamado — o que está sob prova é o que o instalador de single-server grava.
 instalador_canonico_dublo() {  # instalador_canonico_dublo <árvore>
@@ -87,6 +94,7 @@ DUBLO
 montar_arvore() {  # montar_arvore <árvore>
   local raiz="$1"
   mkdir -p "$raiz/selfhost-kit" "$raiz/.runtime/supabase"
+  . "$(dirname "${BASH_SOURCE[0]}")/_publicado.sh"; arvore_publicada "$raiz"
   cp "$KIT"/*.sh "$raiz/selfhost-kit/"
   cp "$OVERRIDE" "$raiz/selfhost-kit/"
   [ -f "$PONTE" ] && cp "$PONTE" "$raiz/selfhost-kit/"
@@ -369,6 +377,7 @@ printf 'ANON_KEY=a\nSERVICE_ROLE_KEY=s\nPOSTGRES_PASSWORD=p\nAPI_GW_HTTP_PORT=80
 DUBLO
 cat > "$WORK/bin-setup/curl" <<DUBLO
 #!/usr/bin/env bash
+case "\$*" in *ghcr.io/token*) printf '{"token":"duble"}'; exit 0 ;; *ghcr.io/v2/*) printf 200; exit 0 ;; esac
 while [ \$# -gt 0 ]; do [ "\$1" = -o ] && cp "$WORK/setup-falso.sh" "\$2"; shift; done
 DUBLO
 sha_fixo="$(sed -n 's/^readonly SUPABASE_SETUP_SHA256="\(.*\)"$/\1/p' "$KIT/install-single-server.sh")"

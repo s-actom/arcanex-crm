@@ -125,6 +125,9 @@ cd arcanex-crm
 bash selfhost-kit/install.sh
 ```
 
+The installer moves a clean clone of the main branch to the latest published release before
+creating anything. Do not work around it: if it stops, read what it says.
+
 Prefira o modo interativo e responda os prompts com o que a pessoa te deu. Ele valida cada campo
 na hora, aceita `voltar`, guarda o que já foi respondido (interrompeu? rode de novo e ele retoma)
 e mostra uma tela de conferência numerada antes de gravar. Tudo que ele pede, na ordem, com o que

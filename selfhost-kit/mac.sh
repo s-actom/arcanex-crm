@@ -7,6 +7,7 @@
 # It creates a small Linux virtual machine with Lima (Apple's own virtualization) and runs the same
 # installer a Linux server uses. Everything lives in ~/.arcanex. No administrator password is needed.
 set -euo pipefail
+src="${BASH_SOURCE[0]:-}"  # empty when piped into bash: there is no checkout to read
 
 # Bash reads all of main before running it. With `curl ... | bash`, limactl would otherwise consume the
 # rest of this script from standard input.
@@ -25,6 +26,24 @@ limactl="$lima/bin/limactl"
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 die() { printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
+
+# A release checked out here goes with it into the machine, unless one was chosen.
+if [ -z "${APP_IMAGE:-}" ] && [ -f "$src" ] && [ -e "$(dirname "$src")/../.git" ]; then
+  tag="$(git -C "$(dirname "$src")/.." tag --points-at HEAD 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)"
+  ns="$(sed -n 's/^IMG_NS="\(.*\)"$/\1/p' "$(dirname "$src")/_common.sh")"
+  [ -z "$tag" ] || APP_IMAGE="$ns/arcanexcrm:${tag#v}"
+fi
+
+# A version chosen here goes into the machine. Checked first: it lands in a command line.
+chosen=""
+if [ -n "${APP_IMAGE:-}" ]; then
+  [[ "$APP_IMAGE" =~ ^[A-Za-z0-9._/:@-]+$ ]] || die "APP_IMAGE is not a valid image reference."
+  chosen="APP_IMAGE=$APP_IMAGE "
+fi
+# What the installer inside the machine tells the person to type again: the command on this Mac.
+if [ -f "$src" ]; then again="cd $(printf '%q' "$PWD") && ${chosen}bash $(printf '%q' "$src")"
+else again="curl -fsSL https://raw.githubusercontent.com/s-actom/arcanexcrm/main/selfhost-kit/mac.sh | ${chosen}bash"; fi
+shown="$(printf '%s' "$repo" | sed -E 's#://[^/[:space:]]*@#://#g')"  # never a password on screen
 
 # The real terminal device, also when this script is piped into bash. macOS cannot poll /dev/tty, so
 # ssh would never see the answers typed there.
@@ -63,7 +82,7 @@ if [ ! -d "$LIMA_HOME/$vm" ]; then
   echo "$port" > "$home/$vm.port"
 fi
 port="$(cat "$home/$vm.port")"; url="http://$host:$port"
-[ -z "${ARCANEX_REPO:-}" ] || say "Using the source code from $repo"
+[ -z "${ARCANEX_REPO:-}" ] || say "Using the source code from $shown"
 
 if [ ! -x "$limactl" ]; then
   say "1 of 3 · Downloading the virtual machine software"
@@ -91,7 +110,7 @@ portForwards:
 - {guestIP: "127.0.0.1", guestPort: $port, hostIP: "127.0.0.1", hostPort: $port}
 - {guestIP: "0.0.0.0", guestIPMustBeZero: false, guestPortRange: [1, 65535], proto: any, ignore: true}
 YAML
-  "$limactl" start --tty=false --name="$vm" "$config" || die "The virtual machine did not start. Run this again, or ask for help at ${repo%.git}/issues"
+  "$limactl" start --tty=false --name="$vm" "$config" || die "The virtual machine did not start. Run this again, or ask for help at ${shown%.git}/issues"
 else
   "$limactl" start --tty=false "$vm" || die "The virtual machine did not start. Restart the Mac and run this again."
 fi
@@ -103,7 +122,7 @@ if ! "$limactl" shell --workdir / "$vm" test -f /etc/arcanex-installed; then
   "$limactl" shell --workdir / "$vm" bash -c "
     set -e; cd ~
     [ -d $vm ] || git clone --quiet $repo $vm
-    cd $vm && CRM_LOCAL_PORT=$port bash $installer && sudo touch /etc/arcanex-installed" <"$terminal" \
+    cd $vm && ARCANEX_COMANDO_REPETIR=$(printf '%q' "$again") ${chosen}CRM_LOCAL_PORT=$port bash $installer && sudo touch /etc/arcanex-installed" <"$terminal" \
     || die "The installation stopped. Read the message above and run the same command to continue."
 fi
 starts="It starts when you sign in to this Mac."

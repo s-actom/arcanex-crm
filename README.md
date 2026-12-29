@@ -95,6 +95,10 @@ cd arcanex-crm
 bash selfhost-kit/install.sh
 ```
 
+A new installation runs the latest published release: the installer moves a clean
+clone of the main branch to its `vX.Y.Z` tag, so code, database baseline and images
+match.
+
 [Read the self-host guide](selfhost-kit/README.md) for prerequisites, versioned
 images, updates, backups and recovery.
 

@@ -128,6 +128,7 @@ avisar_se_falta_disco() {  # 0 sempre; aviso na tela quando mede e falta
   return 0
 }
 
+ARGS_ORIGINAIS=("$@")
 domain="${DOMAIN:-}"
 local_port=""
 substituir_nuvem="${SUBSTITUIR_SUPABASE_NUVEM:-0}"
@@ -195,6 +196,7 @@ if [[ -n "$local_port" ]]; then
 fi
 if [[ -z "$domain" ]]; then
   read -r -p "$(t "Dominio do CRM (ex: crm.suaempresa.com.br): ")" domain
+  ARGS_ORIGINAIS+=(--domain "$domain")  # the published version's script does not ask again
 fi
 domain="$(printf '%s' "$domain" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
 validar_dominio "$domain" || die "$(t "Dominio invalido. Informe somente o host, sem https:// nem caminho.")"
@@ -263,6 +265,11 @@ unset _rp_cloudflared
 recusar_projeto_de_outra_arvore || die "$(t "Instalação interrompida para não derrubar o CRM que já está no ar nesta VPS.")"
 recusar_supabase_de_outra_arvore || die "$(t "Instalação interrompida para não derrubar o Supabase de outra instalação nesta VPS.")"
 
+# A new installation runs a published version: decided after the checks that change nothing
+# and before the first effect. The language chosen above goes on to that version's script.
+export APP_LOCALE
+porta_da_versao_publicada install-single-server.sh "$ROOT_DIR" ${ARGS_ORIGINAIS[@]+"${ARGS_ORIGINAIS[@]}"}
+
 # ARM64: os dois conjuntos são sondados ANTES de .runtime, rede, credenciais e
 # setup. Uma WAHA personalizada (inclusive Plus) vinda do .env existente é
 # preservada pela sonda, e o install.sh repetirá a mesma conferência antes de
@@ -271,14 +278,16 @@ plataforma="$(plataforma_oci_do_host "$(uname -m 2>/dev/null || true)" 2>/dev/nu
 if [[ "$plataforma" = linux/arm64 ]]; then
   if [[ -f "$ROOT_DIR/.env" ]]; then load_env "$ROOT_DIR/.env"; fi
   step "$(t "Conferindo imagens publicadas do CRM, WAHA e Supabase para {1}" "$plataforma")"
-  release_tag="$(ultima_release_estavel)"
-  [[ "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
-    || die "$(t "Não encontrei release numérica publicada; nenhuma parte do Supabase foi criada.")"
   waha_efetiva="${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}"
-  preflight_instalacao "${release_tag#v}" "$plataforma" "$waha_efetiva" \
-    || die "$(t "Imagens do CRM ou WAHA incompletas para {1}; nenhuma parte do Supabase foi criada." "$plataforma")"
+  if [[ "$VERSAO_ALVO" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    preflight_instalacao "$VERSAO_ALVO" "$plataforma" "$waha_efetiva" \
+      || porta_parar "$(t "Imagens do CRM ou WAHA incompletas para {1}; nenhuma parte do Supabase foi criada." "$plataforma")"
+  else
+    manifesto_tem_plataforma "$waha_efetiva" "$plataforma" \
+      || porta_parar "$(t "Imagens do CRM ou WAHA incompletas para {1}; nenhuma parte do Supabase foi criada." "$plataforma")"
+  fi
   preflight_supabase_da_ref "$SUPABASE_REF" "$plataforma" \
-    || die "$(t "Imagens do Supabase incompletas para {1}; nenhuma parte foi criada." "$plataforma")"
+    || porta_parar "$(t "Imagens do Supabase incompletas para {1}; nenhuma parte foi criada." "$plataforma")"
 fi
 
 mkdir -p "$RUNTIME_DIR"
