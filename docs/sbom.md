@@ -29,7 +29,8 @@ and base-image OS packages.
 ## Generation and provenance
 
 The release workflow (`.github/workflows/release.yml`) creates the tag and then waits for the
-images published by `publish-image.yml` and `publish-wacalls.yml` to become available in GHCR.
+images published by `publish-image.yml` to become available in GHCR (WaCalls is named last, by its
+`promover-stable` job).
 Only after all five version tags exist does it:
 
 1. install the pinned official Trivy release (`0.70.0`) with SHA-256 verification;

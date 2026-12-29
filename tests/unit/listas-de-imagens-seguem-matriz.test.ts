@@ -85,11 +85,12 @@ describe("listas de imagens Docker seguem a matriz de publicação", () => {
     ).toEqual(IMAGENS);
     expect(laco("trio_publicado")).toBe("$IMAGENS_DO_CRM");
     // The list that decides what a new installation requires: the matrix plus WaCalls,
-    // which publish-wacalls.yml builds.
+    // which the wacalls-por-digest job builds outside the matrix.
     expect(laco("porta_medir_imagens")).toBe("$IMAGENS_DO_CRM arcanexcrm-wacalls");
-    expect(readFileSync(join(RAIZ, ".github/workflows/publish-wacalls.yml"), "utf8")).toContain(
-      "/arcanexcrm-wacalls:",
-    );
+    expect(job(publish, "wacalls-por-digest")).toContain("/arcanexcrm-wacalls,push-by-digest=true");
+    const script = readFileSync(join(RAIZ, "scripts/release-images.sh"), "utf8");
+    expect(/^CRM_IMAGES="([^"]*)"$/m.exec(script)?.[1]?.split(" ").sort()).toEqual(IMAGENS);
+    expect(script).toContain('ALL_IMAGES="$CRM_IMAGES arcanexcrm-wacalls"');
     expect(
       imagensDoPreflightArm(),
       "preflight_imagens_crm() divergiu da matriz: o pré-voo ARM64 deixaria uma imagem sem sonda",

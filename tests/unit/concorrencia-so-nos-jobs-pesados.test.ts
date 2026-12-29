@@ -32,8 +32,23 @@ const PESADOS: Record<string, string[]> = {
 const SEM_GRUPO: Record<string, string[]> = {
   "ci.yml": ["verify", "invariants", "invariants-alcance"],
   "e2e.yml": ["e2e", "e2e-alcance"],
-  "publish-image.yml": ["imagens-ok", "promover-stable", "a-tag-veio-da-main"],
+  "publish-image.yml": ["imagens-ok", "a-tag-veio-da-main", "wacalls-por-digest"],
 };
+// A third kind: a job that moves a pointer shared by every tag (`stable` on the five images).
+// Two tags promoting at once could leave it on the older one, so all tags queue in ONE group,
+// a running promotion is never cancelled half-way, and `queue: max` keeps every waiting one
+// (by default a new arrival cancels the one that waits, which can be the newest). Outside a tag the job is skipped, and
+// each run gets its own name so it cannot replace a promotion that is waiting.
+const FILA_UNICA: Record<string, string[]> = {
+  "publish-image.yml": ["promover-stable"],
+};
+
+/** The group name an event gets: the only expression forms this job may use. */
+function nomeDoGrupo(expr: string, refType: string, runId: string): string {
+  const m = /^\$\{\{ github\.ref_type == 'tag' && '([^']+)' \|\| format\('([^']+)', github\.run_id\) \}\}$/.exec(expr);
+  if (!m?.[1] || !m[2]) throw new Error(`unknown group expression: ${expr}`);
+  return refType === "tag" ? m[1] : m[2].replace("{0}", runId);
+}
 
 // Todos os jobs declarados de um workflow — o bloco `jobs:`, recortado pela
 // mesma indentação de dois espaços do `blocoDoJob` (nenhum parser YAML aqui).
@@ -94,13 +109,28 @@ describe("concurrency: só nos jobs pesados", () => {
     },
   );
 
+  it.each(Object.entries(FILA_UNICA).flatMap(([a, js]) => js.map((j) => [a, j])))(
+    "%s::%s: one group for every tag, none cancelled while running or waiting",
+    (arq, job) => {
+      const bloco = blocoDoJob(ler(arq), job);
+      const grupo = /^ {4}concurrency:\n {6}group: (.+)$/m.exec(bloco)?.[1] ?? "";
+      expect(grupo).not.toMatch(/github\.ref\b|ref_name/);
+      // Two tag runs share the name; a skipped run on a pull request or main has its own.
+      expect(nomeDoGrupo(grupo, "tag", "1")).toBe(nomeDoGrupo(grupo, "tag", "2"));
+      expect(nomeDoGrupo(grupo, "branch", "1")).not.toBe(nomeDoGrupo(grupo, "branch", "2"));
+      expect(nomeDoGrupo(grupo, "branch", "1")).not.toBe(nomeDoGrupo(grupo, "tag", "1"));
+      expect(/^ {6}cancel-in-progress: (.*)$/m.exec(bloco)?.[1]).toBe("false");
+      expect(/^ {6}queue: (.*)$/m.exec(bloco)?.[1]).toBe("max");
+    },
+  );
+
   // A conta fecha, e ela é o que faltava para a guarda valer amanhã: PESADOS e
   // SEM_GRUPO cobrem os 16 jobs de hoje, mas nada aqui impedia um job NOVO de
   // nascer fora dos dois — e aí ele nasce SEM grupo, sem que nenhum teste
   // repare. É o defeito da #1159 entrando por um arquivo que ninguém leu, com
   // os dois testes de cima continuando verdes. Falta decidir um lado só.
   it.each(Object.keys(PESADOS))("%s: todo job tem uma decisão de concurrency declarada", (arq) => {
-    const decididos = [...(PESADOS[arq] ?? []), ...(SEM_GRUPO[arq] ?? [])];
+    const decididos = [...(PESADOS[arq] ?? []), ...(SEM_GRUPO[arq] ?? []), ...(FILA_UNICA[arq] ?? [])];
     const existentes = jobsDoWorkflow(ler(arq));
     // O job nasceu e ninguém decidiu o lado dele: sem grupo, sem reprovação.
     expect(existentes.filter((j) => !decididos.includes(j))).toEqual([]);
@@ -109,6 +139,7 @@ describe("concurrency: só nos jobs pesados", () => {
     expect(decididos.filter((j) => !existentes.includes(j))).toEqual([]);
     // E os dois lados não podem se contradizer: pesado SEM grupo é o defeito
     // aberto, agregador COM grupo é o #1190 voltando.
-    expect((PESADOS[arq] ?? []).filter((j) => (SEM_GRUPO[arq] ?? []).includes(j))).toEqual([]);
+    // A job listed in two of the three would be held to contradictory rules.
+    expect(decididos.filter((j, i) => decididos.indexOf(j) !== i)).toEqual([]);
   });
 });

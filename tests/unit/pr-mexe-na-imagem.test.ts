@@ -27,6 +27,7 @@ describe("pr-mexe-na-imagem", () => {
     ["lib/qualquer.ts"],
     ["workers/event-log.ts"],
     ["docker/scheduler/entrypoint.sh"],
+    ["docker/wacalls/Dockerfile"],
     ["public/logo.png"],
     ["lib/agent-engine/playbooks/platform.md"],
     ["supabase/baseline.sql"],

@@ -54,7 +54,6 @@ const DIR = join(process.cwd(), ".github/workflows");
 const ESCRITA_JUSTIFICADA: Record<string, string> = {
   "codeql.yml::security-events: write": "CodeQL uploads its SARIF results to GitHub code scanning; this is the only write needed by the analysis.",
   "dependency-review.yml::pull-requests: write": "The dependency review action posts its summary on the pull request; it reads the diff, not repository content.",
-  "publish-wacalls.yml::packages: write": "Publishes the optional WaCalls image to GHCR for amd64 and arm64; no repository content is written.",
 
   "publish-image.yml::packages: write":
     "publica a imagem do app no GHCR — é o artefato que o self-hoster instala",

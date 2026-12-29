@@ -3,6 +3,7 @@
  * in Central, and what the call list says. Only the provider, the database and the network are doubles.
  */
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import type * as FileSystem from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -19,6 +20,19 @@ const db = vi.hoisted(() => ({
   filters: [] as Array<{ table: string; column: string; value: unknown }>,
 }));
 
+/** The recordings are read from the real disk, which does not follow the fake clock. */
+const disk = vi.hoisted(() => ({ delayMs: 0, reads: [] as Array<Promise<unknown>> }));
+
+vi.mock("node:fs/promises", async (original) => {
+  const real = await original<typeof FileSystem>();
+  const realTimeout = globalThis.setTimeout;
+  const readFile = (...args: Parameters<typeof real.readFile>) => {
+    const read = new Promise((done) => realTimeout(done, disk.delayMs)).then(() => real.readFile(...args));
+    disk.reads.push(read.catch(() => undefined));
+    return read;
+  };
+  return { ...real, readFile, default: { ...real, readFile } };
+});
 vi.mock("ws", async () => ({ default: (await import("./fake-realtime-provider")).FakeRealtimeProvider }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -76,6 +90,11 @@ const network = vi.fn();
 let line: FakeLine;
 let calls = 0;
 
+/** To be awaited before the clock moves: otherwise the 3 s for the phrase can end before the disk answers. */
+async function diskAnswered() {
+  while (disk.reads.length > 0) await disk.reads.shift();
+}
+
 async function refusedCall() {
   line = new FakeLine();
   await handleAudioSocketConnection(line as never, `uuid-${++calls}`, Buffer.alloc(0));
@@ -83,6 +102,8 @@ async function refusedCall() {
   await provider.open();
   provider.refuse({ naming: false });
   provider.refuse({ naming: false });
+  expect(disk.reads).not.toHaveLength(0);
+  await diskAnswered();
 }
 
 /** 1 s of a 24 kHz phrase, as ElevenLabs sends it (raw PCM). */
@@ -95,6 +116,7 @@ const handovers = () => db.inserted.filter((i) => i.table === "agent_inbox_items
 
 beforeEach(() => {
   vi.useFakeTimers();
+  disk.delayMs = 0;
   vi.stubGlobal("fetch", network);
   network.mockReset();
   Object.assign(db, { locale: "pt-PT", voice: null, key: null, contactId: "contact-1", insertFails: false, inserted: [], updated: [], filters: [] });
@@ -102,8 +124,9 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   vi.spyOn(console, "info").mockImplementation(() => undefined);
 });
-afterEach(() => {
+afterEach(async () => {
   line?.emit("close");
+  await diskAnswered();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -159,7 +182,6 @@ describe("a call that cannot go on", () => {
   it.each(["refused", "broken"] as const)("a handover that cannot be written (%s) does not leave the customer on the line", async (how) => {
     db.insertFails = how;
     await refusedCall();
-    // 3 s at most for the phrase, then the notice. 5 s was enough only when the disk answered at once.
     await vi.advanceTimersByTimeAsync(10_000);
     expect(line.heard()).toEqual(["notice"]);
     expect(line.hungUp).toBe(true);
@@ -188,6 +210,7 @@ describe("the phrase", () => {
 
   it("is spoken by the organization's own ElevenLabs voice, in its language, and its cost is recorded", async () => {
     withVoice();
+    disk.delayMs = 1_000; // far slower than the fake clock: a test that does not wait for it always fails
     network.mockImplementation(async () => spoken());
     await refusedCall();
     await vi.advanceTimersByTimeAsync(5_000);
@@ -269,7 +292,10 @@ describe("the texts", () => {
       await handleAudioSocketConnection(line as never, `uuid-${++calls}`, Buffer.alloc(0));
       await FakeRealtimeProvider.last.open();
       FakeRealtimeProvider.last.confirmWithoutShowing();
-      await vi.advanceTimersByTimeAsync(12_000);
+      await vi.advanceTimersByTimeAsync(8_000); // the confirmation deadline: only then is the phrase looked up
+      expect(disk.reads).not.toHaveLength(0);
+      await diskAnswered();
+      await vi.advanceTimersByTimeAsync(4_000);
       expect(line.heard()).toEqual(["notice"]);
       expect(handovers()).toHaveLength(1);
       expect(handovers()[0]!.body).toContain("VOICE_REALTIME_HIDES_INSTRUCTIONS=true");

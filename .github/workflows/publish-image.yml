@@ -50,8 +50,8 @@ on:
   # dentro da imagem não enxerga `tests/` (`.dockerignore`), e a partir do
   # next 16.3 ele typecheca os `*.test.ts` colocados. O artefato que o
   # self-hoster instala era o único sem gate.
+  # No manual button: a run by hand from a branch would publish that branch's name.
   pull_request:
-  workflow_dispatch: {}
 
 env:
   REGISTRY: ghcr.io
@@ -69,9 +69,9 @@ env:
 # Tag fica FORA do alcance por duas travas independentes: (1) o grupo de uma tag
 # é `…-refs/tags/vX.Y.Z`, único por versão, nunca o da main; (2) a condição exige
 # `push` em `refs/heads/main` — push de tag tem `github.ref` `refs/tags/…` e dá
-# `false`. `workflow_dispatch` também dá `false`. `promover-stable` (só tag) e
-# `imagens-ok` (agregador) não têm grupo. Vigiado por
-# tests/unit/publicacao-cancela-so-o-que-se-supera.test.ts.
+# `false`. `wacalls-por-digest` (só tag) e `imagens-ok` (agregador) não têm
+# grupo. `promover-stable` has one group shared by all tags (reason on the job).
+# Vigiado por tests/unit/publicacao-cancela-so-o-que-se-supera.test.ts.
 
 jobs:
   # Nenhuma tag publica sem estar CONTIDA na `main`.
@@ -212,7 +212,7 @@ jobs:
 
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -232,7 +232,7 @@ jobs:
 
       - name: Docker metadata (tags/labels)
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.name }}
           flavor: |
@@ -274,11 +274,25 @@ jobs:
             org.opencontainers.image.title=${{ matrix.title }}
 
       - name: Set up Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # A published version is never rebuilt or repointed. The index is the version:
+      # a half-done run has only the per-architecture names and is rebuilt.
+      - name: Is this version already published?
+        id: published
+        if: github.ref_type == 'tag'
+        env:
+          IMAGE: ${{ matrix.name }}
+          VERSION: ${{ steps.ver.outputs.value }}
+        run: |
+          set -euo pipefail
+          exists=$(bash scripts/release-images.sh published "$IMAGE" "$VERSION")
+          echo "exists=${exists}" >> "$GITHUB_OUTPUT"
 
       - name: Build e push (imagem genérica — sem segredos)
         id: build
-        uses: docker/build-push-action@v7
+        if: steps.published.outputs.exists != 'yes'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ${{ matrix.dockerfile }}
@@ -320,7 +334,7 @@ jobs:
       - name: O BUILD_ID do servidor bate com o de .next/static?
         # Só o app tem `next build`; worker, scheduler e voice-agent não têm `.next`
         # e a sonda sairia 2 ("não deu para medir") — reprovaria a imagem certa.
-        if: github.event_name != 'pull_request' && matrix.name == 'arcanexcrm'
+        if: github.event_name != 'pull_request' && matrix.name == 'arcanexcrm' && steps.published.outputs.exists != 'yes'
         env:
           # Regra do repo para workflow que constrói imagem. Este passo é shell e
           # não compila, mas o teto acompanha o do `ci.yml` — nunca abaixo dele.
@@ -346,18 +360,18 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Log in to GHCR
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Resolver tags das imagens
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: |
             ${{ env.REGISTRY }}/${{ github.repository_owner }}/arcanexcrm
@@ -377,15 +391,97 @@ jobs:
         run: |
           set -euo pipefail
           source selfhost-kit/_manifestos.sh
+          # Sorted, X.Y comes before X.Y.Z: a half-done run is redone, a published one skipped.
           while IFS= read -r tag; do
             [ -n "$tag" ] || continue
+            if [ "$GITHUB_REF_TYPE" = tag ]; then
+              image="${tag%:*}"
+              exists=$(bash scripts/release-images.sh published "${image##*/}" "${GITHUB_REF_NAME#v}")
+              [ "$exists" = no ] || { echo "${tag}: version already published, left as it is"; continue; }
+            fi
             docker buildx imagetools create \
               --tag "$tag" \
               "${tag}-amd64" \
               "${tag}-arm64"
             manifesto_tem_plataforma "$tag" linux/amd64
             manifesto_tem_plataforma "$tag" linux/arm64
-          done <<< "$TAGS"
+          done <<< "$(printf '%s\n' "$TAGS" | LC_ALL=C sort)"
+
+  # WaCalls has its own context and a `v` in its tag, so it stays out of the matrix.
+  # It is pushed by digest, booted on each architecture, and only `promover-stable`
+  # gives it a name.
+  wacalls-por-digest:
+    needs: [a-tag-veio-da-main]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+          - arch: arm64
+            platform: linux/arm64
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest-amd64: ${{ steps.tested.outputs.digest-amd64 }}
+      digest-arm64: ${{ steps.tested.outputs.digest-arm64 }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Is this version already published?
+        id: published
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          exists=$(bash scripts/release-images.sh published arcanexcrm-wacalls "$VERSION")
+          echo "exists=${exists}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push by digest, without a name
+        id: build
+        if: steps.published.outputs.exists != 'yes'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: docker/wacalls
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ github.repository_owner }}/arcanexcrm-wacalls,push-by-digest=true,name-canonical=true,push=true
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.title=Arcanex CRM WaCalls
+            org.opencontainers.image.description=Optional WhatsApp voice-call bridge built from public MIT source
+
+      - name: Verify the licence notices and the boot of that digest
+        if: steps.published.outputs.exists != 'yes'
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/arcanexcrm-wacalls@${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE"
+          bash scripts/licenses/check-image-notices.sh "$IMAGE" wacalls
+          bash scripts/sonda-wacalls-na-imagem.sh "$IMAGE"
+
+      - name: Hand the tested digest to the promotion
+        id: tested
+        if: steps.published.outputs.exists != 'yes'
+        env:
+          ARCH: ${{ matrix.arch }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: echo "digest-${ARCH}=${DIGEST}" >> "$GITHUB_OUTPUT"
 
   # A imagem do app CONSTRÓI e MORRE ao subir? Este job existe porque isso
   # aconteceu: `next@16.3.1` passou a resolver `@swc/helpers` por ESM, o file
@@ -431,7 +527,7 @@ jobs:
         uses: ./.github/actions/buildx-pelo-espelho
 
       - name: Build local da imagem do app (sem push)
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: Dockerfile
@@ -567,22 +663,28 @@ jobs:
   # NÚMERO sempre (cada imagem, independente — ninguém instala por um número que
   # o instalador não escreveu) e mover o CANAL num job final.
   promover-stable:
-    # Sem `always()`, e isso é o ponto: `needs` só libera quando as QUATRO entradas
-    # deram `success`. Com `always()` o canal andaria por cima de uma irmã que
-    # falhou, que é exatamente o defeito de volta com outra roupa.
+    # No `always()`, on purpose: `needs` only releases when EVERY entry succeeded.
+    # With it the channel would move past a sibling that failed.
     # `imagens-de-fundo-sobem` entrou aqui de propósito (#604): worker ou
     # scheduler que não sobe/carrega o laço do event_log não pode virar o
     # `stable` de quem self-hospeda — publicar seria empurrar o defeito da #648
     # canal abaixo.
-    needs: [build-and-push, juntar-manifestos, imagem-do-app-sobe, imagens-de-fundo-sobem]
-    # As três condições, e cada uma barra um caminho medido. Sem `push`, um
-    # dispatch numa release ANTIGA faria `stable` REGREDIR, e todo self-hoster no
-    # default do compose sofreria downgrade silencioso no próximo `up -d` — app
-    # velho sobre banco já migrado. Sem `tag`, um dispatch numa branch moveria o
-    # canal. Sem o `v`, uma tag de teste o move (o registro já tem uma
-    # `quebrada-teste`, que nenhum push na main consegue produzir).
+    needs: [build-and-push, juntar-manifestos, imagem-do-app-sobe, imagens-de-fundo-sobem, wacalls-por-digest]
+    # Without `push` and `tag`, a manual or branch run would move the channel;
+    # without the `v`, a test tag would. Re-running an OLD tag, which would move
+    # `stable` backwards, is refused by the script.
     if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One queue for every tag: two promotions at once could leave `stable` on the older one.
+    # The second waits, sees the newer `stable` and refuses to go back. `queue: max` keeps up to
+    # 100 waiting; by default a new arrival cancels the one that waits. GitHub does not guarantee
+    # the order: the script ends on the newest in any order. `queue: max` is not valid with
+    # `cancel-in-progress: true`. Outside a tag the job is skipped and gets a name of its own.
+    concurrency:
+      group: ${{ github.ref_type == 'tag' && 'publish-image-promover-stable' || format('publish-image-promover-stable-{0}', github.run_id) }}
+      cancel-in-progress: false
+      queue: max
     permissions:
       # O menor escopo que faz o trabalho: reapontar tag no GHCR. Sem o bloco, o
       # GITHUB_TOKEN herdaria o default do REPOSITÓRIO — configuração que vive
@@ -592,39 +694,26 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Log in to GHCR
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Apontar `stable` para esta versão, em todas as imagens do conjunto
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # The registry has no transaction across five repositories: for a few seconds
+      # `stable` can be mixed. The script detects it and converges when re-run.
+      - name: Name the tested WaCalls and point `stable` at this version on the five images
         env:
-          VERSAO: ${{ github.ref_name }}
+          VERSION: ${{ github.ref_name }}
+          DIGEST_AMD64: ${{ needs.wacalls-por-digest.outputs.digest-amd64 }}
+          DIGEST_ARM64: ${{ needs.wacalls-por-digest.outputs.digest-arm64 }}
         run: |
           set -euo pipefail
-          source selfhost-kit/_manifestos.sh
-          # `imagetools create` REAPONTA o índice que já foi publicado — não
-          # reconstrói. Reconstruir o mesmo commit dá um digest DIFERENTE (foi o
-          # que fez `stable` e `1.3.0` divergirem com o mesmo `revision`), e aí o
-          # canal deixaria de ser o mesmo manifesto que a versão.
-          dono=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
-          numero="${VERSAO#v}"
-          # Confere o conjunto INTEIRO antes de mover QUALQUER ponteiro. Conferir
-          # dentro do laço de mover deixava uma falha na 3ª imagem com app e
-          # worker já em `stable` — o canal dividido da #488.
-          for img in arcanexcrm arcanexcrm-worker arcanexcrm-scheduler arcanexcrm-voice-agent; do
-            manifesto_tem_plataforma "${REGISTRY}/${dono}/${img}:${numero}" linux/amd64
-            manifesto_tem_plataforma "${REGISTRY}/${dono}/${img}:${numero}" linux/arm64
-          done
-          for img in arcanexcrm arcanexcrm-worker arcanexcrm-scheduler arcanexcrm-voice-agent; do
-            echo "::group::${img}"
-            docker buildx imagetools create \
-              --tag "${REGISTRY}/${dono}/${img}:stable" \
-              "${REGISTRY}/${dono}/${img}:${numero}"
-            echo "::endgroup::"
-          done
-          echo "stable agora aponta para ${numero} em todas as imagens do conjunto"
+          bash scripts/release-images.sh name-wacalls "$VERSION" "$DIGEST_AMD64" "$DIGEST_ARM64"
+          bash scripts/release-images.sh promote "$VERSION"
 
   # As imagens de FUNDO sobem — e o laço do event_log CARREGA? (issue #604)
   #
@@ -692,7 +781,7 @@ jobs:
         uses: ./.github/actions/buildx-pelo-espelho
 
       - name: Build local da imagem do worker (sem push)
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: Dockerfile.worker
@@ -712,7 +801,7 @@ jobs:
           cache-to: ${{ github.event_name == 'pull_request' && format('type=gha,mode=max,scope=arcanexcrm-worker-{0}', matrix.arch) || '' }}
 
       - name: Build local da imagem do scheduler (sem push)
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: Dockerfile.scheduler
@@ -734,7 +823,7 @@ jobs:
       # travada. `tests/unit/toda-imagem-publicada-constroi-em-pr.test.ts`
       # compara a matriz com os builds de PR e reprova quem esquecer a próxima.
       - name: Build local da imagem do agente de voz (sem push)
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: Dockerfile.voice-agent
@@ -746,6 +835,29 @@ jobs:
             type=gha,scope=arcanexcrm-voice-agent-${{ matrix.arch }}
             type=gha,scope=arcanexcrm-voice-agent
           cache-to: ${{ github.event_name == 'pull_request' && format('type=gha,mode=max,scope=arcanexcrm-voice-agent-{0}', matrix.arch) || '' }}
+
+      # WaCalls is built here on pull requests and on main. On a tag
+      # `wacalls-por-digest` checks the very image that gets published.
+      - name: Build local da imagem do WaCalls (sem push)
+        if: github.ref_type != 'tag'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: docker/wacalls
+          platforms: ${{ matrix.platform }}
+          push: false
+          load: true
+          tags: arcanexcrm-wacalls:pr
+          cache-from: type=gha,scope=arcanexcrm-wacalls-${{ matrix.arch }}
+          # No other job writes this cache, so main has to.
+          cache-to: type=gha,mode=max,scope=arcanexcrm-wacalls-${{ matrix.arch }}
+
+      - name: Licence notices are present in the WaCalls image
+        if: github.ref_type != 'tag'
+        run: bash scripts/licenses/check-image-notices.sh arcanexcrm-wacalls:pr wacalls
+
+      - name: O WaCalls arranca no runner nativo?
+        if: github.ref_type != 'tag'
+        run: bash scripts/sonda-wacalls-na-imagem.sh arcanexcrm-wacalls:pr
 
       - name: Licence notices and dependency inventories are present in the background images
         run: |
