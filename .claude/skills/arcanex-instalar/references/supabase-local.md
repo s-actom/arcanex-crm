@@ -51,7 +51,8 @@ APP_LOCALE=pt-BR bash selfhost-kit/install-single-server.sh --domain crm.empresa
 ```
 
 The installer moves a clean clone of the main branch to the latest published release before
-creating anything.
+creating anything. While an image of that release does not exist yet, it uses the newest
+complete one and says so.
 
 `APP_LOCALE` é o idioma do sistema (`pt-BR`, `es` ou `en`), e decide também o idioma dos e-mails de
 acesso. Passe sempre o que a pessoa escolheu: sem ele (nem no ambiente nem no `.env`), o instalador

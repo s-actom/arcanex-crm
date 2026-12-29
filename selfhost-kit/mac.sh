@@ -27,11 +27,16 @@ limactl="$lima/bin/limactl"
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 die() { printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
 
-# A release checked out here goes with it into the machine, unless one was chosen.
+# A release checked out here (detached HEAD: a branch on a tagged commit is no choice) goes with
+# it into the machine, unless one was chosen. A folder git cannot read may hold such a choice: stop.
 if [ -z "${APP_IMAGE:-}" ] && [ -f "$src" ] && [ -e "$(dirname "$src")/../.git" ]; then
-  tag="$(git -C "$(dirname "$src")/.." tag --points-at HEAD 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)"
-  ns="$(sed -n 's/^IMG_NS="\(.*\)"$/\1/p' "$(dirname "$src")/_common.sh")"
-  [ -z "$tag" ] || APP_IMAGE="$ns/arcanexcrm:${tag#v}"
+  tags="$(git -C "$(dirname "$src")/.." tag --points-at HEAD 2>/dev/null)" \
+    || die "git cannot read this copy of the code, so the version checked out in it is unknown. Fix git, or set APP_IMAGE to choose the version."
+  if ! git -C "$(dirname "$src")/.." symbolic-ref -q HEAD >/dev/null 2>&1; then
+    tag="$(printf '%s\n' "$tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)"
+    ns="$(sed -n 's/^IMG_NS="\(.*\)"$/\1/p' "$(dirname "$src")/_common.sh")"
+    [ -z "$tag" ] || APP_IMAGE="$ns/arcanexcrm:${tag#v}"
+  fi
 fi
 
 # A version chosen here goes into the machine. Checked first: it lands in a command line.

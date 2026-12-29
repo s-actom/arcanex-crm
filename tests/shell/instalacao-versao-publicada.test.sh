@@ -20,7 +20,7 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 export GIT_CONFIG_GLOBAL="$WORK/gitconfig" GIT_CONFIG_NOSYSTEM=1
 printf '[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n' > "$GIT_CONFIG_GLOBAL"
 unset APP_IMAGE WACALLS_IMAGE REPO_URL REPO_DIR ARCANEX_BUILD_LOCAL ARCANEX_IDIOMA_CLI SUPABASE_ACCESS_TOKEN \
-  NEXT_PUBLIC_SUPABASE_URL WAHA_IMAGE REVERSE_PROXY ARCANEX_PACOTES_INSTALADOS
+  NEXT_PUBLIC_SUPABASE_URL WAHA_IMAGE REVERSE_PROXY ARCANEX_PACOTES_INSTALADOS ARCANEX_RELEASES_LATEST_URL
 
 FAILS=0
 check() {  # check <description> <command...>
@@ -33,6 +33,7 @@ nao() { ! "$@"; }
 
 # ── Doubles ──────────────────────────────────────────────────────────────────
 REAL_UNAME="$(command -v uname)"
+REAL_CURL="$(command -v curl)"
 BIN="$WORK/bin"; mkdir -p "$BIN"
 cat > "$BIN/docker" <<'STUB'
 #!/usr/bin/env bash
@@ -60,7 +61,8 @@ case "${1:-}" in
 esac
 exit 0
 STUB
-# FALTA="<image>:<code>" makes one of the five images answer something else than 200.
+# FALTA="<image>:<code>" makes one of the five images answer something else than 200, in every
+# version; FALTA_EM="<version>:<image>:<code> ..." does it for one version only.
 cat > "$BIN/curl" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$CURL_LOG"
@@ -68,8 +70,13 @@ case "$*" in
   *ghcr.io/token*) printf '{"token":"duble"}' ;;
   *ghcr.io/v2/*)
     url="${*##* }"; img="${url#*/v2/*/}"; img="${img%%/manifests/*}"
+    ver="${url##*/}"; ver="${ver#v}"
+    for f in ${FALTA_EM:-}; do
+      case "$f" in "$ver:$img:"*) printf '%s' "${f##*:}"; [ "${f##*:}" != 000 ] || exit 7; exit 0 ;; esac
+    done
     if [ "${url##*/}" = "${FALTA_TAG:-}" ]; then printf 404
-    elif [ "${FALTA%%:*}" = "$img" ]; then printf '%s' "${FALTA##*:}"; else printf 200; fi ;;
+    elif [ "${FALTA%%:*}" = "$img" ]; then printf '%s' "${FALTA##*:}"; [ "${FALTA##*:}" != 000 ] || exit 7
+    else printf 200; fi ;;
   *api.github.com*) exit 22 ;;
   *releases*) cat "${RELEASE_JSON:-/dev/null}" ;;
   */auth/v1/verify*) printf '{"msg":"Verify requires a verification type"}\n400' ;;
@@ -158,7 +165,7 @@ kit_duplo() {  # <dir>: a kit that only records who was called, with what
     cat > "$1/selfhost-kit/$s" <<'DUPLO'
 #!/usr/bin/env bash
 { printf 'script=%s\nargs=%s\nbase=%s\n' "$(basename "$0")" "$*" "$(cat supabase/baseline.sql)"
-  printf 'idioma=%s\n' "${ARCANEX_IDIOMA_CLI:-}"; } > "$REC"
+  printf 'idioma=%s\nrelease=%s\n' "${ARCANEX_IDIOMA_CLI:-}" "${ARCANEX_RELEASES_LATEST_URL:-}"; } > "$REC"
 DUPLO
   done
 }
@@ -273,14 +280,196 @@ rodar "$CRM" selfhost-kit/install-single-server.sh -- --domain crm.exemplo.com.b
 check "single-server sai com 1 sem criar nada" eval '[ "$RC" -eq 1 ] && nada_criado'
 check "single-server: três partes" tres_partes "versões publicadas" criado 'install-single-server.sh --domain'
 
-echo "── cada uma das cinco imagens em falta"
-for falta in arcanexcrm:404 arcanexcrm-worker:403 arcanexcrm-scheduler:000 arcanexcrm-voice-agent:404 arcanexcrm-wacalls:404; do
-  img="${falta%%:*}"
-  clonar "falta-$img"; antes="$(cabeca)"
-  rodar "$CRM" selfhost-kit/install.sh "FALTA=$falta" -- --yes
-  check "$img (${falta##*:}): para sem criar nada e sem mudar o código" eval '[ "$RC" -eq 1 ] && nada_criado && [ "$(cabeca)" = "$antes" ]'
-  check "$img: nomeia a imagem, três partes" tres_partes "$NS/$img:v\?1.3.3 (${falta##*:})" criado 'install.sh --yes'
+# v1.4.0 is the newest release; 1.3.3 is the one before it; the test tags stay around.
+origin_novo recuo
+git -C "$SEMENTE" checkout -q v1.3.3; publicar_fora() { echo "select '$1';" > "$SEMENTE/supabase/baseline.sql"; git -C "$SEMENTE" commit -qam "$1"; git -C "$SEMENTE" tag "v$1"; git -C "$SEMENTE" push -q origin "v$1"; }
+publicar_fora 1.4.0; git -C "$SEMENTE" checkout -q main
+limpa() { [ -z "$(git -C "$CRM" status --porcelain --untracked-files=no)" ]; }
+medidas() { grep -c "ghcr.io/v2/.*/arcanexcrm/manifests/$1\$" "$CURLLOG"; }
+
+echo "── cada uma das cinco imagens em falta na mais nova: instala a anterior"
+for img in arcanexcrm arcanexcrm-worker arcanexcrm-scheduler arcanexcrm-voice-agent arcanexcrm-wacalls; do
+  clonar "falta-$img"
+  rodar "$CRM" selfhost-kit/install.sh "FALTA_EM=1.4.0:$img:404" -- --yes
+  check "$img (404): instala a 1.3.3, código e as cinco imagens dela" eval '[ "$RC" -eq 0 ] && na_etiqueta v1.3.3 && cinco_em 1.3.3 && grep -qx "base=select '\''1.3.3'\'';" "$REC"'
+  check "$img: diz a versão, a razão e a imagem" eval 'grep -q "Vou instalar a v1.3.3 porque a v1.4.0 ainda não tem todas as imagens.*selfhost-kit/update.sh desta instalação" "$OUT" && grep -q "$NS/$img:v\?1.4.0 (404)" "$OUT"'
 done
+check "nenhuma versão é medida duas vezes" eval '[ "$(medidas 1.4.0)" = 1 ] && [ "$(medidas 1.3.3)" = 1 ]'
+check "etiqueta de teste nunca é candidata" nao grep -qE 'manifests/v?[0-9.]+-(rc|teste)' "$CURLLOG"
+
+echo "── sem um 404 confirmado, para: não recua"
+for falta in arcanexcrm:403 arcanexcrm-worker:000 arcanexcrm-scheduler:429 arcanexcrm-voice-agent:500 arcanexcrm-wacalls:401; do
+  img="${falta%%:*}"; cod="${falta##*:}"
+  clonar "erro-$cod"; antes="$(cabeca)"
+  rodar "$CRM" selfhost-kit/install.sh "FALTA_EM=1.4.0:$falta" -- --yes
+  check "$cod: para sem criar nada e sem mudar o código" eval '[ "$RC" -eq 1 ] && nada_criado && [ "$(cabeca)" = "$antes" ] && [ "$(medidas 1.3.3)" = 0 ]'
+  check "$cod: nomeia a imagem, três partes" tres_partes "$NS/$img:v\?1.4.0 ($cod)" criado 'install.sh --yes'
+done
+clonar misto; antes="$(cabeca)"
+rodar "$CRM" selfhost-kit/install.sh "FALTA_EM=1.4.0:arcanexcrm:404 1.4.0:arcanexcrm-wacalls:000" -- --yes
+check "404 com 000: para" eval '[ "$RC" -eq 1 ] && nada_criado && [ "$(cabeca)" = "$antes" ] && [ "$(medidas 1.3.3)" = 0 ]'
+clonar anterior-000; antes="$(cabeca)"
+rodar "$CRM" selfhost-kit/install.sh "FALTA_EM=1.4.0:arcanexcrm:404 1.3.3:arcanexcrm:000" -- --yes
+check "404 na mais nova e 000 na anterior: para, não salta para a 1.2.0" eval '[ "$RC" -eq 1 ] && nada_criado && [ "$(cabeca)" = "$antes" ] && [ "$(medidas 1.2.0)" = 0 ]'
+check "três partes" tres_partes "1.3.3 (000)" criado 'install.sh --yes'
+
+clonar duas
+rodar "$CRM" selfhost-kit/install.sh "FALTA_EM=1.4.0:arcanexcrm:404 1.3.3:arcanexcrm-worker:404" -- --yes
+check "duas incompletas: instala a terceira" eval '[ "$RC" -eq 0 ] && na_etiqueta v1.2.0 && cinco_em 1.2.0'
+check "avisa de cada uma e diz uma vez qual instala" eval 'grep -q "arcanexcrm:1.4.0 (404)" "$OUT" && grep -q "arcanexcrm-worker:1.3.3 (404)" "$OUT" && [ "$(grep -c "Vou instalar a v1.2.0 porque a v1.4.0" "$OUT")" = 1 ]'
+
+clonar nenhuma; antes="$(cabeca)"
+rodar "$CRM" selfhost-kit/install.sh FALTA=arcanexcrm:404 -- --yes
+check "nenhuma completa: para sem criar nada" eval '[ "$RC" -eq 1 ] && nada_criado && [ "$(cabeca)" = "$antes" ]'
+check "três partes, com as versões que viu" tres_partes "v1.4.0, v1.3.3, v1.2.0" criado 'install.sh --yes'
+
+echo "── uma versão escolhida à mão nunca é trocada"
+F='FALTA_EM=1.4.0:arcanexcrm-worker:404'
+escolhida() {  # <description>
+  check "$1: para sem trocar" eval '[ "$RC" -eq 1 ] && sem_efeitos_docker && [ "$(cabeca)" = "$antes" ] && [ "$(medidas 1.3.3)" = 0 ]'
+  check "$1: explica que é a pedida" grep -q '✖.*v1.4.0 é a pedida.*não a troco.*arcanexcrm-worker:1.4.0' "$OUT"
+}
+clonar mao-exp; antes="$(cabeca)"
+rodar "$CRM" selfhost-kit/install.sh "$F" "APP_IMAGE=$NS/arcanexcrm:1.4.0" -- --yes
+escolhida "APP_IMAGE exportada"
+clonar mao-env; { config_env; echo "APP_IMAGE=$NS/arcanexcrm:1.4.0"; } > "$CRM/.env"; antes="$(cabeca)"
+rodar "$CRM" selfhost-kit/install.sh "$F" -- --yes
+escolhida "APP_IMAGE no .env"
+clonar mao-rascunho; config_env > "$CRM/.env"; echo "APP_IMAGE=\"$NS/arcanexcrm:1.4.0\"" > "$CRM/.env.partial"; antes="$(cabeca)"
+rodar "$CRM" selfhost-kit/install.sh "$F" -- --yes
+escolhida "APP_IMAGE no rascunho"
+clonar mao-tag; git -C "$CRM" checkout -q v1.4.0; antes="$(cabeca)"
+rodar "$CRM" "$REPO_ROOT/selfhost-kit/install.sh" "$F" -- --yes
+escolhida "HEAD destacada na etiqueta"
+
+echo "── main no commit de uma etiqueta: ninguém escolheu, vale a mais nova completa"
+na_main() {  # <case> <tag>
+  clonar "$1"; git -C "$CRM" reset -q --hard "$2"; config_env > "$CRM/.env"
+}
+na_main main-133 v1.3.3
+rodar "$CRM" "$REPO_ROOT/selfhost-kit/install.sh" -- --yes
+check "main na 1.3.3, 1.4.0 completa: instala a 1.4.0" eval '[ "$RC" -eq 0 ] && na_etiqueta v1.4.0 && cinco_em 1.4.0'
+na_main main-133-inc v1.3.3
+rodar "$CRM" "$REPO_ROOT/selfhost-kit/install.sh" FALTA_EM=1.3.3:arcanexcrm:404 -- --yes
+check "main na 1.3.3 incompleta, 1.4.0 completa: instala a 1.4.0" eval '[ "$RC" -eq 0 ] && na_etiqueta v1.4.0 && cinco_em 1.4.0'
+na_main main-120 v1.2.0
+rodar "$CRM" "$REPO_ROOT/selfhost-kit/install.sh" "FALTA_EM=1.4.0:arcanexcrm:404 1.2.0:arcanexcrm:404" -- --yes
+check "main na 1.2.0 incompleta, 1.3.3 completa: instala a 1.3.3" eval '[ "$RC" -eq 0 ] && na_etiqueta v1.3.3 && cinco_em 1.3.3'
+na_main main-exp v1.3.3
+rodar "$CRM" "$REPO_ROOT/selfhost-kit/install.sh" "APP_IMAGE=$NS/arcanexcrm:1.2.0" -- --yes
+check "APP_IMAGE exportada com a main noutra etiqueta: vale a exportada" eval '[ "$RC" -eq 0 ] && na_etiqueta v1.2.0 && cinco_em 1.2.0'
+na_main main-rasc v1.3.3; echo "APP_IMAGE=\"$NS/arcanexcrm:1.2.0\"" > "$CRM/.env.partial"
+rodar "$CRM" "$REPO_ROOT/selfhost-kit/install.sh" -- --yes
+check "APP_IMAGE no rascunho com a main noutra etiqueta: vale a do rascunho" eval '[ "$RC" -eq 0 ] && na_etiqueta v1.2.0 && cinco_em 1.2.0'
+
+echo "── ARM64: o kit antigo recebe a versão do recuo como a última"
+release_dada() { sed -n 's/^release=//p' "$REC"; }
+diz_a_release() { [ -n "$(release_dada)" ] && "$REAL_CURL" -fsS "$(release_dada)" | grep -qx "{\"tag_name\":\"$1\"}"; }
+clonar arm-recuo
+rodar "$CRM" selfhost-kit/install.sh ARQ=aarch64 FALTA_EM=1.4.0:arcanexcrm:404 -- --yes
+check "recuo: a variável aponta para a versão do recuo, num ficheiro dentro de .git" eval 'diz_a_release v1.3.3 && release_dada | grep -q "/crm/\.git/" && limpa'
+CASO="$WORK/arm fora #1"; CRM="$CASO/cwd/arcanex-crm"; mkdir -p "$CASO/cwd"
+rodar "$CASO/cwd" "$REPO_ROOT/selfhost-kit/install.sh" "REPO_URL=file://$ORIGIN" ARQ=aarch64 FALTA_EM=1.4.0:arcanexcrm:404 -- --yes
+check "fora do repositório, caminho com espaço e #: idem" diz_a_release v1.3.3
+clonar arm-sem-recuo
+rodar "$CRM" selfhost-kit/install.sh ARQ=aarch64 -- --yes
+check "sem recuo: a variável não é tocada" grep -qx 'release=' "$REC"
+rodar "$CASO/crm" selfhost-kit/install.sh ARCANEX_RELEASES_LATEST_URL=file:///meu.json DOCKER_SEM_DAEMON=1 -- --yes
+check "sem recuo: a do operador fica" grep -qx 'release=file:///meu.json' "$REC"
+
+echo "── o aviso do recuo espera por Enter quando há terminal"
+cat > "$WORK/pty.py" <<'PTY'
+# Runs a command on a pseudo-terminal; when it asks, runs $AO_PERGUNTAR and then types $TECLA.
+import os, pty, subprocess, sys
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(sys.argv[1], sys.argv[1:])
+seen, answered = b"", False
+while True:
+    try:
+        data = os.read(fd, 4096)
+    except OSError:
+        break
+    if not data:
+        break
+    sys.stdout.buffer.write(data)
+    seen += data
+    if not answered and b"sigo sozinho" in seen:
+        subprocess.run(["bash", "-c", os.environ.get("AO_PERGUNTAR", ":")])
+        os.write(fd, os.environ.get("TECLA", "\n").encode())
+        answered = True
+code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+sys.exit(code if code >= 0 else 128 - code)
+PTY
+no_terminal() {  # <dir> <script> [VAR=value...] [-- args...]
+  local dir="$1" script="$2"; shift 2
+  local -a vars=()
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do vars+=("$1"); shift; done
+  [ $# -eq 0 ] || shift
+  OUT="$CASO/saida.txt"; REC="$CASO/rec"; CURLLOG="$CASO/curl.log"; DOCKERLOG="$CASO/docker.log"; rm -f "$REC" "$CASO/antes"
+  RC=0
+  ( cd "$dir" && env PATH="$BIN:$PATH" DOCKER_LOG="$DOCKERLOG" APT_LOG="$CASO/apt.log" CURL_LOG="$CURLLOG" \
+      REC="$REC" FAKE_CRONTAB="$CASO/crontab" ARCANEX_IDIOMA_CLI=pt-BR FALTA_EM=1.4.0:arcanexcrm:404 \
+      "AO_PERGUNTAR={ [ ! -e '$CRM/.env' ] && [ ! -e '$REC' ] && { [ ! -d '$CRM' ] || git -C '$CRM' symbolic-ref -q HEAD; }; } >/dev/null && : > '$CASO/antes'" \
+      ${vars[@]+"${vars[@]}"} python3 -I "$WORK/pty.py" bash "$script" "$@" ) > "$CASO/bruto.txt" 2>&1 || RC=$?
+  sed -E $'s/\x1b\\[[0-9;]*m//g' "$CASO/bruto.txt" | tr -d '\r' > "$OUT"
+}
+if command -v python3 >/dev/null 2>&1; then
+  clonar tty
+  no_terminal "$CRM" selfhost-kit/install.sh
+  check "espera antes de qualquer alteração e Enter continua" eval '[ "$RC" -eq 0 ] && [ -e "$CASO/antes" ] && na_etiqueta v1.3.3 && grep -q "Ctrl+C" "$OUT"'
+  clonar tty-c; antes="$(cabeca)"
+  no_terminal "$CRM" selfhost-kit/install.sh TECLA=$'\003'
+  check "Ctrl+C: sai sem criar nada" eval '[ "$RC" -ne 0 ] && [ -e "$CASO/antes" ] && [ ! -e "$CRM/.env" ] && [ ! -e "$REC" ] && [ "$(cabeca)" = "$antes" ]'
+  CASO="$WORK/tty-fora"; CRM="$CASO/cwd/arcanex-crm"; mkdir -p "$CASO/cwd"
+  no_terminal "$CASO/cwd" "$REPO_ROOT/selfhost-kit/install.sh" "REPO_URL=file://$ORIGIN"
+  check "fora do repositório: espera antes de clonar" eval '[ "$RC" -eq 0 ] && [ -e "$CASO/antes" ] && na_etiqueta v1.3.3'
+  clonar tty-yes
+  no_terminal "$CRM" selfhost-kit/install.sh -- --yes
+  check "com --yes não espera" eval '[ "$RC" -eq 0 ] && ! grep -q "sigo sozinho" "$OUT"'
+else
+  printf '  ⚠ pulado: sem python3 não há pseudo-terminal\n'
+fi
+clonar sem-tty
+rodar "$CRM" selfhost-kit/install.sh FALTA_EM=1.4.0:arcanexcrm:404
+check "sem terminal não espera" eval '[ "$RC" -eq 0 ] && ! grep -q "sigo sozinho" "$OUT"'
+
+echo "── recuo: fora do repositório, single-server, alterações locais e corte a meio"
+CASO="$WORK/recuo-fora"; CRM="$CASO/cwd/arcanex-crm"; mkdir -p "$CASO/cwd"
+rodar "$CASO/cwd" "$REPO_ROOT/selfhost-kit/install.sh" "REPO_URL=file://$ORIGIN" FALTA_EM=1.4.0:arcanexcrm:404 -- --yes
+check "o clone nasce na 1.3.3" eval '[ "$RC" -eq 0 ] && na_etiqueta v1.3.3 && cinco_em 1.3.3'
+clonar recuo-ss
+rodar "$CRM" selfhost-kit/install-single-server.sh FALTA_EM=1.4.0:arcanexcrm:404 -- --domain crm.exemplo.com.br
+check "single-server: recua para a 1.3.3" eval '[ "$RC" -eq 0 ] && na_etiqueta v1.3.3 && cinco_em 1.3.3 && grep -qx "script=install-single-server.sh" "$REC"'
+clonar recuo-suja; echo "-- minha" >> "$CRM/supabase/baseline.sql"; antes="$(cabeca)"
+rodar "$CRM" selfhost-kit/install.sh FALTA_EM=1.4.0:arcanexcrm:404 -- --yes
+check "alterações locais: para sem tocar" eval '[ "$RC" -eq 1 ] && nada_criado && [ "$(cabeca)" = "$antes" ] && grep -qx -- "-- minha" "$CRM/supabase/baseline.sql"'
+check "três partes" tres_partes "alterações" criado 'install.sh --yes'
+clonar recuo-corte; config_env > "$CRM/.env"
+rodar "$CRM" selfhost-kit/install.sh FALTA_EM=1.4.0:arcanexcrm:404 CORTAR=mata -- --yes
+check "recuo cortado a meio: a 1.3.3 já está no .env" cinco_em 1.3.3
+rodar "$CRM" selfhost-kit/install.sh -- --yes
+check "repetir fica na versão do recuo" eval '[ "$RC" -eq 0 ] && na_etiqueta v1.3.3 && cinco_em 1.3.3'
+
+echo "── dia da release: main no mesmo commit da etiqueta nova"
+origin_novo dia
+publicar "$SEMENTE" v2.0.0 "select '2.0.0';" atual
+for tipo in completo raso; do
+  if [ "$tipo" = raso ]; then clonar "dia-$tipo" --depth 1; else clonar "dia-$tipo"; fi
+  rodar "$CRM" selfhost-kit/install.sh FALTA_EM=2.0.0:arcanexcrm-voice-agent:404 -- --yes
+  check "$tipo, 404: recua para a 1.3.3" eval '[ "$RC" -eq 0 ] && na_etiqueta v1.3.3 && cinco_em 1.3.3'
+  check "$tipo: diz porquê" grep -q 'Vou instalar a v1.3.3 porque a v2.0.0' "$OUT"
+  check "$tipo: não mede a 2.0.0 duas vezes" [ "$(medidas 2.0.0)" = 1 ]
+done
+clonar dia-ok; config_env > "$CRM/.env"; antes="$(cabeca)"
+rodar "$CRM" selfhost-kit/install.sh -- --yes
+check "completa: fica na 2.0.0, no mesmo commit e no ramo" eval '[ "$RC" -eq 0 ] && cinco_em 2.0.0 && [ "$(cabeca)" = "$antes" ] && git -C "$CRM" symbolic-ref -q HEAD >/dev/null'
+clonar dia-corte; config_env > "$CRM/.env"
+rodar "$CRM" selfhost-kit/install.sh FALTA_EM=2.0.0:arcanexcrm:404 CORTAR=mata -- --yes
+rodar "$CRM" selfhost-kit/install.sh -- --yes
+check "recuo cortado no dia da release: repetir conclui na 1.3.3" eval '[ "$RC" -eq 0 ] && na_etiqueta v1.3.3 && cinco_em 1.3.3'
+
+origin_novo escolha
 
 echo "── escolha à mão"
 clonar antiga; git -C "$CRM" checkout -q v1.2.0; git -C "$CRM" remote set-url origin "file://$WORK/nao-existe.git"
@@ -353,11 +542,6 @@ check "checkout recusado: para" [ "$RC" -eq 1 ]
 check "checkout recusado: o .env volta ao que era" cmp -s "$CRM/.env" "$CASO/env.antes"
 check "checkout recusado: ficheiro intacto e código igual" eval '[ "$(cat "$CRM/so-na-1.3.3")" = meu ] && [ "$(cabeca)" = "$antes" ]'
 check "três partes (já havia .env: nada foi alterado)" tres_partes "v1.3.4" alterado 'install.sh --yes'
-
-echo "── etiqueta mais nova sem imagens: não recua em silêncio"
-clonar semimg
-rodar "$CRM" selfhost-kit/install.sh FALTA=arcanexcrm-worker:404 -- --yes
-check "para na 1.3.4, sem cair na 1.3.3" eval '[ "$RC" -eq 1 ] && nada_criado && grep -q "arcanexcrm-worker:1.3.4" "$OUT" && ! grep -q "arcanexcrm-worker:1.3.3" "$OUT"'
 
 echo "── instalação existente nunca muda de versão"
 clonar existente; git -C "$CRM" checkout -q v1.2.0; git -C "$CRM" checkout -q main
@@ -435,7 +619,6 @@ check "imagem escolhida pelo dono não se toca" grep -qx 'WACALLS_IMAGE=registry
 
 # ═════════════════════════════════════════════════════════════════════════════
 # Review round: one block per point.
-limpa() { [ -z "$(git -C "$CRM" status --porcelain --untracked-files=no)" ]; }
 sem_sobras() { [ -z "$(cd "$CRM" && ls -a | grep -E '^\.env\..*(porta|tmp|bak)' || true)" ]; }
 diz() { grep -q -- "$1" "$OUT"; }
 nao_diz() { ! grep -q -- "$1" "$OUT"; }
@@ -660,9 +843,19 @@ mac -- selfhost-kit/mac.sh
 check "de um checkout numa etiqueta: deduz a versão" grep -q "APP_IMAGE=$NS/arcanexcrm:3.0.0 " "$MAC/log"
 mac -- -c 'bash < selfhost-kit/mac.sh'
 check "por pipe: não inventa versão" nao grep -q 'APP_IMAGE=' "$MAC/log"
+clonar macmain; git -C "$CRM" tag v3.0.1
+mac -- selfhost-kit/mac.sh
+check "no ramo principal com etiqueta: ninguém escolheu a versão" eval 'grep -q "CRM_LOCAL_PORT=3090 bash" "$MAC/log" && ! grep -q "APP_IMAGE=" "$MAC/log"'
+mkdir -p "$MAC/sem-git"; printf '#!/bin/sh\necho "fatal: detected dubious ownership" >&2; exit 128\n' > "$MAC/sem-git/git"; chmod +x "$MAC/sem-git/git"
+mac "PATH=$MAC/sem-git:$MAC/bin:$PATH" -- selfhost-kit/mac.sh
+check "git que não lê a pasta: para sem tocar na máquina" eval '[ "$MRC" -ne 0 ] && [ ! -s "$MAC/log" ] && grep -q "APP_IMAGE" "$OUT"'
+mac "PATH=$MAC/sem-git:$MAC/bin:$PATH" APP_IMAGE=reg.local/x:1 -- selfhost-kit/mac.sh
+check "com APP_IMAGE dada não lê nada" grep -q 'APP_IMAGE=reg.local/x:1 CRM_LOCAL_PORT=3090 bash' "$MAC/log"
 # windows.ps1 has no interpreter here: what it builds is read, not executed.
 ps1="$REPO_ROOT/selfhost-kit/windows.ps1"
 check "windows.ps1 (texto): deduz a etiqueta do checkout" eval 'grep -q "tag --points-at HEAD" "$ps1" && grep -q PSScriptRoot "$ps1"'
+check "windows.ps1 (texto): só com a HEAD destacada" grep -q 'if ($detached -and $tag)' "$ps1"
+check "windows.ps1 (texto): git que não lê a pasta para" grep -q 'if (-not $readable) { Stop-Here' "$ps1"
 check "windows.ps1 (texto): passa o comando do anfitrião para o Linux" grep -q 'ARCANEX_COMANDO_REPETIR=' "$ps1"
 check "ubuntu (texto): passa o comando do anfitrião" grep -q 'ARCANEX_COMANDO_REPETIR=' "$REPO_ROOT/ubuntu-production-installer.sh"
 
