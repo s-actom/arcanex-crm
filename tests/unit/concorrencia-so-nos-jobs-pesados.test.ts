@@ -36,7 +36,8 @@ const SEM_GRUPO: Record<string, string[]> = {
 };
 // A third kind: a job that moves a pointer shared by every tag (`stable` on the five images).
 // Two tags promoting at once could leave it on the older one, so all tags queue in ONE group,
-// and a running promotion is never cancelled half-way. Outside a tag the job is skipped, and
+// a running promotion is never cancelled half-way, and `queue: max` keeps every waiting one
+// (by default a new arrival cancels the one that waits, which can be the newest). Outside a tag the job is skipped, and
 // each run gets its own name so it cannot replace a promotion that is waiting.
 const FILA_UNICA: Record<string, string[]> = {
   "publish-image.yml": ["promover-stable"],
@@ -109,7 +110,7 @@ describe("concurrency: só nos jobs pesados", () => {
   );
 
   it.each(Object.entries(FILA_UNICA).flatMap(([a, js]) => js.map((j) => [a, j])))(
-    "%s::%s: one group for every tag, never cancelled while running",
+    "%s::%s: one group for every tag, none cancelled while running or waiting",
     (arq, job) => {
       const bloco = blocoDoJob(ler(arq), job);
       const grupo = /^ {4}concurrency:\n {6}group: (.+)$/m.exec(bloco)?.[1] ?? "";
@@ -119,6 +120,7 @@ describe("concurrency: só nos jobs pesados", () => {
       expect(nomeDoGrupo(grupo, "branch", "1")).not.toBe(nomeDoGrupo(grupo, "branch", "2"));
       expect(nomeDoGrupo(grupo, "branch", "1")).not.toBe(nomeDoGrupo(grupo, "tag", "1"));
       expect(/^ {6}cancel-in-progress: (.*)$/m.exec(bloco)?.[1]).toBe("false");
+      expect(/^ {6}queue: (.*)$/m.exec(bloco)?.[1]).toBe("max");
     },
   );
 

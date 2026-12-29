@@ -677,12 +677,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # One queue for every tag: two promotions at once could leave `stable` on the older one.
-    # The second waits, sees the newer `stable` and refuses to go back. Limit: by default GitHub
-    # keeps only one pending run per group and cancels the one before it, so push one tag at a
-    # time. Outside a tag the job is skipped and gets a name of its own, to replace nothing.
+    # The second waits, sees the newer `stable` and refuses to go back. `queue: max` keeps up to
+    # 100 waiting; by default a new arrival cancels the one that waits. GitHub does not guarantee
+    # the order: the script ends on the newest in any order. `queue: max` is not valid with
+    # `cancel-in-progress: true`. Outside a tag the job is skipped and gets a name of its own.
     concurrency:
       group: ${{ github.ref_type == 'tag' && 'publish-image-promover-stable' || format('publish-image-promover-stable-{0}', github.run_id) }}
       cancel-in-progress: false
+      queue: max
     permissions:
       # O menor escopo que faz o trabalho: reapontar tag no GHCR. Sem o bloco, o
       # GITHUB_TOKEN herdaria o default do REPOSITÓRIO — configuração que vive

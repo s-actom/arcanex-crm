@@ -225,6 +225,26 @@ check "promote: a read error half-way still lists what moved" says "arcanexcrm-v
 check "promote: a read error half-way says it stopped" says "stopped before finishing"
 check "promote: a read error half-way says how to repeat" says "Re-run failed jobs"
 
+# GitHub does not guarantee the order of the queue: any order must end on the newest.
+for order in "1.4.0 1.9.0 1.10.0" "1.4.0 1.10.0 1.9.0" "1.9.0 1.4.0 1.10.0" \
+  "1.9.0 1.10.0 1.4.0" "1.10.0 1.4.0 1.9.0" "1.10.0 1.9.0 1.4.0"; do
+  new_registry; publish 1.3.0 $FIVE; stable_at 1.3.0 $FIVE
+  for version in $order; do publish "$version" $FIVE; done
+  GIT_TAGS="v1.3.0 v1.4.0 v1.9.0 v1.10.0"; newest=""; wrong=""
+  for version in $order; do
+    before="$(writes)"; run promote "v$version"
+    # Each one either moves the five or, when a newer one went first, refuses and writes nothing.
+    if [ -z "$newest" ] || [ "$(printf '%s\n' "$newest" "$version" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" = "$version" ]; then
+      newest="$version"; [ "$CODE" = 0 ] || wrong="$wrong $version"
+    else
+      [ "$CODE $(writes)" = "1 $before" ] || wrong="$wrong $version"
+    fi
+    all_stable_at "$newest" || wrong="$wrong $version"
+  done
+  check "promote: arriving as $order ends on 1.10.0" all_stable_at 1.10.0
+  check "promote: arriving as $order never goes back" test -z "$wrong"
+done
+
 # The newest release, and one stable that cannot be read from the start: nothing moves.
 for image in arcanexcrm arcanexcrm-scheduler arcanexcrm-wacalls; do
   new_registry; publish 1.3.0 $FIVE; publish 1.4.0 $FIVE; stable_at 1.3.0 $FIVE; GIT_TAGS="v1.3.0 v1.4.0"
