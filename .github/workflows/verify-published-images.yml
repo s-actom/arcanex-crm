@@ -42,6 +42,10 @@ jobs:
             echo "ok ${ref} amd64+arm64"
           done
 
+      # Without a version: an older tag can be verified while `stable` is newer.
+      - name: The five stable tags are one release
+        run: bash scripts/release-images.sh check-stable
+
   wacalls-smoke:
     name: WaCalls smoke (${{ matrix.arch }})
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}

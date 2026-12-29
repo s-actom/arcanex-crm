@@ -102,10 +102,18 @@ OCI — no mínimo `source`, `revision`, `version`, `licenses` — e é constru�
   Rastreabilidade:** sem `org.opencontainers.image.revision` não existe resposta para "que
   código está rodando neste cliente?", e o suporte vira adivinhação.
 - **Verificação:** o job **`imagens-ok`** de `publish-image.yml` reprova quando qualquer uma
-  das quatro imagens não constrói. Ele existe porque a matriz gera um nome de check por imagem;
+  das quatro imagens não constrói (WaCalls, outside the matrix, is built, licence-checked and
+  booted on both architectures by `imagens-de-fundo-sobem`). Ele existe porque a matriz gera um nome de check por imagem;
   exigir nomes individuais deixaria uma imagem nova escapar do gate em silêncio. A promoção
-  de `stable` também exige o índice AMD64 e ARM64 das quatro imagens, e o PR sobe o
-  voice-agent em runner nativo. A ref fixada do Supabase single-server é conferida quando
+  de `stable` also requires the AMD64 and ARM64 index of the five images, and the PR boots
+  voice-agent and WaCalls on native runners. On a tag, WaCalls is pushed by digest without a
+  name, booted on both architectures, and only then named `vX.Y.Z` by `promover-stable`.
+  That one step moves `stable` on the five (`scripts/release-images.sh promote`); it refuses
+  to move it backwards. The registry has no transaction across five repositories: a failed
+  write leaves a mix, which the script reports, and *Re-run failed jobs* converges it.
+  Two promotions running at once are not serialised. If the release workflow's wait for the
+  images runs out, re-running `release.yml` does not create the GitHub release (the tag already
+  exists): create the release and its SBOMs by hand. A ref fixada do Supabase single-server é conferida quando
   ela muda (`preflight_supabase_da_ref`), não na promoção: uma falha de rede ou do upstream
   ali seguraria a release de todos. Um manifesto prova distribuição, não chamada real.
 
@@ -183,6 +191,8 @@ do updater antigo; o procedimento está no [runbook Oracle](../runbooks/oracle-a
 
 `vX.Y.Z` (e a imagem `X.Y.Z`) aponta para um digest **para sempre**. Republicar uma versão é
 proibido — corrige-se com `X.Y.Z+1`. Só `latest`, `main`, `stable` e `X.Y` se movem.
+Re-running a tag neither rebuilds nor repoints an image whose version already exists.
+Re-running an old, incomplete tag can move `X.Y` backwards; it is a floating tag nobody installs, and `stable` refuses.
 
 - **Por quê:** a imutabilidade da tag é o que torna a pinagem do invariante 3 uma garantia em
   vez de uma esperança. Se `1.2.1` puder ser reescrita, todo cliente "pinado" continua exposto
@@ -444,17 +454,15 @@ do banco. É o passo que mais trava na estreia de uma imagem nova.
          node -e 'console.log(process.env.APP_VERSION)'   → X.Y.Z
 [ ] 9. O workflow de release gerou a GitHub Release e o CHANGELOG da versão;
        não crie uma segunda release manualmente
-[ ] 10. SÓ AGORA: `stable` e X.Y.Z são o MESMO digest, nas quatro imagens:
-        for i in arcanexcrm arcanexcrm-worker arcanexcrm-scheduler arcanexcrm-voice-agent; do
-          for t in X.Y.Z stable; do
-            echo -n "$i:$t "; docker buildx imagetools inspect \
-              ghcr.io/s-actom/$i:$t --format '{{.Manifest.Digest}}'; done; done
-        → o par de cada imagem tem que bater
+[ ] 10. SÓ AGORA: `stable` é a mesma release nas cinco imagens (WaCalls: `vX.Y.Z`):
+        IMG_NS=ghcr.io/s-actom bash scripts/release-images.sh check-stable vX.Y.Z
+        → exit 0
         Não bateu? Alguma coisa republicou depois do push da tag. NÃO siga:
         um canal apontando para build diferente da versão é o invariante 3
         quebrado dentro de casa.
 [ ] 11. Apagar tags de branch dos quatro pacotes — `docs-doutrina-packaging` e
-        qualquer outra que tenha nascido de um `workflow_dispatch` de ensaio.
+        qualquer outra que tenha nascido de um run manual antigo (the publishing
+        workflow no longer has `workflow_dispatch`).
         Tag de branch é artefato de trabalho: se ficar, vira canal órfão que
         alguém pina por engano achando que é release, e ela nunca mais se move.
         O registry já carrega uma dessas (`quebrada-teste`) como lembrete.

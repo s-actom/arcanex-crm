@@ -116,9 +116,10 @@ describe("licensing compliance and release notices", () => {
     expect(notices).toContain("whatsmeow");
     expect(notices).toContain("MPL-2.0");
     expect(notices).toContain("https://github.com/tulir/whatsmeow/tree/19d61352436f");
-    const workflow = read(".github/workflows/publish-wacalls.yml");
+    const workflow = read(".github/workflows/publish-image.yml");
     expect(workflow).toContain("scripts/licenses/check-image-notices.sh");
-    expect(workflow).toContain("wacalls");
+    expect(workflow).toContain('check-image-notices.sh "$IMAGE" wacalls');
+    expect(workflow).toContain("check-image-notices.sh arcanexcrm-wacalls:pr wacalls");
     expect(read("scripts/licenses/check-image-notices.sh")).toContain("wacalls");
   });
 

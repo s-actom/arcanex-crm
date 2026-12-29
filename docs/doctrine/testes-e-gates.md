@@ -156,7 +156,7 @@ Checks **obrigatórios** na branch protection da `main` (verificado na configura
   ```
 
   **Por que não há mais número aqui.** O conserto que este parágrafo pedia era pôr a prosa sob gate — `tests/unit/e2e-cobertura-completa.test.ts` cobrando também o texto daqui. Tirar o número é melhor e mais barato: não há o que policiar, e a diferença entre disco e CI segue vigiada onde importa, no próprio teste, que reprova toda spec nova que não esteja em `SPECS_PARTE_*` ou em `FORA_DO_CI` **com motivo escrito**. Prosa que nenhum gate lê é prosa que diverge; prosa que não afirma número não tem como divergir.
-- **`imagens-ok`** (`publish-image.yml`) — reprova quando qualquer uma das três imagens Docker não constrói. **É obrigatório desde 2026-08-13**; este arquivo dizia o contrário em outro parágrafo (ver a doutrina de packaging acima, já corrigida).
+- **`imagens-ok`** (`publish-image.yml`) — reprova quando qualquer uma das três imagens Docker não constrói (the list is now the four matrix images plus WaCalls; WaCalls is only built there on pull requests and `main`, and on a tag what holds it back is `promover-stable`). **É obrigatório desde 2026-08-13**; este arquivo dizia o contrário em outro parágrafo (ver a doutrina de packaging acima, já corrigida).
 
 Todos os **cinco** são **obrigatórios** — medido em 2026-08-14 na branch protection:
 
@@ -182,7 +182,7 @@ e a publicação da `main` também. Duas regras que não se negociam:
   gravado na imagem como hook de entrada do runner. Mudar a expressão de `runs-on` não é mudar a
   segurança — e afrouxar a guarda é.
 - **Imagem que o parque instala nunca se constrói na máquina nossa.** `build-and-push` e
-  `promover-stable` ficam em `ubuntu-latest`; os jobs `*-sobe` só vão para a máquina em PR.
+  `promover-stable` ficam em `ubuntu-latest` (`wacalls-por-digest` on the GitHub amd64 and arm64 runners); os jobs `*-sobe` só vão para a máquina em PR.
 
 apagar a variável `EXECUTOR_PROPRIO` — os jobs novos voltam na hora para o GitHub. **A fila de merge
 (merge queue) do GitHub não está disponível** neste repositório (conta pessoal; medido em 18/09/2026:

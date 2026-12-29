@@ -152,7 +152,19 @@ describe("toda imagem publicada é construída em PR", () => {
     expect(juntar).toContain('manifesto_tem_plataforma "$tag" linux/amd64');
     expect(juntar).toContain('manifesto_tem_plataforma "$tag" linux/arm64');
     expect(promover).toContain("juntar-manifestos");
-    expect(promover).toContain('manifesto_tem_plataforma "${REGISTRY}/${dono}/${img}:${numero}" linux/arm64');
+    expect(promover).toContain("release-images.sh promote");
+    const script = readFileSync("scripts/release-images.sh", "utf8");
+    expect(script).toContain('manifesto_tem_plataforma "$ref" linux/amd64');
+    expect(script).toContain('manifesto_tem_plataforma "$ref" linux/arm64');
+  });
+
+  // WaCalls is outside the matrix (its context and tag differ), so the fence above misses it.
+  it("o WaCalls é construído, licenciado e iniciado nos dois runners nativos fora de etiquetas", () => {
+    const fundo = recorteDoJob(yml, "imagens-de-fundo-sobem").job;
+    expect(fundo).toContain("context: docker/wacalls");
+    expect(fundo).toContain("check-image-notices.sh arcanexcrm-wacalls:pr wacalls");
+    expect(fundo).toContain("bash scripts/sonda-wacalls-na-imagem.sh arcanexcrm-wacalls:pr");
+    expect(fundo.match(/if: github\.ref_type != 'tag'/g)).toHaveLength(3);
   });
 
   it("a matriz gera um job por receita E por arquitetura — nenhum item do include engole o anterior", () => {

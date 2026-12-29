@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -47,6 +47,17 @@ import { describe, expect, it } from "vitest";
 const RAIZ = process.cwd();
 const publish = readFileSync(join(RAIZ, ".github/workflows/publish-image.yml"), "utf8");
 const release = readFileSync(join(RAIZ, ".github/workflows/release.yml"), "utf8");
+const script = readFileSync(join(RAIZ, "scripts/release-images.sh"), "utf8");
+
+/** The body of one function of the release script, without comments. */
+function funcao(nome: string): string {
+  const t = new RegExp(`^${nome}\\(\\) \\{[^\\n]*\\n([\\s\\S]*?)^\\}`, "m").exec(script)?.[1] ?? "";
+  expect(t, `função \`${nome}\` sumiu de scripts/release-images.sh`).not.toBe("");
+  return t.split("\n").filter((l) => !l.trimStart().startsWith("#")).join("\n");
+}
+
+const lista = (nome: string): string[] =>
+  (new RegExp(`^${nome}="([^"]*)"$`, "m").exec(script)?.[1] ?? "").split(/\s+/).filter(Boolean);
 
 /**
  * O corpo de um job, do cabeçalho até o próximo job.
@@ -140,6 +151,8 @@ describe("o canal `stable` move em bloco", () => {
       // #1938: `stable` copia o índice multi-arquitetura, que só existe depois
       // que as duas pernas de cada imagem foram unidas.
       "juntar-manifestos",
+      // The fifth image joins the block: its digest only exists after it booted.
+      "wacalls-por-digest",
     ]);
   });
 
@@ -147,27 +160,27 @@ describe("o canal `stable` move em bloco", () => {
     expect(corpo(publish, "promover-stable")).not.toMatch(/always\(\)/);
   });
 
-  it("a promoção cobre exatamente as imagens da matriz, ao conferir e ao mover", () => {
-    const lacos = imagensDosLacos(corpo(publish, "promover-stable"));
-    expect(
-      lacos,
-      "o job promover-stable deve ter dois `for img in ...`: conferir o conjunto, depois mover",
-    ).toHaveLength(2);
-    for (const [i, imagens] of lacos.entries()) {
-      expect(imagens, `o laço #${i + 1} de promover-stable divergiu da matriz build-and-push`).toEqual(
-        IMAGENS,
-      );
-    }
+  it("a promoção cobre as imagens da matriz mais o WaCalls, ao conferir e ao mover", () => {
+    expect(corpo(publish, "promover-stable")).toContain('release-images.sh promote "$VERSION"');
+    expect(lista("CRM_IMAGES").sort()).toEqual(IMAGENS);
+    expect(script).toContain('ALL_IMAGES="$CRM_IMAGES arcanexcrm-wacalls"');
+    // One list, built while checking the five, is the only thing the move loop walks.
+    const promover = funcao("cmd_promote");
+    expect(promover).toContain("for image in $ALL_IMAGES; do");
+    expect(promover).toContain('wanted="$wanted $image@$want"');
+    expect(promover).toMatch(/for ref in \$wanted; do[\s\S]*imagetools create/);
   });
 
   it("toda conferência de plataforma vem ANTES do primeiro ponteiro movido", () => {
     // Conferir dentro do laço que move faz uma falha na 3ª imagem deixar a 1ª e
     // a 2ª já em `stable` — o canal dividido da #488, agora por erro de rede.
-    const t = corpo(publish, "promover-stable");
+    const t = funcao("cmd_promote");
     const primeiroMove = t.indexOf("imagetools create");
     const ultimaConferencia = t.lastIndexOf("manifesto_tem_plataforma");
-    expect(primeiroMove, "o job não move o canal").toBeGreaterThan(-1);
-    expect(ultimaConferencia, "o job não confere plataforma nenhuma").toBeGreaterThan(-1);
+    expect(primeiroMove, "a promoção não move o canal").toBeGreaterThan(-1);
+    expect(ultimaConferencia, "a promoção não confere plataforma nenhuma").toBeGreaterThan(-1);
+    expect(t).toContain("linux/amd64");
+    expect(t).toContain("linux/arm64");
     expect(
       ultimaConferencia,
       "há `manifesto_tem_plataforma` depois do primeiro `imagetools create`: o canal pode mover pela metade",
@@ -178,7 +191,9 @@ describe("o canal `stable` move em bloco", () => {
     // Reconstruir o mesmo commit dá um digest DIFERENTE — foi o que aconteceu na
     // v1.3.0 e fez `stable` e `1.3.0` divergirem com o mesmo `revision`.
     // `imagetools create` copia o índice que já existe.
-    expect(corpo(publish, "promover-stable")).toMatch(/imagetools create/);
+    expect(funcao("cmd_promote")).toMatch(/imagetools create/);
+    expect(script).not.toMatch(/docker (buildx )?build /);
+    expect(corpo(publish, "promover-stable")).not.toContain("build-push-action");
   });
 
   it("o canal só se move num push de tag `vX.Y.Z`", () => {
@@ -198,26 +213,85 @@ describe("o canal `stable` move em bloco", () => {
 });
 
 describe("o corte da release confere o CANAL, não só a existência da versão", () => {
-  it("os dois laços da release cobrem exatamente as imagens da matriz", () => {
+  it("a espera da release cobre as imagens da matriz, e o canal é conferido pelo script", () => {
     const lacos = imagensDosLacos(corpo(release, "cortar-tag"));
-    expect(
-      lacos,
-      "cortar-tag deve ter dois `for img in ...`: publicação da versão e conferência do stable",
-    ).toHaveLength(2);
-    for (const [i, imagens] of lacos.entries()) {
-      expect(
-        imagens,
-        `o laço de imagens #${i + 1} de cortar-tag divergiu da matriz build-and-push`,
-      ).toEqual(IMAGENS);
-    }
+    expect(lacos, "cortar-tag deve ter um `for img in ...`: a publicação da versão").toHaveLength(1);
+    expect(lacos[0]).toEqual(IMAGENS);
+    expect(corpo(release, "cortar-tag")).toContain('release-images.sh check-stable "v${VERSAO}"');
+  });
+
+  it("a espera cobre o nome do WaCalls, que sai no fim da publicação", () => {
+    const t = corpo(release, "cortar-tag");
+    expect(t).toContain("for _ in $(seq 1 80); do");
+    // No job limit means the 360-minute default; a limit added later must hold the 40-minute wait.
+    expect(t).not.toMatch(/^ {4}timeout-minutes:/m);
   });
 
   it("compara DIGEST — `stable` e a versão têm de ser o mesmo manifesto", () => {
-    const t = corpo(release, "cortar-tag");
-    expect(t, "a conferência não lê digest: `200` na tag `stable` é satisfeito desde a 1.11.0").toContain(
-      "docker-content-digest",
+    expect(script, "a conferência não lê digest: `200` na tag `stable` é satisfeito desde a 1.11.0").toContain(
+      "{{.Manifest.Digest}}",
     );
-    expect(t, "a conferência não olha o canal `stable`").toContain("stable");
-    expect(t).toMatch(/::error::/);
+    expect(funcao("cmd_check_stable")).toContain("stable");
+    expect(funcao("cmd_check_stable")).toContain("::error::");
+  });
+});
+
+describe("WaCalls: a versão só ganha nome depois de arrancar nas duas arquiteturas", () => {
+  it("não há segundo workflow nem botão manual que publique", () => {
+    expect(existsSync(join(RAIZ, ".github/workflows/publish-wacalls.yml"))).toBe(false);
+    expect(publish).not.toMatch(/^\s*workflow_dispatch:/m);
+  });
+
+  it("envia só por digest, numa etiqueta, nas duas arquiteturas, com limite de tempo", () => {
+    const t = corpo(publish, "wacalls-por-digest");
+    expect(t).toContain(
+      "if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')",
+    );
+    expect(t).toContain("needs: [a-tag-veio-da-main]");
+    expect(t).toContain("push-by-digest=true");
+    expect(t).not.toMatch(/^\s+tags:/m);
+    expect(t).toMatch(/arch: amd64[\s\S]*arch: arm64/);
+    expect(t).toMatch(/^ {4}timeout-minutes: 15$/m);
+    expect(corpo(publish, "promover-stable")).toMatch(/^ {4}timeout-minutes: 10$/m);
+  });
+
+  it("licenças e arranque vêm ANTES de o digest sair do job", () => {
+    const t = corpo(publish, "wacalls-por-digest");
+    const licencas = t.indexOf('check-image-notices.sh "$IMAGE" wacalls');
+    const arranque = t.indexOf('sonda-wacalls-na-imagem.sh "$IMAGE"');
+    const saida = t.indexOf('echo "digest-${ARCH}=');
+    expect(licencas).toBeGreaterThan(-1);
+    expect(arranque).toBeGreaterThan(licencas);
+    expect(saida).toBeGreaterThan(arranque);
+  });
+
+  it("o nome é dado na promoção, antes de mover `stable`, com os digests testados por env", () => {
+    const t = corpo(publish, "promover-stable");
+    expect(t).toContain("DIGEST_AMD64: ${{ needs.wacalls-por-digest.outputs.digest-amd64 }}");
+    expect(t).toContain("DIGEST_ARM64: ${{ needs.wacalls-por-digest.outputs.digest-arm64 }}");
+    const nome = t.indexOf('release-images.sh name-wacalls "$VERSION" "$DIGEST_AMD64" "$DIGEST_ARM64"');
+    expect(nome).toBeGreaterThan(-1);
+    expect(t.indexOf("release-images.sh promote")).toBeGreaterThan(nome);
+  });
+
+  it("uma versão já publicada não é reconstruída nem reapontada", () => {
+    // The `if` must be on the build step itself: elsewhere in the job it guards nothing.
+    const build = corpo(publish, "build-and-push")
+      .split(/^ {6}- /m)
+      .find((passo) => /^ {8}id: build$/m.test(passo));
+    expect(build, "o passo `id: build` sumiu").toBeDefined();
+    expect(build).toMatch(/^ {8}if: steps\.published\.outputs\.exists != 'yes'$/m);
+    expect(corpo(publish, "juntar-manifestos")).toContain(
+      '[ "$exists" = no ] || { echo "${tag}: version already published, left as it is"; continue; }',
+    );
+    for (const nome of ["build-and-push", "wacalls-por-digest"]) {
+      expect(corpo(publish, nome)).toContain("release-images.sh published");
+      expect(corpo(publish, nome)).toContain("steps.published.outputs.exists != 'yes'");
+    }
+    const juntar = corpo(publish, "juntar-manifestos");
+    expect(juntar.indexOf("release-images.sh published")).toBeGreaterThan(-1);
+    expect(juntar.indexOf("release-images.sh published")).toBeLessThan(juntar.indexOf("imagetools create"));
+    // X.Y sorts before X.Y.Z, so a half-done run is redone instead of skipped.
+    expect(juntar).toContain("LC_ALL=C sort");
   });
 });

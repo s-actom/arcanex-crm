@@ -6,7 +6,7 @@ const ROOT = path.resolve(import.meta.dirname, "../..");
 const read = (file: string): string => readFileSync(path.join(ROOT, file), "utf8");
 
 const publish = read(".github/workflows/publish-image.yml");
-const wacalls = read(".github/workflows/publish-wacalls.yml");
+const releaseImages = read("scripts/release-images.sh");
 const release = read(".github/workflows/release.yml");
 
 function job(yml: string, name: string): string {
@@ -41,7 +41,10 @@ describe("complete SBOM coverage for every release image and architecture", () =
   it("derives every distributed image from the matrices, including WaCalls", () => {
     expect(matrixImages().length).toBeGreaterThanOrEqual(4);
     expect(matrixArches()).toEqual(["amd64", "arm64"]);
-    expect(wacalls).toContain("arcanexcrm-wacalls:${{ github.ref_name }}-${{ matrix.arch }}");
+    expect(job(publish, "wacalls-por-digest")).toContain("/arcanexcrm-wacalls,push-by-digest=true");
+    // The release scans `vX.Y.Z-<arch>`: these are the names the promotion gives.
+    expect(releaseImages).toContain('name_digest "$base:$version-amd64"');
+    expect(releaseImages).toContain('name_digest "$base:$version-arm64"');
     expect(read("docs/sbom.md")).toContain("sbom-arcanexcrm-<version>-linux-<arch>.cdx.json");
   });
 

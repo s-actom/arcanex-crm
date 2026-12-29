@@ -329,7 +329,11 @@ describe("packaging — o artefato que o cliente instala", () => {
     // imagem o movia sozinha — para o job `promover-stable`, que só roda com as
     // três publicadas (issue #488). Prender `value=stable` fazia esta guarda
     // reprovar justamente o conserto.
-    expect(wf, "publish-image.yml não cria o canal 'stable'").toMatch(/:stable\b/);
+    expect(wf, "publish-image.yml não promove o canal").toContain("scripts/release-images.sh promote");
+    expect(
+      fs.readFileSync(path.join(RAIZ, "scripts/release-images.sh"), "utf8"),
+      "release-images.sh não cria o canal 'stable'",
+    ).toMatch(/:stable\b/);
   });
 
   // A build on the server (docker-compose.build.yml) takes the default. While it was 4096 and the
@@ -363,7 +367,7 @@ describe("packaging — o artefato que o cliente instala", () => {
       .filter((l) => !/^\s*#/.test(l))
       .join("\n");
 
-    for (const proibido of ["release:", "workflow_run:", "schedule:", "repository_dispatch:"]) {
+    for (const proibido of ["release:", "workflow_run:", "schedule:", "repository_dispatch:", "workflow_dispatch:"]) {
       expect(
         semComentarios,
         `publish-image.yml reagiria a '${proibido}' — esse gatilho pode reconstruir e MOVER uma tag de versão já publicada`,

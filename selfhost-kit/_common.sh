@@ -4191,7 +4191,7 @@ ghcr_status() {
 # matriz de publish-image.yml — quem cobra é
 # tests/unit/listas-de-imagens-seguem-matriz.test.ts. Renomear a função
 # quebraria o leitor daquele teste sem ganhar nada: o que importa é a lista.
-# The images publish-image.yml builds. WaCalls is published apart, with a `v` in the tag.
+# The images of the publish-image.yml matrix. WaCalls is built apart there, with a `v` in the tag.
 IMAGENS_DO_CRM="arcanexcrm arcanexcrm-worker arcanexcrm-scheduler arcanexcrm-voice-agent"
 trio_publicado() {
   local tag="$1" i
