@@ -16,7 +16,7 @@ a do provedor escolhido. No modo `--yes`, sem escolha, o padrão é Anthropic.
 |---|---|---|
 | `DOMAIN` | o endereço do CRM, ex. `crm.suaempresa.com.br` — só o domínio, sem `https://` nem barra | tem ponto, sem esquema, sem caminho |
 | `ACME_EMAIL` | e-mail que recebe avisos do certificado (SSL) | formato de e-mail |
-| `APP_IMAGE` | a versão que vai rodar — **deixe o padrão** (última versão publicada com as três imagens) | cascata: versão → `stable` → build local → `latest` |
+| `APP_IMAGE` | a versão que vai rodar — **deixe o padrão** (última versão publicada com todas as imagens; se faltar alguma, a completa anterior) | as cinco imagens dessa versão no registro; nunca cai em `stable` ou `latest` |
 | `NEXT_PUBLIC_SUPABASE_URL` | Project URL do Supabase (Settings › API) | chamada real a `/auth/v1/health` |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon key (Settings › API) | lê o papel dentro da chave e testa |
 | `SUPABASE_SERVICE_ROLE_KEY` | service_role key — **secreta** | idem, contra a admin API |

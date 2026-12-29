@@ -126,7 +126,8 @@ bash selfhost-kit/install.sh
 ```
 
 The installer moves a clean clone of the main branch to the latest published release before
-creating anything. Do not work around it: if it stops, read what it says.
+creating anything. While an image of that release does not exist yet, it uses the newest
+complete one and says so. Do not work around it: if it stops, read what it says.
 
 Prefira o modo interativo e responda os prompts com o que a pessoa te deu. Ele valida cada campo
 na hora, aceita `voltar`, guarda o que já foi respondido (interrompeu? rode de novo e ele retoma)
@@ -137,7 +138,7 @@ Se precisar do modo sem perguntas (`--yes` com `.env` pronto), duas armadilhas m
 
 - **não copie** as linhas `APP_IMAGE`, `WORKER_IMAGE`, `SCHEDULER_IMAGE` e `*_PULL_POLICY` do
   `.env.selfhost.example` — elas apontam para o canal móvel `stable`, e a instalação deve ficar
-  presa a uma versão numerada. Deixe ausentes; o instalador põe a última versão publicada.
+  presa a uma versão numerada. Deixe ausentes; o instalador põe a mais nova que tiver todas as imagens.
 - telemetria não é consentida por automação: se `SENTRY_DSN` estiver ausente, `--yes` grava
   `SENTRY_DSN=off`. Não existe destino por omissão: para ligar, escreva o DSN do Sentry de quem opera em `SENTRY_DSN` no `.env`
   antes de rodar — o campo VAZIO significa **desligado**, e a escolha registrada é

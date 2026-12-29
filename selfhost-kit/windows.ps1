@@ -24,14 +24,23 @@ function Test-Admin { ([Security.Principal.WindowsPrincipal][Security.Principal.
 
 if ([Environment]::OSVersion.Version.Build -lt 19041) { Stop-Here "$name needs Windows 10 version 2004 or later, or Windows 11." }
 
-# A release checked out here goes with it into Linux, unless one was chosen.
+# A release checked out here (detached HEAD: a branch on a tagged commit is no choice) goes with
+# it into Linux, unless one was chosen. A folder git cannot read may hold such a choice: stop.
 if (-not $env:APP_IMAGE -and $PSScriptRoot -and (Test-Path (Join-Path $PSScriptRoot '..\.git'))) {
+  $repoDir = Join-Path $PSScriptRoot '..'
+  $readable = $false
   try {
     $ErrorActionPreference = 'Continue'
-    $tag = @(& git -C (Join-Path $PSScriptRoot '..') tag --points-at HEAD 2>$null) | Where-Object { $_ -match '^v\d+\.\d+\.\d+\z' } | Select-Object -First 1
-    $ns = (Select-String -Path (Join-Path $PSScriptRoot '_common.sh') -Pattern '^IMG_NS="(.*)"$').Matches[0].Groups[1].Value
-    if ($tag) { $env:APP_IMAGE = "$ns/arcanexcrm:$($tag.Substring(1))" }
+    $tags = @(& git -C $repoDir tag --points-at HEAD 2>$null)
+    $readable = $LASTEXITCODE -eq 0
+    & git -C $repoDir symbolic-ref -q HEAD 2>$null | Out-Null
+    $detached = $LASTEXITCODE -ne 0
   } catch { } finally { $ErrorActionPreference = 'Stop' }
+  # Outside the try: its empty catch would swallow the stop.
+  if (-not $readable) { Stop-Here 'git cannot read this copy of the code, so the version checked out in it is unknown. Install or fix git, or set APP_IMAGE to choose the version.' }
+  $tag = $tags | Where-Object { $_ -match '^v\d+\.\d+\.\d+\z' } | Select-Object -First 1
+  $ns = (Select-String -Path (Join-Path $PSScriptRoot '_common.sh') -Pattern '^IMG_NS="(.*)"$').Matches[0].Groups[1].Value
+  if ($detached -and $tag) { $env:APP_IMAGE = "$ns/arcanexcrm:$($tag.Substring(1))" }
 }
 
 # A version chosen here goes into Linux. Checked first: it lands in a command line.

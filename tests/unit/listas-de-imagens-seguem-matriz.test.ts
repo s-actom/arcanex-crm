@@ -86,7 +86,7 @@ describe("listas de imagens Docker seguem a matriz de publicação", () => {
     expect(laco("trio_publicado")).toBe("$IMAGENS_DO_CRM");
     // The list that decides what a new installation requires: the matrix plus WaCalls,
     // which publish-wacalls.yml builds.
-    expect(laco("porta_conferir_imagens")).toBe("$IMAGENS_DO_CRM arcanexcrm-wacalls");
+    expect(laco("porta_medir_imagens")).toBe("$IMAGENS_DO_CRM arcanexcrm-wacalls");
     expect(readFileSync(join(RAIZ, ".github/workflows/publish-wacalls.yml"), "utf8")).toContain(
       "/arcanexcrm-wacalls:",
     );

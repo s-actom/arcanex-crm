@@ -138,17 +138,15 @@ OCI — no mínimo `source`, `revision`, `version`, `licenses` — e é constru�
 `install.sh` e `update.sh` gravam no `.env` do cliente uma **tag de versão** (`1.2.1`), nunca
 `latest`, `main` ou `stable`.
 
-Duas exceções, ambas deliberadas e ambas com aviso na tela — porque falhar fechado aqui
-seria recusar instalar por não conseguir resolver um número:
+A instalação nova instala a release mais nova que tenha todas as imagens: só um 404
+confirmado pelo registro faz recuar para a anterior, e uma versão pedida (`APP_IMAGE` ou
+checkout da etiqueta) nunca é trocada. Sem rede, sem acesso ou sem nenhuma versão completa,
+ela **para antes de alterar**: não cai em `latest` nem em `stable`.
 
-1. **Legado AMD64 sem rede ou sem tag no remoto** pode cair em `latest` com aviso para
-   recuperação. Em instalação/upgrade ARM64 novo, a ausência de release numérica e
-   manifesto compatível **recusa antes de alterar** a instalação: emulação e build local
-   não são saídas silenciosas. Não confunda o fallback legado com o caminho Oracle.
-2. **Quem preenche o `.env` à mão** a partir do template recebe `stable` — o piso seguro
-   para quem não vai rodar a entrevista. `--yes` com o template preserva esse valor.
+O `stable` que vem no template `.env` não conta como escolha quando lido do arquivo.
+Imagem própria, `:latest` ou `ARCANEX_BUILD_LOCAL=1` são escolhas explícitas, com aviso na tela.
 
-O que **nenhum** caminho faz é pinar numa versão sem antes conferir que as quatro imagens
+O que **nenhum** caminho faz é pinar numa versão sem antes conferir que as imagens
 existem lá: a tag do git nasce minutos antes das imagens, e `arcanex-crm-worker:1.2.1` nunca
 vai existir porque a v1.2.1 é anterior à criação desse pacote.
 

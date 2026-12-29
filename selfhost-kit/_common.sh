@@ -4124,16 +4124,23 @@ maior_etiqueta_de_versao() {
   { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -t. -k1.2,1n -k2,2n -k3,3n | tail -1
 }
 
-# The latest published version (e.g. "1.2.1"), read from the tags of the REMOTE with git:
+# Every published version ("1.2.1"), newest first, read from the tags of the REMOTE with git:
 # a `--depth 1` clone has none. Returns 1 when the remote does not answer, and nothing
 # when it answers without a release tag. Test tags (v1.4.0-rc1, v9.9.9-teste) never count.
-ultima_versao_publicada() {
+versoes_publicadas() {
   local url="${1:-https://github.com/s-actom/arcanexcrm.git}" ref
   command -v git >/dev/null 2>&1 || return 1
   # ${2}: a clone whose remote is named, so that a URL with a password never reaches a command line.
   ref="$(GIT_TERMINAL_PROMPT=0 com_prazo 60 git ${2:+-C "$2"} ls-remote --tags --refs -- "$url" 'v*')" || return 1
-  ref="$(printf '%s\n' "$ref" | sed 's#.*refs/tags/##' | maior_etiqueta_de_versao)"
-  printf '%s' "${ref#v}"
+  printf '%s\n' "$ref" | sed 's#.*refs/tags/##' | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } \
+    | sort -t. -k1.2,1nr -k2,2nr -k3,3nr | sed 's/^v//'
+}
+
+# The first of versoes_publicadas, with the same contract.
+ultima_versao_publicada() {
+  local todas
+  todas="$(versoes_publicadas "$@")" || return 1
+  printf '%s' "${todas%%$'\n'*}"
 }
 
 # Código HTTP do manifest de uma referência nossa no GHCR, anonimamente.
@@ -4162,10 +4169,13 @@ ghcr_status() {
           "https://${registry}/token?scope=repository:${owner}/${img}:pull&service=${registry}" 2>/dev/null \
         | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')" || true
   if [ -z "$tok" ]; then printf '000'; return 0; fi
-  curl -s -o /dev/null --max-time 6 -w '%{http_code}' \
+  local codigo
+  # Without network curl already writes 000 AND fails: one answer, never "000000".
+  codigo="$(curl -s -o /dev/null --max-time 6 -w '%{http_code}' \
     -H "Authorization: Bearer $tok" \
     -H 'Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.docker.distribution.manifest.v2+json' \
-    "https://${registry}/v2/${owner}/${img}/manifests/${tag}" 2>/dev/null || printf '000'
+    "https://${registry}/v2/${owner}/${img}/manifests/${tag}" 2>/dev/null)" || codigo=000
+  printf '%s' "$codigo"
 }
 
 # As TRÊS imagens existem e são públicas nesta referência?
@@ -4199,6 +4209,10 @@ trio_publicado() {
 porta_etiqueta_aqui() {  # <dir> → the vX.Y.Z at HEAD, empty if none
   [ -e "$1/.git" ] || return 0
   { git -C "$1" tag --points-at HEAD 2>/dev/null || true; } | maior_etiqueta_de_versao
+}
+
+porta_destacada() {  # <dir>
+  [ -n "$1" ] && ! git -C "$1" symbolic-ref -q HEAD >/dev/null 2>&1
 }
 
 porta_no_ficheiro() {  # <file> <key> → the value of the last line, as load_env reads it
@@ -4316,8 +4330,7 @@ porta_pode_mudar_o_codigo() {  # <dir> — stops unless it is a clean, untouched
     || porta_parar "$(t "Esta pasta tem commits locais: não mudo o que você escolheu. Faça checkout de uma versão (vX.Y.Z), ou rode com ARCANEX_BUILD_LOCAL=1 para usar este código.")"
 }
 
-porta_conferir_imagens() {  # <X.Y.Z> — the five published images, or stop naming them
-  local v="$1" i tag codigo faltam=""
+porta_exigir_curl() {
   if ! command -v curl >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
     local como_root=""; [ "$(id -u)" = 0 ] || como_root="sudo"
     c_ylw "$(t "⚠ curl não encontrado: vou instalá-lo com apt-get (precisa de root).")"
@@ -4326,13 +4339,39 @@ porta_conferir_imagens() {  # <X.Y.Z> — the five published images, or stop nam
     fi
   fi
   command -v curl >/dev/null 2>&1 || porta_parar "$(t "'{1}' não encontrado. Instale antes de continuar." curl)"
+}
+
+# Only measures the five published images, and lists in PORTA_FALTAM those that did not answer 200.
+# 0 = complete; 1 = the registry confirmed that each missing one does not exist (404);
+# 2 = anything else (no network, no access, limit, server error).
+porta_medir_imagens() {  # <X.Y.Z>
+  local v="$1" i tag codigo estado=0
+  PORTA_FALTAM=""
   for i in $IMAGENS_DO_CRM arcanexcrm-wacalls; do
     tag="$v"; [ "$i" != arcanexcrm-wacalls ] || tag="v$v"
     codigo="$(ghcr_status "$i" "$tag")"
-    [ "$codigo" = 200 ] || faltam="$faltam ${IMG_NS}/$i:$tag ($codigo)"
+    case "$codigo" in
+      200) continue ;;
+      404) [ "$estado" = 2 ] || estado=1 ;;
+      *) estado=2 ;;
+    esac
+    PORTA_FALTAM="$PORTA_FALTAM ${IMG_NS}/$i:$tag ($codigo)"
   done
-  [ -z "$faltam" ] \
-    || porta_parar "$(t "A versão {1} não está publicada por completo. Sem resposta válida do registro para:{2} (404 = não existe; 403 = privada; 000 = sem rede)." "v$v" "$faltam")"
+  return "$estado"
+}
+
+porta_parar_incompleta() {  # <X.Y.Z> — after porta_medir_imagens
+  porta_parar "$(t "A versão {1} não está publicada por completo. Sem resposta válida do registro para:{2} (404 = não existe; 403 = privada; 000 = sem rede)." "v$1" "$PORTA_FALTAM")"
+}
+
+porta_conferir_imagens() {  # <X.Y.Z> [chosen by hand] — the five published images, or stop naming them
+  local estado=0
+  porta_exigir_curl
+  porta_medir_imagens "$1" || estado=$?
+  [ "$estado" != 0 ] || return 0
+  [ "$estado" != 1 ] || [ -z "${2:-}" ] \
+    || porta_parar "$(t "A versão {1} é a pedida (APP_IMAGE, .env ou checkout da etiqueta): não a troco por outra. Faltam no registro:{2} (404 = não existe)." "v$1" "$PORTA_FALTAM")"
+  porta_parar_incompleta "$1"
 }
 
 porta_imagem_wacalls() {  # <dir> <X.Y.Z> — the owner's choice stays; otherwise ours, numbered
@@ -4401,6 +4440,27 @@ porta_reparar_troca() {  # <dir>
   rm -f "$marca"
 }
 
+# The kit that runs next clears the screen: whoever is at a terminal reads the step back first.
+# The time limit keeps an automation on a pseudo-terminal from hanging.
+porta_esperar_leitura() {  # [arguments of the installer]
+  [ -t 0 ] || return 0
+  case " $* " in *" --yes "*) return 0 ;; esac
+  c_ylw "$(t "Enter para continuar, Ctrl+C para sair sem criar nada (sigo sozinho em 60 s).")"
+  trap 'trap - EXIT; exit 130' INT
+  read -r -t 60 _ || true
+  trap - INT
+}
+
+# The kit of an older release asks for the latest one again (ARM64): answer with the one chosen
+# here, from a file inside the clone's .git.
+porta_anunciar_release() {  # <clone dir> <X.Y.Z>
+  local f
+  f="$(git -C "$1" rev-parse --absolute-git-dir)/arcanex-release.json"
+  printf '{"tag_name":"v%s"}\n' "$2" > "$f" || return 0
+  f="${f//\%/%25}"; f="${f// /%20}"; f="${f//\#/%23}"; f="${f//\?/%3F}"
+  export ARCANEX_RELEASES_LATEST_URL="file://$f"
+}
+
 # porta_da_versao_publicada <kit script> <project dir, empty when not cloned> [its arguments]
 # Returns when the code on disk is the one to install; otherwise it goes on in that
 # version's script (exec), or stops.
@@ -4408,7 +4468,7 @@ porta_da_versao_publicada() {
   local script="$1" dir="$2" env_app="${APP_IMAGE:-}" app="" do_exemplo="" aqui="" want="" url commit="" rascunho err
   shift 2
   local -a args=("$@")
-  PORTA_DIR="$dir"; PORTA_MISTURADO=""; PORTA_INSTALADA=""; PORTA_ENV_CRIADO=""
+  PORTA_DIR="$dir"; PORTA_MISTURADO=""; PORTA_INSTALADA=""; PORTA_ENV_CRIADO=""; PORTA_RECUO=""
   if [ -z "$dir" ]; then
     case "${REPO_DIR:-arcanex-crm}" in /*) PORTA_DIR="$REPO_DIR" ;; *) PORTA_DIR="$PWD/${REPO_DIR:-arcanex-crm}" ;; esac
   fi
@@ -4437,7 +4497,7 @@ porta_da_versao_publicada() {
   if [ -n "$dir" ]; then porta_reparar_troca "$dir"; rm -f "$dir"/.env.porta.*; fi
   [ -z "$dir" ] || aqui="$(porta_etiqueta_aqui "$dir")"
 
-  # A draft value that is a channel of ours, malformed or against the checked-out tag is no choice.
+  # A draft value that is a channel of ours, malformed or against a tag checked out (detached) is no choice.
   rascunho="$(porta_no_ficheiro "$dir/.env.partial" APP_IMAGE)"
   case "$rascunho" in
     "$IMG_APP:stable"|"$IMG_APP:latest")
@@ -4445,7 +4505,7 @@ porta_da_versao_publicada() {
       rascunho="" ;;
   esac
   want="$(porta_versao_da_nossa "$rascunho")"
-  if [ -n "$rascunho" ] && { ! porta_referencia_valida "$rascunho" || { [ -n "$want" ] && [ -n "$aqui" ] && [ "$aqui" != "v$want" ]; }; }; then
+  if [ -n "$rascunho" ] && { ! porta_referencia_valida "$rascunho" || { [ -n "$want" ] && [ -n "$aqui" ] && [ "$aqui" != "v$want" ] && porta_destacada "$dir"; }; }; then
     rascunho=""
   fi
   want=""
@@ -4476,6 +4536,7 @@ porta_da_versao_publicada() {
     return 0
   fi
 
+  local escolhida="" medida="" saltadas=""
   if [ -n "$app" ]; then
     want="$(porta_versao_da_nossa "$app")"
     if [ -z "$want" ]; then
@@ -4488,29 +4549,49 @@ porta_da_versao_publicada() {
       VERSAO_ALVO="${app##*:}"; VERSAO_ALVO="${VERSAO_ALVO##*/}"
       return 0
     fi
-    [ -z "$aqui" ] || [ "$aqui" = "v$want" ] \
+    escolhida=1
+    [ -z "$aqui" ] || [ "$aqui" = "v$want" ] || ! porta_destacada "$dir" \
       || porta_parar "$(t "APP_IMAGE pede a versão {1}, mas o código desta pasta é o da {2}. Acerte um dos dois." "v$want" "$aqui")"
   else
     want="${aqui#v}"
+    [ -z "$want" ] || ! porta_destacada "$dir" || escolhida=1
   fi
 
   command -v git >/dev/null 2>&1 || porta_parar "$(t "'{1}' não encontrado. Instale antes de continuar." git)"
-  if [ -z "$want" ]; then
-    local mostrar onde=""
+  # Nobody chose, wherever the main branch is: the newest complete release. Only a confirmed 404
+  # lets an older one in.
+  if [ -z "$escolhida" ]; then
+    local mostrar onde="" versoes candidata estado primeira="" vistas=""
     url="${REPO_URL:-https://github.com/s-actom/arcanexcrm.git}"; mostrar="$url"
     if [ -n "$dir" ] && git -C "$dir" remote get-url origin >/dev/null 2>&1; then
       mostrar="$(git -C "$dir" remote get-url origin)"; url=origin; onde="$dir"
     fi
     mostrar="$(printf '%s' "$mostrar" | porta_sem_credenciais)"
     err="$(mktemp)"
-    want="$(ultima_versao_publicada "$url" "$onde" 2>"$err")" \
+    versoes="$(versoes_publicadas "$url" "$onde" 2>"$err")" \
       || { porta_erro_do_git "$err"; porta_parar "$(t "Não consegui ler as versões publicadas em {1} (sem rede, sem acesso ou fora do prazo)." "$mostrar")"; }
     rm -f "$err"
-    [ -n "$want" ] || porta_parar "$(t "Não há nenhuma versão publicada (vX.Y.Z) em {1}." "$mostrar")"
+    [ -n "$versoes" ] || porta_parar "$(t "Não há nenhuma versão publicada (vX.Y.Z) em {1}." "$mostrar")"
+    porta_exigir_curl
+    want=""
+    for candidata in $versoes; do
+      estado=0; porta_medir_imagens "$candidata" || estado=$?
+      [ "$estado" != 2 ] || porta_parar_incompleta "$candidata"
+      if [ "$estado" = 0 ]; then want="$candidata"; medida=1; break; fi
+      c_ylw "$(t "⚠ A versão {1} ainda não tem todas as imagens no registro (faltam:{2})." "v$candidata" "$PORTA_FALTAM")"
+      primeira="${primeira:-$candidata}"; saltadas=1; vistas="$vistas, v$candidata"
+    done
+    [ -n "$want" ] \
+      || porta_parar "$(t "Nenhuma versão publicada tem todas as imagens no registro. Vi: {1}." "${vistas#, }")"
+    if [ -n "$saltadas" ]; then
+      c_ylw "$(t "Vou instalar a {1} porque a {2} ainda não tem todas as imagens; quando tiver, atualize com o selfhost-kit/update.sh desta instalação." "v$want" "v$primeira")"
+      porta_esperar_leitura ${args[@]+"${args[@]}"}
+    fi
   fi
 
   if [ -z "$dir" ]; then
-    porta_conferir_imagens "$want"
+    [ -n "$medida" ] || porta_conferir_imagens "$want" "$escolhida"
+    PORTA_RECUO="$saltadas"
     porta_clonar_e_seguir "$want" "$script" ${args[@]+"${args[@]}"}
   fi
 
@@ -4526,7 +4607,7 @@ porta_da_versao_publicada() {
   else
     porta_arvore_limpa "$dir"
   fi
-  porta_conferir_imagens "$want"
+  [ -n "$medida" ] || porta_conferir_imagens "$want" "$escolhida"
   VERSAO_ALVO="$want"
 
   if [ -z "$commit" ]; then
@@ -4534,6 +4615,7 @@ porta_da_versao_publicada() {
     return 0
   fi
   porta_mudar_o_codigo "$dir" "$want" "$commit"
+  [ -z "$saltadas" ] || porta_anunciar_release "$dir" "$want"
   porta_seguir "$dir" "$script" ${args[@]+"${args[@]}"}
 }
 
@@ -4640,6 +4722,7 @@ porta_clonar_e_seguir() {  # <X.Y.Z or empty> <script> [arguments]
       || porta_parar "$(t "Não consegui gravar o .env (disco cheio ou sem permissão).")"
     export ARCANEX_PORTA_PREPAROU=1
   fi
+  [ -z "${PORTA_RECUO:-}" ] || porta_anunciar_release "$PORTA_DIR" "$v"
   porta_seguir "$PORTA_DIR" "$script" "$@"
 }
 

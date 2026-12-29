@@ -19,7 +19,10 @@ bash selfhost-kit/install.sh
 A new installation runs one published release. Before creating anything, the
 installer reads the latest `vX.Y.Z` tag, checks its five images
 (app, worker, scheduler, voice agent, and WaCalls, whose tag carries the `v`) and moves a clean
-clone of the main branch to that tag. To choose a version, check its tag out first;
+clone of the main branch to that tag. If the registry confirms that one of those
+images does not exist yet, it installs the newest older release that has all five and
+says so (update later with `update.sh`). Any other registry error stops it, and a
+version you chose is never swapped. To choose a version, check its tag out first;
 to run unpublished code, set `ARCANEX_BUILD_LOCAL=1` (images are built here). Other
 branches, local changes or local commits are never touched: the installer stops and
 says why. An existing installation never changes version here; use `update.sh`.
