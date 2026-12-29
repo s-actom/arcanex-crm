@@ -20,12 +20,12 @@ vi.mock("@/lib/external-db/acesso", () => ({ abrirAcesso: mocks.abrirAcesso }));
 
 import { OFERECA_A_EQUIPE } from "@/lib/ai/prompts/oferecer-a-equipe";
 import { marcaDoLidComprovado, marcaDoRemetenteComprovado } from "@/lib/channels/remetente-comprovado";
-import { telefoneComprovado } from "@/lib/external-db/identidade-comprovada";
+import { telefoneComprovado } from "@/lib/channels/identidade-comprovada";
 import type { PedidoDeLeitura } from "@/lib/external-db/types";
 import { logger } from "@/lib/logger";
 import type { McpContext } from "@/lib/mcp/types";
 
-import { crmDescribeExternalData, crmQueryExternalData, motivoDoVazioExterno } from "./dados-externos";
+import { crmDescribeExternalData, crmQueryExternalData, motivoDoVazioExterno } from "@/lib/mcp/tools/dados-externos";
 
 const ANA = "+351912345678";
 const RUI = "+351933333333";

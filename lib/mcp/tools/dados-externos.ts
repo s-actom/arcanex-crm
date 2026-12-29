@@ -26,7 +26,7 @@ import { z } from "zod";
 import { abrirAcesso } from "@/lib/external-db/acesso";
 import { FonteNaoLiberadaError } from "@/lib/external-db/dialeto";
 import { formasDoNumeroNaColuna } from "@/lib/external-db/formas-do-numero";
-import { telefoneComprovado } from "@/lib/external-db/identidade-comprovada";
+import { telefoneComprovado } from "@/lib/channels/identidade-comprovada";
 import { LeituraInvalidaError } from "@/lib/external-db/leitura";
 import { decidirLeituraNaConversa, estaEmConversa } from "@/lib/external-db/leitura-na-conversa";
 import { tabelaPublica, type RegraDeFontes } from "@/lib/external-db/fontes";
