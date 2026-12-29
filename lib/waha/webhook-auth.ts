@@ -21,8 +21,8 @@
  *     doc dele; o certo é `WHATSAPP_HOOK_HMAC_KEY`. Ligue quando o WAHA estiver
  *     assinando ou houver um proxy que assine. Ligar isso por default
  *     derrubaria a ingestão de mensagens de todo mundo — remédio pior que a
- *     doença. Quem roda WAHA Plus (ou um proxy que assina) liga e ganha a
- *     verificação forte.
+ *     doença. With `WHATSAPP_HOOK_HMAC_KEY` set, WAHA
+ *     signs each delivery (HMAC SHA-512), and turning this on enforces it.
  *     Para saber se já está assinando, `/admin/sistema` mostra ao lado do
  *     interruptor se as últimas entregas chegaram assinadas e sugere ligar
  *     quando sim (`lib/channels/assinatura-das-entregas.ts`, doc 99).

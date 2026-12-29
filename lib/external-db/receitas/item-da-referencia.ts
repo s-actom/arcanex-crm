@@ -11,6 +11,10 @@
  * id, na mesma receita e com as mesmas regras da listagem (só publicado, sem os
  * escondidos). Achou em alguma instância ativa da organização → vale.
  *
+ * In a conversation only public recipes are consulted; if the recipe has only
+ * others, the answer is `indisponivel`. The mark is read from the database on
+ * every call.
+ *
  * A organização vem SEMPRE de quem chama. O cliente de serviço ignora a RLS, então
  * o filtro é explícito — como em `destino-pela-referencia.ts`.
  */
@@ -34,6 +38,7 @@ export async function conferirItemDaReferencia(
   admin: SupabaseClient,
   organizationId: string,
   referencia: string,
+  { emConversa = false }: { emConversa?: boolean } = {},
 ): Promise<ItemDaReferencia> {
   const inexistente: ItemDaReferencia = {
     ok: false,
@@ -52,7 +57,7 @@ export async function conferirItemDaReferencia(
 
   const { data, error } = await admin
     .from("external_db_connections")
-    .select("id, db_type, receitas")
+    .select("id, db_type, receitas, updated_at")
     .eq("organization_id", organizationId)
     .eq("enabled", true);
   const indisponivel: ItemDaReferencia = {
@@ -66,15 +71,19 @@ export async function conferirItemDaReferencia(
   // pode estar fora. Só é inexistente quem foi procurado e não estava lá.
   let consultou = false;
   let tentou = false;
-  for (const conexao of (data ?? []) as { id: string; db_type: string; receitas: unknown }[]) {
+  for (const conexao of (data ?? []) as { id: string; db_type: string; receitas: unknown; updated_at: string }[]) {
     if (!receita.motores.includes(conexao.db_type as "mysql" | "postgres")) continue;
     const lida = lerReceitasDoBanco(conexao.receitas);
     if (!lida.ok) continue;
-    const instancias = lida.instancias.filter((i) => i.ativa && i.receita === receitaId);
+    const instancias = lida.instancias.filter(
+      (i) => i.ativa && i.receita === receitaId && (!emConversa || i.publica === true),
+    );
     if (instancias.length === 0) continue;
     tentou = true;
     const acesso = await abrirAcesso(admin, organizationId, conexao.id);
     if (!acesso.ok) continue;
+    // The public mark was read before the credentials: both must belong to the same version.
+    if (emConversa && acesso.conexao.versao !== conexao.updated_at) return indisponivel;
     for (const instancia of instancias) {
       try {
         const { sql, valores } = receita.montar(instancia.fixos, receita.parametrosDaBusca.parse({}), 1, idDoItem);
@@ -100,6 +109,7 @@ export async function conferirItemDaReferencia(
       }
     }
   }
-  if (tentou && !consultou) return indisponivel;
+  // In a conversation, a private recipe and a missing one get the same answer.
+  if (!consultou && (tentou || emConversa)) return indisponivel;
   return inexistente;
 }

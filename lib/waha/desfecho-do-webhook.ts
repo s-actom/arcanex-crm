@@ -65,9 +65,10 @@ export async function processarEventoWaha(
   envelope: WahaEnvelope,
   requestId: string,
   logId: string | null,
+  entregaAssinada = false,
 ): Promise<DesfechoDoEvento> {
   try {
-    await dispatchWahaEvent(admin, session, envelope, requestId);
+    await dispatchWahaEvent(admin, session, envelope, requestId, entregaAssinada);
   } catch (err) {
     if (err instanceof FalhaTransitoriaDeIngestao) {
       logger.warn("[waha.webhook] banco indisponível na ingestão — pedindo nova tentativa", {

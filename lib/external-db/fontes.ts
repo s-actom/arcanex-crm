@@ -73,6 +73,8 @@ export const fonteSchema = z
     /** `null` = todas as colunas visíveis ao usuário do banco; lista vazia não existe. */
     colunas: z.array(z.string().trim().min(1).max(128)).min(1).max(MAX_COLUNAS_POR_FONTE).nullable(),
     descricao: z.string().trim().max(MAX_DESCRICAO),
+    /** The agent may read it in a customer conversation without the customer filter. Absent = no. */
+    publica: z.boolean().optional(),
   })
   .strict();
 
@@ -111,7 +113,9 @@ export interface RegraDeFontes {
 /** Interpreta o que veio do banco. Falha FECHADA: lixo é `{ ok: false }`. */
 export function lerFontesDoBanco(bruto: unknown): { ok: true; fontes: Fonte[] } | { ok: false } {
   const lido = fontesSchema.safeParse(bruto);
-  return lido.success ? { ok: true, fontes: lido.data } : { ok: false };
+  if (!lido.success) return { ok: false };
+  // A public mark is only valid with an explicit column list.
+  return { ok: true, fontes: lido.data.map((f) => (f.publica && f.colunas === null ? { ...f, publica: false } : f)) };
 }
 
 function fonteDe(regra: RegraDeFontes, schema: string, tabela: string): Fonte | undefined {
@@ -121,6 +125,11 @@ function fonteDe(regra: RegraDeFontes, schema: string, tabela: string): Fonte | 
 /** Esta tabela pode ser lida? `all` libera qualquer uma; `list` só a marcada. */
 export function tabelaLiberada(regra: RegraDeFontes, schema: string, tabela: string): boolean {
   return regra.modo === "all" || fonteDe(regra, schema, tabela) !== undefined;
+}
+
+/** Public table: only a source of a `list` connection can carry the mark. */
+export function tabelaPublica(regra: RegraDeFontes, schema: string, tabela: string): boolean {
+  return regra.modo === "list" && fonteDe(regra, schema, tabela)?.publica === true;
 }
 
 /**

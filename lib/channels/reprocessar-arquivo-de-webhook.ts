@@ -48,6 +48,7 @@ const FALHAS_SEGUIDAS_PARA_PARAR = 3;
 type Admin = ReturnType<typeof createAdminClient>;
 
 interface LinhaArquivada {
+  valid_signature?: boolean | null;
   id: string;
   organization_id: string;
   channel_session_id: string | null;
@@ -131,7 +132,7 @@ export async function reprocessarArquivoDeWebhooks(
   const corte = new Date(now.getTime() - ESPERA_MS).toISOString();
   const { data, error } = await admin
     .from("webhook_events_log")
-    .select("id, organization_id, channel_session_id, payload_parsed, attempts, error_message")
+    .select("id, organization_id, channel_session_id, payload_parsed, attempts, error_message, valid_signature")
     .eq("provider", "waha")
     .eq("status", "error")
     .like("error_message", `${PREFIXO_TRANSITORIA}%`)
@@ -189,7 +190,14 @@ export async function reprocessarArquivoDeWebhooks(
       continue;
     }
 
-    const desfecho = await processarEventoWaha(admin, session, contrato.envelope, requestId, linha.id);
+    const desfecho = await processarEventoWaha(
+      admin,
+      session,
+      contrato.envelope,
+      requestId,
+      linha.id,
+      linha.valid_signature === true,
+    );
     if (desfecho === "tentar_de_novo") {
       falhasSeguidas += 1;
       const tentativas = linha.attempts + 1;

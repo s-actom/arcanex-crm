@@ -50,19 +50,20 @@ const REF = "wordpress-conteudo:53";
 
 type Linha = Record<string, unknown>;
 
-const instancia = (destino: Linha | null) => ({
+const instancia = (destino: Linha | null, publica: boolean) => ({
   id: "44444444-4444-4444-8444-444444444444",
   receita: "wordpress-conteudo",
   rotulo: "Imóveis",
   descricao: "",
   fixos: {},
   ativa: true,
+  publica,
   destino_do_interesse: destino,
 });
 
-function tabelas(destino: Linha | null): Record<string, Linha[]> {
+function tabelas(destino: Linha | null, publica = true): Record<string, Linha[]> {
   return {
-    external_db_connections: [{ organization_id: ORG, enabled: true, receitas: [instancia(destino)] }],
+    external_db_connections: [{ organization_id: ORG, enabled: true, receitas: [instancia(destino, publica)] }],
     crm_pipelines: [{ id: FUNIL, organization_id: ORG, name: "Interessados", is_archived: false }],
     crm_stages: [
       { id: ETAPA, organization_id: ORG, pipeline_id: FUNIL, name: "Sei o que oferecer", is_archived: false, is_won: false, is_lost: false },
@@ -141,6 +142,14 @@ describe("crm_create_lead com a referência do item e sem funil", () => {
     expect(chamadas).toHaveLength(0);
     expect(r).toMatchObject({ erro: "sem_destino" });
     expect(String((r as { mensagem: string }).mensagem)).toContain("crm_request_human_handoff");
+  });
+
+  it("a recipe that is not public gets the same answer as one without a destination", async () => {
+    const privada = await executar(SO_A_REFERENCIA, tabelas({ pipeline_id: FUNIL, stage_id: ETAPA }, false));
+    const semDestino = await executar(SO_A_REFERENCIA, tabelas(null));
+
+    expect(privada.chamadas).toHaveLength(0);
+    expect(privada.r).toEqual(semDestino.r);
   });
 
   it("funil e etapa que o modelo informou não são trocados pelos da receita", async () => {

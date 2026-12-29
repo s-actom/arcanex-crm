@@ -196,3 +196,22 @@ describe("criarConexaoSchema — service name do Oracle", () => {
     expect(criarConexaoSchema.safeParse({ ...VALIDO, database_name: "meu banco?" }).success).toBe(true);
   });
 });
+
+describe("customer key: phone only, with an optional country", () => {
+  const chave = { customer_key_column: "telefone", customer_key_kind: "phone" };
+
+  it("refuses the e-mail kind", () => {
+    const email = { customer_key_column: "email", customer_key_kind: "email" };
+    expect(criarConexaoSchema.safeParse({ ...VALIDO, ...email }).success).toBe(false);
+    expect(atualizarConexaoSchema.safeParse(email).success).toBe(false);
+  });
+
+  it("accepts a country of the table, or none", () => {
+    expect(criarConexaoSchema.parse({ ...VALIDO, ...chave }).customer_key_country).toBeNull();
+    expect(criarConexaoSchema.parse({ ...VALIDO, ...chave, customer_key_country: "PT" }).customer_key_country).toBe("PT");
+    expect(atualizarConexaoSchema.parse({ customer_key_country: null })).toEqual({ customer_key_country: null });
+    for (const ruim of ["ZZ", "pt", "PRT", ""]) {
+      expect(atualizarConexaoSchema.safeParse({ customer_key_country: ruim }).success).toBe(false);
+    }
+  });
+});

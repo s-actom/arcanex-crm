@@ -657,6 +657,7 @@ export async function runAgent(input: RunAgentInput): Promise<RunAgentResult> {
       apiTokenId: ephemeral.id,
       requestId: run.id,
       ...(!run.is_dry_run && run.conversation_id ? { conversaDoTurno: run.conversation_id } : {}),
+      ...(run.conversation_id ? { conversaDaIdentidade: run.conversation_id } : {}),
       supabase: admin,
     };
     const handoffSignal: RuntimeHandoffSignal = { triggered: false };

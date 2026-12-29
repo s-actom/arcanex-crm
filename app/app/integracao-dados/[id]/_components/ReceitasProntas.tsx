@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Badge } from "@/components/ui/badge";
@@ -10,12 +11,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
+import { AmostraDoCliente, type EstadoDaAmostra } from "./AmostraDoCliente";
 import { DestinoDoInteresse } from "./DestinoDoInteresse";
 import { toast } from "sonner";
 
-import { previewReceita, salvarReceitas, useReceitasDaConexao } from "@/hooks/external-db/useReceitasDaConexao";
+import {
+  previewReceita,
+  receitasQueryKey,
+  salvarReceitas,
+  useReceitasDaConexao,
+} from "@/hooks/external-db/useReceitasDaConexao";
 import { randomId } from "@/lib/random-id";
 import { ApiError } from "@/lib/api/types";
+import { AVISO_DE_VERSAO_ANTIGA, CODIGO_DE_VERSAO_ANTIGA, versaoAtual } from "@/lib/external-db/versao-da-ligacao";
 import { useT } from "@/hooks/i18n/useT";
 import { RECEITAS, receitaDe } from "@/lib/external-db/receitas/registro";
 import type { TipoBanco } from "@/lib/external-db/types";
@@ -496,8 +504,18 @@ function rotuloDoCaminho(rotulos: Record<string, string>, caminho: string): stri
   );
 }
 
+/** What a recipe reads, independent of the key order the database returns. */
+function origemDaReceita(inst: InstanciaDeReceita): string {
+  return JSON.stringify([inst.receita, inst.fixos], (_chave, v: unknown) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
+      : v,
+  );
+}
+
 export default function ReceitasProntas({ connectionId, motor, canWrite }: Props) {
   const t = useT();
+  const qc = useQueryClient();
   const query = useReceitasDaConexao(connectionId);
   const idInputRotulo = useId();
   const idInputDescricao = useId();
@@ -530,6 +548,11 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
     truncado?: boolean;
   } | null>(null);
   const [previewando, setPreviewando] = useState(false);
+  // The sample read before making a recipe public, and what the recipe read then.
+  const [vista, setVista] = useState<(EstadoDaAmostra & { id: string; origem: string; versao: string }) | null>(null);
+  // The version of the saved row the draft started from.
+  const [versaoDoRascunho, setVersaoDoRascunho] = useState<string>();
+  const idMarca = useId();
 
   const lista = useMemo(() => {
     const base = [...(query.data?.receitas ?? [])];
@@ -546,6 +569,54 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
   // aparecem. Uma receita pode ter VÁRIAS instâncias (imóveis e veículos no
   // mesmo site), então a lista NÃO esconde as receitas já cadastradas.
   const opcoes = receitasDisponiveis(motor);
+
+  const salvaDe = (id: string) => query.data?.receitas.find((i) => i.id === id);
+
+  /** The mark was given to the saved origin of data: changing it turns it off. */
+  const paraGravar = (receitasNovas: InstanciaDeReceita[]) =>
+    receitasNovas.map((inst) => {
+      const salva = salvaDe(inst.id);
+      return inst.publica && salva && origemDaReceita(salva) !== origemDaReceita(inst)
+        ? { ...inst, publica: false }
+        : inst;
+    });
+
+  const verAmostra = async (salva: InstanciaDeReceita) => {
+    const chave = { id: salva.id, origem: origemDaReceita(salva), versao: query.data!.updated_at };
+    setVista({ fase: "lendo", ...chave });
+    try {
+      const r = await previewReceita(connectionId, salva.id, BUSCA_PADRAO);
+      setVista({ fase: "lida", colunas: r.colunas, linhas: r.linhas, ...chave });
+    } catch (err) {
+      showApiError(err);
+      setVista({ fase: "erro", ...chave });
+    }
+  };
+
+  /** Replaces the whole saved list, from the version the screen was working on. */
+  const gravar = async (receitasNovas: InstanciaDeReceita[]) => {
+    const resposta = await salvarReceitas(
+      connectionId,
+      paraGravar(receitasNovas),
+      versaoAtual(connectionId, (rascunho && versaoDoRascunho) || query.data!.updated_at, "receitas"),
+    );
+    // What the server kept, at once: the next save must not start from the list before this one.
+    qc.setQueryData(receitasQueryKey(connectionId), resposta);
+    setVersaoDoRascunho(resposta.updated_at);
+  };
+
+  /** Another change got there first: say so, drop the draft and read again. */
+  const trataConflito = async (err: unknown) => {
+    if (!(err instanceof ApiError && err.code === CODIGO_DE_VERSAO_ANTIGA)) return false;
+    toast.warning(t(AVISO_DE_VERSAO_ANTIGA));
+    setRascunho(null);
+    setEditor(null);
+    setEscolhendo(false);
+    setConfirmandoModelo(null);
+    setVista(null);
+    await query.refetch();
+    return true;
+  };
 
   const salvar = async () => {
     if (!canWrite) return;
@@ -564,7 +635,9 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
       }
     }
     try {
-      await salvarReceitas(connectionId, lista);
+      await gravar(lista);
+      const salva = rascunho ? salvaDe(rascunho.id) : undefined;
+      if (rascunho && salva && origemDaReceita(salva) !== origemDaReceita(rascunho)) setVista(null);
       toast.success(t("Salvo."));
       setRascunho(null);
       setEditor(null);
@@ -572,6 +645,7 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
       setConfirmandoModelo(null);
       await query.refetch();
     } catch (err) {
+      if (await trataConflito(err)) return;
       // 422 de validação do Zod: a rota devolve `details.fieldErrors` com o
       // campo que falhou. Mostra qual campo e por quê, em vez do genérico
       // "Campos inválidos."
@@ -867,6 +941,7 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
           : { prefixo: PREFIXO_PADRAO },
       ativa: true,
     };
+    setVersaoDoRascunho(query.data?.updated_at);
     setRascunho(nova);
   };
 
@@ -879,6 +954,7 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
     setEscolhendo(false);
     setConfirmandoModelo(null);
     setMostrandoChaves(false);
+    setVersaoDoRascunho(query.data?.updated_at);
     setRascunho(inst);
   };
 
@@ -892,10 +968,12 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
     const prox = lista.filter((i) => i.id !== confirmandoRemocao);
     setConfirmandoRemocao(null);
     try {
-      await salvarReceitas(connectionId, prox);
+      await gravar(prox);
+      // The draft open now, not the one open at the click: only the removed recipe closes.
+      setRascunho((aberto) => (aberto?.id === confirmandoRemocao ? null : aberto));
       await query.refetch();
     } catch (err) {
-      showApiError(err);
+      if (!(await trataConflito(err))) showApiError(err);
     }
   };
 
@@ -1017,6 +1095,17 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
               : null;
 
           if (editandoEsta && canWrite) {
+            const salva = salvaDe(inst.id);
+            const semMudancas = salva !== undefined && origemDaReceita(salva) === origemDaReceita(inst);
+            const vistaDoSalvo =
+              salva &&
+              vista?.id === inst.id &&
+              vista.origem === origemDaReceita(salva) &&
+              versaoAtual(connectionId, vista.versao) === versaoAtual(connectionId, query.data!.updated_at)
+                ? vista
+                : undefined;
+            const publica = semMudancas && inst.publica === true;
+            const podeLigar = semMudancas && (salva.publica === true || vistaDoSalvo?.fase === "lida");
             return (
               <Card key={inst.id} className="border border-border p-3 mb-2">
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
@@ -1814,7 +1903,35 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
                     </div>
                   </div>
                 )}
-                <div className="flex gap-2 mt-2">
+                <div className="mt-3 space-y-2 border-t pt-3">
+                  <div className="flex items-center gap-2">
+                    <Switch
+                      id={`${idMarca}-marca`}
+                      checked={publica}
+                      disabled={!publica && !podeLigar}
+                      aria-describedby={`${idMarca}-ajuda ${idMarca}-motivo`}
+                      onCheckedChange={(marcar) => setRascunho({ ...inst, publica: marcar })}
+                    />
+                    <Label htmlFor={`${idMarca}-marca`} className="text-sm">
+                      {t("Receita pública: pode ser usada nas conversas")}
+                    </Label>
+                  </div>
+                  <p id={`${idMarca}-ajuda`} className="text-xs text-muted-foreground">
+                    {t(
+                      "Ligue só se ela mostrar informações que qualquer cliente pode ver, como produtos, imóveis ou cursos.",
+                    )}
+                  </p>
+                  <p id={`${idMarca}-motivo`} className="text-xs font-medium">
+                    {publica || podeLigar ? null : t("Salve e veja a amostra antes de tornar pública.")}
+                  </p>
+                  <AmostraDoCliente
+                    estado={vistaDoSalvo}
+                    tabelaDireta={inst.receita === RECEITA_TABELA_DIRETA}
+                    disabled={!semMudancas}
+                    onVer={() => salva && verAmostra(salva)}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2 mt-2">
                   <Button size="sm" onClick={salvar}>
                     {t("Salvar")}
                   </Button>

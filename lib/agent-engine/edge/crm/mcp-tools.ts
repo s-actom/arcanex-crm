@@ -176,6 +176,7 @@ export async function buildMcpTurnTools(
   const ctx: McpContext = {
     sourceJobId: ids.jobId,
     ...(ids.conversationId && !options?.readOnly ? { conversaDoTurno: ids.conversationId } : {}),
+    ...(ids.conversationId ? { conversaDaIdentidade: ids.conversationId } : {}),
     ...(originJob?.id === ids.jobId && boundary && claim
       ? { meetingBooking: { sourceJobId: originJob.id, claim, boundary } }
       : {}),

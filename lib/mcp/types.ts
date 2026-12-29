@@ -39,6 +39,16 @@ export interface McpContext {
    * saem do turno.
    */
   contatoDoTurno?: string;
+  /**
+   * Set only by the agent runtime (`lib/ai/runtime/tools.ts`), on every tool call
+   * of a turn, with or without a contact. The HTTP MCP server never sets it.
+   */
+  turnoDoAgente?: true;
+  /**
+   * The conversation the customer's proof of identity is read from. Trusted like
+   * `contatoDoTurno`; present in read-only and dry-run turns too.
+   */
+  conversaDaIdentidade?: string;
   /** Conversa resolvida pelo runtime, para encaminhamentos acionados pelas ferramentas. */
   conversaDoTurno?: string;
   /** Ferramentas da versão publicada do agente, postas pelo runtime (módulo `amigo`). */

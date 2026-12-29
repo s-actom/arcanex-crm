@@ -1234,10 +1234,9 @@ export class WahaClient {
       const body = (await res.json()) as { pn?: string | null };
       // `595981402525@c.us` → `+595981402525`. O sufixo é endereçamento do
       // canal, não parte do número, e guardá-lo faria a tela mostrar lixo.
-      const pn = body.pn;
-      if (!pn) return null;
-      const digitos = String(pn).split("@")[0]?.replace(/\D/g, "") ?? "";
-      return digitos.length >= 8 ? `+${digitos}` : null;
+      // Só sufixo de NÚMERO e um E.164 válido: `@lid` ou `@g.us` não são telefone.
+      const numero = typeof body.pn === "string" ? /^([1-9]\d{7,14})@(?:c\.us|s\.whatsapp\.net)$/.exec(body.pn) : null;
+      return numero ? `+${numero[1]}` : null;
     } catch (err) {
       if (opts.falhaLanca) throw err;
       return null;
@@ -1644,9 +1643,9 @@ export function wahaFriendlyError(erro: unknown): string {
  * or the env is using the dev placeholder; the UI must render a banner
  * prompting the user to start it.
  */
-export function getWahaClient(): WahaClient | null {
+export function getWahaClient(opts: WahaClientOpts = {}): WahaClient | null {
   const url = process.env.WAHA_API_BASE_URL;
   const key = process.env.WAHA_API_KEY;
   if (!url || !key || key === "dev_plaintext_change_me") return null;
-  return new WahaClient(url, key);
+  return new WahaClient(url, key, opts);
 }

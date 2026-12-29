@@ -71,6 +71,7 @@ interface LinhaConexao {
   max_response_bytes: number | null;
   customer_key_column: string | null;
   customer_key_kind: TipoDeIdentificador | null;
+  customer_key_country?: string | null;
   source_mode: string;
   sources: unknown;
   updated_at: string;
@@ -103,7 +104,7 @@ export async function carregarConexao(
   const { data, error } = await admin
     .from("external_db_connections")
     .select(
-      "id, organization_id, db_type, label, host, port, database_name, username, password_encrypted, password_iv, password_tag, ssl_mode, enabled, max_rows, max_filters, max_response_bytes, customer_key_column, customer_key_kind, source_mode, sources, updated_at",
+      "id, organization_id, db_type, label, host, port, database_name, username, password_encrypted, password_iv, password_tag, ssl_mode, enabled, max_rows, max_filters, max_response_bytes, customer_key_column, customer_key_kind, customer_key_country, source_mode, sources, updated_at",
     )
     .eq("organization_id", organizationId)
     .eq("id", connectionId)
@@ -152,7 +153,11 @@ export async function carregarConexao(
       maxResponseBytes: limiteOuPadrao(data.max_response_bytes, LIMITE_RESPOSTA_BYTES.padrao),
       chaveDoCliente:
         data.customer_key_column && data.customer_key_kind
-          ? { coluna: data.customer_key_column, tipo: data.customer_key_kind }
+          ? {
+              coluna: data.customer_key_column,
+              tipo: data.customer_key_kind,
+              ...(data.customer_key_country ? { pais: data.customer_key_country } : {}),
+            }
           : null,
       ...regraDeFontesDaLinha(data),
       versao: data.updated_at,

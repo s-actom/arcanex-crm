@@ -28,6 +28,8 @@ export const instanciaDeReceitaSchemaItem = z
     descricao: z.string().trim().max(300, "pode ter no máximo 300 caracteres"),
     fixos: z.unknown(),
     ativa: z.boolean(),
+    /** The agent may consult it in a customer conversation. Absent = no. */
+    publica: z.boolean().optional(),
     /** R5b: onde nasce o negócio quando o cliente se interessa por um item (opcional). */
     destino_do_interesse: destinoDoInteresseSchema.nullable().optional(),
   })

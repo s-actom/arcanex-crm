@@ -10,6 +10,7 @@ import {
   MAX_BYTES_DAS_FONTES,
   MAX_FONTES,
   tabelaLiberada,
+  tabelaPublica,
   tamanhoComoJsonb,
   type Fonte,
   type RegraDeFontes,
@@ -203,5 +204,43 @@ describe("teto de bytes (espelha o CHECK do banco)", () => {
     const sql = readFileSync("supabase/migrations/20261009071741_0618_banco_externo_fontes_liberadas.sql", "utf8");
     const casou = /octet_length\(sources::text\)\s*<=\s*(\d+)/.exec(sql);
     expect(casou?.[1]).toBe(String(MAX_BYTES_DAS_FONTES));
+  });
+});
+
+describe("public table mark", () => {
+  const loja = { schema: "public", tabela: "lojas", colunas: null, descricao: "" };
+  const outra = { ...loja, schema: "outro" };
+  const lista = (fontes: unknown[]) => ({ modo: "list" as const, fontes: fontesSchema.parse(fontes) });
+
+  it("is an optional boolean of the source", () => {
+    expect(fontesSchema.parse([{ ...loja, publica: true }])[0]?.publica).toBe(true);
+    expect(fontesSchema.parse([loja])[0]?.publica).toBeUndefined();
+    expect(lerFontesDoBanco([{ ...loja, publica: "true" }])).toEqual({ ok: false });
+  });
+
+  it("matches the exact schema and table", () => {
+    const regra = lista([{ ...loja, publica: true }, outra]);
+    expect(tabelaPublica(regra, "public", "lojas")).toBe(true);
+    expect(tabelaPublica(regra, "outro", "lojas")).toBe(false);
+    expect(tabelaPublica(regra, "public", "Lojas")).toBe(false);
+    expect(tabelaPublica(regra, "public", "clientes")).toBe(false);
+    expect(tabelaPublica(lista([loja]), "public", "lojas")).toBe(false);
+  });
+
+  it("never applies in `all` mode", () => {
+    expect(tabelaPublica({ modo: "all", fontes: [{ ...loja, publica: true }] }, "public", "lojas")).toBe(false);
+  });
+});
+
+describe("public mark needs an explicit column list", () => {
+  const fonte = { schema: "public", tabela: "lojas", descricao: "", publica: true };
+
+  it("reads a stored mark without columns as not public, keeping the source", () => {
+    const lida = lerFontesDoBanco([{ ...fonte, colunas: null }]);
+    expect(lida).toEqual({ ok: true, fontes: [{ ...fonte, colunas: null, publica: false }] });
+  });
+
+  it("keeps the mark of a source with columns", () => {
+    expect(lerFontesDoBanco([{ ...fonte, colunas: ["id"] }])).toEqual({ ok: true, fontes: [{ ...fonte, colunas: ["id"] }] });
   });
 });

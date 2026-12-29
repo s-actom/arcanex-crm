@@ -46,8 +46,7 @@ export const DECLARACAO_SEM_ITEM = "funil_a_mao_sem_item" as const;
 /** O que se sabe do chamador na hora da criação — o turno tem contato? */
 export interface ContextoDaCriacao {
   /**
-   * A chamada vem de um turno de CONVERSA (`ctx.contatoDoTurno`, o mesmo
-   * contexto de confiança de `lib/mcp/types.ts`). Ausente nos ingressos de fora
+   * A chamada vem de um turno do agente (`estaEmConversa`). Ausente nos ingressos de fora
    * do turno — rota MCP, automação, integração —, e a ausência mantém o
    * comportamento deles intacto, como no resto do catálogo.
    */
@@ -77,6 +76,7 @@ export async function destinoPelaReferencia(
   admin: SupabaseClient,
   organizationId: string,
   referencia: string,
+  soPublicas = false,
 ): Promise<DestinoPelaReferencia> {
   if (!ehReferenciaExterna(referencia)) {
     return {
@@ -107,6 +107,7 @@ export async function destinoPelaReferencia(
     if (!lida.ok) continue;
     for (const instancia of lida.instancias) {
       if (!instancia.ativa || instancia.receita !== receita || !instancia.destino_do_interesse) continue;
+      if (soPublicas && instancia.publica !== true) continue;
       // O funil pode ter sido arquivado depois de configurado: destino que não vale
       // mais não conta.
       if (!(await nomesDoDestinoValido(admin, organizationId, instancia.destino_do_interesse))) continue;
@@ -173,7 +174,7 @@ export async function completarDestinoDoNegocio(
   const temEtapa = typeof args.stage_id === "string" && args.stage_id !== "";
   if (temFunil && temEtapa) {
     if (typeof args.referencia_externa === "string") {
-      return conferirItem(admin, organizationId, args.referencia_externa);
+      return conferirItem(admin, organizationId, args.referencia_externa, contexto);
     }
     return conferirItemDoFunilAMao(admin, organizationId, args, contexto);
   }
@@ -198,11 +199,13 @@ export async function completarDestinoDoNegocio(
     };
   }
 
-  const achado = await destinoPelaReferencia(admin, organizationId, args.referencia_externa);
+  const achado = await destinoPelaReferencia(
+    admin, organizationId, args.referencia_externa, contexto.turnoComContato === true,
+  );
   if (!achado.ok) {
     return { ok: false, resposta: { erro: achado.motivo, mensagem: achado.mensagem } };
   }
-  const item = await conferirItem(admin, organizationId, args.referencia_externa);
+  const item = await conferirItem(admin, organizationId, args.referencia_externa, contexto);
   if (!item.ok) return item;
   args.pipeline_id = achado.destino.pipeline_id;
   args.stage_id = achado.destino.stage_id;
@@ -236,17 +239,20 @@ async function conferirItemDoFunilAMao(
   // Organização que não usa receita: nada muda, nem o registro.
   if (destinos.length === 0) return { ok: true };
 
-  const doFunil = destinos.find(
+  const doMesmoFunil = destinos.filter(
     (d) => d.pipeline_id === args.pipeline_id && d.stage_id === args.stage_id,
   );
-  if (!doFunil) return { ok: true, declaracao: DECLARACAO_SEM_ITEM };
+  // Only a public recipe may be named, or offered to the model, in a conversation.
+  const legivel = doMesmoFunil.find((d) => d.publica);
+  if (doMesmoFunil.length === 0) return { ok: true, declaracao: DECLARACAO_SEM_ITEM };
   if (contexto.turnoComContato === true) {
     return {
       ok: false,
       resposta: {
         erro: "item_obrigatorio",
-        mensagem:
-          `este funil é o destino do interesse de um item da receita "${doFunil.receita}", e o negócio não ` +
+        mensagem: !legivel
+          ? `o negócio neste funil não pode ser aberto nesta conversa. ${PASSE_PARA_A_EQUIPE}`
+          : `este funil é o destino do interesse de um item da receita "${legivel.receita}", e o negócio não ` +
           "nasce sem o item conferido. Se o cliente escolheu um item que você mostrou, chame crm_create_lead " +
           "com referencia_externa no formato <receita>:<código>, usando o código que crm_consultar_receita " +
           "devolveu — não invente. Se o negócio não é sobre um item que o cliente viu, não abra por conta " +
@@ -265,14 +271,14 @@ async function conferirItemDoFunilAMao(
 async function destinosAtivosDaOrganizacao(
   admin: SupabaseClient,
   organizationId: string,
-): Promise<{ receita: string; pipeline_id: string; stage_id: string }[] | null> {
+): Promise<{ receita: string; publica: boolean; pipeline_id: string; stage_id: string }[] | null> {
   const { data, error } = await admin
     .from("external_db_connections")
     .select("receitas")
     .eq("organization_id", organizationId)
     .eq("enabled", true);
   if (error) return null;
-  const destinos: { receita: string; pipeline_id: string; stage_id: string }[] = [];
+  const destinos: { receita: string; publica: boolean; pipeline_id: string; stage_id: string }[] = [];
   for (const conexao of (data ?? []) as { receitas: unknown }[]) {
     const lida = lerReceitasDoBanco(conexao.receitas);
     if (!lida.ok) continue;
@@ -280,6 +286,7 @@ async function destinosAtivosDaOrganizacao(
       if (!instancia.ativa || !instancia.destino_do_interesse) continue;
       destinos.push({
         receita: instancia.receita,
+        publica: instancia.publica === true,
         pipeline_id: instancia.destino_do_interesse.pipeline_id,
         stage_id: instancia.destino_do_interesse.stage_id,
       });
@@ -295,8 +302,11 @@ async function conferirItem(
   admin: SupabaseClient,
   organizationId: string,
   referencia: unknown,
+  contexto: ContextoDaCriacao,
 ): Promise<{ ok: true } | { ok: false; resposta: Record<string, unknown> }> {
   if (referencia === undefined) return { ok: true };
-  const item = await conferirItemDaReferencia(admin, organizationId, String(referencia));
+  const item = await conferirItemDaReferencia(admin, organizationId, String(referencia), {
+    emConversa: contexto.turnoComContato === true,
+  });
   return item.ok ? item : { ok: false, resposta: { erro: item.motivo, mensagem: item.mensagem } };
 }

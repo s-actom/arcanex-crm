@@ -67,6 +67,18 @@ const CATALOGO = [
     chavePrimaria: ["id"],
     estimativaLinhas: 10,
   },
+  {
+    schema: "public",
+    nome: "produtos",
+    tipo: "tabela",
+    colunas: [
+      { nome: "id", tipo: "text", nulavel: true, posicao: 1 },
+      { nome: "nome", tipo: "text", nulavel: true, posicao: 2 },
+      { nome: "preco", tipo: "text", nulavel: true, posicao: 3 },
+    ],
+    chavePrimaria: ["id"],
+    estimativaLinhas: 10,
+  },
 ];
 
 let creds: CredsE2E;
@@ -243,5 +255,45 @@ test.describe("Painel — o que o assistente pode ver", () => {
     await page.goto("/app/integracao-dados");
     const cartao = page.locator("div.p-4", { has: page.getByRole("link", { name: NOME_DA_CONEXAO }) });
     await expect(cartao.getByText("1 tabela liberada")).toBeVisible();
+  });
+  test("8. public table: save, view the sample, mark and save, on desktop and on a phone", async ({ page }) => {
+    await simularCatalogo(page);
+    // The source database is unreachable in CI: only the sample is simulated.
+    await page.route("**/api/v1/external-db/connections/*/tables/public/produtos?limit=5", async (rota) => {
+      await rota.fulfill({
+        json: { data: { colunas: ["id", "nome", "preco"], linhas: [{ id: "1", nome: "Camisa", preco: "10" }] } },
+      });
+    });
+    creds = await loginComoAdmin(page, creds);
+    await page.goto(urlDoPainel());
+    const painel = page.locator("#fontes");
+    const linha = painel.locator("li.border", {
+      has: page.getByRole("checkbox", { name: "Liberar public.produtos" }),
+    });
+    const salvar = painel.getByRole("button", { name: "Salvar" });
+    const marca = linha.getByRole("checkbox", { name: "Tabela pública: qualquer cliente pode ver" });
+
+    await page.getByRole("checkbox", { name: "Liberar public.produtos" }).check();
+    await linha.getByRole("button", { name: "Detalhes" }).click();
+    await expect(marca).toBeDisabled();
+    await salvar.click();
+    await linha.getByRole("button", { name: "Ver o que o cliente poderá ver" }).click();
+    await expect(linha.getByRole("cell", { name: "Camisa" })).toBeVisible();
+    await marca.check();
+    await salvar.click();
+    await expect
+      .poll(async () => (await lerLinhaDoBanco()).sources, { timeout: 15_000 })
+      .toContainEqual(expect.objectContaining({ tabela: "produtos", publica: true }));
+    await page.screenshot({ path: evidencia("05-public-desktop.png"), fullPage: true });
+
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.reload();
+    await linha.getByRole("button", { name: "Detalhes" }).click();
+    await expect(marca).toBeChecked();
+    await linha.getByRole("button", { name: "Ver o que o cliente poderá ver" }).click();
+    await expect(linha.getByRole("cell", { name: "Camisa" })).toBeVisible();
+    const sobra = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(sobra).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: evidencia("06-public-375.png"), fullPage: true });
   });
 });

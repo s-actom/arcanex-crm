@@ -3,7 +3,7 @@
  *   - a lista e o modo só mudam por administrador, na organização DO CONTEXTO;
  *   - conexão de outra organização é 404 (nada é gravado);
  *   - lista inválida (duplicada, formato errado) é 422 e não grava;
- *   - o audit guarda CONTAGENS, nunca nomes de tabela ou de coluna.
+ *   - o audit guarda contagens e as tabelas cuja marca de pública mudou, nunca colunas.
  */
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -41,11 +41,13 @@ function banco(resposta: { data: unknown; error?: unknown }) {
   return { visto, client: { from: () => cadeia } };
 }
 
+const VERSAO = "2026-01-01T00:00:00.000001+00:00";
+
 function put(corpo: unknown) {
   return new NextRequest(`http://localhost/api/v1/external-db/connections/${ID}/sources`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(corpo),
+    body: JSON.stringify({ updated_at: VERSAO, ...(corpo as object) }),
   });
 }
 const ctx = { params: Promise.resolve({ id: ID }) };
@@ -63,7 +65,7 @@ beforeEach(() => {
 });
 
 describe("PUT /connections/:id/sources", () => {
-  it("grava modo e lista juntos, filtrando pela organização do CONTEXTO, e audita só contagens", async () => {
+  it("grava modo e lista juntos, filtrando pela organização do CONTEXTO, e audita sem nomes quando nenhuma marca muda", async () => {
     const { visto, client } = banco({ data: { source_mode: "list", sources: [FONTE] } });
     deps.admin.mockReturnValue(client);
 
@@ -71,14 +73,18 @@ describe("PUT /connections/:id/sources", () => {
 
     expect(res.status).toBe(200);
     expect(visto.payload).toEqual({ source_mode: "list", sources: [FONTE] });
+    // The read of the stored sources and the write are both scoped.
     expect(visto.eq).toEqual([
       ["organization_id", ORG],
       ["id", ID],
+      ["organization_id", ORG],
+      ["id", ID],
+      ["updated_at", VERSAO],
     ]);
     expect(deps.audit).toHaveBeenCalledOnce();
     const evento = deps.audit.mock.calls[0]![0] as { action: string; metadata: Record<string, unknown> };
     expect(evento.action).toBe("external_db_sources.updated");
-    expect(evento.metadata).toEqual({ source_mode: "list", fontes: 1 });
+    expect(evento.metadata).toEqual({ source_mode: "list", fontes: 1, publicas: 0, marcadas: [], desmarcadas: [] });
     expect(JSON.stringify(evento)).not.toContain("clientes");
   });
 
@@ -169,8 +175,8 @@ describe("GET /connections/:id/sources", () => {
     const corpo = (await res.json()) as { data: { source_mode: string; sources: unknown[] } };
     expect(corpo.data).toEqual({ source_mode: "list", sources: [FONTE] });
     expect(visto.eq[0]).toEqual(["organization_id", ORG]);
-    // O GET lê só as duas colunas seguras — nunca as colunas cifradas.
-    expect(visto.select).toBe("source_mode, sources");
+    // O GET lê só as duas colunas seguras e a versão da linha — nunca as colunas cifradas.
+    expect(visto.select).toBe("source_mode, sources, updated_at");
     const texto = JSON.stringify(corpo);
     expect(texto).not.toContain("password");
     expect(texto).not.toContain("encrypted");
@@ -190,5 +196,101 @@ describe("GET /connections/:id/sources", () => {
     deps.admin.mockReturnValue(client);
     const res = await GET(new NextRequest("http://localhost/x"), ctx);
     expect(res.status).toBe(404);
+  });
+});
+
+describe("PUT /connections/:id/sources: public mark", () => {
+  const marcada = { ...FONTE, publica: true };
+  const outra = { ...FONTE, tabela: "pedidos" };
+
+  it("an admin stores the mark and the audit counts the public tables, with nothing newly marked", async () => {
+    const sources = [marcada, outra];
+    const { visto, client } = banco({ data: { source_mode: "list", sources } });
+    deps.admin.mockReturnValue(client);
+
+    const res = await PUT(put({ source_mode: "list", sources }), ctx);
+
+    expect(res.status).toBe(200);
+    expect(visto.payload).toEqual({ source_mode: "list", sources });
+    expect(((await res.json()) as { data: { sources: unknown[] } }).data.sources).toEqual(sources);
+    const evento = deps.audit.mock.calls[0]![0] as { metadata: Record<string, unknown> };
+    expect(evento.metadata).toEqual({ source_mode: "list", fontes: 2, publicas: 1, marcadas: [], desmarcadas: [] });
+  });
+
+  it("a non-admin gets 403 and nothing is stored", async () => {
+    const { visto, client } = banco({ data: null });
+    deps.admin.mockReturnValue(client);
+    deps.role.mockResolvedValue({ ok: false, response: new Response(null, { status: 403 }) });
+
+    const res = await PUT(put({ source_mode: "list", sources: [marcada] }), ctx);
+
+    expect(res.status).toBe(403);
+    expect(visto.payload).toBeUndefined();
+  });
+
+  it("a non-boolean mark is 422 and nothing is stored", async () => {
+    const { visto, client } = banco({ data: null });
+    deps.admin.mockReturnValue(client);
+
+    const res = await PUT(put({ source_mode: "list", sources: [{ ...FONTE, publica: "true" }] }), ctx);
+
+    expect(res.status).toBe(422);
+    expect(visto.payload).toBeUndefined();
+  });
+});
+
+describe("PUT /connections/:id/sources: when the mark is turned off and what the audit says", () => {
+  const marcada = { ...FONTE, publica: true };
+
+  /** Reads answer with what is stored; an update replaces it. */
+  async function gravar(antes: unknown[], sources: unknown[]) {
+    const linha = { source_mode: "list", sources: antes };
+    const cadeia: Record<string, unknown> = {};
+    cadeia.update = (payload: typeof linha) => (Object.assign(linha, JSON.parse(JSON.stringify(payload))), cadeia);
+    cadeia.select = () => cadeia;
+    cadeia.eq = () => cadeia;
+    cadeia.maybeSingle = async () => ({ data: { ...linha }, error: null });
+    deps.admin.mockReturnValue({ from: () => cadeia });
+    const res = await PUT(put({ source_mode: "list", sources }), ctx);
+    const corpo = (await res.json()) as { data?: { sources: unknown[] } };
+    const evento = deps.audit.mock.calls[0]?.[0] as
+      | { actorUserId: string; metadata: { marcadas: string[]; desmarcadas: string[] } }
+      | undefined;
+    return { status: res.status, gravadas: linha.sources as Array<{ publica?: boolean }>, corpo, evento };
+  }
+
+  it("turns the mark off when the columns of a public source change", async () => {
+    const r = await gravar([marcada], [{ ...marcada, colunas: ["id", "nome", "nif"] }]);
+    expect(r.status).toBe(200);
+    expect(r.gravadas[0]?.publica).toBe(false);
+    expect((r.corpo.data?.sources[0] as { publica?: boolean }).publica).toBe(false);
+    expect(r.evento?.metadata.desmarcadas).toEqual(["public.clientes"]);
+  });
+
+  it("keeps the mark when the columns are the same set and the description changes", async () => {
+    const r = await gravar([marcada], [{ ...marcada, colunas: ["nome", "id"], descricao: "outra" }]);
+    expect(r.gravadas[0]?.publica).toBe(true);
+    expect(r.evento?.metadata).toMatchObject({ marcadas: [], desmarcadas: [] });
+  });
+
+  it("answers 422 to a public source without a column list and writes nothing", async () => {
+    const r = await gravar([], [{ ...marcada, colunas: null }]);
+    expect(r.status).toBe(422);
+    expect(r.gravadas).toEqual([]);
+    expect(r.evento).toBeUndefined();
+  });
+
+  it("records who marked and unmarked which tables, without columns or descriptions", async () => {
+    const pedidos = { ...marcada, tabela: "pedidos" };
+    const r = await gravar([pedidos, FONTE], [marcada]);
+    expect(r.evento?.actorUserId).toBe("u-1");
+    expect(r.evento?.metadata).toEqual({
+      source_mode: "list",
+      fontes: 1,
+      publicas: 1,
+      marcadas: ["public.clientes"],
+      desmarcadas: ["public.pedidos"],
+    });
+    expect(JSON.stringify(r.evento)).not.toMatch(/nome|Quem compra/);
   });
 });

@@ -276,7 +276,7 @@ describe("as dez tabelas da #5422 — um comando por policy, sem ALL", () => {
     "%s: as restritivas são só support_write_{delete,insert,update}",
     (tabela) => {
       const restritivas = noBanco(`
-        select coalesce(string_agg(cmd || ':' || policyname, ',' order by cmd, policyname), '')
+        select coalesce(string_agg(cmd || ':' || policyname, ',' order by cmd, policyname), 'none')
           from pg_policies
          where schemaname = 'public' and tablename = '${tabela}'
            and permissive = 'RESTRICTIVE'
@@ -284,8 +284,11 @@ describe("as dez tabelas da #5422 — um comando por policy, sem ALL", () => {
            and policyname not like 'contacto\\_escondido\\_%' -- 9845: a read rule, no write rule inside
            and not (policyname like 'papel\\_minimo\\_%' and cmd in ('INSERT','UPDATE','DELETE'));
       `);
+      // 9860: the session has no write grant on this one, so it carries no support lock.
       expect(restritivas).toBe(
-        "DELETE:support_write_delete,INSERT:support_write_insert,UPDATE:support_write_update",
+        tabela === "external_db_connections"
+          ? "none"
+          : "DELETE:support_write_delete,INSERT:support_write_insert,UPDATE:support_write_update",
       );
     },
   );

@@ -60,6 +60,8 @@ vi.mock("../../../_falha", () => ({
 import { GET, PUT } from "./route";
 import { ErroDeFixosInvalidos } from "@/lib/external-db/receitas/instancias";
 import type { receitaDe } from "@/lib/external-db/receitas/registro";
+import type * as Instancias from "@/lib/external-db/receitas/instancias";
+import type * as Registro from "@/lib/external-db/receitas/registro";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const ID = "22222222-2222-4222-8222-222222222222";
@@ -85,11 +87,13 @@ function banco(resposta: { data: unknown; error?: unknown }) {
   return { visto, client: { from: () => cadeia } };
 }
 
+const VERSAO = "2026-01-01T00:00:00.000001+00:00";
+
 function put(corpo: unknown) {
   return new NextRequest(`http://localhost/api/v1/external-db/connections/${ID}/recipes`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(corpo),
+    body: JSON.stringify({ updated_at: VERSAO, ...(corpo as object) }),
   });
 }
 const ctx = { params: Promise.resolve({ id: ID }) };
@@ -305,7 +309,7 @@ describe("PUT /connections/:id/recipes", () => {
       metadata: Record<string, unknown>;
     };
     expect(evento.action).toBe("external_db_recipes.updated");
-    expect(evento.metadata).toEqual({ receitas: 1, ativas: 1 } as Record<string, unknown>);
+    expect(evento.metadata).toEqual({ receitas: 1, ativas: 1, publicas: 0, marcadas: [], desmarcadas: [] } as Record<string, unknown>);
     const texto = JSON.stringify(evento);
     expect(texto).not.toContain("prefixo");
     expect(texto).not.toContain("Produtos da loja");
@@ -384,5 +388,113 @@ describe("PUT /connections/:id/recipes — destino do interesse (R5b)", () => {
 
     expect(res.status).toBe(200);
     expect(orgs.filter((o) => o.startsWith("crm_"))).toEqual([]);
+  });
+});
+
+describe("PUT /connections/:id/recipes: public mark", () => {
+  const CAMPO = { chave: "preco", rotulo: "Price", meta_key: "p", tipo: "preco", filtro: "nenhum" };
+  const FIXOS = { prefixo: "wp_", post_type: "imovel", campos: [CAMPO], categorias: [] };
+  const GRAVADA = { ...INSTANCIA, receita: "wordpress-conteudo", fixos: FIXOS, publica: true };
+
+  beforeEach(async () => {
+    const real = await vi.importActual<typeof Instancias>("@/lib/external-db/receitas/instancias");
+    const registro = await vi.importActual<typeof Registro>("@/lib/external-db/receitas/registro");
+    deps.receitas.mockImplementation(real.lerReceitasDoBanco);
+    deps.validarFixos.mockImplementation(real.validarFixosDaReceita);
+    deps.receitaDe.mockImplementation(registro.receitaDe);
+  });
+
+  /** A store that keeps what is written and answers the next read with it. */
+  async function gravar(antes: unknown[], pedido: unknown[]) {
+    const linha = { db_type: "mysql", receitas: antes };
+    const cadeia: Record<string, unknown> = {};
+    cadeia.update = (payload: { receitas: unknown[] }) => ((linha.receitas = JSON.parse(JSON.stringify(payload.receitas))), cadeia);
+    cadeia.select = () => cadeia;
+    cadeia.eq = () => cadeia;
+    cadeia.maybeSingle = async () => ({ data: { ...linha }, error: null });
+    deps.admin.mockReturnValue({ from: () => cadeia });
+
+    const res = await PUT(put({ receitas: pedido }), ctx);
+    const corpo = (await res.json()) as { data?: { receitas: Array<{ publica?: boolean }> } };
+    return { status: res.status, gravadas: linha.receitas as Array<{ publica?: boolean }>, corpo };
+  }
+
+  it("a new recipe is public only if the request says so", async () => {
+    const sim = await gravar([], [GRAVADA]);
+    expect(sim.gravadas[0]?.publica).toBe(true);
+    expect(sim.corpo.data?.receitas[0]?.publica).toBe(true);
+    const { publica: _publica, ...semMarca } = GRAVADA;
+    expect((await gravar([], [semMarca])).gravadas[0]?.publica).toBeUndefined();
+  });
+
+  it.each([
+    ["the content type", { fixos: { ...FIXOS, post_type: "post" } }],
+    ["the columns", { fixos: { ...FIXOS, campos: [{ ...CAMPO, meta_key: "outra" }] } }],
+    ["the filter", { fixos: { ...FIXOS, esconder: { meta_key: "s", valores: ["x"] } } }],
+    ["the table", { fixos: { ...FIXOS, prefixo: "loja_" } }],
+    ["the recipe", { receita: "woocommerce-produtos", fixos: { prefixo: "wp_" } }],
+  ])("turns the mark off when %s changes, even if the request asks for it", async (_nome, mudanca) => {
+    const r = await gravar([GRAVADA], [{ ...GRAVADA, ...mudanca, publica: true }]);
+    expect(r.status).toBe(200);
+    expect(r.gravadas[0]?.publica).toBe(false);
+    expect(r.corpo.data?.receitas[0]?.publica).toBe(false);
+  });
+
+  it("refuses another recipe with the parameters of the previous one, and stores nothing", async () => {
+    const r = await gravar([GRAVADA], [{ ...GRAVADA, receita: "woocommerce-produtos" }]);
+    expect(r.status).toBe(422);
+    expect(r.gravadas).toEqual([GRAVADA]);
+  });
+
+  it("keeps the mark when only label, description or active change", async () => {
+    const reordenados = { categorias: [], campos: FIXOS.campos, post_type: "imovel", prefixo: "wp_" };
+    const { publica: _publica, ...semMarca } = GRAVADA;
+    const r = await gravar([GRAVADA], [{ ...semMarca, fixos: reordenados, rotulo: "Novo", descricao: "d", ativa: false }]);
+    expect(r.gravadas[0]?.publica).toBe(true);
+    expect(r.corpo.data?.receitas[0]?.publica).toBe(true);
+  });
+
+  it("the admin turns the mark off and on while the origin is unchanged", async () => {
+    expect((await gravar([GRAVADA], [{ ...GRAVADA, publica: false }])).gravadas[0]?.publica).toBe(false);
+    expect((await gravar([{ ...GRAVADA, publica: false }], [GRAVADA])).gravadas[0]?.publica).toBe(true);
+  });
+
+  it("the audit counts the public recipes as stored", async () => {
+    await gravar([GRAVADA], [{ ...GRAVADA, fixos: { ...FIXOS, prefixo: "x_" } }]);
+    const evento = deps.audit.mock.calls[0]![0] as { metadata: Record<string, unknown> };
+    expect(evento.metadata).toEqual({
+      receitas: 1,
+      ativas: 1,
+      publicas: 0,
+      marcadas: [],
+      desmarcadas: [{ id: GRAVADA.id, receita: GRAVADA.receita, rotulo: GRAVADA.rotulo }],
+    });
+  });
+
+  it("the audit names the recipes marked and unmarked, never their parameters", async () => {
+    const outra = { ...GRAVADA, id: "44444444-4444-4444-8444-444444444444", rotulo: "Outra" };
+    await gravar([outra], [GRAVADA]);
+    const evento = deps.audit.mock.calls[0]![0] as { actorUserId: string; metadata: Record<string, unknown> };
+    expect(evento.actorUserId).toBeTruthy();
+    expect(evento.metadata).toMatchObject({
+      marcadas: [{ id: GRAVADA.id, receita: GRAVADA.receita, rotulo: GRAVADA.rotulo }],
+      desmarcadas: [{ id: outra.id, receita: outra.receita, rotulo: "Outra" }],
+    });
+    expect(JSON.stringify(evento)).not.toMatch(/imovel|preco|wp_/);
+  });
+
+  it("a non-admin gets 403 and nothing is stored", async () => {
+    deps.role.mockResolvedValue({ ok: false, response: new Response(null, { status: 403 }) });
+    const { visto, client } = banco({ data: null });
+    deps.admin.mockReturnValue(client);
+
+    expect((await PUT(put({ receitas: [GRAVADA] }), ctx)).status).toBe(403);
+    expect(visto.payload).toBeUndefined();
+  });
+
+  it("a non-boolean mark is 422 and nothing is stored", async () => {
+    const r = await gravar([], [{ ...GRAVADA, publica: "true" }]);
+    expect(r.status).toBe(422);
+    expect(r.gravadas).toEqual([]);
   });
 });

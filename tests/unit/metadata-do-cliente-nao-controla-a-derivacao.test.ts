@@ -110,6 +110,8 @@ describe("metadata do cliente não controla a derivação de mídia", () => {
         derivacao_adiada: "sem_leitor",
         media_derived_motivo: "forjado",
         campanha: "black-friday",
+        remetente_comprovado: "+351912345678",
+        remetente_lid_comprovado: "100000000000001",
       },
     } as SendMessageInput);
 
@@ -117,6 +119,8 @@ describe("metadata do cliente não controla a derivação de mídia", () => {
     expect(gravado).not.toHaveProperty("derivacao_pedida_em");
     expect(gravado).not.toHaveProperty("derivacao_adiada");
     expect(gravado).not.toHaveProperty("media_derived_motivo");
+    expect(gravado, "only inbound ingestion writes it").not.toHaveProperty("remetente_comprovado");
+    expect(gravado, "only inbound ingestion writes it").not.toHaveProperty("remetente_lid_comprovado");
     expect(gravado, "o metadata legítimo do cliente continua").toHaveProperty("campanha", "black-friday");
   });
 });

@@ -1,4 +1,5 @@
 import type { SocialMessage } from "../social/parser";
+import { marcaDoRemetenteComprovado } from "@/lib/channels/remetente-comprovado";
 import { ehCanalDeConversa } from "@/lib/channels/canais-de-conversa";
 /**
  * Ingestão do canal intermediado: webhook → contato, conversa, mensagem.
@@ -134,6 +135,8 @@ export async function ingestZernioInbound(
      * e a primeira entrega pode estar com os efeitos em curso.
      */
     retomada?: boolean;
+    /** Was the signature of this delivery verified? Default: no. */
+    entregaAssinada?: boolean;
   },
 ): Promise<ZernioIngestResult> {
   const lida = input.socialMessage ?? parseZernioInbound(input.payload);
@@ -252,6 +255,7 @@ export async function ingestZernioInbound(
       channelSessionId: input.channelSessionId,
       msg,
       eco: ecoNaExistente,
+      remetenteComprovavel: input.entregaAssinada === true && !input.socialMessage,
     });
     // O telefone pode chegar agora e faltar no contato — vale gravar.
     //
@@ -399,6 +403,7 @@ export async function ingestZernioInbound(
     channelSessionId: input.channelSessionId,
     msg,
     eco,
+    remetenteComprovavel: input.entregaAssinada === true && !input.socialMessage,
   });
 
   if (inserted === "duplicate") return desfechoDaDuplicata(admin, input, msg, conversationId);
@@ -878,6 +883,8 @@ async function insertMessage(
     msg: ZernioInboundMessage;
     /** O eco de uma transmissão de campanha: a linha nasce como a da campanha. */
     eco?: EcoDaTransmissao | null;
+    /** Signed delivery on a WhatsApp channel (never a social one). */
+    remetenteComprovavel?: boolean;
   },
 ): Promise<string | "duplicate"> {
   const { msg, eco } = input;
@@ -953,6 +960,9 @@ async function insertMessage(
         ...anuncio,
         ...(eco ? metadataDoEco(eco) : {}),
         ...(msg.direction === "inbound" ? ancoraCtwaDaMensagem(extrairAtribuicaoMeta(msg.referral)) : {}),
+        ...(msg.direction === "inbound"
+          ? marcaDoRemetenteComprovado(msg.identity.phone, input.remetenteComprovavel === true)
+          : {}),
       },
       ...(msg.sentAt ? { sent_at: msg.sentAt } : {}),
     })

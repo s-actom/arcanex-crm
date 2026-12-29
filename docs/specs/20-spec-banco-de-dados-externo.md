@@ -114,18 +114,46 @@ o filtro e entregava até 100 linhas para o modelo oferecer "as mais próximas"
 entregaria os registros de outras pessoas. No recorte, o vazio fica vazio e a
 resposta ensina o modelo a repetir com um trecho menor do termo.
 
-**Na conversa, só as linhas do cliente (migration 0558).** A conexão guarda
-`customer_key_column` + `customer_key_kind` (`phone`|`email`), configurados em
-**Dados externos › Editar › Cliente nas conversas**. Com `ctx.contatoDoTurno`, a
-`crm_query_external_data` lê o telefone/e-mail do contato no CRM (organização +
-id do turno) e acrescenta `coluna in (...)` aos filtros do modelo — parametrizado,
-somado com `and`, sem o modelo escolher o valor. Com a coluna configurada, a
-consulta na conversa é recusada quando o contato não tem o dado no cadastro
-(`cliente_sem_identificador`) ou a tabela não tem a coluna
-(`tabela_sem_identificador_do_cliente`). Sem a coluna configurada, a consulta
-segue como antes (versão menor, decisão do mantenedor), e a lista de **Dados
-externos** avisa em destaque até a coluna ser escolhida. Fora do turno, nada muda. Prova:
-`lib/mcp/tools/dados-externos.test.ts`.
+**Customer conversations: public tables and the customer's own rows.** The connection
+stores `customer_key_column`, `customer_key_kind` (`phone`) and the optional
+`customer_key_country` (ISO-3166 alpha-2), set in **Dados externos › Editar ›
+Cliente nas conversas**. In a conversation with a customer,
+`crm_query_external_data` reads the rows of the customer who is talking (tables
+with that column) and the tables the administrator marked as public
+(`sources[].publica`); other tables are not read. Without a declared country, only
+numbers stored with the country code are compared. Outside a conversation nothing
+changes.
+
+In a conversation, `crm_describe_external_data` lists only tables the query would
+read, every refusal about a table has the same code and text (the reason goes to
+the audit), and connections are listed without their names. A contact record with
+more than one phone reads only what is public. A recipe that is not public is answered like a missing one and is
+not named to the agent.
+
+**Who the customer is, on WAHA.** The number comes from the signed delivery of the
+last message received: a direct conversation, not sent by the connected number,
+NOWEB engine. With a LID, it is the `remoteJidAlt` of that delivery; without a valid
+phone there, only what is public is read. Only what is public is read, too, when:
+
+- another signed delivery of the organization has that number with another LID, or
+  that LID with another number (Brazilian numbers with and without the ninth digit
+  are the same number). A delivery without a LID has no pair to compare;
+- WAHA translates the LID to another number. Its translation never identifies
+  anyone, and no answer changes nothing;
+- the reply would go elsewhere: the LID on the contact record is not the one of the
+  delivery, or the record has no LID and its phone is not that number.
+
+A phone typed on the contact record is neither proof nor a conflict. The connection
+by QR code is not official; for sensitive data the official Meta channel is
+recommended.
+
+**Marking on screen.** A source (only in the "list" mode, with an explicit column
+list, and without the customer column) or a recipe can be marked public after it
+is saved and its sample (up to 5 rows, the same fields the agent returns) was
+viewed. Changing columns, the recipe or its fixed values turns the mark off, and
+so does changing the server or database of the connection. Turning it off is
+always possible. Tests: `lib/mcp/tools/dados-externos.test.ts`,
+`app/app/integracao-dados/[id]/_components/amostra-igual-ao-agente.test.ts`.
 
 ## Segurança
 

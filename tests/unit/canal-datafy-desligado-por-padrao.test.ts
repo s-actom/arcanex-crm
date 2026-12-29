@@ -118,6 +118,7 @@ describe("a entrada do canal", () => {
       {},
       expect.objectContaining({ phoneNumberId: "PN" }),
       { organizationId: "org-1", channelSessionId: "sess-1" },
+      { entregaAssinada: true },
     );
   });
 

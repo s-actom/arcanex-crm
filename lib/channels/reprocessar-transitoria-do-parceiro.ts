@@ -50,7 +50,7 @@ export const PRAZO_DA_FASE_MS = 10_000;
 const LOTE = 10;
 const FALHAS_SEGUIDAS_PARA_PARAR = 3;
 const COLUNAS =
-  "id, organization_id, channel_session_id, raw_body, payload_parsed, attempts, error_message";
+  "id, organization_id, channel_session_id, raw_body, payload_parsed, attempts, error_message, valid_signature";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -62,6 +62,7 @@ interface LinhaDoParceiro {
   payload_parsed: unknown;
   attempts: number;
   error_message: string | null;
+  valid_signature?: boolean | null;
 }
 
 /**
@@ -195,7 +196,11 @@ export async function reprocessarTransitoriasDoParceiro(
 
     let desfecho: InboundWebhookOutcome;
     try {
-      desfecho = await processarEnvelopeDatafy(admin, { session: sessao, rawBody: linha.raw_body });
+      desfecho = await processarEnvelopeDatafy(admin, {
+        session: sessao,
+        rawBody: linha.raw_body,
+        entregaAssinada: linha.valid_signature === true,
+      });
     } catch (err) {
       await seguirTentando(
         `${PREFIXO_TRANSITORIA} ingestao: ${err instanceof Error ? err.message : String(err)}`,

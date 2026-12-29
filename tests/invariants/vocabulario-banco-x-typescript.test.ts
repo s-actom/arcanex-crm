@@ -587,6 +587,12 @@ const PARES: Array<{
   },
   {
     tabela: "external_db_connections",
+    coluna: "customer_key_kind",
+    arquivo: "lib/external-db/schemas.ts",
+    simbolo: "TIPOS_DE_IDENTIFICADOR",
+  },
+  {
+    tabela: "external_db_connections",
     coluna: "db_type",
     arquivo: "lib/external-db/types.ts",
     simbolo: "TipoBanco",

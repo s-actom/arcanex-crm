@@ -24,6 +24,13 @@ The public release line starts at `1.0.0`.
 
 Existing installations apply the locale schema migration before serving Dutch. The self-host update applies it through the current baseline.
 
+### Changed
+
+- External database: in customer conversations the assistant reads the customer's own rows and only the tables and recipes marked as public. Nothing is public until it is marked, on the connection screen, after viewing the sample.
+- External database: the customer is identified only from a signed channel delivery. Someone who reaches WhatsApp with a LID is identified by the phone number in that delivery (NOWEB engine); without a number, or when earlier deliveries tie that number or that LID to someone else, only what is public is read. A contact record with more than one phone reads only what is public.
+- External database: the customer column is matched by phone, with an optional country for numbers stored without the country code.
+- API: `PUT /api/v1/external-db/connections/:id/sources` and `/recipes` require the `updated_at` returned by the matching `GET`. They answer `409` (`external_db_versao_antiga`) when the connection has changed since that read.
+
 ## [1.3.3] — 2026-12-28
 
 ### Changed

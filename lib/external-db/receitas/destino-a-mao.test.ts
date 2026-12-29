@@ -44,6 +44,7 @@ const ETAPA_2 = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const REF = "tabela-direta:4457";
 
 type Instancia = {
+  publica?: boolean;
   id: string;
   receita: string;
   rotulo: string;
@@ -90,7 +91,7 @@ function supabaseCom({
 
 describe("funil à mão que é destino de receita ativa, sem item", () => {
   it("em turno de conversa: item_obrigatorio, e o negócio não nasce", async () => {
-    const { cliente } = supabaseCom({ conexoes: [{ receitas: [instancia()] }] });
+    const { cliente } = supabaseCom({ conexoes: [{ receitas: [instancia({ publica: true })] }] });
 
     const r = await completarDestinoDoNegocio(
       cliente,
@@ -109,6 +110,26 @@ describe("funil à mão que é destino de receita ativa, sem item", () => {
     expect(mensagem).toContain("crm_request_human_handoff");
     // O item não foi perguntado: não havia referência para perguntar.
     expect(conferirItem).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a public recipe is named, even beside a private one", [instancia(), instancia({ publica: true })], true],
+    ["a private recipe is not named and the conversation goes to the team", [instancia()], false],
+  ])("%s", async (_nome, receitas, legivel) => {
+    const { cliente } = supabaseCom({ conexoes: [{ receitas }] });
+
+    const r = await completarDestinoDoNegocio(
+      cliente,
+      ORG,
+      { pipeline_id: FUNIL, stage_id: ETAPA },
+      { turnoComContato: true },
+    );
+
+    if (r.ok) throw new Error("expected a refusal");
+    const mensagem = String(r.resposta.mensagem);
+    expect(mensagem).toContain("crm_request_human_handoff");
+    expect(mensagem.includes(instancia().receita)).toBe(legivel);
+    expect(mensagem.includes("crm_consultar_receita")).toBe(legivel);
   });
 
   it("fora do turno (rota/integração): permitido, com a declaração", async () => {
@@ -132,7 +153,7 @@ describe("o item no contexto do turno é conferido — com o funil à mão tamb�
     );
 
     expect(r).toEqual({ ok: true });
-    expect(conferirItem).toHaveBeenCalledWith(cliente, ORG, REF);
+    expect(conferirItem).toHaveBeenCalledWith(cliente, ORG, REF, { emConversa: true });
   });
 
   it("item inexistente (o AU-9999): não vira negócio", async () => {
@@ -196,14 +217,14 @@ describe("o que não regride", () => {
   });
 
   it("com referencia_externa e sem funil: o destino sai da receita, como hoje", async () => {
-    const { cliente } = supabaseCom({ conexoes: [{ receitas: [instancia()] }] });
+    const { cliente } = supabaseCom({ conexoes: [{ receitas: [instancia({ publica: true })] }] });
     const args: Record<string, unknown> = { referencia_externa: REF };
 
     const r = await completarDestinoDoNegocio(cliente, ORG, args, { turnoComContato: true });
 
     expect(r).toEqual({ ok: true });
     expect(args).toMatchObject({ pipeline_id: FUNIL, stage_id: ETAPA });
-    expect(conferirItem).toHaveBeenLastCalledWith(cliente, ORG, REF);
+    expect(conferirItem).toHaveBeenLastCalledWith(cliente, ORG, REF, { emConversa: true });
   });
 
   it("conexões ilegíveis: não inventa bloqueio, mas o registro fica", async () => {

@@ -75,6 +75,7 @@ import {
   nomeDeArquivoSeguro,
   nomeDoDocumentoParaEnvio,
 } from "@/lib/messaging/media/nome-para-envio";
+import { CHAVE_DO_LID_COMPROVADO, CHAVE_DO_REMETENTE_COMPROVADO } from "@/lib/channels/remetente-comprovado";
 import { semChavesDaDerivacao } from "@/lib/messaging/media/leitura-adiada";
 import { pedeTranscricaoDoAudioEnviado } from "@/lib/messaging/media/derivable";
 import {
@@ -1509,6 +1510,9 @@ export async function sendMessageHandler(
     // `input.sem_assinatura` com ator humano. Forjada no `metadata`, faria a
     // edição e os reenvios pularem a assinatura de uma mensagem que saiu assinada.
     [CHAVE_SEM_ASSINATURA]: _semAssinaturaDoCliente,
+    // Written only by inbound ingestion.
+    [CHAVE_DO_REMETENTE_COMPROVADO]: _remetenteDoCliente,
+    [CHAVE_DO_LID_COMPROVADO]: _lidDoCliente,
     ...metadataDeEntrada
   } = input.metadata ?? {};
   // O nome que a PESSOA deu ao arquivo (#4457). O caminho no bucket nasce

@@ -23,7 +23,7 @@ const FONTE = "97940000-2222-4000-8000-000000000001";
 const TABELAS: Array<[tabela: string, segredos: string[], sessaoEscreve: boolean]> = [
   ["api_tokens", ["token_hash"], false],
   ["calendar_connections", ["oauth_access_token_encrypted", "oauth_refresh_token_encrypted"], false],
-  ["external_db_connections", ["password_encrypted", "password_iv", "password_tag"], true],
+  ["external_db_connections", ["password_encrypted", "password_iv", "password_tag"], false],
   ["voip_trunk_settings", ["password_encrypted", "password_iv", "password_tag"], true],
   ["webhook_sources", ["meta_page_token_encrypted", "secret_encrypted"], true],
 ];
@@ -131,7 +131,10 @@ it("a migration aplica sobre o privilégio de tabela inteira, reaplica e dá o m
   const migration = readFileSync(`supabase/migrations/${arquivo}`, "utf8");
   psql(INSTALADO, `grant all on ${TABELAS.map(([t]) => `public.${t}`).join(", ")} to anon, authenticated;`);
   expect(acl()).not.toBe(doBaseline);
-  psql(INSTALADO, `${migration}\n${migration}`);
+  // 9860 later takes the session write of `external_db_connections` back.
+  const depois = readdirSync("supabase/migrations").find((f) => /_9860_/.test(f));
+  const seguinte = readFileSync(`supabase/migrations/${depois}`, "utf8");
+  psql(INSTALADO, `${migration}\n${seguinte}\n${migration}\n${seguinte}`);
   expect(acl()).toBe(doBaseline);
 });
 
@@ -165,6 +168,12 @@ describe("comportamento por papel", () => {
     expect([GOV_AGENT_A, GOV_MANAGER].map((u) => countAs(u, fonte))).toEqual([0, 1]);
     expect(countAs(GOV_AGENT_A, `select count(host) from public.voip_trunk_settings_safe where organization_id = '${GOV_ORG}';`)).toBe(1);
     expect(countAs(GOV_AGENT_A, `select count(receitas_count) from public.external_db_connections_safe where organization_id = '${GOV_ORG}';`)).toBe(1);
+  });
+
+  it("o banco externo só o servidor escreve", () => {
+    const c = `update public.external_db_connections set sources = sources where organization_id = '${GOV_ORG}'`;
+    expect(tentar("authenticated", GOV_ADMIN, c)).toContain("permission denied");
+    expect(tentar("service_role", null, c)).toBe("1");
   });
 
   it("a escrita das conexões pela sessão segue o papel da policy", () => {

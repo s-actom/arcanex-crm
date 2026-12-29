@@ -11140,6 +11140,7 @@ export type Database = {
           created_at: string;
           created_by: string | null;
           customer_key_column: string | null;
+          customer_key_country: string | null;
           customer_key_kind: string | null;
           database_name: string;
           db_type: string;
@@ -11171,6 +11172,7 @@ export type Database = {
           created_at?: string;
           created_by?: string | null;
           customer_key_column?: string | null;
+          customer_key_country?: string | null;
           customer_key_kind?: string | null;
           database_name: string;
           db_type?: string;
@@ -11201,6 +11203,7 @@ export type Database = {
           created_at?: string;
           created_by?: string | null;
           customer_key_column?: string | null;
+          customer_key_country?: string | null;
           customer_key_kind?: string | null;
           database_name?: string;
           db_type?: string;
@@ -19829,6 +19832,7 @@ export type Database = {
           created_at: string | null;
           created_by: string | null;
           customer_key_column: string | null;
+          customer_key_country: string | null;
           customer_key_kind: string | null;
           database_name: string | null;
           db_type: string | null;
@@ -19857,6 +19861,7 @@ export type Database = {
           created_at?: string | null;
           created_by?: string | null;
           customer_key_column?: string | null;
+          customer_key_country?: string | null;
           customer_key_kind?: string | null;
           database_name?: string | null;
           db_type?: string | null;
@@ -19884,6 +19889,7 @@ export type Database = {
           created_at?: string | null;
           created_by?: string | null;
           customer_key_column?: string | null;
+          customer_key_country?: string | null;
           customer_key_kind?: string | null;
           database_name?: string | null;
           db_type?: string | null;

@@ -23,12 +23,14 @@ const CONEXAO = {
   maxRows: 200,
   maxFilters: 20,
   maxResponseBytes: 30_000,
-  sourceMode: "all",
-  fontes: [],
+  // The agent turn is a conversation: it only reads a public table (no customer column here).
+  sourceMode: "list",
+  fontes: [{ schema: "public", tabela: "clientes", colunas: ["id", "cpf"], descricao: "", publica: true }],
 };
 const dialeto = {
   listarTabelas: async () => [],
   colunasDaTabela: async () => new Set(["id", "cpf"]),
+  colunasReais: () => [],
   lerTabela: async () => ({ colunas: ["id"], linhas: [{ id: "1" }], limite: 20, offset: 0 }),
   catalogoCompleto: async () => [],
 };
@@ -117,5 +119,26 @@ describe("consulta ao banco externo: o valor do filtro não vai ao audit", () =>
     const args = argsAuditados();
     expect(JSON.stringify(args)).not.toContain(CPF);
     expect(args).toMatchObject({ tabela: "clientes", filtros: [{ coluna: "cpf", operador: "eq" }] });
+  });
+});
+
+describe("a refusal in the agent turn", () => {
+  it("gives the model one code and records the reason in the audit", async () => {
+    const supabase = supabaseFake();
+    const montadas = pickToolsFromMcp({
+      supabase: supabase as never,
+      ctx: { organizationId: CONEXAO.organizationId, role: "ai_operator", actor: { type: "ai_agent", id: "ag-1" }, apiTokenId: "tok", requestId: "req-1", supabase } as never,
+      auth,
+      toolIds: ["crm_query_external_data"],
+      handoffToolEnabled: false,
+      modulosLigados: ["banco_externo"],
+      handoffSignal: { triggered: false },
+    });
+    const { execute } = montadas.crm_query_external_data as unknown as { execute: (a: unknown) => Promise<unknown> };
+    const resposta = await execute({ schema: "public", tabela: "salarios" });
+
+    expect(JSON.stringify(resposta)).not.toContain("tabela_sem_identificador");
+    expect(resposta).toMatchObject({ erro: "informacao_indisponivel" });
+    expect(auditSpy.mock.lastCall![0]).toMatchObject({ success: false, motivo: "tabela_sem_identificador_do_cliente" });
   });
 });

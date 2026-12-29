@@ -223,6 +223,11 @@ describe("runtime antigo: runAgent repassa o contato do turno", () => {
     expect(opcoesDaCarga()).toEqual({ contatoDoTurno: CONTATO, noAtendimento: true, conversaDoTurno: "conv-1" });
   });
 
+  it("a dry run still carries the identity conversation", async () => {
+    await rodar({ contact_id: CONTATO, conversation_id: "conv-1" });
+    expect((entregue().ctx as { conversaDaIdentidade?: string }).conversaDaIdentidade).toBe("conv-1");
+  });
+
   it("linha sem contato: vale o dono da conversa", async () => {
     await rodar({ contact_id: null, conversation_id: "conv-1" }, { contact_id: DONO_DA_CONVERSA });
     expect(entregue().contatoDoTurno).toBe(DONO_DA_CONVERSA);
@@ -244,5 +249,20 @@ describe("runtime antigo: runAgent repassa o contato do turno", () => {
   it("a carga recebe o tool_ids da versão — é ele que decide se abre rede (item 7)", async () => {
     await rodar({ contact_id: null, conversation_id: null });
     expect(toolIdsDaCarga()).toEqual(["crm_query_external_data"]);
+  });
+});
+
+describe("the identity conversation reaches the tools", () => {
+  it.each([false, true])("engine turn, readOnly %s", async (readOnly) => {
+    pickToolsFromMcp.mockImplementationOnce(() => ({}));
+    const { buildMcpTurnTools } = await import("@/lib/agent-engine/edge/crm/mcp-tools");
+    await buildMcpTurnTools(
+      { supabase: {} as never },
+      { organizationId: "org-1", jobId: "job-1", contactId: CONTATO, conversationId: "conv-1" },
+      { agentId: "agente-1", toolIds: ["crm_query_external_data"], pipelineIds: [] } as never,
+      { warn: vi.fn() } as never,
+      { readOnly },
+    );
+    expect((entregue().ctx as { conversaDaIdentidade?: string }).conversaDaIdentidade).toBe("conv-1");
   });
 });
