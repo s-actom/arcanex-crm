@@ -153,11 +153,15 @@ trap 'rm -rf "$TRAVA_TMP"' EXIT
 mkdir -p "$TRAVA_TMP/bin"
 printf '#!/bin/sh\nexit 1\n' > "$TRAVA_TMP/bin/docker"
 chmod +x "$TRAVA_TMP/bin/docker"
+printf '#!/bin/sh\ncase "$*" in *ghcr.io/token*) echo "{\\"token\\":\\"d\\"}" ;; *) printf 200 ;; esac\n' > "$TRAVA_TMP/bin/curl"
+chmod +x "$TRAVA_TMP/bin/curl"
+. "$ROOT_DIR/tests/shell/_publicado.sh"
 trava() {  # trava <conteúdo do .env | __sem_env__> [args...] ; imprime TRAVOU|SEGUIU + resto
   local env="$1" raiz saida; shift
   raiz="$(mktemp -d "$TRAVA_TMP/arvore.XXXX")"
   mkdir -p "$raiz/selfhost-kit"
   cp "$ROOT_DIR"/selfhost-kit/*.sh "$raiz/selfhost-kit/"
+  arvore_publicada "$raiz"
   if [ "$env" != __sem_env__ ]; then printf '%s\n' "$env" > "$raiz/.env"; cp "$raiz/.env" "$raiz/.env.antes"; fi
   saida="$(cd "$raiz" && env -u SUBSTITUIR_SUPABASE_NUVEM PATH="$TRAVA_TMP/bin:$PATH" "$@" 2>&1 </dev/null)"
   if printf '%s' "$saida" | grep -q 'Supabase da nuvem'; then printf TRAVOU; else printf SEGUIU; fi

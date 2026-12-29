@@ -124,6 +124,7 @@ rodar() {
   cp -R "$REPO_ROOT/selfhost-kit" "$proj/"
   echo 'select 1;' > "$proj/supabase/baseline.sql"
   : > "$proj/docker-compose.prod.yml"
+  . "$REPO_ROOT/tests/shell/_publicado.sh"; arvore_publicada "$proj"
   cat > "$proj/.env" <<ENV
 DOMAIN='crm.exemplo.com.br'
 ACME_EMAIL='eu@exemplo.com.br'

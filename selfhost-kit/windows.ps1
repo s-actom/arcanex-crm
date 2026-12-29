@@ -24,6 +24,29 @@ function Test-Admin { ([Security.Principal.WindowsPrincipal][Security.Principal.
 
 if ([Environment]::OSVersion.Version.Build -lt 19041) { Stop-Here "$name needs Windows 10 version 2004 or later, or Windows 11." }
 
+# A release checked out here goes with it into Linux, unless one was chosen.
+if (-not $env:APP_IMAGE -and $PSScriptRoot -and (Test-Path (Join-Path $PSScriptRoot '..\.git'))) {
+  try {
+    $ErrorActionPreference = 'Continue'
+    $tag = @(& git -C (Join-Path $PSScriptRoot '..') tag --points-at HEAD 2>$null) | Where-Object { $_ -match '^v\d+\.\d+\.\d+\z' } | Select-Object -First 1
+    $ns = (Select-String -Path (Join-Path $PSScriptRoot '_common.sh') -Pattern '^IMG_NS="(.*)"$').Matches[0].Groups[1].Value
+    if ($tag) { $env:APP_IMAGE = "$ns/arcanexcrm:$($tag.Substring(1))" }
+  } catch { } finally { $ErrorActionPreference = 'Stop' }
+}
+
+# A version chosen here goes into Linux. Checked first: it lands in a command line.
+$chosen = ''
+if ($env:APP_IMAGE) {
+  if ($env:APP_IMAGE -notmatch '^[A-Za-z0-9._/:@-]+\z') { Stop-Here 'APP_IMAGE is not a valid image reference.' }
+  $chosen = "APP_IMAGE=$($env:APP_IMAGE) "
+}
+# What the installer inside Linux tells the person to type again: the command on this computer.
+$file = if ($PSCommandPath) { $PSCommandPath -replace "'", "''" } else { 'selfhost-kit\windows.ps1' }
+$again = "powershell -ExecutionPolicy Bypass -File '$file'"
+if ($env:APP_IMAGE) { $again = "`$env:APP_IMAGE='$($env:APP_IMAGE)'; $again" }
+$again = "'" + ($again -replace "'", "'\''") + "'"
+$shown = $repo -replace '://[^/\s]*@', '://'
+
 # Written before the Linux environment is created, so an interrupted creation can be recognized and resumed.
 $creating = Join-Path $env:LOCALAPPDATA 'arcanex\creating-environment'
 $exists = (Get-Distros) -contains $distro
@@ -118,12 +141,12 @@ if (-not $exists) {
 if (-not $installed) {
   Say "3 of 3 - Installing $name"
   Write-Host 'It asks for the language, your email address and a password.'
-  if ($env:ARCANEX_REPO) { Write-Host "Using the source code from $repo" }
+  if ($env:ARCANEX_REPO) { Write-Host "Using the source code from $shown" }
   # A second run keeps the port chosen by the first: its own services may already be using it.
   $saved = "$(Invoke-Wsl -d $distro -u root --cd / --exec bash -c "cat /etc/$folder-port 2>/dev/null")".Trim()
   if ($saved) { $port = [int]$saved }
   else { while (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) { $port++ } }
-  $steps = "set -e; cd /root; echo $port > /etc/$folder-port; [ -d $folder ] || git clone --quiet $repo $folder; cd $folder; CRM_LOCAL_PORT=$port bash $installer; touch /etc/$folder-installed"
+  $steps = "set -e; cd /root; echo $port > /etc/$folder-port; [ -d $folder ] || git clone --quiet $repo $folder; cd $folder; ARCANEX_COMANDO_REPETIR=$again ${chosen}CRM_LOCAL_PORT=$port bash $installer; touch /etc/$folder-installed"
   Invoke-Wsl -d $distro -u root --cd / --exec bash -lc $steps
   if ($wslExit -ne 0) { Stop-Here 'The installation stopped. Read the message above and run the same command to continue.' }
 }

@@ -17,7 +17,7 @@
  * sobre um `.env` de instalação em pasta temporária, e o instalador de
  * single-server inteiro com dublê de `docker` e de `install.sh`.
  */
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -206,6 +206,14 @@ function arvoreDoSingleServer(): string {
     `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "\${DOCKER_LOG:-/dev/null}"\nexit 0\n`,
   );
   chmodSync(path.join(bin, "docker"), 0o755);
+  // A new installation only runs a published version: the tree stands for a release
+  // checkout, and the five images of that version answer.
+  execFileSync("bash", ["-c", '. "$1"; unset $(git rev-parse --local-env-vars); arvore_publicada "$2"', "_", path.join(RAIZ, "tests", "shell", "_publicado.sh"), raiz]);
+  writeFileSync(
+    path.join(bin, "curl"),
+    `#!/bin/sh\ncase "$*" in *ghcr.io/token*) echo '{"token":"duble"}' ;; *) printf 200 ;; esac\n`,
+    { mode: 0o755 },
+  );
   // Give the locale fixture a fixed host. macOS lacks /proc/meminfo and
   // ARM hosts would probe published images in this temporary directory.
   writeFileSync(

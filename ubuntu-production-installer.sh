@@ -72,6 +72,20 @@ main() {
   esac
   [[ $# -le 2 ]] || { usage >&2; return 2; }
 
+  # What the kit tells the person to type again: this installer, with the choices made for this run.
+  if [[ -z "${ARCANEX_COMANDO_REPETIR:-}" ]]; then
+    local repetir var
+    repetir="cd $(printf '%q' "$ROOT_DIR") && "
+    [[ -z "${SUDO_USER:-}" || "${EUID}" -ne 0 ]] || repetir+="sudo "
+    for var in APP_IMAGE DOMAIN CRM_LOCAL_PORT REVERSE_PROXY TRAEFIK_NETWORK WAHA_IMAGE WACALLS_IMAGE APP_LOCALE \
+      SIGNUP_MODE ARCANEX_BUILD_LOCAL ARCANEX_ASSUMIR_PROJETO SINGLE_SERVER_ALLOW_LOW_MEMORY SUBSTITUIR_SUPABASE_NUVEM; do
+      [[ -z "$(printenv "$var" || true)" ]] || repetir+="$var=$(printf '%q' "${!var}") "
+    done
+    repetir+="bash ubuntu-production-installer.sh"
+    [[ $# -eq 0 ]] || repetir+=" $(printf '%q ' "$@")"
+    export ARCANEX_COMANDO_REPETIR="$repetir"
+  fi
+
   [[ -r /etc/os-release ]] || die "Não consegui identificar o sistema operacional. Este instalador requer Ubuntu."
   # shellcheck disable=SC1091
   . /etc/os-release
@@ -98,6 +112,7 @@ main() {
     warn "Um repositório APT externo falhou; tentarei usar os índices válidos já disponíveis."
   fi
   "${privilegiado[@]}" apt-get install -y ca-certificates curl git jq openssl
+  export ARCANEX_PACOTES_INSTALADOS=1  # the kit's messages must not claim nothing was installed
 
   local docker_instalado_agora=0
   if ! command -v docker >/dev/null 2>&1; then

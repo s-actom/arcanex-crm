@@ -16,6 +16,14 @@ From the repository root on the server:
 bash selfhost-kit/install.sh
 ```
 
+A new installation runs one published release. Before creating anything, the
+installer reads the latest `vX.Y.Z` tag, checks its five images
+(app, worker, scheduler, voice agent, and WaCalls, whose tag carries the `v`) and moves a clean
+clone of the main branch to that tag. To choose a version, check its tag out first;
+to run unpublished code, set `ARCANEX_BUILD_LOCAL=1` (images are built here). Other
+branches, local changes or local commits are never touched: the installer stops and
+says why. An existing installation never changes version here; use `update.sh`.
+
 The installer asks where you will use the CRM:
 
 1. **On this computer.** No domain and no Supabase account. The CRM answers only
@@ -62,7 +70,9 @@ Never commit `.env`, dumps, credentials or customer data.
 ### Omit the host-side clone
 
 An already installed server can pull the published images directly. Use a
-versioned tag, not a floating tag:
+versioned tag, not a floating tag, and check out the same tag (`git checkout vX.Y.Z`)
+before copying `.env`, with that number in every `*_IMAGE` (`VOICE_AGENT_IMAGE` included;
+`WACALLS_IMAGE` tags carry the `v`, as in `:vX.Y.Z`):
 
 ```bash
 docker compose -f docker-compose.prod.yml --env-file .env pull

@@ -115,6 +115,7 @@ cp "$ROOT/selfhost-kit/install-single-server.sh" \
   "$ROOT/selfhost-kit/_manifestos.sh" \
   "$ROOT/selfhost-kit/_supabase-images.sh" \
   "$ROOT/selfhost-kit/_i18n.sh" "$TMP/instalador/selfhost-kit/"
+. "$ROOT/tests/shell/_publicado.sh"; arvore_publicada "$TMP/instalador"
 cat > "$TMP/bin/uname" <<'STUB'
 #!/usr/bin/env bash
 [ "$*" = -m ] && { printf 'aarch64\n'; exit 0; }

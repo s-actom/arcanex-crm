@@ -32,7 +32,8 @@ migrar os dados.
 ## 1. Clonar e configurar
 
 ```bash
-git clone https://github.com/s-actom/arcanexcrm.git && cd arcanex-crm
+git clone https://github.com/s-actom/arcanexcrm.git arcanex-crm && cd arcanex-crm
+git checkout vX.Y.Z   # latest published release; same number in every *_IMAGE (WaCalls tags carry the v: vX.Y.Z)
 cp .env.selfhost.example .env   # o template de produção (o .env.example é o de dev)
 ```
 

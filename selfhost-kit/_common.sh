@@ -4119,28 +4119,21 @@ IMG_SCHEDULER="${IMG_NS}/arcanexcrm-scheduler"
 # imagem NOSSA e segue a mesma versão das outras três (gravar_imagens).
 IMG_VOICE_AGENT="${IMG_NS}/arcanexcrm-voice-agent"
 
-# A última versão publicada (ex.: "1.2.1"), ou vazio se não deu para saber.
-#
-# Consulta o REMOTO, não o clone: o install.sh clona com `--depth 1`, que não
-# traz tag nenhuma, então `git tag -l` local devolveria vazio e a instalação
-# nasceria em `latest` sem ninguém perceber — que é justamente o defeito que
-# esta função existe para consertar.
-#
-# Falha ABERTA de propósito: sem rede, sem git ou sem tag no remoto ela devolve
-# vazio e quem chama cai no canal móvel, como era antes. Travar a instalação de
-# alguém porque não deu para resolver um número de versão seria trocar um
-# problema de previsibilidade por um de disponibilidade.
+# The highest release tag among the names on stdin: vX.Y.Z only, in version order.
+maior_etiqueta_de_versao() {
+  { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -t. -k1.2,1n -k2,2n -k3,3n | tail -1
+}
+
+# The latest published version (e.g. "1.2.1"), read from the tags of the REMOTE with git:
+# a `--depth 1` clone has none. Returns 1 when the remote does not answer, and nothing
+# when it answers without a release tag. Test tags (v1.4.0-rc1, v9.9.9-teste) never count.
 ultima_versao_publicada() {
   local url="${1:-https://github.com/s-actom/arcanexcrm.git}" ref
-  command -v git >/dev/null 2>&1 || return 0
-  # `grep -v -- -` descarta PRERELEASE (v1.11.0-rc1, v1.1.1-jmpo.1 — esta última
-  # existe de verdade neste repo). O `--sort=-v:refname` do git põe o prerelease
-  # ACIMA do release final quando `versionsort.suffix` não está configurado, e
-  # uma instalação nova nasceria num release candidate sem ninguém pedir.
-  ref="$(git ls-remote --tags --refs --sort=-v:refname "$url" 'v*' 2>/dev/null \
-        | awk '{print $2}' | grep -v -- '-' | head -1)" || return 0
-  [ -n "$ref" ] || return 0
-  printf '%s' "${ref#refs/tags/v}"
+  command -v git >/dev/null 2>&1 || return 1
+  # ${2}: a clone whose remote is named, so that a URL with a password never reaches a command line.
+  ref="$(GIT_TERMINAL_PROMPT=0 com_prazo 60 git ${2:+-C "$2"} ls-remote --tags --refs -- "$url" 'v*')" || return 1
+  ref="$(printf '%s\n' "$ref" | sed 's#.*refs/tags/##' | maior_etiqueta_de_versao)"
+  printf '%s' "${ref#v}"
 }
 
 # Código HTTP do manifest de uma referência nossa no GHCR, anonimamente.
@@ -4188,12 +4181,466 @@ ghcr_status() {
 # matriz de publish-image.yml — quem cobra é
 # tests/unit/listas-de-imagens-seguem-matriz.test.ts. Renomear a função
 # quebraria o leitor daquele teste sem ganhar nada: o que importa é a lista.
+# The images publish-image.yml builds. WaCalls is published apart, with a `v` in the tag.
+IMAGENS_DO_CRM="arcanexcrm arcanexcrm-worker arcanexcrm-scheduler arcanexcrm-voice-agent"
 trio_publicado() {
   local tag="$1" i
-  for i in arcanexcrm arcanexcrm-worker arcanexcrm-scheduler arcanexcrm-voice-agent; do
+  for i in $IMAGENS_DO_CRM; do
     [ "$(ghcr_status "$i" "$tag")" = "200" ] || return 1
   done
   return 0
+}
+
+# ── A new installation runs a published version ─────────────────────────────
+# Code, baseline and the five images have to be the same release. Everything here runs
+# before the first effect of an installation. It moves the code only with a plain checkout
+# (never --force) and leaves VERSAO_ALVO with the version this installation is going to run.
+
+porta_etiqueta_aqui() {  # <dir> → the vX.Y.Z at HEAD, empty if none
+  [ -e "$1/.git" ] || return 0
+  { git -C "$1" tag --points-at HEAD 2>/dev/null || true; } | maior_etiqueta_de_versao
+}
+
+porta_no_ficheiro() {  # <file> <key> → the value of the last line, as load_env reads it
+  [ -f "$1" ] || return 0
+  ( unset "$2"; load_env "$1"; printf '%s' "${!2:-}" )  # never the value inherited from the environment
+}
+
+porta_versao_da_nossa() {  # <image ref> → X.Y.Z when it is our numbered image
+  local v="${1#"$IMG_APP:"}"
+  [ "$v" != "$1" ] && [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && printf '%s' "$v"
+  return 0
+}
+
+porta_referencia_valida() { [[ "$1" =~ ^[A-Za-z0-9._/:@-]+$ ]]; }
+
+porta_sem_credenciais() { sed -E 's#://[^/[:space:]]*@#://#g'; }  # stdin
+
+porta_erro_do_git() {  # <file with stderr> → its last line, without credentials
+  local l
+  l="$({ grep -v '^[[:space:]]*$' "$1" 2>/dev/null || true; } | porta_sem_credenciais | tail -1)"
+  rm -f "$1"
+  [ -z "$l" ] || c_dim "git: $l"
+}
+
+# What to type to run this again. A host script (Mac, Windows, Ubuntu) sets its own: shown, never run.
+porta_montar_repetir() {  # <kit script> [arguments]
+  local script="$1" v val; shift
+  PORTA_OMITIU=""
+  if [ -n "${ARCANEX_COMANDO_REPETIR:-}" ]; then PORTA_REPETIR="$ARCANEX_COMANDO_REPETIR"; return 0; fi
+  PORTA_REPETIR="cd $(printf '%q' "$PWD") && "
+  if [ -n "${SUDO_USER:-}" ] && [ "$(id -u)" = 0 ]; then PORTA_REPETIR="${PORTA_REPETIR}sudo "; fi
+  for v in APP_IMAGE REPO_URL REPO_DIR DOMAIN CRM_LOCAL_PORT REVERSE_PROXY TRAEFIK_NETWORK WAHA_IMAGE \
+    WACALLS_IMAGE APP_LOCALE SIGNUP_MODE ARCANEX_BUILD_LOCAL ARCANEX_ASSUMIR_PROJETO \
+    SINGLE_SERVER_ALLOW_LOW_MEMORY SUBSTITUIR_SUPABASE_NUVEM; do
+    val="$(printenv "$v" || true)"
+    [ -n "$val" ] || continue
+    if [ "$(printf '%s' "$val" | porta_sem_credenciais)" != "$val" ]; then PORTA_OMITIU="$v"; continue; fi
+    PORTA_REPETIR="${PORTA_REPETIR}$v=$(printf '%q' "$val") "
+  done
+  PORTA_REPETIR="${PORTA_REPETIR}bash $(printf '%q ' "$KIT_DIR/$script" "$@")"
+}
+
+porta_parar() {  # <what failed> — always with: what was created, and how to repeat
+  trap - EXIT
+  # A .env this run created for nothing but the version goes with the refusal.
+  if [ -n "${PORTA_ENV_CRIADO:-}" ]; then rm -f "$PORTA_DIR/.env"; unset ARCANEX_PORTA_PREPAROU; fi
+  c_red "✖ $1"
+  if [ -n "${PORTA_MISTURADO:-}" ]; then
+    c_ylw "$(t "Nada do CRM foi criado (nem banco de dados, nem contêineres).")"
+  elif [ -n "${ARCANEX_PORTA_PREPAROU:-}" ]; then
+    c_ylw "$(t "Nada do CRM foi criado (nem banco de dados, nem contêineres): só o .env com a versão e o código dessa versão foram preparados.")"
+  elif [ -e "$PORTA_DIR/.env" ] || [ -e "$PORTA_DIR/.env.partial" ] || [ -e "$PORTA_DIR/.runtime" ]; then
+    c_ylw "$(t "Nada foi alterado: o que já estava aqui continua igual.")"
+  elif [ -n "${ARCANEX_PACOTES_INSTALADOS:-}" ]; then
+    c_ylw "$(t "Nada do CRM foi criado (nem .env, nem banco de dados, nem contêineres): só pacotes do sistema foram instalados.")"
+  else
+    c_ylw "$(t "Nada foi criado: nem .env, nem banco de dados, nem contêineres.")"
+  fi
+  [ -z "${PORTA_OMITIU:-}" ] \
+    || c_ylw "$(t "O valor de {1} tem credenciais e não aparece no comando: defina-o de novo." "$PORTA_OMITIU")"
+  printf '%s\n  %s\n' "$(t "Para repetir, rode:")" "$PORTA_REPETIR"
+  exit 1
+}
+
+# Containers created from this folder (its own Supabase included): a sibling copy's
+# containers do not make this folder an installation.
+porta_contentores_daqui() {  # <dir>
+  local nome de
+  [ -f "$1/.env" ] && command -v docker >/dev/null 2>&1 || return 1
+  while IFS= read -r nome; do
+    while IFS= read -r de; do
+      case "$de" in "$1"|"$1"/*) return 0 ;; esac
+    done <<EOF
+$(docker ps -a --filter "label=com.docker.compose.project=$nome" --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null
+  docker ps -a --filter "label=com.docker.compose.project=$nome-supabase" --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null)
+EOF
+  done <<EOF
+$(nomes_do_projeto_da_instalacao "$1")
+EOF
+  return 1
+}
+
+porta_instalacao_existente() {  # <dir>
+  [ -n "$1" ] || return 1
+  [ -f "$1/$MARCA_INSTALACAO_NOME" ] || [ -f "$1/.arcanex-em-curso" ] && return 0
+  grep -q '^# Gerado por install.sh' "$1/.env" 2>/dev/null && return 0
+  porta_contentores_daqui "$1"
+}
+
+# A silent Docker is not "no containers": before changing a folder that has a .env, it must answer.
+porta_exigir_docker() {  # <dir>
+  [ -f "$1/.env" ] && command -v docker >/dev/null 2>&1 || return 0
+  com_prazo 30 docker ps -q >/dev/null 2>&1 \
+    || porta_parar "$(t "O Docker não respondeu: não dá para saber se já há uma instalação nesta pasta. Ligue o Docker (ou rode com sudo) e repita.")"
+}
+
+porta_arvore_limpa() {  # <dir>
+  local s
+  s="$(git -C "$1" status --porcelain --untracked-files=no 2>/dev/null)" \
+    || porta_parar "$(t "O git não conseguiu ler o estado desta pasta: não mexo nela.")"
+  [ -z "$s" ] \
+    || porta_parar "$(t "Esta pasta tem alterações locais no código: não mexo nelas. Guarde-as ou desfaça-as, ou rode com ARCANEX_BUILD_LOCAL=1 para usar este código.")"
+}
+
+porta_pode_mudar_o_codigo() {  # <dir> — stops unless it is a clean, untouched main branch
+  local dir="$1" principal ramo
+  [ -e "$dir/.git" ] && git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 \
+    || porta_parar "$(t "Esta pasta não é um repositório git (ou pertence a outro usuário): não consigo levar o código para a versão publicada. Clone o repositório de novo, ou rode com ARCANEX_BUILD_LOCAL=1 para usar este código.")"
+  principal="$(git -C "$dir" symbolic-ref -q --short refs/remotes/origin/HEAD || echo origin/main)"
+  ramo="$(git -C "$dir" symbolic-ref -q --short HEAD || true)"
+  [ "$ramo" = "${principal#origin/}" ] \
+    || porta_parar "$(t "O código desta pasta não está no ramo principal ({1}): não mudo o que você escolheu. Volte a ele, faça checkout de uma versão (vX.Y.Z), ou rode com ARCANEX_BUILD_LOCAL=1 para usar este código." "${principal#origin/}")"
+  porta_arvore_limpa "$dir"
+  git -C "$dir" merge-base --is-ancestor HEAD "$principal" 2>/dev/null \
+    || porta_parar "$(t "Esta pasta tem commits locais: não mudo o que você escolheu. Faça checkout de uma versão (vX.Y.Z), ou rode com ARCANEX_BUILD_LOCAL=1 para usar este código.")"
+}
+
+porta_conferir_imagens() {  # <X.Y.Z> — the five published images, or stop naming them
+  local v="$1" i tag codigo faltam=""
+  if ! command -v curl >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+    local como_root=""; [ "$(id -u)" = 0 ] || como_root="sudo"
+    c_ylw "$(t "⚠ curl não encontrado: vou instalá-lo com apt-get (precisa de root).")"
+    if { $como_root apt-get update -qq && $como_root apt-get install -y -qq curl ca-certificates; } >/dev/null 2>&1; then
+      export ARCANEX_PACOTES_INSTALADOS=1
+    fi
+  fi
+  command -v curl >/dev/null 2>&1 || porta_parar "$(t "'{1}' não encontrado. Instale antes de continuar." curl)"
+  for i in $IMAGENS_DO_CRM arcanexcrm-wacalls; do
+    tag="$v"; [ "$i" != arcanexcrm-wacalls ] || tag="v$v"
+    codigo="$(ghcr_status "$i" "$tag")"
+    [ "$codigo" = 200 ] || faltam="$faltam ${IMG_NS}/$i:$tag ($codigo)"
+  done
+  [ -z "$faltam" ] \
+    || porta_parar "$(t "A versão {1} não está publicada por completo. Sem resposta válida do registro para:{2} (404 = não existe; 403 = privada; 000 = sem rede)." "v$v" "$faltam")"
+}
+
+porta_imagem_wacalls() {  # <dir> <X.Y.Z> — the owner's choice stays; otherwise ours, numbered
+  local wacalls
+  wacalls="$(porta_no_ficheiro "$1/.env" WACALLS_IMAGE)"
+  [ -n "$wacalls" ] && [ "$wacalls" != "$IMG_NS/arcanexcrm-wacalls:stable" ] || wacalls="${PORTA_WACALLS:-}"
+  [[ -n "$wacalls" && ! "$wacalls" =~ ^"$IMG_NS"/arcanexcrm-wacalls:v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+    || wacalls="$IMG_NS/arcanexcrm-wacalls:v$2"
+  printf '%s' "$wacalls"
+}
+
+porta_gravar_imagens() {  # <dir> <X.Y.Z> — the five images in .env (600)
+  local f="$1/.env" wacalls
+  wacalls="$(porta_imagem_wacalls "$1" "$2")"
+  [ -f "$f" ] || ( umask 077; : > "$f" )
+  chmod 600 "$f" \
+    && set_env_var "$f" APP_IMAGE "$IMG_APP:$2" \
+    && set_env_var "$f" WORKER_IMAGE "$IMG_WORKER:$2" \
+    && set_env_var "$f" SCHEDULER_IMAGE "$IMG_SCHEDULER:$2" \
+    && set_env_var "$f" VOICE_AGENT_IMAGE "$IMG_VOICE_AGENT:$2" \
+    && set_env_var "$f" WACALLS_IMAGE "$wacalls"
+}
+
+# The whole .env is written or none of it: a copy sits next to it (600) until the change holds.
+porta_guardar_env() {  # <dir>
+  PORTA_ENV_DIR="$1"; PORTA_COPIA=""; PORTA_COMMIT=""
+  if [ -f "$1/.env" ]; then
+    PORTA_COPIA="$1/.env.porta.$$"
+    ( umask 077; cp "$1/.env" "$PORTA_COPIA" ) \
+      || { rm -f "$PORTA_COPIA"; porta_parar "$(t "Não consegui gravar o .env (disco cheio ou sem permissão).")"; }
+  fi
+  trap 'porta_sinal' INT TERM HUP
+}
+porta_largar_env() {
+  if [ -n "$PORTA_COPIA" ]; then rm -f "$PORTA_COPIA"; else PORTA_ENV_CRIADO=1; fi
+  trap - INT TERM HUP
+}
+porta_repor_env() {
+  rm -f "$PORTA_ENV_DIR/.env.tmp.$$"
+  if [ -n "$PORTA_COPIA" ]; then mv -f "$PORTA_COPIA" "$PORTA_ENV_DIR/.env"; else rm -f "$PORTA_ENV_DIR/.env"; fi
+  trap - INT TERM HUP
+}
+porta_sinal() {
+  # Once the code is on the version, the .env that names it stays.
+  if [ -n "$PORTA_COMMIT" ] && [ "$(git -C "$PORTA_ENV_DIR" rev-parse HEAD 2>/dev/null)" = "$PORTA_COMMIT" ]; then
+    porta_largar_env
+  else porta_repor_env; fi
+  trap - EXIT; exit 130
+}
+porta_nao_gravou() { porta_repor_env; porta_parar "$(t "Não consegui gravar o .env (disco cheio ou sem permissão).")"; }
+
+# A draft of the interview wins over .env later on: it must not undo what was decided here.
+porta_alinhar_rascunho() {  # <dir> <ref>
+  ! grep -q '^APP_IMAGE=' "$1/.env.partial" 2>/dev/null || set_env_var "$1/.env.partial" APP_IMAGE "$2"
+}
+
+# Our own checkout, cut halfway (the trace in .git says so): put back only what it wrote.
+porta_reparar_troca() {  # <dir>
+  local marca v
+  marca="$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)" || return 0
+  marca="$marca/arcanex-porta-troca"
+  [ -f "$marca" ] || return 0
+  v="$(cat "$marca")"
+  git -C "$1" rev-parse -q --verify "refs/tags/v$v^{commit}" >/dev/null 2>&1 \
+    && ( cd "$1" && reparar_troca_de_codigo "refs/tags/v$v" )
+  rm -f "$marca"
+}
+
+# porta_da_versao_publicada <kit script> <project dir, empty when not cloned> [its arguments]
+# Returns when the code on disk is the one to install; otherwise it goes on in that
+# version's script (exec), or stops.
+porta_da_versao_publicada() {
+  local script="$1" dir="$2" env_app="${APP_IMAGE:-}" app="" do_exemplo="" aqui="" want="" url commit="" rascunho err
+  shift 2
+  local -a args=("$@")
+  PORTA_DIR="$dir"; PORTA_MISTURADO=""; PORTA_INSTALADA=""; PORTA_ENV_CRIADO=""
+  if [ -z "$dir" ]; then
+    case "${REPO_DIR:-arcanex-crm}" in /*) PORTA_DIR="$REPO_DIR" ;; *) PORTA_DIR="$PWD/${REPO_DIR:-arcanex-crm}" ;; esac
+  fi
+  PORTA_WACALLS="${WACALLS_IMAGE:-}"
+  porta_montar_repetir "$script" ${args[@]+"${args[@]}"}
+
+  # An installation that already exists never changes version, and no tag is looked up.
+  if porta_instalacao_existente "$dir"; then
+    unset ARCANEX_PORTA_PREPAROU
+    app="$(porta_no_ficheiro "$dir/.env.partial" APP_IMAGE)"
+    [ -n "$app" ] || app="$(porta_no_ficheiro "$dir/.env" APP_IMAGE)"
+    app="${app:-$env_app}"
+    [ -n "$app" ] \
+      || porta_parar "$(t "Já há uma instalação aqui e o .env não diz a versão (falta APP_IMAGE). Acrescente a linha APP_IMAGE={1}:X.Y.Z com a versão que está instalada." "$IMG_APP")"
+    [ -z "$env_app" ] || [ "$env_app" = "$app" ] \
+      || c_ylw "$(t "⚠ APP_IMAGE exportada ({1}) é diferente da instalada: fica a instalada ({2})." "$env_app" "$app")"
+    PORTA_INSTALADA="$app"
+    want="$(porta_versao_da_nossa "$app")"
+    aqui="$(porta_etiqueta_aqui "$dir")"
+    [ -z "$want" ] || [ "$aqui" = "v$want" ] \
+      || c_ylw "$(t "⚠ O código desta pasta não é o da versão instalada ({1}). Para alinhar código, banco e imagens, use: bash selfhost-kit/update.sh" "$want")"
+    VERSAO_ALVO="${want:-${app##*:}}"
+    return 0
+  fi
+
+  if [ -n "$dir" ]; then porta_reparar_troca "$dir"; rm -f "$dir"/.env.porta.*; fi
+  [ -z "$dir" ] || aqui="$(porta_etiqueta_aqui "$dir")"
+
+  # A draft value that is a channel of ours, malformed or against the checked-out tag is no choice.
+  rascunho="$(porta_no_ficheiro "$dir/.env.partial" APP_IMAGE)"
+  case "$rascunho" in
+    "$IMG_APP:stable"|"$IMG_APP:latest")
+      c_ylw "$(t "⚠ O APP_IMAGE ':{1}' do rascunho não é uma escolha: passo a usar uma versão numerada." "${rascunho##*:}")"
+      rascunho="" ;;
+  esac
+  want="$(porta_versao_da_nossa "$rascunho")"
+  if [ -n "$rascunho" ] && { ! porta_referencia_valida "$rascunho" || { [ -n "$want" ] && [ -n "$aqui" ] && [ "$aqui" != "v$want" ]; }; }; then
+    rascunho=""
+  fi
+  want=""
+  app="$rascunho"
+  if [ -z "$app" ]; then
+    app="$(porta_no_ficheiro "$dir/.env" APP_IMAGE)"
+    # The :stable that .env.selfhost.example ships is not a choice when it comes from the file.
+    if [ "$app" = "$IMG_APP:stable" ]; then
+      c_ylw "$(t "⚠ O APP_IMAGE ':stable' do .env é o do arquivo de exemplo: passo a usar uma versão numerada.")"
+      app=""; do_exemplo=1
+    fi
+  fi
+  [ -z "$env_app" ] || [ -z "$app" ] || [ "$env_app" = "$app" ] \
+    || porta_parar "$(t "APP_IMAGE exportada ({1}) é diferente da do .env ({2}). Fique com uma: tire a variável exportada ou acerte o .env." "$env_app" "$app")"
+  app="${app:-$env_app}"
+
+  # Deliberate way out: this folder's code, images built here.
+  case "$app" in "$IMG_APP":local-*) export ARCANEX_BUILD_LOCAL=1 ;; esac
+  if build_local_pedido; then
+    [ -n "$dir" ] || porta_clonar_e_seguir "" "$script" ${args[@]+"${args[@]}"}
+    if [ -z "$app" ] || [ -n "$(porta_versao_da_nossa "$app")" ] || [[ "$app" == "$IMG_APP":local-* ]] || [ "$app" = "$IMG_APP:latest" ]; then
+      app="$IMG_APP:local-$(git -C "$dir" rev-parse --short HEAD 2>/dev/null || echo src)"
+    fi
+    c_ylw "$(t "⚠ Vou usar o código desta pasta e construir aqui as imagens (ARCANEX_BUILD_LOCAL=1).")"
+    porta_escolher_imagem "$dir" "$app"
+    [ -z "$env_app" ] || export APP_IMAGE="$app"
+    VERSAO_ALVO="${app##*:}"
+    return 0
+  fi
+
+  if [ -n "$app" ]; then
+    want="$(porta_versao_da_nossa "$app")"
+    if [ -z "$want" ]; then
+      # Another image of the owner's choice: respected, and the code stays.
+      c_ylw "$(t "⚠ Uso a imagem escolhida ({1}) e mantenho o código desta pasta: os dois podem não coincidir." "$app")"
+      [ -n "$dir" ] || porta_clonar_e_seguir "" "$script" ${args[@]+"${args[@]}"}
+      # The single-server script goes on into install.sh, which finds containers and reads .env.
+      [ -z "$do_exemplo" ] && [ "$script" != install-single-server.sh ] || porta_escolher_imagem "$dir" "$app"
+      porta_alinhar_rascunho "$dir" "$app"
+      VERSAO_ALVO="${app##*:}"; VERSAO_ALVO="${VERSAO_ALVO##*/}"
+      return 0
+    fi
+    [ -z "$aqui" ] || [ "$aqui" = "v$want" ] \
+      || porta_parar "$(t "APP_IMAGE pede a versão {1}, mas o código desta pasta é o da {2}. Acerte um dos dois." "v$want" "$aqui")"
+  else
+    want="${aqui#v}"
+  fi
+
+  command -v git >/dev/null 2>&1 || porta_parar "$(t "'{1}' não encontrado. Instale antes de continuar." git)"
+  if [ -z "$want" ]; then
+    local mostrar onde=""
+    url="${REPO_URL:-https://github.com/s-actom/arcanexcrm.git}"; mostrar="$url"
+    if [ -n "$dir" ] && git -C "$dir" remote get-url origin >/dev/null 2>&1; then
+      mostrar="$(git -C "$dir" remote get-url origin)"; url=origin; onde="$dir"
+    fi
+    mostrar="$(printf '%s' "$mostrar" | porta_sem_credenciais)"
+    err="$(mktemp)"
+    want="$(ultima_versao_publicada "$url" "$onde" 2>"$err")" \
+      || { porta_erro_do_git "$err"; porta_parar "$(t "Não consegui ler as versões publicadas em {1} (sem rede, sem acesso ou fora do prazo)." "$mostrar")"; }
+    rm -f "$err"
+    [ -n "$want" ] || porta_parar "$(t "Não há nenhuma versão publicada (vX.Y.Z) em {1}." "$mostrar")"
+  fi
+
+  if [ -z "$dir" ]; then
+    porta_conferir_imagens "$want"
+    porta_clonar_e_seguir "$want" "$script" ${args[@]+"${args[@]}"}
+  fi
+
+  if [ "$aqui" != "v$want" ]; then
+    porta_pode_mudar_o_codigo "$dir"
+    local -a raso=()
+    [ "$(git -C "$dir" rev-parse --is-shallow-repository 2>/dev/null)" != true ] || raso=(--depth 1)
+    err="$(mktemp)"
+    GIT_TERMINAL_PROMPT=0 com_prazo 300 git -C "$dir" fetch --quiet ${raso[@]+"${raso[@]}"} -- origin "refs/tags/v$want:refs/tags/v$want" 2>"$err" \
+      && commit="$(git -C "$dir" rev-parse --verify --quiet "refs/tags/v$want^{commit}")" \
+      || { porta_erro_do_git "$err"; porta_parar "$(t "Não consegui obter a etiqueta {1} do repositório (sem rede, sem acesso ou fora do prazo)." "v$want")"; }
+    rm -f "$err"
+  else
+    porta_arvore_limpa "$dir"
+  fi
+  porta_conferir_imagens "$want"
+  VERSAO_ALVO="$want"
+
+  if [ -z "$commit" ]; then
+    porta_manter_o_codigo "$script" "$dir" "$want"
+    return 0
+  fi
+  porta_mudar_o_codigo "$dir" "$want" "$commit"
+  porta_seguir "$dir" "$script" ${args[@]+"${args[@]}"}
+}
+
+porta_escolher_imagem() {  # <dir> <ref> — APP_IMAGE in .env, and in the draft
+  if [ "$(porta_no_ficheiro "$1/.env" APP_IMAGE)" != "$2" ]; then
+    porta_exigir_docker "$1"
+    porta_guardar_env "$1"
+    [ -f "$1/.env" ] || ( umask 077; : > "$1/.env" )
+    chmod 600 "$1/.env" && set_env_var "$1/.env" APP_IMAGE "$2" || porta_nao_gravou
+    porta_largar_env
+    export ARCANEX_PORTA_PREPAROU=1
+  fi
+  porta_alinhar_rascunho "$1" "$2"
+}
+
+# The code is already the version's. install.sh creates no .env here (it defaults to
+# VERSAO_ALVO), only aligning the lines that would win. The single-server script writes it:
+# it goes on into install.sh, which may find containers by then and needs the version on file.
+porta_manter_o_codigo() {  # <script> <dir> <X.Y.Z>
+  local script="$1" dir="$2" v="$3" par chave mudar=""
+  WACALLS_IMAGE="$(porta_imagem_wacalls "$dir" "$v")"; export WACALLS_IMAGE
+  local -a linhas=("APP_IMAGE=$IMG_APP:$v" "WORKER_IMAGE=$IMG_WORKER:$v" "SCHEDULER_IMAGE=$IMG_SCHEDULER:$v"
+    "VOICE_AGENT_IMAGE=$IMG_VOICE_AGENT:$v" "WACALLS_IMAGE=$WACALLS_IMAGE")
+  for par in "${linhas[@]}"; do
+    chave="${par%%=*}"
+    if [ "$script" = install-single-server.sh ] || grep -q "^$chave=" "$dir/.env" 2>/dev/null; then
+      [ "$(porta_no_ficheiro "$dir/.env" "$chave")" = "${par#*=}" ] || mudar=1
+    fi
+  done
+  if [ -n "$mudar" ]; then
+    porta_exigir_docker "$dir"
+    porta_guardar_env "$dir"
+    if [ "$script" = install-single-server.sh ]; then
+      porta_gravar_imagens "$dir" "$v" || porta_nao_gravou
+    else
+      for par in "${linhas[@]}"; do
+        ! grep -q "^${par%%=*}=" "$dir/.env" || set_env_var "$dir/.env" "${par%%=*}" "${par#*=}" || porta_nao_gravou
+      done
+    fi
+    porta_largar_env
+    export ARCANEX_PORTA_PREPAROU=1
+  fi
+  porta_alinhar_rascunho "$dir" "$IMG_APP:$v"
+}
+
+porta_mudar_o_codigo() {  # <dir> <X.Y.Z> <commit of the tag>
+  local dir="$1" v="$2" commit="$3" err marca
+  porta_exigir_docker "$dir"
+  err="$(mktemp)"
+  git -C "$dir" update-index -q --refresh >/dev/null 2>&1 || true
+  git -C "$dir" read-tree -n -u -m HEAD "refs/tags/v$v" 2>"$err" \
+    || { porta_erro_do_git "$err"; porta_parar "$(t "O git recusou passar o código para a versão {1} (o motivo está acima)." "v$v")"; }
+  # The version goes into .env BEFORE the code changes: a cut in between, or an older
+  # installer that knows nothing of this, still installs exactly this version.
+  porta_guardar_env "$dir"
+  porta_gravar_imagens "$dir" "$v" || porta_nao_gravou
+  marca="$(git -C "$dir" rev-parse --absolute-git-dir)/arcanex-porta-troca"
+  printf '%s' "$v" > "$marca"
+  PORTA_COMMIT="$commit"
+  if ! git -C "$dir" -c advice.detachedHead=false checkout --quiet "refs/tags/v$v" 2>"$err" \
+     || [ "$(git -C "$dir" rev-parse HEAD)" != "$commit" ]; then
+    porta_erro_do_git "$err"
+    porta_repor_env
+    porta_reparar_troca "$dir"
+    if [ -n "$(git -C "$dir" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+      printf '%s' "$v" > "$marca"; PORTA_MISTURADO=1
+      porta_parar "$(t "A troca para a versão {1} ficou a meio e há arquivos misturados. Rode o mesmo comando outra vez: eu reparo." "v$v")"
+    fi
+    porta_parar "$(t "O git não conseguiu passar o código para a versão {1}. Os arquivos voltaram ao que eram." "v$v")"
+  fi
+  rm -f "$err" "$marca"
+  porta_largar_env
+  porta_alinhar_rascunho "$dir" "$IMG_APP:$v"
+  export ARCANEX_PORTA_PREPAROU=1
+}
+
+porta_seguir() {  # <dir> <script> [arguments] — the kit of that code goes on from here
+  local dir="$1" script="$2"; shift 2
+  trap - EXIT
+  cd "$dir" && exec bash "$dir/selfhost-kit/$script" "$@"
+}
+
+# Outside the repository: the clone is born on the version (empty = the default branch,
+# for a deliberate choice), and its own kit goes on.
+porta_clonar_e_seguir() {  # <X.Y.Z or empty> <script> [arguments]
+  local v="$1" script="$2" mostrar err; shift 2
+  local -a ramo=()
+  [ -z "$v" ] || ramo=(--branch "v$v")
+  [ ! -e "$PORTA_DIR" ] \
+    || porta_parar "$(t "A pasta {1} já existe e não é o CRM. Rode de outra pasta." "$PORTA_DIR")"
+  mostrar="$(printf '%s' "$REPO_URL" | porta_sem_credenciais)"
+  c_ylw "$(t "Clonando {1} ..." "$mostrar")"
+  err="$(mktemp)"
+  GIT_TERMINAL_PROMPT=0 com_prazo 900 git clone --quiet --depth 1 ${ramo[@]+"${ramo[@]}"} -- "$REPO_URL" "$PORTA_DIR" 2>"$err" \
+    || { porta_erro_do_git "$err"; porta_parar "$(t "Não consegui clonar {1} (sem rede, sem acesso ou fora do prazo)." "$mostrar")"; }
+  rm -f "$err"
+  if [ -n "$v" ]; then
+    # --branch prefers a branch that has the name of the tag: only the tag counts.
+    if [ "$(git -C "$PORTA_DIR" rev-parse HEAD)" != "$(git -C "$PORTA_DIR" rev-parse -q --verify "refs/tags/v$v^{commit}")" ]; then
+      rm -rf "$PORTA_DIR"  # the clone made just above
+      porta_parar "$(t "O clone não ficou na etiqueta {1} (há um ramo com o mesmo nome no repositório?)." "v$v")"
+    fi
+    porta_gravar_imagens "$PORTA_DIR" "$v" \
+      || porta_parar "$(t "Não consegui gravar o .env (disco cheio ou sem permissão).")"
+    export ARCANEX_PORTA_PREPAROU=1
+  fi
+  porta_seguir "$PORTA_DIR" "$script" "$@"
 }
 
 # Instalação nova usa uma única versão numérica nas quatro imagens próprias e
@@ -4407,6 +4854,14 @@ gravar_imagens() {
   # não no `stable` móvel do default do compose.
   set_env_var "$envfile" VOICE_AGENT_IMAGE       "${IMG_VOICE_AGENT}:${versao}"
   set_env_var "$envfile" VOICE_AGENT_PULL_POLICY "$politica"
+  # WaCalls follows only when it is our image with a version number; a channel or an image
+  # the owner chose stays. Exported too: compose prefers the environment over .env.
+  local wacalls
+  wacalls="$(sed -n 's/^WACALLS_IMAGE=//p' "$envfile" 2>/dev/null | tail -1 | tr -d "\"'")"
+  if [[ "$versao" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$wacalls" =~ ^"$IMG_NS"/arcanexcrm-wacalls:v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    export WACALLS_IMAGE="$IMG_NS/arcanexcrm-wacalls:v$versao"
+    set_env_var "$envfile" WACALLS_IMAGE "$WACALLS_IMAGE"
+  fi
   # Os `*_PULL_POLICY` também, e AQUI dentro pela mesma razão do WAHA (abaixo):
   # o `.env` acabou de mudar, mas o ambiente do processo ainda tem o valor do
   # `load_env` — e é o ambiente que o Compose lê. Sem esta releitura, um
