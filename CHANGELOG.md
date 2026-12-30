@@ -24,6 +24,20 @@ The public release line starts at `1.0.0`.
 
 Existing installations apply the locale schema migration before serving Dutch. The self-host update applies it through the current baseline.
 
+### Changed
+
+- **Nuvemshop:** a store is connected to one organization at a time. Signing in to the store from another organization moves the connection there, disconnects the previous one and records the change in its audit log.
+- **Voice calls:** the server alone records the linked device, and each voice session belongs to one channel.
+- **AI agents:** the published version of an agent is always one of its own organization.
+
+### Fixed
+
+- Disconnecting voice calls works again.
+
+### Requires attention
+
+- The update does not delete anything. When it finds a link it cannot keep, it turns that link off and leaves a notice in the Central that says what to reconnect or choose again: a Nuvemshop store, a voice device, or the published version of an agent.
+
 ## [1.3.3] — 2026-12-28
 
 ### Changed

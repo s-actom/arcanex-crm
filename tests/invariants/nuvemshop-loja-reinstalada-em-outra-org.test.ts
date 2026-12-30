@@ -2,10 +2,9 @@
  * A MESMA LOJA DA NUVEMSHOP RECONECTADA EM OUTRA ORGANIZAÇÃO (revisão do #6664).
  *
  * Os webhooks acham a organização pelo número da loja com `.maybeSingle()`, e o
- * `store_id` da Nuvemshop não tem índice único entre organizações. A linha que
- * ficava na organização antiga fazia o número casar com duas linhas, e TODO
- * aviso da loja respondia 404 (ou 200 `tenant_not_found`): o `customers/redact`
- * se perdia junto.
+ * `store_id` da Nuvemshop só tem uma ligação ativa por loja (migration 9861).
+ * Cada aviso da loja, `customers/redact` incluído, chega a uma única organização:
+ * a que provou por último o acesso à loja.
  *
  * O teste roda o CALLBACK, as ROTAS e o WORKER de LGPD de verdade contra o
  * Postgres do `pnpm test:db` (só o transporte do Supabase é trocado por
@@ -16,8 +15,8 @@
  *  - os avisos da loja e os pedidos de cliente vão SÓ para a organização nova;
  *  - a trava do `store/redact`: perto de uma troca, o pedido vai para revisão
  *    sem destruir nada; longe dela, o fluxo normal segue;
- *  - a corrida (duas conectadas): as quatro rotas respondem 409 auditado, e só
- *    para quem assina.
+ *  - the change of owner is all or nothing. The answer for an ambiguous store
+ *    lookup is covered in tests/unit/nuvemshop-webhook-ambiguous-store.test.ts.
  */
 import { createHmac, randomUUID } from "node:crypto";
 import pg from "pg";
@@ -27,6 +26,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 import type * as ModuloOauth from "@/lib/nuvemshop/oauth";
 import type { EventRow } from "@/lib/event-log/dispatcher";
+import { assinarVinculo, NOME_DO_VINCULO } from "@/lib/agenda/google/vinculo";
 import { pgComoSupabase } from "../pg-como-supabase";
 
 const h = vi.hoisted(() => ({
@@ -34,6 +34,7 @@ const h = vi.hoisted(() => ({
   orgDoState: "",
   usuario: "",
   lojaDaTroca: "",
+  nonce: "",
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => database }));
@@ -42,16 +43,17 @@ vi.mock("@/lib/logger", () => ({
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 vi.mock("@/lib/email/roteador", () => ({ sendEmail: vi.fn(async () => ({ ok: true, id: "m1" })) }));
-vi.mock("@/lib/env", () => ({ env: { NEXT_PUBLIC_APP_URL: "http://localhost:3000" } }));
+vi.mock("@/lib/env", () => ({ env: { NEXT_PUBLIC_APP_URL: "http://localhost:3000", INTERNAL_SECRET: "a-test-secret-with-enough-length" } }));
 vi.mock("@/lib/branding/saida", () => ({ marcaDaSaida: async () => ({ nome: "Teste" }) }));
 vi.mock("@/lib/impersonate/support", () => ({ supportCallbackWriteAllowed: async () => true }));
 vi.mock("@/lib/instalacao/config", () => ({ valorDaInstalacao: async () => ({ valor: null }) }));
 vi.mock("@/lib/nuvemshop/state", () => ({
+  CAMINHO_DO_CALLBACK: "/api/v1/integrations/nuvemshop/callback",
   verifyState: () => ({
     orgId: h.orgDoState,
     userId: h.usuario,
     authSessionId: "sessao-teste",
-    nonce: randomUUID(),
+    nonce: h.nonce,
     expMs: Date.now() + 60_000,
   }),
 }));
@@ -161,8 +163,11 @@ function assinado(rota: string, corpo: Record<string, unknown>, assinar = true):
 async function conectarPeloCallback(org: string, loja: string): Promise<number> {
   h.orgDoState = org;
   h.lojaDaTroca = loja;
+  h.nonce = randomUUID();
   const res = await callback(
-    new NextRequest("http://localhost/api/v1/integrations/nuvemshop/callback?code=c&state=s"),
+    new NextRequest("http://localhost/api/v1/integrations/nuvemshop/callback?code=c&state=s", {
+      headers: { cookie: `${NOME_DO_VINCULO}=${assinarVinculo(h.nonce, "a-test-secret-with-enough-length")}` },
+    }),
   );
   return res.status;
 }
@@ -295,8 +300,33 @@ async function processar(org: string, pedido: string): Promise<{ detail?: string
   return { detail: r.detail, linha: rows[0] };
 }
 
-const auditadas = (acao: string) =>
-  h.auditoria.mock.calls.map(([e]) => e).filter((e) => e["action"] === acao);
+async function releaseAudit(org: string): Promise<unknown[]> {
+  const { rows } = await pool.query(
+    `select resource_type, resource_id, metadata, bypassed_rls from public.api_audit_log
+      where organization_id = $1 and action = 'nuvemshop.store_released_to_other_org'`,
+    [org],
+  );
+  return rows;
+}
+
+/** Makes the database refuse one kind of write for one organization while `fn` runs. */
+async function withRefusedWrite(org: string, status: string, fn: () => Promise<unknown>): Promise<void> {
+  await pool.query(`
+    create or replace function public.test_refuse_store_write() returns trigger language plpgsql as $$
+    begin
+      if new.organization_id = '${org}' and new.status = '${status}' then
+        raise exception 'refused_by_test';
+      end if;
+      return new;
+    end $$;
+    create trigger zz_test_refuse_store_write before insert or update on public.tenant_integrations
+      for each row execute function public.test_refuse_store_write();`);
+  try {
+    await fn();
+  } finally {
+    await pool.query("drop trigger zz_test_refuse_store_write on public.tenant_integrations");
+  }
+}
 
 beforeAll(async () => {
   process.env.NUVEMSHOP_APP_ID = "6664";
@@ -344,17 +374,16 @@ describe("Nuvemshop: a mesma loja reconectada em outra organização", () => {
       expect(linha).toMatchObject({ status: "disconnected", token: "", renovacao: null });
       expect(linha.store_metadata).not.toHaveProperty("store_id");
 
-      // Auditado na organização ANTIGA, só com ids.
-      expect(auditadas("nuvemshop.store_released_to_other_org")).toEqual([
+      // Audited in the previous organization, ids only.
+      expect(await releaseAudit(antiga)).toEqual([
         {
-          action: "nuvemshop.store_released_to_other_org",
-          organizationId: antiga,
-          resourceType: "tenant_integration",
-          resourceId: linha.id,
+          resource_type: "tenant_integration",
+          resource_id: linha.id,
           metadata: { store_id: loja },
-          bypassedRls: true,
+          bypassed_rls: true,
         },
       ]);
+      expect(await releaseAudit(nova)).toEqual([]);
     },
   );
 
@@ -491,52 +520,32 @@ describe("Nuvemshop: a trava do store/redact perto de uma troca de organização
   });
 });
 
-describe("Nuvemshop: a mesma loja CONECTADA em duas organizações (a corrida)", () => {
-  let loja: string;
-  let orgC: string;
-  let orgD: string;
+describe("Nuvemshop: the store link changes owner all or nothing", () => {
+  it("reconnecting the same store in the same organization keeps it connected, with no transfer recorded", async () => {
+    const [org, other, loja, otherStore] = [await novaOrg(), await novaOrg(), novaLoja(), novaLoja()];
+    await inserirIntegracao(org, loja, "healthy");
+    await inserirIntegracao(other, otherStore, "healthy");
 
-  beforeAll(async () => {
-    [orgC, orgD, loja] = [await novaOrg(), await novaOrg(), novaLoja()];
-    // Duas conexões simultâneas: cada callback liberou a outra ANTES de a outra
-    // gravar. O callback sozinho não produz este estado; a corrida, sim.
-    await inserirIntegracao(orgC, loja, "healthy");
-    await inserirIntegracao(orgD, loja, "healthy");
+    expect(await conectarPeloCallback(org, loja)).toBe(200);
+
+    expect(await integracaoDa(org)).toMatchObject({ status: "healthy", store_metadata: { store_id: loja } });
+    expect((await integracaoDa(org)).token).not.toBe("");
+    expect(await integracaoDa(other)).toMatchObject({ status: "healthy", store_metadata: { store_id: otherStore } });
+    expect(await releaseAudit(org)).toEqual([]);
   });
 
-  const rotas = [
-    ["customer/redact", "customer-redact", (r: NextRequest) => postCustomerRedact(r)],
-    ["customer/data_request", "customer-data-request", (r: NextRequest) => postCustomerDataRequest(r)],
-    ["store/redact", "store-redact", (r: NextRequest) => postStoreRedact(r)],
-    [
-      "order/created",
-      "order-created",
-      (r: NextRequest) => postEvento(r, { params: Promise.resolve({ event: "order-created" }) }),
-    ],
-  ] as const;
+  it.each([
+    ["the new link cannot be written", "new", "healthy"],
+    ["the previous link cannot be released", "previous", "disconnected"],
+  ] as const)("when %s, the previous organization stays connected", async (_label, side, status) => {
+    const [previous, next, loja] = [await novaOrg(), await novaOrg(), novaLoja()];
+    await inserirIntegracao(previous, loja, "healthy");
 
-  it.each(rotas)("%s responde 409 auditado, não 404 calado, e não cria pedido", async (evento, rota, post) => {
-    const res = await post(assinado(rota, { store_id: loja, event: evento, id: 1, customer: { id: 503 } }));
-    expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({
-      error: { code: "state_conflict", message: "store_id_in_multiple_organizations" },
-    });
-    expect(h.auditoria).toHaveBeenCalledWith({
-      action: "nuvemshop.webhook_store_in_multiple_orgs",
-      metadata: { store_id: loja, event: evento },
-    });
-    const { rows } = await pool.query<{ n: number }>(
-      "select count(*)::int as n from public.lgpd_requests where organization_id = any($1)",
-      [[orgC, orgD]],
-    );
-    expect(rows[0]?.n).toBe(0);
-  });
+    await withRefusedWrite(side === "new" ? next : previous, status, () => conectarPeloCallback(next, loja));
 
-  it("sem assinatura: 401 e nada na auditoria", async () => {
-    const res = await postCustomerRedact(
-      assinado("customer-redact", { store_id: loja, customer: { id: 504 } }, false),
-    );
-    expect(res.status).toBe(401);
-    expect(h.auditoria).not.toHaveBeenCalled();
+    expect(await integracaoDa(previous)).toMatchObject({ status: "healthy", store_metadata: { store_id: loja } });
+    expect((await integracaoDa(previous)).token).not.toBe("");
+    expect(await integracaoDa(next)).toBeUndefined();
+    expect(await releaseAudit(previous)).toEqual([]);
   });
 });

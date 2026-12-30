@@ -81,7 +81,7 @@ import { sincronizar } from "@/lib/cobranca/sincronizar";
 import { logger } from "@/lib/logger";
 import { NuvemshopApiClient } from "@/lib/nuvemshop/api-client";
 import { BUCKET_DO_AVATAR_DO_PERFIL, PREFIXO_DO_AVATAR } from "@/lib/profile/avatar";
-import { desligarSessaoDeVozNoTransporte } from "@/lib/voice/desparear";
+import { desligarSessaoDeVozNoTransporte, sessoesDeVozDaOrganizacao } from "@/lib/voice/desparear";
 import { getWacallsClient } from "@/lib/wacalls/client";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 
@@ -192,12 +192,13 @@ const MENSAGEM_DE_ASSINATURA_VIVA =
   "Esta empresa ainda tem assinatura ativa no provedor de cobrança. Cancele a assinatura antes de excluir: excluí-la agora deixaria o provedor cobrando sem ninguém aqui para cancelar.";
 
 /** Passo 3 — a voz é por organização, não por canal; o id veio do inventário. */
-async function desligarVoz(orgId: string, sessaoDeVoz: string | null): Promise<DesfechoExterno> {
+async function desligarVoz(orgId: string, { sessaoDeVoz, canais }: InventarioDeCanais): Promise<DesfechoExterno> {
   const wacalls = getWacallsClient();
-  if (!wacalls || !sessaoDeVoz) return "nao_se_aplica";
+  if (!wacalls || (!sessaoDeVoz && !canais.some((c) => c.provider === "wacalls"))) return "nao_se_aplica";
   try {
-    await desligarSessaoDeVozNoTransporte(wacalls, sessaoDeVoz);
-    return "ok";
+    const sessoes = await sessoesDeVozDaOrganizacao(wacalls, orgId, sessaoDeVoz);
+    for (const sessao of sessoes) await desligarSessaoDeVozNoTransporte(wacalls, sessao);
+    return sessoes.length > 0 ? "ok" : "nao_se_aplica";
   } catch (err) {
     logger.warn("[exclusao] falha ao desligar a voz", {
       organization_id: orgId,
@@ -556,7 +557,7 @@ async function concluirDepoisDoCommit(
 
     // 3. Depois do commit, o que fala com o mundo — só com o inventário.
     const canais = await desligarCanaisInventariados(depois.inventario);
-    const voz = await desligarVoz(entrada.orgId, depois.inventario.sessaoDeVoz);
+    const voz = await desligarVoz(entrada.orgId, depois.inventario);
     const nuvemshop = await desligarNuvemshop(entrada.orgId, depois.loja);
 
     // 4 e 5. Registrados.

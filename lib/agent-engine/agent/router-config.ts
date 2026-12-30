@@ -171,7 +171,7 @@ export async function loadActiveRouter(
      left join ai_agents a
        on a.id = m.agent_id and a.organization_id = m.organization_id and a.archived_at is null
      left join ai_agent_versions v
-       on v.id = a.published_version_id and v.status = 'published'
+       on v.id = a.published_version_id and v.organization_id = a.organization_id and v.status = 'published'
      where m.router_id = $1
        and m.organization_id = $2
      order by m.position asc, m.intent_name asc`,

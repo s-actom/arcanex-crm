@@ -28,6 +28,7 @@ import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { comIdDaRequisicao, fail } from "@/lib/api/wrappers";
 import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { isMediaPathInOrganization } from "@/lib/messaging/media/upload-validation";
 import { assinarMidiaParaONavegador } from "@/lib/messaging/media/midia-no-navegador";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { refuseUnseen } from "@/lib/contacts/session-sees";
@@ -86,7 +87,8 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     .eq("organization_id", org.orgId)
     .maybeSingle();
   if (error) return fail("internal_error", t("Erro ao buscar nota."), 500, { requestId });
-  if (!nota || !nota.media_storage_path) {
+  // Service-role signing below ignores storage RLS, so the path is checked first, as in the message route.
+  if (!nota?.media_storage_path || !isMediaPathInOrganization(nota.media_storage_path, org.orgId)) {
     // Nota sem anexo não é erro de servidor: não há o que servir.
     return fail("not_found", t("Nota sem anexo."), 404, { requestId });
   }
