@@ -250,6 +250,31 @@ describe("POST /api/v1/financeiro/comandas/[id]/estornar — o motivo não vaza 
       motivo_chars: MOTIVO_DO_ESTORNO.length,
     });
   });
+
+  it("answers 409 and records nothing when an entry has no counter-entry", async () => {
+    sessao({ "rpc:fn_estornar_comanda": { data: null, error: { message: "estorno_incompleto" } } });
+    const { POST } = await import("@/app/api/v1/financeiro/comandas/[id]/estornar/route");
+
+    const res = await POST(
+      req(`http://localhost/api/v1/financeiro/comandas/${COMANDA}/estornar`, { reason: "duplicada" }, "POST"),
+      ctx,
+    );
+    expect(res.status).toBe(409);
+    expect(auditSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("a sale that uses a record of another organization", () => {
+  it.each(["estornar", "finalizar"] as const)("%s answers 409, says where to look and records nothing", async (acao) => {
+    sessao({ [`rpc:fn_${acao}_comanda`]: { data: null, error: { message: "vinculos_da_organizacao_da_linha" } } });
+    const { POST } = await (acao === "estornar"
+      ? import("@/app/api/v1/financeiro/comandas/[id]/estornar/route")
+      : import("@/app/api/v1/financeiro/comandas/[id]/finalizar/route"));
+    const res = await POST(req(`http://localhost/api/v1/financeiro/comandas/${COMANDA}/${acao}`, { reason: "duplicada", payment_method_id: CONTATO }, "POST"), ctx);
+    expect(res.status).toBe(409);
+    expect(JSON.stringify(await res.json())).toContain("em Faturamento");
+    expect(auditSpy).not.toHaveBeenCalled();
+  });
 });
 
 describe("POST /api/v1/financeiro/fidelidade — o motivo não vaza para o audit", () => {

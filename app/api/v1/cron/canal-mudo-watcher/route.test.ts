@@ -299,7 +299,7 @@ describe("canal-mudo-watcher", () => {
         // Com agente no ar, a saída é a de sempre — é este o caso em que
         // "autorize os números de teste" resolve, e a frase não pode mudar.
         {
-          versoes: [{ id: "v1", agent_id: "a1", channel_session_id: CANAL, status: "published" }],
+          versoes: [{ id: "v1", organization_id: ORG, agent_id: "a1", channel_session_id: CANAL, status: "published" }],
           agentes: [
             { id: "a1", archived_at: null, paused_at: null, published_version_id: "v1" },
           ],
@@ -366,7 +366,7 @@ describe("canal-mudo-watcher", () => {
     const cap = vazio();
     vi.mocked(createAdminClient).mockReturnValue(
       admin([canalMudo({ display_name: "instagram · loja" })], [], cap, {
-        versoes: [{ id: "v1", agent_id: "a1", channel_session_id: CANAL, status: "published" }],
+        versoes: [{ id: "v1", organization_id: ORG, agent_id: "a1", channel_session_id: CANAL, status: "published" }],
         agentes: [
           {
             id: "a1",
@@ -427,7 +427,7 @@ describe("canal-mudo-watcher", () => {
     const cap = vazio();
     vi.mocked(createAdminClient).mockReturnValue(
       admin([canalMudo()], [], cap, {
-        roteadores: [{ channel_session_id: CANAL, is_active: false }],
+        roteadores: [{ organization_id: ORG, channel_session_id: CANAL, is_active: false }],
       }) as never,
     );
 
@@ -444,7 +444,7 @@ describe("canal-mudo-watcher", () => {
     const cap = vazio();
     vi.mocked(createAdminClient).mockReturnValue(
       admin([canalMudo({ display_name: "WhatsApp loja" })], [], cap, {
-        versoes: [{ id: "v1", agent_id: "a1", channel_session_id: CANAL, status: "published" }],
+        versoes: [{ id: "v1", organization_id: ORG, agent_id: "a1", channel_session_id: CANAL, status: "published" }],
         agentes: [
           { id: "a1", archived_at: null, paused_at: null, published_version_id: "v1" },
         ],

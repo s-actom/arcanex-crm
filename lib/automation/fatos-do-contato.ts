@@ -136,6 +136,7 @@ async function lerHorariosFuturos(
     .from("calendar_appointments")
     .select("starts_at, calendar_event_types(name)")
     .eq("organization_id", organizationId)
+    .eq("calendar_event_types.organization_id", organizationId)
     .eq("contact_id", contactId)
     .in("status", [...STATUS_MARCADOS])
     .gte("starts_at", agora)

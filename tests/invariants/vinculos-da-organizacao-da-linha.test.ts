@@ -166,15 +166,7 @@ describe("as outras tabelas que a sessão grava", () => {
          and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polpermissive and p.polcmd in ('*', 'a', 'w'))
          and not exists (select 1 from pg_trigger t where t.tgrelid = c.oid and t.tgname = '0_vinculos_da_organizacao_da_linha')
        order by 1;`).split("\n");
-    expect(semConferencia).toEqual([
-      "conversation_drafts", // policy: a conversa é da organização da linha
-      "conversation_notes", // policy: a conversa é da organização da linha
-      "conversations", // fn_contato_e_canal_da_organizacao_da_linha (9792)
-      "crm_lead_attachments", // policy: o negócio é da organização da linha
-      "crm_leads", // fn_lead_so_liga_a_propria_empresa (0403)
-      "crm_proposals", // fn_verificar_org_da_proposta (0465)
-      "messages", // policy: contato e canal da própria conversa
-    ]);
+    expect(semConferencia, "every table has the rule (migration 9865)").toEqual([""]);
   });
 });
 

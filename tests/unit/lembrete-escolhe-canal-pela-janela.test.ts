@@ -70,7 +70,7 @@ const compromisso = {
   starts_at: new Date(Date.now() + 30 * 60_000).toISOString(), created_at: null, location_details: null,
   reminder_sent_offsets_minutes: null, organizations: { status: "active" },
   calendar_event_types: {
-    name: "Consulta", reminder_enabled: true, reminder_minutes_before: 60, reminder_extra_offsets_minutes: null,
+    organization_id: "org-1", name: "Consulta", reminder_enabled: true, reminder_minutes_before: 60, reminder_extra_offsets_minutes: null,
     reminder_template_name: null, reminder_body: null, reminder_bodies: null, location_details: null,
   },
 };

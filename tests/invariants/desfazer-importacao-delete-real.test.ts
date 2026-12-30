@@ -265,4 +265,13 @@ describe("desfazer importação: com todos os módulos do catálogo instalados",
     sql(`insert into public.loyalty_ledger (organization_id, contact_id, points, reason) values ('${ORG}', '${contato("11")}', 10, 'teste');`);
     esperaQueOContatoFique(desfazer(ORG, "11"), "11");
   });
+
+  it("points stored in another organization keep the contact too, and stay", () => {
+    semearLote(ORG, "12");
+    sql(`begin; set local session_replication_role = replica;
+      insert into public.loyalty_ledger (organization_id, contact_id, points, reason) values ('${VIZINHA}', '${contato("12")}', 10, 'stored');
+      commit;`);
+    esperaQueOContatoFique(desfazer(ORG, "12"), "12");
+    expect(sql(`select count(*) from public.loyalty_ledger where contact_id = '${contato("12")}';`)).toBe("1");
+  });
 });

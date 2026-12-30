@@ -57,7 +57,18 @@ function criarAdmin() {
   return {
     from(tabela: string) {
       if (tabela === "financial_entries") {
+        // The lookup that confirms an existing entry after a refused insert.
+        const filtros: Record<string, unknown> = {};
+        const busca = {
+          eq: (coluna: string, valor: unknown) => ((filtros[coluna] = valor), busca),
+          limit: () => busca,
+          maybeSingle: async () => ({
+            data: banco.lancamentos.has(`${filtros.recurring_entry_id}|${filtros.entry_date}`) ? { id: "e" } : null,
+            error: null,
+          }),
+        };
         return {
+          select: () => busca,
           insert: async (linha: Record<string, unknown>) => {
             banco.inserts.push(linha);
             const chave = `${linha.recurring_entry_id}|${linha.entry_date}`;
@@ -76,6 +87,11 @@ function criarAdmin() {
         };
       }
       if (tabela === "recurring_entries") return consultaDeMoldes();
+      // A created entry closes its notice; no notice is stored here.
+      if (tabela === "agent_inbox_items") {
+        const aviso = { update: () => aviso, eq: () => aviso, gte: () => aviso, select: async () => ({ data: [], error: null }) };
+        return aviso;
+      }
       throw new Error(`tabela inesperada no dublê: ${tabela}`);
     },
   };

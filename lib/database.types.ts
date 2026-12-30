@@ -20293,6 +20293,7 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: undefined;
       };
+      fn_aplicar_vinculos_da_organizacao: { Args: Record<PropertyKey, never>; Returns: undefined };
       fn_apply_mfa_session_locks: {
         Args: Record<PropertyKey, never>;
         Returns: undefined;

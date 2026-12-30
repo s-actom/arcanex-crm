@@ -448,10 +448,10 @@ export function createPgAdminClient(pool: pg.Pool): TurnBridgeAdminClient {
       const body = rows[0]?.body;
       return typeof body === "string" ? body : null;
     },
-    async loadEnrollmentEvents(enrollmentId) {
+    async loadEnrollmentEvents(enrollmentId, orgId) {
       const { rows } = await pool.query(
-        `select node_id, idempotency_key, event_type, payload from followup_enrollment_events where enrollment_id = $1 order by created_at asc`,
-        [enrollmentId],
+        `select node_id, idempotency_key, event_type, payload from followup_enrollment_events where enrollment_id = $1 and organization_id = $2 order by created_at asc`,
+        [enrollmentId, orgId],
       );
       return rows;
     },

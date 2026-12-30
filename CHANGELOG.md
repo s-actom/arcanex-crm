@@ -26,9 +26,12 @@ Existing installations apply the locale schema migration before serving Dutch. T
 
 ### Changed
 
+- **Records only point to records of the same organization.** The database now applies this rule to every link between two company tables that a signed-in person writes, including the tables of optional modules installed now or later, and to sales, finance, agent, follow-up and import records whoever writes them. A reference that does not exist and one from another organization get the same answer.
 - **Nuvemshop:** a store is connected to one organization at a time. Signing in to the store from another organization moves the connection there, disconnects the previous one and records the change in its audit log.
 - **Voice calls:** the server alone records the linked device, and each voice session belongs to one channel.
 - **AI agents:** the published version of an agent is always one of its own organization.
+- **Sales:** a sale is shown as reversed only when every entry has its counter-entry.
+- **Recurring entries:** when the entry of the month is not created, administrators get a notice in the Central with a link to Revenue.
 
 ### Fixed
 
@@ -37,6 +40,7 @@ Existing installations apply the locale schema migration before serving Dutch. T
 ### Requires attention
 
 - The update does not delete anything. When it finds a link it cannot keep, it turns that link off and leaves a notice in the Central that says what to reconnect or choose again: a Nuvemshop store, a voice device, or the published version of an agent.
+- Financial records are never changed by the update. If one needs review, administrators get a notice in the Central.
 
 ## [1.3.3] — 2026-12-28
 

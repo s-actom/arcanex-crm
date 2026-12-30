@@ -349,21 +349,24 @@ describe("ai_agent_version_channels — cercas da fatia 1", () => {
     expect(passou).toBe(false);
   });
 
-  // FK composta (organization_id, id): a checagem de FK não passa pela RLS, então
-  // só ela amarra a versão e o número à MESMA organização da linha. O admin de A
-  // passa na policy (organization_id = A); o que barra é o banco.
+  // The admin of A passes the policy (organization_id = A), and the database refuses. For the session the rule of
+  // migration 9865 answers first; the composite key (organization_id, id) holds for the server too.
   it.each([
     ["o número", VERSION_A, SESS_B],
     ["a versão", VERSION_B, SESS_A],
   ])("a linha de A não aponta para %s de OUTRA organização (FK composta)", (_o, versao, numero) => {
+    const insert = `insert into public.ai_agent_version_channels
+          (organization_id, agent_version_id, channel_session_id)
+          values ('${ORG_A}', '${versao}', '${numero}');`;
     expect(() =>
       sql(`
         set role authenticated;
         select set_config('request.jwt.claims', '{"sub":"${USER_A}"}', false);
-        insert into public.ai_agent_version_channels
-          (organization_id, agent_version_id, channel_session_id)
-          values ('${ORG_A}', '${versao}', '${numero}');
+        ${insert}
       `),
-    ).toThrow(/violates foreign key constraint "ai_agent_version_channels_(versao|numero)_da_org_fk"/);
+    ).toThrow(/ERROR:  vinculos_da_organizacao_da_linha/);
+    expect(() => sql(insert)).toThrow(
+      /violates foreign key constraint "ai_agent_version_channels_(versao|numero)_da_org_fk"/,
+    );
   });
 });

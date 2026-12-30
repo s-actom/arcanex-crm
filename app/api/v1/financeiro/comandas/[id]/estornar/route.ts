@@ -52,6 +52,22 @@ function traduzirErro(mensagem: string): { code: string; status: number; texto: 
       texto: "Só comanda finalizada pode ser estornada. Comanda aberta se cancela.",
     };
   }
+  // The money did not leave the till for every entry, so the sale is not answered as reversed.
+  if (mensagem.includes("estorno_incompleto")) {
+    return {
+      code: "conflict",
+      status: 409,
+      texto: "O estorno não foi concluído: há lançamentos desta comanda sem devolução no caixa. Confira em Faturamento.",
+    };
+  }
+  // Paid entries never change, so trying again gives the same answer.
+  if (mensagem.includes("vinculos_da_organizacao_da_linha")) {
+    return {
+      code: "conflict",
+      status: 409,
+      texto: "Esta comanda não pode ser estornada aqui: ela usa uma conta, uma forma de pagamento ou um cliente que não é desta empresa. Se devolver o dinheiro ao cliente, lance a saída à mão em Faturamento.",
+    };
+  }
   return null;
 }
 

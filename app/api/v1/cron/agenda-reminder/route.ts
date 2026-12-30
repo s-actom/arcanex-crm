@@ -186,6 +186,7 @@ const LIMITE_DA_VARREDURA = 200;
 const MAIOR_ANTECEDENCIA_MS = 43_200 * 60_000;
 
 interface TipoDoCompromisso {
+  organization_id: string;
   reminder_channel_session_id?: string | null;
   /** Modelo aprovado para quando a janela de 24 h do cliente fechou (`lib/agenda/lembrete-por-modelo.ts`). */
   reminder_meta_template_id?: string | null;
@@ -244,8 +245,9 @@ interface CompromissoAVencer {
 /** O join do PostgREST devolve objeto ou array conforme a cardinalidade inferida. */
 function tipoDe(linha: CompromissoAVencer): TipoDoCompromisso | null {
   const t = linha.calendar_event_types;
-  if (!t) return null;
-  return Array.isArray(t) ? (t[0] ?? null) : t;
+  const tipo = Array.isArray(t) ? t[0] : t;
+  // The sweep covers every organization, so the type is matched against its own appointment here.
+  return tipo?.organization_id === linha.organization_id ? tipo : null;
 }
 
 /**
@@ -645,7 +647,7 @@ async function handle(req: NextRequest): Promise<Response> {
     .from("calendar_appointments")
     .select(
       "id, organization_id, contact_id, conversation_id, title, starts_at, created_at, starts_at_marked_at, location_details, location_kind, service_space_id, meeting_state, meeting_url, reminder_sent_offsets_minutes, reminder_sent_at, authority, external_connection_id, " +
-        "calendar_event_types!inner(name, reminder_channel_session_id, reminder_meta_template_id, reminder_enabled, reminder_minutes_before, reminder_extra_offsets_minutes, reminder_template_name, reminder_body, reminder_bodies, reminder_sem_link_offsets_minutes, location_details), calendar_resources!calendar_appointments_service_space_fk(name), organizations:organization_id!inner(status)",
+        "calendar_event_types!inner(organization_id, name, reminder_channel_session_id, reminder_meta_template_id, reminder_enabled, reminder_minutes_before, reminder_extra_offsets_minutes, reminder_template_name, reminder_body, reminder_bodies, reminder_sem_link_offsets_minutes, location_details), calendar_resources!calendar_appointments_service_space_fk(name), organizations:organization_id!inner(status)",
     )
     .eq("status", "confirmed"),
     // Compromisso de um sistema externo (9392) só recebe lembrete quando o

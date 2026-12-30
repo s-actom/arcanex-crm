@@ -388,9 +388,17 @@ function descreve(linha: string): string {
  * apareciam como divergência bilateral e a cerca reprovava o repositório certo.
  */
 function normaliza(linha: string): string {
-  const semEspaco = linha
+  let semEspaco = linha
     .replace(/\s+/g, " ")
     .replace(/\s*([(),])\s*/g, "$1");
+  // 9865: the rule lists the links that exist. A link to a table of the finance module exists only with the module
+  // installed, so that pair alone is left out and the rest of the rule is still compared. The installed side is
+  // covered by tests/invariants/organization-links-refuse-foreign-ids.test.ts.
+  if (semEspaco.startsWith("trg|") && semEspaco.includes("|0_vinculos_da_organizacao_")) {
+    for (const tabela of Object.keys(TABELAS_PROVISIONADAS)) {
+      semEspaco = semEspaco.replace(new RegExp(`(,)?'[^',]+','${tabela.split(".")[1]}'(?=[,)])`, "g"), "");
+    }
+  }
   return semEspaco.replace(/=\s*ANY\s*\(ARRAY\[([^\]]*)\]\)/g, (todo, dentro: string) => {
     const itens = dentro.split(",");
     // Só ordena quando todo item é um literal simples: um item com vírgula
