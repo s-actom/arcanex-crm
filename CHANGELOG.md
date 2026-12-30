@@ -37,6 +37,7 @@ Existing installations apply the locale schema migration before serving Dutch. T
 
 - Disconnecting voice calls works again.
 - A Nuvemshop connection has to be finished in the browser that started it. In another one, the page asks to start again.
+- When the database refuses the last step of an install, update or restore, the installer always shows the cause.
 
 ### Requires attention
 

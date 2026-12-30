@@ -19,7 +19,15 @@ sql="$(mktemp)"; trap 'rm -f "$sql"' EXIT
 cat > "$sql"
 [ -z "${BANCO_SQL:-}" ] || cp "$sql" "$BANCO_SQL"
 [ -z "${BANCO_RECUSA:-}" ] || { rm -f "$sql"; printf 'psql:<stdin>:1: ERROR:  P0001: %s\n' "$BANCO_RECUSA" >&2; exit 3; }
-"$0.duble" "$@" < "$sql" || exit
+# The double sees the plain `psql <url> ...`: the ` exec ` of the script is not a `compose exec`.
+args=()
+while [ $# -gt 0 ]; do
+  if [ "$1" = sh ]; then
+    [ "${2:-}|${3:-}|${4:-}" = '-c|exec psql "$@" 2>&1|psql' ] || { echo "unexpected script: $*" >&2; exit 99; }
+    shift 3
+  else args+=("$1"); shift; fi
+done
+"$0.duble" "${args[@]}" < "$sql" || exit
 marca="$(sed -n "s/^.set arcanex '\(.*\)'$/\1/p;/^begin;/q" "$sql")"
 printf '%s xid 1\n%s trancas\n' "$marca" "$marca"
 [ -z "${BANCO_DIZ:-}" ] || sed "s/^/$marca /" "$BANCO_DIZ"

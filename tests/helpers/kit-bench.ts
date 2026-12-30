@@ -80,7 +80,7 @@ real() {
   case "$PWD/\${1:-}" in */.runtime/supabase/compose) shift; supabase "$@"; return ;; esac
   case "\${1:-}" in
     run)
-      shift; local mounts=() args=() file="" stdin="" m tool
+      shift; local mounts=() args=() file="" stdin="" m
       while [ $# -gt 0 ]; do case "$1" in
         -i) stdin=1; shift ;;
         --rm|-d) shift ;;
@@ -91,7 +91,7 @@ real() {
         *) break ;;
       esac; done
       # A script over a volume (/data) and a folder of files (/in) runs here, in their place.
-      if [ "\${2:-}" = sh ]; then
+      if [ "\${2:-}" = sh ] && [ "\${5:-}" != psql ]; then
         [ -z "\${NO_ALPINE:-}" ] || { echo 'docker: Error response from daemon: Get "https://registry-1.docker.io/v2/": dial tcp: i/o timeout' >&2; return 125; }
         local data="" in="" script="$4"
         for m in \${mounts[@]+"\${mounts[@]}"}; do case "$m" in *:/data) data="\${m%:/data}" ;; *:/in:ro) in="\${m%:/in:ro}" ;; esac; done
@@ -106,8 +106,11 @@ real() {
         # Compressed apart: the tar of macOS pads its own gzip with zeros, which gunzip there reports as damage.
         ( set -o pipefail; COPYFILE_DISABLE=1 tar cf - -C "$m" . | gzip -c ); return
       fi
-      case "\${2:-}" in psql|pg_dump) ;; *) return 0 ;; esac
-      tool="$2"; shift 3
+      # \`sh -c <script> psql <url> <args>\` is psql too: the script runs as the kit wrote it.
+      local tool=()
+      if [ "\${2:-}" = sh ] && [ "\${5:-}" = psql ]; then tool=(sh -c "$4" psql); shift 4
+      else case "\${2:-}" in psql|pg_dump) tool=("$2"); shift ;; *) return 0 ;; esac; fi
+      shift 2
       [ -z "\${DB_SILENT:-}" ] || { [ "$DB_SILENT" = until-up ] && [ -f "$KIT_STATE/database-up" ]; } || { [ "$DB_SILENT" = after-apply ] && [ ! -f "$KIT_STATE/applied" ]; } || { [[ "$DB_SILENT" = \\** ]] && [[ "$*" != $DB_SILENT ]]; } || { echo 'psql: error: connection to server failed' >&2; return 2; }
       if [ -n "\${BEFORE_APPLY:-}" ] && [ "$*" = "-qtA -f -" ]; then
         "$REAL_DOCKER" exec "$TEST_DB_CONTAINER" psql -U postgres -d "$DB_NAME" -qc "$BEFORE_APPLY" >/dev/null
@@ -120,7 +123,7 @@ real() {
       done
       if [ -n "$file" ]; then exec < "$file"; elif [ -z "$stdin" ]; then exec < /dev/null; fi
       [ "\${args[*]-}" != "-qtA -f -" ] || trap ': > "$KIT_STATE/applied"' EXIT
-      "$REAL_DOCKER" exec -i -e PGOPTIONS ${kitClient} "$tool" -h 127.0.0.1 -U "\${DB_USER:-postgres}" -d "$DB_NAME" \${args[@]+"\${args[@]}"} ;;
+      "$REAL_DOCKER" exec -i -e PGOPTIONS ${kitClient} "\${tool[@]}" -h 127.0.0.1 -U "\${DB_USER:-postgres}" -d "$DB_NAME" \${args[@]+"\${args[@]}"} ;;
     compose)
       shift; while [ "\${1:-}" = -f ]; do shift 2; done
       local what="\${1:-}" s image; shift || true
