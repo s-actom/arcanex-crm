@@ -117,7 +117,11 @@ function poolQuePausaNoComando(pausa: ReturnType<typeof barreira>): pg.Pool {
   }) as pg.Pool;
 }
 
-/** O turno do agente já em `running` — o claim é o relógio de referência. */
+/**
+ * O turno do agente já em `running` — o claim é o relógio de referência.
+ * Claimed one second ago: the claim uses the database clock and the mark uses the
+ * server clock, and the two may differ by a few milliseconds.
+ */
 function seedTurno() {
   return pool.query(
     `insert into public.job_queue (organization_id, contact_id, kind, status, payload, locked_by, locked_at)
@@ -125,7 +129,7 @@ function seedTurno() {
        jsonb_build_object('service_boundary', jsonb_build_object(
          'organization_id', $1::uuid, 'contact_id', $2::uuid, 'conversation_id', $3::uuid,
          'service_revision', 1, 'demanda_id', null, 'demanda_revision', null)),
-       'worker-6117', now())`,
+       'worker-6117', now() - interval '1 second')`,
     [ORG, CONTACT, CONVERSATION],
   );
 }
