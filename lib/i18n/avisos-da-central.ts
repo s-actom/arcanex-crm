@@ -54,6 +54,7 @@ export const TEXTOS_AVISOS_DA_CENTRAL = {
   "quando um negócio nasce": { es: "cuando se crea un negocio" },
   "pelo gatilho configurado": { es: "por el disparador configurado" },
   "Uma conta recorrente não foi lançada este mês": { es: "Una cuenta recurrente no se registró este mes" },
+  "A autorização expirou ou começou em outro navegador. Recomece a conexão neste mesmo navegador.": { es: "La autorización caducó o comenzó en otro navegador. Vuelve a empezar la conexión en este mismo navegador." },
   "O estorno não foi concluído: há lançamentos desta comanda sem devolução no caixa. Confira em Faturamento.": { es: "La reversión no se completó: hay movimientos de esta venta sin devolución en la caja. Revísalo en Facturación." },
   "Esta comanda não pode ser estornada aqui: ela usa uma conta, uma forma de pagamento ou um cliente que não é desta empresa. Se devolver o dinheiro ao cliente, lance a saída à mão em Faturamento.": { es: "Esta venta no se puede revertir aquí: usa una cuenta, una forma de pago o un cliente que no es de esta empresa. Si devuelves el dinero al cliente, registra la salida a mano en Facturación." },
   "Esta comanda usa uma conta, uma forma de pagamento ou um cliente que não é desta empresa. Confira em Faturamento e tente de novo.": { es: "Esta venta usa una cuenta, una forma de pago o un cliente que no es de esta empresa. Revísalo en Facturación e inténtalo de nuevo." },

@@ -36,6 +36,7 @@ Existing installations apply the locale schema migration before serving Dutch. T
 ### Fixed
 
 - Disconnecting voice calls works again.
+- A Nuvemshop connection has to be finished in the browser that started it. In another one, the page asks to start again.
 
 ### Requires attention
 

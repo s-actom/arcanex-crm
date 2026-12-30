@@ -1,4 +1,5 @@
 {
+  "A autorização expirou ou começou em outro navegador. Recomece a conexão neste mesmo navegador.": "Термін авторизації минув або її розпочато в іншому браузері. Почніть підключення знову в цьому ж браузері.",
   "O estorno não foi concluído: há lançamentos desta comanda sem devolução no caixa. Confira em Faturamento.": "Повернення не завершено: для деяких записів цього продажу немає повернення в касі. Перевірте в розділі виставлення рахунків.",
   "Esta comanda não pode ser estornada aqui: ela usa uma conta, uma forma de pagamento ou um cliente que não é desta empresa. Se devolver o dinheiro ao cliente, lance a saída à mão em Faturamento.": "Цей продаж не можна сторнувати тут: він використовує рахунок, спосіб оплати або клієнта, що не належать цій компанії. Якщо ви повернете гроші клієнту, внесіть видачу вручну в розділі виставлення рахунків.",
   "Esta comanda usa uma conta, uma forma de pagamento ou um cliente que não é desta empresa. Confira em Faturamento e tente de novo.": "Цей продаж використовує рахунок, спосіб оплати або клієнта, що не належать цій компанії. Перевірте в розділі виставлення рахунків і спробуйте ще раз.",

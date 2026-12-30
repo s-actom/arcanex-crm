@@ -7,7 +7,7 @@ import { useT } from "@/hooks/i18n/useT";
 
 const ERROR_MESSAGES: Record<string, string> = {
   not_configured: "Integração não configurada — configure as credenciais em .env.local.",
-  invalid_state: "Sessão de autorização expirou. Tente novamente.",
+  invalid_state: "A autorização expirou ou começou em outro navegador. Recomece a conexão neste mesmo navegador.",
   missing_code: "Resposta da Nuvemshop incompleta — code ausente.",
   token_exchange_failed: "Não foi possível trocar o code pelo access token.",
   invalid_token_response: "Resposta inesperada da Nuvemshop.",

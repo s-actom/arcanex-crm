@@ -17,7 +17,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getConfig, SUBSCRIBED_EVENTS, eventToSlug } from "@/lib/nuvemshop/config";
 import { exchangeCodeForToken } from "@/lib/nuvemshop/oauth";
 import { NuvemshopApiClient } from "@/lib/nuvemshop/api-client";
-import { verifyState } from "@/lib/nuvemshop/state";
+import { CAMINHO_DO_CALLBACK, verifyState } from "@/lib/nuvemshop/state";
+import { NOME_DO_VINCULO, vinculoConfere } from "@/lib/agenda/google/vinculo";
+import { cookieSecure } from "@/lib/supabase/cookie-secure";
 import { comIdDaRequisicao } from "@/lib/api/wrappers";
 import { respostaDePonte } from "@/lib/auth/ponte-de-volta";
 import { marcaDaSaida } from "@/lib/branding/saida";
@@ -43,10 +45,19 @@ async function voltarParaATela(path: string, req: NextRequest): Promise<NextResp
     marca.nome,
     "Voltando para a sua integração…",
   );
-  return comIdDaRequisicao(
+  const resposta = comIdDaRequisicao(
     new NextResponse(ponte.body, { status: ponte.status, headers: ponte.headers }),
     req,
   );
+  // Every way out passes here, so the browser cookie ends with the flow, on success or error.
+  resposta.cookies.set(NOME_DO_VINCULO, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: cookieSecure(),
+    path: CAMINHO_DO_CALLBACK,
+    maxAge: 0,
+  });
+  return resposta;
 }
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
@@ -64,6 +75,17 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     await audit({
       action: "nuvemshop.oauth_failed",
       metadata: { reason: "invalid_state" },
+    });
+    return await voltarParaATela(`/app/integrations/nuvemshop?error=invalid_state`, req);
+  }
+
+  // Whoever comes back is the browser that started, checked BEFORE the nonce is used and the code is
+  // exchanged: a refusal here leaves the authorization of the rightful browser and any existing connection as they were.
+  if (!vinculoConfere(req.cookies.get(NOME_DO_VINCULO)?.value, state.nonce, env.INTERNAL_SECRET)) {
+    await audit({
+      action: "nuvemshop.oauth_failed",
+      organizationId: state.orgId,
+      metadata: { reason: "vinculo_ausente_ou_nao_confere" },
     });
     return await voltarParaATela(`/app/integrations/nuvemshop?error=invalid_state`, req);
   }

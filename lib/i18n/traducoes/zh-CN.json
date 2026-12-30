@@ -1,4 +1,5 @@
 {
+  "A autorização expirou ou começou em outro navegador. Recomece a conexão neste mesmo navegador.": "授权已过期，或是在其他浏览器中开始的。请在当前浏览器中重新连接。",
   "O estorno não foi concluído: há lançamentos desta comanda sem devolução no caixa. Confira em Faturamento.": "冲销未完成：此销售单的部分账目在钱箱中没有退款。请在账单页面核对。",
   "Esta comanda não pode ser estornada aqui: ela usa uma conta, uma forma de pagamento ou um cliente que não é desta empresa. Se devolver o dinheiro ao cliente, lance a saída à mão em Faturamento.": "此销售单无法在此冲销：它使用了不属于本公司的账户、付款方式或客户。如果您将款项退还客户，请在账单页面手动登记支出。",
   "Esta comanda usa uma conta, uma forma de pagamento ou um cliente que não é desta empresa. Confira em Faturamento e tente de novo.": "此销售单使用了不属于本公司的账户、付款方式或客户。请在账单页面核对后重试。",
