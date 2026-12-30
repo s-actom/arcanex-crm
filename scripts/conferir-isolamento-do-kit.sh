@@ -133,10 +133,13 @@ conferir() {
     # O kit roda sob `set -euo pipefail` (_common.sh), e o trecho também.
     url_do_schema() { printf 'test-db'; }
     pg_container() {
-      while [ $# -gt 0 ] && [ "${1#-}" != "$1" ]; do shift; done
+      while [ $# -gt 0 ] && [ "${1#-}" != "$1" ]; do [ "$1" != -e ] || shift; shift; done
+      # `psql <url> <args>`, or `sh -c <script> psql <url> <args>` with the script run as written.
+      local cmd=(psql)
+      if [ "${2:-}" = sh ] && [ "${5:-}" = psql ]; then cmd=(sh -c "$4" psql); shift 3; fi
       [ "${2:-}" = psql ] || { echo "pg_container: chamada inesperada: $*" >&2; return 99; }
       shift 3
-      docker exec -i "$CONTAINER" psql -U postgres -d "$BANCO" "$@"
+      docker exec -i "$CONTAINER" "${cmd[@]}" -U postgres -d "$BANCO" "$@"
     }
     eval "$trecho"
     printf 'declaradas=%s\n' "$(printf '%s\n' "$esperadas" | grep -c . || true)"
@@ -181,9 +184,12 @@ conferir_pela_funcao() {  # <rótulo> <kit>
     PROJECT_DIR="$TMP" SUPABASE_DB_URL=test-db
     pg_container() {  # [-i] [-e VAR=value] <image> psql <url> <args>
       while [ "${1#-}" != "$1" ]; do [ "$1" != -e ] || shift; shift; done
+      # `psql <url> <args>`, or `sh -c <script> psql <url> <args>` with the script run as written.
+      local cmd=(psql)
+      if [ "${2:-}" = sh ] && [ "${5:-}" = psql ]; then cmd=(sh -c "$4" psql); shift 3; fi
       [ "${2:-}" = psql ] || { echo "pg_container: chamada inesperada: $*" >&2; return 99; }
       shift 3
-      docker exec -i "$CONTAINER" psql -U postgres -d "$copia" "$@"
+      docker exec -i "$CONTAINER" "${cmd[@]}" -U postgres -d "$copia" "$@"
     }
     if ! aplicar_banco supabase/baseline.sql "$TMP/banco.log" >&2; then
       printf '%s\n' "$BANCO_CAUSA" | sed 's/^/      • /' >&2

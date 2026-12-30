@@ -1,6 +1,7 @@
 /**
  * `aplicar_banco` (selfhost-kit/_common.sh): the database step of install, update and restore, run
- * for real against Postgres. Only the transport to psql is replaced. Most cases apply a small file
+ * for real against Postgres. Only `docker` is doubled: the kit's own pg_container and psql command
+ * run, through `docker exec` instead of `docker run`. Most cases apply a small file
  * instead of the baseline: what is under test is the transaction, not the schema.
  */
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -46,30 +47,37 @@ type Run = { rc: number; state: string; tries: number; cause: string; warnings: 
 
 /**
  * `answer` filters what psql prints before the kit reads it, `after` is SQL sent on the same
- * connection once the step has ended, `silent` makes every later question fail. With `client` the
- * kit's own pg_container runs, and the psql it starts would speak that language. `extra` is the
- * third argument, as bash writes it.
+ * connection once the step has ended, `silent` makes every later question fail. With `client` psql
+ * runs in the server's container and would speak that language. `torn` hands over stdout and stderr
+ * in the worst order two channels allow, `broken` is what Docker says when it cannot run the step.
+ * `extra` is the third argument, as bash writes it.
  */
-type Options = { extra?: string; user?: string; answer?: string; after?: string; silent?: boolean; options?: string; client?: string };
-const bench = (o: Options = {}) => `
+type Options = { extra?: string; user?: string; answer?: string; after?: string; silent?: boolean; options?: string; client?: string; torn?: boolean; broken?: string };
+const url = (user = "postgres", password = "step-password") => `postgresql://${user}:${password}@127.0.0.1:5432/${DB}`;
+const bench = (o: Options = {}) => {
+  const psql = `${o.client ? '"$TEST_DB_CONTAINER"' : kitClient} "$@"`;
+  const e = '${e[@]+"${e[@]}"}';
+  return `
     set -uo pipefail
+    unset PSQL_DOCKER_NETWORK SUPABASE_DOCKER_NETWORK SUPABASE_SSL_ROOT_CERT SUPABASE_DB_ADMIN_URL
     KIT_DIR="$PWD/selfhost-kit"; source "$KIT_DIR/_common.sh"; set +e
-    PROJECT_DIR="${dir}"; SUPABASE_DB_URL=unused; BANCO_PAUSA_S=0.3
+    PROJECT_DIR="${dir}"; SUPABASE_DB_URL="${url(o.user)}"; BANCO_PAUSA_S=0.3
     docker() {
-      local i="" e=(-e LANGUAGE=${o.client ?? ""}); [ "$1" = run ] || { command docker "$@"; return; }
+      [ "$1" = run ] || { command docker "$@"; return; }
+      local i="" e=(${o.client ? `-e LANGUAGE=${o.client}` : ""})
       shift
       while :; do case "$1" in --rm) shift ;; -i) i=-i; shift ;; -e) e+=(-e "$2"); shift 2 ;; -v|--network|--log-driver) shift 2 ;; *) break ;; esac; done
-      shift 3; command docker exec $i "\${e[@]}" "$TEST_DB_CONTAINER" psql -U postgres -d ${DB} "$@"
-    }
-    ${o.client ? "in_the_test" : "pg_container"}() {
-      local i=""; [ "$1" != -i ] || { i=-i; shift; }; [ "$1" != -e ] || shift 2; shift 3
-      if [ -n "$i" ]; then
-        { cat; printf '%s\\n' ${JSON.stringify(o.after ?? "")}; } | docker exec -i ${o.options ? `-e PGOPTIONS="${o.options}"` : ""} ${kitClient} psql -h 127.0.0.1 -U ${o.user ?? "postgres"} -d ${DB} "$@" 2>&1 ${o.answer ? `| ${o.answer}` : ""}
-      else
+      shift # the image: what is left is the kit's command, run as it wrote it
+      if [ -z "$i" ]; then
         ${o.silent ? 'case "$*" in *pg_xact_status*) return 2 ;; esac' : ""}
-        docker exec ${kitClient} psql -h 127.0.0.1 -U ${o.user ?? "postgres"} -d ${DB} "$@"
+        command docker exec ${e} ${psql}
+      else
+        ${o.broken ? `echo '${o.broken}' >&2; return 125` : ""}
+        { cat; printf '%s\\n' ${JSON.stringify(o.after ?? "")}; } | command docker exec -i ${e} ${o.options ? `-e PGOPTIONS="${o.options}"` : ""} ${psql} ${o.answer ? `2>&1 | ${o.answer}` : ""}${o.torn ? `>"${dir}/torn.out" 2>"${dir}/torn.err"
+        sed '$d' "${dir}/torn.out"; head -c 5 "${dir}/torn.err" >&2; tail -n 1 "${dir}/torn.out"; tail -c +6 "${dir}/torn.err" >&2` : ""}
       fi
     }`;
+};
 function script(file: string, o?: Options) {
   return `${bench(o)}
     aplicar_banco "${file}" "${dir}/banco.log" ${o?.extra ?? ""}; rc=$?
@@ -120,6 +128,9 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+/** Refused only by the commit. */
+const AT_COMMIT = "create table public.step_d (id int, constraint step_d_u unique (id) deferrable initially deferred); revoke all on public.step_d from anon, authenticated; set constraints all deferred; insert into public.step_d values (7), (7);";
+
 describe("the database step", () => {
   it("applies the baseline in one go, within the messages a distant database can afford", () => {
     const since = new Date().toISOString();
@@ -149,7 +160,7 @@ describe("the database step", () => {
     ["a check over existing rows", "alter table public.step_customers add constraint step_short check (length(email) < 3);", "23514", "step_short"],
     ["a value in the message", "alter table public.step_customers alter column email type int using email::int;", "22P02", "integer"],
     ["an object that depends on it", "create view public.step_v as select email from public.step_customers; alter table public.step_customers drop column email;", "2BP01", "view step_v depends on"],
-    ["the commit itself", "create table public.step_d (id int, constraint step_d_u unique (id) deferrable initially deferred); revoke all on public.step_d from anon, authenticated; set constraints all deferred; insert into public.step_d values (7), (7);", "23505", "step_d_u"],
+    ["the commit itself", AT_COMMIT, "23505", "step_d_u"],
   ])("undoes everything and names the object and the cause: %s", (_what, body, code, object) => {
     const before = picture();
     const run = apply(small(`create table public.step_b (id int); revoke all on public.step_b from anon, authenticated; ${body}`));
@@ -158,6 +169,73 @@ describe("the database step", () => {
     expect(run.cause).toContain(object);
     expect(run.cause + run.log + run.screen).not.toContain("secret@customer.example");
     expect(picture()).toBe(before);
+  }, 60_000);
+
+  // Docker carries stdout and stderr apart, and psql writes an error line in pieces: the line of the
+  // commit can land in the middle of it. Forced here, in place of waiting for bad luck.
+  it("keeps the cause when the two channels of Docker arrive mixed", () => {
+    const run = apply(small(`create table public.step_b (id int); revoke all on public.step_b from anon, authenticated; ${AT_COMMIT}`), { torn: true });
+    expect(run).toMatchObject({ rc: 1, state: "desfeito", tries: 1 });
+    expect(run.cause).toContain("23505");
+    expect(run.cause).toContain("step_d_u");
+    expect(readFileSync(join(dir, "torn.err"), "utf8")).toBe("");
+  }, 60_000);
+
+  it("still says what Docker itself answered when it could not run the step", () => {
+    const said = "docker: Error response from daemon: step refused.";
+    const run = apply(small("select 1;"), { broken: said });
+    expect(run).toMatchObject({ rc: 3, state: "preso", tries: 5, cause: said });
+    expect(run.log).toContain(`── tentativa 5 ──\n${said}`);
+  }, 60_000);
+
+  it("never puts the password in the arguments of a process, on the screen or in the log", async () => {
+    // No double here: the real `docker run`, over the network of the database's own container.
+    const password = `fake-password-${process.pid}`;
+    const mark = `fallback_application_name=step-${process.pid}-${Date.now()}`;
+    const env: NodeJS.ProcessEnv = { ...process.env, SUPABASE_DB_URL: `${url("postgres", password)}?${mark}`, PSQL_DOCKER_NETWORK: `container:${container}` };
+    delete env.SUPABASE_DOCKER_NETWORK;
+    delete env.SUPABASE_SSL_ROOT_CERT;
+    delete env.SUPABASE_DB_ADMIN_URL;
+    // The step waits for a lock of ours until both looks are done, however slow the machine.
+    const holder = spawn("docker", ["exec", "-i", container, "psql", "-U", "postgres", "-d", DB, "-qtA"], { stdio: ["pipe", "ignore", "ignore"] });
+    holder.stdin!.on("error", () => {});
+    holder.stdin!.end("set application_name = 'somebody'; select pg_advisory_lock(20261230); select pg_sleep(60);\n");
+    kids.push(holder);
+    const locks = (granted: boolean, who: string) => () =>
+      sql(`select count(*) from pg_locks l join pg_stat_activity a using (pid) where l.locktype = 'advisory' and l.objid = 20261230 and l.granted = ${granted} and a.application_name = '${who}';`) === "1";
+    await until(locks(true, "somebody"), "lock held");
+    const file = small(`create table public.step_b (id int); revoke all on public.step_b from anon, authenticated;
+      set local lock_timeout = 0; select pg_advisory_xact_lock(20261230); ${AT_COMMIT}`);
+    const child = spawn("bash", ["-c", `set -uo pipefail
+      KIT_DIR="$PWD/selfhost-kit"; source "$KIT_DIR/_common.sh"; set +e
+      PROJECT_DIR="${dir}"; BANCO_PAUSA_S=0.3
+      aplicar_banco "${file}" "${dir}/banco.log"; rc=$?
+      printf '\\n@@%s@@%s@@%s@@%s@@%s@@' "$rc" "$BANCO_ESTADO" "$BANCO_TENTATIVAS" "$BANCO_CAUSA" "$BANCO_AVISOS"`], { env });
+    kids.push(child);
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (out += d));
+    const closed = new Promise((done) => child.on("close", done));
+    let host = "", inside = "";
+    try {
+      await until(locks(false, "arcanex-banco"), "the step waits");
+      host = execFileSync("ps", ["-Aww", "-o", "args="], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+      const id = execFileSync("docker", ["ps", "--no-trunc", "--format", "{{.ID}} {{.Command}}"], { encoding: "utf8" })
+        .split("\n").find((l) => l.includes(mark))?.split(" ")[0] ?? "";
+      inside = execFileSync("docker", ["exec", id, "cat", "/proc/1/cmdline"], { encoding: "utf8" }).replaceAll("\0", " ");
+    } finally {
+      release();
+      await closed;
+    }
+    const run = read(out);
+    const bare = `postgresql://postgres@127.0.0.1:5432/${DB}?${mark}`;
+    expect(host.split("\n").find((l) => l.includes("docker run") && l.includes(mark))).toContain(bare);
+    expect(inside).toContain(`psql ${bare} -qtA -f -`);
+    // As a yes or no: a failure must not print every process of the machine.
+    expect((host + inside + run.screen + run.log + run.cause).includes(password)).toBe(false);
+    expect(run).toMatchObject({ rc: 1, state: "desfeito", tries: 1 });
+    expect(run.cause).toContain("23505");
+    expect(run.cause).toContain("step_d_u");
   }, 60_000);
 
   // Two ways to a refused key: one that exists, and one that only the file would have created.
