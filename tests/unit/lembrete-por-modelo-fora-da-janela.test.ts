@@ -138,6 +138,7 @@ beforeEach(() => {
         reminder_sent_offsets_minutes: [],
         reminder_sent_at: null,
         calendar_event_types: {
+          organization_id: "org",
           name: "Consulta de retorno",
           reminder_enabled: true,
           reminder_minutes_before: 60,

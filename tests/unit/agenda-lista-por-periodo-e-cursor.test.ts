@@ -185,8 +185,8 @@ describe("a janela de `de`/`ate` (issue #1744)", () => {
     // Sem filtro de contato/lead/responsável: reservas de toda a organização.
     // Marcadores de bloqueio são disponibilidade, não reservas de participantes.
     const eqs = chamadasDe(consultas, "calendar_appointments").filter((c) => c.metodo === "eq");
-    expect(eqs.map((c) => c.args[0])).toEqual(["organization_id", "service_block"]);
-    expect(eqs[1]?.args).toEqual(["service_block", false]);
+    expect(eqs.map((c) => c.args[0])).toEqual(["organization_id", "calendar_event_types.organization_id", "service_block"]);
+    expect(eqs[2]?.args).toEqual(["service_block", false]);
   });
 });
 

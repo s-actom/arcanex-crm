@@ -296,7 +296,7 @@ export async function checkAgentePublicado(ctx: CtxAtivacao): Promise<Resultado>
   const { rows } = await ctx.pool.query(
     `select
        exists(select 1 from ai_agents a
-                join ai_agent_versions v on v.id = a.published_version_id
+                join ai_agent_versions v on v.id = a.published_version_id and v.organization_id = a.organization_id
                where a.organization_id = $1 and a.archived_at is null
                  and v.status = 'published' and v.channel_session_id = $2) as tem_agente,
        exists(select 1 from ai_routers r

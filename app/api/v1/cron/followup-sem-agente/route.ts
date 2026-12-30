@@ -169,7 +169,7 @@ async function handle(req: NextRequest): Promise<Response> {
   if (versaoIds.length > 0) {
     const { data: versoes, error: erroGrafo } = await admin
       .from("followup_flow_versions")
-      .select("id, graph")
+      .select("id, organization_id, graph")
       .in("id", versaoIds);
     if (erroGrafo) {
       logger.error("[followup-sem-agente] grafos publicados não puderam ser lidos", {
@@ -178,7 +178,7 @@ async function handle(req: NextRequest): Promise<Response> {
       });
     } else {
       for (const v of versoes ?? []) {
-        grafosPorVersao.set(v.id as string, (v as { graph: unknown }).graph);
+        grafosPorVersao.set(`${v.organization_id}:${v.id}`, (v as { graph: unknown }).graph);
       }
     }
   }
@@ -204,7 +204,7 @@ async function handle(req: NextRequest): Promise<Response> {
     const armadoPorAgente = armados.has(ponteiro.id);
     const pedeAgente =
       ponteiro.kind === "appointment_no_show" ||
-      ponteiroAindaPedeAgente(grafosPorVersao.get(ponteiro.active_version_id ?? ""));
+      ponteiroAindaPedeAgente(grafosPorVersao.get(`${ponteiro.organization_id}:${ponteiro.active_version_id}`));
     if (armadoPorAgente || !pedeAgente) {
       // Vínculo apareceu, ou o grafo é só texto fixo: o aviso perdeu o assunto.
       if (!avisoAberto) continue;

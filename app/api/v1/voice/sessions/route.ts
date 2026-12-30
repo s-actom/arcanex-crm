@@ -29,7 +29,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
-import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { despareaVoz } from "@/lib/voice/desparear";
 import { getWacallsClient, wacallsFriendlyError } from "@/lib/wacalls/client";
 
@@ -65,9 +65,8 @@ export async function DELETE(): Promise<Response> {
     );
   }
 
-  const supabase = await createClient();
   try {
-    const resultado = await despareaVoz(supabase, wacalls, org.orgId);
+    const resultado = await despareaVoz(createAdminClient(), wacalls, org.orgId);
 
     if (resultado.desapareado) {
       void audit({
@@ -77,6 +76,7 @@ export async function DELETE(): Promise<Response> {
         resourceType: "channel_session",
         resourceId: resultado.channelSessionId,
         requestId,
+        bypassedRls: true,
         metadata: { origem: "rota" },
       });
     }

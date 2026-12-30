@@ -1049,6 +1049,7 @@ export async function listaAgendamentos(
       (comoAdicional ? `${COLUNAS}, meu:calendar_appointment_responsibles!inner(user_id)` : COLUNAS) as typeof COLUNAS,
     )
     .eq("organization_id", organizationId)
+    .eq("calendar_event_types.organization_id", organizationId)
     .order("starts_at", { ascending: true })
     // O DESEMPATE por `id` é o que faz o cursor ser determinístico: sem ele,
     // dois compromissos no mesmo instante trocam de lugar entre uma página e

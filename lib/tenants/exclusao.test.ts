@@ -40,6 +40,9 @@ vi.mock("@/lib/channels/desligar-da-organizacao", () => ({
 }));
 vi.mock("@/lib/wacalls/client", () => ({ getWacallsClient: () => ({}) }));
 vi.mock("@/lib/voice/desparear", () => ({
+  sessoesDeVozDaOrganizacao: vi.fn(async (_w: unknown, org: string, guardada: string | null) =>
+    guardada ? [guardada] : [`por-nome-${org}`, `por-nome-2-${org}`],
+  ),
   desligarSessaoDeVozNoTransporte: vi.fn(async (_w: unknown, id: string) => {
     passos.push(`voz.desligar:${id}`);
   }),
@@ -65,7 +68,7 @@ vi.mock("@/lib/auth/cache-curto", () => ({
 }));
 
 import { audit } from "@/lib/audit";
-import { desligarCanaisInventariados, inventarioDaLapide } from "@/lib/channels/desligar-da-organizacao";
+import { desligarCanaisInventariados, inventariarCanaisDaOrganizacao, inventarioDaLapide } from "@/lib/channels/desligar-da-organizacao";
 
 import { excluirOrganizacao, ExclusaoInterrompida, ExclusaoPorPartes, ExclusaoRecusada } from "./exclusao";
 
@@ -251,6 +254,21 @@ describe("recusas — nada é tocado", () => {
     await expect(
       excluirOrganizacao(admin as never, { ...entrada, motivo: "curto" }),
     ).rejects.toMatchObject({ codigo: "motivo_curto" });
+  });
+});
+
+describe("a voice connection without a stored id", () => {
+  it.each([
+    ["wacalls", [`voz.desligar:por-nome-${ORG}`, `voz.desligar:por-nome-2-${ORG}`], "ok"],
+    ["qr", [], "nao_se_aplica"],
+  ])("a channel of %s", async (provider, desligadas, desfecho) => {
+    vi.mocked(inventariarCanaisDaOrganizacao).mockResolvedValueOnce({
+      canais: [{ id: "canal-1", provider, wahaSessionName: null, meta: null }],
+      sessaoDeVoz: null,
+    });
+    const r = await excluirOrganizacao(adminFalso({ status: "suspended" }) as never, entrada);
+    expect(passos.filter((p) => p.startsWith("voz."))).toEqual(desligadas);
+    expect(r.voz).toBe(desfecho);
   });
 });
 

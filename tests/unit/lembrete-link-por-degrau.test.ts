@@ -95,6 +95,7 @@ function linha(over: {
     calendar_resources: null,
     organizations: { status: "active" },
     calendar_event_types: {
+      organization_id: "org-1",
       name: "Reunião comercial",
       reminder_enabled: true,
       reminder_minutes_before: 60,

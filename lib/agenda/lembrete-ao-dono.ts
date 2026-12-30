@@ -283,6 +283,7 @@ export function createSupabaseLembreteAoDonoDb(admin: SupabaseClient): LembreteA
         .eq("organization_id", orgId)
         .eq("status", "confirmed")
         .eq("calendar_event_types.reminder_enabled", true)
+        .eq("calendar_event_types.organization_id", orgId)
         .gt("starts_at", agora.toISOString())
         .lte("starts_at", ate.toISOString())
         .order("starts_at", { ascending: true })

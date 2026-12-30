@@ -36,6 +36,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { fecharAvisoDePausaDoCanalArquivado } from "@/lib/channels/central-de-pausa";
 import type { WacallsClient } from "@/lib/wacalls/client";
+import { nomeDaSessaoDeVoz } from "@/lib/wacalls/nome-da-sessao";
 
 export interface ResultadoDoDesparear {
   /** `false` quando não havia nada pareado — desparear o nada é sucesso, não erro. */
@@ -66,19 +67,36 @@ export async function desligarSessaoDeVozNoTransporte(
   await tolerarSessaoInexistente(() => wacalls.deleteSession(sessionId));
 }
 
+/**
+ * The voice sessions of an organization. A connection without a stored id may still have its session there: it is
+ * looked up by the name of the organization. If the list cannot be read, the error goes up.
+ */
+export async function sessoesDeVozDaOrganizacao(
+  wacalls: WacallsClient,
+  organizationId: string,
+  guardada: string | null,
+): Promise<string[]> {
+  if (guardada) return [guardada];
+  const nome = nomeDaSessaoDeVoz(organizationId);
+  return (await wacalls.listSessions()).filter((s) => s.name === nome).map((s) => s.id);
+}
+
 export async function despareaVoz(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: SupabaseClient<any>,
   wacalls: WacallsClient,
   organizationId: string,
 ): Promise<ResultadoDoDesparear> {
-  const { data } = await supabase
+  const { data, error: erroDaLeitura } = await supabase
     .from("channel_sessions")
     .select("id, wacalls_session_id")
     .eq("organization_id", organizationId)
     .eq("provider", "wacalls")
     .is("archived_at", null)
     .maybeSingle();
+
+  // An unread row is not "nothing to disconnect": the device may still be linked.
+  if (erroDaLeitura) throw new Error(`channel_sessions read: ${erroDaLeitura.message}`);
 
   const linha = data as { id: string; wacalls_session_id: string | null } | null;
 
@@ -87,8 +105,7 @@ export async function despareaVoz(
   // reduzir risco.
   if (!linha) return { desapareado: false, channelSessionId: null };
 
-  const sessaoNoWacalls = linha.wacalls_session_id;
-  if (sessaoNoWacalls) {
+  for (const sessao of await sessoesDeVozDaOrganizacao(wacalls, organizationId, linha.wacalls_session_id)) {
     // Erro daqui sobe e o chamador NÃO arquiva. Engolir seria dizer
     // "desconectado" com o aparelho vinculado.
     //
@@ -97,11 +114,11 @@ export async function despareaVoz(
     // Sem sessão lá não há aparelho vinculado por ela, e recusar deixava a
     // organização presa: o pareamento responde 409 para o banco que diz
     // "pareado", e este caminho, a única saída, devolvia 502 para sempre.
-    await desligarSessaoDeVozNoTransporte(wacalls, sessaoNoWacalls);
+    await desligarSessaoDeVozNoTransporte(wacalls, sessao);
   }
 
   const agora = new Date().toISOString();
-  const { error } = await supabase
+  const arquivar = supabase
     .from("channel_sessions")
     .update({
       archived_at: agora,
@@ -111,11 +128,22 @@ export async function despareaVoz(
       // pareamento futuro tentar reusar um id que o processo não conhece mais.
       wacalls_session_id: null,
       wacalls_paired_at: null,
+      wacalls_jid: null,
     })
     .eq("organization_id", organizationId)
-    .eq("id", linha.id);
+    .eq("id", linha.id)
+    .is("archived_at", null);
+  // Only the connection that was turned off above: paired again meanwhile, it has a session that is still on.
+  const { data: arquivada, error } = await (
+    linha.wacalls_session_id
+      ? arquivar.eq("wacalls_session_id", linha.wacalls_session_id)
+      : arquivar.is("wacalls_session_id", null)
+  )
+    .select("id")
+    .maybeSingle();
 
   if (error) throw new Error(`channel_sessions archive: ${error.message}`);
+  if (!arquivada) throw new Error("channel_sessions archive: the connection changed meanwhile");
 
   // Canal pausado e depois desligado: o aviso de pausa resolve junto (issue #2389).
   await fecharAvisoDePausaDoCanalArquivado(supabase, { id: linha.id, organization_id: organizationId });

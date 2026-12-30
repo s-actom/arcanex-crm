@@ -63,6 +63,9 @@ const NAO_PRECISA_DO_AUXILIAR: Record<string, readonly string[]> = {
   "Andamento da importação do número, em colunas fechadas: não devolve contato nem conversa.": [
     "channel-sessions/[id]/historico",
   ],
+  "Desliga o aparelho de voz da empresa: só mexe na conexão, não lê cadastro nem conversa.": [
+    "voice/opt-in",
+  ],
   "A regra mora na biblioteca que a rota chama.": [
     "ai/agents/[id]/versions/[vid]/test",
     "ai/cases",

@@ -17,9 +17,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getConfig, SUBSCRIBED_EVENTS, eventToSlug } from "@/lib/nuvemshop/config";
 import { exchangeCodeForToken } from "@/lib/nuvemshop/oauth";
 import { NuvemshopApiClient } from "@/lib/nuvemshop/api-client";
-import { verifyState } from "@/lib/nuvemshop/state";
-import { liberarLojaDeOutrasEmpresas } from "@/lib/nuvemshop/loja-em-varias-empresas";
-import { logger } from "@/lib/logger";
+import { CAMINHO_DO_CALLBACK, verifyState } from "@/lib/nuvemshop/state";
+import { NOME_DO_VINCULO, vinculoConfere } from "@/lib/agenda/google/vinculo";
+import { cookieSecure } from "@/lib/supabase/cookie-secure";
 import { comIdDaRequisicao } from "@/lib/api/wrappers";
 import { respostaDePonte } from "@/lib/auth/ponte-de-volta";
 import { marcaDaSaida } from "@/lib/branding/saida";
@@ -45,10 +45,19 @@ async function voltarParaATela(path: string, req: NextRequest): Promise<NextResp
     marca.nome,
     "Voltando para a sua integração…",
   );
-  return comIdDaRequisicao(
+  const resposta = comIdDaRequisicao(
     new NextResponse(ponte.body, { status: ponte.status, headers: ponte.headers }),
     req,
   );
+  // Every way out passes here, so the browser cookie ends with the flow, on success or error.
+  resposta.cookies.set(NOME_DO_VINCULO, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: cookieSecure(),
+    path: CAMINHO_DO_CALLBACK,
+    maxAge: 0,
+  });
+  return resposta;
 }
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
@@ -66,6 +75,17 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     await audit({
       action: "nuvemshop.oauth_failed",
       metadata: { reason: "invalid_state" },
+    });
+    return await voltarParaATela(`/app/integrations/nuvemshop?error=invalid_state`, req);
+  }
+
+  // Whoever comes back is the browser that started, checked BEFORE the nonce is used and the code is
+  // exchanged: a refusal here leaves the authorization of the rightful browser and any existing connection as they were.
+  if (!vinculoConfere(req.cookies.get(NOME_DO_VINCULO)?.value, state.nonce, env.INTERNAL_SECRET)) {
+    await audit({
+      action: "nuvemshop.oauth_failed",
+      organizationId: state.orgId,
+      metadata: { reason: "vinculo_ausente_ou_nao_confere" },
     });
     return await voltarParaATela(`/app/integrations/nuvemshop?error=invalid_state`, req);
   }
@@ -150,52 +170,25 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   const webhookPathToken = randomBytes(24).toString("hex");
   const scopes = scope ? scope.split(/[\s,]+/).filter(Boolean) : [];
 
-  // Upsert tenant_integrations row.
-  const { data: integration, error: upsertErr } = await admin
-    .from("tenant_integrations")
-    .upsert(
-      {
-        organization_id: state.orgId,
-        provider: "nuvemshop",
-        oauth_access_token_encrypted: encrypted.data,
-        scopes,
-        status: "healthy",
-        store_metadata: { store_id: storeId },
-        webhook_path_token: webhookPathToken,
-        webhook_secret_encrypted: webhookSecretEnc.data,
-        webhook_subscriptions: {},
-        // Database clock: the store/redact worker compares it with
-        // `lgpd_requests.received_at`, which the database stamps (S05).
-        last_sync_at: "now",
-      },
-      { onConflict: "organization_id,provider" },
-    ).select("id").single();
-
-  if (upsertErr) {
+  // One transaction: the store leaves whichever organization had it (disconnected, without
+  // number or credentials, and audited there) and is connected here, or nothing changes.
+  const { data: conexao, error: erroDaConexao } = await admin.rpc("fn_nuvemshop_connect_store", {
+    p_organization_id: state.orgId,
+    p_store_id: storeId,
+    p_access_token_encrypted: encrypted.data,
+    p_webhook_secret_encrypted: webhookSecretEnc.data,
+    p_webhook_path_token: webhookPathToken,
+    p_scopes: scopes,
+  });
+  if (erroDaConexao) {
     await audit({
       action: "nuvemshop.oauth_failed",
       organizationId: state.orgId,
-      metadata: { reason: "db_upsert_failed", error: upsertErr.message },
+      metadata: { reason: "db_upsert_failed", error: erroDaConexao.message },
     });
     return await voltarParaATela(`/app/integrations/nuvemshop?error=db_upsert_failed`, req);
   }
-
-  // Reinstalação da MESMA loja em outra organização: a linha que ficou lá com
-  // o mesmo número (em qualquer status, porque nada consome o `app/uninstalled`)
-  // faria todo webhook da loja casar com duas linhas e ser recusado. Ela é
-  // desconectada, perde o número e as credenciais, e a organização antiga
-  // recebe o registro na auditoria. Depois do upsert, e não antes: se a conexão falhar,
-  // a linha antiga continua sendo a da loja. Falhar aqui não desfaz a conexão,
-  // mas não passa calado: vai ao log e à auditoria abaixo.
-  let lojasLiberadas: number | null = null;
-  try {
-    lojasLiberadas = await liberarLojaDeOutrasEmpresas(admin, state.orgId, storeId);
-  } catch (err) {
-    logger.error("[nuvemshop.callback] loja não liberada de outra organização", {
-      organization_id: state.orgId,
-      error: err instanceof Error ? err.message : String(err),
-    });
-  }
+  const { id: integrationId, released: lojasLiberadas } = conexao as { id: string; released: number };
 
   // Register the 8 webhooks. Best-effort: log failures but don't roll back.
   const subscriptions: Record<string, { id: number | null; error?: string }> = {};
@@ -242,13 +235,12 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     action: "nuvemshop.connected",
     organizationId: state.orgId,
     resourceType: "tenant_integration",
-    resourceId: integration?.id,
+    resourceId: integrationId,
     requestId: randomUUID(),
     metadata: {
       store_id: storeId,
       scopes,
-      // Quantas linhas de OUTRAS organizações perderam o número da loja;
-      // `null` quando a liberação falhou.
+      // Quantas linhas de OUTRAS organizações perderam o número da loja.
       lojas_liberadas: lojasLiberadas,
       webhooks_registered: Object.entries(subscriptions)
         .filter(([, v]) => v.id !== null)

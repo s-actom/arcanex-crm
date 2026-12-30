@@ -3823,7 +3823,9 @@ aplicar_banco() {  # <baseline> <log> [sql to run before the checks]
   fi
   while :; do
     BANCO_TENTATIVAS=$((BANCO_TENTATIVAS + 1))
-    saida="$(sql_da_transacao "$base" "$extra" 2>/dev/null | pg_container -i -e LC_MESSAGES=C postgres:17-alpine psql "$(url_do_schema)" -qtA -f - 2>&1 | sem_dados_de_clientes)" || true
+    # psql's two outputs are joined inside the container: Docker carries them apart and can
+    # put a line in the middle of another. The outer 2>&1 is for Docker's own errors.
+    saida="$(sql_da_transacao "$base" "$extra" 2>/dev/null | pg_container -i -e LC_MESSAGES=C postgres:17-alpine sh -c 'exec psql "$@" 2>&1' psql "$(url_do_schema)" -qtA -f - 2>&1 | sem_dados_de_clientes)" || true
     printf '── tentativa %s ──\n%s\n' "$BANCO_TENTATIVAS" "$saida" >> "$log" || true
     xid="$(sed -n 's/^ARCANEX xid \([0-9][0-9]*\)$/\1/p' <<<"$saida" | head -n 1)"
     BANCO_FECHADOS="$(sed -n 's/^ARCANEX aviso fechado|//p' <<<"$saida")"

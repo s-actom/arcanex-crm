@@ -151,7 +151,7 @@ export async function comNomeDoAtor(
 
   const nomeAgente = new Map<string, string>();
   if (agentIds.length > 0) {
-    const { data } = await supabase.from("ai_agents").select("id, name").in("id", agentIds);
+    const { data } = await supabase.from("ai_agents").select("id, name").eq("organization_id", orgId).in("id", agentIds);
     for (const a of (data ?? []) as Array<{ id: string; name: string }>) nomeAgente.set(a.id, a.name);
   }
 

@@ -482,7 +482,9 @@ export async function resolverDestinosDosAvisos<T extends ReferenciaDoAviso>(
       } else if (item.ref_kind === "money_repair") {
         destination = !permite(papel, "admin")
           ? semPermissao("admin")
-          : { estado: "disponivel", href: "/app/pipelines", rotulo: "Abrir funis", orientacao: p.orientacao, ...(negocios.length > 0 ? { negocios } : {}) };
+          : item.ref_id !== null
+            ? { estado: "disponivel", href: "/app/faturamento", rotulo: "Faturamento", orientacao: p.orientacao }
+            : { estado: "disponivel", href: "/app/pipelines", rotulo: "Abrir funis", orientacao: p.orientacao, ...(negocios.length > 0 ? { negocios } : {}) };
       } else if (!p.refs.includes(item.ref_kind as InboxRefKind) || !uuid.safeParse(item.ref_id).success) {
         destination = INDISPONIVEL;
       } else {

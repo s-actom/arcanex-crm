@@ -59,7 +59,7 @@ const tipo = {
 const compromisso = (id: string, organization_id: string, status?: string | null) => ({
   id, organization_id, contact_id: "contato-1", title: "Retorno",
   starts_at: new Date(Date.now() + 30 * 60_000).toISOString(), location_details: null,
-  reminder_sent_offsets_minutes: null, calendar_event_types: tipo,
+  reminder_sent_offsets_minutes: null, calendar_event_types: { ...tipo, organization_id },
   organizations: status === undefined ? null : { status },
 });
 

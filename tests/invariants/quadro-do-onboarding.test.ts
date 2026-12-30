@@ -140,6 +140,19 @@ describe("0156 · o quadro montado no onboarding", () => {
     expect(r).toContain('"quantos": 1');
   });
 
+  it("keeps the board while a source stored in another organization still points at it", () => {
+    const own = criarTenant("inv-0156-board");
+    const other = criarTenant("inv-0156-source");
+    sql(`begin; set local session_replication_role = replica;
+      insert into public.webhook_sources
+        (organization_id, name, path_token, default_pipeline_id, default_stage_id, is_active)
+      select '${other.org}'::uuid, 'Form', 'inv-0156-other-form', '${own.pipeline}'::uuid, s.id, false
+        from public.crm_stages s where s.pipeline_id = '${own.pipeline}'::uuid order by s.position limit 1;
+      commit;`);
+    expect(aplicar(own.org, own.pipeline)).toContain("etapa_em_uso_por_webhook");
+    expect(lastLine(sql(`select count(*)::text from public.webhook_sources where organization_id='${other.org}'::uuid;`))).toBe("1");
+  });
+
   it("recusa quando uma etapa é destino de fonte de webhook — o cascade que apaga calado", () => {
     // `webhook_sources.default_stage_id` é ON DELETE **CASCADE**: sem esta
     // recusa o DELETE não falha, ele APAGA A FONTE INTEIRA, e as integrações

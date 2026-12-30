@@ -61,6 +61,13 @@ function traduzirErro(mensagem: string): { code: string; status: number; texto: 
   if (mensagem.includes("forma_de_pagamento_invalida")) {
     return { code: "validation_failed", status: 422, texto: "Forma de pagamento inválida." };
   }
+  if (mensagem.includes("vinculos_da_organizacao_da_linha")) {
+    return {
+      code: "conflict",
+      status: 409,
+      texto: "Esta comanda usa uma conta, uma forma de pagamento ou um cliente que não é desta empresa. Confira em Faturamento e tente de novo.",
+    };
+  }
   return null;
 }
 

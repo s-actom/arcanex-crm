@@ -42,15 +42,30 @@ async function credencialDaAssinatura(org: string, modelos: string[]) {
   return id;
 }
 
+type Gravar = (texto: string, valores: unknown[]) => Promise<unknown>;
+const gravar: Gravar = (texto, valores) => pool.query(texto, valores);
+/** A row kept from before 9865: today the database refuses it, so it is written with the triggers off. */
+const linhaAntiga: Gravar = async (texto, valores) => {
+  const conexao = await pool.connect();
+  try {
+    await conexao.query("begin");
+    await conexao.query("set local session_replication_role = replica");
+    await conexao.query(texto, valores);
+    await conexao.query("commit");
+  } finally {
+    conexao.release();
+  }
+};
+
 /** Uma empresa com o canal conectado e UM rascunho `openai-assinatura`. */
-async function rascunho(modelo: string, credencial: (org: string) => Promise<string | null>) {
+async function rascunho(modelo: string, credencial: (org: string) => Promise<string | null>, grava = gravar) {
   const f = await replyFixture(pool);
   await pool.query("update ai_agents set published_version_id=null where id=$1", [f.agent]);
   await pool.query("delete from ai_agent_versions where agent_id=$1", [f.agent]);
   await pool.query("update channel_sessions set status='WORKING' where id=$1", [f.channel]);
   const credential = await credencial(f.org);
   const version = randomUUID();
-  await pool.query(
+  await grava(
     `insert into ai_agent_versions
        (id,organization_id,agent_id,version_number,system_prompt,provider,model,credential_id,channel_session_id,status)
      values ($1,$2,$3,1,'Atenda quem chegar.',$4,$5,$6,$7,'draft')`,
@@ -91,7 +106,7 @@ it("o modelo que só a conta de OUTRA empresa lista é recusado", async () => {
 it("versão apontando para a credencial de OUTRA empresa é recusada, mesmo com o modelo na lista dela", async () => {
   const outra = await replyFixture(pool);
   const alheia = await credencialDaAssinatura(outra.org, [MODELO_DA_CONTA]);
-  const f = await rascunho(MODELO_DA_CONTA, async () => alheia);
+  const f = await rascunho(MODELO_DA_CONTA, async () => alheia, linhaAntiga);
   await expect(publicar(f)).rejects.toThrow("credential_not_found");
   expect(await publicada(f.agent)).toBeNull();
 });

@@ -809,3 +809,20 @@ describe("podeEncerrar — a regra, isolada", () => {
     expect(podeEncerrar(base, COLEGA)).toBe(false);
   });
 });
+
+describe("accept and hang up use the voice session of the caller's own organization", () => {
+  it.each([
+    ["accept", "@/app/api/v1/voice/calls/[id]/accept/route", "acceptCall", { status: "ringing", owner_user_id: null }],
+    ["hang up", "@/app/api/v1/voice/calls/[id]/route", "endCall", {}],
+  ] as const)("%s", async (_label, path, method, over) => {
+    respostas["voice_calls"] = chamadaNoBanco(over);
+    const route = (await import(path)) as Record<string, (r: Request, c: unknown) => Promise<Response>>;
+    const handler = (route.POST ?? route.DELETE)!;
+    const res = await handler(new Request("http://x", { method: "POST" }), {
+      params: Promise.resolve({ id: CHAMADA }),
+    });
+    expect([200, 204]).toContain(res.status);
+    expect(wacalls[method].mock.calls[0]?.slice(0, 2)).toEqual(["sessao-up", "up-1"]);
+    expect(filtrosLidos).toContainEqual({ tabela: "voice_calls", coluna: "organization_id", valor: ORG });
+  });
+});

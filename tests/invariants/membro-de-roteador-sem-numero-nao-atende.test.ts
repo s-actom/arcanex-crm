@@ -58,8 +58,23 @@ async function especialistaSemNumero(org: string) {
   return { agent, version };
 }
 
-async function membro(org: string, router: string, agent: string) {
-  await pool.query(
+type Gravar = (texto: string, valores: unknown[]) => Promise<unknown>;
+const gravar: Gravar = (texto, valores) => pool.query(texto, valores);
+/** A row kept from before 9865: today the database refuses it, so it is written with the triggers off. */
+const linhaAntiga: Gravar = async (texto, valores) => {
+  const conexao = await pool.connect();
+  try {
+    await conexao.query("begin");
+    await conexao.query("set local session_replication_role = replica");
+    await conexao.query(texto, valores);
+    await conexao.query("commit");
+  } finally {
+    conexao.release();
+  }
+};
+
+async function membro(org: string, router: string, agent: string, grava = gravar) {
+  await grava(
     "insert into ai_router_members(organization_id,router_id,agent_id,intent_name,intent_description) values($1,$2,$3,$4,'Intenção')",
     [org, router, agent, `intencao-${randomUUID()}`],
   );
@@ -101,11 +116,11 @@ it("membro da empresa A apontando para roteador da empresa B sobre um canal de A
   await pool.query("update channel_sessions set status='WORKING' where id=$1", [a.channel]);
   const esp = await especialistaSemNumero(a.org);
   const routerDeB = randomUUID();
-  await pool.query(
+  await linhaAntiga(
     "insert into ai_routers(id,organization_id,name,channel_session_id,is_active) values($1,$2,$3,$4,false)",
     [routerDeB, b.org, `Roteador ${routerDeB}`, a.channel],
   );
-  await membro(a.org, routerDeB, esp.agent);
+  await membro(a.org, routerDeB, esp.agent, linhaAntiga);
 
   await expect(
     pool.query("select * from fn_publish_ai_agent_version($1,$2,$3,true)", [
@@ -133,7 +148,7 @@ it("membro da empresa A apontando para roteador da empresa B com canal WORKING d
     "insert into ai_routers(id,organization_id,name,channel_session_id,is_active) values($1,$2,$3,$4,false)",
     [routerDeB, b.org, `Roteador ${routerDeB}`, b.channel],
   );
-  await membro(a.org, routerDeB, esp.agent);
+  await membro(a.org, routerDeB, esp.agent, linhaAntiga);
 
   await expect(
     pool.query("select * from fn_publish_ai_agent_version($1,$2,$3,true)", [

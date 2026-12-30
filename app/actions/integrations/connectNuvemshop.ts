@@ -10,12 +10,16 @@
  */
 
 import { supportWriteError, authenticatedSessionId } from "@/lib/impersonate/support";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { assinarVinculo, NOME_DO_VINCULO, VALIDADE_DO_VINCULO_S } from "@/lib/agenda/google/vinculo";
 import { loadAuthUser, mfaEmDivida, resolveActiveOrg } from "@/lib/auth/server";
 import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
 import { buildAuthorizeUrl } from "@/lib/nuvemshop/oauth";
 import { getConfig } from "@/lib/nuvemshop/config";
-import { issueState } from "@/lib/nuvemshop/state";
+import { CAMINHO_DO_CALLBACK, issueState, verifyState } from "@/lib/nuvemshop/state";
+import { env } from "@/lib/env";
+import { cookieSecure } from "@/lib/supabase/cookie-secure";
 
 export type ConnectResult =
   | { ok: false; error: "auth_required" | "no_active_org" | "forbidden" | "mfa_required" | "not_configured" };
@@ -43,5 +47,15 @@ export async function connectNuvemshop(): Promise<ConnectResult> {
 
   const state = issueState(activeOrg.orgId, { userId: user.id, authSessionId: await authenticatedSessionId() });
   const url = buildAuthorizeUrl({ appId: cfg.appId, state });
+
+  // The same browser that starts here has to come back: the callback checks this cookie. `lax` because the
+  // return is a top-level navigation from another site, where a strict cookie is not sent.
+  (await cookies()).set(NOME_DO_VINCULO, assinarVinculo(verifyState(state)!.nonce, env.INTERNAL_SECRET), {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: cookieSecure(),
+    path: CAMINHO_DO_CALLBACK,
+    maxAge: VALIDADE_DO_VINCULO_S,
+  });
   redirect(url);
 }

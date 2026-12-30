@@ -13,6 +13,7 @@ import {
   passosDaCadeia,
   raizDaCadeia,
 } from "./helpers/cliente-admin";
+import { LEITURAS_DA_ORGANIZACAO } from "./helpers/leituras-da-organizacao";
 import { RAIZ_DO_REPO, arquivosDeCodigo, caminhoRelativo } from "./helpers/varrer-codigo";
 
 /**
@@ -315,12 +316,16 @@ interface Cadeia {
   cliente: string;
   /** Função que CONTÉM a cadeia — é o que a dispensa por função restringe. */
   funcao: string;
+  /** The text of that function: what the inventory says about a query is looked for here. */
+  corpo: string;
   /** `insert`/`upsert` — a linha nova entra aqui. */
   criaLinha: boolean;
   /** Método que restringe (com argumento) em algum passo da cadeia. */
   filtra: boolean;
-  /** `organization_id` no filtro, no payload, no `onConflict` ou na declaração do payload. */
+  /** `organization_id` num filtro, no payload da linha nova, no `onConflict` ou na declaração do payload. */
   carregaOTenant: boolean;
+  /** A cadeia lê ou escreve a coluna sem filtrar por ela: vai para o inventário. */
+  soLeOTenant: boolean;
 }
 
 function arquivosDeSchema(): string[] {
@@ -458,6 +463,52 @@ function textoDoRetornoDaFuncao(fonte: ts.SourceFile, nome: string): string {
   return texto;
 }
 
+/** A coluna do tenant nos argumentos destes passos, ou na declaração da variável que eles recebem. */
+function mencionaOTenant(fonte: ts.SourceFile, passos: readonly { chamada: ts.CallExpression }[]): boolean {
+  if (passos.some((p) => p.chamada.arguments.some((a) => a.getText(fonte).includes(COLUNA_DO_TENANT)))) return true;
+  const nomes = new Set<string>();
+  for (const p of passos) {
+    const primeiro = p.chamada.arguments[0];
+    if (primeiro !== undefined) identificadores(primeiro, nomes);
+  }
+  return [...nomes].some((nome) =>
+    (textoDaDeclaracao(fonte, nome) + textoDoRetornoDaFuncao(fonte, nome)).includes(COLUNA_DO_TENANT),
+  );
+}
+
+/**
+ * Este passo limita a consulta às linhas de uma organização? `neq`, `gt` e `not` não dizem de qual; um filtro numa
+ * tabela embutida só alcança a linha-mãe com `!inner`; e um `or` só limita se TODAS as alternativas limitarem.
+ */
+function limitaAoTenant(fonte: ts.SourceFile, passo: { metodo: string; chamada: ts.CallExpression }, selecao: string): boolean {
+  const alvo = passo.chamada.arguments[0];
+  if (passo.metodo === "match") {
+    // The column has to be a key written in the call: as a value of another column it limits nothing.
+    return (
+      alvo !== undefined &&
+      ts.isObjectLiteralExpression(alvo) &&
+      alvo.properties.some((p) => p.name !== undefined && p.name.getText(fonte).replace(/["']/g, "") === COLUNA_DO_TENANT)
+    );
+  }
+  if (CRIAM_LINHA.has(passo.metodo)) return mencionaOTenant(fonte, [passo]);
+  const [coluna, operador] = passo.chamada.arguments;
+  if (coluna === undefined) return false;
+  const texto = coluna.getText(fonte);
+  if (passo.metodo === "or") {
+    // The options argument points the filter at an embedded table, so it says nothing about the parent row.
+    if (operador !== undefined) return false;
+    return texto
+      .replace(/^["'`]|["'`]$/g, "")
+      .split(/,(?![^(]*\))/)
+      .every((a) => /^(?:and\((?:.*,)?)?organization_id\.(?:eq|in|is)\./.test(a.trim()));
+  }
+  const limita =
+    ["eq", "in", "is"].includes(passo.metodo) ||
+    (passo.metodo === "filter" && /^["'](eq|in|is)["']$/.test(operador?.getText(fonte) ?? ""));
+  const nome = /^["'`](?:(\w+)\.)?organization_id["'`]$/.exec(texto);
+  return limita && nome !== null && (nome[1] === undefined || new RegExp(`\\b${nome[1]}\\b[^,(]*!inner`).test(selecao));
+}
+
 function analisar(caminho: string, doTenant: ReadonlySet<string>): Cadeia[] {
   const texto = readFileSync(caminho, "utf8");
   // O arquivo do handler do MCP NÃO contém `createAdminClient` — o cliente chega
@@ -474,19 +525,20 @@ function analisar(caminho: string, doTenant: ReadonlySet<string>): Cadeia[] {
  * function-like nomeado. É o que permite a dispensa ser presa a uma função
  * (`revogarVencidas`) em vez do arquivo inteiro.
  */
-function funcaoQueContem(no: ts.Node): string {
+function funcaoQueContem(no: ts.Node): { nome: string; corpo: string } {
   let atual: ts.Node | undefined = no.parent;
   while (atual !== undefined) {
-    if (ts.isFunctionDeclaration(atual) && atual.name !== undefined) return atual.name.text;
-    if (ts.isMethodDeclaration(atual) && ts.isIdentifier(atual.name)) return atual.name.text;
+    const corpo = atual.getText();
+    if (ts.isFunctionDeclaration(atual) && atual.name !== undefined) return { nome: atual.name.text, corpo };
+    if (ts.isMethodDeclaration(atual) && ts.isIdentifier(atual.name)) return { nome: atual.name.text, corpo };
     if (ts.isFunctionExpression(atual) || ts.isArrowFunction(atual)) {
       const pai = atual.parent;
-      if (pai !== undefined && ts.isVariableDeclaration(pai) && ts.isIdentifier(pai.name)) return pai.name.text;
-      if (pai !== undefined && ts.isPropertyAssignment(pai) && ts.isIdentifier(pai.name)) return pai.name.text;
+      if (pai !== undefined && ts.isVariableDeclaration(pai) && ts.isIdentifier(pai.name)) return { nome: pai.name.text, corpo };
+      if (pai !== undefined && ts.isPropertyAssignment(pai) && ts.isIdentifier(pai.name)) return { nome: pai.name.text, corpo };
     }
     atual = atual.parent;
   }
-  return "(modulo)";
+  return { nome: "(modulo)", corpo: no.getSourceFile().text };
 }
 
 function analisarFonte(fonte: ts.SourceFile, caminho: string, doTenant: ReadonlySet<string>): Cadeia[] {
@@ -513,45 +565,24 @@ function analisarFonte(fonte: ts.SourceFile, caminho: string, doTenant: Readonly
         const filtra = comArgumento.some((p) => FILTROS.has(p.metodo));
         const criaLinha = passos.some((p) => CRIAM_LINHA.has(p.metodo));
 
-        // O que o autor ESCREVEU na cadeia: payload inline, `onConflict` e o
-        // argumento de cada filtro. Uma variável de payload não aparece aqui —
-        // é o caso que `textoDaDeclaracao` cobre.
-        const ultima = passos.length > 0 ? (passos[passos.length - 1] as { chamada: ts.CallExpression }) : null;
-        const fim = ultima === null ? no.getEnd() : ultima.chamada.getEnd();
-        // `.not("organization_id", "is", null)` diz "a linha tem ALGUMA
-        // organização", não "é desta": não escopa, e o argumento da negação sai
-        // do texto antes de procurar a coluna do tenant.
-        let textoDaCadeia = fonte.text.slice(no.getStart(), fim);
-        for (const negacao of passos.filter((p) => p.metodo === "not")) {
-          const args = negacao.chamada.arguments;
-          textoDaCadeia = textoDaCadeia.replace(fonte.text.slice(args.pos, args.end), "");
-        }
-
-        let carregaOTenant = textoDaCadeia.includes(COLUNA_DO_TENANT);
-        if (!carregaOTenant) {
-          const nomes = new Set<string>();
-          for (const p of comArgumento) {
-            const primeiro = p.chamada.arguments[0];
-            if (primeiro !== undefined) identificadores(primeiro, nomes);
-          }
-          for (const nome of nomes) {
-            const textoDaFonte = textoDaDeclaracao(fonte, nome) + textoDoRetornoDaFuncao(fonte, nome);
-            if (textoDaFonte.includes(COLUNA_DO_TENANT)) {
-              carregaOTenant = true;
-              break;
-            }
-          }
-        }
+        // Só o que RESTRINGE a consulta ou CRIA a linha conta. `select` e `order`
+        // leem a coluna e o payload do `update` a escreve: nenhum dos três diz de
+        // que organização é a linha alcançada. `.not("organization_id", "is", null)`
+        // também não: diz "tem ALGUMA organização", não "é desta".
+        const selecao = passos.find((p) => p.metodo === "select")?.chamada.arguments[0]?.getText(fonte) ?? "";
+        const carregaOTenant = comArgumento.some((p) => limitaAoTenant(fonte, p, selecao));
 
         cadeias.push({
           arquivo: caminhoRelativo(caminho),
           linha: fonte.getLineAndCharacterOfPosition(no.getStart()).line + 1,
           tabela: argumento.text,
           cliente: caminhoDaCadeia(receptor) ?? raizDaCadeia(receptor) ?? "(inline)",
-          funcao: funcaoQueContem(no),
+          funcao: funcaoQueContem(no).nome,
+          corpo: funcaoQueContem(no).corpo,
           criaLinha,
           filtra,
           carregaOTenant,
+          soLeOTenant: !carregaOTenant && mencionaOTenant(fonte, comArgumento.filter((p) => p.metodo !== "not")),
         });
       }
     }
@@ -570,8 +601,15 @@ const emPlataforma = (c: Cadeia): boolean => PLATAFORMA.some((p) => c.arquivo.st
 /** Uma linha por achado, para a falha dizer ONDE — e não só QUANTOS. */
 const descreverCadeia = (c: Cadeia): string => `${c.arquivo}:${c.linha} ${c.tabela}`;
 
-const escritasSemTenant = CADEIAS.filter((c) => c.criaLinha && !c.carregaOTenant);
-const semFiltroNenhum = CADEIAS.filter((c) => !c.criaLinha && !c.filtra && !c.carregaOTenant)
+/** As que leem a coluna sem filtrar por ela são cobradas pelo inventário, uma a uma (R4). */
+const chaveDaLeitura = (c: { arquivo: string; tabela: string; funcao: string }): string =>
+  `${c.arquivo} ${c.tabela} ${c.funcao}`;
+const LEITURAS = CADEIAS.filter((c) => c.soLeOTenant);
+const NO_INVENTARIO = new Set(LEITURAS_DA_ORGANIZACAO.map(chaveDaLeitura));
+const FORA_DO_INVENTARIO = CADEIAS.filter((c) => !(c.soLeOTenant && NO_INVENTARIO.has(chaveDaLeitura(c))));
+
+const escritasSemTenant = FORA_DO_INVENTARIO.filter((c) => c.criaLinha && !c.carregaOTenant);
+const semFiltroNenhum = FORA_DO_INVENTARIO.filter((c) => !c.criaLinha && !c.filtra && !c.carregaOTenant)
   .filter((c) => !emPlataforma(c))
   .filter((c) => !SEM_FILTRO_LIBERADO.some((e) => e.arquivo === c.arquivo && e.tabela === c.tabela));
 
@@ -582,6 +620,7 @@ const porChaveSemTenant = CADEIAS.filter((c) => !c.criaLinha && c.filtra && !c.c
 
 /** R3: a mesma forma, menos o que está declarado (plataforma, esteira, exceção). */
 const chaveSemTenant = porChaveSemTenant
+  .filter((c) => FORA_DO_INVENTARIO.includes(c))
   .filter((c) => !emPlataforma(c))
   .filter((c) => !emEsteira(c))
   .filter((c) => !CHAVE_SEM_TENANT_LIBERADA.some((e) => e.arquivo === c.arquivo && e.tabela === c.tabela && e.funcao === c.funcao));
@@ -674,6 +713,58 @@ describe("o cliente de serviço também responde ao tenant", () => {
     ).toEqual([]);
   });
 
+  it("R4: every query that only reads the organization is classified, one by one", () => {
+    const contar = (chaves: readonly string[]): Record<string, number> => {
+      const total: Record<string, number> = {};
+      for (const chave of chaves) total[chave] = (total[chave] ?? 0) + 1;
+      return total;
+    };
+    expect(
+      contar(LEITURAS.map(chaveDaLeitura)),
+      "Reading `organization_id` in `select` does not limit the query. Filter by the organization, " +
+        "or classify the query in tests/unit/helpers/leituras-da-organizacao.ts with the reason it is right.",
+    ).toEqual(Object.fromEntries(LEITURAS_DA_ORGANIZACAO.map((l) => [chaveDaLeitura(l), l.vezes])));
+    for (const l of LEITURAS_DA_ORGANIZACAO) {
+      expect(l.motivo.trim().length, `no reason written: ${chaveDaLeitura(l)}`).toBeGreaterThan(20);
+    }
+  });
+
+  it("R4: a filter added further down, or a comparison after the read, is in the function of the query", () => {
+    const prova = {
+      "filter-below": /\w\.eq\("organization_id",/g,
+      // Compared, or part of the key the row is looked up by.
+      "checked-after": /\borganization_id (?:!==|===) |\$\{\w+\.organization_id\}:/g,
+    };
+    const conferidas = LEITURAS_DA_ORGANIZACAO.filter((l) => l.classe in prova);
+    expect(conferidas.length).toBeGreaterThanOrEqual(9);
+    // One proof for each query of the function, so that one does not stand for two.
+    const semProva = conferidas.filter((l) => {
+      const consultas = conferidas
+        .filter((o) => o.classe === l.classe && o.arquivo === l.arquivo && o.funcao === l.funcao)
+        .reduce((total, o) => total + o.vezes, 0);
+      return LEITURAS.filter((c) => chaveDaLeitura(c) === chaveDaLeitura(l)).some(
+        (c) => (c.corpo.match(prova[l.classe as keyof typeof prova]) ?? []).length < consultas,
+      );
+    });
+    expect(semProva.map(chaveDaLeitura)).toEqual([]);
+  });
+
+  it("R4: what is classified as platform or as a cron job is behind that guard", () => {
+    const rotas = LEITURAS_DA_ORGANIZACAO.filter((l) => l.arquivo.startsWith("app/api/v1/"));
+    const semGuarda = rotas
+      .filter((l) => l.classe === "platform" || l.classe === "sweep")
+      .filter((l) => {
+        const guarda = l.classe === "platform" ? /await requirePlatformAdmin\w*\(/ : /!autorizaCron\(/;
+        // A handler has its own guard; a helper is behind the one of its file.
+        const corpo = /^(?:GET|POST|PUT|PATCH|DELETE|handle)$/.test(l.funcao)
+          ? LEITURAS.find((c) => chaveDaLeitura(c) === chaveDaLeitura(l))?.corpo
+          : readFileSync(path.join(RAIZ_DO_REPO, l.arquivo), "utf8");
+        return !guarda.test(corpo ?? "");
+      });
+    expect(rotas.length).toBeGreaterThan(40);
+    expect(semGuarda.map(chaveDaLeitura)).toEqual([]);
+  });
+
   it("as declarações continuam válidas e sem nome órfão", () => {
     for (const p of PLATAFORMA) {
       const alcancadas = CADEIAS.filter((c) => c.arquivo.startsWith(p.caminho));
@@ -743,6 +834,39 @@ describe("controles da régua: o parâmetro entra e sai pelo TIPO", () => {
     expect(cadeias[0]?.carregaOTenant).toBe(false);
   });
 
+  it.each([
+    ['select("id, tipos(nome)")', false],
+    ['select("id, tipos!inner(nome)")', true],
+    ['select("id, tipo:tipos!inner(nome)")', true],
+  ])("a filter on an embedded table scopes the row only with !inner: %s", (selecao, escopa) => {
+    const [cadeia] = analisarTexto(`
+      import type { createAdminClient } from "@/lib/supabase/admin";
+      export async function f(admin: ReturnType<typeof createAdminClient>, org: string) {
+        await admin.from("coisas").${selecao}.eq("tipos.organization_id", org);
+      }
+    `);
+    expect(cadeia?.carregaOTenant).toBe(escopa);
+  });
+
+  it.each([
+    `.neq("organization_id", org)`,
+    `.gt("organization_id", org)`,
+    `.filter("organization_id", "not.is", null)`,
+    `.or("organization_id.eq.x,id.eq.y")`,
+    `.or("organization_id.neq.x")`,
+    `.or("organization_id.not.is.null")`,
+    `.or("organization_id.eq.x", { referencedTable: "outra" })`,
+    `.eq("id", linha.organization_id)`,
+  ])("a filter that does not keep the query in one organization does not count: %s", (passo) => {
+    const [cadeia] = analisarTexto(`
+      import type { createAdminClient } from "@/lib/supabase/admin";
+      export async function f(admin: ReturnType<typeof createAdminClient>, org: string, linha: { organization_id: string }) {
+        await admin.from("coisas").select("id")${passo};
+      }
+    `);
+    expect(cadeia?.carregaOTenant).toBe(false);
+  });
+
   it("NÃO confunde o cliente de SESSÃO com o de serviço (controle negativo)", () => {
     const cadeias = analisarTexto(`
       import type { SupabaseClient } from "@supabase/supabase-js";
@@ -790,6 +914,41 @@ describe("controles da régua: o parâmetro entra e sai pelo TIPO", () => {
     `);
     expect(cadeias).toHaveLength(1);
     expect(cadeias[0]?.carregaOTenant).toBe(false);
+  });
+
+  it.each([
+    ["select", `.select("id, organization_id").eq("id", id)`],
+    ["select by constant", `.select(COLUNAS).eq("id", id)`],
+    ["order", `.select("id").eq("id", id).order("organization_id")`],
+    ["update payload", `.update({ organization_id: org }).eq("id", id)`],
+    ["match by another column", `.select("id").match({ id: linha.organization_id })`],
+    ["match by a variable", `.select("id").match(busca)`],
+  ])("reading or writing the column does not carry the tenant: %s", (_caso, passos) => {
+    const cadeias = analisarTexto(`
+      import type { createAdminClient } from "@/lib/supabase/admin";
+      const COLUNAS = "id, organization_id";
+      export async function f(admin: ReturnType<typeof createAdminClient>, id: string, org: string, linha: { organization_id: string }) {
+        const busca = { id: linha.organization_id };
+        await admin.from("coisas")${passos};
+      }
+    `);
+    expect(cadeias).toHaveLength(1);
+    expect(cadeias[0]).toMatchObject({ carregaOTenant: false, soLeOTenant: true });
+  });
+
+  it.each([
+    ["eq", `.select("id, organization_id").eq("id", id).eq("organization_id", org)`],
+    ["match", `.select("id").match({ id, organization_id: org })`],
+    ["or", `.select("id").or("organization_id.is.null")`],
+    ["or with a group", `.select("id").or("organization_id.is.null,and(id.eq.x,organization_id.eq.y)")`],
+  ])("filtering by the column carries the tenant: %s", (_caso, passos) => {
+    const cadeias = analisarTexto(`
+      import type { createAdminClient } from "@/lib/supabase/admin";
+      export async function f(admin: ReturnType<typeof createAdminClient>, id: string, org: string) {
+        await admin.from("coisas")${passos};
+      }
+    `);
+    expect(cadeias[0]).toMatchObject({ carregaOTenant: true, soLeOTenant: false });
   });
 
   it("acompanha o retorno de um helper local no payload (controle positivo de R1)", () => {

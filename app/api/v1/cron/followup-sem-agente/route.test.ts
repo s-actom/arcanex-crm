@@ -48,7 +48,7 @@ function admin(opts: {
   ponteiros: Ponteiro[];
   followupPorOrg?: Record<string, unknown>;
   avisoAbertoDe?: Set<string>;
-  versoes?: Array<{ id: string; graph: unknown }>;
+  versoes?: Array<{ id: string; organization_id: string; graph: unknown }>;
   cap: Capturado;
 }) {
   const { ponteiros, followupPorOrg = {}, avisoAbertoDe = new Set<string>(), versoes = [], cap } = opts;
@@ -211,6 +211,7 @@ describe("GET /api/v1/cron/followup-sem-agente", () => {
         versoes: [
           {
             id: "v1",
+            organization_id: ORG,
             graph: {
               nodes: [
                 { id: "t1", type: "trigger" },
@@ -236,6 +237,7 @@ describe("GET /api/v1/cron/followup-sem-agente", () => {
         versoes: [
           {
             id: "v1",
+            organization_id: ORG,
             graph: {
               nodes: [
                 { id: "t1", type: "trigger" },

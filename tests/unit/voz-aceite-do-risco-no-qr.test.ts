@@ -118,6 +118,22 @@ function adminDeMentira() {
       const filtros: Array<(linha: Linha) => boolean> = [];
       const contem: Array<{ coluna: string; valor: Linha }> = [];
       const q = {
+        // Server writes of the voice link land in the same lists as the session ones.
+        insert(linha: Linha) {
+          mocks.inseridas.push(linha);
+          mocks.canal = { id: "canal", wacalls_session_id: String(linha.wacalls_session_id) };
+          return q;
+        },
+        update(patch: Linha) {
+          mocks.atualizadas.push(patch);
+          return q;
+        },
+        is() {
+          return q;
+        },
+        async single() {
+          return { data: mocks.canal, error: null };
+        },
         select() {
           return q;
         },
