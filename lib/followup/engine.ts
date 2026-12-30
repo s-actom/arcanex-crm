@@ -232,7 +232,7 @@ export interface AdminClient {
    * fuso faltando não pode derrubar o tick.
    */
   loadFusoDaOrganizacao?(orgId: string): Promise<string | null>;
-  loadEnrollmentEvents(enrollmentId: string): Promise<EnrollmentEventRef[]>;
+  loadEnrollmentEvents(enrollmentId: string, orgId: string): Promise<EnrollmentEventRef[]>;
   /**
    * #2528 — o contexto `{ contact, lead }` do render das mensagens de follow-up
    * (`lib/automation/template.ts`). Opcional como os demais avisos deste
@@ -678,7 +678,7 @@ async function adiarPelaVagaOcupada(
 
   // O `desde` mora no EVENTO, não no banco: quem mede a espera é a trilha, e
   // ela é a única que sabe desde quando a espera começou.
-  const eventos = await db.loadEnrollmentEvents(enrollment.id);
+  const eventos = await db.loadEnrollmentEvents(enrollment.id, enrollment.organization_id);
   const anterior = eventos.find(
     (e) => e.node_id === enrollment.current_node_id && e.idempotency_key === chave,
   );
@@ -760,7 +760,7 @@ async function caminhoEscolhidoPelaIA(
 ): Promise<boolean> {
   const graph = await db.loadFlowGraph(enrollment.organization_id, enrollment.version_id);
   if (!graph) return false;
-  const trilha = events.length > 0 ? events : await db.loadEnrollmentEvents(enrollment.id);
+  const trilha = events.length > 0 ? events : await db.loadEnrollmentEvents(enrollment.id, enrollment.organization_id);
   const passou = new Set(trilha.map((ev) => ev.node_id));
   const ramifica = (id: string) => new Set(graph.edges.filter((a) => a.source === id).map((a) => a.target)).size > 1;
   const classificacoes = graph.nodes.filter((n) => n.type === "ai_classify" && passou.has(n.id));
@@ -917,7 +917,7 @@ async function applyResult(
   // perde o insert (replay) e AINDA assim reescrevia current_node_id pro action.
   // Se o evento que já existe é de OUTRO tipo, não aplicar o patch deste result.
   if (isReplay) {
-    const frescos = await db.loadEnrollmentEvents(enrollment.id);
+    const frescos = await db.loadEnrollmentEvents(enrollment.id, enrollment.organization_id);
     const prior = frescos.find((e) => e.idempotency_key === idemKey);
     if (prior?.event_type && prior.event_type !== wantedType) {
       // Evento do passo gravado; o update da inscrição pode ter se perdido.
@@ -1312,7 +1312,7 @@ async function processEnrollment(
     node.type === "condition";
 
   if (precisaEventos) {
-    events = await db.loadEnrollmentEvents(enrollment.id);
+    events = await db.loadEnrollmentEvents(enrollment.id, enrollment.organization_id);
   }
 
   if (node.type === "condition") {
@@ -1711,11 +1711,12 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
       if (error) throw new Error(error.message);
       return typeof data?.body === "string" ? data.body : null;
     },
-    async loadEnrollmentEvents(enrollmentId) {
+    async loadEnrollmentEvents(enrollmentId, orgId) {
       const { data, error } = await admin
         .from("followup_enrollment_events")
         .select("node_id, idempotency_key, event_type, payload")
         .eq("enrollment_id", enrollmentId)
+        .eq("organization_id", orgId)
         .order("created_at", { ascending: true });
       if (error) throw new Error(error.message);
       return (data ?? []).map((row) => ({

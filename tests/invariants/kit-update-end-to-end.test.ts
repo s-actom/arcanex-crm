@@ -757,7 +757,11 @@ describe("the whole update.sh", () => {
     for (const m of all) expect(run.out).toContain(`módulo opcional SUSPENSO: ${m}`);
     expect(states()).toEqual(all.map((m) => `${m} suspenso`));
     const skipped = "Estas correções de dados não correram";
-    expect(run.out.split(skipped)[1]?.split("\n").slice(1, 5)).toEqual(["0352 sales (42703)", "9810 sales (42703)", "9811 sale_items (42703)"].map((l) => `    ${l}`).concat(expect.not.stringMatching(/^ {4}/)));
+    const after = run.out.split(skipped)[1]!.split("\n").slice(1);
+    expect(after.slice(0, after.findIndex((l) => !l.startsWith("    ")))).toEqual([
+      "0352 sales", "9810 sales", "9811 sale_items",
+      ...["financial_entries", "sales", "sale_items", "commissions", "commission_rules", "loyalty_ledger", "honorarios_contratos", "honorarios_parcelas"].map((table) => `9865 ${table}`),
+    ].map((l) => `    ${l} (42703)`));
 
     renameColumns(DB, tables, false);
     const healthy = await kit.update(`--to ${to} --force`);

@@ -48,7 +48,7 @@ function sqlDoPortao(doNumero: (coluna: string) => string, ignorarPausados: bool
   return `select
        exists(
          select 1 from ai_agents a
-         join ai_agent_versions v on v.id = a.published_version_id
+         join ai_agent_versions v on v.id = a.published_version_id and v.organization_id = a.organization_id
          where a.organization_id = $1 and a.archived_at is null${semPausa("a")}
            and v.status = 'published'
            and (
@@ -84,15 +84,15 @@ function sqlDoPortao(doNumero: (coluna: string) => string, ignorarPausados: bool
              -- que o portão não promete um agente que o resolvedor vai recusar.
              exists (
                select 1 from ai_agents fa
-               join ai_agent_versions fv on fv.id = fa.published_version_id
+               join ai_agent_versions fv on fv.id = fa.published_version_id and fv.organization_id = fa.organization_id
                where fa.id = r.fallback_agent_id and fa.organization_id = $1
                  and fa.archived_at is null and fv.status = 'published'${semPausa("fa")}
              )
              or exists (
                select 1 from ai_router_members m
                join ai_agents ma on ma.id = m.agent_id
-               join ai_agent_versions mv on mv.id = ma.published_version_id
-               where m.router_id = r.id and ma.organization_id = $1
+               join ai_agent_versions mv on mv.id = ma.published_version_id and mv.organization_id = ma.organization_id
+               where m.router_id = r.id and m.organization_id = $1 and ma.organization_id = $1
                  and ma.archived_at is null and mv.status = 'published'${semPausa("ma")}
              )
            )
@@ -155,7 +155,7 @@ export async function palavrasDeQuemPodeAtender(
   const { rows } = await db.query<{ handoff_keywords: string[] | null }>(
     `select v.handoff_keywords
        from ai_agents a
-       join ai_agent_versions v on v.id = a.published_version_id
+       join ai_agent_versions v on v.id = a.published_version_id and v.organization_id = a.organization_id
       where a.organization_id = $1 and a.archived_at is null and v.status = 'published'
         and (
           v.channel_session_id = $2
@@ -171,7 +171,7 @@ export async function palavrasDeQuemPodeAtender(
              where r.organization_id = $1 and r.is_active and r.channel_session_id = $2
             union
             select m.agent_id from ai_router_members m
-              join ai_routers r on r.id = m.router_id
+              join ai_routers r on r.id = m.router_id and r.organization_id = m.organization_id
              where r.organization_id = $1 and r.is_active and r.channel_session_id = $2
           )
           or a.id in (

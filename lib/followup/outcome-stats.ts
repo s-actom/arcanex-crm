@@ -66,7 +66,7 @@ export async function aggregateFollowupOutcomes(pool: pg.Pool, orgId: string): P
        count(*) filter (where e.status in ('active', 'waiting_reply', 'dormente', 'paused_handoff', 'paused_manual', 'coletando')) as in_flight,
        count(*) filter (where e.status in ('completed', 'cancelled')) as terminal
      from followup_enrollments e
-     join followup_flow_pointers p on p.id = e.pointer_id
+     join followup_flow_pointers p on p.id = e.pointer_id and p.organization_id = e.organization_id
      where e.organization_id = $1
      group by e.pointer_id, e.version_id, p.name
      order by p.name, e.version_id`,

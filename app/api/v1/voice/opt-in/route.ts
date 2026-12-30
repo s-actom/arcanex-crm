@@ -43,6 +43,7 @@ import { env } from "@/lib/env";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { despareaVoz } from "@/lib/voice/desparear";
 import { lerEscolhaDaOrg } from "@/lib/voice/guarda";
@@ -182,7 +183,7 @@ export async function PUT(req: NextRequest): Promise<Response> {
     const wacalls = getWacallsClient();
     if (wacalls) {
       try {
-        const resultado = await despareaVoz(db, wacalls, org.orgId);
+        const resultado = await despareaVoz(createAdminClient(), wacalls, org.orgId);
         aparelhoDesconectado = resultado.desapareado;
         if (resultado.desapareado) {
           void audit({
@@ -192,6 +193,7 @@ export async function PUT(req: NextRequest): Promise<Response> {
             resourceType: "channel_session",
             resourceId: resultado.channelSessionId,
             requestId,
+            bypassedRls: true,
             metadata: { origem: "desligou_a_feature" },
           });
         }

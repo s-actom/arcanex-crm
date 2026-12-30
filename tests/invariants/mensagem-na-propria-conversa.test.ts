@@ -98,7 +98,9 @@ const excluir = (contato: string, org = ORG_A) =>
   `select public.fn_apagar_contato_com_historico('${contato}', '${org}') as saiu \\gset
    select 'R:' || :'saiu' || '|' || count(*) from public.contacts where id = '${contato}';`;
 
-const RECUSA_DO_VINCULO = "contato_e_canal_da_organizacao_da_linha";
+// The rule of migration 9865 runs before the row is written, so it answers before the policy and before
+// fn_contato_e_canal_da_organizacao_da_linha, which stays as a second check.
+const RECUSA_DO_VINCULO = "vinculos_da_organizacao_da_linha";
 const COM_OPCAO_DE_ESCONDER = `update public.organizations
   set settings = settings || '{"crm":{"esconder_contatos_de_outros_vendedores":true}}'::jsonb where id = '${ORG_A}';`;
 
@@ -209,11 +211,11 @@ describe("criar mensagem: conversa, contato e canal são da organização da lin
   });
 
   it.each([
-    ["conversa", { conversation_id: CONV_B }, "row-level security"],
-    ["contato", { contact_id: CONTATO_B }, "row-level security"],
-    ["canal", { channel_session_id: CANAL_B }, "row-level security"],
-  ])("%s de outra organização é recusado", (_caso, campos, recusa) => {
-    expect(rodar(pessoa(ANA), nova(ANA, campos))).toContain(recusa);
+    ["conversa", { conversation_id: CONV_B }],
+    ["contato", { contact_id: CONTATO_B }],
+    ["canal", { channel_session_id: CANAL_B }],
+  ])("%s de outra organização é recusado", (_caso, campos) => {
+    expect(rodar(pessoa(ANA), nova(ANA, campos))).toContain(RECUSA_DO_VINCULO);
   });
 
   it.each([

@@ -75,13 +75,26 @@ vi.mock("@/lib/supabase/server", () => ({
 // `voz-aceite-do-risco-no-qr.test.ts`.
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
+    // Server writes land in the same lists as before, whichever client performs them.
     from: () => {
       const q = {
         select: () => q,
         eq: () => q,
+        is: () => q,
         contains: () => q,
         limit: async () => ({ data: [], error: null }),
         in: async () => ({ data: [], error: null }),
+        insert: (linha: Record<string, unknown>) => {
+          mocks.inseridas.push(linha);
+          mocks.canal = { id: "canal", wacalls_session_id: String(linha.wacalls_session_id) };
+          return q;
+        },
+        update: (patch: Record<string, unknown>) => {
+          mocks.atualizadas.push(patch);
+          return q;
+        },
+        single: async () => ({ data: mocks.canal, error: null }),
+        then: (ok: (r: unknown) => unknown) => ok({ data: null, error: mocks.erroNaEscrita }),
       };
       return q;
     },

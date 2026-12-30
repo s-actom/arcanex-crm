@@ -190,6 +190,7 @@ function emLotes<T>(itens: T[]): T[][] {
 
 interface VersaoPublicada {
   id: string;
+  organization_id: string;
   agent_id: string;
   channel_session_id: string;
 }
@@ -202,6 +203,7 @@ interface FatosDoAgenteNoCanal {
 }
 
 interface RoteadorDoCanal {
+  organization_id: string;
   channel_session_id: string;
   is_active: boolean;
 }
@@ -226,6 +228,7 @@ async function lerAtendimento(
   const porCanal = new Map<string, AtendimentoDoCanal>();
   if (canais.length === 0) return porCanal;
   const ids = canais.map((c) => c.id);
+  const orgDoCanal = new Map(canais.map((c) => [c.id, c.organization_id]));
 
   try {
     // O roteador: existe (qualquer linha) e está ligado (alguma `is_active`).
@@ -233,10 +236,11 @@ async function lerAtendimento(
     for (const lote of emLotes(ids)) {
       const { data, error } = await admin
         .from("ai_routers")
-        .select("channel_session_id, is_active")
+        .select("organization_id, channel_session_id, is_active")
         .in("channel_session_id", lote);
       if (error) throw new Error(error.message);
       for (const r of (data ?? []) as RoteadorDoCanal[]) {
+        if (r.organization_id !== orgDoCanal.get(r.channel_session_id)) continue;
         roteador.set(
           r.channel_session_id,
           (roteador.get(r.channel_session_id) ?? false) || r.is_active === true,
@@ -248,11 +252,15 @@ async function lerAtendimento(
     for (const lote of emLotes(ids)) {
       const { data, error } = await admin
         .from("ai_agent_versions")
-        .select("id, agent_id, channel_session_id")
+        .select("id, organization_id, agent_id, channel_session_id")
         .eq("status", "published")
         .in("channel_session_id", lote);
       if (error) throw new Error(error.message);
-      versoes.push(...((data ?? []) as VersaoPublicada[]));
+      versoes.push(
+        ...((data ?? []) as VersaoPublicada[]).filter(
+          (v) => v.organization_id === orgDoCanal.get(v.channel_session_id),
+        ),
+      );
     }
 
     const agentes = new Map<string, FatosDoAgenteNoCanal>();

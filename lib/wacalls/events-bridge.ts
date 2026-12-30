@@ -173,16 +173,18 @@ async function resolveSession(
   cache: Map<string, WacallsSessionMap>,
   wacallsSessionId: string,
 ): Promise<WacallsSessionMap | null> {
-  const cached = cache.get(wacallsSessionId);
-  if (cached) return cached;
   const { rows } = await pool.query<{ id: string; organization_id: string }>(
     `select id, organization_id from channel_sessions
       where provider = 'wacalls' and wacalls_session_id = $1
-        and archived_at is null`,
+        and archived_at is null
+      limit 2`,
     [wacallsSessionId],
   );
-  const row = rows[0];
+  // One session, one channel: with no row, or with more than one, the event belongs to nobody.
+  const row = rows.length === 1 ? rows[0] : undefined;
   if (!row) return null;
+  const cached = cache.get(wacallsSessionId);
+  if (cached?.channelSessionId === row.id && cached.organizationId === row.organization_id) return cached;
   const mapped = { channelSessionId: row.id, organizationId: row.organization_id };
   cache.set(wacallsSessionId, mapped);
   return mapped;
@@ -241,7 +243,7 @@ async function handleAuthState(
               last_status_change_at = now(),
               updated_at = now()
         where id = $1 and wacalls_paired_at is null
-          and wacalls_session_id = $3
+          and wacalls_session_id = $3 and archived_at is null
           and (status, status_reason) is distinct from ('FAILED', $2::text)`,
       [sess.channelSessionId, motivo, wacallsSessionId],
     );
@@ -271,8 +273,9 @@ async function handleAuthState(
               status_reason = 'aparelho_desvinculado',
               last_status_change_at = now(),
               updated_at = now()
-        where id = $1 and wacalls_paired_at is not null`,
-      [sess.channelSessionId],
+        where id = $1 and wacalls_paired_at is not null
+          and wacalls_session_id = $2 and archived_at is null`,
+      [sess.channelSessionId, wacallsSessionId],
     );
     if (rowCount) {
       log.warn('wacalls: aparelho de voz desvinculado', {
@@ -305,9 +308,10 @@ async function handleAuthState(
             updated_at = now()
        from (select id, wacalls_paired_at as antes from channel_sessions where id = $1) o
       where c.id = o.id
+        and c.wacalls_session_id = $2 and c.archived_at is null
         and (o.antes is null or c.status is distinct from 'WORKING')
      returning (o.antes is null) as primeiro`,
-    [sess.channelSessionId],
+    [sess.channelSessionId, wacallsSessionId],
   );
   if (rows[0]?.primeiro) {
     log.info('wacalls: sessão pareada', { channel_session_id: sess.channelSessionId });
@@ -685,7 +689,8 @@ export async function despacharEventoWacalls(
   // `auth-state` incremental já diz tudo o que o banco precisa.
   if (type === 'session-list') return;
 
-  const sess = await resolveSession(pool, cache, sessionId);
+  // The end of a call goes to the channel where the call was, even when that channel was just turned off.
+  const sess = (type === 'call-ended' ? cache.get(sessionId) : undefined) ?? (await resolveSession(pool, cache, sessionId));
   if (!sess) return; // sessão de outra instalação/teste — não é nossa
 
   switch (type) {

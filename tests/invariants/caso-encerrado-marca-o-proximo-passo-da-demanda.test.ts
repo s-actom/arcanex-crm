@@ -151,11 +151,14 @@ beforeAll(() => {
     -- A ARMADEILHA do ponto 4: uma demanda de OUTRA organização apontando para
     -- o MESMO agent_case_id. Sem o filtro organization_id = new.organization_id
     -- o update do gatilho casaria as duas linhas e escreveria na da vizinha.
+    -- The database refuses this row since 9865: it is written as one kept from before, with the triggers off.
+    set session_replication_role = replica;
     insert into public.demandas
         (id, organization_id, contact_id, agent_case_id, origem, estado, assunto, proximo_passo, fechada_em)
       values
         ('${DEM_DA_ORG_B}', '${ORG_B}', '${CONTATO_B}', '${CASO_DE_VIZINHA}', 'handoff', 'em_atendimento', 'Org B do mesmo caso', null, null)
       on conflict do nothing;
+    set session_replication_role = origin;
   `);
 });
 

@@ -80,7 +80,8 @@ function clienteFalso() {
       order: () => b,
       limit: () => b,
       eq: (coluna: string, valor: unknown) => {
-        filtros.push((l) => l[coluna] === valor);
+        // As in PostgREST, a filter on an embedded table never drops the parent row.
+        if (!coluna.includes(".")) filtros.push((l) => l[coluna] === valor);
         return b;
       },
       gt: (coluna: string, valor: unknown) => {

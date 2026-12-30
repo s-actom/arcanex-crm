@@ -86,7 +86,7 @@ function supabaseFalso(linha: { id: string; wacalls_session_id: string | null } 
     maybeSingle: async () => ({ data: linha, error: null }),
     update: (patch: Record<string, unknown>) => {
       escritas.push(patch);
-      return { eq: () => ({ eq: async () => ({ error: null }) }) };
+      return cadeia;
     },
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

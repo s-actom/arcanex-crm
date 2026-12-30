@@ -145,7 +145,7 @@ describe("anexo da nota interna — cascata de redação", () => {
   });
 
   it("nota sem anexo não gera fila — só texto não é arquivo", () => {
-    sql(nota(NOTA_COM_ANEXO, "ignored", "só texto"));
+    sql(nota(NOTA_COM_ANEXO, ANEXO, "só texto"));
     sql(`update conversation_notes set media_storage_path = null where id = '${NOTA_COM_ANEXO}';`);
     sql(`select public.fn_lgpd_cascade_redact_contact('${ORG}', '${CONTATO}', '${PEDIDO}');`);
 

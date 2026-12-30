@@ -10,6 +10,9 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 const TTL_MS = 10 * 60 * 1000; // 10 min
 
+/** Path of the cookie that ties the authorization to the browser that started it. */
+export const CAMINHO_DO_CALLBACK = "/api/v1/integrations/nuvemshop/callback";
+
 function key(): string {
   // Using INTERNAL_SECRET avoids adding yet another env var. If empty (dev with
   // unset secrets) we fall back to a per-process random key — state still works

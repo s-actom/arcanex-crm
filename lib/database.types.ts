@@ -1496,10 +1496,10 @@ export type Database = {
           },
           {
             foreignKeyName: "ai_agents_published_version_id_fkey";
-            columns: ["published_version_id"];
+            columns: ["organization_id", "published_version_id"];
             isOneToOne: false;
             referencedRelation: "ai_agent_versions";
-            referencedColumns: ["id"];
+            referencedColumns: ["organization_id", "id"];
           },
         ];
       };
@@ -20293,6 +20293,7 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: undefined;
       };
+      fn_aplicar_vinculos_da_organizacao: { Args: Record<PropertyKey, never>; Returns: undefined };
       fn_apply_mfa_session_locks: {
         Args: Record<PropertyKey, never>;
         Returns: undefined;
@@ -22393,6 +22394,17 @@ export type Database = {
           p_to_user_id: string;
         };
         Returns: string;
+      };
+      fn_nuvemshop_connect_store: {
+        Args: {
+          p_access_token_encrypted: string;
+          p_organization_id: string;
+          p_scopes: string[];
+          p_store_id: string;
+          p_webhook_path_token: string;
+          p_webhook_secret_encrypted: string;
+        };
+        Returns: Json;
       };
       fn_operacao_conversas_com_entrada: {
         Args: {

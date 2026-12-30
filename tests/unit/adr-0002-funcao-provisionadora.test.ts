@@ -164,7 +164,7 @@ describe("D6 — reaplicar é explícito e falha alto", () => {
     const j = BASELINE.lastIndexOf(CONFERE);
     // Depois da criação das próprias rotinas — nunca antes.
     expect(i, "o reaplicar não é chamado ao fim do baseline").toBeGreaterThan(
-      BASELINE.indexOf("create or replace function public.fn_reaplicar_modulos_instalados()"),
+      BASELINE.lastIndexOf("create or replace function public.fn_reaplicar_modulos_instalados()"),
     );
     expect(j, "a conferência não é chamada ao fim do baseline").toBeGreaterThan(
       BASELINE.indexOf("create or replace function public.fn_conferir_modulos_instalados()"),

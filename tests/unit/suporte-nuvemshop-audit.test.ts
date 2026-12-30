@@ -1,22 +1,24 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { expect, it, vi } from "vitest";
-import { issueState } from "@/lib/nuvemshop/state";
-const fake=vi.hoisted(()=>({audit:vi.fn(),allowed:vi.fn(async()=>true),integration:"fa220000-0000-4000-8000-000000000001"}));
+import { issueState, verifyState } from "@/lib/nuvemshop/state";
+import { assinarVinculo, NOME_DO_VINCULO } from "@/lib/agenda/google/vinculo";
+import { env } from "@/lib/env";
+const fake=vi.hoisted(()=>(process.env.INTERNAL_SECRET||="a-test-secret-with-enough-length",{audit:vi.fn(),allowed:vi.fn(async()=>true),integration:"fa220000-0000-4000-8000-000000000001"}));
 vi.mock("@/lib/audit",()=>({audit:fake.audit}));
 vi.mock("@/lib/impersonate/support",()=>({supportCallbackWriteAllowed:fake.allowed}));
 vi.mock("@/lib/nuvemshop/config",()=>({getConfig:()=>({clientSecret:"local"}),SUBSCRIBED_EVENTS:["order/created"],eventToSlug:()=>"order-created"}));
 vi.mock("@/lib/nuvemshop/oauth",()=>({exchangeCodeForToken:async()=>({ok:true,accessToken:"local",storeId:"12345",scope:"read_orders"})}));
 vi.mock("@/lib/nuvemshop/api-client",()=>({NuvemshopApiClient:class {async createWebhook(){return {id:1};}}}));
 vi.mock("@/lib/supabase/admin",()=>({createAdminClient:()=>({
- rpc:async()=>({data:"\\x00",error:null}),
- from:()=>({insert:async()=>({error:null}),upsert:()=>({select:()=>({single:async()=>({data:{id:fake.integration},error:null})})}),update:()=>({eq:()=>({eq:async()=>({error:null})})})}),
+ rpc:async(fn:string)=>({data:fn==="fn_nuvemshop_connect_store"?{id:fake.integration,released:0}:"\\x00",error:null}),
+ from:()=>({insert:async()=>({error:null}),update:()=>({eq:()=>({eq:async()=>({error:null})})})}),
 })}));
 it("callback sem JWT encaminha identidade do state validado e recurso UUID à auditoria",async()=>{
  const actor=randomUUID(),session=randomUUID(),org=randomUUID();
  const state=issueState(org,{userId:actor,authSessionId:session});
  const {GET}=await import("@/app/api/v1/integrations/nuvemshop/callback/route");
- const response=await GET(new NextRequest(`http://localhost/api/v1/integrations/nuvemshop/callback?code=local&state=${encodeURIComponent(state)}`));
+ const response=await GET(new NextRequest(`http://localhost/api/v1/integrations/nuvemshop/callback?code=local&state=${encodeURIComponent(state)}`,{headers:{cookie:`${NOME_DO_VINCULO}=${assinarVinculo(verifyState(state)!.nonce,env.INTERNAL_SECRET)}`}}));
  // A volta é de OUTRO site (Nuvemshop) e o cookie de sessão é Strict: 3xx para
  // `/app/...` continuaria a cadeia cross-site e jogaria a pessoa em `/login`
  // com a integração já gravada. A entrega é a ponte — 200, sem `Location`, com

@@ -67,7 +67,7 @@ describe("the baseline touches an optional module only behind a guard", () => {
 
   it("and in that file, without any one of its guards, it is caught", () => {
     const guards = [...file.matchAll(/^exception when syntax_error_or_access_rule_violation[^\n]*\n[^\n]*arcanex\.saltadas[^\n]*\n[^\n]*\n/gm)];
-    expect(guards).toHaveLength(4);
+    expect(guards).toHaveLength(5);
     for (const g of guards) {
       const without = file.slice(0, g.index) + file.slice(g.index + g[0].length);
       expect(repairs(statements(without), tables).filter((b) => !b.safe), g[0]).toHaveLength(1);

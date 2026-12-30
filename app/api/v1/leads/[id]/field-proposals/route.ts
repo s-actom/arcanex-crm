@@ -108,6 +108,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
         "crm_lead_attachments(id, file_name)",
     )
     .eq("organization_id", orgId)
+    .eq("crm_lead_attachments.organization_id", orgId)
     .eq("lead_id", leadId)
     .eq("status", "pending")
     // ⏳ `expires_at` VALE NA LEITURA (defeito medido no #3415: a coluna existia

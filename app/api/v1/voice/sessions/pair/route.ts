@@ -248,12 +248,12 @@ export async function POST(request: Request): Promise<Response> {
         last_status_change_at: agora,
       };
       const { error: recErr } = channelSessionId
-        ? await supabase
+        ? await admin
             .from("channel_sessions")
             .update(vinculo)
             .eq("id", channelSessionId)
             .eq("organization_id", activeOrg.orgId)
-        : await supabase.from("channel_sessions").insert({
+        : await admin.from("channel_sessions").insert({
             organization_id: activeOrg.orgId,
             provider: "wacalls",
             webhook_secret_encrypted: Buffer.from([0]),
@@ -280,7 +280,7 @@ export async function POST(request: Request): Promise<Response> {
     criadaSemRegistro = wacallsSessionId;
 
     if (channelSessionId) {
-      const { error: updErr } = await supabase
+      const { error: updErr } = await admin
         .from("channel_sessions")
         // `status_reason` volta a nulo: o motivo de uma tentativa ANTERIOR não
         // pode ficar na tela ao lado de um pareamento que está começando.
@@ -300,7 +300,7 @@ export async function POST(request: Request): Promise<Response> {
       // 'NOWEB' da coluna, que não significa nada pra este provider mas
       // satisfaz o CHECK. Mesmo padrão do canal oficial/parceiro, que
       // também não grava `engine`.
-      const { data: inserted, error: insertErr } = await supabase
+      const { data: inserted, error: insertErr } = await admin
         .from("channel_sessions")
         .insert({
           organization_id: activeOrg.orgId,
@@ -324,6 +324,7 @@ export async function POST(request: Request): Promise<Response> {
       resourceType: "channel_session",
       resourceId: channelSessionId,
       requestId,
+      bypassedRls: true,
       metadata: { wacalls_session_id: wacallsSessionId, descartadas },
     });
 

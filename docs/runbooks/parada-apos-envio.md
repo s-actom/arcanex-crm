@@ -246,7 +246,7 @@ select x.model, x.kind,
 
    ```sql
    select distinct v.provider, v.model
-     from ai_agents a join ai_agent_versions v on v.id = a.published_version_id
+     from ai_agents a join ai_agent_versions v on v.id = a.published_version_id and v.organization_id = a.organization_id
     where a.archived_at is null;
    ```
 

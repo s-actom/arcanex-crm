@@ -42,12 +42,14 @@ const CORPO = "d0d0d0d0-0419-4000-8000-000000000002";
 const OUTRO = "d0d0d0d0-0419-4000-8000-000000000003";
 const CONSUMO = "d0d0d0d0-0419-4000-8000-000000000004";
 
+const TOKEN = "d0d0d0d0-0419-4000-8000-000000000005";
+
 const contar = (id: string) => `select count(*) from public.conversation_drafts where id = '${id}';`;
 
 function inserir(comToken = false): string {
   return `insert into public.conversation_drafts
     (organization_id, conversation_id, body, source, expires_at${comToken ? ", created_by_api_token_id" : ""})
-    values ('${GOV_ORG}', '${GOV_CONV_UNASSIGNED}', 'sugerido', 'erp', now() + interval '1 hour'${comToken ? ", gen_random_uuid()" : ""})`;
+    values ('${GOV_ORG}', '${GOV_CONV_UNASSIGNED}', 'sugerido', 'erp', now() + interval '1 hour'${comToken ? `, '${TOKEN}'` : ""})`;
 }
 
 function consumir(id: string, por: string): string {
@@ -64,6 +66,10 @@ beforeAll(() => {
       ('${CORPO}',   '${GOV_ORG}', '${GOV_CONV_UNASSIGNED}', 'b', 'erp', now() + interval '1 hour'),
       ('${OUTRO}',   '${GOV_ORG}', '${GOV_CONV_UNASSIGNED}', 'c', 'erp', now() + interval '1 hour'),
       ('${CONSUMO}', '${GOV_ORG}', '${GOV_CONV_UNASSIGNED}', 'd', 'erp', now() + interval '1 hour')
+      on conflict (id) do nothing;
+    -- A real token of the same organization: what refuses the row is the policy, not a missing id.
+    insert into public.api_tokens (id, organization_id, created_by, name, prefix, token_hash)
+      values ('${TOKEN}', '${GOV_ORG}', '${GOV_ADMIN}', 'draft', 'tok_draft', decode(md5('draft'), 'hex'))
       on conflict (id) do nothing;
   `);
 });
