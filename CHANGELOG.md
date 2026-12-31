@@ -14,7 +14,7 @@ The public release line starts at `1.0.0`.
 - International onboarding for currency, locale, time zone, phone country and tax identifiers.
 - Signed/pinned distribution and encrypted backup option.
 
-## [1.4.0] — 2026-12-28
+## [1.4.0] — 2026-12-31
 
 ### Added
 
@@ -36,6 +36,9 @@ Existing installations apply the locale schema migration before serving Dutch. T
 - **AI agents:** the published version of an agent is always one of its own organization.
 - **Sales:** a sale is shown as reversed only when every entry has its counter-entry.
 - **Recurring entries:** when the entry of the month is not created, administrators get a notice in the Central with a link to Revenue.
+- **Installer:** a new installation uses the code, database and images of the same published release.
+- **Installer:** when the latest release is missing an image, a new installation uses the newest complete release and says which one. A version you chose is never swapped.
+- **Images:** `stable` moves on the five images together, after all of them are tested.
 
 ### Fixed
 
@@ -43,10 +46,12 @@ Existing installations apply the locale schema migration before serving Dutch. T
 - A Nuvemshop connection has to be finished in the browser that started it. In another one, the page asks to start again.
 - When the database refuses the last step of an install, update or restore, the installer always shows the cause.
 
-### Requires attention
+### ⚠️ Requires attention
 
-- The update does not delete anything. When it finds a link it cannot keep, it turns that link off and leaves a notice in the Central that says what to reconnect or choose again: a Nuvemshop store, a voice device, or the published version of an agent.
+- The update does not delete any records. When it finds a link it cannot keep, it turns that link off and leaves a notice in the Central that says what to reconnect or choose again: a Nuvemshop store, a voice device, or the published version of an agent.
 - Financial records are never changed by the update. If one needs review, administrators get a notice in the Central.
+- External database: in customer conversations the assistant now reads only the rows of a customer it can identify and the tables and recipes marked as public. Open the connection screen, check the sample and mark the ones customers may see.
+- External database: connections that identified the customer by e-mail lose that choice. Choose the column that holds the phone and, if the numbers have no country code, the country.
 
 ## [1.3.3] — 2026-12-28
 
