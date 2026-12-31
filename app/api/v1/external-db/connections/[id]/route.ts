@@ -11,12 +11,19 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  *
  * O DELETE fecha o pool em memória (`fecharPool`): sem isso, uma conexão
  * removida continuaria com socket aberto no processo até o idle timeout.
+ *
+ * Um `PATCH` que mude `host`, `port` ou `database_name` desliga todas as marcas de
+ * pública (fontes e receitas) na mesma escrita, e o audit diz quais.
  */
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { lerFontesDoBanco } from "@/lib/external-db/fontes";
+import { receitasMarcadas, tabelasMarcadas } from "@/lib/external-db/marcas-publicas";
+import { lerReceitasDoBanco } from "@/lib/external-db/receitas/instancias";
+import { AVISO_DE_VERSAO_ANTIGA, CODIGO_DE_VERSAO_ANTIGA } from "@/lib/external-db/versao-da-ligacao";
 import { requireRole } from "@/lib/auth/require-role";
 import { cifrarSenha } from "@/lib/external-db/credenciais";
 import { fecharPool } from "@/lib/external-db/drivers";
@@ -36,7 +43,7 @@ import { seModuloDesligado } from "../../_falha";
 export const dynamic = "force-dynamic";
 
 const COLUNAS_SEGURAS =
-  "id, organization_id, label, host, port, database_name, username, ssl_mode, enabled, max_rows, max_filters, max_response_bytes, customer_key_column, customer_key_kind, last_tested_at, last_test_ok, last_test_error, created_by, created_at, updated_at, source_mode, sources_count, db_type, last_test_aviso";
+  "id, organization_id, label, host, port, database_name, username, ssl_mode, enabled, max_rows, max_filters, max_response_bytes, customer_key_column, customer_key_kind, customer_key_country, last_tested_at, last_test_ok, last_test_error, created_by, created_at, updated_at, source_mode, sources_count, db_type, last_test_aviso";
 
 /**
  * As escritas (insert/update) voltam da TABELA BASE, que não tem as colunas calculadas da view
@@ -46,7 +53,7 @@ const COLUNAS_SEGURAS =
  * menos as colunas calculadas.
  */
 const COLUNAS_DA_TABELA =
-  "id, organization_id, label, host, port, database_name, username, ssl_mode, enabled, max_rows, max_filters, max_response_bytes, customer_key_column, customer_key_kind, last_tested_at, last_test_ok, last_test_error, created_by, created_at, updated_at, source_mode, db_type, last_test_aviso";
+  "id, organization_id, label, host, port, database_name, username, ssl_mode, enabled, max_rows, max_filters, max_response_bytes, customer_key_column, customer_key_kind, customer_key_country, last_tested_at, last_test_ok, last_test_error, created_by, created_at, updated_at, source_mode, db_type, last_test_aviso";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -157,13 +164,44 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   const patch: Record<string, unknown> = { ...campos };
   if (password !== undefined) Object.assign(patch, cifrarSenha(password));
 
-  const { data: atualizado, error } = await admin
+  // The public marks were given to one origin of data: a different one turns them
+  // all off in this same write.
+  let desmarcadas: unknown[] = [];
+  // What the patch was decided from: the write only lands on that same version.
+  let versaoLida: string | undefined;
+  if (input.host !== undefined || input.port !== undefined || input.database_name !== undefined) {
+    const { data: atual, error: erroAtual } = await admin
+      .from("external_db_connections")
+      .select("host, port, database_name, sources, receitas, updated_at")
+      .eq("organization_id", activeOrg.orgId)
+      .eq("id", id)
+      .maybeSingle();
+    if (erroAtual) return fail("internal_error", "Erro ao atualizar a conexão.", 500, { requestId });
+    versaoLida = (atual?.updated_at as string | undefined) ?? undefined;
+    const mudou =
+      atual !== null &&
+      (["host", "port", "database_name"] as const).some((c) => input[c] !== undefined && input[c] !== atual[c]);
+    if (mudou) {
+      const fontes = lerFontesDoBanco(atual.sources);
+      if (fontes.ok && tabelasMarcadas(fontes.fontes).length > 0) {
+        patch.sources = fontes.fontes.map((f) => (f.publica ? { ...f, publica: false } : f));
+        desmarcadas = tabelasMarcadas(fontes.fontes);
+      }
+      const receitas = lerReceitasDoBanco(atual.receitas);
+      if (receitas.ok && receitasMarcadas(receitas.instancias).length > 0) {
+        patch.receitas = receitas.instancias.map((i) => (i.publica ? { ...i, publica: false } : i));
+        desmarcadas = [...desmarcadas, ...receitasMarcadas(receitas.instancias)];
+      }
+    }
+  }
+
+  let escrita = admin
     .from("external_db_connections")
     .update(patch)
     .eq("organization_id", activeOrg.orgId)
-    .eq("id", id)
-    .select(COLUNAS_DA_TABELA)
-    .maybeSingle();
+    .eq("id", id);
+  if (versaoLida) escrita = escrita.eq("updated_at", versaoLida);
+  const { data: atualizado, error } = await escrita.select(COLUNAS_DA_TABELA).maybeSingle();
 
   if (error) {
     if (error.code === "23505") {
@@ -173,7 +211,11 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     }
     return fail("internal_error", "Erro ao atualizar a conexão.", 500, { requestId });
   }
-  if (!atualizado) return fail("not_found", t("Conexão não encontrada."), 404, { requestId });
+  if (!atualizado) {
+    return versaoLida
+      ? fail(CODIGO_DE_VERSAO_ANTIGA, t(AVISO_DE_VERSAO_ANTIGA), 409, { requestId })
+      : fail("not_found", t("Conexão não encontrada."), 404, { requestId });
+  }
 
   // Trocar host/porta/tls/senha cria uma conexão DIFERENTE: o pool antigo tem de
   // morrer, senão a próxima leitura usa a credencial velha que ainda está viva.
@@ -198,6 +240,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     metadata: {
       campos: Object.keys(input),
       senha_trocada: password !== undefined,
+      ...(desmarcadas.length > 0 ? { marcadas: [], desmarcadas } : {}),
     },
   });
 

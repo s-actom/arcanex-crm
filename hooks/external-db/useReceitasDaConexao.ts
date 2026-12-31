@@ -4,10 +4,12 @@ import { useQuery } from "@tanstack/react-query";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { apiClient } from "@/lib/api/client";
+import { registarGravacao } from "@/lib/external-db/versao-da-ligacao";
 import type { InstanciaDeReceita } from "@/lib/external-db/receitas/tipos";
 
 export interface ReceitasDaConexao {
   receitas: InstanciaDeReceita[];
+  updated_at: string;
 }
 
 interface ReceitasResponse {
@@ -39,11 +41,13 @@ export function useReceitasDaConexao(connectionId: string) {
 export async function salvarReceitas(
   connectionId: string,
   receitas: InstanciaDeReceita[],
+  updated_at: string,
 ): Promise<ReceitasDaConexao> {
   const res = await apiClient.put<ReceitasResponse>(
     `/api/v1/external-db/connections/${connectionId}/recipes`,
-    { receitas },
+    { receitas, updated_at },
   );
+  registarGravacao(connectionId, "receitas", updated_at, res.data.updated_at);
   return res.data;
 }
 

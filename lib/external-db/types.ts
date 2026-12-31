@@ -43,21 +43,22 @@ export interface ConexaoExterna {
   /** Teto de bytes da resposta devolvida ao modelo (`max_response_bytes`). */
   maxResponseBytes: number;
   /**
-   * Qual coluna das tabelas externas guarda o telefone ou o e-mail do cliente.
-   * Durante a conversa, a consulta do agente é filtrada por ela com o dado do
-   * contato do turno; `null` = não configurada, e a consulta segue sem esse filtro.
+   * Qual coluna das tabelas externas guarda o telefone do cliente. Durante a
+   * conversa, a consulta do agente é filtrada por ela com o número comprovado. Sem ela (`null`), na conversa só se leem as tabelas públicas.
    */
   chaveDoCliente: ChaveDoCliente | null;
   /** `all` = vê tudo que o usuário do banco vê; `list` = só `fontes`. */
   sourceMode: ModoDeFontes;
   /** Fontes liberadas (só valem com `sourceMode = "list"`; em `all` vem vazio). */
-  fontes: Array<{ schema: string; tabela: string; colunas: string[] | null; descricao: string }>;
+  fontes: Array<{ schema: string; tabela: string; colunas: string[] | null; descricao: string; publica?: boolean }>;
   versao: string;
 }
 
 export interface ChaveDoCliente {
   coluna: string;
   tipo: TipoDeIdentificador;
+  /** Country of the numbers in the column (ISO-2); absent = not declared. */
+  pais?: string;
 }
 
 /** Uma coluna do catálogo externo, na ordem em que aparece na tabela. */

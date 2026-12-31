@@ -114,7 +114,7 @@ CONFIRMADO metadata `{label, host, port, ssl_mode}`) passa a gravar `db_type` e 
 | `conexao.ts` | Vira **fachada**: escolhe o dialeto pelo `dbType`. Chave do pool: hoje `chaveDaConexao` = id, versão (`updated_at`), host, porta, banco, usuário e modo TLS (`conexao.ts:35-37`, CONFIRMADO) — a fase 1 só **ACRESCENTA** `dbType`. `fecharPool(id)` e `fecharTodosOsPools()` passam a derrubar o pool do dialeto da conexão (e todos os dialetos, no plural). Chamadores de `fecharTodosOsPools` hoje: só `lib/external-db/conexao.test.ts:3,27` (CONFIRMADO por `grep` em lib/app/workers/tests/hooks na `main` `17a67d3da`) — nenhum chamador de produto muda. |
 | `introspeccao.ts` / `leitura.ts` | Viram fachada pelo `dbType`. Os testes PostgreSQL atuais (`leitura.test.ts`, `introspeccao.test.ts`, `conexao.test.ts`, `credenciais.test.ts`, `guardas.test.ts`, `schemas.test.ts`) continuam como estão. |
 | `acesso.ts` | Devolve `{ ok: true; conexao; dialeto }` em vez de `{ ...; pool: pg.Pool }` (já na Fatia 2a). Revalidação de host e gate do módulo inalterados. |
-| `schemas.ts` | `db_type` entra **SÓ na criação** (`criarConexaoSchema`); porta padrão depende do motor (`3306`/`5432`) e isso exige transformação **depois do `parse`**, porque `.default(5432)` hoje é fixo (`schemas.ts:70`) e os schemas são `.strict()` (`schemas.ts:82,105`, CONFIRMADO). `customer_key_column` + `customer_key_kind` (coluna + `phone`|`email`, os dois juntos ou nenhum — `schemas.ts:46-47,51-63,79-80`, CONFIRMADO) entram nos dois schemas sem mudar essa regra. **PROPOSTA — decisão do mantenedor**: `db_type` é imutável depois de criado (`atualizarConexaoSchema` não o aceita; trocar de motor = apagar e criar), e na tela o seletor de motor fica desabilitado ao editar. |
+| `schemas.ts` | `db_type` entra **SÓ na criação** (`criarConexaoSchema`); porta padrão depende do motor (`3306`/`5432`) e isso exige transformação **depois do `parse`**, porque `.default(5432)` hoje é fixo (`schemas.ts:70`) e os schemas são `.strict()` (`schemas.ts:82,105`, CONFIRMADO). `customer_key_column` + `customer_key_kind` (coluna + `phone`, os dois juntos ou nenhum, com `customer_key_country` opcional — `schemas.ts:46-47,51-63,79-80`, CONFIRMADO) entram nos dois schemas sem mudar essa regra. **PROPOSTA — decisão do mantenedor**: `db_type` é imutável depois de criado (`atualizarConexaoSchema` não o aceita; trocar de motor = apagar e criar), e na tela o seletor de motor fica desabilitado ao editar. |
 | `credenciais.ts` | Lê e devolve `db_type`. Cifra inalterada. |
 
 Arquivos que chamam hoje com `pg.Pool` e mudam de chamada interna (CONFIRMADO abrindo cada um):
@@ -285,16 +285,8 @@ silenciosa.
 3. `abrirAcesso` (`lib/external-db/acesso.ts:30-56`, CONFIRMADO) confere o módulo ligado
    (39), carrega a conexão com filtro de organização e decifra a senha (via
    `carregarConexao`), revalida o host (44-53) e devolve o pool — na fase 1, o dialeto (D4, já na Fatia 2a).
-4. Filtro do cliente (#2280 — só no `query`, só na conversa, CONFIRMADO em
-   `dados-externos.ts:345-368`): com turno (`ctx.contatoDoTurno`) E coluna do cliente
-   configurada (`acesso.conexao.chaveDoCliente`, 356-358), os identificadores do contato
-   (telefone em 2 ou 3 formas — com `+`, sem `+`, e sem o 55 brasileiro quando houver — ou
-   e-mail — `identificadoresDoContato`, 143-165) entram como
-   filtro `in` somado com `and` aos do modelo (367); sem coluna configurada a consulta segue
-   como antes, e fora do turno nada muda (352-354). Sem identificador no contato,
-   `cliente_sem_identificador` (360-366); tabela sem a coluna,
-   `tabela_sem_identificador_do_cliente` (454-461). Na fase 1, a lista de fontes vale antes
-   dele (ver "O filtro por cliente (#2280) e as fontes liberadas são travas complementares").
+4. Customer rule (only in a conversation): own rows by verified phone, or public
+   tables; see "Customer conversations" in Spec 20.
 5. `describe` chama `listarTabelas` (236): consulta AO VIVO ao catálogo do banco de origem,
    nada espelhado — devolve até 60 tabelas com até 60 campos cada (`MAX_TABELAS_DESCRITAS`,
    `MAX_COLUNAS_POR_TABELA` em `dados-externos.ts:46-47`, CONFIRMADO): nome, tipo, chave,
@@ -390,15 +382,12 @@ atendimento na tela é NÃO MEDIDO.
 
 ### O que o agente consegue ver: só as fontes liberadas
 
-Com a lista da seção "Fontes liberadas", `listarTabelas` devolve só o marcado — e a leitura
-é limitada ao cliente da conversa quando a conexão tem a coluna do cliente configurada
-(#2280: `customer_key_column` + `customer_key_kind`; sem ela, não). O `contatoDoTurno` de
-`lib/mcp/types.ts:23-41` escopa as tools do CRM (contatos, conversas, comércio); as externas
-só o leem para esse filtro de cliente. Sem a lista
-(modo `all`, inclusive todo PostgreSQL hoje) e sem a coluna do cliente, vale o que sempre
-valeu: tudo que o usuário do banco enxerga — a conta do `wp-config` vê `wp_users` (hashes de
-senha), `wp_usermeta`, `wp_options`, e um cliente no WhatsApp que induza o modelo (injeção de
-instrução) pode levar essas linhas para a conversa. O aviso de privilégio do `SHOW GRANTS` (D5, `last_test_aviso`)
+In a customer conversation the agent reads only what is public and the rows of the
+customer who is talking; see "Customer conversations" in Spec 20. The paragraphs
+below describe the released-sources list, which applies before that rule.
+
+Com a lista da seção "Fontes liberadas", `listarTabelas` devolve só o marcado. No modo
+`all`, fora de uma conversa, vale tudo que o usuário do banco enxerga. O aviso de privilégio do `SHOW GRANTS` (D5, `last_test_aviso`)
 continua como segunda camada, agora para "o usuário do banco pode mais do que a lista
 libera" (casos `SELECT` em `*.*` e em `banco.*` mantidos).
 
@@ -459,25 +448,12 @@ A revisão pode ser recusada: nesse caso o modo `all` segue sendo o único e as 
 
 ### O filtro por cliente (#2280) e as fontes liberadas são travas complementares
 
-A `main` já tem o filtro por cliente da conversa (migration 0558, que criou
-`customer_key_column` + `customer_key_kind` em `external_db_connections` e redefiniu a view
-com 20 colunas — CONFIRMADO em
-`supabase/migrations/20261005200302_0558_coluna_identificadora_do_cliente_no_banco_externo.sql`;
-ver o parágrafo "Na conversa, só as linhas do cliente" na Spec 20). As duas travas dividem o
-trabalho: a lista desta spec decide QUAIS tabelas e colunas; o filtro do #2280 decide QUAIS
-LINHAS. O filtro é opt-in por conexão (`customer_key_column` + `customer_key_kind`,
-`phone`|`email`, os dois juntos ou nenhum — `lib/external-db/schemas.ts:21-22,46-47,51-63`,
-CONFIRMADO), só vale durante a conversa, e o valor vem do cadastro do contato, lido pelo
-servidor (`identificadoresDoContato` em `lib/mcp/tools/dados-externos.ts:143-165`, CONFIRMADO)
-— nunca do modelo.
-
-Ordem no `crm_query_external_data` (CONFIRMADO em `dados-externos.ts:342-368`): o filtro do
-cliente é calculado DEPOIS de `abrirAcesso`, e a lista restringe o catálogo e as colunas
-antes dele. Se a lista esconder a coluna do cliente numa fonte, a consulta na conversa FECHA
-com `tabela_sem_identificador_do_cliente` (`dados-externos.ts:454-461`, CONFIRMADO — o
-handler exige a coluna entre as permitidas) — nunca lê sem o filtro. Sem identificador no
-contato, `cliente_sem_identificador` (:360-366). A descrição da tool já promete isso
-(:325-331).
+The released-sources list decides WHICH tables and columns exist for the agent; the
+customer column (`customer_key_column`, `customer_key_kind` = `phone`, optional
+`customer_key_country`) and the public mark decide what a customer conversation may
+read (Spec 20). The customer's phone comes from the channel, read by the server,
+never from the model. If the list hides the customer column in a source that is not
+public, the query in a conversation is refused.
 
 **PROPOSTA — decisão do mantenedor:** a tela de marcação (Fatia 2b) inclui automaticamente a
 coluna do cliente ao marcar uma fonte quando a conexão tem `chaveDoCliente`

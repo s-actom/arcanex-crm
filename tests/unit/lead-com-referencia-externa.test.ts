@@ -270,7 +270,7 @@ describe("crm_create_lead com referencia_externa — o item tem de existir", () 
     expect(saida.erro).toBe("item_inexistente");
     expect(inseridos).toHaveLength(0);
     expect(atividades).toHaveLength(0);
-    expect(conferirItem).toHaveBeenCalledWith(cliente, ORG, REF);
+    expect(conferirItem).toHaveBeenCalledWith(cliente, ORG, REF, { emConversa: false });
   });
 
   it("sem referência, a existência nem é perguntada", async () => {

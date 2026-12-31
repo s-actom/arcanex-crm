@@ -86,6 +86,7 @@ vi.mock("@/hooks/external-db/useReceitasDaConexao", () => ({
   useReceitasDaConexao: deps.useReceitasDaConexao,
   salvarReceitas: deps.salvarReceitas,
   previewReceita: deps.previewReceita,
+  receitasQueryKey: (id: string) => ["receitas", id],
 }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("@/lib/random-id", () => ({ randomId: () => "id-gerado" }));
@@ -101,7 +102,7 @@ vi.mock("sonner", () => ({
 function renderComQuery(receitas: InstanciaDeReceita[], canWrite = true) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   deps.useReceitasDaConexao.mockReturnValue({
-    data: { receitas },
+    data: { receitas, updated_at: "v1" },
     isError: false,
     refetch: vi.fn(async () => ({} as { status: number })),
   });
@@ -150,7 +151,7 @@ describe("Receitas prontas — comportamento da lista", () => {
     });
 
     // O PUT recebeu a nova receita
-    expect(deps.salvarReceitas).toHaveBeenCalledWith("conn-1", expect.any(Array));
+    expect(deps.salvarReceitas).toHaveBeenCalledWith("conn-1", expect.any(Array), "v1");
     const args = deps.salvarReceitas.mock.calls[0]![1] as InstanciaDeReceita[];
     expect(args).toHaveLength(1);
     expect(args[0]!.receita).toBe("woocommerce-produtos");
@@ -194,7 +195,7 @@ describe("Receitas prontas — comportamento da lista", () => {
 
     // A query resolve com 1 receita salva
     deps.useReceitasDaConexao.mockReturnValue({
-      data: { receitas: [INSTANCIA_SALVA] },
+      data: { receitas: [INSTANCIA_SALVA], updated_at: "v1" },
       isError: false,
       refetch: vi.fn(async () => ({} as { status: number })),
     });
@@ -221,7 +222,7 @@ describe("Receitas prontas — comportamento da lista", () => {
     });
 
     // O PUT recebeu as 2 receitas (a salva + a nova)
-    expect(deps.salvarReceitas).toHaveBeenLastCalledWith("conn-1", expect.any(Array));
+    expect(deps.salvarReceitas).toHaveBeenLastCalledWith("conn-1", expect.any(Array), "v1");
     const args = deps.salvarReceitas.mock.calls[deps.salvarReceitas.mock.calls.length - 1]![1] as InstanciaDeReceita[];
     expect(args).toHaveLength(2);
     expect(args.map((a) => a.receita)).toContain("woocommerce-produtos");

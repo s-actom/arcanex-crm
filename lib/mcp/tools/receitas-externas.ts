@@ -4,7 +4,8 @@
  *
  * Duas ações:
  *  - `listar`: instâncias ATIVAS da conexão (id, rotulo, descricao, o formato dos
- *    parâmetros de busca em português).
+ *    parâmetros de busca em português). In a conversation, only the public ones,
+ *    and `executar` refuses the others.
  *  - `executar`: `instancia_id` + parâmetros de busca, validados pelo Zod da
  *    receita; devolve as linhas já serializadas e truncadas.
  *
@@ -22,8 +23,11 @@
  */
 import { z } from "zod";
 
+import { OFERECA_A_EQUIPE } from "@/lib/ai/prompts/oferecer-a-equipe";
 import { redigirArgsReceita } from "@/lib/ai/runtime/serialize";
 import { abrirAcesso } from "@/lib/external-db/acesso";
+import { estaEmConversa } from "@/lib/external-db/leitura-na-conversa";
+import { motivoDoVazioExterno, recusaNaConversa } from "@/lib/mcp/tools/dados-externos";
 import { lerReceitasDoBanco } from "@/lib/external-db/receitas/instancias";
 import { orientacaoDeInteresse } from "@/lib/external-db/receitas/destino-do-interesse";
 import { nomesDoDestinoValido } from "@/lib/external-db/receitas/destino-no-banco";
@@ -78,7 +82,7 @@ function tipoDoCampo(campo: unknown): string {
 function motivoDoVazioReceita(resultado: unknown): string | null {
   if (resultado === null || typeof resultado !== "object") return null;
   const r = resultado as { erro?: unknown; linhas_devolvidas?: unknown };
-  if (typeof r.erro === "string") return r.erro;
+  if (typeof r.erro === "string") return motivoDoVazioExterno(resultado);
   return r.linhas_devolvidas === 0 ? "nenhuma_linha" : null;
 }
 
@@ -148,7 +152,8 @@ function resolverConexaoReceita(
       resposta: {
         erro: "conexao_ambigua",
         mensagem: `há ${possiveis.length} bancos conectados e ativos; diga qual usar pelo connection_id.`,
-        conexoes: possiveis.map((c) => ({ id: c.id, label: c.label, motor: c.db_type })),
+        // In a conversation no name: a connection may hold nothing this turn can read.
+        conexoes: possiveis.map((c) => ({ id: c.id, ...(estaEmConversa(ctx) ? {} : { label: c.label }), motor: c.db_type })),
       },
     };
   })();
@@ -176,7 +181,7 @@ export const crmConsultarReceita: McpToolDefinition<typeof consultaReceitaShape>
     const admin = ctx.supabase;
     const { data: conexoes, error } = await admin
       .from("external_db_connections")
-      .select("id, db_type, receitas, max_rows")
+      .select("id, db_type, receitas, max_rows, updated_at")
       .eq("organization_id", ctx.organizationId)
       .eq("enabled", true)
       .eq("id", resolvida.connectionId)
@@ -195,7 +200,16 @@ export const crmConsultarReceita: McpToolDefinition<typeof consultaReceitaShape>
     }
 
     if (acao === "listar") {
-      const ativas = lida.instancias.filter((i) => i.ativa);
+      const emConversa = estaEmConversa(ctx);
+      const ativas = lida.instancias.filter((i) => i.ativa && (!emConversa || i.publica === true));
+      if (ativas.length === 0 && emConversa) {
+        return {
+          erro: "sem_receitas_ativas",
+          mensagem:
+            "não há consulta disponível nesta conversa. Não invente o dado nem explique motivo técnico ao " +
+            `cliente: ${OFERECA_A_EQUIPE}.`,
+        };
+      }
       if (ativas.length === 0) {
         return {
           erro: "sem_receitas_ativas",
@@ -243,7 +257,14 @@ export const crmConsultarReceita: McpToolDefinition<typeof consultaReceitaShape>
     // acao === "executar" — só instância ATIVA, a mesma regra do `listar`.
     const instancia = lida.instancias.find((i) => i.id === instancia_id && i.ativa);
     if (!instancia) {
-      return { erro: "nao_encontrada", mensagem: "essa receita não existe nesta conexão." };
+      return recusaNaConversa(ctx, { erro: "nao_encontrada", mensagem: "essa receita não existe nesta conexão." });
+    }
+
+    if (estaEmConversa(ctx) && instancia.publica !== true) {
+      return recusaNaConversa(ctx, {
+        erro: "receita_nao_publica",
+        mensagem: "essa consulta não está disponível nesta conversa.",
+      });
     }
 
     const receita = receitaDe(instancia.receita);
@@ -260,6 +281,10 @@ export const crmConsultarReceita: McpToolDefinition<typeof consultaReceitaShape>
     const acesso = await abrirAcesso(ctx.supabase, ctx.organizationId, resolvida.connectionId);
     if (!acesso.ok) {
       return { erro: "acesso_negado", mensagem: "não foi possível abrir a conexão." };
+    }
+    // The public mark was read before the credentials: both must belong to the same version.
+    if (estaEmConversa(ctx) && acesso.conexao.versao !== conexoes.updated_at) {
+      return recusaNaConversa(ctx, { erro: "conexao_mudou", mensagem: "a conexão mudou durante a consulta." });
     }
 
     let buscaValidada: unknown;

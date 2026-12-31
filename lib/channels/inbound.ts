@@ -568,6 +568,8 @@ async function zernioEventoConferido(
     channelSessionId: input.session.id,
     payload,
     retomada,
+    // Every caller of this function has verified the signature.
+    entregaAssinada: true,
   });
   return { ok: true, body: { ...r } };
 }
@@ -591,7 +593,7 @@ async function datafyInbound(
   if (!verifyInboundWebhookSignature(input.session.provider, input.rawBody, input.headers, input.secret)) {
     return { ok: false, code: "unauthorized", message: "bad_signature" };
   }
-  return processarEnvelopeDatafy(admin, input);
+  return processarEnvelopeDatafy(admin, { ...input, entregaAssinada: true });
 }
 
 /**
@@ -605,7 +607,7 @@ async function datafyInbound(
  */
 export async function processarEnvelopeDatafy(
   admin: SupabaseClient,
-  input: Pick<InboundWebhookInput, "session" | "rawBody">,
+  input: Pick<InboundWebhookInput, "session" | "rawBody"> & { entregaAssinada?: boolean },
 ): Promise<InboundWebhookOutcome> {
   const leitura = lerEnvelopeMeta(input.rawBody);
   if (!leitura.ok) {
@@ -658,10 +660,12 @@ export async function processarEnvelopeDatafy(
         desfechos.push("outro_numero");
         continue;
       }
-      const r = await ingestMetaInbound(admin, e, {
-        organizationId: orgId,
-        channelSessionId: input.session.id,
-      });
+      const r = await ingestMetaInbound(
+        admin,
+        e,
+        { organizationId: orgId, channelSessionId: input.session.id },
+        { entregaAssinada: input.entregaAssinada },
+      );
       desfechos.push(r.status);
       anotarFalha("mensagem", r);
       continue;

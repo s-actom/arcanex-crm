@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
@@ -14,10 +14,14 @@ import { catalogoExternoQueryKey } from "@/hooks/external-db/useCatalogoExterno"
 import { conexoesExternasQueryKey } from "@/hooks/external-db/useConexoesExternas";
 import { fontesQueryKey, salvarFontes, useFontesDaConexao } from "@/hooks/external-db/useFontesDaConexao";
 import { useT } from "@/hooks/i18n/useT";
+import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
+import { AVISO_DE_VERSAO_ANTIGA, CODIGO_DE_VERSAO_ANTIGA, versaoAtual } from "@/lib/external-db/versao-da-ligacao";
 import { MAX_DESCRICAO, type Fonte } from "@/lib/external-db/fontes";
 import {
   alternarColuna,
   alternarTabela,
+  chave,
   contarLiberadas,
   definirDescricao,
   desmarcarVisiveis,
@@ -35,6 +39,8 @@ import {
 import type { ModoDeFontes } from "@/lib/external-db/types";
 import { CaretDown, CaretRight, CircleNotch } from "@/lib/ui/icons";
 
+import { AmostraDoCliente, type Amostra, type EstadoDaAmostra } from "./AmostraDoCliente";
+
 interface Props {
   connectionId: string;
   /** Só o administrador edita; os demais só leem. */
@@ -45,7 +51,17 @@ interface Props {
   abertoInicial: boolean;
 }
 
-type Rascunho = { modo: ModoDeFontes; fontes: Fonte[] };
+/** `versao`: of the saved row the draft started from. */
+type Rascunho = { modo: ModoDeFontes; fontes: Fonte[]; versao?: string };
+
+/** A sample, and the columns that were saved when it was read. */
+type Vista = EstadoDaAmostra & { colunas_salvas: string; versao: string };
+
+/** The saved source (in any mode), when the draft still releases the same columns. */
+function salvaComAsMesmasColunas(guardado: Rascunho | null, fonte: Fonte): Fonte | undefined {
+  const salva = guardado?.fontes.find((f) => f.schema === fonte.schema && f.tabela === fonte.tabela);
+  return salva && JSON.stringify(salva.colunas) === JSON.stringify(fonte.colunas) ? salva : undefined;
+}
 
 function textoDeContagem(t: (s: string) => string, n: number): string {
   return n === 1 ? t("1 tabela liberada") : `${n} ${t("tabelas liberadas")}`;
@@ -92,17 +108,40 @@ function DetalheDaFonte({
   tabela,
   colunaDoCliente,
   aplicar,
+  salva,
+  amostravel,
+  vista,
+  verAmostra,
 }: {
   fonte: Fonte;
   tabela: TabelaDoCatalogo;
   colunaDoCliente: string | null;
   aplicar: (f: (lista: Fonte[]) => Fonte[]) => void;
+  salva: Fonte | undefined;
+  /** The saved mode releases these columns, so the sample shows what would be public. */
+  amostravel: boolean;
+  vista: Vista | undefined;
+  verAmostra: (salva: Fonte) => void;
 }) {
   const t = useT();
   const todas = tabela.colunas.map((c) => c.nome);
   const todasEFuturas = fonte.colunas === null;
   const marcadas = new Set(fonte.colunas ?? todas);
   const nomeDoGrupo = `colunas-${tabela.schema}.${tabela.nome}`;
+  const id = useId();
+  const identificaOCliente = colunaDoCliente !== null && !tabelaSemColunaDoCliente(tabela, colunaDoCliente);
+  const vistaDoSalvo = salva && vista?.colunas_salvas === JSON.stringify(salva.colunas) ? vista : undefined;
+  const publica = salva !== undefined && fonte.publica === true;
+  // Turning it off is always possible; turning it on needs the sample of what is saved.
+  const podeLigar =
+    !identificaOCliente && !todasEFuturas && (salva?.publica === true || vistaDoSalvo?.fase === "lida");
+  const motivo = identificaOCliente
+    ? t("Esta tabela identifica o cliente: nas conversas, o assistente só lê as linhas dele.")
+    : publica || podeLigar
+      ? null
+      : todasEFuturas
+        ? t("Para tornar pública, marque só as colunas que o assistente pode ler.")
+        : t("Salve e veja a amostra antes de tornar pública.");
   return (
     <div className="space-y-3 border-t bg-muted/30 px-3 py-3 text-sm">
       <label className="block space-y-1">
@@ -118,7 +157,7 @@ function DetalheDaFonte({
         </span>
       </label>
 
-      {colunaDoCliente !== null && tabelaSemColunaDoCliente(tabela, colunaDoCliente) && (
+      {!publica && colunaDoCliente !== null && tabelaSemColunaDoCliente(tabela, colunaDoCliente) && (
         <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
           {t("Esta tabela não tem a coluna que identifica o cliente:")} <code>{colunaDoCliente}</code>.{" "}
           {t("Nas conversas, o assistente não consegue consultá-la.")}
@@ -175,6 +214,41 @@ function DetalheDaFonte({
           </ul>
         )}
       </fieldset>
+
+      <div className="space-y-2 border-t pt-3">
+        <label className="flex items-start gap-2 pointer-coarse:min-h-11">
+          <input
+            type="checkbox"
+            className="mt-1 h-4 w-4 shrink-0 rounded-md border-border accent-primary"
+            checked={publica}
+            disabled={!publica && !podeLigar}
+            aria-labelledby={`${id}-rotulo`}
+            aria-describedby={`${id}-ajuda ${id}-motivo`}
+            onChange={(e) => {
+              const marcar = e.target.checked;
+              aplicar((l) =>
+                l.map((f) => (f.schema === fonte.schema && f.tabela === fonte.tabela ? { ...f, publica: marcar } : f)),
+              );
+            }}
+          />
+          <span id={`${id}-rotulo`}>{t("Tabela pública: qualquer cliente pode ver")}</span>
+        </label>
+        <p id={`${id}-ajuda`} className="text-xs text-muted-foreground">
+          {t(
+            "Marque só se a tabela não tiver dados de clientes, como produtos, preços ou horários. Sem isso, nas conversas o assistente só lê as linhas do cliente que está falando.",
+          )}
+        </p>
+        <p id={`${id}-motivo`} className="text-xs font-medium">
+          {motivo}
+        </p>
+        {!identificaOCliente && (
+          <AmostraDoCliente
+            estado={vistaDoSalvo}
+            disabled={!salva || !amostravel}
+            onVer={() => salva && verAmostra(salva)}
+          />
+        )}
+      </div>
     </div>
   );
 }
@@ -190,6 +264,7 @@ export function PainelDeFontes({ connectionId, canWrite, colunaDoCliente, aberto
   const [soViews, setSoViews] = useState(false);
   const [expandida, setExpandida] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [vistas, setVistas] = useState<Record<string, Vista | undefined>>({});
 
   const guardado: Rascunho | null = salvas.data
     ? { modo: salvas.data.source_mode, fontes: salvas.data.sources }
@@ -207,12 +282,20 @@ export function PainelDeFontes({ connectionId, canWrite, colunaDoCliente, aberto
     return [...mapa.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [visiveis]);
 
-  const mudou = guardado !== null && atual !== null && rascunhoMudou(guardado, atual);
+  // The mark was given to the saved columns: changing them turns it off.
+  const aGravar = (atual?.fontes ?? []).map((f) =>
+    f.publica && !salvaComAsMesmasColunas(guardado, f) ? { ...f, publica: false } : f,
+  );
+  const mudou =
+    guardado !== null &&
+    atual !== null &&
+    (rascunhoMudou(guardado, atual) ||
+      aGravar.some((f, i) => (f.publica === true) !== (guardado.fontes[i]?.publica === true)));
   const podeSalvar = canWrite && mudou && atual !== null && listaValida(atual.fontes) && !salvando;
 
   function editar(proximo: Partial<Rascunho>) {
     if (!atual) return;
-    setAlteracoes({ ...atual, ...proximo });
+    setAlteracoes({ ...atual, versao: atual.versao ?? salvas.data?.updated_at, ...proximo });
   }
 
   function aplicar(f: (lista: Fonte[]) => Fonte[]) {
@@ -220,11 +303,43 @@ export function PainelDeFontes({ connectionId, canWrite, colunaDoCliente, aberto
     editar({ fontes: f(atual.fontes) });
   }
 
+  async function verAmostra(salva: Fonte) {
+    const nome = chave(salva.schema, salva.tabela);
+    const colunas_salvas = JSON.stringify(salva.colunas);
+    const versao = salvas.data!.updated_at;
+    const guardar = (estado: EstadoDaAmostra) =>
+      setVistas((v) => ({ ...v, [nome]: { ...estado, colunas_salvas, versao } }));
+    guardar({ fase: "lendo" });
+    try {
+      const res = await apiClient.get<{ data: Amostra }>(
+        `/api/v1/external-db/connections/${connectionId}/tables/${encodeURIComponent(salva.schema)}/${encodeURIComponent(salva.tabela)}?limit=5`,
+      );
+      guardar({ fase: "lida", colunas: res.data.colunas, linhas: res.data.linhas });
+    } catch (err) {
+      showApiError(err);
+      guardar({ fase: "erro" });
+    }
+  }
+
   async function salvar() {
-    if (!atual) return;
+    if (!atual || !salvas.data) return;
     setSalvando(true);
     try {
-      const resposta = await salvarFontes(connectionId, { source_mode: atual.modo, sources: atual.fontes });
+      const resposta = await salvarFontes(connectionId, {
+        source_mode: atual.modo,
+        sources: aGravar,
+        updated_at: versaoAtual(connectionId, atual.versao ?? salvas.data.updated_at, "fontes"),
+      });
+      // A sample of columns that are no longer the saved ones does not count.
+      setVistas((v) =>
+        Object.fromEntries(
+          Object.entries(v).filter(([nome, vista]) =>
+            resposta.sources.some(
+              (f) => chave(f.schema, f.tabela) === nome && JSON.stringify(f.colunas) === vista?.colunas_salvas,
+            ),
+          ),
+        ),
+      );
       qc.setQueryData(fontesQueryKey(connectionId), resposta);
       setAlteracoes(null);
       toast.success(t("Lista salva. O assistente já usa a nova lista."));
@@ -233,7 +348,14 @@ export function PainelDeFontes({ connectionId, canWrite, colunaDoCliente, aberto
         qc.invalidateQueries({ queryKey: catalogoExternoQueryKey(connectionId) }),
       ]);
     } catch (err) {
-      showApiError(err);
+      if (err instanceof ApiError && err.code === CODIGO_DE_VERSAO_ANTIGA) {
+        toast.warning(t(AVISO_DE_VERSAO_ANTIGA));
+        setAlteracoes(null);
+        setVistas({});
+        await salvas.refetch();
+      } else {
+        showApiError(err);
+      }
     } finally {
       setSalvando(false);
     }
@@ -309,6 +431,11 @@ export function PainelDeFontes({ connectionId, canWrite, colunaDoCliente, aberto
                   </p>
                   <p className="mt-1 text-xs">
                     {t("Se houver dados sensíveis (senhas, chaves), crie no banco um usuário de leitura só com o que ele precisa, ou volte para \"Só o que eu marcar\".")}
+                  </p>
+                  <p className="mt-1 text-xs">
+                    {t(
+                      "Nas conversas, o assistente só lê tabelas com a coluna que identifica o cliente. Para marcar tabelas públicas, use \"Só o que eu marcar\".",
+                    )}
                   </p>
                 </div>
               )}
@@ -395,10 +522,11 @@ export function PainelDeFontes({ connectionId, canWrite, colunaDoCliente, aberto
                         <ul className="space-y-1">
                           {lista.map((tabela) => {
                             const nomeCompleto = `${tabela.schema}.${tabela.nome}`;
+                            const id = chave(tabela.schema, tabela.nome);
                             const idx = indiceDaFonte(atual.fontes, tabela.schema, tabela.nome);
                             const fonte = idx >= 0 ? atual.fontes[idx] : undefined;
                             return (
-                              <li key={nomeCompleto} className="rounded-md border">
+                              <li key={id} className="rounded-md border">
                                 <div className="flex items-center gap-2 px-2 py-1.5">
                                   <input
                                     type="checkbox"
@@ -414,19 +542,30 @@ export function PainelDeFontes({ connectionId, canWrite, colunaDoCliente, aberto
                                       type="button"
                                       variant="ghost"
                                       size="sm"
-                                      aria-expanded={expandida === nomeCompleto}
-                                      onClick={() => setExpandida(expandida === nomeCompleto ? null : nomeCompleto)}
+                                      aria-expanded={expandida === id}
+                                      onClick={() => setExpandida(expandida === id ? null : id)}
                                     >
                                       {t("Detalhes")}
                                     </Button>
                                   )}
                                 </div>
-                                {fonte !== undefined && expandida === nomeCompleto && (
+                                {fonte !== undefined && expandida === id && (
                                   <DetalheDaFonte
                                     fonte={fonte}
                                     tabela={tabela}
                                     colunaDoCliente={colunaDoCliente}
                                     aplicar={aplicar}
+                                    salva={salvaComAsMesmasColunas(guardado, fonte)}
+                                    vista={
+                                      vistas[id] && salvas.data
+                                        ? versaoAtual(connectionId, vistas[id].versao) ===
+                                          versaoAtual(connectionId, salvas.data.updated_at)
+                                          ? vistas[id]
+                                          : undefined
+                                        : undefined
+                                    }
+                                    verAmostra={verAmostra}
+                                    amostravel={guardado?.modo === "list"}
                                   />
                                 )}
                               </li>

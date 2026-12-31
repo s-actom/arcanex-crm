@@ -32,11 +32,16 @@ import {
   criarConexao,
   type ConexaoExternaRow,
 } from "@/hooks/external-db/useConexoesExternas";
+import { fontesQueryKey } from "@/hooks/external-db/useFontesDaConexao";
+import { receitasQueryKey } from "@/hooks/external-db/useReceitasDaConexao";
 import { useT } from "@/hooks/i18n/useT";
+import { PAISES_DOS_NUMEROS } from "@/lib/external-db/formas-do-numero";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { LIMITE_FILTROS, LIMITE_LINHAS, LIMITE_RESPOSTA_BYTES } from "@/lib/external-db/limites";
 import { SERVICE_NAME_ORACLE } from "@/lib/external-db/schemas";
 
 import { ComoCriarAcesso } from "./ComoCriarAcesso";
+import { INDICATIVOS } from "./paises-dos-numeros";
 
 const MODOS_TLS = [
   { valor: "require", rotulo: "Obrigatório (padrão)" },
@@ -50,9 +55,11 @@ const MODOS_TLS = [
 const IDENTIFICADORES = [
   { valor: "nenhum", rotulo: "Não configurado" },
   { valor: "phone", rotulo: "Telefone do cliente" },
-  { valor: "email", rotulo: "E-mail do cliente" },
 ] as const;
 type Identificador = (typeof IDENTIFICADORES)[number]["valor"];
+
+/** The select has no empty value: "none" becomes `null` on save. */
+const SEM_PAIS = "nenhum";
 
 /** Os motores que a API aceita criar. O nome do motor é nome próprio: não passa por `t()`. */
 const MOTORES = [
@@ -110,6 +117,12 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
   const qc = useQueryClient();
   const router = useRouter();
   const editando = Boolean(conexao);
+  const idioma = useIdioma();
+  const nomes = new Intl.DisplayNames([idioma], { type: "region" });
+  const paises = PAISES_DOS_NUMEROS.map((iso) => ({
+    iso,
+    rotulo: `${nomes.of(iso)} (+${INDICATIVOS[iso]})`,
+  })).sort((a, b) => a.rotulo.localeCompare(b.rotulo, idioma));
 
   const [label, setLabel] = useState(conexao?.label ?? "");
   const [host, setHost] = useState(conexao?.host ?? "");
@@ -133,6 +146,9 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
     conexao?.customer_key_kind ?? "nenhum",
   );
   const [colunaDoCliente, setColunaDoCliente] = useState(conexao?.customer_key_column ?? "");
+  const [pais, setPais] = useState<string>(
+    (conexao as { customer_key_country?: string | null } | null | undefined)?.customer_key_country ?? SEM_PAIS,
+  );
   const [salvando, setSalvando] = useState(false);
   const [erros, setErros] = useState<Record<string, string | undefined>>({});
 
@@ -189,8 +205,12 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
     }
     const chaveDoCliente =
       identificador === "nenhum"
-        ? { customer_key_column: null, customer_key_kind: null }
-        : { customer_key_column: parsed.data.customer_key_column, customer_key_kind: identificador };
+        ? { customer_key_column: null, customer_key_kind: null, customer_key_country: null }
+        : {
+            customer_key_column: parsed.data.customer_key_column,
+            customer_key_kind: identificador,
+            customer_key_country: pais === SEM_PAIS ? null : pais,
+          };
 
     // Ao editar, senha em branco significa "manter a guardada"; ao criar, a
     // senha é obrigatória. A rota recusa o contrário — barrar aqui explica antes.
@@ -217,6 +237,9 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
           ...chaveDoCliente,
           ...(parsed.data.password ? { password: parsed.data.password } : {}),
         });
+        // The server may have turned public marks off: what was read before is gone.
+        qc.removeQueries({ queryKey: fontesQueryKey(conexao.id) });
+        qc.removeQueries({ queryKey: receitasQueryKey(conexao.id) });
         toast.success(t("Conexão atualizada."));
       } else {
         const criada = await criarConexao({
@@ -396,10 +419,10 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
             <legend className="px-1 text-sm font-medium">{t("Cliente nas conversas")}</legend>
             <p className="text-xs text-muted-foreground">
               {t(
-                "Na conversa com um cliente, o assistente só lê as linhas em que esta coluna é igual ao telefone ou ao e-mail de quem está falando. Sem isso, ele consulta este banco nas conversas sem limitar ao cliente.",
+                "Na conversa com um cliente, o assistente só lê as linhas em que esta coluna é igual ao telefone de quem está falando. Sem isso, nas conversas ele só lê o que for público.",
               )}
             </p>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="ext-key-kind">{t("O que identifica o cliente")}</Label>
                 <Select value={identificador} onValueChange={(v) => setIdentificador(v as Identificador)}>
@@ -422,7 +445,7 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
                   value={colunaDoCliente}
                   onChange={(e) => setColunaDoCliente(e.target.value)}
                   disabled={identificador === "nenhum"}
-                  placeholder={identificador === "email" ? "email" : "telefone"}
+                  placeholder="telefone"
                   maxLength={128}
                 />
                 {erros.customer_key_column && (
@@ -431,9 +454,27 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
               </div>
             </div>
             {identificador === "phone" && (
-              <p className="text-[11px] text-muted-foreground">
-                {t("O telefone precisa estar gravado só com números, com ou sem o código do país ou o sinal + (5511999998888, 11999998888 ou +5511999998888).")}
-              </p>
+              <div className="space-y-2">
+                <Label htmlFor="ext-key-country">{t("País dos números desta coluna")}</Label>
+                <Select value={pais} onValueChange={setPais}>
+                  <SelectTrigger id="ext-key-country" aria-describedby="ext-key-country-help">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={SEM_PAIS}>{t("Não configurado")}</SelectItem>
+                    {paises.map((p) => (
+                      <SelectItem key={p.iso} value={p.iso}>
+                        {p.rotulo}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p id="ext-key-country-help" className="text-[11px] text-muted-foreground">
+                  {t(
+                    "Escolha o país para o assistente encontrar números guardados sem o código do país. Sem país, guarde os números com o sinal + e o código do país.",
+                  )}
+                </p>
+              </div>
             )}
           </fieldset>
 

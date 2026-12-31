@@ -126,3 +126,120 @@ describe("PATCH /api/v1/external-db/connections/:id", () => {
     expect(atualizacoes).toHaveLength(1);
   });
 });
+
+describe("PATCH /api/v1/external-db/connections/:id: customer key", () => {
+  const enviar = (corpo: unknown) =>
+    PATCH(
+      new NextRequest(`http://localhost/api/v1/external-db/connections/${ID}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(corpo),
+      }),
+      { params: Promise.resolve({ id: ID }) },
+    );
+
+  it("answers 422 to the e-mail kind and writes nothing", async () => {
+    const from = vi.fn();
+    deps.admin.mockReturnValue({ from });
+    expect((await enviar({ customer_key_column: "email", customer_key_kind: "email" })).status).toBe(422);
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("stores the country and returns it", async () => {
+    deps.admin.mockReturnValue({
+      from: () => ({
+        update: (patch: Record<string, unknown>) => ({
+          eq: () => ({
+            eq: () => ({
+              select: (colunas: string) => {
+                selecionadas.push(colunas);
+                return { maybeSingle: async () => ({ data: { id: ID, ...patch }, error: null }) };
+              },
+            }),
+          }),
+        }),
+      }),
+    });
+
+    const res = await enviar({ customer_key_country: "BR" });
+
+    expect(res.status).toBe(200);
+    expect(selecionadas[0]).toContain("customer_key_country");
+    expect(((await res.json()) as { data: Record<string, unknown> }).data.customer_key_country).toBe("BR");
+  });
+});
+
+describe("PATCH /api/v1/external-db/connections/:id: a new origin turns the public marks off", () => {
+  const FONTE = { schema: "public", tabela: "lojas", colunas: ["id"], descricao: "", publica: true };
+  const RECEITA = {
+    id: "22222222-2222-4222-8222-222222222222",
+    receita: "wordpress-conteudo",
+    rotulo: "Imoveis",
+    descricao: "",
+    fixos: { prefixo: "wp_", post_type: "imovel", campos: [], categorias: [] },
+    ativa: true,
+    publica: true,
+  };
+  const GRAVADA = {
+    host: "db.exemplo.com",
+    port: 3306,
+    database_name: "loja",
+    db_type: "mysql",
+    sources: [FONTE, { ...FONTE, tabela: "pedidos", publica: false }],
+    receitas: [RECEITA],
+  };
+
+  async function enviar(corpo: Record<string, unknown>) {
+    const escritas: Array<Record<string, unknown>> = [];
+    const cadeia: Record<string, unknown> = {};
+    cadeia.update = (patch: Record<string, unknown>) => (escritas.push(patch), cadeia);
+    cadeia.select = () => cadeia;
+    cadeia.eq = () => cadeia;
+    cadeia.maybeSingle = async () => ({ data: { id: ID, ...GRAVADA }, error: null });
+    deps.admin.mockReturnValue({ from: () => cadeia });
+    const res = await PATCH(
+      new NextRequest(`http://localhost/api/v1/external-db/connections/${ID}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(corpo),
+      }),
+      { params: Promise.resolve({ id: ID }) },
+    );
+    const evento = deps.audit.mock.calls[0]![0] as { actorUserId: string; metadata: Record<string, unknown> };
+    return { status: res.status, escritas, evento };
+  }
+
+  it.each([{ host: "outro.exemplo.com" }, { port: 3307 }, { database_name: "outra" }])(
+    "turns every mark off in the same write and records it: %j",
+    async (mudanca) => {
+      const r = await enviar(mudanca);
+      expect(r.status).toBe(200);
+      expect(r.escritas).toHaveLength(1);
+      expect(r.escritas[0]).toEqual({
+        ...mudanca,
+        sources: [{ ...FONTE, publica: false }, { ...FONTE, tabela: "pedidos", publica: false }],
+        receitas: [{ ...RECEITA, publica: false }],
+      });
+      expect(r.evento.actorUserId).toBe("u-1");
+      expect(r.evento.metadata).toMatchObject({
+        marcadas: [],
+        desmarcadas: ["public.lojas", { id: RECEITA.id, receita: RECEITA.receita, rotulo: "Imoveis" }],
+      });
+      expect(JSON.stringify(r.evento)).not.toMatch(/imovel|wp_|outro\.exemplo/);
+    },
+  );
+
+  it.each([
+    { label: "Nome novo" },
+    { password: "nova-senha" },
+    { max_rows: 50 },
+    { customer_key_column: "telefone", customer_key_kind: "phone" },
+    { host: "db.exemplo.com", port: 3306, database_name: "loja" },
+  ])("leaves the marks alone when the origin is the same: %j", async (mudanca) => {
+    const r = await enviar(mudanca);
+    expect(r.status).toBe(200);
+    expect(r.escritas[0]).not.toHaveProperty("sources");
+    expect(r.escritas[0]).not.toHaveProperty("receitas");
+    expect(r.evento.metadata).not.toHaveProperty("desmarcadas");
+  });
+});

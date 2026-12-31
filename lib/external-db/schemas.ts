@@ -7,6 +7,7 @@
  */
 import { z } from "zod";
 
+import { PAISES_DOS_NUMEROS } from "./formas-do-numero";
 import { LIMITE_FILTROS, LIMITE_LINHAS, LIMITE_PADRAO_DA_GRADE, LIMITE_RESPOSTA_BYTES } from "./limites";
 import { fontesSchema, MODOS_DE_FONTES } from "./fontes";
 
@@ -19,7 +20,7 @@ const modoTls = z.enum(MODOS_TLS);
  * Qual dado do contato identifica o cliente numa tabela do banco externo.
  * Espelha o CHECK de `external_db_connections.customer_key_kind`.
  */
-export const TIPOS_DE_IDENTIFICADOR = ["phone", "email"] as const;
+export const TIPOS_DE_IDENTIFICADOR = ["phone"] as const;
 export type TipoDeIdentificador = (typeof TIPOS_DE_IDENTIFICADOR)[number];
 
 /** Espelha o CHECK de `external_db_connections.db_type` e `TipoBanco`. */
@@ -60,12 +61,14 @@ const camposDeConexao = {
     .min(LIMITE_RESPOSTA_BYTES.minimo)
     .max(LIMITE_RESPOSTA_BYTES.maximo),
   /**
-   * A coluna que identifica o cliente e o dado do contato que ela guarda. Os
-   * dois juntos ou nenhum (o CHECK do banco diz o mesmo): sem eles, a consulta
-   * do agente durante a conversa segue sem o filtro do cliente.
+   * A coluna que identifica o cliente e o que ela guarda (só telefone). Os dois
+   * juntos ou nenhum (o CHECK do banco diz o mesmo): sem eles, na conversa o
+   * agente só lê o que é público.
    */
   customer_key_column: z.string().trim().min(1).max(128).nullable(),
   customer_key_kind: z.enum(TIPOS_DE_IDENTIFICADOR).nullable(),
+  /** Country of the numbers in that column (ISO-2). Optional. */
+  customer_key_country: z.enum(PAISES_DOS_NUMEROS).nullable(),
 };
 
 /** Coluna e tipo andam juntos: um sem o outro não identifica ninguém. */
@@ -100,6 +103,7 @@ export const criarConexaoSchema = z
     max_response_bytes: camposDeConexao.max_response_bytes.default(LIMITE_RESPOSTA_BYTES.padrao),
     customer_key_column: camposDeConexao.customer_key_column.default(null),
     customer_key_kind: camposDeConexao.customer_key_kind.default(null),
+    customer_key_country: camposDeConexao.customer_key_country.default(null),
   })
   .strict()
   .refine(chaveDoClienteCompleta, CHAVE_INCOMPLETA)
@@ -129,6 +133,7 @@ export const atualizarConexaoSchema = z
     max_response_bytes: camposDeConexao.max_response_bytes.optional(),
     customer_key_column: camposDeConexao.customer_key_column.optional(),
     customer_key_kind: camposDeConexao.customer_key_kind.optional(),
+    customer_key_country: camposDeConexao.customer_key_country.optional(),
   })
   .strict()
   .refine(chaveDoClienteCompleta, CHAVE_INCOMPLETA);
@@ -158,6 +163,8 @@ export const leituraQuerySchema = z
 export const atualizarFontesSchema = z
   .object({
     source_mode: z.enum(MODOS_DE_FONTES),
-    sources: fontesSchema,
+    sources: fontesSchema.refine((fontes) => fontes.every((f) => f.publica !== true || f.colunas !== null), {
+      message: "a public source needs an explicit column list",
+    }),
   })
   .strict();

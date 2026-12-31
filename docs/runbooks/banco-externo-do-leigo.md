@@ -49,7 +49,10 @@ Pontos que valem antes de criar a conexão:
 - **Não use o usuário principal do site.** O sistema avisa, depois do teste, se o usuário pode escrever ou lê o banco inteiro (seção 11).
 - **Quem cria a conexão é o administrador da organização.** Os demais usuários só leem.
 - **A senha é guardada cifrada** e nunca volta a aparecer na tela: "A senha é cifrada antes de gravar e nunca é mostrada de volta."
-- **Os campos "Cliente nas conversas" e "Limites de leitura" são opcionais.** Pode deixar como estão.
+- **"Cliente nas conversas"** says which column holds the customer's phone, so the assistant can read that customer's own rows. Choose also the **country of the numbers** in that column so the assistant can find numbers stored without the country code; without a country, store the numbers with the + sign and the country code. "Limites de leitura" may stay as they are.
+- **In conversations the assistant reads only what is public** and the rows of the customer who is talking. Nothing is public until you mark it. A contact record with more than one phone reads only what is public.
+- **The customer is identified only from a signed channel delivery.** Someone who reaches WhatsApp with a LID (no visible phone number) is identified by the phone number that comes in the same delivery. Without it, or when earlier deliveries tie that number or that LID to someone else, the assistant reads only what is public. A phone typed on the contact record never identifies anyone.
+- **For sensitive data, use the official Meta channel.** The connection by QR code is not an official WhatsApp connection.
 
 ---
 
@@ -149,6 +152,16 @@ As três receitas que existem hoje:
 - **Exemplo fictício:** em "Só mostrar quando", coluna `cct_status`, valor `publish`, para mostrar só os imóveis publicados.
 
 > No modelo JetEngine a tela sugere a coluna **"Só mostrar quando"** com `cct_status = publish`. Ela só aparece como sugestão do modelo; confirme no seu banco.
+
+---
+
+### Making a recipe or table usable in conversations
+
+1. Save the recipe.
+2. Click **"Ver o que o cliente poderá ver"** and check the fields and the sample: anyone talking to the assistant can see these fields, in every row.
+3. Turn on **"Receita pública: pode ser usada nas conversas"** and save again.
+
+A table follows the same steps in **O que o assistente pode ver › Detalhes**, with **"Tabela pública: qualquer cliente pode ver"**. Mark only information any customer may see, such as products, prices or courses. Changing columns or the recipe turns the mark off.
 
 ---
 

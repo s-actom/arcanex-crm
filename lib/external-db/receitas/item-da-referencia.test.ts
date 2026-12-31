@@ -18,6 +18,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ abrirAcesso: vi.fn(), executarReceita: vi.fn() }));
 vi.mock("@/lib/external-db/acesso", () => ({ abrirAcesso: mocks.abrirAcesso }));
 
+import { completarDestinoDoNegocio } from "./destino-pela-referencia";
 import { conferirItemDaReferencia } from "./item-da-referencia";
 import { receitaDe } from "./registro";
 
@@ -34,10 +35,16 @@ const instancia = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-function supabaseCom(receitas: unknown[], erro = false) {
+/** Returns only the selected columns. */
+function supabaseCom(receitas: unknown[], erro = false, outras: Record<string, unknown>[] = []) {
   const filtros: [string, unknown][] = [];
+  let colunas: string[] = [];
+  const pedidas = (linha: Record<string, unknown>) => Object.fromEntries(colunas.map((c) => [c, linha[c]]));
   const q: Record<string, unknown> = {
-    select: () => q,
+    select: (lista: string) => {
+      colunas = lista.split(",").map((c) => c.trim());
+      return q;
+    },
     eq: (coluna: string, valor: unknown) => {
       filtros.push([coluna, valor]);
       return q;
@@ -46,7 +53,10 @@ function supabaseCom(receitas: unknown[], erro = false) {
       resolve(
         erro
           ? { data: null, error: { message: "boom" } }
-          : { data: [{ id: CONEXAO, db_type: "mysql", receitas }], error: null },
+          : {
+              data: [{ id: CONEXAO, db_type: "mysql", receitas, updated_at: "v1" }, ...outras].map(pedidas),
+              error: null,
+            },
       ),
   };
   return { cliente: { from: () => q } as never, filtros };
@@ -54,7 +64,11 @@ function supabaseCom(receitas: unknown[], erro = false) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.abrirAcesso.mockResolvedValue({ ok: true, dialeto: { executarReceita: mocks.executarReceita } });
+  mocks.abrirAcesso.mockResolvedValue({
+    ok: true,
+    conexao: { versao: "v1" },
+    dialeto: { executarReceita: mocks.executarReceita },
+  });
 });
 
 describe("conferirItemDaReferencia", () => {
@@ -177,4 +191,115 @@ describe("montar com idDoItem — as três receitas", () => {
       expect(valores).not.toContain("ID-DO-ITEM");
     });
   }
+});
+
+describe("item check in a conversation", () => {
+  const REF = "wordpress-conteudo:1";
+  const conversa = { emConversa: true };
+  const achou = () => mocks.executarReceita.mockResolvedValue({ colunas: ["id"], linhas: [[1]], truncado: false });
+
+  it("answers `indisponivel` without consulting when no recipe is public", async () => {
+    achou();
+    const { cliente } = supabaseCom([instancia(), instancia({ publica: false })]);
+
+    expect(await conferirItemDaReferencia(cliente, ORG, REF, conversa)).toMatchObject({ motivo: "indisponivel" });
+    expect(mocks.abrirAcesso).not.toHaveBeenCalled();
+    expect(mocks.executarReceita).not.toHaveBeenCalled();
+  });
+
+  it("answers the same for a private recipe and for one that does not exist", async () => {
+    const privada = await conferirItemDaReferencia(supabaseCom([instancia()]).cliente, ORG, REF, conversa);
+    const inexistente = await conferirItemDaReferencia(supabaseCom([]).cliente, ORG, REF, conversa);
+    expect(privada).toEqual(inexistente);
+  });
+
+  it("consults nothing when the connection changed after the mark was read", async () => {
+    achou();
+    mocks.abrirAcesso.mockResolvedValue({
+      ok: true,
+      conexao: { versao: "v2" },
+      dialeto: { executarReceita: mocks.executarReceita },
+    });
+    const { cliente } = supabaseCom([instancia({ publica: true })]);
+
+    expect(await conferirItemDaReferencia(cliente, ORG, REF, conversa)).toMatchObject({ motivo: "indisponivel" });
+    expect(mocks.executarReceita).not.toHaveBeenCalled();
+    expect(await conferirItemDaReferencia(cliente, ORG, REF)).toEqual({ ok: true });
+  });
+
+  it("does not say the item is missing when one connection changed and the other does not have it", async () => {
+    mocks.executarReceita.mockResolvedValue({ colunas: ["id"], linhas: [], truncado: false });
+    const dialeto = { executarReceita: mocks.executarReceita };
+    mocks.abrirAcesso.mockResolvedValueOnce({ ok: true, conexao: { versao: "v2" }, dialeto });
+    const receitas = [instancia({ publica: true })];
+    const outra = { id: "99999999-9999-4999-8999-999999999999", db_type: "mysql", receitas, updated_at: "v1" };
+    const { cliente } = supabaseCom(receitas, false, [outra]);
+
+    expect(await conferirItemDaReferencia(cliente, ORG, REF, conversa)).toMatchObject({ motivo: "indisponivel" });
+  });
+
+  const com = (id: string, prefixo: string, publica: boolean) =>
+    instancia({ id, publica, fixos: { prefixo, post_type: "imovel", campos: [], categorias: [] } });
+  const PRIVADA = com("22222222-2222-4222-8222-222222222222", "privado_", false);
+  const PUBLICA = com("33333333-3333-4333-8333-333333333333", "publico_", true);
+  /** The item exists only under one table prefix. */
+  const soEm = (prefixo: string) =>
+    mocks.executarReceita.mockImplementation(async (consulta: { sql: string }) => ({
+      colunas: ["id"],
+      linhas: consulta.sql.includes(`${prefixo}posts`) ? [[1]] : [],
+      truncado: false,
+    }));
+  const executadas = () => mocks.executarReceita.mock.calls.map((c) => (c[0] as { sql: string }).sql);
+
+  it("consults only the public recipe: an item of the private one authorises nothing", async () => {
+    soEm("privado_");
+    const { cliente } = supabaseCom([PRIVADA, PUBLICA]);
+
+    expect(await conferirItemDaReferencia(cliente, ORG, REF, conversa)).toMatchObject({ motivo: "item_inexistente" });
+    const deal = await completarDestinoDoNegocio(
+      cliente,
+      ORG,
+      { pipeline_id: "p-1", stage_id: "s-1", referencia_externa: REF },
+      { turnoComContato: true },
+    );
+    expect(deal).toMatchObject({ ok: false, resposta: { erro: "item_inexistente" } });
+    expect(executadas()).toHaveLength(2);
+    for (const sql of executadas()) {
+      expect(sql).toContain("publico_posts");
+      expect(sql).not.toContain("privado_");
+    }
+    expect(await conferirItemDaReferencia(cliente, ORG, REF)).toEqual({ ok: true });
+  });
+
+  it("an item of the public recipe is found", async () => {
+    soEm("publico_");
+    const { cliente } = supabaseCom([PRIVADA, PUBLICA]);
+
+    expect(await conferirItemDaReferencia(cliente, ORG, REF, conversa)).toEqual({ ok: true });
+  });
+
+  it("outside a conversation the mark does not matter", async () => {
+    achou();
+    const { cliente } = supabaseCom([instancia()]);
+
+    expect(await conferirItemDaReferencia(cliente, ORG, REF)).toEqual({ ok: true });
+  });
+
+  it("opening a deal reads the mark on every call", async () => {
+    achou();
+    const linha = { ...instancia(), publica: true };
+    const { cliente } = supabaseCom([linha]);
+    const abrir = () =>
+      completarDestinoDoNegocio(
+        cliente,
+        ORG,
+        { pipeline_id: "p-1", stage_id: "s-1", referencia_externa: REF },
+        { turnoComContato: true },
+      );
+
+    expect(await abrir()).toEqual({ ok: true });
+    linha.publica = false;
+    expect(await abrir()).toMatchObject({ ok: false, resposta: { erro: "indisponivel" } });
+    expect(mocks.executarReceita).toHaveBeenCalledTimes(1);
+  });
 });

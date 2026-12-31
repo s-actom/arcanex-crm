@@ -460,7 +460,8 @@ function wrapMcpTool(
             input.supabase,
             input.ctx.organizationId,
             argsRecord,
-            { turnoComContato: !!input.contatoDoTurno },
+            // Always a turn of the agent here.
+            { turnoComContato: true },
           );
           if (!completo.ok) {
             void auditMcpToolCall({
@@ -705,6 +706,7 @@ function wrapMcpTool(
               {
                 ...input.ctx,
                 amigoAgentToolIds: input.toolIds,
+                turnoDoAgente: true,
                 ...(input.contatoDoTurno ? { contatoDoTurno: input.contatoDoTurno } : {}),
               },
             );
@@ -762,7 +764,8 @@ function wrapMcpTool(
             success: false,
             errorMessage: rotuloDaRecusa(recusa),
             desfecho: "recusa",
-            ...(recusa.codigo === null ? {} : { motivo: recusa.codigo }),
+            // The tool's declared reason wins: the code sent to the model may be a generic one.
+            ...((motivoDoVazio ?? recusa.codigo) === null ? {} : { motivo: (motivoDoVazio ?? recusa.codigo)! }),
           });
           anotarEfeito("falhou");
           return result;

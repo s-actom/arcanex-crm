@@ -39,6 +39,7 @@ const ETAPA_2 = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const REF = "wordpress-conteudo:4821";
 
 type Instancia = {
+  publica?: boolean;
   id: string;
   receita: string;
   rotulo: string;
@@ -146,6 +147,23 @@ describe("destinoPelaReferencia", () => {
     expect(await destinoPelaReferencia(ambiguo, ORG, REF)).toMatchObject({ ok: false, motivo: "destino_ambiguo" });
   });
 
+  it("in an agent turn only public recipes count; outside it, all of them", async () => {
+    const privada = instancia({
+      id: "33333333-3333-4333-8333-333333333333",
+      destino_do_interesse: { pipeline_id: FUNIL_2, stage_id: ETAPA_2 },
+    });
+    const { cliente } = supabaseCom({ conexoes: [{ receitas: [instancia({ publica: true }), privada] }] });
+
+    const noTurno: Record<string, unknown> = { referencia_externa: REF };
+    expect(await completarDestinoDoNegocio(cliente, ORG, noTurno, { turnoComContato: true })).toEqual({ ok: true });
+    expect(noTurno).toMatchObject({ pipeline_id: FUNIL, stage_id: ETAPA });
+
+    expect(await completarDestinoDoNegocio(cliente, ORG, { referencia_externa: REF })).toMatchObject({
+      ok: false,
+      resposta: { erro: "destino_ambiguo" },
+    });
+  });
+
   it("referência fora do formato nem consulta o banco", async () => {
     const from = vi.fn();
 
@@ -219,7 +237,7 @@ describe("completarDestinoDoNegocio", () => {
 
     expect(r).toMatchObject({ ok: false, resposta: { erro: "item_inexistente" } });
     expect(args.pipeline_id).toBeUndefined();
-    expect(conferirItem).toHaveBeenLastCalledWith(cliente, ORG, REF);
+    expect(conferirItem).toHaveBeenLastCalledWith(cliente, ORG, REF, { emConversa: false });
   });
 
   it("item inexistente, com funil e etapa informados: recusa também", async () => {

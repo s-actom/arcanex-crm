@@ -123,7 +123,8 @@ async function passarPelasMensagens(
       admin,
       e,
       { organizationId: linha.organization_id },
-      { retomada: vencida ? "vencida" : "na_janela" },
+      // Only rows with `valid_signature = true` are read here.
+      { retomada: vencida ? "vencida" : "na_janela", entregaAssinada: true },
     );
     if (r.status === "failed") {
       if (r.transitoria) return { tipo: "falhou", detalhe: r.reason };

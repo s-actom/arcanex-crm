@@ -220,6 +220,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     contrato.envelope,
     requestId,
     (arquivo as { id?: string } | null)?.id ?? null,
+    validSignature,
   );
   if (desfecho === "tentar_de_novo") {
     return fail("upstream_unavailable", "banco indisponível — reentregue o evento", 503, {

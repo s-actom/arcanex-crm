@@ -15,7 +15,7 @@ import { aplicarAoCatalogo, colunasLiberadas, tabelaLiberada, type RegraDeFontes
 import { descreverTabela, listarTabelas } from "./introspeccao";
 import { LeituraInvalidaError, lerTabela, type ResultadoDeLeitura } from "./leitura";
 import { validarConsultaDeReceita } from "./receitas/validador";
-import type { PedidoDeLeitura, TabelaExterna } from "./types";
+import type { ColunaExterna, PedidoDeLeitura, TabelaExterna } from "./types";
 
 /** A leitura pediu uma tabela que o administrador não liberou. */
 export class FonteNaoLiberadaError extends Error {
@@ -30,6 +30,11 @@ export interface Dialeto {
   listarTabelas(): Promise<TabelaExterna[]>;
   /** As colunas liberadas para projeção, filtro e ordenação; `null` = não existe OU não liberada. */
   colunasDaTabela(schema: string, tabela: string): Promise<Set<string> | null>;
+  /**
+   * Todas as colunas reais de uma tabela que este dialeto já leu (em `listarTabelas` ou
+   * `colunasDaTabela`), antes do corte das liberadas. Não consulta o banco.
+   */
+  colunasReais(schema: string, tabela: string): readonly ColunaExterna[] | undefined;
   lerTabela(
     pedido: PedidoDeLeitura,
     permitidas: ReadonlySet<string>,
@@ -68,16 +73,26 @@ export interface OperacoesDoMotor {
 }
 
 export function criarDialetoDeLeitura(op: OperacoesDoMotor, regra: RegraDeFontes): Dialeto {
+  const lidas = new Map<string, ColunaExterna[]>();
+  const guardar = (t: TabelaExterna) => lidas.set(`${t.schema}\u0000${t.nome}`, t.colunas);
+
   return {
+    colunasReais: (schema, tabela) => lidas.get(`${schema}\u0000${tabela}`),
     catalogoCompleto: () => op.listarTabelas(),
     schemaDasReceitas: () => op.schemaDasReceitas(),
 
-    listarTabelas: async () => aplicarAoCatalogo(regra, await op.listarTabelas()),
+    listarTabelas: async () => {
+      const todas = await op.listarTabelas();
+      todas.forEach(guardar);
+      return aplicarAoCatalogo(regra, todas);
+    },
 
     colunasDaTabela: async (schema, tabela) => {
       // Fora da lista nem chega a consultar o banco de origem.
       if (!tabelaLiberada(regra, schema, tabela)) return null;
-      return colunasLiberadas(regra, await op.descreverTabela(schema, tabela));
+      const real = await op.descreverTabela(schema, tabela);
+      if (real) guardar(real);
+      return colunasLiberadas(regra, real);
     },
 
     lerTabela: async (pedido, permitidas, opcoes) => {

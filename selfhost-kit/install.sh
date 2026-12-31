@@ -2094,9 +2094,9 @@ ENV_NOVO="$PWD/.env.novo"; rm -f .env.novo; ( umask 077; : > .env.novo )
   envq WACALLS_ADMIN_USER "$WACALLS_ADMIN_USER"
   envq WACALLS_ADMIN_PASSWORD "$WACALLS_ADMIN_PASSWORD"
   envq WACALLS_API_TOKEN "$WACALLS_API_TOKEN"
-  printf '# "true" exige assinatura em todo webhook do WAHA. O WAHA Core NÃO assina,\n'
-  printf '# então ligar isto sem um WAHA Plus (ou proxy que assine) para a ingestão\n'
-  printf '# de mensagens. A rota global já não é publicada na internet (ver Caddyfile).\n'
+  printf '# "true" requires a signature on every WAHA webhook. WAHA signs with HMAC\n'
+  printf '# SHA-512 when WHATSAPP_HOOK_HMAC_KEY is set; the compose file sets it.\n'
+  printf '# The global route is not published on the internet (see Caddyfile).\n'
   envq WAHA_WEBHOOK_REQUIRE_SIGNATURE "${WAHA_WEBHOOK_REQUIRE_SIGNATURE:-false}"
   printf '# Retoma as sessões já pareadas quando o contêiner do transporte reinicia.\n'
   printf '# Sem isto o número segue pareado no volume e MUDO até alguém abrir a tela\n'

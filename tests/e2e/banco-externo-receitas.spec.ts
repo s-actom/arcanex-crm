@@ -19,6 +19,8 @@
  *   pnpm exec playwright test tests/e2e/banco-externo-receitas.spec.ts
  */
 
+import * as fs from "node:fs";
+
 import { test, expect, type Page } from "./helpers/test";
 
 test.describe.configure({ timeout: 60_000 });
@@ -233,4 +235,60 @@ test("admin escolhe para onde vai o interesse do cliente, salva e o destino pers
   // E sobrevive ao recarregar: a tela volta mostrando o funil escolhido.
   await page.reload();
   await expect(page.getByText("Produtos com destino")).toBeVisible({ timeout: ESPERA });
+});
+
+test("public recipe: view the sample, mark and save, on desktop and on a phone", async ({ page }) => {
+  const id = "33333333-3333-4333-8333-333333333333";
+  const semeada = await db
+    .from("external_db_connections")
+    .update({
+      receitas: [
+        { id, receita: "woocommerce-produtos", rotulo: "Produtos", descricao: "", fixos: { prefixo: "wp_" }, ativa: true },
+      ],
+    })
+    .eq("id", conexaoId);
+  if (semeada.error) throw semeada.error;
+  // The source database is unreachable in CI: only the sample is simulated.
+  await page.route("**/api/v1/external-db/connections/*/recipes/preview", async (rota) => {
+    await rota.fulfill({
+      json: {
+        data: {
+          colunas: ["id", "titulo", "preco", "sku", "estoque"],
+          linhas: [{ id: 1, titulo: "Camisa de algodão com um nome comprido", preco: "79.90", sku: "CAM-001", estoque: 4 }],
+          linhas_devolvidas: 1,
+        },
+      },
+    });
+  });
+  fs.mkdirSync("evidence/banco-externo-receita-publica", { recursive: true });
+
+  await loginComoAdmin(page, creds);
+  await page.goto(`/app/integracao-dados/${conexaoId}`);
+  const marca = page.getByRole("switch", { name: "Receita pública: pode ser usada nas conversas" });
+  const ver = page.getByRole("button", { name: "Ver o que o cliente poderá ver" });
+
+  await page.getByRole("button", { name: "Editar", exact: true }).click();
+  await expect(marca).toBeDisabled();
+  await ver.click();
+  await expect(page.getByRole("cell", { name: "CAM-001" })).toBeVisible();
+  await marca.click();
+  await page.getByRole("button", { name: "Salvar" }).click();
+  await expect
+    .poll(async () => (await lerConexao()).receitas, { timeout: ESPERA })
+    .toContainEqual(expect.objectContaining({ id, publica: true }));
+
+  for (const [nome, largura] of [
+    ["desktop", 1600],
+    ["375", 375],
+  ] as const) {
+    await page.setViewportSize({ width: largura, height: 900 });
+    await page.reload();
+    await page.getByRole("button", { name: "Editar", exact: true }).click();
+    await expect(marca).toBeChecked();
+    await ver.click();
+    await expect(page.getByRole("cell", { name: "CAM-001" })).toBeVisible();
+    const sobra = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(sobra).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: `evidence/banco-externo-receita-publica/${nome}.png`, fullPage: true });
+  }
 });

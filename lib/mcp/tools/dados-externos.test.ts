@@ -2,13 +2,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/external-db/acesso", () => ({ abrirAcesso: vi.fn() }));
 
+import { lerFontesDoBanco } from "@/lib/external-db/fontes";
 import { abrirAcesso } from "@/lib/external-db/acesso";
 import type { Dialeto } from "@/lib/external-db/dialeto";
 import { FonteNaoLiberadaError } from "@/lib/external-db/dialeto";
 import { LeituraInvalidaError, montarConsulta } from "@/lib/external-db/leitura";
 import type { ConexaoExterna, TabelaExterna } from "@/lib/external-db/types";
 import type { McpContext } from "@/lib/mcp/types";
+import { OFERECA_A_EQUIPE } from "@/lib/ai/prompts/oferecer-a-equipe";
 import { criarProcedenciaDeImagens } from "@/lib/agent-engine/agent/imagem-por-url";
+
+import { cenario, ctxDoTurno, mensagemRecebida } from "@/tests/helpers/conversa-falsa";
 
 import { crmDescribeExternalData, crmQueryExternalData, motivoDoVazioExterno } from "./dados-externos";
 
@@ -16,6 +20,7 @@ import { crmDescribeExternalData, crmQueryExternalData, motivoDoVazioExterno } f
 const dialeto = {
   listarTabelas: vi.fn(),
   colunasDaTabela: vi.fn(),
+  colunasReais: vi.fn(),
   lerTabela: vi.fn(),
   catalogoCompleto: vi.fn(),
   schemaDasReceitas: vi.fn(() => "public"),
@@ -80,6 +85,8 @@ beforeEach(() => {
   vi.mocked(listarTabelas).mockReset();
   vi.mocked(colunasDaTabela).mockReset();
   vi.mocked(lerTabela).mockReset();
+  // No column beyond the released ones, unless a test says otherwise.
+  dialeto.colunasReais.mockReset().mockReturnValue([]);
   vi.mocked(abrirAcesso).mockResolvedValue({ ok: true, conexao: CONEXAO, dialeto: dialeto as unknown as Dialeto });
   vi.mocked(listarTabelas).mockResolvedValue([TABELA]);
   vi.mocked(colunasDaTabela).mockResolvedValue(new Set(["id", "status"]));
@@ -432,99 +439,66 @@ describe("motivoDoVazioExterno — o audit não conta erro como sucesso (#484)",
 });
 
 describe("crm_query_external_data durante a conversa: só as linhas do cliente", () => {
-  // `contatoDoTurno` é contexto de confiança do runtime; o valor do filtro sai
-  // do cadastro do contato, nunca do modelo.
+  // O valor do filtro é o número que o cliente comprovou, nunca o do modelo.
   const PEDIDO = { connection_id: "conn-1", schema: "public", tabela: "assinaturas", limite: 20 };
-  const COM_CHAVE: ConexaoExterna = { ...CONEXAO, chaveDoCliente: { coluna: "telefone", tipo: "phone" } };
-
-  /** ctx de turno: registra os `.eq()` da leitura do contato para provar org + id. */
-  function ctxDoTurno(contato: { phone_number: string | null; email: string | null } | null) {
-    const eq: Array<[string, unknown]> = [];
-    const chain = {
-      select: () => chain,
-      eq: (c: string, v: unknown) => {
-        eq.push([c, v]);
-        return chain;
-      },
-      order: async () => ({ data: [{ id: "conn-1", label: "Outro CRM" }], error: null }),
-      maybeSingle: async () => ({ data: contato, error: null }),
-    };
-    const ctx = { ...ctxFake(), contatoDoTurno: "contato-1", supabase: { from: () => chain } } as unknown as McpContext;
-    return { ctx, eq };
-  }
+  const COM_CHAVE: ConexaoExterna = { ...CONEXAO, chaveDoCliente: { coluna: "telefone", tipo: "phone", pais: "BR" } };
+  const NUMERO = "+5511999998888";
+  const FORMAS = [
+    "+5511999998888", "5511999998888", "11999998888", "011999998888",
+    "+551199998888", "551199998888", "1199998888", "01199998888",
+  ];
+  const turno = (numero: string | null = NUMERO) => ctxDoTurno(cenario(NUMERO, [mensagemRecebida(numero)]));
+  const usar = (conexao: ConexaoExterna) =>
+    vi.mocked(abrirAcesso).mockResolvedValue({ ok: true, conexao, dialeto: dialeto as unknown as Dialeto });
 
   beforeEach(() => {
+    dialeto.colunasReais.mockReturnValue([{ nome: "telefone", tipo: "text", nulavel: true, posicao: 1 }]);
     vi.mocked(colunasDaTabela).mockResolvedValue(new Set(["id", "status", "telefone", "email"]));
     vi.mocked(lerTabela).mockResolvedValue({ colunas: ["id"], linhas: [], limite: 20, offset: 0 });
   });
 
-  it("conexão sem a coluna configurada: a consulta segue como antes, sem filtro do cliente", async () => {
-    const { ctx, eq } = ctxDoTurno({ phone_number: "+5511999998888", email: null });
-    const r = (await crmQueryExternalData.handler(PEDIDO, ctx)) as Record<string, unknown>;
-    expect(r.erro).toBeUndefined();
-    expect(vi.mocked(lerTabela).mock.calls[0]![0].filtros).toEqual([]);
-    // Sem coluna, o contato nem é lido.
-    expect(eq).not.toContainEqual(["id", "contato-1"]);
+  it("conexão sem a coluna configurada e tabela não pública: recusa sem ler", async () => {
+    const r = (await crmQueryExternalData.handler(PEDIDO, turno())) as Record<string, unknown>;
+    expect(motivoDoVazioExterno(r)).toBe("tabela_sem_identificador_do_cliente");
+    expect(lerTabela).not.toHaveBeenCalled();
   });
 
   it("com a coluna configurada, o filtro do cliente entra junto com o do modelo", async () => {
-    vi.mocked(abrirAcesso).mockResolvedValue({ ok: true, conexao: COM_CHAVE, dialeto: dialeto as unknown as Dialeto });
-    const { ctx, eq } = ctxDoTurno({ phone_number: "+5511999998888", email: null });
+    usar(COM_CHAVE);
     // O modelo tenta o telefone de OUTRA pessoa: o filtro dele soma, não substitui.
     await crmQueryExternalData.handler(
       { ...PEDIDO, filtros: [{ coluna: "telefone", operador: "eq", valor: "5521988887777" }] },
-      ctx,
-    );
-    expect(eq).toEqual(
-      expect.arrayContaining([
-        ["organization_id", "org-1"],
-        ["id", "contato-1"],
-      ]),
+      turno(),
     );
     const pedido = vi.mocked(lerTabela).mock.calls[0]![0];
     expect(pedido.filtros).toEqual([
       { coluna: "telefone", operador: "eq", valor: "5521988887777" },
-      { coluna: "telefone", operador: "in", valor: ["+5511999998888", "5511999998888", "11999998888"] },
+      { coluna: "telefone", operador: "in", valor: FORMAS },
     ]);
     // Parametrizado: o telefone do cliente vai nos values, nunca no texto do SQL.
     const sql = montarConsulta(pedido, new Set(["id", "status", "telefone"]));
-    expect(sql.text).toContain('"telefone" in ($2, $3, $4)');
+    expect(sql.text).toContain('"telefone" in ($2, $3,');
     expect(sql.text).not.toContain("5511999998888");
     expect(sql.text).toContain(" and ");
   });
 
-  it("por e-mail, o valor é o do contato (e a forma minúscula)", async () => {
-    vi.mocked(abrirAcesso).mockResolvedValue({
-      ok: true,
-      conexao: { ...CONEXAO, chaveDoCliente: { coluna: "email", tipo: "email" } },
-      dialeto: dialeto as unknown as Dialeto,
-    });
-    const { ctx } = ctxDoTurno({ phone_number: null, email: "Ana@Loja.com" });
-    await crmQueryExternalData.handler(PEDIDO, ctx);
-    expect(vi.mocked(lerTabela).mock.calls[0]![0].filtros).toEqual([
-      { coluna: "email", operador: "in", valor: ["Ana@Loja.com", "ana@loja.com"] },
-    ]);
-  });
-
   it("tabela sem a coluna do cliente: recusa em vez de ler sem o filtro", async () => {
-    vi.mocked(abrirAcesso).mockResolvedValue({ ok: true, conexao: COM_CHAVE, dialeto: dialeto as unknown as Dialeto });
+    usar(COM_CHAVE);
     vi.mocked(colunasDaTabela).mockResolvedValue(new Set(["id", "status"]));
-    const { ctx } = ctxDoTurno({ phone_number: "+5511999998888", email: null });
-    const r = (await crmQueryExternalData.handler(PEDIDO, ctx)) as Record<string, unknown>;
-    expect(r.erro).toBe("tabela_sem_identificador_do_cliente");
+    const r = (await crmQueryExternalData.handler(PEDIDO, turno())) as Record<string, unknown>;
+    expect(motivoDoVazioExterno(r)).toBe("tabela_sem_identificador_do_cliente");
     expect(lerTabela).not.toHaveBeenCalled();
   });
 
-  it("contato sem o dado no cadastro: recusa", async () => {
-    vi.mocked(abrirAcesso).mockResolvedValue({ ok: true, conexao: COM_CHAVE, dialeto: dialeto as unknown as Dialeto });
-    const { ctx } = ctxDoTurno({ phone_number: null, email: "a@b.com" });
-    const r = (await crmQueryExternalData.handler(PEDIDO, ctx)) as Record<string, unknown>;
-    expect(r.erro).toBe("cliente_sem_identificador");
+  it("sem número comprovado: recusa, sem usar a ficha", async () => {
+    usar(COM_CHAVE);
+    const r = (await crmQueryExternalData.handler(PEDIDO, turno(null))) as Record<string, unknown>;
+    expect(motivoDoVazioExterno(r)).toBe("cliente_sem_identificador");
     expect(lerTabela).not.toHaveBeenCalled();
   });
 
   it("CONTROLE: fora da conversa, a consulta segue sem filtro do cliente, configurada ou não", async () => {
-    vi.mocked(abrirAcesso).mockResolvedValue({ ok: true, conexao: COM_CHAVE, dialeto: dialeto as unknown as Dialeto });
+    usar(COM_CHAVE);
     await crmQueryExternalData.handler(PEDIDO, ctxFake());
     expect(vi.mocked(lerTabela).mock.calls[0]![0].filtros).toEqual([]);
   });
@@ -602,18 +576,11 @@ describe("fontes liberadas", () => {
     com({ ...COM_FONTE, chaveDoCliente: { coluna: "telefone", tipo: "phone" } });
     // O dialeto só devolve as colunas liberadas: `telefone` ficou de fora da lista.
     vi.mocked(colunasDaTabela).mockResolvedValue(new Set(["id", "status"]));
-    const chain = {
-      select: () => chain,
-      eq: () => chain,
-      order: async () => ({ data: [{ id: "conn-1", label: "Outro CRM" }], error: null }),
-      maybeSingle: async () => ({ data: { phone_number: "+5511999998888", email: null }, error: null }),
-    };
-    const ctx = { ...ctxFake(), contatoDoTurno: "contato-1", supabase: { from: () => chain } } as unknown as McpContext;
     const r = (await crmQueryExternalData.handler(
       { connection_id: "conn-1", schema: "public", tabela: "assinaturas", limite: 20 },
-      ctx,
+      ctxDoTurno(cenario("+5511999998888", [mensagemRecebida("+5511999998888")])),
     )) as Record<string, unknown>;
-    expect(r.erro).toBe("tabela_sem_identificador_do_cliente");
+    expect(motivoDoVazioExterno(r)).toBe("tabela_sem_identificador_do_cliente");
     expect(lerTabela).not.toHaveBeenCalled();
   });
 
@@ -631,5 +598,171 @@ describe("fontes liberadas", () => {
       ctxFake(),
     )) as Record<string, unknown>;
     expect(r.erro).toBe("pedido_invalido");
+  });
+});
+
+describe("crm_query_external_data in a conversation: public tables", () => {
+  const fonte = (schema: string, publica?: boolean) => ({
+    schema,
+    tabela: "lojas",
+    colunas: ["id", "nome"],
+    descricao: "",
+    ...(publica === undefined ? {} : { publica }),
+  });
+  const chave = { coluna: "telefone", tipo: "phone" as const, pais: "PT" };
+  const lista = (extra: Partial<ConexaoExterna> = {}): ConexaoExterna => ({
+    ...CONEXAO,
+    sourceMode: "list",
+    fontes: [fonte("public", true), fonte("outro")],
+    ...extra,
+  });
+  const usar = (conexao: ConexaoExterna) =>
+    vi.mocked(abrirAcesso).mockResolvedValue({ ok: true, conexao, dialeto: dialeto as unknown as Dialeto });
+
+  const turno = (numero: string | null = null) =>
+    ctxDoTurno(cenario("+351912345678", [mensagemRecebida(numero)]));
+  const ler = (schema: string, ctx: McpContext) =>
+    crmQueryExternalData.handler({ connection_id: "conn-1", schema, tabela: "lojas", limite: 20 }, ctx) as Promise<
+      Record<string, unknown>
+    >;
+
+  beforeEach(() => {
+    vi.mocked(colunasDaTabela).mockResolvedValue(new Set(["id", "nome"]));
+    vi.mocked(lerTabela).mockResolvedValue({ colunas: ["id"], linhas: [], limite: 20, offset: 0 });
+  });
+
+  it("reads a public table without a filter", async () => {
+    usar(lista());
+    expect((await ler("public", turno())).erro).toBeUndefined();
+    expect(vi.mocked(lerTabela).mock.calls[0]![0].filtros).toEqual([]);
+  });
+
+  it("does not require a customer identifier for a public table without the customer column", async () => {
+    usar(lista({ chaveDoCliente: chave }));
+    expect((await ler("public", turno())).erro).toBeUndefined();
+    expect(lerTabela).toHaveBeenCalledTimes(1);
+  });
+
+  it("filters a public table that has the customer column", async () => {
+    usar(lista({ chaveDoCliente: chave }));
+    vi.mocked(colunasDaTabela).mockResolvedValue(new Set(["id", "telefone"]));
+    await ler("public", turno("+351912345678"));
+    expect(vi.mocked(lerTabela).mock.calls[0]![0].filtros).toEqual([
+      { coluna: "telefone", operador: "in", valor: ["+351912345678", "351912345678", "912345678"] },
+    ]);
+  });
+
+  it("the mark of a table does not reach the same name in another schema", async () => {
+    usar(lista());
+    const r = await ler("outro", turno());
+    expect(motivoDoVazioExterno(r)).toBe("tabela_sem_identificador_do_cliente");
+    expect(lerTabela).not.toHaveBeenCalled();
+    expect(r.mensagem).toContain("Não invente");
+    expect(r.mensagem).toContain(OFERECA_A_EQUIPE);
+    expect(r.mensagem).not.toMatch(/coluna|tabela|identific/i);
+  });
+
+  it("decides on the names resolved from the catalog", async () => {
+    usar(lista());
+    vi.mocked(listarTabelas).mockResolvedValue([{ ...TABELA, schema: "outro", nome: "lojas" }]);
+    vi.mocked(colunasDaTabela).mockImplementation(async (schema) => (schema === "outro" ? new Set(["id"]) : null));
+    expect(motivoDoVazioExterno((await ler("public", turno())))).toBe("tabela_sem_identificador_do_cliente");
+    expect(lerTabela).not.toHaveBeenCalled();
+  });
+
+  it("outside a conversation any released table is read", async () => {
+    usar(lista({ chaveDoCliente: chave }));
+    expect((await ler("outro", ctxFake())).erro).toBeUndefined();
+    expect(vi.mocked(lerTabela).mock.calls[0]![0].filtros).toEqual([]);
+  });
+
+  it("a stored mark without an explicit column list does not open the table", async () => {
+    const lidas = lerFontesDoBanco([{ ...fonte("public", true), colunas: null }]);
+    if (!lidas.ok) throw new Error("expected readable sources");
+    usar(lista({ fontes: lidas.fontes }));
+    expect(motivoDoVazioExterno(await ler("public", turno()))).toBe("tabela_sem_identificador_do_cliente");
+    expect(lerTabela).not.toHaveBeenCalled();
+  });
+
+  it("a removed mark applies on the next call", async () => {
+    usar(lista());
+    expect((await ler("public", turno())).erro).toBeUndefined();
+    usar(lista({ fontes: [fonte("public", false)] }));
+    expect(motivoDoVazioExterno((await ler("public", turno())))).toBe("tabela_sem_identificador_do_cliente");
+    expect(lerTabela).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("crm_describe_external_data in a conversation", () => {
+  const tabela = (schema: string, nome: string, cols: string[]): TabelaExterna => ({
+    ...TABELA,
+    schema,
+    nome,
+    colunas: cols.map((c, i) => ({ nome: c, tipo: "text", nulavel: true, posicao: i + 1 })),
+  });
+  const CATALOGO = [
+    tabela("public", "lojas", ["id"]),
+    tabela("outro", "lojas", ["id"]),
+    tabela("public", "pedidos", ["id", "telefone"]),
+    tabela("public", "salarios", ["id"]),
+  ];
+  const fontes = CATALOGO.map((t) => ({
+    schema: t.schema,
+    tabela: t.nome,
+    colunas: t.colunas.map((c) => c.nome),
+    descricao: "",
+    publica: t.schema === "public" && t.nome === "lojas",
+  }));
+  const conexao = (extra: Partial<ConexaoExterna> = {}): ConexaoExterna => ({
+    ...CONEXAO,
+    sourceMode: "list",
+    fontes,
+    chaveDoCliente: { coluna: "telefone", tipo: "phone" },
+    ...extra,
+  });
+  const usar = (c: ConexaoExterna) =>
+    vi.mocked(abrirAcesso).mockResolvedValue({ ok: true, conexao: c, dialeto: dialeto as unknown as Dialeto });
+  const turno = () => ctxDoTurno(cenario("+351912345678", [mensagemRecebida("+351912345678")]));
+  const descrever = async (input: { tabela?: string; schema?: string }, ctx: McpContext) =>
+    (await crmDescribeExternalData.handler(input, ctx)) as {
+      erro?: string;
+      mensagem?: string;
+      truncado?: boolean;
+      total_de_tabelas?: number;
+      tabelas?: TabelaExterna[];
+    };
+  const nomes = (r: { tabelas?: TabelaExterna[] }) => r.tabelas?.map((t) => `${t.schema}.${t.nome}`);
+
+  beforeEach(() => vi.mocked(listarTabelas).mockResolvedValue(CATALOGO));
+
+  it("lists only the public tables and the ones filtered by customer", async () => {
+    usar(conexao());
+    expect(nomes(await descrever({}, turno()))).toEqual(["public.lojas", "public.pedidos"]);
+  });
+
+  it("applies to a request for one table and to a schema", async () => {
+    usar(conexao());
+    expect(nomes(await descrever({ tabela: "lojas" }, turno()))).toEqual(["public.lojas"]);
+    expect((await descrever({ tabela: "salarios" }, turno())).erro).toBe("tabela_nao_encontrada");
+    expect((await descrever({ schema: "outro" }, turno())).erro).toBe("tabela_nao_encontrada");
+  });
+
+  it("counts only the readable tables", async () => {
+    usar(conexao({ maxResponseBytes: 1 }));
+    const r = await descrever({}, turno());
+    expect(r.truncado).toBe(true);
+    expect(r.total_de_tabelas).toBe(2);
+  });
+
+  it("says so honestly when no table is readable", async () => {
+    usar(conexao({ sourceMode: "all", fontes: [], chaveDoCliente: null }));
+    const r = await descrever({}, turno());
+    expect(r.tabelas).toBeUndefined();
+    expect(r.mensagem).toContain(OFERECA_A_EQUIPE);
+  });
+
+  it("lists everything outside a conversation", async () => {
+    usar(conexao());
+    expect((await descrever({}, ctxFake())).tabelas).toHaveLength(4);
   });
 });

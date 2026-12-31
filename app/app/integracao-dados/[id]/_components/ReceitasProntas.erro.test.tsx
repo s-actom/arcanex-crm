@@ -27,6 +27,7 @@ vi.mock("@/hooks/external-db/useReceitasDaConexao", () => ({
   useReceitasDaConexao: vi.fn(),
   salvarReceitas: vi.fn(),
   previewReceita: vi.fn(),
+  receitasQueryKey: (id: string) => ["receitas", id],
 }));
 vi.mock("sonner", () => ({
   toast: {
@@ -67,7 +68,11 @@ function renderReceitasProntas(query: {
   refetch: () => void;
 }) {
   mockUseReceitas.mockReturnValue(query);
-  return render(<ReceitasProntas connectionId="conn-1" motor="mysql" canWrite={true} />);
+  return render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ReceitasProntas connectionId="conn-1" motor="mysql" canWrite={true} />
+    </QueryClientProvider>,
+  );
 }
 
 // O toast é lido pelo índice da chamada: sem limpar entre os testes, o

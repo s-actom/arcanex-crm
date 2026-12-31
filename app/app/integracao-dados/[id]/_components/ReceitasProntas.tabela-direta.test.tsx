@@ -38,6 +38,7 @@ vi.mock("@/hooks/external-db/useReceitasDaConexao", () => ({
   useReceitasDaConexao: deps.useReceitasDaConexao,
   salvarReceitas: deps.salvarReceitas,
   previewReceita: deps.previewReceita,
+  receitasQueryKey: (id: string) => ["receitas", id],
 }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("@/lib/random-id", () => ({ randomId: () => "id-gerado" }));

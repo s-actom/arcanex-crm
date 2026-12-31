@@ -23,6 +23,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { marcaDoRemetenteComprovado } from "@/lib/channels/remetente-comprovado";
 import { audit } from "@/lib/audit";
 import {
   pausarIaPorAtendimentoManual,
@@ -262,6 +263,8 @@ export async function ingestMetaInbound(
      * recusado), ninguém viria rodar os efeitos depois.
      */
     retomadaDisponivel?: boolean;
+    /** Was the signature of this delivery verified? Default: no. */
+    entregaAssinada?: boolean;
   } = {},
 ): Promise<IngestOutcome> {
   let sessao: { id: string; organization_id: string } | null;
@@ -379,6 +382,8 @@ export async function ingestMetaInbound(
         // O anúncio DESTA mensagem, não só o primeiro do contato: é o que mostra
         // na conversa que a pessoa voltou por outro anúncio. Ver `metadataDoAnuncio`.
         ...metadataDoAnuncio(atribuicao),
+        // The event's `from`, not `phone` above, which may come from the contact record.
+        ...marcaDoRemetenteComprovado(`+${e.from}`, opcoes.entregaAssinada === true),
       },
     })
     .select("id")

@@ -35,6 +35,19 @@ describe("resolvePhoneForLid", () => {
     expect(await c.resolvePhoneForLid("s", "111")).toBe("+5511900000009");
   });
 
+  it("only a phone address with a valid number is a phone", async () => {
+    const c = new WahaClient(base, "k");
+    status = 200;
+    for (const pn of ["5511900000009@s.whatsapp.net", "5511900000009@c.us"]) {
+      corpo = JSON.stringify({ pn });
+      expect(await c.resolvePhoneForLid("s", "111")).toBe("+5511900000009");
+    }
+    for (const pn of ["100000000000001@lid", "5511900000009@g.us", "5511900000009", "0511900000009@c.us", "1234567@c.us", "1234567890123456@c.us", "55x11900000009@c.us", 5511900000009]) {
+      corpo = JSON.stringify({ pn });
+      expect(await c.resolvePhoneForLid("s", "111")).toBeNull();
+    }
+  });
+
   it("o canal não sabe (pn vazio, 4xx): null mesmo com a opção", async () => {
     const c = new WahaClient(base, "k");
     status = 200;

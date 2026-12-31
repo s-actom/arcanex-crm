@@ -23,7 +23,7 @@ export interface TabelaDoCatalogo {
   colunas: ReadonlyArray<{ nome: string }>;
 }
 
-function chave(schema: string, tabela: string): string {
+export function chave(schema: string, tabela: string): string {
   return `${schema}\u0000${tabela}`;
 }
 

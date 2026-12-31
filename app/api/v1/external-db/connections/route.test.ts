@@ -194,3 +194,46 @@ describe("POST /api/v1/external-db/connections", () => {
     expect(evento.metadata.db_type).toBe("mysql");
   });
 });
+
+describe("POST /api/v1/external-db/connections: customer key", () => {
+  const corpo = { label: "x", host: "10.0.0.5", database_name: "app", username: "u", password: "p" };
+  const enviar = (extra: Record<string, unknown>) =>
+    POST(
+      new NextRequest("http://localhost/api/v1/external-db/connections", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...corpo, ...extra }),
+      }),
+    );
+
+  it("answers 422 to the e-mail kind and to a country outside the table", async () => {
+    deps.admin.mockReturnValue({ from: () => ({}) });
+    expect((await enviar({ customer_key_column: "email", customer_key_kind: "email" })).status).toBe(422);
+    expect((await enviar({ customer_key_country: "ZZ" })).status).toBe(422);
+  });
+
+  it("stores the country, returns it and audits it", async () => {
+    let inserido: Record<string, unknown> | undefined;
+    deps.admin.mockReturnValue({
+      from: () => ({
+        insert: (payload: Record<string, unknown>) => {
+          inserido = payload;
+          return {
+            select: (colunas: string) => {
+              selecionadas.push(colunas);
+              return { single: async () => ({ data: { id: "c-1", ...payload }, error: null }) };
+            },
+          };
+        },
+      }),
+    });
+
+    const res = await enviar({ customer_key_column: "tel", customer_key_kind: "phone", customer_key_country: "PT" });
+
+    expect(res.status).toBe(201);
+    expect(inserido?.customer_key_country).toBe("PT");
+    expect(selecionadas[0]).toContain("customer_key_country");
+    const evento = deps.audit.mock.calls[0]![0] as { metadata: Record<string, unknown> };
+    expect(evento.metadata.customer_key_country).toBe("PT");
+  });
+});

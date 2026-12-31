@@ -251,7 +251,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
         admin,
         e,
         { organizationId: session.organizationId },
-        { retomadaDisponivel: arquivoId !== null },
+        { retomadaDisponivel: arquivoId !== null, entregaAssinada: true },
       );
       desfechos.push(r.status);
       anotarFalha("mensagem", r);

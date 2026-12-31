@@ -10,6 +10,7 @@
  * 0027 para o modelo de identidade canônica.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { marcaDoLidComprovado, marcaDoRemetenteComprovado } from "@/lib/channels/remetente-comprovado";
 import { lancarFalhaDeIngestao } from "@/lib/waha/falha-transitoria";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -1230,11 +1231,32 @@ export function externalIdDeSaida(p: WahaPayload): string | null {
   return p.id ? bareWaMessageId(p.id) : null;
 }
 
+/** The whole value must be the address: digits and suffix, nothing else. */
+const JID_DE_NUMERO = /^([1-9]\d{7,14})@(?:s\.whatsapp\.net|c\.us)$/;
+const JID_DE_LID = /^(\d{5,40})@lid$/;
+
+/**
+ * The proven-sender marks of a direct chat: what `from` says, completed by
+ * `remoteJidAlt`. Never `participantAlt`, never the contact record.
+ */
+function marcasDoRemetente(p: WahaPayload, parsed: ChatIdentity, comprovavel: boolean) {
+  const key = p._data?.key;
+  const direta = comprovavel && !key?.participant && !key?.fromMe;
+  const alternativo = key?.remoteJidAlt ?? "";
+  const digitos = JID_DE_NUMERO.exec(alternativo)?.[1];
+  return {
+    ...marcaDoLidComprovado(parsed.lid ?? JID_DE_LID.exec(alternativo)?.[1], direta),
+    ...marcaDoRemetenteComprovado(parsed.phone ?? (digitos ? `+${digitos}` : null), direta),
+  };
+}
+
 async function handleInbound(
   admin: Admin,
   session: Session,
   p: WahaPayload,
   requestId: string,
+  /** Signed delivery of an engine whose sender addresses can be relied on. */
+  remetenteComprovavel: boolean,
 ): Promise<void> {
   // Reação não é mensagem: o ramo `message.reaction` do roteador grava a linha
   // LIGADA ao alvo (#2797). Ver `ehReacao` — sem este corte o `message.any`
@@ -1400,6 +1422,7 @@ async function handleInbound(
         // quem volta por outro anúncio precisa deixar rastro. Ver `metadataDoAnuncio`.
         ...metadataDoAnuncio(atribuicao),
         ...ancoraCtwaDaMensagem(atribuicao),
+        ...marcasDoRemetente(p, parsed, remetenteComprovavel),
         // Nome original do anexo (#2613). Só quando há nome: a chave nunca é
         // gravada vazia, e gravação é de linha NOVA (o INSERT é o único caminho
         // que escreve `metadata` aqui), então nada do que já está é sobrescrito.
@@ -2829,6 +2852,8 @@ export async function dispatchWahaEvent(
   session: SessionStatusRow,
   envelope: WahaEnvelope,
   requestId: string,
+  /** Was the HMAC of this delivery verified? */
+  entregaAssinada = false,
 ): Promise<void> {
   const eventType = envelope.event ?? "unknown";
   const payload: WahaPayload = envelope.payload ?? {};
@@ -2850,7 +2875,13 @@ export async function dispatchWahaEvent(
       if (payload.fromMe) {
         await handleOutboundFromUserPhone(admin, session, payload, requestId);
       } else {
-        await handleInbound(admin, session, payload, requestId);
+        await handleInbound(
+          admin,
+          session,
+          payload,
+          requestId,
+          entregaAssinada && envelope.engine === "NOWEB",
+        );
       }
     });
     await vez;

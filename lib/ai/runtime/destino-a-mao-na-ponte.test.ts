@@ -123,7 +123,7 @@ describe("a ponte chama a guarda do destino em toda criação", () => {
     );
   });
 
-  it("fora de um turno com contato, a guarda é chamada sem o contexto de conversa", async () => {
+  it("a turn of the agent without a contact is still a conversation for the guard", async () => {
     fake.destino.mockResolvedValue({ ok: true });
     fake.handler.mockResolvedValue({ lead: { id: "11111111-1111-4111-8111-111111111111" } });
     const execute = montar(null);
@@ -134,7 +134,7 @@ describe("a ponte chama a guarda do destino em toda criação", () => {
       expect.anything(),
       expect.anything(),
       expect.anything(),
-      { turnoComContato: false },
+      { turnoComContato: true },
     );
   });
 });

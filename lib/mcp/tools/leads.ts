@@ -29,6 +29,7 @@ import {
   ehReferenciaExterna,
 } from "@/lib/leads/referencia-externa";
 import { createLeadSchema, updateLeadSchema } from "@/lib/schemas/leads";
+import { estaEmConversa } from "@/lib/external-db/leitura-na-conversa";
 import { completarDestinoDoNegocio } from "@/lib/external-db/receitas/destino-pela-referencia";
 import { conferirCamposPersonalizados } from "../conferencia-de-campos";
 import { proporCamposDoNegocio } from "@/lib/leads/proposta-de-campos-por-documento";
@@ -493,7 +494,7 @@ export const crmCreateLead: McpToolDefinition<typeof createInputShape> = {
     //
     // #4763, item 2: com funil à mão e sem referência, a guarda também consulta
     // o destino das receitas ativas — o funil que é destino de item, num turno
-    // de conversa, recusa a criação sem a referência. `ctx.contatoDoTurno` é o
+    // de conversa, recusa a criação sem a referência. `ctx.turnoDoAgente` é o
     // contexto de confiança do turno (nunca vem dos argumentos da tool), e a
     // ausência dele mantém rota e integração exatamente como estavam.
     const destinoArgs: Record<string, unknown> = {
@@ -506,7 +507,7 @@ export const crmCreateLead: McpToolDefinition<typeof createInputShape> = {
       ctx.organizationId,
       destinoArgs,
       {
-        turnoComContato: !!ctx.contatoDoTurno,
+        turnoComContato: estaEmConversa(ctx),
       },
     );
     if (!completo.ok) return completo.resposta;

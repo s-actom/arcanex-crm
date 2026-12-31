@@ -667,3 +667,12 @@ com o destino configurado o negócio nasceu apontando para um item inexistente. 
   `indisponivel`, e o agente passa para a equipe.
 - Os textos que o modelo lê (descrição de `referencia_externa` e a recusa de formato) não trazem
   mais número de exemplo.
+
+## Public recipes
+
+A recipe instance has `publica?: boolean`. In a customer conversation,
+`crm_consultar_receita` lists and runs only public instances. The administrator
+turns it on in the recipe card after saving and viewing the sample
+(`POST recipes/preview`, 5 rows, the same fields the agent returns); the
+direct-table recipe adds a warning about customer data. Changing the recipe or its
+fixed values turns the mark off.
