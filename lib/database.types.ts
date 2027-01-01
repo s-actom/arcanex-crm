@@ -15660,6 +15660,7 @@ export type Database = {
       };
       orders: {
         Row: {
+          buyer_phone_mark: string | null;
           contact_id: string | null;
           created_at: string;
           currency: string;
@@ -15681,6 +15682,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          buyer_phone_mark?: string | null;
           contact_id?: string | null;
           created_at?: string;
           currency?: string;
@@ -15701,6 +15703,7 @@ export type Database = {
           updated_at_remote?: string | null;
         };
         Update: {
+          buyer_phone_mark?: string | null;
           contact_id?: string | null;
           created_at?: string;
           currency?: string;
@@ -23244,6 +23247,13 @@ export type Database = {
       fn_webchat_origens_validas: {
         Args: { origens: string[] };
         Returns: boolean;
+      };
+      fn_order_buyer_phone_mark: {
+        Args: {
+          p_organization_id: string;
+          p_phone: string;
+        };
+        Returns: string;
       };
       fn_yampi_gravar_pedido: {
         Args: {

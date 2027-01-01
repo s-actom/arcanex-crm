@@ -24,6 +24,7 @@
  * com a mensagem, o dreno mantém o evento para reentrega, e o reenvio grava
  * (lição do CR #5376).
  */
+import { normalizeOrderBuyerPhone } from "@/lib/channels/phone-variants";
 import type { Json, TablesInsert } from "@/lib/database.types";
 import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { encontrarContatoPorTelefoneComAnonimizacao } from "@/lib/channels/contato-por-telefone";
@@ -81,6 +82,8 @@ export interface PedidoGravavel {
   customerExternalId: string | null;
   /** Telefone do cliente no corpo, quando a loja manda — é o que liga o pedido ao contato. */
   customerPhone: string | null;
+  /** Normalized canonical E.164 phone for orders.buyer_phone_mark (preserves Brazilian behavior). */
+  buyerPhone: string | null;
   status: StatusDoPedido;
   totalCents: number;
   currency: string;
@@ -306,10 +309,14 @@ export function pedidoDoEvento(row: EventRow): PedidoGravavel | null {
   const emitidoEm = dataIso(row.created_at) ?? new Date().toISOString();
   const moeda = texto(corpo.moeda)?.toUpperCase();
 
+  const telefones = telefonesDoCliente(corpo);
   return {
     externalId: idExternoDoPedido(brutoId),
     customerExternalId: clienteExterno(corpo),
-    customerPhone: telefonesDoCliente(corpo)[0] ?? null,
+    customerPhone: telefones[0] ?? null,
+    buyerPhone:
+      telefones.map((t) => normalizeOrderBuyerPhone(t, "BR")).find((t): t is string => t !== null) ??
+      null,
     status: statusDoPedido(corpo),
     totalCents: centavos(corpo.valor_total ?? corpo.total_price ?? corpo.total),
     currency: moeda && moeda.length === 3 ? moeda : "BRL",
@@ -431,12 +438,29 @@ export async function processLojaIntegradaOrderCreated(row: EventRow): Promise<H
   // contato, sem id externo de cliente e sem o corpo cru. Se a linha já está
   // anonimizada, o `payload` nem entra no upsert — o que a cascata gravou fica.
   const semDadosPessoaisDoTitular = linhaJaAnonimizada || contatoAnonimizado;
+  let buyerPhoneMark: string | null = null;
+  if (!semDadosPessoaisDoTitular && pedido.buyerPhone) {
+    const { data: marca, error: erroMarca } = await admin.rpc("fn_order_buyer_phone_mark", {
+      p_organization_id: row.organization_id,
+      p_phone: pedido.buyerPhone,
+    });
+    if (erroMarca) {
+      return { consumer_key, status: "error", detail: erroMarca.message };
+    }
+    buyerPhoneMark = typeof marca === "string" && marca.length > 0 ? marca : null;
+  }
+
   const linha: TablesInsert<"orders"> = {
     organization_id: row.organization_id,
     external_id: pedido.externalId,
     external_provider: PROVEDOR_GENERICO,
     customer_external_id: semDadosPessoaisDoTitular ? null : pedido.customerExternalId,
     contact_id: semDadosPessoaisDoTitular ? null : contatoId,
+    ...(linhaJaAnonimizada
+      ? { buyer_phone_mark: null }
+      : !semDadosPessoaisDoTitular && buyerPhoneMark
+        ? { buyer_phone_mark: buyerPhoneMark }
+        : {}),
     status: statusSemVoltar(anterior?.status ?? null, pedido.status),
     total_cents: pedido.totalCents,
     currency: pedido.currency,

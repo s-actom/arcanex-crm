@@ -59,6 +59,13 @@ vi.mock("@/lib/supabase/admin", () => ({
       };
       return consulta;
     },
+    rpc: async (nome: string, args?: Record<string, unknown>) => {
+      if (nome === "fn_order_buyer_phone_mark") {
+        const tel = typeof args?.p_phone === "string" ? args.p_phone : "";
+        return { data: tel ? `mark:${String(args?.p_organization_id)}:${tel}` : null, error: null };
+      }
+      return { data: null, error: null };
+    },
   }),
 }));
 
@@ -265,6 +272,7 @@ describe("LGPD: o pedido nasce dentro do alcance da cascata", () => {
 
     expect(h.linhas[0]?.contact_id).toBe("contato-9");
     expect(h.linhas[0]?.customer_external_id).toBe("412");
+    expect(h.linhas[0]?.buyer_phone_mark).toBe("mark:org-1:+5511987654321");
     // O dado pessoal mora nas chaves que a cascata da LGPD remove, nunca nas
     // do corpo cru (`cliente`), que ela não conhece.
     const payload = h.linhas[0]?.payload as Record<string, unknown>;
@@ -284,6 +292,7 @@ describe("LGPD: o pedido nasce dentro do alcance da cascata", () => {
     const ultimo = h.upserts.at(-1)?.linha ?? {};
     expect(ultimo.contact_id).toBeNull();
     expect(ultimo.customer_external_id).toBeNull();
+    expect(ultimo.buyer_phone_mark).toBeNull();
     // A linha já anonimizada não recebe `payload` de novo: o que a cascata
     // gravou fica. O corpo cru do webhook não volta para o banco.
     expect(ultimo).not.toHaveProperty("payload");
@@ -298,6 +307,7 @@ describe("LGPD: o pedido nasce dentro do alcance da cascata", () => {
     const linha = h.linhas[0] ?? {};
     expect(linha.contact_id).toBeNull();
     expect(linha.customer_external_id).toBeNull();
+    expect(linha.buyer_phone_mark).toBeUndefined();
     const payload = linha.payload as Record<string, unknown>;
     expect(payload).not.toHaveProperty("cliente");
     expect(JSON.stringify(payload)).not.toContain("maria@exemplo.com.br");

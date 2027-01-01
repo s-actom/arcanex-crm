@@ -46,6 +46,7 @@ const { listConversationsHandler, getConversationHandler } = await import(
 );
 const { listMessagesHandler } = await import("@/app/api/v1/messages/_handler");
 const { auditMcpToolCall } = await import("@/lib/mcp/audit");
+const { crmListContactOrders } = await import("@/lib/mcp/tools/comercio");
 const { pickToolsFromMcp } = await import("@/lib/ai/runtime/tools");
 const { ApiError } = await import("@/lib/api/types");
 
@@ -119,32 +120,61 @@ function paginaDeMensagens() {
 }
 
 /** Pedidos de B — vem do banco, então o duplo do supabase é quem os devolve. */
+const TELEFONE_DA_CONVERSA = "+5511977776666";
+const MARCA_DA_CONVERSA = `mark:${ORG}:${TELEFONE_DA_CONVERSA}`;
 const PEDIDO_DE_B = {
   id: "pp-1",
   external_id: "ext-1",
-  external_provider: "shopify",
+  external_provider: "yampi",
+  customer_external_id: "cust-1",
+  buyer_phone_mark: MARCA_DA_CONVERSA,
   status: "paid",
   total_cents: 12_500,
   currency: "BRL",
   payment_method: "pix",
   fulfillment_status: "shipped",
   tracking_code: RASTREIO_DE_B,
-  ordered_at: "2026-09-20T10:00:00.000Z",
+  ordered_at: new Date().toISOString(),
   is_anonymized: false,
 };
 
 /** Cadeia supabase do `crm_list_contact_orders`: grava o que foi consultado. */
 function supabaseFalso() {
   const consultas: Array<{ tabela: string; filtros: Record<string, unknown> }> = [];
+  const agora = new Date().toISOString();
   const from = (tabela: string) => {
     const registro = { tabela, filtros: {} as Record<string, unknown> };
     consultas.push(registro);
     const q: Record<string, unknown> = {};
+    const linhasDaTabela = () => {
+      if (tabela === "orders") return [PEDIDO_DE_B];
+      if (tabela === "messages") {
+        return [
+          {
+            id: "msg-verified",
+            contact_id: DA_CONVERSA,
+            metadata: { remetente_comprovado: TELEFONE_DA_CONVERSA },
+            sent_at: agora,
+            created_at: agora,
+            channel_session_id: null,
+          },
+        ];
+      }
+      if (tabela === "conversations") {
+        return [{ id: CONVERSA_DA_CONVERSA, contact_id: DA_CONVERSA, is_group: false }];
+      }
+      if (tabela === "contacts") {
+        return [{ id: DA_CONVERSA, phone_number: TELEFONE_DA_CONVERSA, wa_lid: null }];
+      }
+      return [];
+    };
     const cadeia = q as {
       select: () => typeof q;
       eq: (coluna: string, valor: unknown) => typeof q;
+      neq: (coluna: string, valor: unknown) => typeof q;
       order: () => typeof q;
       limit: () => typeof q;
+      maybeSingle: () => Promise<{ data: unknown; error: null }>;
       then: (ok: (r: unknown) => unknown) => Promise<unknown>;
     };
     cadeia.select = () => cadeia as never;
@@ -152,14 +182,19 @@ function supabaseFalso() {
       registro.filtros[coluna] = valor;
       return cadeia as never;
     };
+    cadeia.neq = () => cadeia as never;
     cadeia.order = () => cadeia as never;
     cadeia.limit = () => cadeia as never;
-    cadeia.then = (ok) =>
-      Promise.resolve({ data: tabela === "orders" ? [PEDIDO_DE_B] : [], error: null }).then(ok);
+    cadeia.maybeSingle = () => Promise.resolve({ data: linhasDaTabela()[0] ?? null, error: null });
+    cadeia.then = (ok) => Promise.resolve({ data: linhasDaTabela(), error: null }).then(ok);
     return cadeia;
   };
   return {
     from,
+    rpc: async (nome: string, args: Record<string, unknown>) =>
+      nome === "fn_order_buyer_phone_mark"
+        ? { data: `mark:${String(args.p_organization_id)}:${String(args.p_phone)}`, error: null }
+        : { data: null, error: null },
     consultas,
     auth: { admin: { getUserById: () => Promise.resolve({ data: { user: null }, error: null }) } },
   };
@@ -172,7 +207,15 @@ function montar(toolIds: string[], contatoDoTurno?: string) {
   return pickToolsFromMcp({
     toolIds,
     auth: { organizationId: ORG, role: "ai_operator", scopes: ["mcp:read", "mcp:write"], actor: ator, apiTokenId: "tok-1" },
-    ctx: { organizationId: ORG, role: "ai_operator", actor: ator, apiTokenId: "tok-1", requestId: "req-1", supabase },
+    ctx: {
+      organizationId: ORG,
+      role: "ai_operator",
+      actor: ator,
+      apiTokenId: "tok-1",
+      requestId: "req-1",
+      supabase,
+      ...(contatoDoTurno ? { conversaDaIdentidade: CONVERSA_DA_CONVERSA } : {}),
+    },
     supabase,
     pipelineIds: [FUNIL],
     handoffToolEnabled: false,
@@ -340,7 +383,7 @@ describe("com contato do turno, a leitura de conversa só alcança o contato del
     });
   });
 
-  it("crm_list_contact_orders DO contato do turno continua listando", async () => {
+  it("crm_list_contact_orders DO contato do turno continua listando quando o telefone é comprovado", async () => {
     const r = await executar(["crm_list_contact_orders"], { contact_id: DA_CONVERSA }, DA_CONVERSA);
     expect(supabase.consultas.some((c) => c.tabela === "orders")).toBe(true);
     expect(r).toMatchObject({ pedidos: [{ id: "pp-1" }] });
@@ -370,8 +413,18 @@ describe("sem contato do turno, nada muda", () => {
     expect(JSON.stringify(r)).toContain(MENSAGEM_DE_B);
   });
 
-  it("os pedidos de qualquer contato continuam vindo", async () => {
-    const r = await executar(["crm_list_contact_orders"], { contact_id: DE_OUTRO_CLIENTE });
+  it("fora de conversa (MCP externo / equipe), os pedidos de qualquer contato continuam vindo", async () => {
+    const r = await crmListContactOrders.handler(
+      { contact_id: DE_OUTRO_CLIENTE, limite: 10 },
+      {
+        organizationId: ORG,
+        role: "ai_operator",
+        actor: { type: "api_token", id: "tok-1" },
+        apiTokenId: "tok-1",
+        requestId: "req-1",
+        supabase,
+      } as never,
+    );
     expect(r).toMatchObject({ pedidos: [{ id: "pp-1", tracking_code: RASTREIO_DE_B }] });
   });
 });

@@ -115,7 +115,10 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_test_ai_agent_version": { tokens: 406, motivo: EDITAR_ASSISTENTES },
   "crm_publish_ai_agent_version": { tokens: 264, motivo: EDITAR_ASSISTENTES },
   "crm_rollback_ai_agent": { tokens: 235, motivo: EDITAR_ASSISTENTES },
-  "crm_list_contact_orders": { tokens: 234, motivo: BASE },
+  "crm_list_contact_orders": {
+    tokens: 237,
+    motivo: "+3: description clarifies that in a conversation only orders proven by the conversation's verified phone are returned (measured)",
+  },
   "crm_search_products": { tokens: 387, motivo: BASE },
   "crm_get_honorarios_contrato": { tokens: 279, motivo: BASE },
   "crm_list_honorarios_parcelas": { tokens: 222, motivo: BASE },

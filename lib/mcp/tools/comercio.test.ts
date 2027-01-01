@@ -1,6 +1,18 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { crmSearchProducts } from "./comercio";
+import { OFERECA_A_EQUIPE } from "@/lib/ai/prompts/oferecer-a-equipe";
+import { canonicalPhoneBR } from "@/lib/channels/phone-variants";
+import {
+  bancoDaConversa,
+  cenario,
+  CONTATO,
+  ctxDoTurno,
+  haMinutos,
+  mensagemRecebida,
+  ORG,
+} from "@/tests/helpers/conversa-falsa";
+
+import { crmListContactOrders, crmSearchProducts } from "./comercio";
 import type { McpContext } from "../types";
 import { moduloLigadoComMemo, modulosLigados } from "@/lib/instalacao/modulos";
 
@@ -304,5 +316,375 @@ describe("crm_search_products — catálogo de serviços (módulo opcional)", ()
     expect(r.motivo).toBe("nao_encontrado");
     // E o filtro de fato foi consultado: os detalhes do módulo foram lidos.
     expect(chamadas.some((c) => c.tabela === "catalog_service_details")).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// crm_list_contact_orders — verified buyer phone in conversation (PR 1)
+// ---------------------------------------------------------------------------
+
+const TELEFONE_COMPRADOR = "+5511987654321";
+const TELEFONE_SEM_NONO = "+551187654321";
+const OUTRO_TELEFONE = "+5511911112222";
+const DIA_MS = 24 * 60 * 60 * 1000;
+
+function marcaSimulada(org: string, telefone: string): string {
+  const canon = canonicalPhoneBR(telefone);
+  return `mark:${org}:${canon}`;
+}
+
+interface PedidoFixture {
+  [key: string]: unknown;
+  id: string;
+  organization_id: string;
+  external_id: string;
+  external_provider: string;
+  customer_external_id: string | null;
+  contact_id: string | null;
+  buyer_phone_mark: string | null;
+  status: string;
+  total_cents: number;
+  currency: string;
+  payment_method: string | null;
+  fulfillment_status: string | null;
+  tracking_code: string | null;
+  ordered_at: string;
+  is_anonymized: boolean;
+  payload?: Record<string, unknown>;
+}
+
+function pedidoBase(extra: Partial<PedidoFixture> = {}): PedidoFixture {
+  return {
+    id: "ord-1",
+    organization_id: ORG,
+    external_id: "8801",
+    external_provider: "yampi",
+    customer_external_id: "cust-1",
+    contact_id: CONTATO,
+    buyer_phone_mark: marcaSimulada(ORG, TELEFONE_COMPRADOR),
+    status: "shipped",
+    total_cents: 19_750,
+    currency: "BRL",
+    payment_method: "pix",
+    fulfillment_status: "shipped",
+    tracking_code: "BR8801SP",
+    ordered_at: new Date(Date.now() - 5 * DIA_MS).toISOString(),
+    is_anonymized: false,
+    payload: {
+      customer: { name: "Segredo Nome", address: "Rua Privada 99" },
+      items: [{ name: "Item Privado" }],
+      note: "Nota Privada",
+    },
+    ...extra,
+  };
+}
+
+function ctxDePedidos(opcoes: {
+  telefoneFicha?: string | null;
+  mensagens?: ReturnType<typeof mensagemRecebida>[];
+  orders: PedidoFixture[];
+  chaveAusente?: boolean;
+  extraCtx?: Partial<McpContext>;
+}) {
+  const dados = cenario(
+    opcoes.telefoneFicha === undefined ? TELEFONE_COMPRADOR : opcoes.telefoneFicha,
+    opcoes.mensagens ?? [mensagemRecebida(TELEFONE_COMPRADOR)],
+  );
+  const base = bancoDaConversa(dados);
+  const supabase = {
+    from(tabela: string) {
+      if (tabela !== "orders") return base.from(tabela as never);
+      let linhas = [...opcoes.orders];
+      const ordens: Array<[string, boolean]> = [];
+      let limite = Infinity;
+      let colunas: string[] | null = null;
+      const executar = () => {
+        const ordenadas = [...linhas].sort((a, b) => {
+          for (const [col, asc] of ordens) {
+            const cmp = String((a as Record<string, unknown>)[col] ?? "").localeCompare(
+              String((b as Record<string, unknown>)[col] ?? ""),
+            );
+            if (cmp !== 0) return asc ? cmp : -cmp;
+          }
+          return 0;
+        });
+        const corte = ordenadas.slice(0, limite);
+        return {
+          data: colunas
+            ? corte.map((row) =>
+                Object.fromEntries(colunas!.map((c) => [c, (row as Record<string, unknown>)[c]])),
+              )
+            : corte,
+          error: null,
+        };
+      };
+      const q = {
+        select: (cols?: string) => {
+          colunas = cols && cols !== "*" ? cols.split(",").map((c) => c.trim()) : null;
+          return q;
+        },
+        eq: (col: string, val: unknown) => {
+          linhas = linhas.filter((l) => (l as Record<string, unknown>)[col] === val);
+          return q;
+        },
+        neq: (col: string, val: unknown) => {
+          linhas = linhas.filter((l) => (l as Record<string, unknown>)[col] !== val);
+          return q;
+        },
+        gte: (col: string, val: unknown) => {
+          linhas = linhas.filter((l) => String((l as Record<string, unknown>)[col]) >= String(val));
+          return q;
+        },
+        order: (col: string, opts?: { ascending?: boolean }) => {
+          ordens.push([col, opts?.ascending !== false]);
+          return q;
+        },
+        limit: (n: number) => {
+          limite = n;
+          return q;
+        },
+        then: (ok: (v: unknown) => unknown, fail?: (e: unknown) => unknown) =>
+          Promise.resolve(executar()).then(ok, fail),
+      };
+      return q;
+    },
+    rpc: async (nome: string, args: Record<string, unknown>) => {
+      if (nome === "fn_order_buyer_phone_mark") {
+        if (opcoes.chaveAusente) return { data: null, error: null };
+        const tel = typeof args.p_phone === "string" ? args.p_phone : "";
+        const org = typeof args.p_organization_id === "string" ? args.p_organization_id : "";
+        if (!tel.startsWith("+")) return { data: null, error: null };
+        return { data: marcaSimulada(org, tel), error: null };
+      }
+      return { data: null, error: { message: `unexpected rpc: ${nome}` } };
+    },
+  };
+  return ctxDoTurno(dados, {
+    supabase: supabase as never,
+    ...opcoes.extraCtx,
+  });
+}
+
+type RespostaPedidos = {
+  pedidos?: Array<Record<string, unknown>>;
+  mensagem?: string;
+  permitido?: boolean;
+  motivo?: string;
+};
+
+describe("crm_list_contact_orders — verified buyer phone in conversation", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("verified buyer receives order number, date, status, amount, shipping and tracking — never names, items, addresses or notes", async () => {
+    const ctx = ctxDePedidos({ orders: [pedidoBase()] });
+    const res = (await crmListContactOrders.handler(
+      { contact_id: CONTATO, limite: 10 },
+      ctx,
+    )) as RespostaPedidos;
+
+    expect(res.pedidos).toHaveLength(1);
+    expect(res.pedidos![0]).toMatchObject({
+      id: "ord-1",
+      external_id: "8801",
+      status: "shipped",
+      total_cents: 19_750,
+      currency: "BRL",
+      fulfillment_status: "shipped",
+      tracking_code: "BR8801SP",
+    });
+    expect(res.pedidos![0]!.ordered_at).toBeTruthy();
+    const raw = JSON.stringify(res);
+    expect(raw).not.toContain("Segredo Nome");
+    expect(raw).not.toContain("Rua Privada");
+    expect(raw).not.toContain("Item Privado");
+    expect(raw).not.toContain("Nota Privada");
+    expect(raw).not.toContain("cust-1");
+    expect(raw).not.toContain("buyer_phone_mark");
+  });
+
+  it("Brazilian 9th-digit equivalence matches order bought with 9th digit when customer writes without it", async () => {
+    const ctx = ctxDePedidos({
+      telefoneFicha: TELEFONE_COMPRADOR,
+      mensagens: [mensagemRecebida(TELEFONE_SEM_NONO)],
+      orders: [pedidoBase({ buyer_phone_mark: marcaSimulada(ORG, TELEFONE_COMPRADOR) })],
+    });
+    const res = (await crmListContactOrders.handler(
+      { contact_id: CONTATO, limite: 10 },
+      ctx,
+    )) as RespostaPedidos;
+
+    expect(res.pedidos).toHaveLength(1);
+    expect(res.pedidos![0]!.external_id).toBe("8801");
+  });
+
+  it("hides an order linked to the same contact but bought with a different phone, and matches the empty response", async () => {
+    const comPedidoAlheio = ctxDePedidos({
+      orders: [
+        pedidoBase({
+          id: "ord-other-phone",
+          contact_id: CONTATO,
+          buyer_phone_mark: marcaSimulada(ORG, OUTRO_TELEFONE),
+        }),
+      ],
+    });
+    const semPedidos = ctxDePedidos({ orders: [] });
+
+    const rAlheio = (await crmListContactOrders.handler(
+      { contact_id: CONTATO, limite: 10 },
+      comPedidoAlheio,
+    )) as RespostaPedidos;
+    const rVazio = (await crmListContactOrders.handler(
+      { contact_id: CONTATO, limite: 10 },
+      semPedidos,
+    )) as RespostaPedidos;
+
+    expect(rAlheio.pedidos).toEqual([]);
+    expect(rAlheio.mensagem).toContain(OFERECA_A_EQUIPE);
+    expect(rAlheio).toEqual(rVazio);
+  });
+
+  it("without verified channel identity, hands off to the team with identical customer response and observable operator reason", async () => {
+    const ctx = ctxDePedidos({
+      mensagens: [mensagemRecebida(null)],
+      orders: [pedidoBase()],
+    });
+    const r = (await crmListContactOrders.handler(
+      { contact_id: CONTATO, limite: 10 },
+      ctx,
+    )) as RespostaPedidos;
+
+    expect(r.pedidos).toEqual([]);
+    expect(r.mensagem).toContain(OFERECA_A_EQUIPE);
+    expect(crmListContactOrders.motivoDoVazio?.(r)).toBe("cliente_sem_identidade_comprovada");
+  });
+
+  it("blocks ambiguous phone shared by multiple distinct buyers in the same store", async () => {
+    const ctx = ctxDePedidos({
+      orders: [
+        pedidoBase({ id: "ord-a", external_id: "101", customer_external_id: "buyer-A" }),
+        pedidoBase({ id: "ord-b", external_id: "102", customer_external_id: "buyer-B" }),
+      ],
+    });
+    const r = (await crmListContactOrders.handler(
+      { contact_id: CONTATO, limite: 10 },
+      ctx,
+    )) as RespostaPedidos;
+
+    expect(r.pedidos).toEqual([]);
+    expect(r.mensagem).toContain(OFERECA_A_EQUIPE);
+    expect(crmListContactOrders.motivoDoVazio?.(r)).toBe("telefone_ambiguo_na_loja");
+  });
+
+  it("orders without customer_external_id do not cause false ambiguity, and same phone in two different stores is allowed", async () => {
+    const ctx = ctxDePedidos({
+      orders: [
+        pedidoBase({ id: "ord-y", external_provider: "yampi", customer_external_id: "y-1" }),
+        pedidoBase({ id: "ord-y2", external_provider: "yampi", customer_external_id: null }),
+        pedidoBase({ id: "ord-n", external_provider: "nuvemshop", customer_external_id: "n-99" }),
+      ],
+    });
+    const r = (await crmListContactOrders.handler(
+      { contact_id: CONTATO, limite: 10 },
+      ctx,
+    )) as RespostaPedidos;
+
+    expect(r.pedidos?.map((p) => p.id)).toEqual(["ord-y", "ord-y2", "ord-n"]);
+  });
+
+  it("enforces the 180-day window: 179d and exact 180d included; 180d+1ms and 181d excluded", async () => {
+    vi.useFakeTimers();
+    const agora = new Date("2027-01-01T12:00:00.000Z");
+    vi.setSystemTime(agora);
+
+    const ctx = ctxDePedidos({
+      orders: [
+        pedidoBase({ id: "ord-179", ordered_at: new Date(agora.getTime() - 179 * DIA_MS).toISOString() }),
+        pedidoBase({ id: "ord-180", ordered_at: new Date(agora.getTime() - 180 * DIA_MS).toISOString() }),
+        pedidoBase({ id: "ord-180-plus-1ms", ordered_at: new Date(agora.getTime() - 180 * DIA_MS - 1).toISOString() }),
+        pedidoBase({ id: "ord-181", ordered_at: new Date(agora.getTime() - 181 * DIA_MS).toISOString() }),
+      ],
+    });
+    const r = (await crmListContactOrders.handler(
+      { contact_id: CONTATO, limite: 10 },
+      ctx,
+    )) as RespostaPedidos;
+
+    expect(r.pedidos?.map((p) => p.id)).toEqual(["ord-179", "ord-180"]);
+  });
+
+  it("never presents Shopify orders in a conversation", async () => {
+    const ctx = ctxDePedidos({
+      orders: [
+        pedidoBase({ id: "ord-shop", external_provider: "shopify" }),
+        pedidoBase({ id: "ord-yampi", external_provider: "yampi" }),
+      ],
+    });
+    const r = (await crmListContactOrders.handler(
+      { contact_id: CONTATO, limite: 10 },
+      ctx,
+    )) as RespostaPedidos;
+
+    expect(r.pedidos?.map((p) => p.id)).toEqual(["ord-yampi"]);
+  });
+
+  it("without encryption key, returns the same safe empty response with observable reason", async () => {
+    const ctx = ctxDePedidos({
+      orders: [pedidoBase()],
+      chaveAusente: true,
+    });
+    const r = (await crmListContactOrders.handler(
+      { contact_id: CONTATO, limite: 10 },
+      ctx,
+    )) as RespostaPedidos;
+
+    expect(r.pedidos).toEqual([]);
+    expect(r.mensagem).toContain(OFERECA_A_EQUIPE);
+    expect(crmListContactOrders.motivoDoVazio?.(r)).toBe("chave_de_cifra_ausente");
+  });
+
+  it("outside a conversation (HTTP MCP / staff), preserves existing contract including pre-migration and Shopify orders", async () => {
+    const ctx = ctxDePedidos({
+      orders: [
+        pedidoBase({
+          id: "ord-legacy",
+          buyer_phone_mark: null,
+          external_provider: "shopify",
+          ordered_at: new Date(Date.now() - 400 * DIA_MS).toISOString(),
+        }),
+      ],
+      extraCtx: {
+        turnoDoAgente: undefined,
+        contatoDoTurno: undefined,
+        conversaDaIdentidade: undefined,
+      },
+    });
+    const r = (await crmListContactOrders.handler(
+      { contact_id: CONTATO, limite: 10 },
+      ctx,
+    )) as RespostaPedidos;
+
+    expect(r.pedidos).toHaveLength(1);
+    expect(r.pedidos![0]!.id).toBe("ord-legacy");
+  });
+
+  it("an expired channel proof (>24h) is refused the same way as an unsigned delivery", async () => {
+    const ctx = ctxDePedidos({
+      mensagens: [
+        mensagemRecebida(TELEFONE_COMPRADOR, {
+          sent_at: haMinutos(25 * 60),
+          created_at: haMinutos(25 * 60),
+        }),
+      ],
+      orders: [pedidoBase()],
+    });
+    const r = (await crmListContactOrders.handler(
+      { contact_id: CONTATO, limite: 10 },
+      ctx,
+    )) as RespostaPedidos;
+
+    expect(r.pedidos).toEqual([]);
+    expect(crmListContactOrders.motivoDoVazio?.(r)).toBe("cliente_sem_identidade_comprovada");
   });
 });
