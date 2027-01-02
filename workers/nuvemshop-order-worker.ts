@@ -45,6 +45,7 @@
  * no primeiro ciclo do dreno depois do merge, um a um, com o intervalo mínimo
  * por loja de `lib/nuvemshop/limite-de-requisicoes.ts`.
  */
+import { normalizeOrderBuyerPhone } from "@/lib/channels/phone-variants";
 import type { Json } from "@/lib/database.types";
 import type { EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { findContactByExternalId } from "@/lib/lgpd/repository";
@@ -105,6 +106,8 @@ export interface PedidoGravavel {
   customerExternalId: string | null;
   customerEmail: string | null;
   customerPhone: string | null;
+  /** Order-level buyer phone (never profile-only), normalized to canonical E.164 when reliable. */
+  buyerPhone: string | null;
   status: StatusDoPedido;
   totalCents: number;
   currency: string;
@@ -236,6 +239,17 @@ export function idDoPedidoNoEvento(row: EventRow): string | null {
   );
 }
 
+function paisDaMorada(corpo: Record<string, unknown>): string | null {
+  const cobranca = objeto(corpo.billing_address);
+  const entrega = objeto(corpo.shipping_address);
+  const bruto =
+    texto(corpo.billing_country) ??
+    texto(cobranca?.country) ??
+    texto(entrega?.country) ??
+    texto(corpo.shipping_country);
+  return bruto && /^[A-Za-z]{2}$/.test(bruto) ? bruto.toUpperCase() : null;
+}
+
 /**
  * Traduz o pedido da API da loja para a linha de `orders`. Devolve `null`
  * quando a resposta não traz id: sem ele não existe chave natural e gravar
@@ -248,6 +262,7 @@ export function pedidoDaApi(corpo: Record<string, unknown>): PedidoGravavel | nu
   const cliente = objeto(corpo.customer);
   const emitidoEm = new Date().toISOString();
   const moeda = texto(corpo.currency)?.toUpperCase();
+  const telefoneDoPedido = texto(corpo.contact_phone);
 
   return {
     externalId,
@@ -256,7 +271,10 @@ export function pedidoDaApi(corpo: Record<string, unknown>): PedidoGravavel | nu
     customerExternalId:
       texto(cliente?.id) ?? texto(corpo.customer_id) ?? texto(corpo.contact_id),
     customerEmail: texto(cliente?.email) ?? texto(corpo.contact_email),
-    customerPhone: texto(cliente?.phone) ?? texto(corpo.contact_phone),
+    customerPhone: texto(cliente?.phone) ?? telefoneDoPedido,
+    // Only the phone on the order itself (`contact_phone`) proves the purchase;
+    // the customer profile phone alone never produces a buyer_phone_mark.
+    buyerPhone: normalizeOrderBuyerPhone(telefoneDoPedido, paisDaMorada(corpo)),
     status: statusDoPedido(corpo),
     totalCents: centavos(corpo.total ?? corpo.total_price),
     currency: moeda && moeda.length === 3 ? moeda : "BRL",
@@ -361,6 +379,18 @@ export async function processNuvemshopOrderCreated(row: EventRow): Promise<Handl
         pedido.customerPhone,
       );
 
+  let buyerPhoneMark: string | null = null;
+  if (!linhaJaAnonimizada && pedido.buyerPhone) {
+    const { data: marca, error: erroMarca } = await admin.rpc("fn_order_buyer_phone_mark", {
+      p_organization_id: row.organization_id,
+      p_phone: pedido.buyerPhone,
+    });
+    if (erroMarca) {
+      return { consumer_key, status: "error", detail: erroMarca.message };
+    }
+    buyerPhoneMark = typeof marca === "string" && marca.length > 0 ? marca : null;
+  }
+
   const { error } = await admin.from("orders").upsert(
     {
       organization_id: row.organization_id,
@@ -368,6 +398,11 @@ export async function processNuvemshopOrderCreated(row: EventRow): Promise<Handl
       external_provider: PROVEDOR,
       customer_external_id: linhaJaAnonimizada ? null : pedido.customerExternalId,
       contact_id: linhaJaAnonimizada ? null : (contato?.id ?? anterior?.contact_id ?? null),
+      ...(linhaJaAnonimizada
+        ? { buyer_phone_mark: null }
+        : buyerPhoneMark
+          ? { buyer_phone_mark: buyerPhoneMark }
+          : {}),
       status: statusSemVoltar(anterior?.status ?? null, pedido.status),
       total_cents: pedido.totalCents,
       currency: pedido.currency,

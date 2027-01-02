@@ -15,6 +15,7 @@ export function meetPgSupabase(pool: pg.Pool) {
     conditions: Array<[string, string, unknown]> = [];
     one = false;
     conflito: string[] = [];
+    orders: Array<{ col: string; ascending: boolean; nullsFirst?: boolean }> = [];
     limitN: number | undefined;
     cols = "*";
     constructor(readonly table: string) {}
@@ -77,7 +78,12 @@ export function meetPgSupabase(pool: pg.Pool) {
       this.limitN = n;
       return this;
     }
-    order() {
+    order(col: string, opts?: { ascending?: boolean; nullsFirst?: boolean }) {
+      this.orders.push({
+        col,
+        ascending: opts?.ascending !== false,
+        nullsFirst: opts?.nullsFirst,
+      });
       return this;
     }
     maybeSingle() {
@@ -121,10 +127,21 @@ export function meetPgSupabase(pool: pg.Pool) {
               )
               .join(" and ")
           : "";
+        const orderBy = this.orders.length
+          ? " order by " +
+            this.orders
+              .map(
+                ({ col, ascending, nullsFirst }) =>
+                  `${field(col)} ${ascending ? "asc" : "desc"}${
+                    nullsFirst === undefined ? "" : nullsFirst ? " nulls first" : " nulls last"
+                  }`,
+              )
+              .join(", ")
+          : "";
         const table = identifier(this.table);
         let sql: string;
         if (this.mode === "select")
-          sql = `select * from ${table}${where}${this.limitN === undefined ? "" : ` limit ${this.limitN}`}`;
+          sql = `select * from ${table}${where}${orderBy}${this.limitN === undefined ? "" : ` limit ${this.limitN}`}`;
         else if (this.mode === "insert") {
           const entries = Object.entries(this.data).filter(([, v]) => v !== undefined);
           sql = `insert into ${table}(${entries.map(([k]) => identifier(k)).join(",")}) values(${entries.map(([, v]) => param(v)).join(",")}) returning *`;
@@ -150,6 +167,24 @@ export function meetPgSupabase(pool: pg.Pool) {
           values,
         );
         const rows = result.rows.map((r) => r.r);
+        if (this.mode === "select" && this.cols.includes("->>")) {
+          const aliases = [...this.cols.matchAll(/([a-z_][a-z0-9_]*):([a-z_][a-z0-9_]*)->>([a-z_][a-z0-9_]*)/g)];
+          for (const row of rows) {
+            for (const [, alias, col, key] of aliases) {
+              const container = row[col!];
+              const raw =
+                container !== null && typeof container === "object" && !Array.isArray(container)
+                  ? (container as Record<string, unknown>)[key!]
+                  : undefined;
+              row[alias!] =
+                raw === undefined || raw === null
+                  ? null
+                  : typeof raw === "string"
+                    ? raw
+                    : JSON.stringify(raw);
+            }
+          }
+        }
         if (this.mode === "select" && this.cols.includes("("))
           for (const row of rows)
             for (const [fk, t] of [

@@ -10,6 +10,9 @@
  * fonte é sempre `ctx.organizationId` (token/cookie), NUNCA o input.
  */
 import { OFERECA_A_EQUIPE } from "@/lib/ai/prompts/oferecer-a-equipe";
+import { telefoneComprovado } from "@/lib/channels/identidade-comprovada";
+import { estaEmConversa } from "@/lib/external-db/leitura-na-conversa";
+import { logger } from "@/lib/logger";
 import { z } from "zod";
 
 import type { McpToolDefinition } from "../types";
@@ -25,6 +28,89 @@ import { formatCents } from "@/lib/money";
 // pedidos de um cliente
 // ---------------------------------------------------------------------------
 
+/**
+ * Maximum order age (in days) eligible for automatic lookup in a conversation.
+ * Inclusive boundary: `ordered_at >= now - 180 * 86_400_000 ms` is eligible;
+ * `180 days + 1 ms` and older are excluded because phone numbers can be reassigned.
+ */
+export const JANELA_PEDIDOS_DIAS = 180;
+export const JANELA_PEDIDOS_MS = JANELA_PEDIDOS_DIAS * 24 * 60 * 60 * 1000;
+
+const MARCA_INVALIDADA = "invalidated";
+const LIMITE_VARREDURA_PEDIDOS = 500;
+
+const MENSAGEM_SEM_PEDIDOS_COMPROVADOS =
+  "não há pedidos confirmados disponíveis para esta conversa. " +
+  "Não afirme nem negue se existem pedidos em outros canais ou telefones, nem explique motivo " +
+  `técnico ao cliente: ${OFERECA_A_EQUIPE}.`;
+
+/** Operator-observable reason for an empty conversation lookup, never serialized to the model. */
+const motivoVazioPedidos = new WeakMap<object, string>();
+
+function semPedidosComprovados(motivo?: string): { pedidos: []; mensagem: string } {
+  const resposta: { pedidos: []; mensagem: string } = {
+    pedidos: [],
+    mensagem: MENSAGEM_SEM_PEDIDOS_COMPROVADOS,
+  };
+  if (motivo) motivoVazioPedidos.set(resposta, motivo);
+  return resposta;
+}
+
+function textoNumeroComercial(valor: unknown): string | null {
+  if (typeof valor === "string") {
+    const limpo = valor.trim();
+    if (
+      limpo.length === 0 ||
+      limpo.length > 64 ||
+      limpo.startsWith("{") ||
+      limpo.startsWith("[") ||
+      limpo === "true" ||
+      limpo === "false" ||
+      /[\r\n\u0000-\u001f]/.test(limpo)
+    ) {
+      return null;
+    }
+    return limpo;
+  }
+  if (typeof valor === "number" && Number.isFinite(valor)) return String(valor);
+  return null;
+}
+
+interface LinhaPedidoConversa {
+  external_provider: string;
+  customer_external_id: string | null;
+  status: string;
+  total_cents: number;
+  currency: string;
+  payment_method: string | null;
+  fulfillment_status: string | null;
+  tracking_code: string | null;
+  ordered_at: string;
+  is_anonymized: boolean;
+  payload_number?: unknown;
+  payload_numero?: unknown;
+  payload_platform?: unknown;
+}
+
+/**
+ * Extracts the buyer-facing commercial order number from the store-specific payload
+ * key only. Never falls back to internal IDs or prefixed external_id values.
+ */
+function numeroComercialDoPedido(p: LinhaPedidoConversa): string | null {
+  if (p.external_provider === "yampi" || p.external_provider === "nuvemshop") {
+    return textoNumeroComercial(p.payload_number);
+  }
+  if (p.external_provider === "external" && p.payload_platform === "loja_integrada") {
+    return textoNumeroComercial(p.payload_numero);
+  }
+  return null;
+}
+
+export function motivoDoVazioDosPedidos(resultado: unknown): string | null {
+  if (resultado === null || typeof resultado !== "object") return null;
+  return motivoVazioPedidos.get(resultado) ?? null;
+}
+
 const pedidosInputShape = {
   contact_id: z.string().uuid().describe("O cliente cujos pedidos se quer ver."),
   limite: z.number().int().min(1).max(20).optional().default(10),
@@ -36,11 +122,12 @@ export const crmListContactOrders: McpToolDefinition<typeof pedidosInputShape> =
     "Lista os pedidos de um contato, do mais recente para o mais antigo, com status, valor, " +
     "forma de pagamento, situação de entrega e código de rastreio. Use antes de prometer prazo " +
     "ou repetir oferta: o cliente pode já ter comprado." +
-    " Em conversa de atendimento, devolve apenas os pedidos do contato desta conversa.",
+    " Em conversa de atendimento, devolve apenas pedidos comprovados pelo telefone verificado da conversa.",
   inputSchema: pedidosInputShape,
   category: "read",
   requiresRole: "agent",
   requiresScope: "mcp:read",
+  motivoDoVazio: motivoDoVazioDosPedidos,
   handler: async (input, ctx) => {
     // ── OS PEDIDOS DE QUEM NÃO É DESTA CONVERSA NÃO SÃO DESTA LEITURA (#2178) ─
     //
@@ -67,26 +154,135 @@ export const crmListContactOrders: McpToolDefinition<typeof pedidosInputShape> =
           "conversa não são seus para ver; siga a conversa com quem está falando.",
       };
     }
+
+    const emConversa = estaEmConversa(ctx) || Boolean(ctx.contatoDoTurno);
+    if (!emConversa) {
+      const { data, error } = await ctx.supabase
+        .from("orders")
+        .select(
+          "id, external_id, external_provider, status, total_cents, currency, payment_method, fulfillment_status, tracking_code, ordered_at, is_anonymized",
+        )
+        .eq("organization_id", ctx.organizationId)
+        .eq("contact_id", input.contact_id)
+        .order("ordered_at", { ascending: false, nullsFirst: false })
+        .limit(input.limite);
+
+      if (error) throw new Error(`listar_pedidos_falhou: ${falhaInterna(ctx, "listar_pedidos_falhou", error)}`);
+
+      return {
+        pedidos: (data ?? []).map((p) => ({
+          ...p,
+          // Pedido anonimizado por LGPD continua contando para histórico, mas o
+          // conteúdo não volta: dizer isso é melhor que devolver campos vazios e
+          // deixar o modelo concluir que o cliente nunca comprou.
+          ...(p.is_anonymized ? { aviso: "pedido anonimizado a pedido do titular" } : {}),
+        })),
+      };
+    }
+
+    // ── IN A CONVERSATION: MATCH BY CHANNEL-VERIFIED BUYER PHONE MARK ────────
+    //
+    // Contact linkage alone (which can happen by e-mail) does not prove who made
+    // the purchase. Only orders whose buyer_phone_mark matches the phone proven
+    // by the channel on this conversation are eligible.
+    const telefone = await telefoneComprovado(ctx);
+    if (!telefone) {
+      return semPedidosComprovados("cliente_sem_identidade_comprovada");
+    }
+
+    const { data: marca, error: erroMarca } = await ctx.supabase.rpc(
+      "fn_order_buyer_phone_mark",
+      {
+        p_organization_id: ctx.organizationId,
+        p_phone: telefone,
+      },
+    );
+    if (erroMarca) {
+      throw new Error(`listar_pedidos_falhou: ${falhaInterna(ctx, "listar_pedidos_falhou", erroMarca)}`);
+    }
+    if (typeof marca !== "string" || marca.length === 0 || marca === MARCA_INVALIDADA) {
+      logger.warn("[comercio.pedidos] marca do telefone do comprador indisponivel", {
+        organizationId: ctx.organizationId,
+      });
+      return semPedidosComprovados("chave_de_cifra_ausente");
+    }
+
     const { data, error } = await ctx.supabase
       .from("orders")
       .select(
-        "id, external_id, external_provider, status, total_cents, currency, payment_method, fulfillment_status, tracking_code, ordered_at, is_anonymized",
+        "external_provider, customer_external_id, status, total_cents, currency, payment_method, fulfillment_status, tracking_code, ordered_at, is_anonymized, payload_number:payload->>number, payload_numero:payload->>numero, payload_platform:payload->>platform",
       )
       .eq("organization_id", ctx.organizationId)
-      .eq("contact_id", input.contact_id)
+      .eq("buyer_phone_mark", marca)
+      .eq("is_anonymized", false)
+      .neq("external_provider", "shopify")
       .order("ordered_at", { ascending: false, nullsFirst: false })
-      .limit(input.limite);
+      .limit(LIMITE_VARREDURA_PEDIDOS);
 
     if (error) throw new Error(`listar_pedidos_falhou: ${falhaInterna(ctx, "listar_pedidos_falhou", error)}`);
 
+    const linhas = (data ?? []) as unknown as LinhaPedidoConversa[];
+    const candidatos = linhas.filter(
+      (p) => p.is_anonymized !== true && p.external_provider !== "shopify",
+    );
+
+    // If the same phone is tied to multiple distinct buyers in the same store
+    // (e.g. store phone used on walk-in orders), never show orders from that store.
+    // Orders without customer_external_id do not create ambiguity on their own.
+    const compradoresPorLoja = new Map<string, Set<string>>();
+    for (const p of candidatos) {
+      const clienteExterno =
+        typeof p.customer_external_id === "string" ? p.customer_external_id.trim() : "";
+      if (!clienteExterno) continue;
+      let conjunto = compradoresPorLoja.get(p.external_provider);
+      if (!conjunto) {
+        conjunto = new Set<string>();
+        compradoresPorLoja.set(p.external_provider, conjunto);
+      }
+      conjunto.add(clienteExterno);
+    }
+    const lojasAmbiguas = new Set<string>();
+    for (const [loja, conjunto] of compradoresPorLoja) {
+      if (conjunto.size > 1) lojasAmbiguas.add(loja);
+    }
+
+    const corteMs = Date.now() - JANELA_PEDIDOS_MS;
+    const dentroDaJanela = (orderedAt: string) => {
+      const instante = Date.parse(orderedAt);
+      return Number.isFinite(instante) && instante >= corteMs;
+    };
+
+    const elegiveis = candidatos
+      .filter((p) => !lojasAmbiguas.has(p.external_provider) && dentroDaJanela(p.ordered_at))
+      .slice(0, input.limite);
+
+    if (elegiveis.length === 0) {
+      const bloqueadoPorAmbiguidade = candidatos.some(
+        (p) => lojasAmbiguas.has(p.external_provider) && dentroDaJanela(p.ordered_at),
+      );
+      return bloqueadoPorAmbiguidade
+        ? semPedidosComprovados("telefone_ambiguo_na_loja")
+        : semPedidosComprovados();
+    }
+
+    // Explicit allow-list: never expose technical external_id, internal row id, customer
+    // names, items, addresses, notes, raw payloads, or internal customer identifiers.
     return {
-      pedidos: (data ?? []).map((p) => ({
-        ...p,
-        // Pedido anonimizado por LGPD continua contando para histórico, mas o
-        // conteúdo não volta: dizer isso é melhor que devolver campos vazios e
-        // deixar o modelo concluir que o cliente nunca comprou.
-        ...(p.is_anonymized ? { aviso: "pedido anonimizado a pedido do titular" } : {}),
-      })),
+      pedidos: elegiveis.map((p) => {
+        const orderNumber = numeroComercialDoPedido(p);
+        return {
+          ...(orderNumber ? { order_number: orderNumber } : {}),
+          external_provider: p.external_provider,
+          status: p.status,
+          total_cents: p.total_cents,
+          valor: formatCents(p.total_cents, p.currency),
+          currency: p.currency,
+          payment_method: p.payment_method,
+          fulfillment_status: p.fulfillment_status,
+          tracking_code: p.tracking_code,
+          ordered_at: p.ordered_at,
+        };
+      }),
     };
   },
 };

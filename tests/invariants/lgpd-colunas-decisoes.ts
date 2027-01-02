@@ -95,7 +95,7 @@ export const APAGAR = [
   "messages.metadata", "meta_ads_click_refs.client_user_agent", 
   "meta_ctwa_click_dispatches.ctwa_clid", "meta_ctwa_click_dispatches.detail",
   "meta_ctwa_click_dispatches.event_id", "meta_ctwa_click_dispatches.reason",
-  "meta_ctwa_click_dispatches.status", "orders.currency", "orders.customer_external_id",
+  "meta_ctwa_click_dispatches.status", "orders.buyer_phone_mark", "orders.currency", "orders.customer_external_id",
   "orders.tracking_code", "passagens_de_atendimento.body", "passagens_de_atendimento.content",
   "passagens_de_atendimento.notes", "passagens_de_atendimento.tentativas", "passagens_de_atendimento.title",
   "people.email", "people.full_name", "people.normalized_name", "people.notes",

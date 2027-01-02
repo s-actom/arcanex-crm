@@ -7,6 +7,10 @@ The public release line starts at `1.0.0`.
 
 ## [Unreleased]
 
+### Changed
+
+- **Orders in AI conversations:** the assistant now shares order details only when the order matches the customer's verified WhatsApp number and was placed within the last 180 days. When a purchase cannot be confirmed — including older orders recorded before this update — the assistant does not disclose order details and offers help from your team instead. Authorized team members keep full access to all orders.
+
 ### Planned
 
 - Complete English operator/developer documentation.

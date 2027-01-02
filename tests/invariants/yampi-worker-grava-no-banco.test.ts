@@ -871,3 +871,42 @@ it("pedido de ficha absorvida enquanto a sobrevivente é anonimizada: as travas 
   }
   expect(erros).toEqual([]);
 });
+
+it("marca do telefone do comprador na Yampi: grava com chave, limpa na anonimização e invalida se trocar", async () => {
+  await pool.query(
+    `insert into private.app_secrets (name, value)
+     values ('nuvemshop_oauth_key', 'k-yampi-invariant-test-key-32-chars-minimum')
+     on conflict (name) do update set value = excluded.value`,
+  );
+  try {
+    const { pessoa, contato } = await pessoaComPedido(9971, "+5511987654321", "p9971@exemplo.com");
+    const { rows: esperada } = await pool.query<{ m: string }>(
+      "select public.fn_order_buyer_phone_mark($1, '+551187654321') as m",
+      [ORG],
+    );
+    expect(esperada[0]?.m).toMatch(/^[0-9a-f]{64}$/);
+
+    const { rows: gravado } = await pool.query<{ buyer_phone_mark: string | null }>(
+      "select buyer_phone_mark from orders where organization_id = $1 and external_provider = 'yampi' and external_id = '9971'",
+      [ORG],
+    );
+    expect(gravado[0]?.buyer_phone_mark).toBe(esperada[0]?.m);
+
+    // Anonymization clears buyer_phone_mark and redelivery does not restore it.
+    await anonimizar(contato);
+    await processYampiEvent(
+      await aviso(
+        "order.status.updated",
+        "yampi.order_status_updated",
+        pedidoDe(9971, pessoa, { resource: { status: { data: { alias: "shipped" } } } }),
+      ),
+    );
+    const { rows: anon } = await pool.query<{ buyer_phone_mark: string | null; is_anonymized: boolean }>(
+      "select buyer_phone_mark, is_anonymized from orders where organization_id = $1 and external_provider = 'yampi' and external_id = '9971'",
+      [ORG],
+    );
+    expect(anon[0]).toEqual({ buyer_phone_mark: null, is_anonymized: true });
+  } finally {
+    await pool.query("delete from private.app_secrets where name = 'nuvemshop_oauth_key'");
+  }
+});

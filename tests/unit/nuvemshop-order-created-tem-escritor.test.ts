@@ -141,10 +141,14 @@ function clienteFalso() {
       };
       return q;
     },
-    rpc: async (nome: string) =>
-      nome === "fn_decrypt_oauth"
-        ? { data: "token-da-loja", error: null }
-        : { data: null, error: { message: `rpc inesperada: ${nome}` } },
+    rpc: async (nome: string, args?: Record<string, unknown>) => {
+      if (nome === "fn_decrypt_oauth") return { data: "token-da-loja", error: null };
+      if (nome === "fn_order_buyer_phone_mark") {
+        const tel = typeof args?.p_phone === "string" ? args.p_phone : "";
+        return { data: tel ? `mark:${String(args?.p_organization_id)}:${tel}` : null, error: null };
+      }
+      return { data: null, error: { message: `rpc inesperada: ${nome}` } };
+    },
   };
 }
 
@@ -397,6 +401,41 @@ describe("nuvemshop.order_created grava em orders", () => {
     expect(r.status).toBe("ok");
     expect(orders).toHaveLength(1);
     expect(orders[0]?.status).toBe("paid");
+    expect(orders[0]?.buyer_phone_mark).toBe("mark:org-1:+5511999998888");
+  });
+
+  it("telefone apenas no perfil (customer.phone), sem contact_phone na encomenda, não cria buyer_phone_mark", async () => {
+    responderApi(200, {
+      ...PEDIDO_DA_API,
+      contact_phone: null,
+      customer: { id: 412, email: "cliente@exemplo.com", phone: "+55 11 99999-8888" },
+    });
+
+    const r = await processNuvemshopOrderCreated(evento());
+
+    expect(r.status).toBe("ok");
+    expect(orders).toHaveLength(1);
+    expect(orders[0]?.buyer_phone_mark).toBeUndefined();
+  });
+
+  it("número nacional sem indicativo na Nuvemshop só cria marca com país fiável na morada", async () => {
+    responderApi(200, {
+      ...PEDIDO_DA_API,
+      contact_phone: "(11) 98765-4321",
+      shipping_address: { country: "BR" },
+    });
+    expect((await processNuvemshopOrderCreated(evento())).status).toBe("ok");
+    expect(orders[0]?.buyer_phone_mark).toBe("mark:org-1:+5511987654321");
+
+    orders = [];
+    responderApi(200, {
+      ...PEDIDO_DA_API,
+      id: 9002,
+      contact_phone: "(11) 98765-4321",
+      shipping_address: { name: "Sem Pais" },
+    });
+    expect((await processNuvemshopOrderCreated(evento({ store_id: 55, event: "order/created", id: 9002 }))).status).toBe("ok");
+    expect(orders[0]?.buyer_phone_mark).toBeUndefined();
   });
 });
 

@@ -136,3 +136,47 @@ export function normalizePhoneForCountry(raw: unknown, country: string | null | 
   }
   return null;
 }
+
+/**
+ * Normalizes a buyer phone from an order payload to canonical E.164 (`+` and calling code).
+ *
+ * Unlike `normalizePhoneForCountry`, a missing or unknown country NEVER falls back to Brazil
+ * or the organization's country: national numbers are completed only when a reliable country
+ * origin (such as the order address country, or Brazil for BR-only stores) is explicitly given.
+ */
+export function normalizeOrderBuyerPhone(
+  raw: unknown,
+  reliableCountry: string | null | undefined,
+): string | null {
+  if (typeof raw !== "string") return null;
+  const text = raw.trim();
+  if (!text) return null;
+
+  if (text.startsWith("+")) {
+    const digits = text.replace(/\D/g, "");
+    return /^[1-9]\d{7,14}$/.test(digits) ? canonicalPhoneBR(`+${digits}`) : null;
+  }
+
+  const digits = text.replace(/\D/g, "");
+  if (text.startsWith("00")) {
+    const intl = digits.slice(2);
+    return /^[1-9]\d{7,14}$/.test(intl) ? canonicalPhoneBR(`+${intl}`) : null;
+  }
+
+  const code = (reliableCountry ?? "").trim().toUpperCase();
+  if (!code) return null;
+
+  if (code === "BR") {
+    const semZero = /^0([1-9][1-9]\d{8,9})$/.exec(digits)?.[1] ?? digits;
+    if (/^55[1-9][0-9]\d{8,9}$/.test(semZero)) return canonicalPhoneBR(`+${semZero}`);
+    if (/^[1-9][0-9]\d{8,9}$/.test(semZero)) return canonicalPhoneBR(`+55${semZero}`);
+    return null;
+  }
+
+  if (code === "PT") {
+    if (/^[239]\d{8}$/.test(digits)) return `+351${digits}`;
+    if (/^351[239]\d{8}$/.test(digits)) return `+${digits}`;
+  }
+
+  return null;
+}

@@ -7,6 +7,14 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const auditSpy = vi.fn();
 vi.mock("@/lib/audit", () => ({ audit: (e: unknown) => auditSpy(e) }));
 
+import {
+  bancoDaConversa,
+  cenario,
+  CONTATO as CONTATO_VERIFICADO,
+  ctxDoTurno,
+  mensagemRecebida,
+  ORG as ORG_VERIFICADA,
+} from "@/tests/helpers/conversa-falsa";
 import { pickToolsFromMcp } from "@/lib/ai/runtime/tools";
 import { auditMcpToolCall } from "@/lib/mcp/audit";
 import type { McpAuthResult } from "@/lib/mcp/auth";
@@ -191,6 +199,53 @@ async function rodar(
   return { resposta, auditoria: auditorias.at(-1) };
 }
 
+async function rodarPedidosComIdentidadeComprovada() {
+  const telefone = "+5511988887777";
+  const dados = cenario(telefone, [mensagemRecebida(telefone)]);
+  const base = bancoDaConversa(dados);
+  const central = bancoDeMentira([]);
+  const cadeiaVazia: Record<string, unknown> = {
+    select: () => cadeiaVazia,
+    eq: () => cadeiaVazia,
+    neq: () => cadeiaVazia,
+    order: () => cadeiaVazia,
+    limit: () => cadeiaVazia,
+    then: (resolve: (v: unknown) => unknown) =>
+      Promise.resolve({ data: [], error: null, count: 0 }).then(resolve),
+  };
+  const supabase = {
+    from: (tabela: string) =>
+      tabela === "orders"
+        ? cadeiaVazia
+        : tabela === "agent_inbox_items" ||
+            tabela === "api_audit_log" ||
+            tabela === "organizations" ||
+            tabela === "ai_agent_runs"
+          ? central.from(tabela)
+          : base.from(tabela as never),
+    rpc: async (nome: string) =>
+      nome === "fn_order_buyer_phone_mark"
+        ? { data: "a".repeat(64), error: null }
+        : { data: null, error: null },
+  };
+  const ctx = ctxDoTurno(dados, { supabase: supabase as never });
+  const montadas = pickToolsFromMcp({
+    supabase: supabase as never,
+    ctx,
+    auth: { ...auth, organizationId: ORG_VERIFICADA },
+    toolIds: [crmListContactOrders.name],
+    handoffToolEnabled: false,
+    handoffSignal: { triggered: false },
+    contatoDoTurno: CONTATO_VERIFICADO,
+  });
+  const ferramenta = montadas[crmListContactOrders.name] as unknown as {
+    execute: (a: unknown) => Promise<unknown>;
+  };
+  const resposta = await ferramenta.execute({ contact_id: CONTATO_VERIFICADO, limite: 5 });
+  const auditorias = auditSpy.mock.calls.map((c) => c[0] as Evento);
+  return { resposta, auditoria: auditorias.at(-1) };
+}
+
 describe("busca de produtos do agente: 'não achei' não é sucesso (#484)", () => {
   beforeEach(() => auditSpy.mockClear());
 
@@ -257,20 +312,15 @@ describe("busca de produtos do agente: 'não achei' não é sucesso (#484)", () 
   });
 
   it("vazio que é RESPOSTA continua sucesso: contato sem pedidos", async () => {
-    // Controle por tool: lista vazia de pedidos é resposta legítima ("o cliente
-    // não comprou"), não falha. Só quem declara `motivoDoVazio` é afetado —
-    // marcar todo vazio de toda tool seria transformar o normal em alarme.
-    const { resposta, auditoria } = await rodar(
-      crmListContactOrders.name,
-      [{ linhas: [], count: 0 }],
-      {
-        contact_id: "bcc12320-f555-4fef-8d90-38a0ac5950e0",
-        limite: 5,
-      },
-    );
+    // Controle por tool: consulta válida de pedidos sem resultados é resposta
+    // legítima ("o cliente não comprou"), não falha. Só os bloqueios operacionais
+    // (sem identidade comprovada, sem chave, telefone ambíguo) declaram motivo.
+    const { resposta, auditoria } = await rodarPedidosComIdentidadeComprovada();
 
     expect((resposta as { pedidos: unknown[] }).pedidos).toEqual([]);
     expect(auditoria?.metadata.success).toBe(true);
+    expect(auditoria?.metadata).not.toHaveProperty("desfecho");
+    expect(auditoria?.metadata).not.toHaveProperty("motivo");
   });
 });
 
@@ -420,10 +470,7 @@ describe("a busca vazia avisa na Central (#484, caminho 3)", () => {
   });
 
   it("vazio que é RESPOSTA (contato sem pedidos) não abre aviso", async () => {
-    await rodar(crmListContactOrders.name, [{ linhas: [], count: 0 }], {
-      contact_id: "bcc12320-f555-4fef-8d90-38a0ac5950e0",
-      limite: 5,
-    });
+    await rodarPedidosComIdentidadeComprovada();
 
     await assentar();
     expect(avisosNaCentral).toEqual([]);
