@@ -47,13 +47,63 @@ const MENSAGEM_SEM_PEDIDOS_COMPROVADOS =
 /** Operator-observable reason for an empty conversation lookup, never serialized to the model. */
 const motivoVazioPedidos = new WeakMap<object, string>();
 
-function semPedidosComprovados(motivo: string): { pedidos: []; mensagem: string } {
+function semPedidosComprovados(motivo?: string): { pedidos: []; mensagem: string } {
   const resposta: { pedidos: []; mensagem: string } = {
     pedidos: [],
     mensagem: MENSAGEM_SEM_PEDIDOS_COMPROVADOS,
   };
-  motivoVazioPedidos.set(resposta, motivo);
+  if (motivo) motivoVazioPedidos.set(resposta, motivo);
   return resposta;
+}
+
+function textoNumeroComercial(valor: unknown): string | null {
+  if (typeof valor === "string") {
+    const limpo = valor.trim();
+    if (
+      limpo.length === 0 ||
+      limpo.length > 64 ||
+      limpo.startsWith("{") ||
+      limpo.startsWith("[") ||
+      limpo === "true" ||
+      limpo === "false" ||
+      /[\r\n\u0000-\u001f]/.test(limpo)
+    ) {
+      return null;
+    }
+    return limpo;
+  }
+  if (typeof valor === "number" && Number.isFinite(valor)) return String(valor);
+  return null;
+}
+
+interface LinhaPedidoConversa {
+  external_provider: string;
+  customer_external_id: string | null;
+  status: string;
+  total_cents: number;
+  currency: string;
+  payment_method: string | null;
+  fulfillment_status: string | null;
+  tracking_code: string | null;
+  ordered_at: string;
+  is_anonymized: boolean;
+  payload_number?: unknown;
+  payload_numero?: unknown;
+  payload_platform?: unknown;
+}
+
+/**
+ * Extracts the buyer-facing commercial order number from the store-specific payload
+ * key only. Never falls back to internal IDs or prefixed external_id values.
+ */
+function numeroComercialDoPedido(p: LinhaPedidoConversa): string | null {
+  if (p.external_provider === "yampi" || p.external_provider === "nuvemshop") {
+    return textoNumeroComercial(p.payload_number);
+  }
+  if (p.external_provider === "external" && p.payload_platform === "loja_integrada") {
+    return textoNumeroComercial(p.payload_numero);
+  }
+  return null;
 }
 
 export function motivoDoVazioDosPedidos(resultado: unknown): string | null {
@@ -160,7 +210,7 @@ export const crmListContactOrders: McpToolDefinition<typeof pedidosInputShape> =
     const { data, error } = await ctx.supabase
       .from("orders")
       .select(
-        "id, external_id, external_provider, customer_external_id, status, total_cents, currency, payment_method, fulfillment_status, tracking_code, ordered_at, is_anonymized",
+        "external_provider, customer_external_id, status, total_cents, currency, payment_method, fulfillment_status, tracking_code, ordered_at, is_anonymized, payload_number:payload->>number, payload_numero:payload->>numero, payload_platform:payload->>platform",
       )
       .eq("organization_id", ctx.organizationId)
       .eq("buyer_phone_mark", marca)
@@ -171,7 +221,8 @@ export const crmListContactOrders: McpToolDefinition<typeof pedidosInputShape> =
 
     if (error) throw new Error(`listar_pedidos_falhou: ${falhaInterna(ctx, "listar_pedidos_falhou", error)}`);
 
-    const candidatos = (data ?? []).filter(
+    const linhas = (data ?? []) as unknown as LinhaPedidoConversa[];
+    const candidatos = linhas.filter(
       (p) => p.is_anonymized !== true && p.external_provider !== "shopify",
     );
 
@@ -209,27 +260,29 @@ export const crmListContactOrders: McpToolDefinition<typeof pedidosInputShape> =
       const bloqueadoPorAmbiguidade = candidatos.some(
         (p) => lojasAmbiguas.has(p.external_provider) && dentroDaJanela(p.ordered_at),
       );
-      return semPedidosComprovados(
-        bloqueadoPorAmbiguidade ? "telefone_ambiguo_na_loja" : "sem_pedidos_comprovados",
-      );
+      return bloqueadoPorAmbiguidade
+        ? semPedidosComprovados("telefone_ambiguo_na_loja")
+        : semPedidosComprovados();
     }
 
-    // Explicit allow-list: never expose customer names, items, addresses, notes,
-    // raw payloads, or internal customer identifiers to the conversation.
+    // Explicit allow-list: never expose technical external_id, internal row id, customer
+    // names, items, addresses, notes, raw payloads, or internal customer identifiers.
     return {
-      pedidos: elegiveis.map((p) => ({
-        id: p.id,
-        external_id: p.external_id,
-        external_provider: p.external_provider,
-        status: p.status,
-        total_cents: p.total_cents,
-        valor: formatCents(p.total_cents, p.currency),
-        currency: p.currency,
-        payment_method: p.payment_method,
-        fulfillment_status: p.fulfillment_status,
-        tracking_code: p.tracking_code,
-        ordered_at: p.ordered_at,
-      })),
+      pedidos: elegiveis.map((p) => {
+        const orderNumber = numeroComercialDoPedido(p);
+        return {
+          ...(orderNumber ? { order_number: orderNumber } : {}),
+          external_provider: p.external_provider,
+          status: p.status,
+          total_cents: p.total_cents,
+          valor: formatCents(p.total_cents, p.currency),
+          currency: p.currency,
+          payment_method: p.payment_method,
+          fulfillment_status: p.fulfillment_status,
+          tracking_code: p.tracking_code,
+          ordered_at: p.ordered_at,
+        };
+      }),
     };
   },
 };

@@ -124,10 +124,13 @@ const TELEFONE_DA_CONVERSA = "+5511977776666";
 const MARCA_DA_CONVERSA = `mark:${ORG}:${TELEFONE_DA_CONVERSA}`;
 const PEDIDO_DE_B = {
   id: "pp-1",
-  external_id: "ext-1",
+  external_id: "5001",
   external_provider: "yampi",
   customer_external_id: "cust-1",
   buyer_phone_mark: MARCA_DA_CONVERSA,
+  payload_number: "1005001",
+  payload_numero: null,
+  payload_platform: "yampi",
   status: "paid",
   total_cents: 12_500,
   currency: "BRL",
@@ -383,10 +386,13 @@ describe("com contato do turno, a leitura de conversa só alcança o contato del
     });
   });
 
-  it("crm_list_contact_orders DO contato do turno continua listando quando o telefone é comprovado", async () => {
+  it("crm_list_contact_orders DO contato do turno continua listando com numero comercial sem expor external_id", async () => {
     const r = await executar(["crm_list_contact_orders"], { contact_id: DA_CONVERSA }, DA_CONVERSA);
     expect(supabase.consultas.some((c) => c.tabela === "orders")).toBe(true);
-    expect(r).toMatchObject({ pedidos: [{ id: "pp-1" }] });
+    expect(r).toMatchObject({ pedidos: [{ order_number: "1005001", tracking_code: RASTREIO_DE_B }] });
+    const primeiro = (r as { pedidos: Array<Record<string, unknown>> }).pedidos[0]!;
+    expect(primeiro).not.toHaveProperty("external_id");
+    expect(primeiro).not.toHaveProperty("id");
   });
 });
 

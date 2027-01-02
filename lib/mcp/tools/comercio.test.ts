@@ -357,7 +357,7 @@ function pedidoBase(extra: Partial<PedidoFixture> = {}): PedidoFixture {
   return {
     id: "ord-1",
     organization_id: ORG,
-    external_id: "8801",
+    external_id: "5001",
     external_provider: "yampi",
     customer_external_id: "cust-1",
     contact_id: CONTATO,
@@ -371,6 +371,9 @@ function pedidoBase(extra: Partial<PedidoFixture> = {}): PedidoFixture {
     ordered_at: new Date(Date.now() - 5 * DIA_MS).toISOString(),
     is_anonymized: false,
     payload: {
+      platform: "yampi",
+      id: "5001",
+      number: "1005001",
       customer: { name: "Segredo Nome", address: "Rua Privada 99" },
       items: [{ name: "Item Privado" }],
       note: "Nota Privada",
@@ -411,9 +414,29 @@ function ctxDePedidos(opcoes: {
         const corte = ordenadas.slice(0, limite);
         return {
           data: colunas
-            ? corte.map((row) =>
-                Object.fromEntries(colunas!.map((c) => [c, (row as Record<string, unknown>)[c]])),
-              )
+            ? corte.map((row) => {
+                const out: Record<string, unknown> = {};
+                for (const c of colunas!) {
+                  const jsonAlias = /^([a-z_][a-z0-9_]*):([a-z_][a-z0-9_]*)->>([a-z_][a-z0-9_]*)$/.exec(c);
+                  if (jsonAlias) {
+                    const [, alias, col, key] = jsonAlias;
+                    const container = (row as Record<string, unknown>)[col!];
+                    const raw =
+                      container !== null && typeof container === "object" && !Array.isArray(container)
+                        ? (container as Record<string, unknown>)[key!]
+                        : undefined;
+                    out[alias!] =
+                      raw === undefined || raw === null
+                        ? null
+                        : typeof raw === "string"
+                          ? raw
+                          : JSON.stringify(raw);
+                  } else {
+                    out[c] = (row as Record<string, unknown>)[c];
+                  }
+                }
+                return out;
+              })
             : corte,
           error: null,
         };
@@ -477,7 +500,7 @@ describe("crm_list_contact_orders — verified buyer phone in conversation", () 
     vi.useRealTimers();
   });
 
-  it("verified buyer receives order number, date, status, amount, shipping and tracking — never names, items, addresses or notes", async () => {
+  it("verified buyer receives commercial order_number, date, status, amount, shipping and tracking — never technical IDs, names, items, addresses or notes", async () => {
     const ctx = ctxDePedidos({ orders: [pedidoBase()] });
     const res = (await crmListContactOrders.handler(
       { contact_id: CONTATO, limite: 10 },
@@ -486,8 +509,8 @@ describe("crm_list_contact_orders — verified buyer phone in conversation", () 
 
     expect(res.pedidos).toHaveLength(1);
     expect(res.pedidos![0]).toMatchObject({
-      id: "ord-1",
-      external_id: "8801",
+      order_number: "1005001",
+      external_provider: "yampi",
       status: "shipped",
       total_cents: 19_750,
       currency: "BRL",
@@ -495,13 +518,63 @@ describe("crm_list_contact_orders — verified buyer phone in conversation", () 
       tracking_code: "BR8801SP",
     });
     expect(res.pedidos![0]!.ordered_at).toBeTruthy();
+    expect(res.pedidos![0]).not.toHaveProperty("external_id");
+    expect(res.pedidos![0]).not.toHaveProperty("id");
+    expect(res.pedidos![0]).not.toHaveProperty("payload");
     const raw = JSON.stringify(res);
+    expect(raw).not.toContain('"5001"');
+    expect(raw).not.toContain("ord-1");
     expect(raw).not.toContain("Segredo Nome");
     expect(raw).not.toContain("Rua Privada");
     expect(raw).not.toContain("Item Privado");
     expect(raw).not.toContain("Nota Privada");
     expect(raw).not.toContain("cust-1");
     expect(raw).not.toContain("buyer_phone_mark");
+  });
+
+  it("omits order_number when absent and handles Loja Integrada prefixed external_id without leaking the prefix", async () => {
+    const ctx = ctxDePedidos({
+      orders: [
+        pedidoBase({
+          id: "ord-no-num",
+          external_id: "5001",
+          external_provider: "yampi",
+          payload: { platform: "yampi", id: "5001" },
+          ordered_at: new Date(Date.now() - 1 * DIA_MS).toISOString(),
+        }),
+        pedidoBase({
+          id: "ord-li-with-num",
+          external_id: "loja_integrada:5001",
+          external_provider: "external",
+          payload: { platform: "loja_integrada", id: 5001, numero: "1005001" },
+          ordered_at: new Date(Date.now() - 2 * DIA_MS).toISOString(),
+        }),
+        pedidoBase({
+          id: "ord-li-no-num",
+          external_id: "loja_integrada:5002",
+          external_provider: "external",
+          payload: { platform: "loja_integrada", id: 5002 },
+          ordered_at: new Date(Date.now() - 3 * DIA_MS).toISOString(),
+        }),
+      ],
+    });
+    const res = (await crmListContactOrders.handler(
+      { contact_id: CONTATO, limite: 10 },
+      ctx,
+    )) as RespostaPedidos;
+
+    expect(res.pedidos).toHaveLength(3);
+    expect(res.pedidos![0]).not.toHaveProperty("order_number");
+    expect(res.pedidos![0]!.status).toBe("shipped");
+    expect(res.pedidos![1]!.order_number).toBe("1005001");
+    expect(res.pedidos![2]).not.toHaveProperty("order_number");
+    for (const p of res.pedidos!) {
+      expect(p).not.toHaveProperty("external_id");
+      expect(p).not.toHaveProperty("id");
+    }
+    const raw = JSON.stringify(res);
+    expect(raw).not.toContain("loja_integrada:5001");
+    expect(raw).not.toContain("loja_integrada:5002");
   });
 
   it("Brazilian 9th-digit equivalence matches order bought with 9th digit when customer writes without it", async () => {
@@ -516,10 +589,11 @@ describe("crm_list_contact_orders — verified buyer phone in conversation", () 
     )) as RespostaPedidos;
 
     expect(res.pedidos).toHaveLength(1);
-    expect(res.pedidos![0]!.external_id).toBe("8801");
+    expect(res.pedidos![0]!.order_number).toBe("1005001");
+    expect(res.pedidos![0]).not.toHaveProperty("external_id");
   });
 
-  it("hides an order linked to the same contact but bought with a different phone, and matches the empty response", async () => {
+  it("legitimate empty lookup returns uniform message without declaring an audit failure reason", async () => {
     const comPedidoAlheio = ctxDePedidos({
       orders: [
         pedidoBase({
@@ -543,6 +617,8 @@ describe("crm_list_contact_orders — verified buyer phone in conversation", () 
     expect(rAlheio.pedidos).toEqual([]);
     expect(rAlheio.mensagem).toContain(OFERECA_A_EQUIPE);
     expect(rAlheio).toEqual(rVazio);
+    expect(crmListContactOrders.motivoDoVazio?.(rAlheio)).toBeNull();
+    expect(crmListContactOrders.motivoDoVazio?.(rVazio)).toBeNull();
   });
 
   it("without verified channel identity, hands off to the team with identical customer response and observable operator reason", async () => {
@@ -580,9 +656,9 @@ describe("crm_list_contact_orders — verified buyer phone in conversation", () 
   it("orders without customer_external_id do not cause false ambiguity, and same phone in two different stores is allowed", async () => {
     const ctx = ctxDePedidos({
       orders: [
-        pedidoBase({ id: "ord-y", external_provider: "yampi", customer_external_id: "y-1" }),
-        pedidoBase({ id: "ord-y2", external_provider: "yampi", customer_external_id: null }),
-        pedidoBase({ id: "ord-n", external_provider: "nuvemshop", customer_external_id: "n-99" }),
+        pedidoBase({ id: "ord-y", external_provider: "yampi", customer_external_id: "y-1", payload: { number: "1001" } }),
+        pedidoBase({ id: "ord-y2", external_provider: "yampi", customer_external_id: null, payload: { number: "1002" } }),
+        pedidoBase({ id: "ord-n", external_provider: "nuvemshop", customer_external_id: "n-99", payload: { number: "2001" } }),
       ],
     });
     const r = (await crmListContactOrders.handler(
@@ -590,7 +666,7 @@ describe("crm_list_contact_orders — verified buyer phone in conversation", () 
       ctx,
     )) as RespostaPedidos;
 
-    expect(r.pedidos?.map((p) => p.id)).toEqual(["ord-y", "ord-y2", "ord-n"]);
+    expect(r.pedidos?.map((p) => p.order_number)).toEqual(["1001", "1002", "2001"]);
   });
 
   it("enforces the 180-day window: 179d and exact 180d included; 180d+1ms and 181d excluded", async () => {
@@ -600,10 +676,10 @@ describe("crm_list_contact_orders — verified buyer phone in conversation", () 
 
     const ctx = ctxDePedidos({
       orders: [
-        pedidoBase({ id: "ord-179", ordered_at: new Date(agora.getTime() - 179 * DIA_MS).toISOString() }),
-        pedidoBase({ id: "ord-180", ordered_at: new Date(agora.getTime() - 180 * DIA_MS).toISOString() }),
-        pedidoBase({ id: "ord-180-plus-1ms", ordered_at: new Date(agora.getTime() - 180 * DIA_MS - 1).toISOString() }),
-        pedidoBase({ id: "ord-181", ordered_at: new Date(agora.getTime() - 181 * DIA_MS).toISOString() }),
+        pedidoBase({ id: "ord-179", payload: { number: "179" }, ordered_at: new Date(agora.getTime() - 179 * DIA_MS).toISOString() }),
+        pedidoBase({ id: "ord-180", payload: { number: "180" }, ordered_at: new Date(agora.getTime() - 180 * DIA_MS).toISOString() }),
+        pedidoBase({ id: "ord-180-plus-1ms", payload: { number: "1801" }, ordered_at: new Date(agora.getTime() - 180 * DIA_MS - 1).toISOString() }),
+        pedidoBase({ id: "ord-181", payload: { number: "181" }, ordered_at: new Date(agora.getTime() - 181 * DIA_MS).toISOString() }),
       ],
     });
     const r = (await crmListContactOrders.handler(
@@ -611,14 +687,14 @@ describe("crm_list_contact_orders — verified buyer phone in conversation", () 
       ctx,
     )) as RespostaPedidos;
 
-    expect(r.pedidos?.map((p) => p.id)).toEqual(["ord-179", "ord-180"]);
+    expect(r.pedidos?.map((p) => p.order_number)).toEqual(["179", "180"]);
   });
 
   it("never presents Shopify orders in a conversation", async () => {
     const ctx = ctxDePedidos({
       orders: [
-        pedidoBase({ id: "ord-shop", external_provider: "shopify" }),
-        pedidoBase({ id: "ord-yampi", external_provider: "yampi" }),
+        pedidoBase({ id: "ord-shop", external_provider: "shopify", payload: { number: "9001" } }),
+        pedidoBase({ id: "ord-yampi", external_provider: "yampi", payload: { number: "9002" } }),
       ],
     });
     const r = (await crmListContactOrders.handler(
@@ -626,7 +702,7 @@ describe("crm_list_contact_orders — verified buyer phone in conversation", () 
       ctx,
     )) as RespostaPedidos;
 
-    expect(r.pedidos?.map((p) => p.id)).toEqual(["ord-yampi"]);
+    expect(r.pedidos?.map((p) => p.order_number)).toEqual(["9002"]);
   });
 
   it("without encryption key, returns the same safe empty response with observable reason", async () => {

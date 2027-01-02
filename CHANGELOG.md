@@ -9,7 +9,7 @@ The public release line starts at `1.0.0`.
 
 ### Changed
 
-- **Orders (AI agent):** in customer conversations, `crm_list_contact_orders` now requires the channel-verified phone number of the conversation to match the per-organization HMAC phone mark (`orders.buyer_phone_mark`) recorded from the order itself (Yampi, Nuvemshop, Loja Integrada), within the last 180 days (inclusive), excluding Shopify orders and phones shared across multiple distinct buyers in the same store. Orders created before this migration have no mark and are no longer surfaced automatically by the agent, which hands off to the team (who keep full access); verify in Admin › System that WhatsApp deliveries are signed (and NOWEB is active on WAHA).
+- **Orders in AI conversations:** the assistant now shares order details only when the order matches the customer's verified WhatsApp number and was placed within the last 180 days. When a purchase cannot be confirmed — including older orders recorded before this update — the assistant does not disclose order details and offers help from your team instead. Authorized team members keep full access to all orders.
 
 ### Planned
 
