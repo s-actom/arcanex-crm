@@ -1547,4 +1547,131 @@ describe("LGPD erasure and deletion on orders.buyer_phone_mark", () => {
       await setKey(KEY);
     }
   });
+
+  it.each([
+    ["anonymise", true],
+    ["anonymise", false],
+    ["delete_with_history", true],
+    ["delete_with_history", false],
+    ["direct_delete", true],
+    ["direct_delete", false],
+  ] as const)(
+    "email-only contact (%s, withKey=%s) invalidates loose orders sharing the linked order's mark while keeping other clients and other orgs intact",
+    async (path, withKey) => {
+      const orgLocal = randomUUID();
+      const orgOther = randomUUID();
+      const cEmailOnly = randomUUID();
+      const cOther = randomUUID();
+      const suffix = `${path === "anonymise" ? "1" : path === "delete_with_history" ? "2" : "3"}${withKey ? "1" : "2"}`;
+      const pTarget = `+55119444477${suffix}`;
+      const pOther = `+55119444488${suffix}`;
+      const oldTs = "2026-12-01T10:00:00.000Z";
+
+      await pool.query(
+        `insert into organizations (id, slug, legal_name, display_name)
+         values ($1, $2, 'EmailOnly Local', 'EmailOnly Local'), ($3, $4, 'EmailOnly Other', 'EmailOnly Other')`,
+        [orgLocal, `eo-l-${orgLocal.slice(0, 8)}`, orgOther, `eo-o-${orgOther.slice(0, 8)}`],
+      );
+      await pool.query(
+        `insert into contacts (id, organization_id, name, email, phone_number)
+         values
+           ($1, $3, 'Comprador Sem Telefone', $4, null),
+           ($2, $3, 'Outro Cliente', null, $5)`,
+        [cEmailOnly, cOther, orgLocal, `buyer-${suffix}@example.com`, pOther],
+      );
+
+      const { rows: mk } = await pool.query<{
+        mTarget: string;
+        mOther: string;
+        mOtherOrg: string;
+      }>(
+        `select
+           public.fn_order_buyer_phone_mark($1, $3) as "mTarget",
+           public.fn_order_buyer_phone_mark($1, $4) as "mOther",
+           public.fn_order_buyer_phone_mark($2, $3) as "mOtherOrg"`,
+        [orgLocal, orgOther, pTarget, pOther],
+      );
+      const { mTarget, mOther, mOtherOrg } = mk[0]!;
+      expect(mTarget).toMatch(/^[0-9a-f]{64}$/);
+      expect(mOther).toMatch(/^[0-9a-f]{64}$/);
+      expect(mOtherOrg).toMatch(/^[0-9a-f]{64}$/);
+
+      await pool.query(
+        `insert into orders (organization_id, external_provider, external_id, contact_id, buyer_phone_mark, status, total_cents, currency, ordered_at, updated_at, payload)
+         values
+           ($1, 'yampi', 'em-direct',       $3,   $5, 'paid', 7000, 'BRL', now(), $8, '{"platform":"yampi","number":"9300"}'::jsonb),
+           ($1, 'yampi', 'em-loose',        null, $5, 'paid', 7500, 'BRL', now(), $8, '{"platform":"yampi","number":"9301"}'::jsonb),
+           ($1, 'yampi', 'em-other-client', $4,   $6, 'paid', 8500, 'BRL', now(), $8, '{"platform":"yampi","number":"9302"}'::jsonb),
+           ($2, 'yampi', 'em-other-org',    null, $7, 'paid', 9500, 'BRL', now(), $8, '{"platform":"yampi","number":"9303"}'::jsonb)`,
+        [orgLocal, orgOther, cEmailOnly, cOther, mTarget, mOther, mOtherOrg, oldTs],
+      );
+
+      if (!withKey) {
+        await setKey(null);
+      }
+      try {
+        if (path === "anonymise") {
+          await pool.query("select public.fn_lgpd_cascade_redact_contact($1, $2, null)", [
+            orgLocal,
+            cEmailOnly,
+          ]);
+        } else if (path === "delete_with_history") {
+          await pool.query("select public.fn_apagar_contato_com_historico($1, $2)", [
+            cEmailOnly,
+            orgLocal,
+          ]);
+        } else {
+          await pool.query("delete from contacts where id = $1 and organization_id = $2", [
+            cEmailOnly,
+            orgLocal,
+          ]);
+        }
+        sql(`update public.event_log set status='done' where organization_id='${orgLocal}';
+             update public.lgpd_apagamentos_pendentes set next_attempt_at=now() where organization_id='${orgLocal}';`);
+        tratarFila();
+
+        const { rows: ordRows } = await pool.query<{
+          external_id: string;
+          contact_id: string | null;
+          buyer_phone_mark: string | null;
+          is_anonymized: boolean;
+          status: string;
+          total_cents: number;
+          updated_at: Date;
+        }>(
+          `select external_id, contact_id, buyer_phone_mark, is_anonymized, status,
+                  total_cents::int as total_cents, updated_at
+             from orders where organization_id in ($1, $2)`,
+          [orgLocal, orgOther],
+        );
+        const byExt = Object.fromEntries(ordRows.map((r) => [r.external_id, r]));
+
+        expect(byExt["em-direct"]!.buyer_phone_mark).toBe(
+          path === "anonymise" ? null : "invalidated",
+        );
+        expect(byExt["em-loose"]!.buyer_phone_mark).toBe("invalidated");
+        expect(byExt["em-loose"]!.is_anonymized).toBe(false);
+        expect(byExt["em-loose"]!.status).toBe("paid");
+        expect(byExt["em-loose"]!.total_cents).toBe(7500);
+        expect(byExt["em-loose"]!.updated_at.getTime()).toBeGreaterThan(Date.parse(oldTs));
+
+        expect(byExt["em-other-client"]!.buyer_phone_mark).toBe(mOther);
+        expect(byExt["em-other-client"]!.contact_id).toBe(cOther);
+        expect(byExt["em-other-org"]!.buyer_phone_mark).toBe(mOtherOrg);
+      } finally {
+        await setKey(KEY);
+      }
+
+      const lookupFx = await createConversationFixture({
+        orgId: orgLocal,
+        contactPhone: pTarget,
+        verifiedSender: pTarget,
+      });
+      const lookupRes = (await crmListContactOrders.handler(
+        { contact_id: lookupFx.contactId, limite: 10 },
+        conversationCtx(orgLocal, lookupFx.contactId, lookupFx.conversationId),
+      )) as { pedidos: unknown[] };
+      expect(lookupRes.pedidos).toEqual([]);
+    },
+  );
 });

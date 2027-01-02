@@ -284,6 +284,7 @@ as $$
 declare
   v_escopo uuid[];
   v_tels_e164 text[];
+  v_marcas_diretas text[];
   v_key text;
   v_marcas text[];
   v_chave_indisponivel boolean := false;
@@ -334,12 +335,43 @@ begin
    where e164 is not null
      and e164 ~ '^\+[1-9][0-9]{7,14}$';
 
+  -- Serialize against concurrent store writes (same lock order as fn_yampi_gravar_pedido).
+  perform pg_advisory_xact_lock(public.fn_lgpd_chave_da_marca(p_org));
+
+  -- Invalidate other orders in this organization sharing any active mark already stored
+  -- on orders directly linked to the erased contacts (independent of the encryption key).
+  select coalesce(array_agg(distinct o.buyer_phone_mark), '{}'::text[])
+    into v_marcas_diretas
+    from public.orders o
+   where o.organization_id = p_org
+     and not o.is_anonymized
+     and o.contact_id = any (v_escopo)
+     and o.buyer_phone_mark is not null
+     and o.buyer_phone_mark <> 'invalidated';
+
+  if cardinality(v_marcas_diretas) > 0 then
+    with alvos as (
+      select o.id
+        from public.orders o
+       where o.organization_id = p_org
+         and not o.is_anonymized
+         and o.buyer_phone_mark is not null
+         and o.buyer_phone_mark <> 'invalidated'
+         and o.buyer_phone_mark = any (v_marcas_diretas)
+         and (o.contact_id is null or o.contact_id <> all (v_escopo))
+       order by o.id
+       for update
+    )
+    update public.orders o
+       set buyer_phone_mark = 'invalidated',
+           updated_at = now()
+      from alvos
+     where o.id = alvos.id;
+  end if;
+
   if cardinality(v_tels_e164) = 0 then
     return;
   end if;
-
-  -- Serialize against concurrent store writes (same lock order as fn_yampi_gravar_pedido).
-  perform pg_advisory_xact_lock(public.fn_lgpd_chave_da_marca(p_org));
 
   -- Check the encryption key directly using the same rule as fn_order_buyer_phone_mark.
   v_key := private.fn_oauth_key();
