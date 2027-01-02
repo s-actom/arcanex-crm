@@ -12,7 +12,16 @@ import { processLojaIntegradaOrderCreated } from "@/workers/loja-integrada-order
 import { processNuvemshopOrderCreated } from "@/workers/nuvemshop-order-worker";
 import { processYampiEvent } from "@/workers/yampi-order-worker";
 import { meetPgSupabase } from "../support/meet-pg-supabase";
-import { columnExists, GOV_ADMIN, GOV_AGENT_A, GOV_ORG, GOV_VIEWER, indexExists, seedGov, sql } from "./gov-helpers";
+import {
+  columnExists,
+  GOV_ADMIN,
+  GOV_AGENT_A,
+  GOV_ORG,
+  GOV_VIEWER,
+  indexExists,
+  seedGov,
+  sql,
+} from "./gov-helpers";
 import { tratarFila } from "./lgpd-fila";
 
 /**
@@ -103,7 +112,12 @@ function conversationCtx(orgId: string, contactId: string, conversationId: strin
   };
 }
 
-async function yampiNotice(orgId: string, event: string, eventType: string, body: Record<string, unknown>) {
+async function yampiNotice(
+  orgId: string,
+  event: string,
+  eventType: string,
+  body: Record<string, unknown>,
+) {
   const { rows } = await pool.query<{ id: string }>(
     `insert into webhook_events_log (organization_id, provider, raw_body, payload_parsed, event_type, external_id, valid_signature)
      values ($1, 'yampi', $2, $3, $4, $5, true) returning id`,
@@ -184,7 +198,9 @@ describe("orders.buyer_phone_mark schema, HMAC, trigger, and permissions", () =>
             number: "71001",
             value_total: 49.9,
             status: { data: { alias: "paid" } },
-            customer: { data: { id: 701, name: "Sem Chave", phone: { full_number: "5511987654321" } } },
+            customer: {
+              data: { id: 701, name: "Sem Chave", phone: { full_number: "5511987654321" } },
+            },
           },
         }),
       );
@@ -219,8 +235,12 @@ describe("orders.buyer_phone_mark schema, HMAC, trigger, and permissions", () =>
       [ORG_A],
     );
     expect(
-      (await pool.query("select buyer_phone_mark from orders where organization_id = $1 and external_id = 'tr-1'", [ORG_A]))
-        .rows[0].buyer_phone_mark,
+      (
+        await pool.query(
+          "select buyer_phone_mark from orders where organization_id = $1 and external_id = 'tr-1'",
+          [ORG_A],
+        )
+      ).rows[0].buyer_phone_mark,
     ).toBeNull();
 
     // Receives first valid mark.
@@ -243,8 +263,12 @@ describe("orders.buyer_phone_mark schema, HMAC, trigger, and permissions", () =>
       [ORG_A],
     );
     expect(
-      (await pool.query("select buyer_phone_mark from orders where organization_id = $1 and external_id = 'tr-1'", [ORG_A]))
-        .rows[0].buyer_phone_mark,
+      (
+        await pool.query(
+          "select buyer_phone_mark from orders where organization_id = $1 and external_id = 'tr-1'",
+          [ORG_A],
+        )
+      ).rows[0].buyer_phone_mark,
     ).toBe(m1);
 
     // 2. Conflicting phone permanently invalidates, and later writes (old phone, new phone, null) never restore it.
@@ -253,8 +277,12 @@ describe("orders.buyer_phone_mark schema, HMAC, trigger, and permissions", () =>
       [ORG_A, m2],
     );
     expect(
-      (await pool.query("select buyer_phone_mark from orders where organization_id = $1 and external_id = 'tr-1'", [ORG_A]))
-        .rows[0].buyer_phone_mark,
+      (
+        await pool.query(
+          "select buyer_phone_mark from orders where organization_id = $1 and external_id = 'tr-1'",
+          [ORG_A],
+        )
+      ).rows[0].buyer_phone_mark,
     ).toBe("invalidated");
 
     for (const next of [m1, m2, null]) {
@@ -263,8 +291,12 @@ describe("orders.buyer_phone_mark schema, HMAC, trigger, and permissions", () =>
         [ORG_A, next],
       );
       expect(
-        (await pool.query("select buyer_phone_mark from orders where organization_id = $1 and external_id = 'tr-1'", [ORG_A]))
-          .rows[0].buyer_phone_mark,
+        (
+          await pool.query(
+            "select buyer_phone_mark from orders where organization_id = $1 and external_id = 'tr-1'",
+            [ORG_A],
+          )
+        ).rows[0].buyer_phone_mark,
       ).toBe("invalidated");
     }
 
@@ -274,8 +306,12 @@ describe("orders.buyer_phone_mark schema, HMAC, trigger, and permissions", () =>
       [ORG_A],
     );
     expect(
-      (await pool.query("select buyer_phone_mark, is_anonymized from orders where organization_id = $1 and external_id = 'tr-1'", [ORG_A]))
-        .rows[0],
+      (
+        await pool.query(
+          "select buyer_phone_mark, is_anonymized from orders where organization_id = $1 and external_id = 'tr-1'",
+          [ORG_A],
+        )
+      ).rows[0],
     ).toEqual({ buyer_phone_mark: null, is_anonymized: true });
 
     await pool.query(
@@ -283,8 +319,12 @@ describe("orders.buyer_phone_mark schema, HMAC, trigger, and permissions", () =>
       [ORG_A, m1],
     );
     expect(
-      (await pool.query("select buyer_phone_mark, is_anonymized from orders where organization_id = $1 and external_id = 'tr-1'", [ORG_A]))
-        .rows[0],
+      (
+        await pool.query(
+          "select buyer_phone_mark, is_anonymized from orders where organization_id = $1 and external_id = 'tr-1'",
+          [ORG_A],
+        )
+      ).rows[0],
     ).toEqual({ buyer_phone_mark: null, is_anonymized: true });
   });
 
@@ -464,7 +504,11 @@ describe("crm_list_contact_orders end-to-end against Postgres + paired agent-bri
     expect(direct.pedidos[0]).not.toHaveProperty("id");
     expect(direct.pedidos[1]).not.toHaveProperty("order_number");
     expect(direct.pedidos[1]).not.toHaveProperty("external_id");
-    expect(direct.pedidos[1]).toMatchObject({ external_provider: "yampi", total_cents: 1000, status: "paid" });
+    expect(direct.pedidos[1]).toMatchObject({
+      external_provider: "yampi",
+      total_cents: 1000,
+      status: "paid",
+    });
     const raw = JSON.stringify(direct);
     expect(raw).toContain("1005001");
     expect(raw).toContain("BR72001SP");
@@ -481,7 +525,13 @@ describe("crm_list_contact_orders end-to-end against Postgres + paired agent-bri
     const ator = { type: "ai_agent", id: "agent-inv", role: "ai_operator" };
     const tools = pickToolsFromMcp({
       toolIds: ["crm_list_contact_orders"],
-      auth: { organizationId: ORG_A, role: "ai_operator", scopes: ["mcp:read"], actor: ator, apiTokenId: "tok-inv" },
+      auth: {
+        organizationId: ORG_A,
+        role: "ai_operator",
+        scopes: ["mcp:read"],
+        actor: ator,
+        apiTokenId: "tok-inv",
+      },
       ctx,
       supabase: db.client as never,
       pipelineIds: [],
@@ -517,7 +567,13 @@ describe("crm_list_contact_orders end-to-end against Postgres + paired agent-bri
     vi.mocked(auditMcpToolCall).mockClear();
     const toolsEmpty = pickToolsFromMcp({
       toolIds: ["crm_list_contact_orders"],
-      auth: { organizationId: ORG_A, role: "ai_operator", scopes: ["mcp:read"], actor: ator, apiTokenId: "tok-inv" },
+      auth: {
+        organizationId: ORG_A,
+        role: "ai_operator",
+        scopes: ["mcp:read"],
+        actor: ator,
+        apiTokenId: "tok-inv",
+      },
       ctx: emptyCtx,
       supabase: db.client as never,
       pipelineIds: [],
@@ -561,7 +617,13 @@ describe("crm_list_contact_orders end-to-end against Postgres + paired agent-bri
     vi.mocked(auditMcpToolCall).mockClear();
     const toolsUnv = pickToolsFromMcp({
       toolIds: ["crm_list_contact_orders"],
-      auth: { organizationId: ORG_A, role: "ai_operator", scopes: ["mcp:read"], actor: ator, apiTokenId: "tok-inv" },
+      auth: {
+        organizationId: ORG_A,
+        role: "ai_operator",
+        scopes: ["mcp:read"],
+        actor: ator,
+        apiTokenId: "tok-inv",
+      },
       ctx: unvCtx,
       supabase: db.client as never,
       pipelineIds: [],
@@ -622,7 +684,13 @@ describe("crm_list_contact_orders end-to-end against Postgres + paired agent-bri
     vi.mocked(auditMcpToolCall).mockClear();
     const toolsAmbig = pickToolsFromMcp({
       toolIds: ["crm_list_contact_orders"],
-      auth: { organizationId: ORG_A, role: "ai_operator", scopes: ["mcp:read"], actor: ator, apiTokenId: "tok-inv" },
+      auth: {
+        organizationId: ORG_A,
+        role: "ai_operator",
+        scopes: ["mcp:read"],
+        actor: ator,
+        apiTokenId: "tok-inv",
+      },
       ctx: ambigCtx,
       supabase: db.client as never,
       pipelineIds: [],
@@ -746,7 +814,11 @@ describe("crm_list_contact_orders end-to-end against Postgres + paired agent-bri
     expect(liLookup.pedidos).toHaveLength(2);
     const liWithNumRes = liLookup.pedidos.find((p) => p.total_cents === 8990);
     const liNoNumRes = liLookup.pedidos.find((p) => p.total_cents === 4250);
-    expect(liWithNumRes).toMatchObject({ order_number: "1005003", external_provider: "external", status: "paid" });
+    expect(liWithNumRes).toMatchObject({
+      order_number: "1005003",
+      external_provider: "external",
+      status: "paid",
+    });
     expect(liNoNumRes).toBeDefined();
     expect(liNoNumRes).not.toHaveProperty("order_number");
     for (const p of liLookup.pedidos) {
@@ -772,21 +844,22 @@ describe("crm_list_contact_orders end-to-end against Postgres + paired agent-bri
     const originalFetch = globalThis.fetch;
     try {
       // Profile phone ONLY (no contact_phone) -> buyer_phone_mark stays NULL.
-      globalThis.fetch = vi.fn(async () =>
-        new Response(
-          JSON.stringify({
-            id: 5005,
-            number: 1005005,
-            status: "open",
-            payment_status: "paid",
-            total: "120.00",
-            currency: "BRL",
-            customer: { id: 8201, phone: "+55 11 98222-3333" },
-            contact_phone: null,
-            created_at: new Date().toISOString(),
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        ),
+      globalThis.fetch = vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              id: 5005,
+              number: 1005005,
+              status: "open",
+              payment_status: "paid",
+              total: "120.00",
+              currency: "BRL",
+              customer: { id: 8201, phone: "+55 11 98222-3333" },
+              contact_phone: null,
+              created_at: new Date().toISOString(),
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
       ) as typeof fetch;
 
       const nsProfileOnly = await processNuvemshopOrderCreated({
@@ -809,22 +882,23 @@ describe("crm_list_contact_orders end-to-end against Postgres + paired agent-bri
       expect(nsRow1[0]?.buyer_phone_mark).toBeNull();
 
       // Order contact_phone with reliable address country -> valid mark and distinct internal id (5002) vs commercial number (1005002).
-      globalThis.fetch = vi.fn(async () =>
-        new Response(
-          JSON.stringify({
-            id: 5002,
-            number: 1005002,
-            status: "open",
-            payment_status: "paid",
-            total: "120.00",
-            currency: "BRL",
-            customer: { id: 8202, name: "Nome Nuvemshop Secreto", phone: null },
-            contact_phone: "(11) 98222-3333",
-            shipping_address: { country: "BR" },
-            created_at: new Date().toISOString(),
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        ),
+      globalThis.fetch = vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              id: 5002,
+              number: 1005002,
+              status: "open",
+              payment_status: "paid",
+              total: "120.00",
+              currency: "BRL",
+              customer: { id: 8202, name: "Nome Nuvemshop Secreto", phone: null },
+              contact_phone: "(11) 98222-3333",
+              shipping_address: { country: "BR" },
+              created_at: new Date().toISOString(),
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
       ) as typeof fetch;
 
       const nsOrderPhone = await processNuvemshopOrderCreated({
@@ -907,10 +981,10 @@ describe("LGPD erasure and deletion on orders.buyer_phone_mark", () => {
            ($3, $4, 'Outro Titular Partilhado', $7)`,
         [mainId, absorbedId, otherContactId, orgLocal, pMain, pAbsorbed, pMainVariant],
       );
-      await pool.query(
-        `update contacts set is_merged_into = $1, merged_at = now() where id = $2`,
-        [mainId, absorbedId],
-      );
+      await pool.query(`update contacts set is_merged_into = $1, merged_at = now() where id = $2`, [
+        mainId,
+        absorbedId,
+      ]);
       await pool.query(
         `insert into contact_phones (organization_id, contact_id, phone_number)
          values ($1, $2, $3)`,
@@ -946,7 +1020,19 @@ describe("LGPD erasure and deletion on orders.buyer_phone_mark", () => {
            ($1, 'yampi', 'shared-other', $11, $5, 'paid', 14000, 'BRL', now(), $10, '{"platform":"yampi","number":"2005"}'::jsonb),
            ($1, 'yampi', 'same-org-diff', null, $8, 'paid', 15000, 'BRL', now(), $10, '{"platform":"yampi","number":"2006"}'::jsonb),
            ($2, 'yampi', 'other-org-same', null, $9, 'paid', 16000, 'BRL', now(), $10, '{"platform":"yampi","number":"2007"}'::jsonb)`,
-        [orgLocal, orgOther, mainId, absorbedId, mMain, mExtra, mAbs, mUnrel, mOtherOrg, oldTs, otherContactId],
+        [
+          orgLocal,
+          orgOther,
+          mainId,
+          absorbedId,
+          mMain,
+          mExtra,
+          mAbs,
+          mUnrel,
+          mOtherOrg,
+          oldTs,
+          otherContactId,
+        ],
       );
 
       // Control: real non-NULL marks exist before the operation.
@@ -958,9 +1044,15 @@ describe("LGPD erasure and deletion on orders.buyer_phone_mark", () => {
 
       // Execute the real erasure/deletion path and drain the queue.
       if (mode === "anonymise") {
-        await pool.query("select public.fn_lgpd_cascade_redact_contact($1, $2, null)", [orgLocal, mainId]);
+        await pool.query("select public.fn_lgpd_cascade_redact_contact($1, $2, null)", [
+          orgLocal,
+          mainId,
+        ]);
       } else {
-        await pool.query("select public.fn_apagar_contato_com_historico($1, $2)", [mainId, orgLocal]);
+        await pool.query("select public.fn_apagar_contato_com_historico($1, $2)", [
+          mainId,
+          orgLocal,
+        ]);
       }
       sql(`update public.event_log set status='done' where organization_id='${orgLocal}';
            update public.lgpd_apagamentos_pendentes set next_attempt_at=now() where organization_id='${orgLocal}';`);
@@ -1019,7 +1111,13 @@ describe("LGPD erasure and deletion on orders.buyer_phone_mark", () => {
       await pool.query(
         `insert into messages (organization_id, conversation_id, contact_id, channel_session_id, direction, type, body, metadata, sent_at, created_at)
          values ($1, $2, $3, $4, 'inbound', 'text', 'meu pedido?', $5::jsonb, now(), now())`,
-        [orgLocal, sharedConv, otherContactId, sharedSess, JSON.stringify({ remetente_comprovado: pMain })],
+        [
+          orgLocal,
+          sharedConv,
+          otherContactId,
+          sharedSess,
+          JSON.stringify({ remetente_comprovado: pMain }),
+        ],
       );
       const sharedAuto = (await crmListContactOrders.handler(
         { contact_id: otherContactId, limite: 10 },
@@ -1051,9 +1149,15 @@ describe("LGPD erasure and deletion on orders.buyer_phone_mark", () => {
 
       // Repeating cleanup keeps the exact same result.
       if (mode === "anonymise") {
-        await pool.query("select public.fn_lgpd_cascade_redact_contact($1, $2, null)", [orgLocal, mainId]);
+        await pool.query("select public.fn_lgpd_cascade_redact_contact($1, $2, null)", [
+          orgLocal,
+          mainId,
+        ]);
       } else {
-        await pool.query("select public.fn_apagar_contato_com_historico($1, $2)", [mainId, orgLocal]);
+        await pool.query("select public.fn_apagar_contato_com_historico($1, $2)", [
+          mainId,
+          orgLocal,
+        ]);
       }
       const afterRepeat = await snap();
       expect(afterRepeat["direct-main"]!.buyer_phone_mark).toBe(expectedDirect);
@@ -1073,133 +1177,374 @@ describe("LGPD erasure and deletion on orders.buyer_phone_mark", () => {
     },
   );
 
-  it("handles missing encryption key honestly: completes when no surviving marked orders exist, fails loud without plaintext when they do", async () => {
-    // Part A: org with NO surviving loose/other marked orders completes cleanly even with key absent.
-    const orgClean = randomUUID();
-    const contactClean = randomUUID();
-    await pool.query(
-      "insert into organizations (id, slug, legal_name, display_name) values ($1, $2, 'Key Clean', 'Key Clean')",
-      [orgClean, `key-c-${orgClean.slice(0, 8)}`],
-    );
-    await pool.query(
-      "insert into contacts (id, organization_id, name, phone_number) values ($1, $2, 'Sem Solta', '+5511944440001')",
-      [contactClean, orgClean],
-    );
-    const { rows: mClean } = await pool.query<{ m: string }>(
-      "select public.fn_order_buyer_phone_mark($1, '+5511944440001') as m",
-      [orgClean],
-    );
-    await pool.query(
-      `insert into orders (organization_id, external_provider, external_id, contact_id, buyer_phone_mark, status, total_cents, currency, ordered_at)
-       values ($1, 'yampi', 'direct-only', $2, $3, 'paid', 5000, 'BRL', now())`,
-      [orgClean, contactClean, mClean[0]!.m],
-    );
+  it.each(["anonymise", "delete"] as const)(
+    "%s without encryption key completes request, empties queue, invalidates active org marks while preserving other contacts' commercial data and other orgs, blocks lookup after key returns, and allows new purchases",
+    async (mode) => {
+      const orgLocal = randomUUID();
+      const orgOther = randomUUID();
+      const cTarget = randomUUID();
+      const cOther = randomUUID();
+      const reqId = randomUUID();
+      const pTarget = mode === "anonymise" ? "+5511944440011" : "+5511944440012";
+      const pOther = mode === "anonymise" ? "+5511944440091" : "+5511944440092";
+      const oldTs = "2026-12-01T10:00:00.000Z";
 
-    // Part B: org WITH a surviving loose marked order while key is absent -> key-independent erasure proceeds,
-    // no plaintext phone is stored, queue fails loud with critical alert, request stays pending_review (not completed).
-    const orgOutage = randomUUID();
-    const contactOutage = randomUUID();
-    const reqOutage = randomUUID();
+      await pool.query(
+        `insert into organizations (id, slug, legal_name, display_name)
+         values ($1, $2, 'NoKey Local', 'NoKey Local'), ($3, $4, 'NoKey Other', 'NoKey Other')`,
+        [orgLocal, `nk-l-${orgLocal.slice(0, 8)}`, orgOther, `nk-o-${orgOther.slice(0, 8)}`],
+      );
+      await pool.query(
+        `insert into contacts (id, organization_id, name, phone_number)
+         values ($1, $3, 'Titular Alvo', $4), ($2, $3, 'Outro Cliente', $5)`,
+        [cTarget, cOther, orgLocal, pTarget, pOther],
+      );
+
+      const { rows: mk } = await pool.query<{ mTarget: string; mOther: string; mOtherOrg: string }>(
+        `select
+           public.fn_order_buyer_phone_mark($1, $3) as "mTarget",
+           public.fn_order_buyer_phone_mark($1, $4) as "mOther",
+           public.fn_order_buyer_phone_mark($2, $3) as "mOtherOrg"`,
+        [orgLocal, orgOther, pTarget, pOther],
+      );
+      const { mTarget, mOther, mOtherOrg } = mk[0]!;
+      expect(mTarget).toMatch(/^[0-9a-f]{64}$/);
+      expect(mOther).toMatch(/^[0-9a-f]{64}$/);
+      expect(mOtherOrg).toMatch(/^[0-9a-f]{64}$/);
+
+      await pool.query(
+        `insert into orders (organization_id, external_provider, external_id, contact_id, buyer_phone_mark, status, total_cents, currency, ordered_at, updated_at, payload)
+         values
+           ($1, 'yampi', 'nk-direct', $3, $5, 'paid', 5000, 'BRL', now(), $8, '{"platform":"yampi","number":"9100"}'::jsonb),
+           ($1, 'yampi', 'nk-loose',  null, $5, 'paid', 6000, 'BRL', now(), $8, '{"platform":"yampi","number":"9101"}'::jsonb),
+           ($1, 'yampi', 'nk-other-contact', $4, $6, 'paid', 8500, 'BRL', now(), $8, '{"platform":"yampi","number":"9102"}'::jsonb),
+           ($2, 'yampi', 'nk-other-org', null, $7, 'paid', 9500, 'BRL', now(), $8, '{"platform":"yampi","number":"9103"}'::jsonb)`,
+        [orgLocal, orgOther, cTarget, cOther, mTarget, mOther, mOtherOrg, oldTs],
+      );
+      await pool.query(
+        `insert into lgpd_requests (id, organization_id, contact_id, request_type, source, status, due_at, result)
+         values ($1, $2, $3, 'redact', 'manual', 'processing', now(), $4::jsonb)`,
+        [reqId, orgLocal, cTarget, JSON.stringify({ aguarda_vinculos: true, contact_id: cTarget })],
+      );
+
+      await setKey(null);
+      try {
+        if (mode === "anonymise") {
+          await pool.query("select public.fn_lgpd_cascade_redact_contact($1, $2, $3)", [
+            orgLocal,
+            cTarget,
+            reqId,
+          ]);
+        } else {
+          await pool.query("select public.fn_apagar_contato_com_historico($1, $2)", [
+            cTarget,
+            orgLocal,
+          ]);
+        }
+        sql(`update public.event_log set status='done' where organization_id='${orgLocal}';
+             update public.lgpd_apagamentos_pendentes set next_attempt_at=now() where organization_id='${orgLocal}';`);
+        tratarFila();
+
+        // Case (a): erasure completes, request is completed, queue is empty, loose mark is 'invalidated'.
+        const { rows: reqRows } = await pool.query<{
+          status: string;
+          error_message: string | null;
+        }>("select status, error_message from lgpd_requests where id = $1", [reqId]);
+        expect(reqRows[0]).toEqual({ status: "completed", error_message: null });
+
+        const { rows: qRows } = await pool.query(
+          "select id, status, last_error from lgpd_apagamentos_pendentes where organization_id = $1",
+          [orgLocal],
+        );
+        expect(qRows).toHaveLength(0);
+
+        const { rows: ordRows } = await pool.query<{
+          external_id: string;
+          contact_id: string | null;
+          buyer_phone_mark: string | null;
+          is_anonymized: boolean;
+          status: string;
+          total_cents: number;
+          payload: Record<string, unknown>;
+          updated_at: Date;
+        }>(
+          `select external_id, contact_id, buyer_phone_mark, is_anonymized, status,
+                  total_cents::int as total_cents, payload, updated_at
+             from orders where organization_id in ($1, $2)`,
+          [orgLocal, orgOther],
+        );
+        const byExt = Object.fromEntries(ordRows.map((r) => [r.external_id, r]));
+
+        expect(byExt["nk-direct"]!.buyer_phone_mark).toBe(
+          mode === "anonymise" ? null : "invalidated",
+        );
+        expect(byExt["nk-loose"]!.buyer_phone_mark).toBe("invalidated");
+        expect(byExt["nk-loose"]!.updated_at.getTime()).toBeGreaterThan(Date.parse(oldTs));
+
+        // Case (d): another contact in the same org loses automatic lookup only; contact_id, is_anonymized, commercial data stay intact.
+        expect(byExt["nk-other-contact"]!.buyer_phone_mark).toBe("invalidated");
+        expect(byExt["nk-other-contact"]!.contact_id).toBe(cOther);
+        expect(byExt["nk-other-contact"]!.is_anonymized).toBe(false);
+        expect(byExt["nk-other-contact"]!.status).toBe("paid");
+        expect(byExt["nk-other-contact"]!.total_cents).toBe(8500);
+        expect(byExt["nk-other-contact"]!.payload).toEqual({ platform: "yampi", number: "9102" });
+        expect(byExt["nk-other-contact"]!.updated_at.getTime()).toBeGreaterThan(Date.parse(oldTs));
+
+        // Case (e): another organization's marks remain completely intact.
+        expect(byExt["nk-other-org"]!.buyer_phone_mark).toBe(mOtherOrg);
+
+        // Staff outside conversation still reads the other contact's order.
+        const staffView = (await crmListContactOrders.handler({ contact_id: cOther, limite: 10 }, {
+          organizationId: orgLocal,
+          role: "agent",
+          actor: { type: "api_token", id: "tok-staff" },
+          apiTokenId: "tok-staff",
+          requestId: "req-staff",
+          supabase: db.client as never,
+        } as McpContext)) as { pedidos: Array<Record<string, unknown>> };
+        expect(staffView.pedidos.map((p) => p.external_id)).toEqual(["nk-other-contact"]);
+      } finally {
+        await setKey(KEY);
+      }
+
+      // Case (c): once the key returns, conversation lookup with the erased phone does not return the invalidated order.
+      const erasedLookupFx = await createConversationFixture({
+        orgId: orgLocal,
+        contactPhone: pTarget,
+        verifiedSender: pTarget,
+      });
+      const erasedAuto = (await crmListContactOrders.handler(
+        { contact_id: erasedLookupFx.contactId, limite: 10 },
+        conversationCtx(orgLocal, erasedLookupFx.contactId, erasedLookupFx.conversationId),
+      )) as { pedidos: unknown[] };
+      expect(erasedAuto.pedidos).toEqual([]);
+
+      // Confirm (d) automatic lookup is also disabled for the other contact's invalidated order after key returns.
+      const otherSess = randomUUID();
+      const otherConv = randomUUID();
+      await pool.query(
+        `insert into channel_sessions (id, organization_id, waha_session_name, webhook_secret_encrypted)
+         values ($1, $2, $3, '\\x00'::bytea)`,
+        [otherSess, orgLocal, `nk-s-${otherSess.slice(0, 8)}`],
+      );
+      await pool.query(
+        `insert into conversations (id, organization_id, contact_id, channel_session_id, status, is_group)
+         values ($1, $2, $3, $4, 'open', false)`,
+        [otherConv, orgLocal, cOther, otherSess],
+      );
+      await pool.query(
+        `insert into messages (organization_id, conversation_id, contact_id, channel_session_id, direction, type, body, metadata, sent_at, created_at)
+         values ($1, $2, $3, $4, 'inbound', 'text', 'meu pedido?', $5::jsonb, now(), now())`,
+        [orgLocal, otherConv, cOther, otherSess, JSON.stringify({ remetente_comprovado: pOther })],
+      );
+      const otherAuto = (await crmListContactOrders.handler(
+        { contact_id: cOther, limite: 10 },
+        conversationCtx(orgLocal, cOther, otherConv),
+      )) as { pedidos: unknown[] };
+      expect(otherAuto.pedidos).toEqual([]);
+
+      // Case (g): a new purchase created after the key returns receives a valid mark and is found in conversation lookup.
+      const { rows: newMarkRows } = await pool.query<{ m: string }>(
+        "select public.fn_order_buyer_phone_mark($1, $2) as m",
+        [orgLocal, pTarget],
+      );
+      expect(newMarkRows[0]?.m).toMatch(/^[0-9a-f]{64}$/);
+      await pool.query(
+        `insert into orders (organization_id, external_provider, external_id, buyer_phone_mark, status, total_cents, currency, ordered_at, payload)
+         values ($1, 'yampi', 'nk-new-after-key', $2, 'paid', 19900, 'BRL', now(), '{"platform":"yampi","number":"9202"}'::jsonb)`,
+        [orgLocal, newMarkRows[0]!.m],
+      );
+      const afterNew = (await crmListContactOrders.handler(
+        { contact_id: erasedLookupFx.contactId, limite: 10 },
+        conversationCtx(orgLocal, erasedLookupFx.contactId, erasedLookupFx.conversationId),
+      )) as { pedidos: Array<Record<string, unknown>> };
+      expect(afterNew.pedidos).toHaveLength(1);
+      expect(afterNew.pedidos[0]).toMatchObject({
+        order_number: "9202",
+        total_cents: 19900,
+        status: "paid",
+      });
+    },
+  );
+
+  it.each(["anonymise", "delete"] as const)(
+    "%s re-approved through the worker resume path without and with the key keeps loose marks invalidated",
+    async (mode) => {
+      const orgLocal = randomUUID();
+      const cTarget = randomUUID();
+      const reqId = randomUUID();
+      const pTarget = mode === "anonymise" ? "+5511944440021" : "+5511944440022";
+
+      await pool.query(
+        "insert into organizations (id, slug, legal_name, display_name) values ($1, $2, 'Resume Org', 'Resume Org')",
+        [orgLocal, `res-${orgLocal.slice(0, 8)}`],
+      );
+      await pool.query(
+        "insert into contacts (id, organization_id, name, phone_number) values ($1, $2, 'Titular Retomada', $3)",
+        [cTarget, orgLocal, pTarget],
+      );
+      const { rows: mk } = await pool.query<{ m: string }>(
+        "select public.fn_order_buyer_phone_mark($1, $2) as m",
+        [orgLocal, pTarget],
+      );
+      await pool.query(
+        `insert into orders (organization_id, external_provider, external_id, buyer_phone_mark, status, total_cents, currency, ordered_at)
+         values ($1, 'yampi', 'resume-loose', $2, 'paid', 7000, 'BRL', now())`,
+        [orgLocal, mk[0]!.m],
+      );
+      await pool.query(
+        `insert into lgpd_requests (id, organization_id, contact_id, request_type, source, status, due_at, result)
+         values ($1, $2, $3, 'redact', 'manual', 'processing', now(), $4::jsonb)`,
+        [reqId, orgLocal, cTarget, JSON.stringify({ aguarda_vinculos: true, contact_id: cTarget })],
+      );
+
+      const reApproveViaWorkerPath = async () => {
+        await pool.query(
+          `update lgpd_requests
+              set status = 'processing',
+                  error_message = null,
+                  result = $2::jsonb
+            where id = $1`,
+          [
+            reqId,
+            JSON.stringify({
+              already_anonymized: true,
+              contact_id: cTarget,
+              aguarda_vinculos: true,
+            }),
+          ],
+        );
+        await pool.query("select public.fn_lgpd_retomar_apagamento($1, $2)", [orgLocal, cTarget]);
+        sql(`update public.event_log set status='done' where organization_id='${orgLocal}';
+             update public.lgpd_apagamentos_pendentes set next_attempt_at=now() where organization_id='${orgLocal}';`);
+        tratarFila();
+      };
+
+      await setKey(null);
+      try {
+        if (mode === "anonymise") {
+          await pool.query("select public.fn_lgpd_cascade_redact_contact($1, $2, $3)", [
+            orgLocal,
+            cTarget,
+            reqId,
+          ]);
+        } else {
+          await pool.query("select public.fn_apagar_contato_com_historico($1, $2)", [
+            cTarget,
+            orgLocal,
+          ]);
+        }
+        sql(`update public.event_log set status='done' where organization_id='${orgLocal}';
+             update public.lgpd_apagamentos_pendentes set next_attempt_at=now() where organization_id='${orgLocal}';`);
+        tratarFila();
+
+        // Case (b) pass 1: re-approve while key is still absent.
+        await reApproveViaWorkerPath();
+
+        const { rows: reqNoKey } = await pool.query<{ status: string }>(
+          "select status from lgpd_requests where id = $1",
+          [reqId],
+        );
+        expect(reqNoKey[0]?.status).toBe("completed");
+        const { rows: qNoKey } = await pool.query(
+          "select id from lgpd_apagamentos_pendentes where organization_id = $1",
+          [orgLocal],
+        );
+        expect(qNoKey).toHaveLength(0);
+        const { rows: ordNoKey } = await pool.query<{ buyer_phone_mark: string | null }>(
+          "select buyer_phone_mark from orders where organization_id = $1 and external_id = 'resume-loose'",
+          [orgLocal],
+        );
+        expect(ordNoKey[0]?.buyer_phone_mark).toBe("invalidated");
+      } finally {
+        await setKey(KEY);
+      }
+
+      // Case (b) pass 2: re-approve after key returns; mark remains invalidated.
+      await reApproveViaWorkerPath();
+
+      const { rows: reqWithKey } = await pool.query<{ status: string }>(
+        "select status from lgpd_requests where id = $1",
+        [reqId],
+      );
+      expect(reqWithKey[0]?.status).toBe("completed");
+      const { rows: qWithKey } = await pool.query(
+        "select id from lgpd_apagamentos_pendentes where organization_id = $1",
+        [orgLocal],
+      );
+      expect(qWithKey).toHaveLength(0);
+      const { rows: ordWithKey } = await pool.query<{ buyer_phone_mark: string | null }>(
+        "select buyer_phone_mark from orders where organization_id = $1 and external_id = 'resume-loose'",
+        [orgLocal],
+      );
+      expect(ordWithKey[0]?.buyer_phone_mark).toBe("invalidated");
+    },
+  );
+
+  it("treats keys shorter than 32 characters as unavailable during erasure and keeps other orgs intact", async () => {
+    const orgShort = randomUUID();
+    const orgOther = randomUUID();
+    const cShort = randomUUID();
+    const reqShort = randomUUID();
+    const pShort = "+5511944440031";
+
     await pool.query(
-      "insert into organizations (id, slug, legal_name, display_name) values ($1, $2, 'Key Outage', 'Key Outage')",
-      [orgOutage, `key-o-${orgOutage.slice(0, 8)}`],
+      `insert into organizations (id, slug, legal_name, display_name)
+       values ($1, $2, 'ShortKey Local', 'ShortKey Local'), ($3, $4, 'ShortKey Other', 'ShortKey Other')`,
+      [orgShort, `sk-l-${orgShort.slice(0, 8)}`, orgOther, `sk-o-${orgOther.slice(0, 8)}`],
     );
     await pool.query(
-      "insert into contacts (id, organization_id, name, phone_number) values ($1, $2, 'Com Solta', '+5511944440002')",
-      [contactOutage, orgOutage],
+      "insert into contacts (id, organization_id, name, phone_number) values ($1, $2, 'Titular Chave Curta', $3)",
+      [cShort, orgShort, pShort],
     );
-    const { rows: mOutage } = await pool.query<{ m: string }>(
-      "select public.fn_order_buyer_phone_mark($1, '+5511944440002') as m",
-      [orgOutage],
+    const { rows: mk } = await pool.query<{ mLocal: string; mOther: string }>(
+      `select
+         public.fn_order_buyer_phone_mark($1, $3) as "mLocal",
+         public.fn_order_buyer_phone_mark($2, $3) as "mOther"`,
+      [orgShort, orgOther, pShort],
     );
     await pool.query(
-      `insert into orders (organization_id, external_provider, external_id, contact_id, buyer_phone_mark, status, total_cents, currency, ordered_at)
+      `insert into orders (organization_id, external_provider, external_id, buyer_phone_mark, status, total_cents, currency, ordered_at)
        values
-         ($1, 'yampi', 'outage-direct', $2, $3, 'paid', 5000, 'BRL', now()),
-         ($1, 'yampi', 'outage-loose', null, $3, 'paid', 6000, 'BRL', now())`,
-      [orgOutage, contactOutage, mOutage[0]!.m],
+         ($1, 'yampi', 'short-key-loose', $3, 'paid', 4000, 'BRL', now()),
+         ($2, 'yampi', 'short-key-other-org', $4, 'paid', 4000, 'BRL', now())`,
+      [orgShort, orgOther, mk[0]!.mLocal, mk[0]!.mOther],
     );
     await pool.query(
       `insert into lgpd_requests (id, organization_id, contact_id, request_type, source, status, due_at, result)
        values ($1, $2, $3, 'redact', 'manual', 'processing', now(), $4::jsonb)`,
-      [reqOutage, orgOutage, contactOutage, JSON.stringify({ aguarda_vinculos: true, contact_id: contactOutage })],
+      [reqShort, orgShort, cShort, JSON.stringify({ aguarda_vinculos: true, contact_id: cShort })],
     );
 
-    await setKey(null);
+    await setKey("short-key-under-32-chars");
     try {
-      await pool.query("select public.fn_apagar_contato_com_historico($1, $2)", [contactClean, orgClean]);
-      await pool.query("select public.fn_lgpd_cascade_redact_contact($1, $2, $3)", [orgOutage, contactOutage, reqOutage]);
-      sql(`update public.event_log set status='done' where organization_id in ('${orgClean}','${orgOutage}');
-           update public.lgpd_apagamentos_pendentes set next_attempt_at=now() where organization_id in ('${orgClean}','${orgOutage}');`);
+      await pool.query("select public.fn_apagar_contato_com_historico($1, $2)", [cShort, orgShort]);
+      sql(`update public.event_log set status='done' where organization_id='${orgShort}';
+           update public.lgpd_apagamentos_pendentes set next_attempt_at=now() where organization_id='${orgShort}';`);
       tratarFila();
 
-      // Part A completed cleanly (0 pending/failed queue rows; directly linked order invalidated).
-      const { rows: cleanQ } = await pool.query(
-        "select status from lgpd_apagamentos_pendentes where organization_id = $1",
-        [orgClean],
+      const { rows: reqRows } = await pool.query<{ status: string }>(
+        "select status from lgpd_requests where id = $1",
+        [reqShort],
       );
-      expect(cleanQ).toHaveLength(0);
-      const { rows: cleanOrd } = await pool.query<{ buyer_phone_mark: string | null }>(
-        "select buyer_phone_mark from orders where organization_id = $1 and external_id = 'direct-only'",
-        [orgClean],
+      expect(reqRows[0]?.status).toBe("completed");
+      const { rows: qRows } = await pool.query(
+        "select id from lgpd_apagamentos_pendentes where organization_id = $1",
+        [orgShort],
       );
-      expect(cleanOrd[0]?.buyer_phone_mark).toBe("invalidated");
-
-      // Part B: key-independent erasure completed (contact anonymized, directly linked order mark cleared),
-      // NO plaintext phone kept in queue, queue row marked failed, critical Central alert open, request NOT completed.
-      const { rows: outageDirect } = await pool.query<{ buyer_phone_mark: string | null; is_anonymized: boolean }>(
-        "select buyer_phone_mark, is_anonymized from orders where organization_id = $1 and external_id = 'outage-direct'",
-        [orgOutage],
-      );
-      expect(outageDirect[0]).toEqual({ buyer_phone_mark: null, is_anonymized: true });
-
-      const { rows: outageQ } = await pool.query<{ id: string; status: string; last_error: string | null; fichas: unknown }>(
-        "select id, status, last_error, fichas from lgpd_apagamentos_pendentes where organization_id = $1",
-        [orgOutage],
-      );
-      expect(outageQ).toHaveLength(1);
-      expect(outageQ[0]).toMatchObject({
-        status: "falhado",
-        last_error: "buyer_phone_mark_key_unavailable",
-        fichas: [],
-      });
-      expect(JSON.stringify(outageQ[0])).not.toContain("944440002");
-
-      const { rows: alerts } = await pool.query<{ severity: string; status: string }>(
-        "select severity, status from agent_inbox_items where organization_id = $1 and ref_id = $2",
-        [orgOutage, outageQ[0]!.id],
-      );
-      expect(alerts).toEqual([{ severity: "critical", status: "open" }]);
-
-      const { rows: reqRow } = await pool.query<{ status: string; error_message: string | null }>(
-        "select status, error_message from lgpd_requests where id = $1",
-        [reqOutage],
-      );
-      expect(reqRow[0]).toEqual({ status: "pending_review", error_message: "apagamento_por_concluir" });
+      expect(qRows).toHaveLength(0);
+      const { rows: ordRows } = await pool.query<{
+        external_id: string;
+        buyer_phone_mark: string | null;
+      }>("select external_id, buyer_phone_mark from orders where organization_id in ($1, $2)", [
+        orgShort,
+        orgOther,
+      ]);
+      const byExt = Object.fromEntries(ordRows.map((r) => [r.external_id, r.buyer_phone_mark]));
+      expect(byExt["short-key-loose"]).toBe("invalidated");
+      expect(byExt["short-key-other-org"]).toBe(mk[0]!.mOther);
     } finally {
       await setKey(KEY);
     }
-
-    // After the key returns, a fresh erasure works end-to-end immediately.
-    const cAfter = randomUUID();
-    await pool.query(
-      "insert into contacts (id, organization_id, name, phone_number) values ($1, $2, 'Depois Chave', '+5511944440003')",
-      [cAfter, orgOutage],
-    );
-    const { rows: mAfter } = await pool.query<{ m: string }>(
-      "select public.fn_order_buyer_phone_mark($1, '+5511944440003') as m",
-      [orgOutage],
-    );
-    await pool.query(
-      `insert into orders (organization_id, external_provider, external_id, buyer_phone_mark, status, total_cents, currency, ordered_at)
-       values ($1, 'yampi', 'after-key-loose', $2, 'paid', 7000, 'BRL', now())`,
-      [orgOutage, mAfter[0]!.m],
-    );
-    await pool.query("select public.fn_apagar_contato_com_historico($1, $2)", [cAfter, orgOutage]);
-    const { rows: afterLoose } = await pool.query<{ buyer_phone_mark: string | null }>(
-      "select buyer_phone_mark from orders where organization_id = $1 and external_id = 'after-key-loose'",
-      [orgOutage],
-    );
-    expect(afterLoose[0]?.buyer_phone_mark).toBe("invalidated");
   });
 });

@@ -274,8 +274,7 @@ create or replace function private.fn_lgpd_invalidar_marcas_pedidos(
   p_org uuid,
   p_contatos uuid[],
   p_telefones_brutos text[],
-  p_so_fundidas_com_data boolean,
-  p_item uuid
+  p_so_fundidas_com_data boolean
 )
 returns void
 language plpgsql
@@ -285,8 +284,9 @@ as $$
 declare
   v_escopo uuid[];
   v_tels_e164 text[];
+  v_key text;
   v_marcas text[];
-  v_probe text;
+  v_chave_indisponivel boolean := false;
 begin
   if p_org is null or coalesce(cardinality(p_contatos), 0) = 0 then
     return;
@@ -341,44 +341,53 @@ begin
   -- Serialize against concurrent store writes (same lock order as fn_yampi_gravar_pedido).
   perform pg_advisory_xact_lock(public.fn_lgpd_chave_da_marca(p_org));
 
-  -- Distinguish "no surviving marked orders to check" from "cannot compute mark without key".
-  if not exists (
-    select 1
-      from public.orders o
-     where o.organization_id = p_org
-       and not o.is_anonymized
-       and o.buyer_phone_mark is not null
-       and o.buyer_phone_mark <> 'invalidated'
-       and (o.contact_id is null or o.contact_id <> all (v_escopo))
-  ) then
-    return;
-  end if;
-
-  v_probe := public.fn_order_buyer_phone_mark(p_org, v_tels_e164[1]);
-  if v_probe is null then
-    -- Encryption key is unavailable: key-independent erasure continues, no plaintext
-    -- phone is persisted, and the queue item cannot close as completed.
-    if p_item is not null then
-      update public.lgpd_apagamentos_pendentes
-         set last_error = 'buyer_phone_mark_key_unavailable'
-       where id = p_item
-         and organization_id = p_org;
+  -- Check the encryption key directly using the same rule as fn_order_buyer_phone_mark.
+  v_key := private.fn_oauth_key();
+  if v_key is not null and length(v_key) >= 32 then
+    if not exists (
+      select 1
+        from public.orders o
+       where o.organization_id = p_org
+         and not o.is_anonymized
+         and o.buyer_phone_mark is not null
+         and o.buyer_phone_mark <> 'invalidated'
+         and (o.contact_id is null or o.contact_id <> all (v_escopo))
+    ) then
+      return;
     end if;
-    return;
+
+    select coalesce(array_agg(distinct m) filter (where m is not null and m <> 'invalidated'), '{}'::text[]),
+           coalesce(bool_or(m is null), true)
+      into v_marcas, v_chave_indisponivel
+      from (
+        select public.fn_order_buyer_phone_mark(p_org, t) as m
+          from unnest(v_tels_e164) as t
+      ) x;
+
+    if not v_chave_indisponivel and cardinality(v_marcas) > 0 then
+      with alvos as (
+        select o.id
+          from public.orders o
+         where o.organization_id = p_org
+           and not o.is_anonymized
+           and o.buyer_phone_mark is not null
+           and o.buyer_phone_mark <> 'invalidated'
+           and o.buyer_phone_mark = any (v_marcas)
+           and (o.contact_id is null or o.contact_id <> all (v_escopo))
+         order by o.id
+         for update
+      )
+      update public.orders o
+         set buyer_phone_mark = 'invalidated',
+             updated_at = now()
+        from alvos
+       where o.id = alvos.id;
+      return;
+    end if;
   end if;
 
-  select coalesce(array_agg(distinct m), '{}'::text[])
-    into v_marcas
-    from (
-      select public.fn_order_buyer_phone_mark(p_org, t) as m
-        from unnest(v_tels_e164) as t
-    ) x
-   where m is not null and m <> 'invalidated';
-
-  if cardinality(v_marcas) = 0 then
-    return;
-  end if;
-
+  -- When no encryption key is available, invalidate every active mark of
+  -- non-anonymized orders in this organization, preserving all other order data.
   with alvos as (
     select o.id
       from public.orders o
@@ -386,8 +395,6 @@ begin
        and not o.is_anonymized
        and o.buyer_phone_mark is not null
        and o.buyer_phone_mark <> 'invalidated'
-       and o.buyer_phone_mark = any (v_marcas)
-       and (o.contact_id is null or o.contact_id <> all (v_escopo))
      order by o.id
      for update
   )
@@ -398,62 +405,7 @@ begin
    where o.id = alvos.id;
 end
 $$;
-revoke all on function private.fn_lgpd_invalidar_marcas_pedidos(uuid, uuid[], text[], boolean, uuid) from public, anon, authenticated, service_role;
-
--- Preserves the key-outage sentinel across stages 1..10 of lgpd_apagamentos_pendentes
--- so key-independent cleanup finishes, then refuses to close as completed at stage 11.
-create or replace function private.fn_lgpd_segurar_marca_sem_chave()
-returns trigger
-language plpgsql
-set search_path = public, pg_temp
-as $$
-begin
-  if old.status = 'pendente' and old.last_error = 'buyer_phone_mark_key_unavailable' then
-    if new.etapa >= 11 then
-      new.etapa := 10;
-      new.cursor_id := null;
-      new.antigo := false;
-      new.fichas := '[]'::jsonb;
-      new.status := 'falhado';
-      new.last_error := 'buyer_phone_mark_key_unavailable';
-    else
-      new.last_error := 'buyer_phone_mark_key_unavailable';
-    end if;
-  end if;
-  return new;
-end
-$$;
-revoke all on function private.fn_lgpd_segurar_marca_sem_chave() from public, anon, authenticated, service_role;
-
-create or replace function private.fn_lgpd_avisar_marca_sem_chave()
-returns trigger
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $$
-begin
-  perform public.fn_lgpd_avisar_apagamento(new.id, 'critical');
-  return null;
-end
-$$;
-revoke all on function private.fn_lgpd_avisar_marca_sem_chave() from public, anon, authenticated, service_role;
-
-drop trigger if exists trg_lgpd_segurar_marca_sem_chave on public.lgpd_apagamentos_pendentes;
-create trigger trg_lgpd_segurar_marca_sem_chave
-  before update on public.lgpd_apagamentos_pendentes
-  for each row
-  execute function private.fn_lgpd_segurar_marca_sem_chave();
-
-drop trigger if exists trg_lgpd_avisar_marca_sem_chave on public.lgpd_apagamentos_pendentes;
-create trigger trg_lgpd_avisar_marca_sem_chave
-  after update on public.lgpd_apagamentos_pendentes
-  for each row
-  when (
-    new.status = 'falhado'
-    and old.status is distinct from 'falhado'
-    and new.last_error = 'buyer_phone_mark_key_unavailable'
-  )
-  execute function private.fn_lgpd_avisar_marca_sem_chave();
+revoke all on function private.fn_lgpd_invalidar_marcas_pedidos(uuid, uuid[], text[], boolean) from public, anon, authenticated, service_role;
 
 -- Anonymisation trigger: invalidate matching loose/other-contact buyer_phone_mark rows
 -- while primary, contact_phones, and absorbed contacts are still readable.
@@ -468,8 +420,7 @@ begin
     old.organization_id,
     array[old.id],
     case when old.phone_number is not null then array[old.phone_number] else '{}'::text[] end,
-    true,
-    v_item
+    true
   );
   -- The cascade unlinks the orders before COMMIT, where nothing can find them any more:
   -- their free keys are cleaned now, while still linked. The order and its values stay.
@@ -503,7 +454,7 @@ begin
   if exists (select 1 from calendar_appointments where organization_id = p_org and contact_id = any (p_contatos)
               and (status <> 'cancelled' or service_occurrence_id is not null)) then return; end if;
   v_item := public.fn_lgpd_enfileirar(p_org, v_fichas, 'excluir', true);
-  perform private.fn_lgpd_invalidar_marcas_pedidos(p_org, p_contatos, '{}'::text[], false, v_item);
+  perform private.fn_lgpd_invalidar_marcas_pedidos(p_org, p_contatos, '{}'::text[], false);
   perform public.fn_lgpd_redigir(p_org, v_fichas, (select ids from lgpd_apagamentos_pendentes where id = v_item),
                                  'Contato anonimizado', false);
 end;
@@ -549,7 +500,7 @@ begin
     end if;
     perform set_config('lgpd.apagamento', v_item::text, true);
     perform private.fn_lgpd_invalidar_marcas_pedidos(
-      r.organization_id, r.ids, coalesce(r.telefones_brutos, '{}'::text[]), false, v_item
+      r.organization_id, r.ids, coalesce(r.telefones_brutos, '{}'::text[]), false
     );
     perform public.fn_lgpd_redigir(r.organization_id, r.linhas, v_ids, 'Contato anonimizado', true);
     -- The photo, as the anonymisation does it: only a path this product gives to a record's photo.
